@@ -128,56 +128,48 @@ func migration4Grants() string {
 	return "INSERT INTO role_permissions(role, permission) VALUES " + strings.Join(rows, ",") + ";"
 }
 
-// ---- the grant cache ----
+// ---- the grants of a role ----
 
-// loadGrants reads role_permissions into a new map and swaps it in. Users hold the
-// map they were authenticated with, which is never changed afterwards.
-func (s *Server) loadGrants() error {
-	rows, err := s.db.Query(`SELECT role, permission FROM role_permissions`)
+// grantsFrom reads what a role holds from role_permissions. A request reads it once, so
+// a change of the matrix takes effect with the next request and needs no cache to reload.
+func grantsFrom(db DB, role string) (map[string]bool, error) {
+	rows, err := db.Query(`SELECT permission FROM role_permissions WHERE role=?`, role)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer rows.Close()
-	next := map[string]map[string]bool{}
+	grants := map[string]bool{}
 	for rows.Next() {
-		var role, perm string
-		if err := rows.Scan(&role, &perm); err != nil {
-			return err
+		var perm string
+		if err := rows.Scan(&perm); err != nil {
+			return nil, err
 		}
-		if next[role] == nil {
-			next[role] = map[string]bool{}
-		}
-		next[role][perm] = true
+		grants[perm] = true
 	}
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	s.grantsMu.Lock()
-	s.grants = next
-	s.grantsMu.Unlock()
-	return nil
+	return grants, rows.Err()
 }
 
 func (s *Server) grantsOf(role string) map[string]bool {
-	s.grantsMu.RLock()
-	defer s.grantsMu.RUnlock()
-	return s.grants[role]
+	grants, _ := grantsFrom(s.db, role)
+	return grants
 }
 
 func (s *Server) can(role, perm string) bool { return s.grantsOf(role)[perm] }
 
 // can says whether the user's role holds the permission.
-func (u *User) can(perm string) bool { return u.grants[perm] }
+func (u *User) can(perm string) bool { return u.Can(perm) }
 
-func (s *Server) permissionsOf(role string) []string {
+func permissionsFrom(grants map[string]bool) []string {
 	out := []string{}
 	for _, p := range permissionTable {
-		if s.can(role, p.Key) {
+		if grants[p.Key] {
 			out = append(out, p.Key)
 		}
 	}
 	return out
 }
+
+func (s *Server) permissionsOf(role string) []string { return permissionsFrom(s.grantsOf(role)) }
 
 // ---- GET /api/roles, PUT /api/roles/grants ----
 
@@ -258,6 +250,5 @@ func (s *Server) saveGrants(q *req, db DB) (any, error) {
 	if err := q.audit(db, "roles.grants", "role", 0, fmt.Sprintf("Changed %d role permissions", len(in.Changes))); err != nil {
 		return nil, err
 	}
-	q.afterCommit = append(q.afterCommit, func() { _ = s.loadGrants() })
 	return s.rolesBody(db)
 }

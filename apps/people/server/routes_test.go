@@ -11,7 +11,7 @@ import (
 func TestRouteTableHasPermissions(t *testing.T) {
 	s, _ := newTestServer(t, 50)
 	seen := map[string]bool{}
-	for _, rt := range s.routes {
+	for _, rt := range testRoutes(s) {
 		if rt.perm == "" || (rt.perm != publicRoute && !knownPermission(rt.perm)) {
 			t.Fatalf("%s %s names no real permission: %q", rt.method, rt.pattern, rt.perm)
 		}
@@ -23,8 +23,8 @@ func TestRouteTableHasPermissions(t *testing.T) {
 			t.Fatalf("%s %s has kind %s", rt.method, rt.pattern, rt.kind)
 		}
 	}
-	if len(s.routes) < 30 {
-		t.Fatalf("only %d routes", len(s.routes))
+	if len(testRoutes(s)) < 30 {
+		t.Fatalf("only %d routes", len(testRoutes(s)))
 	}
 }
 
@@ -37,10 +37,10 @@ func TestEveryWriteNeedsItsPermission(t *testing.T) {
 		}
 	}
 	rows := func() [3]int {
-		return [3]int{count(s.db, `SELECT COUNT(*) FROM audit_log`), count(s.db, `SELECT COUNT(*) FROM employees`), count(s.db, `SELECT COUNT(*) FROM leave_requests`)}
+		return [3]int{count(s.db, `SELECT COUNT(*) FROM klar_audit`), count(s.db, `SELECT COUNT(*) FROM employees`), count(s.db, `SELECT COUNT(*) FROM leave_requests`)}
 	}
 	tested := 0
-	for _, rt := range s.routes {
+	for _, rt := range testRoutes(s) {
 		if rt.kind == kindRead || rt.perm == publicRoute {
 			continue
 		}
@@ -66,7 +66,7 @@ func TestEveryWriteNeedsItsPermission(t *testing.T) {
 
 func TestEveryRouteIsHit(t *testing.T) {
 	s, ts := newTestServer(t, 100)
-	for _, rt := range s.routes {
+	for _, rt := range testRoutes(s) {
 		c := signIn(t, ts.URL, "hr@people.example", "people-hr-1")
 		var body any
 		key := ""
@@ -167,7 +167,7 @@ func TestMomentsAreUnixMillis(t *testing.T) {
 			}
 		}
 	}
-	for _, rt := range s.routes {
+	for _, rt := range testRoutes(s) {
 		if rt.kind != kindRead || rt.perm == publicRoute {
 			continue
 		}

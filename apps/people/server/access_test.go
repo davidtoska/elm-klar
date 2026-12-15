@@ -73,7 +73,7 @@ func TestHiddenGroupKeysAreAbsentFromJson(t *testing.T) {
 	s, r := setup(t)
 	hidden := []string{"salaryMinor", "nationalId", "birthDate", "bankAccount"}
 	walk := func(name string, c *client, own int64, ids []int64) {
-		for _, rt := range s.routes {
+		for _, rt := range testRoutes(s) {
 			if rt.kind != kindRead || rt.perm == publicRoute {
 				continue
 			}

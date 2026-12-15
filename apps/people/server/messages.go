@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"net/http"
 	"regexp"
 	"strings"
@@ -19,22 +20,13 @@ func norwegian(r *http.Request) bool {
 	return false
 }
 
-// say picks the English or the Norwegian text by the request's Accept-Language.
-// Both strings sit side by side where the message is made, so neither is forgotten.
-// Codes (status, role, kind, audit action) are never translated here.
-func (q *req) say(en, nb string) string {
-	if norwegian(q.r) {
-		return nb
-	}
-	return en
-}
-
 // localized returns the problem with its texts in Norwegian when the request
 // asks for it. The texts of the first three slices are kept in one table; new
-// messages are written with q.say where they are made.
-func localized(r *http.Request, e *apiErr) *apiErr {
-	if !norwegian(r) {
-		return e
+// messages are written with q.say where they are made. Any other error is left to klar.
+func localized(r *http.Request, err error) error {
+	var e *apiErr
+	if !errors.As(err, &e) || !norwegian(r) {
+		return err
 	}
 	out := *e
 	out.Message = nbText(e.Message)

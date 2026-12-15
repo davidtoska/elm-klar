@@ -18,7 +18,7 @@ func (s *Server) cancelLeave(q *req, db DB) (any, error) {
 		return nil, err
 	}
 	var in cancelInput
-	if len(q.body) > 0 {
+	if q.r.ContentLength != 0 {
 		if err := q.decode(&in); err != nil {
 			return nil, err
 		}

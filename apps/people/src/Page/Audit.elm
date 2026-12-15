@@ -74,7 +74,7 @@ entities =
 
 actions : List String
 actions =
-    [ "create", "update", "delete", "cancel", "approve", "reject", "submit", "signin", "signout" ]
+    [ "create", "update", "delete", "cancel", "approve", "reject", "submit", "auth.login", "auth.logout", "signin", "signout" ]
 
 
 init : Context -> ( Model, Cmd Msg )
@@ -228,6 +228,12 @@ actionLabel ctx action =
 
         "submit" ->
             Ui.pick ctx "Sendt inn" "Submitted"
+
+        "auth.login" ->
+            Ui.pick ctx "Innlogging" "Sign-in"
+
+        "auth.logout" ->
+            Ui.pick ctx "Utlogging" "Sign-out"
 
         "signin" ->
             Ui.pick ctx "Innlogging" "Sign-in"

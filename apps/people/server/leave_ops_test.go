@@ -63,7 +63,7 @@ func TestShortenAfterStartKeepsInvariant(t *testing.T) {
 	if ledgerOf(s, id) != -100 || count(s.db, `SELECT COUNT(*) FROM leave_days WHERE request_id=?`, id) != 1 {
 		t.Fatalf("after shortening: ledger %d", ledgerOf(s, id))
 	}
-	if count(s.db, `SELECT COUNT(*) FROM audit_log WHERE action='shorten' AND entity='leave' AND entity_id=?`, id) != 1 {
+	if count(s.db, `SELECT COUNT(*) FROM klar_audit WHERE action='shorten' AND entity='leave' AND entity_id=?`, id) != 1 {
 		t.Fatal("the shortening is not audited")
 	}
 	if p := ledgerProblems(t, s, s.today()); len(p) > 0 {

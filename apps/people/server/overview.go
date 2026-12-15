@@ -4,8 +4,9 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
 // ---- onboarding ----
@@ -58,57 +59,34 @@ type onboardingRow struct {
 	NextDue      string `json:"nextDue"`
 }
 
-var onboardingSorts = listSpec{
-	sorts: map[string]string{
-		"hireDate": "e.hire_date", "employee": "e.last_name COLLATE NOCASE, e.first_name COLLATE NOCASE",
-		"progress": "CAST(SUM(t.done) AS REAL)/COUNT(t.id)", "nextDue": "MIN(CASE WHEN t.done=0 THEN t.due_date END)",
-	},
-	defaultSort: "hireDate", defaultDir: "desc",
-}
+// onboardingFrom is one row per employee with a checklist; the list filters and sorts it.
+const onboardingFrom = `(SELECT e.id AS id, e.first_name AS first_name, e.last_name AS last_name, d.name AS department, e.hire_date AS hire_date,
+	e.manager_id AS manager_id, COUNT(t.id) AS total, SUM(t.done) AS done, MIN(CASE WHEN t.done=0 THEN t.due_date END) AS next_due
+	FROM employees e JOIN departments d ON d.id=e.department_id JOIN onboarding_tasks t ON t.employee_id=e.id GROUP BY e.id) o`
 
 // onboardingSummary lists employees with an onboarding checklist, one row each.
 func (s *Server) onboardingSummary(q *req, db DB) (any, error) {
-	var f filter
+	l := klar.List{
+		Columns: `o.id,o.first_name||' '||o.last_name,o.department,o.hire_date,o.total,o.done,COALESCE(o.next_due,'')`,
+		From:    onboardingFrom,
+		Sorts: map[string]string{
+			"hireDate": "o.hire_date", "employee": `(o.last_name||char(1)||o.first_name) COLLATE NOCASE`,
+			"progress": "CAST(o.done AS REAL)/o.total", "nextDue": "o.next_due",
+		},
+		Sort: "hireDate", Desc: true, Key: "o.id",
+	}
 	if !q.user.can("checklists.manage") {
-		f.add(`(e.manager_id=? OR e.id=?)`, q.user.EmployeeID, q.user.EmployeeID)
+		l.Where(`(o.manager_id=? OR o.id=?)`, q.user.EmployeeID, q.user.EmployeeID)
 	}
 	if q.param("open") == "true" {
-		f.add(`EXISTS (SELECT 1 FROM onboarding_tasks o WHERE o.employee_id=e.id AND o.done=0)`)
+		l.Where(`EXISTS (SELECT 1 FROM onboarding_tasks k WHERE k.employee_id=o.id AND k.done=0)`)
 	}
-	if t := q.param("q"); t != "" {
-		f.add(`lower(e.first_name||' '||e.last_name) LIKE ? ESCAPE '\'`, likePattern(t))
-	}
-	order, pageNo, size, offset, err := q.paging(onboardingSorts)
-	if err != nil {
-		return nil, err
-	}
-	base := ` FROM employees e JOIN departments d ON d.id=e.department_id JOIN onboarding_tasks t ON t.employee_id=e.id` + f.where()
-	total := count(db, `SELECT COUNT(DISTINCT e.id)`+base, f.args...)
-	rows, err := db.Query(`SELECT e.id,e.first_name||' '||e.last_name,d.name,e.hire_date,COUNT(t.id),SUM(t.done),COALESCE(MIN(CASE WHEN t.done=0 THEN t.due_date END),'')`+
-		base+` GROUP BY e.id ORDER BY `+strings.Replace(order, ", 1 ", ", e.id ", 1), f.args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	all := []onboardingRow{}
-	for rows.Next() {
+	l.Search(q.param("q"), `o.first_name||' '||o.last_name`)
+	return q.Page(&l, func(rows *sql.Rows) (any, error) {
 		var r onboardingRow
-		if err := rows.Scan(&r.EmployeeID, &r.EmployeeName, &r.Department, &r.HireDate, &r.Total, &r.Done, &r.NextDue); err != nil {
-			return nil, err
-		}
-		all = append(all, r)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	end := offset + size
-	if offset > len(all) {
-		offset = len(all)
-	}
-	if end > len(all) {
-		end = len(all)
-	}
-	return page{all[offset:end], total, pageNo, size}, nil
+		err := rows.Scan(&r.EmployeeID, &r.EmployeeName, &r.Department, &r.HireDate, &r.Total, &r.Done, &r.NextDue)
+		return r, err
+	})
 }
 
 type taskInput struct {
@@ -174,24 +152,26 @@ type auditEntry struct {
 	Summary  string `json:"summary"`
 }
 
-var auditSorts = listSpec{
-	sorts:       map[string]string{"id": "a.id", "at": "a.at", "actor": "a.user_name COLLATE NOCASE", "entity": "a.entity", "action": "a.action"},
-	defaultSort: "id", defaultDir: "desc",
-}
-
+// The audit trail is klar's table. Its user_id is the id of a user; the API names the
+// person, so the actor is the user's employee (0 for the system's own rows).
 func (s *Server) listAudit(q *req, db DB) (any, error) {
-	var f filter
+	l := klar.List{
+		Columns: `a.id,a.at,COALESCE(u.employee_id,0),a.user_name,a.action,a.entity,a.entity_id,a.summary`,
+		From:    `klar_audit a LEFT JOIN users u ON u.id=a.user_id`,
+		Sorts:   map[string]string{"id": "a.id", "at": "a.at", "actor": "a.user_name COLLATE NOCASE", "entity": "a.entity", "action": "a.action"},
+		Sort:    "id", Desc: true, Key: "a.id",
+	}
 	if v := q.param("entity"); v != "" {
-		f.add(`a.entity=?`, v)
+		l.Where(`a.entity=?`, v)
 	}
 	if v := q.param("action"); v != "" {
-		f.add(`a.action=?`, v)
+		l.Where(`a.action=?`, v)
 	}
 	if v := q.intParam("actor", 0); v != 0 {
-		f.add(`a.user_id=?`, v)
+		l.Where(`u.employee_id=?`, v)
 	}
 	if v := q.intParam("entityId", 0); v != 0 {
-		f.add(`a.entity_id=?`, v)
+		l.Where(`a.entity_id=?`, v)
 	}
 	fromDay, err := q.dateParam("from")
 	if err != nil {
@@ -202,35 +182,17 @@ func (s *Server) listAudit(q *req, db DB) (any, error) {
 		return nil, err
 	}
 	if fromDay != "" {
-		f.add(`a.at>=?`, fromDay)
+		l.Where(`a.at>=?`, fromDay)
 	}
 	if toDay != "" {
-		f.add(`a.at<=?`, toDay+"~")
+		l.Where(`a.at<=?`, toDay+"~")
 	}
-	if t := q.param("q"); t != "" {
-		p := likePattern(t)
-		f.add(`(lower(a.summary) LIKE ? ESCAPE '\' OR lower(a.user_name) LIKE ? ESCAPE '\')`, p, p)
-	}
-	order, pageNo, size, offset, err := q.paging(auditSorts)
-	if err != nil {
-		return nil, err
-	}
-	total := count(db, `SELECT COUNT(*) FROM audit_log a`+f.where(), f.args...)
-	rows, err := db.Query(`SELECT a.id,a.at,a.user_id,a.user_name,a.action,a.entity,a.entity_id,a.summary FROM audit_log a`+f.where()+` ORDER BY `+order+` LIMIT ? OFFSET ?`,
-		append(append([]any{}, f.args...), size, offset)...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []auditEntry{}
-	for rows.Next() {
+	l.Search(q.param("q"), "a.summary", "a.user_name")
+	return q.Page(&l, func(rows *sql.Rows) (any, error) {
 		var a auditEntry
-		if err := rows.Scan(&a.ID, &a.At, &a.ActorID, &a.Actor, &a.Action, &a.Entity, &a.EntityID, &a.Summary); err != nil {
-			return nil, err
-		}
-		items = append(items, a)
-	}
-	return page{items, total, pageNo, size}, rows.Err()
+		err := rows.Scan(&a.ID, &a.At, &a.ActorID, &a.Actor, &a.Action, &a.Entity, &a.EntityID, &a.Summary)
+		return a, err
+	})
 }
 
 // ---- dashboard ----

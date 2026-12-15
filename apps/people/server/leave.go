@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
 // (list, detail, create, edit, cancel and shorten) and the holidays. Decisions,
@@ -36,9 +38,13 @@ type leaveRequest struct {
 	managerID        int64
 }
 
-const leaveSelect = `SELECT r.id,r.employee_id,e.first_name||' '||e.last_name,d.name,r.kind,r.start_date,r.end_date,r.half_start,r.half_end,r.amount_c,r.days,r.status,r.reason,r.needs_certificate,r.version,r.created_at,
-	COALESCE(b.first_name||' '||b.last_name,''),r.decided_at,r.decision_comment,COALESCE(e.manager_id,0)
-	FROM leave_requests r JOIN employees e ON e.id=r.employee_id JOIN departments d ON d.id=e.department_id LEFT JOIN employees b ON b.id=r.decided_by`
+const leaveColumns = `r.id,r.employee_id,e.first_name||' '||e.last_name,d.name,r.kind,r.start_date,r.end_date,r.half_start,r.half_end,r.amount_c,r.days,r.status,r.reason,r.needs_certificate,r.version,r.created_at,
+	COALESCE(b.first_name||' '||b.last_name,''),r.decided_at,r.decision_comment,COALESCE(e.manager_id,0)`
+
+const leaveFrom = `leave_requests r JOIN employees e ON e.id=r.employee_id JOIN departments d ON d.id=e.department_id LEFT JOIN employees b ON b.id=r.decided_by`
+
+const leaveSelect = `SELECT ` + leaveColumns + `
+	FROM ` + leaveFrom
 
 func (s *Server) scanLeave(rows interface{ Scan(...any) error }, u *User) (leaveRequest, error) {
 	var l leaveRequest
@@ -75,12 +81,16 @@ func canSeeLeaveOf(db DB, u *User, employee int64) bool {
 	return employee == u.EmployeeID || u.can("leave.viewAll") || (u.can("leave.viewTeam") && reportsTo(db, employee, u.EmployeeID))
 }
 
-var leaveSorts = listSpec{
-	sorts: map[string]string{
-		"start": "r.start_date", "created": "r.created_at", "days": "r.amount_c", "status": "r.status", "type": "r.kind",
-		"person": "e.last_name COLLATE NOCASE, e.first_name COLLATE NOCASE",
-	},
-	defaultSort: "start", defaultDir: "desc",
+func leaveList() klar.List {
+	return klar.List{
+		Columns: leaveColumns,
+		From:    leaveFrom,
+		Sorts: map[string]string{
+			"start": "r.start_date", "created": "r.created_at", "days": "r.amount_c", "status": "r.status", "type": "r.kind",
+			"person": byPerson,
+		},
+		Sort: "start", Desc: true, Key: "r.id",
+	}
 }
 
 func (q *req) multi(name string, allowed []string) ([]string, error) {
@@ -98,7 +108,7 @@ func (q *req) multi(name string, allowed []string) ([]string, error) {
 }
 
 func (s *Server) listLeave(q *req, db DB) (any, error) {
-	var f filter
+	l := leaveList()
 	scope := q.param("scope")
 	if scope == "" {
 		scope = "mine"
@@ -111,12 +121,12 @@ func (s *Server) listLeave(q *req, db DB) (any, error) {
 	}
 	switch scope {
 	case "mine":
-		f.add(`r.employee_id=?`, q.user.EmployeeID)
+		l.Where(`r.employee_id=?`, q.user.EmployeeID)
 	case "team":
 		if !q.user.can("leave.viewTeam") && !q.user.can("leave.viewAll") {
 			return nil, forbidden()
 		}
-		f.add(`(e.manager_id=? OR e.id=?)`, q.user.EmployeeID, q.user.EmployeeID)
+		l.Where(`(e.manager_id=? OR e.id=?)`, q.user.EmployeeID, q.user.EmployeeID)
 	case "all":
 		if !q.user.can("leave.viewAll") {
 			return nil, forbidden()
@@ -128,26 +138,26 @@ func (s *Server) listLeave(q *req, db DB) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	f.in(`r.status`, statuses)
+	klar.In(&l, `r.status`, statuses)
 	types, err := q.multi("type", typeCodes(db))
 	if err != nil {
 		return nil, err
 	}
-	f.in(`r.kind`, types)
+	klar.In(&l, `r.kind`, types)
 	if v := q.param("waitingFor"); v != "" {
 		if v != "me" {
 			return nil, fieldErrors(map[string]string{"waitingFor": q.say("waitingFor must be me", "waitingFor må være me")})
 		}
-		f.add(`r.status='pending' AND EXISTS (SELECT 1 FROM approval_steps s JOIN approval_approvers a ON a.step_id=s.id WHERE s.subject='leave' AND s.subject_id=r.id AND a.employee_id=? AND a.decision='pending')`, q.user.EmployeeID)
+		l.Where(`r.status='pending' AND EXISTS (SELECT 1 FROM approval_steps s JOIN approval_approvers a ON a.step_id=s.id WHERE s.subject='leave' AND s.subject_id=r.id AND a.employee_id=? AND a.decision='pending')`, q.user.EmployeeID)
 	}
 	if v := q.param("certificate"); v != "" {
 		if v != "missing" {
 			return nil, fieldErrors(map[string]string{"certificate": q.say("certificate must be missing", "certificate må være missing")})
 		}
-		f.add(`r.needs_certificate=1`)
+		l.Where(`r.needs_certificate=1`)
 	}
 	if v := q.intParam("department", 0); v != 0 {
-		f.add(`e.department_id IN (WITH RECURSIVE t(id) AS (SELECT ? UNION ALL SELECT d2.id FROM departments d2 JOIN t ON d2.parent_id=t.id) SELECT id FROM t)`, v)
+		l.Where(`e.department_id IN (WITH RECURSIVE t(id) AS (SELECT ? UNION ALL SELECT d2.id FROM departments d2 JOIN t ON d2.parent_id=t.id) SELECT id FROM t)`, v)
 	}
 	fromDay, err := q.dateParam("from")
 	if err != nil {
@@ -158,34 +168,13 @@ func (s *Server) listLeave(q *req, db DB) (any, error) {
 		return nil, err
 	}
 	if fromDay != "" {
-		f.add(`r.start_date>=?`, fromDay)
+		l.Where(`r.start_date>=?`, fromDay)
 	}
 	if toDay != "" {
-		f.add(`r.start_date<=?`, toDay)
+		l.Where(`r.start_date<=?`, toDay)
 	}
-	if t := q.param("q"); t != "" {
-		f.add(`lower(e.first_name||' '||e.last_name) LIKE ? ESCAPE '\'`, likePattern(t))
-	}
-	order, pageNo, size, offset, err := q.paging(leaveSorts)
-	if err != nil {
-		return nil, err
-	}
-	from := leaveSelect[strings.Index(leaveSelect, "FROM"):]
-	total := count(db, `SELECT COUNT(*) `+from+f.where(), f.args...)
-	rows, err := db.Query(leaveSelect+f.where()+` ORDER BY `+order+` LIMIT ? OFFSET ?`, append(append([]any{}, f.args...), size, offset)...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []leaveRequest{}
-	for rows.Next() {
-		l, err := s.scanLeave(rows, q.user)
-		if err != nil {
-			return nil, err
-		}
-		items = append(items, l)
-	}
-	return page{items, total, pageNo, size}, rows.Err()
+	l.Search(q.param("q"), `e.first_name||' '||e.last_name`)
+	return q.Page(&l, func(rows *sql.Rows) (any, error) { return s.scanLeave(rows, q.user) })
 }
 
 type trailRow struct {
@@ -208,7 +197,7 @@ func (s *Server) getLeave(q *req, db DB) (any, error) {
 		return nil, notFound("The leave request")
 	}
 	trail := []trailRow{}
-	rows, err := db.Query(`SELECT at,user_name,action,summary FROM audit_log WHERE entity='leave' AND entity_id=? ORDER BY id DESC LIMIT 100`, id)
+	rows, err := db.Query(`SELECT at,user_name,action,summary FROM klar_audit WHERE entity='leave' AND entity_id=? ORDER BY id DESC LIMIT 100`, id)
 	if err != nil {
 		return nil, err
 	}

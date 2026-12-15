@@ -1,163 +1,39 @@
 package main
 
 import (
-	"crypto/rand"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"net/http"
 	"strings"
-	"time"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
-const (
-	sessionHours      = 12
-	maxFailedSignIns  = 5
-	signInThrottleFor = time.Minute
-)
+func hashPassword(password string) string { return klar.HashPassword(password) }
 
-func tokenHash(token string) string {
-	sum := sha256.Sum256([]byte(token))
-	return hex.EncodeToString(sum[:])
-}
-
-// authenticate reads the session cookie, the only credential.
-func (s *Server) authenticate(r *http.Request) *User {
-	c, err := r.Cookie(sessionCookie)
-	if err != nil || c.Value == "" {
-		return nil
-	}
-	var u User
-	err = s.db.QueryRow(`SELECT u.id,u.employee_id,u.email,e.first_name||' '||e.last_name,u.role
-		FROM sessions x JOIN users u ON u.id=x.user_id JOIN employees e ON e.id=u.employee_id
-		WHERE x.token_hash=? AND x.expires_at>? AND u.active=1`, tokenHash(c.Value), s.stamp()).Scan(&u.ID, &u.EmployeeID, &u.Email, &u.Name, &u.Role)
-	if err != nil {
-		return nil
-	}
-	u.grants = s.grantsOf(u.Role)
-	return &u
-}
-
-type signInBody struct {
-	Email    string `json:"email"`
-	Password string `json:"password"`
-}
-
-// throttled says whether this address has failed too often in the last minute.
-func (s *Server) throttled(email string) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	now := s.now()
-	recent := s.failures[email][:0]
-	for _, t := range s.failures[email] {
-		if now.Sub(t) < signInThrottleFor {
-			recent = append(recent, t)
-		}
-	}
-	s.failures[email] = recent
-	return len(recent) >= maxFailedSignIns
-}
-
-func (s *Server) noteFailure(email string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.failures[email] = append(s.failures[email], s.now())
-}
-
-func (s *Server) clearFailures(email string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	delete(s.failures, email)
-}
-
-func (s *Server) signIn(q *req, db DB) (any, error) {
-	var in signInBody
-	if err := q.decode(&in); err != nil {
-		return nil, err
-	}
-	fields := map[string]string{}
-	email := strings.ToLower(strings.TrimSpace(in.Email))
-	if email == "" {
-		fields["email"] = q.say("Enter your email address.", "Skriv inn e-postadressen din.")
-	}
-	if in.Password == "" {
-		fields["password"] = q.say("Enter your password.", "Skriv inn passordet ditt.")
-	}
-	if len(fields) > 0 {
-		return nil, fieldErrors(fields)
-	}
-	if s.throttled(email) {
-		return nil, httpErr(429, "tooManyAttempts", q.say("Too many attempts. Wait a minute and try again.", "For mange forsøk. Vent ett minutt og prøv igjen."))
-	}
-	var u User
+// credentials finds the account klar signs in: only an active one with a password.
+func (s *Server) credentials(db DB, email string) (int64, string, error) {
+	s.ensureRolled()
+	var id int64
 	var hash string
-	var active int
-	err := db.QueryRow(`SELECT u.id,u.employee_id,u.email,e.first_name||' '||e.last_name,u.role,u.password_hash,u.active
-		FROM users u JOIN employees e ON e.id=u.employee_id WHERE u.email=?`, email).Scan(&u.ID, &u.EmployeeID, &u.Email, &u.Name, &u.Role, &hash, &active)
-	// Always verify something so that unknown users and wrong passwords take the same time.
-	if errors.Is(err, sql.ErrNoRows) {
-		hash = dummyHash()
-	} else if err != nil {
-		return nil, err
-	}
-	okPassword := verifyPassword(in.Password, hash)
-	if err != nil || !okPassword || active != 1 {
-		s.noteFailure(email)
-		return nil, httpErr(401, "badCredentials", q.say("The email or password is not correct.", "E-postadressen eller passordet er ikke riktig."))
-	}
-	s.clearFailures(email)
-	if _, err := db.Exec(`DELETE FROM sessions WHERE expires_at<=?`, s.stamp()); err != nil {
-		return nil, err
-	}
-	if _, err := db.Exec(`UPDATE users SET last_sign_in_at=? WHERE id=?`, s.stamp(), u.ID); err != nil {
-		return nil, err
-	}
-	if err := q.startSession(db, &u); err != nil {
-		return nil, err
-	}
-	if err := q.audit(db, "signin", "user", u.ID, u.Name+" signed in"); err != nil {
-		return nil, err
-	}
-	body, err := q.sessionBody(db)
-	return created{body}, err
+	err := db.QueryRow(`SELECT id,password_hash FROM users WHERE email=? AND active=1 AND password_hash<>''`, email).Scan(&id, &hash)
+	return id, hash, err
 }
 
-// startSession makes a random token, stores its hash and sets the cookie.
-func (q *req) startSession(db DB, u *User) error {
-	var raw [32]byte
-	if _, err := rand.Read(raw[:]); err != nil {
-		return err
-	}
-	token := hex.EncodeToString(raw[:])
-	expires := q.now().UTC().Add(sessionHours * time.Hour)
-	if _, err := db.Exec(`INSERT INTO sessions(token_hash,user_id,expires_at,created_at) VALUES(?,?,?,?)`, tokenHash(token), u.ID, expires.Format(time.RFC3339), q.s.stamp()); err != nil {
-		return err
-	}
-	u.grants = q.s.grantsOf(u.Role)
-	q.user = u
-	http.SetCookie(q.w, &http.Cookie{Name: sessionCookie, Value: token, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: sessionHours * 3600}) // relative: Expires from a fixed --clock in the past makes the browser drop the cookie
-	return nil
-}
-
-func (q *req) endSession(db DB) error {
-	if c, err := q.r.Cookie(sessionCookie); err == nil {
-		_, err = db.Exec(`DELETE FROM sessions WHERE token_hash=?`, tokenHash(c.Value))
-		return err
-	}
-	return nil
-}
-
-func (s *Server) signOut(q *req, db DB) (any, error) {
-	if err := q.endSession(db); err != nil {
+// loadUser is the signed-in user of a request; an inactive account is signed out. The
+// day's roll-forward has run before the account is read.
+func (s *Server) loadUser(db DB, id int64) (*User, error) {
+	s.ensureRolled()
+	var u User
+	err := db.QueryRow(`SELECT u.id,u.employee_id,u.email,e.first_name||' '||e.last_name,u.role
+		FROM users u JOIN employees e ON e.id=u.employee_id WHERE u.id=? AND u.active=1`, id).Scan(&u.ID, &u.EmployeeID, &u.Email, &u.Name, &u.Role)
+	if err != nil {
 		return nil, err
 	}
-	if err := q.audit(db, "signout", "user", q.user.ID, q.user.Name+" signed out"); err != nil {
+	if u.grants, err = grantsFrom(db, u.Role); err != nil {
 		return nil, err
 	}
-	http.SetCookie(q.w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: -1})
-	return nil, nil
+	return &u, nil
 }
 
 // ---- session and preferences ----
@@ -171,20 +47,19 @@ type preferences struct {
 	Density string `json:"density"`
 }
 
-// sessionBody is the answer of GET /api/session, and of sign-in.
-func (q *req) sessionBody(db DB) (map[string]any, error) {
+// sessionBody is what the client gets about the signed-in user: the answer of
+// GET /api/session, and of sign-in.
+func (s *Server) sessionBody(c *klar.Ctx[*User]) (any, error) {
 	p := preferences{"en", "system", "normal"}
 	var raw string
-	err := db.QueryRow(`SELECT json FROM preferences WHERE user_id=?`, q.user.ID).Scan(&raw)
+	err := c.DB.QueryRow(`SELECT json FROM preferences WHERE user_id=?`, c.User.ID).Scan(&raw)
 	if err == nil {
 		_ = json.Unmarshal([]byte(raw), &p)
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
-	return map[string]any{"user": q.user, "preferences": p, "permissions": q.s.permissionsOf(q.user.Role), "demo": q.s.demo}, nil
+	return map[string]any{"user": c.User, "preferences": p, "permissions": permissionsFrom(c.User.grants), "demo": s.demo}, nil
 }
-
-func (s *Server) session(q *req, db DB) (any, error) { return q.sessionBody(db) }
 
 func (s *Server) savePreferences(q *req, db DB) (any, error) {
 	var p preferences
@@ -246,23 +121,20 @@ func (s *Server) demoSession(q *req, db DB) (any, error) {
 	for _, a := range demoAccounts {
 		isDemo = isDemo || a.email() == email
 	}
-	var u User
-	err := db.QueryRow(`SELECT u.id,u.employee_id,u.email,e.first_name||' '||e.last_name,u.role
-		FROM users u JOIN employees e ON e.id=u.employee_id WHERE u.email=? AND u.active=1`, email).Scan(&u.ID, &u.EmployeeID, &u.Email, &u.Name, &u.Role)
+	var id int64
+	err := db.QueryRow(`SELECT id FROM users WHERE email=? AND active=1`, email).Scan(&id)
 	if !isDemo || errors.Is(err, sql.ErrNoRows) {
 		return nil, notFound("The demo user")
 	} else if err != nil {
 		return nil, err
 	}
 	from := q.user
-	if err := q.endSession(db); err != nil {
+	if err := q.SignIn(id); err != nil {
 		return nil, err
 	}
-	if err := q.startSession(db, &u); err != nil {
+	q.user = q.Ctx.User
+	if err := q.audit(db, "auth.switch", "user", id, from.Name+" switched to "+q.user.Name); err != nil {
 		return nil, err
 	}
-	if err := q.audit(db, "auth.switch", "user", u.ID, from.Name+" switched to "+u.Name); err != nil {
-		return nil, err
-	}
-	return q.sessionBody(db)
+	return s.sessionBody(q.Ctx)
 }

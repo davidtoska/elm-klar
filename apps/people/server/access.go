@@ -1,8 +1,12 @@
 package main
 
 import (
+	"database/sql"
 	"fmt"
+	"strconv"
 	"strings"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
 // Field access (plan section 2): five groups, each none, limited, view or edit,
@@ -274,35 +278,27 @@ func (s *Server) employeeHistory(q *req, db DB) (any, error) {
 		return nil, err
 	}
 	g := s.groupsFor(db, q.user, e)
-	pageNo, size := q.intParam("page", 1), q.intParam("pageSize", 25)
-	if pageNo < 1 || size < 1 || size > 200 {
-		return nil, fieldErrors(map[string]string{"page": "page must be 1 or more and pageSize between 1 and 200"})
+	l := klar.List{
+		Columns: `id,at,actor,field,old_value,new_value`,
+		From:    `history`,
+		Sorts:   map[string]string{"id": "id"},
+		Sort:    "id", Desc: true, Key: "id",
 	}
-	where := `employee_id=?`
+	l.Where(`employee_id=?`, id)
 	if g.Compensation == accNone {
-		where += ` AND field NOT IN ('salary','salaryMinor','currency','bonusPercent')`
+		l.Where(`field NOT IN ('salary','salaryMinor','currency','bonusPercent')`)
 	}
 	if g.Personal == accNone {
-		where += ` AND field NOT IN ('birthDate','address','gender','nationalId','bankAccount','privatePhone') AND field NOT LIKE 'contacts.%' AND field NOT LIKE 'emergency%'`
+		l.Where(`field NOT IN ('birthDate','address','gender','nationalId','bankAccount','privatePhone') AND field NOT LIKE 'contacts.%' AND field NOT LIKE 'emergency%'`)
 	}
 	if g.Employment == accNone {
-		where += ` AND field NOT IN ('jobFamily','level','ftePercent','workDays','probationEnd','noticeMonths')`
+		l.Where(`field NOT IN ('jobFamily','level','ftePercent','workDays','probationEnd','noticeMonths')`)
 	}
-	total := count(db, `SELECT COUNT(*) FROM history WHERE `+where, id)
-	rows, err := db.Query(`SELECT id,at,actor,field,old_value,new_value FROM history WHERE `+where+` ORDER BY id DESC LIMIT ? OFFSET ?`, id, size, (pageNo-1)*size)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []historyEntry{}
-	for rows.Next() {
+	return q.Page(&l, func(rows *sql.Rows) (any, error) {
 		var h historyEntry
-		if err := rows.Scan(&h.ID, &h.At, &h.Actor, &h.Field, &h.Old, &h.New); err != nil {
-			return nil, err
-		}
-		items = append(items, h)
-	}
-	return page{items, total, pageNo, size}, rows.Err()
+		err := rows.Scan(&h.ID, &h.At, &h.Actor, &h.Field, &h.Old, &h.New)
+		return h, err
+	})
 }
 
 type trailEntry struct {
@@ -327,32 +323,28 @@ func (s *Server) employeeTrail(q *req, db DB) (any, error) {
 		return nil, forbidden()
 	}
 	g := s.groupsFor(db, q.user, e)
-	sqlText := `SELECT at,'audit',user_name,summary FROM audit_log WHERE entity='employee' AND entity_id=?1
+	// id is a number read from the path, so it may stand in the text of the query.
+	n := strconv.FormatInt(id, 10)
+	from := `SELECT at AS at,'audit' AS kind,user_name AS actor,summary AS summary FROM klar_audit WHERE entity='employee' AND entity_id=` + n + `
 		UNION ALL SELECT r.created_at,'job',COALESCE(u.first_name||' '||u.last_name,''),'Job record from '||r.effective_from||' ('||r.reason||')'||CASE WHEN r.cancelled_at IS NULL THEN '' ELSE ', cancelled' END
-			FROM employment_records r LEFT JOIN employees u ON u.id=r.created_by WHERE r.employee_id=?1`
+			FROM employment_records r LEFT JOIN employees u ON u.id=r.created_by WHERE r.employee_id=` + n
 	if g.Compensation != accNone {
-		sqlText += ` UNION ALL SELECT r.created_at,'pay',COALESCE(u.first_name||' '||u.last_name,''),'Pay record from '||r.effective_from||' ('||r.reason||')'||CASE WHEN r.cancelled_at IS NULL THEN '' ELSE ', cancelled' END
-			FROM compensation_records r LEFT JOIN employees u ON u.id=r.created_by WHERE r.employee_id=?1`
+		from += ` UNION ALL SELECT r.created_at,'pay',COALESCE(u.first_name||' '||u.last_name,''),'Pay record from '||r.effective_from||' ('||r.reason||')'||CASE WHEN r.cancelled_at IS NULL THEN '' ELSE ', cancelled' END
+			FROM compensation_records r LEFT JOIN employees u ON u.id=r.created_by WHERE r.employee_id=` + n
 	}
-	pageNo, size := q.intParam("page", 1), q.intParam("pageSize", 25)
-	if pageNo < 1 || size < 1 || size > 200 {
-		return nil, fieldErrors(map[string]string{"page": "page must be 1 or more and pageSize between 1 and 200"})
+	// Newest first; the same moment lists audit, then job, then pay (kind in order).
+	l := klar.List{
+		Columns: `t.at,t.kind,t.actor,t.summary`,
+		From:    `(` + from + `) t`,
+		Sorts:   map[string]string{"at": "t.at"},
+		Sort:    "at", Desc: true,
+		Key: `(CASE t.kind WHEN 'audit' THEN 3 WHEN 'job' THEN 2 ELSE 1 END)`,
 	}
-	total := count(db, `SELECT COUNT(*) FROM (`+sqlText+`)`, id)
-	rows, err := db.Query(sqlText+` ORDER BY 1 DESC,2 LIMIT ?2 OFFSET ?3`, id, size, (pageNo-1)*size)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []trailEntry{}
-	for rows.Next() {
+	return q.Page(&l, func(rows *sql.Rows) (any, error) {
 		var t trailEntry
-		if err := rows.Scan(&t.At, &t.Kind, &t.Actor, &t.Summary); err != nil {
-			return nil, err
-		}
-		items = append(items, t)
-	}
-	return page{items, total, pageNo, size}, rows.Err()
+		err := rows.Scan(&t.At, &t.Kind, &t.Actor, &t.Summary)
+		return t, err
+	})
 }
 
 type accessLogEntry struct {

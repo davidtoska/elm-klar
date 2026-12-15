@@ -49,7 +49,7 @@ func TestReviewsFlow(t *testing.T) {
 	if !seen {
 		t.Fatal("the subject cannot see the submitted review")
 	}
-	if n := count(s.db, `SELECT COUNT(*) FROM audit_log WHERE entity='review' AND entity_id=?`, id); n != 3 {
+	if n := count(s.db, `SELECT COUNT(*) FROM klar_audit WHERE entity='review' AND entity_id=?`, id); n != 3 {
 		t.Fatalf("review audit rows: %d", n)
 	}
 }

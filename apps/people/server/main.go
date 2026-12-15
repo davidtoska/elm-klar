@@ -1,16 +1,12 @@
 package main
 
 import (
-	"context"
+	"database/sql"
 	"flag"
 	"fmt"
 	"log"
 	"net"
-	"net/http"
-	"os"
-	"os/signal"
 	"strconv"
-	"syscall"
 	"time"
 )
 
@@ -70,35 +66,22 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	db, err := openDB(*database)
+	var seed func(*sql.DB) error
+	if *demo {
+		seed = func(db *sql.DB) error { return seedDemo(db, now().In(osloZone), size) }
+	}
+	server, err := newServer(*database, *public, now, *demo, seed)
 	if err != nil {
 		log.Fatal(err)
 	}
-	defer db.Close()
-	if *demo {
-		if err := seedDemo(db, now().In(osloZone), size); err != nil {
-			log.Fatal(err)
-		}
-	}
+	defer server.app.Close()
 	listener, err := net.Listen("tcp", net.JoinHostPort(*host, strconv.Itoa(*port)))
 	if err != nil {
 		log.Fatal(err)
 	}
-	server := &http.Server{Handler: newServer(db, *public, now, *demo), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}
 	// The automatically assigned port is printed so scripts can find it.
 	fmt.Printf("People ready at http://%s\n", listener.Addr())
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	drained := make(chan struct{})
-	go func() {
-		defer close(drained)
-		<-ctx.Done()
-		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		_ = server.Shutdown(shutdown)
-	}()
-	if err := server.Serve(listener); err != nil && err != http.ErrServerClosed {
+	if err := server.app.Serve(listener); err != nil {
 		log.Fatal(err)
 	}
-	<-drained
 }

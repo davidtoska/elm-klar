@@ -31,7 +31,7 @@ test('C1 Sign in: a wrong password stays on the form, the right one opens the ho
   await fill(page, 'Email', hr.email);
   await fill(page, 'Password', 'not-the-password');
   await page.click('#sign-in');
-  await see(page, 'The email or password is not correct.');
+  await see(page, 'The email or password is wrong.');
   assert.equal(await page.evaluate('location.href'), before, 'a failed sign-in does not navigate');
   assert.equal(await page.evaluate('document.querySelector("#sign-in-email").value'), hr.email, 'the email is kept');
   assert.ok(await page.evaluate('!!document.querySelector("#sign-in")'), 'still on the sign-in page');

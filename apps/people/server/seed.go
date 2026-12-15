@@ -476,7 +476,7 @@ func seedDemo(db *sql.DB, today time.Time, size seedSize) error {
 	if err := seedLeave(tx, today); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(`INSERT INTO audit_log(at,user_id,user_name,action,entity,entity_id,summary) VALUES(?,?,?,?,?,?,?)`,
+	if _, err := tx.Exec(`INSERT INTO klar_audit(at,user_id,user_name,action,entity,entity_id,summary) VALUES(?,?,?,?,?,?,?)`,
 		seedToday+"T07:00:00Z", 0, "System", "seed", "company", 0, fmt.Sprintf("Seeded %d employees", len(people))); err != nil {
 		return err
 	}

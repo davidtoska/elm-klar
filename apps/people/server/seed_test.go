@@ -22,7 +22,7 @@ func tableSums(t *testing.T, size seedSize) string {
 		t.Fatal(err)
 	}
 	out := ""
-	rows, err := db.Query(`SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT IN ('migrations','users','sessions') ORDER BY name`)
+	rows, err := db.Query(`SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT IN ('schema_migrations','users','klar_sessions','klar_idempotency') ORDER BY name`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestSmallSeedShapeAndNamedPeople(t *testing.T) {
 	}
 	for _, a := range demoAccounts {
 		r := (&client{t: t, base: ts.URL}).signInRaw(a.email(), a.password())
-		if a.inactive && r.status != 401 || !a.inactive && r.status != 201 {
+		if a.inactive && r.status != 401 || !a.inactive && r.status != 200 {
 			t.Fatalf("%s: sign in answered %d", a.key, r.status)
 		}
 	}

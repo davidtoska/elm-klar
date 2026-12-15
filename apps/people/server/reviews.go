@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
 var periodPattern = regexp.MustCompile(`^20[0-9]{2}-H[12]$`)
@@ -24,8 +26,12 @@ type review struct {
 	CanEdit      bool   `json:"canEdit"`
 }
 
-const reviewSelect = `SELECT v.id,v.employee_id,e.first_name||' '||e.last_name,v.reviewer_id,r.first_name||' '||r.last_name,v.period,v.rating,v.status,v.summary,v.updated_at
-	FROM reviews v JOIN employees e ON e.id=v.employee_id JOIN employees r ON r.id=v.reviewer_id`
+const reviewColumns = `v.id,v.employee_id,e.first_name||' '||e.last_name,v.reviewer_id,r.first_name||' '||r.last_name,v.period,v.rating,v.status,v.summary,v.updated_at`
+
+const reviewFrom = `reviews v JOIN employees e ON e.id=v.employee_id JOIN employees r ON r.id=v.reviewer_id`
+
+const reviewSelect = `SELECT ` + reviewColumns + `
+	FROM ` + reviewFrom
 
 func scanReview(rows interface{ Scan(...any) error }, u *User) (review, error) {
 	var v review
@@ -53,24 +59,28 @@ func visibleReview(u *User, v *review) bool {
 	return v.EmployeeID == u.EmployeeID && v.Status == "submitted"
 }
 
-var reviewSorts = listSpec{
-	sorts: map[string]string{
-		"period": "v.period", "rating": "v.rating", "status": "v.status", "updated": "v.updated_at",
-		"employee": "e.last_name COLLATE NOCASE, e.first_name COLLATE NOCASE",
-	},
-	defaultSort: "period", defaultDir: "desc",
+func reviewList() klar.List {
+	return klar.List{
+		Columns: reviewColumns,
+		From:    reviewFrom,
+		Sorts: map[string]string{
+			"period": "v.period", "rating": "v.rating", "status": "v.status", "updated": "v.updated_at",
+			"employee": byPerson,
+		},
+		Sort: "period", Desc: true, Key: "v.id",
+	}
 }
 
 func (s *Server) listReviews(q *req, db DB) (any, error) {
-	var f filter
+	l := reviewList()
 	switch scope := q.param("scope"); scope {
 	case "", "mine":
-		f.add(`v.employee_id=? AND v.status='submitted'`, q.user.EmployeeID)
+		l.Where(`v.employee_id=? AND v.status='submitted'`, q.user.EmployeeID)
 	case "team":
 		if !q.user.can("leave.viewTeam") && !q.user.can("reviews.manage") {
 			return nil, forbidden()
 		}
-		f.add(`v.reviewer_id=?`, q.user.EmployeeID)
+		l.Where(`v.reviewer_id=?`, q.user.EmployeeID)
 	case "all":
 		if !q.user.can("reviews.manage") {
 			return nil, forbidden()
@@ -82,33 +92,13 @@ func (s *Server) listReviews(q *req, db DB) (any, error) {
 		if v != "draft" && v != "submitted" {
 			return nil, fieldErrors(map[string]string{"status": "Unknown status " + v})
 		}
-		f.add(`v.status=?`, v)
+		l.Where(`v.status=?`, v)
 	}
 	if v := q.param("period"); v != "" {
-		f.add(`v.period=?`, v)
+		l.Where(`v.period=?`, v)
 	}
-	if t := q.param("q"); t != "" {
-		f.add(`lower(e.first_name||' '||e.last_name) LIKE ? ESCAPE '\'`, likePattern(t))
-	}
-	order, pageNo, size, offset, err := q.paging(reviewSorts)
-	if err != nil {
-		return nil, err
-	}
-	total := count(db, `SELECT COUNT(*) FROM reviews v JOIN employees e ON e.id=v.employee_id`+f.where(), f.args...)
-	rows, err := db.Query(reviewSelect+f.where()+` ORDER BY `+order+` LIMIT ? OFFSET ?`, append(append([]any{}, f.args...), size, offset)...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []review{}
-	for rows.Next() {
-		v, err := scanReview(rows, q.user)
-		if err != nil {
-			return nil, err
-		}
-		items = append(items, v)
-	}
-	return page{items, total, pageNo, size}, rows.Err()
+	l.Search(q.param("q"), `e.first_name||' '||e.last_name`)
+	return q.Page(&l, func(rows *sql.Rows) (any, error) { return scanReview(rows, q.user) })
 }
 
 type reviewInput struct {

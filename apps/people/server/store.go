@@ -2,26 +2,22 @@ package main
 
 import (
 	"database/sql"
-	"fmt"
 	"os"
 	"path/filepath"
 
-	_ "modernc.org/sqlite"
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
 // DB is what handlers read and write through: the database for reads, the
 // transaction of the request for writes.
-type DB interface {
-	Exec(string, ...any) (sql.Result, error)
-	Query(string, ...any) (*sql.Rows, error)
-	QueryRow(string, ...any) *sql.Row
-}
+type DB = klar.DB
 
-// migrations are applied in order, each in its own transaction, and recorded in
-// the migrations table. Never edit an applied migration; append a new one.
-var migrations = []string{
-	// 1: organisation
-	`CREATE TABLE departments(
+// migrations are applied in order by klar.Open, each in its own transaction, and
+// recorded in schema_migrations. Never edit an applied migration; append a new one.
+// Versions 1 to 6 are the ones the owner's database already has (they were kept in
+// a table called migrations until version 7: see adoptOldMigrations).
+var migrations = []klar.Migration{
+	{Version: 1, Name: "organisation", SQL: `CREATE TABLE departments(
 		id INTEGER PRIMARY KEY,
 		name TEXT NOT NULL UNIQUE,
 		parent_id INTEGER REFERENCES departments(id),
@@ -64,9 +60,8 @@ var migrations = []string{
 		field TEXT NOT NULL,
 		old_value TEXT NOT NULL,
 		new_value TEXT NOT NULL);
-	CREATE INDEX history_employee ON history(employee_id, id);`,
-	// 2: accounts, leave, reviews, onboarding
-	`CREATE TABLE users(
+	CREATE INDEX history_employee ON history(employee_id, id);`},
+	{Version: 2, Name: "accounts_leave_reviews_onboarding", SQL: `CREATE TABLE users(
 		id INTEGER PRIMARY KEY,
 		employee_id INTEGER NOT NULL UNIQUE REFERENCES employees(id),
 		email TEXT NOT NULL UNIQUE COLLATE NOCASE,
@@ -117,9 +112,8 @@ var migrations = []string{
 		due_date TEXT NOT NULL,
 		done INTEGER NOT NULL DEFAULT 0,
 		done_at TEXT NOT NULL DEFAULT '');
-	CREATE INDEX onboarding_employee ON onboarding_tasks(employee_id, id);`,
-	// 3: audit, idempotency, preferences
-	`CREATE TABLE audit(
+	CREATE INDEX onboarding_employee ON onboarding_tasks(employee_id, id);`},
+	{Version: 3, Name: "audit_idempotency_preferences", SQL: `CREATE TABLE audit(
 		id INTEGER PRIMARY KEY,
 		at TEXT NOT NULL,
 		actor_id INTEGER NOT NULL,
@@ -140,60 +134,58 @@ var migrations = []string{
 		user_id INTEGER PRIMARY KEY REFERENCES users(id),
 		locale TEXT NOT NULL DEFAULT 'en',
 		theme TEXT NOT NULL DEFAULT 'system',
-		density TEXT NOT NULL DEFAULT 'comfortable');`,
-	// 4: roles, hashed sessions, per-user idempotency, audit_log (migration4.go)
-	migration4(),
-	// 5: organisation, effective-dated records, field access (migration5.go)
-	migration5(),
-	// 6: leave types, policies, ledger, approval tables (migration6.go)
-	migration6(),
+		density TEXT NOT NULL DEFAULT 'comfortable');`},
+	{Version: 4, Name: "roles_sessions_audit_log", SQL: migration4()},
+	{Version: 5, Name: "organisation_records_field_access", SQL: migration5()},
+	{Version: 6, Name: "leave_types_policies_ledger", SQL: migration6()},
+	// Sessions and the audit trail are kept by klar-go from here on. An audit row keeps
+	// its id; its user_id was an employee id and is now the id of that employee's user
+	// (0 when there is none, as for the seed's own row).
+	{Version: 7, Name: "klar_tables", SQL: `
+INSERT INTO klar_sessions(token_hash,user_id,created_at,expires_at)
+  SELECT token_hash,user_id,created_at,expires_at FROM sessions;
+INSERT INTO klar_audit(id,at,user_id,user_name,action,entity,entity_id,summary,detail,idempotency_key)
+  SELECT a.id,a.at,COALESCE((SELECT u.id FROM users u WHERE u.employee_id=a.user_id),0),a.user_name,a.action,a.entity,a.entity_id,a.summary,
+    CASE WHEN a.detail='' THEN '{}' ELSE a.detail END,a.idempotency_key FROM audit_log a;
+DROP TABLE audit_log;
+DROP TABLE sessions;
+DROP TABLE idempotency;
+`},
 }
 
-func openDB(path string) (*sql.DB, error) {
-	if path != ":memory:" {
-		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-			return nil, err
-		}
+// adoptOldMigrations moves the versions the owner's database recorded in its own
+// migrations table into schema_migrations, so klar.Open runs only what is new.
+// KLAR-GO GAP: klar.Open knows no database that was migrated before klar-go; this is the
+// smallest step that keeps People's numbering (1 to 6) and its data.
+func adoptOldMigrations(path string) error {
+	if _, err := os.Stat(path); err != nil {
+		return nil // a new database has nothing to adopt
 	}
-	db, err := sql.Open("sqlite", path+"?_txlock=immediate&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)")
+	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(path)+"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)")
 	if err != nil {
-		return nil, err
-	}
-	// Reads use the pool; a write handler uses only its own transaction, because a
-	// second connection would wait for the first and the request would hang.
-	db.SetMaxOpenConns(4)
-	if err := migrate(db); err != nil {
-		db.Close()
-		return nil, err
-	}
-	return db, nil
-}
-
-func migrate(db *sql.DB) error {
-	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS migrations(version INTEGER PRIMARY KEY, at TEXT NOT NULL)`); err != nil {
 		return err
 	}
-	var applied int
-	if err := db.QueryRow(`SELECT COALESCE(MAX(version),0) FROM migrations`).Scan(&applied); err != nil {
+	defer db.Close()
+	if count(db, `SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='migrations'`) == 0 {
+		return nil
+	}
+	tx, err := db.Begin()
+	if err != nil {
 		return err
 	}
-	for i := applied; i < len(migrations); i++ {
-		tx, err := db.Begin()
-		if err != nil {
-			return err
-		}
-		if _, err = tx.Exec(migrations[i]); err == nil {
-			_, err = tx.Exec(`INSERT INTO migrations(version, at) VALUES(?, datetime('now'))`, i+1)
-		}
-		if err != nil {
-			tx.Rollback()
-			return fmt.Errorf("migration %d: %w", i+1, err)
-		}
-		if err = tx.Commit(); err != nil {
+	defer tx.Rollback()
+	if _, err = tx.Exec(`CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)`); err != nil {
+		return err
+	}
+	for _, m := range migrations {
+		if _, err = tx.Exec(`INSERT OR IGNORE INTO schema_migrations(version,name,applied_at) SELECT version,?,at FROM migrations WHERE version=?`, m.Name, m.Version); err != nil {
 			return err
 		}
 	}
-	return nil
+	if _, err = tx.Exec(`DROP TABLE migrations`); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func count(db DB, query string, args ...any) int {

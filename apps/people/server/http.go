@@ -1,45 +1,30 @@
 package main
 
 import (
-	"bytes"
 	"database/sql"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 	_ "time/tzdata" // so Europe/Oslo works on every machine, Windows included
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
-const (
-	sessionCookie     = "people_session"
-	idempotencyHeader = "Idempotency-Key"
-	maxBody           = 1 << 20
-)
-
+// Server is People's application: klar's App with the handlers of the routes.
 type Server struct {
-	db     *sql.DB
-	public string
-	now    func() time.Time
-	demo   bool
-	mux    *http.ServeMux
-	routes []routeDef
-
-	grantsMu sync.RWMutex
-	grants   map[string]map[string]bool // role -> permission, from role_permissions
+	app  *klar.App[*User]
+	db   *sql.DB
+	now  func() time.Time
+	demo bool
 
 	rollMu   sync.Mutex
 	rolledTo string // the day roll-forward has reached
-
-	mu       sync.Mutex
-	failures map[string][]time.Time // failed sign-ins per address, for the throttle
 }
 
+// User is the signed-in person (klar.Account). grants holds the role's permissions
+// as the request began.
 type User struct {
 	ID         int64  `json:"id"`
 	EmployeeID int64  `json:"employeeId"`
@@ -47,19 +32,17 @@ type User struct {
 	Name       string `json:"name"`
 	Role       string `json:"role"`
 
-	grants map[string]bool // the role's permissions when the request began
+	grants map[string]bool
 }
 
-// apiErr is the one error shape of the API (COMMON 1.11).
-type apiErr struct {
-	Status  int               `json:"-"`
-	Code    string            `json:"code"`
-	Message string            `json:"message"`
-	Fields  map[string]string `json:"fields"`
-	Current any               `json:"current,omitempty"`
-}
+// Can tells whether the user's role holds the permission.
+func (u *User) Can(permission string) bool { return u.grants[permission] }
 
-func (e *apiErr) Error() string { return e.Message }
+// AuditName is the name the audit trail shows.
+func (u *User) AuditName() string { return u.Name }
+
+// apiErr is klar's Problem, the one error shape of the API (COMMON 1.11).
+type apiErr = klar.Problem
 
 func httpErr(status int, code, message string) *apiErr {
 	return &apiErr{Status: status, Code: code, Message: message, Fields: map[string]string{}}
@@ -76,36 +59,24 @@ func notFound(what string) *apiErr {
 	return httpErr(404, "notFound", what+" was not found.")
 }
 
-// req is the context of one request (COMMON's Ctx).
+// req is one request of a handler: klar's Ctx with People's small helpers.
 type req struct {
-	w       http.ResponseWriter
-	r       *http.Request
-	s       *Server
-	user    *User
-	body    []byte
-	audited bool
-
-	afterCommit []func() // run once a write has committed
+	*klar.Ctx[*User]
+	s    *Server
+	user *User
+	r    *http.Request
+	w    http.ResponseWriter
 }
 
-func (q *req) decode(dst any) error {
-	dec := json.NewDecoder(bytes.NewReader(q.body))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(dst); err != nil {
-		return httpErr(400, "badRequest", "The request body is not valid JSON for this operation: "+err.Error())
-	}
-	return nil
-}
+func (q *req) decode(dst any) error { return q.Decode(dst) }
 
-func (q *req) pathID(name string) (int64, error) {
-	id, err := strconv.ParseInt(q.r.PathValue(name), 10, 64)
-	if err != nil || id < 1 {
-		return 0, notFound("The record")
-	}
-	return id, nil
-}
+func (q *req) pathID(name string) (int64, error) { return q.PathID(name) }
 
-func (q *req) param(name string) string { return strings.TrimSpace(q.r.URL.Query().Get(name)) }
+func (q *req) param(name string) string { return q.Param(name) }
+
+func (q *req) say(en, nb string) string { return q.Say(en, nb) }
+
+func (q *req) dateParam(name string) (string, error) { return q.Date(name) }
 
 func (q *req) intParam(name string, fallback int) int {
 	n, err := strconv.Atoi(q.param(name))
@@ -119,11 +90,39 @@ func (q *req) intParam(name string, fallback int) int {
 func (q *req) now() time.Time { return q.s.now() }
 func (q *req) today() string  { return q.s.today() }
 
+// audit records a write in the same transaction as the write itself. A write that
+// commits without calling it gets a generic row from klar.
+func (q *req) audit(db DB, action, entity string, entityID int64, summary string) error {
+	return q.Audit(action, entity, entityID, summary, nil)
+}
+
 // handler is shared by reads (db is the pool) and writes (db is the request's transaction).
 type handler func(q *req, db DB) (any, error)
 
 // created answers 201.
 type created struct{ body any }
+
+func (s *Server) newReq(c *klar.Ctx[*User]) *req {
+	return &req{Ctx: c, s: s, user: c.User, r: c.R, w: c.W}
+}
+
+// handle makes klar's handler of one of People's: the problems it returns speak the
+// language of the request, a created answer is 201 and a change with no answer is 204.
+func (s *Server) handle(h handler) klar.Handler[*User] {
+	return func(c *klar.Ctx[*User]) (any, error) {
+		out, err := h(s.newReq(c), c.DB)
+		if err != nil {
+			return nil, localized(c.R, err)
+		}
+		if made, ok := out.(created); ok {
+			c.Status, out = http.StatusCreated, made.body
+		}
+		if out == nil && c.R.Method != http.MethodGet {
+			c.Status = http.StatusNoContent
+		}
+		return out, nil
+	}
+}
 
 func (s *Server) stamp() string { return s.now().UTC().Format(time.RFC3339) }
 
@@ -160,78 +159,5 @@ func (m Moment) MarshalJSON() ([]byte, error) {
 // millis is the one place that turns a time into the number JSON carries.
 func millis(t time.Time) int64 { return t.UnixMilli() }
 
-// ---- answers ----
-
-func writeRaw(w http.ResponseWriter, status int, raw []byte) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(status)
-	w.Write(append(raw, '\n'))
-}
-
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	raw, err := json.Marshal(v)
-	if err != nil {
-		writeError(w, nil, err)
-		return
-	}
-	writeRaw(w, status, raw)
-}
-
-// writeError answers a problem, in Norwegian when the request asks for it.
-func writeError(w http.ResponseWriter, r *http.Request, err error) {
-	var e *apiErr
-	if !errors.As(err, &e) {
-		e = httpErr(500, "internal", "Something went wrong on the server.")
-		fmt.Fprintln(os.Stderr, "internal error:", err)
-	}
-	writeJSON(w, e.Status, localized(r, e))
-}
-
-// ---- static files ----
-
-func (s *Server) static(w http.ResponseWriter, r *http.Request) {
-	name := filepath.Clean(strings.TrimPrefix(r.URL.Path, "/"))
-	if name == "." {
-		name = "index.html"
-	}
-	full := filepath.Join(s.public, name)
-	if info, err := os.Stat(full); err != nil || info.IsDir() {
-		if filepath.Ext(name) != "" {
-			http.NotFound(w, r)
-			return
-		}
-		full = filepath.Join(s.public, "index.html") // client-side routes
-	}
-	w.Header().Set("Cache-Control", "no-cache")
-	http.ServeFile(w, r, full)
-}
-
-const contentSecurityPolicy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
-
-// ServeHTTP sets the security headers on every answer and refuses a write
-// whose Origin is not this host.
-func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	h := w.Header()
-	h.Set("X-Content-Type-Options", "nosniff")
-	h.Set("Referrer-Policy", "same-origin")
-	h.Set("X-Frame-Options", "DENY")
-	h.Set("Cross-Origin-Opener-Policy", "same-origin")
-	h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
-	h.Set("Content-Security-Policy", contentSecurityPolicy)
-	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		if origin := r.Header.Get("Origin"); origin != "" && !sameHost(origin, r.Host) {
-			writeError(w, r, forbidden())
-			return
-		}
-	}
-	s.mux.ServeHTTP(w, r)
-}
-
-func sameHost(origin, host string) bool {
-	rest := origin
-	if i := strings.Index(origin, "://"); i >= 0 {
-		rest = origin[i+3:]
-	}
-	return rest == host
-}
+// ServeHTTP is klar's: security headers, the API and the built client.
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.app.ServeHTTP(w, r) }

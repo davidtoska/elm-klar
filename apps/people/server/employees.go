@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
 var (
@@ -43,12 +45,16 @@ type employeeRecord struct {
 	Level, FtePercent, NoticeMonths            int
 }
 
-const employeeSelect = `SELECT e.id,e.number,e.first_name,e.last_name,e.email,e.phone,e.title,e.department_id,d.name,
+const employeeColumns = `e.id,e.number,e.first_name,e.last_name,e.email,e.phone,e.title,e.department_id,d.name,
 	COALESCE(e.manager_id,0),COALESCE(m.first_name||' '||m.last_name,''),e.status,e.location,e.employment_type,e.hire_date,
 	e.birth_date,e.address,e.salary_minor,e.currency,e.bonus_percent,e.version,e.updated_at,
 	e.country,COALESCE(e.location_id,0),e.job_family,e.level,e.fte_percent,e.work_days,e.probation_end,e.notice_months,
-	e.termination_date,e.termination_reason,e.gender,e.national_id,e.bank_account,e.private_phone,e.preferred_name
-	FROM employees e JOIN departments d ON d.id=e.department_id LEFT JOIN employees m ON m.id=e.manager_id`
+	e.termination_date,e.termination_reason,e.gender,e.national_id,e.bank_account,e.private_phone,e.preferred_name`
+
+const employeeFrom = `employees e JOIN departments d ON d.id=e.department_id LEFT JOIN employees m ON m.id=e.manager_id`
+
+const employeeSelect = `SELECT ` + employeeColumns + `
+	FROM ` + employeeFrom
 
 func (e *employeeRecord) scan(row interface{ Scan(...any) error }) error {
 	return row.Scan(&e.ID, &e.Number, &e.FirstName, &e.LastName, &e.Email, &e.Phone, &e.Title, &e.DepartmentID, &e.DepartmentName,
@@ -108,20 +114,29 @@ func (e *employeeRecord) state(today string) string {
 	return "active"
 }
 
-var employeeSorts = listSpec{
-	sorts: map[string]string{
-		"id":         "e.id",
-		"name":       "e.last_name COLLATE NOCASE, e.first_name COLLATE NOCASE",
-		"lastName":   "e.last_name COLLATE NOCASE",
-		"firstName":  "e.first_name COLLATE NOCASE",
-		"title":      "e.title COLLATE NOCASE",
-		"department": "d.name COLLATE NOCASE",
-		"hireDate":   "e.hire_date",
-		"number":     "e.number",
-		"status":     "e.status",
-		"location":   "e.location",
-	},
-	defaultSort: "name", defaultDir: "asc",
+// byPerson sorts by last name, then first name, in one expression: klar.List gives a sort
+// key one expression and one direction. KLAR-GO GAP: a two-column sort key, so a name sort
+// cannot use the employees_name index.
+const byPerson = `(e.last_name||char(1)||e.first_name) COLLATE NOCASE`
+
+func employeeList() klar.List {
+	return klar.List{
+		Columns: employeeColumns,
+		From:    employeeFrom,
+		Sorts: map[string]string{
+			"id":         "e.id",
+			"name":       byPerson,
+			"lastName":   "e.last_name COLLATE NOCASE",
+			"firstName":  "e.first_name COLLATE NOCASE",
+			"title":      "e.title COLLATE NOCASE",
+			"department": "d.name COLLATE NOCASE",
+			"hireDate":   "e.hire_date",
+			"number":     "e.number",
+			"status":     "e.status",
+			"location":   "e.location",
+		},
+		Sort: "name", Key: "e.id",
+	}
 }
 
 // directoryRow is a row of the Directory: the public fields and the derived state.
@@ -164,12 +179,9 @@ func (q *req) idList(name string) ([]int64, error) {
 }
 
 func (s *Server) listEmployees(q *req, db DB) (any, error) {
-	var f filter
+	l := employeeList()
 	today := q.today()
-	if t := q.param("q"); t != "" {
-		p := likePattern(t)
-		f.add(`(lower(e.first_name||' '||e.last_name) LIKE ? ESCAPE '\' OR lower(e.email) LIKE ? ESCAPE '\' OR lower(e.number) LIKE ? ESCAPE '\' OR lower(e.title) LIKE ? ESCAPE '\')`, p, p, p, p)
-	}
+	l.Search(q.param("q"), `e.first_name||' '||e.last_name`, "e.email", "e.number", "e.title")
 	if ids, err := q.idList("department"); err != nil {
 		return nil, err
 	} else if len(ids) > 0 {
@@ -179,9 +191,9 @@ func (s *Server) listEmployees(q *req, db DB) (any, error) {
 			args[i] = id
 		}
 		if q.param("direct") == "1" || q.param("subtree") == "0" {
-			f.add(`e.department_id IN (`+marks+`)`, args...)
+			l.Where(`e.department_id IN (`+marks+`)`, args...)
 		} else {
-			f.add(`e.department_id IN (WITH RECURSIVE t(id) AS (SELECT id FROM departments WHERE id IN (`+marks+`) UNION ALL SELECT d2.id FROM departments d2 JOIN t ON d2.parent_id=t.id) SELECT id FROM t)`, args...)
+			l.Where(`e.department_id IN (WITH RECURSIVE t(id) AS (SELECT id FROM departments WHERE id IN (`+marks+`) UNION ALL SELECT d2.id FROM departments d2 JOIN t ON d2.parent_id=t.id) SELECT id FROM t)`, args...)
 		}
 	}
 	// state is the derived state of plan 3.2; status stays as the stored value.
@@ -196,13 +208,13 @@ func (s *Server) listEmployees(q *req, db DB) (any, error) {
 		for _, v := range values {
 			args = append(args, v)
 		}
-		f.add(`(`+derivedState+`) IN (`+marks+`)`, args...)
+		l.Where(`(`+derivedState+`) IN (`+marks+`)`, args...)
 	}
 	if v := q.param("status"); v != "" {
 		if !oneOf(v, statuses) {
 			return nil, fieldErrors(map[string]string{"status": "Unknown status " + v})
 		}
-		f.add(`e.status=?`, v)
+		l.Where(`e.status=?`, v)
 	}
 	if values := q.listParam("location"); len(values) > 0 {
 		for _, v := range values {
@@ -210,7 +222,7 @@ func (s *Server) listEmployees(q *req, db DB) (any, error) {
 				return nil, fieldErrors(map[string]string{"location": q.say("Unknown location "+v, "Ukjent sted "+v)})
 			}
 		}
-		f.in(`e.location`, values)
+		klar.In(&l, `e.location`, values)
 	}
 	if values := q.listParam("employmentType"); len(values) > 0 {
 		for _, v := range values {
@@ -218,7 +230,7 @@ func (s *Server) listEmployees(q *req, db DB) (any, error) {
 				return nil, fieldErrors(map[string]string{"employmentType": q.say("Unknown employment type "+v, "Ukjent ansettelsestype "+v)})
 			}
 		}
-		f.in(`e.employment_type`, values)
+		klar.In(&l, `e.employment_type`, values)
 	}
 	if values := q.listParam("level"); len(values) > 0 {
 		for _, v := range values {
@@ -226,7 +238,7 @@ func (s *Server) listEmployees(q *req, db DB) (any, error) {
 				return nil, fieldErrors(map[string]string{"level": q.say("level must be a number from 1 to 20", "level må være et tall fra 1 til 20")})
 			}
 		}
-		f.in(`e.level`, values)
+		klar.In(&l, `e.level`, values)
 	}
 	for _, bound := range []struct{ name, op string }{{"from", ">="}, {"to", "<="}} {
 		v, err := q.dateParam(bound.name)
@@ -234,7 +246,7 @@ func (s *Server) listEmployees(q *req, db DB) (any, error) {
 			return nil, err
 		}
 		if v != "" {
-			f.add(`e.hire_date `+bound.op+` ?`, v)
+			l.Where(`e.hire_date `+bound.op+` ?`, v)
 		}
 	}
 	managerParam := "managerId"
@@ -248,28 +260,15 @@ func (s *Server) listEmployees(q *req, db DB) (any, error) {
 				return nil, fieldErrors(map[string]string{managerParam: q.say("managerId must be an employee id or me", "managerId må være en ansatt-id eller me")})
 			}
 		}
-		f.add(`e.manager_id=?`, id)
+		l.Where(`e.manager_id=?`, id)
 	}
-	order, pageNo, size, offset, err := q.paging(employeeSorts)
-	if err != nil {
-		return nil, err
-	}
-	from := ` FROM employees e JOIN departments d ON d.id=e.department_id LEFT JOIN employees m ON m.id=e.manager_id` + f.where()
-	total := count(db, `SELECT COUNT(*)`+from, f.args...)
-	rows, err := db.Query(employeeSelect[:strings.Index(employeeSelect, "\n\tFROM")]+from+` ORDER BY `+order+` LIMIT ? OFFSET ?`, append(append([]any{}, f.args...), size, offset)...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []directoryRow{}
-	for rows.Next() {
+	return q.Page(&l, func(rows *sql.Rows) (any, error) {
 		var e employeeRecord
 		if err := e.scan(rows); err != nil {
 			return nil, err
 		}
-		items = append(items, directoryRow{e.listed(), e.state(today), e.Level})
-	}
-	return page{items, total, pageNo, size}, rows.Err()
+		return directoryRow{e.listed(), e.state(today), e.Level}, nil
+	})
 }
 
 func parseDate(s string) (time.Time, bool) {

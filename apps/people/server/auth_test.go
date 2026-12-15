@@ -40,7 +40,7 @@ func TestSignInAndThrottle(t *testing.T) {
 		t.Fatalf("sixth attempt: %d %v", r.status, r.body)
 	}
 	// Another address is not affected.
-	if r := anon.signInRaw("employee@people.example", "people-employee-1"); r.status != 201 {
+	if r := anon.signInRaw("employee@people.example", "people-employee-1"); r.status != 200 {
 		t.Fatalf("another address: %d", r.status)
 	}
 }
@@ -48,7 +48,7 @@ func TestSignInAndThrottle(t *testing.T) {
 func TestSessionCookieStrictAndHashed(t *testing.T) {
 	s, ts := newTestServer(t, 100)
 	c := &client{t: t, base: ts.URL}
-	if r := c.signInRaw("hr@people.example", "people-hr-1"); r.status != 201 {
+	if r := c.signInRaw("hr@people.example", "people-hr-1"); r.status != 200 {
 		t.Fatalf("sign in: %d", r.status)
 	}
 	ck := c.cookie
@@ -61,7 +61,7 @@ func TestSessionCookieStrictAndHashed(t *testing.T) {
 	if len(ck.Value) != 64 {
 		t.Fatalf("the token should be 32 random bytes in hex, got %d characters", len(ck.Value))
 	}
-	if count(s.db, `SELECT COUNT(*) FROM sessions WHERE token_hash=?`, ck.Value) != 0 || count(s.db, `SELECT COUNT(*) FROM sessions WHERE token_hash=?`, tokenHash(ck.Value)) != 1 {
+	if count(s.db, `SELECT COUNT(*) FROM klar_sessions WHERE token_hash=?`, ck.Value) != 0 || count(s.db, `SELECT COUNT(*) FROM klar_sessions WHERE token_hash=?`, tokenHash(ck.Value)) != 1 {
 		t.Fatal("the sessions table must hold the SHA-256 of the token, not the token")
 	}
 }
@@ -115,7 +115,7 @@ func TestSecurityHeaders(t *testing.T) {
 	}
 	page := r.hr.get("/")
 	check("page", page.header)
-	if page.header.Get("Cache-Control") != "no-cache" {
+	if page.header.Get("Cache-Control") != "no-store" { // klar sends a page with no-store, every other file with no-cache
 		t.Fatalf("static Cache-Control: %q", page.header.Get("Cache-Control"))
 	}
 	api := r.hr.get("/api/employees")
@@ -137,7 +137,7 @@ func TestSecurityHeaders(t *testing.T) {
 
 func TestWritesNeedJson(t *testing.T) {
 	_, r := setup(t)
-	if got := r.hr.sendWith("PUT", "/api/preferences", nil, "k-plain", map[string]string{"Content-Type": "text/plain"}); got.status != 400 && got.status != 422 {
+	if got := r.hr.sendWith("PUT", "/api/preferences", nil, "k-plain", map[string]string{"Content-Type": "text/plain"}); got.status != 415 { // klar checks the media type before it reads the body
 		t.Fatalf("empty body: %d", got.status)
 	}
 	req, _ := http.NewRequest("PUT", r.hr.base+"/api/preferences", strings.NewReader(`{"locale":"en"}`))
@@ -223,7 +223,7 @@ func TestDemoSession(t *testing.T) {
 		t.Fatalf("anonymous switch: %d", r.status)
 	}
 	// A switch needs no key, gives the new user's permissions and ends the old cookie.
-	before := count(s.db, `SELECT COUNT(*) FROM audit_log WHERE action='auth.switch'`)
+	before := count(s.db, `SELECT COUNT(*) FROM klar_audit WHERE action='auth.switch'`)
 	raw, _ := http.NewRequest("POST", ts.URL+"/api/demo-session", strings.NewReader(`{"email":"employee@people.example"}`))
 	raw.Header.Set("Content-Type", "application/json")
 	raw.AddCookie(hr.cookie)
@@ -256,7 +256,7 @@ func TestDemoSession(t *testing.T) {
 			t.Fatal("the employee got an HR permission")
 		}
 	}
-	if after := count(s.db, `SELECT COUNT(*) FROM audit_log WHERE action='auth.switch'`); after != before+1 {
+	if after := count(s.db, `SELECT COUNT(*) FROM klar_audit WHERE action='auth.switch'`); after != before+1 {
 		t.Fatalf("auth.switch audit rows: %d -> %d", before, after)
 	}
 }
@@ -299,7 +299,7 @@ func TestIdempotentReplay(t *testing.T) {
 	if got := count(s.db, `SELECT COUNT(*) FROM departments`); got != before+1 {
 		t.Fatalf("departments %d, want %d", got, before+1)
 	}
-	if got := count(s.db, `SELECT COUNT(*) FROM audit_log WHERE action='create' AND entity='department'`); got != 1 {
+	if got := count(s.db, `SELECT COUNT(*) FROM klar_audit WHERE action='create' AND entity='department'`); got != 1 {
 		t.Fatalf("audit rows for the replayed create: %d", got)
 	}
 }
@@ -326,7 +326,7 @@ func TestIdempotencyFailedStoresNothing(t *testing.T) {
 	if got := r.hr.send("POST", "/api/departments", validDept(""), "retry-key"); got.status != 422 {
 		t.Fatalf("invalid create: %d", got.status)
 	}
-	if got := count(s.db, `SELECT COUNT(*) FROM idempotency WHERE key='retry-key'`); got != 0 {
+	if got := count(s.db, `SELECT COUNT(*) FROM klar_idempotency WHERE key='retry-key'`); got != 0 {
 		t.Fatalf("a failed request stored %d idempotency rows", got)
 	}
 	if got := r.hr.send("POST", "/api/departments", validDept("Fixed"), "retry-key"); got.status != 201 {

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"regexp"
@@ -106,9 +105,8 @@ func (s *Server) updateEmployee(q *req, db DB) (any, error) {
 		return nil, err
 	}
 	var raw map[string]json.RawMessage
-	dec := json.NewDecoder(bytes.NewReader(q.body))
-	if err := dec.Decode(&raw); err != nil {
-		return nil, httpErr(400, "badRequest", "The request body is not valid JSON for this operation: "+err.Error())
+	if err := q.decode(&raw); err != nil {
+		return nil, err
 	}
 	denied := map[string]string{}
 	vals := map[string]string{} // posted text fields, contacts under their contacts.N.field key

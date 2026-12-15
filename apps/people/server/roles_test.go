@@ -22,7 +22,7 @@ func b1Database(t *testing.T) *sql.DB {
 		t.Fatal(err)
 	}
 	for i, m := range migrations[:3] {
-		if _, err := db.Exec(m); err != nil {
+		if _, err := db.Exec(m.SQL); err != nil {
 			t.Fatalf("migration %d: %v", i+1, err)
 		}
 		db.Exec(`INSERT INTO migrations(version, at) VALUES(?, 'then')`, i+1)
@@ -51,7 +51,7 @@ func TestMigrateFromB1Database(t *testing.T) {
 	if err := db.QueryRow(`SELECT role,active FROM users WHERE email='a@b.example'`).Scan(&role, &active); err != nil || role != "hr" || active != 1 {
 		t.Fatalf("the user did not survive: %v %s %d", err, role, active)
 	}
-	if count(db, `SELECT COUNT(*) FROM sessions WHERE token_hash='h' AND user_id=1`) != 1 {
+	if count(db, `SELECT COUNT(*) FROM klar_sessions WHERE token_hash='h' AND user_id=1`) != 1 {
 		t.Fatal("the session did not survive")
 	}
 	var prefs string
@@ -59,10 +59,10 @@ func TestMigrateFromB1Database(t *testing.T) {
 	if prefs != `{"locale":"nb","mode":"dark","density":"compact"}` {
 		t.Fatalf("preferences: %s", prefs)
 	}
-	if count(db, `SELECT COUNT(*) FROM audit_log WHERE user_name='A B'`) != 1 {
+	if count(db, `SELECT COUNT(*) FROM klar_audit WHERE user_name='A B'`) != 1 {
 		t.Fatal("the audit row did not survive the rename")
 	}
-	if count(db, `SELECT MAX(version) FROM migrations`) != len(migrations) {
+	if count(db, `SELECT MAX(version) FROM schema_migrations`) != len(migrations) {
 		t.Fatal("migration 4 was not recorded")
 	}
 	// A role outside the old CHECK now fits.
@@ -81,7 +81,7 @@ func TestMigrateFreshAndAgain(t *testing.T) {
 		t.Fatalf("a second open: %v", err)
 	}
 	defer db.Close()
-	if n := count(db, `SELECT COUNT(*) FROM migrations`); n != len(migrations) || len(migrations) != 6 {
+	if n := count(db, `SELECT COUNT(*) FROM schema_migrations`); n != len(migrations) || len(migrations) != 7 {
 		t.Fatalf("%d migrations recorded, %d known", n, len(migrations))
 	}
 }
@@ -187,12 +187,11 @@ func TestGrantChangeTakesEffect(t *testing.T) {
 }
 
 func TestStartWithoutDemoHasGrants(t *testing.T) {
-	db, err := openDB(filepath.Join(t.TempDir(), "p.sqlite"))
+	s, err := newServer(filepath.Join(t.TempDir(), "p.sqlite"), t.TempDir(), func() time.Time { return testClock }, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
-	s := newServer(db, t.TempDir(), func() time.Time { return testClock }, false)
+	defer s.app.Close()
 	if !s.can("hr", "audit.view") || !s.can("admin", "roles.manage") || s.can("employee", "audit.view") {
 		t.Fatal("a database started without --demo has no working grants")
 	}
