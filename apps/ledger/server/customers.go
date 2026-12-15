@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
 // Customer is a party that is invoiced.
@@ -60,17 +62,17 @@ func scanCustomer(r interface{ Scan(...any) error }) (*Customer, error) {
 
 // customerList builds the list of customers with the filters of both the list and its
 // CSV export: country and currency (several values with commas), overdue and active.
-func customerList(c *Ctx) *listSpec {
-	l := &listSpec{
-		columns: customerColumns(c.today),
-		from:    `customers c`,
-		sorts: map[string]string{"number": "c.number", "name": "c.name COLLATE NOCASE", "country": "c.country",
+func customerList(c *Ctx) *klar.List {
+	l := &klar.List{
+		Columns: customerColumns(c.today),
+		From:    `customers c`,
+		Sorts: map[string]string{"number": "c.number", "name": "c.name COLLATE NOCASE", "country": "c.country",
 			"currency": "c.currency", "outstanding": "(" + outstandingSQL + ")",
 			"overdue":     "(" + outstandingSQL + " AND i.due_date < '" + c.today + "')",
 			"lastInvoice": "(SELECT MAX(i.issue_date) FROM invoices i WHERE i.customer_id=c.id AND i.status IN ('issued','paid'))"},
-		defaultSort: "name", defaultDir: "asc",
+		Sort: "name", Key: "c.id",
 	}
-	l.like(c.str("q"), "c.number", "c.name", "c.email", "c.org_no", "c.vat_no")
+	l.Search(c.str("q"), "c.number", "c.name", "c.email", "c.org_no", "c.vat_no")
 	if v := c.str("country"); v != "" {
 		vals := strings.Split(v, ",")
 		for _, x := range vals {
@@ -80,7 +82,7 @@ func customerList(c *Ctx) *listSpec {
 				break
 			}
 		}
-		l.in("c.country", vals)
+		klar.In(l, "c.country", vals)
 	}
 	if v := c.str("currency"); v != "" {
 		vals := strings.Split(v, ",")
@@ -91,17 +93,17 @@ func customerList(c *Ctx) *listSpec {
 				break
 			}
 		}
-		l.in("c.currency", vals)
+		klar.In(l, "c.currency", vals)
 	}
 	if c.oneOf("active", "true", "false") {
-		l.and("c.active = ?", boolInt(c.str("active") == "true"))
+		l.Where("c.active = ?", boolInt(c.str("active") == "true"))
 	}
 	if c.oneOf("overdue", "true", "false") {
 		cond := `EXISTS (SELECT 1 FROM invoices i WHERE i.customer_id=c.id AND i.kind='invoice' AND i.status='issued' AND i.due_date < ?)`
 		if c.str("overdue") == "false" {
 			cond = "NOT " + cond
 		}
-		l.and(cond, c.today)
+		l.Where(cond, c.today)
 	}
 	return l
 }

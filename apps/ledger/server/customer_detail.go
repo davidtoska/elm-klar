@@ -3,8 +3,6 @@ package main
 import (
 	"database/sql"
 	"encoding/json"
-	"io"
-	"net/http"
 	"time"
 )
 
@@ -107,16 +105,15 @@ func customerStatement(c *Ctx) (any, error) {
 	if _, err := loadCustomer(c.db, c.today, id); err != nil {
 		return nil, err
 	}
-	l := &listSpec{}
-	c.dateFilter(l, "i.issue_date")
+	cond, bounds := c.dateBounds("i.issue_date")
 	if err := c.bad.err(); err != nil {
 		return nil, err
 	}
 	where := ""
-	for _, w := range l.where {
-		where += " AND " + w
+	if cond != "" {
+		where = " AND " + cond
 	}
-	args := append([]any{id}, l.args...)
+	args := append([]any{id}, bounds...)
 	rows, err := c.db.Query(`SELECT i.id,COALESCE(i.number,''),i.kind,i.issue_date,i.due_date,i.currency,i.gross,i.gross-i.paid_amount,
  (i.gross-i.paid_amount)*i.rate_ppm/1000000 FROM invoices i WHERE i.customer_id=? AND i.status='issued'`+where+` ORDER BY i.issue_date, i.id`, args...)
 	if err != nil {
@@ -164,13 +161,15 @@ func putViews(c *Ctx) (any, error) {
 	if !savedViewLists[list] {
 		return nil, fail(404, "notFound", "Not found.")
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(c.w, c.r.Body, 64<<10))
-	if err != nil {
-		return nil, fail(413, "payloadTooLarge", "The request body is too large or unreadable.")
-	}
 	var in viewsBody
-	if err := json.Unmarshal(body, &in); err != nil || len(in.Views) == 0 {
+	if err := c.decode(&in); err != nil {
+		return nil, err
+	}
+	if len(in.Views) == 0 {
 		return nil, fail(400, "badRequest", "The request body is not valid JSON for this request.")
+	}
+	if len(in.Views) > 64<<10 {
+		return nil, fail(413, "payloadTooLarge", "The request body is too large or unreadable.")
 	}
 	if _, err := c.db.Exec(`INSERT INTO saved_views(user_id,list,json,updated_at) VALUES(?,?,?,?)
  ON CONFLICT(user_id,list) DO UPDATE SET json=excluded.json, updated_at=excluded.updated_at`, c.user.ID, list, string(in.Views), c.stamp()); err != nil {

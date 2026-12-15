@@ -2,16 +2,22 @@ package main
 
 import (
 	"bytes"
+	"crypto/pbkdf2"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
 // The test calendar: today is 2026-12-13, so 2026-12 and 2026-11 are open, 2026-10 waits
@@ -22,11 +28,54 @@ type harness struct {
 	t      *testing.T
 	store  *Store
 	server *Server
+	path   string
 	tokens map[string]string
 	keys   int64
 }
 
-func init() { pbkdf2Rounds = 1000 }
+func init() { klar.PasswordRounds = 1000 }
+
+const (
+	sessionCookie     = "ledger_session"
+	idempotencyHeader = "Idempotency-Key"
+	permNone          = klar.Public
+	permAny           = klar.SignedIn
+	kindRead          = "read"
+)
+
+// route is one row of the route table, as the tests that walk it read it.
+type route struct{ kind, method, pattern, permission string }
+
+func (s *Server) routeTable() []route {
+	var out []route
+	for _, r := range s.app.Routes() {
+		out = append(out, route{r.Kind, r.Method, r.Pattern, r.Permission})
+	}
+	return out
+}
+
+// openStore opens (and migrates) the database of a path with a server on it.
+func openStore(path string) (*Store, error) {
+	s, err := newServer(path, "", true)
+	if err != nil {
+		return nil, err
+	}
+	return s.store, nil
+}
+
+func hashToken(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}
+
+// hashWith is a hash as the first version of the app made it: pbkdf2$rounds$salt$key.
+func hashWith(password string, salt []byte, rounds int) string {
+	key, err := pbkdf2.Key(sha256.New, password, salt, rounds, 32)
+	if err != nil {
+		panic(err)
+	}
+	return "pbkdf2$" + strconv.Itoa(rounds) + "$" + hex.EncodeToString(salt) + "$" + hex.EncodeToString(key)
+}
 
 // templates holds one seeded database file per volume, built once per test process and
 // copied for each test (S5: the seed-once-and-copy harness).
@@ -93,14 +142,13 @@ func newHarnessSized(t *testing.T, size seedSize) *harness {
 	if err := os.WriteFile(path, raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	store, err := openStore(path)
+	srv, err := newServer(path, t.TempDir(), true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = store.db.Close() })
-	srv := newServer(store, t.TempDir(), true)
+	t.Cleanup(func() { _ = srv.app.Close() })
 	srv.now = func() time.Time { return testToday }
-	return &harness{t: t, store: store, server: srv, tokens: map[string]string{}}
+	return &harness{t: t, store: srv.store, server: srv, path: path, tokens: map[string]string{}}
 }
 
 type reply struct {

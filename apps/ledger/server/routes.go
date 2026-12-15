@@ -1,108 +1,64 @@
 package main
 
-import "net/http"
+import klar "github.com/davidtoska/elm-klar/klar-go"
 
-// route is one line of the route table (COMMON 1.7). kind is the wrapper that registers
-// it; tests walk the table, so nothing reaches the mux any other way.
-type route struct {
-	kind       string
-	method     string
-	pattern    string
-	permission string
-	maxBytes   int64 // upload routes only
-	demoOnly   bool
-	handler    handler
-}
-
-var routeTable = []route{
-	{kind: kindRead, method: "GET", pattern: "/api/health", permission: permNone, handler: health},
-	{kind: kindQuery, method: "POST", pattern: "/api/session", permission: permNone, handler: signIn},
-	{kind: kindRead, method: "GET", pattern: "/api/session", permission: permAny, handler: getSession},
-	{kind: kindWrite, method: "DELETE", pattern: "/api/session", permission: permAny, handler: signOut},
-	{kind: kindRead, method: "GET", pattern: "/api/demo-users", permission: permNone, demoOnly: true, handler: demoUserList},
-	{kind: kindQuery, method: "POST", pattern: "/api/demo-session", permission: permAny, demoOnly: true, handler: demoSwitch},
-	{kind: kindWrite, method: "PUT", pattern: "/api/preferences", permission: permAny, handler: putPreferences},
-	{kind: kindRead, method: "GET", pattern: "/api/meta", permission: permAny, handler: meta},
-
-	{kind: kindRead, method: "GET", pattern: "/api/accounts", permission: "ledger.read", handler: listAccounts},
-	{kind: kindRead, method: "GET", pattern: "/api/accounts/tree", permission: "ledger.read", handler: accountTree},
-	{kind: kindRead, method: "GET", pattern: "/api/accounts/{id}/lines", permission: "ledger.read", handler: accountLines},
-	{kind: kindRead, method: "GET", pattern: "/api/accounts/{id}/trend", permission: "ledger.read", handler: accountTrend},
-	{kind: kindRead, method: "GET", pattern: "/api/accounts/{id}/lines/export.csv", permission: "ledger.read", handler: exportAccountLines},
-	{kind: kindWrite, method: "POST", pattern: "/api/accounts", permission: "account.manage", handler: createAccount},
-	{kind: kindRead, method: "GET", pattern: "/api/accounts/{id}", permission: "ledger.read", handler: getAccount},
-	{kind: kindWrite, method: "PUT", pattern: "/api/accounts/{id}", permission: "account.manage", handler: updateAccount},
-
-	{kind: kindRead, method: "GET", pattern: "/api/journal", permission: "ledger.read", handler: listJournal},
-	{kind: kindRead, method: "GET", pattern: "/api/journal/export.csv", permission: "ledger.read", handler: exportJournal},
-	{kind: kindRead, method: "GET", pattern: "/api/rates", permission: permAny, handler: listRates},
-	{kind: kindRead, method: "GET", pattern: "/api/rates/on", permission: permAny, handler: getRateOn},
-	{kind: kindWrite, method: "POST", pattern: "/api/journal", permission: "journal.post", handler: createJournal},
-	{kind: kindRead, method: "GET", pattern: "/api/journal/{id}", permission: "ledger.read", handler: getJournal},
-	{kind: kindWrite, method: "POST", pattern: "/api/journal/{id}/reverse", permission: "journal.reverse", handler: reverseJournal},
-
-	{kind: kindRead, method: "GET", pattern: "/api/customers", permission: "customer.read", handler: listCustomers},
-	{kind: kindRead, method: "GET", pattern: "/api/customers/export.csv", permission: "customer.read", handler: exportCustomers},
-	{kind: kindRead, method: "GET", pattern: "/api/customers/{id}/statement", permission: "customer.read", handler: customerStatement},
-	{kind: kindRead, method: "GET", pattern: "/api/views/{list}", permission: permAny, handler: getViews},
-	{kind: kindWrite, method: "PUT", pattern: "/api/views/{list}", permission: permAny, handler: putViews},
-	{kind: kindWrite, method: "POST", pattern: "/api/customers", permission: "customer.manage", handler: createCustomer},
-	{kind: kindRead, method: "GET", pattern: "/api/customers/{id}", permission: "customer.read", handler: getCustomer},
-	{kind: kindWrite, method: "PUT", pattern: "/api/customers/{id}", permission: "customer.manage", handler: updateCustomer},
-
-	{kind: kindRead, method: "GET", pattern: "/api/invoices", permission: "invoice.read", handler: listInvoices},
-	{kind: kindWrite, method: "POST", pattern: "/api/invoices", permission: "invoice.draft", handler: createInvoice},
-	{kind: kindRead, method: "GET", pattern: "/api/invoices/{id}", permission: "invoice.read", handler: getInvoice},
-	{kind: kindWrite, method: "PUT", pattern: "/api/invoices/{id}", permission: "invoice.draft", handler: updateInvoice},
-	{kind: kindWrite, method: "DELETE", pattern: "/api/invoices/{id}", permission: "invoice.draft", handler: deleteInvoice},
-	{kind: kindWrite, method: "POST", pattern: "/api/invoices/{id}/issue", permission: "invoice.issue", handler: issueInvoice},
-	{kind: kindWrite, method: "POST", pattern: "/api/invoices/{id}/credit-note", permission: "invoice.credit", handler: creditInvoice},
-	{kind: kindWrite, method: "POST", pattern: "/api/invoices/{id}/payments", permission: "payment.register", handler: payInvoice},
-
-	{kind: kindRead, method: "GET", pattern: "/api/bank", permission: "bank.read", handler: listBank},
-	{kind: kindWrite, method: "POST", pattern: "/api/bank/{id}/reconcile", permission: "bank.reconcile", handler: reconcileBank},
-
-	{kind: kindRead, method: "GET", pattern: "/api/periods", permission: "ledger.read", handler: listPeriods},
-	{kind: kindWrite, method: "POST", pattern: "/api/periods/{id}/request-close", permission: "period.requestClose", handler: requestClose},
-	{kind: kindWrite, method: "POST", pattern: "/api/periods/{id}/approve-close", permission: "period.approve", handler: approveClose},
-	{kind: kindWrite, method: "POST", pattern: "/api/periods/{id}/reject-close", permission: "period.approve", handler: rejectClose},
-
-	{kind: kindRead, method: "GET", pattern: "/api/reports/dashboard", permission: "ledger.read", handler: dashboard},
-	{kind: kindRead, method: "GET", pattern: "/api/reports/vat", permission: "ledger.read", handler: vatReport},
-	{kind: kindRead, method: "GET", pattern: "/api/reports/aged-receivables", permission: "ledger.read", handler: agedReceivables},
-	{kind: kindRead, method: "GET", pattern: "/api/reports/trial-balance", permission: "ledger.read", handler: trialBalance},
-	{kind: kindRead, method: "GET", pattern: "/api/audit", permission: "audit.read", handler: listAudit},
-	{kind: kindRead, method: "GET", pattern: "/api/search", permission: "ledger.read", handler: search},
-}
-
-// routes registers the table; a route cannot be added without a permission.
+// routes registers the application's routes; klar adds health and the session routes.
 func (s *Server) routes() {
-	for _, rt := range routeTable {
-		if rt.demoOnly && !s.demo {
-			continue
-		}
-		if rt.permission != permNone && rt.permission != permAny {
-			if _, known := permissions[rt.permission]; !known {
-				panic("route " + rt.pattern + " names an unknown permission " + rt.permission)
-			}
-		}
-		var h http.HandlerFunc
-		switch rt.kind {
-		case kindRead:
-			h = s.read(rt.permission, rt.handler)
-		case kindWrite:
-			h = s.write(rt.permission, rt.handler)
-		case kindQuery:
-			h = s.query(rt.permission, rt.handler)
-		case kindUpload:
-			h = s.upload(rt.permission, rt.maxBytes, rt.handler)
-		default:
-			panic("route " + rt.pattern + " has no kind")
-		}
-		s.mux.HandleFunc(rt.method+" "+rt.pattern, h)
+	a, h := s.app, s.handle
+	if s.demo {
+		a.Route("GET /api/demo-users", klar.Public, h(demoUserList))
+		a.Query("POST /api/demo-session", klar.SignedIn, h(s.demoSwitch))
 	}
-	s.mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
-		writeProblem(w, fail(404, "notFound", "No such API route."))
-	})
-	s.mux.HandleFunc("/", s.static)
+	a.Route("PUT /api/preferences", klar.SignedIn, h(putPreferences))
+	a.Route("GET /api/meta", klar.SignedIn, h(meta))
+
+	a.Route("GET /api/accounts", "ledger.read", h(listAccounts))
+	a.Route("GET /api/accounts/tree", "ledger.read", h(accountTree))
+	a.Route("GET /api/accounts/{id}/lines", "ledger.read", h(accountLines))
+	a.Route("GET /api/accounts/{id}/trend", "ledger.read", h(accountTrend))
+	a.Route("GET /api/accounts/{id}/lines/export.csv", "ledger.read", h(exportAccountLines))
+	a.Route("POST /api/accounts", "account.manage", h(createAccount))
+	a.Route("GET /api/accounts/{id}", "ledger.read", h(getAccount))
+	a.Route("PUT /api/accounts/{id}", "account.manage", h(updateAccount))
+
+	a.Route("GET /api/journal", "ledger.read", h(listJournal))
+	a.Route("GET /api/journal/export.csv", "ledger.read", h(exportJournal))
+	a.Route("GET /api/rates", klar.SignedIn, h(listRates))
+	a.Route("GET /api/rates/on", klar.SignedIn, h(getRateOn))
+	a.Route("POST /api/journal", "journal.post", h(createJournal))
+	a.Route("GET /api/journal/{id}", "ledger.read", h(getJournal))
+	a.Route("POST /api/journal/{id}/reverse", "journal.reverse", h(reverseJournal))
+
+	a.Route("GET /api/customers", "customer.read", h(listCustomers))
+	a.Route("GET /api/customers/export.csv", "customer.read", h(exportCustomers))
+	a.Route("GET /api/customers/{id}/statement", "customer.read", h(customerStatement))
+	a.Route("GET /api/views/{list}", klar.SignedIn, h(getViews))
+	a.Route("PUT /api/views/{list}", klar.SignedIn, h(putViews))
+	a.Route("POST /api/customers", "customer.manage", h(createCustomer))
+	a.Route("GET /api/customers/{id}", "customer.read", h(getCustomer))
+	a.Route("PUT /api/customers/{id}", "customer.manage", h(updateCustomer))
+
+	a.Route("GET /api/invoices", "invoice.read", h(listInvoices))
+	a.Route("POST /api/invoices", "invoice.draft", h(createInvoice))
+	a.Route("GET /api/invoices/{id}", "invoice.read", h(getInvoice))
+	a.Route("PUT /api/invoices/{id}", "invoice.draft", h(updateInvoice))
+	a.Route("DELETE /api/invoices/{id}", "invoice.draft", h(deleteInvoice))
+	a.Route("POST /api/invoices/{id}/issue", "invoice.issue", h(issueInvoice))
+	a.Route("POST /api/invoices/{id}/credit-note", "invoice.credit", h(creditInvoice))
+	a.Route("POST /api/invoices/{id}/payments", "payment.register", h(payInvoice))
+
+	a.Route("GET /api/bank", "bank.read", h(listBank))
+	a.Route("POST /api/bank/{id}/reconcile", "bank.reconcile", h(reconcileBank))
+
+	a.Route("GET /api/periods", "ledger.read", h(listPeriods))
+	a.Route("POST /api/periods/{id}/request-close", "period.requestClose", h(requestClose))
+	a.Route("POST /api/periods/{id}/approve-close", "period.approve", h(approveClose))
+	a.Route("POST /api/periods/{id}/reject-close", "period.approve", h(rejectClose))
+
+	a.Route("GET /api/reports/dashboard", "ledger.read", h(dashboard))
+	a.Route("GET /api/reports/vat", "ledger.read", h(vatReport))
+	a.Route("GET /api/reports/aged-receivables", "ledger.read", h(agedReceivables))
+	a.Route("GET /api/reports/trial-balance", "ledger.read", h(trialBalance))
+	a.Route("GET /api/audit", "audit.read", h(listAudit))
+	a.Route("GET /api/search", "ledger.read", h(search))
 }

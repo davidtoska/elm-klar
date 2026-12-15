@@ -1,15 +1,15 @@
 package main
 
 import (
+	"bytes"
 	"database/sql"
 	"encoding/csv"
 	"fmt"
 	"strconv"
 	"strings"
-)
 
-// rawAnswer is what a handler returns after it wrote the whole answer itself (a file).
-type rawAnswer struct{}
+	klar "github.com/davidtoska/elm-klar/klar-go"
+)
 
 const csvRowLimit = 100000
 
@@ -35,59 +35,38 @@ func decimal(minor int64) string {
 
 // writeCSV streams the rows of a list, without paging, as an attachment: a byte order
 // mark, a header row in the request's language, at most csvRowLimit rows.
-func (c *Ctx) writeCSV(name string, header []string, l *listSpec, row func(*sql.Rows) ([]string, error)) (any, error) {
-	if err := c.bad.err(); err != nil {
+func (c *Ctx) writeCSV(name string, header []string, l *klar.List, row func(*sql.Rows) ([]string, error)) (any, error) {
+	if err := c.refused(); err != nil {
 		return nil, err
 	}
-	where := ""
-	if len(l.where) > 0 {
-		where = " WHERE " + strings.Join(l.where, " AND ")
-	}
-	expr := l.sorts[l.defaultSort]
-	if k := c.str("sort"); k != "" {
-		e, ok := l.sorts[k]
-		if !ok {
-			return nil, &Problem{Status: 422, Code: "validation", Message: "Some fields need attention.", Fields: map[string]string{"sort": c.say("Unknown sort key.", "Ukjent sorteringsnøkkel.")}}
-		}
-		expr = e
-	}
-	dir := l.defaultDir
-	if d := strings.ToLower(c.str("dir")); d == "asc" || d == "desc" {
-		dir = d
-	}
-	rows, err := c.db.Query("SELECT "+l.columns+" FROM "+l.from+where+" ORDER BY "+expr+" "+dir+", 1 "+dir+" LIMIT "+strconv.Itoa(csvRowLimit+1), l.args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	h := c.w.Header()
-	h.Set("Content-Type", "text/csv; charset=utf-8")
-	h.Set("Content-Disposition", `attachment; filename="ledger-`+name+`-`+c.today+`.csv"`)
-	h.Set("Cache-Control", "no-store")
-	_, _ = c.w.Write([]byte("\xef\xbb\xbf"))
-	w := csv.NewWriter(c.w)
+	var body bytes.Buffer
+	body.WriteString("\xef\xbb\xbf")
+	w := csv.NewWriter(&body)
 	_ = w.Write(header)
 	n := 0
-	for rows.Next() {
-		if n == csvRowLimit {
-			_ = w.Write([]string{c.say("The export was cut at 100000 rows.", "Eksporten er kuttet ved 100000 rader.")})
-			break
-		}
+	total, err := c.All(l, csvRowLimit, func(rows *sql.Rows) error {
 		cells, err := row(rows)
 		if err != nil {
-			break // the headers are sent; the answer ends here
+			return err
 		}
 		for i := range cells {
 			cells[i] = csvGuard(cells[i])
 		}
 		_ = w.Write(cells)
 		n++
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if total > csvRowLimit {
+		_ = w.Write([]string{c.say("The export was cut at 100000 rows.", "Eksporten er kuttet ved 100000 rader.")})
 	}
 	w.Flush()
 	if err := c.audit("export.csv", name, 0, strconv.Itoa(n)+" rows"); err != nil {
 		return nil, err
 	}
-	return rawAnswer{}, nil
+	return klar.File{Name: "ledger-" + name + "-" + c.today + ".csv", Type: "text/csv; charset=utf-8", Body: body.Bytes()}, nil
 }
 
 func exportCustomers(c *Ctx) (any, error) {

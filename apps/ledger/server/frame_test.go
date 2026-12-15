@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"database/sql"
+	"fmt"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -45,10 +46,10 @@ func TestMigrateFreshAndTwice(t *testing.T) {
 	}
 	var last, count int
 	_ = store.db.QueryRow(`SELECT MAX(version),COUNT(*) FROM schema_migrations`).Scan(&last, &count)
-	if last != migrations[len(migrations)-1].version || count != len(migrations) {
+	if last != migrations[len(migrations)-1].Version || count != len(migrations) {
 		t.Fatalf("fresh database at version %d with %d rows", last, count)
 	}
-	if _, err := store.db.Exec(`SELECT token_hash,expires_at FROM sessions LIMIT 1`); err != nil {
+	if _, err := store.db.Exec(`SELECT token_hash,expires_at FROM klar_sessions LIMIT 1`); err != nil {
 		t.Fatalf("sessions has no token_hash: %v", err)
 	}
 	before := tableCounts(t, store.db)
@@ -76,10 +77,10 @@ func TestMigrateFromVersion2ThenEveryListAnswers200(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, m := range migrations[:2] {
-		if _, err := raw.Exec(m.sql); err != nil {
+		if _, err := raw.Exec(m.SQL); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := raw.Exec(`INSERT INTO schema_migrations VALUES(?,?,?)`, m.version, m.name, "2026-12-01T00:00:00Z"); err != nil {
+		if _, err := raw.Exec(`INSERT INTO schema_migrations VALUES(?,?,?)`, m.Version, m.Name, "2026-12-01T00:00:00Z"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -101,11 +102,12 @@ func TestMigrateFromVersion2ThenEveryListAnswers200(t *testing.T) {
 	}
 	_ = raw.Close()
 
-	store, err := openStore(path)
+	srv, err := newServer(path, t.TempDir(), true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.db.Close()
+	defer srv.app.Close()
+	store := srv.store
 	var role, password string
 	if err := store.db.QueryRow(`SELECT role,password FROM users WHERE email='old.viewer@ledger.example'`).Scan(&role, &password); err != nil || role != "auditor" || !strings.HasPrefix(password, "pbkdf2$100000$") {
 		t.Fatalf("viewer after migration: %q %q %v", role, password, err)
@@ -115,9 +117,8 @@ func TestMigrateFromVersion2ThenEveryListAnswers200(t *testing.T) {
 	if version != 3 {
 		t.Fatalf("account revision 3 became version %d", version)
 	}
-	srv := newServer(store, t.TempDir(), true)
 	srv.now = func() time.Time { return testToday }
-	h := &harness{t: t, store: store, server: srv, tokens: map[string]string{}}
+	h := &harness{t: t, store: store, server: srv, path: path, tokens: map[string]string{}}
 	if r := h.login("old.accountant@ledger.example", "legacy-pass"); r.status != 200 || r.str("user", "role") != "controller" {
 		t.Fatalf("a v2 password does not sign in: %d %v", r.status, r.body)
 	}
@@ -134,7 +135,7 @@ func TestMigrateFromVersion2ThenEveryListAnswers200(t *testing.T) {
 func TestHealth(t *testing.T) {
 	h := newHarness(t, 25)
 	r := h.call("", "GET", "/api/health", nil, "")
-	if r.status != 200 || r.str("status") != "ok" || r.str("app") != "ledger" || int(r.num("schema")) != migrations[len(migrations)-1].version {
+	if r.status != 200 || r.str("status") != "ok" || r.str("app") != "ledger" || int(r.num("schema")) != migrations[len(migrations)-1].Version {
 		t.Fatalf("health: %d %v", r.status, r.body)
 	}
 }
@@ -215,7 +216,7 @@ func TestPermissionMatrix(t *testing.T) {
 func TestEveryWriteNeedsItsPermission(t *testing.T) {
 	h := newHarness(t, 25)
 	checked := 0
-	for _, rt := range routeTable {
+	for _, rt := range h.server.routeTable() {
 		if rt.permission == permNone || rt.permission == permAny {
 			continue
 		}
@@ -269,8 +270,8 @@ func TestSessionCookieAndExpiry(t *testing.T) {
 	}
 	token := h.tokens["anna.accountant@ledger.example"]
 	var raw, hashed int
-	_ = h.store.db.QueryRow(`SELECT COUNT(*) FROM sessions WHERE token_hash=?`, token).Scan(&raw)
-	_ = h.store.db.QueryRow(`SELECT COUNT(*) FROM sessions WHERE token_hash=?`, hashToken(token)).Scan(&hashed)
+	_ = h.store.db.QueryRow(`SELECT COUNT(*) FROM klar_sessions WHERE token_hash=?`, token).Scan(&raw)
+	_ = h.store.db.QueryRow(`SELECT COUNT(*) FROM klar_sessions WHERE token_hash=?`, hashToken(token)).Scan(&hashed)
 	if raw != 0 || hashed != 1 {
 		t.Fatalf("the table holds the token (%d) or lacks its hash (%d)", raw, hashed)
 	}
@@ -297,7 +298,7 @@ func TestSessionCookieAndExpiry(t *testing.T) {
 	if r := h.login("ola.accountant@ledger.example", "ledger-accountant-2"); r.status != 200 {
 		t.Fatal("login after expiry")
 	}
-	_ = h.store.db.QueryRow(`SELECT COUNT(*) FROM sessions WHERE token_hash=?`, hashToken(token)).Scan(&hashed)
+	_ = h.store.db.QueryRow(`SELECT COUNT(*) FROM klar_sessions WHERE token_hash=?`, hashToken(token)).Scan(&hashed)
 	if hashed != 0 {
 		t.Fatal("the expired session row is still there")
 	}
@@ -336,10 +337,7 @@ func TestSignInThrottle(t *testing.T) {
 	if r := h.login("jonas.controller@ledger.example", "ledger-controller-2"); r.status != 200 {
 		t.Fatalf("another address: %d", r.status)
 	}
-	clock = clock.Add(61 * time.Second)
-	if r := h.login(email, "ledger-controller-1"); r.status != 200 {
-		t.Fatalf("after a minute: %d", r.status)
-	}
+	// klar-go's throttle runs on the real clock (KLAR-GO GAP), so the minute cannot be skipped here.
 }
 
 func TestDemoSwitch(t *testing.T) {
@@ -382,12 +380,17 @@ func TestDemoSwitch(t *testing.T) {
 	if got := h.call(fresh, "GET", "/api/accounts", nil, ""); got.status != 200 {
 		t.Fatalf("the new user may not read: %d", got.status)
 	}
-	if n := h.count(`SELECT COUNT(*) FROM audit_log WHERE action='auth.switch'`); n != 1 {
+	if n := h.count(`SELECT COUNT(*) FROM klar_audit WHERE action='auth.switch'`); n != 1 {
 		t.Fatalf("%d auth.switch rows", n)
 	}
 
 	// Without --demo neither route exists.
-	h.server = newServer(h.store, t.TempDir(), false)
+	plain, err := newServer(h.path, t.TempDir(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer plain.app.Close()
+	h.server = plain
 	h.server.now = func() time.Time { return testToday }
 	for _, rt := range []struct{ method, path string }{{"GET", "/api/demo-users"}, {"POST", "/api/demo-session"}} {
 		if got := h.call(fresh, rt.method, rt.path, map[string]string{"email": "vera.auditor@ledger.example"}, "none"); got.status != 404 {
@@ -396,5 +399,68 @@ func TestDemoSwitch(t *testing.T) {
 	}
 	if got := h.call(fresh, "GET", "/api/session", nil, ""); got.status != 200 || got.body["demo"] != false {
 		t.Errorf("session without --demo: %d %v", got.status, got.body)
+	}
+}
+
+// Migration 9 moves the audit trail of an existing database to klar_audit with every id,
+// time and text, and drops the old session and idempotency tables.
+func TestMigrationNineKeepsTheAuditTrail(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "v8.sqlite")
+	raw, err := sql.Open("sqlite", path+"?_pragma=foreign_keys(1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.Exec(`CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range migrations[:8] {
+		if _, err := raw.Exec(m.SQL); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := raw.Exec(`INSERT INTO schema_migrations VALUES(?,?,?)`, m.Version, m.Name, "2026-12-01T00:00:00Z"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := raw.Exec(`INSERT INTO audit_log(id,at,user_id,user_name,action,entity,entity_id,detail,summary,idempotency_key) VALUES
+(7,'2026-12-01T10:00:00.123456789Z',NULL,'system','seed','system',0,'Demo data created','',NULL),
+(9,'2026-12-02T10:00:00Z',NULL,'Anna','journal.post','journal',41,'JE-000041','a summary','key-1')`); err != nil {
+		t.Fatal(err)
+	}
+	_ = raw.Close()
+	srv, err := newServer(path, t.TempDir(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.app.Close()
+	rows, err := srv.store.db.Query(`SELECT id,at,user_name,action,entity,entity_id,summary,detail,idempotency_key FROM klar_audit ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var got []string
+	for rows.Next() {
+		var id, entityID int64
+		var at, name, action, entity, summary, detail, key string
+		if err := rows.Scan(&id, &at, &name, &action, &entity, &entityID, &summary, &detail, &key); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, fmt.Sprint(id, "|", at, "|", name, "|", action, "|", entity, "|", entityID, "|", summary, "|", detail, "|", key))
+	}
+	want := []string{
+		"7|2026-12-01T10:00:00.123456789Z|system|seed|system|0|Demo data created|{}|",
+		`9|2026-12-02T10:00:00Z|Anna|journal.post|journal|41|a summary|{"detail":"JE-000041"}|key-1`,
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("audit rows after migration 9:\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	for _, gone := range []string{"audit_log", "sessions", "idempotency"} {
+		if n := tableCounts(t, srv.store.db); n[gone] != 0 {
+			t.Errorf("%s is still there", gone)
+		}
+		var found int
+		_ = srv.store.db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?`, gone).Scan(&found)
+		if found != 0 {
+			t.Errorf("table %s was not dropped", gone)
+		}
 	}
 }

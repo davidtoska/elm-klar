@@ -3,6 +3,8 @@ package main
 import (
 	"database/sql"
 	"strconv"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
 // AccountLine is one posting on an account's ledger page. Balance is absent when a
@@ -21,7 +23,7 @@ type AccountLine struct {
 
 // accountLinesAnswer is the list shape plus the figures of the whole filtered range.
 type accountLinesAnswer struct {
-	*Page
+	*klar.Page
 	Opening int64 `json:"opening"`
 	Closing int64 `json:"closing"`
 	Debit   int64 `json:"debit"`
@@ -33,7 +35,7 @@ type linesQuery struct {
 	id       int64
 	from, to string
 	customer int64
-	spec     *listSpec
+	spec     *klar.List
 }
 
 // accountLinesSpec validates the parameters (only from, to, dir, customer, page, pageSize;
@@ -53,13 +55,15 @@ func accountLinesSpec(c *Ctx) (*linesQuery, error) {
 		}
 	}
 	q := &linesQuery{id: id}
-	cond := "l.account_id=?"
-	args := []any{id}
+	// The window function runs over the filtered range, so the filter sits inside the
+	// FROM and klar.List cannot bind it. Every value here is a number or a date that
+	// validDate parsed, so it is written into the SQL as a literal.
+	// KLAR-GO GAP: klar.List has no arguments for its From clause.
+	cond := "l.account_id=" + strconv.FormatInt(id, 10)
 	if from := c.str("from"); from != "" {
 		if validDate(from) {
 			q.from = from
-			cond += " AND l.entry_date>=?"
-			args = append(args, from)
+			cond += " AND l.entry_date>='" + from + "'"
 		} else {
 			c.badParam("from", "Enter a date as YYYY-MM-DD.", "Skriv datoen som ÅÅÅÅ-MM-DD.")
 		}
@@ -67,8 +71,7 @@ func accountLinesSpec(c *Ctx) (*linesQuery, error) {
 	if to := c.str("to"); to != "" {
 		if validDate(to) {
 			q.to = to
-			cond += " AND l.entry_date<=?"
-			args = append(args, to)
+			cond += " AND l.entry_date<='" + to + "'"
 		} else {
 			c.badParam("to", "Enter a date as YYYY-MM-DD.", "Skriv datoen som ÅÅÅÅ-MM-DD.")
 		}
@@ -79,27 +82,17 @@ func accountLinesSpec(c *Ctx) (*linesQuery, error) {
 			c.badParam("customer", "Use a customer id.", "Bruk en kunde-id.")
 		} else {
 			q.customer = n
-			cond += " AND l.customer_id=?"
-			args = append(args, n)
+			cond += " AND l.customer_id=" + strconv.FormatInt(n, 10)
 		}
 	}
-	dir := "asc"
-	if d := c.str("dir"); d != "" {
-		if d == "asc" || d == "desc" {
-			dir = d
-		} else {
-			c.badParam("dir", "Use asc or desc.", "Bruk asc eller desc.")
-		}
-	}
-	q.spec = &listSpec{
-		columns: `t.id,t.entry_id,t.number,t.entry_date,t.memo,t.debit,t.credit,t.currency,t.run`,
-		from: `(SELECT l.id AS id, l.entry_id AS entry_id, e.number AS number, l.entry_date AS entry_date, l.memo AS memo,
+	q.spec = &klar.List{
+		Columns: `t.id,t.entry_id,t.number,t.entry_date,t.memo,t.debit,t.credit,t.currency,t.run`,
+		From: `(SELECT l.id AS id, l.entry_id AS entry_id, e.number AS number, l.entry_date AS entry_date, l.memo AS memo,
  l.base_debit AS debit, l.base_credit AS credit, e.currency AS currency,
  SUM(l.base_debit-l.base_credit) OVER (ORDER BY l.entry_date, l.id) AS run
  FROM journal_lines l JOIN journal_entries e ON e.id=l.entry_id WHERE ` + cond + `) t`,
-		args:        args,
-		sorts:       map[string]string{"date": "t.entry_date"},
-		defaultSort: "date", defaultDir: dir,
+		Sorts: map[string]string{"date": "t.entry_date"},
+		Sort:  "date", Key: "t.id",
 	}
 	return q, nil
 }

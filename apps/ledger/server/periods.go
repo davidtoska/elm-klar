@@ -3,6 +3,8 @@ package main
 import (
 	"database/sql"
 	"strings"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
 // Period is one accounting month and its close state.
@@ -33,13 +35,13 @@ func scanPeriod(r interface{ Scan(...any) error }) (*Period, error) {
 }
 
 func listPeriods(c *Ctx) (any, error) {
-	l := &listSpec{columns: periodColumns, from: periodFrom,
-		sorts: map[string]string{"label": "p.label", "status": "p.status"}, defaultSort: "label", defaultDir: "desc"}
+	l := &klar.List{Columns: periodColumns, From: periodFrom,
+		Sorts: map[string]string{"label": "p.label", "status": "p.status"}, Sort: "label", Desc: true, Key: "p.id"}
 	if c.oneOf("status", "open", "closing", "closed") {
-		l.and("p.status = ?", c.str("status"))
+		l.Where("p.status = ?", c.str("status"))
 	}
 	if v := c.str("year"); len(v) == 4 {
-		l.and("substr(p.label,1,4) = ?", v)
+		l.Where("substr(p.label,1,4) = ?", v)
 	}
 	return c.paged(l, func(r *sql.Rows) (any, error) { return scanPeriod(r) })
 }

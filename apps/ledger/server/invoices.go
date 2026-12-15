@@ -6,6 +6,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
 // Well-known account codes the invoicing postings use.
@@ -68,29 +70,29 @@ func scanInvoiceRow(r interface{ Scan(...any) error }, today string) (InvoiceRow
 }
 
 func listInvoices(c *Ctx) (any, error) {
-	l := &listSpec{
-		columns: invoiceColumns,
-		from:    invoiceFrom,
-		sorts: map[string]string{"number": "COALESCE(i.number,'~')", "issueDate": "i.issue_date", "dueDate": "i.due_date",
+	l := &klar.List{
+		Columns: invoiceColumns,
+		From:    invoiceFrom,
+		Sorts: map[string]string{"number": "COALESCE(i.number,'~')", "issueDate": "i.issue_date", "dueDate": "i.due_date",
 			"gross": "i.gross*i.rate_ppm", "customer": "c.name COLLATE NOCASE", "status": "i.status"},
-		defaultSort: "issueDate", defaultDir: "desc",
+		Sort: "issueDate", Desc: true, Key: "i.id",
 	}
-	l.like(c.str("q"), "i.number", "c.name", "i.note")
+	l.Search(c.str("q"), "i.number", "c.name", "i.note")
 	c.dateFilter(l, "i.issue_date")
 	if c.oneOf("status", "draft", "issued", "paid", "credited") {
-		l.and("i.status = ?", c.str("status"))
+		l.Where("i.status = ?", c.str("status"))
 	}
 	if c.oneOf("kind", "invoice", "credit_note") {
-		l.and("i.kind = ?", c.str("kind"))
+		l.Where("i.kind = ?", c.str("kind"))
 	}
 	if c.oneOf("currency", currencies...) {
-		l.and("i.currency = ?", c.str("currency"))
+		l.Where("i.currency = ?", c.str("currency"))
 	}
 	if id, err := strconv.ParseInt(c.str("customerId"), 10, 64); err == nil {
-		l.and("i.customer_id = ?", id)
+		l.Where("i.customer_id = ?", id)
 	}
 	if c.oneOf("overdue", "true", "false") && c.str("overdue") == "true" {
-		l.and("i.kind='invoice' AND i.status='issued' AND i.due_date < ?", c.today)
+		l.Where("i.kind='invoice' AND i.status='issued' AND i.due_date < ?", c.today)
 	}
 	return c.paged(l, func(r *sql.Rows) (any, error) { return scanInvoiceRow(r, c.today) })
 }

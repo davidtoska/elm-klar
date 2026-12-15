@@ -15,3 +15,7 @@ require (
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.12.1 // indirect
 )
+
+require github.com/davidtoska/elm-klar/klar-go v0.0.0
+
+replace github.com/davidtoska/elm-klar/klar-go => ../../klar-go

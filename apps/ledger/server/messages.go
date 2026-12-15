@@ -1,42 +1,14 @@
 package main
 
-import (
-	"net/http"
-	"regexp"
-	"strings"
-)
+import "regexp"
 
-// say picks the English or the Norwegian text by the request's Accept-Language
-// (COMMON 1.13). Codes are never translated here; the client does that.
-func (c *Ctx) say(en, nb string) string {
-	if c.r != nil && wantsNorwegian(c.r.Header.Get("Accept-Language")) {
-		return nb
-	}
-	return en
-}
+// Say (klar's, through c.say) picks the English or the Norwegian text by the request's
+// Accept-Language (COMMON 1.13); codes are never translated here, the client does that.
 
-func wantsNorwegian(header string) bool {
-	for _, part := range strings.Split(header, ",") {
-		tag := strings.ToLower(strings.TrimSpace(strings.SplitN(part, ";", 2)[0]))
-		if tag == "" {
-			continue
-		}
-		return tag == "nb" || tag == "no" || tag == "nn" || strings.HasPrefix(tag, "nb-") || strings.HasPrefix(tag, "no-")
-	}
-	return false
-}
-
-// langWriter remembers the request's language for writeProblem, which has no request.
-type langWriter struct {
-	http.ResponseWriter
-	nb bool
-}
-
-func (l *langWriter) Unwrap() http.ResponseWriter { return l.ResponseWriter }
-
-// nbMessages holds the Norwegian text of the messages made before a Ctx exists (gate,
-// wrapper) and of the field messages of the journal, accounts and customers forms, keyed
-// by the English text. New messages are written with c.say where they are made.
+// nbMessages holds the Norwegian text of the messages made without a language at hand
+// (fail, fieldErrors.add) and of the field messages of the journal, accounts and customers
+// forms, keyed by the English text; Server.handle applies it. New messages are written
+// with c.say where they are made.
 var nbMessages = map[string]string{
 	"Sign in to continue.":                                                    "Logg inn for å fortsette.",
 	"Your session has ended. Sign in again.":                                  "Økten din er avsluttet. Logg inn på nytt.",

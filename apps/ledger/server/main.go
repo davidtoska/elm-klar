@@ -1,16 +1,11 @@
 package main
 
 import (
-	"context"
 	"flag"
 	"fmt"
 	"log"
 	"net"
-	"net/http"
-	"os"
-	"os/signal"
 	"strconv"
-	"syscall"
 	"time"
 )
 
@@ -43,15 +38,15 @@ func main() {
 	if ip == nil || !ip.IsLoopback() {
 		log.Fatal("Ledger is a demo and binds to a loopback address only.")
 	}
-	store, err := openStore(*database)
+	app, err := newServer(*database, *public, *demo)
 	if err != nil {
 		log.Fatal(err)
 	}
-	defer store.db.Close()
-	_ = purgeIdempotency(store.db, clock())
+	defer app.app.Close()
+	app.now = clock
 	if *demo {
 		started := time.Now()
-		if err := seedDemo(store, osloDay(clock()), size); err != nil {
+		if err := seedDemo(app.store, osloDay(clock()), size); err != nil {
 			log.Fatal(err)
 		}
 		log.Printf("demo data ready (%s)", time.Since(started).Round(time.Millisecond))
@@ -60,23 +55,8 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	app := newServer(store, *public, *demo)
-	app.now = clock
-	server := &http.Server{Handler: app, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}
 	fmt.Printf("Ledger ready at http://%s\n", listener.Addr())
-
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	drained := make(chan struct{})
-	go func() {
-		defer close(drained)
-		<-ctx.Done()
-		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		_ = server.Shutdown(shutdown)
-	}()
-	if err := server.Serve(listener); err != nil && err != http.ErrServerClosed {
+	if err := app.app.Serve(listener); err != nil {
 		log.Fatal(err)
 	}
-	<-drained
 }

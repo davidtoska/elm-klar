@@ -3,24 +3,10 @@ package main
 import (
 	"database/sql"
 	"fmt"
-	"os"
-	"path/filepath"
 	"time"
 
-	_ "modernc.org/sqlite"
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
-
-// Store owns the SQLite handle. Reads use the pool; every write runs in one
-// transaction opened with `_txlock=immediate` so that writers queue instead of
-// failing with SQLITE_BUSY while a reader upgrades.
-type Store struct{ db *sql.DB }
-
-// DB is what both *sql.DB and *sql.Tx offer; handlers use it so one function serves both.
-type DB interface {
-	Exec(string, ...any) (sql.Result, error)
-	Query(string, ...any) (*sql.Rows, error)
-	QueryRow(string, ...any) *sql.Row
-}
 
 // stmtTx is a transaction that prepares each statement text once and reuses it: the seed
 // runs the same few INSERTs tens of thousands of times. It implements DB. The statements
@@ -70,34 +56,9 @@ func (s *stmtTx) QueryRow(query string, args ...any) *sql.Row {
 	return st.QueryRow(args...)
 }
 
-func openStore(path string) (*Store, error) {
-	if path != ":memory:" {
-		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-			return nil, err
-		}
-	}
-	db, err := sql.Open("sqlite", path+"?_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_txlock=immediate")
-	if err != nil {
-		return nil, err
-	}
-	db.SetMaxOpenConns(4)
-	s := &Store{db: db}
-	if err := s.migrate(); err != nil {
-		_ = db.Close()
-		return nil, err
-	}
-	return s, nil
-}
-
-type migration struct {
-	version int
-	name    string
-	sql     string
-}
-
-// migrations only ever grow at the end. Each one runs once, in its own transaction.
-var migrations = []migration{
-	{1, "core schema", `
+// migrations only ever grow at the end. Each one runs once, in its own transaction (klar.Open).
+var migrations = []klar.Migration{
+	{Version: 1, Name: "core schema", SQL: `
 CREATE TABLE users(
   id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
   role TEXT NOT NULL CHECK(role IN ('accountant','controller','viewer')),
@@ -178,11 +139,11 @@ CREATE TABLE audit_log(
 CREATE INDEX audit_log_at ON audit_log(at, id);
 CREATE INDEX audit_log_entity ON audit_log(entity, entity_id);
 `},
-	{2, "search helpers", `
+	{Version: 2, Name: "search helpers", SQL: `
 CREATE INDEX invoices_number ON invoices(number);
 CREATE INDEX audit_log_user ON audit_log(user_id);
 `},
-	{3, "roles, users, hashed sessions, version", `
+	{Version: 3, Name: "roles, users, hashed sessions, version", SQL: `
 ALTER TABLE users ADD COLUMN role2 TEXT NOT NULL DEFAULT 'auditor';
 UPDATE users SET role2 = CASE role WHEN 'viewer' THEN 'auditor' ELSE role END;
 ALTER TABLE users DROP COLUMN role;
@@ -204,7 +165,7 @@ ALTER TABLE accounts RENAME COLUMN revision TO version;
 ALTER TABLE customers RENAME COLUMN revision TO version;
 ALTER TABLE invoices RENAME COLUMN revision TO version;
 `},
-	{4, "idempotency per user with body hash, audit summary and key", `
+	{Version: 4, Name: "idempotency per user with body hash, audit summary and key", SQL: `
 DROP TABLE idempotency;
 CREATE TABLE idempotency(
   user_id INTEGER NOT NULL, key TEXT NOT NULL, method TEXT NOT NULL, path TEXT NOT NULL,
@@ -213,12 +174,12 @@ CREATE TABLE idempotency(
 ALTER TABLE audit_log ADD COLUMN summary TEXT NOT NULL DEFAULT '';
 ALTER TABLE audit_log ADD COLUMN idempotency_key TEXT;
 `},
-	{5, "preferences per user", `
+	{Version: 5, Name: "preferences per user", SQL: `
 CREATE TABLE preferences(
   user_id INTEGER PRIMARY KEY REFERENCES users(id),
   json TEXT NOT NULL);
 `},
-	{6, "customer details and saved views", `
+	{Version: 6, Name: "customer details and saved views", SQL: `
 ALTER TABLE customers ADD COLUMN org_no TEXT NOT NULL DEFAULT '';
 ALTER TABLE customers ADD COLUMN address TEXT NOT NULL DEFAULT '';
 ALTER TABLE customers ADD COLUMN postal_code TEXT NOT NULL DEFAULT '';
@@ -235,8 +196,8 @@ CREATE TABLE saved_views(
   user_id INTEGER NOT NULL REFERENCES users(id), list TEXT NOT NULL, json TEXT NOT NULL, updated_at TEXT NOT NULL,
   PRIMARY KEY(user_id, list));
 `},
-	{7, "ledger foundation: chart, VAT codes, period balances", foundationSQL()},
-	{8, "journal: exchange rates and the reversal link", `
+	{Version: 7, Name: "ledger foundation: chart, VAT codes, period balances", SQL: foundationSQL()},
+	{Version: 8, Name: "journal: exchange rates and the reversal link", SQL: `
 CREATE TABLE exchange_rates(
   currency TEXT NOT NULL, rate_date TEXT NOT NULL, rate_ppm INTEGER NOT NULL,
   source TEXT NOT NULL DEFAULT 'seed' CHECK(source IN ('seed','simulated')),
@@ -245,37 +206,20 @@ ALTER TABLE journal_entries ADD COLUMN reversed_by_id INTEGER REFERENCES journal
 UPDATE journal_entries SET reversed_by_id=(SELECT r.id FROM journal_entries r WHERE r.reverses_id=journal_entries.id);
 CREATE INDEX journal_entries_author ON journal_entries(created_by);
 `},
-}
-
-func (s *Store) migrate() error {
-	if _, err := s.db.Exec(`CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)`); err != nil {
-		return err
-	}
-	for _, m := range migrations {
-		var found int
-		if err := s.db.QueryRow(`SELECT COUNT(*) FROM schema_migrations WHERE version=?`, m.version).Scan(&found); err != nil {
-			return err
-		}
-		if found > 0 {
-			continue
-		}
-		tx, err := s.db.Begin()
-		if err != nil {
-			return err
-		}
-		if _, err := tx.Exec(m.sql); err != nil {
-			_ = tx.Rollback()
-			return fmt.Errorf("migration %d (%s): %w", m.version, m.name, err)
-		}
-		if _, err := tx.Exec(`INSERT INTO schema_migrations(version,name,applied_at) VALUES(?,?,?)`, m.version, m.name, now()); err != nil {
-			_ = tx.Rollback()
-			return err
-		}
-		if err := tx.Commit(); err != nil {
-			return err
-		}
-	}
-	return nil
+	// Sessions, idempotency keys and the audit trail are kept by klar-go from here on. Every
+	// audit row moves over with its id and its time. The old detail text becomes the summary
+	// (what the audit list shows as detail); a summary the old table held stays the summary
+	// and the old detail text goes into the JSON detail.
+	{Version: 9, Name: "klar_tables", SQL: `
+INSERT INTO klar_audit(id,at,user_id,user_name,action,entity,entity_id,summary,detail,idempotency_key)
+  SELECT id,at,user_id,user_name,action,entity,COALESCE(entity_id,0),
+    CASE WHEN summary<>'' THEN summary ELSE detail END,
+    CASE WHEN summary<>'' AND detail<>'' THEN json_object('detail',detail) ELSE '{}' END,
+    COALESCE(idempotency_key,'') FROM audit_log;
+DROP TABLE audit_log;
+DROP TABLE sessions;
+DROP TABLE idempotency;
+`},
 }
 
 func now() string { return time.Now().UTC().Format(time.RFC3339) }

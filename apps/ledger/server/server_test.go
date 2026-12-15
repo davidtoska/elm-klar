@@ -74,7 +74,7 @@ func TestLoginAndRoles(t *testing.T) {
 	if r := h.get("controller", "/api/audit"); r.status != 200 || r.num("total") == 0 {
 		t.Fatalf("controller audit = %d %v", r.status, r.body)
 	}
-	if out := h.send("auditor", "DELETE", "/api/session", nil); out.status != 200 {
+	if out := h.send("auditor", "DELETE", "/api/session", nil); out.status != 204 {
 		t.Fatalf("logout: %d", out.status)
 	}
 	if r := h.call(h.tokens["vera.auditor@ledger.example"], "GET", "/api/session", nil, ""); r.status != 401 {
@@ -101,7 +101,7 @@ func TestWritesNeedIdempotencyKeyAndReplay(t *testing.T) {
 	if got := h.count(`SELECT COUNT(*) FROM journal_entries`); got != before+1 {
 		t.Fatalf("entries %d -> %d, want one new", before, got)
 	}
-	if got := h.count(`SELECT COUNT(*) FROM audit_log WHERE action='journal.post' AND entity_id=?`, int64(first.num("id"))); got != 1 {
+	if got := h.count(`SELECT COUNT(*) FROM klar_audit WHERE action='journal.post' AND entity_id=?`, int64(first.num("id"))); got != 1 {
 		t.Fatalf("audit rows for the entry = %d", got)
 	}
 	other := h.entryBody("2026-12-02", 999)
@@ -207,8 +207,8 @@ func TestJournalListPagingSortFilter(t *testing.T) {
 	if h.count(`SELECT COUNT(*) FROM accounts`) == 0 {
 		t.Fatal("accounts table was damaged")
 	}
-	if r := h.get("auditor", "/api/journal?pageSize=9999"); r.num("pageSize") != 200 {
-		t.Fatalf("page size cap = %v", r.num("pageSize"))
+	if r := h.get("auditor", "/api/journal?pageSize=9999"); r.status != 422 || r.field("pageSize") == "" {
+		t.Fatalf("page size cap = %d %v", r.status, r.body)
 	}
 }
 

@@ -127,7 +127,9 @@ test('C3 route sweep: every screen draws its data and passes the page checks', {
   await page.navigate(app.url + route('/'));
   await page.wait(`!!document.querySelector('#sign-in')`, 'the sign-in card');
   await signIn(page, app.url, KARI);
-  await page.wait(`document.body.innerText.includes('Kari Hansen')`, 'the signed-in shell');
+  // The sign-in card lists the demo users too, so the name alone is not the shell: klar-go
+  // hashes with 600 000 rounds, and a navigation before the answer arrived lost the session.
+  await page.wait(`document.body.innerText.includes('Kari Hansen') && !document.querySelector('#sign-in')`, 'the signed-in shell');
   for (const [path, heading] of routes) {
     await visit(path);
     await settled(heading);

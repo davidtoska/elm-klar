@@ -161,7 +161,7 @@ func TestExportCsvRowsAndGuard(t *testing.T) {
 	if rec, _ := fetch("sales", "/api/customers/export.csv?sort=email", "en"); rec.Code != 422 {
 		t.Fatalf("unknown sort: %d", rec.Code)
 	}
-	if h.count(`SELECT COUNT(*) FROM audit_log WHERE action='export.csv'`) == 0 {
+	if h.count(`SELECT COUNT(*) FROM klar_audit WHERE action='export.csv'`) == 0 {
 		t.Fatal("no audit row for the export")
 	}
 }

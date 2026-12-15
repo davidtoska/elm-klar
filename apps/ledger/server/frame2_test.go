@@ -46,11 +46,11 @@ func TestIdempotencyReplay(t *testing.T) {
 		t.Fatalf("entries %d -> %d, want one more", before, n)
 	}
 	var key, method string
-	if err := h.store.db.QueryRow(`SELECT key,method FROM idempotency WHERE user_id IS NOT NULL AND key='replay-1'`).Scan(&key, &method); err != nil || method != "POST" {
+	if err := h.store.db.QueryRow(`SELECT key,method FROM klar_idempotency WHERE user_id IS NOT NULL AND key='replay-1'`).Scan(&key, &method); err != nil || method != "POST" {
 		t.Fatalf("stored row: %v %q", err, method)
 	}
 	var auditKey string
-	if err := h.store.db.QueryRow(`SELECT COALESCE(idempotency_key,'') FROM audit_log ORDER BY id DESC LIMIT 1`).Scan(&auditKey); err != nil || auditKey != "replay-1" {
+	if err := h.store.db.QueryRow(`SELECT COALESCE(idempotency_key,'') FROM klar_audit ORDER BY id DESC LIMIT 1`).Scan(&auditKey); err != nil || auditKey != "replay-1" {
 		t.Fatalf("audit row key %q (%v)", auditKey, err)
 	}
 }
@@ -81,14 +81,14 @@ func TestIdempotencyMissingKeyIs400(t *testing.T) {
 func TestFailedWriteStoresNothing(t *testing.T) {
 	h := newHarness(t, 25)
 	tok := h.as("accountant")
-	rows := h.count(`SELECT COUNT(*) FROM idempotency`)
+	rows := h.count(`SELECT COUNT(*) FROM klar_idempotency`)
 	entries := h.count(`SELECT COUNT(*) FROM journal_entries`)
 	bad := h.entryBody("2026-12-01", 500)
 	bad["memo"] = ""
 	if r := h.call(tok, "POST", "/api/journal", bad, "fail-1"); r.status != 422 {
 		t.Fatalf("invalid entry: %d %v", r.status, r.body)
 	}
-	if h.count(`SELECT COUNT(*) FROM idempotency`) != rows || h.count(`SELECT COUNT(*) FROM journal_entries`) != entries {
+	if h.count(`SELECT COUNT(*) FROM klar_idempotency`) != rows || h.count(`SELECT COUNT(*) FROM journal_entries`) != entries {
 		t.Fatal("a failed request stored something")
 	}
 	if r := h.call(tok, "POST", "/api/journal", h.entryBody("2026-12-01", 500), "fail-1"); r.status != 201 {
@@ -262,12 +262,11 @@ func TestClockFixesToday(t *testing.T) {
 	if day := osloDay(start); day.Format("2006-01-02") != "2026-12-13" {
 		t.Fatalf("today is %s", day.Format("2006-01-02"))
 	}
-	store, err := openStore(filepath.Join(t.TempDir(), "c.sqlite"))
+	srv, err := newServer(filepath.Join(t.TempDir(), "c.sqlite"), t.TempDir(), true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.db.Close()
-	srv := newServer(store, t.TempDir(), true)
+	defer srv.app.Close()
 	srv.now = clockFrom(start)
 	if srv.localDay() != "2026-12-13" {
 		t.Fatalf("server day %s", srv.localDay())

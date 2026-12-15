@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
 // EntryRow is one row of the journal list.
@@ -52,14 +54,14 @@ func journalNumber(s string) (string, bool) {
 }
 
 // journalSpec is the list of journal entries with the filters of the list and the export.
-func journalSpec(c *Ctx) *listSpec {
-	l := &listSpec{
-		columns: `e.id,e.number,e.entry_date,e.memo,e.currency,e.total,e.base_total,e.line_count,e.status,e.source,u.name`,
-		from:    `journal_entries e JOIN users u ON u.id=e.created_by`,
-		sorts: map[string]string{"date": "e.entry_date", "number": "e.number", "total": "e.base_total",
+func journalSpec(c *Ctx) *klar.List {
+	l := &klar.List{
+		Columns: `e.id,e.number,e.entry_date,e.memo,e.currency,e.total,e.base_total,e.line_count,e.status,e.source,u.name`,
+		From:    `journal_entries e JOIN users u ON u.id=e.created_by`,
+		Sorts: map[string]string{"date": "e.entry_date", "number": "e.number", "total": "e.base_total",
 			"memo": "e.memo COLLATE NOCASE", "lines": "e.line_count", "source": "e.source", "currency": "e.currency",
 			"status": "e.status", "author": "u.name COLLATE NOCASE"},
-		defaultSort: "date", defaultDir: "desc",
+		Sort: "date", Desc: true, Key: "e.id",
 	}
 	if q := c.str("q"); q != "" {
 		esc := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(q)
@@ -69,28 +71,28 @@ func journalSpec(c *Ctx) *listSpec {
 			cond += ` OR e.total=? OR e.base_total=?`
 			args = append(args, amount, amount)
 		}
-		l.and(cond+")", args...)
+		l.Where(cond+")", args...)
 	}
 	c.dateFilter(l, "e.entry_date")
 	if c.oneOf("status", "posted", "reversed") {
-		l.and("e.status = ?", c.str("status"))
+		l.Where("e.status = ?", c.str("status"))
 	}
 	if c.oneOf("currency", currencies...) {
-		l.and("e.currency = ?", c.str("currency"))
+		l.Where("e.currency = ?", c.str("currency"))
 	}
 	if c.oneOf("source", journalSources...) {
-		l.and("e.source = ?", c.str("source"))
+		l.Where("e.source = ?", c.str("source"))
 	}
 	if v := c.str("accountId"); v != "" {
 		if a, err := strconv.ParseInt(v, 10, 64); err == nil {
-			l.and("EXISTS (SELECT 1 FROM journal_lines x WHERE x.entry_id=e.id AND x.account_id=?)", a)
+			l.Where("EXISTS (SELECT 1 FROM journal_lines x WHERE x.entry_id=e.id AND x.account_id=?)", a)
 		} else {
 			c.badParam("accountId", "Use a whole number.", "Bruk et helt tall.")
 		}
 	}
 	if v := c.str("author"); v != "" {
 		if a, err := strconv.ParseInt(v, 10, 64); err == nil {
-			l.and("e.created_by = ?", a)
+			l.Where("e.created_by = ?", a)
 		} else {
 			c.badParam("author", "Use a whole number.", "Bruk et helt tall.")
 		}
@@ -98,7 +100,7 @@ func journalSpec(c *Ctx) *listSpec {
 	for _, p := range [][2]string{{"numberFrom", "e.number >= ?"}, {"numberTo", "e.number <= ?"}} {
 		if v := c.str(p[0]); v != "" {
 			if n, ok := journalNumber(v); ok {
-				l.and(p[1], n)
+				l.Where(p[1], n)
 			} else {
 				c.badParam(p[0], "Enter an entry number such as 123 or JE-000123.", "Skriv et bilagsnummer som 123 eller JE-000123.")
 			}

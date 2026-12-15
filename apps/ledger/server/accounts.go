@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
 // Account is one node of the chart of accounts.
@@ -54,21 +56,21 @@ func scanAccount(rows interface{ Scan(...any) error }) (*Account, error) {
 }
 
 func listAccounts(c *Ctx) (any, error) {
-	l := &listSpec{
-		columns:     `a.id,a.code,a.name,a.kind,a.parent_id,COALESCE(p.name,''),a.postable,a.active,a.version,0,0` + accountExtra,
-		from:        accountFrom,
-		sorts:       map[string]string{"code": "a.code", "name": "a.name COLLATE NOCASE", "kind": "a.kind"},
-		defaultSort: "code", defaultDir: "asc",
+	l := &klar.List{
+		Columns: `a.id,a.code,a.name,a.kind,a.parent_id,COALESCE(p.name,''),a.postable,a.active,a.version,0,0` + accountExtra,
+		From:    accountFrom,
+		Sorts:   map[string]string{"code": "a.code", "name": "a.name COLLATE NOCASE", "kind": "a.kind"},
+		Sort:    "code", Key: "a.id",
 	}
-	l.like(c.str("q"), "a.code", "a.name")
+	l.Search(c.str("q"), "a.code", "a.name")
 	if c.oneOf("kind", accountKinds...) {
-		l.and("a.kind = ?", c.str("kind"))
+		l.Where("a.kind = ?", c.str("kind"))
 	}
 	if c.oneOf("active", "true", "false") {
-		l.and("a.active = ?", boolInt(c.str("active") == "true"))
+		l.Where("a.active = ?", boolInt(c.str("active") == "true"))
 	}
 	if c.oneOf("postable", "true", "false") {
-		l.and("a.postable = ?", boolInt(c.str("postable") == "true"))
+		l.Where("a.postable = ?", boolInt(c.str("postable") == "true"))
 	}
 	return c.paged(l, func(r *sql.Rows) (any, error) { return scanAccount(r) })
 }

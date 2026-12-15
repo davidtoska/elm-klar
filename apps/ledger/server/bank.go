@@ -2,6 +2,8 @@ package main
 
 import (
 	"database/sql"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
 // BankRow is one imported bank transaction.
@@ -17,20 +19,20 @@ type BankRow struct {
 }
 
 func listBank(c *Ctx) (any, error) {
-	l := &listSpec{
-		columns: `b.id,b.txn_date,b.description,b.reference,b.amount,b.currency,b.payment_id,
+	l := &klar.List{
+		Columns: `b.id,b.txn_date,b.description,b.reference,b.amount,b.currency,b.payment_id,
  (SELECT i.id FROM invoices i WHERE b.payment_id IS NULL AND i.status='issued' AND i.kind='invoice' AND b.reference LIKE '%' || i.number || '%' LIMIT 1)`,
-		from:        `bank_transactions b`,
-		sorts:       map[string]string{"date": "b.txn_date", "amount": "b.amount", "description": "b.description COLLATE NOCASE"},
-		defaultSort: "date", defaultDir: "desc",
+		From:  `bank_transactions b`,
+		Sorts: map[string]string{"date": "b.txn_date", "amount": "b.amount", "description": "b.description COLLATE NOCASE"},
+		Sort:  "date", Desc: true, Key: "b.id",
 	}
-	l.like(c.str("q"), "b.description", "b.reference")
+	l.Search(c.str("q"), "b.description", "b.reference")
 	c.dateFilter(l, "b.txn_date")
 	if c.oneOf("reconciled", "true", "false") {
 		if c.str("reconciled") == "true" {
-			l.and("b.payment_id IS NOT NULL")
+			l.Where("b.payment_id IS NOT NULL")
 		} else {
-			l.and("b.payment_id IS NULL")
+			l.Where("b.payment_id IS NULL")
 		}
 	}
 	return c.paged(l, func(r *sql.Rows) (any, error) {

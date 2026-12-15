@@ -4,6 +4,8 @@ import (
 	"database/sql"
 	"strings"
 	"time"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
 // Exchange rates are synthetic (plan 3.1): the seed writes one rate per currency and day, and
@@ -57,14 +59,14 @@ type RateRow struct {
 
 // listRates answers GET /api/rates?currency=&from=&to=.
 func listRates(c *Ctx) (any, error) {
-	l := &listSpec{
-		columns:     `currency,rate_date,rate_ppm,source`,
-		from:        `exchange_rates`,
-		sorts:       map[string]string{"date": "rate_date", "currency": "currency", "rate": "rate_ppm"},
-		defaultSort: "date", defaultDir: "desc",
+	l := &klar.List{
+		Columns: `currency,rate_date,rate_ppm,source`,
+		From:    `exchange_rates`,
+		Sorts:   map[string]string{"date": "rate_date", "currency": "currency", "rate": "rate_ppm"},
+		Sort:    "date", Desc: true, Key: "currency",
 	}
 	if c.oneOf("currency", rateCurrencies...) {
-		l.and("currency = ?", c.str("currency"))
+		l.Where("currency = ?", c.str("currency"))
 	}
 	c.dateFilter(l, "rate_date")
 	return c.paged(l, func(r *sql.Rows) (any, error) {

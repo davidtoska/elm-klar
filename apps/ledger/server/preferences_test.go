@@ -36,7 +36,7 @@ func TestPreferencesPerUser(t *testing.T) {
 	if r := h.send("accountant", "PUT", "/api/preferences", map[string]any{"theme": "x"}); r.status != 400 {
 		t.Fatalf("unknown key: %d %v", r.status, r.body)
 	}
-	if got := h.count(`SELECT COUNT(*) FROM audit_log WHERE action='user.preferences'`); got != 1 {
+	if got := h.count(`SELECT COUNT(*) FROM klar_audit WHERE action='user.preferences'`); got != 1 {
 		t.Fatalf("%d audit rows, want 1", got)
 	}
 	if r := h.get("accountant", "/api/session"); r.str("preferences", "locale") != "nb" {
