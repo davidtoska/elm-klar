@@ -1782,3 +1782,101 @@ Traps:
 - A section of text in another language than the page (a quotation, a product name in
   English on a Norwegian page) gets its own `Attr.lang`; the page's language is the one of
   the interface.
+
+## 22. Switching pages safely (pageKey)
+
+Modules: `AppShell` (`AppShell.pageKey`), or `Html.Keyed` from elm/html without it. Elm
+patches a page switch in place: the order form becomes the order page by changing the
+elements that are there, and the one `Html.map` above them is pointed at the new page's
+message. An input that has focus and is removed during that patch fires `blur`, and the
+old page's message goes through the new page's mapping. A component's `update` then gets
+a message of another type; with `--optimize` that throws
+`Cannot read properties of undefined (reading '$')` (the message is lost) or stores a
+value of the wrong type in the model, which can fail later. A key per kind of page makes Elm
+take the old page out whole and put the new one in, so the blur arrives as the old
+page's own message, which `update` ignores when that page is gone.
+
+With `AppShell`, one attribute; the `Html.map` stays in the content:
+
+```elm
+pageKind : Page -> String
+pageKind page =
+    case page of
+        Orders _ ->
+            "orders"
+
+        Order _ ->
+            "order"
+
+        OrderForm form ->
+            "order-form/" ++ form.id
+
+view : Model -> Browser.Document Msg
+view model =
+    { title = "Acme Operations"
+    , body =
+        [ AppShell.view
+            [ AppShell.state ShellMsg model.shell
+            , AppShell.pageKey (pageKind model.page)
+            ]
+            [ viewPage model ]
+        ]
+    }
+
+viewPage : Model -> Html Msg
+viewPage model =
+    case model.page of
+        Orders page ->
+            Html.map OrdersMsg (Page.Orders.view page)
+
+        Order page ->
+            Html.map OrderMsg (Page.Order.view page)
+
+        OrderForm page ->
+            Html.map OrderFormMsg (Page.OrderForm.view page)
+```
+
+Without `AppShell`, the page's root is a keyed node with one child:
+
+```elm
+viewMain : Model -> Html Msg
+viewMain model =
+    Html.Keyed.node "div"
+        [ Attr.class "page" ]
+        [ ( pageKind model.page, viewPage model ) ]
+```
+
+And the message of a page that is gone is dropped, never forwarded:
+
+```elm
+update : Msg -> Model -> ( Model, Cmd Msg )
+update msg model =
+    case ( msg, model.page ) of
+        ( OrderFormMsg sub, OrderForm page ) ->
+            let
+                ( next, cmd ) =
+                    Page.OrderForm.update sub page
+            in
+            ( { model | page = OrderForm next }, Cmd.map OrderFormMsg cmd )
+
+        _ ->
+            ( model, Cmd.none )
+```
+
+Traps:
+
+- The `Html.map` goes inside the keyed child (`viewPage` above). A map around the keyed
+  node, or around the whole `AppShell.view`, whose function depends on the page is shared
+  by both pages and the bug is back; one with the same function on every page is harmless.
+- One key per kind of page: the same key on both renders reuses the elements and patches
+  them again.
+- Key the node on every render, on every page. A page with no key after one with a key,
+  or the other way round, is not protected; with `AppShell`, pass `pageKey` on every page.
+- Two pages of one kind (order 10481, then order 10482) share their elements and their
+  mapping under a key that is only the kind, so the first form's blur reaches the second
+  form's state. Add the entity id to the key when that matters (`"order-form/" ++ id`);
+  leave it out when the page should keep its elements (focus, an open popup) while only
+  its data changes.
+- The element that holds the key stays, so its id and the shell's focus after navigation
+  (to the content area, the `main` element) work as before; everything inside the page is
+  new, so focus that was inside the old page is gone, as it is after any new page.

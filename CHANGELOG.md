@@ -22,12 +22,12 @@ Klar is a toolkit of more than 150 modules for data-intensive Elm applications.
   `Kanban.validateMove` refuses a place by the application's rule with a reason, also inside
   a stage, `Kanban.replaceCard` puts the server's copy of a card in place, and a card whose
   save is on its way is `aria-busy`). A ConfirmDialog ignores its own cancel while busy.
-  `Kanban.allowOverLimit` lets a lead move a card into a full column: announced, shown over
+  `Kanban.allowOverLimit model.isLead` (a Bool) lets a lead move a card into a full column: announced, shown over
   its limit ("2 / 1", "WIP limit exceeded"); the server still checks the role.
   `Transfer.serverSearch` and `Transfer.query` search the remote source as the user types
   (after a 300 ms pause, like Autocomplete), announcing the count; `Transfer.setOptions`
   labels saved values the current hits do not hold.
-  `Stepper.withHref` and `withCount` draw a chain of documents (Order, Delivery (2), Invoice):
+  `Stepper.withHref` (takes a `Link.Target`, like `Button.href`) and `withCount` draw a chain of documents (Order, Delivery (2), Invoice):
   real links, a count in the locale outside the cut label, and link steps never marked
   completed. `InlineEdit.number`, `date` and `choice` (with `required`, `min`, `max`) edit a
   number, a date or a choice in place; confirming an untouched value saves nothing.
@@ -48,6 +48,9 @@ Klar is a toolkit of more than 150 modules for data-intensive Elm applications.
   last day changed with the keyboard, giving the same `Change` as in the hours; Space on
   such an event picks it up (Enter still opens it), and `readOnly` applies in a month.
 - Exact money: Money, MoneyInput and Budget.
+- `Link.serverFile` links to a file the server makes (`<a href download>`).
+  `ConflictResolver` shows only the fields that differ (`showUnchangedFields` lists all)
+  and says when nothing differs.
 - Text and change: Markdown, MarkdownEditor, Diff, Compare, AuditLog,
   ConflictResolver, CodeBlock and CommentThread. MarkdownEditor's toolbar is
   chosen with `toolbar` (built-in tools, `separator`, the application's own
@@ -73,12 +76,14 @@ Klar is a toolkit of more than 150 modules for data-intensive Elm applications.
   `Chart.annotations` (with `annotationAt` a moment and `annotationOn` a category) marks
   deploys and other events on line, bar and combo charts, said in the trend note and the
   tooltip; `Chart.joined` and `labelled` draw a point series as a route with labels; and
-  `Chart.states` colours heat map cells by named states, said in words.
+  `Chart.thresholds` (zones of `{ upTo, label, tone }`) colours a gauge, meter or heat map
+  by named zones; the zone name is said after the value, and a heat map lists it in the
+  legend and counts its cells.
 - Review, rules, AI and workflow: PermissionMatrix, ApprovalFlow, Rule, RuleBuilder,
   FilterBar, SavedViews, AiReview, AiChat, Workflow (with Engine and Codec),
   WorkflowNode, WorkflowBuilder, WorkflowRun, StateMachine and UploadQueue.
-  `UploadQueue.withPreview` shows an image thumbnail on a row. `JsonViewer.findBox` and
-  `setFind` find keys and values in a long payload ("2 of 3", Enter and Shift+Enter, the
+  `UploadQueue.withPreview` shows an image thumbnail on a row. `JsonViewer.findBox`,
+  `setQuery` and `query` (named as in Tree) find keys and values in a long payload ("2 of 3", Enter and Shift+Enter, the
   path to the current match opened, accents ignored).
   `StateMachine.notAllowed` draws a transition as a focusable, aria-disabled button with
   a visible reason. `WorkQueue.meta` ends each row with short facts (text with an optional
@@ -99,6 +104,12 @@ Klar is a toolkit of more than 150 modules for data-intensive Elm applications.
 
 ### Tables and data grid
 
+- `Table.noMatchState` words the state shown when a search or filter hides every row
+  ("Clear search and filters" stays). A table ignores messages with another table's id,
+  so a message routed to it by a page switch cannot break its update.
+  `AppShell.pageKey` keys the page content by its kind, so a page switch replaces the
+  page instead of patching it, and a blur from the old page never reaches the new
+  page's update (recipe 22 shows the same with `Html.Keyed`).
 - Table: sorting, filters, pinned, resizable and reorderable columns (mouse and
   Alt+Shift+Arrow), grouping with footers, selection, CSV export, prepared rows,
   `Table.virtual`, `Table.serverScroll` (millions of server rows) and saved views.
@@ -140,6 +151,12 @@ Klar is a toolkit of more than 150 modules for data-intensive Elm applications.
 
 ### Forms
 
+- `Form.setOptions` loads the labels of a choices field's saved values, so a
+  `multiSelect` or `transfer` that searches the server shows them by name. The error
+  summary, status region and announcement line have the ids `<form id>--summary`,
+  `--status` and `--asked`, so they never collide with fields named Summary, Status or
+  Asked. `InlineEdit.choice` takes `Select.Option` values; InlineEdit keeps every
+  kind's value as text on purpose.
 - Form with Form.Spec, Layout, Submission and Check; Field and Validate. One
   submission lifecycle (`Form.submit` and `finish`), stable row keys and server
   problems mapped by `Spec.serverKey`, and server checks of a value while it is typed. `Spec.label` gives a field's label in

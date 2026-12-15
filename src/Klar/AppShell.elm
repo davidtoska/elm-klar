@@ -4,7 +4,7 @@ module Klar.AppShell exposing
     , view, Attribute
     , brand, brandLink, onSearch, searchPlaceholder, searchShortcut, actions, userName, userRole, userAvatar, userMenu, banner
     , sidebar
-    , pageTitle, contentMaxWidth, contentPadding
+    , pageTitle, pageKey, contentMaxWidth, contentPadding
     , overlays
     , shortcuts
     , id, height, width, onStrayDrop
@@ -162,30 +162,33 @@ the content of the current page:
                         model.userMenu
                     )
                 , AppShell.pageTitle (pageTitle model.page)
+                , AppShell.pageKey (pageToString model.page)
                 , AppShell.contentMaxWidth 1280
                 ]
                 [ viewPage model ]
             ]
         }
 
-    pageKeys : Ids Page
-    pageKeys =
+    pageIds : Ids Page
+    pageIds =
         Ids.list pageToString [ Orders, Customers, Reports ]
 
     navigation : List (SideNav.Entry Page msg)
     navigation =
         [ SideNav.section "Workspace"
-            [ SideNav.item pageKeys { key = Orders, label = "Orders", href = "#/orders" }
+            [ SideNav.item pageIds { key = Orders, label = "Orders", href = "#/orders" }
                 |> SideNav.withIcon Icon.clipboardCheck
-            , SideNav.item pageKeys { key = Customers, label = "Customers", href = "#/customers" }
+            , SideNav.item pageIds { key = Customers, label = "Customers", href = "#/customers" }
                 |> SideNav.withIcon Icon.users
-            , SideNav.item pageKeys { key = Reports, label = "Reports", href = "#/reports" }
+            , SideNav.item pageIds { key = Reports, label = "Reports", href = "#/reports" }
                 |> SideNav.withIcon Icon.barChart
             ]
         ]
 
 `Page` (here `Orders | Customers | Reports`) is also the key type of the menu,
-`pageToString` writes a page as text and `Ids.list` (from [Klar.Ids](Klar-Ids)) reads it back, and `pageFromUrl`,
+`pageToString` writes a page as text and `Ids.list` (from [Klar.Ids](Klar-Ids)) reads it back;
+the same text is the `pageKey`, so a switch to another page replaces the page's elements
+instead of patching them (see `pageKey` for why every page needs it). `pageFromUrl`,
 `pageTitle` (the title of a page, also for `Browser.Document.title` and the
 `PageHeader.title`) and `viewPage` stand for your own routing and page views. `elm/url` must be a direct
 dependency of the application, as for every `Browser.application`.
@@ -325,7 +328,7 @@ change without JavaScript.
 
 # Content
 
-@docs pageTitle, contentMaxWidth, contentPadding
+@docs pageTitle, pageKey, contentMaxWidth, contentPadding
 
 
 # Overlays and modals
@@ -365,6 +368,7 @@ import Browser.Navigation as Nav
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Html.Events as Events
+import Html.Keyed as Keyed
 import Json.Decode as Decode exposing (Decoder)
 import Klar.AppShell.Address as Address
 import Klar.Button as Button
@@ -439,6 +443,7 @@ type alias Config msg =
     , banner : Maybe (Html msg)
     , contentMaxWidth : Maybe Int
     , contentPadding : Int
+    , pageKey : Maybe String
     , overlays : List (Overlay msg)
     , height : Maybe Int
     , width : Maybe Int
@@ -498,6 +503,7 @@ defaults =
     , banner = Nothing
     , contentMaxWidth = Nothing
     , contentPadding = 6
+    , pageKey = Nothing
     , overlays = []
     , height = Nothing
     , width = Nothing
@@ -706,6 +712,44 @@ then. Without it nothing is announced. Default: none.
 pageTitle : String -> Attribute msg
 pageTitle value =
     Attribute (\config -> { config | pageTitle = value })
+
+
+{-| Names the kind of page the content is, so that a switch to another kind of page
+replaces the page's elements instead of reusing them. Give it the kind of page
+(`"orders"`, `"order"`, `"order-form"`), and add the entity id
+(`"order-form/10482"`) when two pages of the same kind must not share elements,
+the text being typed or the focus. Default: none, and the page's elements are
+patched in place, as Elm does everywhere else.
+
+    AppShell.pageKey (pageToString model.page)
+
+It prevents a message of the old page from reaching the new page's `update`. Elm
+patches a page switch in place and points the shared `Html.map` at the new page's
+message; an input that had focus and is removed during that patch sends its blur
+through the new mapping, and a component's `update` then gets a message of another
+type. With `--optimize` that throws an error such as "reading '$'" (the message is
+lost) or stores a value of the wrong type in the model, which can fail later. With a
+new key the old page leaves whole, with its own mapping, and the new page gets
+elements of its own. The blur arrives as the old page's message, which your `update`
+ignores when that page is gone.
+
+  - The `Html.map` of the page goes inside the content given to `view` (the usual
+    shape: `[ Html.map OrderFormMsg (OrderForm.view model.form) ]`). A map outside
+    the shell is harmless only when its function is the same on every page.
+  - Pass it on every render, on every page. The same key on two renders reuses the
+    elements as before, and a page with no key after one with a key, or the other
+    way round, is not protected.
+  - The content area, the skip link and the focus after a route change are the
+    same with or without it: the element ids and the `main` element do not change.
+
+For an application without `AppShell`,
+[recipe 22](https://github.com/davidtoska/elm-klar/blob/main/website/RECIPES.md)
+does the same with `Html.Keyed`.
+
+-}
+pageKey : String -> Attribute msg
+pageKey value =
+    Attribute (\config -> { config | pageKey = Just value })
 
 
 {-| Limits the width of the page content, in pixels, and centers it in the content
@@ -1888,7 +1932,7 @@ viewContent config content =
               )
             ]
         ]
-        [ Html.div
+        [ viewPage config.pageKey
             ([ Internal.cls [ "klar-app-shell__page" ]
              , Internal.attrIf (not framed) (Attr.id Internal.pageStartId)
              , Attr.tabindex -1
@@ -1903,6 +1947,25 @@ viewContent config content =
             )
             content
         ]
+
+
+{-| The page element itself stays the same element (its id and tabindex are what
+focus and the stylesheet's `> child` rules use); with a `pageKey` only its children
+are keyed, `key:index`, so a new key matches none of the old children and
+elm/virtual-dom removes the old ones and inserts the new ones without diffing them,
+which would rewrite the shared `Html.map` tagger under the old page's elements. The
+last `:` splits a key from its index, so two different keys never make the same one.
+-}
+viewPage : Maybe String -> List (Html.Attribute msg) -> List (Html msg) -> Html msg
+viewPage key attributes content =
+    case key of
+        Just name ->
+            Keyed.node "div"
+                attributes
+                (List.indexedMap (\index child -> ( name ++ ":" ++ String.fromInt index, child )) content)
+
+        Nothing ->
+            Html.div attributes content
 
 
 {-| The nearest step of the 4px spacing scale (1 to 6, 8, 10, 12).

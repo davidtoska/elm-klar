@@ -175,6 +175,55 @@ suite =
                         |> Tuple.second
                         |> Expect.equal [ ResetScroll ]
             ]
+        , describe "pageKey (the keys themselves are not visible to Query)"
+            (List.map
+                (\( name, attributes ) ->
+                    test ("the content, its ids and its focus targets are the same " ++ name) <|
+                        \_ ->
+                            pageShell attributes
+                                |> Query.fromHtml
+                                |> Expect.all
+                                    [ Query.findAll [ Selector.tag "main", Selector.id "ops-content" ] >> Query.count (Expect.equal 1)
+                                    , Query.find [ Selector.id "ops-content" ]
+                                        >> Query.has [ Selector.attribute (Attr.tabindex -1) ]
+                                    , Query.find [ Selector.id "ops-content" ]
+                                        >> Query.children []
+                                        >> Query.first
+                                        >> Query.has [ Selector.class "klar-app-shell__page", Selector.id "klar-page-start", Selector.attribute (Attr.tabindex -1) ]
+                                    , Query.find [ Selector.id "klar-page-start" ]
+                                        >> Query.children []
+                                        >> Expect.all
+                                            [ Query.count (Expect.equal 2)
+                                            , Query.index 0 >> Query.has [ Selector.id "order-form", Selector.text "Order form" ]
+                                            , Query.index 1 >> Query.has [ Selector.id "order-totals", Selector.text "Totals" ]
+                                            ]
+                                    , Query.findAll [ Selector.class "klar-app-shell__page" ] >> Query.count (Expect.equal 1)
+                                    ]
+                )
+                [ ( "without a key", [] )
+                , ( "with a key", [ AppShell.pageKey "order-form" ] )
+                , ( "with a key and an entity id", [ AppShell.pageKey "order-form/10482" ] )
+                ]
+                ++ [ test "a framed shell with a key keeps the content region and no start of the page" <|
+                        \_ ->
+                            pageShell [ AppShell.height 400, AppShell.pageKey "orders" ]
+                                |> Query.fromHtml
+                                |> Expect.all
+                                    [ Query.find [ Selector.id "ops-content" ]
+                                        >> Query.has [ Selector.attribute (Attr.attribute "role" "region") ]
+                                    , Query.findAll [ Selector.id "klar-page-start" ] >> Query.count (Expect.equal 0)
+                                    , Query.find [ Selector.class "klar-app-shell__page" ]
+                                        >> Query.children []
+                                        >> Query.count (Expect.equal 2)
+                                    ]
+                   , test "the skip link still leads to the content area with a key" <|
+                        \_ ->
+                            pageShell [ AppShell.pageKey "orders" ]
+                                |> Query.fromHtml
+                                |> Query.find [ Selector.class "klar-app-shell__skip" ]
+                                |> Query.has [ Selector.attribute (Attr.href "#ops-content") ]
+                   ]
+            )
         , describe "the frame"
             [ test "a hand-wired id after the others is used" <|
                 \_ ->
@@ -395,3 +444,19 @@ shell attributes =
             ++ attributes
         )
         [ Html.text "page" ]
+
+
+{-| A shell whose page has two elements, to see their order and ids through a key.
+-}
+pageShell : List (AppShell.Attribute String) -> Html String
+pageShell attributes =
+    AppShell.view
+        ([ AppShell.id "ops"
+         , AppShell.sidebar (Html.text "menu")
+         , AppShell.onToggleSidebar "toggle"
+         ]
+            ++ attributes
+        )
+        [ Html.div [ Attr.id "order-form" ] [ Html.text "Order form" ]
+        , Html.div [ Attr.id "order-totals" ] [ Html.text "Totals" ]
+        ]
