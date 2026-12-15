@@ -23,8 +23,7 @@ For work on the library itself, read [AGENTS.md](AGENTS.md).
 Do not depend on library internals or copy its implementation.
 For Go/SQLite integration see the [kitchen-sink consumer](apps/kitchen-sink/README.md) and its [findings](apps/kitchen-sink/FINDINGS.md),
 the [HTTP boundary guide](website/HTTP.md) and the [recipes for common screens](website/RECIPES.md).
-Starting from nothing: copy the one compiling `Main.elm` in [website/STARTER.md](website/STARTER.md) (shell, routes, settings, table, form, overlays).
-`website/` (STARTER, RECIPES, HTTP) and `apps/` are part of the checkout you read this from; links here are relative to its root.
+Starting from nothing: copy the one compiling `Main.elm` in [website/STARTER.md](website/STARTER.md) (shell, routes, settings, table, form, overlays). `website/` (STARTER, RECIPES, HTTP) and `apps/` are part of the checkout you read this from; links here are relative to its root.
 
 ## Task to module (each is `Klar.<Name>`)
 
@@ -145,10 +144,6 @@ An application's `elm-version` is one exact version and must equal `elm --versio
     }
 
 After publication, use `elm install davidtoska/elm-klar` instead. Compile a program with `elm make src/Main.elm --output=main.js` (not `--output=/dev/null`:
-Git Bash on Windows rewrites it to `nul` and elm answers "bad value --output=nul"; or set `MSYS_NO_PATHCONV=1`).
-To only type-check, build `src/Main.elm`: a module without `main` cannot be written to a JS file. For a shell-based
-`Browser.application`, an HTML page only needs `<script src="main.js"></script>`
-and `<script>Elm.Main.init();</script>`; Klar supplies the page styles.
-The [calendar HTML](apps/calendar/index.html) shows the mounting shape.
-New repository applications belong in `apps/`, with their own Elm client,
+Git Bash on Windows rewrites it to `nul` and elm answers "bad value --output=nul"; or set `MSYS_NO_PATHCONV=1`). To only type-check, build `src/Main.elm`: a module without `main` cannot be written to a JS file. For a shell-based `Browser.application`, an HTML page only needs `<script src="main.js"></script>` and `<script>Elm.Main.init();</script>`; Klar supplies the page styles.
+The [calendar HTML](apps/calendar/index.html) shows the mounting shape. New repository applications belong in `apps/`, with their own Elm client,
 Go HTTP server and SQLite database. In the application's own agent instructions, point to this guide; do not copy it.
