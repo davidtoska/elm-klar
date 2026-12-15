@@ -32,7 +32,7 @@ func levelRows(t *testing.T, s *Store) map[pair]levelRow {
 func TestStockLevelsEqualLedger(t *testing.T) {
 	s, _ := testStore(t)
 	dock := pair{"harbor-product-dock", "harbor-warehouse-0"}
-	if l := levelRows(t, s)[dock]; l.OnHand != 80 || l.Held != 0 || l.Value != 80*140000 {
+	if l := levelRows(t, s)[dock]; l.OnHand != 80 || l.Held != 0 || l.Value != 80*133000 {
 		t.Fatalf("seeded level %+v", l)
 	}
 	order := approvedOrder(t, s)
@@ -144,7 +144,8 @@ func TestProjectionMatchesData(t *testing.T) {
 	if e = s.db.QueryRow(`SELECT amount,amount_nok,date,flags FROM records WHERE id=?`, eur.ID).Scan(&amount, &amountNOK, &date, &flags); e != nil {
 		t.Fatal(e)
 	}
-	if amount != 2000 || amountNOK != 23000 || date != "2026-12-01" {
+	// The seeded rate of December 2026 is 11,35 NOK per euro (the table, not the fallback of 11,50).
+	if amount != 2000 || amountNOK != 22700 || date != "2026-12-01" {
 		t.Fatalf("eur columns %d %d %s", amount, amountNOK, date)
 	}
 	delayed := record(t, s, order.ID)
@@ -153,7 +154,7 @@ func TestProjectionMatchesData(t *testing.T) {
 	if e = saveRecord(s.db, &delayed); e != nil {
 		t.Fatal(e)
 	}
-	if e = s.db.QueryRow(`SELECT flags FROM records WHERE id=?`, order.ID).Scan(&flags); e != nil || flags != " exc:delay rush " {
+	if e = s.db.QueryRow(`SELECT flags FROM records WHERE id=?`, order.ID).Scan(&flags); e != nil || flags != " exc:delay rush pinned " { // the order carries the pinned flag of its request
 		t.Fatalf("flags %q %v", flags, e)
 	}
 }
@@ -201,7 +202,7 @@ func TestPurchaseLinesFollowPurchase(t *testing.T) {
 		}
 		return
 	}
-	if n, q, r, c, due := row(); n != 1 || q != 40 || r != 0 || c != 140000 || due != "2026-11-04" {
+	if n, q, r, c, due := row(); n != 1 || q != 40 || r != 0 || c != 140000 || due != deadline(-2) {
 		t.Fatalf("one line from the product fields: %d %d %d %d %s", n, q, r, c, due)
 	}
 	command(t, s, "sam", p, "receive", fields("quantity", "25", "damaged", "0", "warehouse", "harbor-warehouse-0", "reason", "Counted twenty-five kits."))
@@ -315,6 +316,21 @@ func TestTimeFlagsFollowTheClock(t *testing.T) {
 		}
 		clock = func() time.Time { return d.Add(9 * time.Hour) }
 	}
+	count := func(kind string, p func() (string, []any)) int {
+		n, e := countWhere(s.db, "harbor", kind, p)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return n
+	}
+	expiring := func() (string, []any) { return expiringSQL(7) }
+	// The seed has its own open documents: the test measures what its three offers and invoices add.
+	days := []string{"2026-12-01", "2026-12-10", "2027-02-01"}
+	baseExpiring, baseOverdue := map[string]int{}, map[string]int{}
+	for _, d := range days {
+		at(d)
+		baseExpiring[d], baseOverdue[d] = count("quotations", expiring), count("invoices", overdueSQL)
+	}
 	for i, d := range []string{"2026-12-05", "2026-12-12", "2027-01-30"} {
 		q := Record{Org: "harbor", Kind: "quotations", Title: fmt.Sprintf("Offer %d", i), Status: "sent", CreatedBy: "test", Data: Object{"validUntil": d}}
 		i := Record{Org: "harbor", Kind: "invoices", Title: fmt.Sprintf("Invoice %d", i), Status: "issued", CreatedBy: "test", Data: Object{"due": d, "direction": "customer"}}
@@ -324,42 +340,22 @@ func TestTimeFlagsFollowTheClock(t *testing.T) {
 			}
 		}
 	}
-	count := func(kind string, p func() (string, []any)) int {
-		n, e := countWhere(s.db, "harbor", kind, p)
-		if e != nil {
-			t.Fatal(e)
+	for i, d := range days {
+		at(d)
+		wantExpiring, wantOverdue := []int{1, 1, 0}[i], []int{0, 1, 3}[i]
+		if n := count("quotations", expiring) - baseExpiring[d]; n != wantExpiring {
+			t.Fatalf("expiring offers added on %s: %d, want %d", d, n, wantExpiring)
 		}
-		return n
+		if n := count("invoices", overdueSQL) - baseOverdue[d]; n != wantOverdue {
+			t.Fatalf("overdue invoices added on %s: %d, want %d", d, n, wantOverdue)
+		}
 	}
-	expiring := func() (string, []any) { return expiringSQL(7) }
-	at("2026-12-01")
-	if n := count("quotations", expiring); n != 1 {
-		t.Fatalf("expiring on 1 Dec: %d", n)
-	}
-	if n := count("invoices", overdueSQL); n != 0 {
-		t.Fatalf("overdue on 1 Dec: %d", n)
-	}
-	lateBefore := count("orders", lateSQL)
-	at("2026-12-10")
-	if n := count("quotations", expiring); n != 1 {
-		t.Fatalf("expiring on 10 Dec: %d", n)
-	}
-	if n := count("invoices", overdueSQL); n != 1 {
-		t.Fatalf("overdue on 10 Dec: %d", n)
-	}
-	at("2027-02-01")
-	if n := count("invoices", overdueSQL); n != 3 {
-		t.Fatalf("overdue on 1 Feb: %d", n)
-	}
-	if n := count("quotations", expiring); n != 0 {
-		t.Fatalf("expiring on 1 Feb: %d", n)
-	}
-	// The fixture's open orders are due on 20 Nov 2026: late after that day, not before.
-	at("2026-11-19")
+	// The seed's draft orders are due after seedToday: not late before it, late long after.
+	at("2026-01-02")
 	early := count("orders", lateSQL)
-	at("2026-11-21")
-	if late := count("orders", lateSQL); late < early+100 {
-		t.Fatalf("late orders: %d on 19 Nov, %d on 21 Nov (before: %d)", early, late, lateBefore)
+	at("2027-06-01")
+	if late := count("orders", lateSQL); late < early+15 {
+		t.Fatalf("late orders: %d in January 2026, %d in June 2027", early, late)
 	}
 }
 

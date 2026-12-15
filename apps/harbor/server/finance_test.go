@@ -42,16 +42,16 @@ func TestSupplierOffersCustomerChangesAndPartialHold(t *testing.T) {
 	if e != nil || onHand != 5 || reserved != 5 {
 		t.Fatalf("held quantities %d %d %v", onHand, reserved, e)
 	}
-	command(t, s, "lin", order, "rfq", fields("quantity", "40", "suppliers", "harbor-supplier-north,harbor-supplier-east,harbor-supplier-west", "due", "2026-11-06"))
+	command(t, s, "lin", order, "rfq", fields("quantity", "40", "suppliers", "harbor-supplier-north,harbor-supplier-east,harbor-supplier-west", "due", deadline(0)))
 	rfqs, e := recordsWhere(s.db, `org='harbor' AND kind='rfqs' AND parent=? ORDER BY supplier`, order.ID)
 	if e != nil || len(rfqs) != 3 {
 		t.Fatal("RFQ scope", e)
 	}
 	var late Record
 	for _, rfq := range rfqs {
-		due := "2026-11-04"
+		due := deadline(-2)
 		if rfq.Supplier == "harbor-supplier-west" {
-			due = "2026-11-08"
+			due = deadline(2)
 		}
 		offer := command(t, s, "lin", rfq, "offer", fields("price", "130000", "shipping", "10000", "currency", "NOK", "minimum", "5", "quantity", "40", "due", due, "reason", "Original signed synthetic supplier offer"))
 		if rfq.Supplier == "harbor-supplier-west" {
@@ -60,7 +60,7 @@ func TestSupplierOffersCustomerChangesAndPartialHold(t *testing.T) {
 	}
 	_, e = s.execute(actor("lin"), order.Kind, order.ID, Command{ID: newID("test"), Action: "choose-offer", Revision: order.Revision, Fields: fields("offer", late.ID, "quantity", "5", "reason", "Lowest cost")})
 	mustError(t, e, "validation")
-	change := command(t, s, "morgan", order, "change", fields("line", str(objects(order.Data, "lines")[11], "id"), "quantity", "5", "due", "2026-11-08", "reason", "Only location twelve accepts later goods"))
+	change := command(t, s, "morgan", order, "change", fields("line", str(objects(order.Data, "lines")[11], "id"), "quantity", "5", "due", deadline(2), "reason", "Only location twelve accepts later goods"))
 	change = command(t, s, "noor", change, "commercial-review", fields("reason", "Original price unchanged"))
 	change = command(t, s, "alex", change, "planning-review", fields("reason", "Rescheduled installation within allowed access window"))
 	command(t, s, "riley", change, "accept", fields("reason", "Five units may arrive at location twelve on November eight"))
@@ -93,21 +93,21 @@ func TestJ02DisruptionQuantitiesDatesAndHeldGoods(t *testing.T) {
 		if index == 11 {
 			quantity = "5"
 		}
-		change := command(t, s, "morgan", record(t, s, order.ID), "change", fields("line", str(objects(order.Data, "lines")[index], "id"), "quantity", quantity, "due", "2026-11-08", "reason", "Only this location permits the specified late quantity"))
+		change := command(t, s, "morgan", record(t, s, order.ID), "change", fields("line", str(objects(order.Data, "lines")[index], "id"), "quantity", quantity, "due", deadline(2), "reason", "Only this location permits the specified late quantity"))
 		change = command(t, s, "noor", change, "commercial-review", fields("reason", "Accepted customer price unchanged"))
 		change = command(t, s, "alex", change, "planning-review", fields("reason", "Installation can follow the revised delivery"))
 		command(t, s, "riley", change, "accept", fields("reason", "Accept this site's exact late quantity"))
 	}
 	order = record(t, s, order.ID)
-	command(t, s, "lin", order, "rfq", fields("quantity", "40", "suppliers", "harbor-supplier-east,harbor-supplier-west", "due", "2026-11-06"))
+	command(t, s, "lin", order, "rfq", fields("quantity", "40", "suppliers", "harbor-supplier-east,harbor-supplier-west", "due", deadline(0)))
 	rfqs, e := recordsWhere(s.db, `org='harbor' AND kind='rfqs' AND parent=? ORDER BY supplier`, order.ID)
 	if e != nil {
 		t.Fatal(e)
 	}
 	for _, rfq := range rfqs {
-		quantity, due := "25", "2026-11-05"
+		quantity, due := "25", deadline(-1)
 		if rfq.Supplier == "harbor-supplier-west" {
-			quantity, due = "15", "2026-11-08"
+			quantity, due = "15", deadline(2)
 		}
 		offer := command(t, s, "lin", rfq, "offer", fields("quantity", quantity, "price", "145000", "currency", "NOK", "shipping", "0", "minimum", "1", "due", due, "reason", "Supplier's original offer"))
 		p := command(t, s, "lin", record(t, s, order.ID), "choose-offer", fields("offer", offer.ID, "quantity", quantity, "reason", "Reviewed site constraints and supplier price"))
@@ -135,7 +135,7 @@ func TestJ02DisruptionQuantitiesDatesAndHeldGoods(t *testing.T) {
 		}
 	}
 	var early, late int64
-	_ = s.db.QueryRow(`SELECT sum(CASE WHEN json_extract(data,'$.due')='2026-11-06' THEN json_extract(data,'$.quantity') ELSE 0 END),sum(CASE WHEN json_extract(data,'$.due')='2026-11-08' THEN json_extract(data,'$.quantity') ELSE 0 END) FROM records WHERE org='harbor' AND kind='shipments' AND parent=?`, order.ID).Scan(&early, &late)
+	_ = s.db.QueryRow(`SELECT sum(CASE WHEN json_extract(data,'$.due')=? THEN json_extract(data,'$.quantity') ELSE 0 END),sum(CASE WHEN json_extract(data,'$.due')=? THEN json_extract(data,'$.quantity') ELSE 0 END) FROM records WHERE org='harbor' AND kind='shipments' AND parent=?`, deadline(0), deadline(2), order.ID).Scan(&early, &late)
 	if early != 105 || late != 15 {
 		t.Fatalf("promises: %d on time, %d late", early, late)
 	}

@@ -59,7 +59,7 @@ func TestJ01CommercialThroughSettlement(t *testing.T) {
 		t.Fatal("order settlement did not reconcile")
 	}
 	var shipped int64
-	if e = s.db.QueryRow(`SELECT -sum(quantity) FROM movements WHERE org='harbor' AND reason='Shipment dispatched'`).Scan(&shipped); e != nil || shipped != 120 {
+	if e = s.db.QueryRow(`SELECT -sum(quantity) FROM movements WHERE org='harbor' AND reason='Shipment dispatched' AND record IN (SELECT id FROM records WHERE kind='shipments' AND parent=?)`, order.ID).Scan(&shipped); e != nil || shipped != 120 {
 		t.Fatalf("shipped ledger %d: %v", shipped, e)
 	}
 }
@@ -91,7 +91,7 @@ func TestValidationConflictAndExactReview(t *testing.T) {
 func TestIdempotencyRestartAndKeyReuse(t *testing.T) {
 	s, path := testStore(t)
 	order := approvedOrder(t, s)
-	p := command(t, s, "lin", order, "purchase", fields("supplier", "harbor-supplier-north", "quantity", "40", "cost", "140000", "due", "2026-11-04"))
+	p := command(t, s, "lin", order, "purchase", fields("supplier", "harbor-supplier-north", "quantity", "40", "cost", "140000", "due", deadline(-2)))
 	p = command(t, s, "lin", p, "submit", nil)
 	p = command(t, s, "taylor", p, "approve", fields("reason", "Approved"))
 	c := Command{ID: "durable-placement-key", Action: "place", Revision: p.Revision, Fields: map[string]string{}}

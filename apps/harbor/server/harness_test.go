@@ -10,7 +10,20 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 )
+
+// seedToday is the day the test seed is dated by: 13 Dec 2026.
+var seedToday = time.Date(2026, 12, 13, 9, 0, 0, 0, time.UTC)
+
+// seedDay gives the date n days from seedToday as YYYY-MM-DD.
+func seedDay(n int) string { return seedToday.AddDate(0, 0, n).Format("2006-01-02") }
+
+// deadline is the wanted date of the Beacon request (thirteen working days after seedToday) plus n
+// days: the old tests' 4, 5, 6 and 8 November are deadline(-2), (-1), (0) and (2).
+func deadline(n int) string {
+	return workday(seedToday, 13).AddDate(0, 0, n).Format("2006-01-02")
+}
 
 // The fixture is seeded once per test process into a template file. Every test gets its own
 // copy in t.TempDir(), so a test never sees another test's writes and never pays for the seed.
@@ -43,7 +56,12 @@ func template() (string, error) {
 			templateErr = e
 			return
 		}
-		if e = s.seed(); e != nil {
+		// The seed is dated by the clock; tests use today = 2026-12-13 (a Sunday, so the first working day is the 14th).
+		saved := clock
+		clock = func() time.Time { return seedToday }
+		e = s.seed()
+		clock = saved
+		if e != nil {
 			s.db.Close()
 			templateErr = e
 			return
@@ -185,7 +203,7 @@ func approvedOrder(t *testing.T, s *Store) Record {
 
 func placedPurchase(t *testing.T, s *Store, order Record) Record {
 	t.Helper()
-	p := command(t, s, "lin", order, "purchase", fields("supplier", "harbor-supplier-north", "quantity", "40", "cost", "140000", "due", "2026-11-04"))
+	p := command(t, s, "lin", order, "purchase", fields("supplier", "harbor-supplier-north", "quantity", "40", "cost", "140000", "due", deadline(-2)))
 	p = command(t, s, "lin", p, "submit", nil)
 	p = command(t, s, "taylor", p, "approve", fields("reason", "Reviewed forty units, price and deadline."))
 	return command(t, s, "lin", p, "place", nil)
