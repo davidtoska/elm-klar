@@ -17,6 +17,8 @@ import Page.Members
 import Page.NoAccess
 import Page.NotFound
 import Page.Profile
+import Page.Role
+import Page.Roles
 import Page.TenantEdit
 import Page.TenantNew
 import Page.TenantOverview
@@ -35,6 +37,8 @@ type alias Model =
     , new : Page.TenantNew.Model
     , invitations : Page.Invitations.Model
     , invite : Page.InviteMembers.Model
+    , roles : Page.Roles.Model
+    , role : Page.Role.Model
     }
 
 
@@ -50,6 +54,8 @@ type Msg
     | NewMsg Page.TenantNew.Msg
     | InvitationsMsg Page.Invitations.Msg
     | InviteMsg Page.InviteMembers.Msg
+    | RolesMsg Page.Roles.Msg
+    | RoleMsg Page.Role.Msg
 
 
 init : Model
@@ -64,6 +70,8 @@ init =
     , new = Page.TenantNew.init
     , invitations = Page.Invitations.init
     , invite = Page.InviteMembers.init
+    , roles = Page.Roles.init
+    , role = Page.Role.init
     }
 
 
@@ -85,14 +93,14 @@ undoInvitation undo =
 -}
 isDirty : Model -> Bool
 isDirty model =
-    Page.TenantEdit.isDirty model.edit || Page.TenantNew.isDirty model.new
+    Page.TenantEdit.isDirty model.edit || Page.TenantNew.isDirty model.new || Page.Roles.isDirty model.roles || Page.Role.isDirty model.role
 
 
 {-| "Leave" gave the unsaved work up: the edit page starts from the server next time.
 -}
 discard : Model -> Model
 discard model =
-    { model | edit = Page.TenantEdit.init, new = Page.TenantNew.init }
+    { model | edit = Page.TenantEdit.init, new = Page.TenantNew.init, roles = Page.Roles.init, role = Page.Role.init }
 
 
 {-| The session ended (a 401): nothing is kept but an open draft, which is there again after
@@ -115,6 +123,8 @@ type Shown
     | New
     | Invitations Int
     | InviteNew Int
+    | RolesOf Int
+    | RoleOf Int Int
     | Profile
     | Appearance
     | Missing
@@ -197,6 +207,12 @@ shown context route =
                     else
                         Denied "member.invite"
                 )
+
+        Route.TenantRoles id ->
+            tenantPage context id "role.read" RolesOf
+
+        Route.TenantRole id rid ->
+            tenantPage context id "role.read" (\i -> RoleOf i rid)
 
         Route.TenantNew ->
             if isStaff context then
@@ -287,6 +303,20 @@ enter context route query model =
             in
             ( { model | invite = next }, Cmd.map InviteMsg cmd, out )
 
+        RolesOf id ->
+            let
+                ( next, cmd, out ) =
+                    Page.Roles.enter context id model.roles
+            in
+            ( { model | roles = next }, Cmd.map RolesMsg cmd, out )
+
+        RoleOf id rid ->
+            let
+                ( next, cmd, out ) =
+                    Page.Role.enter context id rid model.role
+            in
+            ( { model | role = next }, Cmd.map RoleMsg cmd, out )
+
         Profile ->
             let
                 ( next, cmd, out ) =
@@ -364,6 +394,20 @@ update context msg model =
             in
             ( { model | invite = next }, Cmd.map InviteMsg cmd, out )
 
+        RolesMsg inner ->
+            let
+                ( next, cmd, out ) =
+                    Page.Roles.update context inner model.roles
+            in
+            ( { model | roles = next }, Cmd.map RolesMsg cmd, out )
+
+        RoleMsg inner ->
+            let
+                ( next, cmd, out ) =
+                    Page.Role.update context inner model.role
+            in
+            ( { model | role = next }, Cmd.map RoleMsg cmd, out )
+
         AppearanceMsg inner ->
             ( model, Cmd.none, Page.Appearance.update inner )
 
@@ -405,6 +449,12 @@ view context route model =
         InviteNew _ ->
             wrap InviteMsg (Page.InviteMembers.view context model.invite)
 
+        RolesOf _ ->
+            wrap RolesMsg (Page.Roles.view context model.roles)
+
+        RoleOf _ _ ->
+            wrap RoleMsg (Page.Role.view context model.role)
+
         Profile ->
             wrap ProfileMsg (Page.Profile.view context model.profile)
 
@@ -431,6 +481,12 @@ overlays context route model =
 
         Invitations _ ->
             List.map (Overlay.map InvitationsMsg) (Page.Invitations.overlays context model.invitations)
+
+        RolesOf _ ->
+            List.map (Overlay.map RolesMsg) (Page.Roles.overlays context model.roles)
+
+        RoleOf _ _ ->
+            List.map (Overlay.map RoleMsg) (Page.Role.overlays context model.role)
 
         _ ->
             []

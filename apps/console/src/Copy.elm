@@ -30,6 +30,8 @@ module Copy exposing
     , profile
     , retry
     , roleName
+    , roleTitle
+    , roles
     , sessionEnded
     , signIn
     , signInFailed
@@ -308,6 +310,16 @@ invitations locale =
 inviteMembers : Locale -> String
 inviteMembers locale =
     Locale.pick locale { nb = "Inviter medlemmer", en = "Invite members" }
+
+
+roles : Locale -> String
+roles locale =
+    Locale.pick locale { nb = "Roller og tilganger", en = "Roles and permissions" }
+
+
+roleTitle : Locale -> String
+roleTitle locale =
+    Locale.pick locale { nb = "Rolle", en = "Role" }
 
 
 members : Locale -> String

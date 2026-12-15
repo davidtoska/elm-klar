@@ -219,7 +219,8 @@
       "browserTests": [
         "apps/console/scripts/browser.test.mjs",
         "apps/console/scripts/browser-tenants.test.mjs",
-        "apps/console/scripts/browser-invitations.test.mjs"
+        "apps/console/scripts/browser-invitations.test.mjs",
+        "apps/console/scripts/browser-roles.test.mjs"
       ]
     }
   ]
