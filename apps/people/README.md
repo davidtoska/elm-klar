@@ -96,8 +96,8 @@ Lists answer `{items,total,page,pageSize}` and take `page`, `pageSize` (1 to 200
 
 ## Layout
 
-- `server/`: `main.go` (flags), `store.go` (migrations), `seed.go`, `http.go`
-  (errors, JSON, headers, static files), `routes.go` (route table, wrappers, idempotency), `list.go` (list builder), `auth.go`, `audit.go`, `messages.go` (`say`, Norwegian texts), `permissions.go` (passwords), `roles.go` (roles, grant cache, `/api/roles`), `migration4.go`,
+- `server/` (on `klar-go`, which owns sessions, passwords, idempotency, audit writes, paging, headers and static files; tables `schema_migrations`, `klar_sessions`, `klar_idempotency`, `klar_audit`): `main.go` (flags), `store.go` (migrations 1 to 7, `adoptOldMigrations`), `seed.go`, `http.go`
+  (`Server`, `User`, `req` and the `handle` adapter), `routes.go` (`newServer`, one line per route), `auth.go` (credentials, session body, preferences, demo switch), `messages.go` (Norwegian texts for problems), `roles.go` (roles, grant cache, `/api/roles`), `migration4.go`,
   `employees.go`, `departments.go`, `leave.go` (leave routes), `leave_rules.go` (`checkLeave`, `availableFor`), `ledger.go` (postings, backfill), `migration6.go`, `seed_leave.go`, `reviews.go`, `lookups.go` (pick lists for forms),
   `overview.go` (onboarding, audit, dashboard, search), tests per area (`harness_test.go`, `auth_test.go`, `routes_test.go`, ...).
 - `src/`: `Main.elm` (shell, sign-in, directory, dashboard, settings, routing to the pages),

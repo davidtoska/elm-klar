@@ -109,10 +109,27 @@ value)` (`seed_version`) and `saved_views`.
   (3 000 employees; the demo), `rand.NewPCG(20260101, 7)`, relative to `today`. Employee
   numbers are `10000 + id`, so 10020 to 10028 are the nine named people.
 
+### Server on klar-go (K1)
+
+The server runs on `klar-go` (`klar.Open`). Tables kept by klar-go: `schema_migrations`
+(replaces `migrations`), `klar_sessions`, `klar_idempotency`, `klar_audit` (replace `sessions`,
+`idempotency`, `audit_log`). Migrations 1 to 6 keep their numbers; migration 7 `klar_tables`
+copies sessions and the audit rows (ids kept, `detail ''` becomes `'{}'`, `user_id` maps from
+employee id to users.id, 0 if none) and drops the three old tables. A database that still has
+the old `migrations` table is adopted before `klar.Open` (`adoptOldMigrations`). The audit list
+joins `users`, so `actorId` and `?actor=` stay employee ids. `last_sign_in_at` is no longer
+written. Grants are read from `role_permissions` once per request (no cache).
+
+COMMON 1.0 differences met: sign-in answers 200 (was 201); a page (`.html`) is sent with
+`Cache-Control: no-store`; a change with a wrong media type is 415 before the body is read;
+sign-in text is "The email or password is wrong."; audit actions are `auth.login`,
+`auth.logout`, `auth.failed` (the client labels the old `signin`/`signout` too); new hashes use
+600 000 PBKDF2 rounds; paging errors name `page` or `pageSize`.
+
 ## HTTP contract
 
 JSON under `/api`; session cookie `people_session` (HttpOnly, Strict, hashed in
-`sessions`). Lists answer `{items,total,page,pageSize}`. Errors answer
+`klar_sessions`). Lists answer `{items,total,page,pageSize}`. Errors answer
 `{code,message,fields}`, in Norwegian when `Accept-Language` starts with `nb`/`no`/`nn`:
 401, 403, 404, 409 `conflict`, 422 `validation`, `roleLocked`, `idempotencyKeyReused`.
 Every write except sign-in and the demo switch needs `Idempotency-Key` (1 to 120

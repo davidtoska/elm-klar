@@ -142,3 +142,20 @@ S7 (change, history, terminate):
     the design step.
 40. **`Compare` and a `selectable` client `Table` have no "at most N" setting**: the cap of four is the page's
     (it refuses the fifth tick and keeps the old selection). A `Table.maxSelection` would remove the check.
+
+K1 (server onto klar-go). Five KLAR-GO GAPS, each marked `// KLAR-GO GAP` in the code, with the name I would want:
+
+41. **`klar.Open` does not know a database migrated before klar-go** (People kept versions 1 to 6 in a table
+    `migrations`). Workaround: `adoptOldMigrations` in `store.go`. Wanted: `Config.AdoptMigrations string` (the old
+    table name) that copies its versions into `schema_migrations`.
+42. **`List.Sorts` takes one expression and one direction.** A last-name-then-first-name sort needs
+    `(e.last_name||char(1)||e.first_name) COLLATE NOCASE` (`byPerson`) and loses the `employees_name` index.
+    Wanted: `List.Sorts map[string][]string` (columns that all take the direction).
+43. **`List.Search`'s LIKE escaper is not exported**; `likePattern` in `lookups.go` repeats it for `/api/search`.
+    Wanted: `klar.LikePattern(text string) string`.
+44. **No raw body access**: `cancelLeave` tests `ContentLength != 0` and `updateEmployee` decodes into a map.
+    Wanted: `Ctx.HasBody() bool` and `Ctx.Raw() []byte`.
+45. **`List.From` cannot take bound arguments**, so the trail query embeds the numeric path id as a literal.
+    Wanted: `List.FromArgs ...any`.
+Also seen: no after-commit hook (avoided by reading grants per request; wanted `Ctx.AfterCommit(func())`), and the
+audit action names `auth.login`/`auth.logout` changed what the Audit page shows (client labels added).
