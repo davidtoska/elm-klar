@@ -32,8 +32,10 @@
 //                             around it (elm/json treats two oneOf decoders as equal, so Elm keeps
 //                             the FIRST handler and model-dependent alternatives go stale).
 // - missing-settings          (WARNING) `X.view [ ... ]` of a Klar module that has `X.settings`, with a
-//                             literal attribute list that holds no `X.settings`, in a file that imports
-//                             Klar.Settings: the component stays English and unformatted.
+//                             literal attribute list that holds no `X.settings`, in an application where
+//                             some file imports Klar.Settings (a helper module counts too, also one that
+//                             does not import it itself): the component stays English and unformatted.
+//                             A list that is not a literal (`X.view attrs`) is the caller's to complete.
 // - table-without-aria-label  (WARNING) `Table.view` with a literal attribute list without `Table.ariaLabel`.
 // - tabs-without-aria-label   (WARNING) `Tabs.view` with a literal attribute list without `Tabs.ariaLabel`.
 //
@@ -524,8 +526,10 @@ function literalViewCalls(src, module) {
 
 function missingSettings(files) {
   const out = [];
+  // An application that uses Klar.Settings anywhere is held to it everywhere: a helper module
+  // (Ui.notice around Alert.view) that never imports Klar.Settings still has to pass it on.
+  if (!files.some((f) => f.imports.some((i) => i.module === 'Klar.Settings'))) return out;
   for (const src of files) {
-    if (!src.imports.some((i) => i.module === 'Klar.Settings')) continue;
     for (const module of modulesWithSettings()) {
       const quals = qualifiers(src, module);
       if (quals.length === 0) continue;

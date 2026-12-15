@@ -285,3 +285,41 @@ export async function browser({ waitMs = 12000, commandMs = 15000, language = "e
     };
   } catch (error) { await close(); throw error; }
 }
+
+/**
+ * The page check every app's browser test runs on each page it opens: `page` is the session
+ * `browser()` returns. It reads the page as it is now and throws one Error that lists ALL
+ * problems (so a run shows everything to fix at once); it returns nothing when the page is sound.
+ * `label` names the page in the message (default: the page's path).
+ *
+ * - exactly one `h1` and exactly one `main`;
+ * - no failure text: the page text holds neither "went wrong" nor "could not be loaded"
+ *   (the wording of Klar's failed `RemoteView` and of the apps' own error pages);
+ * - every visible button, link with an href, input (not hidden), select and textarea has an
+ *   accessible name (aria-label, aria-labelledby, title, a label or text), and every `img` an
+ *   `alt` attribute;
+ * - no `id` used twice;
+ * - no sideways scroll (`scrollWidth` at most 1 px over `clientWidth`) at the session's viewport.
+ */
+export async function checkPage(page, label) {
+  const { path: where, problems } = await page.evaluate(`(() => {
+    const out = [];
+    const body = document.body.innerText;
+    if (document.querySelectorAll('h1').length !== 1) out.push('not exactly one h1');
+    if (document.querySelectorAll('main').length !== 1) out.push('not exactly one main');
+    if (body.includes('went wrong') || body.includes('could not be loaded')) out.push('a failure is shown');
+    const named = (e) => (e.getAttribute('aria-label') || e.getAttribute('aria-labelledby') || e.getAttribute('title') || (e.labels && e.labels.length) || e.textContent || '').toString().trim() !== '';
+    document.querySelectorAll('button, a[href], input:not([type=hidden]), select, textarea').forEach((e) => {
+      if (e.offsetParent !== null && !named(e)) out.push('unnamed ' + e.tagName.toLowerCase() + (e.id ? '#' + e.id : ''));
+    });
+    document.querySelectorAll('img').forEach((e) => { if (!e.hasAttribute('alt')) out.push('img without alt: ' + (e.getAttribute('src') || '')); });
+    const ids = {};
+    document.querySelectorAll('[id]').forEach((e) => { ids[e.id] = (ids[e.id] || 0) + 1; });
+    Object.keys(ids).forEach((k) => { if (ids[k] > 1) out.push('id used twice: ' + k); });
+    if (document.documentElement.scrollWidth - document.documentElement.clientWidth > 1) out.push('scrolls sideways');
+    return { path: location.pathname + location.search, problems: out };
+  })()`);
+  if (problems.length > 0) {
+    throw new Error(`Page check of ${label ?? where} found ${problems.length} problem(s):\n- ${problems.join('\n- ')}`);
+  }
+}
