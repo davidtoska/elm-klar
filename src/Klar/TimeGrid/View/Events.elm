@@ -167,7 +167,7 @@ viewBackdrop frame b =
                     ""
             , case b.extra.category of
                 Just n ->
-                    "klar-time-grid__background--category-" ++ String.fromInt (clamp 0 7 n)
+                    "klar-time-grid__background--category-" ++ String.fromInt (clamp 1 8 n)
 
                 Nothing ->
                     ""
@@ -803,7 +803,7 @@ eventClasses frame p =
             ""
     , case p.extra.category of
         Just n ->
-            "klar-time-grid__event--category-" ++ String.fromInt (clamp 0 7 n)
+            "klar-time-grid__event--category-" ++ String.fromInt (clamp 1 8 n)
 
         Nothing ->
             ""
@@ -826,6 +826,47 @@ flag on name =
 
     else
         ""
+
+
+{-| The button of a day header or of a month's day number (`TimeGrid.onOpenDay`),
+`Nothing` without it. Not a Tab stop, so the grid keeps its Tab stops: the focused
+slot or day opens its day with Shift+Enter (`openDayKeys`). Its name starts with the
+text it shows (`visible`, WCAG 2.5.3, so speech input can say it), then "Open" and the
+whole day: "Mo 14, Open Monday 14 December". `attributes` are added (the month's focus
+and key handling).
+-}
+openDayButton :
+    Core.Config id msg
+    -> Texts
+    -> { date : Date, visible : String, classes : List String, attributes : List (Html.Attribute msg), content : List (Html msg) }
+    -> Maybe (Html msg)
+openDayButton config t b =
+    config.onOpenDay
+        |> Maybe.map
+            (\toMsg ->
+                Html.button
+                    ([ Attr.type_ "button"
+                     , Internal.cls b.classes
+                     , Attr.tabindex -1
+                     , Attr.attribute "aria-label" (b.visible ++ ", " ++ t.openDay (Core.dayLabel (Settings.locale config.settings) b.date))
+                     , Events.onClick (toMsg b.date)
+                     ]
+                        ++ b.attributes
+                    )
+                    b.content
+            )
+
+
+{-| Shift+Enter, which opens the day of the focused slot or day (`TimeGrid.onOpenDay`).
+-}
+openDayKeys : Core.Config id msg -> Date -> List ( String, msg )
+openDayKeys config date =
+    case config.onOpenDay of
+        Just toMsg ->
+            [ ( "Shift+Enter", toMsg date ) ]
+
+        Nothing ->
+            []
 
 
 {-| The time written in a piece: the range, or where it was cut at the shown hours.

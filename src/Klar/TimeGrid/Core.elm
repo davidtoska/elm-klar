@@ -1439,6 +1439,7 @@ type alias Config id msg =
     , slotMinutes : Int
     , maxHeight : Maybe Int
     , onOpen : Maybe (id -> msg)
+    , onOpenDay : Maybe (Date -> msg)
     , onRetry : Maybe msg
     , menu : Maybe (id -> List (Menu.Item msg))
     , readOnly : Bool
@@ -1459,6 +1460,7 @@ defaultConfig =
     , slotMinutes = 30
     , maxHeight = Nothing
     , onOpen = Nothing
+    , onOpenDay = Nothing
     , onRetry = Nothing
     , menu = Nothing
     , readOnly = False

@@ -119,6 +119,26 @@ viewSplitHead frame =
                         let
                             isToday =
                                 frame.today == Just date
+
+                            dayParts =
+                                [ Html.span [ Internal.cls [ "klar-time-grid__day-name" ], Attr.attribute "aria-hidden" "true" ]
+                                    [ Html.text (Locale.weekdayShort frame.locale (Date.weekday date)) ]
+                                , Html.span [ Internal.cls [ "klar-time-grid__day-number" ], Attr.attribute "aria-hidden" "true" ]
+                                    [ Html.text (String.fromInt (Date.day date)) ]
+                                ]
+
+                            dayName =
+                                Html.span [ Internal.cls [ "klar-sr-only" ] ] [ Html.text (Core.dayLabel frame.locale date) ]
+
+                            ( name, content ) =
+                                case openDayButton frame.config frame.t { date = date, visible = visibleDay frame date, classes = [ "klar-time-grid__day-open" ], attributes = [], content = dayParts } of
+                                    Just button ->
+                                        -- the header's own name for the cells under it, not the button's;
+                                        -- the button alone says the day in browse mode
+                                        ( Attr.attribute "aria-label" (Core.dayLabel frame.locale date), [ button ] )
+
+                                    Nothing ->
+                                        ( Internal.noAttr, dayParts ++ [ dayName ] )
                         in
                         Html.div
                             [ Attr.attribute "role" "columnheader"
@@ -131,13 +151,9 @@ viewSplitHead frame =
                                 ]
                             , Internal.styleVars [ ( "grid-column", "span " ++ String.fromInt perDay ) ]
                             , Internal.attrIf isToday (Attr.attribute "aria-current" "date")
+                            , name
                             ]
-                            [ Html.span [ Internal.cls [ "klar-time-grid__day-name" ], Attr.attribute "aria-hidden" "true" ]
-                                [ Html.text (Locale.weekdayShort frame.locale (Date.weekday date)) ]
-                            , Html.span [ Internal.cls [ "klar-time-grid__day-number" ], Attr.attribute "aria-hidden" "true" ]
-                                [ Html.text (String.fromInt (Date.day date)) ]
-                            , Html.span [ Internal.cls [ "klar-sr-only" ] ] [ Html.text (Core.dayLabel frame.locale date) ]
-                            ]
+                            content
                     )
                     frame.days
             )
@@ -163,6 +179,13 @@ viewSplitHead frame =
         ]
 
 
+{-| The text a day header shows, "Mo 14": the start of its button's name (`onOpenDay`).
+-}
+visibleDay : Frame id msg -> Date -> String
+visibleDay frame date =
+    Locale.weekdayShort frame.locale (Date.weekday date) ++ " " ++ String.fromInt (Date.day date)
+
+
 viewOneRowHead : Frame id msg -> Html msg
 viewOneRowHead frame =
     Html.div [ Attr.id (Core.headId frame.model.id), Attr.attribute "role" "row", Internal.cls [ "klar-time-grid__head" ] ]
@@ -173,27 +196,57 @@ viewOneRowHead frame =
                     let
                         isToday =
                             frame.today == Just col.date
-                    in
-                    Html.div
-                        [ Attr.attribute "role" "columnheader"
-                        , Internal.cls
-                            [ "klar-time-grid__day"
-                            , flag isToday "klar-time-grid__day--today"
-                            ]
-                        , Internal.attrIf isToday (Attr.attribute "aria-current" "date")
-                        ]
-                        [ Html.span [ Internal.cls [ "klar-time-grid__day-name" ], Attr.attribute "aria-hidden" "true" ]
-                            [ Html.text (Locale.weekdayShort frame.locale (Date.weekday col.date)) ]
-                        , Html.span [ Internal.cls [ "klar-time-grid__day-number" ], Attr.attribute "aria-hidden" "true" ]
-                            [ Html.text (String.fromInt (Date.day col.date)) ]
-                        , case col.label of
-                            Just name ->
-                                Html.span [ Internal.cls [ "klar-time-grid__resource" ], Attr.attribute "aria-hidden" "true" ] [ Html.text name ]
 
-                            Nothing ->
-                                Html.text ""
-                        , Html.span [ Internal.cls [ "klar-sr-only" ] ] [ Html.text (columnLabel frame col) ]
-                        ]
+                        dayParts =
+                            [ Html.span [ Internal.cls [ "klar-time-grid__day-name" ], Attr.attribute "aria-hidden" "true" ]
+                                [ Html.text (Locale.weekdayShort frame.locale (Date.weekday col.date)) ]
+                            , Html.span [ Internal.cls [ "klar-time-grid__day-number" ], Attr.attribute "aria-hidden" "true" ]
+                                [ Html.text (String.fromInt (Date.day col.date)) ]
+                            ]
+
+                        rest =
+                            [ case col.label of
+                                Just name ->
+                                    Html.span [ Internal.cls [ "klar-time-grid__resource" ], Attr.attribute "aria-hidden" "true" ] [ Html.text name ]
+
+                                Nothing ->
+                                    Html.text ""
+                            , Html.span [ Internal.cls [ "klar-sr-only" ] ] [ Html.text (columnLabel frame col) ]
+                            ]
+                    in
+                    case openDayButton frame.config frame.t { date = col.date, visible = visibleDay frame col.date, classes = [ "klar-time-grid__day-open" ], attributes = [], content = dayParts } of
+                        Just button ->
+                            -- the header's own name for the cells under it, not the button's;
+                            -- in browse mode the button says the day and the resource follows it
+                            Html.div
+                                [ Attr.attribute "role" "columnheader"
+                                , Attr.attribute "aria-label" (columnLabel frame col)
+                                , Internal.cls
+                                    [ "klar-time-grid__day"
+                                    , flag isToday "klar-time-grid__day--today"
+                                    ]
+                                , Internal.attrIf isToday (Attr.attribute "aria-current" "date")
+                                ]
+                                (button
+                                    :: (case col.label of
+                                            Just name ->
+                                                [ Html.span [ Internal.cls [ "klar-time-grid__resource" ] ] [ Html.text name ] ]
+
+                                            Nothing ->
+                                                []
+                                       )
+                                )
+
+                        Nothing ->
+                            Html.div
+                                [ Attr.attribute "role" "columnheader"
+                                , Internal.cls
+                                    [ "klar-time-grid__day"
+                                    , flag isToday "klar-time-grid__day--today"
+                                    ]
+                                , Internal.attrIf isToday (Attr.attribute "aria-current" "date")
+                                ]
+                                (dayParts ++ rest)
                 )
                 frame.columns
         )
@@ -270,7 +323,7 @@ viewRows frame =
                 |> Maybe.andThen (\cell -> indexOf cell |> Maybe.map (\c -> ( c, cell )))
 
         plain minute selectedColumn =
-            Lazy.lazy8 slotRow Nothing model.id columnsKey frame.t.doesNotExist minute selectedColumn -1 ""
+            Lazy.lazy8 slotRow [] model.id columnsKey frame.t.doesNotExist minute selectedColumn -1 ""
     in
     List.map
         (\minute ->
@@ -290,8 +343,24 @@ viewRows frame =
             case stop of
                 Just ( c, cell ) ->
                     if cell.minute == minute then
+                        let
+                            -- Shift+Enter opens the day (`onOpenDay`), not while an event is being made
+                            dayKeys =
+                                if model.selection == Nothing then
+                                    openDayKeys frame.config cell.date
+
+                                else
+                                    []
+                        in
                         Lazy.lazy8 slotRow
-                            (Just (onVisualKeys (List.map (Tuple.mapSecond frame.toMsg) (Core.slotKeys frame.context model cell))))
+                            (onVisualKeys (List.map (Tuple.mapSecond frame.toMsg) (Core.slotKeys frame.context model cell) ++ dayKeys)
+                                :: (if List.isEmpty dayKeys then
+                                        []
+
+                                    else
+                                        [ Attr.attribute "aria-keyshortcuts" "Shift+Enter" ]
+                                   )
+                            )
                             model.id
                             columnsKey
                             frame.t.doesNotExist
@@ -382,13 +451,13 @@ readStretches text =
             )
 
 
-{-| A slot row from plain values (see `viewRows`): `keys` are the keys of the Tab stop
-when it is in this row, in column `stopColumn` with its label; `selectedColumn` is
+{-| A slot row from plain values (see `viewRows`): `keys` are the key handler (and
+`aria-keyshortcuts`) of the Tab stop when it is in this row (`[]` in the others), in column `stopColumn` with its label; `selectedColumn` is
 the column whose cell in this row is selected (`-1` for none). The cells have no
 handlers of their own: focus is followed by the grid's `focusin` and a press by the
 body's `pointerdown`.
 -}
-slotRow : Maybe (Html.Attribute msg) -> String -> String -> String -> Int -> Int -> Int -> String -> Html msg
+slotRow : List (Html.Attribute msg) -> String -> String -> String -> Int -> Int -> Int -> String -> Html msg
 slotRow keys gridDomId columnsKey doesNotExist minute selectedColumn stopColumn stopLabel =
     let
         hour =
@@ -474,14 +543,7 @@ slotRow keys gridDomId columnsKey doesNotExist minute selectedColumn stopColumn 
                          , Internal.attrIf selected (Attr.attribute "aria-selected" "true")
                          ]
                             ++ (if stop then
-                                    Attr.attribute "aria-label" stopLabel
-                                        :: (case keys of
-                                                Just onKeys ->
-                                                    [ onKeys ]
-
-                                                Nothing ->
-                                                    []
-                                           )
+                                    Attr.attribute "aria-label" stopLabel :: keys
 
                                 else
                                     []

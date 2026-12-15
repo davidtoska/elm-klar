@@ -200,6 +200,23 @@ read in October in Oslo shows +02:00, not +01:00). Where that matters (audit log
 histories that span a change), let the page give the offsets in its flags and build
 the zone with `Time.customZone`, which `withZone` takes the same way.
 
+`Time.customZone` applies an era from the minute _after_ its `start` (elm/time
+compares `start < minute`), so `start` is the minute of the change minus one; an era
+that starts at the first minute of the new offset is one minute late at every change
+of the clock. The eras go newest first. Oslo in 2026, where the clock goes to UTC+2
+at 01:00 UTC on 29 March (minute 29579100 since the epoch) and back to UTC+1 at
+01:00 UTC on 25 October (minute 29881500):
+
+    oslo2026 : Time.Zone
+    oslo2026 =
+        Time.customZone 60
+            [ { start = 29881500 - 1, offset = 60 }
+            , { start = 29579100 - 1, offset = 120 }
+            ]
+
+With the changes from the page's flags, each `{ minute, offset }` (the first minute,
+since the epoch, of the new offset) is `{ start = c.minute - 1, offset = c.offset }`.
+
 -}
 withZone : Time.Zone -> Settings -> Settings
 withZone value (Settings data) =

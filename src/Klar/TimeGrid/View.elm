@@ -7,6 +7,8 @@ module Klar.TimeGrid.View exposing
     , menuHelp
     , menuOpeners
     , onVisualKeys
+    , openDayButton
+    , openDayKeys
     , openMsg
     , prepare
     , remoteFor
@@ -379,6 +381,7 @@ view toMsg config (State model) =
                   else
                     frame.t.help
                  )
+                    ++ openDayHelp config frame.t.openDayHelp
                     ++ menuHelp config frame.t
                 )
             ]
@@ -421,6 +424,32 @@ menuHelp config t =
 
         Nothing ->
             ""
+
+
+{-| The help line's sentence on Shift+Enter, when there is a `TimeGrid.onOpenDay`.
+-}
+openDayHelp : Config id msg -> String -> String
+openDayHelp config sentence =
+    case config.onOpenDay of
+        Just _ ->
+            " " ++ sentence
+
+        Nothing ->
+            ""
+
+
+openDayButton :
+    Config id msg
+    -> Texts
+    -> { date : Date, visible : String, classes : List String, attributes : List (Html.Attribute msg), content : List (Html msg) }
+    -> Maybe (Html msg)
+openDayButton =
+    Events.openDayButton
+
+
+openDayKeys : Config id msg -> Date -> List ( String, msg )
+openDayKeys =
+    Events.openDayKeys
 
 
 {-| Configuration that is wrong is shown, never guessed silently.
