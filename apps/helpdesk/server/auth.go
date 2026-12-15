@@ -244,15 +244,22 @@ func demoUserList(c *Ctx) (any, error) {
 	}
 	defer rows.Close()
 	type demoUser struct {
-		Name  string `json:"name"`
-		Email string `json:"email"`
-		Role  string `json:"role"`
+		Name     string `json:"name"`
+		Email    string `json:"email"`
+		Role     string `json:"role"`
+		Password string `json:"password"`
 	}
 	items := []demoUser{}
 	for rows.Next() {
 		var d demoUser
 		if err = rows.Scan(&d.Name, &d.Email, &d.Role); err != nil {
 			return nil, err
+		}
+		// Demo mode only: the passwords are the synthetic ones of seed.go, shown on the sign-in page.
+		for _, u := range demoUsers {
+			if u.email == d.Email {
+				d.Password = u.password
+			}
 		}
 		items = append(items, d)
 	}

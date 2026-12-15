@@ -83,8 +83,11 @@ update l msg form =
             ( { form | pending = False, errors = error.fields, message = Just error.message }, Cmd.none, Nothing )
 
 
-view : Settings -> Maybe String -> Form -> Html Msg
-view settings notice form =
+{-| The demo users come from `/api/demo-users` (the route exists only with `--demo`); none
+listed, no demo card.
+-}
+view : Settings -> Maybe String -> List Session.DemoUser -> Form -> Html Msg
+view settings notice demoUsers form =
     let
         msgs =
             { email = EmailInput, password = PasswordMsg, submit = Submit, demo = Demo }
@@ -92,9 +95,16 @@ view settings notice form =
         l =
             Settings.locale settings
 
-        demo role address password =
-            Button.view [ Button.secondary, Button.small, Button.id ("demo-" ++ role), Button.onClick (msgs.demo address password), Button.disabled form.pending, Button.settings settings ]
-                (Copy.signInAs l role)
+        demo user =
+            Button.view
+                [ Button.secondary
+                , Button.small
+                , Button.id ("demo-" ++ (String.split "@" user.email |> List.head |> Maybe.withDefault user.role))
+                , Button.onClick (msgs.demo user.email user.password)
+                , Button.disabled form.pending
+                , Button.settings settings
+                ]
+                (Copy.signInAs l user.name user.role)
     in
     Layout.container [ Layout.maxWidth 440, Layout.padding 32 ]
         [ Layout.stack [ Layout.gap 16 ]
@@ -134,12 +144,11 @@ view settings notice form =
                         ]
                     ]
                 ]
-            , Card.view [ Card.title (Copy.demoHint l), Card.headingLevel 2 ]
-                [ Layout.stack [ Layout.gap 8 ]
-                    [ demo "agent" "agent@helpdesk.test" "helpdesk-agent-1"
-                    , demo "lead" "lead@helpdesk.test" "helpdesk-lead-1"
-                    , demo "admin" "admin@helpdesk.test" "helpdesk-admin-1"
-                    ]
-                ]
+            , if List.isEmpty demoUsers then
+                Html.text ""
+
+              else
+                Card.view [ Card.title (Copy.demoHint l), Card.headingLevel 2 ]
+                    [ Layout.stack [ Layout.gap 8 ] (List.map demo demoUsers) ]
             ]
         ]

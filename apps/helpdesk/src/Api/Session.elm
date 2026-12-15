@@ -16,20 +16,22 @@ type alias User =
     , theme : String
     , demo : Bool
     , permissions : List String
+    , preferences : Maybe D.Value
     }
 
 
 {-| A user of the demo (`GET /api/demo-users`), for the sign-in buttons and the switch.
+The password is the synthetic one of the demo seed (the route exists only with `--demo`).
 -}
 type alias DemoUser =
-    { name : String, email : String, role : String }
+    { name : String, email : String, role : String, password : String }
 
 
 {-| A user as the staff list shows one: no session facts.
 -}
 user : Decoder User
 user =
-    D.map4 (\id email name role -> { id = id, email = email, name = name, role = role, language = "en", theme = "system", demo = False, permissions = [] })
+    D.map4 (\id email name role -> { id = id, email = email, name = name, role = role, language = "en", theme = "system", demo = False, permissions = [], preferences = Nothing })
         (D.field "id" D.int)
         (D.field "email" D.string)
         (D.field "name" D.string)
@@ -38,7 +40,7 @@ user =
 
 demoUsers : Decoder (List DemoUser)
 demoUsers =
-    D.field "items" (D.list (D.map3 DemoUser (D.field "name" D.string) (D.field "email" D.string) (D.field "role" D.string)))
+    D.field "items" (D.list (D.map4 DemoUser (D.field "name" D.string) (D.field "email" D.string) (D.field "role" D.string) (D.field "password" D.string)))
 
 
 users : Decoder (List User)
@@ -47,20 +49,16 @@ users =
 
 
 {-| The answer of `GET /api/session` (and sign-in): the user, the permissions, the
-preferences (`locale`, `mode`; null before the first save) and `demo`.
+preferences (the object `Settings.encodePreferences` writes, kept as it came and read by
+`Settings.preferencesDecoder`; null before the first save) and `demo`.
 -}
 session : Decoder User
 session =
     D.map4
         (\u permissions preferences demo ->
-            { u
-                | permissions = permissions
-                , demo = demo
-                , language = Maybe.withDefault u.language (Maybe.map .locale preferences)
-                , theme = Maybe.withDefault u.theme (Maybe.map .mode preferences)
-            }
+            { u | permissions = permissions, demo = demo, preferences = preferences }
         )
         (D.field "user" user)
         (D.field "permissions" (D.list D.string))
-        (D.field "preferences" (D.nullable (D.map2 (\a b -> { locale = a, mode = b }) (D.field "locale" D.string) (D.field "mode" D.string))))
+        (D.field "preferences" (D.nullable D.value))
         (D.field "demo" D.bool)

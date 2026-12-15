@@ -435,6 +435,26 @@ theme l =
     p l "Utseende" "Appearance"
 
 
+density : Locale -> String
+density l =
+    p l "Tetthet" "Density"
+
+
+compact : Locale -> String
+compact l =
+    p l "Kompakt" "Compact"
+
+
+normalDensity : Locale -> String
+normalDensity l =
+    p l "Normal" "Normal"
+
+
+comfortable : Locale -> String
+comfortable l =
+    p l "Romslig" "Comfortable"
+
+
 light : Locale -> String
 light l =
     p l "Lyst" "Light"

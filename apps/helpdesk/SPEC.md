@@ -17,7 +17,7 @@ intake), and customer satisfaction (CSAT) is entered on the ticket after it is s
 
 ## Screens (14)
 
-1. **Sign in**: email and password, demo shortcuts, server errors per field. (built)
+1. **Sign in**: email and password, one button per demo user (from `/api/demo-users`, demo mode only), server errors per field; in the language and mode kept in the browser. After a lost session or a deep link the person returns to the address asked for. (built, S6)
 2. **Dashboard**: open, breached, at-risk and unassigned counts, first-response and
    resolution compliance, CSAT, backlog and created/solved per day, load per queue and
    per agent. (counts and queues built; charts next)
@@ -35,7 +35,7 @@ intake), and customer satisfaction (CSAT) is entered on the ticket after it is s
 11. **Macros**: list, edit, create, delete (lead). (API done)
 12. **SLA policies**: first-response and resolution targets per priority (lead). (API done)
 13. **Audit log**: who did what, when, filterable (lead). (API done)
-14. **Staff** (admin) and **Settings** (language, light/dark; built).
+14. **Staff** (admin) and **Settings** (language, light/dark/system, density compact/normal/comfortable; kept per user on the server and in the browser; built, S6).
 
 Also: a search and command palette (`Ctrl+K`, API `/api/search`), and the Norwegian and
 English copy for every text.

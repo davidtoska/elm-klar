@@ -42,9 +42,9 @@ demoHint l =
     p l "Demobrukere (kun syntetiske data):" "Demo users (synthetic data only):"
 
 
-signInAs : Locale -> String -> String
-signInAs l role =
-    p l ("Logg inn som " ++ roleName l role) ("Sign in as " ++ roleName l role)
+signInAs : Locale -> String -> String -> String
+signInAs l name role =
+    p l ("Logg inn som " ++ name ++ " (" ++ roleName l role ++ ")") ("Sign in as " ++ name ++ " (" ++ roleName l role ++ ")")
 
 
 switchDemo : Locale -> String -> String -> String

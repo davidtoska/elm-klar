@@ -81,12 +81,15 @@ func TestSessionDemoSwitch(t *testing.T) {
 	e := newEnv(t)
 	c := e.agent()
 	var list struct {
-		Items []struct{ Name, Email, Role string }
+		Items []struct{ Name, Email, Role, Password string }
 	}
 	if e.anon().get("/api/demo-users", &list) != 200 || len(list.Items) != 4 {
 		t.Fatalf("demo users: %+v", list)
 	}
 	for _, d := range list.Items {
+		if d.Password == "" {
+			t.Fatalf("the sign-in page needs the demo password of %s", d.Email)
+		}
 		if d.Email == "vidar.wold@helpdesk.test" {
 			t.Fatal("a deactivated user is listed")
 		}

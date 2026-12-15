@@ -1,10 +1,10 @@
-module Main exposing (main)
+port module Main exposing (main)
 
 {-| Helpdesk: customer support tickets with Klar, Elm, Go and SQLite.
 
-Main holds the session, the shell and one state per page. A page gets a `Context` and
-answers with what it wants Main to do (`Context.Out`, or the page's own `Out`): go to an
-address, replace the list's address, or end the session.
+Main holds the session, the shell and one state per page. A page answers with what it
+wants Main to do (`Context.Out`, or its own `Out`). Every 401 ends in `withExpiry`. The
+one port keeps the preferences in `localStorage` (`public/boot.js`).
 
 -}
 
@@ -37,12 +37,15 @@ import Page.Views
 import Route exposing (Route(..))
 import Task
 import Time
-import Types exposing (Model, Msg(..), Session(..), freshKey, modeFromKey, seed, withUser)
+import Types exposing (Flags, Model, Msg(..), Session(..), densityFromKey, freshKey, modeFromKey, seed, withUser)
 import Url exposing (Url)
 import View exposing (context, currentUser, locale, navigation, shortcuts)
 
 
-main : Program () Model Msg
+port savePreferences : String -> Cmd msg
+
+
+main : Program Flags Model Msg
 main =
     Browser.application
         { init = init
@@ -54,14 +57,23 @@ main =
         }
 
 
-init : () -> Url -> Nav.Key -> ( Model, Cmd Msg )
-init _ url key =
+init : Flags -> Url -> Nav.Key -> ( Model, Cmd Msg )
+init flags url key =
     let
         route =
             Route.fromUrl url
 
+        base =
+            Settings.default
+                |> Settings.withTheme Theme.plum
+                |> Settings.withMode Theme.System
+                |> Settings.withLocale (Locale.fromCode flags.language |> Maybe.withDefault Locale.en)
+
+        -- What the person chose last time wins over the browser's language.
         settings =
-            Settings.default |> Settings.withTheme Theme.indigo |> Settings.withMode Theme.System
+            flags.preferences
+                |> Maybe.andThen (\text -> D.decodeString (Settings.preferencesDecoder base) text |> Result.toMaybe)
+                |> Maybe.withDefault base
     in
     ( { key = key
       , route = route
@@ -84,7 +96,7 @@ init _ url key =
       , shortcuts = Shortcut.init
       , newTicket = Page.NewTicket.init Locale.en
       , notice = Nothing
-      , started = 0
+      , pageSeed = flags.seed
       , writes = 0
       }
     , Cmd.batch
@@ -286,20 +298,6 @@ fromNewTicket ( state, cmd, out ) model =
 -- UPDATE
 
 
-update : Msg -> Model -> ( Model, Cmd Msg )
-update msg model =
-    case ( errorOf msg, model.session ) of
-        ( Just error, SignedIn _ ) ->
-            if Api.expired error then
-                withExpiry Cmd.none model
-
-            else
-                handle msg model
-
-        _ ->
-            handle msg model
-
-
 resetSession : Maybe String -> Model -> Model
 resetSession notice model =
     { model
@@ -320,28 +318,16 @@ resetSession notice model =
     }
 
 
-{-| The answers Main asks for itself; a 401 among them ends the session.
+{-| A failed answer Main asked for itself: a 401 while signed in ends the session, else `otherwise`.
 -}
-errorOf : Msg -> Maybe Api.Failure
-errorOf msg =
-    let
-        from result =
-            case result of
-                Err error ->
-                    Just error
-
-                Ok _ ->
-                    Nothing
-    in
-    case msg of
-        GotDashboard result ->
-            from result
-
-        SettingsSaved result ->
-            from result
+unlessExpired : Api.Failure -> Model -> ( Model, Cmd Msg ) -> ( Model, Cmd Msg )
+unlessExpired error model otherwise =
+    case ( Api.expired error, model.session ) of
+        ( True, SignedIn _ ) ->
+            withExpiry Cmd.none model
 
         _ ->
-            Nothing
+            otherwise
 
 
 {-| Someone is signed in: the sign-in address becomes the dashboard, any other is opened.
@@ -351,12 +337,22 @@ signedIn user model =
     let
         next =
             { model | session = SignedIn user, settings = withUser user model.settings }
-    in
-    if model.route == SignIn then
-        ( next, Nav.replaceUrl model.key (Route.href Dashboard) )
 
-    else
-        enter model.route next
+        ( entered, cmd ) =
+            if model.route == SignIn then
+                ( next, Nav.replaceUrl model.key (Route.href Dashboard) )
+
+            else
+                enter model.route next
+    in
+    ( entered, Cmd.batch [ cmd, keepLocally entered.settings ] )
+
+
+{-| The preferences in `localStorage`: the sign-in page reads them before anyone is known.
+-}
+keepLocally : Settings.Settings -> Cmd msg
+keepLocally settings =
+    savePreferences (E.encode 0 (Settings.encodePreferences settings))
 
 
 {-| Run a page's update with the context of the signed-in user.
@@ -371,8 +367,8 @@ withContext model run =
             ( model, Cmd.none )
 
 
-handle : Msg -> Model -> ( Model, Cmd Msg )
-handle msg model =
+update : Msg -> Model -> ( Model, Cmd Msg )
+update msg model =
     let
         l =
             locale model
@@ -404,7 +400,7 @@ handle msg model =
                     ( next, Cmd.map ShellMsg cmd )
 
         Clock zone now ->
-            ( { model | settings = model.settings |> Settings.withZone zone |> Settings.withNow now, started = Time.posixToMillis now }, Cmd.none )
+            ( { model | settings = model.settings |> Settings.withZone zone |> Settings.withNow now }, Cmd.none )
 
         Tick now ->
             ( { model | settings = Settings.withNow now model.settings }, Cmd.none )
@@ -455,10 +451,10 @@ handle msg model =
                 fresh =
                     resetSession Nothing model
             in
-            enter model.route { fresh | session = SignedIn user, settings = withUser user fresh.settings }
+            signedIn user { fresh | session = SignedIn user }
 
         Switched (Err error) ->
-            ( { model | notice = Just ( Theme.Danger, error.message ) }, Cmd.none )
+            unlessExpired error model ( { model | notice = Just ( Theme.Danger, error.message ) }, Cmd.none )
 
         SignedOutDone _ ->
             ( resetSession Nothing model, Nav.replaceUrl model.key (Route.href Dashboard) )
@@ -540,7 +536,16 @@ handle msg model =
             fromNewTicket (Page.NewTicket.update l (seed model) inner model.newTicket) model
 
         GotDashboard result ->
-            ( { model | dashboard = Remote.settle model.dashboard (Result.mapError .problem result) }, Cmd.none )
+            let
+                settled =
+                    ( { model | dashboard = Remote.settle model.dashboard (Result.mapError .problem result) }, Cmd.none )
+            in
+            case result of
+                Err error ->
+                    unlessExpired error model settled
+
+                Ok _ ->
+                    settled
 
         RetryDashboard ->
             enter model.route model
@@ -551,16 +556,22 @@ handle msg model =
         SetMode key ->
             saveSettings { model | settings = Settings.withMode (modeFromKey key) model.settings }
 
+        SetDensity key ->
+            saveSettings { model | settings = Settings.withDensity (densityFromKey key) model.settings }
+
         SettingsSaved (Ok ()) ->
             ( model, Cmd.none )
 
         SettingsSaved (Err error) ->
-            ( { model | notice = Just ( Theme.Danger, error.message ) }, Cmd.none )
+            unlessExpired error model ( { model | notice = Just ( Theme.Danger, error.message ) }, Cmd.none )
 
         DismissNotice ->
             ( { model | notice = Nothing }, Cmd.none )
 
 
+{-| A change of language, mode or density: kept in `localStorage` at once and sent to the
+server for the signed-in user (the server's copy wins at the next sign-in).
+-}
 saveSettings : Model -> ( Model, Cmd Msg )
 saveSettings model =
     case currentUser model of
@@ -568,18 +579,16 @@ saveSettings model =
             let
                 ( key, keyed ) =
                     freshKey model
-
-                body =
-                    E.object
-                        [ ( "locale", E.string (Locale.toCode (locale model)) )
-                        , ( "mode", E.string (Theme.modeKey (Settings.mode model.settings)) )
-                        , ( "density", E.string "normal" )
-                        ]
             in
-            ( keyed, Api.write (locale model) "PUT" key "/api/preferences" body (D.succeed ()) SettingsSaved )
+            ( keyed
+            , Cmd.batch
+                [ keepLocally model.settings
+                , Api.write (locale model) "PUT" key "/api/preferences" (Settings.encodePreferences model.settings) (D.succeed ()) SettingsSaved
+                ]
+            )
 
         Nothing ->
-            ( model, Cmd.none )
+            ( model, keepLocally model.settings )
 
 
 subscriptions : Model -> Sub Msg

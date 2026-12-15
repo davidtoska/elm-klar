@@ -128,12 +128,12 @@ view model =
     in
     case model.session of
         SignedIn user ->
-            { title = Route.title l model.route ++ " · " ++ Copy.appName
+            { title = Route.title l model.route ++ " - " ++ Copy.appName
             , body = [ Klar.stylesheetFor model.settings, shellView model user ]
             }
 
         SignedOut notice ->
-            { title = Copy.signIn l ++ " · " ++ Copy.appName
+            { title = Copy.signIn l ++ " - " ++ Copy.appName
             , body = [ Klar.stylesheetFor model.settings, signInPage model notice ]
             }
 
@@ -145,7 +145,7 @@ view model =
 
 signInPage : Model -> Maybe String -> Html Msg
 signInPage model notice =
-    Page.SignIn.view model.settings notice model.signIn |> Html.map SignInMsg
+    Page.SignIn.view model.settings notice model.demoUsers model.signIn |> Html.map SignInMsg
 
 
 shellView : Model -> Api.User -> Html Msg
@@ -218,7 +218,7 @@ page model user =
         Settings ->
             Page.Settings.view model.settings
                 model.notice
-                { dismiss = DismissNotice, setLanguage = SetLanguage, setMode = SetMode }
+                { dismiss = DismissNotice, setLanguage = SetLanguage, setMode = SetMode, setDensity = SetDensity }
 
         SignIn ->
             Page.Dashboard.view (context model user) model.dashboard RetryDashboard

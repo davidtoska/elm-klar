@@ -1,4 +1,4 @@
-module Types exposing (Model, Msg(..), Session(..), freshKey, modeFromKey, seed, withUser)
+module Types exposing (Flags, Model, Msg(..), Session(..), densityFromKey, freshKey, modeFromKey, seed, withUser)
 
 {-| The model and the messages of the application, shared by `Main` (update) and `View`.
 The pages own their state; Main holds one field per page and the session.
@@ -7,8 +7,8 @@ The pages own their state; Main holds one field per page and the session.
 import Api
 import Api.Session as Api
 import Browser.Navigation as Nav
+import Json.Decode as D
 import Klar.AppShell as AppShell
-import Klar.Locale as Locale
 import Klar.Menu as Menu
 import Klar.Remote exposing (Remote)
 import Klar.Settings as Settings exposing (Settings)
@@ -31,6 +31,16 @@ import Time
 
 
 -- MODEL
+
+
+{-| What `public/boot.js` hands over: a seed that is new at every page load, the browser's
+language, and the preferences text kept in `localStorage` (or null).
+-}
+type alias Flags =
+    { seed : String
+    , language : String
+    , preferences : Maybe String
+    }
 
 
 type Session
@@ -61,7 +71,7 @@ type alias Model =
     , shortcuts : Shortcut.State
     , newTicket : Page.NewTicket.State
     , notice : Maybe ( Theme.Tone, String )
-    , started : Int
+    , pageSeed : String
     , writes : Int
     }
 
@@ -93,6 +103,7 @@ type Msg
     | RetryDashboard
     | SetLanguage String
     | SetMode String
+    | SetDensity String
     | SettingsSaved (Result Api.Failure ())
     | DismissNotice
     | Go Route
@@ -103,16 +114,20 @@ type Msg
 -}
 seed : Model -> String
 seed model =
-    "hd" ++ String.fromInt model.started ++ "-" ++ String.fromInt model.writes
+    "hd" ++ model.pageSeed ++ "-" ++ String.fromInt model.writes
 
 
-{-| Take the language and the look from the signed-in user.
+{-| Put the signed-in user's saved preferences (language, mode, density) on the settings.
+Without saved preferences the settings stay as they were (the browser's and `localStorage`).
 -}
 withUser : Api.User -> Settings -> Settings
 withUser user settings =
-    settings
-        |> Settings.withLocale (Locale.fromCode user.language |> Maybe.withDefault Locale.en)
-        |> Settings.withMode (modeFromKey user.theme)
+    case user.preferences of
+        Just value ->
+            D.decodeValue (Settings.preferencesDecoder settings) value |> Result.withDefault settings
+
+        Nothing ->
+            settings
 
 
 modeFromKey : String -> Theme.Mode
@@ -120,8 +135,21 @@ modeFromKey key =
     Theme.modeFromKey key |> Maybe.withDefault Theme.System
 
 
+densityFromKey : String -> Theme.Density
+densityFromKey key =
+    case key of
+        "compact" ->
+            Theme.Compact
+
+        "comfortable" ->
+            Theme.Comfortable
+
+        _ ->
+            Theme.Normal
+
+
 {-| The key of a write that may be sent again. A fresh one per attempt.
 -}
 freshKey : Model -> ( String, Model )
 freshKey model =
-    ( "hd-" ++ String.fromInt model.started ++ "-" ++ String.fromInt (model.writes + 1), { model | writes = model.writes + 1 } )
+    ( "hd-" ++ model.pageSeed ++ "-" ++ String.fromInt (model.writes + 1), { model | writes = model.writes + 1 } )
