@@ -276,7 +276,10 @@ import Klar.Locale as Locale exposing (Locale)
 import Klar.PermissionMatrix.Codes exposing (..)
 import Klar.PermissionMatrix.Columns as Columns
 import Klar.PermissionMatrix.Grid as Grid exposing (ColumnKey(..), RowKey(..))
+import Klar.PermissionMatrix.Helpers exposing (..)
 import Klar.PermissionMatrix.Keys exposing (..)
+import Klar.PermissionMatrix.Text as Text exposing (Texts)
+import Klar.PermissionMatrix.Types exposing (..)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Skeleton as Skeleton
@@ -977,52 +980,6 @@ type alias StateData =
     }
 
 
-{-| The sideways scroll of a wide matrix as the last scroll event saw it, in pixels: the
-offset, the width of the box, of the column of the labels and of a role's column. A width
-of 0 is not measured yet (see `acrossGeometry`).
--}
-type alias Across =
-    { left : Float
-    , width : Int
-    , label : Int
-    , column : Int
-    }
-
-
-notMeasured : Across
-notMeasured =
-    { left = 0, width = 0, label = 0, column = 0 }
-
-
-{-| What the person did last, for the announcement: the subject, and what the change leads
-to (`Nothing` without `saved`).
--}
-type alias Acted =
-    { subject : Subject
-    , unsaved : Maybe Unsaved
-    }
-
-
-{-| What a change leads to, worked out when the person acts: how many changes are unsaved
-once it is made, and a fingerprint of the own access of every cell once it is made. The
-number is said only while the matrix is that matrix (the application made exactly this
-change, nothing more and nothing less), and it is kept when only the saved values change,
-so that a save afterwards does not change the text and say the change again.
--}
-type alias Unsaved =
-    { count : Int
-    , matrix : Int
-    }
-
-
-{-| What the person did last, as keys: a cell, a whole role or a whole permission.
--}
-type Subject
-    = CellOf String String
-    | RoleOf String
-    | PermissionOf String
-
-
 {-| A matrix with an empty filter, no group folded and the focus at the first cell. The
 `String` is a DOM id that must be unique on the page: it is the id of the frame of the
 matrix, which can take focus with `Klar.focus` in every state (loading, failed, loaded), and
@@ -1075,35 +1032,6 @@ type Msg
     | Did Acted
     | Cleared Int
     | Noop
-
-
-{-| Where the row a key moved to is in a `virtual` matrix, so `update` can scroll it
-into view: its place among the rows of the body (from 0), how many rows there are, and the
-heights of `virtual`.
--}
-type alias Follow =
-    { index : Int
-    , count : Int
-    , rowHeight : Int
-    , height : Int
-    }
-
-
-{-| Where the column a key moved to is in a wide matrix whose role columns are windowed, so
-`update` can move the window to it: the role's place (from 0) and how many roles there are.
--}
-type alias FollowColumn =
-    { index : Int
-    , count : Int
-    }
-
-
-{-| How long an announcement stays in the live region: long enough to be read, short
-enough that a later refresh of the data is not announced as what the person did.
--}
-announcementMs : Float
-announcementMs =
-    5000
 
 
 {-| Applies a message. The `Cmd` moves the browser's focus to the cell that an arrow key
@@ -1190,281 +1118,8 @@ update msg (State data) =
             ( State data, Cmd.none )
 
 
-{-| The rows of a `virtual` matrix as `Klar.Internal.Window` sees them, in a box `height`
-pixels high: the header row is sticky at its top, so the rows are seen below it.
--}
-followGeometry : Follow -> Int -> Window.Geometry
-followGeometry follow height =
-    { rowHeight = follow.rowHeight, viewport = max follow.rowHeight (height - follow.rowHeight), count = follow.count }
-
-
-{-| A matrix with more roles than this draws only the role columns in view and a few on
-each side (the window of columns); the other columns keep an empty cell in their place.
--}
-windowColumnsAbove : Int
-windowColumnsAbove =
-    48
-
-
-{-| The role columns as `Klar.Internal.Window` sees them: a column is a "row" as wide as a
-role's column, seen in the box less the sticky column of the labels. Before the first scroll
-event has measured the box, a wide screen and the narrowest columns of the stylesheet
-(compact) are assumed, so that more columns are drawn rather than fewer.
--}
-acrossGeometry : Across -> Int -> Window.Geometry
-acrossGeometry across count =
-    let
-        column =
-            if across.column > 0 then
-                across.column
-
-            else
-                108
-
-        label =
-            if across.width > 0 then
-                across.label
-
-            else
-                0
-
-        width =
-            if across.width > 0 then
-                across.width
-
-            else
-                2560
-    in
-    { rowHeight = column, viewport = max column (width - label), count = count }
-
-
-{-| The role columns drawn for this sideways scroll: from `first` up to, not including,
-`end` (role places, from 0). They change once per chunk of columns scrolled (see
-`Klar.PermissionMatrix.Columns`), so most scroll events send no message.
--}
-columnWindow : Across -> Int -> Columns.Span
-columnWindow across count =
-    Columns.span (acrossGeometry across count) across.left
-
-
-{-| The DOM id of the box the grid scrolls in.
--}
-scrollDomId : String -> String
-scrollDomId id =
-    id ++ "-scroll"
-
-
-
--- TEXT
-
-
-type alias Texts =
-    { gridLabel : String
-    , filterLabel : String
-    , filterPlaceholder : String
-    , corner : String
-    , access : Access -> String
-    , accessTitle : Access -> String
-    , inheritedWord : String
-    , inheritedPlain : String
-    , inheritedFrom : String -> String
-    , overrides : String -> Maybe String -> String
-    , inheritAgain : String
-    , lockedWord : String
-    , changedWord : String
-    , lockedDefault : String
-    , refusedWord : String
-    , refusedDefault : String
-    , refusedSaid : String -> String
-    , refusedNote : String -> String
-    , refusedCount : Int -> String
-    , refusedMore : Int -> String
-    , grantAllRole : String -> String
-    , grantShownRole : Int -> String -> String
-    , grantRowToAll : String -> String
-    , groupName : String -> Int -> String
-    , groupSummary : String -> String -> Int -> Int -> String
-    , changes : Int -> String
-    , matchCount : Int -> Int -> String
-    , cut : Int -> Int -> String
-    , duplicates : Int -> Int -> String
-    , noRoles : String
-    , noPermissions : String
-    , noMatch : String -> String
-    , loading : String
-    , announceCell : String -> String -> Access -> Maybe String -> String
-    , announceRole : String -> Int -> Int -> String
-    , announcePermission : String -> Int -> Int -> String
-    , lockedNote : String -> String -> String
-    , howToChange : String
-    , howToInheritAgain : String
-    }
-
-
-{-| The texts in a language. They are made once per language, so that the same record is
-given to every render and `Html.Lazy` can tell that a cell has not changed.
--}
-texts : Locale -> Texts
-texts loc =
-    Locale.pick loc { nb = textsNb, en = textsEn }
-
-
-textsNb : Texts
-textsNb =
-    textsIn Locale.nb
-
-
-textsEn : Texts
-textsEn =
-    textsIn Locale.en
-
-
-textsIn : Locale -> Texts
-textsIn loc =
-    let
-        pick nb en =
-            Locale.pick loc { nb = nb, en = en }
-
-        number n =
-            Format.int loc n
-    in
-    { gridLabel = pick "Tilganger" "Permissions"
-    , filterLabel = pick "Filtrer tilganger" "Filter permissions"
-    , filterPlaceholder = pick "Filtrer tilganger ..." "Filter permissions ..."
-    , corner = pick "Tilgang" "Permission"
-    , access =
-        \access ->
-            case access of
-                AccessGranted ->
-                    pick "tillatt" "granted"
-
-                AccessDenied ->
-                    pick "nektet" "denied"
-    , accessTitle =
-        \access ->
-            case access of
-                AccessGranted ->
-                    pick "Tillatt" "Granted"
-
-                AccessDenied ->
-                    pick "Nektet" "Denied"
-    , inheritedWord = pick "Arvet" "Inherited"
-    , inheritedPlain = pick "arvet" "inherited"
-    , inheritedFrom = \source -> pick ("arvet fra " ++ source) ("inherited from " ++ source)
-    , overrides =
-        \inheritedWord source ->
-            case source of
-                Just from ->
-                    pick ("overstyrer arvet verdi (" ++ inheritedWord ++ ") fra " ++ from) ("overrides inherited " ++ inheritedWord ++ " from " ++ from)
-
-                Nothing ->
-                    pick ("overstyrer arvet verdi (" ++ inheritedWord ++ ")") ("overrides inherited " ++ inheritedWord)
-    , inheritAgain = pick "Bruk arvet verdi igjen" "Inherit again"
-    , lockedWord = pick "låst" "locked"
-    , changedWord = pick "ulagret endring" "unsaved change"
-    , lockedDefault = pick "Denne rollen kan ikke endres" "This role cannot be changed"
-    , refusedWord = pick "endring avvist" "change refused"
-    , refusedDefault = pick "Denne endringen ble ikke tillatt" "This change was not allowed"
-    , refusedSaid = \reason -> pick ("Ikke endret: " ++ reason) ("Not changed: " ++ reason)
-    , refusedNote = \names -> names ++ ": "
-    , refusedCount = \n -> pick (number n ++ " " ++ Format.plural loc n { one = "endring ikke gjort", other = "endringer ikke gjort" }) (number n ++ " " ++ Format.plural loc n { one = "change not made", other = "changes not made" })
-    , refusedMore = \n -> pick ("og " ++ number n ++ " " ++ Format.plural loc n { one = "avvist endring til", other = "avviste endringer til" }) ("and " ++ number n ++ " more refused " ++ Format.plural loc n { one = "change", other = "changes" })
-    , grantAllRole = \name -> pick ("Gi " ++ name ++ " alle tilganger") ("Grant all permissions for " ++ name)
-    , grantShownRole = \n name -> pick ("Gi " ++ name ++ " de " ++ number n ++ " viste tilgangene") ("Grant the " ++ number n ++ " permissions shown for " ++ name)
-    , grantRowToAll = \name -> pick ("Gi " ++ name ++ " til alle roller") ("Grant " ++ name ++ " to all roles")
-    , groupName = \name n -> pick (name ++ ", " ++ number n ++ " " ++ Format.plural loc n { one = "tilgang", other = "tilganger" }) (name ++ ", " ++ number n ++ " " ++ Format.plural loc n { one = "permission", other = "permissions" })
-    , groupSummary = \name roleName yes total -> pick (name ++ ", " ++ roleName ++ ": " ++ number yes ++ " av " ++ number total ++ " tillatt") (name ++ ", " ++ roleName ++ ": " ++ number yes ++ " of " ++ number total ++ " granted")
-    , changes = \n -> pick (number n ++ " " ++ Format.plural loc n { one = "ulagret endring", other = "ulagrede endringer" }) (number n ++ " unsaved " ++ Format.plural loc n { one = "change", other = "changes" })
-    , matchCount = \shown total -> pick (number shown ++ " av " ++ number total ++ " tilganger samsvarer") (number shown ++ " of " ++ number total ++ " permissions match")
-    , cut = \shown total -> pick ("Viser de første " ++ number shown ++ " av " ++ number total ++ " tilganger. Bruk filteret for å snevre inn.") ("Showing the first " ++ number shown ++ " of " ++ number total ++ " permissions. Use the filter to narrow the list.")
-    , duplicates =
-        \roles permissions ->
-            let
-                part n nbOne nbMany enOne enMany =
-                    pick (number n ++ " " ++ Format.plural loc n { one = nbOne, other = nbMany }) (number n ++ " " ++ Format.plural loc n { one = enOne, other = enMany })
-
-                parts =
-                    List.filterMap identity
-                        [ if roles > 0 then
-                            Just (part roles "duplisert rolle" "dupliserte roller" "duplicate role" "duplicate roles")
-
-                          else
-                            Nothing
-                        , if permissions > 0 then
-                            Just (part permissions "duplisert tilgang" "dupliserte tilganger" "duplicate permission" "duplicate permissions")
-
-                          else
-                            Nothing
-                        ]
-            in
-            String.join (pick " og " " and ") parts
-                ++ pick " ble ignorert."
-                    (if roles + permissions == 1 then
-                        " was ignored."
-
-                     else
-                        " were ignored."
-                    )
-                ++ pick " Hver rolle og hver tilgang må ha en nøkkel som er forskjellig fra de andre." " Every role and every permission needs a key that differs from the others."
-    , noRoles = pick "Ingen roller å vise" "No roles to show"
-    , noPermissions = pick "Ingen tilganger å vise" "No permissions to show"
-    , noMatch = \text -> pick ("Ingen tilganger samsvarer med «" ++ text ++ "»") ("No permission matches \"" ++ text ++ "\"")
-    , loading = pick "Laster tilganger" "Loading permissions"
-    , announceCell =
-        \permissionName roleName access source ->
-            let
-                inheritance =
-                    case source of
-                        Just phrase ->
-                            pick (" (" ++ phrase ++ ")") (" (" ++ phrase ++ ")")
-
-                        Nothing ->
-                            ""
-            in
-            case access of
-                AccessGranted ->
-                    pick (permissionName ++ ": tillatt for " ++ roleName ++ inheritance) (permissionName ++ " granted to " ++ roleName ++ inheritance)
-
-                AccessDenied ->
-                    pick (permissionName ++ ": nektet for " ++ roleName ++ inheritance) (permissionName ++ " denied to " ++ roleName ++ inheritance)
-    , announceRole = \roleName yes total -> pick (roleName ++ ": " ++ number yes ++ " av " ++ number total ++ " tilganger tillatt") (roleName ++ ": " ++ number yes ++ " of " ++ number total ++ " permissions granted")
-    , announcePermission = \permissionName yes total -> pick (permissionName ++ ": tillatt for " ++ number yes ++ " av " ++ number total ++ " roller") (permissionName ++ ": granted to " ++ number yes ++ " of " ++ number total ++ " roles")
-    , lockedNote = \roleName reason -> roleName ++ ": " ++ reason
-    , howToChange = pick "Mellomrom eller Enter endrer en celle." "Space or Enter changes a cell."
-    , howToInheritAgain = pick "Delete eller Backspace lar en overstyrt celle arve igjen." "Delete or Backspace makes an overriding cell inherit again."
-    }
-
-
 
 -- VIEW
-
-
-type alias RoleInfo role =
-    { value : role
-    , key : String
-    , label : String
-    , locked : Maybe String
-    , index : Int
-
-    -- the column as it is written in DOM ids (`Grid.columnToken`), once per render
-    , token : String
-
-    -- `flagLocked` when the role is locked, else 0: the part of the flags of its cells that
-    -- comes from the role
-    , lockedBits : Int
-
-    -- the id of the reason of a locked role, once per render ("" when the role is not locked)
-    , reasonId : String
-    }
-
-
-type alias PermissionInfo permission =
-    { value : permission
-    , key : String
-    , label : String
-    , group : Maybe String
-    , index : Int
-    }
 
 
 type alias Env role permission msg =
@@ -1542,79 +1197,11 @@ type alias Env role permission msg =
     }
 
 
-type alias RowCode =
-    { code : String
-    , counts : { granted : Int, total : Int }
-    }
-
-
-{-| A refused cell (`refused`): the id of its reason under the grid, "Role, Permission", the
-reason, and the places of its role and permission (for the announcement of a whole role or
-permission).
--}
-type alias Refusal =
-    { id : String
-    , names : String
-    , reason : String
-    , role : Int
-    , permission : Int
-    }
-
-
-{-| How many lines of refused changes are written under the grid; the others are counted in a
-line of their own and kept, hidden, as what their cells are described by.
--}
-refusalLines : Int
-refusalLines =
-    20
-
-
-{-| Is the role at this place drawn?
--}
-columnDrawn : { first : Int, end : Int, pinned : Int } -> Int -> Bool
-columnDrawn span index =
-    (index >= span.first && index < span.end) || index == span.pinned
-
-
-maxRows : Int
-maxRows =
-    500
-
-
-pageRows : Int
-pageRows =
-    10
-
-
-{-| The first role or permission with each key, in the order given.
--}
-firstOfEachKey : (a -> String) -> List a -> ( List a, Int )
-firstOfEachKey keyOf items =
-    let
-        ( _, kept ) =
-            List.foldl
-                (\item ( seen, found ) ->
-                    let
-                        key =
-                            keyOf item
-                    in
-                    if Set.member key seen then
-                        ( seen, found )
-
-                    else
-                        ( Set.insert key seen, item :: found )
-                )
-                ( Set.empty, [] )
-                items
-    in
-    ( List.reverse kept, List.length items - List.length kept )
-
-
 prepare : (Msg -> msg) -> Config role permission msg -> StateData -> Freshness -> Matrix role permission -> Env role permission msg
 prepare toMsg config state freshness (Matrix data) =
     let
         t =
-            texts config.locale
+            Text.texts config.locale
 
         ( keptRoles, duplicateRoles ) =
             firstOfEachKey (\(Role r) -> data.roleKey r.value) data.roles
@@ -2378,7 +1965,7 @@ viewRemote toMsg attributes state data =
             configure attributes
 
         t =
-            texts config.locale
+            Text.texts config.locale
 
         ( settled, freshness ) =
             Freshness.settle data
@@ -2459,7 +2046,7 @@ frame config (State state) options children =
 
         -- a place the focus can be sent to has a name, in every state
         , Attr.attribute "role" "group"
-        , Attr.attribute "aria-label" (Maybe.withDefault (texts config.locale).gridLabel config.label)
+        , Attr.attribute "aria-label" (Maybe.withDefault (Text.texts config.locale).gridLabel config.label)
         , if waiting then
             Attr.attribute "aria-busy" "true"
 
@@ -3564,7 +3151,7 @@ drawCell t domId rowNumber column names flags segment lockReasonId =
                 Nothing
 
             else
-                Just (t.accessTitle facts.access)
+                Just (t.accessTitle (accessGranted facts.access))
 
         glyph =
             case facts.access of
@@ -3691,7 +3278,7 @@ accessSuffix access =
 cellName : Texts -> String -> Facts -> Bool -> Bool -> String
 cellName t names facts isLocked changed =
     [ Just names
-    , Just (t.access facts.access)
+    , Just (t.access (accessGranted facts.access))
     , if facts.inheriting then
         Just (Maybe.withDefault t.inheritedPlain (Maybe.map t.inheritedFrom facts.source))
 
@@ -3699,7 +3286,7 @@ cellName t names facts isLocked changed =
         Nothing
     , case ( facts.overriding, facts.inheritedAccess ) of
         ( True, Just fallback ) ->
-            Just (t.overrides (t.access fallback) facts.source)
+            Just (t.overrides (t.access (accessGranted fallback)) facts.source)
 
         _ ->
             Nothing
@@ -3799,7 +3386,7 @@ announcement env subject =
                             in
                             t.announceCell permissionInfo.label
                                 roleInfo.label
-                                facts.access
+                                (accessGranted facts.access)
                                 (if facts.inheriting then
                                     Just (Maybe.withDefault t.inheritedPlain (Maybe.map t.inheritedFrom facts.source))
 
