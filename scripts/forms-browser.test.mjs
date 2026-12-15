@@ -158,7 +158,7 @@ test('Form rows and the form summary in the wizard', { timeout: 300000 }, async 
 
   await t.test('5. a server refusal in the summary links to the field and goes when it is edited', async () => {
     await openContacts(b, base);
-    await b.text(`${form} input[id$="-email"]:not([id*="-2-"])`, 'grace@mailinator.com');
+    await b.text(`${form} input[id$="-contacts-2-email"]`, 'grace@mailinator.com'); // the second contact (fillRows keeps row 1's id)
     await frames(b);
     await clickText(b, '.klar-stepper li:nth-child(4) button');
     // The terms are the one thing the review step still wants.
