@@ -85,8 +85,11 @@ init ctx =
         first =
             ServerList.init "issues" []
 
+        -- The server's own order, newest change first, shown on the column and kept out of the address.
         named =
             ServerList.setParamNames [ "parent" ] first.state
+                |> ServerList.setDefaultSort [ ( Table.columnId "updated", Table.Descending ) ]
+                |> .state
 
         model =
             { list = named
@@ -586,7 +589,8 @@ issueTable ctx model =
          , Table.onRowClick OpenIssue
          , Table.rowActions
             (\issue ->
-                Menu.item (Text.openIssue l) (OpenIssue issue)
+                -- A real link: Ctrl+click or the middle button opens the issue in a new tab.
+                Menu.link (Text.openIssue l) (Link.internal ("/issues/" ++ issue.key))
                     :: (if ctx.can "issue.edit" then
                             [ Menu.item (Text.assignToMe l) (AssignMe issue) ]
 

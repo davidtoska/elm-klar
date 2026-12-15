@@ -27,8 +27,12 @@ Demo sign-in: eight people, see README. Other seeded users cannot sign in. Seed 
 1. Sign in
 2. Dashboard: counts by status, type and priority; created versus closed per week; sprint
    burn-down; workload by assignee (charts)
-3. Backlog: server-paged table of issues with sort, filter, saved views, bulk edit
-   (later: group by status or sprint, footers with estimate sums)  [bulk edit of ticked rows built, S2b]
+3. All issues (`/issues`): `ServerList` with filter bar (project, type, priority, assignee,
+   status category, due date, blocked, overdue; status, sprint and label for one project), pills
+   Open / Assigned to me / Overdue, totals line from `/api/issues/summary`, `?parent=` tag, row
+   actions Open (a link) and Assign to me, default sort Updated descending, the whole query in the
+   address, bulk edit of ticked rows  [partial, S11 (15 Dec 2026): built; saved views are S16, the
+   bulk dialog with preview and "all matching" is S17]
 4. Issue detail: fields, parent epic and children, comments (Markdown), activity history  [built, S2b]
 5. Create issue / edit issue (forms with server errors per field, optimistic version check)  [built, S2b]
 6. Board: Kanban by status for one project (sprint filter)

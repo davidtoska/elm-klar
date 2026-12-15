@@ -16,7 +16,9 @@ This is a work in progress, built in slices. See [SPEC.md](SPEC.md) for the targ
   workflow, labels, saved views, dashboard numbers, board, roadmap, search, audit log.
   Every write needs an `Idempotency-Key` and writes an audit row. Go handler tests cover it.
 - **Elm client** (`src/`, pages in `src/Page/`): sign-in, application shell with navigation,
-  the backlog (server table with search, sort, filters, paging, bulk edit of ticked rows),
+  all issues (S11: `Klar.ServerList` with filter bar, quick pills, totals line, search, sort
+  (Updated, newest first, by default), paging, the query in the address, row actions, bulk edit
+  of ticked rows),
   issue detail (status change, Markdown comments, history), create and edit issue (declared
   Klar form, server errors on the fields, version conflict, Idempotency-Key), projects (list,
   detail, create, edit), sprints (list, plan with add and remove of issues, start, close,

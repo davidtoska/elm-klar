@@ -5,6 +5,22 @@ workaround. The library was not changed. These come from the first slices (Go se
 shell, backlog and issue detail). The Elm client compiles and passes `klar-lint`, but it has
 not yet been driven in a browser (S3 forms, projects and sprints included).
 
+## S11 (15 Dec 2026)
+
+- Entry 2 below is answered: `Page/Issues.elm` is on `ServerList` (`viewTable`, `viewFilterBar`),
+  `Main.filterChanged` and its hand-wired page reset are gone (`grep -n filterChanged src` finds
+  nothing). What stayed in the page: the choices of the per-project fields (status, sprint, label),
+  which need the project's data loaded, and the removal of their conditions when the rule no
+  longer names exactly one project (`follow`); both are the application's business.
+- Default sort: `ServerList.init` started with no sort, so the Updated column showed no arrow
+  although the server orders by `updated_at DESC`. A `mapTable` workaround put `sort=-updated`
+  in every address. Answered (fixed in run 32): `ServerList.setDefaultSort` on the state of
+  `init`, before `fromQueryString`; the arrow shows and the plain address has no `sort=`.
+- Row action "Open" is `Menu.link` with `Link.internal`, so Ctrl+click or the middle button opens a
+  new tab; no workaround needed. The row's own `Table.onRowClick` still opens in the same tab.
+- The bulk dialog is still S2b's (`Page/BulkEdit.elm`); C4c ticks two rows, sets the priority in
+  the dialog and checks both issues through the API. S17 ports it.
+
 ## S10 (15 Dec 2026)
 
 - No library gap met. Two notes for the next slices: Elm accepts several imports under one
