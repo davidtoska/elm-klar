@@ -223,25 +223,6 @@ suite =
                     Occurrence.expand { from = date 2026 11 3, to = date 2026 11 4 } calendar { event | id = "x" }
                         |> List.length
                         |> Expect.equal 1
-            , test "overlapping events share the width, the others do not" <|
-                \_ ->
-                    let
-                        occ id from to =
-                            Occurrence.expand { from = date 2026 11 2, to = date 2026 11 3 }
-                                calendar
-                                (let
-                                    e =
-                                        Gcal.emptyEvent (timed (date 2026 11 2) from) (timed (date 2026 11 2) to)
-                                 in
-                                 { e | id = id }
-                                )
-
-                        placed =
-                            Occurrence.layoutDay 20 (date 2026 11 2) (occ "a" 540 600 ++ occ "b" 570 660 ++ occ "c" 700 720)
-                    in
-                    placed
-                        |> List.map (\p -> ( p.occurrence.event.id, p.column, p.columns ))
-                        |> Expect.equal [ ( "a", 0, 2 ), ( "b", 1, 2 ), ( "c", 0, 1 ) ]
             , test "EXDATE dates are read in any of their forms" <|
                 \_ ->
                     let

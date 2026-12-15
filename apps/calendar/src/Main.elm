@@ -5,18 +5,18 @@ calendars, share them, invite one another, and import from Google Calendar and
 from calendar files and invitations (`.ics`).
 -}
 
+import Agenda
 import Api exposing (AclRule, User)
 import Browser
-import Browser.Dom as Dom
 import Browser.Navigation as Nav
 import Connections
 import Dict exposing (Dict)
 import File exposing (File)
 import Gcal exposing (AccessRole(..), CalendarEntry, Event, EventTime(..), ResponseStatus(..))
-import Grid
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Html.Events
+import Http
 import Ics
 import Json.Decode as Decode
 import Json.Encode as Encode
@@ -64,6 +64,7 @@ import Klar.Text as Text
 import Klar.TextArea as TextArea
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
+import Klar.TimeGrid as TimeGrid
 import Klar.Toast as Toast
 import Occurrence exposing (Occurrence)
 import Process
@@ -72,6 +73,7 @@ import Time
 import Url exposing (Url)
 import Workplace
 import WriteKey
+import Zone
 
 
 {-| The two ports of COMMON 1.14, drawn by `boot.js` and nothing else: the person's
@@ -127,6 +129,7 @@ type Page
 
 type Mode
     = DayMode
+    | WorkWeekMode
     | WeekMode
     | MonthMode
     | AgendaMode
@@ -154,6 +157,15 @@ type alias Editor =
     , guests : TagInput.State
     , problem : Maybe String
     , busy : Bool
+    }
+
+
+{-| A move or resize on the grid while it is saved: drawn as a `pending` draft in
+place of the occurrence, and dropped (the event springs back) when the save fails.
+-}
+type alias Moving =
+    { occurrence : Occurrence
+    , when : TimeGrid.When
     }
 
 
@@ -224,6 +236,9 @@ type alias Model =
     , people : List User
     , mode : Mode
     , focus : Date
+    , grid : TimeGrid.State
+    , moving : Maybe Moving
+    , returnTo : Maybe String
     , mini : Calendar.State
     , invites : Remote (List Event)
     , toasts : Toast.State Msg
@@ -296,6 +311,9 @@ init flags url key =
       , people = []
       , mode = WeekMode
       , focus = epoch
+      , grid = TimeGrid.init "calendar-grid" |> TimeGrid.setSpan (spanOf WeekMode) |> TimeGrid.showDate epoch
+      , moving = Nothing
+      , returnTo = Nothing
       , mini = Calendar.init "mini-calendar"
       , invites = Loading
       , toasts = Toast.init "toasts"
@@ -459,10 +477,14 @@ type Msg
       -- navigation in time
     | MiniMsg Calendar.Msg
     | SetMode String
+    | GridMsg TimeGrid.Msg
+    | OpenGridEvent String
+    | GotMoved (Result Problem Event)
+    | GotZoneEras String (Result Http.Error Time.Zone)
+    | RevealMorning
     | GoToday
     | GoPrevious
     | GoNext
-    | GoToDay Date
       -- calendars in the sidebar
     | ToggleCalendar CalendarEntry Bool
     | GotListEntry (Result Problem CalendarEntry)
@@ -472,7 +494,6 @@ type Msg
     | Respond Event ResponseStatus
     | GotResponse (Result Problem Event)
       -- the event editor
-    | OpenSlot Date Int
     | OpenNew
     | EditOccurrence Occurrence
     | EditorModalMsg Modal.Msg
@@ -596,6 +617,12 @@ update msg model =
                     else
                         model.mini
               }
+                |> (if first then
+                        showFocus
+
+                    else
+                        identity
+                   )
             , if first && isSignedIn model then
                 loadEvents { model | focus = today }
 
@@ -614,22 +641,35 @@ update msg model =
                 , settings = Settings.withZone zone model.settings
                 , today = today
                 , focus =
-                    if model.focus == Date.fromPosix Time.utc model.now then
+                    if model.focus == Date.fromPosix model.zone model.now then
                         today
 
                     else
                         model.focus
               }
+                |> showFocus
             , Cmd.none
             )
 
         GotZoneName zoneName ->
             case zoneName of
                 Time.Name name ->
-                    ( { model | zoneName = name }, Cmd.none )
+                    ( { model | zoneName = name }, Zone.fetch name (GotZoneEras name) )
 
                 Time.Offset _ ->
                     ( model, Cmd.none )
+
+        GotZoneEras name (Ok zone) ->
+            if name == model.zoneName then
+                -- The same zone with its changes of the clock: the grid lays out every week right.
+                update (GotZone zone) model
+
+            else
+                ( model, Cmd.none )
+
+        GotZoneEras _ (Err _) ->
+            -- Keep the zone of `Time.here` (one offset all year).
+            ( model, Cmd.none )
 
         GotConfig (Ok config) ->
             ( { model | demoUsers = config.demo }, Cmd.none )
@@ -815,10 +855,101 @@ update msg model =
         SetMode key ->
             let
                 next =
-                    { model | mode = modeFromKey key }
+                    showFocus { model | mode = modeFromKey key }
             in
             ( next, Cmd.batch [ loadEvents next, scrollToMorning ] )
                 |> withTicket True
+
+        GridMsg m ->
+            let
+                ( grid, cmd ) =
+                    TimeGrid.update m model.grid
+
+                gridCmd =
+                    Cmd.map GridMsg cmd
+
+                range =
+                    TimeGrid.visibleRange grid
+
+                after =
+                    { model | grid = grid }
+            in
+            case TimeGrid.change Occurrence.ids model.grid grid of
+                Just change ->
+                    applyChange change after
+                        |> Tuple.mapSecond (\c -> Cmd.batch [ gridCmd, c ])
+
+                Nothing ->
+                    if range /= TimeGrid.visibleRange model.grid then
+                        -- PageUp, PageDown or a held event past the edge: the grid shows another period.
+                        let
+                            date =
+                                case model.mode of
+                                    MonthMode ->
+                                        Date.addDays 7 range.from
+
+                                    _ ->
+                                        range.from
+
+                            next =
+                                { after | focus = date, mini = model.mini |> Calendar.setValue (Just date) |> Calendar.showDate date }
+                        in
+                        if fetchRange next == fetchRange model then
+                            ( next, gridCmd )
+
+                        else
+                            ( next, Cmd.batch [ gridCmd, loadEvents next ] ) |> withTicket True
+
+                    else
+                        ( after, gridCmd )
+
+        OpenGridEvent key ->
+            case findOccurrence key model of
+                Just occ ->
+                    update (OpenOccurrence occ) model
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        GotMoved (Ok saved) ->
+            case model.moving of
+                Just m ->
+                    let
+                        calendarId =
+                            m.occurrence.calendar.id
+
+                        -- The saved event replaces the old one at once, so the draft does not jump back.
+                        events =
+                            Dict.update calendarId
+                                (Maybe.map
+                                    (List.map
+                                        (\e ->
+                                            if e.id == saved.id then
+                                                { saved | recurrence = e.recurrence }
+
+                                            else
+                                                e
+                                        )
+                                    )
+                                )
+                                model.events
+
+                        key =
+                            saved.id ++ "/" ++ Date.toIso (Date.fromEpochDay (floor (toFloat (Occurrence.wallOf saved.start) / 1440)))
+                    in
+                    ( { model | moving = Nothing, events = events }
+                    , Cmd.map GridMsg (TimeGrid.focusEvent Occurrence.ids key model.grid)
+                    )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        GotMoved (Err problem) ->
+            -- The draft goes and the event springs back to where it was.
+            toast Theme.Danger ("The event could not be moved: " ++ Api.message problem) { model | moving = Nothing }
+
+        RevealMorning ->
+            ( model, Cmd.map GridMsg (TimeGrid.reveal (7 * 60) model.grid) )
 
         GoToday ->
             goTo model.today model
@@ -828,13 +959,6 @@ update msg model =
 
         GoNext ->
             goTo (step 1 model) model
-
-        GoToDay date ->
-            let
-                ( next, cmd ) =
-                    goTo date { model | mode = DayMode }
-            in
-            ( next, Cmd.batch [ cmd, scrollToMorning ] )
 
         ToggleCalendar entry on ->
             let
@@ -888,14 +1012,23 @@ update msg model =
 
         OpenOccurrence occ ->
             let
+                -- An agenda row is the opener; the grid gets the focus back through TimeGrid.focusEvent.
+                ( opener, returnTo ) =
+                    if model.mode == AgendaMode then
+                        ( Agenda.openerId occ, Nothing )
+
+                    else
+                        ( "", Just occ.key )
+
                 ( modal, cmd ) =
-                    Modal.open (Grid.openerId occ) model.detailsModal
+                    Modal.open opener model.detailsModal
             in
-            ( { model | details = Just occ, detailsModal = modal }, Cmd.map DetailsModalMsg cmd )
+            ( { model | details = Just occ, detailsModal = modal, returnTo = returnTo }, Cmd.map DetailsModalMsg cmd )
 
         DetailsModalMsg m ->
             Modal.update m model.detailsModal
                 |> Tuple.mapBoth (\s -> { model | detailsModal = s }) (Cmd.map DetailsModalMsg)
+                |> afterClose model.detailsModal .detailsModal
 
         Respond event status ->
             case model.auth of
@@ -923,11 +1056,8 @@ update msg model =
         GotResponse (Err problem) ->
             toast Theme.Danger (Api.message problem) model
 
-        OpenSlot date minute ->
-            openEditor (newEditor date minute (primaryId model)) "" model
-
         OpenNew ->
-            openEditor (newEditor model.focus (nextHour model) (primaryId model)) "create-event" model
+            openEditor (newEditor model.focus (nextHour model) (primaryId model)) "create-event" { model | returnTo = Nothing }
 
         EditOccurrence occ ->
             let
@@ -942,6 +1072,7 @@ update msg model =
         EditorModalMsg m ->
             Modal.update m model.editorModal
                 |> Tuple.mapBoth (\s -> { model | editorModal = s }) (Cmd.map EditorModalMsg)
+                |> afterClose model.editorModal .editorModal
 
         EditorSummary text ->
             updateEditor (\e -> { e | summary = text }) model
@@ -1119,6 +1250,7 @@ update msg model =
                 )
                 { model | editor = { editor | busy = False }, editorModal = modal, writeKey = WriteKey.confirm model.writeKey }
                 |> andThen reloadAll
+                |> andThen returnFocus
                 |> Tuple.mapSecond (\c -> Cmd.batch [ c, Cmd.map EditorModalMsg cmd ])
 
         GotSaved (Err problem) ->
@@ -1200,6 +1332,7 @@ update msg model =
             in
             toast Theme.Success text { model | confirm = confirm, detailsModal = details, calendarModal = calendarModal, pending = Nothing }
                 |> andThen reloadAll
+                |> andThen returnFocus
                 |> Tuple.mapSecond (\c -> Cmd.batch [ c, Cmd.map ConfirmMsg confirmCmd, Cmd.map DetailsModalMsg detailsCmd, Cmd.map CalendarModalMsg calendarCmd ])
 
         GotDeleted (Err problem) ->
@@ -1724,7 +1857,7 @@ goTo : Date -> Model -> ( Model, Cmd Msg )
 goTo date model =
     let
         next =
-            { model | focus = date, mini = model.mini |> Calendar.setValue (Just date) |> Calendar.showDate date }
+            showFocus { model | focus = date, mini = model.mini |> Calendar.setValue (Just date) |> Calendar.showDate date }
     in
     if fetchRange next == fetchRange model then
         ( next, Cmd.none )
@@ -1733,11 +1866,35 @@ goTo date model =
         ( next, loadEvents next ) |> withTicket True
 
 
+{-| Scrolls the hours to 07:00 once the grid is drawn.
+-}
 scrollToMorning : Cmd Msg
 scrollToMorning =
     Process.sleep 200
-        |> Task.andThen (\_ -> Dom.setViewportOf "time-grid" 0 (toFloat (7 * Grid.hourHeight)))
-        |> Task.attempt (\_ -> NoOp)
+        |> Task.perform (\_ -> RevealMorning)
+
+
+{-| The grid shows the period of `focus` in the span of `mode`.
+-}
+showFocus : Model -> Model
+showFocus model =
+    { model | grid = model.grid |> TimeGrid.setSpan (spanOf model.mode) |> TimeGrid.showDate model.focus }
+
+
+spanOf : Mode -> TimeGrid.Span
+spanOf mode =
+    case mode of
+        DayMode ->
+            TimeGrid.day
+
+        WorkWeekMode ->
+            TimeGrid.workWeek
+
+        MonthMode ->
+            TimeGrid.month Time.Mon
+
+        _ ->
+            TimeGrid.week Time.Mon
 
 
 modeFromKey : String -> Mode
@@ -1745,6 +1902,9 @@ modeFromKey key =
     case key of
         "day" ->
             DayMode
+
+        "workweek" ->
+            WorkWeekMode
 
         "month" ->
             MonthMode
@@ -1762,6 +1922,9 @@ modeKey mode =
         DayMode ->
             "day"
 
+        WorkWeekMode ->
+            "workweek"
+
         WeekMode ->
             "week"
 
@@ -1778,6 +1941,9 @@ step direction model =
         DayMode ->
             Date.addDays direction model.focus
 
+        WorkWeekMode ->
+            Date.addDays (7 * direction) model.focus
+
         WeekMode ->
             Date.addDays (7 * direction) model.focus
 
@@ -1793,26 +1959,21 @@ mondayOf date =
     Date.addDays (1 - Date.weekday date) date
 
 
-{-| The dates on screen, `to` exclusive.
+{-| The dates on screen, `to` exclusive: the grid's own range, or the 30 days of
+the agenda.
 -}
 visibleRange : Model -> ( Date, Date )
 visibleRange model =
     case model.mode of
-        DayMode ->
-            ( model.focus, Date.addDays 1 model.focus )
-
-        WeekMode ->
-            ( mondayOf model.focus, Date.addDays 7 (mondayOf model.focus) )
-
-        MonthMode ->
-            let
-                first =
-                    mondayOf (Date.startOfMonth model.focus)
-            in
-            ( first, Date.addDays 42 first )
-
         AgendaMode ->
             ( model.focus, Date.addDays 30 model.focus )
+
+        _ ->
+            let
+                range =
+                    TimeGrid.visibleRange model.grid
+            in
+            ( range.from, Date.addDays 1 range.to )
 
 
 {-| What is fetched: the six weeks of the month around the period on screen, so
@@ -1986,6 +2147,154 @@ readImport name text =
 updateEditor : (Editor -> Editor) -> Model -> ( Model, Cmd Msg )
 updateEditor f model =
     ( { model | editor = f model.editor }, Cmd.none )
+
+
+{-| When a dialog opened from the grid has just closed, the focus goes back to the
+grid: to the event it was about, or to the slots it was made from.
+-}
+afterClose : Modal.State -> (Model -> Modal.State) -> ( Model, Cmd Msg ) -> ( Model, Cmd Msg )
+afterClose before get ( model, cmd ) =
+    if Modal.isOpen before && not (Modal.isOpen (get model)) then
+        returnFocus model |> Tuple.mapSecond (\c -> Cmd.batch [ cmd, c ])
+
+    else
+        ( model, cmd )
+
+
+returnFocus : Model -> ( Model, Cmd Msg )
+returnFocus model =
+    case model.returnTo of
+        Just "" ->
+            ( { model | returnTo = Nothing }, Cmd.map GridMsg (TimeGrid.focus model.grid) )
+
+        Just key ->
+            ( { model | returnTo = Nothing }, Cmd.map GridMsg (TimeGrid.focusEvent Occurrence.ids key model.grid) )
+
+        Nothing ->
+            ( model, Cmd.none )
+
+
+{-| The occurrence of a grid event, among those fetched (a held event may have
+been carried past the period on screen).
+-}
+findOccurrence : String -> Model -> Maybe Occurrence
+findOccurrence key model =
+    let
+        ( from, to ) =
+            fetchRange model
+    in
+    occurrencesBetween model from to
+        |> List.filter (\o -> o.key == key)
+        |> List.head
+
+
+{-| A finished gesture on the grid. A new event opens the editor with that time; a
+move or resize of an event the person may change is saved at once (drawn as a
+draft until the answer), and anything else springs back.
+-}
+applyChange : TimeGrid.Change String -> Model -> ( Model, Cmd Msg )
+applyChange change model =
+    let
+        when =
+            TimeGrid.changeWhen change
+    in
+    case TimeGrid.changeEvent change of
+        Nothing ->
+            openEditor (editorAt model when) "" { model | returnTo = Just "" }
+
+        Just key ->
+            case ( findOccurrence key model, model.moving ) of
+                ( Just occ, Nothing ) ->
+                    if Occurrence.isLocked occ then
+                        ( model, Cmd.none )
+
+                    else
+                        let
+                            ( start, end ) =
+                                eventTimes model when
+                        in
+                        ( { model | moving = Just { occurrence = occ, when = when } }
+                        , Api.patchEvent occ.calendar.id
+                            occ.event.id
+                            model.zoneName
+                            (Encode.object [ ( "start", Gcal.encodeEventTime start ), ( "end", Gcal.encodeEventTime end ) ])
+                            GotMoved
+                        )
+
+                _ ->
+                    ( model, Cmd.none )
+
+
+{-| The start and end of an event for a time of the grid: wall clock times in the
+person's zone, or whole days with the exclusive end of the Google API.
+-}
+eventTimes : Model -> TimeGrid.When -> ( EventTime, EventTime )
+eventTimes model when =
+    case when of
+        TimeGrid.Timed t ->
+            let
+                timed posix =
+                    let
+                        wall =
+                            Zone.posixToWall model.zone posix
+
+                        day =
+                            floor (toFloat wall / 1440)
+                    in
+                    Timed { date = Date.fromEpochDay day, minute = wall - day * 1440, offset = "", timeZone = model.zoneName }
+            in
+            ( timed t.start, timed t.end )
+
+        TimeGrid.AllDay d ->
+            ( AllDay d.from, AllDay (Date.addDays 1 d.to) )
+
+
+{-| The editor of a new event at a time chosen on the grid.
+-}
+editorAt : Model -> TimeGrid.When -> Editor
+editorAt model when =
+    case eventTimes model when of
+        ( Timed s, Timed e ) ->
+            let
+                base =
+                    newEditor s.date s.minute (primaryId model)
+            in
+            { base
+                | end = DateTimePicker.setValue (Just (fromWall (Date.toEpochDay e.date * 1440 + e.minute))) base.end
+                , endDay = DatePicker.setValue (Just e.date) base.endDay
+            }
+
+        ( AllDay s, AllDay e ) ->
+            let
+                base =
+                    newEditor s 540 (primaryId model)
+            in
+            { base | allDay = True, endDay = DatePicker.setValue (Just (Date.addDays -1 e)) base.endDay }
+
+        _ ->
+            newEditor model.focus (nextHour model) (primaryId model)
+
+
+{-| The events of the grid: the occurrences of the period, with the move being
+saved drawn as a draft in place of its occurrence.
+-}
+gridEvents : Model -> List Occurrence -> List (TimeGrid.Event String)
+gridEvents model occurrences =
+    case model.moving of
+        Just m ->
+            TimeGrid.event m.occurrence.key { title = Occurrence.title m.occurrence, when = m.when } [ TimeGrid.pending, TimeGrid.locked ]
+                :: List.filterMap
+                    (\o ->
+                        if o.key == m.occurrence.key then
+                            Nothing
+
+                        else
+                            Just (Occurrence.toGridEvent model.zone o)
+                    )
+                    occurrences
+
+        Nothing ->
+            List.map (Occurrence.toGridEvent model.zone) occurrences
 
 
 updateCalendarForm : (CalendarForm -> CalendarForm) -> Model -> ( Model, Cmd Msg )
@@ -2512,7 +2821,7 @@ periodTitle model =
             Date.addDays -1 to
 
         monthYear d =
-            Grid.monthName (Date.month d) ++ " " ++ String.fromInt (Date.year d)
+            Occurrence.monthName (Date.month d) ++ " " ++ String.fromInt (Date.year d)
     in
     case model.mode of
         DayMode ->
@@ -2526,7 +2835,7 @@ periodTitle model =
                 String.fromInt (Date.day from) ++ " – " ++ String.fromInt (Date.day last) ++ " " ++ monthYear last
 
             else if Date.year from == Date.year last then
-                String.fromInt (Date.day from) ++ " " ++ Grid.monthName (Date.month from) ++ " – " ++ String.fromInt (Date.day last) ++ " " ++ monthYear last
+                String.fromInt (Date.day from) ++ " " ++ Occurrence.monthName (Date.month from) ++ " – " ++ String.fromInt (Date.day last) ++ " " ++ monthYear last
 
             else
                 String.fromInt (Date.day from) ++ " " ++ monthYear from ++ " – " ++ String.fromInt (Date.day last) ++ " " ++ monthYear last
@@ -2541,18 +2850,23 @@ viewCalendarPage model =
         occurrences =
             occurrencesBetween model from to
 
-        config =
-            { today = model.today
-            , nowMinute = Time.toHour model.zone model.now * 60 + Time.toMinute model.zone model.now
-            , onSlot = OpenSlot
-            , onOpen = OpenOccurrence
-            , onDay = GoToDay
-            }
+        -- The events of every shown calendar. A calendar whose events failed is said in the
+        -- alert above the grid (with Try again); the others are drawn.
+        loaded =
+            case Remote.toMaybe model.calendars of
+                Just _ ->
+                    Loaded (gridEvents model occurrences)
+
+                Nothing ->
+                    Loading
 
         previousLabel =
             case model.mode of
                 DayMode ->
                     "Previous day"
+
+                WorkWeekMode ->
+                    "Previous week"
 
                 WeekMode ->
                     "Previous week"
@@ -2576,6 +2890,7 @@ viewCalendarPage model =
                 , SegmentedControl.view
                     [ SegmentedControl.options
                         [ SegmentedControl.option "day" "Day"
+                        , SegmentedControl.option "workweek" "Work week"
                         , SegmentedControl.option "week" "Week"
                         , SegmentedControl.option "month" "Month"
                         , SegmentedControl.option "agenda" "Agenda"
@@ -2605,17 +2920,27 @@ viewCalendarPage model =
 
             _ ->
                 case model.mode of
-                    DayMode ->
-                        Grid.week config [ model.focus ] occurrences
-
-                    WeekMode ->
-                        Grid.week config (List.map (\i -> Date.addDays i from) (List.range 0 6)) occurrences
-
-                    MonthMode ->
-                        Grid.month config model.focus occurrences
-
                     AgendaMode ->
-                        Grid.agenda config from 30 occurrences
+                        Agenda.view { today = model.today, onOpen = OpenOccurrence } from 30 occurrences
+
+                    _ ->
+                        let
+                            ( fetchFrom, fetchTo ) =
+                                fetchRange model
+                        in
+                        -- KLAR GAP: TimeGrid has no onDayOpen (a day header or a month day that opens
+                        -- the day, or creates on it); the mini month beside the grid is the day chooser.
+                        TimeGrid.view GridMsg
+                            [ TimeGrid.ariaLabel ("Calendar, " ++ periodTitle model)
+                            , TimeGrid.settings model.settings
+                            , TimeGrid.remote Occurrence.ids { from = fetchFrom, to = Date.addDays -1 fetchTo } loaded
+                            , TimeGrid.slotMinutes 30
+                            , TimeGrid.maxHeight 640
+                            , TimeGrid.workingHours [ { days = [ Time.Mon, Time.Tue, Time.Wed, Time.Thu, Time.Fri ], from = 8 * 60, to = 17 * 60 } ]
+                            , TimeGrid.onOpen OpenGridEvent
+                            , TimeGrid.onRetry Reload
+                            ]
+                            model.grid
         ]
 
 
@@ -2658,7 +2983,7 @@ viewDetails model =
                         ]
             in
             Modal.view DetailsModalMsg
-                [ Modal.subtitle (Format.dateLong Locale.en occ.date ++ " · " ++ Grid.timeRange occ)
+                [ Modal.subtitle (Format.dateLong Locale.en occ.date ++ " · " ++ Occurrence.timeRange occ)
                 , Modal.medium
                 , Modal.footerStart
                     (if editable then
@@ -2702,9 +3027,7 @@ viewDetails model =
                                     Nothing
                         , Just
                             (line Icon.calendar
-                                [ Html.span [ Attr.style "display" "inline-block", Attr.style "width" "10px", Attr.style "height" "10px", Attr.style "border-radius" "50%", Attr.style "margin-right" "6px", Attr.style "background" (Grid.colorOf occ) ] []
-                                , Html.text occ.calendar.summary
-                                ]
+                                [ Html.text occ.calendar.summary ]
                             )
                         , if event.location == "" || busyOnly then
                             Nothing
@@ -3405,12 +3728,12 @@ describeTime model time =
                 in
                 Format.dateLong Locale.en (Date.fromPosix model.zone posix)
                     ++ " "
-                    ++ Grid.clock (Time.toHour model.zone posix * 60 + Time.toMinute model.zone posix)
+                    ++ Occurrence.clock (Time.toHour model.zone posix * 60 + Time.toMinute model.zone posix)
 
             else
                 Format.dateLong Locale.en t.date
                     ++ " "
-                    ++ Grid.clock t.minute
+                    ++ Occurrence.clock t.minute
                     ++ (if t.offset == "" && t.timeZone /= "" && t.timeZone /= model.zoneName then
                             " (" ++ t.timeZone ++ ")"
 

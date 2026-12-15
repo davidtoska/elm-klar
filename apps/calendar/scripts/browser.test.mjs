@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { startApp } from './server.mjs';
+import { drag, startApp } from './server.mjs';
 
 let app;
 let page;
@@ -13,6 +13,8 @@ let page;
 before(async () => {
   app = await startApp({ prefix: '/calendar-app' });
   page = await browser({ waitMs: 20000 });
+  // The seed and the cases read times in Oslo; the page takes its zone from the browser.
+  await page.send('Emulation.setTimezoneOverride', { timezoneId: 'Europe/Oslo' });
 });
 
 after(async () => {
@@ -111,6 +113,96 @@ test('J1 create an event: the editor opens with focus in the title and Save stor
   await page.key('Escape');
   await page.wait('!document.querySelector("#event-title")');
   assert.equal(await page.evaluate('document.activeElement.id'), 'create-event', 'focus returns to the opener');
+  assert.deepEqual(problems(), []);
+});
+
+// The grid (N1): Klar.TimeGrid draws the week. Its events are buttons whose label starts with
+// the title and says the day and the times ("J2 Move me, Friday 18 December, 13:00 to 14:00").
+const gridEvent = title => `[...document.querySelectorAll('#calendar-grid .klar-time-grid__event')].find(e => (e.getAttribute('aria-label') || '').startsWith(${JSON.stringify(title + ',')}))`;
+
+// A day of the week on screen (Monday + offset) as YYYY-MM-DD in the browser's zone.
+const dayOfShownWeek = offset => page.evaluate(`(() => {
+  const d = new Date(); d.setHours(12, 0, 0, 0);
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7) + ${offset});
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+})()`);
+
+async function eventByTitle(title) {
+  const found = await page.evaluate(`fetch('calendar/v3/calendars/primary/events?q=${encodeURIComponent(title)}').then(r => r.json())`);
+  assert.equal(found.items.length, 1, `one event ${title}`);
+  return found.items[0];
+}
+
+async function showGridWith(title) {
+  await open(`${app.url}/`);
+  await page.wait(signedInSelector, 'the calendar');
+  await page.wait(`!!(${gridEvent(title)})`, `the event ${title} on the grid`);
+}
+
+test('J2 drag an event an hour later: it is saved through PATCH and drawn there', { timeout: 180000 }, async () => {
+  const day = await dayOfShownWeek(4);
+  await page.evaluate(`fetch('calendar/v3/calendars/primary/events', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ summary: 'J2 Move me', start: { dateTime: '${day}T13:00:00', timeZone: 'Europe/Oslo' }, end: { dateTime: '${day}T14:00:00', timeZone: 'Europe/Oslo' } }) }).then(r => r.status)`);
+  await showGridWith('J2 Move me');
+  const { from, to } = await page.evaluate(`(() => {
+    const e = ${gridEvent('J2 Move me')};
+    e.scrollIntoView({ block: 'center' });
+    const r = e.getBoundingClientRect();
+    const column = e.closest('.klar-time-grid__column').getBoundingClientRect();
+    const slot = column.height / 48;
+    return { from: { x: r.x + r.width / 2, y: r.y + 6 }, to: { x: r.x + r.width / 2, y: r.y + 6 + 2 * slot } };
+  })()`);
+  await drag(page, from, to);
+  await page.wait(`(${gridEvent('J2 Move me')})?.getAttribute('aria-label').includes('14:00 to 15:00')`, 'the event drawn an hour later');
+  let saved;
+  for (let attempt = 0; attempt < 20; attempt++) {
+    saved = await eventByTitle('J2 Move me');
+    if (saved.start.dateTime.includes('T14:00')) break;
+    await new Promise(resolve => setTimeout(resolve, 250));
+  }
+  assert.match(saved.start.dateTime, new RegExp(`^${day}T14:00`), 'the server has the new start');
+  assert.match(saved.end.dateTime, new RegExp(`^${day}T15:00`), 'and the new end');
+  assert.deepEqual(problems(), []);
+});
+
+test('J3 keyboard resize: Space picks the event up, Shift+Down makes it a slot longer, Enter saves', { timeout: 120000 }, async () => {
+  const day = await dayOfShownWeek(4);
+  await showGridWith('J2 Move me');
+  await page.evaluate(`(${gridEvent('J2 Move me')}).focus()`);
+  await page.wait(`document.activeElement === (${gridEvent('J2 Move me')})`, 'the event focused');
+  await page.key(' ');
+  await page.key('ArrowDown', 8);
+  await page.key('Enter');
+  let saved;
+  for (let attempt = 0; attempt < 40; attempt++) {
+    saved = await eventByTitle('J2 Move me');
+    if (saved.end.dateTime.includes('T15:30')) break;
+    await new Promise(resolve => setTimeout(resolve, 250));
+  }
+  assert.match(saved.start.dateTime, new RegExp(`^${day}T14:00`), 'the start stays');
+  assert.match(saved.end.dateTime, new RegExp(`^${day}T15:30`), 'the end is a slot later');
+  await page.wait(`(${gridEvent('J2 Move me')})?.getAttribute('aria-label').includes('14:00 to 15:30')`, 'the grid draws the new end');
+  assert.deepEqual(problems(), []);
+});
+
+test('J8 the stand-up stays at 09:00 across the spring change of the clock (week of 29 March 2027)', { timeout: 240000 }, async () => {
+  await open(`${app.url}/`);
+  await page.wait(signedInSelector, 'the calendar');
+  const title = () => page.evaluate('document.querySelector("h1")?.textContent || ""');
+  for (let i = 0; i < 80 && !/^22 – 28 March 2027/.test(await title()); i++) {
+    await page.click('button[aria-label="Next week"]');
+  }
+  assert.match(await title(), /^22 – 28 March 2027/);
+  await page.wait(`!!(${gridEvent('Stand-up')})`, 'the stand-up in the week before the change');
+  const before = await page.evaluate(`[...document.querySelectorAll('#calendar-grid .klar-time-grid__event')].map(e => e.getAttribute('aria-label')).filter(l => l.startsWith('Stand-up,'))`);
+  assert.equal(before.length, 5, 'five stand-ups before the change');
+  for (const label of before) assert.match(label, /09:00 to 09:15/);
+  await page.click('button[aria-label="Next week"]');
+  await page.wait(`document.querySelector("h1")?.textContent.startsWith("29 March")`, 'the week of 29 March');
+  await page.wait(`(${gridEvent('Stand-up')})?.getAttribute('aria-label').includes('29 March')`, 'the stand-up after the change');
+  const after = await page.evaluate(`[...document.querySelectorAll('#calendar-grid .klar-time-grid__event')].map(e => e.getAttribute('aria-label')).filter(l => l.startsWith('Stand-up,'))`);
+  assert.equal(after.length, 5, 'five stand-ups after the change');
+  for (const label of after) assert.match(label, /09:00 to 09:15/);
   assert.deepEqual(problems(), []);
 });
 

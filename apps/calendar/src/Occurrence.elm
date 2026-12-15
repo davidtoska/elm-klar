@@ -1,26 +1,40 @@
 module Occurrence exposing
     ( Occurrence
-    , Placed
+    , clock
+    , colorOf
     , covers
     , exdates
     , expand
-    , layoutDay
+    , ids
+    , isLocked
+    , monthName
     , rule
+    , timeRange
+    , title
+    , toGridEvent
     , wallOf
+    , whenOf
     )
 
 {-| The events of a period as the calendar draws them: a recurring event becomes
-one occurrence per date (with `Klar.Recurrence`), and the timed occurrences of a
-day are laid out in columns where they overlap.
+one occurrence per date (with `Klar.Recurrence`), and each occurrence becomes an
+event of `Klar.TimeGrid`, which lays out the overlaps.
 
 Times are "wall minutes": the epoch day times 1440 plus the minute of the day,
 on the wall clock of the zone the events were fetched in.
 
 -}
 
-import Gcal exposing (CalendarEntry, Event, EventTime(..))
+import Gcal exposing (AccessRole(..), CalendarEntry, Event, EventTime(..), ResponseStatus(..))
+import Klar.Color as Color
 import Klar.Date as Date exposing (Date)
+import Klar.Format as Format
+import Klar.Ids as Ids exposing (Ids)
+import Klar.Locale as Locale
 import Klar.Recurrence as Recurrence
+import Klar.TimeGrid as TimeGrid
+import Time
+import Zone
 
 
 type alias Occurrence =
@@ -206,113 +220,231 @@ unique sorted =
 
 
 
--- LAYOUT
+-- TEXT
 
 
-{-| An occurrence in a day column: its top and bottom in minutes of that day,
-the column it is in and how many columns its group of overlapping events has.
--}
-type alias Placed =
-    { occurrence : Occurrence
-    , top : Int
-    , bottom : Int
-    , column : Int
-    , columns : Int
-    }
+monthName : Int -> String
+monthName m =
+    case m of
+        1 ->
+            "January"
+
+        2 ->
+            "February"
+
+        3 ->
+            "March"
+
+        4 ->
+            "April"
+
+        5 ->
+            "May"
+
+        6 ->
+            "June"
+
+        7 ->
+            "July"
+
+        8 ->
+            "August"
+
+        9 ->
+            "September"
+
+        10 ->
+            "October"
+
+        11 ->
+            "November"
+
+        _ ->
+            "December"
 
 
-{-| Lays out the timed occurrences of one day. An event shorter than
-`minimum` minutes is drawn `minimum` minutes tall, and overlaps as such.
--}
-layoutDay : Int -> Date -> List Occurrence -> List Placed
-layoutDay minimum date occurrences =
+clock : Int -> String
+clock minutes =
     let
-        dayStart =
-            Date.toEpochDay date * 1440
-
-        clipped =
-            occurrences
-                |> List.filter (\o -> not o.allDay && covers dayStart (dayStart + 1440) o)
-                |> List.map
-                    (\o ->
-                        let
-                            top =
-                                clamp 0 1440 (o.start - dayStart)
-                        in
-                        { occurrence = o
-                        , top = top
-                        , bottom = min 1440 (max (top + minimum) (o.end - dayStart))
-                        , column = 0
-                        , columns = 1
-                        }
-                    )
-                |> List.sortBy (\p -> ( p.top, negate p.bottom, p.occurrence.key ))
+        m =
+            modBy 1440 minutes
     in
-    clusters clipped
-        |> List.concatMap placeCluster
+    String.padLeft 2 '0' (String.fromInt (m // 60)) ++ ":" ++ String.padLeft 2 '0' (String.fromInt (modBy 60 m))
 
 
-{-| Groups of occurrences that overlap one another, directly or through others.
+{-| "10:00 – 11:30", "All day", or with dates when it spans days.
 -}
-clusters : List Placed -> List (List Placed)
-clusters sorted =
+timeRange : Occurrence -> String
+timeRange occ =
     let
-        step p ( current, currentEnd, done ) =
-            if List.isEmpty current || p.top < currentEnd then
-                ( p :: current, max currentEnd p.bottom, done )
+        startDay =
+            floor (toFloat occ.start / 1440)
 
-            else
-                ( [ p ], p.bottom, List.reverse current :: done )
+        endDay =
+            floor (toFloat (occ.end - 1) / 1440)
 
-        ( last, _, finished ) =
-            List.foldl step ( [], 0, [] ) sorted
+        dayText d =
+            Format.date Locale.en (Date.fromEpochDay d)
     in
-    List.reverse
-        (if List.isEmpty last then
-            finished
+    if occ.allDay then
+        if endDay <= startDay then
+            "All day"
 
-         else
-            List.reverse last :: finished
-        )
+        else
+            dayText startDay ++ " – " ++ dayText endDay
+
+    else if floor (toFloat occ.end / 1440) == startDay || occ.end == (startDay + 1) * 1440 then
+        clock occ.start ++ " – " ++ clock occ.end
+
+    else
+        dayText startDay ++ " " ++ clock occ.start ++ " – " ++ dayText (floor (toFloat occ.end / 1440)) ++ " " ++ clock occ.end
 
 
-placeCluster : List Placed -> List Placed
-placeCluster cluster =
+{-| The title as the person may read it: "Busy" on a calendar they see only as
+free and busy.
+-}
+title : Occurrence -> String
+title occ =
+    if occ.calendar.accessRole == FreeBusyReader then
+        "Busy"
+
+    else if occ.event.summary == "" then
+        "(No title)"
+
+    else
+        occ.event.summary
+
+
+{-| The color of the event (its own Google color) or else of its calendar, as a
+hex value.
+-}
+colorOf : Occurrence -> String
+colorOf occ =
+    Gcal.eventColors
+        |> List.filter (\c -> c.id == occ.event.colorId)
+        |> List.head
+        |> Maybe.map .hex
+        |> Maybe.withDefault occ.calendar.backgroundColor
+
+
+
+-- THE GRID
+
+
+{-| The ids of the grid's events: the occurrence keys (`<event id>/<date>`).
+-}
+ids : Ids String
+ids =
+    Ids.string
+
+
+{-| An occurrence that cannot be moved or resized on the grid: a recurring one
+(the scope question comes with N10), one on a calendar the person may not write,
+one seen as free and busy only, and one the person is a guest of.
+-}
+isLocked : Occurrence -> Bool
+isLocked occ =
     let
-        -- the bottom of the last occurrence in each column
-        step p ( columnEnds, placed ) =
-            case firstFree p.top 0 columnEnds of
-                Just i ->
-                    ( List.indexedMap
-                        (\j e ->
-                            if j == i then
-                                p.bottom
-
-                            else
-                                e
-                        )
-                        columnEnds
-                    , { p | column = i } :: placed
-                    )
+        guest =
+            case Gcal.selfAttendee occ.event of
+                Just a ->
+                    not a.organizer
 
                 Nothing ->
-                    ( columnEnds ++ [ p.bottom ], { p | column = List.length columnEnds } :: placed )
-
-        ( ends, all ) =
-            List.foldl step ( [], [] ) cluster
+                    False
     in
-    List.reverse all |> List.map (\p -> { p | columns = List.length ends })
+    not (List.isEmpty occ.event.recurrence)
+        || not (Gcal.canEdit occ.calendar)
+        || occ.calendar.accessRole
+        == FreeBusyReader
+        || guest
 
 
-firstFree : Int -> Int -> List Int -> Maybe Int
-firstFree top index ends =
-    case ends of
-        e :: rest ->
-            if e <= top then
-                Just index
+{-| The time of an occurrence for the grid. All-day dates are inclusive; a
+timed occurrence is two moments of the wall clock in the zone.
+-}
+whenOf : Time.Zone -> Occurrence -> TimeGrid.When
+whenOf zone occ =
+    if occ.allDay then
+        let
+            from =
+                Date.fromEpochDay (floor (toFloat occ.start / 1440))
 
-            else
-                firstFree top (index + 1) rest
+            last =
+                Date.fromEpochDay (floor (toFloat (occ.end - 1) / 1440))
+        in
+        TimeGrid.AllDay
+            { from = from
+            , to =
+                if Date.compare last from == LT then
+                    from
 
-        [] ->
-            Nothing
+                else
+                    last
+            }
+
+    else
+        TimeGrid.Timed { start = Zone.wallToPosix zone occ.start, end = Zone.wallToPosix zone (max occ.end occ.start) }
+
+
+{-| An occurrence as an event of `Klar.TimeGrid`: its color (the event's own or
+its calendar's), the person's answer as the look (tentative for "maybe" and no
+answer yet, declined for "no"), the location as the second line, and locked when
+it may not be moved here.
+-}
+toGridEvent : Time.Zone -> Occurrence -> TimeGrid.Event String
+toGridEvent zone occ =
+    let
+        busyOnly =
+            occ.calendar.accessRole == FreeBusyReader
+
+        answer =
+            Gcal.selfAttendee occ.event
+                |> Maybe.andThen
+                    (\a ->
+                        if a.organizer then
+                            Nothing
+
+                        else
+                            Just a.responseStatus
+                    )
+
+        look =
+            case answer of
+                Just Declined ->
+                    [ TimeGrid.declined ]
+
+                Just Tentative ->
+                    [ TimeGrid.tentative ]
+
+                Just NeedsAction ->
+                    [ TimeGrid.tentative ]
+
+                _ ->
+                    []
+
+        color =
+            case Color.hex (colorOf occ) of
+                Just c ->
+                    TimeGrid.color c
+
+                Nothing ->
+                    TimeGrid.category 0
+    in
+    TimeGrid.event occ.key
+        { title = title occ, when = whenOf zone occ }
+        (color
+            :: look
+            ++ (if occ.event.location == "" || busyOnly then
+                    []
+
+                else
+                    [ TimeGrid.detail occ.event.location ]
+               )
+            ++ (if isLocked occ then
+                    [ TimeGrid.locked ]
+
+                else
+                    []
+               )
+        )

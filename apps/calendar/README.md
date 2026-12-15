@@ -143,9 +143,9 @@ Numbers of COMMON 2.2 as they are after N0 (measured 14 Dec 2026):
 | Roles / permissions | 4+ / 12+ | 4 organisation roles, legacy checks; 17 permissions planned (N4a) |
 | Demo users | 6+ | 6 |
 | Go tests | 60+ | 27 (21 earlier plus 6 contract tests) |
-| elm-test cases | 15+ | 11 |
-| Browser cases | 22+ | 4 (own file: C1, C3 sweep, J1, endpoints) plus 3 frozen files |
-| Largest Elm module / Go file | 800 / 600 | `Main.elm` 3 401 / `workplace.go` 775 |
+| elm-test cases | 15+ | 41 (`CalendarTest`, `RecurrenceParityTest`, `ZoneTest`) |
+| Browser cases | 22+ | 8 (own file: C1, C3 sweep, J1, J2 drag, J3 keyboard resize, J8 clock change, endpoints, C9/C10 first parts) plus 3 frozen files |
+| Largest Elm module / Go file | 800 / 600 | `Main.elm` 3 893 (split in N2, N3) / under 600 since N4b |
 | klar-lint | 0 and 0 | not run in N0 |
 
 ## Existing data
@@ -201,8 +201,10 @@ remains an immediate permission-management endpoint; the product's sharing workf
 uses the separate consent API.
 
 Not included: email delivery, reminders, rooms/resources, attachments, conferencing,
-dragging/resizing events or editing one occurrence independently. Grid.elm retains
-the app-specific time grid; the library does not yet provide that component.
+editing one occurrence independently. The day, work week, week and month are
+`Klar.TimeGrid` (N1): click or drag on empty slots to create, drag or use the keyboard
+(Space, arrows, Shift+arrows, Enter) to move or resize a single event you may write;
+recurring events, guests' events and read-only calendars are locked.
 
 ## Verify
 
@@ -221,5 +223,5 @@ Go tests exercise accounts, permissions, guest replies, query/update/import
 contracts, timezone transitions, SQLite rollback/reopening, concurrent writes and
 legacy migration. The HTTP integration check launches real Go processes with
 fresh temporary databases, mounted and standalone. Elm tests cover ICS, Google
-JSON, recurrence and overlapping-event layout. `npm run check` includes these
+JSON, recurrence, the zone eras and the mapping of occurrences to grid events. `npm run check` includes these
 checks; production Google authorization is not exercised by the local test suite.
