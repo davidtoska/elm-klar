@@ -39,6 +39,8 @@ module Copy exposing
     , signOut
     , signingIn
     , statusName
+    , supportAccess
+    , supportSessions
     , switchDemoUser
     , switchTo
     , tenants
@@ -310,6 +312,16 @@ invitations locale =
 inviteMembers : Locale -> String
 inviteMembers locale =
     Locale.pick locale { nb = "Inviter medlemmer", en = "Invite members" }
+
+
+supportAccess : Locale -> String
+supportAccess locale =
+    Locale.pick locale { nb = "Støttetilgang", en = "Support access" }
+
+
+supportSessions : Locale -> String
+supportSessions locale =
+    Locale.pick locale { nb = "Støttesesjoner", en = "Support sessions" }
 
 
 roles : Locale -> String

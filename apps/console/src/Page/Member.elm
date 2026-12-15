@@ -13,6 +13,7 @@ import Copy
 import Copy.Members as Texts
 import Copy.Overview as Overview
 import Copy.Roles as RoleTexts
+import Copy.Support as SupportTexts
 import Html exposing (Html)
 import Json.Decode as Decode
 import Json.Encode as Encode
@@ -22,10 +23,11 @@ import Klar.Button as Button
 import Klar.Card as Card
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.DescriptionList as DescriptionList
+import Klar.Icon as Icon
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Layout as Layout
 import Klar.Link as Link
-import Klar.Overlay exposing (Overlay)
+import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Select as Select
@@ -35,6 +37,7 @@ import Klar.Theme as Theme
 import Klar.Timeline as Timeline
 import Route
 import Ui
+import ViewAs
 
 
 type alias Model =
@@ -47,6 +50,7 @@ type alias Model =
     , action : Maybe String
     , keys : Api.Keys
     , sections : Accordion.State String
+    , viewAs : ViewAs.Model
     }
 
 
@@ -64,6 +68,8 @@ type Msg
     | Confirm
     | CancelDialog
     | Done String (Result Api.Failure ())
+    | OpenViewAs
+    | ViewAsMsg ViewAs.Msg
 
 
 init : Model
@@ -77,6 +83,7 @@ init =
     , action = Nothing
     , keys = Api.initKeys "member"
     , sections = Accordion.init "member-sections"
+    , viewAs = ViewAs.init "member-view-as-dialog"
     }
 
 
@@ -345,6 +352,33 @@ update context msg model =
                 Nothing ->
                     ( model, Cmd.none, [] )
 
+        OpenViewAs ->
+            case Remote.toMaybe model.detail of
+                Just detail ->
+                    let
+                        ( viewAs, cmd ) =
+                            ViewAs.open context "member-view-as" { tenantId = model.tenantId, memberId = model.id, memberName = detail.member.name } model.viewAs
+                    in
+                    ( { model | viewAs = viewAs }, Cmd.map ViewAsMsg cmd, [] )
+
+                Nothing ->
+                    ( model, Cmd.none, [] )
+
+        ViewAsMsg inner ->
+            let
+                ( viewAs, cmd, started ) =
+                    ViewAs.update context inner model.viewAs
+            in
+            ( { model | viewAs = viewAs }
+            , Cmd.map ViewAsMsg cmd
+            , case started of
+                Just tenantId ->
+                    [ ViewAsStarted tenantId ]
+
+                Nothing ->
+                    []
+            )
+
         CancelDialog ->
             if ConfirmDialog.isBusy model.dialog then
                 ( model, Cmd.none, [] )
@@ -390,6 +424,11 @@ closeDialog model =
 
 overlays : Context -> Model -> List (Overlay Msg)
 overlays context model =
+    actionOverlays context model ++ List.map (Overlay.map ViewAsMsg) (ViewAs.overlays context model.viewAs)
+
+
+actionOverlays : Context -> Model -> List (Overlay Msg)
+actionOverlays context model =
     case ( model.action, Remote.toMaybe model.detail ) of
         ( Just action, Just detail ) ->
             let
@@ -447,6 +486,20 @@ actions context model detail =
     ]
         ++ (if Context.canInTenant context "session.revoke" && not isSelf then
                 [ button "member-revoke" (Texts.revokeSessions locale) "revoke" (List.isEmpty detail.sessions) ]
+
+            else
+                []
+           )
+        ++ (if detail.member.active && context.user.kind == "staff" && Context.can context "impersonate.start" then
+                [ Button.view
+                    [ Button.secondary
+                    , Button.id "member-view-as"
+                    , Button.icon Icon.eye
+                    , Button.onClick OpenViewAs
+                    , Button.settings context.settings
+                    ]
+                    (SupportTexts.viewAs locale)
+                ]
 
             else
                 []

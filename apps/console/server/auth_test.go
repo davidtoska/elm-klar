@@ -12,7 +12,7 @@ import (
 func TestHealth(t *testing.T) {
 	ts := newTestServer(t)
 	r := ts.anon().get("/api/health")
-	if r.code != 200 || string(r.body) != `{"status":"ok","app":"console","schema":1}`+"\n" {
+	if r.code != 200 || string(r.body) != `{"status":"ok","app":"console","schema":2}`+"\n" {
 		t.Fatalf("%d %s", r.code, r.body)
 	}
 }

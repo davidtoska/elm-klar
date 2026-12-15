@@ -18,6 +18,7 @@ type alias Context =
     , keySeed : String
     , zoneKey : String
     , tenantId : Maybe Int
+    , viewing : Bool
     }
 
 
@@ -34,6 +35,7 @@ type Out
     | SetName String
     | NotifyUndoRole String RoleUndo
     | NotifyUndoInvitation String InvitationUndo
+    | ViewAsStarted Int
 
 
 {-| What an Undo toast needs to put a member's role back: who, in which tenant, and the role
@@ -79,6 +81,30 @@ fromSession settings origin keySeed zoneKey session =
     , zoneKey = zoneKey
     , tenantId = session.tenantId
     , user = session.user
-    , permissions = session.permissions
+    , permissions = viewedPermissions session
     , keySeed = keySeed
+    , viewing = session.impersonation /= Nothing
     }
+
+
+{-| While a staff member views as a member, the controls follow what the session may do: a
+read-only session holds only the `.read` permissions (every change control is hidden or disabled),
+and no session holds the permissions the server keeps closed (section 2). The server decides.
+-}
+viewedPermissions : Api.Session.Session -> List String
+viewedPermissions session =
+    case session.impersonation of
+        Nothing ->
+            session.permissions
+
+        Just viewing ->
+            if viewing.mode == "write" then
+                List.filter (\p -> not (List.member p closedWhileViewing)) session.permissions
+
+            else
+                List.filter (String.endsWith ".read") session.permissions
+
+
+closedWhileViewing : List String
+closedWhileViewing =
+    [ "apikey.create", "apikey.rotate", "webhook.secret", "security.manage", "sso.manage", "billing.changePlan", "billing.cancel", "role.manage" ]

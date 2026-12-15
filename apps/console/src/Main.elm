@@ -7,11 +7,13 @@ behind `Pages`. Every request goes through `Api`.
 
 import Api
 import Api.Session exposing (DemoUser, Session)
+import Banner
 import Browser
 import Browser.Navigation as Nav
 import Context exposing (Context, Out(..))
 import Copy
 import Copy.Invitations as InvitationTexts
+import Copy.Support as SupportTexts
 import Flags
 import Html exposing (Html)
 import Json.Decode as Decode
@@ -92,6 +94,10 @@ type Msg
     | SwitchTo String
     | GotSwitch (Result Api.Failure Session)
     | PreferenceSaved (Result Api.Failure ())
+    | StopViewing
+    | GotStop (Result Api.Failure Int)
+    | Reloaded Route (Result Api.Failure Session)
+    | Tick Time.Posix
 
 
 main : Program Decode.Value Model Msg
@@ -100,10 +106,23 @@ main =
         { init = init
         , view = view
         , update = update
-        , subscriptions = \_ -> Sub.none
+        , subscriptions = subscriptions
         , onUrlRequest = LinkClicked
         , onUrlChange = AppShell.onUrlChange ShellMsg
         }
+
+
+{-| While a staff member views as a member the clock ticks, so the banner's minutes left count down
+and the end of the session is noticed.
+-}
+subscriptions : Model -> Sub Msg
+subscriptions model =
+    case session model |> Maybe.andThen .impersonation of
+        Just _ ->
+            Time.every (toFloat Banner.tickMs) Tick
+
+        Nothing ->
+            Sub.none
 
 
 init : Decode.Value -> Url -> Nav.Key -> ( Model, Cmd Msg )
@@ -313,6 +332,51 @@ update msg model =
         PreferenceSaved _ ->
             ( model, Cmd.none )
 
+        StopViewing ->
+            ( { model | counter = model.counter + 1 }
+            , Banner.stop (Settings.locale model.settings) ("console-" ++ model.seed ++ "-stop-" ++ String.fromInt model.counter) GotStop
+            )
+
+        GotStop (Ok tenantId) ->
+            ( model, reload model (Route.Tenant tenantId) )
+
+        GotStop (Err failure) ->
+            if failure.status == 401 then
+                signedOut True model
+
+            else
+                apply (Notify Theme.Danger (SupportTexts.stopFailed (Settings.locale model.settings))) ( model, Cmd.none )
+
+        Reloaded route (Ok signedIn) ->
+            -- start or stop of a view as a member: every page model is dropped
+            let
+                ( next, cmd ) =
+                    signedInAs signedIn { model | pages = Pages.init, guard = LeaveGuard.setDirty () False model.guard, route = route, query = "" }
+            in
+            ( next, Cmd.batch [ cmd, Nav.pushUrl model.navKey (Route.href route) ] )
+
+        Reloaded _ (Err _) ->
+            signedOut False model
+
+        Tick now ->
+            case model.auth of
+                SignedIn signedIn ->
+                    let
+                        ( counted, over ) =
+                            Banner.countDown signedIn
+                    in
+                    ( { model | settings = Settings.withNow now model.settings, auth = SignedIn counted }
+                    , case ( over, signedIn.impersonation ) of
+                        ( True, Just viewing ) ->
+                            reload model (Route.Tenant viewing.tenantId)
+
+                        _ ->
+                            Cmd.none
+                    )
+
+                _ ->
+                    ( { model | settings = Settings.withNow now model.settings }, Cmd.none )
+
         GotSession (Ok signedIn) ->
             signedInAs signedIn model
 
@@ -351,7 +415,7 @@ update msg model =
                 , method = "DELETE"
                 , path = "/api/session"
                 , key = "console-" ++ model.seed ++ "-out-" ++ String.fromInt model.counter
-                , body = Nothing
+                , body = Just (Encode.object [])
                 , decoder = Decode.succeed ()
                 , toMsg = GotSignOut
                 }
@@ -375,6 +439,21 @@ update msg model =
 
                 Nothing ->
                     ( model, Cmd.none )
+
+
+{-| Ask for the session again (after a view as starts or stops) and open this route with it.
+-}
+reload : Model -> Route -> Cmd Msg
+reload model route =
+    Api.request
+        { locale = Settings.locale model.settings
+        , method = "GET"
+        , path = "/api/session"
+        , key = ""
+        , body = Nothing
+        , decoder = Api.Session.sessionDecoder
+        , toMsg = Reloaded route
+        }
 
 
 {-| The person is signed in: take over their preferences (and keep them for the sign-in page),
@@ -404,7 +483,18 @@ signedInAs signedIn model =
             else
                 Cmd.none
     in
-    ( next, Cmd.batch [ cmd, demoCmd, savePreferences (Settings.encodePreferences settings) ] )
+    ( next
+    , Cmd.batch
+        [ cmd
+        , demoCmd
+        , if signedIn.impersonation == Nothing then
+            savePreferences (Settings.encodePreferences settings)
+
+          else
+            -- the tenant's theme is borrowed for the length of the session, not kept
+            Cmd.none
+        ]
+    )
 
 
 {-| A link the guard let through: the shell follows it with its own rules.
@@ -493,6 +583,9 @@ apply out ( model, cmd ) =
                         model.toasts
             in
             ( { model | toasts = toasts }, Cmd.batch [ cmd, Cmd.map ToastMsg toastCmd ] )
+
+        ViewAsStarted tenantId ->
+            ( model, Cmd.batch [ cmd, reload model (Route.Tenant tenantId) ] )
 
         Go url ->
             ( model, Cmd.batch [ cmd, Nav.pushUrl model.navKey url ] )
@@ -699,15 +792,8 @@ viewShell model signedIn =
                    ]
             )
          ]
-            ++ banners model
+            ++ Banner.view model.settings signedIn StopViewing
         )
         [ Html.map PagesMsg page.header
         , Html.map PagesMsg page.body
         ]
-
-
-{-| The slot above the page for banners (impersonation, S8). None yet.
--}
-banners : Model -> List (AppShell.Attribute Msg)
-banners _ =
-    []

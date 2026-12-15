@@ -10,6 +10,7 @@ import Html exposing (Html)
 import Klar.Overlay as Overlay exposing (Overlay)
 import Page.Appearance
 import Page.Dashboard
+import Page.Impersonations
 import Page.Invitations
 import Page.InviteMembers
 import Page.Member
@@ -19,6 +20,7 @@ import Page.NotFound
 import Page.Profile
 import Page.Role
 import Page.Roles
+import Page.SupportAccess
 import Page.TenantEdit
 import Page.TenantNew
 import Page.TenantOverview
@@ -39,6 +41,8 @@ type alias Model =
     , invite : Page.InviteMembers.Model
     , roles : Page.Roles.Model
     , role : Page.Role.Model
+    , support : Page.SupportAccess.Model
+    , sessions : Page.Impersonations.Model
     }
 
 
@@ -56,6 +60,8 @@ type Msg
     | InviteMsg Page.InviteMembers.Msg
     | RolesMsg Page.Roles.Msg
     | RoleMsg Page.Role.Msg
+    | SupportMsg Page.SupportAccess.Msg
+    | SessionsMsg Page.Impersonations.Msg
 
 
 init : Model
@@ -72,6 +78,8 @@ init =
     , invite = Page.InviteMembers.init
     , roles = Page.Roles.init
     , role = Page.Role.init
+    , support = Page.SupportAccess.init
+    , sessions = Page.Impersonations.init
     }
 
 
@@ -125,6 +133,8 @@ type Shown
     | InviteNew Int
     | RolesOf Int
     | RoleOf Int Int
+    | SupportOf Int
+    | Sessions
     | Profile
     | Appearance
     | Missing
@@ -214,6 +224,20 @@ shown context route =
         Route.TenantRole id rid ->
             tenantPage context id "role.read" (\i -> RoleOf i rid)
 
+        Route.TenantSupport id ->
+            tenantPage context id "security.read" SupportOf
+
+        Route.Impersonations ->
+            if isStaff context then
+                if Context.can context "audit.read" then
+                    Sessions
+
+                else
+                    Denied "audit.read"
+
+            else
+                Missing
+
         Route.TenantNew ->
             if isStaff context then
                 if Context.can context "tenant.create" then
@@ -226,7 +250,12 @@ shown context route =
                 Missing
 
         Route.Profile ->
-            Profile
+            -- the own-session routes are closed while viewing as a member (section 2)
+            if context.viewing then
+                Missing
+
+            else
+                Profile
 
         Route.Appearance ->
             Appearance
@@ -316,6 +345,20 @@ enter context route query model =
                     Page.Role.enter context id rid model.role
             in
             ( { model | role = next }, Cmd.map RoleMsg cmd, out )
+
+        SupportOf id ->
+            let
+                ( next, cmd, out ) =
+                    Page.SupportAccess.enter context id model.support
+            in
+            ( { model | support = next }, Cmd.map SupportMsg cmd, out )
+
+        Sessions ->
+            let
+                ( next, cmd, out ) =
+                    Page.Impersonations.enter context query model.sessions
+            in
+            ( { model | sessions = next }, Cmd.map SessionsMsg cmd, out )
 
         Profile ->
             let
@@ -408,6 +451,20 @@ update context msg model =
             in
             ( { model | role = next }, Cmd.map RoleMsg cmd, out )
 
+        SupportMsg inner ->
+            let
+                ( next, cmd, out ) =
+                    Page.SupportAccess.update context inner model.support
+            in
+            ( { model | support = next }, Cmd.map SupportMsg cmd, out )
+
+        SessionsMsg inner ->
+            let
+                ( next, cmd, out ) =
+                    Page.Impersonations.update context inner model.sessions
+            in
+            ( { model | sessions = next }, Cmd.map SessionsMsg cmd, out )
+
         AppearanceMsg inner ->
             ( model, Cmd.none, Page.Appearance.update inner )
 
@@ -455,6 +512,12 @@ view context route model =
         RoleOf _ _ ->
             wrap RoleMsg (Page.Role.view context model.role)
 
+        SupportOf _ ->
+            wrap SupportMsg (Page.SupportAccess.view context model.support)
+
+        Sessions ->
+            wrap SessionsMsg (Page.Impersonations.view context model.sessions)
+
         Profile ->
             wrap ProfileMsg (Page.Profile.view context model.profile)
 
@@ -487,6 +550,12 @@ overlays context route model =
 
         RoleOf _ _ ->
             List.map (Overlay.map RoleMsg) (Page.Role.overlays context model.role)
+
+        SupportOf _ ->
+            List.map (Overlay.map SupportMsg) (Page.SupportAccess.overlays context model.support)
+
+        Sessions ->
+            List.map (Overlay.map SessionsMsg) (Page.Impersonations.overlays context model.sessions)
 
         _ ->
             []

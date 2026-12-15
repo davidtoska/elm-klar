@@ -25,6 +25,8 @@ type Route
     | TenantInviteNew Int
     | TenantRoles Int
     | TenantRole Int Int
+    | TenantSupport Int
+    | Impersonations
     | Invite String
     | Profile
     | Appearance
@@ -71,6 +73,12 @@ toString route =
 
         TenantRole id rid ->
             "tenants/" ++ String.fromInt id ++ "/roles/" ++ String.fromInt rid
+
+        TenantSupport id ->
+            "tenants/" ++ String.fromInt id ++ "/support-access"
+
+        Impersonations ->
+            "impersonations"
 
         Invite token ->
             "invite/" ++ token
@@ -122,6 +130,8 @@ parser =
         , Parser.map TenantInviteNew (Parser.s "tenants" </> Parser.int </> Parser.s "invitations" </> Parser.s "new")
         , Parser.map TenantRoles (Parser.s "tenants" </> Parser.int </> Parser.s "roles")
         , Parser.map TenantRole (Parser.s "tenants" </> Parser.int </> Parser.s "roles" </> Parser.int)
+        , Parser.map TenantSupport (Parser.s "tenants" </> Parser.int </> Parser.s "support-access")
+        , Parser.map Impersonations (Parser.s "impersonations")
         , Parser.map Invite (Parser.s "invite" </> Parser.string)
         , Parser.map Profile (Parser.s "settings" </> Parser.s "profile")
         , Parser.map Appearance (Parser.s "settings" </> Parser.s "appearance")
@@ -173,6 +183,12 @@ title locale route =
 
         TenantRole _ _ ->
             Copy.roleTitle locale
+
+        TenantSupport _ ->
+            Copy.supportAccess locale
+
+        Impersonations ->
+            Copy.supportSessions locale
 
         Invite _ ->
             Copy.invitations locale

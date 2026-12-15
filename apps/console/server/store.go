@@ -121,6 +121,13 @@ CREATE TABLE fx_rates(
 CREATE TABLE platform_settings(id INTEGER PRIMARY KEY CHECK(id = 1), json TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE number_series(name TEXT PRIMARY KEY, next INTEGER NOT NULL);
 `},
+	{2, "impersonations", `
+CREATE TABLE impersonations(
+  id INTEGER PRIMARY KEY, staff_id INTEGER NOT NULL REFERENCES users(id), member_id INTEGER NOT NULL REFERENCES users(id),
+  tenant_id INTEGER NOT NULL REFERENCES tenants(id), reason TEXT NOT NULL,
+  mode TEXT NOT NULL CHECK(mode IN ('read','write')), started_at TEXT NOT NULL, ends_at TEXT NOT NULL, ended_at TEXT,
+  end_reason TEXT CHECK(end_reason IN ('stopped','expired','signedOut','accessRevoked')), writes INTEGER NOT NULL DEFAULT 0);
+`},
 }
 
 // lastSchema is the version the health route reports.

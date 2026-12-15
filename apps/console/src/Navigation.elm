@@ -36,6 +36,9 @@ current maybeSession route =
         ( Just session, Route.TenantRole id _ ) ->
             staffOr session Route.Tenants (Route.TenantRoles id)
 
+        ( Just session, Route.TenantSupport id ) ->
+            staffOr session Route.Tenants (Route.TenantSupport id)
+
         ( Just session, Route.TenantNew ) ->
             staffOr session Route.Tenants route
 
@@ -100,6 +103,12 @@ entries settings maybeSession =
                                         else
                                             []
                                        )
+                                    ++ (if allowed "audit.read" session then
+                                            [ item Route.Impersonations Icon.eye ]
+
+                                        else
+                                            []
+                                       )
                                 )
 
                         ( _, Just tenantId ) ->
@@ -119,6 +128,12 @@ entries settings maybeSession =
                                         else
                                             []
                                        )
+                                    ++ (if allowed "security.read" session then
+                                            [ item (Route.TenantSupport tenantId) Icon.lock ]
+
+                                        else
+                                            []
+                                       )
                                 )
 
                         _ ->
@@ -126,6 +141,11 @@ entries settings maybeSession =
             in
             scoped
                 ++ section (Copy.navSettings locale)
-                    [ item Route.Profile Icon.user
-                    , item Route.Appearance Icon.settings
-                    ]
+                    ((if session.impersonation == Nothing then
+                        [ item Route.Profile Icon.user ]
+
+                      else
+                        []
+                     )
+                        ++ [ item Route.Appearance Icon.settings ]
+                    )

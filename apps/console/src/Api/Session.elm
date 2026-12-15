@@ -1,7 +1,9 @@
-module Api.Session exposing (DemoUser, Session, User, demoUsersDecoder, sessionDecoder)
+module Api.Session exposing (Actor, DemoUser, Impersonation, Session, User, demoUsersDecoder, sessionDecoder)
 
 {-| Who is signed in and what they may do (`GET /api/session`), and the demo users the sign-in
-page offers (`GET /api/demo-users`, only with `--demo`).
+page offers (`GET /api/demo-users`, only with `--demo`). While a staff member views the product
+as a member, `user` is the member and `actor` and `impersonation` say who really acts and until
+when.
 -}
 
 import Json.Decode as Decode exposing (Decoder)
@@ -18,6 +20,24 @@ type alias User =
     }
 
 
+type alias Actor =
+    { id : Int
+    , name : String
+    }
+
+
+{-| A running "view as" session: its mode (`read` or `write`), the reason, the tenant and the end.
+-}
+type alias Impersonation =
+    { id : Int
+    , mode : String
+    , reason : String
+    , leftMs : Int
+    , tenantId : Int
+    , tenantName : String
+    }
+
+
 type alias Session =
     { user : User
     , tenantId : Maybe Int
@@ -25,6 +45,8 @@ type alias Session =
     , preferences : Decode.Value
     , pollMs : Int
     , demo : Bool
+    , actor : Maybe Actor
+    , impersonation : Maybe Impersonation
     }
 
 
@@ -40,13 +62,33 @@ type alias DemoUser =
 
 sessionDecoder : Decoder Session
 sessionDecoder =
-    Decode.map6 Session
+    Decode.map8 Session
         (Decode.field "user" userDecoder)
         (Decode.field "tenantId" (Decode.nullable Decode.int))
         (Decode.field "permissions" (Decode.list Decode.string))
         (Decode.field "preferences" Decode.value)
         (Decode.field "pollMs" Decode.int)
         (Decode.field "demo" Decode.bool)
+        (Decode.maybe (Decode.field "actor" actorDecoder))
+        (Decode.maybe (Decode.field "impersonation" impersonationDecoder))
+
+
+actorDecoder : Decoder Actor
+actorDecoder =
+    Decode.map2 Actor
+        (Decode.field "id" Decode.int)
+        (Decode.field "name" Decode.string)
+
+
+impersonationDecoder : Decoder Impersonation
+impersonationDecoder =
+    Decode.map6 Impersonation
+        (Decode.field "id" Decode.int)
+        (Decode.field "mode" Decode.string)
+        (Decode.field "reason" Decode.string)
+        (Decode.field "leftMs" Decode.int)
+        (Decode.field "tenantId" Decode.int)
+        (Decode.field "tenantName" Decode.string)
 
 
 userDecoder : Decoder User

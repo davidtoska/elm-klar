@@ -8,7 +8,7 @@ import Url
 
 every : List Route
 every =
-    [ Home, SignIn, Tenants, TenantNew, Tenant 7, TenantMembers 7, TenantEdit 7, TenantMember 7 42, TenantInvitations 7, TenantInviteNew 7, TenantRoles 7, TenantRole 7 12, Invite "ab12cd", Profile, Appearance ]
+    [ Home, SignIn, Tenants, TenantNew, Tenant 7, TenantMembers 7, TenantEdit 7, TenantMember 7 42, TenantInvitations 7, TenantInviteNew 7, TenantRoles 7, TenantRole 7 12, TenantSupport 7, Impersonations, Invite "ab12cd", Profile, Appearance ]
 
 
 parseText : String -> Route

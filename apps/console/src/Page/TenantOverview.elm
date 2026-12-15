@@ -13,6 +13,7 @@ import Api.Tenants as Tenants exposing (Overview)
 import Context exposing (Context, Out(..))
 import Copy
 import Copy.Overview as Texts
+import Copy.Support as SupportTexts
 import Html exposing (Html)
 import Json.Decode as Decode
 import Json.Encode as Encode
@@ -22,11 +23,12 @@ import Klar.Button as Button
 import Klar.Card as Card
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.DescriptionList as DescriptionList
+import Klar.Icon as Icon
 import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.Locale exposing (Locale)
 import Klar.Menu as Menu
-import Klar.Overlay exposing (Overlay)
+import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Settings as Settings
@@ -38,6 +40,7 @@ import Klar.Theme as Theme
 import Klar.Timeline as Timeline
 import Route
 import Ui
+import ViewAs
 
 
 type alias Model =
@@ -48,6 +51,7 @@ type alias Model =
     , event : Maybe String
     , reason : String
     , keys : Api.Keys
+    , viewAs : ViewAs.Model
     }
 
 
@@ -61,6 +65,8 @@ type Msg
     | Confirm
     | CancelDialog
     | Transitioned String (Result Api.Failure ())
+    | OpenViewAs
+    | ViewAsMsg ViewAs.Msg
 
 
 init : Model
@@ -72,6 +78,7 @@ init =
     , event = Nothing
     , reason = ""
     , keys = Api.initKeys "tenant-overview"
+    , viewAs = ViewAs.init "tenant-view-as-dialog"
     }
 
 
@@ -155,6 +162,33 @@ update context msg model =
 
         Retry ->
             ( { model | tenant = Remote.refresh model.tenant }, fetch context model.id, [] )
+
+        OpenViewAs ->
+            case Maybe.andThen .owner (Remote.toMaybe model.tenant) of
+                Just owner ->
+                    let
+                        ( viewAs, cmd ) =
+                            ViewAs.open context "tenant-view-as" { tenantId = model.id, memberId = owner.id, memberName = owner.name } model.viewAs
+                    in
+                    ( { model | viewAs = viewAs }, Cmd.map ViewAsMsg cmd, [] )
+
+                Nothing ->
+                    ( model, Cmd.none, [] )
+
+        ViewAsMsg inner ->
+            let
+                ( viewAs, cmd, started ) =
+                    ViewAs.update context inner model.viewAs
+            in
+            ( { model | viewAs = viewAs }
+            , Cmd.map ViewAsMsg cmd
+            , case started of
+                Just tenantId ->
+                    [ ViewAsStarted tenantId ]
+
+                Nothing ->
+                    []
+            )
 
         SplitMsg inner ->
             let
@@ -410,6 +444,11 @@ body context model tenant =
 -}
 overlays : Context -> Model -> List (Overlay Msg)
 overlays context model =
+    transitionOverlays context model ++ List.map (Overlay.map ViewAsMsg) (ViewAs.overlays context model.viewAs)
+
+
+transitionOverlays : Context -> Model -> List (Overlay Msg)
+transitionOverlays context model =
     case ( model.event, Remote.toMaybe model.tenant ) of
         ( Just event, Just tenant ) ->
             let
@@ -478,12 +517,33 @@ view context model =
                 Nothing ->
                     ( Copy.overview locale, Texts.overviewIntro locale )
 
+        owner =
+            Maybe.andThen .owner (Remote.toMaybe model.tenant)
+
         actions =
-            if Context.can context "org.update" || Context.can context "tenant.update" then
+            (if Context.can context "org.update" || Context.can context "tenant.update" then
                 [ Button.view [ Button.secondary, Button.id "tenant-edit-link", Button.href (Link.internal (Route.href (Route.TenantEdit model.id))), Button.settings context.settings ] (Copy.editTenant locale) ]
 
-            else
+             else
                 []
+            )
+                ++ (if Context.can context "security.read" || Context.can context "tenant.read" then
+                        [ Button.view [ Button.secondary, Button.id "tenant-support-link", Button.href (Link.internal (Route.href (Route.TenantSupport model.id))), Button.settings context.settings ] (Copy.supportAccess locale) ]
+
+                    else
+                        []
+                   )
+                ++ (case owner of
+                        Just _ ->
+                            if context.user.kind == "staff" && Context.can context "impersonate.start" then
+                                [ Button.view [ Button.secondary, Button.id "tenant-view-as", Button.icon Icon.eye, Button.onClick OpenViewAs, Button.settings context.settings ] (SupportTexts.viewAsOwner locale) ]
+
+                            else
+                                []
+
+                        Nothing ->
+                            []
+                   )
     in
     { header = Ui.pageHeader { title = heading, subtitle = subtitle, actions = actions }
     , body =

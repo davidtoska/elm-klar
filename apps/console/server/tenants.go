@@ -132,8 +132,20 @@ func getTenant(c *Ctx) (any, error) {
 			perms = append(perms, p)
 		}
 	}
+	// The first active Owner, for "View as the Owner" on the overview (S8); null without one.
+	var owner any
+	var ownerID int64
+	var ownerName string
+	switch err := c.db.QueryRow(`SELECT id,name FROM users WHERE tenant_id=? AND kind='member' AND active=1 AND role_id=1 ORDER BY id LIMIT 1`, c.tenantID).Scan(&ownerID, &ownerName); err {
+	case nil:
+		owner = map[string]any{"id": ownerID, "name": ownerName}
+	case sql.ErrNoRows:
+	default:
+		return nil, err
+	}
 	return map[string]any{
-		"id": c.tenantID, "slug": slug, "name": name, "orgNumber": org, "vatId": vat, "country": country,
+		"owner": owner,
+		"id":    c.tenantID, "slug": slug, "name": name, "orgNumber": org, "vatId": vat, "country": country,
 		"addressLine": addr, "postalCode": postal, "city": city, "region": region, "industry": industry,
 		"status": status, "planKey": plan, "currency": currency, "seats": seats, "mrrNokMinor": mrr,
 		"tags": tagList(tags), "billingEmail": billing, "timezone": zone, "theme": nullText(theme),

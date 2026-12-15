@@ -60,6 +60,19 @@ type User struct {
 	MFA       string
 	perms     map[string]bool
 	tokenHash string
+	// While a staff user views as a member (S8) the User is the member; actor is the staff user
+	// and imp the running session.
+	actor *User
+	imp   *impersonation
+}
+
+// actorID is the user who really acts: the staff user during an impersonation (audit rows,
+// idempotency keys), else the user.
+func (u *User) actorID() int64 {
+	if u.actor != nil {
+		return u.actor.ID
+	}
+	return u.ID
 }
 
 func (u *User) scope() string {
@@ -147,10 +160,11 @@ func (s *Server) authenticate(r *http.Request) (*User, error) {
 	}
 	var u User
 	var expires, seen string
+	var impID int64
 	hash := tokenHash(ck.Value)
-	err = s.store.db.QueryRow(`SELECT u.id,u.kind,COALESCE(u.tenant_id,0),COALESCE(u.staff_role,''),COALESCE(u.role_id,0),u.email,u.name,u.mfa,s.expires_at,s.last_seen_at
+	err = s.store.db.QueryRow(`SELECT u.id,u.kind,COALESCE(u.tenant_id,0),COALESCE(u.staff_role,''),COALESCE(u.role_id,0),u.email,u.name,u.mfa,s.expires_at,s.last_seen_at,COALESCE(s.impersonation_id,0)
 FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND u.active=1`, hash).
-		Scan(&u.ID, &u.Kind, &u.TenantID, &u.StaffRole, &u.RoleID, &u.Email, &u.Name, &u.MFA, &expires, &seen)
+		Scan(&u.ID, &u.Kind, &u.TenantID, &u.StaffRole, &u.RoleID, &u.Email, &u.Name, &u.MFA, &expires, &seen, &impID)
 	if err == sql.ErrNoRows {
 		return nil, fail(401, "unauthenticated", "Your session has ended. Sign in again.")
 	}
@@ -174,6 +188,9 @@ FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND u.active
 		if _, err := s.store.db.Exec(`UPDATE users SET last_seen_at=? WHERE id=?`, stamp(now), u.ID); err != nil {
 			return nil, err
 		}
+	}
+	if impID != 0 && u.Kind == "staff" {
+		return s.viewAs(r, &u, impID, now)
 	}
 	return &u, nil
 }
@@ -236,10 +253,12 @@ func (c *Ctx) requireTenant(permission string) error {
 	return nil
 }
 
-func (c *Ctx) ip() string {
-	host, _, err := net.SplitHostPort(c.r.RemoteAddr)
+func (c *Ctx) ip() string { return ipOf(c.r) }
+
+func ipOf(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
-		return c.r.RemoteAddr
+		return r.RemoteAddr
 	}
 	return host
 }
@@ -392,6 +411,11 @@ func actorKindOf(u *User) string {
 func tenantOf(u *User) int64 { return u.TenantID }
 
 func signOut(c *Ctx) (any, error) {
+	if c.user.imp != nil {
+		if err := c.endImpersonation(c.user.imp, "signedOut"); err != nil {
+			return nil, err
+		}
+	}
 	if _, err := c.db.Exec(`DELETE FROM sessions WHERE token_hash=?`, c.user.tokenHash); err != nil {
 		return nil, err
 	}
@@ -425,9 +449,25 @@ func (s *Server) sessionAnswer(db DB, u *User) (any, error) {
 			return nil, err
 		}
 	}
-	prefs, err := loadPreferences(db, u.ID)
+	prefs, err := loadPreferences(db, u.actorID())
 	if err != nil {
 		return nil, err
+	}
+	extra := map[string]any{}
+	if u.imp != nil && u.actor != nil {
+		var tenantName string
+		var theme sql.NullString
+		if err := db.QueryRow(`SELECT name,theme FROM tenants WHERE id=?`, u.imp.TenantID).Scan(&tenantName, &theme); err != nil {
+			return nil, err
+		}
+		if theme.Valid && theme.String != "" {
+			prefs["theme"] = theme.String // the tenant's own theme while viewing as its member
+		}
+		extra["actor"] = map[string]any{"id": u.actor.ID, "name": u.actor.Name, "email": u.actor.Email, "staffRole": u.actor.StaffRole}
+		extra["impersonation"] = map[string]any{"id": u.imp.ID, "mode": u.imp.Mode, "reason": u.imp.Reason,
+			"startedAt": u.imp.StartedAt.UnixMilli(), "endsAt": u.imp.EndsAt.UnixMilli(),
+			// the time left by the server's own clock: the browser's clock may differ (--clock)
+			"leftMs": u.imp.EndsAt.Sub(s.now()).Milliseconds(), "tenantId": u.imp.TenantID, "tenantName": tenantName}
 	}
 	var tenantID any
 	var staffRole any
@@ -436,12 +476,16 @@ func (s *Server) sessionAnswer(db DB, u *User) (any, error) {
 	} else {
 		staffRole = u.StaffRole
 	}
-	return map[string]any{
+	out := map[string]any{
 		"user": map[string]any{"id": u.ID, "name": u.Name, "email": u.Email, "kind": u.Kind, "staffRole": staffRole,
 			"tenantId": tenantID, "roleId": nullable(u.RoleID), "roleName": roleName, "mfa": u.MFA},
 		"scope": u.scope(), "tenantId": tenantID, "permissions": u.permissionList(),
 		"preferences": prefs, "pollMs": s.pollMs, "demo": s.demo,
-	}, nil
+	}
+	for k, v := range extra {
+		out[k] = v
+	}
+	return out, nil
 }
 
 func nullable(id int64) any {

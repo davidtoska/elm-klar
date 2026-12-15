@@ -12,6 +12,7 @@ type route struct {
 	permission string
 	noKey      bool
 	closedOK   bool
+	impOK      bool // allowed in every impersonation mode (Stop, sign out)
 	handler    handler
 }
 
@@ -21,7 +22,7 @@ func routeTable(demo bool) []route {
 		{kind: "read", method: "GET", pattern: "/api/health", scope: "open", handler: health},
 		{kind: "write", method: "POST", pattern: "/api/session", scope: "open", noKey: true, handler: signIn},
 		{kind: "read", method: "GET", pattern: "/api/session", scope: "signedIn", handler: getSession},
-		{kind: "write", method: "DELETE", pattern: "/api/session", scope: "signedIn", handler: signOut},
+		{kind: "write", method: "DELETE", pattern: "/api/session", scope: "signedIn", impOK: true, handler: signOut},
 		{kind: "write", method: "PUT", pattern: "/api/preferences", scope: "signedIn", handler: putPreferences},
 		{kind: "write", method: "PUT", pattern: "/api/profile", scope: "signedIn", handler: putProfile},
 		{kind: "read", method: "GET", pattern: "/api/profile/sessions", scope: "signedIn", handler: listOwnSessions},
@@ -65,6 +66,13 @@ func routeTable(demo bool) []route {
 		{kind: "write", method: "POST", pattern: "/api/tenants/{tenant}/roles", scope: "tenant", permission: "role.manage", handler: createRole},
 		{kind: "write", method: "PUT", pattern: "/api/tenants/{tenant}/roles/{id}", scope: "tenant", permission: "role.manage", handler: putRole},
 		{kind: "write", method: "DELETE", pattern: "/api/tenants/{tenant}/roles/{id}", scope: "tenant", permission: "role.manage", handler: deleteRole},
+		{kind: "read", method: "GET", pattern: "/api/tenants/{tenant}/support-access", scope: "tenant", permission: "security.read", handler: getSupportAccess},
+		{kind: "write", method: "PUT", pattern: "/api/tenants/{tenant}/support-access", scope: "tenant", permission: "security.manage", handler: putSupportAccess},
+		{kind: "write", method: "POST", pattern: "/api/impersonations", scope: "platform", permission: "impersonate.start", handler: startImpersonation},
+		{kind: "write", method: "DELETE", pattern: "/api/impersonations/current", scope: "signedIn", impOK: true, handler: stopImpersonation},
+		{kind: "read", method: "GET", pattern: "/api/impersonations", scope: "platform", permission: "audit.read", handler: listImpersonations},
+		{kind: "read", method: "GET", pattern: "/api/impersonations/{id}", scope: "platform", permission: "audit.read", handler: getImpersonation},
+		{kind: "write", method: "POST", pattern: "/api/impersonations/{id}/end", scope: "platform", permission: "impersonate.start", handler: endImpersonationByStaff},
 		{kind: "read", method: "GET", pattern: "/api/invitations/accept/{token}", scope: "open", handler: acceptInfo},
 		{kind: "write", method: "POST", pattern: "/api/invitations/accept/{token}", scope: "open", noKey: true, handler: acceptInvitation},
 	}

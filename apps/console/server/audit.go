@@ -27,6 +27,12 @@ func (c *Ctx) writeRow(db DB, r auditRow) error {
 	if r.ActorKind == "" {
 		r.ActorKind = "user"
 	}
+	// While a staff user views as a member, the row names the staff user as the actor and the
+	// member in on_behalf_of (section 2).
+	if u := c.user; u != nil && u.actor != nil && r.OnBehalfID == 0 && r.UserID == u.ID {
+		r.UserID, r.UserName, r.ActorKind = u.actor.ID, u.actor.Name, "staff"
+		r.OnBehalfID, r.OnBehalfName = u.ID, u.Name
+	}
 	ua := c.r.UserAgent()
 	if len(ua) > 200 {
 		ua = ua[:200]

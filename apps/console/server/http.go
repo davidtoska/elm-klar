@@ -222,6 +222,11 @@ func (s *Server) prepare(w http.ResponseWriter, r *http.Request, rt *route) (*Ct
 		return nil, err
 	}
 	c.user = u
+	if u.imp != nil && rt.scope != "platform" && !rt.impOK {
+		if err := c.impersonationGate(); err != nil {
+			return nil, err
+		}
+	}
 	switch rt.scope {
 	case "signedIn":
 	case "platform":
@@ -318,7 +323,7 @@ func (s *Server) write(rt *route) http.HandlerFunc {
 		}
 		defer func() { _ = tx.Rollback() }()
 		c.db = tx
-		old, err := findReplay(tx, c.user.ID, c.key, r.Method, r.URL.Path, hash)
+		old, err := findReplay(tx, c.user.actorID(), c.key, r.Method, r.URL.Path, hash)
 		if err != nil {
 			writeProblem(w, err)
 			return
@@ -341,6 +346,12 @@ func (s *Server) write(rt *route) http.HandlerFunc {
 				return
 			}
 		}
+		if c.user.imp != nil && !rt.impOK {
+			if _, err := tx.Exec(`UPDATE impersonations SET writes=writes+1 WHERE id=?`, c.user.imp.ID); err != nil {
+				writeProblem(w, err)
+				return
+			}
+		}
 		raw, err := json.Marshal(out)
 		if err != nil {
 			writeProblem(w, err)
@@ -348,7 +359,7 @@ func (s *Server) write(rt *route) http.HandlerFunc {
 		}
 		raw = append(raw, '\n')
 		if _, err := tx.Exec(`INSERT INTO idempotency(user_id,key,method,path,body_hash,status,body,at) VALUES(?,?,?,?,?,?,?,?)`,
-			c.user.ID, c.key, r.Method, r.URL.Path, hash, c.status, string(raw), stamp(s.now())); err != nil {
+			c.user.actorID(), c.key, r.Method, r.URL.Path, hash, c.status, string(raw), stamp(s.now())); err != nil {
 			writeProblem(w, err)
 			return
 		}

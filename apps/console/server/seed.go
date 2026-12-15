@@ -19,11 +19,12 @@ type seedSize struct {
 	invitations int
 	sessions    int
 	audit       int // core audit rows
+	support     int // past support sessions (impersonations)
 }
 
 var (
-	smallSeed = seedSize{name: "small", tenants: 80, members: 500, bigOrg: 210, invitations: 60, sessions: 40, audit: 250}
-	fullSeed  = seedSize{name: "full", tenants: 1200, members: 36000, bigOrg: 2400, invitations: 4000, sessions: 1500, audit: 20000}
+	smallSeed = seedSize{name: "small", tenants: 80, members: 500, bigOrg: 210, invitations: 60, sessions: 40, audit: 250, support: 12}
+	fullSeed  = seedSize{name: "full", tenants: 1200, members: 36000, bigOrg: 2400, invitations: 4000, sessions: 1500, audit: 20000, support: 300}
 )
 
 // areaRand is the random stream of one area: PCG(20260101, area).
@@ -36,6 +37,9 @@ func seedDemo(store *Store, today time.Time, size seedSize) error {
 		return err
 	}
 	if err := seedCore(store, today, size); err != nil {
+		return err
+	}
+	if err := seedImpersonations(store, today, size); err != nil {
 		return err
 	}
 	return ensureIndexes(store.db)
@@ -81,6 +85,8 @@ func ensureIndexes(db DB) error {
 		`CREATE INDEX IF NOT EXISTS audit_tenant ON audit_log(tenant_id, at, id)`,
 		`CREATE INDEX IF NOT EXISTS audit_behalf ON audit_log(at, id) WHERE on_behalf_of_id IS NOT NULL`,
 		`CREATE INDEX IF NOT EXISTS invitations_tenant ON invitations(tenant_id, status, created_at)`,
+		`CREATE INDEX IF NOT EXISTS impersonations_tenant ON impersonations(tenant_id, started_at)`,
+		`CREATE INDEX IF NOT EXISTS impersonations_staff ON impersonations(staff_id, started_at)`,
 	} {
 		if _, err := db.Exec(q); err != nil {
 			return err

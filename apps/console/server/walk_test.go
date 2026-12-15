@@ -132,7 +132,7 @@ func TestEveryWriteNeedsItsPermission(t *testing.T) {
 				if rt.kind != "read" {
 					sameSnapshot(t, before, ts.snapshot(), rt.method+" "+rt.pattern+" as "+d.Email)
 				}
-			} else if r.code == 403 {
+			} else if r.code == 403 && r.obj(t)["code"] != "customerOnly" { // support access is the customer's alone (S8)
 				t.Errorf("%s %s as %s: refused although the role holds %s", rt.method, rt.pattern, d.Email, rt.permission)
 			} else {
 				allowed++
