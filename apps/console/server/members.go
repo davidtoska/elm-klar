@@ -32,8 +32,9 @@ func scanMember(rows interface{ Scan(...any) error }) (memberItem, error) {
 	return m, nil
 }
 
-// listMembers: GET /api/tenants/{tenant}/members.
-func listMembers(c *Ctx) (any, error) {
+// memberList builds the members list from the request's query; the list, its CSV export and
+// the bulk target share it.
+func memberList(c *Ctx) *listSpec {
 	l := newList(memberColumns, memberFrom, `u.id`, map[string]string{
 		"name": `u.name COLLATE NOCASE`, "email": `u.email COLLATE NOCASE`, "role": `r.name COLLATE NOCASE`,
 		"status": `u.active`, "lastSeen": `COALESCE(u.last_seen_at,'')`, "created": `u.created_at`,
@@ -60,7 +61,12 @@ func listMembers(c *Ctx) (any, error) {
 	}
 	c.enumFilter(l, "mfa", "u.mfa", []string{"none", "totp"})
 	c.dateFilter(l, "u.last_seen_at")
-	return c.paged(l, func(rows *sql.Rows) (any, error) { return scanMember(rows) })
+	return l
+}
+
+// listMembers: GET /api/tenants/{tenant}/members.
+func listMembers(c *Ctx) (any, error) {
+	return c.paged(memberList(c), func(rows *sql.Rows) (any, error) { return scanMember(rows) })
 }
 
 // getMember: GET /api/tenants/{tenant}/members/{id}. A record of another tenant is 404.
@@ -102,7 +108,7 @@ func getMember(c *Ctx) (any, error) {
 	if err := c.db.QueryRow(`SELECT version FROM users WHERE id=?`, id).Scan(&version); err != nil {
 		return nil, err
 	}
-	return map[string]any{"member": m, "version": version, "sessions": sessions, "trail": trail}, nil
+	return map[string]any{"member": m, "version": version, "sessions": sessions, "trail": trail, "roles": c.tenantRoles()}, nil
 }
 
 // trailOf is the audit trail of one record, newest first, at most 100 rows.

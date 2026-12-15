@@ -118,9 +118,24 @@ Format: what, where, workaround. Nothing in the library was changed.
     the one `h1` of the page there (COMMON 2.8), so it gives `StatusPage.headingLevel 1` and its own
     title text. A `StatusPage.inShell` kind that draws the `h1` itself would remove the call.
     Confirmed in run B9: the Not found case passes (one `h1`, shell drawn, title "Not found").
-16. **The server's CSV of everything that matches cannot be offered as a link.** `Link.external` takes
+16. **(fixed in the library: `Link.serverFile`, used in S7 of run B14; the marker is gone) The server's CSV of everything that matches cannot be offered as a link.** `Link.external` takes
     absolute http(s) addresses only, and `Link.internal "/api/customers/export.csv?..."` is taken for a
     route by `AppShell.onUrlRequest`. `Link.download` carries the text inside the link, which would mean
     fetching the whole export first. Workaround (S7): the customers list offers `Table.exportCsv` (what is
     on screen); the route `GET /api/customers/export.csv` exists and is tested. Request: a link target for a
     same-origin file download (an `href` with the `download` attribute), or `Link.internal` that skips the router.
+
+## Slice S7, finished in run B14
+
+17. **`Spec.shownWhen` must come after every `Spec.with`.** Put between two `with` calls it is a type error that
+    names the whole builder; the docs say "after the `with` calls", and it means all of them.
+18. **`MaskedInput` checks the digits on the client, so the server's own message for a wrong organisation number
+    never shows.** The user sees "The check digit is wrong" at once. The browser case was changed to that text;
+    the server's rule stays as the second line of defence (a direct write still gets 422).
+19. **`SavedViews` describes the current rule from the `Rule` alone: with filters that no `FilterBar` owns, the
+    list says "no filters" even while a rule is applied.** The views still save and apply the rule. Wanted:
+    `SavedViews.view` takes the `Rule.Field`s (as `FilterBar` does) so the description reads.
+20. **A `Card.id` and a `Table.init` id of the same text are a duplicate DOM id, and nothing says so until the
+    route sweep finds it.** Name them apart (`-card`, `-table`).
+21. **The InlineEdit display button is named "Edit <label>: <text>", so a test finds it by "Edit Notes".**
+

@@ -18,7 +18,7 @@ parse path =
 
 everyRoute : List Route
 everyRoute =
-    [ Start, Students, StudentNew, StudentDetail 12, StudentEdit 12, Guardians, GuardianDetail 4, Portal, Settings, NotFound ]
+    [ Start, Students, StudentNew, StudentDetail 12, StudentEdit 12, Guardians, GuardianDetail 4, Courses, CourseNew, CourseDetail 5, CourseEdit 5, StaffList, StaffDetail 2, Rooms, Search, Portal, Settings, NotFound ]
 
 
 suite : Test
@@ -41,6 +41,14 @@ suite =
         , test "a guardian's page needs guardian.read and belongs to the Guardians entry" <|
             \_ ->
                 Expect.equal ( Just "guardian.read", Guardians ) ( Route.permission (GuardianDetail 4), Route.section (GuardianDetail 4) )
+        , test "the catalogue routes need course.read, course.write and staff.read" <|
+            \_ ->
+                Expect.equal [ Just "course.read", Just "course.write", Just "course.write", Just "staff.read", Just "staff.read" ]
+                    (List.map Route.permission [ Courses, CourseNew, CourseEdit 1, StaffList, StaffDetail 1 ])
+        , test "the course pages belong to the Courses entry, a staff page to the Staff entry" <|
+            \_ -> Expect.equal [ Courses, Courses, Courses, StaffList ] (List.map Route.section [ CourseNew, CourseDetail 2, CourseEdit 2, StaffDetail 3 ])
+        , test "a search hit is only a link when its page is built" <|
+            \_ -> Expect.equal [ True, True, True, False ] (List.map Route.exists [ "/students/3", "/staff/2", "/courses/9", "/sections/4" ])
         , test "the form routes belong to the Students entry" <|
             \_ -> Expect.equal [ Students, Students ] (List.map Route.section [ StudentNew, StudentEdit 3 ])
         ]

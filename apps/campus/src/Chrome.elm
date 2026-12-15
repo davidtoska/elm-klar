@@ -5,19 +5,24 @@ toasts and the global shortcuts. Main owns one `State`, passes the settings and 
 `Env` and acts on the route the update asks for.
 -}
 
+import Api
+import Api.Catalogue exposing (SearchGroup)
 import Copy.Chrome as Copy
 import Html
 import Klar
 import Klar.CommandPalette as CommandPalette
 import Klar.Icon as Icon
-import Klar.Locale exposing (Locale)
+import Klar.Locale as Locale exposing (Locale)
 import Klar.Overlay as Overlay
+import Klar.Remote as Remote exposing (Remote)
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Shortcut as Shortcut
 import Klar.ShortcutHelp as ShortcutHelp
 import Klar.Theme as Theme
 import Klar.Toast as Toast
+import Page.Search
 import Route exposing (Route)
+import Url.Builder
 
 
 type alias State =
@@ -25,6 +30,7 @@ type alias State =
     , help : ShortcutHelp.State
     , toasts : Toast.State Msg
     , keys : Shortcut.State
+    , hits : Remote (List SearchGroup)
     }
 
 
@@ -62,6 +68,8 @@ type Msg
     | ToastMsg Toast.Msg
     | KeysMsg Shortcut.Msg
     | Focused
+    | GotHits String (Result Api.Failure (List SearchGroup))
+    | RetryHits
 
 
 init : State
@@ -70,6 +78,7 @@ init =
     , help = ShortcutHelp.init "shortcut-help"
     , toasts = Toast.init "toasts"
     , keys = Shortcut.init
+    , hits = Remote.NotAsked
     }
 
 
@@ -97,6 +106,26 @@ places env =
             Nothing
         , if List.member "guardian.read" env.permissions then
             Just { route = Route.Guardians, title = Route.title locale Route.Guardians, icon = Icon.userCircle, keys = sequence 'g' }
+
+          else
+            Nothing
+        , if List.member "course.read" env.permissions then
+            Just { route = Route.Courses, title = Route.title locale Route.Courses, icon = Icon.book, keys = sequence 'c' }
+
+          else
+            Nothing
+        , if List.member "course.read" env.permissions then
+            Just { route = Route.Rooms, title = Route.title locale Route.Rooms, icon = Icon.building, keys = sequence 'r' }
+
+          else
+            Nothing
+        , if List.member "staff.read" env.permissions then
+            Just { route = Route.StaffList, title = Route.title locale Route.StaffList, icon = Icon.users, keys = sequence 't' }
+
+          else
+            Nothing
+        , if List.member "student.read" env.permissions then
+            Just { route = Route.Search, title = Route.title locale Route.Search, icon = Icon.search, keys = sequence 'q' }
 
           else
             Nothing
@@ -223,6 +252,36 @@ saved settings result state =
     ( { state | toasts = toasts }, Cmd.map ToastMsg cmd )
 
 
+canSearch : Env -> Bool
+canSearch env =
+    List.member "student.read" env.permissions
+
+
+searchHits : Env -> String -> Cmd Msg
+searchHits env typed =
+    Api.get (Locale.toCode (Settings.locale env.settings))
+        (Url.Builder.absolute [ "api", "search" ] [ Url.Builder.string "q" typed ])
+        Api.Catalogue.searchDecoder
+        (GotHits typed)
+
+
+{-| The hits of the server's search as palette items: the pages that exist, with the kind and the detail as the description.
+-}
+hitItems : Locale -> List SearchGroup -> List (CommandPalette.Item Msg)
+hitItems locale groups =
+    Page.Search.items groups
+        |> List.concatMap
+            (\g ->
+                List.map
+                    (\h ->
+                        CommandPalette.item h.label (Go (Route.fromPath h.path))
+                            |> CommandPalette.withDescription (Page.Search.groupName locale g.kind ++ " - " ++ h.detail)
+                            |> CommandPalette.withKeywords [ h.label ]
+                    )
+                    g.items
+            )
+
+
 {-| The answer is the route to open, when the person picked a place.
 -}
 update : Env -> Msg -> State -> ( State, Cmd Msg, Maybe Command )
@@ -233,7 +292,7 @@ update env msg state =
                 ( palette, cmd ) =
                     CommandPalette.open "" state.palette
             in
-            ( { state | palette = palette }, Cmd.map PaletteMsg cmd, Nothing )
+            ( { state | palette = palette, hits = Remote.NotAsked }, Cmd.map PaletteMsg cmd, Nothing )
 
         OpenHelp ->
             let
@@ -255,8 +314,38 @@ update env msg state =
             let
                 ( palette, cmd ) =
                     CommandPalette.update inner state.palette
+
+                typed =
+                    String.trim (CommandPalette.query palette)
+
+                searching =
+                    typed /= String.trim (CommandPalette.query state.palette) && canSearch env && String.length typed >= 2 && String.length typed <= 100
             in
-            ( { state | palette = palette }, Cmd.map PaletteMsg cmd, Nothing )
+            if searching then
+                ( { state | palette = palette, hits = Remote.Loading }
+                , Cmd.batch [ Cmd.map PaletteMsg cmd, searchHits env typed ]
+                , Nothing
+                )
+
+            else if typed /= String.trim (CommandPalette.query state.palette) then
+                ( { state | palette = palette, hits = Remote.NotAsked }, Cmd.map PaletteMsg cmd, Nothing )
+
+            else
+                ( { state | palette = palette }, Cmd.map PaletteMsg cmd, Nothing )
+
+        GotHits asked result ->
+            if asked /= String.trim (CommandPalette.query state.palette) then
+                ( state, Cmd.none, Nothing )
+
+            else
+                ( { state | hits = Remote.fromResult (Result.mapError Api.toProblem result) }, Cmd.none, Nothing )
+
+        RetryHits ->
+            let
+                typed =
+                    String.trim (CommandPalette.query state.palette)
+            in
+            ( { state | hits = Remote.Loading }, searchHits env typed, Nothing )
 
         HelpMsg inner ->
             let
@@ -324,7 +413,18 @@ overlays env state =
                 )
     in
     [ CommandPalette.view PaletteMsg
-        [ CommandPalette.sections [ navigation, general ]
+        [ CommandPalette.sections
+            (if canSearch env then
+                [ navigation
+                , general
+                , CommandPalette.remote (Route.title locale Route.Search) (Remote.map (hitItems locale) state.hits)
+                    |> CommandPalette.onRetry RetryHits
+                    |> CommandPalette.withEmptyText (Locale.pick locale { nb = "Ingen treff", en = "No results" })
+                ]
+
+             else
+                [ navigation, general ]
+            )
         , CommandPalette.placeholder (Copy.palettePlaceholder locale)
         , CommandPalette.settings env.settings
         ]

@@ -1,0 +1,106 @@
+module Agenda exposing (openerId, view)
+
+{-| The agenda: the events of the next days as lists, a heading for each day
+that has any. `Klar.TimeGrid` draws the day, the weeks and the month; a list of
+days is not a grid, so it is `Klar.ListItem` rows.
+-}
+
+import Gcal exposing (AccessRole(..))
+import Html exposing (Html)
+import Klar.Date as Date exposing (Date)
+import Klar.EmptyState as EmptyState
+import Klar.Format as Format
+import Klar.Icon as Icon
+import Klar.Layout as Layout
+import Klar.ListItem as ListItem
+import Klar.Locale as Locale
+import Klar.Text as Text
+import Occurrence exposing (Occurrence)
+
+
+{-| The DOM id of the row that opens an occurrence, so the details dialog can
+give the focus back to it when it closes.
+-}
+openerId : Occurrence -> String
+openerId occ =
+    "occurrence-" ++ String.replace " " "-" (String.replace "/" "-" occ.key)
+
+
+view : { today : Date, onOpen : Occurrence -> msg } -> Date -> Int -> List Occurrence -> Html msg
+view config from days occurrences =
+    let
+        dates =
+            List.map (\i -> Date.addDays i from) (List.range 0 (days - 1))
+
+        ofDay day =
+            let
+                start =
+                    Date.toEpochDay day * 1440
+            in
+            occurrences
+                |> List.filter (Occurrence.covers start (start + 1440))
+                |> List.sortBy (\o -> ( o.start, o.event.summary ))
+
+        heading day =
+            Format.dateLong Locale.en day
+                ++ (if day == config.today then
+                        " · Today"
+
+                    else
+                        ""
+                   )
+
+        row o =
+            ListItem.view
+                [ ListItem.icon
+                    (if o.allDay then
+                        Icon.calendar
+
+                     else
+                        Icon.clock
+                    )
+                , ListItem.secondary
+                    (String.join " · "
+                        (List.filter ((/=) "")
+                            [ o.calendar.summary
+                            , if o.calendar.accessRole == FreeBusyReader then
+                                ""
+
+                              else
+                                o.event.location
+                            ]
+                        )
+                    )
+                , ListItem.meta (Occurrence.timeRange o)
+                , ListItem.onClick (config.onOpen o)
+                , ListItem.id (openerId o)
+                ]
+                (Occurrence.title o)
+
+        sections =
+            List.filterMap
+                (\day ->
+                    case ofDay day of
+                        [] ->
+                            Nothing
+
+                        occs ->
+                            Just
+                                (Layout.stack [ Layout.gap 2 ]
+                                    [ Text.heading (heading day)
+                                    , ListItem.list [ ListItem.bordered, ListItem.ariaLabel (Format.dateLong Locale.en day) ]
+                                        (List.map row occs)
+                                    ]
+                                )
+                )
+                dates
+    in
+    if List.isEmpty sections then
+        EmptyState.view
+            [ EmptyState.icon Icon.calendar
+            , EmptyState.title "Nothing planned"
+            , EmptyState.description ("Nothing planned in the " ++ String.fromInt days ++ " days from " ++ Format.dateLong Locale.en from ++ ".")
+            ]
+
+    else
+        Layout.stack [ Layout.gap 4 ] sections

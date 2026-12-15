@@ -61,8 +61,9 @@ their own transport types until the slice that replaces them.
 | `/journal` | Journal | built (list, query in the address); S10 adds filters and saved views |
 | `/journal/:id` | Journal entry | partial: `Copy.Legacy`; S10 |
 | `/journal/new` | New journal entry | partial: form with rows, no grid; S11 |
-| `/customers` | Customers | built (list with the active and overdue filters and the query in the address, overdue and last invoice columns, on-screen CSV); partial: saved views, server CSV link (FINDINGS 16), filter bar for country and currency (the server takes both) |
-| `/customers/:id`, `/customers/new`, `/customers/:id/edit` | Customer detail and form | partial (2026-12-15, S7): the form has org number (MOD11, unique for NO), address, contact, language, credit limit and the 409 resolver; the detail page is still the S2b layout on `Copy.Legacy` (no tabs, tiles, chart or history yet) |
+| `/customers` | Customers | built (2026-12-15, S7): the active and overdue filters and the query in the address, saved views per user on the server (`SavedViews`), the server's CSV through `Link.serverFile`; planned: a filter bar for country and currency (the server takes both) |
+| `/customers/:id` | Customer | built (2026-12-15, S7): tabs as routes (`?tab=invoices`, `statement`, `history`), four tiles, a bar chart of the revenue by month, the invoices, the statement of open items for a range of dates, a timeline of documents and changes, notes edited in place (`InlineEdit`), an `Alert` over the credit limit; `Copy.Customers`, no `Copy.Legacy` |
+| `/customers/new`, `/customers/:id/edit` | Customer form | built (2026-12-15, S7): sections Company, Contact, Terms; the organisation number is a `MaskedInput` shown for Norway only (check digit on the client, unique on the server); the 409 `ConflictResolver`; `LeaveGuard` on a dirty form (wired in `Main`); `Check.roundTrip` in `tests/CustomerFormTest.elm` |
 | `/invoices` | Invoices | partial: five filters and the list in the address; S12 |
 | `/invoices/:id` | Invoice | partial: issue, payment, full credit; `Copy.Legacy`; S12 |
 | `/periods` | Periods | partial: close request, approve, reject (run B4); S21 |
@@ -86,7 +87,7 @@ Navigation shows only built screens. Addresses are real paths (`/journal/12`), p
 seed, `meta`), `Navigation`, `Api` (transport, `Failure`, `toProblem`, list URLs, idempotency keys)
 with `Api.Session`, `Api.Accounts`, `Api.Journal`, `Api.Customers`, `Api.Invoices`, `Api.Reports`
 and `Api.Json`, `Flags`, `Copy` and `Copy.Shell`, `Copy.Lists`, `Copy.Reports` (texts as
-functions, COMMON 1.13), `Copy.Legacy` (the old `Key` union, read only by the five partial pages;
+functions, COMMON 1.13), `Copy.Legacy` (the old `Key` union, read only by the four partial pages that are left (account, entry, new entry, invoice);
 S12 deletes it), `Ui`, and `Page.*` one module per screen. `Api.elm` is transport only; the pages
 import the types from `Api.<Area>`.
 
@@ -122,3 +123,36 @@ Preferences (S6, COMMON 1.14): table `preferences(user_id, json)` (migration 5);
 `{locale, mode, density}` with only the nine tokens (422 naming the field otherwise) and writes an
 audit row. The client applies them at every session start and saves them on every change on the
 settings page, to the server and to `localStorage`.
+
+## Patterns (S7: copy these files)
+
+The customers are the reference for every later list, detail page and form. Copy the file,
+rename the area, keep the shape.
+
+- **A list**: `src/Page/Customers.elm` (a `ServerList` made before sign-in, `enter` reads the address,
+  `follow` writes it back with `ListKit.written` against loops; the page's own filters are in the address
+  and in `params`), `src/Page/ListKit.elm`, `src/Copy/Lists.elm` for the shared texts. Saved views:
+  `SavedViews` next to the filters, `Rule.valuesOf` / `Rule.allOf` to go between the rule and the address,
+  the list saved whole through `GET|PUT /api/views/:list`; compare `SavedViews.revision` (a view was
+  applied) and `SavedViews.views` (store).
+- **A CSV export**: the server route `server/export.go` (`writeCSV`, the same filters and sort as the list,
+  the first cell of a row guarded against a formula) and `Link.serverFile` in the list's header
+  (`Customers.exportUrl`). Test: `TestExportCsvRowsAndGuard`, and the browser case S7 customer page.
+- **A detail page**: `src/Page/Customer.elm` and `src/Api/Customers.elm` (`Detail`, `Statement`). Tabs are
+  routes: `Tabs.State`, `?tab=` in the address, `GoTo` on a change, `sync` when only the tab changed
+  (`Pages.enter` keeps what is loaded). Tiles are `Stat`, a chart is `Chart.bar` with `categories`,
+  a table is a client `Table` with `Table.remote`, history is a `Timeline` of audit rows and documents, a value
+  edited in place is `InlineEdit` (the server replaces the whole record, so send it all: `Api.Customers.encode`).
+  Give a `Card` and the `Table` inside it different ids.
+- **A form**: `src/Page/CustomerForm.elm` (`Spec.define`, `Spec.masked` with `Spec.shownWhen`, sections with
+  `FormLayout.section`, `Ui.formFrame`, the 409 `ConflictResolver`, `Api.takeKey` for the Idempotency-Key,
+  a press on Save ignored while one is on its way), `src/Copy/Customers.elm`. The form exports `form`, `fill`
+  and `sample` so that a test can run `Check.roundTrip`.
+- **The leave guard**: `Main` holds a `LeaveGuard.Guard Source Route` (`Source` is a union of the forms),
+  `onUrlRequest = LinkClicked` asks the guard before `AppShell.follow`, the shell's address goes to
+  `LeaveGuard.onUrlChange`, `setDirty` is set from `Pages.isDirty` after a page message, "Leave" closes the
+  page (`Pages.close`) and follows the address. A form exposes `isDirty`; a new form adds a `Source` constructor.
+- **Tests**: server `server/customers_test.go` (filters, conflict, org number, figures, statement, views);
+  Elm `tests/CustomerFormTest.elm`; browser `scripts/browser.test.mjs` (S7 customers: filter in the
+  address and the duplicate on its field; C6 conflict; C7 one write; S7 customer page: tabs, notes, leave
+  guard, CSV and saved view; C3 sweeps the five customer addresses).

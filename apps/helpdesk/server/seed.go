@@ -382,6 +382,11 @@ func seedDemo(store *Store, today time.Time, cfg seedSize) error {
 		if err := seedSla(tx, now); err != nil {
 			panic(err)
 		}
+		// Plan, due times, states and day buckets come from the same functions the
+		// handlers call (slice S8).
+		if err := backfillDerived(tx, now); err != nil {
+			panic(err)
+		}
 		// A little history so the audit screen has content on first start.
 		for i := 0; i < 240; i++ {
 			actor := agentIDs[rng.IntN(len(agentIDs))]

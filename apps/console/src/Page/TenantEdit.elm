@@ -99,6 +99,7 @@ type alias Model =
     , latest : Remote Editable
     , conflict : ConflictResolver.State
     , keys : Api.Keys
+    , saved : Bool
     }
 
 
@@ -121,6 +122,7 @@ init =
     , latest = Remote.NotAsked
     , conflict = ConflictResolver.init "tenant-conflict"
     , keys = Api.initKeys "tenant-edit"
+    , saved = False
     }
 
 
@@ -280,7 +282,7 @@ update context msg model =
                             ( { model | base = Remote.settle model.base (Err (Api.toProblem failure)) }, Cmd.none, [] )
 
                     Ok e ->
-                        ( { model | base = Remote.settle model.base (Ok e), form = Form.markClean (fill locale e (Form.init form)) }, Cmd.none, [] )
+                        ( { model | saved = False, base = Remote.settle model.base (Ok e), form = Form.markClean (fill locale e (Form.init form)) }, Cmd.none, [] )
 
         Retry ->
             ( { model | base = Remote.refresh model.base }, fetch context model.id (Got model.id), [] )
@@ -293,11 +295,16 @@ update context msg model =
             ( { model | form = next }, Cmd.map FormMsg cmd, [] )
 
         Save ->
-            case Remote.toMaybe model.base of
-                Nothing ->
+            case ( model.saved, Remote.toMaybe model.base ) of
+                -- The save was answered and the page is on its way to the overview: a second press
+                -- (Enter twice, B13/B14) would send the new version with a new key and write twice.
+                ( True, _ ) ->
                     ( model, Cmd.none, [] )
 
-                Just base ->
+                ( False, Nothing ) ->
+                    ( model, Cmd.none, [] )
+
+                ( False, Just base ) ->
                     let
                         attempt =
                             Form.submit locale form model.form
@@ -362,7 +369,7 @@ update context msg model =
                         ( settled, Cmd.map FormMsg cmd, [] )
 
                 Ok saved ->
-                    ( { settled | form = Form.markClean next, base = Remote.Loaded saved }
+                    ( { settled | form = Form.markClean next, base = Remote.Loaded saved, saved = True }
                     , Cmd.map FormMsg cmd
                     , [ Notify Theme.Success (Texts.saved locale), Go (Route.href (Route.Tenant model.id)) ]
                     )

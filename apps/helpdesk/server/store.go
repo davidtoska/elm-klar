@@ -18,6 +18,7 @@ type DB interface {
 	Exec(string, ...any) (sql.Result, error)
 	Query(string, ...any) (*sql.Rows, error)
 	QueryRow(string, ...any) *sql.Row
+	Prepare(string) (*sql.Stmt, error)
 }
 
 func openStore(path string) (*Store, error) {

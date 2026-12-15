@@ -57,3 +57,14 @@ S2 notes (15 Dec):
    next to the built-in "Cancel" gives two buttons with the same name; the app says "Cancel
    tenant". A page's dialogs need a way to `AppShell.overlays`; Console adds `Pages.overlays`.
    `LeaveGuard` with `AppShell` worked as documented on the first try (C13, the guard case).
+10. S5 (B14 L8, 15 Dec). The double-submit of B13 (C7, Enter twice wrote two audit rows once under
+   load) was in the app, not the server: after a good save `Page.TenantEdit` replaced its base with the
+   answer (new version) and a second press before the page left sent the new version with a new
+   key, which is a valid second write. Fixed with a `saved` flag that ignores Save after the answer;
+   the wizard has the same guard (`submitting`, one key per create, `created`). The server was
+   already safe (immediate transactions queue; `TestSameKeyTwiceAtOnce` sends one key twice at once
+   and gets one row). Friction, no marker: `Spec.shownWhen` and `requiredWhen` must come after the
+   last `Spec.with` (the compile error names a type, not that rule). A staff session lists platform
+   permissions, so `Context.canInTenant` maps the tenant write permissions for staff to
+   `tenant.update`. The CSV link of Members still relies on the `/api/` workaround in `Main` (S4's
+   KLAR GAP); `Link.serverFile` now exists and replaces it in the next slice.

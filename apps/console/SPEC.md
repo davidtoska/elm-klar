@@ -84,11 +84,11 @@ State per screen: `built`, `partial: what is missing`, `planned`. S1 built the s
 | 3 | `/` (staff) | Dashboard | S3, S22 | partial: four count tiles, each with retry (S3); missing: MRR, overdue, requests, webhooks tiles, charts, attention list (S12-S22); a tile opens the Tenants list until S4 gives it filters |
 | 4 | `/` (member) | Organisation home | S22 | planned |
 | 5 | `/tenants` | Tenants | S2, S4 | partial: search, sort, paging, filters status, plan, country, region, tag, created, MRR in the address; CSV export link with the list query, saved views (own on the server, three shared and locked), bulk add/remove tag across pages, quick pills Trials, Suspended, Enterprise (S4, 15 Dec: "Trials ending" and "Past due" have no server filter yet, so the pills are Trials and Suspended); missing: row menu |
-| 6 | `/tenants/new` | New tenant | S5 | planned |
+| 6 | `/tenants/new` | New tenant | S5 | built (15 Dec, B14): four steps, slug check while typing, plan cards with the price in the tenant's currency (no invoice estimate until S19), one POST, a 422 returns to its step; the result page shows the owner's accept link once |
 | 7 | `/tenants/{id}` | Tenant overview | S3, S4 | built: facts, stats, the lifecycle with its actions for staff (SplitButton, ConfirmDialog with reason and typed slug), the suspended Alert, Recent activity (Timeline from the trail) (S3, S4) |
 | 8 | `/tenants/{id}/edit` | Edit tenant | S4 | partial: Form.Spec form, 422 on the fields, 409 with ConflictResolver and merge (C6), LeaveGuard (leaving asks; a lost session keeps the draft); theme Select (S4 done) |
-| 9 | `/tenants/{id}/members` | Members | S3, S5 | partial: search, sort, paging, filters status and second factor in the address (S3); missing: role filter, last-seen filter, bulk, export (S5) |
-| 10 | `/tenants/{id}/members/{uid}` | Member | S5, S7, S8 | planned (read API built in S1) |
+| 9 | `/tenants/{id}/members` | Members | S3, S5 | built except two filters (15 Dec, B14): search, sort, paging, filters status and second factor in the address; a row opens the member; bulk set role and deactivate across pages (the last Owner and yourself are skipped and reported); CSV export; missing: role filter, last-seen filter |
+| 10 | `/tenants/{id}/members/{uid}` | Member | S5, S7, S8 | partial (15 Dec, B14): facts, role Select that saves at once with an Undo toast, sessions with Revoke, trail, Deactivate / Reactivate dialogs (`lastOwner` shown in the dialog); missing: effective access (S7), View as (S8) |
 | 11 | `/tenants/{id}/invitations` | Invitations | S6 | planned |
 | 12 | `/tenants/{id}/invitations/new` | Invite members | S6 | planned |
 | 13 | `/tenants/{id}/roles` | Roles and permissions | S7 | planned |

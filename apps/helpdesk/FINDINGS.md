@@ -156,3 +156,16 @@ where, and the application workaround.
 - Two preference saves sent within a few milliseconds (Dark, then Compact) can reach the server in either order and the
   older one wins, because each `PUT /api/preferences` carries the whole object. A person cannot click that fast; C10 waits
   for the first save before the second click. Sending saves one at a time would remove the race.
+
+## Slice S8 (SLA on tickets, state machine, scheduler; run B14, 15 Dec 2026)
+
+- Library: none. `Settings` has no zone from the server yet; the session answer now carries `zone` and S9 builds
+  `Time.customZone` from it (eras newest first, as `Time.customZone` wants them).
+- Go: `time.Time.ZoneBounds` stops reporting transitions for years past the tzdata table (it answered one boundary per
+  year for 2025 on and then a zero time), so `zoneAnswer` scans hour by hour instead. The first version of the loop
+  also hung the sign-in; a loop over `ZoneBounds` needs an iteration cap.
+- Test clocks: the session expires 12 hours after the test clock, so a test that moves the clock days ahead must extend
+  the sessions (`env.at` does).
+- Existing tests changed because the plan's rules replaced theirs: `Ticket.Sla` is an object; breached means
+  `next_due_at <= now`; the phone ticket of `TestCreateTicketValidation` became a web ticket (a staff phone ticket is
+  answered at creation); `TestTicketEditFormAndCsat` names an assignee when it solves.

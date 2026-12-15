@@ -7,6 +7,8 @@ report cards and a guardian portal. See `SPEC.md` for what is built and
 
 ## Status
 
+Slice S5 client (15 Dec): the catalogue is on screen. Courses (list, detail, form with prerequisite rows and the server's cycle message on its row), staff (list, detail, edit drawer), rooms (grouped table, add and edit drawer) and the Search page, plus the palette's server section over `/api/search` (type two characters in Ctrl+K). New shortcuts `g c`, `g r`, `g t`, `g q`. Left: the 409 merge on the three new forms, a create form for staff, a leave guard on the course form.
+
 Slice S1 (server foundation) is built: clock (`--clock`), the school zone, migrations 1-2, sessions, audit, idempotency, optimistic concurrency, the 32 permissions with the record rules, the seed of people and the academic structure, and the S1 routes of plan 6.1.
 
 Slice S2 (client shell) is built in its parts A and B and the teacher's sections of part C: sign-in with demo users, the side navigation by permission, the user menu, the school zone and clock, the start page with three tiles, the students list (year, group, status, search, the query in the address), the student page (Overview, guardians, medical marker), settings (language, mode, density, kept on the server and in localStorage), the guardian's portal home, Not found and No access, in English and Norwegian. The frame has the command palette (Ctrl+K), the shortcut sheet (`?`), the shortcuts `g h` (home), `g s` (students), `g i` (settings) and toasts (`src/Chrome.elm`). The browser files `browser-office` and `browser-teaching` are made by the first slice with a case for them (S3 and S12).
@@ -80,7 +82,7 @@ in `SPEC.md` and `server/routes.go`.
 | Measure | Now |
 |---|---|
 | Screens | 8 built or partial (start, students, student, student form, guardians, guardian, portal home, settings; not found / no access) of 24 |
-| Go test functions | 54 (53 in `-short`; `TestFullSeed` runs without it) |
+| Go test functions | 66 (65 in `-short`; `TestFullSeed` runs without it; counted with `grep -c "^func Test"` on 14 Dec 15, S5 added 4) |
 | Browser cases | 14 (C1 twice, C2, C3, list reload, C8, C9, C10, C11; C5, C6, C7, C13, guardian edit) |
 | elm-test cases | 33 |
 | Lines | Go 4 800, Elm about 7931 (largest `Main.elm`, under 600) |

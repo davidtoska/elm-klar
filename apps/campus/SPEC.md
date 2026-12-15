@@ -44,7 +44,11 @@ Nygård (registrar), Ingrid Solberg and Jonas Berg (teachers), Kari Haugen and O
 | + | Settings (`/settings`), Not found, No access | built |
 | 5 | Student form (`/students/new`, `/students/:id/edit`): identity, school, contact, notes, guardian rows (pick by server search or add inline); client rules (age 11-21 on the enrolment day, exactly one primary and one billing guardian, number `S-nnnnn`); server field errors on fields and rows; 409 with `ConflictResolver`; `LeaveGuard`; Ctrl+S; `n` on the list (S3, 14 Dec) | built; the 409 merge covers the student's fields and the guardian rows (one compared field "Guardians"); the side menu asks like every link |
 | 6 | Guardians (`/guardians`, `/guardians/:id`): list with children count, detail, drawer edit | built (S4, 15 Dec): list with name, email and children count (search, sort by name or children, query in the address); detail with the children and History (audit with diffs); edit in a `Drawer` with a 409 `ConflictResolver`; a teacher reaches only the guardians of full-view students |
-| 7-26, 28-30 | Staff, Catalogue, Rooms, Sections, Roster editor, Timetable, Clash report, Registers, Register, Absence notices, Absence log, Attendance report, Gradebooks, Categories, Gradebook, Approvals, Close term, Report cards, Printed report card, Grades report, Users and roles, Audit log, School settings | planned |
+| 7 | Staff (`/staff`, `/staff/:id`): list (search, sort by name, number, department, kind), detail with the sections of this term and the homeroom groups, edit in a `Drawer` | built (S5, 15 Dec); partial: no create form for staff, no 409 merge (a 409 shows the form's failure message), no timetable tab (S9) |
+| 8 | Course catalogue (`/courses`, `/courses/new`, `/courses/:id`, `/courses/:id/edit`): list (search, sort), detail (prerequisites, sections of the term), form with prerequisite rows (course by server search, minimum mark 1-6, concurrent); a 422 such as the cycle check lands on the row | built (S5, 15 Dec); partial: no 409 merge, no leave guard on the course form |
+| 9 | Rooms (`/rooms`): client table grouped by building, drawer to add and edit | built (S5, 15 Dec); partial: no 409 merge |
+| + | Search (`/search?q=`): grouped hits by permission (a teacher gets no guardians); the palette has the same results as a server section | built (S5, 15 Dec); sections are left out of the hits until S6 builds their page |
+| 10-26, 28-30 | Sections, Roster editor, Timetable, Clash report, Registers, Register, Absence notices, Absence log, Attendance report, Gradebooks, Categories, Gradebook, Approvals, Close term, Report cards, Printed report card, Grades report, Users and roles, Audit log, School settings | planned |
 | 31-39 | Extensions: messages, follow-up, cover, admissions board and ranking, invoices, billing run, term calendar, import applicants | planned |
 
 ## Data model (migrations 1 and 2)
@@ -85,6 +89,10 @@ one transaction with an audit row and replay the stored answer for the same key.
 | GET, PUT | `/api/saved-views/{list}` (`{views}`, null before the first save; at most 50 views, 64 KiB) | signed in |
 | GET | `/api/staff` (filters kind, department, active), `/api/staff/{id}` | staff.read |
 | GET | `/api/courses` (filters department, yearLevel, kind, active), `/api/courses/{id}`, `/api/rooms` | course.read |
+| POST, PUT | `/api/staff`, `/api/staff/{id}` (S5, server only so far: unique number, `maxWeeklyLessons` 1-35, version check, 409 with `current`) | staff.write |
+| POST, PUT | `/api/courses`, `/api/courses/{id}` (S5, server only so far: unique code, `prerequisites` rows `{courseId, minMark, allowConcurrent}` replaced as a set, a cycle or a self-reference is a 422 on `prerequisites.<row>.courseId`) | course.write |
+| POST, PUT | `/api/rooms`, `/api/rooms/{id}` (S5, server only so far: unique code, capacity 1-1000, type one of the six) | course.write |
+| GET | `/api/search?q=` (S5, server only so far: two letters at least; up to 8 hits per kind in groups `{kind, items: [{id, label, detail, path}]}`: students (name, number, year, group, no contact data), guardians only for who holds guardian.write, staff, courses, sections; a guardian gets 403) | student.read |
 | GET | `/api/sections` (term defaults to the current term; filters department, yearLevel, teacher, full, gradeStatus; sort name, course, block, fill, waitlist, gradeStatus), `/api/sections/{id}` | section.read |
 | GET | `/api/terms`, `/api/groups`, `/api/departments`, `/api/periods` | section.read |
 

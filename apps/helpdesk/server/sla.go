@@ -1,102 +1,408 @@
 package main
 
 import (
+	"fmt"
 	"time"
 )
 
-// slaState derives the SLA label from the stored timestamps. Pending tickets keep
-// their clock running (documented in SPEC.md).
-func slaState(t Ticket, now time.Time) string {
+// SLA on tickets (plan section 3, "SLA rules"). Three clocks run on business minutes of the
+// plan's calendar: first response (from creation to the first public agent message), next
+// response (from each customer message to the next public agent message) and resolution
+// (from creation to solved, paused while the desk waits on the customer). applySLA is the
+// one function that derives the stored due times from a ticket's state; every handler that
+// changes status, priority, queue or messages calls it, and nothing computes at read time
+// except the remaining minutes of an answer.
+
+// noClock is the sentinel of next_due_at and at_risk_at when no clock runs: it sorts last.
+const noClock = "9999-12-31T00:00:00Z"
+
+const activeSQL = `t.status IN ('new','open','pending')`
+
+// slaEnv is the plans and calendars of one request, loaded once.
+type slaEnv struct {
+	plans []SlaPlan
+	cals  map[int]*Calendar
+}
+
+func loadSlaEnv(db DB) (*slaEnv, error) {
+	plans, err := loadSlaPlans(db)
+	if err != nil {
+		return nil, err
+	}
+	env := &slaEnv{plans: plans, cals: map[int]*Calendar{}}
+	for _, p := range plans {
+		if _, ok := env.cals[p.CalendarID]; ok {
+			continue
+		}
+		cal, err := loadCalendar(db, p.CalendarID)
+		if err != nil {
+			return nil, err
+		}
+		env.cals[p.CalendarID] = cal
+	}
+	return env, nil
+}
+
+func (e *slaEnv) planByID(id int) *SlaPlan {
+	for i := range e.plans {
+		if e.plans[i].ID == id {
+			return &e.plans[i]
+		}
+	}
+	return nil
+}
+
+// SlaInfo is the sla object on every ticket.
+type SlaInfo struct {
+	State            string `json:"state"`
+	Clock            string `json:"clock"`
+	DueAt            *int64 `json:"dueAt"`
+	RemainingMinutes int    `json:"remainingMinutes"`
+	Running          bool   `json:"running"`
+	PlanName         string `json:"planName"`
+}
+
+// slaStored is what a ticket row keeps for its clocks; it does not go to the client.
+type slaStored struct {
+	planID                                         int
+	nextDueAt, atRiskAt, nextResponseDue, pausedAt string
+	frBreached, resBreached, lastCust, lastAgent   string
+}
+
+func isPaused(status, waitingOn string) bool { return status == "pending" && waitingOn == "customer" }
+
+// slaStateOf is the display state of a ticket. It mirrors slaWhere condition by condition
+// (TestSlaWhereStates proves they agree): breached, atRisk, paused, ok while active; met or
+// missed once solved or closed.
+func slaStateOf(t *Ticket, now time.Time) string {
 	n := stamp(now)
 	if !activeStatuses[t.Status] {
-		missed := (t.FirstRespondedAt == nil || string(*t.FirstRespondedAt) > string(t.FirstResponseDueAt)) || (t.ResolvedAt != nil && string(*t.ResolvedAt) > string(t.ResolutionDueAt))
-		if missed {
+		if t.st.frBreached != "" || t.st.resBreached != "" {
 			return "missed"
 		}
 		return "met"
 	}
-	if (t.FirstRespondedAt == nil && string(t.FirstResponseDueAt) < n) || string(t.ResolutionDueAt) < n {
+	switch {
+	case t.st.nextDueAt <= n || t.st.resBreached != "":
 		return "breached"
-	}
-	soon := stamp(now.Add(time.Hour))
-	late := stamp(now.Add(2 * time.Hour))
-	if (t.FirstRespondedAt == nil && string(t.FirstResponseDueAt) < soon) || string(t.ResolutionDueAt) < late {
+	case t.st.atRiskAt <= n:
 		return "atRisk"
+	case isPaused(t.Status, t.WaitingOn):
+		return "paused"
 	}
 	return "ok"
 }
 
-func (c *Ctx) policy(priority string) (first, resolve time.Duration, err error) {
-	var a, b int
-	if err = c.db.QueryRow(`SELECT first_response_minutes,resolution_minutes FROM sla_policies WHERE priority=?`, priority).Scan(&a, &b); err != nil {
-		return
+// slaWhere is the one SQL condition per display state, over the alias t of the ticket
+// list. The list, the counts and the dashboard all use it.
+func slaWhere(state string, now time.Time) (string, []any, bool) {
+	n := stamp(now)
+	broken := `(t.next_due_at<=? OR t.resolution_breached_at<>'')`
+	switch state {
+	case "breached":
+		return `(` + activeSQL + ` AND ` + broken + `)`, []any{n}, true
+	case "atRisk":
+		return `(` + activeSQL + ` AND NOT ` + broken + ` AND t.at_risk_at<=?)`, []any{n, n}, true
+	case "paused":
+		return `(` + activeSQL + ` AND NOT ` + broken + ` AND t.at_risk_at>? AND t.status='pending' AND t.waiting_on='customer')`, []any{n, n}, true
+	case "ok":
+		return `(` + activeSQL + ` AND NOT ` + broken + ` AND t.at_risk_at>? AND NOT (t.status='pending' AND t.waiting_on='customer'))`, []any{n, n}, true
+	case "met":
+		return `(t.status IN ('solved','closed') AND t.first_response_breached_at='' AND t.resolution_breached_at='')`, nil, true
+	case "missed":
+		return `(t.status IN ('solved','closed') AND (t.first_response_breached_at<>'' OR t.resolution_breached_at<>''))`, nil, true
 	}
-	return time.Duration(a) * time.Minute, time.Duration(b) * time.Minute, nil
+	return "", nil, false
 }
 
-type Policy struct {
-	Priority             string `json:"priority"`
-	FirstResponseMinutes int    `json:"firstResponseMinutes"`
-	ResolutionMinutes    int    `json:"resolutionMinutes"`
+// fill sets awaiting and the sla object of a ticket scanned from the database.
+func (e *slaEnv) fill(t *Ticket, now time.Time) {
+	t.Awaiting = "customer"
+	if t.Status == "new" || t.st.lastCust > t.st.lastAgent {
+		t.Awaiting = "agent"
+	}
+	info := SlaInfo{State: slaStateOf(t, now), Clock: "resolution"}
+	plan := e.planByID(t.st.planID)
+	var cal *Calendar
+	if plan != nil {
+		info.PlanName = plan.Name
+		cal = e.cals[plan.CalendarID]
+	}
+	switch {
+	case !activeStatuses[t.Status]:
+		info.DueAt = dueMillis(string(t.ResolutionDueAt))
+	case isPaused(t.Status, t.WaitingOn) || t.st.nextDueAt == noClock:
+		// no clock runs: no due time
+	default:
+		info.Running = true
+		info.DueAt = dueMillis(t.st.nextDueAt)
+		switch {
+		case t.FirstRespondedAt == nil && t.st.nextDueAt == string(t.FirstResponseDueAt):
+			info.Clock = "firstResponse"
+		case t.st.nextResponseDue != "" && t.st.nextDueAt == t.st.nextResponseDue:
+			info.Clock = "nextResponse"
+		}
+		due, err := time.Parse(timeLayout, t.st.nextDueAt)
+		if err == nil {
+			switch {
+			case cal == nil && due.After(now):
+				info.RemainingMinutes = int(due.Sub(now) / time.Minute)
+			case cal == nil:
+				info.RemainingMinutes = -int(now.Sub(due) / time.Minute)
+			case due.After(now):
+				info.RemainingMinutes = cal.minutesBetween(now, due)
+			default:
+				info.RemainingMinutes = -cal.minutesBetween(due, now)
+			}
+		}
+	}
+	t.Sla = info
 }
 
-func listPolicies(c *Ctx) (any, error) {
-	rows, err := c.db.Query(`SELECT priority,first_response_minutes,resolution_minutes FROM sla_policies ORDER BY resolution_minutes DESC`)
+func dueMillis(stored string) *int64 {
+	if stored == "" || stored == noClock {
+		return nil
+	}
+	v := millis(stored)
+	return &v
+}
+
+func parseStamp(s string) time.Time {
+	t, _ := time.Parse(timeLayout, s)
+	return t
+}
+
+// slaChange says what happened to a ticket before its clocks are derived again.
+type slaChange struct {
+	move      bool // the status moves to status / waitingOn
+	status    string
+	waitingOn string
+	replan    bool // choose the plan again (a new ticket, or its queue changed)
+}
+
+// applySLA reads a ticket's state, applies a status move (pause bookkeeping, the solved
+// time, a reopen) and writes the three due times, next_due_at, at_risk_at and the breach
+// stamps of clocks that have stopped. It is the only writer of those columns.
+func applySLA(db DB, env *slaEnv, id int64, now time.Time, ch slaChange) error {
+	var created, priority, orgPlan, status, waitingOn, firstResp, resolvedAt, pausedAt string
+	var queueID, pausedMin, reopens int
+	var s slaStored
+	err := db.QueryRow(`SELECT t.created_at,t.priority,t.queue_id,o.plan,t.status,t.waiting_on,COALESCE(t.first_responded_at,''),COALESCE(t.resolved_at,''),
+	  t.last_customer_message_at,t.last_agent_message_at,t.sla_paused_at,t.sla_paused_minutes,t.sla_plan_id,t.first_response_breached_at,t.resolution_breached_at,t.reopen_count
+	  FROM tickets t JOIN customers cu ON cu.id=t.customer_id JOIN organisations o ON o.id=cu.org_id WHERE t.id=?`, id).
+		Scan(&created, &priority, &queueID, &orgPlan, &status, &waitingOn, &firstResp, &resolvedAt, &s.lastCust, &s.lastAgent, &pausedAt, &pausedMin, &s.planID, &s.frBreached, &s.resBreached, &reopens)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	defer rows.Close()
-	items := []Policy{}
-	for rows.Next() {
-		var p Policy
-		if err = rows.Scan(&p.Priority, &p.FirstResponseMinutes, &p.ResolutionMinutes); err != nil {
-			return nil, err
+	plan := env.planByID(s.planID)
+	if plan == nil || ch.replan {
+		plan = choosePlan(env.plans, orgPlan, queueID)
+	}
+	if plan == nil {
+		return fmt.Errorf("no active SLA plan for ticket %d", id)
+	}
+	cal := env.cals[plan.CalendarID]
+	tg, ok := plan.targetFor(priority)
+	if !ok {
+		return fmt.Errorf("plan %q has no target for %s", plan.Name, priority)
+	}
+	n := stamp(now)
+	statusSince, closedAt, resolvedDay := "", "", ""
+	moved := false
+	if ch.move {
+		waiting := ""
+		if ch.status == "pending" {
+			waiting = ch.waitingOn
 		}
-		items = append(items, p)
+		if ch.status != status || waiting != waitingOn {
+			moved = true
+		}
+		// Leaving the pause adds the business minutes it lasted; entering it starts it.
+		if pausedAt != "" && !isPaused(ch.status, waiting) {
+			pausedMin += cal.minutesBetween(parseStamp(pausedAt), now)
+			pausedAt = ""
+		}
+		if isPaused(ch.status, waiting) && pausedAt == "" {
+			pausedAt = n
+		}
+		wasActive, nowActive := activeStatuses[status], activeStatuses[ch.status]
+		switch {
+		case !wasActive && nowActive: // a reopen: the time spent solved counts as paused
+			if resolvedAt != "" {
+				pausedMin += cal.minutesBetween(parseStamp(resolvedAt), now)
+			}
+			resolvedAt = ""
+			reopens++
+		case wasActive && !nowActive:
+			resolvedAt = n
+		}
+		if !nowActive && resolvedAt == "" {
+			resolvedAt = n
+		}
+		if ch.status == "closed" && status != "closed" {
+			closedAt = n
+		}
+		if resolvedAt != "" {
+			resolvedDay, _, _ = deriveDays(parseStamp(resolvedAt))
+		}
+		status, waitingOn = ch.status, waiting
+		if moved {
+			statusSince = n
+		}
 	}
-	return map[string]any{"items": items}, rows.Err()
+	active := activeStatuses[status]
+	paused := isPaused(status, waitingOn)
+	createdT := parseStamp(created)
+	firstDue := cal.addMinutes(createdT, tg.FirstResponseMinutes)
+	resDue := cal.addMinutes(createdT, tg.ResolutionMinutes+pausedMin)
+	fdS, rdS := stamp(firstDue), stamp(resDue)
+
+	type clock struct{ due, risk time.Time }
+	var running []clock
+	nextResp := ""
+	if active {
+		if firstResp == "" {
+			running = append(running, clock{firstDue, cal.atRiskAt(createdT, tg.FirstResponseMinutes, 0)})
+		}
+		if firstResp != "" && !paused && s.lastCust > s.lastAgent && s.lastCust > firstResp {
+			start := parseStamp(s.lastCust)
+			nd := cal.addMinutes(start, tg.NextResponseMinutes)
+			nextResp = stamp(nd)
+			running = append(running, clock{nd, cal.atRiskAt(start, tg.NextResponseMinutes, 0)})
+		}
+		if !paused {
+			running = append(running, clock{resDue, cal.atRiskAt(createdT, tg.ResolutionMinutes, pausedMin)})
+		}
+	}
+	nextDue, atRisk := noClock, noClock
+	for i, c := range running {
+		if i == 0 || stamp(c.due) < nextDue {
+			nextDue, atRisk = stamp(c.due), stamp(c.risk)
+		}
+	}
+	// A stopped clock that stopped after its due time is stamped; a running one is stamped
+	// by the scheduler, and loses a stale stamp when its due time moved past now.
+	fr, res := s.frBreached, s.resBreached
+	switch {
+	case firstResp != "":
+		fr = ""
+		if firstResp > fdS {
+			fr = fdS
+		}
+	case !active && resolvedAt != "":
+		fr = ""
+		if resolvedAt > fdS {
+			fr = fdS
+		}
+	case fr != "" && fdS > n:
+		fr = ""
+	}
+	switch {
+	case !active && resolvedAt != "":
+		res = ""
+		if resolvedAt > rdS {
+			res = rdS
+		}
+	case active && !paused && res != "" && rdS > n:
+		res = ""
+	}
+	if ch.move {
+		if _, err = db.Exec(`UPDATE tickets SET status=?,waiting_on=?,sla_paused_at=?,sla_paused_minutes=?,reopen_count=?,resolved_at=NULLIF(?,''),resolved_day=?,
+		  closed_at=CASE WHEN ?<>'' THEN ? ELSE closed_at END,status_since=CASE WHEN ?<>'' THEN ? ELSE status_since END WHERE id=?`,
+			status, waitingOn, pausedAt, pausedMin, reopens, resolvedAt, resolvedDay, closedAt, closedAt, statusSince, statusSince, id); err != nil {
+			return err
+		}
+	}
+	_, err = db.Exec(`UPDATE tickets SET sla_plan_id=?,first_response_due=?,next_response_due=?,resolution_due=?,next_due_at=?,at_risk_at=?,
+	  first_response_breached_at=?,resolution_breached_at=? WHERE id=?`, plan.ID, fdS, nextResp, rdS, nextDue, atRisk, fr, res, id)
+	return err
 }
 
-// savePolicies replaces the four policies. Existing tickets keep the due times they
-// were given: a policy change applies to tickets created or re-prioritised afterwards.
-func savePolicies(c *Ctx) (any, error) {
-	var in struct {
-		Items []Policy `json:"items"`
+var osloZone = func() *time.Location {
+	loc, err := time.LoadLocation("Europe/Oslo")
+	if err != nil {
+		return time.UTC
 	}
-	if err := c.decode(&in); err != nil {
-		return nil, err
-	}
+	return loc
+}()
+
+// deriveDays is the Oslo calendar day, hour and weekday (Monday 1) of a moment: the
+// buckets every report and chart group by (plan section 3).
+func deriveDays(t time.Time) (day string, hour, weekday int) {
+	l := t.In(osloZone)
+	return l.Format("2006-01-02"), l.Hour(), isoWeekday(l)
+}
+
+// ---- preview ----
+
+func slaPreview(c *Ctx) (any, error) {
 	f := map[string]string{}
-	seen := map[string]bool{}
-	for _, p := range in.Items {
-		key := p.Priority
-		if !contains(allPriorities, p.Priority) || seen[key] {
-			f["items"] = c.say("Send each of low, normal, high and urgent once.", "Send hver av low, normal, high og urgent én gang.")
-			continue
-		}
-		seen[key] = true
-		if p.FirstResponseMinutes < 1 || p.FirstResponseMinutes > 43200 {
-			f[key+".firstResponseMinutes"] = c.say("Between 1 and 43 200 minutes.", "Mellom 1 og 43 200 minutter.")
-		}
-		if p.ResolutionMinutes < 1 || p.ResolutionMinutes > 129600 {
-			f[key+".resolutionMinutes"] = c.say("Between 1 and 129 600 minutes.", "Mellom 1 og 129 600 minutter.")
-		} else if p.ResolutionMinutes <= p.FirstResponseMinutes {
-			f[key+".resolutionMinutes"] = c.say("Resolution must be later than the first response.", "Løsning må komme etter første svar.")
-		}
+	var orgPlan string
+	cust, err := parseID(c.query("customer"))
+	if err != nil || c.db.QueryRow(`SELECT o.plan FROM customers cu JOIN organisations o ON o.id=cu.org_id WHERE cu.id=?`, cust).Scan(&orgPlan) != nil {
+		f["customer"] = c.say("Choose a customer.", "Velg en kunde.")
 	}
-	if len(seen) != len(allPriorities) {
-		f["items"] = c.say("Send each of low, normal, high and urgent once.", "Send hver av low, normal, high og urgent én gang.")
+	queue, err := parseID(c.query("queue"))
+	if err != nil || !exists(c.db, `SELECT COUNT(*) FROM queues WHERE id=?`, queue) {
+		f["queue"] = c.say("Choose a queue.", "Velg en kø.")
+	}
+	priority, channel := c.query("priority"), c.query("channel")
+	if !contains(allPriorities, priority) {
+		f["priority"] = c.say("Choose low, normal, high or urgent.", "Velg low, normal, high eller urgent.")
+	}
+	if channel == "" {
+		channel = "email"
+	}
+	if !contains(allChannels, channel) {
+		f["channel"] = c.say("Choose email, web, chat or phone.", "Velg email, web, chat eller phone.")
 	}
 	if len(f) > 0 {
 		return nil, invalid(f)
 	}
-	for _, p := range in.Items {
-		if _, err := c.db.Exec(`UPDATE sla_policies SET first_response_minutes=?,resolution_minutes=? WHERE priority=?`, p.FirstResponseMinutes, p.ResolutionMinutes, p.Priority); err != nil {
-			return nil, err
-		}
-	}
-	if err := c.audit("sla.update", "sla", 0, "policies replaced", ""); err != nil {
+	env, err := loadSlaEnv(c.db)
+	if err != nil {
 		return nil, err
 	}
-	return listPolicies(c)
+	plan := choosePlan(env.plans, orgPlan, int(queue))
+	if plan == nil {
+		return nil, fail(404, "notFound", "No SLA plan applies.", "Ingen SLA-avtale gjelder.")
+	}
+	tg, _ := plan.targetFor(priority)
+	cal := env.cals[plan.CalendarID]
+	met := channel == "phone" || channel == "chat"
+	out := map[string]any{
+		"planId": plan.ID, "planName": plan.Name, "calendar": cal.Name,
+		"firstResponseMinutes": tg.FirstResponseMinutes, "nextResponseMinutes": tg.NextResponseMinutes, "resolutionMinutes": tg.ResolutionMinutes,
+		"firstResponseMet": met, "firstResponseDueAt": nil,
+		"resolutionDueAt": cal.addMinutes(c.now, tg.ResolutionMinutes).UnixMilli(),
+	}
+	if !met {
+		out["firstResponseDueAt"] = cal.addMinutes(c.now, tg.FirstResponseMinutes).UnixMilli()
+	}
+	return out, nil
+}
+
+// ---- the display zone ----
+
+type zoneEra struct {
+	StartMinutes int64 `json:"startMinutes"`
+	Offset       int   `json:"offset"`
+}
+
+// zoneAnswer is the desk's display zone for the years today-2 to today+1, in the shape of
+// Time.customZone: the offset before the first change and the changes, newest first.
+func zoneAnswer(now time.Time) map[string]any {
+	t := time.Date(now.Year()-2, 1, 1, 0, 0, 0, 0, osloZone)
+	end := time.Date(now.Year()+2, 1, 1, 0, 0, 0, 0, osloZone)
+	_, off := t.Zone()
+	first, prev := off, off
+	eras := []zoneEra{}
+	// Clock changes fall on whole UTC hours, so an hourly scan finds each one exactly.
+	for ; t.Before(end); t = t.Add(time.Hour) {
+		if _, o := t.Zone(); o != prev {
+			eras = append([]zoneEra{{t.Unix() / 60, o / 60}}, eras...)
+			prev = o
+		}
+	}
+	return map[string]any{"name": osloZone.String(), "defaultOffset": first / 60, "eras": eras}
 }

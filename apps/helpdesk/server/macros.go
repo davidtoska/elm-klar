@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 )
 
 func applyMacro(c *Ctx) (any, error) {
@@ -27,16 +26,18 @@ func applyMacro(c *Ctx) (any, error) {
 		return nil, err
 	}
 	body := strings.NewReplacer("{{customer.name}}", t.Customer, "{{agent.name}}", c.user.Name, "{{ticket.id}}", strconv.FormatInt(t.ID, 10)).Replace(m.Body)
-	if err = c.addMessage(t, body, m.Internal, m.SetStatus); err != nil {
+	if err = c.addMessage(t, body, m.Internal, m.SetStatus, ""); err != nil {
 		return nil, err
 	}
 	if m.SetPriority != "" && m.SetPriority != t.Priority {
-		first, resolve, err := c.policy(m.SetPriority)
+		if _, err = c.db.Exec(`UPDATE tickets SET priority=? WHERE id=?`, m.SetPriority, id); err != nil {
+			return nil, err
+		}
+		env, err := loadSlaEnv(c.db)
 		if err != nil {
 			return nil, err
 		}
-		created, _ := time.Parse(timeLayout, string(t.CreatedAt))
-		if _, err = c.db.Exec(`UPDATE tickets SET priority=?,first_response_due=?,resolution_due=? WHERE id=?`, m.SetPriority, stamp(created.Add(first)), stamp(created.Add(resolve)), id); err != nil {
+		if err = applySLA(c.db, env, id, c.now, slaChange{}); err != nil {
 			return nil, err
 		}
 	}

@@ -75,3 +75,20 @@
   dirty mark after every guard message, and a click sends the guard a focus message (`Seen`) before the
   link request. The mark is now cleared only when the dialog gives a decision ("Leave"). The docs say the
   same ("call `setDirty` only in the branches of the messages that edit a form"); worth a lint hint.
+
+- Browser file flake (B14, app test, not the library): the main file failed C12, bulk and saved view in English
+  expectations after C9 once in two runs. Cause: a person with no stored preferences takes the browser's
+  (`startSession` falls back to the settings in localStorage, by design), and `freshSignIn` cleared localStorage while
+  the previous case's session was still alive in the page; the page's answer to its session check then wrote its
+  preferences back into the storage after the clear. Fix in `scripts/browser.test.mjs`: sign out and load the sign-in
+  page before the storage is cleared, and C9 waits until the server holds English again before it ends (a navigation
+  would cancel the save). Two whole-file runs in a row 22/22.
+
+- Palette remote section (S5): the items of a `CommandPalette.remote` section arrive after the palette's own text
+  settles; a test that presses Enter at once selects nothing. The case waits for the hit's text and presses
+  ArrowDown first (the first remote hit is not highlighted when it arrives). A highlight on the first item of a remote
+  section would match what the local sections do.
+- Form rows (S5): a new row of `Form.addRow` has no defaults, so a prerequisite row starts with an empty minimum mark
+  and the first save says "Required" on it. A way to give a new row its values (`Form.addRowWith`?) would remove the click.
+- `Form.select` with `Select.serverSearch` needs the application to run the search itself (`Form.query` before and after
+  each update, as in the student form); the same twenty lines were written again for the course rows.

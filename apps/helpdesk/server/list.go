@@ -192,13 +192,11 @@ func (c *Ctx) paged(l *listSpec, scan func(*sql.Rows) (any, error)) (*ListPage, 
 
 // ---- the ticket list's filters ----
 
-const nextDue = `CASE WHEN t.first_responded_at IS NULL THEN MIN(t.first_response_due,t.resolution_due) ELSE t.resolution_due END`
-
 var ticketSorts = map[string]string{
 	"id": "t.id", "subject": "t.subject COLLATE NOCASE", "status": "t.status",
 	"priority": "CASE t.priority WHEN 'urgent' THEN 4 WHEN 'high' THEN 3 WHEN 'normal' THEN 2 ELSE 1 END",
 	"queue":    "qu.name", "assignee": "u.name", "customer": "cu.name COLLATE NOCASE", "org": "o.name",
-	"created": "t.created_at", "updated": "t.updated_at", "due": nextDue,
+	"created": "t.created_at", "updated": "t.updated_at", "due": "t.next_due_at",
 }
 
 func (c *Ctx) ticketFilter(l *listSpec) error {
@@ -253,20 +251,20 @@ func (c *Ctx) ticketFilter(l *listSpec) error {
 		}
 		l.and("EXISTS(SELECT 1 FROM ticket_tags tt WHERE tt.ticket_id=t.id AND tt.tag_id IN ("+placeholders(len(ids))+"))", ids...)
 	}
-	now := stamp(c.now)
-	soon := stamp(c.now.Add(time.Hour))
-	late := stamp(c.now.Add(2 * time.Hour))
-	breached := `(t.status IN ('new','open','pending') AND ((t.first_responded_at IS NULL AND t.first_response_due<?) OR t.resolution_due<?))`
-	switch v := c.query("sla"); v {
-	case "":
-	case "breached":
-		l.and(breached, now, now)
-	case "atRisk":
-		l.and(`(t.status IN ('new','open','pending') AND NOT `+breached+` AND ((t.first_responded_at IS NULL AND t.first_response_due<?) OR t.resolution_due<?))`, now, now, soon, late)
-	case "ok":
-		l.and(`(t.status IN ('new','open','pending') AND NOT ((t.first_responded_at IS NULL AND t.first_response_due<?) OR t.resolution_due<?))`, soon, late)
-	default:
-		return oneInvalid("sla", c.say("SLA must be breached, atRisk or ok.", "SLA må være breached, atRisk eller ok."))
+	if v := c.query("sla"); v != "" {
+		var conds []string
+		for _, state := range csv(v) {
+			cond, args, ok := slaWhere(state, c.now)
+			if !ok {
+				return oneInvalid("sla", c.say("SLA must be breached, atRisk, paused, ok, met or missed.", "SLA må være breached, atRisk, paused, ok, met eller missed."))
+			}
+			conds = append(conds, cond)
+			l.args = append(l.args, args...)
+		}
+		if len(conds) == 0 {
+			return oneInvalid("sla", c.say("Choose an SLA state.", "Velg en SLA-tilstand."))
+		}
+		l.where = append(l.where, "("+strings.Join(conds, " OR ")+")")
 	}
 	if err = c.dateRange(l, "t.created_at"); err != nil {
 		return err

@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { api, fill, frames, problems, see, sessionCookie, signIn, startApp } from './server.mjs';
+import { api, click, fill, frames, problems, see, sessionCookie, signIn, startApp } from './server.mjs';
 
 const ASTRID = { email: 'astrid@fjordbase.example', password: 'console-admin-1' };
 
@@ -175,4 +175,96 @@ test('quick pills: Enterprise filters the list to the enterprise plan', { timeou
   await press('Enterprise');
   await page.wait(`location.search.includes('enterprise')`, 'the pill in the address');
   await page.wait(`document.querySelector('#tenants-filters').innerText.replace(/\\s+/g, ' ').includes('${total} match')`, 'the enterprise count');
+});
+
+// A Norwegian organisation number with a valid check digit (mod 11).
+function orgNumber(from) {
+  for (let n = from; n < from + 1000; n++) {
+    const s = String(n);
+    const w = [3, 2, 7, 6, 5, 4, 3, 2];
+    const sum = w.reduce((a, x, i) => a + x * Number(s[i]), 0);
+    const check = (11 - (sum % 11)) % 11;
+    if (check !== 10 && Number(s[8]) === check) return s;
+  }
+  throw new Error('no organisation number');
+}
+
+// Picks an option of a Select: open its combobox, click the option.
+async function choose(label, text) {
+  await click(page, 'combobox', label);
+  await click(page, 'option', text);
+  await frames(page);
+}
+
+// Clicks a button inside the open dialog (the page behind it has buttons of the same name).
+async function pressInDialog(text) {
+  const target = `Array.from(document.querySelectorAll('[role=dialog] button, [role=alertdialog] button, dialog button')).find(e => e.textContent.trim() === ${JSON.stringify(text)})`;
+  await page.wait(`!!${target}`, `dialog button ${text}`);
+  await page.evaluate(`${target}.click()`);
+  await frames(page);
+}
+
+test('C5 New tenant wizard: empty form, a taken slug lands on step 1, success creates the tenant and one owner invitation', { timeout: 240000 }, async () => {
+  await signedInAs(ASTRID, 'Astrid Lund');
+  await visit('/tenants/new');
+  await settled('New tenant');
+  // Empty: Next shows the summary and the field messages and stays on step 1.
+  await press('Next');
+  await page.wait(`document.querySelectorAll('[aria-invalid=true]').length >= 3`, 'field messages on the empty step');
+  assert.ok(await page.evaluate(`!!document.querySelector('#new-tenant-name, input[id$="-name"]')`), 'still on the organisation step');
+  // A slug that is taken: the check answers while typing and the message names the way out.
+  await fill(page, 'Name', 'Nordlys Duplicate AS');
+  await fill(page, 'Short name', 'nordlys');
+  await see(page, 'This short name is taken');
+  await fill(page, 'Short name', 'c5-fjellvik');
+  await page.wait(`!document.body.innerText.includes('Checking')`, 'the slug check to answer');
+  await choose('Country', 'Norway');
+  await fill(page, 'Organisation number', orgNumber(912345670));
+  await fill(page, 'Street address', 'Storgata 1');
+  await fill(page, 'Postal code', '0155');
+  await fill(page, 'City', 'Oslo');
+  await press('Next');
+  await see(page, 'Step 2 of 4');
+  await press('Starter');
+  await press('Next');
+  await see(page, 'Step 3 of 4');
+  await fill(page, 'Owner name', 'Eva Fjell');
+  await fill(page, 'Owner email', 'eva@c5-fjellvik.example');
+  await press('Next');
+  await see(page, 'Step 4 of 4');
+  await see(page, 'Plan price');
+  await press('Create tenant');
+  await see(page, 'is created');
+  const found = (await api(app.url, cookie, 'GET', '/api/tenants?q=c5-fjellvik&pageSize=5')).body;
+  assert.equal(found.total, 1, 'the tenant is in the list');
+  const made = (await api(app.url, cookie, 'GET', `/api/tenants/${found.items[0].id}`)).body;
+  assert.equal(made.counts.pendingInvitations, 1, 'one pending owner invitation');
+  assert.equal(made.currency, 'NOK');
+  const link = await page.evaluate(`document.querySelector('#new-tenant-link').value`);
+  assert.match(link, /\/invite\//);
+  assert.deepEqual(problems(page, /401|Failed to load resource|127.0.0.1:1\/blocked/), []);
+});
+
+test('Member page: a role change shows Undo and Undo restores the role; the last Owner cannot be deactivated', { timeout: 240000 }, async () => {
+  await signedInAs(ASTRID, 'Astrid Lund');
+  const nordlys = (await api(app.url, cookie, 'GET', '/api/tenants?q=nordlys&pageSize=5')).body.items.find(t => t.slug === 'nordlys');
+  const people = (await api(app.url, cookie, 'GET', `/api/tenants/${nordlys.id}/members?pageSize=100`)).body.items;
+  const emma = people.find(m => m.email === 'emma@nordlys.example');
+  const kari = people.find(m => m.email === 'kari@nordlys.example');
+  await visit(`/tenants/${nordlys.id}/members/${emma.id}`);
+  await settled('Emma Dahl');
+  await choose('Role', 'Developer');
+  await see(page, 'is now Developer');
+  let now = (await api(app.url, cookie, 'GET', `/api/tenants/${nordlys.id}/members/${emma.id}`)).body.member;
+  assert.equal(now.roleName, 'Developer', 'the API has the new role');
+  await press('Undo');
+  await see(page, 'The previous role is back');
+  now = (await api(app.url, cookie, 'GET', `/api/tenants/${nordlys.id}/members/${emma.id}`)).body.member;
+  assert.equal(now.roleId, emma.roleId, 'Undo restored the role and the API agrees');
+  await visit(`/tenants/${nordlys.id}/members/${kari.id}`);
+  await settled('Kari Nordmann');
+  await press('Deactivate');
+  await pressInDialog('Deactivate');
+  await see(page, 'last active Owner');
+  assert.equal((await api(app.url, cookie, 'GET', `/api/tenants/${nordlys.id}/members/${kari.id}`)).body.member.active, true, 'still active');
 });

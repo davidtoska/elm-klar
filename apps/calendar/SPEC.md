@@ -103,8 +103,8 @@ satisfy before a slice sets it to `built` (plan section 4 adds screen-specific l
 | # | Route | Screen | State | Slice |
 |---|---|---|---|---|
 | 1 | signed out | Sign in (six demo buttons, email and password, register) | built (legacy; rebuilt N2) | N2 |
-| 2 | `#/`, `#/day|week|workweek|month/<date>` | Calendar | built (legacy `Grid.elm`; `TimeGrid` in N1) | N1, N8a |
-| 3 | `#/agenda/<date>` | Agenda | planned (a mode of the calendar today) | N1, N8a |
+| 2 | `#/`, `#/day|week|workweek|month/<date>` | Calendar | partial: `Klar.TimeGrid` for day, work week, week and month (N1, 15 Dec 2026: click or drag on empty slots opens the editor, move and resize of a single writable timed event saves through PATCH, all-day moves in the month by keyboard, details on open with the focus back on the event, zone with its clock changes from `api/zones`); missing: dated routes, Undo, mini month counts (N8a) | N1, N8a |
+| 3 | `#/agenda/<date>` | Agenda | partial: a mode of the calendar page (`Agenda.elm`, `ListItem` rows); missing: own route, `ContextMenu` (N8a) | N1, N8a |
 | 4 | `#/events` | Events list (ServerList, saved views, CSV, bulk cancel) | planned | N8b |
 | 5 | `#/event/<cal>/<id>` | Event detail | planned | N8c |
 | 6 | `#/event/new`, `.../edit` | Event editor (Form, recurrence, guests, room) | planned (a modal today) | N9, N11a, N14a |

@@ -219,7 +219,7 @@ func (c *Ctx) sessionAnswer() (any, error) {
 	if prefs.Valid {
 		raw = json.RawMessage(prefs.String)
 	}
-	return map[string]any{"user": c.user, "permissions": c.user.permissionList(), "preferences": raw, "demo": c.s.demo}, nil
+	return map[string]any{"user": c.user, "permissions": c.user.permissionList(), "preferences": raw, "demo": c.s.demo, "zone": zoneAnswer(c.now)}, nil
 }
 
 func currentSession(c *Ctx) (any, error) { return c.sessionAnswer() }

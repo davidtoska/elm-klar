@@ -1,4 +1,4 @@
-module Pages exposing (Model, Msg, close, enter, init, overlays, update, view)
+module Pages exposing (Model, Msg, close, enter, init, isDirty, overlays, update, view)
 
 {-| Every screen of the application except the shell, the sign-in and the settings: the four
 list pages, which keep their state while the person moves around, and the one detail or form
@@ -15,6 +15,7 @@ import Page.Account
 import Page.Accounts
 import Page.Audit
 import Page.Customer
+import Page.CustomerForm
 import Page.Customers
 import Page.Dashboard
 import Page.Entry
@@ -33,6 +34,7 @@ type Page
     = NoPage
     | AccountPage Page.Account.Model
     | CustomerPage Page.Customer.Model
+    | CustomerFormPage Page.CustomerForm.Model
     | EntryPage Page.Entry.Model
     | EntryFormPage Page.EntryForm.Model
     | InvoicePage Page.Invoice.Model
@@ -57,6 +59,7 @@ type Msg
     | InvoicesMsg Page.Invoices.Msg
     | AccountMsg Page.Account.Msg
     | CustomerMsg Page.Customer.Msg
+    | CustomerFormMsg Page.CustomerForm.Msg
     | EntryMsg Page.Entry.Msg
     | EntryFormMsg Page.EntryForm.Msg
     | InvoiceMsg Page.Invoice.Msg
@@ -73,6 +76,18 @@ init =
     , invoices = Page.Invoices.init
     , page = NoPage
     }
+
+
+{-| Unsaved typing in the open form, for the application's `LeaveGuard`.
+-}
+isDirty : Model -> Bool
+isDirty model =
+    case model.page of
+        CustomerFormPage page ->
+            Page.CustomerForm.isDirty page
+
+        _ ->
+            False
 
 
 {-| Leave the open detail or form page (the route is not one the person may open).
@@ -96,7 +111,7 @@ update settings msg model =
             Page.Journal.update inner model.journal |> listed (\next -> { model | journal = next }) JournalMsg
 
         ( CustomersMsg inner, _ ) ->
-            Page.Customers.update inner model.customers |> listed (\next -> { model | customers = next }) CustomersMsg
+            Page.Customers.update settings inner model.customers |> listed (\next -> { model | customers = next }) CustomersMsg
 
         ( InvoicesMsg inner, _ ) ->
             Page.Invoices.update inner model.invoices |> listed (\next -> { model | invoices = next }) InvoicesMsg
@@ -106,6 +121,9 @@ update settings msg model =
 
         ( CustomerMsg inner, CustomerPage page ) ->
             embed CustomerPage CustomerMsg (Page.Customer.update settings inner page) model
+
+        ( CustomerFormMsg inner, CustomerFormPage page ) ->
+            embed CustomerFormPage CustomerFormMsg (Page.CustomerForm.update settings inner page) model
 
         ( EntryMsg inner, EntryPage page ) ->
             embed EntryPage EntryMsg (Page.Entry.update settings inner page) model
@@ -166,13 +184,23 @@ enter seed settings query route model =
             Page.Account.init seed Page.Account.Edit (Just id) |> open AccountPage AccountMsg
 
         Route.CustomerNew ->
-            Page.Customer.init seed Page.Customer.New Nothing |> open CustomerPage CustomerMsg
+            Page.CustomerForm.init seed Page.CustomerForm.New Nothing |> open CustomerFormPage CustomerFormMsg
 
         Route.CustomerDetail id ->
-            Page.Customer.init seed Page.Customer.Detail (Just id) |> open CustomerPage CustomerMsg
+            case model.page of
+                CustomerPage page ->
+                    if Page.Customer.isFor id page then
+                        -- the same customer at another tab: keep what is loaded
+                        ( { fresh | page = CustomerPage (Page.Customer.sync query page) }, Cmd.none, NoEffect )
+
+                    else
+                        Page.Customer.init seed id query |> open CustomerPage CustomerMsg
+
+                _ ->
+                    Page.Customer.init seed id query |> open CustomerPage CustomerMsg
 
         Route.CustomerEdit id ->
-            Page.Customer.init seed Page.Customer.Edit (Just id) |> open CustomerPage CustomerMsg
+            Page.CustomerForm.init seed Page.CustomerForm.Edit (Just id) |> open CustomerFormPage CustomerFormMsg
 
         Route.JournalDetail id ->
             Page.Entry.init seed settings id |> open EntryPage EntryMsg
@@ -199,7 +227,7 @@ enter seed settings query route model =
             Page.Journal.enter query model.journal |> listed (\next -> { fresh | journal = next }) JournalMsg
 
         Route.Customers ->
-            Page.Customers.enter query model.customers |> listed (\next -> { fresh | customers = next }) CustomersMsg
+            Page.Customers.enter seed query model.customers |> listed (\next -> { fresh | customers = next }) CustomersMsg
 
         Route.Invoices ->
             Page.Invoices.enter query model.invoices |> listed (\next -> { fresh | invoices = next }) InvoicesMsg
@@ -255,6 +283,9 @@ view context allowed userName route model =
 
         ( _, CustomerPage page ) ->
             Html.map CustomerMsg (Page.Customer.view settings allowed page)
+
+        ( _, CustomerFormPage page ) ->
+            Html.map CustomerFormMsg (Page.CustomerForm.view settings page)
 
         ( _, EntryPage page ) ->
             Html.map EntryMsg (Page.Entry.view settings allowed page)

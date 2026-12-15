@@ -55,7 +55,11 @@ the active step, the assignee and prior decisions in the write transaction.
 
 | Observation | Application response | Suggested library/documentation work |
 | --- | --- | --- |
-| The existing calendar has its own `Grid.elm`; the public Calendar reference describes a date-selection calendar, rather than a day/week employee scheduling surface. | Keep the existing app-owned time grid; deadline scheduling creates all-day events. | Consider a public scheduling grid with typed event/resource identities, keyboard movement, overlaps, selection and bounded visible ranges. The month/date picker should stay a separate concept. |
+| The existing calendar has its own `Grid.elm`; the public Calendar reference describes a date-selection calendar, rather than a day/week employee scheduling surface. | **Fixed by `Klar.TimeGrid` (N1, 15 Dec 2026):** day, work week, week and month are `TimeGrid`; `Grid.elm` and `Occurrence.layoutDay` are deleted. | Done. The gaps of N1 are the rows below. |
+| `TimeGrid.month` has no way to learn which day was clicked or to create an all-day event on a day of the month (nothing is created with the pointer in a month). The old grid's day headers and month day numbers opened that day. | The mini month beside the grid is the day chooser; the editor's "All day" creates on any date. Clicking a day header no longer opens the day. | Request: `TimeGrid.onDayOpen : (Date -> msg)` on the day headers and month days, or a `Change` with no event for a day picked in a month (Enter on a focused day). |
+| `Time.customZone` applies an era from the minute *after* its `start`; the docs of `Klar.Settings.withZone` and `TimeGrid` say "build the zone with `Time.customZone`" but not that, so a server that gives the first minute of the new offset is a minute off at each change. | `Zone.decoder` passes `start - 1`; `ZoneTest` pins it. | Doc: one line in `Settings.withZone` (and TimeGrid's zone paragraph) on the meaning of `start`, or a `Settings.zoneFromEras` helper. |
+| The grid's event buttons have ids `<grid id>-event-<key>` with the key percent-encoded, and the time in the label reads "13:00 to 14:00"; neither is in the docs, so a browser test finds events by the start of their `aria-label`. | `scripts/browser.test.mjs` J2, J3, J8 match on the label. | Doc: say the label shape (title, day, times, "read only") so tests can rely on it. |
+| Busy time of free/busy calendars is drawn as locked events titled "Busy"; `TimeGrid.background` exists now but is not used yet (the busy blocks still come as events of the legacy API). | Unchanged in N1. | None: N14 uses `background` for busy bands. |
 | ApprovalFlow takes concrete approvers, but this company authorizes a role pool: any independent manager, then any independent administrator. | Adapt each role seat to the eligible viewer until a real decision identifies its actor. The server remains authoritative. | Document role-pool adaptation, or consider named approval groups without invented person identities. This is a modeling limitation of this composition, not a verified implementation defect. |
 | Role checks and calendar ACLs are separate. A manager can assign work and still be unable to write to another person's calendar. | SQL supplies only writable calendar options; Go checks ACLs again before inserting an event. | Add a consumer example showing organization permissions composed with resource permissions. Do not embed business authorization in Klar. |
 | A deadline, a calendar event, an invitation and an approval are different domain objects. No component synchronizes them. | Keep the relation in SQL and create task link, event and audit entry in one transaction. | Add a calendar-plus-workflow recipe; keep synchronization policy at the application boundary. |
@@ -165,8 +169,8 @@ The application owns the polling schedule, visible-tab subscription, OAuth grant
 refresh, encrypted storage, pagination, cursor integrity, lease and retry policy.
 Klar remains transport neutral. `Form.Submission` and retained `Remote` data were
 sufficient for this interface; a documented recipe for background job status and
-polling would reduce consumer work. The calendar grid and recurrence expansion still
-belong to the application; a reusable scheduler/time-grid remains a library gap.
+polling would reduce consumer work. Recurrence expansion still belongs to the
+application; the time grid is `Klar.TimeGrid` since N1 (15 Dec 2026).
 
 [GOOGLE-CALENDAR.md](GOOGLE-CALENDAR.md) records the implemented contract and tests,
 the fake-provider versus real-account distinction, the private launcher and the

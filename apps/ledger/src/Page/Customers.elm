@@ -1,13 +1,8 @@
 module Page.Customers exposing (Model, Msg, enter, init, update, view)
 
 {-| The customers: a `ServerList` whose query and filters live in the address
-(`/customers?active=true&overdue=true&page=2`).
-
--- KLAR GAP: the server's CSV of everything that matches (`/api/customers/export.csv` with the
--- list's parameters) cannot be offered as a link: `Link.external` takes absolute http(s)
--- addresses only and `Link.internal` is taken for a route. The page offers the on-screen
--- export of `Table.exportCsv` instead.
-
+(`/customers?active=true&overdue=true&page=2`). The CSV link is the server's file of everything
+that matches the filters and the search.
 -}
 
 import Api
@@ -17,10 +12,17 @@ import Copy
 import Copy.Customers as Words
 import Copy.Lists as Lists
 import Html exposing (Html)
+import Json.Decode as Decode
+import Json.Encode as Encode
 import Klar.Button as Button
+import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
+import Klar.Link as Link
 import Klar.Locale exposing (Locale)
+import Klar.Remote as Remote exposing (Remote)
+import Klar.Rule as Rule
+import Klar.SavedViews as SavedViews
 import Klar.SegmentedControl as SegmentedControl
 import Klar.ServerList as ServerList
 import Klar.Settings as Settings
@@ -36,6 +38,9 @@ import Url.Builder
 type alias Model =
     { list : ServerList.State Int Api.Customers.Customer
     , filters : Filters
+    , views : SavedViews.State
+    , viewsLoad : Remote (List SavedViews.SavedView)
+    , keys : Api.Keys
     }
 
 
@@ -56,6 +61,10 @@ type Msg
     | ActiveChosen String
     | OverdueChosen Bool
     | ClearFilters
+    | ViewsMsg SavedViews.Msg
+    | GotViews (Result Api.Failure (List SavedViews.SavedView))
+    | ReloadViews
+    | ViewsStored (Result Api.Failure ())
 
 
 {-| Nothing is asked until `enter`: the page is made before sign-in.
@@ -64,15 +73,25 @@ init : Model
 init =
     { list = (ServerList.init "customers" []).state
     , filters = noFilters
+    , views = SavedViews.init "customer-views"
+    , viewsLoad = Remote.NotAsked
+    , keys = Api.initKeys ""
     }
 
 
 {-| The route was entered, or its address changed: put the filters and the list where the
 address says. A changed filter asks again even when the list's own query is the same.
 -}
-enter : String -> Model -> ( Model, Cmd Msg, Effect )
-enter query model =
+enter : String -> String -> Model -> ( Model, Cmd Msg, Effect )
+enter seed query start =
     let
+        model =
+            if start.keys.seed == "" then
+                { start | keys = Api.initKeys seed }
+
+            else
+                start
+
         wanted =
             filtersFromQuery query
 
@@ -81,20 +100,163 @@ enter query model =
 
         step =
             ServerList.fromQueryString query model.list
+
+        ( withViews, viewsCmd ) =
+            case model.viewsLoad of
+                Remote.NotAsked ->
+                    ( { synced | viewsLoad = Remote.refresh Remote.NotAsked }, loadViews )
+
+                _ ->
+                    ( synced, Cmd.none )
     in
     if wanted == model.filters && ListKit.written (params wanted) query model.list then
-        ( model, Cmd.none, NoEffect )
+        ( withViews, viewsCmd, NoEffect )
 
     else if List.isEmpty step.requests && wanted /= model.filters then
-        follow synced (ServerList.refresh model.list)
+        follow withViews (ServerList.refresh model.list) |> withCmd viewsCmd
 
     else
-        follow synced step
+        follow withViews step |> withCmd viewsCmd
 
 
-update : Msg -> Model -> ( Model, Cmd Msg, Effect )
-update msg model =
+withCmd : Cmd Msg -> ( Model, Cmd Msg, Effect ) -> ( Model, Cmd Msg, Effect )
+withCmd extra ( model, cmd, effect ) =
+    ( model, Cmd.batch [ cmd, extra ], effect )
+
+
+loadViews : Cmd Msg
+loadViews =
+    Ui.get "/api/views/customers" (Decode.field "views" (Decode.oneOf [ Decode.list SavedViews.decoder, Decode.null [] ])) GotViews
+
+
+{-| The saved views are kept on the server, per person: the whole list in one write.
+-}
+storeViews : Settings.Settings -> Model -> ( Model, Cmd Msg )
+storeViews settings model =
+    let
+        ( key, keys ) =
+            Api.takeKey model.keys
+    in
+    ( { model | keys = keys }
+    , Api.requestIn (Settings.locale settings)
+        { method = "PUT"
+        , path = "/api/views/customers"
+        , key = key
+        , body = Just (Encode.object [ ( "views", Encode.list SavedViews.encode (SavedViews.views model.views) ) ])
+        , decoder = Decode.succeed ()
+        , toMsg = ViewsStored
+        }
+    )
+
+
+{-| The filters a rule says (and none for the rest), and the rule the filters say.
+-}
+fields : Locale -> List (Rule.Field Api.Customers.Customer)
+fields locale =
+    [ Rule.choiceField "active"
+        (Words.activeFilter locale)
+        [ { value = "true", label = Words.active locale }, { value = "false", label = Words.inactive locale } ]
+        (\c ->
+            if c.active then
+                "true"
+
+            else
+                "false"
+        )
+    , Rule.choiceField "overdue" (Words.overdueAmount locale) [ { value = "true", label = Lists.overdueOnly locale } ] (\_ -> "")
+    ]
+
+
+ruleOf : Filters -> Rule.Rule
+ruleOf f =
+    Rule.allOf
+        (List.filterMap identity
+            [ if f.active == "" then
+                Nothing
+
+              else
+                Just (Rule.is "active" f.active)
+            , if f.overdue then
+                Just (Rule.is "overdue" "true")
+
+              else
+                Nothing
+            ]
+        )
+
+
+filtersOf : Locale -> Rule.Rule -> Filters
+filtersOf locale rule =
+    { active =
+        case Rule.valuesOf (fields locale) "active" rule of
+            Just [ one ] ->
+                one
+
+            _ ->
+                ""
+    , overdue = Rule.valuesOf (fields locale) "overdue" rule == Just [ "true" ]
+    }
+
+
+update : Settings.Settings -> Msg -> Model -> ( Model, Cmd Msg, Effect )
+update settings msg model =
     case msg of
+        ViewsMsg inner ->
+            let
+                ( views, cmd ) =
+                    SavedViews.update inner model.views
+
+                next =
+                    { model | views = views }
+
+                ( stored, storeCmd ) =
+                    if SavedViews.views views /= SavedViews.views model.views then
+                        storeViews settings next
+
+                    else
+                        ( next, Cmd.none )
+            in
+            if SavedViews.revision views /= SavedViews.revision model.views then
+                -- a view was applied (or "Reset"): its rule becomes the filters, in the address
+                let
+                    rule =
+                        SavedViews.active views |> Maybe.map .rule |> Maybe.withDefault Rule.emptyGroup
+
+                    ( applied, applyCmd, effect ) =
+                        toAddress { stored | filters = filtersOf (Settings.locale settings) rule }
+                in
+                ( applied, Cmd.batch [ Cmd.map ViewsMsg cmd, storeCmd, applyCmd ], effect )
+
+            else
+                ( stored, Cmd.batch [ Cmd.map ViewsMsg cmd, storeCmd ], NoEffect )
+
+        GotViews result ->
+            case result of
+                Ok views ->
+                    ( { model | viewsLoad = Remote.settle model.viewsLoad (Ok views), views = SavedViews.setViews views model.views }, Cmd.none, NoEffect )
+
+                Err failure ->
+                    if failure.status == 401 then
+                        ( model, Cmd.none, Unauthorized )
+
+                    else
+                        ( { model | viewsLoad = Remote.settle model.viewsLoad (Err (Api.toProblem failure)) }, Cmd.none, NoEffect )
+
+        ReloadViews ->
+            ( { model | viewsLoad = Remote.refresh model.viewsLoad }, loadViews, NoEffect )
+
+        ViewsStored result ->
+            case result of
+                Err failure ->
+                    if failure.status == 401 then
+                        ( model, Cmd.none, Unauthorized )
+
+                    else
+                        ( { model | keys = Api.settleKey result model.keys }, Cmd.none, NoEffect )
+
+                Ok _ ->
+                    ( { model | keys = Api.settleKey result model.keys }, Cmd.none, NoEffect )
+
         ListMsg inner ->
             follow model (ServerList.update inner model.list)
 
@@ -183,6 +345,41 @@ follow model step =
     ( { model | list = state }, cmd, effect )
 
 
+{-| The server's CSV for what the list shows: the same filters, search and sort, every page.
+-}
+exportUrl : Model -> String
+exportUrl model =
+    let
+        query =
+            ServerList.query model.list
+
+        sort =
+            case query.sort of
+                ( column, direction ) :: _ ->
+                    [ Url.Builder.string "sort" (Table.columnName column)
+                    , Url.Builder.string "dir"
+                        (if direction == Table.Descending then
+                            "desc"
+
+                         else
+                            "asc"
+                        )
+                    ]
+
+                [] ->
+                    []
+
+        search =
+            if String.isEmpty (String.trim query.search) then
+                []
+
+            else
+                [ Url.Builder.string "q" (String.trim query.search) ]
+    in
+    Url.Builder.absolute [ "api", "customers", "export.csv" ]
+        (sort ++ search ++ List.map (\( name, value ) -> Url.Builder.string name value) (params model.filters))
+
+
 columns : Settings.Settings -> Locale -> List (Table.Column Api.Customers.Customer Msg)
 columns settings locale =
     [ Table.text (Table.columnId "number") (Lists.number locale) .number [ Table.width 110, Table.cell (\c -> ListKit.link settings (Route.CustomerDetail c.id) c.number) ]
@@ -238,6 +435,24 @@ view context model =
 
                   else
                     Html.text ""
+                , SavedViews.view ViewsMsg
+                    [ SavedViews.currentRule (ruleOf f)
+                    , SavedViews.label (Words.views locale)
+                    , SavedViews.remote model.viewsLoad
+                    , SavedViews.onRetry ReloadViews
+                    , SavedViews.settings settings
+                    ]
+                    model.views
+                , Layout.spacer
+                , Button.view
+                    [ Button.secondary
+                    , Button.small
+                    , Button.icon Icon.download
+                    , Button.id "customer-export"
+                    , Button.href (Link.serverFile { url = exportUrl model, fileName = "customers.csv" })
+                    , Button.settings settings
+                    ]
+                    (Words.exportCsv locale)
                 ]
             , ServerList.viewTable ListMsg
                 [ Table.ariaLabel (Lists.customersLabel locale)
@@ -247,7 +462,6 @@ view context model =
                 , Table.searchable
                 , Table.searchPlaceholder (Lists.search locale)
                 , Table.pageSizes [ 25, 50, 100 ]
-                , Table.exportCsv "customers.csv"
                 ]
                 model.list
             ]

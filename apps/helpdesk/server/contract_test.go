@@ -153,6 +153,7 @@ var routeTests = map[string]string{
 	"PUT /api/sla":                          "TestEveryWriteIsAudited",
 	"GET /api/sla/plans":                    "TestSlaPlansRoute",
 	"GET /api/calendars":                    "TestSlaPlansRoute",
+	"GET /api/sla/preview":                  "TestSlaPreview",
 	"GET /api/views":                        "TestSettingsViewsAndSearch",
 	"POST /api/views":                       "TestEveryWriteIsAudited",
 	"DELETE /api/views/{id}":                "TestSettingsViewsAndSearch",

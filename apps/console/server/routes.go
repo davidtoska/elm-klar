@@ -41,6 +41,15 @@ func routeTable(demo bool) []route {
 		{kind: "write", method: "PUT", pattern: "/api/saved-views/{list}", scope: "signedIn", handler: putSavedViews},
 		{kind: "read", method: "GET", pattern: "/api/tenants/{tenant}/members", scope: "tenant", permission: "member.read", handler: listMembers},
 		{kind: "read", method: "GET", pattern: "/api/tenants/{tenant}/members/{id}", scope: "tenant", permission: "member.read", handler: getMember},
+		{kind: "write", method: "POST", pattern: "/api/tenants", scope: "platform", permission: "tenant.create", handler: createTenant},
+		{kind: "read", method: "GET", pattern: "/api/tenants/slug-available", scope: "platform", permission: "tenant.create", handler: slugAvailable},
+		{kind: "read", method: "GET", pattern: "/api/tenants/{tenant}/members/export.csv", scope: "tenant", permission: "member.read", handler: exportMembers},
+		{kind: "read", method: "GET", pattern: "/api/tenants/{tenant}/members/roles", scope: "tenant", permission: "member.read", handler: memberRoles},
+		{kind: "write", method: "PUT", pattern: "/api/tenants/{tenant}/members/{id}", scope: "tenant", permission: "member.update", handler: putMember},
+		{kind: "write", method: "POST", pattern: "/api/tenants/{tenant}/members/{id}/deactivate", scope: "tenant", permission: "member.deactivate", handler: deactivateMember},
+		{kind: "write", method: "POST", pattern: "/api/tenants/{tenant}/members/{id}/reactivate", scope: "tenant", permission: "member.update", handler: reactivateMember},
+		{kind: "write", method: "DELETE", pattern: "/api/tenants/{tenant}/members/{id}/sessions", scope: "tenant", permission: "session.revoke", handler: revokeMemberSessions},
+		{kind: "write", method: "POST", pattern: "/api/tenants/{tenant}/members/bulk", scope: "tenant", permission: "member.read", handler: bulkMembers},
 	}
 	if demo {
 		rows = append(rows, route{kind: "read", method: "GET", pattern: "/api/demo-users", scope: "open", handler: demoUsersList},

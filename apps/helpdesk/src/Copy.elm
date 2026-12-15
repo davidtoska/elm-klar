@@ -247,6 +247,9 @@ slaName l value =
         "breached" ->
             p l "Brutt" "Breached"
 
+        "paused" ->
+            p l "Pauset: venter på kunden" "Paused: waiting on customer"
+
         "met" ->
             p l "Overholdt" "Met"
 

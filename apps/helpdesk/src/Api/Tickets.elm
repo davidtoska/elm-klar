@@ -123,7 +123,7 @@ ticket =
         |> field "resolvedAt" maybeMoment
         |> field "version" D.int
         |> field "csat" (D.nullable D.int)
-        |> field "sla" D.string
+        |> field "sla" (D.field "state" D.string)
 
 
 message : Decoder Message

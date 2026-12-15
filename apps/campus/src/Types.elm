@@ -14,11 +14,18 @@ import Klar.AppShell as AppShell
 import Klar.LeaveGuard as LeaveGuard
 import Klar.Menu as Menu
 import Klar.Settings as Settings exposing (Settings)
+import Page.Course
+import Page.CourseForm
+import Page.Courses
 import Page.Guardian
 import Page.Guardians
 import Page.Portal
+import Page.Rooms
+import Page.Search
 import Page.Settings
 import Page.SignIn
+import Page.Staff
+import Page.StaffMember
 import Page.Start
 import Page.Student
 import Page.StudentForm
@@ -41,6 +48,13 @@ type Page
     | PortalPage Page.Portal.Model
     | GuardiansPage Page.Guardians.Model
     | GuardianPage Page.Guardian.Model
+    | CoursesPage Page.Courses.Model
+    | CoursePage Page.Course.Model
+    | CourseFormPage Page.CourseForm.Model
+    | StaffPage Page.Staff.Model
+    | StaffMemberPage Page.StaffMember.Model
+    | RoomsPage Page.Rooms.Model
+    | SearchPage Page.Search.Model
 
 
 type alias Model =
@@ -84,6 +98,13 @@ type Msg
     | PortalMsg Page.Portal.Msg
     | GuardiansMsg Page.Guardians.Msg
     | GuardianMsg Page.Guardian.Msg
+    | CoursesMsg Page.Courses.Msg
+    | CourseMsg Page.Course.Msg
+    | CourseFormMsg Page.CourseForm.Msg
+    | StaffMsg Page.Staff.Msg
+    | StaffMemberMsg Page.StaffMember.Msg
+    | RoomsMsg Page.Rooms.Msg
+    | SearchMsg Page.Search.Msg
     | SettingsMsg Page.Settings.Msg
     | Tick Time.Posix
     | GotNow Time.Posix

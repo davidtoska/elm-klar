@@ -61,19 +61,40 @@ customers, 10 500 tickets and about 25 000 messages.
 
 ## SLA rules
 
-Due times are fixed when a ticket is created and when its priority changes (created time
-plus the policy). A change to a policy applies to tickets created or re-prioritised
-afterwards. An active ticket (`new`, `open`, `pending`) is **breached** when the first
-response is overdue and unanswered, or the resolution is overdue; **at risk** when the first
-response falls due within the hour or the resolution within two hours. A solved or closed
-ticket is **met** or **missed**. The clock keeps running while a ticket is pending: pausing
-it is a later decision. A public agent reply stops the first-response clock; an internal
-note does not.
+Since slice S8 (15 Dec 2026) a ticket carries three clocks in business minutes of its plan's
+calendar (details in `sla.go`, `ticket_state.go`, `scheduler.go`). **First response**: from
+creation to the first public agent message (an internal note does not stop it); a phone or
+chat ticket made by staff has it met at creation. **Next response**: from each customer
+message after the first response to the next public agent message. **Resolution**: from
+creation to solved; while the ticket is `pending` and `waiting_on = customer` it is paused
+(business minutes of the pause are added to the due time; `waiting_on = vendor` does not
+pause); a reopen counts the time spent solved as paused. `next_due_at` is the earliest running
+due time (sentinel `9999-12-31T00:00:00Z` when none runs) and `at_risk_at` belongs to the same
+clock; both are written by `applySLA`, never at read time. Display state, one SQL condition
+each in `slaWhere` and mirrored in `slaStateOf`: **breached** (`next_due_at <= now` or a
+resolution breach stamp), **atRisk** (`at_risk_at <= now`), **paused**, **ok** for active
+tickets; **met** or **missed** (a breach stamp) once solved. Every ticket answers
+`sla: { state, clock, dueAt, remainingMinutes, running, planName }` and `awaiting`
+(`agent`/`customer`). `sort=due` orders by `next_due_at`. The plan is chosen at creation and
+when the queue changes; a priority change recomputes the due times from `created_at`.
+`GET /api/sla/preview?customer=&queue=&priority=&channel=` answers the plan and due times a
+new ticket would get. `GET /api/session` carries `zone` (name, `defaultOffset`, `eras` newest
+first as `{startMinutes, offset}`) for the years today-2 to today+1. The scheduler goroutine
+(`runScheduled`, every 60 s) stamps running clocks past their due time once and writes
+`ticket.slaAtRisk` / `ticket.slaBreached` audit rows by "System" (they move to ticket events
+in S10).
+
+State machine (`checkMove`): nothing moves back to `new`; `solved` goes to `open` or
+`closed` only; pending needs `waitingOn` (default `customer` until S9 asks) and, for
+`customer`, a public agent message on the ticket or in the same request (422 code
+`replyFirst` on `status`); solved needs an assignee (a reply that solves takes the ticket for
+its author). A customer message on `pending` or `solved` opens it (`reopen_count` counts a
+solved one); on `closed` it is refused (S32 adds follow-ups). Deviation from the plan, kept
+until S22: an agent may close a solved ticket and a lead may reopen a closed one.
 
 ### SLA arithmetic and plans (slice S7, built in `calendar.go`, `sla_plans.go`, `sla_seed.go`)
 
-Not yet used by the handlers (S8 wires it into tickets; the rules above still describe what
-tickets do today). Business-hours calendars (`calendars`, `calendar_hours`, `holidays`, zone
+Business-hours calendars (`calendars`, `calendar_hours`, `holidays`, zone
 Europe/Oslo) give `addMinutes`, `minutesBetween` and `atRiskAt`, stepping by day segment.
 Three seeded calendars: Always (24/7), Extended (Mon-Fri 07:00-20:00, Sat 10:00-15:00) and
 Oslo office (Mon-Fri 08:00-17:00); Norwegian public holidays for today-2 to today+1 on the
@@ -83,9 +104,10 @@ queue; the last matches all) with 4 priorities x 3 targets each: Enterprise 24/7
 Standard. Organisation plans are `standard`, `business`, `enterprise` (decided 15 Dec 2026:
 `free` and `team` became `standard`). At risk = target + paused minutes - max(15, target/5)
 business minutes. `GET /api/sla/plans` and `GET /api/calendars` (permission `ticket.read`).
-The old `sla_policies` table and `/api/sla` stay until S8 and S36 replace them. Migration 4 also
-adds the ticket state columns (`next_due_at`, `at_risk_at`, `waiting_on`, `created_day`, ...);
-`org_id` is filled, the rest keep defaults until S8's backfill.
+The old `sla_policies` table and `/api/sla` (the old SLA screen) stay until S36 replaces them;
+tickets no longer read them. Migration 4 adds the ticket state columns (`next_due_at`,
+`at_risk_at`, `waiting_on`, `created_day`, ...); `backfillDerived` (startup and seed) fills
+them for old rows.
 
 ## API conventions
 
