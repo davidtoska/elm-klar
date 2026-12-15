@@ -108,6 +108,7 @@ type Msg
     | SignInMsg Page.SignIn.Msg
     | SignOutClicked
     | GotSignOut (Result Api.Failure ())
+    | SavedPreferences (Result Api.Failure ())
     | AccountsMsg Page.Accounts.Msg
     | JournalMsg Page.Journal.Msg
     | CustomersMsg Page.Customers.Msg
@@ -289,7 +290,7 @@ update msg model =
                     nextKey model
             in
             ( keyed
-            , Api.request { method = "DELETE", path = "/api/session", key = key, body = Nothing, decoder = Decode.succeed (), toMsg = GotSignOut }
+            , Api.requestIn (Settings.locale model.settings) { method = "DELETE", path = "/api/session", key = key, body = Nothing, decoder = Decode.succeed (), toMsg = GotSignOut }
             )
 
         ( GotSignOut _, _ ) ->
@@ -326,7 +327,7 @@ update msg model =
             embed DashboardPage DashboardMsg (Page.Dashboard.update inner page) model
 
         ( PeriodsMsg inner, PeriodsPage page ) ->
-            embed PeriodsPage PeriodsMsg (Page.Periods.update inner page) model
+            embed PeriodsPage PeriodsMsg (Page.Periods.update model.settings inner page) model
 
         ( AuditMsg inner, AuditPage page ) ->
             embed AuditPage AuditMsg (Page.Audit.update inner page) model
@@ -335,13 +336,31 @@ update msg model =
             let
                 settings =
                     Page.Settings.update inner model.settings
+
+                ( key, keyed ) =
+                    nextKey model
             in
-            ( { model
+            ( { keyed
                 | settings = settings
                 , shell = AppShell.setPage (Navigation.entries settings (permissions model)) (Route.section model.route) model.shell
               }
-            , saveSettings (Settings.encodePreferences settings)
+            , Cmd.batch
+                [ saveSettings (Settings.encodePreferences settings)
+                , Api.requestIn (Settings.locale settings)
+                    { method = "PUT"
+                    , path = "/api/preferences"
+                    , key = key
+                    , body = Just (Settings.encodePreferences settings)
+                    , decoder = Decode.succeed ()
+                    , toMsg = SavedPreferences
+                    }
+                ]
             )
+
+        ( SavedPreferences _, _ ) ->
+            -- The preferences are already applied and kept in the browser; a failed save to the
+            -- server only means the next sign-in elsewhere starts from the browser's choice.
+            ( model, Cmd.none )
 
         _ ->
             ( model, Cmd.none )
@@ -386,10 +405,22 @@ and, in a demo, fetch the demo users for the user menu.
 signedIn : Api.Session.Session -> Model -> ( Model, Cmd Msg )
 signedIn session model =
     let
+        settings =
+            session.preferences
+                |> Maybe.andThen (Decode.decodeValue (Settings.preferencesDecoder model.settings) >> Result.toMaybe)
+                |> Maybe.withDefault model.settings
+
         ( next, cmd ) =
-            enter { model | auth = SignedIn session }
+            enter { model | auth = SignedIn session, settings = settings }
+
+        kept =
+            if session.preferences == Nothing then
+                Cmd.none
+
+            else
+                saveSettings (Settings.encodePreferences settings)
     in
-    ( next, Cmd.batch [ cmd, Demo.fetchIf session.demo GotDemoUsers ] )
+    ( next, Cmd.batch [ cmd, kept, Demo.fetchIf session.demo GotDemoUsers ] )
 
 
 {-| Back to the sign-in screen with nothing of the old session kept. The address stays, so the

@@ -49,8 +49,8 @@ func listAudit(c *Ctx) (any, error) {
 	}
 	l.like(c.str("q"), "detail", "action", "user_name")
 	c.dateFilter(l, "substr(at,1,10)")
-	if v := c.str("entity"); v != "" {
-		l.and("entity = ?", v)
+	if c.oneOf("entity", "account", "customer", "invoice", "journal", "period", "system", "user") {
+		l.and("entity = ?", c.str("entity"))
 	}
 	if v := c.str("user"); v != "" {
 		l.and("user_name = ?", v)

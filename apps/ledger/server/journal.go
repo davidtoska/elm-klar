@@ -252,10 +252,14 @@ func listJournal(c *Ctx) (any, error) {
 	}
 	l.like(c.str("q"), "e.number", "e.memo")
 	c.dateFilter(l, "e.entry_date")
-	for param, col := range map[string]string{"status": "e.status", "currency": "e.currency", "source": "e.source"} {
-		if v := c.str(param); v != "" {
-			l.and(col+" = ?", v)
-		}
+	if c.oneOf("status", "posted", "reversed") {
+		l.and("e.status = ?", c.str("status"))
+	}
+	if c.oneOf("currency", currencies...) {
+		l.and("e.currency = ?", c.str("currency"))
+	}
+	if c.oneOf("source", "manual", "payment", "credit_note", "invoice") {
+		l.and("e.source = ?", c.str("source"))
 	}
 	if a, err := strconv.ParseInt(c.str("accountId"), 10, 64); err == nil {
 		l.and("EXISTS (SELECT 1 FROM journal_lines x WHERE x.entry_id=e.id AND x.account_id=?)", a)

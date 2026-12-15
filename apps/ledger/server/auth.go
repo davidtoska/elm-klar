@@ -119,8 +119,10 @@ func (c *Ctx) startSession(tx DB, u *User) error {
 	return nil
 }
 
-func sessionBody(u *User, demo bool) map[string]any {
-	return map[string]any{"user": u, "permissions": permissionsOf(u), "demo": demo}
+// sessionBody is the answer of every session route: the user, the permissions, whether the
+// server runs with --demo, and the stored preferences (null when there are none).
+func sessionBody(db DB, u *User, demo bool) map[string]any {
+	return map[string]any{"user": u, "permissions": permissionsOf(u), "demo": demo, "preferences": preferencesOf(db, u.ID)}
 }
 
 // signIn is the one change that needs no Idempotency-Key: a retry only opens another session.
@@ -179,7 +181,7 @@ func signIn(c *Ctx) (any, error) {
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
-	return sessionBody(&u, s.demo), nil
+	return sessionBody(s.store.db, &u, s.demo), nil
 }
 
 func clearCookie(c *Ctx) {
@@ -199,7 +201,7 @@ func signOut(c *Ctx) (any, error) {
 	return map[string]any{"ok": true}, nil
 }
 
-func getSession(c *Ctx) (any, error) { return sessionBody(c.user, c.srv.demo), nil }
+func getSession(c *Ctx) (any, error) { return sessionBody(c.db, c.user, c.srv.demo), nil }
 
 // demoUserList answers GET /api/demo-users (registered with --demo only): no passwords.
 func demoUserList(c *Ctx) (any, error) {
@@ -256,7 +258,7 @@ func demoSwitch(c *Ctx) (any, error) {
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
-	return sessionBody(&next, true), nil
+	return sessionBody(c.srv.store.db, &next, true), nil
 }
 
 // health needs no session: it runs SELECT 1 and names the last migration.
@@ -269,6 +271,9 @@ func health(c *Ctx) (any, error) {
 }
 
 // currencies and VAT rates the client offers; the server validates against the same lists.
+// accountKinds are the five kinds of account, in the order of the chart.
+var accountKinds = []string{"asset", "liability", "equity", "revenue", "expense"}
+
 var currencies = []string{"NOK", "EUR", "USD", "SEK", "GBP", "DKK"}
 var vatRatesBp = []int{0, 1200, 1500, 2500}
 
@@ -283,5 +288,5 @@ func validCurrency(code string) bool {
 
 func meta(c *Ctx) (any, error) {
 	return map[string]any{"baseCurrency": "NOK", "currencies": currencies, "vatRatesBp": vatRatesBp,
-		"accountKinds": []string{"asset", "liability", "equity", "revenue", "expense"}}, nil
+		"accountKinds": accountKinds}, nil
 }

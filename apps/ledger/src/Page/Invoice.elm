@@ -185,13 +185,13 @@ load id =
     Ui.get ("/api/invoices/" ++ String.fromInt id) Api.Invoices.invoiceDecoder GotInvoice
 
 
-post : String -> Api.Keys -> String -> Encode.Value -> (Result Api.Failure Api.Invoices.Invoice -> Msg) -> ( Cmd Msg, Api.Keys )
-post path keys _ body toMsg =
+post : Settings -> String -> Api.Keys -> String -> Encode.Value -> (Result Api.Failure Api.Invoices.Invoice -> Msg) -> ( Cmd Msg, Api.Keys )
+post settings path keys _ body toMsg =
     let
         ( key, next ) =
             Api.takeKey keys
     in
-    ( Api.request { method = "POST", path = path, key = key, body = Just body, decoder = Api.Invoices.invoiceDecoder, toMsg = toMsg }
+    ( Api.requestIn (Settings.locale settings) { method = "POST", path = path, key = key, body = Just body, decoder = Api.Invoices.invoiceDecoder, toMsg = toMsg }
     , next
     )
 
@@ -251,7 +251,7 @@ update settings msg model =
             else
                 let
                     ( cmd, keys ) =
-                        post (base ++ "/issue") model.keys "issue" (Encode.object []) Issued
+                        post settings (base ++ "/issue") model.keys "issue" (Encode.object []) Issued
                 in
                 ( { model | issuing = True, issueFailure = Nothing, keys = keys }, cmd, NoEffect )
 
@@ -298,7 +298,7 @@ update settings msg model =
                     Api.takeKey model.keys
 
                 send r =
-                    Api.request
+                    Api.requestIn (Settings.locale settings)
                         { method = "POST"
                         , path = base ++ "/payments"
                         , key = key
@@ -366,7 +366,7 @@ update settings msg model =
                     Api.takeKey model.keys
 
                 send r =
-                    Api.request
+                    Api.requestIn (Settings.locale settings)
                         { method = "POST"
                         , path = base ++ "/credit-note"
                         , key = key

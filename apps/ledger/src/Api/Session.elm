@@ -11,8 +11,11 @@ type alias User =
     { id : Int, email : String, name : String, role : String }
 
 
+{-| `preferences` is the object `Settings.encodePreferences` wrote, as the server keeps it
+for this user (COMMON 1.14); `Nothing` when the person has saved none yet.
+-}
 type alias Session =
-    { user : User, permissions : List String, demo : Bool }
+    { user : User, permissions : List String, demo : Bool, preferences : Maybe Decode.Value }
 
 
 userDecoder : Decoder User
@@ -26,7 +29,8 @@ userDecoder =
 
 sessionDecoder : Decoder Session
 sessionDecoder =
-    Decode.map3 Session
+    Decode.map4 Session
         (Decode.field "user" userDecoder)
         (Decode.field "permissions" (Decode.list Decode.string))
         (Decode.oneOf [ Decode.field "demo" Decode.bool, Decode.succeed False ])
+        (Decode.oneOf [ Decode.field "preferences" (Decode.nullable Decode.value), Decode.succeed Nothing ])

@@ -21,6 +21,7 @@ var routeTable = []route{
 	{kind: kindWrite, method: "DELETE", pattern: "/api/session", permission: permAny, handler: signOut},
 	{kind: kindRead, method: "GET", pattern: "/api/demo-users", permission: permNone, demoOnly: true, handler: demoUserList},
 	{kind: kindQuery, method: "POST", pattern: "/api/demo-session", permission: permAny, demoOnly: true, handler: demoSwitch},
+	{kind: kindWrite, method: "PUT", pattern: "/api/preferences", permission: permAny, handler: putPreferences},
 	{kind: kindRead, method: "GET", pattern: "/api/meta", permission: permAny, handler: meta},
 
 	{kind: kindRead, method: "GET", pattern: "/api/accounts", permission: "ledger.read", handler: listAccounts},

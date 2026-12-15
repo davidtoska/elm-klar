@@ -23,7 +23,9 @@ Client layout: `src/Main.elm` (session, shell, which page is open), `src/Route.e
 `Klar.Form.Spec` form: client rules first, then the server's 422 messages put on the fields they name,
 a 409 shows the server's version in a `ConflictResolver`, and a write that got no answer is retried
 with the same Idempotency-Key. Preferences (language, mode) are stored with
-`Settings.encodePreferences` in `localStorage` (`ledger-preferences`).
+`Settings.encodePreferences` in `localStorage` (`ledger-preferences`) and per user on the server
+(`PUT /api/preferences`, returned by `GET /api/session`), so a new sign-in in another browser starts
+in the person's language.
 
 ## Run
 
@@ -37,13 +39,22 @@ node scripts/run.mjs --port 0   # a free port; the address is printed on startup
 
 Flags of the server (`go run ./server`): `--port` (default 8801, 0 picks one), `--host`
 (loopback only), `--db` (default `data/ledger.sqlite`, never reset by startup), `--public`
-(the compiled client), `--demo` (seed the demo company when the database has no users).
+(the compiled client), `--demo` (seed the demo company when the database has no users), and:
+
+- `--seed-size empty|small|full` (default `full`): how much `--demo` seeds. `empty` holds the
+  users, the chart and the periods and no documents (for the empty states); `small` is a
+  twenty-fifth of `full` (the tests use it); `full` is the volume
+  under "Demo data".
+- `--clock 2026-12-13T09:00:00+01:00`: the server's clock starts at this RFC 3339 time and runs on
+  from there; the seed's "today" is its day in Oslo. Refused without `--demo`. The browser tests
+  pass a fixed clock so no case depends on the day it runs.
+- `--simulate` and `--simulate-interval` are parsed and do nothing yet (S23).
 
 ## Test
 
 ```sh
 npm test               # go test ./server (temporary databases; the full seed test takes a few seconds)
-npm run test:browser   # the browser cases (C1, C3, C4); needs Chrome or Edge, builds the server into a temp directory
+npm run test:browser   # the browser cases (C1, C1 for all eight active demo users, Switch demo user, C3, C4, Not found, C9/C10 language survives a reload and a new sign-in); needs Chrome or Edge, builds the server into a temp directory
 npm run verify         # build + go test + browser cases
 ```
 
@@ -78,7 +89,10 @@ matched. Delete `data/ledger.sqlite*` to start over.
 ## API shape
 
 JSON under `/api`. Lists answer `{items, total, page, pageSize}` and accept `page`,
-`pageSize` (at most 200), `sort`, `dir`, `q` and per-list filters (see `server/*.go`).
+`pageSize` (at most 200), `sort`, `dir`, `q` and per-list filters (see `server/*.go`). An unknown
+sort key, direction, page, date or filter value (`/api/invoices?status=void`) is a 422 that names
+the parameter, never an empty list. Messages are English or Norwegian by `Accept-Language`
+(`nb`, `no`, `nn`); the client sends the language of its settings with every change.
 Every POST, PUT and DELETE (except sign-in) needs `Content-Type: application/json` and an
 `Idempotency-Key`; a repeat with the same key and body returns the stored answer and writes
 nothing. Every change writes an `audit_log` row in the same transaction.

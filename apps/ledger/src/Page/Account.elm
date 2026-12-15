@@ -339,7 +339,7 @@ update settings msg model =
                     model.base |> Maybe.map .revision |> Maybe.withDefault 0
 
                 send r =
-                    Api.request
+                    Api.requestIn (Settings.locale settings)
                         { method =
                             if model.mode == New then
                                 "POST"

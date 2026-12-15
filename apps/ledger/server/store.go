@@ -22,6 +22,54 @@ type DB interface {
 	QueryRow(string, ...any) *sql.Row
 }
 
+// stmtTx is a transaction that prepares each statement text once and reuses it: the seed
+// runs the same few INSERTs tens of thousands of times. It implements DB. The statements
+// belong to the transaction and close with it.
+type stmtTx struct {
+	tx    *sql.Tx
+	cache map[string]*sql.Stmt
+}
+
+func newStmtTx(tx *sql.Tx) *stmtTx { return &stmtTx{tx: tx, cache: map[string]*sql.Stmt{}} }
+
+func (s *stmtTx) stmt(query string) (*sql.Stmt, error) {
+	if st, ok := s.cache[query]; ok {
+		return st, nil
+	}
+	st, err := s.tx.Prepare(query)
+	if err != nil {
+		return nil, err
+	}
+	s.cache[query] = st
+	return st, nil
+}
+
+func (s *stmtTx) Exec(query string, args ...any) (sql.Result, error) {
+	st, err := s.stmt(query)
+	if err != nil {
+		return nil, err
+	}
+	return st.Exec(args...)
+}
+
+func (s *stmtTx) Query(query string, args ...any) (*sql.Rows, error) {
+	st, err := s.stmt(query)
+	if err != nil {
+		return nil, err
+	}
+	return st.Query(args...)
+}
+
+// QueryRow falls back to the plain transaction when the text does not prepare, so the
+// error arrives from Scan as it would without the cache.
+func (s *stmtTx) QueryRow(query string, args ...any) *sql.Row {
+	st, err := s.stmt(query)
+	if err != nil {
+		return s.tx.QueryRow(query, args...)
+	}
+	return st.QueryRow(args...)
+}
+
 func openStore(path string) (*Store, error) {
 	if path != ":memory:" {
 		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
@@ -164,6 +212,11 @@ CREATE TABLE idempotency(
   PRIMARY KEY(user_id, key));
 ALTER TABLE audit_log ADD COLUMN summary TEXT NOT NULL DEFAULT '';
 ALTER TABLE audit_log ADD COLUMN idempotency_key TEXT;
+`},
+	{5, "preferences per user", `
+CREATE TABLE preferences(
+  user_id INTEGER PRIMARY KEY REFERENCES users(id),
+  json TEXT NOT NULL);
 `},
 }
 

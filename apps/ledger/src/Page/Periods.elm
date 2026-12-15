@@ -104,8 +104,8 @@ actionPath action =
             "reject-close"
 
 
-update : Msg -> Model -> ( Model, Cmd Msg, Effect )
-update msg model =
+update : Settings -> Msg -> Model -> ( Model, Cmd Msg, Effect )
+update settings msg model =
     case msg of
         NoOp ->
             ( model, Cmd.none, NoEffect )
@@ -175,7 +175,7 @@ update msg model =
                                     Encode.object [ ( "reason", Encode.string model.text ) ]
                     in
                     ( { model | dialog = ConfirmDialog.setBusy model.dialog, keys = keys, fieldError = Nothing }
-                    , Api.request
+                    , Api.requestIn (Settings.locale settings)
                         { method = "POST"
                         , path = "/api/periods/" ++ String.fromInt period.id ++ "/" ++ actionPath action
                         , key = key

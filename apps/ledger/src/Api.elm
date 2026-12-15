@@ -7,6 +7,7 @@ module Api exposing
     , listUrl
     , listUrlWith
     , request
+    , requestIn
     , settleKey
     , submissionError
     , takeKey
@@ -24,6 +25,7 @@ import Http
 import Json.Decode as Decode exposing (Decoder)
 import Json.Encode as Encode
 import Klar.Form.Submission as Submission
+import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote
 import Klar.ServerList as ServerList
 import Klar.Table as Table
@@ -173,6 +175,8 @@ listUrlWith path filters r =
 
 
 {-| One request. A change (anything but GET) carries the Idempotency-Key the caller made.
+It goes without `Accept-Language`, so the server answers in the browser's language; a
+change the person makes goes through `requestIn`.
 -}
 request :
     { method : String
@@ -183,15 +187,50 @@ request :
     , toMsg : Result Failure a -> msg
     }
     -> Cmd msg
-request config =
+request =
+    transport []
+
+
+{-| The same in the language of the settings: `Accept-Language` is the locale's code, so a
+422 or 409 the server writes (COMMON 1.13) comes back in the language the screen shows.
+-}
+requestIn :
+    Locale
+    ->
+        { method : String
+        , path : String
+        , key : String
+        , body : Maybe Encode.Value
+        , decoder : Decoder a
+        , toMsg : Result Failure a -> msg
+        }
+    -> Cmd msg
+requestIn locale =
+    transport [ Http.header "Accept-Language" (Locale.toCode locale) ]
+
+
+transport :
+    List Http.Header
+    ->
+        { method : String
+        , path : String
+        , key : String
+        , body : Maybe Encode.Value
+        , decoder : Decoder a
+        , toMsg : Result Failure a -> msg
+        }
+    -> Cmd msg
+transport language config =
     Http.request
         { method = config.method
         , headers =
-            if config.method == "GET" then
-                []
+            language
+                ++ (if config.method == "GET" then
+                        []
 
-            else
-                [ Http.header "Idempotency-Key" config.key ]
+                    else
+                        [ Http.header "Idempotency-Key" config.key ]
+                   )
         , url = config.path
         , body = config.body |> Maybe.map Http.jsonBody |> Maybe.withDefault Http.emptyBody
         , expect = Http.expectStringResponse config.toMsg (resolve config.decoder)

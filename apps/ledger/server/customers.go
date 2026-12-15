@@ -47,14 +47,11 @@ func listCustomers(c *Ctx) (any, error) {
 	if v := c.str("country"); v != "" {
 		l.and("c.country = ?", v)
 	}
-	if v := c.str("currency"); v != "" {
-		l.and("c.currency = ?", v)
+	if c.oneOf("currency", currencies...) {
+		l.and("c.currency = ?", c.str("currency"))
 	}
-	switch c.str("active") {
-	case "true":
-		l.and("c.active = 1")
-	case "false":
-		l.and("c.active = 0")
+	if c.oneOf("active", "true", "false") {
+		l.and("c.active = ?", boolInt(c.str("active") == "true"))
 	}
 	return c.paged(l, func(r *sql.Rows) (any, error) { return scanCustomer(r) })
 }

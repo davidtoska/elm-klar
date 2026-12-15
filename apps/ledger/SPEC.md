@@ -98,4 +98,16 @@ validation errors are 422 with a message per field name (`lines.1.debit` for a l
 Sessions (`GET/POST/DELETE /api/session`, token stored as SHA-256, 12 hours, throttle of five wrong
 passwords a minute), `GET /api/health`, `GET /api/demo-users` and `POST /api/demo-session` (the last
 two only with `--demo`), the route table and the four wrappers are as COMMON 1.5-1.7 (S4).
-Idempotency is as in `server/wrappers.go`; S5 brings the lists and messages in line with 1.8-1.13.
+Idempotency is as in `server/wrappers.go` (per user, with a body hash). Lists (S5, COMMON 1.12):
+an unknown `sort`, `dir`, `page`, `pageSize`, `from`, `to` or enum filter value (status, kind,
+source, currency, entity, and the true/false filters) is a 422 naming the parameter. Messages
+(COMMON 1.13): every message has a Norwegian text (`server/messages.go`; a Go test parses the
+sources to hold it), chosen by `Accept-Language`; the client sends `Accept-Language` from
+`Settings.locale` on every change (`Api.requestIn`), while reads go with the browser's own header.
+Server flags: `--seed-size empty|small|full` and `--clock <RFC 3339>` (only with `--demo`), as in
+the README; the seed runs on `stmtTx`, which prepares each statement text once.
+Preferences (S6, COMMON 1.14): table `preferences(user_id, json)` (migration 5); `GET /api/session`
+(and sign-in, demo switch) returns `preferences` (null until saved); `PUT /api/preferences` takes
+`{locale, mode, density}` with only the nine tokens (422 naming the field otherwise) and writes an
+audit row. The client applies them at every session start and saves them on every change on the
+settings page, to the server and to `localStorage`.

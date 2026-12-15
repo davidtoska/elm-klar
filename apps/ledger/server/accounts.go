@@ -46,20 +46,14 @@ func listAccounts(c *Ctx) (any, error) {
 		defaultSort: "code", defaultDir: "asc",
 	}
 	l.like(c.str("q"), "a.code", "a.name")
-	if k := c.str("kind"); k != "" {
-		l.and("a.kind = ?", k)
+	if c.oneOf("kind", accountKinds...) {
+		l.and("a.kind = ?", c.str("kind"))
 	}
-	switch c.str("active") {
-	case "true":
-		l.and("a.active = 1")
-	case "false":
-		l.and("a.active = 0")
+	if c.oneOf("active", "true", "false") {
+		l.and("a.active = ?", boolInt(c.str("active") == "true"))
 	}
-	switch c.str("postable") {
-	case "true":
-		l.and("a.postable = 1")
-	case "false":
-		l.and("a.postable = 0")
+	if c.oneOf("postable", "true", "false") {
+		l.and("a.postable = ?", boolInt(c.str("postable") == "true"))
 	}
 	return c.paged(l, func(r *sql.Rows) (any, error) { return scanAccount(r) })
 }

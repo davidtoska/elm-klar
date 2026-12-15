@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -137,6 +138,63 @@ func TestUnknownSortIs422(t *testing.T) {
 	}
 	if r := h.get("auditor", "/api/journal?sort=date&dir=desc"); r.status != 200 {
 		t.Fatalf("a known sort: %d %v", r.status, r.body)
+	}
+}
+
+// An enum filter takes only its known values (COMMON 1.12): anything else is a 422 that
+// names the parameter, not an empty list.
+func TestUnknownFilterValueIs422(t *testing.T) {
+	h := newHarness(t, 25)
+	for path, field := range map[string]string{
+		"/api/journal?status=lost": "status", "/api/journal?source=magic": "source", "/api/journal?currency=XXX": "currency",
+		"/api/invoices?status=void": "status", "/api/invoices?kind=quote": "kind", "/api/invoices?overdue=maybe": "overdue",
+		"/api/accounts?kind=cash": "kind", "/api/accounts?active=yes": "active", "/api/accounts?postable=1": "postable",
+		"/api/customers?currency=nok": "currency", "/api/customers?active=no": "active",
+		"/api/periods?status=locked": "status", "/api/audit?entity=bank": "entity",
+	} {
+		r := h.get("controller", path)
+		if r.status != 422 || r.str("code") != "validation" || r.field(field) == "" {
+			t.Fatalf("%s: %d %v", path, r.status, r.body)
+		}
+	}
+	for _, path := range []string{"/api/journal?status=posted&source=manual&currency=NOK", "/api/invoices?status=issued&kind=invoice&overdue=true",
+		"/api/accounts?kind=asset&active=true&postable=false", "/api/customers?currency=EUR&active=true", "/api/periods?status=open", "/api/audit?entity=journal"} {
+		if r := h.get("controller", path); r.status != 200 {
+			t.Fatalf("a known value %s: %d %v", path, r.status, r.body)
+		}
+	}
+}
+
+// stmtTx prepares a statement text once, answers like the transaction, and its writes
+// commit with it.
+func TestStmtTxReusesStatements(t *testing.T) {
+	h := newHarness(t, 25)
+	tx, err := h.store.db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := newStmtTx(tx)
+	for i := 0; i < 3; i++ {
+		if _, err := s.Exec(`INSERT INTO counters(name,value) VALUES(?,?)`, fmt.Sprintf("stmt-test-%d", i), i); err != nil {
+			_ = tx.Rollback()
+			t.Fatal(err)
+		}
+	}
+	var n int
+	if err := s.QueryRow(`SELECT COUNT(*) FROM counters WHERE name LIKE ?`, "stmt-test-%").Scan(&n); err != nil || n != 3 {
+		t.Fatalf("count %d %v", n, err)
+	}
+	if len(s.cache) != 2 {
+		t.Fatalf("%d statements prepared, want 2", len(s.cache))
+	}
+	if err := s.QueryRow(`SELECT nope FROM nowhere`).Scan(&n); err == nil {
+		t.Fatal("a bad statement gave no error")
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.count(`SELECT COUNT(*) FROM counters WHERE name LIKE 'stmt-test-%'`); got != 3 {
+		t.Fatalf("after commit %d", got)
 	}
 }
 

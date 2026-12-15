@@ -26,11 +26,12 @@ func listBank(c *Ctx) (any, error) {
 	}
 	l.like(c.str("q"), "b.description", "b.reference")
 	c.dateFilter(l, "b.txn_date")
-	switch c.str("reconciled") {
-	case "true":
-		l.and("b.payment_id IS NOT NULL")
-	case "false":
-		l.and("b.payment_id IS NULL")
+	if c.oneOf("reconciled", "true", "false") {
+		if c.str("reconciled") == "true" {
+			l.and("b.payment_id IS NOT NULL")
+		} else {
+			l.and("b.payment_id IS NULL")
+		}
 	}
 	return c.paged(l, func(r *sql.Rows) (any, error) {
 		var b BankRow

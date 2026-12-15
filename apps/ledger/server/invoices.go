@@ -67,15 +67,19 @@ func listInvoices(c *Ctx) (any, error) {
 	}
 	l.like(c.str("q"), "i.number", "c.name", "i.note")
 	c.dateFilter(l, "i.issue_date")
-	for param, col := range map[string]string{"status": "i.status", "kind": "i.kind", "currency": "i.currency"} {
-		if v := c.str(param); v != "" {
-			l.and(col+" = ?", v)
-		}
+	if c.oneOf("status", "draft", "issued", "paid", "credited") {
+		l.and("i.status = ?", c.str("status"))
+	}
+	if c.oneOf("kind", "invoice", "credit_note") {
+		l.and("i.kind = ?", c.str("kind"))
+	}
+	if c.oneOf("currency", currencies...) {
+		l.and("i.currency = ?", c.str("currency"))
 	}
 	if id, err := strconv.ParseInt(c.str("customerId"), 10, 64); err == nil {
 		l.and("i.customer_id = ?", id)
 	}
-	if c.str("overdue") == "true" {
+	if c.oneOf("overdue", "true", "false") && c.str("overdue") == "true" {
 		l.and("i.kind='invoice' AND i.status='issued' AND i.due_date < ?", c.today)
 	}
 	return c.paged(l, func(r *sql.Rows) (any, error) { return scanInvoiceRow(r, c.today) })

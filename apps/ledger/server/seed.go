@@ -143,7 +143,7 @@ func seedDemo(store *Store, today time.Time, size seedSize) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err := seedAll(tx, today, size); err != nil {
+	if err := seedAll(newStmtTx(tx), today, size); err != nil {
 		return err
 	}
 	return tx.Commit()

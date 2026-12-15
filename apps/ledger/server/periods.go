@@ -35,8 +35,8 @@ func scanPeriod(r interface{ Scan(...any) error }) (*Period, error) {
 func listPeriods(c *Ctx) (any, error) {
 	l := &listSpec{columns: periodColumns, from: periodFrom,
 		sorts: map[string]string{"label": "p.label", "status": "p.status"}, defaultSort: "label", defaultDir: "desc"}
-	if v := c.str("status"); v != "" {
-		l.and("p.status = ?", v)
+	if c.oneOf("status", "open", "closing", "closed") {
+		l.and("p.status = ?", c.str("status"))
 	}
 	if v := c.str("year"); len(v) == 4 {
 		l.and("substr(p.label,1,4) = ?", v)

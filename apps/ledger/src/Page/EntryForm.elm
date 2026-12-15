@@ -202,7 +202,7 @@ update settings msg model =
                     Api.takeKey model.keys
 
                 send r =
-                    Api.request
+                    Api.requestIn (Settings.locale settings)
                         { method = "POST"
                         , path = "/api/journal"
                         , key = key
