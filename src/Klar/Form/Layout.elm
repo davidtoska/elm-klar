@@ -380,9 +380,9 @@ stacked =
 
 
 {-| The settings of the application (`Klar.Settings`): the language of the texts
-that `errorSummary`, `status`, `unsavedChanges` and `unsavedFlag` draw ("The form
-has 2 errors", "Saving ...", "Try again", "Unsaved changes" ...). English by
-default.
+that `view`, `errorSummary`, `status`, `unsavedChanges` and `unsavedFlag` draw
+("Submit", "The form has 2 errors", "Saving ...", "Try again", "Unsaved changes"
+...). English by default.
 -}
 settings : Settings -> Attribute msg
 settings given =
@@ -469,7 +469,7 @@ sticky =
 
 {-| The `form` element around the sections, the error summary and the button row.
 It has `novalidate`, so the browser shows none of its own validation bubbles.
-Reads `id`, `ariaLabel`, `onSubmit`, `stacked` and `saving`.
+Reads `id`, `ariaLabel`, `onSubmit`, `stacked`, `saving` and `settings`.
 
     FormLayout.view [ FormLayout.id "order-form", FormLayout.onSubmit Submit ]
         [ FormLayout.section "Customer" "Who the invoice is for." [ customerFields ]
@@ -478,7 +478,9 @@ Reads `id`, `ariaLabel`, `onSubmit`, `stacked` and `saving`.
 
 With an `onSubmit`, the form also holds an invisible submit button, so that Enter
 in a field submits it even when the real buttons are outside the form, as in the
-footer of a dialog.
+footer of a dialog. It is out of the tab order and hidden from screen readers,
+and it still has a name ("Submit", in the language of `settings`), so an
+accessibility check that does not skip hidden elements finds no unnamed button.
 
 -}
 view : List (Attribute msg) -> List (Html msg) -> Html msg
@@ -517,7 +519,10 @@ view attributes children =
             -- Pressing Enter in a field only submits a form with several
             -- fields when the form has a submit button. The real buttons are
             -- often outside the form (a dialog footer), so there is an
-            -- invisible one that keeps Enter working.
+            -- invisible one that keeps Enter working. It is not
+            -- `display: none` (a browser need not submit on Enter through a
+            -- button that is not rendered), and it has a name so that checks that do not skip
+            -- `aria-hidden` find no unnamed button.
             Just _ ->
                 children
                     ++ [ Html.button
@@ -525,6 +530,7 @@ view attributes children =
                             , Internal.cls [ "klar-sr-only" ]
                             , Attr.tabindex -1
                             , Attr.attribute "aria-hidden" "true"
+                            , Attr.attribute "aria-label" (Locale.pick (Settings.locale config.settings) { en = "Submit", nb = "Send inn" })
                             ]
                             []
                        ]

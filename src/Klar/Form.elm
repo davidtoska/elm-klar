@@ -185,6 +185,64 @@ it from the ticket and the values it was given. Pass only the ticket and the
 result on to `Form.finish`. Do not call `toValues` after `finish`: the fields may
 have changed since the request was sent.
 
+**Edit an existing record.** There is no `init` from values: start from `init`,
+put each value in with `set` (a number as `Just` the number, a choice as `Just`
+the id; a choice whose options come from a server search with `setOption`, the saved values of a `choices` field with `setOptions`, the
+rows of a group with `fillRows`), and end with `markClean`, so the loaded record
+is the baseline and `isDirty` is `False`. Keep the record's id in your model next
+to the form state (the form holds only its fields). Save with `submit` and
+`finish` as above: a successful `finish` makes the saved values the new baseline.
+`revert` brings back the loaded record. When the record arrives again while the
+user edits (a refresh), load it only if `isDirty` is `False`, so the user's
+changes are not thrown away.
+
+    type alias Product =
+        { id : Int, name : String, price : Float, note : Maybe String }
+
+    type alias Fields =
+        { name : Form.Field String
+        , price : Form.Field (Maybe Float)
+        , note : Form.Field String
+        }
+
+    type alias Values =
+        { name : String, price : Float, note : Maybe String }
+
+    form : Form.Form () Fields Values
+    form =
+        Spec.define "product" Fields Values
+            |> Spec.with (Spec.text "Name" |> Spec.required)
+            |> Spec.with (Spec.number "Price" |> Spec.required |> Spec.range 0 100000)
+            |> Spec.with (Spec.text "Note")
+            |> Spec.build
+
+    fields : Fields
+    fields =
+        Form.fields form
+
+    -- the record from the server becomes the values and the baseline
+    load : Product -> Form.State ()
+    load product =
+        Form.init form
+            |> Form.set fields.name product.name
+            |> Form.set fields.price (Just product.price)
+            |> Form.set fields.note (Maybe.withDefault "" product.note)
+            |> Form.markClean
+
+    -- a refresh of the record while the form is open
+    reload : Product -> Form.State () -> Form.State ()
+    reload product state =
+        if Form.isDirty state then
+            state
+
+        else
+            load product
+
+    -- "Discard changes"
+    discard : Form.State () -> Form.State ()
+    discard state =
+        Form.revert form state
+
 **Bind carries only the language.** `Form.bind` takes a `Locale`, not `Settings`,
 so a date control inside a form does not know today or the time zone. Give each
 `datePicker`, `dateRangePicker`, `dateTimePicker` and `timePicker` the picker's
