@@ -163,6 +163,9 @@ type routeStop struct {
 	WindowFromMin    int    `json:"windowFromMin"`
 	WindowToMin      int    `json:"windowToMin"`
 	WeightG          int    `json:"weightG"`
+	Parcels          int    `json:"parcels"`
+	RecipientName    string `json:"recipientName"`
+	RecipientPhone   string `json:"recipientPhone"`
 	XM               int    `json:"xM"`
 	YM               int    `json:"yM"`
 }
@@ -197,7 +200,7 @@ func (c *Ctx) routeDetailOf(id int64) (any, error) {
 		return nil, notFound()
 	}
 	rows, err := c.db.Query(`SELECT s.id,s.order_id,o.number,o.customer_name,a.street,a.city,s.attempt,s.seq,s.status,s.leg_m,s.leg_drive_min,
-		s.planned_arrival_at,s.planned_departure_at,s.eta_at,s.arrived_at,s.completed_at,s.on_time,s.late_min,o.window_from_min,o.window_to_min,o.weight_g,a.x_m,a.y_m
+		s.planned_arrival_at,s.planned_departure_at,s.eta_at,s.arrived_at,s.completed_at,s.on_time,s.late_min,o.window_from_min,o.window_to_min,o.weight_g,o.parcels,o.recipient_name,o.recipient_phone,a.x_m,a.y_m
 		FROM stops s JOIN orders o ON o.id=s.order_id JOIN addresses a ON a.id=o.address_id WHERE s.route_id=? ORDER BY s.seq`, id)
 	if err != nil {
 		return nil, err
@@ -210,7 +213,7 @@ func (c *Ctx) routeDetailOf(id int64) (any, error) {
 		var arrived, completed sql.NullString
 		var onTime sql.NullInt64
 		if err := rows.Scan(&st.ID, &st.OrderID, &st.OrderNumber, &st.Customer, &st.Street, &st.City, &st.Attempt, &st.Seq, &st.Status, &st.LegM, &st.LegDriveMin,
-			&planned, &dep, &eta, &arrived, &completed, &onTime, &st.LateMin, &st.WindowFromMin, &st.WindowToMin, &st.WeightG, &st.XM, &st.YM); err != nil {
+			&planned, &dep, &eta, &arrived, &completed, &onTime, &st.LateMin, &st.WindowFromMin, &st.WindowToMin, &st.WeightG, &st.Parcels, &st.RecipientName, &st.RecipientPhone, &st.XM, &st.YM); err != nil {
 			return nil, err
 		}
 		st.PlannedArrivalAt, st.PlannedDepartAt, st.EtaAt = millis(planned), millis(dep), millis(eta)

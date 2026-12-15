@@ -1,0 +1,158 @@
+module RoutePages exposing (Env, Model, Msg, enter, init, overlays, print, reload, update, view)
+
+{-| The route screens as Main sees them (plan screens 12 and 13 and the run sheet): the routes
+list and the route page, with the state they keep. Main holds one `Model`, hands it an `Env` and
+takes back what a list asks of it (`Lists.Out`): the query to remember, an address to write, or a
+failure that ends the session.
+-}
+
+import Api.Routes as Routes
+import Context exposing (Context)
+import Html exposing (Html)
+import Kinds
+import Klar.Overlay as Overlay
+import Klar.Remote as Remote
+import Lists
+import Page.NotFound as PageNotFound
+import Page.Print.RunSheet as RunSheet
+import Page.Route as PageRoute
+import Page.Routes as PageRoutes
+import Route exposing (Route)
+import Time
+
+
+type alias Model =
+    { list : Lists.Page Routes.Row
+    , page : Maybe PageRoute.Model
+    , visits : Int
+    }
+
+
+type Msg
+    = ListMsg (Lists.Msg Routes.Row)
+    | PageMsg PageRoute.Msg
+
+
+{-| What the screens need from Main: the zone and clock, a seed for idempotency keys and where the
+list's address stands.
+-}
+type alias Env =
+    { zone : Time.Zone, now : Time.Posix, seed : String, place : Lists.Place }
+
+
+init : Model
+init =
+    { list = Lists.init (Kinds.routes Time.utc (Time.millisToPosix 0)), page = Nothing, visits = 0 }
+
+
+{-| The message of the page's own Refresh button, for the address now shown.
+-}
+reload : Route -> Msg
+reload route =
+    case route of
+        Route.Routes ->
+            ListMsg Lists.Refresh
+
+        _ ->
+            PageMsg PageRoute.reload
+
+
+unchanged : Env -> Lists.Out
+unchanged env =
+    { query = env.place.query, address = Nothing, expired = Nothing }
+
+
+{-| The address was opened: the list takes its query from it, a route page starts afresh.
+-}
+enter : Env -> Route -> Model -> ( Model, Cmd Msg, Lists.Out )
+enter env route model =
+    case route of
+        Route.Routes ->
+            let
+                ( list, cmd, out ) =
+                    Lists.enter (Kinds.routes env.zone env.now) env.place model.list
+            in
+            ( { model | list = list }, Cmd.map ListMsg cmd, out )
+
+        Route.RouteShow id ->
+            open env id model
+
+        Route.RunSheet id ->
+            open env id model
+
+        _ ->
+            ( model, Cmd.none, unchanged env )
+
+
+open : Env -> Int -> Model -> ( Model, Cmd Msg, Lists.Out )
+open env id model =
+    let
+        ( page, cmd ) =
+            PageRoute.init (env.seed ++ "-" ++ String.fromInt model.visits) id
+    in
+    ( { model | page = Just page, visits = model.visits + 1 }, Cmd.map PageMsg cmd, unchanged env )
+
+
+update : Env -> Context -> Msg -> Model -> ( Model, Cmd Msg, Lists.Out )
+update env ctx msg model =
+    case msg of
+        ListMsg inner ->
+            let
+                ( list, cmd, out ) =
+                    Lists.update (Kinds.routes env.zone env.now) env.place inner model.list
+            in
+            ( { model | list = list }, Cmd.map ListMsg cmd, out )
+
+        PageMsg inner ->
+            case model.page of
+                Just page ->
+                    let
+                        ( next, cmd ) =
+                            PageRoute.update ctx inner page
+
+                        out =
+                            unchanged env
+                    in
+                    ( { model | page = Just next }, Cmd.map PageMsg cmd, { out | expired = PageRoute.failure inner } )
+
+                Nothing ->
+                    ( model, Cmd.none, unchanged env )
+
+
+view : Context -> List String -> Route -> Model -> Html Msg
+view ctx permissions route model =
+    case ( route, model.page ) of
+        ( Route.Routes, _ ) ->
+            PageRoutes.view
+                { context = ctx
+                , page = model.list
+                , toMsg = ListMsg
+                , canExport = List.member "export.csv" permissions
+                }
+
+        ( Route.RouteShow _, Just page ) ->
+            PageRoute.view ctx permissions page |> Html.map PageMsg
+
+        _ ->
+            PageNotFound.view ctx
+
+
+overlays : Context -> Route -> Model -> List (Overlay.Overlay Msg)
+overlays ctx route model =
+    case ( route, model.page ) of
+        ( Route.RouteShow _, Just page ) ->
+            List.map (Overlay.map PageMsg) (PageRoute.overlays ctx page)
+
+        _ ->
+            []
+
+
+{-| The run sheet document: no shell. Main gives it the print and retry messages.
+-}
+print : Context -> { onPrint : msg, onRetry : msg } -> Model -> Html msg
+print ctx config model =
+    RunSheet.view ctx
+        { detail = Maybe.map PageRoute.loaded model.page |> Maybe.withDefault Remote.Loading
+        , onPrint = config.onPrint
+        , onRetry = config.onRetry
+        }

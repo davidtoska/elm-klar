@@ -142,3 +142,13 @@ where, workaround. Slice 1 and 2 only; extend as the app grows.
 - The browser's `requestSubmit` twice plus two clicks on Save in one task create one order (C7): Elm handles the first message before the second event, and `Save` ignores a press while the submission is in flight; the Idempotency-Key is the second guard.
 - A pharmacy gets the delivery code switch on at once (customer segment from `/api/customers/search`), and a cash on delivery above zero switches it on too; both stay free to change. The server never takes a code.
 - `Select.option` labels of the addresses of a customer come from `/api/addresses?kind=site&customer=`; the address of the customer's latest order is added when it is a recipient address (so a webshop customer's last recipient is preselected).
+
+## F10 (B17)
+
+- The plan's `-- KLAR GAP: no connected point series` is gone: `Chart.pointSeries ... |> Chart.joined` draws the route through its stops, so the schematic's path is one joined series of the depot, the stops in sequence and the depot again (capped at 300 points by `Schematic.points`), not interpolated dots.
+- KLAR GAP: a `StateMachine` event button has no id of its own, so `ConfirmDialog.open` gets the machine's id (`route-states`) and focus returns to the diagram, not to the button that was pressed. An `Machine.eventId` or an opener that is "the button last pressed" would do.
+- `StateMachine` draws a button as "Start loading → Loading" (its label and the target state); the browser case matches the start of the name. With `notAllowed` unused, a move the person may not make is left out of the machine (`RouteState.machine` filters by permission) instead of drawn with a reason; a read-only person sees the diagram and no button.
+- `ConfirmDialog.setFailed` shows the server's own message inside the dialog and keeps it open for another try or Cancel; no friction. The dialog's title is passed to `view`, so it follows the move being asked about.
+- A route's state is also called "Loading": C3's check "no `Loading` text left on the page" (a spinner) cannot tell the state from the spinner, so the sweep asks the routes pages for no `aria-busy` element instead.
+- `Alert.view` without `Alert.polite` has `role=alert`, which the C3 sweep reads as an error state; the rule violations of a route are information, so they are `polite`.
+- `Table.footer` takes `List row -> String` and `Table.footerSum` sums an `int` column: the stops table's footers (count, weight, parcels) need no work beyond the attributes.

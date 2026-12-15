@@ -29,6 +29,7 @@ func (s *Server) registerTable() {
 	s.write("POST /api/orders/{id}/reattempt", "order.write", s.orderReattempt)
 	s.read("GET /api/pod-files/{id}/file", "pod.read", s.podFile)
 	s.read("GET /api/routes", "route.read", s.routeList)
+	s.read("GET /api/routes/export.csv", "export.csv", s.routeExport)
 	s.read("GET /api/routes/{id}", "route.read", s.routeDetail)
 	s.write("POST /api/routes", "route.plan", s.routeCreate)
 	s.write("PUT /api/routes/{id}", "route.plan", s.routeUpdate)

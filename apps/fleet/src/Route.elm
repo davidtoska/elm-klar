@@ -3,14 +3,15 @@ module Route exposing (Route(..), fromUrl, key, target, title, toPath)
 {-| The addresses of Fleet. Paths, not fragments: the Go server answers every
 non-API path with the application page.
 
-After slice F9 the screens are sign-in, dashboard, orders, an order, the order form (new, edit,
-duplicate), vehicles and settings, and the print page of an order's delivery note; the route,
-board, exception, audit and driver addresses return with the slices that own those screens
-(F10, F23, F25 and later).
+After slice F10 the screens are sign-in, dashboard, orders, an order, the order form (new, edit,
+duplicate), routes, a route, vehicles and settings, and the print pages of an order's delivery note
+and a route's run sheet; the board, exception, audit and driver addresses return with the slices
+that own those screens (F23, F25 and later).
 
 -}
 
 import Copy
+import Copy.Routes as Words
 import Klar.Locale exposing (Locale)
 import Url exposing (Url)
 import Url.Parser as Parser exposing ((</>), Parser)
@@ -42,6 +43,15 @@ title locale route =
         DeliveryNote _ ->
             Copy.orders locale
 
+        Routes ->
+            Words.routes locale
+
+        RouteShow _ ->
+            Words.routes locale
+
+        RunSheet _ ->
+            Words.routes locale
+
         Vehicles ->
             Copy.vehicles locale
 
@@ -60,6 +70,9 @@ type Route
     | OrderEdit Int
     | OrderDuplicate Int
     | DeliveryNote Int
+    | Routes
+    | RouteShow Int
+    | RunSheet Int
     | Vehicles
     | Settings
     | NotFound
@@ -87,6 +100,9 @@ parser =
         , Parser.map OrderDuplicate (Parser.s "orders" </> Parser.int </> Parser.s "duplicate")
         , Parser.map OrderShow (Parser.s "orders" </> Parser.int)
         , Parser.map DeliveryNote (Parser.s "print" </> Parser.s "delivery-note" </> Parser.int)
+        , Parser.map Routes (Parser.s "routes")
+        , Parser.map RouteShow (Parser.s "routes" </> Parser.int)
+        , Parser.map RunSheet (Parser.s "print" </> Parser.s "run-sheet" </> Parser.int)
         , Parser.map Vehicles (Parser.s "vehicles")
         , Parser.map Settings (Parser.s "settings")
         ]
@@ -115,6 +131,15 @@ toPath route =
 
         DeliveryNote id ->
             "/print/delivery-note/" ++ String.fromInt id
+
+        Routes ->
+            "/routes"
+
+        RouteShow id ->
+            "/routes/" ++ String.fromInt id
+
+        RunSheet id ->
+            "/print/run-sheet/" ++ String.fromInt id
 
         Vehicles ->
             "/vehicles"
@@ -151,6 +176,15 @@ key route =
 
         DeliveryNote _ ->
             "orders"
+
+        Routes ->
+            "routes"
+
+        RouteShow _ ->
+            "routes"
+
+        RunSheet _ ->
+            "routes"
 
         Vehicles ->
             "vehicles"

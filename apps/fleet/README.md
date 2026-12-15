@@ -6,7 +6,7 @@ delivery exceptions and on-time performance. Elm client (public Klar modules onl
 Go `net/http` server, SQLite (`modernc.org/sqlite`). All data is synthetic.
 [SPEC.md](SPEC.md) describes the target; [FINDINGS.md](FINDINGS.md) lists Klar friction.
 
-Status: slice F9 (the order form: new, edit, duplicate; `POST /api/orders`, `PUT /api/orders/{id}`, 15 Dec 2026) on top of slice F8 (order page with tabs, actions, new attempt pickers, delivery note and the orders row menu, 15 Dec 2026) on top of F7 (route writes) and F5 (client foundation and the browser file, 15 Dec 2026) on top of F3 (domain schema and core seed, 14 Dec 2026) on top of F2 (sessions, preferences, languages, flags, clock) on top of F1 (server frame) of
+Status: slice F10 (routes list `/routes`, route page `/routes/:id` with the state machine and its confirm dialog, the schematic, the run sheet `/print/run-sheet/:id`, `GET /api/routes/export.csv`; the route detail's stops now carry recipient name, phone and parcels; 16 Dec 2026) on top of slice F9 (the order form: new, edit, duplicate; `POST /api/orders`, `PUT /api/orders/{id}`, 15 Dec 2026) on top of slice F8 (order page with tabs, actions, new attempt pickers, delivery note and the orders row menu, 15 Dec 2026) on top of F7 (route writes) and F5 (client foundation and the browser file, 15 Dec 2026) on top of F3 (domain schema and core seed, 14 Dec 2026) on top of F2 (sessions, preferences, languages, flags, clock) on top of F1 (server frame) of
 the plan `.autobuild/apps/fleet.md`. The server has the request frame of COMMON 1.6-1.12 (flat
 error body, the four route wrappers from one table, 27 named permissions over six roles,
 idempotency per user with a body hash, one audit writer, one list builder) and, from F2: users
@@ -44,11 +44,10 @@ instructions may change, the route is recomputed and a new hard violation on a p
 `orderLocked` after that; 409 `conflict` carries `current`; `codeRequired` switched on draws a code, off clears it,
 unchanged keeps it). The top bar has a language button; leaving a form with unsaved changes asks first.
 
-Screens now built: sign-in, dashboard (stat tiles), orders list, order page, order form, delivery note, vehicles list and
-settings. The order detail and form, route detail and board, vehicle detail and form,
-drivers, exceptions queue, audit log and the command palette were taken out of the tree
-in F1; they return in F8-F10, F23, F25 and the slices after them (plan section 0). The
-orders and vehicles lists have no row links until then.
+Screens now built: sign-in, dashboard (stat tiles), orders list, order page, order form, delivery note, routes list, route
+page, run sheet, vehicles list and settings. The route board, vehicle detail and form, drivers, exceptions queue, audit
+log and the command palette were taken out of the tree in F1; they return in F11-F17, F23, F25 and the slices after them
+(plan section 0). The vehicles list has no row links until then.
 
 ## Run
 
@@ -192,6 +191,7 @@ the stored answer (`Idempotent-Replay: true`), the same key with another request
   answer carries `Content-Language`. Codes are never translated.
 - `GET /api/orders` (sorts `number, customer, dueOn, status, id`; filters `status, priority, service` as lists, `depot, customer, import` as ids, `planned, cooled, code` as yes/no, `from, to, window=all, q`; `q` of the form `NF-1042` is a number prefix) and `GET /api/orders/{id}` (`order.read`; a driver sees only own orders)
 - Route writes (F7, 15 Dec 2026; all `route.plan` with a key and the route's `version`, 409 `conflict` with `current` when stale; a dispatcher of another depot gets 403 with the depot message): `POST /api/routes` (`depotId, plannedOn, driverId?, vehicleId?, departsAt?`, 201, code `OSL-261214-03`), `PUT /api/routes/{id}` (driver, vehicle, departure, note; draft and published only), `DELETE /api/routes/{id}` (empty draft), `PUT /api/routes/{id}/stops` (`{version, orderIds}`, the whole sequence), `POST .../stops/insert` (`{version, orderId, position?}`; without a position the order goes last until F12) and `.../stops/remove`, `GET .../preview?orders=&driver=&vehicle=` (nothing written), `POST /api/routes/{id}/status` (`{to, version}`; `route.dispatch`, or `route.execute` for `out` and `completed`, a driver only on the own route; refusals 409 `notFeasible`, `baysFull`, `shiftNotConfirmed`, `stopsOpen`, `wrongState`, `orderLocked`), `GET /api/plan/{date}?depot=` (routes with violations and minutes, unplanned orders, drivers and vehicles with the reason when not free). Every write recomputes the route with `computeSchedule` and refuses hard violations beyond draft. `openException` (`exceptions.go`) and `recordMessage` (`recipient.go`) are called by the writes; nothing is sent to anyone.
+- `GET /api/routes` (sorts `code, day, status, stops, km, id`; filters `status` as a list, `depot, driver, vehicle` as ids, `violations` as yes/no, `from, to, window=all`, `q` of the form `OSL-26...` is a code prefix and is not windowed; cut to the last 90 days by planned day otherwise, with `windowDays` and `windowFrom`), `GET /api/routes/export.csv` (`export.csv`, the same query, the whole answer) and `GET /api/routes/{id}` (`route.read`, a driver only the own route; the route, its `stops` with recipient name, phone and parcels, the `plan` with times, violations, schematic `points` and `extentKm`, and the `trail`)
 - `GET /api/vehicles` (`vehicle.read`)
 - `GET /api/dashboard`, `GET /api/search?q=` (`report.read`)
 - `GET /api/audit` (`audit.read`: admin and manager)
@@ -206,14 +206,14 @@ their final shape, `user_depots`, `preferences`, `saved_views`, `notifications`,
 `planning_rules`), 4 `auth` (F2: `users` with `password`, `active`, `version`; `sessions` by
 `token_hash`, so every session ends once), 5 `domain` (F3: the domain tables of plan section 3). Migrations are never edited once committed.
 
-## Against the bar (COMMON 2.2), after F9
+## Against the bar (COMMON 2.2), after F10
 
 | Measure | Now |
 | --- | --- |
-| Screens built | 7 and the delivery note print page (target 24) |
-| Go test functions | 106 (`server/*_test.go`; harness in `harness_test.go`) |
-| Browser cases | 12 in `scripts/browser.test.mjs`: C1, C1b (switch demo user), C2 (on an order address), C3, C4, C5 (create), C6 (conflict), C7 (one write), C12, C13a, F8 (order page, new attempt with pickers, row menu), F9 (language switch with a draft, postal code on its field, edit and duplicate, leave guard, another depot is refused) (small seed, fixed clock) |
-| elm-test cases | 22 (`tests/RouteTest.elm`, `ApiTest.elm`, `ClockTest.elm`, `OrderFormTest.elm`) |
+| Screens built | 9 and the two print pages, delivery note and run sheet (target 24) |
+| Go test functions | 108 (`server/*_test.go`; harness in `harness_test.go`) |
+| Browser cases | 13 in `scripts/browser.test.mjs`: F10 (routes: violations filter, a refused move, the run sheet in reverse), C1, C1b (switch demo user), C2 (on an order address), C3, C4, C5 (create), C6 (conflict), C7 (one write), C12, C13a, F8 (order page, new attempt with pickers, row menu), F9 (language switch with a draft, postal code on its field, edit and duplicate, leave guard, another depot is refused) (small seed, fixed clock) |
+| elm-test cases | 36 (`tests/RouteTest.elm`, `ApiTest.elm`, `ClockTest.elm`, `OrderFormTest.elm`, `RouteStateTest.elm`, `SchematicTest.elm`) |
 
 F5 client structure: `Main` (model, update, view), `Route`, `Context` (a record of settings, language and
 clock that every page takes), `Copy` and `Copy.Orders` (texts as functions of the language, no `Key` union),

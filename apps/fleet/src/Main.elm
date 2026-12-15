@@ -10,6 +10,7 @@ import Html exposing (Html)
 import Html.Keyed as Keyed
 import Json.Decode as D
 import Json.Encode as E
+import Kinds
 import Klar
 import Klar.AppShell as AppShell
 import Klar.Button as Button
@@ -38,6 +39,7 @@ import Page.SignIn as PageSignIn
 import Page.Vehicles as PageVehicles
 import Preferences
 import Route exposing (Route)
+import RoutePages
 import Task
 import Time
 import Url exposing (Url)
@@ -69,6 +71,7 @@ type alias Model =
     , query : String
     , orders : Lists.Page Order
     , vehicles : Lists.Page Vehicle
+    , routes : RoutePages.Model
     , seed : String
     , visits : Int
     , order : Maybe PageOrder.Model
@@ -95,6 +98,7 @@ type Msg
     | GotTiles (Result Failure Tiles)
     | OrdersMsg (Lists.Msg Order)
     | VehiclesMsg (Lists.Msg Vehicle)
+    | RoutesMsg RoutePages.Msg
     | OrderMsg PageOrder.Msg
     | PrintNote
     | Go String
@@ -136,8 +140,9 @@ init flags url key =
       , demoUsers = Remote.Loading
       , tiles = Remote.NotAsked
       , query = Maybe.withDefault "" url.query
-      , orders = Lists.init (ordersKind Time.utc (Time.millisToPosix 0))
-      , vehicles = Lists.init vehiclesKind
+      , orders = Lists.init (Kinds.orders Time.utc (Time.millisToPosix 0))
+      , vehicles = Lists.init Kinds.vehicles
+      , routes = RoutePages.init
       , seed = D.decodeValue (D.field "seed" D.string) flags |> Result.withDefault "page"
       , visits = 0
       , order = Nothing
@@ -316,7 +321,14 @@ update msg model =
                     signedIn user kept
             in
             ( next
-            , Cmd.batch [ cmd, redirect model.key allowed next.route ]
+            , Cmd.batch
+                [ cmd
+                , if allowed then
+                    Cmd.none
+
+                  else
+                    Nav.replaceUrl model.key (Route.toPath next.route)
+                ]
             )
 
         Switched (Err failure) ->
@@ -332,10 +344,13 @@ update msg model =
             )
 
         OrdersMsg inner ->
-            ordersStep model (Lists.update (ordersKind (Settings.zone model.settings) model.now) (place model Route.Orders) inner model.orders)
+            ordersStep model (Lists.update (Kinds.orders (Settings.zone model.settings) model.now) (place model Route.Orders) inner model.orders)
 
         VehiclesMsg inner ->
-            vehiclesStep model (Lists.update vehiclesKind (place model Route.Vehicles) inner model.vehicles)
+            vehiclesStep model (Lists.update Kinds.vehicles (place model Route.Vehicles) inner model.vehicles)
+
+        RoutesMsg inner ->
+            routesStep model (RoutePages.update (routesEnv model) (context model) inner model.routes)
 
         OrderMsg inner ->
             case model.order of
@@ -369,7 +384,11 @@ update msg model =
                     update (VehiclesMsg Lists.Refresh) model
 
                 _ ->
-                    enter model
+                    if Route.key model.route == "routes" then
+                        update (RoutesMsg (RoutePages.reload model.route)) model
+
+                    else
+                        enter model
 
         SetLocale locale ->
             remember { model | settings = Settings.withLocale locale model.settings }
@@ -415,23 +434,15 @@ expireFailure failure model =
         model
 
 
-redirect : Nav.Key -> Bool -> Route -> Cmd msg
-redirect key allowed route =
-    if allowed then
-        Cmd.none
-
-    else
-        Nav.replaceUrl key (Route.toPath route)
-
-
 {-| Nothing the last user loaded stays: sign-out and the demo switch start from empty lists.
 -}
 forgetLists : Model -> Model
 forgetLists model =
     { model
         | tiles = Remote.NotAsked
-        , orders = Lists.init (ordersKind Time.utc model.now)
-        , vehicles = Lists.init vehiclesKind
+        , orders = Lists.init (Kinds.orders Time.utc model.now)
+        , vehicles = Lists.init Kinds.vehicles
+        , routes = RoutePages.init
         , order = Nothing
         , orderForm = Nothing
         , flash = Nothing
@@ -490,7 +501,7 @@ enter model =
                         ( model, Cmd.none )
 
                 Route.Orders ->
-                    ordersStep model (Lists.enter (ordersKind (Settings.zone model.settings) model.now) (place model Route.Orders) model.orders)
+                    ordersStep model (Lists.enter (Kinds.orders (Settings.zone model.settings) model.now) (place model Route.Orders) model.orders)
 
                 Route.OrderShow id ->
                     openOrder id model
@@ -509,16 +520,18 @@ enter model =
 
                 Route.Vehicles ->
                     if staff then
-                        vehiclesStep model (Lists.enter vehiclesKind (place model Route.Vehicles) model.vehicles)
+                        vehiclesStep model (Lists.enter Kinds.vehicles (place model Route.Vehicles) model.vehicles)
 
                     else
                         ( model, Cmd.none )
 
-                Route.Settings ->
-                    ( model, Cmd.none )
+                _ ->
+                    -- the routes list, a route and its run sheet, for a person who may read routes
+                    if Route.key model.route == "routes" && List.member "route.read" user.permissions then
+                        routesStep model (RoutePages.enter (routesEnv model) model.route model.routes)
 
-                Route.NotFound ->
-                    ( model, Cmd.none )
+                    else
+                        ( model, Cmd.none )
 
 
 
@@ -535,19 +548,8 @@ and the page asks the server for the order.
 -}
 openOrder : Int -> Model -> ( Model, Cmd Msg )
 openOrder id model =
-    let
-        ( page, cmd ) =
-            PageOrder.init (model.seed ++ "-" ++ String.fromInt model.visits) id
-
-        ( shown, toastCmd ) =
-            case model.flash of
-                Just text ->
-                    PageOrder.announce (context model) text page
-
-                Nothing ->
-                    ( page, Cmd.none )
-    in
-    ( { model | order = Just shown, visits = model.visits + 1, flash = Nothing }, Cmd.map OrderMsg (Cmd.batch [ cmd, toastCmd ]) )
+    PageOrder.open (context model) (model.seed ++ "-" ++ String.fromInt model.visits) model.flash id
+        |> Tuple.mapBoth (\shown -> { model | order = Just shown, visits = model.visits + 1, flash = Nothing }) (Cmd.map OrderMsg)
 
 
 {-| Every visit to the form starts it afresh; nothing is dirty until the person types.
@@ -565,14 +567,14 @@ openForm mode model =
 -- LISTS
 
 
-ordersKind : Time.Zone -> Time.Posix -> Lists.Kind Order
-ordersKind zone now =
-    { name = "orders", path = Route.toPath Route.Orders, params = [ "status", "window", "from", "to" ], decoder = Api.orderDecoder, quick = Lists.quick zone now }
+routesEnv : Model -> RoutePages.Env
+routesEnv model =
+    { zone = Settings.zone model.settings, now = model.now, seed = model.seed ++ "-" ++ String.fromInt model.visits, place = place model Route.Routes }
 
 
-vehiclesKind : Lists.Kind Vehicle
-vehiclesKind =
-    { name = "vehicles", path = Route.toPath Route.Vehicles, params = [ "status" ], decoder = Api.vehicleDecoder, quick = \_ params -> params }
+routesStep : Model -> ( RoutePages.Model, Cmd RoutePages.Msg, Lists.Out ) -> ( Model, Cmd Msg )
+routesStep model ( page, cmd, out ) =
+    landList out { model | routes = page } (Cmd.map RoutesMsg cmd)
 
 
 place : Model -> Route -> Lists.Place
@@ -628,6 +630,13 @@ view model =
                 , PageDeliveryNote.view (Context.make light model.now) { detail = PageOrder.loaded page, onPrint = PrintNote, onRetry = Reload }
                 ]
 
+            ( Remote.Loaded _, Route.RunSheet _, _ ) ->
+                let
+                    light =
+                        Settings.withMode Theme.Light model.settings
+                in
+                [ Klar.stylesheetFor light, RoutePages.print (Context.make light model.now) { onPrint = PrintNote, onRetry = Reload } model.routes ]
+
             ( Remote.Loaded user, _, _ ) ->
                 [ Klar.stylesheetFor model.settings, appFrame model user ]
 
@@ -659,26 +668,6 @@ pageName model =
     Route.title (Settings.locale model.settings) model.route
 
 
-{-| The user menu of a demo server: the other demo users, one click each (COMMON 1.5).
--}
-demoMenu : Model -> User -> Html Msg
-demoMenu model user =
-    let
-        locale =
-            model.settings |> Settings.locale
-
-        others =
-            Remote.toMaybe model.demoUsers |> Maybe.withDefault [] |> List.filter (\demo -> demo.email /= user.email)
-    in
-    Menu.view UserMenuMsg
-        [ Menu.kebab (Copy.switchDemoUser locale)
-        , Menu.alignEnd
-        , Menu.settings model.settings
-        , Menu.items (Menu.heading (Copy.switchDemoUser locale) :: List.map (\demo -> Menu.item (demo.name ++ " · " ++ Copy.role locale demo.role) (SwitchDemo demo.email)) others)
-        ]
-        model.userMenu
-
-
 appFrame : Model -> User -> Html Msg
 appFrame model user =
     let
@@ -687,7 +676,15 @@ appFrame model user =
 
         menu =
             if user.demo && Remote.toMaybe model.demoUsers /= Just [] then
-                [ AppShell.userMenu (demoMenu model user) ]
+                [ AppShell.userMenu
+                    (Navigation.demoMenu ctx
+                        { toMsg = UserMenuMsg
+                        , onSwitch = SwitchDemo
+                        , state = model.userMenu
+                        , others = Remote.toMaybe model.demoUsers |> Maybe.withDefault [] |> List.filter (\demo -> demo.email /= user.email)
+                        }
+                    )
+                ]
 
             else
                 []
@@ -721,6 +718,9 @@ orderOverlays model ctx =
         ( Route.OrderShow _, Just page ) ->
             List.map (Overlay.map OrderMsg) (PageOrder.overlays ctx page)
 
+        ( Route.RouteShow _, _ ) ->
+            List.map (Overlay.map RoutesMsg) (RoutePages.overlays ctx model.route model.routes)
+
         _ ->
             []
 
@@ -750,6 +750,9 @@ pageView model user =
                     Nothing ->
                         PageNotFound.view ctx
                 )
+
+        routePage =
+            only (List.member "route.read" user.permissions) (RoutePages.view ctx user.permissions model.route model.routes |> Html.map RoutesMsg)
     in
     case model.route of
         Route.Dashboard ->
@@ -775,8 +778,11 @@ pageView model user =
                 Nothing ->
                     PageNotFound.view ctx
 
-        Route.DeliveryNote _ ->
-            PageNotFound.view ctx
+        Route.Routes ->
+            routePage
+
+        Route.RouteShow _ ->
+            routePage
 
         Route.Vehicles ->
             only staff (PageVehicles.view { context = ctx, page = model.vehicles, toMsg = VehiclesMsg })
@@ -784,5 +790,6 @@ pageView model user =
         Route.Settings ->
             PageSettings.view { context = ctx, setLocale = SetLocale, setMode = SetMode, setDensity = SetDensity }
 
-        Route.NotFound ->
+        _ ->
+            -- the print documents have no shell, and an unknown address is not found
             PageNotFound.view ctx

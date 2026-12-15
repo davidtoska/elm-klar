@@ -27,6 +27,8 @@ suite =
             \_ -> Expect.equal Orders (parse "/orders?status=failed&window=all&page=2")
         , test "an order and its delivery note have their own paths" <|
             \_ -> Expect.equal [ OrderShow 42, DeliveryNote 42, NotFound ] [ parse "/orders/42", parse "/print/delivery-note/42", parse "/orders/abc" ]
+        , test "the routes list, a route and its run sheet have their own paths" <|
+            \_ -> Expect.equal [ Routes, RouteShow 12, RunSheet 12, NotFound ] [ parse "/routes?violations=yes", parse "/routes/12", parse "/print/run-sheet/12", parse "/routes/abc" ]
         , test "an unknown path is not found" <|
             \_ -> Expect.equal NotFound (parse "/no-such-page")
         , test "toPath is the inverse of the parser" <|

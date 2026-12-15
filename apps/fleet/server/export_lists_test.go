@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -53,6 +54,42 @@ func TestVehicleExportMatchesTotal(t *testing.T) {
 	expect(t, file, 200)
 	if lines, total := len(csvLines(file.raw)), int(num(list.body["total"])); lines != total+1 {
 		t.Errorf("%d lines, want %d", lines, total+1)
+	}
+}
+
+func TestRouteExportMatchesTotal(t *testing.T) {
+	app := newServer(t)
+	c := app.manager()
+	for _, query := range []string{"", "violations=yes", "status=published&window=all"} {
+		list := c.get("/api/routes?pageSize=5&" + query)
+		expect(t, list, 200)
+		file := c.get("/api/routes/export.csv?" + query)
+		expect(t, file, 200)
+		if lines, total := len(csvLines(file.raw)), int(num(list.body["total"])); lines != total+1 {
+			t.Errorf("%q: %d lines, want %d", query, lines, total+1)
+		}
+	}
+	expect(t, c.get("/api/routes/export.csv?sort=nope"), 422)
+	expect(t, app.withRole("mechanic").get("/api/routes/export.csv"), 403)
+}
+
+// The run sheet prints the recipient and the phone of every stop: the detail carries them.
+func TestRouteDetailStopsCarryRecipient(t *testing.T) {
+	app := newServer(t)
+	c := app.dispatcher()
+	d := c.get("/api/routes/" + strconv.FormatInt(app.routeID("OSL-"+todayTag+"-11"), 10))
+	expect(t, d, 200)
+	stops, _ := d.body["stops"].([]any)
+	if len(stops) == 0 {
+		t.Fatal("no stops")
+	}
+	for _, s := range stops {
+		stop := s.(map[string]any)
+		for _, key := range []string{"recipientName", "recipientPhone", "parcels"} {
+			if _, ok := stop[key]; !ok {
+				t.Fatalf("stop without %s: %v", key, stop)
+			}
+		}
 	}
 }
 

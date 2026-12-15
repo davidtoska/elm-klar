@@ -9,6 +9,7 @@ module Api.Orders exposing
     , Tracking
     , Trail
     , decoder
+    , trailDecoder
     )
 
 {-| The order answer of `GET /api/orders/{id}` and of the four actions on it: the order, its

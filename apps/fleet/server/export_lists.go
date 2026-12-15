@@ -65,6 +65,27 @@ func (s *Server) orderExport(c *Ctx) (any, error) {
 	})
 }
 
+// routeExport is GET /api/routes/export.csv: the routes list as the query describes it.
+func (s *Server) routeExport(c *Ctx) (any, error) {
+	lang := languageOf(c.r)
+	header := []string{
+		pick(lang, "Code", "Kode"), pick(lang, "Date", "Dato"), pick(lang, "Depot", "Depot"), pick(lang, "Driver", "Sjåfør"),
+		pick(lang, "Vehicle", "Kjøretøy"), pick(lang, "Status", "Status"), pick(lang, "Stops", "Stopp"), pick(lang, "Done", "Utført"),
+		pick(lang, "Distance (km)", "Distanse (km)"), pick(lang, "Rule violations", "Regelbrudd"), pick(lang, "Late stops", "Forsinkede stopp"),
+	}
+	text := func(p *string) string {
+		if p == nil {
+			return ""
+		}
+		return *p
+	}
+	return c.exportList("routes", header, func() (any, error) { return s.routeList(c) }, func(item any) []string {
+		r := item.(routeRow)
+		return []string{r.Code, r.PlannedOn, r.DepotName, text(r.DriverName), text(r.Plate), r.Status, strconv.Itoa(r.StopsTotal), strconv.Itoa(r.StopsDone),
+			fmt.Sprintf("%.1f", float64(r.PlannedKmX10)/10), strconv.Itoa(r.HardViol), strconv.Itoa(r.LateStops)}
+	})
+}
+
 // vehicleExport is GET /api/vehicles/export.csv.
 func (s *Server) vehicleExport(c *Ctx) (any, error) {
 	lang := languageOf(c.r)

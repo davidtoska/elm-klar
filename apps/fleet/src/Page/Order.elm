@@ -1,4 +1,4 @@
-module Page.Order exposing (Model, Msg, announce, failure, init, loaded, overlays, reload, update, view)
+module Page.Order exposing (Model, Msg, failure, loaded, open, overlays, reload, update, view)
 
 {-| One order (plan screen 5): facts on the Overview tab, then Tracking, Attempts, Proof,
 Messages, Exceptions and History. The header holds the actions the person may make: hold,
@@ -118,6 +118,22 @@ init seed id =
 reload : Msg
 reload =
     Reload
+
+
+{-| Every visit starts the page afresh, and shows the toast that was waiting for it, if any.
+-}
+open : Context -> String -> Maybe String -> Int -> ( Model, Cmd Msg )
+open ctx seed flash id =
+    let
+        ( page, cmd ) =
+            init seed id
+    in
+    case flash of
+        Just text ->
+            announce ctx text page |> Tuple.mapSecond (\toast -> Cmd.batch [ cmd, toast ])
+
+        Nothing ->
+            ( page, cmd )
 
 
 {-| A toast the page shows on arrival: the order form was saved and sent the person here.

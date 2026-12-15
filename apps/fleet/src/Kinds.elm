@@ -1,0 +1,66 @@
+module Kinds exposing (orders, routes, vehicles)
+
+{-| What differs between the server lists of Fleet (`Lists.Kind`): the resource, the page's path,
+the parameters the list owns, the row decoder and what a quick filter does.
+-}
+
+import Api exposing (Order, Vehicle)
+import Api.Routes as Routes
+import Klar.Date as Date
+import Lists
+import Route
+import Time
+
+
+orders : Time.Zone -> Time.Posix -> Lists.Kind Order
+orders zone now =
+    { name = "orders", path = Route.toPath Route.Orders, params = [ "status", "window", "from", "to" ], decoder = Api.orderDecoder, quick = Lists.quick zone now }
+
+
+vehicles : Lists.Kind Vehicle
+vehicles =
+    { name = "vehicles", path = Route.toPath Route.Vehicles, params = [ "status" ], decoder = Api.vehicleDecoder, quick = \_ params -> params }
+
+
+routes : Time.Zone -> Time.Posix -> Lists.Kind Routes.Row
+routes zone now =
+    { name = "routes"
+    , path = Route.toPath Route.Routes
+    , params = [ "status", "window", "from", "to", "violations" ]
+    , decoder = Routes.rowDecoder
+    , quick = routesQuick zone now
+    }
+
+
+{-| The quick filters of the routes list: each replaces the status, the dates and the violation
+filter and keeps the rest. `allDates` only lifts the server's default window.
+-}
+routesQuick : Time.Zone -> Time.Posix -> String -> List ( String, String ) -> List ( String, String )
+routesQuick zone now name params =
+    let
+        cleared =
+            params
+                |> Api.withParam "status" Nothing
+                |> Api.withParam "from" Nothing
+                |> Api.withParam "to" Nothing
+                |> Api.withParam "window" Nothing
+                |> Api.withParam "violations" Nothing
+
+        today =
+            Date.fromPosix zone now |> Date.toIso
+    in
+    case name of
+        "allDates" ->
+            Api.withParam "window" (Just "all") params
+
+        "violations" ->
+            Api.withParam "violations" (Just "yes") cleared
+
+        "out" ->
+            Api.withParam "status" (Just "out") cleared
+
+        "today" ->
+            cleared |> Api.withParam "from" (Just today) |> Api.withParam "to" (Just today)
+
+        _ ->
+            cleared

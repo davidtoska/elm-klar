@@ -225,13 +225,13 @@ routeTone status =
         "completed" ->
             Theme.Success
 
-        "in_progress" ->
+        "out" ->
             Theme.Info
 
-        "dispatched" ->
-            Theme.Primary
+        "loading" ->
+            Theme.Warning
 
-        "planned" ->
+        "published" ->
             Theme.Primary
 
         _ ->

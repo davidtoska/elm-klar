@@ -96,9 +96,12 @@ test('C3 route sweep: the app signs in and shows orders and vehicles', { timeout
   await see(page, people.ada.name);
   const firstOrder = orders.body.items[0].number;
   const firstPlate = vehicles.body.items[0].plate;
+  const firstRoute = (await api(server.url, cookie, 'GET', '/api/routes?pageSize=1')).body.items[0];
   const routes = [
     ['/', 'Dashboard', null],
     ['/orders', 'Orders', firstOrder],
+    ['/routes', 'Routes', firstRoute.code],
+    [`/routes/${firstRoute.id}`, firstRoute.code, 'Stops in sequence'],
     ['/vehicles', 'Vehicles', firstPlate],
     ['/settings', 'Settings', null],
     ['/no-such-page', 'Page not found', null],
@@ -109,7 +112,8 @@ test('C3 route sweep: the app signs in and shows orders and vehicles', { timeout
     await page.wait(`Array.from(document.querySelectorAll("h1")).some(h => h.textContent.includes(${JSON.stringify(heading)}))`, `the heading ${heading} on ${route}`);
     if (expected) await see(page, expected);
     // Data drawn, no error state.
-    await page.wait('!document.body.innerText.includes("Loading")', `${route} to finish loading`);
+    // (A route's own state is also called "Loading", so the route pages are asked for a busy marker instead of the word.)
+    await page.wait(route.startsWith('/routes') ? '!document.querySelector("[aria-busy=true]")' : '!document.body.innerText.includes("Loading")', `${route} to finish loading`);
     const alerts = await page.evaluate('Array.from(document.querySelectorAll("[role=alert]")).map(e => e.textContent.trim())');
     if (alerts.length) failures.push(`${route}: alert ${alerts.join(' | ')}`);
     for (const issue of await checkPage(page)) failures.push(`${route}: ${issue}`);
@@ -490,5 +494,71 @@ test('F9 order form: the language switches with the draft kept, a postal code ou
   assert.equal((await api(server.url, bjorn.cookie, 'POST', '/api/orders', body)).status, 403);
   const vera = await apiSignIn(server.url, people.vera);
   assert.equal((await api(server.url, vera, 'POST', '/api/orders', body)).status, 403);
+  assert.deepEqual(problems(page, expectedRefusals), []);
+});
+
+// F10, routes: the list filtered to rule violations, the route page with a refused move, and the run sheet.
+test('F10 routes: violations filter, a refused move shows the server\'s message and keeps the status, the run sheet lists the stops in reverse', { timeout: 240000 }, async () => {
+  const cookie = await apiSignIn(server.url, people.dana);
+  const bad = await api(server.url, cookie, 'GET', '/api/routes?violations=yes&pageSize=100');
+  assert.equal(bad.status, 200);
+  assert.ok(bad.body.total > 0 && bad.body.total <= 100, 'the seed has routes with a hard violation');
+
+  // The list: every row of the filtered list carries a violation badge, and the filter is in the address.
+  await signIn(page, server.url, people.dana, '/routes?violations=yes');
+  await page.wait(`document.querySelectorAll('tbody tr').length > 0`, 'rows of the filtered list');
+  await page.wait(`document.querySelectorAll('tbody tr').length === ${bad.body.total}`, 'as many rows as the server counts');
+  assert.equal(await page.evaluate(`Array.from(document.querySelectorAll('tbody tr')).every(r => /violation/i.test(r.textContent))`), true, 'every row has a violation badge');
+  assert.match(await address(), /violations=yes/);
+  const all = await api(server.url, cookie, 'GET', '/api/routes?pageSize=100');
+  assert.ok(all.body.total > bad.body.total, 'the unfiltered list has more routes');
+  await goto(page, server.url + '/routes?violations=no');
+  await page.wait(`document.querySelectorAll('tbody tr').length > 0 && !Array.from(document.querySelectorAll('tbody tr')).some(r => /violation/i.test(r.textContent))`, 'no violation badge when none are asked for');
+
+  // The route page: today's -11 is published and its shift is not confirmed, so loading is refused.
+  const code = 'OSL-261213-11';
+  const route = (await api(server.url, cookie, 'GET', `/api/routes?q=${code}&window=all`)).body.items[0];
+  assert.equal(route.code, code);
+  assert.equal(route.status, 'published');
+  await goto(page, server.url + `/routes/${route.id}`);
+  await page.wait(`Array.from(document.querySelectorAll("h1")).some(h => h.textContent.includes(${JSON.stringify(code)}))`, 'the route heading');
+  await see(page, 'Stops in sequence');
+  assert.deepEqual(await checkPage(page), []);
+  await pressMatching('button', /^\s*Start loading\b/);
+  await page.wait(`!!document.querySelector('[role=dialog], [role=alertdialog], dialog[open]')`, 'the confirm dialog');
+  await pressMatching('[role=dialog] button, [role=alertdialog] button, dialog[open] button', /^\s*Start loading\s*$/);
+  await page.wait(`/shift|bay/i.test(document.querySelector('[role=dialog], [role=alertdialog], dialog[open]').textContent)`, 'the server\'s refusal in the dialog');
+  const refusal = await page.evaluate(`document.querySelector('[role=dialog], [role=alertdialog], dialog[open]').textContent`);
+  const direct = await api(server.url, cookie, 'POST', `/api/routes/${route.id}/status`, { to: 'loading', version: route.version });
+  assert.equal(direct.status, 409);
+  assert.ok(refusal.includes(direct.body.message), 'the dialog shows the server\'s own message');
+  assert.equal((await api(server.url, cookie, 'GET', `/api/routes/${route.id}`)).body.status, 'published', 'the status is unchanged');
+  await pressMatching('[role=dialog] button, [role=alertdialog] button, dialog[open] button', /^\s*Cancel\s*$/);
+  await see(page, 'Published');
+
+  // A viewer sees the route and no move.
+  const veraCookie = await apiSignIn(server.url, people.vera);
+  assert.equal((await api(server.url, veraCookie, 'GET', `/api/routes/${route.id}`)).status, 200);
+
+  // The run sheet: no navigation, the stops last first, each with recipient and phone.
+  const detail = (await api(server.url, cookie, 'GET', `/api/routes/${route.id}`)).body;
+  assert.ok(detail.stops.length >= 2, 'the route has stops');
+  await goto(page, server.url + `/print/run-sheet/${route.id}`);
+  await page.wait(`!!document.querySelector('#run-sheet') && document.querySelector('#run-sheet').textContent.includes(${JSON.stringify(detail.stops[0].orderNumber)})`, 'the run sheet');
+  assert.equal(await page.evaluate(`!!document.querySelector('nav, [role=navigation], aside')`), false, 'no navigation on the run sheet');
+  await page.send('Emulation.setEmulatedMedia', { media: 'print' });
+  assert.equal(await page.evaluate(`getComputedStyle(document.querySelector('#print-now').parentElement).display`), 'none', 'the print button is hidden when printing');
+  const text = await page.evaluate(`document.querySelector('#run-sheet').innerText`);
+  await page.send('Emulation.setEmulatedMedia', { media: '' });
+  const places = detail.stops.map(s => text.indexOf(s.orderNumber));
+  assert.ok(places.every(p => p >= 0), 'every stop is on the sheet');
+  assert.ok(places.every((p, i) => i === 0 || p < places[i - 1]), 'the stops are in reverse order');
+  for (const stop of detail.stops) {
+    assert.ok(text.includes(stop.recipientName) && text.includes(stop.recipientPhone), `recipient and phone of ${stop.orderNumber}`);
+  }
+
+  // A driver does not see other routes: the list is theirs only and another route is not found.
+  const ola = await apiSignIn(server.url, people.ola);
+  assert.equal((await api(server.url, ola, 'GET', `/api/routes/${route.id}`)).status, 404);
   assert.deepEqual(problems(page, expectedRefusals), []);
 });
