@@ -45,7 +45,9 @@ type Config[U Account] struct {
 	// Migrations is the application's schema; see Migration.
 	Migrations []Migration
 	// Files is the built client. A path that is no file gets index.html, so the client
-	// can route by URL. Nil serves only the API.
+	// can route by URL. Nil serves only the API. A page (.html) is sent with
+	// Cache-Control: no-store, so Back after sign-out shows nothing from a cache; every
+	// other file with no-cache.
 	Files fs.FS
 	// Now is the clock of every handler and stored moment. Nil is the real clock.
 	Now func() time.Time
@@ -231,6 +233,10 @@ func (a *App[U]) static(w http.ResponseWriter, r *http.Request) {
 	}
 	if t := mime.TypeByExtension(path.Ext(name)); t != "" {
 		w.Header().Set("Content-Type", t)
+	}
+	if path.Ext(name) == ".html" {
+		// The page is never kept: Back after sign-out must not show it from a cache.
+		w.Header().Set("Cache-Control", "no-store")
 	}
 	_, _ = w.Write(data)
 }

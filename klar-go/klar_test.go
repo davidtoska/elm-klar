@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -487,17 +488,103 @@ func TestList(t *testing.T) {
 	}
 }
 
+func TestAll(t *testing.T) {
+	h := newHarness(t)
+	list := func(c *Ctx[*user]) List {
+		l := List{Columns: "number", From: "orders", Sorts: map[string]string{"customer": "customer"}, Sort: "customer", Key: "id"}
+		status, _ := c.Values("status")
+		In(&l, "status", status)
+		return l
+	}
+	h.app.Route("GET /api/orders/all", "order.read", func(c *Ctx[*user]) (any, error) {
+		limit, _ := strconv.Atoi(c.Param("limit"))
+		l := list(c)
+		numbers := []string{}
+		total, err := c.All(&l, limit, func(rows *sql.Rows) error {
+			var n string
+			err := rows.Scan(&n)
+			numbers = append(numbers, n)
+			return err
+		})
+		return map[string]any{"total": total, "numbers": strings.Join(numbers, " ")}, err
+	})
+	h.app.Route("GET /api/orders/refuse", "order.read", func(c *Ctx[*user]) (any, error) {
+		l := list(c)
+		_, err := c.All(&l, 10, func(rows *sql.Rows) error {
+			return c.Invalid("number", "Refused.", "Avvist.")
+		})
+		return nil, err
+	})
+	h.app.Route("GET /api/orders/nil", "order.read", func(c *Ctx[*user]) (any, error) {
+		l := list(c)
+		_, err := c.All(&l, 1, nil)
+		return nil, err
+	})
+	// In a change the list reads the change's own transaction.
+	h.app.Route("POST /api/orders/count", "order.write", func(c *Ctx[*user]) (any, error) {
+		if _, err := c.DB.Exec(`INSERT INTO orders(number,customer) VALUES('O-6','Zulu')`); err != nil {
+			return nil, err
+		}
+		l := list(c)
+		total, err := c.All(&l, 0, nil)
+		return map[string]any{"total": total}, err
+	})
+	h.signIn("carl@example.com")
+	all := func(q string) answer { return h.call("GET", "/api/orders/all?"+q, "") }
+	// page and pageSize are not read; the sort is the request's.
+	if a := all("limit=3&sort=customer&dir=desc&page=9&pageSize=1"); a.json["numbers"] != "O-1 O-2 O-4" || a.json["total"] != 5.0 {
+		t.Fatalf("all, cut at 3: %s", a.body)
+	}
+	if a := all("limit=100000"); a.json["numbers"] != "O-3 O-5 O-4 O-2 O-1" || a.json["total"] != 5.0 {
+		t.Fatalf("all: %s", a.body)
+	}
+	if a := all("limit=0"); a.json["numbers"] != "" || a.json["total"] != 5.0 {
+		t.Fatalf("count only: %s", a.body)
+	}
+	if a := all("limit=10&status=closed"); a.json["numbers"] != "" || a.json["total"] != 0.0 {
+		t.Fatalf("a filter that keeps nothing: %s", a.body)
+	}
+	for _, q := range []string{"sort=number", "sort=customer%3Bdrop", "dir=up"} {
+		all("limit=10&"+q).expect(t, 422, "validation")
+	}
+	all("limit=100001").expect(t, 500, "internal")
+	all("limit=-1").expect(t, 500, "internal")
+	h.call("GET", "/api/orders/nil", "").expect(t, 500, "internal")
+	// An error from each is All's error, and a Problem reaches the client as it is.
+	if a := h.call("GET", "/api/orders/refuse", ""); a.status != 422 || a.json["fields"].(map[string]any)["number"] != "Refused." {
+		t.Fatalf("each refused: %d %s", a.status, a.body)
+	}
+	// No read transaction is left open: a leak would hold one of the four connections each
+	// time, and the fifth round would wait for ever.
+	for i := 0; i < 5; i++ {
+		all("limit=10")
+		if a := h.call("POST", "/api/orders", `{"number":"N-`+strconv.Itoa(i)+`","customer":"X"}`, "Idempotency-Key", "after-all-"+strconv.Itoa(i)); a.status != 201 {
+			t.Fatalf("a change after All: %d %s", a.status, a.body)
+		}
+	}
+	if n := h.count(`SELECT count(*) FROM orders`); n != 10 {
+		t.Fatalf("%d orders after the changes", n)
+	}
+	if a := h.call("POST", "/api/orders/count", `{}`, "Idempotency-Key", "count-1"); a.status != 200 || a.json["total"] != 11.0 {
+		t.Fatalf("in a change: %d %s", a.status, a.body)
+	}
+}
+
 func TestClientAndHeaders(t *testing.T) {
 	h := newHarness(t)
 	a := h.call("GET", "/", "")
 	if a.status != 200 || !strings.Contains(a.body, "client") || !strings.HasPrefix(a.header.Get("Content-Type"), "text/html") {
 		t.Fatalf("index: %d %s", a.status, a.body)
 	}
-	if a = h.call("GET", "/orders/12", ""); !strings.Contains(a.body, "client") {
-		t.Fatalf("a client route did not get index.html: %s", a.body)
+	// The page is never kept by a cache (Back after sign-out); the other files are
+	// checked again before use.
+	for _, p := range []string{"/", "/index.html", "/orders/12"} {
+		if a = h.call("GET", p, ""); !strings.Contains(a.body, "client") || a.header.Get("Cache-Control") != "no-store" {
+			t.Fatalf("%s did not get index.html with no-store: %s %v", p, a.body, a.header)
+		}
 	}
-	if a = h.call("GET", "/app.js", ""); a.body != "console.log(1)" {
-		t.Fatalf("app.js: %s", a.body)
+	if a = h.call("GET", "/app.js", ""); a.body != "console.log(1)" || a.header.Get("Cache-Control") != "no-cache" {
+		t.Fatalf("app.js: %s %v", a.body, a.header)
 	}
 	if a = h.call("GET", "/missing.js", ""); a.status != 404 {
 		t.Fatalf("a missing script got %d", a.status)

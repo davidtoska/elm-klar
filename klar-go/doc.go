@@ -4,7 +4,7 @@
 // The application writes its tables, its users and its handlers. The package owns the rest:
 // opening and migrating the database, sign-in and sessions, permissions per route, the
 // request checks (origin, media type, body size), one transaction per change, replay of a
-// repeated change (Idempotency-Key), the audit trail, paged lists, the error body, the
+// repeated change (Idempotency-Key), the audit trail, lists, the error body, the
 // security headers and the built client.
 //
 //	type User struct{ ID int64; Name, Role string }
@@ -56,6 +56,26 @@
 //
 // The package serves these routes itself: GET /api/health, POST /api/session (sign in with
 // {"email","password"}), GET /api/session and DELETE /api/session.
+//
+// # Lists
+//
+// A [List] is the server side of a table: its columns, joins, conditions and sort keys.
+// [Ctx.Page] answers one page of it for the client; [Ctx.All] runs the same list with the
+// request's sort and no paging, at most 100 000 rows, for an export or a bulk action.
+//
+//	var ids []int64
+//	total, err := c.All(&l, 5000, func(rows *sql.Rows) error {
+//		var id int64
+//		err := rows.Scan(&id)
+//		ids = append(ids, id)
+//		return err
+//	})
+//
+// # The client
+//
+// Everything outside /api/ is the built client (Config.Files). A page (.html, and
+// index.html for a deep link) is sent with Cache-Control: no-store, so Back after
+// sign-out shows no data; every other file with no-cache; the API with no-store.
 //
 // # Errors
 //
