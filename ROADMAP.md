@@ -6,40 +6,15 @@ This file tracks decisions, not a second component catalog.
 Development rules live in [AGENTS.md](AGENTS.md); current public contracts live in
 the [module reference](ai/modules/README.md); what changed is in [CHANGELOG.md](CHANGELOG.md).
 
-## Done for 1.0
+## Before publishing
 
-- The breaking renames and alignments are made before the freeze (listed in the
-  changelog under "Changes since the pre-release"): `Chart.thresholds` names every value
-  zone, `Stepper`, `JsonViewer`, `Kanban`, `InlineEdit` and `DataGrid` take the same
-  shapes as their neighbours, and the form's own regions have ids no field can take.
-- Added for the applications that asked: `Klar.DataGrid` (pinned, server choice and
-  computed columns), `Klar.TimeGrid` (event menu, colour, working hours, declined events,
-  background ranges), Form choice kinds and a recurrence field, `Transfer.serverSearch`,
-  `Kanban.allowOverLimit`, `Link.serverFile`, `AppShell.pageKey`, `Table.noMatchState`
-  and `Select.optionValue`/`optionLabel`.
-- `Klar.TimeGrid` and `Klar.DataGrid` are exposed in `elm.json`: their names are now
-  semver-bound.
-
-## Cut from 1.0
-
-Decided against after the survey of what the ten applications asked for. None of these
-is needed to use the library; each has a workaround (below).
-
-- `Form` kinds for `Tree`, `DataGrid` and `PermissionMatrix`. An application puts the
-  component next to the form and keeps the component's state itself.
-- `TimeGrid` uneven slots (a lunch gap) and more than ten resources.
-- `ConflictResolver` with typed values. This would change `Field`, `resolved` and
-  `onApply`, so it is a breaking change: it either lands before 1.0.0 or waits for 2.0.0.
-  It is not planned before 1.0.0, so plan for 2.0.0. It is not an additive change.
-- `Tree.prepare`, a `Workflow` drawn from a per-node server status, and a named-shares
-  control.
-
-## Remaining before publishing
-
-- Run `npm run check` and `npm run check:compat` (the second needs the network and has not
-  been run on this tree), the browser checks and the AI docs generation, in the order the
-  release notes give.
+- Run `npm run check` and `npm run check:compat` (separate; the second needs the network;
+  first green on 15 Dec 2026), the browser checks and the AI docs generation.
 - Review README, AI.md, public contracts and the changelog.
+- Review the independent [kitchen-sink trial](apps/kitchen-sink/FINDINGS.md) and resolve
+  confirmed gaps. Keep the [HTTP integration guide](website/HTTP.md) tied to the runnable
+  consumer when its application protocol changes.
+- Publish only at the owner's request, following [AGENTS.md](AGENTS.md#releasing).
 
 ## Open after the first release
 
@@ -79,16 +54,6 @@ roadmap item is not a confirmed test.
 - Audit per-file upload failure/retry/cancel presentation in `FileDrop` and its
   composition with `UploadQueue`; keep transport and actual uploading in the app.
 
-### Release gate
-
-- Run `npm run check` and `npm run check:compat` (separate; the second needs the network).
-- Review the independent [kitchen-sink trial](apps/kitchen-sink/FINDINGS.md),
-  resolve confirmed gaps and preserve its distinction between rendering and
-  interaction coverage. Keep the [HTTP integration guide](website/HTTP.md) tied
-  to the runnable consumer when its application protocol changes.
-- Publish only at the owner's request, following [AGENTS.md](AGENTS.md#releasing).
-
-
 ## On demand (not in 1.0.0)
 
 Cut from the first release after the survey of what the ten applications asked for.
@@ -124,13 +89,9 @@ commitment to build the whole list before publication.
 | Planning and graphics | An agenda event view, a second time zone in the TimeGrid gutter, chart curves and treemaps (`Klar.TimeGrid` with its month view, chart time axes and heat maps exist); Scheduler, Gantt, Sankey, org charts and barcodes are separate projects |
 | Cross-cutting | More locales, right-to-left CSS/keyboard behavior and report printing refinements |
 
-`Klar.DataGrid` (editable cells, range selection, copy and paste, undo, virtual scrolling) is built;
-its design is in [website/GRID.md](website/GRID.md). Formulas and merged cells stay outside
-its scope until a real application needs them. `Klar.TimeGrid` is described in
-[website/TIMEGRID.md](website/TIMEGRID.md). Also built since the first draft of this
-list: `Klar.Menubar`, menu submenus and checkable items, hoverable and Escape-dismissable
-tooltips, `Klar.PinInput`, `Klar.Indicator`, `Klar.ShowMore`, `Klar.PermissionMatrix`, the Form kinds
-autocomplete, tree select, transfer and recurrence, and DataGrid pinned and computed columns.
+Formulas and merged cells stay outside `Klar.DataGrid`'s scope ([website/GRID.md](website/GRID.md))
+until a real application needs them. `Klar.TimeGrid` is described in
+[website/TIMEGRID.md](website/TIMEGRID.md).
 
 Rich-text editing, maps, embedded PDF viewers, signature pads and image cropping
 remain outside the library's current scope. Application integrations may supply

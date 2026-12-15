@@ -40,6 +40,7 @@ size : Theme.Size -> Attribute value msg
 fullWidth : Attribute value msg
 disabled : Bool -> Attribute value msg
 readOnly : Bool -> Attribute value msg
+settings : Settings.Settings -> Attribute value msg
 ```
 
 ## Documentation
@@ -89,7 +90,8 @@ handful [Klar.Select](Klar.Select.md), for options that are on or off
 [Klar.ToggleGroup](Klar.ToggleGroup.md), and for switching between panels of content
 [Klar.Tabs](Klar.Tabs.md). It takes the attributes that all form controls share
 (`label`, `hint`, `error`, `required` ...; see [Klar.Field](Klar.Field.md)), and its
-`id` is also the `name` that its radio buttons share.
+`id` is also the `name` that its radio buttons share. It takes `settings` like
+every other component; its height follows the density of the page.
 
 ## View
 
@@ -319,3 +321,22 @@ the chosen segment, so a screen reader can read it; the group has
 arrow keys: they are disabled, so screen readers call them unavailable, but they
 are not dimmed. When no segment can take the focus, Tab reaches the group itself.
 Nothing is sent to `onChange`. The default is `False`.
+
+### `settings`
+
+```elm
+settings : Settings.Settings -> Attribute value msg
+```
+
+The settings of the application (`Klar.Settings`), given the same way as to
+every other component. The language (English by default) is for the control's
+built-in text; it has none at present, since every word on it is yours (`label`,
+`hint`, `error`, `optionalText` and the texts of the segments), and a required
+control is marked with `aria-required`, which a radio group has.
+
+The density of the settings is not set by this attribute: like buttons and
+inputs, the segments follow the control heights of the page's density, which
+the shell (`AppShell.settings`) or `Settings.scope` carries. Outside both they
+have the `Normal` height.
+
+    SegmentedControl.settings model.settings

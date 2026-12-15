@@ -331,35 +331,31 @@ legendView id shape items =
         )
 
 
-{-| The first rows of the visually hidden data table; the rest wait behind a
-"Show N more rows" disclosure (`dataTable`).
--}
-tableFirstRows : Int
-tableFirstRows =
-    120
-
-
-{-| The most rows the hidden data table holds at all, the first ones and the ones
-behind the disclosure together: the size above which a line stops having a slot per
-category (`Klar.Chart.Buckets.threshold`). Past it the table ends in a note of how
-many rows are left out.
+{-| The most rows the hidden data table holds: the size above which a line stops
+having a slot per category (`Klar.Chart.Buckets.threshold`). Past it the table ends
+in a note of how many rows are left out.
 -}
 tableAllRows : Int
 tableAllRows =
     Buckets.threshold
 
 
-{-| The same numbers as a visually hidden table, for screen readers.
+{-| The same numbers as a visually hidden table, for screen readers: one table with
+every row, up to `tableAllRows`, so a reader's table keys walk all of them and the
+reader announces the real row count (as the Highcharts accessibility module, whose
+data table lists every point).
 
-The first `tableFirstRows` rows are a table of their own. The rows after them, up
-to `tableAllRows`, are a second table inside a native `<details>` whose summary
-says "Show 880 more rows": a screen reader in browse mode (or a touch reader)
-activates it like any disclosure and the browser opens it, with no state in Elm
-(Elm never writes `open`, so a new view never closes it again). The summary is out
-of the Tab order (`tabindex="-1"`): it is visually hidden, and a Tab stop that a
-sighted keyboard user cannot see would lose their focus on the page. The closed
-rows are in the DOM but not laid out, so the cost is the markup only, which
-`tableAllRows` bounds.
+Why one table and no paging: the rows are built and diffed by Elm on every view
+whatever is shown of them, so hiding some (an earlier version put the rows past 120
+behind a native `<details>`) saved no Elm work, only the browser's layout of rows in
+a clipped 1px box. Measured in Chromium (Dec 2026, inserting the table and forcing
+layout, best of 15): 168 rows of 4 series 3.4 ms as one table, 3.5 ms split; 1,000
+rows of 4 series 24 ms as one table, 5 ms split, and 1.4 ms to lay out again when a
+cell changes (a data refresh, when Elm diffs every row anyway). What the split cost
+was real: table navigation stopped at row 120 and the rest needed a hidden
+disclosure found in browse mode. The bound is there for render cost: a line longer
+than it is drawn from buckets anyway, and its table would be thousands of rows
+built and diffed on every view.
 
 -}
 dataTable : Config msg -> List String -> List (List String) -> Html msg
@@ -371,17 +367,11 @@ dataTable config headers rows =
         total =
             List.length rows
 
-        first =
-            List.take tableFirstRows rows
-
-        more =
-            rows |> List.drop tableFirstRows |> List.take (tableAllRows - tableFirstRows)
-
-        moreCount =
-            List.length more
+        shown =
+            List.take tableAllRows rows
 
         left =
-            total - List.length first - moreCount
+            total - List.length shown
 
         name =
             Maybe.withDefault "" (firstJust [ config.ariaLabel, config.title ])
@@ -407,9 +397,9 @@ dataTable config headers rows =
                     part
                 )
 
-        foot hidden =
-            if hidden > 0 then
-                Html.tfoot [] [ Html.tr [] [ Html.td [ Attr.attribute "colspan" (String.fromInt (List.length headers)) ] [ Html.text (t.tableTruncated hidden) ] ] ]
+        foot =
+            if left > 0 then
+                Html.tfoot [] [ Html.tr [] [ Html.td [ Attr.attribute "colspan" (String.fromInt (List.length headers)) ] [ Html.text (t.tableTruncated left) ] ] ]
 
             else
                 Html.text ""
@@ -421,31 +411,9 @@ dataTable config headers rows =
         [ Html.table []
             [ Html.caption [] [ Html.text name ]
             , head
-            , body first
+            , body shown
+            , foot
             ]
-        , if moreCount > 0 then
-            Html.details []
-                [ Html.summary [ Attr.tabindex -1 ] [ Html.text (t.tableShowMore moreCount) ]
-                , Html.table []
-                    [ Html.caption []
-                        [ Html.text
-                            ((if name == "" then
-                                ""
-
-                              else
-                                name ++ ". "
-                             )
-                                ++ t.tableRowsFrom (tableFirstRows + 1) (tableFirstRows + moreCount)
-                            )
-                        ]
-                    , head
-                    , body more
-                    , foot left
-                    ]
-                ]
-
-          else
-            Html.text ""
         ]
 
 

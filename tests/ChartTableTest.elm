@@ -1,14 +1,13 @@
 module ChartTableTest exposing (suite)
 
-{-| The visually hidden data table of Klar.Chart: its first 120 rows are a table of
-their own; the rows after them, up to 1000 in all, are a second table inside a native
-`<details>` ("Show 880 more rows") that a screen reader opens; past 1000 the second
-table ends with how many rows are left out. The summary is out of the Tab order.
+{-| The visually hidden data table of Klar.Chart: one table with a row per category,
+up to 1000 rows, so a screen reader's table keys reach every row (a week of hourly
+points is 168 rows); past 1000 it holds the first 1000 and ends with how many rows
+it leaves out. There is no disclosure and no second table.
 -}
 
 import Expect
 import Html exposing (Html)
-import Html.Attributes as Attr
 import Klar.Chart as Chart
 import Klar.Format as Format
 import Klar.Locale as Locale exposing (Locale)
@@ -34,97 +33,93 @@ lineOf locale n =
         [ Chart.series "Orders" (List.map (\i -> toFloat (modBy 9 i)) (List.range 0 (n - 1))) ]
 
 
+hidden : Html Msg -> Query.Single Msg
+hidden html =
+    html |> Query.fromHtml |> Query.find [ Selector.tag "div", Selector.class "klar-sr-only", Selector.containing [ Selector.tag "table" ] ]
+
+
 tables : Html Msg -> Query.Multiple Msg
 tables html =
-    html |> Query.fromHtml |> Query.find [ Selector.tag "div", Selector.class "klar-sr-only", Selector.containing [ Selector.tag "table" ] ] |> Query.findAll [ Selector.tag "table" ]
+    html |> hidden |> Query.findAll [ Selector.tag "table" ]
 
 
-bodyRows : Query.Single Msg -> Query.Multiple Msg
-bodyRows table =
-    table |> Query.find [ Selector.tag "tbody" ] |> Query.findAll [ Selector.tag "tr" ]
+bodyRows : Html Msg -> Query.Multiple Msg
+bodyRows html =
+    html |> hidden |> Query.find [ Selector.tag "tbody" ] |> Query.findAll [ Selector.tag "tr" ]
 
 
-details : Html Msg -> Query.Single Msg
-details html =
-    html |> Query.fromHtml |> Query.find [ Selector.tag "details" ]
+noDisclosure : Html Msg -> Expect.Expectation
+noDisclosure html =
+    html |> Query.fromHtml |> Query.findAll [ Selector.tag "details" ] |> Query.count (Expect.equal 0)
+
+
+noFoot : Html Msg -> Expect.Expectation
+noFoot html =
+    html |> Query.fromHtml |> Query.findAll [ Selector.tag "tfoot" ] |> Query.count (Expect.equal 0)
 
 
 suite : Test
 suite =
     describe "Klar.Chart hidden data table"
-        [ test "120 rows or fewer: one table and no disclosure" <|
+        [ test "a week of hourly points (168): one table of 168 rows, no disclosure, nothing left out" <|
             \_ ->
-                lineOf Locale.en 120
+                lineOf Locale.en 168
                     |> Expect.all
                         [ tables >> Query.count (Expect.equal 1)
-                        , Query.fromHtml >> Query.findAll [ Selector.tag "details" ] >> Query.count (Expect.equal 0)
-                        , Query.fromHtml >> Query.findAll [ Selector.tag "tfoot" ] >> Query.count (Expect.equal 0)
+                        , bodyRows >> Query.count (Expect.equal 168)
+                        , noDisclosure
+                        , noFoot
                         ]
-        , test "300 rows: 120 in the first table, the other 180 behind the disclosure" <|
+        , test "the 168th point is the last row, in order" <|
             \_ ->
-                lineOf Locale.en 300
-                    |> Expect.all
-                        [ tables >> Query.count (Expect.equal 2)
-                        , tables >> Query.first >> bodyRows >> Query.count (Expect.equal 120)
-                        , details >> Query.find [ Selector.tag "table" ] >> bodyRows >> Query.count (Expect.equal 180)
-                        , details >> Query.find [ Selector.tag "summary" ] >> Query.has [ Selector.exactText "Show 180 more rows" ]
-                        , details >> Query.find [ Selector.tag "caption" ] >> Query.has [ Selector.exactText "Orders. Rows 121 to 300" ]
-                        , -- nothing is left out, so no "and N more rows"
-                          Query.fromHtml >> Query.findAll [ Selector.tag "tfoot" ] >> Query.count (Expect.equal 0)
-                        ]
-        , test "the rows behind the disclosure are the rows after the first 120, in order" <|
+                lineOf Locale.en 168
+                    |> bodyRows
+                    |> Query.index -1
+                    |> Query.find [ Selector.tag "th" ]
+                    |> Query.has [ Selector.exactText "168" ]
+        , test "the row after the old cap of 120 is in the same table" <|
             \_ ->
-                lineOf Locale.en 300
-                    |> details
-                    |> Query.find [ Selector.tag "tbody" ]
-                    |> Query.findAll [ Selector.tag "tr" ]
-                    |> Query.first
+                lineOf Locale.en 168
+                    |> bodyRows
+                    |> Query.index 120
                     |> Query.find [ Selector.tag "th" ]
                     |> Query.has [ Selector.exactText "121" ]
-        , test "the summary is out of the Tab order: it is visually hidden" <|
+        , test "the table keeps the chart's name as its caption" <|
             \_ ->
-                lineOf Locale.en 300
-                    |> details
-                    |> Query.find [ Selector.tag "summary" ]
-                    |> Query.has [ Selector.attribute (Attr.tabindex -1) ]
-        , test "the browser owns the disclosure: Elm never writes open" <|
+                lineOf Locale.en 168
+                    |> hidden
+                    |> Query.find [ Selector.tag "caption" ]
+                    |> Query.has [ Selector.exactText "Orders" ]
+        , test "1000 rows, the bound: all of them in one table, nothing left out" <|
             \_ ->
-                lineOf Locale.en 300
-                    |> details
-                    |> Query.hasNot [ Selector.attribute (Attr.attribute "open" "") ]
-        , test "121 rows: one more row, in the singular" <|
-            \_ ->
-                lineOf Locale.en 121
-                    |> details
-                    |> Query.find [ Selector.tag "summary" ]
-                    |> Query.has [ Selector.exactText "Show 1 more row" ]
-        , test "3000 rows: the disclosure holds rows 121 to 1000 and says how many are left out" <|
+                lineOf Locale.en 1000
+                    |> Expect.all
+                        [ tables >> Query.count (Expect.equal 1)
+                        , bodyRows >> Query.count (Expect.equal 1000)
+                        , noDisclosure
+                        , noFoot
+                        ]
+        , test "3000 rows: the first 1000 and a note of how many are left out" <|
             \_ ->
                 lineOf Locale.en 3000
                     |> Expect.all
-                        [ details >> Query.find [ Selector.tag "table" ] >> bodyRows >> Query.count (Expect.equal 880)
-                        , details >> Query.find [ Selector.tag "summary" ] >> Query.has [ Selector.exactText "Show 880 more rows" ]
-                        , details >> Query.find [ Selector.tag "caption" ] >> Query.has [ Selector.exactText ("Orders. Rows 121 to " ++ Format.int Locale.en 1000) ]
-                        , details >> Query.find [ Selector.tag "tfoot" ] >> Query.has [ Selector.exactText ("... and " ++ Format.int Locale.en 2000 ++ " more rows") ]
+                        [ tables >> Query.count (Expect.equal 1)
+                        , bodyRows >> Query.count (Expect.equal 1000)
+                        , noDisclosure
+                        , hidden >> Query.find [ Selector.tag "tfoot" ] >> Query.has [ Selector.exactText ("... and " ++ Format.int Locale.en 2000 ++ " more rows") ]
                         ]
-        , test "in Norwegian: the summary, the caption and the note" <|
+        , test "in Norwegian: the note of the rows left out" <|
             \_ ->
                 lineOf Locale.nb 3000
-                    |> Expect.all
-                        [ details >> Query.find [ Selector.tag "summary" ] >> Query.has [ Selector.exactText "Vis 880 rader til" ]
-                        , details >> Query.find [ Selector.tag "caption" ] >> Query.has [ Selector.exactText ("Orders. Rad 121 til " ++ Format.int Locale.nb 1000) ]
-                        , details >> Query.find [ Selector.tag "tfoot" ] >> Query.has [ Selector.exactText ("... og " ++ Format.int Locale.nb 2000 ++ " rader til") ]
-                        ]
-        , test "in Norwegian, one row: the singular" <|
-            \_ ->
-                lineOf Locale.nb 121
-                    |> details
-                    |> Query.find [ Selector.tag "summary" ]
-                    |> Query.has [ Selector.exactText "Vis 1 rad til" ]
-        , test "a chart with no title or ariaLabel captions the rest with the rows alone" <|
+                    |> hidden
+                    |> Query.find [ Selector.tag "tfoot" ]
+                    |> Query.has [ Selector.exactText ("... og " ++ Format.int Locale.nb 2000 ++ " rader til") ]
+        , test "a bar chart of 130 categories with no title: one table of 130 rows" <|
             \_ ->
                 Chart.bar [] [ Chart.series "Late" (List.map toFloat (List.range 1 130)) ]
-                    |> details
-                    |> Query.find [ Selector.tag "caption" ]
-                    |> Query.has [ Selector.exactText "Rows 121 to 130" ]
+                    |> Expect.all
+                        [ tables >> Query.count (Expect.equal 1)
+                        , bodyRows >> Query.count (Expect.equal 130)
+                        , noDisclosure
+                        ]
         ]

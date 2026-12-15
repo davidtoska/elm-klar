@@ -227,7 +227,7 @@ sections : Config.Config -> Locale -> Model -> List (Html Msg)
 sections playground lang model =
     [ choices playground lang model
     , switches playground lang model
-    , segments playground model
+    , segments playground lang model
     , sliders playground lang model
     ]
 
@@ -908,8 +908,8 @@ NotifyChecked value ->
 -- SEGMENTED CONTROL
 
 
-segments : Config.Config -> Model -> Html Msg
-segments playground model =
+segments : Config.Config -> Locale -> Model -> Html Msg
+segments playground lang model =
     Doc.configuredSection playground
         [ "SegmentedControl" ]
         "Segmented control"
@@ -917,7 +917,7 @@ segments playground model =
         [ Doc.configuredExample playground
             [ "SegmentedControl" ]
             { title = "With icons, periods and full width"
-            , description = Just "On the left icons with text (the values are a type of the application), in the middle a period picker, and on the right full width."
+            , description = Just "On the left icons with text (the values are a type of the application), in the middle a period picker, and on the right full width. Each takes the application's settings like every other component; the height follows the density of the page (AppShell.settings or Settings.scope)."
             , code = Just """type Layout = ListLayout | GridLayout | ColumnsLayout
 
 SegmentedControl.view
@@ -928,6 +928,7 @@ SegmentedControl.view
         ]
     , SegmentedControl.selected model.layout -- Layout
     , SegmentedControl.onChange LayoutChanged -- Layout -> Msg
+    , SegmentedControl.settings model.settings
     ]"""
             }
             (grid playground
@@ -948,6 +949,7 @@ SegmentedControl.view
                                 )
                             , Config.keep playground "SegmentedControl" "selected" (SegmentedControl.selected model.layout)
                             , Config.keep playground "SegmentedControl" "onChange" (SegmentedControl.onChange LayoutChanged)
+                            , Config.keep playground "SegmentedControl" "settings" (SegmentedControl.settings (Settings.withLocale lang Settings.default))
                             ]
                         )
                     )
@@ -968,6 +970,7 @@ SegmentedControl.view
                                 )
                             , Config.keep playground "SegmentedControl" "selected" (SegmentedControl.selected (segmentOf "seg-period" model))
                             , Config.keep playground "SegmentedControl" "onChange" (SegmentedControl.onChange (PickChanged "seg-period"))
+                            , Config.keep playground "SegmentedControl" "settings" (SegmentedControl.settings (Settings.withLocale lang Settings.default))
                             ]
                         )
                     )
@@ -988,6 +991,7 @@ SegmentedControl.view
                                 )
                             , Config.keep playground "SegmentedControl" "selected" (SegmentedControl.selected (segmentOf "seg-owner" model))
                             , Config.keep playground "SegmentedControl" "onChange" (SegmentedControl.onChange (PickChanged "seg-owner"))
+                            , Config.keep playground "SegmentedControl" "settings" (SegmentedControl.settings (Settings.withLocale lang Settings.default))
                             ]
                         )
                     )

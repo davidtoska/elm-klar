@@ -28,7 +28,11 @@ function sweepOldProfiles() {
 // a page that loads a large data set under a parallel test run needs more.
 // commandMs: how long one DevTools command may take (default 15 s); the first navigation
 // to an app with a large main.js can take longer under load, while the renderer parses it.
-export async function browser({ waitMs = 12000, commandMs = 15000 } = {}) {
+// language: navigator.language and Accept-Language of the page (default en-GB). Fixed on
+// purpose: on a machine whose Windows region is Norway, a fresh headless profile switched
+// navigator.language from en-GB to nb a few seconds after start in about 2 of 3 starts, so a
+// page that takes its language from the browser turned Norwegian in the middle of a test.
+export async function browser({ waitMs = 12000, commandMs = 15000, language = "en-GB" } = {}) {
   const candidates = [process.env.KLAR_BROWSER,
     'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
     'C:/Program Files/Google/Chrome/Application/chrome.exe',
@@ -44,7 +48,7 @@ export async function browser({ waitMs = 12000, commandMs = 15000 } = {}) {
   const child = spawn(executable, ['--headless=new', '--disable-gpu', '--no-first-run',
     '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
     '--disable-backgrounding-occluded-windows',
-    '--no-default-browser-check', '--remote-debugging-address=127.0.0.1',
+    '--no-default-browser-check', `--lang=${language}`, `--accept-lang=${language}`, '--remote-debugging-address=127.0.0.1',
     '--remote-debugging-port=0', `--user-data-dir=${profile}`,
     // Ubuntu 24.04 (GitHub's runners) forbids the unprivileged user namespaces that
     // Chromium's sandbox needs, so there it would exit at once.
@@ -206,6 +210,8 @@ export async function browser({ waitMs = 12000, commandMs = 15000 } = {}) {
     await send('Page.enable');
     await send('Emulation.setFocusEmulationEnabled', { enabled: true });
     await send('Emulation.setDeviceMetricsOverride', { width: 1024, height: 768, deviceScaleFactor: 1, mobile: false });
+    const { userAgent } = await send('Browser.getVersion');
+    await send('Network.setUserAgentOverride', { userAgent, acceptLanguage: language });
     return { close, send, evaluate, wait, click, key, errors,
       async text(selector, value) {
         await click(selector);
