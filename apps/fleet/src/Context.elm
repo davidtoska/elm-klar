@@ -1,13 +1,22 @@
-module Context exposing (t)
+module Context exposing (Context, make)
 
-{-| What every page needs to write its texts: the settings (language, theme, density, zone
-and clock) that Main keeps. Pages take `Settings.Settings` and say `t settings Key`.
+{-| What every page needs to write its texts and times: the settings Klar's components take
+(language, theme, density, zone), the language alone for `Copy`, and the clock. Main builds one
+per view; pages never keep it.
 -}
 
-import Copy exposing (Key)
+import Klar.Locale exposing (Locale)
 import Klar.Settings as Settings
+import Time
 
 
-t : Settings.Settings -> Key -> String
-t settings =
-    Copy.text (Settings.locale settings)
+type alias Context =
+    { settings : Settings.Settings
+    , locale : Locale
+    , now : Time.Posix
+    }
+
+
+make : Settings.Settings -> Time.Posix -> Context
+make settings now =
+    { settings = settings, locale = Settings.locale settings, now = now }

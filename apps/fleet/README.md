@@ -6,7 +6,7 @@ delivery exceptions and on-time performance. Elm client (public Klar modules onl
 Go `net/http` server, SQLite (`modernc.org/sqlite`). All data is synthetic.
 [SPEC.md](SPEC.md) describes the target; [FINDINGS.md](FINDINGS.md) lists Klar friction.
 
-Status: slice F3 (domain schema and core seed, 14 Dec 2026) on top of F2 (sessions, preferences, languages, flags, clock) on top of F1 (server frame) of
+Status: slice F5 (client foundation and the browser file, 15 Dec 2026) on top of F3 (domain schema and core seed, 14 Dec 2026) on top of F2 (sessions, preferences, languages, flags, clock) on top of F1 (server frame) of
 the plan `.autobuild/apps/fleet.md`. The server has the request frame of COMMON 1.6-1.12 (flat
 error body, the four route wrappers from one table, 27 named permissions over six roles,
 idempotency per user with a body hash, one audit writer, one list builder) and, from F2: users
@@ -189,5 +189,10 @@ their final shape, `user_depots`, `preferences`, `saved_views`, `notifications`,
 | --- | --- |
 | Screens built | 5 (target 24) |
 | Go test functions | see the report of the lane (`server/frame_test.go`, `auth_test.go`; harness in `harness_test.go`) |
-| Browser cases | 0 (no browser file yet) |
-| elm-test cases | 0 (no `tests/` yet) |
+| Browser cases | 7 in `scripts/browser.test.mjs`: C1, C1b (switch demo user), C2, C3, C4, C12, C13a (small seed, fixed clock) |
+| elm-test cases | 15 (`tests/RouteTest.elm`, `ApiTest.elm`, `ClockTest.elm`) |
+
+F5 client structure: `Main` (model, update, view), `Route`, `Context` (a record of settings, language and
+clock that every page takes), `Copy` and `Copy.Orders` (texts as functions of the language, no `Key` union),
+`Api`, `Lists`, `Navigation`, `Ui`, and `Page.*` (sign-in, dashboard, orders, vehicles, settings, not found, no access).
+After sign-in on a `--demo` server the user menu has "Switch demo user" (`POST /api/demo-session`).

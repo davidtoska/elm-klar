@@ -1,6 +1,5 @@
 module Ui exposing
     ( Attempt
-    , Ctx
     , attemptAnswered
     , attemptKey
     , dateText
@@ -15,22 +14,20 @@ module Ui exposing
     , posixOr
     , priorityTone
     , routeTone
-    , staff
     , statusOptions
-    , t
     , vehicleTone
     , windowMinutes
     , windowText
     )
 
-{-| Helpers every page shares: the context a page receives, the Idempotency-Key of a
-write, the colour of a status and the way a server timestamp is shown.
+{-| Helpers every page shares: the Idempotency-Key of a write, the colour of a status and the way a server timestamp is shown.
 -}
 
 import Api exposing (Failure)
-import Browser.Navigation as Nav
 import Clock
+import Context exposing (Context)
 import Copy
+import Copy.Orders as Words
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Klar.Alert as Alert
@@ -42,27 +39,6 @@ import Klar.Select as Select
 import Klar.Settings as Settings
 import Klar.Theme as Theme
 import Time
-
-
-{-| What Main gives a page on every message. `key` is fresh for every message, so a
-write that starts now can use it as its Idempotency-Key.
--}
-type alias Ctx =
-    { settings : Settings.Settings
-    , navKey : Nav.Key
-    , key : String
-    , user : Api.User
-    }
-
-
-t : Settings.Settings -> Copy.Key -> String
-t settings =
-    Copy.text (Settings.locale settings)
-
-
-staff : Ctx -> Bool
-staff ctx =
-    ctx.user.role /= "driver"
 
 
 
@@ -78,18 +54,18 @@ type alias Attempt =
 {-| A retry of the same body reuses the key of the attempt that got no answer, so the
 server cannot apply it twice; anything else gets the fresh key.
 -}
-attemptKey : Ctx -> Attempt -> String -> ( String, Attempt )
-attemptKey ctx attempt body =
+attemptKey : String -> Attempt -> String -> ( String, Attempt )
+attemptKey fresh attempt body =
     case attempt of
         Just previous ->
             if previous.body == body then
                 ( previous.key, attempt )
 
             else
-                ( ctx.key, Just { key = ctx.key, body = body } )
+                ( fresh, Just { key = fresh, body = body } )
 
         Nothing ->
-            ( ctx.key, Just { key = ctx.key, body = body } )
+            ( fresh, Just { key = fresh, body = body } )
 
 
 {-| After a reply the key is spent, except when the server never answered (network,
@@ -276,6 +252,6 @@ A `download` link, so the application does not take the click as navigation and 
 -- KLAR GAP: `Klar.Link` has no link to a server file that the browser downloads (`internal`
 is taken by the router), so this is a plain anchor.
 -}
-exportLink : Settings.Settings -> String -> Html msg
-exportLink settings url =
-    Html.a [ Attr.href url, Attr.download "", Attr.id "export-csv" ] [ Html.text (t settings Copy.ExportCsv) ]
+exportLink : Context -> String -> Html msg
+exportLink ctx url =
+    Html.a [ Attr.href url, Attr.download "", Attr.id "export-csv" ] [ Html.text (Words.exportCsv ctx.locale) ]

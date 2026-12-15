@@ -3,8 +3,8 @@ port module Main exposing (main)
 import Api exposing (DemoUser, Failure, Order, Paged, Tiles, User, Vehicle)
 import Browser
 import Browser.Navigation as Nav
-import Context
-import Copy exposing (Key(..))
+import Context exposing (Context)
+import Copy
 import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
@@ -13,6 +13,7 @@ import Klar.AppShell as AppShell
 import Klar.Button as Button
 import Klar.Icon as Icon
 import Klar.Locale as Locale
+import Klar.Menu as Menu
 import Klar.PasswordInput as PasswordInput
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Select as Select
@@ -49,6 +50,8 @@ type alias Model =
     , route : Route
     , shell : AppShell.State String
     , settings : Settings.Settings
+    , now : Time.Posix
+    , userMenu : Menu.State
     , session : Remote User
     , email : String
     , password : PasswordInput.State
@@ -74,6 +77,9 @@ type Msg
     | SubmitSignIn
     | SignedIn (Result Failure User)
     | RequestSignOut
+    | UserMenuMsg Menu.Msg
+    | SwitchDemo String
+    | Switched (Result Failure User)
     | SignedOut (Result Failure ())
     | GotTiles (Result Failure Tiles)
     | OrdersMsg (ServerList.Msg Order)
@@ -112,6 +118,8 @@ init flags url key =
       , route = route
       , shell = AppShell.init { id = "fleet-shell", key = key, url = url }
       , settings = Preferences.fromFlags flags
+      , now = Time.millisToPosix 0
+      , userMenu = Menu.init "user-menu"
       , session = Remote.Loading
       , email = ""
       , password = PasswordInput.init "sign-in-password"
@@ -146,14 +154,14 @@ remember model =
     ( model, savePreferences (E.encode 0 (Settings.encodePreferences model.settings)) )
 
 
-t : Model -> Key -> String
-t model =
-    Context.t model.settings
+context : Model -> Context
+context model =
+    Context.make model.settings model.now
 
 
-navigation : Settings.Settings -> Remote User -> List (SideNav.Entry String Msg)
-navigation settings session =
-    Navigation.entries settings (Remote.toMaybe session |> Maybe.map .role |> Maybe.withDefault "")
+navigation : Context -> Remote User -> List (SideNav.Entry String Msg)
+navigation ctx session =
+    Navigation.entries ctx (Remote.toMaybe session |> Maybe.map .role |> Maybe.withDefault "")
 
 
 
@@ -178,7 +186,7 @@ update msg model =
                             Route.fromUrl url
 
                         ( entered, load ) =
-                            enter { model | route = route, query = Maybe.withDefault "" url.query, shell = AppShell.setPage (navigation model.settings model.session) (Route.key route) shell }
+                            enter { model | route = route, query = Maybe.withDefault "" url.query, shell = AppShell.setPage (navigation (context model) model.session) (Route.key route) shell }
                     in
                     ( entered, Cmd.batch [ Cmd.map ShellMsg cmd, load ] )
 
@@ -224,19 +232,46 @@ update msg model =
         RequestSignOut ->
             ( model, Api.send "DELETE" "/api/session" Nothing Nothing (D.succeed ()) SignedOut )
 
-        SignedOut _ ->
-            ( { model
-                | session = Remote.NotAsked
-                , tiles = Remote.NotAsked
-                , orders = newList "orders" [ "status", "window" ]
-                , ordersStatus = Select.init "orders-status"
-                , ordersWindow = ( 0, Nothing )
-                , vehicles = newList "vehicles" [ "status" ]
-                , vehiclesStatus = Select.init "vehicles-status"
-                , signInFailure = Nothing
-              }
-            , Cmd.none
+        UserMenuMsg inner ->
+            let
+                ( userMenu, cmd ) =
+                    Menu.update inner model.userMenu
+            in
+            ( { model | userMenu = userMenu }, Cmd.map UserMenuMsg cmd )
+
+        SwitchDemo email ->
+            ( model
+            , Api.send "POST" "/api/demo-session" Nothing (Just (E.object [ ( "email", E.string email ) ])) Api.userDecoder Switched
             )
+
+        Switched (Ok user) ->
+            -- As a sign-in: nothing of the old user's lists stays. The address stays when the new role may open it.
+            let
+                fresh =
+                    forgetLists model
+
+                allowed =
+                    user.role /= "driver" || List.member fresh.route [ Route.Orders, Route.Settings, Route.NotFound ]
+
+                kept =
+                    if allowed then
+                        fresh
+
+                    else
+                        { fresh | route = Route.Dashboard }
+
+                ( next, cmd ) =
+                    signedIn user kept
+            in
+            ( next
+            , Cmd.batch [ cmd, redirect model.key allowed next.route ]
+            )
+
+        Switched (Err failure) ->
+            ( expireFailure failure model, Cmd.none )
+
+        SignedOut _ ->
+            ( { model | session = Remote.NotAsked, signInFailure = Nothing } |> forgetLists, Cmd.none )
 
         GotTiles result ->
             ( { model | tiles = Remote.settle model.tiles (Result.mapError Api.failureProblem result) }
@@ -306,7 +341,7 @@ update msg model =
             remember { model | settings = Settings.withDensity density model.settings }
 
         Tick now ->
-            ( { model | settings = Settings.withNow now model.settings }, Cmd.none )
+            ( { model | now = now, settings = Settings.withNow now model.settings }, Cmd.none )
 
 
 {-| A 401 from any request ends the session in the client too.
@@ -330,6 +365,29 @@ expireFailure failure model =
         model
 
 
+redirect : Nav.Key -> Bool -> Route -> Cmd msg
+redirect key allowed route =
+    if allowed then
+        Cmd.none
+
+    else
+        Nav.replaceUrl key (Route.toPath route)
+
+
+{-| Nothing the last user loaded stays: sign-out and the demo switch start from empty lists.
+-}
+forgetLists : Model -> Model
+forgetLists model =
+    { model
+        | tiles = Remote.NotAsked
+        , orders = newList "orders" [ "status", "window" ]
+        , ordersStatus = Select.init "orders-status"
+        , ordersWindow = ( 0, Nothing )
+        , vehicles = newList "vehicles" [ "status" ]
+        , vehiclesStatus = Select.init "vehicles-status"
+    }
+
+
 signedIn : User -> Model -> ( Model, Cmd Msg )
 signedIn user model =
     let
@@ -341,10 +399,10 @@ signedIn user model =
                 model.route
 
         next =
-            { model | session = Remote.Loaded user, signInFailure = Nothing, route = home, settings = Preferences.withSession user model.settings }
+            { model | session = Remote.Loaded user, signInFailure = Nothing, route = home, now = user.now, settings = Preferences.withSession user model.settings }
 
         ( entered, load ) =
-            enter { next | shell = AppShell.setPage (navigation next.settings next.session) (Route.key home) next.shell }
+            enter { next | shell = AppShell.setPage (navigation (context next) next.session) (Route.key home) next.shell }
     in
     ( entered
     , Cmd.batch
@@ -500,7 +558,7 @@ view model =
 signInView : Model -> Html Msg
 signInView model =
     PageSignIn.view
-        { settings = model.settings
+        { context = context model
         , failure = model.signInFailure
         , email = model.email
         , password = model.password
@@ -515,39 +573,76 @@ signInView model =
 
 pageName : Model -> String
 pageName model =
+    let
+        locale =
+            Settings.locale model.settings
+    in
     case model.route of
         Route.Dashboard ->
-            t model Dashboard
+            Copy.dashboard locale
 
         Route.Orders ->
-            t model Orders
+            Copy.orders locale
 
         Route.Vehicles ->
-            t model Vehicles
+            Copy.vehicles locale
 
         Route.Settings ->
-            t model SettingsTitle
+            Copy.settingsTitle locale
 
         Route.NotFound ->
-            t model NotFoundTitle
+            Copy.notFoundTitle locale
+
+
+{-| The user menu of a demo server: the other demo users, one click each (COMMON 1.5).
+-}
+demoMenu : Model -> User -> Html Msg
+demoMenu model user =
+    let
+        locale =
+            model.settings |> Settings.locale
+
+        others =
+            Remote.toMaybe model.demoUsers |> Maybe.withDefault [] |> List.filter (\demo -> demo.email /= user.email)
+    in
+    Menu.view UserMenuMsg
+        [ Menu.kebab (Copy.switchDemoUser locale)
+        , Menu.alignEnd
+        , Menu.settings model.settings
+        , Menu.items (Menu.heading (Copy.switchDemoUser locale) :: List.map (\demo -> Menu.item (demo.name ++ " · " ++ Copy.role locale demo.role) (SwitchDemo demo.email)) others)
+        ]
+        model.userMenu
 
 
 appFrame : Model -> User -> Html Msg
 appFrame model user =
+    let
+        ctx =
+            context model
+
+        menu =
+            if user.demo && Remote.toMaybe model.demoUsers /= Just [] then
+                [ AppShell.userMenu (demoMenu model user) ]
+
+            else
+                []
+    in
     AppShell.view
-        [ AppShell.state ShellMsg model.shell
-        , AppShell.settings model.settings
-        , AppShell.brand (AppShell.brandLink { name = t model AppName, href = Route.toPath Route.Dashboard, logo = Just (Icon.sized Icon.Large Icon.truck) })
-        , AppShell.userName user.name
-        , AppShell.userRole (Copy.role (Settings.locale model.settings) user.role)
-        , AppShell.sidebar (AppShell.sideNav ShellMsg [ SideNav.entries (navigation model.settings model.session), SideNav.settings model.settings ] model.shell)
-        , AppShell.pageTitle (pageName model)
-        , AppShell.banner (Text.caption (t model DemoSynthetic))
-        , AppShell.contentMaxWidth 1600
-        , AppShell.actions
-            [ Button.view [ Button.ghost, Button.small, Button.icon Icon.logOut, Button.onClick RequestSignOut, Button.settings model.settings ] (t model SignOut)
+        ([ AppShell.state ShellMsg model.shell
+         , AppShell.settings model.settings
+         , AppShell.brand (AppShell.brandLink { name = Copy.appName ctx.locale, href = Route.toPath Route.Dashboard, logo = Just (Icon.sized Icon.Large Icon.truck) })
+         , AppShell.userName user.name
+         , AppShell.userRole (Copy.role ctx.locale user.role)
+         , AppShell.sidebar (AppShell.sideNav ShellMsg [ SideNav.entries (navigation ctx model.session), SideNav.settings model.settings ] model.shell)
+         , AppShell.pageTitle (pageName model)
+         , AppShell.banner (Text.caption (Copy.demoSynthetic ctx.locale))
+         , AppShell.contentMaxWidth 1600
+         , AppShell.actions
+            [ Button.view [ Button.ghost, Button.small, Button.icon Icon.logOut, Button.onClick RequestSignOut, Button.settings model.settings ] (Copy.signOut ctx.locale)
             ]
-        ]
+         ]
+            ++ menu
+        )
         [ pageView model user ]
 
 
@@ -562,15 +657,18 @@ pageView model user =
                 body
 
             else
-                PageNoAccess.view model.settings (pageName model)
+                PageNoAccess.view ctx (pageName model)
+
+        ctx =
+            context model
     in
     case model.route of
         Route.Dashboard ->
-            only staff (PageDashboard.view { settings = model.settings, userName = user.name, tiles = model.tiles, onReload = Reload })
+            only staff (PageDashboard.view { context = ctx, userName = user.name, tiles = model.tiles, onReload = Reload })
 
         Route.Orders ->
             PageOrders.view
-                { settings = model.settings
+                { context = ctx
                 , orders = model.orders
                 , status = model.ordersStatus
                 , window = model.ordersWindow
@@ -583,7 +681,7 @@ pageView model user =
         Route.Vehicles ->
             only staff
                 (PageVehicles.view
-                    { settings = model.settings
+                    { context = ctx
                     , vehicles = model.vehicles
                     , status = model.vehiclesStatus
                     , toMsg = VehiclesMsg
@@ -593,7 +691,7 @@ pageView model user =
                 )
 
         Route.Settings ->
-            PageSettings.view { settings = model.settings, setLocale = SetLocale, setMode = SetMode, setDensity = SetDensity }
+            PageSettings.view { context = ctx, setLocale = SetLocale, setMode = SetMode, setDensity = SetDensity }
 
         Route.NotFound ->
-            PageNotFound.view model.settings
+            PageNotFound.view ctx

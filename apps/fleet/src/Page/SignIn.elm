@@ -4,8 +4,8 @@ module Page.SignIn exposing (Config, view)
 -}
 
 import Api exposing (DemoUser, Failure)
-import Context exposing (t)
-import Copy exposing (Key(..))
+import Context exposing (Context)
+import Copy
 import Dict
 import Html exposing (Html)
 import Klar.Alert as Alert
@@ -23,7 +23,7 @@ import Klar.Theme as Theme
 
 
 type alias Config msg =
-    { settings : Settings.Settings
+    { context : Context
     , failure : Maybe Failure
     , email : String
     , password : PasswordInput.State
@@ -40,7 +40,10 @@ view : Config msg -> Html msg
 view config =
     let
         settings =
-            config.settings
+            config.context.settings
+
+        locale =
+            config.context.locale
 
         problem field =
             config.failure |> Maybe.andThen (\failure -> Dict.get field failure.fields)
@@ -51,10 +54,10 @@ view config =
                     if Dict.isEmpty failure.fields then
                         Just
                             (if failure.status == 401 && failure.code == "badCredentials" then
-                                t settings WrongCredentials
+                                Copy.wrongCredentials locale
 
                              else if failure.status == 401 then
-                                t settings SessionExpired
+                                Copy.sessionExpired locale
 
                              else
                                 failure.message
@@ -69,9 +72,9 @@ view config =
     Settings.scope settings
         [ Layout.container [ Layout.maxWidth 720, Layout.padding 10 ]
             [ Layout.stack [ Layout.gap 6 ]
-                [ Layout.row [ Layout.gap 3, Layout.alignCenter ] [ Icon.sized Icon.Huge Icon.truck, Text.title (t settings AppName) ]
-                , Text.lead (t settings SignInIntro)
-                , Card.view [ Card.title (t settings SignInTitle), Card.subtitle (t settings DemoSynthetic) ]
+                [ Layout.row [ Layout.gap 3, Layout.alignCenter ] [ Icon.sized Icon.Huge Icon.truck, Text.title (Copy.appName locale) ]
+                , Text.lead (Copy.signInIntro locale)
+                , Card.view [ Card.title (Copy.signInTitle locale), Card.subtitle (Copy.demoSynthetic locale) ]
                     [ Layout.stack [ Layout.gap 4 ]
                         [ case generalProblem of
                             Just message ->
@@ -81,7 +84,7 @@ view config =
                                 Html.text ""
                         , TextInput.view
                             [ TextInput.id "sign-in-email"
-                            , TextInput.label (t settings Email)
+                            , TextInput.label (Copy.email locale)
                             , TextInput.email
                             , TextInput.value config.email
                             , TextInput.onInput config.onEmail
@@ -90,21 +93,21 @@ view config =
                             , TextInput.settings settings
                             ]
                         , PasswordInput.view config.onPassword
-                            [ PasswordInput.label (t settings Password)
+                            [ PasswordInput.label (Copy.password locale)
                             , PasswordInput.currentPassword
                             , PasswordInput.onEnter config.onSubmit
                             , PasswordInput.errorMaybe (problem "password")
                             , PasswordInput.settings settings
                             ]
                             config.password
-                        , Button.view [ Button.primary, Button.id "sign-in", Button.submit, Button.onClick config.onSubmit, Button.loading config.busy, Button.settings settings ] (t settings SignIn)
+                        , Button.view [ Button.primary, Button.id "sign-in", Button.submit, Button.onClick config.onSubmit, Button.loading config.busy, Button.settings settings ] (Copy.signIn locale)
                         ]
                     ]
                 , if Remote.toMaybe config.demoUsers == Just [] then
                     Html.text ""
 
                   else
-                    Card.view [ Card.title (t settings DemoUsers), Card.subtitle (t settings DemoUsersHint), Card.headingLevel 2 ]
+                    Card.view [ Card.title (Copy.demoUsers locale), Card.subtitle (Copy.demoUsersHint locale), Card.headingLevel 2 ]
                         (RemoteView.view [ RemoteView.id "demo-users", RemoteView.settings settings ]
                             config.demoUsers
                             (\users ->
@@ -112,7 +115,7 @@ view config =
                                     (List.map
                                         (\demo ->
                                             Button.view [ Button.secondary, Button.small, Button.onClick (config.onPick demo.email), Button.settings settings ]
-                                                (demo.name ++ " · " ++ Copy.role (Settings.locale settings) demo.role)
+                                                (demo.name ++ " · " ++ Copy.role locale demo.role)
                                         )
                                         users
                                     )

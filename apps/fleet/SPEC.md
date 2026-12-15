@@ -28,9 +28,9 @@ Slice F1 took the order, route, vehicle and driver detail and form pages, the ro
 the exception queue, the audit log and the command palette out of the tree: they sat on
 migration 1's JSON and are rebuilt on the new schema by the slices named here.
 
-1. built: Sign-in (demo users listed, never their passwords).
+1. built: Sign-in (demo users listed, never their passwords); on a demo server the user menu switches demo user without typing (browser C1b).
 2. partial: Dashboard: stat tiles only (charts return with F11 and the report slices).
-3. partial: Orders list: server paging, sort, status filter, text, a line saying the list shows the last 90 days (F5 adds the "All dates" link and the other filters); no row link until F8.
+3. partial: Orders list: server paging, sort, status filter, text, a line saying the list shows the last 90 days with the "All dates" link, the query in the address, CSV export (F5; the other filters come with F22); no row link until F8.
 4. planned (F8): Order detail with stop, exceptions, proof of delivery.
 5. planned (F9): Order create/edit form with per-field server errors and version conflicts.
 6. planned: Route board (Klar.Kanban by route status).

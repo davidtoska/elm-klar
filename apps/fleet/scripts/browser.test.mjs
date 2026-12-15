@@ -1,6 +1,7 @@
 // Fleet browser cases (COMMON 4.3). One server (small seed, fixed clock) and one browser for the file.
 // F5: C1 sign in, C2 deep link and sign out, C3 route sweep (the app signs in and shows orders and
-// vehicles), C4 lists. C12 and the first half of C13 follow in the same file when they are built.
+// vehicles), C4 lists, C1b the "Switch demo user" menu (COMMON 1.5), C12 empty and failed, C13a a typed
+// search survives a 401 and a new sign-in.
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { browser } from '../../../scripts/lib/browser.mjs';
@@ -180,5 +181,69 @@ test('C4 list: search, sort, filter, window, the address carries them, reload ke
   const vehicles = (await api(server.url, cookie, 'GET', '/api/vehicles?pageSize=1&status=in_service')).body.total;
   await see(page, String(vehicles));
   assert.deepEqual(await checkPage(page), []);
+  assert.deepEqual(problems(page, expectedRefusals), []);
+});
+
+test('C1b switch demo user: the user menu signs in as another demo user and keeps the address when it may', { timeout: 60000 }, async () => {
+  await signIn(page, server.url, people.ada, '/vehicles');
+  await see(page, people.ada.name);
+  await pressMatching('button', /^Switch demo user$/);
+  await pressMatching('[role=menuitem]', /Ola Hansen/);
+  await see(page, people.ola.name);
+  // A driver may not open vehicles: the switch goes to the driver's home, not to No access.
+  await page.wait('location.pathname === "/orders"', 'the driver landing on orders');
+  await pressMatching('button', /^Switch demo user$/);
+  await pressMatching('[role=menuitem]', /Dana Dispatcher/);
+  await see(page, people.dana.name);
+  await goto(page, server.url + '/orders');
+  const session = await page.evaluate(`fetch('/api/session').then(r => r.json()).then(s => s.email)`);
+  assert.equal(session, people.dana.email);
+  assert.deepEqual(problems(page, expectedRefusals), []);
+});
+
+test('C12 empty and failed: no hits show the empty state, offline shows the failure with old rows, online retry works', { timeout: 120000 }, async () => {
+  await signIn(page, server.url, people.ada, '/orders?window=all');
+  await see(page, 'Orders');
+  await page.wait(`document.querySelectorAll('table tbody tr, [role=row]').length > 2`, 'rows');
+  await page.text('input[id$="-search"]', 'zzzz-nothing-matches');
+  // Klar's table says "No matches" with its clear action when a search or filter is active.
+  await see(page, 'No matches');
+  assert.deepEqual(await checkPage(page), []);
+  await pressMatching('button', /^\s*Clear search and filters\s*$/);
+  await gone(page, 'No matches');
+  await page.wait(`document.querySelectorAll('table tbody tr, [role=row]').length > 2`, 'rows after clearing the search');
+
+  // Offline: the next request fails, the rows already shown stay, and a retry is offered.
+  const rowsBefore = await page.evaluate(`document.querySelectorAll('table tbody tr, [role=row]').length`);
+  await page.setOffline(true);
+  await pressMatching('button', /^\s*Refresh\s*$/);
+  await page.wait(`/retry|try again/i.test(document.body.innerText)`, 'a retry offer');
+  assert.ok(await page.evaluate(`document.querySelectorAll('table tbody tr, [role=row]').length`) >= Math.min(rowsBefore, 3), 'the old rows stay');
+  await page.setOffline(false);
+  await pressMatching('button', /retry|try again/i);
+  await page.wait(`!/retry|try again/i.test(document.body.innerText)`, 'the failure to go after the retry');
+  await page.wait(`document.querySelectorAll('table tbody tr, [role=row]').length > 2`, 'rows after the retry');
+  assert.deepEqual(await checkPage(page), []);
+});
+
+test('C13a session ended: a typed search survives a 401 and a new sign-in', { timeout: 120000 }, async () => {
+  const cookie = await apiSignIn(server.url, people.ada);
+  const first = (await api(server.url, cookie, 'GET', '/api/orders?pageSize=1&window=all&sort=number&dir=asc')).body.items[0];
+  await signIn(page, server.url, people.ada, '/orders?window=all');
+  await page.wait(`!!document.querySelector('input[id$="-search"]')`, 'the search field');
+  await page.text('input[id$="-search"]', first.number);
+  await page.wait(`location.search.includes("search=${first.number}")`, 'the search in the address');
+  // The session ends behind the page's back; the next action meets a 401.
+  await page.send('Network.deleteCookies', { name: 'fleet_session', url: server.url });
+  await pressMatching('button', /^\s*Refresh\s*$/);
+  await page.wait('!!document.querySelector("#sign-in-email")', 'the sign-in form after the 401');
+  await see(page, 'Your session has ended. Sign in again.');
+  await page.text('#sign-in-email', people.ada.email);
+  await page.click('input[type=password]');
+  await page.send('Input.insertText', { text: people.ada.password });
+  await page.click('#sign-in');
+  await page.wait('!document.querySelector("#sign-in-email")', 'the sign-in form to go');
+  await page.wait(`location.pathname === "/orders" && location.search.includes("search=${first.number}")`, 'the same page and search');
+  assert.equal(await page.evaluate(`document.querySelector('input[id$="-search"]').value`), first.number, 'the typed text is still there');
   assert.deepEqual(problems(page, expectedRefusals), []);
 });

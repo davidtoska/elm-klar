@@ -1,17 +1,16 @@
 module Page.NotFound exposing (view)
 
-import Context exposing (t)
-import Copy exposing (Key(..))
+import Context exposing (Context)
+import Copy
 import Html exposing (Html)
 import Klar.EmptyState as EmptyState
 import Klar.Layout as Layout
 import Klar.PageHeader as PageHeader
-import Klar.Settings as Settings
 
 
-view : Settings.Settings -> Html msg
-view settings =
+view : Context -> Html msg
+view ctx =
     Layout.stack [ Layout.gap 4 ]
-        [ PageHeader.view [ PageHeader.title (t settings NotFoundTitle) ]
-        , EmptyState.view [ EmptyState.title (t settings NotFoundTitle), EmptyState.description (t settings NotFoundBody), EmptyState.settings settings ]
+        [ PageHeader.view [ PageHeader.title (Copy.notFoundTitle ctx.locale) ]
+        , EmptyState.view [ EmptyState.title (Copy.notFoundTitle ctx.locale), EmptyState.description (Copy.notFoundBody ctx.locale), EmptyState.settings ctx.settings ]
         ]

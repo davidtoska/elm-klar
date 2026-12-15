@@ -4,35 +4,37 @@ module Navigation exposing (entries)
 the driver a run sheet; the others see dashboard, orders and vehicles.
 -}
 
-import Context exposing (t)
-import Copy exposing (Key(..))
+import Context exposing (Context)
+import Copy
 import Klar.Icon as Icon
 import Klar.Ids as Ids
-import Klar.Settings as Settings
 import Klar.SideNav as SideNav
 import Route
 
 
-entries : Settings.Settings -> String -> List (SideNav.Entry String msg)
-entries settings role =
+entries : Context -> String -> List (SideNav.Entry String msg)
+entries ctx role =
     let
+        locale =
+            ctx.locale
+
         item route label icon =
             SideNav.item Ids.string { key = Route.key route, label = label, href = Route.toPath route }
                 |> SideNav.withIcon icon
 
         preferences =
-            SideNav.section (t settings Administration) [ item Route.Settings (t settings SettingsTitle) Icon.settings ]
+            SideNav.section (Copy.administration locale) [ item Route.Settings (Copy.settingsTitle locale) Icon.settings ]
     in
     if role == "driver" then
-        [ SideNav.section (t settings Operations) [ item Route.Orders (t settings Orders) Icon.package ]
+        [ SideNav.section (Copy.operations locale) [ item Route.Orders (Copy.orders locale) Icon.package ]
         , preferences
         ]
 
     else
-        [ SideNav.section (t settings Operations)
-            [ item Route.Dashboard (t settings Dashboard) Icon.home
-            , item Route.Orders (t settings Orders) Icon.package
-            , item Route.Vehicles (t settings Vehicles) Icon.truck
+        [ SideNav.section (Copy.operations locale)
+            [ item Route.Dashboard (Copy.dashboard locale) Icon.home
+            , item Route.Orders (Copy.orders locale) Icon.package
+            , item Route.Vehicles (Copy.vehicles locale) Icon.truck
             ]
         , preferences
         ]

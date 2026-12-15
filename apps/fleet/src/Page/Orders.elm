@@ -6,8 +6,9 @@ the whole answer.
 -}
 
 import Api exposing (Order)
-import Context exposing (t)
-import Copy exposing (Key(..))
+import Context exposing (Context)
+import Copy
+import Copy.Orders as Words
 import Html exposing (Html)
 import Klar.Button as Button
 import Klar.EmptyState as EmptyState
@@ -17,14 +18,13 @@ import Klar.Layout as Layout
 import Klar.PageHeader as PageHeader
 import Klar.Select as Select
 import Klar.ServerList as ServerList
-import Klar.Settings as Settings
 import Klar.Table as Table
 import Klar.Text as Text
 import Ui
 
 
 type alias Config msg =
-    { settings : Settings.Settings
+    { context : Context
     , orders : ServerList.State Int Order
     , status : Select.State String
     , window : ( Int, Maybe String )
@@ -39,47 +39,47 @@ view : Config msg -> Html msg
 view config =
     let
         settings =
-            config.settings
+            config.context.settings
 
         locale =
-            Settings.locale settings
+            config.context.locale
     in
     Layout.stack [ Layout.gap 4 ]
         [ PageHeader.view
-            [ PageHeader.title (t settings Orders)
+            [ PageHeader.title (Copy.orders locale)
             , PageHeader.actions
-                [ Button.view [ Button.secondary, Button.icon Icon.refresh, Button.onClick config.onReload, Button.settings settings ] (t settings Refresh) ]
+                [ Button.view [ Button.secondary, Button.icon Icon.refresh, Button.onClick config.onReload, Button.settings settings ] (Copy.refresh locale) ]
             ]
         , Select.view config.statusMsg
-            [ Select.label (t settings StatusFilter)
-            , Select.placeholder (t settings AllStatuses)
+            [ Select.label (Words.statusFilter locale)
+            , Select.placeholder (Words.allStatuses locale)
             , Select.clearable
             , Select.options (Ui.statusOptions locale [ "new", "planned", "dispatched", "out", "delivered", "failed", "returned", "on_hold", "cancelled" ])
             , Select.settings settings
             ]
             config.status
         , windowLine config
-        , Ui.exportLink settings (Api.exportUrl "orders" (ServerList.query config.orders) (ServerList.params config.orders))
+        , Ui.exportLink config.context (Api.exportUrl "orders" (ServerList.query config.orders) (ServerList.params config.orders))
         , ServerList.viewTable config.toMsg
             [ Table.rowId Ids.int .id
             , Table.rowLabel .number
             , Table.columns
-                [ Table.text (Table.columnId "number") (t settings Number) .number [ Table.minWidth 110 ]
-                , Table.text (Table.columnId "customer") (t settings Customer) .customer [ Table.minWidth 180 ]
-                , Table.text (Table.columnId "city") (t settings City) .city []
-                , Table.text (Table.columnId "depot") (t settings Depot) .depotName []
-                , Table.text (Table.columnId "dueOn") (t settings Window) (\o -> Ui.dateText settings o.dueOn ++ " " ++ Ui.windowMinutes o.windowFromMin o.windowToMin) [ Table.minWidth 190 ]
-                , Table.int (Table.columnId "weight") (t settings Weight) (\o -> o.weightG // 1000) [ Table.alignRight ]
-                , Table.badge (Table.columnId "priority") (t settings Priority) (\o -> ( Ui.priorityTone o.priority, Copy.priority locale o.priority )) []
-                , Table.status (Table.columnId "status") (t settings Status) (\o -> ( Ui.orderTone o.status, Copy.status locale o.status )) []
+                [ Table.text (Table.columnId "number") (Words.number locale) .number [ Table.minWidth 110 ]
+                , Table.text (Table.columnId "customer") (Words.customer locale) .customer [ Table.minWidth 180 ]
+                , Table.text (Table.columnId "city") (Words.city locale) .city []
+                , Table.text (Table.columnId "depot") (Words.depot locale) .depotName []
+                , Table.text (Table.columnId "dueOn") (Words.window locale) (\o -> Ui.dateText settings o.dueOn ++ " " ++ Ui.windowMinutes o.windowFromMin o.windowToMin) [ Table.minWidth 190 ]
+                , Table.int (Table.columnId "weight") (Words.weight locale) (\o -> o.weightG // 1000) [ Table.alignRight ]
+                , Table.badge (Table.columnId "priority") (Words.priorityLabel locale) (\o -> ( Ui.priorityTone o.priority, Copy.priority locale o.priority )) []
+                , Table.status (Table.columnId "status") (Copy.statusLabel locale) (\o -> ( Ui.orderTone o.status, Copy.status locale o.status )) []
                 ]
             , Table.sortableColumns (List.map Table.columnId [ "number", "customer", "dueOn", "status" ])
             , Table.searchable
-            , Table.searchPlaceholder (t settings SearchOrders)
+            , Table.searchPlaceholder (Words.searchOrders locale)
             , Table.pageSizes [ 25, 50, 100 ]
-            , Table.ariaLabel (t settings Orders)
+            , Table.ariaLabel (Copy.orders locale)
             , Table.settings settings
-            , Table.emptyState [ EmptyState.title (t settings NoOrders), EmptyState.description (t settings TryAnotherSearch) ]
+            , Table.emptyState [ EmptyState.title (Words.noOrders locale), EmptyState.description (Words.tryAnotherSearch locale) ]
             ]
             config.orders
         ]
@@ -92,8 +92,8 @@ windowLine config =
     case config.window of
         ( days, Just from ) ->
             Layout.row [ Layout.gap 2, Layout.alignCenter ]
-                [ Text.caption (t config.settings (WindowLine days (Ui.dateText config.settings from)))
-                , Button.view [ Button.ghost, Button.small, Button.onClick config.onAllDates, Button.settings config.settings ] (t config.settings AllDatesLink)
+                [ Text.caption (Words.windowLine config.context.locale days (Ui.dateText config.context.settings from))
+                , Button.view [ Button.ghost, Button.small, Button.onClick config.onAllDates, Button.settings config.context.settings ] (Words.allDatesLink config.context.locale)
                 ]
 
         _ ->
