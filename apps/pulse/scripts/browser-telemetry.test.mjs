@@ -63,3 +63,30 @@ test('T1 the services list shows real telemetry and sorts by the error rate', as
   const first = await page.evaluate('document.querySelector("tbody tr").innerText');
   assert.match(first, /\d+[.,]\d\d\s?%/, 'the first row shows its error rate as a percent');
 });
+
+const post = (path, body) => page.evaluate(`fetch(${JSON.stringify('/api' + path)}, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': ${JSON.stringify('t2-' + path + '-')} + Math.random() }, body: ${JSON.stringify(JSON.stringify(body))} }).then(async r => ({ status: r.status, body: await r.json().catch(() => ({})) }))`);
+
+// The server runs with --clock (startPulse): the clock moves only through the step endpoint.
+test('T2 with --clock, an error burst and steps raise the error rate the list shows', async () => {
+  const signIn = await post('/session', { email: 'aisha.rahman@brygga.example', password: 'pulse-engineer-1' });
+  assert.equal(signIn.status, 200);
+  const rateOf = async () => {
+    await open('/services');
+    await page.wait('document.querySelectorAll("tbody tr").length > 5', 'the list');
+    const api = await page.evaluate('fetch("/api/services?pageSize=50").then(r => r.json())');
+    const row = api.items.find(s => s.key === 'payments');
+    await see(row.name);
+    const text = await page.evaluate(`Array.from(document.querySelectorAll("tbody tr")).find(r => r.innerText.trim().startsWith(${JSON.stringify(row.name)})).innerText`);
+    const shown = /(\d+(?:[.,]\d+)?)\s?%/.exec(text);
+    assert.ok(shown, `the row shows an error rate: ${text}`);
+    return { shown: parseFloat(shown[1].replace(',', '.')), api: row.errorRate };
+  };
+  const before = await rateOf();
+  const burst = await post('/simulator/scenarios', { scenario: 'errorBurst', service: 'payments' });
+  assert.equal(burst.status, 201);
+  const step = await post('/simulator/step', { steps: 10, seconds: 60 });
+  assert.equal(step.status, 200);
+  const after = await rateOf();
+  assert.ok(after.api > before.api, `the stored error rate rose: ${before.api} to ${after.api}`);
+  assert.ok(after.shown > before.shown, `the list shows it: ${before.shown} % to ${after.shown} % (api ${before.api} to ${after.api})`);
+});
