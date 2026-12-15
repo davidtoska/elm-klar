@@ -1,9 +1,10 @@
-module Showcase.Workflows exposing (character, document, lifecycle, membership, publication)
+module Showcase.Workflows exposing (LifecycleEvent, character, document, lifecycle, membership, publication)
 
 {-| Copyable workflow templates. The server evaluates work; human/condition
 branches remain explicit. These are deliberately smaller than BPMN.
 -}
 
+import Klar.Locale as Locale exposing (Locale)
 import Klar.StateMachine exposing (Machine)
 import Klar.Workflow as W exposing (Definition)
 
@@ -99,9 +100,25 @@ configure inputKey outputKey instructions n =
     }
 
 
-lifecycle : Machine String
-lifecycle =
-    { states = [ { id = "ready", label = "Ready", terminal = False }, { id = "working", label = "Working", terminal = False }, { id = "review", label = "In review", terminal = False }, { id = "done", label = "Done", terminal = True } ]
-    , transitions = [ { from = "ready", to = "working", event = "Start" }, { from = "working", to = "review", event = "Submit" }, { from = "review", to = "working", event = "Revise" }, { from = "review", to = "done", event = "Approve" } ]
-    , current = "ready"
+{-| The events of the lifecycle: the application's own type, kept apart from
+the translated button labels.
+-}
+type LifecycleEvent
+    = StartWork
+    | Submit
+    | Revise
+    | Approve
+
+
+{-| A step's lifecycle in the given language, in the state `current`.
+-}
+lifecycle : Locale -> String -> Machine String LifecycleEvent
+lifecycle locale current =
+    let
+        tr en nb =
+            Locale.pick locale { en = en, nb = nb }
+    in
+    { states = [ { id = "ready", label = tr "Ready" "Klar", terminal = False }, { id = "working", label = tr "Working" "I arbeid", terminal = False }, { id = "review", label = tr "In review" "Til gjennomgang", terminal = False }, { id = "done", label = tr "Done" "Ferdig", terminal = True } ]
+    , transitions = [ { from = "ready", to = "working", event = StartWork, label = tr "Start" "Start" }, { from = "working", to = "review", event = Submit, label = tr "Submit" "Send inn" }, { from = "review", to = "working", event = Revise, label = tr "Revise" "Revider" }, { from = "review", to = "done", event = Approve, label = tr "Approve" "Godkjenn" } ]
+    , current = current
     }

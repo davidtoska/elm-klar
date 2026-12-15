@@ -1833,8 +1833,8 @@ forComponent component =
 
         "StateMachine" ->
             [ { name = "settings", type_ = "Settings", description = "The settings of the application (`Klar.Settings`): the language of the built-in text and numbers, English by default.", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
-            , { name = "onTransition", type_ = "(String -> msg)", description = "Receive an enabled event name. The host validates and applies it.", control = Example }
-            , { name = "notAllowed", type_ = "String -> String", description = "Mark the transition with this event name as not allowed right now, with a short reason that is drawn under the button. The button looks disabled and stays focusable (`aria-disabled=\"true\"`, never the `disabled` attribute), the reason is its `aria-describedby`, and pressing it (mouse, Enter or Space) sends no message. Several calls mark several even", control = Example }
+            , { name = "onTransition", type_ = "(event -> msg)", description = "Receive the event of an enabled transition (its `event`, never its label). The host validates and applies it, for example with `transition`.", control = Example }
+            , { name = "notAllowed", type_ = "event -> String", description = "Mark the transition with this event as not allowed right now, with a short reason that is drawn under the button. The button looks disabled and stays focusable (`aria-disabled=\"true\"`, never the `disabled` attribute), the reason is its `aria-describedby`, and pressing it (mouse, Enter or Space) sends no message. Several calls mark several events; t", control = Example }
             , { name = "id", type_ = "String", description = "The DOM id of the machine, unique on the page. The reasons of `notAllowed` build their ids from it (`<id>-reason-<n>`, which `aria-describedby` points at). Without it the machine has no id and the reason ids are built from the label of the current state, which is unique unless two machines on one page are in the same state: give each machine its ow", control = Text }
             ]
 
@@ -6541,7 +6541,7 @@ klarWorkflowRun config original =
             ]
 
 
-klarStateMachine : Config -> List (KlarStateMachine.Attribute msg) -> List (KlarStateMachine.Attribute msg)
+klarStateMachine : Config -> List (KlarStateMachine.Attribute event msg) -> List (KlarStateMachine.Attribute event msg)
 klarStateMachine config original =
     original
         ++ List.filterMap identity

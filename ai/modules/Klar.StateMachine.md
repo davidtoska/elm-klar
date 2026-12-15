@@ -9,20 +9,20 @@ Types: `Attribute`, `State`, `Machine`, `Transition`
 ## Signatures
 
 ```elm
-type alias Machine id =
+type alias Machine id event =
     { states : List (State id)
-    , transitions : List (Transition id)
+    , transitions : List (Transition id event)
     , current : id
     }
 type alias State id = { id : id, label : String, terminal : Bool }
-type alias Transition id = { from : id, to : id, event : String }
-type Attribute msg  -- opaque: no constructors are exposed
-transition : String -> Machine id -> Maybe (Machine id)
-view : List (Attribute msg) -> Machine id -> Html msg
-settings : Settings.Settings -> Attribute msg
-onTransition : (String -> msg) -> Attribute msg
-notAllowed : String -> String -> Attribute msg
-id : String -> Attribute msg
+type alias Transition id event = { from : id, to : id, event : event, label : String }
+type Attribute event msg  -- opaque: no constructors are exposed
+transition : event -> Machine id event -> Maybe (Machine id event)
+view : List (Attribute event msg) -> Machine id event -> Html msg
+settings : Settings.Settings -> Attribute event msg
+onTransition : (event -> msg) -> Attribute event msg
+notAllowed : event -> String -> Attribute event msg
+id : String -> Attribute event msg
 ```
 
 ## Documentation
@@ -34,9 +34,13 @@ Do not use when: modelling a multi-step process; use `Klar.Workflow`.
 
     import Klar.StateMachine as Machine
 
+    type Event
+        = Approve
+
+    lifecycle : Machine String Event
     lifecycle =
         { states = [ { id = "draft", label = "Draft", terminal = False }, { id = "ready", label = "Ready", terminal = True } ]
-        , transitions = [ { from = "draft", to = "ready", event = "Approve" } ]
+        , transitions = [ { from = "draft", to = "ready", event = Approve, label = "Approve" } ]
         , current = "draft"
         }
 
@@ -45,13 +49,29 @@ Do not use when: modelling a multi-step process; use `Klar.Workflow`.
 The host owns state and persistence. `transition` only accepts events from the
 current nonterminal state with exactly one matching transition to a known state.
 
+Events are values of the application's own type (`event`), kept apart from the
+text on their buttons: `onTransition` sends the event, never its label, so the
+labels (like the state labels) can be built in the person's language while the
+events stay the same. Build the machine in `view` when its labels are translated:
+
+    translated : Locale -> Machine String Event
+    translated locale =
+        let
+            tr en nb =
+                Locale.pick locale { en = en, nb = nb }
+        in
+        { states = [ { id = "draft", label = tr "Draft" "Utkast", terminal = False }, { id = "ready", label = tr "Ready" "Klar", terminal = True } ]
+        , transitions = [ { from = "draft", to = "ready", event = Approve, label = tr "Approve" "Godkjenn" } ]
+        , current = "draft"
+        }
+
 `Machine`, `State` and `Transition` are a closed vocabulary that the application reads
 and writes, for example to store the machine with your own encoder. Adding a field is a
 major release.
 
 Read-only: leave out `onTransition`. Every event button is then drawn disabled and
 nothing is sent. To block single events with a reason while the rest stay usable,
-add `notAllowed event reason` (the event name is the one in the `Transition`).
+add `notAllowed event reason` (the event is the one in the `Transition`).
 
     -- the whole machine read-only
     Machine.view [] lifecycle
@@ -59,21 +79,23 @@ add `notAllowed event reason` (the event name is the one in the `Transition`).
     -- one event blocked, with the reason shown and announced
     Machine.view
         [ Machine.onTransition SendEvent
-        , Machine.notAllowed "Approve" "Needs an approver"
+        , Machine.notAllowed Approve "Needs an approver"
         ]
         lifecycle
 
 ### `Machine`
 
 ```elm
-type alias Machine id =
+type alias Machine id event =
     { states : List (State id)
-    , transitions : List (Transition id)
+    , transitions : List (Transition id event)
     , current : id
     }
 ```
 
 Application-owned states, transitions and the current state identifier.
+`id` is the type of the state ids and `event` the type of the events, both the
+application's own.
 
 ### `State`
 
@@ -86,15 +108,16 @@ A named state. Terminal states do not offer events.
 ### `Transition`
 
 ```elm
-type alias Transition id = { from : id, to : id, event : String }
+type alias Transition id event = { from : id, to : id, event : event, label : String }
 ```
 
-An event-labelled arrow between states.
+An arrow between states. `event` is what `onTransition` sends and `transition`
+matches; `label` is the visible text of its button.
 
 ### `Attribute`
 
 ```elm
-type Attribute msg  -- opaque: no constructors are exposed
+type Attribute event msg  -- opaque: no constructors are exposed
 ```
 
 Language and event callback settings.
@@ -102,7 +125,7 @@ Language and event callback settings.
 ### `transition`
 
 ```elm
-transition : String -> Machine id -> Maybe (Machine id)
+transition : event -> Machine id event -> Maybe (Machine id event)
 ```
 
 Return the new machine for a valid, unambiguous event, otherwise `Nothing`.
@@ -110,7 +133,7 @@ Return the new machine for a valid, unambiguous event, otherwise `Nothing`.
 ### `view`
 
 ```elm
-view : List (Attribute msg) -> Machine id -> Html msg
+view : List (Attribute event msg) -> Machine id event -> Html msg
 ```
 
 Draw the states in a wrapping strip, outgoing arrows, enabled events and
@@ -120,7 +143,7 @@ State names, arrow destinations and current/terminal markers are visible text.
 ### `settings`
 
 ```elm
-settings : Settings.Settings -> Attribute msg
+settings : Settings.Settings -> Attribute event msg
 ```
 
 The settings of the application (`Klar.Settings`): the language of the built-in text and numbers, English by default.
@@ -128,37 +151,38 @@ The settings of the application (`Klar.Settings`): the language of the built-in 
 ### `onTransition`
 
 ```elm
-onTransition : (String -> msg) -> Attribute msg
+onTransition : (event -> msg) -> Attribute event msg
 ```
 
-Receive an enabled event name. The host validates and applies it.
+Receive the event of an enabled transition (its `event`, never its label).
+The host validates and applies it, for example with `transition`.
 
 ### `notAllowed`
 
 ```elm
-notAllowed : String -> String -> Attribute msg
+notAllowed : event -> String -> Attribute event msg
 ```
 
-Mark the transition with this event name as not allowed right now, with a
+Mark the transition with this event as not allowed right now, with a
 short reason that is drawn under the button. The button looks disabled and
 stays focusable (`aria-disabled="true"`, never the `disabled` attribute), the
 reason is its `aria-describedby`, and pressing it (mouse, Enter or Space) sends
 no message. Several calls mark several events; the last reason for an event
 wins. It only affects an event that would otherwise be enabled (from the
 current state, with `onTransition` set), so the current-state rules are
-unchanged. An event name that matches no transition of the current state is
+unchanged. An event that matches no transition of the current state is
 ignored. With two machines on one page, give each its own `id`.
 
     Machine.view
         [ Machine.onTransition SendEvent
-        , Machine.notAllowed "Approve" "Needs an approver"
+        , Machine.notAllowed Approve "Needs an approver"
         ]
         lifecycle
 
 ### `id`
 
 ```elm
-id : String -> Attribute msg
+id : String -> Attribute event msg
 ```
 
 The DOM id of the machine, unique on the page. The reasons of `notAllowed`

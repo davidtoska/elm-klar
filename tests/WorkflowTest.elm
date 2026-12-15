@@ -62,9 +62,9 @@ change transform =
     not (List.isEmpty (W.validate (transform definition)))
 
 
-machine : Machine.Machine String
+machine : Machine.Machine String String
 machine =
-    { states = [ { id = "ready", label = "Ready", terminal = False }, { id = "done", label = "Done", terminal = True } ], transitions = [ { from = "ready", to = "done", event = "Finish" } ], current = "ready" }
+    { states = [ { id = "ready", label = "Ready", terminal = False }, { id = "done", label = "Done", terminal = True } ], transitions = [ { from = "ready", to = "done", event = "Finish", label = "Finish" } ], current = "ready" }
 
 
 suite : Test
@@ -333,7 +333,7 @@ suite =
             , test "unknown schema versions fail decoding" <| \_ -> Decode.decodeString (Codec.decoder Ids.string) "{\"version\":2}" |> Result.toMaybe |> Expect.equal Nothing
             , test "valid state events move the machine" <| \_ -> Machine.transition "Finish" machine |> Maybe.map .current |> Expect.equal (Just "done")
             , test "unknown state events are rejected" <| \_ -> Machine.transition "Unknown" machine |> Expect.equal Nothing
-            , test "terminal states reject outgoing transitions" <| \_ -> Machine.transition "Finish" { machine | current = "done", transitions = [ { from = "done", to = "ready", event = "Finish" } ] } |> Expect.equal Nothing
+            , test "terminal states reject outgoing transitions" <| \_ -> Machine.transition "Finish" { machine | current = "done", transitions = [ { from = "done", to = "ready", event = "Finish", label = "Finish" } ] } |> Expect.equal Nothing
             , test "ambiguous events are rejected" <| \_ -> Machine.transition "Finish" { machine | transitions = machine.transitions ++ machine.transitions } |> Expect.equal Nothing
             , test "missing state destinations are rejected" <| \_ -> Machine.transition "Finish" { machine | states = List.take 1 machine.states } |> Expect.equal Nothing
             ]
