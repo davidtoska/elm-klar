@@ -79,6 +79,18 @@ roles, calendar ACL). `permissions.go` arrives in N4a.
   `Time.customZone`); N0 delivers both.
 - One event lives once in the organiser's calendar; people and rooms take part through
   `event_attendees` rows. `occurrences` is the read model for every range question (N6a).
+- Events storage (N6a, 15 Dec): events are no longer part of the in-memory aggregate. `loadState`
+  reads users, calendars, preferences and sessions only; `saveState` never touches `events`.
+  `server/events_repo.go` holds every statement on `events`: `putEvent` (record, columns
+  `start_utc`..`version`, `event_attendees` rows with an owner row for personal calendars,
+  occurrences inside the horizon, `eventHooks`), `deleteEvent`, `deleteCalendarEvents`,
+  `eventByID`, `eventByUID`, `eventsInRange`, `eventsForAttendee` (the "attendee sees it in the
+  primary calendar" rule), and for Google mirrors `putMirrorRecord` plus `putMirror` (columns and
+  occurrences from `googleProjection`). Migrations 4 `event columns`, 5 `attendees`,
+  6 `occurrences` backfill from `record`. Horizon: 24 months back, 18 ahead
+  (`metadata.occurrence_horizon_start`, `occurrence_horizon`); startup extends it when less than
+  12 months remain. `until_utc` is `9e12` for every series for now. Seeds and the legacy JSON
+  import stage events in `calendar.Events` and write them with `putStagedEvents`.
 - Limits: length 5 minutes to 31 days, title 300 characters, 500 attendees, `COUNT` at most 730,
   start at most 18 months ahead.
 - Migrations: the legacy `CREATE TABLE IF NOT EXISTS` functions are version 1; later migrations

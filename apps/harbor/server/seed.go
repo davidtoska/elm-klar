@@ -202,7 +202,7 @@ func (s *Store) seed() error {
 				if j == 3 {
 					q = qty - 3*(qty/4)
 				}
-				if _, e = tx.Exec(`INSERT INTO movements VALUES(?,?,?,?,?,?,?)`, id(fmt.Sprintf("opening-%d-%d", i, j)), org, batch, batch, q, "Opening balance", "2026-10-26T08:00:00Z"); e != nil {
+				if _, e = tx.Exec(`INSERT INTO movements(org,batch,product,warehouse,record,kind,quantity,unit_cost,reason,actor,at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`, org, batch, id(local), id("warehouse-0"), batch, "opening", q, price*7/10, "Opening balance", "fixture-v1", "2026-10-26T08:00:00Z"); e != nil {
 					return e
 				}
 			}
@@ -260,6 +260,11 @@ func (s *Store) seed() error {
 			return e
 		}
 		if e = put("notification-welcome", "notifications", "Start with the twelve-location request", "unread", id("request-beacon"), "", "", Object{"owner": "morgan", "notes": "Prepare the quotation, ask Noor to review it, then accept as Riley in the customer portal."}); e != nil {
+			return e
+		}
+	}
+	for _, org := range []string{"harbor", "cove"} {
+		if e = recomputeAllLevels(tx, org); e != nil {
 			return e
 		}
 	}

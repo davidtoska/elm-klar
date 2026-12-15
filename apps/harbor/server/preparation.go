@@ -161,7 +161,7 @@ func (o Operation) prepareImport() (Record, error) {
 			problems[key] = "Price must be whole minor units. Ambiguous decimal or grouping separators are not accepted."
 			continue
 		}
-		products, e := recordsWhere(o.db, `org=? AND kind='products' AND json_extract(data,'$.sku')=?`, o.actor.Org, cells[0])
+		products, e := recordsWhere(o.db, `org=? AND kind='products' AND number=?`, o.actor.Org, cells[0])
 		if e != nil {
 			return Record{}, e
 		}

@@ -214,6 +214,13 @@ type orderDetail struct {
 	DeliveredAt   *int64       `json:"deliveredAt"`
 	CreatedAt     int64        `json:"createdAt"`
 	Stop          *orderStop   `json:"stop"`
+	// F8: the tabs of the order page (order_detail.go).
+	AttemptList []orderAttempt   `json:"attemptList"`
+	Tracking    []trackingEntry  `json:"tracking"`
+	Files       []orderFile      `json:"files"`
+	Messages    []orderMessage   `json:"messages"`
+	Exceptions  []orderException `json:"exceptions"`
+	Trail       []trailEntry     `json:"trail"`
 }
 
 // orderDetail answers one order with its address, recipient, current stop and attempts. The
@@ -223,6 +230,10 @@ func (s *Server) orderDetail(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	return c.orderDetailOf(id)
+}
+
+func (c *Ctx) orderDetailOf(id int64) (any, error) {
 	o, err := c.loadOrder(id)
 	if err != nil {
 		return nil, err
@@ -267,6 +278,9 @@ func (s *Server) orderDetail(c *Ctx) (any, error) {
 		}
 		d.Stop = &st
 	} else if err != sql.ErrNoRows {
+		return nil, err
+	}
+	if err := c.fillDetail(&d, code.String); err != nil {
 		return nil, err
 	}
 	return d, nil

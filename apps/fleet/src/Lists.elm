@@ -1,11 +1,13 @@
-module Lists exposing (Followed, Setup, answer, follow)
+module Lists exposing (Followed, Setup, answer, follow, quick)
 
 {-| The glue every `ServerList` page of Fleet shares (orders, vehicles, and the lists of later
 slices): what to do with a step, and what to do with the server's answer.
 -}
 
 import Api exposing (Failure, Paged)
+import Klar.Date as Date
 import Klar.ServerList as ServerList
+import Time
 
 
 type alias Setup row msg =
@@ -78,3 +80,32 @@ answer request result =
 
             else
                 Ok (ServerList.got request (Err (Api.failureProblem failure)))
+
+
+{-| The quick filters of the orders list as parameters of the list: each replaces the status
+and the dates and keeps the rest.
+-}
+quick : Time.Zone -> Time.Posix -> String -> List ( String, String ) -> List ( String, String )
+quick zone now name params =
+    let
+        cleared =
+            params |> Api.withParam "status" Nothing |> Api.withParam "from" Nothing |> Api.withParam "to" Nothing |> Api.withParam "window" Nothing
+
+        today =
+            Date.fromPosix zone now |> Date.toIso
+    in
+    case name of
+        "unplanned" ->
+            Api.withParam "status" (Just "new") cleared
+
+        "failed" ->
+            Api.withParam "status" (Just "failed") cleared
+
+        "hold" ->
+            Api.withParam "status" (Just "on_hold") cleared
+
+        "today" ->
+            cleared |> Api.withParam "from" (Just today) |> Api.withParam "to" (Just today)
+
+        _ ->
+            cleared

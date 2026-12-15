@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	_ "modernc.org/sqlite"
 )
@@ -44,20 +45,27 @@ func emptyState() *state {
 	return &state{Users: []*user{}, Sessions: map[string]string{}, Calendars: map[string]*calendar{}, Prefs: map[string]map[string]object{}}
 }
 
-type store struct{ db *sql.DB }
+type store struct {
+	db    *sql.DB
+	clock func() time.Time // nil: the real clock
+}
 
-func openStore(filename string) (*store, error) {
+func openStore(filename string) (*store, error) { return openStoreWith("sqlite", filename) }
+
+// openStoreWith opens the store through a named database/sql driver (tests wrap the
+// SQLite driver to count queries).
+func openStoreWith(driverName, filename string) (*store, error) {
 	if filename != ":memory:" {
 		if err := os.MkdirAll(filepath.Dir(filename), 0700); err != nil {
 			return nil, err
 		}
 	}
-	db, err := sql.Open("sqlite", filename+"?_txlock=immediate&_pragma=busy_timeout(5000)")
+	db, err := sql.Open(driverName, filename+"?_txlock=immediate&_pragma=busy_timeout(5000)")
 	if err != nil {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	s := &store{db}
+	s := &store{db: db}
 	_, err = db.Exec(`PRAGMA busy_timeout=5000;
 PRAGMA journal_mode=WAL;
 CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -136,23 +144,6 @@ func loadState(connection queryer) (*state, error) {
 	}); err != nil {
 		return nil, err
 	}
-	if err := read("SELECT calendar_id,id,record FROM events", func(rows *sql.Rows) error {
-		var cal, id, raw string
-		if err := rows.Scan(&cal, &id, &raw); err != nil {
-			return err
-		}
-		var ev object
-		if err := json.Unmarshal([]byte(raw), &ev); err != nil {
-			return err
-		}
-		if d.Calendars[cal] == nil {
-			return fmt.Errorf("orphan event %s", id)
-		}
-		d.Calendars[cal].Events[id] = ev
-		return nil
-	}); err != nil {
-		return nil, err
-	}
 	if err := read("SELECT email,calendar_id,record FROM preferences", func(rows *sql.Rows) error {
 		var email, cal, raw string
 		if err := rows.Scan(&email, &cal, &raw); err != nil {
@@ -187,7 +178,7 @@ func loadState(connection queryer) (*state, error) {
 // serializes writes from distinct server processes sharing the same database.
 func saveState(tx *sql.Tx, d *state) error {
 	var err error
-	for _, table := range []string{"users", "calendars", "events", "preferences", "sessions"} {
+	for _, table := range []string{"users", "calendars", "preferences", "sessions"} {
 		if _, err = tx.Exec("DELETE FROM " + table); err != nil {
 			return err
 		}
@@ -211,11 +202,6 @@ func saveState(tx *sql.Tx, d *state) error {
 		if err = put("INSERT INTO calendars(id,record) VALUES(?,?)", resource, id); err != nil {
 			return err
 		}
-		for eid, ev := range c.Events {
-			if err = put("INSERT INTO events(calendar_id,id,record) VALUES(?,?,?)", ev, id, eid); err != nil {
-				return err
-			}
-		}
 	}
 	for email, prefs := range d.Prefs {
 		for cal, p := range prefs {
@@ -235,14 +221,32 @@ func saveState(tx *sql.Tx, d *state) error {
 	return nil
 }
 
+// initialize creates the legacy tables (version 1), runs the migrations, then seeds or
+// imports: from N6a seeding writes events through putEvent, which needs the migrated
+// columns. Last it extends the occurrence horizon when less than 12 months remain.
 func (s *store) initialize(legacy string, demo bool) error {
+	if err := s.createWorkplaceTables(); err != nil {
+		return err
+	}
+	if err := s.migrate(); err != nil {
+		return err
+	}
 	if err := s.initializeCalendar(legacy, demo); err != nil {
 		return err
 	}
 	if err := s.initializeWorkplace(demo); err != nil {
 		return err
 	}
-	return s.migrate()
+	_, err := s.extendHorizon(s.now())
+	return err
+}
+
+// now is the store's clock: the --clock flag in demo mode, otherwise the real one.
+func (s *store) now() time.Time {
+	if s.clock != nil {
+		return s.clock()
+	}
+	return time.Now()
 }
 
 func (s *store) initializeCalendar(legacy string, demo bool) error {
@@ -260,6 +264,9 @@ func (s *store) initializeCalendar(legacy string, demo bool) error {
 	}
 	finish := func(d *state) error {
 		if err := saveState(tx, d); err != nil {
+			return err
+		}
+		if err := putStagedEvents(tx, d); err != nil {
 			return err
 		}
 		return tx.Commit()

@@ -51,6 +51,7 @@ func main() {
 		log.Fatal(err)
 	}
 	defer s.db.Close()
+	s.clock = now
 	if err = s.initialize(*legacy, *demo); err != nil {
 		log.Fatal(err)
 	}

@@ -18,6 +18,7 @@ type Route
     | ServiceNew
     | ServiceEdit String
     | Settings
+    | Simulator
     | Planned { path : String, permission : String }
     | NotFound
 
@@ -37,6 +38,7 @@ parser =
         , Parser.map ServiceEdit (Parser.s "services" </> Parser.string </> Parser.s "edit")
         , Parser.map Service (Parser.s "services" </> Parser.string)
         , Parser.map Settings (Parser.s "settings")
+        , Parser.map Simulator (Parser.s "simulator")
         , Parser.map (planned "/audit" "audit.read") (Parser.s "audit")
         , Parser.map (planned "/admin/users" "user.admin") (Parser.s "admin" </> Parser.s "users")
         ]
@@ -71,6 +73,9 @@ href route =
         Settings ->
             "/settings"
 
+        Simulator ->
+            "/simulator"
+
         Planned p ->
             p.path
 
@@ -83,6 +88,12 @@ href route =
 permission : Route -> Maybe String
 permission route =
     case route of
+        Home ->
+            Just "service.read"
+
+        Simulator ->
+            Just "simulator.inject"
+
         Services ->
             Just "service.read"
 
@@ -122,6 +133,12 @@ key route =
         Settings ->
             "settings"
 
+        Home ->
+            "overview"
+
+        Simulator ->
+            "simulator"
+
         _ ->
             ""
 
@@ -134,7 +151,10 @@ title locale route =
     in
     case route of
         Home ->
-            pick "Services" "Tjenester"
+            pick "Overview" "Oversikt"
+
+        Simulator ->
+            pick "Simulator" "Simulator"
 
         SignIn ->
             pick "Sign in" "Logg inn"

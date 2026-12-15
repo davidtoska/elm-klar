@@ -120,6 +120,15 @@ export async function signIn(page, url, person, path = '/') {
   await page.wait('!document.querySelector("#sign-in-email")', 'the sign-in form to go');
 }
 
+// Pins the browser's language to en-GB for the whole file. A person with no stored preferences
+// takes navigator.language, and Edge in a fresh profile rewrites its own language list a few
+// seconds after start on a machine whose region is Norway (seen: "en-GB" turns into
+// "nb,en-GB,en,en-US,no" after about 7 s), so without this the cases after that moment read Norwegian.
+export async function englishBrowser(page) {
+  const { userAgent } = await page.send('Browser.getVersion');
+  await page.send('Network.setUserAgentOverride', { userAgent, acceptLanguage: 'en-GB' });
+}
+
 // Ends the session from the page itself: the cookie is gone, the next load shows sign-in.
 export async function signOut(page) {
   await page.evaluate('fetch("/api/session", { method: "DELETE", body: "{}", headers: { "Content-Type": "application/json", "Idempotency-Key": "out-" + Date.now() } }).then(r => r.status)');

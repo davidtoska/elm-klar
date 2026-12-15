@@ -202,7 +202,7 @@ func seedRecords(tx *sql.Tx, today time.Time, n int) error {
 			preferred = p.first[:4]
 		}
 		natID := fmt.Sprintf("%02d%02d%02d%05d", 1+r.IntN(28), 1+r.IntN(12), 62+r.IntN(40)%100, r.IntN(100000))
-		bank := fmt.Sprintf("%04d.%02d.%05d", 1000+r.IntN(9000), r.IntN(100), r.IntN(100000))
+		bank := bankAccount(fmt.Sprintf("%04d%02d%05d", 1000+r.IntN(9000), r.IntN(100), r.IntN(100000)))
 		phone := fmt.Sprintf("+47 4%02d %02d %03d", r.IntN(100), r.IntN(100), r.IntN(1000))
 		if _, err := upd.Exec(p.family, p.level, p.salary, p.fte, p.workDays, probation, p.notice, p.gender, natID, bank, phone, preferred, p.term, p.reason, p.status, p.id); err != nil {
 			return err
@@ -487,4 +487,24 @@ func seedContactsAndAccess(tx *sql.Tx, today time.Time, n int, r *rand.Rand, pay
 		}
 	}
 	return nil
+}
+
+// bankAccount turns eleven drawn digits into a Norwegian account number whose last
+// digit is the modulus 11 check digit, written 1234.56.78901, so the edit form's
+// bank account field accepts the seeded value. No extra random draw is made.
+func bankAccount(digits string) string {
+	d := []byte(digits[:10])
+	weights := []int{5, 4, 3, 2, 7, 6, 5, 4, 3, 2}
+	for {
+		sum := 0
+		for i, w := range weights {
+			sum += int(d[i]-'0') * w
+		}
+		check := (11 - sum%11) % 11
+		if check < 10 {
+			acc := string(d) + string(rune('0'+check))
+			return acc[:4] + "." + acc[4:6] + "." + acc[6:]
+		}
+		d[9] = '0' + (d[9]-'0'+1)%10
+	}
 }

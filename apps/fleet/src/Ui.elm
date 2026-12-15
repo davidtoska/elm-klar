@@ -15,6 +15,7 @@ module Ui exposing
     , priorityTone
     , routeTone
     , statusOptions
+    , stopTone
     , vehicleTone
     , windowMinutes
     , windowText
@@ -29,7 +30,6 @@ import Context exposing (Context)
 import Copy
 import Copy.Orders as Words
 import Html exposing (Html)
-import Html.Attributes as Attr
 import Klar.Alert as Alert
 import Klar.Date as Date
 import Klar.Format as Format
@@ -177,6 +177,22 @@ orderTone status =
             Theme.Neutral
 
 
+stopTone : String -> Theme.Tone
+stopTone status =
+    case status of
+        "delivered" ->
+            Theme.Success
+
+        "failed" ->
+            Theme.Danger
+
+        "partial" ->
+            Theme.Warning
+
+        _ ->
+            Theme.Neutral
+
+
 priorityTone : String -> Theme.Tone
 priorityTone priority =
     case priority of
@@ -248,10 +264,8 @@ statusOptions locale values =
 
 
 {-| The CSV file of a list as it is cut now: the server's whole answer, not the page.
-A `download` link, so the application does not take the click as navigation and the address stays.
--- KLAR GAP: `Klar.Link` has no link to a server file that the browser downloads (`internal`
-is taken by the router), so this is a plain anchor.
+A `Link.serverFile`, so the application does not take the click as navigation and the address stays.
 -}
 exportLink : Context -> String -> Html msg
 exportLink ctx url =
-    Html.a [ Attr.href url, Attr.download "", Attr.id "export-csv" ] [ Html.text (Words.exportCsv ctx.locale) ]
+    Link.view [ Link.id "export-csv", Link.settings ctx.settings ] (Link.serverFile { url = url, fileName = "fleet-export.csv" }) (Words.exportCsv ctx.locale)

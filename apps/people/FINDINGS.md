@@ -113,3 +113,17 @@ S4b (Directory on ServerList):
     so a test must put the parameter in the query, not in `setParams`. Documented, but easy to trip on.
 32. **Adding a port made the browser cases depend on the browser's language** (flags `language`); the cases set
     `people.preferences` to English first.
+
+S6 (employee record and edit form):
+
+33. **Row keys of the server and of the form differ by one**: the server names emergency contacts
+    `contacts.1.phone` (place 1 to 3), `Form.finish` reads `contacts.0.phone` (row from 0). The page rekeys the
+    failure (`Page/EmployeeEdit.elm` `fromServer`). A `Spec.rowsFromOne` or a documented base in `serverKey`
+    would save every app the mapping. Workaround in place, no KLAR GAP marker (app mapping).
+34. **A `masked` field validates a value loaded from the server**: the seeded bank accounts had no valid check
+    digit, so an unchanged record could not be saved. Fixed in the seed (version 4); worth a sentence in
+    `Klar.Form.Spec` `masked`: a loaded value that fails the mask blocks the save.
+35. **ConflictResolver needs the current record, the 409 body is not kept by `Api.Failure`**: the page fetches
+    `GET /api/employees/{id}` after a 409. Works; the decision is the app's.
+36. **The mask of a field is fixed in the declaration**: Norway (account number) and elsewhere (IBAN) are two
+    fields, one drawn. A `Spec.masked` whose mask can follow another field would be one field.

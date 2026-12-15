@@ -182,3 +182,31 @@ func TestNationalIdMasked(t *testing.T) {
 		}
 	}
 }
+
+func TestDetailCarriesManagerChain(t *testing.T) {
+	s, r := setup(t)
+	got := r.employee.get("/api/employees/20")
+	if got.status != 200 {
+		t.Fatalf("status %d", got.status)
+	}
+	m := got.body
+	chain, ok := m["chain"].([]any)
+	if !ok || len(chain) == 0 {
+		t.Fatalf("no chain in %v", m["chain"])
+	}
+	first := chain[0].(map[string]any)
+	if int64(first["id"].(float64)) != 21 {
+		t.Errorf("nearest manager %v, want 21", first["id"])
+	}
+	want := 0
+	for id := int64(20); ; want++ {
+		var mgr int64
+		if err := s.db.QueryRow(`SELECT COALESCE(manager_id,0) FROM employees WHERE id=?`, id).Scan(&mgr); err != nil || mgr == 0 {
+			break
+		}
+		id = mgr
+	}
+	if len(chain) != want {
+		t.Errorf("chain has %d links, want %d", len(chain), want)
+	}
+}

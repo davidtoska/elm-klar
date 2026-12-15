@@ -1,7 +1,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { startApp, cleanBuild, fill, see, api, sessionCookie, signIn, checkPage, problems } from './server.mjs';
+import { startApp, cleanBuild, fill, see, gone, api, sessionCookie, signIn, checkPage, problems } from './server.mjs';
 
 // One server and one browser for the file: the small seed and the fixed clock.
 let server;
@@ -218,4 +218,86 @@ test('C6 Directory: an avatar before each name, and an empty filter result offer
   assert.ok(!(await page.evaluate('location.search')).includes('search='), 'the search is gone from the address');
   assert.deepEqual(await checkPage(page), []);
   assert.deepEqual(problems(page, signedOut), []);
+});
+
+// S6: the edit form of personal details, the pattern of every edit form.
+// The 409 of the conflict case is on purpose and stays in the page log for the cases after it.
+const afterConflict = /status of 401|[/]api[/]employees[/]30"/;
+
+async function openEdit(id) {
+  await signIn(page, server.url, hr, 'Dashboard');
+  await page.navigate(`${server.url}/people/${id}/edit`);
+  await page.wait('document.querySelector("#save-employee") && document.querySelector("#employee-address")', 'the edit form');
+}
+
+test('C6 Conflict: a save over a newer version shows the resolver and saves the merged values', { timeout: 90000 }, async () => {
+  const other = await sessionCookie(server.url, hr.email, hr.password);
+  await openEdit(30);
+  await fill(page, 'Address', 'C6 Storgata 6, Oslo');
+  const current = await api(server.url, other, 'GET', '/api/employees/30');
+  const theirs = await api(server.url, other, 'PUT', '/api/employees/30', { phone: '+47 466 66 666', version: current.body.version });
+  assert.equal(theirs.status, 200, 'the other session saved');
+  await page.click('#save-employee');
+  await see(page, 'Someone else changed this employee');
+  await page.wait(`Array.from(document.querySelectorAll('button')).some(b => /apply/i.test(b.textContent) && !b.disabled && b.getAttribute('aria-disabled') !== 'true')`, 'the apply button');
+  await page.evaluate(`Array.from(document.querySelectorAll('button')).find(b => /apply/i.test(b.textContent)).click()`);
+  await page.wait('location.pathname === "/people/30"', 'the record after the merged save');
+  const saved = await api(server.url, other, 'GET', '/api/employees/30');
+  assert.equal(saved.body.address, 'C6 Storgata 6, Oslo', 'my address');
+  assert.equal(saved.body.phone, '+47 466 66 666', 'their phone');
+  assert.deepEqual(problems(page, /status of 409|status of 401/), []);
+});
+
+test('C7 One write: two fast presses on Save write once', { timeout: 60000 }, async () => {
+  const cookie = await sessionCookie(server.url, hr.email, hr.password);
+  const before = (await api(server.url, cookie, 'GET', '/api/employees/31/history?pageSize=200')).body.total;
+  await openEdit(31);
+  await fill(page, 'Address', 'C7 Kirkegata 7, Bergen');
+  await page.evaluate(`(() => { const b = document.querySelector('#save-employee'); b.click(); b.click(); })()`);
+  await page.wait('location.pathname === "/people/31"', 'the record after saving');
+  const after = (await api(server.url, cookie, 'GET', '/api/employees/31/history?pageSize=200')).body.total;
+  assert.equal(after - before, 1, 'one history row for one changed field');
+  assert.deepEqual(problems(page, afterConflict), []);
+});
+
+test('S6 Contacts: add a third emergency contact, remove the first, two rows are saved', { timeout: 90000 }, async () => {
+  const cookie = await sessionCookie(server.url, hr.email, hr.password);
+  const start = await api(server.url, cookie, 'GET', '/api/employees/32');
+  const prepared = await api(server.url, cookie, 'PUT', '/api/employees/32', {
+    version: start.body.version,
+    'contacts.1.name': 'S6 First', 'contacts.1.relation': 'Sister', 'contacts.1.phone': '+47 411 11 111',
+    'contacts.2.name': 'S6 Second', 'contacts.2.relation': 'Father', 'contacts.2.phone': '+47 422 22 222',
+    'contacts.3.name': '', 'contacts.3.relation': '', 'contacts.3.phone': '',
+  });
+  assert.equal(prepared.status, 200, 'two contacts prepared');
+  await openEdit(32);
+  await see(page, 'Contact 2, Name');
+  await page.evaluate(`Array.from(document.querySelectorAll('button')).find(b => b.textContent.includes('Add contact')).click()`);
+  await see(page, 'Contact 3, Name');
+  await fill(page, 'Contact 3, Name', 'S6 Third');
+  await fill(page, 'Contact 3, Relation', 'Friend');
+  await fill(page, 'Contact 3, Phone', '+47 433 33 333');
+  await page.evaluate(`Array.from(document.querySelectorAll('button')).find(b => /^remove contact 1$/i.test((b.getAttribute('aria-label') || b.textContent).trim())).click()`);
+  await gone(page, 'Contact 3, Name');
+  await page.click('#save-employee');
+  await page.wait('location.pathname === "/people/32"', 'the record after saving');
+  const saved = await api(server.url, cookie, 'GET', '/api/employees/32');
+  assert.deepEqual(saved.body.contacts.map(c => c.name), ['S6 Second', 'S6 Third']);
+  assert.deepEqual(problems(page, afterConflict), []);
+});
+
+test('S6 Record: three tabs are addresses and clean; a manager sees pay as Restricted', { timeout: 90000 }, async () => {
+  await signIn(page, server.url, hr, 'Dashboard');
+  for (const [path, text] of [['/people/20', 'Direct reports'], ['/people/20/job', 'Job records'], ['/people/20/activity', 'Trail']]) {
+    await page.navigate(server.url + path);
+    await see(page, text);
+    await page.wait('!/could not|failed to|went wrong/i.test(document.body.innerText)', `no error on ${path}`);
+    assert.deepEqual(await checkPage(page), [], path);
+  }
+  await page.click('#sign-out');
+  await signIn(page, server.url, { email: 'manager@people.example', password: 'people-manager-1' }, 'Dashboard');
+  await page.navigate(server.url + '/people/20');
+  await see(page, 'Restricted');
+  await see(page, 'Pay: view all');
+  assert.deepEqual(problems(page, afterConflict), []);
 });

@@ -178,6 +178,8 @@ test('C3 route sweep: every route as the administrator shows its heading and its
   await signInAs('ingrid');
   const orders = (await getJson('/api/services/orders-db')).body.name;
   const routes = [
+    ['/', 'Overview'],
+    ['/simulator', 'Simulator'],
     ['/services', 'Services'],
     ['/services/orders-db', orders],
     ['/services/orders-db?tab=deploys', orders],
@@ -411,6 +413,8 @@ test('C5b leave guard: leaving a dirty service form asks; Stay keeps the work, L
 
 // Every route a case sweeps. Each screen slice adds its routes here (one array for C9, C10 and C14).
 const sweepRoutes = (orders) => [
+  ['/', 'Overview', 'Oversikt'],
+  ['/simulator', 'Simulator', 'Simulator'],
   ['/services', 'Services', 'Tjenester'],
   ['/services/orders-db', orders, orders],
   ['/services/orders-db?tab=deploys', orders, orders],

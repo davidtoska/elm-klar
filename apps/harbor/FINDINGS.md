@@ -22,6 +22,7 @@ independent first-time builder trial.
 | M17 / reports | Current report tiles count authorized records, not operational risk or financial variance. Product scope gap. | Labels state their definition and snapshot; no claim that these are the required operational intelligence reports. |
 | Locale | Navigation, common actions and Klar built-in text switch language without replacing inputs. Business action descriptions and server validation text are still predominantly English. Application localization gap. | Language/density preferences persist. Complete Bokmål product copy remains open. |
 | Schema-generated actions | Typed server action descriptors avoid duplicating field labels, allowed transitions and role filtering in Elm. The generic editor still needs stronger domain-specific compositions for large orders and comparisons. Application tradeoff. | Business operations stay in named Go functions. This is not presented as a new Klar API or free library complexity. |
+| H4 / projections | A projection column is only as good as its single writer: a second place that writes `records` without `project` leaves columns stale. Application concern. | `project(r)` is the only writer; `TestProjectionMatchesData` compares columns with `data` for every record. Per-order sums over child records (planned shipments) run in Go over the `parent` column rather than reading `data` in SQL. No library request. |
 
 ## Verified boundaries
 

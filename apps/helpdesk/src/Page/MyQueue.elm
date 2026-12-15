@@ -30,6 +30,7 @@ import Klar.Text as Text
 import Klar.Theme as Theme
 import Klar.WorkQueue as WorkQueue
 import Route
+import Ui
 import Url.Builder as Builder
 
 
@@ -263,6 +264,14 @@ write l seed state ticket change =
                     , ( "assigneeId", Maybe.map E.int change.assignee |> Maybe.withDefault E.null )
                     , ( "tags", E.list (.id >> E.int) ticket.tags )
                     , ( "version", E.int ticket.version )
+                    , ( "waitingOn"
+                      , -- Triage by key means "I answered, now the customer's turn"; the ticket page asks whom.
+                        if change.status == "pending" && ticket.status /= "pending" then
+                            E.string "customer"
+
+                        else
+                            E.string ""
+                      )
                     ]
         in
         ( { state | busy = True, writes = state.writes + 1, notice = Nothing }
@@ -339,7 +348,7 @@ ticketPane settings user state ticket =
         , Layout.row [ Layout.gap 8, Layout.wrap ]
             [ Badge.status (Fmt.statusTone ticket.status) (Copy.statusName l ticket.status)
             , Badge.status (Fmt.priorityTone ticket.priority) (Copy.priorityName l ticket.priority)
-            , Badge.status (Fmt.slaTone ticket.sla) ("SLA: " ++ Copy.slaName l ticket.sla)
+            , Ui.slaChip settings ticket
             ]
         , DescriptionList.view [ DescriptionList.settings settings ]
             [ DescriptionList.text (Copy.customer l) ticket.customer

@@ -22,6 +22,7 @@ import Klar.Shortcut as Shortcut
 import Klar.ShortcutHelp as ShortcutHelp
 import Klar.Theme as Theme
 import Klar.Toast as Toast
+import Live
 import Page.NoAccess as NoAccess
 import Page.NotFound as NotFound
 import Page.Settings as SettingsPage
@@ -65,6 +66,7 @@ type alias Model =
     , help : ShortcutHelp.State
     , toasts : Toast.State Msg
     , shortcuts : Shortcut.State
+    , live : Live.Model
     }
 
 
@@ -88,6 +90,8 @@ type Msg
     | ShortcutMsg Shortcut.Msg
     | ToastMsg Toast.Msg
     | GoTo Route
+    | LiveMsg Live.Msg
+    | LiveToggle
 
 
 main : Program D.Value Model Msg
@@ -139,6 +143,7 @@ init flags url key =
       , help = ShortcutHelp.init "shortcut-help"
       , toasts = Toast.init "toasts"
       , shortcuts = Shortcut.init
+      , live = Live.init
       }
     , Api.get (Settings.locale settings) "/session" Api.sessionDecoder GotSession
     )
@@ -150,7 +155,11 @@ subscriptions model =
         [ Time.every 5000 Tick
         , case model.auth of
             SignedIn _ ->
-                Shortcut.subscription ShortcutMsg (Shell.shortcuts model.settings messages) model.shortcuts
+                Sub.batch
+                    [ Shortcut.subscription ShortcutMsg (Shell.shortcuts model.settings messages) model.shortcuts
+                    , Sub.map PageMsg (Pages.subscriptions model.page)
+                    , Sub.map LiveMsg (Live.subscriptions model.live)
+                    ]
 
             _ ->
                 Sub.none
@@ -288,6 +297,24 @@ update msg model =
         GoTo route ->
             go route ( model, Cmd.none )
 
+        LiveToggle ->
+            ( { model | live = Live.toggle model.live }, Cmd.none )
+
+        LiveMsg inner ->
+            let
+                ( live, cmd, outcome ) =
+                    Live.update (Settings.locale model.settings) inner model.live
+            in
+            case outcome of
+                Live.Clock serverNow ->
+                    ( { model | live = live }, Cmd.batch [ Cmd.map LiveMsg cmd, Task.perform (Synced serverNow) Time.now ] )
+
+                Live.Ended ->
+                    endSession { model | live = live }
+
+                Live.Quiet ->
+                    ( { model | live = live }, Cmd.map LiveMsg cmd )
+
 
 nextKey : Model -> String
 nextKey model =
@@ -422,9 +449,6 @@ openRoute model =
 
             else
                 case model.route of
-                    Route.Home ->
-                        ( here, Nav.replaceUrl model.key (Route.href Route.Services) )
-
                     Route.SignIn ->
                         ( here, Nav.replaceUrl model.key (Route.href Route.Services) )
 
@@ -586,6 +610,7 @@ frame model ctx =
         , help = model.help
         , toasts = model.toasts
         , shortcuts = model.shortcuts
+        , live = Live.view model.settings LiveToggle model.live
         , overlays = shown.overlays ++ [ LeaveGuard.view GuardMsg [ LeaveGuard.settings model.settings ] model.guard ]
         , header = shown.header
         , body = shown.body

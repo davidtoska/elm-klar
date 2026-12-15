@@ -336,7 +336,7 @@ signedIn : Session.User -> Model -> ( Model, Cmd Msg )
 signedIn user model =
     let
         next =
-            { model | session = SignedIn user, settings = withUser user model.settings }
+            { model | session = SignedIn user, settings = withUser user model.settings |> Settings.withZone user.zone }
 
         ( entered, cmd ) =
             if model.route == SignIn then
@@ -400,7 +400,13 @@ update msg model =
                     ( next, Cmd.map ShellMsg cmd )
 
         Clock zone now ->
-            ( { model | settings = model.settings |> Settings.withZone zone |> Settings.withNow now }, Cmd.none )
+            -- The desk's zone from the session wins over the browser's once someone is signed in.
+            case model.session of
+                SignedIn _ ->
+                    ( { model | settings = Settings.withNow now model.settings }, Cmd.none )
+
+                _ ->
+                    ( { model | settings = model.settings |> Settings.withZone zone |> Settings.withNow now }, Cmd.none )
 
         Tick now ->
             ( { model | settings = Settings.withNow now model.settings }, Cmd.none )

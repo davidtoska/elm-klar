@@ -76,8 +76,8 @@ equality statement.
 | Sign in | built (S4a: own page module, demo users as a list, language control) |
 | Dashboard (old shape, `/api/dashboard`) | built, replaced by Home in S13a |
 | Directory | built (S4b: `ServerList` with the filter bar - state, department with sub-departments, location, employment type, level, hired between - the query in the address, `?managerId=` as a removable tag) |
-| Employee detail | built (moved as it is in S4a; Page/Employee.elm in S6) |
-| Edit personal details (/people/:id/edit) | built (S4a: personal and emergency fields only; job and pay edits return in S7) |
+| Employee record (/people/:id, /:id/job, /:id/activity) | partial (S6, 15 Dec 2026: Page/Employee.elm, tabs as addresses, manager chain as Breadcrumbs, Restricted rows naming the permission, scheduled changes, direct reports with the Directory link, records tables, trail on AuditLog, Who has seen my data; missing: band Progress and compa-ratio (no bands before S21), the Menu of actions (only Edit exists before S7), the Time off, Documents, Reviews and Checklists tabs) |
+| Edit personal details (/people/:id/edit) | built (S6: Page/EmployeeEdit.elm, sections, up to three emergency contacts as Spec.rows, bank account as MaskedInput, LeaveGuard, 409 with ConflictResolver, one write per press, the draft survives a new sign-in; job and pay edits return in S7) |
 | New employee (/people/new) | planned (S18a); the address is Not found until then |
 | Not found, No access | built (S4a: StatusPage; No access names the permission) |
 | Departments, department detail | built (replaced by Organisation in S8a) |
@@ -155,10 +155,9 @@ seed from an older version is left alone and the start says so: delete
 - `Main`: `GET /api/me` (user, permissions, preferences); `GET /api/demo-users`;
   `POST /api/session` (sign-in, no key); `DELETE /api/session`; `PUT /api/me/preferences`;
   `GET /api/dashboard`; `GET /api/employees?...`; `GET /api/departments`; `GET /api/search?q=`.
-- `Page.EmployeeDetail`: `GET /api/employees/{id}`; `GET /api/employees/{id}/history`;
-  `GET /api/employees/{id}/onboarding`; `PUT /api/onboarding-tasks/{id}`.
-- `Page.EmployeeForm`: `GET /api/departments`, `GET /api/employees/{id}`,
-  `GET /api/employee-options?q=`, `POST /api/employees`, `PUT /api/employees/{id}`.
+- `Page.Employee` (S6): `GET /api/employees/{id}` (with `chain`, the managers upward, nearest first);
+  `/records`, `/reports`, `/onboarding`, `/trail`, `/access-log` of `/api/employees/{id}`; `PUT /api/onboarding-tasks/{id}`.
+- `Page.EmployeeEdit` (S6): `GET /api/employees/{id}`, `PUT /api/employees/{id}` (personal fields, `contacts.1-3.*`, `bankAccount`, `version`).
 - `Page.Departments`, `Page.Department`: `GET /api/departments`, `GET /api/departments/{id}`,
   `GET /api/employees?department={id}&direct=1&pageSize=200&sort=name`.
 - `Page.Leave` and `Page.Approvals` are gone (S9a); nothing reads `/api/leave-requests`, `/api/leave-balance` or `/api/leave-calendar` any more.
@@ -218,7 +217,7 @@ seed from an older version is left alone and the start says so: delete
 - Routes: `GET /leave/types`, `/leave/balances/me`, `/leave/ledger`, `/leave/preview`, `/leave/requests`, `/leave/requests/{id}`,
   `/employees/{id}/leave-balances`, `/holidays`; `POST /leave/requests`, `PUT /leave/requests/{id}` (`version`, 409 with
   `current`), `POST /leave/requests/{id}/cancel`. Old routes `/leave-requests...`, `/leave-balance`, `/leave-calendar` are gone.
-- Seed version 3 (`seed_leave.go`, after the records): requests over 14 months, the fixed cases (Maja's pending vacation, a
+- Seed version 4 (S6: seeded bank accounts carry a valid modulus 11 check digit). Seed version 3 (`seed_leave.go`, after the records): requests over 14 months, the fixed cases (Maja's pending vacation, a
   request that starts today, a reason that starts with `=`), then `backfillLedger`, which also gives an older database its
   ledger once. Delete `data/people.sqlite` before the first demo.
 - Not in S9a: decisions and the chain (S9b), the absence calendar (S9b), accruals and year end by roll-forward (S9c), carry

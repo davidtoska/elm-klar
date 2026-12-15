@@ -108,6 +108,7 @@ type alias State =
     , csat : Form.State ()
     , ticketId : Int
     , version : Int
+    , waitingOn : String
     , key : Maybe String
     , csatKey : Maybe String
     , writes : Int
@@ -136,6 +137,7 @@ init l =
     , csat = Form.init (csatForm l)
     , ticketId = 0
     , version = 0
+    , waitingOn = ""
     , key = Nothing
     , csatKey = Nothing
     , writes = 0
@@ -188,10 +190,10 @@ load l detail state =
                 |> Form.markClean
     in
     if ticket.id /= state.ticketId || not (Form.isDirty state.form) then
-        { state | form = filled, ticketId = ticket.id, version = ticket.version, key = Nothing }
+        { state | form = filled, ticketId = ticket.id, version = ticket.version, waitingOn = ticket.waitingOn, key = Nothing }
 
     else
-        { state | version = ticket.version }
+        { state | version = ticket.version, waitingOn = ticket.waitingOn }
 
 
 setAssignee : Fields -> Api.Ticket -> Form.State () -> Form.State ()
@@ -235,7 +237,7 @@ update l seed msg state =
                     ( { state | form = attempt.state, key = Just key, writes = writes }
                     , Cmd.batch
                         [ Cmd.map FormMsg attempt.cmd
-                        , Api.write l "PUT" key ("/api/tickets/" ++ String.fromInt state.ticketId) (encode state.version request.values) Api.detail (Saved request.ticket)
+                        , Api.write l "PUT" key ("/api/tickets/" ++ String.fromInt state.ticketId) (encode state.version state.waitingOn request.values) Api.detail (Saved request.ticket)
                         ]
                     , Stay
                     )
@@ -348,11 +350,25 @@ outOf error =
         Stay
 
 
-encode : Int -> Values -> E.Value
-encode version values =
+encode : Int -> String -> Values -> E.Value
+encode version waitingOn values =
     E.object
         [ ( "subject", E.string values.subject )
         , ( "status", E.string values.status )
+        , ( "waitingOn"
+          , -- The form cannot ask whom (the ticket page does); it keeps the current answer, else the customer.
+            if values.status == "pending" then
+                E.string
+                    (if waitingOn == "" then
+                        "customer"
+
+                     else
+                        waitingOn
+                    )
+
+            else
+                E.string ""
+          )
         , ( "priority", E.string values.priority )
         , ( "queueId", E.int values.queue )
         , ( "assigneeId", Maybe.map E.int values.assignee |> Maybe.withDefault E.null )

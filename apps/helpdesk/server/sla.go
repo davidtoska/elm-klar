@@ -60,6 +60,8 @@ type SlaInfo struct {
 	RemainingMinutes int    `json:"remainingMinutes"`
 	Running          bool   `json:"running"`
 	PlanName         string `json:"planName"`
+	CalendarName     string `json:"calendarName"`
+	AsOf             int64  `json:"asOf"` // the server's moment of the answer, so the client counts down from it
 }
 
 // slaStored is what a ticket row keeps for its clocks; it does not go to the client.
@@ -121,12 +123,15 @@ func (e *slaEnv) fill(t *Ticket, now time.Time) {
 	if t.Status == "new" || t.st.lastCust > t.st.lastAgent {
 		t.Awaiting = "agent"
 	}
-	info := SlaInfo{State: slaStateOf(t, now), Clock: "resolution"}
+	info := SlaInfo{State: slaStateOf(t, now), Clock: "resolution", AsOf: now.UnixMilli()}
 	plan := e.planByID(t.st.planID)
 	var cal *Calendar
 	if plan != nil {
 		info.PlanName = plan.Name
 		cal = e.cals[plan.CalendarID]
+		if cal != nil {
+			info.CalendarName = cal.Name
+		}
 	}
 	switch {
 	case !activeStatuses[t.Status]:

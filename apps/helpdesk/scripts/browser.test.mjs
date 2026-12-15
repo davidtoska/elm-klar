@@ -403,3 +403,27 @@ test('C10 Dark and compact: both persist, the page is dark and the rows are tigh
   assert.deepEqual(problems(page, PROBE_401), []);
   await resetPreferences(cookie);
 });
+
+test('J4 Pause: pending on the customer pauses the SLA clock, back to open starts it again', { timeout: 90000 }, async () => {
+  const cookie = await sessionCookie(server.url, 'lead@helpdesk.test', 'helpdesk-lead-1');
+  const ticket = (await api(server.url, cookie, 'GET', '/api/tickets?pageSize=1&status=open&sla=ok')).body.items[0];
+  assert.ok(ticket, 'an open ticket on track exists');
+  const reply = await api(server.url, cookie, 'POST', `/api/tickets/${ticket.id}/messages`, { body: `J4 reply ${Date.now()}`, internal: false });
+  assert.equal(reply.status, 201, 'the public reply is stored');
+  await endSession();
+  await asLead();
+  await open(`/tickets/${ticket.id}`);
+  await page.wait(`document.querySelector("h1")?.textContent.includes("#${ticket.id}")`, 'the ticket heading');
+  await page.click('#pending-customer');
+  await page.wait('/Paused: waiting on customer/.test(document.body.innerText)', 'the paused chip');
+  let sla = (await api(server.url, cookie, 'GET', `/api/tickets/${ticket.id}`)).body.ticket.sla;
+  assert.equal(sla.state, 'paused');
+  assert.equal(sla.dueAt, null, 'no due time while paused');
+  await page.click('#back-to-open');
+  await page.wait('!/Paused: waiting on customer/.test(document.body.innerText) && !!document.querySelector("#pending-customer")', 'the chip to leave the paused state');
+  sla = (await api(server.url, cookie, 'GET', `/api/tickets/${ticket.id}`)).body.ticket.sla;
+  assert.notEqual(sla.state, 'paused');
+  assert.equal(typeof sla.dueAt, 'number', 'a due time again');
+  assert.deepEqual(await checkPage(page), []);
+  assert.deepEqual(problems(page, PROBE_401), []);
+});

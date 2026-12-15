@@ -25,7 +25,7 @@ ON CONFLICT(id) DO UPDATE SET title=excluded.title,assignee=excluded.assignee,pr
 
 // Additive, transactional initialization: never replace an existing calendar or
 // workspace. Synthetic directory members are not login accounts.
-func (s *store) initializeWorkplace(demo bool) error {
+func (s *store) createWorkplaceTables() error {
 	_, err := s.db.Exec(`CREATE TABLE IF NOT EXISTS work_employees(email TEXT PRIMARY KEY,name TEXT NOT NULL,role TEXT NOT NULL,department TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS work_employee_department ON work_employees(department,name);
 CREATE TABLE IF NOT EXISTS work_tasks(id TEXT PRIMARY KEY,title TEXT NOT NULL,assignee TEXT NOT NULL,project TEXT NOT NULL,due TEXT NOT NULL,priority TEXT NOT NULL,status TEXT NOT NULL,version INTEGER NOT NULL,record TEXT NOT NULL CHECK(json_valid(record)));
@@ -34,9 +34,10 @@ CREATE INDEX IF NOT EXISTS work_task_status ON work_tasks(status,due,id);
 CREATE INDEX IF NOT EXISTS work_task_assignee ON work_tasks(assignee,due,id);
 CREATE INDEX IF NOT EXISTS work_task_project ON work_tasks(project,due,id);
 CREATE TABLE IF NOT EXISTS work_audit(id INTEGER PRIMARY KEY,actor TEXT NOT NULL,action TEXT NOT NULL,task_id TEXT NOT NULL,at TEXT NOT NULL);`)
-	if err != nil {
-		return err
-	}
+	return err
+}
+
+func (s *store) initializeWorkplace(demo bool) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -123,6 +124,9 @@ CREATE TABLE IF NOT EXISTS work_audit(id INTEGER PRIMARY KEY,actor TEXT NOT NULL
 			return err
 		}
 		if err = saveState(tx, d); err != nil {
+			return err
+		}
+		if err = putStagedEvents(tx, d); err != nil {
 			return err
 		}
 	}

@@ -99,3 +99,12 @@ open until S8 (metrics chart) and S10 (log explorer) meet them again. Entry 5 is
 5. `/services/new` and `/services/:key/edit` are routes now (`Route.ServiceNew`, `Route.ServiceEdit`), no longer Planned. Main.elm is at 599 lines: the next page must first move code out of Main (for example the page dispatch into a `Pages` module).
 6. The page dispatch moved from Main into `Pages.elm` (page type, messages, open by route, address changes, view, `isDirty`); Main is 592 lines with the leave guard. A new page now adds lines to Pages, not Main.
 7. LeaveGuard is wired as its docs describe for an AppShell: `onUrlRequest` is Main's `LinkClicked` (asks `LeaveGuard.request`, then `AppShell.follow`), the address the shell reports goes to `LeaveGuard.onUrlChange Route.parse`, and a page's own `Go` asks too. The target is the `Route`, so a query change on the same page is `SamePage`. The dirty flag is set in the page step from `Form.isDirty`. Browser case C5b checks Stay and Leave.
+
+## Slice S8 (run B14)
+
+1. `Chart.byTime` / `Chart.times` exist now, so gap G2 (a time axis finer than a day) needs no `categories` fallback: `Ui.Signals.data` hands the server's bucket starts to `byTime`. `Chart.referenceLine` and `Chart.annotations` also exist (G3, G5 could use them; the latency chart uses a combo with deploys as bars, as the plan says).
+2. KLAR GAP candidate: the hidden data table of a chart lists at most 120 rows (7 d hourly has 168 points; the table shows 120). The plan's J1 asked for 168; the browser case asserts 120 or more in the table and 168 points from the API.
+3. `Klar.SegmentedControl` has no `settings` attribute (every other control takes one): the range bar's three segmented controls ignore density and locale-dependent text sizing. The options are radios with labels; a test clicks the label.
+4. A frozen server clock (`--clock`) shows as mode `frozen` in `GET /api/simulator`; the page offers "Advance one minute" only then.
+5. Main.elm is 617 lines (was 592): the Live poll, its mark and the page timers added 25. The next slice should move the session functions (`enter`, `signedOut`, `endSession`, `remember`) into a `Session.elm` before it adds to Main.
+

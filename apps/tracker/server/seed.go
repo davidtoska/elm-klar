@@ -9,7 +9,7 @@ import (
 
 // seedVersion is written to meta.seed_version. A database seeded by other code is never reset by
 // startup: with --demo the server prints the reset instruction and exits (checkSeedVersion).
-const seedVersion = "2"
+const seedVersion = "3"
 
 // seedConfig is the size of the demo company. Issues is the number of issues including the hand-written
 // core; the other numbers follow from it: the full size (30 000 issues) has 90 people, 12 projects,
@@ -19,7 +19,7 @@ type seedConfig struct{ Issues int }
 
 var (
 	fullSeed  = seedConfig{Issues: 30000}
-	smallSeed = seedConfig{Issues: 300} // Go and browser tests
+	smallSeed = seedConfig{Issues: 330} // Go and browser tests; 300 left API too few issues for its sprints
 )
 
 func (c seedConfig) full() bool         { return c.Issues >= 2000 }
@@ -132,8 +132,8 @@ func (s *Store) checkSeedVersion() error {
 }
 
 // seedDemo fills an empty database with the demo company, relative to today (the Oslo date).
-// The same size and day always produce the same rows. Final states are drawn directly; the
-// replayed history of part 2 replaces the activity rows later.
+// The same size and day always produce the same rows. Lives are drawn per issue and replayed in
+// time order (seed_history.go), so the activity, sprint membership and day rows agree.
 func seedDemo(store *Store, today time.Time, cfg seedConfig) error {
 	var n int
 	if err := store.db.QueryRow(`SELECT count(*) FROM workspaces`).Scan(&n); err != nil {
@@ -168,30 +168,27 @@ func seedDemo(store *Store, today time.Time, cfg seedConfig) error {
 	return tx.Commit()
 }
 
-// finish writes what follows from the issues: sprint membership and totals, release links,
+// finish writes what follows from the issues: release links,
 // next numbers, saved views, the audit trail of the seed and the version.
 func (s *seeder) finish() {
-	s.exec(`INSERT INTO sprint_issues(sprint,issue,added_at,removed_at,committed,outcome,points_at_start,points_at_end)
-SELECT i.sprint, i.id, CASE WHEN sp.started_at<>'' AND sp.started_at>i.created_at THEN sp.started_at ELSE i.created_at END, '',
- CASE WHEN sp.state<>'planned' THEN 1 ELSE 0 END, CASE WHEN sp.state='closed' THEN 'completed' ELSE '' END, i.estimate, CASE WHEN sp.state='closed' THEN i.estimate ELSE 0 END
-FROM issues i JOIN sprints sp ON sp.id=i.sprint WHERE i.deleted_at=''`)
-	s.exec(`UPDATE sprints SET
- committed_points=COALESCE((SELECT sum(estimate) FROM issues WHERE sprint=sprints.id AND deleted_at = ''),0),
- committed_issues=(SELECT count(*) FROM issues WHERE sprint=sprints.id AND deleted_at = ''),
- completed_points=COALESCE((SELECT sum(i.estimate) FROM issues i WHERE i.sprint=sprints.id AND i.deleted_at = '' AND i.closed_at<>''),0)
- WHERE state<>'planned'`)
 	s.exec(`UPDATE issues SET release=(SELECT r.id FROM releases r WHERE r.project=issues.project AND r.target_date>=substr(issues.closed_at,1,10) ORDER BY r.target_date LIMIT 1) WHERE closed_at<>'' AND type<>'epic' AND id%2=0`)
 	for _, p := range s.projects {
 		s.exec(`UPDATE projects SET next_number=? WHERE id=?`, p.next, p.id)
 	}
 	// Not finishRows: its triage backfill would take the queue's issues out of the queue.
 	s.exec(derivedProjectColumns)
+	// API's next sprint has one person over capacity: the one with the most points gets one less.
+	s.exec(`INSERT OR REPLACE INTO sprint_capacity(sprint,user,points)
+SELECT i.sprint, i.assignee, sum(i.estimate)-1 FROM issues i
+WHERE i.sprint=(SELECT s.id FROM sprints s JOIN projects p ON p.id=s.project WHERE p.key='API' AND s.state='planned' ORDER BY s.start_date LIMIT 1) AND i.assignee IS NOT NULL
+GROUP BY i.assignee HAVING sum(i.estimate)>1 ORDER BY sum(i.estimate) DESC, i.assignee LIMIT 1`)
+	s.exec(`UPDATE sprints SET capacity=(SELECT sum(points) FROM sprint_capacity WHERE sprint=sprints.id) WHERE EXISTS(SELECT 1 FROM sprint_capacity WHERE sprint=sprints.id)`)
 	s.exec(`UPDATE issues SET comment_count=(SELECT count(*) FROM comments WHERE comments.issue=issues.id)`)
 	ada, mia := s.who("ada@northwind.test"), s.who("mia@northwind.test")
 	created := stamp(at(s.today.AddDate(0, 0, -1), 9, 0))
-	s.exec(`INSERT INTO saved_views(user,project,name,json,shared,created_at) VALUES(?,NULL,'My open bugs','{"assignee":"me","type":"bug","open":"1"}',0,?)`, mia, created)
-	s.exec(`INSERT INTO saved_views(user,project,name,json,shared,created_at) VALUES(?,NULL,'Urgent and open','{"priority":"urgent","open":"1"}',1,?)`, ada, created)
-	s.exec(`INSERT INTO saved_views(user,project,name,json,shared,created_at) VALUES(?,NULL,'Unassigned backlog','{"assignee":"none","sprint":"none","open":"1"}',1,?)`, ada, created)
+	s.exec(`INSERT INTO saved_views(user,project,name,json,shared,created_at) VALUES(?,?,'My open WEB bugs','{"project":"WEB","assignee":"me","type":"bug","category":"open"}',0,?)`, mia, s.byKey["WEB"].id, created)
+	s.exec(`INSERT INTO saved_views(user,project,name,json,shared,created_at) VALUES(?,NULL,'Urgent and open','{"priority":"urgent","category":"open"}',1,?)`, ada, created)
+	s.exec(`INSERT INTO saved_views(user,project,name,json,shared,created_at) VALUES(?,NULL,'Unassigned backlog','{"assignee":"none","sprint":"none","category":"open"}',1,?)`, ada, created)
 	s.exec(`INSERT INTO audit_log(at,user,user_name,method,path,action,entity,entity_id,summary) VALUES(?,?,'Ada Nilsen','SEED','','seed','workspace',1,?)`, created, ada, fmt.Sprintf("Seeded %d issues", len(s.issues)))
 	s.exec(`INSERT OR REPLACE INTO meta(key,value) VALUES('seed_version',?)`, seedVersion)
 	s.exec(`INSERT OR REPLACE INTO meta(key,value) VALUES('zone','Europe/Oslo')`)

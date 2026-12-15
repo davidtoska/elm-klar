@@ -238,10 +238,10 @@ func (o Operation) splitHold(r Record) (Record, error) {
 	if e != nil {
 		return r, e
 	}
-	if e = o.movement(r.ID, held.ID, -q, "Split quality hold"); e != nil {
+	if e = o.movement("split", r.ID, held.ID, -q, "Split quality hold"); e != nil {
 		return r, e
 	}
-	if e = o.movement(held.ID, held.ID, q, "Split quality hold"); e != nil {
+	if e = o.movement("split", held.ID, held.ID, q, "Split quality hold"); e != nil {
 		return r, e
 	}
 	rows, e := o.db.Query(`SELECT id,order_id,quantity FROM reservations WHERE org=? AND batch=? AND quantity>0 ORDER BY id`, r.Org, r.ID)
@@ -276,11 +276,16 @@ func (o Operation) splitHold(r Record) (Record, error) {
 		if _, e = o.db.Exec(`UPDATE reservations SET quantity=quantity-? WHERE id=?`, count, str(item, "id")); e != nil {
 			return r, e
 		}
-		if _, e = o.db.Exec(`INSERT INTO reservations VALUES(?,?,?,?,?)`, newID("reservation"), r.Org, held.ID, str(item, "order"), count); e != nil {
+		if _, e = o.db.Exec(`INSERT INTO reservations(id,org,batch,order_id,quantity) VALUES(?,?,?,?,?)`, newID("reservation"), r.Org, held.ID, str(item, "order"), count); e != nil {
 			return r, e
 		}
 		move -= count
+		if e = o.touchOrder(str(item, "order")); e != nil {
+			return r, e
+		}
 	}
+	o.touchBatch(r.ID)
+	o.touchBatch(held.ID)
 	if e = o.save(&r); e != nil {
 		return r, e
 	}

@@ -7,7 +7,11 @@ server and SQLite (`modernc.org/sqlite`). English and Norwegian. All data is syn
 See [SPEC.md](SPEC.md) for the target and [FINDINGS.md](FINDINGS.md) for the friction met
 while using Klar. The build plan is `.autobuild/apps/pulse.md` in the autobuild checkout.
 
-## Status (slice S4, 14 Dec 2026)
+## Status (slice S8, 15 Dec 2026)
+
+S8 adds the Overview at `/` (tiles, health matrix, request and error lines, recent deploys), the time range bar (range, compare, refresh and pause, all in the address), the golden-signal charts on the service page, the Live mark with the `/api/changes` poll, and the Simulator at `/simulator`. Tests: elm-test 50, browser files `browser.test.mjs` (16), `browser-telemetry.test.mjs` (2), `browser-observe.test.mjs` (4: J1 twice, simulator, C16).
+
+## Earlier status (slice S4, 14 Dec 2026)
 
 S4 built the client shell: `Browser.application` with path routes, a session model `Checking | SignedOut | SignedIn`, the server-offset clock (`Clock.elm`, the settings's now is the server's), preferences kept on the server and in `localStorage`, a command palette (Ctrl+K, finds services), the shortcut sheet (`?`), toasts, sign-in with the demo users, Services (list with `rule=` in the address and a CSV link), Service (facts, Dependencies, Deploys, History), Settings, Not found and No access. S5 (partial, run B12) adds the service form at `/services/new` and `/services/:key/edit`: one `Klar.Form` spec, the server's field problems on their fields, the version on save and a `ConflictResolver` on 409; Edit on a service is open to an administrator and the owning team, disabled with "Owned by team ..." for others. The depends-on field searches the server (`MultiSelect.serverSearch`, one request after the typing pause; chosen services keep their labels). Tests: `npm run test:elm` (34 cases) and `npm run test:browser` (16 cases: C1-C4, C5, C5b, C5c, C6, C7, C8, C8b, C9, C10, C14, C15, palette).
 

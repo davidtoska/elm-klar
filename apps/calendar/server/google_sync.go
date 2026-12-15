@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"crypto/rand"
-	"encoding/json"
 	"errors"
 	"net/url"
 	"time"
@@ -153,7 +152,7 @@ func (a *application) syncGoogle(ctx context.Context, email, remote string) (res
 		return nil
 	}
 	if reset {
-		if _, err = tx.Exec("DELETE FROM events WHERE calendar_id=?", local); err != nil {
+		if err = deleteCalendarEvents(tx, local); err != nil {
 			return err
 		}
 	}
@@ -165,20 +164,23 @@ func (a *application) syncGoogle(ctx context.Context, email, remote string) (res
 		}
 		// Keep recurring cancellation tombstones: the Elm recurrence engine needs them.
 		if str(ev["status"]) == "cancelled" && str(ev["recurringEventId"]) == "" {
-			_, err = tx.Exec("DELETE FROM events WHERE calendar_id=? AND id=?", local, id)
+			err = deleteEvent(tx, local, id)
 			deletedMasters = append(deletedMasters, id)
 		} else {
-			raw, _ := json.Marshal(ev)
-			_, err = tx.Exec("INSERT INTO events VALUES(?,?,?) ON CONFLICT(calendar_id,id) DO UPDATE SET record=excluded.record", local, id, string(raw))
+			err = putMirrorRecord(tx, local, id, ev)
 		}
 		if err != nil {
 			return err
 		}
 	}
 	for _, id := range deletedMasters {
-		if _, err = tx.Exec("DELETE FROM events WHERE calendar_id=? AND json_extract(record,'$.recurringEventId')=?", local, id); err != nil {
+		if err = deleteMirrorExceptions(tx, local, id); err != nil {
 			return err
 		}
+	}
+	// The read model of the mirror follows the batch, in the same transaction.
+	if err = putMirror(tx, local); err != nil {
+		return err
 	}
 	var jitter [1]byte
 	rand.Read(jitter[:])

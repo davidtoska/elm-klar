@@ -213,8 +213,7 @@ func (o Operation) order(r Record) (Record, error) {
 		if line == nil {
 			return r, invalid("line", "Choose an order line.")
 		}
-		var planned int64
-		e := o.db.QueryRow(`SELECT COALESCE(sum(json_extract(data,'$.quantity')),0) FROM records WHERE org=? AND kind='shipments' AND parent=? AND json_extract(data,'$.line')=? AND status!='cancelled'`, r.Org, r.ID, f["line"]).Scan(&planned)
+		planned, e := plannedShipments(o.db, r.Org, r.ID, f["line"], "", "")
 		if e != nil {
 			return r, e
 		}
@@ -239,8 +238,8 @@ func (o Operation) order(r Record) (Record, error) {
 			limit = num(line, "lateQuantity")
 			condition = ">"
 		}
-		var scheduled int64
-		if e = o.db.QueryRow(`SELECT COALESCE(sum(json_extract(data,'$.quantity')),0) FROM records WHERE org=? AND kind='shipments' AND parent=? AND json_extract(data,'$.line')=? AND status!='cancelled' AND json_extract(data,'$.due') `+condition+` ?`, r.Org, r.ID, f["line"], str(r.Data, "due")).Scan(&scheduled); e != nil {
+		scheduled, e := plannedShipments(o.db, r.Org, r.ID, f["line"], condition, str(r.Data, "due"))
+		if e != nil {
 			return r, e
 		}
 		if q+scheduled > limit {
@@ -293,8 +292,32 @@ func (o Operation) order(r Record) (Record, error) {
 		if _, e := o.db.Exec(`UPDATE reservations SET quantity=0 WHERE org=? AND order_id=?`, r.Org, r.ID); e != nil {
 			return r, e
 		}
+		if e := o.touchOrder(r.ID); e != nil {
+			return r, e
+		}
 		r.Status = "cancelled"
 		r.Data["cancelReason"] = f["reason"]
 	}
 	return r, o.save(&r)
+}
+
+// plannedShipments sums the quantity of the live shipments of one order line, optionally only
+// those whose due date is "<=" or ">" the given date. Shipments per order are few, so the
+// sum runs in Go over the child records (parent is a column) instead of reading data in SQL.
+func plannedShipments(db DB, org, order, line, condition, due string) (int64, error) {
+	list, e := recordsWhere(db, "org=? AND kind='shipments' AND parent=? AND status!='cancelled'", org, order)
+	if e != nil {
+		return 0, e
+	}
+	var total int64
+	for _, sh := range list {
+		if str(sh.Data, "line") != line {
+			continue
+		}
+		if condition == "<=" && !(str(sh.Data, "due") <= due) || condition == ">" && !(str(sh.Data, "due") > due) {
+			continue
+		}
+		total += num(sh.Data, "quantity")
+	}
+	return total, nil
 }

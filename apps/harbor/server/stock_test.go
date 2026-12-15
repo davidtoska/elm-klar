@@ -26,7 +26,7 @@ func TestHeldStockAndPartialReceipt(t *testing.T) {
 
 func TestConcurrentReservationsNeverOverallocate(t *testing.T) {
 	s, _ := testStore(t)
-	_, e := s.db.Exec(`UPDATE movements SET quantity=CASE WHEN id='harbor-opening-0-0' THEN 5 ELSE 0 END WHERE batch='harbor-batch-000'`)
+	_, e := s.db.Exec(`UPDATE movements SET quantity=CASE WHEN id=(SELECT min(id) FROM movements WHERE batch='harbor-batch-000') THEN 5 ELSE 0 END WHERE batch='harbor-batch-000'`)
 	if e != nil {
 		t.Fatal(e)
 	}

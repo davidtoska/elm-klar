@@ -25,11 +25,11 @@ func registerPayment(c *Ctx, inv *Invoice, date string, amount int64, bankTxn *i
 	if e := v.err(); e != nil {
 		return 0, e
 	}
-	bank, err := accountIDByCode(c.db, codeBank)
+	bank, err := accountIDByKey(c.db, "bank")
 	if err != nil {
 		return 0, err
 	}
-	ar, err := accountIDByCode(c.db, codeReceivable)
+	ar, err := accountIDByKey(c.db, "ar")
 	if err != nil {
 		return 0, err
 	}
@@ -40,7 +40,7 @@ func registerPayment(c *Ctx, inv *Invoice, date string, amount int64, bankTxn *i
 	}
 	pid, _ := res.LastInsertId()
 	entryID, _, err := postEntry(c.db, entryHeader{At: c.stamp(), Date: date, PeriodID: period, Memo: "Payment of " + inv.Number + " " + inv.CustomerName,
-		Currency: inv.Currency, RatePpm: inv.RatePpm, Source: "payment", SourceID: &pid, UserID: c.user.ID},
+		Currency: inv.Currency, RatePpm: inv.RatePpm, Source: "payment", SourceID: &pid, UserID: c.user.ID, CustomerID: inv.CustomerID},
 		baseLines([]lineInput{{AccountID: bank, Debit: amount}, {AccountID: ar, Credit: amount}}, inv.RatePpm))
 	if err != nil {
 		return 0, err

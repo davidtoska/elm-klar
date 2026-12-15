@@ -1,15 +1,19 @@
-module Page.Service exposing (Model, Msg, init, update, urlChanged, view)
+module Page.Service exposing (Model, Msg, init, subscriptions, update, urlChanged, view)
 
-{-| Screen 4: one service. Facts above, then the tabs Dependencies, Deploys and History. The tab is in
-the address (`?tab=deploys`). The Overview tab with the golden signals is added by slice S8.
+{-| Screen 4: one service. Facts above, then the tabs Overview (the four golden signals under the one time
+range), Dependencies, Deploys and History. The tab and the range are in the address (`?tab=deploys&range=7d`).
 -}
 
 import Api
 import Api.Catalogue as Catalogue exposing (Dependency, Deploy, ServiceDetail)
+import Api.Telemetry as Telemetry exposing (Query)
 import Context exposing (Context, Out(..))
 import Copy
 import Copy.Catalogue as Copy
+import Copy.Observe as Copy
+import Dict exposing (Dict)
 import Html exposing (Html)
+import Json.Decode as D
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
@@ -30,11 +34,16 @@ import Klar.Text as Text
 import Klar.Theme as Theme
 import Klar.Timeline as Timeline
 import Route
+import Time
+import TimeRange exposing (Range)
 import Ui
+import Ui.RangeBar as RangeBar
+import Ui.Signals as Signals
 
 
 type Tab
-    = Dependencies
+    = Overview
+    | Dependencies
     | Deploys
     | History
 
@@ -44,6 +53,11 @@ type alias Model =
     , tabs : Tabs.State Tab
     , service : Remote ServiceDetail
     , deploys : ServerList.State Int Deploy
+    , range : Range
+    , paused : Bool
+    , gen : Int
+    , signals : Dict String (Remote Query)
+    , recent : List Deploy
     }
 
 
@@ -53,11 +67,20 @@ type Msg
     | Retry
     | DeploysMsg (ServerList.Msg Deploy)
     | GotDeploys String ServerList.Request (Result Api.Failure (ServerList.Answer Deploy))
+    | RangeChanged Range
+    | TogglePause
+    | Tick Time.Posix
+    | GotSignal Int String (Result Api.Failure Query)
+    | GotRecent Int (Result Api.Failure (List Deploy))
+    | RetrySignals
 
 
 tabName : Tab -> String
 tabName tab =
     case tab of
+        Overview ->
+            "overview"
+
         Dependencies ->
             "dependencies"
 
@@ -76,8 +99,16 @@ tabFromQuery query =
     else if String.contains "tab=history" query then
         History
 
-    else
+    else if String.contains "tab=dependencies" query then
         Dependencies
+
+    else
+        Overview
+
+
+signalMetrics : List String
+signalMetrics =
+    [ "requests", "error_rate", "latency_p95", "saturation" ]
 
 
 init : Context -> String -> String -> ( Model, Cmd Msg, List Out )
@@ -85,15 +116,70 @@ init ctx key query =
     let
         step =
             ServerList.init ("deploys-" ++ key) []
+
+        model =
+            { key = key
+            , tabs = Tabs.init "service-tabs" (tabFromQuery query)
+            , service = Remote.Loading
+            , deploys = step.state
+            , range = TimeRange.fromQuery query
+            , paused = False
+            , gen = 0
+            , signals = Dict.fromList (List.map (\m -> ( m, Remote.Loading )) signalMetrics)
+            , recent = []
+            }
     in
-    ( { key = key
-      , tabs = Tabs.init "service-tabs" (tabFromQuery query)
-      , service = Remote.Loading
-      , deploys = step.state
-      }
-    , Cmd.batch (loadService ctx key :: Cmd.map DeploysMsg step.cmd :: List.map (fetchDeploys ctx key) step.requests)
+    ( model
+    , Cmd.batch (loadService ctx key :: fetchSignals ctx model :: Cmd.map DeploysMsg step.cmd :: List.map (fetchDeploys ctx key) step.requests)
     , []
     )
+
+
+fetchSignals : Context -> Model -> Cmd Msg
+fetchSignals ctx model =
+    let
+        span =
+            TimeRange.bounds (Signals.nowOf ctx.settings) model.range
+
+        l =
+            Settings.locale ctx.settings
+
+        ask metric =
+            Telemetry.query l
+                { metric = metric, services = [ model.key ], since = span.since, until = span.until, compare = model.range.compare }
+                (GotSignal model.gen metric)
+    in
+    Cmd.batch
+        (Api.get l
+            ("/services/" ++ model.key ++ "/deploys?pageSize=200&sort=at&dir=desc")
+            (D.field "items" (D.list Catalogue.deployDecoder))
+            (GotRecent model.gen)
+            :: List.map ask signalMetrics
+        )
+
+
+address : Model -> Tab -> String
+address model tab =
+    "/services/" ++ model.key ++ "?" ++ String.join "&" (("tab=" ++ tabName tab) :: List.map (\( n, v ) -> n ++ "=" ++ v) (TimeRange.toParams model.range))
+
+
+subscriptions : Model -> Sub Msg
+subscriptions model =
+    case ( model.paused, TimeRange.refreshMillis model.range.refresh, Tabs.active model.tabs ) of
+        ( False, Just ms, Overview ) ->
+            Time.every ms Tick
+
+        _ ->
+            Sub.none
+
+
+newRange : Context -> Range -> Model -> ( Model, Cmd Msg )
+newRange ctx range model =
+    let
+        next =
+            { model | range = range, gen = model.gen + 1, signals = Dict.map (\_ r -> Remote.refresh r) model.signals }
+    in
+    ( next, fetchSignals ctx next )
 
 
 loadService : Context -> String -> Cmd Msg
@@ -109,9 +195,20 @@ fetchDeploys ctx key request =
         (GotDeploys key request)
 
 
-urlChanged : String -> Model -> Model
-urlChanged query model =
-    { model | tabs = Tabs.setActive (tabFromQuery query) model.tabs }
+urlChanged : Context -> String -> Model -> ( Model, Cmd Msg )
+urlChanged ctx query model =
+    let
+        tabbed =
+            { model | tabs = Tabs.setActive (tabFromQuery query) model.tabs }
+
+        range =
+            TimeRange.fromQuery query
+    in
+    if range == model.range then
+        ( tabbed, Cmd.none )
+
+    else
+        newRange ctx range tabbed
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
@@ -128,11 +225,59 @@ update ctx msg model =
             ( { model | tabs = tabs }
             , Cmd.map TabsMsg cmd
             , if changed then
-                [ Replace ("/services/" ++ model.key ++ "?tab=" ++ tabName (Tabs.active tabs)) ]
+                [ Replace (address model (Tabs.active tabs)) ]
 
               else
                 []
             )
+
+        RangeChanged range ->
+            let
+                ( next, cmd ) =
+                    newRange ctx range model
+            in
+            ( next, cmd, [ Replace (address next (Tabs.active next.tabs)) ] )
+
+        TogglePause ->
+            ( { model | paused = not model.paused }, Cmd.none, [] )
+
+        Tick _ ->
+            if model.paused || List.any Remote.isRefreshing (Dict.values model.signals) then
+                ( model, Cmd.none, [] )
+
+            else
+                ( { model | signals = Dict.map (\_ r -> Remote.refresh r) model.signals }, fetchSignals ctx model, [] )
+
+        RetrySignals ->
+            ( { model | signals = Dict.map (\_ r -> Remote.refresh r) model.signals }, fetchSignals ctx model, [] )
+
+        GotSignal gen metric result ->
+            if gen /= model.gen then
+                ( model, Cmd.none, [] )
+
+            else
+                case Api.settle (Dict.get metric model.signals |> Maybe.withDefault Remote.Loading) result of
+                    ( remote, True ) ->
+                        ( { model | signals = Dict.insert metric remote model.signals }, Cmd.none, [ SessionEnded ] )
+
+                    ( remote, False ) ->
+                        ( { model | signals = Dict.insert metric remote model.signals }, Cmd.none, [] )
+
+        GotRecent gen result ->
+            case result of
+                Ok found ->
+                    ( if gen == model.gen then
+                        { model | recent = found }
+
+                      else
+                        model
+                    , Cmd.none
+                    , []
+                    )
+
+                Err _ ->
+                    -- the bars are an extra: without them the latency line still draws
+                    ( model, Cmd.none, [] )
 
         GotService key result ->
             if key /= model.key then
@@ -298,7 +443,9 @@ tabsView ctx model d =
         [ Tabs.ariaLabel (Copy.tabsAria l)
         , Tabs.settings ctx.settings
         , Tabs.tabs
-            [ Tabs.tab Dependencies (Copy.dependenciesTab l)
+            [ Tabs.tab Overview (Copy.overviewTab l)
+                |> Tabs.withPanel (\() -> signals ctx model)
+            , Tabs.tab Dependencies (Copy.dependenciesTab l)
                 |> Tabs.withCount (d.counts.dependencies + d.counts.dependents)
                 |> Tabs.withPanel (\() -> dependencies ctx d)
             , Tabs.tab Deploys (Copy.deploysTab l)
@@ -309,6 +456,43 @@ tabsView ctx model d =
             ]
         ]
         model.tabs
+
+
+{-| The four golden signals under one range: traffic, errors, latency with the deploys as bars, saturation.
+-}
+signals : Context -> Model -> Html Msg
+signals ctx model =
+    let
+        l =
+            Settings.locale ctx.settings
+
+        previous =
+            Copy.previousSuffix l
+
+        remote metric =
+            Dict.get metric model.signals |> Maybe.withDefault Remote.NotAsked
+
+        line metric title unit =
+            Signals.lineView ctx.settings { id = "chart-" ++ metric, title = title, unit = unit, retry = RetrySignals } previous (remote metric)
+    in
+    Layout.stack [ Layout.gap 4 ]
+        [ RangeBar.view ctx.settings { range = model.range, paused = model.paused, onRange = RangeChanged, onPause = TogglePause }
+        , if model.paused then
+            Text.caption (Copy.pausedNote l)
+
+          else
+            Html.text ""
+        , Layout.grid [ Layout.columns 2, Layout.gap 4 ]
+            [ line "requests" (Copy.signalRequests l) ""
+            , line "error_rate" (Copy.signalErrorRate l) "%"
+            , Signals.comboView ctx.settings
+                { id = "chart-latency_p95", title = Copy.signalLatency l, unit = "ms", deploysLabel = Copy.deploysTab l, retry = RetrySignals }
+                previous
+                (remote "latency_p95")
+                model.recent
+            , line "saturation" (Copy.signalSaturation l) "%"
+            ]
+        ]
 
 
 dependencies : Context -> ServiceDetail -> Html Msg

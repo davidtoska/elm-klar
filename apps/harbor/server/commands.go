@@ -27,22 +27,36 @@ type Operation struct {
 	db      *sql.Tx
 	actor   Actor
 	command Command
+	// touched collects the (product, warehouse) pairs whose stock_levels row must be rebuilt
+	// before the command commits (levels.go). A step of a workflow shares its parent's set.
+	touched map[pair]bool
 }
 
 func (o Operation) add(kind, title, status, parent, customer, supplier string, data Object) (Record, error) {
 	r := Record{Org: o.actor.Org, Kind: kind, Title: title, Status: status, Parent: parent, Customer: customer, Supplier: supplier, CreatedBy: o.actor.ID, Data: data}
 	e := insertRecord(o.db, &r)
 	if e == nil {
-		e = appendAudit(o.db, o.actor, o.command.ID, o.command.Action, r, "Created "+title)
+		o.touchRecord(r)
+		e = appendAuditDetail(o.db, o.actor, o.command.ID, o.command.Action, r, "Created "+title, changesOf(nil, data))
 	}
 	return r, e
 }
 
 func (o Operation) save(r *Record) error {
+	// The audit detail is the diff of the document before and after (SPEC section 3).
+	before := Object{}
+	var title, status, raw string
+	if e := o.db.QueryRow(`SELECT title,status,data FROM records WHERE org=? AND id=?`, r.Org, r.ID).Scan(&title, &status, &raw); e == nil {
+		_ = json.Unmarshal([]byte(raw), &before)
+		before["title"], before["status"] = title, status
+	}
 	if e := saveRecord(o.db, r); e != nil {
 		return e
 	}
-	return appendAudit(o.db, o.actor, o.command.ID, o.command.Action, *r, o.command.Fields["reason"])
+	after := clone(r.Data)
+	after["title"], after["status"] = r.Title, r.Status
+	o.touchRecord(*r)
+	return appendAuditDetail(o.db, o.actor, o.command.ID, o.command.Action, *r, o.command.Fields["reason"], changesOf(before, after))
 }
 
 func (o Operation) get(id string) (Record, error) { return authorized(o.db, o.actor, id) }
@@ -93,7 +107,7 @@ func (s *Store) execute(a Actor, kind, id string, c Command) (Outcome, error) {
 	if !errors.Is(e, sql.ErrNoRows) {
 		return out, e
 	}
-	o := Operation{tx, a, c}
+	o := Operation{tx, a, c, map[pair]bool{}}
 	var r Record
 	if c.Action == "create" {
 		definition, ok := createAction(kind)
@@ -143,6 +157,9 @@ func (s *Store) execute(a Actor, kind, id string, c Command) (Outcome, error) {
 		r, e = o.change(r)
 	}
 	if e != nil {
+		return out, e
+	}
+	if e = o.flushLevels(); e != nil {
 		return out, e
 	}
 	out = Outcome{Record: r.ID, Kind: r.Kind, Revision: r.Revision, Message: "Saved. The business effect and audit evidence are committed.", Command: c.ID}
@@ -209,7 +226,7 @@ func (o Operation) create(kind string) (Record, error) {
 			return Record{}, invalid("currency", "Choose NOK or EUR.")
 		}
 		var n int
-		if e = o.db.QueryRow(`SELECT count(*) FROM records WHERE org=? AND kind='products' AND json_extract(data,'$.sku')=?`, o.actor.Org, f["sku"]).Scan(&n); e != nil {
+		if e = o.db.QueryRow(`SELECT count(*) FROM records WHERE org=? AND kind='products' AND number=?`, o.actor.Org, f["sku"]).Scan(&n); e != nil {
 			return Record{}, e
 		}
 		if n > 0 {

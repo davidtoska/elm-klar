@@ -7,6 +7,7 @@ Main gives the messages, so this module holds no state.
 import Api.Catalogue exposing (ServiceRow)
 import Context exposing (Context)
 import Copy
+import Copy.Observe as Observe
 import Html exposing (Html)
 import Klar.AppShell as AppShell
 import Klar.Button as Button
@@ -50,6 +51,7 @@ shortcuts settings messages =
     in
     [ Shortcut.shortcut (Shortcut.mod (Shortcut.char 'k')) (Copy.helpGroupNavigation l) (Copy.openPalette l) messages.openPalette
         |> Shortcut.inInputs
+    , goTo 'h' Route.Home (Observe.goToOverview l)
     , goTo 's' Route.Services (Copy.goToServices l)
     , goTo 'p' Route.Settings (Copy.goToSettings l)
     , Shortcut.shortcut (Shortcut.char '?') (Copy.helpGroupGeneral l) (Copy.showShortcuts l) messages.openHelp
@@ -67,11 +69,18 @@ navigation ctx =
                 |> SideNav.withIcon icon
     in
     [ SideNav.section (Copy.operations l)
-        (if ctx.can "service.read" then
-            [ item Route.Services (Copy.navServices l) Icon.server ]
+        (List.concat
+            [ if ctx.can "service.read" then
+                [ item Route.Home (Observe.navOverview l) Icon.activity, item Route.Services (Copy.navServices l) Icon.server ]
 
-         else
-            []
+              else
+                []
+            , if ctx.can "simulator.inject" then
+                [ item Route.Simulator (Observe.navSimulator l) Icon.zap ]
+
+              else
+                []
+            ]
         )
     , SideNav.section (Copy.account l) [ item Route.Settings (Copy.navSettings l) Icon.settings ]
     ]
@@ -84,11 +93,19 @@ paletteSections ctx messages hits =
             Settings.locale ctx.settings
     in
     [ CommandPalette.section (Copy.helpGroupNavigation l)
-        [ CommandPalette.item (Copy.goToServices l) (messages.go Route.Services) |> CommandPalette.withIcon Icon.server
-        , CommandPalette.item (Copy.goToSettings l) (messages.go Route.Settings) |> CommandPalette.withIcon Icon.settings
-        , CommandPalette.item (Copy.signOut l) messages.signOut |> CommandPalette.withIcon Icon.logOut
-        , CommandPalette.item (Copy.showShortcuts l) messages.openHelp |> CommandPalette.withIcon Icon.keyboard
-        ]
+        ([ CommandPalette.item (Observe.goToOverview l) (messages.go Route.Home) |> CommandPalette.withIcon Icon.activity ]
+            ++ (if ctx.can "simulator.inject" then
+                    [ CommandPalette.item (Observe.goToSimulator l) (messages.go Route.Simulator) |> CommandPalette.withIcon Icon.zap ]
+
+                else
+                    []
+               )
+            ++ [ CommandPalette.item (Copy.goToServices l) (messages.go Route.Services) |> CommandPalette.withIcon Icon.server
+               , CommandPalette.item (Copy.goToSettings l) (messages.go Route.Settings) |> CommandPalette.withIcon Icon.settings
+               , CommandPalette.item (Copy.signOut l) messages.signOut |> CommandPalette.withIcon Icon.logOut
+               , CommandPalette.item (Copy.showShortcuts l) messages.openHelp |> CommandPalette.withIcon Icon.keyboard
+               ]
+        )
     , CommandPalette.remote (Copy.searchServices l)
         (Remote.map (List.map (\row -> CommandPalette.item row.name (messages.go (Route.Service row.key)) |> CommandPalette.withDescription row.key)) hits)
     ]
@@ -103,6 +120,7 @@ type alias Parts msg =
     , toasts : Toast.State msg
     , shortcuts : Shortcut.State
     , overlays : List (Overlay msg)
+    , live : Html msg
     , header : Html msg
     , body : Html msg
     }
@@ -126,7 +144,7 @@ frame ctx messages parts =
     AppShell.view
         [ AppShell.state messages.shell parts.shell
         , AppShell.settings settings
-        , AppShell.brand (AppShell.brandLink { name = "Pulse", href = Route.href Route.Services, logo = Just (Icon.sized Icon.Large Icon.activity) })
+        , AppShell.brand (AppShell.brandLink { name = "Pulse", href = Route.href Route.Home, logo = Just (Icon.sized Icon.Large Icon.activity) })
         , AppShell.userName ctx.user.name
         , AppShell.userRole (Copy.roleName l ctx.user.role)
         , AppShell.sidebar (AppShell.sideNav messages.shell [ SideNav.entries (navigation ctx), SideNav.settings settings ] parts.shell)
@@ -138,7 +156,9 @@ frame ctx messages parts =
         , AppShell.searchShortcut (Shortcut.mod (Shortcut.char 'k'))
         , AppShell.shortcuts (Shortcut.listen messages.shortcut listing parts.shortcuts)
         , AppShell.actions
-            [ Button.view [ Button.ghost, Button.small, Button.icon Icon.logOut, Button.id "sign-out", Button.onClick messages.signOut, Button.settings settings ] (Copy.signOut l) ]
+            [ parts.live
+            , Button.view [ Button.ghost, Button.small, Button.icon Icon.logOut, Button.id "sign-out", Button.onClick messages.signOut, Button.settings settings ] (Copy.signOut l)
+            ]
         , AppShell.overlays
             (parts.overlays
                 ++ [ CommandPalette.view (Palette.Inner >> messages.palette)

@@ -10,11 +10,21 @@ import (
 
 // Well-known account codes the invoicing postings use.
 const (
-	codeBank       = "1920"
-	codeReceivable = "1500"
-	codeOutputVat  = "2700"
-	codeRevenue    = "3100"
+	codeBank      = "1920"
+	codeOutputVat = "2700"
+	codeRevenue   = "3100"
 )
+
+// accountIDByKey finds a system account by its system_key (plan section 3.1): handlers never
+// look the accounts they post to up by code.
+func accountIDByKey(db DB, key string) (int64, error) {
+	var id int64
+	err := db.QueryRow(`SELECT id FROM accounts WHERE system_key=?`, key).Scan(&id)
+	if err == sql.ErrNoRows {
+		return 0, fail(500, "chartIncomplete", "The chart of accounts lacks the system account "+key+".")
+	}
+	return id, err
+}
 
 func accountIDByCode(db DB, code string) (int64, error) {
 	var id int64
@@ -426,7 +436,7 @@ func issueInvoice(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	ar, err := accountIDByCode(c.db, codeReceivable)
+	ar, err := accountIDByKey(c.db, "ar")
 	if err != nil {
 		return nil, err
 	}
@@ -443,7 +453,7 @@ func issueInvoice(c *Ctx) (any, error) {
 		lines = append(lines, lineInput{AccountID: vatAcc, Credit: inv.Vat})
 	}
 	entryID, _, err := postEntry(c.db, entryHeader{At: c.stamp(), Date: inv.IssueDate, PeriodID: period, Memo: "Invoice " + number + " " + inv.CustomerName,
-		Currency: inv.Currency, RatePpm: inv.RatePpm, Source: "invoice", SourceID: &id, UserID: c.user.ID}, baseLines(lines, inv.RatePpm))
+		Currency: inv.Currency, RatePpm: inv.RatePpm, Source: "invoice", SourceID: &id, UserID: c.user.ID, CustomerID: inv.CustomerID}, baseLines(lines, inv.RatePpm))
 	if err != nil {
 		return nil, err
 	}
@@ -517,7 +527,7 @@ VALUES(?,'credit_note',?,?,?,?,?,'issued',?,?,?,?,?,?,?,?)`, number, inv.Custome
 		mirror[i] = postLine{Account: l.AccountID, Debit: l.Credit, Credit: l.Debit, BaseDebit: l.BaseCredit, BaseCredit: l.BaseDebit}
 	}
 	entryID, _, err := postEntry(c.db, entryHeader{At: c.stamp(), Date: in.Date, PeriodID: period, Memo: "Credit note " + number + " for " + inv.Number,
-		Currency: inv.Currency, RatePpm: inv.RatePpm, Source: "credit_note", SourceID: &cid, UserID: c.user.ID}, mirror)
+		Currency: inv.Currency, RatePpm: inv.RatePpm, Source: "credit_note", SourceID: &cid, UserID: c.user.ID, CustomerID: inv.CustomerID}, mirror)
 	if err != nil {
 		return nil, err
 	}

@@ -27,6 +27,7 @@ suite =
                 , Services
                 , Service "payments"
                 , Settings
+                , Simulator
                 , Planned { path = "/audit", permission = "audit.read" }
                 , ServiceNew
                 , ServiceEdit "payments"
@@ -42,6 +43,8 @@ suite =
             \_ -> Expect.equal (Just "audit.read") (Route.permission (parse "/audit"))
         , test "the service form needs service.edit" <|
             \_ -> Expect.equal (Just "service.edit") (Route.permission (parse "/services/payments/edit"))
+        , test "the overview needs service.read and the simulator simulator.inject" <|
+            \_ -> Expect.equal [ Just "service.read", Just "simulator.inject" ] [ Route.permission Home, Route.permission Simulator ]
         , test "settings need no permission" <|
             \_ -> Expect.equal Nothing (Route.permission Settings)
         , test "a service belongs to the Services entry" <|

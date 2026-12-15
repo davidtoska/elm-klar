@@ -20,31 +20,40 @@ type seedComment struct {
 }
 
 type seedIssue struct {
-	id, number                  int64
-	p                           *seedProject
-	typ, title, desc, status    string
-	resolution                  string
-	priority, estimate          int
-	hasEst                      bool
-	assignee, reporter, sprint  int64
-	parent                      *seedIssue
-	start, due                  string
-	created, updated            time.Time
-	started, closed             time.Time
-	triaged                     bool
-	labels                      []int64
-	steps                       []seedStep
-	comments                    []seedComment
-	watchers                    []int64
-	version                     int
-	fixture                     bool   // hand-written: the generator leaves its fields alone
-	bare                        bool   // WEB-3: every optional field stays empty
-	untriaged                   bool   // waits in the triage queue
-	noSteps                     bool   // an untriaged bug written without steps to reproduce
-	recent                      int    // created this many days ago (0: drawn)
-	parentKey                   string // fixture: key of the epic
-	blockedBy                   []string
-	activeSprint                bool
+	id, number                 int64
+	p                          *seedProject
+	typ, title, desc, status   string
+	resolution                 string
+	priority, estimate         int
+	hasEst                     bool
+	assignee, reporter, sprint int64
+	parent                     *seedIssue
+	start, due                 string
+	created, updated           time.Time
+	started, closed            time.Time
+	triaged                    bool
+	labels                     []int64
+	steps                      []seedStep
+	comments                   []seedComment
+	watchers                   []int64
+	version                    int
+	fixture                    bool   // hand-written: the generator leaves its fields alone
+	bare                       bool   // WEB-3: every optional field stays empty
+	untriaged                  bool   // waits in the triage queue
+	noSteps                    bool   // an untriaged bug written without steps to reproduce
+	recent                     int    // created this many days ago (0: drawn)
+	parentKey                  string // fixture: key of the epic
+	blockedBy                  []string
+	activeSprint               bool
+	noSprint                   bool // a demo fixture keeps it out of every sprint
+	reviewSlot                 int  // 1-5: one of the five that enter "In review" on the last working day
+	joinSp                     *seedSprint
+	joinAt                     time.Time
+	// The replay's state.
+	live                        bool
+	cur                         string
+	curSp                       *seedSprint
+	ver                         int
 	commentN                    int // a fixture with a long thread: generated comments
 	labelNames                  []string
 	extra                       []fixtureComment
@@ -114,6 +123,21 @@ func (s *seeder) fixtures() []*seedIssue {
 	})
 	add("WEB-13", "story", "Show the matching words in the search results", "Highlight the words that matched, as the other search engines do.", "backlog", 3, 3, "", func(i *seedIssue) { i.parentKey = "WEB-10" })
 	_ = e10
+	// The five that enter "In review" on the last working day: WEB's active sprint has exactly these
+	// in review at today, at its limit of five.
+	for k, r := range []struct{ typ, title, desc, who string }{
+		{"story", "Remember the last used payment method", "Returning customers pick the card they used last time by default.", "mia@northwind.test"},
+		{"bug", "Basket badge shows 0 after a page reload", "The count comes back only after the next change to the basket.\n\n## Steps to reproduce\n\n1. Add two items\n2. Reload the page", "ola@northwind.test"},
+		{"task", "Move the coupon check to the server", "WEB-5 showed that the browser check alone is not enough.", "mia@northwind.test"},
+		{"story", "Show delivery dates per item in the order summary", "Split shipments need a date per line, not one for the order.", "ivar@northwind.test"},
+		{"task", "Log slow checkout steps", "Anything above 800 ms goes to the performance dashboard.", "ola@northwind.test"},
+	} {
+		slot := k + 1
+		add(fmt.Sprintf("WEB-%d", 14+k), r.typ, r.title, r.desc, "review", 2, []int{3, 2, 2, 5, 1}[k], r.who, func(i *seedIssue) {
+			i.activeSprint = true
+			i.reviewSlot = slot
+		})
+	}
 	add("API-1", "task", "Rotate partner API keys", "Partners must get new keys without downtime. Blocked until the three issues that block it are done.", "todo", 1, 5, "mia@northwind.test", func(i *seedIssue) { i.blockedBy = []string{"API-2", "API-3", "API-4"} })
 	add("API-2", "task", "Let a partner hold two keys at once", "The old key must keep working for 30 days.", "in_progress", 2, 3, "mia@northwind.test", nil)
 	add("API-3", "task", "Add a key age column to the partner admin", "", "todo", 3, 1, "ivar@northwind.test", nil)
@@ -167,4 +191,142 @@ func (s *seeder) fixtures() []*seedIssue {
 		}
 	}
 	return list
+}
+
+// reviewLife: one of the five review fixtures is planned soon after it was written, started four
+// working days before the last one and sent to review on the last working day.
+func (s *seeder) reviewLife(is *seedIssue) {
+	p, last := is.p, s.lastWorkingDay()
+	actor := is.reporter
+	if is.assignee != 0 {
+		actor = is.assignee
+	}
+	planned := workTime(is.created.Add(26 * time.Hour))
+	started := workTime(at(last.AddDate(0, 0, -6), 9, 10*is.reviewSlot))
+	review := at(last, 10, 20*is.reviewSlot%60).Add(time.Duration(is.reviewSlot/3) * time.Hour)
+	is.steps = []seedStep{
+		{planned, "status", p.flow[0].key, "todo", actor},
+		{started, "status", "todo", "in_progress", actor},
+		{review, "status", "in_progress", "review", actor},
+	}
+	is.status, is.started, is.closed, is.resolution, is.updated = "review", started, time.Time{}, "", review
+}
+
+// forceTodo gives an issue the short life of one planned and never started.
+func (s *seeder) forceTodo(is *seedIssue) {
+	actor := is.reporter
+	is.steps = []seedStep{{workTime(is.created.Add(26 * time.Hour)), "status", is.p.initial(), "todo", actor}}
+	is.status, is.started, is.closed, is.resolution = "todo", time.Time{}, time.Time{}, ""
+	is.due = ""
+}
+
+// demoScript shapes the generated issues around the demo fixtures of plan section 3.
+func (s *seeder) demoScript(keys map[string]*seedIssue) {
+	web := s.byKey["WEB"]
+	if web == nil {
+		return
+	}
+	// No generated WEB issue enters "In review" in the last three working days (the replay keeps
+	// to that too: step skips such a move).
+	from := s.reviewCutoff()
+	for _, is := range s.issues {
+		if is.p != web || is.fixture {
+			continue
+		}
+		for k := 0; k < len(is.steps); k++ {
+			st := is.steps[k]
+			if st.field == "status" && st.new == "review" && !st.at.Before(from) && k+1 < len(is.steps) && is.steps[k+1].field == "status" {
+				is.steps[k+1].old = st.old
+				is.steps = append(is.steps[:k], is.steps[k+1:]...)
+				is.version--
+			}
+		}
+	}
+	// Mia has six open WEB bugs: three in the active sprint, three with the label customer.
+	mia, ola := s.who("mia@northwind.test"), s.who("ola@northwind.test")
+	openBug := func(is *seedIssue) bool {
+		return is.p == web && is.typ == "bug" && !is.untriaged && !is.bare && web.category(is.status) != "done"
+	}
+	// WEB-311 (full seed) is one of them, in "To do" with its "Start work" transition; API-87 is open.
+	if is := keys["WEB-311"]; is != nil && !is.fixture && !is.untriaged {
+		if is.typ == "epic" { // its children lose their epic
+			for _, c := range s.issues {
+				if c.parent == is {
+					c.parent = nil
+				}
+			}
+		}
+		is.parent = nil
+		is.typ, is.assignee = "bug", mia
+		is.watchers = append(is.watchers, mia)
+		s.forceTodo(is)
+	}
+	if is := keys["API-87"]; is != nil && !is.fixture && !is.untriaged && is.p.category(is.status) == "done" {
+		s.forceTodo(is)
+	}
+	var six []*seedIssue
+	for _, k := range []string{"WEB-1", "WEB-5", "WEB-311"} {
+		if is := keys[k]; is != nil && openBug(is) {
+			six = append(six, is)
+		}
+	}
+	inSix := func(x *seedIssue) bool {
+		for _, is := range six {
+			if is == x {
+				return true
+			}
+		}
+		return false
+	}
+	for _, is := range s.issues {
+		if openBug(is) && !is.fixture && is.assignee == mia && !inSix(is) {
+			if len(six) < 6 {
+				six = append(six, is)
+			} else {
+				is.assignee = ola
+			}
+		}
+	}
+	for _, is := range s.issues {
+		if len(six) >= 6 {
+			break
+		}
+		if openBug(is) && !is.fixture && is.assignee != mia && is.reviewSlot == 0 {
+			is.assignee = mia
+			is.watchers = append(is.watchers, mia)
+			six = append(six, is)
+		}
+	}
+	customer := int64(0)
+	for k, l := range labelSeeds {
+		if l.Name == "customer" {
+			customer = web.labels[k]
+		}
+	}
+	for k, is := range six {
+		inSprint := k == 1 || k == 2 || k == 3 // WEB-5 and the next two
+		is.activeSprint, is.noSprint = inSprint, !inSprint
+		var labels []int64
+		for _, l := range is.labels {
+			if l != customer {
+				labels = append(labels, l)
+			}
+		}
+		if k == 0 || k == 4 || k == 5 {
+			labels = append(labels, customer)
+		}
+		is.labels = labels
+	}
+}
+
+// reviewCutoff is the start of the last three working days.
+func (s *seeder) reviewCutoff() time.Time {
+	from := s.today
+	for n := 0; n < 3; {
+		from = from.AddDate(0, 0, -1)
+		if from.Weekday() != time.Saturday && from.Weekday() != time.Sunday {
+			n++
+		}
+	}
+	return from
 }

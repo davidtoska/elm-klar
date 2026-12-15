@@ -67,7 +67,7 @@ func TestFullSeedSize(t *testing.T) {
 	if n := a.count(`SELECT count(*) FROM activity`); n < 20000 {
 		t.Fatalf("%d activity rows", n)
 	}
-	if n := a.count(`SELECT count(*) FROM issues i JOIN issues p ON p.id=i.parent JOIN workflow_statuses w ON w.project=p.project AND w.key=p.status WHERE w.category='done' AND EXISTS(SELECT 1 FROM issues c JOIN workflow_statuses cw ON cw.project=c.project AND cw.key=c.status WHERE c.parent=p.id AND cw.category<>'done')`); n != 0 {
+	if n := a.count(`SELECT count(*) FROM issues i JOIN issues p ON p.id=i.parent JOIN workflow_statuses w ON w.project=p.project AND w.key=p.status WHERE w.category='done' AND EXISTS(SELECT 1 FROM issues c JOIN workflow_statuses cw ON cw.project=c.project AND cw.key=c.status WHERE c.parent=p.id AND c.deleted_at = '' AND cw.category<>'done')`); n != 0 {
 		t.Fatalf("%d done epics have open children", n)
 	}
 	// A large page of the biggest table stays quick and correct.

@@ -235,6 +235,7 @@ CREATE TABLE saved_views(
   user_id INTEGER NOT NULL REFERENCES users(id), list TEXT NOT NULL, json TEXT NOT NULL, updated_at TEXT NOT NULL,
   PRIMARY KEY(user_id, list));
 `},
+	{7, "ledger foundation: chart, VAT codes, period balances", foundationSQL()},
 }
 
 func (s *Store) migrate() error {

@@ -74,7 +74,7 @@ clock; both are written by `applySLA`, never at read time. Display state, one SQ
 each in `slaWhere` and mirrored in `slaStateOf`: **breached** (`next_due_at <= now` or a
 resolution breach stamp), **atRisk** (`at_risk_at <= now`), **paused**, **ok** for active
 tickets; **met** or **missed** (a breach stamp) once solved. Every ticket answers
-`sla: { state, clock, dueAt, remainingMinutes, running, planName }` and `awaiting`
+`sla: { state, clock, dueAt, remainingMinutes, running, planName, calendarName, asOf }` and `awaiting`
 (`agent`/`customer`). `sort=due` orders by `next_due_at`. The plan is chosen at creation and
 when the queue changes; a priority change recomputes the due times from `created_at`.
 `GET /api/sla/preview?customer=&queue=&priority=&channel=` answers the plan and due times a
@@ -85,7 +85,9 @@ first as `{startMinutes, offset}`) for the years today-2 to today+1. The schedul
 in S10).
 
 State machine (`checkMove`): nothing moves back to `new`; `solved` goes to `open` or
-`closed` only; pending needs `waitingOn` (default `customer` until S9 asks) and, for
+`closed` only; pending needs `waitingOn` (no server default since S9, 15 Dec 2026: a missing one is 422 on
+`waitingOn`; a save that leaves the ticket pending keeps it; a macro that sets pending
+means `customer`; My queue and the edit form send `customer` explicitly, the ticket page asks) and, for
 `customer`, a public agent message on the ticket or in the same request (422 code
 `replyFirst` on `status`); solved needs an assignee (a reply that solves takes the ticket for
 its author). A customer message on `pending` or `solved` opens it (`reopen_count` counts a

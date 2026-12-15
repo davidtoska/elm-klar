@@ -96,7 +96,10 @@ func TestGoogleSimulatorIncrementalRecoveryAndIsolation(t *testing.T) {
 	ev["id"] = "private-guest"
 	ev["attendees"] = []object{{"email": "bob@example.com"}, {"email": "ada@example.com", "self": true}}
 	raw, _ := json.Marshal(ev)
-	h.app.store.db.Exec("INSERT INTO events VALUES(?,?,?)", local, "private-guest", string(raw))
+	// N6a: events has more columns now, so the insert names its three (no positional inserts).
+	if _, err := h.app.store.db.Exec("INSERT INTO events(calendar_id,id,record) VALUES(?,?,?)", local, "private-guest", string(raw)); err != nil {
+		t.Fatal(err)
+	}
 	h.call("GET", "/calendar/v3/calendars/primary/events/private-guest", bob, nil, 404)
 	events, _ := h.call("GET", "/calendar/v3/calendars/primary/events?q=Private%20external", bob, nil, 200)
 	check(t, len(objects(events["items"])) == 0, "remote attendees are not local invitations")

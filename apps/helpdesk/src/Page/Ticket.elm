@@ -11,6 +11,7 @@ import Api.Tickets as Api
 import Context exposing (Context, Out(..))
 import Copy
 import Copy.Session as Copy
+import Copy.Sla
 import Dict exposing (Dict)
 import Fmt
 import Html exposing (Html)
@@ -35,7 +36,9 @@ import Klar.Text as Text
 import Klar.TextArea as TextArea
 import Klar.Theme as Theme
 import Page.TicketEdit
+import Page.TicketSla
 import Route exposing (Route(..))
+import Ui
 
 
 type alias State =
@@ -61,6 +64,7 @@ type Msg
     | Replied Int (Result Api.Failure Api.Detail)
     | AssignToMe
     | SetStatus String
+    | SetPending String
     | ApplyMacro Int
     | Changed Int (Result Api.Failure Api.Detail)
     | MacroMenuMsg Menu.Msg
@@ -233,7 +237,7 @@ step context msg state =
         AssignToMe ->
             case Remote.toMaybe state.detail of
                 Just detail ->
-                    changeTicket context state detail.ticket { assignee = Just context.user.id, status = nextStatus detail.ticket }
+                    changeTicket context state detail.ticket { assignee = Just context.user.id, status = nextStatus detail.ticket, waitingOn = Nothing }
 
                 Nothing ->
                     stay state
@@ -241,7 +245,15 @@ step context msg state =
         SetStatus status ->
             case Remote.toMaybe state.detail of
                 Just detail ->
-                    changeTicket context state detail.ticket { assignee = detail.ticket.assigneeId, status = status }
+                    changeTicket context state detail.ticket { assignee = detail.ticket.assigneeId, status = status, waitingOn = Nothing }
+
+                Nothing ->
+                    stay state
+
+        SetPending whom ->
+            case Remote.toMaybe state.detail of
+                Just detail ->
+                    changeTicket context state detail.ticket { assignee = detail.ticket.assigneeId, status = "pending", waitingOn = Just whom }
 
                 Nothing ->
                     stay state
@@ -273,7 +285,8 @@ step context msg state =
                 ( { state | notice = Just ( Theme.Warning, Copy.conflict l ) }, fetch l id, Nothing )
 
             else
-                stay { state | notice = Just ( Theme.Danger, error.message ) }
+                -- A refused move (replyFirst) says why on the status field: show that sentence.
+                stay { state | notice = Just ( Theme.Danger, Dict.get "status" error.fields |> Maybe.withDefault error.message ) }
 
         MacroMenuMsg inner ->
             let
@@ -312,7 +325,7 @@ updateReply change state =
     { state | reply = change state.reply }
 
 
-changeTicket : Context -> State -> Api.Ticket -> { assignee : Maybe Int, status : String } -> ( State, Cmd Msg, Maybe Out )
+changeTicket : Context -> State -> Api.Ticket -> { assignee : Maybe Int, status : String, waitingOn : Maybe String } -> ( State, Cmd Msg, Maybe Out )
 changeTicket context state ticket wanted =
     let
         ( key, keyed ) =
@@ -320,14 +333,22 @@ changeTicket context state ticket wanted =
 
         body =
             E.object
-                [ ( "subject", E.string ticket.subject )
-                , ( "status", E.string wanted.status )
-                , ( "priority", E.string ticket.priority )
-                , ( "queueId", E.int ticket.queueId )
-                , ( "assigneeId", Maybe.map E.int wanted.assignee |> Maybe.withDefault E.null )
-                , ( "tags", E.list (.id >> E.int) ticket.tags )
-                , ( "version", E.int ticket.version )
-                ]
+                ([ ( "subject", E.string ticket.subject )
+                 , ( "status", E.string wanted.status )
+                 , ( "priority", E.string ticket.priority )
+                 , ( "queueId", E.int ticket.queueId )
+                 , ( "assigneeId", Maybe.map E.int wanted.assignee |> Maybe.withDefault E.null )
+                 , ( "tags", E.list (.id >> E.int) ticket.tags )
+                 , ( "version", E.int ticket.version )
+                 ]
+                    ++ (case wanted.waitingOn of
+                            Just whom ->
+                                [ ( "waitingOn", E.string whom ) ]
+
+                            Nothing ->
+                                []
+                       )
+                )
     in
     ( keyed, Api.write (Context.locale context) "PUT" key ("/api/tickets/" ++ String.fromInt ticket.id) body Api.detail (Changed ticket.id), Nothing )
 
@@ -356,6 +377,7 @@ type alias Msgs msg =
     , sendReply : msg
     , assignToMe : msg
     , setStatus : String -> msg
+    , setPending : String -> msg
     , applyMacro : Int -> msg
     , macroMenu : Menu.Msg -> msg
     }
@@ -401,6 +423,7 @@ view context route listQuery state =
         , sendReply = SendReply
         , assignToMe = AssignToMe
         , setStatus = SetStatus
+        , setPending = SetPending
         , applyMacro = ApplyMacro
         , macroMenu = MacroMenuMsg
         }
@@ -442,7 +465,7 @@ draw msgs data =
              ]
                 ++ (case Remote.toMaybe data.detail of
                         Just detail ->
-                            [ PageHeader.badges (badges l detail.ticket), PageHeader.actions (actions msgs data detail) ]
+                            [ PageHeader.badges (badges data.settings detail.ticket), PageHeader.actions (actions msgs data detail) ]
 
                         Nothing ->
                             []
@@ -460,11 +483,15 @@ draw msgs data =
         ]
 
 
-badges : Locale -> Api.Ticket -> List (Html msg)
-badges l ticket =
+badges : Settings -> Api.Ticket -> List (Html msg)
+badges settings ticket =
+    let
+        l =
+            Settings.locale settings
+    in
     [ Badge.status (Fmt.statusTone ticket.status) (Copy.statusName l ticket.status)
     , Badge.status (Fmt.priorityTone ticket.priority) (Copy.priorityName l ticket.priority)
-    , Badge.status (Fmt.slaTone ticket.sla) ("SLA: " ++ Copy.slaName l ticket.sla)
+    , Ui.slaChip settings ticket
     ]
 
 
@@ -488,6 +515,17 @@ actions msgs data detail =
 
       else
         Button.view [ Button.secondary, Button.id "assign-me", Button.icon Icon.users, Button.onClick msgs.assignToMe, Button.settings data.settings ] (Copy.assignToMe l)
+    , if finished then
+        Html.text ""
+
+      else if ticket.status == "pending" then
+        Button.view [ Button.secondary, Button.id "back-to-open", Button.onClick (msgs.setStatus "open"), Button.settings data.settings ] (Copy.Sla.backToOpen l)
+
+      else
+        Layout.row [ Layout.gap 8 ]
+            [ Button.view [ Button.secondary, Button.id "pending-customer", Button.onClick (msgs.setPending "customer"), Button.settings data.settings ] (Copy.Sla.pendingCustomer l)
+            , Button.view [ Button.secondary, Button.id "pending-vendor", Button.onClick (msgs.setPending "vendor"), Button.settings data.settings ] (Copy.Sla.pendingVendor l)
+            ]
     , if finished then
         Button.view [ Button.secondary, Button.id "reopen", Button.onClick (msgs.setStatus "open"), Button.settings data.settings ] (Copy.reopen l)
 
@@ -636,6 +674,7 @@ sidebar settings detail =
             , DescriptionList.values (Copy.tags l) (List.map (\tag -> Badge.view [ Badge.settings settings ] tag.name) ticket.tags)
             ]
         ]
+    , Page.TicketSla.view settings ticket
     , Card.view [ Card.title (Copy.customer l), Card.headingLevel 2, Card.subtitle (Copy.customerTickets l customer.tickets customer.open) ]
         [ DescriptionList.view [ DescriptionList.settings settings ]
             [ DescriptionList.text (Locale.pick l { nb = "Navn", en = "Name" }) customer.name

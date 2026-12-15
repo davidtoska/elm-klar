@@ -1,4 +1,4 @@
-module Pages exposing (Msg, Page, empty, init, overlays, update, view)
+module Pages exposing (Msg, Page, empty, init, isDirty, key, overlays, update, view)
 
 {-| The open screen: which page module is running, its messages and the dispatch to it.
 `Main` holds one `Page` and one `Msg` wrapper and knows no page module.
@@ -11,8 +11,8 @@ import Page.Audit
 import Page.Department
 import Page.Departments
 import Page.Directory
-import Page.EmployeeDetail
-import Page.EmployeeForm
+import Page.Employee
+import Page.EmployeeEdit
 import Page.Home
 import Page.NoAccess
 import Page.NotFound
@@ -25,8 +25,8 @@ type Page
     = None
     | Home Page.Home.Model
     | Directory Page.Directory.Model
-    | Detail Page.EmployeeDetail.Model
-    | Form Page.EmployeeForm.Model
+    | Detail Page.Employee.Model
+    | Form Page.EmployeeEdit.Model
     | Department Page.Department.Model
     | Departments Page.Departments.Model
     | Reviews Page.Reviews.Model
@@ -37,8 +37,8 @@ type Page
 type Msg
     = HomeMsg Page.Home.Msg
     | DirectoryMsg Page.Directory.Msg
-    | DetailMsg Page.EmployeeDetail.Msg
-    | FormMsg Page.EmployeeForm.Msg
+    | DetailMsg Page.Employee.Msg
+    | FormMsg Page.EmployeeEdit.Msg
     | DepartmentMsg Page.Department.Msg
     | DepartmentsMsg Page.Departments.Msg
     | ReviewsMsg Page.Reviews.Msg
@@ -73,8 +73,8 @@ wrap toPage toMsg ( page, cmd ) =
     ( toPage page, Cmd.map toMsg cmd )
 
 
-init : Context -> Route -> String -> ( Page, Cmd Msg )
-init ctx route query =
+init : Context -> Route -> String -> Page -> ( Page, Cmd Msg )
+init ctx route query current =
     if allowed ctx route then
         case route of
             Route.Dashboard ->
@@ -84,10 +84,26 @@ init ctx route query =
                 wrap Directory DirectoryMsg (Page.Directory.init ctx query)
 
             Route.Employee id ->
-                wrap Detail DetailMsg (Page.EmployeeDetail.init ctx id)
+                employee ctx id Page.Employee.Overview current
+
+            Route.EmployeeJob id ->
+                employee ctx id Page.Employee.JobPay current
+
+            Route.EmployeeActivity id ->
+                employee ctx id Page.Employee.Activity current
 
             Route.EmployeeEdit id ->
-                wrap Form FormMsg (Page.EmployeeForm.init ctx id)
+                case current of
+                    -- the same form after signing in again: the draft stays
+                    Form pm ->
+                        if pm.id == id then
+                            ( current, Cmd.none )
+
+                        else
+                            wrap Form FormMsg (Page.EmployeeEdit.init ctx id)
+
+                    _ ->
+                        wrap Form FormMsg (Page.EmployeeEdit.init ctx id)
 
             Route.Departments ->
                 wrap Departments DepartmentsMsg (Page.Departments.init ctx)
@@ -111,6 +127,22 @@ init ctx route query =
         ( None, Cmd.none )
 
 
+{-| Another tab of the employee that is open keeps the page and what it loaded.
+-}
+employee : Context -> Int -> Page.Employee.Tab -> Page -> ( Page, Cmd Msg )
+employee ctx id tab current =
+    case current of
+        Detail pm ->
+            if pm.id == id then
+                wrap Detail DetailMsg (Page.Employee.showTab ctx tab pm)
+
+            else
+                wrap Detail DetailMsg (Page.Employee.init ctx id tab)
+
+        _ ->
+            wrap Detail DetailMsg (Page.Employee.init ctx id tab)
+
+
 {-| A page that answers with a flag for "the server ended the session" gives
 `SessionEnded` here.
 -}
@@ -128,10 +160,10 @@ update ctx msg page =
             ( Directory next, Cmd.map DirectoryMsg cmd, outs )
 
         ( DetailMsg inner, Detail pm ) ->
-            step Detail DetailMsg (Page.EmployeeDetail.update ctx inner pm)
+            step Detail DetailMsg (Page.Employee.update ctx inner pm)
 
         ( FormMsg inner, Form pm ) ->
-            step Form FormMsg (Page.EmployeeForm.update ctx inner pm)
+            step Form FormMsg (Page.EmployeeEdit.update ctx inner pm)
 
         ( DepartmentMsg inner, Department pm ) ->
             step Department DepartmentMsg (Page.Department.update ctx inner pm)
@@ -195,10 +227,10 @@ draw ctx page =
             Html.map DirectoryMsg (Page.Directory.view ctx pm)
 
         Detail pm ->
-            Html.map DetailMsg (Page.EmployeeDetail.view ctx pm)
+            Html.map DetailMsg (Page.Employee.view ctx pm)
 
         Form pm ->
-            Html.map FormMsg (Page.EmployeeForm.view ctx pm)
+            Html.map FormMsg (Page.EmployeeEdit.view ctx pm)
 
         Department pm ->
             Html.map DepartmentMsg (Page.Department.view ctx pm)
@@ -214,6 +246,39 @@ draw ctx page =
 
         Settings pm ->
             Html.map SettingsMsg (Page.Settings.view ctx pm)
+
+
+{-| Unsaved work on the open page, for the leave guard.
+-}
+isDirty : Page -> Bool
+isDirty page =
+    case page of
+        Form pm ->
+            Page.EmployeeEdit.isDirty pm
+
+        _ ->
+            False
+
+
+{-| The kind of page, for `AppShell.pageKey`: the tabs of one employee share a key.
+-}
+key : Route -> String
+key route =
+    case route of
+        Route.Employee id ->
+            "employee/" ++ String.fromInt id
+
+        Route.EmployeeJob id ->
+            "employee/" ++ String.fromInt id
+
+        Route.EmployeeActivity id ->
+            "employee/" ++ String.fromInt id
+
+        Route.EmployeeEdit id ->
+            "employee-edit/" ++ String.fromInt id
+
+        _ ->
+            Route.href route
 
 
 {-| The dialogs of the open page.

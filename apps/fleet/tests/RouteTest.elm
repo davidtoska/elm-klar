@@ -25,13 +25,15 @@ suite =
             \_ -> Expect.equal [ Orders, Vehicles, Settings ] [ parse "/orders", parse "/vehicles", parse "/settings" ]
         , test "the query of a list does not change the route" <|
             \_ -> Expect.equal Orders (parse "/orders?status=failed&window=all&page=2")
+        , test "an order and its delivery note have their own paths" <|
+            \_ -> Expect.equal [ OrderShow 42, DeliveryNote 42, NotFound ] [ parse "/orders/42", parse "/print/delivery-note/42", parse "/orders/abc" ]
         , test "an unknown path is not found" <|
             \_ -> Expect.equal NotFound (parse "/no-such-page")
         , test "toPath is the inverse of the parser" <|
             \_ ->
-                [ Dashboard, Orders, Vehicles, Settings ]
+                [ Dashboard, Orders, OrderShow 7, DeliveryNote 7, Vehicles, Settings ]
                     |> List.map (\route -> parse (Route.toPath route))
-                    |> Expect.equal [ Dashboard, Orders, Vehicles, Settings ]
+                    |> Expect.equal [ Dashboard, Orders, OrderShow 7, DeliveryNote 7, Vehicles, Settings ]
         , test "every route has its own navigation key" <|
             \_ ->
                 [ Dashboard, Orders, Vehicles, Settings, NotFound ]

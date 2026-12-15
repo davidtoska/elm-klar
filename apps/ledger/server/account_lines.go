@@ -1,0 +1,185 @@
+package main
+
+import (
+	"database/sql"
+	"strconv"
+)
+
+// AccountLine is one posting on an account's ledger page. Balance is absent when a
+// customer filter is set (a running balance over a subset means nothing).
+type AccountLine struct {
+	ID       int64  `json:"id"`
+	EntryID  int64  `json:"entryId"`
+	Number   string `json:"number"`
+	Date     string `json:"date"`
+	Memo     string `json:"memo"`
+	Debit    int64  `json:"debit"`
+	Credit   int64  `json:"credit"`
+	Currency string `json:"currency"`
+	Balance  *int64 `json:"balance,omitempty"`
+}
+
+// accountLinesAnswer is the list shape plus the figures of the whole filtered range.
+type accountLinesAnswer struct {
+	*Page
+	Opening int64 `json:"opening"`
+	Closing int64 `json:"closing"`
+	Debit   int64 `json:"debit"`
+	Credit  int64 `json:"credit"`
+}
+
+// linesQuery holds the validated parameters of an account ledger request.
+type linesQuery struct {
+	id       int64
+	from, to string
+	customer int64
+	spec     *listSpec
+}
+
+// accountLinesSpec validates the parameters (only from, to, dir, customer, page, pageSize;
+// sort and q are 422) and builds the list: a window function gives the running balance
+// over the filtered range in the fixed order (entry_date, id); dir only flips the output.
+func accountLinesSpec(c *Ctx) (*linesQuery, error) {
+	id, err := c.id()
+	if err != nil {
+		return nil, err
+	}
+	if _, err := loadAccount(c.db, id); err != nil {
+		return nil, err
+	}
+	for _, p := range []string{"sort", "q"} {
+		if c.str(p) != "" {
+			c.badParam(p, "This list has a fixed order and no search.", "Denne listen har fast rekkefølge og ingen søk.")
+		}
+	}
+	q := &linesQuery{id: id}
+	cond := "l.account_id=?"
+	args := []any{id}
+	if from := c.str("from"); from != "" {
+		if validDate(from) {
+			q.from = from
+			cond += " AND l.entry_date>=?"
+			args = append(args, from)
+		} else {
+			c.badParam("from", "Enter a date as YYYY-MM-DD.", "Skriv datoen som ÅÅÅÅ-MM-DD.")
+		}
+	}
+	if to := c.str("to"); to != "" {
+		if validDate(to) {
+			q.to = to
+			cond += " AND l.entry_date<=?"
+			args = append(args, to)
+		} else {
+			c.badParam("to", "Enter a date as YYYY-MM-DD.", "Skriv datoen som ÅÅÅÅ-MM-DD.")
+		}
+	}
+	if v := c.str("customer"); v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || n < 1 {
+			c.badParam("customer", "Use a customer id.", "Bruk en kunde-id.")
+		} else {
+			q.customer = n
+			cond += " AND l.customer_id=?"
+			args = append(args, n)
+		}
+	}
+	dir := "asc"
+	if d := c.str("dir"); d != "" {
+		if d == "asc" || d == "desc" {
+			dir = d
+		} else {
+			c.badParam("dir", "Use asc or desc.", "Bruk asc eller desc.")
+		}
+	}
+	q.spec = &listSpec{
+		columns: `t.id,t.entry_id,t.number,t.entry_date,t.memo,t.debit,t.credit,t.currency,t.run`,
+		from: `(SELECT l.id AS id, l.entry_id AS entry_id, e.number AS number, l.entry_date AS entry_date, l.memo AS memo,
+ l.base_debit AS debit, l.base_credit AS credit, e.currency AS currency,
+ SUM(l.base_debit-l.base_credit) OVER (ORDER BY l.entry_date, l.id) AS run
+ FROM journal_lines l JOIN journal_entries e ON e.id=l.entry_id WHERE ` + cond + `) t`,
+		args:        args,
+		sorts:       map[string]string{"date": "t.entry_date"},
+		defaultSort: "date", defaultDir: dir,
+	}
+	return q, nil
+}
+
+// totals returns opening (everything before from, under the same customer filter), and the
+// debit and credit sums of the range.
+func (q *linesQuery) totals(db DB) (opening, debit, credit int64, err error) {
+	cust, custArgs := "", []any{}
+	if q.customer != 0 {
+		cust = " AND customer_id=?"
+		custArgs = append(custArgs, q.customer)
+	}
+	if q.from != "" {
+		args := append([]any{q.id, q.from}, custArgs...)
+		if err = db.QueryRow(`SELECT COALESCE(SUM(base_debit-base_credit),0) FROM journal_lines WHERE account_id=? AND entry_date<?`+cust, args...).Scan(&opening); err != nil {
+			return
+		}
+	}
+	cond, args := ` AND 1=1`, []any{q.id}
+	if q.from != "" {
+		cond += " AND entry_date>=?"
+		args = append(args, q.from)
+	}
+	if q.to != "" {
+		cond += " AND entry_date<=?"
+		args = append(args, q.to)
+	}
+	args = append(args, custArgs...)
+	err = db.QueryRow(`SELECT COALESCE(SUM(base_debit),0),COALESCE(SUM(base_credit),0) FROM journal_lines WHERE account_id=?`+cond+cust, args...).Scan(&debit, &credit)
+	return
+}
+
+func accountLines(c *Ctx) (any, error) {
+	q, err := accountLinesSpec(c)
+	if err != nil {
+		return nil, err
+	}
+	opening, debit, credit, err := q.totals(c.db)
+	if err != nil {
+		return nil, err
+	}
+	page, err := c.paged(q.spec, func(r *sql.Rows) (any, error) {
+		var x AccountLine
+		var run int64
+		if err := r.Scan(&x.ID, &x.EntryID, &x.Number, &x.Date, &x.Memo, &x.Debit, &x.Credit, &x.Currency, &run); err != nil {
+			return nil, err
+		}
+		if q.customer == 0 {
+			b := opening + run
+			x.Balance = &b
+		}
+		return x, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &accountLinesAnswer{Page: page, Opening: opening, Closing: opening + debit - credit, Debit: debit, Credit: credit}, nil
+}
+
+func exportAccountLines(c *Ctx) (any, error) {
+	q, err := accountLinesSpec(c)
+	if err != nil {
+		return nil, err
+	}
+	opening, _, _, err := q.totals(c.db)
+	if err != nil {
+		return nil, err
+	}
+	header := []string{c.say("Entry", "Bilag"), c.say("Date", "Dato"), c.say("Memo", "Tekst"), c.say("Debit (NOK)", "Debet (NOK)"),
+		c.say("Credit (NOK)", "Kredit (NOK)"), c.say("Currency", "Valuta"), c.say("Balance (NOK)", "Saldo (NOK)")}
+	return c.writeCSV("account-"+strconv.FormatInt(q.id, 10), header, q.spec, func(r *sql.Rows) ([]string, error) {
+		var x AccountLine
+		var run int64
+		if err := r.Scan(&x.ID, &x.EntryID, &x.Number, &x.Date, &x.Memo, &x.Debit, &x.Credit, &x.Currency, &run); err != nil {
+			return nil, err
+		}
+		bal := ""
+		if q.customer == 0 {
+			bal = decimal(opening + run)
+		}
+		return []string{x.Number, x.Date, x.Memo, decimal(x.Debit), decimal(x.Credit), x.Currency, bal}, nil
+	})
+}

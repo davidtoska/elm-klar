@@ -187,6 +187,101 @@ func commentText(issue int64, k int) string {
 	return commentOpeners[i%10] + " " + commentMiddles[(i/10)%10] + " " + commentClosers[(i/100)%10]
 }
 
+// commentSlots is what a situational comment is filled from: the issue's own data.
+type commentSlots struct {
+	issue, key, dup  string // id of the issue (for the hash), its key, a neighbour's key
+	reporter, helper string // first names
+	release          string
+}
+
+// Six situations with eight variants each: %[1]s reporter, %[2]s helper, %[3]s key, %[4]s
+// duplicate key, %[5]s release, %[6]s environment.
+var commentSituations = [6][8]string{
+	{ // a question to the reporter
+		"@%[1]s, which account does this happen with?",
+		"@%[1]s, can you send a screenshot of the page when it fails?",
+		"Thanks for the report, @%[1]s. Does it also happen after a reload?",
+		"@%[1]s, since when do you see this? Before %[5]s or after?",
+		"@%[1]s, is this every time or only now and then?",
+		"Could you tell us which browser you use, @%[1]s?",
+		"@%[1]s, what did you expect to see instead?",
+		"@%[1]s, does it still happen today? We changed something in the meantime.",
+	},
+	{ // repro confirmed with environment
+		"Reproduced on %[6]s. The steps in the description are enough.",
+		"I can reproduce it on %[6]s, but not on a fresh account.",
+		"Confirmed on %[6]s. It is the second step that fails.",
+		"Reproduced with %[6]s and the staging data. Logs attached to the build.",
+		"Same result on %[6]s, so it is not a browser quirk.",
+		"I see it too (%[6]s). It started with %[5]s as far as I can tell.",
+		"Reproduced on %[6]s after clearing the cache, so it is not stale data.",
+		"Confirmed, %[6]s. @%[2]s, you know this part best, can you take a look?",
+	},
+	{ // review request
+		"The branch for %[3]s is ready. @%[2]s, can you review it?",
+		"Review please: small change, one new test. @%[2]s?",
+		"Pull request is up for %[3]s. The diff is larger than I wanted because of the renamed file.",
+		"@%[2]s I would like your eyes on the migration part before I merge.",
+		"Ready for review. I left two questions as comments in the diff of %[3]s.",
+		"Opened the review for %[3]s. Checks are green, only the Norwegian copy is open.",
+		"@%[2]s could you review today? It blocks the next step.",
+		"Second round of review done on my side, waiting for @%[2]s.",
+	},
+	{ // fixed in <release>
+		"Fixed in %[5]s.",
+		"This is fixed and goes out with %[5]s.",
+		"Merged. It will be part of %[5]s.",
+		"The fix is in %[5]s, please verify on staging, @%[1]s.",
+		"Done: fixed in %[5]s, with a test for the edge case.",
+		"Shipped in %[5]s. @%[1]s, tell us if you still see it.",
+		"Fix merged, planned for %[5]s.",
+		"Backported, so it lands in %[5]s.",
+	},
+	{ // reopened because
+		"Reopening: it still happens on %[6]s.",
+		"Reopened because the fix in %[5]s does not cover the second case.",
+		"I have to reopen this. @%[1]s sent a new example that still fails.",
+		"Reopened, the change was rolled back together with the release of %[5]s.",
+		"Reopening because the problem is back after the last deploy of %[3]s.",
+		"Not fixed for everyone: reopened. It is still there for accounts with many items (%[3]s).",
+		"Reopened after the check on %[6]s showed the old behaviour.",
+		"Reopening, the test passed but the real flow of %[3]s does not.",
+	},
+	{ // pointer to a duplicate
+		"This looks like a duplicate of %[4]s. @%[2]s, do you agree?",
+		"Same problem as %[4]s, I will link them.",
+		"See %[4]s, it describes the same behaviour.",
+		"Probably a duplicate of %[4]s. Let us continue the discussion there.",
+		"I found %[4]s with the same steps. Linking it.",
+		"Related to %[4]s, but not the same: this one is about the list, that one about the detail page.",
+		"%[4]s was closed with the same symptoms, so check that fix first.",
+		"Duplicate of %[4]s, closing this one in favour of it.",
+	},
+}
+
+// situationalComment is the k-th comment of an issue: the situation, the variant and the
+// closing sentence come from a hash of the issue id (no random stream, so the order of the
+// main draws never changes), and k walks through all 48 situation/variant pairs before one
+// repeats. A closing sentence from the old pool is added after the 48th and a counter after
+// the 480th, so no two comments of one issue share a body.
+func situationalComment(sl commentSlots, issue int64, k int) string {
+	h := uint32(issue)*2654435761 + 0x9e3779b9
+	h ^= h >> 15
+	h *= 2246822519
+	h ^= h >> 13
+	sit := (k + int(h%6)) % 6
+	variant := (k/6 + int(h/6%8)) % 8
+	env := envPool[(int(h/48)+k/48)%len(envPool)]
+	text := fmt.Sprintf(commentSituations[sit][variant], sl.reporter, sl.helper, sl.key, sl.dup, sl.release, env)
+	if round := k / 48; round > 0 {
+		text += " " + commentClosers[(int(h/7)+round)%len(commentClosers)]
+		if round >= 10 {
+			text += fmt.Sprintf(" (note %d)", k+1)
+		}
+	}
+	return text
+}
+
 // sprintGoal is the written goal of a sprint: the pool has 24 sentences, so 24 consecutive
 // sprints of one project never repeat one.
 func sprintGoal(project string, noun string, n int) string {

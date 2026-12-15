@@ -14,6 +14,7 @@ import Klar.Button as Button
 import Klar.Icon as Icon
 import Klar.Locale as Locale
 import Klar.Menu as Menu
+import Klar.Overlay as Overlay
 import Klar.PasswordInput as PasswordInput
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Select as Select
@@ -27,7 +28,9 @@ import Navigation
 import Page.Dashboard as PageDashboard
 import Page.NoAccess as PageNoAccess
 import Page.NotFound as PageNotFound
+import Page.Order as PageOrder
 import Page.Orders as PageOrders
+import Page.Print.DeliveryNote as PageDeliveryNote
 import Page.Settings as PageSettings
 import Page.SignIn as PageSignIn
 import Page.Vehicles as PageVehicles
@@ -39,6 +42,9 @@ import Url exposing (Url)
 
 
 port savePreferences : String -> Cmd msg
+
+
+port printPage : () -> Cmd msg
 
 
 
@@ -64,6 +70,9 @@ type alias Model =
     , ordersWindow : ( Int, Maybe String )
     , vehicles : ServerList.State Int Vehicle
     , vehiclesStatus : Select.State String
+    , seed : String
+    , visits : Int
+    , order : Maybe PageOrder.Model
     }
 
 
@@ -85,10 +94,13 @@ type Msg
     | OrdersMsg (ServerList.Msg Order)
     | OrdersStatus (Select.Msg String)
     | AllDates
+    | QuickFilter String
     | GotOrders ServerList.Request (Result Failure (Paged Order))
     | VehiclesMsg (ServerList.Msg Vehicle)
     | VehiclesStatus (Select.Msg String)
     | GotVehicles ServerList.Request (Result Failure (Paged Vehicle))
+    | OrderMsg PageOrder.Msg
+    | PrintNote
     | Reload
     | SetLocale Locale.Locale
     | SetMode Theme.Mode
@@ -127,11 +139,14 @@ init flags url key =
       , demoUsers = Remote.Loading
       , tiles = Remote.NotAsked
       , query = Maybe.withDefault "" url.query
-      , orders = newList "orders" [ "status", "window" ]
+      , orders = newList "orders" [ "status", "window", "from", "to" ]
       , ordersStatus = Select.init "orders-status"
       , ordersWindow = ( 0, Nothing )
       , vehicles = newList "vehicles" [ "status" ]
       , vehiclesStatus = Select.init "vehicles-status"
+      , seed = D.decodeValue (D.field "seed" D.string) flags |> Result.withDefault "page"
+      , visits = 0
+      , order = Nothing
       }
     , Cmd.batch
         [ Api.get "/api/session" Api.userDecoder GotSession
@@ -251,7 +266,7 @@ update msg model =
                     forgetLists model
 
                 allowed =
-                    user.role /= "driver" || List.member fresh.route [ Route.Orders, Route.Settings, Route.NotFound ]
+                    user.role /= "driver" || List.member fresh.route [ Route.Orders, Route.Settings, Route.NotFound ] || isOrderRoute fresh.route
 
                 kept =
                     if allowed then
@@ -290,6 +305,9 @@ update msg model =
             followOrders { model | ordersStatus = status } step
                 |> Tuple.mapSecond (\more -> Cmd.batch [ Cmd.map OrdersStatus cmd, more ])
 
+        QuickFilter name ->
+            followOrders model (ServerList.setParams (Lists.quick (Settings.zone model.settings) model.now name (ServerList.params model.orders)) model.orders)
+
         AllDates ->
             followOrders model (ServerList.setParams (Api.withParam "window" (Just "all") (ServerList.params model.orders)) model.orders)
 
@@ -319,6 +337,21 @@ update msg model =
 
                 Err failure ->
                     ( expireFailure failure model, Cmd.none )
+
+        OrderMsg inner ->
+            case model.order of
+                Just page ->
+                    let
+                        ( next, cmd ) =
+                            PageOrder.update (context model) inner page
+                    in
+                    ( { model | order = Just next } |> expireOnMaybe (PageOrder.failure inner), Cmd.map OrderMsg cmd )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        PrintNote ->
+            ( model, printPage () )
 
         Reload ->
             case model.route of
@@ -356,6 +389,11 @@ expireOn result model =
             model
 
 
+expireOnMaybe : Maybe Failure -> Model -> Model
+expireOnMaybe failure model =
+    Maybe.map (\f -> expireFailure f model) failure |> Maybe.withDefault model
+
+
 expireFailure : Failure -> Model -> Model
 expireFailure failure model =
     if failure.status == 401 then
@@ -380,11 +418,12 @@ forgetLists : Model -> Model
 forgetLists model =
     { model
         | tiles = Remote.NotAsked
-        , orders = newList "orders" [ "status", "window" ]
+        , orders = newList "orders" [ "status", "window", "from", "to" ]
         , ordersStatus = Select.init "orders-status"
         , ordersWindow = ( 0, Nothing )
         , vehicles = newList "vehicles" [ "status" ]
         , vehiclesStatus = Select.init "vehicles-status"
+        , order = Nothing
     }
 
 
@@ -442,6 +481,12 @@ enter model =
                 Route.Orders ->
                     followOrders model (ServerList.fromQueryString model.query model.orders)
 
+                Route.OrderShow id ->
+                    openOrder id model
+
+                Route.DeliveryNote id ->
+                    openOrder id model
+
                 Route.Vehicles ->
                     if staff then
                         followVehicles model (ServerList.fromQueryString model.query model.vehicles)
@@ -454,6 +499,27 @@ enter model =
 
                 Route.NotFound ->
                     ( model, Cmd.none )
+
+
+
+-- ORDER
+
+
+isOrderRoute : Route -> Bool
+isOrderRoute route =
+    List.member (Route.key route) [ "orders" ] && route /= Route.Orders
+
+
+{-| Every visit to an order starts its page afresh: the old page's dialog and toasts are gone,
+and the page asks the server for the order.
+-}
+openOrder : Int -> Model -> ( Model, Cmd Msg )
+openOrder id model =
+    let
+        ( page, cmd ) =
+            PageOrder.init (model.seed ++ "-" ++ String.fromInt model.visits) id
+    in
+    ( { model | order = Just page, visits = model.visits + 1 }, Cmd.map OrderMsg cmd )
 
 
 
@@ -544,14 +610,22 @@ view : Model -> Browser.Document Msg
 view model =
     { title = pageName model ++ " · Fleet"
     , body =
-        [ Klar.stylesheetFor model.settings
-        , case model.session of
-            Remote.Loaded user ->
-                appFrame model user
+        case ( model.session, model.route, model.order ) of
+            ( Remote.Loaded _, Route.DeliveryNote _, Just page ) ->
+                -- The print document: no shell, light mode whatever the person's mode (COMMON 1.19).
+                let
+                    light =
+                        Settings.withMode Theme.Light model.settings
+                in
+                [ Klar.stylesheetFor light
+                , PageDeliveryNote.view (Context.make light model.now) { detail = PageOrder.loaded page, onPrint = PrintNote, onRetry = Reload }
+                ]
+
+            ( Remote.Loaded user, _, _ ) ->
+                [ Klar.stylesheetFor model.settings, appFrame model user ]
 
             _ ->
-                signInView model
-        ]
+                [ Klar.stylesheetFor model.settings, signInView model ]
     }
 
 
@@ -582,6 +656,12 @@ pageName model =
             Copy.dashboard locale
 
         Route.Orders ->
+            Copy.orders locale
+
+        Route.OrderShow _ ->
+            Copy.orders locale
+
+        Route.DeliveryNote _ ->
             Copy.orders locale
 
         Route.Vehicles ->
@@ -637,6 +717,7 @@ appFrame model user =
          , AppShell.pageTitle (pageName model)
          , AppShell.banner (Text.caption (Copy.demoSynthetic ctx.locale))
          , AppShell.contentMaxWidth 1600
+         , AppShell.overlays (orderOverlays model ctx)
          , AppShell.actions
             [ Button.view [ Button.ghost, Button.small, Button.icon Icon.logOut, Button.onClick RequestSignOut, Button.settings model.settings ] (Copy.signOut ctx.locale)
             ]
@@ -644,6 +725,16 @@ appFrame model user =
             ++ menu
         )
         [ pageView model user ]
+
+
+orderOverlays : Model -> Context -> List (Overlay.Overlay Msg)
+orderOverlays model ctx =
+    case ( model.route, model.order ) of
+        ( Route.OrderShow _, Just page ) ->
+            List.map (Overlay.map OrderMsg) (PageOrder.overlays ctx page)
+
+        _ ->
+            []
 
 
 pageView : Model -> User -> Html Msg
@@ -675,8 +766,20 @@ pageView model user =
                 , toMsg = OrdersMsg
                 , statusMsg = OrdersStatus
                 , onAllDates = AllDates
+                , onQuick = QuickFilter
                 , onReload = Reload
                 }
+
+        Route.OrderShow _ ->
+            case model.order of
+                Just page ->
+                    PageOrder.view ctx user.permissions page |> Html.map OrderMsg
+
+                Nothing ->
+                    PageNotFound.view ctx
+
+        Route.DeliveryNote _ ->
+            PageNotFound.view ctx
 
         Route.Vehicles ->
             only staff

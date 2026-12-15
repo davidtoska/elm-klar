@@ -1,4 +1,4 @@
-module Pages exposing (Msg, Page, isDirty, none, open, update, urlChanged, view)
+module Pages exposing (Msg, Page, isDirty, none, open, subscriptions, update, urlChanged, view)
 
 {-| The pages that keep a model: which one is shown, its messages, and the step from a route to a
 page. Main keeps the session, the shell and the guard; this module keeps it under its size limit
@@ -9,23 +9,29 @@ import Context exposing (Context, Out)
 import Html exposing (Html)
 import Klar.Form as Form
 import Klar.Overlay as Overlay exposing (Overlay)
+import Page.Overview as Overview
 import Page.Service as Service
 import Page.ServiceForm as ServiceForm
 import Page.Services as Services
+import Page.Simulator as Simulator
 import Route exposing (Route)
 
 
 type Page
     = NoPage
+    | OverviewPage Overview.Model
     | ServicesPage Services.Model
     | ServicePage Service.Model
     | FormPage ServiceForm.Model
+    | SimulatorPage Simulator.Model
 
 
 type Msg
-    = ServicesMsg Services.Msg
+    = OverviewMsg Overview.Msg
+    | ServicesMsg Services.Msg
     | ServiceMsg Service.Msg
     | FormMsg ServiceForm.Msg
+    | SimulatorMsg Simulator.Msg
 
 
 type alias Step =
@@ -47,6 +53,12 @@ step wrap toMsg ( page, cmd, outs ) =
 open : Context -> Route -> String -> Step
 open ctx route query =
     case route of
+        Route.Home ->
+            Overview.init ctx query |> step OverviewPage OverviewMsg
+
+        Route.Simulator ->
+            Simulator.init ctx |> step SimulatorPage SimulatorMsg
+
         Route.Services ->
             Services.init ctx query |> step ServicesPage ServicesMsg
 
@@ -68,12 +80,15 @@ open ctx route query =
 urlChanged : Context -> Route -> String -> Page -> Maybe Step
 urlChanged ctx route query page =
     case ( page, route ) of
+        ( OverviewPage model, Route.Home ) ->
+            Just (Overview.urlChanged ctx query model |> step OverviewPage OverviewMsg)
+
         ( ServicesPage model, Route.Services ) ->
             Just (Services.urlChanged ctx query model |> step ServicesPage ServicesMsg)
 
         ( ServicePage model, Route.Service key ) ->
             if key == model.key then
-                Just ( ServicePage (Service.urlChanged query model), Cmd.none, [] )
+                Just (Service.urlChanged ctx query model |> (\( m, c ) -> ( ServicePage m, Cmd.map ServiceMsg c, [] )))
 
             else
                 Nothing
@@ -85,6 +100,12 @@ urlChanged ctx route query page =
 update : Context -> Msg -> Page -> Step
 update ctx msg page =
     case ( msg, page ) of
+        ( OverviewMsg inner, OverviewPage model ) ->
+            Overview.update ctx inner model |> step OverviewPage OverviewMsg
+
+        ( SimulatorMsg inner, SimulatorPage model ) ->
+            Simulator.update ctx inner model |> step SimulatorPage SimulatorMsg
+
         ( ServicesMsg inner, ServicesPage model ) ->
             Services.update ctx inner model |> step ServicesPage ServicesMsg
 
@@ -115,9 +136,33 @@ mapParts toMsg parts =
     { header = Html.map toMsg parts.header, body = Html.map toMsg parts.body, overlays = List.map (Overlay.map toMsg) parts.overlays }
 
 
+{-| The timers a page runs: the refresh of the overview, the service's charts and the simulator.
+-}
+subscriptions : Page -> Sub Msg
+subscriptions page =
+    case page of
+        OverviewPage model ->
+            Sub.map OverviewMsg (Overview.subscriptions model)
+
+        ServicePage model ->
+            Sub.map ServiceMsg (Service.subscriptions model)
+
+        SimulatorPage _ ->
+            Sub.map SimulatorMsg Simulator.subscriptions
+
+        _ ->
+            Sub.none
+
+
 view : Context -> Page -> Maybe { header : Html Msg, body : Html Msg, overlays : List (Overlay Msg) }
 view ctx page =
     case page of
+        OverviewPage model ->
+            Just (mapParts OverviewMsg (Overview.view ctx model))
+
+        SimulatorPage model ->
+            Just (mapParts SimulatorMsg (Simulator.view ctx model))
+
         ServicesPage model ->
             Just (mapParts ServicesMsg (Services.view ctx model))
 

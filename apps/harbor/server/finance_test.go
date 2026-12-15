@@ -82,7 +82,7 @@ func TestJ02DisruptionQuantitiesDatesAndHeldGoods(t *testing.T) {
 	if e := insertRecord(s.db, &backup); e != nil {
 		t.Fatal(e)
 	}
-	if _, e := s.db.Exec(`INSERT INTO movements VALUES('j02-opening','harbor',?,?,5,'J02 checkpoint','2026-10-26T08:00:00Z')`, backup.ID, backup.ID); e != nil {
+	if _, e := s.db.Exec(`INSERT INTO movements(org,batch,record,kind,quantity,reason,at) VALUES('harbor',?,?,'adjustment',5,'J02 checkpoint','2026-10-26T08:00:00Z')`, backup.ID, backup.ID); e != nil {
 		t.Fatal(e)
 	}
 	transfer := command(t, s, "sam", backup, "transfer", fields("quantity", "5", "warehouse", "harbor-warehouse-0", "reason", "Transfer five eligible units before deadline"))

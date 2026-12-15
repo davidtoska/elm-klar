@@ -1,0 +1,409 @@
+module Page.Overview exposing (Model, Msg, init, subscriptions, update, urlChanged, view)
+
+{-| Screen 2: the first screen. Four tiles (each its own request and its own failure), the health matrix of
+the last 24 hours with the worst service first, the platform's request and error lines under the one time
+range, and the last deploys. The incident list, the on-call list and the "For you" row come with the incident
+slices. The range is in the address; pausing stops every request of the page.
+-}
+
+import Api
+import Api.Telemetry as Telemetry exposing (Matrix, OverviewDeploy, Query, Tile)
+import Context exposing (Context, Out(..))
+import Copy
+import Copy.Observe as Copy
+import Dict exposing (Dict)
+import Html exposing (Html)
+import Klar.Alert as Alert
+import Klar.Badge as Badge
+import Klar.Chart as Chart
+import Klar.Layout as Layout
+import Klar.ListItem as ListItem
+import Klar.Overlay exposing (Overlay)
+import Klar.PageHeader as PageHeader
+import Klar.Remote as Remote exposing (Remote)
+import Klar.Settings as Settings
+import Klar.Stat as Stat
+import Klar.Text as Text
+import Klar.Theme as Theme
+import Route
+import Time
+import TimeRange exposing (Range)
+import Ui
+import Ui.RangeBar as RangeBar
+import Ui.Signals as Signals
+
+
+type alias Model =
+    { range : Range
+    , paused : Bool
+    , gen : Int
+    , tiles : Dict String (Remote Tile)
+    , matrix : Remote Matrix
+    , requests : Remote Query
+    , errors : Remote Query
+    , deploys : Remote (List OverviewDeploy)
+    }
+
+
+type Msg
+    = RangeChanged Range
+    | TogglePause
+    | Tick Time.Posix
+    | GotTile String (Result Api.Failure Tile)
+    | GotMatrix (Result Api.Failure Matrix)
+    | GotSeries Int String (Result Api.Failure Query)
+    | GotDeploys (Result Api.Failure (List OverviewDeploy))
+    | Retry
+    | RetryTile String
+    | PickCell Int
+
+
+tileNames : List String
+tileNames =
+    [ "incidents", "alerts", "errorRate", "latency" ]
+
+
+init : Context -> String -> ( Model, Cmd Msg, List Out )
+init ctx query =
+    let
+        model =
+            { range = TimeRange.fromQuery query
+            , paused = False
+            , gen = 0
+            , tiles = Dict.fromList (List.map (\n -> ( n, Remote.Loading )) tileNames)
+            , matrix = Remote.Loading
+            , requests = Remote.Loading
+            , errors = Remote.Loading
+            , deploys = Remote.Loading
+            }
+    in
+    ( model, Cmd.batch [ fetchStatic ctx, fetchSeries ctx model ], [] )
+
+
+fetchStatic : Context -> Cmd Msg
+fetchStatic ctx =
+    let
+        l =
+            Settings.locale ctx.settings
+    in
+    Cmd.batch
+        (Telemetry.matrix l GotMatrix
+            :: Telemetry.overviewDeploys l GotDeploys
+            :: List.map (fetchTile ctx) tileNames
+        )
+
+
+fetchTile : Context -> String -> Cmd Msg
+fetchTile ctx name =
+    Telemetry.tile (Settings.locale ctx.settings) name (GotTile name)
+
+
+fetchSeries : Context -> Model -> Cmd Msg
+fetchSeries ctx model =
+    let
+        span =
+            TimeRange.bounds (Signals.nowOf ctx.settings) model.range
+
+        ask metric =
+            Telemetry.query (Settings.locale ctx.settings)
+                { metric = metric, services = [], since = span.since, until = span.until, compare = model.range.compare }
+                (GotSeries model.gen metric)
+    in
+    Cmd.batch [ ask "requests", ask "error_rate" ]
+
+
+{-| The address changed by itself (Back, a link): read the range again.
+-}
+urlChanged : Context -> String -> Model -> ( Model, Cmd Msg, List Out )
+urlChanged ctx query model =
+    let
+        range =
+            TimeRange.fromQuery query
+    in
+    if range == model.range then
+        ( model, Cmd.none, [] )
+
+    else
+        newRange ctx range model |> (\( m, c ) -> ( m, c, [] ))
+
+
+newRange : Context -> Range -> Model -> ( Model, Cmd Msg )
+newRange ctx range model =
+    let
+        next =
+            { model | range = range, gen = model.gen + 1, requests = Remote.refresh model.requests, errors = Remote.refresh model.errors }
+    in
+    ( next, fetchSeries ctx next )
+
+
+subscriptions : Model -> Sub Msg
+subscriptions model =
+    case ( model.paused, TimeRange.refreshMillis model.range.refresh ) of
+        ( False, Just ms ) ->
+            Time.every ms Tick
+
+        _ ->
+            Sub.none
+
+
+update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
+update ctx msg model =
+    case msg of
+        RangeChanged range ->
+            let
+                ( next, cmd ) =
+                    newRange ctx range model
+            in
+            ( next, cmd, [ Replace (address range) ] )
+
+        TogglePause ->
+            ( { model | paused = not model.paused }, Cmd.none, [] )
+
+        Tick _ ->
+            if model.paused || Remote.isRefreshing model.requests || Remote.isRefreshing model.errors then
+                ( model, Cmd.none, [] )
+
+            else
+                refreshAll ctx model
+
+        Retry ->
+            refreshAll ctx model
+
+        RetryTile name ->
+            ( { model | tiles = Dict.update name (Maybe.map Remote.refresh) model.tiles }, fetchTile ctx name, [] )
+
+        GotTile name result ->
+            let
+                ( remote, ended ) =
+                    Api.settle (Dict.get name model.tiles |> Maybe.withDefault Remote.Loading) result
+            in
+            ( { model | tiles = Dict.insert name remote model.tiles }, Cmd.none, endOf ended )
+
+        GotMatrix result ->
+            Api.settle model.matrix result |> (\( r, ended ) -> ( { model | matrix = r }, Cmd.none, endOf ended ))
+
+        GotDeploys result ->
+            Api.settle model.deploys result |> (\( r, ended ) -> ( { model | deploys = r }, Cmd.none, endOf ended ))
+
+        GotSeries gen metric result ->
+            if gen /= model.gen then
+                ( model, Cmd.none, [] )
+
+            else if metric == "requests" then
+                Api.settle model.requests result |> (\( r, ended ) -> ( { model | requests = r }, Cmd.none, endOf ended ))
+
+            else
+                Api.settle model.errors result |> (\( r, ended ) -> ( { model | errors = r }, Cmd.none, endOf ended ))
+
+        PickCell index ->
+            case List.drop (index // 24) (sortedRows model.matrix) |> List.head of
+                Just row ->
+                    ( model, Cmd.none, [ Go (Route.Service row.key) ] )
+
+                Nothing ->
+                    ( model, Cmd.none, [] )
+
+
+endOf : Bool -> List Out
+endOf ended =
+    if ended then
+        [ SessionEnded ]
+
+    else
+        []
+
+
+refreshAll : Context -> Model -> ( Model, Cmd Msg, List Out )
+refreshAll ctx model =
+    let
+        next =
+            { model
+                | tiles = Dict.map (\_ r -> Remote.refresh r) model.tiles
+                , matrix = Remote.refresh model.matrix
+                , deploys = Remote.refresh model.deploys
+                , requests = Remote.refresh model.requests
+                , errors = Remote.refresh model.errors
+            }
+    in
+    ( next, Cmd.batch [ fetchStatic ctx, fetchSeries ctx next ], [] )
+
+
+address : Range -> String
+address range =
+    case TimeRange.toQuery range of
+        "" ->
+            "/"
+
+        query ->
+            "/?" ++ query
+
+
+sortedRows : Remote Matrix -> List Telemetry.MatrixRow
+sortedRows matrix =
+    case Remote.toMaybe matrix of
+        Just m ->
+            List.sortBy (\row -> -(row.cells |> List.filterMap identity |> List.maximum |> Maybe.withDefault 0)) m.rows
+
+        Nothing ->
+            []
+
+
+
+-- VIEW
+
+
+view : Context -> Model -> { header : Html Msg, body : Html Msg, overlays : List (Overlay Msg) }
+view ctx model =
+    let
+        l =
+            Settings.locale ctx.settings
+    in
+    { header = PageHeader.view [ PageHeader.title (Copy.navOverview l), PageHeader.subtitle (Copy.overviewLead l) ]
+    , body =
+        Layout.stack [ Layout.gap 4 ]
+            [ Alert.stale [ Alert.settings ctx.settings ]
+                Retry
+                (List.concat
+                    [ Remote.staleIn (Copy.matrixTitle l) model.matrix
+                    , Remote.staleIn (Copy.signalRequests l) model.requests
+                    , Remote.staleIn (Copy.signalErrorRate l) model.errors
+                    ]
+                )
+            , tiles ctx model
+            , RangeBar.view ctx.settings { range = model.range, paused = model.paused, onRange = RangeChanged, onPause = TogglePause }
+            , if model.paused then
+                Text.caption (Copy.pausedNote l)
+
+              else
+                Html.text ""
+            , Layout.grid [ Layout.columns 2, Layout.gap 4 ]
+                [ Signals.lineView ctx.settings { id = "chart-requests", title = Copy.signalRequests l, unit = "", retry = Retry } (Copy.previousSuffix l) model.requests
+                , Signals.lineView ctx.settings { id = "chart-errors", title = Copy.signalErrorRate l, unit = "%", retry = Retry } (Copy.previousSuffix l) model.errors
+                ]
+            , matrixView ctx model
+            , recentChanges ctx model
+            ]
+    , overlays = []
+    }
+
+
+tiles : Context -> Model -> Html Msg
+tiles ctx model =
+    let
+        l =
+            Settings.locale ctx.settings
+
+        remote name =
+            Dict.get name model.tiles |> Maybe.withDefault Remote.NotAsked
+
+        count name label =
+            Stat.view
+                [ Stat.id ("tile-" ++ name)
+                , Stat.label label
+                , Stat.onRetry (RetryTile name)
+                , Stat.remote (remote name) (\t -> [ Stat.int (round (Maybe.withDefault 0 t.value)) ])
+                , Stat.settings ctx.settings
+                ]
+
+        measured name label places unit =
+            Stat.view
+                [ Stat.id ("tile-" ++ name)
+                , Stat.label label
+                , Stat.onRetry (RetryTile name)
+                , Stat.remote (remote name)
+                    (\t ->
+                        case t.value of
+                            Just v ->
+                                [ Stat.decimal places v
+                                , Stat.unit unit
+                                , Stat.lowerIsBetter
+                                , Stat.trend t.trend
+                                ]
+                                    ++ (case t.previous of
+                                            Just p ->
+                                                [ Stat.change { current = v, previous = p } ]
+
+                                            Nothing ->
+                                                []
+                                       )
+
+                            Nothing ->
+                                [ Stat.value Copy.dash ]
+                    )
+                , Stat.settings ctx.settings
+                ]
+    in
+    Layout.grid [ Layout.minColumn 220, Layout.gap 4 ]
+        [ count "incidents" (Copy.tileIncidents l)
+        , count "alerts" (Copy.tileAlerts l)
+        , measured "errorRate" (Copy.tileErrorRate l) 2 "%"
+        , measured "latency" (Copy.tileLatency l) 0 "ms"
+        ]
+
+
+matrixView : Context -> Model -> Html Msg
+matrixView ctx model =
+    let
+        l =
+            Settings.locale ctx.settings
+    in
+    Chart.heatmapRemote
+        [ Chart.id "health-matrix"
+        , Chart.title (Copy.matrixTitle l)
+        , Chart.ariaLabel (Copy.matrixAria l)
+        , Chart.unit "%"
+        , Chart.onSelect PickCell
+        , Chart.onRetry Retry
+        , Chart.settings ctx.settings
+        ]
+        (Remote.map
+            (\m ->
+                Chart.grid
+                    { rows = List.map .name (sortedRowsOf m)
+                    , columns = List.map (Settings.time ctx.settings) m.hours
+                    , cells = List.map .cells (sortedRowsOf m)
+                    }
+            )
+            model.matrix
+        )
+
+
+sortedRowsOf : Matrix -> List Telemetry.MatrixRow
+sortedRowsOf m =
+    sortedRows (Remote.Loaded m)
+
+
+recentChanges : Context -> Model -> Html Msg
+recentChanges ctx model =
+    let
+        l =
+            Settings.locale ctx.settings
+
+        row d =
+            ( String.fromInt d.id
+            , ListItem.view
+                ([ ListItem.href (Route.href (Route.Service d.serviceKey))
+                 , ListItem.secondary (d.versionTag ++ " · " ++ d.authorName ++ " · " ++ Ui.timeText ctx.settings d.at)
+                 ]
+                    ++ (if d.followedByFault then
+                            [ ListItem.accent Theme.Danger
+                            , ListItem.trailing [ Badge.view [ Badge.tone Theme.Danger, Badge.settings ctx.settings ] (Copy.followedByFault l) ]
+                            ]
+
+                        else
+                            []
+                       )
+                )
+                d.serviceName
+            )
+    in
+    Layout.stack [ Layout.gap 2 ]
+        [ Text.headingAt 2 (Copy.recentChanges l)
+        , ListItem.viewRemote
+            [ ListItem.ariaLabel (Copy.overviewDeploysAria l)
+            , ListItem.listId "recent-changes"
+            , ListItem.onRetry Retry
+            , ListItem.settings ctx.settings
+            ]
+            (Remote.map (List.map row) model.deploys)
+        ]

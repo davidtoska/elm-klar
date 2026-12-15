@@ -30,8 +30,8 @@ migration 1's JSON and are rebuilt on the new schema by the slices named here.
 
 1. built: Sign-in (demo users listed, never their passwords); on a demo server the user menu switches demo user without typing (browser C1b).
 2. partial: Dashboard: stat tiles only (charts return with F11 and the report slices).
-3. partial: Orders list: server paging, sort, status filter, text, a line saying the list shows the last 90 days with the "All dates" link, the query in the address, CSV export (F5; the other filters come with F22); no row link until F8.
-4. planned (F8): Order detail with stop, exceptions, proof of delivery.
+3. partial: Orders list: server paging, sort, status filter, quick filters (Unplanned, Due today, Failed, On hold), text, a line saying the list shows the last 90 days with the "All dates" link, the query in the address, CSV export through `Link.serverFile`, the order number opens the order (F5, F8; the other filters and the row menu come with F22).
+4. built (F8, 15 Dec 2026): Order page `/orders/:id`: tabs Overview (facts, goods, requirements, money, route and stop, the delivery code line), Tracking, Attempts, Proof (pictures and downloads), Messages, Exceptions, History (audit trail, for those who may read the audit log); the order's state diagram; header actions by permission: put on hold and release (toast with Undo), cancel and new attempt (confirm dialog), print delivery note (`/print/delivery-note/:id`, no shell, light mode). Edit and Duplicate arrive with the order form (F9).
 5. planned (F9): Order create/edit form with per-field server errors and version conflicts.
 6. planned: Route board (Klar.Kanban by route status).
 7. planned (F10): Route detail: stops in sequence, load against capacity, status actions.
@@ -43,6 +43,24 @@ migration 1's JSON and are rebuilt on the new schema by the slices named here.
 14. planned: Audit log (the endpoint `GET /api/audit` is built, the screen is not).
 15. built: Settings: language (English, Norwegian), theme (light, dark), density.
 16. planned: Command palette (the endpoint `GET /api/search` is built, the screen is not).
+
+## How a detail page is built here (F8, 15 Dec 2026)
+
+- A detail page is a module of its own with its own `Model`, `Msg`, `init`, `update`, `view`, and `overlays`;
+  Main keeps one `Maybe` of it, starts it afresh on every visit (`openOrder`) and maps its messages.
+- The frame is `Ui.Detail.frame`: `PageHeader` with back link, title (the record's number), badges and the
+  actions the person may make, over the body. Actions are filtered by the session's named permissions.
+- The body is `Tabs`, each tab a lazy panel; a count on a tab says how many rows it holds. Lists inside a
+  tab are a client `Table`, a `Timeline` or plain text; the first tab holds the facts as `DescriptionList`s in cards.
+- The data is one `GET` answer decoded in `Api/<Entity>.elm` (instants as `Time.Posix`, from Unix milliseconds);
+  every write is a `POST` with an Idempotency-Key from `Ui.attemptKey` (a retry of an unanswered write reuses
+  the key) and the record's `version`, and answers the whole record, which replaces the model's copy.
+- A move that is easy to take back (hold, release) runs at once and shows a toast with `Toast.action` "Undo";
+  a move that is not (cancel, new attempt) opens a `ConfirmDialog` that shows the request's life (busy, failed
+  with the server's message, closed on success). Dialog and toasts go to `AppShell.overlays` through `overlays`.
+- A document to print is a route of its own (`/print/...`) drawn without the shell, in light mode, with the
+  `printPage` port behind its button; `public/print.css` hides the button and keeps rows together.
+- The delivery code (four digits) goes to the page only for people with `order.write`; the print page never shows it.
 
 ## Data model
 
