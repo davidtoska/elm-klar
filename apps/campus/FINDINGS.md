@@ -83,6 +83,15 @@
   preferences back into the storage after the clear. Fix in `scripts/browser.test.mjs`: sign out and load the sign-in
   page before the storage is cleared, and C9 waits until the server holds English again before it ends (a navigation
   would cancel the save). Two whole-file runs in a row 22/22.
+  That was not the whole cause (it came back, B14 L15). Instrumented runs (an XHR/localStorage logger in the page,
+  astrid's server preferences and the storage before and after every case) showed no PUT, no storage write and
+  `preferences: null` for astrid, yet a fresh page booted with empty storage in Norwegian, once already in C3 before
+  C9 ran. A probe of the bare browser found it: Edge in a fresh profile on this machine (Windows region Norway)
+  rewrites its language list about 7 s after start, `navigator.language` "en-GB" becomes "nb" in 2 of 3 starts, and
+  the app rightly follows the browser's language for a person with no preferences. When that moment lands depends on
+  the load, hence the flake. Fix: `englishBrowser` in `scripts/server.mjs` pins the accept-language to en-GB
+  (`Network.setUserAgentOverride`) in `before` (the office file already pinned en-US). App unchanged. The shared
+  `scripts/lib/browser.mjs` could start the browser with `--lang` and `--accept-lang` for every app.
 
 - Palette remote section (S5): the items of a `CommandPalette.remote` section arrive after the palette's own text
   settles; a test that presses Enter at once selects nothing. The case waits for the hit's text and presses

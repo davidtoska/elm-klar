@@ -4,7 +4,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { startApp, api, apiSignIn, people, see, goto, signIn, signOut, checkPage, problems } from './server.mjs';
+import { startApp, api, apiSignIn, people, see, goto, signIn, signOut, checkPage, problems, englishBrowser } from './server.mjs';
 
 let server;
 let page;
@@ -12,6 +12,7 @@ let page;
 before(async () => {
   server = await startApp();
   page = await browser({ waitMs: 20000 });
+  await englishBrowser(page);
 });
 
 after(async () => {
