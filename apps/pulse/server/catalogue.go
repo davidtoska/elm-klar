@@ -121,12 +121,12 @@ func (c *Ctx) servicesSpec() *listSpec {
 		columns: serviceColumns, from: serviceFrom, primaryKey: "s.id",
 		sorts: map[string]string{
 			"name": "s.name COLLATE NOCASE", "key": "s.key", "tier": "s.tier", "kind": "s.kind", "team": "t.name COLLATE NOCASE",
-			"status": "CASE COALESCE(st.status,'operational') WHEN 'outage' THEN 0 WHEN 'degraded' THEN 1 WHEN 'maintenance' THEN 2 ELSE 3 END",
-			// Placeholders: the telemetry slice (S6) replaces these two with the real aggregates.
-			"errorRate": "s.id*0", "p95": "s.id*0",
+			"status":    "CASE COALESCE(st.status,'operational') WHEN 'outage' THEN 0 WHEN 'degraded' THEN 1 WHEN 'maintenance' THEN 2 ELSE 3 END",
+			"errorRate": sortErrorRate, "p95": sortP95,
 		},
 		defaultSort: "name", defaultDir: "asc",
 	}
+	l.from += telemetryJoin(c.now())
 	l.and("s.archived_at IS NULL")
 	l.like(c.q("q"), "s.name", "s.key", "s.description")
 	c.ruleFilter(l, serviceFields)
@@ -142,6 +142,14 @@ func (s *Server) listServices(c *Ctx) (any, error) {
 	items := page.Items.([]any)
 	if err = fillTags(c.db, items); err != nil {
 		return nil, err
+	}
+	reader := &metricReader{db: c.db, now: c.now()}
+	for i, it := range items {
+		row := it.(serviceRow)
+		if err = reader.summary(&row); err != nil {
+			return nil, err
+		}
+		items[i] = row
 	}
 	return page, nil
 }
@@ -277,6 +285,9 @@ func (c *Ctx) loadService(key string) (*serviceDetail, error) {
 		return nil, err
 	}
 	d.OpenIncidents = d.Counts.OpenIncidents
+	if err = (&metricReader{db: c.db, now: c.now()}).summary(&d.serviceRow); err != nil {
+		return nil, err
+	}
 	if d.Trail, err = trailOf(c.db, "service", key); err != nil {
 		return nil, err
 	}

@@ -66,4 +66,17 @@ CREATE TABLE deploys(id INTEGER PRIMARY KEY, service_id INTEGER NOT NULL REFEREN
   rolled_back_at TEXT, rolled_back_by INTEGER REFERENCES users(id));
 CREATE INDEX deploys_service_at ON deploys(service_id, at);
 CREATE INDEX deploys_at ON deploys(at, id);`},
+	{3, "telemetry", `
+CREATE TABLE metric_series(id INTEGER PRIMARY KEY, service_id INTEGER NOT NULL REFERENCES services(id),
+  metric TEXT NOT NULL, unit TEXT NOT NULL, UNIQUE(service_id, metric));
+CREATE TABLE metric_points(series_id INTEGER NOT NULL, tier INTEGER NOT NULL CHECK(tier IN(60,3600)), ts INTEGER NOT NULL,
+  value REAL NOT NULL, peak REAL NOT NULL, PRIMARY KEY(series_id, tier, ts)) WITHOUT ROWID;
+CREATE TABLE fault_episodes(id INTEGER PRIMARY KEY, service_id INTEGER NOT NULL REFERENCES services(id),
+  kind TEXT NOT NULL CHECK(kind IN('latency','errors','outage','saturation')),
+  cause TEXT NOT NULL CHECK(cause IN('deploy','capacity','dependency','external','injected')),
+  magnitude REAL NOT NULL, started_at TEXT NOT NULL, planned_end TEXT NOT NULL, ended_at TEXT,
+  deploy_id INTEGER REFERENCES deploys(id), injected_by INTEGER REFERENCES users(id), scenario TEXT);
+CREATE INDEX fault_episodes_started ON fault_episodes(started_at);
+CREATE INDEX fault_episodes_ended ON fault_episodes(ended_at);
+CREATE INDEX fault_episodes_service ON fault_episodes(service_id, started_at);`},
 }

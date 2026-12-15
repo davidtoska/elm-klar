@@ -13,11 +13,16 @@ type seedSize struct {
 	users   int
 	deploys int // rows of deploys
 	hosts   int // total hosts; 0 keeps the per-service base counts
+
+	minutePoints int // stored one-minute points per series (the newest ones)
+	hourPoints   int // stored one-hour points per series
+	episodes     int // fault episodes including the five of the script
+	episodeDays  int // how far back the random episodes reach
 }
 
 var (
-	smallSeed = seedSize{name: "small", users: 16, deploys: 80}
-	fullSeed  = seedSize{name: "full", users: 64, deploys: 9000, hosts: 140}
+	smallSeed = seedSize{name: "small", users: 16, deploys: 80, minutePoints: 60, hourPoints: 48, episodes: 14, episodeDays: 30}
+	fullSeed  = seedSize{name: "full", users: 64, deploys: 9000, hosts: 140, minutePoints: 1440, hourPoints: 2160, episodes: 1830, episodeDays: 730}
 )
 
 func seedSizeNamed(name string) (seedSize, bool) {
@@ -44,6 +49,7 @@ type seedArea struct {
 var seedAreas = []seedArea{
 	{1, "foundation", "users", seedFoundation},
 	{2, "catalogue", "services", seedCatalogue},
+	{3, "telemetry", "metric_series", seedTelemetry},
 }
 
 // seedProgress receives one line per area; main prints them.

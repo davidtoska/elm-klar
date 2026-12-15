@@ -51,7 +51,9 @@ Support and Finance (Emma, Thomas) are departments, not engineering teams: they 
 - Messages are written in both languages where they are made (`c.say(en, nb)`).
 - Preferences: one JSON object `{"locale","mode","density"}` per user, `PUT /preferences`.
 
-## Data model (migration 1, `foundation`)
+## Data model (migrations 1 `foundation`, 2 `catalogue`, 3 `telemetry`)
+
+Migration 3: `metric_series(id, service_id, metric, unit)`, `metric_points(series_id, tier 60|3600, ts, value, peak)` WITHOUT ROWID, `fault_episodes(id, service_id, kind, cause, magnitude, started_at, planned_end, ended_at, deploy_id, injected_by, scenario)`.
 
 `users(id, email, name, role, title, time_zone, active, password_hash, version, created_at)`;
 `sessions`; `preferences(user_id, json)`; `idempotency`; `audit_log(id, at, user_id, user_name,
@@ -81,8 +83,14 @@ Later slices add their migrations at the end of the list (telemetry S6, ...).
 | `DELETE /api/services/{key}` (archive, 204) | `service.archive` |
 | `GET /api/services/{key}/dependencies`, `/impact`, `/deploys` | `service.read` |
 
-Decisions of S3 (14 Dec): the list filter is `rule=` only (D4). `errorRate`, `p95` and `spark` are zeros
-and `openIncidents` 0 until S6 and S16; `sort=errorRate|p95` sorts by a constant until then. Seeded
+Decisions of S3 (14 Dec): the list filter is `rule=` only (D4). `openIncidents` is 0 until S16.
+Decisions of S6 (15 Dec): `errorRate` and `p95` are the last 60 minute points (summed errors over summed
+requests; mean p95), `spark` the 24 hourly error rates, and the list sorts on the same two expressions through a
+join on `metric_points`. `GET /api/metrics/query` and `/metrics/matrix` need `metrics.read`; the step table is plan 5.1;
+buckets of 30 and 90 day ranges are UTC days. The model fills ticks the table lacks, inside the retention
+(24 h of minutes, 90 d of hours); `compare` is always computed from the model. Telemetry seed: 7 series per
+service, tier 60 and 3600 (small: 60 + 48 points, full: 1 440 + 2 160), 14 / 1 830 fault episodes of which five are
+the script of plan 3.4 (the four deploy-linked ones match `scriptedDeploys`); random episodes keep out of the last 26 hours. Seeded
 service statuses other than `operational` are placeholders for the evaluator of S11. Open incidents
 are looked up in the tables `incidents` and `incident_services` when S16 creates them (nothing is open before).
 `GET /api/session` answers `user` (with `teams`), `permissions`, `preferences`, `demo`, `now`

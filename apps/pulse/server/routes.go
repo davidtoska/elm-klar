@@ -41,6 +41,8 @@ func (s *Server) routeTable() []route {
 		{"read", "GET", "/api/services/{key}/dependencies", "service.read", false, s.getDependencies},
 		{"read", "GET", "/api/services/{key}/impact", "service.read", false, s.getImpact},
 		{"read", "GET", "/api/services/{key}/deploys", "service.read", false, s.listServiceDeploys},
+		{"read", "GET", "/api/metrics/query", "metrics.read", false, s.queryMetrics},
+		{"read", "GET", "/api/metrics/matrix", "metrics.read", false, s.getMatrix},
 	}
 }
 

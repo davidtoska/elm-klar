@@ -177,7 +177,8 @@
       ],
       "verify": "verify",
       "browserTests": [
-        "apps/pulse/scripts/browser.test.mjs"
+        "apps/pulse/scripts/browser.test.mjs",
+        "apps/pulse/scripts/browser-telemetry.test.mjs"
       ]
     },
     {
