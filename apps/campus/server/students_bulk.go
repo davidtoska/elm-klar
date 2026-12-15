@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/url"
 	"sort"
-	"strconv"
 	"strings"
 
 	klar "github.com/davidtoska/elm-klar/klar-go"
@@ -44,18 +43,16 @@ func (s *Server) exportStudents(c *Ctx) (any, error) {
 		return nil, err
 	}
 	scan := c.scanStudentRow(c.fullGroups())
-	items, _, err := listAll(c, l, maxExportRows+1, func(rows *sql.Rows) (any, error) { return scan(rows) })
+	out := []studentRow{}
+	total, err := c.All(l, maxExportRows, func(rows *sql.Rows) error {
+		r, err := scan(rows)
+		out = append(out, r)
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}
-	out := make([]studentRow, len(items))
-	for i, it := range items {
-		out[i] = it.(studentRow)
-	}
-	cut := len(out) > maxExportRows
-	if cut {
-		out = out[:maxExportRows]
-	}
+	cut := total > maxExportRows
 	if err = c.Audit("export.csv", "student", 0, fmt.Sprintf("Exported %d students as CSV", len(out)), nil); err != nil {
 		return nil, err
 	}
@@ -77,43 +74,6 @@ func (s *Server) exportStudents(c *Ctx) (any, error) {
 	}
 	w.Flush()
 	return klar.File{Name: "campus-students-" + schoolDate(c.Now()) + ".csv", Type: "text/csv; charset=utf-8", Body: buf.Bytes()}, nil
-}
-
-// KLAR-GO GAP: klar.List runs only as one page of at most 200 rows (Ctx.Page), and its
-// conditions and order are not readable, so the export and the bulk actions, which need
-// every matching row, read the list page by page through Ctx.Page.
-//
-// listAll answers at most limit items of the list, in the request's sort, and the number
-// of matching rows.
-func listAll(c *Ctx, l *klar.List, limit int, scan func(*sql.Rows) (any, error)) ([]any, int, error) {
-	size := min(max(limit, 1), 200)
-	q := c.R.URL.Query()
-	var out []any
-	total := 0
-	for page := 1; ; page++ {
-		q.Set("page", strconv.Itoa(page))
-		q.Set("pageSize", strconv.Itoa(size))
-		p, err := withQuery(c, q).Page(l, scan)
-		if err != nil {
-			return nil, 0, err
-		}
-		items := p.Items.([]any)
-		total = p.Total
-		out = append(out, items...)
-		if len(out) >= limit || len(items) < size {
-			break
-		}
-	}
-	return out[:min(len(out), limit)], total, nil
-}
-
-// withQuery is the request with another query string, for reading a list on its terms.
-func withQuery(c *Ctx, q url.Values) *Ctx {
-	inner := *c.Ctx
-	r := c.R.Clone(c.R.Context())
-	r.URL.RawQuery = q.Encode()
-	inner.R = r
-	return &Ctx{&inner}
 }
 
 func deref(s *string) string {
@@ -160,7 +120,8 @@ func (c *Ctx) selection(in *bulkIn, limit bool) ([]int64, int, error) {
 			return nil, 0, c.Invalid("query", "Unknown filter "+k+".", "Ukjent filter "+k+".")
 		}
 	}
-	l, err := withQuery(c, vals).studentsSpec()
+	c.R.URL.RawQuery = vals.Encode()
+	l, err := c.studentsSpec()
 	if err != nil {
 		return nil, 0, err
 	}
@@ -172,25 +133,22 @@ func (c *Ctx) selection(in *bulkIn, limit bool) ([]int64, int, error) {
 		l.Where("s.id NOT IN ("+placeholders(len(args))+")", args...)
 	}
 	l.Columns = "s.id"
-	scanID := func(rows *sql.Rows) (any, error) {
-		var id int64
-		err := rows.Scan(&id)
-		return id, err
-	}
-	_, total, err := listAll(c, l, 0, scanID)
-	if err != nil || !limit {
+	if !limit {
+		total, err := c.All(l, 0, nil)
 		return nil, total, err
 	}
-	if total > maxBulk {
-		return nil, total, c.tooMany(total)
-	}
-	items, _, err := listAll(c, l, maxBulk, scanID)
+	ids := []int64{}
+	total, err := c.All(l, maxBulk, func(rows *sql.Rows) error {
+		var id int64
+		err := rows.Scan(&id)
+		ids = append(ids, id)
+		return err
+	})
 	if err != nil {
 		return nil, 0, err
 	}
-	ids := make([]int64, len(items))
-	for i, it := range items {
-		ids[i] = it.(int64)
+	if total > maxBulk {
+		return nil, total, c.tooMany(total)
 	}
 	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
 	return ids, total, nil

@@ -5,7 +5,6 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
-	"path"
 	"strings"
 	"time"
 
@@ -63,25 +62,7 @@ func newServer(database string, now func() time.Time, demo bool, publicDir strin
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if ext := path.Ext(r.URL.Path); !strings.HasPrefix(r.URL.Path, "/api") && (ext == "" || ext == ".html") {
-		w = noStorePage{w}
-	}
 	s.app.ServeHTTP(w, r)
-}
-
-// KLAR-GO GAP: klar serves every client file with Cache-Control: no-cache. The page itself
-// (index.html, also for a deep link) must be no-store, so the back/forward cache never
-// shows data after sign-out; noStorePage overrides the header as the answer starts.
-type noStorePage struct{ http.ResponseWriter }
-
-func (w noStorePage) WriteHeader(status int) {
-	w.Header().Set("Cache-Control", "no-store")
-	w.ResponseWriter.WriteHeader(status)
-}
-
-func (w noStorePage) Write(b []byte) (int, error) {
-	w.Header().Set("Cache-Control", "no-store")
-	return w.ResponseWriter.Write(b)
 }
 
 // forbidden is the 403 of a per-record rule; it names the permission the record needs.
