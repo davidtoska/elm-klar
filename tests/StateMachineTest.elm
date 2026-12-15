@@ -3,6 +3,8 @@ module StateMachineTest exposing (suite)
 import Expect
 import Html
 import Html.Attributes as Attr
+import Klar.Locale as Locale
+import Klar.Settings as Settings
 import Klar.StateMachine as Machine
 import Test exposing (Test, describe, test)
 import Test.Html.Event as Event
@@ -142,6 +144,19 @@ suite =
                         [ Query.has [ S.text "Fullfør → Done" ]
                         , Event.simulate Event.click >> Event.expect (Send Finish)
                         ]
+        , test "the accessible name says \"to\" in English and \"til\" in Norwegian, not an arrow" <|
+            \_ ->
+                let
+                    name locale =
+                        Machine.view [ Machine.onTransition Send, Machine.settings (Settings.withLocale locale Settings.default) ] machine
+                            |> Query.fromHtml
+                            |> Query.find [ S.tag "button" ]
+                in
+                Expect.all
+                    [ \_ -> name Locale.en |> Query.has [ S.attribute (attr "aria-label" "Finish to Done"), S.text "Finish → Done" ]
+                    , \_ -> name Locale.nb |> Query.has [ S.attribute (attr "aria-label" "Finish til Done"), S.text "Finish → Done" ]
+                    ]
+                    ()
         , test "transition matches the event, not the label" <|
             \_ ->
                 { machine | transitions = [ { from = "ready", to = "done", event = Finish, label = "Fullfør" } ] }

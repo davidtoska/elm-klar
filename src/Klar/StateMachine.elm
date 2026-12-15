@@ -99,8 +99,13 @@ type alias State id =
 {-| An arrow between states. `event` is what `onTransition` sends and what
 `transition` and `notAllowed` match (with `==`, so a value of your own type
 without functions); `label` is the text of its button, in the person's language.
-The button reads `<label> → <label of the target state>`, which is also its
-accessible name.
+The button shows `<label> → <label of the target state>`; its accessible name
+spells the arrow as a word in the language of the settings (`<label> to <target>`,
+`<label> til <target>`), so a screen reader does not say "right arrow".
+
+States are told apart with `==`, so a state id (and an event) must be a value of
+your own type without functions; two ids that compare equal are the same state.
+
 -}
 type alias Transition id event =
     { from : id, to : id, event : event, label : String }
@@ -330,6 +335,7 @@ view attributes machine =
                                     []
                            )
                         ++ click
+                        ++ [ Button.htmlAttrs [ Attr.attribute "aria-label" (t.label ++ " " ++ tr "to" "til" ++ " " ++ labelOf t.to) ] ]
                         ++ (case reason of
                                 Just _ ->
                                     [ Button.htmlAttrs [ Attr.attribute "aria-describedby" reasonId ] ]
