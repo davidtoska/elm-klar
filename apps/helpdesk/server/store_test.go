@@ -90,8 +90,15 @@ func TestMigrations(t *testing.T) {
 		}
 		var names int
 		s.db.QueryRow(`SELECT COUNT(*) FROM schema_migrations WHERE name <> ''`).Scan(&names)
-		if names != 3 {
-			t.Fatalf("%d applied versions carry a name, want 3", names)
+		if names != len(migrations) {
+			t.Fatalf("%d applied versions carry a name, want %d", names, len(migrations))
+		}
+		var plan string
+		var orgID int
+		s.db.QueryRow(`SELECT plan FROM organisations WHERE id=1`).Scan(&plan)
+		s.db.QueryRow(`SELECT org_id FROM tickets WHERE id=1`).Scan(&orgID)
+		if plan != "standard" || orgID != 1 {
+			t.Fatalf("after migration 4 the old organisation has plan %q and its ticket org_id %d, want standard and 1", plan, orgID)
 		}
 		for table, want := range map[string]int{"users": 1, "sessions": 0, "preferences": 1, "tickets": 1, "customers": 1} {
 			var n int

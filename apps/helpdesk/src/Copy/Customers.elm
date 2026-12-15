@@ -95,11 +95,8 @@ plan l =
 planName : Locale -> String -> String
 planName l value =
     case value of
-        "free" ->
-            p l "Gratis" "Free"
-
-        "team" ->
-            p l "Team" "Team"
+        "standard" ->
+            p l "Standard" "Standard"
 
         "business" ->
             p l "Bedrift" "Business"

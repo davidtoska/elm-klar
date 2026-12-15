@@ -40,6 +40,8 @@ func (s *Server) routes() {
 	s.write("DELETE", "/api/macros/{id}", "macro.write", deleteMacro)
 	s.read("/api/sla", "ticket.read", listPolicies)
 	s.write("PUT", "/api/sla", "sla.write", savePolicies)
+	s.read("/api/sla/plans", "ticket.read", listSlaPlans)
+	s.read("/api/calendars", "ticket.read", listCalendars)
 
 	s.read("/api/views", "ticket.read", listViews)
 	s.write("POST", "/api/views", "view.save", createView)

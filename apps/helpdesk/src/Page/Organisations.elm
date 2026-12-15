@@ -68,7 +68,7 @@ init =
 
 plans : List String
 plans =
-    [ "free", "team", "business", "enterprise" ]
+    [ "standard", "business", "enterprise" ]
 
 
 fields : Locale -> List (Rule.Field Api.Organisation)

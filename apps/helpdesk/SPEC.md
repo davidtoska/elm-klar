@@ -70,6 +70,23 @@ ticket is **met** or **missed**. The clock keeps running while a ticket is pendi
 it is a later decision. A public agent reply stops the first-response clock; an internal
 note does not.
 
+### SLA arithmetic and plans (slice S7, built in `calendar.go`, `sla_plans.go`, `sla_seed.go`)
+
+Not yet used by the handlers (S8 wires it into tickets; the rules above still describe what
+tickets do today). Business-hours calendars (`calendars`, `calendar_hours`, `holidays`, zone
+Europe/Oslo) give `addMinutes`, `minutesBetween` and `atRiskAt`, stepping by day segment.
+Three seeded calendars: Always (24/7), Extended (Mon-Fri 07:00-20:00, Sat 10:00-15:00) and
+Oslo office (Mon-Fri 08:00-17:00); Norwegian public holidays for today-2 to today+1 on the
+last two (Easter by the anonymous Gregorian algorithm; two holidays on one date share a row).
+Three plans (`sla_plans`, first active by position that matches the organisation plan and
+queue; the last matches all) with 4 priorities x 3 targets each: Enterprise 24/7, Business,
+Standard. Organisation plans are `standard`, `business`, `enterprise` (decided 15 Dec 2026:
+`free` and `team` became `standard`). At risk = target + paused minutes - max(15, target/5)
+business minutes. `GET /api/sla/plans` and `GET /api/calendars` (permission `ticket.read`).
+The old `sla_policies` table and `/api/sla` stay until S8 and S36 replace them. Migration 4 also
+adds the ticket state columns (`next_due_at`, `at_risk_at`, `waiting_on`, `created_day`, ...);
+`org_id` is filled, the rest keep defaults until S8's backfill.
+
 ## API conventions
 
 - JSON under `/api`; session cookie `helpdesk_session` (HttpOnly, SameSite=Strict).
