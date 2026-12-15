@@ -818,8 +818,10 @@ money currency label =
 {-| An identifier with a fixed shape (an organisation number, an IBAN, a postal
 code), drawn by `maskedInput`. The value is the identifier without separators
 (`MaskedInput.value`); empty is `Nothing`. An identifier that is not complete
-or has a wrong check digit is the problem "Incomplete or invalid" until it is
-fixed. Add `required`.
+or has a wrong check digit is a problem with the control's own message
+(`MaskedInput.problem` after `touch`) until it is fixed; the `makeRefusing` text
+is the fallback. The text is kept in the raw (`RMaskedText`), so a revert puts it
+back. Add `required`.
 -}
 masked : MaskedInput.Mask -> String -> Spec (Maybe String) (Maybe String)
 masked mask label =
@@ -833,6 +835,9 @@ masked mask label =
                     case raw of
                         RMasked value ->
                             Just value
+
+                        RMaskedText _ ->
+                            Just Nothing
 
                         RUnreadable ->
                             Just Nothing
@@ -995,7 +1000,7 @@ rows names (Form sub) =
         , toRaw = \_ -> RRows []
         , fromData = \key data -> Rows (List.map (\id -> sub.fieldsAt (rowPrefix key id)) (rowIds key data))
         , limits = noLimits
-        , rows = Just (RowsPlan { item = names.item, minimum = 0, maximum = Nothing, defsAt = sub.defsAt, conditionsAt = sub.conditionsAt, liveAt = sub.liveAt })
+        , rows = Just (RowsPlan { item = names.item, minimum = 0, maximum = Nothing, serverFrom = 0, defsAt = sub.defsAt, conditionsAt = sub.conditionsAt, liveAt = sub.liveAt })
         , start = Nothing
         , few = \locale n -> Locale.pick locale { nb = "Legg til minst " ++ String.fromInt n, en = "Add at least " ++ String.fromInt n }
         , read =
@@ -1083,11 +1088,18 @@ makeRefusing refusal label empty toRaw fromRaw finish =
                     refuse message =
                         Err [ { field = key, target = key, label = label, message = message } ]
                 in
-                case raw of
-                    RUnreadable ->
+                let
+                    unreadable =
                         -- the control's own words ("The date cannot be before ..."), so the
                         -- summary says what the field says; the kind's text while it has none
                         refuse (Dict.get key data.slots |> Maybe.andThen (controlProblem locale) |> Maybe.withDefault (refusal locale))
+                in
+                case raw of
+                    RUnreadable ->
+                        unreadable
+
+                    RMaskedText _ ->
+                        unreadable
 
                     RFiles _ True ->
                         refuse (Locale.pick locale { nb = "Fjern filen som ble avvist", en = "Remove the refused file" })
@@ -1468,6 +1480,13 @@ hint help =
 serverKey : String -> Spec c o -> Spec c o
 serverKey key =
     keeping (\data -> { data | serverKey = Just key })
+
+
+{-| The server's paths into this group count the rows from 1 (`Spec.serverRowsFromOne`).
+-}
+serverRowsFromOne : Spec (Rows r) o -> Spec (Rows r) o
+serverRowsFromOne =
+    keeping (\data -> { data | rows = Maybe.map (\(RowsPlan plan) -> RowsPlan { plan | serverFrom = 1 }) data.rows })
 
 
 {-| The value a field starts with (`Spec.initial`): in `init`, in every new row
@@ -3156,8 +3175,8 @@ problem (Field field) message =
     { field = field.key, label = field.label, message = message, step = Nothing }
 
 
-{-| The same for a field in a row of a group, counted from 0 as the server
-counts. `Nothing` when the group has no such row.
+{-| The same for a field in a row of a group, counted from 0, whatever
+`serverRowsFromOne` says. `Nothing` when the group has no such row.
 -}
 problemInRow : Field (Rows rowFields) -> Int -> (rowFields -> Field c) -> String -> State step -> Maybe (Problem step)
 problemInRow group position pick message state =
@@ -3267,6 +3286,9 @@ awaiting : Field c -> State step -> State step
 awaiting (Field field) (State data) =
     case Maybe.map askedKey (lookup field.key data) of
         Just RUnreadable ->
+            State data
+
+        Just (RMaskedText _) ->
             State data
 
         Just raw ->
@@ -5056,7 +5078,7 @@ normalizeProblem declared data p =
 (a handle's `domId`, also of a field in a row); a `Spec.serverKey` that only one
 field of the form's own level has (a field in a row is never reached by its bare
 key); the path to a field in a row, `group.position.field` with the position
-counted from 0 (`lines.2.debit`, and `lines.2.splits.0.amount` in a group inside
+counted from the group's `serverFrom`, 0 unless `serverRowsFromOne` (`lines.2.debit`, and `lines.2.splits.0.amount` in a group inside
 a row). At every level a server key with dots is tried whole before it is read
 as a path.
 -}
@@ -5092,10 +5114,14 @@ fieldOnPath data defs path =
             case path of
                 group :: position :: ((_ :: _) as rest) ->
                     case ( named group |> Maybe.map (\def -> ( def, def.rows )), rowPosition position ) of
-                        ( Just ( def, Just (RowsPlan plan) ), Just index ) ->
-                            rowIds def.key data
-                                |> List.drop index
-                                |> List.head
+                        ( Just ( def, Just (RowsPlan plan) ), Just counted ) ->
+                            -- a position below the group's first number names no row (`contacts.0` when they count from 1)
+                            (if counted >= plan.serverFrom then
+                                rowIds def.key data |> List.drop (counted - plan.serverFrom) |> List.head
+
+                             else
+                                Nothing
+                            )
                                 |> Maybe.andThen (\id -> fieldOnPath data (plan.defsAt (rowPrefix def.key id)) rest)
 
                         _ ->
@@ -5105,7 +5131,7 @@ fieldOnPath data defs path =
                     Nothing
 
 
-{-| A row's position in a server path: digits only, counted from 0 (`"2"`, not
+{-| A row's position in a server path: digits only (`"2"`, not
 `"+2"`, `"02"` or `"-1"`).
 -}
 rowPosition : String -> Maybe Int

@@ -134,6 +134,12 @@ type alias Limits =
 
 
 {-| The value of a field as the form compares and stores it.
+
+`RUnreadable` is text that is no value. A masked field's text that is no
+identifier is `RMaskedText` instead, which carries the text: it is unreadable in
+the same way, but a revert puts the text back and an edit to another such text
+counts as a change.
+
 -}
 type Raw
     = RText String
@@ -152,6 +158,7 @@ type Raw
     | RDateTime (Maybe ( Date, Int ))
     | RMoney (Maybe Money)
     | RMasked (Maybe String)
+    | RMaskedText String
     | RQuantity (Maybe Float) (Maybe String)
     | RRecurrence (Maybe Recurrence.Rule)
 
@@ -214,13 +221,15 @@ type alias Def =
 
 
 {-| A repeating group: what one row is, as a function of the prefix of the
-row's DOM ids.
+row's DOM ids. `serverFrom` is the number a server path gives the first row
+(0, or 1 after `Spec.serverRowsFromOne`); it is read only by the server paths.
 -}
 type RowsPlan
     = RowsPlan
         { item : String
         , minimum : Int
         , maximum : Maybe Int
+        , serverFrom : Int
         , defsAt : String -> List Def
         , conditionsAt : String -> List Condition
         , liveAt : String -> Locale -> Data -> List Found
