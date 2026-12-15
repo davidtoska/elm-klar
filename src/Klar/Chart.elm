@@ -142,7 +142,15 @@ order), drawn on the points of a line or combo chart, on the points of a scatter
 chart and in their legend swatches, so series stay apart for a reader who cannot
 tell the colors apart and in Windows high contrast. A series pinned with `withSlot`
 or `pointSlot` takes the shape of its slot; one with a tone, the shape of its place
-in the list. The last point of every line always shows its marker.
+in the list. The last point of every line always shows its marker. The same eight
+colors are the categories of `Klar.TimeGrid` (`TimeGrid.category`, counted from 0:
+`TimeGrid.category 0` is slot 1).
+
+The modifiers of a `Series` use `with` (`withSlot`, `withTone`), like the other
+modules with one kind of item (`Select.withTone`, `Timeline.withTone`). A `Segment`
+and a `PointSeries` share this module with it, so their modifiers carry their
+builder's name (`segmentSlot`, `segmentTone`; `pointSlot`, `pointTone`, and for one
+point `pointSize`, `pointLabel`). A flag is a bare word (`dashed`, `joined`, `labelled`).
 
 Data from the backend goes to the sister of the chart that takes a `Remote`
 (`lineRemote`, `barRemote`, `donutRemote`, `sparklineRemote`, `gaugeRemote`,
@@ -314,6 +322,9 @@ position in the list. A slot is a place in the chart palette of the theme, not a
 
     Chart.series "Returns" [ 2, 3, 1 ] |> Chart.withSlot 4
 
+The palette is the one of `TimeGrid.category`, which counts from 0: slot 4 here is
+`TimeGrid.category 3` there, so a calendar and its chart can share a color.
+
 -}
 withSlot : Int -> Series -> Series
 withSlot arg1 arg2 =
@@ -453,6 +464,10 @@ value, in the order given.
 
 For moments within a day (samples every 5 minutes, counts per hour) use `times`, not one
 date per value.
+
+An annotation on a `dates` chart is given as a moment (`annotationAt`), like on a
+`times` chart: turn a `Date` into its first moment in the zone of the `settings`,
+`Chart.annotationAt (Date.toPosix (Settings.zone model.settings) launchDate) "Launch"`.
 
 -}
 dates : List Date -> Attribute msg
@@ -1224,8 +1239,8 @@ type Point
 
 
 {-| A named group of points that share a color and a legend entry: the data of a
-scatter chart. Make one with `pointSeries`, adjust it with `pointSlot` and
-`pointTone`, and pass a list of them to `scatter`.
+scatter chart. Make one with `pointSeries`, adjust it with `pointSlot`,
+`pointTone`, `joined` and `labelled`, and pass a list of them to `scatter`.
 -}
 type PointSeries
     = PointSeries
