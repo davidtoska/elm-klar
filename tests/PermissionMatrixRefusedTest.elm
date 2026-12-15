@@ -273,9 +273,73 @@ suite =
                         [ H.attr "aria-label" "Member, Orders, granted, inherited from Team�A, change refused"
                         , title "No�way�here"
                         ]
+        , saveTests
         , placeTests
         , bulkTests
         , capTests
+        ]
+
+
+{-| A refused save: Member's Billing was saved denied, the person granted it, and the save of
+that unsaved change was refused; the application keeps the unsaved value and marks the cell.
+-}
+saveTests : Test
+saveTests =
+    let
+        lastSaved r _ =
+            PermissionMatrix.direct (PermissionMatrix.fromBool (r.key == "owner"))
+
+        unsavedRefused reason r p =
+            if r.key == "member" && p.key == "billing" then
+                PermissionMatrix.direct PermissionMatrix.granted |> PermissionMatrix.refused reason
+
+            else
+                lastSaved r p
+
+        html attributes reason =
+            PermissionMatrix.view MatrixMsg (PermissionMatrix.saved lastSaved :: attributes) state (theMatrix { lockOwner = False } (unsavedRefused reason))
+
+        memberBilling =
+            "pm/pbilling/rmember"
+
+        memberRefusedId =
+            "pm/pbilling/rmember/refused"
+
+        serverSays =
+            "You need the Owner role to change billing"
+    in
+    describe "a refused save keeps the unsaved value"
+        [ test "the cell shows the unsaved value, marked as unsaved and refused" <|
+            \_ ->
+                html editable serverSays
+                    |> byIdHas memberBilling
+                        [ Selector.class "klar-permissions__cell--granted"
+                        , Selector.class "klar-permissions__cell--changed"
+                        , Selector.class "klar-permissions__cell--refused"
+                        ]
+        , test "its name says both, and it is described by the reason under the grid" <|
+            \_ ->
+                html editable serverSays
+                    |> Expect.all
+                        [ byIdHas memberBilling
+                            [ H.attr "aria-label" "Member, Billing, granted, unsaved change, change refused"
+                            , H.attr "aria-describedby" memberRefusedId
+                            ]
+                        , byIdHas memberRefusedId [ Selector.text serverSays ]
+                        , exists memberRefusedId
+                        ]
+        , test "the unsaved change is still one to save" <|
+            \_ ->
+                PermissionMatrix.unsavedChanges lastSaved (theMatrix { lockOwner = False } (unsavedRefused serverSays))
+                    |> List.map (\c -> ( PermissionMatrix.changedRole c, PermissionMatrix.changedPermission c ))
+                    |> Expect.equal [ ( member, billing ) ]
+        , test "in Norwegian" <|
+            \_ ->
+                html (norwegian :: editable) ""
+                    |> Expect.all
+                        [ byIdHas memberBilling [ H.attr "aria-label" "Member, Billing, tillatt, ulagret endring, endring avvist" ]
+                        , byIdHas memberRefusedId [ Selector.text "Denne endringen ble ikke tillatt" ]
+                        ]
         ]
 
 
