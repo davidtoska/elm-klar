@@ -85,8 +85,8 @@ Starting from nothing: copy the one compiling `Main.elm` in [website/STARTER.md]
   For hand-wired forms, use `Klar.Form.Layout` and `Klar.Form.Submission` directly.
 - Give every overlay to one `AppShell.overlays` or `Overlay.host`, even while closed
   (`Drawer.view`, `Modal.view` return `Overlay.Overlay msg`: `import Klar.Overlay as Overlay`).
-  An opener needs an id (`Button.id`) passed to `open` so focus can return.
-  Use `setInitialFocus` for a field inside a dialog, drawer or popover.
+  An opener needs an id (`Button.id`; from a `Table.rowActions` item `Table.rowActionsId`) passed
+  to `open` so focus can return. Use `setInitialFocus` for a field inside a dialog, drawer or popover.
 - Do not implement popup positioning, click-away layers, focus traps, scrolling,
   date arithmetic or keyboard infrastructure. Find the corresponding Klar module.
   Explicit page focus uses `Klar.focus id NoOp`.

@@ -185,6 +185,14 @@ description and is written under the grid (the first 20, then how many more), an
 the polite region when the person has just changed that cell (after a whole role or permission:
 how many changes were not made). Clear it when the person changes the cell again. A role that can never change is `locked` instead.
 
+**A refused save.** `refused` is also the per-cell hook when a save of several unsaved
+changes comes back refused. Keep the unsaved values (the cells keep their dot, so Save can
+be tried again) and add `refused` with the server's reason to each cell it names, or to every
+unsaved cell of a role it refused as a whole (`unsavedChanges` gives them, in the order you
+sent them). Such a cell is read as "..., unsaved change, change refused" and described by the
+reason, which is also written under the grid. The polite region speaks only after the
+person's own change, so say that the save failed where the Save button is (an `Alert`).
+
 **Accessibility.** The grid is a `grid` with sticky headers. A cell is read as "Supervisor,
 Cancel orders, granted", with ", inherited from Dispatcher", ", overrides inherited denied
 from Dispatcher", ", locked" (read-only), ", unsaved change" and ", change refused" (described
@@ -528,7 +536,32 @@ under the grid. The cell can still be changed: clear the reason when the person 
 a change that goes through would still be announced as refused. A blank reason says "This
 change was not allowed". Not refused by default.
 
-    -- update: a new change clears the refusals of its cells; a refused save sets them
+When a save of unsaved changes is refused, keep their values instead of reverting them: the
+cell then stays an unsaved change and is refused as well ("Owner, Billing, granted, unsaved
+change, change refused", described by the reason), so it can be saved again or changed back.
+
+    -- update: a refused save marks the unsaved cells of the roles the server names
+    -- (problem: its message and those roles) and keeps their unsaved values
+    GrantsSaved (Err problem) ->
+        ( { model
+            | refusals =
+                PermissionMatrix.unsavedChanges (cellOf model.savedGrants)
+                    (toMatrix (Remote.withDefault model.savedGrants model.grants))
+                    |> List.filter (\c -> List.member (PermissionMatrix.changedRole c) problem.roles)
+                    |> List.foldl
+                        (\c ->
+                            Dict.insert
+                                ( Role.toString (PermissionMatrix.changedRole c)
+                                , Permission.toString (PermissionMatrix.changedPermission c)
+                                )
+                                problem.message
+                        )
+                        model.refusals
+          }
+        , Cmd.none
+        )
+
+    -- a new change clears the refusals of its cells
     CellsChanged changes ->
         ( { model
             | grants = Remote.map (applyChanges changes) model.grants

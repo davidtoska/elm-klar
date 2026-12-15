@@ -55,6 +55,7 @@ type alias Texts =
     , noneSelected : String
     , cancel : String
     , allOnPage : Int -> String
+    , selectionLimit : Int -> String
     , selectAllMatching : Int -> String
     , selectAllMatchingUncounted : String
     , allMatching : Int -> String
@@ -212,6 +213,13 @@ texts loc =
             , noneSelected = "Ingen rader valgt"
             , cancel = "Avbryt"
             , allOnPage = \count -> "Alle " ++ n count ++ " på denne siden er valgt."
+            , selectionLimit =
+                \count ->
+                    if count == 1 then
+                        "Du kan velge høyst 1 rad."
+
+                    else
+                        "Du kan velge høyst " ++ n count ++ " rader."
             , selectAllMatching = \count -> "Velg alle " ++ n count ++ " treff"
             , selectAllMatchingUncounted = "Velg alle treff"
             , allMatching = \count -> "Alle " ++ n count ++ " treff er valgt."
@@ -395,6 +403,13 @@ texts loc =
             , noneSelected = "No rows selected"
             , cancel = "Cancel"
             , allOnPage = \count -> "All " ++ n count ++ " on this page are selected."
+            , selectionLimit =
+                \count ->
+                    if count == 1 then
+                        "At most 1 row can be selected."
+
+                    else
+                        "At most " ++ n count ++ " rows can be selected."
             , selectAllMatching = \count -> "Select all " ++ n count ++ " matching"
             , selectAllMatchingUncounted = "Select all matching"
             , allMatching = \count -> "All " ++ n count ++ " matching rows are selected."

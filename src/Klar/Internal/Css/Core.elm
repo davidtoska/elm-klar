@@ -1289,6 +1289,12 @@ css =
 .klar-menu__item--danger { color: var(--klar-danger); }
 .klar-menu__item--danger.klar-menu__item--highlighted { background: var(--klar-danger-subtle); }
 .klar-menu__item--disabled { color: var(--klar-text-disabled); cursor: not-allowed; }
+/* A link item (Menu.link, an <a> that takes focus while the keyboard highlights it)
+   looks like any other item: the highlight shows where the keyboard is, not a focus
+   ring or an underline. Forced colors keep their outline (Base, !important). */
+.klar-menu__item:focus-visible { outline: none; }
+.klar-menu__item:any-link,
+.klar-menu__item:hover { text-decoration: none; }
 
 .klar-menu__icon { width: 16px; display: flex; flex: none; color: var(--klar-text-secondary); }
 .klar-menu__item[aria-checked="true"] .klar-menu__icon { color: var(--klar-primary); }
@@ -1298,6 +1304,7 @@ css =
 .klar-menu__hint { margin-inline-start: var(--klar-space-4); font-size: var(--klar-text-sm); color: var(--klar-text-muted); }
 .klar-menu__keys { display: inline-flex; }
 .klar-menu__chevron { display: flex; flex: none; margin-inline-start: var(--klar-space-2); color: var(--klar-text-secondary); }
+.klar-menu__external { display: flex; flex: none; margin-inline-start: var(--klar-space-2); color: var(--klar-text-secondary); }
 
 .klar-menu__sub { position: relative; }
 

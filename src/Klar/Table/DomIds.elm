@@ -44,6 +44,16 @@ rowDomId tableId index =
     tableId ++ "-row-" ++ String.fromInt index
 
 
+{-| The id of a row's `rowActions` menu (its button is this with `-trigger`), from
+the row's key, not its place, so that `Table.rowActionsId` names the button of the
+same row after a sort or a refresh. The key is percent-encoded with `-` written as
+`%2D`, so no key's ids can meet another key's (`a` with `-trigger` and `a-trigger`).
+-}
+rowMenuDomId : String -> String -> String
+rowMenuDomId tableId key =
+    tableId ++ "-rowmenu-" ++ String.replace "-" "%2D" (Internal.percentEncode key)
+
+
 detailDomId : String -> Int -> String
 detailDomId tableId index =
     tableId ++ "-detail-" ++ String.fromInt index

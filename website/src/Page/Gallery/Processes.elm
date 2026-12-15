@@ -28,7 +28,7 @@ import Time
 
 
 type alias Model =
-    { definition : Workflow.Definition String, selected : Maybe String, run : Maybe (Engine.Run String), machine : Machine.Machine String, runData : RunData }
+    { definition : Workflow.Definition String, selected : Maybe String, run : Maybe (Engine.Run String), status : String, runData : RunData }
 
 
 type RunData
@@ -45,14 +45,14 @@ type Msg
     | Start
     | Complete
     | Choose String
-    | Event String
+    | Event Samples.LifecycleEvent
     | Data RunData
     | Retry
 
 
 init : ( Model, Cmd Msg )
 init =
-    ( { definition = Samples.membership, selected = Nothing, run = localRun Samples.membership, machine = Samples.lifecycle, runData = Ready }, Cmd.none )
+    ( { definition = Samples.membership, selected = Nothing, run = localRun Samples.membership, status = "ready", runData = Ready }, Cmd.none )
 
 
 update : Msg -> Model -> ( Model, Cmd Msg )
@@ -80,7 +80,7 @@ update msg model =
             { model | runData = Ready }
 
         Event event ->
-            { model | machine = Machine.transition event model.machine |> Maybe.withDefault model.machine }
+            { model | status = Machine.transition event (Samples.lifecycle Klar.Locale.default model.status) |> Maybe.map .current |> Maybe.withDefault model.status }
     , Cmd.none
     )
 
@@ -133,7 +133,7 @@ view config _ locale model =
             [ "StateMachine" ]
             "State machine"
             "Only valid events advance the state."
-            [ Machine.view (Options.klarStateMachine config [ Machine.settings (Settings.withLocale locale Settings.default), Machine.onTransition Event ]) model.machine ]
+            [ Machine.view (Options.klarStateMachine config [ Machine.settings (Settings.withLocale locale Settings.default), Machine.onTransition Event ]) (Samples.lifecycle locale model.status) ]
         ]
 
 

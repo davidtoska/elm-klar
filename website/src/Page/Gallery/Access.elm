@@ -211,6 +211,36 @@ initialDecisions =
 
 theMatrix : Decisions -> PermissionMatrix.Matrix Role Permission
 theMatrix decisions =
+    matrixOf (cellOf decisions)
+
+
+{-| The editable demo: its cells, with the reason a refused save gave for each cell it named.
+-}
+refusedMatrix : Dict ( String, String ) String -> Decisions -> PermissionMatrix.Matrix Role Permission
+refusedMatrix refusals decisions =
+    matrixOf
+        (\role permission ->
+            case Dict.get ( roleKey role, permissionKey permission ) refusals of
+                Just reason ->
+                    cellOf decisions role permission |> PermissionMatrix.refused reason
+
+                Nothing ->
+                    cellOf decisions role permission
+        )
+
+
+{-| The demo's pretend server refuses a save that changes Manage users: it names those cells.
+-}
+refusedBySave : List (PermissionMatrix.Change Role Permission) -> Dict ( String, String ) String
+refusedBySave changes =
+    changes
+        |> List.filter (\c -> PermissionMatrix.changedPermission c == ManageUsers)
+        |> List.map (\c -> ( ( roleKey (PermissionMatrix.changedRole c), permissionKey ManageUsers ), "Only an administrator can change who manages users" ))
+        |> Dict.fromList
+
+
+matrixOf : (Role -> Permission -> PermissionMatrix.Cell) -> PermissionMatrix.Matrix Role Permission
+matrixOf cellAt =
     PermissionMatrix.matrix
         { roles =
             [ PermissionMatrix.role Picker "Picker"
@@ -230,7 +260,7 @@ theMatrix decisions =
             , PermissionMatrix.permission ManageUsers "Manage users"
             ]
         , permissionKey = permissionKey
-        , cell = cellOf decisions
+        , cell = cellAt
         }
 
 
@@ -474,6 +504,9 @@ type alias Model =
     { matrix : PermissionMatrix.State
     , decisions : Decisions
     , saved : Decisions
+
+    -- the cells the last refused save named, with its reason
+    , refusals : Dict ( String, String ) String
     , outcome : Maybe String
     , readOnly : PermissionMatrix.State
     , loading : PermissionMatrix.State
@@ -527,6 +560,7 @@ init =
     ( { matrix = PermissionMatrix.init "access-matrix"
       , decisions = initialDecisions
       , saved = initialDecisions
+      , refusals = Dict.empty
       , outcome = Nothing
       , readOnly = PermissionMatrix.init "access-read-only"
       , loading = PermissionMatrix.init "access-loading"
@@ -565,6 +599,13 @@ update msg model =
         CellsChanged changes ->
             ( { model
                 | decisions = List.foldl applyChange model.decisions changes
+
+                -- a new change clears the refusal of its cell
+                , refusals =
+                    List.foldl
+                        (\c -> Dict.remove ( roleKey (PermissionMatrix.changedRole c), permissionKey (PermissionMatrix.changedPermission c) ))
+                        model.refusals
+                        changes
                 , outcome = Nothing
               }
             , Cmd.none
@@ -575,16 +616,25 @@ update msg model =
                 -- what a save request sends: the cells counted above the grid
                 changes =
                     PermissionMatrix.unsavedChanges (cellOf model.saved) (theMatrix model.decisions)
+
+                refusals =
+                    refusedBySave changes
             in
-            ( { model
-                | saved = model.decisions
-                , outcome = Just ("Saved " ++ String.fromInt (List.length changes) ++ " changes (nothing leaves this demo).")
-              }
-            , Cmd.none
-            )
+            if Dict.isEmpty refusals then
+                ( { model
+                    | saved = model.decisions
+                    , refusals = Dict.empty
+                    , outcome = Just ("Saved " ++ String.fromInt (List.length changes) ++ " changes (nothing leaves this demo).")
+                  }
+                , Cmd.none
+                )
+
+            else
+                -- a refused save: the unsaved values stay, and the cells it named are marked
+                ( { model | refusals = refusals, outcome = Just "Not saved: the marked cells were refused." }, Cmd.none )
 
         Discard ->
-            ( { model | decisions = model.saved, outcome = Just "Changes discarded." }, Cmd.none )
+            ( { model | decisions = model.saved, refusals = Dict.empty, outcome = Just "Changes discarded." }, Cmd.none )
 
         ReadOnlyMsg inner ->
             let
@@ -786,7 +836,7 @@ matrixSection playground settings locale model =
             [ "PermissionMatrix" ]
             { title = "Roles that inherit, with Save and Discard"
             , description =
-                Just "A dispatcher has what a picker has, and a supervisor what a dispatcher has, unless a cell says otherwise (dashed boxes with the source). Toggling an inherited cell overrides it (a small mark in its corner); toggling it back to what the parent says, the mark that appears under the pointer, or Delete or Backspace lets it inherit again, and the application only stores or removes what the change says. The administrator column is locked, with the reason under the grid. Cells that differ from the last save have a dot; the count and your buttons are above. Arrow keys, Home, End, Ctrl+Home, Ctrl+End, Page Up and Page Down move; Space or Enter toggles; the checkbox of a role or a permission grants or denies the whole line; Enter on a group row folds it."
+                Just "A dispatcher has what a picker has, and a supervisor what a dispatcher has, unless a cell says otherwise (dashed boxes with the source). Toggling an inherited cell overrides it (a small mark in its corner); toggling it back to what the parent says, the mark that appears under the pointer, or Delete or Backspace lets it inherit again, and the application only stores or removes what the change says. The administrator column is locked, with the reason under the grid. Cells that differ from the last save have a dot; the count and your buttons are above. A save that changes Manage users is refused, as a server would: the unsaved values stay, and each cell it named gets a warning mark and the reason (PermissionMatrix.refused), which is the cell's description and is written under the grid until the cell is changed again. Arrow keys, Home, End, Ctrl+Home, Ctrl+End, Page Up and Page Down move; Space or Enter toggles; the checkbox of a role or a permission grants or denies the whole line; Enter on a group row folds it."
             , code = Just matrixCode
             }
             (Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 2) ]))
@@ -809,7 +859,7 @@ matrixSection playground settings locale model =
                         )
                     )
                     model.matrix
-                    (theMatrix model.decisions)
+                    (refusedMatrix model.refusals model.decisions)
                 , Text.caption (Maybe.withDefault "Toggle some cells, then save or discard." model.outcome)
                 ]
             )
@@ -1118,6 +1168,12 @@ cellOf decisions role permission =
 
 CellsChanged changes ->      -- one click or key, a list of one; a header checkbox, many
     ( { model | decisions = List.foldl store model.decisions changes }, Cmd.none )
+    -- (and remove the refusals of the changed cells)
+
+Saved (Err problem) ->       -- a refused save: keep the unsaved values, mark the cells it names
+    ( { model | refusals = reasonsByCell problem }, Cmd.none )
+
+-- in cellOf: cell |> PermissionMatrix.refused reason   for a cell in model.refusals
 
 store change decisions =
     case PermissionMatrix.newAccess change of

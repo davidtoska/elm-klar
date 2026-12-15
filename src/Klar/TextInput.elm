@@ -382,7 +382,25 @@ disabled value_ =
 
 
 {-| While `True` the user can focus the field and select its text, but not
-change it. Default `False`.
+change it. Unlike `disabled` it is not dimmed (only a quiet ground), and Tab
+still reaches it, so a screen reader reads the value and says "read only". The
+clear button is hidden. Default `False`.
+
+Give the reason it cannot be changed with `hint`: it is shown under the field and
+read with it (`aria-describedby`). There is no separate "locked" attribute.
+
+    TextInput.view
+        [ TextInput.id "warehouse-code"
+        , TextInput.label "Code"
+        , TextInput.value warehouse.code
+        , TextInput.readOnly True
+        , TextInput.hint "Orders refer to this code, so it cannot be changed."
+        ]
+
+In a `Klar.Form`, put both in the control's attributes
+(`Form.textInput v fields.code [ TextInput.readOnly True, TextInput.hint reason ]`);
+a hint declared with `Spec.hint` wins over yours, so leave it undeclared there.
+
 -}
 readOnly : Bool -> Attribute msg
 readOnly value_ =

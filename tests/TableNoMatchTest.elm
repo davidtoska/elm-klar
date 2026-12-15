@@ -1,8 +1,9 @@
 module TableNoMatchTest exposing (suite)
 
 {-| `Table.noMatchState` words the state for a search or filter that hides every
-row; `Table.emptyState` words the state for no rows at all. Each changes only its
-own state, and the "Clear search and filters" button always stays.
+row; `Table.emptyState` words the state for no rows with nothing filtered. Each
+changes only its own state, in client and server mode, and the "Clear search and
+filters" button always stays.
 -}
 
 import Expect
@@ -80,7 +81,45 @@ suite =
         , test "emptyState does not word the no-match state" <|
             \_ ->
                 shown Orders.curated [ Table.emptyState [ EmptyState.title "No orders yet" ] ] searched
-                    |> Query.hasNot [ Selector.text "No orders yet" ]
+                    |> Expect.all
+                        [ Query.hasNot [ Selector.text "No orders yet" ]
+                        , Query.has [ Selector.text "No matches", Selector.text "Clear search and filters" ]
+                        ]
+        , test "in server mode a search with no rows draws No matches, not emptyState" <|
+            \_ ->
+                draw []
+                    [ Table.server { total = Just 0 }
+                    , Table.emptyState [ EmptyState.title "No issues" ]
+                    ]
+                    searched
+                    |> Query.fromHtml
+                    |> Query.find [ Selector.class "klar-table__state" ]
+                    |> Expect.all
+                        [ Query.has [ Selector.text "No matches", Selector.text "Clear search and filters" ]
+                        , Query.hasNot [ Selector.text "No issues" ]
+                        ]
+        , test "in server mode noMatchState words it" <|
+            \_ ->
+                draw []
+                    [ Table.server { total = Just 0 }
+                    , Table.emptyState [ EmptyState.title "No issues" ]
+                    , Table.noMatchState worded
+                    ]
+                    searched
+                    |> Query.fromHtml
+                    |> Query.find [ Selector.class "klar-table__state" ]
+                    |> Query.has [ Selector.text "No orders match" ]
+        , test "in server mode emptyState is drawn when nothing is filtered" <|
+            \_ ->
+                draw []
+                    [ Table.server { total = Just 0 }
+                    , Table.emptyState [ EmptyState.title "No issues" ]
+                    , Table.noMatchState worded
+                    ]
+                    (Table.init "orders")
+                    |> Query.fromHtml
+                    |> Query.find [ Selector.class "klar-table__state" ]
+                    |> Query.has [ Selector.text "No issues" ]
         , test "noMatchState does not word the state for no rows at all" <|
             \_ ->
                 shown []

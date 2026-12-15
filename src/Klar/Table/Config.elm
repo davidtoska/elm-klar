@@ -37,6 +37,7 @@ configure attributes =
         , externalFilters = 0
         , onResetFilters = Nothing
         , selectable = False
+        , maxSelection = Nothing
         , bulkActions = []
         , rowActions = Nothing
         , onRowClick = Nothing
@@ -223,6 +224,11 @@ onResetFilters msg =
 selectable : Attribute id row msg
 selectable =
     Attribute (\config -> { config | selectable = True })
+
+
+maxSelection : Int -> Attribute id row msg
+maxSelection most =
+    Attribute (\config -> { config | selectable = True, maxSelection = Just (max 1 most) })
 
 
 bulkActions : List (Html msg) -> Attribute id row msg

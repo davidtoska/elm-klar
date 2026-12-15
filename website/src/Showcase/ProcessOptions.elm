@@ -45,7 +45,7 @@ klarWorkflowRun config original =
             ]
 
 
-klarStateMachine : Config -> List (KlarStateMachine.Attribute msg) -> List (KlarStateMachine.Attribute msg)
+klarStateMachine : Config -> List (KlarStateMachine.Attribute event msg) -> List (KlarStateMachine.Attribute event msg)
 klarStateMachine config original =
     original
         ++ List.filterMap identity

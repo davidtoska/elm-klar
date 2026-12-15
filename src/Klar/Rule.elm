@@ -10,7 +10,7 @@ module Klar.Rule exposing
     , addCondition, addGroup, remove, duplicate, move, setCombinator, toggleNegated, setField, setOperator, setValue, addValue, removeValue
     , setConditionOn
     , idOf, nextId, depth, conditionCount, isEmpty
-    , settled, valuesOf, encode, decoder
+    , settled, valuesOf, conditionsOn, encode, decoder
     )
 
 {-| Rules as plain data: a tree of conditions and groups that you can edit,
@@ -202,9 +202,10 @@ of the forgiveness of `matches`. What the server must do with it:
   - A group with no children matches every row.
 
 A server that takes one parameter per field (`?status=open,pending`) instead of the
-rule reads its values with `valuesOf`.
+rule reads its values with `valuesOf`; one that takes parameters per field and operator
+(`?status_ne=closed&due_empty=1`) reads the conditions on a field with `conditionsOn`.
 
-@docs settled, valuesOf, encode, decoder
+@docs settled, valuesOf, conditionsOn, encode, decoder
 
 -}
 
@@ -2245,6 +2246,83 @@ valuesOf fields field rule =
 
         _ ->
             Nothing
+
+
+{-| The conditions on one field that every matching row satisfies, with any operator,
+as the `settled` rule has them: for a server that takes parameters per field and
+operator (`?status_ne=closed&due_empty=1&total_gte=100`) instead of the whole rule. Give
+it the fields (as to `matches`) and the id of the field.
+
+    Rule.conditionsOn fields "status"
+        (Rule.allOf [ Rule.when "status" IsNoneOf [ "closed" ], Rule.when "due" IsEmpty [] ])
+    -- [ { id = 1, field = "status", operator = IsNoneOf, values = [ "closed" ] } ]
+
+    -- one parameter per condition: the operator's key, then its operands
+    statusParams : List (Rule.Field row) -> Rule -> List ( String, String )
+    statusParams fields rule =
+        Rule.conditionsOn fields "status" rule
+            |> List.map
+                (\condition ->
+                    case condition.operator of
+                        IsNot ->
+                            ( "status_ne", String.join "," condition.values )
+
+                        IsNoneOf ->
+                            ( "status_ne", String.join "," condition.values )
+
+                        IsEmpty ->
+                            ( "status_empty", "1" )
+
+                        IsNotEmpty ->
+                            ( "status_empty", "0" )
+
+                        _ ->
+                            ( "status", String.join "," condition.values )
+                )
+
+The conditions are those of `settled fields rule` (complete, on a known field, with an
+operator of the field, operands in one form: `IsEmpty` with none, `Between` low first),
+in the order of the rule, ids of the settled rule. A condition counts when every group
+above it is "all of" and not negated (a group with one part counts as that part); a
+condition inside an "any of" group of several parts, or under a negated group, is left
+out, since a row can match without it. So a server that filters with these alone gets
+every row the rule matches, and more when the rule says something else: keep such a
+list to "all of" (the filter bar's own rule is one), or send the whole rule,
+`encode (settled fields rule)`. For a choice field limited to values across "any of",
+`valuesOf` reads that too.
+
+-}
+conditionsOn : List (Field row) -> String -> Rule -> List Condition
+conditionsOn fields field rule =
+    requiredOn field (settled fields rule)
+
+
+{-| The conditions on `field` that a row must satisfy for the (settled) node to match.
+-}
+requiredOn : String -> Rule -> List Condition
+requiredOn field node =
+    case node of
+        ConditionRule condition ->
+            if condition.field == field then
+                [ condition ]
+
+            else
+                []
+
+        GroupRule group ->
+            if group.negated then
+                []
+
+            else
+                case ( group.combinator, group.children ) of
+                    ( _, [ only ] ) ->
+                        requiredOn field only
+
+                    ( All, children ) ->
+                        List.concatMap (requiredOn field) children
+
+                    ( Any, _ ) ->
+                        []
 
 
 {-| What one node says of one field: nothing (`Ignored`, a node that `matches`

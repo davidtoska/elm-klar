@@ -12,7 +12,7 @@ import Klar.Internal as Internal
 import Klar.Internal.Event as Event
 import Klar.Table.DomIds exposing (bulkDomId)
 import Klar.Table.Export exposing (viewExportMenu)
-import Klar.Table.Selection exposing (everyRowCanBeSelected, isBlockTable, isPicked, selectableCount, selectableKeys, selectionText)
+import Klar.Table.Selection exposing (atLimit, everyRowCanBeSelected, isBlockTable, isPicked, selectableCount, selectableKeys, selectionText)
 import Klar.Table.Types exposing (Ctx, Msg(..), Picked(..), Popup(..))
 import Set exposing (Set)
 
@@ -101,6 +101,27 @@ viewBulkBar ctx =
                 )
 
         prompt =
+            case ctx.config.maxSelection of
+                Just most ->
+                    -- no "Select all N matching" with a limit; at the limit the bar
+                    -- says why the other boxes cannot be ticked
+                    (if atLimit ctx then
+                        [ note (t.selectionLimit most) ]
+
+                     else
+                        []
+                    )
+                        ++ (if hiddenCount > 0 then
+                                [ hiddenNote ]
+
+                            else
+                                []
+                           )
+
+                Nothing ->
+                    unlimitedPrompt
+
+        unlimitedPrompt =
             if allMatchingSelected && selectableTotal > List.length ctx.pageKeys then
                 note
                     (if matchingCounted then

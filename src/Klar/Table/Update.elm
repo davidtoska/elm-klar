@@ -68,6 +68,39 @@ update msg (State model) =
         ( State next, cmd )
 
 
+{-| A refusal against the selection the model has now, counted on from the last.
+-}
+refusedNow : Model -> Maybe { against : Picked, round : Int }
+refusedNow model =
+    Just
+        { against = model.selection
+        , round =
+            case model.refusal of
+                Just last ->
+                    last.round + 1
+
+                Nothing ->
+                    0
+        }
+
+
+{-| The number of picked rows; after "select all matching" more than any limit.
+-}
+pickedCount : Picked -> Int
+pickedCount picked =
+    case picked of
+        Picked keys ->
+            Set.size keys
+
+        AllPicked _ ->
+            maxInt
+
+
+maxInt : Int
+maxInt =
+    2147483647
+
+
 {-| Scrolls the scroll area to this offset, and then focuses the row. In that order:
 focus in a row that is out of view makes the browser scroll, and the window of
 drawn rows then moves a second time while the row has the focus. The row is drawn
@@ -99,6 +132,34 @@ step msg model =
 
         SortsPruned sortable inner ->
             step inner { model | sort = List.filter (\( colId, _ ) -> List.member colId sortable) model.sort }
+
+        SelectionLimited most inner ->
+            -- One check for every way to select (a checkbox, Space, Shift ranges,
+            -- Ctrl+A, the header checkbox): a change that adds rows past the limit
+            -- is refused as a whole, and the rest of the message (focus, the row
+            -- that has the tab stop) still happens.
+            let
+                ( next, cmd ) =
+                    step inner model
+
+                refused =
+                    case next.selection of
+                        Picked keys ->
+                            Set.size keys > most && Set.size keys > pickedCount model.selection
+
+                        AllPicked _ ->
+                            next.selection /= model.selection
+            in
+            ( if refused then
+                { next | selection = model.selection, anchor = model.anchor, refusal = refusedNow model }
+
+              else
+                next
+            , Cmd.map (SelectionLimited most) cmd
+            )
+
+        SelectionRefused ->
+            ( { model | refusal = refusedNow model }, Cmd.none )
 
         SortClicked colId multi ->
             ( { model | sort = nextSort multi colId model.sort, page = 1, activeRow = 0, scroll = 0, settled = 0 }, Cmd.none )

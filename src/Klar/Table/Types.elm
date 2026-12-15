@@ -126,6 +126,14 @@ type alias Model =
 
     -- the row the user last selected or deselected by itself: where a Shift range starts
     , anchor : Maybe String
+
+    -- `maxSelection` refused a tick (a click, Space, a range or "select all"):
+    -- the selection it was refused against, and a count of refusals. The live
+    -- region says why only while the selection is still that one, so the sentence
+    -- cannot outlive it whatever changes the selection (a tick, `clearSelection`,
+    -- `setSelectedIds`); the count alternates a no-break space so that a second
+    -- refusal is announced again.
+    , refusal : Maybe { against : Picked, round : Int }
     }
 
 
@@ -206,6 +214,11 @@ type Msg
       -- any message of a view whose state sorts by a column that does not sort: keep
       -- only the sorts on these (the sortable column ids), then the message itself
     | SortsPruned (List String) Msg
+      -- any message of a view with `maxSelection`: the message itself, unless it
+      -- would make the selection grow past this many rows (then it is refused)
+    | SelectionLimited Int Msg
+      -- a click on a box that `maxSelection` made read only: say why nothing changed
+    | SelectionRefused
     | SortClicked String Bool
     | PageChanged Int
     | PageSizeChanged Int
@@ -418,6 +431,9 @@ type alias Config row msg =
     , externalFilters : Int
     , onResetFilters : Maybe msg
     , selectable : Bool
+
+    -- `maxSelection`: the most rows the selection may hold (`Nothing`: no limit)
+    , maxSelection : Maybe Int
     , bulkActions : List (Html msg)
     , rowActions : Maybe (row -> List (Menu.Item msg))
     , onRowClick : Maybe (row -> msg)

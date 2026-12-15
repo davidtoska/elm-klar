@@ -63,6 +63,7 @@ init tableId =
         , edgeLoop = Nothing
         , edgeIdle = 0
         , anchor = Nothing
+        , refusal = Nothing
         }
 
 

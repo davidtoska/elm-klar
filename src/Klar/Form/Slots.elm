@@ -96,6 +96,9 @@ newSlot def =
         RMasked _ ->
             SMasked (MaskedInput.init def.key (Maybe.withDefault MaskedInput.phone def.limits.mask))
 
+        RMaskedText _ ->
+            SMasked (MaskedInput.init def.key (Maybe.withDefault MaskedInput.phone def.limits.mask))
+
         RQuantity _ _ ->
             SQuantity { state = Quantity.init def.key, locale = Nothing }
 
@@ -291,7 +294,8 @@ rawOf slot =
                 RMasked (MaskedInput.value state)
 
             else
-                RUnreadable
+                -- the text itself, so a revert puts it back and another such text is a change
+                RMaskedText (MaskedInput.text state)
 
         SQuantity held ->
             -- read in the language it was typed in; text the form wrote is `String.fromFloat`'s
@@ -562,6 +566,10 @@ putRaw raw slot =
         ( RMasked value, SMasked state ) ->
             SMasked (MaskedInput.setValue value state)
 
+        ( RMaskedText text, SMasked state ) ->
+            -- `setValue` keeps text that is no identifier, with its problem (rule 7)
+            SMasked (MaskedInput.setValue (Just text) state)
+
         ( RQuantity amount key, SQuantity held ) ->
             SQuantity
                 { state = held.state |> Quantity.setText (Maybe.map writtenAmount amount |> Maybe.withDefault "") |> Quantity.setUnitKey key
@@ -818,6 +826,9 @@ isBlank raw =
 
         RMasked value ->
             value == Nothing
+
+        RMaskedText _ ->
+            False
 
         RQuantity amount _ ->
             amount == Nothing

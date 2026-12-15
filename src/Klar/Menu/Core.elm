@@ -31,6 +31,10 @@ type MenuState
         -- the number of the last pointer move; a move that waits (see `Pointed`)
         -- is carried out only if no other move or key came after it
         , pointerAt : Int
+
+        -- a key may have moved focus onto a row (a link item) and not back to the
+        -- menu since: a pointer move then gives focus back to the menu
+        , linkFocus : Bool
         }
 
 
@@ -60,6 +64,8 @@ type MenuMsg
     | Jump Int (List Int)
     | Type String (List ( Int, String ))
     | TypedTimeout Int
+      -- the menu got focus with a link highlighted: the link takes it (the id)
+    | FocusItem String
     | Noop
 
 

@@ -1948,7 +1948,11 @@ clientCode =
     model.table
 
 -- update: DeleteSelected -> remove (Table.selectedIds orderRows model.table),
--- then Table.clearSelection, and Cmd.map TableMsg (Table.focus model.table)"""
+-- then Table.clearSelection, and Cmd.map TableMsg (Table.focus model.table)
+
+-- a row action that opens a dialog names the row's menu button as the opener,
+-- so focus goes back to it when the dialog closes:
+-- CancelOrder order -> Modal.open (Table.rowActionsId orderRows order.id model.table) model.cancelDialog"""
 
 
 
@@ -2356,7 +2360,7 @@ simpleSection playground locale simple =
         , Doc.configuredExample playground
             [ "Table" ]
             { title = "Selection without a toolbar"
-            , description = Just "A table with only checkboxes. The band above the table is always there and says “No rows selected”, so the rows do not jump down under the pointer when the first row is selected; then it is replaced by the bar with the bulk actions."
+            , description = Just "A table with only checkboxes. The band above the table is always there and says “No rows selected”, so the rows do not jump down under the pointer when the first row is selected; then it is replaced by the bar with the bulk actions. At most three owners can be picked (Table.maxSelection 3): at the limit the other boxes are read only, the bar says why, and a refused click, Space or select-all is announced."
             , code = Just pickingCode
             }
             (Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 3) ]))
@@ -2369,6 +2373,7 @@ simpleSection playground locale simple =
                             , Config.keep playground "Table" "ariaLabel" (Table.ariaLabel "Owners with selection")
                             , Config.keep playground "Table" "settings" (Table.settings (Settings.withLocale locale Settings.default))
                             , Config.keep playground "Table" "unpaged" Table.unpaged
+                            , Config.keep playground "Table" "maxSelection" (Table.maxSelection 3)
                             , Config.keep playground "Table" "bulkActions" (Table.bulkActions [ Options.buttonView playground (Options.klarButton playground (List.concat [ Config.keep playground "Button" "small" Button.small, Config.keep playground "Button" "icon" (Button.icon Icon.send), Config.keep playground "Button" "onClick" (Button.onClick PickingNotified) ])) "Send summary" ])
                             ]
                         )
@@ -2403,6 +2408,7 @@ pickingCode =
     , Table.remote model.owners
     , Table.rowId Ids.string .name
     , Table.unpaged
+    , Table.maxSelection 3 -- a fourth tick is refused, and the table says why
     , Table.bulkActions [ Button.view [ Button.small, Button.onClick SendSummary ] "Send summary" ]
     ]
     model.table

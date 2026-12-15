@@ -446,13 +446,14 @@
         "item"
       ],
       "related": [
-        "Klar.AppShell",
+        "Klar.Link",
         "Klar.ContextMenu",
+        "Klar.AppShell",
+        "Klar.Menubar",
         "Klar.Modal",
         "Klar.Overlay",
         "Klar.Popover",
-        "Klar.Shortcut",
-        "Klar.SideNav"
+        "Klar.Shortcut"
       ],
       "keywords": [
         "menu",

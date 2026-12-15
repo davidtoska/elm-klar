@@ -217,6 +217,11 @@ gallery first used. If you built against a source checkout, change these before 
   new row of a group (`Form.addRow`, `Spec.atLeast`, `Form.fillRows`); it is part of the
   clean baseline, so a new form is not dirty. Recipe 13 shows a server-searched select in
   the rows of a group, with hits kept by search text.
+- `Spec.serverRowsFromOne` reads a server's row paths counted from 1 (`contacts.1.phone`
+  is the first row). A `Spec.masked` value loaded from the server that fails its mask is
+  kept as the server wrote it: it blocks the save until corrected, and `Form.revert` puts
+  it back. Recipe 23 shows an account number or an IBAN as two masked fields; recipe 13's
+  rows search a failed text again only on its Try again.
 - `Select.optionValue` and `Select.optionLabel` read an option back (also the options of
   MultiSelect, Autocomplete and Transfer). RuleBuilder's field, operator and value
   controls are named with the condition's place in its group ("Field, condition 2";
@@ -224,6 +229,16 @@ gallery first used. If you built against a source checkout, change these before 
   and accessible names for browser tests, and how a test should scope its lookup.
 - Remote and RemoteView: data kept across loading, failure and refresh, with every
   state shown in the gallery.
+- `Menu.link` is a menu entry that is a real link (`<a role="menuitem" href>`), with the
+  icon, hint, shortcut, danger and disabled options of `Menu.item`. Enter or a click follows
+  it and closes the menu, Ctrl/Cmd or the middle button opens a new tab, and a link to
+  another site opens in a new tab as with `Klar.Link`. It works wherever menu items do
+  (`Table.rowActions`, `ContextMenu`, `Menubar`, `SplitButton`, `CommentThread.menu`).
+  Tab counts are named "Waiting list, 3". `readOnly` with the reason in `hint` shows why a
+  field is locked.
+- A chart's hidden data table lists every row, up to 1,000, in one table.
+  `SegmentedControl.settings` is taken like every other component's. `Date.posixFromIso`
+  is documented as the RFC 3339 reader (Go's `time.RFC3339` and `RFC3339Nano`).
 
 ### Accessibility
 

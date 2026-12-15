@@ -79,6 +79,7 @@ maxMoney : Money.Money -> Spec (Maybe Money.Money) o -> Spec (Maybe Money.Money)
 hint : String -> Spec c o -> Spec c o
 initial : c -> Spec c o -> Spec c o
 serverKey : String -> Spec c o -> Spec c o
+serverRowsFromOne : Spec (Form.Rows rowFields) o -> Spec (Form.Rows rowFields) o
 withMessage : (Locale.Locale -> String) -> Spec c o -> Spec c o
 
 -- Labels in each language
@@ -678,10 +679,42 @@ An identifier with a fixed shape and often a check digit (an organisation
 number, an IBAN, a bank account, a postal code, a phone number), drawn by
 `Form.maskedInput`. The value is the identifier without separators, as
 `MaskedInput.value` gives it (`"974760673"`); empty is `Nothing`; add `required`.
-An identifier that is incomplete or has a wrong check digit is the problem
-"Incomplete or invalid" until it is fixed (the field itself says what is wrong).
+An identifier that is incomplete or has a wrong check digit is a problem until
+it is fixed, with the field's own message ("The check digit is wrong", "Too
+short: 7 of 11 digits").
 
     Spec.masked MaskedInput.norwegianOrganisationNumber "Organisation number" |> Spec.required
+
+**A value loaded from the server is checked like a typed one.** An old record
+whose identifier fails the mask (a bank account written before the check digit
+was checked) is loaded with `Form.set` as it is: the field shows the server's
+identifier written in its groups, with nothing dropped or corrected (a character
+that does not belong stays as it is), never emptied, and it is a problem of the
+form. `Form.revert` puts that text back too. So
+`Form.submit` sends nothing until the user corrects it, or empties it when the
+field is not required; `Values` never carries an identifier the mask refuses,
+and the form never saves `Nothing` over it behind the user's back. The field
+follows its own timing, also for a loaded value: an error that more typing
+cannot fix (a wrong check digit, a character that does not belong, too many
+characters) shows at the field at once; a value that is only too short is quiet
+until the user leaves the field or presses Save, which shows it at the field and
+in the summary. To show every problem of a loaded record at once, reveal them
+after loading (the `Cmd`, a focus on the summary, can be dropped):
+
+    loaded : Customer -> Form.State ()
+    loaded customer =
+        Form.init form
+            |> Form.set f.bankAccount (Just customer.bankAccount)
+            |> Form.markClean
+            |> Form.reveal form
+            |> Tuple.first
+
+The mask is fixed in the declaration. A field whose shape depends on another
+answer (a Norwegian account number, or an IBAN for an account abroad) is two
+`masked` fields, each with `shownWhen` and `requiredWhen` on the answer; the
+application sends the value of the one that is shown. Each keeps what was
+written in it while the other is shown, so nothing typed is regrouped or dropped
+to fit another mask.
 
 ### `quantity`
 
@@ -1016,10 +1049,36 @@ key that only one field of the form's own level has (a key with dots, such as
 `address.city`, is tried whole first); then a path into a group of rows,
 `group.position.field`, with the server keys of the group and the field and the
 row counted from 0 (`lines.2.debit`; `lines.2.splits.0.amount` in a group inside
-a row). A field in a row is never reached by its bare key, so `debit` alone
-names no row's debit. Give a server key that is no other field's DOM id. The
+a row), or from 1 for a group declared with `serverRowsFromOne`. A field in a row is never reached by its bare key, so `debit` alone
+names no row's debit. A group of rows reached by a path needs a server key with no
+dots (`lines`, not `order.lines`). Give a server key that is no other field's DOM id. The
 position is the row's place now, so do not move or remove rows while a save is
 on its way (the form's own row buttons are disabled then).
+
+### `serverRowsFromOne`
+
+```elm
+serverRowsFromOne : Spec (Form.Rows rowFields) o -> Spec (Form.Rows rowFields) o
+```
+
+The server counts the rows of this group from 1 in its keys: `contacts.1.phone`
+is the phone of the first row, as the rows are now. Without it a position is
+counted from 0 (`contacts.0.phone`). Declare it once on the `rows` field, and
+`Form.rejected` and `Form.finish` read the server's keys as they come, with no
+mapping in the application. A position below the first (`contacts.0.phone` here)
+or past the last row names no field and stays in the summary as a problem of the
+whole form.
+
+It is for this group only. Declare it on every group the server numbers from 1,
+also on a group inside the rows of another: a group without it reads `x.1.f` as
+the second row, so a forgotten one puts the server's message on the wrong row
+instead of failing. It reads only the server's text keys; `Form.problemInRow`
+takes a position from 0 whatever this says.
+
+    Spec.rows { label = "Emergency contacts", item = "Contact" } contact
+        |> Spec.serverKey "contacts"
+        |> Spec.atMost 3
+        |> Spec.serverRowsFromOne
 
 ### `withMessage`
 

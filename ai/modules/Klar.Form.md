@@ -245,6 +245,7 @@ control:
 
     import Klar.Form.Layout as FormLayout
     import Klar.Form.Submission as Submission
+    import Klar.Settings as Settings
 
     -- THE DECLARATION
     type CountryId
@@ -283,7 +284,9 @@ control:
 
     -- THE MODEL AND THE UPDATE
     type alias Model =
-        { form : Form.State () }
+        { form : Form.State ()
+        , settings : Settings.Settings
+        }
 
     type Msg
         = FormMsg Form.Msg
@@ -292,7 +295,7 @@ control:
 
     init : Model
     init =
-        { form = Form.init form }
+        { form = Form.init form, settings = Settings.default }
 
     update : Msg -> Model -> ( Model, Cmd Msg )
     update msg model =
@@ -304,7 +307,7 @@ control:
             Save ->
                 let
                     attempt =
-                        Form.submit Locale.default form model.form
+                        Form.submit (Settings.locale model.settings) form model.form
                 in
                 ( { model | form = attempt.state }
                 , Cmd.batch
@@ -327,7 +330,7 @@ control:
     view model =
         let
             v =
-                Form.bind Locale.default FormMsg form model.form
+                Form.bind (Settings.locale model.settings) FormMsg form model.form
 
             saving =
                 Submission.status (Form.submission model.form) == FormLayout.Submitting
@@ -476,14 +479,19 @@ types, so nothing is parsed twice:
 | `conditions` | a [`Rule`](Klar.Rule.md) | `ruleBuilder` |
 | `rows` | a list of a sub-form's values | `rowFields`, `addRow`, `removeRow` |
 
-The attributes of `select`, `multiSelect`, `autocomplete`, `treeSelect`, `transfer`, `radio`
-and `segmented` are always keyed by `String` (`Select.Attribute String msg`), whatever your id
-type is: write helpers over those types.
+The options of `select`, `multiSelect`, `autocomplete`, `treeSelect`, `transfer`, `radio`
+and `segmented` keep your id type (`Select.Option CountryId`); only the type variable of
+their attributes is `String` (`Select.Attribute String msg`), whatever your id type is, so
+attributes such as `Select.serverSearch` and `Select.onRetry` fit every such field. Write
+helpers over `Select.Attribute String msg`.
 
 **Labels in each language.** A form is a constant, so it cannot ask for the language: give
 a field `Spec.label (\locale -> Locale.pick locale { en = "Name", nb = "Navn" })`, which
 `Form.bind` resolves with the locale it is given. It keeps the type of the spec, so it can
 sit anywhere in the pipeline (`Spec.text "Name" |> Spec.label ... |> Spec.required`).
+This is the one way to set a label: the control functions (`Form.textInput` and the others)
+show the label of the declaration, and a label attribute such as `TextInput.label` passed
+to them is ignored.
 
 **Fields that depend on others.** `Spec.shownWhen` keeps a field out of the form
 (not drawn, no problems, its empty value in the values and in the conditions of
@@ -771,9 +779,16 @@ hits for "bolt" are the same in every row, so no before-and-after comparison,
 no row ids and no check for a late answer are needed. After each `update`,
 search every text that some row asks for and that has no entry yet; the view
 of a row shows the entry for its own `query`, so an answer to an old text is
-never drawn. One list for all rows instead would show one row's hits in every
-row. When the hits depend on another field of the row (a warehouse), key them
-by both. See recipe 13 in `website/RECIPES.md` for the whole wiring.
+never drawn. A failed search is asked again only by its row's Try again
+(`Select.onRetry` with the row's text), never by an ordinary form message, so
+typing in another field, or leaving one, does not ask a failed text again; a new
+search text is still searched. A problem that is not worth retrying (no access)
+has no Try again: that text stays failed until you empty `products`. One list for
+all rows instead would show one row's hits in every row. When the hits depend on
+another field of the row (a warehouse), key them by both, with your id written
+as text so that the key is comparable:
+`( Form.get row.warehouse state |> Maybe.map (Ids.toKey warehouseIds) |> Maybe.withDefault "", text )`.
+See recipe 13 in `website/RECIPES.md` for the whole wiring.
 
     -- the model: products : Dict String (Remote (List (Select.Option ProductId)))
     -- for a row field `product : Form.Field (Maybe ProductId)`
@@ -785,8 +800,8 @@ by both. See recipe 13 in `website/RECIPES.md` for the whole wiring.
             wanted =
                 Form.rowFields fields.lines state
                     |> List.map (\line -> Form.query line.product state)
-                    -- not asked yet, or failed (asked again on the next change)
-                    |> List.filter (\text -> Dict.get text model.products |> Maybe.map Remote.isFailed |> Maybe.withDefault True)
+                    -- not asked yet; a failed text waits for its Try again
+                    |> List.filter (\text -> not (Dict.member text model.products))
                     |> Set.fromList
                     |> Set.toList
         in
@@ -794,13 +809,22 @@ by both. See recipe 13 in `website/RECIPES.md` for the whole wiring.
         , Cmd.batch (Cmd.map FormMsg cmd :: List.map (\text -> searchProducts text (GotProducts text)) wanted)
         )
 
+    RetryProducts text ->
+        ( { model | products = Dict.insert text Remote.Loading model.products }
+        , searchProducts text (GotProducts text)
+        )
+
     GotProducts text result ->
         ( { model | products = Dict.insert text (Remote.fromResult result) model.products }, Cmd.none )
 
     -- in the view of a row
+    let
+        text =
+            Form.query row.product model.form
+    in
     Form.select v row.product
-        (Dict.get (Form.query row.product model.form) model.products |> Maybe.withDefault Remote.Loading)
-        [ Select.serverSearch ]
+        (Dict.get text model.products |> Maybe.withDefault Remote.Loading)
+        [ Select.serverSearch, Select.onRetry (RetryProducts text) ]
 
 ### `rawFiles`
 
@@ -872,7 +896,7 @@ edited), a question to the server that is open or refused (`awaiting`, `answered
 problem given to `outside` count too: the form is not valid
 while they are there, so a record is never produced behind them.
 
-    case Form.toValues Locale.default form model.form of
+    case Form.toValues (Settings.locale model.settings) form model.form of
         Ok values ->
             save values
 
@@ -989,7 +1013,7 @@ list `toValues` gives when it fails, and the list for a review page or a count;
 `summary` and the field's own message show the part of it that has come to
 light.
 
-    Form.problems Locale.default form model.form
+    Form.problems (Settings.locale model.settings) form model.form
         |> List.map (\p -> p.label ++ ": " ++ p.message)
 
 ### `hasProblems`
@@ -1076,8 +1100,10 @@ Hand the list to `rejected` (`List.filterMap` drops the `Nothing`s).
 When the server already names the field by its key, with the row in a path
 (`lines.2.debit`), there is nothing to map: give that key as the problem's
 `field` to `rejected` (or in `Submission.Rejected` to `finish`), which finds the
-field in that row. Use `problemInRow` when the server's names are a type of
-your own.
+field in that row. A server that counts rows from 1 (`contacts.1.phone` for the
+first row) needs no mapping either: declare the group with
+`Spec.serverRowsFromOne`. Use `problemInRow` when the server's names are a type
+of your own; its position is from 0 in any case.
 
 ### `rejected`
 
@@ -1104,7 +1130,8 @@ A problem's `field` is a handle's `domId` (what `problem` and `problemInRow`
 give) or the server's key for the field, as `finish` reads it: a
 `Spec.serverKey` (by default the label's local key, `Email` is `email`) that
 only one field of the form's own level has, or a path into a group of rows,
-`group.position.field`, counted from 0 (the order in which they are tried is
+`group.position.field`, counted from 0 (from 1 for a group declared with
+`Spec.serverRowsFromOne`; the order in which they are tried is
 under `Spec.serverKey`). So a 422 that says `lines.2.debit` goes to the debit of
 the third row, as the rows are now:
 
@@ -1426,6 +1453,11 @@ A text input for a `text` field. The id, label, hint, required mark, value,
 error and messages are set by the form and win over the application's
 attributes; the others (a placeholder, `TextInput.url`, a suffix) are the
 application's.
+
+`TextInput.label` therefore does nothing here: the label shown is always the one the
+field was declared with. To translate it, give the
+declaration `Spec.label (\locale -> Locale.pick locale { en = "Name (English)", nb = "Navn (engelsk)" })`
+(see "Labels in each language" in the module doc).
 
 ### `textArea`
 

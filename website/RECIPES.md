@@ -179,6 +179,14 @@ Traps:
 - Send the record's version (ETag, revision) with the save; the server answers 409
   when it moved. Map 422 to `Submission.Rejected` with the field names the server used;
   `Spec.serverKey` maps a backend name to the field, unmatched problems stay in the summary.
+- A field in a row is named by a path, `contacts.0.phone`, with the rows counted from 0.
+  A server that counts from 1 (`contacts.1.phone` for the first row) needs no rekeying:
+  declare the group with `Spec.rows ... |> Spec.serverRowsFromOne`.
+- An old record whose identifier fails its mask (`Spec.masked`) blocks the save until the
+  user corrects or empties it; the field shows the server's identifier in its groups, never
+  emptied, and `Form.revert` puts it back. A wrong
+  check digit shows at once; a value that is only too short waits for Save. To show every
+  problem as soon as the record opens, `Form.reveal` after loading (see `Spec.masked`).
 - Keep `base` (what the form was loaded from) apart from the form: it is the common
   ancestor of the three-way merge. Reapply only edits the form; saving again uses the new version.
 - `ConflictResolver.reset` when you begin another record. Never overwrite the draft on a 409.
@@ -923,6 +931,54 @@ GotOrders request result ->
             follow model (ServerList.update (ServerList.got request result) model.orders)
 ```
 
+A fake server that honours the request, for an app with no backend yet: it filters by the
+rule (with the same `fields` as the filter bar) and the search, sorts by the first sort
+column, cuts out `offset` and `limit`, and counts every match as `total`. Swap
+`fakeOrders` for `fetchOrders` when the real one is there; nothing else changes.
+
+```elm
+import Klar.Date exposing (Date)
+import Klar.Rule as Rule
+import Klar.ServerList as ServerList
+import Klar.Table as Table
+import Process
+import Task
+
+answer : Date -> List Order -> ServerList.Request -> ServerList.Answer Order
+answer today db request =
+    let
+        search = String.toLower (String.trim request.query.search)
+        found =
+            db
+                |> List.filter (Rule.matches today fields request.rule)
+                |> List.filter (\order -> String.contains search (String.toLower (order.id ++ " " ++ order.owner)))
+                |> sortOrders request.query.sort
+    in
+    { rows = found |> List.drop request.offset |> List.take request.limit
+    , total = Just (List.length found)
+    }
+
+sortOrders : List ( Table.ColumnId, Table.Direction ) -> List Order -> List Order
+sortOrders sort orders =
+    case sort of
+        ( column, direction ) :: _ ->
+            let
+                key order =
+                    case Table.columnName column of   -- the names your columns' ids were made from
+                        "status" -> order.status
+                        "owner" -> order.owner
+                        _ -> order.id
+                sorted = List.sortBy key orders
+            in
+            if direction == Table.Descending then List.reverse sorted else sorted
+        [] ->
+            orders
+
+fakeOrders : Date -> List Order -> ServerList.Request -> Cmd Msg
+fakeOrders today db request =   -- today: a fixed date, or the one in Settings.today model.settings (a Maybe Date)
+    Process.sleep 300 |> Task.perform (\_ -> GotOrders request (Ok (answer today db request)))
+```
+
 `Rule.valuesOf : List (Field row) -> String -> Rule -> Maybe (List String)` is for a backend with
 one parameter per field. Give it the same `fields` as the filter bar and a choice field made with
 `Rule.withOperators [ Rule.Is, Rule.IsAnyOf ]`; `Nothing` means "send no parameter for this
@@ -1203,7 +1259,7 @@ import Set
 --       type alias LineFields = { product : Form.Field (Maybe ProductId), quantity : Form.Field (Maybe Float) }
 --       f = Form.fields orderForm, f.lines : Form.Field (Form.Rows LineFields)
 -- model: form : Form.State (), products : Dict String (Remote (List (Select.Option ProductId)))
-type Msg = FormMsg Form.Msg | GotProducts String (Result Remote.Problem (List (Select.Option ProductId)))
+type Msg = FormMsg Form.Msg | RetryProducts String | GotProducts String (Result Remote.Problem (List (Select.Option ProductId)))
 
 update msg model =
     case msg of
@@ -1213,28 +1269,35 @@ update msg model =
                 wanted =
                     Form.rowFields f.lines state
                         |> List.map (\line -> Form.query line.product state)
-                        |> List.filter (\text -> Dict.get text model.products |> Maybe.map Remote.isFailed |> Maybe.withDefault True)
+                        |> List.filter (\text -> not (Dict.member text model.products))   -- a failed text waits for its Try again
                         |> Set.fromList |> Set.toList
             in
             ( { model | form = state, products = List.foldl (\text -> Dict.insert text Remote.Loading) model.products wanted }
             , Cmd.batch (Cmd.map FormMsg cmd :: List.map (\text -> searchProducts text (GotProducts text)) wanted)
             )
 
+        RetryProducts text ->   -- the Try again of a row whose search failed
+            ( { model | products = Dict.insert text Remote.Loading model.products }, searchProducts text (GotProducts text) )
+
         GotProducts text result ->
             ( { model | products = Dict.insert text (Remote.fromResult result) model.products }, Cmd.none )
 
 lineView model v line =   -- one row; v = Form.bind locale FormMsg orderForm model.form
+    let text = Form.query line.product model.form in
     Form.select v line.product
-        (Dict.get (Form.query line.product model.form) model.products |> Maybe.withDefault Remote.Loading)
-        [ Select.serverSearch ]
+        (Dict.get text model.products |> Maybe.withDefault Remote.Loading)
+        [ Select.serverSearch, Select.onRetry (RetryProducts text) ]
 ```
 
 Traps:
 
 - A closed list has the query `""`, so the first `update` fetches `""` once for all rows: the
   list a row shows when it opens. No search at `init` is needed.
-- A text is searched when it has no entry or its entry failed, so a failed search is asked
-  again on the user's next change in the form (typing on, opening the list); no retry message.
+- A text is searched when it has no entry. A failed search stays failed until its row's
+  Try again (`Select.onRetry (RetryProducts text)`, also Enter in the open list), so typing
+  in another field or leaving one sends nothing while the server is down. A new text is
+  searched at once. A problem that is not worth retrying (no access) has no Try again: that
+  text stays failed until you empty `products`.
 - The hits are a cache by text: empty `products` when the data behind it changes (after a save
   that adds a product) or when you `init` the form for another record. It grows by one entry
   per text typed, which is small for a form's lifetime; empty it with the form.
@@ -1243,7 +1306,9 @@ Traps:
 - Each new text starts at `Remote.Loading`, so the open list shows loading rows instead of the
   previous hits dimmed (the single-field recipe above keeps them with `Remote.refresh`).
 - When the hits depend on another field of the row (the row's warehouse), key the `Dict` by
-  both, `( warehouse, text )`.
+  both. A `Dict` key must be comparable, so write your id as text:
+  `( Form.get line.warehouse state |> Maybe.map (Ids.toKey warehouseIds) |> Maybe.withDefault "", text )`,
+  with `Dict ( String, String ) (Remote ...)` in the model.
 - Load the saved rows with `Form.fillRows` and give each its option with `Form.setOption`
   inside the same `fill`, so no `List.map2` over the rows is needed.
 - A value every new row starts with (a quantity of 1) is `Spec.initial` on the row's field, so
@@ -1486,6 +1551,67 @@ update msg model =
             in
             ( { model | toasts = toasts }, Cmd.map ToastMsg cmd )
 ```
+
+A page that wants a toast, another route or a change to data `Main` keeps says so in its
+return value: a third item, a list of effects of the app's own type. The page stays free of
+`Main`'s toasts, key and caches:
+
+```elm
+-- in Page.Orders, exposed with update
+type Effect
+    = ShowToast String
+    | GoTo String
+    | OrderCancelled String   -- the order id; Main drops it from its shared counts
+
+update : Msg -> Model -> ( Model, Cmd Msg, List Effect )
+update msg model =
+    case msg of
+        AskCancel ->
+            let
+                ( dialog, cmd ) = ConfirmDialog.open "cancel-order-button" model.cancelDialog
+            in
+            ( { model | cancelDialog = dialog }, Cmd.map CancelDialogMsg cmd, [] )
+        CancelDialogMsg inner ->
+            let
+                ( dialog, cmd ) = ConfirmDialog.update inner model.cancelDialog
+            in
+            ( { model | cancelDialog = dialog }, Cmd.map CancelDialogMsg cmd, [] )
+        CancelConfirmed ->
+            ( { model | cancelled = True }
+            , Cmd.none
+            , [ ShowToast "Order 1042 cancelled.", OrderCancelled "1042", GoTo "/orders" ]
+            )
+```
+
+`Main` runs them in one place, after the page's own branch of `update`:
+
+```text
+( OrdersMsg inner, OrdersPage page ) ->
+    let
+        ( next, cmd, effects ) =
+            Page.Orders.update inner page
+    in
+    List.foldl runEffect ( { model | page = OrdersPage next }, Cmd.map OrdersMsg cmd ) effects
+
+runEffect : Page.Orders.Effect -> ( Model, Cmd Msg ) -> ( Model, Cmd Msg )
+runEffect effect ( model, cmd ) =
+    case effect of
+        Page.Orders.ShowToast text ->
+            let
+                ( toasts, toastCmd ) =
+                    Toast.push [ Toast.message text ] model.toasts
+            in
+            ( { model | toasts = toasts }, Cmd.batch [ cmd, Cmd.map ToastMsg toastCmd ] )
+
+        Page.Orders.GoTo path ->
+            ( model, Cmd.batch [ cmd, Nav.pushUrl model.key path ] )
+
+        Page.Orders.OrderCancelled id ->
+            ( { model | openOrders = List.filter ((/=) id) model.openOrders }, cmd )
+```
+
+With several pages, give the effect type its own module (`Effect.elm`) that every page
+imports, so `runEffect` is written once.
 
 Traps:
 
@@ -1964,3 +2090,152 @@ Traps:
 - The element that holds the key stays, so its id and the shell's focus after navigation
   (to the content area, the `main` element) work as before; everything inside the page is
   new, so focus that was inside the old page is gone, as it is after any new page.
+
+## 23. One identifier in one of two shapes (account number or IBAN)
+
+Modules: `Form`, `Form.Spec`, `MaskedInput`, `Ids`, `Select`.
+
+A `Spec.masked` field has one mask, fixed in the declaration. When the shape depends on
+another answer ("a Norwegian account number, or an IBAN for an account abroad"), declare
+one `masked` field per shape and show the one that applies with `Spec.shownWhen` (and
+`Spec.requiredWhen`). The values have both; the application sends the one of the kind.
+
+```elm
+import Html exposing (Html)
+import Klar.Form as Form
+import Klar.Form.Spec as Spec
+import Klar.Ids as Ids exposing (Ids)
+import Klar.MaskedInput as MaskedInput
+import Klar.Select as Select
+
+
+type AccountKind
+    = Domestic
+    | Abroad
+
+
+accountKindIds : Ids AccountKind
+accountKindIds =
+    Ids.list
+        (\kind ->
+            case kind of
+                Domestic ->
+                    "domestic"
+
+                Abroad ->
+                    "abroad"
+        )
+        [ Domestic, Abroad ]
+
+
+type alias Fields =
+    { accountKind : Form.Field (Maybe AccountKind)
+    , bankAccount : Form.Field (Maybe String)
+    , iban : Form.Field (Maybe String)
+    }
+
+
+type alias Values =
+    { accountKind : AccountKind
+    , bankAccount : Maybe String
+    , iban : Maybe String
+    }
+
+
+{-| What the server stores: the kind and one account.
+-}
+type alias Payout =
+    { accountKind : AccountKind
+    , account : String
+    }
+
+
+payoutForm : Form.Form () Fields Values
+payoutForm =
+    Spec.define "payout" Fields Values
+        |> Spec.with (Spec.choice accountKindIds "Account in" |> Spec.required)
+        |> Spec.with (Spec.masked MaskedInput.norwegianBankAccount "Account number")
+        |> Spec.with (Spec.masked MaskedInput.iban "IBAN")
+        |> Spec.shownWhen (isKind Domestic) .bankAccount
+        |> Spec.requiredWhen (isKind Domestic) .bankAccount
+        |> Spec.shownWhen (isKind Abroad) .iban
+        |> Spec.requiredWhen (isKind Abroad) .iban
+        |> Spec.build
+
+
+isKind : AccountKind -> Fields -> Form.State () -> Bool
+isKind kind handles state =
+    Form.get handles.accountKind state == Just kind
+
+
+{-| Loading: the stored account goes into the field of its kind.
+-}
+load : Payout -> Form.State ()
+load payout =
+    let
+        f =
+            Form.fields payoutForm
+
+        account =
+            case payout.accountKind of
+                Domestic ->
+                    f.bankAccount
+
+                Abroad ->
+                    f.iban
+    in
+    Form.init payoutForm
+        |> Form.set f.accountKind (Just payout.accountKind)
+        |> Form.set account (Just payout.account)
+        |> Form.markClean
+
+
+{-| Saving: the account of the field that is shown (the hidden one is `Nothing`).
+-}
+toPayout : Values -> Maybe Payout
+toPayout values =
+    case values.accountKind of
+        Domestic ->
+            Maybe.map (Payout Domestic) values.bankAccount
+
+        Abroad ->
+            Maybe.map (Payout Abroad) values.iban
+
+
+viewAccount : Form.View Form.Msg -> Html Form.Msg
+viewAccount v =
+    let
+        f =
+            Form.fields payoutForm
+    in
+    Html.div []
+        [ Form.segmented v f.accountKind [ Select.option Domestic "Norway", Select.option Abroad "Abroad" ] []
+        , Form.maskedInput v f.bankAccount []
+        , Form.maskedInput v f.iban []
+        ]
+```
+
+Both controls are drawn every time; the hidden one draws nothing, so the view needs no
+`if`. In `update`, map the page's message with `Form.update payoutForm` as for any form.
+
+Why not one field whose mask follows the kind: the two fields each keep what was written
+in them, so switching to Abroad and back finds the account number as it was, while one
+field would have to regroup or drop the text for its new mask, which changes what the user
+typed. Each shape also keeps its own check, message and server key, and the declaration
+stays a constant. The cost is one extra field in `Fields` and `Values` and the `case` in
+`toPayout`.
+
+Traps:
+
+- Declare both without `required`: a hidden field's value is `Nothing`, and `requiredWhen`
+  requires the shown one.
+- Do not give both fields the same `Spec.serverKey`: a key two fields have names neither,
+  and the problem stays in the summary for the whole form. Give them the server's names
+  (`Spec.serverKey "bank_account"`, `Spec.serverKey "iban"`), or, when the server says
+  `account` for both, map the problem to the shown field yourself with `Form.problem` and
+  `Form.get f.accountKind`.
+- An old record whose account fails its mask is loaded as it is and blocks the save until
+  it is corrected (see `Spec.masked`).
+
+Real: [people EmployeeEdit.elm](../apps/people/src/Page/EmployeeEdit.elm) (bank account in
+Norway or abroad); tested in `tests/FormServerDataTest.elm`.
