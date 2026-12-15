@@ -1,8 +1,11 @@
-module Page.TenantOverview exposing (Model, Msg, enter, init, update, view)
+module Page.TenantOverview exposing (Model, Msg, enter, init, overlays, update, view)
 
-{-| One tenant at a glance: the facts, the stats for members and MRR, and for staff the
-lifecycle as a read-only state machine (the events arrive with S4). A member sees the same
-page for the own organisation, without the lifecycle.
+{-| One tenant at a glance: the facts, the stats for members and MRR, "Recent activity" from
+the audit trail, and for staff the lifecycle with its actions. The actions are the model of a
+dialog action (PATTERNS.md): a `SplitButton` with the next step and the others behind the
+arrow; each opens a `ConfirmDialog` (a reason for suspend and cancel, the slug typed for
+cancel), the request runs inside the dialog and a failure is shown there. A member sees the
+same page for the own organisation, without the lifecycle.
 -}
 
 import Api
@@ -11,19 +14,27 @@ import Context exposing (Context, Out(..))
 import Copy
 import Copy.Overview as Texts
 import Html exposing (Html)
+import Json.Decode as Decode
+import Json.Encode as Encode
 import Klar.Alert as Alert
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
+import Klar.ConfirmDialog as ConfirmDialog
 import Klar.DescriptionList as DescriptionList
 import Klar.Layout as Layout
 import Klar.Link as Link
+import Klar.Menu as Menu
+import Klar.Overlay exposing (Overlay)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Settings as Settings
+import Klar.SplitButton as SplitButton
 import Klar.Stat as Stat
 import Klar.StateMachine as Machine
+import Klar.TextArea as TextArea
 import Klar.Theme as Theme
+import Klar.Timeline as Timeline
 import Route
 import Ui
 
@@ -31,17 +42,36 @@ import Ui
 type alias Model =
     { id : Int
     , tenant : Remote Overview
+    , split : SplitButton.State
+    , dialog : ConfirmDialog.State
+    , event : Maybe String
+    , reason : String
+    , keys : Api.Keys
     }
 
 
 type Msg
     = Got Int (Result Api.Failure Overview)
     | Retry
+    | SplitMsg SplitButton.Msg
+    | Ask String String
+    | DialogMsg ConfirmDialog.Msg
+    | ReasonChanged String
+    | Confirm
+    | CancelDialog
+    | Transitioned String (Result Api.Failure ())
 
 
 init : Model
 init =
-    { id = 0, tenant = Remote.NotAsked }
+    { id = 0
+    , tenant = Remote.NotAsked
+    , split = SplitButton.init "tenant-lifecycle-action"
+    , dialog = ConfirmDialog.init "tenant-transition-dialog"
+    , event = Nothing
+    , reason = ""
+    , keys = Api.initKeys "tenant-overview"
+    }
 
 
 fetch : Context -> Int -> Cmd Msg
@@ -67,11 +97,44 @@ enter context id model =
             else
                 Remote.NotAsked
     in
-    ( { id = id, tenant = Remote.refresh base }, fetch context id, [] )
+    ( { model | id = id, tenant = Remote.refresh base, keys = Api.initKeys (context.keySeed ++ "-tenant-" ++ String.fromInt id) }
+    , fetch context id
+    , []
+    )
+
+
+{-| The steps the server allows from a status (section 3 of the plan), the next one first.
+-}
+eventsFrom : String -> List String
+eventsFrom status =
+    case status of
+        "trial" ->
+            [ "activate", "suspend" ]
+
+        "active" ->
+            [ "suspend", "cancel" ]
+
+        "suspended" ->
+            [ "reactivate" ]
+
+        "cancelled" ->
+            [ "restore" ]
+
+        _ ->
+            []
+
+
+needsReason : String -> Bool
+needsReason event =
+    event == "suspend" || event == "cancel"
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
 update context msg model =
+    let
+        locale =
+            Settings.locale context.settings
+    in
     case msg of
         Got id result ->
             if id /= model.id then
@@ -91,6 +154,112 @@ update context msg model =
 
         Retry ->
             ( { model | tenant = Remote.refresh model.tenant }, fetch context model.id, [] )
+
+        SplitMsg inner ->
+            let
+                ( split, cmd ) =
+                    SplitButton.update inner model.split
+            in
+            ( { model | split = split }, Cmd.map SplitMsg cmd, [] )
+
+        Ask opener event ->
+            let
+                ( dialog, cmd ) =
+                    ConfirmDialog.open opener model.dialog
+            in
+            ( { model | dialog = dialog, event = Just event, reason = "" }, Cmd.map DialogMsg cmd, [] )
+
+        DialogMsg inner ->
+            let
+                ( dialog, cmd ) =
+                    ConfirmDialog.update inner model.dialog
+            in
+            ( { model | dialog = dialog }, Cmd.map DialogMsg cmd, [] )
+
+        ReasonChanged text ->
+            ( { model | reason = text, dialog = ConfirmDialog.clearFailure model.dialog }, Cmd.none, [] )
+
+        Confirm ->
+            case ( model.event, Remote.toMaybe model.tenant ) of
+                ( Just event, Just tenant ) ->
+                    let
+                        ( key, keys ) =
+                            Api.takeKey model.keys
+                    in
+                    ( { model | dialog = ConfirmDialog.setBusy model.dialog, keys = keys }
+                    , Api.request
+                        { locale = locale
+                        , method = "POST"
+                        , path = "/api/tenants/" ++ String.fromInt model.id ++ "/transition"
+                        , key = key
+                        , body =
+                            Just
+                                (Encode.object
+                                    [ ( "event", Encode.string event )
+                                    , ( "reason", Encode.string model.reason )
+                                    , ( "confirm", Encode.string tenant.slug )
+                                    ]
+                                )
+                        , decoder = Decode.field "status" Decode.string |> Decode.map (\_ -> ())
+                        , toMsg = Transitioned event
+                        }
+                    , []
+                    )
+
+                _ ->
+                    ( model, Cmd.none, [] )
+
+        CancelDialog ->
+            if ConfirmDialog.isBusy model.dialog then
+                ( model, Cmd.none, [] )
+
+            else
+                closeDialog model
+
+        Transitioned _ result ->
+            let
+                settled =
+                    { model | keys = Api.settleKey result model.keys }
+            in
+            case result of
+                Err failure ->
+                    if failure.status == 401 then
+                        ( { settled | dialog = ConfirmDialog.setFailed (Api.toProblem failure) model.dialog }, Cmd.none, [ SessionEnded ] )
+
+                    else
+                        ( { settled | dialog = ConfirmDialog.setFailed (Api.toProblem failure) model.dialog }, Cmd.none, [] )
+
+                Ok () ->
+                    let
+                        ( closed, cmd, _ ) =
+                            closeDialog settled
+                    in
+                    ( { closed | tenant = Remote.refresh closed.tenant }
+                    , Cmd.batch [ cmd, fetch context model.id ]
+                    , [ Notify Theme.Success (Texts.transitionDone locale (Copy.statusName locale (statusAfter model.event))) ]
+                    )
+
+
+statusAfter : Maybe String -> String
+statusAfter event =
+    case event of
+        Just "suspend" ->
+            "suspended"
+
+        Just "cancel" ->
+            "cancelled"
+
+        _ ->
+            "active"
+
+
+closeDialog : Model -> ( Model, Cmd Msg, List Out )
+closeDialog model =
+    let
+        ( dialog, cmd ) =
+            ConfirmDialog.close model.dialog
+    in
+    ( { model | dialog = dialog, event = Nothing, reason = "" }, Cmd.map DialogMsg cmd, [] )
 
 
 lifecycleOf : (String -> String) -> String -> Machine.Machine String
@@ -115,8 +284,72 @@ lifecycleOf name current =
     }
 
 
-body : Context -> Overview -> List (Html Msg)
-body context tenant =
+canTransition : Context -> Bool
+canTransition context =
+    context.user.kind == "staff" && Context.can context "tenant.transition"
+
+
+{-| The next step as the main button, the others behind the arrow; one step is a plain button.
+-}
+actionsView : Context -> Model -> Overview -> List (Html Msg)
+actionsView context model tenant =
+    let
+        locale =
+            Settings.locale context.settings
+    in
+    case ( canTransition context, eventsFrom tenant.status ) of
+        ( True, [ only ] ) ->
+            [ Button.view [ Button.secondary, Button.id "tenant-transition", Button.onClick (Ask "tenant-transition" only), Button.settings context.settings ] (Texts.actionName locale only) ]
+
+        ( True, first :: others ) ->
+            [ SplitButton.view SplitMsg
+                [ SplitButton.secondary, SplitButton.menuLabel (Texts.moreActions locale), SplitButton.settings context.settings ]
+                { label = Texts.actionName locale first
+                , onClick = Ask (SplitButton.mainId model.split) first
+                , items =
+                    List.map
+                        (\event ->
+                            Menu.item (Texts.actionName locale event) (Ask (SplitButton.triggerId model.split) event)
+                                |> (if event == "cancel" then
+                                        Menu.danger
+
+                                    else
+                                        identity
+                                   )
+                        )
+                        others
+                }
+                model.split
+            ]
+
+        _ ->
+            []
+
+
+activityView : Context -> Overview -> Html Msg
+activityView context tenant =
+    let
+        locale =
+            Settings.locale context.settings
+    in
+    Card.view [ Card.title (Texts.recentActivity locale) ]
+        [ if List.isEmpty tenant.trail then
+            Html.text (Texts.noActivity locale)
+
+          else
+            Timeline.view [ Timeline.ariaLabel (Texts.recentActivity locale), Timeline.compact, Timeline.id "tenant-activity", Timeline.settings context.settings ]
+                (List.map
+                    (\row ->
+                        Timeline.event ("trail-" ++ String.fromInt row.id) row.at row.summary
+                            |> Timeline.withAuthor row.userName
+                    )
+                    tenant.trail
+                )
+        ]
+
+
+body : Context -> Model -> Overview -> List (Html Msg)
+body context model tenant =
     let
         locale =
             Settings.locale context.settings
@@ -124,7 +357,11 @@ body context tenant =
         statuses =
             if context.user.kind == "staff" then
                 [ Card.view [ Card.title (Texts.lifecycle locale) ]
-                    [ Machine.view [ Machine.settings context.settings, Machine.id "tenant-lifecycle" ] (lifecycleOf (Copy.statusName locale) tenant.status) ]
+                    [ Layout.stack [ Layout.gap 3 ]
+                        (Machine.view [ Machine.settings context.settings, Machine.id "tenant-lifecycle" ] (lifecycleOf (Copy.statusName locale) tenant.status)
+                            :: [ Layout.row [ Layout.gap 2 ] (actionsView context model tenant) ]
+                        )
+                    ]
                 ]
 
             else
@@ -158,6 +395,65 @@ body context tenant =
                 ]
            ]
         ++ statuses
+        ++ [ activityView context tenant ]
+
+
+{-| The confirmation of a lifecycle step, for Main's overlays.
+-}
+overlays : Context -> Model -> List (Overlay Msg)
+overlays context model =
+    case ( model.event, Remote.toMaybe model.tenant ) of
+        ( Just event, Just tenant ) ->
+            let
+                locale =
+                    Settings.locale context.settings
+
+                reasonField =
+                    if needsReason event then
+                        [ ConfirmDialog.body
+                            [ TextArea.view
+                                [ TextArea.label (Texts.reasonLabel locale)
+                                , TextArea.hint (Texts.reasonHint locale)
+                                , TextArea.required
+                                , TextArea.id "transition-reason"
+                                , TextArea.rows 3
+                                , TextArea.value model.reason
+                                , TextArea.onInput ReasonChanged
+                                , TextArea.settings context.settings
+                                ]
+                            ]
+                        , ConfirmDialog.confirmDisabled (String.length (String.trim model.reason) < 10)
+                        ]
+
+                    else
+                        []
+
+                typed =
+                    if event == "cancel" then
+                        [ ConfirmDialog.typeToConfirm tenant.slug, ConfirmDialog.tone Theme.Danger ]
+
+                    else if event == "suspend" then
+                        [ ConfirmDialog.tone Theme.Warning ]
+
+                    else
+                        []
+            in
+            [ ConfirmDialog.view DialogMsg
+                ([ ConfirmDialog.message (Texts.transitionMessage locale event)
+                 , ConfirmDialog.confirmLabel (Texts.confirmLabel locale event)
+                 , ConfirmDialog.onConfirm Confirm
+                 , ConfirmDialog.onCancel CancelDialog
+                 , ConfirmDialog.settings context.settings
+                 ]
+                    ++ reasonField
+                    ++ typed
+                )
+                model.dialog
+                (Texts.transitionQuestion locale event tenant.name)
+            ]
+
+        _ ->
+            []
 
 
 view : Context -> Model -> { header : Html Msg, body : Html Msg }
@@ -184,5 +480,5 @@ view context model =
     { header = Ui.pageHeader { title = heading, subtitle = subtitle, actions = actions }
     , body =
         Layout.stack [ Layout.gap 4 ]
-            (RemoteView.view [ RemoteView.onRetry Retry, RemoteView.settings context.settings ] model.tenant (body context))
+            (RemoteView.view [ RemoteView.onRetry Retry, RemoteView.settings context.settings ] model.tenant (body context model))
     }

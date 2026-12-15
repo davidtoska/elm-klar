@@ -83,10 +83,10 @@ State per screen: `built`, `partial: what is missing`, `planned`. S1 built the s
 | 2 | `/invite/{token}` | Accept invitation | S6 | planned |
 | 3 | `/` (staff) | Dashboard | S3, S22 | partial: four count tiles, each with retry (S3); missing: MRR, overdue, requests, webhooks tiles, charts, attention list (S12-S22); a tile opens the Tenants list until S4 gives it filters |
 | 4 | `/` (member) | Organisation home | S22 | planned |
-| 5 | `/tenants` | Tenants | S2, S4 | partial: search, sort, paging, filters status, plan, country, region, tag, created, MRR in the address; missing: quick pills, saved views, bulk, export, row menu (S4) |
+| 5 | `/tenants` | Tenants | S2, S4 | partial: search, sort, paging, filters status, plan, country, region, tag, created, MRR in the address; CSV export link with the list query (S4); missing: quick pills, saved views, bulk, row menu (S4) |
 | 6 | `/tenants/new` | New tenant | S5 | planned |
-| 7 | `/tenants/{id}` | Tenant overview | S3, S4 | partial: facts, stats (members, MRR, pending invitations), read-only lifecycle for staff (S3); missing: actions, recent activity, suspended cause detail (S4) |
-| 8 | `/tenants/{id}/edit` | Edit tenant | S4 | partial: Form.Spec form, 422 on the fields, 409 with ConflictResolver and merge (C6); missing LeaveGuard, theme field |
+| 7 | `/tenants/{id}` | Tenant overview | S3, S4 | built: facts, stats, the lifecycle with its actions for staff (SplitButton, ConfirmDialog with reason and typed slug), the suspended Alert, Recent activity (Timeline from the trail) (S3, S4) |
+| 8 | `/tenants/{id}/edit` | Edit tenant | S4 | partial: Form.Spec form, 422 on the fields, 409 with ConflictResolver and merge (C6), LeaveGuard (leaving asks; a lost session keeps the draft); missing: theme field |
 | 9 | `/tenants/{id}/members` | Members | S3, S5 | partial: search, sort, paging, filters status and second factor in the address (S3); missing: role filter, last-seen filter, bulk, export (S5) |
 | 10 | `/tenants/{id}/members/{uid}` | Member | S5, S7, S8 | planned (read API built in S1) |
 | 11 | `/tenants/{id}/invitations` | Invitations | S6 | planned |

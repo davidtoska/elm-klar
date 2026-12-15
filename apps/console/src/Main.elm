@@ -20,8 +20,9 @@ import Klar.Alert as Alert
 import Klar.AppShell as AppShell
 import Klar.Icon as Icon
 import Klar.Layout as Layout
-import Klar.Locale as Locale
+import Klar.LeaveGuard as LeaveGuard exposing (Change(..))
 import Klar.Menu as Menu
+import Klar.Overlay as Overlay
 import Klar.Settings as Settings exposing (Settings)
 import Klar.SideNav as SideNav
 import Klar.Text as Text
@@ -30,6 +31,7 @@ import Klar.Toast as Toast
 import Navigation
 import Page.SignIn
 import Pages
+import Preferences
 import Route exposing (Route)
 import Task
 import Time
@@ -65,11 +67,14 @@ type alias Model =
     , userMenu : Menu.State
     , toasts : Toast.State Msg
     , pages : Pages.Model
+    , guard : LeaveGuard.Guard () Route
     }
 
 
 type Msg
     = ShellMsg AppShell.Msg
+    | LinkClicked Browser.UrlRequest
+    | GuardMsg LeaveGuard.Msg
     | UserMenuMsg Menu.Msg
     | ToastMsg Toast.Msg
     | GotSession (Result Api.Failure Session)
@@ -91,7 +96,7 @@ main =
         , view = view
         , update = update
         , subscriptions = \_ -> Sub.none
-        , onUrlRequest = AppShell.onUrlRequest ShellMsg
+        , onUrlRequest = LinkClicked
         , onUrlChange = AppShell.onUrlChange ShellMsg
         }
 
@@ -120,6 +125,7 @@ init raw url key =
       , userMenu = Menu.init "user-menu"
       , toasts = Toast.init "toasts"
       , pages = Pages.init
+      , guard = LeaveGuard.initAt "leave-dialog" key Route.parse url
       }
     , Cmd.batch
         [ Api.request
@@ -151,22 +157,6 @@ contextOf model signedIn =
     Context.fromSession model.settings model.seed model.zoneKey signedIn
 
 
-{-| The language, mode, density and theme the server keeps for this person.
--}
-withPreferences : Decode.Value -> Settings -> Settings
-withPreferences preferences settings =
-    let
-        themed =
-            case Decode.decodeValue (Decode.field "theme" Decode.string) preferences |> Result.toMaybe |> Maybe.andThen Theme.fromKey of
-                Just theme ->
-                    Settings.withTheme theme settings
-
-                Nothing ->
-                    settings
-    in
-    Decode.decodeValue (Settings.preferencesDecoder themed) preferences |> Result.withDefault themed
-
-
 title : Model -> String
 title model =
     Route.title (Settings.locale model.settings) model.route
@@ -186,17 +176,56 @@ update msg model =
             in
             case address of
                 Just url ->
+                    -- The shell reports the address, the guard says whether to open it (a Back
+                    -- press with unsaved work is held and asks first).
                     let
-                        route =
-                            Route.parse url
+                        ( guard, guardCmd, change ) =
+                            LeaveGuard.onUrlChange Route.parse url model.guard
 
-                        ( next, enterCmd ) =
-                            enter { model | route = route, query = Route.queryOf url, shell = shell }
+                        cmds =
+                            Cmd.batch [ Cmd.map ShellMsg cmd, Cmd.map GuardMsg guardCmd ]
                     in
-                    ( next, Cmd.batch [ Cmd.map ShellMsg cmd, enterCmd ] )
+                    if change == Unchanged then
+                        ( { model | shell = shell, guard = guard }, cmds )
+
+                    else
+                        enter { model | route = Route.parse url, query = Route.queryOf url, shell = shell, guard = guard }
+                            |> Tuple.mapSecond (\enterCmd -> Cmd.batch [ cmds, enterCmd ])
 
                 Nothing ->
                     ( { model | shell = shell }, Cmd.map ShellMsg cmd )
+
+        LinkClicked (Browser.Internal url) ->
+            if String.startsWith "/api/" url.path then
+                -- KLAR GAP: Link has no target for a file the server makes (the CSV export);
+                -- `Link.internal` is routed in the app, so a link under /api/ is loaded here.
+                ( model, Nav.load (Url.toString url) )
+
+            else
+                case LeaveGuard.request (Route.parse url) model.guard of
+                    LeaveGuard.Proceed _ ->
+                        follow (Browser.Internal url) model
+
+                    LeaveGuard.Hold guard cmd ->
+                        ( { model | guard = guard }, Cmd.map GuardMsg cmd )
+
+        LinkClicked request ->
+            follow request model
+
+        GuardMsg inner ->
+            let
+                ( guard, cmd, decision ) =
+                    LeaveGuard.update inner model.guard
+            in
+            case decision of
+                Just answer ->
+                    -- "Leave": the draft is given up, the edit page starts from the server next time.
+                    ( { model | guard = guard, pages = Pages.discard model.pages }
+                    , Cmd.batch [ Cmd.map GuardMsg cmd, LeaveGuard.follow Route.href answer guard ]
+                    )
+
+                Nothing ->
+                    ( { model | guard = guard }, Cmd.map GuardMsg cmd )
 
         UserMenuMsg inner ->
             let
@@ -215,7 +244,7 @@ update msg model =
         GotTime ( zone, now ) ->
             ( { model
                 | browserZone = zone
-                , settings = model.settings |> Settings.withZone (zoneOf model.zoneKey zone) |> Settings.withNow now
+                , settings = model.settings |> Settings.withZone (Preferences.zoneOf model.zoneKey zone) |> Settings.withNow now
               }
             , Cmd.none
             )
@@ -243,7 +272,7 @@ update msg model =
             -- Every page model is dropped: nothing of the earlier person may stay on screen.
             let
                 ( next, cmd ) =
-                    signedInAs signedIn { model | pages = Pages.init, route = Route.Home, query = "" }
+                    signedInAs signedIn { model | pages = Pages.init, guard = LeaveGuard.setDirty () False model.guard, route = Route.Home, query = "" }
             in
             ( next, Cmd.batch [ cmd, Nav.pushUrl model.navKey (Route.href Route.Home) ] )
 
@@ -293,8 +322,12 @@ update msg model =
                     let
                         ( pages, cmd, outs ) =
                             Pages.update (contextOf model signedIn) inner model.pages
+
+                        -- Only a page message edits a form, so the guard learns of it here.
+                        guard =
+                            LeaveGuard.setDirty () (Pages.isDirty pages) model.guard
                     in
-                    applyAll outs ( { model | pages = pages }, Cmd.map PagesMsg cmd )
+                    applyAll outs ( { model | pages = pages, guard = guard }, Cmd.map PagesMsg cmd )
 
                 Nothing ->
                     ( model, Cmd.none )
@@ -306,11 +339,8 @@ then open the page the address names.
 signedInAs : Session -> Model -> ( Model, Cmd Msg )
 signedInAs signedIn model =
     let
-        zoneKey =
-            Decode.decodeValue (Decode.field "zone" Decode.string) signedIn.preferences |> Result.withDefault "browser"
-
-        settings =
-            withPreferences signedIn.preferences model.settings |> Settings.withZone (zoneOf zoneKey model.browserZone)
+        ( settings, zoneKey ) =
+            Preferences.fromSession signedIn.preferences model.browserZone model.settings
 
         ( next, cmd ) =
             enter { model | auth = SignedIn signedIn, settings = settings, zoneKey = zoneKey }
@@ -333,13 +363,15 @@ signedInAs signedIn model =
     ( next, Cmd.batch [ cmd, demoCmd, savePreferences (Settings.encodePreferences settings) ] )
 
 
-zoneOf : String -> Time.Zone -> Time.Zone
-zoneOf zoneKey browser =
-    if zoneKey == "utc" then
-        Time.utc
-
-    else
-        browser
+{-| A link the guard let through: the shell follows it with its own rules.
+-}
+follow : Browser.UrlRequest -> Model -> ( Model, Cmd Msg )
+follow request model =
+    let
+        ( shell, cmd ) =
+            AppShell.follow request model.shell
+    in
+    ( { model | shell = shell }, Cmd.map ShellMsg cmd )
 
 
 {-| A preference the person chose on the Appearance page: applied at once, kept for the next
@@ -349,32 +381,7 @@ choose : String -> String -> Model -> ( Model, Cmd Msg )
 choose key value model =
     let
         settings =
-            case key of
-                "locale" ->
-                    Locale.fromCode value |> Maybe.map (\locale -> Settings.withLocale locale model.settings) |> Maybe.withDefault model.settings
-
-                "mode" ->
-                    Theme.modeFromKey value |> Maybe.map (\mode -> Settings.withMode mode model.settings) |> Maybe.withDefault model.settings
-
-                "density" ->
-                    case value of
-                        "compact" ->
-                            Settings.withDensity Theme.Compact model.settings
-
-                        "comfortable" ->
-                            Settings.withDensity Theme.Comfortable model.settings
-
-                        _ ->
-                            Settings.withDensity Theme.Normal model.settings
-
-                "theme" ->
-                    Theme.fromKey value |> Maybe.map (\theme -> Settings.withTheme theme model.settings) |> Maybe.withDefault model.settings
-
-                "zone" ->
-                    Settings.withZone (zoneOf value model.browserZone) model.settings
-
-                _ ->
-                    model.settings
+            Preferences.choose key value model.browserZone model.settings
 
         zoneKey =
             if key == "zone" then
@@ -442,15 +449,25 @@ apply out ( model, cmd ) =
                     ( model, cmd )
 
 
-{-| Back to the sign-in page with nothing of the old session kept. The address stays, so the
-person comes back to the page they were on.
+{-| Back to the sign-in page with nothing of the old session kept, except, when the session
+ended by itself, an open draft. The address stays, so the person comes back to the page they
+were on.
 -}
 signedOut : Bool -> Model -> ( Model, Cmd Msg )
 signedOut ended model =
+    let
+        pages =
+            if ended then
+                Pages.keepDraft model.pages
+
+            else
+                Pages.init
+    in
     ( { model
         | auth = SignedOut
         , signIn = Page.SignIn.init ended
-        , pages = Pages.init
+        , pages = pages
+        , guard = LeaveGuard.setDirty () (Pages.isDirty pages) model.guard
         , demoUsers = []
         , shell = AppShell.setPage (Navigation.entries model.settings Nothing) model.route model.shell
       }
@@ -583,7 +600,12 @@ viewShell model signedIn =
             )
          , AppShell.pageTitle (title model)
          , AppShell.contentMaxWidth 1400
-         , AppShell.overlays [ Toast.view ToastMsg [ Toast.settings model.settings ] model.toasts ]
+         , AppShell.overlays
+            (List.map (Overlay.map PagesMsg) (Pages.overlays (contextOf model signedIn) model.route model.pages)
+                ++ [ Toast.view ToastMsg [ Toast.settings model.settings ] model.toasts
+                   , LeaveGuard.view GuardMsg [ LeaveGuard.settings model.settings ] model.guard
+                   ]
+            )
          ]
             ++ banners model
         )

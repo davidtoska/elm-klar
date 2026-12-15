@@ -7,6 +7,7 @@ module Copy.Tenants exposing
     , colPlan
     , colSeats
     , colStatus
+    , exportCsv
     , filterBarLabel
     , filterCountry
     , filterCreated
@@ -25,6 +26,11 @@ module Copy.Tenants exposing
 -}
 
 import Klar.Locale as Locale exposing (Locale)
+
+
+exportCsv : Locale -> String
+exportCsv locale =
+    Locale.pick locale { nb = "Eksporter CSV", en = "Export CSV" }
 
 
 intro : Locale -> String

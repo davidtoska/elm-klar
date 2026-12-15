@@ -335,7 +335,8 @@ test('one click in the user menu switches from Ingrid to Kari and drops every pa
   await settled('Tenants');
   await click(page, 'button', 'User menu');
   await press('Switch to Kari Nordmann');
-  await page.wait(`document.body.innerText.includes('Kari Nordmann') && !document.body.innerText.includes('Ingrid Solberg')`, 'the shell shows Kari');
+  // the trail of Recent activity may name Ingrid as an author; the shell must not
+  await page.wait(`document.body.innerText.includes('Kari Nordmann') && !document.body.innerText.split('Recent activity')[0].includes('Ingrid Solberg')`, 'the shell shows Kari');
   await settled('Nordlys Energi AS');
   assert.equal(await page.evaluate(`document.querySelectorAll('nav a[href="/tenants"]').length`), 0, 'no staff entry is left');
   assert.ok(!(await page.evaluate('document.body.innerText')).includes('Vestkyst'), 'no row of the Tenants list is left');
@@ -388,4 +389,145 @@ test('C6 Edit tenant: a save on an old version keeps the draft, the merge keeps 
   const after = (await api(app.url, cookie, 'GET', `/api/tenants/${target.id}`)).body;
   assert.equal(after.name, 'Changed In The Browser AS', 'yours is saved');
   assert.equal(after.billingEmail, 'moved@billing.example', 'theirs is kept');
+});
+
+// The newest audit row of a tenant, from the trail of its answer.
+async function trailIds(id) {
+  return (await api(app.url, cookie, 'GET', `/api/tenants/${id}`)).body.trail.filter(r => r.action === 'tenant.update').map(r => r.id);
+}
+
+test('C7 one write: two fast presses on Save, and Enter twice, write one audit row each', { timeout: 180000 }, async () => {
+  await signedInAs(ASTRID, 'Astrid Lund');
+  const target = (await api(app.url, cookie, 'GET', '/api/tenants?status=active&sort=name&dir=asc&pageSize=1')).body.items[0];
+  for (const [round, how] of [['A', 'click'], ['B', 'enter']]) {
+    const before = await trailIds(target.id);
+    await visit(`/tenants/${target.id}/edit`);
+    await settled('Edit tenant');
+    await fill(page, 'City', `Fast Press ${round}`);
+    if (how === 'click') {
+      await page.evaluate(`(() => { const b = document.querySelector('#tenant-save'); b.click(); b.click(); })()`);
+    } else {
+      await page.key('Enter');
+      await page.key('Enter');
+    }
+    await page.wait(`location.pathname === '/tenants/${target.id}'`, 'the overview after the save');
+    await frames(page);
+    const fresh = (await trailIds(target.id)).filter(id => !before.includes(id));
+    assert.equal(fresh.length, 1, `round ${round}: one audit row`);
+    assert.equal((await api(app.url, cookie, 'GET', `/api/tenants/${target.id}`)).body.city, `Fast Press ${round}`);
+  }
+});
+
+test('leaving the dirty edit form asks first; Stay keeps the draft, Leave goes', { timeout: 180000 }, async () => {
+  await signedInAs(ASTRID, 'Astrid Lund');
+  const target = (await api(app.url, cookie, 'GET', '/api/tenants?status=active&sort=name&dir=asc&pageSize=2')).body.items[1];
+  await visit(`/tenants/${target.id}/edit`);
+  await settled('Edit tenant');
+  await fill(page, 'City', 'Unsaved Draft');
+  await press('Cancel');
+  await see(page, 'Leave without saving?');
+  await press('Stay');
+  await page.wait(`!document.body.innerText.includes('Leave without saving?')`, 'the question to close');
+  assert.equal(await page.evaluate('location.pathname'), `/tenants/${target.id}/edit`, 'still on the form');
+  assert.equal(await page.evaluate(`Array.from(document.querySelectorAll('input')).some(e => e.value === 'Unsaved Draft')`), true, 'the draft is kept');
+  await press('Cancel');
+  await see(page, 'Leave without saving?');
+  await click(page, 'button', 'Leave');
+  await page.wait(`location.pathname === '/tenants/${target.id}'`, 'the overview after Leave');
+  assert.notEqual((await api(app.url, cookie, 'GET', `/api/tenants/${target.id}`)).body.city, 'Unsaved Draft', 'nothing was written');
+});
+
+test('C13 session ended: the next save shows sign-in, and after sign-in the draft is still there', { timeout: 180000 }, async () => {
+  await signedInAs(ASTRID, 'Astrid Lund');
+  const target = (await api(app.url, cookie, 'GET', '/api/tenants?status=active&sort=name&dir=asc&pageSize=3')).body.items[2];
+  await visit(`/tenants/${target.id}/edit`);
+  await settled('Edit tenant');
+  await fill(page, 'City', 'Draft Across Sessions');
+  await page.send('Network.clearBrowserCookies');
+  await page.evaluate(`document.querySelector('#tenant-save').click()`);
+  await page.wait(`!!document.querySelector('#sign-in')`, 'the sign-in card');
+  await see(page, 'Your session has ended');
+  await fill(page, 'Email', ASTRID.email);
+  await fill(page, 'Password', ASTRID.password);
+  await page.key('Enter');
+  await page.wait(`!document.querySelector('#sign-in') && document.body.innerText.includes('Astrid Lund')`, 'signed in again');
+  await settled('Edit tenant');
+  assert.equal(await page.evaluate('location.pathname'), `/tenants/${target.id}/edit`, 'the same page');
+  assert.equal(await page.evaluate(`Array.from(document.querySelectorAll('input')).some(e => e.value === 'Draft Across Sessions')`), true, 'the draft is still there');
+  assert.notEqual((await api(app.url, cookie, 'GET', `/api/tenants/${target.id}`)).body.city, 'Draft Across Sessions', 'nothing was written');
+  // leave without saving, so later cases start clean
+  await press('Cancel');
+  await click(page, 'button', 'Leave');
+  await page.wait(`location.pathname === '/tenants/${target.id}'`, 'the overview after Leave');
+});
+
+// Clicks the button of the open confirmation dialog whose text starts with `text`.
+async function inDialog(text) {
+  const target = `Array.from(document.querySelectorAll('[role=alertdialog] button')).find(b => b.textContent.trim().startsWith(${JSON.stringify(text)}) && !b.disabled)`;
+  await page.wait(`!!${target}`, `dialog button ${text}`);
+  await page.evaluate(`${target}.click()`);
+  await frames(page);
+}
+
+async function typeInDialog(selector, text) {
+  await page.wait(`!!document.querySelector('[role=alertdialog] ${selector}')`, `dialog field ${selector}`);
+  await page.evaluate(`document.querySelector('[role=alertdialog] ${selector}').focus()`);
+  await page.send('Input.insertText', { text });
+  await frames(page);
+}
+
+test('lifecycle on the overview: a failure stays in the dialog, reactivate, cancel with the slug typed', { timeout: 180000 }, async () => {
+  await signedInAs(ASTRID, 'Astrid Lund');
+  const target = (await api(app.url, cookie, 'GET', '/api/tenants?status=active&sort=name&dir=desc&pageSize=3')).body.items[2];
+  const path = `/api/tenants/${target.id}`;
+  await visit(`/tenants/${target.id}`);
+  await settled(target.name);
+  await see(page, 'Recent activity');
+  // suspend: the reason is asked; someone else suspends first, so the server's 409 shows in the dialog
+  await click(page, 'button', 'Suspend');
+  await see(page, `Suspend ${target.name}?`);
+  await typeInDialog('textarea', 'Payment overdue for three months');
+  const other = await api(app.url, cookie, 'POST', `${path}/transition`, { event: 'suspend', reason: 'Suspended by the test elsewhere' });
+  assert.equal(other.status, 200, 'the other suspend');
+  await inDialog('Suspend');
+  await see(page, 'cannot take that step');
+  assert.equal(await page.evaluate(`!!document.querySelector('[role=alertdialog]')`), true, 'the dialog stays open');
+  await inDialog('Cancel');
+  await page.wait(`!document.querySelector('[role=alertdialog]')`, 'the dialog to close');
+  await visit(`/tenants/${target.id}`);
+  await settled(target.name);
+  await see(page, 'Suspended by Astrid Lund: Suspended by the test elsewhere');
+  // reactivate: one step, a plain button
+  await click(page, 'button', 'Reactivate');
+  await inDialog('Reactivate');
+  await page.wait(`!document.querySelector('[role=alertdialog]')`, 'the dialog to close');
+  await page.wait(`!document.body.innerText.includes('Suspended by Astrid Lund')`, 'the alert to go');
+  assert.equal((await api(app.url, cookie, 'GET', path)).body.status, 'active');
+  // cancel: behind the arrow, with a reason and the slug typed
+  await click(page, 'button', 'More actions');
+  await frames(page);
+  await click(page, 'menuitem', 'Cancel');
+  await see(page, `Cancel ${target.name}?`);
+  await typeInDialog('textarea', 'The customer asked to close the account');
+  await typeInDialog('input', target.slug);
+  await inDialog('Cancel tenant');
+  await page.wait(`!document.querySelector('[role=alertdialog]')`, 'the dialog to close');
+  const after = (await api(app.url, cookie, 'GET', path)).body;
+  assert.equal(after.status, 'cancelled');
+  assert.ok(after.trail.some(r => r.action === 'tenant.cancel'), 'the trail has the cancel');
+  await see(page, 'cancel');
+  assert.equal((await api(app.url, cookie, 'POST', `${path}/transition`, { event: 'restore' })).status, 200, 'restored for later cases');
+});
+
+test('C15 CSV: the export link carries the list query and answers text/csv with total + 1 lines', { timeout: 180000 }, async () => {
+  await signedInAs(ASTRID, 'Astrid Lund');
+  await visit('/tenants?rule=' + encodeURIComponent(JSON.stringify({ type: 'group', combinator: 'all', not: false, children: [{ type: 'condition', field: 'status', operator: 'is', values: ['active'] }] })));
+  await settled('Tenants');
+  await page.wait(`!!document.querySelector('#tenants-export')`, 'the export link');
+  const href = await page.evaluate(`document.querySelector('#tenants-export').getAttribute('href')`);
+  assert.match(href, /^\/api\/tenants\/export\.csv\?.*status=active/, 'the link has the filter');
+  const total = (await api(app.url, cookie, 'GET', '/api/tenants?status=active&pageSize=1')).body.total;
+  const [type, text] = await page.evaluate(`fetch(${JSON.stringify(href)}).then(async r => [r.headers.get('content-type'), await r.text()])`);
+  assert.match(type, /^text\/csv/);
+  assert.equal(text.split('\n').filter(line => line.trim() !== '').length, total + 1, 'a header and one line per tenant');
 });

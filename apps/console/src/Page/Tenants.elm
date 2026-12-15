@@ -11,9 +11,12 @@ import Context exposing (Context, Out(..))
 import Copy
 import Copy.Tenants as Texts
 import Html exposing (Html)
+import Klar.Button as Button
 import Klar.FilterBar as FilterBar
+import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
+import Klar.Link as Link
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Rule as Rule
 import Klar.ServerList as ServerList
@@ -27,6 +30,7 @@ import Ui
 type alias Model =
     { list : ServerList.State Int Tenant
     , shown : Maybe String
+    , asked : Maybe ServerList.Request
     }
 
 
@@ -39,7 +43,7 @@ type Msg
 -}
 init : Model
 init =
-    { list = (ServerList.init "tenants" []).state, shown = Nothing }
+    { list = (ServerList.init "tenants" []).state, shown = Nothing, asked = Nothing }
 
 
 {-| The route was entered, or its address changed: put the list where the address says.
@@ -96,6 +100,7 @@ follow context model step =
 
             else
                 Just (ServerList.toQueryString step.state)
+        , asked = List.head (List.reverse step.requests) |> Maybe.map Just |> Maybe.withDefault model.asked
       }
     , Cmd.batch
         (Cmd.map ListMsg step.cmd
@@ -178,6 +183,27 @@ columns locale =
     ]
 
 
+{-| The CSV of every tenant the list's filters, search and sort match (not only this page): the
+same query as the list, at `export.csv` (COMMON 1.18). Main loads `/api/` links as files.
+-}
+exportLink : Context -> Model -> List (Html Msg)
+exportLink context model =
+    case model.asked of
+        Just request ->
+            [ Button.view
+                [ Button.secondary
+                , Button.id "tenants-export"
+                , Button.icon Icon.download
+                , Button.href (Link.internal (Api.listUrl "tenants/export.csv" (Tenants.listParams (fields (Settings.locale context.settings)) request) request))
+                , Button.settings context.settings
+                ]
+                (Texts.exportCsv (Settings.locale context.settings))
+            ]
+
+        Nothing ->
+            []
+
+
 view : Context -> Model -> { header : Html Msg, body : Html Msg }
 view context model =
     let
@@ -185,7 +211,7 @@ view context model =
             Settings.locale context.settings
     in
     { header =
-        Ui.pageHeader { title = Copy.tenants locale, subtitle = Texts.intro locale, actions = [] }
+        Ui.pageHeader { title = Copy.tenants locale, subtitle = Texts.intro locale, actions = exportLink context model }
     , body =
         Layout.stack [ Layout.gap 3 ]
             [ ServerList.viewFilterBar ListMsg

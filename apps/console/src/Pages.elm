@@ -1,4 +1,4 @@
-module Pages exposing (Model, Msg, enter, init, update, view)
+module Pages exposing (Model, Msg, discard, enter, init, isDirty, keepDraft, overlays, update, view)
 
 {-| The pages behind one union, so that Main stays small: each page has its model, message,
 `enter`, `update` and `view`. A page model survives moving between pages and is dropped when
@@ -7,6 +7,7 @@ the session ends or the person is switched (Main starts again from `init`).
 
 import Context exposing (Context, Out)
 import Html exposing (Html)
+import Klar.Overlay as Overlay exposing (Overlay)
 import Page.Appearance
 import Page.Dashboard
 import Page.Members
@@ -48,6 +49,28 @@ init =
     , profile = Page.Profile.init
     , edit = Page.TenantEdit.init
     }
+
+
+{-| Unsaved work on any page (the edit form): Main's `LeaveGuard` asks before leaving.
+-}
+isDirty : Model -> Bool
+isDirty model =
+    Page.TenantEdit.isDirty model.edit
+
+
+{-| "Leave" gave the unsaved work up: the edit page starts from the server next time.
+-}
+discard : Model -> Model
+discard model =
+    { model | edit = Page.TenantEdit.init }
+
+
+{-| The session ended (a 401): nothing is kept but an open draft, which is there again after
+the person signs in (C13).
+-}
+keepDraft : Model -> Model
+keepDraft model =
+    { init | edit = model.edit }
 
 
 {-| What is shown for a route: a page, or one of the two status pages.
@@ -262,6 +285,18 @@ view context route model =
 
         Missing ->
             { header = Html.text "", body = Page.NotFound.view context }
+
+
+{-| The dialogs of the page that is shown, for `AppShell.overlays`.
+-}
+overlays : Context -> Route -> Model -> List (Overlay Msg)
+overlays context route model =
+    case shown context route of
+        Overview _ ->
+            List.map (Overlay.map OverviewMsg) (Page.TenantOverview.overlays context model.overview)
+
+        _ ->
+            []
 
 
 wrap : (a -> Msg) -> { header : Html a, body : Html a } -> { header : Html Msg, body : Html Msg }
