@@ -262,6 +262,23 @@ is drawn as a button with `role="switch"`, `aria-checked` and `aria-readonly`,
 with the same `id`; give a switch whose `readOnly` changes while it may have the
 focus an `onCheck`. `disabled` wins over it. The default is `False`.
 
+Give the reason it cannot be changed with `hint`: it is shown with the label and
+read with the switch (`aria-describedby`). There is no separate "locked"
+attribute.
+
+    Switch.view
+        [ Switch.id "product-active"
+        , Switch.label "Active"
+        , Switch.checked product.active
+        , Switch.readOnly True
+        , Switch.hint "Products with open orders stay active."
+        , Switch.onCheck ActiveChecked
+        ]
+
+In a `Klar.Form`, put both in the control's attributes
+(`Form.switch v fields.active [ Switch.readOnly True, Switch.hint reason ]`); a
+hint declared with `Spec.hint` wins over yours, so leave it undeclared there.
+
 ### `id`
 
 ```elm

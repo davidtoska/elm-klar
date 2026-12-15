@@ -741,7 +741,24 @@ readOnly : Bool -> Attribute id msg
 
 While `True` the select shows its value but does not let the user change it:
 the list does not open, and there is no chevron or clear button. Unlike
-`disabled`, a read-only field can be focused. The default is `False`.
+`disabled`, a read-only field is not dimmed and can be focused, so a screen
+reader reads the value and says "read only" (`aria-readonly`). The default is
+`False`.
+
+Give the reason it cannot be changed with `hint`: it is shown under the field and
+read with it (`aria-describedby`). There is no separate "locked" attribute.
+
+    Select.view SelectMsg
+        [ Select.label "Warehouse"
+        , Select.options warehouses
+        , Select.readOnly True
+        , Select.hint "The order has shipped, so its warehouse is fixed."
+        ]
+        model.warehouse
+
+In a `Klar.Form`, put both in the control's attributes
+(`Form.select v fields.warehouse options [ Select.readOnly True, Select.hint reason ]`);
+a hint declared with `Spec.hint` wins over yours, so leave it undeclared there.
 
 ### `size`
 
