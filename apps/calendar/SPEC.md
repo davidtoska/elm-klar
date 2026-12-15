@@ -148,6 +148,15 @@ Added in N0: `GET api/health` -> `{"status":"ok","app":"northstar","schema":1}`;
 without a session. The new-route layer (Problem JSON, per-user Idempotency-Key, permissions,
 list contract) arrives in N4a.
 
+Added in N5 (pure functions, no handler calls them yet): `server/rrule.go` and `rrule_parse.go`
+(a Go port of `Klar.Recurrence` on day numbers; `tests/RecurrenceParityTest.elm` and
+`TestRRuleParityCases` hold the same 24 cases), `occurrence.go` (`expandEvent`: an event record
+becomes occurrence rows inside a horizon on the wall clock of its zone, at most 1 500 rows per
+series; a gap time moves forward, an overlap time takes the first; the first date of a series is
+an occurrence even when the rule would not give it, as in `Occurrence.expand`; an unreadable rule
+is one flagged row; all-day end conversion between the exclusive legacy date and the inclusive
+new one), `holidays.go` (NO, SE, GB, US with a code per day, no substitute days).
+
 ## 6. The frozen contract
 
 See plan section 0.1; `server/contract_test.go` asserts its HTTP items in seconds
