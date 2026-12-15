@@ -162,7 +162,7 @@ configureRow attributes =
 
 
 {-| A second line under the title, in gray: a customer, an address or a short
-description.
+note.
 -}
 secondary : String -> Attribute msg
 secondary text =

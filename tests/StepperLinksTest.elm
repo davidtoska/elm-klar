@@ -48,7 +48,33 @@ view =
 suite : Test
 suite =
     describe "Klar.Stepper links and counts"
-        [ test "steps with an href are real links, also those after the current step" <|
+        [ test "a step that opens a new tab says so to screen readers, in both languages" <|
+            \_ ->
+                let
+                    external =
+                        case Link.external "https://example.com/docs" of
+                            Just target ->
+                                [ Stepper.step "Docs" |> Stepper.withHref target ]
+
+                            Nothing ->
+                                []
+
+                    draw locale =
+                        view [ Stepper.settings (Settings.withLocale locale Settings.default) ] external
+                            |> Query.fromHtml
+                            |> Query.find [ Selector.tag "a" ]
+                in
+                Expect.all
+                    [ \_ -> draw Locale.en |> Query.has [ Selector.text "(opens in a new tab)" ]
+                    , \_ -> draw Locale.nb |> Query.has [ Selector.text "(åpnes i en ny fane)" ]
+                    ]
+                    ()
+        , test "an internal link step has no new-tab text" <|
+            \_ ->
+                view [ Stepper.current 1 ] chain
+                    |> Query.fromHtml
+                    |> Query.hasNot [ Selector.text "opens in a new tab" ]
+        , test "steps with an href are real links, also those after the current step" <|
             \_ ->
                 view [ Stepper.current 1 ] chain
                     |> Query.fromHtml

@@ -66,6 +66,16 @@ drawSelfClosing state =
         |> Query.fromHtml
 
 
+drawWith : List (ConfirmDialog.Attribute Msg) -> ConfirmDialog.State -> Query.Single Msg
+drawWith attributes state =
+    Overlay.host
+        { attributes = []
+        , page = []
+        , overlays = [ ConfirmDialog.view DialogMsg (ConfirmDialog.onConfirm Confirmed :: attributes) state "Cancel subscription?" ]
+        }
+        |> Query.fromHtml
+
+
 attr : String -> String -> Selector.Selector
 attr name value =
     Selector.attribute (Html.Attributes.attribute name value)
@@ -93,7 +103,23 @@ escapeOn html =
 suite : Test
 suite =
     describe "ConfirmDialog: busy and failed"
-        [ describe "while the request runs"
+        [ describe "the cancel label"
+            [ test "cancelLabel sets the dismiss button text next to a confirm label that says Cancel" <|
+                \_ ->
+                    drawWith [ ConfirmDialog.confirmLabel "Cancel subscription", ConfirmDialog.cancelLabel "Keep" ] opened
+                        |> Expect.all
+                            [ Query.find [ Selector.id "delete-cancel" ] >> Query.has [ Selector.text "Keep" ]
+                            , Query.find [ Selector.id "delete-confirm" ] >> Query.has [ Selector.text "Cancel subscription" ]
+                            ]
+            , test "the default is the locale text" <|
+                \_ ->
+                    Expect.all
+                        [ \_ -> draw Locale.en opened |> Query.find [ Selector.id "delete-cancel" ] |> Query.has [ Selector.text "Cancel" ]
+                        , \_ -> draw Locale.nb opened |> Query.find [ Selector.id "delete-cancel" ] |> Query.has [ Selector.text "Avbryt" ]
+                        ]
+                        ()
+            ]
+        , describe "while the request runs"
             [ test "the confirm button is busy and the dialog says so" <|
                 \_ ->
                     draw Locale.en (ConfirmDialog.setBusy opened)
