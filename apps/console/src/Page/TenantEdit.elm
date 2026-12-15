@@ -44,6 +44,7 @@ type alias Fields =
     , city : Form.Field String
     , timezone : Form.Field String
     , tags : Form.Field (List String)
+    , theme : Form.Field (Maybe String)
     }
 
 
@@ -58,6 +59,7 @@ type alias Values =
     , city : String
     , timezone : String
     , tags : List String
+    , theme : Maybe String
     }
 
 
@@ -76,7 +78,13 @@ tenantForm locale =
         |> Spec.with (Spec.text (Texts.city locale) |> Spec.required |> Spec.serverKey "city")
         |> Spec.with (Spec.text (Texts.timezone locale) |> Spec.required |> Spec.serverKey "timezone")
         |> Spec.with (Spec.tags (Texts.tags locale) |> Spec.atMost 12 |> Spec.serverKey "tags")
+        |> Spec.with (Spec.choice (Ids.list identity themeKeys) (Texts.theme locale) |> Spec.serverKey "theme")
         |> Spec.build
+
+
+themeKeys : List String
+themeKeys =
+    List.map Theme.key Theme.all
 
 
 fieldsOf : Locale -> Fields
@@ -168,6 +176,7 @@ fill locale e state =
         |> Form.set f.city e.city
         |> Form.set f.timezone e.timezone
         |> Form.set f.tags e.tags
+        |> Form.set f.theme e.theme
 
 
 {-| One choice of the conflict view, written into the draft.
@@ -212,6 +221,9 @@ applyChoice locale ( key, chosen ) state =
         "tags" ->
             Form.set f.tags (String.split "," value |> List.map String.trim |> List.filter ((/=) "")) state
 
+        "theme" ->
+            Form.set f.theme chosen state
+
         _ ->
             state
 
@@ -235,12 +247,13 @@ draft locale state e =
         , city = Form.get f.city state
         , timezone = Form.get f.timezone state
         , tags = Form.get f.tags state
+        , theme = Form.get f.theme state
     }
 
 
 fieldKeys : List String
 fieldKeys =
-    [ "name", "billingEmail", "country", "orgNumber", "vatId", "addressLine", "postalCode", "city", "timezone", "tags" ]
+    [ "name", "billingEmail", "country", "orgNumber", "vatId", "addressLine", "postalCode", "city", "timezone", "tags", "theme" ]
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
@@ -312,6 +325,7 @@ update context msg model =
                                                 , city = r.values.city
                                                 , timezone = r.values.timezone
                                                 , tags = r.values.tags
+                                                , theme = r.values.theme
                                             }
                                         )
                                 , decoder = TenantEdit.decoder
@@ -418,6 +432,9 @@ conflictView context model base =
                 "timezone" ->
                     Texts.timezone locale
 
+                "theme" ->
+                    Texts.theme locale
+
                 _ ->
                     Texts.tags locale
 
@@ -457,6 +474,9 @@ body context model base =
 
         countryOptions =
             Remote.Loaded (List.map (\code -> Select.option code (Copy.country locale code)) Tenants.countries)
+
+        themeOptions =
+            Remote.Loaded (List.map (\theme -> Select.option (Theme.key theme) (Theme.name locale theme)) Theme.all)
     in
     [ conflictView context model base
     , FormLayout.view [ FormLayout.id "tenant-edit", FormLayout.onSubmit Save, FormLayout.settings context.settings ]
@@ -473,6 +493,7 @@ body context model base =
             , Form.textInput v f.postalCode []
             , Form.textInput v f.city []
             , Form.tagInput v f.tags []
+            , Form.select v f.theme themeOptions []
             ]
         , FormLayout.actions
             [ Submission.view [ FormLayout.onRetry Save, FormLayout.settings context.settings ] (Form.submission model.form)

@@ -86,7 +86,7 @@ State per screen: `built`, `partial: what is missing`, `planned`. S1 built the s
 | 5 | `/tenants` | Tenants | S2, S4 | partial: search, sort, paging, filters status, plan, country, region, tag, created, MRR in the address; CSV export link with the list query, saved views (own on the server, three shared and locked), bulk add/remove tag across pages, quick pills Trials, Suspended, Enterprise (S4, 15 Dec: "Trials ending" and "Past due" have no server filter yet, so the pills are Trials and Suspended); missing: row menu |
 | 6 | `/tenants/new` | New tenant | S5 | planned |
 | 7 | `/tenants/{id}` | Tenant overview | S3, S4 | built: facts, stats, the lifecycle with its actions for staff (SplitButton, ConfirmDialog with reason and typed slug), the suspended Alert, Recent activity (Timeline from the trail) (S3, S4) |
-| 8 | `/tenants/{id}/edit` | Edit tenant | S4 | partial: Form.Spec form, 422 on the fields, 409 with ConflictResolver and merge (C6), LeaveGuard (leaving asks; a lost session keeps the draft); missing: theme field |
+| 8 | `/tenants/{id}/edit` | Edit tenant | S4 | partial: Form.Spec form, 422 on the fields, 409 with ConflictResolver and merge (C6), LeaveGuard (leaving asks; a lost session keeps the draft); theme Select (S4 done) |
 | 9 | `/tenants/{id}/members` | Members | S3, S5 | partial: search, sort, paging, filters status and second factor in the address (S3); missing: role filter, last-seen filter, bulk, export (S5) |
 | 10 | `/tenants/{id}/members/{uid}` | Member | S5, S7, S8 | planned (read API built in S1) |
 | 11 | `/tenants/{id}/invitations` | Invitations | S6 | planned |

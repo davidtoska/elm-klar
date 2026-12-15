@@ -1,4 +1,4 @@
-module Copy.TenantEdit exposing (address, billingEmail, cancel, city, conflictTitle, country, intro, name, orgNumber, postalCode, save, saved, tags, timezone, vatId)
+module Copy.TenantEdit exposing (address, billingEmail, cancel, city, conflictTitle, country, intro, name, orgNumber, postalCode, save, saved, tags, theme, timezone, vatId)
 
 {-| The texts of Edit tenant, in both languages (COMMON 1.13).
 -}
@@ -54,6 +54,11 @@ city locale =
 timezone : Locale -> String
 timezone locale =
     Locale.pick locale { nb = "Tidssone", en = "Time zone" }
+
+
+theme : Locale -> String
+theme locale =
+    Locale.pick locale { nb = "Tema", en = "Theme" }
 
 
 tags : Locale -> String
