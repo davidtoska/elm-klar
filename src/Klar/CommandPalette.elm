@@ -206,21 +206,23 @@ section goes away when the typing pauses.
 -}
 
 import Browser.Dom as Dom
-import Dict
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Html.Events as Events
 import Json.Decode as Decode exposing (Decoder)
 import Klar.Button as Button
+import Klar.CommandPalette.Helpers as Helpers exposing (itemHeight, resultsPadding)
+import Klar.CommandPalette.Ids exposing (inputId, listId, listboxId, optionId, retryId)
+import Klar.CommandPalette.Text as Text
+import Klar.CommandPalette.Types exposing (Config, ItemData, Placed, PlacedBlock, PlacedRow(..), Reveal, SectionData(..))
 import Klar.EmptyState as EmptyState
 import Klar.Icon as Icon exposing (Icon)
 import Klar.Internal as Internal
 import Klar.Internal.Event as Event
-import Klar.Internal.Freshness as Freshness
 import Klar.Kbd as Kbd
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Overlay as Overlay exposing (Overlay)
-import Klar.Remote as Remote exposing (Problem, Remote(..))
+import Klar.Remote as Remote exposing (Remote)
 import Klar.Search as Search
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Shortcut as Shortcut
@@ -329,15 +331,6 @@ type Msg
     | FocusRetry
     | FocusInput
     | Noop
-
-
-{-| The highlighted entry and the part of the list that must be visible.
--}
-type alias Reveal =
-    { key : String
-    , top : Int
-    , bottom : Int
-    }
 
 
 {-| Handles typing, the pause before `query` changes, the highlight, closing and
@@ -487,31 +480,6 @@ searchWait =
     300
 
 
-inputId : String -> String
-inputId id =
-    id ++ "-input"
-
-
-listboxId : String -> String
-listboxId id =
-    id ++ "-listbox"
-
-
-listId : String -> String
-listId id =
-    id ++ "-list"
-
-
-retryId : String -> String
-retryId id =
-    id ++ "-retry"
-
-
-optionId : String -> Int -> String
-optionId id index =
-    id ++ "-option-" ++ String.fromInt index
-
-
 scrollList : String -> Float -> Cmd Msg
 scrollList id y =
     Dom.setViewportOf id 0 y
@@ -558,19 +526,6 @@ functions.
 -}
 type Item msg
     = Item (ItemData msg)
-
-
-type alias ItemData msg =
-    { id : Maybe String
-    , label : String
-    , description : Maybe String
-    , icon : Maybe Icon
-    , shortcut : Maybe Shortcut.Keys
-    , keywords : List String
-    , commands : List String
-    , disabled : Maybe String
-    , onSelect : msg
-    }
 
 
 {-| A command or a piece of content. The first argument is the label that is
@@ -672,7 +627,7 @@ argument items (State state) =
         rests =
             items
                 |> List.concatMap (\(Item data) -> data.commands)
-                |> List.filterMap (commandRest normalized)
+                |> List.filterMap (Helpers.commandRest normalized)
     in
     case List.sortBy String.length rests of
         shortest :: _ ->
@@ -681,28 +636,6 @@ argument items (State state) =
 
         [] ->
             words
-
-
-{-| What is left of the normalized query after the command, when the query starts
-with the command followed by a space or nothing.
--}
-commandRest : String -> String -> Maybe String
-commandRest normalizedQuery command =
-    let
-        start =
-            String.trim (Search.normalize command)
-    in
-    if start == "" then
-        Nothing
-
-    else if normalizedQuery == start then
-        Just ""
-
-    else if String.startsWith (start ++ " ") normalizedQuery then
-        Just (String.dropLeft (String.length start) normalizedQuery)
-
-    else
-        Nothing
 
 
 {-| A stable identity, for items with the same label (two customers called "Ada
@@ -727,11 +660,6 @@ withDisabled reason =
     mapItem (\data -> { data | disabled = Just reason })
 
 
-isEnabled : Item msg -> Bool
-isEnabled (Item data) =
-    data.disabled == Nothing
-
-
 mapItem : (ItemData msg -> ItemData msg) -> Item msg -> Item msg
 mapItem change (Item data) =
     Item (change data)
@@ -745,13 +673,7 @@ mapItem change (Item data) =
 itself) or `remote` (items the application provides).
 -}
 type Section msg
-    = StaticSection String (List (Item msg))
-    | RemoteSection
-        { title : String
-        , remote : Remote (List (Item msg))
-        , onRetry : Maybe msg
-        , emptyText : Maybe String
-        }
+    = Section (SectionData msg)
 
 
 {-| A titled group of items that the palette filters and ranks itself as the
@@ -762,7 +684,7 @@ user types. The section is left out while no item matches.
 -}
 section : String -> List (Item msg) -> Section msg
 section title items =
-    StaticSection title items
+    Section (StaticSection title (List.map (\(Item data) -> data) items))
 
 
 {-| A titled group of items that the application provides, for example the result
@@ -775,7 +697,14 @@ and `withEmptyText`.
 -}
 remote : String -> Remote (List (Item msg)) -> Section msg
 remote title data =
-    RemoteSection { title = title, remote = data, onRetry = Nothing, emptyText = Nothing }
+    Section
+        (RemoteSection
+            { title = title
+            , remote = Remote.map (List.map (\(Item entry) -> entry)) data
+            , onRetry = Nothing
+            , emptyText = Nothing
+            }
+        )
 
 
 {-| The message that the "Try again" button of a failed remote section sends. The
@@ -785,8 +714,8 @@ button is only shown for a problem that is worth retrying (see
 onRetry : msg -> Section msg -> Section msg
 onRetry msg found =
     case found of
-        RemoteSection data ->
-            RemoteSection { data | onRetry = Just msg }
+        Section (RemoteSection data) ->
+            Section (RemoteSection { data | onRetry = Just msg })
 
         other ->
             other
@@ -803,8 +732,8 @@ section made with `section`.
 withEmptyText : String -> Section msg -> Section msg
 withEmptyText text found =
     case found of
-        RemoteSection data ->
-            RemoteSection { data | emptyText = Just text }
+        Section (RemoteSection data) ->
+            Section (RemoteSection { data | emptyText = Just text })
 
         other ->
             other
@@ -819,17 +748,6 @@ to `view`; later attributes win over earlier ones.
 -}
 type Attribute msg
     = Attribute (Config msg -> Config msg)
-
-
-type alias Config msg =
-    { sections : List (Section msg)
-    , recent : List (Item msg)
-    , placeholder : Maybe String
-    , label : Maybe String
-    , emptyText : Maybe String
-    , locale : Locale
-    , settings : Settings
-    }
 
 
 configure : List (Attribute msg) -> Config msg
@@ -850,7 +768,7 @@ configure attributes =
 -}
 sections : List (Section msg) -> Attribute msg
 sections value =
-    Attribute (\config -> { config | sections = value })
+    Attribute (\config -> { config | sections = List.map (\(Section data) -> data) value })
 
 
 {-| Items shown first, under the heading "Recent", while the query is empty:
@@ -858,7 +776,7 @@ the commands the user ran last, for example. The default is none.
 -}
 recent : List (Item msg) -> Attribute msg
 recent value =
-    Attribute (\config -> { config | recent = value })
+    Attribute (\config -> { config | recent = List.map (\(Item data) -> data) value })
 
 
 {-| The hint in the empty search box. The default is "Search commands and
@@ -901,323 +819,6 @@ settings given =
 
 
 
--- LAYOUT (heights in px; they must match overlay.css)
-
-
-resultsPadding : Int
-resultsPadding =
-    4
-
-
-headingHeight : Int
-headingHeight =
-    28
-
-
-itemHeight : Int
-itemHeight =
-    36
-
-
-noticeHeight : Int
-noticeHeight =
-    40
-
-
-{-| A section as it is drawn: `busy` while its items are being refreshed (or the
-query has not settled yet), `old` with "Old data from 14:05" when the last
-refresh failed.
--}
-type alias Block msg =
-    { key : String
-    , title : String
-    , busy : Bool
-    , old : Maybe String
-    , body : List (Body msg)
-    }
-
-
-type Body msg
-    = EntryBody (Item msg) String
-    | LoadingBody
-    | FailureBody Problem String (Maybe msg)
-    | EmptyBody String
-
-
-type alias PlacedBlock msg =
-    { id : String
-    , title : String
-    , busy : Bool
-    , old : Maybe String
-    , rows : List (PlacedRow msg)
-    }
-
-
-type PlacedRow msg
-    = EntryRow (Placed msg)
-    | LoadingRow
-    | FailureRow Problem String (Maybe msg)
-    | EmptyRow String
-
-
-type alias Placed msg =
-    { key : String
-    , index : Int
-    , item : Item msg
-    , top : Int
-    , revealTop : Int
-    }
-
-
-texts : Locale -> { placeholder : String, label : String, noResults : String, recent : String, retry : String, clear : String, navigate : String, select : String, close : String, searching : String }
-texts language =
-    { placeholder = Locale.pick language { nb = "Søk etter kommandoer og innhold ...", en = "Search commands and content ..." }
-    , label = Locale.pick language { nb = "Kommandopalett", en = "Command palette" }
-    , noResults = Locale.pick language { nb = "Ingen treff", en = "No results" }
-    , recent = Locale.pick language { nb = "Nylig brukt", en = "Recent" }
-    , retry = Locale.pick language { nb = "Prøv igjen", en = "Try again" }
-    , clear = Locale.pick language { nb = "Tøm søket", en = "Clear search" }
-    , navigate = Locale.pick language { nb = "Naviger", en = "Navigate" }
-    , select = Locale.pick language { nb = "Velg", en = "Select" }
-    , close = Locale.pick language { nb = "Lukk", en = "Close" }
-    , searching = Locale.pick language { nb = "Søker ...", en = "Searching ..." }
-    }
-
-
-{-| The groups to show for this query: static sections filtered and ranked,
-remote sections as the application gave them. `settled` is false while the
-typing has not paused yet: the remote sections still show the answer to the
-last query, so they are drawn busy.
--}
-buildBlocks : Config msg -> String -> Bool -> List (Block msg)
-buildBlocks config text settled =
-    let
-        words =
-            String.trim text
-
-        language =
-            texts config.locale
-
-        recentBlock =
-            if words == "" && not (List.isEmpty config.recent) then
-                [ { key = "recent", title = language.recent, busy = False, old = Nothing, body = keyedBody "recent" config.recent } ]
-
-            else
-                []
-
-        blockFor index found =
-            let
-                key =
-                    "s" ++ String.fromInt index
-
-                block title body =
-                    { key = key, title = title, busy = False, old = Nothing, body = body }
-            in
-            case found of
-                StaticSection title items ->
-                    let
-                        matching =
-                            rankItems words items
-                    in
-                    if List.isEmpty matching then
-                        []
-
-                    else
-                        [ block title (keyedBody key matching) ]
-
-                RemoteSection data ->
-                    let
-                        ( current, freshness ) =
-                            Freshness.settle data.remote
-
-                        loadingRows =
-                            [ LoadingBody, LoadingBody, LoadingBody ]
-
-                        -- refreshed, or with "Old data" after a failed refresh
-                        withFreshness body =
-                            { key = key
-                            , title = data.title
-                            , busy = Freshness.busy freshness || not settled
-                            , old =
-                                case freshness of
-                                    Freshness.Stale old ->
-                                        Just (Freshness.text config.locale config.settings old.at)
-
-                                    _ ->
-                                        Nothing
-                            , body = body
-                            }
-                    in
-                    case current of
-                        NotAsked ->
-                            if words == "" || settled then
-                                -- Nothing was asked for this query: the
-                                -- application found it too short, or it is a
-                                -- command still waiting for its argument.
-                                []
-
-                            else
-                                -- the typing has not paused yet: the request is
-                                -- about to start
-                                [ block data.title loadingRows ]
-
-                        Loading ->
-                            [ block data.title loadingRows ]
-
-                        Failed problem ->
-                            [ block data.title [ FailureBody problem (Remote.title config.locale problem) data.onRetry ] ]
-
-                        Loaded [] ->
-                            [ withFreshness [ EmptyBody (Maybe.withDefault (Maybe.withDefault language.noResults config.emptyText) data.emptyText) ] ]
-
-                        Loaded items ->
-                            [ withFreshness (keyedBody key items) ]
-
-                        -- `settle` has turned a `Kept` into `Loaded`
-                        Kept _ ->
-                            []
-    in
-    recentBlock ++ List.concat (List.indexedMap blockFor config.sections)
-
-
-{-| Give every item a key that is unique within the palette, also when labels
-repeat.
--}
-keyedBody : String -> List (Item msg) -> List (Body msg)
-keyedBody sectionKey items =
-    items
-        |> List.foldl
-            (\((Item data) as entry) ( seen, collected ) ->
-                let
-                    base =
-                        Maybe.withDefault data.label data.id
-
-                    times =
-                        Dict.get base seen |> Maybe.withDefault 0
-                in
-                ( Dict.insert base (times + 1) seen
-                , EntryBody entry (sectionKey ++ "|" ++ base ++ "|" ++ String.fromInt times) :: collected
-                )
-            )
-            ( Dict.empty, [] )
-        |> Tuple.second
-        |> List.reverse
-
-
-rankItems : String -> List (Item msg) -> List (Item msg)
-rankItems words items =
-    if words == "" then
-        items
-
-    else
-        items
-            |> List.filterMap (\entry -> Maybe.map (\points -> ( points, entry )) (scoreItem words entry))
-            |> List.sortBy Tuple.first
-            |> List.map Tuple.second
-
-
-scoreItem : String -> Item msg -> Maybe Int
-scoreItem words (Item data) =
-    let
-        calledBy =
-            List.any (\command -> commandRest (Search.normalize words) command /= Nothing) data.commands
-
-        byLabel =
-            Search.score words data.label
-
-        everything =
-            String.join " " (data.label :: Maybe.withDefault "" data.description :: data.keywords)
-
-        byAll =
-            Search.score words everything |> Maybe.map (\points -> points + 4)
-    in
-    if calledBy then
-        Just 0
-
-    else
-        case ( byLabel, byAll ) of
-            ( Just a, Just b ) ->
-                Just (min a b)
-
-            ( Just a, Nothing ) ->
-                Just a
-
-            ( Nothing, other ) ->
-                other
-
-
-{-| Number the entries and compute where each row sits in the scrolling
-list, so the keyboard can keep the highlighted entry in view.
--}
-place : String -> List (Block msg) -> ( List (PlacedBlock msg), List (Placed msg) )
-place paletteId blocks =
-    let
-        placeBlock block done =
-            let
-                revealHeading =
-                    if done.y <= resultsPadding then
-                        0
-
-                    else
-                        done.y
-
-                placeRow body cursor =
-                    case body of
-                        EntryBody entry key ->
-                            let
-                                placed =
-                                    { key = key
-                                    , index = cursor.index
-                                    , item = entry
-                                    , top = cursor.y
-                                    , revealTop =
-                                        if List.isEmpty cursor.rows then
-                                            revealHeading
-
-                                        else
-                                            cursor.y
-                                    }
-                            in
-                            { y = cursor.y + itemHeight
-                            , index = cursor.index + 1
-                            , rows = EntryRow placed :: cursor.rows
-                            , entries = placed :: cursor.entries
-                            }
-
-                        LoadingBody ->
-                            { cursor | y = cursor.y + itemHeight, rows = LoadingRow :: cursor.rows }
-
-                        FailureBody problem title retry ->
-                            { cursor | y = cursor.y + noticeHeight, rows = FailureRow problem title retry :: cursor.rows }
-
-                        EmptyBody text ->
-                            { cursor | y = cursor.y + noticeHeight, rows = EmptyRow text :: cursor.rows }
-
-                finished =
-                    List.foldl placeRow
-                        { y = done.y + headingHeight, index = done.index, rows = [], entries = [] }
-                        block.body
-            in
-            { y = finished.y
-            , index = finished.index
-            , blocks =
-                { id = paletteId ++ "-group-" ++ block.key
-                , title = block.title
-                , busy = block.busy
-                , old = block.old
-                , rows = List.reverse finished.rows
-                }
-                    :: done.blocks
-            , entries = finished.entries ++ done.entries
-            }
-
-        result =
-            List.foldl placeBlock { y = resultsPadding, index = 0, blocks = [], entries = [] } blocks
-    in
-    ( List.reverse result.blocks, List.reverse result.entries )
-
-
-
 -- VIEW
 
 
@@ -1253,23 +854,23 @@ viewPalette toMsg attributes onTop (State state) =
                 configure attributes
 
             language =
-                texts config.locale
+                Text.texts config.locale
 
             words =
                 String.trim state.query
 
             ( blocks, entries ) =
-                place state.id (entriesFirst (buildBlocks config state.query (String.trim state.query == state.searched)))
+                Helpers.place state.id (Helpers.entriesFirst (Helpers.buildBlocks config state.query (String.trim state.query == state.searched)))
 
             ( entryBlocks, noticeBlocks ) =
-                List.partition (\block -> List.any isEntryRow block.rows) blocks
+                List.partition (\block -> List.any Helpers.isEntryRow block.rows) blocks
 
             count =
                 List.length entries
 
             -- the entries that can run: a disabled item is never highlighted
             usable =
-                List.filter (\entry -> isEnabled entry.item) entries
+                List.filter (\entry -> Helpers.isEnabled entry.item) entries
 
             usableCount =
                 List.length usable
@@ -1301,14 +902,14 @@ viewPalette toMsg attributes onTop (State state) =
                         Nothing
 
             anyLoading =
-                List.any (\block -> block.busy || List.any isLoadingRow block.rows) blocks
+                List.any (\block -> block.busy || List.any Helpers.isLoadingRow block.rows) blocks
 
             -- "Old data from 14:05" of the sections whose last refresh failed
             oldText =
                 List.filterMap .old blocks |> List.head
 
             hasRetry =
-                List.any (\block -> List.any isRetryRow block.rows) blocks
+                List.any (\block -> List.any Helpers.isRetryRow block.rows) blocks
 
             nothingToShow =
                 List.isEmpty blocks
@@ -1358,7 +959,7 @@ viewPalette toMsg attributes onTop (State state) =
                     ]
 
             runMsg =
-                Maybe.map (\entry -> selectMsg entry.item) activeEntry
+                Maybe.map (\entry -> entry.item.onSelect) activeEntry
 
             statusText =
                 if anyLoading then
@@ -1368,7 +969,7 @@ viewPalette toMsg attributes onTop (State state) =
                     Maybe.withDefault language.noResults config.emptyText
 
                 else
-                    resultCountText config.locale count
+                    Text.resultCountText config.locale count
 
             -- The failure and the old data are not notices inside the list (a
             -- listbox may only hold options): the polite status says them.
@@ -1517,65 +1118,6 @@ focusGuard lost =
             )
         ]
         []
-
-
-selectMsg : Item msg -> msg
-selectMsg (Item data) =
-    data.onSelect
-
-
-isEntryRow : PlacedRow msg -> Bool
-isEntryRow row =
-    case row of
-        EntryRow _ ->
-            True
-
-        _ ->
-            False
-
-
-{-| Sections with items first, then the ones that only have a notice, so the
-list of options is one piece and the placement (the scrolling of the highlight)
-follows the order on the page.
--}
-entriesFirst : List (Block msg) -> List (Block msg)
-entriesFirst blocks =
-    let
-        hasEntry block =
-            List.any
-                (\body ->
-                    case body of
-                        EntryBody _ _ ->
-                            True
-
-                        _ ->
-                            False
-                )
-                block.body
-    in
-    List.filter hasEntry blocks ++ List.filter (not << hasEntry) blocks
-
-
-isLoadingRow : PlacedRow msg -> Bool
-isLoadingRow row =
-    case row of
-        LoadingRow ->
-            True
-
-        _ ->
-            False
-
-
-{-| A failure with a "Try again" button.
--}
-isRetryRow : PlacedRow msg -> Bool
-isRetryRow row =
-    case row of
-        FailureRow problem _ (Just _) ->
-            Remote.isRetryable problem
-
-        _ ->
-            False
 
 
 viewSearch :
@@ -1804,77 +1346,79 @@ retryKeys toMsg =
 
 viewEntry : (Msg -> msg) -> Config msg -> { a | id : String } -> String -> Bool -> Placed msg -> Html msg
 viewEntry toMsg config state words isActive placed =
-    case placed.item of
-        Item data ->
-            -- The click goes first to the inner element, which closes the palette
-            -- and gives focus back, and then bubbles to the outer one, which sends
-            -- the application's message: a message that moves focus (it opens a
-            -- drawer) comes last and wins.
-            let
-                disabled =
-                    data.disabled /= Nothing
-            in
-            Html.div
-                ([ Internal.cls [ "klar-palette__row" ]
-                 , Attr.id (optionId state.id placed.index)
-                 , Attr.attribute "role" "option"
-                 , Attr.attribute "aria-selected"
-                    (if isActive then
-                        "true"
+    let
+        data =
+            placed.item
+    in
+    -- The click goes first to the inner element, which closes the palette
+    -- and gives focus back, and then bubbles to the outer one, which sends
+    -- the application's message: a message that moves focus (it opens a
+    -- drawer) comes last and wins.
+    let
+        disabled =
+            data.disabled /= Nothing
+    in
+    Html.div
+        ([ Internal.cls [ "klar-palette__row" ]
+         , Attr.id (optionId state.id placed.index)
+         , Attr.attribute "role" "option"
+         , Attr.attribute "aria-selected"
+            (if isActive then
+                "true"
 
-                     else
-                        "false"
-                    )
-                 ]
-                    ++ (if disabled then
-                            -- seen and found, but it runs nothing and stays open
-                            [ Attr.attribute "aria-disabled" "true" ]
+             else
+                "false"
+            )
+         ]
+            ++ (if disabled then
+                    -- seen and found, but it runs nothing and stays open
+                    [ Attr.attribute "aria-disabled" "true" ]
 
-                        else
-                            [ Events.onClick data.onSelect ]
-                       )
-                )
-                [ Html.div
-                    ([ Internal.cls
-                        [ "klar-palette__item"
-                        , if isActive then
-                            "klar-palette__item--active"
+                else
+                    [ Events.onClick data.onSelect ]
+               )
+        )
+        [ Html.div
+            ([ Internal.cls
+                [ "klar-palette__item"
+                , if isActive then
+                    "klar-palette__item--active"
 
-                          else
-                            ""
-                        , if disabled then
-                            "klar-palette__item--disabled"
+                  else
+                    ""
+                , if disabled then
+                    "klar-palette__item--disabled"
 
-                          else
-                            ""
-                        ]
-                     ]
-                        ++ (if disabled then
-                                []
-
-                            else
-                                [ Events.onClick (toMsg Picked)
-                                , Event.on "mousemove" (movedDecoder (toMsg (Hover placed.key)))
-                                ]
-                           )
-                    )
-                    [ Html.span [ Internal.cls [ "klar-palette__icon" ] ]
-                        [ Internal.viewMaybe Icon.view data.icon ]
-                    , Html.span [ Internal.cls [ "klar-palette__text" ] ]
-                        [ Html.span [ Internal.cls [ "klar-palette__label", "klar-truncate" ] ] (Search.highlight words data.label)
-                        , Internal.viewMaybe
-                            (\text -> Html.span [ Internal.cls [ "klar-palette__description", "klar-truncate" ] ] [ Html.text text ])
-                            (case data.disabled of
-                                Just reason ->
-                                    Just reason
-
-                                Nothing ->
-                                    data.description
-                            )
-                        ]
-                    , Internal.viewMaybe (viewShortcut config) data.shortcut
-                    ]
+                  else
+                    ""
                 ]
+             ]
+                ++ (if disabled then
+                        []
+
+                    else
+                        [ Events.onClick (toMsg Picked)
+                        , Event.on "mousemove" (movedDecoder (toMsg (Hover placed.key)))
+                        ]
+                   )
+            )
+            [ Html.span [ Internal.cls [ "klar-palette__icon" ] ]
+                [ Internal.viewMaybe Icon.view data.icon ]
+            , Html.span [ Internal.cls [ "klar-palette__text" ] ]
+                [ Html.span [ Internal.cls [ "klar-palette__label", "klar-truncate" ] ] (Search.highlight words data.label)
+                , Internal.viewMaybe
+                    (\text -> Html.span [ Internal.cls [ "klar-palette__description", "klar-truncate" ] ] [ Html.text text ])
+                    (case data.disabled of
+                        Just reason ->
+                            Just reason
+
+                        Nothing ->
+                            data.description
+                    )
+                ]
+            , Internal.viewMaybe (viewShortcut config) data.shortcut
+            ]
+        ]
 
 
 {-| Pointer movement, not just a pointer that rests where the list scrolled to.
@@ -1944,16 +1488,3 @@ hint keys text =
         [ Internal.kbdCombo keys
         , Html.text text
         ]
-
-
-resultCountText : Locale -> Int -> String
-resultCountText language count =
-    Locale.pick language
-        { nb = String.fromInt count ++ " treff"
-        , en =
-            if count == 1 then
-                "1 result"
-
-            else
-                String.fromInt count ++ " results"
-        }
