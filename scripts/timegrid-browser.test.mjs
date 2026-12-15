@@ -8,7 +8,9 @@
 // per resource, a held event carried into the next week with the keyboard and a mouse drag held
 // past the first day (its note drawn and said, then the previous week shown), arrows that
 // follow the screen in a right-to-left page, the actions menu of an event (Shift+F10, the
-// context menu key, a right click; the focus back on the event after Escape and a pick), an
+// context menu key, a right click; the focus back on the event after Escape and a pick; on an
+// all-day event the arrows wrap past the separator, Tab closes it and Delete keeps the focus in
+// the grid), an
 // all-day event moved in a month with the keyboard (the focus kept across weeks and after
 // Escape; Space opens an event at a time), and the states
 // of the events (loading busy, failed with Try again, Norwegian text).
@@ -719,6 +721,65 @@ test('the time grid with the keyboard, the mouse and the screen reader', { timeo
     await frames(b);
     assert.ok(await count(b, '#timegrid-month .klar-time-grid__event') > 5, 'Try again shows the data');
     assert.notEqual((await active(b)).tag, 'BODY', 'the focus is not lost with the Try again button');
+  });
+
+  await t.test('the actions menu with the keyboard on an all-day event: the context menu key, the arrows, Delete', async () => {
+    const event = 'timegrid-week-event-b11';
+    // the focus stays on the menu, which names the highlighted item with aria-activedescendant
+    const where = () => b.evaluate(`(() => { const e = document.activeElement; const at = e.getAttribute("aria-activedescendant"); const item = at && document.getElementById(at);
+      return { menu: !!e.closest(".klar-context"), role: e.getAttribute("role"), item: item ? item.getAttribute("role") : null, text: item ? item.textContent.trim() : null }; })()`);
+    await b.evaluate('document.getElementById("timegrid-week").scrollIntoView()');
+    await focus(b, `#${event}`);
+    assert.equal((await active(b)).id, event);
+    assert.equal(await b.evaluate(`document.getElementById("${event}").getAttribute("aria-keyshortcuts")`), 'Shift+F10', 'an all-day event says its menu key too');
+
+    await press(b, 'ContextMenu');
+    await settle(b);
+    assert.equal(await count(b, '#timegrid-week .klar-context'), 1, 'the context menu key opens one menu');
+    assert.match(await b.evaluate('document.querySelector("#timegrid-week .klar-context").textContent'), /Actions for Inventory week/, 'the menu is named after the event');
+    // every item has a name, and the separator is not an item
+    const items = await b.evaluate('[...document.querySelectorAll("#timegrid-week .klar-context [role=menuitem]")].map(e => e.textContent.trim())');
+    assert.deepEqual(items, ['Duplicate', 'Delete'], JSON.stringify(items));
+    let now = await where();
+    assert.deepEqual([now.menu, now.role, now.item, now.text], [true, 'menu', 'menuitem', 'Duplicate'], 'the focus is on the menu, its first item highlighted: ' + JSON.stringify(now));
+    // a second Shift+F10 inside the menu opens no second menu
+    await press(b, 'F10', shift);
+    await settle(b);
+    assert.equal(await count(b, '#timegrid-week .klar-context'), 1, 'still one menu');
+    now = await where();
+    assert.ok(now.menu, 'the focus stays in the menu: ' + JSON.stringify(now));
+    await press(b, 'ArrowDown');
+    now = await where();
+    assert.deepEqual([now.item, now.text], ['menuitem', 'Delete'], 'ArrowDown passes the separator to Delete: ' + JSON.stringify(now));
+    await press(b, 'ArrowDown');
+    now = await where();
+    assert.equal(now.text, 'Duplicate', 'ArrowDown at the last item wraps to the first: ' + JSON.stringify(now));
+    await press(b, 'ArrowUp');
+    now = await where();
+    assert.equal(now.text, 'Delete', 'ArrowUp at the first item wraps to the last: ' + JSON.stringify(now));
+
+    // Tab closes the menu (a menu holds no Tab stop) and the focus does not fall to the page
+    await press(b, 'Tab');
+    await settle(b);
+    assert.equal(await count(b, '#timegrid-week .klar-context'), 0, 'Tab closes the menu');
+    assert.notEqual((await active(b)).tag, 'BODY', 'the focus is not lost after Tab');
+
+    await focus(b, `#${event}`);
+    await press(b, 'F10', shift);
+    await settle(b);
+    assert.equal((await where()).text, 'Duplicate', 'the menu opens at its first item again');
+    await press(b, 'ArrowDown');
+    assert.equal((await where()).text, 'Delete');
+    await press(b, 'Enter');
+    await settle(b);
+    assert.equal(await read(b), 'menu: Delete b11', 'Enter on Delete picks it');
+    assert.equal(await count(b, '#timegrid-week .klar-context'), 0, 'and closes the menu');
+    assert.equal(await count(b, `#${event}`), 0, 'the event is gone');
+    now = await active(b);
+    assert.notEqual(now.tag, 'BODY', 'the focus is not lost with the deleted event');
+    assert.ok(await b.evaluate('!!document.activeElement.closest("#timegrid-week")'), 'the focus is in the grid: ' + JSON.stringify(now));
+    const ids = await b.evaluate('(() => { const ids = [...document.querySelectorAll("[id]")].map(e => e.id); return ids.filter((id, i) => ids.indexOf(id) !== i); })()');
+    assert.deepEqual(ids, [], 'no duplicate ids');
   });
 
   assert.deepEqual(b.errors, [], 'no console errors');

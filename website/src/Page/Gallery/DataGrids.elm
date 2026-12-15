@@ -113,6 +113,9 @@ type alias Model =
     { products : List Product
     , grid : Grid.State String
     , longGrid : Grid.State String
+
+    -- a long grid with a pinned column and a footer of totals
+    , totalsGrid : Grid.State String
     , saved : Int
 
     -- the grid that saves row by row: its rows, the save of each row (by SKU) and how
@@ -134,6 +137,7 @@ type alias Model =
 type Msg
     = GridMsg Grid.Msg
     | LongGridMsg Grid.Msg
+    | TotalsGridMsg Grid.Msg
     | Save Settings
     | RevertAll
     | AllActive Settings
@@ -152,6 +156,7 @@ init =
     ( { products = products
       , grid = Grid.init "price-list-grid"
       , longGrid = Grid.init "long-grid"
+      , totalsGrid = Grid.init "totals-grid"
       , saved = 0
       , rowProducts = List.take 5 products
       , rowGrid = Grid.init "row-save-grid"
@@ -191,6 +196,13 @@ update msg model =
                     Grid.update inner model.longGrid
             in
             ( { model | longGrid = grid }, Cmd.map LongGridMsg cmd )
+
+        TotalsGridMsg inner ->
+            let
+                ( grid, cmd ) =
+                    Grid.update inner model.totalsGrid
+            in
+            ( { model | totalsGrid = grid }, Cmd.map TotalsGridMsg cmd )
 
         Save settings ->
             let
@@ -455,6 +467,41 @@ longAttributes settings =
     ]
 
 
+{-| Two thousand products in a virtual grid: SKU pinned, a footer of totals that stays
+at the bottom of the box.
+-}
+totalsProducts : List Product
+totalsProducts =
+    List.take 2000 longProducts
+
+
+totalsAttributes : Settings -> List (Grid.Attribute String Product Msg)
+totalsAttributes settings =
+    [ Grid.ariaLabel "Long product list with totals"
+    , Grid.settings settings
+    , Grid.rowId Ids.string .sku
+    , Grid.remote (Remote.Loaded totalsProducts)
+    , Grid.virtual
+    , Grid.columns
+        [ Grid.text skuColumn { header = "SKU", get = .sku, set = \value row -> { row | sku = value } }
+            |> Grid.readOnly
+            |> Grid.pinned
+        , Grid.text nameColumn { header = "Product", get = .name, set = \value row -> { row | name = value } }
+            |> Grid.required
+        , Grid.money Money.nok priceColumn { header = "Price (NOK)", get = .price, set = \value row -> { row | price = value } }
+            |> Grid.required
+            |> Grid.footerAverage
+        , Grid.number stockColumn { header = "Stock", get = .stock >> Maybe.map toFloat, set = \value row -> { row | stock = Maybe.map round value } }
+            |> Grid.whole
+            |> Grid.range 0 100000
+            |> Grid.footerSum
+        , Grid.date availableFromColumn { header = "Available from", get = .availableFrom, set = \value row -> { row | availableFrom = value } }
+        , Grid.text (Grid.columnId "note") { header = "Note", get = always "", set = \_ row -> row }
+            |> Grid.readOnly
+        ]
+    ]
+
+
 
 -- THE JOURNAL: two pinned leading columns, accounts searched on the server, a computed total
 
@@ -653,6 +700,13 @@ view playground settings _ model =
                 , code = Just longGridCode
                 }
                 (Grid.view LongGridMsg (longAttributes settings) model.longGrid)
+            , Doc.configuredExample playground
+                [ "DataGrid" ]
+                { title = "Two thousand products with totals"
+                , description = Just "Grid.virtual with Grid.pinned on SKU and a footer (footerAverage, footerSum): the footer row stays at the bottom of the box while the rows scroll under it, and SKU stays at the start while the grid scrolls sideways. ArrowDown from the last row (or Mod+End) reaches the footer."
+                , code = Just totalsGridCode
+                }
+                (Grid.view TotalsGridMsg (totalsAttributes settings) model.totalsGrid)
             ]
         , Doc.configuredSection playground
             [ "DataGrid" ]
@@ -965,6 +1019,30 @@ Grid.view LongGridMsg
         ]
     ]
     model.longGrid"""
+
+
+totalsGridCode : String
+totalsGridCode =
+    """-- a virtual grid with a pinned column and a footer of totals
+Grid.view TotalsGridMsg
+    [ Grid.ariaLabel "Long product list with totals"
+    , Grid.rowId Ids.string .sku
+    , Grid.remote (Remote.Loaded model.products) -- two thousand rows
+    , Grid.virtual
+    , Grid.columns
+        [ Grid.text skuColumn { header = "SKU", get = .sku, set = \\value row -> { row | sku = value } }
+            |> Grid.readOnly
+            |> Grid.pinned
+        , Grid.text nameColumn { header = "Product", get = .name, set = \\value row -> { row | name = value } }
+        , Grid.money Money.nok priceColumn { header = "Price (NOK)", get = .price, set = \\value row -> { row | price = value } }
+            |> Grid.footerAverage
+        , Grid.number stockColumn { header = "Stock", get = .stock >> Maybe.map toFloat, set = \\value row -> { row | stock = Maybe.map round value } }
+            |> Grid.whole
+            |> Grid.footerSum
+        , Grid.date availableFromColumn { header = "Available from", get = .availableFrom, set = \\value row -> { row | availableFrom = value } }
+        ]
+    ]
+    model.totalsGrid"""
 
 
 journalCode : String
