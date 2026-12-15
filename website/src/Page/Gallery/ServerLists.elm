@@ -632,6 +632,7 @@ inbox playground locale model =
                     model.orders
                 ]
             ]
+        , ServerList.viewNewRows OrdersMsg (Options.klarServerList playground (List.concat [ Config.keep playground "ServerList" "settings" (ServerList.settings (Settings.withLocale locale Settings.default)) ])) model.orders
         , ServerList.viewTable OrdersMsg
             (Options.klarTable playground
                 (List.concat
