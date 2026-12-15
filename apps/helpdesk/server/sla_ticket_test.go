@@ -269,7 +269,7 @@ func TestSlaWhereStates(t *testing.T) {
 	e := newEnv(t)
 	c := e.agent()
 	var all Page[Ticket]
-	if c.get("/api/tickets?pageSize=200", &all) != 200 || all.Total != smallSeed.Tickets {
+	if c.get("/api/tickets?pageSize=200", &all) != 200 || all.Total != e.visibleTickets() {
 		t.Fatalf("all tickets: %d", all.Total)
 	}
 	byState := map[string]int{}

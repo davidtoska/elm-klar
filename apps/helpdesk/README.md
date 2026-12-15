@@ -110,3 +110,9 @@ One test seeds the full 10 500 tickets twice and takes about half a minute on a 
               the server answers index.html for every path that is neither /api/ nor a file
     public/   index.html boot.js (flags: seed, language, preferences from localStorage `helpdesk.preferences`; the
               port `savePreferences`) (main.js is built)
+
+## The seed at scale (S11, partial)
+
+Sizes (`seedSize`): full 30 000 tickets, 9 000 customers, 600 organisations, 16 staff; `midSeed` (tests only) 3 000 / 900 / 60; small 150 / 60 / 20. A full seed was timed once (`TestFullSeedNumbers`, without `-short`): 118 828 messages, **47.9 s and 52.7 MB** on a busy machine. That is over the 25 s that the plan accepts: rows are still inserted one by one, not in batches of 200 (left for a later slice). The mid seed runs in about 5 s or less (`TestMidSeedShape`).
+
+Edge-case records (`TestSeedEdgeCases`): customer 1 has a 120-character name; the ticket "Kassesystem: recurring sync failure" has 210 messages; the ticket "No details" has every optional field empty; organisation 2 has MRR 0; one ticket subject starts with `=SUM(`; Vidar Wold is deactivated and keeps 30 closed tickets; about 7 % of the tickets sit in the restricted Security queue (reasons "Two-factor lockout" and "API key rotation", worked by Alma and one agent, never by Ada or Jonas). Ada has 18 active tickets, Jonas 14. Seed text is English plus Norwegian customer opening lines.

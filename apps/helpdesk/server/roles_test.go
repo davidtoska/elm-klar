@@ -32,6 +32,10 @@ func (e *env) restrictedTicket() {
 func (e *env) openTicketIn(queue int) int64 {
 	e.t.Helper()
 	var id int64
+	// The small seed is random: a queue with no open ticket gets its newest one opened.
+	if _, err := e.store.db.Exec(`UPDATE tickets SET status='open' WHERE id=(SELECT id FROM tickets WHERE queue_id=? ORDER BY (status='open') DESC, id DESC LIMIT 1)`, queue); err != nil {
+		e.t.Fatal(err)
+	}
 	if err := e.store.db.QueryRow(`SELECT id FROM tickets WHERE queue_id=? AND status='open' ORDER BY id LIMIT 1`, queue).Scan(&id); err != nil {
 		e.t.Fatalf("no open ticket in queue %d: %v", queue, err)
 	}

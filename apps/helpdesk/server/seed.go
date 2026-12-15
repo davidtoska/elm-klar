@@ -18,10 +18,13 @@ type seedSize struct {
 	Staff     int
 }
 
-var fullSeed = seedSize{Tickets: 10500, Customers: 2400, Orgs: 160, Staff: 24}
+var fullSeed = seedSize{Tickets: 30000, Customers: 9000, Orgs: 600, Staff: 16}
+
+// midSeed is a tenth of the full seed on the same code path; only Go tests use it.
+var midSeed = seedSize{Tickets: 3000, Customers: 900, Orgs: 60, Staff: 16}
 
 // smallSeed: 150 tickets, at most 600 rows in any table, under a second.
-var smallSeed = seedSize{Tickets: 150, Customers: 40, Orgs: 10, Staff: 8}
+var smallSeed = seedSize{Tickets: 150, Customers: 60, Orgs: 20, Staff: 12}
 
 // Demo sign-ins, passwords `helpdesk-<role>-<n>` (README.md). Only these users have a
 // password: every other seeded person has an empty hash and cannot sign in. The last one
@@ -122,6 +125,9 @@ var slaDefaults = []struct {
 // size give the same rows.
 func seedDemo(store *Store, today time.Time, cfg seedSize) error {
 	if isEmpty, err := store.empty(); err != nil || !isEmpty {
+		if err == nil {
+			err = seedMissingAreas(store, today, cfg)
+		}
 		return err
 	}
 	now := today
@@ -177,12 +183,18 @@ func seedDemo(store *Store, today time.Time, cfg seedSize) error {
 			for q := 1; q <= len(queueNames)-1; q++ {
 				must(tx.Exec(`INSERT INTO queue_members(queue_id,user_id) VALUES(?,?)`, q, i+1))
 			}
+			if i == len(demoUsers) { // the third member of the restricted queue (with Leon and Alma)
+				must(tx.Exec(`INSERT INTO queue_members(queue_id,user_id) VALUES(?,?)`, len(queueNames), i+1))
+			}
 		}
 		for i, t := range tagNames {
 			must(tx.Exec(`INSERT INTO tags(id,name,color) VALUES(?,?,?)`, i+1, t, tagColors[i]))
 		}
 		for _, p := range slaDefaults {
 			must(tx.Exec(`INSERT INTO sla_policies(priority,first_response_minutes,resolution_minutes) VALUES(?,?,?)`, p.priority, p.first, p.resolves))
+		}
+		if err := seedTopics(tx); err != nil {
+			panic(err)
 		}
 		// Organisations and customers.
 		// Four draws keep the seed's random sequence; free and team are now standard (S7).
@@ -204,25 +216,40 @@ func seedDemo(store *Store, today time.Time, cfg seedSize) error {
 		type cust struct {
 			id   int
 			name string
+			lang string
 		}
 		customers := make([]cust, 0, cfg.Customers)
+		var topCustomers []cust
+		topOrgs := cfg.Orgs / 20
+		if topOrgs < 1 {
+			topOrgs = 1
+		}
 		for i := 0; i < cfg.Customers; i++ {
 			org := 1 + rng.IntN(cfg.Orgs)
 			if domains[org] == "" {
 				domains[org] = orgDomain(org)
 			}
 			name := firstNames[rng.IntN(len(firstNames))] + " " + lastNames[rng.IntN(len(lastNames))]
+			if i == 0 { // edge case: a 120-character name
+				name = strings.Repeat("Bjorn Odegard-Saether ", 6)[:119] + "r"
+			}
 			email := fmt.Sprintf("%s.%d@%s", strings.ToLower(strings.ReplaceAll(name, " ", ".")), i+1, domains[org])
+			if i == 0 {
+				email = fmt.Sprintf("long.name.%d@%s", i+1, domains[org])
+			}
 			lang := "en"
-			if rng.IntN(10) < 6 {
+			if rng.IntN(100) < 45 {
 				lang = "nb"
 			}
 			must(tx.Exec(`INSERT INTO customers(id,org_id,name,email,phone,language,created_at) VALUES(?,?,?,?,?,?,?)`,
 				i+1, org, name, email, fmt.Sprintf("+47 %d%07d", 4+rng.IntN(6), rng.IntN(10000000)), lang, ts(now.Add(-time.Duration(rng.IntN(500*24))*time.Hour))))
-			customers = append(customers, cust{i + 1, name})
+			customers = append(customers, cust{i + 1, name, lang})
+			if org <= topOrgs {
+				topCustomers = append(topCustomers, cust{i + 1, name, lang})
+			}
 		}
 		// Tickets with messages.
-		insTicket, e := tx.Prepare(`INSERT INTO tickets(id,subject,status,priority,queue_id,assignee_id,customer_id,channel,created_at,updated_at,first_response_due,resolution_due,first_responded_at,resolved_at,version,csat,csat_comment) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+		insTicket, e := tx.Prepare(`INSERT INTO tickets(id,subject,status,priority,queue_id,assignee_id,customer_id,channel,created_at,updated_at,first_response_due,resolution_due,first_responded_at,resolved_at,version,csat,csat_comment,type,topic_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
 		if e != nil {
 			panic(e)
 		}
@@ -241,8 +268,12 @@ func seedDemo(store *Store, today time.Time, cfg seedSize) error {
 			i := int(id) - 1
 			return firstNames[(i*7)%len(firstNames)] + " " + lastNames[(i*11+3)%len(lastNames)]
 		}
-		priorities := []string{"low", "normal", "normal", "normal", "normal", "normal", "high", "high", "urgent"}
-		channels := []string{"email", "email", "email", "web", "web", "chat", "phone"}
+		channels := []string{"email", "web", "chat", "phone"}
+		sampler := newArrivalSampler(now)
+		breachedTarget := cfg.Tickets / 120 // breached and unassigned at the seed instant
+		if breachedTarget < 3 {
+			breachedTarget = 3
+		}
 		policy := map[string][2]int{}
 		for _, p := range slaDefaults {
 			policy[p.priority] = [2]int{p.first, p.resolves}
@@ -255,28 +286,63 @@ func seedDemo(store *Store, today time.Time, cfg seedSize) error {
 			return b
 		}
 		for n := 1; n <= cfg.Tickets; n++ {
-			r := rng.Float64()
-			created := now.Add(-time.Duration(r*r*180*24*60) * time.Minute).Add(-time.Duration(rng.IntN(50)) * time.Minute)
+			created := sampler.sample(rng)
+			forced := n <= breachedTarget
+			if forced {
+				created = now.Add(-time.Duration(4*24*60+rng.IntN(5*24*60)) * time.Minute)
+			}
 			ageDays := now.Sub(created).Hours() / 24
 			roll := rng.Float64()
 			var status string
 			switch {
 			case ageDays > 14:
-				status = pick(roll, []float64{0.70, 0.985, 0.992}, []string{"closed", "solved", "open", "pending"})
+				status = pick(roll, []float64{0.9630, 0.9720, 0.9820}, []string{"closed", "solved", "open", "pending"})
 			case ageDays > 3:
-				status = pick(roll, []float64{0.20, 0.70, 0.84, 0.93}, []string{"closed", "solved", "open", "pending", "new"})
+				status = pick(roll, []float64{0.50, 0.60, 0.80, 0.97}, []string{"closed", "solved", "open", "pending", "new"})
 			default:
-				status = pick(roll, []float64{0.25, 0.65, 0.85}, []string{"new", "open", "pending", "solved"})
+				status = pick(roll, []float64{0.10, 0.48, 0.73, 0.93}, []string{"new", "open", "pending", "solved", "closed"})
 			}
-			prio := priorities[rng.IntN(len(priorities))]
-			tp := topics[rng.IntN(len(topics))]
-			subject := tp.subject
-			prod := products[rng.IntN(len(products))]
+			if forced {
+				status = "new"
+			}
+			prio := pick(rng.Float64(), []float64{0.15, 0.75, 0.95}, []string{"low", "normal", "high", "urgent"})
+			ticketType := pick(rng.Float64(), []float64{0.62, 0.90, 0.98}, []string{"question", "incident", "task", "problem"})
+			// Heavy organisations: 40 % of the tickets come from the top 5 % of them.
+			var cu cust
+			if rng.Float64() < 0.4 && len(topCustomers) > 0 {
+				cu = topCustomers[rng.IntN(len(topCustomers))]
+			} else {
+				cu = customers[rng.IntN(len(customers))]
+			}
+			topicIdx := rng.IntN(len(topicDefs))
+			td := topicDefs[topicIdx]
+			queueID := td.Queue
+			if rng.Float64() < 0.15 { // 15 % sit in a queue that does not fit their reason
+				queueID = 1 + rng.IntN(len(queueNames)-1)
+			}
+			if forced && queueID == 6 {
+				queueID = 1
+			}
+			subject := td.Subjects[rng.IntN(len(td.Subjects))]
+			opening := td.Opening
+			if cu.lang == "nb" {
+				opening = td.OpeningNb
+			}
+			slot := fmt.Sprintf("INV-%d", 2000+rng.IntN(900))
 			if strings.Contains(subject, "%s") {
-				subject = fmt.Sprintf(subject, prod)
+				subject = fmt.Sprintf(subject, slot)
 			}
-			subject = strings.ToUpper(subject[:1]) + subject[1:]
-			cu := customers[rng.IntN(len(customers))]
+			if strings.Contains(opening, "%s") {
+				opening = fmt.Sprintf(opening, slot)
+			}
+			tp := topic{subject: subject, queue: queueID - 1, detail: opening}
+			for _, g := range td.Tags {
+				tp.tags = append(tp.tags, g-1)
+			}
+			var topicVal any = topicID(topicIdx)
+			if (status == "new" || status == "open" || status == "pending") && rng.Float64() < 0.10 {
+				topicVal = nil // no reason yet: the assistant has something to propose
+			}
 			pol := policy[prio]
 			frDue := created.Add(minutes(float64(pol[0])))
 			rDue := created.Add(minutes(float64(pol[1])))
@@ -296,8 +362,11 @@ func seedDemo(store *Store, today time.Time, cfg seedSize) error {
 				resolved = &t
 			}
 			var assignee any
-			if status != "new" || rng.IntN(10) < 3 {
+			if (status != "new" || rng.IntN(10) < 3) && !forced {
 				assignee = agentIDs[rng.IntN(len(agentIDs))]
+				if queueID == 6 { // only the three members of the restricted queue work it
+					assignee = []int64{3, 8}[rng.IntN(2)]
+				}
 			}
 			// Messages: customer first, then agent and customer turns, internal notes between.
 			type msg struct {
@@ -322,6 +391,9 @@ func seedDemo(store *Store, today time.Time, cfg seedSize) error {
 				agID := ag.(int64)
 				msgs = append(msgs, msg{"agent", agID, staffName(agID), 0, agentReplies[rng.IntN(len(agentReplies))], *firstResp})
 				extra := rng.IntN(5)
+				if cfg.Tickets < 500 {
+					extra = rng.IntN(2) // the small seed keeps every table under 600 rows
+				}
 				span := end.Sub(*firstResp)
 				if span < 0 {
 					span = 0
@@ -358,8 +430,8 @@ func seedDemo(store *Store, today time.Time, cfg seedSize) error {
 				}
 				return ts(*t)
 			}
-			must(insTicket.Exec(n, subject, status, prio, tp.queue+1, assignee, cu.id, channels[rng.IntN(len(channels))],
-				ts(created), ts(updated), ts(frDue), ts(rDue), opt(firstResp), opt(resolved), 1+len(msgs)/3, csat, comment))
+			must(insTicket.Exec(n, subject, status, prio, tp.queue+1, assignee, cu.id, pick(rng.Float64(), []float64{0.55, 0.75, 0.90}, channels),
+				ts(created), ts(updated), ts(frDue), ts(rDue), opt(firstResp), opt(resolved), 1+len(msgs)/3, csat, comment, ticketType, topicVal))
 			for _, m := range msgs {
 				must(insMsg.Exec(n, m.kind, m.author, m.name, m.internal, m.body, ts(m.at)))
 			}
@@ -403,6 +475,13 @@ func seedDemo(store *Store, today time.Time, cfg seedSize) error {
 			must(tx.Exec(`INSERT INTO saved_views(owner_id,name,query,shared,created_at) VALUES(?,?,?,?,?)`, v.owner, v.name, v.query, v.shared, ts(now)))
 		}
 		must(tx.Exec(`UPDATE tickets SET org_id=(SELECT org_id FROM customers WHERE customers.id=tickets.customer_id)`))
+		breached := cfg.Tickets / 120
+		if breached < 3 {
+			breached = 3
+		}
+		if err := seedFinish(tx, rng, now, cfg, breached); err != nil {
+			panic(err)
+		}
 		if err := seedSla(tx, now); err != nil {
 			panic(err)
 		}
@@ -410,6 +489,9 @@ func seedDemo(store *Store, today time.Time, cfg seedSize) error {
 		// handlers call (slice S8).
 		if err := backfillDerived(tx, now); err != nil {
 			panic(err)
+		}
+		for _, a := range []string{"core", "tickets"} {
+			must(tx.Exec(`INSERT INTO seed_areas(name,version,at) VALUES(?,?,?)`, a, map[string]int{"core": 1, "tickets": ticketsSeedVersion}[a], ts(now)))
 		}
 		// A little history so the audit screen has content on first start.
 		for i := 0; i < 240; i++ {

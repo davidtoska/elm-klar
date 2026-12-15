@@ -33,6 +33,7 @@ view settings notice msgs =
         , Card.view [ Card.title (Copy.language l) ]
             [ SegmentedControl.view
                 [ SegmentedControl.id "setting-language"
+                , SegmentedControl.settings settings
                 , SegmentedControl.label (Copy.language l)
                 , SegmentedControl.labelHidden
                 , SegmentedControl.options [ SegmentedControl.option "en" "English", SegmentedControl.option "nb" "Norsk bokmål" ]
@@ -43,6 +44,7 @@ view settings notice msgs =
         , Card.view [ Card.title (Copy.theme l) ]
             [ SegmentedControl.view
                 [ SegmentedControl.id "setting-mode"
+                , SegmentedControl.settings settings
                 , SegmentedControl.label (Copy.theme l)
                 , SegmentedControl.labelHidden
                 , SegmentedControl.options
@@ -57,6 +59,7 @@ view settings notice msgs =
         , Card.view [ Card.title (Copy.density l) ]
             [ SegmentedControl.view
                 [ SegmentedControl.id "setting-density"
+                , SegmentedControl.settings settings
                 , SegmentedControl.label (Copy.density l)
                 , SegmentedControl.labelHidden
                 , SegmentedControl.options

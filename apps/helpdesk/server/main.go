@@ -104,6 +104,13 @@ func main() {
 				log.Fatal(err)
 			}
 			fmt.Printf("Seeded %d tickets in %s\n", size.Tickets, time.Since(started).Round(time.Millisecond))
+		} else {
+			if err = seedMissingAreas(store, localDay(now()), fullSeed); err != nil {
+				log.Fatal(err)
+			}
+			if line := olderSeedNotice(store); line != "" {
+				fmt.Println(line)
+			}
 		}
 	}
 	listener, err := net.Listen("tcp", net.JoinHostPort(cfg.host, fmt.Sprint(cfg.port)))

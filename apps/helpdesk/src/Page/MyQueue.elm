@@ -304,6 +304,7 @@ view settings user state =
             |> Maybe.withDefault (Html.text "")
         , SegmentedControl.view
             [ SegmentedControl.id "queue-scope"
+            , SegmentedControl.settings settings
             , SegmentedControl.label (Copy.p l "Visning" "Show")
             , SegmentedControl.labelHidden
             , SegmentedControl.options

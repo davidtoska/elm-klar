@@ -41,6 +41,7 @@ type Ticket struct {
 	CsatComment        string   `json:"csatComment"`
 	WaitingOn          string   `json:"waitingOn"`
 	Type               string   `json:"type"`
+	TopicID            *int64   `json:"topicId"`
 	// Awaiting is whose turn it is: "agent" while the customer waits, else "customer".
 	Awaiting string  `json:"awaiting"`
 	Sla      SlaInfo `json:"sla"`
@@ -64,7 +65,7 @@ const ticketFrom = ` FROM tickets t JOIN customers cu ON cu.id=t.customer_id JOI
 const ticketColumns = `SELECT t.id,t.subject,t.status,t.priority,t.queue_id,qu.name,t.assignee_id,u.name,t.customer_id,cu.name,cu.org_id,o.name,t.channel,
  t.created_at,t.updated_at,t.first_response_due,t.resolution_due,t.first_responded_at,t.resolved_at,t.version,t.csat,t.csat_comment,
  t.waiting_on,t.type,t.sla_plan_id,t.next_due_at,t.at_risk_at,t.next_response_due,t.sla_paused_at,t.first_response_breached_at,t.resolution_breached_at,
- t.last_customer_message_at,t.last_agent_message_at`
+ t.last_customer_message_at,t.last_agent_message_at,t.topic_id`
 
 var activeStatuses = map[string]bool{"new": true, "open": true, "pending": true}
 var allStatuses = []string{"new", "open", "pending", "solved", "closed"}
@@ -88,7 +89,7 @@ func scanTicket(row scanner) (Ticket, error) {
 	var assignee, first, resolved sql.NullString
 	err := row.Scan(&t.ID, &t.Subject, &t.Status, &t.Priority, &t.QueueID, &t.Queue, &assigneeID, &assignee, &t.CustomerID, &t.Customer, &t.OrgID, &t.Org,
 		&t.Channel, &t.CreatedAt, &t.UpdatedAt, &t.FirstResponseDueAt, &t.ResolutionDueAt, &first, &resolved, &t.Version, &csat, &t.CsatComment,
-		&t.WaitingOn, &t.Type, &t.st.planID, &t.st.nextDueAt, &t.st.atRiskAt, &t.st.nextResponseDue, &t.st.pausedAt, &t.st.frBreached, &t.st.resBreached, &t.st.lastCust, &t.st.lastAgent)
+		&t.WaitingOn, &t.Type, &t.st.planID, &t.st.nextDueAt, &t.st.atRiskAt, &t.st.nextResponseDue, &t.st.pausedAt, &t.st.frBreached, &t.st.resBreached, &t.st.lastCust, &t.st.lastAgent, &t.TopicID)
 	if err != nil {
 		return t, err
 	}
