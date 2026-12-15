@@ -1,6 +1,7 @@
 package main
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"io"
@@ -50,6 +51,7 @@ type application struct {
 }
 
 type request struct {
+	tx      *sql.Tx // the legacy calendar routes' transaction (events are read and written through it)
 	d       *state
 	u       *user
 	r       *http.Request
@@ -147,7 +149,7 @@ func (a *application) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		sendError(w, err)
 		return
 	}
-	q.d = d
+	q.d, q.tx = d, tx
 	if cookie, err := r.Cookie("calendar_session"); err == nil {
 		q.u = d.findUser(d.Sessions[cookie.Value])
 	}

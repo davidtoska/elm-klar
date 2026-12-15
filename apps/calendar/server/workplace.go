@@ -360,11 +360,7 @@ func (a *application) workplaceRoute(tx *sql.Tx, q *request, me workEmployee) (a
 		if err != nil {
 			return nil, err
 		}
-		rawEvent, err := json.Marshal(ev)
-		if err != nil {
-			return nil, err
-		}
-		if _, err = tx.Exec("INSERT INTO events VALUES(?,?,?)", c.ID, str(ev["id"]), string(rawEvent)); err != nil {
+		if err = putEvent(tx, &c, ev); err != nil {
 			return nil, err
 		}
 		t.CalendarID, t.EventID = c.ID, str(ev["id"])
@@ -411,11 +407,12 @@ func reassignWorkEvent(tx *sql.Tx, u *user, t *workTask, next string) error {
 	if _, err := requireRole(&c, u, "writer"); err != nil {
 		return err
 	}
-	if err := tx.QueryRow("SELECT record FROM events WHERE calendar_id=? AND id=?", t.CalendarID, t.EventID).Scan(&raw); err != nil {
-		return workError(409, "The linked event was removed.")
-	}
-	if err := json.Unmarshal([]byte(raw), &event); err != nil {
+	event, err := eventByID(tx, t.CalendarID, t.EventID)
+	if err != nil {
 		return err
+	}
+	if event == nil {
+		return workError(409, "The linked event was removed.")
 	}
 	people := []object{}
 	found := false
@@ -437,10 +434,5 @@ func reassignWorkEvent(tx *sql.Tx, u *user, t *workTask, next string) error {
 	if err != nil {
 		return err
 	}
-	encoded, err := json.Marshal(updated)
-	if err != nil {
-		return err
-	}
-	_, err = tx.Exec("UPDATE events SET record=? WHERE calendar_id=? AND id=?", string(encoded), c.ID, t.EventID)
-	return err
+	return putEvent(tx, &c, updated)
 }

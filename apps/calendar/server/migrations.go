@@ -55,6 +55,67 @@ CREATE TABLE user_settings(
  json TEXT NOT NULL DEFAULT '{}',
  preferences TEXT NOT NULL DEFAULT '{}',
  version INTEGER NOT NULL DEFAULT 1);`},
+	{name: "event columns", after: backfillEventColumns, sql: `
+ALTER TABLE events ADD COLUMN start_utc INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE events ADD COLUMN end_utc INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE events ADD COLUMN all_day INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE events ADD COLUMN zone TEXT NOT NULL DEFAULT '';
+ALTER TABLE events ADD COLUMN rrule TEXT NOT NULL DEFAULT '';
+ALTER TABLE events ADD COLUMN until_utc INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE events ADD COLUMN series_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE events ADD COLUMN original_start_utc INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE events ADD COLUMN status TEXT NOT NULL DEFAULT 'confirmed';
+ALTER TABLE events ADD COLUMN visibility TEXT NOT NULL DEFAULT 'default';
+ALTER TABLE events ADD COLUMN transparent INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE events ADD COLUMN event_type TEXT NOT NULL DEFAULT 'default';
+ALTER TABLE events ADD COLUMN summary TEXT NOT NULL DEFAULT '';
+ALTER TABLE events ADD COLUMN location TEXT NOT NULL DEFAULT '';
+ALTER TABLE events ADD COLUMN organizer TEXT NOT NULL DEFAULT '';
+ALTER TABLE events ADD COLUMN attendee_count INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE events ADD COLUMN ical_uid TEXT NOT NULL DEFAULT '';
+ALTER TABLE events ADD COLUMN updated_utc INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE events ADD COLUMN version INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX events_calendar_start ON events(calendar_id,start_utc);
+CREATE INDEX events_calendar_until ON events(calendar_id,until_utc);
+CREATE INDEX events_calendar_uid ON events(calendar_id,ical_uid);
+CREATE INDEX events_calendar_series ON events(calendar_id,series_id);
+CREATE INDEX events_organizer_start ON events(organizer,start_utc);
+CREATE INDEX events_updated ON events(updated_utc,id);`},
+	{name: "attendees", after: backfillAttendees, sql: `
+CREATE TABLE event_attendees(
+ calendar_id TEXT NOT NULL,
+ event_id TEXT NOT NULL,
+ email TEXT NOT NULL,
+ response TEXT NOT NULL DEFAULT 'needsAction',
+ is_resource INTEGER NOT NULL DEFAULT 0,
+ is_organizer INTEGER NOT NULL DEFAULT 0,
+ optional INTEGER NOT NULL DEFAULT 0,
+ external INTEGER NOT NULL DEFAULT 0,
+ comment TEXT NOT NULL DEFAULT '',
+ PRIMARY KEY(calendar_id,event_id,email));
+CREATE INDEX event_attendees_email ON event_attendees(email,calendar_id,event_id);
+CREATE INDEX event_attendees_response ON event_attendees(email,response);`},
+	{name: "occurrences", after: writeAllOccurrences, sql: `
+CREATE TABLE occurrences(
+ calendar_id TEXT NOT NULL,
+ event_id TEXT NOT NULL,
+ start_utc INTEGER NOT NULL,
+ end_utc INTEGER NOT NULL,
+ all_day INTEGER NOT NULL DEFAULT 0,
+ local_date TEXT NOT NULL DEFAULT '',
+ busy INTEGER NOT NULL DEFAULT 1);
+CREATE UNIQUE INDEX occurrences_event_start ON occurrences(calendar_id,event_id,start_utc);
+CREATE INDEX occurrences_calendar_start ON occurrences(calendar_id,start_utc);
+CREATE INDEX occurrences_start ON occurrences(start_utc);
+CREATE INDEX occurrences_calendar_end ON occurrences(calendar_id,end_utc);
+CREATE TABLE occurrence_responses(
+ calendar_id TEXT NOT NULL,
+ event_id TEXT NOT NULL,
+ original_start_utc INTEGER NOT NULL,
+ email TEXT NOT NULL,
+ response TEXT NOT NULL,
+ comment TEXT NOT NULL DEFAULT '',
+ PRIMARY KEY(calendar_id,event_id,original_start_utc,email));`},
 }
 
 // schemaVersion is the number of the last migration (health reports it).

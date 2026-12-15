@@ -99,6 +99,13 @@ name) chooses language, mode and density and keeps them on the server and in `lo
 (`northstar.preferences`). The sign-in is throttled (429 after five wrong passwords a minute).
 The browser file has C9/C10 first parts (Norwegian and dark survive a reload and a new sign-in).
 
+N6a (15 Dec): events left the in-memory aggregate. Every legacy route reads and writes events row
+by row through `server/events_repo.go`; a calendar-list request reads no row of `events`
+(`TestLegacyRequestDoesNotLoadEvents`, 20 000 events, a counting driver). Migrations 4-6 add the
+event columns, `event_attendees`, `occurrences` and `occurrence_responses` and backfill them from
+the stored records; occurrences are kept from 24 months back to 18 ahead. The legacy JSON is
+unchanged. Migrations now run before the seed (the seed writes through `putEvent`).
+
 ### Demo personas
 
 | Persona | Address | Role |
@@ -142,7 +149,7 @@ Numbers of COMMON 2.2 as they are after N0 (measured 14 Dec 2026):
 | Seed | 50 000+ largest table | 30 000 tasks, 5 006 people, 2 400 meetings |
 | Roles / permissions | 4+ / 12+ | 4 organisation roles, legacy checks; 17 permissions planned (N4a) |
 | Demo users | 6+ | 6 |
-| Go tests | 60+ | 27 (21 earlier plus 6 contract tests) |
+| Go tests | 60+ | 54 `func Test` (N6a added 5 in `events_repo_test.go`) |
 | elm-test cases | 15+ | 41 (`CalendarTest`, `RecurrenceParityTest`, `ZoneTest`) |
 | Browser cases | 22+ | 8 (own file: C1, C3 sweep, J1, J2 drag, J3 keyboard resize, J8 clock change, endpoints, C9/C10 first parts) plus 3 frozen files |
 | Largest Elm module / Go file | 800 / 600 | `Main.elm` 3 893 (split in N2, N3) / under 600 since N4b |

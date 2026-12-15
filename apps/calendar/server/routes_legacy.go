@@ -104,7 +104,10 @@ func (a *application) route(q *request) (any, error) {
 				}
 			}
 		}
-		imported, skipped := d.importGoogle(c, u, objects(b["items"]))
+		imported, skipped, err := d.importGoogle(q.tx, c, u, objects(b["items"]))
+		if err != nil {
+			return nil, err
+		}
 		q.changed = true
 		return object{"calendarId": c.ID, "summary": c.Summary, "imported": imported, "skipped": skipped}, nil
 	}
@@ -225,8 +228,12 @@ func (a *application) route(q *request) (any, error) {
 				if desc, ok := b["description"]; ok {
 					c.Description = str(desc)
 				}
-				if zone := zoneOrEmpty(str(b["timeZone"])); zone != "" {
+				if zone := zoneOrEmpty(str(b["timeZone"])); zone != "" && zone != c.TimeZone {
 					c.TimeZone = zone
+					// floating times are read in the calendar's zone: index them again
+					if err := reindexCalendar(q.tx, c); err != nil {
+						return nil, err
+					}
 				}
 				c.Etag = etag()
 				q.changed = true
@@ -239,6 +246,9 @@ func (a *application) route(q *request) (any, error) {
 					return nil, apiError(400, "cannotDeletePrimaryCalendar", "The primary calendar cannot be deleted.")
 				}
 				delete(d.Calendars, id)
+				if err := deleteCalendarEvents(q.tx, id); err != nil {
+					return nil, err
+				}
 				for _, prefs := range d.Prefs {
 					delete(prefs, id)
 				}
@@ -356,9 +366,19 @@ func (a *application) events(q *request, calID string, c *calendar) (any, error)
 			return (query.Get("showDeleted") == "true" || str(ev["status"]) != "cancelled") && overlaps(ev, cal, min, max) && (query.Get("iCalUID") == "" || str(ev["iCalUID"]) == query.Get("iCalUID")) && textMatches(ev, term)
 		}
 		items := []object{}
-		displayed := c.Events
+		var displayed []object
 		if c.External {
-			displayed = googleProjection(c)
+			records, err := eventRecords(q.tx, c.ID)
+			if err != nil {
+				return nil, err
+			}
+			mirror := *c
+			mirror.Events = records
+			for _, ev := range googleProjection(&mirror) {
+				displayed = append(displayed, ev)
+			}
+		} else if displayed, err = eventsInRange(q.tx, c.ID, min, max); err != nil {
+			return nil, err
 		}
 		for _, ev := range displayed {
 			if keep(ev, c) {
@@ -366,14 +386,18 @@ func (a *application) events(q *request, calID string, c *calendar) (any, error)
 			}
 		}
 		if calID == u.Email {
-			for _, other := range sortedCalendars(d) {
-				if other.ID == calID || other.External {
+			// "An attendee sees it in the primary calendar", through the attendee rows.
+			attended, err := eventsForAttendee(q.tx, u.Email, "", min, max)
+			if err != nil {
+				return nil, err
+			}
+			for _, found := range attended {
+				other := d.Calendars[found.calendarID]
+				if other == nil || other.ID == calID || other.External {
 					continue
 				}
-				for _, ev := range other.Events {
-					if isAttendee(ev, u) && keep(ev, other) {
-						items = append(items, viewEvent(ev, other, u, zone, "reader"))
-					}
+				if isAttendee(found.event, u) && keep(found.event, other) {
+					items = append(items, viewEvent(found.event, other, u, zone, "reader"))
 				}
 			}
 		}
@@ -396,12 +420,12 @@ func (a *application) events(q *request, calID string, c *calendar) (any, error)
 				return nil, apiError(400, "required", "Missing iCalUID.")
 			}
 			delete(body, "id")
-			ev, err = d.upsert(c, u, body)
+			ev, err = d.upsert(q.tx, c, u, body)
 		} else {
 			delete(body, "iCalUID")
 			ev, err = d.shapeEvent(c, u, body, nil)
 			if err == nil {
-				c.Events[str(ev["id"])] = ev
+				err = putEvent(q.tx, c, ev)
 			}
 		}
 		if err != nil {
@@ -411,7 +435,7 @@ func (a *application) events(q *request, calID string, c *calendar) (any, error)
 		return viewEvent(ev, c, u, query.Get("timeZone"), "writer"), nil
 	}
 	if len(p) == 6 {
-		found, err := d.locate(u, calID, p[5])
+		found, err := d.locate(q.tx, u, calID, p[5])
 		if err != nil {
 			return nil, err
 		}
@@ -477,12 +501,16 @@ func (a *application) events(q *request, calID string, c *calendar) (any, error)
 			} else {
 				return nil, apiError(403, "forbidden", "Forbidden")
 			}
-			found.cal.Events[str(ev["id"])] = ev
+			if err = putEvent(q.tx, found.cal, ev); err != nil {
+				return nil, err
+			}
 			q.changed = true
 			return viewEvent(ev, found.cal, u, query.Get("timeZone"), "writer"), nil
 		case "DELETE":
 			if roleRank[found.role] >= 3 && !found.invited {
-				delete(found.cal.Events, str(found.event["id"]))
+				if err = deleteEvent(q.tx, found.cal.ID, str(found.event["id"])); err != nil {
+					return nil, err
+				}
 			} else if isAttendee(found.event, u) {
 				people := []object{}
 				for _, person := range objects(found.event["attendees"]) {
@@ -494,6 +522,9 @@ func (a *application) events(q *request, calID string, c *calendar) (any, error)
 				}
 				found.event["attendees"] = people
 				found.event["updated"] = now()
+				if err = putEvent(q.tx, found.cal, found.event); err != nil {
+					return nil, err
+				}
 			} else {
 				return nil, apiError(403, "forbidden", "Forbidden")
 			}

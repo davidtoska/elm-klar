@@ -230,7 +230,26 @@ func (a *application) googleAction(ctx context.Context, email, action, method st
 			return nil, err
 		}
 		defer tx.Rollback()
-		for _, query := range []string{"DELETE FROM events WHERE calendar_id IN (SELECT local_id FROM google_streams WHERE email=?)", "DELETE FROM calendars WHERE id IN (SELECT local_id FROM google_streams WHERE email=?)", "DELETE FROM preferences WHERE calendar_id IN (SELECT local_id FROM google_streams WHERE email=?)", "DELETE FROM google_streams WHERE email=?", "DELETE FROM google_accounts WHERE email=?", "DELETE FROM google_oauth WHERE email=?"} {
+		locals := []string{}
+		rows, err := tx.Query("SELECT local_id FROM google_streams WHERE email=?", email)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var local string
+			if err = rows.Scan(&local); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			locals = append(locals, local)
+		}
+		rows.Close()
+		for _, local := range locals {
+			if err = deleteCalendarEvents(tx, local); err != nil {
+				return nil, err
+			}
+		}
+		for _, query := range []string{"DELETE FROM calendars WHERE id IN (SELECT local_id FROM google_streams WHERE email=?)", "DELETE FROM preferences WHERE calendar_id IN (SELECT local_id FROM google_streams WHERE email=?)", "DELETE FROM google_streams WHERE email=?", "DELETE FROM google_accounts WHERE email=?", "DELETE FROM google_oauth WHERE email=?"} {
 			if _, err = tx.Exec(query, email); err != nil {
 				return nil, err
 			}

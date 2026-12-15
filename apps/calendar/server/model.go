@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/rand"
 	"crypto/subtle"
+	"database/sql"
 	"encoding/hex"
 	"fmt"
 	"os"
@@ -372,27 +373,37 @@ type foundEvent struct {
 	invited bool
 }
 
-func (d *state) locate(u *user, calID, eventID string) (foundEvent, error) {
+func (d *state) locate(tx *sql.Tx, u *user, calID, eventID string) (foundEvent, error) {
 	c := d.Calendars[calID]
 	if c == nil {
 		return foundEvent{}, apiError(404, "notFound", "Not Found")
 	}
 	role := roleOf(c, u)
-	if ev := c.Events[eventID]; ev != nil && roleRank[role] >= 1 {
-		return foundEvent{c, ev, role, false}, nil
+	if roleRank[role] >= 1 {
+		ev, err := eventByID(tx, calID, eventID)
+		if err != nil {
+			return foundEvent{}, err
+		}
+		if ev != nil {
+			return foundEvent{c, ev, role, false}, nil
+		}
 	}
 	if calID == u.Email {
-		for _, other := range sortedCalendars(d) {
-			if other.External {
+		// "An attendee sees it in the primary calendar": the attendee rows, in calendar order.
+		attended, err := eventsForAttendee(tx, u.Email, eventID, nil, nil)
+		if err != nil {
+			return foundEvent{}, err
+		}
+		for _, found := range attended {
+			other := d.Calendars[found.calendarID]
+			if other == nil || other.External || !isAttendee(found.event, u) {
 				continue
 			}
-			if ev := other.Events[eventID]; ev != nil && isAttendee(ev, u) {
-				role := roleOf(other, u)
-				if roleRank[role] < 3 {
-					role = "attendee"
-				}
-				return foundEvent{other, ev, role, true}, nil
+			role := roleOf(other, u)
+			if roleRank[role] < 3 {
+				role = "attendee"
 			}
+			return foundEvent{other, found.event, role, true}, nil
 		}
 	}
 	return foundEvent{}, apiError(404, "notFound", "Not Found")
@@ -409,19 +420,17 @@ func sortedCalendars(d *state) []*calendar {
 	}
 	return result
 }
-func (d *state) upsert(c *calendar, u *user, body object) (object, error) {
+func (d *state) upsert(tx *sql.Tx, c *calendar, u *user, body object) (object, error) {
 	var existing object
 	if uid := str(body["iCalUID"]); uid != "" {
-		for _, ev := range c.Events {
-			if str(ev["iCalUID"]) == uid {
-				existing = ev
-				break
-			}
+		var err error
+		if existing, err = eventByUID(tx, c.ID, uid); err != nil {
+			return nil, err
 		}
 	}
 	ev, err := d.shapeEvent(c, u, body, existing)
 	if err == nil {
-		c.Events[str(ev["id"])] = ev
+		err = putEvent(tx, c, ev)
 	}
 	return ev, err
 }
@@ -434,8 +443,9 @@ func exdate(original, master object, c *calendar) string {
 	instant, _ := moment(original, tz)
 	return "EXDATE;TZID=" + tz + ":" + compact(formatInZone(instant, tz)[:19])
 }
-func (d *state) importGoogle(c *calendar, u *user, items []object) (int, int) {
+func (d *state) importGoogle(tx *sql.Tx, c *calendar, u *user, items []object) (int, int, error) {
 	masters := map[string]object{}
+	changed := map[string]bool{}
 	imported, skipped := 0, 0
 	for _, item := range items {
 		if str(item["recurringEventId"]) != "" {
@@ -447,8 +457,11 @@ func (d *state) importGoogle(c *calendar, u *user, items []object) (int, int) {
 		}
 		body := copyObject(item)
 		delete(body, "id")
-		ev, err := d.upsert(c, u, body)
+		ev, err := d.upsert(tx, c, u, body)
 		if err != nil {
+			if _, invalid := err.(*apiProblem); !invalid {
+				return 0, 0, err
+			}
 			skipped++
 			continue
 		}
@@ -471,6 +484,7 @@ func (d *state) importGoogle(c *calendar, u *user, items []object) (int, int) {
 			}
 			if !exists {
 				master["recurrence"] = append(rules, rule)
+				changed[parent] = true
 			}
 		}
 		if str(item["status"]) == "cancelled" {
@@ -481,13 +495,27 @@ func (d *state) importGoogle(c *calendar, u *user, items []object) (int, int) {
 		for _, key := range []string{"id", "recurringEventId", "originalStartTime", "recurrence"} {
 			delete(body, key)
 		}
-		if _, err := d.upsert(c, u, body); err != nil {
+		if _, err := d.upsert(tx, c, u, body); err != nil {
+			if _, invalid := err.(*apiProblem); !invalid {
+				return 0, 0, err
+			}
 			skipped++
 		} else {
 			imported++
 		}
 	}
-	return imported, skipped
+	// A master gained EXDATE lines after it was stored: store it again.
+	ids := make([]string, 0, len(changed))
+	for id := range changed {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		if err := putEvent(tx, c, masters[id]); err != nil {
+			return 0, 0, err
+		}
+	}
+	return imported, skipped, nil
 }
 
 func seedDemo(d *state) error {
