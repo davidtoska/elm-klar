@@ -20,11 +20,18 @@ import Klar.LeaveGuard as LeaveGuard
 import Klar.Menu as Menu
 import Klar.Settings as Settings
 import Navigation
+import Page.Course
+import Page.CourseForm
+import Page.Courses
 import Page.Guardian
 import Page.Guardians
 import Page.Portal
+import Page.Rooms
+import Page.Search
 import Page.Settings
 import Page.SignIn
+import Page.Staff
+import Page.StaffMember
 import Page.Start
 import Page.Student
 import Page.StudentForm
@@ -289,6 +296,34 @@ update msg model =
         ( GuardianMsg inner, GuardianPage page ) ->
             withContext model (\context -> embed GuardianPage GuardianMsg (Page.Guardian.update context inner page) model)
 
+        ( CoursesMsg inner, CoursesPage page ) ->
+            withContext model (\context -> embed CoursesPage CoursesMsg (Page.Courses.update context inner page) model)
+
+        ( CourseMsg inner, CoursePage page ) ->
+            withContext model (\context -> embed CoursePage CourseMsg (Page.Course.update context inner page) model)
+
+        ( CourseFormMsg inner, CourseFormPage page ) ->
+            withContext model (\context -> embed CourseFormPage CourseFormMsg (Page.CourseForm.update context inner page) model)
+
+        ( StaffMsg inner, StaffPage page ) ->
+            withContext model (\context -> embed StaffPage StaffMsg (Page.Staff.update context inner page) model)
+
+        ( StaffMemberMsg inner, StaffMemberPage page ) ->
+            withContext model (\context -> embed StaffMemberPage StaffMemberMsg (Page.StaffMember.update context inner page) model)
+
+        ( RoomsMsg inner, RoomsPage page ) ->
+            withContext model (\context -> embed RoomsPage RoomsMsg (Page.Rooms.update context inner page) model)
+
+        ( SearchMsg inner, SearchPage page ) ->
+            withContext model
+                (\context ->
+                    let
+                        ( next, cmd, effect ) =
+                            Page.Search.update context inner page
+                    in
+                    apply effect ( { model | page = SearchPage next }, Cmd.map SearchMsg cmd )
+                )
+
         ( PortalMsg inner, PortalPage page ) ->
             withContext model (\context -> embed PortalPage PortalMsg (Page.Portal.update context inner page) model)
 
@@ -430,6 +465,14 @@ apply effect ( model, cmd ) =
             -- undefined on the next page (FINDINGS.md); the focus goes to the shell first, then the address changes
             ( { model | chrome = chrome }, Cmd.batch [ cmd, Cmd.map ChromeMsg notice, Klar.focus "app-shell" (Navigate url) ] )
 
+        GoToAnnounce url title body ->
+            let
+                ( chrome, notice ) =
+                    Chrome.announce title body model.chrome
+            in
+            -- the same focus step as `GoToNotice`
+            ( { model | chrome = chrome }, Cmd.batch [ cmd, Cmd.map ChromeMsg notice, Klar.focus "app-shell" (Navigate url) ] )
+
         Notice title body ->
             let
                 ( chrome, notice ) =
@@ -537,6 +580,63 @@ enter model =
 
                     Route.GuardianDetail id ->
                         Page.Guardian.init context nonce id |> openWith GuardianPage GuardianMsg open
+
+                    Route.Courses ->
+                        let
+                            kept =
+                                case model.page of
+                                    CoursesPage page ->
+                                        page
+
+                                    _ ->
+                                        Page.Courses.init
+
+                            ( next, cmd, effect ) =
+                                Page.Courses.enter context model.query kept
+                        in
+                        apply effect ( { shelled | page = CoursesPage next }, Cmd.map CoursesMsg cmd )
+
+                    Route.CourseDetail id ->
+                        Page.Course.init context id |> openWith CoursePage CourseMsg open
+
+                    Route.CourseNew ->
+                        Page.CourseForm.init context nonce Nothing |> openWith CourseFormPage CourseFormMsg open
+
+                    Route.CourseEdit id ->
+                        Page.CourseForm.init context nonce (Just id) |> openWith CourseFormPage CourseFormMsg open
+
+                    Route.StaffList ->
+                        let
+                            kept =
+                                case model.page of
+                                    StaffPage page ->
+                                        page
+
+                                    _ ->
+                                        Page.Staff.init
+
+                            ( next, cmd, effect ) =
+                                Page.Staff.enter context model.query kept
+                        in
+                        apply effect ( { shelled | page = StaffPage next }, Cmd.map StaffMsg cmd )
+
+                    Route.StaffDetail id ->
+                        Page.StaffMember.init context nonce id |> openWith StaffMemberPage StaffMemberMsg open
+
+                    Route.Rooms ->
+                        Page.Rooms.init context nonce |> openWith RoomsPage RoomsMsg open
+
+                    Route.Search ->
+                        let
+                            kept =
+                                case model.page of
+                                    SearchPage page ->
+                                        page
+
+                                    _ ->
+                                        Page.Search.init
+                        in
+                        Page.Search.enter context model.query kept |> openWith SearchPage SearchMsg open
 
                     Route.Portal ->
                         Page.Portal.init context |> openWith PortalPage PortalMsg open

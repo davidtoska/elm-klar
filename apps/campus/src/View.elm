@@ -18,13 +18,20 @@ import Klar.LeaveGuard as LeaveGuard
 import Klar.Overlay as Overlay
 import Klar.Settings as Settings
 import Page.Checking
+import Page.Course
+import Page.CourseForm
+import Page.Courses
 import Page.Guardian
 import Page.Guardians
 import Page.NoAccess
 import Page.NotFound
 import Page.Portal
+import Page.Rooms
+import Page.Search
 import Page.Settings
 import Page.SignIn
+import Page.Staff
+import Page.StaffMember
 import Page.Start
 import Page.Student
 import Page.StudentForm
@@ -88,6 +95,12 @@ viewShell model session =
                         GuardianPage page ->
                             List.map (Overlay.map GuardianMsg) (Page.Guardian.overlays (Context.fromSession model.settings model.seed session) page)
 
+                        StaffMemberPage page ->
+                            List.map (Overlay.map StaffMemberMsg) (Page.StaffMember.overlays (Context.fromSession model.settings model.seed session) page)
+
+                        RoomsPage page ->
+                            List.map (Overlay.map RoomsMsg) (Page.Rooms.overlays (Context.fromSession model.settings model.seed session) page)
+
                         _ ->
                             []
                    )
@@ -140,6 +153,27 @@ viewOpen model context =
 
         ( _, GuardianPage page ) ->
             Html.map GuardianMsg (Page.Guardian.view context page)
+
+        ( _, CoursesPage page ) ->
+            Html.map CoursesMsg (Page.Courses.view context page)
+
+        ( _, CoursePage page ) ->
+            Html.map CourseMsg (Page.Course.view context page)
+
+        ( _, CourseFormPage page ) ->
+            Html.map CourseFormMsg (Page.CourseForm.view context page)
+
+        ( _, StaffPage page ) ->
+            Html.map StaffMsg (Page.Staff.view context page)
+
+        ( _, StaffMemberPage page ) ->
+            Html.map StaffMemberMsg (Page.StaffMember.view context page)
+
+        ( _, RoomsPage page ) ->
+            Html.map RoomsMsg (Page.Rooms.view context page)
+
+        ( _, SearchPage page ) ->
+            Html.map SearchMsg (Page.Search.view context page)
 
         ( _, PortalPage page ) ->
             Html.map PortalMsg (Page.Portal.view context page)

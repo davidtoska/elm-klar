@@ -6,6 +6,7 @@ guardian gets the portal navigation (Home, Settings).
 
 import Copy.Shell as Shell
 import Klar.Icon as Icon
+import Klar.Icon.People as PeopleIcons
 import Klar.Settings as Settings exposing (Settings)
 import Klar.SideNav as SideNav
 import Route exposing (Route)
@@ -42,6 +43,24 @@ entries settings permissions =
                )
             ++ (if List.member "guardian.read" permissions then
                     [ item Route.Guardians Icon.userCircle ]
+
+                else
+                    []
+               )
+            ++ (if List.member "course.read" permissions then
+                    [ item Route.Courses Icon.book, item Route.Rooms Icon.building ]
+
+                else
+                    []
+               )
+            ++ (if List.member "staff.read" permissions then
+                    [ item Route.StaffList PeopleIcons.userCog ]
+
+                else
+                    []
+               )
+            ++ (if staff then
+                    [ item Route.Search Icon.search ]
 
                 else
                     []

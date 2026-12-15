@@ -39,6 +39,7 @@ type Effect
     | GoTo String
     | ReplaceUrl String
     | GoToNotice String String
+    | GoToAnnounce String String String
     | Notice String String
 
 

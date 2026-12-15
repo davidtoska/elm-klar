@@ -93,12 +93,22 @@ test('C2 deep link and sign out: a student address returns after sign-in; after 
 test('C3 route sweep: every route that exists draws data and passes checkPage', { timeout: 120000 }, async () => {
   const cookie = await apiSignIn(server.url, people.astrid);
   const student = await firstStudentOf(cookie);
+  const course = (await api(server.url, cookie, 'GET', '/api/courses?pageSize=5&sort=code')).body.items[0];
+  const person = (await api(server.url, cookie, 'GET', '/api/staff?pageSize=5&sort=name')).body.items[0];
+  const room = (await api(server.url, cookie, 'GET', '/api/rooms')).body[0];
   await signIn(page, server.url, people.astrid);
   const routes = [
     ['/', 'Students enrolled'],
     ['/students', student.number],
     [`/students/${student.id}`, student.lastName],
     ['/guardians', 'Children'],
+    ['/courses', course.code],
+    [`/courses/${course.id}`, 'Prerequisites'],
+    ['/staff', person.lastName],
+    [`/staff/${person.id}`, person.number],
+    ['/rooms', room.code],
+    [`/courses/${course.id}/edit`, 'Add prerequisite'],
+    ['/search?q=sol', 'Students'],
     ['/settings', 'Appearance'],
   ];
   const failures = [];

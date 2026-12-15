@@ -1,4 +1,4 @@
-module Route exposing (Route(..), all, allowed, home, href, ids, parse, permission, queryOf, section, title, toString)
+module Route exposing (Route(..), all, allowed, exists, fromPath, home, href, ids, parse, permission, queryOf, section, title, toString)
 
 {-| The addresses of the application: real paths (`/students/12`), parsed with `Url.Parser`
 (recipe 10). `parse (href route)` is the route for every route; an address no screen owns is
@@ -20,6 +20,14 @@ type Route
     | StudentEdit Int
     | Guardians
     | GuardianDetail Int
+    | Courses
+    | CourseNew
+    | CourseDetail Int
+    | CourseEdit Int
+    | StaffList
+    | StaffDetail Int
+    | Rooms
+    | Search
     | Portal
     | Settings
     | NotFound
@@ -29,7 +37,7 @@ type Route
 -}
 all : List Route
 all =
-    [ Start, Students, Guardians, Portal, Settings ]
+    [ Start, Students, Guardians, Courses, StaffList, Rooms, Search, Portal, Settings ]
 
 
 {-| The first page of a person: the portal for a guardian, the start page for staff.
@@ -69,6 +77,30 @@ permission route =
         GuardianDetail _ ->
             Just "guardian.read"
 
+        Courses ->
+            Just "course.read"
+
+        CourseNew ->
+            Just "course.write"
+
+        CourseDetail _ ->
+            Just "course.read"
+
+        CourseEdit _ ->
+            Just "course.write"
+
+        StaffList ->
+            Just "staff.read"
+
+        StaffDetail _ ->
+            Just "staff.read"
+
+        Rooms ->
+            Just "course.read"
+
+        Search ->
+            Just "student.read"
+
         Portal ->
             Just "portal.read"
 
@@ -101,6 +133,18 @@ section route =
         GuardianDetail _ ->
             Guardians
 
+        CourseNew ->
+            Courses
+
+        CourseDetail _ ->
+            Courses
+
+        CourseEdit _ ->
+            Courses
+
+        StaffDetail _ ->
+            StaffList
+
         other ->
             other
 
@@ -130,6 +174,30 @@ toString route =
 
         GuardianDetail id ->
             "guardians/" ++ String.fromInt id
+
+        Courses ->
+            "courses"
+
+        CourseNew ->
+            "courses/new"
+
+        CourseDetail id ->
+            "courses/" ++ String.fromInt id
+
+        CourseEdit id ->
+            "courses/" ++ String.fromInt id ++ "/edit"
+
+        StaffList ->
+            "staff"
+
+        StaffDetail id ->
+            "staff/" ++ String.fromInt id
+
+        Rooms ->
+            "rooms"
+
+        Search ->
+            "search"
 
         Portal ->
             "portal"
@@ -170,6 +238,14 @@ parser =
         , Parser.map StudentEdit (Parser.s "students" </> Parser.int </> Parser.s "edit")
         , Parser.map Guardians (Parser.s "guardians")
         , Parser.map GuardianDetail (Parser.s "guardians" </> Parser.int)
+        , Parser.map Courses (Parser.s "courses")
+        , Parser.map CourseNew (Parser.s "courses" </> Parser.s "new")
+        , Parser.map CourseDetail (Parser.s "courses" </> Parser.int)
+        , Parser.map CourseEdit (Parser.s "courses" </> Parser.int </> Parser.s "edit")
+        , Parser.map StaffList (Parser.s "staff")
+        , Parser.map StaffDetail (Parser.s "staff" </> Parser.int)
+        , Parser.map Rooms (Parser.s "rooms")
+        , Parser.map Search (Parser.s "search")
         , Parser.map Portal (Parser.s "portal")
         , Parser.map Settings (Parser.s "settings")
         ]
@@ -178,6 +254,25 @@ parser =
 parse : Url -> Route
 parse url =
     Parser.parse parser url |> Maybe.withDefault NotFound
+
+
+{-| Is there a screen at this path (a search hit for a page that is not built yet is left out)?
+-}
+exists : String -> Bool
+exists path =
+    fromPath path /= NotFound
+
+
+{-| The route of a path such as `/students/12`; `NotFound` for one no screen owns.
+-}
+fromPath : String -> Route
+fromPath path =
+    case Url.fromString ("http://campus.local" ++ path) of
+        Just url ->
+            parse url
+
+        Nothing ->
+            NotFound
 
 
 {-| The name of the screen: the heading, the navigation entry and the document title.
@@ -205,6 +300,30 @@ title locale route =
 
         GuardianDetail _ ->
             Copy.guardian locale
+
+        Courses ->
+            Locale.pick locale { nb = "Fag", en = "Courses" }
+
+        CourseNew ->
+            Locale.pick locale { nb = "Nytt fag", en = "New course" }
+
+        CourseDetail _ ->
+            Locale.pick locale { nb = "Fag", en = "Course" }
+
+        CourseEdit _ ->
+            Locale.pick locale { nb = "Rediger fag", en = "Edit course" }
+
+        StaffList ->
+            Locale.pick locale { nb = "Ansatte", en = "Staff" }
+
+        StaffDetail _ ->
+            Locale.pick locale { nb = "Ansatt", en = "Staff member" }
+
+        Rooms ->
+            Locale.pick locale { nb = "Rom", en = "Rooms" }
+
+        Search ->
+            Locale.pick locale { nb = "Søk", en = "Search" }
 
         Portal ->
             Copy.portalHome locale

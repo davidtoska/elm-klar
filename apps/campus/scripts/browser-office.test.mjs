@@ -276,3 +276,107 @@ test('guardian edit: the list opens a guardian, the drawer saves a change, a 409
   await see(page, 'Guardian changed');
   assert.deepEqual(problems(page, expected), []);
 });
+
+test('Search: sol finds staff for the office, a teacher gets no guardians, the palette searches too', { timeout: 120000 }, async () => {
+  const marte = await apiSignIn(server.url, people.marte);
+  const ingrid = await apiSignIn(server.url, people.ingrid);
+  const kinds = async (cookie, q) => (await api(server.url, cookie, 'GET', `/api/search?q=${q}`)).body.groups.map((g) => g.kind);
+  assert.ok((await kinds(marte, 'haugen')).includes('guardians'), 'the registrar finds guardians');
+  assert.ok(!(await kinds(ingrid, 'haugen')).includes('guardians'), 'the API gives a teacher no guardians');
+
+  await signIn(page, server.url, people.marte, '/search');
+  await see(page, 'Type in the box');
+  await page.text('#search-input', 'sol');
+  await page.key('Enter');
+  await page.wait('location.search === "?q=sol"', 'the query in the address');
+  await see(page, 'Solberg');
+  assert.ok(await page.evaluate('!!document.querySelector("#search-staff")'), 'a group of staff');
+  assert.deepEqual(await checkPage(page), []);
+
+  await goto(page, server.url + '/search?q=haugen');
+  await page.wait('!!document.querySelector("#search-guardians")', 'guardians for the registrar');
+  await signIn(page, server.url, people.ingrid, '/search?q=haugen');
+  await page.wait('!!document.querySelector("#search-students")', 'students for the teacher');
+  assert.ok(!(await page.evaluate('!!document.querySelector("#search-guardians")')), 'no guardians for the teacher');
+  assert.deepEqual(problems(page, expected), []);
+
+  // the palette's server section
+  const ctrl = process.platform === 'darwin' ? 4 : 2;
+  await page.wait('document.activeElement && document.activeElement.id === "app-shell"', 'focus in the shell');
+  await page.key('k', ctrl);
+  await page.wait('!!document.querySelector("[role=dialog] [role=combobox], [role=dialog] input")', 'the palette');
+  await page.send('Input.insertText', { text: 'solberg' });
+  await see(page, 'Staff - E-');
+  await page.key('ArrowDown');
+  await page.key('Enter');
+  await page.wait('/^\\/staff\\/\\d+$/.test(location.pathname)', 'the staff page from the palette');
+  assert.deepEqual(problems(page, expected), []);
+});
+
+test('courses: a prerequisite cycle is refused on its row, a good course saves', { timeout: 120000 }, async () => {
+  const marte = await apiSignIn(server.url, people.marte);
+  const department = (await api(server.url, marte, 'GET', '/api/departments')).body[0];
+  const body = (code, prerequisites) => ({ code, title: `${code} course`, departmentId: department.id, yearLevel: 10, kind: 'core', credits: 3, weeklyLessons: 3, doubleLesson: false, requiresRoomType: '', description: '', prerequisites });
+  const a = await api(server.url, marte, 'POST', '/api/courses', body('AA1', []));
+  assert.equal(a.status, 201);
+  const b = await api(server.url, marte, 'POST', '/api/courses', body('AA2', [{ courseId: a.body.id, minMark: 3, allowConcurrent: false }]));
+  assert.equal(b.status, 201);
+  assert.equal(a.body.code, 'AA1');
+
+  await signIn(page, server.url, people.marte, `/courses/${a.body.id}`);
+  await see(page, 'AA1 AA1 course');
+  await page.click('#course-edit');
+  await page.wait('!!document.querySelector("#course-save")', 'the course form');
+  await page.click('#course-prerequisites');
+  await choose('#course-prerequisites-1-course', 'AA2 AA2 course');
+  await choose('#course-prerequisites-1-minmark', '3');
+  await page.click('#course-save');
+  await see(page, 'This would make a cycle');
+  assert.equal(await page.evaluate('document.querySelector("#course-prerequisites-1-course") && document.querySelector("#course-prerequisites-1-course").getAttribute("aria-invalid")'), 'true', 'the message sits on the row');
+  assert.equal((await api(server.url, marte, 'GET', `/api/courses/${a.body.id}`)).body.prerequisites.length, 0, 'nothing was saved');
+
+  // a new course through the form
+  await goto(page, server.url + '/courses/new');
+  await page.wait('!!document.querySelector("#course-code")', 'the empty form');
+  await page.click('#course-save');
+  await see(page, 'Required');
+  await page.text('#course-code', 'zz9');
+  await page.text('#course-title', 'Browser course');
+  await choose('#course-department', department.name);
+  await choose('#course-yearlevel', '10');
+  await page.click('#course-save');
+  await page.wait('/^\\/courses\\/\\d+$/.test(location.pathname)', 'the course page');
+  await see(page, 'Course saved');
+  await see(page, 'ZZ9');
+  assert.deepEqual(problems(page, expected), []);
+});
+
+test('staff and rooms: the drawer saves a change and a new room', { timeout: 120000 }, async () => {
+  const astrid = await apiSignIn(server.url, people.astrid);
+  const person = (await api(server.url, astrid, 'GET', '/api/staff?pageSize=5&sort=name')).body.items[0];
+  await signIn(page, server.url, people.astrid, `/staff/${person.id}`);
+  await see(page, person.number);
+  await page.click('#staff-edit');
+  await page.wait('!!document.querySelector("#staff-phone")', 'the drawer');
+  await page.text('#staff-phone', '90001111');
+  await page.click('#staff-save');
+  await page.wait('!document.querySelector("#staff-phone")', 'the drawer to close');
+  assert.equal((await api(server.url, astrid, 'GET', `/api/staff/${person.id}`)).body.phone, '90001111');
+
+  await goto(page, server.url + '/rooms');
+  await page.wait('!!document.querySelector("#room-new")', 'the rooms page');
+  assert.deepEqual(await checkPage(page), []);
+  await page.click('#room-new');
+  await page.wait('!!document.querySelector("#room-code")', 'the drawer');
+  await page.click('#room-save');
+  await see(page, 'Required');
+  await page.text('#room-code', 'zr1');
+  await page.text('#room-building', 'Annex');
+  await page.text('#room-capacity', '18');
+  await page.click('#room-save');
+  await page.wait('!document.querySelector("#room-code")', 'the drawer to close');
+  await see(page, 'ZR1');
+  const rooms = (await api(server.url, astrid, 'GET', '/api/rooms')).body;
+  assert.equal(rooms.find((r) => r.code === 'ZR1').capacity, 18);
+  assert.deepEqual(problems(page, expected), []);
+});

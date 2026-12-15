@@ -7,6 +7,7 @@ import Klar.Date as Date exposing (Date)
 import Klar.Form as Form
 import Klar.Form.Check as Check
 import Klar.Locale as Locale
+import Page.CourseSpec as CourseSpec
 import Page.StudentSpec as Spec exposing (GuardianValues, Values)
 import Test exposing (Test, describe, test)
 
@@ -79,6 +80,68 @@ problemsOf values =
 
 suite : Test
 suite =
+    describe "Forms" [ students, courses ]
+
+
+course : List CourseSpec.PrerequisiteValues -> CourseSpec.Values
+course prerequisites =
+    { code = "MAT201"
+    , title = "Mathematics 2"
+    , departmentId = 2
+    , yearLevel = 11
+    , kind = "core"
+    , credits = 4
+    , weeklyLessons = 5
+    , doubleLesson = True
+    , requiresRoomType = Just "lab"
+    , description = Just "Algebra and functions."
+    , active = True
+    , prerequisites = prerequisites
+    }
+
+
+prerequisite : Int -> Int -> CourseSpec.PrerequisiteValues
+prerequisite id mark =
+    { courseId = id, minMark = mark, allowConcurrent = False }
+
+
+courseProblems : CourseSpec.Values -> List String
+courseProblems values =
+    Form.init CourseSpec.form
+        |> CourseSpec.fill values
+        |> Form.problems Locale.default CourseSpec.form
+        |> List.map .field
+
+
+courses : Test
+courses =
+    describe "CourseForm"
+        [ test "a course survives the form (fill, then read back)" <|
+            \_ -> Check.roundTrip CourseSpec.form CourseSpec.fill (course [ prerequisite 3 4, prerequisite 7 2 ]) |> Expect.equal (Ok (course [ prerequisite 3 4, prerequisite 7 2 ]))
+        , test "an empty form is not a course" <|
+            \_ -> Form.init CourseSpec.form |> Form.hasProblems CourseSpec.form |> Expect.equal True
+        , test "a course with prerequisites has no problem" <|
+            \_ -> course [ prerequisite 3 4 ] |> courseProblems |> Expect.equal []
+        , test "the same course twice is refused" <|
+            \_ -> course [ prerequisite 3 4, prerequisite 3 5 ] |> courseProblems |> List.isEmpty |> Expect.equal False
+        , test "a code of more than 12 characters is refused" <|
+            \_ -> { code = "ABCDEFGHIJKLM", title = "T", departmentId = 1, yearLevel = 8, kind = "core", credits = 1, weeklyLessons = 1, doubleLesson = False, requiresRoomType = Nothing, description = Nothing, active = True, prerequisites = [] } |> courseProblems |> List.isEmpty |> Expect.equal False
+        , test "the body carries the version, the room type and one row per prerequisite" <|
+            \_ ->
+                CourseSpec.encode 6 (course [ prerequisite 3 4 ])
+                    |> Encode.encode 0
+                    |> Decode.decodeString
+                        (Decode.map3 (\version room rows -> ( version, room, rows ))
+                            (Decode.field "version" Decode.int)
+                            (Decode.field "requiresRoomType" Decode.string)
+                            (Decode.field "prerequisites" (Decode.list (Decode.map2 Tuple.pair (Decode.field "courseId" Decode.int) (Decode.field "minMark" Decode.int))))
+                        )
+                    |> Expect.equal (Ok ( 6, "lab", [ ( 3, 4 ) ] ))
+        ]
+
+
+students : Test
+students =
     describe "StudentForm"
         [ test "a student survives the form (fill, then read back)" <|
             \_ ->
