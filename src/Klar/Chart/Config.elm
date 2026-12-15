@@ -4,7 +4,7 @@ module Klar.Chart.Config exposing (..)
 -}
 
 import Klar.Chart.Numbers exposing (compact, dropTrailingZeros, firstJust, formatLabel, formatTick, formatValue, isWhole, missingOr, num, pct, percentText, roundTo, sanitize, smartFormat, stepDecimals, tickGutter, trimFraction)
-import Klar.Chart.Types exposing (Annotation(..), AnnotationAt(..), Attribute(..), Axis, CellState, Config, Data(..), LegendItem, PSeries, Piece, Prepared, Segment(..), Series(..), Slice, State(..), Texts)
+import Klar.Chart.Types exposing (Annotation(..), AnnotationAt(..), Attribute(..), Axis, Config, Data(..), LegendItem, PSeries, Piece, Prepared, Segment(..), Series(..), Slice, State(..), Texts, Zone)
 import Klar.Date exposing (Date)
 import Klar.Internal.Freshness as Freshness exposing (Freshness)
 import Klar.Locale as Locale exposing (Locale)
@@ -64,7 +64,6 @@ configure attributes =
         , sizeLabel = Nothing
         , reference = Nothing
         , annotations = []
-        , states = []
         }
         attributes
 
@@ -237,15 +236,18 @@ range low high =
         )
 
 
-thresholds : List ( Float, Tone ) -> Attribute msg
-thresholds zones =
+{-| The zones by upper limit, sorted by their limit; a limit that is not a finite
+number leaves its zone out, and a label is trimmed.
+-}
+thresholds : List Zone -> Attribute msg
+thresholds list =
     Attribute
         (\config ->
             { config
                 | thresholds =
-                    zones
-                        |> List.filterMap (\( limit, t ) -> sanitize limit |> Maybe.map (\l -> ( l, t )))
-                        |> List.sortBy Tuple.first
+                    list
+                        |> List.filterMap (\z -> sanitize z.upTo |> Maybe.map (\limit -> { z | upTo = limit, label = String.trim z.label }))
+                        |> List.sortBy .upTo
             }
         )
 
@@ -338,33 +340,17 @@ annotationOn category label =
     Annotation { at = AtCategory category, label = String.trim label }
 
 
-{-| The states of a heat map, sorted by their upper limit; a limit that is not a
-finite number leaves its state out.
+{-| The zone of a value: the first zone whose upper limit it does not exceed;
+beyond the last limit, the last zone. Nothing without thresholds.
 -}
-states : List CellState -> Attribute msg
-states list =
-    Attribute
-        (\config ->
-            { config
-                | states =
-                    list
-                        |> List.filterMap (\s -> sanitize s.upTo |> Maybe.map (\limit -> { s | upTo = limit, label = String.trim s.label }))
-                        |> List.sortBy .upTo
-            }
-        )
-
-
-{-| The state of a value: the first state whose limit it does not exceed; beyond the
-last limit, the last state. Nothing without states.
--}
-stateFor : Config msg -> Float -> Maybe CellState
-stateFor config value =
-    case List.filter (\s -> value <= s.upTo) config.states |> List.head of
-        Just s ->
-            Just s
+zoneFor : Config msg -> Float -> Maybe Zone
+zoneFor config value =
+    case List.filter (\z -> value <= z.upTo) config.thresholds |> List.head of
+        Just z ->
+            Just z
 
         Nothing ->
-            config.states |> List.reverse |> List.head
+            config.thresholds |> List.reverse |> List.head
 
 
 {-| The values the value axis must reach besides the data: the reference line's.
@@ -394,19 +380,14 @@ showLegend config seriesCount =
             seriesCount >= 2
 
 
-{-| The meaning of the zone a value is in: the first zone whose upper limit
-it does not exceed; beyond the last limit, the last zone.
+{-| The meaning of the zone a value is in (see `zoneFor`); without thresholds,
+the chart's `tone`.
 -}
 zoneToneFor : Config msg -> Float -> Maybe Tone
 zoneToneFor config value =
-    case config.thresholds of
-        [] ->
+    case zoneFor config value of
+        Just z ->
+            Just z.tone
+
+        Nothing ->
             config.tone
-
-        zones ->
-            case List.filter (\( limit, _ ) -> value <= limit) zones |> List.head of
-                Just ( _, t ) ->
-                    Just t
-
-                Nothing ->
-                    zones |> List.reverse |> List.head |> Maybe.map Tuple.second

@@ -6,7 +6,7 @@ module Klar.Chart.Scalar exposing (..)
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Klar.Chart.Colors exposing (colorClass, toneClass, toneClassFor)
-import Klar.Chart.Config exposing (area, ariaLabel, categories, centerCaption, centerLabel, configure, dates, description, emptyText, height, heightOf, hideLegend, horizontal, id, includeZero, legend, locale, maxLabels, onRetry, onSelect, pointsOnHover, range, selectable, settings, showLegend, stacked, thresholds, title, tone, unit, valueFormat, valueLabels, width, yMax, yMin, zoneToneFor)
+import Klar.Chart.Config exposing (area, ariaLabel, categories, centerCaption, centerLabel, configure, dates, description, emptyText, height, heightOf, hideLegend, horizontal, id, includeZero, legend, locale, maxLabels, onRetry, onSelect, pointsOnHover, range, selectable, settings, showLegend, stacked, thresholds, title, tone, unit, valueFormat, valueLabels, width, yMax, yMin, zoneFor, zoneToneFor)
 import Klar.Chart.Numbers exposing (compact, dropTrailingZeros, firstJust, formatLabel, formatTick, formatValue, isWhole, missingOr, num, pct, percentText, roundTo, sanitize, smartFormat, stepDecimals, tickGutter, trimFraction)
 import Klar.Chart.Shared exposing (categoryElement, dataTable, gridLine, header, legendIfWanted, legendView, maskLayer, plotFrame, shell, stateOf, withState, withStateInside, xLabel, xTick, yLabel)
 import Klar.Chart.Texts exposing (summaryLine, texts)
@@ -54,7 +54,7 @@ gauge attributes rawValue =
 
         zoneMarks =
             config.thresholds
-                |> List.map (\( limit, _ ) -> fractionOf limit)
+                |> List.map (\zone -> fractionOf zone.upTo)
                 |> List.filter (\f -> f > 0.001 && f < 0.999)
                 |> List.map
                     (\f ->
@@ -66,7 +66,7 @@ gauge attributes rawValue =
                     )
 
         ( valueText, spokenValue ) =
-            missingOr t measured (\v -> Maybe.withDefault (formatValue config v) config.centerLabel)
+            spoken config t measured
 
         label =
             String.join ". "
@@ -162,20 +162,20 @@ meter attributes rawValue =
         zones =
             case config.thresholds of
                 [] ->
-                    [ ( high, Maybe.withDefault Primary config.tone ) ]
+                    [ { upTo = high, label = "", tone = Maybe.withDefault Primary config.tone } ]
 
                 list ->
                     list
 
         zoneStarts =
-            low :: List.map Tuple.first zones
+            low :: List.map .upTo zones
 
         zoneViews =
             List.map2
-                (\start ( limit, zoneTone ) ->
+                (\start zone ->
                     Html.span
-                        [ Internal.cls [ "klar-meter__zone", toneClass zoneTone ]
-                        , Internal.styleVars [ ( "left", pct (position start) ), ( "width", pct (max 0 (position limit - position start)) ) ]
+                        [ Internal.cls [ "klar-meter__zone", toneClass zone.tone ]
+                        , Internal.styleVars [ ( "left", pct (position start) ), ( "width", pct (max 0 (position zone.upTo - position start)) ) ]
                         ]
                         []
                 )
@@ -186,7 +186,7 @@ meter attributes rawValue =
             zoneToneFor config value |> Maybe.withDefault Primary
 
         ( valueText, spokenValue ) =
-            missingOr t measured (\v -> Maybe.withDefault (formatValue config v) config.centerLabel)
+            spoken config t measured
 
         name =
             Maybe.withDefault t.meter (firstJust [ config.ariaLabel, config.title ])
@@ -230,3 +230,24 @@ meter attributes rawValue =
                     ]
                 ]
         )
+
+
+{-| The value as shown and as spoken: the spoken text adds the label of the zone the
+value is in ("84 %, Warning"), so the zone is never only a color.
+-}
+spoken : Config msg -> Texts -> Maybe Float -> ( String, String )
+spoken config t measured =
+    let
+        ( shown, words ) =
+            missingOr t measured (\v -> Maybe.withDefault (formatValue config v) config.centerLabel)
+    in
+    case measured |> Maybe.andThen (zoneFor config) of
+        Just zone ->
+            if zone.label == "" then
+                ( shown, words )
+
+            else
+                ( shown, words ++ ", " ++ zone.label )
+
+        Nothing ->
+            ( shown, words )

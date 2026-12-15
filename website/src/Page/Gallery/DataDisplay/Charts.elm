@@ -650,7 +650,10 @@ gaugeExamples : Config.Config -> Locale -> List (Html Msg)
 gaugeExamples playground locale =
     let
         zones =
-            [ ( 70, Success ), ( 90, Warning ), ( 100, Danger ) ]
+            [ { upTo = 70, label = Locale.pick locale { en = "Normal", nb = "Normal" }, tone = Success }
+            , { upTo = 90, label = Locale.pick locale { en = "High", nb = "Høy" }, tone = Warning }
+            , { upTo = 100, label = Locale.pick locale { en = "Critical", nb = "Kritisk" }, tone = Danger }
+            ]
 
         gauge title value attrs =
             Chart.gauge (Options.klarChart playground (List.concat [ Config.keep playground "Chart" "title" (Chart.title title), Config.keep playground "Chart" "width" (Chart.width 190), Config.keep playground "Chart" "settings" (Chart.settings (Settings.withLocale locale Settings.default)) ]) ++ attrs) value
@@ -661,8 +664,16 @@ gaugeExamples playground locale =
     [ Doc.configuredExample playground
         [ "Chart" ]
         { title = "Gauge"
-        , description = Just "The zone the value falls in colors the arc. The light track is a lighter step of the same color, so the state can be read along the whole arc. Values outside the scale are clipped."
-        , code = Just "Chart.gauge [ Chart.range 0 100, Chart.thresholds [ ( 70, Success ), ( 90, Warning ), ( 100, Danger ) ] ] 84"
+        , description = Just "The zone the value falls in colors the arc, and screen readers hear the zone's name after the value (“84 %, High”). The light track is a lighter step of the same color, so the state can be read along the whole arc. Values outside the scale are clipped."
+        , code = Just """Chart.gauge
+    [ Chart.range 0 100
+    , Chart.thresholds
+        [ { upTo = 70, label = "Normal", tone = Success }
+        , { upTo = 90, label = "High", tone = Warning }
+        , { upTo = 100, label = "Critical", tone = Danger }
+        ]
+    ]
+    84"""
         }
         (Layout.row (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 8), Config.keep playground "Layout" "wrap" Layout.wrap, Config.keep playground "Layout" "alignStart" Layout.alignStart ]))
             [ gauge "Low" 35 (Options.klarChart playground (List.concat [ Config.keep playground "Chart" "thresholds" (Chart.thresholds zones), Config.keep playground "Chart" "unit" (Chart.unit "%"), Config.keep playground "Chart" "centerCaption" (Chart.centerCaption "Utilization") ]))
@@ -680,7 +691,7 @@ gaugeExamples playground locale =
         }
         (Layout.grid (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "minColumn" (Layout.minColumn 260), Config.keep playground "Layout" "gap" (Layout.gap 6) ]))
             [ meter "Warehouse utilization" 84 (Options.klarChart playground (List.concat [ Config.keep playground "Chart" "thresholds" (Chart.thresholds zones), Config.keep playground "Chart" "unit" (Chart.unit "%") ]))
-            , meter "Delivery time (days)" 8 (Options.klarChart playground (List.concat [ Config.keep playground "Chart" "range" (Chart.range 0 30), Config.keep playground "Chart" "thresholds" (Chart.thresholds [ ( 14, Success ), ( 21, Warning ), ( 30, Danger ) ]) ]))
+            , meter "Delivery time (days)" 8 (Options.klarChart playground (List.concat [ Config.keep playground "Chart" "range" (Chart.range 0 30), Config.keep playground "Chart" "thresholds" (Chart.thresholds [ { upTo = 14, label = Locale.pick locale { en = "On time", nb = "I tide" }, tone = Success }, { upTo = 21, label = Locale.pick locale { en = "Late", nb = "Sen" }, tone = Warning }, { upTo = 30, label = Locale.pick locale { en = "Very late", nb = "Svært sen" }, tone = Danger } ]) ]))
             , meter "Without zones" 40 []
             , meter "Below the scale" -5 (Options.klarChart playground (List.concat [ Config.keep playground "Chart" "thresholds" (Chart.thresholds zones) ]))
             ]
@@ -1100,10 +1111,10 @@ heatmapExamples playground locale =
     , Doc.configuredExample playground
         [ "Chart" ]
         { title = "Heat map of states: ok, warning, critical"
-        , description = Just "states colors each cell by a named state instead of a scale: a cell is in the first state whose limit its value does not exceed. The state is never only a color: the tooltip, the arrow keys and the data table say it after the value (“web-3 · 14:10: 96 %, Critical”), the legend names the states, and the summary before the table counts the cells in each."
+        , description = Just "thresholds colors each cell by a named zone instead of a scale: a cell is in the first zone whose limit its value does not exceed. The zone is never only a color: the tooltip, the arrow keys and the data table say it after the value (“web-3 · 14:10: 96 %, Critical”), the legend names the zones, and the summary before the table counts the cells in each."
         , code = Just """Chart.heatmap
     [ Chart.valueFormat percent
-    , Chart.states
+    , Chart.thresholds
         [ { upTo = 70, label = "OK", tone = Success }
         , { upTo = 90, label = "Warning", tone = Warning }
         , { upTo = 100, label = "Critical", tone = Danger }
@@ -1115,7 +1126,7 @@ heatmapExamples playground locale =
             (common playground locale 200 "CPU by server, last 30 minutes"
                 ++ [ Chart.valueFormat percent
                    , Chart.valueLabels
-                   , Chart.states
+                   , Chart.thresholds
                         [ { upTo = 70, label = Locale.pick locale { en = "OK", nb = "OK" }, tone = Success }
                         , { upTo = 90, label = Locale.pick locale { en = "Warning", nb = "Advarsel" }, tone = Warning }
                         , { upTo = 100, label = Locale.pick locale { en = "Critical", nb = "Kritisk" }, tone = Danger }
@@ -1230,7 +1241,10 @@ gaugeStateExamples : Config.Config -> Locale -> Model -> List (Html Msg)
 gaugeStateExamples playground locale model =
     let
         zones =
-            [ ( 70, Success ), ( 90, Warning ), ( 100, Danger ) ]
+            [ { upTo = 70, label = Locale.pick locale { en = "Normal", nb = "Normal" }, tone = Success }
+            , { upTo = 90, label = Locale.pick locale { en = "High", nb = "Høy" }, tone = Warning }
+            , { upTo = 100, label = Locale.pick locale { en = "Critical", nb = "Kritisk" }, tone = Danger }
+            ]
 
         retryAttrs example =
             [ Chart.id (chartId example), Chart.onRetry (Retry example) ]

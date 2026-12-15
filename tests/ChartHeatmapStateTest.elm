@@ -1,7 +1,8 @@
 module ChartHeatmapStateTest exposing (suite)
 
-{-| `Chart.states`: heat map cells colored by named states, with the state in words
-in the tooltip, the data table, the legend and the trend note.
+{-| `Chart.thresholds` on a heat map: cells colored by named zones, with the zone in
+words in the tooltip, the data table, the legend and the trend note; and on a gauge
+and a meter, the zone's name after the spoken value.
 -}
 
 import Expect
@@ -27,7 +28,7 @@ cpu =
 
 cpuStates : Chart.Attribute msg
 cpuStates =
-    Chart.states
+    Chart.thresholds
         [ { upTo = 90, label = "Warning", tone = Warning }
         , { upTo = 70, label = "OK", tone = Success }
         , { upTo = 100, label = "Critical", tone = Danger }
@@ -41,7 +42,7 @@ note =
 
 suite : Test
 suite =
-    describe "Klar.Chart.states"
+    describe "Klar.Chart.thresholds"
         [ test "a cell takes the tone of its state instead of a scale step" <|
             \_ ->
                 Chart.heatmap [ cpuStates ] cpu
@@ -82,7 +83,7 @@ suite =
             \_ ->
                 Chart.heatmap
                     [ Chart.settings (Settings.withLocale Locale.nb Settings.default)
-                    , Chart.states [ { upTo = 50, label = "Normal", tone = Success }, { upTo = 100, label = "Høy", tone = Danger } ]
+                    , Chart.thresholds [ { upTo = 50, label = "Normal", tone = Success }, { upTo = 100, label = "Høy", tone = Danger } ]
                     ]
                     cpu
                     |> Query.fromHtml
@@ -90,29 +91,74 @@ suite =
                     |> Query.has [ Selector.text "Normal: 1 celle. Høy: 2 celler." ]
         , test "a value beyond the last limit is in the last state" <|
             \_ ->
-                (Config.stateFor (Config.configure [ Config.states [ { upTo = 1, label = "Low", tone = Success }, { upTo = 2, label = "High", tone = Danger } ] ]) 5
+                (Config.zoneFor (Config.configure [ Config.thresholds [ { upTo = 1, label = "Low", tone = Success }, { upTo = 2, label = "High", tone = Danger } ] ]) 5
                     |> Maybe.map .label
                 )
                     |> Expect.equal (Just "High")
         , test "a limit that is not a number leaves its state out" <|
             \_ ->
-                (Config.configure [ Config.states [ { upTo = 0 / 0, label = "Odd", tone = Info }, { upTo = 2, label = "High", tone = Danger } ] ]).states
+                (Config.configure [ Config.thresholds [ { upTo = 0 / 0, label = "Odd", tone = Info }, { upTo = 2, label = "High", tone = Danger } ] ]).thresholds
                     |> List.map .label
                     |> Expect.equal [ "High" ]
         , test "a map of states alone: an empty valueFormat leaves the state alone in words" <|
             \_ ->
                 Chart.heatmap
                     [ Chart.valueFormat (\_ -> "")
-                    , Chart.states [ { upTo = 0, label = "Up", tone = Success }, { upTo = 1, label = "Down", tone = Danger } ]
+                    , Chart.thresholds [ { upTo = 0, label = "Up", tone = Success }, { upTo = 1, label = "Down", tone = Danger } ]
                     ]
                     (Chart.grid { rows = [ "api" ], columns = [ "14:00", "14:05" ], cells = [ [ Just 0, Just 1 ] ] })
                     |> Query.fromHtml
                     |> Query.findAll [ Selector.attribute (Attr.attribute "data-keytip" "api · 14:05: Down") ]
                     |> Query.count (Expect.equal 1)
-        , test "without states the scale is used" <|
+        , test "without thresholds the scale is used" <|
             \_ ->
                 Chart.heatmap [] cpu
                     |> Query.fromHtml
                     |> Query.findAll [ Selector.class "klar-chart__cell--state" ]
                     |> Query.count (Expect.equal 0)
+        , test "a zone without a label adds no words and stays out of the legend and the note" <|
+            \_ ->
+                Chart.heatmap
+                    [ Chart.thresholds [ { upTo = 70, label = "", tone = Success }, { upTo = 100, label = "Critical", tone = Danger } ] ]
+                    cpu
+                    |> Query.fromHtml
+                    |> Expect.all
+                        [ Query.findAll [ Selector.attribute (Attr.attribute "data-keytip" "web-1 · 14:00: 40") ] >> Query.count (Expect.equal 1)
+                        , Query.findAll [ Selector.class "klar-chart__cell--state", Selector.class "klar-chart-t-success" ] >> Query.count (Expect.equal 1)
+                        , note >> Query.has [ Selector.text "Critical: 2 cells." ]
+                        , note >> Query.hasNot [ Selector.text ": 1 cell." ]
+                        ]
+        , test "a gauge says the name of the zone after its value" <|
+            \_ ->
+                Chart.gauge [ Chart.unit "%", zones ] 84
+                    |> Query.fromHtml
+                    |> Query.find [ Selector.attribute (Attr.attribute "role" "meter") ]
+                    |> Query.has [ Selector.attribute (Attr.attribute "aria-valuetext" "84\u{00A0}%, High") ]
+        , test "a meter says the name of the zone after its value, beyond the last limit the last zone" <|
+            \_ ->
+                Chart.meter [ zones ] 130
+                    |> Query.fromHtml
+                    |> Query.find [ Selector.attribute (Attr.attribute "role" "meter") ]
+                    |> Query.has [ Selector.attribute (Attr.attribute "aria-valuetext" "130, Critical") ]
+        , test "a gauge zone without a label says the value alone" <|
+            \_ ->
+                Chart.gauge [ Chart.thresholds [ { upTo = 100, label = " ", tone = Success } ] ] 40
+                    |> Query.fromHtml
+                    |> Query.find [ Selector.attribute (Attr.attribute "role" "meter") ]
+                    |> Query.has [ Selector.attribute (Attr.attribute "aria-valuetext" "40") ]
+        , test "a missing gauge value names no zone" <|
+            \_ ->
+                Chart.gauge [ zones ] (0 / 0)
+                    |> Query.fromHtml
+                    |> Query.find [ Selector.attribute (Attr.attribute "role" "meter") ]
+                    |> Query.has [ Selector.attribute (Attr.attribute "aria-valuetext" "No value") ]
+        ]
+
+
+zones : Chart.Attribute msg
+zones =
+    Chart.thresholds
+        [ { upTo = 70, label = "Normal", tone = Success }
+        , { upTo = 90, label = "High", tone = Warning }
+        , { upTo = 100, label = "Critical", tone = Danger }
         ]
