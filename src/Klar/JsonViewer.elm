@@ -113,45 +113,23 @@ import Html exposing (Html)
 import Html.Attributes as Attr
 import Html.Events as Events
 import Html.Keyed as Keyed
-import Json.Decode as Decode exposing (Decoder, Value)
-import Json.Encode as Encode
+import Json.Decode as Decode exposing (Value)
 import Klar.Button as Button
 import Klar.Format as Format
 import Klar.Icon as Icon
 import Klar.Internal as Internal
 import Klar.Internal.Event as Event
-import Klar.Locale as Locale exposing (Locale)
+import Klar.JsonViewer.Helpers exposing (..)
+import Klar.JsonViewer.Ids exposing (..)
+import Klar.JsonViewer.Text exposing (texts)
+import Klar.JsonViewer.Types exposing (..)
+import Klar.Locale as Locale
 import Klar.Settings as Settings exposing (Settings)
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Process
 import Set exposing (Set)
 import Task
-
-
-
--- TREE
-
-
-type Node
-    = JObject (List ( String, Node ))
-    | JArray (List Node)
-    | JString String
-    | JNumber Float
-    | JBool Bool
-    | JNull
-
-
-nodeDecoder : Decoder Node
-nodeDecoder =
-    Decode.oneOf
-        [ Decode.map JString Decode.string
-        , Decode.map JNumber Decode.float
-        , Decode.map JBool Decode.bool
-        , Decode.null JNull
-        , Decode.map JArray (Decode.list (Decode.lazy (\_ -> nodeDecoder)))
-        , Decode.map JObject (Decode.keyValuePairs (Decode.lazy (\_ -> nodeDecoder)))
-        ]
 
 
 
@@ -264,33 +242,6 @@ collapse at ((State state) as current) =
 
     else
         State state
-
-
-{-| The paths above a node, from the root down: `"/a/b/c"` has `""`, `"/a"` and
-`"/a/b"`.
--}
-ancestorsOf : String -> List String
-ancestorsOf at =
-    let
-        parts =
-            String.split "/" at |> List.drop 1
-    in
-    List.range 0 (List.length parts - 1)
-        |> List.map (\n -> List.take n parts |> List.map (\part -> "/" ++ part) |> String.concat)
-
-
-openAt : Int -> Set String -> String -> Int -> Bool
-openAt openDepth flipped at depth =
-    (depth < openDepth) /= Set.member at flipped
-
-
-pathDepth : String -> Int
-pathDepth at =
-    if at == "" then
-        0
-
-    else
-        List.length (String.indexes "/" at)
 
 
 {-| Opens exactly these nodes and closes all others. Include the root (`""`) if
@@ -582,41 +533,6 @@ scrollToFound viewerId =
         |> Task.attempt (\_ -> Noop)
 
 
-{-| The DOM id of a row: a node by its path, a "Show more" row by "+" and the path
-of its node.
--}
-rowDomId : String -> String -> String
-rowDomId viewerId key =
-    if String.startsWith "+" key then
-        domId viewerId "more" (String.dropLeft 1 key)
-
-    else
-        domId viewerId "row" key
-
-
-{-| A DOM id for a button of the node at `path`: letters and digits stay, every
-other character becomes `_` + its code point + `_`.
--}
-domId : String -> String -> String -> String
-domId viewerId kind at =
-    viewerId
-        ++ "-"
-        ++ kind
-        ++ "-"
-        ++ (at
-                |> String.toList
-                |> List.map
-                    (\c ->
-                        if Char.isAlphaNum c && Char.toCode c < 128 then
-                            String.fromChar c
-
-                        else
-                            "_" ++ String.fromInt (Char.toCode c) ++ "_"
-                    )
-                |> String.concat
-           )
-
-
 
 -- ATTRIBUTES
 
@@ -626,19 +542,6 @@ to `view`; later attributes win over earlier ones.
 -}
 type Attribute msg
     = Attribute (Config -> Config)
-
-
-type alias Config =
-    { toolbar : Bool
-    , findBox : Bool
-    , rootLabel : Maybe String
-    , maxDepth : Int
-    , maxItems : Int
-    , maxStringLength : Int
-    , maxHeight : Maybe Int
-    , ariaLabel : Maybe String
-    , locale : Locale
-    }
 
 
 configure : List (Attribute msg) -> Config
@@ -740,55 +643,6 @@ settings given =
 
 
 
--- TEXT
-
-
-type alias Texts =
-    { expandAll : String
-    , collapseAll : String
-    , key : Int -> String
-    , item : Int -> String
-    , showMore : Int -> String
-    , cannotShow : String
-    , tooDeep : String
-    , json : String
-    , showAll : String
-    , showLess : String
-    , findLabel : String
-    , previousMatch : String
-    , nextMatch : String
-    , matchCount : Int -> Int -> String
-    , matchSpoken : Int -> Int -> String -> String
-    , noMatches : String
-    }
-
-
-texts : Locale -> Texts
-texts loc =
-    let
-        pick nb en =
-            Locale.pick loc { nb = nb, en = en }
-    in
-    { expandAll = pick "Utvid alle" "Expand all"
-    , collapseAll = pick "Skjul alle" "Collapse all"
-    , key = \n -> Format.int loc n ++ " " ++ Format.plural loc n { one = pick "nøkkel" "key", other = pick "nøkler" "keys" }
-    , item = \n -> Format.int loc n ++ " " ++ Format.plural loc n { one = pick "element" "item", other = pick "elementer" "items" }
-    , showMore = \n -> pick ("Vis " ++ Format.int loc n ++ " flere") ("Show " ++ Format.int loc n ++ " more")
-    , cannotShow = pick "Verdien kan ikke vises." "The value cannot be shown."
-    , tooDeep = pick "for dypt til å vises" "too deep to show"
-    , json = "JSON"
-    , showAll = pick "Vis alt" "Show all"
-    , showLess = pick "Vis mindre" "Show less"
-    , findLabel = pick "Finn i JSON" "Find in JSON"
-    , previousMatch = pick "Forrige treff" "Previous match"
-    , nextMatch = pick "Neste treff" "Next match"
-    , matchCount = \n total -> Format.int loc n ++ pick " av " " of " ++ Format.int loc total
-    , matchSpoken = \n total at -> Format.int loc n ++ pick " av " " of " ++ Format.int loc total ++ pick " treff: " " matches: " ++ at
-    , noMatches = pick "Ingen treff" "No matches"
-    }
-
-
-
 -- VIEW
 
 
@@ -802,95 +656,6 @@ type alias Context msg =
     , stop : String
     , find : Find
     }
-
-
-{-| The find box at this render: the lower-cased query (empty when there is none),
-the paths of the matching rows in document order, and the current one.
--}
-type alias Find =
-    { query : String
-    , total : Int
-    , index : Int
-    , current : Maybe String
-
-    -- the current match while its path is drawn open, else nothing
-    , opening : Maybe String
-    }
-
-
-noFind : Find
-noFind =
-    { query = "", total = 0, index = 0, current = Nothing, opening = Nothing }
-
-
-{-| One walk of the value: the rows (below `maxDepth`) whose key or scalar value
-contains the query, in document order. The query is already lower-cased.
--}
-findMatches : Config -> String -> Node -> List String
-findMatches config needle root =
-    let
-        -- what the row shows, so that what is marked is what was counted
-        has text =
-            String.contains needle (Internal.normalize text)
-
-        hasText text =
-            has (shownText text)
-
-        walk at depth key node rest =
-            let
-                hit =
-                    (case key of
-                        Just name ->
-                            hasText name
-
-                        Nothing ->
-                            False
-                    )
-                        || (case node of
-                                JString text ->
-                                    hasText text
-
-                                JNumber number ->
-                                    has (numberText number)
-
-                                JBool flag ->
-                                    has
-                                        (if flag then
-                                            "true"
-
-                                         else
-                                            "false"
-                                        )
-
-                                JNull ->
-                                    has "null"
-
-                                _ ->
-                                    False
-                           )
-
-                below =
-                    if depth >= config.maxDepth then
-                        rest
-
-                    else
-                        case node of
-                            JObject members ->
-                                List.foldr (\( name, child ) acc -> walk (pathOf at name) (depth + 1) (Just name) child acc) rest members
-
-                            JArray items ->
-                                List.foldr (\( i, child ) acc -> walk (pathOf at (String.fromInt i)) (depth + 1) Nothing child acc) rest (List.indexedMap Tuple.pair items)
-
-                            _ ->
-                                rest
-            in
-            if hit then
-                at :: below
-
-            else
-                below
-    in
-    walk "" 0 Nothing root []
 
 
 findOf : Config -> State -> Node -> Find
@@ -930,134 +695,6 @@ findOf config (State state) root =
             else
                 Nothing
         }
-
-
-{-| What the row shows for a key or a string: the text as JSON writes it, without the quotes.
--}
-shownText : String -> String
-shownText text =
-    String.slice 1 -1 (Encode.encode 0 (Encode.string text))
-
-
-{-| A path written for a person: "customer › name". The root is "JSON".
--}
-spokenPath : String -> String -> String
-spokenPath rootName at =
-    if at == "" then
-        rootName
-
-    else
-        at
-            |> String.split "/"
-            |> List.drop 1
-            |> List.map (\part -> part |> String.replace "~1" "/" |> String.replace "~0" "~")
-            |> String.join " › "
-
-
-{-| Is this node above the current match, so that it must be open to show it?
--}
-aboveCurrent : Maybe String -> String -> Bool
-aboveCurrent current at =
-    case current of
-        Just found ->
-            found /= at && (at == "" || String.startsWith (at ++ "/") found)
-
-        Nothing ->
-            False
-
-
-{-| How many children of a node must be drawn to reach the current match, which may
-lie past the "Show more" row.
--}
-neededChildren : Maybe String -> List String -> Int
-neededChildren current childPaths =
-    case current of
-        Nothing ->
-            0
-
-        Just found ->
-            childPaths
-                |> List.indexedMap
-                    (\i childPath ->
-                        if childPath == found || aboveCurrent current childPath then
-                            i + 1
-
-                        else
-                            0
-                    )
-                |> List.maximum
-                |> Maybe.withDefault 0
-
-
-{-| The text cut into plain parts and `<mark>` parts for the (normalized) query.
-`Internal.normalize` keeps the length of the text, so a position in the folded text
-is the same in the original.
--}
-marked : String -> String -> List (Html msg)
-marked needle text =
-    let
-        lowered =
-            Internal.normalize text
-
-        width =
-            String.length needle
-    in
-    if needle == "" || String.length lowered /= String.length text then
-        [ Html.text text ]
-
-    else
-        let
-            starts =
-                String.indexes needle lowered
-                    |> List.foldl
-                        (\start ( kept, end ) ->
-                            if start >= end then
-                                ( start :: kept, start + width )
-
-                            else
-                                ( kept, end )
-                        )
-                        ( [], 0 )
-                    |> Tuple.first
-                    |> List.reverse
-
-            build start ( position, parts ) =
-                ( start + width
-                , Html.mark [ Internal.cls [ "klar-highlight" ] ] [ Html.text (String.slice start (start + width) text) ]
-                    :: (if start > position then
-                            [ Html.text (String.slice position start text) ]
-
-                        else
-                            []
-                       )
-                    ++ parts
-                )
-
-            ( last, reversed ) =
-                List.foldl build ( 0, [] ) starts
-        in
-        if List.isEmpty starts then
-            [ Html.text text ]
-
-        else
-            List.reverse
-                (if last < String.length text then
-                    Html.text (String.dropLeft last text) :: reversed
-
-                 else
-                    reversed
-                )
-
-
-{-| A string as JSON writes it, in quotes, with the matches marked.
--}
-quoted : String -> String -> List (Html msg)
-quoted needle text =
-    if needle == "" then
-        [ Html.text (Encode.encode 0 (Encode.string text)) ]
-
-    else
-        Html.text "\"" :: marked needle (shownText text) ++ [ Html.text "\"" ]
 
 
 {-| Shows a JSON value as a collapsible tree. The first argument wraps the
@@ -1617,15 +1254,6 @@ rowClass found =
         ]
 
 
-type alias Brackets =
-    { open : String
-    , close : String
-    , count : Int
-    , summary : String
-    , preview : String
-    }
-
-
 viewContainer :
     Context msg
     -> String
@@ -1851,80 +1479,3 @@ viewString context at full text =
           else
             Html.text ""
         ]
-
-
-{-| `String.left` counts UTF-16 units: a cut must not leave the first half of an
-emoji (a surrogate pair) at the end.
--}
-safeLeft : Int -> String -> String
-safeLeft count text =
-    let
-        cut =
-            String.left count text
-
-        lastChar =
-            String.foldr
-                (\c found ->
-                    case found of
-                        Nothing ->
-                            Just c
-
-                        Just _ ->
-                            found
-                )
-                Nothing
-                cut
-    in
-    case lastChar of
-        Just c ->
-            if Char.toCode c >= 0xD800 && Char.toCode c <= 0xDBFF then
-                String.dropRight 1 cut
-
-            else
-                cut
-
-        Nothing ->
-            cut
-
-
-numberText : Float -> String
-numberText number =
-    if isNaN number || isInfinite number then
-        "null"
-
-    else
-        String.fromFloat number
-
-
-{-| `{ id, name, status, ... }`: the first keys of a collapsed object.
--}
-previewKeys : List String -> String
-previewKeys names =
-    let
-        take =
-            names |> List.take 4 |> String.join ", "
-
-        more =
-            if List.length names > 4 || String.length take > 48 then
-                ", ..."
-
-            else
-                ""
-    in
-    (if String.length take > 48 then
-        String.left 48 take
-
-     else
-        take
-    )
-        ++ more
-
-
-pathOf : String -> String -> String
-pathOf parent name =
-    parent
-        ++ "/"
-        ++ (name
-                |> String.replace "~" "~0"
-                |> String.replace "/" "~1"
-           )
