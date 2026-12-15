@@ -25,6 +25,7 @@ triggerId : State -> String
 -- Items
 type alias Item msg = Menu.Popup.Item msg
 item : String -> msg -> Item msg
+link : String -> Link.Target -> Item msg
 checkItem : String -> Bool -> msg -> Item msg
 radioItem : String -> Bool -> msg -> Item msg
 submenu : String -> List (Item msg) -> Item msg
@@ -85,7 +86,8 @@ user right-clicks, use a [Klar.ContextMenu](Klar.ContextMenu.md).
         ]
         model.rowMenu
 
-Clicking an item sends the item's own message and closes the menu.
+Clicking an item sends the item's own message and closes the menu; clicking a
+`link` follows it and closes the menu.
 
 **Keyboard.** The button opens the menu with `Enter`, `Space` or `ArrowDown` with
 the first item highlighted, and with `ArrowUp` with the last one; a click with
@@ -93,7 +95,8 @@ the pointer opens it with nothing highlighted. Focus moves into the menu: the
 arrow keys move the highlight (and wrap around), `Home` and `End` jump to the
 first and last item, typing a letter jumps to the next item whose label starts
 with the letters typed (a space typed right after letters is part of the text),
-`Enter` or `Space` pick the highlighted item, and `Escape` or `Tab` close the
+`Enter` or `Space` pick the highlighted item (`Enter` follows a `link`; `Space`
+does nothing on one), and `Escape` or `Tab` close the
 menu. The menu prevents the default of the `Escape` it handles, so a drawer
 around it or an `Escape` shortcut can ignore that key. A click anywhere outside the menu closes it
 too. When the menu closes, it gives focus back to its button, except after `Tab`
@@ -109,40 +112,36 @@ again, and only the submenu closes. On its way into an open submenu the pointer
 may cross other rows of the menu: the submenu stays open for 300 ms while it does,
 and closes only if the pointer stays outside it. The keys and type-ahead act on the deepest open
 submenu. Focus stays on the menu itself, which names the highlighted item, in
-whatever submenu, with `aria-activedescendant`.
+whatever submenu, with `aria-activedescendant`, except on a `link` that the keys
+highlight: the link takes focus while it is highlighted, so that `Enter` follows it.
 
 **Screen readers** get a `menu` named after its button, with `menuitem` entries;
 the items under a `heading` are a `group` named after the heading, and a
 shortcut (`withShortcut`) is announced as `aria-keyshortcuts`.
 
-Every menu needs a `State` and an id of its own. The menu has no built-in text,
-so there is no `locale`: the labels come from your application.
+Every menu needs a `State` and an id of its own. The labels come from your
+application; the only built-in text is the "(opens in a new tab)" of a `link` to
+another site, in the language of `settings`.
 [Klar.Modal](Klar.Modal.md) describes the rules that all popups share.
 
-**Going to another page.** An item is always an action, also when the action
-is to go somewhere ("Settings", "Profile" in a user menu): give it a message of
-your own that changes the address, and let your `onUrlChange` (or the
-[AppShell](Klar.AppShell.md)'s) show the page, as it does for any other address
-change. One `Go Route` message serves every such item:
+**Going to another page.** An entry that leads to a page ("Open", "Invoice",
+"Settings" in a user menu) is a `link` with a [Klar.Link](Klar.Link.md) `Target`:
+a real `<a href>`, so `Ctrl`+click, the middle button and `Ctrl+Enter` open it in
+a new tab, and in a `Browser.application` a plain click or `Enter` reaches your
+`onUrlRequest` like any other link. No message of your own is needed:
 
-    import Browser.Navigation as Nav
+    Menu.items
+        [ Menu.link "Settings" (Link.internal "/settings")
+        , Menu.item "Sign out" SignOut
+        ]
 
-    -- view
-    Menu.items [ Menu.item "Settings" (Go Settings), Menu.item "Sign out" SignOut ]
-
-    -- update
-    Go route ->
-        ( model, Nav.pushUrl model.key (routeToHref route) )
-
-Picking the item closes the menu and gives focus back to its button. When that
-button goes away with the page (a row menu), send focus to the new page in the
-same update with [`AppShell.goToContent`](Klar.AppShell.md#gotocontent).
-
-There is no link item: focus stays on the menu while the keys move the
-highlight, so an `<a>` in it would never have focus and the keyboard could not
-use it as a link. Pages that people open in a
-new tab belong in the navigation ([Klar.SideNav](Klar.SideNav.md)) or in the page
-as links.
+Following the link closes the menu and gives focus back to its button. When that
+button goes away with the page (a row menu), send focus to the new page with
+[`AppShell.goToContent`](Klar.AppShell.md#gotocontent) where you handle the new
+address. Links and actions are found by the same keys in the same menu: the
+keyboard focus stays on the menu, which names the highlighted entry with
+`aria-activedescendant`, and moves onto a link while the keys highlight it, so
+that `Enter` follows it.
 
 If an item opens a dialog, give the dialog to
 [`Overlay.host`](Klar.Overlay.md#host) and name the menu's button as the opener
@@ -258,10 +257,13 @@ goes back to the button when the dialog closes.
 type alias Item msg = Menu.Popup.Item msg
 ```
 
-One entry of the menu: an action, a separator or a heading. Make them with
-`item` (or `checkItem`, `radioItem`), `separator` and `heading`, and refine an action with `withIcon`,
-`withShortcut`, `withHint`, `danger` and `disabledItem`.
-It is opaque; a compiler message may call it `Klar.Menu.Popup.Item`, which is
+One entry of the menu: an action, a link, a submenu, a separator or a heading.
+Make them with `item` (or `checkItem`, `radioItem`), `link`, `submenu`, `separator`
+and `heading`, and refine an action or a link with `withIcon`, `withShortcut`,
+`withHint`, `danger` and `disabledItem`. Every component that takes menu items
+([Klar.ContextMenu](Klar.ContextMenu.md), [Klar.Menubar](Klar.Menubar.md),
+[Klar.SplitButton](Klar.SplitButton.md), `Table.rowActions`, `CommentThread.menu`)
+draws a `link` the same way. It is opaque; a compiler message may call it `Klar.Menu.Popup.Item`, which is
 this same type.
 
 ### `item`
@@ -272,6 +274,46 @@ item : String -> msg -> Item msg
 
 A menu entry that sends `msg` when picked: `Menu.item "Edit" EditOrder`. Keep
 labels short; a long one is cut off with an ellipsis.
+
+### `link`
+
+```elm
+link : String -> Link.Target -> Item msg
+```
+
+A menu entry that is a real link (`<a role="menuitem" href>`) to a
+[Klar.Link](Klar.Link.md) `Target`: a page of the application, another site, a file
+to save. Use it where the entry leads to a page that people may want in a new
+tab ("Open", "Invoice"); use `item` for an action.
+
+    Table.rowActions
+        (\order ->
+            [ Menu.link "Open" (Link.internal ("/orders/" ++ order.id)) |> Menu.withIcon Icon.arrowRight
+            , Menu.link "Invoice (PDF)" (Link.serverFile { url = "/api/orders/" ++ order.id ++ "/invoice.pdf", fileName = "invoice.pdf" })
+                |> Menu.withIcon Icon.fileText
+            , Menu.item "Archive" (Archive order.id)
+            ]
+        )
+
+A click, or `Enter` on the highlighted link, follows it as the browser follows
+any link, and closes the menu: in a `Browser.application` it reaches your
+`onUrlRequest`, like every other link (see [Klar.Link](Klar.Link.md)). `Ctrl` or
+`Cmd` with a click or `Enter`, and the middle button, open it in a new tab (a
+click with `Ctrl` is a click, and closes the menu; the middle button makes no
+click, and the menu stays open). `Space`, which follows no link, does nothing on
+it. The `Enter` that follows a link goes no further than the menu, so an `Enter`
+shortcut of the page or of a dialog around it does not run as well.
+
+The link takes keyboard focus while the keys highlight it; the keys of the menu
+work the same. The pointer highlights a link without moving focus to it (that
+would scroll a half-hidden row under the pointer): `Enter` then first moves focus
+to the link, and a second `Enter` follows it. As with `Klar.Link`, a link to another site opens in a new tab, with
+an arrow at the right and "(opens in a new tab)" for screen readers, in the
+language of `settings`, and a `download` target saves its file.
+
+`withIcon`, `withShortcut`, `withHint`, `danger` and `disabledItem` work on it as on
+`item`; a disabled link has no `href`. A link item needs no message, and sends
+none: picking it does not go through `update` or your own messages.
 
 ### `checkItem`
 
@@ -359,8 +401,8 @@ withIcon : Icon.Icon -> Item msg -> Item msg
 ```
 
 An icon before the label of an action. This function and `withShortcut`,
-`withHint`, `danger` and `disabledItem` change an action and leave a separator
-or a heading as it is.
+`withHint`, `danger` and `disabledItem` change an action or a `link` and leave a
+separator or a heading as it is.
 
     Menu.item "Edit" EditOrder |> Menu.withIcon Icon.edit
 
@@ -403,8 +445,8 @@ Red text, for destructive actions.
 disabledItem : Item msg -> Item msg
 ```
 
-Visible but not pickable (an action or a submenu): the arrow keys skip it, it is never highlighted,
-and a click on it does nothing (the menu stays open).
+Visible but not pickable (an action, a link or a submenu): the arrow keys skip it, it is never highlighted,
+and a click on it does nothing (the menu stays open). A disabled `link` has no `href`.
 
 ## Attributes
 
@@ -478,6 +520,8 @@ settings : Settings.Settings -> Attribute msg
 
 The settings of the application (`Klar.Settings`): the keyboard that the
 shortcuts of `withShortcut` are drawn and announced for (`Settings.withPlatform`: a
-PC by default, with Ctrl, Alt, Shift, or a Mac, with ⌘ ⌥ ⇧).
+PC by default, with Ctrl, Alt, Shift, or a Mac, with ⌘ ⌥ ⇧), and the language of
+the "(opens in a new tab)" that screen readers hear after a `link` to another
+site (English by default).
 
     Menu.settings model.settings

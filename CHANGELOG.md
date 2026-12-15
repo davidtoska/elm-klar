@@ -229,6 +229,13 @@ gallery first used. If you built against a source checkout, change these before 
   and accessible names for browser tests, and how a test should scope its lookup.
 - Remote and RemoteView: data kept across loading, failure and refresh, with every
   state shown in the gallery.
+- `Menu.link` is a menu entry that is a real link (`<a role="menuitem" href>`), with the
+  icon, hint, shortcut, danger and disabled options of `Menu.item`. Enter or a click follows
+  it and closes the menu, Ctrl/Cmd or the middle button opens a new tab, and a link to
+  another site opens in a new tab as with `Klar.Link`. It works wherever menu items do
+  (`Table.rowActions`, `ContextMenu`, `Menubar`, `SplitButton`, `CommentThread.menu`).
+  Tab counts are named "Waiting list, 3". `readOnly` with the reason in `hint` shows why a
+  field is locked.
 - A chart's hidden data table lists every row, up to 1,000, in one table.
   `SegmentedControl.settings` is taken like every other component's. `Date.posixFromIso`
   is documented as the RFC 3339 reader (Go's `time.RFC3339` and `RFC3339Nano`).

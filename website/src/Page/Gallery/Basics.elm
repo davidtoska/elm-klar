@@ -598,7 +598,7 @@ viewMenus playground model =
     Doc.configuredSection playground
         [ "Menu", "Menubar" ]
         "Menus"
-        "Dropdown menus for actions that do not deserve a button of their own. Keyboard: Enter, Space or ArrowDown on the button opens the menu with the first item highlighted (ArrowUp with the last), the arrow keys move the highlight, a letter jumps to the next item that starts with it, Home and End jump to the first and last item, Enter or Space picks an item, and Escape or Tab closes the menu. The menu opens above everything else and is never clipped by tables or dialogs. The keys on the right of a row (Menu.withShortcut) only show a shortcut, as small caps and as aria-keyshortcuts; the application connects the shortcut itself with Klar.Shortcut. The items under a heading are a group named after it."
+        "Dropdown menus for actions that do not deserve a button of their own. Keyboard: Enter, Space or ArrowDown on the button opens the menu with the first item highlighted (ArrowUp with the last), the arrow keys move the highlight, a letter jumps to the next item that starts with it, Home and End jump to the first and last item, Enter or Space picks an item (Enter follows a Menu.link, a real link that Ctrl or the middle button opens in a new tab), and Escape or Tab closes the menu. The menu opens above everything else and is never clipped by tables or dialogs. The keys on the right of a row (Menu.withShortcut) only show a shortcut, as small caps and as aria-keyshortcuts; the application connects the shortcut itself with Klar.Shortcut. The items under a heading are a group named after it."
         [ Doc.configuredExample playground
             [ "Menu" ]
             { title = "Menus and triggers"
@@ -654,8 +654,14 @@ viewMenus playground model =
                                 "Menu"
                                 "items"
                                 (Menu.items
-                                    [ Menu.item "Open" (Picked "Open") |> Menu.withIcon Icon.externalLink
+                                    [ Menu.link "Open" (Link.internal "#/components/tables") |> Menu.withIcon Icon.arrowRight
                                     , Menu.item "Archive" (Picked "Archive") |> Menu.withIcon Icon.archive
+                                    , Menu.separator
+                                    , Menu.link "Download summary"
+                                        (Link.download { fileName = "order-10001.txt", mimeType = "text/plain", content = "Order 10001\nCustomer: Nordlys AS\nTotal: 12 400.00\n" })
+                                        |> Menu.withIcon Icon.download
+                                    , Menu.link "Elm guide" (Link.external "https://guide.elm-lang.org/" |> Maybe.withDefault (Link.internal "/"))
+                                        |> Menu.withIcon Icon.fileText
                                     ]
                                 )
                             ]
@@ -1661,11 +1667,19 @@ Menu.view CreateMenuMsg
     ]
     model.create
 
--- an icon-only "more" button, aligned to the right edge of the menu
+-- an icon-only "more" button, aligned to the right edge of the menu;
+-- Menu.link entries are real links (Enter or a click follows them, Ctrl or
+-- the middle button opens a new tab), Menu.item entries send a message
 Menu.view MoreMenuMsg
     [ Menu.kebab "More actions"
     , Menu.alignEnd
-    , Menu.items [ Menu.item "Archive" ArchiveOrder |> Menu.withIcon Icon.archive ]
+    , Menu.items
+        [ Menu.link "Open" (Link.internal ("/orders/" ++ order.id)) |> Menu.withIcon Icon.arrowRight
+        , Menu.item "Archive" ArchiveOrder |> Menu.withIcon Icon.archive
+        , Menu.separator
+        , Menu.link "Download summary" (Link.download { fileName = "order.txt", mimeType = "text/plain", content = summary })
+            |> Menu.withIcon Icon.download
+        ]
     ]
     model.more
 """

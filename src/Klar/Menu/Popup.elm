@@ -10,6 +10,7 @@ module Klar.Menu.Popup exposing
     , disabledItem
     , heading
     , item
+    , link
     , radioItem
     , separator
     , submenu
@@ -25,6 +26,7 @@ module Klar.Menu.Popup exposing
 `Klar.Menu.Item` is this `Item`.
 -}
 
+import Browser.Dom as Dom
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Html.Events as Events
@@ -34,6 +36,8 @@ import Klar.Internal as Internal
 import Klar.Internal.Event as Event
 import Klar.Kbd as Kbd
 import Klar.Kbd.Aria as Aria
+import Klar.Link.Destination as Destination exposing (Target)
+import Klar.Locale as Locale
 import Klar.Menu.Core exposing (Highlight(..), MenuMsg(..), MenuState(..), Pointed(..), openWith, popupId, triggerIdOf)
 import Klar.Menu.Scroll as Scroll
 import Klar.Menu.TypeAhead as TypeAhead
@@ -43,10 +47,102 @@ import Process
 import Task
 
 
-{-| See `Klar.Menu.update`.
+{-| See `Klar.Menu.update`. Keyboard focus follows the highlight onto a link
+item (see `followFocus`).
 -}
 update : MenuMsg -> MenuState -> ( MenuState, Cmd MenuMsg )
-update msg ((MenuState state) as current) =
+update msg current =
+    let
+        ( MenuState next, cmd ) =
+            updateState msg current
+
+        ( linkFocus, focusCmd ) =
+            case msg of
+                FocusItem _ ->
+                    ( next.open, Nothing )
+
+                _ ->
+                    followFocus (byPointer msg) current (MenuState next)
+
+        updated =
+            MenuState { next | linkFocus = linkFocus }
+    in
+    -- no batch when there is nothing to add: a menu that closes with Tab, or
+    -- the pointer over a menu that has focus, sends no command at all
+    case focusCmd of
+        Just focusing ->
+            ( updated, Cmd.batch [ cmd, focusing ] )
+
+        Nothing ->
+            ( updated, cmd )
+
+
+byPointer : MenuMsg -> Bool
+byPointer msg =
+    case msg of
+        Hover _ ->
+            True
+
+        HoverSettled _ _ ->
+            True
+
+        _ ->
+            False
+
+
+{-| Focus stays on the menu, which names the highlighted row with
+`aria-activedescendant`, except on a link item that the keyboard highlights:
+only an `<a href>` that has focus is followed by `Enter` (and opened in a new tab
+by `Ctrl+Enter`), and Elm cannot click one. So when a key moves the highlight in
+an open menu, focus goes to the menu and then to the highlighted row; a link
+(`tabindex="-1"`) takes it, any other row (a `div` without `tabindex`) cannot,
+and focus stays on the menu. The keys of a focused link bubble to the menu, so
+they work the same. A highlight that is not an index yet (`FirstItem` when the
+menu opens) is found by the menu's `focus` handler, which knows the items
+(`FocusItem`).
+
+The pointer never moves focus onto a link: `focus()` scrolls a half-hidden row
+into view, which would move the rows under the pointer. A highlight that the
+pointer moves takes focus back to the menu, and only when a key had moved it onto
+a row (`linkFocus`): otherwise the pointer sends no command. `Enter` on the menu
+with a link highlighted then moves focus to the link (`FocusItem`), and the next
+`Enter` follows it.
+
+Answers whether focus may now be on a row, and the command, if any.
+
+-}
+followFocus : Bool -> MenuState -> MenuState -> ( Bool, Maybe (Cmd MenuMsg) )
+followFocus pointer (MenuState before) (MenuState after) =
+    if not after.open then
+        ( False, Nothing )
+
+    else if before.open && (before.highlight /= after.highlight || before.path /= after.path) then
+        case ( pointer, after.highlight ) of
+            ( False, Index index ) ->
+                ( True
+                , Dom.focus (popupId after.id)
+                    |> Task.onError (\_ -> Task.succeed ())
+                    |> Task.andThen (\_ -> Dom.focus (optionId after.id after.path index))
+                    |> Task.attempt (\_ -> Noop)
+                    |> Just
+                )
+
+            ( False, _ ) ->
+                ( False, Just (Internal.focus (popupId after.id) Noop) )
+
+            ( True, _ ) ->
+                if before.linkFocus then
+                    ( False, Just (Internal.focus (popupId after.id) Noop) )
+
+                else
+                    ( False, Nothing )
+
+    else
+        ( before.linkFocus && before.open, Nothing )
+
+
+updateState : MenuMsg -> MenuState -> ( MenuState, Cmd MenuMsg )
+updateState msg ((MenuState state) as current) =
     case msg of
         Toggle target ->
             if state.open then
@@ -147,6 +243,9 @@ update msg ((MenuState state) as current) =
 
             else
                 ( current, Cmd.none )
+
+        FocusItem itemId ->
+            ( current, Internal.focus itemId Noop )
 
         Noop ->
             ( current, Cmd.none )
@@ -305,9 +404,9 @@ joinPath path =
 -- ITEMS
 
 
-{-| One entry of the menu: an action, a separator or a heading. Make them with
-`item` (or `checkItem`, `radioItem`), `separator` and `heading`, and refine an action with `withIcon`,
-`withShortcut`, `withHint`, `danger` and `disabledItem`.
+{-| One entry of the menu (see `Klar.Menu.Item`): an action (`item`, `checkItem`,
+`radioItem`), a link (`link`), a submenu, a separator or a heading; `withIcon`,
+`withShortcut`, `withHint`, `danger` and `disabledItem` refine an action or a link.
 -}
 type Item msg
     = Action (ActionConfig msg)
@@ -324,9 +423,12 @@ type alias SubmenuConfig msg =
     }
 
 
+{-| A link item (`link`) is an action whose picking is the browser's: the same
+row, icon, hint, shortcut, danger and disabled state, drawn as an `<a href>`.
+-}
 type alias ActionConfig msg =
     { label : String
-    , onClick : msg
+    , does : Does msg
     , icon : Maybe Icon
     , shortcut : Maybe Keys
     , hint : Maybe String
@@ -334,6 +436,14 @@ type alias ActionConfig msg =
     , disabled : Bool
     , mark : Mark
     }
+
+
+{-| What picking an action does: send the application's message, or follow a
+link (which the browser does).
+-}
+type Does msg
+    = Send msg
+    | Follow Target
 
 
 {-| Whether an action is a plain item, a check box (`menuitemcheckbox`) or one of
@@ -350,7 +460,19 @@ labels short; a long one is cut off with an ellipsis.
 -}
 item : String -> msg -> Item msg
 item text msg =
-    Action { label = text, onClick = msg, icon = Nothing, shortcut = Nothing, hint = Nothing, danger = False, disabled = False, mark = Plain }
+    actionItem text (Send msg)
+
+
+actionItem : String -> Does msg -> Item msg
+actionItem text does =
+    Action { label = text, does = does, icon = Nothing, shortcut = Nothing, hint = Nothing, danger = False, disabled = False, mark = Plain }
+
+
+{-| See `Klar.Menu.link`.
+-}
+link : String -> Target -> Item msg
+link text target =
+    actionItem text (Follow target)
 
 
 {-| An item that is on or off, with a check mark when it is on: "Show archived",
@@ -552,7 +674,7 @@ viewPopup toMsg config (MenuState state) =
 
                             Submenu sub ->
                                 if canOpen sub then
-                                    Just ( index, PickSubmenu sub.label )
+                                    Just ( index, PickSubmenu sub )
 
                                 else
                                     Nothing
@@ -581,10 +703,10 @@ viewPopup toMsg config (MenuState state) =
         -- closes the menu; a submenu opens and keeps the key.
         activateKeys =
             case ( highlighted, highlightedPick ) of
-                ( Just index, Just (PickSubmenu _) ) ->
+                ( Just index, Just (PickSubmenu sub) ) ->
                     let
                         descend =
-                            toMsg (Descend (openPath ++ [ index ]) FirstItem)
+                            toMsg (Descend (openPath ++ [ index ]) (firstPickable sub.items))
                     in
                     ( "Enter", descend, True )
                         :: ( "ArrowRight", descend, True )
@@ -596,13 +718,25 @@ viewPopup toMsg config (MenuState state) =
                            )
 
                 ( _, Just (PickAction action) ) ->
-                    ( "Enter", action.onClick, False )
-                        :: (if typing then
+                    case action.does of
+                        Send msg ->
+                            ( "Enter", msg, False )
+                                :: (if typing then
+                                        []
+
+                                    else
+                                        [ ( " ", msg, False ) ]
+                                   )
+
+                        -- Enter is the browser's: it follows the focused link,
+                        -- and its click reaches the layer, which closes the menu.
+                        -- Space does not follow a link, and must not close the menu.
+                        Follow _ ->
+                            if typing then
                                 []
 
                             else
-                                [ ( " ", action.onClick, False ) ]
-                           )
+                                [ ( " ", toMsg Noop, True ) ]
 
                 ( Nothing, _ ) ->
                     -- a submenu the pointer opened: the keys go into it, and must
@@ -613,7 +747,7 @@ viewPopup toMsg config (MenuState state) =
                     else
                         let
                             enter =
-                                toMsg (Descend openPath FirstItem)
+                                toMsg (Descend openPath (List.head enabledIndices |> Maybe.map Index |> Maybe.withDefault FirstItem))
                         in
                         [ ( "Enter", enter, True ), ( " ", enter, True ), ( "ArrowRight", enter, True ) ]
 
@@ -661,11 +795,21 @@ viewPopup toMsg config (MenuState state) =
                         PickAction action ->
                             action.label
 
-                        PickSubmenu text ->
-                            text
+                        PickSubmenu sub ->
+                            sub.label
                     )
                 )
                 enabled
+
+        -- A highlighted link has keyboard focus (see `followFocus`), and Enter
+        -- follows it: the browser's default, which no handler may prevent.
+        linkHighlighted =
+            case highlightedPick of
+                Just (PickAction action) ->
+                    isLink action
+
+                _ ->
+                    False
 
         -- the highlighted item, or the item of the deepest open submenu when the
         -- pointer opened it and nothing in it is highlighted yet
@@ -700,8 +844,13 @@ viewPopup toMsg config (MenuState state) =
             (Decode.oneOf
                 [ keyBindings
                     (( "Escape", toMsg Close )
-                        :: ( "Enter", toMsg Close )
-                        :: (if typing then
+                        :: (if linkHighlighted then
+                                []
+
+                            else
+                                [ ( "Enter", toMsg Close ) ]
+                           )
+                        ++ (if typing then
                                 []
 
                             else
@@ -735,9 +884,38 @@ viewPopup toMsg config (MenuState state) =
             , Attr.attribute "role" "menu"
             , Attr.attribute "aria-labelledby" (triggerIdOf state.id)
             , Internal.attrMaybe (Attr.attribute "aria-activedescendant") activeId
+
+            -- The menu gets focus (it opens, or focus comes back to it) with a
+            -- link highlighted: the link takes focus, so that Enter follows it.
+            -- Not when focus comes back from one of its own rows: that is the
+            -- pointer moving the highlight (see `followFocus`).
+            , Event.on "focus"
+                (case ( linkHighlighted, highlighted ) of
+                    ( True, Just index ) ->
+                        Decode.oneOf [ Decode.at [ "relatedTarget", "id" ] Decode.string, Decode.succeed "" ]
+                            |> Decode.andThen
+                                (\from ->
+                                    if String.startsWith (state.id ++ "-item-") from then
+                                        Decode.fail "focus came from a row of the menu"
+
+                                    else
+                                        Decode.succeed (toMsg (FocusItem (optionId state.id openPath index)))
+                                )
+
+                    _ ->
+                        Decode.fail "no link highlighted"
+                )
             , Event.custom "keydown"
                 (Decode.oneOf
-                    [ popupKeyBindings (activateKeys ++ ascendKeys ++ sideKeys ++ navigationKeys)
+                    [ linkEnter (toMsg Noop)
+                        (case ( linkHighlighted, highlighted ) of
+                            ( True, Just index ) ->
+                                Just { menu = popupId state.id, focusLink = toMsg (FocusItem (optionId state.id openPath index)) }
+
+                            _ ->
+                                Nothing
+                        )
+                    , popupKeyBindings (activateKeys ++ ascendKeys ++ sideKeys ++ navigationKeys)
                     , typeAhead typing (\letter -> toMsg (Type letter labelled))
                         |> Decode.map (\( message, prevent ) -> { message = message, stopPropagation = False, preventDefault = prevent })
                     ]
@@ -747,12 +925,81 @@ viewPopup toMsg config (MenuState state) =
         ]
 
 
+{-| `Enter` with a link highlighted. On the link itself (it has focus) the
+browser follows it: the default stays, but the key goes no further, so an
+`Enter` shortcut of the page or of a dialog around the menu does not run too.
+On the menu (the pointer highlighted the link, or the key came before focus
+reached it) the link takes focus, and the next `Enter` follows it.
+-}
+linkEnter : msg -> Maybe { menu : String, focusLink : msg } -> Decoder { message : msg, stopPropagation : Bool, preventDefault : Bool }
+linkEnter noop highlightedLink =
+    case highlightedLink of
+        Just link_ ->
+            Internal.keyEvent
+                |> Decode.andThen
+                    (\event ->
+                        if event.key /= "Enter" || event.ctrl || event.meta || event.alt || event.shift then
+                            Decode.fail "not a plain Enter"
+
+                        else
+                            Decode.oneOf [ Decode.at [ "target", "id" ] Decode.string, Decode.succeed "" ]
+                                |> Decode.map
+                                    (\target ->
+                                        if target == link_.menu then
+                                            { message = link_.focusLink, stopPropagation = True, preventDefault = True }
+
+                                        else
+                                            { message = noop, stopPropagation = True, preventDefault = False }
+                                    )
+                    )
+
+        Nothing ->
+            Decode.fail "no link highlighted"
+
+
 {-| What a highlighted row does when picked: an action sends its message, a
 submenu opens.
 -}
 type Pick msg
     = PickAction (ActionConfig msg)
-    | PickSubmenu String
+    | PickSubmenu (SubmenuConfig msg)
+
+
+isLink : ActionConfig msg -> Bool
+isLink action =
+    case action.does of
+        Follow _ ->
+            True
+
+        Send _ ->
+            False
+
+
+{-| The first row of a level that can be picked: where a submenu opened with the
+keyboard puts its highlight. An index and not `FirstItem`, so that focus can
+follow it onto a link at once. If the items of the open submenu change so that
+this index can no longer be picked, nothing is highlighted until a key moves the
+highlight (as for any `Index`).
+-}
+firstPickable : List (Item msg) -> Highlight
+firstPickable entries =
+    entries
+        |> List.indexedMap Tuple.pair
+        |> List.filter
+            (\( _, entry ) ->
+                case entry of
+                    Action action ->
+                        not action.disabled
+
+                    Submenu sub ->
+                        canOpen sub
+
+                    _ ->
+                        False
+            )
+        |> List.head
+        |> Maybe.map (\( index, _ ) -> Index index)
+        |> Maybe.withDefault FirstItem
 
 
 {-| The keys of the open menu: the default is always prevented, and a key that
@@ -956,8 +1203,51 @@ viewEntry context ( index, entry ) =
             viewSubmenu context index sub
 
         Action action ->
-            Html.div
-                [ Internal.cls
+            let
+                -- a link to another site opens in a new tab, as `Klar.Link` does
+                newTab =
+                    case action.does of
+                        Follow target ->
+                            Destination.opensInNewTab target && not action.disabled
+
+                        Send _ ->
+                            False
+
+                ( element, picking ) =
+                    case action.does of
+                        Send msg ->
+                            ( Html.div
+                            , [ if action.disabled then
+                                    Internal.onClickStop (context.toMsg Noop)
+
+                                else
+                                    Events.onClick msg
+                              ]
+                            )
+
+                        -- The click is the browser's (Ctrl and the middle button open
+                        -- a new tab, `Browser.application` reports it to
+                        -- `onUrlRequest`); it bubbles to the layer, which closes the
+                        -- menu. `tabindex="-1"`: the link takes focus from the menu
+                        -- (see `followFocus`) but is not a stop of `Tab`.
+                        Follow target ->
+                            ( Html.a
+                            , if action.disabled then
+                                -- no `href`; `target` keeps `Browser.application` from
+                                -- reporting the click (see `Destination.inactiveAttributes`)
+                                [ Attr.attribute "target" "_self", Internal.onClickStop (context.toMsg Noop) ]
+
+                              else
+                                [ Destination.hrefAttribute target
+                                , Attr.tabindex -1
+                                , Internal.attrIf newTab (Attr.attribute "target" "_blank")
+                                , Internal.attrIf newTab (Attr.attribute "rel" "noopener noreferrer")
+                                , Internal.attrMaybe (Attr.attribute "download") (Destination.fileName target)
+                                ]
+                            )
+            in
+            element
+                ([ Internal.cls
                     [ "klar-menu__item"
                     , if isHighlighted context index then
                         "klar-menu__item--highlighted"
@@ -975,8 +1265,8 @@ viewEntry context ( index, entry ) =
                       else
                         ""
                     ]
-                , Attr.id (optionId context.id context.level index)
-                , case action.mark of
+                 , Attr.id (optionId context.id context.level index)
+                 , case action.mark of
                     Plain ->
                         Attr.attribute "role" "menuitem"
 
@@ -985,7 +1275,7 @@ viewEntry context ( index, entry ) =
 
                     Radio _ ->
                         Attr.attribute "role" "menuitemradio"
-                , case action.mark of
+                 , case action.mark of
                     Plain ->
                         Internal.noAttr
 
@@ -1006,22 +1296,19 @@ viewEntry context ( index, entry ) =
                              else
                                 "false"
                             )
-                , Internal.attrIf action.disabled (Attr.attribute "aria-disabled" "true")
-                , Internal.attrMaybe (Attr.attribute "aria-keyshortcuts")
+                 , Internal.attrIf action.disabled (Attr.attribute "aria-disabled" "true")
+                 , Internal.attrMaybe (Attr.attribute "aria-keyshortcuts")
                     (action.shortcut |> Maybe.andThen (Aria.keyShortcuts { mac = Settings.platform context.settings == Settings.mac }))
-                , if action.disabled then
-                    Internal.onClickStop (context.toMsg Noop)
 
-                  else
-                    Events.onClick action.onClick
-
-                -- A disabled item is never highlighted, not even under the pointer.
-                , if action.disabled then
+                 -- A disabled item is never highlighted, not even under the pointer.
+                 , if action.disabled then
                     Internal.noAttr
 
-                  else
+                   else
                     Events.onMouseEnter (context.toMsg (Hover (OnItem context.level index)))
-                ]
+                 ]
+                    ++ picking
+                )
                 [ Html.span [ Internal.cls [ "klar-menu__icon" ] ]
                     [ case action.mark of
                         Checkbox True ->
@@ -1033,7 +1320,13 @@ viewEntry context ( index, entry ) =
                         _ ->
                             Internal.viewMaybe Icon.view action.icon
                     ]
-                , Html.span [ Internal.cls [ "klar-menu__label" ], Internal.attrIf (String.length action.label > 28) (Attr.title action.label) ] [ Html.text action.label ]
+                , Html.span [ Internal.cls [ "klar-menu__label" ], Internal.attrIf (String.length action.label > 28) (Attr.title action.label) ]
+                    [ Html.text action.label
+                    , Internal.viewIf newTab
+                        (Html.span [ Internal.cls [ "klar-sr-only" ] ]
+                            [ Html.text (" " ++ Locale.pick (Settings.locale context.settings) { nb = "(åpnes i en ny fane)", en = "(opens in a new tab)" }) ]
+                        )
+                    ]
                 , Internal.viewMaybe
                     (\hint -> Html.span [ Internal.cls [ "klar-menu__hint" ] ] [ Html.text hint ])
                     action.hint
@@ -1044,6 +1337,10 @@ viewEntry context ( index, entry ) =
                             [ Kbd.view [ Kbd.small, Kbd.settings context.settings ] keys ]
                     )
                     action.shortcut
+
+                -- the arrow of a link to another site, as on a `Klar.Link`
+                , Internal.viewIf newTab
+                    (Html.span [ Internal.cls [ "klar-menu__external" ], Attr.attribute "aria-hidden" "true" ] [ Icon.sized Icon.Small Icon.externalLink ])
                 ]
 
 
