@@ -26,7 +26,11 @@ func applyMacro(c *Ctx) (any, error) {
 		return nil, err
 	}
 	body := strings.NewReplacer("{{customer.name}}", t.Customer, "{{agent.name}}", c.user.Name, "{{ticket.id}}", strconv.FormatInt(t.ID, 10)).Replace(m.Body)
-	if err = c.addMessage(t, body, m.Internal, m.SetStatus, ""); err != nil {
+	waitingOn := ""
+	if m.SetStatus == "pending" {
+		waitingOn = "customer" // a macro answers the customer, so "pending" means waiting on them
+	}
+	if err = c.addMessage(t, body, m.Internal, m.SetStatus, waitingOn); err != nil {
 		return nil, err
 	}
 	if m.SetPriority != "" && m.SetPriority != t.Priority {

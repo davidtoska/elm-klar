@@ -264,6 +264,14 @@ write l seed state ticket change =
                     , ( "assigneeId", Maybe.map E.int change.assignee |> Maybe.withDefault E.null )
                     , ( "tags", E.list (.id >> E.int) ticket.tags )
                     , ( "version", E.int ticket.version )
+                    , ( "waitingOn"
+                      , -- Triage by key means "I answered, now the customer's turn"; the ticket page asks whom.
+                        if change.status == "pending" && ticket.status /= "pending" then
+                            E.string "customer"
+
+                        else
+                            E.string ""
+                      )
                     ]
         in
         ( { state | busy = True, writes = state.writes + 1, notice = Nothing }

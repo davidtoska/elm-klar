@@ -53,6 +53,7 @@ type alias Ticket =
     , csat : Maybe Int
     , sla : String
     , slaInfo : Sla
+    , waitingOn : String
     }
 
 
@@ -127,6 +128,7 @@ ticket =
         |> field "csat" (D.nullable D.int)
         |> field "sla" (D.field "state" D.string)
         |> field "sla" Sla.decoder
+        |> field "waitingOn" D.string
 
 
 message : Decoder Message

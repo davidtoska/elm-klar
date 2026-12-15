@@ -31,7 +31,7 @@ view settings ticket =
             ticket.slaInfo
 
         chip =
-            Sla.chip l 0 sla
+            Sla.chip l (Sla.elapsedSince (Settings.now settings) sla) sla
     in
     Card.view [ Card.title (Copy.cardTitle l), Card.headingLevel 2 ]
         [ Layout.stack [ Layout.gap 12 ]
@@ -42,6 +42,13 @@ view settings ticket =
 
                      else
                         sla.planName
+                    )
+                , DescriptionList.text (Copy.calendar l)
+                    (if sla.calendarName == "" then
+                        "—"
+
+                     else
+                        sla.calendarName
                     )
                 , DescriptionList.html "SLA" (Ui.slaChip settings ticket)
                 , DescriptionList.text (Copy.clockName l sla.clock)

@@ -27,6 +27,6 @@ slaCell : Settings -> Api.Ticket -> ( Tone, String )
 slaCell settings ticket =
     let
         chip =
-            Sla.chip (Settings.locale settings) 0 ticket.slaInfo
+            Sla.chip (Settings.locale settings) (Sla.elapsedSince (Settings.now settings) ticket.slaInfo) ticket.slaInfo
     in
     ( chip.tone, chip.text )

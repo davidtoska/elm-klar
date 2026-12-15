@@ -6,11 +6,12 @@ import Klar.Locale as Locale
 import Klar.Theme as Theme
 import Sla exposing (Sla)
 import Test exposing (Test, describe, test)
+import Time
 
 
 sla : String -> Int -> Bool -> Sla
 sla state remaining running =
-    { state = state, clock = "resolution", dueAt = Nothing, remainingMinutes = remaining, running = running, planName = "Standard" }
+    { state = state, clock = "resolution", dueAt = Nothing, remainingMinutes = remaining, running = running, planName = "Standard", calendarName = "Norway", asOf = Time.millisToPosix 1000000 }
 
 
 text : Sla -> String
@@ -56,6 +57,18 @@ suite =
                 Expect.all [ \c -> Expect.equal Theme.Neutral c.tone, \c -> Expect.equal False (String.isEmpty c.text) ] chip
         , test "the decoder reads the whole sla object, with a null due time" <|
             \_ ->
-                D.decodeString Sla.decoder """{"state":"paused","clock":"resolution","dueAt":null,"remainingMinutes":120,"running":false,"planName":"Standard"}"""
-                    |> Expect.equal (Ok { state = "paused", clock = "resolution", dueAt = Nothing, remainingMinutes = 120, running = False, planName = "Standard" })
+                D.decodeString Sla.decoder """{"state":"paused","clock":"resolution","dueAt":null,"remainingMinutes":120,"running":false,"planName":"Standard","calendarName":"Norway","asOf":1000000}"""
+                    |> Expect.equal (Ok { state = "paused", clock = "resolution", dueAt = Nothing, remainingMinutes = 120, running = False, planName = "Standard", calendarName = "Norway", asOf = Time.millisToPosix 1000000 })
+        , test "elapsed minutes count from the answer and ignore a clock that disagrees" <|
+            \_ ->
+                let
+                    at minutes =
+                        Just (Time.millisToPosix (1000000 + minutes * 60000))
+                in
+                [ Sla.elapsedSince (at 7) (sla "ok" 42 True)
+                , Sla.elapsedSince (at -3) (sla "ok" 42 True)
+                , Sla.elapsedSince (at 5000) (sla "ok" 42 True)
+                , Sla.elapsedSince Nothing (sla "ok" 42 True)
+                ]
+                    |> Expect.equal [ 7, 0, 0, 0 ]
         ]

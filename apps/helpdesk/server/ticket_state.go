@@ -38,8 +38,11 @@ func (c *Ctx) checkMove(cur Ticket, to, waitingOn string, pendingReply bool, ass
 		}
 		return "", nil
 	}
+	if waitingOn == "" && to == cur.Status {
+		waitingOn = cur.WaitingOn // a change that leaves the ticket pending keeps whom it waits on
+	}
 	if waitingOn == "" {
-		waitingOn = "customer" // until the client asks whom the desk waits on (slice S9)
+		return "", oneInvalid("waitingOn", c.say("Choose customer or vendor.", "Velg customer eller vendor."))
 	}
 	if waitingOn == "customer" && !pendingReply {
 		msg := c.say("Reply to the customer before waiting on them.", "Svar kunden før du venter på dem.")

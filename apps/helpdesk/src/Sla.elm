@@ -1,4 +1,4 @@
-module Sla exposing (Chip, Sla, chip, countdown, decoder, paused, resumes)
+module Sla exposing (Chip, Sla, chip, countdown, decoder, elapsedSince, paused, resumes)
 
 {-| The SLA of a ticket as the server answers it (`sla` on every ticket) and the pure
 functions that turn it into the text and tone of the chip. Nothing here draws.
@@ -22,6 +22,8 @@ type alias Sla =
     , remainingMinutes : Int
     , running : Bool
     , planName : String
+    , calendarName : String
+    , asOf : Time.Posix
     }
 
 
@@ -31,13 +33,37 @@ type alias Chip =
 
 decoder : Decoder Sla
 decoder =
-    D.map6 Sla
+    D.map8 Sla
         (D.field "state" D.string)
         (D.field "clock" D.string)
         (D.field "dueAt" (D.nullable (D.map Time.millisToPosix D.int)))
         (D.field "remainingMinutes" D.int)
         (D.field "running" D.bool)
         (D.field "planName" D.string)
+        (D.field "calendarName" D.string)
+        (D.field "asOf" (D.map Time.millisToPosix D.int))
+
+
+{-| Minutes between the server's answer and the browser's clock now. Outside 0 to 120 the
+two clocks disagree (a demo server runs under `--clock`), so nothing is counted: the
+live refresh brings a new answer within the hour anyway.
+-}
+elapsedSince : Maybe Time.Posix -> Sla -> Int
+elapsedSince now sla =
+    case now of
+        Just at ->
+            let
+                minutes =
+                    (Time.posixToMillis at - Time.posixToMillis sla.asOf) // 60000
+            in
+            if minutes < 0 || minutes > 120 then
+                0
+
+            else
+                minutes
+
+        Nothing ->
+            0
 
 
 paused : Sla -> Bool

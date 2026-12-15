@@ -169,3 +169,11 @@ where, and the application workaround.
 - Existing tests changed because the plan's rules replaced theirs: `Ticket.Sla` is an object; breached means
   `next_due_at <= now`; the phone ticket of `TestCreateTicketValidation` became a web ticket (a staff phone ticket is
   answered at creation); `TestTicketEditFormAndCsat` names an assignee when it solves.
+
+## Slice S9 (SLA in the client; runs B14 and B15, 15 Dec 2026)
+
+- Library: none. `Time.customZone` from the session `zone` and `Settings.withNow` / `Settings.withZone` did what the plan asked.
+- The chip counts down between answers: `sla.asOf` (the server clock at the answer) gives the minutes elapsed against the browser clock (`Sla.elapsedSince`). Under a demo `--clock` the two clocks differ, so a gap outside 0 to 120 minutes counts as 0 and the chip shows the answer as it came; the live refresh replaces it.
+- Business minutes are counted down as wall minutes between refreshes (the server counts business minutes). Near a closing time the chip can read a few minutes low until the next answer; the due time on the card is exact.
+- Still open: the "Resumes Mon 08:00" text on a paused chip needs the resume moment, which the server does not send (S36 owns calendars).
+- The server default `waitingOn = customer` is gone (`TestPendingNeedsWaitingOn`, `TestMacroPendingWaitsOnCustomer`). The edit form (`Page.TicketEdit`) cannot ask whom: it sends the ticket's current answer, else `customer`; S15 replaces that form.

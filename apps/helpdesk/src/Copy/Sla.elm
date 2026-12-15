@@ -32,6 +32,11 @@ plan l =
     p l "Avtale" "Plan"
 
 
+calendar : Locale -> String
+calendar l =
+    p l "Kalender" "Calendar"
+
+
 clockName : Locale -> String -> String
 clockName l clock =
     case clock of
