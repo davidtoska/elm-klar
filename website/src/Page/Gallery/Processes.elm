@@ -133,7 +133,7 @@ view config _ locale model =
             [ "StateMachine" ]
             "State machine"
             "Only valid events advance the state."
-            [ Machine.view (Options.klarStateMachine config [ Machine.settings (Settings.withLocale locale Settings.default), Machine.onTransition Event ]) (Samples.lifecycle locale model.status) ]
+            [ Machine.view (Options.klarStateMachine config [ Machine.id "gallery-state-machine", Machine.settings (Settings.withLocale locale Settings.default), Machine.onTransition Event ]) (Samples.lifecycle locale model.status) ]
         ]
 
 

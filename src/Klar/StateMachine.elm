@@ -1,4 +1,4 @@
-module Klar.StateMachine exposing (Machine, State, Transition, transition, view, Attribute, settings, onTransition, notAllowed, id)
+module Klar.StateMachine exposing (Machine, State, Transition, transition, view, Attribute, settings, onTransition, notAllowed, id, eventId)
 
 {-| A small state machine diagram with enabled event buttons and explicit returns.
 
@@ -66,7 +66,10 @@ add `notAllowed event reason` (the event is the one in the `Transition`).
         ]
         (lifecycle (Settings.locale model.settings) model.status)
 
-@docs Machine, State, Transition, transition, view, Attribute, settings, onTransition, notAllowed, id
+An event that asks first opens a [Klar.ConfirmDialog](Klar-ConfirmDialog) with the
+pressed button as its opener: give the machine an `id` and pass `eventId` (see there).
+
+@docs Machine, State, Transition, transition, view, Attribute, settings, onTransition, notAllowed, id, eventId
 
 -}
 
@@ -86,7 +89,8 @@ type alias Machine id event =
     { states : List (State id), transitions : List (Transition id event), current : id }
 
 
-{-| A named state. Terminal states do not offer events.
+{-| A named state. Terminal states do not offer events. Each state id is listed
+once; a repeated one draws its events only under its first entry.
 -}
 type alias State id =
     { id : id, label : String, terminal : Bool }
@@ -170,15 +174,89 @@ notAllowed event reason =
     Attribute (\c -> { c | notAllowed = ( event, reason ) :: c.notAllowed })
 
 
-{-| The DOM id of the machine, unique on the page. The reasons of `notAllowed`
-build their ids from it (`<id>-reason-<n>`, which `aria-describedby` points at).
-Without it the machine has no id and the reason ids are built from the label of
+{-| The DOM id of the machine, unique on the page. With it the machine can take
+focus (`tabindex` -1, for `Klar.focus`) and every event button has an id of its
+own (`eventId`). The reasons of `notAllowed` build their ids from it
+(`<id>-reason-<n>`, which `aria-describedby` points at); `n` is the place of the
+transition in `transitions`, as in `<id>-event-<n>`.
+Without it the machine and its event buttons have no id and the reason ids are built from the label of
 the current state, which is unique unless two machines on one page are in the
 same state: give each machine its own `id` when a page shows the same machine twice.
 -}
 id : String -> Attribute event msg
 id value =
     Attribute (\c -> { c | id = Just value })
+
+
+{-| The DOM id of the button of this event in the current state, for the machine
+with this `id` (the same `String` as `Machine.id`; without that attribute the
+buttons have no id). It is `""` when the event is not enabled in the current state
+(no transition with it, a terminal state, or two transitions with it: the rules of
+`transition`), which `Modal.open` and `ConfirmDialog.open` read as "no opener". The
+id follows the place of the transition in `transitions` (`<id>-event-<n>`), not its
+label, so it stays the same when the language changes. Build `transitions` in a
+fixed order: to block an event for now, use `notAllowed`, not a list that leaves the
+transition out, or the ids move to other buttons.
+
+Give it to `ConfirmDialog.open` when an event asks first: when the person cancels,
+focus goes back to the button they pressed. After a confirmed event the machine is
+in the next state, where that button is disabled (unless the event leads back to
+the same state) and cannot take focus back: send focus to the machine itself with
+`Klar.focus`, which is a sound place in both cases.
+
+    import Klar
+    import Klar.ConfirmDialog as ConfirmDialog
+    import Klar.Settings as Settings
+    import Klar.StateMachine as Machine
+
+    -- model:   confirm : ConfirmDialog.State   (ConfirmDialog.init "cancel-dialog")
+    --          pending : Maybe Event
+
+    SendEvent Cancel ->
+        let
+            ( dialog, cmd ) =
+                ConfirmDialog.open
+                    (Machine.eventId "order-lifecycle" Cancel (lifecycle (Settings.locale model.settings) model.status))
+                    model.confirm
+        in
+        ( { model | confirm = dialog, pending = Just Cancel }, Cmd.map ConfirmMsg cmd )
+
+    -- onConfirm: setBusy and save the pending event; the answer is Saved
+
+    Saved (Ok next) ->
+        let
+            ( dialog, cmd ) =
+                ConfirmDialog.close model.confirm
+        in
+        ( { model | confirm = dialog, pending = Nothing, status = next }
+        , Cmd.batch [ Cmd.map ConfirmMsg cmd, Klar.focus "order-lifecycle" NoOp ]
+        )
+
+    -- view
+    Machine.view
+        [ Machine.id "order-lifecycle"
+        , Machine.settings model.settings
+        , Machine.onTransition SendEvent
+        ]
+        (lifecycle (Settings.locale model.settings) model.status)
+
+-}
+eventId : String -> event -> Machine id event -> String
+eventId machineId event machine =
+    if transition event machine == Nothing then
+        ""
+
+    else
+        List.indexedMap Tuple.pair machine.transitions
+            |> List.filter (\( _, t ) -> t.from == machine.current && t.event == event)
+            |> List.head
+            |> Maybe.map (\( index, _ ) -> eventButtonId machineId index)
+            |> Maybe.withDefault ""
+
+
+eventButtonId : String -> Int -> String
+eventButtonId machineId index =
+    machineId ++ "-event-" ++ String.fromInt index
 
 
 {-| Draw the states in a wrapping strip, outgoing arrows, enabled events and
@@ -208,7 +286,7 @@ view attributes machine =
                 )
                 text
 
-        eventView state index t =
+        eventView state ( position, t ) =
             let
                 unavailable =
                     state.id /= machine.current || transition t.event machine == Nothing || c.onTransition == Nothing
@@ -231,7 +309,7 @@ view attributes machine =
                             "state-machine-" ++ sanitise (labelOf machine.current)
 
                 reasonId =
-                    prefix ++ "-reason-" ++ String.fromInt index
+                    prefix ++ "-reason-" ++ String.fromInt position
 
                 click =
                     case ( reason, c.onTransition ) of
@@ -244,6 +322,13 @@ view attributes machine =
             Html.div [ Attr.class "klar-state-machine__event" ]
                 [ Button.view
                     ([ Button.ghost, Button.small, Button.disabled unavailable, Button.ariaDisabled (reason /= Nothing) ]
+                        ++ (case c.id of
+                                Just given ->
+                                    [ Button.id (eventButtonId given position) ]
+
+                                Nothing ->
+                                    []
+                           )
                         ++ click
                         ++ (case reason of
                                 Just _ ->
@@ -262,7 +347,9 @@ view attributes machine =
                         Html.text ""
                 ]
 
-        stateView state =
+        -- a state id listed twice draws its events once, under its first entry,
+        -- so no button id is drawn twice
+        stateView place state =
             Html.li
                 ([ Attr.classList [ ( "klar-state-machine__state", True ), ( "klar-state-machine__state--current", state.id == machine.current ) ] ]
                     ++ (if state.id == machine.current then
@@ -286,12 +373,17 @@ view attributes machine =
                         )
                     ]
                 , Html.div [ Attr.class "klar-state-machine__events" ]
-                    (List.filter (\t -> t.from == state.id) machine.transitions
-                        |> List.indexedMap (eventView state)
+                    (if List.any (\s -> s.id == state.id) (List.take place machine.states) then
+                        []
+
+                     else
+                        List.indexedMap Tuple.pair machine.transitions
+                            |> List.filter (\( _, t ) -> t.from == state.id)
+                            |> List.map (eventView state)
                     )
                 ]
     in
-    Html.section [ Attr.class "klar-state-machine", Internal.attrMaybe Attr.id c.id, Attr.attribute "aria-label" (tr "State machine" "Tilstandsmaskin") ]
+    Html.section [ Attr.class "klar-state-machine", Internal.attrMaybe Attr.id c.id, Internal.attrIf (c.id /= Nothing) (Attr.tabindex -1), Attr.attribute "aria-label" (tr "State machine" "Tilstandsmaskin") ]
         [ Html.p [ Attr.attribute "role" "status", Attr.attribute "aria-live" "polite" ] [ Html.text (tr "Current state: " "Gjeldende tilstand: " ++ labelOf machine.current) ]
-        , Html.ol [ Attr.class "klar-state-machine__states" ] (List.map stateView machine.states)
+        , Html.ol [ Attr.class "klar-state-machine__states" ] (List.indexedMap stateView machine.states)
         ]

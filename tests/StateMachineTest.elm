@@ -181,7 +181,152 @@ suite =
                 Machine.view [ Machine.onTransition Send, Machine.notAllowed Finish "First", Machine.notAllowed Finish "Second" ] machine
                     |> Query.fromHtml
                     |> Query.has [ S.text "Second" ]
+        , eventIdTests
         ]
+
+
+{-| Two states with transitions, so a button's place among all transitions
+differs from its place among its own state's.
+-}
+loop : Machine.Machine String Event
+loop =
+    { states =
+        [ { id = "ready", label = "Ready", terminal = False }
+        , { id = "done", label = "Done", terminal = False }
+        ]
+    , transitions =
+        [ { from = "done", to = "ready", event = Unknown, label = "Reopen" }
+        , { from = "ready", to = "done", event = Finish, label = "Finish" }
+        , { from = "ready", to = "ready", event = Unknown, label = "Refresh" }
+        ]
+    , current = "ready"
+    }
+
+
+buttonWithText : String -> Machine.Machine String Event -> List (Machine.Attribute Event Msg) -> Query.Single Msg
+buttonWithText text m attrs =
+    Machine.view attrs m |> Query.fromHtml |> Query.find [ S.tag "button", S.containing [ S.text text ] ]
+
+
+eventIdTests : Test
+eventIdTests =
+    describe "StateMachine eventId"
+        [ test "the view's button id is the one eventId gives" <|
+            \_ ->
+                Expect.all
+                    [ \_ ->
+                        buttonWithText "Finish → Done" loop [ Machine.id "m", Machine.onTransition Send ]
+                            |> Query.has [ S.id (Machine.eventId "m" Finish loop) ]
+                    , \_ ->
+                        buttonWithText "Refresh → Ready" loop [ Machine.id "m", Machine.onTransition Send ]
+                            |> Query.has [ S.id (Machine.eventId "m" Unknown loop) ]
+                    , \_ -> Machine.eventId "m" Finish loop |> Expect.equal "m-event-1"
+                    ]
+                    ()
+        , test "the id follows the place of the transition, not the language" <|
+            \_ ->
+                let
+                    translated =
+                        { loop | transitions = List.map (\t -> { t | label = t.label ++ " (nb)" }) loop.transitions }
+                in
+                Machine.eventId "m" Finish translated |> Expect.equal (Machine.eventId "m" Finish loop)
+        , test "the same event in another state names that state's button" <|
+            \_ ->
+                let
+                    reopened =
+                        { loop | current = "done" }
+                in
+                buttonWithText "Reopen → Ready" reopened [ Machine.id "m", Machine.onTransition Send ]
+                    |> Query.has [ S.id (Machine.eventId "m" Unknown reopened) ]
+        , test "an event with no transition from the current state has no id" <|
+            \_ ->
+                Machine.eventId "m" Finish { loop | current = "done" } |> Expect.equal ""
+        , test "an event that is not enabled in the current state has no id" <|
+            \_ ->
+                let
+                    ambiguous =
+                        { loop | transitions = loop.transitions ++ [ { from = "ready", to = "done", event = Finish, label = "Finish again" } ] }
+
+                    terminal =
+                        { loop | states = List.map (\s -> { s | terminal = True }) loop.states }
+                in
+                Expect.all
+                    [ \_ -> Machine.eventId "m" Finish ambiguous |> Expect.equal ""
+                    , \_ -> Machine.eventId "m" Finish terminal |> Expect.equal ""
+                    ]
+                    ()
+        , test "two transitions with the same event draw distinct ids" <|
+            \_ ->
+                let
+                    ambiguous =
+                        { loop | transitions = loop.transitions ++ [ { from = "ready", to = "done", event = Finish, label = "Finish again" } ] }
+                in
+                Machine.view [ Machine.id "m", Machine.onTransition Send ] ambiguous
+                    |> Query.fromHtml
+                    |> Expect.all
+                        [ Query.find [ S.tag "button", S.containing [ S.text "Finish → Done" ] ] >> Query.has [ S.id "m-event-1" ]
+                        , Query.find [ S.tag "button", S.containing [ S.text "Finish again → Done" ] ] >> Query.has [ S.id "m-event-3" ]
+                        ]
+        , test "every button id is drawn once" <|
+            \_ ->
+                let
+                    html =
+                        Machine.view [ Machine.id "m", Machine.onTransition Send ] { loop | states = loop.states ++ loop.states }
+                            |> Query.fromHtml
+                in
+                Expect.all
+                    (List.map (\n _ -> html |> Query.findAll [ S.id ("m-event-" ++ String.fromInt n) ] |> Query.count (Expect.equal 1)) [ 0, 1, 2 ])
+                    ()
+        , test "eventId gives a different id for every enabled button" <|
+            \_ ->
+                let
+                    ids =
+                        List.concatMap
+                            (\s -> List.map (\event -> Machine.eventId "m" event { loop | current = s.id }) [ Finish, Unknown ])
+                            loop.states
+                            |> List.filter ((/=) "")
+                in
+                List.length ids |> Expect.equal (List.length (dedupe ids))
+        , test "without a machine id the buttons have no id" <|
+            \_ ->
+                Machine.view [ Machine.onTransition Send ] loop
+                    |> Query.fromHtml
+                    |> Expect.all
+                        (List.map
+                            (\candidate -> Query.hasNot [ S.id candidate ])
+                            [ "m-event-0", "m-event-1", "m-event-2", "state-machine-Ready-event-1", "state-machine-Ready-event-2" ]
+                        )
+        , test "the reason id uses the same number as the button id" <|
+            \_ ->
+                Machine.view [ Machine.id "m", Machine.onTransition Send, Machine.notAllowed Finish "Needs an approver" ] loop
+                    |> Query.fromHtml
+                    |> Query.find [ S.id "m-event-1" ]
+                    |> Query.has [ S.attribute (attr "aria-describedby" "m-reason-1") ]
+        , test "with an id the machine can take focus" <|
+            \_ ->
+                Machine.view [ Machine.id "m" ] loop
+                    |> Query.fromHtml
+                    |> Query.has [ S.id "m", S.attribute (Attr.tabindex -1) ]
+        , test "without an id the machine takes no focus" <|
+            \_ ->
+                Machine.view [] loop
+                    |> Query.fromHtml
+                    |> Query.hasNot [ S.attribute (Attr.tabindex -1) ]
+        ]
+
+
+dedupe : List String -> List String
+dedupe list =
+    List.foldl
+        (\x acc ->
+            if List.member x acc then
+                acc
+
+            else
+                x :: acc
+        )
+        []
+        list
 
 
 attr : String -> String -> Html.Attribute msg
