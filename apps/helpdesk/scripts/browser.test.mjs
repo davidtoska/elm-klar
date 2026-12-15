@@ -187,6 +187,9 @@ const PROBE_401 = /status of 401/; // the cases end the session on purpose, so a
 // Ends the browser's session from inside the page (the cookie is HttpOnly).
 async function endSession() {
   await open('/');
+  // Let the app finish booting first: ending the session while its first request is still
+  // to be sent would make that request meet a 401 that no person caused.
+  await page.wait('document.querySelector("h1") || document.querySelector("#sign-in-submit")', 'the app to boot');
   await page.evaluate(`fetch('/api/session', { method: 'DELETE', headers: { 'Idempotency-Key': 'end-' + Math.random() } }).then(r => r.status)`);
 }
 
@@ -425,5 +428,49 @@ test('J4 Pause: pending on the customer pauses the SLA clock, back to open start
   assert.notEqual(sla.state, 'paused');
   assert.equal(typeof sla.dueAt, 'number', 'a due time again');
   assert.deepEqual(await checkPage(page), []);
+  assert.deepEqual(problems(page, PROBE_401), []);
+});
+
+test('C8 Roles: the observer has no administration entry, no write controls, a No access page and 403 on a write', { timeout: 90000 }, async () => {
+  const lead = await sessionCookie(server.url, 'lead@helpdesk.test', 'helpdesk-lead-1');
+  const ticket = (await api(server.url, lead, 'GET', '/api/tickets?pageSize=1&status=open')).body.items[0];
+  await endSession();
+  await asLead();
+  const navigationText = 'Array.from(document.querySelectorAll("nav a")).map(a => a.textContent.trim()).join("|")';
+  await page.wait(`/Audit log/.test(${navigationText})`, 'the lead sees the administration entries');
+  // Switch to the observer with the user menu, as a person would.
+  await page.wait(`!!Array.from(document.querySelectorAll('button')).find(x => (x.getAttribute('aria-label') || '').startsWith('User menu'))`, 'the user menu button');
+  await press('User menu');
+  await page.wait(`!!Array.from(document.querySelectorAll('[role=menuitem]')).find(x => x.textContent.includes('Switch demo user: Oda Viken'))`, 'the switch entry for the observer');
+  await press('Switch demo user: Oda Viken');
+  await page.wait('document.body.innerText.includes("Oda Viken") && !document.body.innerText.includes("Leon Berg")', 'the observer signed in');
+  const names = await page.evaluate(navigationText);
+  assert.ok(/Tickets/.test(names), `the observer still reads tickets: ${names}`);
+  for (const hidden of ['Audit log', 'Macros', 'SLA policies']) {
+    assert.ok(!names.includes(hidden), `no ${hidden} entry for the observer: ${names}`);
+  }
+  // The list has no "New ticket", the ticket page has its controls disabled with a reason.
+  await open('/tickets');
+  await page.wait('document.querySelector("h1")?.textContent.trim().startsWith("Tickets")', 'the Tickets heading');
+  await page.wait('document.querySelectorAll("tbody tr").length > 1', 'ticket rows');
+  assert.ok(await page.evaluate('!document.querySelector("#new-ticket")'), 'no New ticket button');
+  await open(`/tickets/${ticket.id}`);
+  await page.wait(`document.querySelector("h1")?.textContent.includes("#${ticket.id}")`, 'the ticket heading');
+  await page.wait('!!document.querySelector("#send-reply")', 'the reply form');
+  assert.ok(await page.evaluate('document.querySelector("#send-reply").disabled'), 'Send is disabled');
+  assert.ok(await page.evaluate('document.body.innerText.includes("Needs the permission ticket.update")'), 'the reason names the permission');
+  assert.ok(await page.evaluate('!document.querySelector("#solve") || document.querySelector("#solve").disabled'), 'Solve is not available');
+  assert.deepEqual(await checkPage(page), []);
+  // A typed address the role may not open is No access, and names the permission.
+  await open('/audit');
+  await page.wait('document.querySelector("h1")?.textContent.includes("No access")', 'the No access heading');
+  assert.ok(await page.evaluate('document.body.innerText.includes("audit.read")'), 'the page names the permission');
+  assert.ok(await page.evaluate('document.body.innerText.includes("Oda Viken")'), 'the shell is still drawn around it');
+  assert.deepEqual(await checkPage(page), []);
+  // The server answers the same to a direct write.
+  const observer = await sessionCookie(server.url, 'observer@helpdesk.test', 'helpdesk-observer-1');
+  const write = await api(server.url, observer, 'POST', `/api/tickets/${ticket.id}/messages`, { body: 'not allowed', internal: false });
+  assert.equal(write.status, 403, 'the API refuses the observer');
+  assert.equal(write.body.code, 'forbidden');
   assert.deepEqual(problems(page, PROBE_401), []);
 });

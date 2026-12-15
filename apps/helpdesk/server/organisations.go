@@ -16,10 +16,13 @@ type Organisation struct {
 	Open      int    `json:"open"`
 }
 
-const orgColumns = `SELECT o.id,o.name,o.plan,o.domain,
+// orgColumns counts only the tickets the user may see (vis, over the alias t).
+func orgColumns(vis string) string {
+	return `SELECT o.id,o.name,o.plan,o.domain,
  (SELECT COUNT(*) FROM customers cu WHERE cu.org_id=o.id),
- (SELECT COUNT(*) FROM tickets t JOIN customers cu ON cu.id=t.customer_id WHERE cu.org_id=o.id),
- (SELECT COUNT(*) FROM tickets t JOIN customers cu ON cu.id=t.customer_id WHERE cu.org_id=o.id AND t.status IN ('new','open','pending')) FROM organisations o `
+ (SELECT COUNT(*) FROM tickets t JOIN customers cu ON cu.id=t.customer_id WHERE cu.org_id=o.id AND ` + vis + `),
+ (SELECT COUNT(*) FROM tickets t JOIN customers cu ON cu.id=t.customer_id WHERE cu.org_id=o.id AND t.status IN ('new','open','pending') AND ` + vis + `) FROM organisations o `
+}
 
 var orgSorts = map[string]string{"id": "o.id", "name": "o.name COLLATE NOCASE", "plan": "o.plan", "customers": "(SELECT COUNT(*) FROM customers cu WHERE cu.org_id=o.id)"}
 
@@ -31,7 +34,7 @@ func scanOrg(row scanner) (Organisation, error) {
 
 func listOrganisations(c *Ctx) (any, error) {
 	l := &listSpec{
-		columns:     strings.TrimPrefix(strings.TrimSuffix(strings.TrimSpace(orgColumns), "FROM organisations o"), "SELECT "),
+		columns:     strings.TrimPrefix(strings.TrimSuffix(strings.TrimSpace(orgColumns(c.visibleTickets())), "FROM organisations o"), "SELECT "),
 		from:        " FROM organisations o",
 		sorts:       orgSorts,
 		defaultSort: "name", defaultDir: "asc",
@@ -53,7 +56,7 @@ func showOrganisation(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	o, err := scanOrg(c.db.QueryRow(orgColumns+`WHERE o.id=?`, id))
+	o, err := scanOrg(c.db.QueryRow(orgColumns(c.visibleTickets())+`WHERE o.id=?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, fail(404, "notFound", "That organisation does not exist.", "Organisasjonen finnes ikke.")
 	}

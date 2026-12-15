@@ -6,11 +6,25 @@ modules only), a Go `net/http` server and SQLite. All data is synthetic.
 
 ## Users and roles
 
+Five roles, 33 named permissions (S10, 15 Dec 2026; `server/permissions.go`, `GET /api/roles`
+answers the table). A route names the permission it needs; a route with none needs only a
+session. `users.role_name` holds the role; the old `users.role` column is written as `agent`
+and never read.
+
 | Role | May |
 | --- | --- |
-| agent | Read everything. Create tickets, reply, add internal notes, apply macros, change status, priority and queue, take an unassigned ticket or release their own, rate a solved ticket, keep personal saved views. |
-| lead (team lead) | Everything an agent may, plus reassign any ticket, reopen closed tickets, edit macros and SLA policies, create tags, share saved views, read the audit log. |
-| admin | Everything a lead may, plus manage staff (create, change role, deactivate). Cannot demote or deactivate themselves. |
+| observer (Oda Viken) | Read tickets, customers, macros and reports (5 permissions). Cannot export, write or sign anything off. |
+| agent (Ada Lindqvist, Jonas Moen) | Everything an observer may, plus create tickets, reply, add internal notes, apply macros, change a ticket of a queue they belong to, take an unassigned ticket or release their own (`ticket.assignSelf`), keep personal saved views, export, edit customers (19). |
+| editor (Eirin Åsheim) | Everything an agent may, plus publish articles, write macros, manage tags (22). |
+| lead (team lead, Leon Berg) | Everything an editor may, plus reassign any ticket, bulk actions, merge, share views, block customers, edit organisations and SLA plans, read the audit log (31). Changes any open queue's ticket without membership. |
+| admin (Alma Strand) | Everything a lead may, plus manage staff and queues (33). Sees every queue. Cannot demote or deactivate themselves. |
+
+Per-record rules (`server/queues.go`): a queue marked `restricted` ("Security and privacy") is
+invisible to everyone who is not a member of it, except an administrator: every query that
+reads tickets starts from `visibleTickets` (a direct address answers 404). Changing a ticket
+(edit, reply, note, macro, rating) needs membership of its queue (`queue_members`) or
+`ticket.assignAny`: a non-member gets 403 `notQueueMember`. `ticket.assignSelf` allows only
+unassigned to me and me to unassigned. Every ticket change writes `ticket_events` rows.
 
 Customers do not sign in. A customer's messages are recorded by staff (mail, chat, phone
 intake), and customer satisfaction (CSAT) is entered on the ticket after it is solved.
@@ -42,8 +56,9 @@ English copy for every text.
 
 ## Data model (SQLite)
 
-- `users` (role, hash, language, theme, active), `sessions` (token, expiry)
-- `queues`, `tags`, `organisations`, `customers`
+- `users` (role, role_name, hash, active, availability, capacity, signature, last_assigned_at), `sessions` (token hash, expiry)
+- `queues` (restricted, version), `queue_members`, `ticket_events` (ticket, at, actor, kind, from, to, cause)
+- `tags`, `organisations`, `customers`
 - `tickets`: subject, status (`new open pending solved closed`), priority
   (`low normal high urgent`), queue, assignee (nullable), customer, channel, created and
   updated times, `first_response_due`, `resolution_due`, `first_responded_at`,

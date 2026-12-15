@@ -170,6 +170,7 @@ func listTickets(c *Ctx) (any, error) {
 	if err := c.ticketFilter(l); err != nil {
 		return nil, err
 	}
+	l.and(c.visibleTickets())
 	page, err := c.paged(l, func(rows *sql.Rows) (any, error) { return scanTicket(rows) })
 	if err != nil {
 		return nil, err
@@ -219,7 +220,7 @@ type Detail struct {
 
 func getDetail(c *Ctx, id int64) (Detail, error) {
 	var d Detail
-	t, err := getTicket(c.db, id, c.now)
+	t, err := c.ticket(id)
 	if err != nil {
 		return d, err
 	}
@@ -244,11 +245,11 @@ func getDetail(c *Ctx, id int64) (Detail, error) {
 		d.Messages = append(d.Messages, m)
 	}
 	rows.Close()
-	if d.Customer, err = getCustomer(c.db, t.CustomerID); err != nil {
+	if d.Customer, err = getCustomer(c.db, t.CustomerID, c.visibleTickets()); err != nil {
 		return d, err
 	}
 	d.Related = []Brief{}
-	rel, err := c.db.Query(`SELECT id,subject,status,created_at FROM tickets WHERE customer_id=? AND id<>? ORDER BY id DESC LIMIT 5`, t.CustomerID, id)
+	rel, err := c.db.Query(`SELECT id,subject,status,created_at FROM tickets t WHERE t.customer_id=? AND t.id<>? AND `+c.visibleTickets()+` ORDER BY id DESC LIMIT 5`, t.CustomerID, id)
 	if err != nil {
 		return d, err
 	}
@@ -348,6 +349,9 @@ func (c *Ctx) canAssign(current, target *int64) bool {
 	if current == nil && target == nil || current != nil && target != nil && *current == *target {
 		return true
 	}
+	if !c.user.can("ticket.assignSelf") {
+		return false
+	}
 	mine := current == nil || *current == c.user.ID
 	return mine && (target == nil || *target == c.user.ID)
 }
@@ -362,6 +366,12 @@ func createTicket(c *Ctx) (any, error) {
 	}
 	if !c.canAssign(nil, in.AssigneeID) {
 		return nil, oneInvalid("assigneeId", c.say("Agents can only assign a new ticket to themselves.", "Agenter kan bare tildele en ny sak til seg selv."))
+	}
+	if !c.queueVisible(in.QueueID) {
+		return nil, oneInvalid("queueId", c.say("Choose a queue.", "Velg en kø."))
+	}
+	if err := c.requireMember(in.QueueID); err != nil {
+		return nil, err
 	}
 	env, err := loadSlaEnv(c.db)
 	if err != nil {
@@ -387,14 +397,27 @@ func createTicket(c *Ctx) (any, error) {
 		return nil, err
 	}
 	id, _ := res.LastInsertId()
-	if err = applySLA(c.db, env, id, now, slaChange{replan: true}); err != nil {
+	if err = applySLA(c.db, env, id, now, slaChange{replan: true, who: userActor(c.user), cause: c.cause}); err != nil {
 		return nil, err
+	}
+	if err = c.event(id, "created", "", "new"); err != nil {
+		return nil, err
+	}
+	if in.AssigneeID != nil {
+		if err = c.event(id, "assignee", "none", idText(in.AssigneeID)); err != nil {
+			return nil, err
+		}
+	}
+	if answered != nil {
+		if err = c.event(id, "sla.met", "", "firstResponse"); err != nil {
+			return nil, err
+		}
 	}
 	if _, err = c.db.Exec(`INSERT INTO messages(ticket_id,author_kind,author_id,author_name,internal,body,created_at) VALUES(?,?,?,?,?,?,?)`,
 		id, "customer", in.CustomerID, cname, 0, strings.TrimSpace(in.Body), stamp(now)); err != nil {
 		return nil, err
 	}
-	if err = setTags(c.db, id, in.Tags); err != nil {
+	if err = c.setTagsLogged(id, in.Tags); err != nil {
 		return nil, err
 	}
 	if err = c.audit("ticket.create", "ticket", id, in.Subject, ""); err != nil {
@@ -428,9 +451,20 @@ func updateTicket(c *Ctx) (any, error) {
 	if err = c.decode(&in); err != nil {
 		return nil, err
 	}
-	cur, err := getTicket(c.db, id, c.now)
+	cur, err := c.ticket(id)
 	if err != nil {
 		return nil, err
+	}
+	if err = c.requireMember(cur.QueueID); err != nil {
+		return nil, err
+	}
+	if in.QueueID != cur.QueueID {
+		if !c.queueVisible(in.QueueID) {
+			return nil, oneInvalid("queueId", c.say("Choose a queue.", "Velg en kø."))
+		}
+		if err = c.requireMember(in.QueueID); err != nil {
+			return nil, err
+		}
 	}
 	if cur.Version != in.Version {
 		return nil, &Problem{Status: 409, Code: "conflict", Message: c.say("Someone else changed this ticket. Review the current version.", "Noen andre har endret saken. Se gjennom den nåværende versjonen."), Fields: map[string]string{}, Current: cur}
@@ -441,7 +475,7 @@ func updateTicket(c *Ctx) (any, error) {
 	if !c.canAssign(cur.AssigneeID, in.AssigneeID) {
 		return nil, &Problem{Status: 403, Code: "forbidden", Message: c.say("Only a team lead can reassign another agent's ticket.", "Bare en teamleder kan gi en annen agents sak til noen andre."), Fields: map[string]string{"assigneeId": c.say("Only a team lead can reassign another agent's ticket.", "Bare en teamleder kan gi en annen agents sak til noen andre.")}}
 	}
-	if cur.Status == "closed" && in.Status != "closed" && rank(c.user.Role) < rank("lead") {
+	if cur.Status == "closed" && in.Status != "closed" && !c.user.can("ticket.assignAny") {
 		return nil, oneInvalid("status", c.say("Only a team lead can reopen a closed ticket.", "Bare en teamleder kan gjenåpne en lukket sak."))
 	}
 	// The first change by an agent to a new ticket opens it, unless the request sets a status.
@@ -463,15 +497,26 @@ func updateTicket(c *Ctx) (any, error) {
 	if n, _ := res.RowsAffected(); n != 1 {
 		return nil, fail(409, "conflict", "Someone else changed this ticket.", "Noen andre har endret saken.")
 	}
-	if err = setTags(c.db, id, in.Tags); err != nil {
+	if err = c.setTagsLogged(id, in.Tags); err != nil {
 		return nil, err
 	}
 	env, err := loadSlaEnv(c.db)
 	if err != nil {
 		return nil, err
 	}
-	if err = applySLA(c.db, env, id, c.now, slaChange{move: true, status: in.Status, waitingOn: waiting, replan: cur.QueueID != in.QueueID}); err != nil {
+	if err = applySLA(c.db, env, id, c.now, slaChange{move: true, status: in.Status, waitingOn: waiting, replan: cur.QueueID != in.QueueID, who: userActor(c.user), cause: c.cause}); err != nil {
 		return nil, err
+	}
+	for _, e := range []struct{ kind, from, to string }{
+		{"priority", cur.Priority, in.Priority},
+		{"queue", strconv.FormatInt(cur.QueueID, 10), strconv.FormatInt(in.QueueID, 10)},
+		{"assignee", idText(cur.AssigneeID), idText(in.AssigneeID)},
+	} {
+		if e.from != e.to {
+			if err = c.event(id, e.kind, e.from, e.to); err != nil {
+				return nil, err
+			}
+		}
 	}
 	var changes []change
 	diff := func(name, a, b string) {

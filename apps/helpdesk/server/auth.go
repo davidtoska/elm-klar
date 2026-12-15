@@ -32,18 +32,6 @@ type User struct {
 	Version int    `json:"version"`
 }
 
-func rank(role string) int {
-	switch role {
-	case "agent":
-		return 1
-	case "lead":
-		return 2
-	case "admin":
-		return 3
-	}
-	return 0
-}
-
 // ---- passwords and sessions ----
 
 func hashPassword(password string) (string, error) {
@@ -101,7 +89,7 @@ func (s *Server) authenticate(r *http.Request) (*User, error) {
 	}
 	var u User
 	var active int
-	err = s.db.QueryRow(`SELECT u.id,u.email,u.name,u.role,u.active,u.version FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>? AND u.active=1`,
+	err = s.db.QueryRow(`SELECT u.id,u.email,u.name,u.role_name,u.active,u.version FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>? AND u.active=1`,
 		tokenHash(ck.Value), stamp(s.now())).Scan(&u.ID, &u.Email, &u.Name, &u.Role, &active, &u.Version)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -182,7 +170,7 @@ func signIn(c *Ctx) (any, error) {
 	var u User
 	var hash string
 	var active int
-	err := c.db.QueryRow(`SELECT id,email,name,role,active,version,password_hash FROM users WHERE email=?`, email).Scan(&u.ID, &u.Email, &u.Name, &u.Role, &active, &u.Version, &hash)
+	err := c.db.QueryRow(`SELECT id,email,name,role_name,active,version,password_hash FROM users WHERE email=?`, email).Scan(&u.ID, &u.Email, &u.Name, &u.Role, &active, &u.Version, &hash)
 	if errors.Is(err, sql.ErrNoRows) {
 		hash = unknownHash()
 	} else if err != nil {
@@ -219,7 +207,11 @@ func (c *Ctx) sessionAnswer() (any, error) {
 	if prefs.Valid {
 		raw = json.RawMessage(prefs.String)
 	}
-	return map[string]any{"user": c.user, "permissions": c.user.permissionList(), "preferences": raw, "demo": c.s.demo, "zone": zoneAnswer(c.now)}, nil
+	queues, err := myQueues(c.db, c.user.ID)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"user": c.user, "permissions": c.user.permissionList(), "preferences": raw, "demo": c.s.demo, "zone": zoneAnswer(c.now), "queues": queues}, nil
 }
 
 func currentSession(c *Ctx) (any, error) { return c.sessionAnswer() }
@@ -238,7 +230,7 @@ func signOut(c *Ctx) (any, error) {
 // ---- demo facilities (registered only with --demo) ----
 
 func demoUserList(c *Ctx) (any, error) {
-	rows, err := c.db.Query(`SELECT name,email,role FROM users WHERE active=1 AND password_hash<>'' ORDER BY id`)
+	rows, err := c.db.Query(`SELECT name,email,role_name FROM users WHERE active=1 AND password_hash<>'' ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
@@ -276,7 +268,7 @@ func demoSwitch(c *Ctx) (any, error) {
 	}
 	var u User
 	var active int
-	err := c.db.QueryRow(`SELECT id,email,name,role,active,version FROM users WHERE email=? AND active=1 AND password_hash<>''`, strings.ToLower(strings.TrimSpace(in.Email))).
+	err := c.db.QueryRow(`SELECT id,email,name,role_name,active,version FROM users WHERE email=? AND active=1 AND password_hash<>''`, strings.ToLower(strings.TrimSpace(in.Email))).
 		Scan(&u.ID, &u.Email, &u.Name, &u.Role, &active, &u.Version)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, fail(404, "notFound", "That is not a demo user.", "Det er ikke en demobruker.")

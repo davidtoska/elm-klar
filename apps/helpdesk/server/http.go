@@ -117,6 +117,12 @@ type Ctx struct {
 	// onFailure, when a handler sets it, runs in its own transaction after the request
 	// failed and its transaction rolled back.
 	onFailure func(DB) error
+	// cause says why a ticket changed when it was not a person's own act ("macro:3").
+	cause string
+	// The restricted queues this user may not see (queues.go), read once per request.
+	hidden       []int64
+	hiddenKnown  bool
+	hiddenFailed bool
 }
 
 type handler func(c *Ctx) (any, error)

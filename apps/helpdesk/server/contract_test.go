@@ -72,18 +72,24 @@ func concretePath(pattern string) string {
 
 func TestEveryWriteNeedsItsPermission(t *testing.T) {
 	e := newEnv(t)
-	clients := map[string]*client{"agent": e.agent(), "lead": e.lead(), "admin": e.admin()}
+	if len(permissions) != 33 {
+		t.Fatalf("%d permissions, the plan names 33", len(permissions))
+	}
+	clients := map[string]*client{"observer": e.observer(), "agent": e.agent(), "editor": e.editor(), "lead": e.lead(), "admin": e.admin()}
 	for _, rt := range e.s.table {
 		if rt.public {
 			continue
 		}
-		if _, ok := permissions[rt.permission]; !ok {
+		if _, ok := permissions[rt.permission]; !ok && rt.permission != "" {
 			t.Fatalf("%s %s names the permission %q, which is not in the map", rt.method, rt.pattern, rt.permission)
 		}
 		path := concretePath(rt.pattern)
 		status, _ := e.anon().do(rt.method, path, map[string]any{}, "anon-key")
 		if status != 401 {
 			t.Fatalf("anonymous %s %s: %d, want 401", rt.method, path, status)
+		}
+		if rt.permission == "" {
+			continue // a route that needs only a session
 		}
 		for role, cl := range clients {
 			if (&User{Role: role}).can(rt.permission) {
@@ -126,6 +132,8 @@ var routeTests = map[string]string{
 	"GET /api/session":                      "TestSignInAndSession",
 	"DELETE /api/session":                   "TestSignInAndSession",
 	"PUT /api/preferences":                  "TestEveryWriteIsAudited",
+	"GET /api/roles":                        "TestRolesAndPermissionTable",
+	"GET /api/counts":                       "TestCounts",
 	"GET /api/demo-users":                   "TestSessionDemoSwitch",
 	"POST /api/demo-session":                "TestSessionDemoSwitch",
 	"GET /api/tickets":                      "TestTicketListPagingSortingFiltering",
@@ -232,7 +240,7 @@ func TestListInjection(t *testing.T) {
 
 func TestEveryWriteIsAuditedGeneric(t *testing.T) {
 	e := newEnv(t)
-	e.s.write("POST", "/api/probes", "session.use", func(c *Ctx) (any, error) { return empty{}, nil })
+	e.s.write("POST", "/api/probes", "", func(c *Ctx) (any, error) { return empty{}, nil })
 	c := e.agent()
 	before := count(t, e, `SELECT COUNT(*) FROM audit_log`)
 	if status, _ := c.write("POST", "/api/probes", map[string]any{}); status != 204 {

@@ -19,9 +19,12 @@ type Customer struct {
 	Open      int    `json:"open"`
 }
 
-const customerColumns = `SELECT cu.id,cu.org_id,o.name,cu.name,cu.email,cu.phone,cu.language,cu.created_at,
- (SELECT COUNT(*) FROM tickets t WHERE t.customer_id=cu.id),
- (SELECT COUNT(*) FROM tickets t WHERE t.customer_id=cu.id AND t.status IN ('new','open','pending')) FROM customers cu JOIN organisations o ON o.id=cu.org_id `
+// customerColumns counts only the tickets the user may see (vis, over the alias t).
+func customerColumns(vis string) string {
+	return `SELECT cu.id,cu.org_id,o.name,cu.name,cu.email,cu.phone,cu.language,cu.created_at,
+ (SELECT COUNT(*) FROM tickets t WHERE t.customer_id=cu.id AND ` + vis + `),
+ (SELECT COUNT(*) FROM tickets t WHERE t.customer_id=cu.id AND t.status IN ('new','open','pending') AND ` + vis + `) FROM customers cu JOIN organisations o ON o.id=cu.org_id `
+}
 
 func scanCustomer(row scanner) (Customer, error) {
 	var cu Customer
@@ -29,8 +32,8 @@ func scanCustomer(row scanner) (Customer, error) {
 	return cu, err
 }
 
-func getCustomer(db DB, id int64) (Customer, error) {
-	cu, err := scanCustomer(db.QueryRow(customerColumns+`WHERE cu.id=?`, id))
+func getCustomer(db DB, id int64, vis string) (Customer, error) {
+	cu, err := scanCustomer(db.QueryRow(customerColumns(vis)+`WHERE cu.id=?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return cu, fail(404, "notFound", "That customer does not exist.", "Kunden finnes ikke.")
 	}
@@ -42,17 +45,20 @@ func showCustomer(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return getCustomer(c.db, id)
+	return getCustomer(c.db, id, c.visibleTickets())
 }
 
-var customerSorts = map[string]string{"id": "cu.id", "name": "cu.name COLLATE NOCASE", "email": "cu.email", "org": "o.name", "created": "cu.created_at",
-	"tickets": "(SELECT COUNT(*) FROM tickets t WHERE t.customer_id=cu.id)"}
+func customerSorts(vis string) map[string]string {
+	return map[string]string{"id": "cu.id", "name": "cu.name COLLATE NOCASE", "email": "cu.email", "org": "o.name", "created": "cu.created_at",
+		"tickets": "(SELECT COUNT(*) FROM tickets t WHERE t.customer_id=cu.id AND " + vis + ")"}
+}
 
 func listCustomers(c *Ctx) (any, error) {
+	vis := c.visibleTickets()
 	l := &listSpec{
-		columns:     strings.TrimPrefix(strings.TrimSuffix(strings.TrimSpace(customerColumns), "FROM customers cu JOIN organisations o ON o.id=cu.org_id"), "SELECT "),
+		columns:     strings.TrimPrefix(strings.TrimSuffix(strings.TrimSpace(customerColumns(vis)), "FROM customers cu JOIN organisations o ON o.id=cu.org_id"), "SELECT "),
 		from:        " FROM customers cu JOIN organisations o ON o.id=cu.org_id",
-		sorts:       customerSorts,
+		sorts:       customerSorts(vis),
 		defaultSort: "name", defaultDir: "asc",
 	}
 	if err := c.parseList(l); err != nil {

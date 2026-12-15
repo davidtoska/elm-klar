@@ -62,7 +62,8 @@ func dashboard(c *Ctx) (any, error) {
 	breached, bargs, _ := slaWhere("breached", c.now)
 	atRisk, rargs, _ := slaWhere("atRisk", c.now)
 
-	rows, err := c.db.Query(`SELECT status,COUNT(*) FROM tickets GROUP BY status`)
+	vis := c.visibleTickets()
+	rows, err := c.db.Query(`SELECT status,COUNT(*) FROM tickets t WHERE ` + vis + ` GROUP BY status`)
 	if err != nil {
 		return nil, err
 	}
@@ -79,7 +80,7 @@ func dashboard(c *Ctx) (any, error) {
 		}
 	}
 	rows.Close()
-	rows, err = c.db.Query(`SELECT priority,COUNT(*) FROM tickets WHERE status IN ('new','open','pending') GROUP BY priority`)
+	rows, err = c.db.Query(`SELECT priority,COUNT(*) FROM tickets t WHERE status IN ('new','open','pending') AND ` + vis + ` GROUP BY priority`)
 	if err != nil {
 		return nil, err
 	}
@@ -93,20 +94,20 @@ func dashboard(c *Ctx) (any, error) {
 		d.ByPriority[s] = n
 	}
 	rows.Close()
-	if err = c.db.QueryRow(`SELECT COUNT(*) FROM tickets WHERE assignee_id IS NULL AND status IN ('new','open','pending')`).Scan(&d.Unassigned); err != nil {
+	if err = c.db.QueryRow(`SELECT COUNT(*) FROM tickets t WHERE assignee_id IS NULL AND status IN ('new','open','pending') AND ` + vis).Scan(&d.Unassigned); err != nil {
 		return nil, err
 	}
-	if err = c.db.QueryRow(`SELECT COUNT(*) FROM tickets t WHERE `+breached, bargs...).Scan(&d.Breached); err != nil {
+	if err = c.db.QueryRow(`SELECT COUNT(*) FROM tickets t WHERE `+vis+` AND `+breached, bargs...).Scan(&d.Breached); err != nil {
 		return nil, err
 	}
-	if err = c.db.QueryRow(`SELECT COUNT(*) FROM tickets t WHERE `+atRisk, rargs...).Scan(&d.AtRisk); err != nil {
+	if err = c.db.QueryRow(`SELECT COUNT(*) FROM tickets t WHERE `+vis+` AND `+atRisk, rargs...).Scan(&d.AtRisk); err != nil {
 		return nil, err
 	}
 
 	rows, err = c.db.Query(`SELECT q.id,q.name,
 	  COUNT(CASE WHEN t.status IN ('new','open','pending') THEN 1 END),
 	  COUNT(CASE WHEN `+breached+` THEN 1 END)
-	  FROM queues q LEFT JOIN tickets t ON t.queue_id=q.id GROUP BY q.id ORDER BY q.id`, bargs...)
+	  FROM queues q LEFT JOIN tickets t ON t.queue_id=q.id WHERE `+c.visibleQueues()+` GROUP BY q.id ORDER BY q.id`, bargs...)
 	if err != nil {
 		return nil, err
 	}
@@ -123,7 +124,7 @@ func dashboard(c *Ctx) (any, error) {
 	rows, err = c.db.Query(`SELECT u.id,u.name,
 	  COUNT(CASE WHEN t.status IN ('new','open','pending') THEN 1 END),
 	  COUNT(CASE WHEN `+breached+` THEN 1 END)
-	  FROM users u JOIN tickets t ON t.assignee_id=u.id WHERE u.active=1 GROUP BY u.id
+	  FROM users u JOIN tickets t ON t.assignee_id=u.id WHERE u.active=1 AND `+vis+` GROUP BY u.id
 	  HAVING COUNT(CASE WHEN t.status IN ('new','open','pending') THEN 1 END)>0 ORDER BY 3 DESC, u.name LIMIT 30`, bargs...)
 	if err != nil {
 		return nil, err
@@ -146,7 +147,7 @@ func dashboard(c *Ctx) (any, error) {
 		index[day] = i
 		d.Daily = append(d.Daily, DayCount{Day: day})
 	}
-	rows, err = c.db.Query(`SELECT substr(created_at,1,10),COUNT(*) FROM tickets WHERE substr(created_at,1,10)>=? GROUP BY 1`, start)
+	rows, err = c.db.Query(`SELECT substr(created_at,1,10),COUNT(*) FROM tickets t WHERE substr(created_at,1,10)>=? AND `+vis+` GROUP BY 1`, start)
 	if err != nil {
 		return nil, err
 	}
@@ -162,7 +163,7 @@ func dashboard(c *Ctx) (any, error) {
 		}
 	}
 	rows.Close()
-	rows, err = c.db.Query(`SELECT substr(resolved_at,1,10),COUNT(*) FROM tickets WHERE resolved_at IS NOT NULL AND substr(resolved_at,1,10)>=? GROUP BY 1`, start)
+	rows, err = c.db.Query(`SELECT substr(resolved_at,1,10),COUNT(*) FROM tickets t WHERE resolved_at IS NOT NULL AND substr(resolved_at,1,10)>=? AND `+vis+` GROUP BY 1`, start)
 	if err != nil {
 		return nil, err
 	}
@@ -179,7 +180,7 @@ func dashboard(c *Ctx) (any, error) {
 	}
 	rows.Close()
 
-	rows, err = c.db.Query(`SELECT csat,COUNT(*) FROM tickets WHERE csat IS NOT NULL AND created_at>=? GROUP BY csat`, start)
+	rows, err = c.db.Query(`SELECT csat,COUNT(*) FROM tickets t WHERE csat IS NOT NULL AND created_at>=? AND `+vis+` GROUP BY csat`, start)
 	if err != nil {
 		return nil, err
 	}
@@ -201,7 +202,7 @@ func dashboard(c *Ctx) (any, error) {
 
 	var answered, answeredInTime, resolved, resolvedInTime int
 	if err = c.db.QueryRow(`SELECT COUNT(first_responded_at), COALESCE(SUM(first_responded_at<=first_response_due),0),
-	  COUNT(resolved_at), COALESCE(SUM(resolved_at<=resolution_due),0) FROM tickets WHERE created_at>=?`, start).Scan(&answered, &answeredInTime, &resolved, &resolvedInTime); err != nil {
+	  COUNT(resolved_at), COALESCE(SUM(resolved_at<=resolution_due),0) FROM tickets t WHERE created_at>=? AND `+vis, start).Scan(&answered, &answeredInTime, &resolved, &resolvedInTime); err != nil {
 		return nil, err
 	}
 	if answered > 0 {

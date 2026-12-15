@@ -183,6 +183,10 @@ type slaChange struct {
 	status    string
 	waitingOn string
 	replan    bool // choose the plan again (a new ticket, or its queue changed)
+	// who and cause are written on the ticket events this change makes (queues.go).
+	who   actor
+	cause string
+	quiet bool // write no events: the seed and the backfill (history comes from the seed itself)
 }
 
 // applySLA reads a ticket's state, applies a status move (pause bookkeeping, the solved
@@ -214,6 +218,7 @@ func applySLA(db DB, env *slaEnv, id int64, now time.Time, ch slaChange) error {
 	n := stamp(now)
 	statusSince, closedAt, resolvedDay := "", "", ""
 	moved := false
+	oldStatus, wasPaused := status, pausedAt != ""
 	if ch.move {
 		waiting := ""
 		if ch.status == "pending" {
@@ -318,9 +323,36 @@ func applySLA(db DB, env *slaEnv, id int64, now time.Time, ch slaChange) error {
 			return err
 		}
 	}
-	_, err = db.Exec(`UPDATE tickets SET sla_plan_id=?,first_response_due=?,next_response_due=?,resolution_due=?,next_due_at=?,at_risk_at=?,
-	  first_response_breached_at=?,resolution_breached_at=? WHERE id=?`, plan.ID, fdS, nextResp, rdS, nextDue, atRisk, fr, res, id)
-	return err
+	if _, err = db.Exec(`UPDATE tickets SET sla_plan_id=?,first_response_due=?,next_response_due=?,resolution_due=?,next_due_at=?,at_risk_at=?,
+	  first_response_breached_at=?,resolution_breached_at=? WHERE id=?`, plan.ID, fdS, nextResp, rdS, nextDue, atRisk, fr, res, id); err != nil {
+		return err
+	}
+	// The ticket's history (ticket_events): what this change did to status and clocks.
+	var events [][3]string
+	if ch.move && status != oldStatus {
+		events = append(events, [3]string{"status", oldStatus, status})
+	}
+	if ch.move && !wasPaused && pausedAt != "" {
+		events = append(events, [3]string{"sla.paused", "", "resolution"})
+	}
+	if ch.move && wasPaused && pausedAt == "" {
+		events = append(events, [3]string{"sla.resumed", "", "resolution"})
+	}
+	if s.frBreached == "" && fr != "" {
+		events = append(events, [3]string{"sla.breached", "", "firstResponse"})
+	}
+	if s.resBreached == "" && res != "" {
+		events = append(events, [3]string{"sla.breached", "", "resolution"})
+	}
+	for _, e := range events {
+		if ch.quiet {
+			break
+		}
+		if err = addEvent(db, id, now, ch.who, e[0], e[1], e[2], ch.cause); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 var osloZone = func() *time.Location {

@@ -58,6 +58,8 @@ func listAudit(c *Ctx) (any, error) {
 	if err := c.parseList(l); err != nil {
 		return nil, err
 	}
+	// Rows about a ticket the user may not see stay out (queues.go).
+	l.and(`(a.entity<>'ticket' OR a.entity_id IN (SELECT t.id FROM tickets t WHERE ` + c.visibleTickets() + `))`)
 	l.like(c.query("q"), "a.summary", "a.user_name", "a.action")
 	if v := c.query("entity"); v != "" {
 		l.and("a.entity=?", v)

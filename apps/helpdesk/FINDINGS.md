@@ -177,3 +177,11 @@ where, and the application workaround.
 - Business minutes are counted down as wall minutes between refreshes (the server counts business minutes). Near a closing time the chip can read a few minutes low until the next answer; the due time on the card is exact.
 - Still open: the "Resumes Mon 08:00" text on a paused chip needs the resume moment, which the server does not send (S36 owns calendars).
 - The server default `waitingOn = customer` is gone (`TestPendingNeedsWaitingOn`, `TestMacroPendingWaitsOnCustomer`). The edit form (`Page.TicketEdit`) cannot ask whom: it sends the ticket's current answer, else `customer`; S15 replaces that form.
+
+## Slice S10 (roles, queue membership, ticket events; run B16, 15 Dec 2026)
+
+- Library: none missing. `Button.disabled` with `Button.title` carries the reason for a disabled control; a link-button (`Button.href`) cannot be disabled, so "New ticket" is not drawn without `ticket.create` instead of being disabled.
+- A route with no permission needs only a session (`permission: ""`): the plan's 33 permissions do not include a "session" name, so `session.use` is gone and `TestEveryWriteNeedsItsPermission` asserts 33.
+- Visibility is one SQL condition made from the ids of the restricted queues the user may not see (`visibleTickets`, `server/queues.go`); the ids come from the server's own table, so they are written into the SQL as numbers, not passed as arguments. That lets the same condition sit inside the customer and organisation ticket counts and their sort keys.
+- Changes from the plan's text: the seed has no ticket in the restricted queue (S11 adds them); `GET /views` stays `ticket.read` until S13 (the observer's saved-view list would otherwise be a 403); the old Sales queue became Integrations and its quote and renewal topics moved to Billing.
+- Browser: the `endSession` helper now waits for the app to boot before it ends the session; ending it while the app's first request was still to be sent made C9 meet a 401 on `/api/dashboard` that no person caused.

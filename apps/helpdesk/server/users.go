@@ -3,11 +3,12 @@ package main
 import (
 	"database/sql"
 	"errors"
+	"strconv"
 	"strings"
 )
 
 func listUsers(c *Ctx) (any, error) {
-	rows, err := c.db.Query(`SELECT id,email,name,role,active,version FROM users ORDER BY name COLLATE NOCASE`)
+	rows, err := c.db.Query(`SELECT id,email,name,role_name,active,version FROM users ORDER BY name COLLATE NOCASE`)
 	if err != nil {
 		return nil, err
 	}
@@ -50,8 +51,8 @@ func createUser(c *Ctx) (any, error) {
 	if n := length(in.Name); n < 2 || n > 80 {
 		f["name"] = c.say("The name must be 2 to 80 characters.", "Navnet må være 2 til 80 tegn.")
 	}
-	if rank(in.Role) == 0 {
-		f["role"] = c.say("Choose agent, lead or admin.", "Velg agent, lead eller admin.")
+	if !validRole(in.Role) {
+		f["role"] = c.say("Choose observer, agent, editor, lead or admin.", "Velg observer, agent, editor, lead eller admin.")
 	}
 	if len(in.Password) < 10 {
 		f["password"] = c.say("Use at least 10 characters.", "Bruk minst 10 tegn.")
@@ -63,7 +64,7 @@ func createUser(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	res, err := c.db.Exec(`INSERT INTO users(email,name,role,password_hash,created_at) VALUES(?,?,?,?,?)`, in.Email, in.Name, in.Role, hash, stamp(c.now))
+	res, err := c.db.Exec(`INSERT INTO users(email,name,role,role_name,password_hash,created_at) VALUES(?,?,'agent',?,?,?)`, in.Email, in.Name, in.Role, hash, stamp(c.now))
 	if err != nil {
 		return nil, err
 	}
@@ -85,7 +86,7 @@ func updateUser(c *Ctx) (any, error) {
 	}
 	var cur User
 	var active int
-	err = c.db.QueryRow(`SELECT id,email,name,role,active,version FROM users WHERE id=?`, id).Scan(&cur.ID, &cur.Email, &cur.Name, &cur.Role, &active, &cur.Version)
+	err = c.db.QueryRow(`SELECT id,email,name,role_name,active,version FROM users WHERE id=?`, id).Scan(&cur.ID, &cur.Email, &cur.Name, &cur.Role, &active, &cur.Version)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, fail(404, "notFound", "That user does not exist.", "Brukeren finnes ikke.")
 	}
@@ -101,8 +102,8 @@ func updateUser(c *Ctx) (any, error) {
 	if n := length(in.Name); n < 2 || n > 80 {
 		f["name"] = c.say("The name must be 2 to 80 characters.", "Navnet må være 2 til 80 tegn.")
 	}
-	if rank(in.Role) == 0 {
-		f["role"] = c.say("Choose agent, lead or admin.", "Velg agent, lead eller admin.")
+	if !validRole(in.Role) {
+		f["role"] = c.say("Choose observer, agent, editor, lead or admin.", "Velg observer, agent, editor, lead eller admin.")
 	}
 	want := active == 1
 	if in.Active != nil {
@@ -114,7 +115,7 @@ func updateUser(c *Ctx) (any, error) {
 	if len(f) > 0 {
 		return nil, invalid(f)
 	}
-	if _, err = c.db.Exec(`UPDATE users SET name=?,role=?,active=?,version=version+1 WHERE id=?`, in.Name, in.Role, boolInt(want), id); err != nil {
+	if _, err = c.db.Exec(`UPDATE users SET name=?,role_name=?,active=?,version=version+1 WHERE id=?`, in.Name, in.Role, boolInt(want), id); err != nil {
 		return nil, err
 	}
 	if !want {
@@ -122,8 +123,27 @@ func updateUser(c *Ctx) (any, error) {
 		if _, err = c.db.Exec(`DELETE FROM sessions WHERE user_id=?`, id); err != nil {
 			return nil, err
 		}
+		freed, err := c.db.Query(`SELECT id FROM tickets WHERE assignee_id=? AND status IN ('new','open','pending')`, id)
+		if err != nil {
+			return nil, err
+		}
+		var ticketIDs []int64
+		for freed.Next() {
+			var tid int64
+			if err = freed.Scan(&tid); err != nil {
+				freed.Close()
+				return nil, err
+			}
+			ticketIDs = append(ticketIDs, tid)
+		}
+		freed.Close()
 		if _, err = c.db.Exec(`UPDATE tickets SET assignee_id=NULL,version=version+1 WHERE assignee_id=? AND status IN ('new','open','pending')`, id); err != nil {
 			return nil, err
+		}
+		for _, tid := range ticketIDs {
+			if err = c.event(tid, "assignee", strconv.FormatInt(id, 10), "none"); err != nil {
+				return nil, err
+			}
 		}
 	}
 	if err = c.audit("user.update", "user", id, in.Role, ""); err != nil {
@@ -143,7 +163,7 @@ type QueueInfo struct {
 }
 
 func listQueues(c *Ctx) (any, error) {
-	rows, err := c.db.Query(`SELECT q.id,q.name,q.description,(SELECT COUNT(*) FROM tickets t WHERE t.queue_id=q.id AND t.status IN ('new','open','pending')) FROM queues q ORDER BY q.id`)
+	rows, err := c.db.Query(`SELECT q.id,q.name,q.description,(SELECT COUNT(*) FROM tickets t WHERE t.queue_id=q.id AND t.status IN ('new','open','pending')) FROM queues q WHERE ` + c.visibleQueues() + ` ORDER BY q.id`)
 	if err != nil {
 		return nil, err
 	}

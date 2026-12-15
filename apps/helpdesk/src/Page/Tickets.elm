@@ -145,8 +145,10 @@ fetch context queues request =
         (GotList request)
 
 
-view : Settings -> State -> Html Msg
-view settings state =
+{-| `canCreate` is the permission `ticket.create`: without it the button is not drawn.
+-}
+view : Settings -> Bool -> State -> Html Msg
+view settings canCreate state =
     let
         l =
             Settings.locale settings
@@ -169,7 +171,12 @@ view settings state =
                     |> Maybe.withDefault []
                 )
             , PageHeader.actions
-                [ Button.view [ Button.primary, Button.id "new-ticket", Button.icon Icon.plus, Button.href (Link.internal (Route.href Route.NewTicket)), Button.settings settings ] (Copy.newTicketAction l) ]
+                (if canCreate then
+                    [ Button.view [ Button.primary, Button.id "new-ticket", Button.icon Icon.plus, Button.href (Link.internal (Route.href Route.NewTicket)), Button.settings settings ] (Copy.newTicketAction l) ]
+
+                 else
+                    []
+                )
             ]
         , ServerList.viewFilterBar toMsg
             [ FilterBar.fields (fields l queues), FilterBar.settings settings, FilterBar.ariaLabel (Copy.ticketList l) ]

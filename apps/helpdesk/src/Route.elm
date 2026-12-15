@@ -1,4 +1,4 @@
-module Route exposing (Route(..), fromUrl, href, key, listQuery, title)
+module Route exposing (Route(..), fromUrl, href, key, listQuery, permission, title)
 
 {-| The pages of the application. A route is a path (`/tickets/12`); the server answers
 `index.html` for every path that is not a file or `/api/`. The ticket list keeps its filters, sort and page in the
@@ -85,6 +85,28 @@ fromUrl url =
 
         _ ->
             NotFound
+
+
+{-| The permission a page needs beyond a session. Without it the page is No access and
+the navigation has no entry for it; the server decides anyway.
+-}
+permission : Route -> Maybe String
+permission route =
+    case route of
+        Macros ->
+            Just "macro.write"
+
+        Sla ->
+            Just "sla.write"
+
+        Audit ->
+            Just "audit.read"
+
+        NewTicket ->
+            Just "ticket.create"
+
+        _ ->
+            Nothing
 
 
 href : Route -> String

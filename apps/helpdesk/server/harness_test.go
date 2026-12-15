@@ -56,9 +56,13 @@ func (e *env) as(email, password string) *client {
 	}
 	return c
 }
-func (e *env) agent() *client { return e.as("agent@helpdesk.test", "helpdesk-agent-1") }
-func (e *env) lead() *client  { return e.as("lead@helpdesk.test", "helpdesk-lead-1") }
-func (e *env) admin() *client { return e.as("admin@helpdesk.test", "helpdesk-admin-1") }
+func (e *env) observer() *client {
+	return e.as("observer@helpdesk.test", "helpdesk-observer-1")
+}
+func (e *env) editor() *client { return e.as("editor@helpdesk.test", "helpdesk-editor-1") }
+func (e *env) agent() *client  { return e.as("agent@helpdesk.test", "helpdesk-agent-1") }
+func (e *env) lead() *client   { return e.as("lead@helpdesk.test", "helpdesk-lead-1") }
+func (e *env) admin() *client  { return e.as("admin@helpdesk.test", "helpdesk-admin-1") }
 
 func (c *client) do(method, path string, body any, key string) (int, []byte) {
 	c.e.t.Helper()

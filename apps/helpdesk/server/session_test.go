@@ -83,7 +83,7 @@ func TestSessionDemoSwitch(t *testing.T) {
 	var list struct {
 		Items []struct{ Name, Email, Role, Password string }
 	}
-	if e.anon().get("/api/demo-users", &list) != 200 || len(list.Items) != 4 {
+	if e.anon().get("/api/demo-users", &list) != 200 || len(list.Items) != 6 {
 		t.Fatalf("demo users: %+v", list)
 	}
 	for _, d := range list.Items {
