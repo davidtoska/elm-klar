@@ -21,6 +21,7 @@ import Klar.Diff as Diff
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Layout as Layout
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Money as Money exposing (Money)
 import Klar.NotificationCenter as Notifications
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Settings as Settings exposing (Settings)
@@ -74,6 +75,7 @@ type alias Model =
     , conflict : Conflict.State
     , fields : List (Conflict.Field String)
     , applied : Maybe (List ( String, Maybe String ))
+    , appliedTyped : Maybe { service : Maybe (Maybe Service), price : Maybe (Maybe Money) }
     , state : DataState
     , nextId : Int
     , request : Int
@@ -94,7 +96,7 @@ type Msg
     | ReadAll (List Int)
     | DismissNotice Int
     | HistoryQuery String
-    | Apply (List ( String, Maybe String ))
+    | Apply Locale (List ( String, Maybe String ))
     | ChangeState DataState
     | Retry String
     | Refresh
@@ -111,6 +113,44 @@ initialFields =
     , Conflict.field "reference" "Customer reference" { base = Nothing, yours = Just "PO-2026-1042", theirs = Nothing }
     , Conflict.field "note" "Dispatch note" { base = Just "Standard delivery", yours = Just "Call before arrival", theirs = Just "Leave at reception" }
     ]
+
+
+{-| A choice field (what a `Select` holds): compared as the value itself and shown
+by name, so the resolver never parses "Pickup" back.
+-}
+type Service
+    = Delivery
+    | Pickup
+
+
+serviceName : Service -> String
+serviceName service =
+    case service of
+        Delivery ->
+            "Delivery"
+
+        Pickup ->
+            "Pickup"
+
+
+serviceVersions : { base : Maybe Service, yours : Maybe Service, theirs : Maybe Service }
+serviceVersions =
+    { base = Just Delivery, yours = Just Pickup, theirs = Just Delivery }
+
+
+{-| The typed fields, built in the language of the page; `Apply` reads them back
+with the same display functions and versions.
+-}
+typedFields : Locale -> List (Conflict.Field String)
+typedFields locale =
+    [ Conflict.fieldWith serviceName "service" "Service" serviceVersions
+    , Conflict.fieldWith (Money.toString locale) "price" "Price" priceVersions
+    ]
+
+
+priceVersions : { base : Maybe Money, yours : Maybe Money, theirs : Maybe Money }
+priceVersions =
+    { base = Money.fromMinor Money.nok 1245000, yours = Money.fromMinor Money.nok 1195000, theirs = Money.fromMinor Money.nok 1295000 }
 
 
 init : ( Model, Cmd Msg )
@@ -130,6 +170,7 @@ init =
       , conflict = Conflict.init "order-conflict"
       , fields = initialFields
       , applied = Nothing
+      , appliedTyped = Nothing
       , state = Ready
       , nextId = 1
       , request = 0
@@ -158,7 +199,7 @@ update msg model =
                 ( conflict, cmd ) =
                     Conflict.update inner model.conflict
             in
-            ( { model | conflict = conflict, applied = Nothing }, Cmd.map ConflictMsg cmd )
+            ( { model | conflict = conflict, applied = Nothing, appliedTyped = Nothing }, Cmd.map ConflictMsg cmd )
 
         SelectCards ids ->
             ( { model | selectedCards = ids }, Cmd.none )
@@ -245,8 +286,19 @@ update msg model =
         HistoryQuery text ->
             ( { model | historyQuery = text }, Cmd.none )
 
-        Apply merged ->
-            ( { model | applied = Just merged }, Cmd.none )
+        Apply locale merged ->
+            ( { model
+                | applied = Just merged
+
+                -- the typed values themselves, taken from the versions, never parsed from text
+                , appliedTyped =
+                    Just
+                        { service = Conflict.resolvedValue Ids.string serviceName "service" serviceVersions model.conflict
+                        , price = Conflict.resolvedValue Ids.string (Money.toString locale) "price" priceVersions model.conflict
+                        }
+              }
+            , Cmd.none
+            )
 
         ChangeState state ->
             ( { model | state = state, request = model.request + 1 }, Cmd.none )
@@ -363,14 +415,34 @@ view playground locale model =
             )
         , panel "Concurrent edits: review before applying"
             (Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 3) ]))
-                [ Text.paragraph "Two people edited the same order. A customer reference added on only one side is kept automatically; warehouse and dispatch note need your decision."
+                [ Text.paragraph "Two people edited the same order. A customer reference added on only one side is kept automatically and the service changed only on your side; warehouse, dispatch note and price need your decision. Service and price are typed fields built with fieldWith: a choice and an amount of money, compared as values and read back with resolvedValue."
                 , Conflict.view ConflictMsg
-                    (Options.klarConflictResolver playground (List.concat [ Config.keep playground "ConflictResolver" "onApply" (Conflict.onApply Apply), Config.keep playground "ConflictResolver" "settings" (Conflict.settings (Settings.withLocale locale model.settings)), Config.keep playground "ConflictResolver" "onRetry" (Conflict.onRetry (Retry "order-conflict")) ]))
-                    { label = "Order field conflicts", ids = Ids.string, fields = remote model model.fields }
+                    (Options.klarConflictResolver playground (List.concat [ Config.keep playground "ConflictResolver" "onApply" (Conflict.onApply (Apply locale)), Config.keep playground "ConflictResolver" "settings" (Conflict.settings (Settings.withLocale locale model.settings)), Config.keep playground "ConflictResolver" "onRetry" (Conflict.onRetry (Retry "order-conflict")) ]))
+                    { label = "Order field conflicts", ids = Ids.string, fields = remote model (model.fields ++ typedFields locale) }
                     model.conflict
                 , case model.applied of
                     Just merged ->
                         Options.alertView playground (Options.klarAlert playground (List.concat [ Config.keep playground "Alert" "tone" (Alert.tone Success), Config.keep playground "Alert" "polite" Alert.polite ])) ("Resolved values: " ++ String.join " · " (List.map (\( label, value ) -> label ++ " = " ++ Maybe.withDefault "(absent)" value) merged))
+
+                    Nothing ->
+                        Html.text ""
+                , case model.appliedTyped of
+                    Just typed ->
+                        Text.secondary
+                            ("Typed values: service = "
+                                ++ (case typed.service of
+                                        Just (Just Delivery) ->
+                                            "Delivery"
+
+                                        Just (Just Pickup) ->
+                                            "Pickup"
+
+                                        _ ->
+                                            "(absent)"
+                                   )
+                                ++ ", price = "
+                                ++ (typed.price |> Maybe.andThen identity |> Maybe.map (\amount -> String.fromInt (Money.toMinor amount) ++ " minor units") |> Maybe.withDefault "(absent)")
+                            )
 
                     Nothing ->
                         Html.text ""
