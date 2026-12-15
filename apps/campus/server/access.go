@@ -3,7 +3,6 @@ package main
 import (
 	"database/sql"
 	"sort"
-	"time"
 )
 
 const (
@@ -59,7 +58,10 @@ type User struct {
 	GuardianID int64
 }
 
-func (u *User) can(permission string) bool {
+// AuditName is the name the audit trail shows.
+func (u *User) AuditName() string { return u.Name }
+
+func (u *User) Can(permission string) bool {
 	for _, r := range permissions[permission] {
 		if r == u.Role {
 			return true
@@ -80,23 +82,6 @@ func permissionsOf(role string) []string {
 	}
 	sort.Strings(out)
 	return out
-}
-
-func loadUserBySession(db DB, tokenHash string, now time.Time) (*User, error) {
-	var u User
-	var expires string
-	var staff, guardian sql.NullInt64
-	err := db.QueryRow(`SELECT u.id,u.name,u.email,u.role,u.staff_id,u.guardian_id,s.expires_at
-		FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND u.active=1`, tokenHash).
-		Scan(&u.ID, &u.Name, &u.Email, &u.Role, &staff, &guardian, &expires)
-	if err != nil {
-		return nil, err
-	}
-	if expires <= formatMoment(now) {
-		return nil, sql.ErrNoRows
-	}
-	u.StaffID, u.GuardianID = staff.Int64, guardian.Int64
-	return &u, nil
 }
 
 // currentTermID is the term that contains today, else the latest term that has started.
@@ -121,31 +106,31 @@ func enrolmentTermID(db DB, today string) int64 {
 
 // teachesSection: a row in section_teachers.
 func (c *Ctx) teachesSection(sectionID int64) bool {
-	if c.user.StaffID == 0 {
+	if c.User.StaffID == 0 {
 		return false
 	}
 	var n int
-	_ = c.db.QueryRow(`SELECT count(*) FROM section_teachers WHERE section_id=? AND staff_id=?`, sectionID, c.user.StaffID).Scan(&n)
+	_ = c.DB.QueryRow(`SELECT count(*) FROM section_teachers WHERE section_id=? AND staff_id=?`, sectionID, c.User.StaffID).Scan(&n)
 	return n > 0
 }
 
 // homeroomOf: the student's group has the user as homeroom teacher.
 func (c *Ctx) homeroomOf(studentID int64) bool {
-	if c.user.StaffID == 0 {
+	if c.User.StaffID == 0 {
 		return false
 	}
 	var n int
-	_ = c.db.QueryRow(`SELECT count(*) FROM students s JOIN groups g ON g.id=s.group_id WHERE s.id=? AND g.homeroom_teacher_id=?`, studentID, c.user.StaffID).Scan(&n)
+	_ = c.DB.QueryRow(`SELECT count(*) FROM students s JOIN groups g ON g.id=s.group_id WHERE s.id=? AND g.homeroom_teacher_id=?`, studentID, c.User.StaffID).Scan(&n)
 	return n > 0
 }
 
 // guardianOf: a student_guardians row with portal access.
 func (c *Ctx) guardianOf(studentID int64) bool {
-	if c.user.GuardianID == 0 {
+	if c.User.GuardianID == 0 {
 		return false
 	}
 	var n int
-	_ = c.db.QueryRow(`SELECT count(*) FROM student_guardians WHERE student_id=? AND guardian_id=? AND portal_access=1`, studentID, c.user.GuardianID).Scan(&n)
+	_ = c.DB.QueryRow(`SELECT count(*) FROM student_guardians WHERE student_id=? AND guardian_id=? AND portal_access=1`, studentID, c.User.GuardianID).Scan(&n)
 	return n > 0
 }
 
@@ -154,13 +139,13 @@ func (c *Ctx) guardianOf(studentID int64) bool {
 // Enrolment rows arrive with S6; until then a group is the unit.
 func (c *Ctx) fullGroups() map[int64]bool {
 	set := map[int64]bool{}
-	if c.user.StaffID == 0 {
+	if c.User.StaffID == 0 {
 		return set
 	}
-	term := currentTermID(c.db, schoolDate(c.now()))
-	rows, err := c.db.Query(`SELECT s.group_id FROM sections s JOIN section_teachers t ON t.section_id=s.id
+	term := currentTermID(c.DB, schoolDate(c.Now()))
+	rows, err := c.DB.Query(`SELECT s.group_id FROM sections s JOIN section_teachers t ON t.section_id=s.id
 		WHERE t.staff_id=? AND s.term_id=? AND s.group_id IS NOT NULL
-		UNION SELECT id FROM groups WHERE homeroom_teacher_id=?`, c.user.StaffID, term, c.user.StaffID)
+		UNION SELECT id FROM groups WHERE homeroom_teacher_id=?`, c.User.StaffID, term, c.User.StaffID)
 	if err != nil {
 		return set
 	}
@@ -176,7 +161,7 @@ func (c *Ctx) fullGroups() map[int64]bool {
 
 // studentFull says whether this user sees the student in full (limited otherwise).
 func (c *Ctx) studentFull(groupID sql.NullInt64, groups map[int64]bool) bool {
-	switch c.user.Role {
+	switch c.User.Role {
 	case roleAdministrator, roleRegistrar:
 		return true
 	case roleTeacher:

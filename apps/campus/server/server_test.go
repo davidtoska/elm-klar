@@ -111,10 +111,10 @@ func TestSignInAndSession(t *testing.T) {
 	if len(m["permissions"].([]any)) < 30 || m["currentTermId"] == nil || m["enrolmentTermId"] == nil {
 		t.Fatalf("session %v", m)
 	}
-	if a.one(`SELECT count(*) FROM sessions WHERE token_hash=?`, hashToken(c.Value)) != 1 {
+	if a.one(`SELECT count(*) FROM klar_sessions WHERE token_hash=?`, hashToken(c.Value)) != 1 {
 		t.Fatal("the table keeps the hash of the token")
 	}
-	if a.one(`SELECT count(*) FROM sessions WHERE token_hash=?`, c.Value) != 0 {
+	if a.one(`SELECT count(*) FROM klar_sessions WHERE token_hash=?`, c.Value) != 0 {
 		t.Fatal("the token itself must not be stored")
 	}
 }
@@ -182,7 +182,7 @@ func TestSessionExpires(t *testing.T) {
 		t.Fatalf("expired session: %d", r.status)
 	}
 	a.admin() // signing in deletes expired rows
-	if n := a.one(`SELECT count(*) FROM sessions WHERE expires_at < ?`, formatMoment(a.srv.now())); n != 0 {
+	if n := a.one(`SELECT count(*) FROM klar_sessions WHERE expires_at < ?`, formatMoment(a.srv.now())); n != 0 {
 		t.Fatalf("%d expired sessions remain", n)
 	}
 }
@@ -212,7 +212,7 @@ func TestDemoUsersAndSwitch(t *testing.T) {
 	if a.get("/api/session", sw.cookies[0].Value).json()["role"] != roleGuardian {
 		t.Fatal("the new cookie is the guardian's")
 	}
-	if a.one(`SELECT count(*) FROM audit_log WHERE action='auth.switch'`) != 1 {
+	if a.one(`SELECT count(*) FROM klar_audit WHERE action='auth.switch'`) != 1 {
 		t.Fatal("auth.switch is audited")
 	}
 	if r := a.do("POST", "/api/demo-session", map[string]string{"email": demoEmail("Kari Haugen")}, opts{key: "-"}); r.status != 401 {
@@ -242,7 +242,7 @@ func TestIdempotencyReplayReuseAndMissing(t *testing.T) {
 	if r1.status != 200 || r2.status != 200 || string(r1.body) != string(r2.body) || r2.header.Get("Idempotent-Replay") != "true" || r1.header.Get("Idempotent-Replay") != "" {
 		t.Fatalf("replay: %d %d %s", r1.status, r2.status, r2.header)
 	}
-	if n := a.one(`SELECT count(*) FROM audit_log WHERE action='preferences.update'`); n != 1 {
+	if n := a.one(`SELECT count(*) FROM klar_audit WHERE action='preferences.update'`); n != 1 {
 		t.Fatalf("a replay writes nothing: %d audit rows", n)
 	}
 	other := map[string]string{"locale": "en", "mode": "dark", "density": "compact"}
@@ -260,12 +260,12 @@ func TestIdempotencyReplayReuseAndMissing(t *testing.T) {
 func TestFailedWriteStoresNothingAndKeyCanBeReused(t *testing.T) {
 	a := newApp(t, true)
 	c := a.admin()
-	before := a.count("idempotency")
+	before := a.count("klar_idempotency")
 	r := a.do("PUT", "/api/preferences", map[string]string{"locale": "xx", "mode": "dark", "density": "compact"}, opts{cookie: c, key: "retry"})
 	if r.status != 422 || r.json()["fields"].(map[string]any)["locale"] == nil {
 		t.Fatalf("%d %s", r.status, r.body)
 	}
-	if a.count("idempotency") != before {
+	if a.count("klar_idempotency") != before {
 		t.Fatal("a failed request must store nothing")
 	}
 	if r = a.do("PUT", "/api/preferences", map[string]string{"locale": "nb", "mode": "dark", "density": "compact"}, opts{cookie: c, key: "retry"}); r.status != 200 {
@@ -319,7 +319,7 @@ func TestPreferencesRoundTrip(t *testing.T) {
 func TestEveryRouteNeedsItsPermission(t *testing.T) {
 	a := newApp(t, true)
 	cookies := map[string]string{roleAdministrator: a.admin(), roleRegistrar: a.registrar(), roleTeacher: a.ingrid(), roleGuardian: a.kari()}
-	for _, r := range a.srv.routes {
+	for _, r := range a.routes() {
 		path := strings.NewReplacer("{id}", "1", "{tile}", "students").Replace(r.pattern)
 		if r.permission == permPublic {
 			continue
@@ -331,14 +331,14 @@ func TestEveryRouteNeedsItsPermission(t *testing.T) {
 			continue
 		}
 		for role, cookie := range cookies {
-			if (&User{Role: role}).can(r.permission) {
+			if (&User{Role: role}).Can(r.permission) {
 				continue
 			}
-			before := a.count("audit_log")
+			before := a.count("klar_audit")
 			if got := a.do(r.method, path, `{}`, opts{cookie: cookie}); got.status != 403 || got.json()["code"] != "forbidden" {
 				t.Errorf("%s %s as %s: %d", r.method, r.pattern, role, got.status)
 			}
-			if a.count("audit_log") != before {
+			if a.count("klar_audit") != before {
 				t.Errorf("%s %s as %s wrote an audit row", r.method, r.pattern, role)
 			}
 		}
@@ -348,7 +348,7 @@ func TestEveryRouteNeedsItsPermission(t *testing.T) {
 func TestQueryRoutesWriteNothing(t *testing.T) {
 	a := newApp(t, true)
 	c := a.admin()
-	for _, r := range a.srv.routes {
+	for _, r := range a.routes() {
 		if r.kind != "query" {
 			continue
 		}
@@ -369,10 +369,10 @@ func TestQueryRoutesWriteNothing(t *testing.T) {
 
 func TestRouteTableKindsAreKnown(t *testing.T) {
 	a := newApp(t, true)
-	if len(a.srv.routes) < 15 {
-		t.Fatalf("only %d routes", len(a.srv.routes))
+	if len(a.routes()) < 15 {
+		t.Fatalf("only %d routes", len(a.routes()))
 	}
-	for _, r := range a.srv.routes {
+	for _, r := range a.routes() {
 		if r.permission == "" {
 			t.Errorf("%s %s has no permission", r.method, r.pattern)
 		}
@@ -403,7 +403,7 @@ func TestAuditRowsForSessionEvents(t *testing.T) {
 	c := a.admin()
 	a.do("DELETE", "/api/session", nil, opts{cookie: c})
 	for _, action := range []string{"auth.failed", "auth.login", "auth.logout"} {
-		if a.one(`SELECT count(*) FROM audit_log WHERE action=? AND at>=?`, action, formatMoment(testNow)) < 1 {
+		if a.one(`SELECT count(*) FROM klar_audit WHERE action=? AND at>=?`, action, formatMoment(testNow)) < 1 {
 			t.Errorf("no audit row %s", action)
 		}
 	}

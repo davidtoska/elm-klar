@@ -36,7 +36,7 @@ func TestStudentCreate(t *testing.T) {
 	if a.count("students") != students+1 || a.count("guardians") != guardians+1 {
 		t.Fatal("rows")
 	}
-	if a.one(`SELECT count(*) FROM audit_log WHERE action='student.create' AND entity_id=?`, int64(m["id"].(float64))) != 1 {
+	if a.one(`SELECT count(*) FROM klar_audit WHERE action='student.create' AND entity_id=?`, int64(m["id"].(float64))) != 1 {
 		t.Fatal("audit")
 	}
 	again := a.do("POST", "/api/students", newStudentBody(a), opts{cookie: c, key: "create-1"})
@@ -103,7 +103,7 @@ func TestStudentConflictReturnsCurrent(t *testing.T) {
 	if first.status != 200 || first.json()["version"].(float64) != rec["version"].(float64)+1 || first.json()["city"] != "Voss" {
 		t.Fatalf("%d %s", first.status, first.body)
 	}
-	if a.one(`SELECT count(*) FROM audit_log WHERE action='student.update' AND entity_id=? AND detail LIKE '%Voss%'`, id) != 1 {
+	if a.one(`SELECT count(*) FROM klar_audit WHERE action='student.update' AND entity_id=? AND detail LIKE '%Voss%'`, id) != 1 {
 		t.Fatal("audit diff")
 	}
 	body["city"] = "Odda"
@@ -219,7 +219,7 @@ func TestCoursesAndSections(t *testing.T) {
 func TestEveryReadRouteAnswers(t *testing.T) {
 	a := newApp(t, true)
 	c := a.admin()
-	for _, r := range a.srv.routes {
+	for _, r := range a.routes() {
 		if r.method != "GET" {
 			continue
 		}

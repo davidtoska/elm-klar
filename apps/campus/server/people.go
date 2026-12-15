@@ -1,6 +1,8 @@
 package main
 
 import (
+	klar "github.com/davidtoska/elm-klar/klar-go"
+
 	"database/sql"
 	"errors"
 	"strconv"
@@ -31,48 +33,48 @@ const primaryGuardianSQL = `COALESCE((SELECT gu.first_name||' '||gu.last_name FR
 
 // studentsSpec is the filter set of the students list; the list, the export and the bulk
 // actions all read their matching rows through it, so they cannot disagree.
-func (c *Ctx) studentsSpec() (*listSpec, error) {
-	l := &listSpec{
-		columns: `s.id,s.number,s.first_name,s.last_name,s.year_level,s.group_id,COALESCE(g.name,''),s.status,s.version,s.email,s.phone,` + primaryGuardianSQL + `,s.notes`,
-		from:    `students s LEFT JOIN groups g ON g.id=s.group_id`,
-		sorts: map[string]string{"name": "s.sort_name", "number": "s.number", "yearLevel": "s.year_level",
+func (c *Ctx) studentsSpec() (*klar.List, error) {
+	l := &klar.List{
+		Columns: `s.id,s.number,s.first_name,s.last_name,s.year_level,s.group_id,COALESCE(g.name,''),s.status,s.version,s.email,s.phone,` + primaryGuardianSQL + `,s.notes`,
+		From:    `students s LEFT JOIN groups g ON g.id=s.group_id`,
+		Sorts: map[string]string{"name": "s.sort_name", "number": "s.number", "yearLevel": "s.year_level",
 			"group": "COALESCE(g.name,'')", "status": "s.status"},
-		defaultSort: "name", defaultDir: "ASC", pk: "s.id",
+		Sort: "name", Key: "s.id",
 	}
-	years, err := c.intsParam("yearLevel")
+	years, err := c.Ints("yearLevel")
 	if err != nil {
 		return nil, err
 	}
 	if len(years) > 0 {
-		l.inInts("s.year_level", years)
+		klar.In(l, "s.year_level", years)
 	}
-	groups, err := c.intsParam("group")
+	groups, err := c.Ints("group")
 	if err != nil {
 		return nil, err
 	}
 	if len(groups) > 0 {
-		l.inInts("s.group_id", groups)
+		klar.In(l, "s.group_id", groups)
 	}
-	statuses, err := c.oneOf("status", studentStatuses...)
+	statuses, err := c.Values("status", studentStatuses...)
 	if err != nil {
 		return nil, err
 	}
-	l.in("s.status", statuses)
-	from, err := c.dateParam("from")
+	klar.In(l, "s.status", statuses)
+	from, err := c.Date("from")
 	if err != nil {
 		return nil, err
 	}
-	to, err := c.dateParam("to")
+	to, err := c.Date("to")
 	if err != nil {
 		return nil, err
 	}
 	if from != "" {
-		l.and("s.enrolled_on >= ?", from)
+		l.Where("s.enrolled_on >= ?", from)
 	}
 	if to != "" {
-		l.and("s.enrolled_on <= ?", to)
+		l.Where("s.enrolled_on <= ?", to)
 	}
-	l.like(c.q("q"), "s.sort_name", "s.number")
+	l.Search(c.Param("q"), "s.sort_name", "s.number")
 	return l, nil
 }
 
@@ -105,7 +107,7 @@ func (s *Server) studentsList(c *Ctx) (any, error) {
 		return nil, err
 	}
 	scan := c.scanStudentRow(c.fullGroups())
-	return c.paged(l, func(rows *sql.Rows) (any, error) { return scan(rows) })
+	return c.Page(l, func(rows *sql.Rows) (any, error) { return scan(rows) })
 }
 
 type guardianRef struct {
@@ -132,7 +134,7 @@ type auditRow struct {
 
 // trailOf is the record's audit trail, at most 100 rows, newest first.
 func trailOf(db DB, entity string, id int64) ([]auditRow, error) {
-	rows, err := db.Query(`SELECT id,at,user_name,action,summary,detail FROM audit_log WHERE entity=? AND entity_id=? ORDER BY at DESC, id DESC LIMIT 100`, entity, id)
+	rows, err := db.Query(`SELECT id,at,user_name,action,summary,detail FROM klar_audit WHERE entity=? AND entity_id=? ORDER BY at DESC, id DESC LIMIT 100`, entity, id)
 	if err != nil {
 		return nil, err
 	}
@@ -151,7 +153,7 @@ func trailOf(db DB, entity string, id int64) ([]auditRow, error) {
 }
 
 func (s *Server) studentGet(c *Ctx) (any, error) {
-	id, err := c.pathID("id")
+	id, err := c.PathID("id")
 	if err != nil {
 		return nil, err
 	}
@@ -159,13 +161,13 @@ func (s *Server) studentGet(c *Ctx) (any, error) {
 	var group sql.NullInt64
 	var dob, enrolledOn, address, postal, city, notes, medical, currency, email, phone string
 	var leftOn sql.NullString
-	err = c.db.QueryRow(`SELECT s.id,s.number,s.first_name,s.last_name,s.year_level,s.group_id,COALESCE(g.name,''),s.status,s.version,
+	err = c.DB.QueryRow(`SELECT s.id,s.number,s.first_name,s.last_name,s.year_level,s.group_id,COALESCE(g.name,''),s.status,s.version,
 		s.date_of_birth,s.enrolled_on,s.left_on,s.email,s.phone,s.address,s.postal_code,s.city,s.notes,s.medical_note,s.billing_currency
 		FROM students s LEFT JOIN groups g ON g.id=s.group_id WHERE s.id=?`, id).
 		Scan(&r.ID, &r.Number, &r.FirstName, &r.LastName, &r.YearLevel, &group, &r.Group, &r.Status, &r.Version,
 			&dob, &enrolledOn, &leftOn, &email, &phone, &address, &postal, &city, &notes, &medical, &currency)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, c.notFound()
+		return nil, c.NotFound()
 	}
 	if err != nil {
 		return nil, err
@@ -184,12 +186,12 @@ func (s *Server) studentGet(c *Ctx) (any, error) {
 		"email": email, "phone": phone, "dateOfBirth": dob, "enrolledOn": enrolledOn, "leftOn": nullString(leftOn),
 		"address": address, "postalCode": postal, "city": city, "notes": notes, "billingCurrency": currency,
 	}
-	if c.user.can("student.medical") {
+	if c.User.Can("student.medical") {
 		out["medicalNote"] = medical
 	}
 	guardians := []guardianRef{}
-	if c.user.can("guardian.read") {
-		rows, err := c.db.Query(`SELECT g.id,g.first_name,g.last_name,sg.relation,sg.is_primary,sg.is_billing,sg.receives_messages,sg.portal_access,g.email,g.phone
+	if c.User.Can("guardian.read") {
+		rows, err := c.DB.Query(`SELECT g.id,g.first_name,g.last_name,sg.relation,sg.is_primary,sg.is_billing,sg.receives_messages,sg.portal_access,g.email,g.phone
 			FROM student_guardians sg JOIN guardians g ON g.id=sg.guardian_id WHERE sg.student_id=? ORDER BY sg.is_primary DESC, g.sort_name, g.id`, id)
 		if err != nil {
 			return nil, err
@@ -207,7 +209,7 @@ func (s *Server) studentGet(c *Ctx) (any, error) {
 		}
 	}
 	out["guardians"] = guardians
-	trail, err := trailOf(c.db, "student", id)
+	trail, err := trailOf(c.DB, "student", id)
 	if err != nil {
 		return nil, err
 	}
@@ -224,28 +226,28 @@ func nullString(v sql.NullString) any {
 
 // dashboardTile answers one number per tile so each tile fails alone.
 func (s *Server) dashboardTile(c *Ctx) (any, error) {
-	tile := c.r.PathValue("tile")
-	today := schoolDate(c.now())
+	tile := c.R.PathValue("tile")
+	today := schoolDate(c.Now())
 	var n int
 	var err error
 	switch tile {
 	case "students":
-		if err = c.require("student.read"); err != nil {
+		if err = c.Require("student.read"); err != nil {
 			return nil, err
 		}
-		err = c.db.QueryRow(`SELECT count(*) FROM students WHERE status='active'`).Scan(&n)
+		err = c.DB.QueryRow(`SELECT count(*) FROM students WHERE status='active'`).Scan(&n)
 	case "sections":
-		if err = c.require("section.read"); err != nil {
+		if err = c.Require("section.read"); err != nil {
 			return nil, err
 		}
-		err = c.db.QueryRow(`SELECT count(*) FROM sections WHERE term_id=? AND status<>'cancelled'`, currentTermID(c.db, today)).Scan(&n)
+		err = c.DB.QueryRow(`SELECT count(*) FROM sections WHERE term_id=? AND status<>'cancelled'`, currentTermID(c.DB, today)).Scan(&n)
 	case "sectionsFull":
-		if err = c.require("section.read"); err != nil {
+		if err = c.Require("section.read"); err != nil {
 			return nil, err
 		}
-		err = c.db.QueryRow(`SELECT count(*) FROM sections WHERE term_id=? AND status<>'cancelled' AND enrolled_count>=capacity`, currentTermID(c.db, today)).Scan(&n)
+		err = c.DB.QueryRow(`SELECT count(*) FROM sections WHERE term_id=? AND status<>'cancelled' AND enrolled_count>=capacity`, currentTermID(c.DB, today)).Scan(&n)
 	default:
-		return nil, c.notFound()
+		return nil, c.NotFound()
 	}
 	if err != nil {
 		return nil, err
@@ -256,14 +258,14 @@ func (s *Server) dashboardTile(c *Ctx) (any, error) {
 // changes is the cheap poll of COMMON 1.17: the latest audit id and the entities after `since`.
 func (s *Server) changes(c *Ctx) (any, error) {
 	since := int64(0)
-	if v := c.q("since"); v != "" {
+	if v := c.Param("since"); v != "" {
 		n, err := strconv.ParseInt(v, 10, 64)
 		if err != nil || n < 0 {
-			return nil, c.invalidParam("since", "Must be a whole number.", "Må være et heltall.")
+			return nil, c.Invalid("since", "Must be a whole number.", "Må være et heltall.")
 		}
 		since = n
 	}
-	rows, err := c.db.Query(`SELECT DISTINCT entity FROM audit_log WHERE id>? AND entity<>'' ORDER BY entity`, since)
+	rows, err := c.DB.Query(`SELECT DISTINCT entity FROM klar_audit WHERE id>? AND entity<>'' ORDER BY entity`, since)
 	if err != nil {
 		return nil, err
 	}
@@ -276,5 +278,5 @@ func (s *Server) changes(c *Ctx) (any, error) {
 		}
 		entities = append(entities, e)
 	}
-	return map[string]any{"latest": lastAuditID(c.db), "entities": entities}, rows.Err()
+	return map[string]any{"latest": lastAuditID(c.DB), "entities": entities}, rows.Err()
 }

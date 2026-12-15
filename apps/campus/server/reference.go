@@ -30,25 +30,25 @@ func rowsToList(db DB, query string, keys []string, args ...any) ([]map[string]a
 }
 
 func (s *Server) termsList(c *Ctx) (any, error) {
-	return rowsToList(c.db, `SELECT id,name,starts_on,ends_on,status,version,academic_year_id FROM terms ORDER BY starts_on`,
+	return rowsToList(c.DB, `SELECT id,name,starts_on,ends_on,status,version,academic_year_id FROM terms ORDER BY starts_on`,
 		[]string{"id", "name", "startsOn", "endsOn", "status", "version", "academicYearId"})
 }
 
 func (s *Server) groupsList(c *Ctx) (any, error) {
-	return rowsToList(c.db, `SELECT id,name,year_level,homeroom_teacher_id,room_id,version FROM groups ORDER BY year_level,name`,
+	return rowsToList(c.DB, `SELECT id,name,year_level,homeroom_teacher_id,room_id,version FROM groups ORDER BY year_level,name`,
 		[]string{"id", "name", "yearLevel", "homeroomTeacherId", "roomId", "version"})
 }
 
 func (s *Server) departmentsList(c *Ctx) (any, error) {
-	return rowsToList(c.db, `SELECT id,name FROM departments ORDER BY name`, []string{"id", "name"})
+	return rowsToList(c.DB, `SELECT id,name FROM departments ORDER BY name`, []string{"id", "name"})
 }
 
 func (s *Server) periodsList(c *Ctx) (any, error) {
-	return rowsToList(c.db, `SELECT id,number,starts_min,ends_min FROM periods ORDER BY number`,
+	return rowsToList(c.DB, `SELECT id,number,starts_min,ends_min FROM periods ORDER BY number`,
 		[]string{"id", "number", "startsMin", "endsMin"})
 }
 
 func (s *Server) roomsList(c *Ctx) (any, error) {
-	return rowsToList(c.db, `SELECT id,code,building,floor,capacity,type,active,version FROM rooms ORDER BY building,code`,
+	return rowsToList(c.DB, `SELECT id,code,building,floor,capacity,type,active,version FROM rooms ORDER BY building,code`,
 		[]string{"id", "code", "building", "floor", "capacity", "type", "active", "version"})
 }

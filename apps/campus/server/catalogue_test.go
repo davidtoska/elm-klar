@@ -85,7 +85,7 @@ func TestCourseCycleRefused(t *testing.T) {
 	if r = a.do("PUT", fmt.Sprintf("/api/courses/%d", x), body, opts{cookie: c}); r.status != 409 || r.json()["current"] == nil {
 		t.Fatalf("stale: %d %s", r.status, r.body)
 	}
-	if n := a.one(`SELECT count(*) FROM audit_log WHERE action='course.update'`); n != 1 {
+	if n := a.one(`SELECT count(*) FROM klar_audit WHERE action='course.update'`); n != 1 {
 		t.Fatalf("audit rows: %d", n)
 	}
 }

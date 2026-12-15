@@ -21,17 +21,17 @@ type sectionIn struct {
 // sectionUpdate is PUT /api/sections/{id}: capacity (never under the enrolled count; a raise
 // promotes from the waiting list) and status.
 func (s *Server) sectionUpdate(c *Ctx) (any, error) {
-	id, err := c.pathID("id")
+	id, err := c.PathID("id")
 	if err != nil {
 		return nil, err
 	}
 	var in sectionIn
-	if err = c.decode(&in); err != nil {
+	if err = c.Decode(&in); err != nil {
 		return nil, err
 	}
-	f, err := loadSection(c.db, id)
+	f, err := loadSection(c.DB, id)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, c.notFound()
+		return nil, c.NotFound()
 	}
 	if err != nil {
 		return nil, err
@@ -39,23 +39,23 @@ func (s *Server) sectionUpdate(c *Ctx) (any, error) {
 	if f.termStatus == "closed" {
 		return nil, termClosed(c)
 	}
-	v := c.validator()
+	v := c.Fields()
 	if in.Version < 1 {
-		v.add("version", c.say("Send the version you read.", "Send versjonen du leste."))
+		v.Add("version", "Send the version you read.", "Send versjonen du leste.")
 	}
 	if in.Capacity < 1 || in.Capacity > 1000 {
-		v.add("capacity", c.say("Between 1 and 1000.", "Mellom 1 og 1000."))
+		v.Add("capacity", "Between 1 and 1000.", "Mellom 1 og 1000.")
 	} else if in.Capacity < f.enrolled {
-		v.add("capacity", c.say(fmt.Sprintf("%d students are enrolled: the capacity cannot be lower.", f.enrolled),
-			fmt.Sprintf("%d elever er påmeldt: kapasiteten kan ikke være lavere.", f.enrolled)))
+		v.Add("capacity", fmt.Sprintf("%d students are enrolled: the capacity cannot be lower.", f.enrolled),
+			fmt.Sprintf("%d elever er påmeldt: kapasiteten kan ikke være lavere.", f.enrolled))
 	}
 	if !oneOfStrings(in.Status, sectionStatuses) {
-		v.add("status", c.say("Choose a status.", "Velg en status."))
+		v.Add("status", "Choose a status.", "Velg en status.")
 	}
-	if err = v.err(); err != nil {
+	if err = v.Err(); err != nil {
 		return nil, err
 	}
-	res, err := c.db.Exec(`UPDATE sections SET capacity=?,status=?,version=version+1 WHERE id=? AND version=?`, in.Capacity, in.Status, id, in.Version)
+	res, err := c.DB.Exec(`UPDATE sections SET capacity=?,status=?,version=version+1 WHERE id=? AND version=?`, in.Capacity, in.Status, id, in.Version)
 	if err != nil {
 		return nil, err
 	}
@@ -76,7 +76,7 @@ func (s *Server) sectionUpdate(c *Ctx) (any, error) {
 	if in.Status != f.status {
 		changes = append(changes, change{Field: "status", From: f.status, To: in.Status})
 	}
-	if err = c.audit("section.update", "section", id, "Section changed: "+f.name, changes); err != nil {
+	if err = c.Audit("section.update", "section", id, "Section changed: "+f.name, changes); err != nil {
 		return nil, err
 	}
 	out, err := s.sectionGet(c)
@@ -94,20 +94,20 @@ func (s *Server) sectionUpdate(c *Ctx) (any, error) {
 // sectionRoster is GET /api/sections/{id}/roster: enrolled (with the medical marker by
 // permission), the waiting list in order, and the enrolment events for the History tab.
 func (s *Server) sectionRoster(c *Ctx) (any, error) {
-	id, err := c.pathID("id")
+	id, err := c.PathID("id")
 	if err != nil {
 		return nil, err
 	}
-	f, err := loadSection(c.db, id)
+	f, err := loadSection(c.DB, id)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, c.notFound()
+		return nil, c.NotFound()
 	}
 	if err != nil {
 		return nil, err
 	}
-	medical := c.user.can("student.medical")
+	medical := c.User.Can("student.medical")
 	list := func(status string) ([]map[string]any, error) {
-		rows, err := c.db.Query(`SELECT e.id,e.version,e.student_id,st.number,st.first_name,st.last_name,st.year_level,COALESCE(g.name,''),
+		rows, err := c.DB.Query(`SELECT e.id,e.version,e.student_id,st.number,st.first_name,st.last_name,st.year_level,COALESCE(g.name,''),
 			st.medical_note<>'',COALESCE(e.waitlist_position,0),e.enrolled_at,COALESCE(e.override_reason,''),COALESCE(e.final_mark,'')
 			FROM enrollments e JOIN students st ON st.id=e.student_id LEFT JOIN groups g ON g.id=st.group_id
 			WHERE e.section_id=? AND e.status IN (`+status+`) ORDER BY e.waitlist_position, st.sort_name, st.id`, id)
@@ -143,7 +143,7 @@ func (s *Server) sectionRoster(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	events, err := rowsToList(c.db, `SELECT ev.id,ev.at,ev.kind,ev.note,st.first_name||' '||st.last_name,COALESCE(u.name,'')
+	events, err := rowsToList(c.DB, `SELECT ev.id,ev.at,ev.kind,ev.note,st.first_name||' '||st.last_name,COALESCE(u.name,'')
 		FROM enrollment_events ev JOIN enrollments e ON e.id=ev.enrollment_id JOIN students st ON st.id=e.student_id
 		LEFT JOIN users u ON u.id=ev.actor_id WHERE e.section_id=? ORDER BY ev.at DESC, ev.id DESC LIMIT 200`,
 		[]string{"id", "at", "kind", "note", "student", "actor"}, id)
@@ -162,18 +162,18 @@ func (s *Server) sectionRoster(c *Ctx) (any, error) {
 // sectionEligible is GET /api/sections/{id}/eligible: the active students of the course's year
 // who are not in the section, each with the verdict of checkEnrolment as a hint.
 func (s *Server) sectionEligible(c *Ctx) (any, error) {
-	id, err := c.pathID("id")
+	id, err := c.PathID("id")
 	if err != nil {
 		return nil, err
 	}
-	f, err := loadSection(c.db, id)
+	f, err := loadSection(c.DB, id)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, c.notFound()
+		return nil, c.NotFound()
 	}
 	if err != nil {
 		return nil, err
 	}
-	rows, err := c.db.Query(`SELECT id FROM students WHERE year_level=? AND status='active'
+	rows, err := c.DB.Query(`SELECT id FROM students WHERE year_level=? AND status='active'
 		AND id NOT IN (SELECT student_id FROM enrollments WHERE section_id=? AND status IN ('enrolled','waitlisted','completed'))
 		ORDER BY sort_name, id LIMIT 200`, f.year, id)
 	if err != nil {
@@ -213,7 +213,7 @@ func (s *Server) rosterVerdicts(c *Ctx, f sectionFacts, in rosterIn) ([]verdict,
 	freed := int64(0)
 	for _, sid := range in.Remove {
 		var status string
-		if c.db.QueryRow(`SELECT status FROM enrollments WHERE section_id=? AND student_id=?`, f.id, sid).Scan(&status) == nil && status == "enrolled" {
+		if c.DB.QueryRow(`SELECT status FROM enrollments WHERE section_id=? AND student_id=?`, f.id, sid).Scan(&status) == nil && status == "enrolled" {
 			freed++
 		}
 	}
@@ -238,17 +238,17 @@ func (s *Server) rosterVerdicts(c *Ctx, f sectionFacts, in rosterIn) ([]verdict,
 
 // rosterCheck is POST /api/sections/{id}/roster/check: a verdict per added student, nothing saved.
 func (s *Server) rosterCheck(c *Ctx) (any, error) {
-	id, err := c.pathID("id")
+	id, err := c.PathID("id")
 	if err != nil {
 		return nil, err
 	}
 	var in rosterIn
-	if err = c.decode(&in); err != nil {
+	if err = c.Decode(&in); err != nil {
 		return nil, err
 	}
-	f, err := loadSection(c.db, id)
+	f, err := loadSection(c.DB, id)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, c.notFound()
+		return nil, c.NotFound()
 	}
 	if err != nil {
 		return nil, err
@@ -264,17 +264,17 @@ func (s *Server) rosterCheck(c *Ctx) (any, error) {
 // checked. A blocked student answers 422 on `add.<studentId>`; an override needs
 // enrolment.override and a reason, and only level and prerequisite can be overridden.
 func (s *Server) rosterApply(c *Ctx) (any, error) {
-	id, err := c.pathID("id")
+	id, err := c.PathID("id")
 	if err != nil {
 		return nil, err
 	}
 	var in rosterIn
-	if err = c.decode(&in); err != nil {
+	if err = c.Decode(&in); err != nil {
 		return nil, err
 	}
-	f, err := loadSection(c.db, id)
+	f, err := loadSection(c.DB, id)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, c.notFound()
+		return nil, c.NotFound()
 	}
 	if err != nil {
 		return nil, err
@@ -290,7 +290,7 @@ func (s *Server) rosterApply(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	v := c.validator()
+	v := c.Fields()
 	for _, vd := range verdicts {
 		if vd.Outcome != "blocked" {
 			continue
@@ -299,19 +299,22 @@ func (s *Server) rosterApply(c *Ctx) (any, error) {
 		reason := strings.TrimSpace(in.Overrides[fmt.Sprint(vd.StudentID)])
 		switch {
 		case !vd.Overridable:
-			v.add(key, strings.Join(vd.Messages, " "))
-		case !c.user.can("enrolment.override"):
-			v.add(key, strings.Join(vd.Messages, " ")+" "+c.say("Only an administrator can override this.", "Bare en administrator kan overstyre dette."))
+			msg := strings.Join(vd.Messages, " ") // already in the request's language
+			v.Add(key, msg, msg)
+		case !c.User.Can("enrolment.override"):
+			msg := strings.Join(vd.Messages, " ")
+			v.Add(key, msg+" Only an administrator can override this.", msg+" Bare en administrator kan overstyre dette.")
 		case reason == "":
-			v.add(key, strings.Join(vd.Messages, " ")+" "+c.say("Give a reason to override.", "Oppgi en grunn for å overstyre."))
+			msg := strings.Join(vd.Messages, " ")
+			v.Add(key, msg+" Give a reason to override.", msg+" Oppgi en grunn for å overstyre.")
 		}
 	}
-	if err = v.err(); err != nil {
+	if err = v.Err(); err != nil {
 		return nil, err
 	}
 	for _, sid := range in.Remove {
 		var eid, version int64
-		if c.db.QueryRow(`SELECT id,version FROM enrollments WHERE section_id=? AND student_id=? AND status IN ('enrolled','waitlisted')`, id, sid).Scan(&eid, &version) != nil {
+		if c.DB.QueryRow(`SELECT id,version FROM enrollments WHERE section_id=? AND student_id=? AND status IN ('enrolled','waitlisted')`, id, sid).Scan(&eid, &version) != nil {
 			continue
 		}
 		if _, err = s.dropOne(c, eid, f); err != nil {
@@ -319,7 +322,7 @@ func (s *Server) rosterApply(c *Ctx) (any, error) {
 		}
 	}
 	for _, vd := range verdicts {
-		cur, err := loadSection(c.db, id)
+		cur, err := loadSection(c.DB, id)
 		if err != nil {
 			return nil, err
 		}
@@ -335,10 +338,10 @@ func (s *Server) rosterApply(c *Ctx) (any, error) {
 			return nil, err
 		}
 	}
-	if _, err = c.db.Exec(`UPDATE sections SET version=version+1 WHERE id=?`, id); err != nil {
+	if _, err = c.DB.Exec(`UPDATE sections SET version=version+1 WHERE id=?`, id); err != nil {
 		return nil, err
 	}
-	if err = c.audit("section.roster", "section", id, fmt.Sprintf("Roster changed: %s (%d added, %d removed)", f.name, len(in.Add), len(in.Remove)), nil); err != nil {
+	if err = c.Audit("section.roster", "section", id, fmt.Sprintf("Roster changed: %s (%d added, %d removed)", f.name, len(in.Add), len(in.Remove)), nil); err != nil {
 		return nil, err
 	}
 	return s.sectionRoster(c)
@@ -352,17 +355,17 @@ type waitlistIn struct {
 // waitlistOrder is PUT /api/sections/{id}/waitlist: the new order of the waiting enrolment ids,
 // exactly the same set.
 func (s *Server) waitlistOrder(c *Ctx) (any, error) {
-	id, err := c.pathID("id")
+	id, err := c.PathID("id")
 	if err != nil {
 		return nil, err
 	}
 	var in waitlistIn
-	if err = c.decode(&in); err != nil {
+	if err = c.Decode(&in); err != nil {
 		return nil, err
 	}
-	f, err := loadSection(c.db, id)
+	f, err := loadSection(c.DB, id)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, c.notFound()
+		return nil, c.NotFound()
 	}
 	if err != nil {
 		return nil, err
@@ -375,11 +378,11 @@ func (s *Server) waitlistOrder(c *Ctx) (any, error) {
 		return nil, conflictOf(c, "section", current)
 	}
 	var n int
-	_ = c.db.QueryRow(`SELECT count(*) FROM enrollments WHERE section_id=? AND status='waitlisted'`, id).Scan(&n)
+	_ = c.DB.QueryRow(`SELECT count(*) FROM enrollments WHERE section_id=? AND status='waitlisted'`, id).Scan(&n)
 	seen := map[int64]bool{}
 	for _, eid := range in.Order {
 		var ok int
-		_ = c.db.QueryRow(`SELECT count(*) FROM enrollments WHERE id=? AND section_id=? AND status='waitlisted'`, eid, id).Scan(&ok)
+		_ = c.DB.QueryRow(`SELECT count(*) FROM enrollments WHERE id=? AND section_id=? AND status='waitlisted'`, eid, id).Scan(&ok)
 		if ok == 0 || seen[eid] {
 			n = -1
 			break
@@ -387,17 +390,17 @@ func (s *Server) waitlistOrder(c *Ctx) (any, error) {
 		seen[eid] = true
 	}
 	if n != len(in.Order) {
-		return nil, c.invalidParam("order", "Send every waiting student once.", "Send hver ventende elev én gang.")
+		return nil, c.Invalid("order", "Send every waiting student once.", "Send hver ventende elev én gang.")
 	}
 	for i, eid := range in.Order {
-		if _, err = c.db.Exec(`UPDATE enrollments SET waitlist_position=? WHERE id=?`, i+1, eid); err != nil {
+		if _, err = c.DB.Exec(`UPDATE enrollments SET waitlist_position=? WHERE id=?`, i+1, eid); err != nil {
 			return nil, err
 		}
 	}
-	if _, err = c.db.Exec(`UPDATE sections SET version=version+1 WHERE id=?`, id); err != nil {
+	if _, err = c.DB.Exec(`UPDATE sections SET version=version+1 WHERE id=?`, id); err != nil {
 		return nil, err
 	}
-	if err = c.audit("section.waitlist", "section", id, "Waiting list reordered: "+f.name, nil); err != nil {
+	if err = c.Audit("section.waitlist", "section", id, "Waiting list reordered: "+f.name, nil); err != nil {
 		return nil, err
 	}
 	return s.sectionRoster(c)
@@ -406,17 +409,17 @@ func (s *Server) waitlistOrder(c *Ctx) (any, error) {
 // dropOne drops one enrolment and promotes when it held a place.
 func (s *Server) dropOne(c *Ctx, eid int64, f sectionFacts) ([]promoted, error) {
 	var status string
-	if err := c.db.QueryRow(`SELECT status FROM enrollments WHERE id=?`, eid).Scan(&status); err != nil {
+	if err := c.DB.QueryRow(`SELECT status FROM enrollments WHERE id=?`, eid).Scan(&status); err != nil {
 		return nil, err
 	}
-	if _, err := c.db.Exec(`UPDATE enrollments SET status='dropped',waitlist_position=NULL,dropped_at=?,version=version+1 WHERE id=?`,
-		formatMoment(c.now()), eid); err != nil {
+	if _, err := c.DB.Exec(`UPDATE enrollments SET status='dropped',waitlist_position=NULL,dropped_at=?,version=version+1 WHERE id=?`,
+		formatMoment(c.Now()), eid); err != nil {
 		return nil, err
 	}
 	if err := c.event(eid, "dropped", ""); err != nil {
 		return nil, err
 	}
-	if err := recount(c.db, f.id); err != nil {
+	if err := recount(c.DB, f.id); err != nil {
 		return nil, err
 	}
 	if status != "enrolled" {
@@ -432,24 +435,24 @@ type dropIn struct {
 // enrolmentDrop is POST /api/enrolments/{id}/drop: version checked; drops also while grading;
 // 409 termClosed in a closed term.
 func (s *Server) enrolmentDrop(c *Ctx) (any, error) {
-	eid, err := c.pathID("id")
+	eid, err := c.PathID("id")
 	if err != nil {
 		return nil, err
 	}
 	var in dropIn
-	if err = c.decode(&in); err != nil {
+	if err = c.Decode(&in); err != nil {
 		return nil, err
 	}
 	var section, version int64
 	var status string
-	err = c.db.QueryRow(`SELECT section_id,version,status FROM enrollments WHERE id=?`, eid).Scan(&section, &version, &status)
+	err = c.DB.QueryRow(`SELECT section_id,version,status FROM enrollments WHERE id=?`, eid).Scan(&section, &version, &status)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, c.notFound()
+		return nil, c.NotFound()
 	}
 	if err != nil {
 		return nil, err
 	}
-	f, err := loadSection(c.db, section)
+	f, err := loadSection(c.DB, section)
 	if err != nil {
 		return nil, err
 	}
@@ -460,13 +463,13 @@ func (s *Server) enrolmentDrop(c *Ctx) (any, error) {
 		return nil, conflictOf(c, "enrolment", map[string]any{"id": eid, "version": version, "status": status})
 	}
 	if status != "enrolled" && status != "waitlisted" {
-		return nil, problem(409, "invalidTransition", c.say("Only an enrolled or waiting student can be dropped.", "Bare en påmeldt eller ventende elev kan meldes av."))
+		return nil, c.Fail(409, "invalidTransition", "Only an enrolled or waiting student can be dropped.", "Bare en påmeldt eller ventende elev kan meldes av.")
 	}
 	promotions, err := s.dropOne(c, eid, f)
 	if err != nil {
 		return nil, err
 	}
-	if err = c.audit("enrolment.drop", "section", section, "Dropped from "+f.name, nil); err != nil {
+	if err = c.Audit("enrolment.drop", "section", section, "Dropped from "+f.name, nil); err != nil {
 		return nil, err
 	}
 	return map[string]any{"id": eid, "status": "dropped", "promoted": promotions}, nil
@@ -474,15 +477,15 @@ func (s *Server) enrolmentDrop(c *Ctx) (any, error) {
 
 // studentEnrolments is GET /api/students/{id}/enrolments: current and past rows with the term.
 func (s *Server) studentEnrolments(c *Ctx) (any, error) {
-	id, err := c.pathID("id")
+	id, err := c.PathID("id")
 	if err != nil {
 		return nil, err
 	}
 	var exists int
-	if c.db.QueryRow(`SELECT count(*) FROM students WHERE id=?`, id).Scan(&exists); exists == 0 {
-		return nil, c.notFound()
+	if c.DB.QueryRow(`SELECT count(*) FROM students WHERE id=?`, id).Scan(&exists); exists == 0 {
+		return nil, c.NotFound()
 	}
-	items, err := rowsToList(c.db, `SELECT e.id,e.version,e.section_id,s.name,s.block,c.code,t.id,t.name,t.status,e.status,
+	items, err := rowsToList(c.DB, `SELECT e.id,e.version,e.section_id,s.name,s.block,c.code,t.id,t.name,t.status,e.status,
 		COALESCE(e.waitlist_position,0),COALESCE(e.final_mark,'')
 		FROM enrollments e JOIN sections s ON s.id=e.section_id JOIN courses c ON c.id=s.course_id JOIN terms t ON t.id=s.term_id
 		WHERE e.student_id=? ORDER BY t.starts_on DESC, s.block, s.name`,

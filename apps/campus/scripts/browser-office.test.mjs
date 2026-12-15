@@ -503,7 +503,7 @@ test('sections: on Term 2 Chemistry 11-1 is full with three waiting, Jonas Lie f
 
   await page.click('a', 'Chemistry 11-1');
   await page.wait(`location.pathname === "/sections/${chem.id}"`, 'the section');
-  await page.click('[role=tab]', `Waiting list${chem.waiting}`); // the tab's text ends in its count
+  await page.click('[role=tab]', `Waiting list, ${chem.waiting}`); // the tab's text ends in ", " (for screen readers) and its count
   await page.wait('!!document.querySelector("[aria-label=\\"Waiting list\\"] tbody tr")', 'the waiting list');
   const first = await page.evaluate('document.querySelector("[aria-label=\\"Waiting list\\"] tbody tr").innerText');
   assert.ok(first.includes('Jonas Lie'), first);
