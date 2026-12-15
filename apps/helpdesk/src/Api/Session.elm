@@ -1,4 +1,4 @@
-module Api.Session exposing (DemoUser, User, demoUsers, session, user, users)
+module Api.Session exposing (DemoUser, Member, User, demoUsers, session, user, users)
 
 {-| The people of the API: the signed-in user with permissions and preferences
 (`GET /api/session`), the staff list and the demo users.
@@ -20,7 +20,15 @@ type alias User =
     , permissions : List String
     , preferences : Maybe D.Value
     , zone : Time.Zone
+    , queues : List Member
     }
+
+
+{-| A queue the person is a member of (the session's `queues`): changing a ticket needs
+membership of its queue unless the role may assign anyone.
+-}
+type alias Member =
+    { id : Int, name : String }
 
 
 {-| A user of the demo (`GET /api/demo-users`), for the sign-in buttons and the switch.
@@ -34,7 +42,7 @@ type alias DemoUser =
 -}
 user : Decoder User
 user =
-    D.map4 (\id email name role -> { id = id, email = email, name = name, role = role, language = "en", theme = "system", demo = False, permissions = [], preferences = Nothing, zone = Time.utc })
+    D.map4 (\id email name role -> { id = id, email = email, name = name, role = role, language = "en", theme = "system", demo = False, permissions = [], preferences = Nothing, zone = Time.utc, queues = [] })
         (D.field "id" D.int)
         (D.field "email" D.string)
         (D.field "name" D.string)
@@ -57,12 +65,13 @@ preferences (the object `Settings.encodePreferences` writes, kept as it came and
 -}
 session : Decoder User
 session =
-    D.map5
-        (\u permissions preferences demo zone ->
-            { u | permissions = permissions, demo = demo, preferences = preferences, zone = zone }
+    D.map6
+        (\u permissions preferences demo zone queues ->
+            { u | permissions = permissions, demo = demo, preferences = preferences, zone = zone, queues = queues }
         )
         (D.field "user" user)
         (D.field "permissions" (D.list D.string))
         (D.field "preferences" (D.nullable D.value))
         (D.field "demo" D.bool)
         (D.field "zone" Zone.decoder)
+        (D.field "queues" (D.list (D.map2 Member (D.field "id" D.int) (D.field "name" D.string))))

@@ -21,7 +21,9 @@ import Time
 
 
 type alias Address =
-    { label : String
+    { id : Int
+    , kind : String
+    , label : String
     , street : String
     , postalCode : String
     , city : String
@@ -91,9 +93,12 @@ type alias Trail =
 type alias Detail =
     { id : Int
     , number : String
+    , customerId : Int
     , customer : String
     , city : String
+    , depotId : Int
     , depotName : String
+    , language : String
     , service : String
     , status : String
     , dueOn : String
@@ -151,9 +156,12 @@ decoder =
     D.succeed Detail
         |> with "id" D.int
         |> with "number" D.string
+        |> with "customerId" D.int
         |> with "customer" D.string
         |> with "city" D.string
+        |> with "depotId" D.int
         |> with "depotName" D.string
+        |> with "language" D.string
         |> with "service" D.string
         |> with "status" D.string
         |> with "dueOn" D.string
@@ -192,7 +200,9 @@ decoder =
 
 addressDecoder : Decoder Address
 addressDecoder =
-    D.map5 Address
+    D.map7 Address
+        (D.field "id" D.int)
+        (D.field "kind" D.string)
         (D.field "label" D.string)
         (D.field "street" D.string)
         (D.field "postalCode" D.string)

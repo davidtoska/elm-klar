@@ -1,10 +1,15 @@
 module Copy.Employee exposing
-    ( activity
+    ( actions
+    , activity
     , addContact
     , bankAccount
     , bankHint
+    , cancelAndContinue
+    , cancelChangeFrom
     , cancelEdit
     , chainLabel
+    , changeJobPay
+    , chooseKindToSee
     , conflictLead
     , conflictTitle
     , contactItem
@@ -14,16 +19,28 @@ module Copy.Employee exposing
     , datedFacts
     , directReports
     , editPersonal
+    , endEmployment
     , groupName
+    , historyCompare
     , jobAndPay
+    , jobChangeScheduled
     , jobHistory
+    , jobSection
+    , lastDaySet
+    , level
     , nationalId
     , noContacts
     , noReports
     , noScheduled
     , noViews
+    , none
+    , noteSection
     , overview
+    , payChangeScheduled
+    , payChangeShort
     , payHistory
+    , paySection
+    , paySectionHint
     , permissionName
     , privatePhone
     , recordFrom
@@ -33,15 +50,20 @@ module Copy.Employee exposing
     , restricted
     , restrictedNeeds
     , savedDetails
+    , scheduledCancelled
     , scheduledChanges
     , sectionBank
     , sectionContact
     , sectionHome
     , showInDirectory
+    , theChange
+    , theChangeHint
     , todayFacts
     , trail
+    , whatWillChange
     , whoHasSeen
     , whoHasSeenHint
+    , willBeCancelled
     )
 
 {-| The texts of the employee record and the edit form, English and Norwegian. One
@@ -310,3 +332,117 @@ savedDetails l =
 cancelEdit : Locale -> String
 cancelEdit l =
     pick l "Avbryt" "Cancel"
+
+
+actions : Locale -> String
+actions l =
+    pick l "Handlinger" "Actions"
+
+
+changeJobPay : Locale -> String
+changeJobPay l =
+    pick l "Endre stilling eller lønn" "Change job or pay"
+
+
+historyCompare : Locale -> String
+historyCompare l =
+    pick l "Historikk og sammenligning" "History and compare"
+
+
+endEmployment : Locale -> String
+endEmployment l =
+    pick l "Avslutt ansettelsen" "End employment"
+
+
+lastDaySet : Locale -> String
+lastDaySet l =
+    pick l "Siste arbeidsdag er satt." "The last day is set."
+
+
+scheduledCancelled : Locale -> String
+scheduledCancelled l =
+    pick l "Den planlagte endringen er avbrutt." "The scheduled change is cancelled."
+
+
+cancelChangeFrom : String -> Locale -> String
+cancelChangeFrom from l =
+    pick l ("Avbryt endringen fra " ++ from) ("Cancel the change from " ++ from)
+
+
+cancelAndContinue : Locale -> String
+cancelAndContinue l =
+    pick l "Avbryt den og fortsett" "Cancel it and continue"
+
+
+jobChangeScheduled : String -> String -> Locale -> String
+jobChangeScheduled from title l =
+    pick l
+        ("En stillingsendring er planlagt fra " ++ from ++ ": " ++ title ++ ". En ny endring må vente.")
+        ("A job change is already scheduled from " ++ from ++ ": " ++ title ++ ". A new change has to wait.")
+
+
+payChangeScheduled : String -> Locale -> String
+payChangeScheduled from l =
+    pick l
+        ("En lønnsendring er planlagt fra " ++ from ++ ". En ny endring må vente.")
+        ("A pay change is already scheduled from " ++ from ++ ". A new change has to wait.")
+
+
+level : Locale -> String
+level l =
+    pick l "Nivå" "Level"
+
+
+theChange : Locale -> String
+theChange l =
+    pick l "Endringen" "The change"
+
+
+theChangeHint : Locale -> String
+theChangeHint l =
+    pick l "Velg type og dato. Bare feltene for typen vises." "Choose the kind and the date. Only the fields of that kind are shown."
+
+
+jobSection : Locale -> String
+jobSection l =
+    pick l "Stilling" "Job"
+
+
+paySection : Locale -> String
+paySection l =
+    pick l "Lønn" "Pay"
+
+
+paySectionHint : Locale -> String
+paySectionHint l =
+    pick l "Årslønn ved 100 % stilling, i hele enheter av valutaen." "Annual salary at 100 % FTE, in whole units of the currency."
+
+
+noteSection : Locale -> String
+noteSection l =
+    pick l "Merknad" "Note"
+
+
+whatWillChange : Locale -> String
+whatWillChange l =
+    pick l "Dette endres" "What will change"
+
+
+chooseKindToSee : Locale -> String
+chooseKindToSee l =
+    pick l "Velg en type for å se endringen." "Choose a kind to see the change."
+
+
+payChangeShort : Locale -> String
+payChangeShort l =
+    pick l "lønnsendring" "pay change"
+
+
+willBeCancelled : Locale -> String
+willBeCancelled l =
+    pick l "Disse planlagte endringene avbrytes:" "These scheduled changes will be cancelled:"
+
+
+none : Locale -> String
+none l =
+    pick l "Ingen." "None."

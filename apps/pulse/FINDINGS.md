@@ -108,3 +108,12 @@ open until S8 (metrics chart) and S10 (log explorer) meet them again. Entry 5 is
 4. A frozen server clock (`--clock`) shows as mode `frozen` in `GET /api/simulator`; the page offers "Advance one minute" only then.
 5. Main.elm is 617 lines (was 592): the Live poll, its mark and the page timers added 25. The next slice should move the session functions (`enter`, `signedOut`, `endSession`, `remember`) into a `Session.elm` before it adds to Main.
 
+
+## Slice S8 rest and S9 (run B16)
+
+1. Main.elm is 599 lines again: the start-up settings (language, preferences from the flags) moved into `Clock.initialSettings`. The session functions are still in Main; the next page should move them to `Session.elm` before adding to Main.
+2. `Chart.onSelect` gives the index of a point, not its time: `Ui.Signals.pickedAt` maps it through the bucket starts of the query.
+3. `Alert.stale` is tested in the browser (J1 stale): blocking `*metrics/query*` after the first draw shows "Some data is out of date", keeps the 60 old points, and Try again after unblocking removes the notice.
+4. C4 (list filter) asserted that the request carries `rule=` right after the address changed, before the request had finished; the case now waits for that request. It failed once in a whole-file run and never alone.
+5. S9: a rule on `host` has up to 140 choices; the filter bar sends the host name and the server maps it to an id per request (there is no host index; the capped scan keeps it cheap enough).
+6. S9: `rowInserter` (seed_telemetry.go) takes a `DB` now so the tick can write lines in a step transaction.

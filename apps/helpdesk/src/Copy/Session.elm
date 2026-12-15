@@ -65,6 +65,12 @@ signedOutNotice l =
 roleName : Locale -> String -> String
 roleName l role =
     case role of
+        "observer" ->
+            p l "observatør (lesetilgang)" "observer (read-only)"
+
+        "editor" ->
+            p l "redaktør" "editor"
+
         "agent" ->
             p l "agent" "agent"
 
@@ -76,3 +82,27 @@ roleName l role =
 
         other ->
             other
+
+
+{-| The reason a control is disabled: the permission the role lacks.
+-}
+needsPermission : Locale -> String -> String
+needsPermission l permission =
+    p l ("Krever tilgangen " ++ permission ++ ".") ("Needs the permission " ++ permission ++ ".")
+
+
+{-| The reason a control is disabled: the ticket's queue is not one of the person's.
+-}
+notQueueMember : Locale -> String -> String
+notQueueMember l queue =
+    p l ("Du er ikke medlem av " ++ queue ++ ".") ("You are not a member of " ++ queue ++ ".")
+
+
+noAccessTitle : Locale -> String
+noAccessTitle l =
+    p l "Ingen tilgang" "No access"
+
+
+noAccessText : Locale -> String -> String
+noAccessText l permission =
+    p l ("Denne siden krever tilgangen " ++ permission ++ ", som rollen din ikke har.") ("This page needs the permission " ++ permission ++ ", which your role does not have.")

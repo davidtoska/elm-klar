@@ -10,8 +10,10 @@ import Api.Catalogue exposing (Department, Staff, StaffSection)
 import Context exposing (Context)
 import Copy
 import Html exposing (Html)
+import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Card as Card
+import Klar.ConflictResolver as Conflict
 import Klar.DescriptionList as DescriptionList
 import Klar.Drawer as Drawer
 import Klar.EmptyState as EmptyState
@@ -30,6 +32,7 @@ import Klar.Settings as Settings
 import Klar.Switch as Switch
 import Klar.Table as Table
 import Klar.TextInput as TextInput
+import Klar.Theme as Theme
 import Page.StaffSpec as Spec
 import Route
 import Ui exposing (Effect(..))
@@ -42,6 +45,9 @@ type alias Model =
     , departments : Remote (List Department)
     , drawer : Drawer.State
     , form : Form.State ()
+    , base : Maybe Staff
+    , latest : Remote Staff
+    , conflict : Conflict.State
     , keys : Api.Keys
     }
 
@@ -57,6 +63,9 @@ type Msg
     | FormMsg Form.Msg
     | Save
     | Saved Submission.Ticket (Result Api.Failure Staff)
+    | GotLatest (Result Api.Failure Staff)
+    | ConflictMsg Conflict.Msg
+    | Merged (List ( String, Maybe String ))
 
 
 init : Context -> String -> Int -> ( Model, Cmd Msg )
@@ -67,6 +76,9 @@ init context nonce id =
       , departments = Remote.Loading
       , drawer = Drawer.init "staff-drawer"
       , form = Form.init Spec.form |> Form.markClean
+      , base = Nothing
+      , latest = Remote.NotAsked
+      , conflict = Conflict.init "staff-conflict"
       , keys = Api.initKeys nonce
       }
     , Cmd.batch
@@ -78,7 +90,12 @@ init context nonce id =
 
 load : Context -> Int -> Cmd Msg
 load context id =
-    Ui.get context.settings ("/api/staff/" ++ String.fromInt id) Api.Catalogue.staffDecoder Got
+    loadWith context id Got
+
+
+loadWith : Context -> Int -> (Result Api.Failure Staff -> Msg) -> Cmd Msg
+loadWith context id toMsg =
+    Ui.get context.settings ("/api/staff/" ++ String.fromInt id) Api.Catalogue.staffDecoder toMsg
 
 
 saving : Model -> Bool
@@ -120,7 +137,13 @@ update context msg model =
                         ( drawer, cmd ) =
                             Drawer.open "staff-edit" (Drawer.setInitialFocus [ "staff-firstname" ] model.drawer)
                     in
-                    ( { model | drawer = drawer, form = Form.init Spec.form |> Spec.fill s |> Form.markClean }
+                    ( { model
+                        | drawer = drawer
+                        , form = Form.init Spec.form |> Spec.fill s |> Form.markClean
+                        , base = Just s
+                        , latest = Remote.NotAsked
+                        , conflict = Conflict.reset model.conflict
+                      }
                     , Cmd.map DrawerMsg cmd
                     , NoEffect
                     )
@@ -137,7 +160,7 @@ update context msg model =
                     ( drawer, cmd ) =
                         Drawer.close model.drawer
                 in
-                ( { model | drawer = drawer }, Cmd.map DrawerMsg cmd, NoEffect )
+                ( { model | drawer = drawer, latest = Remote.NotAsked }, Cmd.map DrawerMsg cmd, NoEffect )
 
         DrawerMsg inner ->
             let
@@ -162,7 +185,12 @@ update context msg model =
                     Api.takeKey model.keys
 
                 version =
-                    Remote.toMaybe model.person |> Maybe.map .version |> Maybe.withDefault 0
+                    case model.base of
+                        Just b ->
+                            b.version
+
+                        Nothing ->
+                            Remote.toMaybe model.person |> Maybe.map .version |> Maybe.withDefault 0
 
                 send r =
                     Api.request
@@ -198,20 +226,196 @@ update context msg model =
                         ( drawer, closeCmd ) =
                             Drawer.close model.drawer
                     in
-                    ( { settled | form = Form.markClean state, person = Remote.Loaded s, drawer = drawer }
+                    ( { settled
+                        | form = Form.markClean state
+                        , person = Remote.Loaded s
+                        , base = Just s
+                        , latest = Remote.NotAsked
+                        , conflict = Conflict.reset model.conflict
+                        , drawer = drawer
+                      }
                     , Cmd.batch [ Cmd.map FormMsg cmd, Cmd.map DrawerMsg closeCmd ]
                     , Notice (text (Settings.locale context.settings) "Ansatte" "Staff") (s.firstName ++ " " ++ s.lastName)
                     )
 
                 Err failure ->
-                    ( settled
-                    , Cmd.map FormMsg cmd
-                    , if failure.status == 401 then
-                        Unauthorized
+                    if failure.status == 409 then
+                        ( { settled | latest = Remote.refresh model.latest, conflict = Conflict.reset model.conflict }
+                        , Cmd.batch [ Cmd.map FormMsg cmd, loadWith context model.id GotLatest ]
+                        , NoEffect
+                        )
 
-                      else
-                        NoEffect
+                    else
+                        ( settled
+                        , Cmd.map FormMsg cmd
+                        , if failure.status == 401 then
+                            Unauthorized
+
+                          else
+                            NoEffect
+                        )
+
+        GotLatest result ->
+            let
+                ( latest, effect ) =
+                    Ui.settle model.latest result
+            in
+            ( { model | latest = latest }, Cmd.none, effect )
+
+        ConflictMsg inner ->
+            let
+                ( conflict, cmd ) =
+                    Conflict.update inner model.conflict
+            in
+            ( { model | conflict = conflict }, Cmd.map ConflictMsg cmd, NoEffect )
+
+        Merged choices ->
+            case Remote.toMaybe model.latest of
+                Just theirs ->
+                    -- the merged draft is saved at once, against the version that was just read
+                    update context
+                        Save
+                        { model
+                            | form = List.foldl (merge (Settings.locale context.settings) (Remote.withDefault [] model.departments)) model.form choices
+                            , base = Just theirs
+                            , latest = Remote.NotAsked
+                            , conflict = Conflict.reset model.conflict
+                        }
+
+                Nothing ->
+                    ( model, Cmd.none, NoEffect )
+
+
+yesNo : Locale -> Bool -> String
+yesNo locale on =
+    if on then
+        text locale "Ja" "Yes"
+
+    else
+        text locale "Nei" "No"
+
+
+compared : Locale -> List Department -> List ( String, String, Spec.Values -> String )
+compared locale departments =
+    let
+        department id =
+            id
+                |> Maybe.andThen (\n -> departments |> List.filter (\d -> d.id == n) |> List.head)
+                |> Maybe.map .name
+                |> Maybe.withDefault ""
+
+        plain pick =
+            pick >> Maybe.withDefault ""
+    in
+    [ ( "number", text locale "Ansattnummer" "Staff number", .number )
+    , ( "firstName", text locale "Fornavn" "First name", .firstName )
+    , ( "lastName", text locale "Etternavn" "Last name", .lastName )
+    , ( "kind", text locale "Rolle" "Role", .kind >> kindName locale )
+    , ( "department", text locale "Avdeling" "Department", .departmentId >> department )
+    , ( "email", text locale "E-post" "Email", plain .email )
+    , ( "phone", text locale "Telefon" "Phone", plain .phone )
+    , ( "maxWeeklyLessons", text locale "Maks timer per uke" "Max lessons per week", .maxWeeklyLessons >> String.fromInt )
+    , ( "active", text locale "Aktiv" "Active", .active >> yesNo locale )
+    ]
+
+
+merge : Locale -> List Department -> ( String, Maybe String ) -> Form.State () -> Form.State ()
+merge locale departments ( id, value ) state =
+    let
+        v =
+            Maybe.withDefault "" value
+
+        f =
+            Spec.fields
+    in
+    case id of
+        "number" ->
+            Form.set f.number v state
+
+        "firstName" ->
+            Form.set f.firstName v state
+
+        "lastName" ->
+            Form.set f.lastName v state
+
+        "kind" ->
+            Form.set f.kind
+                (Just
+                    (if v == kindName locale "teacher" then
+                        "teacher"
+
+                     else
+                        "office"
                     )
+                )
+                state
+
+        "department" ->
+            Form.set f.department (departments |> List.filter (\d -> d.name == v) |> List.head |> Maybe.map .id) state
+
+        "email" ->
+            Form.set f.email v state
+
+        "phone" ->
+            Form.set f.phone v state
+
+        "maxWeeklyLessons" ->
+            Form.set f.maxWeeklyLessons (String.toInt v) state
+
+        "active" ->
+            Form.set f.active (v == yesNo locale True) state
+
+        _ ->
+            state
+
+
+conflictFields : Locale -> Model -> Staff -> List (Conflict.Field String)
+conflictFields locale model theirs =
+    case ( model.base, Result.toMaybe (Form.toValues locale Spec.form model.form) ) of
+        ( Just base, Just yours ) ->
+            List.map
+                (\( id, label, get ) ->
+                    Conflict.field id
+                        label
+                        { base = Just (get (Spec.fromStaff base))
+                        , yours = Just (get yours)
+                        , theirs = Just (get (Spec.fromStaff theirs))
+                        }
+                )
+                (compared locale (Remote.withDefault [] model.departments))
+
+        _ ->
+            []
+
+
+viewConflict : Context -> Model -> Html Msg
+viewConflict context model =
+    let
+        settings =
+            context.settings
+
+        locale =
+            Settings.locale settings
+
+        title =
+            text locale "Den ansatte er endret av noen andre" "Someone else changed this staff member"
+    in
+    case model.latest of
+        Remote.NotAsked ->
+            Html.text ""
+
+        _ ->
+            Layout.stack [ Layout.gap 3 ]
+                [ Alert.view [ Alert.tone Theme.Warning, Alert.title title, Alert.settings settings ]
+                    (text locale "Utkastet ditt er beholdt. Velg verdi for hvert felt dere begge har endret, og bruk valget." "Your draft is kept. Choose a value for each field you both changed, then apply.")
+                , Conflict.view ConflictMsg
+                    [ Conflict.onApply Merged, Conflict.settings settings ]
+                    { label = title
+                    , ids = Ids.string
+                    , fields = Remote.map (conflictFields locale model) model.latest
+                    }
+                    model.conflict
+                ]
 
 
 text : Locale -> String -> String -> String
@@ -340,7 +544,9 @@ overlays context model =
         ]
         model.drawer
         (text locale "Rediger ansatt" "Edit staff member")
-        [ viewForm context model ]
+        [ viewForm context model
+        , viewConflict context model
+        ]
     ]
 
 

@@ -35,7 +35,7 @@ backfill; they get columns when the screen that needs them is built.
 | Elm lines | 2 262 | 8 000+ |
 | Browser cases | 4 | 22+ |
 | elm-test cases | 0 | 15+ |
-| Seed | learning fixture until H5 | 50 000+ rows in the largest table |
+| Seed | small seed (H5): 509 movements; full size written, not yet run (H8) | 50 000+ rows in the largest table |
 | `go test ./server -short` | about 8 s | 20 s |
 
 ## Status (H3, schema v2 A)
@@ -119,14 +119,20 @@ and never resets an existing one. To start a separate disposable learning datase
 pass a **new** path with `--db data/my-experiment.sqlite`. Tests create independent
 temporary databases and clean up only their own temporary directories.
 
-The learning seed has two organizations; each contains 30 customers, 12 suppliers,
-250 products, three warehouses, 100 draft orders with six lines each, 1,000 opening
-stock movements, 120 tasks, 150 knowledge records and eight workflow draft
-templates. There are twelve enabled personas per organization. It is a smaller
-development fixture, not the complete small/standard/stress profile in SPEC.
-Fixture identities and business values are deterministic; normal creation and
-audit timestamps use the actual server clock. Dates in the flagship request use
-the specification's October/November 2026 scenario.
+The seed (H5, `server/seed*.go`) is a company with a history, written directly in final
+states in one transaction: no command, no `versions` row, one password hash per distinct
+password. `--seed-size small` (default) or `full` picks the size; dates follow the
+server clock (`today`), promised and due dates fall on Norwegian working days
+(`holidays.go`). Two organizations from two random streams: Harbor Supply AS and Cove
+Equipment AS. The small size has per organization: 8 warehouses, 90 categories, 120
+products (with EAN-13 and ABC class), 40 customers (Beacon Offices has the twelve sites),
+12 suppliers, 3 price lists with 300 prices, 45 purchases with lines, receipts and
+batches, 150 orders (100 delivered with first-in-first-out picks, 18 cancelled, 20
+drafts), shipments, customer and supplier invoices, 60 quotations, 40 requests, 10
+returns with credits, 60 tasks, 40 bookings and about 500 ledger movements; the largest
+typed table is `movements`. `checkInvariants` (`invariants.go`) holds L1-L9 of the SPEC
+and is run by the seed test. Twelve personas plus Ingrid (Bergen) are demo users; Kai is
+deactivated. The open pipeline, the edge cases and the full size's tuning are H8.
 
 ## First complete business path
 

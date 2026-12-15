@@ -39,7 +39,12 @@ Demo sign-in: eight people, see README. Other seeded users cannot sign in. Seed 
 11. Search and command palette (search issues and projects, run commands)
 12. Activity feed (workspace-wide history)
 13. Audit log (admin)
-14. Settings: language, theme, density, profile
+14. Settings: language, theme, density, profile  [partial, S10: language, mode and density built (`Page/Settings.elm`); profile planned]
+
+Client layout (S10, 15 Dec 2026): `Main.elm` holds flags, session, shell and dispatch; one
+module per screen under `Page/`; `Route.elm` holds the addresses (and the targets of the
+projects and sprints screens); `Context.elm` is what every page gets; the texts are split
+into `Copy.elm`, `Copy/Project.elm` and `Copy/Sprint.elm`.
 
 ## Data model
 

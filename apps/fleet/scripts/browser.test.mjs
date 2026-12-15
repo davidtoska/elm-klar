@@ -63,17 +63,19 @@ test('C1 sign in: a wrong password stays on the form, the right one opens the ap
 test('C2 deep link and sign out: the address survives sign-in, Back shows no data after sign-out', { timeout: 60000 }, async () => {
   await signIn(page, server.url, people.ada);
   await signOut();
-  await goto(page, server.url + '/orders?status=failed');
+  // F8: the deep link is an order's own address.
+  const failed = await api(server.url, await apiSignIn(server.url, people.ada), 'GET', '/api/orders?status=failed&window=all&pageSize=1');
+  assert.equal(failed.status, 200);
+  const order = failed.body.items[0];
+  await goto(page, server.url + `/orders/${order.id}`);
   await page.wait('!!document.querySelector("#sign-in-email")', 'the sign-in form on a deep link');
   await page.text('#sign-in-email', people.ada.email);
   await page.click('input[type=password]');
   await page.send('Input.insertText', { text: people.ada.password });
   await page.click('#sign-in');
   await page.wait('!document.querySelector("#sign-in-email")', 'the sign-in form to go');
-  await page.wait('location.pathname === "/orders" && location.search.includes("status=failed")', 'the deep link address kept');
-  await page.wait('document.body.innerText.includes("Failed")', 'failed orders');
-  const failed = await api(server.url, await apiSignIn(server.url, people.ada), 'GET', '/api/orders?status=failed&window=all&pageSize=1');
-  assert.equal(failed.status, 200);
+  await page.wait(`location.pathname === "/orders/${order.id}"`, 'the deep link address kept');
+  await page.wait(`Array.from(document.querySelectorAll("h1")).some(h => h.textContent.includes(${JSON.stringify(order.number)}))`, 'the order heading');
 
   await signOut();
   await page.send('Runtime.evaluate', { expression: 'history.back()' });
@@ -248,7 +250,7 @@ test('C13a session ended: a typed search survives a 401 and a new sign-in', { ti
   assert.deepEqual(problems(page, expectedRefusals), []);
 });
 
-test('F8 order page: tracking, proof picture, hold then Undo, the delivery note, another depot is refused', { timeout: 180000 }, async () => {
+test('F8 order page: tracking, proof picture, hold then Undo, the delivery note, a new attempt with pickers, the row menu, another depot is refused', { timeout: 180000 }, async () => {
   const cookie = await apiSignIn(server.url, people.dana);
   const find = async (query) => (await api(server.url, cookie, 'GET', `/api/orders?window=all&pageSize=1&${query}`)).body.items[0];
   const delivered = await find('q=NF-100007');
@@ -287,10 +289,206 @@ test('F8 order page: tracking, proof picture, hold then Undo, the delivery note,
   assert.equal(await page.evaluate(`getComputedStyle(document.querySelector('#print-now').parentElement).display`), 'none', 'the print button is hidden when printing');
   await page.send('Emulation.setEmulatedMedia', { media: '' });
 
+  // A new attempt: the dialog suggests a day and the order's window in two pickers; confirming
+  // makes the order new again with one more attempt.
+  const failedOrder = await find('status=failed&depot=1');
+  assert.ok(failedOrder, 'a failed Oslo order in the seed');
+  const before_ = (await api(server.url, cookie, 'GET', `/api/orders/${failedOrder.id}`)).body;
+  await goto(page, server.url + `/orders/${failedOrder.id}`);
+  await page.wait(`!!document.querySelector('#order-reattempt')`, 'the new attempt button');
+  await page.click('#order-reattempt');
+  await page.wait(`!!document.querySelector('[id^="reattempt-day"]')`, 'the day picker in the dialog');
+  await page.wait(`['reattempt-day', 'reattempt-from', 'reattempt-to'].every(p => Array.from(document.querySelectorAll('input[id^="' + p + '"]')).some(i => i.value.trim() !== ''))`, 'the day and window filled in');
+  await pressMatching('button', /Create the new attempt/);
+  await see(page, 'New attempt: ' + failedOrder.number);
+  const after_ = (await api(server.url, cookie, 'GET', `/api/orders/${failedOrder.id}`)).body;
+  assert.equal(after_.status, 'new');
+  assert.equal(after_.attempts, before_.attempts + 1);
+
+  // The orders list's row menu opens the order.
+  await goto(page, server.url + '/orders?search=NF-100007&window=all');
+  await page.wait(`document.querySelectorAll('tbody button[aria-haspopup]').length === 1`, 'one row with its menu');
+  await page.click('tbody button[aria-haspopup]');
+  await pressMatching('[role=menuitem]', /^\s*Open\s*$/);
+  await page.wait(`location.pathname === "/orders/${delivered.id}"`, 'the order opened from the row menu');
+
   // A dispatcher of another depot (Bjørn: Bergen, Stavanger) is refused with the depot message.
   const bjorn = await api(server.url, '', 'POST', '/api/session', { email: 'bjorn@fleet.test', password: 'fleet-dispatcher-2' });
   const refused = await api(server.url, bjorn.cookie, 'POST', `/api/orders/${target.id}/hold`, { version: 1 });
   assert.equal(refused.status, 403);
   assert.match(refused.body.message, /depot/i);
+  assert.deepEqual(problems(page, expectedRefusals), []);
+});
+
+// F9, the order form. Types into a field and leaves it (a picker or number commits on blur).
+async function typeField(selector, value) {
+  await page.text(selector, value);
+  await page.key('Tab');
+}
+
+// Chooses a customer with the server search; the form then fills in the address, the window and
+// (for a pharmacy) the delivery code of the customer's latest order.
+async function chooseCustomer(search) {
+  await page.click('#order-customer');
+  await page.wait(`!!document.querySelector('#order-customer-search')`, 'the customer search box');
+  await page.text('#order-customer-search', search);
+  await page.wait(`!!document.querySelector('#order-customer-opt-0') && document.querySelector('#order-customer-opt-0').textContent.includes(${JSON.stringify(search)})`, `the hit ${search}`);
+  await page.click('#order-customer-opt-0');
+  await page.wait(`/Oslo/.test(document.querySelector('#order-address').textContent)`, 'the address of the latest order');
+}
+
+// The fields every valid order needs, after the customer: a day (the server's clock says 13 Dec), a weight, a reference.
+async function fillOrder(reference, day = '2026-12-14') {
+  await typeField('#order-due-date', day);
+  await typeField('#order-weight', '12');
+  await page.text('#order-reference', reference);
+}
+
+const orderIdsFor = async (cookie, text) => (await api(server.url, cookie, 'GET', `/api/orders?window=all&pageSize=50&q=${encodeURIComponent(text)}`)).body;
+const bodyOf = (detail, patch = {}) => ({
+  version: detail.version, customerId: detail.customerId, addressId: detail.address.id, recipientName: detail.recipientName, recipientPhone: detail.recipientPhone,
+  language: detail.language, service: detail.service, dueOn: detail.dueOn, windowFromMin: detail.windowFromMin, windowToMin: detail.windowToMin,
+  priority: detail.priority, weightG: detail.weightG, volumeL: detail.volumeL, parcels: detail.parcels, cooled: detail.cooled, needsTailLift: detail.needsTailLift,
+  podRequired: detail.podRequired, codeRequired: detail.codeRequired, codMinor: detail.codMinor, priceMinor: detail.priceMinor, reference: detail.reference,
+  instructions: detail.instructions, ...patch,
+});
+
+test('C5 create: an empty form shows the summary, a rule only the server knows lands on its field, success opens the order with a toast', { timeout: 120000 }, async () => {
+  const cookie = await apiSignIn(server.url, people.dana);
+  const before_ = (await orderIdsFor(cookie, 'C5 Nordlys AS')).total;
+  await signIn(page, server.url, people.dana, '/orders/new');
+  await page.wait('!!document.querySelector("#order-form")', 'the order form');
+  await page.click('#form-save');
+  await page.wait(`document.querySelector('#order-form').innerText.includes('The form has')`, 'the error summary');
+  await see(page, 'Customer: Required');
+  await see(page, 'Due date: Required');
+  await see(page, 'Weight (kg): Required');
+
+  await chooseCustomer('Alfatorget');
+  await fillOrder('C5 Nordlys AS', '2026-12-01');
+  await page.click('#form-save');
+  // The server's date is 13 Dec; the browser's clock is not asked.
+  await page.wait(`document.querySelector('#order-form').innerText.includes('The due date is in the past')`, 'the server message on the due date');
+  assert.equal((await orderIdsFor(cookie, 'C5 Nordlys AS')).total, before_, 'a refused save writes nothing');
+
+  await typeField('#order-due-date', '2026-12-14');
+  await page.click('#form-save');
+  await page.wait('/^\\/orders\\/\\d+$/.test(location.pathname)', 'the new order opened');
+  await see(page, 'Order created');
+  const made = await orderIdsFor(cookie, 'C5 Nordlys AS');
+  assert.equal(made.total, before_ + 1);
+  const detail = (await api(server.url, cookie, 'GET', `/api/orders/${made.items[0].id}`)).body;
+  assert.equal(detail.status, 'new');
+  assert.equal(detail.dueOn, '2026-12-14');
+  assert.equal(detail.weightG, 12000);
+  assert.equal(detail.codeRequired, true, 'a pharmacy gets a delivery code');
+  await see(page, detail.number);
+  assert.deepEqual(problems(page, expectedRefusals), []);
+});
+
+test('C6 conflict: a save over someone else\'s change shows both versions, keeps the draft, and saves the merged value', { timeout: 120000 }, async () => {
+  const cookie = await apiSignIn(server.url, people.dana);
+  const target = (await api(server.url, cookie, 'GET', '/api/orders?window=all&pageSize=1&status=new&depot=1&sort=number&dir=asc')).body.items[0];
+  await signIn(page, server.url, people.dana, `/orders/${target.id}/edit`);
+  await page.wait(`!!document.querySelector('#order-instructions') && document.querySelector('#order-reference').value !== ''`, 'the loaded form');
+  await page.text('#order-instructions', 'C6 mine');
+  // Another user changes the same field and a different one.
+  const mats = await apiSignIn(server.url, people.mats);
+  const current = (await api(server.url, mats, 'GET', `/api/orders/${target.id}`)).body;
+  assert.equal((await api(server.url, mats, 'PUT', `/api/orders/${target.id}`, bodyOf(current, { instructions: 'C6 theirs', parcels: current.parcels + 1 }))).status, 200);
+  await page.click('#form-save');
+  await page.wait(`!!document.querySelector('#order-conflict-view')`, 'the conflict view');
+  await see(page, 'C6 theirs');
+  await see(page, 'C6 mine');
+  assert.equal(await page.evaluate(`document.querySelector('#order-instructions').value`), 'C6 mine', 'the draft is kept');
+  await pressMatching('button', /Use all yours/);
+  await pressMatching('button', /Apply resolved values/);
+  await see(page, 'Your choices are in the form');
+  await page.click('#form-save');
+  await page.wait(`location.pathname === "/orders/${target.id}"`, 'the saved order');
+  await see(page, 'Order saved');
+  const saved = (await api(server.url, cookie, 'GET', `/api/orders/${target.id}`)).body;
+  assert.equal(saved.instructions, 'C6 mine');
+  assert.equal(saved.parcels, current.parcels + 1, 'their other change is kept');
+  assert.equal(saved.version, current.version + 2, 'their save and ours');
+  assert.deepEqual(problems(page, expectedRefusals), []);
+});
+
+test('C7 one write: two presses on Save and two submits create one order', { timeout: 120000 }, async () => {
+  const cookie = await apiSignIn(server.url, people.dana);
+  await signIn(page, server.url, people.dana, '/orders/new');
+  await page.wait('!!document.querySelector("#order-form")', 'the order form');
+  await chooseCustomer('Alfatorget');
+  await fillOrder('C7 once only');
+  await page.evaluate(`(() => { const b = document.querySelector('#form-save'); b.click(); b.click(); document.querySelector('#order-form').requestSubmit?.(); })()`);
+  await page.wait('/^\\/orders\\/\\d+$/.test(location.pathname)', 'the new order opened');
+  await see(page, 'Order created');
+  assert.equal((await orderIdsFor(cookie, 'C7 once only')).total, 1);
+  assert.deepEqual(problems(page, expectedRefusals), []);
+});
+
+test('F9 order form: the language switches with the draft kept, a postal code outside the depot lands on its field, edit and duplicate, leaving asks first, another depot is refused', { timeout: 180000 }, async () => {
+  const cookie = await apiSignIn(server.url, people.dana);
+  await signIn(page, server.url, people.dana, '/orders/new');
+  await page.wait('!!document.querySelector("#order-form")', 'the order form');
+  await page.text('#order-reference', 'F9 Halvferdig');
+  await page.text('#order-recipient', 'Kari Nordmann');
+  await page.click('#language-toggle');
+  await page.wait(`document.querySelector('#order-form').innerText.includes('Referanse') && document.querySelector('#order-form').innerText.includes('Kunde')`, 'Norwegian labels');
+  assert.equal(await page.evaluate(`document.querySelector('#order-reference').value`), 'F9 Halvferdig');
+  assert.equal(await page.evaluate(`document.querySelector('#order-recipient').value`), 'Kari Nordmann');
+  await page.click('#language-toggle');
+  await page.wait(`document.querySelector('#order-form').innerText.includes('Reference')`, 'English labels again');
+
+  // A new recipient address outside the depot's areas: the message is on the postal code.
+  await chooseCustomer('Alfatorget');
+  await fillOrder('F9 Ny adresse');
+  await page.click('#order-address');
+  await pressMatching('[role=option]', /New recipient address/);
+  await page.wait(`!!document.querySelector('#order-postal-code')`, 'the new address fields');
+  await page.text('#order-street', 'Utenfor 1');
+  await page.text('#order-postal-code', '0100');
+  await page.click('#form-save');
+  await page.wait(`document.querySelector('#order-form').innerText.includes('does not deliver to 0100')`, 'the postal code message');
+  assert.equal((await orderIdsFor(cookie, 'F9 Ny adresse')).total, 0);
+  await page.text('#order-postal-code', '0350');
+  await page.click('#form-save');
+  await page.wait('/^\\/orders\\/\\d+$/.test(location.pathname)', 'the order opened');
+  const made = (await orderIdsFor(cookie, 'F9 Ny adresse')).items[0];
+  const detail = (await api(server.url, cookie, 'GET', `/api/orders/${made.id}`)).body;
+  assert.equal(detail.address.kind, 'recipient');
+  assert.equal(detail.address.postalCode, '0350');
+
+  // The order page has Edit and Duplicate; the duplicate opens filled in for a later day.
+  await page.wait(`!!document.querySelector('#order-duplicate') && !!document.querySelector('#order-edit')`, 'Edit and Duplicate on the order page');
+  await page.click('#order-duplicate');
+  await page.wait(`location.pathname === "/orders/${made.id}/duplicate" && document.querySelector('#order-reference')?.value === ${JSON.stringify(detail.reference)}`, 'the duplicate form filled in');
+  await see(page, 'Duplicate order ' + detail.number);
+
+  // Leaving a form with unsaved changes asks first; Stay keeps the draft, Leave goes.
+  await page.text('#order-reference', 'F9 not saved');
+  await pressMatching('a', /^\s*Vehicles\s*$/);
+  await see(page, 'Leave without saving');
+  await pressMatching('button', /^\s*Stay\s*$/);
+  assert.equal(await page.evaluate(`document.querySelector('#order-reference').value`), 'F9 not saved');
+  await pressMatching('a', /^\s*Vehicles\s*$/);
+  await pressMatching('button', /^\s*Leave\s*$/);
+  await page.wait(`location.pathname === "/vehicles"`, 'the vehicles page after Leave');
+  assert.equal((await orderIdsFor(cookie, 'F9 not saved')).total, 0);
+
+  // The row menu of the list has Edit and Duplicate.
+  await goto(page, server.url + `/orders?search=${detail.number}&window=all`);
+  await page.wait(`document.querySelectorAll('tbody button[aria-haspopup]').length === 1`, 'one row with its menu');
+  await page.click('tbody button[aria-haspopup]');
+  await pressMatching('[role=menuitem]', /^\s*Edit\s*$/);
+  await page.wait(`location.pathname === "/orders/${made.id}/edit"`, 'the edit form from the row menu');
+
+  // A dispatcher of another depot, and a viewer, cannot create an order of this depot.
+  const bjorn = await api(server.url, '', 'POST', '/api/session', { email: 'bjorn@fleet.test', password: 'fleet-dispatcher-2' });
+  const body = bodyOf(detail);
+  delete body.version;
+  assert.equal((await api(server.url, bjorn.cookie, 'POST', '/api/orders', body)).status, 403);
+  const vera = await apiSignIn(server.url, people.vera);
+  assert.equal((await api(server.url, vera, 'POST', '/api/orders', body)).status, 403);
   assert.deepEqual(problems(page, expectedRefusals), []);
 });

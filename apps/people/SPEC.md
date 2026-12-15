@@ -76,8 +76,11 @@ equality statement.
 | Sign in | built (S4a: own page module, demo users as a list, language control) |
 | Dashboard (old shape, `/api/dashboard`) | built, replaced by Home in S13a |
 | Directory | built (S4b: `ServerList` with the filter bar - state, department with sub-departments, location, employment type, level, hired between - the query in the address, `?managerId=` as a removable tag) |
-| Employee record (/people/:id, /:id/job, /:id/activity) | partial (S6, 15 Dec 2026: Page/Employee.elm, tabs as addresses, manager chain as Breadcrumbs, Restricted rows naming the permission, scheduled changes, direct reports with the Directory link, records tables, trail on AuditLog, Who has seen my data; missing: band Progress and compa-ratio (no bands before S21), the Menu of actions (only Edit exists before S7), the Time off, Documents, Reviews and Checklists tabs) |
+| Employee record (/people/:id, /:id/job, /:id/activity) | partial (S6, 15 Dec 2026: Page/Employee.elm, tabs as addresses, manager chain as Breadcrumbs, Restricted rows naming the permission, scheduled changes, direct reports with the Directory link, records tables, trail on AuditLog, Who has seen my data; missing: band Progress and compa-ratio (no bands before S21), the Time off, Documents, Reviews and Checklists tabs) |
 | Edit personal details (/people/:id/edit) | built (S6: Page/EmployeeEdit.elm, sections, up to three emergency contacts as Spec.rows, bank account as MaskedInput, LeaveGuard, 409 with ConflictResolver, one write per press, the draft survives a new sign-in; job and pay edits return in S7) |
+| Change job or pay (/people/:id/change) | built (S7: Page/EmployeeChange.elm, kind and date, `Diff.fields` of what will change, the scheduled-change alert with "Cancel it and continue") |
+| History and compare (/people/:id/history) | built (S7: Page/EmployeeHistory.elm, "As of" with a banner and "Back to today", `Timeline` of field changes with the change as a `Diff`, `Compare` of two to four ticked job records with "only differences"; `?record=` in the address is not done) |
+| End employment (dialog on the record) | built (S7: Page/EmployeeTerminate.elm, last day, reason, successor with server search, the scheduled changes that will be cancelled; the record's Actions menu and the cancel of a scheduled change are on Page/Employee.elm) |
 | New employee (/people/new) | planned (S18a); the address is Not found until then |
 | Not found, No access | built (S4a: StatusPage; No access names the permission) |
 | Departments, department detail | built (replaced by Organisation in S8a) |
@@ -133,6 +136,8 @@ The routes the old client still reads are listed below.
 7. Switch demo user (employee, manager, hr, admin) without typing a password.
 
 ## Limits
+
+One scheduled job change and one scheduled pay change at a time per employee: a second change is refused until the first is cancelled (the change page offers "Cancel it and continue"). Reports of a person who leaves move to the successor on the last day (the rule runs in the roll-forward), so a last day in the future leaves them in place until then.
 
 No effective dates yet (S5), no field-group omission by access (S5), pay is whole kroner,
 leave is whole days with the constant entitlement, reviews have one form per employee. A

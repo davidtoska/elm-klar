@@ -433,6 +433,9 @@ func simulateStep(db DB, now time.Time, rng *rand.Rand) error {
 	if err = writePoints(db, now, from, hourFrom); err != nil {
 		return err
 	}
+	if err = writeLogs(db, now); err != nil {
+		return err
+	}
 	if newest > 0 && newest/60 != nowMin/60 {
 		return retention(db, now)
 	}
@@ -441,7 +444,7 @@ func simulateStep(db DB, now time.Time, rng *rand.Rand) error {
 
 // catchUp fills the gap between the newest stored minute and now, so a database seeded on Monday and
 // opened on Thursday shows Thursday with no hole. It does nothing when the gap is under a minute.
-// Logs join in S9.
+// Logs follow over the whole gap, up to seven days (S9).
 func catchUp(store *Store, now time.Time) error {
 	now = now.UTC().Truncate(time.Minute)
 	tx, err := store.db.Begin()
@@ -463,6 +466,9 @@ func catchUp(store *Store, now time.Time) error {
 		return err
 	}
 	if err = retention(tx, now); err != nil {
+		return err
+	}
+	if err = writeLogs(tx, now); err != nil {
 		return err
 	}
 	return tx.Commit()

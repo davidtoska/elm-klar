@@ -139,3 +139,24 @@ Format: what, where, workaround. Nothing in the library was changed.
     route sweep finds it.** Name them apart (`-card`, `-table`).
 21. **The InlineEdit display button is named "Edit <label>: <text>", so a test finds it by "Edit Notes".**
 
+
+## Slice S9, run B16
+
+22. **A label given to `Form.textInput` with `TextInput.label` did not replace the label the `Spec` field was declared with.**
+    The page showed "Name*" for a field declared `Spec.text "Name"` although `TextInput.label "Name (English)"` was given
+    (and listed in `FormLayout.labels`). Workaround: the `Spec` label is the English text; a Norwegian label for such a field
+    needs the label of the field to follow the locale. Request: the label of the attribute should win, or the docs should say it does not.
+23. **`TreeSelect` is not a `Form` field, so a server error on it has no place to land except `Form.outside`.**
+    The account form keeps the parent in a `TreeSelect.State` and gives the server's `parentId` message to `Form.outside` as a
+    hand-written `Problem` whose `field` is the select's DOM id. It works, but `Form.isDirty` does not know the tree select either,
+    so `isDirty` compares the chosen value with the loaded one by hand. Wanted: a `Spec.treeChoice` field.
+24. **Disabled or read-only controls need a reason text that the component does not draw.** A system account's locked fields show
+    their reason as the field `hint`; there is no "locked" state in `TextInput` or `Select` with a tooltip slot.
+
+## Slice S10, run B16
+
+25. **`SegmentedControl` offers no overflow for many options.** The journal's source filter has six choices and fits only on a wide
+    window; there is no collapse into a `Select`. Workaround: six short labels. Wanted: a `SegmentedControl` that falls back to a menu when it does not fit.
+26. **`SavedViews` still cannot show the filters (finding 19) and the journal repeats the customers page's 60 lines of rule-to-filter
+    mapping.** `ruleOf`, `filtersOf` and `fields` are copied between `Page.Customers` and `Page.Journal`. Wanted: `ServerList` or `FilterBar`
+    that owns filters in the address, so a page writes the filters once.

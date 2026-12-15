@@ -1,4 +1,4 @@
-module Context exposing (Context, Out(..), RoleUndo, can, canInTenant, fromSession)
+module Context exposing (Context, InvitationUndo, Out(..), RoleUndo, can, canInTenant, fromSession)
 
 {-| What every page is given by Main: the settings, who is signed in, what they may do and the
 seed of the Idempotency-Keys. A page never reads the session itself. `Out` is what a page asks
@@ -12,6 +12,7 @@ import Klar.Theme as Theme
 
 type alias Context =
     { settings : Settings
+    , origin : String
     , user : Api.Session.User
     , permissions : List String
     , keySeed : String
@@ -32,6 +33,7 @@ type Out
     | SetPreference String String
     | SetName String
     | NotifyUndoRole String RoleUndo
+    | NotifyUndoInvitation String InvitationUndo
 
 
 {-| What an Undo toast needs to put a member's role back: who, in which tenant, and the role
@@ -41,6 +43,14 @@ type alias RoleUndo =
     { tenantId : Int
     , memberId : Int
     , roleId : Int
+    }
+
+
+{-| What an Undo toast needs to restore a revoked invitation: which, in which tenant.
+-}
+type alias InvitationUndo =
+    { tenantId : Int
+    , invitationId : Int
     }
 
 
@@ -62,9 +72,10 @@ canInTenant context permission =
         can context permission
 
 
-fromSession : Settings -> String -> String -> Api.Session.Session -> Context
-fromSession settings keySeed zoneKey session =
+fromSession : Settings -> String -> String -> String -> Api.Session.Session -> Context
+fromSession settings origin keySeed zoneKey session =
     { settings = settings
+    , origin = origin
     , zoneKey = zoneKey
     , tenantId = session.tenantId
     , user = session.user

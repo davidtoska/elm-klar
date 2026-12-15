@@ -1,4 +1,4 @@
-module View exposing (context, currentUser, locale, navigation, shortcuts, view)
+module View exposing (canDo, context, currentUser, locale, navigation, shortcuts, view)
 
 {-| What the person sees: the document, the sign-in page, the shell with its menu and
 shortcuts, and the dispatch to the screen of the route.
@@ -28,6 +28,7 @@ import Page.Dashboard
 import Page.Macros
 import Page.MyQueue
 import Page.NewTicket
+import Page.NoAccess
 import Page.NotFound
 import Page.Organisations
 import Page.Settings
@@ -55,13 +56,32 @@ currentUser model =
             Nothing
 
 
-navigation : Settings -> List (SideNav.Entry Route msg)
-navigation settings =
+{-| The side navigation. `can` is the permission check of the signed-in person: an entry
+for a page the role may not open is not drawn, and a section with no entry is left out.
+-}
+navigation : Settings -> (String -> Bool) -> List (SideNav.Entry Route msg)
+navigation settings can =
     let
         l =
             Settings.locale settings
+
+        shown ( route, _ ) =
+            case Route.permission route of
+                Just permission ->
+                    can permission
+
+                Nothing ->
+                    True
+
+        administration =
+            [ ( Macros, SideNav.item routeIds { key = Macros, label = Route.title l Macros, href = Route.href Macros } |> SideNav.withIcon Icon.messageSquare )
+            , ( Sla, SideNav.item routeIds { key = Sla, label = Route.title l Sla, href = Route.href Sla } |> SideNav.withIcon Icon.shieldCheck )
+            , ( Audit, SideNav.item routeIds { key = Audit, label = Route.title l Audit, href = Route.href Audit } |> SideNav.withIcon Icon.inbox )
+            ]
+                |> List.filter shown
+                |> List.map Tuple.second
     in
-    [ SideNav.section "Helpdesk"
+    SideNav.section "Helpdesk"
         [ SideNav.item routeIds { key = Dashboard, label = Copy.dashboardTitle l, href = Route.href Dashboard }
             |> SideNav.withIcon Icon.barChart
         , SideNav.item routeIds { key = MyQueue, label = Copy.p l "Min kø" "My queue", href = Route.href MyQueue }
@@ -77,15 +97,39 @@ navigation settings =
         , SideNav.item routeIds { key = Settings, label = Copy.settingsTitle l, href = Route.href Settings }
             |> SideNav.withIcon Icon.settings
         ]
-    , SideNav.section (Copy.p l "Teamleder" "Team lead")
-        [ SideNav.item routeIds { key = Macros, label = Route.title l Macros, href = Route.href Macros }
-            |> SideNav.withIcon Icon.messageSquare
-        , SideNav.item routeIds { key = Sla, label = Route.title l Sla, href = Route.href Sla }
-            |> SideNav.withIcon Icon.shieldCheck
-        , SideNav.item routeIds { key = Audit, label = Route.title l Audit, href = Route.href Audit }
-            |> SideNav.withIcon Icon.inbox
-        ]
-    ]
+        :: (if List.isEmpty administration then
+                []
+
+            else
+                [ SideNav.section (Copy.p l "Teamleder" "Team lead") administration ]
+           )
+
+
+{-| The permission a signed-in person lacks for this address, if any.
+-}
+blocked : Api.User -> Route -> Maybe String
+blocked user route =
+    Route.permission route
+        |> Maybe.andThen
+            (\permission ->
+                if List.member permission user.permissions then
+                    Nothing
+
+                else
+                    Just permission
+            )
+
+
+{-| The permission check for the navigation: everything is open until someone is signed in.
+-}
+canDo : Model -> String -> Bool
+canDo model permission =
+    case model.session of
+        SignedIn user ->
+            List.member permission user.permissions
+
+        _ ->
+            True
 
 
 routeIds : Ids Route
@@ -128,7 +172,16 @@ view model =
     in
     case model.session of
         SignedIn user ->
-            { title = Route.title l model.route ++ " - " ++ Copy.appName
+            { title =
+                (case blocked user model.route of
+                    Just _ ->
+                        Copy.noAccessTitle l
+
+                    Nothing ->
+                        Route.title l model.route
+                )
+                    ++ " - "
+                    ++ Copy.appName
             , body = [ Klar.stylesheetFor model.settings, shellView model user ]
             }
 
@@ -159,7 +212,7 @@ shellView model user =
         , AppShell.settings model.settings
         , AppShell.brand
             (AppShell.brandLink { name = Copy.appName, href = Route.href Dashboard, logo = Just (Icon.sized Icon.Large Icon.inbox) })
-        , AppShell.sidebar (AppShell.sideNav ShellMsg [ SideNav.entries (navigation model.settings) ] model.shell)
+        , AppShell.sidebar (AppShell.sideNav ShellMsg [ SideNav.entries (navigation model.settings (canDo model)) ] model.shell)
         , AppShell.searchPlaceholder (Copy.searchTickets l)
         , AppShell.userName user.name
         , AppShell.userRole (Copy.roleName l user.role)
@@ -181,7 +234,14 @@ shellView model user =
                 ]
                 model.userMenu
             )
-        , AppShell.pageTitle (Route.title l model.route)
+        , AppShell.pageTitle
+            (case blocked user model.route of
+                Just _ ->
+                    Copy.noAccessTitle l
+
+                Nothing ->
+                    Route.title l model.route
+            )
         , AppShell.shortcuts (Shortcut.listen ShortcutMsg (shortcuts model) model.shortcuts)
         , AppShell.contentMaxWidth 1400
         ]
@@ -190,6 +250,16 @@ shellView model user =
 
 page : Model -> Api.User -> Html Msg
 page model user =
+    case blocked user model.route of
+        Just permission ->
+            Page.NoAccess.view model.settings permission
+
+        Nothing ->
+            allowedPage model user
+
+
+allowedPage : Model -> Api.User -> Html Msg
+allowedPage model user =
     case model.route of
         Dashboard ->
             Page.Dashboard.view (context model user) model.dashboard RetryDashboard
@@ -210,7 +280,7 @@ page model user =
             Page.Audit.view model.settings user model.audit |> Html.map AuditMsg
 
         Tickets _ ->
-            Page.Tickets.view model.settings model.tickets |> Html.map TicketsMsg
+            Page.Tickets.view model.settings (canDo model "ticket.create") model.tickets |> Html.map TicketsMsg
 
         Ticket _ ->
             Page.Ticket.view (context model user) model.route (Page.Tickets.query model.tickets) model.ticket |> Html.map TicketMsg

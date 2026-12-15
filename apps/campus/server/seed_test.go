@@ -129,6 +129,22 @@ func TestDemoFixturesExist(t *testing.T) {
 			t.Errorf("section %s", n)
 		}
 	}
+	if a.one(`SELECT count(*) FROM sections s JOIN terms t ON t.id=s.term_id JOIN enrollments e ON e.section_id=s.id JOIN students st ON st.id=e.student_id
+		WHERE s.name='Chemistry 11-1' AND t.status='open' AND s.enrolled_count=s.capacity AND s.waitlist_count=3
+		AND e.waitlist_position=1 AND st.first_name='Jonas' AND st.last_name='Lie'`) != 1 {
+		t.Error("F3: Chemistry 11-1 in Term 2 is full, three wait, Jonas Lie first")
+	}
+	drama := a.one(`SELECT s.id FROM sections s JOIN terms t ON t.id=s.term_id WHERE s.name='Drama 9-1' AND t.status='open' AND s.capacity=s.enrolled_count+1`)
+	if drama == 0 {
+		t.Error("F4: Drama 9-1 in Term 2 has exactly one free place")
+	}
+	for _, n := range [][2]string{{"Nora", "Vik"}, {"Elias", "Moe"}} {
+		if a.one(`SELECT count(*) FROM students st WHERE st.first_name=? AND st.last_name=? AND st.year_level=9
+			AND NOT EXISTS (SELECT 1 FROM enrollments e JOIN sections s ON s.id=e.section_id WHERE e.student_id=st.id AND e.status IN ('enrolled','waitlisted')
+				AND s.term_id=(SELECT term_id FROM sections WHERE id=?) AND s.block=(SELECT block FROM sections WHERE id=?))`, n[0], n[1], drama, drama) != 1 {
+			t.Errorf("F4: %s %s has the block of Drama 9-1 free", n[0], n[1])
+		}
+	}
 	if a.one(`SELECT count(*) FROM courses WHERE id NOT IN (SELECT course_id FROM sections)`) < 1 {
 		t.Error("a course with no section")
 	}

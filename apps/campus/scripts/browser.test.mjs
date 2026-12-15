@@ -97,8 +97,11 @@ test('C3 route sweep: every route that exists draws data and passes checkPage', 
   const course = (await api(server.url, cookie, 'GET', '/api/courses?pageSize=5&sort=code')).body.items[0];
   const person = (await api(server.url, cookie, 'GET', '/api/staff?pageSize=5&sort=name')).body.items[0];
   const room = (await api(server.url, cookie, 'GET', '/api/rooms')).body[0];
+  const section = (await api(server.url, cookie, 'GET', '/api/sections?pageSize=5&sort=name')).body.items[0];
   await signIn(page, server.url, people.astrid);
   const routes = [
+    ['/sections', section.name],
+    [`/sections/${section.id}`, 'Waiting list'],
     ['/', 'Students enrolled'],
     ['/students', student.number],
     [`/students/${student.id}`, student.lastName],

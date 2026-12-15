@@ -28,6 +28,8 @@ import Page.NotFound
 import Page.Portal
 import Page.Rooms
 import Page.Search
+import Page.Section
+import Page.Sections
 import Page.Settings
 import Page.SignIn
 import Page.Staff
@@ -98,8 +100,14 @@ viewShell model session =
                         StaffMemberPage page ->
                             List.map (Overlay.map StaffMemberMsg) (Page.StaffMember.overlays (Context.fromSession model.settings model.seed session) page)
 
+                        StaffPage page ->
+                            List.map (Overlay.map StaffMsg) (Page.Staff.overlays (Context.fromSession model.settings model.seed session) page)
+
                         RoomsPage page ->
                             List.map (Overlay.map RoomsMsg) (Page.Rooms.overlays (Context.fromSession model.settings model.seed session) page)
+
+                        SectionPage page ->
+                            List.map (Overlay.map SectionMsg) (Page.Section.overlays (Context.fromSession model.settings model.seed session) page)
 
                         _ ->
                             []
@@ -171,6 +179,12 @@ viewOpen model context =
 
         ( _, RoomsPage page ) ->
             Html.map RoomsMsg (Page.Rooms.view context page)
+
+        ( _, SectionsPage page ) ->
+            Html.map SectionsMsg (Page.Sections.view context page)
+
+        ( _, SectionPage page ) ->
+            Html.map SectionMsg (Page.Section.view context page)
 
         ( _, SearchPage page ) ->
             Html.map SearchMsg (Page.Search.view context page)

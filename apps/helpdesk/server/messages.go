@@ -60,7 +60,18 @@ func (c *Ctx) addMessage(t Ticket, body string, internal bool, status, waitingOn
 	if err != nil {
 		return err
 	}
-	return applySLA(c.db, env, t.ID, c.now, slaChange{move: true, status: next, waitingOn: waiting})
+	if err = applySLA(c.db, env, t.ID, c.now, slaChange{move: true, status: next, waitingOn: waiting, who: userActor(c.user), cause: c.cause}); err != nil {
+		return err
+	}
+	if idText(t.AssigneeID) != idText(assignID) {
+		if err = c.event(t.ID, "assignee", idText(t.AssigneeID), idText(assignID)); err != nil {
+			return err
+		}
+	}
+	if !internal && t.FirstRespondedAt == nil {
+		return c.event(t.ID, "sla.met", "", "firstResponse")
+	}
+	return nil
 }
 
 func boolInt(b bool) int {
@@ -90,8 +101,16 @@ func postMessage(c *Ctx) (any, error) {
 	if len(f) > 0 {
 		return nil, invalid(f)
 	}
-	t, err := getTicket(c.db, id, c.now)
+	t, err := c.ticket(id)
 	if err != nil {
+		return nil, err
+	}
+	if in.Internal {
+		if err = c.require("ticket.note"); err != nil {
+			return nil, err
+		}
+	}
+	if err = c.requireMember(t.QueueID); err != nil {
 		return nil, err
 	}
 	if in.Version != 0 && in.Version != t.Version {
@@ -141,8 +160,11 @@ func rateTicket(c *Ctx) (any, error) {
 	if len(f) > 0 {
 		return nil, invalid(f)
 	}
-	t, err := getTicket(c.db, id, c.now)
+	t, err := c.ticket(id)
 	if err != nil {
+		return nil, err
+	}
+	if err = c.requireMember(t.QueueID); err != nil {
 		return nil, err
 	}
 	if activeStatuses[t.Status] {
@@ -152,6 +174,9 @@ func rateTicket(c *Ctx) (any, error) {
 		return nil, fail(409, "alreadyRated", "This ticket has already been rated.", "Denne saken er allerede vurdert.")
 	}
 	if _, err = c.db.Exec(`UPDATE tickets SET csat=?,csat_comment=?,version=version+1 WHERE id=?`, in.Score, strings.TrimSpace(in.Comment), id); err != nil {
+		return nil, err
+	}
+	if err = c.event(id, "csat", "", strconv.Itoa(in.Score)); err != nil {
 		return nil, err
 	}
 	if err = c.audit("ticket.csat", "ticket", id, strconv.Itoa(in.Score), ""); err != nil {

@@ -6,7 +6,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"time"
 	"unicode/utf8"
 )
 
@@ -203,9 +202,8 @@ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 	if err := applySubscription(c.db, id, now); err != nil {
 		return nil, err
 	}
-	token := newToken()
-	if _, err := c.db.Exec(`INSERT INTO invitations(tenant_id,email,role_id,status,token_hash,invited_by,invited_by_name,created_at,expires_at)
-VALUES(?,?,1,'pending',?,?,?,?,?)`, id, in.OwnerEmail, tokenHash(token), c.user.ID, c.user.Name, stamp(now), stamp(now.Add(invitationDays*24*time.Hour))); err != nil {
+	_, token, err := c.newInvitation(id, in.OwnerEmail, ownerRoleID, invitationDays)
+	if err != nil {
 		return nil, err
 	}
 	c.tenantID = id

@@ -51,8 +51,10 @@ password; every other seeded person has an empty hash and cannot sign in.
 
 | Role | Email | Password |
 | --- | --- | --- |
+| observer (read-only) | `observer@helpdesk.test` (Oda Viken) | `helpdesk-observer-1` |
 | agent | `agent@helpdesk.test` (Ada Lindqvist) | `helpdesk-agent-1` |
-| agent | `agent2@helpdesk.test` (Jonas Moen) | `helpdesk-agent-2` |
+| agent (also in the restricted queue) | `agent2@helpdesk.test` (Jonas Moen) | `helpdesk-agent-2` |
+| editor | `editor@helpdesk.test` (Eirin Åsheim) | `helpdesk-editor-1` |
 | team lead | `lead@helpdesk.test` (Leon Berg) | `helpdesk-lead-1` |
 | admin | `admin@helpdesk.test` (Alma Strand) | `helpdesk-admin-1` |
 | deactivated agent, cannot sign in | `vidar.wold@helpdesk.test` (Vidar Wold) | `helpdesk-agent-9` |

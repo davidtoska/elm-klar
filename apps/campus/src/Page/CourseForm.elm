@@ -1,22 +1,26 @@
-module Page.CourseForm exposing (Model, Msg, init, update, view)
+module Page.CourseForm exposing (Model, Msg, init, isDirty, save, update, view)
 
 {-| Screen 8, the course form, create and edit: the fields, and the prerequisite rows with a
 server-searched course on each. A 422 puts the server's message on its row
-(`prerequisites.0.courseId`, for instance the cycle check).
+(`prerequisites.0.courseId`, for instance the cycle check). A 409 is answered by a
+`ConflictResolver` that keeps the draft, and `isDirty` is for the application's `LeaveGuard`.
 -}
 
 import Api
-import Api.Catalogue exposing (Course, Department)
+import Api.Catalogue exposing (Course, Department, Prerequisite)
 import Api.Json
 import Context exposing (Context)
 import Copy
 import Html exposing (Html)
 import Json.Decode as Decode
+import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Card as Card
+import Klar.ConflictResolver as Conflict
 import Klar.Form as Form
 import Klar.Form.Layout as FormLayout
 import Klar.Form.Submission as Submission
+import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.Locale as Locale exposing (Locale)
@@ -27,6 +31,7 @@ import Klar.Settings as Settings
 import Klar.Switch as Switch
 import Klar.TextArea as TextArea
 import Klar.TextInput as TextInput
+import Klar.Theme as Theme
 import Page.CourseSpec as Spec exposing (PrerequisiteFields)
 import Route
 import Ui exposing (Effect(..))
@@ -37,6 +42,8 @@ type alias Model =
     { id : Maybe Int
     , form : Form.State ()
     , base : Maybe Course
+    , latest : Remote Course
+    , conflict : Conflict.State
     , departments : Remote (List Department)
     , found : Remote (List (Select.Option Int))
     , searched : String
@@ -51,6 +58,9 @@ type Msg
     | FormMsg Form.Msg
     | Save
     | Saved Submission.Ticket (Result Api.Failure Course)
+    | GotLatest (Result Api.Failure Course)
+    | ConflictMsg Conflict.Msg
+    | Merged (List ( String, Maybe String ))
     | Reload
 
 
@@ -59,6 +69,8 @@ init context nonce id =
     ( { id = id
       , form = blank
       , base = Nothing
+      , latest = Remote.NotAsked
+      , conflict = Conflict.init "course-conflict"
       , departments = Remote.Loading
       , found = Remote.Loaded []
       , searched = ""
@@ -79,7 +91,26 @@ init context nonce id =
 
 loadCourse : Context -> Int -> Cmd Msg
 loadCourse context id =
-    Ui.get context.settings ("/api/courses/" ++ String.fromInt id) Api.Catalogue.courseDecoder GotCourse
+    loadWith context id GotCourse
+
+
+loadWith : Context -> Int -> (Result Api.Failure Course -> Msg) -> Cmd Msg
+loadWith context id toMsg =
+    Ui.get context.settings ("/api/courses/" ++ String.fromInt id) Api.Catalogue.courseDecoder toMsg
+
+
+{-| True while the draft differs from what was loaded: the application's `LeaveGuard` asks about it.
+-}
+isDirty : Model -> Bool
+isDirty model =
+    Form.isDirty model.form
+
+
+{-| The message of Ctrl+S.
+-}
+save : Msg
+save =
+    Save
 
 
 blank : Form.State ()
@@ -213,7 +244,238 @@ update context msg model =
                     )
 
                 Err failure ->
-                    ( settled, Cmd.map FormMsg cmd, unauthorized failure )
+                    if failure.status == 409 then
+                        ( { settled | latest = Remote.refresh model.latest, conflict = Conflict.reset model.conflict }
+                        , Cmd.batch [ Cmd.map FormMsg cmd, model.id |> Maybe.map (\n -> loadWith context n GotLatest) |> Maybe.withDefault Cmd.none ]
+                        , NoEffect
+                        )
+
+                    else
+                        ( settled, Cmd.map FormMsg cmd, unauthorized failure )
+
+        GotLatest result ->
+            let
+                ( latest, effect ) =
+                    Ui.settle model.latest result
+            in
+            ( { model | latest = latest }, Cmd.none, effect )
+
+        ConflictMsg inner ->
+            let
+                ( conflict, cmd ) =
+                    Conflict.update inner model.conflict
+            in
+            ( { model | conflict = conflict }, Cmd.map ConflictMsg cmd, NoEffect )
+
+        Merged choices ->
+            case Remote.toMaybe model.latest of
+                Just theirs ->
+                    -- the merged draft is saved at once, against the version that was just read
+                    update context
+                        Save
+                        { model
+                            | form = mergePrerequisites (Settings.locale context.settings) theirs choices (List.foldl (merge (Settings.locale context.settings) (Remote.withDefault [] model.departments)) model.form choices)
+                            , base = Just theirs
+                            , latest = Remote.NotAsked
+                            , conflict = Conflict.reset model.conflict
+                        }
+
+                Nothing ->
+                    ( model, Cmd.none, NoEffect )
+
+
+
+-- THE 409: what is compared, and how a choice is put back in the form
+
+
+yesNo : Locale -> Bool -> String
+yesNo locale on =
+    if on then
+        text locale "Ja" "Yes"
+
+    else
+        text locale "Nei" "No"
+
+
+kindName : Locale -> String -> String
+kindName locale kind =
+    if kind == "elective" then
+        text locale "Valgfag" "Elective"
+
+    else
+        text locale "Kjerne" "Core"
+
+
+compared : Locale -> List Department -> List ( String, String, Spec.Values -> String )
+compared locale departments =
+    let
+        department id =
+            departments |> List.filter (\d -> d.id == id) |> List.head |> Maybe.map .name |> Maybe.withDefault ("#" ++ String.fromInt id)
+    in
+    [ ( "code", text locale "Kode" "Code", .code )
+    , ( "title", text locale "Tittel" "Title", .title )
+    , ( "department", text locale "Avdeling" "Department", .departmentId >> department )
+    , ( "yearLevel", text locale "Årstrinn" "Year", .yearLevel >> String.fromInt )
+    , ( "kind", text locale "Type" "Kind", .kind >> kindName locale )
+    , ( "credits", text locale "Poeng" "Credits", .credits >> String.fromInt )
+    , ( "weeklyLessons", text locale "Timer per uke" "Lessons per week", .weeklyLessons >> String.fromInt )
+    , ( "doubleLesson", text locale "Dobbelttime" "Double lesson", .doubleLesson >> yesNo locale )
+    , ( "roomType", text locale "Krever romtype" "Needs room type", .requiresRoomType >> Maybe.withDefault "" )
+    , ( "description", text locale "Beskrivelse" "Description", .description >> Maybe.withDefault "" )
+    , ( "active", text locale "Aktiv" "Active", .active >> yesNo locale )
+    ]
+
+
+merge : Locale -> List Department -> ( String, Maybe String ) -> Form.State () -> Form.State ()
+merge locale departments ( id, value ) state =
+    let
+        v =
+            Maybe.withDefault "" value
+
+        f =
+            Spec.fields
+    in
+    case id of
+        "code" ->
+            Form.set f.code v state
+
+        "title" ->
+            Form.set f.title v state
+
+        "department" ->
+            Form.set f.department (departments |> List.filter (\d -> d.name == v) |> List.head |> Maybe.map .id) state
+
+        "yearLevel" ->
+            Form.set f.yearLevel (String.toInt v) state
+
+        "kind" ->
+            Form.set f.kind
+                (Just
+                    (if v == kindName locale "elective" then
+                        "elective"
+
+                     else
+                        "core"
+                    )
+                )
+                state
+
+        "credits" ->
+            Form.set f.credits (String.toInt v) state
+
+        "weeklyLessons" ->
+            Form.set f.weeklyLessons (String.toInt v) state
+
+        "doubleLesson" ->
+            Form.set f.doubleLesson (v == yesNo locale True) state
+
+        "roomType" ->
+            Form.set f.roomType
+                (if String.isEmpty v then
+                    Nothing
+
+                 else
+                    Just v
+                )
+                state
+
+        "description" ->
+            Form.set f.description v state
+
+        "active" ->
+            Form.set f.active (v == yesNo locale True) state
+
+        _ ->
+            state
+
+
+prerequisiteLine : Locale -> String -> Int -> Bool -> String
+prerequisiteLine locale name minMark concurrent =
+    name
+        ++ " ("
+        ++ text locale "minst " "min "
+        ++ String.fromInt minMark
+        ++ (if concurrent then
+                ", " ++ text locale "samtidig" "concurrent"
+
+            else
+                ""
+           )
+        ++ ")"
+
+
+prerequisiteSummary : Locale -> List Prerequisite -> String
+prerequisiteSummary locale rows =
+    rows
+        |> List.map (\p -> prerequisiteLine locale (p.code ++ " " ++ p.title) p.minMark p.allowConcurrent)
+        |> String.join "; "
+
+
+{-| The draft's rows as the same text: a course by the name either version or the search box knows.
+-}
+draftPrerequisiteSummary : Locale -> List ( Int, String ) -> List Spec.PrerequisiteValues -> String
+draftPrerequisiteSummary locale known rows =
+    let
+        nameOf id =
+            known |> List.filter (\( n, _ ) -> n == id) |> List.head |> Maybe.map Tuple.second |> Maybe.withDefault ("#" ++ String.fromInt id)
+    in
+    rows
+        |> List.map (\r -> prerequisiteLine locale (nameOf r.courseId) r.minMark r.allowConcurrent)
+        |> String.join "; "
+
+
+{-| When the list of prerequisites was chosen "theirs" the rows are theirs; "yours" (or no change) leaves the draft.
+-}
+mergePrerequisites : Locale -> Course -> List ( String, Maybe String ) -> Form.State () -> Form.State ()
+mergePrerequisites locale theirs choices state =
+    case List.filter (\( id, _ ) -> id == "prerequisites") choices of
+        ( _, Just chosen ) :: _ ->
+            if chosen == prerequisiteSummary locale theirs.prerequisites then
+                state
+                    |> Form.fillRows Spec.fields.prerequisites Spec.fillPrerequisite (Spec.fromCourse theirs).prerequisites
+                    |> withNames theirs
+
+            else
+                state
+
+        _ ->
+            state
+
+
+conflictFields : Locale -> Model -> Course -> List (Conflict.Field String)
+conflictFields locale model theirs =
+    case ( model.base, Result.toMaybe (Form.toValues locale Spec.form model.form) ) of
+        ( Just base, Just yours ) ->
+            let
+                departments =
+                    Remote.withDefault [] model.departments
+
+                known =
+                    List.map (\p -> ( p.courseId, p.code ++ " " ++ p.title )) (theirs.prerequisites ++ base.prerequisites)
+                        ++ (Remote.withDefault [] model.found
+                                |> List.map (\o -> ( Select.optionValue o, Select.optionLabel o ))
+                           )
+            in
+            List.map
+                (\( id, label, get ) ->
+                    Conflict.field id
+                        label
+                        { base = Just (get (Spec.fromCourse base))
+                        , yours = Just (get yours)
+                        , theirs = Just (get (Spec.fromCourse theirs))
+                        }
+                )
+                (compared locale departments)
+                ++ [ Conflict.field "prerequisites"
+                        (text locale "Forkunnskaper" "Prerequisites")
+                        { base = Just (prerequisiteSummary locale base.prerequisites)
+                        , yours = Just (draftPrerequisiteSummary locale known yours.prerequisites)
+                        , theirs = Just (prerequisiteSummary locale theirs.prerequisites)
+                        }
+                   ]
+
+        _ ->
+            []
 
 
 {-| The text of the first prerequisite row whose search box changed with this edit.
@@ -292,7 +554,38 @@ view context model =
                     )
                     (\_ -> [ frame ])
                 )
+        , viewConflict context model
         ]
+
+
+viewConflict : Context -> Model -> Html Msg
+viewConflict context model =
+    let
+        settings =
+            context.settings
+
+        locale =
+            Settings.locale settings
+
+        title =
+            text locale "Faget er endret av noen andre" "Someone else changed this course"
+    in
+    case model.latest of
+        Remote.NotAsked ->
+            Html.text ""
+
+        _ ->
+            Layout.stack [ Layout.gap 3 ]
+                [ Alert.view [ Alert.tone Theme.Warning, Alert.title title, Alert.settings settings ]
+                    (text locale "Utkastet ditt er beholdt. Velg verdi for hvert felt dere begge har endret, og bruk valget." "Your draft is kept. Choose a value for each field you both changed, then apply.")
+                , Conflict.view ConflictMsg
+                    [ Conflict.onApply Merged, Conflict.settings settings ]
+                    { label = title
+                    , ids = Ids.string
+                    , fields = Remote.map (conflictFields locale model) model.latest
+                    }
+                    model.conflict
+                ]
 
 
 viewForm : Context -> Model -> String -> Html Msg

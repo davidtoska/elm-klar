@@ -187,7 +187,7 @@ overview context model c =
         [ Table.view SectionsMsg
             [ Table.ariaLabel (text locale "Grupper" "Sections")
             , Table.settings settings
-            , Table.columns (sectionColumns locale)
+            , Table.columns (sectionColumns settings locale)
             , Table.rowId Ids.int .id
             , Table.remote (Remote.Loaded c.sections)
             , Table.emptyState [ EmptyState.title (text locale "Ingen grupper" "No sections") ]
@@ -215,9 +215,9 @@ prerequisiteColumns settings locale =
     ]
 
 
-sectionColumns : Locale -> List (Table.Column CourseSection Msg)
-sectionColumns locale =
-    [ Table.text (Table.columnId "name") (text locale "Gruppe" "Section") .name [ Table.minWidth 160 ]
+sectionColumns : Settings.Settings -> Locale -> List (Table.Column CourseSection Msg)
+sectionColumns settings locale =
+    [ Table.text (Table.columnId "name") (text locale "Gruppe" "Section") .name [ Table.minWidth 160, Table.cell (\s -> ListKit.link settings (Route.SectionDetail s.id) s.name) ]
     , Table.text (Table.columnId "term") (text locale "Termin" "Term") .term [ Table.width 160 ]
     , Table.text (Table.columnId "block") (text locale "Blokk" "Block") .block [ Table.width 90 ]
     , Table.int (Table.columnId "enrolled") (text locale "Påmeldt" "Enrolled") .enrolled [ Table.alignRight, Table.width 110 ]

@@ -1,6 +1,7 @@
 module Copy exposing
     ( administration
     , appName
+    , checkingSession
     , comfortable
     , compact
     , dark
@@ -162,6 +163,11 @@ password locale =
 signIn : Locale -> String
 signIn locale =
     pick locale "Logg inn" "Sign in"
+
+
+checkingSession : Locale -> String
+checkingSession locale =
+    pick locale "Sjekker innloggingen" "Checking the session"
 
 
 demoUsers : Locale -> String

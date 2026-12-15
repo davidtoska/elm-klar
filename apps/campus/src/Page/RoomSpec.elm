@@ -5,6 +5,7 @@ module Page.RoomSpec exposing
     , fields
     , fill
     , form
+    , fromRoom
     , roomTypes
     )
 
@@ -70,6 +71,11 @@ toValues code building floor capacity roomType active =
 fields : Fields
 fields =
     Form.fields form
+
+
+fromRoom : Room -> Values
+fromRoom r =
+    { code = r.code, building = r.building, floor = r.floor, capacity = r.capacity, roomType = r.roomType, active = r.active }
 
 
 fill : Room -> Form.State () -> Form.State ()

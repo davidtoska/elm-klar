@@ -123,6 +123,43 @@ func TestStaffAndRoomWrites(t *testing.T) {
 	}
 }
 
+// A second writer holding the old version gets a 409 with the current record, for staff and rooms.
+func TestStaffAndRoomStaleVersion(t *testing.T) {
+	a := newApp(t, true)
+	admin := a.admin()
+	staff := map[string]any{"number": "T-9101", "firstName": "Eva", "lastName": "Versjon", "kind": "teacher", "maxWeeklyLessons": 20}
+	r := a.do("POST", "/api/staff", staff, opts{cookie: admin})
+	if r.status != 201 {
+		t.Fatalf("%d %s", r.status, r.body)
+	}
+	path := fmt.Sprintf("/api/staff/%d", int(r.json()["id"].(float64)))
+	staff["version"] = r.json()["version"]
+	staff["phone"] = "11111111"
+	if r = a.do("PUT", path, staff, opts{cookie: admin}); r.status != 200 {
+		t.Fatalf("first writer: %d %s", r.status, r.body)
+	}
+	staff["phone"] = "22222222"
+	if r = a.do("PUT", path, staff, opts{cookie: admin}); r.status != 409 || r.json()["current"].(map[string]any)["phone"] != "11111111" {
+		t.Fatalf("stale staff: %d %s", r.status, r.body)
+	}
+
+	room := map[string]any{"code": "v101", "building": "V", "floor": 1, "capacity": 20, "type": "lab"}
+	r = a.do("POST", "/api/rooms", room, opts{cookie: a.registrar()})
+	if r.status != 201 {
+		t.Fatalf("%d %s", r.status, r.body)
+	}
+	path = fmt.Sprintf("/api/rooms/%d", int(r.json()["id"].(float64)))
+	room["version"] = r.json()["version"]
+	room["capacity"] = 25
+	if r = a.do("PUT", path, room, opts{cookie: a.registrar()}); r.status != 200 {
+		t.Fatalf("first writer: %d %s", r.status, r.body)
+	}
+	room["capacity"] = 30
+	if r = a.do("PUT", path, room, opts{cookie: a.registrar()}); r.status != 409 || r.json()["current"].(map[string]any)["capacity"] != float64(25) {
+		t.Fatalf("stale room: %d %s", r.status, r.body)
+	}
+}
+
 func TestSearchRespectsPermissions(t *testing.T) {
 	a := newApp(t, true)
 	kinds := func(cookie, q string) map[string]int {

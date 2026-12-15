@@ -330,26 +330,13 @@ func signIn(c *Ctx) (any, error) {
 // /api/session. Sign-in and the demo switch both end here.
 func (c *Ctx) openSession(up *User, action, summary string) (any, error) {
 	u := *up
-	now := c.now()
-	token := newToken()
-	expires := now.Add(sessionLifetime)
 	tx, err := c.s.store.db.Begin()
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = tx.Rollback() }()
-	ua := c.r.UserAgent()
-	if len(ua) > 200 {
-		ua = ua[:200]
-	}
-	if _, err := tx.Exec(`DELETE FROM sessions WHERE expires_at < ?`, stamp(now)); err != nil {
-		return nil, err
-	}
-	if _, err := tx.Exec(`INSERT INTO sessions(token_hash,user_id,created_at,expires_at,last_seen_at,ip,user_agent) VALUES(?,?,?,?,?,?,?)`,
-		tokenHash(token), u.ID, stamp(now), stamp(expires), stamp(now), c.ip(), ua); err != nil {
-		return nil, err
-	}
-	if _, err := tx.Exec(`UPDATE users SET last_seen_at=? WHERE id=?`, stamp(now), u.ID); err != nil {
+	token, err := c.insertSession(tx, u.ID)
+	if err != nil {
 		return nil, err
 	}
 	if err := c.writeRow(tx, auditRow{UserID: u.ID, UserName: u.Name, Action: action, Entity: "user", EntityID: u.ID,
@@ -359,13 +346,40 @@ func (c *Ctx) openSession(up *User, action, summary string) (any, error) {
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
-	http.SetCookie(c.w, &http.Cookie{Name: sessionCookie, Value: token, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: int(sessionLifetime / time.Second)}) // relative: Expires from a --clock in the past makes the browser drop the cookie
+	c.setSessionCookie(token)
 	if u.Kind == "staff" {
 		u.perms = setOf(staffPlatform[u.StaffRole])
 	} else if u.perms, err = memberPerms(c.db, u.RoleID); err != nil {
 		return nil, err
 	}
 	return c.s.sessionAnswer(c.db, &u)
+}
+
+// insertSession stores a new session of the user inside the caller's transaction and returns
+// the token (only its hash is stored). Sign-in and the invitation accept both use it.
+func (c *Ctx) insertSession(db DB, userID int64) (string, error) {
+	now := c.now()
+	token := newToken()
+	ua := c.r.UserAgent()
+	if len(ua) > 200 {
+		ua = ua[:200]
+	}
+	if _, err := db.Exec(`DELETE FROM sessions WHERE expires_at < ?`, stamp(now)); err != nil {
+		return "", err
+	}
+	if _, err := db.Exec(`INSERT INTO sessions(token_hash,user_id,created_at,expires_at,last_seen_at,ip,user_agent) VALUES(?,?,?,?,?,?,?)`,
+		tokenHash(token), userID, stamp(now), stamp(now.Add(sessionLifetime)), stamp(now), c.ip(), ua); err != nil {
+		return "", err
+	}
+	if _, err := db.Exec(`UPDATE users SET last_seen_at=? WHERE id=?`, stamp(now), userID); err != nil {
+		return "", err
+	}
+	return token, nil
+}
+
+// setSessionCookie sends the cookie after the transaction that stored the session committed.
+func (c *Ctx) setSessionCookie(token string) {
+	http.SetCookie(c.w, &http.Cookie{Name: sessionCookie, Value: token, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: int(sessionLifetime / time.Second)}) // relative: Expires from a --clock in the past makes the browser drop the cookie
 }
 
 func actorKindOf(u *User) string {

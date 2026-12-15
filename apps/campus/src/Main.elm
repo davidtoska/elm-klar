@@ -28,6 +28,8 @@ import Page.Guardians
 import Page.Portal
 import Page.Rooms
 import Page.Search
+import Page.Section
+import Page.Sections
 import Page.Settings
 import Page.SignIn
 import Page.Staff
@@ -136,7 +138,7 @@ update msg model =
                 clean =
                     case decision of
                         Just _ ->
-                            LeaveGuard.setDirty "student-form" False guard
+                            cleanGuard guard
 
                         Nothing ->
                             guard
@@ -174,7 +176,7 @@ update msg model =
                                     { held
                                         | route = Route.parse url
                                         , query = Route.queryOf url
-                                        , guard = LeaveGuard.setDirty "student-form" False guard
+                                        , guard = cleanGuard guard
                                         , shell = AppShell.setPage (Navigation.entries model.settings (permissions model)) (Route.section (Route.parse url)) shell
                                     }
                         in
@@ -255,7 +257,13 @@ update msg model =
                     goTo route ( next, Cmd.batch [ Cmd.map ChromeMsg cmd, Nav.pushUrl model.navKey (Route.href route) ] ) next
 
                 Just Chrome.SaveForm ->
-                    update (StudentFormMsg Page.StudentForm.save) next
+                    (case model.page of
+                        CourseFormPage _ ->
+                            update (CourseFormMsg Page.CourseForm.save) next
+
+                        _ ->
+                            update (StudentFormMsg Page.StudentForm.save) next
+                    )
                         |> Tuple.mapSecond (\saving -> Cmd.batch [ Cmd.map ChromeMsg cmd, saving ])
 
                 Nothing ->
@@ -303,7 +311,17 @@ update msg model =
             withContext model (\context -> embed CoursePage CourseMsg (Page.Course.update context inner page) model)
 
         ( CourseFormMsg inner, CourseFormPage page ) ->
-            withContext model (\context -> embed CourseFormPage CourseFormMsg (Page.CourseForm.update context inner page) model)
+            withContext model
+                (\context ->
+                    let
+                        ( next, cmd, effect ) =
+                            Page.CourseForm.update context inner page
+                    in
+                    embed CourseFormPage
+                        CourseFormMsg
+                        ( next, cmd, effect )
+                        { model | guard = LeaveGuard.setDirty "course-form" (Page.CourseForm.isDirty next) model.guard }
+                )
 
         ( StaffMsg inner, StaffPage page ) ->
             withContext model (\context -> embed StaffPage StaffMsg (Page.Staff.update context inner page) model)
@@ -313,6 +331,12 @@ update msg model =
 
         ( RoomsMsg inner, RoomsPage page ) ->
             withContext model (\context -> embed RoomsPage RoomsMsg (Page.Rooms.update context inner page) model)
+
+        ( SectionsMsg inner, SectionsPage page ) ->
+            withContext model (\context -> embed SectionsPage SectionsMsg (Page.Sections.update context inner page) model)
+
+        ( SectionMsg inner, SectionPage page ) ->
+            withContext model (\context -> embed SectionPage SectionMsg (Page.Section.update context inner page) model)
 
         ( SearchMsg inner, SearchPage page ) ->
             withContext model
@@ -494,9 +518,16 @@ signedOut model =
         , signIn = Page.SignIn.init
         , chrome = Chrome.init
         , students = Page.Students.init
-        , guard = LeaveGuard.setDirty "student-form" False model.guard
+        , guard = cleanGuard model.guard
         , page = NoPage
     }
+
+
+{-| The guard forgets every form: the person gave the drafts up (or the session ended).
+-}
+cleanGuard : LeaveGuard.Guard String Route -> LeaveGuard.Guard String Route
+cleanGuard guard =
+    guard |> LeaveGuard.setDirty "student-form" False |> LeaveGuard.setDirty "course-form" False
 
 
 {-| Start what the current page needs, when the user is signed in and may open it.
@@ -613,7 +644,7 @@ enter model =
                                         page
 
                                     _ ->
-                                        Page.Staff.init
+                                        Page.Staff.init nonce
 
                             ( next, cmd, effect ) =
                                 Page.Staff.enter context model.query kept
@@ -625,6 +656,24 @@ enter model =
 
                     Route.Rooms ->
                         Page.Rooms.init context nonce |> openWith RoomsPage RoomsMsg open
+
+                    Route.Sections ->
+                        let
+                            kept =
+                                case model.page of
+                                    SectionsPage page ->
+                                        page
+
+                                    _ ->
+                                        Page.Sections.init
+
+                            ( next, cmd, effect ) =
+                                Page.Sections.enter context model.query kept
+                        in
+                        apply effect ( { shelled | page = SectionsPage next }, Cmd.map SectionsMsg cmd )
+
+                    Route.SectionDetail id ->
+                        Page.Section.init context nonce id |> openWith SectionPage SectionMsg open
 
                     Route.Search ->
                         let

@@ -51,7 +51,7 @@ Support and Finance (Emma, Thomas) are departments, not engineering teams: they 
 - Messages are written in both languages where they are made (`c.say(en, nb)`).
 - Preferences: one JSON object `{"locale","mode","density"}` per user, `PUT /preferences`.
 
-## Data model (migrations 1 `foundation`, 2 `catalogue`, 3 `telemetry`)
+## Data model (migrations 1 `foundation`, 2 `catalogue`, 3 `telemetry`, 4 `logs`)
 
 Migration 3: `metric_series(id, service_id, metric, unit)`, `metric_points(series_id, tier 60|3600, ts, value, peak)` WITHOUT ROWID, `fault_episodes(id, service_id, kind, cause, magnitude, started_at, planned_end, ended_at, deploy_id, injected_by, scenario)`.
 
@@ -104,7 +104,7 @@ after now, so the client needs no time zone database) and `teams` (every team wi
 | 1 Sign in `/sign-in` (demo users) | built (S4) |
 | 3 Services `/services` (ServerList, filter bar, `rule=` in the address, CSV link) | built (S4) |
 | 4 Service `/services/:key` (facts, tabs Overview with four signal charts under the range bar, Dependencies, Deploys, History) | built (S8, 15 Dec): range, compare and refresh in the address (`range=7d&compare=week&refresh=10s`), pause button; latency chart is a combo with deploys as bars on the second axis |
-| 2 Overview `/` (four tiles each on its own request, health matrix worst first, request and error lines, recent deploys) | partial (S8): custom range and click-to-narrow, the incident list, on-call list and "For you" row come later |
+| 2 Overview `/` (four tiles each on its own request, health matrix worst first, request and error lines, recent deploys) | partial (S8): the incident list, on-call list and "For you" row come later (custom range, B16: two date-time pickers under the bar, `since=&until=` in the address; a click on a chart point narrows one step down the preset ladder, centred on the point) |
 | 30 Simulator `/simulator` (clock state, four scenarios on a service, active faults with End, the chain deploy to page, advance one minute on a frozen clock) | built (S8); the rule, incident and page steps stay without a time until S11-S17 |
 | 30 Frame: settings, not found, no access (S4); sign-in lands on `/services`; `/search`, print | partial: settings, not found, no access built |
 | 5 Service form `/services/new`, `/services/:key/edit` (Form + Spec, server field problems, version and ConflictResolver on 409, Edit by permission and team) | built (S5, 15 Dec): LeaveGuard; depends-on is a `MultiSelect` with `serverSearch` over `GET /api/services?q=`; field labels in both languages; C5c, C9, C10 and C14 pass over the routes of S4 and S5 |
@@ -130,13 +130,13 @@ after now, so the client needs no time zone database) and `teams` (every team wi
 | `server/auth.go` | changed (hash format, 36 permissions, `ownsTeam`, demo switch) | |
 | `server/http.go` | changed (`/api`, wrappers, headers, embed) | |
 | `server/incidents.go` | removed | S16 |
-| `server/logs.go` | removed | S9 |
+| `server/logs.go`, `logquery.go`, `seed_logs.go` | built (S9, B16): list, histogram, detail, context, tail, trace, CSV | S9 |
 | `server/main.go` | changed (port 8806, flags, clock) | |
 | `server/metrics.go` | removed | S6 |
 | `server/migrations.go` | changed (one `foundation` migration, D10) | |
 | `server/oncall.go` | removed | S15 |
 | `server/rules.go` | kept as `rule.go` | S3 (whitelist `toSQL`) |
-| `server/seed.go` | changed (areas); log generator removed | S9 (`git show 03a010b:apps/pulse/server/seed.go`) |
+| `server/seed.go` | changed (areas; area 4 `logs`) | S9 |
 | `server/server_test.go` | removed | foundation tests in `foundation_test.go` |
 | `server/status.go` | removed | S21 |
 | `server/store.go` | changed (4 connections, named migrations, `nextNumber`) | |
@@ -148,3 +148,5 @@ S4 (shell, routes), S8 (metrics), S10 (logs) and S18-S19 (incidents) write them 
 them with `git show cede4bf:apps/pulse/src/<file>`.
 
 Decisions of S7 (15 Dec): the step order is episodes first, then points, so the model that writes the points knows the new faults. "Bad deploy" starts its waiting fault at the second minute boundary after the deploy (60-120 s, not exactly 60 s) so the first one-minute step still shows the old error rate. Retention runs when a step crosses an hour boundary and at catch-up. Tiles: `errorRate` and `latency` (p95 of tier-1 services) compare the last 60 minutes with the 60 before and carry 12 five-minute trend values; `incidents` and `alerts` answer 0 until S17 and S11.
+
+Migration 4 `logs` (S9, 15 Dec): `logs(id, ts ms, service_id, host_id, level 1-5, template_id, message, trace_id, status, duration_ms, fingerprint)` with indexes on `ts`, `service_id`, `level` where >= 3, `trace_id` and `fingerprint`; `log_rollup(bucket, service_id, level, n)` per five minutes. L1: ids follow time. L2: the rollup sums to `COUNT(*)`. Decisions of S9: `level:error` means error and above (levels 4-5; a comma list means exactly those); the typed query is `service`, `level`, `host`, `status` (`500` or `5xx`), `trace`, `-` negation, quoted phrases and substring text, an unknown key or value is 422 on `q`; the chips travel as `rule=` (service, level, host, status, duration). A filter the indexes answer (service, trace, level >= warn, no negation, no text, no rule) gives an exact `total`; any other scans the newest 250 000 ids of the range and answers `capped: true, total: null` when the range holds more. The histogram reads `log_rollup` for service and level filters when both edges are on five-minute marks (bucket 5 minutes or wider), else the lines. The seed spreads lines evenly over time (no day/night curve; deviation from plan 3.4) and does not raise errors during fault episodes yet. `/traces/:id` of an unknown trace is an empty list, not 404. The small seed has 600 lines in the last hour, every second one on `payments-1`; the tick and the catch-up write whole minutes at the rate of the newest stored minute (10 a minute small, 100 full), up to seven days, and retention drops older lines on a rollup bucket edge. The full-seed budget test `TestFullSeedBudget` is written and gated, not run.

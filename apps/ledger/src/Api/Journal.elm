@@ -43,7 +43,11 @@ type alias EntryLine =
     , accountName : String
     , debit : Money
     , credit : Money
+    , baseDebit : Money
+    , baseCredit : Money
     , memo : String
+    , vatCode : String
+    , generated : Bool
     }
 
 
@@ -108,7 +112,11 @@ entryLineDecoder code =
         |> req "accountName" Decode.string
         |> andMap (major "debit")
         |> andMap (major "credit")
+        |> andMap (nokMoney "baseDebit")
+        |> andMap (nokMoney "baseCredit")
         |> req "memo" Decode.string
+        |> req "vatCode" Decode.string
+        |> req "generated" Decode.bool
 
 
 entryDecoder : Decoder Entry

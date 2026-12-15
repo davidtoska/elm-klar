@@ -78,7 +78,7 @@ func deleteView(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if owner != c.user.ID && rank(c.user.Role) < rank("lead") {
+	if owner != c.user.ID && !c.user.can("view.share") {
 		return nil, fail(403, "forbidden", "Only the owner or a team lead can delete this view.", "Bare eieren eller en teamleder kan slette denne visningen.")
 	}
 	if _, err = c.db.Exec(`DELETE FROM saved_views WHERE id=?`, id); err != nil {

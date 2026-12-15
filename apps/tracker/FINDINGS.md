@@ -5,6 +5,16 @@ workaround. The library was not changed. These come from the first slices (Go se
 shell, backlog and issue detail). The Elm client compiles and passes `klar-lint`, but it has
 not yet been driven in a browser (S3 forms, projects and sprints included).
 
+## S10 (15 Dec 2026)
+
+- No library gap met. Two notes for the next slices: Elm accepts several imports under one
+  alias (`import Copy` and `import Copy.Sprint as Copy`), which let the Copy split leave every
+  call site unchanged; and `SideNav.item` returns `SideNav.Entry`, not an `Item` (the module
+  reference calls it an entry, a guess cost one compile).
+- The browser helper `page.click(selector, text)` needs the exact text of one element; the
+  segmented controls of the settings page have an id on a wrapper whose children are not
+  reachable as `#setting-theme *`, so C10 clicks `label, button, span` by text.
+
 ## Open
 
 1. **Icon names cannot be searched from the module reference.** I guessed `Icon.listChecks`

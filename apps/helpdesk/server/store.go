@@ -173,6 +173,22 @@ var migrations = []migration{
 	CREATE INDEX tickets_created_id ON tickets(created_at, id);
 	CREATE INDEX tickets_created_day ON tickets(created_day, id);
 	CREATE INDEX tickets_resolved_day ON tickets(resolved_day);`},
+	{5, "five roles, queue membership and ticket events", `
+	ALTER TABLE users ADD COLUMN role_name TEXT NOT NULL DEFAULT '';
+	UPDATE users SET role_name = role;
+	ALTER TABLE users ADD COLUMN availability TEXT NOT NULL DEFAULT 'online' CHECK(availability IN ('online','away','offline'));
+	ALTER TABLE users ADD COLUMN capacity INTEGER NOT NULL DEFAULT 25;
+	ALTER TABLE users ADD COLUMN signature TEXT NOT NULL DEFAULT '';
+	ALTER TABLE users ADD COLUMN last_assigned_at TEXT NOT NULL DEFAULT '';
+	ALTER TABLE queues ADD COLUMN restricted INTEGER NOT NULL DEFAULT 0;
+	ALTER TABLE queues ADD COLUMN version INTEGER NOT NULL DEFAULT 1;
+	CREATE TABLE queue_members(queue_id INTEGER NOT NULL REFERENCES queues(id), user_id INTEGER NOT NULL REFERENCES users(id), PRIMARY KEY(queue_id, user_id));
+	CREATE INDEX queue_members_user ON queue_members(user_id);
+	INSERT INTO queue_members(queue_id, user_id) SELECT q.id, u.id FROM queues q CROSS JOIN users u WHERE u.active = 1;
+	CREATE TABLE ticket_events(id INTEGER PRIMARY KEY, ticket_id INTEGER NOT NULL REFERENCES tickets(id), at TEXT NOT NULL, actor_id INTEGER,
+	  actor_name TEXT NOT NULL, kind TEXT NOT NULL, from_value TEXT NOT NULL DEFAULT '', to_value TEXT NOT NULL DEFAULT '', cause TEXT NOT NULL DEFAULT '');
+	CREATE INDEX ticket_events_ticket ON ticket_events(ticket_id, id);
+	CREATE INDEX ticket_events_kind ON ticket_events(kind, at);`},
 }
 
 func (s *Store) migrate() error {

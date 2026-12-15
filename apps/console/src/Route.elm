@@ -21,6 +21,9 @@ type Route
     | TenantMembers Int
     | TenantEdit Int
     | TenantMember Int Int
+    | TenantInvitations Int
+    | TenantInviteNew Int
+    | Invite String
     | Profile
     | Appearance
     | NotFound
@@ -54,6 +57,15 @@ toString route =
 
         TenantMember id uid ->
             "tenants/" ++ String.fromInt id ++ "/members/" ++ String.fromInt uid
+
+        TenantInvitations id ->
+            "tenants/" ++ String.fromInt id ++ "/invitations"
+
+        TenantInviteNew id ->
+            "tenants/" ++ String.fromInt id ++ "/invitations/new"
+
+        Invite token ->
+            "invite/" ++ token
 
         Profile ->
             "settings/profile"
@@ -98,6 +110,9 @@ parser =
         , Parser.map TenantMembers (Parser.s "tenants" </> Parser.int </> Parser.s "members")
         , Parser.map TenantEdit (Parser.s "tenants" </> Parser.int </> Parser.s "edit")
         , Parser.map TenantMember (Parser.s "tenants" </> Parser.int </> Parser.s "members" </> Parser.int)
+        , Parser.map TenantInvitations (Parser.s "tenants" </> Parser.int </> Parser.s "invitations")
+        , Parser.map TenantInviteNew (Parser.s "tenants" </> Parser.int </> Parser.s "invitations" </> Parser.s "new")
+        , Parser.map Invite (Parser.s "invite" </> Parser.string)
         , Parser.map Profile (Parser.s "settings" </> Parser.s "profile")
         , Parser.map Appearance (Parser.s "settings" </> Parser.s "appearance")
         ]
@@ -136,6 +151,15 @@ title locale route =
 
         TenantMember _ _ ->
             Copy.member locale
+
+        TenantInvitations _ ->
+            Copy.invitations locale
+
+        TenantInviteNew _ ->
+            Copy.inviteMembers locale
+
+        Invite _ ->
+            Copy.invitations locale
 
         Profile ->
             Copy.profile locale

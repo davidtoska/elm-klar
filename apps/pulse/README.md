@@ -9,7 +9,9 @@ while using Klar. The build plan is `.autobuild/apps/pulse.md` in the autobuild 
 
 ## Status (slice S8, 15 Dec 2026)
 
-S8 adds the Overview at `/` (tiles, health matrix, request and error lines, recent deploys), the time range bar (range, compare, refresh and pause, all in the address), the golden-signal charts on the service page, the Live mark with the `/api/changes` poll, and the Simulator at `/simulator`. Tests: elm-test 50, browser files `browser.test.mjs` (16), `browser-telemetry.test.mjs` (2), `browser-observe.test.mjs` (4: J1 twice, simulator, C16).
+S8 adds the Overview at `/` (tiles, health matrix, request and error lines, recent deploys), the time range bar (range, compare, refresh and pause, all in the address), the golden-signal charts on the service page, the Live mark with the `/api/changes` poll, and the Simulator at `/simulator`. Run B16 finished it: a custom range (two date-time pickers, `since=&until=` in the address), a click on a chart point narrows the range one step, and a failed refresh shows the stale notice. Tests: elm-test 60, browser files `browser.test.mjs` (16), `browser-telemetry.test.mjs` (2), `browser-observe.test.mjs` (7: J1 range, narrow, custom, tile, stale, simulator, C16).
+
+S9 (B16) adds logs on the server: migration `logs`, 600 lines in the small seed and 1 000 000 in the full one, `GET /api/logs` (offset/limit, `q`, `rule`, `since`/`until`), `/logs/histogram`, `/logs/{id}`, `/logs/{id}/context`, `/logs/tail`, `/traces/{id}` and `/logs/export.csv`. The explorer screen is S10.
 
 ## Earlier status (slice S4, 14 Dec 2026)
 
@@ -131,16 +133,16 @@ key or value is 422.
 | | Bar | Now |
 | --- | --- | --- |
 | Routed screens | 24+ | 5 (sign-in, services, service, settings, and the not found / no access frame) |
-| Elm + Go code with tests | 18 000+ | 3 463: Elm 248, Go 2 362, Go tests 853 |
-| Largest table, full seed | 50 000+ | 64 (users); telemetry from S6 |
+| Elm + Go code with tests | 18 000+ | 16 740 after S9: Elm 6 683, Go 7 199, Go tests 2 858 |
+| Largest table, full seed | 50 000+ | `logs` 1 000 000 (written, not measured); `metric_points` about 806 000 |
 | Full seed time | 15 s | not measured (foundation only) |
-| Small seed, largest table | 600 or fewer, under 1 s | 16 users |
+| Small seed, largest table | 600 or fewer, under 1 s | `logs` 600 |
 | Roles, permissions, per-record rule | 4+, 12+, 1 | 5, 36, `ownsTeam` |
 | Demo users | 6+ | 6 |
-| Go test functions | 60+ | 23; every route of the table hit; coverage not measured by the lane |
+| Go test functions | 60+ | 75 after S9; every route of the table hit; coverage not measured by the lane |
 | `go test ./server -short` | 20 s | 14.9 s (test binary run, compile excluded) |
-| elm-test cases | 15+ | 31 |
+| elm-test cases | 15+ | 60 |
 | Browser cases | 22+ | 16 (C1-C10 parts, C14, C15 CSV, palette, ownership, leave guard, depends-on search) |
 | klar-lint | 0 and 0 | ok |
-| Largest Elm module / Go file | 800 / 600 | `Main.elm` 248 / `auth.go` 459 |
+| Largest Elm module / Go file | 800 / 600 | `Page/Service.elm` 620 / `auth.go` 459 |
 | `main.js` | 3.5 MB | 0.25 MB |

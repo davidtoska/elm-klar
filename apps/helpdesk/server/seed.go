@@ -35,6 +35,19 @@ var demoUsers = []struct {
 	{"admin@helpdesk.test", "Alma Strand", "admin", "helpdesk-admin-1", 1},
 	{"agent2@helpdesk.test", "Jonas Moen", "agent", "helpdesk-agent-2", 1},
 	{"vidar.wold@helpdesk.test", "Vidar Wold", "agent", "helpdesk-agent-9", 0},
+	{"observer@helpdesk.test", "Oda Viken", "observer", "helpdesk-observer-1", 1},
+	{"editor@helpdesk.test", "Eirin Åsheim", "editor", "helpdesk-editor-1", 1},
+}
+
+// Queue membership of the demo users (plan section 2). Ada and Leon work the five open
+// queues; Jonas also sits in the restricted one, and so does the administrator, who sees
+// every queue anyway. Eirin writes macros and articles for Onboarding and Accounts only.
+var demoMembers = map[string][]int{
+	"agent@helpdesk.test":  {1, 2, 3, 4, 5},
+	"agent2@helpdesk.test": {1, 2, 3, 4, 5, 6},
+	"editor@helpdesk.test": {3, 4},
+	"lead@helpdesk.test":   {1, 2, 3, 4, 5},
+	"admin@helpdesk.test":  {1, 2, 3, 4, 5, 6},
 }
 
 var firstNames = strings.Fields("Anna Bjorn Camilla Daniel Elin Frode Greta Henrik Ida Jonas Kari Lars Maja Nils Olga Per Ragna Sigrid Tor Ulla Vidar Wenche Yngve Aase Birger Cathrine Dag Eva Finn Gro Hakon Ingrid Joar Karin Leif Mari Ole Randi Stein")
@@ -49,8 +62,8 @@ type topic struct {
 	detail  string
 }
 
-var queueNames = []string{"Billing", "Technical", "Onboarding", "Accounts", "Sales"}
-var queueNotes = []string{"Invoices, refunds and payment problems", "Bugs, outages and integrations", "New customers getting started", "Logins, users and permissions", "Plans, quotes and renewals"}
+var queueNames = []string{"Billing", "Technical", "Onboarding", "Accounts and access", "Integrations", "Security and privacy"}
+var queueNotes = []string{"Invoices, refunds and payment problems", "Bugs, outages and performance", "New customers getting started", "Logins, users and permissions", "Webhooks, the API and single sign-on", "Incidents and data requests: members only"}
 var tagNames = []string{"bug", "feature-request", "vip", "refund", "outage", "how-to", "security", "billing-error", "onboarding", "churn-risk", "integration", "data-request"}
 var tagColors = []string{"danger", "info", "warning", "neutral", "danger", "neutral", "warning", "warning", "success", "danger", "info", "neutral"}
 var products = []string{"the billing portal", "the mobile app", "the API", "the dashboard", "single sign-on", "the export tool", "webhooks", "the invoice archive"}
@@ -64,7 +77,7 @@ var topics = []topic{
 	{"%s returns 500 errors", 1, []int{0, 10}, "Since this morning every call fails.\n\n```\nHTTP 500 Internal Server Error\n```"},
 	{"%s is very slow today", 1, []int{0}, "Pages take more than ten seconds to load."},
 	{"Data export from %s is empty", 1, []int{0, 11}, "I run the export and the file has only the header row."},
-	{"Webhook deliveries stopped", 1, []int{4, 10}, "We have received **no** webhook events since 09:00."},
+	{"Webhook deliveries stopped", 4, []int{4, 10}, "We have received **no** webhook events since 09:00."},
 	{"Possible security issue in %s", 1, []int{6}, "I think a session stays valid after sign-out."},
 	{"How do I get started with %s?", 2, []int{5, 8}, "We are new customers and need a short walk-through."},
 	{"Import our customer list into %s", 2, []int{8, 11}, "We have a CSV with 4 000 rows. Which columns are required?"},
@@ -73,9 +86,9 @@ var topics = []topic{
 	{"Add a new administrator", 3, []int{5}, "Please make our new colleague an administrator."},
 	{"Single sign-on loops back to the login page", 3, []int{0, 10}, "After the identity provider step we land on the login page again."},
 	{"Remove a former employee's access", 3, []int{6}, "Please deactivate this user today."},
-	{"Quote for 200 additional seats", 4, []int{}, "We are growing and need a price for 200 more seats."},
-	{"Renewal conditions for next year", 4, []int{9}, "We are considering alternatives, what can you offer on renewal?"},
-	{"Feature request: %s should support Markdown", 4, []int{1}, "It would save us a lot of time."},
+	{"Quote for 200 additional seats", 0, []int{}, "We are growing and need a price for 200 more seats."},
+	{"Renewal conditions for next year", 0, []int{9}, "We are considering alternatives, what can you offer on renewal?"},
+	{"Feature request: %s should support Markdown", 1, []int{1}, "It would save us a lot of time."},
 }
 
 var agentReplies = []string{
@@ -137,7 +150,7 @@ func seedDemo(store *Store, today time.Time, cfg seedSize) error {
 			if e != nil {
 				panic(e)
 			}
-			must(tx.Exec(`INSERT INTO users(id,email,name,role,password_hash,active,created_at) VALUES(?,?,?,?,?,?,?)`, i+1, u.email, u.name, u.role, h, u.active, ts(now.AddDate(-2, 0, 0))))
+			must(tx.Exec(`INSERT INTO users(id,email,name,role,role_name,password_hash,active,created_at) VALUES(?,?,?,'agent',?,?,?,?)`, i+1, u.email, u.name, u.role, h, u.active, ts(now.AddDate(-2, 0, 0))))
 		}
 		var agentIDs []int64
 		agentIDs = append(agentIDs, 1, 4)
@@ -148,11 +161,22 @@ func seedDemo(store *Store, today time.Time, cfg seedSize) error {
 				role = "lead"
 			}
 			email := fmt.Sprintf("%s.%d@helpdesk.test", strings.ToLower(strings.ReplaceAll(name, " ", ".")), i+1)
-			must(tx.Exec(`INSERT INTO users(id,email,name,role,password_hash,created_at) VALUES(?,?,?,?,?,?)`, i+1, email, name, role, "", ts(now.AddDate(-1, -i%10, 0))))
+			must(tx.Exec(`INSERT INTO users(id,email,name,role,role_name,password_hash,created_at) VALUES(?,?,?,'agent',?,?,?)`, i+1, email, name, role, "", ts(now.AddDate(-1, -i%10, 0))))
 			agentIDs = append(agentIDs, int64(i+1))
 		}
 		for i, q := range queueNames {
-			must(tx.Exec(`INSERT INTO queues(id,name,description) VALUES(?,?,?)`, i+1, q, queueNotes[i]))
+			must(tx.Exec(`INSERT INTO queues(id,name,description,restricted) VALUES(?,?,?,?)`, i+1, q, queueNotes[i], boolInt(i == len(queueNames)-1)))
+		}
+		// Queue membership: the demo users as above, every other staff member in the open queues.
+		for i, u := range demoUsers {
+			for _, q := range demoMembers[u.email] {
+				must(tx.Exec(`INSERT INTO queue_members(queue_id,user_id) VALUES(?,?)`, q, i+1))
+			}
+		}
+		for i := len(demoUsers); i < cfg.Staff; i++ {
+			for q := 1; q <= len(queueNames)-1; q++ {
+				must(tx.Exec(`INSERT INTO queue_members(queue_id,user_id) VALUES(?,?)`, q, i+1))
+			}
 		}
 		for i, t := range tagNames {
 			must(tx.Exec(`INSERT INTO tags(id,name,color) VALUES(?,?,?)`, i+1, t, tagColors[i]))

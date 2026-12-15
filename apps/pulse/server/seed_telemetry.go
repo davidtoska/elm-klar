@@ -44,7 +44,7 @@ var scriptedEpisodes = []struct {
 
 // rowInserter writes rows 100 at a time with one prepared statement per shape.
 type rowInserter struct {
-	tx      *sql.Tx
+	tx      DB
 	head    string
 	tuple   string
 	perRow  int
@@ -52,7 +52,7 @@ type rowInserter struct {
 	rows    int
 }
 
-func newRowInserter(tx *sql.Tx, head string, columns int) *rowInserter {
+func newRowInserter(tx DB, head string, columns int) *rowInserter {
 	return &rowInserter{tx: tx, head: head, tuple: "(" + placeholders(columns) + ")", perRow: columns}
 }
 

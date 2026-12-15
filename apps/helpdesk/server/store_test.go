@@ -100,7 +100,14 @@ func TestMigrations(t *testing.T) {
 		if plan != "standard" || orgID != 1 {
 			t.Fatalf("after migration 4 the old organisation has plan %q and its ticket org_id %d, want standard and 1", plan, orgID)
 		}
-		for table, want := range map[string]int{"users": 1, "sessions": 0, "preferences": 1, "tickets": 1, "customers": 1} {
+		var roleName string
+		var members int
+		s.db.QueryRow(`SELECT role_name FROM users WHERE id=1`).Scan(&roleName)
+		s.db.QueryRow(`SELECT COUNT(*) FROM queue_members WHERE user_id=1`).Scan(&members)
+		if roleName != "agent" || members != 1 {
+			t.Fatalf("after migration 5 the old user has role_name %q and %d queue memberships, want agent and 1", roleName, members)
+		}
+		for table, want := range map[string]int{"users": 1, "sessions": 0, "preferences": 1, "tickets": 1, "customers": 1, "ticket_events": 0} {
 			var n int
 			s.db.QueryRow(`SELECT COUNT(*) FROM ` + table).Scan(&n)
 			if n != want {

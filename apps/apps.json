@@ -117,7 +117,8 @@
         "output": "public/main.js"
       },
       "format": [
-        "src"
+        "src",
+        "tests"
       ],
       "lint": [
         "src"
@@ -217,7 +218,8 @@
       "verify": "verify",
       "browserTests": [
         "apps/console/scripts/browser.test.mjs",
-        "apps/console/scripts/browser-tenants.test.mjs"
+        "apps/console/scripts/browser-tenants.test.mjs",
+        "apps/console/scripts/browser-invitations.test.mjs"
       ]
     }
   ]

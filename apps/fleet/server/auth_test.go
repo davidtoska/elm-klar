@@ -15,26 +15,6 @@ import (
 	"time"
 )
 
-// The write routes of slice F2; TestEveryRouteIsHit relies on the tests below to hit them.
-var f2WriteRoutes = map[string]bool{
-	"PUT /api/preferences":      true,
-	"PUT /api/preferences/ui":   true,
-	"PUT /api/session/password": true,
-	// the route writes of F7 are hit by routes_test.go
-	"POST /api/routes":                   true,
-	"PUT /api/routes/{id}":               true,
-	"DELETE /api/routes/{id}":            true,
-	"PUT /api/routes/{id}/stops":         true,
-	"POST /api/routes/{id}/stops/insert": true,
-	"POST /api/routes/{id}/stops/remove": true,
-	"POST /api/routes/{id}/status":       true,
-	// the order actions of F8 are hit by order_actions_test.go
-	"POST /api/orders/{id}/hold":      true,
-	"POST /api/orders/{id}/release":   true,
-	"POST /api/orders/{id}/cancel":    true,
-	"POST /api/orders/{id}/reattempt": true,
-}
-
 func TestSecurityHeaders(t *testing.T) {
 	t.Parallel()
 	app := newServer(t)

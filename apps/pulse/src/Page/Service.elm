@@ -54,6 +54,7 @@ type alias Model =
     , service : Remote ServiceDetail
     , deploys : ServerList.State Int Deploy
     , range : Range
+    , bar : RangeBar.State
     , paused : Bool
     , gen : Int
     , signals : Dict String (Remote Query)
@@ -68,6 +69,8 @@ type Msg
     | DeploysMsg (ServerList.Msg Deploy)
     | GotDeploys String ServerList.Request (Result Api.Failure (ServerList.Answer Deploy))
     | RangeChanged Range
+    | BarMsg RangeBar.Msg
+    | PickPoint Int
     | TogglePause
     | Tick Time.Posix
     | GotSignal Int String (Result Api.Failure Query)
@@ -123,6 +126,7 @@ init ctx key query =
             , service = Remote.Loading
             , deploys = step.state
             , range = TimeRange.fromQuery query
+            , bar = RangeBar.init
             , paused = False
             , gen = 0
             , signals = Dict.fromList (List.map (\m -> ( m, Remote.Loading )) signalMetrics)
@@ -237,6 +241,29 @@ update ctx msg model =
                     newRange ctx range model
             in
             ( next, cmd, [ Replace (address next (Tabs.active next.tabs)) ] )
+
+        BarMsg inner ->
+            let
+                ( bar, barCmd, picked ) =
+                    RangeBar.update ctx.settings model.range inner model.bar
+
+                shown =
+                    { model | bar = bar }
+            in
+            case picked of
+                Just range ->
+                    newRange ctx range shown |> (\( m, c ) -> ( m, Cmd.batch [ c, Cmd.map BarMsg barCmd ], [ Replace (address m (Tabs.active m.tabs)) ] ))
+
+                Nothing ->
+                    ( shown, Cmd.map BarMsg barCmd, [] )
+
+        PickPoint index ->
+            case Maybe.andThen (\centre -> TimeRange.narrow (Signals.nowOf ctx.settings) centre model.range) (Dict.get "requests" model.signals |> Maybe.andThen (\r -> Signals.pickedAt r index)) of
+                Just range ->
+                    newRange ctx range model |> (\( m, c ) -> ( m, c, [ Replace (address m (Tabs.active m.tabs)) ] ))
+
+                Nothing ->
+                    ( model, Cmd.none, [] )
 
         TogglePause ->
             ( { model | paused = not model.paused }, Cmd.none, [] )
@@ -473,10 +500,10 @@ signals ctx model =
             Dict.get metric model.signals |> Maybe.withDefault Remote.NotAsked
 
         line metric title unit =
-            Signals.lineView ctx.settings { id = "chart-" ++ metric, title = title, unit = unit, retry = RetrySignals } previous (remote metric)
+            Signals.lineView ctx.settings { id = "chart-" ++ metric, title = title, unit = unit, retry = RetrySignals, onPick = Just PickPoint } previous (remote metric)
     in
     Layout.stack [ Layout.gap 4 ]
-        [ RangeBar.view ctx.settings { range = model.range, paused = model.paused, onRange = RangeChanged, onPause = TogglePause }
+        [ RangeBar.view ctx.settings { range = model.range, paused = model.paused, state = model.bar, onRange = RangeChanged, onPause = TogglePause, onBar = BarMsg }
         , if model.paused then
             Text.caption (Copy.pausedNote l)
 
@@ -486,7 +513,7 @@ signals ctx model =
             [ line "requests" (Copy.signalRequests l) ""
             , line "error_rate" (Copy.signalErrorRate l) "%"
             , Signals.comboView ctx.settings
-                { id = "chart-latency_p95", title = Copy.signalLatency l, unit = "ms", deploysLabel = Copy.deploysTab l, retry = RetrySignals }
+                { id = "chart-latency_p95", title = Copy.signalLatency l, unit = "ms", deploysLabel = Copy.deploysTab l, retry = RetrySignals, onPick = Just PickPoint }
                 previous
                 (remote "latency_p95")
                 model.recent

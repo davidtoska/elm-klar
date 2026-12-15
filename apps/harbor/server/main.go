@@ -24,11 +24,12 @@ type config struct {
 	host, database, public string
 	port                   int
 	demo                   bool
+	size                   seedSize
 	start                  time.Time // the --clock instant; zero when the real clock is used
 }
 
-// parseConfig reads the flags of COMMON 1.2 that Harbor has so far. --seed-size, --simulate
-// and --simulate-interval arrive with the seed (H5) and the ticker (H21).
+// parseConfig reads the flags of COMMON 1.2 that Harbor has so far. --simulate and
+// --simulate-interval arrive with the ticker (H21).
 func parseConfig(args []string, output io.Writer) (config, error) {
 	var c config
 	set := flag.NewFlagSet("harbor", flag.ContinueOnError)
@@ -39,7 +40,12 @@ func parseConfig(args []string, output io.Writer) (config, error) {
 	set.StringVar(&c.public, "public", "", "Directory of compiled assets; empty serves the embedded files")
 	set.BoolVar(&c.demo, "demo", false, "Enable synthetic persona sign-in; local evaluation only")
 	at := set.String("clock", "", "Start the server clock at this RFC 3339 instant (needs --demo)")
+	sizeName := set.String("seed-size", "small", "Size of a new database: small or full")
 	if e := set.Parse(args); e != nil {
+		return c, e
+	}
+	var e error
+	if c.size, e = parseSeedSize(*sizeName); e != nil {
 		return c, e
 	}
 	if !c.demo {
@@ -85,7 +91,7 @@ func main() {
 		log.Fatal(e)
 	}
 	defer store.db.Close()
-	if e = store.seed(); e != nil {
+	if e = seedDemo(store, clock(), c.size); e != nil {
 		log.Fatal(e)
 	}
 	listener, e := net.Listen("tcp", net.JoinHostPort(c.host, strconv.Itoa(c.port)))

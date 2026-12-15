@@ -22,6 +22,8 @@ import Page.Guardians
 import Page.Portal
 import Page.Rooms
 import Page.Search
+import Page.Section
+import Page.Sections
 import Page.Settings
 import Page.SignIn
 import Page.Staff
@@ -54,6 +56,8 @@ type Page
     | StaffPage Page.Staff.Model
     | StaffMemberPage Page.StaffMember.Model
     | RoomsPage Page.Rooms.Model
+    | SectionsPage Page.Sections.Model
+    | SectionPage Page.Section.Model
     | SearchPage Page.Search.Model
 
 
@@ -104,6 +108,8 @@ type Msg
     | StaffMsg Page.Staff.Msg
     | StaffMemberMsg Page.StaffMember.Msg
     | RoomsMsg Page.Rooms.Msg
+    | SectionsMsg Page.Sections.Msg
+    | SectionMsg Page.Section.Msg
     | SearchMsg Page.Search.Msg
     | SettingsMsg Page.Settings.Msg
     | Tick Time.Posix

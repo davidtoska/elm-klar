@@ -3,7 +3,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { startApp, api, apiSignIn, people, see, goto, signIn, signOut, checkPage, problems } from './server.mjs';
+import { startApp, api, apiSignIn, people, see, goto, signIn, signOut, checkPage, problems, englishBrowser } from './server.mjs';
 
 let server;
 let page;
@@ -12,8 +12,7 @@ before(async () => {
   server = await startApp();
   page = await browser({ waitMs: 20000 });
   // the machine's own language (Norwegian here) must not decide the language of these cases
-  await page.send('Emulation.setLocaleOverride', { locale: 'en-US' });
-  await page.send('Emulation.setUserAgentOverride', { userAgent: await page.evaluate('navigator.userAgent'), acceptLanguage: 'en-US' });
+  await englishBrowser(page);
 });
 
 after(async () => {
@@ -378,5 +377,144 @@ test('staff and rooms: the drawer saves a change and a new room', { timeout: 120
   await see(page, 'ZR1');
   const rooms = (await api(server.url, astrid, 'GET', '/api/rooms')).body;
   assert.equal(rooms.find((r) => r.code === 'ZR1').capacity, 18);
+  assert.deepEqual(problems(page, expected), []);
+});
+
+test('course form: a 409 keeps the draft and merges, and a dirty form asks before it is left', { timeout: 120000 }, async () => {
+  const marte = await apiSignIn(server.url, people.marte);
+  const astrid = await apiSignIn(server.url, people.astrid);
+  const department = (await api(server.url, marte, 'GET', '/api/departments')).body[0];
+  const own = { code: 'CF1', title: 'Merge course', departmentId: department.id, yearLevel: 10, kind: 'core', credits: 3, weeklyLessons: 3, doubleLesson: false, requiresRoomType: '', description: '', active: true, prerequisites: [] };
+  const made = await api(server.url, marte, 'POST', '/api/courses', own);
+  assert.equal(made.status, 201);
+  const id = made.body.id;
+  await signIn(page, server.url, people.marte, `/courses/${id}/edit`);
+  await page.wait('document.querySelector("#course-title") && document.querySelector("#course-title").value === "Merge course"', 'the edit form');
+
+  // someone else changes the title and the credits while this form is open
+  const theirs = await api(server.url, astrid, 'PUT', `/api/courses/${id}`, { ...own, version: made.body.version, title: 'Their title', credits: 5 });
+  assert.equal(theirs.status, 200);
+  await page.text('#course-title', 'My title');
+  await page.text('#course-description', 'my words');
+  await page.click('#course-save');
+  await see(page, 'Someone else changed this course');
+  assert.equal(await page.evaluate('document.querySelector("#course-title").value'), 'My title', 'the draft is kept');
+  assert.equal((await api(server.url, marte, 'GET', `/api/courses/${id}`)).body.title, 'Their title', 'nothing was overwritten');
+  await page.click('button', 'Use all theirs');
+  await page.click('button', 'Apply resolved values');
+  await page.wait('/^\\/courses\\/\\d+$/.test(location.pathname)', 'the saved course');
+  const now = (await api(server.url, marte, 'GET', `/api/courses/${id}`)).body;
+  assert.deepEqual({ title: now.title, credits: now.credits, description: now.description }, { title: 'Their title', credits: 5, description: 'my words' });
+
+  // the leave guard: a link away from a dirty course form asks, Stay keeps the draft, Leave drops it
+  await goto(page, server.url + `/courses/${id}/edit`);
+  await page.wait('document.querySelector("#course-title") && document.querySelector("#course-title").value === "Their title"', 'the edit form again');
+  await page.text('#course-description', 'unsaved');
+  await page.click('nav a', 'Start');
+  await see(page, 'Leave without saving?');
+  await page.click('button', 'Stay');
+  assert.equal(await page.evaluate('document.querySelector("#course-description").value'), 'unsaved');
+  await page.click('nav a', 'Start');
+  await see(page, 'Leave without saving?');
+  await page.click('button', 'Leave');
+  await page.wait('location.pathname === "/" || location.pathname === "/start"', 'the start page');
+  assert.deepEqual(problems(page, expected), []);
+});
+
+test('staff: a new member from the list drawer, and a 409 on the edit drawer merges', { timeout: 120000 }, async () => {
+  const astrid = await apiSignIn(server.url, people.astrid);
+  await signIn(page, server.url, people.astrid, '/staff');
+  await page.wait('!!document.querySelector("#staff-new")', 'the staff list');
+  await page.click('#staff-new');
+  await page.wait('!!document.querySelector("#staff-firstname")', 'the drawer');
+  await page.click('#staff-save');
+  await see(page, 'Required');
+  await page.text('#staff-firstname', 'Nina');
+  await page.text('#staff-lastname', 'Drawer');
+  await page.text('#staff-number', 'T-8801');
+  await page.click('#staff-save');
+  await page.wait('/^\\/staff\\/\\d+$/.test(location.pathname)', 'the new member');
+  await see(page, 'T-8801');
+  const id = Number(await page.evaluate('location.pathname.split("/").pop()'));
+  const made = (await api(server.url, astrid, 'GET', `/api/staff/${id}`)).body;
+  assert.equal(made.lastName, 'Drawer');
+
+  const body = { number: made.number, firstName: made.firstName, lastName: made.lastName, kind: made.kind, departmentId: made.departmentId || 0, email: '', phone: '', maxWeeklyLessons: made.maxWeeklyLessons, active: true };
+  await page.click('#staff-edit');
+  await page.wait('!!document.querySelector("#staff-phone")', 'the edit drawer');
+  const theirs = await api(server.url, astrid, 'PUT', `/api/staff/${id}`, { ...body, version: made.version, phone: '44445555' });
+  assert.equal(theirs.status, 200);
+  await page.text('#staff-phone', '99998888');
+  await page.text('#staff-email', 'nina@example.test');
+  await page.click('#staff-save');
+  await see(page, 'Someone else changed this staff member');
+  assert.equal(await page.evaluate('document.querySelector("#staff-phone").value'), '99998888', 'the draft is kept');
+  await page.click('button', 'Use all theirs');
+  await page.click('button', 'Apply resolved values');
+  await page.wait('!document.querySelector("#staff-phone")', 'the drawer to close');
+  const now = (await api(server.url, astrid, 'GET', `/api/staff/${id}`)).body;
+  assert.deepEqual({ phone: now.phone, email: now.email }, { phone: '44445555', email: 'nina@example.test' });
+  assert.deepEqual(problems(page, expected), []);
+});
+
+test('rooms: a 409 on the edit drawer keeps the draft and merges', { timeout: 120000 }, async () => {
+  const astrid = await apiSignIn(server.url, people.astrid);
+  const room = { code: 'RM409', building: 'Merge', floor: 1, capacity: 20, type: 'classroom', active: true };
+  const made = await api(server.url, astrid, 'POST', '/api/rooms', room);
+  assert.equal(made.status, 201);
+  await signIn(page, server.url, people.astrid, '/rooms');
+  await page.wait(`!!document.querySelector("#room-edit-${made.body.id}")`, 'the room row');
+  await page.click(`#room-edit-${made.body.id}`);
+  await page.wait('document.querySelector("#room-capacity") && document.querySelector("#room-capacity").value === "20"', 'the drawer');
+  const theirs = await api(server.url, astrid, 'PUT', `/api/rooms/${made.body.id}`, { ...room, version: made.body.version, capacity: 30 });
+  assert.equal(theirs.status, 200);
+  await page.text('#room-capacity', '25');
+  await page.text('#room-building', 'Merged');
+  await page.click('#room-save');
+  await see(page, 'Someone else changed this room');
+  assert.equal(await page.evaluate('document.querySelector("#room-capacity").value'), '25', 'the draft is kept');
+  await page.click('button', 'Use all theirs');
+  await page.click('button', 'Apply resolved values');
+  await page.wait('!document.querySelector("#room-code")', 'the drawer to close');
+  const now = (await api(server.url, astrid, 'GET', '/api/rooms')).body.find((r) => r.id === made.body.id);
+  assert.deepEqual({ capacity: now.capacity, building: now.building }, { capacity: 30, building: 'Merged' });
+  assert.deepEqual(problems(page, expected), []);
+});
+
+// F3 is read here and never changed (J8 of S7 drops from it).
+test('sections: on Term 2 Chemistry 11-1 is full with three waiting, Jonas Lie first; the term survives a reload', { timeout: 120000 }, async () => {
+  const marte = await apiSignIn(server.url, people.marte);
+  const term2 = (await api(server.url, marte, 'GET', '/api/terms')).body.find((t) => t.status === 'open');
+  const chem = (await api(server.url, marte, 'GET', `/api/sections?term=${term2.id}&q=Chemistry%2011-1`)).body.items[0];
+  assert.equal(chem.enrolled, chem.capacity, 'F3 is full');
+  assert.equal(chem.waiting, 3);
+  await signIn(page, server.url, people.marte, '/sections');
+  await page.wait('!!document.querySelector("#section-term")', 'the sections list');
+  await choose('#section-term', `${term2.name} (open for enrolment)`);
+  await page.wait(`location.search.includes("term=${term2.id}")`, 'the term in the address');
+  const bar = `[role=progressbar][aria-label="Filled: Chemistry 11-1"]`;
+  await page.wait(`!!document.querySelector(${JSON.stringify(bar)})`, 'the fill bar of Chemistry 11-1');
+  assert.equal(await page.evaluate(`document.querySelector(${JSON.stringify(bar)}).getAttribute("aria-valuetext")`), `${chem.enrolled} / ${chem.capacity}`);
+
+  await goto(page, server.url + `/sections?term=${term2.id}`);
+  await page.wait(`!!document.querySelector(${JSON.stringify(bar)})`, 'the bar after the reload');
+  assert.ok((await page.evaluate('location.search')).includes(`term=${term2.id}`));
+  assert.ok((await checkPage(page)).length === 0, (await checkPage(page)).join('; '));
+
+  await page.click('a', 'Chemistry 11-1');
+  await page.wait(`location.pathname === "/sections/${chem.id}"`, 'the section');
+  await page.click('[role=tab]', `Waiting list${chem.waiting}`); // the tab's text ends in its count
+  await page.wait('!!document.querySelector("[aria-label=\\"Waiting list\\"] tbody tr")', 'the waiting list');
+  const first = await page.evaluate('document.querySelector("[aria-label=\\"Waiting list\\"] tbody tr").innerText');
+  assert.ok(first.includes('Jonas Lie'), first);
+
+  // the capacity drawer refuses a capacity under the enrolled count, on its field, and saves nothing
+  await page.click('#section-capacity-edit');
+  await page.wait('!!document.querySelector("#section-capacity")', 'the capacity drawer');
+  await page.text('#section-capacity', '1');
+  await page.click('#section-save');
+  await see(page, 'the capacity cannot be lower');
+  await page.click('#section-cancel');
+  assert.equal((await api(server.url, marte, 'GET', `/api/sections/${chem.id}`)).body.capacity, chem.capacity);
   assert.deepEqual(problems(page, expected), []);
 });

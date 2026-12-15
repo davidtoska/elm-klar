@@ -11,6 +11,8 @@ module Copy exposing
     , editTenant
     , email
     , goToStart
+    , invitations
+    , inviteMembers
     , member
     , members
     , navOrganisation
@@ -296,6 +298,16 @@ member locale =
 undo : Locale -> String
 undo locale =
     Locale.pick locale { nb = "Angre", en = "Undo" }
+
+
+invitations : Locale -> String
+invitations locale =
+    Locale.pick locale { nb = "Invitasjoner", en = "Invitations" }
+
+
+inviteMembers : Locale -> String
+inviteMembers locale =
+    Locale.pick locale { nb = "Inviter medlemmer", en = "Invite members" }
 
 
 members : Locale -> String

@@ -438,9 +438,14 @@ view context route listQuery state =
         , listQuery = listQuery
         , extras =
             \detail ->
-                [ Page.TicketEdit.viewEdit context.settings state.edit |> Html.map EditMsg
-                , Page.TicketEdit.viewCsat context.settings state.edit detail.ticket |> Html.map EditMsg
-                ]
+                -- The edit and rating forms are drawn only for someone who may change the ticket.
+                if blockedReason context.settings context.user detail.ticket /= Nothing then
+                    []
+
+                else
+                    [ Page.TicketEdit.viewEdit context.settings state.edit |> Html.map EditMsg
+                    , Page.TicketEdit.viewCsat context.settings state.edit detail.ticket |> Html.map EditMsg
+                    ]
         }
 
 
@@ -495,6 +500,36 @@ badges settings ticket =
     ]
 
 
+{-| Why this person may not change the ticket, or Nothing: the role lacks `ticket.update`,
+or the ticket's queue is not one of theirs and the role may not assign anyone. The server
+decides (403 `notQueueMember`); this only draws the controls disabled with the reason.
+-}
+blockedReason : Settings -> Api.User -> Api.Ticket -> Maybe String
+blockedReason settings user ticket =
+    let
+        l =
+            Settings.locale settings
+    in
+    if not (List.member "ticket.update" user.permissions) then
+        Just (Copy.needsPermission l "ticket.update")
+
+    else if List.member "ticket.assignAny" user.permissions || List.any (\queue -> queue.id == ticket.queueId) user.queues then
+        Nothing
+
+    else
+        Just (Copy.notQueueMember l ticket.queue)
+
+
+lockAttrs : Maybe String -> List (Button.Attribute msg)
+lockAttrs reason =
+    case reason of
+        Just text ->
+            [ Button.disabled True, Button.title text ]
+
+        Nothing ->
+            []
+
+
 actions : Msgs msg -> Data msg -> Api.Detail -> List (Html msg)
 actions msgs data detail =
     let
@@ -509,31 +544,37 @@ actions msgs data detail =
 
         finished =
             ticket.status == "solved" || ticket.status == "closed"
+
+        reason =
+            blockedReason data.settings data.user ticket
+
+        locked =
+            lockAttrs reason
     in
     [ if mine || finished then
         Html.text ""
 
       else
-        Button.view [ Button.secondary, Button.id "assign-me", Button.icon Icon.users, Button.onClick msgs.assignToMe, Button.settings data.settings ] (Copy.assignToMe l)
+        Button.view ([ Button.secondary, Button.id "assign-me", Button.icon Icon.users, Button.onClick msgs.assignToMe, Button.settings data.settings ] ++ locked) (Copy.assignToMe l)
     , if finished then
         Html.text ""
 
       else if ticket.status == "pending" then
-        Button.view [ Button.secondary, Button.id "back-to-open", Button.onClick (msgs.setStatus "open"), Button.settings data.settings ] (Copy.Sla.backToOpen l)
+        Button.view ([ Button.secondary, Button.id "back-to-open", Button.onClick (msgs.setStatus "open"), Button.settings data.settings ] ++ locked) (Copy.Sla.backToOpen l)
 
       else
         Layout.row [ Layout.gap 8 ]
-            [ Button.view [ Button.secondary, Button.id "pending-customer", Button.onClick (msgs.setPending "customer"), Button.settings data.settings ] (Copy.Sla.pendingCustomer l)
-            , Button.view [ Button.secondary, Button.id "pending-vendor", Button.onClick (msgs.setPending "vendor"), Button.settings data.settings ] (Copy.Sla.pendingVendor l)
+            [ Button.view ([ Button.secondary, Button.id "pending-customer", Button.onClick (msgs.setPending "customer"), Button.settings data.settings ] ++ locked) (Copy.Sla.pendingCustomer l)
+            , Button.view ([ Button.secondary, Button.id "pending-vendor", Button.onClick (msgs.setPending "vendor"), Button.settings data.settings ] ++ locked) (Copy.Sla.pendingVendor l)
             ]
     , if finished then
-        Button.view [ Button.secondary, Button.id "reopen", Button.onClick (msgs.setStatus "open"), Button.settings data.settings ] (Copy.reopen l)
+        Button.view ([ Button.secondary, Button.id "reopen", Button.onClick (msgs.setStatus "open"), Button.settings data.settings ] ++ locked) (Copy.reopen l)
 
       else
-        Button.view [ Button.primary, Button.id "solve", Button.icon Icon.shieldCheck, Button.onClick (msgs.setStatus "solved"), Button.settings data.settings ] (Copy.solve l)
+        Button.view ([ Button.primary, Button.id "solve", Button.icon Icon.shieldCheck, Button.onClick (msgs.setStatus "solved"), Button.settings data.settings ] ++ locked) (Copy.solve l)
     , case data.macros of
         Remote.Loaded macros ->
-            if List.isEmpty macros || ticket.status == "closed" then
+            if List.isEmpty macros || ticket.status == "closed" || reason /= Nothing then
                 Html.text ""
 
             else
@@ -604,15 +645,24 @@ replyForm msgs data detail =
         l =
             Settings.locale data.settings
 
+        reason =
+            blockedReason data.settings data.user detail.ticket
+
         closed =
-            detail.ticket.status == "closed"
+            detail.ticket.status == "closed" || reason /= Nothing
 
         reply =
             data.reply
     in
     Card.view [ Card.title (Copy.reply l), Card.headingLevel 3 ]
         [ Layout.stack [ Layout.gap 12 ]
-            [ TextArea.view
+            [ case reason of
+                Just text ->
+                    Alert.view [ Alert.tone Theme.Info, Alert.settings data.settings ] text
+
+                Nothing ->
+                    Html.text ""
+            , TextArea.view
                 [ TextArea.id "reply-body"
                 , TextArea.label (Copy.replyLabel l)
                 , TextArea.hint (Copy.replyHint l)

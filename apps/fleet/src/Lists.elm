@@ -1,13 +1,146 @@
-module Lists exposing (Followed, Setup, answer, follow, quick)
+module Lists exposing (Followed, Kind, Msg(..), Out, Page, Place, Setup, answer, enter, follow, init, quick, update)
 
 {-| The glue every `ServerList` page of Fleet shares (orders, vehicles, and the lists of later
-slices): what to do with a step, and what to do with the server's answer.
+slices): the page's state (the list, its status control, the window the server cut it to),
+what to do with a step, and what to do with the server's answer.
+
+Main keeps one `Page` per list, hands it the `Place` (is the list's own address shown, and
+what is the address's query now) and takes back an `Out`: the query to remember, an address to
+write, or a failure that ends the session.
+
 -}
 
 import Api exposing (Failure, Paged)
+import Json.Decode exposing (Decoder)
 import Klar.Date as Date
+import Klar.Select as Select
 import Klar.ServerList as ServerList
 import Time
+
+
+type alias Page row =
+    { list : ServerList.State Int row
+    , status : Select.State String
+    , window : ( Int, Maybe String )
+    }
+
+
+type Msg row
+    = Table (ServerList.Msg row)
+    | Status (Select.Msg String)
+    | Got ServerList.Request (Result Failure (Paged row))
+    | Quick String
+    | Refresh
+
+
+{-| What differs between the lists: the server's resource name (also the id prefix), the page's
+path, the parameters the list owns, the row decoder and what a quick filter does.
+-}
+type alias Kind row =
+    { name : String
+    , path : String
+    , params : List String
+    , decoder : Decoder row
+    , quick : String -> List ( String, String ) -> List ( String, String )
+    }
+
+
+type alias Place =
+    { onRoute : Bool, query : String }
+
+
+type alias Out =
+    { query : String, address : Maybe String, expired : Maybe Failure }
+
+
+{-| A server list with the page's own parameters declared. `ServerList.init` always returns a
+first request: before sign-in only its state is kept; `enter` asks when the page may ask.
+-}
+init : Kind row -> Page row
+init kind =
+    { list = (ServerList.init kind.name []).state |> ServerList.setParamNames kind.params
+    , status = Select.init (kind.name ++ "-status")
+    , window = ( 0, Nothing )
+    }
+
+
+{-| The page was opened: the list takes its query from the address.
+-}
+enter : Kind row -> Place -> Page row -> ( Page row, Cmd (Msg row), Out )
+enter kind place page =
+    step kind place page (ServerList.fromQueryString place.query page.list)
+
+
+update : Kind row -> Place -> Msg row -> Page row -> ( Page row, Cmd (Msg row), Out )
+update kind place msg page =
+    case msg of
+        Table inner ->
+            step kind place page (ServerList.update inner page.list)
+
+        Status inner ->
+            -- The status control changed: the list takes the new status as its own parameter (and
+            -- goes back to page 1). A message that left the value as it was only opens or closes
+            -- the control and asks nothing.
+            let
+                ( status, cmd ) =
+                    Select.update inner page.status
+
+                ( next, more, out ) =
+                    if Select.value status /= Select.value page.status then
+                        step kind place { page | status = status } (ServerList.setParams (Api.withParam "status" (Select.value status) (ServerList.params page.list)) page.list)
+
+                    else
+                        ( { page | status = status }, Cmd.none, unchanged place )
+            in
+            ( next, Cmd.batch [ Cmd.map Status cmd, more ], out )
+
+        Quick name ->
+            step kind place page (ServerList.setParams (kind.quick name (ServerList.params page.list)) page.list)
+
+        Refresh ->
+            step kind place page (ServerList.refresh page.list)
+
+        Got request result ->
+            case answer request result of
+                Ok inner ->
+                    step kind place { page | window = windowOf result } (ServerList.update inner page.list)
+
+                Err failure ->
+                    ( page, Cmd.none, { query = place.query, address = Nothing, expired = Just failure } )
+
+
+unchanged : Place -> Out
+unchanged place =
+    { query = place.query, address = Nothing, expired = Nothing }
+
+
+step : Kind row -> Place -> Page row -> ServerList.Step Int row -> ( Page row, Cmd (Msg row), Out )
+step kind place page next =
+    let
+        done =
+            follow
+                { path = kind.path
+                , onRoute = place.onRoute
+                , current = place.query
+                , toMsg = Table
+                , fetch = \request -> Api.get (Api.listUrl kind.name request) (Api.pagedDecoder kind.decoder) (Got request)
+                }
+                next
+    in
+    ( { page | list = done.state, status = Select.setValue done.status page.status }
+    , done.cmd
+    , { query = done.query, address = done.address, expired = Nothing }
+    )
+
+
+windowOf : Result Failure (Paged a) -> ( Int, Maybe String )
+windowOf result =
+    case result of
+        Ok paged ->
+            ( paged.windowDays, paged.windowFrom )
+
+        Err _ ->
+            ( 0, Nothing )
 
 
 type alias Setup row msg =
@@ -35,16 +168,16 @@ the page already has: before its first answer a list asks again for every addres
 so without the comparison the address and the list would call each other forever.
 -}
 follow : Setup row msg -> ServerList.Step Int row -> Followed row msg
-follow setup step =
+follow setup next =
     let
         address =
-            ServerList.toQueryString step.state
+            ServerList.toQueryString next.state
 
         asks =
-            not (List.isEmpty step.requests)
+            not (List.isEmpty next.requests)
     in
-    { state = step.state
-    , status = Api.paramValue "status" (ServerList.params step.state)
+    { state = next.state
+    , status = Api.paramValue "status" (ServerList.params next.state)
     , query =
         if asks then
             address
@@ -53,8 +186,8 @@ follow setup step =
             setup.current
     , cmd =
         Cmd.batch
-            [ Cmd.map setup.toMsg step.cmd
-            , Cmd.batch (List.map setup.fetch step.requests)
+            [ Cmd.map setup.toMsg next.cmd
+            , Cmd.batch (List.map setup.fetch next.requests)
             ]
     , address =
         if asks && setup.onRoute && address /= setup.current then
@@ -83,7 +216,7 @@ answer request result =
 
 
 {-| The quick filters of the orders list as parameters of the list: each replaces the status
-and the dates and keeps the rest.
+and the dates and keeps the rest. `allDates` only lifts the server's default window.
 -}
 quick : Time.Zone -> Time.Posix -> String -> List ( String, String ) -> List ( String, String )
 quick zone now name params =
@@ -95,6 +228,9 @@ quick zone now name params =
             Date.fromPosix zone now |> Date.toIso
     in
     case name of
+        "allDates" ->
+            Api.withParam "window" (Just "all") params
+
         "unplanned" ->
             Api.withParam "status" (Just "new") cleared
 

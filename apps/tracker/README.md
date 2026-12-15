@@ -31,6 +31,14 @@ This is a work in progress, built in slices. See [SPEC.md](SPEC.md) for the targ
   activity feed (`/activity`) and the audit log (`/audit`, administrators, server paged, sorted,
   filtered by record and searched).
 
+Slice S10 (15 Dec 2026) restructured the client with no change in what it does: `Route.elm`
+(path routes, `title`, `href`), `Context.elm`, `Navigation.elm`, `Ui.elm`, `Api/Issues.elm`,
+`Page/SignIn`, `Page/Issues` (the backlog), `Page/Issue`, `Page/Settings`, `Page/NotFound`,
+`Copy/Project.elm` and `Copy/Sprint.elm`; `Main.elm` is 598 lines (was 1 859). The page title
+is `<page> - Tracker`, the zone comes from the session, the preferences are kept in
+`localStorage` (`tracker.preferences`, port `savePreferences`) and on the server, and a 401
+shows sign-in on the same address so signing in returns there.
+
 Not built yet: saved views screen, command palette (Ctrl+K), roadmap timeline, editing the
 workflow, members and labels of a project.
 
@@ -64,8 +72,9 @@ To run the server by hand: `go run ./server --demo --port 0 --db /tmp/tracker.sq
 
 ```sh
 npm test               # go test ./server
-npm run test:browser   # browser cases C1 and C3 (scripts/browser.test.mjs)
-npm run verify         # elm make (optimized), go test and the browser file
+npm run test:elm       # elm-test --offline: 50 cases (tests/RouteTest.elm, tests/ApiTest.elm)
+npm run test:browser   # browser cases C1, C2, C3, C9, C10 (scripts/browser.test.mjs)
+npm run verify         # elm make (optimized), go test, elm-test and the browser file
 ```
 
 ## Demo users

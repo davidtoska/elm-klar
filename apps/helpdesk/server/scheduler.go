@@ -90,6 +90,9 @@ func sweepSLA(db DB, now time.Time) error {
 			if err = systemAudit(db, now, "ticket.slaBreached", c.id, "First response is overdue"); err != nil {
 				return err
 			}
+			if err = addEvent(db, c.id, now, actor{}, "sla.breached", "", "firstResponse", ""); err != nil {
+				return err
+			}
 		}
 		if !isPaused(c.status, c.waitingOn) && c.resStamp == "" && c.resDue <= n {
 			if _, err = db.Exec(`UPDATE tickets SET resolution_breached_at=? WHERE id=?`, c.resDue, c.id); err != nil {
@@ -98,12 +101,18 @@ func sweepSLA(db DB, now time.Time) error {
 			if err = systemAudit(db, now, "ticket.slaBreached", c.id, "Resolution is overdue"); err != nil {
 				return err
 			}
+			if err = addEvent(db, c.id, now, actor{}, "sla.breached", "", "resolution", ""); err != nil {
+				return err
+			}
 		}
 		if c.riskAt <= n && c.nextDue > n && c.seen != c.nextDue {
 			if _, err = db.Exec(`UPDATE tickets SET at_risk_seen_due=? WHERE id=?`, c.nextDue, c.id); err != nil {
 				return err
 			}
 			if err = systemAudit(db, now, "ticket.slaAtRisk", c.id, "A clock is about to run out"); err != nil {
+				return err
+			}
+			if err = addEvent(db, c.id, now, actor{}, "sla.atRisk", "", "", ""); err != nil {
 				return err
 			}
 		}

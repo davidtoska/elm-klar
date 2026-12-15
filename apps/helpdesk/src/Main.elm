@@ -39,7 +39,7 @@ import Task
 import Time
 import Types exposing (Flags, Model, Msg(..), Session(..), densityFromKey, freshKey, modeFromKey, seed, withUser)
 import Url exposing (Url)
-import View exposing (context, currentUser, locale, navigation, shortcuts)
+import View exposing (canDo, context, currentUser, locale, navigation, shortcuts)
 
 
 port savePreferences : String -> Cmd msg
@@ -77,7 +77,7 @@ init flags url key =
     in
     ( { key = key
       , route = route
-      , shell = AppShell.init { id = "helpdesk-shell", key = key, url = url } |> AppShell.setPage (navigation settings) (Route.key route)
+      , shell = AppShell.init { id = "helpdesk-shell", key = key, url = url } |> AppShell.setPage (navigation settings (\_ -> True)) (Route.key route)
       , settings = settings
       , session = Booting
       , signIn = Page.SignIn.empty
@@ -113,7 +113,7 @@ enter route model0 =
         model =
             { model0
                 | route = route
-                , shell = AppShell.setPage (navigation model0.settings) (Route.key route) model0.shell
+                , shell = AppShell.setPage (navigation model0.settings (canDo model0)) (Route.key route) model0.shell
                 , notice = Nothing
             }
     in
@@ -125,8 +125,25 @@ enter route model0 =
             ( model, Cmd.none )
 
 
+{-| A page the role may not open is not loaded: it shows No access and asks for nothing.
+-}
 loadPage : Session.User -> Model -> ( Model, Cmd Msg )
 loadPage user model =
+    let
+        lacking =
+            Route.permission model.route
+                |> Maybe.map (\permission -> not (List.member permission user.permissions))
+                |> Maybe.withDefault False
+    in
+    if lacking then
+        ( model, Cmd.none )
+
+    else
+        loadAllowed user model
+
+
+loadAllowed : Session.User -> Model -> ( Model, Cmd Msg )
+loadAllowed user model =
     let
         l =
             locale model

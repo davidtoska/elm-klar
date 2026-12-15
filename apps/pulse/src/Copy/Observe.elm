@@ -1,16 +1,21 @@
 module Copy.Observe exposing
-    ( chainEmpty
+    ( applyRange
+    , chainEmpty
     , chainHeading
     , chainStep
     , compareLabel
     , compareName
+    , customActive
+    , customRange
     , endFault
     , faultEnded
     , faultsEmpty
     , faultsHeading
     , followedByFault
+    , fromLabel
     , goToOverview
     , goToSimulator
+    , incompleteRange
     , liveMark
     , matrixAria
     , matrixTitle
@@ -43,6 +48,7 @@ module Copy.Observe exposing
     , simModeName
     , simulatorLead
     , simulatorTitle
+    , spanProblem
     , stateHeading
     , stateLine
     , stepClock
@@ -52,6 +58,7 @@ module Copy.Observe exposing
     , tileErrorRate
     , tileIncidents
     , tileLatency
+    , toLabel
     , waiting
     , whenWaiting
     )
@@ -60,7 +67,7 @@ module Copy.Observe exposing
 -}
 
 import Klar.Locale as Locale exposing (Locale)
-import TimeRange exposing (Compare(..), Preset(..), Refresh(..))
+import TimeRange exposing (Compare(..), Preset(..), Refresh(..), SpanProblem(..))
 
 
 pick : Locale -> String -> String -> String
@@ -183,6 +190,48 @@ refreshName l refresh =
 
         Every60 ->
             pick l "1 min" "1 min"
+
+
+customRange : Locale -> String
+customRange l =
+    pick l "Custom range" "Egendefinert periode"
+
+
+fromLabel : Locale -> String
+fromLabel l =
+    pick l "From" "Fra"
+
+
+toLabel : Locale -> String
+toLabel l =
+    pick l "To" "Til"
+
+
+applyRange : Locale -> String
+applyRange l =
+    pick l "Show range" "Vis perioden"
+
+
+{-| The sentence above the charts while a custom span is shown.
+-}
+customActive : Locale -> String -> String -> String
+customActive l from to =
+    pick l ("Showing " ++ from ++ " to " ++ to ++ ".") ("Viser " ++ from ++ " til " ++ to ++ ".")
+
+
+incompleteRange : Locale -> String
+incompleteRange l =
+    pick l "Enter both a start and an end." "Fyll inn både start og slutt."
+
+
+spanProblem : Locale -> SpanProblem -> String
+spanProblem l problem =
+    case problem of
+        Backwards ->
+            pick l "The end must be at least a minute after the start." "Slutten må komme minst ett minutt etter starten."
+
+        TooLong ->
+            pick l "The range is at most 90 days." "Perioden er høyst 90 dager."
 
 
 pause : Locale -> String

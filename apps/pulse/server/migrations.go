@@ -79,4 +79,15 @@ CREATE TABLE fault_episodes(id INTEGER PRIMARY KEY, service_id INTEGER NOT NULL 
 CREATE INDEX fault_episodes_started ON fault_episodes(started_at);
 CREATE INDEX fault_episodes_ended ON fault_episodes(ended_at);
 CREATE INDEX fault_episodes_service ON fault_episodes(service_id, started_at);`},
+	{4, "logs", `
+CREATE TABLE logs(id INTEGER PRIMARY KEY, ts INTEGER NOT NULL, service_id INTEGER NOT NULL, host_id INTEGER NOT NULL,
+  level INTEGER NOT NULL CHECK(level BETWEEN 1 AND 5), template_id INTEGER NOT NULL, message TEXT NOT NULL,
+  trace_id INTEGER, status INTEGER, duration_ms INTEGER, fingerprint INTEGER);
+CREATE INDEX logs_ts ON logs(ts);
+CREATE INDEX logs_service ON logs(service_id);
+CREATE INDEX logs_level ON logs(level) WHERE level >= 3;
+CREATE INDEX logs_trace ON logs(trace_id) WHERE trace_id IS NOT NULL;
+CREATE INDEX logs_fingerprint ON logs(fingerprint) WHERE fingerprint IS NOT NULL;
+CREATE TABLE log_rollup(bucket INTEGER NOT NULL, service_id INTEGER NOT NULL, level INTEGER NOT NULL, n INTEGER NOT NULL,
+  PRIMARY KEY(bucket, service_id, level)) WITHOUT ROWID;`},
 }

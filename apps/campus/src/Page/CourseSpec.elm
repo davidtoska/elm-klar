@@ -6,6 +6,7 @@ module Page.CourseSpec exposing
     , encode
     , fields
     , fill
+    , fillPrerequisite
     , form
     , fromCourse
     , kinds

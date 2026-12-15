@@ -48,7 +48,7 @@ entries settings permissions =
                     []
                )
             ++ (if List.member "course.read" permissions then
-                    [ item Route.Courses Icon.book, item Route.Rooms Icon.building ]
+                    [ item Route.Courses Icon.book, item Route.Sections Icon.layers, item Route.Rooms Icon.building ]
 
                 else
                     []

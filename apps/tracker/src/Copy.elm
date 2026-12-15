@@ -1,15 +1,11 @@
 module Copy exposing
     ( accountMenu
-    , active
     , activityLine
-    , addToSprint
     , appName
     , apply
-    , archived
     , assignee
     , attemptsFailed
     , backlog
-    , backlogCandidates
     , backlogHint
     , bulkDone
     , bulkHint
@@ -17,10 +13,7 @@ module Copy exposing
     , bulkSelectSelected
     , bulkTitle
     , cancel
-    , capacity
     , children
-    , closeSprint
-    , closeSprintMessage
     , comfortable
     , comment
     , commentAdded
@@ -34,15 +27,11 @@ module Copy exposing
     , demoHint
     , density
     , description
-    , done
-    , donePoints
     , dueBeforeStart
     , dueDate
     , edit
     , editIssue
-    , editProject
     , editSelected
-    , editSprint
     , email
     , endDate
     , estimate
@@ -54,44 +43,31 @@ module Copy exposing
     , forbiddenEdit
     , goal
     , history
-    , inSprint
     , issueSection
     , issueSectionHint
     , issueType
-    , issues
     , keepAsIs
     , key
-    , keyHint
     , labelsHint
     , labelsLabel
     , language
-    , lead
     , light
     , loading
-    , members
     , name
     , newIssue
     , newIssueShort
-    , newProject
-    , newSprint
     , noActivity
     , noChildren
     , noComments
     , noIssues
-    , noLabels
-    , noLead
-    , noMembers
     , noParent
-    , noProjects
     , noSprint
-    , noSprints
     , notFound
     , notFoundHint
     , openIssues
-    , overcommitted
     , parent
     , password
-    , plannedPoints
+    , pick
     , planning
     , planningHint
     , priority
@@ -99,12 +75,8 @@ module Copy exposing
     , priorityName
     , project
     , projectAll
-    , projectSection
-    , projectSectionHint
     , projects
-    , projectsHint
     , reloadCurrent
-    , removeFromSprint
     , reporter
     , retry
     , save
@@ -118,15 +90,8 @@ module Copy exposing
     , signInTitle
     , signOut
     , sprint
-    , sprintSection
-    , sprintSectionHint
-    , sprintState
-    , sprintSummary
     , sprints
-    , sprintsHint
     , startDate
-    , startSprint
-    , startSprintMessage
     , status
     , statusChanged
     , switchDemoUser
@@ -136,7 +101,6 @@ module Copy exposing
     , typeAll
     , unassigned
     , updated
-    , workflow
     )
 
 {-| All text of the application, in both languages. Domain words that come from the server
@@ -702,202 +666,9 @@ projects l =
     pick l "Projects" "Prosjekter"
 
 
-projectsHint : Locale -> String
-projectsHint l =
-    pick l "Every project of the workspace with its open work." "Alle prosjekter i arbeidsområdet med åpent arbeid."
-
-
-newProject : Locale -> String
-newProject l =
-    pick l "New project" "Nytt prosjekt"
-
-
-editProject : Locale -> String
-editProject l =
-    pick l "Edit project" "Rediger prosjekt"
-
-
-projectSection : Locale -> String
-projectSection l =
-    pick l "Project" "Prosjekt"
-
-
-projectSectionHint : Locale -> String
-projectSectionHint l =
-    pick l "The key starts every issue number, for example WEB-12. It cannot be changed later." "Nøkkelen starter hvert saksnummer, for eksempel WEB-12. Den kan ikke endres senere."
-
-
-keyHint : Locale -> String
-keyHint l =
-    pick l "2 to 6 capital letters or digits" "2 til 6 store bokstaver eller sifre"
-
-
-lead : Locale -> String
-lead l =
-    pick l "Lead" "Leder"
-
-
-noLead : Locale -> String
-noLead l =
-    pick l "No lead" "Ingen leder"
-
-
-issues : Locale -> String
-issues l =
-    pick l "Issues" "Saker"
-
-
-done : Locale -> String
-done l =
-    pick l "Done" "Ferdig"
-
-
-archived : Locale -> String
-archived l =
-    pick l "Archived" "Arkivert"
-
-
-active : Locale -> String
-active l =
-    pick l "Active" "Aktiv"
-
-
-noProjects : Locale -> String
-noProjects l =
-    pick l "No projects yet." "Ingen prosjekter ennå."
-
-
-workflow : Locale -> String
-workflow l =
-    pick l "Workflow" "Arbeidsflyt"
-
-
-members : Locale -> String
-members l =
-    pick l "Members" "Medlemmer"
-
-
-noMembers : Locale -> String
-noMembers l =
-    pick l "No members." "Ingen medlemmer."
-
-
-noLabels : Locale -> String
-noLabels l =
-    pick l "No labels." "Ingen etiketter."
-
-
 sprints : Locale -> String
 sprints l =
     pick l "Sprints" "Sprinter"
-
-
-sprintsHint : Locale -> String
-sprintsHint l =
-    pick l "Planned, active and closed sprints with capacity against planned points." "Planlagte, aktive og avsluttede sprinter med kapasitet mot planlagte poeng."
-
-
-newSprint : Locale -> String
-newSprint l =
-    pick l "New sprint" "Ny sprint"
-
-
-editSprint : Locale -> String
-editSprint l =
-    pick l "Edit sprint" "Rediger sprint"
-
-
-sprintSection : Locale -> String
-sprintSection l =
-    pick l "Sprint" "Sprint"
-
-
-sprintSectionHint : Locale -> String
-sprintSectionHint l =
-    pick l "Only one sprint of a project can be active at a time." "Bare én sprint i et prosjekt kan være aktiv om gangen."
-
-
-sprintState : Locale -> String -> String
-sprintState l state =
-    case state of
-        "active" ->
-            pick l "Active" "Aktiv"
-
-        "closed" ->
-            pick l "Closed" "Avsluttet"
-
-        _ ->
-            pick l "Planned" "Planlagt"
-
-
-plannedPoints : Locale -> String
-plannedPoints l =
-    pick l "Planned points" "Planlagte poeng"
-
-
-donePoints : Locale -> String
-donePoints l =
-    pick l "Points done" "Poeng ferdig"
-
-
-capacity : Locale -> String
-capacity l =
-    pick l "Capacity" "Kapasitet"
-
-
-noSprints : Locale -> String
-noSprints l =
-    pick l "No sprints." "Ingen sprinter."
-
-
-sprintSummary : Locale -> String
-sprintSummary l =
-    pick l "Plan" "Plan"
-
-
-overcommitted : Locale -> String
-overcommitted l =
-    pick l "The planned points are above the capacity of the sprint." "De planlagte poengene er over kapasiteten til sprinten."
-
-
-inSprint : Locale -> String
-inSprint l =
-    pick l "Issues in this sprint" "Saker i denne sprinten"
-
-
-backlogCandidates : Locale -> String
-backlogCandidates l =
-    pick l "Open backlog issues of the project" "Åpne backlog-saker i prosjektet"
-
-
-addToSprint : Locale -> String
-addToSprint l =
-    pick l "Add to sprint" "Legg til i sprint"
-
-
-removeFromSprint : Locale -> String
-removeFromSprint l =
-    pick l "Remove from sprint" "Fjern fra sprint"
-
-
-startSprint : Locale -> String
-startSprint l =
-    pick l "Start sprint" "Start sprint"
-
-
-closeSprint : Locale -> String
-closeSprint l =
-    pick l "Close sprint" "Avslutt sprint"
-
-
-startSprintMessage : Locale -> String
-startSprintMessage l =
-    pick l "The sprint becomes active. Only one sprint of a project can be active." "Sprinten blir aktiv. Bare én sprint i et prosjekt kan være aktiv."
-
-
-closeSprintMessage : Locale -> String
-closeSprintMessage l =
-    pick l "Issues that are not done go back to the backlog. A closed sprint cannot be changed." "Saker som ikke er ferdige går tilbake til backlog. En avsluttet sprint kan ikke endres."
 
 
 newIssueShort : Locale -> String

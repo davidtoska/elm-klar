@@ -1,0 +1,269 @@
+module Editor exposing (Editor, buildEvent, editorFor, exdateLine, fromWall, newEditor, toWall)
+
+{-| The event editor's form: the fields of the dialog, how an event or the click of
+an empty slot fills them, and how they become an event to save.
+-}
+
+import Gcal exposing (Event, EventTime(..), ResponseStatus(..))
+import Klar.Date as Date exposing (Date)
+import Klar.DatePicker as DatePicker
+import Klar.DateTimePicker as DateTimePicker
+import Klar.Locale as Locale
+import Klar.Recurrence as Recurrence
+import Klar.RecurrencePicker as RecurrencePicker
+import Klar.Select as Select
+import Klar.TagInput as TagInput
+import Occurrence exposing (Occurrence)
+
+
+type alias Editor =
+    { original : Maybe Occurrence
+    , summary : String
+    , allDay : Bool
+    , start : DateTimePicker.State
+    , end : DateTimePicker.State
+    , startDay : DatePicker.State
+    , endDay : DatePicker.State
+    , repeat : RecurrencePicker.State
+    , calendar : Select.State String
+    , color : Select.State String
+    , location : String
+    , description : String
+    , guests : TagInput.State
+    , problem : Maybe String
+    , busy : Bool
+    }
+
+
+newEditor : Date -> Int -> String -> Editor
+newEditor date minute calendarId =
+    let
+        toTime m =
+            { hour = modBy 1440 m // 60, minute = modBy 60 m }
+
+        endMinute =
+            min (minute + 60) (23 * 60 + 45)
+    in
+    { original = Nothing
+    , summary = ""
+    , allDay = False
+    , start = DateTimePicker.init "event-start" |> DateTimePicker.setValue (Just { date = date, time = toTime minute })
+    , end = DateTimePicker.init "event-end" |> DateTimePicker.setValue (Just { date = date, time = toTime endMinute })
+    , startDay = DatePicker.init "event-start-day" |> DatePicker.setValue (Just date)
+    , endDay = DatePicker.init "event-end-day" |> DatePicker.setValue (Just date)
+    , repeat = RecurrencePicker.init "event-repeat" date
+    , calendar = Select.init "event-calendar" |> Select.setValue (Just calendarId)
+    , color = Select.init "event-color" |> Select.setValue (Just "")
+    , location = ""
+    , description = ""
+    , guests = TagInput.init "event-guests"
+    , problem = Nothing
+    , busy = False
+    }
+
+
+toWall : DateTimePicker.DateTime -> Int
+toWall dt =
+    Date.toEpochDay dt.date * 1440 + dt.time.hour * 60 + dt.time.minute
+
+
+fromWall : Int -> DateTimePicker.DateTime
+fromWall wall =
+    let
+        day =
+            floor (toFloat wall / 1440)
+
+        minute =
+            wall - day * 1440
+    in
+    { date = Date.fromEpochDay day, time = { hour = minute // 60, minute = modBy 60 minute } }
+
+
+{-| The editor for an existing event: a recurring event is edited as a series,
+from its first date.
+-}
+editorFor : Occurrence -> Editor
+editorFor occ =
+    let
+        event =
+            occ.event
+
+        base =
+            newEditor occ.date 540 occ.calendar.id
+    in
+    { base
+        | original = Just occ
+        , summary = event.summary
+        , location = event.location
+        , description = event.description
+        , color = Select.init "event-color" |> Select.setValue (Just event.colorId)
+        , guests = TagInput.init "event-guests" |> TagInput.setValues (List.filter (not << .organizer) event.attendees |> List.map .email)
+    }
+        |> (\e ->
+                case ( event.start, event.end ) of
+                    ( AllDay s, AllDay en ) ->
+                        { e
+                            | allDay = True
+                            , startDay = DatePicker.setValue (Just s) e.startDay
+                            , endDay = DatePicker.setValue (Just (Date.addDays -1 en)) e.endDay
+                            , repeat = RecurrencePicker.init "event-repeat" s |> RecurrencePicker.setValue (Occurrence.rule event)
+                        }
+
+                    _ ->
+                        let
+                            s =
+                                fromWall (Occurrence.wallOf event.start)
+
+                            en =
+                                fromWall (Occurrence.wallOf event.end)
+                        in
+                        { e
+                            | allDay = False
+                            , start = DateTimePicker.setValue (Just s) e.start
+                            , end = DateTimePicker.setValue (Just en) e.end
+                            , startDay = DatePicker.setValue (Just s.date) e.startDay
+                            , endDay = DatePicker.setValue (Just en.date) e.endDay
+                            , repeat = RecurrencePicker.init "event-repeat" s.date |> RecurrencePicker.setValue (Occurrence.rule event)
+                        }
+           )
+
+
+buildEvent : { zoneName : String, primaryId : String } -> Editor -> Result String ( String, Event )
+buildEvent env editor =
+    let
+        times =
+            if editor.allDay then
+                case ( DatePicker.value editor.startDay, DatePicker.value editor.endDay ) of
+                    ( Just s, Just e ) ->
+                        if Date.compare e s == LT then
+                            Err "The event ends before it starts."
+
+                        else
+                            Ok ( AllDay s, AllDay (Date.addDays 1 e) )
+
+                    _ ->
+                        Err "Choose the first and the last day."
+
+            else
+                case ( DateTimePicker.value editor.start, DateTimePicker.value editor.end ) of
+                    ( Just s, Just e ) ->
+                        if toWall e <= toWall s then
+                            Err "The event must end after it starts."
+
+                        else
+                            Ok
+                                ( Timed { date = s.date, minute = s.time.hour * 60 + s.time.minute, offset = "", timeZone = env.zoneName }
+                                , Timed { date = e.date, minute = e.time.hour * 60 + e.time.minute, offset = "", timeZone = env.zoneName }
+                                )
+
+                    _ ->
+                        Err "Choose when the event starts and ends."
+
+        original =
+            Maybe.map .event editor.original
+
+        recurrence startTime =
+            case RecurrencePicker.value editor.repeat of
+                Just r ->
+                    let
+                        keptExdates =
+                            case original of
+                                Just o ->
+                                    if Occurrence.wallOf o.start == Occurrence.wallOf startTime then
+                                        List.filter (String.startsWith "EXDATE") o.recurrence
+
+                                    else
+                                        []
+
+                                Nothing ->
+                                    []
+                    in
+                    Ok (("RRULE:" ++ Recurrence.toRRule r) :: keptExdates)
+
+                Nothing ->
+                    case RecurrencePicker.problem editor.repeat of
+                        Just problem ->
+                            Err (RecurrencePicker.problemText Locale.en problem)
+
+                        Nothing ->
+                            Ok []
+
+        previousAnswer email =
+            original
+                |> Maybe.map .attendees
+                |> Maybe.withDefault []
+                |> List.filter (\a -> a.email == email)
+                |> List.head
+
+        attendees =
+            TagInput.values editor.guests
+                |> List.map String.toLower
+                |> List.map
+                    (\email ->
+                        previousAnswer email
+                            |> Maybe.withDefault { email = email, displayName = "", self = False, organizer = False, optional = False, responseStatus = NeedsAction }
+                    )
+                |> (\guests ->
+                        case original of
+                            Just o ->
+                                List.filter .organizer o.attendees ++ guests
+
+                            Nothing ->
+                                guests
+                   )
+    in
+    times
+        |> Result.andThen
+            (\( start, end ) ->
+                recurrence start
+                    |> Result.map
+                        (\rec ->
+                            let
+                                base =
+                                    Maybe.withDefault (Gcal.emptyEvent start end) original
+                            in
+                            ( Select.value editor.calendar |> Maybe.withDefault env.primaryId
+                            , { base
+                                | summary = String.trim editor.summary
+                                , location = String.trim editor.location
+                                , description = editor.description
+                                , start = start
+                                , end = end
+                                , recurrence = rec
+                                , attendees =
+                                    if List.all .organizer attendees then
+                                        []
+
+                                    else
+                                        attendees
+                                , colorId = Select.value editor.color |> Maybe.withDefault ""
+                                , organizer = Nothing
+                                , iCalUID = ""
+                              }
+                            )
+                        )
+            )
+
+
+exdateLine : String -> Occurrence -> String
+exdateLine zoneName occ =
+    let
+        compact =
+            String.replace "-" "" (Date.toIso occ.date)
+    in
+    if occ.allDay then
+        "EXDATE;VALUE=DATE:" ++ compact
+
+    else
+        let
+            minute =
+                modBy 1440 occ.start
+        in
+        "EXDATE;TZID="
+            ++ zoneName
+            ++ ":"
+            ++ compact
+            ++ "T"
+            ++ String.padLeft 2 '0' (String.fromInt (minute // 60))
+            ++ String.padLeft 2 '0' (String.fromInt (modBy 60 minute))
+            ++ "00"

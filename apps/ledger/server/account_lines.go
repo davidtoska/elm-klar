@@ -183,3 +183,45 @@ func exportAccountLines(c *Ctx) (any, error) {
 		return []string{x.Number, x.Date, x.Memo, decimal(x.Debit), decimal(x.Credit), x.Currency, bal}, nil
 	})
 }
+
+// accountTrend is the closing balance of the account at the end of each of the last twelve
+// periods that have started (the sparkline of the chart of accounts). It reads period_balances,
+// so it costs one small query however many lines the account has.
+func accountTrend(c *Ctx) (any, error) {
+	id, err := c.id()
+	if err != nil {
+		return nil, err
+	}
+	if _, err := loadAccount(c.db, id); err != nil {
+		return nil, err
+	}
+	rows, err := c.db.Query(`SELECT substr(p.start_date,1,7), COALESCE(b.debit-b.credit,0)
+FROM periods p LEFT JOIN period_balances b ON b.period_id=p.id AND b.account_id=? WHERE p.start_date<=? ORDER BY p.start_date`, id, c.today)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	type point struct {
+		Month   string `json:"month"`
+		Balance int64  `json:"balance"`
+	}
+	all := []point{}
+	var run int64
+	for rows.Next() {
+		var p point
+		var move int64
+		if err := rows.Scan(&p.Month, &move); err != nil {
+			return nil, err
+		}
+		run += move
+		p.Balance = run
+		all = append(all, p)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(all) > 12 {
+		all = all[len(all)-12:]
+	}
+	return map[string]any{"items": all}, nil
+}

@@ -128,6 +128,47 @@ type accountInput struct {
 	Postable *bool  `json:"postable"`
 	Active   *bool  `json:"active"`
 	Revision int    `json:"version"`
+	// NameNb and VatCode are kept as they are when the request leaves them out.
+	NameNb  *string `json:"nameNb"`
+	VatCode *string `json:"vatCode"`
+}
+
+// systemLocked is what a system account's own fields say about a change to the fields a
+// system account may not change: code, kind and parent (its key is how the ledger finds it).
+func systemLocked(cur *Account, in *accountInput, v fieldErrors) {
+	if cur.SystemKey == "" {
+		return
+	}
+	if in.Code != cur.Code {
+		v.add("code", "The code of a system account cannot change.")
+	}
+	if in.Kind != cur.Kind {
+		v.add("kind", "The kind of a system account cannot change.")
+	}
+	same := (in.ParentID == nil && cur.ParentID == nil) || (in.ParentID != nil && cur.ParentID != nil && *in.ParentID == *cur.ParentID)
+	if !same {
+		v.add("parentId", "A system account cannot be moved.")
+	}
+}
+
+// validateNames checks the Norwegian name and the default VAT code, which are optional.
+func validateNames(db DB, in *accountInput, v fieldErrors) error {
+	if in.NameNb != nil {
+		*in.NameNb = strings.TrimSpace(*in.NameNb)
+		if utf8.RuneCountInString(*in.NameNb) > 80 {
+			v.add("nameNb", "Use at most 80 characters.")
+		}
+	}
+	if in.VatCode != nil && *in.VatCode != "" {
+		var n int
+		if err := db.QueryRow(`SELECT COUNT(*) FROM vat_codes WHERE code=? AND active=1`, *in.VatCode).Scan(&n); err != nil {
+			return err
+		}
+		if n == 0 {
+			v.add("vatCode", "Choose a VAT code from the list.")
+		}
+	}
+	return nil
 }
 
 var codePattern = regexp.MustCompile(`^[0-9]{4,6}$`)
@@ -198,12 +239,22 @@ func createAccount(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := validateNames(c.db, &in, v); err != nil {
+		return nil, err
+	}
 	if e := v.err(); e != nil {
 		return nil, e
 	}
 	postable := in.Postable == nil || *in.Postable
-	res, err := c.db.Exec(`INSERT INTO accounts(code,name,kind,parent_id,postable,active,created_at) VALUES(?,?,?,?,?,1,?)`,
-		in.Code, in.Name, in.Kind, in.ParentID, boolInt(postable), c.stamp())
+	nameNb, vat := "", ""
+	if in.NameNb != nil {
+		nameNb = *in.NameNb
+	}
+	if in.VatCode != nil {
+		vat = *in.VatCode
+	}
+	res, err := c.db.Exec(`INSERT INTO accounts(code,name,name_nb,vat_code,kind,parent_id,postable,active,created_at) VALUES(?,?,?,?,?,?,?,1,?)`,
+		in.Code, in.Name, nameNb, vat, in.Kind, in.ParentID, boolInt(postable), c.stamp())
 	if err != nil {
 		return nil, err
 	}
@@ -260,11 +311,22 @@ func updateAccount(c *Ctx) (any, error) {
 	if cur.SystemKey != "" && (!active || !postable) {
 		return nil, fail(409, "systemAccount", "This account is used by the system and cannot be deactivated or made a header.")
 	}
+	systemLocked(cur, &in, v)
+	if err := validateNames(c.db, &in, v); err != nil {
+		return nil, err
+	}
 	if e := v.err(); e != nil {
 		return nil, e
 	}
-	if _, err := c.db.Exec(`UPDATE accounts SET code=?,name=?,kind=?,parent_id=?,postable=?,active=?,version=version+1 WHERE id=?`,
-		in.Code, in.Name, in.Kind, in.ParentID, boolInt(postable), boolInt(active), id); err != nil {
+	nameNb, vat := cur.NameNb, cur.VatCode
+	if in.NameNb != nil {
+		nameNb = *in.NameNb
+	}
+	if in.VatCode != nil {
+		vat = *in.VatCode
+	}
+	if _, err := c.db.Exec(`UPDATE accounts SET code=?,name=?,name_nb=?,vat_code=?,kind=?,parent_id=?,postable=?,active=?,version=version+1 WHERE id=?`,
+		in.Code, in.Name, nameNb, vat, in.Kind, in.ParentID, boolInt(postable), boolInt(active), id); err != nil {
 		return nil, err
 	}
 	if err := c.audit("account.update", "account", id, in.Code+" "+in.Name); err != nil {

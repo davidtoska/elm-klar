@@ -125,4 +125,21 @@ CREATE TABLE section_teachers(
   PRIMARY KEY(section_id, staff_id));
 CREATE INDEX section_teachers_staff ON section_teachers(staff_id);
 `},
+	{3, "enrolment", `
+CREATE TABLE enrollments(
+  id INTEGER PRIMARY KEY, version INTEGER NOT NULL DEFAULT 1,
+  section_id INTEGER NOT NULL REFERENCES sections(id), student_id INTEGER NOT NULL REFERENCES students(id),
+  status TEXT NOT NULL CHECK(status IN ('enrolled','waitlisted','dropped','completed')),
+  waitlist_position INTEGER, enrolled_at TEXT NOT NULL, dropped_at TEXT, override_reason TEXT,
+  final_percent_bp INTEGER, final_mark TEXT CHECK(final_mark IS NULL OR final_mark IN ('1','2','3','4','5','6','IV')),
+  final_override_reason TEXT, final_comment TEXT NOT NULL DEFAULT '',
+  UNIQUE(section_id, student_id));
+CREATE INDEX enrollments_student ON enrollments(student_id, status);
+CREATE INDEX enrollments_section ON enrollments(section_id, status, waitlist_position);
+CREATE TABLE enrollment_events(
+  id INTEGER PRIMARY KEY, enrollment_id INTEGER NOT NULL REFERENCES enrollments(id) ON DELETE CASCADE, at TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK(kind IN ('enrolled','waitlisted','promoted','skipped','dropped','moved','override','withdrawn')),
+  actor_id INTEGER, note TEXT NOT NULL DEFAULT '');
+CREATE INDEX enrollment_events_enrollment ON enrollment_events(enrollment_id);
+`},
 }

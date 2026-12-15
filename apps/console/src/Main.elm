@@ -11,6 +11,7 @@ import Browser
 import Browser.Navigation as Nav
 import Context exposing (Context, Out(..))
 import Copy
+import Copy.Invitations as InvitationTexts
 import Flags
 import Html exposing (Html)
 import Json.Decode as Decode
@@ -29,6 +30,7 @@ import Klar.Text as Text
 import Klar.Theme as Theme
 import Klar.Toast as Toast
 import Navigation
+import Page.AcceptInvitation
 import Page.SignIn
 import Pages
 import Preferences
@@ -53,6 +55,7 @@ type Auth
 
 type alias Model =
     { route : Route
+    , origin : String
     , query : String
     , settings : Settings
     , shell : AppShell.State Route
@@ -64,6 +67,7 @@ type alias Model =
     , browserZone : Time.Zone
     , demoUsers : List DemoUser
     , signIn : Page.SignIn.Model
+    , accept : Page.AcceptInvitation.Model
     , userMenu : Menu.State
     , toasts : Toast.State Msg
     , pages : Pages.Model
@@ -79,6 +83,7 @@ type Msg
     | ToastMsg Toast.Msg
     | GotSession (Result Api.Failure Session)
     | SignInMsg Page.SignIn.Msg
+    | AcceptMsg Page.AcceptInvitation.Msg
     | SignOutClicked
     | GotSignOut (Result Api.Failure ())
     | PagesMsg Pages.Msg
@@ -111,6 +116,7 @@ init raw url key =
             Route.parse url
     in
     ( { route = route
+      , origin = originOf url
       , query = Route.queryOf url
       , settings = flags.settings
       , shell = AppShell.init { id = "app-shell", key = key, url = url } |> AppShell.setPage (Navigation.entries flags.settings Nothing) route
@@ -122,6 +128,7 @@ init raw url key =
       , browserZone = Time.utc
       , demoUsers = []
       , signIn = Page.SignIn.init False
+      , accept = Page.AcceptInvitation.init (tokenOf route)
       , userMenu = Menu.init "user-menu"
       , toasts = Toast.init "toasts"
       , pages = Pages.init
@@ -138,8 +145,38 @@ init raw url key =
             , toMsg = GotSession
             }
         , Task.map2 Tuple.pair Time.here Time.now |> Task.perform GotTime
+        , loadAccept flags.settings route
         ]
     )
+
+
+{-| The token of an invitation address, or nothing.
+-}
+tokenOf : Route -> String
+tokenOf route =
+    case route of
+        Route.Invite token ->
+            token
+
+        _ ->
+            ""
+
+
+{-| The accept page asks what its token is as soon as the address names one.
+-}
+loadAccept : Settings -> Route -> Cmd Msg
+loadAccept settings route =
+    case route of
+        Route.Invite token ->
+            Cmd.map AcceptMsg (Page.AcceptInvitation.load settings token)
+
+        _ ->
+            Cmd.none
+
+
+originOf : Url -> String
+originOf url =
+    Url.toString { url | path = "", query = Nothing, fragment = Nothing }
 
 
 session : Model -> Maybe Session
@@ -154,7 +191,7 @@ session model =
 
 contextOf : Model -> Session -> Context
 contextOf model signedIn =
-    Context.fromSession model.settings model.seed model.zoneKey signedIn
+    Context.fromSession model.settings model.origin model.seed model.zoneKey signedIn
 
 
 title : Model -> String
@@ -294,6 +331,19 @@ update msg model =
                 Nothing ->
                     ( { model | signIn = form }, Cmd.map SignInMsg cmd )
 
+        AcceptMsg inner ->
+            let
+                ( accept, cmd, result ) =
+                    Page.AcceptInvitation.update model.settings inner model.accept
+            in
+            case result of
+                Just signedIn ->
+                    -- The person has an account now and is signed in: leave the invitation address.
+                    signedInAs signedIn { model | accept = accept, route = Route.Home, query = "" }
+
+                Nothing ->
+                    ( { model | accept = accept }, Cmd.map AcceptMsg cmd )
+
         SignOutClicked ->
             ( { model | counter = model.counter + 1 }
             , Api.request
@@ -431,6 +481,19 @@ apply out ( model, cmd ) =
             in
             ( { model | toasts = toasts }, Cmd.batch [ cmd, Cmd.map ToastMsg toastCmd ] )
 
+        NotifyUndoInvitation text undo ->
+            let
+                ( toasts, toastCmd ) =
+                    Toast.push
+                        [ Toast.tone Theme.Success
+                        , Toast.message text
+                        , Toast.action (Copy.undo (Settings.locale model.settings)) (PagesMsg (Pages.undoInvitation undo))
+                        , Toast.settings model.settings
+                        ]
+                        model.toasts
+            in
+            ( { model | toasts = toasts }, Cmd.batch [ cmd, Cmd.map ToastMsg toastCmd ] )
+
         Go url ->
             ( model, Cmd.batch [ cmd, Nav.pushUrl model.navKey url ] )
 
@@ -473,12 +536,25 @@ signedOut ended model =
     ( { model
         | auth = SignedOut
         , signIn = Page.SignIn.init ended
+        , accept =
+            if model.accept.token == tokenOf model.route then
+                model.accept
+
+            else
+                Page.AcceptInvitation.init (tokenOf model.route)
         , pages = pages
         , guard = LeaveGuard.setDirty () (Pages.isDirty pages) model.guard
         , demoUsers = []
         , shell = AppShell.setPage (Navigation.entries model.settings Nothing) model.route model.shell
       }
-    , Cmd.map SignInMsg (Page.SignIn.load model.settings)
+    , Cmd.batch
+        [ Cmd.map SignInMsg (Page.SignIn.load model.settings)
+        , if model.accept.token == tokenOf model.route then
+            Cmd.none
+
+          else
+            loadAccept model.settings model.route
+        ]
     )
 
 
@@ -532,8 +608,11 @@ view model =
             Settings.locale model.settings
     in
     { title =
-        (case model.auth of
-            SignedIn _ ->
+        (case ( model.route, model.auth ) of
+            ( Route.Invite _, _ ) ->
+                InvitationTexts.acceptTitle locale
+
+            ( _, SignedIn _ ) ->
                 title model
 
             _ ->
@@ -543,17 +622,23 @@ view model =
             ++ Copy.appName locale
     , body =
         [ Klar.stylesheetFor model.settings
-        , case model.auth of
-            Checking ->
+        , case ( model.route, model.auth ) of
+            ( Route.Invite _, SignedOut ) ->
+                Html.map AcceptMsg (Page.AcceptInvitation.view model.settings model.accept)
+
+            ( Route.Invite _, SignedIn _ ) ->
+                Page.AcceptInvitation.signedInView model.settings SignOutClicked
+
+            ( _, Checking ) ->
                 Layout.container [ Layout.maxWidth 420, Layout.padding 6 ]
                     [ Text.title (Copy.appName locale)
                     , Alert.view [ Alert.tone Theme.Info, Alert.polite, Alert.settings model.settings ] (Copy.checkingSession locale)
                     ]
 
-            SignedOut ->
+            ( _, SignedOut ) ->
                 Html.map SignInMsg (Page.SignIn.view model.settings model.signIn)
 
-            SignedIn signedIn ->
+            ( _, SignedIn signedIn ) ->
                 viewShell model signedIn
         ]
     }

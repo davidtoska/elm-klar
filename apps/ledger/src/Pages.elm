@@ -11,18 +11,19 @@ import Context exposing (Context)
 import Html exposing (Html)
 import Klar.Overlay as Overlay
 import Klar.Settings exposing (Settings)
-import Page.Account
+import Page.AccountForm
+import Page.AccountLedger
 import Page.Accounts
 import Page.Audit
 import Page.Customer
 import Page.CustomerForm
 import Page.Customers
 import Page.Dashboard
-import Page.Entry
 import Page.EntryForm
 import Page.Invoice
 import Page.Invoices
 import Page.Journal
+import Page.JournalEntry
 import Page.Periods
 import Route exposing (Route)
 import Ui exposing (Effect(..))
@@ -32,10 +33,11 @@ import Ui exposing (Effect(..))
 -}
 type Page
     = NoPage
-    | AccountPage Page.Account.Model
+    | AccountLedgerPage Page.AccountLedger.Model
+    | AccountFormPage Page.AccountForm.Model
     | CustomerPage Page.Customer.Model
     | CustomerFormPage Page.CustomerForm.Model
-    | EntryPage Page.Entry.Model
+    | EntryPage Page.JournalEntry.Model
     | EntryFormPage Page.EntryForm.Model
     | InvoicePage Page.Invoice.Model
     | DashboardPage Page.Dashboard.Model
@@ -57,10 +59,11 @@ type Msg
     | JournalMsg Page.Journal.Msg
     | CustomersMsg Page.Customers.Msg
     | InvoicesMsg Page.Invoices.Msg
-    | AccountMsg Page.Account.Msg
+    | AccountLedgerMsg Page.AccountLedger.Msg
+    | AccountFormMsg Page.AccountForm.Msg
     | CustomerMsg Page.Customer.Msg
     | CustomerFormMsg Page.CustomerForm.Msg
-    | EntryMsg Page.Entry.Msg
+    | EntryMsg Page.JournalEntry.Msg
     | EntryFormMsg Page.EntryForm.Msg
     | InvoiceMsg Page.Invoice.Msg
     | DashboardMsg Page.Dashboard.Msg
@@ -86,6 +89,9 @@ isDirty model =
         CustomerFormPage page ->
             Page.CustomerForm.isDirty page
 
+        AccountFormPage page ->
+            Page.AccountForm.isDirty page
+
         _ ->
             False
 
@@ -108,7 +114,7 @@ update settings msg model =
             Page.Accounts.update inner model.accounts |> listed (\next -> { model | accounts = next }) AccountsMsg
 
         ( JournalMsg inner, _ ) ->
-            Page.Journal.update inner model.journal |> listed (\next -> { model | journal = next }) JournalMsg
+            Page.Journal.update settings inner model.journal |> listed (\next -> { model | journal = next }) JournalMsg
 
         ( CustomersMsg inner, _ ) ->
             Page.Customers.update settings inner model.customers |> listed (\next -> { model | customers = next }) CustomersMsg
@@ -116,8 +122,11 @@ update settings msg model =
         ( InvoicesMsg inner, _ ) ->
             Page.Invoices.update inner model.invoices |> listed (\next -> { model | invoices = next }) InvoicesMsg
 
-        ( AccountMsg inner, AccountPage page ) ->
-            embed AccountPage AccountMsg (Page.Account.update settings inner page) model
+        ( AccountLedgerMsg inner, AccountLedgerPage page ) ->
+            embed AccountLedgerPage AccountLedgerMsg (Page.AccountLedger.update inner page) model
+
+        ( AccountFormMsg inner, AccountFormPage page ) ->
+            embed AccountFormPage AccountFormMsg (Page.AccountForm.update settings inner page) model
 
         ( CustomerMsg inner, CustomerPage page ) ->
             embed CustomerPage CustomerMsg (Page.Customer.update settings inner page) model
@@ -126,7 +135,7 @@ update settings msg model =
             embed CustomerFormPage CustomerFormMsg (Page.CustomerForm.update settings inner page) model
 
         ( EntryMsg inner, EntryPage page ) ->
-            embed EntryPage EntryMsg (Page.Entry.update settings inner page) model
+            embed EntryPage EntryMsg (Page.JournalEntry.update settings inner page) model
 
         ( EntryFormMsg inner, EntryFormPage page ) ->
             embed EntryFormPage EntryFormMsg (Page.EntryForm.update settings inner page) model
@@ -161,6 +170,13 @@ embed toPage toMsg ( next, cmd, effect ) model =
     ( { model | page = toPage next }, Cmd.map toMsg cmd, effect )
 
 
+{-| The answer of a detail page that starts from the given model.
+-}
+embedIn : (pageModel -> Page) -> (pageMsg -> Msg) -> Model -> ( pageModel, Cmd pageMsg, Effect ) -> ( Model, Cmd Msg, Effect )
+embedIn toPage toMsg fresh ( next, cmd, effect ) =
+    ( { fresh | page = toPage next }, Cmd.map toMsg cmd, effect )
+
+
 {-| The screen of a route is opened: a list page keeps its state and reads the address's query,
 every other page starts fresh with `seed` for its idempotency keys.
 -}
@@ -175,13 +191,23 @@ enter seed settings query route model =
     in
     case route of
         Route.AccountNew ->
-            Page.Account.init seed Page.Account.New Nothing |> open AccountPage AccountMsg
+            Page.AccountForm.init seed Page.AccountForm.New Nothing query |> open AccountFormPage AccountFormMsg
 
         Route.AccountDetail id ->
-            Page.Account.init seed Page.Account.Detail (Just id) |> open AccountPage AccountMsg
+            case model.page of
+                AccountLedgerPage page ->
+                    if Page.AccountLedger.isFor id page then
+                        -- the same account at another range: keep what is loaded
+                        Page.AccountLedger.enter query page |> embedIn AccountLedgerPage AccountLedgerMsg fresh
+
+                    else
+                        Page.AccountLedger.enter query (Page.AccountLedger.init id) |> embedIn AccountLedgerPage AccountLedgerMsg fresh
+
+                _ ->
+                    Page.AccountLedger.enter query (Page.AccountLedger.init id) |> embedIn AccountLedgerPage AccountLedgerMsg fresh
 
         Route.AccountEdit id ->
-            Page.Account.init seed Page.Account.Edit (Just id) |> open AccountPage AccountMsg
+            Page.AccountForm.init seed Page.AccountForm.Edit (Just id) query |> open AccountFormPage AccountFormMsg
 
         Route.CustomerNew ->
             Page.CustomerForm.init seed Page.CustomerForm.New Nothing |> open CustomerFormPage CustomerFormMsg
@@ -203,7 +229,7 @@ enter seed settings query route model =
             Page.CustomerForm.init seed Page.CustomerForm.Edit (Just id) |> open CustomerFormPage CustomerFormMsg
 
         Route.JournalDetail id ->
-            Page.Entry.init seed settings id |> open EntryPage EntryMsg
+            Page.JournalEntry.init seed settings id |> open EntryPage EntryMsg
 
         Route.JournalNew ->
             Page.EntryForm.init seed settings |> open EntryFormPage EntryFormMsg
@@ -224,7 +250,7 @@ enter seed settings query route model =
             Page.Accounts.enter query model.accounts |> listed (\next -> { fresh | accounts = next }) AccountsMsg
 
         Route.Journal ->
-            Page.Journal.enter query model.journal |> listed (\next -> { fresh | journal = next }) JournalMsg
+            Page.Journal.enter seed query model.journal |> listed (\next -> { fresh | journal = next }) JournalMsg
 
         Route.Customers ->
             Page.Customers.enter seed query model.customers |> listed (\next -> { fresh | customers = next }) CustomersMsg
@@ -278,8 +304,11 @@ view context allowed userName route model =
         ( Route.Audit, AuditPage page ) ->
             Html.map AuditMsg (Page.Audit.view settings page)
 
-        ( _, AccountPage page ) ->
-            Html.map AccountMsg (Page.Account.view settings allowed page)
+        ( _, AccountLedgerPage page ) ->
+            Html.map AccountLedgerMsg (Page.AccountLedger.view context page)
+
+        ( _, AccountFormPage page ) ->
+            Html.map AccountFormMsg (Page.AccountForm.view settings page)
 
         ( _, CustomerPage page ) ->
             Html.map CustomerMsg (Page.Customer.view settings allowed page)
@@ -288,7 +317,7 @@ view context allowed userName route model =
             Html.map CustomerFormMsg (Page.CustomerForm.view settings page)
 
         ( _, EntryPage page ) ->
-            Html.map EntryMsg (Page.Entry.view settings allowed page)
+            Html.map EntryMsg (Page.JournalEntry.view settings allowed page)
 
         ( _, EntryFormPage page ) ->
             Html.map EntryFormMsg (Page.EntryForm.view settings page)

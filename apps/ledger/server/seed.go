@@ -151,6 +151,9 @@ func seedAll(db DB, today time.Time, size seedSize) error {
 		}
 		periodIDs[label], _ = res.LastInsertId()
 	}
+	if err := seedRates(db, first, today.AddDate(0, 0, 1)); err != nil {
+		return err
+	}
 	if size.empty {
 		return nil
 	}

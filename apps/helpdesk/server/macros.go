@@ -21,10 +21,14 @@ func applyMacro(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	t, err := getTicket(c.db, id, c.now)
+	t, err := c.ticket(id)
 	if err != nil {
 		return nil, err
 	}
+	if err = c.requireMember(t.QueueID); err != nil {
+		return nil, err
+	}
+	c.cause = "macro:" + strconv.FormatInt(mid, 10)
 	body := strings.NewReplacer("{{customer.name}}", t.Customer, "{{agent.name}}", c.user.Name, "{{ticket.id}}", strconv.FormatInt(t.ID, 10)).Replace(m.Body)
 	waitingOn := ""
 	if m.SetStatus == "pending" {
@@ -41,18 +45,44 @@ func applyMacro(c *Ctx) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		if err = applySLA(c.db, env, id, c.now, slaChange{}); err != nil {
+		if err = applySLA(c.db, env, id, c.now, slaChange{who: userActor(c.user), cause: c.cause}); err != nil {
+			return nil, err
+		}
+		if err = c.event(id, "priority", t.Priority, m.SetPriority); err != nil {
 			return nil, err
 		}
 	}
 	if m.AddTagID != nil {
-		if _, err = c.db.Exec(`INSERT OR IGNORE INTO ticket_tags(ticket_id,tag_id) VALUES(?,?)`, id, *m.AddTagID); err != nil {
+		res, err := c.db.Exec(`INSERT OR IGNORE INTO ticket_tags(ticket_id,tag_id) VALUES(?,?)`, id, *m.AddTagID)
+		if err != nil {
 			return nil, err
+		}
+		if n, _ := res.RowsAffected(); n == 1 {
+			var name string
+			if err = c.db.QueryRow(`SELECT name FROM tags WHERE id=?`, *m.AddTagID).Scan(&name); err != nil {
+				return nil, err
+			}
+			if err = c.event(id, "tag.add", "", name); err != nil {
+				return nil, err
+			}
 		}
 	}
 	if m.AssignToMe && c.canAssign(t.AssigneeID, &c.user.ID) {
+		var now int64
+		if err = c.db.QueryRow(`SELECT COALESCE(assignee_id,0) FROM tickets WHERE id=?`, id).Scan(&now); err != nil {
+			return nil, err
+		}
 		if _, err = c.db.Exec(`UPDATE tickets SET assignee_id=? WHERE id=?`, c.user.ID, id); err != nil {
 			return nil, err
+		}
+		if now != c.user.ID {
+			from := "none"
+			if now != 0 {
+				from = strconv.FormatInt(now, 10)
+			}
+			if err = c.event(id, "assignee", from, idText(&c.user.ID)); err != nil {
+				return nil, err
+			}
 		}
 	}
 	if err = c.audit("ticket.macro", "ticket", id, m.Name, ""); err != nil {

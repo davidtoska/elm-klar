@@ -42,7 +42,7 @@ func TestCapturedBulkFailuresAndMembershipRevocation(t *testing.T) {
 	}
 	plan := record(t, s, out.Record)
 	items := objects(plan.Data, "rows")
-	if len(items) != 30 {
+	if len(items) != 15 { // sixty tasks, one in four with this title
 		t.Fatal(len(items))
 	}
 	for _, item := range items[:3] {
@@ -53,11 +53,11 @@ func TestCapturedBulkFailuresAndMembershipRevocation(t *testing.T) {
 		}
 	}
 	plan = command(t, s, "alex", plan, "apply", fields("reason", "Reviewed exact captured task set"))
-	if num(plan.Data, "succeeded") != 27 || num(plan.Data, "failed") != 3 || plan.Status != "partial" {
+	if num(plan.Data, "succeeded") != 12 || num(plan.Data, "failed") != 3 || plan.Status != "partial" {
 		t.Fatalf("wrong partial outcome %v", plan.Data)
 	}
 	plan = command(t, s, "alex", plan, "apply", fields("reason", "Retry only remaining failures"))
-	if num(plan.Data, "succeeded") != 27 {
+	if num(plan.Data, "succeeded") != 12 {
 		t.Fatal("successful effects repeated")
 	}
 	command(t, s, "drew", record(t, s, "harbor-membership-alex"), "revoke", fields("reason", "Access removed while a plan was open"))

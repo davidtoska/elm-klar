@@ -4,6 +4,7 @@ module Copy.Orders exposing
     , capacity
     , city
     , customer
+    , deliveryNote
     , depot
     , exportCsv
     , kind
@@ -12,6 +13,7 @@ module Copy.Orders exposing
     , noVehicles
     , number
     , odometer
+    , openOrder
     , plate
     , priorityLabel
     , searchOrders
@@ -29,6 +31,16 @@ window line and the export link.
 
 import Copy exposing (pick)
 import Klar.Locale exposing (Locale)
+
+
+openOrder : Locale -> String
+openOrder locale =
+    pick locale "Åpne" "Open"
+
+
+deliveryNote : Locale -> String
+deliveryNote locale =
+    pick locale "Følgeseddel" "Delivery note"
 
 
 number : Locale -> String

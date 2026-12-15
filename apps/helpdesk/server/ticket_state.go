@@ -77,9 +77,9 @@ func customerMessage(db DB, now time.Time, id int64, body string) error {
 	if err != nil {
 		return err
 	}
-	ch := slaChange{}
+	ch := slaChange{who: actor{name: t.Customer}}
 	if t.Status == "pending" || t.Status == "solved" {
-		ch = slaChange{move: true, status: "open"}
+		ch = slaChange{move: true, status: "open", who: actor{name: t.Customer}}
 	}
 	return applySLA(db, env, id, now, ch)
 }
@@ -162,7 +162,7 @@ func backfillDerived(db DB, now time.Time) error {
 		if _, err = upd.Exec(day, hour, wd, resolvedDay, r.updated, waiting, pausedAt, l.cust, l.agent, closedAt, r.id); err != nil {
 			return err
 		}
-		if err = applySLA(db, env, r.id, now, slaChange{replan: true}); err != nil {
+		if err = applySLA(db, env, r.id, now, slaChange{replan: true, quiet: true}); err != nil {
 			return err
 		}
 	}

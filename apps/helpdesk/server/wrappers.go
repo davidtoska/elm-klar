@@ -62,7 +62,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, rt route) {
 		writeProblem(w, r, fail(401, "unauthenticated", "Sign in to continue.", "Logg inn for å fortsette."))
 		return
 	}
-	if !rt.public && !user.can(rt.permission) {
+	if !rt.public && rt.permission != "" && !user.can(rt.permission) {
 		writeProblem(w, r, fail(403, "forbidden", "Your role may not do this.", "Rollen din har ikke lov til dette."))
 		return
 	}

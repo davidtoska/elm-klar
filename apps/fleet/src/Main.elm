@@ -1,26 +1,27 @@
 port module Main exposing (main)
 
-import Api exposing (DemoUser, Failure, Order, Paged, Tiles, User, Vehicle)
+import Api exposing (DemoUser, Failure, Order, Tiles, User, Vehicle)
 import Browser
 import Browser.Navigation as Nav
 import Context exposing (Context)
 import Copy
+import Copy.OrderForm as FormWords
 import Html exposing (Html)
+import Html.Keyed as Keyed
 import Json.Decode as D
 import Json.Encode as E
 import Klar
 import Klar.AppShell as AppShell
 import Klar.Button as Button
 import Klar.Icon as Icon
+import Klar.LeaveGuard as LeaveGuard exposing (Answer(..), Change(..))
 import Klar.Locale as Locale
 import Klar.Menu as Menu
 import Klar.Overlay as Overlay
-import Klar.PasswordInput as PasswordInput
 import Klar.Remote as Remote exposing (Remote)
-import Klar.Select as Select
-import Klar.ServerList as ServerList
 import Klar.Settings as Settings
 import Klar.SideNav as SideNav
+import Klar.Spinner as Spinner
 import Klar.Text as Text
 import Klar.Theme as Theme
 import Lists
@@ -29,6 +30,7 @@ import Page.Dashboard as PageDashboard
 import Page.NoAccess as PageNoAccess
 import Page.NotFound as PageNotFound
 import Page.Order as PageOrder
+import Page.OrderForm as PageOrderForm
 import Page.Orders as PageOrders
 import Page.Print.DeliveryNote as PageDeliveryNote
 import Page.Settings as PageSettings
@@ -59,31 +61,31 @@ type alias Model =
     , now : Time.Posix
     , userMenu : Menu.State
     , session : Remote User
-    , email : String
-    , password : PasswordInput.State
+    , checking : Bool
+    , signIn : PageSignIn.Model
     , signInFailure : Maybe Failure
     , demoUsers : Remote (List DemoUser)
     , tiles : Remote Tiles
     , query : String
-    , orders : ServerList.State Int Order
-    , ordersStatus : Select.State String
-    , ordersWindow : ( Int, Maybe String )
-    , vehicles : ServerList.State Int Vehicle
-    , vehiclesStatus : Select.State String
+    , orders : Lists.Page Order
+    , vehicles : Lists.Page Vehicle
     , seed : String
     , visits : Int
     , order : Maybe PageOrder.Model
+    , orderForm : Maybe PageOrderForm.Model
+    , guard : LeaveGuard.Guard () String
+    , flash : Maybe String
     }
 
 
 type Msg
     = ShellMsg AppShell.Msg
+    | LinkClicked Browser.UrlRequest
+    | GuardMsg LeaveGuard.Msg
+    | OrderFormMsg PageOrderForm.Msg
     | GotSession (Result Failure User)
     | GotDemoUsers (Result Failure (List DemoUser))
-    | EmailChanged String
-    | PickDemoUser String
-    | PasswordMsg PasswordInput.Msg
-    | SubmitSignIn
+    | SignInMsg PageSignIn.Msg
     | SignedIn (Result Failure User)
     | RequestSignOut
     | UserMenuMsg Menu.Msg
@@ -91,16 +93,11 @@ type Msg
     | Switched (Result Failure User)
     | SignedOut (Result Failure ())
     | GotTiles (Result Failure Tiles)
-    | OrdersMsg (ServerList.Msg Order)
-    | OrdersStatus (Select.Msg String)
-    | AllDates
-    | QuickFilter String
-    | GotOrders ServerList.Request (Result Failure (Paged Order))
-    | VehiclesMsg (ServerList.Msg Vehicle)
-    | VehiclesStatus (Select.Msg String)
-    | GotVehicles ServerList.Request (Result Failure (Paged Vehicle))
+    | OrdersMsg (Lists.Msg Order)
+    | VehiclesMsg (Lists.Msg Vehicle)
     | OrderMsg PageOrder.Msg
     | PrintNote
+    | Go String
     | Reload
     | SetLocale Locale.Locale
     | SetMode Theme.Mode
@@ -115,7 +112,7 @@ main =
         , update = update
         , view = view
         , subscriptions = subscriptions
-        , onUrlRequest = AppShell.onUrlRequest ShellMsg
+        , onUrlRequest = LinkClicked
         , onUrlChange = AppShell.onUrlChange ShellMsg
         }
 
@@ -133,20 +130,20 @@ init flags url key =
       , now = Time.millisToPosix 0
       , userMenu = Menu.init "user-menu"
       , session = Remote.Loading
-      , email = ""
-      , password = PasswordInput.init "sign-in-password"
+      , checking = True
+      , signIn = PageSignIn.init
       , signInFailure = Nothing
       , demoUsers = Remote.Loading
       , tiles = Remote.NotAsked
       , query = Maybe.withDefault "" url.query
-      , orders = newList "orders" [ "status", "window", "from", "to" ]
-      , ordersStatus = Select.init "orders-status"
-      , ordersWindow = ( 0, Nothing )
-      , vehicles = newList "vehicles" [ "status" ]
-      , vehiclesStatus = Select.init "vehicles-status"
+      , orders = Lists.init (ordersKind Time.utc (Time.millisToPosix 0))
+      , vehicles = Lists.init vehiclesKind
       , seed = D.decodeValue (D.field "seed" D.string) flags |> Result.withDefault "page"
       , visits = 0
       , order = Nothing
+      , orderForm = Nothing
+      , guard = LeaveGuard.initAt "leave-dialog" key Route.target url
+      , flash = Nothing
       }
     , Cmd.batch
         [ Api.get "/api/session" Api.userDecoder GotSession
@@ -154,14 +151,6 @@ init flags url key =
         , Task.perform Tick Time.now
         ]
     )
-
-
-{-| A server list with the page's own parameters declared. `ServerList.init` always returns a
-first request: before sign-in only its state is kept; `enter` asks when the page may ask.
--}
-newList : String -> List String -> ServerList.State Int row
-newList name paramNames =
-    (ServerList.init name []).state |> ServerList.setParamNames paramNames
 
 
 remember : Model -> ( Model, Cmd Msg )
@@ -197,49 +186,97 @@ update msg model =
 
                 Just url ->
                     let
+                        ( guard, guardCmd, _ ) =
+                            LeaveGuard.onUrlChange Route.target url model.guard
+
                         route =
                             Route.fromUrl url
 
                         ( entered, load ) =
-                            enter { model | route = route, query = Maybe.withDefault "" url.query, shell = AppShell.setPage (navigation (context model) model.session) (Route.key route) shell }
+                            enter { model | route = route, guard = guard, query = Maybe.withDefault "" url.query, shell = AppShell.setPage (navigation (context model) model.session) (Route.key route) shell }
                     in
-                    ( entered, Cmd.batch [ Cmd.map ShellMsg cmd, load ] )
+                    if LeaveGuard.isOpen guard then
+                        -- the question is open: the page stays as it is until the person answers
+                        ( { model | shell = shell, guard = guard }, Cmd.batch [ Cmd.map ShellMsg cmd, Cmd.map GuardMsg guardCmd ] )
+
+                    else
+                        ( entered, Cmd.batch [ Cmd.map ShellMsg cmd, Cmd.map GuardMsg guardCmd, load ] )
+
+        LinkClicked (Browser.Internal url) ->
+            case LeaveGuard.request (Route.target url) model.guard of
+                Proceed _ ->
+                    follow (Browser.Internal url) model
+
+                Hold guard cmd ->
+                    ( { model | guard = guard }, Cmd.map GuardMsg cmd )
+
+        LinkClicked request ->
+            follow request model
+
+        GuardMsg inner ->
+            let
+                ( guard, cmd, decision ) =
+                    LeaveGuard.update inner model.guard
+            in
+            case decision of
+                Just answer ->
+                    -- "Leave": the draft is given up here
+                    ( { model | guard = guard, orderForm = Nothing }, Cmd.batch [ Cmd.map GuardMsg cmd, LeaveGuard.follow identity answer guard ] )
+
+                Nothing ->
+                    ( { model | guard = guard }, Cmd.map GuardMsg cmd )
+
+        OrderFormMsg inner ->
+            case model.orderForm of
+                Just page ->
+                    let
+                        ( next, cmd ) =
+                            PageOrderForm.update (context model) inner page
+
+                        updated =
+                            { model | orderForm = Just next, guard = LeaveGuard.setDirty () (PageOrderForm.dirty next) model.guard }
+                                |> expireOnMaybe (PageOrderForm.failure inner)
+                    in
+                    case PageOrderForm.saved inner of
+                        Just detail ->
+                            let
+                                words =
+                                    if model.route == Route.OrderEdit detail.id then
+                                        FormWords.orderSaved
+
+                                    else
+                                        FormWords.orderCreated
+                            in
+                            ( { updated | flash = Just (words (Settings.locale model.settings) detail.number) }
+                            , Cmd.batch [ Cmd.map OrderFormMsg cmd, Nav.pushUrl model.key (Route.toPath (Route.OrderShow detail.id)) ]
+                            )
+
+                        Nothing ->
+                            ( updated, Cmd.map OrderFormMsg cmd )
+
+                Nothing ->
+                    ( model, Cmd.none )
 
         GotSession (Ok user) ->
-            signedIn user model
+            signedIn user { model | checking = False }
 
         GotSession (Err failure) ->
-            ( { model | session = Remote.Failed (Api.failureProblem failure) }, Cmd.none )
+            ( { model | session = Remote.Failed (Api.failureProblem failure), checking = False }, Cmd.none )
 
         GotDemoUsers result ->
             -- Without --demo the server has no such list (404): the sign-in page then has none.
             ( { model | demoUsers = Remote.Loaded (Result.withDefault [] result) }, Cmd.none )
 
-        EmailChanged email ->
-            ( { model | email = email }, Cmd.none )
-
-        PickDemoUser email ->
-            ( { model | email = email }, Klar.focus "sign-in-password" Reload )
-
-        PasswordMsg inner ->
-            let
-                ( password, cmd ) =
-                    PasswordInput.update inner model.password
-            in
-            ( { model | password = password }, Cmd.map PasswordMsg cmd )
-
-        SubmitSignIn ->
+        SignInMsg PageSignIn.Submit ->
             ( { model | session = Remote.Loading, signInFailure = Nothing }
-            , Api.send "POST"
-                "/api/session"
-                Nothing
-                (Just (E.object [ ( "email", E.string model.email ), ( "password", E.string (PasswordInput.value model.password) ) ]))
-                Api.userDecoder
-                SignedIn
+            , Api.send "POST" "/api/session" Nothing (Just (PageSignIn.credentials model.signIn)) Api.userDecoder SignedIn
             )
 
+        SignInMsg inner ->
+            PageSignIn.update inner model.signIn |> Tuple.mapBoth (\page -> { model | signIn = page }) (Cmd.map SignInMsg)
+
         SignedIn (Ok user) ->
-            signedIn user { model | password = PasswordInput.clear model.password }
+            signedIn user { model | signIn = PageSignIn.clearPassword model.signIn }
 
         SignedIn (Err failure) ->
             ( { model | session = Remote.Failed (Api.failureProblem failure), signInFailure = Just failure }, Cmd.none )
@@ -295,48 +332,10 @@ update msg model =
             )
 
         OrdersMsg inner ->
-            followOrders model (ServerList.update inner model.orders)
-
-        OrdersStatus inner ->
-            let
-                ( status, cmd, step ) =
-                    withStatus inner model.ordersStatus model.orders
-            in
-            followOrders { model | ordersStatus = status } step
-                |> Tuple.mapSecond (\more -> Cmd.batch [ Cmd.map OrdersStatus cmd, more ])
-
-        QuickFilter name ->
-            followOrders model (ServerList.setParams (Lists.quick (Settings.zone model.settings) model.now name (ServerList.params model.orders)) model.orders)
-
-        AllDates ->
-            followOrders model (ServerList.setParams (Api.withParam "window" (Just "all") (ServerList.params model.orders)) model.orders)
-
-        GotOrders request result ->
-            case Lists.answer request result of
-                Ok inner ->
-                    followOrders { model | ordersWindow = windowOf result } (ServerList.update inner model.orders)
-
-                Err failure ->
-                    ( expireFailure failure model, Cmd.none )
+            ordersStep model (Lists.update (ordersKind (Settings.zone model.settings) model.now) (place model Route.Orders) inner model.orders)
 
         VehiclesMsg inner ->
-            followVehicles model (ServerList.update inner model.vehicles)
-
-        VehiclesStatus inner ->
-            let
-                ( status, cmd, step ) =
-                    withStatus inner model.vehiclesStatus model.vehicles
-            in
-            followVehicles { model | vehiclesStatus = status } step
-                |> Tuple.mapSecond (\more -> Cmd.batch [ Cmd.map VehiclesStatus cmd, more ])
-
-        GotVehicles request result ->
-            case Lists.answer request result of
-                Ok inner ->
-                    followVehicles model (ServerList.update inner model.vehicles)
-
-                Err failure ->
-                    ( expireFailure failure model, Cmd.none )
+            vehiclesStep model (Lists.update vehiclesKind (place model Route.Vehicles) inner model.vehicles)
 
         OrderMsg inner ->
             case model.order of
@@ -353,13 +352,21 @@ update msg model =
         PrintNote ->
             ( model, printPage () )
 
+        Go path ->
+            case LeaveGuard.request path model.guard of
+                Proceed _ ->
+                    ( model, Nav.pushUrl model.key path )
+
+                Hold guard cmd ->
+                    ( { model | guard = guard }, Cmd.map GuardMsg cmd )
+
         Reload ->
             case model.route of
                 Route.Orders ->
-                    followOrders model (ServerList.refresh model.orders)
+                    update (OrdersMsg Lists.Refresh) model
 
                 Route.Vehicles ->
-                    followVehicles model (ServerList.refresh model.vehicles)
+                    update (VehiclesMsg Lists.Refresh) model
 
                 _ ->
                     enter model
@@ -375,6 +382,11 @@ update msg model =
 
         Tick now ->
             ( { model | now = now, settings = Settings.withNow now model.settings }, Cmd.none )
+
+
+follow : Browser.UrlRequest -> Model -> ( Model, Cmd Msg )
+follow request model =
+    AppShell.follow request model.shell |> Tuple.mapBoth (\shell -> { model | shell = shell }) (Cmd.map ShellMsg)
 
 
 {-| A 401 from any request ends the session in the client too.
@@ -418,12 +430,11 @@ forgetLists : Model -> Model
 forgetLists model =
     { model
         | tiles = Remote.NotAsked
-        , orders = newList "orders" [ "status", "window", "from", "to" ]
-        , ordersStatus = Select.init "orders-status"
-        , ordersWindow = ( 0, Nothing )
-        , vehicles = newList "vehicles" [ "status" ]
-        , vehiclesStatus = Select.init "vehicles-status"
+        , orders = Lists.init (ordersKind Time.utc model.now)
+        , vehicles = Lists.init vehiclesKind
         , order = Nothing
+        , orderForm = Nothing
+        , flash = Nothing
     }
 
 
@@ -479,7 +490,7 @@ enter model =
                         ( model, Cmd.none )
 
                 Route.Orders ->
-                    followOrders model (ServerList.fromQueryString model.query model.orders)
+                    ordersStep model (Lists.enter (ordersKind (Settings.zone model.settings) model.now) (place model Route.Orders) model.orders)
 
                 Route.OrderShow id ->
                     openOrder id model
@@ -487,9 +498,18 @@ enter model =
                 Route.DeliveryNote id ->
                     openOrder id model
 
+                Route.OrderNew ->
+                    openForm PageOrderForm.Create model
+
+                Route.OrderEdit id ->
+                    openForm (PageOrderForm.Edit id) model
+
+                Route.OrderDuplicate id ->
+                    openForm (PageOrderForm.Duplicate id) model
+
                 Route.Vehicles ->
                     if staff then
-                        followVehicles model (ServerList.fromQueryString model.query model.vehicles)
+                        vehiclesStep model (Lists.enter vehiclesKind (place model Route.Vehicles) model.vehicles)
 
                     else
                         ( model, Cmd.none )
@@ -518,79 +538,66 @@ openOrder id model =
     let
         ( page, cmd ) =
             PageOrder.init (model.seed ++ "-" ++ String.fromInt model.visits) id
+
+        ( shown, toastCmd ) =
+            case model.flash of
+                Just text ->
+                    PageOrder.announce (context model) text page
+
+                Nothing ->
+                    ( page, Cmd.none )
     in
-    ( { model | order = Just page, visits = model.visits + 1 }, Cmd.map OrderMsg cmd )
+    ( { model | order = Just shown, visits = model.visits + 1, flash = Nothing }, Cmd.map OrderMsg (Cmd.batch [ cmd, toastCmd ]) )
+
+
+{-| Every visit to the form starts it afresh; nothing is dirty until the person types.
+-}
+openForm : PageOrderForm.Mode -> Model -> ( Model, Cmd Msg )
+openForm mode model =
+    let
+        ( page, cmd ) =
+            PageOrderForm.init (model.seed ++ "-" ++ String.fromInt model.visits) mode
+    in
+    ( { model | orderForm = Just page, visits = model.visits + 1, guard = LeaveGuard.setDirty () False model.guard }, Cmd.map OrderFormMsg cmd )
 
 
 
 -- LISTS
 
 
-windowOf : Result Failure (Paged a) -> ( Int, Maybe String )
-windowOf result =
-    case result of
-        Ok paged ->
-            ( paged.windowDays, paged.windowFrom )
-
-        Err _ ->
-            ( 0, Nothing )
+ordersKind : Time.Zone -> Time.Posix -> Lists.Kind Order
+ordersKind zone now =
+    { name = "orders", path = Route.toPath Route.Orders, params = [ "status", "window", "from", "to" ], decoder = Api.orderDecoder, quick = Lists.quick zone now }
 
 
-followOrders : Model -> ServerList.Step Int Order -> ( Model, Cmd Msg )
-followOrders model step =
-    let
-        done =
-            Lists.follow
-                { path = Route.toPath Route.Orders
-                , onRoute = model.route == Route.Orders
-                , current = model.query
-                , toMsg = OrdersMsg
-                , fetch = \request -> Api.get (Api.listUrl "orders" request) (Api.pagedDecoder Api.orderDecoder) (GotOrders request)
-                }
-                step
-    in
-    ( { model | orders = done.state, ordersStatus = Select.setValue done.status model.ordersStatus, query = done.query }
-    , Cmd.batch [ done.cmd, writeAddress model done.address ]
-    )
+vehiclesKind : Lists.Kind Vehicle
+vehiclesKind =
+    { name = "vehicles", path = Route.toPath Route.Vehicles, params = [ "status" ], decoder = Api.vehicleDecoder, quick = \_ params -> params }
 
 
-followVehicles : Model -> ServerList.Step Int Vehicle -> ( Model, Cmd Msg )
-followVehicles model step =
-    let
-        done =
-            Lists.follow
-                { path = Route.toPath Route.Vehicles
-                , onRoute = model.route == Route.Vehicles
-                , current = model.query
-                , toMsg = VehiclesMsg
-                , fetch = \request -> Api.get (Api.listUrl "vehicles" request) (Api.pagedDecoder Api.vehicleDecoder) (GotVehicles request)
-                }
-                step
-    in
-    ( { model | vehicles = done.state, vehiclesStatus = Select.setValue done.status model.vehiclesStatus, query = done.query }
-    , Cmd.batch [ done.cmd, writeAddress model done.address ]
-    )
+place : Model -> Route -> Lists.Place
+place model route =
+    { onRoute = model.route == route, query = model.query }
 
 
-{-| The status control changed: the list takes the new status as its own parameter (and goes back to
-page 1). A message that left the value as it was only opens or closes the control and asks nothing.
+ordersStep : Model -> ( Lists.Page Order, Cmd (Lists.Msg Order), Lists.Out ) -> ( Model, Cmd Msg )
+ordersStep model ( page, cmd, out ) =
+    landList out { model | orders = page } (Cmd.map OrdersMsg cmd)
+
+
+vehiclesStep : Model -> ( Lists.Page Vehicle, Cmd (Lists.Msg Vehicle), Lists.Out ) -> ( Model, Cmd Msg )
+vehiclesStep model ( page, cmd, out ) =
+    landList out { model | vehicles = page } (Cmd.map VehiclesMsg cmd)
+
+
+{-| What a list asks of Main: remember the query, write the address, end a session that the
+server ended.
 -}
-withStatus : Select.Msg String -> Select.State String -> ServerList.State Int row -> ( Select.State String, Cmd (Select.Msg String), ServerList.Step Int row )
-withStatus inner select list =
-    let
-        ( status, cmd ) =
-            Select.update inner select
-    in
-    if Select.value status /= Select.value select then
-        ( status, cmd, ServerList.setParams (Api.withParam "status" (Select.value status) (ServerList.params list)) list )
-
-    else
-        ( status, cmd, { state = list, cmd = Cmd.none, requests = [], save = Nothing } )
-
-
-writeAddress : Model -> Maybe String -> Cmd Msg
-writeAddress model address =
-    Maybe.map (Nav.replaceUrl model.key) address |> Maybe.withDefault Cmd.none
+landList : Lists.Out -> Model -> Cmd Msg -> ( Model, Cmd Msg )
+landList out model cmd =
+    ( { model | query = out.query } |> expireOnMaybe out.expired
+    , Cmd.batch [ cmd, Maybe.map (Nav.replaceUrl model.key) out.address |> Maybe.withDefault Cmd.none ]
+    )
 
 
 
@@ -625,7 +632,13 @@ view model =
                 [ Klar.stylesheetFor model.settings, appFrame model user ]
 
             _ ->
-                [ Klar.stylesheetFor model.settings, signInView model ]
+                if model.checking then
+                    -- The first session check: neither the form nor the app yet, so a person
+                    -- who is signed in never sees the form flash (and a test never types into it).
+                    [ Klar.stylesheetFor model.settings, Spinner.panel [ Spinner.size Theme.Large ] (Copy.checkingSession (Settings.locale model.settings)) ]
+
+                else
+                    [ Klar.stylesheetFor model.settings, signInView model ]
     }
 
 
@@ -633,45 +646,17 @@ signInView : Model -> Html Msg
 signInView model =
     PageSignIn.view
         { context = context model
+        , model = model.signIn
         , failure = model.signInFailure
-        , email = model.email
-        , password = model.password
         , busy = Remote.isLoading model.session
         , demoUsers = model.demoUsers
-        , onEmail = EmailChanged
-        , onPassword = PasswordMsg
-        , onSubmit = SubmitSignIn
-        , onPick = PickDemoUser
+        , toMsg = SignInMsg
         }
 
 
 pageName : Model -> String
 pageName model =
-    let
-        locale =
-            Settings.locale model.settings
-    in
-    case model.route of
-        Route.Dashboard ->
-            Copy.dashboard locale
-
-        Route.Orders ->
-            Copy.orders locale
-
-        Route.OrderShow _ ->
-            Copy.orders locale
-
-        Route.DeliveryNote _ ->
-            Copy.orders locale
-
-        Route.Vehicles ->
-            Copy.vehicles locale
-
-        Route.Settings ->
-            Copy.settingsTitle locale
-
-        Route.NotFound ->
-            Copy.notFoundTitle locale
+    Route.title (Settings.locale model.settings) model.route
 
 
 {-| The user menu of a demo server: the other demo users, one click each (COMMON 1.5).
@@ -717,14 +702,17 @@ appFrame model user =
          , AppShell.pageTitle (pageName model)
          , AppShell.banner (Text.caption (Copy.demoSynthetic ctx.locale))
          , AppShell.contentMaxWidth 1600
-         , AppShell.overlays (orderOverlays model ctx)
+         , AppShell.overlays (orderOverlays model ctx ++ [ LeaveGuard.view GuardMsg [ LeaveGuard.settings model.settings ] model.guard ])
          , AppShell.actions
-            [ Button.view [ Button.ghost, Button.small, Button.icon Icon.logOut, Button.onClick RequestSignOut, Button.settings model.settings ] (Copy.signOut ctx.locale)
+            [ Navigation.languageToggle ctx SetLocale
+            , Button.view [ Button.ghost, Button.small, Button.icon Icon.logOut, Button.onClick RequestSignOut, Button.settings model.settings ] (Copy.signOut ctx.locale)
             ]
          ]
             ++ menu
         )
-        [ pageView model user ]
+        -- Keyed by the page's address: a page never reuses the DOM of another, so an event of the
+        -- page that was left (a blur of a form field) cannot reach the page that replaced it.
+        [ Keyed.node "div" [] [ ( Route.toPath model.route, pageView model user ) ] ]
 
 
 orderOverlays : Model -> Context -> List (Overlay.Overlay Msg)
@@ -752,23 +740,32 @@ pageView model user =
 
         ctx =
             context model
+
+        formPage =
+            only (List.member "order.write" user.permissions)
+                (case model.orderForm of
+                    Just page ->
+                        PageOrderForm.view ctx page |> Html.map OrderFormMsg
+
+                    Nothing ->
+                        PageNotFound.view ctx
+                )
     in
     case model.route of
         Route.Dashboard ->
             only staff (PageDashboard.view { context = ctx, userName = user.name, tiles = model.tiles, onReload = Reload })
 
         Route.Orders ->
-            PageOrders.view
-                { context = ctx
-                , orders = model.orders
-                , status = model.ordersStatus
-                , window = model.ordersWindow
-                , toMsg = OrdersMsg
-                , statusMsg = OrdersStatus
-                , onAllDates = AllDates
-                , onQuick = QuickFilter
-                , onReload = Reload
-                }
+            PageOrders.view { context = ctx, page = model.orders, toMsg = OrdersMsg, onOpen = Go, canWrite = List.member "order.write" user.permissions }
+
+        Route.OrderNew ->
+            formPage
+
+        Route.OrderEdit _ ->
+            formPage
+
+        Route.OrderDuplicate _ ->
+            formPage
 
         Route.OrderShow _ ->
             case model.order of
@@ -782,16 +779,7 @@ pageView model user =
             PageNotFound.view ctx
 
         Route.Vehicles ->
-            only staff
-                (PageVehicles.view
-                    { context = ctx
-                    , vehicles = model.vehicles
-                    , status = model.vehiclesStatus
-                    , toMsg = VehiclesMsg
-                    , statusMsg = VehiclesStatus
-                    , onReload = Reload
-                    }
-                )
+            only staff (PageVehicles.view { context = ctx, page = model.vehicles, toMsg = VehiclesMsg })
 
         Route.Settings ->
             PageSettings.view { context = ctx, setLocale = SetLocale, setMode = SetMode, setDensity = SetDensity }

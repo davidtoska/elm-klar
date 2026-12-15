@@ -101,3 +101,22 @@
   and the first save says "Required" on it. A way to give a new row its values (`Form.addRowWith`?) would remove the click.
 - `Form.select` with `Select.serverSearch` needs the application to run the search itself (`Form.query` before and after
   each update, as in the student form); the same twenty lines were written again for the course rows.
+
+- Conflict resolver on forms with a list or a lookup (B15, S5): `Conflict.field` compares plain strings, so every non-text
+  field (a department, a kind, a yes/no switch) is shown by its label and mapped back in `merge` by comparing the label;
+  a list of rows (the prerequisites, the guardians) is one field whose value is a summary line per row, and "theirs" rebuilds
+  the rows with `Form.fillRows`. Works, but each form writes about 150 lines of `compared` / `merge` / `conflictFields`.
+  A resolver that took typed values with a label function per field (or derived the fields from the `Form.Form` spec itself)
+  would remove them. No `-- KLAR GAP` marker: nothing is worked around, it is only long.
+- `LeaveGuard` with two forms (B15): the guard is keyed by a string per form (`"student-form"`, `"course-form"`) and
+  `cleanGuard` in `Main` clears all of them on a decision, on a new route and on sign-out; a form that is forgotten there
+  would ask again after the person chose Leave.
+
+- `Tabs.withCount` (B16, S6): the count is part of the tab's text, so the tab's accessible text reads "Waiting list3" and
+  a test that finds the tab by its label must add the count. Not a gap in behaviour; a note for test writers. No marker.
+- `StateMachine` (B16, S6): the event name is both the button's text and the key `onTransition` sends, so a localised
+  button means matching the localised text back to a target state (`targetOf locale current event` in `Page.Section`).
+  An event id separate from its label (`{ event : id, label : String }`) would remove the lookup. No `-- KLAR GAP`
+  marker: it works, it is only indirect.
+- `Select` option labels are matched whole by the browser helper: a term shown as "Term 2 2026/27 (open for enrolment)"
+  is chosen by that whole text in `browser-office`.

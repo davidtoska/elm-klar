@@ -1,18 +1,20 @@
 package main
 
 // routes lists the whole API from one table (COMMON 1.7). Every route names the
-// permission it needs; permissions.go says which roles hold it. The demo routes exist
-// only with --demo.
+// permission it needs; permissions.go says which roles hold it. A route with an empty
+// permission needs only a session. The demo routes exist only with --demo.
 func (s *Server) routes() {
 	s.add(route{kind: kindRead, method: "GET", pattern: "/api/health", handler: health, public: true})
 	s.add(route{kind: kindWrite, method: "POST", pattern: "/api/session", handler: signIn, public: true, noKey: true})
-	s.read("/api/session", "session.use", currentSession)
-	s.write("DELETE", "/api/session", "session.use", signOut)
-	s.write("PUT", "/api/preferences", "session.use", savePreferences)
+	s.read("/api/session", "", currentSession)
+	s.write("DELETE", "/api/session", "", signOut)
+	s.write("PUT", "/api/preferences", "", savePreferences)
 	if s.demo {
 		s.add(route{kind: kindRead, method: "GET", pattern: "/api/demo-users", handler: demoUserList, public: true})
-		s.add(route{kind: kindWrite, method: "POST", pattern: "/api/demo-session", permission: "session.use", handler: demoSwitch, noKey: true})
+		s.add(route{kind: kindWrite, method: "POST", pattern: "/api/demo-session", permission: "", handler: demoSwitch, noKey: true})
 	}
+	s.read("/api/roles", "ticket.read", rolesAnswer)
+	s.read("/api/counts", "", counts)
 
 	s.read("/api/tickets", "ticket.read", listTickets)
 	s.write("POST", "/api/tickets", "ticket.create", createTicket)

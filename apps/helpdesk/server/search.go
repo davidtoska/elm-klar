@@ -19,6 +19,7 @@ func search(c *Ctx) (any, error) {
 		return map[string]any{"items": hits}, nil
 	}
 	p := likePattern(q)
+	vis := c.visibleTickets()
 	collect := func(kind, sql string, args ...any) error {
 		rows, err := c.db.Query(sql, args...)
 		if err != nil {
@@ -36,12 +37,12 @@ func search(c *Ctx) (any, error) {
 	}
 	if strings.HasPrefix(q, "#") {
 		if n, err := strconv.ParseInt(q[1:], 10, 64); err == nil {
-			if err = collect("ticket", `SELECT id,subject,status FROM tickets WHERE id=?`, n); err != nil {
+			if err = collect("ticket", `SELECT id,subject,status FROM tickets t WHERE t.id=? AND `+vis, n); err != nil {
 				return nil, err
 			}
 		}
 	}
-	if err := collect("ticket", `SELECT id,subject,status FROM tickets WHERE subject LIKE ? ESCAPE '\' ORDER BY id DESC LIMIT 6`, p); err != nil {
+	if err := collect("ticket", `SELECT id,subject,status FROM tickets t WHERE t.subject LIKE ? ESCAPE '\' AND `+vis+` ORDER BY id DESC LIMIT 6`, p); err != nil {
 		return nil, err
 	}
 	if err := collect("customer", `SELECT cu.id,cu.name,cu.email FROM customers cu WHERE cu.name LIKE ? ESCAPE '\' OR cu.email LIKE ? ESCAPE '\' ORDER BY cu.name LIMIT 5`, p, p); err != nil {

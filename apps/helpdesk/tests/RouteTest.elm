@@ -57,4 +57,8 @@ suite =
             \_ -> parse "/tickets/abc" |> Expect.equal NotFound
         , test "a ticket and the list share one menu entry" <|
             \_ -> Route.key (Ticket 5) |> Expect.equal (Tickets "")
+        , test "the administration pages and the new-ticket form name the permission they need" <|
+            \_ ->
+                List.map Route.permission [ Macros, Sla, Audit, NewTicket, Dashboard, Tickets "", Ticket 3, Settings ]
+                    |> Expect.equal [ Just "macro.write", Just "sla.write", Just "audit.read", Just "ticket.create", Nothing, Nothing, Nothing, Nothing ]
         ]

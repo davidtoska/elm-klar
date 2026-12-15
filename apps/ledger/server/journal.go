@@ -20,6 +20,11 @@ type lineInput struct {
 	Debit     int64  `json:"debit"`
 	Credit    int64  `json:"credit"`
 	Memo      string `json:"memo"`
+	// VatCode marks the amount as gross: the server posts the net on the account and the tax on
+	// the VAT account of the code, as a generated line.
+	VatCode   string `json:"vatCode"`
+	vatBase   int64  // on a generated tax line: the net amount the tax was computed on
+	generated bool
 }
 
 type entryInput struct {
@@ -38,6 +43,9 @@ type postLine struct {
 	BaseDebit  int64
 	BaseCredit int64
 	Memo       string
+	VatCode    string
+	VatBase    int64 // base-currency amount the tax of a generated VAT line was computed on
+	Generated  bool
 }
 
 type entryHeader struct {
@@ -90,7 +98,8 @@ func baseLines(lines []lineInput, rate int64) []postLine {
 	var d, k int64
 	for i, l := range lines {
 		out[i] = postLine{Account: l.AccountID, Debit: l.Debit, Credit: l.Credit, Memo: strings.TrimSpace(l.Memo),
-			BaseDebit: toBase(l.Debit, rate), BaseCredit: toBase(l.Credit, rate)}
+			BaseDebit: toBase(l.Debit, rate), BaseCredit: toBase(l.Credit, rate),
+			VatCode: l.VatCode, VatBase: toBase(l.vatBase, rate), Generated: l.generated}
 		d += out[i].BaseDebit
 		k += out[i].BaseCredit
 	}
@@ -168,7 +177,8 @@ func validateEntry(db DB, in *entryInput) (int64, []postLine, fieldErrors, error
 	for i, l := range in.Lines {
 		key := func(f string) string { return "lines." + strconv.Itoa(i) + "." + f }
 		var postable, active int
-		err := db.QueryRow(`SELECT postable,active FROM accounts WHERE id=?`, l.AccountID).Scan(&postable, &active)
+		var kind, systemKey string
+		err := db.QueryRow(`SELECT postable,active,kind,system_key FROM accounts WHERE id=?`, l.AccountID).Scan(&postable, &active, &kind, &systemKey)
 		switch {
 		case err == sql.ErrNoRows:
 			v.add(key("accountId"), "Choose an account.")
@@ -178,6 +188,19 @@ func validateEntry(db DB, in *entryInput) (int64, []postLine, fieldErrors, error
 			v.add(key("accountId"), "This is a header account; choose an account that can be posted to.")
 		case active == 0:
 			v.add(key("accountId"), "This account is inactive.")
+		case systemKey == "ar" || systemKey == "ap":
+			v.add(key("accountId"), "Receivables and payables are posted by invoices and bills, not by hand.")
+		}
+		if l.VatCode != "" && err == nil {
+			info, found, verr := loadVat(db, l.VatCode)
+			switch {
+			case verr != nil:
+				return 0, nil, nil, verr
+			case !found:
+				v.add(key("vatCode"), "Choose a VAT code from the list.")
+			case !info.fitsAccount(kind):
+				v.add(key("vatCode"), "This VAT code does not fit this kind of account.")
+			}
 		}
 		switch {
 		case l.Debit < 0 || l.Credit < 0:
@@ -198,7 +221,73 @@ func validateEntry(db DB, in *entryInput) (int64, []postLine, fieldErrors, error
 	if len(v) > 0 {
 		return 0, nil, v, nil
 	}
-	return period, baseLines(in.Lines, in.RatePpm), v, nil
+	expanded, err := expandVat(db, in.Lines)
+	if err != nil {
+		return 0, nil, nil, err
+	}
+	return period, baseLines(expanded, in.RatePpm), v, nil
+}
+
+// expandVat turns a line entered gross with a VAT code into the net line and a generated line
+// for the tax, on the same side. A reverse-charge code keeps the line and adds the pair of
+// generated lines (input VAT and output VAT) that cancel each other in the entry total.
+func expandVat(db DB, lines []lineInput) ([]lineInput, error) {
+	out := make([]lineInput, 0, len(lines)+2)
+	for _, l := range lines {
+		if l.VatCode == "" {
+			out = append(out, l)
+			continue
+		}
+		info, found, err := loadVat(db, l.VatCode)
+		if err != nil {
+			return nil, err
+		}
+		if !found || info.RateBp == 0 || info.Account == 0 {
+			out = append(out, l) // a code without tax keeps its amount and its code
+			continue
+		}
+		debit := l.Debit > 0
+		amount := l.Credit
+		if debit {
+			amount = l.Debit
+		}
+		side := func(account, n int64) lineInput {
+			if debit {
+				return lineInput{AccountID: account, Debit: n}
+			}
+			return lineInput{AccountID: account, Credit: n}
+		}
+		opposite := func(account, n int64) lineInput {
+			if debit {
+				return lineInput{AccountID: account, Credit: n}
+			}
+			return lineInput{AccountID: account, Debit: n}
+		}
+		generated := func(x lineInput, base int64) lineInput {
+			x.VatCode, x.vatBase, x.generated = l.VatCode, base, true
+			x.Memo = l.Memo
+			return x
+		}
+		if info.Direction == "reverse" {
+			tax := taxOnNet(amount, info.RateBp)
+			out = append(out, l)
+			if tax != 0 && info.Reverse != 0 {
+				out = append(out, generated(side(info.Account, tax), amount), generated(opposite(info.Reverse, tax), amount))
+			}
+			continue
+		}
+		net, tax := splitGross(amount, info.RateBp)
+		if debit {
+			l.Debit = net
+		} else {
+			l.Credit = net
+		}
+		out = append(out, l)
+		if tax != 0 {
+			out = append(out, generated(side(info.Account, tax), net))
+		}
+	}
+	return out, nil
 }
 
 func minor(n int64) string { return fmt.Sprintf("%d.%02d", n/100, n%100) }
@@ -235,9 +324,10 @@ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, number, h.Date, h.PeriodID, h.Memo, h.Curr
 		if h.CustomerID != 0 {
 			customer = h.CustomerID
 		}
-		if _, err := db.Exec(`INSERT INTO journal_lines(entry_id,line_no,account_id,debit,credit,base_debit,base_credit,memo,entry_date,customer_id)
-VALUES(?,?,?,?,?,?,?,?,?,(SELECT ? FROM accounts WHERE id=? AND system_key='ar'))`,
-			id, i+1, l.Account, l.Debit, l.Credit, l.BaseDebit, l.BaseCredit, l.Memo, h.Date, customer, l.Account); err != nil {
+		if _, err := db.Exec(`INSERT INTO journal_lines(entry_id,line_no,account_id,debit,credit,base_debit,base_credit,memo,entry_date,customer_id,vat_code,vat_base,generated)
+VALUES(?,?,?,?,?,?,?,?,?,(SELECT ? FROM accounts WHERE id=? AND system_key='ar'),?,?,?)`,
+			id, i+1, l.Account, l.Debit, l.Credit, l.BaseDebit, l.BaseCredit, l.Memo, h.Date, customer, l.Account,
+			l.VatCode, l.VatBase, boolInt(l.Generated)); err != nil {
 			return 0, "", err
 		}
 		if _, err := db.Exec(`INSERT INTO period_balances(account_id,period_id,debit,credit) VALUES(?,?,?,?)
@@ -273,50 +363,6 @@ func createJournal(c *Ctx) (any, error) {
 	return loadEntry(c.db, id)
 }
 
-// EntryRow is one row of the journal list.
-type EntryRow struct {
-	ID        int64  `json:"id"`
-	Number    string `json:"number"`
-	Date      string `json:"date"`
-	Memo      string `json:"memo"`
-	Currency  string `json:"currency"`
-	Total     int64  `json:"total"`
-	BaseTotal int64  `json:"baseTotal"`
-	Lines     int    `json:"lines"`
-	Status    string `json:"status"`
-	Source    string `json:"source"`
-	CreatedBy string `json:"createdBy"`
-}
-
-func listJournal(c *Ctx) (any, error) {
-	l := &listSpec{
-		columns: `e.id,e.number,e.entry_date,e.memo,e.currency,e.total,e.base_total,e.line_count,e.status,e.source,u.name`,
-		from:    `journal_entries e JOIN users u ON u.id=e.created_by`,
-		sorts: map[string]string{"date": "e.entry_date", "number": "e.number", "total": "e.base_total",
-			"memo": "e.memo COLLATE NOCASE", "lines": "e.line_count"},
-		defaultSort: "date", defaultDir: "desc",
-	}
-	l.like(c.str("q"), "e.number", "e.memo")
-	c.dateFilter(l, "e.entry_date")
-	if c.oneOf("status", "posted", "reversed") {
-		l.and("e.status = ?", c.str("status"))
-	}
-	if c.oneOf("currency", currencies...) {
-		l.and("e.currency = ?", c.str("currency"))
-	}
-	if c.oneOf("source", "manual", "payment", "credit_note", "invoice") {
-		l.and("e.source = ?", c.str("source"))
-	}
-	if a, err := strconv.ParseInt(c.str("accountId"), 10, 64); err == nil {
-		l.and("EXISTS (SELECT 1 FROM journal_lines x WHERE x.entry_id=e.id AND x.account_id=?)", a)
-	}
-	return c.paged(l, func(r *sql.Rows) (any, error) {
-		var e EntryRow
-		err := r.Scan(&e.ID, &e.Number, &e.Date, &e.Memo, &e.Currency, &e.Total, &e.BaseTotal, &e.Lines, &e.Status, &e.Source, &e.CreatedBy)
-		return e, err
-	})
-}
-
 // EntryLine is a line in an entry detail.
 type EntryLine struct {
 	ID          int64  `json:"id"`
@@ -328,6 +374,8 @@ type EntryLine struct {
 	BaseDebit   int64  `json:"baseDebit"`
 	BaseCredit  int64  `json:"baseCredit"`
 	Memo        string `json:"memo"`
+	VatCode     string `json:"vatCode"`
+	Generated   bool   `json:"generated"`
 }
 
 // Entry is the detail view of a journal entry.
@@ -341,6 +389,7 @@ type Entry struct {
 	ReversedByID *int64      `json:"reversedById"`
 	ReversedByNo string      `json:"reversedByNumber"`
 	CreatedAt    string      `json:"createdAt"`
+	CreatedByID  int64       `json:"createdById"`
 	Rows         []EntryLine `json:"lineItems"`
 	Trail        []AuditRow  `json:"trail"`
 }
@@ -349,18 +398,18 @@ func loadEntry(db DB, id int64) (*Entry, error) {
 	var e Entry
 	err := db.QueryRow(`SELECT e.id,e.number,e.entry_date,e.memo,e.currency,e.total,e.base_total,e.line_count,e.status,e.source,u.name,
  p.label,e.rate_ppm,e.source_id,e.reverses_id,COALESCE(o.number,''),e.created_at,
- (SELECT r.id FROM journal_entries r WHERE r.reverses_id=e.id),COALESCE((SELECT r.number FROM journal_entries r WHERE r.reverses_id=e.id),'')
+ e.reversed_by_id,COALESCE(rb.number,''),e.created_by
 FROM journal_entries e JOIN users u ON u.id=e.created_by JOIN periods p ON p.id=e.period_id
-LEFT JOIN journal_entries o ON o.id=e.reverses_id WHERE e.id=?`, id).
+LEFT JOIN journal_entries o ON o.id=e.reverses_id LEFT JOIN journal_entries rb ON rb.id=e.reversed_by_id WHERE e.id=?`, id).
 		Scan(&e.ID, &e.Number, &e.Date, &e.Memo, &e.Currency, &e.Total, &e.BaseTotal, &e.EntryRow.Lines, &e.Status, &e.Source, &e.CreatedBy,
-			&e.Period, &e.RatePpm, &e.SourceID, &e.ReversesID, &e.ReversesNo, &e.CreatedAt, &e.ReversedByID, &e.ReversedByNo)
+			&e.Period, &e.RatePpm, &e.SourceID, &e.ReversesID, &e.ReversesNo, &e.CreatedAt, &e.ReversedByID, &e.ReversedByNo, &e.CreatedByID)
 	if err == sql.ErrNoRows {
 		return nil, fail(404, "notFound", "That journal entry does not exist.")
 	}
 	if err != nil {
 		return nil, err
 	}
-	rows, err := db.Query(`SELECT l.id,l.account_id,a.code,a.name,l.debit,l.credit,l.base_debit,l.base_credit,l.memo
+	rows, err := db.Query(`SELECT l.id,l.account_id,a.code,a.name,l.debit,l.credit,l.base_debit,l.base_credit,l.memo,l.vat_code,l.generated
 FROM journal_lines l JOIN accounts a ON a.id=l.account_id WHERE l.entry_id=? ORDER BY l.line_no`, id)
 	if err != nil {
 		return nil, err
@@ -369,7 +418,7 @@ FROM journal_lines l JOIN accounts a ON a.id=l.account_id WHERE l.entry_id=? ORD
 	e.Rows = []EntryLine{}
 	for rows.Next() {
 		var l EntryLine
-		if err := rows.Scan(&l.ID, &l.AccountID, &l.AccountCode, &l.AccountName, &l.Debit, &l.Credit, &l.BaseDebit, &l.BaseCredit, &l.Memo); err != nil {
+		if err := rows.Scan(&l.ID, &l.AccountID, &l.AccountCode, &l.AccountName, &l.Debit, &l.Credit, &l.BaseDebit, &l.BaseCredit, &l.Memo, &l.VatCode, &l.Generated); err != nil {
 			return nil, err
 		}
 		e.Rows = append(e.Rows, l)
@@ -412,13 +461,22 @@ func reverseJournal(c *Ctx) (any, error) {
 	if orig.Source != "manual" {
 		return nil, fail(409, "sourceLocked", "This entry came from an invoice or payment. Use a credit note instead.")
 	}
+	if orig.CreatedByID == c.user.ID && c.user.Role != "admin" {
+		return nil, fail(403, "sameUser", "An entry is reversed by someone other than its author, unless the user is an administrator.")
+	}
 	v := fieldErrors{}
 	if in.Date == "" {
 		in.Date = c.today
+		if in.Date < orig.Date {
+			in.Date = orig.Date
+		}
 	}
 	period, err := checkPostingDate(c.db, in.Date, v)
 	if err != nil {
 		return nil, err
+	}
+	if validDate(in.Date) && in.Date < orig.Date {
+		v.add("date", "The reversal cannot be dated before the entry.")
 	}
 	in.Reason = strings.TrimSpace(in.Reason)
 	if in.Reason == "" {
@@ -429,14 +487,15 @@ func reverseJournal(c *Ctx) (any, error) {
 	}
 	lines := make([]postLine, len(orig.Rows))
 	for i, l := range orig.Rows {
-		lines[i] = postLine{Account: l.AccountID, Debit: l.Credit, Credit: l.Debit, BaseDebit: l.BaseCredit, BaseCredit: l.BaseDebit, Memo: l.Memo}
+		lines[i] = postLine{Account: l.AccountID, Debit: l.Credit, Credit: l.Debit, BaseDebit: l.BaseCredit, BaseCredit: l.BaseDebit, Memo: l.Memo,
+			VatCode: l.VatCode, Generated: l.Generated}
 	}
 	rid, number, err := postEntry(c.db, entryHeader{At: c.stamp(), Date: in.Date, PeriodID: period, Memo: "Reversal of " + orig.Number + ": " + in.Reason,
 		Currency: orig.Currency, RatePpm: orig.RatePpm, Source: "manual", ReversesID: &id, UserID: c.user.ID}, lines)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := c.db.Exec(`UPDATE journal_entries SET status='reversed' WHERE id=?`, id); err != nil {
+	if _, err := c.db.Exec(`UPDATE journal_entries SET status='reversed', reversed_by_id=? WHERE id=?`, rid, id); err != nil {
 		return nil, err
 	}
 	if err := c.audit("journal.reverse", "journal", id, orig.Number+" reversed by "+number+": "+in.Reason); err != nil {

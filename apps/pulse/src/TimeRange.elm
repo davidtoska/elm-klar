@@ -3,25 +3,32 @@ module TimeRange exposing
     , Preset(..)
     , Range
     , Refresh(..)
+    , Span
+    , SpanProblem(..)
     , bounds
     , compareCode
+    , custom
     , default
     , fromQuery
+    , narrow
     , pointCount
     , presetCode
     , presetSeconds
     , presets
     , refreshCode
     , refreshMillis
+    , spanPoints
+    , spanSeconds
+    , stepForSpan
     , stepSeconds
     , toParams
     , toQuery
     )
 
-{-| The one time range of a page (plan 5.1): a preset, a comparison and a refresh period, all kept in the
-address (`range=6h&compare=week&refresh=30s`). Pure: the clock comes in as an argument, and it is the
-server's clock (Main keeps the offset), never the browser's. Custom ranges and narrowing by a click on a
-chart are not built yet.
+{-| The one time range of a page (plan 5.1): a preset or a custom span, a comparison and a refresh period,
+all kept in the address (`range=6h&compare=week&refresh=30s`, or `since=<ms>&until=<ms>` for a custom span).
+Pure: the clock comes in as an argument, and it is the server's clock (Main keeps the offset), never the
+browser's. A click on a chart narrows the range one step down the preset ladder, centred on the point.
 -}
 
 import Time
@@ -50,13 +57,58 @@ type Refresh
     | Every60
 
 
+{-| A custom span in Unix milliseconds. When a range has one, its preset is the default and means nothing.
+-}
+type alias Span =
+    { since : Int, until : Int }
+
+
 type alias Range =
-    { preset : Preset, compare : Compare, refresh : Refresh }
+    { preset : Preset, compare : Compare, refresh : Refresh, span : Maybe Span }
 
 
 default : Range
 default =
-    { preset = H1, compare = NoCompare, refresh = Every30 }
+    { preset = H1, compare = NoCompare, refresh = Every30, span = Nothing }
+
+
+type SpanProblem
+    = Backwards
+    | TooLong
+
+
+{-| A custom range of the person's own: at least a minute, at most the 90 days the server keeps.
+-}
+custom : Span -> Range -> Result SpanProblem Range
+custom span range =
+    if span.until - span.since < 60000 then
+        Err Backwards
+
+    else if span.until - span.since > 90 * 86400 * 1000 then
+        Err TooLong
+
+    else
+        Ok { range | preset = default.preset, span = Just span }
+
+
+{-| One step down the preset ladder, centred on the point (Unix ms) a click named and never later than `now`;
+`Nothing` when the range is already the smallest preset or less.
+-}
+narrow : Time.Posix -> Int -> Range -> Maybe Range
+narrow now centre range =
+    case presets |> List.filter (\p -> presetSeconds p < spanSeconds range) |> List.reverse |> List.head of
+        Nothing ->
+            Nothing
+
+        Just smaller ->
+            let
+                width =
+                    presetSeconds smaller * 1000
+
+                until =
+                    min (Time.posixToMillis now) (centre + width // 2)
+            in
+            Just { range | preset = default.preset, span = Just { since = until - width, until = until } }
 
 
 presets : List Preset
@@ -118,34 +170,51 @@ presetSeconds preset =
 -}
 stepSeconds : Preset -> Int
 stepSeconds preset =
-    case preset of
-        M15 ->
-            60
+    stepForSpan (presetSeconds preset)
 
-        H1 ->
-            60
 
-        H6 ->
-            120
+{-| The same table for any span in seconds, as the server reads it.
+-}
+stepForSpan : Int -> Int
+stepForSpan seconds =
+    if seconds <= 3600 then
+        60
 
-        H24 ->
-            600
+    else if seconds <= 6 * 3600 then
+        120
 
-        D7 ->
-            3600
+    else if seconds <= 24 * 3600 then
+        600
 
-        D30 ->
-            86400
+    else if seconds <= 7 * 86400 then
+        3600
 
-        D90 ->
-            86400
+    else
+        86400
 
 
 {-| How many points a chart of the span holds: never more than 200.
 -}
 pointCount : Preset -> Int
 pointCount preset =
-    presetSeconds preset // stepSeconds preset
+    spanPoints (presetSeconds preset)
+
+
+spanPoints : Int -> Int
+spanPoints seconds =
+    (seconds + stepForSpan seconds - 1) // stepForSpan seconds
+
+
+{-| The length of the range in seconds, a preset's or a custom span's.
+-}
+spanSeconds : Range -> Int
+spanSeconds range =
+    case range.span of
+        Just s ->
+            (s.until - s.since) // 1000
+
+        Nothing ->
+            presetSeconds range.preset
 
 
 compareCode : Compare -> String
@@ -195,13 +264,18 @@ refreshMillis refresh =
 
 {-| The span that ends at `now` (the server's clock), in Unix milliseconds.
 -}
-bounds : Time.Posix -> Range -> { since : Int, until : Int }
+bounds : Time.Posix -> Range -> Span
 bounds now range =
-    let
-        until =
-            Time.posixToMillis now
-    in
-    { since = until - presetSeconds range.preset * 1000, until = until }
+    case range.span of
+        Just s ->
+            s
+
+        Nothing ->
+            let
+                until =
+                    Time.posixToMillis now
+            in
+            { since = until - presetSeconds range.preset * 1000, until = until }
 
 
 {-| Every parameter that differs from the default, as name and value, in a fixed order.
@@ -209,11 +283,16 @@ bounds now range =
 toParams : Range -> List ( String, String )
 toParams range =
     List.concat
-        [ if range.preset == default.preset then
-            []
+        [ case range.span of
+            Just s ->
+                [ ( "since", String.fromInt s.since ), ( "until", String.fromInt s.until ) ]
 
-          else
-            [ ( "range", presetCode range.preset ) ]
+            Nothing ->
+                if range.preset == default.preset then
+                    []
+
+                else
+                    [ ( "range", presetCode range.preset ) ]
         , if range.compare == default.compare then
             []
 
@@ -260,11 +339,20 @@ fromQuery query =
 
         find name =
             pairs |> List.filter (\( n, _ ) -> n == name) |> List.head |> Maybe.map Tuple.second
+
+        span =
+            Maybe.map2 Span (find "since" |> Maybe.andThen String.toInt) (find "until" |> Maybe.andThen String.toInt)
+                |> Maybe.andThen (\s -> custom s default |> Result.toMaybe |> Maybe.andThen .span)
     in
     { preset =
-        find "range"
-            |> Maybe.andThen (\code -> presets |> List.filter (\p -> presetCode p == code) |> List.head)
-            |> Maybe.withDefault default.preset
+        if span /= Nothing then
+            default.preset
+
+        else
+            find "range"
+                |> Maybe.andThen (\code -> presets |> List.filter (\p -> presetCode p == code) |> List.head)
+                |> Maybe.withDefault default.preset
+    , span = span
     , compare =
         case find "compare" of
             Just "day" ->

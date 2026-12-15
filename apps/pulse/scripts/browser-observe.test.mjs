@@ -74,6 +74,73 @@ test('J1 range: 7 d is in the address and survives reload, compare adds a series
   assert.equal(page.errors.filter(e => !/favicon|api\/session/.test(JSON.stringify(e))).length, 0);
 });
 
+const spanOf = async () => page.evaluate('(() => { const q = new URLSearchParams(location.search); return q.has("since") ? { since: Number(q.get("since")), until: Number(q.get("until")) } : null; })()');
+const points = () => page.evaluate('document.querySelectorAll("#chart-requests button[data-tip]").length');
+const pickPoint = (index) => page.evaluate(`document.querySelectorAll("#chart-requests button[data-tip]")[${index}].click()`);
+
+test('J1 narrow: a click on a chart point narrows the range one step, centred, and the address says so', { timeout: 120000 }, async () => {
+  await signInAs('aisha.rahman@brygga.example', 'pulse-engineer-1');
+  await open('/?range=6h&refresh=off');
+  await page.wait('document.querySelectorAll("#chart-requests button[data-tip]").length > 100', 'the 6 h chart (180 points)');
+  assert.equal(await points(), 180);
+  await pickPoint(90);
+  await page.wait('location.search.includes("since=")', 'since= in the address');
+  assert.ok(!(await where()).includes('range='), 'a narrowed range has no preset');
+  const first = await spanOf();
+  assert.equal(first.until - first.since, 3600000, 'one step down from 6 h is 1 h');
+  await page.wait('document.querySelectorAll("#chart-requests button[data-tip]").length === 60', 'the 1 h chart (60 points)');
+  await see('Showing');
+  // the click was in the middle of the 6 h span: the new hour is centred on it
+  const now = (await page.evaluate('fetch("/api/simulator").then(r => r.json())')).now;
+  const middle = (first.since + first.until) / 2;
+  assert.ok(Math.abs(middle - (now - 3 * 3600000)) < 5 * 60000, 'centred on the point that was clicked: ' + JSON.stringify({ middle, now, diff: middle - (now - 3 * 3600000) }));
+  // reload keeps it
+  await open('/' + (await where()).replace(/^\//, ''));
+  await page.wait('document.querySelectorAll("#chart-requests button[data-tip]").length === 60', 'the same hour after reload');
+  assert.deepEqual(await spanOf(), first);
+  // 1 h -> 15 min -> stays
+  await pickPoint(30);
+  await page.wait('document.querySelectorAll("#chart-requests button[data-tip]").length === 15', 'the 15 min chart (15 points)');
+  const small = await spanOf();
+  assert.equal(small.until - small.since, 900000);
+  await pickPoint(7);
+  await sleep(600);
+  assert.deepEqual(await spanOf(), small, '15 minutes is the smallest step');
+  // a preset takes the span away again
+  await choose('6 h');
+  await page.wait('location.search.includes("range=6h") && !location.search.includes("since=")', 'range=6h again');
+  assert.equal(page.errors.filter(e => !/favicon|api\/session/.test(JSON.stringify(e))).length, 0);
+});
+
+test('J1 custom: two moments make a range in the address, a bad pair is refused with the reason', { timeout: 120000 }, async () => {
+  await signInAs('aisha.rahman@brygga.example', 'pulse-engineer-1');
+  await open('/services/payments?range=24h&refresh=off');
+  await page.wait('document.querySelectorAll("#chart-requests button[data-tip]").length === 144', 'the 24 h chart');
+  await page.click('#range-custom');
+  await page.wait('!!document.querySelector("#range-from-date") && document.querySelector("#range-from-date").value.length === 10', 'the pickers, filled from the range');
+  // earlier day for the start: a two day span, 10 minute steps do not apply, hourly buckets do
+  const to = await page.evaluate('document.querySelector("#range-to-date").value');
+  const day = (n) => { const d = new Date(to + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - n); return d.toISOString().slice(0, 10); };
+  await page.text('#range-from-date', day(2));
+  await page.click('#range-apply');
+  await page.wait('location.search.includes("since=")', 'since= in the address');
+  const two = await spanOf();
+  assert.ok(two.until - two.since > 2 * 86400000 - 120000 && two.until - two.since < 3 * 86400000, 'a span of two to three days');
+  await page.wait('document.querySelectorAll("#chart-requests button[data-tip]").length >= 47 && document.querySelectorAll("#chart-requests button[data-tip]").length <= 72', 'hourly points for the span');
+  assert.ok((await where()).startsWith('/services/payments?tab=overview&since='), 'the tab stays in the address');
+  await see('Showing');
+  const server = await page.evaluate(`fetch("/api/metrics/query?metric=requests&services=payments&since=${two.since}&until=${two.until}").then(r => r.json())`);
+  assert.equal(await points(), server.times.length, 'the chart draws what the server answered');
+  // a bad pair: the end before the start
+  await page.click('#range-custom');
+  await page.wait('!!document.querySelector("#range-to-date")', 'the pickers again');
+  await page.text('#range-to-date', day(5));
+  await page.click('#range-apply');
+  await page.wait('(document.querySelector("#range-problem")?.innerText ?? "").includes("at least a minute")', 'the reason');
+  assert.deepEqual(await spanOf(), two, 'the range did not change');
+  assert.equal(page.errors.filter(e => !/favicon|api\/session/.test(JSON.stringify(e))).length, 0);
+});
+
 test('J1 tile: one blocked tile request shows one failed tile with retry and three drawn', { timeout: 60000 }, async () => {
   await page.send('Network.enable');
   await page.send('Network.setBlockedURLs', { urls: ['*overview/tiles/alerts*'] });
@@ -89,6 +156,25 @@ test('J1 tile: one blocked tile request shows one failed tile with retry and thr
   }
   await page.click('#tile-alerts button, #tile-alerts a', 'Try again');
   await page.wait('!document.querySelector("#tile-alerts").innerText.includes("Try again")', 'the retry');
+});
+
+test('J1 stale: a failed refresh keeps the old charts and says so, and Try again brings the notice away', { timeout: 90000 }, async () => {
+  await signInAs('aisha.rahman@brygga.example', 'pulse-engineer-1');
+  await open('/?refresh=10s');
+  await page.wait('document.querySelectorAll("#chart-requests button[data-tip]").length === 60', 'the 1 h chart drawn');
+  assert.ok(!(await text()).includes('Some data is out of date'), 'no notice while the data is fresh');
+  await page.send('Network.enable');
+  await page.send('Network.setBlockedURLs', { urls: ['*metrics/query*'] });
+  try {
+    await see('Some data is out of date');
+    assert.ok((await text()).includes('The last refresh failed. Showing the previous data for:'), 'the notice names what is old');
+    assert.equal(await points(), 60, 'the old points stay on the chart');
+  } finally {
+    await page.send('Network.setBlockedURLs', { urls: [] });
+  }
+  await page.click('button', 'Try again');
+  await page.wait('!document.body.innerText.includes("Some data is out of date")', 'the notice gone after a good refresh');
+  assert.equal(await points(), 60);
 });
 
 test('S8 simulator: a scenario on a service starts a fault, a step moves the clock, End ends it', { timeout: 90000 }, async () => {

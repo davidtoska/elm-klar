@@ -1,0 +1,102 @@
+module Events exposing
+    ( boardOuts
+    , expiredOuts
+    , issueFormOuts
+    , outs
+    , projectsOuts
+    , sprintsOuts
+    )
+
+{-| Pages that answer with an event of their own (`Saved`, `Open`, `Expired`) are turned into
+the requests every page makes of Main (`Context.Out`).
+-}
+
+import Context exposing (Context, Out(..))
+import Copy
+import Klar.Locale exposing (Locale)
+import Page.Board as Board
+import Page.IssueForm as IssueForm
+import Page.Projects as Projects
+import Page.Sprints as Sprints
+import Route exposing (ProjectsTarget(..), Route(..), SprintsTarget(..))
+
+
+{-| Run a page's update and turn its event into requests.
+-}
+outs :
+    (Context -> pmsg -> page -> ( page, Cmd pmsg, Maybe event ))
+    -> Context
+    -> pmsg
+    -> page
+    -> (Maybe event -> List Out)
+    -> ( page, Cmd pmsg, List Out )
+outs run ctx inner page toOuts =
+    let
+        ( next, cmd, event ) =
+            run ctx inner page
+    in
+    ( next, cmd, toOuts event )
+
+
+issueFormOuts : Locale -> Maybe IssueForm.Event -> List Out
+issueFormOuts l event =
+    case event of
+        Just (IssueForm.Saved detail) ->
+            [ Notify (Copy.save l ++ ": " ++ detail.issue.key), Go (IssueRoute detail.issue.key) ]
+
+        Just IssueForm.Expired ->
+            [ SessionEnded ]
+
+        Nothing ->
+            []
+
+
+projectsOuts : Maybe Projects.Event -> List Out
+projectsOuts event =
+    case event of
+        Just (Projects.Saved detail) ->
+            [ Go (ProjectsRoute (ProjectsDetail detail.project.id)) ]
+
+        Just Projects.Expired ->
+            [ SessionEnded ]
+
+        Nothing ->
+            []
+
+
+sprintsOuts : Maybe Sprints.Event -> List Out
+sprintsOuts event =
+    case event of
+        Just (Sprints.Saved sprint) ->
+            [ Go (SprintsRoute (SprintsDetail sprint.id)) ]
+
+        Just Sprints.Expired ->
+            [ SessionEnded ]
+
+        Nothing ->
+            []
+
+
+boardOuts : Maybe Board.Event -> List Out
+boardOuts event =
+    case event of
+        Just (Board.Open issueKey) ->
+            [ Go (IssueRoute issueKey) ]
+
+        Just Board.Expired ->
+            [ SessionEnded ]
+
+        Nothing ->
+            []
+
+
+{-| Dashboard and the logs have one event: the session ended.
+-}
+expiredOuts : Maybe a -> List Out
+expiredOuts event =
+    case event of
+        Just _ ->
+            [ SessionEnded ]
+
+        Nothing ->
+            []

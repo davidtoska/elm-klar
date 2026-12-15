@@ -1,4 +1,4 @@
-module Page.Employee exposing (Model, Msg, Tab(..), init, showTab, update, view)
+module Page.Employee exposing (Model, Msg, Tab(..), init, overlays, showTab, update, view)
 
 {-| The employee record: the pattern for a record page (README "Patterns").
 
@@ -25,12 +25,10 @@ import Html exposing (Html)
 import Json.Decode exposing (Decoder)
 import Json.Encode as E
 import Klar.Alert as Alert
-import Klar.AuditLog as AuditLog
 import Klar.Badge as Badge
 import Klar.Breadcrumbs as Breadcrumbs
 import Klar.Button as Button
 import Klar.Card as Card
-import Klar.Checkbox as Checkbox
 import Klar.DescriptionList as DescriptionList
 import Klar.EmptyState as EmptyState
 import Klar.Icon as Icon
@@ -38,7 +36,9 @@ import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.ListItem as ListItem
+import Klar.Menu as Menu
 import Klar.Money as Money
+import Klar.Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
@@ -46,6 +46,9 @@ import Klar.Table as Table
 import Klar.Tabs as Tabs
 import Klar.Text as Text
 import Klar.Theme as Theme
+import Page.EmployeeActions as Actions
+import Page.EmployeeActivity as ActivityView
+import Page.EmployeeTerminate as Terminate
 import Route
 import Ui
 
@@ -69,6 +72,8 @@ type alias Model =
     , payTable : Table.State Int
     , writes : Api.Writes
     , notice : Maybe String
+    , menu : Menu.State
+    , terminate : Terminate.Model
     }
 
 
@@ -90,6 +95,12 @@ type Msg
     | ToggleTask OnboardingTask Bool
     | TaskSaved (Result Failure OnboardingTask)
     | DismissNotice
+    | MenuMsg Menu.Msg
+    | Go Route.Route
+    | AskTerminate
+    | TerminateMsg Terminate.Msg
+    | CancelScheduled String Int
+    | Cancelled (Result Failure ())
 
 
 init : Context -> Int -> Tab -> ( Model, Cmd Msg )
@@ -108,6 +119,8 @@ init ctx id tab =
             , payTable = Table.init "pay-records"
             , writes = Api.noWrites
             , notice = Nothing
+            , menu = Menu.init ("employee-actions-" ++ String.fromInt id)
+            , terminate = Terminate.init id
             }
     in
     ( model, get ctx (path id) Api.Employee.detailDecoder GotDetail )
@@ -322,6 +335,66 @@ update ctx msg model =
         DismissNotice ->
             ( { model | notice = Nothing }, Cmd.none, False )
 
+        MenuMsg inner ->
+            let
+                ( menu, cmd ) =
+                    Menu.update inner model.menu
+            in
+            ( { model | menu = menu }, Cmd.map MenuMsg cmd, False )
+
+        Go route ->
+            ( model, Nav.pushUrl ctx.key (Route.toPath route), False )
+
+        AskTerminate ->
+            let
+                ( terminate, cmd ) =
+                    Terminate.open (Menu.triggerId model.menu) model.terminate
+            in
+            ( { model | terminate = terminate }, Cmd.map TerminateMsg cmd, False )
+
+        TerminateMsg inner ->
+            let
+                ( terminate, cmd, out ) =
+                    Terminate.update ctx inner model.terminate
+
+                next =
+                    { model | terminate = terminate }
+            in
+            case out of
+                Terminate.Terminated ->
+                    ( { next | detail = Remote.refresh model.detail, records = Remote.NotAsked, notice = Just (Ui.t ctx C.lastDaySet) }
+                    , Cmd.batch [ Cmd.map TerminateMsg cmd, get ctx (path model.id) Api.Employee.detailDecoder GotDetail ]
+                    , False
+                    )
+
+                Terminate.Expired ->
+                    ( next, Cmd.map TerminateMsg cmd, True )
+
+                Terminate.Stay ->
+                    ( next, Cmd.map TerminateMsg cmd, False )
+
+        CancelScheduled kind recordId ->
+            let
+                ( key, writes ) =
+                    Api.keyFor ctx.keySeed ("cancel" ++ kind ++ String.fromInt recordId) (E.object []) model.writes
+            in
+            ( { model | writes = writes, notice = Nothing }
+            , Api.send (Ui.lang ctx) "DELETE" (path model.id ++ "/changes/" ++ String.fromInt recordId ++ "?kind=" ++ kind) key (E.object []) (Json.Decode.succeed ()) Cancelled
+            , False
+            )
+
+        Cancelled result ->
+            let
+                writes =
+                    Api.settleWrite result model.writes
+            in
+            case result of
+                Ok _ ->
+                    plain (loadTab ctx { model | writes = writes, records = Remote.NotAsked, notice = Just (Ui.t ctx C.scheduledCancelled) })
+
+                Err failure ->
+                    ( { model | writes = writes, notice = Just failure.message }, Cmd.none, Ui.expired result )
+
 
 routeOf : Int -> Tab -> Route.Route
 routeOf id tab =
@@ -381,11 +454,13 @@ header ctx model =
                 , PageHeader.badges [ Badge.status (Ui.statusTone e.status) (Labels.statusLabel (Ui.lang ctx) e.status) ]
                 , PageHeader.meta [ PageHeader.metaItem (t Copy.number) e.number ]
                 , PageHeader.actions
-                    (if Api.Employee.canEdit detail then
+                    ((if Api.Employee.canEdit detail then
                         [ Button.view [ Button.primary, Button.icon Icon.edit, Button.id "edit-employee", Button.href (Link.internal (Route.toPath (Route.EmployeeEdit e.id))), Button.settings ctx.settings ] (t C.editPersonal) ]
 
-                     else
+                      else
                         []
+                     )
+                        ++ [ Actions.view ctx { toMsg = MenuMsg, go = Go, terminate = AskTerminate } model.menu detail ]
                     )
                 , tabStrip
                 ]
@@ -395,6 +470,13 @@ header ctx model =
                 , PageHeader.backLink { href = Route.toPath Route.Directory, label = t Copy.navDirectory }
                 ]
         )
+
+
+{-| The terminate dialog.
+-}
+overlays : Context -> Model -> List (Overlay Msg)
+overlays ctx model =
+    [ Terminate.overlay ctx model.records model.terminate |> Klar.Overlay.map TerminateMsg ]
 
 
 {-| Directory, then the managers from the top down, then the person.
@@ -430,7 +512,7 @@ tabBody ctx model detail =
                     jobPay ctx model detail
 
                 Activity ->
-                    activity ctx model
+                    ActivityView.activity ctx { canSee = seesActivity ctx model, onRetry = RetryActivity } model.trail model.seen
            )
 
 
@@ -553,7 +635,7 @@ overview ctx model detail =
         , reportsCard ctx model
         ]
     , if Api.Employee.seesPersonal detail then
-        onboardingCard ctx model
+        ActivityView.onboardingCard ctx { onRetry = RetryTasks, onToggle = ToggleTask } model.tasks
 
       else
         Html.text ""
@@ -589,9 +671,29 @@ scheduledCard ctx model detail =
                             (List.map (\r -> DescriptionList.text (t C.recordFrom ++ " " ++ r.effectiveFrom) (r.title ++ " · " ++ r.departmentName ++ " (" ++ r.reason ++ ")")) jobs
                                 ++ List.map (\r -> DescriptionList.text (t C.recordFrom ++ " " ++ r.effectiveFrom) (money ctx (Just r.salaryMinor) (Just r.currency) ++ " (" ++ r.reason ++ ")")) pays
                             )
+                        , if ctx.can "employment.change" then
+                            Layout.row [ Layout.gap 2 ]
+                                (List.map (\r -> cancelButton ctx "job" r.id r.effectiveFrom) jobs
+                                    ++ List.map (\r -> cancelButton ctx "pay" r.id r.effectiveFrom) pays
+                                )
+
+                          else
+                            Html.text ""
                         ]
                 )
         )
+
+
+cancelButton : Context -> String -> Int -> String -> Html Msg
+cancelButton ctx kind id from =
+    Button.view
+        [ Button.secondary
+        , Button.small
+        , Button.id ("cancel-scheduled-" ++ kind ++ "-" ++ String.fromInt id)
+        , Button.onClick (CancelScheduled kind id)
+        , Button.settings ctx.settings
+        ]
+        (Ui.t ctx (C.cancelChangeFrom from))
 
 
 reportsCard : Context -> Model -> Html Msg
@@ -624,44 +726,6 @@ reportsCard ctx model =
                     ]
             )
         )
-
-
-onboardingCard : Context -> Model -> Html Msg
-onboardingCard ctx model =
-    let
-        t =
-            Ui.t ctx
-    in
-    Card.view [ Card.title (t Copy.sectionOnboarding) ]
-        (RemoteView.view
-            [ RemoteView.id "onboarding"
-            , RemoteView.onRetry RetryTasks
-            , RemoteView.settings ctx.settings
-            ]
-            model.tasks
-            (\tasks ->
-                if List.isEmpty tasks then
-                    [ Text.muted (t Copy.noOnboarding) ]
-
-                else
-                    [ Layout.stack [ Layout.gap 2 ]
-                        (Text.caption (t (Copy.onboardingProgress (List.length (List.filter .done tasks)) (List.length tasks)))
-                            :: List.map (taskRow ctx) tasks
-                        )
-                    ]
-            )
-        )
-
-
-taskRow : Context -> OnboardingTask -> Html Msg
-taskRow ctx task =
-    Checkbox.view
-        [ Checkbox.id ("task-" ++ String.fromInt task.id)
-        , Checkbox.label task.title
-        , Checkbox.hint (Ui.t ctx (Copy.dueOn task.dueDate))
-        , Checkbox.checked task.done
-        , Checkbox.onCheck (ToggleTask task)
-        ]
 
 
 
@@ -730,47 +794,4 @@ jobPay ctx model detail =
                         ]
                         model.payTable
             ]
-        ]
-
-
-
--- Activity
-
-
-activity : Context -> Model -> List (Html Msg)
-activity ctx model =
-    let
-        t =
-            Ui.t ctx
-    in
-    if not (seesActivity ctx model) then
-        [ Card.view [ Card.title (t C.trail) ] [ list ctx [ Ui.restricted ctx (t C.trail) "audit.view" ] ] ]
-
-    else
-        [ Card.view [ Card.title (t C.trail) ]
-            [ AuditLog.view [ AuditLog.id "employee-trail", AuditLog.onRetry RetryActivity, AuditLog.settings ctx.settings ]
-                { label = t C.trail
-                , ids = Ids.int
-                , entries =
-                    Remote.map
-                        (\page ->
-                            List.indexedMap
-                                (\i entry -> AuditLog.entry { id = i, actor = entry.actor, action = entry.summary, at = entry.at })
-                                page.items
-                        )
-                        model.trail
-                }
-            ]
-        , Card.view [ Card.title (t C.whoHasSeen) ]
-            (Text.muted (t C.whoHasSeenHint)
-                :: RemoteView.view [ RemoteView.id "who-has-seen", RemoteView.onRetry RetryActivity, RemoteView.settings ctx.settings ]
-                    model.seen
-                    (\seen ->
-                        if List.isEmpty seen then
-                            [ Text.muted (t C.noViews) ]
-
-                        else
-                            [ list ctx (List.map (\v -> DescriptionList.text v.day (v.viewer ++ " · " ++ C.groupName v.group (Ui.lang ctx))) seen) ]
-                    )
-            )
         ]

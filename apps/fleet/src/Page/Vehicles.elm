@@ -17,16 +17,14 @@ import Klar.PageHeader as PageHeader
 import Klar.Select as Select
 import Klar.ServerList as ServerList
 import Klar.Table as Table
+import Lists
 import Ui
 
 
 type alias Config msg =
     { context : Context
-    , vehicles : ServerList.State Int Vehicle
-    , status : Select.State String
-    , toMsg : ServerList.Msg Vehicle -> msg
-    , statusMsg : Select.Msg String -> msg
-    , onReload : msg
+    , page : Lists.Page Vehicle
+    , toMsg : Lists.Msg Vehicle -> msg
     }
 
 
@@ -43,18 +41,18 @@ view config =
         [ PageHeader.view
             [ PageHeader.title (Copy.vehicles locale)
             , PageHeader.actions
-                [ Button.view [ Button.secondary, Button.icon Icon.refresh, Button.onClick config.onReload, Button.settings settings ] (Copy.refresh locale) ]
+                [ Button.view [ Button.secondary, Button.icon Icon.refresh, Button.onClick (config.toMsg Lists.Refresh), Button.settings settings ] (Copy.refresh locale) ]
             ]
-        , Select.view config.statusMsg
+        , Select.view (config.toMsg << Lists.Status)
             [ Select.label (Words.statusFilter locale)
             , Select.placeholder (Words.allStatuses locale)
             , Select.clearable
             , Select.options (Ui.statusOptions locale [ "in_service", "workshop", "retired" ])
             , Select.settings settings
             ]
-            config.status
-        , Ui.exportLink config.context (Api.exportUrl "vehicles" (ServerList.query config.vehicles) (ServerList.params config.vehicles))
-        , ServerList.viewTable config.toMsg
+            config.page.status
+        , Ui.exportLink config.context (Api.exportUrl "vehicles" (ServerList.query config.page.list) (ServerList.params config.page.list))
+        , ServerList.viewTable (config.toMsg << Lists.Table)
             [ Table.rowId Ids.int .id
             , Table.rowLabel .plate
             , Table.columns
@@ -74,5 +72,5 @@ view config =
             , Table.settings settings
             , Table.emptyState [ EmptyState.title (Words.noVehicles locale), EmptyState.description (Words.tryAnotherSearch locale) ]
             ]
-            config.vehicles
+            config.page.list
         ]
