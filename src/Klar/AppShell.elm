@@ -368,10 +368,10 @@ import Browser.Navigation as Nav
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Html.Events as Events
-import Html.Keyed as Keyed
 import Json.Decode as Decode exposing (Decoder)
 import Klar.AppShell.Address as Address
 import Klar.AppShell.Helpers exposing (contentId, firstJust, initials, isJust, menuButtonId, searchId, sidebarId, spaceStep)
+import Klar.AppShell.Page as Page
 import Klar.AppShell.Text exposing (Texts, texts)
 import Klar.AppShell.Types exposing (Config, Inner, StateParts, applyState, defaults)
 import Klar.Button as Button
@@ -631,10 +631,12 @@ ignores when that page is gone.
     shape: `[ Html.map OrderFormMsg (OrderForm.view model.form) ]`). A map outside
     the shell is harmless only when its function is the same on every page.
   - Pass it on every render, on every page. The same key on two renders reuses the
-    elements as before, and a page with no key after one with a key, or the other
-    way round, is not protected.
+    elements as before; a page with no key counts as the key `""`, so a switch
+    between it and a page with a key replaces the page's elements too, but two pages
+    without a key are patched in place and are not protected.
   - The content area, the skip link and the focus after a route change are the
-    same with or without it: the element ids and the `main` element do not change.
+    same with or without it: the page element that takes the focus, its id and the
+    `main` element stay the same elements; only the content inside them is replaced.
 
 For an application without `AppShell`,
 [recipe 22](https://github.com/davidtoska/elm-klar/blob/main/website/RECIPES.md)
@@ -1724,7 +1726,7 @@ viewContent config content =
               )
             ]
         ]
-        [ viewPage config.pageKey
+        [ Page.view config.pageKey
             ([ Internal.cls [ "klar-app-shell__page" ]
              , Internal.attrIf (not framed) (Attr.id Internal.pageStartId)
              , Attr.tabindex -1
@@ -1739,22 +1741,3 @@ viewContent config content =
             )
             content
         ]
-
-
-{-| The page element itself stays the same element (its id and tabindex are what
-focus and the stylesheet's `> child` rules use); with a `pageKey` only its children
-are keyed, `key:index`, so a new key matches none of the old children and
-elm/virtual-dom removes the old ones and inserts the new ones without diffing them,
-which would rewrite the shared `Html.map` tagger under the old page's elements. The
-last `:` splits a key from its index, so two different keys never make the same one.
--}
-viewPage : Maybe String -> List (Html.Attribute msg) -> List (Html msg) -> Html msg
-viewPage key attributes content =
-    case key of
-        Just name ->
-            Keyed.node "div"
-                attributes
-                (List.indexedMap (\index child -> ( name ++ ":" ++ String.fromInt index, child )) content)
-
-        Nothing ->
-            Html.div attributes content

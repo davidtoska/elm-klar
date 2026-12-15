@@ -7,7 +7,13 @@
 //   2. rail: a top-level link focused by keyboard shows its tooltip (data-tip ::after);
 //   3. rail: Tab out of an open group closes it;
 //   4. narrow AppShell (drawer) with the collapsed flag still on: Escape on a link inside an
-//      open group closes the drawer.
+//      open group closes the drawer;
+//   5. rail: a closed group focused by keyboard shows its label as a tooltip (no native
+//      title), an open one has none (its flyout's title names it);
+//   6. rail: a group opened with the mouse closes when the mouse leaves it while focus is
+//      elsewhere (Safari does not focus a clicked button, or focus left while the mouse
+//      hovered), so aria-expanded is not "true" over a hidden flyout; with focus on its
+//      button it stays open and shown.
 // KLAR_WEBSITE_MAIN (a path) serves another main.js than website/main.js.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -162,5 +168,70 @@ test('SideNav icon rail and drawer keyboard behaviour', { timeout: 300000 }, asy
     assert.ok(s.focusInsideItem && !s.focusIsButton, `focus is on a link in the group: ${JSON.stringify(s)}`);
     await press(b, 'Escape');
     assert.equal(await b.evaluate(drawer), false, 'Escape closed the drawer');
+  });
+
+  await t.test('5. a closed group focused by keyboard shows its tooltip; an open one has none', async () => {
+    await open(b, base, 1500, true);
+    // A real Tab from the link before the group, so that :focus-visible matches.
+    await b.evaluate(`document.querySelector(${q(nav + ' a.klar-side-nav__link')}).focus()`);
+    for (let i = 0; i < 12 && !(await state(b, group)).focusIsButton; i++) await press(b, 'Tab');
+    const s = await state(b, group);
+    assert.ok(s.focusIsButton, `Tab reaches the group button: ${JSON.stringify(s)}`);
+    assert.equal(s.expanded, 'false', JSON.stringify(s));
+    const read = `(() => { const g = document.querySelector(${q(group)}), c = getComputedStyle(g, '::after');
+      return { tip: g.getAttribute('data-tip'), title: g.getAttribute('title'), label: g.querySelector('.klar-side-nav__label').textContent.trim(),
+               content: c.content, display: c.display, opacity: c.opacity }; })()`;
+    await b.wait(`(() => { const g = document.querySelector(${q(group)}); return Number(getComputedStyle(g, '::after').opacity) > 0.9; })()`, 'the group tooltip to fade in');
+    let tip = await b.evaluate(read);
+    assert.equal(tip.tip, tip.label, `the tip is the group's label: ${JSON.stringify(tip)}`);
+    assert.ok(!tip.title, `no native title beside it: ${JSON.stringify(tip)}`);
+    assert.ok(tip.content.includes(tip.label), `the ::after shows the label: ${JSON.stringify(tip)}`);
+    assert.notEqual(tip.display, 'none', JSON.stringify(tip));
+    await press(b, 'Enter');
+    tip = await b.evaluate(read);
+    assert.equal(tip.tip, null, `an open group has no tip: ${JSON.stringify(tip)}`);
+    assert.ok(!tip.content.includes(tip.label), `no ::after with the label: ${JSON.stringify(tip)}`);
+    assert.equal((await state(b, group)).flyout, true);
+  });
+
+  await t.test('6. a group opened with the mouse closes when the mouse leaves it without the focus', async () => {
+    const centre = () => b.evaluate(`(() => { const r = document.querySelector(${q(group)}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    const move = async position => { await b.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...position }); await frames(b); };
+    const away = { x: 1450, y: 850 };
+    const clickAt = async position => {
+      await b.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...position, button: 'left', clickCount: 1 });
+      await b.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...position, button: 'left', clickCount: 1 });
+      await frames(b);
+    };
+
+    // Focus on the button: the group stays open after the mouse leaves (focus shows it).
+    await open(b, base, 1500, true);
+    let at = await centre();
+    await move(at);
+    await clickAt(at);
+    await b.evaluate(`document.querySelector(${q(group)}).focus()`);
+    await frames(b);
+    let s = await state(b, group);
+    assert.equal(s.expanded, 'true', `the click opens the group: ${JSON.stringify(s)}`);
+    await move(away);
+    s = await state(b, group);
+    assert.equal(s.expanded, 'true', `focus keeps it open: ${JSON.stringify(s)}`);
+    assert.equal(s.flyout, true, `and shown: ${JSON.stringify(s)}`);
+
+    // No focus in the group (a click in Safari, or focus that left while the mouse
+    // hovered): the mouse leaving hides the flyout, and the group closes with it.
+    await open(b, base, 1500, true);
+    at = await centre();
+    await move(at);
+    await clickAt(at);
+    await b.evaluate('document.activeElement && document.activeElement.blur()');
+    await frames(b);
+    s = await state(b, group);
+    assert.equal(s.expanded, 'true', `the hover keeps it open while focus is gone: ${JSON.stringify(s)}`);
+    assert.equal(s.flyout, true, `the hover shows it: ${JSON.stringify(s)}`);
+    await move(away);
+    s = await state(b, group);
+    assert.equal(s.flyout, false, `the flyout is hidden: ${JSON.stringify(s)}`);
+    assert.equal(s.expanded, 'false', `and the group closed with it: ${JSON.stringify(s)}`);
   });
 });

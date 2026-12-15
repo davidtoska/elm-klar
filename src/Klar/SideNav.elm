@@ -71,16 +71,19 @@ from somewhere else (the browser's back button, a link
 in the page), so the current link is never hidden inside a closed group.
 
 `collapsed` shows icons only. The labels stay in the page as the accessible names, and
-every top-level link shows its label as a tooltip on hover and on keyboard focus
-(see [Klar.Tooltip](Klar-Tooltip); Escape hides it). A group then opens as a flyout to the right of
-its icon. The mouse shows it while it hovers the group (a preview, which Escape hides
-inside an `AppShell` or an `Overlay.tipArea`). The keyboard opens it the way it opens
-any group, with Enter, Space or Arrow Right, so the button says `aria-expanded="true"`
-whenever the flyout shows for the keyboard; focus on a closed group shows nothing.
-An open flyout shows while focus is in its group, and Escape on the button or in the
-flyout closes it and puts focus back on the button. When focus leaves the group and
-its flyout goes away, the group closes too, so `aria-expanded` never says "true" over a
-hidden flyout. With
+every top-level link and every closed top-level group shows its label as a tooltip on
+keyboard focus and on hover (see [Klar.Tooltip](Klar-Tooltip); Escape hides it; on a
+group the hover shows the flyout, whose title names it, instead). A group then opens as
+a flyout to the right of its icon. The mouse shows it while it hovers the group (a
+preview, which Escape hides inside an `AppShell` or an `Overlay.tipArea`). The keyboard
+opens it the way it opens any group, with Enter, Space or Arrow Right, so the button
+says `aria-expanded="true"` whenever the flyout shows for the keyboard; focus on a
+closed group shows only its tooltip. An open flyout shows while focus is in its group,
+and Escape on the button or in the flyout closes it and puts focus back on the button.
+When focus leaves the group, or the mouse leaves it while focus is elsewhere, and its
+flyout goes away, the group closes too, so `aria-expanded` does not stay "true" over a
+hidden flyout (a pen that hovers without touching is the exception: it previews like a
+mouse, but only a mouse closes the group when it leaves). With
 [Klar.AppShell](Klar-AppShell)'s state the shell keeps this flag itself (its toggle flips it);
 on narrow screens the sidebar is a drawer and always shows labels. There the groups
 open in place as in the full menu: Escape is left to the drawer (it closes it) and a
@@ -887,10 +890,11 @@ viewLink context depth data =
         ]
 
 
-{-| The tooltip of a link in the icon rail: its label is hidden there (it stays in the
-page as the link's accessible name), so the tip shows it on hover and on keyboard focus,
-which a `title` does not. A link in a flyout shows its label and gets no tip, and the
-stylesheet hides the tip in the drawer of a narrow `AppShell`, where the labels show.
+{-| The tooltip of a link or a closed group in the icon rail: its label is hidden there
+(it stays in the page as the accessible name), so the tip shows it on hover and on
+keyboard focus, which a `title` does not. A link in a flyout shows its label and gets no
+tip, and the stylesheet hides the tip in the drawer of a narrow `AppShell`, where the
+labels show, and on a hovered group, whose flyout preview has the label as its title.
 -}
 railTip : Context key msg -> Int -> String -> List (Html.Attribute msg)
 railTip context depth label =
@@ -1009,9 +1013,16 @@ viewGroup context depth path data =
         -- closes with it and aria-expanded says what is shown.
         , Internal.attrIf (context.config.collapsed && isOpen)
             (Event.on "focusout" (leftFlyout domId listId (context.toMsg (LeaveFlyout data.key))))
+
+        -- The mouse that leaves the group hides its flyout too, unless focus is in it.
+        -- Without this a group opened by a click that does not focus (Safari), or one
+        -- that focus left while the mouse still hovered it, would keep aria-expanded
+        -- "true" over a hidden flyout.
+        , Internal.attrIf (context.config.collapsed && isOpen)
+            (Event.on "pointerleave" (mouseLeft domId listId (context.toMsg (LeaveFlyout data.key)) |> flyoutOnly))
         ]
         [ Html.button
-            [ Internal.cls
+            ([ Internal.cls
                 [ "klar-side-nav__link"
                 , "klar-side-nav__link--group"
                 , if depth == 0 then
@@ -1020,21 +1031,29 @@ viewGroup context depth path data =
                   else
                     "klar-side-nav__link--nested"
                 ]
-            , Attr.id domId
-            , Attr.type_ "button"
-            , Internal.attrIf context.config.collapsed (Attr.title data.label)
-            , Attr.attribute "aria-expanded"
+             , Attr.id domId
+             , Attr.type_ "button"
+             , Attr.attribute "aria-expanded"
                 (if isOpen then
                     "true"
 
                  else
                     "false"
                 )
-            , Internal.attrIf showChildren (Attr.attribute "aria-controls" listId)
-            , Events.onClick (context.toMsg (ToggleGroup data.key))
-            , arrowKeys context domId sideways
-            , depthStyle depth
-            ]
+             , Internal.attrIf showChildren (Attr.attribute "aria-controls" listId)
+             , Events.onClick (context.toMsg (ToggleGroup data.key))
+             , arrowKeys context domId sideways
+             , depthStyle depth
+             ]
+                -- A closed group of the rail shows its label as a tip on hover and on
+                -- keyboard focus, as a link does; an open one has its flyout's title.
+                ++ (if isOpen then
+                        []
+
+                    else
+                        railTip context depth data.label
+                   )
+            )
             [ Internal.viewMaybe (\icon -> Html.span [ Internal.cls [ "klar-side-nav__icon" ] ] [ Icon.view icon ]) data.icon
             , Html.span [ Internal.cls [ "klar-side-nav__label" ] ] [ Html.text data.label ]
             , viewAside context.config.locale data.count data.badge
@@ -1135,6 +1154,45 @@ leftFlyout buttonId listId msg =
                 ]
     in
     Decode.map3 (\staysInside isHidden blurred -> not staysInside && isHidden && not blurred) stays hidden windowBlurred
+        |> Decode.andThen
+            (\leaves ->
+                if leaves then
+                    Decode.succeed msg
+
+                else
+                    Decode.fail "the group keeps its flyout"
+            )
+
+
+{-| The mouse left an open group of the icon rail while focus is not in it (on its
+button or in its flyout): nothing shows the flyout any more, so the group closes.
+Only a mouse (`pointerType`): a finger or a pen "leaves" when it is lifted, and on a
+touch screen an open flyout stays until the group is tapped again. An event without
+`pointerType` or without the document (a test that does not say) does nothing.
+-}
+mouseLeft : String -> String -> msg -> Decode.Decoder msg
+mouseLeft buttonId listId msg =
+    let
+        focusInside =
+            Decode.at [ "currentTarget", "ownerDocument", "activeElement" ]
+                (Decode.oneOf
+                    [ Decode.null False
+                    , Decode.field "id" Decode.string
+                        |> Decode.andThen
+                            (\id ->
+                                if id == buttonId then
+                                    Decode.succeed True
+
+                                else
+                                    Decode.fail "not the button"
+                            )
+                    , Focus.isInside listId
+                    ]
+                )
+    in
+    Decode.map2 (\pointer inside -> pointer == "mouse" && not inside)
+        (Decode.field "pointerType" Decode.string)
+        focusInside
         |> Decode.andThen
             (\leaves ->
                 if leaves then
