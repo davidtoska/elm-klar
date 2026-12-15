@@ -221,3 +221,96 @@ test('C10 dark and compact: both persist and five main routes stay clean', { tim
   await page.wait(`!(${darkBackground})`, 'a light page background');
   assert.deepEqual(problems(page, expectedRefusals), []);
 });
+
+// ---- S11: All issues on ServerList (C4 list, C12 empty and failed, project fields)
+const summaryText = `(() => { const m = document.body.innerText.match(/(\\d[\\d\\s]*) issues, (\\d+) points/); return m ? Number(m[1].replace(/\\s/g, '')) : null; })()`;
+const listReady = async () => {
+  await page.wait('!!document.querySelector("h1")', 'a heading');
+  await page.wait('!document.querySelector("[aria-busy=true]")', 'the list to finish loading');
+};
+const ruleOf = (...children) => encodeURIComponent(JSON.stringify({ type: 'group', combinator: 'all', not: false, children }));
+const cond = (field, operator, ...values) => ({ type: 'condition', field, operator, values });
+
+test('C4 list: search, sort, a filter and page 2 are in the address, survive a reload and match the API', { timeout: 180000 }, async () => {
+  const cookie = await apiSignIn(server.url, people.ada);
+  await signIn(page, server.url, people.ada);
+  await goto(page, server.url + '/issues');
+  await listReady();
+  const everything = await api(server.url, cookie, 'GET', '/api/issues/summary');
+  await page.wait(`${summaryText} === ${everything.body.total}`, 'the totals line to equal the summary');
+
+  // Sort by priority.
+  await page.click('th button, [role=columnheader] button', 'Priority');
+  await page.wait('location.search.includes("sort=")', 'the sort in the address');
+  // Page 2.
+  await page.click('button[aria-label="Next page"], button[aria-label="Next"]');
+  await page.wait('location.search.includes("page=2")', 'page 2 in the address');
+  // A filter through the address (the chip route is the filter bar's own business).
+  const filtered = `${server.url}/issues?rule=${ruleOf(cond('priority', 'is', 'urgent'))}&sort=-priority&size=25&page=2`;
+  await goto(page, filtered);
+  await listReady();
+  const summary = await api(server.url, cookie, 'GET', '/api/issues/summary?priority=urgent');
+  await page.wait(`${summaryText} === ${summary.body.total}`, 'the filtered totals line');
+  const rows = await api(server.url, cookie, 'GET', '/api/issues?priority=urgent&sort=priority&dir=desc&page=2&pageSize=25');
+  await see(page, rows.body.items[0].key);
+  const address = await page.evaluate('location.search');
+  assert.ok(address.includes('page=2') && address.includes('rule='), `the address keeps the list: ${address}`);
+  // Reload keeps it.
+  await goto(page, server.url + '/issues' + address);
+  await listReady();
+  await see(page, rows.body.items[0].key);
+  assert.equal(await page.evaluate('location.search'), address, 'the address survives a reload unchanged');
+
+  // A search narrows the list; its words are in the address; the totals line follows.
+  const word = rows.body.items[0].title.split(' ').find(w => w.length > 4) || rows.body.items[0].title;
+  await goto(page, server.url + '/issues');
+  await listReady();
+  await page.text('#issues-search', word);
+  await page.wait('location.search.includes("search=")', 'the search in the address');
+  await page.wait('!document.querySelector("[aria-busy=true]")', 'the searched list');
+  const found = await api(server.url, cookie, 'GET', `/api/issues/summary?q=${encodeURIComponent(word)}`);
+  await page.wait(`${summaryText} === ${found.body.total}`, 'the totals line of the search');
+  assert.deepEqual(problems(page, expectedRefusals), []);
+});
+
+test('C4b the project fields: one project adds status, two remove them and their conditions', { timeout: 120000 }, async () => {
+  const cookie = await apiSignIn(server.url, people.ada);
+  await signIn(page, server.url, people.ada);
+  const projects = (await api(server.url, cookie, 'GET', '/api/projects')).body.items;
+  const [first, second] = projects;
+  const detail = (await api(server.url, cookie, 'GET', `/api/projects/${first.id}`)).body;
+  const status = detail.workflow[0].key;
+  await goto(page, `${server.url}/issues?rule=${ruleOf(cond('project', 'is', first.key), cond('status', 'is', status))}&size=25`);
+  await listReady();
+  const one = await api(server.url, cookie, 'GET', `/api/issues/summary?project=${first.key}&status=${status}`);
+  await page.wait(`${summaryText} === ${one.body.total}`, 'the totals of one project and its status');
+  assert.ok((await page.evaluate('decodeURIComponent(location.search)')).includes('"field":"status"'), 'the status condition stays with one project');
+  // Two projects: the status condition goes.
+  await goto(page, `${server.url}/issues?rule=${ruleOf(cond('project', 'anyOf', first.key, second.key), cond('status', 'is', status))}&size=25`);
+  await listReady();
+  await page.wait('!decodeURIComponent(location.search).includes(\'"field":"status"\')', 'the status condition to be removed');
+  const two = await api(server.url, cookie, 'GET', `/api/issues/summary?project=${first.key},${second.key}`);
+  await page.wait(`${summaryText} === ${two.body.total}`, 'the totals of two projects');
+});
+
+test('C12 empty and failed: no hits show the empty state; offline shows the failure and keeps old rows; retry works', { timeout: 180000 }, async () => {
+  await signIn(page, server.url, people.ada);
+  await goto(page, server.url + '/issues');
+  await listReady();
+  await page.text('#issues-search', 'zzzqqqxxxnothing');
+  await see(page, 'No matches');
+  await page.click('button', 'Clear search and filters');
+  await listReady();
+  await page.wait('!!document.querySelector("tbody tr a[href^=\\"/issues/\\"]")', 'rows again');
+  await page.setOffline(true);
+  try {
+    await page.click('th button, [role=columnheader] button', 'Key');
+    await page.wait('/try again|retry/i.test(document.body.innerText)', 'the failure with retry');
+    assert.ok(!!(await page.evaluate('document.querySelector("tbody tr a[href^=\\"/issues/\\"]")')), 'the old rows stay');
+  } finally {
+    await page.setOffline(false);
+  }
+  await page.click('button', /* the retry */ (await page.evaluate(`(() => { const b = Array.from(document.querySelectorAll('button')).find(e => /try again|retry/i.test(e.textContent)); return b ? b.textContent.trim() : ''; })()`)));
+  await page.wait('document.body.innerText.includes("Sorted by Key, ascending.")', 'the retry to bring the sorted rows');
+  assert.ok(!!(await page.evaluate('document.querySelector("tbody tr a[href^=\\"/issues/\\"]")')), 'rows after the retry');
+});

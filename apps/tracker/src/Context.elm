@@ -17,22 +17,27 @@ type alias Context =
     , currentProject : Maybe String
     , today : String
     , keySeed : String
+    , me : Int
+    , query : String
     }
 
 
-{-| What a page asks Main to do: show a toast, go to an address, or leave the session.
+{-| What a page asks Main to do: show a toast, go to an address, write the query of the list into the address, or leave the session.
 -}
 type Out
     = Notify String
     | Go Route
     | SessionEnded
+    | ReplaceQuery String
 
 
-make : Settings -> Maybe Session -> String -> Context
-make settings session keySeed =
+make : Settings -> Maybe Session -> String -> String -> Context
+make settings session keySeed query =
     { settings = settings
     , can = \permission -> Maybe.map (Api.can permission) session |> Maybe.withDefault False
     , currentProject = Nothing
     , today = Maybe.map .today session |> Maybe.withDefault ""
     , keySeed = keySeed
+    , me = Maybe.map (.user >> .id) session |> Maybe.withDefault 0
+    , query = query
     }
