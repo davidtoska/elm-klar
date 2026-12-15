@@ -1,0 +1,303 @@
+package klar
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"io"
+	"log"
+	"mime"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const maxBody = 1 << 20
+
+// Ctx is one request.
+type Ctx[U Account] struct {
+	W http.ResponseWriter
+	R *http.Request
+	// DB is the transaction of the request in a change, and the database otherwise.
+	DB DB
+	// User is the signed-in user. It is the zero value on a Public route.
+	User U
+	// Status is the HTTP status of the answer: 200 unless the handler sets it (201 for
+	// something created, 204 with a nil answer).
+	Status int
+
+	app      *App[U]
+	userID   int64
+	signedIn bool
+	body     []byte
+	key      string
+	lang     string
+	audited  bool
+}
+
+// Now is the application's clock (Config.Now).
+func (c *Ctx[U]) Now() time.Time { return c.app.cfg.Now() }
+
+// Say picks the text in the language the request asked for (Accept-Language): Norwegian
+// Bokmål for nb, no and nn, English otherwise.
+func (c *Ctx[U]) Say(en, nb string) string { return say(c.lang, en, nb) }
+
+// Decode reads the JSON body into v. A body that is not one JSON value of that shape, or
+// that has a field v does not know, is a 400.
+func (c *Ctx[U]) Decode(v any) error {
+	d := json.NewDecoder(bytes.NewReader(c.body))
+	d.DisallowUnknownFields()
+	if err := d.Decode(v); err != nil {
+		return c.Fail(400, "badRequest", "The request body is not valid.", "Forespørselen er ugyldig.")
+	}
+	if d.More() {
+		return c.Fail(400, "badRequest", "Only one JSON value is allowed.", "Bare én JSON-verdi er tillatt.")
+	}
+	return nil
+}
+
+// PathID reads a positive whole number from the path ("{id}" in the pattern). Anything
+// else is a 404: there is no such record.
+func (c *Ctx[U]) PathID(name string) (int64, error) {
+	id, err := strconv.ParseInt(c.R.PathValue(name), 10, 64)
+	if err != nil || id <= 0 {
+		return 0, c.NotFound()
+	}
+	return id, nil
+}
+
+// Fail makes the error a handler returns for a refusal the client should show: an HTTP
+// status, a code the client can match on, and the message in both languages.
+func (c *Ctx[U]) Fail(status int, code, en, nb string) *Problem {
+	return fail(status, code, c.Say(en, nb))
+}
+
+// NotFound is the 404 for a record that does not exist or that the user may not know of.
+func (c *Ctx[U]) NotFound() *Problem {
+	return c.Fail(404, "notFound", "That record does not exist.", "Posten finnes ikke.")
+}
+
+// Require returns nil when the user holds the permission, and the 403 that names it
+// otherwise. A route's own permission is already checked; this is for a rule that depends
+// on the request.
+func (c *Ctx[U]) Require(permission string) error {
+	if c.signedIn && c.User.Can(permission) {
+		return nil
+	}
+	return c.Fail(403, "forbidden", "Your role may not do this. It needs "+permission+".", "Rollen din har ikke lov til dette. Det krever "+permission+".")
+}
+
+// Problem is the one error body of the API, and the error type a handler returns for it.
+type Problem struct {
+	Status  int    `json:"-"`
+	Code    string `json:"code"`
+	Message string `json:"message"`
+	// Fields has a message per field of the request that needs attention.
+	Fields map[string]string `json:"fields"`
+	// Current is the record as it is now, for a 409: the client shows what changed.
+	Current any `json:"current,omitempty"`
+}
+
+func (p *Problem) Error() string { return p.Message }
+
+func fail(status int, code, message string) *Problem {
+	return &Problem{Status: status, Code: code, Message: message, Fields: map[string]string{}}
+}
+
+// Fields collects the problems of a request field by field, so the client can show them
+// all at once.
+type Fields struct {
+	lang   string
+	fields map[string]string
+}
+
+// Fields starts an empty collection.
+func (c *Ctx[U]) Fields() *Fields { return &Fields{lang: c.lang, fields: map[string]string{}} }
+
+// Add records a problem with a field. The first problem of a field is the one kept.
+func (f *Fields) Add(field, en, nb string) {
+	if _, ok := f.fields[field]; !ok {
+		f.fields[field] = say(f.lang, en, nb)
+	}
+}
+
+// Err is nil when nothing was added, and the 422 with every field otherwise.
+func (f *Fields) Err() error {
+	if len(f.fields) == 0 {
+		return nil
+	}
+	p := fail(422, "validation", say(f.lang, "Some fields need attention.", "Noen felt må rettes."))
+	p.Fields = f.fields
+	return p
+}
+
+// Invalid is the 422 for one field or query parameter.
+func (c *Ctx[U]) Invalid(field, en, nb string) error {
+	f := c.Fields()
+	f.Add(field, en, nb)
+	return f.Err()
+}
+
+// Param is a query parameter with the space around it removed; "" when absent.
+func (c *Ctx[U]) Param(name string) string { return strings.TrimSpace(c.R.URL.Query().Get(name)) }
+
+// Values reads a comma-separated query parameter. With allowed values given, any other
+// value is a 422.
+func (c *Ctx[U]) Values(name string, allowed ...string) ([]string, error) {
+	var out []string
+	for _, v := range strings.Split(c.Param(name), ",") {
+		if v = strings.TrimSpace(v); v == "" {
+			continue
+		}
+		if len(allowed) > 0 && !contains(allowed, v) {
+			return nil, c.Invalid(name, "Unknown value "+v+".", "Ukjent verdi "+v+".")
+		}
+		out = append(out, v)
+	}
+	return out, nil
+}
+
+// Ints reads a comma-separated query parameter of whole numbers, such as ids.
+func (c *Ctx[U]) Ints(name string) ([]int64, error) {
+	values, _ := c.Values(name)
+	var out []int64
+	for _, v := range values {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil {
+			return nil, c.Invalid(name, "Must be a whole number.", "Må være et heltall.")
+		}
+		out = append(out, n)
+	}
+	return out, nil
+}
+
+// Date reads a query parameter of the form YYYY-MM-DD; "" when absent.
+func (c *Ctx[U]) Date(name string) (string, error) {
+	v := c.Param(name)
+	if v == "" {
+		return "", nil
+	}
+	if _, err := time.Parse("2006-01-02", v); err != nil {
+		return "", c.Invalid(name, "Use the form YYYY-MM-DD.", "Bruk formen ÅÅÅÅ-MM-DD.")
+	}
+	return v, nil
+}
+
+// Bool reads a query parameter that is true or false; nil when absent.
+func (c *Ctx[U]) Bool(name string) (*bool, error) {
+	switch c.Param(name) {
+	case "":
+		return nil, nil
+	case "true":
+		v := true
+		return &v, nil
+	case "false":
+		v := false
+		return &v, nil
+	}
+	return nil, c.Invalid(name, "Use true or false.", "Bruk true eller false.")
+}
+
+// File is an answer the browser saves instead of JSON: an export.
+type File struct {
+	Name string // the file name the browser suggests
+	Type string // the media type, such as "text/csv; charset=utf-8"
+	Body []byte
+}
+
+// prepare does what every route does before its handler: session, permission, and for
+// anything but a GET the origin, the media type and the body.
+func (a *App[U]) prepare(w http.ResponseWriter, r *http.Request, permission string) (*Ctx[U], error) {
+	c := &Ctx[U]{W: w, R: r, DB: a.db, Status: http.StatusOK, app: a, lang: langOf(r)}
+	if permission != Public {
+		if err := a.authenticate(c); err != nil {
+			return nil, err
+		}
+		if permission != SignedIn {
+			if err := c.Require(permission); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if r.Method == http.MethodGet || r.Method == http.MethodHead {
+		return c, nil
+	}
+	// The session cookie is SameSite=Strict; the origin check is the second lock on a
+	// change made from another site.
+	if origin := r.Header.Get("Origin"); origin != "" && !strings.HasSuffix(origin, "//"+r.Host) {
+		return nil, c.Fail(403, "forbidden", "The request origin does not match.", "Opprinnelsen til forespørselen stemmer ikke.")
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
+	if err != nil {
+		return nil, c.Fail(413, "payloadTooLarge", "The request body is too large.", "Forespørselen er for stor.")
+	}
+	c.body = body
+	if r.Method != http.MethodDelete || len(body) > 0 {
+		if t, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || t != "application/json" {
+			return nil, c.Fail(415, "unsupportedMedia", "Send application/json.", "Send application/json.")
+		}
+	}
+	return c, nil
+}
+
+func (c *Ctx[U]) send(out any) {
+	if f, ok := out.(File); ok {
+		h := c.W.Header()
+		h.Set("Content-Type", f.Type)
+		h.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": f.Name}))
+		c.W.WriteHeader(c.Status)
+		_, _ = c.W.Write(f.Body)
+		return
+	}
+	if c.Status == http.StatusNoContent {
+		c.W.WriteHeader(c.Status)
+		return
+	}
+	writeJSON(c.W, c.Status, out)
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+// writeProblem answers a Problem as it is and anything else as a 500 without its text,
+// which goes to the log.
+func writeProblem(w http.ResponseWriter, r *http.Request, app string, err error) {
+	var p *Problem
+	if errors.As(err, &p) && p.Status >= 400 {
+		if p.Fields == nil {
+			p.Fields = map[string]string{}
+		}
+		writeJSON(w, p.Status, p)
+		return
+	}
+	log.Printf("%s: %s %s: %v", app, r.Method, r.URL.Path, err)
+	writeJSON(w, 500, fail(500, "internal", say(langOf(r), "The server could not complete the request.", "Tjeneren klarte ikke å fullføre forespørselen.")))
+}
+
+func langOf(r *http.Request) string {
+	al := strings.ToLower(strings.TrimSpace(r.Header.Get("Accept-Language")))
+	if strings.HasPrefix(al, "nb") || strings.HasPrefix(al, "no") || strings.HasPrefix(al, "nn") {
+		return "nb"
+	}
+	return "en"
+}
+
+func say(lang, en, nb string) string {
+	if lang == "nb" {
+		return nb
+	}
+	return en
+}
+
+func contains(list []string, v string) bool {
+	for _, x := range list {
+		if x == v {
+			return true
+		}
+	}
+	return false
+}
