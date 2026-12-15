@@ -93,22 +93,22 @@ init ctx route query =
                 wrap Directory DirectoryMsg (Page.Directory.init ctx query)
 
             Route.Employee id ->
-                wrap Detail DetailMsg (Page.EmployeeDetail.init id)
+                wrap Detail DetailMsg (Page.EmployeeDetail.init ctx id)
 
             Route.EmployeeEdit id ->
                 wrap Form FormMsg (Page.EmployeeForm.init ctx id)
 
             Route.Departments ->
-                wrap Departments DepartmentsMsg Page.Departments.init
+                wrap Departments DepartmentsMsg (Page.Departments.init ctx)
 
             Route.Department id ->
-                wrap Department DepartmentMsg (Page.Department.init id)
+                wrap Department DepartmentMsg (Page.Department.init ctx id)
 
             Route.Approvals ->
                 wrap Approvals ApprovalsMsg (Page.Approvals.init ctx)
 
             Route.Audit ->
-                wrap Audit AuditMsg Page.Audit.init
+                wrap Audit AuditMsg (Page.Audit.init ctx)
 
             Route.Leave ->
                 wrap Leave LeaveMsg (Page.Leave.init ctx)

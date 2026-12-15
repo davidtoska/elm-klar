@@ -37,7 +37,7 @@ type Msg
 init : Context -> ( Model, Cmd Msg )
 init ctx =
     if showsFigures ctx then
-        ( { dashboard = Remote.Loading }, load )
+        ( { dashboard = Remote.Loading }, load (Ui.lang ctx) )
 
     else
         ( { dashboard = Remote.NotAsked }, Cmd.none )
@@ -48,19 +48,19 @@ showsFigures ctx =
     ctx.can "reports.view" || ctx.can "leave.viewTeam"
 
 
-load : Cmd Msg
-load =
-    Api.get "/api/dashboard" Api.dashboardDecoder Got
+load : Locale.Locale -> Cmd Msg
+load locale =
+    Api.get locale "/api/dashboard" Api.dashboardDecoder Got
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, Bool )
-update _ msg model =
+update ctx msg model =
     case msg of
         Got result ->
             ( { model | dashboard = Ui.settle model.dashboard result }, Cmd.none, Ui.expired result )
 
         Refresh ->
-            ( { model | dashboard = Remote.refresh model.dashboard |> startIfEmpty }, load, False )
+            ( { model | dashboard = Remote.refresh model.dashboard |> startIfEmpty }, load (Ui.lang ctx), False )
 
 
 startIfEmpty : Remote a -> Remote a

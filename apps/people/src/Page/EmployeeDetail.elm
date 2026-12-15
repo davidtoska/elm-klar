@@ -59,8 +59,8 @@ type Msg
     | DismissNotice
 
 
-init : Int -> ( Model, Cmd Msg )
-init id =
+init : Context -> Int -> ( Model, Cmd Msg )
+init ctx id =
     ( { id = id
       , detail = Remote.Loading
       , history = Remote.Loading
@@ -69,15 +69,15 @@ init id =
       , writes = Api.noWrites
       , notice = Nothing
       }
-    , requests id
+    , requests ctx id
     )
 
 
-requests : Int -> Cmd Msg
-requests id =
+requests : Context -> Int -> Cmd Msg
+requests ctx id =
     Cmd.batch
-        [ Api.get (path id) Api.Employee.detailDecoder GotDetail
-        , Api.get (path id ++ "/history?pageSize=100") Api.Employee.historyPageDecoder GotHistory
+        [ Api.get (Ui.lang ctx) (path id) Api.Employee.detailDecoder GotDetail
+        , Api.get (Ui.lang ctx) (path id ++ "/history?pageSize=100") Api.Employee.historyPageDecoder GotHistory
         ]
 
 
@@ -97,7 +97,7 @@ update ctx msg model =
             case result of
                 Ok detail ->
                     if detail.seesPersonal && not (Remote.isLoaded model.tasks) then
-                        ( { next | tasks = Remote.Loading }, Api.get (path model.id ++ "/onboarding") Api.onboardingDecoder GotTasks, False )
+                        ( { next | tasks = Remote.Loading }, Api.get (Ui.lang ctx) (path model.id ++ "/onboarding") Api.onboardingDecoder GotTasks, False )
 
                     else
                         ( next, Cmd.none, False )
@@ -119,10 +119,10 @@ update ctx msg model =
             ( { model | historyTable = table }, Cmd.map HistoryTableMsg cmd, False )
 
         Refresh ->
-            ( { model | detail = Remote.refresh model.detail, history = Remote.refresh model.history, tasks = Remote.NotAsked }, requests model.id, False )
+            ( { model | detail = Remote.refresh model.detail, history = Remote.refresh model.history, tasks = Remote.NotAsked }, requests ctx model.id, False )
 
         RefreshTasks ->
-            ( { model | tasks = Remote.refresh model.tasks }, Api.get (path model.id ++ "/onboarding") Api.onboardingDecoder GotTasks, False )
+            ( { model | tasks = Remote.refresh model.tasks }, Api.get (Ui.lang ctx) (path model.id ++ "/onboarding") Api.onboardingDecoder GotTasks, False )
 
         ToggleTask task done ->
             let
@@ -133,7 +133,7 @@ update ctx msg model =
                     Api.keyFor ctx.keySeed ("task" ++ String.fromInt task.id) body model.writes
             in
             ( { model | writes = writes, notice = Nothing }
-            , Api.send "PUT" ("/api/onboarding-tasks/" ++ String.fromInt task.id) key body Api.onboardingTaskDecoder TaskSaved
+            , Api.send (Ui.lang ctx) "PUT" ("/api/onboarding-tasks/" ++ String.fromInt task.id) key body Api.onboardingTaskDecoder TaskSaved
             , False
             )
 

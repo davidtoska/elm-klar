@@ -142,7 +142,7 @@ changed ctx model cmd =
                 Api.keyFor ctx.keySeed "preferences" payload model.writes
         in
         ( { model | writes = writes }
-        , Cmd.batch [ cmd, Api.send "PUT" "/api/me/preferences" key payload D.value Saved ]
+        , Cmd.batch [ cmd, Api.send (Settings.locale next) "PUT" "/api/me/preferences" key payload D.value Saved ]
         , [ SettingsChanged next ]
         )
 

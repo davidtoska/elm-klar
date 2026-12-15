@@ -144,3 +144,78 @@ test('C4 List: search, sort and page are in the address, survive a reload, and t
   assert.deepEqual(await checkPage(page), []);
   assert.deepEqual(problems(page, signedOut), []);
 });
+
+// The select of the settings page: open it, pick the option by its position.
+async function choose(page, id, index) {
+  await page.click('#' + id);
+  await page.wait(`document.querySelector('#${id}-opt-${index}')`, `the options of ${id}`);
+  await page.click(`#${id}-opt-${index}`);
+}
+const shown = (page, id) => page.evaluate(`document.querySelector('#${id}').textContent.trim()`);
+
+test('C5 Preferences: language, mode and density survive a reload and a new sign-in, and every request carries the language', { timeout: 120000 }, async () => {
+  await signIn(page, server.url, hr, 'Dashboard');
+  await page.navigate(server.url + '/settings');
+  await page.wait('document.querySelector("#settings-language")', 'the settings page');
+  await choose(page, 'settings-theme', 1); // dark
+  await choose(page, 'settings-density', 0); // compact
+  await choose(page, 'settings-language', 1); // Norsk
+  await page.wait('document.title.startsWith("Innstillinger")', 'the page in Norwegian');
+  await page.wait(`JSON.parse(localStorage.getItem('people.preferences') || '{}').density === 'compact'`, 'the choice in localStorage');
+  assert.deepEqual(JSON.parse(await page.evaluate(`localStorage.getItem('people.preferences')`)), { locale: 'nb', mode: 'dark', density: 'compact' });
+
+  // A reload keeps all three.
+  await page.navigate(server.url + '/settings');
+  await page.wait('document.querySelector("#settings-language")', 'the settings page after a reload');
+  assert.deepEqual([await shown(page, 'settings-language'), await shown(page, 'settings-theme'), await shown(page, 'settings-density')], ['Norsk (bokmål)', 'Mørkt', 'Kompakt']);
+
+  // A new sign-in on a browser that has stored nothing: the server's copy brings them back.
+  await page.click('#sign-out');
+  await page.wait('document.querySelector("#sign-in")', 'the sign-in page');
+  await page.evaluate(`localStorage.removeItem('people.preferences')`);
+  await page.navigate(server.url + '/settings');
+  await page.wait('document.querySelector("#sign-in")', 'the sign-in page for the address');
+  await fill(page, 'Email', hr.email); // the browser's own language is English
+  await fill(page, 'Password', hr.password);
+  await page.click('#sign-in');
+  await page.wait('document.querySelector("#settings-language")', 'the settings page after the new sign-in');
+  assert.deepEqual([await shown(page, 'settings-language'), await shown(page, 'settings-theme'), await shown(page, 'settings-density')], ['Norsk (bokmål)', 'Mørkt', 'Kompakt']);
+
+  // Every request that follows says the chosen language, not only the sign-in.
+  await page.evaluate(`window.__langs = []; const set = XMLHttpRequest.prototype.setRequestHeader; XMLHttpRequest.prototype.setRequestHeader = function (k, v) { if (k.toLowerCase() === 'accept-language') window.__langs.push(v); return set.apply(this, arguments); }; true`);
+  for (const href of ['/departments', '/leave', '/people']) {
+    await page.click(`nav a[href="${href}"]`);
+    await page.wait(`location.pathname === ${JSON.stringify(href)} && document.querySelector("h1")`, `the heading of ${href}`);
+    await page.wait('document.querySelectorAll("tbody tr, li").length > 1', `data on ${href}`);
+  }
+  const languages = await page.evaluate('window.__langs');
+  assert.ok(languages.length >= 4, 'the pages made requests: ' + JSON.stringify(languages));
+  assert.deepEqual([...new Set(languages)], ['nb'], 'every request sends the chosen language');
+
+  // Back to English for any case that follows.
+  await page.navigate(server.url + '/settings');
+  await page.wait('document.querySelector("#settings-language")', 'the settings page');
+  await choose(page, 'settings-language', 0);
+  await choose(page, 'settings-theme', 0);
+  await choose(page, 'settings-density', 1);
+  await page.wait(`document.title.startsWith("Settings")`, 'the page in English');
+  assert.deepEqual(problems(page, signedOut), []);
+});
+
+test('C6 Directory: an avatar before each name, and an empty filter result offers to clear the filters', { timeout: 60000 }, async () => {
+  await signIn(page, server.url, hr, 'Dashboard');
+  await page.navigate(server.url + '/people');
+  await page.wait('document.querySelectorAll("tbody tr").length > 1', 'directory rows');
+  const initials = await page.evaluate(`(() => { const a = document.querySelector('tbody tr a[href^="/people/"]'); const badge = a.previousElementSibling; return { name: a.textContent.trim(), badge: badge ? badge.textContent.trim() : null }; })()`);
+  assert.ok(initials.badge && initials.badge.length >= 1 && initials.badge.length <= 3 && initials.name.startsWith(initials.badge[0]), 'an avatar with initials before the name: ' + JSON.stringify(initials));
+
+  await page.navigate(server.url + '/people?search=zzzzqqqq');
+  await see(page, 'No matches');
+  assert.equal(await page.evaluate('document.querySelectorAll("tbody a[href^=\\"/people/\\"]").length'), 0, 'no employee rows');
+  await page.wait('document.querySelector("main button") && Array.from(document.querySelectorAll("main button")).some(b => b.textContent.includes("Clear search and filters"))', 'the clear button');
+  await page.evaluate(`Array.from(document.querySelectorAll('main button')).find(b => b.textContent.includes('Clear search and filters')).click()`);
+  await page.wait('document.querySelectorAll("tbody tr").length > 1', 'the rows are back');
+  assert.ok(!(await page.evaluate('location.search')).includes('search='), 'the search is gone from the address');
+  assert.deepEqual(await checkPage(page), []);
+  assert.deepEqual(problems(page, signedOut), []);
+});

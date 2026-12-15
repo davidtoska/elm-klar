@@ -35,7 +35,6 @@ module Api exposing
     , reviewDecoder
     , reviewPageDecoder
     , send
-    , sendIn
     , settleWrite
     , toProblem
     , toSubmission
@@ -51,6 +50,7 @@ import Http
 import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
 import Klar.Form.Submission as Submission
+import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote
 import Klar.Rule as Rule
 import Klar.ServerList as ServerList
@@ -274,37 +274,28 @@ reviewPageDecoder =
 -- Requests
 
 
-get : String -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
-get path decoder toMsg =
-    request "GET" path Nothing Nothing decoder toMsg
+{-| A read. Every request, this one too, says the language of the screen in
+`Accept-Language` (`en`, `nb`), so the server's messages follow the chosen locale
+before any preference has reached it (the sign-in) and after it changed.
+-}
+get : Locale -> String -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
+get locale path decoder toMsg =
+    request locale "GET" path Nothing Nothing decoder toMsg
 
 
 {-| A write. The key makes a retry of the same request safe: the server answers the
 first result again instead of writing twice.
 -}
-send : String -> String -> String -> E.Value -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
-send method path key body decoder toMsg =
-    request method path (Just key) (Just body) decoder toMsg
+send : Locale -> String -> String -> String -> E.Value -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
+send locale method path key body decoder toMsg =
+    request locale method path (Just key) (Just body) decoder toMsg
 
 
-{-| A write that asks for the server's messages in the language of the screen (`en`, `nb`):
-the sign-in, whose answer is shown before any preference is known to the server.
--}
-sendIn : String -> String -> String -> String -> E.Value -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
-sendIn language method path key body decoder toMsg =
-    requestWith [ Http.header "Accept-Language" language ] method path (Just key) (Just body) decoder toMsg
-
-
-request : String -> String -> Maybe String -> Maybe E.Value -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
-request =
-    requestWith []
-
-
-requestWith : List Http.Header -> String -> String -> Maybe String -> Maybe E.Value -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
-requestWith extra method path key body decoder toMsg =
+request : Locale -> String -> String -> Maybe String -> Maybe E.Value -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
+request locale method path key body decoder toMsg =
     Http.request
         { method = method
-        , headers = extra ++ (key |> Maybe.map (\k -> [ Http.header "Idempotency-Key" k ]) |> Maybe.withDefault [])
+        , headers = Http.header "Accept-Language" (Locale.toCode locale) :: (key |> Maybe.map (\k -> [ Http.header "Idempotency-Key" k ]) |> Maybe.withDefault [])
         , url = path
         , body = body |> Maybe.map Http.jsonBody |> Maybe.withDefault Http.emptyBody
         , expect =

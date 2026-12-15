@@ -15,6 +15,7 @@ import Copy
 import Copy.Labels as Labels
 import Html exposing (Html)
 import Json.Decode as D
+import Klar.Avatar as Avatar
 import Klar.EmptyState as EmptyState
 import Klar.FilterBar as FilterBar
 import Klar.Ids as Ids
@@ -27,6 +28,7 @@ import Klar.Rule as Rule
 import Klar.ServerList as ServerList
 import Klar.Table as Table
 import Klar.Tag as Tag
+import Klar.Theme as Theme
 import Route
 import Ui
 
@@ -61,7 +63,7 @@ init ctx query =
         ( model, cmd, _ ) =
             follow ctx start (ServerList.fromQueryString query start.list)
     in
-    ( model, Cmd.batch [ cmd, Api.get "/api/departments" Api.departmentsDecoder GotDepartments ] )
+    ( model, Cmd.batch [ cmd, Api.get (Ui.lang ctx) "/api/departments" Api.departmentsDecoder GotDepartments ] )
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
@@ -143,7 +145,7 @@ follow ctx model step =
 
                 Just id ->
                     if managerChanged then
-                        Api.get ("/api/employees/" ++ id) (D.map2 (\first last -> first ++ " " ++ last) (D.field "firstName" D.string) (D.field "lastName" D.string)) (GotManager id)
+                        Api.get (Ui.lang ctx) ("/api/employees/" ++ id) (D.map2 (\first last -> first ++ " " ++ last) (D.field "firstName" D.string) (D.field "lastName" D.string)) (GotManager id)
 
                     else
                         Cmd.none
@@ -155,7 +157,7 @@ follow ctx model step =
     , Cmd.batch
         (Cmd.map ListMsg step.cmd
             :: lookup
-            :: List.map (fetch next) step.requests
+            :: List.map (fetch ctx next) step.requests
         )
     , if List.isEmpty step.requests then
         []
@@ -183,13 +185,14 @@ knownFields model =
     fieldsOf Locale.en (Remote.toMaybe model.departments |> Maybe.withDefault [])
 
 
-fetch : Model -> ServerList.Request -> Cmd Msg
-fetch model request =
+fetch : Context -> Model -> ServerList.Request -> Cmd Msg
+fetch ctx model request =
     let
         known =
             knownFields model
     in
     Api.get
+        (Ui.lang ctx)
         (Api.listUrl "employees"
             (Api.choiceParams known [ "state", "department", "location", "employmentType", "level" ] request
                 ++ Api.rangeParams "hireDate" request
@@ -263,7 +266,7 @@ view ctx model =
                 [ Table.text (Table.columnId "name")
                     (t Copy.name)
                     (\e -> e.firstName ++ " " ++ e.lastName)
-                    [ Table.cell (\e -> Link.view [ Link.settings ctx.settings ] (Link.internal (Route.href (Route.Employee e.id))) (e.firstName ++ " " ++ e.lastName)), Table.minWidth 200 ]
+                    [ Table.cell (nameCell ctx), Table.minWidth 220 ]
                 , Table.text (Table.columnId "number") (t Copy.number) .number [ Table.width 110 ]
                 , Table.text (Table.columnId "title") (t Copy.jobTitle) .title [ Table.minWidth 180 ]
                 , Table.text (Table.columnId "department") (t Copy.departmentName) .departmentName [ Table.minWidth 160 ]
@@ -286,6 +289,20 @@ view ctx model =
             , Table.emptyState [ EmptyState.title (t Copy.noEmployees), EmptyState.description (t Copy.noEmployeesHint) ]
             ]
             model.list
+        ]
+
+
+{-| The name column: initials in an avatar (decorative, the name follows it) and the link.
+-}
+nameCell : Context -> Employee -> Html Msg
+nameCell ctx e =
+    let
+        name =
+            e.firstName ++ " " ++ e.lastName
+    in
+    Layout.row [ Layout.gap 2, Layout.alignCenter ]
+        [ Avatar.view [ Avatar.size Theme.Small, Avatar.decorative, Avatar.settings ctx.settings ] name
+        , Link.view [ Link.settings ctx.settings ] (Link.internal (Route.href (Route.Employee e.id))) name
         ]
 
 

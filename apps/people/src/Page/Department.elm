@@ -42,18 +42,18 @@ type Msg
     | OpenEmployee Employee
 
 
-init : Int -> ( Model, Cmd Msg )
-init id =
+init : Context -> Int -> ( Model, Cmd Msg )
+init ctx id =
     ( { id = id, detail = Remote.Loading, members = Remote.Loading, table = Table.init "members" |> Table.setPageSize 25 }
-    , requests id
+    , requests ctx id
     )
 
 
-requests : Int -> Cmd Msg
-requests id =
+requests : Context -> Int -> Cmd Msg
+requests ctx id =
     Cmd.batch
-        [ Api.get ("/api/departments/" ++ String.fromInt id) Api.departmentDetailDecoder GotDetail
-        , Api.get ("/api/employees?department=" ++ String.fromInt id ++ "&direct=1&pageSize=200&sort=name") Api.Employee.employeePageDecoder GotMembers
+        [ Api.get (Ui.lang ctx) ("/api/departments/" ++ String.fromInt id) Api.departmentDetailDecoder GotDetail
+        , Api.get (Ui.lang ctx) ("/api/employees?department=" ++ String.fromInt id ++ "&direct=1&pageSize=200&sort=name") Api.Employee.employeePageDecoder GotMembers
         ]
 
 
@@ -74,7 +74,7 @@ update ctx msg model =
             ( { model | table = table }, Cmd.map TableMsg cmd, False )
 
         Refresh ->
-            ( { model | detail = Remote.refresh model.detail, members = Remote.refresh model.members }, requests model.id, False )
+            ( { model | detail = Remote.refresh model.detail, members = Remote.refresh model.members }, requests ctx model.id, False )
 
         OpenEmployee employee ->
             ( model, Nav.pushUrl ctx.key (Route.toPath (Route.Employee employee.id)), False )

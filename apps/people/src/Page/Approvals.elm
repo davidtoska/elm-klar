@@ -201,7 +201,7 @@ fetch ctx model =
             model.generation + 1
     in
     ( { model | requests = Remote.refresh model.requests, generation = generation }
-    , Api.get path pageDecoder (GotRequests generation)
+    , Api.get (Ui.lang ctx) path pageDecoder (GotRequests generation)
     )
 
 
@@ -293,7 +293,7 @@ update ctx msg model =
                             ( { model | form = attempt.state, writes = writes, decision = decision }
                             , Cmd.batch
                                 [ Cmd.map FormMsg attempt.cmd
-                                , Api.send "POST" ("/api/leave-requests/" ++ String.fromInt approval.id ++ "/decision") key payload (D.succeed ()) (Replied request.ticket)
+                                , Api.send (Ui.lang ctx) "POST" ("/api/leave-requests/" ++ String.fromInt approval.id ++ "/decision") key payload (D.succeed ()) (Replied request.ticket)
                                 ]
                             , False
                             )

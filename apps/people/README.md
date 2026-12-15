@@ -80,7 +80,7 @@ The sign-in page lists the users of `GET /api/demo-users` (only with `--demo`) a
 npm test      # go test ./server: handlers, validation, idempotency, roles, seed
 npm run build # elm make --optimize
 npm run test:elm     # elm-test --offline (tests/RouteTest.elm, tests/ApiTest.elm)
-npm run test:browser # scripts/browser.test.mjs: C1 sign in, C3 route sweep
+npm run test:browser # scripts/browser.test.mjs: C1 sign in, C3 route sweep, C2 deep link, C4 list, C5 preferences, C6 directory avatar and clear filters
 npm run verify
 ```
 

@@ -122,7 +122,7 @@ init flags url key =
             startSettings flags
 
         ( signIn, signInCmd ) =
-            Page.SignIn.init
+            Page.SignIn.init (Settings.locale settings)
     in
     ( { key = key
       , keySeed = seed
@@ -139,7 +139,7 @@ init flags url key =
       , palette = CommandPalette.init "palette"
       , paletteHits = Remote.NotAsked
       }
-    , Cmd.batch [ Api.get "/api/me" Session.meDecoder GotSession, Cmd.map SignInMsg signInCmd ]
+    , Cmd.batch [ Api.get (Settings.locale settings) "/api/me" Session.meDecoder GotSession, Cmd.map SignInMsg signInCmd ]
     )
 
 
@@ -259,7 +259,7 @@ update msg model =
                 key =
                     model.keySeed ++ "-" ++ String.fromInt model.writes
             in
-            ( { model | writes = model.writes + 1 }, Api.send "DELETE" "/api/session" key E.null (D.succeed ()) SignedOut )
+            ( { model | writes = model.writes + 1 }, Api.send (Settings.locale model.settings) "DELETE" "/api/session" key E.null (D.succeed ()) SignedOut )
 
         SignedOut _ ->
             ( { model | session = Remote.NotAsked, page = Pages.empty, notice = Nothing }
@@ -310,7 +310,7 @@ update msg model =
                     ( { model | palette = palette, paletteHits = Remote.NotAsked }, Cmd.map PaletteMsg cmd )
 
                 else
-                    ( { model | palette = palette, paletteHits = Remote.Loading }, Cmd.batch [ Cmd.map PaletteMsg cmd, searchHits text ] )
+                    ( { model | palette = palette, paletteHits = Remote.Loading }, Cmd.batch [ Cmd.map PaletteMsg cmd, searchHits (Settings.locale model.settings) text ] )
 
             else
                 ( { model | palette = palette }, Cmd.map PaletteMsg cmd )
@@ -324,7 +324,7 @@ update msg model =
                 ( model, Cmd.none )
 
         RetryHits ->
-            ( { model | paletteHits = Remote.Loading }, searchHits (String.trim (CommandPalette.query model.palette)) )
+            ( { model | paletteHits = Remote.Loading }, searchHits (Settings.locale model.settings) (String.trim (CommandPalette.query model.palette)) )
 
         GoTo route ->
             ( model, Nav.pushUrl model.key (Route.href route) )
@@ -372,7 +372,7 @@ runOut out ( model, cmd ) =
                 )
 
         SignedIn ->
-            ( { model | session = Remote.Loading }, Cmd.batch [ cmd, Api.get "/api/me" Session.meDecoder GotSession ] )
+            ( { model | session = Remote.Loading }, Cmd.batch [ cmd, Api.get (Settings.locale model.settings) "/api/me" Session.meDecoder GotSession ] )
 
 
 {-| The stored choices come back as Klar's own preferences object; the settings read
@@ -398,9 +398,9 @@ store settings =
     savePreferences (E.encode 0 (Settings.encodePreferences settings))
 
 
-searchHits : String -> Cmd Msg
-searchHits text =
-    Api.get (Url.Builder.absolute [ "api", "search" ] [ Url.Builder.string "q" text ]) Api.Employee.searchDecoder (GotHits text)
+searchHits : Locale.Locale -> String -> Cmd Msg
+searchHits language text =
+    Api.get language (Url.Builder.absolute [ "api", "search" ] [ Url.Builder.string "q" text ]) Api.Employee.searchDecoder (GotHits text)
 
 
 shortcuts : List (Shortcut.Shortcut Msg)

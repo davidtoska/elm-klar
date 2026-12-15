@@ -119,13 +119,13 @@ init ctx id =
       , writes = Api.noWrites
       , conflict = False
       }
-    , load id
+    , load ctx id
     )
 
 
-load : Int -> Cmd Msg
-load id =
-    Api.get ("/api/employees/" ++ String.fromInt id) Api.Employee.detailDecoder GotDetail
+load : Context -> Int -> Cmd Msg
+load ctx id =
+    Api.get (Ui.lang ctx) ("/api/employees/" ++ String.fromInt id) Api.Employee.detailDecoder GotDetail
 
 
 fill : Detail -> Fields -> Form.State () -> Form.State ()
@@ -200,7 +200,7 @@ update ctx msg model =
                     ( { model | source = Remote.Failed (Api.toProblem failure) }, Cmd.none, Ui.expired result )
 
         Reload ->
-            ( { model | source = Remote.Loading }, load model.id, False )
+            ( { model | source = Remote.Loading }, load ctx model.id, False )
 
         Save ->
             let
@@ -219,7 +219,7 @@ update ctx msg model =
                     ( { model | form = attempt.state, writes = writes, conflict = False }
                     , Cmd.batch
                         [ Cmd.map FormMsg attempt.cmd
-                        , Api.send "PUT" ("/api/employees/" ++ String.fromInt model.id) key payload Api.Employee.detailDecoder (Replied request.ticket)
+                        , Api.send (Ui.lang ctx) "PUT" ("/api/employees/" ++ String.fromInt model.id) key payload Api.Employee.detailDecoder (Replied request.ticket)
                         ]
                     , False
                     )

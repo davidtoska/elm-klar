@@ -115,7 +115,7 @@ init ctx =
     in
     ( model
     , Cmd.batch
-        [ fetchReviews model
+        [ fetchReviews ctx model
         , if canWrite ctx then
             fetchPeople ctx ""
 
@@ -130,9 +130,9 @@ canWrite ctx =
     Ui.can ctx "reviews.manage" || Ui.can ctx "leave.viewTeam"
 
 
-fetchReviews : Model -> Cmd Msg
-fetchReviews model =
-    Api.get ("/api/reviews?scope=" ++ model.scope ++ "&pageSize=100&sort=period&dir=desc") Api.reviewPageDecoder (GotReviews model.generation)
+fetchReviews : Context -> Model -> Cmd Msg
+fetchReviews ctx model =
+    Api.get (Ui.lang ctx) ("/api/reviews?scope=" ++ model.scope ++ "&pageSize=100&sort=period&dir=desc") Api.reviewPageDecoder (GotReviews model.generation)
 
 
 fetchPeople : Context -> String -> Cmd Msg
@@ -145,7 +145,7 @@ fetchPeople ctx query =
             else
                 ""
     in
-    Api.get ("/api/employee-options?q=" ++ query ++ reports) Api.Employee.employeeOptionsDecoder (GotPeople 0)
+    Api.get (Ui.lang ctx) ("/api/employee-options?q=" ++ query ++ reports) Api.Employee.employeeOptionsDecoder (GotPeople 0)
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, Bool )
@@ -207,14 +207,14 @@ update ctx msg model =
                 next =
                     { model | scope = scope, generation = model.generation + 1, reviews = Remote.refresh model.reviews }
             in
-            ( next, fetchReviews next, False )
+            ( next, fetchReviews ctx next, False )
 
         Refresh ->
             let
                 next =
                     { model | generation = model.generation + 1, reviews = Remote.refresh model.reviews }
             in
-            ( next, fetchReviews next, False )
+            ( next, fetchReviews ctx next, False )
 
         Save ->
             let
@@ -244,7 +244,7 @@ update ctx msg model =
                     ( { model | form = attempt.state, writes = writes, notice = Nothing }
                     , Cmd.batch
                         [ Cmd.map FormMsg attempt.cmd
-                        , Api.send "POST" "/api/reviews" key payload Api.reviewDecoder (Replied request.ticket)
+                        , Api.send (Ui.lang ctx) "POST" "/api/reviews" key payload Api.reviewDecoder (Replied request.ticket)
                         ]
                     , False
                     )
@@ -278,7 +278,7 @@ update ctx msg model =
                 [ Cmd.map FormMsg cmd
                 , case result of
                     Ok _ ->
-                        fetchReviews next
+                        fetchReviews ctx next
 
                     Err _ ->
                         Cmd.none
@@ -292,7 +292,7 @@ update ctx msg model =
                     Api.keyFor ctx.keySeed ("submit" ++ String.fromInt review.id) E.null model.submits
             in
             ( { model | submits = submits, notice = Nothing }
-            , Api.send "POST" ("/api/reviews/" ++ String.fromInt review.id ++ "/submit") key E.null Api.reviewDecoder Submitted
+            , Api.send (Ui.lang ctx) "POST" ("/api/reviews/" ++ String.fromInt review.id ++ "/submit") key E.null Api.reviewDecoder Submitted
             , False
             )
 
@@ -307,7 +307,7 @@ update ctx msg model =
                         next =
                             { model | submits = submits, notice = Just ( Theme.Success, Ui.t ctx Copy.reviewSubmitted ), generation = model.generation + 1 }
                     in
-                    ( next, fetchReviews next, False )
+                    ( next, fetchReviews ctx next, False )
 
                 Err failure ->
                     let

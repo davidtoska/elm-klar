@@ -48,10 +48,10 @@ type Msg
     | UseLocale String
 
 
-init : ( Model, Cmd Msg )
-init =
+init : Locale.Locale -> ( Model, Cmd Msg )
+init locale =
     ( { email = "", password = PasswordInput.init "sign-in-password", signingIn = False, demoUsers = [], failure = Nothing }
-    , Api.get "/api/demo-users" Session.demoUsersDecoder GotDemoUsers
+    , Api.get locale "/api/demo-users" Session.demoUsersDecoder GotDemoUsers
     )
 
 
@@ -83,7 +83,7 @@ update locale msg model =
 
             else
                 ( { model | signingIn = True, failure = Nothing }
-                , Api.sendIn (Locale.toCode locale) "POST" "/api/session" "" (Session.sessionBody model.email (PasswordInput.value model.password)) (D.succeed ()) Replied
+                , Api.send locale "POST" "/api/session" "" (Session.sessionBody model.email (PasswordInput.value model.password)) (D.succeed ()) Replied
                 , []
                 )
 

@@ -77,13 +77,13 @@ actions =
     [ "create", "update", "delete", "cancel", "approve", "reject", "submit", "signin", "signout" ]
 
 
-init : ( Model, Cmd Msg )
-init =
-    fetch { table = Table.init "audit" |> Table.setPageSize 25, entries = Remote.Loading, generation = 0 }
+init : Context -> ( Model, Cmd Msg )
+init ctx =
+    fetch ctx { table = Table.init "audit" |> Table.setPageSize 25, entries = Remote.Loading, generation = 0 }
 
 
-fetch : Model -> ( Model, Cmd Msg )
-fetch model =
+fetch : Context -> Model -> ( Model, Cmd Msg )
+fetch ctx model =
     let
         query =
             Table.query model.table
@@ -140,12 +140,12 @@ fetch model =
             model.generation + 1
     in
     ( { model | entries = Remote.refresh model.entries, generation = generation }
-    , Api.get path pageDecoder (GotEntries generation)
+    , Api.get (Ui.lang ctx) path pageDecoder (GotEntries generation)
     )
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, Bool )
-update _ msg model =
+update ctx msg model =
     case msg of
         TableMsg inner ->
             let
@@ -155,7 +155,7 @@ update _ msg model =
             if Table.query table /= Table.query model.table then
                 let
                     ( next, request ) =
-                        fetch { model | table = table }
+                        fetch ctx { model | table = table }
                 in
                 ( next, Cmd.batch [ Cmd.map TableMsg cmd, request ], False )
 
@@ -172,7 +172,7 @@ update _ msg model =
         Refresh ->
             let
                 ( next, cmd ) =
-                    fetch model
+                    fetch ctx model
             in
             ( next, cmd, False )
 

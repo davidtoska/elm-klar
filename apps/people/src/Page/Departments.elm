@@ -36,14 +36,14 @@ type Msg
     | Refresh
 
 
-init : ( Model, Cmd Msg )
-init =
-    ( { departments = Remote.Loading, tree = Tree.init "org-tree" }, request )
+init : Context -> ( Model, Cmd Msg )
+init ctx =
+    ( { departments = Remote.Loading, tree = Tree.init "org-tree" }, request ctx )
 
 
-request : Cmd Msg
-request =
-    Api.get "/api/departments" Api.departmentsDecoder GotDepartments
+request : Context -> Cmd Msg
+request ctx =
+    Api.get (Ui.lang ctx) "/api/departments" Api.departmentsDecoder GotDepartments
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, Bool )
@@ -76,7 +76,7 @@ update ctx msg model =
             ( model, Nav.pushUrl ctx.key (Route.toPath (Route.Department id)), False )
 
         Refresh ->
-            ( { model | departments = Remote.refresh model.departments }, request, False )
+            ( { model | departments = Remote.refresh model.departments }, request ctx, False )
 
 
 nodes : List Department -> List (Tree.Node Int)

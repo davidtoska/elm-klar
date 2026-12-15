@@ -123,15 +123,15 @@ init ctx =
       , cancels = Api.noWrites
       , notice = Nothing
       }
-    , requests
+    , requests ctx
     )
 
 
-requests : Cmd Msg
-requests =
+requests : Context -> Cmd Msg
+requests ctx =
     Cmd.batch
-        [ Api.get "/api/leave-balance" Api.balanceDecoder GotBalance
-        , Api.get "/api/leave-requests?scope=mine&pageSize=100&sort=startDate&dir=desc" Api.leavePageDecoder GotRequests
+        [ Api.get (Ui.lang ctx) "/api/leave-balance" Api.balanceDecoder GotBalance
+        , Api.get (Ui.lang ctx) "/api/leave-requests?scope=mine&pageSize=100&sort=startDate&dir=desc" Api.leavePageDecoder GotRequests
         ]
 
 
@@ -166,7 +166,7 @@ update ctx msg model =
             ( { model | form = state }, Cmd.map FormMsg cmd, False )
 
         Refresh ->
-            ( { model | balance = Remote.refresh model.balance, requests = Remote.refresh model.requests }, requests, False )
+            ( { model | balance = Remote.refresh model.balance, requests = Remote.refresh model.requests }, requests ctx, False )
 
         Save ->
             let
@@ -196,7 +196,7 @@ update ctx msg model =
                     ( { model | form = attempt.state, writes = writes, notice = Nothing }
                     , Cmd.batch
                         [ Cmd.map FormMsg attempt.cmd
-                        , Api.send "POST" "/api/leave-requests" key payload Api.leaveDecoder (Replied request.ticket)
+                        , Api.send (Ui.lang ctx) "POST" "/api/leave-requests" key payload Api.leaveDecoder (Replied request.ticket)
                         ]
                     , False
                     )
@@ -226,7 +226,7 @@ update ctx msg model =
                 [ Cmd.map FormMsg cmd
                 , case result of
                     Ok _ ->
-                        requests
+                        requests ctx
 
                     Err _ ->
                         Cmd.none
@@ -240,7 +240,7 @@ update ctx msg model =
                     Api.keyFor ctx.keySeed ("cancel" ++ String.fromInt leave.id) E.null model.cancels
             in
             ( { model | cancels = cancels, notice = Nothing }
-            , Api.send "DELETE" ("/api/leave-requests/" ++ String.fromInt leave.id) key E.null (D.succeed ()) Cancelled
+            , Api.send (Ui.lang ctx) "DELETE" ("/api/leave-requests/" ++ String.fromInt leave.id) key E.null (D.succeed ()) Cancelled
             , False
             )
 
@@ -251,7 +251,7 @@ update ctx msg model =
             in
             case result of
                 Ok () ->
-                    ( { model | cancels = cancels, notice = Just ( Theme.Success, Ui.t ctx Copy.leaveCancelled ) }, requests, False )
+                    ( { model | cancels = cancels, notice = Just ( Theme.Success, Ui.t ctx Copy.leaveCancelled ) }, requests ctx, False )
 
                 Err failure ->
                     ( { model | cancels = cancels, notice = Just ( Theme.Danger, failure.message ) }, Cmd.none, Ui.expired result )

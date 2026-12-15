@@ -200,3 +200,10 @@ seed from an older version is left alone and the start says so: delete
 422 on the parameter. A row carries `state` and `level` besides the public fields. The client writes the list into the
 address (`/people?sort=-hireDate&page=2`), `Main` keeps the query beside the route, and a page asks for a change of it
 with `Out.ReplaceQuery`. The preferences also live in `localStorage` (`people.preferences`).
+
+Finished 15 Dec 2026 (B13): the name column shows an `Avatar` (initials, decorative) before the link; a filter or
+search that hides every row shows the table's own "No matches" with "Clear search and filters", which clears the address
+too (C6). Every request, not only the sign-in, sends `Accept-Language` from the chosen locale: `Api.get` and `Api.send`
+take the `Locale` as their first argument and no page can forget it. Language, mode and density survive a reload and a
+new sign-in on a browser with nothing stored (the server's copy, C5). Known gap: `<html lang>` stays `en` after a
+change to Norwegian (the document language is set by `public/index.html`, no port may change it).
