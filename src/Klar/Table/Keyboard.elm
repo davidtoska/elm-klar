@@ -48,9 +48,16 @@ on this page.
 -}
 rangeMsg : Ctx row msg -> String -> Bool -> Maybe msg
 rangeMsg ctx key checked =
+    rangeKeysTo ctx key
+        |> Maybe.map (\keys -> ctx.toMsg (RangeSelected keys checked key))
+
+
+{-| The keys of the rows from the anchor to this one, when both are shown.
+-}
+rangeKeysTo : Ctx row msg -> String -> Maybe (List String)
+rangeKeysTo ctx key =
     ctx.model.anchor
         |> Maybe.andThen (\anchorKey -> keysBetween anchorKey key (rangeKeys ctx))
-        |> Maybe.map (\keys -> ctx.toMsg (RangeSelected keys checked key))
 
 
 {-| Keys on a focused row, and the keys that move between rows on its checkbox

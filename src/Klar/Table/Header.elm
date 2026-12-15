@@ -52,7 +52,7 @@ import Klar.Table.Identity exposing (lookup)
 import Klar.Table.Layout exposing (PinSide(..), alignClass, currentWidth, gridPart, menuWidth, pinClasses, pinSide, pinStyle, resizeFloor, selectWidth, systemPinStyle, usableFilter)
 import Klar.Table.Order as Order
 import Klar.Table.Resize as Resize
-import Klar.Table.Selection exposing (isBlockTable, isLongClientTable, isPicked, matchingSelectionState, selectableKeys)
+import Klar.Table.Selection exposing (isBlockTable, isLongClientTable, isPicked, matchingSelectionState, passesLimit, selectableKeys, selectionTotal)
 import Klar.Table.Types as Types exposing (Align(..), ColumnConfig, Ctx, DataStatus(..), Direction(..), Msg(..), Popup(..))
 
 
@@ -82,6 +82,41 @@ viewHead ctx =
                         not (List.isEmpty ctx.pageKeys) && List.length pageSelected == List.length ctx.pageKeys
                 in
                 ( all, not all && not (List.isEmpty pageSelected) )
+
+        -- `maxSelection`: ticking the box would select past the limit, so it is read
+        -- only and its click is refused (and announced). The keys are only looked
+        -- up for a table with a limit.
+        refusesAll =
+            case ctx.config.maxSelection of
+                Just most ->
+                    not allOn
+                        && (if isBlockTable ctx then
+                                True
+
+                            else if isLongClientTable ctx then
+                                longTablePasses most
+
+                            else
+                                passesLimit ctx ctx.pageKeys
+                           )
+
+                Nothing ->
+                    False
+
+        -- Every matching row of a long client table: the bounds decide without
+        -- walking the rows (on every scroll frame of a virtual table), except when
+        -- disabled rows make the count of selectable rows unknown here.
+        longTablePasses most =
+            if selectionTotal ctx + ctx.data.total <= most then
+                False
+
+            else
+                case ctx.config.rowDisabled of
+                    Nothing ->
+                        ctx.data.total > most || passesLimit ctx (selectableKeys ctx)
+
+                    Just _ ->
+                        passesLimit ctx (selectableKeys ctx)
     in
     Html.thead [ Internal.cls [ "klar-table__head" ] ]
         [ Html.tr [ Attr.attribute "aria-rowindex" "1", gridPart ctx "row" ]
@@ -108,9 +143,13 @@ viewHead ctx =
                                     || ctx.data.status
                                     /= Ready
                                 )
+                            , Checkbox.readOnly refusesAll
                             , Checkbox.onCheck
                                 (\value ->
-                                    if isBlockTable ctx then
+                                    if refusesAll then
+                                        ctx.toMsg SelectionRefused
+
+                                    else if isBlockTable ctx then
                                         -- a server table that scrolls: every matching row, loaded or not
                                         if value then
                                             ctx.toMsg AllMatchingPicked

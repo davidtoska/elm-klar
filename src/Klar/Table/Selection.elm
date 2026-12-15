@@ -114,6 +114,36 @@ isPicked picked key =
             not (Set.member key except)
 
 
+{-| Would selecting these rows take the selection past `maxSelection`? Then the
+control that selects them is read only (its click is refused in `Update`, and a
+native checkbox whose click went through would show a tick the state does not
+have).
+-}
+passesLimit : Ctx row msg -> List String -> Bool
+passesLimit ctx keys =
+    case ( ctx.config.maxSelection, ctx.model.selection ) of
+        ( Just most, Picked picked ) ->
+            Set.size (List.foldl Set.insert picked keys) > most
+
+        ( Just _, AllPicked _ ) ->
+            True
+
+        ( Nothing, _ ) ->
+            False
+
+
+{-| Does the selection hold `maxSelection` rows (or more)?
+-}
+atLimit : Ctx row msg -> Bool
+atLimit ctx =
+    case ctx.config.maxSelection of
+        Just most ->
+            selectionTotal ctx >= most
+
+        Nothing ->
+            False
+
+
 selectionTotal : Ctx row msg -> Int
 selectionTotal ctx =
     case ctx.model.selection of

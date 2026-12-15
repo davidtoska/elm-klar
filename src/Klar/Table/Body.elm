@@ -26,12 +26,12 @@ import Klar.Settings as Settings
 import Klar.Skeleton as Skeleton
 import Klar.Table.Blocks exposing (Slot(..))
 import Klar.Table.ColumnLogic exposing (hasFooter)
-import Klar.Table.DomIds exposing (detailDomId, rowDomId, scrollDomId)
+import Klar.Table.DomIds exposing (detailDomId, rowDomId, rowMenuDomId, scrollDomId)
 import Klar.Table.Footer exposing (footerContent)
 import Klar.Table.Identity exposing (isJust)
-import Klar.Table.Keyboard exposing (groupRowKeys, ignoreControls, rangeMsg, rowContextMenu, rowKeys, startsOnControl)
+import Klar.Table.Keyboard exposing (groupRowKeys, ignoreControls, rangeKeysTo, rowContextMenu, rowKeys, startsOnControl)
 import Klar.Table.Layout exposing (dataCellClasses, gridPart, isFiltered, isTreegrid, pinLeft, pinStyle, selectWidth, systemCells, systemPinStyle)
-import Klar.Table.Selection exposing (isPicked, rowIsDisabled)
+import Klar.Table.Selection exposing (isPicked, passesLimit, rowIsDisabled)
 import Klar.Table.Toolbar exposing (resetFiltersButton)
 import Klar.Table.Types exposing (ColumnConfig, Ctx, DataStatus(..), Msg(..), VisualRow(..))
 import Klar.Table.Window exposing (virtualWindow)
@@ -645,6 +645,8 @@ viewEmpty ctx =
              , EmptyState.title t.noMatches
              , EmptyState.description t.noMatchesDescription
              ]
+                -- only noMatchState words it: an emptyState ("No orders yet",
+                -- "Create your first order") is not true while rows are hidden
                 ++ ctx.config.noMatchState
                 -- after the application's attributes: the way back to the rows always stays
                 ++ [ EmptyState.actions [ resetFiltersButton ctx [] t.clearSearchAndFilters AllCleared ] ]
@@ -824,7 +826,7 @@ viewRow ctx index row key expanded =
                     []
 
         menuId =
-            model.id ++ "-menu-" ++ String.fromInt index
+            rowMenuDomId model.id key
 
         -- where focus goes if the menu's own button is gone when it closes
         -- (the action removed the row)
@@ -891,6 +893,11 @@ viewRow ctx index row key expanded =
             else
                 ""
 
+        -- `maxSelection` is reached: the box of a row that is not selected cannot
+        -- be ticked
+        refusesTick =
+            not selected && not disabled && passesLimit ctx [ key ]
+
         selectCell =
             if ctx.hasSelect then
                 [ Html.td
@@ -911,8 +918,14 @@ viewRow ctx index row key expanded =
                             , if disabled then
                                 Nothing
 
+                              else if refusesTick then
+                                -- read only, so it keeps the focus and its click is
+                                -- cancelled; the tick is refused and announced
+                                Just (Checkbox.onCheck (\_ -> ctx.toMsg SelectionRefused))
+
                               else
                                 Just (Checkbox.onCheck (\value -> ctx.toMsg (RowSelected key value)))
+                            , Just (Checkbox.readOnly refusesTick)
                             , Maybe.map Checkbox.tabIndex tabStop
                             ]
                         )
@@ -1247,7 +1260,9 @@ viewLink ctx tabStop target shown =
 
 {-| Shift+click on the checkbox of a row (or its cell): the rows from the anchor
 to this one take the state this one is about to get. The checkbox itself sends the
-same state for its own row right after.
+same state for its own row right after. A range that `maxSelection` refuses is
+refused here, and the click is cancelled, so the box is not ticked and sends
+nothing of its own (its own tick alone could fit under the limit).
 -}
 rangeClick : Ctx row msg -> String -> Bool -> Html.Attribute msg
 rangeClick ctx key selected =
@@ -1255,14 +1270,18 @@ rangeClick ctx key selected =
         Internal.noAttr
 
     else
-        Event.on "click"
+        Event.preventDefaultOn "click"
             (Decode.field "shiftKey" Decode.bool
                 |> Decode.andThen
                     (\shift ->
                         if shift then
-                            case rangeMsg ctx key (not selected) of
-                                Just msg ->
-                                    Decode.succeed msg
+                            case rangeKeysTo ctx key of
+                                Just keys ->
+                                    if not selected && passesLimit ctx keys then
+                                        Decode.succeed ( ctx.toMsg SelectionRefused, True )
+
+                                    else
+                                        Decode.succeed ( ctx.toMsg (RangeSelected keys (not selected) key), False )
 
                                 Nothing ->
                                     Decode.fail "the anchor is not among these rows"

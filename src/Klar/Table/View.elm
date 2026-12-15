@@ -153,13 +153,23 @@ view toMsg attributes (State stored) =
 
         -- the next message of the table drops a sort that does not apply from the
         -- stored state, so it leaves `query` too
+        pruned =
+            if pruneSorts then
+                SortsPruned sortable >> toMsg
+
+            else
+                toMsg
+
         unpinned =
             { toMsg =
-                if pruneSorts then
-                    SortsPruned sortable >> toMsg
+                -- `maxSelection`: every message of the table is checked against the
+                -- limit; without one the function is passed on as it is
+                case config.maxSelection of
+                    Just most ->
+                        SelectionLimited most >> pruned
 
-                else
-                    toMsg
+                    Nothing ->
+                        pruned
             , config = config
             , model = model
             , t = Texts.texts loc
@@ -304,14 +314,45 @@ view toMsg attributes (State stored) =
             (Html.div [ Internal.cls [ "klar-sr-only" ], Attr.attribute "aria-live" "polite", Attr.id (model.id ++ "-selection-status") ]
                 [ Html.text
                     (if selectionTotal ctx > 0 then
-                        selectionText ctx
+                        selectionText ctx ++ limitNote ctx
 
                      else
-                        ""
+                        String.trimLeft (limitNote ctx)
                     )
                 ]
             )
         ]
+
+
+{-| " At most 4 rows can be selected." after the count, while the selection is
+the one `maxSelection` last refused a tick against (so a refused click or Space is
+heard); empty otherwise, also after any change of the selection.
+-}
+limitNote : Ctx row msg -> String
+limitNote ctx =
+    case ctx.config.maxSelection of
+        Just most ->
+            case ctx.model.refusal of
+                Just refusal ->
+                    if refusal.against == ctx.model.selection then
+                        " "
+                            ++ ctx.t.selectionLimit most
+                            -- every other refusal differs, so it is announced again
+                            ++ (if modBy 2 refusal.round == 1 then
+                                    "\u{00A0}"
+
+                                else
+                                    ""
+                               )
+
+                    else
+                        ""
+
+                Nothing ->
+                    ""
+
+        Nothing ->
+            ""
 
 
 {-| "Customer moved to column 3 of 7." for the column last moved with
