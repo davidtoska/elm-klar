@@ -27,6 +27,7 @@ import Klar.Text as Text
 import Klar.TextInput as TextInput
 import Klar.Validate as Validate
 import Page.Gallery.FormModel.Options as OptionStates
+import Page.Gallery.FormModel.OrderLines as OrderLines
 import Page.Gallery.FormModel.Pickers as Pickers
 import Page.Gallery.FormModel.Terms as Terms
 import Page.Gallery.FormModel.UserName as UserName
@@ -245,6 +246,7 @@ type alias Model =
     , options : OptionStates.Model
     , userName : UserName.Model
     , pickers : Pickers.Model
+    , orderLines : OrderLines.Model
     }
 
 
@@ -258,11 +260,12 @@ type Msg
     | OptionsMsg OptionStates.Msg
     | UserNameMsg UserName.Msg
     | PickersMsg Pickers.Msg
+    | OrderLinesMsg OrderLines.Msg
 
 
 init : ( Model, Cmd Msg )
 init =
-    ( { form = Form.init form, saved = Nothing, wizard = Wizard.init, terms = Terms.init, options = OptionStates.init, userName = UserName.init, pickers = Pickers.init }, Cmd.none )
+    ( { form = Form.init form, saved = Nothing, wizard = Wizard.init, terms = Terms.init, options = OptionStates.init, userName = UserName.init, pickers = Pickers.init, orderLines = OrderLines.init }, Cmd.none )
 
 
 update : Msg -> Model -> ( Model, Cmd Msg )
@@ -287,6 +290,10 @@ update msg model =
         PickersMsg inner ->
             Pickers.update inner model.pickers
                 |> Tuple.mapBoth (\pickers -> { model | pickers = pickers }) (Cmd.map PickersMsg)
+
+        OrderLinesMsg inner ->
+            OrderLines.update inner model.orderLines
+                |> Tuple.mapBoth (\orderLines -> { model | orderLines = orderLines }) (Cmd.map OrderLinesMsg)
 
         FormMsg inner ->
             Form.update form inner model.form |> Tuple.mapBoth (\s -> { model | form = s }) (Cmd.map FormMsg)
@@ -459,6 +466,17 @@ view playground locale model =
                 , code = Just Pickers.code
                 }
                 (Html.map PickersMsg (Pickers.view locale model.pickers))
+            ]
+        , Doc.configuredSection playground
+            [ "Form", "Form.Spec" ]
+            "Defaults for a new row"
+            "A repeating group declares what each new row starts with: Spec.initial on the row's own fields. The form starts with one line (Spec.atLeast 1) that already has a quantity of 1 and Ship now on. Change them and click Add line: the new line has the declared values again, with no code in the update. Press Save order with a product left empty."
+            [ Doc.example
+                { title = "Order lines"
+                , description = Just "Spec.initial (Just 1) on the quantity and Spec.initial True on the switch; Form.addRow adds the row."
+                , code = Just OrderLines.code
+                }
+                (Html.map OrderLinesMsg (OrderLines.view locale model.orderLines))
             ]
         ]
 
