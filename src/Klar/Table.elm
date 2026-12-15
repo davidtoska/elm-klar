@@ -274,6 +274,11 @@ Text typed into the search box and the filter fields reaches `query` after a
 short pause in server mode (`searchDebounce`, 350 ms by default) and at once in
 client mode.
 
+**Focusing the search box** (a "press / to search" shortcut): the box has the DOM
+id `<tableId>-search`, the `init` id plus `-search`. Move focus to it with
+`Klar.focus (tableId ++ "-search") NoOp`; `Table.focus` goes to the rows (the
+scroll area), not to the search box.
+
 **State.** The `State` holds what the user can change: sort, page, page size,
 search, filters, selection, expanded rows, hidden columns and density. Read it
 with the accessors (`query`, `selectedIds` ...) and compare before and after
@@ -995,7 +1000,9 @@ dropAllMatching arg1 =
 {-| Moves keyboard focus to the table (its scroll area; Tab goes on to the
 header from there). Use it when whatever had focus is gone: a bulk action that
 removed the selected rows takes the bulk bar and its buttons with it, and focus
-would fall back to the page.
+would fall back to the page. It does not focus the search box: for that use
+`Klar.focus (tableId ++ "-search") NoOp`, where `tableId` is the id given to
+`init` (`"orders"` gives `"orders-search"`).
 
     DeleteSelected ->
         ( { model

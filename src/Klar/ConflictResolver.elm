@@ -12,19 +12,19 @@ Use when: saving a record failed because someone else edited the same version.
 Do not use when: a person only needs to inspect changes; use `Klar.Diff` or `Klar.Compare`.
 Quick path: `field`, `init`, `update`, `view`, `resolved`
 
-    import Klar.ConflictResolver as Conflict
+    import Klar.ConflictResolver as ConflictResolver
 
-    -- model: { conflict : Conflict.State } -- Conflict.init "order-conflict"
+    -- model: { conflict : ConflictResolver.State } -- ConflictResolver.init "order-conflict"
     -- update:
     ConflictMsg inner ->
         let
             ( conflict, cmd ) =
-                Conflict.update inner model.conflict
+                ConflictResolver.update inner model.conflict
         in
         ( { model | conflict = conflict }, Cmd.map ConflictMsg cmd )
 
     -- view:
-    Conflict.view ConflictMsg [ Conflict.onApply ApplyMergedFields ]
+    ConflictResolver.view ConflictMsg [ ConflictResolver.onApply ApplyMergedFields ]
         { label = "Resolve order changes", ids = fieldIds, fields = model.conflictingFields }
         model.conflict
 
@@ -32,6 +32,10 @@ Quick path: `field`, `init`, `update`, `view`, `resolved`
 agree automatically. If only one side changed from the base, that change is kept.
 When both changed differently, neither wins until the person chooses. Values are
 compared exactly, including spaces; `Nothing` and `Just ""` are distinct.
+
+Field values are text (`Maybe String`). For a number, convert it when you build
+the `field` (`String.fromInt` or `String.fromFloat`) and back when you apply the
+resolved values (`String.toInt` or `String.toFloat`).
 
 Decisions remember all three versions they were made against. If refreshed data
 changes any version, the decision no longer resolves that field. Reset the state

@@ -798,8 +798,9 @@ sticky =
 
 {-| For `view`, the settings of the application (`Klar.Settings`): the language of the built-in text, which is the label of the
 stack for screen readers ("Notifications"), the note "+ 2 more waiting" and the
-label of the close buttons ("Dismiss notification"). `push` ignores it. English
-by default.
+label of the close buttons ("Dismiss notification"). Pass it to `view`, not to
+`push`: `push` ignores it (the text of a toast is the one you give it), so one
+`Toast.settings` on the `view` call localises the whole stack. English by default.
 -}
 settings : Settings -> Attribute msg
 settings given =

@@ -57,7 +57,9 @@ roadmap item is not a confirmed test.
 ## On demand (not in 1.0.0)
 
 Cut from the first release after the survey of what the ten applications asked for.
-Each is additive or an application-side concern, so none blocks 1.0.0. Start one when
+Each can come later without breaking 1.0.0: as a new function or module next to
+the current one (typed `ConflictResolver` values would be a typed sibling, since changing
+`Field`, `resolved` and `onApply` themselves is a major release). Start one when
 a real application needs it.
 
 | Item | Workaround today |
