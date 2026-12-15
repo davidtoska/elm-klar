@@ -8,7 +8,7 @@ the categories: a category at the middle of its slot, a moment on a `times` or `
 axis between the two categories that bracket it in time, by linear interpolation of
 their positions (before the first or after the last, along the first or last step).
 That is right for the time placement (`Preparation.placement`) and for a layout by
-index (a combo chart, uneven or unsorted moments), since it is piecewise linear
+index (evenly spaced `dates`), since it is piecewise linear
 between neighbours either way. A moment on a `dates` axis is taken to its day in the
 zone of the settings and sits on that day. An annotation that does not fit the axis
 (a category on a time axis, a moment on a category axis, a category name that is not

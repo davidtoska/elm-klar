@@ -455,8 +455,8 @@ in English, `21. sep.` in Norwegian, see `Format.dateShort`), so that eight of t
 fit under a half page chart, and the tooltip and the text alternative write the
 whole date. `categories`, `dates` and `times` replace each other.
 
-A line or vertical bar chart puts dates that are not evenly spaced at their place
-in time, with ticks by day, week, month, quarter or year, and a dashed line over
+A line, vertical bar or `combo` chart puts dates that are not evenly spaced at their
+place in time, with ticks by day, week, month, quarter or year, and a dashed line over
 a gap where no data is. The text alternative and the table still list every
 value, in the order given.
 
@@ -496,8 +496,8 @@ each day starts; a span too long for 12-hour steps gets the ticks of `dates` (da
 weeks, months ...). Vertical bars are placed the same way, each as wide as the smallest
 step, so bars never overlap; on a line the pointer's target of a moment reaches halfway
 to its neighbours. A horizontal bar chart keeps a row per moment, named by its whole
-date and time. A `combo` chart is not placed in time: it keeps a slot per moment, labelled
-`14:05`, or `15 Dec 14:05` when the moments cover several days.
+date and time. A `combo` chart is placed in time like a vertical bar chart, its lines like
+a line chart's.
 
 The tooltip, the keyboard (the arrow keys walk the moments in time order), the trend note
 (its "from ... to ..." in time order too) and the hidden data table write each moment
@@ -1354,6 +1354,35 @@ shows for two or more series, each category has a tooltip with the values of all
 its series, and the hidden data table has a column per series. With `onSelect` every
 category is a button.
 
+On a time axis (`dates` or `times`) a combo chart is placed in time like a vertical bar
+chart: dates that are not evenly spaced and all moments sit at their place, with the
+ticks of the time axis, each bar as wide as the smallest step between two dates (so
+bars never overlap), and a line is bridged by a dashed line over a hole in the dates.
+The arrow keys walk the days in time order, and the hidden table lists them in the order
+given. Daily revenue with its 7-day average:
+
+    import Klar.Chart as Chart
+    import Klar.Date exposing (Date)
+
+    dailyRevenue : List { day : Date, amount : Float } -> Html msg
+    dailyRevenue days =
+        let
+            amounts =
+                List.map .amount days
+
+            -- the mean of a day's value and the six values before it
+            average i =
+                let
+                    week =
+                        List.drop (max 0 (i - 6)) (List.take (i + 1) amounts)
+                in
+                List.sum week / toFloat (max 1 (List.length week))
+        in
+        Chart.combo [ Chart.title "Daily revenue", Chart.dates (List.map .day days) ]
+            [ Chart.series "Revenue" amounts |> Chart.asBars
+            , Chart.series "7-day average" (List.indexedMap (\i _ -> average i) amounts)
+            ]
+
 -}
 combo : List (Attribute msg) -> List Series -> Html msg
 combo arg1 arg2 =
@@ -1361,8 +1390,8 @@ combo arg1 arg2 =
 
 
 {-| A combo chart from a `Remote`, with every state of `lineRemote`: it takes the
-same `Data`, with its categories (`byCategory`) or days (`byDate`) and its series
-together.
+same `Data`, with its categories (`byCategory`), days (`byDate`) or moments (`byTime`)
+and its series together.
 
     Chart.comboRemote [ Chart.secondaryUnit "%", Chart.onRetry ReloadSales ]
         (Remote.map

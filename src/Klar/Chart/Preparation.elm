@@ -79,8 +79,8 @@ fullTime config moment =
     Settings.dateTime (Settings.withLocale config.locale config.settings) moment
 
 
-{-| The moments of `times` written short, for an axis label by index (a combo chart, a
-line of a single moment): the time (`14:05`) when every moment is on one day of the
+{-| The moments of `times` written short, for an axis label by index (a chart
+of a single moment, which has no time placement): the time (`14:05`) when every moment is on one day of the
 zone, the short date and the time (`15 Dec 14:05`) when they cover several days, so no
 two rows read the same.
 -}

@@ -289,12 +289,17 @@ chartTests =
                         [ Query.index 0 >> Query.has [ Selector.text "2026-12-14 14:00" ]
                         , Query.index 1 >> Query.has [ Selector.text "2026-12-15 14:00" ]
                         ]
-        , test "a combo chart over several days labels its moments by date and time" <|
+        , test "a combo chart over several days ticks on the clock, its midnight by its date" <|
             \_ ->
+                -- 24 hours fit 8 ticks of 3 hours (15:00 ... 12:00); midnight is "15 Dec"
                 Chart.combo [ Chart.times [ at 14 0, at 38 0 ], Chart.settings utc ] [ Chart.series "Requests" [ 1, 2 ] |> Chart.asBars ]
                     |> Query.fromHtml
                     |> Query.find [ Selector.class "klar-chart__x" ]
-                    |> Query.has [ Selector.text "15 Dec 14:00" ]
+                    |> Expect.all
+                        [ Query.has [ Selector.text "15 Dec" ]
+                        , Query.has [ Selector.text "15:00" ]
+                        , Query.hasNot [ Selector.text "15 Dec 14:00" ]
+                        ]
         , test "categories replace times" <|
             \_ ->
                 Chart.line [ Chart.times [ at 12 0, at 12 5 ], Chart.categories [ "A", "B" ] ] [ Chart.series "Requests" [ 1, 2 ] ]

@@ -911,7 +911,58 @@ comboExamples playground locale =
             , Chart.series "Target" (List.repeat 8 6) |> Chart.secondaryAxis |> Chart.dashed |> Chart.withSlot 8
             ]
         )
+    , Doc.configuredExample playground
+        [ "Chart" ]
+        { title = "Combo chart on a time axis: daily revenue and its 7-day average"
+        , description = Just "Chart.combo takes dates (and times) like line and bar. Here the shop is closed at weekends, so the days are not evenly spaced: each bar sits at its day, as wide as the smallest step between two days, the ticks are those of the time axis, and the average line is bridged by a dashed line over each weekend. The arrow keys walk the days in time order; the hidden table lists every day."
+        , code = Just """Chart.combo
+    [ Chart.title "Daily revenue"
+    , Chart.dates (List.map .day days)
+    , Chart.settings model.settings
     ]
+    [ Chart.series "Revenue" (List.map .amount days) |> Chart.asBars
+    , Chart.series "7-day average" (movingAverage 7 (List.map .amount days))
+    ]"""
+        }
+        (Chart.combo
+            (common playground locale 240 "Daily revenue, December 2026"
+                ++ [ Chart.dates (List.map .day dailyRevenue) ]
+            )
+            [ Chart.series "Revenue" (List.map .amount dailyRevenue) |> Chart.asBars
+            , Chart.series "7-day average" (movingAverage 7 (List.map .amount dailyRevenue))
+            ]
+        )
+    ]
+
+
+{-| The weekdays of the first four weeks of December 2026 (the 1st is a Tuesday), with
+a revenue for each.
+-}
+dailyRevenue : List { day : Date.Date, amount : Float }
+dailyRevenue =
+    List.range 1 28
+        |> List.filter (\d -> modBy 7 d /= 5 && modBy 7 d /= 6)
+        |> List.indexedMap
+            (\i d ->
+                Date.fromParts 2026 12 d
+                    |> Maybe.map (\day -> { day = day, amount = 3900 + toFloat (modBy 5 (i * 3)) * 380 + toFloat i * 45 })
+            )
+        |> List.filterMap identity
+
+
+{-| The mean of each value and the `size - 1` values before it.
+-}
+movingAverage : Int -> List Float -> List Float
+movingAverage size values =
+    List.indexedMap
+        (\i _ ->
+            let
+                window =
+                    List.drop (max 0 (i - size + 1)) (List.take (i + 1) values)
+            in
+            List.sum window / toFloat (max 1 (List.length window))
+        )
+        values
 
 
 warehousePoints : List Chart.Point

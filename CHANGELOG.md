@@ -99,7 +99,10 @@ gallery first used. If you built against a source checkout, change these before 
 - Charts: line, bar, combo, scatter, heat map, donut and sparkline; a time axis,
   keyboard walking of points, series told apart by marker shape, and lines of many
   thousand points drawn from buckets that keep every peak; the hidden data table reaches
-  1 000 rows; a scatter chart says whether y rises or falls with x. `Chart.referenceLine`
+  1 000 rows; a scatter chart says whether y rises or falls with x. A `combo` over
+  uneven `dates` or any `times` sits on the time axis like a bar chart (bars as wide as
+  the smallest step, lines bridged over a hole; daily revenue with a 7-day average).
+  `Chart.referenceLine`
   draws one dashed, labelled target or threshold line that the axis reaches, the legend
   lists and the trend note says (a sloped ideal line is a `dashed` series). `Chart.times`
   and `Chart.byTime` give a time axis for moments from minutes to days (ticks on the clock
