@@ -140,6 +140,8 @@ import Klar.Internal.Freshness as Freshness exposing (Freshness)
 import Klar.Locale as Locale exposing (Locale)
 import Klar.MultiSelect.Chips as Chips exposing (Chip(..), backTarget, chipText, defaultVisibleChips, forwardTarget, fromRemoveButton, hiddenPreview, isLabelled, numbered, resolve, spokenNames)
 import Klar.MultiSelect.Chosen as Chosen exposing (AllChosen, Selected, dedupe, dedupeBy, isChosen, unchosen)
+import Klar.MultiSelect.Helpers exposing (isLoaded, viewLoading)
+import Klar.MultiSelect.Types as Types exposing (Config, Inner, Said(..), chipId, listboxId, popupId, searchId)
 import Klar.Remote as Remote exposing (Remote(..))
 import Klar.Select as Select exposing (Option)
 import Klar.Select.Option as Option
@@ -162,29 +164,7 @@ they were chosen, the search text, and whether the list is open. Make it with
 `init`, keep it in your model and pass it to `view` and `update`.
 -}
 type State id
-    = State
-        { id : String
-        , open : Bool
-        , query : String
-        , searched : String
-        , wait : Int
-        , highlighted : Maybe Int
-        , selected : List (Selected id)
-        , list : VirtualList.State
-        , cache : Maybe (Popup.Cache id)
-        , said : Maybe Said
-        , saidTicket : Int
-        , fromCode : Bool
-        , allChosen : Maybe (AllChosen id)
-        }
-
-
-{-| What the field last told a screen reader about a change made from the closed
-field (in the open list, the status line under the list says it).
--}
-type Said
-    = RemovedValue (Maybe String)
-    | RemovedAll
+    = State (Inner id)
 
 
 {-| A closed multi select with nothing chosen. The `String` is the DOM id of the
@@ -197,21 +177,17 @@ open list are derived from it (`categories-search`, `categories-listbox`,
 -}
 init : String -> State id
 init id =
-    State
-        { id = id
-        , open = False
-        , query = ""
-        , searched = ""
-        , wait = 0
-        , highlighted = Nothing
-        , selected = []
-        , list = VirtualList.init (listboxId id)
-        , cache = Nothing
-        , said = Nothing
-        , saidTicket = 0
-        , fromCode = False
-        , allChosen = Nothing
-        }
+    State (Types.fresh id)
+
+
+append : List (Option id) -> State id -> State id
+append opts (State state) =
+    State (Types.append opts state)
+
+
+remove : id -> State id -> State id
+remove v (State state) =
+    State (Types.removeValue v state)
 
 
 {-| The chosen values, in the order they were chosen: the `value` of every
@@ -324,26 +300,6 @@ close (State state) =
       else
         Cmd.none
     )
-
-
-listboxId : String -> String
-listboxId id =
-    id ++ "-listbox"
-
-
-chipId : String -> Int -> String
-chipId id index =
-    id ++ "-chip-" ++ String.fromInt index
-
-
-searchId : String -> String
-searchId id =
-    id ++ "-search"
-
-
-popupId : String -> String
-popupId id =
-    id ++ "-popup"
 
 
 {-| Whether "Select all" has anything to add: see `Chosen.anyLeft`.
@@ -684,16 +640,6 @@ add opts ((State state) as current) =
     append (List.filter (\opt -> not (isChosen (Option.value opt) state.selected)) opts) current
 
 
-{-| Adds options that are not chosen yet, in their order.
--}
-append : List (Option id) -> State id -> State id
-append fresh (State state) =
-    State
-        { state
-            | selected = state.selected ++ List.map (\opt -> { value = Option.value opt, option = Just opt }) (dedupeBy Option.value fresh)
-        }
-
-
 {-| Tells a screen reader about a change made from the closed field. The open list
 has its own status line, which says it already. Every announcement is a new text
 node (keyed by `saidTicket`), so that two changes that read the same ("Value
@@ -711,15 +657,6 @@ say said (State state) =
         )
 
 
-remove : id -> State id -> State id
-remove v (State state) =
-    State
-        { state
-            | selected = List.filter (\sel -> sel.value /= v) state.selected
-            , allChosen = Nothing
-        }
-
-
 
 -- ATTRIBUTES
 
@@ -731,50 +668,10 @@ type Attribute id msg
     = Attribute (Config id msg -> Config id msg)
 
 
-type alias Config id msg =
-    { field : Field.Config
-    , options : Remote (List (Option id))
-    , freshness : Freshness
-    , serverSearch : Bool
-    , placeholder : Maybe String
-    , searchPlaceholder : Maybe String
-    , clearable : Bool
-    , creatable : Maybe (String -> id)
-    , valueText : Maybe (id -> String)
-    , disabled : Bool
-    , readOnly : Bool
-    , size : Size
-    , visibleRows : Int
-    , locale : Locale
-    , settings : Settings
-    , onRetry : Maybe msg
-    , maxSelected : Maybe Int
-    , maxVisibleChips : Maybe Int
-    }
-
-
 configure : List (Attribute id msg) -> Config id msg
 configure attributes =
     List.foldl (\(Attribute change) config -> change config)
-        { field = Field.empty
-        , options = Loaded []
-        , freshness = Freshness.Fresh
-        , serverSearch = False
-        , placeholder = Nothing
-        , searchPlaceholder = Nothing
-        , clearable = False
-        , creatable = Nothing
-        , valueText = Nothing
-        , disabled = False
-        , readOnly = False
-        , size = Medium
-        , visibleRows = 8
-        , locale = Locale.default
-        , settings = Settings.default
-        , onRetry = Nothing
-        , maxSelected = Nothing
-        , maxVisibleChips = Nothing
-        }
+        Types.defaultConfig
         attributes
 
 
@@ -1502,19 +1399,11 @@ viewPopup toMsg config t env (State state) =
         atMax =
             remaining == Just 0
 
-        isLoaded =
-            case config.options of
-                Loaded _ ->
-                    True
-
-                Kept _ ->
-                    True
-
-                _ ->
-                    False
+        loaded =
+            isLoaded config.options
 
         hasRows =
-            isLoaded && rows.optionRows > 0
+            loaded && rows.optionRows > 0
 
         canSelectAll =
             hasRows && not atMax && anyLeftToChoose (State state) rows.matched
@@ -1545,7 +1434,7 @@ viewPopup toMsg config t env (State state) =
                     toMsg NoOp
 
         navigation =
-            case ( isLoaded, highlighted ) of
+            case ( loaded, highlighted ) of
                 ( True, Just h ) ->
                     [ ( "ArrowDown", navigate (Popup.next rows h) )
                     , ( "ArrowUp", navigate (Popup.prev rows h) )
@@ -1564,7 +1453,7 @@ viewPopup toMsg config t env (State state) =
         -- Home and End go to the first and last row while the search box is
         -- empty; with text in it they move the caret.
         ends =
-            case ( isLoaded, highlighted ) of
+            case ( loaded, highlighted ) of
                 ( True, Just h ) ->
                     [ ( "Home", navigate (Maybe.withDefault h (Popup.first rows)) )
                     , ( "End", navigate (Maybe.withDefault h (Popup.last rows)) )
@@ -1602,7 +1491,7 @@ viewPopup toMsg config t env (State state) =
         -- "No matches" / "No options" keep the footer with "Clear all" while
         -- anything is chosen, so a search that matches nothing cannot hide it
         emptyFooter =
-            isLoaded && rows.optionRows == 0 && canClear
+            loaded && rows.optionRows == 0 && canClear
 
         keys =
             Popup.onSearchKeys
@@ -1814,7 +1703,7 @@ viewPopup toMsg config t env (State state) =
                 , placeholder = Maybe.withDefault t.searchPlaceholder config.searchPlaceholder
                 , label = t.searchLabel
                 , activeDescendant =
-                    if isLoaded then
+                    if loaded then
                         Popup.activeDescendant state.id geometry state.list highlighted
 
                     else
@@ -1858,11 +1747,3 @@ viewPopup toMsg config t env (State state) =
                 )
             ]
         )
-
-
-viewLoading : Popup.Texts -> Html msg
-viewLoading t =
-    Html.div [ Attr.attribute "aria-busy" "true" ]
-        [ Popup.viewSkeleton 5
-        , Popup.viewFooter t.loading []
-        ]

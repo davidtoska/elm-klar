@@ -261,7 +261,8 @@ Replaces the chosen items with these options and remembers their labels, so
 are only the latest hits of a `serverSearch`. Use it for saved values, as
 `MultiSelect.setOptions` does. It takes the `Ids id` that the transfer is drawn with,
 unlike `MultiSelect.setOptions`, because the transfer turns values into its keys with
-them and the state has not seen your `Ids` yet.
+them and the state has not seen your `Ids` yet. Pass the same `Ids` value you give
+`Transfer.options` (make it once with `Ids.make`, or `Ids.list` for a known list, see [Klar.Ids](Klar.Ids.md)).
 
     Transfer.setOptions productIds [ Select.option sku1 "Coffee 1 kg" ] model.products
 

@@ -214,6 +214,28 @@ suite =
                         |> Query.fromHtml
                         |> Query.find [ Selector.id "nav-link-monthly" ]
                         |> Query.hasNot [ Selector.attribute (Attr.attribute "data-tip" "Monthly") ]
+            , test "a closed group of the rail shows its label as a tooltip on keyboard focus, with no native title beside it" <|
+                \_ ->
+                    groupButton (nav [ SideNav.collapsed True ] closed)
+                        |> Expect.all
+                            [ Query.has [ Selector.attribute (Attr.attribute "data-tip" "Reports") ]
+                            , Query.hasNot [ Selector.attribute (Attr.title "Reports") ]
+                            ]
+            , test "an open group of the rail has no tooltip: its flyout's title names it" <|
+                \_ ->
+                    groupButton (nav [ SideNav.collapsed True ] open)
+                        |> Expect.all
+                            [ Query.hasNot [ Selector.attribute (Attr.attribute "data-tip" "Reports") ]
+                            , Query.hasNot [ Selector.attribute (Attr.title "Reports") ]
+                            ]
+            , test "a group of the full menu has no tooltip: its label is there" <|
+                \_ ->
+                    groupButton (nav [] closed)
+                        |> Query.hasNot [ Selector.attribute (Attr.attribute "data-tip" "Reports") ]
+            , test "the stylesheet hides a group's tooltip while the mouse shows its flyout, in the rail and in the shell's rail" <|
+                \_ ->
+                    countOf "& .klar-side-nav__group:hover > .klar-side-nav__link--group[data-tip]::after{display: none}" Css.rules
+                        |> Expect.equal 2
             , test "a group of the rail is named by its label" <|
                 \_ ->
                     groupButton (nav [ SideNav.collapsed True ] closed)
@@ -223,6 +245,7 @@ suite =
         , flyoutTests
         , drawerTests
         , leaveTests
+        , mouseLeaveTests
         ]
 
 
@@ -399,6 +422,108 @@ leaveTests =
                     ]
                     ()
         ]
+
+
+{-| The mouse that leaves an open group of the rail hides its flyout unless focus is in
+the group, so the group closes then too (a click in Safari does not focus the button,
+and focus may have left while the mouse still hovered the group).
+-}
+mouseLeaveTests : Test
+mouseLeaveTests =
+    let
+        withFocusOn activeElement =
+            Encode.object
+                [ ( "offsetHeight", Encode.int 32 )
+                , ( "firstElementChild", Encode.object [ ( "offsetHeight", Encode.int 32 ) ] )
+                , ( "lastElementChild", Encode.object [ ( "offsetHeight", Encode.int 96 ) ] )
+                , ( "ownerDocument", Encode.object [ ( "activeElement", activeElement ) ] )
+                ]
+
+        body =
+            Encode.object [ ( "id", Encode.string "" ), ( "tagName", Encode.string "BODY" ), ( "parentElement", Encode.null ) ]
+
+        inFlyout =
+            Encode.object
+                [ ( "id", Encode.string "nav-link-monthly" )
+                , ( "parentElement"
+                  , Encode.object
+                        [ ( "id", Encode.string "" )
+                        , ( "parentElement", Encode.object [ ( "id", Encode.string "nav-children-reports" ), ( "parentElement", Encode.null ) ] )
+                        ]
+                  )
+                ]
+
+        pointerLeave pointerType currentTarget =
+            Event.custom "pointerleave"
+                (Encode.object
+                    [ ( "pointerType", Encode.string pointerType )
+                    , ( "currentTarget", currentTarget )
+                    ]
+                )
+
+        leave pointerType currentTarget state =
+            groupItemOf (nav [ SideNav.collapsed True ] state)
+                |> Event.simulate (pointerLeave pointerType currentTarget)
+                |> Event.toResult
+    in
+    describe "the mouse that leaves an open group of the rail"
+        [ test "closes the group when focus is not in it, and the button then says aria-expanded=\"false\"" <|
+            \_ ->
+                case leave "mouse" (withFocusOn body) open of
+                    Ok msg ->
+                        Expect.all
+                            [ \( next, _ ) -> SideNav.isExpanded Ids.string "reports" next |> Expect.equal False
+                            , \( _, cmd ) -> Expect.equal Cmd.none cmd
+                            , \( next, _ ) -> groupButton (nav [ SideNav.collapsed True ] next) |> Query.has [ Selector.attribute (Attr.attribute "aria-expanded" "false") ]
+                            ]
+                            (SideNav.update msg open)
+
+                    Err problem ->
+                        Expect.fail problem
+        , test "closes it when the document has no focused element" <|
+            \_ ->
+                leave "mouse" (withFocusOn Encode.null) open |> Expect.ok
+        , test "keeps it open while focus is on the group's button (the focus shows the flyout)" <|
+            \_ ->
+                leave "mouse" (withFocusOn (Encode.object [ ( "id", Encode.string "nav-group-reports" ) ])) open |> Expect.err
+        , test "keeps it open while focus is in the flyout" <|
+            \_ ->
+                leave "mouse" (withFocusOn inFlyout) open |> Expect.err
+        , test "keeps it open for a finger or a pen, which leave when they are lifted" <|
+            \_ ->
+                Expect.all
+                    [ \_ -> leave "touch" (withFocusOn body) open |> Expect.err
+                    , \_ -> leave "pen" (withFocusOn body) open |> Expect.err
+                    ]
+                    ()
+        , test "keeps it open in the drawer of a narrow AppShell, where the children are in place" <|
+            \_ ->
+                leave "mouse"
+                    (Encode.object
+                        [ ( "offsetHeight", Encode.int 132 )
+                        , ( "firstElementChild", Encode.object [ ( "offsetHeight", Encode.int 32 ) ] )
+                        , ( "ownerDocument", Encode.object [ ( "activeElement", body ) ] )
+                        ]
+                    )
+                    open
+                    |> Expect.err
+        , test "has no effect on a closed group or in the full menu" <|
+            \_ ->
+                Expect.all
+                    [ \_ -> leave "mouse" (withFocusOn body) closed |> Expect.err
+                    , \_ ->
+                        groupItemOf (nav [] open)
+                            |> Event.simulate (pointerLeave "mouse" (withFocusOn body))
+                            |> Event.toResult
+                            |> Expect.err
+                    ]
+                    ()
+        ]
+
+
+countOf : String -> String -> Int
+countOf needle haystack =
+    List.length (String.indexes needle haystack)
 
 
 {-| The flyout of a group in the icon rail. The keyboard opens it only by opening the

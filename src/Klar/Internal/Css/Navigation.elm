@@ -686,6 +686,10 @@ css =
      of AppShell and Overlay.tipArea that hides the tooltips. */
   [data-klar-tips-hidden] & .klar-side-nav__group:not(.klar-side-nav__group--open):hover > .klar-side-nav__children { display: none; }
 
+  /* A closed group names itself with a tip on keyboard focus (SideNav gives it a
+     data-tip); under the mouse its flyout preview has the label as its title. */
+  & .klar-side-nav__group:hover > .klar-side-nav__link--group[data-tip]::after { display: none; }
+
   /* No hover on touch screens: a tap opens the group (iOS does not focus a tapped button),
      and the flyout stays until it is tapped again. */
   @media (hover: none) {
@@ -802,6 +806,8 @@ css =
 
     [data-klar-tips-hidden] & .klar-side-nav__group:not(.klar-side-nav__group--open):hover > .klar-side-nav__children { display: none; }
 
+    & .klar-side-nav__group:hover > .klar-side-nav__link--group[data-tip]::after { display: none; }
+
     @media (hover: none) {
       & .klar-side-nav__group--open > .klar-side-nav__children { display: flex; }
     }
@@ -832,7 +838,8 @@ css =
 }
 
 /* The drawer of a narrow AppShell shows the labels with the collapsed flag still set:
-   no tooltip that repeats them (SideNav gives the links of the rail a data-tip). */
+   no tooltip that repeats them (SideNav gives the links and the closed groups of the
+   rail a data-tip). */
 @container klar-app-shell (max-width: 899px) {
   .klar-app-shell__sidebar .klar-side-nav__link[data-tip]::after { display: none; }
 }

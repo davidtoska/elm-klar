@@ -282,7 +282,9 @@ Large trees: only open branches are rendered (with keyed nodes), and a branch
 with more than `maxChildren` children (default 300) shows the first ones and a
 "Show 300 more" row. Every row on the screen is drawn again after each message, so
 keep the number of open rows in the hundreds, or add `virtual` and draw only the
-rows in view (thousands of open rows); when the nodes of a big tree are kept
+rows in view (thousands of open rows). Measured without `virtual` (100 000 nodes,
+laptop, Chrome): 1 100 open rows take 131 ms to draw and 35 ms to open a group,
+101 100 open rows take 6.2 s and 2.1 s. When the nodes of a big tree are kept
 in your model, draw it with `Html.Lazy.lazy2` on the state and the nodes: a message
 that changes nothing gives back the very same state, so the tree is then not drawn
 again for it.

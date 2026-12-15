@@ -902,6 +902,9 @@ type alias Texts =
     , menuHelp : String
     , monthHelpMove : String
     , eventActions : String -> String
+    , openDay : String -> String
+    , openDayHelp : String
+    , monthOpenDayHelp : String
     }
 
 
@@ -992,4 +995,7 @@ texts locale =
         pick "Space picks up an all-day event: the arrow keys move it by a day or a week, Shift+Left and Shift+Right change its last day, Enter drops it."
             "Mellomrom plukker opp en heldagshendelse: piltastene flytter den en dag eller en uke, Shift+pil venstre og Shift+pil høyre endrer siste dag, Enter slipper den."
     , eventActions = \title -> pick ("Actions for " ++ title) ("Handlinger for " ++ title)
+    , openDay = \day -> pick ("Open " ++ day) ("Åpne " ++ day)
+    , openDayHelp = pick "Shift+Enter on a time slot opens its day." "Shift+Enter på en tidsluke åpner dagen."
+    , monthOpenDayHelp = pick "Shift+Enter on a day opens it." "Shift+Enter på en dag åpner den."
     }

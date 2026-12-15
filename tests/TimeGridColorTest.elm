@@ -31,6 +31,34 @@ suite =
     describe "Klar.TimeGrid.color"
         [ inkTests
         , viewTests
+        , categoryTests
+        ]
+
+
+{-| `TimeGrid.category` counts 1 to 8 as the slots of `Klar.Chart` do: class
+`category-n` is drawn with `--klar-chart-n`, a number outside goes round as a
+slot does (`Chart.Colors`: `modBy 8 (slot - 1)`), so 0 is 8.
+-}
+categoryTests : Test
+categoryTests =
+    let
+        classOf n =
+            eventIn week "t1" [ TimeGrid.category n ]
+    in
+    describe "the categories count as the chart slots"
+        [ test "1 to 8 are their own class" <|
+            \_ ->
+                Expect.all
+                    (List.map (\n -> \_ -> classOf n |> Query.has [ S.class ("klar-time-grid__event--category-" ++ String.fromInt n) ]) (List.range 1 8))
+                    ()
+        , test "0 goes round to 8, as a chart slot does" <|
+            \_ -> classOf 0 |> Query.has [ S.class "klar-time-grid__event--category-8" ]
+        , test "9 goes round to 1" <|
+            \_ -> classOf 9 |> Query.has [ S.class "klar-time-grid__event--category-1" ]
+        , test "16 is 8" <|
+            \_ -> classOf 16 |> Query.has [ S.class "klar-time-grid__event--category-8" ]
+        , test "-1 goes round to 7, as a chart slot does" <|
+            \_ -> classOf -1 |> Query.has [ S.class "klar-time-grid__event--category-7" ]
         ]
 
 

@@ -266,7 +266,7 @@ dependency of the application, as for every `Browser.application`.
 
 The same wiring serves path routes (`/orders/10482`) instead of fragments; the parser, the
 `href`s and the server's index.html fallback for deep links are in
-[recipe 10](https://github.com/davidtoska/elm-klar/blob/main/website/RECIPES.md).
+[recipe 10](../../website/RECIPES.md).
 
 An address you push yourself (`Nav.pushUrl` from tabs that choose a route, a row that
 opens its order, a step) and the Back and Forward buttons keep focus where it is, because
@@ -827,13 +827,15 @@ ignores when that page is gone.
     shape: `[ Html.map OrderFormMsg (OrderForm.view model.form) ]`). A map outside
     the shell is harmless only when its function is the same on every page.
   - Pass it on every render, on every page. The same key on two renders reuses the
-    elements as before, and a page with no key after one with a key, or the other
-    way round, is not protected.
+    elements as before; a page with no key counts as the key `""`, so a switch
+    between it and a page with a key replaces the page's elements too, but two pages
+    without a key are patched in place and are not protected.
   - The content area, the skip link and the focus after a route change are the
-    same with or without it: the element ids and the `main` element do not change.
+    same with or without it: the page element that takes the focus, its id and the
+    `main` element stay the same elements; only the content inside them is replaced.
 
 For an application without `AppShell`,
-[recipe 22](https://github.com/davidtoska/elm-klar/blob/main/website/RECIPES.md)
+[recipe 22](../../website/RECIPES.md)
 does the same with `Html.Keyed`.
 
 ### `contentMaxWidth`

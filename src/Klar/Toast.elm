@@ -464,8 +464,9 @@ step msg ((State state) as current) =
 {-| Adds a toast built from the attributes. The command starts its timer: map it
 into your own message. When the most toasts that can be shown are already on
 screen, the new one waits in the queue. A toast with the same `key` as one on
-screen or in the queue replaces it. `push` takes no `settings`: the language of the
-dismiss button belongs to `view` (`Toast.settings` there); on `push` it has no effect.
+screen or in the queue replaces it. `settings` (the locale) is read on `view`, never
+on `push`: the language of the dismiss button belongs to `view` (`Toast.settings`
+there); on `push` it has no effect, and the text you give a toast is shown as it is.
 
     Toast.push [ Toast.tone Warning, Toast.message "Stock is running low." ] model.toasts
 

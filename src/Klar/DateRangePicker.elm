@@ -165,6 +165,9 @@ import Klar.Calendar.Parse as Parse exposing (Bounds, Problem(..), Reading, Rule
 import Klar.Calendar.Popup as Popup
 import Klar.Calendar.Util as Util
 import Klar.Date as Date exposing (Date)
+import Klar.DateRangePicker.Helpers exposing (boolString, firstAllowed, lastAllowed)
+import Klar.DateRangePicker.Text exposing (Strings, daysText, strings)
+import Klar.DateRangePicker.Types exposing (..)
 import Klar.Field as Field
 import Klar.Field.Config as FieldConfig
 import Klar.Format as Format
@@ -187,62 +190,6 @@ calendar itself. Make it with `init`, keep it in your model, and read it with
 -}
 type State
     = State Inner
-
-
-type alias Inner =
-    { id : String
-    , from : Maybe Date
-    , to : Maybe Date
-    , fromDraft : Maybe String
-    , toDraft : Maybe String
-    , fromProblem : Maybe Problem
-    , toProblem : Maybe Problem
-    , rangeProblem : Maybe Problem
-    , open : Bool
-    , calendar : Calendar.State
-
-    -- The quick choice the arrow keys moved the focus to in the open popup, by
-    -- index: it is the one tab stop of the group.
-    , presetFocus : Maybe Int
-
-    -- Both fields as they were before the user started typing, for `Escape`
-    -- in a field; `Nothing` when there is no typing to undo.
-    , undo : Maybe Snapshot
-    }
-
-
-type alias Snapshot =
-    { from : Maybe Date
-    , to : Maybe Date
-    , fromDraft : Maybe String
-    , toDraft : Maybe String
-    , fromProblem : Maybe Problem
-    , toProblem : Maybe Problem
-    , rangeProblem : Maybe Problem
-    }
-
-
-snapshotOf : Inner -> Snapshot
-snapshotOf s =
-    { from = s.from
-    , to = s.to
-    , fromDraft = s.fromDraft
-    , toDraft = s.toDraft
-    , fromProblem = s.fromProblem
-    , toProblem = s.toProblem
-    , rangeProblem = s.rangeProblem
-    }
-
-
-{-| Forgets the fields before the typing once there is no typed text left.
--}
-settle : Inner -> Inner
-settle s =
-    if s.fromDraft == Nothing && s.toDraft == Nothing then
-        { s | undo = Nothing }
-
-    else
-        s
 
 
 {-| An empty field. The `String` must be unique on the page: the two text
@@ -522,28 +469,6 @@ close (State s) =
 -- UPDATE
 
 
-type Side
-    = FromSide
-    | ToSide
-
-
-{-| What the view knows about the limits when it sends a message: plain data,
-the same idea as the bounds of `Klar.Calendar`.
--}
-type alias Limits =
-    { bounds : Bounds
-    , maxDays : Maybe Int
-    }
-
-
-{-| The texts of the two inputs, read in the view with the rules of the field.
--}
-type alias Readings =
-    { from : Reading
-    , to : Reading
-    }
-
-
 {-| The messages of a period field. Wrap them in one constructor of your own
 `Msg`, give that constructor to `view`, and pass what comes back to `update`.
 
@@ -711,140 +636,6 @@ handle msg (State s) =
             ( State s, Cmd.none )
 
 
-draftOf : Side -> Inner -> Maybe String
-draftOf side s =
-    case side of
-        FromSide ->
-            s.fromDraft
-
-        ToSide ->
-            s.toDraft
-
-
-problemOf : Side -> Inner -> Maybe Problem
-problemOf side s =
-    case side of
-        FromSide ->
-            s.fromProblem
-
-        ToSide ->
-            s.toProblem
-
-
-dateOf : Side -> Inner -> Maybe Date
-dateOf side s =
-    case side of
-        FromSide ->
-            s.from
-
-        ToSide ->
-            s.to
-
-
-readingOf : Side -> Readings -> Reading
-readingOf side readings =
-    case side of
-        FromSide ->
-            readings.from
-
-        ToSide ->
-            readings.to
-
-
-setDraft : Side -> String -> Inner -> Inner
-setDraft side typed s =
-    case side of
-        FromSide ->
-            { s | fromDraft = Just typed, fromProblem = Nothing, rangeProblem = Nothing }
-
-        ToSide ->
-            { s | toDraft = Just typed, toProblem = Nothing, rangeProblem = Nothing }
-
-
-{-| A date that the limits no longer allow: its text stays in its input, with
-the problem, and the side has no accepted date.
--}
-setProblem : Side -> String -> Problem -> Inner -> Inner
-setProblem side shown found s =
-    case side of
-        FromSide ->
-            { s | from = Nothing, fromDraft = Just shown, fromProblem = Just found }
-
-        ToSide ->
-            { s | to = Nothing, toDraft = Just shown, toProblem = Just found }
-
-
-{-| Keeps what the reading of a field's text says, leaving the text as typed. A
-reading of another text (the field changed after the view made it) is ignored.
--}
-accept : Side -> Maybe Int -> Reading -> Inner -> Inner
-accept side maxDays reading s =
-    case Parse.apply (draftOf side s) reading of
-        Nothing ->
-            s
-
-        Just result ->
-            checkPeriod maxDays
-                (case ( side, result ) of
-                    ( FromSide, Ok maybeDate ) ->
-                        { s | from = maybeDate, fromProblem = Nothing }
-
-                    ( FromSide, Err found ) ->
-                        { s | from = Nothing, fromProblem = Just found }
-
-                    ( ToSide, Ok maybeDate ) ->
-                        { s | to = maybeDate, toProblem = Nothing }
-
-                    ( ToSide, Err found ) ->
-                        { s | to = Nothing, toProblem = Just found }
-                )
-
-
-{-| Like `accept`, and replaces the text with the formatted date.
--}
-commit : Side -> Maybe Int -> Reading -> Inner -> Inner
-commit side maxDays reading s =
-    let
-        accepted =
-            accept side maxDays reading s
-    in
-    if problemOf side accepted == Nothing && Parse.apply (draftOf side s) reading /= Nothing then
-        case side of
-            FromSide ->
-                { accepted | fromDraft = Nothing }
-
-            ToSide ->
-                { accepted | toDraft = Nothing }
-
-    else
-        accepted
-
-
-{-| Compares the two accepted dates.
--}
-checkPeriod : Maybe Int -> Inner -> Inner
-checkPeriod maxDays s =
-    case ( s.from, s.to ) of
-        ( Just start, Just finish ) ->
-            if Util.after start finish then
-                { s | rangeProblem = Just RangeOrder }
-
-            else
-                case maxDays of
-                    Just limit ->
-                        if Date.diffDays start finish + 1 > limit then
-                            { s | rangeProblem = Just (RangeTooLong limit) }
-
-                        else
-                            { s | rangeProblem = Nothing }
-
-                    Nothing ->
-                        { s | rangeProblem = Nothing }
-
-        _ ->
-            { s | rangeProblem = Nothing }
-
-
 openPopup : Limits -> Readings -> Inner -> ( State, Cmd Msg )
 openPopup limits readings s =
     let
@@ -904,33 +695,6 @@ apply start finish s =
         }
     , Internal.focus (fromId s.id) Noop
     )
-
-
-sideSuffix : Side -> String
-sideSuffix side =
-    case side of
-        FromSide ->
-            "-from"
-
-        ToSide ->
-            "-to"
-
-
-fromId : String -> String
-fromId id =
-    id ++ "-from"
-
-
-toId : String -> String
-toId id =
-    id ++ "-to"
-
-
-{-| The DOM id of a quick choice, by its index.
--}
-presetId : String -> Int -> String
-presetId id index =
-    id ++ "-popup-preset-" ++ String.fromInt index
 
 
 
@@ -1415,81 +1179,8 @@ resolvePreset config (Preset option) =
                             Ok ( start, finish )
 
 
-{-| The first day from `day` up to `last` that is not disabled. It stops on
-`last` itself, so it ends even where a step of one day would not move the date.
--}
-firstAllowed : (Date -> Bool) -> Date -> Date -> Maybe Date
-firstAllowed isDisabled day last =
-    if Util.after day last then
-        Nothing
-
-    else if isDisabled day then
-        if day == last then
-            Nothing
-
-        else
-            firstAllowed isDisabled (Date.addDays 1 day) last
-
-    else
-        Just day
-
-
-{-| The last day from `day` down to `first` that is not disabled. `first` itself
-is returned when every later day is disabled, so it must be a day that is
-allowed.
--}
-lastAllowed : (Date -> Bool) -> Date -> Date -> Date
-lastAllowed isDisabled first day =
-    if Util.after day first && isDisabled day then
-        lastAllowed isDisabled first (Date.addDays -1 day)
-
-    else
-        day
-
-
 
 -- VIEW
-
-
-type alias Strings =
-    { placeholder : String
-    , fromDate : String
-    , toDate : String
-    , openCalendar : String
-    , dialog : String
-    , presets : String
-    , pickStart : String
-    , pickEnd : String
-    , clear : String
-    }
-
-
-strings : Locale -> Strings
-strings lang =
-    Locale.pick lang
-        { nb =
-            { placeholder = "dd.mm.åååå"
-            , fromDate = "fra dato"
-            , toDate = "til dato"
-            , openCalendar = "Åpne kalender"
-            , dialog = "Velg periode"
-            , presets = "Hurtigvalg"
-            , pickStart = "Velg startdato"
-            , pickEnd = "Velg sluttdato"
-            , clear = "Tøm feltet"
-            }
-        , en =
-            { placeholder = "yyyy-mm-dd"
-            , fromDate = "from date"
-            , toDate = "to date"
-            , openCalendar = "Open calendar"
-            , dialog = "Choose period"
-            , presets = "Quick choices"
-            , pickStart = "Choose the start date"
-            , pickEnd = "Choose the end date"
-            , clear = "Clear field"
-            }
-        }
 
 
 {-| The field: two text inputs (from and to) with a calendar button, and the
@@ -1893,19 +1584,3 @@ viewPopup toMsg config words s =
                 ]
             ]
         ]
-
-
-daysText : Locale -> Int -> String
-daysText lang n =
-    String.fromInt n
-        ++ " "
-        ++ Format.plural lang n (Locale.pick lang { nb = { one = "dag", other = "dager" }, en = { one = "day", other = "days" } })
-
-
-boolString : Bool -> String
-boolString given =
-    if given then
-        "true"
-
-    else
-        "false"

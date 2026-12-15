@@ -9,9 +9,11 @@ import Browser
 import Expect
 import Html exposing (Html)
 import Html.Attributes as Attr
+import Html.Keyed as Keyed
 import Json.Encode as Encode
 import Klar.AppShell as AppShell
 import Klar.AppShell.Address as Address exposing (Effect(..), Follow(..), Landing(..))
+import Klar.AppShell.Page as Page
 import Klar.Ids as Ids
 import Klar.Locale as Locale
 import Klar.Settings as Settings
@@ -218,6 +220,23 @@ suite =
                                         >> Query.children []
                                         >> Query.count (Expect.equal 2)
                                     ]
+                   , test "the page element is a keyed node with or without a key, so a switch between the two keeps it" <|
+                        \_ ->
+                            let
+                                children =
+                                    [ Html.div [ Attr.id "order-form" ] [], Html.div [ Attr.id "order-totals" ] [] ]
+
+                                keyed name =
+                                    Keyed.node "div"
+                                        [ Attr.class "page" ]
+                                        (List.indexedMap (\index child -> ( name ++ ":" ++ String.fromInt index, child )) children)
+                            in
+                            Expect.all
+                                [ \_ -> Page.view Nothing [ Attr.class "page" ] children |> Expect.equal (keyed "")
+                                , \_ -> Page.view (Just "orders") [ Attr.class "page" ] children |> Expect.equal (keyed "orders")
+                                , \_ -> Page.view (Just "orders") [ Attr.class "page" ] children |> Expect.notEqual (Page.view Nothing [ Attr.class "page" ] children)
+                                ]
+                                ()
                    , test "the skip link still leads to the content area with a key" <|
                         \_ ->
                             pageShell [ AppShell.pageKey "orders" ]

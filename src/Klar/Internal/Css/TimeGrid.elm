@@ -213,6 +213,26 @@ css =
 /* a day over its resources: name and number on one line */
 .klar-time-grid__day--span { flex-direction: row; align-items: baseline; gap: var(--klar-space-1); border-inline-start-color: var(--klar-border); }
 .klar-time-grid__day--span .klar-time-grid__day-number { font-size: var(--klar-text-md); }
+/* TimeGrid.onOpenDay: the day name and number as a button, laid out as the header lays them */
+.klar-time-grid__day-open {
+  display: inherit;
+  flex-direction: inherit;
+  align-items: inherit;
+  justify-content: inherit;
+  gap: inherit;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  margin: 0;
+  padding: 0 var(--klar-space-1);
+  border: 0;
+  border-radius: var(--klar-radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.klar-time-grid__day-open:hover { background: var(--klar-surface-hover); }
+.klar-time-grid__day-open:focus-visible { outline: 2px solid var(--klar-focus-color); outline-offset: -2px; }
 .klar-time-grid__resource { max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--klar-text-secondary); font-size: var(--klar-text-xs); }
 .klar-time-grid__row { block-size: var(--klar-time-grid-slot-h); }
 .klar-time-grid__row--all-day {
@@ -330,14 +350,14 @@ css =
 .klar-time-grid__event--success { border-color: var(--klar-success-border); border-inline-start-color: var(--klar-success); background: var(--klar-success-subtle); }
 .klar-time-grid__event--warning { border-color: var(--klar-warning-border); border-inline-start-color: var(--klar-warning); background: var(--klar-warning-subtle); }
 .klar-time-grid__event--danger { border-color: var(--klar-danger-border); border-inline-start-color: var(--klar-danger); background: var(--klar-danger-subtle); }
-.klar-time-grid__event--category-0 { border-color: color-mix(in srgb, var(--klar-chart-1) 40%, var(--klar-surface)); border-inline-start-color: var(--klar-chart-1); background: color-mix(in srgb, var(--klar-chart-1) 14%, var(--klar-surface)); }
-.klar-time-grid__event--category-1 { border-color: color-mix(in srgb, var(--klar-chart-2) 40%, var(--klar-surface)); border-inline-start-color: var(--klar-chart-2); background: color-mix(in srgb, var(--klar-chart-2) 14%, var(--klar-surface)); }
-.klar-time-grid__event--category-2 { border-color: color-mix(in srgb, var(--klar-chart-3) 40%, var(--klar-surface)); border-inline-start-color: var(--klar-chart-3); background: color-mix(in srgb, var(--klar-chart-3) 14%, var(--klar-surface)); }
-.klar-time-grid__event--category-3 { border-color: color-mix(in srgb, var(--klar-chart-4) 40%, var(--klar-surface)); border-inline-start-color: var(--klar-chart-4); background: color-mix(in srgb, var(--klar-chart-4) 14%, var(--klar-surface)); }
-.klar-time-grid__event--category-4 { border-color: color-mix(in srgb, var(--klar-chart-5) 40%, var(--klar-surface)); border-inline-start-color: var(--klar-chart-5); background: color-mix(in srgb, var(--klar-chart-5) 14%, var(--klar-surface)); }
-.klar-time-grid__event--category-5 { border-color: color-mix(in srgb, var(--klar-chart-6) 40%, var(--klar-surface)); border-inline-start-color: var(--klar-chart-6); background: color-mix(in srgb, var(--klar-chart-6) 14%, var(--klar-surface)); }
-.klar-time-grid__event--category-6 { border-color: color-mix(in srgb, var(--klar-chart-7) 40%, var(--klar-surface)); border-inline-start-color: var(--klar-chart-7); background: color-mix(in srgb, var(--klar-chart-7) 14%, var(--klar-surface)); }
-.klar-time-grid__event--category-7 { border-color: color-mix(in srgb, var(--klar-chart-8) 40%, var(--klar-surface)); border-inline-start-color: var(--klar-chart-8); background: color-mix(in srgb, var(--klar-chart-8) 14%, var(--klar-surface)); }
+.klar-time-grid__event--category-1 { border-color: color-mix(in srgb, var(--klar-chart-1) 40%, var(--klar-surface)); border-inline-start-color: var(--klar-chart-1); background: color-mix(in srgb, var(--klar-chart-1) 14%, var(--klar-surface)); }
+.klar-time-grid__event--category-2 { border-color: color-mix(in srgb, var(--klar-chart-2) 40%, var(--klar-surface)); border-inline-start-color: var(--klar-chart-2); background: color-mix(in srgb, var(--klar-chart-2) 14%, var(--klar-surface)); }
+.klar-time-grid__event--category-3 { border-color: color-mix(in srgb, var(--klar-chart-3) 40%, var(--klar-surface)); border-inline-start-color: var(--klar-chart-3); background: color-mix(in srgb, var(--klar-chart-3) 14%, var(--klar-surface)); }
+.klar-time-grid__event--category-4 { border-color: color-mix(in srgb, var(--klar-chart-4) 40%, var(--klar-surface)); border-inline-start-color: var(--klar-chart-4); background: color-mix(in srgb, var(--klar-chart-4) 14%, var(--klar-surface)); }
+.klar-time-grid__event--category-5 { border-color: color-mix(in srgb, var(--klar-chart-5) 40%, var(--klar-surface)); border-inline-start-color: var(--klar-chart-5); background: color-mix(in srgb, var(--klar-chart-5) 14%, var(--klar-surface)); }
+.klar-time-grid__event--category-6 { border-color: color-mix(in srgb, var(--klar-chart-6) 40%, var(--klar-surface)); border-inline-start-color: var(--klar-chart-6); background: color-mix(in srgb, var(--klar-chart-6) 14%, var(--klar-surface)); }
+.klar-time-grid__event--category-7 { border-color: color-mix(in srgb, var(--klar-chart-7) 40%, var(--klar-surface)); border-inline-start-color: var(--klar-chart-7); background: color-mix(in srgb, var(--klar-chart-7) 14%, var(--klar-surface)); }
+.klar-time-grid__event--category-8 { border-color: color-mix(in srgb, var(--klar-chart-8) 40%, var(--klar-surface)); border-inline-start-color: var(--klar-chart-8); background: color-mix(in srgb, var(--klar-chart-8) 14%, var(--klar-surface)); }
 /* TimeGrid.color: the application's color as the fill, the same in every theme, with
    the ink (black or white) chosen for contrast in Klar.TimeGrid.Ink; both are set on
    the element. The edge leans towards the ink. */
@@ -406,10 +426,10 @@ css =
 .klar-time-grid__background--neutral { --klar-time-grid-background-color: var(--klar-border-strong); }
 .klar-time-grid__background--primary, .klar-time-grid__background--info, .klar-time-grid__background--success,
 .klar-time-grid__background--warning, .klar-time-grid__background--danger,
-.klar-time-grid__background--category-0, .klar-time-grid__background--category-1,
-.klar-time-grid__background--category-2, .klar-time-grid__background--category-3,
-.klar-time-grid__background--category-4, .klar-time-grid__background--category-5,
-.klar-time-grid__background--category-6, .klar-time-grid__background--category-7 {
+.klar-time-grid__background--category-1, .klar-time-grid__background--category-2,
+.klar-time-grid__background--category-3, .klar-time-grid__background--category-4,
+.klar-time-grid__background--category-5, .klar-time-grid__background--category-6,
+.klar-time-grid__background--category-7, .klar-time-grid__background--category-8 {
   --klar-time-grid-background-edge: var(--klar-time-grid-background-color);
 }
 .klar-time-grid__background--primary { --klar-time-grid-background-color: var(--klar-primary); }
@@ -417,14 +437,14 @@ css =
 .klar-time-grid__background--success { --klar-time-grid-background-color: var(--klar-success); }
 .klar-time-grid__background--warning { --klar-time-grid-background-color: var(--klar-warning); }
 .klar-time-grid__background--danger { --klar-time-grid-background-color: var(--klar-danger); }
-.klar-time-grid__background--category-0 { --klar-time-grid-background-color: var(--klar-chart-1); }
-.klar-time-grid__background--category-1 { --klar-time-grid-background-color: var(--klar-chart-2); }
-.klar-time-grid__background--category-2 { --klar-time-grid-background-color: var(--klar-chart-3); }
-.klar-time-grid__background--category-3 { --klar-time-grid-background-color: var(--klar-chart-4); }
-.klar-time-grid__background--category-4 { --klar-time-grid-background-color: var(--klar-chart-5); }
-.klar-time-grid__background--category-5 { --klar-time-grid-background-color: var(--klar-chart-6); }
-.klar-time-grid__background--category-6 { --klar-time-grid-background-color: var(--klar-chart-7); }
-.klar-time-grid__background--category-7 { --klar-time-grid-background-color: var(--klar-chart-8); }
+.klar-time-grid__background--category-1 { --klar-time-grid-background-color: var(--klar-chart-1); }
+.klar-time-grid__background--category-2 { --klar-time-grid-background-color: var(--klar-chart-2); }
+.klar-time-grid__background--category-3 { --klar-time-grid-background-color: var(--klar-chart-3); }
+.klar-time-grid__background--category-4 { --klar-time-grid-background-color: var(--klar-chart-4); }
+.klar-time-grid__background--category-5 { --klar-time-grid-background-color: var(--klar-chart-5); }
+.klar-time-grid__background--category-6 { --klar-time-grid-background-color: var(--klar-chart-6); }
+.klar-time-grid__background--category-7 { --klar-time-grid-background-color: var(--klar-chart-7); }
+.klar-time-grid__background--category-8 { --klar-time-grid-background-color: var(--klar-chart-8); }
 /* TimeGrid.color: the color itself is set on the element */
 .klar-time-grid__background--color { --klar-time-grid-background-edge: var(--klar-time-grid-background-color); }
 .klar-time-grid__event--locked { touch-action: auto; }
@@ -595,6 +615,16 @@ css =
   font-variant-numeric: tabular-nums;
   line-height: 1;
 }
+/* TimeGrid.onOpenDay: the day number as a button (today keeps its fill: the rule below is stronger) */
+.klar-time-grid__month-number--open { position: relative; margin: 0; border: 0; background: transparent; color: inherit; font-family: inherit; cursor: pointer; }
+/* a target of at least 24px (WCAG 2.5.8) around the smaller circle, without moving it */
+.klar-time-grid__month-number--open::before {
+  content: "";
+  position: absolute;
+  inset: min(0px, calc((var(--klar-time-grid-month-number-h) - var(--klar-space-2) - var(--klar-space-6)) / 2));
+}
+.klar-time-grid__month-number--open:hover { text-decoration: underline; }
+.klar-time-grid__month-number--open:focus-visible { outline: 2px solid var(--klar-focus-color); outline-offset: 1px; }
 .klar-time-grid__month-day--today .klar-time-grid__month-number { background: var(--klar-primary); color: var(--klar-on-primary); }
 .klar-time-grid__month-events {
   position: relative;
@@ -671,6 +701,9 @@ css =
 
 @media (forced-colors: active) {
   .klar-time-grid__month-day:focus-visible, .klar-time-grid__month-more-button:focus-visible { outline: 2px solid Highlight; }
+  .klar-time-grid__day-open:focus-visible, .klar-time-grid__month-number--open:focus-visible { outline: 2px solid Highlight; }
+  /* the hover tint is gone in forced colors: underline instead */
+  .klar-time-grid__day-open:hover { text-decoration: underline; }
   .klar-time-grid__month-day--today .klar-time-grid__month-number { forced-color-adjust: none; background: Highlight; color: HighlightText; }
 }
 

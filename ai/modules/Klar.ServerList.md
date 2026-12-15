@@ -116,7 +116,7 @@ columns, the fields and where the saved views are stored. The library never know
 the request is sent. A full wiring (a Select or Checkbox outside the table feeding the list
 through `setRule` and `Rule.setConditionOn`, the address, sign-in
 and 401, saved views, and when plain `Table.server` is enough) is
-[recipe 11](https://github.com/davidtoska/elm-klar/blob/main/website/RECIPES.md).
+[recipe 11](../../website/RECIPES.md).
 
     module Main exposing (main)
 

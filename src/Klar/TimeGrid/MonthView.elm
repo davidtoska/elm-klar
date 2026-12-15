@@ -217,6 +217,13 @@ view toMsg config (State model) =
                         else
                             ""
                        )
+                    ++ (case config.onOpenDay of
+                            Just _ ->
+                                " " ++ frame.t.monthOpenDayHelp
+
+                            Nothing ->
+                                ""
+                       )
                     ++ View.menuHelp config frame.t
                 )
             ]
@@ -652,7 +659,7 @@ eventClasses frame p bar piece =
             ""
     , case p.extra.category of
         Just n ->
-            "klar-time-grid__event--category-" ++ String.fromInt (clamp 0 7 n)
+            "klar-time-grid__event--category-" ++ String.fromInt (clamp 1 8 n)
 
         Nothing ->
             ""
@@ -941,14 +948,41 @@ viewDay frame date =
         , Internal.attrIf isToday (Attr.attribute "aria-current" "date")
         , Events.onFocus (frame.toMsg (MonthMsg (DayFocus date)))
         , Internal.attrIf stop (View.onVisualKeys (dayKeys frame date count))
+        , Internal.attrIf (stop && frame.config.onOpenDay /= Nothing) (Attr.attribute "aria-keyshortcuts" "Shift+Enter")
         ]
-        [ Html.span [ Internal.cls [ "klar-time-grid__month-number" ], Attr.attribute "aria-hidden" "true" ] [ Html.text number ] ]
+        [ View.openDayButton frame.config
+            frame.t
+            { date = date
+            , visible = number
+            , classes = [ "klar-time-grid__month-number", "klar-time-grid__month-number--open" ]
+            , attributes =
+                -- a click focuses the button: its day takes the Tab stop of the days (so
+                -- the arrows go on from it), and its Enter and Space stay its own (they
+                -- press it) instead of reaching the day's keys, which list the events
+                [ Events.onFocus (frame.toMsg (MonthMsg (DayFocus date)))
+                , Event.stopPropagationOn "keydown"
+                    (Internal.keyEvent
+                        |> Decode.andThen
+                            (\key ->
+                                case Internal.binding key [ ( "Enter", () ), ( " ", () ) ] of
+                                    Just () ->
+                                        Decode.succeed ( frame.toMsg NoOp, True )
+
+                                    Nothing ->
+                                        Decode.fail "the day's keys"
+                            )
+                    )
+                ]
+            , content = [ Html.text number ]
+            }
+            |> Maybe.withDefault (Html.span [ Internal.cls [ "klar-time-grid__month-number" ], Attr.attribute "aria-hidden" "true" ] [ Html.text number ])
+        ]
 
 
 {-| The keys of the day that holds the Tab stop, as the date grid of `Klar.Calendar`:
 arrows by a day and a week, Home and End to the start and end of the week, Page Up
 and Page Down by a month and with Shift by a year, `t` to today; Enter or Space lists
-the day's events. A month step goes from the shown month (also from a muted day of
+the day's events, and Shift+Enter opens the day (`onOpenDay`). A month step goes from the shown month (also from a muted day of
 the month before or after) and keeps the day number, held to the month's end.
 -}
 dayKeys : Frame id msg -> Date -> Int -> List ( String, msg )
@@ -999,3 +1033,4 @@ dayKeys frame date count =
     ]
         ++ today
         ++ openList
+        ++ View.openDayKeys frame.config date

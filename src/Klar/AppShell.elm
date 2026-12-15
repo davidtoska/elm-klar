@@ -368,9 +368,12 @@ import Browser.Navigation as Nav
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Html.Events as Events
-import Html.Keyed as Keyed
 import Json.Decode as Decode exposing (Decoder)
 import Klar.AppShell.Address as Address
+import Klar.AppShell.Helpers exposing (contentId, firstJust, initials, isJust, menuButtonId, searchId, sidebarId, spaceStep)
+import Klar.AppShell.Page as Page
+import Klar.AppShell.Text exposing (Texts, texts)
+import Klar.AppShell.Types exposing (Config, Inner, StateParts, applyState, defaults)
 import Klar.Button as Button
 import Klar.Icon as Icon
 import Klar.Ids as Ids exposing (Ids)
@@ -379,12 +382,11 @@ import Klar.Internal.Escape as Escape
 import Klar.Internal.Event as Event
 import Klar.Kbd as Kbd
 import Klar.Kbd.Aria as Aria
-import Klar.Locale as Locale exposing (Locale)
+import Klar.Locale as Locale
 import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Shortcut as Shortcut
 import Klar.SideNav as SideNav
-import Klar.Theme exposing (Density(..))
 import Task
 import Url exposing (Url)
 
@@ -402,118 +404,10 @@ type Attribute msg
     = Attribute (Config msg -> Config msg)
 
 
-{-| What `state` sets. It is kept apart and put on top of the other attributes after
-they are folded, so that an `id` or a `drawerOpen` later in the list cannot pull the
-frame away from the `State`.
--}
-type alias StateParts msg =
-    { id : String
-    , collapsed : Bool
-    , drawerOpen : Bool
-    , onToggleSidebar : msg
-    , onToggleDrawer : msg
-    , onCloseDrawer : msg
-    , onSkip : msg
-    , onSidebarLinkKey : String -> msg
-    , tipsHidden : Bool
-    , onTipsHidden : Bool -> msg
-    }
-
-
-type alias Config msg =
-    { fromState : Maybe (StateParts msg)
-    , onSidebarLinkKey : Maybe (String -> msg)
-    , pageTitle : String
-    , id : String
-    , brand : Maybe (Html msg)
-    , sidebar : Maybe (Html msg)
-    , collapsed : Bool
-    , drawerOpen : Bool
-    , onToggleSidebar : Maybe msg
-    , onToggleDrawer : Maybe msg
-    , onCloseDrawer : Maybe msg
-    , onSearch : Maybe msg
-    , searchPlaceholder : Maybe String
-    , searchShortcut : Shortcut.Keys
-    , actions : List (Html msg)
-    , userName : Maybe String
-    , userRole : Maybe String
-    , userAvatar : Maybe (Html msg)
-    , userMenu : Maybe (Html msg)
-    , banner : Maybe (Html msg)
-    , contentMaxWidth : Maybe Int
-    , contentPadding : Int
-    , pageKey : Maybe String
-    , overlays : List (Overlay msg)
-    , height : Maybe Int
-    , width : Maybe Int
-    , onSkip : Maybe msg
-    , onStrayDrop : Maybe msg
-    , shortcuts : Maybe (Html.Attribute msg)
-    , locale : Locale
-    , shared : Settings
-    , density : Density
-    }
-
-
 configure : List (Attribute msg) -> Config msg
 configure attributes =
-    let
-        folded =
-            List.foldl (\(Attribute change) config -> change config) defaults attributes
-    in
-    case folded.fromState of
-        Just parts ->
-            { folded
-                | id = parts.id
-                , collapsed = parts.collapsed
-                , drawerOpen = parts.drawerOpen
-                , onToggleSidebar = Just parts.onToggleSidebar
-                , onToggleDrawer = Just parts.onToggleDrawer
-                , onCloseDrawer = Just parts.onCloseDrawer
-                , onSkip = Just parts.onSkip
-                , onSidebarLinkKey = Just parts.onSidebarLinkKey
-            }
-
-        Nothing ->
-            folded
-
-
-defaults : Config msg
-defaults =
-    { fromState = Nothing
-    , onSidebarLinkKey = Nothing
-    , pageTitle = ""
-    , id = "klar-app-shell"
-    , brand = Nothing
-    , sidebar = Nothing
-    , collapsed = False
-    , drawerOpen = False
-    , onToggleSidebar = Nothing
-    , onToggleDrawer = Nothing
-    , onCloseDrawer = Nothing
-    , onSearch = Nothing
-    , searchPlaceholder = Nothing
-    , searchShortcut = Shortcut.mod (Shortcut.char 'k')
-    , actions = []
-    , userName = Nothing
-    , userRole = Nothing
-    , userAvatar = Nothing
-    , userMenu = Nothing
-    , banner = Nothing
-    , contentMaxWidth = Nothing
-    , contentPadding = 6
-    , pageKey = Nothing
-    , overlays = []
-    , height = Nothing
-    , width = Nothing
-    , onSkip = Nothing
-    , onStrayDrop = Nothing
-    , shortcuts = Nothing
-    , locale = Locale.default
-    , shared = Settings.default
-    , density = Normal
-    }
+    List.foldl (\(Attribute change) config -> change config) defaults attributes
+        |> applyState
 
 
 {-| A DOM id for the shell, unique on the page, for a shell without a `State` (with
@@ -737,10 +631,12 @@ ignores when that page is gone.
     shape: `[ Html.map OrderFormMsg (OrderForm.view model.form) ]`). A map outside
     the shell is harmless only when its function is the same on every page.
   - Pass it on every render, on every page. The same key on two renders reuses the
-    elements as before, and a page with no key after one with a key, or the other
-    way round, is not protected.
+    elements as before; a page with no key counts as the key `""`, so a switch
+    between it and a page with a key replaces the page's elements too, but two pages
+    without a key are patched in place and are not protected.
   - The content area, the skip link and the focus after a route change are the
-    same with or without it: the element ids and the `main` element do not change.
+    same with or without it: the page element that takes the focus, its id and the
+    `main` element stay the same elements; only the content inside them is replaced.
 
 For an application without `AppShell`,
 [recipe 22](https://github.com/davidtoska/elm-klar/blob/main/website/RECIPES.md)
@@ -880,26 +776,6 @@ settings value =
 -- COMMANDS
 
 
-contentId : String -> String
-contentId shellId =
-    shellId ++ "-content"
-
-
-sidebarId : String -> String
-sidebarId shellId =
-    shellId ++ "-sidebar"
-
-
-searchId : String -> String
-searchId shellId =
-    shellId ++ "-search"
-
-
-menuButtonId : String -> String
-menuButtonId shellId =
-    shellId ++ "-menu"
-
-
 {-| Only for a shell without `AppShell.state`, whose `update` does it (or
 `closeDrawer`). Moves keyboard focus to the menu button in the top bar (the one that
 opens the sidebar drawer on narrow shells). Use it when the drawer closes, so that a
@@ -958,27 +834,6 @@ Keep one in your model, make it with `init`, and give it to `state` and `sideNav
 -}
 type State page
     = State (Inner page)
-
-
-type alias Inner page =
-    { id : String
-    , key : Nav.Key
-    , url : Url
-    , sideNav : SideNav.State page
-    , current : Maybe page
-    , collapsed : Bool
-    , drawerOpen : Bool
-
-    -- The link of the side menu that Enter was pressed on, before its click: when
-    -- that link is followed, focus stays on it instead of going to the content.
-    , enterOn : Maybe Url
-
-    -- Where focus goes when the next new page arrives (see Address.Landing).
-    , landing : Address.Landing
-
-    -- Escape hid the tooltips (WCAG 1.4.13): until the pointer moves or focus moves.
-    , tipsHidden : Bool
-    }
 
 
 {-| A shell with the sidebar open, the drawer closed and no page current. The `id` is
@@ -1409,44 +1264,6 @@ goToContent (State inner) =
 -- VIEW
 
 
-type alias Texts =
-    { skip : String
-    , search : String
-    , searchLabel : String
-    , collapse : String
-    , expand : String
-    , menu : String
-    , sidebar : String
-    , content : String
-    }
-
-
-texts : Locale -> Texts
-texts locale_ =
-    Locale.pick locale_
-        { nb =
-            { skip = "Hopp til hovedinnhold"
-            , search = "Søk ..."
-            , searchLabel = "Søk"
-            , collapse = "Skjul sidemenyen"
-            , expand = "Vis sidemenyen"
-            , menu = "Meny"
-            , sidebar = "Sidepanel"
-            , content = "Innhold"
-            }
-        , en =
-            { skip = "Skip to main content"
-            , search = "Search ..."
-            , searchLabel = "Search"
-            , collapse = "Hide the sidebar"
-            , expand = "Show the sidebar"
-            , menu = "Menu"
-            , sidebar = "Sidebar"
-            , content = "Content"
-            }
-        }
-
-
 {-| A product name with an optional logo, as a link to the start page; pass the
 result to `brand`. `href` is where the link goes (`#/` for the start page of a
 single page application). With a `logo`, shells narrower than 430px hide the name
@@ -1846,29 +1663,6 @@ viewUser config =
                 ]
 
 
-{-| "Ada Lovelace" -> "AL", "Ada" -> "A"
--}
-initials : String -> String
-initials name =
-    let
-        words =
-            String.words (String.trim name)
-
-        first word =
-            String.left 1 word |> String.toUpper
-    in
-    case ( List.head words, List.head (List.reverse words) ) of
-        ( Just a, Just b ) ->
-            if a == b then
-                first a
-
-            else
-                first a ++ first b
-
-        _ ->
-            "?"
-
-
 viewSidebar : Config msg -> Html msg
 viewSidebar config =
     case config.sidebar of
@@ -1932,7 +1726,7 @@ viewContent config content =
               )
             ]
         ]
-        [ viewPage config.pageKey
+        [ Page.view config.pageKey
             ([ Internal.cls [ "klar-app-shell__page" ]
              , Internal.attrIf (not framed) (Attr.id Internal.pageStartId)
              , Attr.tabindex -1
@@ -1947,59 +1741,3 @@ viewContent config content =
             )
             content
         ]
-
-
-{-| The page element itself stays the same element (its id and tabindex are what
-focus and the stylesheet's `> child` rules use); with a `pageKey` only its children
-are keyed, `key:index`, so a new key matches none of the old children and
-elm/virtual-dom removes the old ones and inserts the new ones without diffing them,
-which would rewrite the shared `Html.map` tagger under the old page's elements. The
-last `:` splits a key from its index, so two different keys never make the same one.
--}
-viewPage : Maybe String -> List (Html.Attribute msg) -> List (Html msg) -> Html msg
-viewPage key attributes content =
-    case key of
-        Just name ->
-            Keyed.node "div"
-                attributes
-                (List.indexedMap (\index child -> ( name ++ ":" ++ String.fromInt index, child )) content)
-
-        Nothing ->
-            Html.div attributes content
-
-
-{-| The nearest step of the 4px spacing scale (1 to 6, 8, 10, 12).
--}
-spaceStep : Int -> Int
-spaceStep n =
-    if n == 7 then
-        6
-
-    else if n == 9 then
-        8
-
-    else if n == 11 then
-        10
-
-    else
-        clamp 1 12 n
-
-
-firstJust : Maybe a -> Maybe a -> Maybe a
-firstJust first second =
-    case first of
-        Just _ ->
-            first
-
-        Nothing ->
-            second
-
-
-isJust : Maybe a -> Bool
-isJust maybe =
-    case maybe of
-        Just _ ->
-            True
-
-        Nothing ->
-            False

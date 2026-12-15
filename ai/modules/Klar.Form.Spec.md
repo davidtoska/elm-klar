@@ -77,6 +77,7 @@ maxDate : Date.Date -> Spec (Maybe Date.Date) o -> Spec (Maybe Date.Date) o
 minMoney : Money.Money -> Spec (Maybe Money.Money) o -> Spec (Maybe Money.Money) o
 maxMoney : Money.Money -> Spec (Maybe Money.Money) o -> Spec (Maybe Money.Money) o
 hint : String -> Spec c o -> Spec c o
+initial : c -> Spec c o -> Spec c o
 serverKey : String -> Spec c o -> Spec c o
 withMessage : (Locale.Locale -> String) -> Spec c o -> Spec c o
 
@@ -784,6 +785,10 @@ the rows with `rowFields`, the buttons with `addRow` and `removeRow`.
 
     Spec.rows { label = "Contacts", item = "Contact" } contact |> Spec.atLeast 1
 
+The row's fields and values are their own record aliases (`ContactFields`, `Contact`), and the
+parent's records name them: its `Fields` has `contacts : Form.Field (Form.Rows ContactFields)`
+and its values have `contacts : List Contact`.
+
 **Keys of the rows.** Every row gets a number when it is added, and the number
 stays with the row for as long as it lives: `supplier-contacts-3-email` is the
 same row's field after rows 1 and 2 are removed, and a number is never used
@@ -793,8 +798,11 @@ removed row's problems go with it, and lets an application keep a handle.
 
 **A select that searches the server in a row** (`Select.serverSearch`) has its
 own search text in every row, but its options are what the view is given: keep
-them per row by `Form.domId` of the row's field, or one row's hits show in
-every row (see `Form.query`).
+the hits by the search text and draw each row with the hits for its own
+`Form.query`, or one row's hits show in every row (see `Form.query`).
+
+**A value every new row starts with** (a quantity of 1, a minimum mark) is
+declared on the row's field with `initial`.
 
 ## Rules
 
@@ -964,6 +972,32 @@ hint : String -> Spec c o -> Spec c o
 ```
 
 A short help text under the field. A later `withMessage` keeps it.
+
+### `initial`
+
+```elm
+initial : c -> Spec c o -> Spec c o
+```
+
+The value the field starts with, of the handle's type (`Just 3` for a
+number or a choice, `True` for a toggle). Default: the kind's empty value. It is
+the value in `Form.init` and in every new row of a group: the row `Form.addRow`
+adds, the rows `atLeast` starts with and the rows `Form.fillRows` makes before
+your `fill` sets them (so `fill` sets every field the record has, also an empty
+one). It is part of the baseline, so a new form is not dirty. A field hidden by
+`shownWhen` is still read as empty. A later `withMessage` keeps it.
+
+A constant default is `initial`. A default known only at run time (today's
+date, the user's warehouse) is `Form.set` after `Form.init`, then
+`Form.markClean`; a new row cannot get a run-time default, because the form is a
+constant and a row added with `Form.addRow` starts from its declaration. It does
+nothing on a `rows` field (start rows with `atLeast`, load them with
+`Form.fillRows`).
+
+    -- every new line starts with one item, every new contact as active
+    Spec.number "Quantity" |> Spec.required |> Spec.initial (Just 1)
+
+    Spec.toggle "Active" |> Spec.initial True
 
 ### `serverKey`
 

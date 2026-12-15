@@ -101,6 +101,7 @@ type Msg
     | Next
     | Today
     | Opened String
+    | DayOpened Date
     | Duplicated String
     | Deleted String
     | DocksMsg TimeGrid.Msg
@@ -116,6 +117,7 @@ type Msg
     | MonthToday
     | ChooseMonthState EventsState
     | MonthOpened String
+    | MonthDayOpened Date
     | MonthRetry
 
 
@@ -207,6 +209,16 @@ update msg model =
 
         Opened id ->
             ( { model | read = "onOpen " ++ id }, Cmd.none )
+
+        DayOpened date ->
+            -- the day's header (or Shift+Enter on a slot): show that day in the same grid
+            let
+                grid =
+                    model.week |> TimeGrid.setSpan TimeGrid.day |> TimeGrid.showDate date
+            in
+            ( { model | shown = OneDay, week = grid, read = "onOpenDay " ++ Date.toIso date }
+            , Cmd.map WeekMsg (TimeGrid.focus grid)
+            )
 
         Duplicated id ->
             ( { model | read = "menu: Duplicate " ++ id }, Cmd.none )
@@ -301,6 +313,9 @@ update msg model =
 
         MonthOpened id ->
             ( { model | monthRead = "onOpen " ++ id }, Cmd.none )
+
+        MonthDayOpened date ->
+            ( { model | monthRead = "onOpenDay " ++ Date.toIso date }, Cmd.none )
 
         MonthRetry ->
             -- Try again goes away with the failure: the focus goes back to the grid
@@ -413,13 +428,13 @@ timed id title dock w look =
 weekBookings : List Booking
 weekBookings =
     [ timed "b1" "Delivery, Nordic Supply" "Dock 1" { day = 0, from = ( 8, 0 ), to = ( 9, 30 ) } Plain
-    , timed "b2" "Pick-up, Harbor Freight" "Dock 2" { day = 0, from = ( 9, 0 ), to = ( 10, 0 ) } (Category 2)
+    , timed "b2" "Pick-up, Harbor Freight" "Dock 2" { day = 0, from = ( 9, 0 ), to = ( 10, 0 ) } (Category 3)
     , timed "b3" "Stock count" "Dock 3" { day = 0, from = ( 9, 15 ), to = ( 11, 0 ) } (Toned Warning)
     , timed "b4" "Delivery, Fjord Foods" "Dock 1" { day = 1, from = ( 10, 0 ), to = ( 11, 0 ) } Tentative
     , timed "b5" "Returns" "Dock 2" { day = 1, from = ( 13, 0 ), to = ( 14, 30 ) } (Colored (Color.rgb 0x1E 0x3A 0x8A))
     , timed "b6" "Inspection" "Dock 3" { day = 2, from = ( 7, 30 ), to = ( 8, 30 ) } Locked
     , timed "b7" "Delivery, Polar Paper" "Dock 1" { day = 2, from = ( 11, 0 ), to = ( 12, 0 ) } Cancelled
-    , timed "b8" "Night shift loading" "Dock 4" { day = 3, from = ( 22, 0 ), to = ( 26, 0 ) } (Category 5)
+    , timed "b8" "Night shift loading" "Dock 4" { day = 3, from = ( 22, 0 ), to = ( 26, 0 ) } (Category 6)
     , timed "b9" "Pick-up, Coastal Trade" "Dock 2" { day = 4, from = ( 14, 0 ), to = ( 15, 0 ) } (Colored (Color.rgb 0xF6 0xBF 0x26))
     , { id = "b10"
       , title = "Warehouse audit"
@@ -428,7 +443,7 @@ weekBookings =
       , detail = ""
       , look = Toned Info
       }
-    , { id = "b11", title = "Inventory week", dock = "Dock 1", when = TimeGrid.AllDay { from = monday, to = Date.addDays 4 monday }, detail = "", look = Category 1 }
+    , { id = "b11", title = "Inventory week", dock = "Dock 1", when = TimeGrid.AllDay { from = monday, to = Date.addDays 4 monday }, detail = "", look = Category 2 }
     ]
 
 
@@ -440,14 +455,14 @@ dayIndex =
 dockDay : List Booking
 dockDay =
     [ timed "d1" "Delivery, Nordic Supply" "Dock 1" { day = dayIndex, from = ( 7, 0 ), to = ( 8, 15 ) } Plain
-    , timed "d2" "Pick-up, Harbor Freight" "Dock 2" { day = dayIndex, from = ( 7, 30 ), to = ( 9, 0 ) } (Category 2)
+    , timed "d2" "Pick-up, Harbor Freight" "Dock 2" { day = dayIndex, from = ( 7, 30 ), to = ( 9, 0 ) } (Category 3)
     , timed "d3" "Delivery, Fjord Foods" "Dock 2" { day = dayIndex, from = ( 8, 30 ), to = ( 9, 15 ) } Tentative
     , timed "d4" "Returns" "Dock 3" { day = dayIndex, from = ( 9, 0 ), to = ( 10, 30 ) } Plain
     , timed "d5" "Inspection" "Dock 4" { day = dayIndex, from = ( 10, 0 ), to = ( 10, 45 ) } Locked
     , timed "d6" "Pick-up, Coastal Trade" "Dock 1" { day = dayIndex, from = ( 11, 0 ), to = ( 12, 0 ) } (Toned Success)
-    , timed "d7" "Delivery, Polar Paper" "Dock 7" { day = dayIndex, from = ( 8, 0 ), to = ( 9, 30 ) } (Category 3)
+    , timed "d7" "Delivery, Polar Paper" "Dock 7" { day = dayIndex, from = ( 8, 0 ), to = ( 9, 30 ) } (Category 4)
     , timed "d8" "Pick-up, Valley Mills" "Dock 9" { day = dayIndex, from = ( 13, 0 ), to = ( 14, 0 ) } Plain
-    , timed "d9" "Returns" "Dock 12" { day = dayIndex, from = ( 7, 30 ), to = ( 8, 30 ) } (Category 4)
+    , timed "d9" "Returns" "Dock 12" { day = dayIndex, from = ( 7, 30 ), to = ( 8, 30 ) } (Category 5)
     ]
 
 
@@ -478,14 +493,14 @@ monthBookings =
     in
     [ allDayOn "m1" "Warehouse move" -3 1 (Toned Neutral)
     , timedOn "m2" "Opening count" 0 ( 9, 0 ) ( 10, 0 ) Plain
-    , allDayOn "m3" "Quarterly stock count" 2 8 (Category 1)
+    , allDayOn "m3" "Quarterly stock count" 2 8 (Category 2)
     , timedOn "m4" "Delivery, Nordic Supply" 9 ( 8, 0 ) ( 9, 0 ) Plain
-    , timedOn "m5" "Pick-up, Harbor Freight" 9 ( 9, 30 ) ( 10, 30 ) (Category 2)
+    , timedOn "m5" "Pick-up, Harbor Freight" 9 ( 9, 30 ) ( 10, 30 ) (Category 3)
     , timedOn "m6" "Returns" 9 ( 11, 0 ) ( 12, 0 ) Plain
     , timedOn "m7" "Inspection" 9 ( 13, 0 ) ( 14, 0 ) Tentative
     , timedOn "m8" "Delivery, Polar Paper" 9 ( 15, 0 ) ( 16, 0 ) Cancelled
     , allDayOn "m9" "Supplier visit" 13 13 (Toned Success)
-    , { id = "m10", title = "Night shift loading", dock = "Dock 4", when = TimeGrid.Timed { start = inMonth 16 22 0, end = inMonth 17 4 0 }, detail = "", look = Category 5 }
+    , { id = "m10", title = "Night shift loading", dock = "Dock 4", when = TimeGrid.Timed { start = inMonth 16 22 0, end = inMonth 17 4 0 }, detail = "", look = Category 6 }
     , allDayOn "m11" "Trade fair" 19 22 (Colored (Color.rgb 0x0B 0x80 0x43))
     , timedOn "m12" "Pick-up, Coastal Trade" 24 ( 14, 0 ) ( 15, 0 ) Plain
     , allDayOn "m13" "Month-end close" (Date.diffDays (Date.startOfMonth today) (Date.endOfMonth today)) (Date.diffDays (Date.startOfMonth today) (Date.endOfMonth today)) (Toned Warning)
@@ -513,12 +528,12 @@ on Saturday, outside the working hours.
 dockWeekBookingsAtStart : List Booking
 dockWeekBookingsAtStart =
     [ timed "w1" "Delivery, Nordic Supply" "Dock 1" { day = 0, from = ( 7, 0 ), to = ( 8, 30 ) } Plain
-    , timed "w2" "Pick-up, Harbor Freight" "Dock 3" { day = 0, from = ( 9, 0 ), to = ( 10, 0 ) } (Category 2)
+    , timed "w2" "Pick-up, Harbor Freight" "Dock 3" { day = 0, from = ( 9, 0 ), to = ( 10, 0 ) } (Category 3)
     , timed "w3" "Returns" "Dock 5" { day = 1, from = ( 11, 0 ), to = ( 12, 30 ) } Plain
     , timed "w4" "Delivery, Fjord Foods" "Dock 2" { day = 2, from = ( 8, 0 ), to = ( 9, 0 ) } Tentative
     , timed "w5" "Inspection" "Dock 4" { day = 3, from = ( 13, 0 ), to = ( 14, 0 ) } Locked
     , timed "w6" "Pick-up, Coastal Trade" "Dock 5" { day = 4, from = ( 10, 0 ), to = ( 11, 30 ) } (Toned Success)
-    , timed "w7" "Weekend delivery" "Dock 1" { day = 5, from = ( 6, 30 ), to = ( 8, 0 ) } (Category 4)
+    , timed "w7" "Weekend delivery" "Dock 1" { day = 5, from = ( 6, 30 ), to = ( 8, 0 ) } (Category 5)
     ]
 
 
@@ -599,7 +614,7 @@ weekSection playground settings model =
         [ Doc.configuredExample playground
             [ "TimeGrid" ]
             { title = "Move, resize and create"
-            , description = Just "The page applies every change at once. The locked inspection on Wednesday cannot be moved; the cancelled and tentative deliveries say so; the night shift on Thursday continues past midnight; the all-day row holds the audit and the inventory week. Shift+F10, the context menu key or a right click on a booking opens its actions (TimeGrid.menu). The returns on Tuesday and the pick-up on Friday have colors of the application (TimeGrid.color), with black or white text, whichever reads better."
+            , description = Just "The page applies every change at once. The locked inspection on Wednesday cannot be moved; the cancelled and tentative deliveries say so; the night shift on Thursday continues past midnight; the all-day row holds the audit and the inventory week. Shift+F10, the context menu key or a right click on a booking opens its actions (TimeGrid.menu). A click on a day's header, or Shift+Enter on a slot, opens that day (TimeGrid.onOpenDay): the page shows it as a day. The returns on Tuesday and the pick-up on Friday have colors of the application (TimeGrid.color), with black or white text, whichever reads better."
             , code = Just weekCode
             }
             (Layout.stack [ Layout.gap 3 ]
@@ -628,11 +643,12 @@ weekSection playground settings model =
                     , TimeGrid.hours { from = 6, to = 20 }
                     , TimeGrid.maxHeight 520
                     , TimeGrid.onOpen Opened
+                    , TimeGrid.onOpenDay DayOpened
                     , TimeGrid.menu bookingActions
                     ]
                     model.week
                 , Layout.stack [ Layout.gap 1 ]
-                    [ Text.caption "What the application read last (TimeGrid.change, onOpen)"
+                    [ Text.caption "What the application read last (TimeGrid.change, onOpen, onOpenDay)"
                     , Html.code [ Attr.id "timegrid-read", Attr.style "font-size" "var(--klar-text-sm)" ]
                         [ Html.text
                             (if model.read == "" then
@@ -665,6 +681,8 @@ weekCode =
     , TimeGrid.hours { from = 6, to = 20 }
     , TimeGrid.maxHeight 520
     , TimeGrid.onOpen OpenBooking
+    -- a click on a day's header, or Shift+Enter on a slot
+    , TimeGrid.onOpenDay OpenDay
     -- Shift+F10, the context menu key or a right click on an event
     , TimeGrid.menu
         (\\id ->
@@ -679,7 +697,17 @@ weekCode =
 -- update: read a finished gesture once
 case TimeGrid.change bookingIds model.grid grid of
     Just c -> save (TimeGrid.changeEvent c) (TimeGrid.changeWhen c)
-    Nothing -> ..."""
+    Nothing -> ...
+
+-- update: open a day in the same grid
+OpenDay date ->
+    let
+        grid =
+            model.grid |> TimeGrid.setSpan TimeGrid.day |> TimeGrid.showDate date
+    in
+    ( { model | grid = grid }
+    , Cmd.batch [ fetchBookings (TimeGrid.visibleRange grid), Cmd.map GridMsg (TimeGrid.focus grid) ]
+    )"""
 
 
 docksSection : Config.Config -> Settings -> Model -> Html Msg
@@ -881,7 +909,7 @@ monthSection playground settings model =
     Doc.configuredSection playground
         [ "TimeGrid" ]
         "A month of events"
-        "TimeGrid.month shows the weeks of a month with the same events: all-day events and events over several days are bars (cut at the end of a week, named once with their whole range), events within a day are lines with their start time. A week shows three lanes; a fuller day has \"+n more\", which lists every event of the day, as Enter on the day does. Days outside the month are muted and today is marked. With the keyboard: Tab to the events (arrows go between them, Enter opens; Space picks up an all-day event, the arrows move it by a day or a week, Shift+Left and Shift+Right change its last day, Enter drops it, as the same TimeGrid.change as in a week) or on to the days (arrows move by a day and a week, Home and End to the week's ends, Page Up and Page Down by a month)."
+        "TimeGrid.month shows the weeks of a month with the same events: all-day events and events over several days are bars (cut at the end of a week, named once with their whole range), events within a day are lines with their start time. A week shows three lanes; a fuller day has \"+n more\", which lists every event of the day, as Enter on the day does. Days outside the month are muted and today is marked. With the keyboard: Tab to the events (arrows go between them, Enter opens; Space picks up an all-day event, the arrows move it by a day or a week, Shift+Left and Shift+Right change its last day, Enter drops it, as the same TimeGrid.change as in a week) or on to the days (arrows move by a day and a week, Home and End to the week's ends, Page Up and Page Down by a month, Shift+Enter opens the day). A click on a day's number opens that day (TimeGrid.onOpenDay)."
         [ Doc.configuredExample playground
             [ "TimeGrid" ]
             { title = "Bookings of the month, in every state"
@@ -915,11 +943,12 @@ monthSection playground settings model =
                     , TimeGrid.settings settings
                     , TimeGrid.remote Ids.string fetched remote
                     , TimeGrid.onOpen MonthOpened
+                    , TimeGrid.onOpenDay MonthDayOpened
                     , TimeGrid.onRetry MonthRetry
                     ]
                     model.month
                 , Layout.stack [ Layout.gap 1 ]
-                    [ Text.caption "What the application read last (TimeGrid.change, onOpen)"
+                    [ Text.caption "What the application read last (TimeGrid.change, onOpen, onOpenDay)"
                     , Html.code [ Attr.id "timegrid-month-read", Attr.style "font-size" "var(--klar-text-sm)" ]
                         [ Html.text
                             (if model.monthRead == "" then
@@ -948,6 +977,7 @@ TimeGrid.view GridMsg
     , TimeGrid.settings model.settings
     , TimeGrid.remote bookingIds model.range (Remote.map (List.map toEvent) model.bookings)
     , TimeGrid.onOpen OpenBooking
+    , TimeGrid.onOpenDay OpenDay
     , TimeGrid.onRetry RetryBookings
     ]
     model.grid
