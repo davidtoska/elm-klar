@@ -11,15 +11,17 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"klar-harbor/public"
 )
 
 type Server struct {
-	store  *Store
-	files  fs.FS // the compiled client: a directory with --public, else the embedded files
-	demo   bool
-	routes []route
+	store    *Store
+	files    fs.FS // the compiled client: a directory with --public, else the embedded files
+	demo     bool
+	routes   []route
+	throttle *throttle
 }
 
 func newServer(store *Store, publicDir string, demo bool) http.Handler {
@@ -27,7 +29,7 @@ func newServer(store *Store, publicDir string, demo bool) http.Handler {
 	if publicDir != "" {
 		files = os.DirFS(publicDir)
 	}
-	return &Server{store: store, files: files, demo: demo, routes: routeTable()}
+	return &Server{store: store, files: files, demo: demo, routes: routeTable(), throttle: &throttle{failed: map[string][]time.Time{}}}
 }
 
 func respond(w http.ResponseWriter, status int, v any) {

@@ -11,6 +11,23 @@ substantial connected paths, not a claim that every requirement in
 [SPEC.md](SPEC.md) or its independent evaluation gates is complete. See the
 [coverage matrix](COVERAGE.md) and [consumer findings](FINDINGS.md).
 
+## Status (H3, schema v2 A)
+
+Sign-in is real: email, password and organisation (PBKDF2-SHA256, hashed session
+tokens, five failures a minute give 429). The demo users listed on the sign-in page
+fill the address; passwords are `harbor-<role>-1` (Cove Equipment's administrator,
+`drew@cove.example`, is `harbor-admin-2`; its other people cannot sign in).
+`GET /api/v1/session` answers with `permissions`, `preferences` and `zone`;
+`PUT .../preferences` takes locale, mode and density. `POST /api/v1/demo-session`
+(only with `--demo`) switches the signed-in user to another demo user of the same
+organisation; the menu entry that uses it arrives with H7. Read routes need the
+area permission (`sales.read`, `supply.read`, `stock.read`, ...).
+
+Two notes for the owner: the old learning database `data/harbor.sqlite` is left
+untouched and no longer used (the new default is `data/harbor-v2.sqlite`; the server
+refuses a learning file with a message and never changes it); SPEC sections 23-25 are
+not part of this build.
+
 ## Run
 
 Install the repository's pinned Elm tools with `npm install` at the repository
@@ -43,7 +60,7 @@ frontend JavaScript framework, ORM, CSS framework or external AI SDK is used.
 
 ## Demo identities and data
 
-Choose Harbor Supply or Cove Equipment, then a named persona. Authentication is
+Choose Harbor Supply or Cove Equipment, then a demo user to fill the address, and type the demo password. Authentication is
 an explicit synthetic demo facility. The server requires `--demo`, binds only to
 a loopback IP, issues an HttpOnly SameSite=Strict cookie, checks the mutation
 header and Origin, and rechecks current membership inside business transactions.
@@ -70,7 +87,7 @@ an existing workspace. External views exclude draft offers/orders, supplier
 competition, internal notes and internal navigation. Sign out is disabled until
 dirty input is saved as a draft or explicitly discarded.
 
-SQLite lives at `data/harbor.sqlite`. Normal startup seeds only an empty database
+SQLite lives at `data/harbor-v2.sqlite` (migrations table `migrations(version, name, applied_at)`). Normal startup seeds only an empty database
 and never resets an existing one. To start a separate disposable learning dataset,
 pass a **new** path with `--db data/my-experiment.sqlite`. Tests create independent
 temporary databases and clean up only their own temporary directories.

@@ -199,7 +199,7 @@ func TestClientWorkspaceBindingPreventsCrossTabDisclosure(t *testing.T) {
 	s, _ := testStore(t)
 	server := httptest.NewServer(newServer(s, "../public", true))
 	defer server.Close()
-	client := clientFor(t, server.URL, "morgan", "cove")
+	client := clientFor(t, server.URL, "drew", "cove")
 	response := httpCall(t, client, "GET", server.URL+"/api/v1/scope/harbor/morgan/orders", nil)
 	if response.StatusCode != 401 {
 		t.Fatal(bodyText(t, response))

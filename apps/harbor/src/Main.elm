@@ -1,6 +1,6 @@
 module Main exposing (main)
 
-import Api exposing (Action, Actor, Detail, Failure, Field, Outcome, Page, Record, Workspace)
+import Api exposing (Action, Actor, DemoUser, Detail, Failure, Field, Outcome, Page, Record, Workspace)
 import Browser
 import Browser.Navigation as Nav
 import Copy
@@ -26,9 +26,11 @@ import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.LeaveGuard as LeaveGuard
 import Klar.Link as Link
+import Klar.ListItem as ListItem
 import Klar.Locale as Locale
 import Klar.Markdown as Markdown
 import Klar.PageHeader as PageHeader
+import Klar.PasswordInput as PasswordInput
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Select as Select
@@ -89,7 +91,9 @@ type alias Model =
     , settings : Settings.Settings
     , actor : Remote Actor
     , previousActor : Maybe Actor
-    , persona : Select.State String
+    , email : String
+    , password : PasswordInput.State
+    , demoUsers : List DemoUser
     , organization : Select.State String
     , workspace : Remote Workspace
     , page : Remote Page
@@ -113,7 +117,10 @@ type Msg
     | WorkspaceReply Int (Result Failure Workspace)
     | PageReply Int (Result Failure Page)
     | DetailReply Int (Result Failure Detail)
-    | PersonaMsg (Select.Msg String)
+    | EmailInput String
+    | PasswordMsg PasswordInput.Msg
+    | DemoUsersReply (Result Failure (List DemoUser))
+    | PickDemoUser DemoUser
     | OrganizationMsg (Select.Msg String)
     | Login
     | Logout
@@ -199,7 +206,9 @@ init nonce url key =
       , settings = Settings.default |> Settings.withTheme Theme.ocean
       , actor = Remote.Loading
       , previousActor = Nothing
-      , persona = Select.init "login-persona" |> Select.setValue (Just "morgan")
+      , email = ""
+      , password = PasswordInput.init "login-password"
+      , demoUsers = []
       , organization = Select.init "login-organization" |> Select.setValue (Just "harbor")
       , workspace = Remote.NotAsked
       , page = Remote.NotAsked
@@ -213,7 +222,7 @@ init nonce url key =
       , notice = Nothing
       , uploading = False
       }
-    , Cmd.batch [ Api.get "session" Api.actorDecoder (SessionReply 0), Task.perform GotZone Time.here ]
+    , Cmd.batch [ Api.get "session" Api.actorDecoder (SessionReply 0), Api.get "demo-users" Api.demoUsersDecoder DemoUsersReply, Task.perform GotZone Time.here ]
     )
 
 
@@ -398,7 +407,8 @@ update msg model =
             else
                 case result of
                     Err failure ->
-                        ( { model | actor = Remote.Failed (Api.failureProblem failure) }, Cmd.none )
+                        -- A refused sign-in keeps the address; the password is cleared.
+                        ( { model | actor = Remote.Failed (Api.failureProblem failure), password = PasswordInput.clear model.password }, Cmd.none )
 
                     Ok actor ->
                         let
@@ -439,13 +449,26 @@ update msg model =
                         ( loaded, Cmd.batch [ cmd, get next "preferences" (D.map2 (\locale density -> { locale = locale, density = density }) (D.field "locale" D.string) (D.field "density" D.string)) (SettingsReply actor.org actor.id), Nav.replaceUrl model.key (routePath route) ] )
 
         Login ->
-            let
-                generation =
-                    model.generation + 1
-            in
-            ( { model | actor = Remote.Loading, generation = generation }
-            , post model "session" (E.object [ ( "actor", E.string (Select.value model.persona |> Maybe.withDefault "morgan") ), ( "org", E.string (Select.value model.organization |> Maybe.withDefault "harbor") ) ]) Api.actorDecoder (SessionReply generation)
-            )
+            if Remote.isLoading model.actor then
+                ( model, Cmd.none )
+
+            else
+                let
+                    generation =
+                        model.generation + 1
+                in
+                ( { model | actor = Remote.Loading, generation = generation, password = PasswordInput.hide model.password }
+                , post model
+                    "session"
+                    (E.object
+                        [ ( "email", E.string (String.trim model.email) )
+                        , ( "password", E.string (PasswordInput.value model.password) )
+                        , ( "org", E.string (Select.value model.organization |> Maybe.withDefault "harbor") )
+                        ]
+                    )
+                    Api.actorDecoder
+                    (SessionReply generation)
+                )
 
         Logout ->
             ( model, Api.request "DELETE" "session" Nothing (D.field "signedOut" D.bool) LoggedOut )
@@ -458,8 +481,22 @@ update msg model =
                 Ok _ ->
                     ( { model | actor = Remote.NotAsked, previousActor = currentActor model, workspace = Remote.NotAsked, page = Remote.NotAsked, detail = Remote.NotAsked, editor = Nothing, pending = Nothing, notice = Nothing, generation = model.generation + 1 }, Cmd.none )
 
-        PersonaMsg inner ->
-            Select.update inner model.persona |> Tuple.mapBoth (\state -> { model | persona = state }) (Cmd.map PersonaMsg)
+        EmailInput value ->
+            ( { model | email = value }, Cmd.none )
+
+        PasswordMsg inner ->
+            PasswordInput.update inner model.password |> Tuple.mapBoth (\state -> { model | password = state }) (Cmd.map PasswordMsg)
+
+        DemoUsersReply result ->
+            ( { model | demoUsers = Result.withDefault [] result }, Cmd.none )
+
+        PickDemoUser user ->
+            ( { model
+                | email = user.email
+                , organization = Select.setValue (Just user.organisation) model.organization
+              }
+            , Cmd.none
+            )
 
         OrganizationMsg inner ->
             Select.update inner model.organization |> Tuple.mapBoth (\state -> { model | organization = state }) (Cmd.map OrganizationMsg)
@@ -946,22 +983,24 @@ draftIdentity editor =
 persistPreferences : Model -> ( Model, Cmd Msg )
 persistPreferences model =
     ( model
-    , post model
-        "preferences"
-        (E.object
-            [ ( "locale", E.string (Locale.toCode (Settings.locale model.settings)) )
-            , ( "density"
-              , E.string
-                    (if Settings.density model.settings == Theme.Compact then
-                        "compact"
+    , Api.request "PUT"
+        (scoped model "preferences")
+        (Just
+            (E.object
+                [ ( "locale", E.string (Locale.toCode (Settings.locale model.settings)) )
+                , ( "density"
+                  , E.string
+                        (if Settings.density model.settings == Theme.Compact then
+                            "compact"
 
-                     else
-                        "comfortable"
-                    )
-              )
-            ]
+                         else
+                            "comfortable"
+                        )
+                  )
+                ]
+            )
         )
-        (D.field "saved" D.bool)
+        (D.field "locale" D.string)
         (\_ -> NoOp)
     )
 
@@ -1298,12 +1337,22 @@ loginView model =
                 , Text.paragraph "From the first customer request to the final delivery. A shared workspace for the people who make work happen."
                 , Card.view [ Card.title (t model "Your workspace"), Card.subtitle (t model "Synthetic data · local demo") ]
                     [ Select.view OrganizationMsg [ Select.label (t model "Organization"), Select.options [ Select.option "harbor" "Harbor Supply", Select.option "cove" "Cove Equipment" ], Select.settings model.settings ] model.organization
-                    , Select.view PersonaMsg
-                        [ Select.label (t model "Demo persona")
-                        , Select.options (List.map (\( id, label ) -> Select.option id label) [ ( "morgan", "Morgan · Sales coordinator" ), ( "noor", "Noor · Account manager" ), ( "lin", "Lin · Procurement specialist" ), ( "sam", "Sam · Warehouse operator" ), ( "alex", "Alex · Operations planner" ), ( "jamie", "Jamie · Quality reviewer" ), ( "priya", "Priya · Finance reviewer" ), ( "taylor", "Taylor · Team manager" ), ( "riley", "Riley · Customer contact" ), ( "casey", "Casey · Supplier contact" ), ( "ellis", "Ellis · Auditor" ), ( "drew", "Drew · Organization administrator" ) ])
-                        , Select.settings model.settings
+                    , TextInput.view
+                        [ TextInput.id "login-email"
+                        , TextInput.label (t model "Email")
+                        , TextInput.value model.email
+                        , TextInput.onInput EmailInput
+                        , TextInput.onEnter Login
+                        , TextInput.autocomplete "username"
+                        , TextInput.settings model.settings
                         ]
-                        model.persona
+                    , PasswordInput.view PasswordMsg
+                        [ PasswordInput.label (t model "Password")
+                        , PasswordInput.currentPassword
+                        , PasswordInput.onEnter Login
+                        , PasswordInput.settings model.settings
+                        ]
+                        model.password
                     , case model.actor of
                         Remote.Failed problem ->
                             Alert.view [ Alert.tone Theme.Warning ] (Remote.detail (Settings.locale model.settings) problem |> Maybe.withDefault "Sign in to continue.")
@@ -1312,10 +1361,38 @@ loginView model =
                             Html.text ""
                     , Button.view [ Button.primary, Button.onClick Login, Button.loading (Remote.isLoading model.actor), Button.id "sign-in" ] (t model "Sign in")
                     ]
+                , demoUsersView model
                 , Text.caption "All people, documents and transactions are fictional. Persona selection is a local demo feature; permissions are checked by the Go service on every request."
                 ]
             ]
         ]
+
+
+demoUsersView : Model -> Html Msg
+demoUsersView model =
+    let
+        selected =
+            Select.value model.organization |> Maybe.withDefault "harbor"
+    in
+    if List.isEmpty model.demoUsers then
+        Html.text ""
+
+    else
+        Card.view [ Card.title (t model "Demo users"), Card.subtitle (t model "Choose one to fill in the address. Demo passwords are listed in the README (harbor-<role>-1).") ]
+            [ Layout.stack [ Layout.gap 1 ]
+                (model.demoUsers
+                    |> List.filter (\user -> user.organisation == selected)
+                    |> List.map
+                        (\user ->
+                            ListItem.view
+                                [ ListItem.id ("demo-" ++ String.replace "@" "-" user.email)
+                                , ListItem.secondary (user.title ++ " · " ++ user.email)
+                                , ListItem.onClick (PickDemoUser user)
+                                ]
+                                (user.name ++ " · " ++ user.role)
+                        )
+                )
+            ]
 
 
 dashboard : Model -> Actor -> Html Msg

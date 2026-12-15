@@ -15,11 +15,11 @@ func contract() Object {
 		"version":        "harbor-http-0.1.0",
 		"namespace":      "/api/v1",
 		"scopePrefix":    "/api/v1/scope/{organization}/{actor}",
-		"authentication": Object{"cookie": "harbor_session", "httpOnly": true, "sameSite": "Strict", "lifetimeSeconds": 28800, "demoOnly": true, "mutationHeader": Object{"X-Harbor-Request": "1"}},
+		"authentication": Object{"cookie": "harbor_session", "httpOnly": true, "sameSite": "Strict", "lifetimeSeconds": 43200, "demoOnly": true, "mutationHeader": Object{"X-Harbor-Request": "1"}},
 		"commandSchema":  Object{"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object", "additionalProperties": false, "required": []string{"id", "action", "revision", "fields"}, "properties": Object{"id": Object{"type": "string", "minLength": 8, "maxLength": 160}, "action": Object{"type": "string"}, "revision": Object{"type": "integer", "minimum": 0}, "fields": Object{"type": "object", "additionalProperties": Object{"type": "string"}}}},
 		"query":          Object{"search": "substring of title, ID or product SKU", "status": "exact state", "sort": []string{"title", "status", "updated", "id"}, "direction": []string{"asc", "desc"}, "page": "one-based positive integer", "pageSize": "1..100; default 50", "tieBreaker": "id"},
 		"routes": []Object{
-			{"path": "/session", "methods": []string{"GET", "POST", "DELETE"}, "post": Object{"actor": "demo persona ID", "org": "organization ID"}},
+			{"path": "/session", "methods": []string{"GET", "POST", "DELETE"}, "post": Object{"email": "address", "password": "password", "org": "organization ID"}},
 			{"path": "/{kind}", "methods": []string{"GET", "POST"}, "get": "{rows,total,snapshot,query,create}", "post": "create command; returns Outcome"},
 			{"path": "/{kind}/{id}", "methods": []string{"GET"}, "get": "{record,actions,related,history,facts,sections,snapshot}"},
 			{"path": "/{kind}/{id}/commands", "methods": []string{"POST"}, "post": "Command; returns Outcome"},

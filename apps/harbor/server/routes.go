@@ -44,22 +44,23 @@ func routeTable() []route {
 	return []route{
 		read("none", "/api/health", (*Ctx).health),
 		read("none", "/api/v1/contract", func(c *Ctx) { respond(c.w, 200, contract()) }),
-		read("none", "/api/v1/demo-personas", (*Ctx).demoPersonas),
-		read("signedIn", "/api/v1/session", func(c *Ctx) { respond(c.w, 200, c.a) }),
-		write("POST", "none", "/api/v1/session", func(c *Ctx) { c.s.session(c.w, c.r) }),
-		write("DELETE", "none", "/api/v1/session", func(c *Ctx) { c.s.session(c.w, c.r) }),
-		read("signedIn", "P/preferences", func(c *Ctx) { c.s.preferences(c.w, c.r, c.a) }),
-		write("POST", "signedIn", "P/preferences", func(c *Ctx) { c.s.preferences(c.w, c.r, c.a) }),
+		read("none", "/api/v1/demo-users", (*Ctx).demoUsers),
+		read("signedIn", "/api/v1/session", func(c *Ctx) { c.s.sessionAnswer(c.w, c.a) }),
+		write("POST", "none", "/api/v1/session", (*Ctx).signIn),
+		write("DELETE", "none", "/api/v1/session", (*Ctx).signOut),
+		write("POST", "signedIn", "/api/v1/demo-session", (*Ctx).demoSwitch),
+		read("signedIn", "P/preferences", (*Ctx).getPreferences),
+		write("PUT", "signedIn", "P/preferences", (*Ctx).putPreferences),
 		read("signedIn", "P/commands/{id}", (*Ctx).commandOutcome),
 		read("signedIn", "P/workspace", func(c *Ctx) { c.s.workspace(c.w, c.r, c.a) }),
 		read("signedIn", "P/drafts", func(c *Ctx) { c.s.draft(c.w, c.r, c.a) }),
 		write("POST", "signedIn", "P/drafts", func(c *Ctx) { c.s.draft(c.w, c.r, c.a) }),
-		read("signedIn", "P/audit-events", func(c *Ctx) { c.s.auditList(c.w, c.r, c.a) }),
-		read("signedIn", "P/exports", func(c *Ctx) { c.s.export(c.w, c.r, c.a) }),
+		read("audit.read", "P/audit-events", func(c *Ctx) { c.s.auditList(c.w, c.r, c.a) }),
+		read("export.csv", "P/exports", func(c *Ctx) { c.s.export(c.w, c.r, c.a) }),
 		read("signedIn", "P/files/{id}", func(c *Ctx) { c.s.file(c.w, c.r, c.a, []string{"files", c.params["id"]}) }),
 		write("POST", "signedIn", "P/files/{id}/stage", func(c *Ctx) { c.s.file(c.w, c.r, c.a, []string{"files", c.params["id"], "stage"}) }),
-		read("signedIn", "P/{kind}", (*Ctx).list),
-		read("signedIn", "P/{kind}/{id}", (*Ctx).detail),
+		read("read", "P/{kind}", (*Ctx).list),
+		read("read", "P/{kind}/{id}", (*Ctx).detail),
 		write("POST", "command", "P/{kind}", (*Ctx).command),
 		write("POST", "command", "P/{kind}/{id}/commands", (*Ctx).command),
 	}
@@ -72,14 +73,6 @@ func (c *Ctx) health() {
 		return
 	}
 	respond(c.w, 200, Object{"status": "ok", "app": "harbor", "schema": schema})
-}
-
-func (c *Ctx) demoPersonas() {
-	if !c.s.demo {
-		respondError(c.w, fail(404, "notFound", "Not found."))
-		return
-	}
-	respond(c.w, 200, Object{"personas": personas, "organizations": []Option{{"harbor", "Harbor Supply"}, {"cove", "Cove Equipment"}}, "demo": true})
 }
 
 func (c *Ctx) commandOutcome() {
@@ -271,7 +264,15 @@ func (s *Server) dispatch(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+		if permission == "read" {
+			permission = readPermission(params["kind"])
+		}
 		if permission != "signedIn" && permission != "" && !can(a, permission) {
+			if chosen.permission == "read" && params["id"] != "" && (a.Role == "customer" || a.Role == "supplier") {
+				// An external person is not told that a record outside their areas exists.
+				respondError(w, fail(404, "notFound", "This record is unavailable in your workspace."))
+				return
+			}
 			respondError(w, fail(403, "forbidden", "Your role does not hold the permission "+permission+"."))
 			return
 		}

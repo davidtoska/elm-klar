@@ -35,7 +35,7 @@ func parseConfig(args []string, output io.Writer) (config, error) {
 	set.SetOutput(output)
 	set.StringVar(&c.host, "host", "127.0.0.1", "Loopback listen address")
 	set.IntVar(&c.port, "port", 8084, "Listen port; 0 picks a free port")
-	set.StringVar(&c.database, "db", "data/harbor.sqlite", "SQLite file (never reset by startup)")
+	set.StringVar(&c.database, "db", "data/harbor-v2.sqlite", "SQLite file (never reset by startup)")
 	set.StringVar(&c.public, "public", "", "Directory of compiled assets; empty serves the embedded files")
 	set.BoolVar(&c.demo, "demo", false, "Enable synthetic persona sign-in; local evaluation only")
 	at := set.String("clock", "", "Start the server clock at this RFC 3339 instant (needs --demo)")

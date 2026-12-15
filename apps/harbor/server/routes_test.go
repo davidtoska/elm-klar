@@ -74,7 +74,7 @@ func TestOriginMismatchRefused(t *testing.T) {
 	server := httptest.NewServer(newServer(s, "../public", true))
 	defer server.Close()
 	send := func(origin string) (int, string) {
-		request, _ := http.NewRequest("POST", server.URL+"/api/v1/session", bytes.NewBufferString(`{"actor":"morgan","org":"harbor"}`))
+		request, _ := http.NewRequest("POST", server.URL+"/api/v1/session", bytes.NewBufferString(encoded(signInBody("morgan", "harbor"))))
 		request.Header.Set("X-Harbor-Request", "1")
 		request.Header.Set("Content-Type", "application/json")
 		if origin != "" {

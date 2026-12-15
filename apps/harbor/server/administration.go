@@ -1,39 +1,68 @@
 package main
 
 import (
+	"database/sql"
+	"encoding/json"
+	"errors"
 	"fmt"
-	"net/http"
 	"time"
 )
 
-func (s *Server) preferences(w http.ResponseWriter, r *http.Request, a Actor) {
-	if r.Method == "GET" {
-		locale, density := "en", "comfortable"
-		_ = s.store.db.QueryRow(`SELECT locale,density FROM preferences WHERE org=? AND actor=?`, a.Org, a.ID).Scan(&locale, &density)
-		respond(w, 200, Object{"locale": locale, "density": density})
+// defaultPreferences are the three tokens of COMMON 1.14 before a person has chosen.
+const defaultPreferences = `{"locale":"en","mode":"system","density":"normal"}`
+
+var preferenceTokens = map[string][]string{
+	"locale":  {"en", "nb"},
+	"mode":    {"light", "dark", "system"},
+	"density": {"compact", "normal", "comfortable"},
+}
+
+func (st *Store) preferencesOf(a Actor) (json.RawMessage, error) {
+	var text string
+	e := st.db.QueryRow(`SELECT json FROM preferences WHERE org=? AND actor=?`, a.Org, a.ID).Scan(&text)
+	if errors.Is(e, sql.ErrNoRows) {
+		return json.RawMessage(defaultPreferences), nil
+	}
+	return json.RawMessage(text), e
+}
+
+func (c *Ctx) getPreferences() {
+	prefs, e := c.s.store.preferencesOf(c.a)
+	if e != nil {
+		respondError(c.w, e)
 		return
 	}
-	if r.Method != "POST" {
-		respondError(w, fail(405, "methodNotAllowed", "Unsupported preference method."))
+	respond(c.w, 200, prefs)
+}
+
+// putPreferences takes any of locale, mode and density; each must be one of its tokens, and a
+// key that is left out keeps its stored value.
+func (c *Ctx) putPreferences() {
+	var input map[string]string
+	if e := readJSON(c.w, c.r, &input); e != nil {
+		respondError(c.w, e)
 		return
 	}
-	var input struct {
-		Locale  string `json:"locale"`
-		Density string `json:"density"`
-	}
-	if e := readJSON(w, r, &input); e != nil {
-		respondError(w, e)
+	stored, e := c.s.store.preferencesOf(c.a)
+	if e != nil {
+		respondError(c.w, e)
 		return
 	}
-	if !contains([]string{"en", "nb"}, input.Locale) || !contains([]string{"compact", "comfortable"}, input.Density) {
-		respondError(w, invalid("preferences", "Unsupported language or density."))
+	var current map[string]string
+	_ = json.Unmarshal(stored, &current)
+	for key, value := range input {
+		if !contains(preferenceTokens[key], value) {
+			respondError(c.w, invalid(key, "Unsupported value for "+key+"."))
+			return
+		}
+		current[key] = value
+	}
+	text := encoded(current)
+	if _, e = c.s.store.db.Exec(`INSERT INTO preferences VALUES(?,?,?) ON CONFLICT(org,actor) DO UPDATE SET json=excluded.json`, c.a.Org, c.a.ID, text); e != nil {
+		respondError(c.w, e)
 		return
 	}
-	if _, e := s.store.db.Exec(`INSERT INTO preferences VALUES(?,?,?,?) ON CONFLICT(org,actor) DO UPDATE SET locale=excluded.locale,density=excluded.density`, a.Org, a.ID, input.Locale, input.Density); e != nil {
-		respondError(w, e)
-		return
-	}
-	respond(w, 200, Object{"saved": true})
+	respond(c.w, 200, json.RawMessage(text))
 }
 
 func (o Operation) membership(r Record) (Record, error) {

@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/cookiejar"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sync"
@@ -19,6 +20,8 @@ var (
 	templateFile string
 	templateErr  error
 )
+
+func init() { pbkdf2Rounds = 1000 }
 
 func TestMain(m *testing.M) {
 	code := m.Run()
@@ -188,11 +191,21 @@ func placedPurchase(t *testing.T, s *Store, order Record) Record {
 	return command(t, s, "lin", p, "place", nil)
 }
 
+// signInBody is the sign-in of a seeded person: their address and demo password.
+func signInBody(who, org string) Object {
+	for _, a := range personas {
+		if a.ID == who {
+			return Object{"email": demoEmail(org, a), "password": demoPassword(org, a), "org": org}
+		}
+	}
+	panic(who)
+}
+
 func clientFor(t *testing.T, url, who, org string) *http.Client {
 	t.Helper()
 	jar, _ := cookiejar.New(nil)
 	client := &http.Client{Jar: jar}
-	response := httpCall(t, client, "POST", url+"/api/v1/session", Object{"actor": who, "org": org})
+	response := httpCall(t, client, "POST", url+"/api/v1/session", signInBody(who, org))
 	if response.StatusCode != 200 {
 		t.Fatal(response.StatusCode)
 	}
@@ -227,4 +240,13 @@ func bodyText(t *testing.T, r *http.Response) string {
 		t.Fatal(e)
 	}
 	return string(body)
+}
+
+func mustURL(t *testing.T, raw string) *url.URL {
+	t.Helper()
+	u, e := url.Parse(raw)
+	if e != nil {
+		t.Fatal(e)
+	}
+	return u
 }
