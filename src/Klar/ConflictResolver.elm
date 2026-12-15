@@ -36,7 +36,7 @@ compared exactly, including spaces; `Nothing` and `Just ""` are distinct.
 Field values are text (`Maybe String`). For a number, convert it when you build
 the `field` (`String.fromInt` or `String.fromFloat`) and back when you apply the
 resolved values (`String.toInt` or `String.toFloat`). The same applies to
-`value`, `automatic` and `onApply`, which all give `Maybe String`. For a whole
+`resolved` and `onApply`, which give each field id with its `Maybe String`. For a whole
 edit form with a 409 that includes number fields, see recipe 2 in `website/RECIPES.md`
 (the 409 path alone, without the full form, is recipe 14).
 

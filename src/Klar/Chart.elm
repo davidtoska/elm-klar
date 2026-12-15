@@ -87,10 +87,14 @@ written as markup: Elm escapes it.
 
 A line, bar or donut chart is a `role="img"` with a text alternative ("Line
 chart. Orders per month. 2 series, 4 points"), followed by a visually hidden
-data table, so the numbers are never only in the picture. The table shows its
-first 120 rows; the next ones, up to 1,000 in all, are behind a native disclosure
-("Show 880 more rows") that a screen reader opens like any other, and past 1,000
-the table ends with how many rows it leaves out.
+data table, so the numbers are never only in the picture. The table is one table
+with a row per category (a scatter: per point; a heat map: per row), up to 1,000 rows: a week of hourly
+points is 168 rows, and a screen reader's table keys reach every one and hear the
+real count. Past 1,000 rows (where a line is drawn from buckets, see `line`) the
+table holds the first 1,000 and ends with how many it leaves out ("... and 2,000
+more rows"): the rows are built on every view, so the bound keeps a long series
+cheap. For a series that long, give people the numbers yourself in a
+[Klar.Table](Klar-Table), which can page, sort and export them.
 Before the table, a line, bar, combo or heat map chart says in words what its
 numbers do, for the first eight series: "Revenue: from 12 (Jan) to 25 (Apr), low
 9 (Mar), high 25 (Apr)." (a bar chart of categories that are not dates gives only
@@ -447,7 +451,7 @@ A period with no data is left out of the axis; send it from the server with a ze
 Weeks are the one period that may also go on a time axis, because every week is seven
 days: for totals per week, give each week its Monday with `dates` (or `byDate`). Each week
 then has its own slot, and a missing week keeps its place on an axis to scale (ticks on
-Mondays), bridged by a dashed line, instead of vanishing. The labels and the tooltip write the Monday's date,
+Mondays while the weeks fit the ticks; a year of weeks gets monthly ticks), bridged by a dashed line, instead of vanishing. The labels and the tooltip write the Monday's date,
 so say "week starting" in the `title` or `description`. Use the ISO week key as a category
 instead when the reader names weeks by number ("W48"). Either way, a week still in
 progress has a partial total and draws as a drop: leave it out, or say so.
