@@ -6,16 +6,18 @@ no contact data, guardians, notes or medical note. More tabs arrive with later s
 -}
 
 import Api
-import Api.People exposing (GuardianRef, Student)
+import Api.People exposing (GuardianRef, Student, Trail)
 import Context exposing (Context)
 import Copy
 import Copy.People as People
 import Html exposing (Html)
 import Klar.Alert as Alert
+import Klar.AuditLog as AuditLog
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.DescriptionList as DescriptionList
+import Klar.Diff as Diff
 import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
@@ -26,9 +28,11 @@ import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Settings as Settings
 import Klar.Table as Table
+import Klar.Tabs as Tabs
 import Klar.Text as Text
 import Klar.Theme as Theme
 import Route
+import Time
 import Ui exposing (Effect(..))
 
 
@@ -37,7 +41,13 @@ type alias Model =
     , student : Remote Student
     , medical : Popover.State
     , guardians : Table.State Int
+    , tabs : Tabs.State Tab
     }
+
+
+type Tab
+    = OverviewTab
+    | HistoryTab
 
 
 type Msg
@@ -45,6 +55,7 @@ type Msg
     | Reload
     | MedicalMsg Popover.Msg
     | GuardiansMsg Table.Msg
+    | TabsMsg (Tabs.Msg Tab)
 
 
 init : Context -> Int -> ( Model, Cmd Msg )
@@ -53,6 +64,7 @@ init context id =
       , student = Remote.Loading
       , medical = Popover.init "student-medical"
       , guardians = Table.init "student-guardians"
+      , tabs = Tabs.init "student-tabs" OverviewTab
       }
     , load context id
     )
@@ -89,6 +101,13 @@ update context msg model =
                     Table.update inner model.guardians
             in
             ( { model | guardians = table }, Cmd.map GuardiansMsg cmd, NoEffect )
+
+        TabsMsg inner ->
+            let
+                ( tabs, cmd ) =
+                    Tabs.update inner model.tabs
+            in
+            ( { model | tabs = tabs }, Cmd.map TabsMsg cmd, NoEffect )
 
 
 view : Context -> Model -> Html Msg
@@ -136,16 +155,88 @@ view context model =
                     Nothing ->
                         []
             }
-        , Layout.stack [ Layout.gap 4 ]
-            (RemoteView.view
-                [ RemoteView.onRetry Reload
-                , RemoteView.id "student-overview"
-                , RemoteView.settings settings
+        , if hasDetail loaded then
+            Tabs.view TabsMsg
+                [ Tabs.ariaLabel (Copy.student locale)
+                , Tabs.settings settings
+                , Tabs.tabs
+                    [ Tabs.tab OverviewTab (People.overview locale) |> Tabs.withPanel (\() -> overviewPanel context model)
+                    , Tabs.tab HistoryTab (People.history locale) |> Tabs.withPanel (\() -> historyPanel context model)
+                    ]
                 ]
-                model.student
-                (overview context model)
-            )
+                model.tabs
+
+          else
+            overviewPanel context model
         ]
+
+
+hasDetail : Maybe Student -> Bool
+hasDetail loaded =
+    case Maybe.andThen .detail loaded of
+        Just _ ->
+            True
+
+        Nothing ->
+            False
+
+
+overviewPanel : Context -> Model -> Html Msg
+overviewPanel context model =
+    Layout.stack [ Layout.gap 4 ]
+        (RemoteView.view
+            [ RemoteView.onRetry Reload
+            , RemoteView.id "student-overview"
+            , RemoteView.settings context.settings
+            ]
+            model.student
+            (overview context model)
+        )
+
+
+{-| The History tab: the audit trail of the student, newest first, with the fields each change touched.
+-}
+historyPanel : Context -> Model -> Html Msg
+historyPanel context model =
+    let
+        locale =
+            Settings.locale context.settings
+    in
+    AuditLog.view
+        [ AuditLog.id "student-history", AuditLog.settings context.settings ]
+        { label = People.history locale
+        , ids = Ids.int
+        , entries = Remote.map (\s -> List.map (entry locale) s.trail) model.student
+        }
+
+
+entry : Locale -> Trail -> AuditLog.Entry Int
+entry locale trail =
+    let
+        base =
+            AuditLog.entry { id = trail.id, actor = trail.user, action = trail.summary, at = Time.millisToPosix trail.at }
+    in
+    if List.isEmpty trail.changes then
+        base
+
+    else
+        AuditLog.withDiff
+            (Diff.fields
+                (List.map
+                    (\c -> { label = People.fieldName locale c.field, before = nonEmpty c.from, after = nonEmpty c.to })
+                    trail.changes
+                )
+            )
+            base
+
+
+nonEmpty : String -> Maybe String
+nonEmpty text =
+    if String.isEmpty text then
+        Nothing
+
+    else
+        Just text
 
 
 {-| The "Medical note" marker on the name: only when the server sent a note (a teacher of the

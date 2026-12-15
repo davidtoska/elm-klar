@@ -1,23 +1,40 @@
 module Copy.People exposing
     ( absentTitle
+    , actionText
+    , addFirst
     , allYears
+    , bulkApply
+    , bulkDone
+    , bulkFailed
+    , bulkGroupLabel
+    , bulkMessage
+    , bulkMove
+    , bulkSetActive
+    , bulkSetLeave
+    , bulkTitle
     , childCard
     , childrenIntro
     , dateOfBirth
     , email
     , enrolledOn
+    , exportAll
+    , fieldName
     , filterGroup
     , filterStatus
     , filterYear
     , groupLabel
+    , history
     , leftOn
     , limitedNote
+    , matchingNote
     , medicalMarker
     , medicalNote
     , myDay
     , myDayEmpty
     , name
     , noChildren
+    , noMatch
+    , noStudents
     , notes
     , number
     , overview
@@ -25,6 +42,7 @@ module Copy.People exposing
     , portalIntro
     , postal
     , primaryGuardian
+    , savedViewsLabel
     , search
     , startIntro
     , studentsIntro
@@ -257,3 +275,172 @@ noChildren locale =
 childCard : Locale -> Int -> String -> String
 childCard locale year group =
     yearShort locale year ++ ", " ++ Locale.pick locale { nb = "klasse ", en = "group " } ++ group
+
+
+history : Locale -> String
+history locale =
+    Locale.pick locale { nb = "Historikk", en = "History" }
+
+
+{-| The label of a field in the history of a record.
+-}
+fieldName : Locale -> String -> String
+fieldName locale field =
+    case field of
+        "number" ->
+            number locale
+
+        "firstName" ->
+            Locale.pick locale { nb = "Fornavn", en = "First name" }
+
+        "lastName" ->
+            Locale.pick locale { nb = "Etternavn", en = "Last name" }
+
+        "dateOfBirth" ->
+            dateOfBirth locale
+
+        "yearLevel" ->
+            yearLabel locale
+
+        "groupId" ->
+            groupLabel locale
+
+        "status" ->
+            filterStatus locale
+
+        "enrolledOn" ->
+            enrolledOn locale
+
+        "leftOn" ->
+            leftOn locale
+
+        "email" ->
+            email locale
+
+        "phone" ->
+            phone locale
+
+        "address" ->
+            Locale.pick locale { nb = "Adresse", en = "Address" }
+
+        "postalCode" ->
+            Locale.pick locale { nb = "Postnummer", en = "Postal code" }
+
+        "city" ->
+            Locale.pick locale { nb = "Sted", en = "City" }
+
+        "notes" ->
+            notes locale
+
+        "medicalNote" ->
+            medicalNote locale
+
+        "language" ->
+            Locale.pick locale { nb = "Språk", en = "Language" }
+
+        other ->
+            other
+
+
+bulkMove : Locale -> String
+bulkMove locale =
+    Locale.pick locale { nb = "Flytt til klasse", en = "Move to group" }
+
+
+bulkSetLeave : Locale -> String
+bulkSetLeave locale =
+    Locale.pick locale { nb = "Sett i permisjon", en = "Set on leave" }
+
+
+bulkSetActive : Locale -> String
+bulkSetActive locale =
+    Locale.pick locale { nb = "Sett aktiv", en = "Set active" }
+
+
+bulkGroupLabel : Locale -> String
+bulkGroupLabel locale =
+    Locale.pick locale { nb = "Klasse for flytting", en = "Group to move to" }
+
+
+bulkApply : Locale -> String
+bulkApply locale =
+    Locale.pick locale { nb = "Utfør", en = "Apply" }
+
+
+{-| The text of a bulk action, with the group's name when it is a move.
+-}
+actionText : Locale -> String -> String
+actionText locale action =
+    case action of
+        "leave" ->
+            bulkSetLeave locale
+
+        "active" ->
+            bulkSetActive locale
+
+        group ->
+            bulkMove locale ++ " " ++ group
+
+
+bulkTitle : Locale -> Int -> String
+bulkTitle locale n =
+    Locale.pick locale
+        { nb = "Endre " ++ String.fromInt n ++ " elever?"
+        , en = "Change " ++ String.fromInt n ++ " students?"
+        }
+
+
+bulkMessage : Locale -> String -> Int -> String
+bulkMessage locale action n =
+    action
+        ++ ": "
+        ++ Locale.pick locale
+            { nb = String.fromInt n ++ " elever blir endret."
+            , en = String.fromInt n ++ " students will be changed."
+            }
+
+
+matchingNote : Locale -> String -> String
+matchingNote locale filter =
+    Locale.pick locale { nb = "Alle som treffer: ", en = "Everyone matching: " }
+        ++ (if String.isEmpty filter then
+                Locale.pick locale { nb = "ingen filter", en = "no filter" }
+
+            else
+                filter
+           )
+
+
+bulkDone : Locale -> Int -> String
+bulkDone locale n =
+    Locale.pick locale { nb = String.fromInt n ++ " elever endret.", en = String.fromInt n ++ " students changed." }
+
+
+bulkFailed : Locale -> String
+bulkFailed locale =
+    Locale.pick locale { nb = "Endringen ble ikke utført", en = "The change was not made" }
+
+
+exportAll : Locale -> String
+exportAll locale =
+    Locale.pick locale { nb = "Eksporter alle (CSV)", en = "Export all matching (CSV)" }
+
+
+savedViewsLabel : Locale -> String
+savedViewsLabel locale =
+    Locale.pick locale { nb = "Visninger", en = "Views" }
+
+
+noMatch : Locale -> String
+noMatch locale =
+    Locale.pick locale { nb = "Ingen elever treffer", en = "No students match" }
+
+
+noStudents : Locale -> String
+noStudents locale =
+    Locale.pick locale { nb = "Ingen elever ennå", en = "No students yet" }
+
+
+addFirst : Locale -> String
+addFirst locale =
+    Locale.pick locale { nb = "Legg til den første eleven", en = "Add the first student" }

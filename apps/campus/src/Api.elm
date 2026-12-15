@@ -1,6 +1,7 @@
 module Api exposing
     ( Failure
     , Keys
+    , exportUrl
     , fieldMessage
     , get
     , initKeys
@@ -141,6 +142,41 @@ listUrlWith path filters r =
             ++ sort
             ++ search
             ++ (filters |> List.filter (\( _, value ) -> value /= "") |> List.map (\( name, value ) -> Url.Builder.string name value))
+        )
+
+
+{-| The CSV of everything the list matches: the list's own address without the paging.
+-}
+exportUrl : String -> List ( String, String ) -> Table.Query -> String
+exportUrl path filters query =
+    let
+        sort =
+            case query.sort of
+                ( column, direction ) :: _ ->
+                    [ ( "sort", Table.columnName column )
+                    , ( "dir"
+                      , if direction == Table.Descending then
+                            "desc"
+
+                        else
+                            "asc"
+                      )
+                    ]
+
+                [] ->
+                    []
+
+        search =
+            if String.isEmpty (String.trim query.search) then
+                []
+
+            else
+                [ ( "q", String.trim query.search ) ]
+    in
+    Url.Builder.absolute [ "api", path ]
+        ((sort ++ search ++ filters)
+            |> List.filter (\( _, value ) -> value /= "")
+            |> List.map (\( name, value ) -> Url.Builder.string name value)
         )
 
 

@@ -33,6 +33,7 @@ type Effect
     | GoTo String
     | ReplaceUrl String
     | GoToNotice String String
+    | Notice String String
 
 
 date : Settings -> String -> String

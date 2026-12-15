@@ -21,11 +21,19 @@ type studentRow struct {
 	View      string  `json:"view"`
 	Email     *string `json:"email,omitempty"`
 	Phone     *string `json:"phone,omitempty"`
+	// PrimaryGuardian is empty in a limited row (S4).
+	PrimaryGuardian *string `json:"primaryGuardian,omitempty"`
+	notes           string
 }
 
-func (s *Server) studentsList(c *Ctx) (any, error) {
+const primaryGuardianSQL = `COALESCE((SELECT gu.first_name||' '||gu.last_name FROM student_guardians sg JOIN guardians gu ON gu.id=sg.guardian_id
+	WHERE sg.student_id=s.id AND sg.is_primary=1 LIMIT 1),'')`
+
+// studentsSpec is the filter set of the students list; the list, the export and the bulk
+// actions all read their matching rows through it, so they cannot disagree.
+func (c *Ctx) studentsSpec() (*listSpec, error) {
 	l := &listSpec{
-		columns: `s.id,s.number,s.first_name,s.last_name,s.year_level,s.group_id,COALESCE(g.name,''),s.status,s.version,s.email,s.phone`,
+		columns: `s.id,s.number,s.first_name,s.last_name,s.year_level,s.group_id,COALESCE(g.name,''),s.status,s.version,s.email,s.phone,` + primaryGuardianSQL + `,s.notes`,
 		from:    `students s LEFT JOIN groups g ON g.id=s.group_id`,
 		sorts: map[string]string{"name": "s.sort_name", "number": "s.number", "yearLevel": "s.year_level",
 			"group": "COALESCE(g.name,'')", "status": "s.status"},
@@ -65,13 +73,18 @@ func (s *Server) studentsList(c *Ctx) (any, error) {
 		l.and("s.enrolled_on <= ?", to)
 	}
 	l.like(c.q("q"), "s.sort_name", "s.number")
-	groupsFull := c.fullGroups()
-	return c.paged(l, func(rows *sql.Rows) (any, error) {
+	return l, nil
+}
+
+// scanStudentRow reads one row of studentsSpec; contact data and the primary guardian stay
+// out of a limited row.
+func (c *Ctx) scanStudentRow(groupsFull map[int64]bool) func(*sql.Rows) (studentRow, error) {
+	return func(rows *sql.Rows) (studentRow, error) {
 		var r studentRow
 		var group sql.NullInt64
-		var email, phone string
-		if err := rows.Scan(&r.ID, &r.Number, &r.FirstName, &r.LastName, &r.YearLevel, &group, &r.Group, &r.Status, &r.Version, &email, &phone); err != nil {
-			return nil, err
+		var email, phone, guardian, notes string
+		if err := rows.Scan(&r.ID, &r.Number, &r.FirstName, &r.LastName, &r.YearLevel, &group, &r.Group, &r.Status, &r.Version, &email, &phone, &guardian, &notes); err != nil {
+			return r, err
 		}
 		if group.Valid {
 			r.GroupID = &group.Int64
@@ -79,10 +92,20 @@ func (s *Server) studentsList(c *Ctx) (any, error) {
 		r.View = "limited"
 		if c.studentFull(group, groupsFull) {
 			r.View = "full"
-			r.Email, r.Phone = &email, &phone
+			r.notes = notes
+			r.Email, r.Phone, r.PrimaryGuardian = &email, &phone, &guardian
 		}
 		return r, nil
-	})
+	}
+}
+
+func (s *Server) studentsList(c *Ctx) (any, error) {
+	l, err := c.studentsSpec()
+	if err != nil {
+		return nil, err
+	}
+	scan := c.scanStudentRow(c.fullGroups())
+	return c.paged(l, func(rows *sql.Rows) (any, error) { return scan(rows) })
 }
 
 type guardianRef struct {

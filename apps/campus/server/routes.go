@@ -23,6 +23,13 @@ func routeTable(s *Server) []route {
 		{kind: "read", method: "GET", pattern: "/api/students/{id}", permission: "student.read", handler: s.studentGet},
 		{kind: "write", method: "POST", pattern: "/api/students", permission: "student.write", handler: s.studentCreate},
 		{kind: "write", method: "PUT", pattern: "/api/students/{id}", permission: "student.write", handler: s.studentUpdate},
+		{kind: "stream", method: "GET", pattern: "/api/students/export.csv", permission: "student.read", handler: s.exportStudents},
+		{kind: "query", method: "POST", pattern: "/api/students/bulk/count", permission: "student.write", handler: s.bulkCount},
+		{kind: "write", method: "POST", pattern: "/api/students/bulk", permission: "student.write", handler: s.bulkApply},
+		{kind: "read", method: "GET", pattern: "/api/saved-views/{list}", permission: permSession, handler: s.viewsGet},
+		{kind: "write", method: "PUT", pattern: "/api/saved-views/{list}", permission: permSession, handler: s.viewsPut},
+		{kind: "write", method: "POST", pattern: "/api/guardians", permission: "guardian.write", handler: s.guardianCreate},
+		{kind: "write", method: "PUT", pattern: "/api/guardians/{id}", permission: "guardian.write", handler: s.guardianUpdate},
 		{kind: "read", method: "GET", pattern: "/api/guardians", permission: "guardian.read", handler: s.guardiansList},
 		{kind: "read", method: "GET", pattern: "/api/guardians/{id}", permission: "guardian.read", handler: s.guardianGet},
 		{kind: "read", method: "GET", pattern: "/api/staff", permission: "staff.read", handler: s.staffList},
@@ -58,6 +65,8 @@ func (s *Server) wrap(r route) http.HandlerFunc {
 		return s.write(r.permission, r.handler)
 	case "query":
 		return s.query(r.permission, r.handler)
+	case "stream":
+		return s.stream(r.permission, r.handler)
 	}
 	return s.auth(r.permission, r.method == "POST" && r.pattern == "/api/demo-session", r.handler)
 }
@@ -95,5 +104,19 @@ func (s *Server) auth(permission string, transactional bool, h handler) http.Han
 			return
 		}
 		writeJSON(w, 200, out)
+	}
+}
+
+// stream registers a GET whose handler writes the response itself (a CSV file); an error
+// before the first byte is answered as JSON.
+func (s *Server) stream(permission string, h handler) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		c, err := s.prepare(w, r, permission, false)
+		if err == nil {
+			_, err = h(c)
+		}
+		if err != nil {
+			writeProblem(w, err)
+		}
 	}
 }

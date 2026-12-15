@@ -103,6 +103,36 @@ func (c *Ctx) dateParam(param string) (string, error) {
 	return v, nil
 }
 
+func (l *listSpec) condition() string {
+	if len(l.where) == 0 {
+		return ""
+	}
+	return " WHERE " + strings.Join(l.where, " AND ")
+}
+
+// orderBy validates sort and dir against the list's own map and answers the ORDER BY clause.
+func (c *Ctx) orderBy(l *listSpec) (string, error) {
+	sortKey, dir := l.defaultSort, l.defaultDir
+	if v := c.q("sort"); v != "" {
+		if _, ok := l.sorts[v]; !ok {
+			return "", c.invalidParam("sort", "Unknown sort key.", "Ukjent sorteringsnøkkel.")
+		}
+		sortKey = v
+	}
+	if v := c.q("dir"); v != "" {
+		switch strings.ToLower(v) {
+		case "asc":
+			dir = "ASC"
+		case "desc":
+			dir = "DESC"
+		default:
+			return "", c.invalidParam("dir", "Use asc or desc.", "Bruk asc eller desc.")
+		}
+	}
+	dir = strings.ToUpper(dir)
+	return " ORDER BY " + l.sorts[sortKey] + " " + dir + ", " + l.pk + " " + dir, nil
+}
+
 // paged runs the counted, sorted, windowed query of a list.
 func (c *Ctx) paged(l *listSpec, scan func(*sql.Rows) (any, error)) (*Page, error) {
 	page, size := 1, 25
@@ -120,34 +150,17 @@ func (c *Ctx) paged(l *listSpec, scan func(*sql.Rows) (any, error)) (*Page, erro
 		}
 		size = n
 	}
-	sortKey, dir := l.defaultSort, l.defaultDir
-	if v := c.q("sort"); v != "" {
-		if _, ok := l.sorts[v]; !ok {
-			return nil, c.invalidParam("sort", "Unknown sort key.", "Ukjent sorteringsnøkkel.")
-		}
-		sortKey = v
+	order, err := c.orderBy(l)
+	if err != nil {
+		return nil, err
 	}
-	if v := c.q("dir"); v != "" {
-		switch strings.ToLower(v) {
-		case "asc":
-			dir = "ASC"
-		case "desc":
-			dir = "DESC"
-		default:
-			return nil, c.invalidParam("dir", "Use asc or desc.", "Bruk asc eller desc.")
-		}
-	}
-	dir = strings.ToUpper(dir)
-	cond := ""
-	if len(l.where) > 0 {
-		cond = " WHERE " + strings.Join(l.where, " AND ")
-	}
+	cond := l.condition()
 	var total int
 	if err := c.db.QueryRow("SELECT count(*) FROM "+l.from+cond, l.args...).Scan(&total); err != nil {
 		return nil, err
 	}
 	args := append(append([]any{}, l.args...), size, (page-1)*size)
-	rows, err := c.db.Query("SELECT "+l.columns+" FROM "+l.from+cond+" ORDER BY "+l.sorts[sortKey]+" "+dir+", "+l.pk+" "+dir+" LIMIT ? OFFSET ?", args...)
+	rows, err := c.db.Query("SELECT "+l.columns+" FROM "+l.from+cond+order+" LIMIT ? OFFSET ?", args...)
 	if err != nil {
 		return nil, err
 	}

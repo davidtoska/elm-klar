@@ -38,12 +38,13 @@ Nygård (registrar), Ingrid Solberg and Jonas Berg (teachers), Kari Haugen and O
 |---|---|---|
 | 1 | Sign in (`/sign-in` is the shell state, not a route) | built |
 | 2 | Start (`/`): three tiles, and for a teacher their sections | built (S2); the final form comes with S12 and S21 |
-| 3 | Students (`/students`): year, group, status filters and search in the address | built (S2); bulk, saved views, exports come with S4 |
-| 4 | Student (`/students/:id`): Overview, guardians, medical marker | partial: no tabs beyond Overview, no actions |
+| 3 | Students (`/students`): year, group, status filters and search in the address | built (S2, S4): primary guardian column, saved views per person, bulk (group, leave, active) with the server's count, CSV of all matching and of the page, empty states |
+| 4 | Student (`/students/:id`): Overview, guardians, medical marker | partial: Overview and History (S4, audit with diffs); Enrolment, Grades, Attendance come later |
 | 27 | Guardian portal home (`/portal`): a card per child | partial (S2 landing; S20 builds the rest) |
 | + | Settings (`/settings`), Not found, No access | built |
 | 5 | Student form (`/students/new`, `/students/:id/edit`): identity, school, contact, notes, guardian rows (pick by server search or add inline); client rules (age 11-21 on the enrolment day, exactly one primary and one billing guardian, number `S-nnnnn`); server field errors on fields and rows; 409 with `ConflictResolver`; `LeaveGuard`; Ctrl+S; `n` on the list (S3, 14 Dec) | built; the 409 merge covers the student's fields and the guardian rows (one compared field "Guardians"); the side menu asks like every link |
-| 6-26, 28-30 | Guardians, Staff, Catalogue, Rooms, Sections, Roster editor, Timetable, Clash report, Registers, Register, Absence notices, Absence log, Attendance report, Gradebooks, Categories, Gradebook, Approvals, Close term, Report cards, Printed report card, Grades report, Users and roles, Audit log, School settings | planned |
+| 6 | Guardians (`/guardians`, `/guardians/:id`): list with children count, detail, drawer edit | planned (S4 left; the server routes are built) |
+| 7-26, 28-30 | Staff, Catalogue, Rooms, Sections, Roster editor, Timetable, Clash report, Registers, Register, Absence notices, Absence log, Attendance report, Gradebooks, Categories, Gradebook, Approvals, Close term, Report cards, Printed report card, Grades report, Users and roles, Audit log, School settings | planned |
 | 31-39 | Extensions: messages, follow-up, cover, admissions board and ranking, invoices, billing run, term calendar, import applicants | planned |
 
 ## Data model (migrations 1 and 2)
@@ -78,6 +79,10 @@ one transaction with an audit row and replay the stored answer for the same key.
 | GET | `/api/students` (sort name, number, yearLevel, group, status; filters yearLevel, group, status, from, to, q), `/api/students/{id}` | student.read |
 | POST, PUT | `/api/students`, `/api/students/{id}` (guardian rows, unique number, age 11-21 on the enrolment date, one primary and one billing guardian, `version`) | student.write |
 | GET | `/api/guardians` (sort name, children), `/api/guardians/{id}` | guardian.read |
+| POST, PUT | `/api/guardians`, `/api/guardians/{id}` (unique email, `version`, 409 with `current`) | guardian.write |
+| GET | `/api/students/export.csv` (the list's parameters, no paging; BOM, formula guard, audited; a limited row has no contact data) | student.read |
+| POST | `/api/students/bulk/count`, `/api/students/bulk` (action setGroup or setStatus leave/active on `ids` or a `query` with `except`; at most 5 000; 422 refuses the whole action) | student.write |
+| GET, PUT | `/api/saved-views/{list}` (`{views}`, null before the first save; at most 50 views, 64 KiB) | signed in |
 | GET | `/api/staff` (filters kind, department, active), `/api/staff/{id}` | staff.read |
 | GET | `/api/courses` (filters department, yearLevel, kind, active), `/api/courses/{id}`, `/api/rooms` | course.read |
 | GET | `/api/sections` (term defaults to the current term; filters department, yearLevel, teacher, full, gradeStatus; sort name, course, block, fill, waitlist, gradeStatus), `/api/sections/{id}` | section.read |

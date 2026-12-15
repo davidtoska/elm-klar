@@ -76,7 +76,13 @@ viewShell model session =
         , shortcuts = Html.Attributes.map ChromeMsg (Chrome.listen (Types.env model) model.chrome)
         , overlays =
             LeaveGuard.view GuardMsg [ LeaveGuard.settings model.settings ] model.guard
-                :: List.map (Overlay.map ChromeMsg) (Chrome.overlays (Types.env model) model.chrome)
+                :: (if model.route == Route.Students then
+                        List.map (Overlay.map StudentsMsg) (Page.Students.overlays model.settings model.students)
+
+                    else
+                        []
+                   )
+                ++ List.map (Overlay.map ChromeMsg) (Chrome.overlays (Types.env model) model.chrome)
         }
         (viewPage model session)
 
