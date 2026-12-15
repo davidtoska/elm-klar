@@ -294,3 +294,36 @@ test('C12 empty and failed: no hits, then offline with retry', { timeout: 60000 
   await click(page, 'button', 'Try again');
   await page.wait(`!${byRole('button', 'Try again')} && document.querySelectorAll('tbody tr').length > 1`, 'rows after the retry');
 });
+
+// S7: the customer list keeps its filters in the address, and the form shows a server-only rule on its field.
+test('S7 customers: the overdue filter lives in the address; the form puts a duplicate organisation number on its field', { timeout: 60000 * 4 }, async () => {
+  const total = (await api(app.url, cookie, 'GET', '/api/customers?overdue=true&pageSize=200')).body;
+  assert.ok(total.total > 0, 'the seed has customers with overdue invoices');
+  await visit('/customers?overdue=true');
+  await settled('Customers');
+  await page.wait(`document.body.innerText.includes(${JSON.stringify(total.items[0].number)})`, 'an overdue customer');
+  await page.send('Page.reload');
+  await settled('Customers');
+  assert.match(await page.evaluate('location.search'), /overdue=true/, 'a reload keeps the filter');
+
+  const before = (await api(app.url, cookie, 'GET', '/api/customers?pageSize=1')).body.total;
+  await visit('/customers/new');
+  await settled('New customer');
+  await fill(page, 'Name', 'C5 Nordlys AS');
+  await fill(page, 'Organisation number', '987654326');
+  await click(page, 'button', 'Save');
+  await see(page, 'not a valid organisation number');
+  await fill(page, 'Organisation number', '987654325');
+  await click(page, 'button', 'Save');
+  await page.wait(`location.pathname.startsWith('/customers/') && !location.pathname.endsWith('/new')`, 'the new customer page');
+  assert.equal((await api(app.url, cookie, 'GET', '/api/customers?pageSize=1')).body.total, before + 1, 'one customer was created');
+
+  await visit('/customers/new');
+  await settled('New customer');
+  await fill(page, 'Name', 'C5 Nordlys Dublett AS');
+  await fill(page, 'Organisation number', '987654325');
+  await click(page, 'button', 'Save');
+  await see(page, 'already uses this organisation number');
+  assert.equal((await api(app.url, cookie, 'GET', '/api/customers?pageSize=1')).body.total, before + 1, 'the duplicate was not created');
+  assert.deepEqual(problems(page, /401|422|Failed to load resource/), []);
+});

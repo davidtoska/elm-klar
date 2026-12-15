@@ -83,6 +83,9 @@ func (s *Server) localDay() string {
 }
 
 func answer(w http.ResponseWriter, c *Ctx, out any) {
+	if _, raw := out.(rawAnswer); raw {
+		return
+	}
 	writeJSON(w, c.status, out)
 }
 

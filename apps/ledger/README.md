@@ -87,6 +87,11 @@ customers in six currencies, about 2 600 invoices with payments, credit notes an
 about 9 500 journal entries (over 20 000 lines), and bank transactions, some of them not yet
 matched. Delete `data/ledger.sqlite*` to start over.
 
+Customer edge cases by number (seed text is English): `C-00001` has a 120-character name,
+`C-00002` is "Bjørnsgård Sjømat & Fiskeri AS", `C-00003` "O'Brien Marine Ltd", and `C-00004`
+is `=SUM(A1:A9) Shipping AS` with no email or VAT number, so the CSV export shows the guard
+(`'=SUM...`).
+
 ## API shape
 
 JSON under `/api`. Lists answer `{items, total, page, pageSize}` and accept `page`,

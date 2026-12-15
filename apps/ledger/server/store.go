@@ -218,6 +218,23 @@ CREATE TABLE preferences(
   user_id INTEGER PRIMARY KEY REFERENCES users(id),
   json TEXT NOT NULL);
 `},
+	{6, "customer details and saved views", `
+ALTER TABLE customers ADD COLUMN org_no TEXT NOT NULL DEFAULT '';
+ALTER TABLE customers ADD COLUMN address TEXT NOT NULL DEFAULT '';
+ALTER TABLE customers ADD COLUMN postal_code TEXT NOT NULL DEFAULT '';
+ALTER TABLE customers ADD COLUMN city TEXT NOT NULL DEFAULT '';
+ALTER TABLE customers ADD COLUMN contact_name TEXT NOT NULL DEFAULT '';
+ALTER TABLE customers ADD COLUMN phone TEXT NOT NULL DEFAULT '';
+ALTER TABLE customers ADD COLUMN language TEXT NOT NULL DEFAULT 'nb';
+ALTER TABLE customers ADD COLUMN credit_limit INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE customers ADD COLUMN notes TEXT NOT NULL DEFAULT '';
+UPDATE customers SET language = CASE WHEN country='NO' THEN 'nb' ELSE 'en' END;
+CREATE INDEX customers_org_no ON customers(org_no) WHERE org_no<>'';
+CREATE INDEX invoices_customer_status ON invoices(customer_id, status, due_date);
+CREATE TABLE saved_views(
+  user_id INTEGER NOT NULL REFERENCES users(id), list TEXT NOT NULL, json TEXT NOT NULL, updated_at TEXT NOT NULL,
+  PRIMARY KEY(user_id, list));
+`},
 }
 
 func (s *Store) migrate() error {

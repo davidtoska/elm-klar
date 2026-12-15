@@ -118,3 +118,9 @@ Format: what, where, workaround. Nothing in the library was changed.
     the one `h1` of the page there (COMMON 2.8), so it gives `StatusPage.headingLevel 1` and its own
     title text. A `StatusPage.inShell` kind that draws the `h1` itself would remove the call.
     Confirmed in run B9: the Not found case passes (one `h1`, shell drawn, title "Not found").
+16. **The server's CSV of everything that matches cannot be offered as a link.** `Link.external` takes
+    absolute http(s) addresses only, and `Link.internal "/api/customers/export.csv?..."` is taken for a
+    route by `AppShell.onUrlRequest`. `Link.download` carries the text inside the link, which would mean
+    fetching the whole export first. Workaround (S7): the customers list offers `Table.exportCsv` (what is
+    on screen); the route `GET /api/customers/export.csv` exists and is tested. Request: a link target for a
+    same-origin file download (an `href` with the `download` attribute), or `Link.internal` that skips the router.
