@@ -1186,6 +1186,65 @@ Traps:
 - `Remote.refresh` keeps the old hits dimmed while the next search runs; `NotAsked` says
   "Type to search". Cap the number of hits on the server.
 
+### In the rows of a group (Spec.rows)
+
+Every row has its own search text, so one `Remote` and one "last text" no longer fit, and a
+before-and-after comparison per row is easy to get wrong (pairing rows by position breaks
+when a row is removed). Keep the hits by the search text instead: they are the same in every
+row. Then there is nothing to compare and no late answer to drop: after each `update` search
+the texts that have no entry yet, and draw each row with the entry for its own `Form.query`.
+
+```elm
+-- spec: a row form with Spec.with (Spec.choice productIds "Product" |> Spec.required)
+--       and Spec.with (Spec.number "Quantity" |> Spec.required |> Spec.initial (Just 1));
+--       f = Form.fields orderForm, f.lines : Form.Field (Form.Rows LineFields)
+-- model: form : Form.State (), products : Dict String (Remote (List (Select.Option ProductId)))
+type Msg = FormMsg Form.Msg | GotProducts String (Result Remote.Problem (List (Select.Option ProductId)))
+
+update msg model =
+    case msg of
+        FormMsg inner ->
+            let
+                ( state, cmd ) = Form.update orderForm inner model.form
+                wanted =
+                    Form.rowFields f.lines state
+                        |> List.map (\line -> Form.query line.product state)
+                        |> List.filter (\text -> Dict.get text model.products |> Maybe.map Remote.isFailed |> Maybe.withDefault True)
+                        |> Set.fromList |> Set.toList
+            in
+            ( { model | form = state, products = List.foldl (\text -> Dict.insert text Remote.Loading) model.products wanted }
+            , Cmd.batch (Cmd.map FormMsg cmd :: List.map (\text -> searchProducts text (GotProducts text)) wanted)
+            )
+
+        GotProducts text result ->
+            ( { model | products = Dict.insert text (Remote.fromResult result) model.products }, Cmd.none )
+
+lineView model v line =   -- one row; v = Form.bind locale FormMsg orderForm model.form
+    Form.select v line.product
+        (Dict.get (Form.query line.product model.form) model.products |> Maybe.withDefault Remote.Loading)
+        [ Select.serverSearch ]
+```
+
+Traps:
+
+- A closed list has the query `""`, so the first `update` fetches `""` once for all rows: the
+  list a row shows when it opens. No search at `init` is needed.
+- A text is searched when it has no entry or its entry failed, so a failed search is asked
+  again on the user's next change in the form (typing on, opening the list); no retry message.
+- The hits are a cache by text: empty `products` when the data behind it changes (after a save
+  that adds a product) or when you `init` the form for another record. It grows by one entry
+  per text typed, which is small for a form's lifetime; empty it with the form.
+- There is no minimum length: every text (also one letter) is searched. For a guard, filter
+  `wanted` by `String.length text >= 2` and give the select `Remote.NotAsked` for shorter texts.
+- Each new text starts at `Remote.Loading`, so the open list shows loading rows instead of the
+  previous hits dimmed (the single-field recipe above keeps them with `Remote.refresh`).
+- When the hits depend on another field of the row (the row's warehouse), key the `Dict` by
+  both, `( warehouse, text )`.
+- Load the saved rows with `Form.fillRows` and give each its option with `Form.setOption`
+  inside the same `fill`, so no `List.map2` over the rows is needed.
+- A value every new row starts with (a quantity of 1) is `Spec.initial` on the row's field, so
+  a row added with `Form.addRow` is not "Required" on the first save.
+
 Real: the hand-wired variant is recipe 6 (calendar `Workplace.elm`).
 
 ## 14. A save answered with 409: keep the edits, show the server's version

@@ -170,6 +170,7 @@ type alias SpecData control output =
     , fromData : String -> Data -> control
     , limits : Limits
     , rows : Maybe RowsPlan
+    , start : Maybe control
     , few : Locale -> Int -> String
     , read : String -> Locale -> Data -> Result (List Found) output
     , reword : Maybe ((Locale -> String) -> Spec control output)
@@ -282,7 +283,8 @@ with (Spec spec) (Builder b) =
             , shown = Maybe.withDefault (\_ -> spec.label) spec.shown
             , hint = spec.hint
             , required = spec.required
-            , initial = spec.toRaw spec.empty
+            , empty = spec.toRaw spec.empty
+            , start = spec.toRaw (Maybe.withDefault spec.empty spec.start)
             , limits = spec.limits
             , step = b.current
             , rows = spec.rows
@@ -923,6 +925,7 @@ conditions label ruleFields =
         , fromData = \key data -> ruleIn key data
         , limits = noLimits
         , rows = Nothing
+        , start = Nothing
         , few = \locale _ -> Locale.pick locale { nb = "Legg til en betingelse", en = "Add a condition" }
         , read =
             \key locale data ->
@@ -993,6 +996,7 @@ rows names (Form sub) =
         , fromData = \key data -> Rows (List.map (\id -> sub.fieldsAt (rowPrefix key id)) (rowIds key data))
         , limits = noLimits
         , rows = Just (RowsPlan { item = names.item, minimum = 0, maximum = Nothing, defsAt = sub.defsAt, conditionsAt = sub.conditionsAt, liveAt = sub.liveAt })
+        , start = Nothing
         , few = \locale n -> Locale.pick locale { nb = "Legg til minst " ++ String.fromInt n, en = "Add at least " ++ String.fromInt n }
         , read =
             \key locale data ->
@@ -1068,6 +1072,7 @@ makeRefusing refusal label empty toRaw fromRaw finish =
         , fromData = \key data -> lookup key data |> Maybe.andThen fromRaw |> Maybe.withDefault empty
         , limits = noLimits
         , rows = Nothing
+        , start = Nothing
         , few = \locale n -> Locale.pick locale { nb = "Velg minst " ++ String.fromInt n, en = "Choose at least " ++ String.fromInt n }
         , read =
             \key locale data ->
@@ -1122,6 +1127,7 @@ requiredWith message (Spec spec) =
         , fromData = spec.fromData
         , limits = spec.limits
         , rows = spec.rows
+        , start = spec.start
         , few = spec.few
         , read =
             \key locale data ->
@@ -1226,6 +1232,7 @@ oneWith message (Spec spec) =
         , fromData = spec.fromData
         , limits = spec.limits
         , rows = spec.rows
+        , start = spec.start
         , few = spec.few
         , read =
             \key locale data ->
@@ -1461,6 +1468,16 @@ hint help =
 serverKey : String -> Spec c o -> Spec c o
 serverKey key =
     keeping (\data -> { data | serverKey = Just key })
+
+
+{-| The value a field starts with (`Spec.initial`): in `init`, in every new row
+(`addRow`, the rows of `atLeast`, the rows `fillRows` makes before it fills
+them) and as the field's baseline there. A hidden field (`shownWhen`) is still
+read as empty.
+-}
+initial : c -> Spec c o -> Spec c o
+initial value =
+    keeping (\data -> { data | start = Just value })
 
 
 labelIn : (Locale -> String) -> Spec c o -> Spec c o
@@ -1863,7 +1880,7 @@ rebuildOne : Dict String Raw -> Dict String Slot -> Def -> Dict String Slot
 rebuildOne baseline old def =
     case def.rows of
         Nothing ->
-            Dict.singleton def.key (putRaw (Dict.get def.key baseline |> Maybe.withDefault def.initial) (newSlot def))
+            Dict.singleton def.key (putRaw (Dict.get def.key baseline |> Maybe.withDefault def.start) (newSlot def))
 
         Just (RowsPlan plan) ->
             let
@@ -2541,7 +2558,7 @@ rowFirstKey (RowsPlan plan) prefix groupKey =
 -}
 entryOf : Def -> String
 entryOf def =
-    entryFor def.key def.initial
+    entryFor def.key def.empty
 
 
 {-| The DOM id the focus goes to for a field of this kind with this key: the

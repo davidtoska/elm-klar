@@ -301,7 +301,8 @@ runs at once ("the end date is after the start date"), on the step of its field;
 attribute `Transfer.serverSearch`), fetch the options when `query` changes, and
 load a saved value with `setOption` (the saved values of a `multiSelect` or a
 `transfer` with `setOptions`), so its label shows before the first search. In
-the rows of a group every row has its own search: see `query`.
+the rows of a group every row has its own search; keep the hits by the search
+text: see `query`.
 
 **Several controls for one field.** A `choice` or `choices` field can be drawn by
 any of its controls, also by two at once or by a different one on a narrow screen:
@@ -324,7 +325,8 @@ button that goes there.
 **Rows.** `Spec.rows` declares a repeating group once. Every row has a number
 that stays with it while it lives, so the DOM ids, the focus and the state of a
 select follow the row when another row is removed; "Contact 2" in the words is
-the position.
+the position. A new row's fields start with the values declared with
+`Spec.initial` in the row's form, the same values as in `init`.
 
 **A rule builder in a row.** `Spec.conditions` is the kind for the conditions of a
 rule, drawn with `ruleBuilder`. In a row of a group it sits next to the outcome of
@@ -560,9 +562,12 @@ fields =
 -- VALUES AND STATE
 
 
-{-| A form with every field empty, nothing touched, the first step, a group of
-rows with its minimum number of empty rows, and that state as the baseline. Each
-field's component gets its DOM id here.
+{-| A form with every field empty (or at its `Spec.initial` value), nothing
+touched, the first step, a group of rows with its minimum number of new rows,
+and that state as the baseline. Each field's component gets its DOM id here.
+A constant default is declared with `Spec.initial`; a default known only at run
+time (today's date) is `set` after `init`, then `markClean`. A new row gets only
+the declared ones.
 -}
 init : Form step fields values -> State step
 init =
@@ -671,24 +676,40 @@ text with the request so that a late answer to an old text can be dropped.
 
 **In the rows of a group** (`Spec.rows`) every row's field has its own search
 text, list and chosen value; the options are an argument of the view, so the
-form keeps none of them. Give each row its own options: keep the results by the
-row's `domId`, which stays with the row while it lives and is not used again
-in the same `State`, and fetch for the row whose `query` changed. A new `init`
-numbers the rows from 1 again, so clear the kept results when you `init` the
-form again (after a save, for another record). One list for all rows would show
-one row's hits in every row.
+form keeps none of them. Keep the hits by the search text instead of by row:
+hits for "bolt" are the same in every row, so no before-and-after comparison,
+no row ids and no check for a late answer are needed. After each `update`,
+search every text that some row asks for and that has no entry yet; the view
+of a row shows the entry for its own `query`, so an answer to an old text is
+never drawn. One list for all rows instead would show one row's hits in every
+row. When the hits depend on another field of the row (a warehouse), key them
+by both. See recipe 13 in `website/RECIPES.md` for the whole wiring.
 
-    -- the model: hits : Dict String (Remote (List (Select.Option ProductId)))
+    -- the model: products : Dict String (Remote (List (Select.Option ProductId)))
     -- for a row field `product : Form.Field (Maybe ProductId)`
-    searches : Form.State () -> Form.State () -> List { row : String, text : String }
-    searches before after =
-        Form.rowFields fields.lines after
-            |> List.filter (\line -> Form.query line.product before /= Form.query line.product after)
-            |> List.map (\line -> { row = Form.domId line.product, text = Form.query line.product after })
+    FormMsg inner ->
+        let
+            ( state, cmd ) =
+                Form.update form inner model.form
+
+            wanted =
+                Form.rowFields fields.lines state
+                    |> List.map (\line -> Form.query line.product state)
+                    -- not asked yet, or failed (asked again on the next change)
+                    |> List.filter (\text -> Dict.get text model.products |> Maybe.map Remote.isFailed |> Maybe.withDefault True)
+                    |> Set.fromList
+                    |> Set.toList
+        in
+        ( { model | form = state, products = List.foldl (\text -> Dict.insert text Remote.Loading) model.products wanted }
+        , Cmd.batch (Cmd.map FormMsg cmd :: List.map (\text -> searchProducts text (GotProducts text)) wanted)
+        )
+
+    GotProducts text result ->
+        ( { model | products = Dict.insert text (Remote.fromResult result) model.products }, Cmd.none )
 
     -- in the view of a row
     Form.select v row.product
-        (Dict.get (Form.domId row.product) model.hits |> Maybe.withDefault (Remote.Loaded []))
+        (Dict.get (Form.query row.product model.form) model.products |> Maybe.withDefault Remote.Loading)
         [ Select.serverSearch ]
 
 -}
@@ -1570,7 +1591,10 @@ quantityInput =
 
 {-| The button that adds a row to a group, with the group's problem under it
 ("Add at least 1") when that is showing. The new row is added at the end and its
-first field gets the focus. The button's DOM id is the group's: it is where the
+first field gets the focus. Its fields start empty, or with the value declared
+with [`Spec.initial`](Klar-Form-Spec#initial) in the row's form (a minimum mark
+of 4, a quantity of 1), so a field the user need not change is not "Required" on
+the first save. The button's DOM id is the group's: it is where the
 summary and the focus after removing the last row lead. At the limit of
 `Spec.atMost` the button is unavailable (it keeps its place and focus).
 

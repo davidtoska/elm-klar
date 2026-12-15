@@ -44,7 +44,7 @@ import Klar.TreeSelect as TreeSelect
 
 newSlot : Def -> Slot
 newSlot def =
-    case def.initial of
+    case def.empty of
         RText value ->
             SText value
 
@@ -155,7 +155,7 @@ seedOne : Def -> Dict String Slot
 seedOne def =
     case def.rows of
         Nothing ->
-            Dict.singleton def.key (newSlot def)
+            Dict.singleton def.key (putRaw def.start (newSlot def))
 
         Just (RowsPlan plan) ->
             let

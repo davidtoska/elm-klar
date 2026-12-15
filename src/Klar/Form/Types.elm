@@ -194,6 +194,9 @@ type alias QuantitySlot =
 the text of the kind (`Spec.text "Name"`), from which the key comes; `shown` is
 the label in a language (`Spec.label`, else always `label`). The view and the
 problems put `shown locale` in `label` (`localized`) before they read it.
+`empty` is the kind's empty value (it decides the slot's kind, and a hidden
+field reads as it); `start` is the value a new field starts with
+(`Spec.initial`, else the empty value).
 -}
 type alias Def =
     { key : String
@@ -202,7 +205,8 @@ type alias Def =
     , shown : Locale -> String
     , hint : Maybe String
     , required : Bool
-    , initial : Raw
+    , empty : Raw
+    , start : Raw
     , limits : Limits
     , step : Int
     , rows : Maybe RowsPlan
