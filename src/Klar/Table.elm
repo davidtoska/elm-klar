@@ -9,7 +9,7 @@ module Klar.Table exposing
     , Attribute, columns, remote, rowId, rowLabel, server, ariaLabel, settings
     , searchable, searchPlaceholder, searchDebounce, rowFilter, activeExternalFilters, onResetFilters, multiSort, sortableColumns
     , selectable, bulkActions, rowActions, onRowClick, onKey, currentRow, expandedRow, rowTone, rowDisabled
-    , onRefresh, onRetry, emptyState
+    , onRefresh, onRetry, emptyState, noMatchState
     , toolbarActions, exportCsv, csvSeparator, columnChooser, densityToggle
     , pageSizes, rangeText, unpaged, virtual, groupBy, groupOrder, groupSubtotals, resizable, columnMenu, zebra, maxHeight, fillHeight
     , Rows, prepareRows, rowsArray, remotePrepared
@@ -485,7 +485,7 @@ search, filters, page) is kept apart, with `query`.
 
 # Loading and empty states
 
-@docs onRefresh, onRetry, emptyState
+@docs onRefresh, onRetry, emptyState, noMatchState
 
 
 # Toolbar and export
@@ -1008,7 +1008,7 @@ would fall back to the page.
 -}
 focus : State id -> Cmd Msg
 focus arg1 =
-    Cmd.map Msg (Update.focus (unwrapState arg1))
+    focusOf (unwrapState arg1)
 
 
 {-| The ids (see `rowId`) of the rows that are expanded. Rows only expand when you
@@ -1165,9 +1165,14 @@ setColumnWidth arg1 arg2 arg3 =
 {-| A message from the table's own controls: sorting, paging, typing in a filter,
 opening a popup and so on. You never make one. Give `view` a constructor of your
 own that wraps it (`TableMsg`), and hand the `m` in `TableMsg m` to `update`.
+
+A message carries the id of the table that sent it, and `update` ignores one for
+another id: a message of an older table on the same page (a timer, a popup's
+focus) leaves a new one with another id alone.
+
 -}
 type Msg
-    = Msg Types.Msg
+    = Msg Types.Addressed
 
 
 {-| Applies a message from the table to its state. The `Cmd` moves keyboard
@@ -1177,7 +1182,7 @@ constructor: `Cmd.map TableMsg cmd`.
 -}
 update : Msg -> State id -> ( State id, Cmd Msg )
 update arg1 arg2 =
-    Tuple.mapBoth fromCoreState (Cmd.map Msg) (Update.update (unwrapMsg arg1) (unwrapState arg2))
+    Tuple.mapBoth fromCoreState (Cmd.map Msg) (Update.receive (unwrapMsg arg1) (unwrapState arg2))
 
 
 {-| One column of the table. Make it with `text`, `int`, `float`, `date`,
@@ -2083,7 +2088,7 @@ scroll area is still on its way to the top.
 resetBlocks : State id -> Blocks row -> ( Blocks row, Cmd Msg )
 resetBlocks (State model) rows =
     ( Blocks.resetToTop rows
-    , Cmd.map Msg (Update.scrollTo model.id 0)
+    , Cmd.map Msg (Update.address model.id (Update.scrollTo model.id 0))
     )
 
 
@@ -2775,12 +2780,10 @@ fillHeight =
 
 
 {-| Changes the empty state shown when there are no rows at all (titled "No data"
-by default). The "No matches" state for a search or filter that hides every row
-is built in and not affected; its "Clear search and filters" button clears the
-search and the column filters, and sends your `onResetFilters` message. The
-attributes are those of
-[Klar.EmptyState](Klar-EmptyState), applied after the built-in ones, so yours
-win.
+by default). It is shown only while no search or filter is active: when one hides
+every row the table shows its "No matches" state instead, which you word with
+`noMatchState`. The attributes are those of [Klar.EmptyState](Klar-EmptyState),
+applied after the built-in ones, so yours win.
 
     Table.emptyState [ EmptyState.title "No orders yet", EmptyState.actions [ addButton ] ]
 
@@ -2788,6 +2791,26 @@ win.
 emptyState : List (EmptyState.Attribute msg) -> Attribute id row msg
 emptyState arg1 =
     fromCoreAttribute (Config.emptyState arg1)
+
+
+{-| Changes the state shown when the search, a column filter or an outside filter
+(`rowFilter` in client mode, or any counted by `activeExternalFilters`) hides
+every row (titled "No matches" by default). The attributes are those of
+[Klar.EmptyState](Klar-EmptyState), applied after the built-in ones, so your
+title, description and icon win. The action is
+always the table's "Clear search and filters" button, which clears the search
+and the column filters and sends your `onResetFilters` message: an
+`EmptyState.actions` given here is not drawn.
+
+    Table.noMatchState
+        [ EmptyState.title "No orders match"
+        , EmptyState.description "Try another customer name, or clear the filters."
+        ]
+
+-}
+noMatchState : List (EmptyState.Attribute msg) -> Attribute id row msg
+noMatchState arg1 =
+    fromCoreAttribute (Config.noMatchState arg1)
 
 
 {-| Draws the table: toolbar, header, rows, totals row and pagination. `toMsg`
@@ -2800,7 +2823,7 @@ call; the `State` only holds what the user changed.
 -}
 view : (Msg -> msg) -> List (Attribute id row msg) -> State id -> Html msg
 view arg1 arg2 arg3 =
-    View.view (Msg >> arg1) (List.map unwrapAttribute arg2) (unwrapState arg3)
+    View.view (Types.Addressed (stateId arg3) >> Msg >> arg1) (List.map unwrapAttribute arg2) (unwrapState arg3)
 
 
 unwrapState : State id -> Types.State id
@@ -2965,6 +2988,16 @@ fromCoreSelection selected =
             AllMatching except
 
 
-unwrapMsg : Msg -> Types.Msg
+unwrapMsg : Msg -> Types.Addressed
 unwrapMsg (Msg msg) =
     msg
+
+
+stateId : State id -> String
+stateId (State model) =
+    model.id
+
+
+focusOf : Types.State id -> Cmd Msg
+focusOf ((Types.State model) as state) =
+    Cmd.map Msg (Update.address model.id (Update.focus state))

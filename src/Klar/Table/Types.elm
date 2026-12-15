@@ -249,6 +249,27 @@ type Msg
     | ExportClicked String String
 
 
+{-| A message with the DOM id of the table that sent it: the public `Table.Msg`.
+`update` drops one whose id is not its state's (see `Update.receive`).
+
+Two fields on purpose, as a best-effort guard. elm/virtual-dom can misroute a
+message: when a patch removes a focused field (a form left by a save with Enter),
+the field's blur fires during the patch, and its message goes through the
+`Html.map` taggers the patch has already given the next page. It is the
+application's own constructors that are misrouted (page A's `FormMsg` arrives
+through page B's map, with the tag of page B's `TableMsg`), so the table gets the
+payload of the app's constructor. With one field `--optimize` unboxes the wrapper,
+and that payload lands in `step` as a table message: Klar.Form's `Left "city"` has
+the tag of `SortsPruned` and no second field, so `step` read `undefined.$`. With
+two fields the wrapper stays an object `{ $, a, b }`, and a foreign value has no
+matching id in `a` (see `Update.receive` for the comparison order). The app's own
+`update`, and other components whose `Msg` is a one-field wrapper, stay exposed.
+
+-}
+type Addressed
+    = Addressed String Msg
+
+
 type Column row msg
     = Column (ColumnConfig row msg)
 
@@ -413,6 +434,7 @@ type alias Config row msg =
     , maxHeight : Maybe Int
     , fillHeight : Bool
     , emptyState : List (EmptyState.Attribute msg)
+    , noMatchState : List (EmptyState.Attribute msg)
     }
 
 

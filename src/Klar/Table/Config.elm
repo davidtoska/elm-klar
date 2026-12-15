@@ -69,6 +69,7 @@ configure attributes =
         , maxHeight = Nothing
         , fillHeight = False
         , emptyState = []
+        , noMatchState = []
         }
         attributes
         |> finish
@@ -407,3 +408,8 @@ fillHeight =
 emptyState : List (EmptyState.Attribute msg) -> Attribute id row msg
 emptyState value =
     Attribute (\config -> { config | emptyState = value })
+
+
+noMatchState : List (EmptyState.Attribute msg) -> Attribute id row msg
+noMatchState value =
+    Attribute (\config -> { config | noMatchState = value })

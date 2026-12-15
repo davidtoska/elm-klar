@@ -18,7 +18,7 @@ import Klar.Table.Identity exposing (lookup, toggled)
 import Klar.Table.Resize as Resize
 import Klar.Table.Selection exposing (dropAllMatchingOf, pick, selection)
 import Klar.Table.State exposing (density, filters, page, pageSize, search, sort)
-import Klar.Table.Types exposing (Bound(..), Direction(..), Draft(..), Model, Msg(..), Picked(..), Popup(..), State(..))
+import Klar.Table.Types exposing (Addressed(..), Bound(..), Direction(..), Draft(..), Model, Msg(..), Picked(..), Popup(..), State(..))
 import Process
 import Set exposing (Set)
 import Task
@@ -27,6 +27,31 @@ import Task
 focus : State id -> Cmd Msg
 focus (State model) =
     Internal.focus (scrollDomId model.id) NoOp
+
+
+{-| The public `update`: a message with the id of this table goes to `update`, and
+its commands come back with the same id; any other is dropped with no change. A
+message of another table, of an older table on the same page, or of another
+component that elm/virtual-dom routed here (see `Types.Addressed`) does nothing.
+-}
+receive : Addressed -> State id -> ( State id, Cmd Addressed )
+receive (Addressed tableId msg) ((State model) as state) =
+    -- The order matters: `==` compiles to _Utils_eq(x, y), which walks x. x must be
+    -- the known string; a foreign value's first field (a function, a nested object,
+    -- a Dict) would make _Utils_eq throw. A foreign value whose first field is
+    -- exactly this id still gets through: the guard is best-effort.
+    if model.id == tableId then
+        update msg state |> Tuple.mapSecond (address model.id)
+
+    else
+        ( state, Cmd.none )
+
+
+{-| The commands of a table, with its id on their messages.
+-}
+address : String -> Cmd Msg -> Cmd Addressed
+address tableId =
+    Cmd.map (Addressed tableId)
 
 
 update : Msg -> State id -> ( State id, Cmd Msg )
