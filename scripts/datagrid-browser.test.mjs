@@ -16,7 +16,8 @@
 // and ArrowUp back, a footer cell holds no Tab stop; the pinned cells (header, body, footer)
 // stay at the start while it scrolls sideways, and under 480px they scroll with the rest.
 // A serverChoice cell opened with Enter, searched ("Searching…", "No matches", the answer in
-// its datalist) and picked with the keyboard.
+// its datalist) and picked with the keyboard. Mod+Enter and Mod+Shift+Enter reach the page
+// unprevented (a save shortcut), on a cell and while editing.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -829,6 +830,57 @@ test('the data grid in a real browser', { timeout: 240000 }, async t => {
     await press(b, 'Escape');
     assert.match(await b.evaluate(`${cell('journal-grid', 2, 2)}.textContent.trim()`), /^6300 Rent/, 'the picked account keeps its text');
     assert.notEqual(await b.evaluate(`${cell('journal-grid', 2, 2)}.getAttribute('aria-invalid')`), 'true', 'and stays valid');
+  });
+
+  await t.test('t: Mod+Enter and Mod+Shift+Enter are left to the page, on a cell and while editing', async () => {
+    await open(b, base);
+    // what the page (a Klar.Shortcut on the window) would see: the key, and whether a handler prevented it
+    await b.evaluate(`window.__enters = []; window.addEventListener('keydown', e => {
+      if (e.key === 'Enter') window.__enters.push({ ctrl: e.ctrlKey, shift: e.shiftKey, prevented: e.defaultPrevented });
+    })`);
+    await focusCell(b, 'price-list-grid', 2, 2);
+    const text = await b.evaluate(`${cell('price-list-grid', 2, 2)}.firstChild.textContent`);
+    await press(b, 'Enter', ctrl);
+    await press(b, 'Enter', ctrl | 8);
+    const onCell = await focused(b);
+    assert.deepEqual([onCell.tag, onCell.row, onCell.column], ['TEXTAREA', '3', '2'], `no edit started, the focus stays: ${JSON.stringify(onCell)}`);
+    assert.equal(await b.evaluate(`${cell('price-list-grid', 2, 2)}.firstChild.textContent`), text, 'the cell is unchanged');
+    assert.deepEqual(await b.evaluate('window.__enters'), [{ ctrl: true, shift: false, prevented: false }, { ctrl: true, shift: true, prevented: false }], 'the page sees both, not prevented');
+    // a plain Enter is still the grid's: it edits, and is prevented
+    await b.evaluate('window.__enters = []');
+    await press(b, 'Enter');
+    assert.equal(await b.evaluate('document.activeElement.tagName'), 'INPUT', 'Enter opens a text box');
+    assert.deepEqual(await b.evaluate('window.__enters'), [{ ctrl: false, shift: false, prevented: true }]);
+    await typeOver(b, 'Typed before the save');
+    await b.evaluate('window.__enters = []');
+    await press(b, 'Enter', ctrl);
+    assert.equal(await b.evaluate('document.activeElement.tagName'), 'INPUT', 'Mod+Enter keeps the edit open');
+    assert.equal(await b.evaluate('document.activeElement.value'), 'Typed before the save', 'and its text');
+    assert.deepEqual(await b.evaluate('window.__enters'), [{ ctrl: true, shift: false, prevented: false }], 'the page sees it, not prevented');
+    await press(b, 'Escape');
+  });
+
+  await t.test('u: switching the currency of the price column keeps the typed price and the undo history', async () => {
+    await open(b, base);
+    const priceCell = cell('price-list-grid', 1, 3);
+    const header = `document.querySelector('#price-list-grid [role=columnheader][aria-colindex="3"]').textContent`;
+    const before = await b.evaluate(`${priceCell}.firstChild.textContent`);
+    await focusCell(b, 'price-list-grid', 1, 3);
+    await press(b, 'Enter');
+    await typeOver(b, '12.50');
+    await press(b, 'Enter');
+    assert.match(await b.evaluate(header), /NOK/);
+    await b.evaluate(`[...document.querySelectorAll('button')].find(x => x.textContent.trim() === 'Prices in EUR').click()`);
+    await frames(b);
+    assert.match(await b.evaluate(header), /EUR/, 'the column follows the currency');
+    const typed = await b.evaluate(`(() => { const c = ${priceCell}; return { text: c.firstChild.textContent, changed: c.classList.contains('klar-data-grid__cell--changed') }; })()`);
+    assert.deepEqual(typed, { text: '12.50', changed: true }, `the typed price stays: ${JSON.stringify(typed)}`);
+    await focusCell(b, 'price-list-grid', 1, 3);
+    await press(b, 'z', ctrl);
+    assert.equal(await b.evaluate(`${priceCell}.classList.contains('klar-data-grid__cell--changed')`), false, 'Mod+Z still undoes the typed price');
+    assert.equal(await b.evaluate(`${priceCell}.firstChild.textContent`), before, "the row's own amount, in the new currency");
+    await b.evaluate(`[...document.querySelectorAll('button')].find(x => x.textContent.trim() === 'Prices in NOK').click()`);
+    await frames(b);
   });
 
   await t.test('g: no console errors', async () => {

@@ -118,6 +118,10 @@ type alias Model =
     , totalsGrid : Grid.State String
     , saved : Int
 
+    -- the currency of the prices: the price column follows it (Grid.money model.currency),
+    -- and the grid keeps what was typed and its undo history when it changes
+    , currency : Money.Currency
+
     -- the grid that saves row by row: its rows, the save of each row (by SKU) and how
     -- many times each row was sent (the pretend server fails some first tries)
     , rowProducts : List Product
@@ -140,6 +144,7 @@ type Msg
     | TotalsGridMsg Grid.Msg
     | Save Settings
     | RevertAll
+    | SwitchCurrency
     | AllActive Settings
     | FocusCell String Grid.ColumnId
     | RowGridMsg Grid.Msg
@@ -158,6 +163,7 @@ init =
       , longGrid = Grid.init "long-grid"
       , totalsGrid = Grid.init "totals-grid"
       , saved = 0
+      , currency = Money.nok
       , rowProducts = List.take 5 products
       , rowGrid = Grid.init "row-save-grid"
       , saves = Dict.empty
@@ -207,7 +213,7 @@ update msg model =
         Save settings ->
             let
                 edited =
-                    Grid.changes (attributes settings model.products) model.grid
+                    Grid.changes (attributes settings model.currency model.products) model.grid
 
                 saved =
                     List.map
@@ -222,8 +228,26 @@ update msg model =
             in
             ( { model
                 | products = saved
-                , grid = Grid.accept (attributes settings saved) model.grid
+                , grid = Grid.accept (attributes settings model.currency saved) model.grid
                 , saved = List.length edited
+              }
+            , Cmd.none
+            )
+
+        SwitchCurrency ->
+            -- the rows move to the new currency (the same amounts, relabelled); the grid
+            -- state is untouched: typed prices are read in the new currency, undo still works
+            let
+                next =
+                    if Money.currencyCode model.currency == "NOK" then
+                        Money.eur
+
+                    else
+                        Money.nok
+            in
+            ( { model
+                | currency = next
+                , products = List.map (\row -> { row | price = row.price |> Maybe.andThen (Money.toMinor >> Money.fromMinor next) }) model.products
               }
             , Cmd.none
             )
@@ -233,7 +257,7 @@ update msg model =
 
         AllActive settings ->
             -- typed text for every row, as if typed: checked, marked, one undo step
-            ( { model | grid = Grid.setCells (attributes settings model.products) (List.map (\row -> { id = row.sku, column = statusColumn, text = "Active" }) model.products) model.grid }
+            ( { model | grid = Grid.setCells (attributes settings model.currency model.products) (List.map (\row -> { id = row.sku, column = statusColumn, text = "Active" }) model.products) model.grid }
             , Cmd.none
             )
 
@@ -361,8 +385,8 @@ statusColumn =
     Grid.columnId "status"
 
 
-attributes : Settings -> List Product -> List (Grid.Attribute String Product Msg)
-attributes settings rows =
+attributes : Settings -> Money.Currency -> List Product -> List (Grid.Attribute String Product Msg)
+attributes settings currency rows =
     [ Grid.ariaLabel "Price list"
     , Grid.settings settings
     , Grid.rowId Ids.string .sku
@@ -372,7 +396,7 @@ attributes settings rows =
             |> Grid.readOnly
         , Grid.text nameColumn { header = "Product", get = .name, set = \value row -> { row | name = value } }
             |> Grid.required
-        , Grid.money Money.nok priceColumn { header = "Price (NOK)", get = .price, set = \value row -> { row | price = value } }
+        , Grid.money currency priceColumn { header = "Price (" ++ Money.currencyCode currency ++ ")", get = .price, set = \value row -> { row | price = value } }
             |> Grid.required
             |> Grid.readOnlyWhen (\row -> row.status == Discontinued)
             |> Grid.footerAverage
@@ -625,7 +649,7 @@ view : Config.Config -> Settings -> Locale -> Model -> Html Msg
 view playground settings _ model =
     let
         attrs =
-            attributes settings model.products
+            attributes settings model.currency model.products
 
         edited =
             Grid.changes attrs model.grid
@@ -644,7 +668,7 @@ view playground settings _ model =
             [ Doc.configuredExample playground
                 [ "DataGrid" ]
                 { title = "Price list"
-                , description = Just "SKU is read-only, and so are the price and status of a discontinued product (readOnlyWhen). Discontinued is a disabled option: it is shown but cannot be chosen. A status can be typed by the start of its name (\"pa\" picks Paused). The footer shows the average price and the total stock as they are edited; ArrowDown from the last row (or Mod+End) reaches it, ArrowUp goes back. Set all to Active writes the status of every row as if typed (setCells): one undo step, the discontinued rows skipped."
+                , description = Just "SKU is read-only, and so are the price and status of a discontinued product (readOnlyWhen). Discontinued is a disabled option: it is shown but cannot be chosen. A status can be typed by the start of its name (\"pa\" picks Paused). The footer shows the average price and the total stock as they are edited; ArrowDown from the last row (or Mod+End) reaches it, ArrowUp goes back. Set all to Active writes the status of every row as if typed (setCells): one undo step, the discontinued rows skipped. Pending changes follow the text of a cell being edited before Enter (Grid.changes reads it, so a save shortcut mid-edit saves it). Prices in EUR switches the currency of the price column (Grid.money model.currency): what was typed and the undo history stay, and a typed price is read in the new currency."
                 , code = Just gridCode
                 }
                 (Layout.stack [ Layout.gap 3 ]
@@ -653,6 +677,13 @@ view playground settings _ model =
                         [ Button.view [ Button.primary, Button.disabled (not (Grid.canSave attrs model.grid) || List.isEmpty edited), Button.onClick (Save settings) ] "Save"
                         , Button.view [ Button.secondary, Button.disabled (List.isEmpty edited && List.isEmpty problems), Button.onClick RevertAll ] "Revert all"
                         , Button.view [ Button.secondary, Button.onClick (AllActive settings) ] "Set all to Active"
+                        , Button.view [ Button.secondary, Button.onClick SwitchCurrency ]
+                            (if Money.currencyCode model.currency == "NOK" then
+                                "Prices in EUR"
+
+                             else
+                                "Prices in NOK"
+                            )
                         ]
                     , Text.strong "Selected range"
                     , Text.muted (selectionText (Grid.selection Ids.string model.grid))
@@ -873,6 +904,7 @@ gridCode =
     = GridMsg Grid.Msg
     | Save
     | RevertAll
+    | SwitchCurrency
     | AllActive
     | FocusCell String Grid.ColumnId
 
@@ -892,7 +924,8 @@ attributes rows =
             |> Grid.readOnly
         , Grid.text nameColumn { header = "Product", get = .name, set = \\value row -> { row | name = value } }
             |> Grid.required
-        , Grid.money Money.nok priceColumn { header = "Price (NOK)", get = .price, set = \\value row -> { row | price = value } }
+        -- the currency follows the model: the columns are read on every view
+        , Grid.money model.currency priceColumn { header = "Price (" ++ Money.currencyCode model.currency ++ ")", get = .price, set = \\value row -> { row | price = value } }
             |> Grid.required
             |> Grid.readOnlyWhen (\\row -> row.status == Discontinued)
             |> Grid.footerAverage
@@ -939,6 +972,16 @@ Save ->
 
 RevertAll ->
     ( { model | grid = Grid.revertAll model.grid }, Cmd.none )
+
+-- another currency: the rows move to it, the grid state stays (typed text and undo kept)
+SwitchCurrency ->
+    let
+        next =
+            if Money.currencyCode model.currency == "NOK" then Money.eur else Money.nok
+    in
+    ( { model | currency = next, products = List.map (\\row -> { row | price = row.price |> Maybe.andThen (Money.toMinor >> Money.fromMinor next) }) model.products }
+    , Cmd.none
+    )
 
 -- a problem: bring the user to the cell
 FocusCell row column ->
