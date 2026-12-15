@@ -1,0 +1,275 @@
+module Pages exposing (Model, Msg, close, enter, init, overlays, update, view)
+
+{-| Every screen of the application except the shell, the sign-in and the settings: the four
+list pages, which keep their state while the person moves around, and the one detail or form
+page that is open, which is made fresh each time its route is entered. `Main` keeps the
+session and the shell and hands the rest to this module; what a page asks of `Main` (leave the
+session, go to an address) comes back as an `Effect`.
+-}
+
+import Context exposing (Context)
+import Html exposing (Html)
+import Klar.Overlay as Overlay
+import Klar.Settings exposing (Settings)
+import Page.Account
+import Page.Accounts
+import Page.Audit
+import Page.Customer
+import Page.Customers
+import Page.Dashboard
+import Page.Entry
+import Page.EntryForm
+import Page.Invoice
+import Page.Invoices
+import Page.Journal
+import Page.Periods
+import Route exposing (Route)
+import Ui exposing (Effect(..))
+
+
+{-| The open detail or form page.
+-}
+type Page
+    = NoPage
+    | AccountPage Page.Account.Model
+    | CustomerPage Page.Customer.Model
+    | EntryPage Page.Entry.Model
+    | EntryFormPage Page.EntryForm.Model
+    | InvoicePage Page.Invoice.Model
+    | DashboardPage Page.Dashboard.Model
+    | PeriodsPage Page.Periods.Model
+    | AuditPage Page.Audit.Model
+
+
+type alias Model =
+    { accounts : Page.Accounts.Model
+    , journal : Page.Journal.Model
+    , customers : Page.Customers.Model
+    , invoices : Page.Invoices.Model
+    , page : Page
+    }
+
+
+type Msg
+    = AccountsMsg Page.Accounts.Msg
+    | JournalMsg Page.Journal.Msg
+    | CustomersMsg Page.Customers.Msg
+    | InvoicesMsg Page.Invoices.Msg
+    | AccountMsg Page.Account.Msg
+    | CustomerMsg Page.Customer.Msg
+    | EntryMsg Page.Entry.Msg
+    | EntryFormMsg Page.EntryForm.Msg
+    | InvoiceMsg Page.Invoice.Msg
+    | DashboardMsg Page.Dashboard.Msg
+    | PeriodsMsg Page.Periods.Msg
+    | AuditMsg Page.Audit.Msg
+
+
+init : Model
+init =
+    { accounts = Page.Accounts.init
+    , journal = Page.Journal.init
+    , customers = Page.Customers.init
+    , invoices = Page.Invoices.init
+    , page = NoPage
+    }
+
+
+{-| Leave the open detail or form page (the route is not one the person may open).
+-}
+close : Model -> Model
+close model =
+    { model | page = NoPage }
+
+
+
+-- UPDATE
+
+
+update : Settings -> Msg -> Model -> ( Model, Cmd Msg, Effect )
+update settings msg model =
+    case ( msg, model.page ) of
+        ( AccountsMsg inner, _ ) ->
+            Page.Accounts.update inner model.accounts |> listed (\next -> { model | accounts = next }) AccountsMsg
+
+        ( JournalMsg inner, _ ) ->
+            Page.Journal.update inner model.journal |> listed (\next -> { model | journal = next }) JournalMsg
+
+        ( CustomersMsg inner, _ ) ->
+            Page.Customers.update inner model.customers |> listed (\next -> { model | customers = next }) CustomersMsg
+
+        ( InvoicesMsg inner, _ ) ->
+            Page.Invoices.update inner model.invoices |> listed (\next -> { model | invoices = next }) InvoicesMsg
+
+        ( AccountMsg inner, AccountPage page ) ->
+            embed AccountPage AccountMsg (Page.Account.update settings inner page) model
+
+        ( CustomerMsg inner, CustomerPage page ) ->
+            embed CustomerPage CustomerMsg (Page.Customer.update settings inner page) model
+
+        ( EntryMsg inner, EntryPage page ) ->
+            embed EntryPage EntryMsg (Page.Entry.update settings inner page) model
+
+        ( EntryFormMsg inner, EntryFormPage page ) ->
+            embed EntryFormPage EntryFormMsg (Page.EntryForm.update settings inner page) model
+
+        ( InvoiceMsg inner, InvoicePage page ) ->
+            embed InvoicePage InvoiceMsg (Page.Invoice.update settings inner page) model
+
+        ( DashboardMsg inner, DashboardPage page ) ->
+            embed DashboardPage DashboardMsg (Page.Dashboard.update inner page) model
+
+        ( PeriodsMsg inner, PeriodsPage page ) ->
+            embed PeriodsPage PeriodsMsg (Page.Periods.update settings inner page) model
+
+        ( AuditMsg inner, AuditPage page ) ->
+            embed AuditPage AuditMsg (Page.Audit.update inner page) model
+
+        _ ->
+            ( model, Cmd.none, NoEffect )
+
+
+{-| The answer of a list page: its model, its command, and what it asked of `Main`.
+-}
+listed : (pageModel -> Model) -> (pageMsg -> Msg) -> ( pageModel, Cmd pageMsg, Effect ) -> ( Model, Cmd Msg, Effect )
+listed set toMsg ( next, cmd, effect ) =
+    ( set next, Cmd.map toMsg cmd, effect )
+
+
+{-| The answer of a detail or form page.
+-}
+embed : (pageModel -> Page) -> (pageMsg -> Msg) -> ( pageModel, Cmd pageMsg, Effect ) -> Model -> ( Model, Cmd Msg, Effect )
+embed toPage toMsg ( next, cmd, effect ) model =
+    ( { model | page = toPage next }, Cmd.map toMsg cmd, effect )
+
+
+{-| The screen of a route is opened: a list page keeps its state and reads the address's query,
+every other page starts fresh with `seed` for its idempotency keys.
+-}
+enter : String -> Settings -> String -> Route -> Model -> ( Model, Cmd Msg, Effect )
+enter seed settings query route model =
+    let
+        fresh =
+            { model | page = NoPage }
+
+        open toPage toMsg ( page, cmd ) =
+            ( { fresh | page = toPage page }, Cmd.map toMsg cmd, NoEffect )
+    in
+    case route of
+        Route.AccountNew ->
+            Page.Account.init seed Page.Account.New Nothing |> open AccountPage AccountMsg
+
+        Route.AccountDetail id ->
+            Page.Account.init seed Page.Account.Detail (Just id) |> open AccountPage AccountMsg
+
+        Route.AccountEdit id ->
+            Page.Account.init seed Page.Account.Edit (Just id) |> open AccountPage AccountMsg
+
+        Route.CustomerNew ->
+            Page.Customer.init seed Page.Customer.New Nothing |> open CustomerPage CustomerMsg
+
+        Route.CustomerDetail id ->
+            Page.Customer.init seed Page.Customer.Detail (Just id) |> open CustomerPage CustomerMsg
+
+        Route.CustomerEdit id ->
+            Page.Customer.init seed Page.Customer.Edit (Just id) |> open CustomerPage CustomerMsg
+
+        Route.JournalDetail id ->
+            Page.Entry.init seed settings id |> open EntryPage EntryMsg
+
+        Route.JournalNew ->
+            Page.EntryForm.init seed settings |> open EntryFormPage EntryFormMsg
+
+        Route.InvoiceDetail id ->
+            Page.Invoice.init seed settings id |> open InvoicePage InvoiceMsg
+
+        Route.Periods ->
+            Page.Periods.init seed |> open PeriodsPage PeriodsMsg
+
+        Route.Dashboard ->
+            Page.Dashboard.init |> open DashboardPage DashboardMsg
+
+        Route.Audit ->
+            Page.Audit.init |> open AuditPage AuditMsg
+
+        Route.Accounts ->
+            Page.Accounts.enter query model.accounts |> listed (\next -> { fresh | accounts = next }) AccountsMsg
+
+        Route.Journal ->
+            Page.Journal.enter query model.journal |> listed (\next -> { fresh | journal = next }) JournalMsg
+
+        Route.Customers ->
+            Page.Customers.enter query model.customers |> listed (\next -> { fresh | customers = next }) CustomersMsg
+
+        Route.Invoices ->
+            Page.Invoices.enter query model.invoices |> listed (\next -> { fresh | invoices = next }) InvoicesMsg
+
+        Route.Settings ->
+            ( fresh, Cmd.none, NoEffect )
+
+        Route.NotFound ->
+            ( fresh, Cmd.none, NoEffect )
+
+
+
+-- VIEW
+
+
+overlays : Settings -> Model -> List (Overlay.Overlay Msg)
+overlays settings model =
+    case model.page of
+        PeriodsPage page ->
+            List.map (Overlay.map PeriodsMsg) (Page.Periods.overlays settings page)
+
+        _ ->
+            []
+
+
+{-| The screen of a route, for a person who may open it. `allowed` is the permission list and
+`userName` the person signed in (the periods page signs its close with it).
+-}
+view : Context -> List String -> String -> Route -> Model -> Html Msg
+view context allowed userName route model =
+    let
+        settings =
+            context.settings
+    in
+    case ( route, model.page ) of
+        ( Route.Accounts, _ ) ->
+            Html.map AccountsMsg (Page.Accounts.view context model.accounts)
+
+        ( Route.Journal, _ ) ->
+            Html.map JournalMsg (Page.Journal.view context model.journal)
+
+        ( Route.Customers, _ ) ->
+            Html.map CustomersMsg (Page.Customers.view context model.customers)
+
+        ( Route.Invoices, _ ) ->
+            Html.map InvoicesMsg (Page.Invoices.view context model.invoices)
+
+        ( Route.Audit, AuditPage page ) ->
+            Html.map AuditMsg (Page.Audit.view settings page)
+
+        ( _, AccountPage page ) ->
+            Html.map AccountMsg (Page.Account.view settings allowed page)
+
+        ( _, CustomerPage page ) ->
+            Html.map CustomerMsg (Page.Customer.view settings allowed page)
+
+        ( _, EntryPage page ) ->
+            Html.map EntryMsg (Page.Entry.view settings allowed page)
+
+        ( _, EntryFormPage page ) ->
+            Html.map EntryFormMsg (Page.EntryForm.view settings page)
+
+        ( _, PeriodsPage page ) ->
+            Html.map PeriodsMsg (Page.Periods.view settings allowed userName page)
+
+        ( _, DashboardPage page ) ->
+            Html.map DashboardMsg (Page.Dashboard.view settings page)
+
+        ( _, InvoicePage page ) ->
+            Html.map InvoiceMsg (Page.Invoice.view settings allowed page)
+
+        _ ->
+            Html.text ""

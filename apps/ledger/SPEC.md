@@ -67,7 +67,7 @@ their own transport types until the slice that replaces them.
 | `/invoices/:id` | Invoice | partial: issue, payment, full credit; `Copy.Legacy`; S12 |
 | `/periods` | Periods | partial: close request, approve, reject (run B4); S21 |
 | `/audit` | Audit log | partial: needs `audit`, else No access (run B4); S22 |
-| `/settings` | Settings | built (language, mode, who is signed in); S6 adds density and the server copy |
+| `/settings` | Settings | built (language, mode, density, who is signed in; kept per user on the server and in localStorage) |
 | any other address | Not found, inside the shell | built |
 | a route the role may not open | No access, names the permission | built |
 | `/bank`, `/bank/import`, `/bank/reconcile` | Bank | planned (S14-S16) |

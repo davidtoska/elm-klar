@@ -203,3 +203,94 @@ test('C9 C10 preferences: the language survives a reload and a new sign-in', { t
   await page.wait(`document.querySelector('h1')?.textContent.trim() === 'Settings'`, 'back in English');
   assert.deepEqual(problems(page, /401|403|Failed to load resource/), []);
 });
+
+// C10 (S6): density and mode are chosen on the settings page, applied at once, kept in the
+// stored preferences and survive a reload and a new sign-in; the main routes stay clean.
+test('C10 dark and compact: both survive a reload and a new sign-in, and five routes are clean', { timeout: 60000 * 5 }, async () => {
+  const choose = async (group, text) => {
+    const target = `Array.from(document.querySelectorAll('input[type=radio][name="${group}"]')).find(i => (Array.from(i.labels || []).map(l => l.textContent).join(' ').trim()) === ${JSON.stringify(text)})`;
+    await page.wait(`!!${target}`, `the option ${text}`);
+    await page.evaluate(`${target}.click()`);
+    await frames(page);
+  };
+  const dark = `(() => { if (!document.body) return false; const m = getComputedStyle(document.body).backgroundColor.match(/\\d+/g).map(Number); return (m[0] + m[1] + m[2]) / 3 < 100; })()`;
+  const compact = `!!document.querySelector('[data-klar-density="compact"]')`;
+  await page.send('Network.clearBrowserCookies');
+  await signIn(page, app.url, ANNA);
+  await page.wait(`document.body.innerText.includes('Anna Berg') && !document.querySelector('#sign-in')`, 'the shell for Anna');
+  await visit('/settings');
+  await choose('settings-mode', 'Dark');
+  await choose('settings-density', 'Compact');
+  await page.wait(dark, 'a dark page');
+  await page.wait(compact, 'a compact page');
+  const stored = await api(app.url, await sessionCookie(app.url, ANNA), 'GET', '/api/session');
+  assert.deepEqual([stored.body.preferences.mode, stored.body.preferences.density], ['dark', 'compact'], 'the server has both');
+  // A reload, then a new sign-in with nothing kept in the browser.
+  await page.send('Page.reload');
+  await page.wait(dark, 'dark after a reload');
+  await page.wait(compact, 'compact after a reload');
+  await page.evaluate(`localStorage.clear()`);
+  await page.send('Network.clearBrowserCookies');
+  await signIn(page, app.url, ANNA);
+  await page.wait(`document.body.innerText.includes('Anna Berg') && !document.querySelector('#sign-in')`, 'the shell again');
+  await page.wait(dark, 'dark after a new sign-in');
+  await page.wait(compact, 'compact after a new sign-in');
+  const bad = [];
+  for (const [path, heading] of [['/', 'Dashboard'], ['/accounts', 'Chart of accounts'], ['/journal', 'Journal'], ['/customers', 'Customers'], ['/invoices', 'Invoices']]) {
+    await visit(path);
+    await settled(heading);
+    assert.ok(await page.evaluate(dark), `${path} is dark`);
+    for (const problem of await checkPage(page)) bad.push(`${path}: ${problem}`);
+  }
+  assert.deepEqual(bad, []);
+  // Put the account back to the defaults for the cases after this one.
+  await visit('/settings');
+  await choose('settings-mode', 'Light');
+  await choose('settings-density', 'Normal');
+  await page.wait(`!(${compact})`, 'normal density again');
+  assert.deepEqual(problems(page, /401|403|Failed to load resource/), []);
+});
+
+// C2: a detail address opened signed out returns there after sign-in; after sign-out, Back shows no data.
+test('C2 deep link and sign out: the address survives sign-in, and Back after sign-out shows no data', { timeout: 60000 * 3 }, async () => {
+  const first = (await api(app.url, cookie, 'GET', '/api/customers')).body.items[0];
+  await page.send('Network.clearBrowserCookies');
+  await visit(`/customers/${first.id}`);
+  await page.wait(`!!document.querySelector('#sign-in')`, 'the sign-in card at the deep link');
+  assert.equal(await page.evaluate('location.pathname'), `/customers/${first.id}`, 'the address is kept on the sign-in screen');
+  await fill(page, 'Email', ANNA.email);
+  await fill(page, 'Password', ANNA.password);
+  await page.key('Enter');
+  await page.wait(`document.querySelector('h1') && document.body.innerText.includes(${JSON.stringify(first.name)})`, 'the customer after sign-in');
+  assert.equal(await page.evaluate('location.pathname'), `/customers/${first.id}`, 'still the same address');
+  // Sign out from the user menu.
+  await click(page, 'button', 'Settings');
+  await click(page, 'menuitem', 'Sign out');
+  await page.wait(`!!document.querySelector('#sign-in')`, 'the sign-in card after sign-out');
+  await page.evaluate('history.back()');
+  await page.wait(`!!document.querySelector('#sign-in')`, 'the sign-in card after Back');
+  assert.ok(await page.evaluate(`!document.body.innerText.includes(${JSON.stringify(first.name)})`), 'no customer data after Back');
+});
+
+// C12: a search with no hits shows the empty state and its clear action; offline, the failure
+// has a retry and the old rows stay; online again, the retry works.
+test('C12 empty and failed: no hits, then offline with retry', { timeout: 60000 * 4 }, async () => {
+  await page.send('Network.clearBrowserCookies');
+  await signIn(page, app.url, ANNA);
+  await page.wait(`document.body.innerText.includes('Anna Berg') && !document.querySelector('#sign-in')`, 'the shell for Anna');
+  await visit('/journal?search=zzzqqq-no-such-memo');
+  await page.wait(`/no .*(match|result|entr|found)|nothing/i.test(document.body.innerText)`, 'the empty state');
+  await page.wait(`!!${byRole('button', 'Clear')}`, 'the clear action');
+  await click(page, 'button', 'Clear');
+  await page.wait(`!location.search.includes('zzzqqq') && document.querySelectorAll('tbody tr').length > 1`, 'rows again after clear');
+  const rows = await page.evaluate(`document.querySelectorAll('tbody tr').length`);
+  // Offline: the next request fails; the rows stay and a retry is offered.
+  await page.send('Network.enable');
+  await page.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+  await click(page, 'button', 'Refresh').catch(async () => { await page.evaluate(`document.querySelector('th button')?.click()`); });
+  await page.wait(`!!${byRole('button', 'Try again')}`, 'the retry button while offline');
+  assert.equal(await page.evaluate(`document.querySelectorAll('tbody tr').length`), rows, 'the old rows are kept');
+  await page.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+  await click(page, 'button', 'Try again');
+  await page.wait(`!${byRole('button', 'Try again')} && document.querySelectorAll('tbody tr').length > 1`, 'rows after the retry');
+});

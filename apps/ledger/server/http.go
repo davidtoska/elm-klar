@@ -165,7 +165,13 @@ func (s *Server) static(w http.ResponseWriter, r *http.Request) {
 	if info, err := os.Stat(path); err != nil || info.IsDir() {
 		path = filepath.Join(s.public, "index.html")
 	}
-	w.Header().Set("Cache-Control", "no-cache")
+	// The page itself is never kept: after a sign-out, Back must not bring the old screen
+	// (and its data) back from the browser's back/forward cache. Assets are revalidated.
+	if filepath.Base(path) == "index.html" {
+		w.Header().Set("Cache-Control", "no-store")
+	} else {
+		w.Header().Set("Cache-Control", "no-cache")
+	}
 	http.ServeFile(w, r, path)
 }
 

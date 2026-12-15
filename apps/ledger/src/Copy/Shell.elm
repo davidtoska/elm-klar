@@ -4,6 +4,10 @@ module Copy.Shell exposing
     , checkingSession
     , demoUsersHint
     , demoUsersTitle
+    , density
+    , densityComfortable
+    , densityCompact
+    , densityNormal
     , email
     , english
     , goToStart
@@ -96,6 +100,26 @@ language locale =
 appearance : Locale -> String
 appearance locale =
     Locale.pick locale { nb = "Utseende", en = "Appearance" }
+
+
+density : Locale -> String
+density locale =
+    Locale.pick locale { nb = "Tetthet", en = "Density" }
+
+
+densityCompact : Locale -> String
+densityCompact locale =
+    Locale.pick locale { nb = "Kompakt", en = "Compact" }
+
+
+densityNormal : Locale -> String
+densityNormal locale =
+    Locale.pick locale { nb = "Normal", en = "Normal" }
+
+
+densityComfortable : Locale -> String
+densityComfortable locale =
+    Locale.pick locale { nb = "Luftig", en = "Comfortable" }
 
 
 aboutYou : Locale -> String

@@ -19,7 +19,7 @@ Format: what, where, workaround. Nothing in the library was changed.
    would fit servers that send minor units.
 
 3. **Settings are not persisted by Klar, so a language or mode choice needs a port.**
-   Where: `Main.saveSettings` and `public/boot.js`. This is by design (Klar has no ports), but
+   Where: `Main.savePreferences` and `public/boot.js`. This is by design (Klar has no ports), but
    every application writes the same ten lines; an opt-in `Settings.encode` / `Settings.decoder`
    pair would at least fix the keys.
 
