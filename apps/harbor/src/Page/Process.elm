@@ -1,8 +1,33 @@
-module WorkflowEditor exposing (decode, encodeEdges, encodeNodes)
+module Page.Process exposing (decode, encodeEdges, encodeNodes, view)
 
+{-| The workflow builder on a workflow definition's action form: the nodes and edges are
+two text fields of the action, decoded here into a `Workflow.Definition` and encoded back.
+-}
+
+import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
+import Klar.Ids as Ids
+import Klar.Locale exposing (Locale)
+import Klar.Settings as Settings
 import Klar.Workflow as Workflow
+import Klar.WorkflowBuilder as WorkflowBuilder
+
+
+{-| The builder for the raw `nodes` and `edges` field values.
+-}
+view :
+    { selected : Maybe String
+    , onSelect : String -> msg
+    , onChange : Workflow.Definition String -> msg
+    , onAdd : Workflow.Kind -> msg
+    , locale : Locale
+    }
+    -> String
+    -> String
+    -> Html msg
+view config rawNodes rawEdges =
+    WorkflowBuilder.view Ids.string [ WorkflowBuilder.id "process-builder", WorkflowBuilder.selected config.selected, WorkflowBuilder.onSelect config.onSelect, WorkflowBuilder.onChange config.onChange, WorkflowBuilder.onAdd config.onAdd, WorkflowBuilder.settings (Settings.withLocale config.locale Settings.default) ] (decode rawNodes rawEdges)
 
 
 decode : String -> String -> Workflow.Definition String

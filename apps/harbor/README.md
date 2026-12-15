@@ -32,7 +32,7 @@ backfill; they get columns when the screen that needs them is built.
 |---|---|---|
 | Go lines / test lines | 7 724 / 1 854 | 6 000+ / 2 000+ |
 | Go test functions | 47 | 60+ |
-| Elm lines | 2 262 | 8 000+ |
+| Elm lines | 2 729 (H6 split: 14 modules, largest `Main.elm` 586) | 8 000+ |
 | Browser cases | 4 | 22+ |
 | elm-test cases | 0 | 15+ |
 | Seed | small seed (H5): 509 movements; full size written, not yet run (H8) | 50 000+ rows in the largest table |
@@ -222,7 +222,10 @@ authority by sending a role flag.
 ## Layout
 
 ```text
-src/                 Elm client, HTTP boundary, labels and workflow adapter
+src/                 Elm client (COMMON 1.15 layout since H6): Main (shell, session,
+                     dispatch), Api (transport) and Api/Records, Command (submit
+                     lifecycle, drafts, reconcile), Route, Preferences, Ui and
+                     Ui/ActionForm, Page/SignIn, Home, List, Record, Process
 server/              Go HTTP, authorization, transactions, domain rules and tests
 public/              HTML entry point and mounting script; compiled Elm is ignored
 scripts/             build/run/test tooling, browser checks and code accounting
