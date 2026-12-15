@@ -1,6 +1,8 @@
 module Api exposing
     ( AclRule
+    , Failure
     , GoogleImport
+    , Session
     , User
     , aclDelete
     , aclInsert
@@ -20,6 +22,7 @@ module Api exposing
     , googleImport
     , importEvent
     , insertEvent
+    , listUrl
     , login
     , logout
     , me
@@ -28,8 +31,12 @@ module Api exposing
     , patchEvent
     , patchListEntry
     , people
+    , putPreferences
     , register
     , respond
+    , session
+    , toProblem
+    , toSubmission
     , unsubscribe
     , workplace
     , workplaceWrite
@@ -41,13 +48,17 @@ and the JSON of the Google Calendar API v3, so the same requests work against
 server's own (people, and the import of a whole Google calendar).
 -}
 
+import Dict exposing (Dict)
 import Gcal exposing (AccessRole, CalendarEntry, Event)
 import Http
 import Json.Decode as Decode exposing (Decoder)
 import Json.Encode as Encode
 import Klar.Date as Date exposing (Date)
+import Klar.Form.Submission as Submission
 import Klar.Locale as Locale
 import Klar.Remote as Remote exposing (Problem)
+import Klar.ServerList as ServerList
+import Klar.Table as Table
 import Task exposing (Task)
 import Url
 import Url.Builder as Builder
@@ -107,8 +118,8 @@ type alias GoogleImport =
 {-| A Google error (`{ "error": { "code", "message" } }`) as a `Remote.Problem`
 with the message as its detail.
 -}
-toProblem : Int -> String -> Problem
-toProblem status body =
+legacyProblem : Int -> String -> Problem
+legacyProblem status body =
     let
         kind =
             if status == 401 then
@@ -158,7 +169,7 @@ resolve decoder response =
                     |> Result.mapError (\e -> Remote.problem Remote.server |> Remote.withDetail (Decode.errorToString e))
 
         Http.BadStatus_ meta body ->
-            Err (toProblem meta.statusCode body)
+            Err (legacyProblem meta.statusCode body)
 
         Http.NetworkError_ ->
             Err (Remote.problem Remote.network)
@@ -523,3 +534,206 @@ googleImport source items =
             (Decode.field "imported" Decode.int)
             (Decode.field "skipped" Decode.int)
         )
+
+
+
+-- THE NEW ROUTES (COMMON 1.11): problem JSON, idempotent writes, lists
+
+
+{-| What went wrong on a new route: the server's own error body when there is one.
+Status 0 is no network, -1 a timeout, 200 with code `decode` a body the decoder refused.
+-}
+type alias Failure =
+    { status : Int
+    , code : String
+    , message : String
+    , fields : Dict String String
+    }
+
+
+{-| The Klar problem for a failure, once, at the boundary.
+-}
+toProblem : Failure -> Problem
+toProblem failure =
+    let
+        kind =
+            if failure.status == 0 then
+                Remote.network
+
+            else if failure.status == -1 then
+                Remote.timeout
+
+            else if failure.status == 401 then
+                Remote.unauthorized
+
+            else if failure.status == 403 then
+                Remote.forbidden
+
+            else if failure.status == 404 then
+                Remote.notFound
+
+            else if failure.status == 409 then
+                Remote.conflict
+
+            else if failure.status == 422 then
+                Remote.validation
+
+            else if failure.status == 429 then
+                Remote.tooManyRequests
+
+            else if failure.status >= 500 then
+                Remote.server
+
+            else
+                Remote.unknown
+
+        problem =
+            Remote.problem kind |> Remote.withCode failure.code
+    in
+    if String.isEmpty failure.message then
+        problem
+
+    else
+        Remote.withDetail failure.message problem
+
+
+{-| The 422 of a form becomes the Klar submission error with the server's field names;
+every other failure is a transport problem.
+-}
+toSubmission : Failure -> Submission.Error
+toSubmission failure =
+    if failure.status == 422 && not (Dict.isEmpty failure.fields) then
+        Submission.Rejected
+            (failure.fields
+                |> Dict.toList
+                |> List.map (\( field, text ) -> { field = field, message = text })
+            )
+
+    else if failure.status == 422 then
+        Submission.Rejected [ { field = "", message = failure.message } ]
+
+    else
+        Submission.Failed (toProblem failure)
+
+
+{-| The address of one page of a server list, from the list's own request. The library's
+`limit` and `offset` are the server's `pageSize` and 1-based `page`; this is the only place
+that maps them.
+-}
+listUrl : String -> List ( String, String ) -> ServerList.Request -> String
+listUrl path filters r =
+    let
+        sort =
+            case r.query.sort of
+                ( column, direction ) :: _ ->
+                    [ Builder.string "sort" (Table.columnName column)
+                    , Builder.string "dir"
+                        (if direction == Table.Descending then
+                            "desc"
+
+                         else
+                            "asc"
+                        )
+                    ]
+
+                [] ->
+                    []
+
+        search =
+            if String.isEmpty (String.trim r.query.search) then
+                []
+
+            else
+                [ Builder.string "q" (String.trim r.query.search) ]
+    in
+    Builder.absolute [ "api", path ]
+        ([ Builder.int "page" (r.offset // max 1 r.limit + 1), Builder.int "pageSize" r.limit ]
+            ++ sort
+            ++ search
+            ++ (filters |> List.filter (\( _, value ) -> value /= "") |> List.map (\( name, value ) -> Builder.string name value))
+        )
+
+
+failureFrom : Int -> String -> Failure
+failureFrom status body =
+    Decode.decodeString
+        (Decode.map3 (\code text fields -> { status = status, code = code, message = text, fields = fields })
+            (Decode.field "code" Decode.string)
+            (Decode.field "message" Decode.string)
+            (Decode.oneOf [ Decode.field "fields" (Decode.dict Decode.string), Decode.succeed Dict.empty ])
+        )
+        body
+        |> Result.withDefault { status = status, code = "http", message = "", fields = Dict.empty }
+
+
+resolveNew : Decoder a -> Http.Response String -> Result Failure a
+resolveNew decoder response =
+    case response of
+        Http.BadUrl_ url ->
+            Err { status = 0, code = "badUrl", message = url, fields = Dict.empty }
+
+        Http.Timeout_ ->
+            Err { status = -1, code = "timeout", message = "", fields = Dict.empty }
+
+        Http.NetworkError_ ->
+            Err { status = 0, code = "network", message = "", fields = Dict.empty }
+
+        Http.BadStatus_ metadata body ->
+            Err (failureFrom metadata.statusCode body)
+
+        Http.GoodStatus_ _ body ->
+            Decode.decodeString decoder body
+                |> Result.mapError (\e -> { status = 200, code = "decode", message = Decode.errorToString e, fields = Dict.empty })
+
+
+{-| One request to a new route. A change carries its `Idempotency-Key`; the address is
+relative, so the page works under the showcase's mount.
+-}
+call : { method : String, path : String, key : Maybe String, body : Maybe Encode.Value } -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
+call r decoder toMsg =
+    Http.request
+        { method = r.method
+        , headers = r.key |> Maybe.map (\k -> [ Http.header "Idempotency-Key" k ]) |> Maybe.withDefault []
+        , url = localUrl r.path
+        , body =
+            case r.body of
+                Just value ->
+                    Http.jsonBody value
+
+                Nothing ->
+                    Http.emptyBody
+        , expect = Http.expectStringResponse toMsg (resolveNew decoder)
+        , timeout = Just 20000
+        , tracker = Nothing
+        }
+
+
+{-| What `GET api/session` tells the page after sign-in.
+-}
+type alias Session =
+    { role : String
+    , permissions : List String
+    , preferences : Decode.Value
+    , demoWeek : Maybe String
+    }
+
+
+session : (Result Failure Session -> msg) -> Cmd msg
+session toMsg =
+    call { method = "GET", path = "api/session", key = Nothing, body = Nothing }
+        (Decode.map4 Session
+            (Decode.field "role" Decode.string)
+            (Decode.field "permissions" (Decode.list Decode.string))
+            (Decode.field "preferences" Decode.value)
+            (Decode.oneOf [ Decode.field "demoWeek" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+        )
+        toMsg
+
+
+{-| `PUT api/preferences` with the object `Settings.encodePreferences` writes.
+-}
+putPreferences : String -> Encode.Value -> (Result Failure () -> msg) -> Cmd msg
+putPreferences key preferences toMsg =
+    call { method = "PUT", path = "api/preferences", key = Just key, body = Just preferences }
+        (Decode.succeed ())
+        toMsg

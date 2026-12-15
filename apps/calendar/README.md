@@ -92,6 +92,13 @@ output `main.js` in the app root), `scripts/run.mjs`, `scripts/server.mjs` (star
 From `apps/calendar`: `npm run build`, `npm test` (Go, short mode), `npm run test:elm`,
 `npm run test:browser`, `npm start` (demo on port 8080).
 
+N4b (15 Dec): `index.html` loads `main.js` then `boot.js` (no inline script) under a
+Content-Security-Policy; `GET api/session`, `PUT api/preferences`, `PUT api/settings`,
+`GET api/permissions`, `GET`/`PUT api/saved-views/<list>` exist; the user menu (kebab beside the
+name) chooses language, mode and density and keeps them on the server and in `localStorage`
+(`northstar.preferences`). The sign-in is throttled (429 after five wrong passwords a minute).
+The browser file has C9/C10 first parts (Norwegian and dark survive a reload and a new sign-in).
+
 ### Demo personas
 
 | Persona | Address | Role |
