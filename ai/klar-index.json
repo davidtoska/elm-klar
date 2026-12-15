@@ -3933,7 +3933,8 @@
       ],
       "related": [
         "Klar.AppShell",
-        "Klar.Ids"
+        "Klar.Ids",
+        "Klar.Tooltip"
       ],
       "keywords": [
         "side nav",

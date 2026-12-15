@@ -333,6 +333,8 @@ An icon you draw yourself, from the inside of an SVG. Give it a name and the
 shapes, drawn on a 24 by 24 grid with strokes only (the mask turns them into the
 text color):
 
+    import Klar.Icon as Icon exposing (Icon)
+
     invoice : Icon
     invoice =
         Icon.fromSvg "invoice"

@@ -267,7 +267,7 @@ view : List (Attribute msg) -> List (Html msg) -> Html msg
 
 The `form` element around the sections, the error summary and the button row.
 It has `novalidate`, so the browser shows none of its own validation bubbles.
-Reads `id`, `ariaLabel`, `onSubmit`, `stacked` and `saving`.
+Reads `id`, `ariaLabel`, `onSubmit`, `stacked`, `saving` and `settings`.
 
     FormLayout.view [ FormLayout.id "order-form", FormLayout.onSubmit Submit ]
         [ FormLayout.section "Customer" "Who the invoice is for." [ customerFields ]
@@ -276,7 +276,9 @@ Reads `id`, `ariaLabel`, `onSubmit`, `stacked` and `saving`.
 
 With an `onSubmit`, the form also holds an invisible submit button, so that Enter
 in a field submits it even when the real buttons are outside the form, as in the
-footer of a dialog.
+footer of a dialog. It is out of the tab order and hidden from screen readers,
+and it still has a name ("Submit", in the language of `settings`), so an
+accessibility check that does not skip hidden elements finds no unnamed button.
 
 ### `section`
 
@@ -581,9 +583,9 @@ settings : Settings.Settings -> Attribute msg
 ```
 
 The settings of the application (`Klar.Settings`): the language of the texts
-that `errorSummary`, `status`, `unsavedChanges` and `unsavedFlag` draw ("The form
-has 2 errors", "Saving ...", "Try again", "Unsaved changes" ...). English by
-default.
+that `view`, `errorSummary`, `status`, `unsavedChanges` and `unsavedFlag` draw
+("Submit", "The form has 2 errors", "Saving ...", "Try again", "Unsaved changes"
+...). English by default.
 
 The error summary (`errorSummary`):
 

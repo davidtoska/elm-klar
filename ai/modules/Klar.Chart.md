@@ -257,7 +257,15 @@ order), drawn on the points of a line or combo chart, on the points of a scatter
 chart and in their legend swatches, so series stay apart for a reader who cannot
 tell the colors apart and in Windows high contrast. A series pinned with `withSlot`
 or `pointSlot` takes the shape of its slot; one with a tone, the shape of its place
-in the list. The last point of every line always shows its marker.
+in the list. The last point of every line always shows its marker. The same eight
+colors are the categories of `Klar.TimeGrid` (`TimeGrid.category`, counted from 0:
+`TimeGrid.category 0` is slot 1).
+
+The modifiers of a `Series` use `with` (`withSlot`, `withTone`), like the other
+modules with one kind of item (`Select.withTone`, `Timeline.withTone`). A `Segment`
+and a `PointSeries` share this module with it, so their modifiers carry their
+builder's name (`segmentSlot`, `segmentTone`; `pointSlot`, `pointTone`, and for one
+point `pointSize`, `pointLabel`). A flag is a bare word (`dashed`, `joined`, `labelled`).
 
 Data from the backend goes to the sister of the chart that takes a `Remote`
 (`lineRemote`, `barRemote`, `donutRemote`, `sparklineRemote`, `gaugeRemote`,
@@ -589,6 +597,9 @@ position in the list. A slot is a place in the chart palette of the theme, not a
 
     Chart.series "Returns" [ 2, 3, 1 ] |> Chart.withSlot 4
 
+The palette is the one of `TimeGrid.category`, which counts from 0: slot 4 here is
+`TimeGrid.category 3` there, so a calendar and its chart can share a color.
+
 ### `withTone`
 
 ```elm
@@ -815,8 +826,8 @@ in English, `21. sep.` in Norwegian, see `Format.dateShort`), so that eight of t
 fit under a half page chart, and the tooltip and the text alternative write the
 whole date. `categories`, `dates` and `times` replace each other.
 
-A line or vertical bar chart puts dates that are not evenly spaced at their place
-in time, with ticks by day, week, month, quarter or year, and a dashed line over
+A line, vertical bar or `combo` chart puts dates that are not evenly spaced at their
+place in time, with ticks by day, week, month, quarter or year, and a dashed line over
 a gap where no data is. The text alternative and the table still list every
 value, in the order given.
 
@@ -824,6 +835,10 @@ value, in the order given.
 
 For moments within a day (samples every 5 minutes, counts per hour) use `times`, not one
 date per value.
+
+An annotation on a `dates` chart is given as a moment (`annotationAt`), like on a
+`times` chart: turn a `Date` into its first moment in the zone of the `settings`,
+`Chart.annotationAt (Date.toPosix (Settings.zone model.settings) launchDate) "Launch"`.
 
 ### `times`
 
@@ -852,8 +867,8 @@ each day starts; a span too long for 12-hour steps gets the ticks of `dates` (da
 weeks, months ...). Vertical bars are placed the same way, each as wide as the smallest
 step, so bars never overlap; on a line the pointer's target of a moment reaches halfway
 to its neighbours. A horizontal bar chart keeps a row per moment, named by its whole
-date and time. A `combo` chart is not placed in time: it keeps a slot per moment, labelled
-`14:05`, or `15 Dec 14:05` when the moments cover several days.
+date and time. A `combo` chart is placed in time like a vertical bar chart, its lines like
+a line chart's.
 
 The tooltip, the keyboard (the arrow keys walk the moments in time order), the trend note
 (its "from ... to ..." in time order too) and the hidden data table write each moment
@@ -1131,6 +1146,35 @@ shows for two or more series, each category has a tooltip with the values of all
 its series, and the hidden data table has a column per series. With `onSelect` every
 category is a button.
 
+On a time axis (`dates` or `times`) a combo chart is placed in time like a vertical bar
+chart: dates that are not evenly spaced and all moments sit at their place, with the
+ticks of the time axis, each bar as wide as the smallest step between two dates (so
+bars never overlap), and a line is bridged by a dashed line over a hole in the dates.
+The arrow keys walk the days in time order, and the hidden table lists them in the order
+given. Daily revenue with its 7-day average:
+
+    import Klar.Chart as Chart
+    import Klar.Date exposing (Date)
+
+    dailyRevenue : List { day : Date, amount : Float } -> Html msg
+    dailyRevenue days =
+        let
+            amounts =
+                List.map .amount days
+
+            -- the mean of a day's value and the six values before it
+            average i =
+                let
+                    week =
+                        List.drop (max 0 (i - 6)) (List.take (i + 1) amounts)
+                in
+                List.sum week / toFloat (max 1 (List.length week))
+        in
+        Chart.combo [ Chart.title "Daily revenue", Chart.dates (List.map .day days) ]
+            [ Chart.series "Revenue" amounts |> Chart.asBars
+            , Chart.series "7-day average" (List.indexedMap (\i _ -> average i) amounts)
+            ]
+
 ### `comboRemote`
 
 ```elm
@@ -1138,8 +1182,8 @@ comboRemote : List (Attribute msg) -> Remote.Remote Data -> Html msg
 ```
 
 A combo chart from a `Remote`, with every state of `lineRemote`: it takes the
-same `Data`, with its categories (`byCategory`) or days (`byDate`) and its series
-together.
+same `Data`, with its categories (`byCategory`), days (`byDate`) or moments (`byTime`)
+and its series together.
 
     Chart.comboRemote [ Chart.secondaryUnit "%", Chart.onRetry ReloadSales ]
         (Remote.map
@@ -1249,8 +1293,8 @@ type PointSeries  -- opaque: no constructors are exposed
 ```
 
 A named group of points that share a color and a legend entry: the data of a
-scatter chart. Make one with `pointSeries`, adjust it with `pointSlot` and
-`pointTone`, and pass a list of them to `scatter`.
+scatter chart. Make one with `pointSeries`, adjust it with `pointSlot`,
+`pointTone`, `joined` and `labelled`, and pass a list of them to `scatter`.
 
 ### `scatter`
 

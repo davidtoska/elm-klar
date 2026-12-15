@@ -895,6 +895,13 @@ and keeps a number outside them as typed (it shows the problem, it does not move
 the number). The message writes the numbers as the locale does ("Må være mellom
 0,5 og 1,5").
 
+`range` takes both limits. For a limit on one side only, write it with `rule`
+(not `range 0 (1 / 0)`, which would print an infinite limit in the message):
+
+    Spec.number "Discount"
+        |> Spec.rule (Maybe.map (\n -> n >= 0) >> Maybe.withDefault True)
+            (\lang -> Locale.pick lang { nb = "Kan ikke være negativ", en = "Cannot be negative" })
+
 ### `whole`
 
 ```elm

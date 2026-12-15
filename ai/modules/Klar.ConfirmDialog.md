@@ -394,6 +394,10 @@ confirmLabel : String -> Attribute msg
 
 Text of the confirm button. The default is "Confirm" (it follows `settings`).
 Name the action instead: "Delete order".
+The label must name the action, not repeat the dismiss button: with
+`confirmLabel "Cancel"` (canceling a subscription) the dialog would have two buttons
+called "Cancel". Write `confirmLabel "Cancel subscription"` and
+`cancelLabel "Keep"`.
 
 ### `cancelLabel`
 
@@ -401,7 +405,13 @@ Name the action instead: "Delete order".
 cancelLabel : String -> Attribute msg
 ```
 
-Text of the cancel button. The default is "Cancel" (it follows `settings`).
+Text of the cancel (dismiss) button. The default is "Cancel" (it follows `settings`).
+Change it when the confirm label would read the same or the question needs a better
+answer:
+
+    [ ConfirmDialog.confirmLabel "Cancel subscription"
+    , ConfirmDialog.cancelLabel "Keep"
+    ]
 
 ### `confirmDisabled`
 

@@ -170,7 +170,9 @@ new tab and followed with the keyboard, and the current step is the link with
 A step with an `href` is always a link, whatever `current`, `nonLinear` and
 `onSelect` say: if both are given, the link wins and `onSelect` is not called for
 that step (the other steps still use `onSelect`). A step marked with `disabledStep`
-is never a link. In a `Browser.application` the click arrives as a `UrlRequest`.
+is never a link. In a `Browser.application` the click arrives as a `UrlRequest`. A target that
+opens a new tab (a page on another site, from `Link.external`) gets the text
+"(opens in a new tab)" for screen readers, as `Klar.Link` does (it follows `settings`).
 
 A link step is a document, not a stage: before the current step it is not marked
 completed (no check mark, no "completed" read out).

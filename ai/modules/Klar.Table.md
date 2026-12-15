@@ -2020,6 +2020,14 @@ group is the rank of its first row, lower first, and groups of the same rank go 
 name. Give every row of a group the same rank, as a function of the value the rows
 are grouped by (the status order of a workflow, not the alphabet):
 
+    type Status
+        = New
+        | Picking
+        | Shipped
+
+    type alias Order =
+        { status : Status }
+
     statusRank : Order -> Int
     statusRank order =
         case order.status of

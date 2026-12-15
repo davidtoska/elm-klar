@@ -173,7 +173,7 @@ secondary : String -> Attribute msg
 ```
 
 A second line under the title, in gray: a customer, an address or a short
-description.
+note.
 
 ### `meta`
 
