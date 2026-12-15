@@ -119,8 +119,8 @@ employmentLabel locale kind =
 leaveKindLabel : Locale -> String -> String
 leaveKindLabel locale kind =
     case kind of
-        "annual" ->
-            Locale.pick locale { nb = "Ferie", en = "Annual leave" }
+        "vacation" ->
+            Locale.pick locale { nb = "Ferie", en = "Vacation" }
 
         "sick" ->
             Locale.pick locale { nb = "Sykefravær", en = "Sick leave" }
@@ -131,8 +131,8 @@ leaveKindLabel locale kind =
         "unpaid" ->
             Locale.pick locale { nb = "Ulønnet permisjon", en = "Unpaid leave" }
 
-        "study" ->
-            Locale.pick locale { nb = "Studiepermisjon", en = "Study leave" }
+        "care" ->
+            Locale.pick locale { nb = "Omsorgspermisjon", en = "Care leave" }
 
         other ->
             other

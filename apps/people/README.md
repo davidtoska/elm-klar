@@ -11,9 +11,8 @@ onboarding, audit, dashboard and search. The Elm client has the shell, sign-in,
 directory, dashboard figures, settings and, as page modules in `src/Page/`:
 employee detail (sections, onboarding checklist, change history), the employee
 create/edit form (server field errors, version conflict), department detail with
-members, my leave (balance, requests, new request, cancel) and performance
-reviews (list, create, submit). Slice S4 adds: leave approvals (`/approvals`, manager and HR: pending queue,
-decide dialog with a comment and server field errors), the org chart (`/departments`, Klar.Tree),
+members and performance
+reviews (list, create, submit). Slice S4 adds: the org chart (`/departments`, Klar.Tree),
 dashboard charts (headcount by department, hires per month, leave days by kind), the audit log
 (`/audit`, HR: server paging, sorting, search, entity and action filters) and a command palette
 (Ctrl K or the Search button: screens, employees and departments from `/api/search`).
@@ -99,13 +98,26 @@ Lists answer `{items,total,page,pageSize}` and take `page`, `pageSize` (1 to 200
 
 - `server/`: `main.go` (flags), `store.go` (migrations), `seed.go`, `http.go`
   (errors, JSON, headers, static files), `routes.go` (route table, wrappers, idempotency), `list.go` (list builder), `auth.go`, `audit.go`, `messages.go` (`say`, Norwegian texts), `permissions.go` (passwords), `roles.go` (roles, grant cache, `/api/roles`), `migration4.go`,
-  `employees.go`, `departments.go`, `leave.go`, `reviews.go`, `lookups.go` (pick lists for forms),
+  `employees.go`, `departments.go`, `leave.go` (leave routes), `leave_rules.go` (`checkLeave`, `availableFor`), `ledger.go` (postings, backfill), `migration6.go`, `seed_leave.go`, `reviews.go`, `lookups.go` (pick lists for forms),
   `overview.go` (onboarding, audit, dashboard, search), tests per area (`harness_test.go`, `auth_test.go`, `routes_test.go`, ...).
 - `src/`: `Main.elm` (shell, sign-in, directory, dashboard, settings, routing to the pages),
   `Api.elm` (HTTP boundary), `Route.elm`, `Copy.elm` (English and Norwegian),
   `Shared.elm` (context of a page, failure mapping, Idempotency-Key discipline),
-  `Page/*.elm` (one module per screen: its own model, messages, update and view; `Approvals`, `Departments`
+  `Page/*.elm` (one module per screen: its own model, messages, update and view; `Departments`
   and `Audit` are new; their texts are written beside their use with `Shared.pick`, Norwegian then English).
+
+## S9a status (leave, server)
+
+Leave is a ledger on the server: types and policies per country (migration 6), a preview that runs the same rules as create,
+projected balances for a later leave year, half days, work patterns and public holidays, cancel and shorten with reversal
+rows, and a seed whose ledger equals its approved requests. The client has no leave screen until S10 and S11a (B3's My leave
+and Leave approvals pages read the old routes and were deleted). Seed version 3: delete `data/people.sqlite` before the first demo.
+
+## Open
+
+- Leave screens: My time off, Request time off, Leave request (S10), Inbox and Leave requests (S11a). Until then a person
+  can request leave only through the API (`POST /api/leave/requests`).
+- Decisions, the approval chain and the absence calendar (S9b); accruals and year end (S9c).
 
 ## S5 status (server)
 

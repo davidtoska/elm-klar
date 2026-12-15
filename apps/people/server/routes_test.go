@@ -99,7 +99,7 @@ func TestUnknownApiPathIsJson404(t *testing.T) {
 	}
 }
 
-var listPaths = []string{"/api/employees", "/api/leave-requests", "/api/audit", "/api/reviews", "/api/onboarding"}
+var listPaths = []string{"/api/employees", "/api/leave/requests", "/api/audit", "/api/reviews", "/api/onboarding"}
 
 func TestUnknownSortIs422(t *testing.T) {
 	_, r := setup(t)
@@ -108,7 +108,7 @@ func TestUnknownSortIs422(t *testing.T) {
 		if got.status != 422 || fieldOf(got, "sort") == "" {
 			t.Fatalf("%s?sort=nope: %d %s", p, got.status, got.raw)
 		}
-		if got := r.hr.get(p + "?from=31-12-2026"); (p == "/api/leave-requests" || p == "/api/audit") && (got.status != 422 || fieldOf(got, "from") == "") {
+		if got := r.hr.get(p + "?from=31-12-2026"); (p == "/api/leave/requests" || p == "/api/audit") && (got.status != 422 || fieldOf(got, "from") == "") {
 			t.Fatalf("%s with a bad date: %d %s", p, got.status, got.raw)
 		}
 	}

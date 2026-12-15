@@ -1,18 +1,15 @@
 module Api exposing
-    ( Balance
-    , Dashboard
+    ( Dashboard
     , Department
     , DepartmentDetail
     , DepartmentInfo
     , Failure
     , Labelled
-    , Leave
     , OnboardingTask
     , Page
     , Review
     , Writes
     , andMap
-    , balanceDecoder
     , choiceParams
     , dashboardDecoder
     , departmentDecoder
@@ -21,8 +18,6 @@ module Api exposing
     , download
     , get
     , keyFor
-    , leaveDecoder
-    , leavePageDecoder
     , listUrl
     , moment
     , noWrites
@@ -102,24 +97,6 @@ type alias DepartmentInfo =
 
 type alias DepartmentDetail =
     { department : DepartmentInfo, children : List DepartmentInfo }
-
-
-type alias Balance =
-    { year : Int, entitlement : Int, used : Int, pending : Int, remaining : Int }
-
-
-type alias Leave =
-    { id : Int
-    , kind : String
-    , startDate : String
-    , endDate : String
-    , days : Int
-    , status : String
-    , reason : String
-    , decidedByName : String
-    , decisionComment : String
-    , canCancel : Bool
-    }
 
 
 type alias Review =
@@ -223,31 +200,6 @@ departmentInfoDecoder =
 departmentDetailDecoder : Decoder DepartmentDetail
 departmentDetailDecoder =
     D.map2 DepartmentDetail (D.field "department" departmentInfoDecoder) (D.field "children" (D.list departmentInfoDecoder))
-
-
-balanceDecoder : Decoder Balance
-balanceDecoder =
-    D.map5 Balance (D.field "year" D.int) (D.field "entitlement" D.int) (D.field "used" D.int) (D.field "pending" D.int) (D.field "remaining" D.int)
-
-
-leaveDecoder : Decoder Leave
-leaveDecoder =
-    D.succeed Leave
-        |> andMap (D.field "id" D.int)
-        |> andMap (D.field "kind" D.string)
-        |> andMap (D.field "startDate" D.string)
-        |> andMap (D.field "endDate" D.string)
-        |> andMap (D.field "days" D.int)
-        |> andMap (D.field "status" D.string)
-        |> andMap (D.field "reason" D.string)
-        |> andMap (D.field "decidedByName" D.string)
-        |> andMap (D.field "decisionComment" D.string)
-        |> andMap (D.field "canCancel" D.bool)
-
-
-leavePageDecoder : Decoder (Page Leave)
-leavePageDecoder =
-    pageDecoder leaveDecoder
 
 
 reviewDecoder : Decoder Review

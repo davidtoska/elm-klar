@@ -145,6 +145,8 @@ var migrations = []string{
 	migration4(),
 	// 5: organisation, effective-dated records, field access (migration5.go)
 	migration5(),
+	// 6: leave types, policies, ledger, approval tables (migration6.go)
+	migration6(),
 }
 
 func openDB(path string) (*sql.DB, error) {

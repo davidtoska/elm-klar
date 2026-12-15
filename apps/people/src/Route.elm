@@ -21,9 +21,7 @@ type Route
     | EmployeeEdit Int
     | Departments
     | Department Int
-    | Leave
     | Reviews
-    | Approvals
     | Audit
     | Settings
     | NotFound
@@ -38,9 +36,7 @@ parser =
         , Parser.map Employee (s "people" </> Parser.int)
         , Parser.map Departments (s "departments")
         , Parser.map Department (s "departments" </> Parser.int)
-        , Parser.map Leave (s "leave")
         , Parser.map Reviews (s "reviews")
-        , Parser.map Approvals (s "approvals")
         , Parser.map Audit (s "audit")
         , Parser.map Settings (s "settings")
         ]
@@ -81,14 +77,8 @@ href route =
         Department id ->
             "/departments/" ++ String.fromInt id
 
-        Leave ->
-            "/leave"
-
         Reviews ->
             "/reviews"
-
-        Approvals ->
-            "/approvals"
 
         Audit ->
             "/audit"
@@ -151,14 +141,8 @@ title locale route =
                 Department _ ->
                     pick "Avdeling" "Department"
 
-                Leave ->
-                    pick "Fravær" "Time off"
-
                 Reviews ->
                     pick "Vurderinger" "Reviews"
-
-                Approvals ->
-                    pick "Godkjenninger" "Leave approvals"
 
                 Audit ->
                     pick "Revisjonslogg" "Audit log"

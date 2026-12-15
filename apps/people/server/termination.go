@@ -165,6 +165,10 @@ func (s *Server) terminate(q *req, db DB) (any, error) {
 		}
 		cancelled += n
 	}
+	leaveCancelled, err := s.cancelLeaveAfter(q, db, id, in.LastDay)
+	if err != nil {
+		return nil, err
+	}
 	after := dayAfter(in.LastDay)
 	if err := copyJob(db, q, id, after, "termination", in.Note, nil); err != nil {
 		return nil, err
@@ -194,7 +198,7 @@ func (s *Server) terminate(q *req, db DB) (any, error) {
 	if err := q.audit(db, "terminate", "employee", id, fmt.Sprintf("Last day of %s %s is %s (%s)", e.FirstName, e.LastName, in.LastDay, in.Reason)); err != nil {
 		return nil, err
 	}
-	return map[string]any{"employeeId": id, "lastDay": in.LastDay, "cancelledRecords": cancelled, "reportsMoved": len(reports)}, nil
+	return map[string]any{"employeeId": id, "lastDay": in.LastDay, "cancelledRecords": cancelled, "reportsMoved": len(reports), "leaveCancelled": leaveCancelled}, nil
 }
 
 // undoTermination reverses a termination while the last day has not passed.

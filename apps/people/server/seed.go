@@ -11,7 +11,7 @@ import (
 
 // seedVersion rises when the shape of the demo company changes. A database
 // seeded with another version is left alone and the start says so.
-const seedVersion = "2"
+const seedVersion = "3"
 
 // seedSize is the number of rows a seed makes. smallSeed is for tests and browser
 // files; fullSeed is the demo company.
@@ -416,95 +416,6 @@ func seedDemo(db *sql.DB, today time.Time, size seedSize) error {
 		}
 	}
 
-	// Leave: requests and the approved days (the largest table).
-	insertLeave, err := tx.Prepare(`INSERT INTO leave_requests(id,employee_id,kind,start_date,end_date,days,status,reason,created_at,decided_by,decided_at,decision_comment) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`)
-	if err != nil {
-		return err
-	}
-	defer insertLeave.Close()
-	insertDay, err := tx.Prepare(`INSERT INTO leave_days(request_id,employee_id,day) VALUES(?,?,?)`)
-	if err != nil {
-		return err
-	}
-	defer insertDay.Close()
-	kinds := []string{"annual", "annual", "annual", "annual", "sick", "sick", "study", "parental", "unpaid"}
-	var leaveID int64
-	for _, p := range people {
-		if p.status == "terminated" || p.hire.After(anchor) {
-			continue
-		}
-		cursor := time.Date(today.Year()-1, 1, 6, 0, 0, 0, 0, time.UTC)
-		if cursor.Before(p.hire) {
-			cursor = p.hire
-		}
-		for k, requests := 0, r.intn(5); k < requests; k++ {
-			start := cursor.AddDate(0, 0, 20+r.intn(110))
-			for start.Weekday() == time.Saturday || start.Weekday() == time.Sunday {
-				start = start.AddDate(0, 0, 1)
-			}
-			if start.After(anchor.AddDate(0, 3, 0)) {
-				break
-			}
-			kind := r.pick(kinds)
-			length := 1 + r.intn(9)
-			if kind == "sick" {
-				length = 1 + r.intn(3)
-			}
-			if kind == "parental" {
-				length = 10 + r.intn(30)
-			}
-			end := start.AddDate(0, 0, length-1)
-			if start.Year() != end.Year() {
-				end = time.Date(start.Year(), 12, 31, 0, 0, 0, 0, time.UTC)
-			}
-			days := weekdaysBetween(start, end)
-			if len(days) == 0 {
-				cursor = end.AddDate(0, 0, 1)
-				continue
-			}
-			cursor = end.AddDate(0, 0, 1)
-			status := "approved"
-			switch roll := r.intn(100); {
-			case start.After(anchor):
-				if roll < 70 {
-					status = "pending"
-				}
-			case roll < 8:
-				status = "rejected"
-			case roll < 12:
-				status = "cancelled"
-			}
-			if p.manager == 0 && status != "pending" {
-				status = "approved"
-			}
-			var decidedBy any
-			decidedAt, comment := "", ""
-			if status != "pending" && p.manager != 0 {
-				decidedBy = p.manager
-				decidedAt = start.AddDate(0, 0, -10).Format("2006-01-02") + "T12:00:00Z"
-				if status == "rejected" {
-					comment = "The team is short-staffed in this period."
-				}
-			}
-			reason := ""
-			if kind == "unpaid" || kind == "study" {
-				reason = "Planned in agreement with my manager."
-			}
-			leaveID++
-			if _, err := insertLeave.Exec(leaveID, p.id, kind, start.Format("2006-01-02"), end.Format("2006-01-02"), len(days), status, reason,
-				start.AddDate(0, 0, -20).Format("2006-01-02")+"T09:00:00Z", decidedBy, decidedAt, comment); err != nil {
-				return err
-			}
-			if status == "approved" {
-				for _, day := range days {
-					if _, err := insertDay.Exec(leaveID, p.id, day); err != nil {
-						return err
-					}
-				}
-			}
-		}
-	}
-
 	// Reviews: a closed 2025-H2 round and some open 2026-H2 drafts.
 	insertReview, err := tx.Prepare(`INSERT INTO reviews(employee_id,reviewer_id,period,rating,status,summary,updated_at) VALUES(?,?,?,?,?,?,?)`)
 	if err != nil {
@@ -560,6 +471,9 @@ func seedDemo(db *sql.DB, today time.Time, size seedSize) error {
 		return err
 	}
 	if err := seedRecords(tx, today, n); err != nil {
+		return err
+	}
+	if err := seedLeave(tx, today); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(`INSERT INTO audit_log(at,user_id,user_name,action,entity,entity_id,summary) VALUES(?,?,?,?,?,?,?)`,

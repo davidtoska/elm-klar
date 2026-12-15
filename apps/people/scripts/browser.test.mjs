@@ -50,7 +50,7 @@ test('C3 Route sweep: every navigation entry has its heading, its data and a cle
   await signIn(page, server.url, hr, 'Dashboard');
   const entries = await page.evaluate(`Array.from(document.querySelectorAll('nav a[href^="/"]')).map(a => ({ href: a.getAttribute('href'), name: a.textContent.trim() }))`);
   const hrefs = entries.map(e => e.href);
-  for (const wanted of ['/', '/people', '/departments', '/leave', '/reviews', '/approvals', '/audit', '/settings']) assert.ok(hrefs.includes(wanted), `the navigation has ${wanted}: ${JSON.stringify(hrefs)}`);
+  for (const wanted of ['/', '/people', '/departments', '/reviews', '/audit', '/settings']) assert.ok(hrefs.includes(wanted), `the navigation has ${wanted}: ${JSON.stringify(hrefs)}`);
   for (const entry of entries) {
     await page.click(`nav a[href="${entry.href}"]`);
     await page.wait(`location.pathname === ${JSON.stringify(entry.href)} && document.querySelector("h1")`, `the heading of ${entry.href}`);
@@ -183,7 +183,7 @@ test('C5 Preferences: language, mode and density survive a reload and a new sign
 
   // Every request that follows says the chosen language, not only the sign-in.
   await page.evaluate(`window.__langs = []; const set = XMLHttpRequest.prototype.setRequestHeader; XMLHttpRequest.prototype.setRequestHeader = function (k, v) { if (k.toLowerCase() === 'accept-language') window.__langs.push(v); return set.apply(this, arguments); }; true`);
-  for (const href of ['/departments', '/leave', '/people']) {
+  for (const href of ['/departments', '/reviews', '/people']) {
     await page.click(`nav a[href="${href}"]`);
     await page.wait(`location.pathname === ${JSON.stringify(href)} && document.querySelector("h1")`, `the heading of ${href}`);
     await page.wait('document.querySelectorAll("tbody tr, li").length > 1', `data on ${href}`);

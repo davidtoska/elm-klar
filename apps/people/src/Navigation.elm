@@ -16,8 +16,6 @@ type NavPage
     = Home
     | People
     | Organization
-    | TimeOff
-    | Approvals
     | Reviews
     | Audit
     | Settings
@@ -32,9 +30,6 @@ pageOf route =
         Route.Settings ->
             Settings
 
-        Route.Leave ->
-            TimeOff
-
         Route.Reviews ->
             Reviews
 
@@ -43,9 +38,6 @@ pageOf route =
 
         Route.Department _ ->
             Organization
-
-        Route.Approvals ->
-            Approvals
 
         Route.Audit ->
             Audit
@@ -66,12 +58,6 @@ keyOf page =
         Organization ->
             "departments"
 
-        TimeOff ->
-            "leave"
-
-        Approvals ->
-            "approvals"
-
         Reviews ->
             "reviews"
 
@@ -88,7 +74,7 @@ ids =
         { toKey = keyOf
         , fromKey =
             \key ->
-                List.filter (\page -> keyOf page == key) [ Home, People, Organization, TimeOff, Approvals, Reviews, Audit, Settings ] |> List.head
+                List.filter (\page -> keyOf page == key) [ Home, People, Organization, Reviews, Audit, Settings ] |> List.head
         }
 
 
@@ -111,9 +97,7 @@ entries lang permissions =
     [ item Home (Copy.navDashboard lang) Route.Dashboard Icon.home
     , item People (Copy.navDirectory lang) Route.Directory Icon.users
     , item Organization (pick "Organisasjon" "Organization") Route.Departments Icon.building
-    , item TimeOff (Copy.navLeave lang) Route.Leave Icon.calendar
     ]
-        ++ only "leave.approve" [ item Approvals (pick "Godkjenninger" "Leave approvals") Route.Approvals Icon.check ]
         ++ [ item Reviews (Copy.navReviews lang) Route.Reviews Icon.layers ]
         ++ only "audit.view" [ item Audit (pick "Revisjonslogg" "Audit log") Route.Audit Icon.list ]
         ++ [ item Settings (Copy.navSettings lang) Route.Settings Icon.settings ]

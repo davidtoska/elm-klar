@@ -62,7 +62,7 @@ Under `--demo` the user menu can switch demo user (`POST /api/demo-session`).
 
 Built in the client today: sign in (demo users from `GET /api/demo-users`), dashboard,
 directory, employee detail, employee create and edit, departments (org chart), department
-detail, my leave, leave approvals, reviews, audit log, settings, command palette.
+detail, reviews, audit log, settings, command palette.
 The 36 screens of the plan are listed in plan section 4 and are `planned` until their slices:
 Home, Inbox, New hire wizard, Employee record tabs, Change job or pay, History and compare,
 Organisation, My time off, Request time off, Leave requests, Leave request, Absence calendar,
@@ -81,7 +81,7 @@ equality statement.
 | New employee (/people/new) | planned (S18a); the address is Not found until then |
 | Not found, No access | built (S4a: StatusPage; No access names the permission) |
 | Departments, department detail | built (replaced by Organisation in S8a) |
-| My leave, Leave approvals | built (replaced in S9a, S10, S11a) |
+| My leave, Leave approvals | removed in S9a (their routes `/leave` and `/approvals` went with the old leave API); My time off and Request time off return in S10, Leave requests and the Inbox in S11a |
 | Reviews | built (replaced in S19) |
 | Audit log | built |
 | Settings | built (S4b: language, mode, density saved to the server and to `localStorage` through the `savePreferences` port; `boot.js` hands them to the sign-in page) |
@@ -115,7 +115,7 @@ JSON under `/api`; session cookie `people_session` (HttpOnly, Strict, hashed in
 Every write except sign-in and the demo switch needs `Idempotency-Key` (1 to 120
 characters); a repeat by the same user with the same method, path and body replays the first
 answer with `Idempotent-Replay: true`; rows older than 24 hours are removed at startup.
-`GET /api/health` answers `{"status":"ok","app":"people","schema":4}`.
+`GET /api/health` answers `{"status":"ok","app":"people","schema":6}`.
 `PUT /api/preferences` takes `{locale, mode, density}`.
 New in S3b: `GET /api/roles`, `PUT /api/roles/grants` (`{changes:[{role, permission,
 granted}]}`), `GET /api/demo-users` (only with `--demo`). `GET /api/permissions` is gone.
@@ -145,7 +145,7 @@ seed from an older version is left alone and the start says so: delete
 - Elm `src/`: `Main.elm` 1 560 lines (over the 800 limit, split in S4a), `Copy.elm` 740,
   `Api.elm` about 520, `Route.elm` 90, `Shared.elm` 219, eight `Page/*.elm` modules.
 - Client routes (`Route.elm`): dashboard, directory, `/people/new`, `/people/:id`,
-  `/people/:id/edit`, `/departments`, `/departments/:id`, `/leave`, `/approvals`,
+  `/people/:id/edit`, `/departments`, `/departments/:id`,
   `/reviews`, `/audit`, settings.
 - Flags: `--host`, `--port`, `--db`, `--public`, `--demo`, `--seed-size` (`small`, `full`),
   `--simulate` (accepted, no ticker yet), `--clock` (only with `--demo`).
@@ -161,9 +161,7 @@ seed from an older version is left alone and the start says so: delete
   `GET /api/employee-options?q=`, `POST /api/employees`, `PUT /api/employees/{id}`.
 - `Page.Departments`, `Page.Department`: `GET /api/departments`, `GET /api/departments/{id}`,
   `GET /api/employees?department={id}&direct=1&pageSize=200&sort=name`.
-- `Page.Leave`: `GET /api/leave-balance`, `GET /api/leave-requests?scope=mine`,
-  `POST /api/leave-requests`, `DELETE /api/leave-requests/{id}`.
-- `Page.Approvals`: `GET /api/leave-requests?scope=...`, `POST /api/leave-requests/{id}/decision`.
+- `Page.Leave` and `Page.Approvals` are gone (S9a); nothing reads `/api/leave-requests`, `/api/leave-balance` or `/api/leave-calendar` any more.
 - `Page.Reviews`: `GET /api/reviews?scope=...`, `GET /api/employee-options?q=&reports=1`,
   `POST /api/reviews`, `POST /api/reviews/{id}/submit`.
 - `Page.Audit`: `GET /api/audit?...`.
@@ -189,6 +187,42 @@ seed from an older version is left alone and the start says so: delete
 - `access_log`: one row per viewer, employee, group and day, written by `GET /employees/{id}` (pay shown for another
   person) and `GET /employees/{id}/records` only.
 - Decision (15 Dec): a termination does not restore records it cancelled when it is undone.
+
+## S9a: leave requests and balance (server, 15 Dec 2026)
+
+- Migration 6 (`migration6.go`): `leave_types` (vacation, sick, care, parental, unpaid), `leave_policies` (the five types in
+  NO, SE, GB and DK; DK follows Norway; a country without a row uses Norway's), `leave_ledger`, `leave_comments`,
+  `approval_steps`, `approval_approvers`, `delegations`, `notifications` (the last four are filled by S9b and S16), new columns on
+  `leave_requests` (`version`, `half_start`, `half_end`, `amount_c`, `needs_certificate`, `is_open`, `grade_percent`,
+  `registered_by`, `updated_at`) and `leave_days` (`type_code`, `department_id`, `part_c`). The old kinds are renamed:
+  `annual` is `vacation`, `study` is `care`. `leave_requests.kind` holds the type code; JSON calls it `type`.
+- Amounts are centidays. `checkLeave` (`leave_rules.go`) is the one set of rules behind `GET /leave/preview`, create and edit:
+  working days by the work pattern of the job record that covers each day, minus public holidays of the country, half days
+  at either end where the policy allows, no overlap, notice and maximum days, the balance per leave year, the
+  self-certification limits of sick leave. The preview answers 200 with `fields` where create answers 422 with the same.
+- `availableFor`: a year whose grant is posted is its ledger sum minus pending requests (monthly policies add the accruals still
+  to come); a year whose grant is not posted yet (a later year, or the new year before roll-forward) is projected: the
+  entitlement plus the carry-over (the previous year's available, capped) plus the rows already there minus pending; the
+  answer says `projected: true`.
+- Ledger postings (`ledger.go`): `grant` (policy amount, plus the extra from the age, scaled by days per week out of five, pro
+  rata by remaining whole months in the hire year, rounded to a half day), `accrual` (monthly: a twelfth, December takes the
+  remainder), `taken` at approval (one row per leave year, dated the first day in it), `reversal` on cancel or shortening,
+  `carry_over` and `expired` at the year boundary. A type with no chain (sick, care) is registered: created `approved`, with
+  its `taken` rows. Other types are created `pending`; the decision route is S9b.
+- Cancel (`POST /leave/requests/{id}/cancel`): pending becomes `cancelled`; approved leave that has not started is cancelled
+  with a reversal of every day; leave that has started (first day before today) is 409 `alreadyStarted` for the employee and
+  is shortened to yesterday by `leave.override` (audit `shorten`), so the ledger invariant holds without exception.
+  Termination (S5) now cancels leave that starts after the last day (with reversals) and cuts leave that spans it.
+- Visibility: own leave, a manager above with `leave.viewTeam`, everyone with `leave.viewAll`; a request of someone outside
+  that is 404, a balance or ledger of someone outside that is 403.
+- Routes: `GET /leave/types`, `/leave/balances/me`, `/leave/ledger`, `/leave/preview`, `/leave/requests`, `/leave/requests/{id}`,
+  `/employees/{id}/leave-balances`, `/holidays`; `POST /leave/requests`, `PUT /leave/requests/{id}` (`version`, 409 with
+  `current`), `POST /leave/requests/{id}/cancel`. Old routes `/leave-requests...`, `/leave-balance`, `/leave-calendar` are gone.
+- Seed version 3 (`seed_leave.go`, after the records): requests over 14 months, the fixed cases (Maja's pending vacation, a
+  request that starts today, a reason that starts with `=`), then `backfillLedger`, which also gives an older database its
+  ledger once. Delete `data/people.sqlite` before the first demo.
+- Not in S9a: decisions and the chain (S9b), the absence calendar (S9b), accruals and year end by roll-forward (S9c), carry
+  expiry (S9c), the leave screens (S10, S11a).
 
 ## Directory list (S4b, 15 Dec 2026)
 

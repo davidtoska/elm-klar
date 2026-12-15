@@ -312,7 +312,7 @@ func TestIdempotencyKeyReuse(t *testing.T) {
 	if got := r.hr.send("POST", "/api/departments", validDept("Other"), "reuse-key"); got.status != 422 || got.body["code"] != "idempotencyKeyReused" {
 		t.Fatalf("same key, other body: %d %v", got.status, got.body)
 	}
-	if got := r.manager.send("POST", "/api/leave-requests", map[string]any{}, "reuse-key"); got.status == 200 || got.status == 201 {
+	if got := r.manager.send("POST", "/api/leave/requests", map[string]any{}, "reuse-key"); got.status == 200 || got.status == 201 {
 		t.Fatalf("same key, other user must not replay: %d", got.status)
 	}
 	long := strings.Repeat("k", 121)
@@ -359,7 +359,7 @@ func TestMessagesInNorwegian(t *testing.T) {
 		got  reply
 	}{
 		{"employees", r.hr.sendWith("GET", "/api/employees?sort=nope", nil, "", nb)},
-		{"leave", r.employee.sendWith("GET", "/api/leave-requests?scope=all", nil, "", nb)},
+		{"leave", r.employee.sendWith("GET", "/api/leave/requests?scope=all", nil, "", nb)},
 		{"reviews", r.employee.sendWith("GET", "/api/reviews?scope=all", nil, "", nb)},
 		{"departments", r.hr.sendWith("GET", "/api/departments/99999", nil, "", nb)},
 		{"employee form", r.hr.sendWith("POST", "/api/departments", validDept(""), "nb-1", nb)},

@@ -81,7 +81,7 @@ func TestMigrateFreshAndAgain(t *testing.T) {
 		t.Fatalf("a second open: %v", err)
 	}
 	defer db.Close()
-	if n := count(db, `SELECT COUNT(*) FROM migrations`); n != len(migrations) || len(migrations) != 5 {
+	if n := count(db, `SELECT COUNT(*) FROM migrations`); n != len(migrations) || len(migrations) != 6 {
 		t.Fatalf("%d migrations recorded, %d known", n, len(migrations))
 	}
 }

@@ -74,13 +74,17 @@ func (s *Server) routeTable() []routeDef {
 		w("PUT", "/api/departments/{id}", "org.manage", s.updateDepartment),
 		w("DELETE", "/api/departments/{id}", "org.manage", s.deleteDepartment),
 
-		r("/api/leave-requests", "directory.view", s.listLeave),
-		r("/api/leave-requests/{id}", "directory.view", s.getLeave),
-		w("POST", "/api/leave-requests", "leave.request", s.createLeave),
-		w("POST", "/api/leave-requests/{id}/decision", "leave.approve", s.decideLeave),
-		w("DELETE", "/api/leave-requests/{id}", "leave.request", s.cancelLeave),
-		r("/api/leave-balance", "directory.view", s.leaveBalance),
-		r("/api/leave-calendar", "calendar.view", s.leaveCalendar),
+		r("/api/leave/types", "leave.request", s.leaveTypes),
+		r("/api/leave/balances/me", "leave.request", s.myBalances),
+		r("/api/leave/ledger", "leave.request", s.leaveLedger),
+		r("/api/employees/{id}/leave-balances", "directory.view", s.employeeLeaveBalances),
+		r("/api/leave/preview", "leave.request", s.leavePreview),
+		r("/api/leave/requests", "directory.view", s.listLeave),
+		r("/api/leave/requests/{id}", "directory.view", s.getLeave),
+		w("POST", "/api/leave/requests", "leave.request", s.createLeave),
+		w("PUT", "/api/leave/requests/{id}", "leave.request", s.updateLeave),
+		w("POST", "/api/leave/requests/{id}/cancel", "leave.request", s.cancelLeave),
+		r("/api/holidays", "calendar.view", s.holidayList),
 
 		r("/api/reviews", "reviews.participate", s.listReviews),
 		w("POST", "/api/reviews", "reviews.participate", s.createReview),
@@ -278,6 +282,9 @@ func newServer(db *sql.DB, public string, now func() time.Time, demo bool) *Serv
 	// Idempotency rows live for 24 hours (COMMON 1.8).
 	_, _ = db.Exec(`DELETE FROM idempotency WHERE at<?`, now().UTC().Add(-24*time.Hour).Format(time.RFC3339))
 	s.ensureRolled()
+	if err := s.ensureLedger(); err != nil {
+		panic("people: cannot build the leave ledger: " + err.Error())
+	}
 	s.register()
 	return s
 }
