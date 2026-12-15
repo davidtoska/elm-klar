@@ -183,8 +183,8 @@ func (sd *seeder) pickPair(di, offset int, sp fixSpec, usedV, usedD map[int64]bo
 			if x.depot != di || usedD[x.id] || sd.reserved(x.id, offset) {
 				continue
 			}
-			if sp.driver != 0 {
-				if x.id == sp.driver {
+			if sp.driver != 0 { // the wanted driver, on a vehicle the licence and cold chain allow
+				if x.id == sp.driver && x.rank >= v.rank && (!v.cooled || x.cold) {
 					best = x
 				}
 				continue
@@ -491,16 +491,10 @@ func (sd *seeder) fixtureStates() {
 		sd.exec("UPDATE stops SET late_min=? WHERE id=?", maxInt(1, localMin(l.arr)-540), l.stop)
 	}
 	sd.exec("UPDATE routes SET late_stops=? WHERE id=?", len(last), r3)
-	// OSL tomorrow -04: 9 h 40 min of driving and a planned break.
-	r4 := sd.routeIDByCode("OSL-" + tag(tomorrow) + "-04")
+	// OSL tomorrow -04: a long-haul truck run; computeSchedule (seed_recent.go) gives it
+	// dailyDriving and a planned break.
 	sd.fx.badRoute = "OSL-" + tag(tomorrow) + "-04"
-	var service, wait, depart int
-	_ = sd.tx.QueryRow("SELECT planned_service_min,planned_wait_min FROM routes WHERE id=?", r4).Scan(&service, &wait)
-	_ = sd.tx.QueryRow("SELECT departs_at FROM routes WHERE id=?", r4).Scan(&sd.fx.badRoute)
-	depart = 360
-	sd.fx.badRoute = "OSL-" + tag(tomorrow) + "-04"
-	sd.exec("UPDATE routes SET planned_drive_min=580,planned_break_min=45,hard_violations=1,planned_end_at=? WHERE id=?",
-		stamp(localInstant(tomorrow, depart+580+45+service+wait)), r4)
+	sd.longHaul(sd.routeIDByCode(sd.fx.badRoute))
 	// Older failed orders were never retried: they went back to the sender.
 	sd.exec("UPDATE orders SET status='returned' WHERE status='failed' AND due_on<? AND number<>'NF-100006'", addDays(today, -3))
 	sd.exec("UPDATE orders SET status='on_hold' WHERE id IN (SELECT id FROM orders WHERE status='new' AND due_on>=? ORDER BY id DESC LIMIT 3)", addDays(today, 2))

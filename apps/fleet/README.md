@@ -86,7 +86,7 @@ so an older database is seeded afresh on the next `--demo` start. What F3 writes
 
 | Table | small | full (plan, not measured yet) |
 | --- | --- | --- |
-| depots / areas | 2 (OSL, BGO) / 7 (6 urban, 1 regional) | 6 / 39 |
+| depots / areas | 2 (OSL, BGO) / 8 (6 urban, 2 regional: one is the long-haul area OSL-I) | 6 / 40 |
 | drivers / vehicles | 12 / 10 | 84 / 64 |
 | customers / addresses | 40 / about 130 | 2 400 / about 19 800 |
 | routes / stops | about 80 / about 410 (at most 95 / 600) | about 8 600 / 105 000 |
@@ -98,7 +98,13 @@ days up to tomorrow; days after tomorrow have unplanned orders only. Today's rou
 (stops due before 10:30 recorded) and one `published`; tomorrow's are `published` and `draft`.
 The days from today - 2 to tomorrow are working days whatever the weekday, so a Sunday demo has
 routes. Drivers 1 and 2 (Ola, Kari) have a route every day that has routes. Times are written
-arithmetically (`schedule` in `seed_history.go`), F6 will compute the recent days.
+arithmetically (`schedule` in `seed_history.go`) up to today - 3. The routes of today - 2 to
+today + 3 get theirs from the planning engine (`seedRecent` in `seed_recent.go`, run after the
+maintenance): routes with no recorded stop that are not fixtures are reordered by window start
+then distance from the depot; then every route stores the leg, arrival and departure of each
+stop, its end, kilometres, driving, service, waiting, break, peak load and hard violations from
+`computeSchedule` (late stops too while it is draft, published or loading). A linked shift that
+would end before the driver is back is lengthened to the return plus 30 minutes.
 
 ### Seed, F4: the rest, fixtures and edge cases
 
@@ -129,7 +135,7 @@ Fixtures (routes are rebuilt for OSL today, OSL tomorrow and BGO today; staged a
 | BGO today | 2 out, 1 published, 1 completed, 1 loading | no loading route: BGO has 4 vehicles for 4 routes |
 | OSL tomorrow -01, -02 | published (Ola, Kari) | same |
 | OSL tomorrow -03 | draft, two stops with windows closing 09:00 placed last | no driver and no vehicle (none free) |
-| OSL tomorrow -04 | draft truck, 9 h 40 min of driving, planned break, one hard violation | same, urban stops (no regional area in OSL small) |
+| OSL tomorrow -04 | draft truck to the long-haul area OSL-I Innlandet (Lillehammer, about 205 km north; added by the fixture because Lillestrøm and Drammen are too close to break the daily limit): about 9 h 41 min of driving (581 min in the test seed), planned breaks, `dailyDriving` | same |
 | OSL tomorrow -05, -06 | cancelled, no stops | same |
 | OSL tomorrow -09 | draft, TR 20001, 38 stops in order-number order | no driver (no second C driver) |
 | OSL tomorrow unplanned | 45+ orders incl. NF-100004 (900 kg, tail lift) and NF-100005 (cooled, 40 kg) | same |

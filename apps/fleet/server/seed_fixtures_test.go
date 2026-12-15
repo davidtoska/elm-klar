@@ -73,9 +73,7 @@ func checkFixtures(t *testing.T, s *Store, today string, small bool) {
 	if n := scalar(t, db, "SELECT COUNT(*) FROM routes WHERE code=? AND late_stops>=2", "OSL-"+tag(tomorrow)+"-03"); n != 1 {
 		t.Error("OSL tomorrow -03 has fewer than 2 late stops")
 	}
-	if n := scalar(t, db, "SELECT COUNT(*) FROM routes WHERE code=? AND planned_drive_min=580 AND planned_break_min>0", "OSL-"+tag(tomorrow)+"-04"); n != 1 {
-		t.Error("OSL tomorrow -04 does not drive 9 h 40 min")
-	}
+	checkPlannedFixtures(t, db, tomorrow)
 	r9 := "OSL-" + tag(tomorrow) + "-09"
 	if n := scalar(t, db, "SELECT COUNT(*) FROM routes r JOIN vehicles v ON v.id=r.vehicle_id WHERE r.code=? AND v.plate='TR 20001' AND r.stops_total=38", r9); n != 1 {
 		t.Errorf("%s is not 38 stops on TR 20001", r9)
@@ -230,8 +228,75 @@ func TestSeedEveryStatusAndKind(t *testing.T) {
 	}
 }
 
-// TestDemoPreconditions seeds seven consecutive days and asserts every precondition that needs
-// no planning engine. F6 adds the late-stop and driving ones.
+// checkPlannedFixtures asserts the fixtures computeSchedule makes: a draft tomorrow in OSL with
+// 2+ late stops (-03) and a draft with dailyDriving and a planned break (-04), from the plan
+// computed now and from the stored totals.
+func checkPlannedFixtures(t *testing.T, db querier, tomorrow string) {
+	t.Helper()
+	plan := func(code string) Plan {
+		var id int64
+		if err := db.QueryRow("SELECT id FROM routes WHERE code=? AND status='draft' AND depot_id=1", code).Scan(&id); err != nil {
+			t.Fatalf("draft %s: %v", code, err)
+		}
+		in, err := loadPlanInput(db, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return computeSchedule(in)
+	}
+	r3, r4 := "OSL-"+tag(tomorrow)+"-03", "OSL-"+tag(tomorrow)+"-04"
+	if p := plan(r3); p.LateStops < 2 || codes(p)["late"] < 2 {
+		t.Errorf("%s has %d late stops", r3, p.LateStops)
+	}
+	if n := scalar(t, db, "SELECT COUNT(*) FROM routes WHERE code=? AND late_stops>=2", r3); n != 1 {
+		t.Errorf("%s does not store 2+ late stops", r3)
+	}
+	p := plan(r4)
+	if codes(p)["dailyDriving"] != 1 || p.BreakMin == 0 || p.DriveMin <= 540 {
+		t.Errorf("%s drives %d min with %d min of break: %v", r4, p.DriveMin, p.BreakMin, p.Violations)
+	}
+	if n := scalar(t, db, "SELECT COUNT(*) FROM routes WHERE code=? AND planned_drive_min=? AND planned_break_min>0 AND hard_violations>0", r4, p.DriveMin); n != 1 {
+		t.Errorf("%s does not store its driving, break and hard violation", r4)
+	}
+}
+
+// TestSeedInvariants runs checkInvariants on the small seed and shows that each check finds a
+// break made on purpose.
+func TestSeedInvariants(t *testing.T) {
+	app := newServer(t)
+	db := app.store.db
+	if broken := checkInvariants(db); len(broken) > 0 {
+		t.Fatalf("invariants: %v", broken)
+	}
+	breaks := []string{
+		"UPDATE stops SET seq=seq+5 WHERE id=(SELECT MIN(id) FROM stops)",
+		"UPDATE stops SET attempt=0 WHERE id=(SELECT MIN(id) FROM stops WHERE attempt=1)",
+		"UPDATE routes SET driver_id=(SELECT driver_id FROM routes r2 WHERE r2.planned_on=routes.planned_on AND r2.id<>routes.id AND r2.driver_id IS NOT NULL AND r2.status<>'cancelled' LIMIT 1) WHERE id=(SELECT MIN(id) FROM routes WHERE status='completed')",
+		"UPDATE routes SET hard_violations=1 WHERE id=(SELECT MIN(id) FROM routes WHERE status='published')",
+		"UPDATE routes SET peak_g=100000000 WHERE id=(SELECT MIN(id) FROM routes WHERE status='out')",
+		"UPDATE orders SET delivered_at=NULL WHERE id=(SELECT MIN(id) FROM orders WHERE status='delivered')",
+		"UPDATE routes SET stops_total=stops_total+1 WHERE id=(SELECT MIN(id) FROM routes)",
+		"UPDATE daily_stats SET stops=stops+1 WHERE rowid=(SELECT MIN(rowid) FROM daily_stats)",
+		"UPDATE orders SET route_id=NULL WHERE id=(SELECT order_id FROM stops WHERE status='pending' LIMIT 1)",
+	}
+	for _, q := range breaks {
+		tx, err := db.Begin()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.Exec(q); err != nil {
+			_ = tx.Rollback()
+			t.Fatalf("%s: %v", q, err)
+		}
+		if len(checkInvariants(tx)) == 0 {
+			t.Errorf("no invariant broken by %s", q)
+		}
+		_ = tx.Rollback()
+	}
+}
+
+// TestDemoPreconditions seeds seven consecutive days and asserts every precondition of the
+// demo, the planned ones (late stops, daily driving) included.
 func TestDemoPreconditions(t *testing.T) {
 	for i := 0; i < 7; i++ {
 		today := anchor.AddDate(0, 0, i)

@@ -60,6 +60,25 @@ Decision (F3): an order that is delivered, failed or returned keeps `route_id` o
 its last stop, so a driver's scope and the lists can join on it; it names an open stop's route
 only while a stop is `pending` or `arrived`.
 
+## Planning engine (F6, 15 Dec 2026)
+
+`plan.go`: `computeSchedule(PlanInput) Plan` is pure and follows plan section 5.1 exactly
+(departure from `departs_at`, else shift start + loading, else 07:00; break before a leg on a
+regulated vehicle when the driving since the last break would pass 270 minutes, the return leg
+included; waiting for the window; service = the address's minutes, else 6 + 1 per started 50 kg,
+at most 30; late = arrival - window end - tolerance; load starts with every delivery on board).
+Violations, in the table's order: `capacityWeight`, `capacityVolume`, `licence` (rank or expired
+before the day), `coldChain` and `tailLift` (one per stop, naming it), `range`, `dailyDriving`,
+`weeklyDriving` (other regulated routes of the ISO week, and of this and the previous week for
+the fortnight), `shiftLength`, `vehicleUnavailable` (status or a work order over the day that is
+not cancelled), `driverUnavailable` (inactive or an absence), `doubleBooked` (one per other route,
+naming it); soft: `late`, `longWait`, `depotClosed`. `hardViolations` counts the hard entries.
+`loadPlanInput(db, routeID)` reads a stored route (skipped stops are off it); `planInputFor`
+takes a header and a stop list, for F7's preview. `GET /api/routes/{id}` answers `plan`: times as
+Unix ms, totals, `violations`, the schematic `points` (depot, done, remaining, late) and
+`extentKm` (largest |x| or |y| of the areas the stops are in, plus radius, rounded up to 5).
+`invariants.go`: `checkInvariants(db)` returns one line per broken invariant of section 3.
+
 ## API rules (decided 14 Dec 2026, F1; COMMON 1.6-1.12)
 
 - JSON under `/api`. Lists answer `{items, total, page, pageSize}` and accept `page`,
