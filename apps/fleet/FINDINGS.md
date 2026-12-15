@@ -123,3 +123,10 @@ where, workaround. Slice 1 and 2 only; extend as the app grows.
 - `Toast.State msg` holds the application's messages, so a page that owns toasts with an Undo action has a model that contains its own `Msg`. It works, but it makes the page's `Model` and `Msg` recursive in type terms; keep the toast state in the page, not in Main.
 - `ConfirmDialog` takes its opener's id when opened and the dialog's title in `view`, so a page with two different questions (cancel, new attempt) chooses the title from its own `pending`; there is no way to give the dialog a title per question in its state.
 - `Tabs` panels are lazy (`withPanel (\() -> ...)`), so a table inside a closed tab is not built; its state still lives in the page's model.
+
+## F8 rest (B16)
+
+- KLAR GAP: `Menu.item` takes only a message, so an entry of a row menu (`Table.rowActions`) cannot be a link: no href, no "open in a new tab", no middle click. The orders list's row menu (Open, Delivery note) navigates through a Main message `Go path` (`Nav.pushUrl`). A `Menu.link` (or `Menu.itemLink : String -> Link.Target -> Item msg`) would answer it.
+- `ConfirmDialog.body` with a `DatePicker` and two `TimePicker`s inside works for the new attempt (suggested day and window, `confirmDisabled` until the window is at least 30 minutes, a refused field from the server's 422 shown on its picker with `errorMaybe`). No friction beyond the title note above.
+- The sign-in form was drawn while the first session check was still under way, so a signed-in person saw it flash and the C2 case could type into a form that then vanished. Main now shows a `Spinner.panel` until the first answer (`checking`). Not a library matter.
+- Main.elm was split before F8's rest: the sign-in page owns its model (`Page.SignIn.Model`), the list glue moved to `Lists.elm`, page titles to `Route.title`, the order tabs' panels to `Page.Order.Panels`.

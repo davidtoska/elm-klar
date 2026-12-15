@@ -63,17 +63,19 @@ test('C1 sign in: a wrong password stays on the form, the right one opens the ap
 test('C2 deep link and sign out: the address survives sign-in, Back shows no data after sign-out', { timeout: 60000 }, async () => {
   await signIn(page, server.url, people.ada);
   await signOut();
-  await goto(page, server.url + '/orders?status=failed');
+  // F8: the deep link is an order's own address.
+  const failed = await api(server.url, await apiSignIn(server.url, people.ada), 'GET', '/api/orders?status=failed&window=all&pageSize=1');
+  assert.equal(failed.status, 200);
+  const order = failed.body.items[0];
+  await goto(page, server.url + `/orders/${order.id}`);
   await page.wait('!!document.querySelector("#sign-in-email")', 'the sign-in form on a deep link');
   await page.text('#sign-in-email', people.ada.email);
   await page.click('input[type=password]');
   await page.send('Input.insertText', { text: people.ada.password });
   await page.click('#sign-in');
   await page.wait('!document.querySelector("#sign-in-email")', 'the sign-in form to go');
-  await page.wait('location.pathname === "/orders" && location.search.includes("status=failed")', 'the deep link address kept');
-  await page.wait('document.body.innerText.includes("Failed")', 'failed orders');
-  const failed = await api(server.url, await apiSignIn(server.url, people.ada), 'GET', '/api/orders?status=failed&window=all&pageSize=1');
-  assert.equal(failed.status, 200);
+  await page.wait(`location.pathname === "/orders/${order.id}"`, 'the deep link address kept');
+  await page.wait(`Array.from(document.querySelectorAll("h1")).some(h => h.textContent.includes(${JSON.stringify(order.number)}))`, 'the order heading');
 
   await signOut();
   await page.send('Runtime.evaluate', { expression: 'history.back()' });
@@ -248,7 +250,7 @@ test('C13a session ended: a typed search survives a 401 and a new sign-in', { ti
   assert.deepEqual(problems(page, expectedRefusals), []);
 });
 
-test('F8 order page: tracking, proof picture, hold then Undo, the delivery note, another depot is refused', { timeout: 180000 }, async () => {
+test('F8 order page: tracking, proof picture, hold then Undo, the delivery note, a new attempt with pickers, the row menu, another depot is refused', { timeout: 180000 }, async () => {
   const cookie = await apiSignIn(server.url, people.dana);
   const find = async (query) => (await api(server.url, cookie, 'GET', `/api/orders?window=all&pageSize=1&${query}`)).body.items[0];
   const delivered = await find('q=NF-100007');
@@ -286,6 +288,29 @@ test('F8 order page: tracking, proof picture, hold then Undo, the delivery note,
   await page.send('Emulation.setEmulatedMedia', { media: 'print' });
   assert.equal(await page.evaluate(`getComputedStyle(document.querySelector('#print-now').parentElement).display`), 'none', 'the print button is hidden when printing');
   await page.send('Emulation.setEmulatedMedia', { media: '' });
+
+  // A new attempt: the dialog suggests a day and the order's window in two pickers; confirming
+  // makes the order new again with one more attempt.
+  const failedOrder = await find('status=failed&depot=1');
+  assert.ok(failedOrder, 'a failed Oslo order in the seed');
+  const before_ = (await api(server.url, cookie, 'GET', `/api/orders/${failedOrder.id}`)).body;
+  await goto(page, server.url + `/orders/${failedOrder.id}`);
+  await page.wait(`!!document.querySelector('#order-reattempt')`, 'the new attempt button');
+  await page.click('#order-reattempt');
+  await page.wait(`!!document.querySelector('[id^="reattempt-day"]')`, 'the day picker in the dialog');
+  await page.wait(`['reattempt-day', 'reattempt-from', 'reattempt-to'].every(p => Array.from(document.querySelectorAll('input[id^="' + p + '"]')).some(i => i.value.trim() !== ''))`, 'the day and window filled in');
+  await pressMatching('button', /Create the new attempt/);
+  await see(page, 'New attempt: ' + failedOrder.number);
+  const after_ = (await api(server.url, cookie, 'GET', `/api/orders/${failedOrder.id}`)).body;
+  assert.equal(after_.status, 'new');
+  assert.equal(after_.attempts, before_.attempts + 1);
+
+  // The orders list's row menu opens the order.
+  await goto(page, server.url + '/orders?search=NF-100007&window=all');
+  await page.wait(`document.querySelectorAll('tbody button[aria-haspopup]').length === 1`, 'one row with its menu');
+  await page.click('tbody button[aria-haspopup]');
+  await pressMatching('[role=menuitem]', /^\s*Open\s*$/);
+  await page.wait(`location.pathname === "/orders/${delivered.id}"`, 'the order opened from the row menu');
 
   // A dispatcher of another depot (Bjørn: Bergen, Stavanger) is refused with the depot message.
   const bjorn = await api(server.url, '', 'POST', '/api/session', { email: 'bjorn@fleet.test', password: 'fleet-dispatcher-2' });

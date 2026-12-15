@@ -1,4 +1,4 @@
-module Route exposing (Route(..), fromUrl, key, toPath)
+module Route exposing (Route(..), fromUrl, key, title, toPath)
 
 {-| The addresses of Fleet. Paths, not fragments: the Go server answers every
 non-API path with the application page.
@@ -9,8 +9,37 @@ driver addresses return with the slices that own those screens (F9, F10, F23, F2
 
 -}
 
+import Copy
+import Klar.Locale exposing (Locale)
 import Url exposing (Url)
 import Url.Parser as Parser exposing ((</>), Parser)
+
+
+{-| The page's name, in the shell's title and the document title.
+-}
+title : Locale -> Route -> String
+title locale route =
+    case route of
+        Dashboard ->
+            Copy.dashboard locale
+
+        Orders ->
+            Copy.orders locale
+
+        OrderShow _ ->
+            Copy.orders locale
+
+        DeliveryNote _ ->
+            Copy.orders locale
+
+        Vehicles ->
+            Copy.vehicles locale
+
+        Settings ->
+            Copy.settingsTitle locale
+
+        NotFound ->
+            Copy.notFoundTitle locale
 
 
 type Route

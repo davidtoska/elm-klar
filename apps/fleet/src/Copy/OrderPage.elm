@@ -34,6 +34,7 @@ module Copy.OrderPage exposing
     , proofTitle
     , quickFilter
     , reattemptConsequences
+    , reattemptDate
     , reattemptLabel
     , reattemptMessage
     , release
@@ -42,6 +43,9 @@ module Copy.OrderPage exposing
     , trackingKind
     , trackingTitle
     , undo
+    , windowFrom
+    , windowTo
+    , windowTooShort
     , yes
     )
 
@@ -210,18 +214,38 @@ reattemptLabel locale =
     pick locale "Opprett nytt forsøk" "Create the new attempt"
 
 
-reattemptMessage : Locale -> String -> String -> String -> String
-reattemptMessage locale number day window =
+reattemptMessage : Locale -> String -> String
+reattemptMessage locale number =
     pick locale
-        ("Ordre " ++ number ++ " får et nytt forsøk " ++ day ++ ", " ++ window ++ ".")
-        ("Order " ++ number ++ " gets a new attempt on " ++ day ++ ", " ++ window ++ ".")
+        ("Ordre " ++ number ++ " får et nytt forsøk. Velg dag og tidsvindu.")
+        ("Order " ++ number ++ " gets a new attempt. Choose the day and the window.")
 
 
 reattemptConsequences : Locale -> Int -> Int -> List String
 reattemptConsequences locale attempts max =
     [ pick locale ("Forsøk " ++ String.fromInt (attempts + 1) ++ " av " ++ String.fromInt max ++ ".") ("Attempt " ++ String.fromInt (attempts + 1) ++ " of " ++ String.fromInt max ++ ".")
-    , pick locale "Datoen og vinduet kan endres i ordreskjemaet senere." "The date and window follow the previous attempt; change them in the order form."
+    , pick locale "Forslaget er neste dag med vinduet fra forrige forsøk." "The suggestion is the next day with the previous attempt's window."
     ]
+
+
+reattemptDate : Locale -> String
+reattemptDate locale =
+    pick locale "Dag" "Day"
+
+
+windowFrom : Locale -> String
+windowFrom locale =
+    pick locale "Fra" "From"
+
+
+windowTo : Locale -> String
+windowTo locale =
+    pick locale "Til" "To"
+
+
+windowTooShort : Locale -> String
+windowTooShort locale =
+    pick locale "Vinduet må være minst 30 minutter." "The window must be at least 30 minutes."
 
 
 noAttempts : Locale -> String

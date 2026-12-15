@@ -17,25 +17,41 @@ import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
+import Klar.Menu as Menu
 import Klar.PageHeader as PageHeader
 import Klar.Select as Select
 import Klar.ServerList as ServerList
 import Klar.Table as Table
 import Klar.Text as Text
+import Lists
 import Ui
 
 
 type alias Config msg =
     { context : Context
-    , orders : ServerList.State Int Order
-    , status : Select.State String
-    , window : ( Int, Maybe String )
-    , toMsg : ServerList.Msg Order -> msg
-    , statusMsg : Select.Msg String -> msg
-    , onAllDates : msg
-    , onQuick : String -> msg
-    , onReload : msg
+    , page : Lists.Page Order
+    , toMsg : Lists.Msg Order -> msg
+    , onOpen : String -> msg
     }
+
+
+{-| The row menu: open the order, or its delivery note. Edit and duplicate join it with the
+order form (F9).
+-}
+rowMenu : Config msg -> Order -> List (Menu.Item msg)
+rowMenu config order =
+    let
+        locale =
+            config.context.locale
+
+        path =
+            "/orders/" ++ String.fromInt order.id
+    in
+    -- KLAR GAP: Menu.item takes only a message, so a menu entry cannot be a link (no href, no
+    -- new tab); the entries navigate through a Main message instead.
+    [ Menu.item (Words.openOrder locale) (config.onOpen path) |> Menu.withIcon Icon.eye
+    , Menu.item (Words.deliveryNote locale) (config.onOpen ("/print/delivery-note/" ++ String.fromInt order.id)) |> Menu.withIcon Icon.print
+    ]
 
 
 view : Config msg -> Html msg
@@ -51,16 +67,16 @@ view config =
         [ PageHeader.view
             [ PageHeader.title (Copy.orders locale)
             , PageHeader.actions
-                [ Button.view [ Button.secondary, Button.icon Icon.refresh, Button.onClick config.onReload, Button.settings settings ] (Copy.refresh locale) ]
+                [ Button.view [ Button.secondary, Button.icon Icon.refresh, Button.onClick (config.toMsg Lists.Refresh), Button.settings settings ] (Copy.refresh locale) ]
             ]
-        , Select.view config.statusMsg
+        , Select.view (config.toMsg << Lists.Status)
             [ Select.label (Words.statusFilter locale)
             , Select.placeholder (Words.allStatuses locale)
             , Select.clearable
             , Select.options (Ui.statusOptions locale [ "new", "planned", "dispatched", "out", "delivered", "failed", "returned", "on_hold", "cancelled" ])
             , Select.settings settings
             ]
-            config.status
+            config.page.status
         , Layout.row [ Layout.gap 2, Layout.wrap, Layout.alignCenter ]
             (List.map
                 (\name ->
@@ -68,7 +84,7 @@ view config =
                         [ Button.secondary
                         , Button.small
                         , Button.id ("quick-" ++ name)
-                        , Button.onClick (config.onQuick name)
+                        , Button.onClick (config.toMsg (Lists.Quick name))
                         , Button.settings settings
                         ]
                         (Copy2.quickFilter locale name)
@@ -76,8 +92,8 @@ view config =
                 [ "unplanned", "today", "failed", "hold", "all" ]
             )
         , windowLine config
-        , Ui.exportLink config.context (Api.exportUrl "orders" (ServerList.query config.orders) (ServerList.params config.orders))
-        , ServerList.viewTable config.toMsg
+        , Ui.exportLink config.context (Api.exportUrl "orders" (ServerList.query config.page.list) (ServerList.params config.page.list))
+        , ServerList.viewTable (config.toMsg << Lists.Table)
             [ Table.rowId Ids.int .id
             , Table.rowLabel .number
             , Table.columns
@@ -93,6 +109,7 @@ view config =
                 , Table.badge (Table.columnId "priority") (Words.priorityLabel locale) (\o -> ( Ui.priorityTone o.priority, Copy.priority locale o.priority )) []
                 , Table.status (Table.columnId "status") (Copy.statusLabel locale) (\o -> ( Ui.orderTone o.status, Copy.status locale o.status )) []
                 ]
+            , Table.rowActions (rowMenu config)
             , Table.sortableColumns (List.map Table.columnId [ "number", "customer", "dueOn", "status" ])
             , Table.searchable
             , Table.searchPlaceholder (Words.searchOrders locale)
@@ -102,7 +119,7 @@ view config =
             , Table.emptyState [ EmptyState.title (Words.noOrders locale) ]
             , Table.noMatchState [ EmptyState.title (Copy2.noMatch locale), EmptyState.description (Words.tryAnotherSearch locale) ]
             ]
-            config.orders
+            config.page.list
         ]
 
 
@@ -110,11 +127,11 @@ view config =
 -}
 windowLine : Config msg -> Html msg
 windowLine config =
-    case config.window of
+    case config.page.window of
         ( days, Just from ) ->
             Layout.row [ Layout.gap 2, Layout.alignCenter ]
                 [ Text.caption (Words.windowLine config.context.locale days (Ui.dateText config.context.settings from))
-                , Button.view [ Button.ghost, Button.small, Button.onClick config.onAllDates, Button.settings config.context.settings ] (Words.allDatesLink config.context.locale)
+                , Button.view [ Button.ghost, Button.small, Button.onClick (config.toMsg (Lists.Quick "allDates")), Button.settings config.context.settings ] (Words.allDatesLink config.context.locale)
                 ]
 
         _ ->

@@ -14,18 +14,15 @@ import Api.Orders as Orders exposing (Detail)
 import Context exposing (Context)
 import Copy
 import Copy.OrderPage as Words
+import Dict exposing (Dict)
 import Html exposing (Html)
-import Html.Attributes as Attr
 import Json.Encode as E
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Date as Date
-import Klar.DescriptionList as DescriptionList
-import Klar.EmptyState as EmptyState
-import Klar.Format as Format
+import Klar.DatePicker as DatePicker
 import Klar.Icon as Icon
-import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.Overlay as Overlay
@@ -34,10 +31,10 @@ import Klar.RemoteView as RemoteView
 import Klar.Settings as Settings
 import Klar.Table as Table
 import Klar.Tabs as Tabs
-import Klar.Text as Text
 import Klar.Theme as Theme
-import Klar.Timeline as Timeline
+import Klar.TimePicker as TimePicker
 import Klar.Toast as Toast
+import Page.Order.Panels as Panels
 import Ui
 import Ui.Detail as Detail
 import Ui.OrderStates as OrderStates
@@ -71,6 +68,10 @@ type alias Model =
     , seed : String
     , counter : Int
     , attempt : Ui.Attempt
+    , dueOn : DatePicker.State
+    , windowFrom : TimePicker.State
+    , windowTo : TimePicker.State
+    , fields : Dict String String
     }
 
 
@@ -85,6 +86,9 @@ type Msg
     | CancelDialog
     | DialogMsg ConfirmDialog.Msg
     | ToastMsg Toast.Msg
+    | DueOnMsg DatePicker.Msg
+    | FromMsg TimePicker.Msg
+    | ToMsg TimePicker.Msg
 
 
 init : String -> Int -> ( Model, Cmd Msg )
@@ -99,6 +103,10 @@ init seed id =
       , seed = seed
       , counter = 0
       , attempt = Nothing
+      , dueOn = DatePicker.init "reattempt-day"
+      , windowFrom = TimePicker.init "reattempt-from"
+      , windowTo = TimePicker.init "reattempt-to"
+      , fields = Dict.empty
       }
     , load id
     )
@@ -173,8 +181,33 @@ update ctx msg model =
             let
                 ( dialog, cmd ) =
                     ConfirmDialog.open (openerId action) model.dialog
+
+                window detail =
+                    { model
+                        | dueOn = DatePicker.setValue (Date.fromIso (reattemptDay ctx)) model.dueOn
+                        , windowFrom = TimePicker.setValue (Just (TimePicker.fromMinutes detail.windowFromMin)) model.windowFrom
+                        , windowTo = TimePicker.setValue (Just (TimePicker.fromMinutes detail.windowToMin)) model.windowTo
+                    }
+
+                suggested =
+                    -- A new attempt opens on the next day with the window the order has.
+                    case ( action, Remote.toMaybe model.detail ) of
+                        ( Reattempt, Just detail ) ->
+                            window detail
+
+                        _ ->
+                            model
             in
-            ( { model | dialog = dialog, pending = Just action }, Cmd.map DialogMsg cmd )
+            ( { suggested | dialog = dialog, pending = Just action, fields = Dict.empty }, Cmd.map DialogMsg cmd )
+
+        DueOnMsg inner ->
+            DatePicker.update inner model.dueOn |> Tuple.mapBoth (\s -> { model | dueOn = s, fields = Dict.empty }) (Cmd.map DueOnMsg)
+
+        FromMsg inner ->
+            TimePicker.update inner model.windowFrom |> Tuple.mapBoth (\s -> { model | windowFrom = s, fields = Dict.empty }) (Cmd.map FromMsg)
+
+        ToMsg inner ->
+            TimePicker.update inner model.windowTo |> Tuple.mapBoth (\s -> { model | windowTo = s, fields = Dict.empty }) (Cmd.map ToMsg)
 
         Run action ->
             send ctx action model
@@ -199,7 +232,8 @@ update ctx msg model =
 
                 Err problem ->
                     if ConfirmDialog.isBusy answered.dialog then
-                        ( { answered | dialog = ConfirmDialog.setFailed (Api.failureProblem problem) answered.dialog }, Cmd.none )
+                        -- A refused day or window lands on its picker too (422 with fields).
+                        ( { answered | dialog = ConfirmDialog.setFailed (Api.failureProblem problem) answered.dialog, fields = problem.fields }, Cmd.none )
 
                     else
                         let
@@ -289,6 +323,32 @@ reattemptDay ctx =
     Date.fromPosix (Settings.zone ctx.settings) ctx.now |> Date.addDays 1 |> Date.toIso
 
 
+minutesOf : TimePicker.State -> Int
+minutesOf picker =
+    TimePicker.value picker |> Maybe.map TimePicker.toMinutes |> Maybe.withDefault 0
+
+
+{-| The client's own check of the new attempt's window; the depot's hours are the server's.
+-}
+windowProblem : Context -> Model -> Maybe String
+windowProblem ctx model =
+    case ( TimePicker.value model.windowFrom, TimePicker.value model.windowTo ) of
+        ( Just _, Just _ ) ->
+            if minutesOf model.windowTo - minutesOf model.windowFrom < 30 then
+                Just (Words.windowTooShort ctx.locale)
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+reattemptReady : Context -> Model -> Bool
+reattemptReady ctx model =
+    DatePicker.value model.dueOn /= Nothing && TimePicker.value model.windowFrom /= Nothing && TimePicker.value model.windowTo /= Nothing && windowProblem ctx model == Nothing
+
+
 send : Context -> Action -> Model -> ( Model, Cmd Msg )
 send ctx action model =
     case Remote.toMaybe model.detail of
@@ -315,9 +375,9 @@ send ctx action model =
                     E.object
                         (( "version", E.int detail.version )
                             :: (if action == Reattempt then
-                                    [ ( "dueOn", E.string (reattemptDay ctx) )
-                                    , ( "windowFromMin", E.int detail.windowFromMin )
-                                    , ( "windowToMin", E.int detail.windowToMin )
+                                    [ ( "dueOn", E.string (DatePicker.value model.dueOn |> Maybe.map Date.toIso |> Maybe.withDefault "") )
+                                    , ( "windowFromMin", E.int (minutesOf model.windowFrom) )
+                                    , ( "windowToMin", E.int (minutesOf model.windowTo) )
                                     ]
 
                                 else
@@ -361,14 +421,11 @@ overlays ctx model =
         dialog =
             case model.pending of
                 Just Reattempt ->
-                    [ ConfirmDialog.message
-                        (Words.reattemptMessage ctx.locale
-                            number
-                            (Ui.dateText ctx.settings (reattemptDay ctx))
-                            (Remote.toMaybe model.detail |> Maybe.map (\d -> Ui.windowMinutes d.windowFromMin d.windowToMin) |> Maybe.withDefault "")
-                        )
+                    [ ConfirmDialog.message (Words.reattemptMessage ctx.locale number)
+                    , ConfirmDialog.body [ reattemptFields ctx model ]
                     , ConfirmDialog.consequences (Words.reattemptConsequences ctx.locale (Remote.toMaybe model.detail |> Maybe.map .attempts |> Maybe.withDefault 0) 3)
                     , ConfirmDialog.confirmLabel (Words.reattemptLabel ctx.locale)
+                    , ConfirmDialog.confirmDisabled (not (reattemptReady ctx model))
                     , ConfirmDialog.onConfirm (Run Reattempt)
                     ]
                         ++ common
@@ -385,6 +442,52 @@ overlays ctx model =
     [ ConfirmDialog.view DialogMsg dialog model.dialog (Words.cancelTitle ctx.locale |> titleFor ctx model.pending)
     , Toast.view ToastMsg [ Toast.settings ctx.settings ] model.toasts
     ]
+
+
+{-| The day and window of a new attempt, suggested from the order and changeable. A field the
+server refused carries its message.
+-}
+reattemptFields : Context -> Model -> Html Msg
+reattemptFields ctx model =
+    let
+        serverError field =
+            Dict.get field model.fields
+
+        today =
+            Date.fromPosix (Settings.zone ctx.settings) ctx.now
+
+        timeAttrs field label extra =
+            [ TimePicker.label label
+            , TimePicker.required
+            , TimePicker.step 15
+            , TimePicker.settings ctx.settings
+            , TimePicker.errorMaybe (serverError field |> orElse extra)
+            ]
+    in
+    Layout.stack [ Layout.gap 3 ]
+        [ DatePicker.view DueOnMsg
+            [ DatePicker.label (Words.reattemptDate ctx.locale)
+            , DatePicker.required
+            , DatePicker.min today
+            , DatePicker.settings ctx.settings
+            , DatePicker.errorMaybe (serverError "dueOn")
+            ]
+            model.dueOn
+        , Layout.row [ Layout.gap 3, Layout.wrap ]
+            [ TimePicker.view FromMsg (timeAttrs "windowFromMin" (Words.windowFrom ctx.locale) Nothing) model.windowFrom
+            , TimePicker.view ToMsg (timeAttrs "windowToMin" (Words.windowTo ctx.locale) (windowProblem ctx model)) model.windowTo
+            ]
+        ]
+
+
+orElse : Maybe a -> Maybe a -> Maybe a
+orElse fallback first =
+    case first of
+        Just _ ->
+            first
+
+        Nothing ->
+            fallback
 
 
 titleFor : Context -> Maybe Action -> String -> String
@@ -484,13 +587,13 @@ tabsView ctx model detail =
         [ Tabs.ariaLabel (Copy.orders locale ++ " " ++ detail.number)
         , Tabs.settings ctx.settings
         , Tabs.tabs
-            [ panel Overview (overview ctx detail)
-            , panel Tracking (tracking ctx detail) |> count (List.length detail.tracking)
-            , panel Attempts (attemptsTab ctx model detail) |> count (List.length detail.attemptList)
-            , panel Proof (proof ctx detail) |> count (List.length detail.files)
-            , panel Messages (messages ctx detail) |> count (List.length detail.messages)
-            , panel Exceptions (exceptions ctx detail) |> count (List.length detail.exceptions)
-            , panel History (history ctx detail)
+            [ panel Overview (Panels.overview ctx detail)
+            , panel Tracking (Panels.tracking ctx detail) |> count (List.length detail.tracking)
+            , panel Attempts (Panels.attempts ctx AttemptsMsg model.attempts detail) |> count (List.length detail.attemptList)
+            , panel Proof (Panels.proof ctx detail) |> count (List.length detail.files)
+            , panel Messages (Panels.messages ctx detail) |> count (List.length detail.messages)
+            , panel Exceptions (Panels.exceptions ctx detail) |> count (List.length detail.exceptions)
+            , panel History (Panels.history ctx detail)
             ]
         ]
         model.tabs
@@ -520,268 +623,3 @@ tabName tab =
 
         History ->
             "history"
-
-
-
--- TABS
-
-
-overview : Context -> Detail -> Html Msg
-overview ctx detail =
-    let
-        fact name =
-            Words.fact ctx.locale name
-
-        settings =
-            ctx.settings
-
-        list items =
-            DescriptionList.view [ DescriptionList.columns 2, DescriptionList.settings settings ] items
-
-        kgText grams =
-            Format.decimal ctx.locale 1 (toFloat grams / 1000) ++ " kg"
-
-        requirements =
-            List.concat
-                [ flag detail.cooled (fact "cooled")
-                , flag detail.needsTailLift (fact "tailLift")
-                , flag detail.podRequired (fact "pod")
-                ]
-
-        flag on label =
-            if on then
-                [ Badge.status Theme.Info label ]
-
-            else
-                []
-    in
-    Layout.stack [ Layout.gap 4 ]
-        [ Detail.card ctx
-            (Copy.orders ctx.locale)
-            [ list
-                [ DescriptionList.text (fact "customer") detail.customer
-                , DescriptionList.text (fact "recipient") detail.recipientName
-                , DescriptionList.text (fact "phone") detail.recipientPhone
-                , DescriptionList.text (fact "address") (detail.address.street ++ ", " ++ detail.address.postalCode ++ " " ++ detail.address.city)
-                , DescriptionList.maybe (fact "access") (nonEmpty detail.address.accessNote)
-                , DescriptionList.text (fact "service") (Words.service ctx.locale detail.service)
-                , DescriptionList.text (fact "due") (Ui.dateText settings detail.dueOn)
-                , DescriptionList.text (fact "window") (Ui.windowMinutes detail.windowFromMin detail.windowToMin)
-                , DescriptionList.text (fact "depot") detail.depotName
-                , DescriptionList.text (fact "attempts") (String.fromInt detail.attempts)
-                ]
-            ]
-        , Detail.card ctx
-            (fact "weight" ++ " / " ++ fact "volume")
-            [ list
-                [ DescriptionList.text (fact "weight") (kgText detail.weightG)
-                , DescriptionList.text (fact "volume") (Format.int ctx.locale detail.volumeL ++ " l")
-                , DescriptionList.text (fact "parcels") (String.fromInt detail.parcels)
-                , DescriptionList.html (fact "requirements")
-                    (if List.isEmpty requirements then
-                        Text.muted (Detail.none ctx)
-
-                     else
-                        Layout.row [ Layout.gap 2, Layout.wrap ] requirements
-                    )
-                , DescriptionList.text (fact "price") (Detail.money ctx detail.priceMinor)
-                , DescriptionList.text (fact "cod")
-                    (if detail.codMinor > 0 then
-                        Detail.money ctx detail.codMinor
-
-                     else
-                        Detail.none ctx
-                    )
-                , DescriptionList.maybe (fact "reference") (nonEmpty detail.reference)
-                , DescriptionList.maybe (fact "instructions") (nonEmpty detail.instructions)
-                ]
-            , deliveryCodeLine ctx detail
-            ]
-        , Detail.card ctx
-            (fact "route")
-            [ list
-                [ DescriptionList.html (fact "route")
-                    (case ( detail.routeId, detail.routeCode ) of
-                        ( Just id, Just code ) ->
-                            Ui.link settings ("/routes/" ++ String.fromInt id) code
-
-                        _ ->
-                            Text.muted (Words.notOnRoute ctx.locale)
-                    )
-                , DescriptionList.maybe (fact "planned") (Maybe.map (Settings.dateTime settings << .plannedArrivalAt) detail.stop)
-                , DescriptionList.maybe (fact "eta") (Maybe.map (Settings.dateTime settings << .etaAt) detail.stop)
-                , DescriptionList.maybe (fact "delivered") (Maybe.map (Settings.dateTime settings) detail.deliveredAt)
-                ]
-            ]
-        ]
-
-
-nonEmpty : String -> Maybe String
-nonEmpty text =
-    if String.isEmpty (String.trim text) then
-        Nothing
-
-    else
-        Just text
-
-
-{-| The code is read to the recipient on the phone by a person who may write orders; everyone
-else sees only that the order needs one.
--}
-deliveryCodeLine : Context -> Detail -> Html Msg
-deliveryCodeLine ctx detail =
-    case ( detail.deliveryCode, detail.codeRequired ) of
-        ( Just digits, _ ) ->
-            Text.strong (Words.deliveryCode ctx.locale digits)
-
-        ( Nothing, True ) ->
-            Text.strong (Words.deliveryCodeRequired ctx.locale)
-
-        _ ->
-            Layout.stack [] []
-
-
-tracking : Context -> Detail -> Html Msg
-tracking ctx detail =
-    Timeline.view
-        [ Timeline.settings ctx.settings
-        , Timeline.ariaLabel (Words.trackingTitle ctx.locale)
-        , Timeline.headingLevel 3
-        , Timeline.ungrouped
-        , Timeline.id "order-tracking"
-        ]
-        (List.indexedMap
-            (\i e ->
-                Timeline.event (String.fromInt i) e.at (Words.trackingKind ctx.locale e.kind)
-                    |> Timeline.withAuthor e.actor
-                    |> Timeline.withDescription e.detail
-                    |> Timeline.withTone (trackingTone e.kind)
-            )
-            detail.tracking
-        )
-
-
-trackingTone : String -> Theme.Tone
-trackingTone kind =
-    case kind of
-        "delivered" ->
-            Theme.Success
-
-        "failed" ->
-            Theme.Danger
-
-        "held" ->
-            Theme.Warning
-
-        "cancelled" ->
-            Theme.Danger
-
-        _ ->
-            Theme.Neutral
-
-
-attemptsTab : Context -> Model -> Detail -> Html Msg
-attemptsTab ctx model detail =
-    let
-        fact name =
-            Words.fact ctx.locale name
-    in
-    Table.view AttemptsMsg
-        [ Table.remote (Remote.Loaded detail.attemptList)
-        , Table.rowId Ids.int .stopId
-        , Table.rowLabel (\a -> fact "attempt" ++ " " ++ String.fromInt a.attempt)
-        , Table.columns
-            [ Table.int (Table.columnId "attempt") (fact "attempt") .attempt []
-            , Table.link (Table.columnId "route")
-                (fact "route")
-                { text = .routeCode, target = \a -> Link.internal ("/routes/" ++ String.fromInt a.routeId) }
-                []
-            , Table.status (Table.columnId "outcome") (fact "outcome") (\a -> ( Ui.stopTone a.status, Copy.status ctx.locale a.status )) []
-            , Table.text (Table.columnId "reason") (fact "reason") .failureReason []
-            , Table.int (Table.columnId "late") (fact "late") .lateMin [ Table.alignRight ]
-            , Table.text (Table.columnId "recipient") (fact "recipient") .recipient []
-            , Table.text (Table.columnId "completed") (fact "completed") (\a -> a.completedAt |> Maybe.map (Settings.dateTime ctx.settings) |> Maybe.withDefault "") []
-            ]
-        , Table.ariaLabel (Words.attemptsTitle ctx.locale)
-        , Table.emptyState [ EmptyState.title (Words.noAttempts ctx.locale) ]
-        , Table.settings ctx.settings
-        ]
-        model.attempts
-
-
-proof : Context -> Detail -> Html Msg
-proof ctx detail =
-    if List.isEmpty detail.files then
-        EmptyState.view [ EmptyState.title (Words.noProof ctx.locale), EmptyState.settings ctx.settings ]
-
-    else
-        Layout.stack [ Layout.gap 3 ]
-            (List.map (proofFile ctx) detail.files)
-
-
-proofFile : Context -> Orders.File -> Html Msg
-proofFile ctx file =
-    Layout.row [ Layout.gap 3, Layout.alignCenter, Layout.wrap ]
-        [ if String.startsWith "image/" file.contentType then
-            -- KLAR GAP: no image viewer; the picture is a plain img on the file's address.
-            Html.img [ Attr.src file.url, Attr.alt file.filename, Attr.width 160, Attr.class "proof-picture" ] []
-
-          else
-            Icon.view Icon.file
-        , Layout.stack [ Layout.gap 1 ]
-            [ Text.strong file.filename
-            , Text.muted (Format.bytes ctx.locale file.size ++ " · " ++ file.uploadedBy ++ " · " ++ Settings.dateTime ctx.settings file.at)
-            , Link.view [ Link.settings ctx.settings ] (Link.serverFile { url = file.url, fileName = file.filename }) (Words.fact ctx.locale "download")
-            ]
-        ]
-
-
-messages : Context -> Detail -> Html Msg
-messages ctx detail =
-    Layout.stack [ Layout.gap 3 ]
-        [ Text.heading (Words.messagesTitle ctx.locale)
-        , if List.isEmpty detail.messages then
-            EmptyState.view [ EmptyState.title (Words.noMessages ctx.locale), EmptyState.settings ctx.settings ]
-
-          else
-            Layout.stack [ Layout.gap 2 ]
-                (List.map
-                    (\m ->
-                        Layout.stack [ Layout.gap 1 ]
-                            [ Text.caption (Settings.dateTime ctx.settings m.at ++ " · " ++ String.toUpper m.channel ++ " · " ++ m.recipient)
-                            , Text.text m.body
-                            ]
-                    )
-                    detail.messages
-                )
-        ]
-
-
-exceptions : Context -> Detail -> Html Msg
-exceptions ctx detail =
-    if List.isEmpty detail.exceptions then
-        EmptyState.view [ EmptyState.title (Words.noExceptions ctx.locale), EmptyState.settings ctx.settings ]
-
-    else
-        Timeline.view [ Timeline.settings ctx.settings, Timeline.ariaLabel (Words.exceptionsTitle ctx.locale), Timeline.headingLevel 3, Timeline.ungrouped ]
-            (List.map
-                (\e ->
-                    Timeline.event (String.fromInt e.id) e.openedAt (e.number ++ " · " ++ Words.exceptionKind ctx.locale e.kind ++ " · " ++ Copy.status ctx.locale e.status)
-                        |> Timeline.withTone (Ui.exceptionTone e.status)
-                        |> Timeline.withDescription e.resolution
-                )
-                detail.exceptions
-            )
-
-
-history : Context -> Detail -> Html Msg
-history ctx detail =
-    if List.isEmpty detail.trail then
-        EmptyState.view [ EmptyState.title (Words.noHistory ctx.locale), EmptyState.settings ctx.settings ]
-
-    else
-        Timeline.view [ Timeline.settings ctx.settings, Timeline.ariaLabel (Words.historyTitle ctx.locale), Timeline.headingLevel 3, Timeline.ungrouped ]
-            (List.indexedMap
-                (\i t -> Timeline.event (String.fromInt i) t.at t.summary |> Timeline.withAuthor t.userName)
-                detail.trail
-            )
