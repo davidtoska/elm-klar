@@ -196,7 +196,7 @@ var ticketSorts = map[string]string{
 	"id": "t.id", "subject": "t.subject COLLATE NOCASE", "status": "t.status",
 	"priority": "CASE t.priority WHEN 'urgent' THEN 4 WHEN 'high' THEN 3 WHEN 'normal' THEN 2 ELSE 1 END",
 	"queue":    "qu.name", "assignee": "u.name", "customer": "cu.name COLLATE NOCASE", "org": "o.name",
-	"created": "t.created_at", "updated": "t.updated_at", "due": "t.next_due_at",
+	"topic": "tp.name COLLATE NOCASE", "created": "t.created_at", "updated": "t.updated_at", "due": "t.next_due_at",
 }
 
 func (c *Ctx) ticketFilter(l *listSpec) error {
@@ -230,6 +230,14 @@ func (c *Ctx) ticketFilter(l *listSpec) error {
 	}
 	if err = numbers("org", "cu.org_id"); err != nil {
 		return err
+	}
+	if v := c.query("topic"); v != "" { // reason ids; an area id matches all its reasons
+		ids, ok := intList(v)
+		if !ok {
+			return oneInvalid("topic", c.say("Use a list of numbers.", "Bruk en liste med tall."))
+		}
+		ph := placeholders(len(ids))
+		l.and("(t.topic_id IN ("+ph+") OR t.topic_id IN (SELECT id FROM topics WHERE parent_id IN ("+ph+")))", append(append([]any{}, ids...), ids...)...)
 	}
 	switch v := c.query("assignee"); v {
 	case "":

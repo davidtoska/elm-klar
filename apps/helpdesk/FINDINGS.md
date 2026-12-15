@@ -185,3 +185,11 @@ where, and the application workaround.
 - Visibility is one SQL condition made from the ids of the restricted queues the user may not see (`visibleTickets`, `server/queues.go`); the ids come from the server's own table, so they are written into the SQL as numbers, not passed as arguments. That lets the same condition sit inside the customer and organisation ticket counts and their sort keys.
 - Changes from the plan's text: the seed has no ticket in the restricted queue (S11 adds them); `GET /views` stays `ticket.read` until S13 (the observer's saved-view list would otherwise be a 403); the old Sales queue became Integrations and its quote and renewal topics moved to Billing.
 - Browser: the `endSession` helper now waits for the app to boot before it ends the session; ending it while the app's first request was still to be sent made C9 meet a 401 on `/api/dashboard` that no person caused.
+
+## Slice S11, rest (run B17, 16 Dec 2026)
+
+- Library: none missing. `Table.hiddenByDefault` carries the hidden "Contact reason" column; `Select.withDescription` shows the product area under each reason.
+- Seed speed: 47.9 s to 15.9 s (see README "The seed at scale"). The cost was per-row statement compilation (`database/sql` prepares each `Exec` on a transaction), twelve ticket indexes kept current row by row, and one `SELECT` plus two `UPDATE` per ticket in `backfillDerived`. Indexes are rebuilt from their stored definitions, so a later migration that adds an index needs no change in the seed.
+- Solve rule: a ticket moves to `solved` only with a contact reason (`topicId` on the ticket or in the same request, on the edit form and on a message); otherwise 422 on field `topic`. An area id is refused on the same field. The ticket page draws "Solve" disabled with the reason; in My queue the 422 text is shown in the notice. A macro that solves a ticket without a reason is refused the same way (no new macro field).
+- A client that omits `topicId` on `PUT /tickets/{id}` keeps the ticket's reason (null is "keep", the form cannot clear a reason).
+- A pasted address with a `topic` filter is dropped by the first request until `/api/topics` has loaded, the same limit as the queue filter (S13 fixes both).

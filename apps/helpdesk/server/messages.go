@@ -14,12 +14,14 @@ type messageInput struct {
 	// WaitingOn says whom a "pending" status waits on: customer (the default) or vendor.
 	WaitingOn string `json:"waitingOn"`
 	Version   int    `json:"version"`
+	// TopicID sets the contact reason in the same request (a solving reply needs one).
+	TopicID *int64 `json:"topicId"`
 }
 
 // addMessage appends an agent message and applies its effect on the ticket: the
 // first public reply stops the first-response clock, a new ticket becomes open,
 // an unassigned ticket goes to the author, and an optional status is applied.
-func (c *Ctx) addMessage(t Ticket, body string, internal bool, status, waitingOn string) error {
+func (c *Ctx) addMessage(t Ticket, body string, internal bool, status, waitingOn string, topicID *int64) error {
 	if t.Status == "closed" {
 		return fail(409, "ticketClosed", "A closed ticket cannot take new messages. Reopen it first.", "En lukket sak kan ikke få nye meldinger. Gjenåpne den først.")
 	}
@@ -40,8 +42,15 @@ func (c *Ctx) addMessage(t Ticket, body string, internal bool, status, waitingOn
 	if next == t.Status && waitingOn == "" {
 		waitingOn = t.WaitingOn
 	}
-	waiting, err := c.checkMove(t, next, waitingOn, !internal || hasPublicAgentMessage(c.db, t.ID), assignID)
+	topic, err := c.topicFor(t.TopicID, topicID)
 	if err != nil {
+		return err
+	}
+	waiting, err := c.checkMove(t, next, waitingOn, !internal || hasPublicAgentMessage(c.db, t.ID), assignID, topic)
+	if err != nil {
+		return err
+	}
+	if err = c.saveTopic(t.ID, t.TopicID, topic); err != nil {
 		return err
 	}
 	if _, err = c.db.Exec(`INSERT INTO messages(ticket_id,author_kind,author_id,author_name,internal,body,created_at) VALUES(?,?,?,?,?,?,?)`,
@@ -119,7 +128,7 @@ func postMessage(c *Ctx) (any, error) {
 	if in.WaitingOn != "" && in.WaitingOn != "customer" && in.WaitingOn != "vendor" {
 		return nil, oneInvalid("waitingOn", c.say("Choose customer or vendor.", "Velg customer eller vendor."))
 	}
-	if err = c.addMessage(t, in.Body, in.Internal, in.Status, in.WaitingOn); err != nil {
+	if err = c.addMessage(t, in.Body, in.Internal, in.Status, in.WaitingOn, in.TopicID); err != nil {
 		return nil, err
 	}
 	action := "ticket.reply"

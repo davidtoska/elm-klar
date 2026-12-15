@@ -25,7 +25,7 @@ url query =
     in
     step.requests
         |> List.head
-        |> Maybe.map (Api.listUrl "tickets" (Page.Tickets.fields Locale.en []) [ "status", "priority" ] [])
+        |> Maybe.map (Api.listUrl "tickets" (Page.Tickets.fields Locale.en [] []) [ "status", "priority" ] [])
         |> Maybe.withDefault "no request"
 
 

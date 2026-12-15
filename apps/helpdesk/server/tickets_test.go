@@ -221,7 +221,7 @@ func TestTicketEditFormAndCsat(t *testing.T) {
 		t.Fatalf("rating an open ticket: %d", status)
 	}
 	// A solved ticket needs an assignee (slice S8), so the solving save names one.
-	solve := map[string]any{"subject": "Edited", "status": "solved", "priority": "high", "queueId": 2, "assigneeId": 2, "tags": []int{1, 2}, "version": saved.Ticket.Version}
+	solve := map[string]any{"subject": "Edited", "status": "solved", "priority": "high", "queueId": 2, "assigneeId": 2, "tags": []int{1, 2}, "version": saved.Ticket.Version, "topicId": 7}
 	if status, out = c.write("PUT", path, solve); status != 200 {
 		t.Fatalf("solve: %d %s", status, out)
 	}

@@ -10,6 +10,7 @@ import Api
 import Api.Session as Api
 import Api.Tickets as Api
 import Copy
+import Copy.Topic
 import Html exposing (Html)
 import Json.Encode as E
 import Klar.Alert as Alert
@@ -48,6 +49,7 @@ type alias Fields =
     , queue : Form.Field (Maybe Int)
     , assignee : Form.Field (Maybe Int)
     , tags : Form.Field (List Int)
+    , topic : Form.Field (Maybe Int)
     }
 
 
@@ -58,6 +60,7 @@ type alias Values =
     , queue : Int
     , assignee : Maybe Int
     , tags : List Int
+    , topic : Maybe Int
     }
 
 
@@ -70,6 +73,7 @@ form l =
         |> Spec.with (Spec.choice Ids.int (Copy.queue l) |> Spec.required |> Spec.serverKey "queueId")
         |> Spec.with (Spec.choice Ids.int (Copy.assigneeLabel l) |> Spec.serverKey "assigneeId")
         |> Spec.with (Spec.choices Ids.int (Copy.tags l) |> Spec.serverKey "tags")
+        |> Spec.with (Spec.choice Ids.int (Copy.Topic.reason l) |> Spec.serverKey "topic")
         |> Spec.build
 
 
@@ -115,6 +119,7 @@ type alias State =
     , queues : Remote (List Api.QueueInfo)
     , users : Remote (List Api.User)
     , tags : Remote (List Api.Tag)
+    , topics : Remote (List Api.Topic)
     }
 
 
@@ -128,6 +133,7 @@ type Msg
     | GotQueues (Result Api.Failure (List Api.QueueInfo))
     | GotUsers (Result Api.Failure (List Api.User))
     | GotTags (Result Api.Failure (List Api.Tag))
+    | GotTopics (Result Api.Failure (List Api.Topic))
     | Retry
 
 
@@ -144,6 +150,7 @@ init l =
     , queues = Remote.NotAsked
     , users = Remote.NotAsked
     , tags = Remote.NotAsked
+    , topics = Remote.NotAsked
     }
 
 
@@ -155,6 +162,7 @@ open l state =
         | queues = Remote.refresh state.queues
         , users = Remote.refresh state.users
         , tags = Remote.refresh state.tags
+        , topics = Remote.refresh state.topics
         , form = Form.init (form l)
         , csat = Form.init (csatForm l)
         , ticketId = 0
@@ -163,6 +171,7 @@ open l state =
         [ Api.get l "/api/queues" Api.queue GotQueues
         , Api.get l "/api/users" Api.users GotUsers
         , Api.get l "/api/tags" Api.tags GotTags
+        , Api.get l "/api/topics" Api.topics GotTopics
         ]
     )
 
@@ -185,6 +194,7 @@ load l detail state =
                 |> Form.setOption f.priority (Select.option ticket.priority (Copy.priorityName l ticket.priority))
                 |> Form.setOption f.queue (Select.option ticket.queueId ticket.queue)
                 |> setAssignee f ticket
+                |> setTopic l f ticket
                 |> Form.set f.subject ticket.subject
                 |> Form.set f.tags (List.map .id ticket.tags)
                 |> Form.markClean
@@ -194,6 +204,16 @@ load l detail state =
 
     else
         { state | version = ticket.version, waitingOn = ticket.waitingOn }
+
+
+setTopic : Locale -> Fields -> Api.Ticket -> Form.State () -> Form.State ()
+setTopic l f ticket formState =
+    case ( ticket.topicId, Copy.Topic.ofTicket l ticket ) of
+        ( Just id, Just name ) ->
+            Form.setOption f.topic (Select.option id name) formState
+
+        _ ->
+            formState
 
 
 setAssignee : Fields -> Api.Ticket -> Form.State () -> Form.State ()
@@ -310,6 +330,9 @@ update l seed msg state =
         GotTags result ->
             settle (\v -> { state | tags = v state.tags }) result
 
+        GotTopics result ->
+            settle (\v -> { state | topics = v state.topics }) result
+
         Retry ->
             let
                 ( next, cmd ) =
@@ -373,6 +396,7 @@ encode version waitingOn values =
         , ( "queueId", E.int values.queue )
         , ( "assigneeId", Maybe.map E.int values.assignee |> Maybe.withDefault E.null )
         , ( "tags", E.list E.int values.tags )
+        , ( "topicId", Maybe.map E.int values.topic |> Maybe.withDefault E.null )
         , ( "version", E.int version )
         ]
 
@@ -397,7 +421,7 @@ viewEdit settings state =
             Submission.status (Form.submission state.form) == FormLayout.Submitting
 
         failedChoices =
-            Remote.isFailed state.queues || Remote.isFailed state.users || Remote.isFailed state.tags
+            Remote.isFailed state.queues || Remote.isFailed state.users || Remote.isFailed state.tags || Remote.isFailed state.topics
     in
     Card.view [ Card.title (Copy.editTicket l), Card.headingLevel 2 ]
         [ FormLayout.view [ FormLayout.id "ticket-edit-form", FormLayout.onSubmit Save, FormLayout.settings settings, FormLayout.ariaLabel (Copy.editTicket l) ]
@@ -418,6 +442,7 @@ viewEdit settings state =
                 , Form.select bound f.priority (Remote.Loaded (Options.priorities l)) [ Select.settings settings ]
                 , Form.select bound f.queue (Options.queues state.queues) [ Select.onRetry Retry, Select.settings settings ]
                 , Form.select bound f.assignee (Options.users state.users) [ Select.clearable, Select.onRetry Retry, Select.settings settings ]
+                , Form.select bound f.topic (Options.topics l state.topics) [ Select.onRetry Retry, Select.settings settings ]
                 ]
             , Form.multiSelect bound f.tags (Options.tags state.tags) [ MultiSelect.settings settings ]
             , FormLayout.unsavedFlag [ FormLayout.settings settings ] (Form.isDirty state.form)

@@ -1,4 +1,4 @@
-module Options exposing (channels, priorities, queues, statuses, tags, users)
+module Options exposing (channels, priorities, queues, statuses, tags, topics, users)
 
 {-| The choices of the ticket forms, as `Select` options in the user's language.
 -}
@@ -7,6 +7,7 @@ import Api.Session as Api
 import Api.Tickets as Api
 import Copy
 import Copy.NewTicket
+import Copy.Topic
 import Klar.Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Select as Select
@@ -35,6 +36,29 @@ queues =
 users : Remote (List Api.User) -> Remote (List (Select.Option Int))
 users =
     Remote.map (List.map (\u -> Select.option u.id u.name |> Select.withDescription u.email))
+
+
+{-| The 24 contact reasons, each described by its product area.
+-}
+topics : Locale -> Remote (List Api.Topic) -> Remote (List (Select.Option Int))
+topics l =
+    Remote.map
+        (\all ->
+            all
+                |> List.filter (\t -> t.parentId /= Nothing)
+                |> List.map
+                    (\t ->
+                        let
+                            areaName =
+                                all
+                                    |> List.filter (\a -> Just a.id == t.parentId)
+                                    |> List.head
+                                    |> Maybe.map (Copy.Topic.name l)
+                                    |> Maybe.withDefault ""
+                        in
+                        Select.option t.id (Copy.Topic.name l t) |> Select.withDescription areaName
+                    )
+        )
 
 
 tags : Remote (List Api.Tag) -> Remote (List (Select.Option Int))

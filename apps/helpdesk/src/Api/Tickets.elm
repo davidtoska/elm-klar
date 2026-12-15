@@ -7,11 +7,13 @@ module Api.Tickets exposing
     , QueueInfo
     , Tag
     , Ticket
+    , Topic
     , detail
     , macro
     , queue
     , tags
     , ticket
+    , topics
     )
 
 {-| The tickets of the API: a ticket as the list shows it, the detail with its
@@ -54,7 +56,16 @@ type alias Ticket =
     , sla : String
     , slaInfo : Sla
     , waitingOn : String
+    , topicId : Maybe Int
+    , topic : String
+    , topicNb : String
     }
+
+
+{-| A contact reason, or a product area when `parentId` is Nothing.
+-}
+type alias Topic =
+    { id : Int, parentId : Maybe Int, name : String, nameNb : String }
 
 
 type alias Message =
@@ -129,6 +140,17 @@ ticket =
         |> field "sla" (D.field "state" D.string)
         |> field "sla" Sla.decoder
         |> field "waitingOn" D.string
+        |> field "topicId" (D.nullable D.int)
+        |> field "topic" D.string
+        |> field "topicNb" D.string
+
+
+topics : Decoder (List Topic)
+topics =
+    D.field "items"
+        (D.list
+            (D.map4 Topic (D.field "id" D.int) (D.field "parentId" (D.nullable D.int)) (D.field "name" D.string) (D.field "nameNb" D.string))
+        )
 
 
 message : Decoder Message

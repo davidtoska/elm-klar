@@ -38,6 +38,13 @@ func TestMessagesMacrosAndSLA(t *testing.T) {
 			refund = m
 		}
 	}
+	// "Refund issued" solves the ticket, which needs a contact reason (S11).
+	if status, body = c.write("POST", fmt.Sprintf("/api/tickets/%d/macros/%d", id, refund.ID), nil); status != 422 {
+		t.Fatalf("a solving macro on a ticket without a reason: %d %s", status, body)
+	}
+	if _, err := e.store.db.Exec(`UPDATE tickets SET topic_id=7 WHERE id=?`, id); err != nil {
+		t.Fatal(err)
+	}
 	status, body = c.write("POST", fmt.Sprintf("/api/tickets/%d/macros/%d", id, refund.ID), nil)
 	decodeInto(t, body, &d)
 	last := d.Messages[len(d.Messages)-1]

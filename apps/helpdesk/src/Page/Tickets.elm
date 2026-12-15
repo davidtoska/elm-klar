@@ -7,6 +7,7 @@ import Api
 import Api.Tickets as Tickets exposing (QueueInfo, Ticket)
 import Context exposing (Context, Out(..))
 import Copy
+import Copy.Topic
 import Fmt
 import Html exposing (Html)
 import Html.Attributes as Attr
@@ -35,6 +36,7 @@ import Ui
 type alias State =
     { list : ServerList.State Int Ticket
     , queues : Remote (List QueueInfo)
+    , topics : Remote (List Tickets.Topic)
     }
 
 
@@ -42,11 +44,12 @@ type Msg
     = ListMsg (ServerList.Msg Ticket)
     | GotList ServerList.Request (Result Api.Failure (ServerList.Answer Ticket))
     | GotQueues (Result Api.Failure (List QueueInfo))
+    | GotTopics (Result Api.Failure (List Tickets.Topic))
 
 
 init : State
 init =
-    { list = (ServerList.init "tickets" []).state, queues = Remote.NotAsked }
+    { list = (ServerList.init "tickets" []).state, queues = Remote.NotAsked, topics = Remote.NotAsked }
 
 
 {-| The list's query, for the back link of a ticket and the start of a saved view.
@@ -78,9 +81,16 @@ open context address state =
                     fromAddress
 
         ( next, cmd, out ) =
-            follow context address plan { state | queues = Remote.refresh state.queues }
+            follow context address plan { state | queues = Remote.refresh state.queues, topics = Remote.refresh state.topics }
     in
-    ( next, Cmd.batch [ cmd, Api.get (Context.locale context) "/api/queues" Tickets.queue GotQueues ], out )
+    ( next
+    , Cmd.batch
+        [ cmd
+        , Api.get (Context.locale context) "/api/queues" Tickets.queue GotQueues
+        , Api.get (Context.locale context) "/api/topics" Tickets.topics GotTopics
+        ]
+    , out
+    )
 
 
 update : Context -> String -> Msg -> State -> ( State, Cmd Msg, Maybe Out )
@@ -114,6 +124,21 @@ update context address msg state =
                     Nothing
             )
 
+        GotTopics result ->
+            ( { state | topics = Remote.settle state.topics (Result.mapError .problem result) }
+            , Cmd.none
+            , case result of
+                Err error ->
+                    if Api.expired error then
+                        Just SessionEnded
+
+                    else
+                        Nothing
+
+                Ok _ ->
+                    Nothing
+            )
+
 
 {-| The one place that turns what the list asks for into requests and the address.
 -}
@@ -124,7 +149,7 @@ follow context address plan state =
             ServerList.toQueryString plan.state
     in
     ( { state | list = plan.state }
-    , Cmd.batch (Cmd.map ListMsg plan.cmd :: List.map (fetch context (Remote.withDefault [] state.queues)) plan.requests)
+    , Cmd.batch (Cmd.map ListMsg plan.cmd :: List.map (fetch context (Remote.withDefault [] state.queues) (Remote.withDefault [] state.topics)) plan.requests)
     , if next /= address then
         Just (Address (Route.Tickets next))
 
@@ -133,14 +158,14 @@ follow context address plan state =
     )
 
 
-fetch : Context -> List QueueInfo -> ServerList.Request -> Cmd Msg
-fetch context queues request =
+fetch : Context -> List QueueInfo -> List Tickets.Topic -> ServerList.Request -> Cmd Msg
+fetch context queues topics request =
     let
         l =
             Context.locale context
     in
     Api.get l
-        (Api.listUrl "tickets" (fields l queues) [ "status", "priority", "sla", "queue", "assignee" ] [] request)
+        (Api.listUrl "tickets" (fields l queues topics) [ "status", "priority", "sla", "queue", "assignee", "topic" ] [] request)
         (D.map2 ServerList.Answer (D.field "items" (D.list Tickets.ticket)) (D.map Just (D.field "total" D.int)))
         (GotList request)
 
@@ -179,7 +204,7 @@ view settings canCreate state =
                 )
             ]
         , ServerList.viewFilterBar toMsg
-            [ FilterBar.fields (fields l queues), FilterBar.settings settings, FilterBar.ariaLabel (Copy.ticketList l) ]
+            [ FilterBar.fields (fields l queues (Remote.withDefault [] state.topics)), FilterBar.settings settings, FilterBar.ariaLabel (Copy.ticketList l) ]
             tickets
         , ServerList.viewTable toMsg
             [ Table.columns (columns settings)
@@ -201,8 +226,8 @@ choices =
     List.map (\( value, label ) -> { value = value, label = label })
 
 
-fields : Locale -> List QueueInfo -> List (Rule.Field Ticket)
-fields l queues =
+fields : Locale -> List QueueInfo -> List Tickets.Topic -> List (Rule.Field Ticket)
+fields l queues topics =
     let
         pick label options accessor id =
             Rule.choiceField id label (choices options) accessor
@@ -213,6 +238,10 @@ fields l queues =
     , pick (Copy.filterSla l) (List.map (\s -> ( s, Copy.slaName l s )) [ "breached", "atRisk", "paused", "ok" ]) .sla "sla"
     , pick (Copy.filterQueue l) (List.map (\q -> ( String.fromInt q.id, q.name )) queues) (.queueId >> String.fromInt) "queue"
     , pick (Copy.filterAssignee l) [ ( "me", Copy.mine l ), ( "none", Copy.unassigned l ) ] (\_ -> "") "assignee"
+    , pick (Copy.Topic.reason l)
+        (topics |> List.filter (\t -> t.parentId /= Nothing) |> List.map (\t -> ( String.fromInt t.id, Copy.Topic.name l t )))
+        (.topicId >> Maybe.map String.fromInt >> Maybe.withDefault "")
+        "topic"
     ]
 
 
@@ -236,6 +265,7 @@ columns settings =
     , Table.text (id "due") (Locale.pick l { nb = "Frist", en = "Due" }) (\t -> t.slaInfo.dueAt |> Maybe.map (Fmt.due settings) |> Maybe.withDefault "—") [ Table.width 130 ]
     , Table.text (id "queue") (Copy.queue l) .queue [ Table.width 120 ]
     , Table.text (id "assignee") (Copy.filterAssignee l) (\t -> Maybe.withDefault "—" t.assignee) [ Table.width 150 ]
+    , Table.text (id "topic") (Copy.Topic.reason l) (\t -> Maybe.withDefault "—" (Copy.Topic.ofTicket l t)) [ Table.width 190, Table.hiddenByDefault ]
     , Table.text (id "customer") (Copy.customer l) .customer [ Table.width 170 ]
     , Table.text (id "created") (Copy.created l) (.createdAt >> Fmt.dateTime settings) [ Table.width 160 ]
     ]
