@@ -1,14 +1,10 @@
 package main
 
-type migration struct {
-	version int
-	name    string
-	sql     string
-}
+import klar "github.com/davidtoska/elm-klar/klar-go"
 
 // The list only grows at the end. A committed migration is never edited.
-var migrations = []migration{
-	{1, "people_and_access", `
+var migrations = []klar.Migration{
+	{Version: 1, Name: "people_and_access", SQL: `
 CREATE TABLE users(
   id INTEGER PRIMARY KEY, version INTEGER NOT NULL DEFAULT 1,
   email TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
@@ -86,7 +82,7 @@ CREATE TABLE saved_views(
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, list TEXT NOT NULL, json TEXT NOT NULL,
   PRIMARY KEY(user_id, list));
 `},
-	{2, "academic_structure", `
+	{Version: 2, Name: "academic_structure", SQL: `
 CREATE TABLE academic_years(id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, starts_on TEXT NOT NULL, ends_on TEXT NOT NULL);
 CREATE INDEX academic_years_start ON academic_years(starts_on);
 CREATE TABLE terms(
@@ -124,5 +120,13 @@ CREATE TABLE section_teachers(
   staff_id INTEGER NOT NULL REFERENCES staff(id), role TEXT NOT NULL CHECK(role IN ('primary','assistant')),
   PRIMARY KEY(section_id, staff_id));
 CREATE INDEX section_teachers_staff ON section_teachers(staff_id);
+`},
+	// Sessions, idempotency keys and the audit trail are kept by klar-go from here on.
+	{Version: 3, Name: "klar_tables", SQL: `
+INSERT INTO klar_audit(id,at,user_id,user_name,action,entity,entity_id,summary,detail,idempotency_key)
+  SELECT id,at,user_id,user_name,action,entity,entity_id,summary,detail,idempotency_key FROM audit_log;
+DROP TABLE audit_log;
+DROP TABLE sessions;
+DROP TABLE idempotency;
 `},
 }

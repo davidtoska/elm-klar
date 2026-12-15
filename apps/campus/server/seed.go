@@ -152,7 +152,7 @@ func (sd *seeder) auditHistory() {
 	for i := 0; i < sd.size.auditRows; i++ {
 		at := start.AddDate(0, 0, sd.rng.IntN(span)).Add(time.Duration(8+sd.rng.IntN(8))*time.Hour + time.Duration(sd.rng.IntN(60))*time.Minute)
 		sid := 1 + sd.rng.Int64N(maxStudent)
-		sd.exec(`INSERT INTO audit_log(at,user_id,user_name,action,entity,entity_id,summary,detail) VALUES(?,?,?,?,?,?,?,?)`,
+		sd.exec(`INSERT INTO klar_audit(at,user_id,user_name,action,entity,entity_id,summary,detail) VALUES(?,?,?,?,?,?,?,?)`,
 			formatMoment(at), systemID, "System", "student.update", "student", sid, "Student record updated", "{}")
 	}
 }

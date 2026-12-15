@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -9,9 +11,51 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
-func init() { pbkdf2Rounds = 1000 }
+func init() { klar.PasswordRounds = 1000 }
+
+const (
+	sessionCookie = "campus_session"
+	permPublic    = klar.Public
+	permSession   = klar.SignedIn
+)
+
+// route is one row of the route table, as the tests that walk it read it.
+type route struct{ kind, method, pattern, permission string }
+
+func (a *testApp) routes() []route {
+	var out []route
+	for _, r := range a.srv.app.Routes() {
+		out = append(out, route{r.Kind, r.Method, r.Pattern, r.Permission})
+	}
+	return out
+}
+
+func openStore(path string) (*Store, error) {
+	s, err := newServer(path, func() time.Time { return testNow }, true, "")
+	if err != nil {
+		return nil, err
+	}
+	return s.store, nil
+}
+
+func (s *Store) schemaVersion() int {
+	var v int
+	_ = s.db.QueryRow(`SELECT COALESCE(MAX(version),0) FROM schema_migrations`).Scan(&v)
+	return v
+}
+
+const maxBody = 1 << 20 // the body limit of klar-go
+
+func checkPassword(password, hash string) bool { return klar.CheckPassword(password, hash) }
+
+func hashToken(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}
 
 var testNow = time.Date(2026, 12, 14, 10, 20, 0, 0, schoolZone)
 
@@ -25,15 +69,15 @@ type testApp struct {
 // newApp makes a server on a temp database seeded with the small seed at the fixed clock.
 func newApp(t *testing.T, demo bool) *testApp {
 	t.Helper()
-	store, err := openStore(filepath.Join(t.TempDir(), "campus.sqlite"))
+	srv, err := newServer(filepath.Join(t.TempDir(), "campus.sqlite"), func() time.Time { return testNow }, demo, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { store.db.Close() })
-	if err = seedDemo(store, schoolToday(testNow), smallSeed); err != nil {
+	t.Cleanup(func() { srv.app.Close() })
+	if err = seedDemo(srv.store, schoolToday(testNow), smallSeed); err != nil {
 		t.Fatal(err)
 	}
-	return &testApp{t: t, store: store, srv: newServer(store, func() time.Time { return testNow }, demo, "")}
+	return &testApp{t: t, store: srv.store, srv: srv}
 }
 
 type reply struct {
