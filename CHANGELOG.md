@@ -207,6 +207,10 @@ gallery first used. If you built against a source checkout, change these before 
   and is taken only on a change to the rule, and an end before the start is left to the
   application's `Spec.checkFields`. `Form.query` also gives the search text of a `transfer`
   drawn with `Transfer.serverSearch`.
+- `Form.Spec.initial` gives a field the value it starts with, in `Form.init` and in every
+  new row of a group (`Form.addRow`, `Spec.atLeast`, `Form.fillRows`); it is part of the
+  clean baseline, so a new form is not dirty. Recipe 13 shows a server-searched select in
+  the rows of a group, with hits kept by search text.
 - `Select.optionValue` and `Select.optionLabel` read an option back (also the options of
   MultiSelect, Autocomplete and Transfer). RuleBuilder's field, operator and value
   controls are named with the condition's place in its group ("Field, condition 2";
@@ -223,7 +227,13 @@ gallery first used. If you built against a source checkout, change these before 
 - Text fields no longer point `aria-describedby` at a blank hint or error.
 - SideNav's collapsed rail shows each link's label as a tooltip on hover and keyboard
   focus; a group's flyout opens only when the group is expanded (Enter, Space, Arrow
-  Right) and Escape closes it and returns focus to the group button.
+  Right) and Escape closes it and returns focus to the group button. A closed rail group
+  shows its name as a tooltip on keyboard focus, and a group opened with the mouse closes
+  when the pointer leaves and focus is elsewhere, so `aria-expanded` stays true to the screen.
+- `AppShell` always keys the page element, so a switch between a page with a `pageKey` and
+  one without replaces the page instead of patching it.
+- The command palette highlights the first item that can run, also when a `remote`
+  section's answer arrives after it opened, so Enter runs it (checked in Chrome).
 - The invisible submit button of `FormLayout.onSubmit` is named ("Submit" / "Send inn").
 - A Stepper link step that opens a new tab says so to screen readers.
 - Not verified: Firefox, Safari, screen readers, touch and Windows high contrast.
