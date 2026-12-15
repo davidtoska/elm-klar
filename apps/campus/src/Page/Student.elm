@@ -1,4 +1,4 @@
-module Page.Student exposing (Model, Msg, init, update, view)
+module Page.Student exposing (Model, Msg, init, overlays, update, view)
 
 {-| One student: the header with the name and the status, the medical marker, and the Overview
 (identityItems, contact, guardians). A limited view (a teacher who does not teach the student) has
@@ -7,28 +7,38 @@ no contact data, guardians, notes or medical note. More tabs arrive with later s
 
 import Api
 import Api.People exposing (GuardianRef, Student)
+import Api.Sections exposing (Consequences, StudentEnrolment)
 import Context exposing (Context)
 import Copy
 import Copy.People as People
 import Html exposing (Html)
+import Html.Attributes
+import Json.Decode as Decode
+import Json.Encode as Encode
 import Klar.Alert as Alert
 import Klar.AuditLog as AuditLog
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
+import Klar.ConfirmDialog as ConfirmDialog
+import Klar.Date as Date
 import Klar.DescriptionList as DescriptionList
+import Klar.EmptyState as EmptyState
 import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Overlay exposing (Overlay)
 import Klar.Popover as Popover
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
+import Klar.Select as Select
 import Klar.Settings as Settings
 import Klar.Table as Table
 import Klar.Tabs as Tabs
 import Klar.Text as Text
+import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Route
 import Ui exposing (Effect(..))
@@ -40,12 +50,29 @@ type alias Model =
     , medical : Popover.State
     , guardians : Table.State Int
     , tabs : Tabs.State Tab
+    , enrolments : Remote (List StudentEnrolment)
+    , enrolmentTable : Table.State Int
+    , dialog : ConfirmDialog.State
+    , pending : Maybe Action
+    , target : Select.State Int
+    , reason : String
+    , consequences : Remote Consequences
+    , keys : Api.Keys
     }
 
 
 type Tab
     = OverviewTab
+    | EnrolmentTab
     | HistoryTab
+
+
+{-| What the one confirm dialog is asked for.
+-}
+type Action
+    = DropAction StudentEnrolment
+    | MoveAction StudentEnrolment
+    | WithdrawAction
 
 
 type Msg
@@ -54,23 +81,64 @@ type Msg
     | MedicalMsg Popover.Msg
     | GuardiansMsg Table.Msg
     | TabsMsg (Tabs.Msg Tab)
+    | GotEnrolments (Result Api.Failure (List StudentEnrolment))
+    | EnrolmentsMsg Table.Msg
+    | Ask String Action
+    | DialogMsg ConfirmDialog.Msg
+    | TargetMsg (Select.Msg Int)
+    | ReasonInput String
+    | GotConsequences (Result Api.Failure Consequences)
+    | Confirm
+    | Cancel
+    | Done (Result Api.Failure ())
 
 
-init : Context -> Int -> ( Model, Cmd Msg )
-init context id =
+init : Context -> String -> Int -> ( Model, Cmd Msg )
+init context nonce id =
     ( { id = id
       , student = Remote.Loading
       , medical = Popover.init "student-medical"
       , guardians = Table.init "student-guardians"
       , tabs = Tabs.init "student-tabs" OverviewTab
+      , enrolments = Remote.Loading
+      , enrolmentTable = Table.init "student-enrolments"
+      , dialog = ConfirmDialog.init "student-action-dialog"
+      , pending = Nothing
+      , target = Select.init "student-move-target"
+      , reason = ""
+      , consequences = Remote.Loading
+      , keys = Api.initKeys nonce
       }
-    , load context id
+    , Cmd.batch [ load context id, loadEnrolments context id ]
     )
 
 
 load : Context -> Int -> Cmd Msg
 load context id =
     Ui.get context.settings ("/api/students/" ++ String.fromInt id) Api.People.studentDecoder Got
+
+
+loadEnrolments : Context -> Int -> Cmd Msg
+loadEnrolments context id =
+    Ui.get context.settings ("/api/students/" ++ String.fromInt id ++ "/enrolments") Api.Sections.studentEnrolmentsDecoder GotEnrolments
+
+
+today : Context -> String
+today context =
+    Settings.today context.settings |> Maybe.map Date.toIso |> Maybe.withDefault ""
+
+
+send : Context -> String -> String -> String -> Encode.Value -> Decode.Decoder a -> (Result Api.Failure a -> Msg) -> Cmd Msg
+send context key method path body decoder toMsg =
+    Api.request
+        { language = Context.language context.settings
+        , method = method
+        , path = path
+        , key = key
+        , body = Just body
+        , decoder = decoder
+        , toMsg = toMsg
+        }
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, Effect )
@@ -84,7 +152,10 @@ update context msg model =
             ( { model | student = student }, Cmd.none, effect )
 
         Reload ->
-            ( { model | student = Remote.refresh model.student }, load context model.id, NoEffect )
+            ( { model | student = Remote.refresh model.student, enrolments = Remote.refresh model.enrolments }
+            , Cmd.batch [ load context model.id, loadEnrolments context model.id ]
+            , NoEffect
+            )
 
         MedicalMsg inner ->
             let
@@ -106,6 +177,154 @@ update context msg model =
                     Tabs.update inner model.tabs
             in
             ( { model | tabs = tabs }, Cmd.map TabsMsg cmd, NoEffect )
+
+        GotEnrolments result ->
+            let
+                ( enrolments, effect ) =
+                    Ui.settle model.enrolments result
+            in
+            ( { model | enrolments = enrolments }, Cmd.none, effect )
+
+        EnrolmentsMsg inner ->
+            let
+                ( table, cmd ) =
+                    Table.update inner model.enrolmentTable
+            in
+            ( { model | enrolmentTable = table }, Cmd.map EnrolmentsMsg cmd, NoEffect )
+
+        TargetMsg inner ->
+            let
+                ( target, cmd ) =
+                    Select.update inner model.target
+            in
+            ( { model | target = target }, Cmd.map TargetMsg cmd, NoEffect )
+
+        ReasonInput text ->
+            ( { model | reason = text }, Cmd.none, NoEffect )
+
+        Ask opener action ->
+            let
+                ( dialog, cmd ) =
+                    ConfirmDialog.open opener model.dialog
+
+                asked =
+                    { model | dialog = dialog, pending = Just action, reason = "", target = Select.clear model.target, consequences = Remote.Loading }
+            in
+            case action of
+                WithdrawAction ->
+                    let
+                        ( key, keys ) =
+                            Api.takeKey model.keys
+                    in
+                    ( { asked | keys = keys }
+                    , Cmd.batch
+                        [ Cmd.map DialogMsg cmd
+                        , send context key "POST" ("/api/students/" ++ String.fromInt model.id ++ "/withdraw/preview") (Encode.object [ ( "date", Encode.string (today context) ), ( "reason", Encode.string "" ) ]) Api.Sections.consequencesDecoder GotConsequences
+                        ]
+                    , NoEffect
+                    )
+
+                _ ->
+                    ( asked, Cmd.map DialogMsg cmd, NoEffect )
+
+        GotConsequences result ->
+            let
+                ( consequences, effect ) =
+                    Ui.settle model.consequences result
+            in
+            ( { model | consequences = consequences, keys = Api.settleKey result model.keys }, Cmd.none, effect )
+
+        DialogMsg inner ->
+            let
+                ( dialog, cmd ) =
+                    ConfirmDialog.update inner model.dialog
+            in
+            ( { model | dialog = dialog }, Cmd.map DialogMsg cmd, NoEffect )
+
+        Cancel ->
+            if ConfirmDialog.isBusy model.dialog then
+                ( model, Cmd.none, NoEffect )
+
+            else
+                let
+                    ( dialog, cmd ) =
+                        ConfirmDialog.close model.dialog
+                in
+                ( { model | dialog = dialog, pending = Nothing }, Cmd.map DialogMsg cmd, NoEffect )
+
+        Confirm ->
+            let
+                ( key, keys ) =
+                    Api.takeKey model.keys
+
+                busy =
+                    { model | dialog = ConfirmDialog.setBusy model.dialog, keys = keys }
+
+                enrolmentPath e suffix =
+                    "/api/enrolments/" ++ String.fromInt e.id ++ suffix
+            in
+            case model.pending of
+                Just (DropAction e) ->
+                    ( busy, send context key "POST" (enrolmentPath e "/drop") (Encode.object [ ( "version", Encode.int e.version ) ]) (Decode.succeed ()) Done, NoEffect )
+
+                Just (MoveAction e) ->
+                    case Select.value model.target of
+                        Just sectionId ->
+                            ( busy
+                            , send context key "POST" (enrolmentPath e "/move") (Encode.object [ ( "version", Encode.int e.version ), ( "sectionId", Encode.int sectionId ) ]) (Decode.succeed ()) Done
+                            , NoEffect
+                            )
+
+                        Nothing ->
+                            ( model, Cmd.none, NoEffect )
+
+                Just WithdrawAction ->
+                    if String.isEmpty (String.trim model.reason) then
+                        ( model, Cmd.none, NoEffect )
+
+                    else
+                        ( busy
+                        , send context key "POST" ("/api/students/" ++ String.fromInt model.id ++ "/withdraw") (Encode.object [ ( "date", Encode.string (today context) ), ( "reason", Encode.string (String.trim model.reason) ) ]) (Decode.succeed ()) Done
+                        , NoEffect
+                        )
+
+                Nothing ->
+                    ( model, Cmd.none, NoEffect )
+
+        Done result ->
+            let
+                settled =
+                    { model | keys = Api.settleKey result model.keys }
+            in
+            case result of
+                Ok () ->
+                    let
+                        ( dialog, cmd ) =
+                            ConfirmDialog.close model.dialog
+                    in
+                    ( { settled | dialog = dialog, pending = Nothing, student = Remote.refresh model.student, enrolments = Remote.refresh model.enrolments }
+                    , Cmd.batch [ Cmd.map DialogMsg cmd, load context model.id, loadEnrolments context model.id ]
+                    , Notice (say "Lagret" "Saved" (Settings.locale context.settings)) ""
+                    )
+
+                Err failure ->
+                    ( { settled | dialog = ConfirmDialog.setFailed (Api.toProblem failure) model.dialog }
+                    , if failure.status == 409 then
+                        Cmd.batch [ load context model.id, loadEnrolments context model.id ]
+
+                      else
+                        Cmd.none
+                    , if failure.status == 401 then
+                        Unauthorized
+
+                      else
+                        NoEffect
+                    )
+
+
+say : String -> String -> Locale -> String
+say nb en locale =
+    Locale.pick locale { nb = nb, en = en }
 
 
 view : Context -> Model -> Html Msg
@@ -139,6 +358,24 @@ view context model =
                         ]
                         (Locale.pick locale { nb = "Rediger", en = "Edit" })
                     ]
+                        ++ (case loaded of
+                                Just s ->
+                                    if s.status == "active" || s.status == "leave" then
+                                        [ Button.view
+                                            [ Button.secondary
+                                            , Button.id "student-withdraw"
+                                            , Button.onClick (Ask "student-withdraw" WithdrawAction)
+                                            , Button.settings settings
+                                            ]
+                                            (say "Meld ut" "Withdraw" locale)
+                                        ]
+
+                                    else
+                                        []
+
+                                Nothing ->
+                                    []
+                           )
 
                 else
                     []
@@ -153,20 +390,191 @@ view context model =
                     Nothing ->
                         []
             }
-        , if hasDetail loaded then
-            Tabs.view TabsMsg
-                [ Tabs.ariaLabel (Copy.student locale)
-                , Tabs.settings settings
-                , Tabs.tabs
-                    [ Tabs.tab OverviewTab (People.overview locale) |> Tabs.withPanel (\() -> overviewPanel context model)
-                    , Tabs.tab HistoryTab (People.history locale) |> Tabs.withPanel (\() -> historyPanel context model)
-                    ]
-                ]
-                model.tabs
+        , Tabs.view TabsMsg
+            [ Tabs.ariaLabel (Copy.student locale)
+            , Tabs.settings settings
+            , Tabs.tabs
+                ([ Tabs.tab OverviewTab (People.overview locale) |> Tabs.withPanel (\() -> overviewPanel context model)
+                 , Tabs.tab EnrolmentTab (say "Påmelding" "Enrolment" locale) |> Tabs.withPanel (\() -> enrolmentPanel context model)
+                 ]
+                    ++ (if hasDetail loaded then
+                            [ Tabs.tab HistoryTab (People.history locale) |> Tabs.withPanel (\() -> historyPanel context model) ]
 
-          else
-            overviewPanel context model
+                        else
+                            []
+                       )
+                )
+            ]
+            model.tabs
         ]
+
+
+enrolmentPanel : Context -> Model -> Html Msg
+enrolmentPanel context model =
+    let
+        settings =
+            context.settings
+
+        locale =
+            Settings.locale settings
+
+        canWrite =
+            Context.can context "enrolment.write"
+
+        open e =
+            e.termStatus /= "closed" && (e.status == "enrolled" || e.status == "waitlisted")
+
+        statusText e =
+            case e.status of
+                "enrolled" ->
+                    say "Påmeldt" "Enrolled" locale
+
+                "waitlisted" ->
+                    say "Venteliste " "Waiting list " locale ++ String.fromInt e.position
+
+                "completed" ->
+                    say "Fullført" "Completed" locale
+
+                _ ->
+                    say "Meldt av" "Dropped" locale
+
+        actions e =
+            if canWrite && open e then
+                Layout.row [ Layout.gap 2 ]
+                    ([ Button.view
+                        [ Button.small
+                        , Button.secondary
+                        , Button.id ("student-drop-" ++ String.fromInt e.id)
+                        , Button.onClick (Ask ("student-drop-" ++ String.fromInt e.id) (DropAction e))
+                        , Button.title (say "Meld av " "Drop " locale ++ e.section)
+                        , Button.settings settings
+                        ]
+                        (say "Meld av" "Drop" locale)
+                     ]
+                        ++ (if List.isEmpty e.alternatives then
+                                []
+
+                            else
+                                [ Button.view
+                                    [ Button.small
+                                    , Button.secondary
+                                    , Button.id ("student-move-" ++ String.fromInt e.id)
+                                    , Button.onClick (Ask ("student-move-" ++ String.fromInt e.id) (MoveAction e))
+                                    , Button.title (say "Bytt gruppe for " "Change section of " locale ++ e.section)
+                                    , Button.settings settings
+                                    ]
+                                    (say "Bytt gruppe" "Change section" locale)
+                                ]
+                           )
+                    )
+
+            else
+                Html.text ""
+    in
+    Table.view EnrolmentsMsg
+        [ Table.ariaLabel (say "Påmeldinger" "Enrolments" locale)
+        , Table.settings settings
+        , Table.columns
+            [ Table.text (Table.columnId "term") (say "Termin" "Term" locale) .term [ Table.minWidth 140 ]
+            , Table.text (Table.columnId "section")
+                (say "Gruppe" "Section" locale)
+                .section
+                [ Table.minWidth 160, Table.cell (\e -> Html.a [ Html.Attributes.href (Route.href (Route.SectionDetail e.sectionId)) ] [ Html.text e.section ]) ]
+            , Table.text (Table.columnId "block") (say "Blokk" "Block" locale) .block [ Table.width 90 ]
+            , Table.text (Table.columnId "status") (say "Status" "Status" locale) statusText [ Table.minWidth 140 ]
+            , Table.text (Table.columnId "mark") (say "Karakter" "Mark" locale) (\e -> dash e.finalMark) [ Table.width 100 ]
+            , Table.text (Table.columnId "actions") (say "Handling" "Action" locale) (\_ -> "") [ Table.minWidth 240, Table.unsortable, Table.cell actions ]
+            ]
+        , Table.rowId Ids.int .id
+        , Table.remote model.enrolments
+        , Table.emptyState [ EmptyState.title (say "Ingen påmeldinger" "No enrolments" locale) ]
+        ]
+        model.enrolmentTable
+
+
+{-| The one confirm dialog: drop, change section (with the alternatives and their free places) or withdraw
+(with the consequences the server lists).
+-}
+overlays : Context -> Model -> List (Overlay Msg)
+overlays context model =
+    let
+        settings =
+            context.settings
+
+        locale =
+            Settings.locale settings
+
+        common =
+            [ ConfirmDialog.tone Theme.Warning, ConfirmDialog.onCancel Cancel, ConfirmDialog.settings settings ]
+
+        name =
+            model.student |> Remote.toMaybe |> Maybe.map (\s -> s.firstName ++ " " ++ s.lastName) |> Maybe.withDefault ""
+    in
+    [ case model.pending of
+        Just (DropAction e) ->
+            ConfirmDialog.view DialogMsg
+                (common
+                    ++ [ ConfirmDialog.message (say ("Meld " ++ name ++ " av " ++ e.section ++ "?") ("Drop " ++ name ++ " from " ++ e.section ++ "?") locale)
+                       , ConfirmDialog.confirmLabel (say "Meld av" "Drop" locale)
+                       , ConfirmDialog.onConfirm Confirm
+                       ]
+                )
+                model.dialog
+                (say "Melde av eleven?" "Drop the student?" locale)
+
+        Just (MoveAction e) ->
+            ConfirmDialog.view DialogMsg
+                (common
+                    ++ [ ConfirmDialog.message (say ("Flytt " ++ name ++ " fra " ++ e.section ++ ".") ("Move " ++ name ++ " out of " ++ e.section ++ ".") locale)
+                       , ConfirmDialog.body
+                            [ Select.view TargetMsg
+                                [ Select.label (say "Ny gruppe" "New section" locale)
+                                , Select.options
+                                    (List.map
+                                        (\a ->
+                                            Select.option a.sectionId a.name
+                                                |> Select.withDescription (say "Blokk " "Block " locale ++ a.block ++ " · " ++ String.fromInt (a.capacity - a.enrolled) ++ " " ++ say "ledige plasser" "free places" locale)
+                                        )
+                                        e.alternatives
+                                    )
+                                , Select.settings settings
+                                ]
+                                model.target
+                            ]
+                       , ConfirmDialog.confirmLabel (say "Bytt gruppe" "Change section" locale)
+                       , ConfirmDialog.confirmDisabled (Select.value model.target == Nothing)
+                       , ConfirmDialog.onConfirm Confirm
+                       ]
+                )
+                model.dialog
+                (say "Bytte gruppe?" "Change section?" locale)
+
+        Just WithdrawAction ->
+            ConfirmDialog.view DialogMsg
+                (common
+                    ++ [ ConfirmDialog.message (say ("Melde ut " ++ name ++ " fra " ++ today context ++ "?") ("Withdraw " ++ name ++ " from " ++ today context ++ "?") locale)
+                       , ConfirmDialog.consequences (model.consequences |> Remote.toMaybe |> Maybe.map .consequences |> Maybe.withDefault [])
+                       , ConfirmDialog.body
+                            [ TextInput.view
+                                [ TextInput.id "student-withdraw-reason"
+                                , TextInput.label (say "Grunn" "Reason" locale)
+                                , TextInput.required
+                                , TextInput.value model.reason
+                                , TextInput.onInput ReasonInput
+                                , TextInput.settings settings
+                                ]
+                            ]
+                       , ConfirmDialog.confirmLabel (say "Meld ut" "Withdraw" locale)
+                       , ConfirmDialog.confirmDisabled (String.isEmpty (String.trim model.reason) || Remote.toMaybe model.consequences == Nothing)
+                       , ConfirmDialog.onConfirm Confirm
+                       ]
+                )
+                model.dialog
+                (say "Melde ut eleven?" "Withdraw the student?" locale)
+
+        Nothing ->
+            ConfirmDialog.view DialogMsg common model.dialog ""
+    ]
 
 
 hasDetail : Maybe Student -> Bool

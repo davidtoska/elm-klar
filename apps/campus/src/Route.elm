@@ -29,6 +29,7 @@ type Route
     | Rooms
     | Sections
     | SectionDetail Int
+    | SectionRoster Int
     | Search
     | Portal
     | Settings
@@ -106,6 +107,9 @@ permission route =
         SectionDetail _ ->
             Just "section.read"
 
+        SectionRoster _ ->
+            Just "enrolment.write"
+
         Search ->
             Just "student.read"
 
@@ -154,6 +158,9 @@ section route =
             StaffList
 
         SectionDetail _ ->
+            Sections
+
+        SectionRoster _ ->
             Sections
 
         other ->
@@ -213,6 +220,9 @@ toString route =
         SectionDetail id ->
             "sections/" ++ String.fromInt id
 
+        SectionRoster id ->
+            "sections/" ++ String.fromInt id ++ "/roster"
+
         Search ->
             "search"
 
@@ -264,6 +274,7 @@ parser =
         , Parser.map Rooms (Parser.s "rooms")
         , Parser.map Sections (Parser.s "sections")
         , Parser.map SectionDetail (Parser.s "sections" </> Parser.int)
+        , Parser.map SectionRoster (Parser.s "sections" </> Parser.int </> Parser.s "roster")
         , Parser.map Search (Parser.s "search")
         , Parser.map Portal (Parser.s "portal")
         , Parser.map Settings (Parser.s "settings")
@@ -346,6 +357,9 @@ title locale route =
 
         SectionDetail _ ->
             Locale.pick locale { nb = "Undervisningsgruppe", en = "Section" }
+
+        SectionRoster _ ->
+            Locale.pick locale { nb = "Elevliste", en = "Roster editor" }
 
         Search ->
             Locale.pick locale { nb = "Søk", en = "Search" }

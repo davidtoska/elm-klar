@@ -27,6 +27,7 @@ import Page.Guardian
 import Page.Guardians
 import Page.Portal
 import Page.Rooms
+import Page.Roster
 import Page.Search
 import Page.Section
 import Page.Sections
@@ -335,6 +336,19 @@ update msg model =
         ( SectionsMsg inner, SectionsPage page ) ->
             withContext model (\context -> embed SectionsPage SectionsMsg (Page.Sections.update context inner page) model)
 
+        ( RosterMsg inner, RosterPage page ) ->
+            withContext model
+                (\context ->
+                    let
+                        ( next, cmd, effect ) =
+                            Page.Roster.update context inner page
+                    in
+                    embed RosterPage
+                        RosterMsg
+                        ( next, cmd, effect )
+                        { model | guard = LeaveGuard.setDirty "roster-editor" (Page.Roster.isDirty next) model.guard }
+                )
+
         ( SectionMsg inner, SectionPage page ) ->
             withContext model (\context -> embed SectionPage SectionMsg (Page.Section.update context inner page) model)
 
@@ -527,7 +541,7 @@ signedOut model =
 -}
 cleanGuard : LeaveGuard.Guard String Route -> LeaveGuard.Guard String Route
 cleanGuard guard =
-    guard |> LeaveGuard.setDirty "student-form" False |> LeaveGuard.setDirty "course-form" False
+    guard |> LeaveGuard.setDirty "student-form" False |> LeaveGuard.setDirty "course-form" False |> LeaveGuard.setDirty "roster-editor" False
 
 
 {-| Start what the current page needs, when the user is signed in and may open it.
@@ -585,7 +599,7 @@ enter model =
                         apply effect ( { shelled | students = next }, Cmd.map StudentsMsg cmd )
 
                     Route.StudentDetail id ->
-                        Page.Student.init context id |> openWith StudentPage StudentMsg open
+                        Page.Student.init context nonce id |> openWith StudentPage StudentMsg open
 
                     Route.StudentNew ->
                         formPage Nothing
@@ -674,6 +688,9 @@ enter model =
 
                     Route.SectionDetail id ->
                         Page.Section.init context nonce id |> openWith SectionPage SectionMsg open
+
+                    Route.SectionRoster id ->
+                        Page.Roster.init context nonce id |> openWith RosterPage RosterMsg open
 
                     Route.Search ->
                         let

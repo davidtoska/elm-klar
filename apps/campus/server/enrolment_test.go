@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -306,4 +307,109 @@ func TestEnrolmentCountsMatchRows(t *testing.T) {
 		t.Fatal(err)
 	}
 	countsMatchRows(t, &testApp{t: t, store: store})
+}
+
+// TestMoveKeepsScoresAndPlace: a move to another section of the course keeps the enrolment date and the
+// override reason, leaves the old row as history and promotes the next student of the old section. The
+// scores part waits for S15, which adds scores.
+func TestMoveKeepsScoresAndPlace(t *testing.T) {
+	a := newApp(t, true)
+	student := a.aStudentOfYear(10)
+	first := a.newSectionFor(student, "", 5, nil)
+	var course, term int64
+	if err := a.store.db.QueryRow(`SELECT course_id,term_id FROM sections WHERE id=?`, first).Scan(&course, &term); err != nil {
+		t.Fatal(err)
+	}
+	res, err := a.store.db.Exec(`INSERT INTO sections(course_id,term_id,name,block,capacity,status) VALUES(?,?,?,?,?,'open')`,
+		course, term, "MOVE-2", "A", 5, "open")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, _ := res.LastInsertId()
+	// the student has the section's block free by construction; MOVE-2 is block A, which may clash: use a free one
+	for _, b := range []string{"A", "B", "C", "D", "E", "F", "G"} {
+		if a.one(`SELECT count(*) FROM enrollments e JOIN sections s ON s.id=e.section_id WHERE e.student_id=? AND s.term_id=? AND s.block=? AND e.status='enrolled' AND s.id<>?`, student, term, b, first) == 0 {
+			a.store.db.Exec(`UPDATE sections SET block=? WHERE id=?`, b, second)
+			break
+		}
+	}
+	reg := a.registrar()
+	v := a.sectionRow(first)["version"]
+	if r := a.do("PUT", fmt.Sprintf("/api/sections/%d/roster", first), map[string]any{"version": v, "add": []int64{student}}, opts{cookie: reg}); r.status != 200 {
+		t.Fatalf("enrol: %d %s", r.status, r.body)
+	}
+	a.store.db.Exec(`UPDATE enrollments SET enrolled_at='2026-08-01T08:00:00Z' WHERE section_id=? AND student_id=?`, first, student)
+	eid := a.one(`SELECT id FROM enrollments WHERE section_id=? AND student_id=?`, first, student)
+	r := a.do("POST", fmt.Sprintf("/api/enrolments/%d/move", eid), map[string]any{"version": 1, "sectionId": first}, opts{cookie: reg})
+	if r.status != 422 {
+		t.Fatalf("the same section: %d %s", r.status, r.body)
+	}
+	r = a.do("POST", fmt.Sprintf("/api/enrolments/%d/move", eid), map[string]any{"version": a.one(`SELECT version FROM enrollments WHERE id=?`, eid), "sectionId": second}, opts{cookie: reg})
+	if r.status != 200 {
+		t.Fatalf("move: %d %s", r.status, r.body)
+	}
+	if a.one(`SELECT count(*) FROM enrollments WHERE student_id=? AND section_id=? AND status='enrolled' AND enrolled_at='2026-08-01T08:00:00Z'`, student, second) != 1 ||
+		a.one(`SELECT count(*) FROM enrollments WHERE id=? AND status='dropped'`, eid) != 1 ||
+		a.one(`SELECT count(*) FROM enrollment_events WHERE kind='moved' AND enrollment_id IN (SELECT id FROM enrollments WHERE student_id=? AND section_id IN (?,?))`, student, first, second) != 2 {
+		t.Fatal("the new row keeps the date, the old one is history, both have an event")
+	}
+	countsMatchRows(t, a)
+	// a section of another course is refused
+	other := a.one(`SELECT id FROM sections WHERE course_id<>? AND term_id=? LIMIT 1`, course, term)
+	eid2 := a.one(`SELECT id FROM enrollments WHERE section_id=? AND student_id=?`, second, student)
+	if r = a.do("POST", fmt.Sprintf("/api/enrolments/%d/move", eid2), map[string]any{"version": a.one(`SELECT version FROM enrollments WHERE id=?`, eid2), "sectionId": other}, opts{cookie: reg}); r.status != 422 {
+		t.Fatalf("another course: %d %s", r.status, r.body)
+	}
+}
+
+// TestWithdrawDropsAndPromotes: the preview names who moves up, withdrawing drops the rows, promotes and ends portal access.
+func TestWithdrawDropsAndPromotes(t *testing.T) {
+	a := newApp(t, true)
+	sec, roster := chemistry(a)
+	first := roster["enrolled"].([]any)[0].(map[string]any)
+	student := int64(first["studentId"].(float64))
+	reg := a.registrar()
+	path := fmt.Sprintf("/api/students/%d/withdraw", student)
+	pre := a.do("POST", path+"/preview", map[string]any{"date": "2026-12-14", "reason": ""}, opts{cookie: reg, key: "-"})
+	if pre.status != 200 || !strings.Contains(string(pre.body), "Jonas Lie") {
+		t.Fatalf("preview: %d %s", pre.status, pre.body)
+	}
+	if r := a.do("POST", path, map[string]any{"date": "2026-12-14", "reason": ""}, opts{cookie: reg}); r.status != 422 {
+		t.Fatalf("a reason is needed: %d %s", r.status, r.body)
+	}
+	r := a.do("POST", path, map[string]any{"date": "2026-12-14", "reason": "Moved abroad"}, opts{cookie: reg})
+	if r.status != 200 {
+		t.Fatalf("withdraw: %d %s", r.status, r.body)
+	}
+	if a.one(`SELECT count(*) FROM students WHERE id=? AND status='withdrawn' AND left_on='2026-12-14'`, student) != 1 ||
+		a.one(`SELECT count(*) FROM enrollments e JOIN sections s ON s.id=e.section_id JOIN terms t ON t.id=s.term_id WHERE e.student_id=? AND e.status IN ('enrolled','waitlisted') AND t.status<>'closed'`, student) != 0 ||
+		a.one(`SELECT count(*) FROM student_guardians WHERE student_id=? AND portal_access=1`, student) != 0 {
+		t.Fatal("withdrawn, dropped, portal access ended")
+	}
+	if a.one(`SELECT count(*) FROM enrollments e JOIN students s ON s.id=e.student_id WHERE e.section_id=? AND s.last_name='Lie' AND e.status='enrolled'`, sec) != 1 {
+		t.Fatal("Jonas Lie moved up")
+	}
+	countsMatchRows(t, a)
+	if r = a.do("POST", path, map[string]any{"date": "2026-12-14", "reason": "again"}, opts{cookie: reg}); r.status != 409 {
+		t.Fatalf("twice: %d", r.status)
+	}
+}
+
+// TestBulkStatusOnlyLeaveOrActive: the bulk route sets leave or active and nothing else; a withdrawn student is refused.
+func TestBulkStatusOnlyLeaveOrActive(t *testing.T) {
+	a := newApp(t, true)
+	reg := a.registrar()
+	student := a.aStudentOfYear(10)
+	for _, status := range []string{"withdrawn", "graduated", ""} {
+		if r := a.do("POST", "/api/students/bulk", map[string]any{"action": "setStatus", "status": status, "ids": []int64{student}}, opts{cookie: reg}); r.status != 422 {
+			t.Fatalf("%q: %d %s", status, r.status, r.body)
+		}
+	}
+	if r := a.do("POST", "/api/students/bulk", map[string]any{"action": "setStatus", "status": "leave", "ids": []int64{student}}, opts{cookie: reg}); r.status != 200 {
+		t.Fatalf("leave: %d %s", r.status, r.body)
+	}
+	a.store.db.Exec(`UPDATE students SET status='withdrawn' WHERE id=?`, student)
+	if r := a.do("POST", "/api/students/bulk", map[string]any{"action": "setStatus", "status": "active", "ids": []int64{student}}, opts{cookie: reg}); r.status != 422 {
+		t.Fatalf("a withdrawn student stays withdrawn: %d %s", r.status, r.body)
+	}
 }

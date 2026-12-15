@@ -21,6 +21,7 @@ import Page.Guardian
 import Page.Guardians
 import Page.Portal
 import Page.Rooms
+import Page.Roster
 import Page.Search
 import Page.Section
 import Page.Sections
@@ -58,6 +59,7 @@ type Page
     | RoomsPage Page.Rooms.Model
     | SectionsPage Page.Sections.Model
     | SectionPage Page.Section.Model
+    | RosterPage Page.Roster.Model
     | SearchPage Page.Search.Model
 
 
@@ -110,6 +112,7 @@ type Msg
     | RoomsMsg Page.Rooms.Msg
     | SectionsMsg Page.Sections.Msg
     | SectionMsg Page.Section.Msg
+    | RosterMsg Page.Roster.Msg
     | SearchMsg Page.Search.Msg
     | SettingsMsg Page.Settings.Msg
     | Tick Time.Posix

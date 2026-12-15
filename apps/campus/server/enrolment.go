@@ -28,6 +28,11 @@ type verdict struct {
 	Reasons     []string `json:"reasons"`
 	Messages    []string `json:"messages"`
 	Overridable bool     `json:"overridable"`
+	// The roster editor's extra columns, filled by GET .../eligible only.
+	Number  string `json:"number,omitempty"`
+	GroupID int64  `json:"groupId,omitempty"`
+	Group   string `json:"group,omitempty"`
+	Load    int64  `json:"load"`
 }
 
 // sectionFacts is what the rules need to know about a section.
@@ -53,11 +58,15 @@ func (f sectionFacts) acceptsChanges() bool {
 // clashWith names the student's enrolled section of the term that meets when this one does,
 // or "" when there is none. Until the meetings of S8 exist, two sections meet at the same time
 // exactly when they share a block (the block grid of 3.4 is the same in every term).
-func clashWith(db DB, student int64, f sectionFacts) string {
+func clashWith(db DB, student int64, f sectionFacts, except ...int64) string {
 	var name string
+	var skip int64 // a section that does not count: the one a move leaves
+	if len(except) > 0 {
+		skip = except[0]
+	}
 	err := db.QueryRow(`SELECT s.name FROM enrollments e JOIN sections s ON s.id=e.section_id
-		WHERE e.student_id=? AND e.status='enrolled' AND s.term_id=? AND s.block=? AND s.id<>? ORDER BY s.name LIMIT 1`,
-		student, f.termID, f.block, f.id).Scan(&name)
+		WHERE e.student_id=? AND e.status='enrolled' AND s.term_id=? AND s.block=? AND s.id<>? AND s.id<>? ORDER BY s.name LIMIT 1`,
+		student, f.termID, f.block, f.id, skip).Scan(&name)
 	if err != nil {
 		return ""
 	}

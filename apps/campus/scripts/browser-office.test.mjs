@@ -518,3 +518,96 @@ test('sections: on Term 2 Chemistry 11-1 is full with three waiting, Jonas Lie f
   assert.equal((await api(server.url, marte, 'GET', `/api/sections/${chem.id}`)).body.capacity, chem.capacity);
   assert.deepEqual(problems(page, expected), []);
 });
+
+// ---- S7: the roster editor and the enrolment actions (J7, J8, J9) ----
+
+const term2 = async (cookie) => (await api(server.url, cookie, 'GET', '/api/terms')).body.find((t) => t.status === 'open');
+const sectionNamed = async (cookie, name) => (await api(server.url, cookie, 'GET', `/api/sections?term=${(await term2(cookie)).id}&q=${encodeURIComponent(name)}`)).body.items.find((s) => s.name === name);
+
+// Finds a student in "Eligible students" with the filter box (the lists are windowed) and returns the option's state.
+async function optionOf(name) {
+  await page.text('#roster-transfer', name);
+  await page.wait(`Array.from(document.querySelectorAll('#roster-transfer-available [role=option]')).some(e => e.textContent.includes(${JSON.stringify(name)}))`, `${name} in the available list`);
+  return page.evaluate(`(() => { const o = Array.from(document.querySelectorAll('#roster-transfer-available [role=option]')).find(e => e.textContent.includes(${JSON.stringify(name)})); return { disabled: o.getAttribute('aria-disabled') === 'true', text: o.textContent }; })()`);
+}
+
+// Marks the first match and presses the move button of the transfer.
+async function moveIn(name) {
+  const option = await optionOf(name);
+  assert.equal(option.disabled, false, `${name} can be moved: ${option.text}`);
+  await page.evaluate(`Array.from(document.querySelectorAll('#roster-transfer-available [role=option]')).find(e => e.textContent.includes(${JSON.stringify(name)})).click()`);
+  await frames();
+  await page.evaluate(`Array.from(document.querySelectorAll('button')).find(b => (b.getAttribute('aria-label') || '').startsWith('Move selected to') && (b.getAttribute('aria-label') || '').includes('In the section')).click()`);
+  await frames();
+  await page.wait(`Array.from(document.querySelectorAll('#roster-transfer-chosen [role=option]')).some(e => e.textContent.includes(${JSON.stringify(name)}))`, `${name} in the section`);
+}
+
+test('J7 enrolment: the roster editor of Drama 9-1 checks one enrol and one wait at 1, and Apply saves; leaving with unapplied moves asks', { timeout: 150000 }, async () => {
+  const marte = await apiSignIn(server.url, people.marte);
+  const drama = await sectionNamed(marte, 'Drama 9-1');
+  assert.equal(drama.capacity - drama.enrolled, 1, 'F4: one free place');
+  await signIn(page, server.url, people.marte, `/sections/${drama.id}/roster`);
+  await page.wait('!!document.querySelector("#roster-transfer")', 'the roster editor');
+  await see(page, 'Roster editor');
+  assert.deepEqual(await checkPage(page), []);
+  await moveIn('Nora Vik');
+  await moveIn('Elias Moe');
+  await page.click('#roster-check');
+  await see(page, 'Wait at 1');
+  await see(page, 'Enrol');
+
+  // leaving with unapplied moves asks; Stay keeps the draft
+  await page.click('nav a', 'Start');
+  await see(page, 'Leave without saving?');
+  await page.click('button', 'Stay');
+  await page.click('#roster-apply');
+  await page.wait(`location.pathname === "/sections/${drama.id}"`, 'the section page');
+  const roster = (await api(server.url, marte, 'GET', `/api/sections/${drama.id}/roster`)).body;
+  assert.ok(roster.enrolled.some((r) => r.lastName === 'Vik' || r.lastName === 'Moe'), 'one of them is enrolled');
+  assert.equal(roster.waiting.length >= 1, true, 'one waits');
+  assert.equal(roster.waiting[0].position, 1);
+  assert.deepEqual(problems(page, expected), []);
+});
+
+test('J8 promotion: dropping an enrolled student of Chemistry 11-1 names Jonas Lie, who is then enrolled with a promoted event', { timeout: 120000 }, async () => {
+  const marte = await apiSignIn(server.url, people.marte);
+  const chem = await sectionNamed(marte, 'Chemistry 11-1');
+  await signIn(page, server.url, people.marte, `/sections/${chem.id}`);
+  await page.wait('!!document.querySelector("[id^=section-drop-]")', 'the drop buttons');
+  assert.deepEqual(await checkPage(page), []);
+  await page.evaluate('document.querySelector("[id^=section-drop-]").click()');
+  await see(page, 'Next on the waiting list: Jonas Lie');
+  await page.click('[role=alertdialog] button', 'Drop');
+  await see(page, 'Jonas Lie moved up from the waiting list');
+  const roster = (await api(server.url, marte, 'GET', `/api/sections/${chem.id}/roster`)).body;
+  assert.ok(roster.enrolled.some((r) => r.firstName === 'Jonas' && r.lastName === 'Lie'), 'Jonas is enrolled');
+  assert.ok(roster.events.some((e) => e.kind === 'promoted' && e.student === 'Jonas Lie'), 'with a promoted event');
+  assert.deepEqual(problems(page, expected), []);
+});
+
+test('J9 prerequisite: the registrar sees Selma Aas disabled with the reason; the administrator checks "blocked" and applies with a reason', { timeout: 150000 }, async () => {
+  const astrid = await apiSignIn(server.url, people.astrid);
+  const maths = await sectionNamed(astrid, 'Mathematics R 11-1');
+  await signIn(page, server.url, people.marte, `/sections/${maths.id}/roster`);
+  await page.wait('!!document.querySelector("#roster-transfer")', 'the roster editor');
+  const disabled = await optionOf('Selma Aas');
+  assert.equal(disabled.disabled, true, disabled.text);
+  assert.ok(disabled.text.includes('Needs'), disabled.text);
+
+  await signIn(page, server.url, people.astrid, `/sections/${maths.id}/roster`);
+  await page.wait('!!document.querySelector("#roster-transfer")', 'the roster editor as administrator');
+  await moveIn('Selma Aas');
+  await page.click('#roster-check');
+  await see(page, 'Blocked: Needs');
+  await page.wait('!!document.querySelector("[id^=roster-reason-]")', 'the reason field');
+  assert.equal(await page.evaluate('document.querySelector("#roster-apply").getAttribute("aria-disabled")'), 'true', 'Apply waits for the reason');
+  await page.evaluate('document.querySelector("[id^=roster-reason-]").focus()');
+  await page.send('Input.insertText', { text: 'Took the course abroad' });
+  await page.wait('document.querySelector("#roster-apply").getAttribute("aria-disabled") !== "true"', 'Apply to be ready');
+  await page.click('#roster-apply');
+  await page.wait(`location.pathname === "/sections/${maths.id}"`, 'the section page');
+  const roster = (await api(server.url, astrid, 'GET', `/api/sections/${maths.id}/roster`)).body;
+  const selma = [...roster.enrolled, ...roster.waiting].find((r) => r.lastName === 'Aas' && r.firstName === 'Selma');
+  assert.equal(selma.overrideReason, 'Took the course abroad');
+  assert.deepEqual(problems(page, expected), []);
+});

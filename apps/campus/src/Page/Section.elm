@@ -15,6 +15,7 @@ import Klar.Alert as Alert
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
+import Klar.ConfirmDialog as ConfirmDialog
 import Klar.DescriptionList as DescriptionList
 import Klar.Drawer as Drawer
 import Klar.EmptyState as EmptyState
@@ -25,6 +26,7 @@ import Klar.Form.Submission as Submission
 import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
+import Klar.Link as Link
 import Klar.Locale as Locale exposing (Locale)
 import Klar.NumberInput as NumberInput
 import Klar.Overlay exposing (Overlay)
@@ -32,6 +34,7 @@ import Klar.Progress as Progress
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Settings as Settings
+import Klar.Sortable as Sortable
 import Klar.StateMachine as Machine
 import Klar.Table as Table
 import Klar.Tabs as Tabs
@@ -62,6 +65,10 @@ type alias Model =
     , drawer : Drawer.State
     , form : Form.State ()
     , statusFailure : Maybe String
+    , dropDialog : ConfirmDialog.State
+    , dropping : Maybe RosterRow
+    , sortable : Sortable.State Int
+    , orderFailure : Maybe String
     , keys : Api.Keys
     }
 
@@ -81,6 +88,13 @@ type Msg
     | Saved Submission.Ticket (Result Api.Failure Section)
     | StatusEvent String
     | StatusSaved (Result Api.Failure Section)
+    | AskDrop String RosterRow
+    | DropMsg ConfirmDialog.Msg
+    | ConfirmDrop
+    | CancelDrop
+    | Dropped (Result Api.Failure (List Api.Sections.Promotion))
+    | SortMsg Sortable.Msg
+    | OrderSaved (Result Api.Failure Roster)
 
 
 say : String -> String -> Locale -> String
@@ -106,6 +120,10 @@ init context nonce id =
       , drawer = Drawer.init "section-drawer"
       , form = Form.init capacityForm
       , statusFailure = Nothing
+      , dropDialog = ConfirmDialog.init "section-drop-dialog"
+      , dropping = Nothing
+      , sortable = Sortable.init "section-waiting-order"
+      , orderFailure = Nothing
       , keys = Api.initKeys nonce
       }
     , Cmd.batch [ load context id, loadRoster context id ]
@@ -288,6 +306,155 @@ update context msg model =
                         NoEffect
                     )
 
+        AskDrop opener row ->
+            let
+                ( dialog, cmd ) =
+                    ConfirmDialog.open opener model.dropDialog
+            in
+            ( { model | dropDialog = dialog, dropping = Just row }, Cmd.map DropMsg cmd, NoEffect )
+
+        DropMsg inner ->
+            let
+                ( dialog, cmd ) =
+                    ConfirmDialog.update inner model.dropDialog
+            in
+            ( { model | dropDialog = dialog }, Cmd.map DropMsg cmd, NoEffect )
+
+        CancelDrop ->
+            if ConfirmDialog.isBusy model.dropDialog then
+                ( model, Cmd.none, NoEffect )
+
+            else
+                let
+                    ( dialog, cmd ) =
+                        ConfirmDialog.close model.dropDialog
+                in
+                ( { model | dropDialog = dialog, dropping = Nothing }, Cmd.map DropMsg cmd, NoEffect )
+
+        ConfirmDrop ->
+            case model.dropping of
+                Just row ->
+                    let
+                        ( key, keys ) =
+                            Api.takeKey model.keys
+                    in
+                    ( { model | dropDialog = ConfirmDialog.setBusy model.dropDialog, keys = keys }
+                    , Api.request
+                        { language = Context.language context.settings
+                        , method = "POST"
+                        , path = "/api/enrolments/" ++ String.fromInt row.id ++ "/drop"
+                        , key = key
+                        , body = Just (Encode.object [ ( "version", Encode.int row.version ) ])
+                        , decoder = Api.Sections.promotionsDecoder
+                        , toMsg = Dropped
+                        }
+                    , NoEffect
+                    )
+
+                Nothing ->
+                    ( model, Cmd.none, NoEffect )
+
+        Dropped result ->
+            let
+                settled =
+                    { model | keys = Api.settleKey result model.keys }
+
+                locale =
+                    Settings.locale context.settings
+
+                who =
+                    model.dropping |> Maybe.map .name |> Maybe.withDefault ""
+            in
+            case result of
+                Ok promotions ->
+                    let
+                        ( dialog, cmd ) =
+                            ConfirmDialog.close model.dropDialog
+
+                        moved =
+                            promotions |> List.filter (not << .skipped) |> List.map .name
+                    in
+                    ( { settled | dropDialog = dialog, dropping = Nothing, section = Remote.refresh model.section, roster = Remote.refresh model.roster }
+                    , Cmd.batch [ Cmd.map DropMsg cmd, load context model.id, loadRoster context model.id ]
+                    , Notice (say "Meldt av: " "Dropped: " locale ++ who)
+                        (if List.isEmpty moved then
+                            ""
+
+                         else
+                            String.join ", " moved ++ say " flyttet opp fra ventelisten" " moved up from the waiting list" locale
+                        )
+                    )
+
+                Err failure ->
+                    ( { settled | dropDialog = ConfirmDialog.setFailed (Api.toProblem failure) model.dropDialog }
+                    , if failure.status == 409 then
+                        Cmd.batch [ load context model.id, loadRoster context model.id ]
+
+                      else
+                        Cmd.none
+                    , if failure.status == 401 then
+                        Unauthorized
+
+                      else
+                        NoEffect
+                    )
+
+        SortMsg inner ->
+            let
+                ( sortable, cmd ) =
+                    Sortable.update inner model.sortable
+            in
+            case model.roster of
+                Remote.Loaded roster ->
+                    let
+                        reordered =
+                            Sortable.reorder Ids.int .id model.sortable sortable roster.waiting
+                    in
+                    if List.map .id reordered == List.map .id roster.waiting then
+                        ( { model | sortable = sortable }, Cmd.map SortMsg cmd, NoEffect )
+
+                    else
+                        let
+                            ( key, keys ) =
+                                Api.takeKey model.keys
+
+                            numbered =
+                                List.indexedMap (\i r -> { r | position = Just (i + 1) }) reordered
+                        in
+                        ( { model | sortable = sortable, keys = keys, orderFailure = Nothing, roster = Remote.Loaded { roster | waiting = numbered } }
+                        , Cmd.batch
+                            [ Cmd.map SortMsg cmd
+                            , Api.request
+                                { language = Context.language context.settings
+                                , method = "PUT"
+                                , path = "/api/sections/" ++ String.fromInt model.id ++ "/waitlist"
+                                , key = key
+                                , body = Just (Encode.object [ ( "version", Encode.int roster.version ), ( "order", Encode.list (.id >> Encode.int) reordered ) ])
+                                , decoder = Api.Sections.rosterDecoder
+                                , toMsg = OrderSaved
+                                }
+                            ]
+                        , NoEffect
+                        )
+
+                _ ->
+                    ( { model | sortable = sortable }, Cmd.map SortMsg cmd, NoEffect )
+
+        OrderSaved result ->
+            case result of
+                Ok roster ->
+                    ( { model | roster = Remote.Loaded roster, keys = Api.settleKey result model.keys }, Cmd.none, NoEffect )
+
+                Err failure ->
+                    ( { model | orderFailure = Just failure.message, keys = Api.settleKey result model.keys }
+                    , loadRoster context model.id
+                    , if failure.status == 401 then
+                        Unauthorized
+
+                      else
+                        NoEffect
+                    )
+
         StatusEvent event ->
             case Remote.toMaybe model.section |> Maybe.andThen (\s -> targetOf (Settings.locale context.settings) s.status event |> Maybe.map (Tuple.pair s)) of
                 Just ( s, status ) ->
@@ -396,19 +563,34 @@ view context model =
             , subtitle = loaded |> Maybe.map (\s -> s.courseCode ++ " " ++ s.courseTitle ++ " · " ++ s.term) |> Maybe.withDefault ""
             , back = Just ( Route.href Route.Sections, say "Undervisningsgrupper" "Sections" locale )
             , actions =
-                if Context.can context "section.write" && loaded /= Nothing then
+                (if Context.can context "enrolment.write" && loaded /= Nothing then
                     [ Button.view
                         [ Button.secondary
                         , Button.icon Icon.edit
-                        , Button.id "section-capacity-edit"
-                        , Button.onClick OpenCapacity
+                        , Button.id "section-roster-edit"
+                        , Button.href (Link.internal (Route.href (Route.SectionRoster model.id)))
                         , Button.settings settings
                         ]
-                        (say "Endre plasser" "Change capacity" locale)
+                        (say "Rediger elevliste" "Edit roster" locale)
                     ]
 
-                else
+                 else
                     []
+                )
+                    ++ (if Context.can context "section.write" && loaded /= Nothing then
+                            [ Button.view
+                                [ Button.secondary
+                                , Button.icon Icon.edit
+                                , Button.id "section-capacity-edit"
+                                , Button.onClick OpenCapacity
+                                , Button.settings settings
+                                ]
+                                (say "Endre plasser" "Change capacity" locale)
+                            ]
+
+                        else
+                            []
+                       )
             , badges = loaded |> Maybe.map (\s -> [ Badge.view [ Badge.tone (Ui.statusTone s.status), Badge.settings settings ] (statusName locale s.status) ]) |> Maybe.withDefault []
             }
             :: RemoteView.view [ RemoteView.onRetry Reload, RemoteView.id "section-overview", RemoteView.settings settings ]
@@ -486,8 +668,8 @@ orDash value =
         value
 
 
-studentColumns : Settings.Settings -> Locale -> List (Table.Column RosterRow Msg)
-studentColumns settings locale =
+studentColumns : Settings.Settings -> Locale -> Bool -> List (Table.Column RosterRow Msg)
+studentColumns settings locale canDrop =
     [ Table.text (Table.columnId "name")
         (say "Navn" "Name" locale)
         .name
@@ -508,6 +690,34 @@ studentColumns settings locale =
     , Table.text (Table.columnId "group") (say "Klasse" "Group" locale) .group [ Table.width 100 ]
     , Table.text (Table.columnId "override") (say "Overstyrt" "Override" locale) (.overrideReason >> orDash) [ Table.minWidth 160, Table.unsortable ]
     ]
+        ++ (if canDrop then
+                [ Table.text (Table.columnId "drop")
+                    (say "Handling" "Action" locale)
+                    (\_ -> "")
+                    [ Table.width 130
+                    , Table.unsortable
+                    , Table.cell
+                        (\r ->
+                            let
+                                opener =
+                                    "section-drop-" ++ String.fromInt r.id
+                            in
+                            Button.view
+                                [ Button.small
+                                , Button.secondary
+                                , Button.id opener
+                                , Button.onClick (AskDrop opener r)
+                                , Button.title (say "Meld av " "Drop " locale ++ r.name)
+                                , Button.settings settings
+                                ]
+                                (say "Meld av" "Drop" locale)
+                        )
+                    ]
+                ]
+
+            else
+                []
+           )
 
 
 rosterPanel : Context -> Model -> Html Msg
@@ -519,7 +729,7 @@ rosterPanel context model =
     Table.view EnrolledMsg
         [ Table.ariaLabel (say "Påmeldte elever" "Enrolled students" locale)
         , Table.settings context.settings
-        , Table.columns (studentColumns context.settings locale)
+        , Table.columns (studentColumns context.settings locale (Context.can context "enrolment.write"))
         , Table.rowId Ids.int .id
         , Table.remote (Remote.map .enrolled model.roster)
         , Table.emptyState [ EmptyState.title (say "Ingen påmeldte" "Nobody is enrolled" locale) ]
@@ -533,18 +743,66 @@ waitingPanel context model =
         locale =
             Settings.locale context.settings
     in
-    Table.view WaitingMsg
-        [ Table.ariaLabel (say "Venteliste" "Waiting list" locale)
-        , Table.settings context.settings
-        , Table.columns
-            (Table.int (Table.columnId "position") (say "Plass" "Position" locale) (.position >> Maybe.withDefault 0) [ Table.alignRight, Table.width 100 ]
-                :: studentColumns context.settings locale
-            )
-        , Table.rowId Ids.int .id
-        , Table.remote (Remote.map .waiting model.roster)
-        , Table.emptyState [ EmptyState.title (say "Ingen venter" "Nobody is waiting" locale) ]
+    Layout.stack [ Layout.gap 3 ]
+        [ orderEditor context model
+        , Table.view WaitingMsg
+            [ Table.ariaLabel (say "Venteliste" "Waiting list" locale)
+            , Table.settings context.settings
+            , Table.columns
+                (Table.int (Table.columnId "position") (say "Plass" "Position" locale) (.position >> Maybe.withDefault 0) [ Table.alignRight, Table.width 100 ]
+                    :: studentColumns context.settings locale (Context.can context "enrolment.write")
+                )
+            , Table.rowId Ids.int .id
+            , Table.remote (Remote.map .waiting model.roster)
+            , Table.emptyState [ EmptyState.title (say "Ingen venter" "Nobody is waiting" locale) ]
+            ]
+            model.waitingTable
         ]
-        model.waitingTable
+
+
+{-| The registrar changes the order of the waiting list by dragging or with the move buttons.
+-}
+orderEditor : Context -> Model -> Html Msg
+orderEditor context model =
+    let
+        locale =
+            Settings.locale context.settings
+    in
+    case model.roster of
+        Remote.Loaded roster ->
+            if Context.can context "enrolment.write" && List.length roster.waiting > 1 then
+                Card.view [ Card.title (say "Endre rekkefølgen" "Change the order" locale), Card.headingLevel 3 ]
+                    [ Layout.stack [ Layout.gap 2 ]
+                        [ case model.orderFailure of
+                            Just message ->
+                                Alert.view [ Alert.tone Theme.Danger, Alert.settings context.settings ] message
+
+                            Nothing ->
+                                Html.text ""
+                        , Sortable.view SortMsg
+                            [ Sortable.ariaLabel (say "Rekkefølge på ventelisten" "Waiting list order" locale)
+                            , Sortable.moveButtons
+                            , Sortable.settings context.settings
+                            ]
+                            model.sortable
+                            (List.map
+                                (\r ->
+                                    let
+                                        label =
+                                            String.fromInt (Maybe.withDefault 0 r.position) ++ ". " ++ r.name
+                                    in
+                                    Sortable.item Ids.int r.id label (Html.text label)
+                                )
+                                roster.waiting
+                            )
+                        ]
+                    ]
+
+            else
+                Html.text ""
+
+        _ ->
+            Html.text ""
 
 
 eventText : Locale -> Event -> String
@@ -607,6 +865,51 @@ historyPanel context model =
         (Remote.map (.events >> List.map toEvent) model.roster)
 
 
+{-| "Dropping Ada frees a place. Next on the waiting list: Jonas Lie."
+-}
+dropDialog : Context -> Model -> Overlay Msg
+dropDialog context model =
+    let
+        locale =
+            Settings.locale context.settings
+
+        waiting =
+            model.roster |> Remote.toMaybe |> Maybe.map .waiting |> Maybe.withDefault []
+
+        next =
+            waiting |> List.head |> Maybe.map .name
+
+        message =
+            case model.dropping of
+                Just row ->
+                    if row.position /= Nothing then
+                        say (row.name ++ " tas av ventelisten.") (row.name ++ " is taken off the waiting list.") locale
+
+                    else
+                        case next of
+                            Just name ->
+                                say ("Å melde av " ++ row.name ++ " frigjør en plass. Neste på ventelisten: " ++ name)
+                                    ("Dropping " ++ row.name ++ " frees a place. Next on the waiting list: " ++ name)
+                                    locale
+
+                            Nothing ->
+                                say ("Å melde av " ++ row.name ++ " frigjør en plass.") ("Dropping " ++ row.name ++ " frees a place.") locale
+
+                Nothing ->
+                    ""
+    in
+    ConfirmDialog.view DropMsg
+        [ ConfirmDialog.tone Theme.Warning
+        , ConfirmDialog.message message
+        , ConfirmDialog.confirmLabel (say "Meld av" "Drop" locale)
+        , ConfirmDialog.onConfirm ConfirmDrop
+        , ConfirmDialog.onCancel CancelDrop
+        , ConfirmDialog.settings context.settings
+        ]
+        model.dropDialog
+        (say "Melde av eleven?" "Drop the student?" locale)
+
+
 {-| The capacity drawer, for the shell's overlays.
 -}
 overlays : Context -> Model -> List (Overlay Msg)
@@ -624,7 +927,8 @@ overlays context model =
         busy =
             saving model
     in
-    [ Drawer.view DrawerMsg
+    [ dropDialog context model
+    , Drawer.view DrawerMsg
         [ Drawer.onRequestClose CloseCapacity
         , Drawer.busy busy
         , Drawer.settings settings

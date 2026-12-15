@@ -1,13 +1,22 @@
 module Api.Sections exposing
-    ( Event
+    ( Alternative
+    , Candidate
+    , Consequences
+    , Event
+    , Promotion
     , Roster
     , RosterRow
     , Section
     , SectionRow
+    , StudentEnrolment
     , Term
+    , candidatesDecoder
+    , consequencesDecoder
+    , promotionsDecoder
     , rosterDecoder
     , sectionDecoder
     , sectionRowDecoder
+    , studentEnrolmentsDecoder
     , termsDecoder
     )
 
@@ -65,6 +74,7 @@ type alias Section =
 
 type alias RosterRow =
     { id : Int
+    , version : Int
     , studentId : Int
     , number : String
     , name : String
@@ -81,10 +91,132 @@ type alias Event =
 
 
 type alias Roster =
-    { enrolled : List RosterRow
+    { version : Int
+    , acceptsChanges : Bool
+    , enrolled : List RosterRow
     , waiting : List RosterRow
     , events : List Event
     }
+
+
+{-| One student who could be added to a section, with the server's verdict (outcome `enrol`, `wait` or
+`blocked`) and the columns of the roster editor.
+-}
+type alias Candidate =
+    { studentId : Int
+    , name : String
+    , number : String
+    , groupId : Int
+    , group : String
+    , load : Int
+    , outcome : String
+    , position : Maybe Int
+    , reasons : List String
+    , messages : List String
+    , overridable : Bool
+    }
+
+
+type alias Alternative =
+    { sectionId : Int, name : String, block : String, capacity : Int, enrolled : Int }
+
+
+type alias StudentEnrolment =
+    { id : Int
+    , version : Int
+    , sectionId : Int
+    , section : String
+    , block : String
+    , term : String
+    , termStatus : String
+    , status : String
+    , position : Int
+    , finalMark : String
+    , alternatives : List Alternative
+    }
+
+
+{-| What dropping, moving or withdrawing promoted from a waiting list.
+-}
+type alias Promotion =
+    { name : String, skipped : Bool }
+
+
+type alias Consequences =
+    { student : String, consequences : List String }
+
+
+candidatesDecoder : Decoder (List Candidate)
+candidatesDecoder =
+    Decode.field "items" (Decode.list candidateDecoder)
+
+
+candidateDecoder : Decoder Candidate
+candidateDecoder =
+    Decode.succeed Candidate
+        |> req "studentId" Decode.int
+        |> req "name" Decode.string
+        |> opt "number" Decode.string ""
+        |> opt "groupId" Decode.int 0
+        |> opt "group" Decode.string ""
+        |> opt "load" Decode.int 0
+        |> req "outcome" Decode.string
+        |> Decode.map2 (|>) (Api.Json.maybeInt "position")
+        |> req "reasons" (Decode.list Decode.string)
+        |> req "messages" (Decode.list Decode.string)
+        |> req "overridable" Decode.bool
+
+
+opt : String -> Decoder a -> a -> Decoder (a -> b) -> Decoder b
+opt name decoder fallback =
+    Decode.map2 (|>) (Decode.oneOf [ Decode.field name decoder, Decode.succeed fallback ])
+
+
+studentEnrolmentsDecoder : Decoder (List StudentEnrolment)
+studentEnrolmentsDecoder =
+    Decode.field "items"
+        (Decode.list
+            (Decode.succeed StudentEnrolment
+                |> req "id" Decode.int
+                |> req "version" Decode.int
+                |> req "sectionId" Decode.int
+                |> req "section" Decode.string
+                |> req "block" Decode.string
+                |> req "term" Decode.string
+                |> req "termStatus" Decode.string
+                |> req "status" Decode.string
+                |> req "position" Decode.int
+                |> req "finalMark" Decode.string
+                |> req "alternatives"
+                    (Decode.list
+                        (Decode.succeed Alternative
+                            |> req "sectionId" Decode.int
+                            |> req "name" Decode.string
+                            |> req "block" Decode.string
+                            |> req "capacity" Decode.int
+                            |> req "enrolled" Decode.int
+                        )
+                    )
+            )
+        )
+
+
+promotionsDecoder : Decoder (List Promotion)
+promotionsDecoder =
+    Decode.field "promoted"
+        (Decode.list
+            (Decode.map2 Promotion
+                (Decode.field "name" Decode.string)
+                (Decode.field "skipped" Decode.bool)
+            )
+        )
+
+
+consequencesDecoder : Decoder Consequences
+consequencesDecoder =
+    Decode.map2 Consequences
+        (Decode.field "student" Decode.string)
+        (Decode.field "consequences" (Decode.list Decode.string))
 
 
 termsDecoder : Decoder (List Term)
@@ -145,8 +277,9 @@ sectionDecoder =
 
 rosterRowDecoder : Decoder RosterRow
 rosterRowDecoder =
-    Decode.succeed (\id sid number first last group position medical override mark -> RosterRow id sid number (first ++ " " ++ last) group position medical override mark)
+    Decode.succeed (\id version sid number first last group position medical override mark -> RosterRow id version sid number (first ++ " " ++ last) group position medical override mark)
         |> req "id" Decode.int
+        |> req "version" Decode.int
         |> req "studentId" Decode.int
         |> req "number" Decode.string
         |> req "firstName" Decode.string
@@ -161,6 +294,8 @@ rosterRowDecoder =
 rosterDecoder : Decoder Roster
 rosterDecoder =
     Decode.succeed Roster
+        |> req "version" Decode.int
+        |> req "acceptsChanges" Decode.bool
         |> req "enrolled" (Decode.list rosterRowDecoder)
         |> req "waiting" (Decode.list rosterRowDecoder)
         |> req "events"

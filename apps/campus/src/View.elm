@@ -27,6 +27,7 @@ import Page.NoAccess
 import Page.NotFound
 import Page.Portal
 import Page.Rooms
+import Page.Roster
 import Page.Search
 import Page.Section
 import Page.Sections
@@ -105,6 +106,9 @@ viewShell model session =
 
                         RoomsPage page ->
                             List.map (Overlay.map RoomsMsg) (Page.Rooms.overlays (Context.fromSession model.settings model.seed session) page)
+
+                        StudentPage page ->
+                            List.map (Overlay.map StudentMsg) (Page.Student.overlays (Context.fromSession model.settings model.seed session) page)
 
                         SectionPage page ->
                             List.map (Overlay.map SectionMsg) (Page.Section.overlays (Context.fromSession model.settings model.seed session) page)
@@ -185,6 +189,9 @@ viewOpen model context =
 
         ( _, SectionPage page ) ->
             Html.map SectionMsg (Page.Section.view context page)
+
+        ( _, RosterPage page ) ->
+            Html.map RosterMsg (Page.Roster.view context page)
 
         ( _, SearchPage page ) ->
             Html.map SearchMsg (Page.Search.view context page)

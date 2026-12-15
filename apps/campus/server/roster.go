@@ -195,6 +195,11 @@ func (s *Server) sectionEligible(c *Ctx) (any, error) {
 		if err != nil {
 			return nil, err
 		}
+		if err = c.DB.QueryRow(`SELECT st.number,COALESCE(g.id,0),COALESCE(g.name,''),
+			(SELECT count(*) FROM enrollments e JOIN sections s ON s.id=e.section_id WHERE e.student_id=st.id AND s.term_id=? AND e.status='enrolled')
+			FROM students st LEFT JOIN groups g ON g.id=st.group_id WHERE st.id=?`, f.termID, sid).Scan(&v.Number, &v.GroupID, &v.Group, &v.Load); err != nil {
+			return nil, err
+		}
 		out = append(out, v)
 	}
 	return map[string]any{"items": out}, nil
@@ -492,6 +497,19 @@ func (s *Server) studentEnrolments(c *Ctx) (any, error) {
 		[]string{"id", "version", "sectionId", "section", "block", "courseCode", "termId", "term", "termStatus", "status", "position", "finalMark"}, id)
 	if err != nil {
 		return nil, err
+	}
+	for _, it := range items {
+		alts := []map[string]any{}
+		st, _ := it["status"].(string)
+		if (st == "enrolled" || st == "waitlisted") && it["termStatus"] != "closed" {
+			alts, err = rowsToList(c.DB, `SELECT o.id,o.name,o.block,o.capacity,o.enrolled_count FROM sections o JOIN sections me ON me.id=?
+				WHERE o.course_id=me.course_id AND o.term_id=me.term_id AND o.id<>me.id AND o.status IN ('planned','open') ORDER BY o.name`,
+				[]string{"sectionId", "name", "block", "capacity", "enrolled"}, it["sectionId"])
+			if err != nil {
+				return nil, err
+			}
+		}
+		it["alternatives"] = alts
 	}
 	return map[string]any{"items": items}, nil
 }
