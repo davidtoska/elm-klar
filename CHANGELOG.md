@@ -9,6 +9,37 @@ future work is in [ROADMAP.md](ROADMAP.md).
 
 Klar is a toolkit of more than 150 modules for data-intensive Elm applications.
 
+### Changes since the pre-release
+
+The API in this list differs from the pre-release that the example applications and the
+gallery first used. If you built against a source checkout, change these before 1.0.0:
+
+- `Chart.states` is removed; `Chart.thresholds` takes `List { upTo, label, tone }` and is
+  the one way to name value zones (gauge, meter, heat map).
+- `Stepper.withHref` takes a `Link.Target`, like `Button.href`.
+- `JsonViewer.setFind` is now `JsonViewer.setQuery`, with `JsonViewer.query` to read it back.
+- `Kanban.allowOverLimit` takes a `Bool`. A move into a full column is refused unless it
+  is set; `Kanban.validateMove` gives the reason instead of a silent snap.
+- `InlineEdit.choice` takes `Select.Option String` values.
+- `DataGrid.serverChoice` takes `Select.Option` in `get` and `set`, `DataGrid.query`
+  returns a `String` (`""` when nothing is searched), and `DataGrid.pinned` follows
+  `Table.pinned`'s rule.
+- The form's own regions have the ids `<form id>--summary`, `--status` and `--asked`.
+- `ConflictResolver` lists only the fields that differ; use `showUnchangedFields` for the
+  old, complete list. Its values are text (see [ROADMAP.md](ROADMAP.md) for typed values).
+- `AppShell.searchShortcut` takes `Shortcut.Keys` (was a list of strings).
+- `ServerList` page parameters (`setParamNames`/`setParams`) are no longer filters and are
+  not cleared by "Reset filters". `ServerList.fromQueryString` asks for nothing for the
+  address its own last step wrote: remove any loop guard of your own.
+- `Format.iso8601` is gone; use `Date.posixFromIso` and `Date.posixToIso`.
+- `Shortcut.listen`: `update` decides with the model's state, and a key that ends a
+  sequence is always kept from the browser.
+- `WorkQueue.Attribute` has the type parameters `record id msg`.
+- `Picking.fromFlat` and `Tree.fromFlat` follow one rule set: a row whose parent is missing or itself is at the top, a circle of parents is cut at its first row, and of two rows with the same id only the first is kept.
+- A `Table` ignores messages that are not its own.
+- `Klar.TimeGrid` and `Klar.DataGrid` are exposed in `elm.json`, so their names are now
+  bound by semantic versioning.
+
 ### Foundations and components
 
 - Theme (ten themes, density, light and dark mode), Settings (language, zone, today;

@@ -166,6 +166,10 @@ Traps:
   ancestor of the three-way merge. Reapply only edits the form; saving again uses the new version.
 - `ConflictResolver.reset` when you begin another record. Never overwrite the draft on a 409.
 - Do not keep a second save status; draw `Form.submission`.
+- A `Tree`, `DataGrid` or `PermissionMatrix` has no form kind. Put it next to the form,
+  keep its state in your model, check it before submit and hand its problems to `Form.outside`.
+- `ConflictResolver` lists only the fields that differ; add `ConflictResolver.showUnchangedFields`
+  to list every field. Its values are text.
 
 Real: [realworld Main.elm](../apps/realworld/src/Main.elm) (`SaveArticle`, `ArticleSaved`,
 `finishForm`, `viewEditor`), its [Forms.elm](../apps/realworld/src/Forms.elm) and 422 mapping
