@@ -296,6 +296,36 @@ place paletteId blocks =
     ( List.reverse result.blocks, List.reverse result.entries )
 
 
+{-| The highlighted entry, worked out in every view from the entries on the screen
+(as cmdk, Linear and VS Code do), so it is right whenever the results change,
+also when a remote answer arrives after the palette opened:
+
+  - the entry the user moved to (arrow keys, pointer), while it is still in the
+    list and can run, wherever the results around it went;
+  - otherwise the first entry that can run: with nothing chosen yet, and when the
+    chosen entry is gone from new results.
+
+`Enter` runs it and the search box names it as `aria-activedescendant`. A disabled
+entry is never the highlighted one. `Nothing` only while no entry can run.
+
+-}
+activeEntry : Maybe String -> List (Placed msg) -> Maybe (Placed msg)
+activeEntry chosen entries =
+    let
+        usable =
+            List.filter (\entry -> isEnabled entry.item) entries
+
+        stillThere key =
+            List.head (List.filter (\entry -> entry.key == key) usable)
+    in
+    case Maybe.andThen stillThere chosen of
+        Just found ->
+            Just found
+
+        Nothing ->
+            List.head usable
+
+
 isEntryRow : PlacedRow msg -> Bool
 isEntryRow row =
     case row of

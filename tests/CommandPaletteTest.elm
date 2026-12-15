@@ -22,6 +22,7 @@ import Time
 type Msg
     = Retry
     | Go
+    | Run String
     | Palette CommandPalette.Msg
 
 
@@ -402,7 +403,161 @@ suite =
                         |> Query.find [ Selector.class "klar-palette__footer" ]
                         |> Query.has [ Selector.attribute (Html.Attributes.attribute "aria-hidden" "true") ]
             ]
+        , describe "the highlight when the results change"
+            (let
+                -- the palette was opened and the user typed; the static
+                -- section has no match, the customers come from the backend
+                asked =
+                    opened "lovelace"
+
+                ada =
+                    customer "Ada Lovelace"
+
+                grace =
+                    customer "Grace Hopper"
+
+                linus =
+                    customer "Linus Lovelace"
+             in
+             [ test "nothing is highlighted while the remote answer is loading" <|
+                \_ ->
+                    drawCustomers Loading asked
+                        |> Query.find [ Selector.id "palette-input" ]
+                        |> Query.hasNot [ Selector.attribute (Html.Attributes.attribute "aria-activedescendant" "palette-option-0") ]
+             , test "a remote answer that arrives with nothing highlighted highlights its first item" <|
+                \_ ->
+                    drawCustomers (Loaded [ ada, grace ]) asked
+                        |> Expect.all
+                            [ highlighted "palette-option-0"
+                            , Query.find [ Selector.id "palette-option-0" ]
+                                >> Query.has [ Selector.attribute (Html.Attributes.attribute "aria-selected" "true") ]
+                            ]
+             , test "and Enter runs that item" <|
+                \_ ->
+                    drawCustomers (Loaded [ ada, grace ]) asked
+                        |> pressEnter
+                        |> Expect.equal (Ok (Run "Ada Lovelace"))
+             , test "and Enter in the search box closes the palette" <|
+                \_ ->
+                    case
+                        drawCustomers (Loaded [ ada, grace ]) asked
+                            |> Query.find [ Selector.id "palette-input" ]
+                            |> Event.simulate (keyDown "Enter")
+                            |> Event.toResult
+                    of
+                        Ok (Palette inner) ->
+                            CommandPalette.update inner asked
+                                |> Tuple.first
+                                |> CommandPalette.isOpen
+                                |> Expect.equal False
+
+                        _ ->
+                            Expect.fail "Enter in the search box did nothing"
+             , test "the item the user moved to stays highlighted when a result arrives above it" <|
+                \_ ->
+                    case pressKey "ArrowDown" (customerSections (Loaded [ ada, grace ])) asked of
+                        Just moved ->
+                            drawCustomers (Loaded [ linus, ada, grace ]) moved
+                                |> Expect.all
+                                    [ highlighted "palette-option-2"
+                                    , pressEnter >> Expect.equal (Ok (Run "Grace Hopper"))
+                                    ]
+
+                        Nothing ->
+                            Expect.fail "the palette did not answer the arrow"
+             , test "the first item is highlighted when the one the user moved to goes away" <|
+                \_ ->
+                    case pressKey "ArrowDown" (customerSections (Loaded [ ada, grace ])) asked of
+                        Just moved ->
+                            drawCustomers (Loaded [ linus, ada ]) moved
+                                |> Expect.all
+                                    [ highlighted "palette-option-0"
+                                    , pressEnter >> Expect.equal (Ok (Run "Linus Lovelace"))
+                                    ]
+
+                        Nothing ->
+                            Expect.fail "the palette did not answer the arrow"
+             , test "typing highlights the first match of the local items again" <|
+                \_ ->
+                    let
+                        actions =
+                            [ CommandPalette.sections
+                                [ CommandPalette.section "Actions"
+                                    [ CommandPalette.item "New order" (Run "New order")
+                                    , CommandPalette.item "Go to orders" (Run "Go to orders")
+                                    , CommandPalette.item "New customer" (Run "New customer")
+                                    ]
+                                ]
+                            ]
+                    in
+                    case pressKey "ArrowDown" actions (opened "") |> Maybe.andThen (typedState "new") of
+                        Just narrowed ->
+                            draw actions narrowed
+                                |> Expect.all
+                                    [ highlighted "palette-option-0"
+                                    , pressEnter >> Expect.equal (Ok (Run "New order"))
+                                    ]
+
+                        Nothing ->
+                            Expect.fail "the palette did not answer the arrow or the typing"
+             ]
+            )
         ]
+
+
+customer : String -> CommandPalette.Item Msg
+customer name =
+    CommandPalette.item name (Run name)
+
+
+customerSections : Remote (List (CommandPalette.Item Msg)) -> List (CommandPalette.Attribute Msg)
+customerSections hits =
+    [ CommandPalette.sections
+        [ CommandPalette.section "Actions" [ newOrder, goToOrder ]
+        , CommandPalette.remote "Customers" hits
+        ]
+    ]
+
+
+drawCustomers : Remote (List (CommandPalette.Item Msg)) -> CommandPalette.State -> Query.Single Msg
+drawCustomers hits state =
+    draw (customerSections hits) state
+
+
+{-| The search box names this option as its `aria-activedescendant`.
+-}
+highlighted : String -> Query.Single Msg -> Expect.Expectation
+highlighted optionId drawn =
+    drawn
+        |> Query.find [ Selector.id "palette-input" ]
+        |> Query.has [ Selector.attribute (Html.Attributes.attribute "aria-activedescendant" optionId) ]
+
+
+{-| The message of the `Enter` on the panel: the highlighted item's own.
+-}
+pressEnter : Query.Single Msg -> Result String Msg
+pressEnter drawn =
+    drawn
+        |> Query.find [ Selector.class "klar-palette__panel" ]
+        |> Event.simulate (keyDown "Enter")
+        |> Event.toResult
+
+
+{-| The state after a key on the panel of the palette drawn with these attributes.
+-}
+pressKey : String -> List (CommandPalette.Attribute Msg) -> CommandPalette.State -> Maybe CommandPalette.State
+pressKey key attributes state =
+    case
+        draw attributes state
+            |> Query.find [ Selector.class "klar-palette__panel" ]
+            |> Event.simulate (keyDown key)
+            |> Event.toResult
+    of
+        Ok (Palette inner) ->
+            Just (Tuple.first (CommandPalette.update inner state))
+
+        _ ->
+            Nothing
 
 
 draw : List (CommandPalette.Attribute Msg) -> CommandPalette.State -> Query.Single Msg

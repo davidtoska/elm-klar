@@ -140,9 +140,13 @@ of items and sections are yours.
 
 An item is a command or a piece of content: a label, the message to send when it
 is picked and, if you like, an icon, a description, the keys of its shortcut and
-extra words it is found by. The palette keeps track of the highlighted item by
-identity, so a result that arrives above it does not move the highlight. Give
-items with identical labels a `withId`.
+extra words it is found by. The first item that can run is highlighted, so
+`Enter` runs it: as the user types, and when the answer of a `remote` section
+arrives after the palette opened. Once the user moves the highlight (arrow keys,
+pointer) it stays on that item by identity while the item is in the list, so a
+result that arrives above it does not move it; if the item goes away, the first
+item is highlighted again. Typing starts over at the first item. Give items with
+identical labels a `withId`.
 
 @docs Item, item, withDescription, withIcon, withShortcut, withKeywords, withCommand, withId, withDisabled
 
@@ -875,18 +879,10 @@ viewPalette toMsg attributes onTop (State state) =
             usableCount =
                 List.length usable
 
+            -- what the user moved to while it is there, else the first that can
+            -- run, also when a remote answer arrives with nothing chosen yet
             activeEntry =
-                case state.active of
-                    Just key ->
-                        case List.filter (\entry -> entry.key == key) usable of
-                            found :: _ ->
-                                Just found
-
-                            [] ->
-                                List.head usable
-
-                    Nothing ->
-                        List.head usable
+                Helpers.activeEntry state.active entries
 
             -- where the highlighted entry is among the ones that can run
             activePosition =
