@@ -53,7 +53,7 @@ seeded on first start and never reset afterwards. The server flags are:
 | `--public` | `public` | Compiled Elm assets |
 | `--demo` | off | Seed an empty database; lists demo users at `/api/demo-users` and offers `POST /api/demo-session` (switch user without a password) |
 | `--clock` | real time | RFC 3339 instant the server's clock starts at, for example `2026-12-16T10:00:00+01:00`. Demo only: refused without `--demo` or with a value that is not RFC 3339. It is for demos and tests, not for operation; use a fresh `--db` with it, because a database seeded under one clock is not adjusted when opened under an earlier one |
-| `--seed-size` | `full` | `small` (300 issues, 20 people, 4 projects, for tests) or `full` (30 000 issues, 90 people, 12 projects) |
+| `--seed-size` | `full` | `small` (330 issues, 20 people, 4 projects, for tests) or `full` (30 000 issues, 90 people, 12 projects) |
 
 Passwords are stored as `pbkdf2$<rounds>$<salt hex>$<key hex>` (100 000 rounds). Server messages come in English and Norwegian by `Accept-Language` (without the header, the signed-in person's stored locale). `GET /api/session` also answers `today`, the Oslo date of the server clock, and `zone` (`{name, offsetMinutes, changes: [{at, offsetMinutes}]}`, the summer-time changes from one year back to two years ahead). Every moment in JSON (`createdAt`, `updatedAt`, `at`) is Unix milliseconds; dates (`dueDate`, `startDate`) stay `YYYY-MM-DD`.
 
@@ -121,12 +121,19 @@ time (December 2026), not on the wall clock.
 
 Projects are `workspace` or `private`; a private project (LAB in the seed) and its issues exist only for its members and admins, everyone else gets 404. A guest sees only the projects they belong to and, in them, only the issues they reported or watch (Gus does not see Hanne's request in SUP, not in the list, the detail, search, comments or activity). Comments have no internal kind: a guest reads every comment on an issue they can see. Every issue query carries the literal `deleted_at = ''`. The seed has SUP (the three guests and their requests), LAB (private, led by Tora) and one deactivated user (`user05@northwind.test`, who keeps the issues they own).
 
-## Seed (S7: people, projects, workflows, issues, text)
+## Seed (S7: people, projects, workflows, issues, text; S8: the replayed history and the demo fixtures)
 
 `seedDemo(store, today, size)` fills an empty database relative to `today` (the Oslo date; `main` passes it from the
 server clock, tests use 2026-12-16). It is deterministic (`rand.NewPCG(20260101, 7)`), one transaction, written to
-`meta.seed_version` (`2`). Seed text is English. Final states are drawn directly; the replayed history,
-notifications and the demo-script fixtures come with S8. With `--demo`, a database whose seed version differs makes the
+`meta.seed_version` (`3`). Seed text is English. Each issue gets a life (created, status moves along its
+project's transitions, a priority change, comments) and a plan of which sprint it joins and when; every sprint has a
+start (first morning, 08:30) and a close (last afternoon, 17:30:30). `seed_history.go` puts all of it in one queue
+ordered by time and replays it: activity with `version_after`, `sprint_issues` (commitment frozen at the start,
+outcomes and carry-over to the next sprint at the close), sprint totals, `project_days` and `sprint_days` at each Oslo
+midnight (a sprint's last day is its state at the close), audit rows for the last 60 days, notifications for the
+last 14. WIP limits bind from 30 days back (an audit row "WIP limit set" of that day): a move into a full status is
+put back a working day, at most five times, then dropped. `snapshots.go` holds the pure day functions the replay and
+the tests share. With `--demo`, a database whose seed version differs makes the
 server print one line and exit: run `node scripts/run.mjs --reset-demo` (deletes `data/tracker.sqlite*`, then starts and reseeds).
 
 | Part | Small (tests, `--seed-size small`) | Full |
@@ -134,12 +141,14 @@ server print one line and exit: run `node scripts/run.mjs --reset-demo` (deletes
 | People | 20 (9 demo personas) | 90, one deactivated developer (`user05`) who owns issues |
 | Projects | WEB, API, SUP, LAB (private) | 12: WEB API MOB INF DAT DSN BIL INT SEC SUP LAB LEG (archived) |
 | Workflows | Scrum (6 statuses, strict, In review limit 5, Cancelled = wontfix), Kanban (4, strict, Doing 6 / Review 4; INF 12, SEC 8), Simple (3, free) | same |
-| Issues | 300 (WEB-7 holds 220 children) | 30 000 |
+| Issues | 330 (WEB-7 holds 220 children; most free issues go to API so its sprints have a history) | 30 000 |
 | Sprints | 21 (WEB active + 2 planned; API between sprints, next one starts today) | 328 |
 
-Row counts of the small seed: users 20, projects 4, project_members 54, labels 40, workflow_statuses 19,
-workflow_transitions 35, releases 6, sprints 21, sprint_capacity 30, issues 300, issue_labels 385, issue_links 26,
-watchers 783, comments 370, activity 1 353, sprint_issues 179, saved_views 3, audit_log 1, meta 2.
+Row counts of the small seed (S8, `TestSmallSeedSize` logs them): users 20, projects 4, project_members 54, labels 40,
+workflow_statuses 19, workflow_transitions 35, releases 6, sprints 21, sprint_capacity 30, issues 330, issue_labels 447,
+issue_links 29, watchers 859, comments 397, activity 1 740, sprint_issues 224, sprint_days 226, project_days 480,
+notifications 86, audit_log 369, saved_views 3, meta 2; seeded in 0.06-0.2 s. The full-seed numbers below are S7's;
+the orchestrator re-times the full seed after S8.
 Full seed: issues 30 060, activity 173 332, comments 44 896, issue_labels 55 340, issue_links 3 033, watchers 97 036,
 sprint_issues 19 986, sprints 328, releases 100. Timing, measured with the test binary while other lanes were running:
 small 0.1 s, full 22 s (one run), file 53 MB after checkpoint. The full seed is over the 15 s target of the plan; S8's
@@ -151,5 +160,13 @@ field empty), `WEB-4` (0 points, estimated), `WEB-5` (open, due yesterday), `WEB
 with a code block, Ola, In progress, in WEB's active sprint), `API-1` (blocked by the open `API-2`, `API-3`, `API-4`).
 The hand-written core also has epics `WEB-10` (children `WEB-11`..`13`), `API-5` (`API-6`..`8`), `MOB-1` (full only,
 `MOB-2`, `MOB-3`) and `LAB-1`, `LAB-2`; 40 issues wait in the triage queue (8 titled like open issues, 5 bugs without
-steps); Gus has 5 open SUP requests, Hanne 4, Liam 3. Not yet (S8): `WEB-311`, `WEB-12` as a demo record, Mia's
-notifications and saved view, the deactivated user's keys in a test, the archived LEG project's content.
+steps); Gus has 5 open SUP requests, Hanne 4, Liam 3.
+
+Demo fixtures (S8, `TestDemoScriptData`): WEB's active sprint has exactly five issues in "In review" (`WEB-14`..`18`,
+all moved there on the last working day; no generated WEB issue enters review in the last three working days).
+API is between sprints: its last sprint closed on the last working day with scope added after the start and three
+issues carried over; the next one starts today with 14 issues (two unestimated) and one person over capacity. Mia
+has exactly 2 unread notifications, 6 open WEB bugs (3 in the active sprint, 3 labelled `customer`; `WEB-1`, `WEB-5`
+among them) and the saved view "My open WEB bugs"; every demo user has something unread. `WEB-12` is open.
+`WEB-311` (Mia's bug in "To do") and `API-87` (open) exist only in the full seed: the small seed has fewer issues.
+Seeded saved views use only the list parameters of plan section 6 (`TestSeedSavedViewsAreValidQueries`).

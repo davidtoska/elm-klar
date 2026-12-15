@@ -93,10 +93,18 @@ func (s *seeder) makeIssues() {
 		}
 		all = append(all, is)
 	}
+	// In the small company WEB is mostly WEB-7's children, so the free issues go mostly to API: its
+	// sprints need a history and its next sprint 14 open issues (the demo fixture).
+	weightOf := func(p *seedProject) int {
+		if !s.cfg.full() && p.key == "API" {
+			return p.weight * 4
+		}
+		return p.weight
+	}
 	weights := 0
 	for _, p := range s.projects {
 		if !p.archived {
-			weights += p.weight
+			weights += weightOf(p)
 		}
 	}
 	for i := 0; i < rest; i++ {
@@ -105,11 +113,11 @@ func (s *seeder) makeIssues() {
 			if p.archived {
 				continue
 			}
-			if w < p.weight {
+			if w < weightOf(p) {
 				all = append(all, &seedIssue{p: p})
 				break
 			}
-			w -= p.weight
+			w -= weightOf(p)
 		}
 	}
 	// The archived project holds a few old finished issues (full seed only).
@@ -149,7 +157,11 @@ func (s *seeder) makeIssues() {
 	}
 	s.epicRule()
 	s.duplicatesOfTitles()
+	s.demoScript(keys)
+	s.planSprints()
+	h := s.replay()
 	s.insertIssues(keys)
+	s.writeHistory(h)
 	s.links(keys)
 }
 
@@ -202,6 +214,10 @@ func (s *seeder) openStatus(p *seedProject, age float64) string {
 		}
 		w -= weights[i]
 	}
+	// WEB's "In review" belongs to the five demo fixtures (plan section 3).
+	if p.key == "WEB" && keys[i] == "review" {
+		i--
+	}
 	// Hold the WIP limits: a full status sends the issue one step back.
 	for i > 0 {
 		st := p.flow[p.indexOf(keys[i])]
@@ -219,7 +235,7 @@ func (s *seeder) fill(is *seedIssue, keys map[string]*seedIssue) {
 	// Type, title, description.
 	if is.typ == "" {
 		switch r := rng.IntN(100); {
-		case r < 5:
+		case r < 5 && p.key != "SUP": // a customer's request is never an epic
 			is.typ = "epic"
 		case r < 40:
 			is.typ = "story"
@@ -327,6 +343,27 @@ func (s *seeder) fill(is *seedIssue, keys map[string]*seedIssue) {
 		if !done {
 			is.closed, is.resolution = time.Time{}, ""
 		}
+		// workTime can move a later step before an earlier one (an evening to the next morning, a
+		// weekend to Monday): the moves keep the order of the path.
+		times := make([]time.Time, len(is.steps))
+		for k := range is.steps {
+			times[k] = is.steps[k].at
+		}
+		sort.Slice(times, func(a, b int) bool { return times[a].Before(times[b]) })
+		is.started = time.Time{}
+		for k := range is.steps {
+			is.steps[k].at = times[k]
+			switch is.p.category(is.steps[k].new) {
+			case "doing":
+				if is.started.IsZero() {
+					is.started = times[k]
+				}
+			case "done":
+				if done {
+					is.closed = times[k]
+				}
+			}
+		}
 		if rng.IntN(100) < 20 && !is.fixture {
 			t := workTime(is.created.Add(time.Duration(1+rng.IntN(48)) * time.Hour))
 			if t.After(s.now) {
@@ -339,6 +376,9 @@ func (s *seeder) fill(is *seedIssue, keys map[string]*seedIssue) {
 			}
 		}
 		sort.SliceStable(is.steps, func(a, b int) bool { return is.steps[a].at.Before(is.steps[b].at) })
+		if is.reviewSlot > 0 {
+			s.reviewLife(is)
+		}
 		is.triaged = true
 	}
 	if is.reporter != 0 && s.isGuest(is.reporter) && !is.untriaged {
@@ -391,9 +431,6 @@ func (s *seeder) fill(is *seedIssue, keys map[string]*seedIssue) {
 	if is.typ == "epic" && is.start == "" && is.dueDays != nil {
 		is.start = ymd(is.created)
 	}
-	if p.sprinted() && is.typ != "epic" && !is.untriaged && !is.bare {
-		s.sprintOf(is, done)
-	}
 	if !is.fixture && !is.bare && !is.untriaged {
 		for _, k := range rng.Perm(len(p.labels))[:[]int{0, 1, 1, 2, 2, 3, 4}[rng.IntN(7)]] {
 			is.labels = append(is.labels, p.labels[k])
@@ -420,45 +457,6 @@ func (s *seeder) fill(is *seedIssue, keys map[string]*seedIssue) {
 		}
 	}
 	s.comments(is)
-}
-
-// sprintOf places an issue in a sprint by the day its work happened: done issues in the sprint
-// of their closing day (closed or active), open ones in the active sprint or, for a quarter of
-// the backlog, in a planned one.
-func (s *seeder) sprintOf(is *seedIssue, done bool) {
-	p := is.p
-	if is.activeSprint {
-		if sp := p.active(); sp != nil {
-			is.sprint = sp.id
-		}
-		return
-	}
-	if is.fixture {
-		return
-	}
-	work := is.created.AddDate(0, 0, s.rng.IntN(10))
-	if done {
-		work = is.closed
-	}
-	for _, sp := range p.sprints {
-		if sp.state == "planned" || work.Before(sp.from) || !work.Before(sp.until) {
-			continue
-		}
-		if done || sp.state == "active" {
-			is.sprint = sp.id
-		}
-	}
-	if !done && is.sprint == 0 && s.rng.IntN(100) < 25 {
-		var planned []*seedSprint
-		for _, sp := range p.sprints {
-			if sp.state == "planned" {
-				planned = append(planned, sp)
-			}
-		}
-		if len(planned) > 0 {
-			is.sprint = planned[s.rng.IntN(len(planned))].id
-		}
-	}
 }
 
 func (s *seeder) comments(is *seedIssue) {
@@ -596,11 +594,9 @@ func (s *seeder) insertIssues(keys map[string]*seedIssue) {
 	defer ins.Close()
 	insLabel, _ := s.tx.Prepare(`INSERT OR IGNORE INTO issue_labels VALUES(?,?)`)
 	insWatch, _ := s.tx.Prepare(`INSERT OR IGNORE INTO watchers VALUES(?,?)`)
-	insAct, _ := s.tx.Prepare(`INSERT INTO activity(issue,actor,kind,field,old_value,new_value,at,version_after) VALUES(?,?,?,?,?,?,?,?)`)
 	insCom, _ := s.tx.Prepare(`INSERT INTO comments(issue,author,body,created_at) VALUES(?,?,?,?)`)
 	defer insLabel.Close()
 	defer insWatch.Close()
-	defer insAct.Close()
 	defer insCom.Close()
 	nullable := func(v int64) any {
 		if v == 0 {
@@ -626,8 +622,12 @@ func (s *seeder) insertIssues(keys map[string]*seedIssue) {
 				triaged = stamp(is.created.Add(4 * time.Hour))
 			}
 		}
-		if _, s.err = ins.Exec(is.id, is.p.id, is.number, is.typ, is.title, is.desc, is.status, is.priority, is.estimate, b2i(is.hasEst), nullable(is.assignee), is.reporter, nullable(is.sprint), parent, is.start, is.due,
-			is.id*1024, is.resolution, triaged, text(is.started), text(is.closed), is.version, stamp(is.created), stamp(is.updated)); s.err != nil {
+		var sprint int64
+		if is.curSp != nil {
+			sprint = is.curSp.id
+		}
+		if _, s.err = ins.Exec(is.id, is.p.id, is.number, is.typ, is.title, is.desc, is.cur, is.priority, is.estimate, b2i(is.hasEst), nullable(is.assignee), is.reporter, nullable(sprint), parent, is.start, is.due,
+			is.id*1024, is.resolution, triaged, text(is.started), text(is.closed), is.ver, stamp(is.created), stamp(is.updated)); s.err != nil {
 			return
 		}
 		for _, l := range is.labels {
@@ -636,21 +636,8 @@ func (s *seeder) insertIssues(keys map[string]*seedIssue) {
 		for _, w := range is.watchers {
 			insWatch.Exec(is.id, w)
 		}
-		if _, s.err = insAct.Exec(is.id, is.reporter, "created", "", "", is.title, stamp(is.created), 1); s.err != nil {
-			return
-		}
-		v := 1
-		for _, st := range is.steps {
-			v++
-			if _, s.err = insAct.Exec(is.id, st.actor, "changed", st.field, st.old, st.new, stamp(st.at), v); s.err != nil {
-				return
-			}
-		}
 		for _, c := range is.comments {
 			if _, s.err = insCom.Exec(is.id, c.author, c.body, stamp(c.at)); s.err != nil {
-				return
-			}
-			if _, s.err = insAct.Exec(is.id, c.author, "commented", "", "", "", stamp(c.at), 0); s.err != nil {
 				return
 			}
 		}

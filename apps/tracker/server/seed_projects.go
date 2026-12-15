@@ -14,15 +14,25 @@ type wfStatus struct {
 type wfTransition struct{ from, to, name string }
 
 type seedSprint struct {
-	id          int64
-	n           int
-	state       string
-	start, end  time.Time
-	from, until time.Time // the instants of the first and the one after the last moment
+	id               int64
+	n                int
+	name             string
+	project          *seedProject
+	state            string
+	start, end       time.Time
+	from, until      time.Time // the instants of the first and the one after the last moment
+	startAt, closeAt time.Time // the start on the first morning, the close on the last afternoon
+	// The replay's state and output.
+	live                                   string
+	rows                                   []*sprintRow
+	rowOf                                  map[*seedIssue]*sprintRow
+	committedPts, committedN, completedPts int
 }
 
 type seedProject struct {
 	id       int64
+	lead     int64
+	live     []*seedIssue // the issues the replay has created so far
 	key      string
 	template string
 	flow     []wfStatus // the order of the workflow; a cancelled status comes last
@@ -166,6 +176,7 @@ func (s *seeder) projectSet() {
 		for i, t := range transitions {
 			s.exec(`INSERT INTO workflow_transitions(project,from_status,to_status,name,position) VALUES(?,?,?,?,?)`, p.id, t.from, t.to, t.name, i)
 		}
+		p.lead = lead
 		s.members(p, lead)
 		for _, l := range labelSeeds {
 			p.labels = append(p.labels, s.exec(`INSERT INTO labels(project,name,color) VALUES(?,?,?)`, p.id, l.Name, l.Color))
@@ -275,17 +286,18 @@ func (s *seeder) sprintGrid(p *seedProject) {
 	}
 	for i, sp := range spans {
 		n := i + 1
-		sprint := &seedSprint{n: n, state: states[i], start: sp[0], end: sp[1], from: at(sp[0], 0, 0), until: at(sp[1].AddDate(0, 0, 1), 0, 0)}
+		sprint := &seedSprint{n: n, name: fmt.Sprintf("%s Sprint %d", p.key, n), project: p, state: states[i], start: sp[0], end: sp[1], from: at(sp[0], 0, 0), until: at(sp[1].AddDate(0, 0, 1), 0, 0),
+			startAt: at(sp[0], 8, 30), closeAt: at(sp[1], 17, 30).Add(30 * time.Second)} // no other seeded moment has seconds
 		var startedAt, closedAt string
 		if sprint.state != "planned" {
-			startedAt = stamp(at(sprint.start, 8, 30))
+			startedAt = stamp(sprint.startAt)
 		}
 		if sprint.state == "closed" {
-			closedAt = stamp(at(sprint.end, 16, 30))
+			closedAt = stamp(sprint.closeAt)
 		}
 		capacity := 80 + s.rng.IntN(60)
 		sprint.id = s.exec(`INSERT INTO sprints(project,name,goal,state,start_date,end_date,capacity,created_at,started_at,closed_at) VALUES(?,?,?,?,?,?,?,?,?,?)`,
-			p.id, fmt.Sprintf("%s Sprint %d", p.key, n), sprintGoal(p.key, noun(n), n), sprint.state, ymd(sprint.start), ymd(sprint.end), capacity, stamp(at(sprint.start.AddDate(0, 0, -14), 9, 0)), startedAt, closedAt)
+			p.id, sprint.name, sprintGoal(p.key, noun(n), n), sprint.state, ymd(sprint.start), ymd(sprint.end), capacity, stamp(at(sprint.start.AddDate(0, 0, -14), 9, 0)), startedAt, closedAt)
 		p.sprints = append(p.sprints, sprint)
 		if sprint.state != "closed" { // per-person capacity for what is running and what is coming
 			total := 0

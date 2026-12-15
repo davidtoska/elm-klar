@@ -61,6 +61,11 @@ test('C3 route sweep: every route that exists draws data and passes checkPage', 
   const projectId = projects.body.items[0].id;
   const sprints = await api(server.url, cookie, 'GET', '/api/sprints?state=planned&pageSize=5');
   const sprintId = sprints.body.items[0].id;
+  // The planned sprint's page lists the project's open backlog issues as candidates (S9).
+  const candidates = await api(server.url, cookie, 'GET',
+    `/api/issues?project=${sprints.body.items[0].projectId}&sprint=none&category=open&pageSize=200&sort=priority&dir=desc`);
+  assert.equal(candidates.status, 200);
+  assert.ok(candidates.body.total > 0, 'the planned sprint has candidate issues in the seed');
 
   await signIn(page, server.url, people.ada);
   await see(page, people.ada.name);
@@ -86,6 +91,14 @@ test('C3 route sweep: every route that exists draws data and passes checkPage', 
       if (text.includes(bad)) failures.push(`${route}: the page says "${bad}"`);
     }
     for (const problem of await checkPage(page)) failures.push(`${route}: ${problem}`);
+    if (route === `/sprints/${sprintId}`) {
+      const listed = await page.evaluate(`(() => {
+        const t = document.querySelector('[aria-label="Open backlog issues of the project"]');
+        return t ? [...t.querySelectorAll('a[href^="/issues/"]')].map(a => a.textContent.trim()) : null;
+      })()`);
+      assert.ok(Array.isArray(listed), 'the planned sprint page has the candidate table');
+      assert.ok(listed.includes(candidates.body.items[0].key), `the candidate table lists ${candidates.body.items[0].key}`);
+    }
   }
   assert.deepEqual(failures, []);
   assert.deepEqual(problems(page, expectedRefusals), []);
