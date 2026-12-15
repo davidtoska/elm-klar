@@ -44,8 +44,8 @@ func main() {
 	public_ := flag.String("public", "", "Directory of the compiled client; empty means the embedded files")
 	demo := flag.Bool("demo", false, "Seed an empty database with the demo company and list the demo users")
 	seedName := flag.String("seed-size", "full", "Seed size: small or full")
-	simulate := flag.Bool("simulate", false, "Run the simulated platform (slice S7)")
-	flag.Duration("simulate-interval", 8*time.Second, "Time between simulation steps")
+	simulate := flag.Bool("simulate", false, "Run the simulated platform")
+	interval := flag.Duration("simulate-interval", 8*time.Second, "Time between simulation steps; under 1s the clock is virtual and runs 60 s a step")
 	clock := flag.String("clock", "", "Freeze the server clock at this RFC 3339 moment (needs --demo)")
 	flag.Parse()
 
@@ -61,6 +61,16 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	var opts []serverOption
+	switch {
+	case *clock != "":
+		opts = append(opts, withClock(newSimClock(now(), "frozen")))
+	case *simulate && *interval < time.Second:
+		opts = append(opts, withClock(newSimClock(time.Now(), "virtual")))
+	}
+	if *simulate {
+		opts = append(opts, withTicker(*interval))
+	}
 	var files fs.FS = public.Files
 	if *public_ != "" {
 		files = os.DirFS(*public_)
@@ -75,15 +85,26 @@ func main() {
 		if err = seedDemo(store, now(), size); err != nil {
 			log.Fatal(err)
 		}
+		if err = catchUp(store, now()); err != nil {
+			log.Fatal(err)
+		}
 	}
 	listener, err := net.Listen("tcp", net.JoinHostPort(*host, strconv.Itoa(*port)))
 	if err != nil {
 		log.Fatal(err)
 	}
-	server := &http.Server{Handler: newServer(store, files, *demo, now), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}
+	pulse := newServer(store, files, *demo, now, opts...)
+	server := &http.Server{Handler: pulse, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}
 	fmt.Printf("Pulse ready at http://%s\n", listener.Addr())
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	tickerDone := make(chan struct{})
+	go func() {
+		defer close(tickerDone)
+		if *simulate {
+			pulse.runTicker(ctx, *interval)
+		}
+	}()
 	drained := make(chan struct{})
 	go func() {
 		defer close(drained)
@@ -96,4 +117,5 @@ func main() {
 		log.Fatal(err)
 	}
 	<-drained
+	<-tickerDone
 }

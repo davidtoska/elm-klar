@@ -144,3 +144,5 @@ Run B4's `cede4bf` (client, not in the 26): `src/Api.elm`, `Route.elm`, `Session
 `Page/{Overview,Metrics,Logs,Incidents,Incident}.elm` are removed because they speak `/api/v1`.
 S4 (shell, routes), S8 (metrics), S10 (logs) and S18-S19 (incidents) write them again and may read
 them with `git show cede4bf:apps/pulse/src/<file>`.
+
+Decisions of S7 (15 Dec): the step order is episodes first, then points, so the model that writes the points knows the new faults. "Bad deploy" starts its waiting fault at the second minute boundary after the deploy (60-120 s, not exactly 60 s) so the first one-minute step still shows the old error rate. Retention runs when a step crosses an hour boundary and at catch-up. Tiles: `errorRate` and `latency` (p95 of tier-1 services) compare the last 60 minutes with the 60 before and carry 12 five-minute trend values; `incidents` and `alerts` answer 0 until S17 and S11.
