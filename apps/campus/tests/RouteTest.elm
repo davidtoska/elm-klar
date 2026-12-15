@@ -18,7 +18,7 @@ parse path =
 
 everyRoute : List Route
 everyRoute =
-    [ Start, Students, StudentNew, StudentDetail 12, StudentEdit 12, Portal, Settings, NotFound ]
+    [ Start, Students, StudentNew, StudentDetail 12, StudentEdit 12, Guardians, GuardianDetail 4, Portal, Settings, NotFound ]
 
 
 suite : Test
@@ -38,6 +38,9 @@ suite =
             \_ ->
                 Expect.equal [ Just "student.write", Just "student.write", Just "student.read" ]
                     (List.map Route.permission [ StudentNew, StudentEdit 1, StudentDetail 1 ])
+        , test "a guardian's page needs guardian.read and belongs to the Guardians entry" <|
+            \_ ->
+                Expect.equal ( Just "guardian.read", Guardians ) ( Route.permission (GuardianDetail 4), Route.section (GuardianDetail 4) )
         , test "the form routes belong to the Students entry" <|
             \_ -> Expect.equal [ Students, Students ] (List.map Route.section [ StudentNew, StudentEdit 3 ])
         ]

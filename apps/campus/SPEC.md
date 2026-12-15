@@ -43,7 +43,7 @@ Nygård (registrar), Ingrid Solberg and Jonas Berg (teachers), Kari Haugen and O
 | 27 | Guardian portal home (`/portal`): a card per child | partial (S2 landing; S20 builds the rest) |
 | + | Settings (`/settings`), Not found, No access | built |
 | 5 | Student form (`/students/new`, `/students/:id/edit`): identity, school, contact, notes, guardian rows (pick by server search or add inline); client rules (age 11-21 on the enrolment day, exactly one primary and one billing guardian, number `S-nnnnn`); server field errors on fields and rows; 409 with `ConflictResolver`; `LeaveGuard`; Ctrl+S; `n` on the list (S3, 14 Dec) | built; the 409 merge covers the student's fields and the guardian rows (one compared field "Guardians"); the side menu asks like every link |
-| 6 | Guardians (`/guardians`, `/guardians/:id`): list with children count, detail, drawer edit | planned (S4 left; the server routes are built) |
+| 6 | Guardians (`/guardians`, `/guardians/:id`): list with children count, detail, drawer edit | built (S4, 15 Dec): list with name, email and children count (search, sort by name or children, query in the address); detail with the children and History (audit with diffs); edit in a `Drawer` with a 409 `ConflictResolver`; a teacher reaches only the guardians of full-view students |
 | 7-26, 28-30 | Staff, Catalogue, Rooms, Sections, Roster editor, Timetable, Clash report, Registers, Register, Absence notices, Absence log, Attendance report, Gradebooks, Categories, Gradebook, Approvals, Close term, Report cards, Printed report card, Grades report, Users and roles, Audit log, School settings | planned |
 | 31-39 | Extensions: messages, follow-up, cover, admissions board and ranking, invoices, billing run, term calendar, import applicants | planned |
 

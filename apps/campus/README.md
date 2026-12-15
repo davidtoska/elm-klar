@@ -27,7 +27,7 @@ Slice S3 (student form) is built: `/students/new` and `/students/:id/edit` (`src
 
 ## Patterns
 
-A form (copy these): the declaration `src/Page/StudentSpec.elm` (fields, labels in both languages, client rules, `fill`, `fromStudent`, `encode`), the page `src/Page/StudentForm.elm` (one `Form.State`, one request per save with its own key from `Api.takeKey`, the 409 flow, `isDirty` for the guard), the elm-test file `tests/FormTest.elm` (`Check.roundTrip`, `failingWhenHidden`, the rules) and the browser cases C5, C6, C7, C13 in `scripts/browser-office.test.mjs`. Routes in `tests/RouteTest.elm`, the decoder and error mapping in `tests/ApiTest.elm`. A list (copy these): `src/Page/Students.elm` with the filters in `src/Page/StudentFilters.elm` (address, saved views as a `Rule`, `tests/FiltersTest.elm`), `Api.listUrlWith` and `Api.exportUrl`, bulk actions with `Table.selectable` and `ConfirmDialog` (its overlay is given to the shell by `Page.Students.overlays`), and the browser cases C4, C12, C15 (CSV), bulk and saved views in `scripts/browser.test.mjs`. The detail page with tabs: `src/Page/Student.elm` (Overview, History). The drawer edit comes with the Guardians screens.
+A form (copy these): the declaration `src/Page/StudentSpec.elm` (fields, labels in both languages, client rules, `fill`, `fromStudent`, `encode`), the page `src/Page/StudentForm.elm` (one `Form.State`, one request per save with its own key from `Api.takeKey`, the 409 flow, `isDirty` for the guard), the elm-test file `tests/FormTest.elm` (`Check.roundTrip`, `failingWhenHidden`, the rules) and the browser cases C5, C6, C7, C13 in `scripts/browser-office.test.mjs`. Routes in `tests/RouteTest.elm`, the decoder and error mapping in `tests/ApiTest.elm`. A list (copy these): `src/Page/Students.elm` with the filters in `src/Page/StudentFilters.elm` (address, saved views as a `Rule`, `tests/FiltersTest.elm`), `Api.listUrlWith` and `Api.exportUrl`, bulk actions with `Table.selectable` and `ConfirmDialog` (its overlay is given to the shell by `Page.Students.overlays`), and the browser cases C4, C12, C15 (CSV), bulk and saved views in `scripts/browser.test.mjs`. The detail page with tabs: `src/Page/Student.elm` (Overview, History). A drawer edit (copy these): the declaration `src/Page/GuardianSpec.elm`, the page `src/Page/Guardian.elm` (the page opens the `Drawer` with `Drawer.open` from the Edit button, refills one `Form.State` from the loaded record each time, saves with one keyed PUT carrying the version, closes the drawer and announces on success; a 409 reloads the record and shows the `ConflictResolver` inside the open drawer with the draft kept; the drawer is given to the shell by `Page.Guardian.overlays`, and `Ui.trailEntry` draws the History tab), the list `src/Page/Guardians.elm` and the browser case "guardian edit" in `scripts/browser-office.test.mjs`.
 
 ## Test
 
@@ -35,7 +35,7 @@ A form (copy these): the declaration `src/Page/StudentSpec.elm` (fields, labels 
     npm run build:server # go vet ./server and go build
     npm test             # go test ./server (the full seed included)
     npm run test:elm     # elm-test --offline: RouteTest, ApiTest, FormTest
-    npm run test:browser # scripts/browser.test.mjs (C1, C2, C3, C8-C11) and scripts/browser-office.test.mjs (C5, C6, C7, C13)
+    npm run test:browser # scripts/browser.test.mjs (C1, C2, C3, C8-C11) and scripts/browser-office.test.mjs (C5, C6, C7, C13, guardian edit)
     go test ./server -short -timeout 600s
 
 The tests run on the small seed with the clock fixed at Monday 14 December 2026 10:20
@@ -79,9 +79,9 @@ in `SPEC.md` and `server/routes.go`.
 
 | Measure | Now |
 |---|---|
-| Screens | 6 built or partial (start, students, student, portal home, settings, not found / no access) of 24 |
+| Screens | 8 built or partial (start, students, student, student form, guardians, guardian, portal home, settings; not found / no access) of 24 |
 | Go test functions | 54 (53 in `-short`; `TestFullSeed` runs without it) |
-| Browser cases | 13 (C1 twice, C2, C3, list reload, C8, C9, C10, C11; C5, C6, C7, C13) |
-| elm-test cases | 25 |
-| Lines | Go 4 800, Elm about 3 900 (largest `Main.elm`, under 600) |
+| Browser cases | 14 (C1 twice, C2, C3, list reload, C8, C9, C10, C11; C5, C6, C7, C13, guardian edit) |
+| elm-test cases | 33 |
+| Lines | Go 4 800, Elm about 7931 (largest `Main.elm`, under 600) |
 | Full seed (S1 tables) | 1 285 students, 70 staff, 84 courses, 58 rooms, 240 sections this term; ready in 0.6 s (B8, binary run with `--seed-size full`) |

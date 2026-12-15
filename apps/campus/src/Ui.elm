@@ -6,6 +6,7 @@ module Ui exposing
     , settle
     , statusTone
     , todayLine
+    , trailEntry
     )
 
 {-| Small helpers the page modules share: formatting, the page header and the answer of a
@@ -13,16 +14,21 @@ load. Nothing here knows a screen.
 -}
 
 import Api
+import Api.People exposing (Trail)
 import Context
+import Copy.People as People
 import Html exposing (Html)
 import Json.Decode exposing (Decoder)
+import Klar.AuditLog as AuditLog
 import Klar.Date as Date
+import Klar.Diff as Diff
 import Klar.Format as Format
-import Klar.Locale as Locale
+import Klar.Locale as Locale exposing (Locale)
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Theme as Theme
+import Time
 
 
 {-| What a page asks of the application after an update.
@@ -93,6 +99,35 @@ settle old result =
               else
                 NoEffect
             )
+
+
+{-| One row of a record's audit trail for `AuditLog`, with the fields it changed as a `Diff`.
+-}
+trailEntry : Locale -> Trail -> AuditLog.Entry Int
+trailEntry locale trail =
+    let
+        base =
+            AuditLog.entry { id = trail.id, actor = trail.user, action = trail.summary, at = Time.millisToPosix trail.at }
+
+        nonEmpty text =
+            if String.isEmpty text then
+                Nothing
+
+            else
+                Just text
+    in
+    if List.isEmpty trail.changes then
+        base
+
+    else
+        AuditLog.withDiff
+            (Diff.fields
+                (List.map
+                    (\c -> { label = People.fieldName locale c.field, before = nonEmpty c.from, after = nonEmpty c.to })
+                    trail.changes
+                )
+            )
+            base
 
 
 statusTone : String -> Theme.Tone

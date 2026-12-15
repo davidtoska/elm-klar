@@ -14,6 +14,7 @@ module Api.People exposing
     , studentDecoder
     , studentRowDecoder
     , tileDecoder
+    , trailDecoder
     )
 
 {-| The types and decoders of students, guardians' children, groups and the teacher's sections.

@@ -98,6 +98,7 @@ test('C3 route sweep: every route that exists draws data and passes checkPage', 
     ['/', 'Students enrolled'],
     ['/students', student.number],
     [`/students/${student.id}`, student.lastName],
+    ['/guardians', 'Children'],
     ['/settings', 'Appearance'],
   ];
   const failures = [];

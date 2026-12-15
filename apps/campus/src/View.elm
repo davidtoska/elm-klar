@@ -18,6 +18,8 @@ import Klar.LeaveGuard as LeaveGuard
 import Klar.Overlay as Overlay
 import Klar.Settings as Settings
 import Page.Checking
+import Page.Guardian
+import Page.Guardians
 import Page.NoAccess
 import Page.NotFound
 import Page.Portal
@@ -82,6 +84,13 @@ viewShell model session =
                     else
                         []
                    )
+                ++ (case model.page of
+                        GuardianPage page ->
+                            List.map (Overlay.map GuardianMsg) (Page.Guardian.overlays (Context.fromSession model.settings model.seed session) page)
+
+                        _ ->
+                            []
+                   )
                 ++ List.map (Overlay.map ChromeMsg) (Chrome.overlays (Types.env model) model.chrome)
         }
         (viewPage model session)
@@ -125,6 +134,12 @@ viewOpen model context =
 
         ( _, StudentFormPage page ) ->
             Html.map StudentFormMsg (Page.StudentForm.view context page)
+
+        ( _, GuardiansPage page ) ->
+            Html.map GuardiansMsg (Page.Guardians.view context page)
+
+        ( _, GuardianPage page ) ->
+            Html.map GuardianMsg (Page.Guardian.view context page)
 
         ( _, PortalPage page ) ->
             Html.map PortalMsg (Page.Portal.view context page)

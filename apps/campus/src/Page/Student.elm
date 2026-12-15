@@ -6,7 +6,7 @@ no contact data, guardians, notes or medical note. More tabs arrive with later s
 -}
 
 import Api
-import Api.People exposing (GuardianRef, Student, Trail)
+import Api.People exposing (GuardianRef, Student)
 import Context exposing (Context)
 import Copy
 import Copy.People as People
@@ -17,7 +17,6 @@ import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.DescriptionList as DescriptionList
-import Klar.Diff as Diff
 import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
@@ -32,7 +31,6 @@ import Klar.Tabs as Tabs
 import Klar.Text as Text
 import Klar.Theme as Theme
 import Route
-import Time
 import Ui exposing (Effect(..))
 
 
@@ -206,37 +204,8 @@ historyPanel context model =
         [ AuditLog.id "student-history", AuditLog.settings context.settings ]
         { label = People.history locale
         , ids = Ids.int
-        , entries = Remote.map (\s -> List.map (entry locale) s.trail) model.student
+        , entries = Remote.map (\s -> List.map (Ui.trailEntry locale) s.trail) model.student
         }
-
-
-entry : Locale -> Trail -> AuditLog.Entry Int
-entry locale trail =
-    let
-        base =
-            AuditLog.entry { id = trail.id, actor = trail.user, action = trail.summary, at = Time.millisToPosix trail.at }
-    in
-    if List.isEmpty trail.changes then
-        base
-
-    else
-        AuditLog.withDiff
-            (Diff.fields
-                (List.map
-                    (\c -> { label = People.fieldName locale c.field, before = nonEmpty c.from, after = nonEmpty c.to })
-                    trail.changes
-                )
-            )
-            base
-
-
-nonEmpty : String -> Maybe String
-nonEmpty text =
-    if String.isEmpty text then
-        Nothing
-
-    else
-        Just text
 
 
 {-| The "Medical note" marker on the name: only when the server sent a note (a teacher of the

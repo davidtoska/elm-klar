@@ -18,6 +18,8 @@ type Route
     | StudentNew
     | StudentDetail Int
     | StudentEdit Int
+    | Guardians
+    | GuardianDetail Int
     | Portal
     | Settings
     | NotFound
@@ -27,7 +29,7 @@ type Route
 -}
 all : List Route
 all =
-    [ Start, Students, Portal, Settings ]
+    [ Start, Students, Guardians, Portal, Settings ]
 
 
 {-| The first page of a person: the portal for a guardian, the start page for staff.
@@ -61,6 +63,12 @@ permission route =
         StudentEdit _ ->
             Just "student.write"
 
+        Guardians ->
+            Just "guardian.read"
+
+        GuardianDetail _ ->
+            Just "guardian.read"
+
         Portal ->
             Just "portal.read"
 
@@ -90,6 +98,9 @@ section route =
         StudentEdit _ ->
             Students
 
+        GuardianDetail _ ->
+            Guardians
+
         other ->
             other
 
@@ -113,6 +124,12 @@ toString route =
 
         StudentEdit id ->
             "students/" ++ String.fromInt id ++ "/edit"
+
+        Guardians ->
+            "guardians"
+
+        GuardianDetail id ->
+            "guardians/" ++ String.fromInt id
 
         Portal ->
             "portal"
@@ -151,6 +168,8 @@ parser =
         , Parser.map StudentNew (Parser.s "students" </> Parser.s "new")
         , Parser.map StudentDetail (Parser.s "students" </> Parser.int)
         , Parser.map StudentEdit (Parser.s "students" </> Parser.int </> Parser.s "edit")
+        , Parser.map Guardians (Parser.s "guardians")
+        , Parser.map GuardianDetail (Parser.s "guardians" </> Parser.int)
         , Parser.map Portal (Parser.s "portal")
         , Parser.map Settings (Parser.s "settings")
         ]
@@ -180,6 +199,12 @@ title locale route =
 
         StudentEdit _ ->
             Locale.pick locale { nb = "Rediger elev", en = "Edit student" }
+
+        Guardians ->
+            Copy.guardians locale
+
+        GuardianDetail _ ->
+            Copy.guardian locale
 
         Portal ->
             Copy.portalHome locale
