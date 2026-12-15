@@ -218,6 +218,11 @@ gallery first used. If you built against a source checkout, change these before 
   from overlays, live regions, contrast checks of every theme color pair, and axe and
   dark-mode browser checks of every gallery page.
 - Text fields no longer point `aria-describedby` at a blank hint or error.
+- SideNav's collapsed rail shows each link's label as a tooltip on hover and keyboard
+  focus; a group's flyout opens only when the group is expanded (Enter, Space, Arrow
+  Right) and Escape closes it and returns focus to the group button.
+- The invisible submit button of `FormLayout.onSubmit` is named ("Submit" / "Send inn").
+- A Stepper link step that opens a new tab says so to screen readers.
 - Not verified: Firefox, Safari, screen readers, touch and Windows high contrast.
 
 ### Performance
