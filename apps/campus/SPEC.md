@@ -44,14 +44,15 @@ Nygård (registrar), Ingrid Solberg and Jonas Berg (teachers), Kari Haugen and O
 | + | Settings (`/settings`), Not found, No access | built |
 | 5 | Student form (`/students/new`, `/students/:id/edit`): identity, school, contact, notes, guardian rows (pick by server search or add inline); client rules (age 11-21 on the enrolment day, exactly one primary and one billing guardian, number `S-nnnnn`); server field errors on fields and rows; 409 with `ConflictResolver`; `LeaveGuard`; Ctrl+S; `n` on the list (S3, 14 Dec) | built; the 409 merge covers the student's fields and the guardian rows (one compared field "Guardians"); the side menu asks like every link |
 | 6 | Guardians (`/guardians`, `/guardians/:id`): list with children count, detail, drawer edit | built (S4, 15 Dec): list with name, email and children count (search, sort by name or children, query in the address); detail with the children and History (audit with diffs); edit in a `Drawer` with a 409 `ConflictResolver`; a teacher reaches only the guardians of full-view students |
-| 7 | Staff (`/staff`, `/staff/:id`): list (search, sort by name, number, department, kind), detail with the sections of this term and the homeroom groups, edit in a `Drawer` | built (S5, 15 Dec); partial: no create form for staff, no 409 merge (a 409 shows the form's failure message), no timetable tab (S9) |
-| 8 | Course catalogue (`/courses`, `/courses/new`, `/courses/:id`, `/courses/:id/edit`): list (search, sort), detail (prerequisites, sections of the term), form with prerequisite rows (course by server search, minimum mark 1-6, concurrent); a 422 such as the cycle check lands on the row | built (S5, 15 Dec); partial: no 409 merge, no leave guard on the course form |
-| 9 | Rooms (`/rooms`): client table grouped by building, drawer to add and edit | built (S5, 15 Dec); partial: no 409 merge |
-| + | Search (`/search?q=`): grouped hits by permission (a teacher gets no guardians); the palette has the same results as a server section | built (S5, 15 Dec); sections are left out of the hits until S6 builds their page |
-| 10-26, 28-30 | Sections, Roster editor, Timetable, Clash report, Registers, Register, Absence notices, Absence log, Attendance report, Gradebooks, Categories, Gradebook, Approvals, Close term, Report cards, Printed report card, Grades report, Users and roles, Audit log, School settings | planned |
+| 7 | Staff (`/staff`, `/staff/:id`): list (search, sort by name, number, department, kind), detail with the sections of this term and the homeroom groups, edit in a `Drawer` | built (S5, 15 Dec): new member in a `Drawer` from the list (staff.write), edit drawer with a 409 `ConflictResolver`; partial: no timetable tab (S9) |
+| 8 | Course catalogue (`/courses`, `/courses/new`, `/courses/:id`, `/courses/:id/edit`): list (search, sort), detail (prerequisites, sections of the term), form with prerequisite rows (course by server search, minimum mark 1-6, concurrent); a 422 such as the cycle check lands on the row | built (S5, 15 Dec): 409 `ConflictResolver` on the course form (the prerequisites are one compared field), `LeaveGuard` on a dirty draft, Ctrl+S |
+| 9 | Rooms (`/rooms`): client table grouped by building, drawer to add and edit | built (S5, 15 Dec): the drawer keeps the draft on a 409 and offers the `ConflictResolver` (no single-room GET: the list is reloaded and the room found in it) |
+| + | Search (`/search?q=`): grouped hits by permission (a teacher gets no guardians); the palette has the same results as a server section | built (S5, 15 Dec); section hits open the section page (S6) |
+| 10 | Sections (`/sections?term=&full=`, `/sections/:id`): list with the term `Select`, a "full" filter, a fill bar per section (`Progress`), sort by name, course, block, fill, waiting; detail with the fill bar, the status `StateMachine` (planned, open, closed, cancelled; buttons for section.write), the tabs Roster (medical marker by permission) and Waiting list (read-only) and History (enrolment events as a `Timeline`), and the capacity `Drawer` (a raise promotes; under the enrolled count is a 422 on the field) | built (S6, 15 Dec); partial: no roster editor, drop or waiting-list reordering on screen (S7; the server routes exist) |
+| 11-26, 28-30 | Roster editor, Timetable, Clash report, Registers, Register, Absence notices, Absence log, Attendance report, Gradebooks, Categories, Gradebook, Approvals, Close term, Report cards, Printed report card, Grades report, Users and roles, Audit log, School settings | planned |
 | 31-39 | Extensions: messages, follow-up, cover, admissions board and ranking, invoices, billing run, term calendar, import applicants | planned |
 
-## Data model (migrations 1 and 2)
+## Data model (migrations 1 to 3)
 
 - People and access: `users`, `sessions`, `preferences`, `idempotency`, `audit_log`,
   `counters`, `departments`, `staff`, `rooms`, `groups`, `students`, `guardians`,
@@ -59,6 +60,17 @@ Nygård (registrar), Ingrid Solberg and Jonas Berg (teachers), Kari Haugen and O
 - Academic structure: `academic_years`, `terms` (planned, open, grading, closed),
   `periods` (the bell schedule, 7 periods), `courses`, `course_prerequisites`, `sections`
   (block A-G, group on core sections, capacity, counters), `section_teachers`.
+- Enrolment (migration 3, S6): `enrollments` (enrolled, waitlisted, dropped, completed;
+  waiting position 1..n without gaps; override reason; final mark and percent for closed
+  terms; UNIQUE section and student, a dropped row is used again) and `enrollment_events`
+  (enrolled, waitlisted, promoted, skipped, dropped, moved, override, withdrawn).
+  `sections.enrolled_count` and `waitlist_count` are recounted in the same transaction.
+  The rules are one function, `checkEnrolment` in `server/enrolment.go`: inactive, closed,
+  level, duplicate, clash, prerequisite (level and prerequisite overridable with
+  `enrolment.override` and a reason), and a full section answers "wait at n". Until the
+  meetings of S8 exist, two sections clash when they share a block in the same term (the
+  block grid of the plan is the same in every term). Promotion re-checks the clash and
+  skips (event `skipped`, the place in the list is kept).
 
 Editable tables carry `version` (409 `conflict` with `current`). Moments are RFC 3339 UTC in
 the database and Unix milliseconds in JSON; dates are `YYYY-MM-DD`; the school zone is
@@ -89,11 +101,16 @@ one transaction with an audit row and replay the stored answer for the same key.
 | GET, PUT | `/api/saved-views/{list}` (`{views}`, null before the first save; at most 50 views, 64 KiB) | signed in |
 | GET | `/api/staff` (filters kind, department, active), `/api/staff/{id}` | staff.read |
 | GET | `/api/courses` (filters department, yearLevel, kind, active), `/api/courses/{id}`, `/api/rooms` | course.read |
-| POST, PUT | `/api/staff`, `/api/staff/{id}` (S5, server only so far: unique number, `maxWeeklyLessons` 1-35, version check, 409 with `current`) | staff.write |
+| POST, PUT | `/api/staff`, `/api/staff/{id}` (S5: unique number, `maxWeeklyLessons` 1-35, version check, 409 with `current`) | staff.write |
 | POST, PUT | `/api/courses`, `/api/courses/{id}` (S5, server only so far: unique code, `prerequisites` rows `{courseId, minMark, allowConcurrent}` replaced as a set, a cycle or a self-reference is a 422 on `prerequisites.<row>.courseId`) | course.write |
 | POST, PUT | `/api/rooms`, `/api/rooms/{id}` (S5, server only so far: unique code, capacity 1-1000, type one of the six) | course.write |
 | GET | `/api/search?q=` (S5, server only so far: two letters at least; up to 8 hits per kind in groups `{kind, items: [{id, label, detail, path}]}`: students (name, number, year, group, no contact data), guardians only for who holds guardian.write, staff, courses, sections; a guardian gets 403) | student.read |
 | GET | `/api/sections` (term defaults to the current term; filters department, yearLevel, teacher, full, gradeStatus; sort name, course, block, fill, waitlist, gradeStatus), `/api/sections/{id}` | section.read |
+| PUT | `/api/sections/{id}` (S6: `{version, capacity, status}`; capacity not under the enrolled count; a raise promotes and the answer lists `promoted`; 409 `termClosed` in a closed term) | section.write |
+| GET | `/api/sections/{id}/roster` (enrolled, waiting in order, `events`, `acceptsChanges`), `/api/sections/{id}/eligible` (active students of the course's year with a verdict each), `/api/students/{id}/enrolments` | section.read |
+| POST | `/api/sections/{id}/roster/check` (query: `{add, remove}` -> a verdict per added student: enrol, wait at n, blocked with reasons) | enrolment.write |
+| PUT | `/api/sections/{id}/roster` (`{version, add, remove, overrides}`; a blocked student is a 422 on `add.<studentId>`), `/api/sections/{id}/waitlist` (`{version, order}`: every waiting enrolment once) | enrolment.write |
+| POST | `/api/enrolments/{id}/drop` (`{version}`; promotes; drops also while grading; 409 `termClosed`) | enrolment.write |
 | GET | `/api/terms`, `/api/groups`, `/api/departments`, `/api/periods` | section.read |
 
 ## Decisions

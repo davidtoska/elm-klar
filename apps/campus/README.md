@@ -7,7 +7,9 @@ report cards and a guardian portal. See `SPEC.md` for what is built and
 
 ## Status
 
-Slice S5 client (15 Dec): the catalogue is on screen. Courses (list, detail, form with prerequisite rows and the server's cycle message on its row), staff (list, detail, edit drawer), rooms (grouped table, add and edit drawer) and the Search page, plus the palette's server section over `/api/search` (type two characters in Ctrl+K). New shortcuts `g c`, `g r`, `g t`, `g q`. Left: the 409 merge on the three new forms, a create form for staff, a leave guard on the course form.
+Slice S5 client (15 Dec): the catalogue is on screen. Courses (list, detail, form with prerequisite rows and the server's cycle message on its row), staff (list, detail, edit drawer), rooms (grouped table, add and edit drawer) and the Search page, plus the palette's server section over `/api/search` (type two characters in Ctrl+K). New shortcuts `g c`, `g r`, `g t`, `g q`. B15 closes S5: a 409 `ConflictResolver` on the course form, the staff drawer and the room drawer (draft kept, "Use all theirs", merged save), a "New staff member" drawer on the staff list, and a `LeaveGuard` plus Ctrl+S on the course form. Nothing is left of S5.
+
+Slice S6 (15 Dec, B16): sections and the enrolment engine. Migration 3 (`enrollments`, `enrollment_events`); `server/enrolment.go` holds the rules of plan 5.4 in one function (`checkEnrolment`: inactive, closed, level, duplicate, clash, prerequisite, full means "wait at n") and promotion (clash re-checked, a clashing student is skipped and keeps the place); `server/roster.go` has the S6 routes (section capacity and status, roster, eligible, check, apply with overrides, waiting-list order, drop, a student's enrolments); `server/seed_enrolment.go` fills the core sections with their groups, electives in free blocks, final marks in closed terms, waiting lists in Term 2, fixture F3 (Chemistry 11-1 full, three waiting, Jonas Lie first with the block free, the next two clash) and F4 (Drama 9-1 with exactly one free place; Nora Vik and Elias Moe have its block free). On screen: the Sections list (`g e`, term `Select`, a full filter, fill bars, all in the address) and the section page (fill, status `StateMachine`, Roster, Waiting list, History, capacity drawer). Left of S6: fixtures F2 (exactly 2 of Mathematics 10-2 in Spanish 10-1) and F5 (Selma Aas and a "Mathematics R 11" course, which needs a catalogue change the full-seed count of 84 courses does not allow yet); clashes are by block until the meetings of S8.
 
 Slice S1 (server foundation) is built: clock (`--clock`), the school zone, migrations 1-2, sessions, audit, idempotency, optimistic concurrency, the 32 permissions with the record rules, the seed of people and the academic structure, and the S1 routes of plan 6.1.
 
@@ -81,9 +83,9 @@ in `SPEC.md` and `server/routes.go`.
 
 | Measure | Now |
 |---|---|
-| Screens | 8 built or partial (start, students, student, student form, guardians, guardian, portal home, settings; not found / no access) of 24 |
-| Go test functions | 66 (65 in `-short`; `TestFullSeed` runs without it; counted with `grep -c "^func Test"` on 14 Dec 15, S5 added 4) |
-| Browser cases | 14 (C1 twice, C2, C3, list reload, C8, C9, C10, C11; C5, C6, C7, C13, guardian edit) |
-| elm-test cases | 33 |
-| Lines | Go 4 800, Elm about 7931 (largest `Main.elm`, under 600) |
+| Screens | screens 2-10 of 24 built or partial (start, students, student, student form, guardians and guardian, staff, courses, rooms, sections), plus Search, the portal home, settings, not found / no access |
+| Go test functions | 76 (75 in `-short`; `TestFullSeed` runs without it, and `TestEnrolmentCountsMatchRows` checks the full seed too without it; counted with `grep -c "^func Test"` on 15 Dec; B16 added the nine of `enrolment_test.go`) |
+| Browser cases | 29 in two files (main 14: C1 twice, C2, C3 with the sections list and page, list reload, C4, C8-C12, C15, bulk, saved view; office 15: C5, C6 twice, C7, C13, guard keys, leave dialog, guardian edit, Search, courses, staff and rooms, course form 409 and guard, staff create and 409, room 409, sections F3) |
+| elm-test cases | 43 |
+| Lines | Go 7 765, Elm 13 228 (largest Elm module `Page/StudentForm.elm` 740, `Main.elm` 705; largest Go file `catalogue_write.go` 506) |
 | Full seed (S1 tables) | 1 285 students, 70 staff, 84 courses, 58 rooms, 240 sections this term; ready in 0.6 s (B8, binary run with `--seed-size full`) |

@@ -27,6 +27,8 @@ type Route
     | StaffList
     | StaffDetail Int
     | Rooms
+    | Sections
+    | SectionDetail Int
     | Search
     | Portal
     | Settings
@@ -37,7 +39,7 @@ type Route
 -}
 all : List Route
 all =
-    [ Start, Students, Guardians, Courses, StaffList, Rooms, Search, Portal, Settings ]
+    [ Start, Students, Guardians, Courses, Sections, StaffList, Rooms, Search, Portal, Settings ]
 
 
 {-| The first page of a person: the portal for a guardian, the start page for staff.
@@ -98,6 +100,12 @@ permission route =
         Rooms ->
             Just "course.read"
 
+        Sections ->
+            Just "section.read"
+
+        SectionDetail _ ->
+            Just "section.read"
+
         Search ->
             Just "student.read"
 
@@ -144,6 +152,9 @@ section route =
 
         StaffDetail _ ->
             StaffList
+
+        SectionDetail _ ->
+            Sections
 
         other ->
             other
@@ -196,6 +207,12 @@ toString route =
         Rooms ->
             "rooms"
 
+        Sections ->
+            "sections"
+
+        SectionDetail id ->
+            "sections/" ++ String.fromInt id
+
         Search ->
             "search"
 
@@ -245,6 +262,8 @@ parser =
         , Parser.map StaffList (Parser.s "staff")
         , Parser.map StaffDetail (Parser.s "staff" </> Parser.int)
         , Parser.map Rooms (Parser.s "rooms")
+        , Parser.map Sections (Parser.s "sections")
+        , Parser.map SectionDetail (Parser.s "sections" </> Parser.int)
         , Parser.map Search (Parser.s "search")
         , Parser.map Portal (Parser.s "portal")
         , Parser.map Settings (Parser.s "settings")
@@ -321,6 +340,12 @@ title locale route =
 
         Rooms ->
             Locale.pick locale { nb = "Rom", en = "Rooms" }
+
+        Sections ->
+            Locale.pick locale { nb = "Undervisningsgrupper", en = "Sections" }
+
+        SectionDetail _ ->
+            Locale.pick locale { nb = "Undervisningsgruppe", en = "Section" }
 
         Search ->
             Locale.pick locale { nb = "Søk", en = "Search" }

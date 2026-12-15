@@ -114,6 +114,11 @@ places env =
 
           else
             Nothing
+        , if List.member "section.read" env.permissions then
+            Just { route = Route.Sections, title = Route.title locale Route.Sections, icon = Icon.layers, keys = sequence 'e' }
+
+          else
+            Nothing
         , if List.member "course.read" env.permissions then
             Just { route = Route.Rooms, title = Route.title locale Route.Rooms, icon = Icon.building, keys = sequence 'r' }
 
