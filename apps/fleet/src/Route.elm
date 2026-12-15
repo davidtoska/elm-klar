@@ -3,19 +3,21 @@ module Route exposing (Route(..), fromUrl, key, toPath)
 {-| The addresses of Fleet. Paths, not fragments: the Go server answers every
 non-API path with the application page.
 
-After slice F1 the screens are sign-in, dashboard, orders, vehicles and settings;
-the detail, form, board, exception, audit and driver addresses return with the slices
-that own those screens (F8-F10, F23, F25 and later).
+After slice F8 the screens are sign-in, dashboard, orders, an order, vehicles and settings,
+and the print page of an order's delivery note; the form, route, board, exception, audit and
+driver addresses return with the slices that own those screens (F9, F10, F23, F25 and later).
 
 -}
 
 import Url exposing (Url)
-import Url.Parser as Parser exposing (Parser)
+import Url.Parser as Parser exposing ((</>), Parser)
 
 
 type Route
     = Dashboard
     | Orders
+    | OrderShow Int
+    | DeliveryNote Int
     | Vehicles
     | Settings
     | NotFound
@@ -31,6 +33,8 @@ parser =
     Parser.oneOf
         [ Parser.map Dashboard Parser.top
         , Parser.map Orders (Parser.s "orders")
+        , Parser.map OrderShow (Parser.s "orders" </> Parser.int)
+        , Parser.map DeliveryNote (Parser.s "print" </> Parser.s "delivery-note" </> Parser.int)
         , Parser.map Vehicles (Parser.s "vehicles")
         , Parser.map Settings (Parser.s "settings")
         ]
@@ -44,6 +48,12 @@ toPath route =
 
         Orders ->
             "/orders"
+
+        OrderShow id ->
+            "/orders/" ++ String.fromInt id
+
+        DeliveryNote id ->
+            "/print/delivery-note/" ++ String.fromInt id
 
         Vehicles ->
             "/vehicles"
@@ -64,6 +74,12 @@ key route =
             "dashboard"
 
         Orders ->
+            "orders"
+
+        OrderShow _ ->
+            "orders"
+
+        DeliveryNote _ ->
             "orders"
 
         Vehicles ->

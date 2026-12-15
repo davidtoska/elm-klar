@@ -10,4 +10,5 @@
   app.ports.savePreferences.subscribe(function (text) {
     try { localStorage.setItem('fleet.preferences', text); } catch (e) { /* private mode */ }
   });
+  app.ports.printPage.subscribe(function () { window.print(); });
 })();

@@ -28,6 +28,11 @@ var f2WriteRoutes = map[string]bool{
 	"POST /api/routes/{id}/stops/insert": true,
 	"POST /api/routes/{id}/stops/remove": true,
 	"POST /api/routes/{id}/status":       true,
+	// the order actions of F8 are hit by order_actions_test.go
+	"POST /api/orders/{id}/hold":      true,
+	"POST /api/orders/{id}/release":   true,
+	"POST /api/orders/{id}/cancel":    true,
+	"POST /api/orders/{id}/reattempt": true,
 }
 
 func TestSecurityHeaders(t *testing.T) {

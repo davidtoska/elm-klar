@@ -206,11 +206,11 @@ test('C12 empty and failed: no hits show the empty state, offline shows the fail
   await see(page, 'Orders');
   await page.wait(`document.querySelectorAll('table tbody tr, [role=row]').length > 2`, 'rows');
   await page.text('input[id$="-search"]', 'zzzz-nothing-matches');
-  // Klar's table says "No matches" with its clear action when a search or filter is active.
-  await see(page, 'No matches');
+  // The table says what Table.noMatchState says, with its clear action, when a search or filter is active.
+  await see(page, 'No orders match');
   assert.deepEqual(await checkPage(page), []);
   await pressMatching('button', /^\s*Clear search and filters\s*$/);
-  await gone(page, 'No matches');
+  await gone(page, 'No orders match');
   await page.wait(`document.querySelectorAll('table tbody tr, [role=row]').length > 2`, 'rows after clearing the search');
 
   // Offline: the next request fails, the rows already shown stay, and a retry is offered.
@@ -245,5 +245,52 @@ test('C13a session ended: a typed search survives a 401 and a new sign-in', { ti
   await page.wait('!document.querySelector("#sign-in-email")', 'the sign-in form to go');
   await page.wait(`location.pathname === "/orders" && location.search.includes("search=${first.number}")`, 'the same page and search');
   assert.equal(await page.evaluate(`document.querySelector('input[id$="-search"]').value`), first.number, 'the typed text is still there');
+  assert.deepEqual(problems(page, expectedRefusals), []);
+});
+
+test('F8 order page: tracking, proof picture, hold then Undo, the delivery note, another depot is refused', { timeout: 180000 }, async () => {
+  const cookie = await apiSignIn(server.url, people.dana);
+  const find = async (query) => (await api(server.url, cookie, 'GET', `/api/orders?window=all&pageSize=1&${query}`)).body.items[0];
+  const delivered = await find('q=NF-100007');
+  assert.equal(delivered.number, 'NF-100007');
+  const target = await find('status=new&depot=1&sort=number&dir=desc');
+
+  await signIn(page, server.url, people.dana, `/orders/${delivered.id}`);
+  await page.wait(`Array.from(document.querySelectorAll("h1")).some(h => h.textContent.includes("NF-100007"))`, 'the order heading');
+  // Tracking: four entries or more, newest first.
+  await pressMatching('[role=tab]', /Tracking/);
+  await page.wait(`document.querySelectorAll('#order-tracking li, [id^="order-tracking"] li').length >= 4`, 'four tracking entries');
+  const server_ = await api(server.url, cookie, 'GET', `/api/orders/${delivered.id}`);
+  const times = server_.body.tracking.map(e => e.at);
+  assert.ok(times.length >= 4 && times.every((t, i) => i === 0 || times[i - 1] >= t), 'tracking is newest first');
+  // Proof: a picture that loaded.
+  await pressMatching('[role=tab]', /Proof/);
+  await page.wait(`Array.from(document.querySelectorAll('img.proof-picture')).some(i => i.complete && i.naturalWidth > 0)`, 'the proof picture');
+  assert.deepEqual(await checkPage(page), []);
+
+  // Hold, then Undo leaves the order new.
+  await goto(page, server.url + `/orders/${target.id}`);
+  await page.wait(`!!document.querySelector('#order-hold')`, 'the hold button');
+  await page.click('#order-hold');
+  await see(page, 'is on hold');
+  assert.equal((await api(server.url, cookie, 'GET', `/api/orders/${target.id}`)).body.status, 'on_hold');
+  await pressMatching('button', /^\s*Undo\s*$/);
+  await page.wait(`!!document.querySelector('#order-hold')`, 'the hold button again after Undo');
+  assert.equal((await api(server.url, cookie, 'GET', `/api/orders/${target.id}`)).body.status, 'new');
+
+  // The delivery note: no navigation, the order's numbers, and the print button is hidden under print media.
+  await goto(page, server.url + `/print/delivery-note/${delivered.id}`);
+  await page.wait(`!!document.querySelector('#delivery-note')`, 'the delivery note');
+  await see(page, 'NF-100007');
+  assert.equal(await page.evaluate(`!!document.querySelector('nav, [role=navigation], aside')`), false, 'no navigation on the note');
+  await page.send('Emulation.setEmulatedMedia', { media: 'print' });
+  assert.equal(await page.evaluate(`getComputedStyle(document.querySelector('#print-now').parentElement).display`), 'none', 'the print button is hidden when printing');
+  await page.send('Emulation.setEmulatedMedia', { media: '' });
+
+  // A dispatcher of another depot (Bjørn: Bergen, Stavanger) is refused with the depot message.
+  const bjorn = await api(server.url, '', 'POST', '/api/session', { email: 'bjorn@fleet.test', password: 'fleet-dispatcher-2' });
+  const refused = await api(server.url, bjorn.cookie, 'POST', `/api/orders/${target.id}/hold`, { version: 1 });
+  assert.equal(refused.status, 403);
+  assert.match(refused.body.message, /depot/i);
   assert.deepEqual(problems(page, expectedRefusals), []);
 });

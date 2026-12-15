@@ -28,7 +28,14 @@ shifts, customers, addresses and `daily_stats`; order events, messages, exceptio
 audit rows, proof files and the fixtures follow in F4 (until then a screen reads empty tables for
 those, and the exception and service tiles show 0).
 
-Screens now built: sign-in, dashboard (stat tiles), orders list, vehicles list and
+F8 (15 Dec 2026) adds the order page `/orders/:id` (seven tabs, hold/release with Undo, cancel and new attempt
+with a confirm dialog, the state diagram), the delivery note `/print/delivery-note/:id`, the quick filters of the
+orders list, and on the server `POST /api/orders/{id}/hold|release|cancel|reattempt` (`order.write`, cancel
+`order.cancel`; body `{version}`, reattempt also `dueOn, windowFromMin, windowToMin`; 409 `wrongState`,
+`maxAttempts`, `conflict`), `GET /api/pod-files/{id}/file`, and the order detail with `attemptList`, `tracking`,
+`files`, `messages`, `exceptions` and `trail`.
+
+Screens now built: sign-in, dashboard (stat tiles), orders list, order page, delivery note, vehicles list and
 settings. The order detail and form, route detail and board, vehicle detail and form,
 drivers, exceptions queue, audit log and the command palette were taken out of the tree
 in F1; they return in F8-F10, F23, F25 and the slices after them (plan section 0). The

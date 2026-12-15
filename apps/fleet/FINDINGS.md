@@ -113,5 +113,13 @@ where, workaround. Slice 1 and 2 only; extend as the app grows.
 ## F5 (B12)
 
 - `ServerList.fromQueryString` asks again for every address it is given until the first answer has come. A page that writes the address after every asking step (as the docs show) and reads it on every address change then loops without end and freezes the tab. Workaround: `Lists.follow` writes the address only when it differs from the address the page already has. The docs of `ServerList` and recipe 11 should say so.
-- KLAR GAP: `Table.exportCsv` writes the visible page on the client, and `Klar.Link.internal` is taken by the router, so a link to the server's CSV file (the whole answer of the query) is a plain `<a download>` in `Ui.exportLink`. A `Link` target for a server file would remove it.
+- KLAR GAP (fixed in track A run 28, used in F8): `Table.exportCsv` writes the visible page on the client, and `Klar.Link.internal` is taken by the router, so a link to the server's CSV file was a plain `<a download>`. `Ui.exportLink` now uses `Link.serverFile`; the C4 case still passes.
 - `Table.sortableColumns` is needed on a server table whose backend sorts by fewer keys than the columns: a column the server does not sort answered 422 on a click.
+
+## F8 (B14)
+
+- KLAR GAP: no image viewer. The Proof tab draws a picture with a plain `Html.img` on `/api/pod-files/{id}/file` (`Page.Order.proofFile`), with a width and the class `proof-picture` that `print.css` caps for printing.
+- Fixed in track A run 28 and used: `Link.serverFile` (CSV export link, proof file downloads) and `Table.noMatchState` (orders list: "No orders match" with the table's own clear button; the empty state keeps its own title).
+- `Toast.State msg` holds the application's messages, so a page that owns toasts with an Undo action has a model that contains its own `Msg`. It works, but it makes the page's `Model` and `Msg` recursive in type terms; keep the toast state in the page, not in Main.
+- `ConfirmDialog` takes its opener's id when opened and the dialog's title in `view`, so a page with two different questions (cancel, new attempt) chooses the title from its own `pending`; there is no way to give the dialog a title per question in its state.
+- `Tabs` panels are lazy (`withPanel (\() -> ...)`), so a table inside a closed tab is not built; its state still lives in the page's model.

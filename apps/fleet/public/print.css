@@ -1,0 +1,7 @@
+/* The one stylesheet of Fleet (COMMON 1.19): the page and the wrapper elements of the print documents. */
+@page { size: A4; margin: 15mm }
+.print-hide { display: none }
+.print-row { break-inside: avoid }
+.print-page { break-after: page }
+.print-page:last-child { break-after: auto }
+.proof-picture { max-width: 40mm; height: auto }

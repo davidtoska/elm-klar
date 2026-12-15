@@ -8,6 +8,7 @@ the whole answer.
 import Api exposing (Order)
 import Context exposing (Context)
 import Copy
+import Copy.OrderPage as Copy2
 import Copy.Orders as Words
 import Html exposing (Html)
 import Klar.Button as Button
@@ -15,6 +16,7 @@ import Klar.EmptyState as EmptyState
 import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
+import Klar.Link as Link
 import Klar.PageHeader as PageHeader
 import Klar.Select as Select
 import Klar.ServerList as ServerList
@@ -31,6 +33,7 @@ type alias Config msg =
     , toMsg : ServerList.Msg Order -> msg
     , statusMsg : Select.Msg String -> msg
     , onAllDates : msg
+    , onQuick : String -> msg
     , onReload : msg
     }
 
@@ -58,13 +61,30 @@ view config =
             , Select.settings settings
             ]
             config.status
+        , Layout.row [ Layout.gap 2, Layout.wrap, Layout.alignCenter ]
+            (List.map
+                (\name ->
+                    Button.view
+                        [ Button.secondary
+                        , Button.small
+                        , Button.id ("quick-" ++ name)
+                        , Button.onClick (config.onQuick name)
+                        , Button.settings settings
+                        ]
+                        (Copy2.quickFilter locale name)
+                )
+                [ "unplanned", "today", "failed", "hold", "all" ]
+            )
         , windowLine config
         , Ui.exportLink config.context (Api.exportUrl "orders" (ServerList.query config.orders) (ServerList.params config.orders))
         , ServerList.viewTable config.toMsg
             [ Table.rowId Ids.int .id
             , Table.rowLabel .number
             , Table.columns
-                [ Table.text (Table.columnId "number") (Words.number locale) .number [ Table.minWidth 110 ]
+                [ Table.link (Table.columnId "number")
+                    (Words.number locale)
+                    { text = .number, target = \o -> Link.internal ("/orders/" ++ String.fromInt o.id) }
+                    [ Table.minWidth 110 ]
                 , Table.text (Table.columnId "customer") (Words.customer locale) .customer [ Table.minWidth 180 ]
                 , Table.text (Table.columnId "city") (Words.city locale) .city []
                 , Table.text (Table.columnId "depot") (Words.depot locale) .depotName []
@@ -79,7 +99,8 @@ view config =
             , Table.pageSizes [ 25, 50, 100 ]
             , Table.ariaLabel (Copy.orders locale)
             , Table.settings settings
-            , Table.emptyState [ EmptyState.title (Words.noOrders locale), EmptyState.description (Words.tryAnotherSearch locale) ]
+            , Table.emptyState [ EmptyState.title (Words.noOrders locale) ]
+            , Table.noMatchState [ EmptyState.title (Copy2.noMatch locale), EmptyState.description (Words.tryAnotherSearch locale) ]
             ]
             config.orders
         ]
