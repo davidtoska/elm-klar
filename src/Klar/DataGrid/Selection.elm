@@ -156,8 +156,10 @@ target env r c =
                     )
                     env.geometry
             , pin =
-                if env.pinsFirst && c > 0 then
-                    Array.get 0 env.columnIds
+                if env.pins > 0 && c >= env.pins then
+                    Maybe.map2 (\first last -> { first = first, last = last })
+                        (Array.get 0 env.columnIds)
+                        (Array.get (env.pins - 1) env.columnIds)
 
                 else
                     Nothing

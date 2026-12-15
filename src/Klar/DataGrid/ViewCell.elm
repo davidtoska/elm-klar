@@ -1,4 +1,4 @@
-module Klar.DataGrid.ViewCell exposing (viewCell, viewProxy)
+module Klar.DataGrid.ViewCell exposing (pinClasses, pinOffset, viewCell, viewProxy)
 
 {-| A cell and its clipboard box.
 -}
@@ -241,47 +241,45 @@ viewCell env ri key row draft shownRowSave ci column =
     in
     Html.div
         ([ Internal.cls
-            [ "klar-data-grid__cell"
-            , if changed then
+            ([ "klar-data-grid__cell"
+             , if changed then
                 "klar-data-grid__cell--changed"
 
-              else
+               else
                 ""
-            , if isEditing then
+             , if isEditing then
                 "klar-data-grid__cell--editing"
 
-              else
+               else
                 ""
-            , if problem /= Nothing then
+             , if problem /= Nothing then
                 "klar-data-grid__cell--invalid"
 
-              else
+               else
                 ""
-            , if isNumeric c then
+             , if isNumeric c then
                 "klar-data-grid__cell--numeric"
 
-              else
+               else
                 ""
-            , if c.editable then
+             , if c.editable then
                 ""
 
-              else
+               else
                 "klar-data-grid__cell--read-only"
-            , if selected then
+             , if selected then
                 "klar-data-grid__cell--selected"
 
-              else
+               else
                 ""
-            , if ci == 0 && c.pinned then
-                "klar-data-grid__cell--pinned"
-
-              else
-                ""
-            , edge "top" (Maybe.map .top env.range == Just ri)
-            , edge "bottom" (Maybe.map .bottom env.range == Just ri)
-            , edge "start" (Maybe.map .start env.range == Just ci)
-            , edge "end" (Maybe.map .end env.range == Just ci)
-            ]
+             , edge "top" (Maybe.map .top env.range == Just ri)
+             , edge "bottom" (Maybe.map .bottom env.range == Just ri)
+             , edge "start" (Maybe.map .start env.range == Just ci)
+             , edge "end" (Maybe.map .end env.range == Just ci)
+             ]
+                ++ pinClasses env.pins ci
+            )
+         , pinOffset env.pins ci
          , Attr.id domId
          , Attr.attribute "role" "gridcell"
          , Attr.attribute "aria-colindex" (String.fromInt (ci + 1))
@@ -582,3 +580,30 @@ viewProxy env ri ci key c { shown, own, described, invalid } =
             )
         ]
         []
+
+
+{-| The classes of a cell (a header, a body or a footer cell) in column `ci` when the
+grid's first `pins` columns are `pinned`: it is pinned, and the last pinned column
+draws the line at the edge.
+-}
+pinClasses : Int -> Int -> List String
+pinClasses pins ci =
+    if ci < pins then
+        [ "klar-data-grid__cell--pinned"
+        , if ci == pins - 1 then
+            "klar-data-grid__cell--pin-edge"
+
+          else
+            ""
+        ]
+
+    else
+        []
+
+
+{-| The place of a pinned cell among the pinned columns, which sets how far from the
+start it sticks (each pinned column is as wide as the stylesheet makes it).
+-}
+pinOffset : Int -> Int -> Html.Attribute msg
+pinOffset pins ci =
+    Internal.attrIf (ci < pins) (Internal.styleVars [ ( "--klar-data-grid-pin-at", String.fromInt ci ) ])

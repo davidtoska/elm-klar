@@ -143,8 +143,9 @@ Klar is a toolkit of more than 150 modules for data-intensive Elm applications.
   `DataGrid.setCells` writes the application's values as one undo step, `readOnlyWhen`
   locks cells per row, `footerSum`/`footerAverage`/`footerCount` add a footer of totals in
   the arrow path, and a choice cell takes a unique label prefix. `DataGrid.pinned` keeps
-  the first column in view while the grid scrolls sideways (sticky from 480px wide).
-  `DataGrid.serverChoice` and `DataGrid.query` make a choice column searched on the server
+  the leading pinned columns in view while the grid scrolls sideways, by `Table.pinned`'s
+  rule (12rem each; sticky from 480px wide).
+  `DataGrid.serverChoice` (its `get`/`set` carry a `Select.Option`) and `DataGrid.query` (a `String`, `""` when nothing is searched) make a choice column searched on the server
   as the user types (request out, answer in through `options`; each written text keeps the
   option it named; Alt+Down tries a failed search again). `DataGrid.computed` is a
   read-only column that follows the row's unsaved cells.

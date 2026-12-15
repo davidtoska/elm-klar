@@ -14,8 +14,8 @@ import Klar.DataGrid.Fill exposing (fillRelease)
 import Klar.DataGrid.Keys exposing (dragMove, footKeys)
 import Klar.DataGrid.Layout exposing (room, rowPx, spacer)
 import Klar.DataGrid.Types exposing (Action(..), Config, Env, StateData)
-import Klar.DataGrid.Values exposing (draftOf, editedCells, isNumeric, pinsFirst, shownSave, totalOf)
-import Klar.DataGrid.ViewCell exposing (viewCell)
+import Klar.DataGrid.Values exposing (draftOf, editedCells, isNumeric, pinCount, shownSave, totalOf)
+import Klar.DataGrid.ViewCell exposing (pinClasses, pinOffset, viewCell)
 import Klar.Icon as Icon
 import Klar.Internal as Internal
 import Klar.Internal.Event as Event
@@ -49,15 +49,8 @@ viewTable env config rows layout rowCount colCount =
         live =
             List.any .live config.columns
 
-        pinned =
-            pinsFirst config
-
-        pinIf ci =
-            if pinned && ci == 0 then
-                "klar-data-grid__cell--pinned"
-
-            else
-                ""
+        pins =
+            pinCount config
     in
     Html.div
         [ Internal.cls
@@ -82,12 +75,13 @@ viewTable env config rows layout rowCount colCount =
 
               else
                 ""
-            , if pinned then
+            , if pins > 0 then
                 "klar-data-grid__table--pinned"
 
               else
                 ""
             ]
+        , Internal.attrIf (pins > 0) (Internal.styleVars [ ( "--klar-data-grid-pins", String.fromInt pins ) ])
 
         -- a drag ends where the button is let go (outside the grid: at the next cell the
         -- pointer enters, which sees no button held); a fill drag fills there (a touch's
@@ -164,7 +158,8 @@ viewTable env config rows layout rowCount colCount =
                 (List.indexedMap
                     (\ci c ->
                         Html.div
-                            [ Internal.cls [ "klar-data-grid__header", pinIf ci ]
+                            [ Internal.cls ("klar-data-grid__header" :: pinClasses pins ci)
+                            , pinOffset pins ci
                             , Attr.attribute "role" "columnheader"
                             , Attr.attribute "aria-colindex" (String.fromInt (ci + 1))
 
@@ -300,18 +295,16 @@ viewFooter env config rows rowCount =
                 (\ci c ->
                     Html.div
                         [ Internal.cls
-                            [ "klar-data-grid__total"
-                            , if isNumeric c && c.total /= Nothing then
+                            ([ "klar-data-grid__total"
+                             , if isNumeric c && c.total /= Nothing then
                                 "klar-data-grid__total--numeric"
 
-                              else
+                               else
                                 ""
-                            , if ci == 0 && pinsFirst config then
-                                "klar-data-grid__cell--pinned"
-
-                              else
-                                ""
-                            ]
+                             ]
+                                ++ pinClasses env.pins ci
+                            )
+                        , pinOffset env.pins ci
                         , Attr.id (footDomId env.state.id c.id)
                         , Attr.attribute "role" "gridcell"
                         , Attr.attribute "aria-colindex" (String.fromInt (ci + 1))

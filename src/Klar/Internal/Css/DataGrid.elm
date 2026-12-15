@@ -537,37 +537,44 @@ css =
   margin-inline-end: var(--klar-space-2);
 }
 
-/* A pinned first column (DataGrid.pinned), as Klar.Table's pinned columns: its header,
-   cells and footer cell stay at the start while the grid scrolls sideways, over the
-   other cells, with a line at its edge (a shape, also in forced colours). Its width is
-   fixed, and the focus targets of the other cells (the cell, its clipboard box, its text
-   box) keep that much room at their start (scroll margin), so the browser's scrolling
-   to a focused cell stops clear of the column; the pinned cells have no such margin,
-   so a move up or down the pinned column keeps the sideways scroll. The focus ring,
-   drawn inside the cell, is never under it. The root is a size container: in a narrow
-   grid (under 480px, as Klar.Table: a phone, a side panel) the column scrolls with the
-   rest, or it would cover most of the grid. */
+/* Pinned leading columns (DataGrid.pinned), as Klar.Table's pinned columns: their
+   headers, cells and footer cells stay at the start while the grid scrolls sideways,
+   side by side over the other cells, with a line at the edge of the last (a shape, also
+   in forced colours). Each is 12rem wide; the table sets how many there are
+   (--klar-data-grid-pins) and each pinned cell its place among them
+   (--klar-data-grid-pin-at), which sets its offset. The focus targets of the other
+   cells (the cell, its clipboard box, its text box) keep the pinned columns' width of
+   room at their start (scroll margin), so the browser's scrolling to a focused cell
+   stops clear of them; the pinned cells have no such margin, so a move within the
+   pinned columns keeps the sideways scroll. The focus ring, drawn inside the cell, is
+   never under them. The root is a size container: in a narrow grid (under 480px, as
+   Klar.Table: a phone, a side panel) the pinned columns scroll with the rest, or they
+   would cover most of the grid. */
 .klar-data-grid--pinned {
   container: klar-data-grid / inline-size;
 }
 
 .klar-data-grid__table--pinned {
   --klar-data-grid-pin-w: 12rem;
+  --klar-data-grid-pins-w: calc(var(--klar-data-grid-pins, 1) * var(--klar-data-grid-pin-w));
 }
 
 .klar-data-grid__table--pinned .klar-data-grid__row {
-  grid-template-columns: var(--klar-data-grid-pin-w);
+  grid-template-columns: repeat(var(--klar-data-grid-pins, 1), var(--klar-data-grid-pin-w));
 }
 
 .klar-data-grid__table--pinned :is(.klar-data-grid__cell, .klar-data-grid__total):not(.klar-data-grid__cell--pinned),
 .klar-data-grid__table--pinned .klar-data-grid__cell:not(.klar-data-grid__cell--pinned) :is(.klar-data-grid__clipboard, .klar-data-grid__input) {
-  scroll-margin-inline-start: var(--klar-data-grid-pin-w);
+  scroll-margin-inline-start: var(--klar-data-grid-pins-w);
 }
 
 .klar-data-grid__table--pinned .klar-data-grid__cell--pinned {
   position: sticky;
-  inset-inline-start: 0;
+  inset-inline-start: calc(var(--klar-data-grid-pin-at, 0) * var(--klar-data-grid-pin-w));
   z-index: var(--klar-z-sticky);
+}
+
+.klar-data-grid__table--pinned .klar-data-grid__cell--pin-edge {
   border-inline-end: 1px solid var(--klar-border);
 }
 

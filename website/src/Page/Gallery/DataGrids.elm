@@ -291,14 +291,14 @@ update msg model =
             -- the grid says what to search for, after a pause in the typing: ask the
             -- (pretend) server when it changed in the Account column
             if Grid.query accountColumn grid /= Grid.query accountColumn model.journalGrid then
-                case Grid.query accountColumn grid of
-                    Just text ->
-                        ( { next | accounts = Remote.refresh model.accounts, searchedFor = text }
-                        , Cmd.batch [ Cmd.map JournalMsg cmd, searchAccounts text ]
-                        )
+                if Grid.query accountColumn grid == "" then
+                    -- nothing to search for: no suggestions, and a late answer is dropped
+                    ( { next | accounts = Remote.NotAsked, searchedFor = "" }, Cmd.map JournalMsg cmd )
 
-                    Nothing ->
-                        ( next, Cmd.map JournalMsg cmd )
+                else
+                    ( { next | accounts = Remote.refresh model.accounts, searchedFor = Grid.query accountColumn grid }
+                    , Cmd.batch [ Cmd.map JournalMsg cmd, searchAccounts (Grid.query accountColumn grid) ]
+                    )
 
             else
                 ( next, Cmd.map JournalMsg cmd )
@@ -456,7 +456,7 @@ longAttributes settings =
 
 
 
--- THE JOURNAL: a pinned first column, accounts searched on the server, a computed total
+-- THE JOURNAL: two pinned leading columns, accounts searched on the server, a computed total
 
 
 type alias Line =
@@ -550,10 +550,11 @@ journalAttributes settings model =
             accountColumn
             { header = "Account"
             , options = model.accounts
-            , get = \row -> Maybe.map2 (\number name -> { value = number, label = name }) row.account row.accountName
-            , set = \picked row -> { row | account = Maybe.map .value picked, accountName = Maybe.map .label picked }
+            , get = \row -> Maybe.map2 Select.option row.account row.accountName
+            , set = \picked row -> { row | account = Maybe.map Select.optionValue picked, accountName = Maybe.map Select.optionLabel picked }
             }
             |> Grid.required
+            |> Grid.pinned
         , Grid.text (Grid.columnId "description") { header = "Description", get = .description, set = \value row -> { row | description = value } }
         , Grid.number (Grid.columnId "quantity") { header = "Quantity", get = .quantity, set = \value row -> { row | quantity = value } }
             |> Grid.range 0 10000
@@ -656,11 +657,11 @@ view playground settings _ model =
         , Doc.configuredSection playground
             [ "DataGrid" ]
             "A wide grid with accounts from the server"
-            "Journal lines with more columns than fit: the Line column is pinned and stays in view while the grid scrolls sideways. The Account column is searched on the server as you type (a pretend server with 309 accounts answers after a moment): type \"19\" or \"rent\" and pick from the suggestions, or type the start of one name (\"1920\" picks \"1920 Operating bank account\"). The status line says \"Searching…\" and \"No matches\". Total is computed from the quantity and the unit price as they are edited, before anything is saved."
+            "Journal lines with more columns than fit: the Line and Account columns are pinned and stay in view while the grid scrolls sideways. The Account column is searched on the server as you type (a pretend server with 309 accounts answers after a moment): type \"19\" or \"rent\" and pick from the suggestions, or type the start of one name (\"1920\" picks \"1920 Operating bank account\"). The status line says \"Searching…\" and \"No matches\". Total is computed from the quantity and the unit price as they are edited, before anything is saved."
             [ Doc.configuredExample playground
                 [ "DataGrid" ]
                 { title = "Journal lines"
-                , description = Just "Grid.pinned on the first column; Grid.serverChoice with the answer as options, searched when Grid.query accountColumn changes (Alt+Down asks again after a failed search); Grid.computed for the line total."
+                , description = Just "Grid.pinned on the first two columns (they stay side by side); Grid.serverChoice with the answer as options, searched when Grid.query accountColumn changes (Alt+Down asks again after a failed search); Grid.computed for the line total."
                 , code = Just journalCode
                 }
                 (Grid.view JournalMsg (journalAttributes settings model) model.journalGrid)
@@ -976,14 +977,14 @@ JournalMsg inner ->
             Grid.update inner model.journalGrid
     in
     if Grid.query accountColumn grid /= Grid.query accountColumn model.journalGrid then
-        case Grid.query accountColumn grid of
-            Just text ->
-                ( { model | journalGrid = grid, accounts = Remote.refresh model.accounts, searchedFor = text }
-                , Cmd.batch [ Cmd.map JournalMsg cmd, searchAccounts text ]
-                )
+        if Grid.query accountColumn grid == "" then
+            -- nothing to search for: no suggestions, and a late answer is dropped
+            ( { model | journalGrid = grid, accounts = Remote.NotAsked, searchedFor = "" }, Cmd.map JournalMsg cmd )
 
-            Nothing ->
-                ( { model | journalGrid = grid }, Cmd.map JournalMsg cmd )
+        else
+            ( { model | journalGrid = grid, accounts = Remote.refresh model.accounts, searchedFor = Grid.query accountColumn grid }
+            , Cmd.batch [ Cmd.map JournalMsg cmd, searchAccounts (Grid.query accountColumn grid) ]
+            )
 
     else
         ( { model | journalGrid = grid }, Cmd.map JournalMsg cmd )
@@ -1004,10 +1005,11 @@ AccountsFound text answer ->
     accountColumn
     { header = "Account"
     , options = model.accounts
-    , get = \\row -> Maybe.map2 (\\number name -> { value = number, label = name }) row.account row.accountName
-    , set = \\picked row -> { row | account = Maybe.map .value picked, accountName = Maybe.map .label picked }
+    , get = \\row -> Maybe.map2 Select.option row.account row.accountName
+    , set = \\picked row -> { row | account = Maybe.map Select.optionValue picked, accountName = Maybe.map Select.optionLabel picked }
     }
     |> Grid.required
+    |> Grid.pinned
 , Grid.number quantityColumn { header = "Quantity", get = .quantity, set = \\value row -> { row | quantity = value } }
 , Grid.number priceColumn { header = "Unit price", get = .price, set = \\value row -> { row | price = value } }
 , Grid.computed totalColumn
