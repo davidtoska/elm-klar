@@ -258,8 +258,8 @@ chart and in their legend swatches, so series stay apart for a reader who cannot
 tell the colors apart and in Windows high contrast. A series pinned with `withSlot`
 or `pointSlot` takes the shape of its slot; one with a tone, the shape of its place
 in the list. The last point of every line always shows its marker. The same eight
-colors are the categories of `Klar.TimeGrid` (`TimeGrid.category`, counted from 0:
-`TimeGrid.category 0` is slot 1).
+colors are the categories of `Klar.TimeGrid`, which count 1 to 8 as the slots do:
+`TimeGrid.category 3` is slot 3.
 
 The modifiers of a `Series` use `with` (`withSlot`, `withTone`), like the other
 modules with one kind of item (`Select.withTone`, `Timeline.withTone`). A `Segment`
@@ -597,8 +597,9 @@ position in the list. A slot is a place in the chart palette of the theme, not a
 
     Chart.series "Returns" [ 2, 3, 1 ] |> Chart.withSlot 4
 
-The palette is the one of `TimeGrid.category`, which counts from 0: slot 4 here is
-`TimeGrid.category 3` there, so a calendar and its chart can share a color.
+The palette is the one of `TimeGrid.category`, which counts 1 to 8 the same way:
+slot 4 here is `TimeGrid.category 4` there, so a calendar and its chart can share a
+color.
 
 ### `withTone`
 

@@ -133,13 +133,13 @@ rows of a repeating group, the step, what the server refused and whether anythin
 of the submit, for a form you wire by hand.
 
 **Language.** Built-in text (placeholders, labels read by screen readers, month
-names) is English by default and Norwegian Bokmål with `locale Locale.nb`; see
+names) is English by default and Norwegian Bokmål with `Locale.nb`; see
 [Klar.Locale](Klar.Locale.md). Keep the language in the [Klar.Settings](Klar.Settings.md) of
 the model, with the time zone, the time now and the theme. `AppShell.settings` gives it
 to the shell (its text and `lang`); every other component with built-in text takes it
-with its own `locale` attribute, `locale (Settings.locale model.settings)`, because its
-`settings` attribute carries the zone and not the language. Your own text always comes
-from your application.
+with its `settings` attribute, `X.settings model.settings`, which carries the language,
+the zone and today (no component has a `locale` attribute of its own). Your own text
+always comes from your application.
 
 **Honest with input.** Nothing changes what the user typed behind their back. A
 number outside its range stays in the field with an error; only an explicit action

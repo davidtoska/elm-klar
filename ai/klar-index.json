@@ -1025,9 +1025,9 @@
         "rawFiles"
       ],
       "related": [
+        "Klar.Form.Spec",
         "Klar.Date",
         "Klar.Form.Layout",
-        "Klar.Form.Spec",
         "Klar.Form.Submission",
         "Klar.InlineEdit",
         "Klar.MarkdownEditor",
@@ -2513,6 +2513,7 @@
       "related": [
         "Klar.Locale",
         "Klar.Select",
+        "Klar.Ids",
         "Klar.MultiSelect",
         "Klar.Picking",
         "Klar.Remote",
@@ -3529,6 +3530,7 @@
       "related": [
         "Klar.Overlay",
         "Klar.Modal",
+        "Klar.Form.Layout",
         "Klar.Locale",
         "Klar.RemoteView",
         "Klar.Table"

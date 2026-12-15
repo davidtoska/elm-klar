@@ -69,6 +69,7 @@ resourceWorkingHours :
 slotMinutes : Int -> Attribute id msg
 maxHeight : Int -> Attribute id msg
 onOpen : (id -> msg) -> Attribute id msg
+onOpenDay : (Date.Date -> msg) -> Attribute id msg
 menu : (id -> List (Menu.Item msg)) -> Attribute id msg
 onRetry : msg -> Attribute id msg
 readOnly : Bool -> Attribute id msg
@@ -209,7 +210,7 @@ The keyboard has two Tab stops, the events and the slots, each roving:
     (when the `settings` have a today). Unless the grid is `readOnly`, Enter or Space
     starts a new event of one slot (Shift+Up or Shift+Down: of two); Up and Down (with
     or without Shift) then move its end, Enter or Space creates it (a `Change` with no
-    event), Escape cancels.
+    event), Escape cancels. With `onOpenDay`, Shift+Enter opens the slot's day.
 
 Each step is said in the grid's live region, with the keys that go on ("Enter to
 drop, Escape to cancel").
@@ -239,7 +240,39 @@ A held event is always drawn, even where the events of its period would put it b
 Times are moments in and moments out; the grid lays them out on the wall clock of the
 zone in the settings. Give it a zone with its changes of the clock (`Time.customZone`
 with eras, see `Klar.Settings.withZone`): `Time.here` has none, so a day the clock
-changes would be drawn with one offset.
+changes would be drawn with one offset. An era of `Time.customZone` applies from the
+minute _after_ its `start`, so give the minute of the change minus one; a `start` at
+the first minute of the new offset puts every change of the clock one minute late:
+
+    -- the clock goes to UTC+2 at 01:00 UTC on 29 March 2026 (minute 29579100 since
+    -- the epoch) and back to UTC+1 at 01:00 UTC on 25 October (minute 29881500)
+    Time.customZone 60
+        [ { start = 29881500 - 1, offset = 60 }
+        , { start = 29579100 - 1, offset = 120 }
+        ]
+
+**Stable names and ids.** Browser tests of an application may find an event by its
+button's name or id; both are stable:
+
+  - **Id**: the grid's id (`init`), `-event-`, and the key of the event's id in
+    its `Ids` (`Ids.toKey`), percent-encoded: event `"b-17"` of grid
+    `"room-bookings"` is `room-bookings-event-b-17`; a key `"a b"` gives
+    `room-bookings-event-a%20b`. The same in a `month` (the head piece of a bar).
+  - **Name** (`aria-label`), the parts joined by ", ", empty ones left out: the title;
+    the time; the resource's label (with `resources`, in the hours only); the `detail`;
+    then the words for `tentative`, `declined`, `cancelled`, `locked` ("read only",
+    in the hours only), `pending` ("saving"), and, in the hours only, "continues" on an event
+    drawn in more than one piece (a timed event over midnight, or any event that
+    goes on past the first or last day shown). The time is "Monday 14 December, 09:00
+    to 09:15"; over midnight "Tuesday 15 December, 22:00 to Wednesday 16 December,
+    02:00"; all day "Monday 14 December, all day", over days "Monday 14 December to
+    Wednesday 16 December, all day". A time in an hour the clock repeats carries its
+    offset ("02:30 UTC+2"), and every time ends in " UTC" while the settings have no
+    zone. In `Locale.nb`: "mandag 14. desember, 09:00 til 09:15", "hele dagen",
+    "foreløpig", "avslått", "avlyst", "skrivebeskyttet", "lagrer", "fortsetter".
+
+So a locked event of 09:00 to 09:15 is "Standup, Monday 14 December, 09:00 to 09:15,
+read only" (nb: "Standup, mandag 14. desember, 09:00 til 09:15, skrivebeskyttet").
 
 ## View
 
@@ -365,7 +398,8 @@ every resource together: `resources`, `resource` (other than in the `Change`),
 drawn, not warned about. PageUp and PageDown,
 `showNext` and `showPrevious` go by a month (Shift+PageUp and Shift+PageDown by a
 year); `visibleRange` is the whole weeks shown, so fetch that range. `focusEvent` on
-an event hidden behind "+n more" focuses the days instead.
+an event hidden behind "+n more" focuses the days instead. With `onOpenDay`,
+Shift+Enter on a day opens it, and a click on its number does too.
 
 ### `showDate`
 
@@ -506,10 +540,10 @@ category : Int -> EventAttribute
 ```
 
 The color of the event, as one of the eight categorical colors of the charts
-(0 to 7; a number outside is held to it). It is the same palette as the slots of
-`Klar.Chart` (`Chart.withSlot`, `Chart.segmentSlot`, `Chart.pointSlot`), which
-count from 1: `category 0` is `Chart.withSlot 1`, `category 7` is slot 8. The
-last of `tone`, `category` and `color` wins. (Not to be confused with the time
+1 to 8, counted as the slots of `Klar.Chart` count the same palette
+(`Chart.withSlot`, `Chart.segmentSlot`, `Chart.pointSlot`): `category 3` is the
+color of `Chart.withSlot 3`. A number outside goes round as a slot does: 9 is 1,
+0 is 8, -1 is 7. The last of `tone`, `category` and `color` wins. (Not to be confused with the time
 slots of the grid, `slotMinutes`.)
 
 This is the color of a calendar (or a project, a team) the application chooses: keep
@@ -518,8 +552,8 @@ tokens of the theme, so they follow light and dark mode and keep the event's tex
 readable (a light tint of the color behind the theme's text, the full color on the
 event's leading edge); in forced colors every event has the same system colors. A
 color is never the only sign: say the calendar in the `detail` line or the title
-where it matters. Eight categories, not any color: a ninth calendar shares one
-(`modBy 8`); a calendar whose color the person chose is `color`.
+where it matters. Eight categories, not any color: a ninth calendar shares the
+first (9 is 1); a calendar whose color the person chose is `color`.
 
 ### `color`
 
@@ -536,7 +570,8 @@ each of its events. The last of `tone`, `category` and `color` wins.
             TimeGrid.color c
 
         Nothing ->
-            TimeGrid.category (modBy 8 calendar.position)
+            -- position counts from 0, the categories from 1
+            TimeGrid.category (calendar.position + 1)
 
 The event is filled with the color as it is, the same in light and dark mode (it is
 data, not the theme), and its text is black or white, whichever has the higher
@@ -753,6 +788,40 @@ After a pick in a "+n" list, the list closes and the item that had focus is gone
 so move the focus to what you open: a [Klar.Modal](Klar.Modal.md) or a
 [Klar.Drawer](Klar.Drawer.md) does it by itself; a side panel or a page in place needs
 `Klar.focus "booking-panel" NoOp` from your `update`, or the focus falls to the page.
+
+### `onOpenDay`
+
+```elm
+onOpenDay : (Date.Date -> msg) -> Attribute id msg
+```
+
+Opens a day: the application shows it, usually in its own `day` span. Receives
+the date. Default none, and then the day headers and the day numbers are plain text.
+
+    -- view
+    TimeGrid.onOpenDay OpenDay
+
+    -- update
+    OpenDay date ->
+        let
+            grid =
+                model.grid |> TimeGrid.setSpan TimeGrid.day |> TimeGrid.showDate date
+        in
+        ( { model | grid = grid }
+        , Cmd.batch [ fetchBookings (TimeGrid.visibleRange grid), Cmd.map GridMsg (TimeGrid.focus grid) ]
+        )
+
+With it, the day headers of the hours (the day row over the resources of a split
+header) and the day numbers of a `month` are buttons. A button's name starts with
+the text it shows, then "Open" and the whole day, so speech input can say what it
+sees: "Mo 14, Open Monday 14 December" on a header, "14, Open Monday 14 December" on
+a day number ("ma 14, Åpne mandag 14. desember" in `Locale.nb`). A click on one opens
+its day (in a `month` the clicked day also takes the Tab stop of the days, and Enter
+or Space on the focused number presses it). They are not Tab stops, so the Tab stops of the grid stay as they
+are: from the keyboard, Shift+Enter opens the day of the focused time slot (when no
+new event is being made) or the focused day of a month, said in the help line and
+in the cell's `aria-keyshortcuts`. A header keeps its name for the cells under it
+(the day, and the resource with `resources`).
 
 ### `menu`
 

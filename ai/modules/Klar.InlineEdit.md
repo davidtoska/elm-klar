@@ -71,8 +71,10 @@ Do not use when: the value is one field of a form that is saved with a button; u
 Quick path: `init`, `update`, `view`, `pending`, `saved`, `failed`
 
 **The value is text, for every kind.** A `number`, `date` or `choice` editor keeps
-and hands back the text it shows (`"12.5"`, `"2026-12-15"`, an option's value), so
-one `State` type serves every kind. Read it back once, where you send it
+and hands back text in one fixed form, whatever the language it shows the value in
+(a number with a `.` as `String.fromFloat` writes it, `"12.5"`; a date as ISO
+`yyyy-mm-dd`, `"2026-12-15"`; an option's value), so one `State` type serves every
+kind. Read it back once, where you send it
 (`String.toFloat`, `Date.fromIso`), and send the server the value you parsed, not a
 number formatted again; a confirm that changed nothing gives back the same text,
 so it never adds float noise.

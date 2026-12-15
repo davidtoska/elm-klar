@@ -18,6 +18,8 @@ gallery first used. If you built against a source checkout, change these before 
   the one way to name value zones (gauge, meter, heat map).
 - `Stepper.withHref` takes a `Link.Target`, like `Button.href`.
 - `JsonViewer.setFind` is now `JsonViewer.setQuery`, with `JsonViewer.query` to read it back.
+- `TimeGrid.category` counts 1-8 like `Chart.withSlot` and wraps the same way (0 is 8):
+  add 1 to values written for the old 0-7 count.
 - `Kanban.allowOverLimit` takes a `Bool`. A move into a full column is refused unless it
   is set; `Kanban.validateMove` gives the reason instead of a silent snap.
 - `InlineEdit.choice` takes `Select.Option String` values.
@@ -207,6 +209,10 @@ gallery first used. If you built against a source checkout, change these before 
   and is taken only on a change to the rule, and an end before the start is left to the
   application's `Spec.checkFields`. `Form.query` also gives the search text of a `transfer`
   drawn with `Transfer.serverSearch`.
+- `TimeGrid.onOpenDay` makes the day headers and month day numbers open a day (named by
+  their visible text, then "Open Monday 14 December"; Shift+Enter on the focused slot or day).
+  The accessible names and ids of TimeGrid events are documented as stable, and
+  `Settings.withZone` says that a `Time.customZone` era applies from the minute after its start.
 - `Form.Spec.initial` gives a field the value it starts with, in `Form.init` and in every
   new row of a group (`Form.addRow`, `Spec.atLeast`, `Form.fillRows`); it is part of the
   clean baseline, so a new form is not dirty. Recipe 13 shows a server-searched select in

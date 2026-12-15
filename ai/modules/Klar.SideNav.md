@@ -113,16 +113,19 @@ from somewhere else (the browser's back button, a link
 in the page), so the current link is never hidden inside a closed group.
 
 `collapsed` shows icons only. The labels stay in the page as the accessible names, and
-every top-level link shows its label as a tooltip on hover and on keyboard focus
-(see [Klar.Tooltip](Klar.Tooltip.md); Escape hides it). A group then opens as a flyout to the right of
-its icon. The mouse shows it while it hovers the group (a preview, which Escape hides
-inside an `AppShell` or an `Overlay.tipArea`). The keyboard opens it the way it opens
-any group, with Enter, Space or Arrow Right, so the button says `aria-expanded="true"`
-whenever the flyout shows for the keyboard; focus on a closed group shows nothing.
-An open flyout shows while focus is in its group, and Escape on the button or in the
-flyout closes it and puts focus back on the button. When focus leaves the group and
-its flyout goes away, the group closes too, so `aria-expanded` never says "true" over a
-hidden flyout. With
+every top-level link and every closed top-level group shows its label as a tooltip on
+keyboard focus and on hover (see [Klar.Tooltip](Klar.Tooltip.md); Escape hides it; on a
+group the hover shows the flyout, whose title names it, instead). A group then opens as
+a flyout to the right of its icon. The mouse shows it while it hovers the group (a
+preview, which Escape hides inside an `AppShell` or an `Overlay.tipArea`). The keyboard
+opens it the way it opens any group, with Enter, Space or Arrow Right, so the button
+says `aria-expanded="true"` whenever the flyout shows for the keyboard; focus on a
+closed group shows only its tooltip. An open flyout shows while focus is in its group,
+and Escape on the button or in the flyout closes it and puts focus back on the button.
+When focus leaves the group, or the mouse leaves it while focus is elsewhere, and its
+flyout goes away, the group closes too, so `aria-expanded` does not stay "true" over a
+hidden flyout (a pen that hovers without touching is the exception: it previews like a
+mouse, but only a mouse closes the group when it leaves). With
 [Klar.AppShell](Klar.AppShell.md)'s state the shell keeps this flag itself (its toggle flips it);
 on narrow screens the sidebar is a drawer and always shows labels. There the groups
 open in place as in the full menu: Escape is left to the drawer (it closes it) and a

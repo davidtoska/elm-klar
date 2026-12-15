@@ -176,7 +176,7 @@ events never jump: a gesture is a proposal the application accepts.
     with `aria-current="date"`. The application refreshes `now` with `Time.every 60000`
     (already the Settings recipe). No clock read by the library.
 12. **Look on tokens; colour is never the only sign.** Event colour is a `Theme.Tone` or a
-    categorical slot (`category 0..7`, the chart palette), never a hex value. Tentative
+    categorical slot (`category 1..8`, the chart palette slots), never a hex value. Tentative
     (`tentative`) is outlined with a pattern, declined (`declined`: still takes place) is
     outlined with no fill and its title struck through, cancelled (`cancelled`) is muted and struck through,
     `pending` is dashed with "Saving", `readOnly` has no resize handle and says "read only".
@@ -428,7 +428,7 @@ Built December 2026: `src/Klar/TimeGrid/Wall.elm`, `Layout.elm`, `Span.elm` (int
 - **Already done by S2-S6** and kept: resource columns (day-major, resource label in the
   header), moves between resources (Left/Right with the keyboard, across columns with the
   pointer; tested in `TimeGridGrabTest`), cut texts "starts 06:30" / "ends 20:00", edge
-  marks, the look classes (tone, category 0-7, tentative, cancelled, pending, locked) on
+  marks, the look classes (tone, category 1-8, tentative, cancelled, pending, locked) on
   tokens, `maxHeight` and `reveal`.
 - **Since done:** headers in two rows for resources (day once over its resources), and
   horizontal scroll past a minimum column width with sticky hours (`inset-inline-start`, so on
@@ -445,7 +445,7 @@ Built December 2026: `src/Klar/TimeGrid/Wall.elm`, `Layout.elm`, `Span.elm` (int
   `Core.eventKeys`, `Core.grabKeys` and `Core.slotKeys`: Space picks an event up (Enter
   opens it; it does not pick up), arrows move it, Shift+Up/Down change its end, Enter or
   Space drops, Escape or Tab puts it back.
-- **Event colour: no new function.** `category 0..7` already gives the eight chart series
+- **Event colour: no new function.** `category 1..8` already gives the eight chart series
   slots (`--klar-chart-1..8`, per theme and per mode), drawn as a 14 % tint behind the
   theme's text with the full colour on the leading edge, so the text contrast is the
   theme's own in light and dark; in forced colors every event is `CanvasText` on `Canvas`.
