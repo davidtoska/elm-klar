@@ -186,12 +186,11 @@ test('J3 keyboard resize: Space picks the event up, Shift+Down makes it a slot l
 });
 
 test('J8 the stand-up stays at 09:00 across the spring change of the clock (week of 29 March 2027)', { timeout: 240000 }, async () => {
-  await open(`${app.url}/`);
+  // The address names the week (N2): no pressing Next eighty times. The query makes it a new document.
+  await open(`${app.url}/?j8#/week/2027-03-22`);
   await page.wait(signedInSelector, 'the calendar');
   const title = () => page.evaluate('document.querySelector("h1")?.textContent || ""');
-  for (let i = 0; i < 80 && !/^22 – 28 March 2027/.test(await title()); i++) {
-    await page.click('button[aria-label="Next week"]');
-  }
+  await page.wait('/^22 – 28 March 2027/.test(document.querySelector("h1")?.textContent || "")', 'the week of 22 March 2027');
   assert.match(await title(), /^22 – 28 March 2027/);
   await page.wait(`!!(${gridEvent('Stand-up')})`, 'the stand-up in the week before the change');
   const before = await page.evaluate(`[...document.querySelectorAll('#calendar-grid .klar-time-grid__event')].map(e => e.getAttribute('aria-label')).filter(l => l.startsWith('Stand-up,'))`);

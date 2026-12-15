@@ -1,5 +1,6 @@
 module Occurrence exposing
     ( Occurrence
+    , between
     , clock
     , colorOf
     , covers
@@ -25,6 +26,7 @@ on the wall clock of the zone the events were fetched in.
 
 -}
 
+import Dict exposing (Dict)
 import Gcal exposing (AccessRole(..), CalendarEntry, Event, EventTime(..), ResponseStatus(..))
 import Klar.Color as Color
 import Klar.Date as Date exposing (Date)
@@ -448,3 +450,36 @@ toGridEvent zone occ =
                     []
                )
         )
+
+
+{-| The occurrences of the shown calendars between two dates. An event that is
+on the person's own calendar and on a calendar shared with them (an
+invitation they also see there) is shown once, from their own.
+-}
+between : List CalendarEntry -> Dict String (List Event) -> Date -> Date -> List Occurrence
+between entries eventsByCalendar from to =
+    let
+        calendars =
+            entries
+                |> List.filter .selected
+                |> List.sortBy
+                    (\c ->
+                        if c.primary then
+                            0
+
+                        else
+                            1
+                    )
+
+        step_ calendar ( seen, acc ) =
+            let
+                events =
+                    Dict.get calendar.id eventsByCalendar
+                        |> Maybe.withDefault []
+                        |> List.filter (\e -> not (List.member e.id seen))
+            in
+            ( List.map .id events ++ seen
+            , acc ++ List.concatMap (expand { from = from, to = to } calendar) events
+            )
+    in
+    List.foldl step_ ( [], [] ) calendars |> Tuple.second

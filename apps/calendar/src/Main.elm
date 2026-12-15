@@ -6,18 +6,21 @@ from calendar files and invitations (`.ics`).
 -}
 
 import Agenda
-import Api exposing (AclRule, User)
+import Api exposing (User)
 import Browser
 import Browser.Navigation as Nav
+import CalendarSettings
 import Connections
+import Context exposing (Context, Out(..))
+import Copy
 import Dict exposing (Dict)
-import File exposing (File)
+import Editor exposing (Editor, editorFor, fromWall, newEditor, toWall)
+import EventDetails
 import Gcal exposing (AccessRole(..), CalendarEntry, Event, EventTime(..), ResponseStatus(..))
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Html.Events
 import Http
-import Ics
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Klar
@@ -45,7 +48,7 @@ import Klar.ListItem as ListItem
 import Klar.Locale as Locale
 import Klar.Menu as Menu
 import Klar.Modal as Modal
-import Klar.Overlay exposing (Overlay)
+import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
 import Klar.PasswordInput as PasswordInput
 import Klar.Radio as Radio
@@ -67,9 +70,14 @@ import Klar.Theme as Theme
 import Klar.TimeGrid as TimeGrid
 import Klar.Toast as Toast
 import Occurrence exposing (Occurrence)
+import Page.Import as Import
+import Page.Invitations as Invitations
+import Page.SignIn as SignIn
 import Process
+import Route exposing (Mode(..), Page(..), Route(..), modeFromKey, modeKey)
 import Task
 import Time
+import Ui exposing (domId, nameOf, onSubmit)
 import Url exposing (Url)
 import Workplace
 import WriteKey
@@ -120,44 +128,10 @@ main =
 -- MODEL
 
 
-type Page
-    = CalendarPage
-    | WorkplacePage
-    | InvitationsPage
-    | ImportPage
-
-
-type Mode
-    = DayMode
-    | WorkWeekMode
-    | WeekMode
-    | MonthMode
-    | AgendaMode
-
-
 type Auth
     = Checking
     | SignedOut
     | SignedIn User
-
-
-type alias Editor =
-    { original : Maybe Occurrence
-    , summary : String
-    , allDay : Bool
-    , start : DateTimePicker.State
-    , end : DateTimePicker.State
-    , startDay : DatePicker.State
-    , endDay : DatePicker.State
-    , repeat : RecurrencePicker.State
-    , calendar : Select.State String
-    , color : Select.State String
-    , location : String
-    , description : String
-    , guests : TagInput.State
-    , problem : Maybe String
-    , busy : Bool
-    }
 
 
 {-| A move or resize on the grid while it is saved: drawn as a `pending` draft in
@@ -169,36 +143,10 @@ type alias Moving =
     }
 
 
-type alias CalendarForm =
-    { entry : Maybe CalendarEntry
-    , name : String
-    , description : String
-    , color : Select.State String
-    , acl : Remote (List AclRule)
-    , shareWith : Select.State String
-    , shareRole : String
-    , problem : Maybe String
-    , busy : Bool
-    , export : Maybe String
-    }
-
-
 type Pending
     = DeleteEvent Occurrence
     | DeleteCalendar CalendarEntry
     | Unsubscribe CalendarEntry
-
-
-type ImportContent
-    = IcsFile Ics.Calendar
-    | GoogleFile CalendarEntry (List Encode.Value)
-
-
-type Progress
-    = Idle
-    | Working
-    | Done String
-    | ImportFailed String
 
 
 type alias Model =
@@ -223,12 +171,8 @@ type alias Model =
     , today : Date
     , demoUsers : List User
     , auth : Auth
-    , registering : Bool
-    , authName : String
-    , authEmail : String
-    , passwordInput : PasswordInput.State
-    , authProblem : Maybe String
-    , authBusy : Bool
+    , signIn : SignIn.Model
+    , signingOut : Bool
     , calendars : Remote (List CalendarEntry)
     , events : Dict String (List Event)
     , eventsProblem : Maybe Problem
@@ -246,27 +190,36 @@ type alias Model =
     , details : Maybe Occurrence
     , editorModal : Modal.State
     , editor : Editor
-    , calendarModal : Modal.State
-    , calendarForm : CalendarForm
+    , calendarSettings : CalendarSettings.Model
     , confirm : ConfirmDialog.State
     , pending : Maybe Pending
     , deleteAll : Bool
-    , fileDrop : FileDrop.State
-    , file : Maybe ( String, Result String ImportContent )
-    , fileTarget : Select.State String
-    , fileProgress : Progress
-    , reply : Maybe ( String, String )
+    , import_ : Import.Model
+    , route : Route
+    , routed : Bool
     }
 
 
 init : Flags -> Url -> Nav.Key -> ( Model, Cmd Msg )
 init flags url key =
     let
+        route =
+            Route.parse url
+
         page =
-            pageFromUrl url
+            Route.page route
 
         epoch =
             Date.fromEpochDay 0
+
+        -- An address with a date (#/week/2027-03-22) opens that period.
+        ( mode, focus ) =
+            case route of
+                Dated m date ->
+                    ( m, date )
+
+                _ ->
+                    ( WeekMode, epoch )
 
         base =
             Settings.default
@@ -279,6 +232,14 @@ init flags url key =
     in
     ( { shell = AppShell.init { id = "app-shell", key = key, url = url } |> AppShell.setPage (navigation 0) page
       , page = page
+      , route = route
+      , routed =
+            case route of
+                Dated _ _ ->
+                    True
+
+                _ ->
+                    False
       , key = key
       , settings = settings
       , userMenu = Menu.init "user-menu"
@@ -298,20 +259,16 @@ init flags url key =
       , today = epoch
       , demoUsers = []
       , auth = Checking
-      , registering = False
-      , authName = ""
-      , authEmail = ""
-      , passwordInput = PasswordInput.init "auth-password"
-      , authProblem = Nothing
-      , authBusy = False
+      , signIn = SignIn.init
+      , signingOut = False
       , calendars = Loading
       , events = Dict.empty
       , eventsProblem = Nothing
       , ticket = 0
       , people = []
-      , mode = WeekMode
-      , focus = epoch
-      , grid = TimeGrid.init "calendar-grid" |> TimeGrid.setSpan (spanOf WeekMode) |> TimeGrid.showDate epoch
+      , mode = mode
+      , focus = focus
+      , grid = TimeGrid.init "calendar-grid" |> TimeGrid.setSpan (spanOf mode) |> TimeGrid.showDate focus
       , moving = Nothing
       , returnTo = Nothing
       , mini = Calendar.init "mini-calendar"
@@ -321,16 +278,11 @@ init flags url key =
       , details = Nothing
       , editorModal = Modal.init "event-editor"
       , editor = newEditor epoch 540 ""
-      , calendarModal = Modal.init "calendar-settings"
-      , calendarForm = emptyCalendarForm
+      , calendarSettings = CalendarSettings.init
       , confirm = ConfirmDialog.init "confirm"
       , pending = Nothing
       , deleteAll = False
-      , fileDrop = FileDrop.init "import-file"
-      , file = Nothing
-      , fileTarget = Select.init "import-target" |> Select.setValue (Just "primary")
-      , fileProgress = Idle
-      , reply = Nothing
+      , import_ = Import.init
       }
     , Cmd.batch
         [ Task.perform GotZone Time.here
@@ -340,64 +292,6 @@ init flags url key =
         , Api.config GotConfig
         ]
     )
-
-
-newEditor : Date -> Int -> String -> Editor
-newEditor date minute calendarId =
-    let
-        toTime m =
-            { hour = modBy 1440 m // 60, minute = modBy 60 m }
-
-        endMinute =
-            min (minute + 60) (23 * 60 + 45)
-    in
-    { original = Nothing
-    , summary = ""
-    , allDay = False
-    , start = DateTimePicker.init "event-start" |> DateTimePicker.setValue (Just { date = date, time = toTime minute })
-    , end = DateTimePicker.init "event-end" |> DateTimePicker.setValue (Just { date = date, time = toTime endMinute })
-    , startDay = DatePicker.init "event-start-day" |> DatePicker.setValue (Just date)
-    , endDay = DatePicker.init "event-end-day" |> DatePicker.setValue (Just date)
-    , repeat = RecurrencePicker.init "event-repeat" date
-    , calendar = Select.init "event-calendar" |> Select.setValue (Just calendarId)
-    , color = Select.init "event-color" |> Select.setValue (Just "")
-    , location = ""
-    , description = ""
-    , guests = TagInput.init "event-guests"
-    , problem = Nothing
-    , busy = False
-    }
-
-
-emptyCalendarForm : CalendarForm
-emptyCalendarForm =
-    { entry = Nothing
-    , name = ""
-    , description = ""
-    , color = Select.init "calendar-color"
-    , acl = NotAsked
-    , shareWith = Select.init "share-with"
-    , shareRole = "reader"
-    , problem = Nothing
-    , busy = False
-    , export = Nothing
-    }
-
-
-pageFromUrl : Url -> Page
-pageFromUrl url =
-    case url.fragment of
-        Just "/workplace" ->
-            WorkplacePage
-
-        Just "/invitations" ->
-            InvitationsPage
-
-        Just "/import" ->
-            ImportPage
-
-        _ ->
-            CalendarPage
 
 
 pageKeys : Ids Page
@@ -450,15 +344,9 @@ type Msg
     | GotZone Time.Zone
     | GotZoneName Time.ZoneName
     | GotConfig (Result Problem { googleClientId : String, demo : List User })
-    | DemoLogin String
       -- signing in
     | GotMe (Result Problem User)
-    | SetRegistering Bool
-    | AuthName String
-    | AuthEmail String
-    | PasswordMsg PasswordInput.Msg
-    | SubmitAuth
-    | GotAuth (Result Problem User)
+    | SignInMsg SignIn.Msg
     | SignOut
     | SignedOutDone (Result Problem ())
       -- the session and the person's choices
@@ -518,36 +406,9 @@ type Msg
     | ConfirmPending
     | CancelPending
     | GotDeleted (Result Problem ())
-      -- calendars
-    | OpenNewCalendar
-    | OpenCalendarSettings CalendarEntry
-    | CalendarModalMsg Modal.Msg
-    | CalendarName String
-    | CalendarDescription String
-    | CalendarColorMsg (Select.Msg String)
-    | SaveCalendar
-    | GotCalendarCreated (Result Problem String)
-    | GotCalendarSaved (Result Problem ())
-    | GotAcl (Result Problem (List AclRule))
-    | ShareWithMsg (Select.Msg String)
-    | ShareRole String
-    | Share
-    | ChangeRole AclRule String
-    | RemoveRule AclRule
-    | GotAclChange (Result Problem ())
-    | AskDeleteCalendar CalendarEntry
-    | AskUnsubscribe CalendarEntry
-    | PrepareExport CalendarEntry
-    | GotExport CalendarEntry (Result Problem (List Event))
-      -- import
-    | FileDropMsg FileDrop.Msg
-    | GotFileText String String
-    | FileTargetMsg (Select.Msg String)
-    | ImportFile
-    | GotImportCalendar (List Event) (Result Problem String)
-    | GotFileImport (Result Problem Int)
-    | AnswerInvitation Event ResponseStatus
-    | GotInvitationImport Event ResponseStatus (Result Problem Int)
+      -- the calendar dialog and the import page
+    | CalendarSettingsMsg CalendarSettings.Msg
+    | ImportMsg Import.Msg
 
 
 update : Msg -> Model -> ( Model, Cmd Msg )
@@ -564,10 +425,22 @@ update msg model =
             case address of
                 Just url ->
                     let
+                        route =
+                            Route.parse url
+
                         page =
-                            pageFromUrl url
+                            Route.page route
+
+                        -- An address with a date opens that period.
+                        moved =
+                            case route of
+                                Dated mode date ->
+                                    showFocus { model | mode = mode, focus = date, mini = model.mini |> Calendar.setValue (Just date) |> Calendar.showDate date }
+
+                                _ ->
+                                    model
                     in
-                    ( { model | page = page, shell = AppShell.setPage (navigation (inviteCount model)) page shell }
+                    ( { moved | page = page, route = route, shell = AppShell.setPage (navigation (inviteCount model)) page shell }
                     , Cmd.batch
                         [ Cmd.map ShellMsg cmd
                         , if not (isSignedIn model) then
@@ -598,21 +471,24 @@ update msg model =
 
                 first =
                     Time.posixToMillis model.now == 0
+
+                -- The first reading of the clock puts the calendar on today, unless the address named a date.
+                opening =
+                    if first && not model.routed then
+                        today
+
+                    else
+                        model.focus
             in
             ( { model
                 | now = now
                 , writeKey = WriteKey.start (Time.posixToMillis now) model.writeKey
                 , settings = Settings.withNow now model.settings
                 , today = today
-                , focus =
-                    if first then
-                        today
-
-                    else
-                        model.focus
+                , focus = opening
                 , mini =
                     if first then
-                        model.mini |> Calendar.setValue (Just today) |> Calendar.showDate today
+                        model.mini |> Calendar.setValue (Just opening) |> Calendar.showDate opening
 
                     else
                         model.mini
@@ -624,7 +500,7 @@ update msg model =
                         identity
                    )
             , if first && isSignedIn model then
-                loadEvents { model | focus = today }
+                loadEvents { model | focus = opening }
 
               else
                 Cmd.none
@@ -699,50 +575,23 @@ update msg model =
                 in
                 ( { model | connections = connections }, Cmd.map (ConnectionsMsg session) cmd )
 
-        DemoLogin email ->
-            ( { model | authBusy = True, authProblem = Nothing }, Api.demoLogin email GotAuth )
-
         GotMe (Ok user) ->
             signedIn user model
 
         GotMe (Err _) ->
             ( { model | auth = SignedOut }, Cmd.none )
 
-        SetRegistering registering ->
-            ( { model | registering = registering, authProblem = Nothing }, Cmd.none )
-
-        AuthName text ->
-            ( { model | authName = text }, Cmd.none )
-
-        AuthEmail text ->
-            ( { model | authEmail = text }, Cmd.none )
-
-        PasswordMsg m ->
-            PasswordInput.update m model.passwordInput
-                |> Tuple.mapBoth (\p -> { model | passwordInput = p }) (Cmd.map PasswordMsg)
-
-        SubmitAuth ->
-            if model.authBusy then
-                ( model, Cmd.none )
-
-            else
-                ( { model | authBusy = True, authProblem = Nothing }
-                , if model.registering then
-                    Api.register { name = model.authName, email = model.authEmail, password = PasswordInput.value model.passwordInput, timeZone = model.zoneName } GotAuth
-
-                  else
-                    Api.login { email = model.authEmail, password = PasswordInput.value model.passwordInput } GotAuth
-                )
-
-        GotAuth (Ok user) ->
-            signedIn user { model | authBusy = False, passwordInput = PasswordInput.clear model.passwordInput }
-
-        GotAuth (Err problem) ->
-            ( { model | authBusy = False, authProblem = Just (Api.message problem) }, Cmd.none )
+        SignInMsg inner ->
+            let
+                ( signIn, cmd, outs ) =
+                    SignIn.update { zoneName = model.zoneName } inner model.signIn
+            in
+            ( { model | signIn = signIn }, Cmd.map SignInMsg cmd )
+                |> andThen (applyOuts outs)
 
         SignOut ->
             -- Busy until signed out: the workplace and connections send nothing more (see `working`).
-            ( { model | authBusy = True }, Api.logout SignedOutDone )
+            ( { model | signingOut = True }, Api.logout SignedOutDone )
 
         GotSession (Ok session) ->
             let
@@ -797,7 +646,7 @@ update msg model =
                 ( answered, Cmd.none )
 
         SignedOutDone _ ->
-            ( { model | auth = SignedOut, authBusy = False, calendars = Loading, events = Dict.empty, invites = Loading, people = [], workplace = Workplace.init (model.workSession + 1), connections = Connections.init (model.workSession + 1), workSession = model.workSession + 1 }, Cmd.none )
+            ( { model | auth = SignedOut, signingOut = False, signIn = SignIn.idle model.signIn, calendars = Loading, events = Dict.empty, invites = Loading, people = [], workplace = Workplace.init (model.workSession + 1), connections = Connections.init (model.workSession + 1), workSession = model.workSession + 1 }, Cmd.none )
 
         GotCalendars result ->
             let
@@ -990,22 +839,7 @@ update msg model =
             )
 
         GotListEntry (Ok entry) ->
-            ( { model
-                | calendars =
-                    Remote.map
-                        (List.map
-                            (\c ->
-                                if c.id == entry.id then
-                                    entry
-
-                                else
-                                    c
-                            )
-                        )
-                        model.calendars
-              }
-            , Cmd.none
-            )
+            ( replaceEntry entry model, Cmd.none )
 
         GotListEntry (Err problem) ->
             toast Theme.Danger (Api.message problem) model
@@ -1050,7 +884,7 @@ update msg model =
                     else
                         occ
             in
-            toast Theme.Success ("You answered " ++ answerText answer ++ " to " ++ event.summary ++ ".") { model | details = Maybe.map updateDetails model.details }
+            toast Theme.Success ("You answered " ++ Copy.answerText Locale.en answer ++ " to " ++ event.summary ++ ".") { model | details = Maybe.map updateDetails model.details }
                 |> andThen reloadAll
 
         GotResponse (Err problem) ->
@@ -1211,7 +1045,7 @@ update msg model =
                 editor =
                     model.editor
             in
-            case buildEvent model editor of
+            case Editor.buildEvent { zoneName = model.zoneName, primaryId = primaryId model } editor of
                 Err problem ->
                     ( { model | editor = { editor | problem = Just problem } }, Cmd.none )
 
@@ -1284,12 +1118,12 @@ update msg model =
             in
             case model.pending of
                 Just (DeleteEvent occ) ->
-                    if isRecurring occ.event && not model.deleteAll then
+                    if Ui.isRecurring occ.event && not model.deleteAll then
                         ( busy
                         , Api.patchEvent occ.calendar.id
                             occ.event.id
                             model.zoneName
-                            (Encode.object [ ( "recurrence", Encode.list Encode.string (occ.event.recurrence ++ [ exdateLine model occ ]) ) ])
+                            (Encode.object [ ( "recurrence", Encode.list Encode.string (occ.event.recurrence ++ [ Editor.exdateLine model.zoneName occ ]) ) ])
                             (GotDeleted << Result.map (\_ -> ()))
                         )
 
@@ -1313,8 +1147,8 @@ update msg model =
                 ( details, detailsCmd ) =
                     Modal.close model.detailsModal
 
-                ( calendarModal, calendarCmd ) =
-                    Modal.close model.calendarModal
+                ( calendarSettings, calendarCmd ) =
+                    CalendarSettings.close model.calendarSettings
 
                 text =
                     case model.pending of
@@ -1330,350 +1164,39 @@ update msg model =
                         Nothing ->
                             "Done."
             in
-            toast Theme.Success text { model | confirm = confirm, detailsModal = details, calendarModal = calendarModal, pending = Nothing }
+            toast Theme.Success text { model | confirm = confirm, detailsModal = details, calendarSettings = calendarSettings, pending = Nothing }
                 |> andThen reloadAll
                 |> andThen returnFocus
-                |> Tuple.mapSecond (\c -> Cmd.batch [ c, Cmd.map ConfirmMsg confirmCmd, Cmd.map DetailsModalMsg detailsCmd, Cmd.map CalendarModalMsg calendarCmd ])
+                |> Tuple.mapSecond (\c -> Cmd.batch [ c, Cmd.map ConfirmMsg confirmCmd, Cmd.map DetailsModalMsg detailsCmd, Cmd.map CalendarSettingsMsg calendarCmd ])
 
         GotDeleted (Err problem) ->
             ( { model | confirm = ConfirmDialog.setFailed problem model.confirm }, Cmd.none )
 
-        OpenNewCalendar ->
-            let
-                ( modal, cmd ) =
-                    Modal.open "new-calendar" (Modal.setInitialFocus [ "calendar-name" ] model.calendarModal)
-            in
-            ( { model | calendarModal = modal, calendarForm = emptyCalendarForm }, Cmd.map CalendarModalMsg cmd )
-
-        OpenCalendarSettings entry ->
-            let
-                ( modal, cmd ) =
-                    Modal.open ("calendar-settings-" ++ domId entry.id) model.calendarModal
-
-                colorId =
-                    Gcal.calendarColors
-                        |> List.filter (\( _, hex, _ ) -> hex == entry.backgroundColor)
-                        |> List.head
-                        |> Maybe.map (\( id, _, _ ) -> id)
-                        |> Maybe.withDefault ""
-            in
-            ( { model
-                | calendarModal = modal
-                , calendarForm =
-                    { emptyCalendarForm
-                        | entry = Just entry
-                        , name = entry.summary
-                        , description = entry.description
-                        , color = Select.init "calendar-color" |> Select.setValue (Just colorId)
-                        , acl =
-                            if entry.accessRole == Owner then
-                                Loading
-
-                            else
-                                NotAsked
-                    }
-              }
-            , Cmd.batch
-                [ Cmd.map CalendarModalMsg cmd
-                , if entry.accessRole == Owner then
-                    Api.aclList entry.id GotAcl
-
-                  else
-                    Cmd.none
-                ]
-            )
-
-        CalendarModalMsg m ->
-            Modal.update m model.calendarModal
-                |> Tuple.mapBoth (\s -> { model | calendarModal = s }) (Cmd.map CalendarModalMsg)
-
-        CalendarName text ->
-            updateCalendarForm (\f -> { f | name = text, problem = Nothing }) model
-
-        CalendarDescription text ->
-            updateCalendarForm (\f -> { f | description = text }) model
-
-        CalendarColorMsg m ->
-            let
-                form =
-                    model.calendarForm
-
-                ( color, cmd ) =
-                    Select.update m form.color
-
-                changed =
-                    Select.value color /= Select.value form.color
-            in
-            ( { model | calendarForm = { form | color = color } }
-            , Cmd.batch
-                [ Cmd.map CalendarColorMsg cmd
-                , case ( changed, form.entry, Select.value color ) of
-                    ( True, Just entry, Just colorId ) ->
-                        Api.patchListEntry entry.id [ ( "colorId", Encode.string colorId ) ] GotListEntry
-
-                    _ ->
-                        Cmd.none
-                ]
-            )
-
-        SaveCalendar ->
-            let
-                form =
-                    model.calendarForm
-            in
-            if String.trim form.name == "" then
-                updateCalendarForm (\f -> { f | problem = Just "Give the calendar a name." }) model
-
-            else
-                let
-                    next =
-                        { model | calendarForm = { form | busy = True, problem = Nothing } }
-                in
-                case form.entry of
-                    Just entry ->
-                        ( next, Api.patchCalendar entry.id { summary = String.trim form.name, description = form.description } GotCalendarSaved )
-
-                    Nothing ->
-                        let
-                            calendar =
-                                { summary = String.trim form.name, description = form.description, timeZone = model.zoneName }
-
-                            ( writeKey, key ) =
-                                WriteKey.for Api.calendarsUrl (Api.calendarBody calendar) model.writeKey
-                        in
-                        ( { next | writeKey = writeKey }, Api.createCalendarOnce key calendar GotCalendarCreated )
-
-        GotCalendarCreated (Ok _) ->
-            let
-                ( modal, cmd ) =
-                    Modal.close model.calendarModal
-            in
-            toast Theme.Success ("The calendar “" ++ String.trim model.calendarForm.name ++ "” was created. Share it from its settings.") { model | calendarModal = modal, calendarForm = emptyCalendarForm, writeKey = WriteKey.confirm model.writeKey }
-                |> andThen reloadAll
-                |> Tuple.mapSecond (\c -> Cmd.batch [ c, Cmd.map CalendarModalMsg cmd ])
-
-        GotCalendarCreated (Err problem) ->
-            updateCalendarForm (\f -> { f | busy = False, problem = Just (Api.message problem) }) model
-
-        GotCalendarSaved (Ok ()) ->
-            toast Theme.Success "The calendar was saved." model
-                |> andThen (updateCalendarForm (\f -> { f | busy = False }))
-                |> andThen reloadAll
-
-        GotCalendarSaved (Err problem) ->
-            updateCalendarForm (\f -> { f | busy = False, problem = Just (Api.message problem) }) model
-
-        GotAcl result ->
-            updateCalendarForm (\f -> { f | acl = Remote.fromResult result }) model
-
-        ShareWithMsg m ->
-            let
-                form =
-                    model.calendarForm
-
-                ( shareWith, cmd ) =
-                    Select.update m form.shareWith
-            in
-            ( { model | calendarForm = { form | shareWith = shareWith, problem = Nothing } }, Cmd.map ShareWithMsg cmd )
-
-        ShareRole role ->
-            updateCalendarForm (\f -> { f | shareRole = role }) model
-
-        Share ->
-            let
-                form =
-                    model.calendarForm
-            in
-            case ( form.entry, Select.value form.shareWith ) of
-                ( Just entry, Just email ) ->
+        CalendarSettingsMsg inner ->
+            case contextOf model of
+                Just ctx ->
                     let
-                        body =
-                            Encode.object [ ( "calendarId", Encode.string entry.id ), ( "email", Encode.string email ), ( "role", Encode.string form.shareRole ) ]
-
-                        ( writeKey, key ) =
-                            WriteKey.for "collaboration/share" body model.writeKey
+                        ( calendarSettings, cmd, outs ) =
+                            CalendarSettings.update ctx inner model.calendarSettings
                     in
-                    ( { model | calendarForm = { form | busy = True }, writeKey = writeKey }
-                    , Api.connectionWrite key "collaboration/share" body (Decode.succeed ()) GotAclChange
-                    )
-
-                _ ->
-                    updateCalendarForm (\f -> { f | problem = Just "Choose a person, or write an email address." }) model
-
-        ChangeRole rule role ->
-            case model.calendarForm.entry of
-                Just entry ->
-                    ( model, Api.aclInsert entry.id { email = rule.email, role = Gcal.accessRoleFromString role } (GotAclChange << Result.map (\_ -> ())) )
+                    ( { model | calendarSettings = calendarSettings }, Cmd.map CalendarSettingsMsg cmd )
+                        |> andThen (applyOuts outs)
 
                 Nothing ->
                     ( model, Cmd.none )
 
-        RemoveRule rule ->
-            case model.calendarForm.entry of
-                Just entry ->
-                    ( model, Api.aclDelete entry.id rule.id GotAclChange )
-
-                Nothing ->
-                    ( model, Cmd.none )
-
-        GotAclChange (Ok ()) ->
-            case model.calendarForm.entry of
-                Just entry ->
-                    updateCalendarForm (\f -> { f | busy = False, shareWith = Select.clear f.shareWith }) { model | writeKey = WriteKey.confirm model.writeKey }
-                        |> andThen (\m -> ( m, Api.aclList entry.id GotAcl ))
-
-                Nothing ->
-                    ( model, Cmd.none )
-
-        GotAclChange (Err problem) ->
-            updateCalendarForm (\f -> { f | busy = False, problem = Just (Api.message problem) }) model
-
-        AskDeleteCalendar entry ->
-            ask (DeleteCalendar entry) "calendar-delete" model
-
-        AskUnsubscribe entry ->
-            ask (Unsubscribe entry) "calendar-unsubscribe" model
-
-        PrepareExport entry ->
-            ( model
-            , Api.events
-                { calendarId = entry.id
-                , from = Date.fromEpochDay 0
-                , to = Date.addDays 36500 model.today
-                , zone = model.zoneName
-                }
-                (GotExport entry)
-            )
-
-        GotExport entry (Ok events) ->
-            let
-                text =
-                    Ics.export { zoneName = model.zoneName, now = model.now, name = entry.summary } events
-            in
-            updateCalendarForm (\f -> { f | export = Just text }) model
-
-        GotExport _ (Err problem) ->
-            toast Theme.Danger (Api.message problem) model
-
-        FileDropMsg m ->
-            let
-                ( fileDrop, cmd ) =
-                    FileDrop.update m model.fileDrop
-
-                read =
-                    case FileDrop.rawFiles fileDrop of
-                        file :: _ ->
-                            if FileDrop.rawFiles model.fileDrop /= FileDrop.rawFiles fileDrop then
-                                Task.perform (GotFileText (File.name file)) (File.toString file)
-
-                            else
-                                Cmd.none
-
-                        [] ->
-                            Cmd.none
-            in
-            ( { model
-                | fileDrop = fileDrop
-                , file =
-                    if List.isEmpty (FileDrop.rawFiles fileDrop) then
-                        Nothing
-
-                    else
-                        model.file
-              }
-            , Cmd.batch [ Cmd.map FileDropMsg cmd, read ]
-            )
-
-        GotFileText name text ->
-            ( { model | file = Just ( name, readImport name text ), fileProgress = Idle, reply = Nothing }, Cmd.none )
-
-        FileTargetMsg m ->
-            Select.update m model.fileTarget
-                |> Tuple.mapBoth (\s -> { model | fileTarget = s }) (Cmd.map FileTargetMsg)
-
-        ImportFile ->
-            case model.file of
-                Just ( name, Ok (IcsFile calendar) ) ->
+        ImportMsg inner ->
+            case contextOf model of
+                Just ctx ->
                     let
-                        target =
-                            Select.value model.fileTarget |> Maybe.withDefault "primary"
+                        ( import_, cmd, outs ) =
+                            Import.update ctx inner model.import_
                     in
-                    if target == "new" then
-                        ( { model | fileProgress = Working }
-                        , Api.createCalendar
-                            { summary =
-                                if calendar.name == "" then
-                                    String.replace ".ics" "" name
+                    ( { model | import_ = import_ }, Cmd.map ImportMsg cmd )
+                        |> andThen (applyOuts outs)
 
-                                else
-                                    calendar.name
-                            , description = ""
-                            , timeZone =
-                                if calendar.timeZone == "" then
-                                    model.zoneName
-
-                                else
-                                    calendar.timeZone
-                            }
-                            (GotImportCalendar calendar.events)
-                        )
-
-                    else
-                        ( { model | fileProgress = Working }, importEvents target calendar.events GotFileImport )
-
-                Just ( _, Ok (GoogleFile entry items) ) ->
-                    ( { model | fileProgress = Working }
-                    , Api.googleImport entry items
-                        |> Task.map .imported
-                        |> Task.attempt GotFileImport
-                    )
-
-                _ ->
+                Nothing ->
                     ( model, Cmd.none )
-
-        GotImportCalendar events (Ok calendarId) ->
-            ( model, importEvents calendarId events GotFileImport )
-
-        GotImportCalendar _ (Err problem) ->
-            ( { model | fileProgress = ImportFailed (Api.message problem) }, Cmd.none )
-
-        GotFileImport (Ok count) ->
-            ( { model | fileProgress = Done (Format.plural Locale.en count { one = "1 event was imported.", other = String.fromInt count ++ " events were imported." }) }, Cmd.none )
-                |> andThen reloadAll
-
-        GotFileImport (Err problem) ->
-            ( { model | fileProgress = ImportFailed (Api.message problem) }, Cmd.none )
-
-        AnswerInvitation event status ->
-            case model.auth of
-                SignedIn user ->
-                    ( { model | fileProgress = Working }
-                    , importEvents "primary" [ withAnswer user status event ] (GotInvitationImport event status)
-                    )
-
-                _ ->
-                    ( model, Cmd.none )
-
-        GotInvitationImport event status (Ok _) ->
-            case model.auth of
-                SignedIn user ->
-                    ( { model
-                        | fileProgress = Done ("“" ++ event.summary ++ "” is in your calendar, answered " ++ answerText status ++ ".")
-                        , reply =
-                            Just
-                                ( "reply.ics"
-                                , Ics.reply { zoneName = model.zoneName, now = model.now, email = user.email, name = user.name, status = status } event
-                                )
-                      }
-                    , Cmd.none
-                    )
-                        |> andThen reloadAll
-
-                _ ->
-                    ( model, Cmd.none )
-
-        GotInvitationImport _ _ (Err problem) ->
-            ( { model | fileProgress = ImportFailed (Api.message problem) }, Cmd.none )
 
 
 
@@ -1707,6 +1230,78 @@ toast tone text model =
         |> Tuple.mapBoth (\t -> { model | toasts = t }) (Cmd.map ToastMsg)
 
 
+replaceEntry : CalendarEntry -> Model -> Model
+replaceEntry entry model =
+    { model
+        | calendars =
+            Remote.map
+                (List.map
+                    (\c ->
+                        if c.id == entry.id then
+                            entry
+
+                        else
+                            c
+                    )
+                )
+                model.calendars
+    }
+
+
+{-| What every page is given, once someone is signed in.
+-}
+contextOf : Model -> Maybe Context
+contextOf model =
+    case model.auth of
+        SignedIn user ->
+            Just (contextFor user model)
+
+        _ ->
+            Nothing
+
+
+contextFor : User -> Model -> Context
+contextFor user model =
+    { settings = model.settings
+    , user = user
+    , zone = model.zone
+    , zoneName = model.zoneName
+    , now = model.now
+    , today = model.today
+    , calendars = Remote.toMaybe model.calendars |> Maybe.withDefault []
+    , people = model.people
+    }
+
+
+{-| Does what the pages asked for, in the order they asked.
+-}
+applyOuts : List Out -> Model -> ( Model, Cmd Msg )
+applyOuts outs model =
+    List.foldl (\out acc -> andThen (applyOut out) acc) ( model, Cmd.none ) outs
+
+
+applyOut : Out -> Model -> ( Model, Cmd Msg )
+applyOut out model =
+    case out of
+        Notify tone text ->
+            toast tone text model
+
+        Context.Reload ->
+            reloadAll model
+
+        SignedInAs user ->
+            signedIn user model
+
+        EntryChanged entry ->
+            ( replaceEntry entry model, Cmd.none )
+
+        AskDeleteCalendar entry ->
+            ask (DeleteCalendar entry) "calendar-delete" model
+
+        AskUnsubscribe entry ->
+            ask (Unsubscribe entry) "calendar-unsubscribe" model
+
+
 ask : Pending -> String -> Model -> ( Model, Cmd Msg )
 ask pending opener model =
     let
@@ -1731,7 +1326,7 @@ would be refused (401).
 -}
 working : Model -> Bool
 working model =
-    isSignedIn model && not model.authBusy
+    isSignedIn model && not model.signingOut
 
 
 signedIn : User -> Model -> ( Model, Cmd Msg )
@@ -1897,44 +1492,6 @@ spanOf mode =
             TimeGrid.week Time.Mon
 
 
-modeFromKey : String -> Mode
-modeFromKey key =
-    case key of
-        "day" ->
-            DayMode
-
-        "workweek" ->
-            WorkWeekMode
-
-        "month" ->
-            MonthMode
-
-        "agenda" ->
-            AgendaMode
-
-        _ ->
-            WeekMode
-
-
-modeKey : Mode -> String
-modeKey mode =
-    case mode of
-        DayMode ->
-            "day"
-
-        WorkWeekMode ->
-            "workweek"
-
-        WeekMode ->
-            "week"
-
-        MonthMode ->
-            "month"
-
-        AgendaMode ->
-            "agenda"
-
-
 step : Int -> Model -> Date
 step direction model =
     case model.mode of
@@ -2029,119 +1586,7 @@ inviteCount model =
 
 pendingInvites : Model -> List Event
 pendingInvites model =
-    Remote.toMaybe model.invites
-        |> Maybe.withDefault []
-        |> List.filter
-            (\e ->
-                case Gcal.selfAttendee e of
-                    Just me ->
-                        me.responseStatus == NeedsAction && not me.organizer
-
-                    Nothing ->
-                        False
-            )
-
-
-isRecurring : Event -> Bool
-isRecurring event =
-    List.any (String.startsWith "RRULE") event.recurrence
-
-
-domId : String -> String
-domId text =
-    String.map
-        (\c ->
-            if Char.isAlphaNum c then
-                c
-
-            else
-                '-'
-        )
-        text
-
-
-answerText : ResponseStatus -> String
-answerText status =
-    case status of
-        Accepted ->
-            "yes"
-
-        Tentative ->
-            "maybe"
-
-        Declined ->
-            "no"
-
-        NeedsAction ->
-            "not yet"
-
-
-withAnswer : User -> ResponseStatus -> Event -> Event
-withAnswer user status event =
-    let
-        mine a =
-            a.email == String.toLower user.email
-    in
-    if List.any mine event.attendees then
-        { event
-            | attendees =
-                List.map
-                    (\a ->
-                        if mine a then
-                            { a | responseStatus = status }
-
-                        else
-                            a
-                    )
-                    event.attendees
-        }
-
-    else
-        { event | attendees = event.attendees ++ [ { email = user.email, displayName = user.name, self = True, organizer = False, optional = False, responseStatus = status } ] }
-
-
-importEvents : String -> List Event -> (Result Problem Int -> Msg) -> Cmd Msg
-importEvents calendarId events toMsg =
-    events
-        |> List.map (Api.importEvent calendarId)
-        |> Task.sequence
-        |> Task.map List.length
-        |> Task.attempt toMsg
-
-
-readImport : String -> String -> Result String ImportContent
-readImport name text =
-    if String.endsWith ".json" (String.toLower name) then
-        Decode.decodeString
-            (Decode.map3
-                (\summary zone items ->
-                    GoogleFile
-                        { id = ""
-                        , summary =
-                            if summary == "" then
-                                String.replace ".json" "" name
-
-                            else
-                                summary
-                        , description = ""
-                        , timeZone = zone
-                        , backgroundColor = "#4986e7"
-                        , foregroundColor = "#000000"
-                        , accessRole = Owner
-                        , primary = False
-                        , selected = True
-                        }
-                        items
-                )
-                (Decode.oneOf [ Decode.field "summary" Decode.string, Decode.succeed "" ])
-                (Decode.oneOf [ Decode.field "timeZone" Decode.string, Decode.succeed "UTC" ])
-                (Decode.field "items" (Decode.list Decode.value))
-            )
-            text
-            |> Result.mapError (\_ -> "This JSON is not a Google Calendar events list (it needs an “items” list).")
-
-    else
-        Ics.parse text |> Result.map IcsFile
+    Invitations.pending model.invites
 
 
 updateEditor : (Editor -> Editor) -> Model -> ( Model, Cmd Msg )
@@ -2183,7 +1628,7 @@ findOccurrence key model =
         ( from, to ) =
             fetchRange model
     in
-    occurrencesBetween model from to
+    Occurrence.between (Remote.toMaybe model.calendars |> Maybe.withDefault []) model.events from to
         |> List.filter (\o -> o.key == key)
         |> List.head
 
@@ -2297,11 +1742,6 @@ gridEvents model occurrences =
             List.map (Occurrence.toGridEvent model.zone) occurrences
 
 
-updateCalendarForm : (CalendarForm -> CalendarForm) -> Model -> ( Model, Cmd Msg )
-updateCalendarForm f model =
-    ( { model | calendarForm = f model.calendarForm }, Cmd.none )
-
-
 openEditor : Editor -> String -> Model -> ( Model, Cmd Msg )
 openEditor editor opener model =
     let
@@ -2309,247 +1749,6 @@ openEditor editor opener model =
             Modal.open opener (Modal.setInitialFocus [ "event-title" ] model.editorModal)
     in
     ( { model | editor = editor, editorModal = modal }, Cmd.map EditorModalMsg cmd )
-
-
-toWall : DateTimePicker.DateTime -> Int
-toWall dt =
-    Date.toEpochDay dt.date * 1440 + dt.time.hour * 60 + dt.time.minute
-
-
-fromWall : Int -> DateTimePicker.DateTime
-fromWall wall =
-    let
-        day =
-            floor (toFloat wall / 1440)
-
-        minute =
-            wall - day * 1440
-    in
-    { date = Date.fromEpochDay day, time = { hour = minute // 60, minute = modBy 60 minute } }
-
-
-{-| The editor for an existing event: a recurring event is edited as a series,
-from its first date.
--}
-editorFor : Occurrence -> Editor
-editorFor occ =
-    let
-        event =
-            occ.event
-
-        base =
-            newEditor occ.date 540 occ.calendar.id
-    in
-    { base
-        | original = Just occ
-        , summary = event.summary
-        , location = event.location
-        , description = event.description
-        , color = Select.init "event-color" |> Select.setValue (Just event.colorId)
-        , guests = TagInput.init "event-guests" |> TagInput.setValues (List.filter (not << .organizer) event.attendees |> List.map .email)
-    }
-        |> (\e ->
-                case ( event.start, event.end ) of
-                    ( AllDay s, AllDay en ) ->
-                        { e
-                            | allDay = True
-                            , startDay = DatePicker.setValue (Just s) e.startDay
-                            , endDay = DatePicker.setValue (Just (Date.addDays -1 en)) e.endDay
-                            , repeat = RecurrencePicker.init "event-repeat" s |> RecurrencePicker.setValue (Occurrence.rule event)
-                        }
-
-                    _ ->
-                        let
-                            s =
-                                fromWall (Occurrence.wallOf event.start)
-
-                            en =
-                                fromWall (Occurrence.wallOf event.end)
-                        in
-                        { e
-                            | allDay = False
-                            , start = DateTimePicker.setValue (Just s) e.start
-                            , end = DateTimePicker.setValue (Just en) e.end
-                            , startDay = DatePicker.setValue (Just s.date) e.startDay
-                            , endDay = DatePicker.setValue (Just en.date) e.endDay
-                            , repeat = RecurrencePicker.init "event-repeat" s.date |> RecurrencePicker.setValue (Occurrence.rule event)
-                        }
-           )
-
-
-buildEvent : Model -> Editor -> Result String ( String, Event )
-buildEvent model editor =
-    let
-        times =
-            if editor.allDay then
-                case ( DatePicker.value editor.startDay, DatePicker.value editor.endDay ) of
-                    ( Just s, Just e ) ->
-                        if Date.compare e s == LT then
-                            Err "The event ends before it starts."
-
-                        else
-                            Ok ( AllDay s, AllDay (Date.addDays 1 e) )
-
-                    _ ->
-                        Err "Choose the first and the last day."
-
-            else
-                case ( DateTimePicker.value editor.start, DateTimePicker.value editor.end ) of
-                    ( Just s, Just e ) ->
-                        if toWall e <= toWall s then
-                            Err "The event must end after it starts."
-
-                        else
-                            Ok
-                                ( Timed { date = s.date, minute = s.time.hour * 60 + s.time.minute, offset = "", timeZone = model.zoneName }
-                                , Timed { date = e.date, minute = e.time.hour * 60 + e.time.minute, offset = "", timeZone = model.zoneName }
-                                )
-
-                    _ ->
-                        Err "Choose when the event starts and ends."
-
-        original =
-            Maybe.map .event editor.original
-
-        recurrence startTime =
-            case RecurrencePicker.value editor.repeat of
-                Just r ->
-                    let
-                        keptExdates =
-                            case original of
-                                Just o ->
-                                    if Occurrence.wallOf o.start == Occurrence.wallOf startTime then
-                                        List.filter (String.startsWith "EXDATE") o.recurrence
-
-                                    else
-                                        []
-
-                                Nothing ->
-                                    []
-                    in
-                    Ok (("RRULE:" ++ Recurrence.toRRule r) :: keptExdates)
-
-                Nothing ->
-                    case RecurrencePicker.problem editor.repeat of
-                        Just problem ->
-                            Err (RecurrencePicker.problemText Locale.en problem)
-
-                        Nothing ->
-                            Ok []
-
-        previousAnswer email =
-            original
-                |> Maybe.map .attendees
-                |> Maybe.withDefault []
-                |> List.filter (\a -> a.email == email)
-                |> List.head
-
-        attendees =
-            TagInput.values editor.guests
-                |> List.map String.toLower
-                |> List.map
-                    (\email ->
-                        previousAnswer email
-                            |> Maybe.withDefault { email = email, displayName = "", self = False, organizer = False, optional = False, responseStatus = NeedsAction }
-                    )
-                |> (\guests ->
-                        case original of
-                            Just o ->
-                                List.filter .organizer o.attendees ++ guests
-
-                            Nothing ->
-                                guests
-                   )
-    in
-    times
-        |> Result.andThen
-            (\( start, end ) ->
-                recurrence start
-                    |> Result.map
-                        (\rec ->
-                            let
-                                base =
-                                    Maybe.withDefault (Gcal.emptyEvent start end) original
-                            in
-                            ( Select.value editor.calendar |> Maybe.withDefault (primaryId model)
-                            , { base
-                                | summary = String.trim editor.summary
-                                , location = String.trim editor.location
-                                , description = editor.description
-                                , start = start
-                                , end = end
-                                , recurrence = rec
-                                , attendees =
-                                    if List.all .organizer attendees then
-                                        []
-
-                                    else
-                                        attendees
-                                , colorId = Select.value editor.color |> Maybe.withDefault ""
-                                , organizer = Nothing
-                                , iCalUID = ""
-                              }
-                            )
-                        )
-            )
-
-
-exdateLine : Model -> Occurrence -> String
-exdateLine model occ =
-    let
-        compact =
-            String.replace "-" "" (Date.toIso occ.date)
-    in
-    if occ.allDay then
-        "EXDATE;VALUE=DATE:" ++ compact
-
-    else
-        let
-            minute =
-                modBy 1440 occ.start
-        in
-        "EXDATE;TZID="
-            ++ model.zoneName
-            ++ ":"
-            ++ compact
-            ++ "T"
-            ++ String.padLeft 2 '0' (String.fromInt (minute // 60))
-            ++ String.padLeft 2 '0' (String.fromInt (modBy 60 minute))
-            ++ "00"
-
-
-{-| The occurrences of the shown calendars between two dates. An event that is
-on the person's own calendar and on a calendar shared with them (an
-invitation they also see there) is shown once, from their own.
--}
-occurrencesBetween : Model -> Date -> Date -> List Occurrence
-occurrencesBetween model from to =
-    let
-        calendars =
-            Remote.toMaybe model.calendars
-                |> Maybe.withDefault []
-                |> List.filter .selected
-                |> List.sortBy
-                    (\c ->
-                        if c.primary then
-                            0
-
-                        else
-                            1
-                    )
-
-        step_ calendar ( seen, acc ) =
-            let
-                events =
-                    Dict.get calendar.id model.events
-                        |> Maybe.withDefault []
-                        |> List.filter (\e -> not (List.member e.id seen))
-            in
-            ( List.map .id events ++ seen
-            , acc ++ List.concatMap (Occurrence.expand { from = from, to = to } calendar) events
-            )
-    in
-    List.foldl step_ ( [], [] ) calendars |> Tuple.second
 
 
 
@@ -2561,19 +1760,13 @@ view model =
     { title =
         case ( Time.posixToMillis model.now == 0, model.page ) of
             ( True, _ ) ->
-                "Calendar"
+                Route.title (Settings.locale model.settings) Route.Home
 
             ( _, CalendarPage ) ->
-                periodTitle model ++ " · Calendar"
+                periodTitle model ++ " · " ++ Route.title (Settings.locale model.settings) Route.Home
 
-            ( _, WorkplacePage ) ->
-                "Company workspace · Northstar"
-
-            ( _, InvitationsPage ) ->
-                "Invitations · Calendar"
-
-            ( _, ImportPage ) ->
-                "Import · Calendar"
+            _ ->
+                Route.title (Settings.locale model.settings) model.route
     , body =
         [ Klar.stylesheetFor model.settings
         , case ( Time.posixToMillis model.now == 0, model.auth ) of
@@ -2584,9 +1777,13 @@ view model =
                 Layout.container [ Layout.padding 8 ] [ Spinner.view [ Spinner.label "Loading" ] ]
 
             ( _, SignedOut ) ->
-                viewAuth model
+                SignIn.view model.settings model.demoUsers model.signIn |> Html.map SignInMsg
 
             ( _, SignedIn user ) ->
+                let
+                    ctx =
+                        contextFor user model
+                in
                 AppShell.view
                     [ AppShell.state ShellMsg model.shell
                     , AppShell.settings model.settings
@@ -2605,9 +1802,9 @@ view model =
                         )
                     , AppShell.actions [ Button.view [ Button.ghost, Button.small, Button.icon Icon.logOut, Button.onClick SignOut ] "Sign out" ]
                     , AppShell.overlays
-                        [ viewDetails model
+                        [ EventDetails.view { modal = model.detailsModal, onModal = DetailsModalMsg, onDelete = AskDeleteEvent, onEdit = EditOccurrence, onRespond = Respond } model.details
                         , viewEditor model
-                        , viewCalendarDialog model
+                        , CalendarSettings.view ctx model.calendarSettings |> Overlay.map CalendarSettingsMsg
                         , viewConfirm model
                         , Toast.view ToastMsg [] model.toasts
                         ]
@@ -2620,119 +1817,13 @@ view model =
                             Workplace.view model.workplace |> Html.map (WorkplaceMsg model.workSession)
 
                         InvitationsPage ->
-                            viewInvitations model
+                            viewInvitations ctx model
 
                         ImportPage ->
-                            viewImport model
+                            viewImport ctx model
                     ]
         ]
     }
-
-
-
--- SIGNING IN
-
-
-viewAuth : Model -> Html Msg
-viewAuth model =
-    Layout.container [ Layout.maxWidth 440, Layout.padding 8 ]
-        [ Layout.stack [ Layout.gap 4 ]
-            [ Text.title "Northstar"
-            , Text.secondary "A company workspace with 5,006 employees, 30,000 tasks, projects, approvals and shared calendars."
-            , if List.isEmpty model.demoUsers then
-                Html.text ""
-
-              else
-                Card.view [ Card.title "Try it as", Card.subtitle "Ada: administrator · Bob and Dana: managers · Cleo and Frida: employees · Evan: auditor. No password needed." ]
-                    [ Layout.stack [ Layout.gap 2 ]
-                        (List.map
-                            (\u ->
-                                Button.view [ Button.block, Button.icon Icon.logIn, Button.onClick (DemoLogin u.email), Button.disabled model.authBusy ]
-                                    (u.name ++ " (" ++ u.email ++ ")")
-                            )
-                            model.demoUsers
-                        )
-                    ]
-            , Card.view
-                [ Card.title
-                    (if model.registering then
-                        "Create an account"
-
-                     else
-                        "Sign in"
-                    )
-                ]
-                [ Html.form [ Attr.novalidate True, onSubmit SubmitAuth ]
-                    [ Layout.stack [ Layout.gap 3 ]
-                        ([ SegmentedControl.view
-                            [ SegmentedControl.options [ SegmentedControl.option "login" "Sign in", SegmentedControl.option "register" "Register" ]
-                            , SegmentedControl.selected
-                                (if model.registering then
-                                    "register"
-
-                                 else
-                                    "login"
-                                )
-                            , SegmentedControl.onChange (\k -> SetRegistering (k == "register"))
-                            , SegmentedControl.label "Account"
-                            , SegmentedControl.labelHidden
-                            , SegmentedControl.fullWidth
-                            ]
-                         ]
-                            ++ (if model.registering then
-                                    [ TextInput.view [ TextInput.label "Name", TextInput.id "auth-name", TextInput.value model.authName, TextInput.onInput AuthName, TextInput.autocomplete "name", TextInput.required ] ]
-
-                                else
-                                    []
-                               )
-                            ++ [ TextInput.view [ TextInput.label "Email", TextInput.id "auth-email", TextInput.email, TextInput.value model.authEmail, TextInput.onInput AuthEmail, TextInput.autocomplete "email", TextInput.required ]
-                               , PasswordInput.view PasswordMsg
-                                    [ PasswordInput.label "Password"
-                                    , PasswordInput.onEnter SubmitAuth
-                                    , if model.registering then
-                                        PasswordInput.newPassword
-
-                                      else
-                                        PasswordInput.currentPassword
-                                    , PasswordInput.hint
-                                        (if model.registering then
-                                            "At least 8 characters."
-
-                                         else
-                                            ""
-                                        )
-                                    , PasswordInput.required
-                                    ]
-                                    model.passwordInput
-                               , case model.authProblem of
-                                    Just problem ->
-                                        Alert.view [ Alert.tone Theme.Danger ] problem
-
-                                    Nothing ->
-                                        Html.text ""
-                               , Button.view
-                                    [ Button.primary
-                                    , Button.block
-                                    , Button.submit
-                                    , Button.loading model.authBusy
-                                    ]
-                                    (if model.registering then
-                                        "Create account"
-
-                                     else
-                                        "Sign in"
-                                    )
-                               ]
-                        )
-                    ]
-                ]
-            ]
-        ]
-
-
-onSubmit : Msg -> Html.Attribute Msg
-onSubmit msg =
-    Html.Events.preventDefaultOn "submit" (Decode.succeed ( msg, True ))
 
 
 
@@ -2756,7 +1847,7 @@ viewSidebar model =
         , Button.view [ Button.primary, Button.block, Button.icon Icon.plus, Button.onClick OpenNew, Button.id "create-event-side" ] "Create event"
         , Calendar.view MiniMsg [ Calendar.ariaLabel "Go to date", Calendar.size Theme.Small ] (Calendar.setToday model.today model.mini)
         , calendarSection "My calendars"
-            (Just (Button.iconOnly [ Button.ghost, Button.small, Button.onClick OpenNewCalendar, Button.id "new-calendar" ] Icon.plus "New calendar"))
+            (Just (Button.iconOnly [ Button.ghost, Button.small, Button.onClick (CalendarSettingsMsg CalendarSettings.OpenNew), Button.id "new-calendar" ] Icon.plus "New calendar"))
             mine
         , if List.isEmpty others then
             Html.text ""
@@ -2799,7 +1890,7 @@ calendarRow entry =
         , Button.iconOnly
             [ Button.ghost
             , Button.small
-            , Button.onClick (OpenCalendarSettings entry)
+            , Button.onClick (CalendarSettingsMsg (CalendarSettings.OpenSettings entry))
             , Button.id ("calendar-settings-" ++ domId entry.id)
             ]
             Icon.settings
@@ -2848,7 +1939,7 @@ viewCalendarPage model =
             visibleRange model
 
         occurrences =
-            occurrencesBetween model from to
+            Occurrence.between (Remote.toMaybe model.calendars |> Maybe.withDefault []) model.events from to
 
         -- The events of every shown calendar. A calendar whose events failed is said in the
         -- alert above the grid (with Try again); the others are drawn.
@@ -2946,222 +2037,6 @@ viewCalendarPage model =
 
 
 -- EVENT DETAILS
-
-
-viewDetails : Model -> Overlay Msg
-viewDetails model =
-    case model.details of
-        Nothing ->
-            Modal.view DetailsModalMsg [] model.detailsModal "Event" []
-
-        Just occ ->
-            let
-                event =
-                    occ.event
-
-                busyOnly =
-                    occ.calendar.accessRole == FreeBusyReader
-
-                me =
-                    Gcal.selfAttendee event
-
-                isGuest =
-                    case me of
-                        Just a ->
-                            not a.organizer
-
-                        Nothing ->
-                            False
-
-                editable =
-                    Gcal.canEdit occ.calendar && not isGuest && not busyOnly
-
-                line icon content =
-                    Layout.row [ Layout.gap 2, Layout.alignStart ]
-                        [ Html.span [ Attr.style "color" "var(--klar-text-muted)", Attr.style "padding-top" "2px" ] [ Icon.view icon ]
-                        , Html.div [ Attr.style "min-width" "0", Attr.style "white-space" "pre-wrap", Attr.style "overflow-wrap" "anywhere" ] content
-                        ]
-            in
-            Modal.view DetailsModalMsg
-                [ Modal.subtitle (Format.dateLong Locale.en occ.date ++ " · " ++ Occurrence.timeRange occ)
-                , Modal.medium
-                , Modal.footerStart
-                    (if editable then
-                        [ Button.view [ Button.danger, Button.ghost, Button.icon Icon.trash, Button.onClick (AskDeleteEvent occ), Button.id "details-delete" ] "Delete" ]
-
-                     else if isGuest then
-                        [ Button.view [ Button.ghost, Button.icon Icon.trash, Button.onClick (Respond event Declined), Button.id "details-delete" ] "Remove (declines)" ]
-
-                     else
-                        []
-                    )
-                , Modal.footer
-                    (if editable then
-                        [ Button.view [ Button.primary, Button.icon Icon.edit, Button.onClick (EditOccurrence occ) ] "Edit" ]
-
-                     else
-                        []
-                    )
-                ]
-                model.detailsModal
-                (if busyOnly then
-                    "Busy"
-
-                 else if event.summary == "" then
-                    "(No title)"
-
-                 else
-                    event.summary
-                )
-                [ Layout.stack [ Layout.gap 3 ]
-                    (List.filterMap identity
-                        [ case Occurrence.rule event of
-                            Just r ->
-                                Just (line Icon.refresh [ Html.text (Recurrence.describe Locale.en r) ])
-
-                            Nothing ->
-                                if isRecurring event then
-                                    Just (line Icon.refresh [ Html.text "Repeats (a rule this calendar cannot show)" ])
-
-                                else
-                                    Nothing
-                        , Just
-                            (line Icon.calendar
-                                [ Html.text occ.calendar.summary ]
-                            )
-                        , if event.location == "" || busyOnly then
-                            Nothing
-
-                          else
-                            Just (line Icon.mapPin [ Html.text event.location ])
-                        , if event.description == "" || busyOnly then
-                            Nothing
-
-                          else
-                            Just (line Icon.fileText [ Html.text event.description ])
-                        , case event.organizer of
-                            Just o ->
-                                if busyOnly then
-                                    Nothing
-
-                                else
-                                    Just (line Icon.user [ Html.text ("Organizer: " ++ nameOf o.displayName o.email) ])
-
-                            Nothing ->
-                                Nothing
-                        , if List.isEmpty event.attendees || busyOnly then
-                            Nothing
-
-                          else
-                            Just (viewGuests event)
-                        , case me of
-                            Just a ->
-                                if a.organizer then
-                                    Nothing
-
-                                else
-                                    Just
-                                        (SegmentedControl.view
-                                            [ SegmentedControl.label "Going?"
-                                            , SegmentedControl.options
-                                                [ SegmentedControl.option "accepted" "Yes"
-                                                , SegmentedControl.option "tentative" "Maybe"
-                                                , SegmentedControl.option "declined" "No"
-                                                ]
-                                            , SegmentedControl.selected
-                                                (if a.responseStatus == NeedsAction then
-                                                    ""
-
-                                                 else
-                                                    Gcal.responseToString a.responseStatus
-                                                )
-                                            , SegmentedControl.onChange (\k -> Respond event (Gcal.responseFromString k))
-                                            , SegmentedControl.id "details-answer"
-                                            ]
-                                        )
-
-                            Nothing ->
-                                Nothing
-                        ]
-                    )
-                ]
-
-
-nameOf : String -> String -> String
-nameOf displayName email =
-    if displayName == "" || String.toLower displayName == String.toLower email then
-        email
-
-    else
-        displayName ++ " <" ++ email ++ ">"
-
-
-viewGuests : Event -> Html Msg
-viewGuests event =
-    let
-        count status =
-            List.length (List.filter (\a -> a.responseStatus == status) event.attendees)
-
-        summary =
-            [ ( count Accepted, "yes" ), ( count Tentative, "maybe" ), ( count Declined, "no" ), ( count NeedsAction, "awaiting" ) ]
-                |> List.filter (\( n, _ ) -> n > 0)
-                |> List.map (\( n, word ) -> String.fromInt n ++ " " ++ word)
-                |> String.join ", "
-    in
-    Layout.stack [ Layout.gap 2 ]
-        [ Layout.row [ Layout.gap 2, Layout.alignCenter ]
-            [ Icon.view Icon.users
-            , Text.strong (Format.plural Locale.en (List.length event.attendees) { one = "1 guest", other = String.fromInt (List.length event.attendees) ++ " guests" })
-            , Text.muted summary
-            ]
-        , ListItem.list [ ListItem.density Theme.Compact, ListItem.ariaLabel "Guests" ]
-            (List.map
-                (\a ->
-                    ListItem.view
-                        [ ListItem.leading (Avatar.view [ Avatar.size Theme.Small ] (nameOf a.displayName a.email |> String.split " <" |> List.head |> Maybe.withDefault a.email))
-                        , ListItem.secondary
-                            (a.email
-                                ++ (if a.organizer then
-                                        " · organizer"
-
-                                    else if a.optional then
-                                        " · optional"
-
-                                    else
-                                        ""
-                                   )
-                            )
-                        , ListItem.trailing [ answerBadge a.responseStatus ]
-                        ]
-                        (if a.displayName == "" then
-                            a.email
-
-                         else
-                            a.displayName
-                        )
-                )
-                event.attendees
-            )
-        ]
-
-
-answerBadge : ResponseStatus -> Html msg
-answerBadge status =
-    case status of
-        Accepted ->
-            Badge.status Theme.Success "Going"
-
-        Tentative ->
-            Badge.status Theme.Warning "Maybe"
-
-        Declined ->
-            Badge.status Theme.Danger "Not going"
-
-        NeedsAction ->
-            Badge.status Theme.Neutral "Awaiting"
-
-
-
 -- EVENT EDITOR
 
 
@@ -3308,231 +2183,6 @@ guestHint model =
 
 
 
--- CALENDAR SETTINGS AND SHARING
-
-
-viewCalendarDialog : Model -> Overlay Msg
-viewCalendarDialog model =
-    let
-        form =
-            model.calendarForm
-    in
-    case form.entry of
-        Nothing ->
-            Modal.view CalendarModalMsg
-                [ Modal.small
-                , Modal.busy form.busy
-                , Modal.footer [ Button.view [ Button.primary, Button.onClick SaveCalendar, Button.loading form.busy ] "Create calendar" ]
-                ]
-                model.calendarModal
-                "New calendar"
-                [ Html.form [ Attr.novalidate True, onSubmit SaveCalendar ]
-                    [ Layout.stack [ Layout.gap 3 ]
-                        [ TextInput.view [ TextInput.label "Name", TextInput.id "calendar-name", TextInput.value form.name, TextInput.onInput CalendarName, TextInput.required, TextInput.errorMaybe form.problem ]
-                        , TextArea.view [ TextArea.label "Description", TextArea.id "calendar-description", TextArea.value form.description, TextArea.onInput CalendarDescription, TextArea.rows 2 ]
-                        , Text.muted "You can share the calendar with others from its settings once it is made."
-                        ]
-                    ]
-                ]
-
-        Just entry ->
-            let
-                owner =
-                    entry.accessRole == Owner
-            in
-            Modal.view CalendarModalMsg
-                [ Modal.subtitle (roleText entry.accessRole)
-                , Modal.large
-                , Modal.footerStart
-                    (if owner && not entry.primary then
-                        [ Button.view [ Button.danger, Button.ghost, Button.icon Icon.trash, Button.onClick (AskDeleteCalendar entry), Button.id "calendar-delete" ] "Delete calendar" ]
-
-                     else if not owner then
-                        [ Button.view [ Button.ghost, Button.onClick (AskUnsubscribe entry), Button.id "calendar-unsubscribe" ] "Remove from my list" ]
-
-                     else
-                        []
-                    )
-                , Modal.footer
-                    [ case form.export of
-                        Just content ->
-                            Button.view [ Button.href (Link.download { fileName = domId entry.summary ++ ".ics", mimeType = "text/calendar", content = content }), Button.icon Icon.download ] "Download .ics"
-
-                        Nothing ->
-                            if entry.accessRole == FreeBusyReader then
-                                Html.text ""
-
-                            else
-                                Button.view [ Button.icon Icon.download, Button.onClick (PrepareExport entry) ] "Export"
-                    ]
-                ]
-                model.calendarModal
-                entry.summary
-                [ Layout.stack [ Layout.gap 5 ]
-                    [ Layout.stack [ Layout.gap 3 ]
-                        (if owner then
-                            [ TextInput.view [ TextInput.label "Name", TextInput.id "calendar-name", TextInput.value form.name, TextInput.onInput CalendarName, TextInput.errorMaybe form.problem ]
-                            , TextArea.view [ TextArea.label "Description", TextArea.id "calendar-description", TextArea.value form.description, TextArea.onInput CalendarDescription, TextArea.rows 2 ]
-                            , Layout.row [ Layout.justifyEnd ] [ Button.view [ Button.onClick SaveCalendar, Button.loading form.busy ] "Save name and description" ]
-                            ]
-
-                         else
-                            [ Text.paragraph
-                                (if entry.description == "" then
-                                    "Shared with you."
-
-                                 else
-                                    entry.description
-                                )
-                            ]
-                        )
-                    , Select.view CalendarColorMsg
-                        [ Select.label "Color"
-                        , Select.hint "Only for you: everyone chooses their own colors."
-                        , Select.options
-                            (List.map
-                                (\( id, hex, name ) ->
-                                    Select.option id name
-                                        |> (case Color.hex hex of
-                                                Just color ->
-                                                    Select.withColor color
-
-                                                Nothing ->
-                                                    identity
-                                           )
-                                )
-                                Gcal.calendarColors
-                            )
-                        ]
-                        form.color
-                    , if owner then
-                        viewSharing model entry
-
-                      else
-                        Html.text ""
-                    , Text.caption ("Calendar id: " ++ entry.id)
-                    ]
-                ]
-
-
-roleText : AccessRole -> String
-roleText role =
-    case role of
-        Owner ->
-            "You own this calendar"
-
-        Writer ->
-            "You can make changes to events"
-
-        Reader ->
-            "You can see all event details"
-
-        FreeBusyReader ->
-            "You can see only free and busy times"
-
-
-roleOptions : List (SegmentedControl.Option String)
-roleOptions =
-    [ SegmentedControl.option "freeBusyReader" "Free/busy"
-    , SegmentedControl.option "reader" "Details"
-    , SegmentedControl.option "writer" "Edit"
-    , SegmentedControl.option "owner" "Owner"
-    ]
-
-
-viewSharing : Model -> CalendarEntry -> Html Msg
-viewSharing model entry =
-    let
-        form =
-            model.calendarForm
-
-        me =
-            case model.auth of
-                SignedIn user ->
-                    user.email
-
-                _ ->
-                    ""
-
-        shared =
-            Remote.toMaybe form.acl |> Maybe.withDefault [] |> List.map .email
-
-        candidates =
-            model.people
-                |> List.filter (\p -> p.email /= me && not (List.member p.email shared))
-                |> List.map (\p -> Select.option p.email p.name |> Select.withDescription p.email)
-    in
-    Card.view [ Card.title "Share with people", Card.subtitle "Sharing sends an invitation. The recipient accepts in Invitations before access is granted." ]
-        [ Layout.stack [ Layout.gap 3 ]
-            (RemoteView.view [ RemoteView.onRetry (OpenCalendarSettings entry) ]
-                form.acl
-                (\rules ->
-                    [ ListItem.list [ ListItem.ariaLabel "People with access", ListItem.bordered ]
-                        (List.map
-                            (\rule ->
-                                let
-                                    person =
-                                        List.filter (\p -> p.email == rule.email) model.people |> List.head
-
-                                    label =
-                                        Maybe.map .name person |> Maybe.withDefault rule.email
-                                in
-                                ListItem.view
-                                    [ ListItem.leading (Avatar.view [ Avatar.size Theme.Small ] label)
-                                    , ListItem.secondary rule.email
-                                    , ListItem.trailing
-                                        (if rule.email == me then
-                                            [ Badge.view [] "Owner (you)" ]
-
-                                         else
-                                            [ SegmentedControl.view
-                                                [ SegmentedControl.options roleOptions
-                                                , SegmentedControl.selected (Gcal.accessRoleToString rule.role)
-                                                , SegmentedControl.onChange (ChangeRole rule)
-                                                , SegmentedControl.label ("Access for " ++ label)
-                                                , SegmentedControl.labelHidden
-                                                , SegmentedControl.size Theme.Small
-                                                ]
-                                            , Button.iconOnly [ Button.ghost, Button.small, Button.onClick (RemoveRule rule) ] Icon.close ("Stop sharing with " ++ label)
-                                            ]
-                                        )
-                                    ]
-                                    label
-                            )
-                            rules
-                        )
-                    ]
-                )
-                ++ [ Layout.row [ Layout.gap 3, Layout.alignEnd, Layout.wrap ]
-                        [ Html.div [ Attr.style "flex" "1 1 240px" ]
-                            [ Select.view ShareWithMsg
-                                [ Select.label "Add a person"
-                                , Select.options candidates
-                                , Select.creatable String.toLower
-                                , Select.placeholder "Name or email address"
-                                ]
-                                form.shareWith
-                            ]
-                        , SegmentedControl.view
-                            [ SegmentedControl.options (List.take 3 roleOptions)
-                            , SegmentedControl.selected form.shareRole
-                            , SegmentedControl.onChange ShareRole
-                            , SegmentedControl.label "Access"
-                            ]
-                        , Button.view [ Button.primary, Button.icon Icon.share, Button.onClick Share, Button.loading form.busy ] "Share"
-                        ]
-                   , case form.problem of
-                        Just problem ->
-                            Alert.view [ Alert.tone Theme.Danger ] problem
-
-                        Nothing ->
-                            Html.text ""
-                   ]
-            )
-        ]
-
-
-
 -- CONFIRMATION
 
 
@@ -3545,7 +2195,7 @@ viewConfirm model =
         ( question, attributes ) =
             case model.pending of
                 Just (DeleteEvent occ) ->
-                    if isRecurring occ.event then
+                    if Ui.isRecurring occ.event then
                         ( "Delete a repeating event"
                         , [ ConfirmDialog.tone Theme.Danger
                           , ConfirmDialog.confirmLabel "Delete"
@@ -3603,151 +2253,22 @@ viewConfirm model =
 -- INVITATIONS
 
 
-viewInvitations : Model -> Html Msg
-viewInvitations model =
-    let
-        all =
-            Remote.toMaybe model.invites |> Maybe.withDefault []
-
-        invited =
-            List.filter
-                (\e ->
-                    case Gcal.selfAttendee e of
-                        Just a ->
-                            not a.organizer
-
-                        Nothing ->
-                            False
-                )
-                all
-
-        pending =
-            pendingInvites model
-
-        answered =
-            List.filter (\e -> not (List.member e pending)) invited
-    in
-    Layout.stack [ Layout.gap 4 ]
-        [ PageHeader.view
-            [ PageHeader.title "Invitations"
-            , PageHeader.subtitle "Events others have invited you to, from today and a year ahead."
-            ]
-        , Connections.viewInbox model.connections |> Html.map (ConnectionsMsg model.workSession)
-        , Html.div []
-            (RemoteView.view [ RemoteView.onRetry Reload ]
-                model.invites
-                (\_ ->
-                    if List.isEmpty invited then
-                        [ EmptyState.view
-                            [ EmptyState.icon Icon.mail
-                            , EmptyState.title "No invitations"
-                            , EmptyState.description "When someone adds you as a guest, the event shows here and in your calendar. Invitations that come by email can be imported as .ics files."
-                            , EmptyState.actions [ Button.view [ Button.href (Link.internal "#/import") ] "Import an invitation" ]
-                            ]
-                        ]
-
-                    else
-                        [ Layout.stack [ Layout.gap 4 ]
-                            [ invitationList model "Waiting for your answer" pending
-                            , invitationList model "Answered" answered
-                            ]
-                        ]
-                )
-            )
-        ]
-
-
-invitationList : Model -> String -> List Event -> Html Msg
-invitationList model title events =
-    if List.isEmpty events then
-        Html.text ""
-
-    else
-        Card.view [ Card.title title, Card.flush ]
-            [ ListItem.list [ ListItem.ariaLabel title ]
-                (List.map
-                    (\event ->
-                        let
-                            me =
-                                Gcal.selfAttendee event |> Maybe.map .responseStatus |> Maybe.withDefault NeedsAction
-                        in
-                        ListItem.view
-                            [ ListItem.secondary
-                                (describeTime model event.start
-                                    ++ (case event.organizer of
-                                            Just o ->
-                                                " · from " ++ nameOf o.displayName o.email
-
-                                            Nothing ->
-                                                ""
-                                       )
-                                )
-                            , ListItem.meta event.location
-                            , ListItem.trailing
-                                [ SegmentedControl.view
-                                    [ SegmentedControl.options
-                                        [ SegmentedControl.option "accepted" "Yes"
-                                        , SegmentedControl.option "tentative" "Maybe"
-                                        , SegmentedControl.option "declined" "No"
-                                        ]
-                                    , SegmentedControl.selected
-                                        (if me == NeedsAction then
-                                            ""
-
-                                         else
-                                            Gcal.responseToString me
-                                        )
-                                    , SegmentedControl.onChange (\k -> Respond event (Gcal.responseFromString k))
-                                    , SegmentedControl.label ("Going to " ++ event.summary ++ "?")
-                                    , SegmentedControl.labelHidden
-                                    , SegmentedControl.size Theme.Small
-                                    ]
-                                ]
-                            ]
-                            event.summary
-                    )
-                    events
-                )
-            ]
-
-
-{-| A start for people. A time with an offset ("Z" from a file) is shown in the
-local zone; a time in another named zone says which.
--}
-describeTime : Model -> EventTime -> String
-describeTime model time =
-    case time of
-        AllDay date ->
-            Format.dateLong Locale.en date ++ ", all day"
-
-        Timed t ->
-            if t.offset == "Z" then
-                let
-                    posix =
-                        Time.millisToPosix ((Date.toEpochDay t.date * 1440 + t.minute) * 60000)
-                in
-                Format.dateLong Locale.en (Date.fromPosix model.zone posix)
-                    ++ " "
-                    ++ Occurrence.clock (Time.toHour model.zone posix * 60 + Time.toMinute model.zone posix)
-
-            else
-                Format.dateLong Locale.en t.date
-                    ++ " "
-                    ++ Occurrence.clock t.minute
-                    ++ (if t.offset == "" && t.timeZone /= "" && t.timeZone /= model.zoneName then
-                            " (" ++ t.timeZone ++ ")"
-
-                        else
-                            ""
-                       )
+viewInvitations : Context -> Model -> Html Msg
+viewInvitations ctx model =
+    Invitations.view ctx
+        { invites = model.invites
+        , inbox = Connections.viewInbox model.connections |> Html.map (ConnectionsMsg model.workSession)
+        , onAnswer = Respond
+        , onRetry = Reload
+        }
 
 
 
 -- IMPORT
 
 
-viewImport : Model -> Html Msg
-viewImport model =
+viewImport : Context -> Model -> Html Msg
+viewImport ctx model =
     Layout.stack [ Layout.gap 4 ]
         [ PageHeader.view
             [ PageHeader.title "Connections and import"
@@ -3755,141 +2276,6 @@ viewImport model =
             ]
         , Layout.grid [ Layout.minColumn 420, Layout.gap 4 ]
             [ Connections.viewGoogle model.connections |> Html.map (ConnectionsMsg model.workSession)
-            , viewFileImport model
-            ]
-        ]
-
-
-viewProgress : Progress -> Html Msg
-viewProgress progress =
-    case progress of
-        Idle ->
-            Html.text ""
-
-        Working ->
-            Spinner.view [ Spinner.label "Importing" ]
-
-        Done text ->
-            Alert.view [ Alert.tone Theme.Success, Alert.polite ] text
-
-        ImportFailed text ->
-            Alert.view [ Alert.tone Theme.Danger ] text
-
-
-viewFileImport : Model -> Html Msg
-viewFileImport model =
-    Card.view [ Card.title "Calendar file or invitation", Card.subtitle "An .ics file (exported from Google Calendar, Outlook or Apple Calendar, or an invitation from an email), or a Google Calendar API events list as .json." ]
-        [ Layout.stack [ Layout.gap 3 ]
-            [ FileDrop.view FileDropMsg [ FileDrop.label "File", FileDrop.labelHidden, FileDrop.accept [ ".ics", ".ical", ".json", "text/calendar", "application/json" ], FileDrop.compact ] model.fileDrop
-            , case model.file of
-                Nothing ->
-                    Html.text ""
-
-                Just ( _, Err problem ) ->
-                    Alert.view [ Alert.tone Theme.Danger, Alert.title "The file cannot be read" ] problem
-
-                Just ( name, Ok content ) ->
-                    viewFileContent model name content
-            , viewProgress model.fileProgress
-            , case model.reply of
-                Just ( fileName, content ) ->
-                    Alert.viewWith [ Alert.tone Theme.Info, Alert.title "Tell the organizer" ]
-                        [ Text.paragraph "Your answer is saved here. To let the organizer know, attach this reply to an email to them."
-                        , Button.view [ Button.href (Link.download { fileName = fileName, mimeType = "text/calendar", content = content }), Button.icon Icon.download ] "Download the reply (.ics)"
-                        ]
-
-                Nothing ->
-                    Html.text ""
-            ]
-        ]
-
-
-viewFileContent : Model -> String -> ImportContent -> Html Msg
-viewFileContent model name content =
-    case content of
-        GoogleFile entry items ->
-            Layout.stack [ Layout.gap 3 ]
-                [ Text.paragraph (Format.plural Locale.en (List.length items) { one = "1 event", other = String.fromInt (List.length items) ++ " events" } ++ " from “" ++ entry.summary ++ "”. They go into a new calendar.")
-                , Layout.row [] [ Button.view [ Button.primary, Button.onClick ImportFile, Button.loading (model.fileProgress == Working) ] "Import" ]
-                ]
-
-        IcsFile calendar ->
-            if calendar.method == "REQUEST" then
-                Layout.stack [ Layout.gap 3 ] (List.map (viewInvitationFile model) (List.take 3 calendar.events))
-
-            else if calendar.method == "CANCEL" then
-                Layout.stack [ Layout.gap 3 ]
-                    [ Alert.view [ Alert.tone Theme.Warning, Alert.title "A cancellation" ]
-                        ("The organizer cancelled " ++ String.join ", " (List.map (\e -> "“" ++ e.summary ++ "”") calendar.events) ++ ".")
-                    , Layout.row [] [ Button.view [ Button.onClick ImportFile, Button.loading (model.fileProgress == Working) ] "Remove it from my calendar" ]
-                    ]
-
-            else
-                let
-                    writable =
-                        Remote.toMaybe model.calendars |> Maybe.withDefault [] |> List.filter Gcal.canEdit
-                in
-                Layout.stack [ Layout.gap 3 ]
-                    [ Text.paragraph
-                        (Format.plural Locale.en (List.length calendar.events) { one = "1 event", other = String.fromInt (List.length calendar.events) ++ " events" }
-                            ++ " in "
-                            ++ (if calendar.name == "" then
-                                    name
-
-                                else
-                                    "“" ++ calendar.name ++ "”"
-                               )
-                            ++ ". Events already imported are updated, not doubled."
-                        )
-                    , ListItem.list [ ListItem.ariaLabel "First events", ListItem.density Theme.Compact, ListItem.bordered ]
-                        (List.map (\e -> ListItem.view [ ListItem.secondary (describeTime model e.start) ] e.summary) (List.take 5 calendar.events))
-                    , Select.view FileTargetMsg
-                        [ Select.label "Into"
-                        , Select.options
-                            (Select.option "new" "A new calendar"
-                                :: List.map
-                                    (\c ->
-                                        Select.option
-                                            (if c.primary then
-                                                "primary"
-
-                                             else
-                                                c.id
-                                            )
-                                            c.summary
-                                    )
-                                    writable
-                            )
-                        ]
-                        model.fileTarget
-                    , Layout.row [] [ Button.view [ Button.primary, Button.onClick ImportFile, Button.loading (model.fileProgress == Working) ] "Import" ]
-                    ]
-
-
-viewInvitationFile : Model -> Event -> Html Msg
-viewInvitationFile model event =
-    Card.view [ Card.title event.summary, Card.subtitle (describeTime model event.start), Card.headingLevel 3, Card.sunken ]
-        [ Layout.stack [ Layout.gap 2 ]
-            [ case event.organizer of
-                Just o ->
-                    Text.secondary ("Invitation from " ++ nameOf o.displayName o.email)
-
-                Nothing ->
-                    Html.text ""
-            , if event.location == "" then
-                Html.text ""
-
-              else
-                Text.secondary event.location
-            , if List.isEmpty event.attendees then
-                Html.text ""
-
-              else
-                Text.muted ("Guests: " ++ String.join ", " (List.map (\a -> nameOf a.displayName a.email) event.attendees))
-            , Layout.row [ Layout.gap 2, Layout.wrap ]
-                [ Button.view [ Button.primary, Button.icon Icon.check, Button.onClick (AnswerInvitation event Accepted), Button.loading (model.fileProgress == Working) ] "Yes, add to my calendar"
-                , Button.view [ Button.onClick (AnswerInvitation event Tentative) ] "Maybe"
-                , Button.view [ Button.onClick (AnswerInvitation event Declined) ] "No"
-                ]
+            , Import.view ctx model.import_ |> Html.map ImportMsg
             ]
         ]
