@@ -9,7 +9,7 @@ while using Klar. The build plan is `.autobuild/apps/pulse.md` in the autobuild 
 
 ## Status (slice S4, 14 Dec 2026)
 
-S4 built the client shell: `Browser.application` with path routes, a session model `Checking | SignedOut | SignedIn`, the server-offset clock (`Clock.elm`, the settings's now is the server's), preferences kept on the server and in `localStorage`, a command palette (Ctrl+K, finds services), the shortcut sheet (`?`), toasts, sign-in with the demo users, Services (list with `rule=` in the address and a CSV link), Service (facts, Dependencies, Deploys, History), Settings, Not found and No access. S5 (partial, run B12) adds the service form at `/services/new` and `/services/:key/edit`: one `Klar.Form` spec, the server's field problems on their fields, the version on save and a `ConflictResolver` on 409; Edit on a service is open to an administrator and the owning team, disabled with "Owned by team ..." for others. Tests: `npm run test:elm` (34 cases) and `npm run test:browser` (C1-C8, C15, palette, ownership).
+S4 built the client shell: `Browser.application` with path routes, a session model `Checking | SignedOut | SignedIn`, the server-offset clock (`Clock.elm`, the settings's now is the server's), preferences kept on the server and in `localStorage`, a command palette (Ctrl+K, finds services), the shortcut sheet (`?`), toasts, sign-in with the demo users, Services (list with `rule=` in the address and a CSV link), Service (facts, Dependencies, Deploys, History), Settings, Not found and No access. S5 (partial, run B12) adds the service form at `/services/new` and `/services/:key/edit`: one `Klar.Form` spec, the server's field problems on their fields, the version on save and a `ConflictResolver` on 409; Edit on a service is open to an administrator and the owning team, disabled with "Owned by team ..." for others. The depends-on field searches the server (`MultiSelect.serverSearch`, one request after the typing pause; chosen services keep their labels). Tests: `npm run test:elm` (34 cases) and `npm run test:browser` (16 cases: C1-C4, C5, C5b, C5c, C6, C7, C8, C8b, C9, C10, C14, C15, palette).
 
 Slice S3 text follows.
 
@@ -127,7 +127,7 @@ key or value is 422.
 | Go test functions | 60+ | 23; every route of the table hit; coverage not measured by the lane |
 | `go test ./server -short` | 20 s | 14.9 s (test binary run, compile excluded) |
 | elm-test cases | 15+ | 31 |
-| Browser cases | 22+ | 7 (C1, C2, C3, C4, C8, C15 CSV, palette) |
+| Browser cases | 22+ | 16 (C1-C10 parts, C14, C15 CSV, palette, ownership, leave guard, depends-on search) |
 | klar-lint | 0 and 0 | ok |
 | Largest Elm module / Go file | 800 / 600 | `Main.elm` 248 / `auth.go` 459 |
 | `main.js` | 3.5 MB | 0.25 MB |

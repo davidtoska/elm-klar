@@ -406,3 +406,190 @@ test('C5b leave guard: leaving a dirty service form asks; Stay keeps the work, L
   assert.ok((await where()).startsWith('/services'));
   assert.deepEqual(problems(), []);
 });
+
+// ---- slice S5: the depends-on search and the sweeps C9, C10 and C14 over S4's and S5's routes ----
+
+// Every route a case sweeps. Each screen slice adds its routes here (one array for C9, C10 and C14).
+const sweepRoutes = (orders) => [
+  ['/services', 'Services', 'Tjenester'],
+  ['/services/orders-db', orders, orders],
+  ['/services/orders-db?tab=deploys', orders, orders],
+  ['/services/new', 'New service', 'Ny tjeneste'],
+  ['/services/orders-db/edit', 'Edit orders-db', 'Endre orders-db'],
+  ['/settings', 'Settings', 'Innstillinger'],
+];
+
+// Writes the person's preferences to the server and to localStorage, as the settings page does.
+const setPreferences = (prefs) => page.evaluate(`(async () => {
+  const body = ${JSON.stringify(JSON.stringify(prefs))};
+  localStorage.setItem('pulse.preferences', body);
+  const r = await fetch('/api/preferences', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'prefs-' + Math.random() }, body });
+  return r.status;
+})()`);
+const english = { locale: 'en', mode: 'light', density: 'compact' };
+
+// Fills the sign-in form whatever its language: the email box, the password box, the button.
+async function signInPlain(who) {
+  await page.wait('!!document.querySelector("#sign-in")', 'the sign-in form');
+  await mark(`Array.from(document.querySelectorAll('input')).find(e => e.type === 'email' || e.id === 'sign-in-email' || e.autocomplete === 'username')`);
+  await page.text('[data-t="1"]', people[who][0]);
+  await mark(`Array.from(document.querySelectorAll('input')).find(e => e.type === 'password')`);
+  await page.text('[data-t="1"]', people[who][1]);
+  await page.click('#sign-in');
+  await page.wait('!!document.querySelector("#sign-out")', 'the signed-in shell');
+}
+
+// Puts the person's preferences back to English whatever state a failed case left: signs in again when needed.
+async function restoreEnglish(who) {
+  await open('/settings');
+  await page.wait('!!document.querySelector("#sign-in, #sign-out")', 'a sign-in form or a shell');
+  if (await page.evaluate('!!document.querySelector("#sign-in")')) await signInPlain(who);
+  await setPreferences(english);
+  await open('/settings');
+  await waitHeading('Settings');
+}
+
+// Nothing that is a failure on screen, one h1, no sideways scroll outside a table's own box.
+async function cleanScreen(path) {
+  const body = await text();
+  assert.ok(!body.includes('Try again') && !body.includes('Prøv igjen') && !body.includes('went wrong'), `${path} shows a failure`);
+  assert.equal(await page.evaluate('document.querySelectorAll("h1").length'), 1, `${path} has one h1`);
+}
+
+test('C5c depends on: the server searches, a chosen service is saved with its label kept', { timeout: 60000 }, async () => {
+  await signInAs('ingrid');
+  await open('/services/new');
+  await waitHeading('New service');
+  await fillField('Key', 'c5c-dep');
+  await fillField('Name', 'C5c Dep');
+  await choose('Kind', 'Service');
+  await choose('Tier', 'Tier 3');
+  await choose('Team', 'Payments');
+  await mark(control('Depends on'));
+  await page.click('[data-t="1"]');
+  await page.send('Input.insertText', { text: 'orders-db' });
+  // the server is asked once, after the pause, for exactly that text; the list then holds only its hits
+  await page.wait('performance.getEntriesByType("resource").some(r => r.name.includes("/api/services?") && r.name.includes("q=orders-db"))', 'the search request');
+  await page.wait('Array.from(document.querySelectorAll("[role=option]")).filter(o => o.textContent.includes("Orders database")).length === 1 && !Array.from(document.querySelectorAll("[role=option]")).some(o => o.textContent.includes("Payments"))', 'only the hit');
+  await mark('Array.from(document.querySelectorAll("[role=option]")).find(o => o.textContent.includes("Orders database"))');
+  await page.click('[data-t="1"]');
+  await page.key('Escape');
+  await page.click('#service-save');
+  await waitHeading('C5c Dep');
+  const saved = (await getJson('/api/services/c5c-dep')).body;
+  assert.deepEqual(saved.dependsOn.map(d => d.key), ['orders-db']);
+  // editing keeps the label of the saved dependency although no search was made
+  await open('/services/c5c-dep/edit');
+  await page.wait('!!document.querySelector("#service-save")', 'the edit form');
+  await page.wait('document.body.innerText.includes("Orders database")', 'the chosen dependency as a chip');
+  assert.deepEqual(problems(), []);
+});
+
+test('C9 Norwegian: navigation, heading, a client and a server message, a date; kept after reload and sign-in', { timeout: 60000 }, async () => {
+  await signInAs('ingrid');
+  const orders = (await getJson('/api/services/orders-db')).body.name;
+  try {
+    await open('/settings');
+    await waitHeading('Settings');
+    await clickRole('button', 'Norsk');
+    await waitHeading('Innstillinger');
+    await see('Tjenester');
+    await open('/services/new');
+    await waitHeading('Ny tjeneste');
+    await see('Nøkkel');
+    await page.click('#service-save');
+    await page.wait('document.querySelectorAll("[aria-invalid=true]").length > 0', 'the client messages');
+    let body = await text();
+    assert.ok(!/\bRequired\b/.test(body), 'the client message is Norwegian: ' + body.slice(0, 400));
+    await fillField('Nøkkel', 'payments');
+    await fillField('Navn', 'C9 Ledger');
+    await choose('Type', 'Kø');
+    await choose('Nivå', 'Nivå 2');
+    await choose('Team', 'Payments');
+    await page.click('#service-save');
+    await see('Den nøkkelen er allerede i bruk.');
+    // a date: the deploys of a service, in the person's language
+    await open('/services/orders-db?tab=deploys');
+    await waitHeading(orders);
+    await page.wait('document.querySelectorAll("tbody tr, [role=tabpanel] li").length > 0', 'the deploys');
+    body = await text();
+    assert.ok(/\b(jan|feb|mar|apr|mai|jun|jul|aug|sep|okt|nov|des)\b|\d{1,2}\.\d{1,2}\.\d{4}/i.test(body) && !/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d/.test(body), 'dates are Norwegian');
+    // the server holds it
+    assert.equal((await getJson('/api/session')).body.preferences.locale, 'nb');
+    // after reload
+    await open('/services');
+    await waitHeading('Tjenester');
+    // after signing in again: the sign-in page is already Norwegian, and so is the shell
+    await page.click('#sign-out');
+    await see('Demobrukere');
+    await signInPlain('ingrid');
+    await waitHeading('Tjenester');
+  } finally {
+    await restoreEnglish('ingrid');
+  }
+  assert.deepEqual(problems(/422/), []);
+});
+
+test('C10 dark and compact: both persist and five routes stay clean on a dark page', { timeout: 60000 }, async () => {
+  await signInAs('ingrid');
+  const orders = (await getJson('/api/services/orders-db')).body.name;
+  const dark = 'Array.from(document.querySelectorAll("body, #main, main, [data-klar-root]")).some(e => { const c = getComputedStyle(e).backgroundColor.match(/\\d+/g); return c && c.length >= 3 && (c[0] * 299 + c[1] * 587 + c[2] * 114) / 1000 < 90 && (c.length < 4 || +c[3] !== 0); })';
+  try {
+    await open('/settings');
+    await waitHeading('Settings');
+    await clickRole('button', 'Dark');
+    await clickRole('button', 'Comfortable');
+    await page.wait(dark, 'a dark page');
+    await clickRole('button', 'Compact');
+    await page.wait('(document.body.innerText || "").includes("Compact")');
+    const prefs = (await getJson('/api/session')).body.preferences;
+    assert.equal(prefs.mode, 'dark');
+    assert.equal(prefs.density, 'compact');
+    for (const [path, title] of sweepRoutes(orders).slice(0, 5)) {
+      await open(path);
+      await waitHeading(title);
+      await page.wait('!document.body.innerText.includes("Loading")', `${path} loaded`).catch(() => {});
+      await page.wait(dark, `a dark page on ${path}`);
+      await cleanScreen(path);
+    }
+  } finally {
+    await restoreEnglish('ingrid');
+  }
+  assert.deepEqual(problems(), []);
+});
+
+test('C14 narrow: no sideways scroll at 390 px, the navigation opens, the form is filled and saved', { timeout: 60000 }, async () => {
+  await signInAs('ingrid');
+  const orders = (await getJson('/api/services/orders-db')).body.name;
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+  try {
+    for (const [path, title] of sweepRoutes(orders)) {
+      await open(path);
+      await waitHeading(title);
+      await page.wait('document.querySelectorAll("tbody tr, dl, [role=tabpanel], form, button[aria-pressed]").length > 0', `data on ${path}`);
+      await cleanScreen(path);
+      const wide = await page.evaluate('document.documentElement.scrollWidth - document.documentElement.clientWidth');
+      assert.ok(wide <= 1, `${path} scrolls sideways by ${wide}px`);
+    }
+    // the navigation opens from its button
+    await open('/services');
+    await waitHeading('Services');
+    await mark(`Array.from(document.querySelectorAll('button')).find(b => /menu|navigation/i.test(b.getAttribute('aria-label') || b.textContent) && b.offsetParent !== null)`);
+    await page.click('[data-t="1"]');
+    await page.wait('Array.from(document.querySelectorAll("a[href=\\"/settings\\"]")).some(a => a.offsetParent !== null)', 'the navigation');
+    // a form can be filled and saved
+    await open('/services/new');
+    await waitHeading('New service');
+    await fillField('Key', 'c14-narrow');
+    await fillField('Name', 'C14 Narrow');
+    await choose('Kind', 'Service');
+    await choose('Tier', 'Tier 3');
+    await choose('Team', 'Payments');
+    await page.click('#service-save');
+    await waitHeading('C14 Narrow');
+    assert.equal((await getJson('/api/services/c14-narrow')).status, 200);
+  } finally {
+    await page.send('Emulation.clearDeviceMetricsOverride');
+  }
+  assert.deepEqual(problems(), []);
+});

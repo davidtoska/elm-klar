@@ -23,6 +23,7 @@ import Klar.Form.Submission as Submission
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Locale as Locale exposing (Locale)
+import Klar.MultiSelect as MultiSelect
 import Klar.Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
@@ -35,6 +36,7 @@ import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Klar.Validate as Validate
 import Route
+import Url
 
 
 
@@ -74,18 +76,23 @@ type alias Values =
 form : Form.Form () Fields Values
 form =
     Spec.define "service" Fields Values
-        |> Spec.with (Spec.text "Key" |> Spec.required |> Spec.rules [ Validate.minLength 3, Validate.maxLength 40 ] |> Spec.serverKey "key")
-        |> Spec.with (Spec.text "Name" |> Spec.required |> Spec.rules [ Validate.maxLength 120 ] |> Spec.serverKey "name")
-        |> Spec.with (Spec.choice Ids.string "Kind" |> Spec.required |> Spec.serverKey "kind")
-        |> Spec.with (Spec.choice Ids.int "Tier" |> Spec.required |> Spec.serverKey "tier")
-        |> Spec.with (Spec.choice Ids.string "Team" |> Spec.required |> Spec.serverKey "teamKey")
-        |> Spec.with (Spec.text "Language" |> Spec.rules [ Validate.maxLength 40 ] |> Spec.serverKey "language")
-        |> Spec.with (Spec.text "Description" |> Spec.rules [ Validate.maxLength 2000 ] |> Spec.serverKey "description")
-        |> Spec.with (Spec.text "Runbook" |> Spec.rules [ Validate.maxLength 300 ] |> Spec.serverKey "runbookUrl")
-        |> Spec.with (Spec.text "Repository" |> Spec.rules [ Validate.maxLength 300 ] |> Spec.serverKey "repo")
-        |> Spec.with (Spec.tags "Tags" |> Spec.atMost 10 |> Spec.serverKey "tags")
-        |> Spec.with (Spec.choices Ids.string "Depends on" |> Spec.atMost 40 |> Spec.serverKey "dependsOn")
+        |> Spec.with (Spec.text "Key" |> Spec.label (named "Key" "Nøkkel") |> Spec.required |> Spec.rules [ Validate.minLength 3, Validate.maxLength 40 ] |> Spec.serverKey "key")
+        |> Spec.with (Spec.text "Name" |> Spec.label (named "Name" "Navn") |> Spec.required |> Spec.rules [ Validate.maxLength 120 ] |> Spec.serverKey "name")
+        |> Spec.with (Spec.choice Ids.string "Kind" |> Spec.label (named "Kind" "Type") |> Spec.required |> Spec.serverKey "kind")
+        |> Spec.with (Spec.choice Ids.int "Tier" |> Spec.label (named "Tier" "Nivå") |> Spec.required |> Spec.serverKey "tier")
+        |> Spec.with (Spec.choice Ids.string "Team" |> Spec.label (named "Team" "Team") |> Spec.required |> Spec.serverKey "teamKey")
+        |> Spec.with (Spec.text "Language" |> Spec.label (named "Language" "Språk") |> Spec.rules [ Validate.maxLength 40 ] |> Spec.serverKey "language")
+        |> Spec.with (Spec.text "Description" |> Spec.label (named "Description" "Beskrivelse") |> Spec.rules [ Validate.maxLength 2000 ] |> Spec.serverKey "description")
+        |> Spec.with (Spec.text "Runbook" |> Spec.label (named "Runbook" "Driftshåndbok") |> Spec.rules [ Validate.maxLength 300 ] |> Spec.serverKey "runbookUrl")
+        |> Spec.with (Spec.text "Repository" |> Spec.label (named "Repository" "Kodelager") |> Spec.rules [ Validate.maxLength 300 ] |> Spec.serverKey "repo")
+        |> Spec.with (Spec.tags "Tags" |> Spec.label (named "Tags" "Etiketter") |> Spec.atMost 10 |> Spec.serverKey "tags")
+        |> Spec.with (Spec.choices Ids.string "Depends on" |> Spec.label (named "Depends on" "Avhenger av") |> Spec.atMost 40 |> Spec.serverKey "dependsOn")
         |> Spec.build
+
+
+named : String -> String -> Locale -> String
+named en nb locale =
+    Locale.pick locale { en = en, nb = nb }
 
 
 fields : Fields
@@ -146,6 +153,7 @@ type alias Model =
     , version : Int
     , modes : Dict String ( String, Bool )
     , services : Remote (List ( String, String ))
+    , known : Dict String String
     , counter : Int
     , base : Maybe Values
     , conflict : Maybe ServiceDetail
@@ -156,8 +164,9 @@ type alias Model =
 type Msg
     = FormMsg Form.Msg
     | GotService String (Result Api.Failure ServiceDetail)
-    | GotServices (Result Api.Failure (ServerList.Answer Catalogue.ServiceRow))
+    | GotServices String (Result Api.Failure (ServerList.Answer Catalogue.ServiceRow))
     | Retry
+    | RetryServices
     | Save
     | Replied Submission.Ticket String (Result Api.Failure ServiceDetail)
     | Cancel
@@ -191,17 +200,28 @@ init ctx editing =
       , version = 0
       , modes = Dict.empty
       , services = Remote.Loading
+      , known = Dict.empty
       , counter = 0
       , base = Nothing
       , conflict = Nothing
       , resolver = Conflict.init "service-conflict"
       }
     , Cmd.batch
-        [ Api.get l "/services?pageSize=200&sort=name&dir=asc" (Catalogue.answerDecoder Catalogue.serviceRowDecoder) GotServices
+        [ searchServices l ""
         , Maybe.map (load ctx) editing |> Maybe.withDefault Cmd.none
         ]
     , []
     )
+
+
+{-| The server does the searching for the depends-on field: the first 20 matches of the text.
+-}
+searchServices : Locale -> String -> Cmd Msg
+searchServices l q =
+    Api.get l
+        ("/services?pageSize=20&sort=name&dir=asc&q=" ++ Url.percentEncode q)
+        (Catalogue.answerDecoder Catalogue.serviceRowDecoder)
+        (GotServices q)
 
 
 load : Context -> String -> Cmd Msg
@@ -221,7 +241,14 @@ update ctx msg model =
                 ( state, cmd ) =
                     Form.update form inner model.form
             in
-            ( { model | form = state }, Cmd.map FormMsg cmd, [] )
+            if Form.query fields.dependsOn state /= Form.query fields.dependsOn model.form then
+                ( { model | form = state, services = Remote.refresh model.services }
+                , Cmd.batch [ Cmd.map FormMsg cmd, searchServices l (Form.query fields.dependsOn state) ]
+                , []
+                )
+
+            else
+                ( { model | form = state }, Cmd.map FormMsg cmd, [] )
 
         GotService key result ->
             case ( result, model.editing == Just key ) of
@@ -235,6 +262,7 @@ update ctx msg model =
                         , version = d.row.version
                         , base = Just (fromDetail d)
                         , modes = Dict.fromList (List.map (\dep -> ( dep.key, ( dep.mode, dep.critical ) )) d.dependsOn)
+                        , known = List.foldl (\dep -> Dict.insert dep.key dep.name) model.known d.dependsOn
                       }
                     , Cmd.none
                     , []
@@ -243,16 +271,30 @@ update ctx msg model =
                 ( Err failure, True ) ->
                     failed failure ( { model | loaded = Remote.Failed (Api.toProblem failure) }, Cmd.none, [] )
 
-        GotServices result ->
-            case result of
-                Ok answer ->
-                    ( { model | services = Remote.Loaded (List.map (\r -> ( r.key, r.name )) answer.rows) }, Cmd.none, [] )
+        GotServices q result ->
+            if q /= Form.query fields.dependsOn model.form then
+                -- an answer to a text that is no longer in the box
+                ( model, Cmd.none, [] )
 
-                Err failure ->
-                    failed failure ( { model | services = Remote.Failed (Api.toProblem failure) }, Cmd.none, [] )
+            else
+                case result of
+                    Ok answer ->
+                        ( { model
+                            | services = Remote.Loaded (List.map (\r -> ( r.key, r.name )) answer.rows)
+                            , known = List.foldl (\r -> Dict.insert r.key r.name) model.known answer.rows
+                          }
+                        , Cmd.none
+                        , []
+                        )
+
+                    Err failure ->
+                        failed failure ( { model | services = Remote.Failed (Api.toProblem failure) }, Cmd.none, [] )
 
         Retry ->
             ( { model | loaded = Remote.Loading }, Maybe.map (load ctx) model.editing |> Maybe.withDefault Cmd.none, [] )
+
+        RetryServices ->
+            ( { model | services = Remote.refresh model.services }, searchServices l (Form.query fields.dependsOn model.form), [] )
 
         Save ->
             let
@@ -493,6 +535,27 @@ view ctx model =
     }
 
 
+{-| The latest hits (never the service itself), then the chosen services the hits do not hold, so a
+chosen one keeps its label whatever the next search returns.
+-}
+dependencyOptions : Model -> Remote (List (Select.Option String))
+dependencyOptions model =
+    let
+        chosen =
+            Form.get fields.dependsOn model.form
+
+        withChosen hits =
+            let
+                shown =
+                    List.map Tuple.first hits
+            in
+            (hits ++ List.filterMap (\k -> Dict.get k model.known |> Maybe.map (\n -> ( k, n ))) (List.filter (\k -> not (List.member k shown)) chosen))
+                |> List.filter (\( k, _ ) -> Just k /= model.editing)
+                |> List.map (\( k, n ) -> Select.option k n)
+    in
+    Remote.map withChosen model.services
+
+
 formView : Context -> Model -> Html Msg
 formView ctx model =
     let
@@ -534,7 +597,7 @@ formView ctx model =
                 [ Form.textInput v fields.runbookUrl []
                 , Form.textInput v fields.repo []
                 , FormLayout.fullRow (Form.tagInput v fields.tags [])
-                , FormLayout.fullRow (Form.multiSelect v fields.dependsOn (Remote.map (List.filter (\( k, _ ) -> Just k /= model.editing) >> List.map (\( k, n ) -> Select.option k n)) model.services) [])
+                , FormLayout.fullRow (Form.multiSelect v fields.dependsOn (dependencyOptions model) [ MultiSelect.serverSearch, MultiSelect.onRetry RetryServices ])
                 ]
             ]
         , FormLayout.unsavedFlag [] (Form.isDirty model.form)
