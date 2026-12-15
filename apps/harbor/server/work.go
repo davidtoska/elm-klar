@@ -94,7 +94,7 @@ func (o Operation) work(r Record) (Record, error) {
 		if !contains([]string{"installation-a", "installation-b"}, f["resource"]) {
 			return r, invalid("resource", "Choose installation-a or installation-b.")
 		}
-		bookings, e := recordsWhere(o.db, `org=? AND kind='bookings' AND status='scheduled' AND json_extract(data,'$.resource')=?`, r.Org, f["resource"])
+		bookings, e := recordsWhere(o.db, `org=? AND kind='bookings' AND status='scheduled' AND id IN (SELECT booking FROM booking_slots WHERE org=? AND resource=? AND active=1)`, r.Org, r.Org, f["resource"])
 		if e != nil {
 			return r, e
 		}

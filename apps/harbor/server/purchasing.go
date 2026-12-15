@@ -83,7 +83,7 @@ func (o Operation) purchase(r Record) (Record, error) {
 			if e != nil {
 				return r, e
 			}
-			if e = o.movement(batch.ID, receipt.ID, part.q, "Purchase receipt"); e != nil {
+			if e = o.movement("receipt", batch.ID, receipt.ID, part.q, "Purchase receipt"); e != nil {
 				return r, e
 			}
 		}

@@ -22,7 +22,7 @@ func (o Operation) supplierInvoice() (Record, error) {
 		return Record{}, invalid("currency", "Use NOK or EUR.")
 	}
 	var duplicate int
-	e = o.db.QueryRow(`SELECT count(*) FROM records WHERE org=? AND kind='invoices' AND supplier=? AND json_extract(data,'$.reference')=?`, o.actor.Org, p.Supplier, f["reference"]).Scan(&duplicate)
+	e = o.db.QueryRow(`SELECT count(*) FROM records WHERE org=? AND kind='invoices' AND supplier=? AND number=?`, o.actor.Org, p.Supplier, f["reference"]).Scan(&duplicate)
 	if e != nil {
 		return Record{}, e
 	}
@@ -39,7 +39,7 @@ func (o Operation) invoice(r Record) (Record, error) {
 	case "match":
 		if str(r.Data, "direction") == "supplier" {
 			var duplicate int
-			e := o.db.QueryRow(`SELECT count(*) FROM records WHERE org=? AND kind='invoices' AND supplier=? AND id!=? AND json_extract(data,'$.reference')=?`, r.Org, r.Supplier, r.ID, str(r.Data, "reference")).Scan(&duplicate)
+			e := o.db.QueryRow(`SELECT count(*) FROM records WHERE org=? AND kind='invoices' AND supplier=? AND id!=? AND number=?`, r.Org, r.Supplier, r.ID, str(r.Data, "reference")).Scan(&duplicate)
 			if e != nil {
 				return r, e
 			}

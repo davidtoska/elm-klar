@@ -1,7 +1,7 @@
 package main
 
 func (o Operation) eligibleReservations(order, product string) ([]Object, int64, error) {
-	rows, e := o.db.Query(`SELECT x.id,x.batch,x.quantity FROM reservations x JOIN records b ON b.id=x.batch WHERE x.org=? AND x.order_id=? AND x.quantity>0 AND b.status='available' AND json_extract(b.data,'$.product')=? ORDER BY x.id`, o.actor.Org, order, product)
+	rows, e := o.db.Query(`SELECT x.id,x.batch,x.quantity FROM reservations x JOIN records b ON b.id=x.batch WHERE x.org=? AND x.order_id=? AND x.quantity>0 AND b.status='available' AND b.product=? ORDER BY x.id`, o.actor.Org, order, product)
 	if e != nil {
 		return nil, 0, e
 	}
@@ -57,7 +57,10 @@ func (o Operation) shipment(r Record) (Record, error) {
 				if _, e = o.db.Exec(`UPDATE reservations SET quantity=quantity-? WHERE id=? AND quantity>=?`, take, str(item, "id"), take); e != nil {
 					return r, e
 				}
-				if e = o.movement(str(item, "batch"), r.ID, -take, "Shipment dispatched"); e != nil {
+				if e = o.movement("shipment", str(item, "batch"), r.ID, -take, "Shipment dispatched"); e != nil {
+					return r, e
+				}
+				if e = o.touchOrder(r.Parent); e != nil {
 					return r, e
 				}
 				allocations = append(allocations, Object{"batch": str(item, "batch"), "quantity": take})
@@ -136,7 +139,7 @@ func (o Operation) returnGoods(r Record) (Record, error) {
 		if e != nil {
 			return r, e
 		}
-		if e = o.movement(batch.ID, r.ID, num(r.Data, "quantity"), "Returned goods received"); e != nil {
+		if e = o.movement("return", batch.ID, r.ID, num(r.Data, "quantity"), "Returned goods received"); e != nil {
 			return r, e
 		}
 		r.Data["batch"] = batch.ID

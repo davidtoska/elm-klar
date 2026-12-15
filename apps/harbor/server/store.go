@@ -80,6 +80,10 @@ func openStore(path string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
+	if err = backfillProjection(db); err != nil {
+		db.Close()
+		return nil, err
+	}
 	return &Store{db}, nil
 }
 
@@ -198,6 +202,9 @@ func insertRecord(db DB, r *Record) error {
 	if err != nil {
 		return err
 	}
+	if err = project(db, r); err != nil {
+		return err
+	}
 	_, err = db.Exec(`INSERT INTO versions VALUES(?,?,?)`, r.ID, r.Revision, encoded(r))
 	return err
 }
@@ -215,11 +222,10 @@ func saveRecord(db DB, r *Record) error {
 	if n != 1 {
 		return fail(409, "conflict", "The record changed. Review the current revision before saving.")
 	}
+	if err = project(db, r); err != nil {
+		return err
+	}
 	_, err = db.Exec(`INSERT INTO versions VALUES(?,?,?)`, r.ID, r.Revision, encoded(r))
-	return err
-}
-func appendAudit(db DB, a Actor, command, action string, r Record, summary string) error {
-	_, err := db.Exec(`INSERT INTO audit(org,actor,command,action,record,revision,at,origin,summary) VALUES(?,?,?,?,?,?,?,?,?)`, a.Org, a.ID, command, action, r.ID, r.Revision, now(), "human", summary)
 	return err
 }
 func requireRole(a Actor, roles ...string) error {

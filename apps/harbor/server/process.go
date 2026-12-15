@@ -138,7 +138,7 @@ func (o Operation) run(r Record) (Record, error) {
 			if e = requireRole(o.actor, definition.Roles...); e != nil {
 				return r, e
 			}
-			step := Operation{o.db, o.actor, Command{ID: o.command.ID + "/" + str(node, "id"), Action: str(node, "action"), Revision: target.Revision, Fields: o.command.Fields}}
+			step := Operation{o.db, o.actor, Command{ID: o.command.ID + "/" + str(node, "id"), Action: str(node, "action"), Revision: target.Revision, Fields: o.command.Fields}, o.touched}
 			target, e = step.change(target)
 			if e != nil {
 				return r, e

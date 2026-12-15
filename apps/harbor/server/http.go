@@ -187,7 +187,7 @@ func queryWhere(a Actor, kind string, q ListQuery) (string, []any) {
 		args = append(args, kind)
 	}
 	if q.Search != "" {
-		where += ` AND (instr(lower(title),lower(?))>0 OR instr(lower(id),lower(?))>0 OR (kind='products' AND instr(lower(json_extract(data,'$.sku')),lower(?))>0))`
+		where += ` AND (instr(lower(title),lower(?))>0 OR instr(lower(id),lower(?))>0 OR instr(search,lower(?))>0)`
 		args = append(args, q.Search, q.Search, q.Search)
 	}
 	if q.Status != "" {

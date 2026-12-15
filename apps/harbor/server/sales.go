@@ -293,6 +293,9 @@ func (o Operation) order(r Record) (Record, error) {
 		if _, e := o.db.Exec(`UPDATE reservations SET quantity=0 WHERE org=? AND order_id=?`, r.Org, r.ID); e != nil {
 			return r, e
 		}
+		if e := o.touchOrder(r.ID); e != nil {
+			return r, e
+		}
 		r.Status = "cancelled"
 		r.Data["cancelReason"] = f["reason"]
 	}

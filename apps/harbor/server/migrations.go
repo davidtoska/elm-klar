@@ -51,6 +51,66 @@ ALTER TABLE memberships ADD COLUMN password_hash TEXT NOT NULL DEFAULT '';
 CREATE UNIQUE INDEX memberships_email ON memberships(org,email) WHERE email!='';
 DROP TABLE preferences;
 CREATE TABLE preferences(org TEXT, actor TEXT, json TEXT NOT NULL CHECK(json_valid(json)), PRIMARY KEY(org,actor), FOREIGN KEY(org,actor) REFERENCES memberships(org,actor));`},
+	{3, "projection", `
+ALTER TABLE records ADD COLUMN number TEXT NOT NULL DEFAULT '';
+ALTER TABLE records ADD COLUMN date TEXT NOT NULL DEFAULT '';
+ALTER TABLE records ADD COLUMN amount INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE records ADD COLUMN amount_nok INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE records ADD COLUMN currency TEXT NOT NULL DEFAULT '';
+ALTER TABLE records ADD COLUMN owner TEXT NOT NULL DEFAULT '';
+ALTER TABLE records ADD COLUMN warehouse TEXT NOT NULL DEFAULT '';
+ALTER TABLE records ADD COLUMN product TEXT NOT NULL DEFAULT '';
+ALTER TABLE records ADD COLUMN category TEXT NOT NULL DEFAULT '';
+ALTER TABLE records ADD COLUMN flags TEXT NOT NULL DEFAULT '';
+ALTER TABLE records ADD COLUMN search TEXT NOT NULL DEFAULT '';
+ALTER TABLE records ADD COLUMN created TEXT NOT NULL DEFAULT '';
+CREATE INDEX records_kind_date ON records(org,kind,date,id);
+CREATE INDEX records_kind_status_date ON records(org,kind,status,date,id);
+CREATE INDEX records_kind_number ON records(org,kind,number);
+CREATE INDEX records_kind_customer ON records(org,kind,customer,date) WHERE customer!='';
+CREATE INDEX records_kind_supplier ON records(org,kind,supplier,date) WHERE supplier!='';
+CREATE INDEX records_kind_owner ON records(org,kind,owner,status) WHERE owner!='';
+CREATE INDEX records_kind_product ON records(org,kind,product) WHERE product!='';
+CREATE INDEX records_kind_warehouse ON records(org,kind,warehouse,status) WHERE warehouse!='';
+CREATE INDEX records_kind_category ON records(org,kind,category) WHERE category!='';
+CREATE TABLE counters(org TEXT NOT NULL, kind TEXT NOT NULL, next INTEGER NOT NULL, PRIMARY KEY(org,kind));
+CREATE TABLE order_lines(org TEXT NOT NULL, order_id TEXT NOT NULL, line TEXT NOT NULL, position INTEGER NOT NULL, product TEXT NOT NULL DEFAULT '', site TEXT NOT NULL DEFAULT '', quantity INTEGER NOT NULL DEFAULT 0, reserved INTEGER NOT NULL DEFAULT 0, delivered INTEGER NOT NULL DEFAULT 0, price INTEGER NOT NULL DEFAULT 0, discount_bp INTEGER NOT NULL DEFAULT 0, net INTEGER NOT NULL DEFAULT 0, vat_bp INTEGER NOT NULL DEFAULT 2500, cost INTEGER NOT NULL DEFAULT 0, due TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT '', PRIMARY KEY(order_id,line));
+CREATE INDEX order_lines_product ON order_lines(org,product,due);
+CREATE INDEX order_lines_due ON order_lines(org,due);
+CREATE TABLE purchase_lines(org TEXT NOT NULL, purchase_id TEXT NOT NULL, line TEXT NOT NULL, product TEXT NOT NULL DEFAULT '', quantity INTEGER NOT NULL DEFAULT 0, received INTEGER NOT NULL DEFAULT 0, invoiced INTEGER NOT NULL DEFAULT 0, cost INTEGER NOT NULL DEFAULT 0, due TEXT NOT NULL DEFAULT '', PRIMARY KEY(purchase_id,line));
+CREATE INDEX purchase_lines_product ON purchase_lines(org,product,due);
+ALTER TABLE movements RENAME TO movements_old;
+DROP INDEX movements_batch;
+CREATE TABLE movements(id INTEGER PRIMARY KEY, org TEXT NOT NULL, batch TEXT NOT NULL, product TEXT NOT NULL DEFAULT '', warehouse TEXT NOT NULL DEFAULT '', record TEXT NOT NULL, kind TEXT NOT NULL, quantity INTEGER NOT NULL, unit_cost INTEGER NOT NULL DEFAULT 0, reason TEXT NOT NULL, actor TEXT NOT NULL DEFAULT '', at TEXT NOT NULL);
+INSERT INTO movements(org,batch,product,warehouse,record,kind,quantity,unit_cost,reason,at)
+SELECT m.org, m.batch, COALESCE(json_extract(b.data,'$.product'),''), COALESCE(json_extract(b.data,'$.warehouse'),''), m.record,
+  CASE m.reason WHEN 'Opening balance' THEN 'opening' WHEN 'Purchase receipt' THEN 'receipt' WHEN 'Shipment dispatched' THEN 'shipment' WHEN 'Transfer dispatched' THEN 'transfer-out' WHEN 'Transfer received' THEN 'transfer-in' WHEN 'Split quality hold' THEN 'split' WHEN 'Returned goods received' THEN 'return' ELSE 'adjustment' END,
+  m.quantity, COALESCE(json_extract(p.data,'$.cost'),0), m.reason, m.at
+FROM movements_old m LEFT JOIN records b ON b.id=m.batch LEFT JOIN records p ON p.id=json_extract(b.data,'$.product') ORDER BY m.at, m.rowid;
+DROP TABLE movements_old;
+CREATE INDEX movements_batch ON movements(org,batch,id);
+CREATE INDEX movements_pair ON movements(org,product,warehouse,id);
+CREATE INDEX movements_at ON movements(org,at,id);
+CREATE INDEX movements_kind ON movements(org,kind,id);
+ALTER TABLE reservations ADD COLUMN line TEXT NOT NULL DEFAULT '';
+CREATE INDEX reservations_order ON reservations(org,order_id);
+CREATE TABLE stock_levels(org TEXT NOT NULL, product TEXT NOT NULL, warehouse TEXT NOT NULL, on_hand INTEGER NOT NULL DEFAULT 0, held INTEGER NOT NULL DEFAULT 0, reserved INTEGER NOT NULL DEFAULT 0, incoming INTEGER NOT NULL DEFAULT 0, value INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(org,product,warehouse));
+CREATE INDEX stock_levels_warehouse ON stock_levels(org,warehouse);
+CREATE TABLE reorder(org TEXT NOT NULL, product TEXT NOT NULL, warehouse TEXT NOT NULL, point INTEGER NOT NULL, quantity INTEGER NOT NULL, supplier TEXT NOT NULL DEFAULT '', PRIMARY KEY(org,product,warehouse));
+CREATE TABLE categories(id TEXT PRIMARY KEY, org TEXT NOT NULL, parent TEXT NOT NULL DEFAULT '', name_en TEXT NOT NULL, name_nb TEXT NOT NULL, path TEXT NOT NULL, position INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX categories_parent ON categories(org,parent);
+CREATE TABLE prices(org TEXT NOT NULL, list TEXT NOT NULL, product TEXT NOT NULL, price INTEGER NOT NULL, currency TEXT NOT NULL DEFAULT 'NOK', valid_from TEXT NOT NULL, PRIMARY KEY(org,list,product,valid_from));
+CREATE TABLE rates(org TEXT NOT NULL, currency TEXT NOT NULL, month TEXT NOT NULL, rate_ppm INTEGER NOT NULL, PRIMARY KEY(org,currency,month));
+CREATE TABLE lanes(org TEXT NOT NULL, from_warehouse TEXT NOT NULL, to_warehouse TEXT NOT NULL, transit_days INTEGER NOT NULL, PRIMARY KEY(org,from_warehouse,to_warehouse));
+CREATE TABLE resources(id TEXT PRIMARY KEY, org TEXT NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, warehouse TEXT NOT NULL DEFAULT '', hours TEXT NOT NULL DEFAULT '[]');
+CREATE TABLE booking_slots(org TEXT NOT NULL, booking TEXT PRIMARY KEY, work_item TEXT NOT NULL DEFAULT '', resource TEXT NOT NULL DEFAULT '', start_ms INTEGER NOT NULL, end_ms INTEGER NOT NULL, active INTEGER NOT NULL DEFAULT 1);
+CREATE INDEX booking_slots_resource ON booking_slots(org,resource,start_ms);
+ALTER TABLE audit ADD COLUMN actor_name TEXT NOT NULL DEFAULT '';
+ALTER TABLE audit ADD COLUMN kind TEXT NOT NULL DEFAULT '';
+ALTER TABLE audit ADD COLUMN number TEXT NOT NULL DEFAULT '';
+ALTER TABLE audit ADD COLUMN detail TEXT NOT NULL DEFAULT '{"changes":[]}';
+CREATE INDEX audit_org ON audit(org,id);
+CREATE INDEX audit_actor ON audit(org,actor,id);`},
 }
 
 // errLearningDatabase is returned for a file of the learning build. Nothing is changed in it.

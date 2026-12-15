@@ -6,8 +6,17 @@ import (
 	"strconv"
 )
 
-func (o Operation) movement(batch, record string, q int64, reason string) error {
-	_, e := o.db.Exec(`INSERT INTO movements VALUES(?,?,?,?,?,?,?)`, newID("movement"), o.actor.Org, batch, record, q, reason, now())
+// movement appends one ledger line. kind is one of opening, receipt, shipment, transfer-out,
+// transfer-in, adjustment, count, return, split. The product and warehouse come from the batch;
+// the unit cost is the product's standard cost.
+func (o Operation) movement(kind, batch, record string, q int64, reason string) error {
+	var product, warehouse string
+	var cost int64
+	if e := o.db.QueryRow(`SELECT b.product,b.warehouse,COALESCE((SELECT json_extract(p.data,'$.cost') FROM records p WHERE p.id=b.product),0) FROM records b WHERE b.org=? AND b.id=?`, o.actor.Org, batch).Scan(&product, &warehouse, &cost); e != nil {
+		return e
+	}
+	_, e := o.db.Exec(`INSERT INTO movements(org,batch,product,warehouse,record,kind,quantity,unit_cost,reason,actor,at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`, o.actor.Org, batch, product, warehouse, record, kind, q, cost, reason, o.actor.ID, now())
+	o.touch(product, warehouse)
 	return e
 }
 
@@ -100,7 +109,7 @@ func (o Operation) allocate(r *Record) error {
 		missing += max(0, n)
 	}
 	r.Data["unallocated"] = missing
-	return nil
+	return o.touchOrder(r.ID)
 }
 
 func (o Operation) stock(r Record) (Record, error) {
@@ -126,7 +135,7 @@ func (o Operation) stock(r Record) (Record, error) {
 		if balance+difference < reserved || balance+difference < 0 {
 			return r, invalid("difference", "This would remove reserved goods or make stock negative.")
 		}
-		if e = o.movement(r.ID, r.ID, difference, f["reason"]); e != nil {
+		if e = o.movement("adjustment", r.ID, r.ID, difference, f["reason"]); e != nil {
 			return r, e
 		}
 	case "transfer":
@@ -145,7 +154,7 @@ func (o Operation) stock(r Record) (Record, error) {
 		if e != nil {
 			return r, e
 		}
-		if e = o.movement(r.ID, transfer.ID, -q, "Transfer dispatched"); e != nil {
+		if e = o.movement("transfer-out", r.ID, transfer.ID, -q, "Transfer dispatched"); e != nil {
 			return r, e
 		}
 		if e = o.save(&r); e != nil {
@@ -161,7 +170,7 @@ func (o Operation) receiveTransfer(r Record) (Record, error) {
 	if e != nil {
 		return r, e
 	}
-	if e = o.movement(batch.ID, r.ID, num(r.Data, "quantity"), "Transfer received"); e != nil {
+	if e = o.movement("transfer-in", batch.ID, r.ID, num(r.Data, "quantity"), "Transfer received"); e != nil {
 		return r, e
 	}
 	r.Status = "received"

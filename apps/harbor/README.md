@@ -11,6 +11,16 @@ substantial connected paths, not a claim that every requirement in
 [SPEC.md](SPEC.md) or its independent evaluation gates is complete. See the
 [coverage matrix](COVERAGE.md) and [consumer findings](FINDINGS.md).
 
+## Status (H4, schema v2 B)
+
+H4 (migration 3 "projection") adds typed columns to `records` (number, date, amount, amount_nok,
+currency, owner, warehouse, product, category, flags, search, created), the line tables
+`order_lines` and `purchase_lines`, `counters`, a ledger with product, warehouse, kind and unit
+cost, `stock_levels` (rebuilt for the touched pairs before each command commits), `booking_slots`,
+audit columns (actor name, kind, number, `detail` with the field diff) and the empty tables
+`reorder`, `categories`, `prices`, `rates`, `lanes`, `resources` (filled by H5). `project(r)` in
+`server/project.go` is the only writer of those columns; an older v2 file is backfilled when opened.
+
 ## Status (H3, schema v2 A)
 
 Sign-in is real: email, password and organisation (PBKDF2-SHA256, hashed session
