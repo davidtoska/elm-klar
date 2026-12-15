@@ -461,7 +461,7 @@ components section =
             [ "Table", "Budget", "Pagination", "VirtualList" ]
 
         Forms ->
-            [ "TextArea", "NumberInput", "PasswordInput", "PinInput", "Radio", "CheckboxGroup", "Switch", "Slider", "SegmentedControl", "SearchInput", "TagInput", "FileDrop", "InlineEdit", "Form.Layout", "Field", "Validate", "Search" ]
+            [ "TextArea", "NumberInput", "PasswordInput", "CopyField", "PinInput", "Radio", "CheckboxGroup", "Switch", "Slider", "SegmentedControl", "SearchInput", "TagInput", "FileDrop", "InlineEdit", "Form.Layout", "Field", "Validate", "Search" ]
 
         FormModel ->
             [ "Form", "Form.Spec", "Form.Check", "Form.Submission", "Ids" ]

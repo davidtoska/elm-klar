@@ -22,6 +22,9 @@ application with it; `README.md` is the front page of the package.
   Applications and examples may use ports and JavaScript adapters for persistence
   and external data, including IndexedDB and localStorage. Keep these adapters at
   the application boundary; library components remain transport neutral and port-free.
+  A component that needs a browser API Elm lacks (the clipboard: `Klar.CopyField`) takes
+  the application's port as the first argument of its `update` (`String -> Cmd msg`),
+  never stores it in `State` or `Msg`, and still works without it.
 - New applications under `apps/` use Elm clients, ordinary HTTP calls and Go servers
   backed by SQLite. Do not introduce Node.js application servers. Node remains the
   repository's build/check tooling; this rule does not change the library's dependencies.
