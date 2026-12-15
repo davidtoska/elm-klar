@@ -11,7 +11,7 @@ This is a work in progress, built in slices. See [SPEC.md](SPEC.md) for the targ
 ## What exists now
 
 - **Go server** (`server/`): sign-in with sessions and three roles, migrations, a
-  deterministic seed of 12 000 issues, JSON API with server-side paging, sorting and
+  deterministic seed of 30 000 issues relative to today, JSON API with server-side paging, sorting and
   filtering, bulk update, comments, history, sprints (start and close), projects,
   workflow, labels, saved views, dashboard numbers, board, roadmap, search, audit log.
   Every write needs an `Idempotency-Key` and writes an audit row. Go handler tests cover it.
@@ -53,7 +53,7 @@ seeded on first start and never reset afterwards. The server flags are:
 | `--public` | `public` | Compiled Elm assets |
 | `--demo` | off | Seed an empty database; lists demo users at `/api/demo-users` and offers `POST /api/demo-session` (switch user without a password) |
 | `--clock` | real time | RFC 3339 instant the server's clock starts at, for example `2026-12-16T10:00:00+01:00`. Demo only: refused without `--demo` or with a value that is not RFC 3339. It is for demos and tests, not for operation; use a fresh `--db` with it, because a database seeded under one clock is not adjusted when opened under an earlier one |
-| `--seed-size` | `full` | `small` (300 issues, for browser tests) or `full` (12 000) |
+| `--seed-size` | `full` | `small` (300 issues, 20 people, 4 projects, for tests) or `full` (30 000 issues, 90 people, 12 projects) |
 
 Passwords are stored as `pbkdf2$<rounds>$<salt hex>$<key hex>` (100 000 rounds). Server messages come in English and Norwegian by `Accept-Language` (without the header, the signed-in person's stored locale). `GET /api/session` also answers `today`, the Oslo date of the server clock.
 
@@ -83,7 +83,7 @@ Only these users can sign in. They are synthetic; the password hashes are PBKDF2
 | gus@fjordbank.test | Gus Fjeld | guest | `tracker-guest-1` |
 | hanne@nordkraft.test | Hanne Vik | guest | `tracker-guest-2` |
 
-Liam Aasen (guest, bergenmedia.test) is a seeded reporter without a password. The other 55
+Liam Aasen (guest, bergenmedia.test) is a seeded reporter without a password. The other
 seeded users own issues but have no password. The sign-in page lists the eight people when
 the server runs with `--demo`; the sign-in is a demo facility. Guests are not yet limited to
 their own requests (S6 adds the visibility rules).
@@ -120,3 +120,36 @@ time (December 2026), not on the wall clock.
 ## Who sees what (S6)
 
 Projects are `workspace` or `private`; a private project (LAB in the seed) and its issues exist only for its members and admins, everyone else gets 404. A guest sees only the projects they belong to and, in them, only the issues they reported or watch (Gus does not see Hanne's request in SUP, not in the list, the detail, search, comments or activity). Comments have no internal kind: a guest reads every comment on an issue they can see. Every issue query carries the literal `deleted_at = ''`. The seed has SUP (the three guests and their requests), LAB (private, led by Tora) and one deactivated user (`user05@northwind.test`, who keeps the issues they own).
+
+## Seed (S7: people, projects, workflows, issues, text)
+
+`seedDemo(store, today, size)` fills an empty database relative to `today` (the Oslo date; `main` passes it from the
+server clock, tests use 2026-12-16). It is deterministic (`rand.NewPCG(20260101, 7)`), one transaction, written to
+`meta.seed_version` (`2`). Seed text is English. Final states are drawn directly; the replayed history,
+notifications and the demo-script fixtures come with S8. With `--demo`, a database whose seed version differs makes the
+server print one line and exit: run `node scripts/run.mjs --reset-demo` (deletes `data/tracker.sqlite*`, then starts and reseeds).
+
+| Part | Small (tests, `--seed-size small`) | Full |
+| --- | --- | --- |
+| People | 20 (9 demo personas) | 90, one deactivated developer (`user05`) who owns issues |
+| Projects | WEB, API, SUP, LAB (private) | 12: WEB API MOB INF DAT DSN BIL INT SEC SUP LAB LEG (archived) |
+| Workflows | Scrum (6 statuses, strict, In review limit 5, Cancelled = wontfix), Kanban (4, strict, Doing 6 / Review 4; INF 12, SEC 8), Simple (3, free) | same |
+| Issues | 300 (WEB-7 holds 220 children) | 30 000 |
+| Sprints | 21 (WEB active + 2 planned; API between sprints, next one starts today) | 328 |
+
+Row counts of the small seed: users 20, projects 4, project_members 54, labels 40, workflow_statuses 19,
+workflow_transitions 35, releases 6, sprints 21, sprint_capacity 30, issues 300, issue_labels 385, issue_links 26,
+watchers 783, comments 370, activity 1 353, sprint_issues 179, saved_views 3, audit_log 1, meta 2.
+Full seed: issues 30 060, activity 173 332, comments 44 896, issue_labels 55 340, issue_links 3 033, watchers 97 036,
+sprint_issues 19 986, sprints 328, releases 100. Timing, measured with the test binary while other lanes were running:
+small 0.1 s, full 22 s (one run), file 53 MB after checkpoint. The full seed is over the 15 s target of the plan; S8's
+history replay will add to it, so S8 should budget for a faster issue insert.
+
+Edge-case keys (small and full): `WEB-1` (120-character title), `WEB-2` (`æøå` and an apostrophe), `WEB-3` (every optional
+field empty), `WEB-4` (0 points, estimated), `WEB-5` (open, due yesterday), `WEB-6` (title starts with `=`), `WEB-7`
+(epic, 220 children, overdue), `WEB-8` (250 different comments), `WEB-9` (80-line description, newest comment 40 lines
+with a code block, Ola, In progress, in WEB's active sprint), `API-1` (blocked by the open `API-2`, `API-3`, `API-4`).
+The hand-written core also has epics `WEB-10` (children `WEB-11`..`13`), `API-5` (`API-6`..`8`), `MOB-1` (full only,
+`MOB-2`, `MOB-3`) and `LAB-1`, `LAB-2`; 40 issues wait in the triage queue (8 titled like open issues, 5 bugs without
+steps); Gus has 5 open SUP requests, Hanne 4, Liam 3. Not yet (S8): `WEB-311`, `WEB-12` as a demo record, Mia's
+notifications and saved view, the deactivated user's keys in a test, the archived LEG project's content.

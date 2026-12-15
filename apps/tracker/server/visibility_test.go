@@ -138,6 +138,10 @@ func TestPrivateProjectIsInvisible(t *testing.T) {
 		t.Fatal("LAB is private in the seed")
 	}
 	issue := a.count(`SELECT id FROM issues WHERE project=? LIMIT 1`, lab)
+	// LAB is a Simple project without sprints in the seed: give it one for the walk.
+	if _, err := a.store.db.Exec(`INSERT INTO sprints(project,name,state,start_date,end_date,created_at) VALUES(?,'LAB Sprint 1','planned','2027-01-04','2027-01-17','2026-12-01T00:00:00Z')`, lab); err != nil {
+		t.Fatal(err)
+	}
 	sprint := a.count(`SELECT id FROM sprints WHERE project=? LIMIT 1`, lab)
 	vera, tora := a.viewer(), a.login("tora@northwind.test", "tracker-lead-2")
 	replace := func(pattern string) (string, bool) {

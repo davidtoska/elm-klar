@@ -20,7 +20,7 @@ in the projects they lead (`projects.lead` until S6 adds `is_lead`).
 | `lead`    | Member plus share views, delete issues, and manage sprints, projects and workflow of the projects they lead. |
 | `admin`   | Lead everywhere, plus create projects, manage users and read the audit log. |
 
-Demo sign-in: eight people, see README. Other seeded users cannot sign in.
+Demo sign-in: eight people, see README. Other seeded users cannot sign in. Seed (S7, built 15 Dec): see README "Seed"; final states drawn directly, replay in S8.
 
 ## Screens (target: 14)
 

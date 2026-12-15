@@ -72,7 +72,7 @@ func TestIssueListFilters(t *testing.T) {
 	var mine issueList
 	a.get(token, "/api/issues?assignee=me&pageSize=200").into(t, &mine)
 	for _, it := range mine.Items {
-		if it.AssigneeName != "Mia Member" {
+		if it.AssigneeName != "Mia Dahl" {
 			t.Fatalf("assignee=me returned %s", it.AssigneeName)
 		}
 	}
