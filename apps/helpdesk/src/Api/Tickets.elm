@@ -20,6 +20,7 @@ conversation, and what a ticket refers to (tags, queues, macros).
 
 import Api exposing (Customer, maybeMoment, moment)
 import Json.Decode as D exposing (Decoder)
+import Sla exposing (Sla)
 import Time
 
 
@@ -51,6 +52,7 @@ type alias Ticket =
     , version : Int
     , csat : Maybe Int
     , sla : String
+    , slaInfo : Sla
     }
 
 
@@ -124,6 +126,7 @@ ticket =
         |> field "version" D.int
         |> field "csat" (D.nullable D.int)
         |> field "sla" (D.field "state" D.string)
+        |> field "sla" Sla.decoder
 
 
 message : Decoder Message

@@ -29,6 +29,7 @@ import Klar.Settings as Settings exposing (Settings)
 import Klar.Table as Table
 import Klar.Theme as Theme
 import Route
+import Ui
 
 
 type alias State =
@@ -224,8 +225,8 @@ columns settings =
     , Table.text (id "subject") (Locale.pick l { nb = "Emne", en = "Subject" }) .subject [ Table.minWidth 260 ]
     , Table.status (id "status") (Copy.filterStatus l) (\t -> ( Fmt.statusTone t.status, Copy.statusName l t.status )) [ Table.width 140 ]
     , Table.badge (id "priority") (Copy.priority l) (\t -> ( Fmt.priorityTone t.priority, Copy.priorityName l t.priority )) [ Table.width 110 ]
-    , Table.badge (id "sla") (Copy.filterSla l) (\t -> ( Fmt.slaTone t.sla, Copy.slaName l t.sla )) [ Table.width 130, Table.unsortable ]
-    , Table.text (id "due") (Locale.pick l { nb = "Frist", en = "Due" }) (Fmt.nextDue settings) [ Table.width 130 ]
+    , Table.badge (id "sla") (Copy.filterSla l) (Ui.slaCell settings) [ Table.width 200, Table.unsortable ]
+    , Table.text (id "due") (Locale.pick l { nb = "Frist", en = "Due" }) (\t -> t.slaInfo.dueAt |> Maybe.map (Fmt.due settings) |> Maybe.withDefault "—") [ Table.width 130 ]
     , Table.text (id "queue") (Copy.queue l) .queue [ Table.width 120 ]
     , Table.text (id "assignee") (Copy.filterAssignee l) (\t -> Maybe.withDefault "—" t.assignee) [ Table.width 150 ]
     , Table.text (id "customer") (Copy.customer l) .customer [ Table.width 170 ]

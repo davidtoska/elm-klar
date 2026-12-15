@@ -5,6 +5,8 @@ module Api.Session exposing (DemoUser, User, demoUsers, session, user, users)
 -}
 
 import Json.Decode as D exposing (Decoder)
+import Time
+import Zone
 
 
 type alias User =
@@ -17,6 +19,7 @@ type alias User =
     , demo : Bool
     , permissions : List String
     , preferences : Maybe D.Value
+    , zone : Time.Zone
     }
 
 
@@ -31,7 +34,7 @@ type alias DemoUser =
 -}
 user : Decoder User
 user =
-    D.map4 (\id email name role -> { id = id, email = email, name = name, role = role, language = "en", theme = "system", demo = False, permissions = [], preferences = Nothing })
+    D.map4 (\id email name role -> { id = id, email = email, name = name, role = role, language = "en", theme = "system", demo = False, permissions = [], preferences = Nothing, zone = Time.utc })
         (D.field "id" D.int)
         (D.field "email" D.string)
         (D.field "name" D.string)
@@ -54,11 +57,12 @@ preferences (the object `Settings.encodePreferences` writes, kept as it came and
 -}
 session : Decoder User
 session =
-    D.map4
-        (\u permissions preferences demo ->
-            { u | permissions = permissions, demo = demo, preferences = preferences }
+    D.map5
+        (\u permissions preferences demo zone ->
+            { u | permissions = permissions, demo = demo, preferences = preferences, zone = zone }
         )
         (D.field "user" user)
         (D.field "permissions" (D.list D.string))
         (D.field "preferences" (D.nullable D.value))
         (D.field "demo" D.bool)
+        (D.field "zone" Zone.decoder)

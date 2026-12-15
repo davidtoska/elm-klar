@@ -30,6 +30,7 @@ import Klar.Text as Text
 import Klar.Theme as Theme
 import Klar.WorkQueue as WorkQueue
 import Route
+import Ui
 import Url.Builder as Builder
 
 
@@ -339,7 +340,7 @@ ticketPane settings user state ticket =
         , Layout.row [ Layout.gap 8, Layout.wrap ]
             [ Badge.status (Fmt.statusTone ticket.status) (Copy.statusName l ticket.status)
             , Badge.status (Fmt.priorityTone ticket.priority) (Copy.priorityName l ticket.priority)
-            , Badge.status (Fmt.slaTone ticket.sla) ("SLA: " ++ Copy.slaName l ticket.sla)
+            , Ui.slaChip settings ticket
             ]
         , DescriptionList.view [ DescriptionList.settings settings ]
             [ DescriptionList.text (Copy.customer l) ticket.customer
