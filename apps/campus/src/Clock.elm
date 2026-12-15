@@ -39,7 +39,8 @@ label settings session =
 
 
 {-| The first era is the offset before any change; the rest are the changes, oldest first.
-`Time.customZone` wants the changes newest first, with their start in minutes.
+`Time.customZone` wants the changes newest first, with their start in minutes; it applies an
+era from the minute after its start, so the start is the minute of the change minus one.
 -}
 schoolZone : Session -> Time.Zone
 schoolZone session =
@@ -48,7 +49,7 @@ schoolZone session =
             Time.customZone first.offsetMinutes
                 (changes
                     |> List.reverse
-                    |> List.map (\era -> { start = era.startMs // 60000, offset = era.offsetMinutes })
+                    |> List.map (\era -> { start = era.startMs // 60000 - 1, offset = era.offsetMinutes })
                 )
 
         [] ->
