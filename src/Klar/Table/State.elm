@@ -61,6 +61,7 @@ init tableId =
         , columnDrag = Machine.init (tableId ++ "-head")
         , dragStart = Nothing
         , edgeLoop = Nothing
+        , edgeIdle = 0
         , anchor = Nothing
         }
 

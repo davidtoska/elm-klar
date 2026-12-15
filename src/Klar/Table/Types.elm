@@ -119,6 +119,11 @@ type alias Model =
     -- frame every 16 ms while the pointer is held near an edge), Nothing when none is
     , edgeLoop : Maybe Int
 
+    -- how many frames of that loop have run since the last pointer sample of the
+    -- drag: the loop ends after `Update.edgeIdleFrames` (about 2 s) with none, so a
+    -- pointer that the page no longer hears from does not scroll to the end
+    , edgeIdle : Int
+
     -- the row the user last selected or deselected by itself: where a Shift range starts
     , anchor : Maybe String
     }
@@ -245,9 +250,11 @@ type Msg
     | ColumnDragPressed ColumnDragStart Machine.Msg
     | ColumnDrag Machine.Msg
       -- the edge auto-scroll loop of a header drag (the session serial): a frame is
-      -- due, and a frame has scrolled the area (True) or found nothing to do (False)
+      -- due, and a frame has scrolled the area by so many pixels (Just, the offset
+      -- it reads back after the scroll less the one before) or found nothing to do
+      -- (Nothing)
     | ColumnEdgeTick Int
-    | ColumnEdgeScrolled Int Bool
+    | ColumnEdgeScrolled Int (Maybe Float)
     | ColumnHidden String (Maybe String)
     | ColumnsReset
     | ResizeStarted String Int Bool Bool Float Int

@@ -421,7 +421,9 @@ can be done is offered. Alt+Shift+ArrowLeft and Alt+Shift+ArrowRight on the sort
 filter button of a header move the column the same way without opening the menu.
 With the mouse, a header can also be pressed and dragged to its new place (a line
 shows where it lands, Escape cancels); near the left or right edge of a table wider
-than its box the table scrolls sideways, so a column can go to a place out of view. Moving changes `columnOrder` and hiding `isColumnVisible`, so
+than its box the table scrolls sideways while the pointer stays there, so a column can
+go to a place out of view (this scrolling assumes a left-to-right page; pinned columns
+are physical left and right). Moving changes `columnOrder` and hiding `isColumnVisible`, so
 a kept `Layout` holds both; after a hide the focus goes to the menu of the next
 column.
 

@@ -8,6 +8,7 @@ position, which part of the area scrolls (inside the pinned columns), where the
 offset stops, when a step of the drag starts the loop, and when the loop stops.
 -}
 
+import Dict
 import Expect
 import Klar.Sortable.Machine as Machine
 import Klar.Sortable.Session as Session
@@ -139,13 +140,13 @@ suite =
                         |> Expect.equal Nothing
             , test "a frame that scrolled keeps it going" <|
                 \_ ->
-                    Update.step (ColumnEdgeScrolled serial True) running
+                    Update.step (ColumnEdgeScrolled serial (Just 20)) running
                         |> Tuple.first
                         |> .edgeLoop
                         |> Expect.equal (Just serial)
             , test "a frame that did not scroll (out of the strips, at the end) stops it" <|
                 \_ ->
-                    Update.step (ColumnEdgeScrolled serial False) running
+                    Update.step (ColumnEdgeScrolled serial Nothing) running
                         |> Tuple.first
                         |> .edgeLoop
                         |> Expect.equal Nothing
@@ -179,18 +180,147 @@ suite =
                         |> Expect.equal (Just serial)
             , test "a frame of an older loop leaves the running one alone" <|
                 \_ ->
-                    Update.step (ColumnEdgeScrolled (serial - 1) False) running
+                    Update.step (ColumnEdgeScrolled (serial - 1) Nothing) running
                         |> Tuple.first
                         |> .edgeLoop
                         |> Expect.equal (Just serial)
             , test "a frame keeps the order: only a drop moves the column" <|
                 \_ ->
-                    Update.step (ColumnEdgeScrolled serial True) running
+                    Update.step (ColumnEdgeScrolled serial (Just 20)) running
                         |> Tuple.first
                         |> .order
                         |> Expect.equal []
             ]
+        , describe "the loop with no pointer samples"
+            [ test "a frame that scrolled counts a frame without a pointer sample" <|
+                \_ ->
+                    Update.step (ColumnEdgeScrolled serial (Just 20)) running
+                        |> Tuple.first
+                        |> .edgeIdle
+                        |> Expect.equal 1
+            , test "the frame before the cap keeps it going" <|
+                \_ ->
+                    Update.step (ColumnEdgeScrolled serial (Just 20)) { running | edgeIdle = Update.edgeIdleFrames - 2 }
+                        |> Tuple.first
+                        |> .edgeLoop
+                        |> Expect.equal (Just serial)
+            , test "it stops after about 2 seconds of frames with no pointer sample" <|
+                \_ ->
+                    Update.step (ColumnEdgeScrolled serial (Just 20)) { running | edgeIdle = Update.edgeIdleFrames - 1 }
+                        |> Tuple.first
+                        |> .edgeLoop
+                        |> Expect.equal Nothing
+            , test "the cap is about 2 seconds of frames" <|
+                \_ ->
+                    toFloat Update.edgeIdleFrames
+                        * Update.edgeFrameMs
+                        |> Expect.within (Expect.Absolute 50) 2000
+            , test "the frame that reaches the cap still moves the boxes by its scroll" <|
+                \_ ->
+                    Update.step (ColumnEdgeScrolled serial (Just 20)) { running | edgeIdle = Update.edgeIdleFrames - 1 }
+                        |> Tuple.first
+                        |> rectXs
+                        |> Expect.equal [ -20, 80, 180 ]
+            , test "a pointer move counts again from 0" <|
+                \_ ->
+                    Update.step (ColumnDrag (moved 950)) { running | edgeIdle = 100 }
+                        |> Tuple.first
+                        |> .edgeIdle
+                        |> Expect.equal 0
+            , test "a pointer move in a strip after the cap starts the loop again" <|
+                \_ ->
+                    let
+                        capped =
+                            Update.step (ColumnEdgeScrolled serial (Just 20)) { running | edgeIdle = Update.edgeIdleFrames - 1 }
+                                |> Tuple.first
+                    in
+                    Update.step (ColumnDrag (moved 950)) capped
+                        |> Tuple.first
+                        |> (\model -> ( model.edgeLoop, model.edgeIdle ))
+                        |> Expect.equal ( Just serial, 0 )
+            , test "a step that is no pointer sample (a frame due) does not count again from 0" <|
+                \_ ->
+                    Update.step (ColumnEdgeTick serial) { running | edgeIdle = 7 }
+                        |> Tuple.first
+                        |> .edgeIdle
+                        |> Expect.equal 7
+            ]
+        , describe "the boxes of the header cells follow the scroll"
+            [ test "a frame that scrolled the content on moves the boxes back by as much" <|
+                \_ ->
+                    Update.step (ColumnEdgeScrolled serial (Just 20)) running
+                        |> Tuple.first
+                        |> rectXs
+                        |> Expect.equal [ -20, 80, 180 ]
+            , test "a frame that scrolled the content back moves them on" <|
+                \_ ->
+                    Update.step (ColumnEdgeScrolled serial (Just -12.5)) running
+                        |> Tuple.first
+                        |> rectXs
+                        |> Expect.equal [ 12.5, 112.5, 212.5 ]
+            , test "frames add up" <|
+                \_ ->
+                    running
+                        |> Update.step (ColumnEdgeScrolled serial (Just 20))
+                        |> Tuple.first
+                        |> Update.step (ColumnEdgeScrolled serial (Just 20))
+                        |> Tuple.first
+                        |> rectXs
+                        |> Expect.equal [ -40, 60, 160 ]
+            , test "the widths stay" <|
+                \_ ->
+                    Update.step (ColumnEdgeScrolled serial (Just 20)) running
+                        |> Tuple.first
+                        |> rectsOf
+                        |> List.map .width
+                        |> Expect.equal [ 100, 100, 100 ]
+            , test "the drop target follows the moved boxes" <|
+                \_ ->
+                    -- the pointer at 60 is over a (0 to 100), its own place; 200 pixels on,
+                    -- c is at 0 to 100 and the pointer is over it
+                    let
+                        at60 =
+                            { running | columnDrag = Machine.update (moved 60) running.columnDrag |> Tuple.first }
+
+                        targetOf model =
+                            Maybe.map .to model.columnDrag.session
+                    in
+                    ( targetOf at60
+                    , Update.step (ColumnEdgeScrolled serial (Just 200)) at60 |> Tuple.first |> targetOf
+                    )
+                        |> Expect.all
+                            [ Tuple.first >> Expect.equal (Just 0)
+                            , \( before, after ) -> Expect.notEqual before after
+                            ]
+            , test "a frame of an older loop moves nothing" <|
+                \_ ->
+                    Update.step (ColumnEdgeScrolled (serial - 1) (Just 20)) running
+                        |> Tuple.first
+                        |> rectXs
+                        |> Expect.equal [ 0, 100, 200 ]
+            , test "what a frame read back: no change is no scroll" <|
+                \_ -> Update.scrolledBy 120 120 |> Expect.equal Nothing
+            , test "what a frame read back: the change is the browser's offset, rounded or not" <|
+                \_ -> Update.scrolledBy 100 119.5 |> Expect.equal (Just 19.5)
+            ]
         ]
+
+
+{-| The boxes the drag knows for the cells, in the order of the group.
+-}
+rectsOf : Model -> List { x : Float, y : Float, width : Float, height : Float }
+rectsOf model =
+    case Maybe.map .input model.columnDrag.session of
+        Just (Session.Pointing pointing) ->
+            List.filterMap (\key -> Dict.get key pointing.rects) group
+
+        _ ->
+            []
+
+
+rectXs : Model -> List Float
+rectXs model =
+    List.map .x (rectsOf model)
 
 
 area : { left : Float, width : Float }

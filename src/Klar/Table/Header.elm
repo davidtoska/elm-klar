@@ -23,8 +23,9 @@ pixels (so a click still sorts), and the column moves among the visible columns 
 its own side of the pins, as with Alt+Shift+Arrow and the Move items. While the
 pointer is within 40 pixels of the start or end of the part of the table that
 scrolls (inside the pinned columns), the table scrolls that way a step a frame, also
-when the pointer holds still, so a column can be dropped at a place that was off
-screen (see `Update.edgeFrame`); a pinned column's drag does not scroll. Only a mouse
+when the pointer holds still (for about 2 seconds; a nudge goes on), so a column can
+be dropped at a place that was off screen (see `Update.edgeFrame`); a pinned
+column's drag does not scroll. The scrolling assumes a left-to-right page. Only a mouse
 starts a drag: a finger on a header scrolls the table sideways as before, and touch
 and pen users move columns with the menu.
 

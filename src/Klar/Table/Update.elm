@@ -581,6 +581,13 @@ columnDragged machineMsg model =
 
                             else
                                 model.edgeLoop
+                        , edgeIdle =
+                            case machineMsg of
+                                Machine.PointerMoved _ ->
+                                    0
+
+                                _ ->
+                                    model.edgeIdle
                     }
             in
             ( next
@@ -611,24 +618,54 @@ edgeTicked serial model =
         ( stopEdgeLoop serial model, Cmd.none )
 
 
-{-| A frame of the loop is done. When it scrolled, the header cells are measured
-again (they moved with the content, so the drop target follows the pointer) and the
-next frame comes in `edgeFrameMs`. When it did not (the pointer is out of the
-strips, the content is at its end) or the drag is over, the loop ends; the next
-pointer move in a strip starts it again.
+{-| A frame of the loop is done. When it scrolled, the boxes of the header cells
+(measured at the press) move with the content by the same pixels, so the drop target
+follows the pointer without measuring every cell again, and the next frame comes in
+`edgeFrameMs`. When it did not (the pointer is out of the strips, the content is at
+its end), the drag is over, or no pointer sample has come for `edgeIdleFrames`
+frames (the window lost the pointer), the loop ends; the next pointer move in a
+strip starts it again.
 -}
-edgeScrolled : Int -> Bool -> Model -> ( Model, Cmd Msg )
-edgeScrolled serial moved model =
-    if moved && edgeLoopAlive serial model then
-        ( model
-        , Cmd.batch
-            [ remeasureHeaders model.columnDrag
-            , Process.sleep edgeFrameMs |> Task.perform (\_ -> ColumnEdgeTick serial)
-            ]
-        )
+edgeScrolled : Int -> Maybe Float -> Model -> ( Model, Cmd Msg )
+edgeScrolled serial scrolled model =
+    case scrolled of
+        Just delta ->
+            if edgeLoopAlive serial model then
+                let
+                    ( drag, cmd ) =
+                        shiftHeaders delta model.columnDrag
 
-    else
-        ( stopEdgeLoop serial model, Cmd.none )
+                    idle =
+                        model.edgeIdle + 1
+
+                    next =
+                        { model | columnDrag = drag, edgeIdle = idle }
+                in
+                if idle >= edgeIdleFrames then
+                    ( stopEdgeLoop serial next, Cmd.map ColumnDrag cmd )
+
+                else
+                    ( next
+                    , Cmd.batch
+                        [ Cmd.map ColumnDrag cmd
+                        , Process.sleep edgeFrameMs |> Task.perform (\_ -> ColumnEdgeTick serial)
+                        ]
+                    )
+
+            else
+                ( stopEdgeLoop serial model, Cmd.none )
+
+        Nothing ->
+            ( stopEdgeLoop serial model, Cmd.none )
+
+
+{-| How many frames the loop runs on with no pointer sample before it ends: about
+2 seconds at `edgeFrameMs` (more, as a frame takes longer than its sleep). A mouse
+held still in a strip scrolls for that long; a nudge of the pointer goes on.
+-}
+edgeIdleFrames : Int
+edgeIdleFrames =
+    125
 
 
 {-| The width of the strip along each side of the scroll area where a dragged
@@ -659,7 +696,8 @@ edgeFrameMs =
 {-| Does this step of a header drag start the edge loop? A pointer move of a lifted
 mouse drag of a column that scrolls (not a pinned one) does, unless the loop of this
 drag is running already. The loop then scrolls a step a frame for as long as the
-pointer stays in a strip, also when it holds still.
+pointer stays in a strip, also when it holds still, up to `edgeIdleFrames` frames
+after the last pointer sample.
 -}
 autoScrollStarts : Machine.Msg -> Machine.State -> Maybe ColumnDragStart -> Maybe Int -> Bool
 autoScrollStarts machineMsg drag start edgeLoop =
@@ -787,7 +825,7 @@ autoScrollTarget part offset pointerX =
 
 {-| One frame of the loop: measure the scroll area (and the innermost pinned header
 cells, which bound the part that scrolls), scroll it a step toward the pointer when
-the pointer is in a strip, and say whether it moved (`ColumnEdgeScrolled`).
+the pointer is in a strip, and say by how much it moved (`ColumnEdgeScrolled`).
 -}
 edgeFrame : Model -> Cmd Msg
 edgeFrame model =
@@ -811,7 +849,8 @@ edgeFrame model =
                     in
                     Task.map4
                         (\area viewport startEdge endEdge ->
-                            { y = viewport.viewport.y
+                            { x = viewport.viewport.x
+                            , y = viewport.viewport.y
                             , target =
                                 autoScrollTarget
                                     (scrollingPart
@@ -832,12 +871,16 @@ edgeFrame model =
                             (\frame ->
                                 case frame.target of
                                     Just x ->
-                                        Dom.setViewportOf areaId x frame.y |> Task.map (\_ -> True)
+                                        -- the offset the browser took (it may round it),
+                                        -- so the boxes move by what the content moved
+                                        Dom.setViewportOf areaId x frame.y
+                                            |> Task.andThen (\_ -> Dom.getViewportOf areaId)
+                                            |> Task.map (\after -> scrolledBy frame.x after.viewport.x)
 
                                     Nothing ->
-                                        Task.succeed False
+                                        Task.succeed Nothing
                             )
-                        |> Task.attempt (\result -> ColumnEdgeScrolled session.serial (Result.withDefault False result))
+                        |> Task.attempt (\result -> ColumnEdgeScrolled session.serial (Result.withDefault Nothing result))
 
                 Nothing ->
                     Cmd.none
@@ -846,32 +889,47 @@ edgeFrame model =
             Cmd.none
 
 
-{-| Measures the header cells of the drag again after a scroll: their boxes moved
-with the content, and the drop target follows the new boxes. A cell that is not
-there any more is left out (the measure of the press is kept for it).
+{-| How far a frame moved the content: Nothing when it did not move at all (the
+loop has nothing more to do there).
 -}
-remeasureHeaders : Machine.State -> Cmd Msg
-remeasureHeaders drag =
+scrolledBy : Float -> Float -> Maybe Float
+scrolledBy before after =
+    if after == before then
+        Nothing
+
+    else
+        Just (after - before)
+
+
+{-| Moves the boxes of the header cells (measured at the press) with the content
+after a frame scrolled it by `delta` pixels: the cells go the other way on the page
+by as much, so the drop target follows the pointer. The dragged group holds only
+columns that scroll (a pinned column's drag never loops), so all of them move. One
+`Machine.Measured` a cell, in place of a `getElement` of every cell every frame.
+-}
+shiftHeaders : Float -> Machine.State -> ( Machine.State, Cmd Machine.Msg )
+shiftHeaders delta drag =
     case drag.session of
         Just session ->
-            session.order
-                |> List.map
-                    (\key ->
-                        Dom.getElement (Machine.itemDomId drag.domId key)
-                            |> Task.attempt
-                                (\result ->
-                                    case result of
-                                        Ok found ->
-                                            ColumnDrag (Machine.Measured session.serial key (Ok found.element))
+            case session.input of
+                Session.Pointing pointing ->
+                    Dict.foldl
+                        (\key rect ( state, cmds ) ->
+                            let
+                                ( next, cmd ) =
+                                    Machine.update (Machine.Measured session.serial key (Ok { rect | x = rect.x - delta })) state
+                            in
+                            ( next, cmd :: cmds )
+                        )
+                        ( drag, [] )
+                        pointing.rects
+                        |> Tuple.mapSecond Cmd.batch
 
-                                        Err _ ->
-                                            NoOp
-                                )
-                    )
-                |> Cmd.batch
+                Session.Keyboard ->
+                    ( drag, Cmd.none )
 
         Nothing ->
-            Cmd.none
+            ( drag, Cmd.none )
 
 
 pointerPage : Session.Session -> Maybe Float
