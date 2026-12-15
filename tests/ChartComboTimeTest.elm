@@ -192,8 +192,26 @@ timesTests =
                     |> Query.fromHtml
                     |> Expect.all
                         [ slots >> Query.index 0 >> hasStyle (slotStyle 6.25 12.5)
-                        , slots >> Query.index 3 >> hasStyle (slotStyle 71.875 31.25)
+                        , -- 14:30 is 10 of the slot's 12.5 minutes in (22.5 to 35): its point
+                          -- and hover line sit at 80%, on the line's vertex
+                          slots >> Query.index 3 >> hasStyle (slotStyle 71.875 31.25 ++ ";--_at:80%")
                         ]
+        , test "with lines only and uneven moments, the middle point sits at its moment" <|
+            \_ ->
+                -- 12:10, 12:20, 13:30: the plot is 80 + 40 (the median step) minutes, 12:20
+                -- sits at 30 and its slot runs from 25 to 65: 5 of 40 minutes in
+                Chart.combo [ Chart.times [ at 12 10, at 12 20, at 13 30 ], Chart.settings utc ] [ average [ 11, 12, 13 ] ]
+                    |> Query.fromHtml
+                    |> slots
+                    |> Query.index 1
+                    |> hasStyle (slotStyle (45 / 120 * 100) (40 / 120 * 100) ++ ";--_at:12.5%")
+        , test "with lines only and even moments, the point stays mid-slot" <|
+            \_ ->
+                Chart.combo [ Chart.times [ at 12 0, at 12 5, at 12 10 ], Chart.settings utc ] [ average [ 11, 12, 13 ] ]
+                    |> Query.fromHtml
+                    |> slots
+                    |> Query.index 1
+                    |> hasStyle (slotStyle 50 (5 / 15 * 100))
         , test "the ticks fall on the clock" <|
             \_ ->
                 Chart.combo [ Chart.times samples, Chart.settings utc ] daily

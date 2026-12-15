@@ -14,7 +14,7 @@ import Klar.Chart.Keys as Keys exposing (Keys)
 import Klar.Chart.Masks exposing (maskUrl, polygonShape, polylineShape, ringPolygon)
 import Klar.Chart.Numbers exposing (compact, dropTrailingZeros, firstJust, formatLabel, formatTick, formatValue, isWhole, missingOr, num, pct, percentText, roundTo, sanitize, smartFormat, stepDecimals, tickGutter, trimFraction)
 import Klar.Chart.Preparation exposing (Placement, barTableRows, barTip, categoryAt, hasAnyValue, horizontalHeight, labelledIndexes, piecesOf, placement, prepare, runs, seriesTrends, shortAt, slotTip, spanAtIndex, tableRows, tickRoom, timeBridges, timeRuns, valueAt, xAtIndex)
-import Klar.Chart.Shared exposing (categoryElementAt, dataTable, gridLine, header, legendIfWanted, legendView, maskLayer, plotFrameWithTrend, referenceTrend, referenceView, shell, slotAt, stateOf, trendNote, withState, withStateInside, xLabel, xTick, yLabel)
+import Klar.Chart.Shared exposing (categoryElementAt, dataTable, gridLine, header, legendIfWanted, legendView, maskLayer, plotFrameWithTrend, referenceTrend, referenceView, shell, slotAt, slotSpanAt, stateOf, trendNote, withState, withStateInside, xLabel, xTick, yLabel)
 import Klar.Chart.Texts exposing (summaryLine, texts)
 import Klar.Chart.Types exposing (Attribute(..), Axis, Config, Data(..), LegendItem, PSeries, Piece, Prepared, Segment(..), Series(..), Slice, State(..), Texts)
 import Klar.Date exposing (Date)
@@ -411,11 +411,7 @@ linePlotWith bucketSlotIndexes config keys axis prepared placed showPoints =
                         [ slotAt (xAt i) (100 / toFloat (max 1 slotCount)) ]
 
                     ( Nothing, Just p ) ->
-                        let
-                            ( left, right ) =
-                                spanAtIndex p i
-                        in
-                        [ slotAt ((left + right) / 2) (right - left) ]
+                        [ slotSpanAt (spanAtIndex p i) (xAtIndex p i) ]
 
                     ( Nothing, Nothing ) ->
                         []

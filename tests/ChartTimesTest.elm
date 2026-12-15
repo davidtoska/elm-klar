@@ -59,6 +59,13 @@ slotStyle x width =
         ++ Numbers.pct width
 
 
+{-| The style of a line slot whose moment is `at` percent into the slot, not at its centre.
+-}
+slotStyleAt : Float -> Float -> Float -> String
+slotStyleAt x width offset =
+    slotStyle x width ++ ";--_at:" ++ Numbers.pct offset
+
+
 slots : Query.Single msg -> Query.Multiple msg
 slots =
     Query.findAll [ Selector.class "klar-chart__slot" ]
@@ -173,7 +180,8 @@ chartTests =
                     [ Chart.series "Requests" [ 3, 5, 4, 6, 8 ] ]
                     |> Query.fromHtml
                     |> Expect.all
-                        [ slots >> Query.index 3 >> Query.has [ Selector.attribute (Attr.attribute "style" (slotStyle (21.25 / 30 * 100) (7.5 / 30 * 100))) ]
+                        [ -- 12:20 is 5 of the slot's 7.5 minutes in: its point and hover line sit there
+                          slots >> Query.index 3 >> Query.has [ Selector.attribute (Attr.attribute "style" (slotStyleAt (21.25 / 30 * 100) (7.5 / 30 * 100) (5 / 7.5 * 100))) ]
                         , slots >> Query.index 0 >> Query.has [ Selector.attribute (Attr.attribute "style" (slotStyle (2.5 / 30 * 100) (5 / 30 * 100))) ]
                         , Query.findAll [ Selector.class "klar-chart__line--gap" ] >> Query.count (Expect.equal 1)
                         ]
@@ -256,6 +264,30 @@ chartTests =
                     |> slots
                     |> Query.index 1
                     |> Query.has [ Selector.attribute (Attr.attribute "style" (slotStyle ((1 + 7.25) / 74.5 * 100) (1 / 74.5 * 100))) ]
+        , test "uneven moments: the point and the hover line sit at the moment, not mid-slot" <|
+            \_ ->
+                -- 12:10, 12:20, 13:30: steps 10 and 70 minutes, median 40, so the plot is
+                -- 80 + 40 minutes and 12:20 sits at 30 (of 120). Its slot runs from 25 to 65,
+                -- so the moment is 5 of its 40 minutes in: 12.5%
+                Chart.line [ Chart.times [ at 12 10, at 12 20, at 13 30 ], Chart.settings utc ]
+                    [ Chart.series "Requests" [ 3, 5, 4 ] ]
+                    |> Query.fromHtml
+                    |> slots
+                    |> Query.index 1
+                    |> Expect.all
+                        [ Query.has [ Selector.attribute (Attr.attribute "style" (slotStyleAt (45 / 120 * 100) (40 / 120 * 100) 12.5)) ]
+                        , Query.has [ Selector.class "klar-chart__point" ]
+                        ]
+        , test "even moments: the point stays in the middle of its slot" <|
+            \_ ->
+                -- 12:00, 12:05, 12:10: the plot is 15 minutes, 12:05 sits at 7.5, its slot
+                -- runs from 5 to 10 and carries no offset
+                Chart.line [ Chart.times [ at 12 0, at 12 5, at 12 10 ], Chart.settings utc ]
+                    [ Chart.series "Requests" [ 3, 5, 4 ] ]
+                    |> Query.fromHtml
+                    |> slots
+                    |> Query.index 1
+                    |> Query.has [ Selector.attribute (Attr.attribute "style" (slotStyle 50 (5 / 15 * 100))) ]
         , test "the keyboard walks unsorted moments in time order" <|
             \_ ->
                 Chart.line [ Chart.times [ at 12 10, at 12 0, at 12 5 ], Chart.settings utc ] [ Chart.series "Requests" [ 1, 2, 3 ] ]

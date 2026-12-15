@@ -26,7 +26,7 @@ import Klar.Chart.Keys as Keys exposing (Keys)
 import Klar.Chart.Masks exposing (maskUrl, polylineShape)
 import Klar.Chart.Numbers exposing (formatTick, formatValue, num, pct)
 import Klar.Chart.Preparation exposing (Placement, categoryAt, hasAnyValue, labelledIndexes, placement, prepare, runs, shortAt, spanAtIndex, tickRoom, timeBridges, timeRuns, trendOf, valueAt, xAtIndex)
-import Klar.Chart.Shared exposing (categoryElementAt, dataTable, describedByTrend, gridLine, header, maskLayer, referenceLegend, referenceTrend, referenceView, shell, slotAt, trendNote, withState, xLabel, yLabel)
+import Klar.Chart.Shared exposing (categoryElementAt, dataTable, describedByTrend, gridLine, header, maskLayer, referenceLegend, referenceTrend, referenceView, shell, slotAt, slotSpanAt, trendNote, withState, xLabel, yLabel)
 import Klar.Chart.Texts exposing (summaryLine, texts)
 import Klar.Chart.Types exposing (Attribute, Axis, Config, PSeries, Prepared, Series(..), SeriesKind(..))
 import Klar.Internal as Internal
@@ -450,11 +450,7 @@ comboPlot config keys n placed entries leftAxis axisOf tipOf referenceText annot
             case placed of
                 Just p ->
                     if List.isEmpty barEntries then
-                        let
-                            ( left, right ) =
-                                spanAtIndex p i
-                        in
-                        [ slotAt ((left + right) / 2) (right - left) ]
+                        [ slotSpanAt (spanAtIndex p i) (xAtIndex p i) ]
 
                     else
                         [ slotAt (xAtIndex p i) p.width ]

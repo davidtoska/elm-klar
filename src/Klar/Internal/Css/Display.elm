@@ -724,7 +724,7 @@ css =
   position: absolute;
   top: 0;
   bottom: 0;
-  left: 50%;
+  left: var(--_at, 50%);
   width: 1px;
   margin-left: -0.5px;
   background: var(--klar-chart-axis);
@@ -734,10 +734,12 @@ css =
 .klar-chart__slots:not(.klar-chart__bars) .klar-chart__slot:hover::before { opacity: 1; }
 
 /* A point is an unclipped 8px box: ::before is a 2px surface halo and ::after the
-   marker, both clipped to the series' shape (--_shape, a circle without one). */
+   marker, both clipped to the series' shape (--_shape, a circle without one). It sits
+   at the slot's moment: --_at, set on a line slot of a time axis whose moment is off
+   the slot's centre (uneven moments), else the centre. */
 .klar-chart__point {
   position: absolute;
-  left: 50%;
+  left: var(--_at, 50%);
   width: 8px;
   height: 8px;
   margin: calc(var(--klar-space-1) * -1) 0 0 calc(var(--klar-space-1) * -1);
@@ -1173,7 +1175,7 @@ css =
   content: attr(data-tip);
   position: absolute;
   bottom: calc(100% + var(--klar-space-1));
-  left: 50%;
+  left: var(--_at, 50%);
   z-index: var(--klar-z-tooltip);
   width: max-content;
   max-width: calc(5 * var(--klar-space-12));
