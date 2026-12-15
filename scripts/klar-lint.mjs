@@ -411,7 +411,7 @@ function openerWithoutId(files) {
         index: open.index,
         rule: 'opener-without-id',
         message: open.literal === '' ? 'opened with an empty opener id, so focus cannot return' : `opened from "${open.literal}", but no element is given that id`,
-        fix: 'AI.md "Requests, forms and overlays": an opener needs an id (Button.id) passed to open so focus can return',
+        fix: 'AI.md "Requests, forms and overlays": an opener needs an id (Button.id; from a Table.rowActions item, Table.rowActionsId) passed to open so focus can return',
       });
     }
   }

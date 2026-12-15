@@ -56,7 +56,8 @@ nested comments remain visible. Highlighting is bounded to 30,000 characters of
 the visible source; beyond that the source is plain text in full. A preview limit
 is always accompanied by its visible and total line counts, while `download`
 always contains the complete original source. There is no clipboard action: select
-the source and use the browser's native copy command.
+the source and use the browser's native copy command. For one short line with a Copy
+button (a link, a reference), use [Klar.CopyField](Klar.CopyField.md).
 
 Without marked lines, large plain sources use a single source text node. Marking
 lines requires one span per visible line; use `maxLines` for very large marked

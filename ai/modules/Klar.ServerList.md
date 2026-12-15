@@ -52,6 +52,7 @@ startSaveView : State id row -> Step id row
 -- The list in the address
 toQueryString : State id row -> String
 fromQueryString : String -> State id row -> Step id row
+setDefaultSort : List ( Table.ColumnId, Table.Direction ) -> State id row -> Step id row
 
 -- The page's own filters
 setParamNames : List String -> State id row -> State id row
@@ -235,6 +236,10 @@ fields (a choice field, made with `Rule.withOperators [ Rule.Is, Rule.IsAnyOf ]`
             Nothing ->
                 []
 
+For other operators (`IsNot`, `IsNoneOf`, `IsEmpty`, a number range), `Rule.conditionsOn`
+gives the conditions on a field that every matching row satisfies, with their operators
+and settled values (not those under "any of" or a negated group).
+
 `update` returns a `Step`: the new state, a command to map into your own message, the
 requests to send (when the query changed), and the list of saved views to store (when
 the user saved, renamed, deleted or changed the default). Nothing here is a function in a
@@ -406,7 +411,10 @@ with Try again.
             -- a ServerList.Answer Event: { rows : List Event, total : Maybe Int }
             }
 
-A server that cannot count sends `total = Nothing`; the list learns the end from the
+A backend that takes `offset` and `limit` reads them from the request, never from the
+address: the address (`toQueryString`) says the query, not the rows in view. Facts of an
+answer beyond `{ rows, total }` (capped, scanned) go to `setTotals`: see "Totals of all
+matching rows". A server that cannot count sends `total = Nothing`; the list learns the end from the
 first block that comes back shorter than its `limit`. Until then the filter bar shows
 no count (the table says "at least" in its range).
 
@@ -648,6 +656,11 @@ A state whose requests you dropped (a list that may not ask yet, see `init`) is
 followed with `refresh` when it may ask: an address that says the same as that state
 may ask for nothing once.
 
+**A default sort.** A list that the server sorts by something (newest first) says so with
+`setDefaultSort` on the state of `init`: the table shows that sort and the request sends
+it, an address without `sort` means it, and `toQueryString` leaves it out, so the plain
+address (`#/orders`) is the default list.
+
 ### `toQueryString`
 
 ```elm
@@ -668,7 +681,9 @@ except `size`, which is always there):
 
   - `view`: the name of the active saved view.
   - `search`: the search text.
-  - `sort`: column ids joined by `,`, each with a leading `-` when descending.
+  - `sort`: column ids joined by `,`, each with a leading `-` when descending; left out
+    when the sort is the default sort (`setDefaultSort`), and empty (`sort=`) for no sort
+    when there is a default sort.
   - `rule`: the filter bar's rule as JSON (`Rule.encode`).
   - `filters`: the column filters as a JSON list (the `filters` field of `Table.encodeQuery`).
   - `page`: the page number, only when it is not 1.
@@ -688,9 +703,11 @@ fromQueryString : String -> State id row -> Step id row
 
 Puts the list where an address says (the part after the `?`, as `toQueryString`
 writes it) and asks when that is not what the list shows. A parameter that is missing
-takes the value of an empty list (no search, no sort, no filters, page 1), except the page
-size, which stays (a size above 500 counts as missing). An address with only `view=Name` applies that view; an address with
-none of these parameters is "Reset": the default view, or no filters. A parameter that
+takes the value of an empty list (no search, the default sort of `setDefaultSort` or no
+sort, no filters, page 1), except the page size, which stays (a size above 500 counts as
+missing). An address with only `view=Name` applies that view; an address with
+none of these parameters is "Reset": the default view, or no filters (both with the
+default sort of `setDefaultSort`, when there is one). A parameter that
 cannot be read counts as missing. The names declared with `setParamNames` are the page's
 own parameters (`setParams`): a change of them goes back to page 1 and asks, like a new
 rule. Every other parameter is ignored.
@@ -702,6 +719,37 @@ says what it shows asks for nothing (see "The list in the address"). A step whos
 requests you drop is followed later with `refresh`.
 
     ServerList.fromQueryString "view=Open&page=2" model.orders
+
+### `setDefaultSort`
+
+```elm
+setDefaultSort : List ( Table.ColumnId, Table.Direction ) -> State id row -> Step id row
+```
+
+The sort the list starts with and that an address without `sort` means (the
+server's own order, newest first, as a column the user sees sorted). Give it once, to
+the state of `init` before anything reads an address, and follow the step, or give
+its state to `fromQueryString` and follow that step instead.
+
+    -- in init
+    (ServerList.init "orders" []).state
+        |> ServerList.setDefaultSort [ ( Table.columnId "updated", Table.Descending ) ]
+        |> .state
+        |> ServerList.fromQueryString (Maybe.withDefault "" url.query)
+
+The table shows the arrow and `request.query.sort` carries it. `toQueryString` leaves it
+out (the plain address is the default list) and writes `sort=` when the user took every
+sort away; `fromQueryString` reads a missing `sort` as this one, also in an address with
+only `view=Name` or none of the list's parameters ("Reset"): the plain address is the
+default list, and a view named there sorts by its own query, or by this sort when it has
+no query. (A saved view picked in the list keeps the sort on the screen, as without a
+default.) The list starts with no sort without it.
+
+Once it is set, an old address or bookmark without `sort` means this sort, and a saved
+view stored with no sort shows none (its address says `sort=`). When the sort on the
+screen is the old default (as on the state of `init`), it becomes the new one, and the
+step asks; a sort that the user chose stays. Call it before `fromQueryString`: called
+after, it also replaces the "no sort" (`sort=`) that an address asked for.
 
 ## The page's own filters
 
@@ -967,6 +1015,47 @@ screen do, so a footer does not blink empty while the list asks. Elsewhere on th
 While rows added at the top wait (`rowsAdded`), the server's totals include them,
 though the rows on the screen do not.
 
+**Other facts of an answer** (a search that stopped at a cap, the rows it scanned) ride
+the same way, in a list with pages and in one that scrolls: decode them beside the
+`Answer` with `Decode.map2`, as above, write them as text and give them to `setTotals`
+with every answer. The list keeps those of the latest request only, so a note about an
+older query never shows; read them with `totals`.
+
+    -- the body of GET /api/events?offset=..&limit=..: { rows, total, capped, scanned }
+    eventsDecoder : Decode.Decoder { answer : ServerList.Answer Event, facts : Dict String String }
+    eventsDecoder =
+        Decode.map2 (\answer facts -> { answer = answer, facts = facts })
+            (Decode.map2 ServerList.Answer
+                (Decode.field "rows" (Decode.list eventDecoder))
+                (Decode.maybe (Decode.field "total" Decode.int))
+            )
+            (Decode.map2
+                (\isCapped rowsScanned ->
+                    Dict.fromList [ ( "capped", boolText isCapped ), ( "scanned", String.fromInt rowsScanned ) ]
+                )
+                (Decode.oneOf [ Decode.field "capped" Decode.bool, Decode.succeed False ])
+                (Decode.oneOf [ Decode.field "scanned" Decode.int, Decode.succeed 0 ])
+            )
+
+    boolText : Bool -> String
+    boolText yes =
+        if yes then
+            "true"
+
+        else
+            "false"
+
+    GotEvents request (Ok body) ->
+        follow model
+            (ServerList.update (ServerList.got request (Ok body.answer))
+                (ServerList.setTotals request body.facts model.events)
+            )
+
+    -- the note above the table
+    capped : Bool
+    capped =
+        Dict.get "capped" (ServerList.totals model.events) == Just "true"
+
 ### `setTotals`
 
 ```elm
@@ -1073,9 +1162,8 @@ asks for nothing, also before the first answer: follow the step of `init` too.
     ServerList.mapTable (Table.setPageSize 50) model.orders
 
 `init` starts with no sort (`request.query.sort` is `[]`, so the server's own order
-applies). To start sorted, map the state of `init` with
-`ServerList.mapTable (Table.setSort [ ( Table.columnId "created", Table.Descending ) ])`
-and follow that step as any other: it carries the first request.
+applies). To start sorted, use `setDefaultSort`, not `mapTable`: the address keeps a
+default sort, and an address without `sort` would take a mapped one away.
 
 ### `mapRows`
 

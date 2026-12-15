@@ -28,7 +28,14 @@ gallery first used. If you built against a source checkout, change these before 
   `Table.pinned`'s rule.
 - The form's own regions have the ids `<form id>--summary`, `--status` and `--asked`.
 - `ConflictResolver` lists only the fields that differ; use `showUnchangedFields` for the
-  old, complete list. Its values are text (see [ROADMAP.md](ROADMAP.md) for typed values).
+  old, complete list. Fields that are not text use `ConflictResolver.fieldWith` and
+  `resolvedValue` (below).
+- `StateMachine`: events are the application's own type (`Machine id event`), and each
+  `Transition` has a `label` (the button text and accessible name); `transition`,
+  `onTransition` and `notAllowed` take the event. Add `label` to every transition.
+- `Form.fillRows` keeps the ids of the rows that are there; only extra rows get new ones.
+- `Table.noMatchState` alone words a search that finds nothing; `emptyState` is only for a
+  table with nothing filtered, in client and server mode. Row menu ids follow the row key.
 - `AppShell.searchShortcut` takes `Shortcut.Keys` (was a list of strings).
 - `ServerList` page parameters (`setParamNames`/`setParams`) are no longer filters and are
   not cleared by "Reset filters". `ServerList.fromQueryString` asks for nothing for the
@@ -239,6 +246,27 @@ gallery first used. If you built against a source checkout, change these before 
 - A chart's hidden data table lists every row, up to 1,000, in one table.
   `SegmentedControl.settings` is taken like every other component's. `Date.posixFromIso`
   is documented as the RFC 3339 reader (Go's `time.RFC3339` and `RFC3339Nano`).
+
+- `Klar.CopyField`: a read-only text (an accept link, a reference) with a Copy button that
+  copies through the application's port (`CopyField.update copyToClipboard`), says "Copied"
+  and announces it; a press in the text from outside selects all of it, and the browser's
+  own copy is announced too. English and Norwegian.
+- `Table.maxSelection n` caps the selection: a tick past the limit (checkbox, Space, Shift
+  range, Ctrl+A, header) is refused whole, the other boxes are read only at the limit, the
+  bulk bar says why and a refusal is announced. `Table.rowActionsId` is the id of a row's
+  more-button, the opener for a dialog started from a `rowActions` item.
+- `ServerList.setDefaultSort` sets the sort a list starts with and that an address without
+  `sort` means (also Reset and `view=Name`); it is shown and sent but not written into the
+  address. `Rule.conditionsOn` gives every condition on a field that a matching row
+  satisfies, with any operator. The ServerList docs show extra answer facts (capped,
+  scanned) kept with `setTotals`, and a scrolling backend reading `offset`/`limit`.
+- `ConflictResolver.fieldWith` and `ConflictResolver.resolvedValue`: conflict fields of
+  any type (a `Select` choice, a time, `Money`, `Bool`, `Date`) compared with `==` and shown
+  through your own function; the winning version is read back typed, never parsed from text.
+- `Form.update` shows how to react to one field (compare `get`, or `query` for a
+  server-searched select, before and after); `Klar.Form.Spec` says how a label is
+  translated. `PermissionMatrix.refused` is shown marking the cells of a refused save.
+  Recipe 24 splits a page module that has grown past 800 lines.
 
 ### Accessibility
 

@@ -426,8 +426,8 @@ older query never shows; read them with `totals`.
                 (Decode.maybe (Decode.field "total" Decode.int))
             )
             (Decode.map2
-                (\capped scanned ->
-                    Dict.fromList [ ( "capped", boolText capped ), ( "scanned", String.fromInt scanned ) ]
+                (\isCapped rowsScanned ->
+                    Dict.fromList [ ( "capped", boolText isCapped ), ( "scanned", String.fromInt rowsScanned ) ]
                 )
                 (Decode.oneOf [ Decode.field "capped" Decode.bool, Decode.succeed False ])
                 (Decode.oneOf [ Decode.field "scanned" Decode.int, Decode.succeed 0 ])

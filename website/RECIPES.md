@@ -99,8 +99,13 @@ with `RemoteView` and a retry is `record-detail` in
 Modules: `Form`, `Form.Spec`, `Form.Submission`, `Form.Layout`, `ConflictResolver`, `Ids`.
 
 For a plain 409 only (keep the edits, show the server's version), [recipe 14](#14-a-save-answered-with-409-keep-the-edits-show-the-servers-version) is enough.
-`ConflictResolver` field values are text (`Maybe String`): a number goes in with `String.fromInt` or `String.fromFloat`
-and comes back with `String.toInt` or `String.toFloat`.
+A text field is a `ConflictResolver.field` with `Maybe String` versions. Any other kind of field (a number,
+`Money`, a `Select` choice, a time, a switch's `Bool`, a `Date`) is a `ConflictResolver.fieldWith`: it takes a
+function that shows a value as text, and the versions are compared as values with `==`. Build each field's
+`{ base, yours, theirs }` in one function of the model and use it both for the field list and when the merge
+is applied. On apply, read every typed field with `ConflictResolver.resolvedValue fieldIds toText id versions
+model.conflict`, which gives the winning version itself (`Just Nothing` when the winner is absent). For a
+`fieldWith` field, the text that `onApply` and `resolved` give is only the shown text: never parse it back.
 
 ```elm
 type alias Failure = { status : Int, fields : List Submission.Problem, problem : Remote.Problem }
@@ -982,7 +987,11 @@ fakeOrders today db request =   -- today: a fixed date, or the one in Settings.t
 `Rule.valuesOf : List (Field row) -> String -> Rule -> Maybe (List String)` is for a backend with
 one parameter per field. Give it the same `fields` as the filter bar and a choice field made with
 `Rule.withOperators [ Rule.Is, Rule.IsAnyOf ]`; `Nothing` means "send no parameter for this
-field". A backend that reads the whole rule instead takes `Rule.encode request.rule` as JSON.
+field". For the other operators (`IsNot`, `IsNoneOf`, `IsEmpty`, `Between` ...), `Rule.conditionsOn fields "owner" rule`
+gives every condition on the field that a matching row satisfies, with its operator and values.
+A backend that reads the whole rule instead takes `Rule.encode request.rule` as JSON. A list the
+server sorts by default (newest first) says so with `ServerList.setDefaultSort` in `init`: the
+table shows the arrow and the plain address keeps meaning that sort.
 
 ### The list in the address
 
@@ -1024,24 +1033,11 @@ controlsShowing model =
         , mineOnly = ownedBy model.me current
     }
 
--- "owner is me" directly in the top "all of" (owner is a text field: valuesOf does not read it)
+-- "owner is me" among the conditions every matching row satisfies
 ownedBy : String -> Rule.Rule -> Bool
 ownedBy me current =
-    let
-        isMine node =
-            case node of
-                Rule.ConditionRule condition ->
-                    condition.field == "owner" && condition.operator == Rule.Is && condition.values == [ me ]
-
-                Rule.GroupRule _ ->
-                    False
-    in
-    case current of
-        Rule.GroupRule group ->
-            not group.negated && group.combinator == Rule.All && List.any isMine group.children
-
-        Rule.ConditionRule _ ->
-            isMine current
+    Rule.conditionsOn fields "owner" current
+        |> List.any (\c -> c.operator == Rule.Is && c.values == [ me ])
 ```
 
 In `init`, make the list, give its state to `fromQueryString` with the query of the first URL and
@@ -1323,6 +1319,7 @@ Modules: `Form`, `Form.Submission`, `ConflictResolver`, `Remote`, `Ids`.
 Recipe 2 is the whole edit form; this is its 409 path alone. The form already keeps the edits:
 `Form.finish` with an error never touches the values. Fetch the server's version and show
 base, yours and theirs side by side in a `ConflictResolver`; the choices go back into the form.
+Fields that are not text: `ConflictResolver.fieldWith` and `ConflictResolver.resolvedValue`, as in recipe 2.
 
 ```elm
 -- model: form : Form.State (), base : Customer (what the form was loaded from),
@@ -2239,3 +2236,40 @@ Traps:
 
 Real: [people EmployeeEdit.elm](../apps/people/src/Page/EmployeeEdit.elm) (bank account in
 Norway or abroad); tested in `tests/FormServerDataTest.elm`.
+
+## 24. Splitting a page module that has grown past 800 lines
+
+Modules: none of Klar's; this is how Elm modules may import each other. A page module
+(`Page/Orders.elm`) holds `Model`, `Msg`, `init`, `update` and `view`. When it passes
+about 800 lines, moving a view into `Page/Orders/Filters.elm` fails: that module needs
+`Msg` to build its buttons, and it cannot import `Page.Orders`, which imports it (Elm
+refuses import cycles). Do not work around it by giving every moved view a record of
+message constructors as arguments; move the types instead:
+
+```text
+src/Page/Orders.elm            init, update, view (the page's public face: Model, Msg, init, update, view)
+src/Page/Orders/Types.elm      type alias Model, type Msg, small shared helpers on Model
+src/Page/Orders/Filters.elm    imports Page.Orders.Types; viewFilters : Context -> Model -> Html Msg
+src/Page/Orders/Table.elm      imports Page.Orders.Types; columns, rowActions, viewTable
+src/Page/Orders/Save.elm       imports Page.Orders.Types; the requests and their decoders
+```
+
+`Page.Orders` re-exposes the types the application needs (`type alias Model =
+Types.Model`, `type alias Msg = Types.Msg`), so `Main.elm` and the other pages do not
+change. `update` stays whole in `Page.Orders` (a `case` split over modules hides which
+message does what); a long branch becomes a function in the module it belongs to, which
+returns the new model and its commands (`Save.submit : Model -> ( Model, Cmd Msg )`).
+
+Traps:
+
+- Keep `Msg` constructors in `Types.elm` only; a second `Msg` in a view module needs its
+  own `Html.map` and update, which is a sub-page, not a split.
+- A view module takes what it draws (`Model`, `Settings.Settings`, the page's `Context`),
+  never `Main`'s model.
+- Component states (`Table.State`, `Form.State`, `ServerList.State`) stay in the one
+  `Model`; their `update` calls stay in `update`, so each component message is handled once.
+- Copy (both languages) can move to `Page/Orders/Copy.elm` the same way.
+
+Seen in: [people EmployeeActions.elm](../apps/people/src/Page/EmployeeActions.elm) takes a
+record of message constructors (`{ toMsg, go, terminate }`), the workaround this recipe
+replaces; it works for one small view, but each new button widens the record.

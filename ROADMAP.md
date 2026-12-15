@@ -58,15 +58,13 @@ roadmap item is not a confirmed test.
 
 Cut from the first release after the survey of what the ten applications asked for.
 Each can come later without breaking 1.0.0, as a new function or module next to the
-current one, except typed `ConflictResolver` values: changing `Field`, `resolved` and
-`onApply` is a major release (2.0.0), unless done before 1.0.0. Start one when
+current one. Start one when
 a real application needs it.
 
 | Item | Workaround today |
 | --- | --- |
 | `Form` kinds for `Tree`, `DataGrid` and `PermissionMatrix` | Render the component beside the form and hand its problems to `Form.outside`; the application keeps the component's state and checks it before submit |
 | `TimeGrid` uneven slots (breaks, such as a lunch gap) and more than 10 resources | Use `workingHours` and `resourceWorkingHours` to shade unavailable time, and `slotMinutes` for one even step; page the resources into groups of up to 10 |
-| `ConflictResolver` typed values (fields carry their own type, not text); breaking, so 2.0.0 | Convert to and from text at the application boundary when building each `field`; `showUnchangedFields` controls whether unchanged fields are listed |
 | `Workflow` drawn from a per-node server status | Map the server status into a `WorkflowRun` snapshot in the application, or list the statuses in a `Table` next to the diagram |
 | A named-shares control (n shares that add up to 100) | Build it from `NumberInput` rows and check the sum in the application before submit |
 | `Tree.prepare` (prepare a big tree once) | Keep the number of open rows in the low thousands with `Tree.virtual`; for very large trees filter on the server and show the result |

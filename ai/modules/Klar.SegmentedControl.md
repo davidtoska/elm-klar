@@ -328,11 +328,12 @@ Nothing is sent to `onChange`. The default is `False`.
 settings : Settings.Settings -> Attribute value msg
 ```
 
-The settings of the application (`Klar.Settings`), given the same way as to
-every other component. The language (English by default) is for the control's
-built-in text; it has none at present, since every word on it is yours (`label`,
-`hint`, `error`, `optionalText` and the texts of the segments), and a required
-control is marked with `aria-required`, which a radio group has.
+Changes nothing today: this control has no built-in text (every word on it is
+yours: `label`, `hint`, `error`, `optionalText` and the texts of the segments), so
+the language of the settings has nothing to translate. It exists so the control
+takes its settings like every other one, and a text added later (a state
+message, say) speaks the language of the application without a change to your
+code. Leaving it out is harmless; English is the default.
 
 The density of the settings is not set by this attribute: like buttons and
 inputs, the segments follow the control heights of the page's density, which

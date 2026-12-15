@@ -866,10 +866,16 @@ fillRows :
     -> State step
 ```
 
-Loads a list of records into the rows of a group: the rows that are there are
-replaced by one new row for each item, and `fill` puts the item in the row's
-fields. Like `set`, it does not change the baseline; call `markClean` after a
-load.
+Loads a list of records into the rows of a group: one row for each item, and
+`fill` puts the item in the row's fields, which start empty (or at their initial
+values) first. The rows that are there are reused in order and keep their ids, so
+the DOM ids of the first rows stay the same (`domId`, `focus` and ARIA references
+still name them); rows beyond them are added, and rows past the end of the list
+are removed. A handle follows the position, not the record: a handle of a reused
+row from before reads the new values. A group of rows inside a reused row starts
+again from its declaration with ids it never had, so the form can be dirty after
+refilling such rows with the values of the baseline; a group without groups in
+its rows refilled with the values of the baseline is clean. Like `set`, it does not change the baseline; call `markClean` after a load.
 
     Form.fillRows f.contacts
         (\contact row ->
@@ -947,6 +953,29 @@ rows, the stepper and the lines of the summary, which is why it needs the form.
                 Form.update form inner model.form
         in
         ( { model | form = state }, Cmd.map FormMsg cmd )
+
+A message does not say which field changed. To react to one field (load the
+regions of a country, price a line), compare `get` on that field before and
+after `update`; for the search text of a select with `Select.serverSearch`,
+compare `query` the same way (see `query`). For a field in a row, compare each
+row's handle from `rowFields`; a row added with a value (`Spec.initial`) counts
+as a change too.
+
+    FormMsg inner ->
+        let
+            ( state, cmd ) =
+                Form.update form inner model.form
+
+            country =
+                Form.get fields.country state
+        in
+        ( { model | form = state }
+        , if country /= Form.get fields.country model.form then
+            Cmd.batch [ Cmd.map FormMsg cmd, loadRegions country ]
+
+          else
+            Cmd.map FormMsg cmd
+        )
 
 ### `submit`
 

@@ -1459,6 +1459,44 @@
       "reference": "ai/modules/Klar.PasswordInput.md"
     },
     {
+      "name": "Klar.CopyField",
+      "import": "import Klar.CopyField as CopyField",
+      "group": "Inputs",
+      "purpose": "A read-only text with a Copy button: an invitation link, an API key's id, an order reference that a person pastes somewhere else.",
+      "whenToUse": "the person needs an exact text from the application in their clipboard.",
+      "whenNot": "the text is long source or a payload to read (use `Klar.CodeBlock`), or",
+      "state": [
+        "State"
+      ],
+      "msg": [
+        "Msg"
+      ],
+      "ids": [],
+      "stateful": true,
+      "quickPath": [
+        "init",
+        "update",
+        "view"
+      ],
+      "mainFunctions": [
+        "view",
+        "init",
+        "update"
+      ],
+      "related": [],
+      "keywords": [
+        "copy field",
+        "copyfield",
+        "inputs",
+        "button",
+        "invitation",
+        "order",
+        "reference",
+        "person"
+      ],
+      "reference": "ai/modules/Klar.CopyField.md"
+    },
+    {
       "name": "Klar.SearchInput",
       "import": "import Klar.SearchInput as SearchInput",
       "group": "Inputs",
@@ -4772,6 +4810,7 @@
       "stateful": true,
       "quickPath": [
         "field",
+        "fieldWith",
         "init",
         "update",
         "view",
@@ -4780,12 +4819,12 @@
       "mainFunctions": [
         "view",
         "field",
+        "fieldWith",
         "init",
         "update",
         "resolved",
-        "reset",
-        "onApply",
-        "saving"
+        "resolvedValue",
+        "reset"
       ],
       "related": [],
       "keywords": [
@@ -4818,7 +4857,9 @@
         "json",
         "elm"
       ],
-      "related": [],
+      "related": [
+        "Klar.CopyField"
+      ],
       "keywords": [
         "code block",
         "codeblock",
@@ -6609,7 +6650,11 @@
       "quickPath": [],
       "mainFunctions": [
         "transition",
-        "view"
+        "view",
+        "settings",
+        "onTransition",
+        "notAllowed",
+        "id"
       ],
       "related": [],
       "keywords": [

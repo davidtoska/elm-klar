@@ -246,9 +246,15 @@ text `valueText` makes of it, or "Unknown value" without `valueText`. The
 setOptions : List (Select.Option id) -> State id -> State id
 ```
 
-Replaces the chosen values with these options and stores them, so the chips
-show their labels even when the current options do not contain them. Use it for
-saved values with a server search, where the options are only the latest hits.
+Sets the chosen values, with their labels: **despite the name, these are not
+the options of the list**. Every option given becomes a chosen value (a chip), and
+the values chosen so far are replaced. The labels are stored, so the chips show
+them even when the options of the list do not contain them. Use it for saved
+values with a server search, where the options are only the latest hits.
+
+The options a search finds go to `MultiSelect.remote` (or `options`) and nowhere
+else: passing hits to `setOptions` would choose every one of them. For values
+without labels use `setValues`.
 
     MultiSelect.setOptions [ Select.option "c-42" "Contoso Ltd" ] model.customers
 
@@ -358,6 +364,11 @@ one). While the options are `NotAsked` (nothing fetched
 yet, or a text too short to search for) the list says "Type to search". Chosen
 values keep their labels as chips even when a later search no longer returns
 them.
+
+The hits of a search go only to `MultiSelect.remote`. Do not pass them to
+`setOptions`: that sets the chosen values (see `setOptions`), so every hit
+would become chosen. Use `setOptions` once, for the values that were saved with
+the record.
 
     -- in update
     CategoriesMsg inner ->
