@@ -35,6 +35,14 @@ suite =
         , test "the accessible text reads label, separator, count" <|
             \_ ->
                 tabButton
-                    |> Query.has [ Selector.text "Waiting list" ]
-                    |> always (Query.has [ Selector.text "3" ] tabButton)
+                    |> Query.children [ Selector.tag "span" ]
+                    |> Expect.all
+                        [ Query.index 0 >> Query.has [ Selector.class "klar-tabs__label", Selector.text "Waiting list" ]
+                        , Query.index 1
+                            >> Query.children [ Selector.tag "span" ]
+                            >> Expect.all
+                                [ Query.index 0 >> Query.has [ Selector.class "klar-sr-only", Selector.text ", " ]
+                                , Query.index 1 >> Query.has [ Selector.class "klar-tabs__count", Selector.text "3" ]
+                                ]
+                        ]
         ]

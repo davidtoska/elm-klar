@@ -1872,6 +1872,17 @@ css =
   overflow-wrap: anywhere;
 }
 
+/* The chosen event (Timeline.selected): a tint and an accent bar on its content. */
+.klar-timeline__item--selected .klar-timeline__content {
+  background: var(--klar-primary-subtle);
+  border-radius: var(--klar-radius);
+  box-shadow: inset 2px 0 0 var(--klar-primary);
+}
+
+@media (forced-colors: active) {
+  .klar-timeline__item--selected .klar-timeline__content { outline: 2px solid Highlight; }
+}
+
 /* An event that leads somewhere (withHref, withOnClick): a link in the title. */
 .klar-timeline__title--link {
   margin: 0;
