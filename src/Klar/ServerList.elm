@@ -436,6 +436,8 @@ import Klar.Rule as Rule exposing (Rule)
 import Klar.RuleBuilder.Support as Support
 import Klar.SavedViews as SavedViews exposing (SavedView)
 import Klar.ServerList.Address exposing (..)
+import Klar.ServerList.Helpers exposing (..)
+import Klar.ServerList.Types exposing (..)
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Table as Table
 import Klar.Table.Blocks as Blocks
@@ -456,136 +458,6 @@ id (see `Table.rowId`) and of a row. Make it with `init`.
 -}
 type State id row
     = State (Inner id row)
-
-
-type alias Inner id row =
-    { id : String
-    , table : Table.State id
-    , filterBar : FilterBar.State
-    , views : SavedViews.State
-    , rows : Remote (List row)
-
-    -- `Nothing` until the server said the total, or a short page or block showed
-    -- where the rows end; never a made-up count
-    , total : Maybe Int
-
-    -- the query (with no page) and rule that `total` was learned for: a full page
-    -- of the same query that ends at or before it keeps it (see `pageAnswered`)
-    , totalOf : Maybe TotalKey
-
-    -- the application's own filters (`setParams`): only names of `paramNames`, no empty
-    -- value, sorted and without repeats, so two lists that say the same compare equal
-    , params : List ( String, String )
-
-    -- the parameter names the page declared (`setParamNames`); every other is not the list's
-    , paramNames : List String
-    , ticket : Int
-    , viewsArrived : Bool
-    , pending : Pending
-    , fresh : Bool
-
-    -- what the last step of `fromQueryString` asked for, while no other step has asked
-    -- since: the same address again (the application wrote it after that step) asks for
-    -- nothing, also before the first answer (see `whileWaitingAt`)
-    , addressAsked : Maybe Asked
-
-    -- A list that scrolls (`initScrolling`) keeps its rows in `scroll`, the table's
-    -- blocks. There `ticket` is the highest block ticket made for an older query (the
-    -- blocks' tickets keep counting across a reset, so an answer with a higher ticket
-    -- is for the query on the screen) and `issued` the highest made so far; `rows` is
-    -- the latest answer for the query on the screen, which gives the filter bar its state.
-    , scroll : Maybe (Table.Blocks row)
-    , issued : Int
-
-    -- Rows added at the top on the server and not shown yet (`rowsAdded`). Both kinds of
-    -- list skip them in their requests (the server's offset is the page's or block's
-    -- plus `added`, kept in the ticket), so the rows the user reads and pages or scrolls
-    -- to next stay the same. An answer to a request that skipped another number is
-    -- asked again.
-    , added : Int
-
-    -- what the live region says: the rows that wait, as of the last announcement
-    -- (0: nothing). Set by `Announce`, at most once per `announceDelay`.
-    , said : Int
-
-    -- an `Announce` timer is on its way: arrivals until then are said together
-    , announcing : Bool
-
-    -- counts `rowsAdded`: a `CheckedTop` of an older arrival is dropped
-    , arrivals : Int
-
-    -- rows came at the top while the rows at the top were being asked (or the first
-    -- answer was on its way): ask once more when that answer is taken, instead of once
-    -- per arrival, whose answers a fast tail would make stale before they land
-    , topAgain : Bool
-
-    -- the server's sums of all the matching rows (`setTotals`), kept until new ones come
-    , totals : Dict String String
-    }
-
-
-{-| What a request asks the server, without the rows wanted (the rule is compared
-without its node ids, in `addressAlreadyAsked`).
--}
-type alias Asked =
-    { query : Table.Query
-    , rule : Rule
-    , params : List ( String, String )
-    }
-
-
-askedOf : Inner id row -> Asked
-askedOf inner =
-    { query = Table.query inner.table, rule = FilterBar.rule inner.filterBar, params = inner.params }
-
-
-{-| Whether the list still shows what the last step of `fromQueryString` asked for.
--}
-addressAlreadyAsked : Inner id row -> Bool
-addressAlreadyAsked inner =
-    case inner.addressAsked of
-        Just asked ->
-            let
-                now =
-                    askedOf inner
-            in
-            (asked.query == now.query)
-                && sameRule asked.rule now.rule
-                && (asked.params == now.params)
-
-        Nothing ->
-            False
-
-
-{-| The rows in a block of a list that scrolls.
--}
-blockSize : Int
-blockSize =
-    100
-
-
-{-| A view that was named (by `applyView` or an address) before the views came: when
-they come it goes ahead of the default view. `Apply` loads the view's rule and query;
-`Mark` only makes it active, because the address gave the filters (`Mark Nothing`: the
-address said what the list shows, so the default view is not applied either).
--}
-type Pending
-    = NoPending
-    | Apply String
-    | Mark (Maybe String)
-
-
-pendingName : Pending -> Maybe String
-pendingName pending =
-    case pending of
-        NoPending ->
-            Nothing
-
-        Apply name ->
-            Just name
-
-        Mark name ->
-            name
 
 
 {-| The messages of the three parts and of the answer. Wrap it in a constructor of your
@@ -975,10 +847,6 @@ counted request answer =
                 { known = Just (request.offset + count), atLeast = request.offset + count }
 
 
-type alias TotalKey =
-    { query : Table.Query, rule : Rule, params : List ( String, String ) }
-
-
 {-| What a learned end belongs to: the query of the request without its page and
 page size (the end is a count of rows, the same at any page size), the rule and the
 application's parameters.
@@ -1199,16 +1067,6 @@ got request result =
     Answered request result
 
 
-hasData : Remote a -> Bool
-hasData remote =
-    case Remote.toMaybe remote of
-        Just _ ->
-            True
-
-        Nothing ->
-            False
-
-
 {-| Nothing to ask, nothing to store.
 -}
 idle : Inner id row -> Step id row
@@ -1413,57 +1271,6 @@ rememberAddress step =
 
     else
         { step | state = mapInner (\inner -> { inner | addressAsked = Just (askedOf inner) }) step.state }
-
-
-{-| The user applied a view (or "Reset", or a link named one): its rule goes into the
-filter bar, and the query and the layout it holds into the table. A view without a
-query, and "Reset" to no view, take away the search and the column filters; the sort
-and the page size stay. A view without a layout leaves the columns as they are.
--}
-loadActiveView : Inner id row -> Inner id row
-loadActiveView inner =
-    let
-        active =
-            SavedViews.active inner.views
-
-        newRule =
-            active |> Maybe.map .rule |> Maybe.withDefault Rule.emptyGroup
-    in
-    { inner
-        | filterBar = FilterBar.setRule newRule inner.filterBar
-        , table =
-            (case active |> Maybe.andThen .query of
-                Just q ->
-                    Table.setQuery q inner.table
-
-                Nothing ->
-                    Table.clearFilters inner.table
-            )
-                |> (case active |> Maybe.andThen .layout of
-                        Just layout ->
-                            Table.setLayout layout
-
-                        Nothing ->
-                            identity
-                   )
-    }
-
-
-{-| Whether the user has filtered or paged the list yet: a default view that arrives
-later must not replace what they did. The sort and the page size do not count: the
-application may set them from a stored setting before the views come.
--}
-untouched : Inner id row -> Bool
-untouched inner =
-    let
-        q =
-            Table.query inner.table
-    in
-    Rule.isEmpty (FilterBar.rule inner.filterBar)
-        && (q.search == "")
-        && List.isEmpty q.filters
-        && (q.page == 1)
-        && (SavedViews.active inner.views == Nothing)
 
 
 
@@ -1720,14 +1527,6 @@ rowsAdded count (State before) =
 
                 else
                     { state = State waiting, cmd = announce, requests = [], save = Nothing }
-
-
-{-| How long the live region waits before it says how many rows wait, so a fast tail
-is announced every few seconds, not on every arrival.
--}
-announceDelay : Float
-announceDelay =
-    3000
 
 
 {-| Rows came at the top while the user is there: ask for the rows on the screen again
