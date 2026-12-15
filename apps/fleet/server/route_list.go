@@ -181,6 +181,11 @@ func (s *Server) routeDetail(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	return c.routeDetailOf(id)
+}
+
+// routeDetailOf is the answer of the route page, also the answer of every route write.
+func (c *Ctx) routeDetailOf(id int64) (any, error) {
 	r, err := scanRoute(c.db.QueryRow("SELECT "+routeColumns+" FROM "+routeFrom+" WHERE r.id=?", id))
 	if err == sql.ErrNoRows {
 		return nil, notFound()

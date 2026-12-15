@@ -79,6 +79,10 @@ Unix ms, totals, `violations`, the schematic `points` (depot, done, remaining, l
 `extentKm` (largest |x| or |y| of the areas the stops are in, plus radius, rounded up to 5).
 `invariants.go`: `checkInvariants(db)` returns one line per broken invariant of section 3.
 
+## Route writes (F7, 15 Dec 2026)
+
+Routes are created, edited, sequenced, published and moved through their states by the API of the README (screens come in F10-F12). Decisions: `skipped` rows stay on a route that is out, numbered after the active stops so `seq` has no gaps; a pending stop taken off a draft, published or loading route is deleted; a route beyond draft refuses (409 `notFeasible`) any write that leaves a hard violation, because the invariants say a route beyond draft has none; a draft may still be double-booked (the engine reports it), which `checkInvariants` would flag, so the dispatcher fixes it before publishing; `insert` without `position` appends until F12 adds the best position.
+
 ## API rules (decided 14 Dec 2026, F1; COMMON 1.6-1.12)
 
 - JSON under `/api`. Lists answer `{items, total, page, pageSize}` and accept `page`,
