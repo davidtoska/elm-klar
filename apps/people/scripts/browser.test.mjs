@@ -1,7 +1,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { startApp, cleanBuild, fill, see, gone, api, sessionCookie, signIn, checkPage, problems } from './server.mjs';
+import { startApp, cleanBuild, fill, frames, type, see, gone, api, sessionCookie, signIn, checkPage, problems } from './server.mjs';
 
 // One server and one browser for the file: the small seed and the fixed clock.
 let server;
@@ -126,7 +126,7 @@ test('C4 List: search, sort and page are in the address, survive a reload, and t
   const address = '/people?sort=-hireDate&page=2&size=25';
   const second = (await api(server.url, cookie, 'GET', '/api/employees?sort=hireDate&dir=desc&page=2&pageSize=25')).body.items.map(e => e.number);
   await page.navigate(server.url + address);
-  await page.wait('document.querySelectorAll("tbody tr").length > 1', 'page 2 rows');
+  await page.wait(`document.querySelectorAll("tbody tr").length > 1 && document.querySelector("tbody").innerText.includes(${JSON.stringify(second[0])})`, 'page 2 rows');
   const shown = () => page.evaluate('document.querySelector("tbody").innerText');
   for (const number of second.slice(0, 3)) assert.ok((await shown()).includes(number), `page 2 shows ${number}`);
   await page.navigate(server.url + address);
@@ -172,6 +172,8 @@ test('C5 Preferences: language, mode and density survive a reload and a new sign
   // A new sign-in on a browser that has stored nothing: the server's copy brings them back.
   await page.click('#sign-out');
   await page.wait('document.querySelector("#sign-in")', 'the sign-in page');
+  await frames(page);
+  await frames(page);
   await page.evaluate(`localStorage.removeItem('people.preferences')`);
   await page.navigate(server.url + '/settings');
   await page.wait('document.querySelector("#sign-in")', 'the sign-in page for the address');
@@ -222,7 +224,7 @@ test('C6 Directory: an avatar before each name, and an empty filter result offer
 
 // S6: the edit form of personal details, the pattern of every edit form.
 // The 409 of the conflict case is on purpose and stays in the page log for the cases after it.
-const afterConflict = /status of 401|[/]api[/]employees[/]30"/;
+const afterConflict = /status of (401|422)|[/]api[/]employees[/]30"/;
 
 async function openEdit(id) {
   await signIn(page, server.url, hr, 'Dashboard');
@@ -286,6 +288,102 @@ test('S6 Contacts: add a third emergency contact, remove the first, two rows are
   assert.deepEqual(problems(page, afterConflict), []);
 });
 
+const employee = { email: 'employee@people.example', password: 'people-employee-1' };
+const auditor = { email: 'auditor@people.example', password: 'people-auditor-1' };
+
+async function signOutAndIn(user) {
+  await page.navigate(server.url + '/');
+  await page.wait('document.querySelector("#sign-out") || document.querySelector("#sign-in")', 'the shell or the sign-in page');
+  if (await page.evaluate('!!document.querySelector("#sign-out")')) {
+    await page.click('#sign-out');
+    await page.wait('document.querySelector("#sign-in")', 'the sign-in page');
+  }
+  await signIn(page, server.url, user, 'Dashboard');
+}
+
+test('C5 Edit form: a rule only the server knows (a duplicate work email) lands on its field', { timeout: 90000 }, async () => {
+  const cookie = await sessionCookie(server.url, hr.email, hr.password);
+  const other = (await api(server.url, cookie, 'GET', '/api/employees/35')).body;
+  const mine = (await api(server.url, cookie, 'GET', '/api/employees/34')).body;
+  await signOutAndIn(hr);
+  await page.navigate(`${server.url}/people/34/edit`);
+  await page.wait('document.querySelector("#save-employee") && document.querySelector("#employee-address")', 'the edit form');
+  await fill(page, 'Email', other.email);
+  await page.click('#save-employee');
+  await see(page, 'Another employee already uses this email address.');
+  assert.equal(await page.evaluate('location.pathname'), '/people/34/edit', 'the form stays open');
+  assert.equal((await api(server.url, cookie, 'GET', '/api/employees/34')).body.email, mine.email, 'nothing was saved');
+  assert.deepEqual(problems(page, /status of (401|422)|[/]api[/]employees[/]3[04]/), []);
+});
+
+test('C8 Roles: the auditor cannot edit, the employee has no audit entry, and the API refuses a write', { timeout: 120000 }, async () => {
+  const hrCookie = await sessionCookie(server.url, hr.email, hr.password);
+  const target = (await api(server.url, hrCookie, 'GET', '/api/employees/21')).body;
+  // The auditor reads the record and has no edit action; a direct write is refused.
+  await signOutAndIn(auditor);
+  await page.navigate(server.url + '/people/21');
+  await see(page, 'Direct reports');
+  assert.equal(await page.evaluate('!!document.querySelector("#edit-employee")'), false, 'no edit button for the auditor');
+  const auditorCookie = await sessionCookie(server.url, auditor.email, auditor.password);
+  assert.equal((await api(server.url, auditorCookie, 'PUT', '/api/employees/21', { phone: '+47 400 00 000', version: target.version })).status, 403, 'the API refuses the auditor');
+  // The employee has no Audit entry; the address shows No access and names the permission.
+  await signOutAndIn(employee);
+  assert.equal(await page.evaluate('!!document.querySelector(\'nav a[href="/audit"]\')'), false, 'no audit entry for the employee');
+  await page.navigate(server.url + '/audit');
+  await see(page, 'No access');
+  await see(page, 'audit.view');
+  assert.deepEqual(await checkPage(page), []);
+  const employeeCookie = await sessionCookie(server.url, employee.email, employee.password);
+  assert.equal((await api(server.url, employeeCookie, 'PUT', '/api/employees/21', { phone: '+47 400 00 001', version: target.version })).status, 403, 'the API refuses the employee');
+  assert.equal((await api(server.url, hrCookie, 'GET', '/api/employees/21')).body.version, target.version, 'nothing was written');
+  assert.deepEqual(problems(page, afterConflict), []);
+});
+
+test('C12 Failed: a request that fails keeps the old rows and offers retry (the empty state is in the Directory case)', { timeout: 90000 }, async () => {
+  await signOutAndIn(hr);
+  await page.navigate(server.url + '/people');
+  await page.wait('document.querySelectorAll("tbody tr").length > 1', 'directory rows');
+  const rows = await page.evaluate('document.querySelectorAll("tbody tr").length');
+  // Offline: the next request (a sort on the server) fails, the rows stay, a retry is offered.
+  // Network.emulateNetworkConditions does not stop loopback requests of an open page, so the
+  // network is cut in the page: every XMLHttpRequest ends in a network error while it is on.
+  await page.evaluate(`(() => { if (!window.__send) { window.__send = XMLHttpRequest.prototype.send; XMLHttpRequest.prototype.send = function (body) { if (window.__offline) { setTimeout(() => this.dispatchEvent(new ProgressEvent('error')), 0); return; } return window.__send.call(this, body); }; } return true; })()`);
+  const offline = flag => page.evaluate(`window.__offline = ${flag}`);
+  const retry = `Array.from(document.querySelectorAll('button')).find(b => /retry|try again/i.test(b.textContent))`;
+  await offline(true);
+  try {
+    await page.evaluate(`Array.from(document.querySelectorAll('th button')).find(b => b.textContent.trim().startsWith('Hired')).click()`);
+    await page.wait(`!!${retry}`, 'a retry button while offline');
+    assert.ok(await page.evaluate('document.querySelectorAll("tbody tr").length') >= 1, 'the old rows are still drawn');
+  } finally { await offline(false); }
+  assert.ok(rows > 1);
+  await page.evaluate(`${retry}.click()`);
+  await page.wait(`!${retry} && document.querySelectorAll("tbody tr").length >= 1`, 'the retry to work');
+  assert.deepEqual(await checkPage(page), []);
+  assert.deepEqual(problems(page, /ERR_|Failed to fetch|status of (0|401|409|422)|net::/i), []);
+});
+
+test('C13 Session ended: the next write shows sign-in with a message and the draft is still there after sign-in', { timeout: 90000 }, async () => {
+  await signOutAndIn(hr);
+  await page.navigate(`${server.url}/people/36/edit`);
+  await page.wait('document.querySelector("#save-employee") && document.querySelector("#employee-address")', 'the edit form');
+  await fill(page, 'Address', 'C13 Draftveien 13, Oslo');
+  await page.evaluate(`fetch('/api/session', { method: 'DELETE', headers: { 'Idempotency-Key': 'c13-end' } }).then(() => true)`);
+  await page.click('#save-employee');
+  await page.wait('document.querySelector("#sign-in")', 'the sign-in page');
+  await see(page, 'Your session has expired');
+  await fill(page, 'Email', hr.email);
+  await fill(page, 'Password', hr.password);
+  await page.click('#sign-in');
+  await page.wait('location.pathname === "/people/36/edit" && document.querySelector("#employee-address")', 'the same edit form');
+  assert.equal(await page.evaluate('document.querySelector("#employee-address").value'), 'C13 Draftveien 13, Oslo', 'the draft is kept');
+  await page.click('#save-employee');
+  await page.wait('location.pathname === "/people/36"', 'the record after saving');
+  const cookie = await sessionCookie(server.url, hr.email, hr.password);
+  assert.equal((await api(server.url, cookie, 'GET', '/api/employees/36')).body.address, 'C13 Draftveien 13, Oslo');
+  assert.deepEqual(problems(page, afterConflict), []);
+});
+
 test('S6 Record: three tabs are addresses and clean; a manager sees pay as Restricted', { timeout: 90000 }, async () => {
   await signIn(page, server.url, hr, 'Dashboard');
   for (const [path, text] of [['/people/20', 'Direct reports'], ['/people/20/job', 'Job records'], ['/people/20/activity', 'Trail']]) {
@@ -299,5 +397,122 @@ test('S6 Record: three tabs are addresses and clean; a manager sees pay as Restr
   await page.navigate(server.url + '/people/20');
   await see(page, 'Restricted');
   await see(page, 'Pay: view all');
+  assert.deepEqual(await checkPage(page), [], 'overview as manager');
+  for (const [path, text] of [['/people/20/job', 'Job records'], ['/people/20/activity', 'Trail']]) {
+    await page.navigate(server.url + path);
+    await see(page, text);
+    assert.deepEqual(await checkPage(page), [], path + ' as manager');
+  }
   assert.deepEqual(problems(page, afterConflict), []);
+});
+
+// S7: change job or pay, history and compare, termination.
+async function openActions(id, itemText) {
+  const trigger = "Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === 'Actions')";
+  await page.wait(`!!${trigger}`, 'the actions menu');
+  await page.evaluate(`${trigger}.click()`);
+  await page.wait(`Array.from(document.querySelectorAll('[role="menuitem"]')).some(i => i.textContent.includes(${JSON.stringify(itemText)}))`, 'the menu item ' + itemText);
+  await page.evaluate(`Array.from(document.querySelectorAll('[role="menuitem"]')).find(i => i.textContent.includes(${JSON.stringify(itemText)})).click()`);
+}
+
+const afterS7 = /status of (401|409|422)|[/]api[/]employees[/]/;
+
+test('J1 Promote: a change next month is scheduled, a second shows it with "Cancel it and continue", cancelling restores the record', { timeout: 120000 }, async () => {
+  const cookie = await sessionCookie(server.url, hr.email, hr.password);
+  const before = (await api(server.url, cookie, 'GET', '/api/employees/40/records')).body;
+  const detail = (await api(server.url, cookie, 'GET', '/api/employees/40')).body;
+  await signOutAndIn(hr);
+  await page.navigate(`${server.url}/people/40/change`);
+  await page.wait('document.querySelector("#save-change") && document.querySelector("#change-kind-of-change")', 'the change form');
+  await choose(page, 'change-kind-of-change', 0); // Promotion
+  await fill(page, 'Effective from', '2026-07-01');
+  await fill(page, 'Job title', 'J1 Senior Specialist');
+  await see(page, 'J1 Senior Specialist');
+  await page.click('#save-change');
+  await page.wait('location.pathname === "/people/40/job"', 'the record after saving');
+  await see(page, 'Scheduled');
+  const after = (await api(server.url, cookie, 'GET', '/api/employees/40/records')).body;
+  const future = after.job.filter(r => r.state === 'scheduled');
+  assert.equal(future.length, 1, 'one future job record');
+  assert.equal(future[0].title, 'J1 Senior Specialist');
+  assert.equal(after.job.length, before.job.length + 1);
+  // A second change shows the scheduled one and offers to cancel it.
+  await page.navigate(`${server.url}/people/40/change`);
+  await see(page, 'Cancel it and continue');
+  assert.deepEqual(await checkPage(page), []);
+  for (let guard = 0; guard < 3 && (await page.evaluate('!!document.querySelector("[id^=cancel-scheduled-]")')); guard++) {
+    await page.click('[id^=cancel-scheduled-]');
+    await page.wait('!document.querySelector("[id^=cancel-scheduled-]") || document.querySelector("[id^=cancel-scheduled-]").disabled === false', 'the alert to settle');
+    await frames(page);
+  }
+  await gone(page, 'Cancel it and continue');
+  const restored = (await api(server.url, cookie, 'GET', '/api/employees/40/records')).body;
+  assert.equal(restored.job.filter(r => r.state === 'scheduled').length, 0, 'no scheduled job record');
+  assert.equal((await api(server.url, cookie, 'GET', '/api/employees/40')).body.title, detail.title, 'the open record is as before');
+  assert.deepEqual(problems(page, afterS7), []);
+});
+
+test('J2 Time travel: "As of" shows the old title, "Back to today" clears it, compare shows only the changed fields', { timeout: 120000 }, async () => {
+  const cookie = await sessionCookie(server.url, hr.email, hr.password);
+  let pick;
+  for (let id = 1; id <= 66 && !pick; id++) {
+    const r = (await api(server.url, cookie, 'GET', `/api/employees/${id}/records`)).body;
+    const done = (r.job || []).filter(x => x.state !== 'scheduled').sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom));
+    if (done.length >= 2 && done[0].title !== done[done.length - 1].title) pick = { id, first: done[0], last: done[done.length - 1] };
+  }
+  assert.ok(pick, 'the seed has someone with two different job records');
+  await signOutAndIn(hr);
+  await page.navigate(`${server.url}/people/${pick.id}/history`);
+  await see(page, 'As of a date');
+  await fill(page, 'As of', pick.first.effectiveFrom);
+  await see(page, `Showing the record as it was on ${pick.first.effectiveFrom}`);
+  await see(page, pick.first.title);
+  await page.click('#back-to-today');
+  await gone(page, 'Showing the record as it was on');
+  // Compare the first and the last record: only differences hides equal rows.
+  await page.wait('document.querySelectorAll("tbody tr input[type=checkbox]").length >= 2', 'selectable rows');
+  const boxes = await page.evaluate('document.querySelectorAll("tbody tr input[type=checkbox]").length');
+  await page.evaluate('document.querySelectorAll("tbody tr input[type=checkbox]")[0].click()');
+  await page.evaluate(`document.querySelectorAll("tbody tr input[type=checkbox]")[${boxes - 1}].click()`);
+  await see(page, 'Job title');
+  await page.wait('!!document.querySelector("#compare-records")', 'the comparison');
+  const all = await page.evaluate('document.querySelector("#compare-records").querySelectorAll("tr").length');
+  await page.evaluate('Array.from(document.querySelectorAll("#compare-records input[type=checkbox], #compare-records [role=switch]")).find(Boolean).click()');
+  await page.wait(`document.querySelector("#compare-records").querySelectorAll("tr").length < ${all}`, 'equal rows to be hidden');
+  assert.deepEqual(await checkPage(page), []);
+  assert.deepEqual(problems(page, afterS7), []);
+});
+
+test('J12 Terminate: a manager with reports needs a successor; with one, the reports move', { timeout: 120000 }, async () => {
+  const cookie = await sessionCookie(server.url, hr.email, hr.password);
+  const used = new Set([1, 20, 21, 30, 34, 35, 36, 40]);
+  let boss;
+  for (let id = 1; id <= 66 && !boss; id++) {
+    if (used.has(id)) continue;
+    const reports = (await api(server.url, cookie, 'GET', `/api/employees/${id}/reports`)).body.items;
+    if (Array.isArray(reports) && reports.length >= 1) boss = { id, reports };
+  }
+  assert.ok(boss, 'a manager with reports');
+  const detail = (await api(server.url, cookie, 'GET', `/api/employees/${boss.id}`)).body;
+  const successor = (await api(server.url, cookie, 'GET', `/api/employees/${detail.managerId || 1}`)).body;
+  await signOutAndIn(hr);
+  await page.navigate(`${server.url}/people/${boss.id}`);
+  await openActions(boss.id, 'End employment');
+  await page.wait('document.querySelector("#terminate-save")', 'the terminate dialog');
+  await fill(page, 'Last day', '2026-06-09');
+  await choose(page, 'terminate-reason', 0);
+  await page.click('#terminate-save');
+  await see(page, 'Name a successor');
+  assert.equal((await api(server.url, cookie, 'GET', `/api/employees/${boss.id}`)).body.terminationDate || '', '', 'nothing was saved');
+  await page.click('#terminate-successor');
+  await page.wait('document.activeElement && document.activeElement.tagName === "INPUT"', 'the search field of the successor');
+  await type(page, successor.firstName.slice(0, 8));
+  await page.wait('document.querySelector("#terminate-successor-opt-0")', 'the successor options');
+  await page.click('#terminate-successor-opt-0');
+  await page.click('#terminate-save');
+  await page.wait('!document.querySelector("#terminate-save")', 'the dialog to close');
+  const moved = (await api(server.url, cookie, 'GET', `/api/employees/${boss.id}/reports`)).body;
+  assert.equal(moved.items.length, 0, 'the reports moved to the successor');
+  assert.equal((await api(server.url, cookie, 'GET', `/api/employees/${boss.id}`)).body.terminationDate, '2026-06-09');
+  assert.deepEqual(problems(page, afterS7), []);
 });

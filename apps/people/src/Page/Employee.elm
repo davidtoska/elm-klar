@@ -1,4 +1,4 @@
-module Page.Employee exposing (Model, Msg, Tab(..), init, showTab, update, view)
+module Page.Employee exposing (Model, Msg, Tab(..), init, overlays, showTab, update, view)
 
 {-| The employee record: the pattern for a record page (README "Patterns").
 
@@ -38,7 +38,9 @@ import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.ListItem as ListItem
+import Klar.Menu as Menu
 import Klar.Money as Money
+import Klar.Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
@@ -46,6 +48,7 @@ import Klar.Table as Table
 import Klar.Tabs as Tabs
 import Klar.Text as Text
 import Klar.Theme as Theme
+import Page.EmployeeTerminate as Terminate
 import Route
 import Ui
 
@@ -69,6 +72,8 @@ type alias Model =
     , payTable : Table.State Int
     , writes : Api.Writes
     , notice : Maybe String
+    , menu : Menu.State
+    , terminate : Terminate.Model
     }
 
 
@@ -90,6 +95,12 @@ type Msg
     | ToggleTask OnboardingTask Bool
     | TaskSaved (Result Failure OnboardingTask)
     | DismissNotice
+    | MenuMsg Menu.Msg
+    | Go Route.Route
+    | AskTerminate
+    | TerminateMsg Terminate.Msg
+    | CancelScheduled String Int
+    | Cancelled (Result Failure ())
 
 
 init : Context -> Int -> Tab -> ( Model, Cmd Msg )
@@ -108,6 +119,8 @@ init ctx id tab =
             , payTable = Table.init "pay-records"
             , writes = Api.noWrites
             , notice = Nothing
+            , menu = Menu.init ("employee-actions-" ++ String.fromInt id)
+            , terminate = Terminate.init id
             }
     in
     ( model, get ctx (path id) Api.Employee.detailDecoder GotDetail )
@@ -322,6 +335,70 @@ update ctx msg model =
         DismissNotice ->
             ( { model | notice = Nothing }, Cmd.none, False )
 
+        MenuMsg inner ->
+            let
+                ( menu, cmd ) =
+                    Menu.update inner model.menu
+            in
+            ( { model | menu = menu }, Cmd.map MenuMsg cmd, False )
+
+        Go route ->
+            ( model, Nav.pushUrl ctx.key (Route.toPath route), False )
+
+        AskTerminate ->
+            let
+                ( terminate, cmd ) =
+                    Terminate.open (Menu.triggerId model.menu) model.terminate
+            in
+            ( { model | terminate = terminate }, Cmd.map TerminateMsg cmd, False )
+
+        TerminateMsg inner ->
+            let
+                ( terminate, cmd, out ) =
+                    Terminate.update ctx inner model.terminate
+
+                next =
+                    { model | terminate = terminate }
+            in
+            case out of
+                Terminate.Terminated ->
+                    ( { next | detail = Remote.refresh model.detail, records = Remote.NotAsked, notice = Just (Ui.pick ctx "Siste arbeidsdag er satt." "The last day is set.") }
+                    , Cmd.batch [ Cmd.map TerminateMsg cmd, get ctx (path model.id) Api.Employee.detailDecoder GotDetail ]
+                    , False
+                    )
+
+                Terminate.Expired ->
+                    ( next, Cmd.map TerminateMsg cmd, True )
+
+                Terminate.Stay ->
+                    ( next, Cmd.map TerminateMsg cmd, False )
+
+        CancelScheduled kind recordId ->
+            let
+                ( key, writes ) =
+                    Api.keyFor ctx.keySeed ("cancel" ++ kind ++ String.fromInt recordId) (E.object []) model.writes
+            in
+            ( { model | writes = writes, notice = Nothing }
+            , Api.send (Ui.lang ctx) "DELETE" (path model.id ++ "/changes/" ++ String.fromInt recordId ++ "?kind=" ++ kind) key (E.object []) (Json.Decode.succeed ()) Cancelled
+            , False
+            )
+
+        Cancelled result ->
+            let
+                writes =
+                    Api.settleWrite result model.writes
+            in
+            case result of
+                Ok _ ->
+                    let
+                        ( next, cmd ) =
+                            loadTab ctx { model | writes = writes, records = Remote.NotAsked, notice = Just (Ui.pick ctx "Den planlagte endringen er avbrutt." "The scheduled change is cancelled.") }
+                    in
+                    ( next, cmd, False )
+
+                Err failure ->
+                    ( { model | writes = writes, notice = Just failure.message }, Cmd.none, Ui.expired result )
+
 
 routeOf : Int -> Tab -> Route.Route
 routeOf id tab =
@@ -381,11 +458,13 @@ header ctx model =
                 , PageHeader.badges [ Badge.status (Ui.statusTone e.status) (Labels.statusLabel (Ui.lang ctx) e.status) ]
                 , PageHeader.meta [ PageHeader.metaItem (t Copy.number) e.number ]
                 , PageHeader.actions
-                    (if Api.Employee.canEdit detail then
+                    ((if Api.Employee.canEdit detail then
                         [ Button.view [ Button.primary, Button.icon Icon.edit, Button.id "edit-employee", Button.href (Link.internal (Route.toPath (Route.EmployeeEdit e.id))), Button.settings ctx.settings ] (t C.editPersonal) ]
 
-                     else
+                      else
                         []
+                     )
+                        ++ [ actionsMenu ctx model detail ]
                     )
                 , tabStrip
                 ]
@@ -395,6 +474,46 @@ header ctx model =
                 , PageHeader.backLink { href = Route.toPath Route.Directory, label = t Copy.navDirectory }
                 ]
         )
+
+
+{-| More actions by permission: change job or pay, history and compare, end employment.
+-}
+actionsMenu : Context -> Model -> Detail -> Html Msg
+actionsMenu ctx model detail =
+    let
+        e =
+            detail.employee
+
+        change =
+            if ctx.can "employment.change" then
+                [ Menu.item (Ui.pick ctx "Endre stilling eller lønn" "Change job or pay") (Go (Route.EmployeeChange e.id)) |> Menu.withIcon Icon.edit ]
+
+            else
+                []
+
+        end =
+            if ctx.can "employment.change" && e.status /= "terminated" then
+                [ Menu.separator
+                , Menu.item (Ui.pick ctx "Avslutt ansettelsen" "End employment") AskTerminate |> Menu.danger
+                ]
+
+            else
+                []
+    in
+    Menu.view MenuMsg
+        [ Menu.label (Ui.pick ctx "Handlinger" "Actions")
+        , Menu.items (change ++ [ Menu.item (Ui.pick ctx "Historikk og sammenligning" "History and compare") (Go (Route.EmployeeHistory e.id)) ] ++ end)
+        , Menu.alignEnd
+        , Menu.settings ctx.settings
+        ]
+        model.menu
+
+
+{-| The terminate dialog.
+-}
+overlays : Context -> Model -> List (Overlay Msg)
+overlays ctx model =
+    [ Terminate.overlay ctx model.records model.terminate |> Klar.Overlay.map TerminateMsg ]
 
 
 {-| Directory, then the managers from the top down, then the person.
@@ -589,9 +708,29 @@ scheduledCard ctx model detail =
                             (List.map (\r -> DescriptionList.text (t C.recordFrom ++ " " ++ r.effectiveFrom) (r.title ++ " · " ++ r.departmentName ++ " (" ++ r.reason ++ ")")) jobs
                                 ++ List.map (\r -> DescriptionList.text (t C.recordFrom ++ " " ++ r.effectiveFrom) (money ctx (Just r.salaryMinor) (Just r.currency) ++ " (" ++ r.reason ++ ")")) pays
                             )
+                        , if ctx.can "employment.change" then
+                            Layout.row [ Layout.gap 2 ]
+                                (List.map (\r -> cancelButton ctx "job" r.id r.effectiveFrom) jobs
+                                    ++ List.map (\r -> cancelButton ctx "pay" r.id r.effectiveFrom) pays
+                                )
+
+                          else
+                            Html.text ""
                         ]
                 )
         )
+
+
+cancelButton : Context -> String -> Int -> String -> Html Msg
+cancelButton ctx kind id from =
+    Button.view
+        [ Button.secondary
+        , Button.small
+        , Button.id ("cancel-scheduled-" ++ kind ++ "-" ++ String.fromInt id)
+        , Button.onClick (CancelScheduled kind id)
+        , Button.settings ctx.settings
+        ]
+        (Ui.pick ctx ("Avbryt endringen fra " ++ from) ("Cancel the change from " ++ from))
 
 
 reportsCard : Context -> Model -> Html Msg

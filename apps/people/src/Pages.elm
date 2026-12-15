@@ -12,7 +12,9 @@ import Page.Department
 import Page.Departments
 import Page.Directory
 import Page.Employee
+import Page.EmployeeChange
 import Page.EmployeeEdit
+import Page.EmployeeHistory
 import Page.Home
 import Page.NoAccess
 import Page.NotFound
@@ -27,6 +29,8 @@ type Page
     | Directory Page.Directory.Model
     | Detail Page.Employee.Model
     | Form Page.EmployeeEdit.Model
+    | Change Page.EmployeeChange.Model
+    | History Page.EmployeeHistory.Model
     | Department Page.Department.Model
     | Departments Page.Departments.Model
     | Reviews Page.Reviews.Model
@@ -39,6 +43,8 @@ type Msg
     | DirectoryMsg Page.Directory.Msg
     | DetailMsg Page.Employee.Msg
     | FormMsg Page.EmployeeEdit.Msg
+    | ChangeMsg Page.EmployeeChange.Msg
+    | HistoryMsg Page.EmployeeHistory.Msg
     | DepartmentMsg Page.Department.Msg
     | DepartmentsMsg Page.Departments.Msg
     | ReviewsMsg Page.Reviews.Msg
@@ -53,6 +59,9 @@ requires route =
     case route of
         Route.Audit ->
             Just "audit.view"
+
+        Route.EmployeeChange _ ->
+            Just "employment.change"
 
         _ ->
             Nothing
@@ -104,6 +113,12 @@ init ctx route query current =
 
                     _ ->
                         wrap Form FormMsg (Page.EmployeeEdit.init ctx id)
+
+            Route.EmployeeChange id ->
+                wrap Change ChangeMsg (Page.EmployeeChange.init ctx id)
+
+            Route.EmployeeHistory id ->
+                wrap History HistoryMsg (Page.EmployeeHistory.init ctx id)
 
             Route.Departments ->
                 wrap Departments DepartmentsMsg (Page.Departments.init ctx)
@@ -164,6 +179,12 @@ update ctx msg page =
 
         ( FormMsg inner, Form pm ) ->
             step Form FormMsg (Page.EmployeeEdit.update ctx inner pm)
+
+        ( ChangeMsg inner, Change pm ) ->
+            step Change ChangeMsg (Page.EmployeeChange.update ctx inner pm)
+
+        ( HistoryMsg inner, History pm ) ->
+            step History HistoryMsg (Page.EmployeeHistory.update ctx inner pm)
 
         ( DepartmentMsg inner, Department pm ) ->
             step Department DepartmentMsg (Page.Department.update ctx inner pm)
@@ -232,6 +253,12 @@ draw ctx page =
         Form pm ->
             Html.map FormMsg (Page.EmployeeEdit.view ctx pm)
 
+        Change pm ->
+            Html.map ChangeMsg (Page.EmployeeChange.view ctx pm)
+
+        History pm ->
+            Html.map HistoryMsg (Page.EmployeeHistory.view ctx pm)
+
         Department pm ->
             Html.map DepartmentMsg (Page.Department.view ctx pm)
 
@@ -256,6 +283,9 @@ isDirty page =
         Form pm ->
             Page.EmployeeEdit.isDirty pm
 
+        Change pm ->
+            Page.EmployeeChange.isDirty pm
+
         _ ->
             False
 
@@ -277,6 +307,9 @@ key route =
         Route.EmployeeEdit id ->
             "employee-edit/" ++ String.fromInt id
 
+        Route.EmployeeChange id ->
+            "employee-change/" ++ String.fromInt id
+
         _ ->
             Route.href route
 
@@ -286,5 +319,8 @@ key route =
 overlays : Context -> Page -> List (Overlay Msg)
 overlays ctx page =
     case page of
+        Detail pm ->
+            List.map (Overlay.map DetailMsg) (Page.Employee.overlays ctx pm)
+
         _ ->
             []

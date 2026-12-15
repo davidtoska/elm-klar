@@ -192,7 +192,7 @@ enter route model =
 endSession : Bool -> ( Model, Cmd Msg ) -> ( Model, Cmd Msg )
 endSession ended ( model, cmd ) =
     if ended then
-        ( { model | session = Remote.Failed (Api.toProblem { status = 401, code = "unauthenticated", message = "", fields = Dict.empty }) }, cmd )
+        ( { model | session = Remote.Failed (Api.toProblem { status = 401, code = "sessionExpired", message = "", fields = Dict.empty }) }, cmd )
 
     else
         ( model, cmd )
@@ -468,6 +468,9 @@ signedOutNotice model session =
         Remote.Failed p ->
             if Remote.code p == Just "unauthenticated" then
                 Nothing
+
+            else if Remote.code p == Just "sessionExpired" then
+                Just (Copy.sessionExpired (locale model))
 
             else
                 Remote.detail (locale model) p
