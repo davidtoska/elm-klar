@@ -3,7 +3,7 @@ module Klar.SegmentedControl exposing
     , Option, option, iconOption, withIcon, disabledOption, options
     , selected, onChange
     , label, labelHidden, hint, error, errorMaybe, required, optionalText, id
-    , size, fullWidth, disabled, readOnly
+    , size, fullWidth, disabled, readOnly, settings
     )
 
 {-| A row of joined options where exactly one is chosen: a switch between
@@ -51,7 +51,8 @@ handful [Klar.Select](Klar-Select), for options that are on or off
 [Klar.ToggleGroup](Klar-ToggleGroup), and for switching between panels of content
 [Klar.Tabs](Klar-Tabs). It takes the attributes that all form controls share
 (`label`, `hint`, `error`, `required` ...; see [Klar.Field](Klar-Field)), and its
-`id` is also the `name` that its radio buttons share.
+`id` is also the `name` that its radio buttons share. It takes `settings` like
+every other component; its height follows the density of the page.
 
 
 # View
@@ -76,7 +77,7 @@ handful [Klar.Select](Klar-Select), for options that are on or off
 
 # Look and behavior
 
-@docs size, fullWidth, disabled, readOnly
+@docs size, fullWidth, disabled, readOnly, settings
 
 -}
 
@@ -90,6 +91,8 @@ import Klar.Icon as Icon exposing (Icon)
 import Klar.Internal as Internal
 import Klar.Internal.Choice as Choice
 import Klar.Internal.Event as Event
+import Klar.Locale as Locale exposing (Locale)
+import Klar.Settings as Settings exposing (Settings)
 import Klar.Theme as Theme exposing (Size(..))
 
 
@@ -128,6 +131,11 @@ type alias Config value msg =
     , fullWidth : Bool
     , disabled : Bool
     , readOnly : Bool
+
+    -- The language of `settings`. The control draws no text of its own (every
+    -- word on it is the application's), so nothing reads it yet; built-in text
+    -- added later goes through `Locale.pick` with it.
+    , locale : Locale
     }
 
 
@@ -142,6 +150,7 @@ configure attributes =
         , fullWidth = False
         , disabled = False
         , readOnly = False
+        , locale = Locale.default
         }
         attributes
 
@@ -340,6 +349,25 @@ Nothing is sent to `onChange`. The default is `False`.
 readOnly : Bool -> Attribute value msg
 readOnly value =
     Attribute (\config -> { config | readOnly = value })
+
+
+{-| The settings of the application (`Klar.Settings`), given the same way as to
+every other component. The language (English by default) is for the control's
+built-in text; it has none at present, since every word on it is yours (`label`,
+`hint`, `error`, `optionalText` and the texts of the segments), and a required
+control is marked with `aria-required`, which a radio group has.
+
+The density of the settings is not set by this attribute: like buttons and
+inputs, the segments follow the control heights of the page's density, which
+the shell (`AppShell.settings`) or `Settings.scope` carries. Outside both they
+have the `Normal` height.
+
+    SegmentedControl.settings model.settings
+
+-}
+settings : Settings -> Attribute value msg
+settings given =
+    Attribute (\config -> { config | locale = Settings.locale given })
 
 
 
