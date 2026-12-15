@@ -13,6 +13,7 @@ import Html.Attributes as Attr
 import Json.Encode as Encode
 import Klar.Ids as Ids
 import Klar.SideNav as SideNav
+import Support.Css as Css
 import Test exposing (Test, describe, test)
 import Test.Html.Event as Event
 import Test.Html.Query as Query
@@ -219,4 +220,101 @@ suite =
                         |> Query.find [ Selector.class "klar-side-nav__label" ]
                         |> Query.has [ Selector.exactText "Reports" ]
             ]
+        , flyoutTests
+        ]
+
+
+{-| The flyout of a group in the icon rail. The keyboard opens it only by opening the
+group, so `aria-expanded` is true whenever it shows for the keyboard; Escape closes it
+and focus goes back to the group's button; a hover preview is hidden by the Escape flag
+of the shell (WCAG 1.4.13).
+-}
+flyoutTests : Test
+flyoutTests =
+    let
+        rail state =
+            nav [ SideNav.collapsed True ] state
+
+        expandedAfter msgResult state =
+            msgResult
+                |> Result.map (\msg -> SideNav.update msg state |> Tuple.first)
+                |> Result.map (\next -> groupButton (rail next) |> Query.has [ Selector.attribute (Attr.attribute "aria-expanded" "true") ])
+
+        groupItem html =
+            html |> Query.fromHtml |> Query.find [ Selector.class "klar-side-nav__group" ]
+
+        escape prevented =
+            Event.custom "keydown"
+                (Encode.object
+                    [ ( "key", Encode.string "Escape" )
+                    , ( "defaultPrevented", Encode.bool prevented )
+                    , ( "ctrlKey", Encode.bool False )
+                    , ( "metaKey", Encode.bool False )
+                    , ( "shiftKey", Encode.bool False )
+                    , ( "altKey", Encode.bool False )
+                    ]
+                )
+
+        escapeOn html =
+            groupItem html |> Event.simulate (escape False) |> Event.toResult
+    in
+    describe "the flyout of the icon rail"
+        [ test "a closed group of the rail says aria-expanded=\"false\"" <|
+            \_ ->
+                groupButton (rail closed)
+                    |> Query.has [ Selector.attribute (Attr.attribute "aria-expanded" "false") ]
+        , test "Enter or Space (the button's click) opens the flyout, and the button then says aria-expanded=\"true\"" <|
+            \_ ->
+                case expandedAfter (groupButton (rail closed) |> Event.simulate Event.click |> Event.toResult) closed of
+                    Ok expectation ->
+                        expectation
+
+                    Err problem ->
+                        Expect.fail problem
+        , test "Arrow Right opens the flyout, and the button then says aria-expanded=\"true\"" <|
+            \_ ->
+                case expandedAfter (press "nav-group-reports" "ArrowRight" (rail closed)) closed of
+                    Ok expectation ->
+                        expectation
+
+                    Err problem ->
+                        Expect.fail problem
+        , test "Escape on an open flyout closes it" <|
+            \_ ->
+                escapeOn (rail open)
+                    |> Result.map (\msg -> SideNav.update msg open |> Tuple.first |> SideNav.isExpanded Ids.string "reports")
+                    |> Expect.equal (Ok False)
+        , test "Escape on an open flyout gives a command that puts focus back on the group's button" <|
+            \_ ->
+                case escapeOn (rail open) of
+                    Ok msg ->
+                        Expect.notEqual Cmd.none (Tuple.second (SideNav.update msg open))
+
+                    Err problem ->
+                        Expect.fail problem
+        , test "the button that focus goes back to has the id of the group" <|
+            \_ ->
+                rail open
+                    |> Query.fromHtml
+                    |> Query.find [ Selector.id "nav-group-reports" ]
+                    |> Query.has [ Selector.tag "button", Selector.attribute (Attr.attribute "aria-controls" "nav-children-reports") ]
+        , test "Escape is left alone on a closed group, in the full menu, and when something inside has used it" <|
+            \_ ->
+                Expect.all
+                    [ \_ -> escapeOn (rail closed) |> Expect.err
+                    , \_ -> escapeOn (nav [] open) |> Expect.err
+                    , \_ -> groupItem (rail open) |> Event.simulate (escape True) |> Event.toResult |> Expect.err
+                    ]
+                    ()
+        , test "the stylesheet no longer opens a flyout on the focus of a closed group" <|
+            \_ ->
+                Expect.all
+                    [ \_ -> Expect.equal False (String.contains ".klar-side-nav__group:focus-within" Css.rules)
+                    , \_ -> Expect.equal True (String.contains ".klar-side-nav__group--open:focus-within" Css.rules)
+                    ]
+                    ()
+        , test "the stylesheet hides a hover preview after Escape, as it hides the tooltips" <|
+            \_ ->
+                Expect.equal True
+                    (String.contains "[data-klar-tips-hidden] & .klar-side-nav__group:not(.klar-side-nav__group--open):hover" Css.rules)
         ]

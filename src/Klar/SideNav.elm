@@ -73,7 +73,12 @@ in the page), so the current link is never hidden inside a closed group.
 `collapsed` shows icons only. The labels stay in the page as the accessible names, and
 every top-level link shows its label as a tooltip on hover and on keyboard focus
 (see [Klar.Tooltip](Klar-Tooltip); Escape hides it). A group then opens as a flyout to the right of
-its icon while it has the mouse or the keyboard focus. With
+its icon. The mouse shows it while it hovers the group (a preview, which Escape hides
+inside an `AppShell` or an `Overlay.tipArea`). The keyboard opens it the way it opens
+any group, with Enter, Space or Arrow Right, so the button says `aria-expanded="true"`
+whenever the flyout shows for the keyboard; focus on a closed group shows nothing.
+An open flyout shows while focus is in its group, and Escape on the button or in the
+flyout closes it and puts focus back on the button. With
 [Klar.AppShell](Klar-AppShell)'s state the shell keeps this flag itself (its toggle flips it);
 on narrow screens the sidebar is a drawer and always shows labels.
 
@@ -137,6 +142,7 @@ import Klar.Format as Format
 import Klar.Icon as Icon exposing (Icon)
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Internal as Internal
+import Klar.Internal.Escape as Escape
 import Klar.Internal.Event as Event
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Settings as Settings exposing (Settings)
@@ -583,12 +589,13 @@ focusCurrent (State state) done =
             Cmd.none
 
 
-{-| The messages of a menu: a group was clicked, an arrow key was pressed. Wrap it
+{-| The messages of a menu: a group was clicked, an arrow key or Escape was pressed. Wrap it
 in a constructor of your own message type, pass that constructor to `view`, and
 hand the messages you get back to `update`.
 -}
 type Msg
     = ToggleGroup String
+    | CloseFlyout String
     | Focus String
     | Noop
 
@@ -605,6 +612,11 @@ update msg ((State state) as currentState) =
 
             else
                 ( expandText key currentState, Cmd.none )
+
+        -- Escape in the open flyout of the icon rail: it closes, and focus goes back
+        -- to the group's button (it was in the flyout, which goes away).
+        CloseFlyout key ->
+            ( collapseText key currentState, Internal.focus (groupId state.id key) Noop )
 
         Focus domId ->
             ( State state, Internal.focus domId Noop )
@@ -938,7 +950,8 @@ viewGroup context depth path data =
             focusableIds context.id context.expanded data.children |> List.head
 
         -- Right opens a closed group, or goes to its first child; Left closes an
-        -- open group, or goes to the group around it.
+        -- open group, or goes to the group around it. (In the icon rail Escape also
+        -- closes an open group: see the keydown of the `li`.)
         sideways =
             if isOpen then
                 List.filterMap identity
@@ -967,6 +980,13 @@ viewGroup context depth path data =
               else
                 ""
             ]
+
+        -- In the icon rail an open group's flyout shows while focus is in the group
+        -- (the stylesheet), so Escape on its button or in its flyout closes it.
+        , Internal.attrIf (context.config.collapsed && isOpen)
+            (Event.preventDefaultOn "keydown"
+                (Escape.unused (context.toMsg (CloseFlyout data.key)) |> Decode.map (\msg -> ( msg, True )))
+            )
         ]
         [ Html.button
             [ Internal.cls
