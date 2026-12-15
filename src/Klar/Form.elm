@@ -596,7 +596,10 @@ get =
 shows the option's label also when the options it is drawn with do not have it:
 a saved customer in a select that searches the server, whose options are only
 the latest hits. The same holds for an `autocomplete`. For a select that has
-all its options, `set` is enough.
+all its options, `set` is enough. It does nothing for a `treeSelect`: that field
+names its value from its nodes, so a saved id inside a branch that is not loaded
+(`Tree.unloaded`) reads "Unknown value" until the node is loaded, unless you pass
+`TreeSelect.valueText` to `treeSelect` to write it.
 
     Form.setOption fields.customer (Select.option order.customerId order.customerName) state
 
@@ -613,7 +616,9 @@ wins; a `transfer` keeps its own order, see `Transfer.order`), and a
 `multiSelect` shows them as chips and a `transfer` as rows of "Chosen" by their
 labels, also when the options it is drawn with are only the latest hits of a
 server search (`MultiSelect.serverSearch`, `Transfer.serverSearch`). A
-`multiTreeSelect` takes only the values and names them from its nodes. Like
+`multiTreeSelect` takes only the values and names them from its nodes (a saved
+value in a branch that is not loaded reads "Unknown value" until it is loaded,
+or use `TreeSelect.valueText`). Like
 `set`, it does not change the baseline; call `markClean` after a load. For a
 field whose options are all there, `set` is enough.
 

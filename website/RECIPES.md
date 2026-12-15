@@ -75,6 +75,19 @@ Traps:
   (`filterValue` is optional: it makes the filter hold codes instead of labels).
 - `Table.currentRow` marks the open row. Keep the drawer body in `RemoteView` so
   loading and failure need no `case` of yours.
+- A server table (`Table.server { total = ... }`): `Nothing` means "the server does not count", and
+  while the first page loads it is fine (the range then reads "of more than" the page size). Keep the last
+  `Just` count you learned in your model (update it on every answer that has a count) and pass it again while the next page loads or after a failed page, or the pagination falls back to
+  "more than N".
+- A select filter in server mode needs `filterOptions` (the table only sees one page). The query holds
+  the option `value` (or the column's `filterValue` code), never the label:
+
+  ```elm
+  Table.badge (Table.columnId "status") "Status" statusBadge
+      [ Table.filterOptions [ { value = "shipped", label = "Shipped" }, { value = "open", label = "Open" } ] ]
+  -- the user ticks "Shipped" and "Open"; Table.query model.table then has
+  -- filters = [ ( Table.columnId "status", Table.OneOf [ "shipped", "open" ] ) ]
+  ```
 
 Real: [kitchen-sink Main.elm](../apps/kitchen-sink/src/Main.elm) (`OpenDrawer`,
 `DrawerMsg`, the `Table.view` with `Table.remote`/`Table.onRetry`); the detail pane
@@ -84,6 +97,10 @@ with `RemoteView` and a retry is `record-detail` in
 ## 2. Edit form with server errors and a 409 conflict
 
 Modules: `Form`, `Form.Spec`, `Form.Submission`, `Form.Layout`, `ConflictResolver`, `Ids`.
+
+For a plain 409 only (keep the edits, show the server's version), [recipe 14](#14-a-save-answered-with-409-keep-the-edits-show-the-servers-version) is enough.
+`ConflictResolver` field values are text (`Maybe String`): a number goes in with `String.fromInt` or `String.fromFloat`
+and comes back with `String.toInt` or `String.toFloat`.
 
 ```elm
 type alias Failure = { status : Int, fields : List Submission.Problem, problem : Remote.Problem }
