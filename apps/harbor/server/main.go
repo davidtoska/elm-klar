@@ -2,35 +2,85 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 )
 
-func main() {
-	address := flag.String("addr", "127.0.0.1:8084", "Loopback listen address")
-	database := flag.String("db", "data/harbor.sqlite", "SQLite file (never reset by startup)")
-	public := flag.String("public", "public", "Compiled Elm assets")
-	demo := flag.Bool("demo", false, "Enable synthetic persona sign-in; local evaluation only")
-	flag.Parse()
-	if !*demo {
-		log.Fatal("This build requires --demo and synthetic data. Production authentication is not configured.")
+// clock is the one place the server reads the time. Handlers call clock(); tests set it and
+// --clock (with --demo) replaces it. Only this line and parseConfig below call time.Now().
+var clock = func() time.Time { return time.Now() }
+
+type config struct {
+	host, database, public string
+	port                   int
+	demo                   bool
+	start                  time.Time // the --clock instant; zero when the real clock is used
+}
+
+// parseConfig reads the flags of COMMON 1.2 that Harbor has so far. --seed-size, --simulate
+// and --simulate-interval arrive with the seed (H5) and the ticker (H21).
+func parseConfig(args []string, output io.Writer) (config, error) {
+	var c config
+	set := flag.NewFlagSet("harbor", flag.ContinueOnError)
+	set.SetOutput(output)
+	set.StringVar(&c.host, "host", "127.0.0.1", "Loopback listen address")
+	set.IntVar(&c.port, "port", 8084, "Listen port; 0 picks a free port")
+	set.StringVar(&c.database, "db", "data/harbor.sqlite", "SQLite file (never reset by startup)")
+	set.StringVar(&c.public, "public", "", "Directory of compiled assets; empty serves the embedded files")
+	set.BoolVar(&c.demo, "demo", false, "Enable synthetic persona sign-in; local evaluation only")
+	at := set.String("clock", "", "Start the server clock at this RFC 3339 instant (needs --demo)")
+	if e := set.Parse(args); e != nil {
+		return c, e
 	}
-	host, _, e := net.SplitHostPort(*address)
-	if e != nil {
-		log.Fatal(e)
+	if !c.demo {
+		return c, errors.New("this build requires --demo and synthetic data: production authentication is not configured")
 	}
-	ip := net.ParseIP(host)
+	if c.port < 0 || c.port > 65535 {
+		return c, errors.New("--port must be between 0 and 65535")
+	}
+	ip := net.ParseIP(c.host)
 	if ip == nil || !ip.IsLoopback() {
-		log.Fatal("Demo mode must bind to a loopback address.")
+		return c, errors.New("demo mode must bind to a loopback address")
 	}
-	store, e := openStore(*database)
+	if *at != "" {
+		start, e := time.Parse(time.RFC3339, *at)
+		if e != nil {
+			return c, fmt.Errorf("--clock %q is not an RFC 3339 instant", *at)
+		}
+		c.start = start
+	}
+	return c, nil
+}
+
+// applyClock makes clock() answer the configured instant plus the time since the process started.
+func (c config) applyClock() {
+	if c.start.IsZero() {
+		return
+	}
+	began := time.Now()
+	clock = func() time.Time { return c.start.Add(time.Since(began)) }
+}
+
+func main() {
+	c, e := parseConfig(os.Args[1:], os.Stderr)
+	if e != nil {
+		if !errors.Is(e, flag.ErrHelp) {
+			log.Print(e)
+		}
+		os.Exit(2)
+	}
+	c.applyClock()
+	store, e := openStore(c.database)
 	if e != nil {
 		log.Fatal(e)
 	}
@@ -38,11 +88,11 @@ func main() {
 	if e = store.seed(); e != nil {
 		log.Fatal(e)
 	}
-	listener, e := net.Listen("tcp", *address)
+	listener, e := net.Listen("tcp", net.JoinHostPort(c.host, strconv.Itoa(c.port)))
 	if e != nil {
 		log.Fatal(e)
 	}
-	server := &http.Server{Handler: newServer(store, *public, *demo), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}
+	server := &http.Server{Handler: newServer(store, c.public, c.demo), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}
 	fmt.Printf("Harbor ready at http://%s\n", listener.Addr())
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

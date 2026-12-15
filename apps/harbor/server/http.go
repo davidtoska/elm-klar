@@ -1,26 +1,33 @@
 package main
 
 import (
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"log"
 	"net/http"
 	"net/url"
-	"path/filepath"
+	"os"
 	"strconv"
 	"strings"
+
+	"klar-harbor/public"
 )
 
 type Server struct {
 	store  *Store
-	public string
+	files  fs.FS // the compiled client: a directory with --public, else the embedded files
 	demo   bool
+	routes []route
 }
 
-func newServer(store *Store, public string, demo bool) http.Handler {
-	return &Server{store, public, demo}
+func newServer(store *Store, publicDir string, demo bool) http.Handler {
+	var files fs.FS = public.Files
+	if publicDir != "" {
+		files = os.DirFS(publicDir)
+	}
+	return &Server{store: store, files: files, demo: demo, routes: routeTable()}
 }
 
 func respond(w http.ResponseWriter, status int, v any) {
@@ -36,7 +43,7 @@ func respondError(w http.ResponseWriter, e error) {
 		return
 	}
 	log.Printf("Harbor request: %v", e)
-	respond(w, 500, &Problem{Code: "storage", Message: "The operation could not be committed. Your input is unchanged. Retry using the same command identity.", Fields: map[string]string{}})
+	respond(w, 500, &Problem{Code: "internal", Message: "The operation could not be committed. Your input is unchanged. Retry using the same command identity.", Fields: map[string]string{}})
 }
 
 func readJSON(w http.ResponseWriter, r *http.Request, v any) error {
@@ -54,152 +61,41 @@ func readJSON(w http.ResponseWriter, r *http.Request, v any) error {
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Referrer-Policy", "same-origin")
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'")
-	if r.Method != "GET" && r.Method != "HEAD" {
-		// Custom header plus same-origin validation, with no CORS opt-in, prevents cross-site cookie writes.
-		if r.Header.Get("X-Harbor-Request") != "1" {
-			respondError(w, fail(403, "csrf", "A same-origin application request is required."))
-			return
-		}
-		if origin := r.Header.Get("Origin"); origin != "" {
-			u, e := url.Parse(origin)
-			if e != nil || u.Host != r.Host || u.Scheme != "http" {
-				respondError(w, fail(403, "csrf", "The request origin does not match this local application."))
+	h := w.Header()
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Referrer-Policy", "same-origin")
+	h.Set("X-Frame-Options", "DENY")
+	h.Set("Cross-Origin-Opener-Policy", "same-origin")
+	h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+	h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+	if strings.HasPrefix(r.URL.Path, "/api/") {
+		h.Set("Cache-Control", "no-store")
+		if r.Method != "GET" && r.Method != "HEAD" {
+			// Custom header plus same-origin validation, with no CORS opt-in, prevents cross-site cookie writes.
+			if r.Header.Get("X-Harbor-Request") != "1" {
+				respondError(w, fail(403, "forbidden", "A same-origin application request is required."))
 				return
 			}
-		}
-	}
-	if r.URL.Path == "/api/v1/session" {
-		s.session(w, r)
-		return
-	}
-	if r.URL.Path == "/api/v1/contract" && r.Method == "GET" {
-		respond(w, 200, contract())
-		return
-	}
-	if r.URL.Path == "/api/v1/demo-personas" && r.Method == "GET" && s.demo {
-		respond(w, 200, Object{"personas": personas, "organizations": []Option{{"harbor", "Harbor Supply"}, {"cove", "Cove Equipment"}}, "demo": true})
-		return
-	}
-	if !strings.HasPrefix(r.URL.Path, "/api/") {
-		switch r.URL.Path {
-		case "/main.js", "/boot.js":
-			http.ServeFile(w, r, filepath.Join(s.public, strings.TrimPrefix(r.URL.Path, "/")))
-		case "/favicon.ico":
-			w.WriteHeader(204)
-		default:
-			http.ServeFile(w, r, filepath.Join(s.public, "index.html"))
-		}
-		return
-	}
-	a, e := s.authenticate(r)
-	if e != nil {
-		respondError(w, e)
-		return
-	}
-	parts := strings.Split(strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/v1/"), "/"), "/")
-	if len(parts) >= 4 && parts[0] == "scope" {
-		if parts[1] != a.Org || parts[2] != a.ID {
-			respondError(w, fail(401, "session_changed", "The signed-in workspace changed in another tab. Sign in again before continuing; the previous workspace has been cleared."))
-			return
-		}
-		parts = parts[3:]
-	}
-	kind := parts[0]
-	if kind == "preferences" {
-		s.preferences(w, r, a)
-		return
-	}
-	if kind == "commands" && len(parts) == 2 && r.Method == "GET" {
-		var result string
-		e = s.store.db.QueryRow(`SELECT outcome FROM commands WHERE org=? AND actor=? AND id=?`, a.Org, a.ID, parts[1]).Scan(&result)
-		if errors.Is(e, sql.ErrNoRows) {
-			respondError(w, fail(404, "not_committed", "No committed outcome exists for this command. Retry the exact same command to reconcile an in-flight request safely."))
-			return
-		}
-		if e != nil {
-			respondError(w, e)
-			return
-		}
-		var outcome Outcome
-		if e = json.Unmarshal([]byte(result), &outcome); e != nil {
-			respondError(w, e)
-			return
-		}
-		if _, e = authorized(s.store.db, a, outcome.Record); e != nil {
-			respondError(w, e)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, result)
-		return
-	}
-	if kind == "workspace" && r.Method == "GET" {
-		s.workspace(w, r, a)
-		return
-	}
-	if kind == "drafts" {
-		s.draft(w, r, a)
-		return
-	}
-	if kind == "audit-events" && r.Method == "GET" {
-		s.auditList(w, r, a)
-		return
-	}
-	if kind == "exports" && r.Method == "GET" {
-		s.export(w, r, a)
-		return
-	}
-	if kind == "files" {
-		s.file(w, r, a, parts)
-		return
-	}
-	if !contains(resourceKinds, kind) {
-		respondError(w, fail(404, "not_found", "Unknown resource family."))
-		return
-	}
-	if r.Method == "GET" && len(parts) == 1 {
-		s.list(w, r, a, kind)
-		return
-	}
-	if r.Method == "GET" && len(parts) == 2 {
-		s.detail(w, r, a, kind, parts[1])
-		return
-	}
-	if r.Method == "POST" && (len(parts) == 1 || (len(parts) == 3 && parts[2] == "commands")) {
-		var c Command
-		if e = readJSON(w, r, &c); e != nil {
-			respondError(w, e)
-			return
-		}
-		id := ""
-		if len(parts) == 3 {
-			id = parts[1]
-		} else if c.Action != "create" {
-			respondError(w, invalid("action", "A new record requires create."))
-			return
-		}
-		out, e := s.store.execute(a, kind, id, c)
-		if e != nil {
-			respondError(w, e)
-			return
-		}
-		if s.demo && r.Header.Get("X-Harbor-Fault") == "F03" {
-			if h, ok := w.(http.Hijacker); ok {
-				conn, _, e := h.Hijack()
-				if e == nil {
-					_ = conn.Close()
+			if origin := r.Header.Get("Origin"); origin != "" {
+				u, e := url.Parse(origin)
+				if e != nil || u.Host != r.Host || u.Scheme != "http" {
+					respondError(w, fail(403, "forbidden", "The request origin does not match this local application."))
 					return
 				}
 			}
 		}
-		respond(w, 200, out)
+		s.dispatch(w, r)
 		return
 	}
-	respondError(w, fail(405, "method", "This method is not supported."))
+	h.Set("Cache-Control", "no-cache")
+	switch r.URL.Path {
+	case "/main.js", "/boot.js":
+		http.ServeFileFS(w, r, s.files, strings.TrimPrefix(r.URL.Path, "/"))
+	case "/favicon.ico":
+		w.WriteHeader(204)
+	default:
+		http.ServeFileFS(w, r, s.files, "index.html")
+	}
 }
 
 var resourceKinds = []string{"attachments", "memberships", "bulk-jobs", "customers", "requests", "products", "suppliers", "quotations", "orders", "order-changes", "rfqs", "offers", "purchases", "receipts", "stock", "warehouses", "transfers", "projects", "work-items", "bookings", "shipments", "returns", "incidents", "invoices", "credits", "payments", "documents", "ai-runs", "proposals", "workflow-definitions", "workflow-runs", "imports", "notifications", "connectors", "outbox"}

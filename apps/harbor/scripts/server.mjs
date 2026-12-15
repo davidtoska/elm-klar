@@ -42,11 +42,11 @@ function removeTemporary(dir) {
 
 process.on('exit', () => { if (builtDir) removeTemporary(builtDir); });
 
-// Starts the server on port 0 (--addr until H2 adds --port) with a database in a temporary directory.
+// Starts the server on port 0 with a database in a temporary directory.
 export async function startHarbor({ db, args = [] } = {}) {
   const { binary } = await build();
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'klar-harbor-'));
-  const child = spawn(binary, ['--demo', '--addr', '127.0.0.1:0', '--db', db || path.join(work, 'harbor.sqlite'), '--public', path.join(appDir, 'public'), ...args], { cwd: appDir, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+  const child = spawn(binary, ['--demo', '--host', '127.0.0.1', '--port', '0', '--db', db || path.join(work, 'harbor.sqlite'), '--public', path.join(appDir, 'public'), ...args], { cwd: appDir, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   let output = '';
   child.stderr.on('data', chunk => { output += chunk; });
   const url = await new Promise((resolve, reject) => {

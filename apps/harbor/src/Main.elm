@@ -480,7 +480,7 @@ update msg model =
                                     model
 
                                 else
-                                    authenticationFailure { status = 403, code = "scope_changed", message = "Your workspace permissions changed. Sign in again to use your current access.", fields = Dict.empty } model
+                                    authenticationFailure { status = 403, code = "sessionChanged", message = "Your workspace permissions changed. Sign in again to use your current access.", fields = Dict.empty } model
                 in
                 ( { next
                     | workspace =

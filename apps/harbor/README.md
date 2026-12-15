@@ -29,7 +29,7 @@ Open **http://127.0.0.1:8084**. To use another port:
 
 ```sh
 npm run build
-node scripts/run.mjs --addr 127.0.0.1:8085
+node scripts/run.mjs --port 8085
 ```
 
 Root `npm start` also starts Harbor and prints its link at `/harbor-app/` on the
@@ -155,6 +155,17 @@ The machine-readable implemented service contract is at `/api/v1/contract`.
 Business commands use `{ id, action, revision, fields }`. `id` identifies the
 logical operation; identical retries replay its stored outcome, and changed content
 under the same key is rejected. `/api/v1/commands/{id}` resolves a missing reply.
+
+Server shell (H2). Flags: `--host` (loopback only, default 127.0.0.1), `--port` (default 8084,
+`0` picks a free port), `--db`, `--public` (a directory; empty serves the files embedded from
+`public/embed.go`, so run `npm run build` before `go build`), `--demo` (required), `--clock
+<RFC 3339>` (with `--demo`; the clock starts there and runs on; use a fresh `--db`). `--addr` is
+gone. `GET /api/health` answers `{"status":"ok","app":"harbor","schema":n}` without a session.
+Every route is in the table in `server/routes.go` with a permission; commands need
+`<kind>.<action>` from the catalogue (`server/permissions.go`) and a role without it gets 403
+before anything is written. An unknown `/api/` path is a JSON 404. Error codes are lowerCamelCase
+(`unauthenticated`, `forbidden`, `conflict` with `current`, `idempotencyKeyReused` as 422,
+`sessionChanged`, `internal`). The store opens with `_txlock=immediate` and four connections.
 Record details expose the permitted current action schemas; clients never choose
 authority by sending a role flag.
 

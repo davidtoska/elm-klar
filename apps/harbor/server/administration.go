@@ -14,7 +14,7 @@ func (s *Server) preferences(w http.ResponseWriter, r *http.Request, a Actor) {
 		return
 	}
 	if r.Method != "POST" {
-		respondError(w, fail(405, "method", "Unsupported preference method."))
+		respondError(w, fail(405, "methodNotAllowed", "Unsupported preference method."))
 		return
 	}
 	var input struct {
@@ -97,7 +97,7 @@ func (o Operation) prepareBulk() (Record, error) {
 	for _, r := range targets {
 		items = append(items, Object{"target": r.ID, "title": r.Title, "revision": r.Revision, "before": str(r.Data, "owner"), "after": f["owner"], "status": "pending", "reason": ""})
 	}
-	return o.add("bulk-jobs", fmt.Sprintf("Reassign %d tasks to %s", len(items), f["owner"]), "prepared", "", "", "", Object{"query": f["search"], "owner": f["owner"], "rows": items, "count": len(items), "expires": time.Now().Add(30 * time.Minute).UTC().Format(time.RFC3339), "succeeded": 0, "failed": 0})
+	return o.add("bulk-jobs", fmt.Sprintf("Reassign %d tasks to %s", len(items), f["owner"]), "prepared", "", "", "", Object{"query": f["search"], "owner": f["owner"], "rows": items, "count": len(items), "expires": clock().Add(30 * time.Minute).UTC().Format(time.RFC3339), "succeeded": 0, "failed": 0})
 }
 func (o Operation) bulk(r Record) (Record, error) {
 	if o.command.Action == "cancel" {
@@ -105,8 +105,8 @@ func (o Operation) bulk(r Record) (Record, error) {
 		return r, o.save(&r)
 	}
 	expires, e := time.Parse(time.RFC3339, str(r.Data, "expires"))
-	if e != nil || time.Now().After(expires) {
-		return r, fail(409, "plan_expired", "This captured plan expired. Prepare a new plan for remaining tasks.")
+	if e != nil || clock().After(expires) {
+		return r, fail(409, "planExpired", "This captured plan expired. Prepare a new plan for remaining tasks.")
 	}
 	if e = o.owner(str(r.Data, "owner")); e != nil {
 		return r, e

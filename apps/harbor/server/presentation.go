@@ -26,7 +26,7 @@ func (s *Server) detail(w http.ResponseWriter, r *http.Request, a Actor, kind, i
 		return
 	}
 	if record.Kind != kind {
-		respondError(w, fail(404, "not_found", "Record unavailable."))
+		respondError(w, fail(404, "notFound", "Record unavailable."))
 		return
 	}
 	actions := []Action{}

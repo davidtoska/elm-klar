@@ -99,17 +99,17 @@ func (o Operation) proposal(r Record) (Record, error) {
 		return r, e
 	}
 	if int64(target.Revision) != num(r.Data, "targetRevision") {
-		return r, fail(409, "outdated", "The target changed. Prepare a new proposal and review it again.")
+		return r, conflictWith(o.actor, target, "The target changed. Prepare a new proposal and review it again.")
 	}
 	source, e := o.get(str(r.Data, "evidence"))
 	if e != nil {
 		return r, invalid("evidence", "No accessible evidence supports this proposal.")
 	}
 	if int64(source.Revision) != num(r.Data, "evidenceRevision") {
-		return r, fail(409, "outdated_evidence", "The cited policy revision changed or is unavailable. Review a new proposal.")
+		return r, fail(409, "outdatedEvidence", "The cited policy revision changed or is unavailable. Review a new proposal.")
 	}
 	if str(r.Data, "field") != "internalNotes" {
-		return r, fail(422, "unsafe_proposal", "This suggestion is not a permitted validated change. Product eligibility and monetary totals cannot be overridden by provider text.")
+		return r, fail(422, "unsafeProposal", "This suggestion is not a permitted validated change. Product eligibility and monetary totals cannot be overridden by provider text.")
 	}
 	if contains([]string{"accepted", "sent", "closed", "cancelled"}, target.Status) {
 		return r, fail(409, "immutable", "This record is immutable. Record a separate follow-up instead.")
@@ -195,7 +195,7 @@ func (o Operation) importChange(r Record) (Record, error) {
 			return r, e
 		}
 		if int64(p.Revision) != num(row, "revision") {
-			return r, fail(409, "outdated_plan", "A product changed after import review. Prepare a new plan; no rows were committed.")
+			return r, fail(409, "outdatedPlan", "A product changed after import review. Prepare a new plan; no rows were committed.")
 		}
 		p.Data["price"] = num(row, "after")
 		if e = o.save(&p); e != nil {

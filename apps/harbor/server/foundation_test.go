@@ -85,7 +85,7 @@ func TestValidationConflictAndExactReview(t *testing.T) {
 		t.Fatal(e)
 	}
 	_, e = s.execute(actor("morgan"), q.Kind, q.ID, Command{ID: newID("test"), Action: "approve", Revision: q.Revision, Fields: fields("reason", "Self review")})
-	mustError(t, e, "independent_review")
+	mustError(t, e, "independentReview")
 }
 
 func TestIdempotencyRestartAndKeyReuse(t *testing.T) {
@@ -116,7 +116,7 @@ func TestIdempotencyRestartAndKeyReuse(t *testing.T) {
 	}
 	c.Fields = fields("reason", "different")
 	_, e = s.execute(actor("lin"), p.Kind, p.ID, c)
-	mustError(t, e, "key_reused")
+	mustError(t, e, "idempotencyKeyReused")
 }
 
 func TestHTTPScopesCSRFExpiryAndRevocation(t *testing.T) {

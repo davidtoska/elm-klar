@@ -68,11 +68,11 @@ func openStore(path string) (*Store, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return nil, err
 	}
-	db, err := sql.Open("sqlite", path+"?_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)")
+	db, err := sql.Open("sqlite", path+"?_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_txlock=immediate")
 	if err != nil {
 		return nil, err
 	}
-	db.SetMaxOpenConns(1)
+	db.SetMaxOpenConns(4)
 	_, err = db.Exec(`PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;
 CREATE TABLE IF NOT EXISTS migrations(version INTEGER PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS organizations(id TEXT PRIMARY KEY, name TEXT NOT NULL);
@@ -107,7 +107,7 @@ func newID(prefix string) string {
 	}
 	return prefix + "_" + hex.EncodeToString(b[:])
 }
-func now() string { return time.Now().UTC().Format(time.RFC3339Nano) }
+func now() string { return clock().UTC().Format(time.RFC3339Nano) }
 func encoded(v any) string {
 	b, err := json.Marshal(v)
 	if err != nil {
@@ -182,7 +182,7 @@ func scanRecord(row interface{ Scan(...any) error }) (Record, error) {
 func getRecord(db DB, org, id string) (Record, error) {
 	r, err := scanRecord(db.QueryRow(`SELECT `+recordColumns+` FROM records WHERE org=? AND id=?`, org, id))
 	if errors.Is(err, sql.ErrNoRows) {
-		return r, fail(404, "not_found", "This record is unavailable in your workspace.")
+		return r, fail(404, "notFound", "This record is unavailable in your workspace.")
 	}
 	return r, err
 }
@@ -283,7 +283,7 @@ func projected(a Actor, r Record) Record {
 func authorized(db DB, a Actor, id string) (Record, error) {
 	r, e := getRecord(db, a.Org, id)
 	if e == nil && !canRead(a, r) {
-		e = fail(404, "not_found", "This record is unavailable in your workspace.")
+		e = fail(404, "notFound", "This record is unavailable in your workspace.")
 	}
 	return r, e
 }
@@ -323,4 +323,10 @@ func dateValue(fields map[string]string, k string) (string, error) {
 		return "", invalid(k, "Use a date in YYYY-MM-DD format.")
 	}
 	return v, nil
+}
+
+// conflictWith answers 409 `conflict` with the target as the actor may see it now.
+func conflictWith(a Actor, current Record, message string) error {
+	p := projected(a, current)
+	return &Problem{Status: 409, Code: "conflict", Message: message, Fields: map[string]string{}, Current: &p}
 }

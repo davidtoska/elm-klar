@@ -110,7 +110,7 @@ func (o Operation) quotation(r Record) (Record, error) {
 		r.Data["submittedBy"] = o.actor.ID
 	case "approve":
 		if r.CreatedBy == o.actor.ID || str(r.Data, "submittedBy") == o.actor.ID {
-			return r, fail(403, "independent_review", "The preparer cannot approve their own offer.")
+			return r, fail(403, "independentReview", "The preparer cannot approve their own offer.")
 		}
 		if e := o.validateQuote(r); e != nil {
 			return r, e
@@ -124,7 +124,7 @@ func (o Operation) quotation(r Record) (Record, error) {
 		r.Data["reviewReason"] = f["reason"]
 	case "send":
 		if str(r.Data, "approvedBy") == "" || num(r.Data, "approvedTotal") != num(r.Data, "total") {
-			return r, fail(409, "review_required", "The exact quotation needs independent approval.")
+			return r, fail(409, "reviewRequired", "The exact quotation needs independent approval.")
 		}
 		r.Status = "sent"
 		r.Data["sentAt"] = now()
@@ -288,7 +288,7 @@ func (o Operation) order(r Record) (Record, error) {
 			return r, e
 		}
 		if active > 0 {
-			return r, fail(409, "shipments_active", "Resolve active shipments before cancelling the remainder.")
+			return r, fail(409, "shipmentsActive", "Resolve active shipments before cancelling the remainder.")
 		}
 		if _, e := o.db.Exec(`UPDATE reservations SET quantity=0 WHERE org=? AND order_id=?`, r.Org, r.ID); e != nil {
 			return r, e
