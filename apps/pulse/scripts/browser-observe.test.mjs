@@ -51,9 +51,9 @@ test('J1 range: 7 d is in the address and survives reload, compare adds a series
   await see('Requests per minute');
   await choose('7 d');
   await page.wait('location.search.includes("range=7d")', 'range=7d in the address');
-  await page.wait('Array.from(document.querySelectorAll("table")).some(t => t.querySelectorAll("tbody tr").length >= 120)', 'the hidden data table of 7 days (the library lists 120 rows at most)');
+  await page.wait('Array.from(document.querySelectorAll("table")).some(t => t.querySelectorAll("tbody tr").length >= 168)', 'the hidden data table of 7 days (168 hourly rows)');
   await open('/services/payments?tab=overview&range=7d');
-  await page.wait('Array.from(document.querySelectorAll("table")).some(t => t.querySelectorAll("tbody tr").length >= 120)', 'the hidden data table again after reload');
+  await page.wait('Array.from(document.querySelectorAll("table")).some(t => t.querySelectorAll("tbody tr").length >= 168)', 'the hidden data table again after reload');
   assert.ok((await where()).includes('range=7d'));
   const now = (await page.evaluate('fetch("/api/simulator").then(r => r.json())')).now;
   const week = await page.evaluate(`fetch("/api/metrics/query?metric=requests&services=payments&since=${now - 7 * 86400000}&until=${now}").then(r => r.json())`);

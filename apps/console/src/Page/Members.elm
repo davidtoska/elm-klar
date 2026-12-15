@@ -436,6 +436,14 @@ view context model =
                     , Button.settings context.settings
                     ]
                     (Copy.invitations locale)
+                    :: Button.view
+                        [ Button.secondary
+                        , Button.id "members-roles"
+                        , Button.icon Icon.shield
+                        , Button.href (Link.internal (Route.href (Route.TenantRoles model.tenantId)))
+                        , Button.settings context.settings
+                        ]
+                        (Copy.roles locale)
                     :: (if Context.canInTenant context "member.invite" then
                             [ Button.view
                                 [ Button.primary

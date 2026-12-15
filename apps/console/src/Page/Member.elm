@@ -12,14 +12,17 @@ import Context exposing (Context, Out(..), RoleUndo)
 import Copy
 import Copy.Members as Texts
 import Copy.Overview as Overview
+import Copy.Roles as RoleTexts
 import Html exposing (Html)
 import Json.Decode as Decode
 import Json.Encode as Encode
+import Klar.Accordion as Accordion
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.DescriptionList as DescriptionList
+import Klar.Ids as Ids exposing (Ids)
 import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.Overlay exposing (Overlay)
@@ -43,12 +46,14 @@ type alias Model =
     , dialog : ConfirmDialog.State
     , action : Maybe String
     , keys : Api.Keys
+    , sections : Accordion.State String
     }
 
 
 type Msg
     = Got Int Int (Result Api.Failure Detail)
     | Retry
+    | SectionsMsg (Accordion.Msg String)
     | RoleMsg (Select.Msg Int)
     | RoleSaved Int (Result Api.Failure Detail)
     | UndoRole RoleUndo
@@ -71,6 +76,7 @@ init =
     , dialog = ConfirmDialog.init "member-action-dialog"
     , action = Nothing
     , keys = Api.initKeys "member"
+    , sections = Accordion.init "member-sections"
     }
 
 
@@ -179,6 +185,13 @@ update context msg model =
 
         Retry ->
             ( { model | detail = Remote.refresh model.detail }, fetch context model.tenantId model.id (Got model.tenantId model.id), [] )
+
+        SectionsMsg inner ->
+            let
+                ( sections, cmd ) =
+                    Accordion.update inner model.sections
+            in
+            ( { model | sections = sections }, Cmd.map SectionsMsg cmd, [] )
 
         RoleMsg inner ->
             let
@@ -493,6 +506,14 @@ body context model detail =
             , DescriptionList.text (Overview.colJoined locale) (Settings.dateTime context.settings member.createdAt)
             ]
         ]
+    , Card.view [ Card.title (RoleTexts.effectiveTitle locale) ]
+        [ Accordion.view SectionsMsg
+            [ Accordion.settings context.settings ]
+            model.sections
+            [ Accordion.section sectionIds "effective" (RoleTexts.effectiveTitle locale) (effectiveRows context detail)
+                |> Accordion.withCount (List.length detail.effective)
+            ]
+        ]
     , Card.view [ Card.title (Texts.sessions locale) ]
         [ if List.isEmpty detail.sessions then
             Text.paragraph (Texts.noSessions locale)
@@ -523,6 +544,36 @@ body context model detail =
                     detail.trail
                 )
         ]
+    ]
+
+
+sectionIds : Ids String
+sectionIds =
+    Ids.list identity [ "effective" ]
+
+
+effectiveRows : Context -> Detail -> List (Html Msg)
+effectiveRows context detail =
+    let
+        locale =
+            Settings.locale context.settings
+    in
+    [ Layout.stack [ Layout.gap 1 ]
+        (List.map
+            (\e ->
+                Text.paragraph
+                    (RoleTexts.permissionLabel locale e.permission
+                        ++ " - "
+                        ++ (if e.own then
+                                RoleTexts.fromOwn locale
+
+                            else
+                                RoleTexts.fromRole locale e.from
+                           )
+                    )
+            )
+            detail.effective
+        )
     ]
 
 

@@ -11,6 +11,8 @@ var baseRoutes = []route{
 	{kindRead, "GET", "/api/health", permNone, healthRoute},
 	{kindRead, "GET", "/api/zones", permNone, zonesRoute},
 	{kindRead, "GET", "/api/zones/{name...}", permNone, zoneRoute},
+	{kindRead, "GET", "/api/occurrences", "calendar.read", occurrencesRoute},
+	{kindRead, "GET", "/api/occurrences/days", "calendar.read", occurrenceDaysRoute},
 }
 
 func init() {

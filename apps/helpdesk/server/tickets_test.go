@@ -11,7 +11,7 @@ func TestTicketListPagingSortingFiltering(t *testing.T) {
 	e := newEnv(t)
 	c := e.agent()
 	var all Page[Ticket]
-	if c.get("/api/tickets?pageSize=25", &all) != 200 || all.Total != smallSeed.Tickets || len(all.Items) != 25 || all.Page != 1 {
+	if c.get("/api/tickets?pageSize=25", &all) != 200 || all.Total != e.visibleTickets() || len(all.Items) != 25 || all.Page != 1 {
 		t.Fatalf("first page: total %d items %d", all.Total, len(all.Items))
 	}
 	var p2 Page[Ticket]

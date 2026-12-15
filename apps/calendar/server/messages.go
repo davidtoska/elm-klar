@@ -32,6 +32,11 @@ var catalog = map[string][2]string{
 	"listDir":             {"Use asc or desc.", "Bruk asc eller desc."},
 	"listDate":            {"Use a date as YYYY-MM-DD.", "Bruk en dato som ÅÅÅÅ-MM-DD."},
 	"listFilter":          {"Unknown value for this filter.", "Ukjent verdi for dette filteret."},
+	"private":             {"Private", "Privat"},
+	"busy":                {"Busy", "Opptatt"},
+	"rangeTooLarge":       {"Ask for at most %d days at a time.", "Be om høyst %d dager om gangen."},
+	"dateRequired":        {"Use a date as YYYY-MM-DD.", "Bruk en dato som ÅÅÅÅ-MM-DD."},
+	"rangeOrder":          {"The end date is before the start date.", "Sluttdatoen er før startdatoen."},
 }
 
 // langOf reads the first language of Accept-Language: nb, no and nn give Norwegian.

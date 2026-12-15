@@ -456,6 +456,7 @@ form settings state draft =
                 ]
             , SegmentedControl.view
                 [ SegmentedControl.id "macro-status"
+                , SegmentedControl.settings settings
                 , SegmentedControl.label (Copy.p l "Sett status" "Set status")
                 , SegmentedControl.options (anyOption :: List.map (\s -> SegmentedControl.option s (Copy.statusName l s)) [ "open", "pending", "solved" ])
                 , SegmentedControl.selected draft.setStatus
@@ -464,6 +465,7 @@ form settings state draft =
             , fieldError settings (Dict.get "setStatus" state.errors)
             , SegmentedControl.view
                 [ SegmentedControl.id "macro-priority"
+                , SegmentedControl.settings settings
                 , SegmentedControl.label (Copy.p l "Sett prioritet" "Set priority")
                 , SegmentedControl.options (anyOption :: List.map (\s -> SegmentedControl.option s (Copy.priorityName l s)) [ "low", "normal", "high", "urgent" ])
                 , SegmentedControl.selected draft.setPriority

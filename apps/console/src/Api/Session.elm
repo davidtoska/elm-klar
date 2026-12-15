@@ -14,6 +14,7 @@ type alias User =
     , kind : String
     , staffRole : Maybe String
     , roleName : String
+    , roleId : Maybe Int
     }
 
 
@@ -50,13 +51,14 @@ sessionDecoder =
 
 userDecoder : Decoder User
 userDecoder =
-    Decode.map6 User
+    Decode.map7 User
         (Decode.field "id" Decode.int)
         (Decode.field "name" Decode.string)
         (Decode.field "email" Decode.string)
         (Decode.field "kind" Decode.string)
         (Decode.field "staffRole" (Decode.nullable Decode.string))
         (Decode.field "roleName" Decode.string)
+        (Decode.field "roleId" (Decode.nullable Decode.int))
 
 
 demoUsersDecoder : Decoder (List DemoUser)

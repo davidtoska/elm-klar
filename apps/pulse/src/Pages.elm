@@ -9,6 +9,7 @@ import Context exposing (Context, Out)
 import Html exposing (Html)
 import Klar.Form as Form
 import Klar.Overlay as Overlay exposing (Overlay)
+import Page.Logs as Logs
 import Page.Overview as Overview
 import Page.Service as Service
 import Page.ServiceForm as ServiceForm
@@ -24,6 +25,7 @@ type Page
     | ServicePage Service.Model
     | FormPage ServiceForm.Model
     | SimulatorPage Simulator.Model
+    | LogsPage Logs.Model
 
 
 type Msg
@@ -32,6 +34,7 @@ type Msg
     | ServiceMsg Service.Msg
     | FormMsg ServiceForm.Msg
     | SimulatorMsg Simulator.Msg
+    | LogsMsg Logs.Msg
 
 
 type alias Step =
@@ -59,6 +62,9 @@ open ctx route query =
         Route.Simulator ->
             Simulator.init ctx |> step SimulatorPage SimulatorMsg
 
+        Route.Logs ->
+            Logs.init ctx query |> step LogsPage LogsMsg
+
         Route.Services ->
             Services.init ctx query |> step ServicesPage ServicesMsg
 
@@ -83,6 +89,9 @@ urlChanged ctx route query page =
         ( OverviewPage model, Route.Home ) ->
             Just (Overview.urlChanged ctx query model |> step OverviewPage OverviewMsg)
 
+        ( LogsPage model, Route.Logs ) ->
+            Just (Logs.urlChanged ctx query model |> step LogsPage LogsMsg)
+
         ( ServicesPage model, Route.Services ) ->
             Just (Services.urlChanged ctx query model |> step ServicesPage ServicesMsg)
 
@@ -105,6 +114,9 @@ update ctx msg page =
 
         ( SimulatorMsg inner, SimulatorPage model ) ->
             Simulator.update ctx inner model |> step SimulatorPage SimulatorMsg
+
+        ( LogsMsg inner, LogsPage model ) ->
+            Logs.update ctx inner model |> step LogsPage LogsMsg
 
         ( ServicesMsg inner, ServicesPage model ) ->
             Services.update ctx inner model |> step ServicesPage ServicesMsg
@@ -150,6 +162,9 @@ subscriptions page =
         SimulatorPage _ ->
             Sub.map SimulatorMsg Simulator.subscriptions
 
+        LogsPage model ->
+            Sub.map LogsMsg (Logs.subscriptions model)
+
         _ ->
             Sub.none
 
@@ -162,6 +177,9 @@ view ctx page =
 
         SimulatorPage model ->
             Just (mapParts SimulatorMsg (Simulator.view ctx model))
+
+        LogsPage model ->
+            Just (mapParts LogsMsg (Logs.view ctx model))
 
         ServicesPage model ->
             Just (mapParts ServicesMsg (Services.view ctx model))

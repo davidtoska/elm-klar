@@ -431,7 +431,7 @@ toGridEvent zone occ =
                     TimeGrid.color c
 
                 Nothing ->
-                    TimeGrid.category 0
+                    TimeGrid.category 1
     in
     TimeGrid.event occ.key
         { title = title occ, when = whenOf zone occ }

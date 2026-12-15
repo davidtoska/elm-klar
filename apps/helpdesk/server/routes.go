@@ -33,6 +33,7 @@ func (s *Server) routes() {
 	s.write("POST", "/api/users", "user.manage", createUser)
 	s.write("PUT", "/api/users/{id}", "user.manage", updateUser)
 	s.read("/api/queues", "ticket.read", listQueues)
+	s.read("/api/topics", "ticket.read", listTopics)
 	s.read("/api/tags", "ticket.read", listTags)
 	s.write("POST", "/api/tags", "tag.manage", createTag)
 

@@ -189,6 +189,20 @@ var migrations = []migration{
 	  actor_name TEXT NOT NULL, kind TEXT NOT NULL, from_value TEXT NOT NULL DEFAULT '', to_value TEXT NOT NULL DEFAULT '', cause TEXT NOT NULL DEFAULT '');
 	CREATE INDEX ticket_events_ticket ON ticket_events(ticket_id, id);
 	CREATE INDEX ticket_events_kind ON ticket_events(kind, at);`},
+	{6, "contact reasons, account columns and seed areas", `
+	CREATE TABLE topics(id INTEGER PRIMARY KEY, parent_id INTEGER REFERENCES topics(id), name TEXT NOT NULL, name_nb TEXT NOT NULL,
+	  queue_id INTEGER REFERENCES queues(id), position INTEGER NOT NULL DEFAULT 0);
+	ALTER TABLE tickets ADD COLUMN topic_id INTEGER REFERENCES topics(id);
+	CREATE INDEX tickets_topic_day ON tickets(topic_id, created_day);
+	ALTER TABLE organisations ADD COLUMN mrr_minor INTEGER NOT NULL DEFAULT 0;
+	ALTER TABLE organisations ADD COLUMN currency TEXT NOT NULL DEFAULT 'NOK';
+	ALTER TABLE organisations ADD COLUMN notes TEXT NOT NULL DEFAULT '';
+	ALTER TABLE organisations ADD COLUMN account_manager_id INTEGER REFERENCES users(id);
+	ALTER TABLE organisations ADD COLUMN version INTEGER NOT NULL DEFAULT 1;
+	ALTER TABLE customers ADD COLUMN notes TEXT NOT NULL DEFAULT '';
+	ALTER TABLE customers ADD COLUMN blocked INTEGER NOT NULL DEFAULT 0;
+	ALTER TABLE customers ADD COLUMN version INTEGER NOT NULL DEFAULT 1;
+	CREATE TABLE seed_areas(name TEXT PRIMARY KEY, version INTEGER NOT NULL, at TEXT NOT NULL);`},
 }
 
 func (s *Store) migrate() error {

@@ -152,6 +152,7 @@ var routeTests = map[string]string{
 	"PUT /api/users/{id}":                   "TestUserVersionConflict",
 	"GET /api/queues":                       "TestTicketListPagingSortingFiltering",
 	"GET /api/tags":                         "TestTicketEditFormAndCsat",
+	"GET /api/topics":                       "TestTopicsEndpoint",
 	"POST /api/tags":                        "TestEveryWriteIsAudited",
 	"GET /api/macros":                       "TestMessagesMacrosAndSLA",
 	"POST /api/macros":                      "TestPermissionsByRole",

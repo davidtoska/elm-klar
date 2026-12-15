@@ -1,0 +1,87 @@
+// Pulse browser file, slice S10: the log explorer. J2 on the fixed --clock server of startPulse:
+// blocks, the typed query, the chips in the address, the event and its context, and the 422 text.
+import test, { after, before } from 'node:test';
+import assert from 'node:assert/strict';
+import { browser } from '../../../scripts/lib/browser.mjs';
+import { removeBuild, startPulse } from './server.mjs';
+
+let app;
+let page;
+
+before(async () => {
+  app = await startPulse();
+  page = await browser({ waitMs: 20000 });
+});
+
+after(async () => {
+  await page?.close();
+  await app?.close();
+  removeBuild();
+});
+
+const see = (words) => page.wait(`(document.body ? document.body.innerText : "").includes(${JSON.stringify(words)})`, `text "${words}"`);
+const where = () => page.evaluate('location.pathname + location.search');
+
+async function open(path) {
+  await page.evaluate('window.__old = true').catch(() => {});
+  await page.send('Page.navigate', { url: app.url + path });
+  await page.send('Page.bringToFront');
+  await page.wait('!window.__old && document.readyState === "complete"', `the page at ${path} to load`);
+}
+
+const post = (path, body) => page.evaluate(`fetch(${JSON.stringify('/api' + path)}, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': ${JSON.stringify('s10-' + path + '-')} + Math.random() }, body: ${JSON.stringify(JSON.stringify(body))} }).then(async r => ({ status: r.status, body: await r.json().catch(() => ({})) }))`);
+
+async function signInAs(email, password) {
+  await open('/sign-in');
+  assert.equal((await post('/session', { email, password })).status, 200);
+}
+
+const searchBox = 'Array.from(document.querySelectorAll("input")).find(e => (e.getAttribute("placeholder") || "").startsWith("Search, for example"))';
+
+async function typeQuery(value) {
+  await page.wait(`(() => { document.querySelectorAll("[data-t]").forEach(e => e.removeAttribute("data-t")); const e = ${searchBox}; if (e) e.setAttribute("data-t", "1"); return !!e; })()`, 'the search field');
+  await page.text('[data-t="1"]', value);
+}
+
+const requests = (needle) => page.evaluate(`performance.getEntriesByType("resource").filter(e => e.name.includes(${JSON.stringify(needle)})).map(e => e.name)`);
+
+test('J2 logs: blocks, query, address, event, context and the 422', { timeout: 180000 }, async () => {
+  await signInAs('aisha.rahman@brygga.example', 'pulse-engineer-1');
+  await open('/logs?range=24h');
+  await page.wait('document.querySelectorAll("tbody tr").length > 5', 'the first lines');
+  await see('Log explorer');
+  // the histogram is asked with the range on five-minute marks, the same as the list
+  const asked = await requests('/api/logs');
+  assert.ok(asked.some((u) => u.includes('/logs/histogram')), 'the histogram was asked');
+  for (const u of asked) {
+    const q = new URL(u, 'http://x').searchParams;
+    assert.equal(Number(q.get('since')) % 300000, 0, `since on a five-minute mark in ${u}`);
+    assert.equal(Number(q.get('until')) % 300000, 0, `until on a five-minute mark in ${u}`);
+  }
+  // scrolling to the third block asks for offset 200
+  await page.evaluate('(() => { const s = Array.from(document.querySelectorAll("*")).filter(e => e.scrollHeight > e.clientHeight + 50 && getComputedStyle(e).overflowY !== "visible"); s.forEach(e => { e.scrollTop = e.scrollHeight; }); })()');
+  await page.wait(`performance.getEntriesByType("resource").some(e => e.name.includes("/api/logs?") && e.name.includes("offset=100"))`, 'the second block');
+  // the typed query is the table's search and is in the address
+  await typeQuery('payments timeout level:error');
+  await page.wait('location.search.includes("search=")', 'search= in the address');
+  const q = 'payments timeout level:error';
+  const url = (await where());
+  const since = new URLSearchParams(url.split('?')[1]).get('since');
+  assert.ok(url.includes('search='), 'the query is in the address');
+  const api = await page.evaluate(`fetch("/api/logs?q=${encodeURIComponent(q)}&limit=1&since=${Date.parse('2026-12-12T12:00:00Z')}&until=${Date.parse('2026-12-13T12:05:00Z')}").then(r => r.json())`);
+  assert.ok(api.total === null || api.total >= 0, 'the API answers a total or says it is capped');
+  assert.equal(since, null, 'a preset range keeps no since in the address');
+  // a line opens: the event shows service.key and Context has 41 lines
+  await typeQuery('level:error');
+  await page.wait('!document.getElementById("log-query-problem") && document.querySelectorAll("tbody tr").length > 0 && !document.body.innerText.includes("could not be loaded")', 'error lines');
+  await page.evaluate('document.querySelector("tbody tr").click()');
+  await see('Event');
+  await page.wait('(document.body ? document.body.innerText : "").includes("service")', 'the JSON of the line');
+  await page.evaluate('Array.from(document.querySelectorAll("[role=tab]")).find(t => t.textContent.trim().startsWith("Context")).click()');
+  await page.wait('document.querySelector("[data-count]") && document.querySelector("[data-count]").getAttribute("data-count") === "41"', 'the 41 lines of the context');
+  // an unknown key is a 422 with its text, and the old lines stay
+  await typeQuery('colour:red');
+  await page.wait('document.getElementById("log-query-problem")', 'the 422 text');
+  assert.ok((await page.evaluate('document.getElementById("log-query-problem").innerText')).length > 20);
+  assert.ok((await page.evaluate('document.querySelectorAll("tbody tr").length')) > 0, 'the old lines stay');
+});

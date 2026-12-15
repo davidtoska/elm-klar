@@ -63,6 +63,7 @@ type alias Model =
     { key : Nav.Key
     , seed : String
     , route : Route
+    , query : String
     , shell : AppShell.State Entry
     , settings : Settings
     , session : SessionState
@@ -121,6 +122,7 @@ init flags url key =
     ( { key = key
       , seed = D.decodeValue (D.field "seed" D.string) flags |> Result.withDefault "page"
       , route = Route.parse url
+      , query = Maybe.withDefault "" url.query
       , shell = AppShell.init { id = "tracker-shell", key = key, url = url }
       , settings = settings
       , session = Checking
@@ -158,7 +160,7 @@ sessionOf model =
 -}
 context : Model -> Context
 context model =
-    Context.make model.settings (sessionOf model) (model.seed ++ "-p" ++ String.fromInt model.sequence ++ "-")
+    Context.make model.settings (sessionOf model) (model.seed ++ "-p" ++ String.fromInt model.sequence ++ "-") model.query
 
 
 clearPages : Model -> Model
@@ -195,7 +197,14 @@ enterRoute model0 =
     in
     case model.route of
         BacklogRoute ->
-            into IssuesMsg (\p s -> { s | issues = Just p }) model (Issues.init ctx)
+            let
+                ( page, cmd, outs ) =
+                    Issues.init ctx
+
+                ( entered, outCmd ) =
+                    carryOut outs { model | pages = (\p -> { p | issues = Just page }) model.pages }
+            in
+            ( entered, Cmd.batch [ Cmd.map IssuesMsg cmd, outCmd ] )
 
         IssueRoute issueKey ->
             into IssueMsg (\p s -> { s | issue = Just p }) model (Issue.init ctx issueKey)
@@ -252,14 +261,20 @@ update msg model =
                 Just url ->
                     let
                         moved =
-                            withNav { model | route = Route.parse url, shell = shell }
+                            withNav { model | route = Route.parse url, query = Maybe.withDefault "" url.query, shell = shell }
 
                         ( entered, enterCmd ) =
                             if sessionOf model == Nothing then
                                 ( moved, Cmd.none )
 
                             else
-                                enterRoute (clearPages moved)
+                                case ( model.route, moved.route, model.pages.issues ) of
+                                    ( BacklogRoute, BacklogRoute, Just _ ) ->
+                                        -- Only the query of the list changed: the list reads it, the page stays.
+                                        step .issues (\p s -> { s | issues = Just p }) IssuesMsg Issues.update (Issues.addressChanged moved.query) moved
+
+                                    _ ->
+                                        enterRoute (clearPages moved)
                     in
                     ( entered, Cmd.batch [ Cmd.map ShellMsg cmd, enterCmd ] )
 
@@ -411,6 +426,20 @@ carryOut requests model =
 
                 SessionEnded ->
                     ( endSession m, cmd )
+
+                ReplaceQuery query ->
+                    ( m
+                    , Cmd.batch
+                        [ cmd
+                        , Nav.replaceUrl m.key
+                            (if query == "" then
+                                Route.href BacklogRoute
+
+                             else
+                                Route.href BacklogRoute ++ "?" ++ query
+                            )
+                        ]
+                    )
         )
         ( model, Cmd.none )
         requests

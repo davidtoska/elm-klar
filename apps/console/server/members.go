@@ -108,7 +108,11 @@ func getMember(c *Ctx) (any, error) {
 	if err := c.db.QueryRow(`SELECT version FROM users WHERE id=?`, id).Scan(&version); err != nil {
 		return nil, err
 	}
-	return map[string]any{"member": m, "version": version, "sessions": sessions, "trail": trail, "roles": c.tenantRoles()}, nil
+	effective, err := c.effectiveOf(m.RoleID)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"member": m, "version": version, "sessions": sessions, "trail": trail, "roles": c.tenantRoles(), "effective": effective}, nil
 }
 
 // trailOf is the audit trail of one record, newest first, at most 100 rows.

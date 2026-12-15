@@ -1,4 +1,4 @@
-module Api.Member exposing (Detail, Role, Session, TrailRow, bulkBody, bulkDecoder, decoder, encodeUpdate, rolesDecoder)
+module Api.Member exposing (Detail, Effective, Role, Session, TrailRow, bulkBody, bulkDecoder, decoder, encodeUpdate, rolesDecoder)
 
 {-| One member (`GET /api/tenants/{id}/members/{uid}`): the facts, the version a save sends back,
 the sessions, the trail and the roles the tenant offers. Records and decoders only.
@@ -34,6 +34,13 @@ type alias TrailRow =
     }
 
 
+type alias Effective =
+    { permission : String
+    , from : String
+    , own : Bool
+    }
+
+
 type alias Detail =
     { member : Member
     , roleId : Int
@@ -41,6 +48,7 @@ type alias Detail =
     , sessions : List Session
     , trail : List TrailRow
     , roles : List Role
+    , effective : List Effective
     }
 
 
@@ -56,7 +64,7 @@ rolesDecoder =
 
 decoder : Decoder Detail
 decoder =
-    Decode.map6 Detail
+    Decode.map7 Detail
         (Decode.field "member" memberDecoder)
         (Decode.at [ "member", "roleId" ] Decode.int)
         (Decode.field "version" Decode.int)
@@ -82,6 +90,15 @@ decoder =
             )
         )
         (Decode.field "roles" (Decode.list roleDecoder))
+        (Decode.field "effective"
+            (Decode.list
+                (Decode.map3 Effective
+                    (Decode.field "permission" Decode.string)
+                    (Decode.field "from" Decode.string)
+                    (Decode.field "own" Decode.bool)
+                )
+            )
+        )
 
 
 {-| The body of `PUT`: the version that was read, the name and the role.

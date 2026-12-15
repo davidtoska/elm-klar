@@ -1,182 +1,397 @@
 module Page.Issues exposing
     ( Model
     , Msg
+    , addressChanged
     , init
     , overlays
     , update
     , view
     )
 
-{-| The backlog: every issue the person may see, in a server-paged table with filters and
-the bulk edit of the ticked rows.
+{-| All issues: a `ServerList` with the filter bar, the totals line of the same filters and
+the bulk edit of the ticked rows. The list is in the address; the filters are the server's
+one-parameter-per-field filters (`Api.Issues.ruleParams`).
 -}
 
-import Api exposing (Failure, Issue, Page, Project)
-import Api.Issues
+import Api exposing (Failure, Issue, Page, Project, ProjectDetail, Sprint, User)
+import Api.Issues exposing (Summary)
 import Context exposing (Context, Out(..))
 import Copy
+import Copy.Issues as Text
+import Dict exposing (Dict)
 import Html exposing (Html)
+import Klar.Alert as Alert
 import Klar.Button as Button
+import Klar.Date as Date exposing (Date)
 import Klar.EmptyState as EmptyState
+import Klar.FilterBar as FilterBar
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
+import Klar.Menu as Menu
 import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
-import Klar.SegmentedControl as SegmentedControl
-import Klar.Select as Select
+import Klar.Rule as Rule exposing (Operator(..))
+import Klar.ServerList as ServerList
 import Klar.Settings as Settings
 import Klar.Table as Table
+import Klar.Tag as Tag
+import Klar.Text as KText
+import Klar.Theme as Theme
 import Page.BulkEdit as BulkEdit
+import Route exposing (Route(..))
 import Ui
-import Url.Builder
-
-
-type Scope
-    = ScopeAll
-    | ScopeOpen
-    | ScopeMine
 
 
 type alias Model =
-    { table : Table.State Int
-    , issues : Remote (Page Issue)
+    { list : ServerList.State Int Issue
     , projects : Remote (List Project)
-    , projectFilter : Select.State String
-    , typeFilter : Select.State String
-    , priorityFilter : Select.State String
-    , scope : Scope
-    , generation : Int
+    , users : List User
+    , details : Dict String ProjectDetail
+    , sprints : Dict String (List Sprint)
+    , asked : List String
+    , summary : Remote Summary
+    , summaryGeneration : Int
     , bulk : BulkEdit.Model
     }
 
 
 type Msg
-    = TableMsg Table.Msg
-    | IssuesReply Int (Result Failure (Page Issue))
+    = ListMsg (ServerList.Msg Issue)
+    | Got ServerList.Request (Result Failure (Page Issue))
+    | SummaryReply Int (Result Failure Summary)
     | ProjectsReply (Result Failure (List Project))
-    | ProjectMsg (Select.Msg String)
-    | TypeMsg (Select.Msg String)
-    | PriorityMsg (Select.Msg String)
-    | ScopeChanged Scope
-    | Refresh
+    | UsersReply (Result Failure (List User))
+    | DetailReply String (Result Failure ProjectDetail)
+    | SprintsReply String (Result Failure (Page Sprint))
+    | AddressChanged String
     | OpenBulk
     | BulkMsg BulkEdit.Msg
+    | OpenIssue Issue
+    | AssignMe Issue
+    | Assigned (Result Failure Api.IssueDetail)
+    | ClearParent
 
 
-init : Context -> ( Model, Cmd Msg )
+addressChanged : String -> Msg
+addressChanged =
+    AddressChanged
+
+
+init : Context -> ( Model, Cmd Msg, List Out )
 init ctx =
-    reload ctx
-        { table = Table.init "issues" |> Table.setSort [ ( Table.columnId "updated", Table.Descending ) ]
-        , issues = Remote.NotAsked
-        , projects = Remote.Loading
-        , projectFilter = Select.init "filter-project"
-        , typeFilter = Select.init "filter-type"
-        , priorityFilter = Select.init "filter-priority"
-        , scope = ScopeAll
-        , generation = 0
-        , bulk = BulkEdit.init (ctx.keySeed ++ "-bulk-")
-        }
-        |> (\( model, cmd ) -> ( model, Cmd.batch [ cmd, Api.get "projects" Api.projectsDecoder ProjectsReply ] ))
-
-
-path : Model -> String
-path model =
     let
-        query =
-            Table.query model.table
+        first =
+            ServerList.init "issues" []
 
-        sort =
-            List.head query.sort
-                |> Maybe.withDefault ( Table.columnId "updated", Table.Descending )
-                |> (\( column, direction ) -> ( Table.columnName column, direction == Table.Ascending ))
+        named =
+            ServerList.setParamNames [ "parent" ] first.state
 
-        optional name value =
-            Maybe.map (Url.Builder.string name) value
+        model =
+            { list = named
+            , projects = Remote.Loading
+            , users = []
+            , details = Dict.empty
+            , sprints = Dict.empty
+            , asked = []
+            , summary = Remote.NotAsked
+            , summaryGeneration = 0
+            , bulk = BulkEdit.init (ctx.keySeed ++ "-bulk-")
+            }
+
+        ( next, cmd, outs ) =
+            follow ctx model (ServerList.fromQueryString ctx.query named)
     in
-    Api.Issues.listPath
-        { sort = Just sort, page = query.page, pageSize = query.pageSize, search = query.search }
-        (List.filterMap identity
-            [ optional "project" (Select.value model.projectFilter)
-            , optional "type" (Select.value model.typeFilter)
-            , optional "priority" (Select.value model.priorityFilter)
+    ( next
+    , Cmd.batch
+        [ cmd
+        , Api.get "projects" Api.projectsDecoder ProjectsReply
+        , Api.get "users" Api.usersDecoder UsersReply
+        ]
+    , outs
+    )
+
+
+today : Context -> Date
+today ctx =
+    Date.fromIso ctx.today
+        |> Maybe.withDefault (Settings.today ctx.settings |> Maybe.withDefault (Date.fromParts 2026 12 15 |> Maybe.withDefault (Date.fromEpochDay 0)))
+
+
+
+-- FIELDS
+
+
+choice : String -> String -> Rule.Choice
+choice value label =
+    { value = value, label = label }
+
+
+choiceField : String -> String -> List Rule.Choice -> List Operator -> Rule.Field Issue
+choiceField id label choices operators =
+    Rule.bareField id label (Rule.choiceKind choices)
+        |> Rule.withOperators operators
+
+
+multi : List Operator
+multi =
+    [ Is, IsAnyOf, IsNot, IsNoneOf ]
+
+
+{-| The fields that need no project, and those of the one project the rule names (status,
+sprint, label), once its data is here.
+-}
+fieldsFor : Context -> Model -> List (Rule.Field Issue)
+fieldsFor ctx model =
+    let
+        l =
+            Settings.locale ctx.settings
+
+        projects =
+            Remote.toMaybe model.projects |> Maybe.withDefault []
+
+        base =
+            [ choiceField "project" (Copy.project l) (List.map (\p -> choice p.key (p.key ++ " · " ++ p.name)) projects) [ Is, IsAnyOf ]
+            , choiceField "type" "Type" (List.map (\t -> choice t (Copy.issueType l t)) [ "epic", "story", "task", "bug" ]) multi
+            , choiceField "priority" (Copy.priority l) (List.map (\p -> choice p (Copy.priorityName l p)) [ "urgent", "high", "medium", "low" ]) multi
+            , choiceField "assignee"
+                (Text.assigned l)
+                (choice "me" (Text.me l) :: List.map (\u -> choice (String.fromInt u.id) u.name) model.users)
+                (multi ++ [ IsEmpty ])
+            , choiceField "category" (Text.category l) (List.map (\c -> choice c (Text.categoryName l c)) [ "todo", "doing", "done" ] ++ [ choice "open" (Text.pillOpen l) ]) [ Is ]
+            , Rule.bareField "due" (Text.dueDate l) Rule.dateKind
+                |> Rule.withOperators [ OnOrAfter, OnOrBefore, Between, InLastDays, InNextDays ]
+            , Rule.bareField "blocked" (Text.blocked l) Rule.booleanKind |> Rule.withOperators [ IsTrue, IsFalse ]
+            , Rule.bareField "overdue" (Text.overdue l) Rule.booleanKind |> Rule.withOperators [ IsTrue, IsFalse ]
             ]
-            ++ Api.Issues.scopeParams { open = model.scope /= ScopeAll, mine = model.scope == ScopeMine }
+    in
+    case singleProject base (ServerList.rule model.list) of
+        Just key ->
+            base
+                ++ List.filterMap identity
+                    [ Dict.get key model.details
+                        |> Maybe.map (\d -> choiceField "status" (Copy.status l) (List.map (\s -> choice s.key s.name) d.workflow) multi)
+                    , Dict.get key model.sprints
+                        |> Maybe.map
+                            (\sprints ->
+                                choiceField "sprint"
+                                    (Text.sprint l)
+                                    (choice "active" (Text.sprintActive l) :: List.map (\s -> choice (String.fromInt s.id) s.name) sprints)
+                                    (multi ++ [ IsEmpty ])
+                            )
+                    , Dict.get key model.details
+                        |> Maybe.map (\d -> choiceField "label" (Text.label l) (List.map (\x -> choice x.name x.name) d.labels) multi)
+                    ]
+
+        Nothing ->
+            base
+
+
+singleProject : List (Rule.Field Issue) -> Rule.Rule -> Maybe String
+singleProject fields rule =
+    case Rule.valuesOf fields "project" rule of
+        Just [ key ] ->
+            Just key
+
+        _ ->
+            Nothing
+
+
+scopedIds : List String
+scopedIds =
+    [ "status", "sprint", "label" ]
+
+
+withoutScoped : Rule.Rule -> Rule.Rule
+withoutScoped rule =
+    List.foldl (\id r -> Rule.setConditionOn id Nothing r) rule scopedIds
+
+
+hasScoped : Rule.Rule -> Bool
+hasScoped rule =
+    withoutScoped rule /= rule
+
+
+pills : Context -> List ( String, Rule.Rule )
+pills ctx =
+    let
+        l =
+            Settings.locale ctx.settings
+    in
+    [ ( Text.pillOpen l, Rule.is "category" "open" )
+    , ( Text.pillMine l, Rule.is "assignee" "me" )
+    , ( Text.pillOverdue l, Rule.when "overdue" IsTrue [] )
+    ]
+
+
+
+-- STEPS
+
+
+{-| The one place that turns what the list asks for into commands: the rows, the totals of the
+same filters, the address, and the data of the one project the filters name.
+-}
+follow : Context -> Model -> ServerList.Step Int Issue -> ( Model, Cmd Msg, List Out )
+follow ctx model0 step =
+    let
+        model1 =
+            { model0 | list = step.state }
+
+        fields =
+            fieldsFor ctx model1
+
+        rule =
+            ServerList.rule step.state
+
+        project =
+            singleProject fields rule
+    in
+    if project == Nothing && hasScoped rule then
+        -- Status, sprint and label belong to one project: with none or two, their conditions go.
+        follow ctx model1 (ServerList.setRule (withoutScoped rule) step.state)
+
+    else
+        let
+            ( model2, fetches ) =
+                List.foldl
+                    (\request ( m, cmds ) ->
+                        let
+                            ruleParts =
+                                Api.Issues.ruleParams (today ctx) fields request.rule
+
+                            generation =
+                                m.summaryGeneration + 1
+                        in
+                        ( { m | summaryGeneration = generation, summary = Remote.refresh m.summary }
+                        , Api.get (Api.Issues.requestPath ruleParts request) Api.issuePageDecoder (Got request)
+                            :: Api.get (Api.Issues.summaryPath ruleParts request) Api.Issues.summaryDecoder (SummaryReply generation)
+                            :: cmds
+                        )
+                    )
+                    ( model1, [] )
+                    step.requests
+
+            ( model3, scopedCmd ) =
+                ensureScoped model2
+        in
+        ( model3
+        , Cmd.batch (Cmd.map ListMsg step.cmd :: scopedCmd :: fetches)
+        , if List.isEmpty step.requests then
+            []
+
+          else
+            [ ReplaceQuery (ServerList.toQueryString step.state) ]
         )
 
 
-reload : Context -> Model -> ( Model, Cmd Msg )
-reload _ model =
+{-| Ask for the statuses, labels and sprints of the one project the filters name, once.
+-}
+ensureScoped : Model -> ( Model, Cmd Msg )
+ensureScoped model =
     let
-        generation =
-            model.generation + 1
+        projects =
+            Remote.toMaybe model.projects |> Maybe.withDefault []
+
+        keys =
+            Rule.valuesOf [ Rule.bareField "project" "" (Rule.choiceKind (List.map (\p -> choice p.key p.key) projects)) ] "project" (ServerList.rule model.list)
     in
-    ( { model | generation = generation, issues = Remote.refresh model.issues }
-    , Api.get (path model) Api.issuePageDecoder (IssuesReply generation)
-    )
+    case keys of
+        Just [ key ] ->
+            case ( List.filter (\p -> p.key == key) projects, List.member key model.asked ) of
+                ( project :: _, False ) ->
+                    ( { model | asked = key :: model.asked }
+                    , Cmd.batch
+                        [ Api.get ("projects/" ++ String.fromInt project.id) Api.projectDetailDecoder (DetailReply key)
+                        , Api.get ("sprints?project=" ++ key ++ "&pageSize=100") Api.sprintPageDecoder (SprintsReply key)
+                        ]
+                    )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        _ ->
+            ( model, Cmd.none )
+
+
+refreshed : Context -> Model -> ( Model, Cmd Msg, List Out )
+refreshed ctx model =
+    follow ctx model (ServerList.refresh model.list)
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
 update ctx msg model =
     case msg of
-        TableMsg inner ->
-            let
-                ( table, cmd ) =
-                    Table.update inner model.table
+        ListMsg inner ->
+            follow ctx model (ServerList.update inner model.list)
 
-                ( next, request ) =
-                    if Table.query table /= Table.query model.table then
-                        reload ctx { model | table = table }
+        AddressChanged query ->
+            follow ctx model (ServerList.fromQueryString query model.list)
+
+        Got request result ->
+            case result of
+                Err failure ->
+                    if failure.status == 401 then
+                        ( model, Cmd.none, [ SessionEnded ] )
 
                     else
-                        ( { model | table = table }, Cmd.none )
-            in
-            ( next, Cmd.batch [ Cmd.map TableMsg cmd, request ], [] )
+                        deliver ctx model request (Err (Api.toProblem failure))
 
-        IssuesReply generation result ->
-            if generation /= model.generation then
+                Ok page ->
+                    deliver ctx model request (Ok { rows = page.items, total = Just page.total })
+
+        SummaryReply generation result ->
+            if generation /= model.summaryGeneration then
                 ( model, Cmd.none, [] )
 
             else
-                ( { model | issues = Remote.settle model.issues (Result.mapError Api.toProblem result) }, Cmd.none, endedBy result )
+                ( { model | summary = Remote.settle model.summary (Result.mapError Api.toProblem result) }, Cmd.none, endedBy result )
 
         ProjectsReply result ->
-            ( { model | projects = Remote.settle model.projects (Result.mapError Api.toProblem result) }, Cmd.none, endedBy result )
+            let
+                ( next, cmd ) =
+                    ensureScoped { model | projects = Remote.settle model.projects (Result.mapError Api.toProblem result) }
+            in
+            ( next, cmd, endedBy result )
 
-        ProjectMsg inner ->
-            filterChanged ctx ProjectMsg inner model.projectFilter (\s m -> { m | projectFilter = s }) model
+        UsersReply result ->
+            ( { model | users = Result.withDefault [] result }, Cmd.none, endedBy result )
 
-        TypeMsg inner ->
-            filterChanged ctx TypeMsg inner model.typeFilter (\s m -> { m | typeFilter = s }) model
+        DetailReply key result ->
+            case result of
+                Ok detail ->
+                    scopedArrived ctx { model | details = Dict.insert key detail model.details }
 
-        PriorityMsg inner ->
-            filterChanged ctx PriorityMsg inner model.priorityFilter (\s m -> { m | priorityFilter = s }) model
+                Err failure ->
+                    ( model, Cmd.none, endedBy (Err failure) )
 
-        ScopeChanged scope ->
-            withOuts (reload ctx { model | scope = scope, table = Table.setPage 1 model.table })
+        SprintsReply key result ->
+            case result of
+                Ok page ->
+                    scopedArrived ctx { model | sprints = Dict.insert key page.items model.sprints }
 
-        Refresh ->
-            withOuts (reload ctx model)
+                Err failure ->
+                    ( model, Cmd.none, endedBy (Err failure) )
 
         OpenBulk ->
-            case Table.selection Ids.int model.table of
-                Table.AllMatching _ ->
-                    -- Cross-page edits belong on the backend; here only the ticked rows of the page change.
-                    ( { model | table = Table.dropAllMatching model.table }
-                    , Cmd.none
-                    , [ Notify (Copy.bulkSelectSelected (Settings.locale ctx.settings)) ]
-                    )
+            case ServerList.target Ids.int model.list of
+                Just (ServerList.Picked ids) ->
+                    if List.isEmpty ids then
+                        ( model, Cmd.none, [] )
 
-                Table.Selected [] ->
+                    else
+                        let
+                            ( bulk, cmd ) =
+                                BulkEdit.open "bulk-open" ids model.bulk
+                        in
+                        ( { model | bulk = bulk }, Cmd.map BulkMsg cmd, [] )
+
+                Just (ServerList.Matching _) ->
+                    -- Edits across pages belong on the backend (S17); here only the ticked rows change.
+                    ( model, Cmd.none, [ Notify (Copy.bulkSelectSelected (Settings.locale ctx.settings)) ] )
+
+                Nothing ->
                     ( model, Cmd.none, [] )
-
-                Table.Selected ids ->
-                    let
-                        ( bulk, cmd ) =
-                            BulkEdit.open "bulk-open" ids model.bulk
-                    in
-                    ( { model | bulk = bulk }, Cmd.map BulkMsg cmd, [] )
 
         BulkMsg inner ->
             let
@@ -189,12 +404,12 @@ update ctx msg model =
             case event of
                 Just (BulkEdit.Applied count) ->
                     let
-                        ( reloaded, request ) =
-                            reload ctx { moved | table = Table.clearSelection moved.table }
+                        ( reloaded, request, outs ) =
+                            refreshed ctx moved
                     in
                     ( reloaded
                     , Cmd.batch [ Cmd.map BulkMsg cmd, request ]
-                    , [ Notify (Copy.bulkDone (Settings.locale ctx.settings) count) ]
+                    , Notify (Copy.bulkDone (Settings.locale ctx.settings) count) :: outs
                     )
 
                 Just BulkEdit.Expired ->
@@ -203,13 +418,65 @@ update ctx msg model =
                 Nothing ->
                     ( moved, Cmd.map BulkMsg cmd, [] )
 
+        OpenIssue issue ->
+            ( model, Cmd.none, [ Go (IssueRoute issue.key) ] )
 
-withOuts : ( Model, Cmd Msg ) -> ( Model, Cmd Msg, List Out )
-withOuts ( model, cmd ) =
-    ( model, cmd, [] )
+        AssignMe issue ->
+            ( model
+            , Api.Issues.assignTo issue.id issue.version ctx.me (ctx.keySeed ++ "assign-" ++ issue.key ++ "-" ++ String.fromInt issue.version) Assigned
+            , []
+            )
+
+        Assigned (Ok detail) ->
+            ( { model
+                | list =
+                    ServerList.mapRows
+                        (\row ->
+                            if row.id == detail.issue.id then
+                                detail.issue
+
+                            else
+                                row
+                        )
+                        model.list
+              }
+            , Cmd.none
+            , [ Notify (Text.assignedTo (Settings.locale ctx.settings) detail.issue.key) ]
+            )
+
+        Assigned (Err failure) ->
+            ( model
+            , Cmd.none
+            , if failure.status == 401 then
+                [ SessionEnded ]
+
+              else
+                [ Notify failure.message ]
+            )
+
+        ClearParent ->
+            follow ctx model (ServerList.setParams [] model.list)
 
 
-{-| A 401 inside a list answer ends the session; it is checked before the list takes the answer.
+{-| A list answer: a 401 was checked before this, so what is left is the list's to show.
+-}
+deliver : Context -> Model -> ServerList.Request -> Result Remote.Problem (ServerList.Answer Issue) -> ( Model, Cmd Msg, List Out )
+deliver ctx model request answer =
+    follow ctx model (ServerList.update (ServerList.got request answer) model.list)
+
+
+{-| The data of the one project came: the first request went without its conditions, so ask again.
+-}
+scopedArrived : Context -> Model -> ( Model, Cmd Msg, List Out )
+scopedArrived ctx model =
+    if hasScoped (ServerList.rule model.list) then
+        refreshed ctx model
+
+    else
+        ( model, Cmd.none, [] )
+
+
+{-| A 401 inside an answer ends the session; it is checked before the list takes the answer.
 -}
 endedBy : Result Failure a -> List Out
 endedBy result =
@@ -225,36 +492,13 @@ endedBy result =
             []
 
 
-filterChanged :
-    Context
-    -> (Select.Msg String -> Msg)
-    -> Select.Msg String
-    -> Select.State String
-    -> (Select.State String -> Model -> Model)
-    -> Model
-    -> ( Model, Cmd Msg, List Out )
-filterChanged ctx toMsg inner state set model =
-    let
-        ( next, cmd ) =
-            Select.update inner state
-
-        moved =
-            set next model
-    in
-    if Select.value next /= Select.value state then
-        let
-            ( reloaded, request ) =
-                reload ctx { moved | table = Table.setPage 1 moved.table }
-        in
-        ( reloaded, Cmd.batch [ Cmd.map toMsg cmd, request ], [] )
-
-    else
-        ( moved, Cmd.map toMsg cmd, [] )
-
-
 overlays : Context -> Model -> List (Overlay Msg)
 overlays ctx model =
     [ BulkEdit.overlay ctx model.bulk |> Overlay.map BulkMsg ]
+
+
+
+-- VIEW
 
 
 view : Context -> Model -> Html Msg
@@ -263,10 +507,11 @@ view ctx model =
         l =
             Settings.locale ctx.settings
 
-        projectOptions =
-            Remote.toMaybe model.projects
-                |> Maybe.withDefault []
-                |> List.map (\p -> Select.option p.key (p.key ++ " · " ++ p.name))
+        rule =
+            ServerList.rule model.list
+
+        parent =
+            List.filter (\( name, _ ) -> name == "parent") (ServerList.params model.list) |> List.head
     in
     Layout.stack [ Layout.gap 4 ]
         [ PageHeader.view
@@ -280,44 +525,38 @@ view ctx model =
                     []
                 )
             ]
-        , Layout.row [ Layout.gap 4, Layout.wrap, Layout.alignEnd ]
-            [ SegmentedControl.view
-                [ SegmentedControl.label (Copy.scope l)
-                , SegmentedControl.options
-                    [ SegmentedControl.option ScopeAll (Copy.filterAll l)
-                    , SegmentedControl.option ScopeOpen (Copy.filterOpen l)
-                    , SegmentedControl.option ScopeMine (Copy.filterMine l)
-                    ]
-                , SegmentedControl.selected model.scope
-                , SegmentedControl.onChange ScopeChanged
-                ]
-            , Select.view ProjectMsg
-                [ Select.label (Copy.project l)
-                , Select.options projectOptions
-                , Select.clearable
-                , Select.placeholder (Copy.projectAll l)
-                , Select.settings ctx.settings
-                ]
-                model.projectFilter
-            , Select.view TypeMsg
-                [ Select.label "Type"
-                , Select.options (List.map (\t -> Select.option t (Copy.issueType l t)) [ "epic", "story", "task", "bug" ])
-                , Select.clearable
-                , Select.placeholder (Copy.typeAll l)
-                , Select.settings ctx.settings
-                ]
-                model.typeFilter
-            , Select.view PriorityMsg
-                [ Select.label (Copy.priority l)
-                , Select.options (List.map (\p -> Select.option p (Copy.priorityName l p)) [ "urgent", "high", "medium", "low" ])
-                , Select.clearable
-                , Select.placeholder (Copy.priorityAll l)
-                , Select.settings ctx.settings
-                ]
-                model.priorityFilter
+        , if Api.Issues.unsupported rule then
+            Alert.view [ Alert.tone Theme.Warning, Alert.settings ctx.settings ] (Text.unsupportedRule l)
+
+          else
+            Html.text ""
+        , case parent of
+            Just ( _, key ) ->
+                Layout.row [ Layout.gap 2, Layout.alignCenter ]
+                    [ Tag.view [ Tag.onRemove ClearParent, Tag.removeId "clear-parent", Tag.removeLabel (Text.clearParent l), Tag.settings ctx.settings ] (Text.parentTag l key) ]
+
+            Nothing ->
+                Html.text ""
+        , ServerList.viewFilterBar ListMsg
+            [ FilterBar.fields (fieldsFor ctx model)
+            , FilterBar.quick (pills ctx)
+            , FilterBar.ariaLabel (Text.filtersLabel l)
+            , FilterBar.settings ctx.settings
             ]
+            model.list
+        , summaryLine ctx model
         , issueTable ctx model
         ]
+
+
+summaryLine : Context -> Model -> Html Msg
+summaryLine ctx model =
+    case Remote.toMaybe model.summary of
+        Just summary ->
+            KText.caption (Text.summaryLine (Settings.locale ctx.settings) summary)
+
+        Nothing ->
+            Html.text ""
 
 
 issueTable : Context -> Model -> Html Msg
@@ -326,12 +565,10 @@ issueTable ctx model =
         l =
             Settings.locale ctx.settings
     in
-    Table.view TableMsg
+    ServerList.viewTable ListMsg
         ([ Table.rowId Ids.int .id
          , Table.rowLabel .key
          , Table.ariaLabel (Copy.backlog l)
-         , Table.remote (Remote.map .items model.issues)
-         , Table.server { total = Remote.toMaybe model.issues |> Maybe.map .total }
          , Table.columns
             [ Table.text (Table.columnId "key") (Copy.key l) .key [ Table.width 110, Table.cell (\i -> Link.view [ Link.settings ctx.settings ] (Link.internal ("/issues/" ++ i.key)) i.key) ]
             , Table.text (Table.columnId "title") (Copy.title l) .title [ Table.minWidth 280, Table.wrap ]
@@ -346,8 +583,17 @@ issueTable ctx model =
          , Table.searchPlaceholder (Copy.searchIssues l)
          , Table.pageSizes [ 25, 50, 100 ]
          , Table.settings ctx.settings
-         , Table.onRetry Refresh
-         , Table.onRefresh Refresh
+         , Table.onRowClick OpenIssue
+         , Table.rowActions
+            (\issue ->
+                Menu.item (Text.openIssue l) (OpenIssue issue)
+                    :: (if ctx.can "issue.edit" then
+                            [ Menu.item (Text.assignToMe l) (AssignMe issue) ]
+
+                        else
+                            []
+                       )
+            )
          , Table.emptyState [ EmptyState.title (Copy.noIssues l), EmptyState.settings ctx.settings ]
          ]
             ++ (if ctx.can "issue.bulk" then
@@ -359,4 +605,4 @@ issueTable ctx model =
                     []
                )
         )
-        model.table
+        model.list
