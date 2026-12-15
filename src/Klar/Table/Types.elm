@@ -115,6 +115,10 @@ type alias Model =
     , columnDrag : Machine.State
     , dragStart : Maybe ColumnDragStart
 
+    -- the serial of the drag session whose edge auto-scroll loop is running (a
+    -- frame every 16 ms while the pointer is held near an edge), Nothing when none is
+    , edgeLoop : Maybe Int
+
     -- the row the user last selected or deselected by itself: where a Shift range starts
     , anchor : Maybe String
     }
@@ -124,10 +128,21 @@ type alias Model =
 header control (it keeps the focus when the column has moved, and takes it when the
 drag begins, so that Escape reaches the table) and the ids of all the columns,
 hidden ones too, in their order (the drop puts the column among them).
+
+`scrolls` is True when the column is not pinned: only then does a drag near an edge
+scroll the table sideways (pinned columns do not move with the scroll). `edges` says
+where the part of the scroll area that scrolls begins and ends, inside the sticky
+cells: the DOM id of the header cell of the innermost column pinned at the start
+(the part begins at its end) and at the end (the part ends at its start), and the
+width of the sticky row menu column, which bounds the end when no column is pinned
+there. The auto-scroll strips lie inside these bounds.
+
 -}
 type alias ColumnDragStart =
     { control : String
     , columns : List String
+    , scrolls : Bool
+    , edges : { start : Maybe String, end : Maybe String, endInset : Float }
     }
 
 
@@ -229,6 +244,10 @@ type Msg
       -- a mouse press on a header (the Press of the drag), and the rest of the drag
     | ColumnDragPressed ColumnDragStart Machine.Msg
     | ColumnDrag Machine.Msg
+      -- the edge auto-scroll loop of a header drag (the session serial): a frame is
+      -- due, and a frame has scrolled the area (True) or found nothing to do (False)
+    | ColumnEdgeTick Int
+    | ColumnEdgeScrolled Int Bool
     | ColumnHidden String (Maybe String)
     | ColumnsReset
     | ResizeStarted String Int Bool Bool Float Int

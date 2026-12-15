@@ -134,6 +134,31 @@ suite =
                         |> Result.andThen (releaseWith pinnedAttributes)
                         |> Result.map .order
                         |> Expect.equal (Ok [ "number", "city", "customer" ])
+            , test "a drag of a scrolling column scrolls the table at the edges, inside the pinned column" <|
+                \_ ->
+                    startWith pinnedAttributes
+                        |> press pinnedAttributes "City" 250
+                        |> Result.map (\model -> Maybe.map (\s -> ( s.scrolls, s.edges )) model.dragStart)
+                        |> Expect.equal
+                            (Ok
+                                (Just
+                                    ( True
+                                    , { start = Just (Machine.itemDomId "orders-head" "number"), end = Nothing, endInset = 0 }
+                                    )
+                                )
+                            )
+            , test "a drag of a pinned column does not scroll the table" <|
+                \_ ->
+                    startWith pinnedAttributes
+                        |> press pinnedAttributes "Order" 50
+                        |> Result.map (\model -> Maybe.map .scrolls model.dragStart)
+                        |> Expect.equal (Ok (Just False))
+            , test "without pinned columns the strips are at the sides of the area" <|
+                \_ ->
+                    start
+                        |> press attributes "Order" 50
+                        |> Result.map (\model -> Maybe.map (\s -> ( s.scrolls, s.edges )) model.dragStart)
+                        |> Expect.equal (Ok (Just ( True, { start = Nothing, end = Nothing, endInset = 0 } )))
             ]
         , describe "a press that is not a drag"
             [ test "a press let go without moving leaves the order and the sort button sorts" <|
