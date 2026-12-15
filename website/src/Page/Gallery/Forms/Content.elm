@@ -11,6 +11,7 @@ import Klar.InlineEdit as InlineEdit
 import Klar.Layout as Layout
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote
+import Klar.Select as Select
 import Klar.Settings as Settings
 import Klar.Switch as Switch
 import Klar.TagInput as TagInput
@@ -560,7 +561,7 @@ inlineEdits playground lang model =
         , Doc.configuredExample playground
             [ "InlineEdit" ]
             { title = "Number, date and choice"
-            , description = Just "The same click-to-edit cycle for a quantity (required, at least 1, typed and shown in the language of the page), a due date (shown long, typed as 24.12.2026 in Norwegian or 2026-12-24 in English; with Settings.withNow also +3 for in three days) and a status picked from a list (shown by its label). The values are kept in a fixed form: String.toFloat and Date.fromIso read them back, and \"\" is no value. Opening a value and pressing Enter saves nothing."
+            , description = Just "The same click-to-edit cycle for a quantity (required, at least 1, typed and shown in the language of the page), a due date (shown long, typed as 24.12.2026 in Norwegian or 2026-12-24 in English; with Settings.withNow also +3 for in three days) and a status picked from a list of Select options (shown by its label). The values are kept in a fixed form: String.toFloat and Date.fromIso read them back, and \"\" is no value. Opening a value and pressing Enter saves nothing."
             , code = Just """InlineEdit.view QuantityMsg
     [ InlineEdit.ariaLabel "Quantity", InlineEdit.number, InlineEdit.required, InlineEdit.min 1, InlineEdit.settings settings ]
     model.quantity -- InlineEdit.init "order-quantity" (String.fromFloat 1250.5)
@@ -572,9 +573,9 @@ InlineEdit.view DueDateMsg
 InlineEdit.view StatusMsg
     [ InlineEdit.ariaLabel "Status"
     , InlineEdit.choice
-        [ { value = "packed", label = "Packed" }
-        , { value = "shipped", label = "Shipped" }
-        , { value = "delivered", label = "Delivered" }
+        [ Select.option "packed" "Packed"
+        , Select.option "shipped" "Shipped"
+        , Select.option "delivered" "Delivered"
         ]
     ]
     model.status
@@ -630,9 +631,9 @@ case InlineEdit.pending dueDate of
                                     "InlineEdit"
                                     "choice"
                                     (InlineEdit.choice
-                                        [ { value = "packed", label = Locale.pick lang { en = "Packed", nb = "Pakket" } }
-                                        , { value = "shipped", label = Locale.pick lang { en = "Shipped", nb = "Sendt" } }
-                                        , { value = "delivered", label = Locale.pick lang { en = "Delivered", nb = "Levert" } }
+                                        [ Select.option "packed" (Locale.pick lang { en = "Packed", nb = "Pakket" })
+                                        , Select.option "shipped" (Locale.pick lang { en = "Shipped", nb = "Sendt" })
+                                        , Select.option "delivered" (Locale.pick lang { en = "Delivered", nb = "Levert" })
                                         ]
                                     )
                                 , Config.keep playground "InlineEdit" "settings" (InlineEdit.settings (Settings.default |> Settings.withLocale lang))

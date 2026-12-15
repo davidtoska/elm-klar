@@ -21,6 +21,13 @@ Use when: a single value (a text, a quantity, a due date, a status) that is edit
 Do not use when: the value is one field of a form that is saved with a button; use `Klar.TextInput`, `Klar.NumberInput`, `Klar.DatePicker` or `Klar.Select`.
 Quick path: `init`, `update`, `view`, `pending`, `saved`, `failed`
 
+**The value is text, for every kind.** A `number`, `date` or `choice` editor keeps
+and hands back the text it shows (`"12.5"`, `"2026-12-15"`, an option's value), so
+one `State` type serves every kind. Read it back once, where you send it
+(`String.toFloat`, `Date.fromIso`), and send the server the value you parsed, not a
+number formatted again; a confirm that changed nothing gives back the same text,
+so it never adds float noise.
+
     import Klar.InlineEdit as InlineEdit
     import Klar.Locale as Locale
     import Klar.Validate as Validate
@@ -123,7 +130,8 @@ are the only way in and out:
   - `date`: `"2026-12-24"`, written with `Date.toIso` and read with
     `Date.fromIso` ([Klar.Date](Klar-Date)); shown as `24 December 2026` (en) or
     `24. desember 2026` (nb), and edited as `2026-12-24` (en) or `24.12.2026` (nb).
-  - `choice`: the `value` of the chosen option; shown as its `label`.
+  - `choice`: the value of the chosen `Select.Option` (`Select.optionValue`);
+    shown as its label.
 
 The empty text `""` is "no value" for every kind, and an empty field is saved as
 `""` unless it is `required`. The user types a number and a date in the language
@@ -182,8 +190,8 @@ nothing.
     InlineEdit.view StatusMsg
         [ InlineEdit.ariaLabel "Status"
         , InlineEdit.choice
-            [ { value = "open", label = "Open" }
-            , { value = "shipped", label = "Shipped" }
+            [ Select.option "open" "Open"
+            , Select.option "shipped" "Shipped"
             ]
         ]
         model.status
@@ -250,6 +258,8 @@ import Klar.Internal.Event as Event
 import Klar.Internal.Number as Number
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Problem)
+import Klar.Select as Select
+import Klar.Select.Option as Option
 import Klar.Settings as Settings exposing (Settings)
 
 
@@ -718,7 +728,37 @@ type Kind
     = Text
     | Number
     | Day
-    | Choice (List { value : String, label : String })
+    | Choice (List (Select.Option String))
+
+
+isText : Kind -> Bool
+isText kind =
+    case kind of
+        Text ->
+            True
+
+        _ ->
+            False
+
+
+isNumber : Kind -> Bool
+isNumber kind =
+    case kind of
+        Number ->
+            True
+
+        _ ->
+            False
+
+
+isDay : Kind -> Bool
+isDay kind =
+    case kind of
+        Day ->
+            True
+
+        _ ->
+            False
 
 
 configure : List (Attribute msg) -> Config
@@ -774,25 +814,32 @@ date =
     Attribute (\config -> { config | kind = Day })
 
 
-{-| The value is one of these options, such as the status of an order. Each
-option has the `value` the state holds and the `label` people see: the label is
-shown in reading mode and the editor is a native `<select>` (the arrow keys and
-type-ahead of the platform pick an option, Enter saves, Escape cancels). A value
-that is none of the options (`""` before the first choice, or `"archived"` from an
-older list) is shown as it is, or as `emptyText` when it is empty, and the select
-starts on an extra first option with that value as its text (empty for `""`), so
-nothing is picked for the user. That option goes away once another is saved: to
-let people clear a choice, give an option of your own with the value `""`, as
-below. Default: a text.
+{-| The value is one of these options ([Klar.Select](Klar-Select) options, the
+same ones `Select`, `MultiSelect` and a form's choice fields take), such as the
+status of an order. The state holds the option's value (`Select.optionValue`)
+and people see its label (`Select.optionLabel`): the label is shown in reading
+mode and the editor is a native `<select>` (the arrow keys and type-ahead of the
+platform pick an option, Enter saves, Escape cancels). A disabled option
+(`Select.disabledOption`) is a disabled `<option>`: it is shown when it is the
+value, but cannot be picked. The description, group, icon and color of an option
+are not shown. The values are text: an application with an id type of its own
+makes them text with `Select.mapOption`.
+
+A value that is none of the options (`""` before the first choice, or
+`"archived"` from an older list) is shown as it is, or as `emptyText` when it is
+empty, and the select starts on an extra first option with that value as its
+text (empty for `""`), so nothing is picked for the user. That option goes away
+once another is saved: to let people clear a choice, give an option of your own
+with the value `""`, as below. Default: a text.
 
     InlineEdit.choice
-        [ { value = "", label = "No status" }
-        , { value = "open", label = "Open" }
-        , { value = "shipped", label = "Shipped" }
+        [ Select.option "" "No status"
+        , Select.option "open" "Open"
+        , Select.option "shipped" "Shipped"
         ]
 
 -}
-choice : List { value : String, label : String } -> Attribute msg
+choice : List (Select.Option String) -> Attribute msg
 choice options =
     Attribute (\config -> { config | kind = Choice options })
 
@@ -1140,9 +1187,9 @@ displayText config stored =
 
         Choice options ->
             options
-                |> List.filter (\option -> option.value == stored)
+                |> List.filter (\option -> Option.value option == stored)
                 |> List.head
-                |> Maybe.map .label
+                |> Maybe.map Option.label
                 |> Maybe.withDefault stored
 
 
@@ -1323,8 +1370,8 @@ viewEditor toMsg config state =
         editorText =
             draftText config state
 
-        isText =
-            config.kind == Text
+        textKind =
+            isText config.kind
 
         isChoice =
             case config.kind of
@@ -1349,7 +1396,7 @@ viewEditor toMsg config state =
 
               else
                 ""
-            , if isText && config.multiline then
+            , if textKind && config.multiline then
                 "klar-inline-edit__box--multiline"
 
               else
@@ -1386,24 +1433,24 @@ viewEditor toMsg config state =
                     _ ->
                         ""
                 ]
-            , if isText && config.multiline then
+            , if textKind && config.multiline then
                 Attr.rows 3
 
               else
                 Internal.attrIf (not isChoice) (Attr.type_ "text")
             , -- The numeric keypad of an iPhone has no minus key: only a number
               -- that cannot be negative gets it.
-              Internal.attrIf (config.kind == Number && Maybe.withDefault False (Maybe.map (\low -> low >= 0) config.min))
+              Internal.attrIf (isNumber config.kind && Maybe.withDefault False (Maybe.map (\low -> low >= 0) config.min))
                 (Attr.attribute "inputmode" "decimal")
             , Internal.attrIf config.required (Attr.attribute "aria-required" "true")
             , Attr.id state.id
             , Attr.value editorText
-            , if config.kind == Day && config.placeholder == "" then
+            , if isDay config.kind && config.placeholder == "" then
                 Attr.placeholder (Locale.pick config.locale { nb = "dd.mm.åååå", en = "yyyy-mm-dd" })
 
               else
                 Internal.attrIf (not isChoice) (Attr.placeholder config.placeholder)
-            , Internal.attrIf isText (Internal.attrMaybe Attr.maxlength config.maxLength)
+            , Internal.attrIf textKind (Internal.attrMaybe Attr.maxlength config.maxLength)
             , Internal.attrMaybe (Attr.attribute "aria-label") config.ariaLabel
             , Internal.attrIf (message /= Nothing) (Attr.attribute "aria-invalid" "true")
             , Internal.attrIf (message /= Nothing) (Attr.attribute "aria-describedby" errorId)
@@ -1549,7 +1596,7 @@ keyDecoder toMsg config state =
                     in
                     case event.key of
                         "Enter" ->
-                            if event.alt || command /= (config.multiline && config.kind == Text) then
+                            if event.alt || command /= (config.multiline && isText config.kind) then
                                 -- a new line in a text area, or a key of the browser
                                 Decode.fail "not for the field"
 
@@ -1604,11 +1651,11 @@ textDecoder config state =
 {-| The options of a `choice` editor, with an empty first option when the text
 is none of them, so the select does not show (and save) a choice nobody made.
 -}
-viewOptions : List { value : String, label : String } -> String -> List (Html msg)
+viewOptions : List (Select.Option String) -> String -> List (Html msg)
 viewOptions options current =
     let
         known =
-            List.any (\option -> option.value == current) options
+            List.any (\option -> Option.value option == current) options
     in
     (if known then
         []
@@ -1619,7 +1666,10 @@ viewOptions options current =
         ++ List.map
             (\option ->
                 Html.option
-                    [ Attr.value option.value, Attr.selected (option.value == current) ]
-                    [ Html.text option.label ]
+                    [ Attr.value (Option.value option)
+                    , Attr.selected (Option.value option == current)
+                    , Internal.attrIf (Option.isDisabled option) (Attr.disabled True)
+                    ]
+                    [ Html.text (Option.label option) ]
             )
             options

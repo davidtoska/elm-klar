@@ -11,6 +11,7 @@ import Html.Attributes
 import Json.Encode as Encode exposing (Value)
 import Klar.InlineEdit as InlineEdit
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Select as Select
 import Klar.Settings as Settings
 import Test exposing (Test, describe, test)
 import Test.Html.Event as Event
@@ -388,8 +389,8 @@ suite =
             (let
                 status =
                     InlineEdit.choice
-                        [ { value = "open", label = "Open" }
-                        , { value = "shipped", label = "Shipped" }
+                        [ Select.option "open" "Open"
+                        , Select.option "shipped" "Shipped"
                         ]
              in
              [ test "is shown by its label" <|
@@ -438,8 +439,8 @@ suite =
                     let
                         clearable =
                             InlineEdit.choice
-                                [ { value = "", label = "No status" }
-                                , { value = "open", label = "Open" }
+                                [ Select.option "" "No status"
+                                , Select.option "open" "Open"
                                 ]
                     in
                     steps
@@ -467,6 +468,34 @@ suite =
                             Expect.fail problem
              , test "no value shows the empty text" <|
                 \_ -> shows [ status, InlineEdit.emptyText "No status" ] "" "No status"
+             , test "a disabled option is a disabled option of the select" <|
+                \_ ->
+                    let
+                        withArchived =
+                            InlineEdit.choice
+                                [ Select.option "open" "Open"
+                                , Select.option "archived" "Archived" |> Select.disabledOption
+                                ]
+                    in
+                    case opened [ withArchived ] "open" of
+                        Ok state ->
+                            InlineEdit.view Edit [ withArchived ] state
+                                |> Query.fromHtml
+                                |> Query.find [ Selector.tag "option", Selector.attribute (Html.Attributes.value "archived") ]
+                                |> Query.has [ Selector.disabled True ]
+
+                        Err problem ->
+                            Expect.fail problem
+             , test "a disabled option that is the value is shown by its label" <|
+                \_ ->
+                    shows
+                        [ InlineEdit.choice
+                            [ Select.option "open" "Open"
+                            , Select.option "archived" "Archived" |> Select.disabledOption
+                            ]
+                        ]
+                        "archived"
+                        "Archived"
              ]
             )
         ]
