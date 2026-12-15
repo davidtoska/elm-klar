@@ -325,6 +325,13 @@ onRequestClose =
 {-| The actions, right aligned in a fixed footer at the bottom of the drawer. The
 primary action goes last. The footer is only shown when `footer` or
 `footerStart` is given.
+
+**A form in a drawer.** The footer is outside the `<form>` that
+[Klar.Form.Layout](Klar-Form-Layout) draws, so a `Button.submit` there submits nothing. Put
+the save button in the footer with `Button.onClick Save` (the message your `onSubmit` also
+sends; Enter in a field still submits), or draw the form's own `FormLayout.actions` inside
+the body and give the drawer no footer.
+
 -}
 footer : List (Html msg) -> Attribute msg
 footer =

@@ -1195,8 +1195,12 @@ row. Then there is nothing to compare and no late answer to drop: after each `up
 the texts that have no entry yet, and draw each row with the entry for its own `Form.query`.
 
 ```elm
+import Dict exposing (Dict)
+import Set
+
 -- spec: a row form with Spec.with (Spec.choice productIds "Product" |> Spec.required)
 --       and Spec.with (Spec.number "Quantity" |> Spec.required |> Spec.initial (Just 1));
+--       type alias LineFields = { product : Form.Field (Maybe ProductId), quantity : Form.Field (Maybe Float) }
 --       f = Form.fields orderForm, f.lines : Form.Field (Form.Rows LineFields)
 -- model: form : Form.State (), products : Dict String (Remote (List (Select.Option ProductId)))
 type Msg = FormMsg Form.Msg | GotProducts String (Result Remote.Problem (List (Select.Option ProductId)))

@@ -734,6 +734,10 @@ the rows with `rowFields`, the buttons with `addRow` and `removeRow`.
 
     Spec.rows { label = "Contacts", item = "Contact" } contact |> Spec.atLeast 1
 
+The row's fields and values are their own record aliases (`ContactFields`, `Contact`), and the
+parent's records name them: its `Fields` has `contacts : Form.Field (Form.Rows ContactFields)`
+and its values have `contacts : List Contact`.
+
 **Keys of the rows.** Every row gets a number when it is added, and the number
 stays with the row for as long as it lives: `supplier-contacts-3-email` is the
 same row's field after rows 1 and 2 are removed, and a number is never used

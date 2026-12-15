@@ -90,6 +90,11 @@ below for you (see `apps/kitchen-sink/`). A server table on its own needs, in or
     (`Drawer.open ""`, and `currentRow` to mark it), `selectable` and `bulkActions` for
     "assign these 12", `exportCsv` for the download, `sortableColumns` naming the columns
     your backend can sort by;
+  - a select filter (`filterSelect`) needs `filterOptions` on the column, and `filterValue`
+    for stable codes: the table sees one page, so it cannot find the values itself;
+  - a footer total over all matches: the column gets
+    `Table.footer (\_ -> model.amountTotal)`, with the total the backend computed for the
+    current query (a `ColumnAttribute`, so it goes inside the column's list);
   - in the bulk action's branch of your `update`, read `Table.selection`, not `selectedIds`:
     after "Select all N matching" it is `AllMatching { except }`, every row of the query but
     the exceptions, and `selectedIds` is `[]`. Send the query and the exceptions to the server;

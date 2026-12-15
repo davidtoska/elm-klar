@@ -24,6 +24,7 @@ Do not depend on library internals or copy its implementation.
 For Go/SQLite integration see the [kitchen-sink consumer](apps/kitchen-sink/README.md) and its [findings](apps/kitchen-sink/FINDINGS.md),
 the [HTTP boundary guide](website/HTTP.md) and the [recipes for common screens](website/RECIPES.md).
 Starting from nothing: copy the one compiling `Main.elm` in [website/STARTER.md](website/STARTER.md) (shell, routes, settings, table, form, overlays).
+`website/` (STARTER, RECIPES, HTTP) and `apps/` are part of the checkout you read this from; links here are relative to its root.
 
 ## Task to module (each is `Klar.<Name>`)
 
@@ -78,6 +79,8 @@ Starting from nothing: copy the one compiling `Main.elm` in [website/STARTER.md]
   `Form.finish` settles its reply. Draw the shared save state with
   `Form.submission` and `Klar.Form.Submission`; do not keep a second save status.
   `Spec.serverKey` maps backend field names; unmatched problems remain in the summary.
+  A form is a module-level constant, so translate its labels with
+  `Spec.label (\locale -> Locale.pick locale { nb = "Navn", en = "Name" })`; `Form.bind` takes the `Locale`.
   `Form.setOptions` swaps loaded options. Downloads: `Link.serverFile`; `Table.noMatchState` for no matches.
   For hand-wired forms, use `Klar.Form.Layout` and `Klar.Form.Submission` directly.
 - Give every overlay to one `AppShell.overlays` or `Overlay.host`, even while closed
@@ -127,7 +130,7 @@ Starting from nothing: copy the one compiling `Main.elm` in [website/STARTER.md]
 Before publication, pin a checkout or git submodule and include its `src` directory
 in the application's `source-directories`. Elm uses the application's dependencies,
 not the dependencies of the source folder. A complete minimal `elm.json` for a new
-local app (your checkout path in `source-directories`; `elm/http`: [apps/calendar/elm.json](apps/calendar/elm.json)).
+local app (your checkout path in `source-directories`: a relative or an absolute path to the checkout's `src` works, with forward slashes on Windows; `elm/http`: [apps/calendar/elm.json](apps/calendar/elm.json)).
 An application's `elm-version` is one exact version and must equal `elm --version`, not a range:
 
     {
@@ -142,7 +145,8 @@ An application's `elm-version` is one exact version and must equal `elm --versio
     }
 
 After publication, use `elm install davidtoska/elm-klar` instead. Compile a program with `elm make src/Main.elm --output=main.js` (not `--output=/dev/null`:
-Git Bash on Windows rewrites it to `nul`; or set `MSYS_NO_PATHCONV=1`). For a shell-based
+Git Bash on Windows rewrites it to `nul` and elm answers "bad value --output=nul"; or set `MSYS_NO_PATHCONV=1`).
+To only type-check, build `src/Main.elm`: a module without `main` cannot be written to a JS file. For a shell-based
 `Browser.application`, an HTML page only needs `<script src="main.js"></script>`
 and `<script>Elm.Main.init();</script>`; Klar supplies the page styles.
 The [calendar HTML](apps/calendar/index.html) shows the mounting shape.

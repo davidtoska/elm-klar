@@ -61,6 +61,7 @@ function clip(text, max) {
 // Links between module pages: [Klar.Table](Klar-Table#columnId) -> [Klar.Table](Klar.Table.md#columnid)
 function fixLinks(text) {
   return text
+    .replace(/\]\(https:\/\/github\.com\/davidtoska\/elm-klar\/blob\/main\/(website\/[A-Za-z0-9_.-]+)\)/g, '](../../$1)')
     .replace(/\]\((Klar(?:-[A-Za-z0-9]+)*)(#[A-Za-z0-9_]+)?\)/g, (all, mod, anchor) => `](${mod.replace(/-/g, '.')}.md${anchor ? anchor.toLowerCase() : ''})`)
     .replace(/\]\(#([A-Za-z0-9_]+)\)/g, (all, anchor) => `](#${anchor.toLowerCase()})`);
 }

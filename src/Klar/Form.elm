@@ -287,6 +287,15 @@ types, so nothing is parsed twice:
 | `conditions` | a [`Rule`](Klar-Rule) | `ruleBuilder` |
 | `rows` | a list of a sub-form's values | `rowFields`, `addRow`, `removeRow` |
 
+The attributes of `select`, `multiSelect`, `autocomplete`, `treeSelect`, `transfer`, `radio`
+and `segmented` are always keyed by `String` (`Select.Attribute String msg`), whatever your id
+type is: write helpers over those types.
+
+**Labels in each language.** A form is a constant, so it cannot ask for the language: give
+a field `Spec.label (\locale -> Locale.pick locale { en = "Name", nb = "Navn" })`, which
+`Form.bind` resolves with the locale it is given. It keeps the type of the spec, so it can
+sit anywhere in the pipeline (`Spec.text "Name" |> Spec.label ... |> Spec.required`).
+
 **Fields that depend on others.** `Spec.shownWhen` keeps a field out of the form
 (not drawn, no problems, its empty value in the values and in the conditions of
 other fields) while a condition on the other fields does not hold, and
@@ -602,8 +611,9 @@ get =
 {-| Puts a value in a `choice` field together with its option, so that the field
 shows the option's label also when the options it is drawn with do not have it:
 a saved customer in a select that searches the server, whose options are only
-the latest hits. The same holds for an `autocomplete`. For a select that has
-all its options, `set` is enough. It does nothing for a `treeSelect`: that field
+the latest hits. The same holds for an `autocomplete`. It also chooses the
+option, so do not call `set` as well. For a select that has all its options,
+`set` is enough. It does nothing for a `treeSelect`: that field
 names its value from its nodes, so a saved id inside a branch that is not loaded
 (`Tree.unloaded`) reads "Unknown value" until the node is loaded, unless you pass
 `TreeSelect.valueText` to `treeSelect` to write it.
