@@ -7,6 +7,7 @@ Main gives the messages, so this module holds no state.
 import Api.Catalogue exposing (ServiceRow)
 import Context exposing (Context)
 import Copy
+import Copy.Logs as Logs
 import Copy.Observe as Observe
 import Html exposing (Html)
 import Klar.AppShell as AppShell
@@ -72,6 +73,11 @@ navigation ctx =
         (List.concat
             [ if ctx.can "service.read" then
                 [ item Route.Home (Observe.navOverview l) Icon.activity, item Route.Services (Copy.navServices l) Icon.server ]
+
+              else
+                []
+            , if ctx.can "logs.read" then
+                [ item Route.Logs (Logs.navLogs l) Icon.fileText ]
 
               else
                 []

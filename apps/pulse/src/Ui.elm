@@ -1,4 +1,4 @@
-module Ui exposing (errorRateText, statusBadge, statusTone, tierBadge, timeText)
+module Ui exposing (clock, errorRateText, statusBadge, statusTone, tierBadge, timeText)
 
 {-| View helpers several pages share: status badges and numbers written for the person's language.
 -}
@@ -50,3 +50,23 @@ errorRateText settings rate =
 timeText : Settings -> Time.Posix -> String
 timeText settings posix =
     Settings.dateTime settings posix
+
+
+{-| A line's moment to the millisecond in the person's zone, `14:03:07.042`: logs need what `Settings.time` leaves out.
+-}
+clock : Settings -> Time.Posix -> String
+clock settings posix =
+    let
+        zone =
+            Settings.zone settings
+
+        pad width n =
+            String.padLeft width '0' (String.fromInt n)
+    in
+    pad 2 (Time.toHour zone posix)
+        ++ ":"
+        ++ pad 2 (Time.toMinute zone posix)
+        ++ ":"
+        ++ pad 2 (Time.toSecond zone posix)
+        ++ "."
+        ++ pad 3 (Time.toMillis zone posix)

@@ -1,4 +1,4 @@
-module Ui.RangeBar exposing (Msg, State, init, update, view)
+module Ui.RangeBar exposing (Msg, State, init, update, view, viewWithout)
 
 {-| The one time range of a page (plan 5.1): the span, a custom span, the comparison, the refresh period and
 a pause button. The range lives in the address; the page gives the messages that change it. The custom span
@@ -106,7 +106,26 @@ view :
     Settings
     -> { range : Range, paused : Bool, state : State, onRange : Range -> msg, onPause : msg, onBar : Msg -> msg }
     -> Html msg
-view settings config =
+view =
+    viewWith True
+
+
+{-| The same bar for a page that has nothing to compare with (the log explorer): no Compare control.
+-}
+viewWithout :
+    Settings
+    -> { range : Range, paused : Bool, state : State, onRange : Range -> msg, onPause : msg, onBar : Msg -> msg }
+    -> Html msg
+viewWithout =
+    viewWith False
+
+
+viewWith :
+    Bool
+    -> Settings
+    -> { range : Range, paused : Bool, state : State, onRange : Range -> msg, onPause : msg, onBar : Msg -> msg }
+    -> Html msg
+viewWith withCompare settings config =
     let
         l =
             Settings.locale settings
@@ -128,6 +147,7 @@ view settings config =
                         Nothing
                     )
                 , SegmentedControl.onChange (\p -> config.onRange { range | preset = Maybe.withDefault range.preset p, span = Nothing })
+                , SegmentedControl.settings settings
                 ]
             , Button.view
                 [ Button.id "range-custom"
@@ -137,19 +157,25 @@ view settings config =
                 , Button.settings settings
                 ]
                 (Copy.customRange l)
-            , SegmentedControl.view
-                [ SegmentedControl.id "range-compare"
-                , SegmentedControl.label (Copy.compareLabel l)
-                , SegmentedControl.options (List.map (\c -> SegmentedControl.option c (Copy.compareName l c)) [ NoCompare, PreviousDay, PreviousWeek ])
-                , SegmentedControl.selected range.compare
-                , SegmentedControl.onChange (\c -> config.onRange { range | compare = c })
-                ]
+            , if withCompare then
+                SegmentedControl.view
+                    [ SegmentedControl.id "range-compare"
+                    , SegmentedControl.label (Copy.compareLabel l)
+                    , SegmentedControl.options (List.map (\c -> SegmentedControl.option c (Copy.compareName l c)) [ NoCompare, PreviousDay, PreviousWeek ])
+                    , SegmentedControl.selected range.compare
+                    , SegmentedControl.onChange (\c -> config.onRange { range | compare = c })
+                    , SegmentedControl.settings settings
+                    ]
+
+              else
+                Html.text ""
             , SegmentedControl.view
                 [ SegmentedControl.id "range-refresh"
                 , SegmentedControl.label (Copy.refreshLabel l)
                 , SegmentedControl.options (List.map (\r -> SegmentedControl.option r (Copy.refreshName l r)) [ RefreshOff, Every10, Every30, Every60 ])
                 , SegmentedControl.selected range.refresh
                 , SegmentedControl.onChange (\r -> config.onRange { range | refresh = r })
+                , SegmentedControl.settings settings
                 ]
             , Button.view
                 [ Button.id "range-pause"

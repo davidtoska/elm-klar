@@ -19,6 +19,7 @@ type Route
     | ServiceEdit String
     | Settings
     | Simulator
+    | Logs
     | Planned { path : String, permission : String }
     | NotFound
 
@@ -39,6 +40,7 @@ parser =
         , Parser.map Service (Parser.s "services" </> Parser.string)
         , Parser.map Settings (Parser.s "settings")
         , Parser.map Simulator (Parser.s "simulator")
+        , Parser.map Logs (Parser.s "logs")
         , Parser.map (planned "/audit" "audit.read") (Parser.s "audit")
         , Parser.map (planned "/admin/users" "user.admin") (Parser.s "admin" </> Parser.s "users")
         ]
@@ -76,6 +78,9 @@ href route =
         Simulator ->
             "/simulator"
 
+        Logs ->
+            "/logs"
+
         Planned p ->
             p.path
 
@@ -93,6 +98,9 @@ permission route =
 
         Simulator ->
             Just "simulator.inject"
+
+        Logs ->
+            Just "logs.read"
 
         Services ->
             Just "service.read"
@@ -139,6 +147,9 @@ key route =
         Simulator ->
             "simulator"
 
+        Logs ->
+            "logs"
+
         _ ->
             ""
 
@@ -155,6 +166,9 @@ title locale route =
 
         Simulator ->
             pick "Simulator" "Simulator"
+
+        Logs ->
+            pick "Logs" "Logger"
 
         SignIn ->
             pick "Sign in" "Logg inn"
