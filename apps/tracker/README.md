@@ -149,6 +149,11 @@ workflow_statuses 19, workflow_transitions 35, releases 6, sprints 21, sprint_ca
 issue_links 29, watchers 859, comments 397, activity 1 740, sprint_issues 224, sprint_days 226, project_days 480,
 notifications 86, audit_log 369, saved_views 3, meta 2; seeded in 0.06-0.2 s. The full-seed numbers below are S7's;
 the orchestrator re-times the full seed after S8.
+Comments (step 9, done) are written by situation: a question to the reporter, repro confirmed on an environment, review
+request, "fixed in <release>", reopened because, pointer to a duplicate; six situations, eight variants each, filled from
+the issue's own data (reporter, assignee, key, release). Which one an issue gets comes from a hash of its id, not from the
+main random stream, so the other draws and the demo fixtures do not move; no issue repeats a comment body
+(`TestSeedCommentsAreSituational`). Text is English.
 Full seed: issues 30 060, activity 173 332, comments 44 896, issue_labels 55 340, issue_links 3 033, watchers 97 036,
 sprint_issues 19 986, sprints 328, releases 100. Timing, measured with the test binary while other lanes were running:
 small 0.1 s, full 22 s (one run), file 53 MB after checkpoint. The full seed is over the 15 s target of the plan; S8's

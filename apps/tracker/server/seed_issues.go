@@ -480,6 +480,30 @@ func (s *seeder) comments(is *seedIssue) {
 		}
 		return is.reporter
 	}
+	first := func(id int64) string {
+		for _, u := range s.users {
+			if u.id == id {
+				return strings.ToLower(strings.ReplaceAll(u.name, " ", "."))
+			}
+		}
+		return "team"
+	}
+	sl := commentSlots{
+		key:      is.p.key + "-" + itoa(is.number),
+		dup:      is.p.key + "-" + itoa(max(1, is.number-1-is.number%5)),
+		reporter: first(is.reporter),
+		helper:   first(is.reporter),
+		release:  strings.ToLower(is.p.key) + " 1." + itoa(20+is.number%6),
+	}
+	if is.assignee != 0 {
+		sl.helper = first(is.assignee)
+	}
+	switch is.p.key {
+	case "WEB":
+		sl.release = "web 4." + itoa(9+is.number%4)
+	case "API":
+		sl.release = "api 2026." + itoa(8+is.number%4)
+	}
 	step := 7 * time.Hour
 	if is.commentN > 0 {
 		step = 3 * time.Hour
@@ -490,7 +514,7 @@ func (s *seeder) comments(is *seedIssue) {
 		if t.After(s.now) {
 			t = s.now
 		}
-		is.comments = append(is.comments, seedComment{t, authorOf(k), commentText(is.id, k)})
+		is.comments = append(is.comments, seedComment{t, authorOf(k), situationalComment(sl, is.id, k)})
 	}
 	for _, c := range is.extra {
 		t = workTime(t.Add(step))

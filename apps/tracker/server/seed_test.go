@@ -208,3 +208,21 @@ func TestSeedRelativeToToday(t *testing.T) {
 		t.Errorf("an old seed version must name --reset-demo: %v", err)
 	}
 }
+
+// TestSeedCommentsAreSituational: comments come from the six situations, no issue repeats a body.
+func TestSeedCommentsAreSituational(t *testing.T) {
+	a := smallApp(t)
+	if n := a.count(`SELECT count(*) FROM (SELECT issue,body FROM comments GROUP BY issue,body HAVING count(*)>1)`); n != 0 {
+		t.Errorf("%d issues repeat a comment body", n)
+	}
+	for _, like := range []string{"%Reproduced%", "%Fixed in%", "%review%", "%duplicate%", "%Reopen%", "%?"} {
+		if n := a.count(`SELECT count(*) FROM comments WHERE body LIKE ?`, like); n == 0 {
+			t.Errorf("no comment like %q", like)
+		}
+	}
+	if n := a.count(`SELECT count(*) FROM comments WHERE body LIKE '%!(%'`); n != 0 {
+		var ex string
+		a.store.db.QueryRow(`SELECT body FROM comments WHERE body LIKE '%!(%' LIMIT 1`).Scan(&ex)
+		t.Errorf("%d comments have unfilled slots: %s", n, ex)
+	}
+}
