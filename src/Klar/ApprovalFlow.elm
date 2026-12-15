@@ -242,6 +242,9 @@ buttons) is English unless the `settings` give a language. Names and comments co
 
 import Html exposing (Html)
 import Html.Attributes as Attr
+import Klar.ApprovalFlow.Helpers exposing (timeElement, viewDue)
+import Klar.ApprovalFlow.Text exposing (Texts, texts)
+import Klar.ApprovalFlow.Types exposing (Config, Env, defaultConfig)
 import Klar.Avatar as Avatar
 import Klar.Avatar.Entry as AvatarEntry
 import Klar.Badge as Badge
@@ -909,38 +912,10 @@ type Attribute approver msg
     = Attribute (Config approver msg -> Config approver msg)
 
 
-type alias Config approver msg =
-    { locale : Locale
-    , settings : Settings
-    , horizontal : Bool
-    , label : Maybe String
-    , viewer : Maybe approver
-    , onApprove : Maybe msg
-    , onReject : Maybe msg
-    , onReturn : Maybe msg
-    , deciding : Bool
-    , headingLevel : Int
-    , onRetry : Maybe msg
-    , id : Maybe String
-    }
-
-
 configure : List (Attribute approver msg) -> Config approver msg
 configure attributes =
     List.foldl (\(Attribute change) config -> change config)
-        { locale = Locale.default
-        , settings = Settings.default
-        , horizontal = False
-        , label = Nothing
-        , viewer = Nothing
-        , onApprove = Nothing
-        , onReject = Nothing
-        , onReturn = Nothing
-        , deciding = False
-        , headingLevel = 3
-        , onRetry = Nothing
-        , id = Nothing
-        }
+        defaultConfig
         attributes
 
 
@@ -1069,90 +1044,6 @@ buttons that had the focus are gone. There is no id by default.
 id : String -> Attribute approver msg
 id value =
     Attribute (\config -> { config | id = Just value })
-
-
-
--- TEXT
-
-
-type alias Texts =
-    { label : String
-    , waitingFor : Int -> String
-    , inProgress : String
-    , approved : String
-    , rejected : String
-    , notReached : String
-    , pending : String
-    , everyone : String
-    , anyOne : Int -> String
-    , countApproved : Int -> Int -> String
-    , due : String
-    , overdue : String
-    , approve : String
-    , reject : String
-    , yourDecision : String -> String
-    , you : String
-    , stepNumber : Int -> String
-    , empty : String
-    , loading : String
-    , summaryApproved : String
-    , summaryRejected : Int -> String -> String
-    , summaryInProgress : Int -> Int -> String -> String
-    , notNeeded : String
-    , notAskedYet : String
-    , countRejected : Int -> Int -> String
-    , atLeast : Int -> Int -> String
-    , returned : String
-    , returnForChanges : String
-    , summaryReturned : Int -> String -> String
-    , waitingForChanges : String
-    , actingFor : String -> String -> String
-    , forSeat : String -> String
-    }
-
-
-texts : Locale -> Texts
-texts loc =
-    let
-        pick nb en =
-            Locale.pick loc { nb = nb, en = en }
-
-        number n =
-            Format.int loc n
-    in
-    { label = pick "Godkjenningssteg" "Approval steps"
-    , waitingFor = \n -> pick ("Venter på steg " ++ number n) ("Waiting for step " ++ number n)
-    , inProgress = pick "Pågår" "In progress"
-    , approved = pick "Godkjent" "Approved"
-    , rejected = pick "Avvist" "Rejected"
-    , notReached = pick "Ikke aktuelt" "Not reached"
-    , pending = pick "Venter på svar" "Pending"
-    , everyone = pick "Alle må godkjenne" "All must approve"
-    , anyOne = \n -> pick ("Én av " ++ number n ++ " må godkjenne") ("Any one of " ++ number n ++ " must approve")
-    , countApproved = \yes total -> pick (number yes ++ " av " ++ number total ++ " godkjent") (number yes ++ " of " ++ number total ++ " approved")
-    , due = pick "Frist" "Due"
-    , overdue = pick "Over fristen" "Overdue"
-    , approve = pick "Godkjenn" "Approve"
-    , reject = pick "Avvis" "Reject"
-    , yourDecision = \title -> pick ("Din beslutning om " ++ title) ("Your decision on " ++ title)
-    , you = pick "du" "you"
-    , stepNumber = \n -> pick ("Steg " ++ number n) ("Step " ++ number n)
-    , empty = pick "Ingen godkjenning kreves" "No approval is required"
-    , loading = pick "Laster godkjenningen" "Loading the approval"
-    , summaryApproved = pick "Godkjent" "Approved"
-    , summaryRejected = \n title -> pick ("Avvist i steg " ++ number n ++ " (" ++ title ++ ")") ("Rejected at step " ++ number n ++ " (" ++ title ++ ")")
-    , summaryInProgress = \n total title -> pick ("Pågår: steg " ++ number n ++ " av " ++ number total ++ " (" ++ title ++ ")") ("In progress: step " ++ number n ++ " of " ++ number total ++ " (" ++ title ++ ")")
-    , notNeeded = pick "Ikke nødvendig" "Not needed"
-    , notAskedYet = pick "Ikke spurt ennå" "Not asked yet"
-    , countRejected = \no total -> pick (number no ++ " av " ++ number total ++ " avvist") (number no ++ " of " ++ number total ++ " rejected")
-    , atLeast = \n total -> pick (number n ++ " av " ++ number total ++ " må godkjenne") (number n ++ " of " ++ number total ++ " must approve")
-    , returned = pick "Sendt tilbake for endringer" "Returned for changes"
-    , returnForChanges = pick "Send tilbake for endringer" "Return for changes"
-    , summaryReturned = \n title -> pick ("Sendt tilbake for endringer i steg " ++ number n ++ " (" ++ title ++ ")") ("Returned for changes at step " ++ number n ++ " (" ++ title ++ ")")
-    , waitingForChanges = pick "Venter på endringer" "Waiting for changes"
-    , actingFor = \deputy seat -> deputy ++ pick (" på vegne av " ++ seat) (" for " ++ seat)
-    , forSeat = \seat -> pick (" på vegne av " ++ seat) (" for " ++ seat)
-    }
 
 
 
@@ -1296,19 +1187,6 @@ viewFlow person config freshness theFlow =
             wrap config
                 { modifiers = [], freshness = freshness, busy = False, live = summary }
                 (notice :: children)
-
-
-type alias Env approver msg =
-    { config : Config approver msg
-    , t : Texts
-    , person : approver -> Avatar.Entry
-    , current : Maybe Int
-    , total : Int
-    , canDecide : Bool
-
-    -- the decide buttons are busy: a decision of the viewer is on its way
-    , busy : Bool
-    }
 
 
 {-| Who may press the decide buttons: the pending approvers of the step being decided
@@ -1682,44 +1560,6 @@ viewStep env index (Step data) state =
             , viewActions env state isCurrent data.title
             ]
         ]
-
-
-viewDue : Env approver msg -> Bool -> Time.Posix -> Html msg
-viewDue env isOverdue due =
-    Html.span
-        [ Internal.cls
-            [ "klar-approval__due"
-            , if isOverdue then
-                "klar-approval__due--overdue"
-
-              else
-                ""
-            ]
-        ]
-        [ Html.text (env.t.due ++ " ")
-        , timeElement env due
-        ]
-
-
-timeElement : Env approver msg -> Time.Posix -> Html msg
-timeElement env time =
-    let
-        config =
-            env.config
-    in
-    Html.time
-        ([ Internal.cls [ "klar-approval__time", "klar-tabular" ]
-         , Attr.attribute "datetime" (Date.posixToIso time)
-         ]
-            ++ (case Settings.now config.settings of
-                    Just current ->
-                        [ Attr.title (Format.relative config.locale current time) ]
-
-                    Nothing ->
-                        []
-               )
-        )
-        [ Html.text (Settings.dateTime (Settings.withLocale config.locale config.settings) time) ]
 
 
 {-| One approver. No decision yet is "Pending" only on the step being decided: on a step
