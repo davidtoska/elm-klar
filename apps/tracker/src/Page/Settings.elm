@@ -46,14 +46,16 @@ view ctx =
         , Card.view []
             [ Layout.stack [ Layout.gap 6 ]
                 [ SegmentedControl.view
-                    [ SegmentedControl.id "setting-language"
+                    [ SegmentedControl.settings ctx.settings
+                    , SegmentedControl.id "setting-language"
                     , SegmentedControl.label (Copy.language l)
                     , SegmentedControl.options [ SegmentedControl.option Locale.en "English", SegmentedControl.option Locale.nb "Norsk" ]
                     , SegmentedControl.selected l
                     , SegmentedControl.onChange SetLocale
                     ]
                 , SegmentedControl.view
-                    [ SegmentedControl.id "setting-theme"
+                    [ SegmentedControl.settings ctx.settings
+                    , SegmentedControl.id "setting-theme"
                     , SegmentedControl.label (Copy.theme l)
                     , SegmentedControl.options
                         [ SegmentedControl.option Theme.Light (Copy.light l)
@@ -64,7 +66,8 @@ view ctx =
                     , SegmentedControl.onChange SetMode
                     ]
                 , SegmentedControl.view
-                    [ SegmentedControl.id "setting-density"
+                    [ SegmentedControl.settings ctx.settings
+                    , SegmentedControl.id "setting-density"
                     , SegmentedControl.label (Copy.density l)
                     , SegmentedControl.options
                         [ SegmentedControl.option Theme.Comfortable (Copy.comfortable l)

@@ -74,8 +74,8 @@ To run the server by hand: `go run ./server --demo --port 0 --db /tmp/tracker.sq
 
 ```sh
 npm test               # go test ./server
-npm run test:elm       # elm-test --offline: 50 cases (tests/RouteTest.elm, tests/ApiTest.elm)
-npm run test:browser   # browser cases C1, C2, C3, C9, C10 (scripts/browser.test.mjs)
+npm run test:elm       # elm-test --offline: 72 cases (tests/RouteTest.elm, tests/ApiTest.elm, tests/RuleParamsTest.elm)
+npm run test:browser   # 10 browser cases: C1, C2, C3, C4, C4b, C4c, C4d, C9, C10, C12 (scripts/browser.test.mjs)
 npm run verify         # elm make (optimized), go test, elm-test and the browser file
 ```
 
