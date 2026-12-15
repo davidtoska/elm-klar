@@ -544,3 +544,57 @@ test('S9 account form: a duplicate code lands on the field, a system account say
   await see(page, 'Locked: system account');
   assert.deepEqual(problems(page, /401|422|Failed to load resource/), []);
 });
+
+// S10: the journal keeps its source filter in the address; an entry posted gross shows its generated
+// VAT line and the NOK amounts beside EUR; the author is refused with the reason, another person
+// reverses it, and two fast presses make one reversal.
+test('S10 journal: filter survives reload, generated line marked, own reversal refused, double press reverses once', { timeout: 60000 * 6 }, async () => {
+  // Earlier cases may have left someone else signed in: start from a clean browser and sign in as the controller.
+  await page.send('Network.clearBrowserCookies');
+  await visit('/journal?source=manual');
+  await page.wait(`!!document.querySelector('input[type=email],input[autocomplete=username]')`, 'the sign-in form');
+  await fill(page, 'Email', KARI.email);
+  await fill(page, 'Password', KARI.password);
+  await page.key('Enter');
+  await settled('Journal');
+  await page.wait(`document.querySelectorAll('tbody tr').length > 1`, 'manual entries');
+  await page.send('Page.reload');
+  await settled('Journal');
+  assert.match(await page.evaluate('location.search'), /source=manual/, 'a reload keeps the filter');
+  assert.ok(await page.evaluate(`!Array.from(document.querySelectorAll('tbody tr')).some(r => /Invoice|Payment/.test(r.children[3]?.textContent || ''))`), 'only manual entries are listed');
+
+  const accounts = (await api(app.url, cookie, 'GET', '/api/accounts?pageSize=200')).body.items;
+  const id = code => accounts.find(a => a.code === code).id;
+  const today = new Date().toISOString().slice(0, 10);
+  const entry = memo => ({ date: today, memo, currency: 'EUR', ratePpm: 11650000, lines: [{ accountId: id('6540'), debit: 12500, credit: 0, vatCode: '1' }, { accountId: id('1920'), debit: 0, credit: 12500 }] });
+  const anna = await sessionCookie(app.url, ANNA);
+  const own = (await api(app.url, cookie, 'POST', '/api/journal', entry('S10 eget bilag'))).body;
+  assert.ok(own.id, 'the controller posted an entry');
+  assert.equal(own.lineItems.length, 3, 'the gross line became net plus a generated VAT line');
+
+  await visit(`/journal/${own.id}`);
+  await settled(own.number);
+  await see(page, 'Generated');
+  await see(page, 'Debit NOK');
+  await fill(page, 'Reason', 'Feil leverandør');
+  await click(page, 'button', 'Reverse the entry');
+  await see(page, 'someone other than its author');
+  assert.equal((await api(app.url, cookie, 'GET', `/api/journal/${own.id}`)).body.status, 'posted', 'the refused reversal changed nothing');
+
+  const theirs = (await api(app.url, anna, 'POST', '/api/journal', entry('S10 annas bilag'))).body;
+  await visit(`/journal/${theirs.id}`);
+  await settled(theirs.number);
+  await fill(page, 'Reason', 'Dobbelttrykk');
+  const target = byRole('button', 'Reverse the entry');
+  const position = await page.evaluate(`(() => { const e = ${target}; e.scrollIntoView({block: 'center'}); const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+  for (let i = 0; i < 2; i++) {
+    await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...position, button: 'left', clickCount: 1 });
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...position, button: 'left', clickCount: 1 });
+  }
+  await page.wait(`location.pathname.startsWith('/journal/') && location.pathname !== '/journal/${theirs.id}'`, 'the reversal entry');
+  const after = (await api(app.url, cookie, 'GET', `/api/journal/${theirs.id}`)).body;
+  assert.equal(after.status, 'reversed');
+  const reversals = (await api(app.url, cookie, 'GET', `/api/journal?q=${encodeURIComponent('Reversal of ' + theirs.number)}&pageSize=50`)).body;
+  assert.equal(reversals.total, 1, 'two presses made one reversal');
+  assert.deepEqual(problems(page, /401|403|422|Failed to load resource/), []);
+});

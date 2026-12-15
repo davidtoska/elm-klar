@@ -19,11 +19,11 @@ import Page.Customer
 import Page.CustomerForm
 import Page.Customers
 import Page.Dashboard
-import Page.Entry
 import Page.EntryForm
 import Page.Invoice
 import Page.Invoices
 import Page.Journal
+import Page.JournalEntry
 import Page.Periods
 import Route exposing (Route)
 import Ui exposing (Effect(..))
@@ -37,7 +37,7 @@ type Page
     | AccountFormPage Page.AccountForm.Model
     | CustomerPage Page.Customer.Model
     | CustomerFormPage Page.CustomerForm.Model
-    | EntryPage Page.Entry.Model
+    | EntryPage Page.JournalEntry.Model
     | EntryFormPage Page.EntryForm.Model
     | InvoicePage Page.Invoice.Model
     | DashboardPage Page.Dashboard.Model
@@ -63,7 +63,7 @@ type Msg
     | AccountFormMsg Page.AccountForm.Msg
     | CustomerMsg Page.Customer.Msg
     | CustomerFormMsg Page.CustomerForm.Msg
-    | EntryMsg Page.Entry.Msg
+    | EntryMsg Page.JournalEntry.Msg
     | EntryFormMsg Page.EntryForm.Msg
     | InvoiceMsg Page.Invoice.Msg
     | DashboardMsg Page.Dashboard.Msg
@@ -114,7 +114,7 @@ update settings msg model =
             Page.Accounts.update inner model.accounts |> listed (\next -> { model | accounts = next }) AccountsMsg
 
         ( JournalMsg inner, _ ) ->
-            Page.Journal.update inner model.journal |> listed (\next -> { model | journal = next }) JournalMsg
+            Page.Journal.update settings inner model.journal |> listed (\next -> { model | journal = next }) JournalMsg
 
         ( CustomersMsg inner, _ ) ->
             Page.Customers.update settings inner model.customers |> listed (\next -> { model | customers = next }) CustomersMsg
@@ -135,7 +135,7 @@ update settings msg model =
             embed CustomerFormPage CustomerFormMsg (Page.CustomerForm.update settings inner page) model
 
         ( EntryMsg inner, EntryPage page ) ->
-            embed EntryPage EntryMsg (Page.Entry.update settings inner page) model
+            embed EntryPage EntryMsg (Page.JournalEntry.update settings inner page) model
 
         ( EntryFormMsg inner, EntryFormPage page ) ->
             embed EntryFormPage EntryFormMsg (Page.EntryForm.update settings inner page) model
@@ -229,7 +229,7 @@ enter seed settings query route model =
             Page.CustomerForm.init seed Page.CustomerForm.Edit (Just id) |> open CustomerFormPage CustomerFormMsg
 
         Route.JournalDetail id ->
-            Page.Entry.init seed settings id |> open EntryPage EntryMsg
+            Page.JournalEntry.init seed settings id |> open EntryPage EntryMsg
 
         Route.JournalNew ->
             Page.EntryForm.init seed settings |> open EntryFormPage EntryFormMsg
@@ -250,7 +250,7 @@ enter seed settings query route model =
             Page.Accounts.enter query model.accounts |> listed (\next -> { fresh | accounts = next }) AccountsMsg
 
         Route.Journal ->
-            Page.Journal.enter query model.journal |> listed (\next -> { fresh | journal = next }) JournalMsg
+            Page.Journal.enter seed query model.journal |> listed (\next -> { fresh | journal = next }) JournalMsg
 
         Route.Customers ->
             Page.Customers.enter seed query model.customers |> listed (\next -> { fresh | customers = next }) CustomersMsg
@@ -317,7 +317,7 @@ view context allowed userName route model =
             Html.map CustomerFormMsg (Page.CustomerForm.view settings page)
 
         ( _, EntryPage page ) ->
-            Html.map EntryMsg (Page.Entry.view settings allowed page)
+            Html.map EntryMsg (Page.JournalEntry.view settings allowed page)
 
         ( _, EntryFormPage page ) ->
             Html.map EntryFormMsg (Page.EntryForm.view settings page)

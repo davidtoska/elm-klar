@@ -236,6 +236,15 @@ CREATE TABLE saved_views(
   PRIMARY KEY(user_id, list));
 `},
 	{7, "ledger foundation: chart, VAT codes, period balances", foundationSQL()},
+	{8, "journal: exchange rates and the reversal link", `
+CREATE TABLE exchange_rates(
+  currency TEXT NOT NULL, rate_date TEXT NOT NULL, rate_ppm INTEGER NOT NULL,
+  source TEXT NOT NULL DEFAULT 'seed' CHECK(source IN ('seed','simulated')),
+  PRIMARY KEY(currency, rate_date));
+ALTER TABLE journal_entries ADD COLUMN reversed_by_id INTEGER REFERENCES journal_entries(id);
+UPDATE journal_entries SET reversed_by_id=(SELECT r.id FROM journal_entries r WHERE r.reverses_id=journal_entries.id);
+CREATE INDEX journal_entries_author ON journal_entries(created_by);
+`},
 }
 
 func (s *Store) migrate() error {

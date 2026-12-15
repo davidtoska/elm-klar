@@ -27,7 +27,6 @@ import Copy.Accounts as Words
 import Copy.Lists as Lists
 import Dict
 import Html exposing (Html)
-import Json.Decode as Decode exposing (Decoder)
 import Json.Encode as Encode
 import Klar.Alert as Alert
 import Klar.Card as Card
@@ -49,6 +48,7 @@ import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Klar.TreeSelect as TreeSelect
 import Klar.Validate as Validate
+import Page.AccountMeta exposing (Header, Meta, headerName, metaDecoder, vatName)
 import Route
 import Ui exposing (Effect(..))
 
@@ -193,70 +193,6 @@ conflictIds =
                     "kind"
         )
         [ CCode, CName, CNameNb, CKind ]
-
-
-
--- WHAT THE FORM NEEDS FROM THE SERVER
-
-
-type alias VatCode =
-    { code : String
-    , name : String
-    , nameNb : String
-    }
-
-
-type alias Header =
-    { id : Int
-    , code : String
-    , name : String
-    , nameNb : String
-    , kind : String
-    , parentId : Maybe Int
-    }
-
-
-type alias Meta =
-    { vatCodes : List VatCode
-    , headers : List Header
-    }
-
-
-metaDecoder : Decoder Meta
-metaDecoder =
-    let
-        vat =
-            Decode.map3 VatCode
-                (Decode.field "code" Decode.string)
-                (Decode.field "name" Decode.string)
-                (Decode.field "nameNb" Decode.string)
-
-        chartRow =
-            Decode.map2 Tuple.pair
-                (Decode.field "postable" Decode.bool)
-                (Decode.map6 Header
-                    (Decode.field "id" Decode.int)
-                    (Decode.field "code" Decode.string)
-                    (Decode.field "name" Decode.string)
-                    (Decode.field "nameNb" Decode.string)
-                    (Decode.field "kind" Decode.string)
-                    (Decode.field "parentId" (Decode.nullable Decode.int))
-                )
-    in
-    Decode.map2 Meta
-        (Decode.field "vatCodes" (Decode.list vat))
-        (Decode.field "chart" (Decode.list chartRow)
-            |> Decode.map (List.filterMap (\( postable, header ) -> ifHeader postable header))
-        )
-
-
-ifHeader : Bool -> Header -> Maybe Header
-ifHeader postable header =
-    if postable then
-        Nothing
-
-    else
-        Just header
 
 
 
@@ -803,32 +739,6 @@ sections settings model meta bound f =
             ]
         ]
     ]
-
-
-headerName : Locale.Locale -> Header -> String
-headerName locale h =
-    Locale.pick locale
-        { nb =
-            if String.isEmpty h.nameNb then
-                h.name
-
-            else
-                h.nameNb
-        , en = h.name
-        }
-
-
-vatName : Locale.Locale -> VatCode -> String
-vatName locale v =
-    Locale.pick locale
-        { nb =
-            if String.isEmpty v.nameNb then
-                v.name
-
-            else
-                v.nameNb
-        , en = v.name
-        }
 
 
 viewConflict : Settings -> Model -> Html Msg

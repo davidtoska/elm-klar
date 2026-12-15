@@ -34,6 +34,9 @@ var routeTable = []route{
 	{kind: kindWrite, method: "PUT", pattern: "/api/accounts/{id}", permission: "account.manage", handler: updateAccount},
 
 	{kind: kindRead, method: "GET", pattern: "/api/journal", permission: "ledger.read", handler: listJournal},
+	{kind: kindRead, method: "GET", pattern: "/api/journal/export.csv", permission: "ledger.read", handler: exportJournal},
+	{kind: kindRead, method: "GET", pattern: "/api/rates", permission: permAny, handler: listRates},
+	{kind: kindRead, method: "GET", pattern: "/api/rates/on", permission: permAny, handler: getRateOn},
 	{kind: kindWrite, method: "POST", pattern: "/api/journal", permission: "journal.post", handler: createJournal},
 	{kind: kindRead, method: "GET", pattern: "/api/journal/{id}", permission: "ledger.read", handler: getJournal},
 	{kind: kindWrite, method: "POST", pattern: "/api/journal/{id}/reverse", permission: "journal.reverse", handler: reverseJournal},

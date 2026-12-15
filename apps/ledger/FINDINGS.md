@@ -152,3 +152,11 @@ Format: what, where, workaround. Nothing in the library was changed.
     so `isDirty` compares the chosen value with the loaded one by hand. Wanted: a `Spec.treeChoice` field.
 24. **Disabled or read-only controls need a reason text that the component does not draw.** A system account's locked fields show
     their reason as the field `hint`; there is no "locked" state in `TextInput` or `Select` with a tooltip slot.
+
+## Slice S10, run B16
+
+25. **`SegmentedControl` offers no overflow for many options.** The journal's source filter has six choices and fits only on a wide
+    window; there is no collapse into a `Select`. Workaround: six short labels. Wanted: a `SegmentedControl` that falls back to a menu when it does not fit.
+26. **`SavedViews` still cannot show the filters (finding 19) and the journal repeats the customers page's 60 lines of rule-to-filter
+    mapping.** `ruleOf`, `filtersOf` and `fields` are copied between `Page.Customers` and `Page.Journal`. Wanted: `ServerList` or `FilterBar`
+    that owns filters in the address, so a page writes the filters once.

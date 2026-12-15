@@ -69,8 +69,8 @@ their own transport types until the slice that replaces them.
 | `/accounts` | Chart of accounts | built (2026-12-15, S9): `Splitter` with the `Tree` (filter finds by code or either name; typing a full code chooses it), the chosen account with facts, 12-month sparkline (`GET /api/accounts/:id/trend`) and the last ten postings; Enter or "Open ledger" opens the ledger |
 | `/accounts/:id` | Account ledger | built (S9): opening, debit, credit and closing in a `Stat` row from the server; fixed order date then entry with one toggle; unsortable columns, no search; date range, counterparty and order in the address; running balance hidden with a counterparty; server CSV. Deviation: plain controls instead of `FilterBar` (three filters, none a rule) |
 | `/accounts/new`, `/accounts/:id/edit` | Account form | built (S9): code, both names, kind, parent (`TreeSelect`, its problem through `Form.outside`), default VAT code, postable, active; system accounts lock code, kind, parent and say why; 409 resolver; leave guard |
-| `/journal` | Journal | built (list, query in the address); S10 adds filters and saved views |
-| `/journal/:id` | Journal entry | partial: `Copy.Legacy`; S10 |
+| `/journal` | Journal | built (S10, 15 Dec: list with source and status filters and the search in the address, saved views, CSV export); no author or number-range control in the client yet (the server takes `author`, `numberFrom`, `numberTo`), no row menu |
+| `/journal/:id` | Journal entry | built (S10, 15 Dec: `Page.JournalEntry`; lines in the entry currency with NOK beside them, generated VAT lines marked, reversal form with the four-eyes refusal shown) |
 | `/journal/new` | New journal entry | partial: form with rows, no grid; S11 |
 | `/customers` | Customers | built (2026-12-15, S7): the active and overdue filters and the query in the address, saved views per user on the server (`SavedViews`), the server's CSV through `Link.serverFile`; planned: a filter bar for country and currency (the server takes both) |
 | `/customers/:id` | Customer | built (2026-12-15, S7): tabs as routes (`?tab=invoices`, `statement`, `history`), four tiles, a bar chart of the revenue by month, the invoices, the statement of open items for a range of dates, a timeline of documents and changes, notes edited in place (`InlineEdit`), an `Alert` over the credit limit; `Copy.Customers`, no `Copy.Legacy` |
@@ -127,6 +127,18 @@ values with commas), `active`, `overdue`, `q`; sorts include `overdue` and `last
 `GET /api/customers/:id/statement?from=&to=` lists open items with a running NOK balance;
 `GET /api/customers/export.csv` takes the list's parameters, streams a UTF-8 file with a byte order
 mark, guards cells that start with `=`, `+`, `-`, `@` and writes an `export.csv` audit row;
+Journal posting rules (S10, 15 Dec, migration 8): `POST /api/journal` takes `vatCode` on a line; the amount is then
+gross, the server posts the net on the line and the tax on the code's VAT account as a generated line (same side),
+and a reverse-charge code adds the input/output pair. A VAT code must exist and fit the account kind (output on
+revenue, input and reverse on expense or asset). Accounts 1500 and 2400 (control accounts) are refused for manual
+posting, on the line (`lines.N.accountId`). A reversal is dated on or after the entry, needs a reason, is refused with
+403 `sameUser` for the entry's author unless the user is admin, and sets `reversed_by_id`. Not built: 409
+`vatTermFiled` (no VAT terms until S20). `exchange_rates` (currency, rate_date, rate_ppm, source) is filled by the seed
+with one synthetic rate per currency and day; `GET /api/rates?currency=&from=&to=` and `GET /api/rates/on?currency=&date=`
+(latest on or before; NOK is 1; 404 `noRate`). `GET /api/journal` filters: `source` (manual, opening, invoice,
+credit_note, payment, bank, vat), `status`, `currency`, `accountId`, `author` (user id), `numberFrom`, `numberTo`
+(`123` or `JE-000123`), `q` (number, memo, and an amount such as `1234.50`); `GET /api/journal/export.csv` takes the same.
+
 `GET|PUT /api/views/:list` keeps `{views}` per user for journal, customers and invoices (64 KiB).
 Deviation: customer numbers stay `C-00001` (the plan says `K-000001`).
 Preferences (S6, COMMON 1.14): table `preferences(user_id, json)` (migration 5); `GET /api/session`
