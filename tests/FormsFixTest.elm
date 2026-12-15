@@ -692,15 +692,15 @@ formTests =
                             |> Query.fromHtml
                 in
                 Expect.all
-                    [ count [ Selector.id "billing-summary" ] 1
-                    , count [ Selector.id "billing-status" ] 1
-                    , count [ Selector.id "shipping-summary" ] 1
-                    , count [ Selector.id "shipping-status" ] 1
-                    , count [ Selector.id "form-summary" ] 0
-                    , count [ Selector.id "form-status" ] 0
+                    [ count [ Selector.id "billing--summary" ] 1
+                    , count [ Selector.id "billing--status" ] 1
+                    , count [ Selector.id "shipping--summary" ] 1
+                    , count [ Selector.id "shipping--status" ] 1
+                    , count [ Selector.id "form--summary" ] 0
+                    , count [ Selector.id "form--status" ] 0
                     ]
                     page
-        , test "without a form id the summary and the status line use form-summary and form-status" <|
+        , test "without a form id the summary and the status line use form--summary and form--status" <|
             \_ ->
                 let
                     page =
@@ -711,8 +711,8 @@ formTests =
                             |> Query.fromHtml
                 in
                 Expect.all
-                    [ count [ Selector.id "form-summary" ] 1
-                    , count [ Selector.id "form-status" ] 1
+                    [ count [ Selector.id "form--summary" ] 1
+                    , count [ Selector.id "form--status" ] 1
                     ]
                     page
         , test "an empty summary draws nothing, an idle status keeps its region and its live line" <|
@@ -723,9 +723,9 @@ formTests =
                     ]
                     |> Query.fromHtml
                     |> Expect.all
-                        [ count [ Selector.id "billing-summary" ] 0
-                        , count [ Selector.id "billing-status" ] 1
-                        , Query.find [ Selector.id "billing-status" ] >> Query.has [ Selector.attribute (Attr.tabindex -1) ]
+                        [ count [ Selector.id "billing--summary" ] 0
+                        , count [ Selector.id "billing--status" ] 1
+                        , Query.find [ Selector.id "billing--status" ] >> Query.has [ Selector.attribute (Attr.tabindex -1) ]
                         , Query.find [ Selector.attribute (Attr.attribute "role" "status") ] >> Query.hasNot [ Selector.text "Saving" ]
                         ]
         , test "the status region and its live line are the same element in every state" <|
@@ -774,7 +774,7 @@ formTests =
                 FormLayout.status [ FormLayout.id "billing" ] (FormLayout.Failed (Remote.problem Remote.timeout))
                     |> Query.fromHtml
                     |> Expect.all
-                        [ Query.has [ Selector.id "billing-status" ]
+                        [ Query.has [ Selector.id "billing--status" ]
                         , Query.findAll [ Selector.attribute (Attr.attribute "role" "alert") ] >> Query.count (Expect.equal 1)
                         , Query.find [ Selector.attribute (Attr.attribute "role" "status") ] >> Query.children [] >> Query.count (Expect.equal 0)
                         ]

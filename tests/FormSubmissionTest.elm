@@ -173,4 +173,38 @@ suite =
                                     , \_ -> Expect.equal retrying (Tuple.first (Form.finish first.ticket (Ok "Old") form retrying))
                                     ]
                                     ()
+        , test "the ids of the status region, the summary and the announcement do not meet fields named Status, Summary and Asked" <|
+            \_ ->
+                let
+                    order =
+                        Spec.define "order"
+                            (\status summary asked -> { status = status, summary = summary, asked = asked })
+                            (\status summary asked -> { status = status, summary = summary, asked = asked })
+                            |> Spec.with (Spec.text "Status")
+                            |> Spec.with (Spec.text "Summary" |> Spec.required)
+                            |> Spec.with (Spec.text "Asked")
+                            |> Spec.build
+
+                    handles =
+                        Form.fields order
+
+                    tried =
+                        (Form.submit Locale.en order (Form.init order)).state
+
+                    drawnSummary =
+                        Form.summary (Form.bind Locale.en identity order tried) |> Query.fromHtml
+                in
+                Expect.all
+                    [ \_ ->
+                        Expect.equal [ "order-status", "order-summary", "order-asked" ]
+                            [ Form.domId handles.status, Form.domId handles.summary, Form.domId handles.asked ]
+                    , \_ ->
+                        Submission.view [] (Form.submission tried)
+                            |> Query.fromHtml
+                            |> Query.has [ Selector.id "order--status" ]
+                    , \_ -> drawnSummary |> Query.findAll [ Selector.id "order--summary" ] |> Query.count (Expect.equal 1)
+                    , \_ -> drawnSummary |> Query.findAll [ Selector.id "order--asked" ] |> Query.count (Expect.equal 1)
+                    , \_ -> drawnSummary |> Query.findAll [ Selector.id "order-summary" ] |> Query.count (Expect.equal 0)
+                    ]
+                    ()
         ]

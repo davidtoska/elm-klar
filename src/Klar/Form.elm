@@ -1,7 +1,7 @@
 module Klar.Form exposing
     ( Form, State, Msg, Field, Rows, Problem, View
     , fields
-    , init, set, setOption, get, query, rawFiles, rowFields, fillRows, toValues, isDirty, markClean, revert, update
+    , init, set, setOption, setOptions, get, query, rawFiles, rowFields, fillRows, toValues, isDirty, markClean, revert, update
     , submit, finish, submission
     , problems, hasProblems, outside, problem, problemInRow, rejected, reveal, focus, domId, goToProblem
     , awaiting, answered
@@ -241,9 +241,9 @@ runs at once ("the end date is after the start date"), on the step of its field;
 **A choice among thousands.** Give `select` the attribute `Select.serverSearch`
 (or `autocomplete` the attribute `Autocomplete.serverSearch`, or `transfer` the
 attribute `Transfer.serverSearch`), fetch the options when `query` changes, and
-load a saved value with `setOption`, so its label shows before the first search.
-A `transfer` shows its chosen items by the labels of the options it is given, so
-keep the saved items among them (the form has no `Transfer.setOptions` of its own).
+load a saved value with `setOption` (the saved values of a `multiSelect` or a
+`transfer` with `setOptions`), so its label shows before the first search. In
+the rows of a group every row has its own search: see `query`.
 
 **Several controls for one field.** A `choice` or `choices` field can be drawn by
 any of its controls, also by two at once or by a different one on a narrow screen:
@@ -300,7 +300,7 @@ at `RuleBuilder.focusId`), and they are then in the summary, the stepper marks a
 
 # Values and state
 
-@docs init, set, setOption, get, query, rawFiles, rowFields, fillRows, toValues, isDirty, markClean, revert, update
+@docs init, set, setOption, setOptions, get, query, rawFiles, rowFields, fillRows, toValues, isDirty, markClean, revert, update
 
 @docs submit, finish, submission
 
@@ -548,6 +548,36 @@ setOption =
     Core.setOption
 
 
+{-| Puts the values of a `choices` field together with their options, the
+counterpart of `setOption` for several values: the chosen values become the
+options' values, in their order (duplicates dropped, the first option of a value
+wins; a `transfer` keeps its own order, see `Transfer.order`), and a
+`multiSelect` shows them as chips and a `transfer` as rows of "Chosen" by their
+labels, also when the options it is drawn with are only the latest hits of a
+server search (`MultiSelect.serverSearch`, `Transfer.serverSearch`). A
+`multiTreeSelect` takes only the values and names them from its nodes. Like
+`set`, it does not change the baseline; call `markClean` after a load. For a
+field whose options are all there, `set` is enough.
+
+The form keeps these labels, so a control drawn for the field later (a transfer
+on a wide screen, a multi select on a narrow one) shows them too. It does not
+learn the labels of values the user picks: a `transfer` drawn after another
+control held the field names its rows by these labels only while the form knows
+the label of every chosen value, and otherwise by the items it is given ("Unknown
+value" for a saved value that is not among them). A `multiSelect` drawn later
+always keeps these labels.
+
+    Form.init form
+        |> Form.setOptions fields.dependsOn
+            (List.map (\service -> Select.option service.id service.name) saved.dependsOn)
+        |> Form.markClean
+
+-}
+setOptions : Field (List id) -> List (Select.Option id) -> State step -> State step
+setOptions =
+    Core.setOptions
+
+
 {-| The search text of a `select` or `multiSelect` field while its list is open,
 and `""` otherwise; for an `autocomplete` field the text to search for (it follows
 the typing after a pause, and is the label after `setOption`); for a `transfer`
@@ -573,6 +603,28 @@ text with the request so that a late answer to an old text can be dropped.
 
     -- in the view
     Form.select v fields.customer model.customers [ Select.serverSearch ]
+
+**In the rows of a group** (`Spec.rows`) every row's field has its own search
+text, list and chosen value; the options are an argument of the view, so the
+form keeps none of them. Give each row its own options: keep the results by the
+row's `domId`, which stays with the row while it lives and is not used again
+in the same `State`, and fetch for the row whose `query` changed. A new `init`
+numbers the rows from 1 again, so clear the kept results when you `init` the
+form again (after a save, for another record). One list for all rows would show
+one row's hits in every row.
+
+    -- the model: hits : Dict String (Remote (List (Select.Option ProductId)))
+    -- for a row field `product : Form.Field (Maybe ProductId)`
+    searches : Form.State () -> Form.State () -> List { row : String, text : String }
+    searches before after =
+        Form.rowFields fields.lines after
+            |> List.filter (\row -> Form.query row.product before /= Form.query row.product after)
+            |> List.map (\row -> { row = Form.domId row.product, text = Form.query row.product after })
+
+    -- in the view of a row
+    Form.select v row.product
+        (Dict.get (Form.domId row.product) model.hits |> Maybe.withDefault (Remote.Loaded []))
+        [ Select.serverSearch ]
 
 -}
 query : Field c -> State step -> String

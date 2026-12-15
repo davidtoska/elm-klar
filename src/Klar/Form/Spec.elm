@@ -741,6 +741,11 @@ twice. Positions ("Contact 2") are only for the words and for problems from the
 server. This keeps the state of a select or tag field with its row, makes a
 removed row's problems go with it, and lets an application keep a handle.
 
+**A select that searches the server in a row** (`Select.serverSearch`) has its
+own search text in every row, but its options are what the view is given: keep
+them per row by `Form.domId` of the row's field, or one row's hits show in
+every row (see `Form.query`).
+
 -}
 rows : { label : String, item : String } -> Form.Form () rowFields rowValues -> Spec (Form.Rows rowFields) (List rowValues)
 rows =

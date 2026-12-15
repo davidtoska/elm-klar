@@ -333,11 +333,17 @@ configure attributes =
 
 
 {-| The DOM id of the form. `view` puts it on the `form` element. The error
-summary and the status line make their own ids from it (`<id>-summary` and
-`<id>-status`), which is how `focusSummary` and `focusStatus` find them, so give
-the same id to all of them. Give every form on a page its own id: without one
-the summary and the status line use `form-summary` and `form-status`, and two
-forms without an id would share those ids.
+summary and the status line make their own ids from it (`<id>--summary` and
+`<id>--status`), which is how `focusSummary` and `focusStatus` find them, so give
+the same id to all of them. For a declared form ([Klar.Form](Klar-Form)) the id
+is the name given to `Spec.define`. The `--` keeps these ids apart from the
+fields: every field id is `<id>-` followed by slugs and numbers joined by a
+single `-`, never `--`, so fields named "Summary" or "Status" (`<id>-summary`,
+`<id>-status`) do not meet them. Give every form on a page its own id, and do not
+end one with `-` (a form `a-` with a field "Status" would meet the status line
+of a form `a`): without an id the summary and the status line use
+`form--summary` and `form--status`, and two forms without an id would share
+those ids.
 -}
 id : String -> Attribute msg
 id value =
@@ -659,7 +665,7 @@ requiredNote attributes =
 
 
 {-| Moves focus to the error summary of the form with this id (the one given to
-`FormLayout.id`), so that a screen reader reads it. Call it in the update that finds
+`FormLayout.id`; the summary's own DOM id is `<id>--summary`), so that a screen reader reads it. Call it in the update that finds
 problems on a submit, after the problems are in the model. The message is sent
 when it is done.
 -}
@@ -670,7 +676,8 @@ focusSummary formId done =
 
 summaryId : String -> String
 summaryId formId =
-    formId ++ "-summary"
+    -- `--`, as `statusId`: no field id holds it
+    formId ++ "--summary"
 
 
 
@@ -802,10 +809,10 @@ with the title, detail and code of the problem in `Failed` and, when `onRetry`
 is given and trying again could help, a "Try again" button. Put it in the button
 row (`actions`). Reads `id`, `onRetry`, `onDismiss` and `settings`.
 
-**Focus.** The message sits in a region that can take focus (`tabindex="-1"`,
-with the DOM id `<form id>-status`), and the region is always in the page, in
-every state, also `Idle`: when a save that had the focus on the region ends in
-`Idle`, the focus stays on it and does not fall to the page. "Saving ..." and
+**Focus.** The message sits in a region that can take focus: `tabindex="-1"`
+and the DOM id `<form id>--status`, which no field id can be (see `id`). The
+region is always in the page, in every state, also `Idle`: when a save that had
+the focus on the region ends in `Idle`, the focus stays on it and does not fall to the page. "Saving ..." and
 the text of `Succeeded` are written into a polite live line (`role="status"`)
 that is always there, so a screen reader announces them; the message of `Failed`
 is an alert (`role="alert"`), announced at once. The "Try again" button is replaced by "Saving ..."
@@ -925,7 +932,8 @@ focusStatus formId done =
 
 statusId : String -> String
 statusId formId =
-    formId ++ "-status"
+    -- `--`: a field id is the form id, `-` and a slug, and a slug never holds `--`
+    formId ++ "--status"
 
 
 
