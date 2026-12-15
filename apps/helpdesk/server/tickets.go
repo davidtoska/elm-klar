@@ -42,6 +42,8 @@ type Ticket struct {
 	WaitingOn          string   `json:"waitingOn"`
 	Type               string   `json:"type"`
 	TopicID            *int64   `json:"topicId"`
+	Topic              string   `json:"topic"`   // the contact reason's name in English, "" when none
+	TopicNb            string   `json:"topicNb"` // and in Norwegian
 	// Awaiting is whose turn it is: "agent" while the customer waits, else "customer".
 	Awaiting string  `json:"awaiting"`
 	Sla      SlaInfo `json:"sla"`
@@ -60,12 +62,12 @@ type Message struct {
 }
 
 const ticketFrom = ` FROM tickets t JOIN customers cu ON cu.id=t.customer_id JOIN organisations o ON o.id=cu.org_id
- JOIN queues qu ON qu.id=t.queue_id LEFT JOIN users u ON u.id=t.assignee_id `
+ JOIN queues qu ON qu.id=t.queue_id LEFT JOIN users u ON u.id=t.assignee_id LEFT JOIN topics tp ON tp.id=t.topic_id `
 
 const ticketColumns = `SELECT t.id,t.subject,t.status,t.priority,t.queue_id,qu.name,t.assignee_id,u.name,t.customer_id,cu.name,cu.org_id,o.name,t.channel,
  t.created_at,t.updated_at,t.first_response_due,t.resolution_due,t.first_responded_at,t.resolved_at,t.version,t.csat,t.csat_comment,
  t.waiting_on,t.type,t.sla_plan_id,t.next_due_at,t.at_risk_at,t.next_response_due,t.sla_paused_at,t.first_response_breached_at,t.resolution_breached_at,
- t.last_customer_message_at,t.last_agent_message_at,t.topic_id`
+ t.last_customer_message_at,t.last_agent_message_at,t.topic_id,COALESCE(tp.name,''),COALESCE(tp.name_nb,'')`
 
 var activeStatuses = map[string]bool{"new": true, "open": true, "pending": true}
 var allStatuses = []string{"new", "open", "pending", "solved", "closed"}
@@ -89,7 +91,7 @@ func scanTicket(row scanner) (Ticket, error) {
 	var assignee, first, resolved sql.NullString
 	err := row.Scan(&t.ID, &t.Subject, &t.Status, &t.Priority, &t.QueueID, &t.Queue, &assigneeID, &assignee, &t.CustomerID, &t.Customer, &t.OrgID, &t.Org,
 		&t.Channel, &t.CreatedAt, &t.UpdatedAt, &t.FirstResponseDueAt, &t.ResolutionDueAt, &first, &resolved, &t.Version, &csat, &t.CsatComment,
-		&t.WaitingOn, &t.Type, &t.st.planID, &t.st.nextDueAt, &t.st.atRiskAt, &t.st.nextResponseDue, &t.st.pausedAt, &t.st.frBreached, &t.st.resBreached, &t.st.lastCust, &t.st.lastAgent, &t.TopicID)
+		&t.WaitingOn, &t.Type, &t.st.planID, &t.st.nextDueAt, &t.st.atRiskAt, &t.st.nextResponseDue, &t.st.pausedAt, &t.st.frBreached, &t.st.resBreached, &t.st.lastCust, &t.st.lastAgent, &t.TopicID, &t.Topic, &t.TopicNb)
 	if err != nil {
 		return t, err
 	}
@@ -289,6 +291,8 @@ type ticketInput struct {
 	AssigneeID *int64  `json:"assigneeId"`
 	Tags       []int64 `json:"tags"`
 	Version    int     `json:"version"`
+	// TopicID is the contact reason; left out, an update keeps the ticket's own.
+	TopicID *int64 `json:"topicId"`
 }
 
 func exists(db DB, query string, args ...any) bool {
@@ -486,8 +490,15 @@ func updateTicket(c *Ctx) (any, error) {
 	if in.Status == cur.Status && in.WaitingOn == "" {
 		in.WaitingOn = cur.WaitingOn
 	}
-	waiting, err := c.checkMove(cur, in.Status, in.WaitingOn, hasPublicAgentMessage(c.db, id), in.AssigneeID)
+	topic, err := c.topicFor(cur.TopicID, in.TopicID)
 	if err != nil {
+		return nil, err
+	}
+	waiting, err := c.checkMove(cur, in.Status, in.WaitingOn, hasPublicAgentMessage(c.db, id), in.AssigneeID, topic)
+	if err != nil {
+		return nil, err
+	}
+	if err = c.saveTopic(id, cur.TopicID, topic); err != nil {
 		return nil, err
 	}
 	res, err := c.db.Exec(`UPDATE tickets SET subject=?,priority=?,queue_id=?,assignee_id=?,updated_at=?,version=version+1 WHERE id=? AND version=?`,
@@ -531,6 +542,7 @@ func updateTicket(c *Ctx) (any, error) {
 	diff("queueId", strconv.FormatInt(cur.QueueID, 10), strconv.FormatInt(in.QueueID, 10))
 	diff("assigneeId", idText(cur.AssigneeID), idText(in.AssigneeID))
 	diff("subject", cur.Subject, in.Subject)
+	diff("topicId", idText(cur.TopicID), idText(topic))
 	if err = c.audit("ticket.update", "ticket", id, "Ticket updated", changesDetail(changes)); err != nil {
 		return nil, err
 	}

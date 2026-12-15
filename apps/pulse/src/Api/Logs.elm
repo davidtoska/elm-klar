@@ -137,12 +137,8 @@ filterParams window search rule =
         ]
 
 
-linesPath : ServerList.Request -> String
-linesPath request =
-    let
-        window =
-            paramsWindow request.params
-    in
+linesPath : Window -> ServerList.Request -> String
+linesPath window request =
     "/logs"
         ++ Url.Builder.toQuery
             (Url.Builder.int "offset" request.offset
@@ -151,23 +147,14 @@ linesPath request =
             )
 
 
-paramsWindow : List ( String, String ) -> Window
-paramsWindow params =
-    let
-        find name =
-            List.filter (\( n, _ ) -> n == name) params |> List.head |> Maybe.andThen (Tuple.second >> String.toInt) |> Maybe.withDefault 0
-    in
-    { since = find "since", until = find "until" }
-
-
 histogramPath : Window -> String -> Rule.Rule -> String
 histogramPath window search rule =
     "/logs/histogram" ++ Url.Builder.toQuery (filterParams window search rule)
 
 
-exportPath : ServerList.Request -> String
-exportPath request =
-    "/logs/export.csv" ++ Url.Builder.toQuery (filterParams (paramsWindow request.params) request.query.search request.rule)
+exportPath : Window -> ServerList.Request -> String
+exportPath window request =
+    "/logs/export.csv" ++ Url.Builder.toQuery (filterParams window request.query.search request.rule)
 
 
 contextPath : Int -> String

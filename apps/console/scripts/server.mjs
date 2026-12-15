@@ -60,8 +60,10 @@ export function byRole(role, name) {
       return (e.textContent || e.value || '').trim();
     };
     const visible = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
-    return Array.from(document.querySelectorAll(${JSON.stringify(roles[role] || `[role=${role}]`)}))
-      .find(e => visible(e) && (name instanceof RegExp ? name.test(label(e)) : label(e) === name || label(e).startsWith(name)));
+    const all = Array.from(document.querySelectorAll(${JSON.stringify(roles[role] || `[role=${role}]`)})).filter(visible);
+    // an exact name wins over a prefix, so "Suspend" is not the state machine's "Suspend → Suspended"
+    return name instanceof RegExp ? all.find(e => name.test(label(e)))
+      : all.find(e => label(e) === name) || all.find(e => label(e).startsWith(name));
   })()`;
 }
 

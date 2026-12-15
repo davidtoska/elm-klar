@@ -17,7 +17,7 @@ func hasPublicAgentMessage(db DB, id int64) bool {
 // checkMove validates a status move against the machine and returns the waiting_on that
 // goes with the new status. pendingReply says a public agent message exists or comes in
 // the same request; assignee is the assignee the ticket will have.
-func (c *Ctx) checkMove(cur Ticket, to, waitingOn string, pendingReply bool, assignee *int64) (string, error) {
+func (c *Ctx) checkMove(cur Ticket, to, waitingOn string, pendingReply bool, assignee, topic *int64) (string, error) {
 	status := func(en, nb string) error { return oneInvalid("status", c.say(en, nb)) }
 	if to != cur.Status {
 		switch {
@@ -31,6 +31,10 @@ func (c *Ctx) checkMove(cur Ticket, to, waitingOn string, pendingReply bool, ass
 	}
 	if to == "solved" && assignee == nil {
 		return "", oneInvalid("assigneeId", c.say("A solved ticket needs an assignee.", "En løst sak trenger en ansvarlig."))
+	}
+	// From S11 a ticket needs a contact reason to be solved (the inbox opens the picker).
+	if to == "solved" && cur.Status != "solved" && topic == nil {
+		return "", oneInvalid("topic", c.say("Choose a contact reason before solving.", "Velg en kontaktårsak før du løser saken."))
 	}
 	if to != "pending" {
 		if waitingOn != "" {

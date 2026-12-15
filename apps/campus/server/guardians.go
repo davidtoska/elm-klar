@@ -1,6 +1,8 @@
 package main
 
 import (
+	klar "github.com/davidtoska/elm-klar/klar-go"
+
 	"database/sql"
 	"errors"
 )
@@ -8,7 +10,7 @@ import (
 // visibleGuardianCond narrows guardians to those a teacher may read: guardians of
 // full-view students (section 2). Administrators and registrars see every guardian.
 func (c *Ctx) visibleGuardianCond() (string, []any) {
-	if c.user.Role != roleTeacher {
+	if c.User.Role != roleTeacher {
 		return "", nil
 	}
 	groups := c.fullGroups()
@@ -24,18 +26,18 @@ func (c *Ctx) visibleGuardianCond() (string, []any) {
 }
 
 func (s *Server) guardiansList(c *Ctx) (any, error) {
-	l := &listSpec{
-		columns: `g.id,g.first_name,g.last_name,g.email,g.phone,g.language,g.version,
+	l := &klar.List{
+		Columns: `g.id,g.first_name,g.last_name,g.email,g.phone,g.language,g.version,
 			(SELECT count(*) FROM student_guardians sg WHERE sg.guardian_id=g.id)`,
-		from:        `guardians g`,
-		sorts:       map[string]string{"name": "g.sort_name", "children": "(SELECT count(*) FROM student_guardians sg WHERE sg.guardian_id=g.id)"},
-		defaultSort: "name", defaultDir: "ASC", pk: "g.id",
+		From:  `guardians g`,
+		Sorts: map[string]string{"name": "g.sort_name", "children": "(SELECT count(*) FROM student_guardians sg WHERE sg.guardian_id=g.id)"},
+		Sort:  "name", Key: "g.id",
 	}
 	if cond, args := c.visibleGuardianCond(); cond != "" {
-		l.and(cond, args...)
+		l.Where(cond, args...)
 	}
-	l.like(c.q("q"), "g.sort_name", "g.email")
-	return c.paged(l, func(rows *sql.Rows) (any, error) {
+	l.Search(c.Param("q"), "g.sort_name", "g.email")
+	return c.Page(l, func(rows *sql.Rows) (any, error) {
 		var id, version, children int64
 		var first, last, email, phone, lang string
 		if err := rows.Scan(&id, &first, &last, &email, &phone, &lang, &version, &children); err != nil {
@@ -47,16 +49,16 @@ func (s *Server) guardiansList(c *Ctx) (any, error) {
 }
 
 func (s *Server) guardianGet(c *Ctx) (any, error) {
-	id, err := c.pathID("id")
+	id, err := c.PathID("id")
 	if err != nil {
 		return nil, err
 	}
 	var first, last, email, phone, address, postal, city, lang string
 	var version int64
-	err = c.db.QueryRow(`SELECT first_name,last_name,email,phone,address,postal_code,city,language,version FROM guardians WHERE id=?`, id).
+	err = c.DB.QueryRow(`SELECT first_name,last_name,email,phone,address,postal_code,city,language,version FROM guardians WHERE id=?`, id).
 		Scan(&first, &last, &email, &phone, &address, &postal, &city, &lang, &version)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, c.notFound()
+		return nil, c.NotFound()
 	}
 	if err != nil {
 		return nil, err
@@ -64,14 +66,14 @@ func (s *Server) guardianGet(c *Ctx) (any, error) {
 	if cond, args := c.visibleGuardianCond(); cond != "" {
 		var n int
 		q := `SELECT count(*) FROM guardians g WHERE g.id=? AND ` + cond
-		if err = c.db.QueryRow(q, append([]any{id}, args...)...).Scan(&n); err != nil {
+		if err = c.DB.QueryRow(q, append([]any{id}, args...)...).Scan(&n); err != nil {
 			return nil, err
 		}
 		if n == 0 {
-			return nil, c.forbidden("guardian.read")
+			return nil, forbidden(c, "guardian.read")
 		}
 	}
-	children, err := rowsToList(c.db, `SELECT st.id,st.number,st.first_name,st.last_name,st.year_level,COALESCE(gr.name,''),st.status,
+	children, err := rowsToList(c.DB, `SELECT st.id,st.number,st.first_name,st.last_name,st.year_level,COALESCE(gr.name,''),st.status,
 		sg.relation,sg.is_primary,sg.is_billing,sg.receives_messages,sg.portal_access
 		FROM student_guardians sg JOIN students st ON st.id=sg.student_id LEFT JOIN groups gr ON gr.id=st.group_id
 		WHERE sg.guardian_id=? ORDER BY st.sort_name, st.id`,
@@ -84,7 +86,7 @@ func (s *Server) guardianGet(c *Ctx) (any, error) {
 			ch[k] = ch[k] == int64(1)
 		}
 	}
-	trail, err := trailOf(c.db, "guardian", id)
+	trail, err := trailOf(c.DB, "guardian", id)
 	if err != nil {
 		return nil, err
 	}

@@ -73,7 +73,7 @@ in
     , workflow : Workflow.Definition Choice
     , selectedNode : Maybe Choice
     , run : Maybe (Engine.Run Choice)
-    , machine : StateMachine.Machine Choice`;
+    , machine : StateMachine.Machine Choice String`;
   scenarios.initial = `      , board = [ Kanban.column (Choice "todo") "To do" [ { id = Choice "pick", name = "Pick order", description = "Aurora Logistics" } ], Kanban.column (Choice "doing") "In progress" [ { id = Choice "pack", name = "Pack order", description = "Fjord Foods" } ], Kanban.column (Choice "done") "Done" [] ]
       , notifications = [ { id = Choice "n1", title = "Order ready", body = "Aurora Logistics is ready for dispatch.", unread = True }, { id = Choice "n2", title = "Stock updated", body = "The Oslo warehouse reported new stock.", unread = False } ]
       , audit = NotAsked
@@ -420,8 +420,8 @@ customerForm = Spec.define "customer-form" CustomerFields Customer |> Spec.with 
 initialWorkflow : Workflow.Definition Choice
 initialWorkflow = { title = "Dispatch process", ownerRole = "operator", nodes = [ Workflow.node (Choice "input") Workflow.input "Receive order", Workflow.node (Choice "check") Workflow.human "Check dispatch", Workflow.node (Choice "output") Workflow.output "Order dispatched" ], edges = [ Workflow.edge (Choice "input") (Choice "check") "Continue", Workflow.edge (Choice "check") (Choice "output") "Continue" ] }
 
-initialMachine : StateMachine.Machine Choice
-initialMachine = { current = Choice "draft", states = [ { id = Choice "draft", label = "Draft", terminal = False }, { id = Choice "ready", label = "Ready", terminal = False }, { id = Choice "done", label = "Done", terminal = True } ], transitions = [ { from = Choice "draft", to = Choice "ready", event = "Prepare" }, { from = Choice "ready", to = Choice "done", event = "Dispatch" } ] }
+initialMachine : StateMachine.Machine Choice String
+initialMachine = { current = Choice "draft", states = [ { id = Choice "draft", label = "Draft", terminal = False }, { id = Choice "ready", label = "Ready", terminal = False }, { id = Choice "done", label = "Done", terminal = True } ], transitions = [ { from = Choice "draft", to = Choice "ready", event = "Prepare", label = "Prepare" }, { from = Choice "ready", to = Choice "done", event = "Dispatch", label = "Dispatch" } ] }
 `;
   scenarios.covered = ['Klar.Form.Spec','Klar.Form.Layout','Klar.Form.Submission','Klar.Form.Check','Klar.Search','Klar.Rule','Klar.Workflow','Klar.Workflow.Engine','Klar.Workflow.Codec',...['Arrows','Business','Calendar','Communication','Data','Developer','Devices','Documents','Editor','Interface','Logistics','Media','Nature','People','Science'].map(s=>'Klar.Icon.'+s)];
 }

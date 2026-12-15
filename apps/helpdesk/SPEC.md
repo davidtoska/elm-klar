@@ -126,6 +126,16 @@ tickets no longer read them. Migration 4 adds the ticket state columns (`next_du
 `at_risk_at`, `waiting_on`, `created_day`, ...); `backfillDerived` (startup and seed) fills
 them for old rows.
 
+### Contact reasons (slice S11, 16 Dec 2026)
+
+`topics` holds 6 product areas and 24 contact reasons (read-only, `GET /api/topics`).
+A ticket has an optional `topic_id`; the ticket JSON carries `topicId`, `topic` and
+`topicNb`. `GET /api/tickets` filters with `topic=<ids>` (an area id matches its reasons)
+and sorts by `topic`. A ticket is solved only with a reason: `topicId` on `PUT
+/api/tickets/{id}` or `POST /api/tickets/{id}/messages`, else 422 on field `topic`.
+Client: a "Contact reason" choice in the edit form, a badge in the ticket header, a filter
+and a hidden column in the ticket list.
+
 ## API conventions
 
 - JSON under `/api`; session cookie `helpdesk_session` (HttpOnly, SameSite=Strict).

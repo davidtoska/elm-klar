@@ -232,7 +232,7 @@ follow ctx model step =
                 ( moved, Cmd.none )
     in
     ( shown
-    , Cmd.batch (Cmd.map ListMsg step.cmd :: histCmd :: List.map (fetchLines ctx) step.requests)
+    , Cmd.batch (Cmd.map ListMsg step.cmd :: histCmd :: List.map (fetchLines ctx moved.window) step.requests)
     , if List.isEmpty step.requests then
         []
 
@@ -241,9 +241,9 @@ follow ctx model step =
     )
 
 
-fetchLines : Context -> ServerList.Request -> Cmd Msg
-fetchLines ctx request =
-    Api.get (Settings.locale ctx.settings) (Logs.linesPath request) Logs.linesDecoder (GotLines request)
+fetchLines : Context -> Window -> ServerList.Request -> Cmd Msg
+fetchLines ctx window request =
+    Api.get (Settings.locale ctx.settings) (Logs.linesPath window request) Logs.linesDecoder (GotLines request)
 
 
 fetchHistogram : Context -> Model -> ( Model, Cmd Msg )
@@ -716,7 +716,7 @@ view ctx model =
         csv =
             case model.last of
                 Just request ->
-                    Logs.exportPath request
+                    Logs.exportPath model.window request
 
                 Nothing ->
                     "/logs/export.csv"

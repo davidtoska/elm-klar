@@ -314,3 +314,42 @@ test('C12 empty and failed: no hits show the empty state; offline shows the fail
   await page.wait('document.body.innerText.includes("Sorted by Key, ascending.")', 'the retry to bring the sorted rows');
   assert.ok(!!(await page.evaluate('document.querySelector("tbody tr a[href^=\\"/issues/\\"]")')), 'rows after the retry');
 });
+
+test('C4c bulk edit: two ticked rows change through the dialog, checked through the API', { timeout: 180000 }, async () => {
+  const cookie = await apiSignIn(server.url, people.ada);
+  await signIn(page, server.url, people.ada);
+  const urgent = (await api(server.url, cookie, 'GET', '/api/issues?priority=urgent&sort=key&dir=asc&pageSize=2')).body.items;
+  assert.equal(urgent.length, 2, 'the seed has urgent issues');
+  await goto(page, `${server.url}/issues?rule=${ruleOf(cond('priority', 'is', 'urgent'))}&sort=key&size=25`);
+  await listReady();
+  for (const issue of urgent) {
+    await see(page, issue.key);
+    await page.evaluate(`(() => {
+      const row = Array.from(document.querySelectorAll('tbody tr')).find(r => r.querySelector('a[href="/issues/${issue.key}"]'));
+      row.querySelector('input[type=checkbox]').setAttribute('data-pick', '${issue.key}');
+    })()`);
+    await page.click(`input[data-pick="${issue.key}"]`);
+  }
+  await page.click('#bulk-open');
+  await page.wait('!!document.querySelector("#bulk-apply")', 'the bulk dialog');
+  await see(page, 'Edit 2 issues');
+  await page.click('#bulk-priority');
+  await page.click('[role=option]', 'Low');
+  await page.click('#bulk-apply');
+  await page.wait('!document.querySelector("#bulk-apply")', 'the dialog to close');
+  for (const issue of urgent) {
+    const after = (await api(server.url, cookie, 'GET', `/api/issues/${issue.id}`)).body;
+    assert.equal(after.priority, 'low', `${issue.key} is low after the bulk edit`);
+  }
+  assert.deepEqual(problems(page, expectedRefusals), []);
+});
+
+test('C4d the default sort shows on the Updated column and stays out of the address', { timeout: 120000 }, async () => {
+  await signIn(page, server.url, people.ada);
+  await goto(page, server.url + '/issues');
+  await listReady();
+  await page.wait('document.body.innerText.includes("Sorted by Updated, descending.")', 'the default sort announced');
+  assert.ok(!(await page.evaluate('location.search')).includes('sort='), 'the default sort stays out of the address');
+  await page.click('th button, [role=columnheader] button', 'Priority');
+  await page.wait('location.search.includes("sort=")', 'a chosen sort in the address');
+});

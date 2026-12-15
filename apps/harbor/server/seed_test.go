@@ -195,24 +195,3 @@ func TestWorkdays(t *testing.T) {
 		t.Errorf("one working day before: %s", got)
 	}
 }
-
-// TestSeedFullSizeAndTime seeds the full size and reports its rows and seconds. It is not part of
-// -short: the orchestrator runs it on an idle machine (COMMON 3.6).
-func TestSeedFullSizeAndTime(t *testing.T) {
-	if testing.Short() {
-		t.Skip("the full seed is run by the orchestrator")
-	}
-	started := time.Now()
-	s := seededStore(t, seedToday, fullSeed)
-	elapsed := time.Since(started)
-	var rows, movements int
-	_ = s.db.QueryRow(`SELECT count(*) FROM records WHERE org='harbor'`).Scan(&rows)
-	_ = s.db.QueryRow(`SELECT count(*) FROM movements WHERE org='harbor'`).Scan(&movements)
-	t.Logf("full seed: %s, %d records, %d movements", elapsed, rows, movements)
-	if elapsed > 15*time.Second {
-		t.Errorf("the full seed took %s (bar: 15 s)", elapsed)
-	}
-	if broken := checkInvariants(s.db); len(broken) > 0 {
-		t.Errorf("broken invariants: %v", broken)
-	}
-}

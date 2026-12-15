@@ -160,3 +160,31 @@ Format: what, where, workaround. Nothing in the library was changed.
 26. **`SavedViews` still cannot show the filters (finding 19) and the journal repeats the customers page's 60 lines of rule-to-filter
     mapping.** `ruleOf`, `filtersOf` and `fields` are copied between `Page.Customers` and `Page.Journal`. Wanted: `ServerList` or `FilterBar`
     that owns filters in the address, so a page writes the filters once.
+
+## Slice S11, run B17
+
+27. **The grid prevents Mod+Enter and Mod+Shift+Enter on a focused cell that is not being edited, so `Shortcut` never sees them.**
+    Where: `Page.JournalNew.swallowedSave`. `Klar.DataGrid` treats "Mod+Enter" like an unbound Enter (a key that goes nowhere) and
+    prevents its default, and `Klar.Shortcut` ignores a key whose default was prevented, even for a shortcut marked `inInputs`.
+    While a cell is being edited the key reaches the shortcut. Workaround: a `keydown` handler on the element around the grid that
+    acts only when `defaultPrevented` is already true (so a key the shortcut handled is not handled twice). Wanted: the grid leaves
+    keys with Mod and Enter alone (or `Shortcut` fires for a key the grid only swallowed).
+28. **A synthetic `ClipboardEvent` does not paste into the grid (the plan's recipe for J2).** The grid reads a paste from the `input`
+    event (`inputType: insertFromPaste`) of its hidden box, not from `paste`; `page.paste` therefore only types the text, which
+    starts editing the cell with the whole text. J2 sets the box's value and dispatches `new InputEvent('input', { inputType:
+    'insertFromPaste' })`, which is what Chromium sends for Ctrl+V. Wanted: the module doc says so (Clipboard section), or the grid
+    also takes a `paste` event's `clipboardData`.
+29. **A cell being edited holds text the application cannot read, so a save shortcut has to commit it first.** `Mod+Enter` while
+    typing: the page moves the focus to the Post button (leaving the text box commits) and saves when that message arrives.
+    Wanted: `Grid.commit : State id -> State id` (or the text of the edit in `changes`).
+30. **`Grid.choice` for the VAT code works with bare codes** ("3" is one label and the start of "31"; the exact label wins), so a pasted
+    code is accepted. **The account column is `Grid.text` on purpose** (gap 1 of the plan: a `choice` takes only a whole label), and the
+    name beside it is a `Grid.computed` column (better than the plan's read-only text: it follows the typing). A `serverChoice`
+    would also have worked; the chart is 112 rows and is loaded once, so the page checks the code itself and lists problems.
+31. **The grid never adds or removes rows** (gap 2): the page keeps eight rows and adds four when the last is used, and removes a
+    row by dropping it from the rows, `Grid.revertRow` and `Grid.focusAfterRemoval`. Works; a `Grid.addRows` or a paste that grows the grid
+    would remove the page's own bookkeeping (a paste skips cells beyond the last row; the example's 6 lines fit the 8 rows, and the
+    read-only name column makes the status line say "Pasted 30 of 36 cells").
+32. **A foreign currency rebuilds the money columns.** `Grid.money` takes the currency when the column is made, so changing the
+    currency writes the typed text into the rows, reads it again in the new currency and calls `Grid.revertAll` (which also ends the
+    undo history). Wanted: a column whose currency follows the row or the page without losing typed text.

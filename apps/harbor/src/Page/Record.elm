@@ -1,0 +1,218 @@
+module Page.Record exposing (Config, settle, view)
+
+{-| The generic record page: the list of a kind (no record in the route) or one record
+with its facts, actions, notes, sections, related work and history. The open action form
+sits above either.
+-}
+
+import Api exposing (Failure)
+import Api.Records exposing (Detail, Page)
+import Command
+import Copy
+import Dict
+import Html exposing (Html)
+import Klar.Badge as Badge
+import Klar.Button as Button
+import Klar.Card as Card
+import Klar.DescriptionList as DescriptionList
+import Klar.Icon as Icon
+import Klar.Ids as Ids
+import Klar.Layout as Layout
+import Klar.Link as Link
+import Klar.Markdown as Markdown
+import Klar.PageHeader as PageHeader
+import Klar.Remote as Remote exposing (Remote)
+import Klar.RemoteView as RemoteView
+import Klar.Settings as Settings exposing (Settings)
+import Klar.Table as Table
+import Klar.Text as Text
+import Page.List
+import Route exposing (Route)
+import Ui
+import Ui.ActionForm as ActionForm
+
+
+type alias Config msg =
+    { refresh : msg
+    , chooseFile : msg
+    , command : Command.Msg -> msg
+    , table : Table.Msg -> msg
+    , noOp : msg
+    , scope : String -> String
+    , canUpload : Bool
+    , uploading : Bool
+    }
+
+
+view : Settings -> Config msg -> Route -> Command.State -> Remote Page -> Remote Detail -> Table.State String -> Html msg
+view settings config route command page detail table =
+    let
+        t =
+            Copy.text (Settings.locale settings)
+
+        title =
+            Remote.toMaybe detail |> Maybe.map (.record >> .title) |> Maybe.withDefault (t (Copy.label route.kind))
+
+        blocked =
+            Command.isOpen command || Command.isBusy command
+    in
+    Layout.stack [ Layout.gap 6 ]
+        [ PageHeader.view
+            ([ PageHeader.title
+                (if route.record == "" then
+                    t (Copy.label route.kind)
+
+                 else
+                    title
+                )
+             , PageHeader.subtitle (Copy.description route.kind)
+             , PageHeader.actions [ Button.view [ Button.secondary, Button.icon Icon.refresh, Button.onClick config.refresh ] (t "Refresh") ]
+             ]
+                ++ (if route.record == "" then
+                        []
+
+                    else
+                        [ PageHeader.backLink { href = Route.href { org = route.org, kind = route.kind, record = "" }, label = t (Copy.label route.kind) } ]
+                   )
+            )
+        , case command.editor of
+            Just editor ->
+                if (route.record == "" && Remote.toMaybe page /= Nothing) || Remote.toMaybe detail /= Nothing then
+                    ActionForm.view settings command editor |> Html.map config.command
+
+                else
+                    Html.text ""
+
+            Nothing ->
+                Html.text ""
+        , if route.record == "" then
+            Page.List.view settings { table = config.table, openAction = Command.OpenAction >> config.command, refresh = config.refresh, exportPath = config.scope "exports", blocked = blocked } route page table
+
+          else
+            Layout.stack [] (RemoteView.view [ RemoteView.id "record-detail", RemoteView.onRetry config.refresh, RemoteView.settings settings ] detail (detailView settings config route blocked))
+        ]
+
+
+{-| A detail answer: a missing record replaces the old one; other failures keep it.
+-}
+settle : Remote Detail -> Result Failure Detail -> Remote Detail
+settle current reply =
+    case reply of
+        Err failure ->
+            if failure.status == 404 then
+                Remote.Failed (Api.failureProblem failure)
+
+            else
+                Remote.settle current (Err (Api.failureProblem failure))
+
+        Ok detail ->
+            Remote.settle current (Ok detail)
+
+
+detailView : Settings -> Config msg -> Route -> Bool -> Detail -> List (Html msg)
+detailView settings config route blocked detail =
+    let
+        t =
+            Copy.text (Settings.locale settings)
+    in
+    [ Layout.row [ Layout.gap 3, Layout.wrap ]
+        [ Badge.status (Ui.statusTone detail.record.status) detail.record.status
+        , Text.mono detail.record.id
+        , Text.caption ("Revision " ++ String.fromInt detail.record.revision)
+        , if detail.record.kind == "attachments" && detail.record.status == "attached" then
+            Button.view [ Button.secondary, Button.newTab, Button.href (Link.internal ("/api/v1/" ++ config.scope ("files/" ++ detail.record.id))), Button.icon Icon.download ] "Download attachment"
+
+          else if detail.record.kind /= "attachments" && config.canUpload then
+            Button.view [ Button.secondary, Button.onClick config.chooseFile, Button.icon Icon.paperclip, Button.loading config.uploading, Button.disabled (blocked || config.uploading) ] "Upload evidence"
+
+          else
+            Html.text ""
+        ]
+    , Layout.grid [ Layout.minColumn 300, Layout.gap 6 ]
+        [ Card.view [ Card.title "Record summary" ] [ DescriptionList.view [ DescriptionList.columns 2 ] (List.map (\fact -> DescriptionList.text (t fact.label) fact.value) detail.facts) ]
+        , Card.view [ Card.title (t "Next action"), Card.id "record-actions" ]
+            (if List.isEmpty detail.actions then
+                [ Text.paragraph "No transition is available to your current role in this state. Related records and evidence remain available below." ]
+
+             else
+                List.indexedMap
+                    (\index action ->
+                        Layout.stack [ Layout.gap 2 ]
+                            [ Button.view
+                                [ if index == 0 then
+                                    Button.primary
+
+                                  else
+                                    Button.secondary
+                                , Button.onClick (config.command (Command.OpenAction action))
+                                , Button.disabled blocked
+                                , Button.id ("action-" ++ action.id)
+                                ]
+                                action.label
+                            , Text.caption action.description
+                            ]
+                    )
+                    detail.actions
+            )
+        ]
+    , Layout.stack []
+        ([ "notes", "body", "rationale", "evidence", "deliveryEvidence", "holdReason", "inspection", "decision", "internalNotes" ]
+            |> List.filterMap
+                (\key ->
+                    let
+                        value =
+                            Api.Records.stringData key detail.record
+                    in
+                    if value == "" then
+                        Nothing
+
+                    else
+                        Just
+                            (Card.view
+                                [ Card.title
+                                    (if key == "body" then
+                                        "Document"
+
+                                     else
+                                        keyLabel key
+                                    )
+                                ]
+                                [ Markdown.view [ Markdown.headingOffset 2, Markdown.settings settings ] value ]
+                            )
+                )
+        )
+    , Layout.stack [ Layout.gap 6 ] (List.indexedMap (sectionView settings config) detail.sections)
+    , Card.view [ Card.title (t "Related work") ]
+        (if List.isEmpty detail.related then
+            [ Text.secondary "No related records yet. Business actions create linked records here." ]
+
+         else
+            List.map (\r -> Layout.row [ Layout.justifyBetween, Layout.wrap ] [ Link.view [ Link.icon (Ui.kindIcon r.kind) ] (Link.internal (Page.List.recordHref route r)) r.title, Badge.status (Ui.statusTone r.status) r.status ]) detail.related
+        )
+    , if List.isEmpty detail.history then
+        Html.text ""
+
+      else
+        Card.view [ Card.title (t "Evidence & history"), Card.subtitle "Append-only action history · latest 100 events" ]
+            (List.map (\event -> Layout.stack [ Layout.gap 1 ] [ Layout.row [ Layout.gap 3, Layout.wrap ] [ Text.strong (event.actor ++ " · " ++ event.action), Text.caption ("revision " ++ String.fromInt event.revision ++ " · " ++ event.at) ], Text.paragraph event.summary, Text.caption ("Command " ++ event.command), Layout.divider ]) detail.history)
+    ]
+
+
+keyLabel : String -> String
+keyLabel key =
+    Dict.get key (Dict.fromList [ ( "notes", "Working notes" ), ( "rationale", "Why this was suggested" ), ( "evidence", "Source evidence" ), ( "deliveryEvidence", "Delivery evidence" ), ( "holdReason", "Quality hold" ), ( "inspection", "Inspection evidence" ), ( "decision", "Review decision" ), ( "internalNotes", "Internal notes" ) ]) |> Maybe.withDefault key
+
+
+sectionView : Settings -> Config msg -> Int -> Api.Records.Section -> Html msg
+sectionView settings config index section =
+    Card.view [ Card.title section.title, Card.flush ]
+        [ Table.view (\_ -> config.noOp)
+            [ Table.rowId Ids.int Tuple.first
+            , Table.remote (Remote.Loaded (List.indexedMap Tuple.pair section.rows))
+            , Table.columns (List.indexedMap (\column label -> Table.text (Table.columnId (String.fromInt column)) label (Tuple.second >> List.drop column >> List.head >> Maybe.withDefault "") [ Table.unsortable, Table.wrap ]) section.columns)
+            , Table.unpaged
+            , Table.maxHeight 520
+            , Table.settings settings
+            ]
+            (Table.init ("detail-table-" ++ String.fromInt index))
+        ]

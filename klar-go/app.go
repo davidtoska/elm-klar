@@ -1,0 +1,272 @@
+package klar
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"io/fs"
+	"mime"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"path"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+)
+
+// The permission of a route that is not one of the application's own.
+const (
+	// Public is the permission of a route that needs no session.
+	Public = "public"
+	// SignedIn is the permission of a route that any signed-in user may call.
+	SignedIn = "session"
+)
+
+// Account is the application's signed-in user. Use a pointer to the application's own
+// user type: klar.Config[*User].
+type Account interface {
+	// Can tells whether the user holds a permission named by a route or by Ctx.Require.
+	Can(permission string) bool
+	// AuditName is the name the audit trail shows for what the user did.
+	AuditName() string
+}
+
+// Config is what the application says once. Name, Database, LoadUser, Credentials and
+// Session are required.
+type Config[U Account] struct {
+	// Name is one lower-case word: it names the session cookie and the log lines, and
+	// GET /api/health answers with it.
+	Name string
+	// Database is the path of the SQLite file. It is made when missing, never reset.
+	Database string
+	// Migrations is the application's schema; see Migration.
+	Migrations []Migration
+	// Files is the built client. A path that is no file gets index.html, so the client
+	// can route by URL. Nil serves only the API. A page (.html) is sent with
+	// Cache-Control: no-store, so Back after sign-out shows nothing from a cache; every
+	// other file with no-cache.
+	Files fs.FS
+	// Now is the clock of every handler and stored moment. Nil is the real clock.
+	Now func() time.Time
+
+	// LoadUser returns the user with this id, or sql.ErrNoRows when the account is gone
+	// or may no longer sign in. It runs on every request with a session.
+	LoadUser func(db DB, id int64) (U, error)
+	// Credentials returns the id and the stored password hash (HashPassword) of the
+	// account with this email address, which arrives trimmed and in lower case, or
+	// sql.ErrNoRows when there is none that may sign in.
+	Credentials func(db DB, email string) (id int64, passwordHash string, err error)
+	// Session builds what the client gets about the signed-in user: the answer of
+	// GET /api/session and of a sign-in.
+	Session func(c *Ctx[U]) (any, error)
+}
+
+// Handler answers one request. The value it returns is sent as JSON with Ctx.Status
+// (200 unless the handler set it); a File is sent as a download. An error is sent as a
+// Problem.
+type Handler[U Account] func(c *Ctx[U]) (any, error)
+
+// Route describes one registered route, for a test that walks them all.
+type Route struct {
+	Method     string
+	Pattern    string // the path, such as /api/orders/{id}
+	Permission string
+	// Kind is "read" (a GET), "write" (a change) or "query" (a POST that only reads).
+	Kind string
+}
+
+// App is one application: its database and its HTTP server. It is an http.Handler.
+type App[U Account] struct {
+	cfg    Config[U]
+	db     *sql.DB
+	mux    *http.ServeMux
+	routes []Route
+
+	mu       sync.Mutex
+	failures map[string][]time.Time // failed sign-ins by email address
+	pruned   time.Time              // when old idempotency keys were last deleted
+}
+
+// Open opens the database, brings its schema up to date and returns the application with
+// the routes of the package in place. Add the application's routes, then Serve.
+func Open[U Account](cfg Config[U]) (*App[U], error) {
+	switch {
+	case cfg.Name == "":
+		return nil, fmt.Errorf("klar: Config.Name is empty")
+	case cfg.LoadUser == nil, cfg.Credentials == nil, cfg.Session == nil:
+		return nil, fmt.Errorf("klar: Config.LoadUser, Credentials and Session are required")
+	}
+	if cfg.Now == nil {
+		cfg.Now = time.Now
+	}
+	db, err := openDB(cfg.Database)
+	if err != nil {
+		return nil, err
+	}
+	if err = migrate(db, cfg.Migrations, cfg.Now()); err != nil {
+		db.Close()
+		return nil, err
+	}
+	a := &App[U]{cfg: cfg, db: db, mux: http.NewServeMux(), failures: map[string][]time.Time{}}
+	a.mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
+		writeProblem(w, r, a.cfg.Name, fail(404, "notFound", say(langOf(r), "No such route.", "Ruten finnes ikke.")))
+	})
+	a.Route("GET /api/health", Public, a.health)
+	a.add("signIn", "POST /api/session", Public, a.signIn)
+	a.Route("GET /api/session", SignedIn, func(c *Ctx[U]) (any, error) { return a.cfg.Session(c) })
+	a.Route("DELETE /api/session", SignedIn, a.signOut)
+	return a, nil
+}
+
+// DB is the database itself, for work outside a request: seeding, a scheduled job, a test.
+func (a *App[U]) DB() *sql.DB { return a.db }
+
+// Close closes the database.
+func (a *App[U]) Close() error { return a.db.Close() }
+
+// Routes lists every route, the package's own included, in the order they were added.
+func (a *App[U]) Routes() []Route { return append([]Route(nil), a.routes...) }
+
+// Route adds a route. The pattern is a method and a path as http.ServeMux reads them
+// ("GET /api/orders/{id}"); the permission is Public, SignedIn or one of the
+// application's own, asked of Account.Can.
+//
+// A GET runs the handler on the database. Any other method is a change: the request must
+// carry an Idempotency-Key, and the handler runs in one transaction with its audit rows.
+// A change needs a session, so its permission is never Public.
+func (a *App[U]) Route(pattern, permission string, h Handler[U]) {
+	kind := "write"
+	if strings.HasPrefix(pattern, "GET ") {
+		kind = "read"
+	}
+	a.add(kind, pattern, permission, h)
+}
+
+// Query adds a POST that only reads, such as a search whose criteria do not fit in a URL:
+// a JSON body, no Idempotency-Key, no transaction, no audit row.
+func (a *App[U]) Query(pattern, permission string, h Handler[U]) {
+	if !strings.HasPrefix(pattern, "POST ") {
+		panic("klar: Query takes a POST route, got " + pattern)
+	}
+	a.add("query", pattern, permission, h)
+}
+
+func (a *App[U]) add(kind, pattern, permission string, h Handler[U]) {
+	method, route, ok := strings.Cut(pattern, " ")
+	if !ok || !strings.HasPrefix(route, "/api/") {
+		panic("klar: a route is a method and a path under /api/, got " + pattern)
+	}
+	if kind == "write" && permission == Public {
+		panic("klar: a change needs a session; " + pattern + " cannot be Public (use Query for a public POST that only reads)")
+	}
+	if permission == "" {
+		panic("klar: " + pattern + " has no permission; use klar.Public or klar.SignedIn when it needs none of the application's")
+	}
+	public := kind
+	if kind == "signIn" {
+		public = "query"
+	}
+	a.routes = append(a.routes, Route{Method: method, Pattern: route, Permission: permission, Kind: public})
+	a.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
+		c, err := a.prepare(w, r, permission)
+		if err != nil {
+			writeProblem(w, r, a.cfg.Name, err)
+			return
+		}
+		var out any
+		if kind == "write" {
+			out, err = a.change(c, h)
+		} else {
+			out, err = h(c)
+		}
+		if err != nil {
+			writeProblem(w, r, a.cfg.Name, err)
+			return
+		}
+		c.send(out)
+	})
+}
+
+// ServeHTTP serves the API under /api/ and the built client everywhere else.
+func (a *App[U]) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	h := w.Header()
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Referrer-Policy", "same-origin")
+	h.Set("X-Frame-Options", "DENY")
+	h.Set("Cross-Origin-Opener-Policy", "same-origin")
+	h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+	h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+	if r.URL.Path == "/api" || strings.HasPrefix(r.URL.Path, "/api/") {
+		h.Set("Cache-Control", "no-store")
+		a.mux.ServeHTTP(w, r)
+		return
+	}
+	h.Set("Cache-Control", "no-cache")
+	a.static(w, r)
+}
+
+// static serves a file of the client, or index.html for a path that is not a file. A
+// missing file with an extension is a 404, so a wrong script name does not get HTML.
+func (a *App[U]) static(w http.ResponseWriter, r *http.Request) {
+	if a.cfg.Files == nil {
+		http.NotFound(w, r)
+		return
+	}
+	name := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
+	if name == "" {
+		name = "index.html"
+	}
+	data, err := fs.ReadFile(a.cfg.Files, name)
+	if err != nil {
+		if path.Ext(name) != "" {
+			http.NotFound(w, r)
+			return
+		}
+		name = "index.html"
+		if data, err = fs.ReadFile(a.cfg.Files, name); err != nil {
+			http.NotFound(w, r)
+			return
+		}
+	}
+	if t := mime.TypeByExtension(path.Ext(name)); t != "" {
+		w.Header().Set("Content-Type", t)
+	}
+	if path.Ext(name) == ".html" {
+		// The page is never kept: Back after sign-out must not show it from a cache.
+		w.Header().Set("Cache-Control", "no-store")
+	}
+	_, _ = w.Write(data)
+}
+
+func (a *App[U]) health(c *Ctx[U]) (any, error) {
+	var version int
+	if err := c.DB.QueryRow(`SELECT COALESCE(MAX(version),0) FROM schema_migrations`).Scan(&version); err != nil {
+		return nil, err
+	}
+	return map[string]any{"status": "ok", "app": a.cfg.Name, "schema": version}, nil
+}
+
+// Serve answers requests on the listener until the process gets an interrupt or a
+// termination signal, then lets the requests under way finish (five seconds at most).
+func (a *App[U]) Serve(l net.Listener) error {
+	server := &http.Server{Handler: a, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	drained := make(chan struct{})
+	go func() {
+		defer close(drained)
+		<-ctx.Done()
+		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = server.Shutdown(shutdown)
+	}()
+	if err := server.Serve(l); err != nil && err != http.ErrServerClosed {
+		return err
+	}
+	stop()
+	<-drained
+	return nil
+}

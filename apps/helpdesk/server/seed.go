@@ -69,31 +69,6 @@ var queueNames = []string{"Billing", "Technical", "Onboarding", "Accounts and ac
 var queueNotes = []string{"Invoices, refunds and payment problems", "Bugs, outages and performance", "New customers getting started", "Logins, users and permissions", "Webhooks, the API and single sign-on", "Incidents and data requests: members only"}
 var tagNames = []string{"bug", "feature-request", "vip", "refund", "outage", "how-to", "security", "billing-error", "onboarding", "churn-risk", "integration", "data-request"}
 var tagColors = []string{"danger", "info", "warning", "neutral", "danger", "neutral", "warning", "warning", "success", "danger", "info", "neutral"}
-var products = []string{"the billing portal", "the mobile app", "the API", "the dashboard", "single sign-on", "the export tool", "webhooks", "the invoice archive"}
-
-var topics = []topic{
-	{"I was charged twice for %s", 0, []int{3, 7}, "My card was charged **twice** this month."},
-	{"Invoice is missing a VAT number", 0, []int{7}, "The latest invoice has no VAT number, our accountant cannot book it."},
-	{"Please refund the unused seats", 0, []int{3}, "We removed 12 seats last week and would like a refund for the rest of the period."},
-	{"Payment failed for %s", 0, []int{7}, "The payment page shows an error when I enter the card."},
-	{"Can we pay by invoice instead of card?", 0, nil, "We would like to move to annual invoicing."},
-	{"%s returns 500 errors", 1, []int{0, 10}, "Since this morning every call fails.\n\n```\nHTTP 500 Internal Server Error\n```"},
-	{"%s is very slow today", 1, []int{0}, "Pages take more than ten seconds to load."},
-	{"Data export from %s is empty", 1, []int{0, 11}, "I run the export and the file has only the header row."},
-	{"Webhook deliveries stopped", 4, []int{4, 10}, "We have received **no** webhook events since 09:00."},
-	{"Possible security issue in %s", 1, []int{6}, "I think a session stays valid after sign-out."},
-	{"How do I get started with %s?", 2, []int{5, 8}, "We are new customers and need a short walk-through."},
-	{"Import our customer list into %s", 2, []int{8, 11}, "We have a CSV with 4 000 rows. Which columns are required?"},
-	{"Training session for new staff", 2, []int{8}, "Can someone run a one-hour session for our support team?"},
-	{"Cannot sign in to %s", 3, []int{5}, "The password reset mail never arrives."},
-	{"Add a new administrator", 3, []int{5}, "Please make our new colleague an administrator."},
-	{"Single sign-on loops back to the login page", 3, []int{0, 10}, "After the identity provider step we land on the login page again."},
-	{"Remove a former employee's access", 3, []int{6}, "Please deactivate this user today."},
-	{"Quote for 200 additional seats", 0, []int{}, "We are growing and need a price for 200 more seats."},
-	{"Renewal conditions for next year", 0, []int{9}, "We are considering alternatives, what can you offer on renewal?"},
-	{"Feature request: %s should support Markdown", 1, []int{1}, "It would save us a lot of time."},
-}
-
 var agentReplies = []string{
 	"Hi,\n\nThanks for getting in touch. I am looking into this now and will come back to you shortly.\n\nBest regards",
 	"Hello,\n\nCould you tell us **which account** this concerns and when it started?\n\n- account name\n- time of the first error\n\nBest regards",
@@ -132,13 +107,18 @@ func seedDemo(store *Store, today time.Time, cfg seedSize) error {
 	}
 	now := today
 	rng := rand.New(rand.NewPCG(20260101, 7))
-	tx, err := store.db.Begin()
+	rawTx, err := store.db.Begin()
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer rawTx.Rollback()
+	tx := newStmtCache(rawTx)
+	restoreIndexes, err := deferIndexes(tx, "tickets", "messages", "customers", "ticket_tags", "ticket_events", "audit_log")
+	if err != nil {
+		return err
+	}
 	ts := func(t time.Time) string { return t.UTC().Format(timeLayout) }
-	must := func(res sql.Result, err error) {
+	must := func(res sql.Result, err error) { // res is unused: it keeps the call sites short
 		if err != nil {
 			panic(err)
 		}
@@ -207,12 +187,14 @@ func seedDemo(store *Store, today time.Time, cfg seedSize) error {
 			domain := strings.ToLower(strings.ReplaceAll(name, " ", "-")) + ".example.test"
 			must(tx.Exec(`INSERT INTO organisations(id,name,plan,domain) VALUES(?,?,?,?)`, i+1, name, plans[rng.IntN(len(plans))], domain))
 		}
-		orgDomain := func(id int) string {
-			var d string
-			_ = tx.QueryRow(`SELECT domain FROM organisations WHERE id=?`, id).Scan(&d)
-			return d
+		domains := make([]string, cfg.Orgs+1)
+		for i := 0; i < cfg.Orgs; i++ {
+			name := fmt.Sprintf("%s %s", orgWords[i%len(orgWords)], orgKinds[(i/len(orgWords))%len(orgKinds)])
+			if i >= len(orgWords)*len(orgKinds) {
+				name = fmt.Sprintf("%s %d", name, i)
+			}
+			domains[i+1] = strings.ToLower(strings.ReplaceAll(name, " ", "-")) + ".example.test"
 		}
-		domains := map[int]string{}
 		type cust struct {
 			id   int
 			name string
@@ -226,9 +208,6 @@ func seedDemo(store *Store, today time.Time, cfg seedSize) error {
 		}
 		for i := 0; i < cfg.Customers; i++ {
 			org := 1 + rng.IntN(cfg.Orgs)
-			if domains[org] == "" {
-				domains[org] = orgDomain(org)
-			}
 			name := firstNames[rng.IntN(len(firstNames))] + " " + lastNames[rng.IntN(len(lastNames))]
 			if i == 0 { // edge case: a 120-character name
 				name = strings.Repeat("Bjorn Odegard-Saether ", 6)[:119] + "r"
@@ -249,17 +228,13 @@ func seedDemo(store *Store, today time.Time, cfg seedSize) error {
 			}
 		}
 		// Tickets with messages.
-		insTicket, e := tx.Prepare(`INSERT INTO tickets(id,subject,status,priority,queue_id,assignee_id,customer_id,channel,created_at,updated_at,first_response_due,resolution_due,first_responded_at,resolved_at,version,csat,csat_comment,type,topic_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-		if e != nil {
-			panic(e)
-		}
-		insMsg, e := tx.Prepare(`INSERT INTO messages(ticket_id,author_kind,author_id,author_name,internal,body,created_at) VALUES(?,?,?,?,?,?,?)`)
-		if e != nil {
-			panic(e)
-		}
-		insTag, e := tx.Prepare(`INSERT OR IGNORE INTO ticket_tags(ticket_id,tag_id) VALUES(?,?)`)
-		if e != nil {
-			panic(e)
+		insTicket := newBatchInsert(tx, `INSERT INTO tickets(id,subject,status,priority,queue_id,assignee_id,customer_id,channel,created_at,updated_at,first_response_due,resolution_due,first_responded_at,resolved_at,version,csat,csat_comment,type,topic_id)`, 19, 200)
+		insMsg := newBatchInsert(tx, `INSERT INTO messages(ticket_id,author_kind,author_id,author_name,internal,body,created_at)`, 7, 400)
+		insTag := newBatchInsert(tx, `INSERT OR IGNORE INTO ticket_tags(ticket_id,tag_id)`, 2, 400)
+		flushTickets := func() { // parents before children
+			must(nil, insTicket.flush())
+			must(nil, insMsg.flush())
+			must(nil, insTag.flush())
 		}
 		staffName := func(id int64) string {
 			if id <= int64(len(demoUsers)) {
@@ -430,18 +405,22 @@ func seedDemo(store *Store, today time.Time, cfg seedSize) error {
 				}
 				return ts(*t)
 			}
-			must(insTicket.Exec(n, subject, status, prio, tp.queue+1, assignee, cu.id, pick(rng.Float64(), []float64{0.55, 0.75, 0.90}, channels),
-				ts(created), ts(updated), ts(frDue), ts(rDue), opt(firstResp), opt(resolved), 1+len(msgs)/3, csat, comment, ticketType, topicVal))
+			insTicket.add(n, subject, status, prio, tp.queue+1, assignee, cu.id, pick(rng.Float64(), []float64{0.55, 0.75, 0.90}, channels),
+				ts(created), ts(updated), ts(frDue), ts(rDue), opt(firstResp), opt(resolved), 1+len(msgs)/3, csat, comment, ticketType, topicVal)
 			for _, m := range msgs {
-				must(insMsg.Exec(n, m.kind, m.author, m.name, m.internal, m.body, ts(m.at)))
+				insMsg.add(n, m.kind, m.author, m.name, m.internal, m.body, ts(m.at))
 			}
 			for _, g := range tp.tags {
-				must(insTag.Exec(n, g+1))
+				insTag.add(n, g+1)
 			}
 			if rng.IntN(25) == 0 {
-				must(insTag.Exec(n, 3)) // vip
+				insTag.add(n, 3) // vip
+			}
+			if n%200 == 0 {
+				flushTickets()
 			}
 		}
+		flushTickets()
 		// Macros.
 		type macro struct {
 			name, body, status, prio string
@@ -501,11 +480,14 @@ func seedDemo(store *Store, today time.Time, cfg seedSize) error {
 			must(tx.Exec(`INSERT INTO audit_log(at,user_id,user_name,action,entity,entity_id,summary) VALUES(?,?,?,?,?,?,?)`,
 				ts(at), actor, staffName(actor), "ticket.update", "ticket", tid, "Ticket updated"))
 		}
+		if err := restoreIndexes(); err != nil {
+			panic(err)
+		}
 	}()
 	if seedErr != nil {
 		return seedErr
 	}
-	return tx.Commit()
+	return rawTx.Commit()
 }
 
 // pick chooses the label whose cumulative threshold the roll falls under; the last label is the rest.

@@ -4,5 +4,13 @@
   {"name": "small amount", "gross": 100, "rateBp": 2500, "net": 80, "tax": 20},
   {"name": "net rounds down", "gross": 99, "rateBp": 2500, "net": 79, "tax": 20},
   {"name": "net rounds up at 15 %", "gross": 12345, "rateBp": 1500, "net": 10735, "tax": 1610},
-  {"name": "one ore", "gross": 1, "rateBp": 2500, "net": 1, "tax": 0}
+  {"name": "one ore", "gross": 1, "rateBp": 2500, "net": 1, "tax": 0},
+  {"name": "round amount at 12 %", "gross": 11200, "rateBp": 1200, "net": 10000, "tax": 1200},
+  {"name": "round amount at 15 %", "gross": 115, "rateBp": 1500, "net": 100, "tax": 15},
+  {"name": "no tax at 0 %", "gross": 5000, "rateBp": 0, "net": 5000, "tax": 0},
+  {"name": "a half rounds away from zero at 12 %", "gross": 14, "rateBp": 1200, "net": 13, "tax": 1},
+  {"name": "net rounds down at 12 %", "gross": 1250, "rateBp": 1200, "net": 1116, "tax": 134},
+  {"name": "nearly ten thousand at 25 %", "gross": 999999, "rateBp": 2500, "net": 799999, "tax": 200000},
+  {"name": "25 000 000.00 NOK at 25 %", "gross": 2500000000, "rateBp": 2500, "net": 2000000000, "tax": 500000000},
+  {"name": "9 000 000.00 EUR at 25 % and the rate 11.65", "gross": 900000000, "rateBp": 2500, "net": 720000000, "tax": 180000000, "ratePpm": 11650000, "baseGross": 10485000000}
 ]

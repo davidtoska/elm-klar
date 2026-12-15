@@ -1,4 +1,4 @@
-module Pages exposing (Model, Msg, close, enter, init, isDirty, overlays, update, view)
+module Pages exposing (Model, Msg, close, enter, init, isDirty, listen, overlays, subscriptions, update, view)
 
 {-| Every screen of the application except the shell, the sign-in and the settings: the four
 list pages, which keep their state while the person moves around, and the one detail or form
@@ -9,6 +9,7 @@ session, go to an address) comes back as an `Effect`.
 
 import Context exposing (Context)
 import Html exposing (Html)
+import Html.Attributes as Attributes
 import Klar.Overlay as Overlay
 import Klar.Settings exposing (Settings)
 import Page.AccountForm
@@ -19,11 +20,11 @@ import Page.Customer
 import Page.CustomerForm
 import Page.Customers
 import Page.Dashboard
-import Page.EntryForm
 import Page.Invoice
 import Page.Invoices
 import Page.Journal
 import Page.JournalEntry
+import Page.JournalNew
 import Page.Periods
 import Route exposing (Route)
 import Ui exposing (Effect(..))
@@ -38,7 +39,7 @@ type Page
     | CustomerPage Page.Customer.Model
     | CustomerFormPage Page.CustomerForm.Model
     | EntryPage Page.JournalEntry.Model
-    | EntryFormPage Page.EntryForm.Model
+    | EntryNewPage Page.JournalNew.Model
     | InvoicePage Page.Invoice.Model
     | DashboardPage Page.Dashboard.Model
     | PeriodsPage Page.Periods.Model
@@ -64,7 +65,7 @@ type Msg
     | CustomerMsg Page.Customer.Msg
     | CustomerFormMsg Page.CustomerForm.Msg
     | EntryMsg Page.JournalEntry.Msg
-    | EntryFormMsg Page.EntryForm.Msg
+    | EntryNewMsg Page.JournalNew.Msg
     | InvoiceMsg Page.Invoice.Msg
     | DashboardMsg Page.Dashboard.Msg
     | PeriodsMsg Page.Periods.Msg
@@ -92,8 +93,34 @@ isDirty model =
         AccountFormPage page ->
             Page.AccountForm.isDirty page
 
+        EntryNewPage page ->
+            Page.JournalNew.isDirty page
+
         _ ->
             False
+
+
+{-| The keys of the open page, as the attribute of the shell's shortcut element. Only the journal
+grid has any; every other page gets an attribute that does nothing.
+-}
+listen : Settings -> Model -> Html.Attribute Msg
+listen settings model =
+    case model.page of
+        EntryNewPage page ->
+            Attributes.map EntryNewMsg (Page.JournalNew.listen settings page)
+
+        _ ->
+            Attributes.classList []
+
+
+subscriptions : Settings -> Model -> Sub Msg
+subscriptions settings model =
+    case model.page of
+        EntryNewPage page ->
+            Sub.map EntryNewMsg (Page.JournalNew.subscriptions settings page)
+
+        _ ->
+            Sub.none
 
 
 {-| Leave the open detail or form page (the route is not one the person may open).
@@ -137,8 +164,8 @@ update settings msg model =
         ( EntryMsg inner, EntryPage page ) ->
             embed EntryPage EntryMsg (Page.JournalEntry.update settings inner page) model
 
-        ( EntryFormMsg inner, EntryFormPage page ) ->
-            embed EntryFormPage EntryFormMsg (Page.EntryForm.update settings inner page) model
+        ( EntryNewMsg inner, EntryNewPage page ) ->
+            embed EntryNewPage EntryNewMsg (Page.JournalNew.update settings inner page) model
 
         ( InvoiceMsg inner, InvoicePage page ) ->
             embed InvoicePage InvoiceMsg (Page.Invoice.update settings inner page) model
@@ -232,7 +259,7 @@ enter seed settings query route model =
             Page.JournalEntry.init seed settings id |> open EntryPage EntryMsg
 
         Route.JournalNew ->
-            Page.EntryForm.init seed settings |> open EntryFormPage EntryFormMsg
+            Page.JournalNew.init seed settings query |> open EntryNewPage EntryNewMsg
 
         Route.InvoiceDetail id ->
             Page.Invoice.init seed settings id |> open InvoicePage InvoiceMsg
@@ -319,8 +346,8 @@ view context allowed userName route model =
         ( _, EntryPage page ) ->
             Html.map EntryMsg (Page.JournalEntry.view settings allowed page)
 
-        ( _, EntryFormPage page ) ->
-            Html.map EntryFormMsg (Page.EntryForm.view settings page)
+        ( _, EntryNewPage page ) ->
+            Html.map EntryNewMsg (Page.JournalNew.view settings page)
 
         ( _, PeriodsPage page ) ->
             Html.map PeriodsMsg (Page.Periods.view settings allowed userName page)

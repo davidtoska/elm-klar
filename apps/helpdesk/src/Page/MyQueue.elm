@@ -10,6 +10,7 @@ import Api
 import Api.Session as Api
 import Api.Tickets as Api
 import Copy
+import Dict
 import Fmt
 import Html exposing (Html)
 import Html.Attributes as Attr
@@ -239,7 +240,8 @@ update l user seed msg state =
                 ( { state | busy = False, notice = Just ( Theme.Warning, Copy.conflict l ), items = Remote.refresh state.items }, fetch l state.scope, Stay )
 
             else
-                ( { state | busy = False, notice = Just ( Theme.Danger, error.message ) }, Cmd.none, Stay )
+                -- A solve without a contact reason is refused on field `topic`: say so (S11).
+                ( { state | busy = False, notice = Just ( Theme.Danger, Maybe.withDefault error.message (Dict.get "topic" error.fields) ) }, Cmd.none, Stay )
 
         DismissNotice ->
             ( { state | notice = Nothing }, Cmd.none, Stay )

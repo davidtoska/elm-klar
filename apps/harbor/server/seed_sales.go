@@ -24,6 +24,21 @@ func seasonWeight(t time.Time) int {
 	return 10
 }
 
+// customerIndex draws a customer for a document. The first thirtieth of the customers (the top 40
+// of 1 200 in the full seed, at least three) carry 55 % of the documents; the rest share the other
+// 45 %. Index 0 is Beacon Offices, which has its own anchors and is never drawn.
+func (g *gen) customerIndex() int {
+	n := len(g.customers) - 1
+	top := max(3, n/30)
+	if top >= n {
+		return 1 + g.intn(n)
+	}
+	if g.chance(55) {
+		return 1 + g.intn(top)
+	}
+	return 1 + top + g.intn(n-top)
+}
+
 type orderSpec struct {
 	date     time.Time
 	customer int
@@ -68,12 +83,12 @@ func (g *gen) sales() {
 		if len(specs) >= delivered {
 			kind = "cancelled"
 		}
-		specs = append(specs, orderSpec{date: workday(d, 0), customer: 1 + g.intn(len(g.customers)-1), wh: g.intn(len(g.whs)), kind: kind})
+		specs = append(specs, orderSpec{date: workday(d, 0), customer: g.customerIndex(), wh: g.intn(len(g.whs)), kind: kind})
 	}
 	// Cancelled orders are spread among the delivered ones by date.
 	sort.SliceStable(specs, func(a, b int) bool { return specs[a].date.Before(specs[b].date) })
 	for i := 0; i < drafts; i++ {
-		specs = append(specs, orderSpec{date: workday(g.today, 1+i%20), customer: 1 + g.intn(len(g.customers)-1), wh: g.intn(len(g.whs)), kind: "draft"})
+		specs = append(specs, orderSpec{date: workday(g.today, 1+i%20), customer: g.customerIndex(), wh: g.intn(len(g.whs)), kind: "draft"})
 	}
 	acceptedQuotes := size.Quotations - size.Quotations*22/100
 	var quotes []string
@@ -266,7 +281,7 @@ func (g *gen) sales() {
 	}
 	lostStatuses := []string{"rejected", "declined", "expired"}
 	for i := 0; i < size.Quotations-len(quotes) && g.err == nil; i++ {
-		c := g.customers[1+g.intn(len(g.customers)-1)]
+		c := g.customers[g.customerIndex()]
 		pool := g.pool(g.intn(len(g.whs)))
 		if len(pool) == 0 {
 			continue

@@ -16,6 +16,7 @@ import Json.Encode as Encode
 import Klar
 import Klar.Alert as Alert
 import Klar.Badge as Badge
+import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Date as Date
 import Klar.DatePicker as DatePicker
@@ -260,7 +261,24 @@ view settings permissions model =
             { title = entry |> Maybe.map .number |> Maybe.withDefault (Words.entryTitle locale)
             , subtitle = entry |> Maybe.map .memo |> Maybe.withDefault ""
             , back = Just ( Route.href Route.Journal, Copy.journal locale )
-            , actions = []
+            , actions =
+                case entry of
+                    Just e ->
+                        if Ui.roleOf permissions "journal.post" then
+                            [ Button.view
+                                [ Button.secondary
+                                , Button.id "copy-to-new"
+                                , Button.href (Link.internal (Route.href Route.JournalNew ++ "?copy=" ++ String.fromInt e.id))
+                                , Button.settings settings
+                                ]
+                                (Words.copyToNew locale)
+                            ]
+
+                        else
+                            []
+
+                    Nothing ->
+                        []
             , badges =
                 case entry of
                     Just e ->

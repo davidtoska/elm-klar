@@ -12,6 +12,7 @@ import Context exposing (Context, Out(..))
 import Copy
 import Copy.Session as Copy
 import Copy.Sla
+import Copy.Topic
 import Dict exposing (Dict)
 import Fmt
 import Html exposing (Html)
@@ -498,6 +499,13 @@ badges settings ticket =
     , Badge.status (Fmt.priorityTone ticket.priority) (Copy.priorityName l ticket.priority)
     , Ui.slaChip settings ticket
     ]
+        ++ (case Copy.Topic.ofTicket l ticket of
+                Just name ->
+                    [ Badge.status Theme.Neutral name ]
+
+                Nothing ->
+                    []
+           )
 
 
 {-| Why this person may not change the ticket, or Nothing: the role lacks `ticket.update`,
@@ -571,7 +579,17 @@ actions msgs data detail =
         Button.view ([ Button.secondary, Button.id "reopen", Button.onClick (msgs.setStatus "open"), Button.settings data.settings ] ++ locked) (Copy.reopen l)
 
       else
-        Button.view ([ Button.primary, Button.id "solve", Button.icon Icon.shieldCheck, Button.onClick (msgs.setStatus "solved"), Button.settings data.settings ] ++ locked) (Copy.solve l)
+        Button.view
+            ([ Button.primary, Button.id "solve", Button.icon Icon.shieldCheck, Button.onClick (msgs.setStatus "solved"), Button.settings data.settings ]
+                ++ (if reason == Nothing && ticket.topicId == Nothing then
+                        -- S11: a ticket needs a contact reason to be solved; the edit form below sets it.
+                        [ Button.disabled True, Button.title (Copy.Topic.chooseBeforeSolving l) ]
+
+                    else
+                        locked
+                   )
+            )
+            (Copy.solve l)
     , case data.macros of
         Remote.Loaded macros ->
             if List.isEmpty macros || ticket.status == "closed" || reason /= Nothing then

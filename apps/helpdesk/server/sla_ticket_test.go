@@ -73,7 +73,8 @@ func (c *client) move(id int64, mutate func(m map[string]any)) (int, []byte) {
 	for _, g := range tk.Tags {
 		tags = append(tags, g.ID)
 	}
-	m := map[string]any{"subject": tk.Subject, "status": tk.Status, "priority": tk.Priority, "queueId": tk.QueueID, "assigneeId": tk.AssigneeID, "tags": tags, "version": tk.Version}
+	// Topic 7 is the first contact reason; a solve needs one (S11). A test that wants none sets topicId nil and clears the column.
+	m := map[string]any{"subject": tk.Subject, "status": tk.Status, "priority": tk.Priority, "queueId": tk.QueueID, "assigneeId": tk.AssigneeID, "tags": tags, "version": tk.Version, "topicId": 7}
 	mutate(m)
 	return c.write("PUT", fmt.Sprintf("/api/tickets/%d", id), m)
 }
@@ -441,9 +442,47 @@ func TestSolveNeedsAssignee(t *testing.T) {
 	mustMove(t, status, body)
 	// A reply that solves takes the ticket for its author.
 	other := c.newTicket(e.standardCustomer(), "email", "normal").Ticket.ID
-	status, body = c.write("POST", fmt.Sprintf("/api/tickets/%d/messages", other), map[string]any{"body": "Done.", "status": "solved"})
-	if status != 201 || e.column(other, "assignee_id") != "2" {
+	status, body = c.write("POST", fmt.Sprintf("/api/tickets/%d/messages", other), map[string]any{"body": "Done.", "status": "solved", "topicId": 7})
+	if status != 201 || e.column(other, "assignee_id") != "2" || e.column(other, "topic_id") != "7" {
 		t.Fatalf("reply and solve: %d %s", status, body)
+	}
+}
+
+// From S11 a ticket cannot be solved without a contact reason: 422 on field topic, from the
+// edit and from a reply, and an area is not a reason.
+func TestSolveNeedsTopic(t *testing.T) {
+	e := newEnv(t)
+	c := e.lead()
+	e.at(oslo(t, 2026, 12, 14, 9, 0))
+	id := c.newTicket(e.standardCustomer(), "email", "normal").Ticket.ID
+	solve := func(m map[string]any) { m["status"] = "solved"; m["assigneeId"] = 2 }
+	status, body := c.move(id, func(m map[string]any) { solve(m); m["topicId"] = nil })
+	if status != 422 || fieldsOf(t, body)["topic"] == "" {
+		t.Fatalf("solving without a reason: %d %s", status, body)
+	}
+	status, body = c.move(id, func(m map[string]any) { solve(m); m["topicId"] = 1 })
+	if status != 422 || fieldsOf(t, body)["topic"] == "" {
+		t.Fatalf("an area as the reason: %d %s", status, body)
+	}
+	status, body = c.write("POST", fmt.Sprintf("/api/tickets/%d/messages", id), map[string]any{"body": "Done.", "status": "solved"})
+	if status != 422 || fieldsOf(t, body)["topic"] == "" {
+		t.Fatalf("replying and solving without a reason: %d %s", status, body)
+	}
+	status, body = c.write("POST", fmt.Sprintf("/api/tickets/%d/messages", id), map[string]any{"body": "Done.", "status": "solved", "topicId": 9})
+	if status != 201 || e.column(id, "topic_id") != "9" {
+		t.Fatalf("replying and solving with a reason: %d %s", status, body)
+	}
+	var reason, area struct {
+		Total int `json:"total"`
+	}
+	if c.get("/api/tickets?topic=9&pageSize=1", &reason) != 200 || reason.Total < 1 {
+		t.Fatalf("filter by reason: %+v", reason)
+	}
+	if c.get("/api/tickets?topic=1&pageSize=1", &area) != 200 || area.Total < reason.Total { // area 1 holds reasons 7-10
+		t.Fatalf("filter by area: %+v", area)
+	}
+	if c.get("/api/tickets?topic=x", &area) != 422 {
+		t.Fatal("a bad topic filter is 422")
 	}
 }
 

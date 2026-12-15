@@ -69,9 +69,9 @@ func checkEnrolment(c *Ctx, student int64, f sectionFacts) (verdict, error) {
 	v := verdict{StudentID: student, Reasons: []string{}, Messages: []string{}}
 	var first, last, status string
 	var year int64
-	err := c.db.QueryRow(`SELECT first_name,last_name,status,year_level FROM students WHERE id=?`, student).Scan(&first, &last, &status, &year)
+	err := c.DB.QueryRow(`SELECT first_name,last_name,status,year_level FROM students WHERE id=?`, student).Scan(&first, &last, &status, &year)
 	if errors.Is(err, sql.ErrNoRows) {
-		return v, c.notFound()
+		return v, c.NotFound()
 	}
 	if err != nil {
 		return v, err
@@ -79,7 +79,7 @@ func checkEnrolment(c *Ctx, student int64, f sectionFacts) (verdict, error) {
 	v.Name = first + " " + last
 	add := func(reason, en, nb string) {
 		v.Reasons = append(v.Reasons, reason)
-		v.Messages = append(v.Messages, c.say(en, nb))
+		v.Messages = append(v.Messages, c.Say(en, nb))
 	}
 	if status != "active" {
 		add(reasonInactive, "The student is not active.", "Eleven er ikke aktiv.")
@@ -92,15 +92,15 @@ func checkEnrolment(c *Ctx, student int64, f sectionFacts) (verdict, error) {
 			fmt.Sprintf("Eleven går i %d. trinn; faget er for %d. trinn.", year, f.year))
 	}
 	var dup string
-	if c.db.QueryRow(`SELECT s.name FROM enrollments e JOIN sections s ON s.id=e.section_id
+	if c.DB.QueryRow(`SELECT s.name FROM enrollments e JOIN sections s ON s.id=e.section_id
 		WHERE e.student_id=? AND s.course_id=? AND s.term_id=? AND e.status IN ('enrolled','waitlisted') LIMIT 1`,
 		student, f.courseID, f.termID).Scan(&dup) == nil {
 		add(reasonDuplicate, "Already in "+dup+".", "Allerede i "+dup+".")
 	}
-	if other := clashWith(c.db, student, f); other != "" {
+	if other := clashWith(c.DB, student, f); other != "" {
 		add(reasonClash, "Clashes with "+other+".", "Kolliderer med "+other+".")
 	}
-	missing, err := missingPrerequisites(c.db, student, f)
+	missing, err := missingPrerequisites(c.DB, student, f)
 	if err != nil {
 		return v, err
 	}
@@ -169,11 +169,11 @@ func missingPrerequisites(db DB, student int64, f sectionFacts) ([]string, error
 // event writes one enrolment event.
 func (c *Ctx) event(enrolment int64, kind, note string) error {
 	var actor any
-	if c.user != nil {
-		actor = c.user.ID
+	if c.User != nil {
+		actor = c.User.ID
 	}
-	_, err := c.db.Exec(`INSERT INTO enrollment_events(enrollment_id,at,kind,actor_id,note) VALUES(?,?,?,?,?)`,
-		enrolment, formatMoment(c.now()), kind, actor, note)
+	_, err := c.DB.Exec(`INSERT INTO enrollment_events(enrollment_id,at,kind,actor_id,note) VALUES(?,?,?,?,?)`,
+		enrolment, formatMoment(c.Now()), kind, actor, note)
 	return err
 }
 
@@ -219,12 +219,12 @@ func (c *Ctx) enrol(student int64, f sectionFacts, outcome, override string) (in
 	if override != "" {
 		reason = override
 	}
-	now := formatMoment(c.now())
+	now := formatMoment(c.Now())
 	var id int64
-	err := c.db.QueryRow(`SELECT id FROM enrollments WHERE section_id=? AND student_id=?`, f.id, student).Scan(&id)
+	err := c.DB.QueryRow(`SELECT id FROM enrollments WHERE section_id=? AND student_id=?`, f.id, student).Scan(&id)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
-		res, err := c.db.Exec(`INSERT INTO enrollments(section_id,student_id,status,waitlist_position,enrolled_at,override_reason) VALUES(?,?,?,?,?,?)`,
+		res, err := c.DB.Exec(`INSERT INTO enrollments(section_id,student_id,status,waitlist_position,enrolled_at,override_reason) VALUES(?,?,?,?,?,?)`,
 			f.id, student, status, position, now, reason)
 		if err != nil {
 			return 0, err
@@ -233,7 +233,7 @@ func (c *Ctx) enrol(student int64, f sectionFacts, outcome, override string) (in
 	case err != nil:
 		return 0, err
 	default:
-		if _, err := c.db.Exec(`UPDATE enrollments SET status=?,waitlist_position=?,enrolled_at=?,dropped_at=NULL,override_reason=?,version=version+1 WHERE id=?`,
+		if _, err := c.DB.Exec(`UPDATE enrollments SET status=?,waitlist_position=?,enrolled_at=?,dropped_at=NULL,override_reason=?,version=version+1 WHERE id=?`,
 			status, position, now, reason, id); err != nil {
 			return 0, err
 		}
@@ -246,7 +246,7 @@ func (c *Ctx) enrol(student int64, f sectionFacts, outcome, override string) (in
 			return 0, err
 		}
 	}
-	return id, recount(c.db, f.id)
+	return id, recount(c.DB, f.id)
 }
 
 // promoted is one row of what a promotion did, for the answer and the confirm text.
@@ -261,7 +261,7 @@ type promoted struct {
 // promote fills free places from the waiting list in position order. A student who now clashes
 // is skipped with an event and keeps the position (5.4).
 func (c *Ctx) promote(section int64) ([]promoted, error) {
-	f, err := loadSection(c.db, section)
+	f, err := loadSection(c.DB, section)
 	if err != nil {
 		return nil, err
 	}
@@ -269,7 +269,7 @@ func (c *Ctx) promote(section int64) ([]promoted, error) {
 	if free <= 0 {
 		return nil, nil
 	}
-	rows, err := c.db.Query(`SELECT e.id,e.student_id,st.first_name||' '||st.last_name FROM enrollments e JOIN students st ON st.id=e.student_id
+	rows, err := c.DB.Query(`SELECT e.id,e.student_id,st.first_name||' '||st.last_name FROM enrollments e JOIN students st ON st.id=e.student_id
 		WHERE e.section_id=? AND e.status='waitlisted' ORDER BY e.waitlist_position, e.id`, section)
 	if err != nil {
 		return nil, err
@@ -289,29 +289,29 @@ func (c *Ctx) promote(section int64) ([]promoted, error) {
 		if free == 0 {
 			break
 		}
-		if other := clashWith(c.db, p.StudentID, f); other != "" {
-			p.Skipped, p.Note = true, c.say("Skipped: clashes with "+other+".", "Hoppet over: kolliderer med "+other+".")
+		if other := clashWith(c.DB, p.StudentID, f); other != "" {
+			p.Skipped, p.Note = true, c.Say("Skipped: clashes with "+other+".", "Hoppet over: kolliderer med "+other+".")
 			if err := c.event(p.EnrolmentID, "skipped", p.Note); err != nil {
 				return nil, err
 			}
 			out = append(out, p)
 			continue
 		}
-		if _, err := c.db.Exec(`UPDATE enrollments SET status='enrolled',waitlist_position=NULL,enrolled_at=?,version=version+1 WHERE id=?`,
-			formatMoment(c.now()), p.EnrolmentID); err != nil {
+		if _, err := c.DB.Exec(`UPDATE enrollments SET status='enrolled',waitlist_position=NULL,enrolled_at=?,version=version+1 WHERE id=?`,
+			formatMoment(c.Now()), p.EnrolmentID); err != nil {
 			return nil, err
 		}
-		p.Note = c.say("Promoted from the waiting list.", "Flyttet opp fra ventelisten.")
+		p.Note = c.Say("Promoted from the waiting list.", "Flyttet opp fra ventelisten.")
 		if err := c.event(p.EnrolmentID, "promoted", p.Note); err != nil {
 			return nil, err
 		}
 		out = append(out, p)
 		free--
 	}
-	return out, recount(c.db, section)
+	return out, recount(c.DB, section)
 }
 
 // termClosed is the 409 of 3.2 for a change in a closed term.
 func termClosed(c *Ctx) error {
-	return problem(409, "termClosed", c.say("The term is closed. Nothing can change in it.", "Terminen er avsluttet. Ingenting kan endres i den."))
+	return c.Fail(409, "termClosed", "The term is closed. Nothing can change in it.", "Terminen er avsluttet. Ingenting kan endres i den.")
 }

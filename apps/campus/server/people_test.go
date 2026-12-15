@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	klar "github.com/davidtoska/elm-klar/klar-go"
 	"strings"
 	"testing"
 )
@@ -163,7 +164,7 @@ func TestAccessHelpers(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return &Ctx{s: a.srv, db: a.store.db, user: u}
+		return &Ctx{&klar.Ctx[*User]{DB: a.store.db, User: u}}
 	}
 	ingrid, jonas, kari := ctxFor(demoEmail("Ingrid Solberg")), ctxFor(demoEmail("Jonas Berg")), ctxFor(demoEmail("Kari Haugen"))
 	math := a.one(`SELECT id FROM sections WHERE name='Mathematics 10-2' LIMIT 1`)
@@ -188,7 +189,7 @@ func TestPermissionTable(t *testing.T) {
 	if n := len(permissions); n < 30 {
 		t.Fatalf("%d permissions, want 30 or more", n)
 	}
-	if len(permissionsOf(roleGuardian)) != 2 || !(&User{Role: roleAdministrator}).can("audit.read") || (&User{Role: roleRegistrar}).can("audit.read") {
+	if len(permissionsOf(roleGuardian)) != 2 || !(&User{Role: roleAdministrator}).Can("audit.read") || (&User{Role: roleRegistrar}).Can("audit.read") {
 		t.Fatal("role sets")
 	}
 }

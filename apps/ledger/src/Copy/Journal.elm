@@ -2,6 +2,7 @@ module Copy.Journal exposing
     ( account
     , auditTrail
     , baseTotal
+    , copyToNew
     , credit
     , creditBase
     , date
@@ -14,6 +15,7 @@ module Copy.Journal exposing
     , generatedHint
     , lines
     , memo
+    , openEntry
     , period
     , rate
     , reason
@@ -34,6 +36,16 @@ module Copy.Journal exposing
 -}
 
 import Klar.Locale as Locale exposing (Locale)
+
+
+copyToNew : Locale -> String
+copyToNew locale =
+    Locale.pick locale { nb = "Kopier til nytt bilag", en = "Copy to new" }
+
+
+openEntry : Locale -> String
+openEntry locale =
+    Locale.pick locale { nb = "Åpne", en = "Open" }
 
 
 entryTitle : Locale -> String

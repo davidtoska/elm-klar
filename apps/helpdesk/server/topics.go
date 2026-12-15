@@ -161,6 +161,27 @@ func seedTopics(db DB) error {
 	return nil
 }
 
+// topicFor is the contact reason a request leaves a ticket with: the requested one, which
+// must be one of the reasons (not an area), or the ticket's own when none is requested.
+func (c *Ctx) topicFor(cur, requested *int64) (*int64, error) {
+	if requested == nil {
+		return cur, nil
+	}
+	if !exists(c.db, `SELECT COUNT(*) FROM topics WHERE id=? AND parent_id IS NOT NULL`, *requested) {
+		return nil, oneInvalid("topic", c.say("Choose a contact reason.", "Velg en kontaktårsak."))
+	}
+	return requested, nil
+}
+
+// saveTopic writes a changed contact reason.
+func (c *Ctx) saveTopic(id int64, cur, next *int64) error {
+	if idText(cur) == idText(next) {
+		return nil
+	}
+	_, err := c.db.Exec(`UPDATE tickets SET topic_id=? WHERE id=?`, next, id)
+	return err
+}
+
 // topicID is the database id of reason i of topicDefs.
 func topicID(i int) int { return len(topicAreas) + i + 1 }
 

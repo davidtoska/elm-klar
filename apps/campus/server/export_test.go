@@ -33,7 +33,7 @@ func TestExportRowsEqualTotal(t *testing.T) {
 			t.Errorf("%q: %d lines, want %d", q, got, want)
 		}
 	}
-	if a.one(`SELECT count(*) FROM audit_log WHERE action='export.csv'`) != 4 {
+	if a.one(`SELECT count(*) FROM klar_audit WHERE action='export.csv'`) != 4 {
 		t.Error("export is not audited")
 	}
 	if r := a.get("/api/students/export.csv?sort=nonsense", c); r.status != 422 {
@@ -128,7 +128,7 @@ func TestBulkCountMatchesBulk(t *testing.T) {
 	if got := int(a.get("/api/students?yearLevel=10&status=leave", c).json()["total"].(float64)); got != n {
 		t.Errorf("after the action %d are on leave, want %d", got, n)
 	}
-	if a.one(`SELECT count(*) FROM audit_log WHERE action='student.bulk'`) != int64(n) {
+	if a.one(`SELECT count(*) FROM klar_audit WHERE action='student.bulk'`) != int64(n) {
 		t.Error("bulk is not audited per student")
 	}
 	// back to active, by ids
@@ -161,11 +161,11 @@ func TestBulkSetGroupAndRefusals(t *testing.T) {
 		t.Error("group not changed")
 	}
 	g11 := a.one(`SELECT id FROM groups WHERE year_level=11 LIMIT 1`)
-	before := a.one(`SELECT count(*) FROM audit_log`)
+	before := a.one(`SELECT count(*) FROM klar_audit`)
 	if r = a.do("POST", "/api/students/bulk", bulkBody("setGroup", map[string]any{"groupId": g11, "ids": ids}), opts{cookie: c}); r.status != 422 {
 		t.Errorf("other year: %d %s", r.status, r.body)
 	}
-	if a.one(`SELECT count(*) FROM audit_log`) != before {
+	if a.one(`SELECT count(*) FROM klar_audit`) != before {
 		t.Error("a refused bulk changed something")
 	}
 	for _, body := range []map[string]any{
@@ -235,7 +235,7 @@ func TestGuardianWrites(t *testing.T) {
 	if r = put(1, "99 99 99 99"); r.status != 409 || r.json()["current"] == nil {
 		t.Fatalf("stale: %d %s", r.status, r.body)
 	}
-	if a.one(`SELECT count(*) FROM audit_log WHERE entity='guardian' AND entity_id=? AND action='guardian.update'`, id) != 1 {
+	if a.one(`SELECT count(*) FROM klar_audit WHERE entity='guardian' AND entity_id=? AND action='guardian.update'`, id) != 1 {
 		t.Error("update not audited")
 	}
 	if r = a.do("POST", "/api/guardians", map[string]any{"firstName": "X", "lastName": "Y"}, opts{cookie: a.ingrid()}); r.status != 403 {

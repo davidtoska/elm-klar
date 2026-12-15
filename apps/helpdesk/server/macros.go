@@ -34,7 +34,7 @@ func applyMacro(c *Ctx) (any, error) {
 	if m.SetStatus == "pending" {
 		waitingOn = "customer" // a macro answers the customer, so "pending" means waiting on them
 	}
-	if err = c.addMessage(t, body, m.Internal, m.SetStatus, waitingOn); err != nil {
+	if err = c.addMessage(t, body, m.Internal, m.SetStatus, waitingOn, nil); err != nil {
 		return nil, err
 	}
 	if m.SetPriority != "" && m.SetPriority != t.Priority {

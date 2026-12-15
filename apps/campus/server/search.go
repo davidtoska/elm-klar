@@ -16,13 +16,13 @@ func likePattern(q string) string {
 //
 //	{"q":"sol","groups":[{"kind":"students","items":[{"id":1,"label":"...","detail":"...","path":"/students/1"}]}]}
 func (s *Server) search(c *Ctx) (any, error) {
-	q := c.q("q")
+	q := c.Param("q")
 	groups := []map[string]any{}
 	if len([]rune(q)) < 2 {
 		return map[string]any{"q": q, "groups": groups}, nil
 	}
 	if len([]rune(q)) > 100 {
-		return nil, c.invalidParam("q", "At most 100 characters.", "Høyst 100 tegn.")
+		return nil, c.Invalid("q", "At most 100 characters.", "Høyst 100 tegn.")
 	}
 	pat := likePattern(q)
 	add := func(kind string, patterns int, query string) error {
@@ -30,7 +30,7 @@ func (s *Server) search(c *Ctx) (any, error) {
 		for i := 0; i < patterns; i++ {
 			args = append(args, pat)
 		}
-		items, err := rowsToList(c.db, query, []string{"id", "label", "detail", "path"}, append(args, searchLimit)...)
+		items, err := rowsToList(c.DB, query, []string{"id", "label", "detail", "path"}, append(args, searchLimit)...)
 		if err != nil {
 			return err
 		}
@@ -39,7 +39,7 @@ func (s *Server) search(c *Ctx) (any, error) {
 		}
 		return nil
 	}
-	if c.user.can("student.read") {
+	if c.User.Can("student.read") {
 		if err := add("students", 3, `SELECT s.id, s.first_name||' '||s.last_name, s.number||' - Year '||s.year_level||COALESCE(' - '||g.name,''), '/students/'||s.id
 			FROM students s LEFT JOIN groups g ON g.id=s.group_id
 			WHERE (s.sort_name LIKE ? ESCAPE '\' OR lower(s.number) LIKE ? ESCAPE '\' OR lower(s.first_name||' '||s.last_name) LIKE ? ESCAPE '\')
@@ -47,13 +47,13 @@ func (s *Server) search(c *Ctx) (any, error) {
 			return nil, err
 		}
 	}
-	if c.user.can("guardian.write") {
+	if c.User.Can("guardian.write") {
 		if err := add("guardians", 2, `SELECT id, first_name||' '||last_name, email, '/guardians/'||id FROM guardians
 			WHERE (sort_name LIKE ? ESCAPE '\' OR lower(email) LIKE ? ESCAPE '\') ORDER BY sort_name, id LIMIT ?`); err != nil {
 			return nil, err
 		}
 	}
-	if c.user.can("staff.read") {
+	if c.User.Can("staff.read") {
 		if err := add("staff", 2, `SELECT st.id, st.first_name||' '||st.last_name, st.number||COALESCE(' - '||d.name,''), '/staff/'||st.id
 			FROM staff st LEFT JOIN departments d ON d.id=st.department_id
 			WHERE (lower(st.last_name||' '||st.first_name) LIKE ? ESCAPE '\' OR lower(st.number) LIKE ? ESCAPE '\')
@@ -61,13 +61,13 @@ func (s *Server) search(c *Ctx) (any, error) {
 			return nil, err
 		}
 	}
-	if c.user.can("course.read") {
+	if c.User.Can("course.read") {
 		if err := add("courses", 2, `SELECT id, code||' '||title, 'Year '||year_level, '/courses/'||id FROM courses
 			WHERE (lower(title) LIKE ? ESCAPE '\' OR lower(code) LIKE ? ESCAPE '\') ORDER BY code, id LIMIT ?`); err != nil {
 			return nil, err
 		}
 	}
-	if c.user.can("section.read") {
+	if c.User.Can("section.read") {
 		if err := add("sections", 2, `SELECT s.id, s.name, c.title||' - block '||s.block, '/sections/'||s.id
 			FROM sections s JOIN courses c ON c.id=s.course_id
 			WHERE (lower(s.name) LIKE ? ESCAPE '\' OR lower(c.title) LIKE ? ESCAPE '\') ORDER BY s.name, s.id LIMIT ?`); err != nil {

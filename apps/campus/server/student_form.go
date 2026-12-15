@@ -1,6 +1,8 @@
 package main
 
 import (
+	klar "github.com/davidtoska/elm-klar/klar-go"
+
 	"database/sql"
 	"errors"
 	"fmt"
@@ -72,90 +74,90 @@ func ageOn(birth, day time.Time) int {
 
 // validateStudent checks every field of the body and collects the problems (422).
 func (c *Ctx) validateStudent(in *studentIn, id int64) error {
-	v := c.validator()
+	v := c.Fields()
 	in.FirstName, in.LastName = strings.TrimSpace(in.FirstName), strings.TrimSpace(in.LastName)
 	in.Number, in.Email = strings.TrimSpace(in.Number), strings.TrimSpace(in.Email)
-	required := c.say("Required.", "Må fylles ut.")
-	tooLong := c.say("At most 120 characters.", "Høyst 120 tegn.")
+	required := [2]string{"Required.", "Må fylles ut."}
+	tooLong := [2]string{"At most 120 characters.", "Høyst 120 tegn."}
 	for field, val := range map[string]string{"firstName": in.FirstName, "lastName": in.LastName} {
 		if val == "" {
-			v.add(field, required)
+			v.Add(field, required[0], required[1])
 		} else if len([]rune(val)) > 120 {
-			v.add(field, tooLong)
+			v.Add(field, tooLong[0], tooLong[1])
 		}
 	}
 	if in.Number != "" {
 		if !studentNumberPattern.MatchString(in.Number) {
-			v.add("number", c.say("Use the form S-20417.", "Bruk formen S-20417."))
+			v.Add("number", "Use the form S-20417.", "Bruk formen S-20417.")
 		} else {
 			var other int64
-			if err := c.db.QueryRow(`SELECT id FROM students WHERE number=? AND id<>?`, in.Number, id).Scan(&other); err == nil {
-				v.add("number", c.say("Another student has this number.", "En annen elev har dette nummeret."))
+			if err := c.DB.QueryRow(`SELECT id FROM students WHERE number=? AND id<>?`, in.Number, id).Scan(&other); err == nil {
+				v.Add("number", "Another student has this number.", "En annen elev har dette nummeret.")
 			}
 		}
 	}
 	if in.YearLevel < 8 || in.YearLevel > 13 {
-		v.add("yearLevel", c.say("Choose a year from 8 to 13.", "Velg et trinn fra 8 til 13."))
+		v.Add("yearLevel", "Choose a year from 8 to 13.", "Velg et trinn fra 8 til 13.")
 	}
 	if in.GroupID != nil {
 		var year int
-		err := c.db.QueryRow(`SELECT year_level FROM groups WHERE id=?`, *in.GroupID).Scan(&year)
+		err := c.DB.QueryRow(`SELECT year_level FROM groups WHERE id=?`, *in.GroupID).Scan(&year)
 		if err != nil {
-			v.add("groupId", c.say("Unknown group.", "Ukjent klasse."))
+			v.Add("groupId", "Unknown group.", "Ukjent klasse.")
 		} else if year != in.YearLevel {
-			v.add("groupId", c.say("The group belongs to another year.", "Klassen hører til et annet trinn."))
+			v.Add("groupId", "The group belongs to another year.", "Klassen hører til et annet trinn.")
 		}
 	}
 	if !contains(studentStatuses, in.Status) {
-		v.add("status", c.say("Choose a status.", "Velg en status."))
+		v.Add("status", "Choose a status.", "Velg en status.")
 	}
 	birth, errBirth := time.Parse("2006-01-02", in.DateOfBirth)
 	enrolled, errEnrolled := time.Parse("2006-01-02", in.EnrolledOn)
 	if errBirth != nil {
-		v.add("dateOfBirth", c.say("Use the form YYYY-MM-DD.", "Bruk formen ÅÅÅÅ-MM-DD."))
+		v.Add("dateOfBirth", "Use the form YYYY-MM-DD.", "Bruk formen ÅÅÅÅ-MM-DD.")
 	}
 	if errEnrolled != nil {
-		v.add("enrolledOn", c.say("Use the form YYYY-MM-DD.", "Bruk formen ÅÅÅÅ-MM-DD."))
+		v.Add("enrolledOn", "Use the form YYYY-MM-DD.", "Bruk formen ÅÅÅÅ-MM-DD.")
 	}
 	if errBirth == nil && errEnrolled == nil {
 		if age := ageOn(birth, enrolled); age < 11 || age > 21 {
-			v.add("dateOfBirth", c.say("The student must be 11 to 21 years old on the enrolment date.", "Eleven må være 11 til 21 år på innskrivingsdatoen."))
+			v.Add("dateOfBirth", "The student must be 11 to 21 years old on the enrolment date.", "Eleven må være 11 til 21 år på innskrivingsdatoen.")
 		}
 	}
 	if in.LeftOn != nil && *in.LeftOn != "" {
 		left, err := time.Parse("2006-01-02", *in.LeftOn)
 		if err != nil {
-			v.add("leftOn", c.say("Use the form YYYY-MM-DD.", "Bruk formen ÅÅÅÅ-MM-DD."))
+			v.Add("leftOn", "Use the form YYYY-MM-DD.", "Bruk formen ÅÅÅÅ-MM-DD.")
 		} else if errEnrolled == nil && left.Before(enrolled) {
-			v.add("leftOn", c.say("Cannot be before the enrolment date.", "Kan ikke være før innskrivingsdatoen."))
+			v.Add("leftOn", "Cannot be before the enrolment date.", "Kan ikke være før innskrivingsdatoen.")
 		}
 	} else {
 		in.LeftOn = nil
 	}
 	if in.Email != "" {
 		if _, err := mail.ParseAddress(in.Email); err != nil {
-			v.add("email", c.say("Not an email address.", "Ikke en e-postadresse."))
+			v.Add("email", "Not an email address.", "Ikke en e-postadresse.")
 		}
 	}
 	if in.PostalCode != "" && !postalPattern.MatchString(in.PostalCode) {
-		v.add("postalCode", c.say("Four digits.", "Fire sifre."))
+		v.Add("postalCode", "Four digits.", "Fire sifre.")
 	}
 	if in.BillingCurrency == "" {
 		in.BillingCurrency = "NOK"
 	}
 	if in.BillingCurrency != "NOK" && in.BillingCurrency != "EUR" {
-		v.add("billingCurrency", c.say("Choose NOK or EUR.", "Velg NOK eller EUR."))
+		v.Add("billingCurrency", "Choose NOK or EUR.", "Velg NOK eller EUR.")
 	}
 	if len(in.Notes) > 4000 || len(in.MedicalNote) > 4000 {
-		v.add("notes", c.say("At most 4 000 characters.", "Høyst 4 000 tegn."))
+		v.Add("notes", "At most 4 000 characters.", "Høyst 4 000 tegn.")
 	}
 	c.validateGuardianRows(v, in.Guardians)
-	return v.err()
+	return v.Err()
 }
 
-func (c *Ctx) validateGuardianRows(v *fieldErrors, rows []studentGuardian) {
+func (c *Ctx) validateGuardianRows(v *klar.Fields, rows []studentGuardian) {
 	if len(rows) > 6 {
-		v.add("guardians", c.say("At most 6 guardians.", "Høyst 6 foresatte."))
+		v.Add("guardians", "At most 6 guardians.", "Høyst 6 foresatte.")
 		return
 	}
 	primary, billing := 0, 0
@@ -170,48 +172,48 @@ func (c *Ctx) validateGuardianRows(v *fieldErrors, rows []studentGuardian) {
 			billing++
 		}
 		if !contains(relations, g.Relation) {
-			v.add(at+"relation", c.say("Choose a relation.", "Velg en relasjon."))
+			v.Add(at+"relation", "Choose a relation.", "Velg en relasjon.")
 		}
 		g.Email = strings.TrimSpace(g.Email)
 		if g.GuardianID != nil {
 			var n int
-			_ = c.db.QueryRow(`SELECT count(*) FROM guardians WHERE id=?`, *g.GuardianID).Scan(&n)
+			_ = c.DB.QueryRow(`SELECT count(*) FROM guardians WHERE id=?`, *g.GuardianID).Scan(&n)
 			if n == 0 {
-				v.add(at+"guardianId", c.say("Unknown guardian.", "Ukjent foresatt."))
+				v.Add(at+"guardianId", "Unknown guardian.", "Ukjent foresatt.")
 			} else if seen[*g.GuardianID] {
-				v.add(at+"guardianId", c.say("This guardian is already listed.", "Denne foresatte står allerede på listen."))
+				v.Add(at+"guardianId", "This guardian is already listed.", "Denne foresatte står allerede på listen.")
 			}
 			seen[*g.GuardianID] = true
 			continue
 		}
 		if strings.TrimSpace(g.FirstName) == "" {
-			v.add(at+"firstName", c.say("Required.", "Må fylles ut."))
+			v.Add(at+"firstName", "Required.", "Må fylles ut.")
 		}
 		if strings.TrimSpace(g.LastName) == "" {
-			v.add(at+"lastName", c.say("Required.", "Må fylles ut."))
+			v.Add(at+"lastName", "Required.", "Må fylles ut.")
 		}
 		if g.Email != "" {
 			if _, err := mail.ParseAddress(g.Email); err != nil {
-				v.add(at+"email", c.say("Not an email address.", "Ikke en e-postadresse."))
+				v.Add(at+"email", "Not an email address.", "Ikke en e-postadresse.")
 			} else {
 				var n int
-				_ = c.db.QueryRow(`SELECT count(*) FROM guardians WHERE lower(email)=lower(?)`, g.Email).Scan(&n)
+				_ = c.DB.QueryRow(`SELECT count(*) FROM guardians WHERE lower(email)=lower(?)`, g.Email).Scan(&n)
 				if n > 0 {
-					v.add(at+"email", c.say("Another guardian has this email. Pick that guardian instead.", "En annen foresatt har denne e-posten. Velg den foresatte i stedet."))
+					v.Add(at+"email", "Another guardian has this email. Pick that guardian instead.", "En annen foresatt har denne e-posten. Velg den foresatte i stedet.")
 				}
 			}
 		}
 	}
 	if len(rows) > 0 && primary != 1 {
-		v.add("guardians", c.say("Mark exactly one guardian as primary.", "Merk nøyaktig én foresatt som hovedkontakt."))
+		v.Add("guardians", "Mark exactly one guardian as primary.", "Merk nøyaktig én foresatt som hovedkontakt.")
 	} else if len(rows) > 0 && billing != 1 {
-		v.add("guardians", c.say("Mark exactly one guardian for billing.", "Merk nøyaktig én foresatt for faktura."))
+		v.Add("guardians", "Mark exactly one guardian for billing.", "Merk nøyaktig én foresatt for faktura.")
 	}
 }
 
 // saveGuardianRows replaces the student's guardian links, adding inline guardians first.
 func (c *Ctx) saveGuardianRows(studentID int64, rows []studentGuardian) error {
-	if _, err := c.db.Exec(`DELETE FROM student_guardians WHERE student_id=?`, studentID); err != nil {
+	if _, err := c.DB.Exec(`DELETE FROM student_guardians WHERE student_id=?`, studentID); err != nil {
 		return err
 	}
 	for _, g := range rows {
@@ -220,17 +222,17 @@ func (c *Ctx) saveGuardianRows(studentID int64, rows []studentGuardian) error {
 			gid = *g.GuardianID
 		} else {
 			first, last := strings.TrimSpace(g.FirstName), strings.TrimSpace(g.LastName)
-			res, err := c.db.Exec(`INSERT INTO guardians(first_name,last_name,sort_name,email,phone) VALUES(?,?,?,?,?)`,
+			res, err := c.DB.Exec(`INSERT INTO guardians(first_name,last_name,sort_name,email,phone) VALUES(?,?,?,?,?)`,
 				first, last, strings.ToLower(last+" "+first), g.Email, strings.TrimSpace(g.Phone))
 			if err != nil {
 				return err
 			}
 			gid, _ = res.LastInsertId()
-			if err = c.audit("guardian.create", "guardian", gid, "Guardian added: "+first+" "+last, nil); err != nil {
+			if err = c.Audit("guardian.create", "guardian", gid, "Guardian added: "+first+" "+last, nil); err != nil {
 				return err
 			}
 		}
-		if _, err := c.db.Exec(`INSERT INTO student_guardians(student_id,guardian_id,relation,is_primary,is_billing,receives_messages,portal_access) VALUES(?,?,?,?,?,?,?)`,
+		if _, err := c.DB.Exec(`INSERT INTO student_guardians(student_id,guardian_id,relation,is_primary,is_billing,receives_messages,portal_access) VALUES(?,?,?,?,?,?,?)`,
 			studentID, gid, g.Relation, g.IsPrimary, g.IsBilling, g.ReceivesMessages, g.PortalAccess); err != nil {
 			return err
 		}
@@ -271,13 +273,13 @@ func diff(before, after map[string]any) []change {
 
 // withID points the request's {id} at a record, so a write can answer with the read view.
 func (c *Ctx) withID(id int64) *Ctx {
-	c.r.SetPathValue("id", strconv.FormatInt(id, 10))
+	c.R.SetPathValue("id", strconv.FormatInt(id, 10))
 	return c
 }
 
 func (s *Server) studentCreate(c *Ctx) (any, error) {
 	var in studentIn
-	if err := c.decode(&in); err != nil {
+	if err := c.Decode(&in); err != nil {
 		return nil, err
 	}
 	if err := c.validateStudent(&in, 0); err != nil {
@@ -285,10 +287,10 @@ func (s *Server) studentCreate(c *Ctx) (any, error) {
 	}
 	if in.Number == "" {
 		var max int64
-		_ = c.db.QueryRow(`SELECT COALESCE(MAX(CAST(substr(number,3) AS INTEGER)),20000) FROM students WHERE number LIKE 'S-%'`).Scan(&max)
+		_ = c.DB.QueryRow(`SELECT COALESCE(MAX(CAST(substr(number,3) AS INTEGER)),20000) FROM students WHERE number LIKE 'S-%'`).Scan(&max)
 		in.Number = fmt.Sprintf("S-%d", max+1)
 	}
-	res, err := c.db.Exec(`INSERT INTO students(number,first_name,last_name,sort_name,date_of_birth,year_level,group_id,status,enrolled_on,left_on,email,phone,address,postal_code,city,notes,medical_note,billing_currency)
+	res, err := c.DB.Exec(`INSERT INTO students(number,first_name,last_name,sort_name,date_of_birth,year_level,group_id,status,enrolled_on,left_on,email,phone,address,postal_code,city,notes,medical_note,billing_currency)
 		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		in.Number, in.FirstName, in.LastName, strings.ToLower(in.LastName+" "+in.FirstName), in.DateOfBirth, in.YearLevel, in.GroupID,
 		in.Status, in.EnrolledOn, in.LeftOn, in.Email, in.Phone, in.Address, in.PostalCode, in.City, in.Notes, in.MedicalNote, in.BillingCurrency)
@@ -299,31 +301,31 @@ func (s *Server) studentCreate(c *Ctx) (any, error) {
 	if err = c.saveGuardianRows(id, in.Guardians); err != nil {
 		return nil, err
 	}
-	if err = c.audit("student.create", "student", id, "Student added: "+in.FirstName+" "+in.LastName+" ("+in.Number+")", nil); err != nil {
+	if err = c.Audit("student.create", "student", id, "Student added: "+in.FirstName+" "+in.LastName+" ("+in.Number+")", nil); err != nil {
 		return nil, err
 	}
-	c.status = 201
+	c.Status = 201
 	return s.studentGet(c.withID(id))
 }
 
 func (s *Server) studentUpdate(c *Ctx) (any, error) {
-	id, err := c.pathID("id")
+	id, err := c.PathID("id")
 	if err != nil {
 		return nil, err
 	}
 	var in studentIn
-	if err = c.decode(&in); err != nil {
+	if err = c.Decode(&in); err != nil {
 		return nil, err
 	}
-	before, err := studentState(c.db, id)
+	before, err := studentState(c.DB, id)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, c.notFound()
+		return nil, c.NotFound()
 	}
 	if err != nil {
 		return nil, err
 	}
 	if in.Version < 1 {
-		return nil, c.invalidParam("version", "Send the version you read.", "Send versjonen du leste.")
+		return nil, c.Invalid("version", "Send the version you read.", "Send versjonen du leste.")
 	}
 	if err = c.validateStudent(&in, id); err != nil {
 		return nil, err
@@ -331,7 +333,7 @@ func (s *Server) studentUpdate(c *Ctx) (any, error) {
 	if in.Number == "" {
 		in.Number = before["number"].(string)
 	}
-	res, err := c.db.Exec(`UPDATE students SET number=?,first_name=?,last_name=?,sort_name=?,date_of_birth=?,year_level=?,group_id=?,status=?,enrolled_on=?,left_on=?,
+	res, err := c.DB.Exec(`UPDATE students SET number=?,first_name=?,last_name=?,sort_name=?,date_of_birth=?,year_level=?,group_id=?,status=?,enrolled_on=?,left_on=?,
 		email=?,phone=?,address=?,postal_code=?,city=?,notes=?,medical_note=?,billing_currency=?,version=version+1 WHERE id=? AND version=?`,
 		in.Number, in.FirstName, in.LastName, strings.ToLower(in.LastName+" "+in.FirstName), in.DateOfBirth, in.YearLevel, in.GroupID,
 		in.Status, in.EnrolledOn, in.LeftOn, in.Email, in.Phone, in.Address, in.PostalCode, in.City, in.Notes, in.MedicalNote, in.BillingCurrency, id, in.Version)
@@ -343,18 +345,18 @@ func (s *Server) studentUpdate(c *Ctx) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		p := problem(409, "conflict", c.say("Someone else changed this student. Compare and choose.", "Noen andre har endret eleven. Sammenlign og velg."))
+		p := c.Fail(409, "conflict", "Someone else changed this student. Compare and choose.", "Noen andre har endret eleven. Sammenlign og velg.")
 		p.Current = current
 		return nil, p
 	}
 	if err = c.saveGuardianRows(id, in.Guardians); err != nil {
 		return nil, err
 	}
-	after, err := studentState(c.db, id)
+	after, err := studentState(c.DB, id)
 	if err != nil {
 		return nil, err
 	}
-	if err = c.audit("student.update", "student", id, "Student changed: "+in.FirstName+" "+in.LastName, diff(before, after)); err != nil {
+	if err = c.Audit("student.update", "student", id, "Student changed: "+in.FirstName+" "+in.LastName, diff(before, after)); err != nil {
 		return nil, err
 	}
 	return s.studentGet(c.withID(id))

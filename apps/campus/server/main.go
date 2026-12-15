@@ -1,16 +1,12 @@
 package main
 
 import (
-	"context"
 	"flag"
 	"fmt"
 	"log"
 	"net"
-	"net/http"
 	"os"
-	"os/signal"
 	"strconv"
-	"syscall"
 	"time"
 )
 
@@ -45,16 +41,13 @@ func main() {
 		fmt.Fprintln(os.Stderr, "--seed-size is small or full.")
 		os.Exit(2)
 	}
-	store, err := openStore(*database)
+	server, err := newServer(*database, now, *demo, *publicDir)
 	if err != nil {
 		log.Fatal(err)
 	}
-	defer store.db.Close()
-	if err = pruneIdempotency(store.db, now()); err != nil {
-		log.Fatal(err)
-	}
+	defer server.app.Close()
 	if *demo {
-		if err = seedDemo(store, schoolToday(now()), size); err != nil {
+		if err = seedDemo(server.store, schoolToday(now()), size); err != nil {
 			log.Fatal(err)
 		}
 	}
@@ -62,20 +55,8 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	server := &http.Server{Handler: newServer(store, now, *demo, *publicDir), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}
 	fmt.Printf("Campus ready at http://%s\n", listener.Addr())
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	drained := make(chan struct{})
-	go func() {
-		defer close(drained)
-		<-ctx.Done()
-		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		_ = server.Shutdown(shutdown)
-	}()
-	if err = server.Serve(listener); err != nil && err != http.ErrServerClosed {
+	if err = server.app.Serve(listener); err != nil {
 		log.Fatal(err)
 	}
-	<-drained
 }
