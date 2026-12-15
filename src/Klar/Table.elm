@@ -608,6 +608,27 @@ type Direction
     `int` or `float`, whole units for `money`, the percentage from 0 to 100 for
     `progress`. A server receives the bounds in that unit.
 
+A server-side select filter: give the column `filterOptions` (the table sees one
+page only) and read the chosen codes from the `Query` to send to the backend:
+
+    statusCodes : Table.Query -> List String
+    statusCodes query =
+        query.filters
+            |> List.filterMap
+                (\( column, filter ) ->
+                    case filter of
+                        Table.OneOf codes ->
+                            if Table.columnName column == "status" then
+                                Just codes
+
+                            else
+                                Nothing
+
+                        _ ->
+                            Nothing
+                )
+            |> List.concat
+
 -}
 type Filter
     = Contains String
@@ -2210,7 +2231,8 @@ client mode.
 
 `total` is `Just n` from a server that counts and `Nothing` from one that does not.
 `Nothing` means the server does not count, not "not loaded yet"; while the first
-page loads either is fine. Without a count the table counts the rows up to its page:
+page loads pass `Nothing` (or the last count you know): either is fine. From a
+server that never counts, always pass `Nothing`. Without a count the table counts the rows up to its page:
 a page shorter than the page size is the last one, and after a full page the next
 one can be reached, with the range "1–50 of more than 50" (the same words for
 screen readers). No page is called the last one then: "Last page" is disabled, the
