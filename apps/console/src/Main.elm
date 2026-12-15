@@ -196,18 +196,12 @@ update msg model =
                     ( { model | shell = shell }, Cmd.map ShellMsg cmd )
 
         LinkClicked (Browser.Internal url) ->
-            if String.startsWith "/api/" url.path then
-                -- KLAR GAP: Link has no target for a file the server makes (the CSV export);
-                -- `Link.internal` is routed in the app, so a link under /api/ is loaded here.
-                ( model, Nav.load (Url.toString url) )
+            case LeaveGuard.request (Route.parse url) model.guard of
+                LeaveGuard.Proceed _ ->
+                    follow (Browser.Internal url) model
 
-            else
-                case LeaveGuard.request (Route.parse url) model.guard of
-                    LeaveGuard.Proceed _ ->
-                        follow (Browser.Internal url) model
-
-                    LeaveGuard.Hold guard cmd ->
-                        ( { model | guard = guard }, Cmd.map GuardMsg cmd )
+                LeaveGuard.Hold guard cmd ->
+                    ( { model | guard = guard }, Cmd.map GuardMsg cmd )
 
         LinkClicked request ->
             follow request model

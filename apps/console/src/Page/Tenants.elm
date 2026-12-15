@@ -395,7 +395,7 @@ exportLink context model =
                 [ Button.secondary
                 , Button.id "tenants-export"
                 , Button.icon Icon.download
-                , Button.href (Link.internal (Api.listUrl "tenants/export.csv" (Tenants.listParams (fields (Settings.locale context.settings)) request) request))
+                , Button.href (Link.serverFile { url = Api.listUrl "tenants/export.csv" (Tenants.listParams (fields (Settings.locale context.settings)) request) request, fileName = "tenants.csv" })
                 , Button.settings context.settings
                 ]
                 (Texts.exportCsv (Settings.locale context.settings))

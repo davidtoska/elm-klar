@@ -268,3 +268,51 @@ test('Member page: a role change shows Undo and Undo restores the role; the last
   await see(page, 'last active Owner');
   assert.equal((await api(app.url, cookie, 'GET', `/api/tenants/${nordlys.id}/members/${kari.id}`)).body.member.active, true, 'still active');
 });
+
+test('Members bulk bar: Set role and Deactivate act on the ticked members, the last Owner is skipped and reported, the API agrees', { timeout: 240000 }, async () => {
+  await signedInAs(ASTRID, 'Astrid Lund');
+  const nordlys = (await api(app.url, cookie, 'GET', '/api/tenants?q=nordlys&pageSize=5')).body.items.find(t => t.slug === 'nordlys');
+  const list = async () => (await api(app.url, cookie, 'GET', `/api/tenants/${nordlys.id}/members?pageSize=200`)).body.items;
+  const before = await list();
+  const kari = before.find(m => m.email === 'kari@nordlys.example');
+  assert.equal(kari.roleName, 'Owner');
+  // The search box is replaced by the bulk bar while rows are ticked, so the page is ticked
+  // whole and every row but the three is unticked again.
+  await visit(`/tenants/${nordlys.id}/members?size=100`);
+  await settled('Members');
+  let others = [];
+  const pick = async () => {
+    await page.wait(`!!document.querySelector('#members-select-page')`, 'the page checkbox');
+    await page.evaluate(`document.querySelector('#members-select-page').click()`);
+    await frames(page);
+    // Kari plus the first two other rows of the page stay ticked.
+    const kept = await page.evaluate(`(() => { const names = []; const kari = ${JSON.stringify(kari.name)};
+      for (const box of document.querySelectorAll('tbody input[type=checkbox]')) {
+        const name = box.getAttribute('aria-label').replace(/^Select /, '');
+        if (name === kari || (names.length < 2 && name !== kari)) { if (name !== kari) names.push(name); } else box.click();
+      } return names; })()`);
+    assert.equal(kept.length, 2, 'two other members on the page');
+    others = kept.map(name => before.find(m => m.name === name));
+    assert.ok(others.every(m => m && m.roleName !== 'Owner' && m.roleName !== 'Auditor' && m.active), 'two active non-Owners');
+    await frames(page);
+  };
+  await pick();
+  await see(page, '3 selected');
+  // Set role: Kari is the last Owner and is skipped, the other two change.
+  await choose('Role for the chosen members', 'Auditor');
+  await press('Set role');
+  await see(page, '2 of 3 members changed');
+  await see(page, '1 skipped (the last Owner or yourself)');
+  let now = await list();
+  assert.equal(now.find(m => m.id === kari.id).roleName, 'Owner', 'the last Owner keeps the role');
+  for (const m of others) assert.equal(now.find(x => x.id === m.id).roleName, 'Auditor');
+  // Deactivate: the same three again; the first action cleared the ticks.
+  await pick();
+  await see(page, '3 selected');
+  await press('Deactivate');
+  await see(page, '2 of 3 members changed');
+  now = await list();
+  assert.equal(now.find(m => m.id === kari.id).active, true, 'the last Owner is still active');
+  for (const m of others) assert.equal(now.find(x => x.id === m.id).active, false);
+  assert.deepEqual(problems(page, /401|Failed to load resource|127.0.0.1:1\/blocked/), []);
+});
