@@ -1,6 +1,6 @@
 # Klar.TimeGrid: design
 
-Status: built and exposed as `Klar.TimeGrid` (December 2026). The slices below are built: pure wall-clock core, keyboard and pointer create, move and resize,
+Status: built and exposed as `Klar.TimeGrid` (December 2026, with day, week, work-week and month spans, resource columns, working hours, an event menu and colours). The slices below are built: pure wall-clock core, keyboard and pointer create, move and resize,
 resource columns, remote states and the shown range, and the module is in `exposed-modules`. The module documentation is the
 current contract; this file keeps the design reasons and the decisions behind it. Read
 it as design history where it speaks of what is "planned" or "later". Like
@@ -363,7 +363,7 @@ from `src` directly); the website can only use exposed modules, so its section c
 
 ## S1 notes
 
-Built December 2026: `src/Klar/TimeGrid/Wall.elm`, `Layout.elm`, `Span.elm` (not exposed) and
+Built December 2026: `src/Klar/TimeGrid/Wall.elm`, `Layout.elm`, `Span.elm` (internal; only `Klar.TimeGrid` is exposed) and
 `tests/TimeGridCoreTest.elm`. Where the code differs from or sharpens the design above:
 
 - **Skipped hour: the end of the gap, not RFC 5545.** Decision 3 says a time in the skipped

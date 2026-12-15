@@ -2,7 +2,7 @@
 
 The API sketch below is superseded by the module docs of `Klar.DataGrid`.
 
-Status: slice 1 built as the unexposed module `Klar.DataGrid` (December 2026). It is
+Status: built and exposed as `Klar.DataGrid` (December 2026): editable typed cells, range selection, copy and paste, fill handle, undo/redo, virtual scrolling, remote states, pinned columns, computed columns, server-searched choices and footers. It is
 named DataGrid, not Grid, because `Klar.Layout` already uses "grid" (and the class
 `klar-grid`) for its responsive layout grid; the name below is the provisional one. This is the
 "write the design first" step that ROADMAP asks for before a grid is implemented.
