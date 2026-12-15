@@ -84,39 +84,40 @@ apply placeholders action edit0 =
         edit =
             { edit0 | selection = clampSelection edit0.text edit0.selection }
     in
-    case action of
-        Bold ->
-            inline strongMarker edit
+    joinedHalves <|
+        case action of
+            Bold ->
+                inline strongMarker edit
 
-        Italic ->
-            inline emphasisMarker edit
+            Italic ->
+                inline emphasisMarker edit
 
-        Code ->
-            inline codeMarker edit
+            Code ->
+                inline codeMarker edit
 
-        Link ->
-            link placeholders edit
+            Link ->
+                link placeholders edit
 
-        Heading ->
-            applyLines headingPlan edit
+            Heading ->
+                applyLines headingPlan edit
 
-        Quote ->
-            applyLines quotePlan edit
+            Quote ->
+                applyLines quotePlan edit
 
-        BulletList ->
-            applyLines (listPlan BulletKind) edit
+            BulletList ->
+                applyLines (listPlan BulletKind) edit
 
-        NumberedList ->
-            applyLines (listPlan OrderedKind) edit
+            NumberedList ->
+                applyLines (listPlan OrderedKind) edit
 
-        TaskList ->
-            applyLines (listPlan TaskKind) edit
+            TaskList ->
+                applyLines (listPlan TaskKind) edit
 
-        Wrap open close ->
-            wrap open close edit |> joinedHalves
+            Wrap open close ->
+                wrap open close edit
 
-        Insert text ->
-            insert text edit |> joinedHalves
+            Insert text ->
+                insert text edit
 
 
 {-| The selection with both ends inside the text, in order, and not between the two
@@ -728,8 +729,8 @@ wrap open close edit =
             }
 
 
-{-| The marks of an application can be anything, so taking them out or putting text
-in can bring two halves of a character together (a text that was cut in the wrong
+{-| Taking marks out (an italic star, a quote marker) or putting text in can
+bring two halves of a character together (a text that was cut in the wrong
 place): the selection is then widened so that it does not end between them.
 -}
 joinedHalves : Edit -> Edit
