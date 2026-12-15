@@ -85,6 +85,10 @@ one transaction with an audit row and replay the stored answer for the same key.
 | GET, PUT | `/api/saved-views/{list}` (`{views}`, null before the first save; at most 50 views, 64 KiB) | signed in |
 | GET | `/api/staff` (filters kind, department, active), `/api/staff/{id}` | staff.read |
 | GET | `/api/courses` (filters department, yearLevel, kind, active), `/api/courses/{id}`, `/api/rooms` | course.read |
+| POST, PUT | `/api/staff`, `/api/staff/{id}` (S5, server only so far: unique number, `maxWeeklyLessons` 1-35, version check, 409 with `current`) | staff.write |
+| POST, PUT | `/api/courses`, `/api/courses/{id}` (S5, server only so far: unique code, `prerequisites` rows `{courseId, minMark, allowConcurrent}` replaced as a set, a cycle or a self-reference is a 422 on `prerequisites.<row>.courseId`) | course.write |
+| POST, PUT | `/api/rooms`, `/api/rooms/{id}` (S5, server only so far: unique code, capacity 1-1000, type one of the six) | course.write |
+| GET | `/api/search?q=` (S5, server only so far: two letters at least; up to 8 hits per kind in groups `{kind, items: [{id, label, detail, path}]}`: students (name, number, year, group, no contact data), guardians only for who holds guardian.write, staff, courses, sections; a guardian gets 403) | student.read |
 | GET | `/api/sections` (term defaults to the current term; filters department, yearLevel, teacher, full, gradeStatus; sort name, course, block, fill, waitlist, gradeStatus), `/api/sections/{id}` | section.read |
 | GET | `/api/terms`, `/api/groups`, `/api/departments`, `/api/periods` | section.read |
 

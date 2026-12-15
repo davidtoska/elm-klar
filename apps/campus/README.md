@@ -80,7 +80,7 @@ in `SPEC.md` and `server/routes.go`.
 | Measure | Now |
 |---|---|
 | Screens | 8 built or partial (start, students, student, student form, guardians, guardian, portal home, settings; not found / no access) of 24 |
-| Go test functions | 54 (53 in `-short`; `TestFullSeed` runs without it) |
+| Go test functions | 66 (65 in `-short`; `TestFullSeed` runs without it; counted with `grep -c "^func Test"` on 14 Dec 15, S5 added 4) |
 | Browser cases | 14 (C1 twice, C2, C3, list reload, C8, C9, C10, C11; C5, C6, C7, C13, guardian edit) |
 | elm-test cases | 33 |
 | Lines | Go 4 800, Elm about 7931 (largest `Main.elm`, under 600) |

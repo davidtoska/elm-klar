@@ -75,3 +75,11 @@
   dirty mark after every guard message, and a click sends the guard a focus message (`Seen`) before the
   link request. The mark is now cleared only when the dialog gives a decision ("Leave"). The docs say the
   same ("call `setDirty` only in the branches of the messages that edit a form"); worth a lint hint.
+
+- Browser file flake (B14, app test, not the library): the main file failed C12, bulk and saved view in English
+  expectations after C9 once in two runs. Cause: a person with no stored preferences takes the browser's
+  (`startSession` falls back to the settings in localStorage, by design), and `freshSignIn` cleared localStorage while
+  the previous case's session was still alive in the page; the page's answer to its session check then wrote its
+  preferences back into the storage after the clear. Fix in `scripts/browser.test.mjs`: sign out and load the sign-in
+  page before the storage is cleared, and C9 waits until the server holds English again before it ends (a navigation
+  would cancel the save). Two whole-file runs in a row 22/22.

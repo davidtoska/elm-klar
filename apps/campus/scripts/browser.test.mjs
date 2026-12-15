@@ -207,6 +207,10 @@ test('C9 Norwegian: navigation, headings, client and server messages and a date 
   await signIn(page, server.url, people.marte, '/settings');
   await choice('English');
   await see(page, 'Appearance');
+  // the next case must not start before the server holds English: a navigation would cancel the save
+  const marte = await apiSignIn(server.url, people.marte);
+  for (let i = 0; i < 50 && (await api(server.url, marte, 'GET', '/api/session')).body.preferences?.locale === 'nb'; i++) await new Promise((r) => setTimeout(r, 100));
+  assert.notEqual((await api(server.url, marte, 'GET', '/api/session')).body.preferences?.locale, 'nb', 'the server holds English again');
   assert.deepEqual(problems(page, expectedRefusals), []);
 });
 
@@ -290,9 +294,15 @@ test('C11 keyboard: Ctrl+K opens the palette and goes to a page, g then s too, ?
 const studentRows = '(document.body.innerText.match(/S-\\d{5}/g) || []).length';
 const rowsAre = (n, what) => page.wait(`${studentRows} === ${n} && !document.querySelector("[aria-busy=true]")`, `${n} rows: ${what}`);
 const adminApi = async () => apiSignIn(server.url, people.astrid);
-// An earlier case may leave Norwegian or dark in the browser's storage: these cases read English.
+// An earlier case may leave Norwegian or dark in the browser's storage, and a person with no stored
+// preferences takes the browser's: these cases read English. The storage is cleared only while no
+// session is alive in the page: a signed-in page writes the preferences it starts with back into the
+// storage when its session check answers, which could land after a clear made on a live session.
 const freshSignIn = async (path) => {
   await goto(page, server.url + '/');
+  await signOut(page);
+  await goto(page, server.url + '/');
+  await page.wait('!!document.querySelector("#sign-in-email")', 'the sign-in form before the storage is cleared');
   await page.evaluate('localStorage.clear()');
   await signIn(page, server.url, people.astrid, path);
 };
