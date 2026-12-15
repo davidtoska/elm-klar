@@ -78,6 +78,7 @@ Starting from nothing: copy the one compiling `Main.elm` in [website/STARTER.md]
   `Form.finish` settles its reply. Draw the shared save state with
   `Form.submission` and `Klar.Form.Submission`; do not keep a second save status.
   `Spec.serverKey` maps backend field names; unmatched problems remain in the summary.
+  `Form.setOptions` swaps loaded options. Downloads: `Link.serverFile`; `Table.noMatchState` for no matches.
   For hand-wired forms, use `Klar.Form.Layout` and `Klar.Form.Submission` directly.
 - Give every overlay to one `AppShell.overlays` or `Overlay.host`, even while closed
   (`Drawer.view`, `Modal.view` return `Overlay.Overlay msg`: `import Klar.Overlay as Overlay`).
@@ -94,7 +95,8 @@ Starting from nothing: copy the one compiling `Main.elm` in [website/STARTER.md]
 
 - Follow [Kitchen Sink](apps/kitchen-sink/README.md) for `AppShell`: its update returns
   the address, where the application learns route changes. A leave guard adds the
-  wiring documented in `Klar.LeaveGuard`. Prefer path routes (recipe 10) over `#/` routes
+  wiring documented in `Klar.LeaveGuard`. Give every page `AppShell.pageKey` (recipe 22), or a
+  focused input can crash a page switch. Prefer path routes (recipe 10) over `#/` routes
   unless the app is served as a static file.
 - `Browser.application` and `Browser.document` mount with `Elm.Main.init()`.
   `Browser.element` and `Browser.sandbox` need a node. The shell needs `elm/url`
