@@ -117,5 +117,8 @@ fieldValue key e =
         "tags" ->
             String.join ", " e.tags
 
+        "theme" ->
+            Maybe.withDefault "" e.theme
+
         _ ->
             ""

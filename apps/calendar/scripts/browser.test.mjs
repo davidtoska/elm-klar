@@ -121,3 +121,66 @@ test('the new endpoints answer under the mount prefix', { timeout: 60000 }, asyn
   const oslo = await (await fetch(`${app.url}/api/zones/Europe/Oslo`)).json();
   assert.ok(oslo.eras.length > 40);
 });
+
+// First parts of C9 and C10: the language and the mode chosen in the user menu are kept on
+// the server and in localStorage, so a reload and a new sign-in have them.
+async function chooseFromUserMenu(name) {
+  await page.click('button[aria-label="Account menu"]');
+  await page.wait('!!document.querySelector("[role=menuitemradio]")', 'the user menu');
+  await page.click('[role=menuitemradio]', name);
+  await page.wait('!document.querySelector("[role=menuitemradio]")', 'the menu closes');
+}
+
+async function checkedInUserMenu() {
+  await page.click('button[aria-label="Account menu"]');
+  await page.wait('!!document.querySelector("[role=menuitemradio]")', 'the user menu');
+  const checked = await page.evaluate(`[...document.querySelectorAll('[role=menuitemradio][aria-checked="true"]')].map(e => e.textContent.trim())`);
+  await page.key('Escape');
+  await page.wait('!document.querySelector("[role=menuitemradio]")', 'the menu closes');
+  return checked;
+}
+
+test('C9 and C10 first parts: Norwegian and dark survive a reload and a new sign-in', { timeout: 180000 }, async () => {
+  await open(`${app.url}/`);
+  await page.wait(signedInSelector, 'the calendar');
+  await chooseFromUserMenu('Norsk bokmål');
+  await page.wait('(localStorage.getItem("northstar.preferences") || "").includes("nb")', 'the language kept');
+  await chooseFromUserMenu('Dark');
+  await page.wait('(localStorage.getItem("northstar.preferences") || "").includes("dark")', 'the mode kept');
+  const kept = await page.evaluate('JSON.parse(localStorage.getItem("northstar.preferences"))');
+  assert.equal(kept.locale, 'nb');
+  assert.equal(kept.mode, 'dark');
+  // The save to the server is a request of its own: wait until it has landed before reloading.
+  await page.wait("(window.__seen = fetch('api/session').then(r => r.json()).then(s => { window.__mode = s.preferences.mode; window.__locale = s.preferences.locale; }), true) && window.__mode === 'dark' && window.__locale === 'nb'", 'the preferences saved on the server');
+  const session = await page.evaluate(`fetch('api/session').then(r => r.json())`);
+  assert.equal(session.preferences.locale, 'nb');
+  assert.equal(session.preferences.mode, 'dark');
+  assert.ok(session.permissions.includes('calendar.read'));
+
+  await open(`${app.url}/`);
+  await page.wait(signedInSelector, 'the calendar after a reload');
+  await expectChoices();
+
+  // A new sign-in on a browser that kept nothing locally: the server's choices apply.
+  await page.evaluate('localStorage.removeItem("northstar.preferences")');
+  await page.click('button', 'Sign out');
+  await page.wait('!!document.querySelector("#auth-email")', 'the sign-in form');
+  await page.click('button', 'Ada Lovelace (ada@example.com)');
+  await page.wait(signedInSelector, 'the calendar after a new sign-in');
+  await page.wait(`document.querySelector('button[aria-label="Account menu"]') !== null`);
+  await expectChoices();
+  // Signing out while the page still loads leaves requests in flight whose 401 is not an error of the page; any other error fails.
+  assert.deepEqual(problems(/./), []);
+});
+
+// The session answer is applied a moment after the page shows: look again until the menu
+// holds the kept choices.
+async function expectChoices() {
+  let seen = [];
+  for (let attempt = 0; attempt < 10; attempt++) {
+    seen = (await checkedInUserMenu()).filter(t => t !== 'Normal');
+    if (seen.join() === 'Norsk bokmål,Dark') return;
+    await new Promise(resolve => setTimeout(resolve, 500));
+  }
+  assert.deepEqual(seen, ['Norsk bokmål', 'Dark']);
+}

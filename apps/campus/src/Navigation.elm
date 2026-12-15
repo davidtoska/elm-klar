@@ -40,6 +40,12 @@ entries settings permissions =
                 else
                     []
                )
+            ++ (if List.member "guardian.read" permissions then
+                    [ item Route.Guardians Icon.userCircle ]
+
+                else
+                    []
+               )
             ++ [ item Route.Settings Icon.settings ]
         )
     ]

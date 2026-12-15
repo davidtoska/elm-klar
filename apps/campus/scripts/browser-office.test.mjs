@@ -231,3 +231,48 @@ test('C13 session ended: the next save shows sign-in with a message, and the dra
   assert.equal((await totalOf(marte, 'C13Draft')).total, 1);
   assert.deepEqual(problems(page, expected), []);
 });
+
+test('guardian edit: the list opens a guardian, the drawer saves a change, a 409 keeps the draft and merges', { timeout: 120000 }, async () => {
+  const marte = await apiSignIn(server.url, people.marte);
+  const astrid = await apiSignIn(server.url, people.astrid);
+  const list = (await api(server.url, marte, 'GET', '/api/guardians?q=haugen&pageSize=5')).body;
+  const kari = list.items.find((g) => g.firstName === 'Kari');
+  await signIn(page, server.url, people.marte, '/guardians');
+  await see(page, 'Haugen, Kari');
+  await see(page, 'Children');
+  await page.click('a', 'Haugen, Kari');
+  await page.wait(`location.pathname === "/guardians/${kari.id}"`, 'the guardian page');
+  await see(page, 'Emma');
+
+  await page.click('#guardian-edit');
+  await page.wait('!!document.querySelector("#guardian-phone")', 'the drawer');
+  await page.text('#guardian-phone', '99887766');
+  await page.click('#guardian-save');
+  await page.wait('!document.querySelector("#guardian-phone")', 'the drawer to close');
+  await see(page, '99887766');
+  assert.equal((await api(server.url, marte, 'GET', `/api/guardians/${kari.id}`)).body.phone, '99887766');
+
+  // someone else changes the city and the phone while the drawer is open; the draft changes the phone and the address
+  await page.click('#guardian-edit');
+  await page.wait('!!document.querySelector("#guardian-phone")', 'the drawer again');
+  const current = (await api(server.url, astrid, 'GET', `/api/guardians/${kari.id}`)).body;
+  const theirs = await api(server.url, astrid, 'PUT', `/api/guardians/${kari.id}`, { version: current.version, firstName: current.firstName, lastName: current.lastName, email: current.email, phone: '11110000', address: current.address, postalCode: current.postalCode, city: 'TheirCity', language: current.language });
+  assert.equal(theirs.status, 200);
+  await page.text('#guardian-phone', '22223333');
+  await page.text('#guardian-address', 'My Street 1');
+  await page.click('#guardian-save');
+  await see(page, 'Someone else changed this guardian');
+  assert.equal(await page.evaluate('document.querySelector("#guardian-address").value'), 'My Street 1', 'the draft is kept');
+  assert.equal((await api(server.url, marte, 'GET', `/api/guardians/${kari.id}`)).body.city, 'TheirCity', 'nothing was overwritten');
+
+  // the phone is the one conflict: keep mine; the address (only mine) and the city (only theirs) merge by themselves
+  await page.click('button', 'Use all yours');
+  await page.click('button', 'Apply resolved values');
+  await page.wait('!document.querySelector("#guardian-phone")', 'the drawer to close after the merge');
+  const now = (await api(server.url, marte, 'GET', `/api/guardians/${kari.id}`)).body;
+  assert.deepEqual({ phone: now.phone, city: now.city, address: now.address }, { phone: '22223333', city: 'TheirCity', address: 'My Street 1' });
+
+  await page.click('[role=tab]', 'History');
+  await see(page, 'Guardian changed');
+  assert.deepEqual(problems(page, expected), []);
+});

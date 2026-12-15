@@ -1,4 +1,4 @@
-module Main exposing (main)
+port module Main exposing (main)
 
 {-| A calendar in the manner of Google Calendar: people sign in, keep several
 calendars, share them, invite one another, and import from Google Calendar and
@@ -43,6 +43,7 @@ import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.ListItem as ListItem
 import Klar.Locale as Locale
+import Klar.Menu as Menu
 import Klar.Modal as Modal
 import Klar.Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
@@ -73,7 +74,26 @@ import Workplace
 import WriteKey
 
 
-main : Program () Model Msg
+{-| The two ports of COMMON 1.14, drawn by `boot.js` and nothing else: the person's
+choices go to `localStorage`, and the print button of a document calls `window.print()`.
+-}
+port savePreferences : String -> Cmd msg
+
+
+port printPage : () -> Cmd msg
+
+
+{-| What `boot.js` passes: a unique seed, the browser's language, and the kept
+preferences (text, or null).
+-}
+type alias Flags =
+    { seed : String
+    , language : String
+    , preferences : Maybe String
+    }
+
+
+main : Program Flags Model Msg
 main =
     Browser.application
         { init = init
@@ -178,6 +198,13 @@ type alias Model =
     , page : Page
     , key : Nav.Key
     , settings : Settings.Settings
+    , userMenu : Menu.State
+    , prefKey : WriteKey.State
+    , prefSaving : Bool
+    , prefDirty : Bool
+    , prefTouched : Bool
+    , role : String
+    , permissions : List String
     , zone : Time.Zone
     , zoneName : String
     , now : Time.Posix
@@ -217,19 +244,35 @@ type alias Model =
     }
 
 
-init : () -> Url -> Nav.Key -> ( Model, Cmd Msg )
-init _ url key =
+init : Flags -> Url -> Nav.Key -> ( Model, Cmd Msg )
+init flags url key =
     let
         page =
             pageFromUrl url
 
         epoch =
             Date.fromEpochDay 0
+
+        base =
+            Settings.default
+                |> Settings.withLocale (Locale.fromCode flags.language |> Maybe.withDefault Locale.default)
+
+        -- The kept choices win over the browser's language; text that is not JSON keeps the base.
+        settings =
+            Decode.decodeString (Settings.preferencesDecoder base) (Maybe.withDefault "" flags.preferences)
+                |> Result.withDefault base
     in
     ( { shell = AppShell.init { id = "app-shell", key = key, url = url } |> AppShell.setPage (navigation 0) page
       , page = page
       , key = key
-      , settings = Settings.default
+      , settings = settings
+      , userMenu = Menu.init "user-menu"
+      , prefKey = WriteKey.init ("prefs-" ++ flags.seed)
+      , prefSaving = False
+      , prefDirty = False
+      , prefTouched = False
+      , role = ""
+      , permissions = []
       , workplace = Workplace.init 0
       , connections = Connections.init 0
       , workSession = 0
@@ -400,6 +443,13 @@ type Msg
     | GotAuth (Result Problem User)
     | SignOut
     | SignedOutDone (Result Problem ())
+      -- the session and the person's choices
+    | GotSession (Result Api.Failure Api.Session)
+    | UserMenuMsg Menu.Msg
+    | ChooseLocale Locale.Locale
+    | ChooseColorMode Theme.Mode
+    | ChooseDensity Theme.Density
+    | SavedPreferences (Result Api.Failure ())
       -- data
     | GotCalendars (Result Problem (List CalendarEntry))
     | GotEvents Int String (Result Problem (List Event))
@@ -653,6 +703,58 @@ update msg model =
         SignOut ->
             -- Busy until signed out: the workplace and connections send nothing more (see `working`).
             ( { model | authBusy = True }, Api.logout SignedOutDone )
+
+        GotSession (Ok session) ->
+            let
+                -- A choice made before the answer arrived is newer than what the server kept.
+                settings =
+                    if model.prefTouched then
+                        model.settings
+
+                    else
+                        Decode.decodeValue (Settings.preferencesDecoder model.settings) session.preferences
+                            |> Result.withDefault model.settings
+            in
+            ( { model | settings = settings, role = session.role, permissions = session.permissions }
+            , savePreferences (Encode.encode 0 (Settings.encodePreferences settings))
+            )
+
+        GotSession (Err _) ->
+            ( model, Cmd.none )
+
+        UserMenuMsg inner ->
+            Menu.update inner model.userMenu
+                |> Tuple.mapBoth (\menu -> { model | userMenu = menu }) (Cmd.map UserMenuMsg)
+
+        ChooseLocale locale ->
+            choosePreference (Settings.withLocale locale model.settings) model
+
+        ChooseColorMode mode ->
+            choosePreference (Settings.withMode mode model.settings) model
+
+        ChooseDensity density ->
+            choosePreference (Settings.withDensity density model.settings) model
+
+        SavedPreferences result ->
+            let
+                answered =
+                    case result of
+                        Err failure ->
+                            -- A refused value is not sent again; a lost answer keeps its key for the next try.
+                            if failure.status == 0 || failure.status == -1 then
+                                { model | prefSaving = False }
+
+                            else
+                                { model | prefSaving = False, prefKey = WriteKey.confirm model.prefKey }
+
+                        Ok () ->
+                            { model | prefSaving = False, prefKey = WriteKey.confirm model.prefKey }
+            in
+            if answered.prefDirty then
+                sendPreferences answered
+
+            else
+                ( answered, Cmd.none )
 
         SignedOutDone _ ->
             ( { model | auth = SignedOut, authBusy = False, calendars = Loading, events = Dict.empty, invites = Loading, people = [], workplace = Workplace.init (model.workSession + 1), connections = Connections.init (model.workSession + 1), workSession = model.workSession + 1 }, Cmd.none )
@@ -1511,9 +1613,69 @@ signedIn user model =
         ( connections, connectionCmd ) =
             Connections.load (Connections.init session)
     in
-    ( { model | auth = SignedIn user, calendars = Loading, workplace = workplace, connections = connections, workSession = session }
-    , Cmd.batch [ Api.calendarList GotCalendars, Api.people GotPeople, loadInvites model, scrollToMorning, Cmd.map (WorkplaceMsg session) cmd, Cmd.map (ConnectionsMsg session) connectionCmd ]
+    ( { model | auth = SignedIn user, prefTouched = False, calendars = Loading, workplace = workplace, connections = connections, workSession = session }
+    , Cmd.batch [ Api.session GotSession, Api.calendarList GotCalendars, Api.people GotPeople, loadInvites model, scrollToMorning, Cmd.map (WorkplaceMsg session) cmd, Cmd.map (ConnectionsMsg session) connectionCmd ]
     )
+
+
+userMenuItems : Settings.Settings -> List (Menu.Item Msg)
+userMenuItems settings =
+    let
+        locale =
+            Settings.locale settings
+
+        mode =
+            Settings.mode settings
+
+        density =
+            Settings.density settings
+    in
+    Menu.heading "Language"
+        :: List.map (\( value, name ) -> Menu.radioItem name (locale == value) (ChooseLocale value)) [ ( Locale.en, "English" ), ( Locale.nb, "Norsk bokmål" ) ]
+        ++ [ Menu.separator, Menu.heading "Mode" ]
+        ++ List.map (\( value, name ) -> Menu.radioItem name (mode == value) (ChooseColorMode value)) [ ( Theme.Light, "Light" ), ( Theme.Dark, "Dark" ), ( Theme.System, "System" ) ]
+        ++ [ Menu.separator, Menu.heading "Density" ]
+        ++ List.map (\( value, name ) -> Menu.radioItem name (density == value) (ChooseDensity value)) [ ( Theme.Compact, "Compact" ), ( Theme.Normal, "Normal" ), ( Theme.Comfortable, "Comfortable" ) ]
+
+
+{-| Keeps a choice of the language, mode or density: on screen, in `localStorage` through
+the port (so the sign-in page already has it) and on the server (so a new sign-in has it).
+-}
+choosePreference : Settings.Settings -> Model -> ( Model, Cmd Msg )
+choosePreference settings model =
+    let
+        chosen =
+            { model | settings = settings, prefTouched = True }
+
+        ( next, cmd ) =
+            if model.prefSaving then
+                -- One save at a time: the server may handle two requests in either order, so
+                -- the newest choice goes out when the one in flight is answered.
+                ( { chosen | prefDirty = True }, Cmd.none )
+
+            else
+                sendPreferences chosen
+    in
+    ( next, Cmd.batch [ savePreferences (Encode.encode 0 (Settings.encodePreferences settings)), cmd ] )
+
+
+sendPreferences : Model -> ( Model, Cmd Msg )
+sendPreferences model =
+    case model.auth of
+        SignedIn _ ->
+            let
+                preferences =
+                    Settings.encodePreferences model.settings
+
+                ( prefKey, key ) =
+                    WriteKey.for "api/preferences" preferences (WriteKey.start (Time.posixToMillis model.now) model.prefKey)
+            in
+            ( { model | prefKey = prefKey, prefSaving = True, prefDirty = False }
+            , Api.putPreferences key preferences SavedPreferences
+            )
+
+        _ ->
+            ( model, Cmd.none )
 
 
 reloadAll : Model -> ( Model, Cmd Msg )
@@ -2123,6 +2285,15 @@ view model =
                     , AppShell.sidebar (viewSidebar model)
                     , AppShell.userName user.name
                     , AppShell.userRole user.email
+                    , AppShell.userMenu
+                        (Menu.view UserMenuMsg
+                            [ Menu.kebab "Account menu"
+                            , Menu.alignEnd
+                            , Menu.settings model.settings
+                            , Menu.items (userMenuItems model.settings)
+                            ]
+                            model.userMenu
+                        )
                     , AppShell.actions [ Button.view [ Button.ghost, Button.small, Button.icon Icon.logOut, Button.onClick SignOut ] "Sign out" ]
                     , AppShell.overlays
                         [ viewDetails model

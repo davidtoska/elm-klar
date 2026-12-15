@@ -20,6 +20,8 @@ import Klar.LeaveGuard as LeaveGuard
 import Klar.Menu as Menu
 import Klar.Settings as Settings
 import Navigation
+import Page.Guardian
+import Page.Guardians
 import Page.Portal
 import Page.Settings
 import Page.SignIn
@@ -281,6 +283,12 @@ update msg model =
         ( StudentMsg inner, StudentPage page ) ->
             withContext model (\context -> embed StudentPage StudentMsg (Page.Student.update context inner page) model)
 
+        ( GuardiansMsg inner, GuardiansPage page ) ->
+            withContext model (\context -> embed GuardiansPage GuardiansMsg (Page.Guardians.update context inner page) model)
+
+        ( GuardianMsg inner, GuardianPage page ) ->
+            withContext model (\context -> embed GuardianPage GuardianMsg (Page.Guardian.update context inner page) model)
+
         ( PortalMsg inner, PortalPage page ) ->
             withContext model (\context -> embed PortalPage PortalMsg (Page.Portal.update context inner page) model)
 
@@ -510,6 +518,25 @@ enter model =
 
                     Route.StudentEdit id ->
                         formPage (Just id)
+
+                    Route.Guardians ->
+                        -- a changed query of the open list keeps the list; any other page starts one
+                        let
+                            kept =
+                                case model.page of
+                                    GuardiansPage page ->
+                                        page
+
+                                    _ ->
+                                        Page.Guardians.init
+
+                            ( next, cmd, effect ) =
+                                Page.Guardians.enter context model.query kept
+                        in
+                        apply effect ( { shelled | page = GuardiansPage next }, Cmd.map GuardiansMsg cmd )
+
+                    Route.GuardianDetail id ->
+                        Page.Guardian.init context nonce id |> openWith GuardianPage GuardianMsg open
 
                     Route.Portal ->
                         Page.Portal.init context |> openWith PortalPage PortalMsg open

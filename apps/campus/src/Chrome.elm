@@ -95,6 +95,11 @@ places env =
 
           else
             Nothing
+        , if List.member "guardian.read" env.permissions then
+            Just { route = Route.Guardians, title = Route.title locale Route.Guardians, icon = Icon.userCircle, keys = sequence 'g' }
+
+          else
+            Nothing
         , Just { route = Route.Settings, title = Route.title locale Route.Settings, icon = Icon.settings, keys = sequence 'i' }
         ]
 

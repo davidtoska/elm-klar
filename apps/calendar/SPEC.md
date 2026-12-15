@@ -146,7 +146,25 @@ Added in N0: `GET api/health` -> `{"status":"ok","app":"northstar","schema":1}`;
 -> `{items:[{name, city, country, offsetNowMinutes}]}` (about 65 zones); `GET api/zones/<name>`
 -> `{name, default, eras:[{start, offset}]}` in minutes, 2015-2040, newest first. Both answer
 without a session. The new-route layer (Problem JSON, per-user Idempotency-Key, permissions,
-list contract) arrives in N4a.
+list contract) arrived in N4a.
+
+Added in N4b (15 Dec 2026): every answer carries the security headers of COMMON 1.16 (no Origin
+check, plan section 6); only `index.html`, `main.js`, `boot.js` and `print.css` are served as
+files; `index.html` has no inline script (`boot.js` starts Elm with `{seed, language,
+preferences}` and wires the ports `savePreferences` and `printPage`). Sign-in throttle: five
+failed passwords per address and minute, or 30 per client address, answer 429 with `Retry-After`
+(`throttle.go`, in memory). Legacy calendar writes (`calendar/v3`, `api/import`) write one
+`audit_log` row; workplace writes also write `audit_log`. New routes in `session_api.go`:
+`GET api/session` (user, role, permissions, preferences, settings with `version`, `zones` with
+the eras of the user's zone, second zone and the four site zones, `demoWeek` in demo mode: the
+Monday of this week, the next Monday on a weekend), `PUT api/preferences` (locale `en`/`nb`, mode
+`light`/`dark`/`system`, density `compact`/`normal`/`comfortable`; unknown token 422),
+`PUT api/settings` (merge over defaults, `version` required, 409 `conflict` with `current`,
+422 with `fields`), `GET api/permissions`, `GET`/`PUT api/saved-views/<list>` (`{views: [...]}`,
+at most 64 KB). The user menu has Language, Mode and Density radio items that save through
+the port (localStorage `northstar.preferences`) and `PUT api/preferences`, one save in flight at
+a time. Files moved without change: `routes_legacy.go`, `workplace_seed.go`,
+`workplace_snapshot.go`, `google_sync.go`; no Go file is over 600 lines.
 
 Added in N5 (pure functions, no handler calls them yet): `server/rrule.go` and `rrule_parse.go`
 (a Go port of `Klar.Recurrence` on day numbers; `tests/RecurrenceParityTest.elm` and
