@@ -677,7 +677,9 @@ can be done is offered. Alt+Shift+ArrowLeft and Alt+Shift+ArrowRight on the sort
 filter button of a header move the column the same way without opening the menu.
 With the mouse, a header can also be pressed and dragged to its new place (a line
 shows where it lands, Escape cancels); near the left or right edge of a table wider
-than its box the table scrolls sideways, so a column can go to a place out of view. Moving changes `columnOrder` and hiding `isColumnVisible`, so
+than its box the table scrolls sideways while the pointer stays there, so a column can
+go to a place out of view (this scrolling assumes a left-to-right page; pinned columns
+are physical left and right). Moving changes `columnOrder` and hiding `isColumnVisible`, so
 a kept `Layout` holds both; after a hide the focus goes to the menu of the next
 column.
 
@@ -833,9 +835,18 @@ type alias Query =
 
 Everything a backend needs to produce the rows the user asked for: the
 search text, the sort levels (primary first), the column filters (ordered by
-column id), the page (the first is 1) and the page size. It is plain data, so
+column id), the page (1-based: the first page is 1, so the offset is
+`(page - 1) * pageSize`) and the page size. It is plain data, so
 you can compare two queries with `==` and fetch only when it changed, or keep
 one in the URL or in a saved view (see `setQuery`).
+
+On the backend, find one column's filter by its name:
+
+    Table.query state
+        |> .filters
+        |> List.filter (\( column, _ ) -> Table.columnName column == "kind")
+        |> List.head
+        -- Just ( _, Table.OneOf codes ): the `filterValue` codes to match
 
 ### `Direction`
 
@@ -3104,6 +3115,12 @@ filters in client mode, the current page in server mode. The footer row shows
 when any visible column has a footer value and there are rows.
 
     Table.int (Table.columnId "items") "Items" .items [ Table.footer (\orders -> String.fromInt (List.length orders) ++ " orders") ]
+
+In server mode the function only ever gets the rows of the page, but it may ignore
+them: keep the total over all matching rows (as the backend computed it for the
+current query) in your model and return it, as in `Table.footer (\_ -> model.amountTotal)`.
+With `ServerList` use `ServerList.setTotals` and `ServerList.totals` (recipe 20 in
+`website/RECIPES.md`).
 
 ### `footerSum`
 

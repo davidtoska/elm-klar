@@ -902,6 +902,8 @@ the number). The message writes the numbers as the locale does ("Må være mello
         |> Spec.rule (Maybe.map (\n -> n >= 0) >> Maybe.withDefault True)
             (\lang -> Locale.pick lang { nb = "Kan ikke være negativ", en = "Cannot be negative" })
 
+After `required` the rule sees a plain `Float`: `Spec.required |> Spec.rule (\n -> n >= 0) ...`.
+
 ### `whole`
 
 ```elm

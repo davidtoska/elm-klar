@@ -120,9 +120,14 @@ inside an `AppShell` or an `Overlay.tipArea`). The keyboard opens it the way it 
 any group, with Enter, Space or Arrow Right, so the button says `aria-expanded="true"`
 whenever the flyout shows for the keyboard; focus on a closed group shows nothing.
 An open flyout shows while focus is in its group, and Escape on the button or in the
-flyout closes it and puts focus back on the button. With
+flyout closes it and puts focus back on the button. When focus leaves the group and
+its flyout goes away, the group closes too, so `aria-expanded` never says "true" over a
+hidden flyout. With
 [Klar.AppShell](Klar.AppShell.md)'s state the shell keeps this flag itself (its toggle flips it);
-on narrow screens the sidebar is a drawer and always shows labels.
+on narrow screens the sidebar is a drawer and always shows labels. There the groups
+open in place as in the full menu: Escape is left to the drawer (it closes it) and a
+group stays open when focus leaves it. SideNav tells the two apart by the layout
+(a flyout is out of the flow of the page), not by the flag.
 
 Touch and pen: a device without hover has no mouse to open the flyout, so a
 tap on the icon of a group opens it and it stays open until the group is tapped
