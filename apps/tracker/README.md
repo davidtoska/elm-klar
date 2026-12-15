@@ -55,7 +55,7 @@ seeded on first start and never reset afterwards. The server flags are:
 | `--clock` | real time | RFC 3339 instant the server's clock starts at, for example `2026-12-16T10:00:00+01:00`. Demo only: refused without `--demo` or with a value that is not RFC 3339. It is for demos and tests, not for operation; use a fresh `--db` with it, because a database seeded under one clock is not adjusted when opened under an earlier one |
 | `--seed-size` | `full` | `small` (300 issues, 20 people, 4 projects, for tests) or `full` (30 000 issues, 90 people, 12 projects) |
 
-Passwords are stored as `pbkdf2$<rounds>$<salt hex>$<key hex>` (100 000 rounds). Server messages come in English and Norwegian by `Accept-Language` (without the header, the signed-in person's stored locale). `GET /api/session` also answers `today`, the Oslo date of the server clock.
+Passwords are stored as `pbkdf2$<rounds>$<salt hex>$<key hex>` (100 000 rounds). Server messages come in English and Norwegian by `Accept-Language` (without the header, the signed-in person's stored locale). `GET /api/session` also answers `today`, the Oslo date of the server clock, and `zone` (`{name, offsetMinutes, changes: [{at, offsetMinutes}]}`, the summer-time changes from one year back to two years ahead). Every moment in JSON (`createdAt`, `updatedAt`, `at`) is Unix milliseconds; dates (`dueDate`, `startDate`) stay `YYYY-MM-DD`.
 
 Go is found as in the other apps (`KLAR_GO`, the bundled toolchain or `go` on `PATH`).
 To run the server by hand: `go run ./server --demo --port 0 --db /tmp/tracker.sqlite`.
@@ -104,7 +104,7 @@ unknown sort key, parameter or filter value is 422 with the name in `fields`. Er
 | Path | Notes |
 | --- | --- |
 | `POST/GET/DELETE /session`, `PUT /preferences` | Sign in and out; preferences are one JSON object `{locale, mode, density}` as `Settings.encodePreferences` writes them (the old `theme` field is refused) |
-| `GET /issues` | Filters: `project`, `status`, `type`, `priority`, `assignee` (`me`, `none`), `sprint` (`none`), `label`, `parent`, `open`, `overdue`, `q` |
+| `GET /issues`, `GET /issues/summary` | Filters (comma lists): `project` (keys), `status` and `statusNot` (need exactly one project), `category` (`todo`, `doing`, `done`, `open`), `type`, `priority`, `assignee`, `reporter` (ids, `me`, `none` where it fits), `sprint` (ids, `active`, `none`), `label`, `parent` (key, `none`), `blocked`, `overdue`, `triaged`, `watching`, `archived` (the issue's project is archived), `from`/`to` (updated), `dueFrom`/`dueTo`, `createdFrom`/`createdTo`, the negations `typeNot`, `priorityNot`, `assigneeNot`, `labelNot`, `sprintNot`, and `q` (title `LIKE`, exact key, or number). Sort keys: `key`, `title`, `status`, `priority`, `estimate`, `assignee`, `sprint`, `due`, `created`, `updated`, `rank`. The summary answers `{total, points, unestimated, open, overdue}` for the same filters. `open=1` is gone (422): use `category=open` |
 | `GET /issues/{id}`, `GET /issue-keys/WEB-12` | Detail with children and workflow |
 | `POST /issues`, `PUT /issues/{id}` (with `version`), `DELETE`, `POST /issues/bulk` | 422 per field, 409 `conflict` |
 | `GET/POST /issues/{id}/comments`, `GET /issues/{id}/activity`, `GET /activity` | |

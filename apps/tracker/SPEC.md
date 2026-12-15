@@ -70,7 +70,9 @@ sign-out) needs `Idempotency-Key`; a repeat returns the stored response with
 `pageSize`, `sort`, `dir` and filters, and answer `{items, total, page, pageSize}`.
 Errors are `{code, message, fields}` with camelCase codes and a message per field name (422
 `validation`, 409 `conflict` with the current record, 403 `forbidden`, 404 `notFound`). Lists answer
-422 for an unknown sort key, parameter or filter value.
+422 for an unknown sort key, parameter or filter value. Moments in JSON are Unix milliseconds
+(15 Dec 2026, S9); the issue list filters and sort keys are those of the plan's section 6, and
+`GET /api/issues/summary` takes the same filters.
 
 ## Main journeys
 

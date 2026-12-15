@@ -15,7 +15,7 @@ type CommentRow struct {
 	AuthorID   int64  `json:"authorId"`
 	AuthorName string `json:"authorName"`
 	Body       string `json:"body"`
-	CreatedAt  string `json:"createdAt"`
+	CreatedAt  Moment `json:"createdAt"`
 }
 
 func (s *Server) listComments(c *Ctx) (any, error) {
@@ -79,7 +79,7 @@ func (s *Server) addComment(c *Ctx) (int, any, error) {
 		return 0, nil, err
 	}
 	c.note("create", "comment", cid, "Commented on "+rec.key())
-	return 201, CommentRow{ID: cid, IssueID: id, AuthorID: c.actor.ID, AuthorName: c.actor.Name, Body: body, CreatedAt: stamp}, nil
+	return 201, CommentRow{ID: cid, IssueID: id, AuthorID: c.actor.ID, AuthorName: c.actor.Name, Body: body, CreatedAt: Moment(stamp)}, nil
 }
 
 type ActivityRow struct {
@@ -93,7 +93,7 @@ type ActivityRow struct {
 	Field      string `json:"field"`
 	OldValue   string `json:"oldValue"`
 	NewValue   string `json:"newValue"`
-	At         string `json:"at"`
+	At         Moment `json:"at"`
 }
 
 const activitySelect = `SELECT a.id,a.issue,p.key||'-'||i.number,i.title,a.actor,u.name,a.kind,a.field,a.old_value,a.new_value,a.at FROM activity a JOIN issues i ON i.id=a.issue JOIN projects p ON p.id=i.project JOIN users u ON u.id=a.actor `

@@ -28,6 +28,7 @@ module Api exposing
     , issuePageDecoder
     , keyDone
     , keyFor
+    , momentDecoder
     , newKeyBook
     , pageDecoder
     , projectDetailDecoder
@@ -49,6 +50,7 @@ import Http
 import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
 import Klar.Remote as Remote
+import Time
 
 
 type alias User =
@@ -89,7 +91,7 @@ type alias Issue =
     , labels : List String
     , dueDate : String
     , version : Int
-    , updatedAt : String
+    , updatedAt : Time.Posix
     , assigneeId : Maybe Int
     , sprintId : Maybe Int
     , parentId : Maybe Int
@@ -100,7 +102,7 @@ type alias IssueDetail =
     { issue : Issue
     , description : String
     , reporterName : String
-    , createdAt : String
+    , createdAt : Time.Posix
     , startDate : String
     , children : List Issue
     , commentCount : Int
@@ -109,11 +111,11 @@ type alias IssueDetail =
 
 
 type alias Comment =
-    { id : Int, authorName : String, body : String, createdAt : String }
+    { id : Int, authorName : String, body : String, createdAt : Time.Posix }
 
 
 type alias Activity =
-    { id : Int, actorName : String, kind : String, field : String, oldValue : String, newValue : String, at : String }
+    { id : Int, actorName : String, kind : String, field : String, oldValue : String, newValue : String, at : Time.Posix }
 
 
 type alias Project =
@@ -211,10 +213,17 @@ issueDecoder =
         |> andMap (D.field "labels" (D.list D.string))
         |> andMap (D.field "dueDate" D.string)
         |> andMap (D.field "version" D.int)
-        |> andMap (D.field "updatedAt" D.string)
+        |> andMap (D.field "updatedAt" momentDecoder)
         |> andMap (D.field "assigneeId" (D.nullable D.int))
         |> andMap (D.field "sprintId" (D.nullable D.int))
         |> andMap (D.field "parentId" (D.nullable D.int))
+
+
+{-| Every moment in the API is Unix milliseconds.
+-}
+momentDecoder : Decoder Time.Posix
+momentDecoder =
+    D.map Time.millisToPosix D.int
 
 
 andMap : Decoder a -> Decoder (a -> b) -> Decoder b
@@ -242,7 +251,7 @@ issueDetailDecoder =
         issueDecoder
         (D.field "description" D.string)
         (D.field "reporterName" D.string)
-        (D.field "createdAt" D.string)
+        (D.field "createdAt" momentDecoder)
         (D.field "startDate" D.string)
         (D.field "children" (D.list issueDecoder))
         (D.field "commentCount" D.int)
@@ -251,7 +260,7 @@ issueDetailDecoder =
 
 commentDecoder : Decoder Comment
 commentDecoder =
-    D.map4 Comment (D.field "id" D.int) (D.field "authorName" D.string) (D.field "body" D.string) (D.field "createdAt" D.string)
+    D.map4 Comment (D.field "id" D.int) (D.field "authorName" D.string) (D.field "body" D.string) (D.field "createdAt" momentDecoder)
 
 
 commentPageDecoder : Decoder (Page Comment)
@@ -269,7 +278,7 @@ activityPageDecoder =
             (D.field "field" D.string)
             (D.field "oldValue" D.string)
             (D.field "newValue" D.string)
-            (D.field "at" D.string)
+            (D.field "at" momentDecoder)
         )
 
 

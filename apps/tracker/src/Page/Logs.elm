@@ -16,7 +16,6 @@ import Api exposing (Failure, Page)
 import Copy
 import CopyReports as Text
 import Html exposing (Html)
-import Klar.Date as Date
 import Klar.EmptyState as EmptyState
 import Klar.Ids as Ids
 import Klar.Layout as Layout
@@ -27,6 +26,7 @@ import Klar.Select as Select
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Table as Table
 import Reports exposing (AuditRow, FeedRow)
+import Time
 import Url.Builder
 
 
@@ -201,14 +201,9 @@ update msg model =
                 ( { model | feed = settle model.feed result }, Cmd.none, expiredOf result )
 
 
-timeText : Settings -> String -> String
-timeText settings iso =
-    case Date.posixFromIso iso of
-        Just posix ->
-            Settings.dateTime settings posix
-
-        Nothing ->
-            iso
+timeText : Settings -> Time.Posix -> String
+timeText settings posix =
+    Settings.dateTime settings posix
 
 
 view : Settings -> Bool -> Model -> Html Msg

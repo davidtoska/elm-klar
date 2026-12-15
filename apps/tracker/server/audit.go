@@ -22,7 +22,7 @@ func (c *Ctx) writeAudit(stamp string) error {
 
 type AuditRow struct {
 	ID         int64  `json:"id"`
-	At         string `json:"at"`
+	At         Moment `json:"at"`
 	UserID     *int64 `json:"userId"`
 	UserName   string `json:"userName"`
 	Method     string `json:"method"`

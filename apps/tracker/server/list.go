@@ -28,6 +28,8 @@ func (c *Ctx) paging(defaultSize int) paging {
 // list takes any text; one with values takes only those (several, comma-separated).
 type listRule struct {
 	sorts   map[string]string
+	valid   map[string]func(string) bool // extra check of every value of a filter
+	dates   []string                     // filters that take a YYYY-MM-DD date
 	filters map[string][]string
 }
 
@@ -64,11 +66,23 @@ func validateList(r *http.Request, query url.Values, rule *listRule) error {
 				bad[name] = sayFor(r, "Unknown parameter.", "Ukjent parameter.")
 				continue
 			}
-			if allowed == nil {
+			if contains(rule.dates, name) {
+				if _, ok := parseDate(v); !ok {
+					bad[name] = sayFor(r, "Must be a date as YYYY-MM-DD.", "Må være en dato som ÅÅÅÅ-MM-DD.")
+				}
 				continue
 			}
 			for _, part := range strings.Split(v, ",") {
-				if part = strings.TrimSpace(part); part != "" && !contains(allowed, part) {
+				part = strings.TrimSpace(part)
+				if part == "" {
+					continue
+				}
+				if allowed == nil {
+					if check := rule.valid[name]; check != nil && !check(part) {
+						bad[name] = sayFor(r, "Unknown value ", "Ukjent verdi ") + part + "."
+						break
+					}
+				} else if !contains(allowed, part) {
 					bad[name] = sayFor(r, "Unknown value ", "Ukjent verdi ") + part + sayFor(r, ". Use one of: ", ". Bruk en av: ") + strings.Join(allowed, ", ") + "."
 					break
 				}

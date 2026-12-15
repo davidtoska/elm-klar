@@ -23,7 +23,7 @@ type SprintRow struct {
 	Points     int    `json:"points"`
 	DonePoints int    `json:"donePoints"`
 	DoneIssues int    `json:"doneCount"`
-	CreatedAt  string `json:"createdAt"`
+	CreatedAt  Moment `json:"createdAt"`
 	Overcommit bool   `json:"overcommitted"`
 }
 

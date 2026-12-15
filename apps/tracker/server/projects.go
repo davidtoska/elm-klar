@@ -59,7 +59,7 @@ type ProjectRow struct {
 	Archived    bool   `json:"archived"`
 	Issues      int    `json:"issueCount"`
 	OpenIssues  int    `json:"openCount"`
-	CreatedAt   string `json:"createdAt"`
+	CreatedAt   Moment `json:"createdAt"`
 }
 
 const projectSelect = `SELECT p.id,p.key,p.name,p.description,p.lead,COALESCE(u.name,''),p.archived,p.created_at,

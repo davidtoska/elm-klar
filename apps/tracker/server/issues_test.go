@@ -41,7 +41,7 @@ func TestIssueListFilters(t *testing.T) {
 	expect(t, a.get(token, "/api/issues?sort=title;DROP+TABLE+issues"), 422)
 	// Filters combine and the total follows them.
 	var f issueList
-	a.get(token, "/api/issues?type=bug&priority=high,urgent&open=1&pageSize=200").into(t, &f)
+	a.get(token, "/api/issues?type=bug&priority=high,urgent&category=open&pageSize=200").into(t, &f)
 	if f.Total == 0 || f.Total >= 1500 {
 		t.Fatalf("filter total %d", f.Total)
 	}
@@ -76,6 +76,8 @@ func TestIssueListFilters(t *testing.T) {
 			t.Fatalf("assignee=me returned %s", it.AssigneeName)
 		}
 	}
+	// One case per filter of plan section 6, checked against an independent SQL count.
+	issueFilterTable(t, a)
 }
 
 func TestCreateIssueValidation(t *testing.T) {

@@ -9,7 +9,7 @@ func TestBulkUpdateIsAllOrNothing(t *testing.T) {
 	a := newApp(t, 400)
 	token := a.member()
 	var list issueList
-	a.get(token, "/api/issues?project=1&type=task&open=1&pageSize=5").into(t, &list)
+	a.get(token, "/api/issues?project=1&type=task&category=open&pageSize=5").into(t, &list)
 	ids := []int64{}
 	for _, it := range list.Items {
 		ids = append(ids, it.ID)
@@ -48,7 +48,7 @@ func TestBulkMovesIssuesIntoSprint(t *testing.T) {
 	var planned int64
 	_ = a.store.db.QueryRow(`SELECT id FROM sprints WHERE project=1 AND state='planned' ORDER BY id LIMIT 1`).Scan(&planned)
 	var cands struct{ Items []IssueRow }
-	a.get(member, "/api/issues?project=1&sprint=none&open=1&pageSize=3").into(t, &cands)
+	a.get(member, "/api/issues?project=1&sprint=none&category=open&pageSize=3").into(t, &cands)
 	if len(cands.Items) == 0 {
 		t.Skip("seed has no open backlog issue")
 	}
