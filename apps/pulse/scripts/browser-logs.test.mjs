@@ -59,8 +59,10 @@ test('J2 logs: blocks, query, address, event, context and the 422', { timeout: 1
     assert.equal(Number(q.get('until')) % 300000, 0, `until on a five-minute mark in ${u}`);
   }
   // scrolling to the third block asks for offset 200
-  await page.evaluate('(() => { const s = Array.from(document.querySelectorAll("*")).filter(e => e.scrollHeight > e.clientHeight + 50 && getComputedStyle(e).overflowY !== "visible"); s.forEach(e => { e.scrollTop = e.scrollHeight; }); })()');
-  await page.wait(`performance.getEntriesByType("resource").some(e => e.name.includes("/api/logs?") && e.name.includes("offset=100"))`, 'the second block');
+  // (the list asks for the blocks under the viewport once the scroll settles, so the test scrolls to row 250 of 600)
+  const asks = (n) => `performance.getEntriesByType("resource").some(e => e.name.includes("/api/logs?") && e.name.includes("offset=${n}&"))`;
+  await page.evaluate('document.querySelectorAll(".klar-table__scroll").forEach(e => { e.scrollTop = e.scrollHeight * 0.42; })');
+  await page.wait(asks(200), 'the third block (offset=200)');
   // the typed query is the table's search and is in the address
   await typeQuery('payments timeout level:error');
   await page.wait('location.search.includes("search=")', 'search= in the address');
@@ -74,7 +76,7 @@ test('J2 logs: blocks, query, address, event, context and the 422', { timeout: 1
   // a line opens: the event shows service.key and Context has 41 lines
   await typeQuery('level:error');
   await page.wait('!document.getElementById("log-query-problem") && document.querySelectorAll("tbody tr").length > 0 && !document.body.innerText.includes("could not be loaded")', 'error lines');
-  await page.evaluate('document.querySelector("tbody tr").click()');
+  await page.click('tbody tr td:nth-child(5)');
   await see('Event');
   await page.wait('(document.body ? document.body.innerText : "").includes("service")', 'the JSON of the line');
   await page.evaluate('Array.from(document.querySelectorAll("[role=tab]")).find(t => t.textContent.trim().startsWith("Context")).click()');
@@ -84,4 +86,20 @@ test('J2 logs: blocks, query, address, event, context and the 422', { timeout: 1
   await page.wait('document.getElementById("log-query-problem")', 'the 422 text');
   assert.ok((await page.evaluate('document.getElementById("log-query-problem").innerText')).length > 20);
   assert.ok((await page.evaluate('document.querySelectorAll("tbody tr").length')) > 0, 'the old lines stay');
+});
+
+test('J2 narrow: at 390 px the pane stacks, the table shows three columns and nothing scrolls sideways', { timeout: 90000 }, async () => {
+  await signInAs('aisha.rahman@brygga.example', 'pulse-engineer-1');
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+  try {
+    await open('/logs?range=24h');
+    await see('Log explorer');
+    await page.wait('document.querySelectorAll("tbody tr").length > 5', 'the first lines');
+    const columns = await page.evaluate('Array.from(document.querySelectorAll(".klar-table__scroll thead th")).filter(e => e.offsetParent !== null && e.textContent.trim() !== "" && e.textContent.trim() !== "Actions").length');
+    assert.equal(columns, 3, 'three data columns (the row-actions column is not counted)');
+    const wide = await page.evaluate('document.documentElement.scrollWidth - document.documentElement.clientWidth');
+    assert.ok(wide <= 1, `the page scrolls sideways by ${wide}px`);
+  } finally {
+    await page.send('Emulation.clearDeviceMetricsOverride');
+  }
 });
