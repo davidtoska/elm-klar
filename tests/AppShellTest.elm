@@ -12,9 +12,11 @@ import Html.Attributes as Attr
 import Json.Encode as Encode
 import Klar.AppShell as AppShell
 import Klar.AppShell.Address as Address exposing (Effect(..), Follow(..), Landing(..))
+import Klar.Ids as Ids
 import Klar.Locale as Locale
 import Klar.Settings as Settings
 import Klar.Shortcut as Shortcut
+import Klar.SideNav as SideNav
 import Test exposing (Test, describe, test)
 import Test.Html.Event as Event
 import Test.Html.Query as Query
@@ -374,6 +376,67 @@ suite =
                                 )
                             )
                         |> Event.expect "close"
+            , test "Escape in an open group of the SideNav in the narrow drawer is the drawer's (the collapsed flag stays set there)" <|
+                \_ ->
+                    let
+                        sideNavState =
+                            SideNav.init "nav" |> SideNav.expandGroup Ids.string "reports"
+
+                        drawer =
+                            AppShell.view
+                                [ AppShell.id "ops"
+                                , AppShell.sidebar
+                                    (SideNav.view (\_ -> "sidenav")
+                                        [ SideNav.collapsed True
+                                        , SideNav.entries
+                                            [ SideNav.group Ids.string
+                                                { key = "reports", label = "Reports" }
+                                                [ SideNav.item Ids.string { key = "monthly", label = "Monthly", href = "#/reports/monthly" } ]
+                                            ]
+                                        ]
+                                        sideNavState
+                                    )
+                                , AppShell.onToggleSidebar "toggle"
+                                , AppShell.sidebarCollapsed True
+                                , AppShell.drawerOpen True
+                                , AppShell.onCloseDrawer "close"
+                                ]
+                                [ Html.text "page" ]
+
+                        -- The group's children are in place in the drawer: the li is
+                        -- taller than its button.
+                        inPlace =
+                            Encode.object
+                                [ ( "offsetHeight", Encode.int 132 )
+                                , ( "firstElementChild", Encode.object [ ( "offsetHeight", Encode.int 32 ) ] )
+                                ]
+
+                        escapeFromLink currentTarget =
+                            Encode.object
+                                [ ( "key", Encode.string "Escape" )
+                                , ( "defaultPrevented", Encode.bool False )
+                                , ( "isComposing", Encode.bool False )
+                                , ( "keyCode", Encode.int 27 )
+                                , ( "currentTarget", currentTarget )
+                                , ( "target", element "klar-side-nav__link" (element "klar-side-nav__children" (element "klar-app-shell__sidebar" Encode.null)) )
+                                ]
+                    in
+                    Expect.all
+                        [ \_ ->
+                            drawer
+                                |> Query.fromHtml
+                                |> Query.find [ Selector.class "klar-side-nav__group" ]
+                                |> Event.simulate (Event.custom "keydown" (escapeFromLink inPlace))
+                                |> Event.toResult
+                                |> Expect.err
+                        , \_ ->
+                            drawer
+                                |> Query.fromHtml
+                                |> Query.find [ Selector.class "klar-app-shell__chrome" ]
+                                |> Event.simulate (Event.custom "keydown" (escapeFromLink Encode.null))
+                                |> Event.expect "close"
+                        ]
+                        ()
             , test "the live region of the title is outside the chrome, which turns inert under a dialog" <|
                 \_ ->
                     shell [ AppShell.pageTitle "Orders" ]

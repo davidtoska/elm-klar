@@ -78,9 +78,14 @@ inside an `AppShell` or an `Overlay.tipArea`). The keyboard opens it the way it 
 any group, with Enter, Space or Arrow Right, so the button says `aria-expanded="true"`
 whenever the flyout shows for the keyboard; focus on a closed group shows nothing.
 An open flyout shows while focus is in its group, and Escape on the button or in the
-flyout closes it and puts focus back on the button. With
+flyout closes it and puts focus back on the button. When focus leaves the group and
+its flyout goes away, the group closes too, so `aria-expanded` never says "true" over a
+hidden flyout. With
 [Klar.AppShell](Klar-AppShell)'s state the shell keeps this flag itself (its toggle flips it);
-on narrow screens the sidebar is a drawer and always shows labels.
+on narrow screens the sidebar is a drawer and always shows labels. There the groups
+open in place as in the full menu: Escape is left to the drawer (it closes it) and a
+group stays open when focus leaves it. SideNav tells the two apart by the layout
+(a flyout is out of the flow of the page), not by the flag.
 
 Touch and pen: a device without hover has no mouse to open the flyout, so a
 tap on the icon of a group opens it and it stays open until the group is tapped
@@ -145,6 +150,7 @@ import Klar.Internal as Internal
 import Klar.Internal.Escape as Escape
 import Klar.Internal.Event as Event
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Overlay.Focus as Focus
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Tooltip as Tooltip
 
@@ -596,6 +602,7 @@ hand the messages you get back to `update`.
 type Msg
     = ToggleGroup String
     | CloseFlyout String
+    | LeaveFlyout String
     | Focus String
     | Noop
 
@@ -617,6 +624,11 @@ update msg ((State state) as currentState) =
         -- to the group's button (it was in the flyout, which goes away).
         CloseFlyout key ->
             ( collapseText key currentState, Internal.focus (groupId state.id key) Noop )
+
+        -- Focus left the group of the icon rail and its flyout went away with it: the
+        -- group closes, so that its button no longer says aria-expanded="true".
+        LeaveFlyout key ->
+            ( collapseText key currentState, Cmd.none )
 
         Focus domId ->
             ( State state, Internal.focus domId Noop )
@@ -982,11 +994,21 @@ viewGroup context depth path data =
             ]
 
         -- In the icon rail an open group's flyout shows while focus is in the group
-        -- (the stylesheet), so Escape on its button or in its flyout closes it.
+        -- (the stylesheet), so Escape on its button or in its flyout closes it. The
+        -- collapsed flag stays set in the drawer of a narrow AppShell, where the group
+        -- opens in place: there the Escape is left to the drawer (see flyoutOnly).
         , Internal.attrIf (context.config.collapsed && isOpen)
             (Event.preventDefaultOn "keydown"
-                (Escape.unused (context.toMsg (CloseFlyout data.key)) |> Decode.map (\msg -> ( msg, True )))
+                (Escape.unused (context.toMsg (CloseFlyout data.key))
+                    |> flyoutOnly
+                    |> Decode.map (\msg -> ( msg, True ))
+                )
             )
+
+        -- Focus that leaves the group hides its flyout (the stylesheet), so the group
+        -- closes with it and aria-expanded says what is shown.
+        , Internal.attrIf (context.config.collapsed && isOpen)
+            (Event.on "focusout" (leftFlyout domId listId (context.toMsg (LeaveFlyout data.key))))
         ]
         [ Html.button
             [ Internal.cls
@@ -1031,6 +1053,96 @@ viewGroup context depth path data =
           else
             Html.text ""
         ]
+
+
+{-| Keeps a message of the group's `li` only while its children are a flyout, out of
+the flow of the page. Elm cannot tell the icon rail from the drawer of a narrow
+`AppShell`: both have the collapsed flag, and only a container query makes the
+difference. The layout can: a flyout (absolute, or fixed with anchor positioning)
+adds nothing to the height of the `li`, which is then the height of its button,
+while children in place make the `li` taller. An event without the layout (a test)
+counts as the rail.
+-}
+flyoutOnly : Decode.Decoder msg -> Decode.Decoder msg
+flyoutOnly decoder =
+    Decode.oneOf
+        [ Decode.map2 (\itemHeight buttonHeight -> itemHeight <= buttonHeight)
+            (Decode.at [ "currentTarget", "offsetHeight" ] Decode.float)
+            (Decode.at [ "currentTarget", "firstElementChild", "offsetHeight" ] Decode.float)
+        , Decode.succeed True
+        ]
+        |> Decode.andThen
+            (\isFlyout ->
+                if isFlyout then
+                    decoder
+
+                else
+                    Decode.fail "the children are in place (the drawer of a narrow AppShell)"
+            )
+
+
+{-| Focus left an open group of the icon rail, and its flyout went away with it.
+Succeeds only when
+
+  - the element that gets the focus (`relatedTarget`) is neither the group's button
+    nor inside its flyout (`listId`): a move from the button into the flyout stays;
+  - the flyout is hidden now (`offsetHeight` 0). In the drawer of a narrow
+    `AppShell` the children are in place and stay shown, on a touch screen an open
+    flyout stays shown without the focus, and under the mouse the hover shows it:
+    in all of these the group stays open, because what is shown is open;
+  - the window has not just lost the focus: then the element keeps it
+    (`document.activeElement` is the element that loses it, with an id), and it
+    comes back to the same place, so the flyout must still be there.
+
+An event without the layout (a test without `currentTarget`) does nothing.
+
+-}
+leftFlyout : String -> String -> msg -> Decode.Decoder msg
+leftFlyout buttonId listId msg =
+    let
+        stays =
+            Decode.oneOf
+                [ Decode.field "relatedTarget"
+                    (Decode.oneOf
+                        [ Decode.null False
+                        , Decode.field "id" Decode.string
+                            |> Decode.andThen
+                                (\id ->
+                                    if id == buttonId then
+                                        Decode.succeed True
+
+                                    else
+                                        Decode.fail "not the button"
+                                )
+                        , Focus.isInside listId
+                        ]
+                    )
+                , Decode.succeed False
+                ]
+
+        hidden =
+            Decode.oneOf
+                [ Decode.at [ "currentTarget", "lastElementChild", "offsetHeight" ] Decode.float |> Decode.map (\height -> height <= 0)
+                , Decode.succeed False
+                ]
+
+        windowBlurred =
+            Decode.oneOf
+                [ Decode.map2 (\target active -> target /= "" && target == active)
+                    (Decode.at [ "target", "id" ] Decode.string)
+                    (Decode.at [ "currentTarget", "ownerDocument", "activeElement", "id" ] Decode.string)
+                , Decode.succeed False
+                ]
+    in
+    Decode.map3 (\staysInside isHidden blurred -> not staysInside && isHidden && not blurred) stays hidden windowBlurred
+        |> Decode.andThen
+            (\leaves ->
+                if leaves then
+                    Decode.succeed msg
+
+                else
+                    Decode.fail "the group keeps its flyout"
+            )
 
 
 {-| Up and Down to the previous and next entry, Home and End to the first and last, and

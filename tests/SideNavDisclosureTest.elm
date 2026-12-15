@@ -221,6 +221,183 @@ suite =
                         |> Query.has [ Selector.exactText "Reports" ]
             ]
         , flyoutTests
+        , drawerTests
+        , leaveTests
+        ]
+
+
+{-| The layout of a group's `li` as the event sees it: its height, its button's and its
+children's. In the rail the children are out of flow, so the `li` is as tall as its
+button; in the drawer of a narrow AppShell they are in place and make it taller.
+-}
+layout : { item : Int, button : Int, children : Int } -> Encode.Value
+layout heights =
+    Encode.object
+        [ ( "offsetHeight", Encode.int heights.item )
+        , ( "firstElementChild", Encode.object [ ( "offsetHeight", Encode.int heights.button ) ] )
+        , ( "lastElementChild", Encode.object [ ( "offsetHeight", Encode.int heights.children ) ] )
+        , ( "ownerDocument", Encode.object [ ( "activeElement", Encode.object [ ( "id", Encode.string "" ), ( "tagName", Encode.string "BODY" ) ] ) ] )
+        ]
+
+
+railLayout : Encode.Value
+railLayout =
+    layout { item = 32, button = 32, children = 96 }
+
+
+drawerLayout : Encode.Value
+drawerLayout =
+    layout { item = 132, button = 32, children = 96 }
+
+
+escapeWith : Encode.Value -> ( String, Encode.Value )
+escapeWith currentTarget =
+    Event.custom "keydown"
+        (Encode.object
+            [ ( "key", Encode.string "Escape" )
+            , ( "defaultPrevented", Encode.bool False )
+            , ( "ctrlKey", Encode.bool False )
+            , ( "metaKey", Encode.bool False )
+            , ( "shiftKey", Encode.bool False )
+            , ( "altKey", Encode.bool False )
+            , ( "currentTarget", currentTarget )
+            ]
+        )
+
+
+groupItemOf : Html SideNav.Msg -> Query.Single SideNav.Msg
+groupItemOf html =
+    html |> Query.fromHtml |> Query.find [ Selector.class "klar-side-nav__group" ]
+
+
+{-| The drawer of a narrow AppShell keeps the collapsed flag but shows the groups in
+place. Escape there belongs to the drawer (it closes it), not to the group.
+-}
+drawerTests : Test
+drawerTests =
+    describe "an open group in the drawer of a narrow AppShell (collapsed flag, labels shown)"
+        [ test "Escape is left alone, so the drawer gets it" <|
+            \_ ->
+                groupItemOf (nav [ SideNav.collapsed True ] open)
+                    |> Event.simulate (escapeWith drawerLayout)
+                    |> Event.toResult
+                    |> Expect.err
+        , test "Escape in the rail's flyout (out of flow) still closes the group" <|
+            \_ ->
+                groupItemOf (nav [ SideNav.collapsed True ] open)
+                    |> Event.simulate (escapeWith railLayout)
+                    |> Event.toResult
+                    |> Result.map (\msg -> SideNav.update msg open |> Tuple.first |> SideNav.isExpanded Ids.string "reports")
+                    |> Expect.equal (Ok False)
+        , test "focus that leaves the group keeps it open (its children stay shown)" <|
+            \_ ->
+                groupItemOf (nav [ SideNav.collapsed True ] open)
+                    |> Event.simulate (focusOut drawerLayout (Encode.object [ ( "id", Encode.string "elsewhere" ) ]) "nav-link-monthly")
+                    |> Event.toResult
+                    |> Expect.err
+        ]
+
+
+focusOut : Encode.Value -> Encode.Value -> String -> ( String, Encode.Value )
+focusOut currentTarget relatedTarget targetId =
+    Event.custom "focusout"
+        (Encode.object
+            [ ( "currentTarget", currentTarget )
+            , ( "relatedTarget", relatedTarget )
+            , ( "target", Encode.object [ ( "id", Encode.string targetId ) ] )
+            ]
+        )
+
+
+{-| An open group of the rail whose focus leaves closes, because the stylesheet hides
+its flyout: aria-expanded then says what is shown.
+-}
+leaveTests : Test
+leaveTests =
+    let
+        hiddenFlyout =
+            layout { item = 32, button = 32, children = 0 }
+
+        shownFlyout =
+            layout { item = 32, button = 32, children = 96 }
+
+        outside =
+            Encode.object [ ( "id", Encode.string "orders-page" ), ( "parentElement", Encode.null ) ]
+
+        leave currentTarget relatedTarget state =
+            groupItemOf (nav [ SideNav.collapsed True ] state)
+                |> Event.simulate (focusOut currentTarget relatedTarget "nav-link-monthly")
+                |> Event.toResult
+    in
+    describe "focus that leaves an open group of the rail"
+        [ test "closes the group, with no focus move" <|
+            \_ ->
+                case leave hiddenFlyout outside open of
+                    Ok msg ->
+                        Expect.all
+                            [ \( next, _ ) -> SideNav.isExpanded Ids.string "reports" next |> Expect.equal False
+                            , \( _, cmd ) -> Expect.equal Cmd.none cmd
+                            , \( next, _ ) -> groupButton (nav [ SideNav.collapsed True ] next) |> Query.has [ Selector.attribute (Attr.attribute "aria-expanded" "false") ]
+                            ]
+                            (SideNav.update msg open)
+
+                    Err problem ->
+                        Expect.fail problem
+        , test "closes it when focus goes nowhere (a click on the page)" <|
+            \_ ->
+                leave hiddenFlyout Encode.null open |> Expect.ok
+        , test "keeps it open when focus moves from the button into the flyout" <|
+            \_ ->
+                leave hiddenFlyout
+                    (Encode.object
+                        [ ( "id", Encode.string "nav-link-monthly" )
+                        , ( "parentElement"
+                          , Encode.object
+                                [ ( "id", Encode.string "" )
+                                , ( "parentElement", Encode.object [ ( "id", Encode.string "nav-children-reports" ), ( "parentElement", Encode.null ) ] )
+                                ]
+                          )
+                        ]
+                    )
+                    open
+                    |> Expect.err
+        , test "keeps it open when focus moves back to the group's button" <|
+            \_ ->
+                leave hiddenFlyout (Encode.object [ ( "id", Encode.string "nav-group-reports" ) ]) open |> Expect.err
+        , test "keeps it open while the flyout still shows (hover, touch screens)" <|
+            \_ ->
+                leave shownFlyout outside open |> Expect.err
+        , test "keeps it open when only the window lost the focus (it comes back to the same element)" <|
+            \_ ->
+                groupItemOf (nav [ SideNav.collapsed True ] open)
+                    |> Event.simulate
+                        (Event.custom "focusout"
+                            (Encode.object
+                                [ ( "currentTarget"
+                                  , Encode.object
+                                        [ ( "offsetHeight", Encode.int 32 )
+                                        , ( "lastElementChild", Encode.object [ ( "offsetHeight", Encode.int 0 ) ] )
+                                        , ( "ownerDocument", Encode.object [ ( "activeElement", Encode.object [ ( "id", Encode.string "nav-link-monthly" ) ] ) ] )
+                                        ]
+                                  )
+                                , ( "relatedTarget", Encode.null )
+                                , ( "target", Encode.object [ ( "id", Encode.string "nav-link-monthly" ) ] )
+                                ]
+                            )
+                        )
+                    |> Event.toResult
+                    |> Expect.err
+        , test "has no effect on a closed group or in the full menu" <|
+            \_ ->
+                Expect.all
+                    [ \_ -> leave hiddenFlyout outside closed |> Expect.err
+                    , \_ ->
+                        groupItemOf (nav [] open)
+                            |> Event.simulate (focusOut hiddenFlyout outside "nav-link-monthly")
+                            |> Event.toResult
+                            |> Expect.err
+                    ]
+                    ()
         ]
 
 
