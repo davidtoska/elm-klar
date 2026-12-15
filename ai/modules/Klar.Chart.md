@@ -815,6 +815,14 @@ its first day for `dates`:
 A period with no data is left out of the axis; send it from the server with a zero (or
 `seriesMaybe` with `Nothing`) when the gap must show.
 
+Weeks are the one period that may also go on a time axis, because every week is seven
+days: for totals per week, give each week its Monday with `dates` (or `byDate`). Each week
+then has its own slot, and a missing week keeps its place on an axis to scale (ticks on
+Mondays), bridged by a dashed line, instead of vanishing. The labels and the tooltip write the Monday's date,
+so say "week starting" in the `title` or `description`. Use the ISO week key as a category
+instead when the reader names weeks by number ("W48"). Either way, a week still in
+progress has a partial total and draws as a drop: leave it out, or say so.
+
 ### `dates`
 
 ```elm
@@ -883,7 +891,8 @@ a zone they are in UTC and the whole times end in "UTC", so a missing zone shows
 `categories`, `dates` and `times` replace each other. A timestamp from the server (RFC
 3339, `2026-12-14T14:05:00Z`) is read with `Klar.Date.posixFromIso`; a value per day is
 a `dates` chart, and a bucket the server names ("2026-11", an ISO week "2026-W48") is a
-category (see `categories`).
+category (see `categories`, which also says when a week may be given as its Monday on
+`dates`).
 
 ### `area`
 
