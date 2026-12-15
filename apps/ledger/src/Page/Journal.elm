@@ -20,6 +20,7 @@ import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.Locale exposing (Locale)
+import Klar.Menu as Menu
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Rule as Rule
 import Klar.SavedViews as SavedViews
@@ -467,6 +468,16 @@ view context model =
                 , Table.settings settings
                 , Table.columns (columns settings locale)
                 , Table.rowId Ids.int .id
+                , Table.rowActions
+                    (\e ->
+                        Menu.link (Words.openEntry locale) (Link.internal (Route.href (Route.JournalDetail e.id)))
+                            :: (if Context.can context "journal.post" then
+                                    [ Menu.link (Words.copyToNew locale) (Link.internal (Route.href Route.JournalNew ++ "?copy=" ++ String.fromInt e.id)) ]
+
+                                else
+                                    []
+                               )
+                    )
                 , Table.searchable
                 , Table.searchPlaceholder (Lists.search locale)
                 , Table.pageSizes [ 25, 50, 100 ]

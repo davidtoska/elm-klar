@@ -15,6 +15,7 @@ import Copy.Shell as Shell
 import Demo
 import Flags
 import Html exposing (Html)
+import Html.Attributes
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Klar
@@ -105,10 +106,15 @@ main =
         { init = init
         , view = view
         , update = update
-        , subscriptions = \_ -> Sub.none
+        , subscriptions = subscriptions
         , onUrlRequest = LinkClicked
         , onUrlChange = AppShell.onUrlChange ShellMsg
         }
+
+
+subscriptions : Model -> Sub Msg
+subscriptions model =
+    Sub.map PagesMsg (Pages.subscriptions model.settings model.pages)
 
 
 init : Decode.Value -> Url -> Nav.Key -> ( Model, Cmd Msg )
@@ -514,6 +520,7 @@ viewShell model session =
                 ]
                 model.userMenu
             )
+        , AppShell.shortcuts (Html.Attributes.map PagesMsg (Pages.listen model.settings model.pages))
         , AppShell.pageTitle (title model)
         , AppShell.contentMaxWidth 1400
         , AppShell.overlays

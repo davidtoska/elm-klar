@@ -19,14 +19,25 @@ func TestSplitGrossVectors(t *testing.T) {
 		RateBp int64  `json:"rateBp"`
 		Net    int64  `json:"net"`
 		Tax    int64  `json:"tax"`
+		// The last vector also converts the gross amount to NOK.
+		RatePpm   int64 `json:"ratePpm"`
+		BaseGross int64 `json:"baseGross"`
 	}
 	if err := json.Unmarshal(raw, &vectors); err != nil {
 		t.Fatal(err)
 	}
-	if len(vectors) < 6 {
-		t.Fatalf("%d vectors", len(vectors))
+	if len(vectors) != 14 {
+		t.Fatalf("%d vectors, want the fourteen of plan 3.4", len(vectors))
 	}
 	for _, v := range vectors {
+		if v.RatePpm != 0 {
+			if base := toBase(v.Gross, v.RatePpm); base != v.BaseGross {
+				t.Errorf("%s: toBase(%d, %d) = %d; want %d", v.Name, v.Gross, v.RatePpm, base, v.BaseGross)
+			}
+			if base := toBase(-v.Gross, v.RatePpm); base != -v.BaseGross {
+				t.Errorf("%s negative: toBase = %d", v.Name, base)
+			}
+		}
 		net, tax := splitGross(v.Gross, v.RateBp)
 		if net != v.Net || tax != v.Tax {
 			t.Errorf("%s: splitGross(%d, %d) = %d, %d; want %d, %d", v.Name, v.Gross, v.RateBp, net, tax, v.Net, v.Tax)
