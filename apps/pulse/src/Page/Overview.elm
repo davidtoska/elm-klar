@@ -35,6 +35,7 @@ import Ui.Signals as Signals
 
 type alias Model =
     { range : Range
+    , bar : RangeBar.State
     , paused : Bool
     , gen : Int
     , tiles : Dict String (Remote Tile)
@@ -47,6 +48,8 @@ type alias Model =
 
 type Msg
     = RangeChanged Range
+    | BarMsg RangeBar.Msg
+    | PickPoint Int
     | TogglePause
     | Tick Time.Posix
     | GotTile String (Result Api.Failure Tile)
@@ -68,6 +71,7 @@ init ctx query =
     let
         model =
             { range = TimeRange.fromQuery query
+            , bar = RangeBar.init
             , paused = False
             , gen = 0
             , tiles = Dict.fromList (List.map (\n -> ( n, Remote.Loading )) tileNames)
@@ -155,6 +159,29 @@ update ctx msg model =
                     newRange ctx range model
             in
             ( next, cmd, [ Replace (address range) ] )
+
+        BarMsg inner ->
+            let
+                ( bar, barCmd, picked ) =
+                    RangeBar.update ctx.settings model.range inner model.bar
+
+                shown =
+                    { model | bar = bar }
+            in
+            case picked of
+                Just range ->
+                    newRange ctx range shown |> (\( m, c ) -> ( m, Cmd.batch [ c, Cmd.map BarMsg barCmd ], [ Replace (address range) ] ))
+
+                Nothing ->
+                    ( shown, Cmd.map BarMsg barCmd, [] )
+
+        PickPoint index ->
+            case Maybe.andThen (\centre -> TimeRange.narrow (Signals.nowOf ctx.settings) centre model.range) (Signals.pickedAt model.requests index) of
+                Just range ->
+                    newRange ctx range model |> (\( m, c ) -> ( m, c, [ Replace (address range) ] ))
+
+                Nothing ->
+                    ( model, Cmd.none, [] )
 
         TogglePause ->
             ( { model | paused = not model.paused }, Cmd.none, [] )
@@ -270,15 +297,15 @@ view ctx model =
                     ]
                 )
             , tiles ctx model
-            , RangeBar.view ctx.settings { range = model.range, paused = model.paused, onRange = RangeChanged, onPause = TogglePause }
+            , RangeBar.view ctx.settings { range = model.range, paused = model.paused, state = model.bar, onRange = RangeChanged, onPause = TogglePause, onBar = BarMsg }
             , if model.paused then
                 Text.caption (Copy.pausedNote l)
 
               else
                 Html.text ""
             , Layout.grid [ Layout.columns 2, Layout.gap 4 ]
-                [ Signals.lineView ctx.settings { id = "chart-requests", title = Copy.signalRequests l, unit = "", retry = Retry } (Copy.previousSuffix l) model.requests
-                , Signals.lineView ctx.settings { id = "chart-errors", title = Copy.signalErrorRate l, unit = "%", retry = Retry } (Copy.previousSuffix l) model.errors
+                [ Signals.lineView ctx.settings { id = "chart-requests", title = Copy.signalRequests l, unit = "", retry = Retry, onPick = Just PickPoint } (Copy.previousSuffix l) model.requests
+                , Signals.lineView ctx.settings { id = "chart-errors", title = Copy.signalErrorRate l, unit = "%", retry = Retry, onPick = Just PickPoint } (Copy.previousSuffix l) model.errors
                 ]
             , matrixView ctx model
             , recentChanges ctx model

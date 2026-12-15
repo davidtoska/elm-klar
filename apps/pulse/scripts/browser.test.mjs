@@ -229,6 +229,7 @@ test('C4 list: search, sort and filter are in the address and the request, reloa
   await page.wait('location.search.includes("rule=")', 'the rule in the address');
   const query = await page.evaluate('location.search');
   assert.ok(!/[?&](team|status|tier|kind)=/.test(query), 'no named filter parameter in the address');
+  await page.wait('performance.getEntriesByType("resource").some(r => r.name.includes("/api/services?") && r.name.includes("rule="))', 'the list request that carries the rule (the address changes before the request ends)');
   const requests = await page.evaluate('performance.getEntriesByType("resource").map(r => r.name).filter(n => n.includes("/api/services?"))');
   const last = requests[requests.length - 1];
   assert.ok(last.includes('rule='), 'the request carries rule=');

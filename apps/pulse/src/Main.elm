@@ -15,12 +15,10 @@ import Json.Encode as E
 import Klar
 import Klar.AppShell as AppShell
 import Klar.LeaveGuard as LeaveGuard
-import Klar.Locale as Locale exposing (Locale)
 import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Shortcut as Shortcut
 import Klar.ShortcutHelp as ShortcutHelp
-import Klar.Theme as Theme
 import Klar.Toast as Toast
 import Live
 import Page.NoAccess as NoAccess
@@ -109,24 +107,8 @@ main =
 init : D.Value -> Url -> Nav.Key -> ( Model, Cmd Msg )
 init flags url key =
     let
-        language =
-            D.decodeValue (D.field "language" D.string) flags |> Result.withDefault "en"
-
-        base =
-            Settings.default
-                |> Settings.withTheme Theme.graphite
-                |> Settings.withLocale
-                    (if String.startsWith "nb" language || String.startsWith "no" language then
-                        Locale.nb
-
-                     else
-                        Locale.en
-                    )
-
         settings =
-            D.decodeValue (D.field "preferences" D.string) flags
-                |> Result.andThen (D.decodeString (Settings.preferencesDecoder base))
-                |> Result.withDefault base
+            Clock.initialSettings flags
     in
     ( { key = key
       , url = url

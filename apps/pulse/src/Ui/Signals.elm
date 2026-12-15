@@ -1,4 +1,4 @@
-module Ui.Signals exposing (comboView, data, deployCounts, lineView, nowOf)
+module Ui.Signals exposing (comboView, data, deployCounts, lineView, nowOf, pickedAt)
 
 {-| Charts of the metric query (plan 5.1): the points of a query as a `Chart.Data`, the previous period as a
 dashed series, and the deploys per bucket for the bars of the latency chart. The step table is on the
@@ -57,35 +57,57 @@ deployCounts stepSeconds times deploys =
         times
 
 
-lineView : Settings -> { id : String, title : String, unit : String, retry : msg } -> String -> Remote Query -> Html msg
+{-| The click on a point of a chart (its index) as the middle of its bucket in Unix ms, for `TimeRange.narrow`.
+-}
+pickedAt : Remote Query -> Int -> Maybe Int
+pickedAt remote index =
+    Remote.toMaybe remote
+        |> Maybe.andThen (\q -> List.drop index q.times |> List.head |> Maybe.map (\t -> Time.posixToMillis t + q.step * 500))
+
+
+picking : Maybe (Int -> msg) -> List (Chart.Attribute msg)
+picking onPick =
+    case onPick of
+        Just toMsg ->
+            [ Chart.onSelect toMsg ]
+
+        Nothing ->
+            []
+
+
+lineView : Settings -> { id : String, title : String, unit : String, retry : msg, onPick : Maybe (Int -> msg) } -> String -> Remote Query -> Html msg
 lineView settings config suffix remote =
     Chart.lineRemote
-        [ Chart.id config.id
-        , Chart.title config.title
-        , Chart.ariaLabel config.title
-        , Chart.unit config.unit
-        , Chart.height 220
-        , Chart.onRetry config.retry
-        , Chart.valueFormat (Format.decimal (Settings.locale settings) 2)
-        , Chart.settings settings
-        ]
+        ([ Chart.id config.id
+         , Chart.title config.title
+         , Chart.ariaLabel config.title
+         , Chart.unit config.unit
+         , Chart.height 220
+         , Chart.onRetry config.retry
+         , Chart.valueFormat (Format.decimal (Settings.locale settings) 2)
+         , Chart.settings settings
+         ]
+            ++ picking config.onPick
+        )
         (Remote.map (data suffix) remote)
 
 
 {-| The latency chart: the p95 line, with the deploys of the same buckets as bars on the second axis.
 -}
-comboView : Settings -> { id : String, title : String, unit : String, deploysLabel : String, retry : msg } -> String -> Remote Query -> List Deploy -> Html msg
+comboView : Settings -> { id : String, title : String, unit : String, deploysLabel : String, retry : msg, onPick : Maybe (Int -> msg) } -> String -> Remote Query -> List Deploy -> Html msg
 comboView settings config suffix remote deploys =
     Chart.comboRemote
-        [ Chart.id config.id
-        , Chart.title config.title
-        , Chart.ariaLabel config.title
-        , Chart.unit config.unit
-        , Chart.height 220
-        , Chart.secondaryYMin 0
-        , Chart.onRetry config.retry
-        , Chart.settings settings
-        ]
+        ([ Chart.id config.id
+         , Chart.title config.title
+         , Chart.ariaLabel config.title
+         , Chart.unit config.unit
+         , Chart.height 220
+         , Chart.secondaryYMin 0
+         , Chart.onRetry config.retry
+         , Chart.settings settings
+         ]
+            ++ picking config.onPick
+        )
         (Remote.map
             (\q ->
                 Chart.byTime q.times
