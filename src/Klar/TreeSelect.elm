@@ -18,6 +18,7 @@ Quick path: `init`, `update`, `view`, `nodes`, `value`
 See also [Klar.Select](Klar-Select), [Klar.MultiSelect](Klar-MultiSelect),
 [Klar.Cascader](Klar-Cascader) and [Klar.Tree](Klar-Tree).
 
+    import Klar.Ids as Ids exposing (Ids)
     import Klar.Picking as Picking
     import Klar.TreeSelect as TreeSelect
 

@@ -23,6 +23,9 @@ This is the grid behind [Klar.DatePicker](Klar-DatePicker) and
     import Klar.Theme exposing (Tone(..))
     import Time
 
+    type alias Order =
+        { number : String, dueOn : Date }
+
     -- model
     { schedule : Calendar.State     -- Calendar.init "schedule" |> Calendar.setToday today
     , due : Remote (List Order)     -- the orders due on the visible days

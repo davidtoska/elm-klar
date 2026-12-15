@@ -139,6 +139,9 @@ the tags as they were before the removal, and the same id function as
 `removeId`. The tags must be unique (`==`), as their ids are: with two equal
 values the first one is taken as the removed one.
 
+    type alias Warehouse =
+        { name : String, code : String }
+
     viewTag : Warehouse -> Html Msg
     viewTag warehouse =
         Tag.view

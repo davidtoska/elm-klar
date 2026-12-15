@@ -30,6 +30,8 @@ values with `==` and take no `Ids`.
 An id that wraps a number or a text needs no parser of its own: `map` puts the
 wrapper around `Ids.int` or `Ids.string`.
 
+    import Klar.Ids as Ids exposing (Ids)
+
     type CustomerId
         = CustomerId Int
 
@@ -60,6 +62,11 @@ type Ids id
 
 {-| Both directions of an id type.
 
+    import Klar.Ids as Ids exposing (Ids)
+
+    type CategoryId
+        = CategoryId Int
+
     categoryIds : Ids CategoryId
     categoryIds =
         Ids.make
@@ -77,9 +84,20 @@ make =
 that writes one as text and the list of all of them. The way back is found in the list,
 so there is no parser to write.
 
+    import Klar.Ids as Ids exposing (Ids)
+
     type Page
         = Orders
         | Settings
+
+    pageToString : Page -> String
+    pageToString page =
+        case page of
+            Orders ->
+                "orders"
+
+            Settings ->
+                "settings"
 
     pageIds : Ids Page
     pageIds =
