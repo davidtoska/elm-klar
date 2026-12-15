@@ -9,6 +9,7 @@ successor (`successorRequired`) lands on the successor field.
 import Api exposing (Failure)
 import Api.Employee exposing (Records)
 import Context exposing (Context)
+import Copy.Employee as C
 import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
@@ -261,7 +262,7 @@ overlay ctx records model =
             case Remote.toMaybe records of
                 Just r ->
                     (r.job |> Maybe.withDefault [] |> List.filter (\x -> x.state == "scheduled") |> List.map (\x -> x.effectiveFrom ++ ": " ++ x.title))
-                        ++ (r.pay |> Maybe.withDefault [] |> List.filter (\x -> x.state == "scheduled") |> List.map (\x -> x.effectiveFrom ++ ": " ++ Ui.pick ctx "lønnsendring" "pay change"))
+                        ++ (r.pay |> Maybe.withDefault [] |> List.filter (\x -> x.state == "scheduled") |> List.map (\x -> x.effectiveFrom ++ ": " ++ Ui.t ctx C.payChangeShort))
 
                 Nothing ->
                     []
@@ -272,7 +273,7 @@ overlay ctx records model =
         , Modal.settings ctx.settings
         ]
         model.modal
-        (Ui.pick ctx "Avslutt ansettelsen" "End employment")
+        (Ui.t ctx C.endEmployment)
         [ FormLayout.view [ FormLayout.id "terminate", FormLayout.onSubmit Save, FormLayout.saving saving, FormLayout.settings ctx.settings ]
             [ Form.summary v
             , FormLayout.grid 2
@@ -282,9 +283,9 @@ overlay ctx records model =
             , Form.select v fields.successor model.managers [ Select.serverSearch, Select.settings ctx.settings ]
             , Form.textInput v fields.note [ TextInput.settings ctx.settings ]
             , Layout.stack [ Layout.gap 1 ]
-                (Text.muted (Ui.pick ctx "Disse planlagte endringene avbrytes:" "These scheduled changes will be cancelled:")
+                (Text.muted (Ui.t ctx C.willBeCancelled)
                     :: (if List.isEmpty scheduled then
-                            [ Text.muted (Ui.pick ctx "Ingen." "None.") ]
+                            [ Text.muted (Ui.t ctx C.none) ]
 
                         else
                             List.map Text.muted scheduled
@@ -292,8 +293,8 @@ overlay ctx records model =
                 )
             , FormLayout.actions
                 [ Layout.spacer
-                , Button.view [ Button.secondary, Button.id "terminate-cancel", Button.onClick Cancel, Button.settings ctx.settings ] (Ui.pick ctx "Avbryt" "Cancel")
-                , Button.view [ Button.danger, Button.submit, Button.icon Icon.check, Button.id "terminate-save", Button.loading saving, Button.settings ctx.settings ] (Ui.pick ctx "Avslutt ansettelsen" "End employment")
+                , Button.view [ Button.secondary, Button.id "terminate-cancel", Button.onClick Cancel, Button.settings ctx.settings ] (Ui.t ctx C.cancelEdit)
+                , Button.view [ Button.danger, Button.submit, Button.icon Icon.check, Button.id "terminate-save", Button.loading saving, Button.settings ctx.settings ] (Ui.t ctx C.endEmployment)
                 ]
             ]
         ]

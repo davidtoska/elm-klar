@@ -18,6 +18,7 @@ import Api.Employee exposing (Detail, Records)
 import Browser.Navigation as Nav
 import Context exposing (Context)
 import Copy
+import Copy.Employee as C
 import Dict exposing (Dict)
 import Html exposing (Html)
 import Json.Decode as D
@@ -491,7 +492,7 @@ view ctx model =
     in
     Layout.stack [ Layout.gap 6 ]
         (PageHeader.view
-            [ PageHeader.title (Ui.pick ctx "Endre stilling eller lønn" "Change job or pay")
+            [ PageHeader.title (Ui.t ctx C.changeJobPay)
             , PageHeader.subtitle (Remote.toMaybe model.source |> Maybe.map (\d -> d.employee.firstName ++ " " ++ d.employee.lastName) |> Maybe.withDefault "")
             , PageHeader.backLink { href = backTo, label = Ui.t ctx Copy.back }
             ]
@@ -522,14 +523,14 @@ scheduledAlert ctx model =
                         , Alert.settings ctx.settings
                         , Alert.actions
                             [ Button.view [ Button.secondary, Button.small, Button.id ("cancel-scheduled-" ++ kind), Button.loading model.cancelling, Button.onClick (CancelScheduled kind recordId), Button.settings ctx.settings ]
-                                (Ui.pick ctx "Avbryt den og fortsett" "Cancel it and continue")
+                                (Ui.t ctx C.cancelAndContinue)
                             ]
                         ]
                         text
             in
             Layout.stack [ Layout.gap 3 ]
-                (List.map (\r -> alert (Ui.pick ctx ("En stillingsendring er planlagt fra " ++ r.effectiveFrom ++ ": " ++ r.title ++ ". En ny endring må vente.") ("A job change is already scheduled from " ++ r.effectiveFrom ++ ": " ++ r.title ++ ". A new change has to wait.")) "job" r.id) jobs
-                    ++ List.map (\r -> alert (Ui.pick ctx ("En lønnsendring er planlagt fra " ++ r.effectiveFrom ++ ". En ny endring må vente.") ("A pay change is already scheduled from " ++ r.effectiveFrom ++ ". A new change has to wait.")) "pay" r.id) pays
+                (List.map (\r -> alert (Ui.t ctx (C.jobChangeScheduled r.effectiveFrom r.title)) "job" r.id) jobs
+                    ++ List.map (\r -> alert (Ui.t ctx (C.payChangeScheduled r.effectiveFrom)) "pay" r.id) pays
                 )
 
 
@@ -583,7 +584,7 @@ formView ctx model detail backTo =
         rows =
             (if job then
                 [ { label = Copy.jobTitle (Ui.lang ctx), before = Just e.title, after = Just (text fields.title) }
-                , { label = Ui.pick ctx "Nivå" "Level", before = Just (String.fromInt e.level), after = Form.get fields.level model.form |> Maybe.map (round >> String.fromInt) }
+                , { label = Ui.t ctx C.level, before = Just (String.fromInt e.level), after = Form.get fields.level model.form |> Maybe.map (round >> String.fromInt) }
                 , { label = Copy.departmentName (Ui.lang ctx), before = Just e.departmentName, after = Form.get fields.department model.form |> Maybe.map departmentName }
                 , { label = Copy.manager (Ui.lang ctx), before = Just e.managerName, after = Form.get fields.manager model.form |> Maybe.map name }
                 ]
@@ -608,15 +609,15 @@ formView ctx model detail backTo =
     in
     FormLayout.view [ FormLayout.id "change", FormLayout.onSubmit Save, FormLayout.saving saving, FormLayout.settings ctx.settings ]
         [ Form.summary v
-        , FormLayout.section (Ui.pick ctx "Endringen" "The change")
-            (Ui.pick ctx "Velg type og dato. Bare feltene for typen vises." "Choose the kind and the date. Only the fields of that kind are shown.")
+        , FormLayout.section (Ui.t ctx C.theChange)
+            (Ui.t ctx C.theChangeHint)
             [ FormLayout.grid 2
                 [ Form.select v fields.kind (Remote.Loaded (kinds (Ui.lang ctx))) [ Select.settings ctx.settings ]
                 , Form.datePicker v fields.effectiveFrom [ DatePicker.settings ctx.settings ]
                 ]
             ]
         , if job then
-            FormLayout.section (Ui.pick ctx "Stilling" "Job")
+            FormLayout.section (Ui.t ctx C.jobSection)
                 ""
                 [ FormLayout.grid 2
                     [ Form.textInput v fields.title [ TextInput.settings ctx.settings ]
@@ -629,8 +630,8 @@ formView ctx model detail backTo =
           else
             Html.text ""
         , if pay then
-            FormLayout.section (Ui.pick ctx "Lønn" "Pay")
-                (Ui.pick ctx "Årslønn ved 100 % stilling, i hele enheter av valutaen." "Annual salary at 100 % FTE, in whole units of the currency.")
+            FormLayout.section (Ui.t ctx C.paySection)
+                (Ui.t ctx C.paySectionHint)
                 [ FormLayout.grid 2
                     [ Form.numberInput v fields.salary [ NumberInput.settings ctx.settings ]
                     , Form.numberInput v fields.bonus [ NumberInput.settings ctx.settings ]
@@ -640,13 +641,13 @@ formView ctx model detail backTo =
 
           else
             Html.text ""
-        , FormLayout.section (Ui.pick ctx "Merknad" "Note") "" [ Form.textInput v fields.note [ TextInput.settings ctx.settings ] ]
-        , Card.view [ Card.title (Ui.pick ctx "Dette endres" "What will change") ]
+        , FormLayout.section (Ui.t ctx C.noteSection) "" [ Form.textInput v fields.note [ TextInput.settings ctx.settings ] ]
+        , Card.view [ Card.title (Ui.t ctx C.whatWillChange) ]
             [ if List.isEmpty rows then
-                Text.muted (Ui.pick ctx "Velg en type for å se endringen." "Choose a kind to see the change.")
+                Text.muted (Ui.t ctx C.chooseKindToSee)
 
               else
-                Diff.viewStatic [ Diff.ariaLabel (Ui.pick ctx "Dette endres" "What will change"), Diff.settings ctx.settings ] (Diff.fields rows)
+                Diff.viewStatic [ Diff.ariaLabel (Ui.t ctx C.whatWillChange), Diff.settings ctx.settings ] (Diff.fields rows)
             ]
         , FormLayout.unsavedFlag [ FormLayout.settings ctx.settings ] (Form.isDirty model.form)
         , FormLayout.actions

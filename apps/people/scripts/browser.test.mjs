@@ -207,7 +207,7 @@ test('C5 Preferences: language, mode and density survive a reload and a new sign
 test('C6 Directory: an avatar before each name, and an empty filter result offers to clear the filters', { timeout: 60000 }, async () => {
   await signIn(page, server.url, hr, 'Dashboard');
   await page.navigate(server.url + '/people');
-  await page.wait('document.querySelectorAll("tbody tr").length > 1', 'directory rows');
+  await page.wait('document.querySelectorAll("tbody tr").length > 1 && !!document.querySelector("tbody tr a[href^=\\"/people/\\"]")', 'directory rows');
   const initials = await page.evaluate(`(() => { const a = document.querySelector('tbody tr a[href^="/people/"]'); const badge = a.previousElementSibling; return { name: a.textContent.trim(), badge: badge ? badge.textContent.trim() : null }; })()`);
   assert.ok(initials.badge && initials.badge.length >= 1 && initials.badge.length <= 3 && initials.name.startsWith(initials.badge[0]), 'an avatar with initials before the name: ' + JSON.stringify(initials));
 
@@ -408,7 +408,8 @@ test('S6 Record: three tabs are addresses and clean; a manager sees pay as Restr
 
 // S7: change job or pay, history and compare, termination.
 async function openActions(id, itemText) {
-  const trigger = "Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === 'Actions')";
+  // The trigger has the stable id of `Menu.init "employee-actions-<id>"` (Menu.triggerId).
+  const trigger = `document.querySelector('button[aria-haspopup="menu"][id^="employee-actions-${id}"]')`;
   await page.wait(`!!${trigger}`, 'the actions menu');
   await page.evaluate(`${trigger}.click()`);
   await page.wait(`Array.from(document.querySelectorAll('[role="menuitem"]')).some(i => i.textContent.includes(${JSON.stringify(itemText)}))`, 'the menu item ' + itemText);
@@ -479,6 +480,23 @@ test('J2 Time travel: "As of" shows the old title, "Back to today" clears it, co
   const all = await page.evaluate('document.querySelector("#compare-records").querySelectorAll("tr").length');
   await page.evaluate('Array.from(document.querySelectorAll("#compare-records input[type=checkbox], #compare-records [role=switch]")).find(Boolean).click()');
   await page.wait(`document.querySelector("#compare-records").querySelectorAll("tr").length < ${all}`, 'equal rows to be hidden');
+  assert.deepEqual(await checkPage(page), []);
+  assert.deepEqual(problems(page, afterS7), []);
+});
+
+test('J2b History ?record=: an address names the chosen change, and choosing another one writes it to the address', { timeout: 120000 }, async () => {
+  const cookie = await sessionCookie(server.url, hr.email, hr.password);
+  let pick;
+  for (let id = 1; id <= 66 && !pick; id++) {
+    const items = (await api(server.url, cookie, 'GET', `/api/employees/${id}/history?pageSize=100`)).body.items || [];
+    if (items.length >= 2) pick = { id, items };
+  }
+  assert.ok(pick, 'the seed has someone with two history rows');
+  await signOutAndIn(hr);
+  await page.navigate(`${server.url}/people/${pick.id}/history?record=${pick.items[1].id}`);
+  await page.wait('!!document.querySelector("[aria-label=\'Chosen change\']")', 'the chosen change from the address');
+  await page.evaluate('document.querySelectorAll("#history-timeline button")[0].click()');
+  await page.wait(`location.search === "?record=${pick.items[0].id}"`, 'the address to name the chosen change');
   assert.deepEqual(await checkPage(page), []);
   assert.deepEqual(problems(page, afterS7), []);
 });

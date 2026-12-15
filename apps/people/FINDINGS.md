@@ -127,3 +127,18 @@ S6 (employee record and edit form):
     `GET /api/employees/{id}` after a 409. Works; the decision is the app's.
 36. **The mask of a field is fixed in the declaration**: Norway (account number) and elsewhere (IBAN) are two
     fields, one drawn. A `Spec.masked` whose mask can follow another field would be one field.
+
+S7 (change, history, terminate):
+
+37. **A `Menu` item that opens a dialog needs the trigger id, which only exists as `Menu.triggerId model.menu`**:
+    works, and the same id is the stable DOM id for tests (`employee-actions-<id>`). Nothing missing; the first
+    browser test found the button by its text, which breaks in the other language.
+38. **A `Timeline` event has no selected state**: `Timeline.withOnClick` sends a message but the chosen event is not
+    marked, so the page shows the chosen change's `Diff` below instead of highlighting the event. A
+    `Timeline.selected` would let the address (`?record=`) show on the list itself. App workaround: the Diff card.
+39. **Splitting a page module by view needs message arguments**: the views of `Page.Employee` that sit in other
+    modules take records of messages (`{ onRetry, onToggle }`, `{ toMsg, go, terminate }`) because the `Msg` type
+    cannot be imported back. Plain Elm, but a recipe in RECIPES.md for "a page over 800 lines" would save a lane
+    the design step.
+40. **`Compare` and a `selectable` client `Table` have no "at most N" setting**: the cap of four is the page's
+    (it refuses the fifth tick and keeps the old selection). A `Table.maxSelection` would remove the check.

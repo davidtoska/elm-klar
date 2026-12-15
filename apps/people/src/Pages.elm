@@ -118,7 +118,7 @@ init ctx route query current =
                 wrap Change ChangeMsg (Page.EmployeeChange.init ctx id)
 
             Route.EmployeeHistory id ->
-                wrap History HistoryMsg (Page.EmployeeHistory.init ctx id)
+                wrap History HistoryMsg (Page.EmployeeHistory.init ctx id query)
 
             Route.Departments ->
                 wrap Departments DepartmentsMsg (Page.Departments.init ctx)
@@ -184,7 +184,11 @@ update ctx msg page =
             step Change ChangeMsg (Page.EmployeeChange.update ctx inner pm)
 
         ( HistoryMsg inner, History pm ) ->
-            step History HistoryMsg (Page.EmployeeHistory.update ctx inner pm)
+            let
+                ( next, cmd, outs ) =
+                    Page.EmployeeHistory.update ctx inner pm
+            in
+            ( History next, Cmd.map HistoryMsg cmd, outs )
 
         ( DepartmentMsg inner, Department pm ) ->
             step Department DepartmentMsg (Page.Department.update ctx inner pm)

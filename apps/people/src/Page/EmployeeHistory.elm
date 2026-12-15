@@ -12,7 +12,7 @@ module Page.EmployeeHistory exposing (Model, Msg, init, update, view)
 
 import Api exposing (Failure, Page)
 import Api.Employee exposing (Detail, HistoryEntry, JobRecord, Records)
-import Context exposing (Context)
+import Context exposing (Context, Out(..))
 import Html exposing (Html)
 import Klar.Alert as Alert
 import Klar.Button as Button
@@ -39,6 +39,7 @@ import Ui
 
 type alias Model =
     { id : Int
+    , wanted : Maybe Int
     , detail : Remote Detail
     , asOf : Remote Detail
     , asOfDate : Maybe Date.Date
@@ -70,9 +71,13 @@ path id =
     "/api/employees/" ++ String.fromInt id
 
 
-init : Context -> Int -> ( Model, Cmd Msg )
-init ctx id =
+{-| The page was opened at an address: `?record=<history id>` is the change the timeline
+shows once the history has loaded.
+-}
+init : Context -> Int -> String -> ( Model, Cmd Msg )
+init ctx id query =
     ( { id = id
+      , wanted = recordOf query
       , detail = Remote.Loading
       , asOf = Remote.NotAsked
       , asOfDate = Nothing
@@ -86,6 +91,21 @@ init ctx id =
       }
     , loadAll ctx id
     )
+
+
+recordOf : String -> Maybe Int
+recordOf query =
+    String.split "&" query
+        |> List.filterMap
+            (\pair ->
+                case String.split "=" pair of
+                    [ "record", value ] ->
+                        String.toInt value
+
+                    _ ->
+                        Nothing
+            )
+        |> List.head
 
 
 loadAll : Context -> Int -> Cmd Msg
@@ -102,20 +122,37 @@ maxCompared =
     4
 
 
-update : Context -> Msg -> Model -> ( Model, Cmd Msg, Bool )
+ended : Result Failure a -> List Out
+ended result =
+    if Ui.expired result then
+        [ SessionEnded ]
+
+    else
+        []
+
+
+update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
 update ctx msg model =
     case msg of
         GotDetail result ->
-            ( { model | detail = Ui.settle model.detail result }, Cmd.none, Ui.expired result )
+            ( { model | detail = Ui.settle model.detail result }, Cmd.none, ended result )
 
         GotAsOf result ->
-            ( { model | asOf = Ui.settle model.asOf result }, Cmd.none, Ui.expired result )
+            ( { model | asOf = Ui.settle model.asOf result }, Cmd.none, ended result )
 
         GotRecords result ->
-            ( { model | records = Ui.settle model.records result }, Cmd.none, Ui.expired result )
+            ( { model | records = Ui.settle model.records result }, Cmd.none, ended result )
 
         GotHistory result ->
-            ( { model | history = Ui.settle model.history result }, Cmd.none, Ui.expired result )
+            let
+                history =
+                    Ui.settle model.history result
+
+                fromAddress =
+                    Maybe.map2 (\id page -> List.filter (\h -> h.id == id) page.items |> List.head) model.wanted (Remote.toMaybe history)
+                        |> Maybe.andThen identity
+            in
+            ( { model | history = history, picked = fromAddress }, Cmd.none, ended result )
 
         PickerMsg inner ->
             let
@@ -136,14 +173,14 @@ update ctx msg model =
                         Nothing ->
                             Cmd.none
                     ]
-                , False
+                , []
                 )
 
             else
-                ( { model | picker = picker }, Cmd.map PickerMsg cmd, False )
+                ( { model | picker = picker }, Cmd.map PickerMsg cmd, [] )
 
         BackToToday ->
-            ( { model | picker = DatePicker.clear model.picker, asOfDate = Nothing, asOf = Remote.NotAsked }, Cmd.none, False )
+            ( { model | picker = DatePicker.clear model.picker, asOfDate = Nothing, asOf = Remote.NotAsked }, Cmd.none, [] )
 
         TableMsg inner ->
             let
@@ -156,20 +193,20 @@ update ctx msg model =
                         Just (Ui.pick ctx ("Du kan sammenligne høyst " ++ String.fromInt maxCompared ++ " poster.") ("You can compare at most " ++ String.fromInt maxCompared ++ " records."))
                   }
                 , Cmd.none
-                , False
+                , []
                 )
 
             else
-                ( { model | table = table, notice = Nothing }, Cmd.map TableMsg cmd, False )
+                ( { model | table = table, notice = Nothing }, Cmd.map TableMsg cmd, [] )
 
         OnlyDifferences on ->
-            ( { model | onlyDifferences = on }, Cmd.none, False )
+            ( { model | onlyDifferences = on }, Cmd.none, [] )
 
         Pick entry ->
-            ( { model | picked = Just entry }, Cmd.none, False )
+            ( { model | picked = Just entry, wanted = Just entry.id }, Cmd.none, [ ReplaceQuery ("record=" ++ String.fromInt entry.id) ] )
 
         Retry ->
-            ( { model | detail = Remote.Loading, records = Remote.Loading, history = Remote.Loading }, loadAll ctx model.id, False )
+            ( { model | detail = Remote.Loading, records = Remote.Loading, history = Remote.Loading }, loadAll ctx model.id, [] )
 
 
 

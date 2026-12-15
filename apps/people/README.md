@@ -132,6 +132,26 @@ The files to copy from when a later slice builds a record page or an edit form:
 - `tests/FormsTest.elm` (`Form.Check.roundTrip`), `tests/AccessTest.elm` (what a decoder gives per access).
 - Browser: `C6 Conflict`, `C7 One write`, `S6 Contacts`, `S6 Record` in `scripts/browser.test.mjs`.
 
+## Patterns (S7)
+
+- `src/Page/EmployeeChange.elm`: a dated change with a preview. One `Form` whose fields depend on the kind
+  (job or pay), a `Diff.fields` card "What will change" that is rebuilt from the form, and one scheduled
+  change per kind: a second one is refused by the server, the page shows an `Alert` with "Cancel it and
+  continue" (a `DELETE` of the scheduled record, then the form is free).
+- `src/Page/EmployeeHistory.elm`: a timeline whose selection is in the address (`?record=<id>`). `Pages.init`
+  hands the query to the page; the page answers a click with `Context.ReplaceQuery` (no history entry), and
+  `Main` writes it. A client-mode `Table` with `selectable` rows plus `Compare` (four at most, a notice
+  after that); the "As of" date asks the server for the record on that day and shows a banner.
+- `src/Page/EmployeeTerminate.elm`: a `Modal` with its own model, opened from a `Menu` item with
+  `Menu.triggerId` so focus goes back to the button; its `Out` (`Terminated | Expired | Stay`) lets the
+  record page refresh. The server message for a missing successor lands on the successor field.
+- `src/Page/Employee.elm` stays under 800 lines by handing views to modules that take the page's messages as
+  arguments: `Page/EmployeeActions.elm` (the Actions `Menu`, by permission; its id `employee-actions-<id>` is
+  the trigger's DOM id the browser test uses) and `Page/EmployeeActivity.elm` (Activity tab, onboarding card).
+- Every text of these pages is in `Copy/Employee.elm`, a function per text with the locale last, not `Ui.pick`.
+- Browser: `J1 Promote`, `J2 Time travel`, `J2b History ?record=`, `J12 Terminate`.
+  The fifth-tick refusal in Compare is not tested: no seeded employee has five job records.
+
 ## Open
 
 - Leave screens: My time off, Request time off, Leave request (S10), Inbox and Leave requests (S11a). Until then a person

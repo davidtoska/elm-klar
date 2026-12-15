@@ -25,12 +25,10 @@ import Html exposing (Html)
 import Json.Decode exposing (Decoder)
 import Json.Encode as E
 import Klar.Alert as Alert
-import Klar.AuditLog as AuditLog
 import Klar.Badge as Badge
 import Klar.Breadcrumbs as Breadcrumbs
 import Klar.Button as Button
 import Klar.Card as Card
-import Klar.Checkbox as Checkbox
 import Klar.DescriptionList as DescriptionList
 import Klar.EmptyState as EmptyState
 import Klar.Icon as Icon
@@ -48,6 +46,8 @@ import Klar.Table as Table
 import Klar.Tabs as Tabs
 import Klar.Text as Text
 import Klar.Theme as Theme
+import Page.EmployeeActions as Actions
+import Page.EmployeeActivity as ActivityView
 import Page.EmployeeTerminate as Terminate
 import Route
 import Ui
@@ -362,7 +362,7 @@ update ctx msg model =
             in
             case out of
                 Terminate.Terminated ->
-                    ( { next | detail = Remote.refresh model.detail, records = Remote.NotAsked, notice = Just (Ui.pick ctx "Siste arbeidsdag er satt." "The last day is set.") }
+                    ( { next | detail = Remote.refresh model.detail, records = Remote.NotAsked, notice = Just (Ui.t ctx C.lastDaySet) }
                     , Cmd.batch [ Cmd.map TerminateMsg cmd, get ctx (path model.id) Api.Employee.detailDecoder GotDetail ]
                     , False
                     )
@@ -390,11 +390,7 @@ update ctx msg model =
             in
             case result of
                 Ok _ ->
-                    let
-                        ( next, cmd ) =
-                            loadTab ctx { model | writes = writes, records = Remote.NotAsked, notice = Just (Ui.pick ctx "Den planlagte endringen er avbrutt." "The scheduled change is cancelled.") }
-                    in
-                    ( next, cmd, False )
+                    plain (loadTab ctx { model | writes = writes, records = Remote.NotAsked, notice = Just (Ui.t ctx C.scheduledCancelled) })
 
                 Err failure ->
                     ( { model | writes = writes, notice = Just failure.message }, Cmd.none, Ui.expired result )
@@ -464,7 +460,7 @@ header ctx model =
                       else
                         []
                      )
-                        ++ [ actionsMenu ctx model detail ]
+                        ++ [ Actions.view ctx { toMsg = MenuMsg, go = Go, terminate = AskTerminate } model.menu detail ]
                     )
                 , tabStrip
                 ]
@@ -474,39 +470,6 @@ header ctx model =
                 , PageHeader.backLink { href = Route.toPath Route.Directory, label = t Copy.navDirectory }
                 ]
         )
-
-
-{-| More actions by permission: change job or pay, history and compare, end employment.
--}
-actionsMenu : Context -> Model -> Detail -> Html Msg
-actionsMenu ctx model detail =
-    let
-        e =
-            detail.employee
-
-        change =
-            if ctx.can "employment.change" then
-                [ Menu.item (Ui.pick ctx "Endre stilling eller lønn" "Change job or pay") (Go (Route.EmployeeChange e.id)) |> Menu.withIcon Icon.edit ]
-
-            else
-                []
-
-        end =
-            if ctx.can "employment.change" && e.status /= "terminated" then
-                [ Menu.separator
-                , Menu.item (Ui.pick ctx "Avslutt ansettelsen" "End employment") AskTerminate |> Menu.danger
-                ]
-
-            else
-                []
-    in
-    Menu.view MenuMsg
-        [ Menu.label (Ui.pick ctx "Handlinger" "Actions")
-        , Menu.items (change ++ [ Menu.item (Ui.pick ctx "Historikk og sammenligning" "History and compare") (Go (Route.EmployeeHistory e.id)) ] ++ end)
-        , Menu.alignEnd
-        , Menu.settings ctx.settings
-        ]
-        model.menu
 
 
 {-| The terminate dialog.
@@ -549,7 +512,7 @@ tabBody ctx model detail =
                     jobPay ctx model detail
 
                 Activity ->
-                    activity ctx model
+                    ActivityView.activity ctx { canSee = seesActivity ctx model, onRetry = RetryActivity } model.trail model.seen
            )
 
 
@@ -672,7 +635,7 @@ overview ctx model detail =
         , reportsCard ctx model
         ]
     , if Api.Employee.seesPersonal detail then
-        onboardingCard ctx model
+        ActivityView.onboardingCard ctx { onRetry = RetryTasks, onToggle = ToggleTask } model.tasks
 
       else
         Html.text ""
@@ -730,7 +693,7 @@ cancelButton ctx kind id from =
         , Button.onClick (CancelScheduled kind id)
         , Button.settings ctx.settings
         ]
-        (Ui.pick ctx ("Avbryt endringen fra " ++ from) ("Cancel the change from " ++ from))
+        (Ui.t ctx (C.cancelChangeFrom from))
 
 
 reportsCard : Context -> Model -> Html Msg
@@ -763,44 +726,6 @@ reportsCard ctx model =
                     ]
             )
         )
-
-
-onboardingCard : Context -> Model -> Html Msg
-onboardingCard ctx model =
-    let
-        t =
-            Ui.t ctx
-    in
-    Card.view [ Card.title (t Copy.sectionOnboarding) ]
-        (RemoteView.view
-            [ RemoteView.id "onboarding"
-            , RemoteView.onRetry RetryTasks
-            , RemoteView.settings ctx.settings
-            ]
-            model.tasks
-            (\tasks ->
-                if List.isEmpty tasks then
-                    [ Text.muted (t Copy.noOnboarding) ]
-
-                else
-                    [ Layout.stack [ Layout.gap 2 ]
-                        (Text.caption (t (Copy.onboardingProgress (List.length (List.filter .done tasks)) (List.length tasks)))
-                            :: List.map (taskRow ctx) tasks
-                        )
-                    ]
-            )
-        )
-
-
-taskRow : Context -> OnboardingTask -> Html Msg
-taskRow ctx task =
-    Checkbox.view
-        [ Checkbox.id ("task-" ++ String.fromInt task.id)
-        , Checkbox.label task.title
-        , Checkbox.hint (Ui.t ctx (Copy.dueOn task.dueDate))
-        , Checkbox.checked task.done
-        , Checkbox.onCheck (ToggleTask task)
-        ]
 
 
 
@@ -869,47 +794,4 @@ jobPay ctx model detail =
                         ]
                         model.payTable
             ]
-        ]
-
-
-
--- Activity
-
-
-activity : Context -> Model -> List (Html Msg)
-activity ctx model =
-    let
-        t =
-            Ui.t ctx
-    in
-    if not (seesActivity ctx model) then
-        [ Card.view [ Card.title (t C.trail) ] [ list ctx [ Ui.restricted ctx (t C.trail) "audit.view" ] ] ]
-
-    else
-        [ Card.view [ Card.title (t C.trail) ]
-            [ AuditLog.view [ AuditLog.id "employee-trail", AuditLog.onRetry RetryActivity, AuditLog.settings ctx.settings ]
-                { label = t C.trail
-                , ids = Ids.int
-                , entries =
-                    Remote.map
-                        (\page ->
-                            List.indexedMap
-                                (\i entry -> AuditLog.entry { id = i, actor = entry.actor, action = entry.summary, at = entry.at })
-                                page.items
-                        )
-                        model.trail
-                }
-            ]
-        , Card.view [ Card.title (t C.whoHasSeen) ]
-            (Text.muted (t C.whoHasSeenHint)
-                :: RemoteView.view [ RemoteView.id "who-has-seen", RemoteView.onRetry RetryActivity, RemoteView.settings ctx.settings ]
-                    model.seen
-                    (\seen ->
-                        if List.isEmpty seen then
-                            [ Text.muted (t C.noViews) ]
-
-                        else
-                            [ list ctx (List.map (\v -> DescriptionList.text v.day (v.viewer ++ " · " ++ C.groupName v.group (Ui.lang ctx))) seen) ]
-                    )
-            )
         ]
