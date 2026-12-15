@@ -205,6 +205,7 @@ import Json.Decode as Decode
 import Klar.Button as Button
 import Klar.Icon as Icon
 import Klar.Internal as Internal
+import Klar.Internal.Escape as Escape
 import Klar.Internal.Event as Event
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Modal.Config as Config exposing (Config, Role(..), Side(..))
@@ -733,17 +734,31 @@ viewDialog toMsg config (State state) title firstTargets around body =
             [ Html.div [ Internal.cls [ "klar-modal-lock" ] ] []
             , sentinel (toMsg (FocusLast lastTargets))
             , Html.div
-                ([ Internal.cls [ "klar-modal__backdrop" ]
-                 , Internal.onMouseDownPrevent (toMsg Noop)
-                 ]
-                    ++ (case dismiss of
-                            Just msg ->
-                                [ Events.onClick msg ]
+                [ Internal.cls [ "klar-modal__backdrop" ]
+                , Internal.onMouseDownPrevent (toMsg Noop)
+                , -- A press on the backdrop while a list that lets the pointer
+                  -- through is open (a MultiSelect in the dialog) closes only
+                  -- that list: focus goes to the dialog, so the list sees focus
+                  -- leave it. The next press closes the dialog.
+                  Event.on "click"
+                    (Decode.oneOf
+                        [ Decode.at [ "target", "ownerDocument", "activeElement" ] (Escape.withinClass "klar-layer--through")
+                        , Decode.succeed False
+                        ]
+                        |> Decode.andThen
+                            (\listOpen ->
+                                case ( listOpen, dismiss ) of
+                                    ( True, _ ) ->
+                                        Decode.succeed (toMsg (FocusFirst [ state.id ]))
 
-                            Nothing ->
-                                []
-                       )
-                )
+                                    ( False, Just msg ) ->
+                                        Decode.succeed msg
+
+                                    ( False, Nothing ) ->
+                                        Decode.fail "the backdrop does not close this dialog"
+                            )
+                    )
+                ]
                 []
             , Html.div
                 [ Internal.cls [ "klar-modal__dialog", nudgeClass ]

@@ -2,6 +2,7 @@ module Klar.MultiSelect.Types exposing
     ( Config
     , Inner
     , Said(..)
+    , anchorId
     , append
     , chipId
     , defaultConfig
@@ -76,6 +77,13 @@ fresh id =
     , fromCode = False
     , allChosen = Nothing
     }
+
+
+{-| The wrapper of the field and its list: focus that leaves it closes the list.
+-}
+anchorId : String -> String
+anchorId id =
+    id ++ "-anchor"
 
 
 listboxId : String -> String
