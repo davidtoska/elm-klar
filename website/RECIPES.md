@@ -1735,3 +1735,50 @@ them in a footer:
     Table.footer (\_ -> Dict.get "amount" (ServerList.totals model.invoices) |> Maybe.withDefault "")
 
 They stay while the list asks again, like the rows on screen.
+
+## 21. Keeping the page language in step with Settings.locale
+
+Modules: `Settings`, `Locale`. WCAG 3.1.1 (language of page): `<html lang>` must name the
+language of the text. Klar has no ports, so it cannot set the attribute; your application
+does, in one place, and `Locale.toCode` gives the code (`"en"` or `"nb"`). `AppShell` already
+sets `lang` on its own root element; the port covers `<html>` itself (the document, overlays and
+anything outside the shell).
+
+```elm
+port module Main exposing (main)
+
+port setLang : String -> Cmd msg
+
+changeLocale locale model =
+    ( { model | settings = Settings.withLocale locale model.settings }
+    , setLang (Locale.toCode locale)
+    )
+
+init flags =
+    let
+        locale =
+            Locale.fromCode flags.locale |> Maybe.withDefault Locale.default
+    in
+    ( { settings = Settings.default |> Settings.withLocale locale }
+    , setLang (Locale.toCode locale)
+    )
+```
+
+On the JavaScript side, next to `Elm.Main.init`:
+
+```js
+app.ports.setLang.subscribe(function (lang) {
+  document.documentElement.lang = lang;
+});
+```
+
+Traps:
+
+- Call `setLang` on init too: the static `<html lang="en">` of `index.html` is wrong for a
+  user who stored Norwegian, until the first change.
+- Every place that changes the locale (a language switch, loading the user's saved
+  preference after sign-in) goes through `changeLocale`, which sets the locale and the
+  command together; never `Settings.withLocale` on its own in a second place.
+- A section of text in another language than the page (a quotation, a product name in
+  English on a Norwegian page) gets its own `Attr.lang`; the page's language is the one of
+  the interface.
