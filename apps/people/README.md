@@ -111,7 +111,26 @@ Lists answer `{items,total,page,pageSize}` and take `page`, `pageSize` (1 to 200
 Leave is a ledger on the server: types and policies per country (migration 6), a preview that runs the same rules as create,
 projected balances for a later leave year, half days, work patterns and public holidays, cancel and shorten with reversal
 rows, and a seed whose ledger equals its approved requests. The client has no leave screen until S10 and S11a (B3's My leave
-and Leave approvals pages read the old routes and were deleted). Seed version 3: delete `data/people.sqlite` before the first demo.
+and Leave approvals pages read the old routes and were deleted). Seed version 4 since S6 (valid bank account check digits): delete `data/people.sqlite*` before the first demo.
+
+## Patterns (S6)
+
+The files to copy from when a later slice builds a record page or an edit form:
+
+- `src/Page/Employee.elm`: a record page. Tabs that are addresses (`/people/:id`, `/job`, `/activity`;
+  `Pages.employee` keeps the loaded model when only the tab changes), the manager chain as header
+  `Breadcrumbs`, a hidden group as `Ui.restricted` ("Restricted" plus the permission by name),
+  "As today" facts apart from dated facts, each part loaded when its tab opens and failing alone.
+- `src/Page/EmployeeEdit.elm`: an edit form. One constant `Form.Spec` with `Spec.label` per language
+  (so the language may change while it is open), `Spec.rows` with `atMost 3`, a `masked` field,
+  server keys (the server's 1-based `contacts.N.field` rekeyed to the form's 0-based rows in
+  `fromServer`), one write per press, 409 -> fetch the current record -> `ConflictResolver` (the
+  contacts as one summary field) -> Apply fills the form and saves at the new version.
+- `src/Main.elm` and `src/Pages.elm`: `LeaveGuard` (dirty mark from `Pages.isDirty` after each page
+  message, the page dropped on "Leave"), `AppShell.pageKey` from `Pages.key`, and a draft kept through
+  a 401 (`Pages.init` keeps the same edit page after the new sign-in).
+- `tests/FormsTest.elm` (`Form.Check.roundTrip`), `tests/AccessTest.elm` (what a decoder gives per access).
+- Browser: `C6 Conflict`, `C7 One write`, `S6 Contacts`, `S6 Record` in `scripts/browser.test.mjs`.
 
 ## Open
 

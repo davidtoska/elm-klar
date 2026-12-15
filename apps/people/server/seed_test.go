@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -171,5 +172,33 @@ func TestSmallSeedHasEveryStatusAndEdgeCase(t *testing.T) {
 	}
 	if n := count(s.db, `SELECT COUNT(*) FROM emergency_contacts`); n < 30 || n > 120 {
 		t.Errorf("emergency contacts: %d", n)
+	}
+}
+
+func TestSeededBankAccountsPassTheCheckDigit(t *testing.T) {
+	s, _ := newTestServer(t, smallSeed.employees)
+	rows, err := s.db.Query(`SELECT bank_account FROM employees WHERE bank_account<>''`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	n := 0
+	for rows.Next() {
+		var acc string
+		if err := rows.Scan(&acc); err != nil {
+			t.Fatal(err)
+		}
+		digits := strings.ReplaceAll(acc, ".", "")
+		sum := 0
+		for i, w := range []int{5, 4, 3, 2, 7, 6, 5, 4, 3, 2, 1} {
+			sum += int(digits[i]-'0') * w
+		}
+		if len(digits) != 11 || sum%11 != 0 {
+			t.Errorf("%s fails the modulus 11 check", acc)
+		}
+		n++
+	}
+	if n == 0 {
+		t.Fatal("no seeded bank accounts")
 	}
 }

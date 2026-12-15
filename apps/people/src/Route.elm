@@ -18,6 +18,8 @@ type Route
     = Dashboard
     | Directory
     | Employee Int
+    | EmployeeJob Int
+    | EmployeeActivity Int
     | EmployeeEdit Int
     | Departments
     | Department Int
@@ -33,6 +35,8 @@ parser =
         [ Parser.map Dashboard Parser.top
         , Parser.map Directory (s "people")
         , Parser.map EmployeeEdit (s "people" </> Parser.int </> s "edit")
+        , Parser.map EmployeeJob (s "people" </> Parser.int </> s "job")
+        , Parser.map EmployeeActivity (s "people" </> Parser.int </> s "activity")
         , Parser.map Employee (s "people" </> Parser.int)
         , Parser.map Departments (s "departments")
         , Parser.map Department (s "departments" </> Parser.int)
@@ -67,6 +71,12 @@ href route =
 
         Employee id ->
             "/people/" ++ String.fromInt id
+
+        EmployeeJob id ->
+            "/people/" ++ String.fromInt id ++ "/job"
+
+        EmployeeActivity id ->
+            "/people/" ++ String.fromInt id ++ "/activity"
 
         EmployeeEdit id ->
             "/people/" ++ String.fromInt id ++ "/edit"
@@ -132,8 +142,14 @@ title locale route =
                 Employee _ ->
                     pick "Ansatt" "Employee"
 
+                EmployeeJob _ ->
+                    pick "Stilling og lønn" "Job and pay"
+
+                EmployeeActivity _ ->
+                    pick "Aktivitet" "Activity"
+
                 EmployeeEdit _ ->
-                    pick "Rediger ansatt" "Edit employee"
+                    pick "Rediger personopplysninger" "Edit personal details"
 
                 Departments ->
                     pick "Organisasjon" "Organization"

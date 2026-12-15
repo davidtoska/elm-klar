@@ -121,38 +121,70 @@ func maskID(s string) string {
 // omitted from the JSON, so the client cannot show what it was not sent.
 type employeeDetail struct {
 	listedEmployee
-	PreferredName     string     `json:"preferredName"`
-	State             string     `json:"state"`
-	Country           string     `json:"country"`
-	BirthDate         *string    `json:"birthDate,omitempty"`
-	Address           *string    `json:"address,omitempty"`
-	Gender            *string    `json:"gender,omitempty"`
-	NationalID        *string    `json:"nationalId,omitempty"`
-	BankAccount       *string    `json:"bankAccount,omitempty"`
-	PrivatePhone      *string    `json:"privatePhone,omitempty"`
-	Contacts          *[]contact `json:"contacts,omitempty"`
-	EmergencyName     *string    `json:"emergencyName,omitempty"`
-	EmergencyPhone    *string    `json:"emergencyPhone,omitempty"`
-	EmergencyRelation *string    `json:"emergencyRelation,omitempty"`
-	JobFamily         *string    `json:"jobFamily,omitempty"`
-	Level             *int       `json:"level,omitempty"`
-	FtePercent        *int       `json:"ftePercent,omitempty"`
-	WorkDays          *string    `json:"workDays,omitempty"`
-	ProbationEnd      *string    `json:"probationEnd,omitempty"`
-	NoticeMonths      *int       `json:"noticeMonths,omitempty"`
-	TerminationDate   *string    `json:"terminationDate,omitempty"`
-	TerminationReason *string    `json:"terminationReason,omitempty"`
-	SalaryMinor       *int       `json:"salaryMinor,omitempty"`
-	Currency          *string    `json:"currency,omitempty"`
-	BonusPercent      *int       `json:"bonusPercent,omitempty"`
-	Version           int        `json:"version"`
-	UpdatedAt         Moment     `json:"updatedAt"`
-	Access            groups     `json:"access"`
+	PreferredName     string      `json:"preferredName"`
+	State             string      `json:"state"`
+	Country           string      `json:"country"`
+	BirthDate         *string     `json:"birthDate,omitempty"`
+	Address           *string     `json:"address,omitempty"`
+	Gender            *string     `json:"gender,omitempty"`
+	NationalID        *string     `json:"nationalId,omitempty"`
+	BankAccount       *string     `json:"bankAccount,omitempty"`
+	PrivatePhone      *string     `json:"privatePhone,omitempty"`
+	Contacts          *[]contact  `json:"contacts,omitempty"`
+	EmergencyName     *string     `json:"emergencyName,omitempty"`
+	EmergencyPhone    *string     `json:"emergencyPhone,omitempty"`
+	EmergencyRelation *string     `json:"emergencyRelation,omitempty"`
+	JobFamily         *string     `json:"jobFamily,omitempty"`
+	Level             *int        `json:"level,omitempty"`
+	FtePercent        *int        `json:"ftePercent,omitempty"`
+	WorkDays          *string     `json:"workDays,omitempty"`
+	ProbationEnd      *string     `json:"probationEnd,omitempty"`
+	NoticeMonths      *int        `json:"noticeMonths,omitempty"`
+	TerminationDate   *string     `json:"terminationDate,omitempty"`
+	TerminationReason *string     `json:"terminationReason,omitempty"`
+	SalaryMinor       *int        `json:"salaryMinor,omitempty"`
+	Currency          *string     `json:"currency,omitempty"`
+	BonusPercent      *int        `json:"bonusPercent,omitempty"`
+	Version           int         `json:"version"`
+	UpdatedAt         Moment      `json:"updatedAt"`
+	Access            groups      `json:"access"`
+	Chain             []chainLink `json:"chain"`
+}
+
+// chainLink is one manager above an employee, nearest first.
+type chainLink struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+}
+
+// managerChain walks manager_id upward, at most 12 levels, nearest manager first.
+func managerChain(db DB, id int64) ([]chainLink, error) {
+	rows, err := db.Query(`WITH RECURSIVE up(id,depth) AS (SELECT manager_id,1 FROM employees WHERE id=?1 AND manager_id IS NOT NULL AND manager_id<>0
+		UNION ALL SELECT e.manager_id,up.depth+1 FROM employees e JOIN up ON e.id=up.id WHERE e.manager_id IS NOT NULL AND e.manager_id<>0 AND up.depth<12)
+		SELECT e.id,e.first_name||' '||e.last_name FROM up JOIN employees e ON e.id=up.id ORDER BY up.depth`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []chainLink{}
+	for rows.Next() {
+		var c chainLink
+		if err := rows.Scan(&c.ID, &c.Name); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
 }
 
 func (s *Server) detailFor(db DB, e *employeeRecord, g groups) (employeeDetail, error) {
 	d := employeeDetail{listedEmployee: e.listed(), PreferredName: e.PreferredName, State: e.state(s.today()), Country: e.Country,
 		Version: e.Version, UpdatedAt: Moment(e.UpdatedAt), Access: g}
+	chain, err := managerChain(db, e.ID)
+	if err != nil {
+		return d, err
+	}
+	d.Chain = chain
 	if g.Personal != accNone {
 		d.PrivatePhone = &e.PrivatePhone
 		cs, err := loadContacts(db, e.ID)

@@ -5,6 +5,7 @@ module Ui exposing
     , formatAmount
     , lang
     , pick
+    , restricted
     , roleLabel
     , settle
     , statCard
@@ -19,13 +20,16 @@ the page frame of the pages that stand outside the shell.
 import Api exposing (Failure)
 import Context exposing (Context)
 import Html exposing (Html)
+import Klar.Badge as Badge
 import Klar.Card as Card
+import Klar.DescriptionList as DescriptionList
 import Klar.Icon as Icon
 import Klar.Layout as Layout
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Stat as Stat
+import Klar.Text as Text
 import Klar.Theme as Theme
 
 
@@ -155,3 +159,39 @@ roleLabel locale role =
 
         _ ->
             pick_ "Ansatt" "Employee"
+
+
+{-| A row of a record the viewer may not see: the label, "Restricted" as text (a screen
+reader reads it, no icon alone) and the permission that would open it, by name.
+-}
+restricted : Context -> String -> String -> DescriptionList.Item msg
+restricted ctx label permission =
+    DescriptionList.html label
+        (Html.span []
+            [ Badge.view [ Badge.tone Theme.Neutral, Badge.settings ctx.settings ] (pick ctx "Begrenset" "Restricted")
+            , Html.text " "
+            , Text.muted (pick ctx "Krever: " "Needs: " ++ permissionLabel ctx permission)
+            ]
+        )
+
+
+permissionLabel : Context -> String -> String
+permissionLabel ctx permission =
+    case permission of
+        "personal.viewAll" ->
+            pick ctx "Personopplysninger: se alle" "Personal details: view all"
+
+        "personal.viewTeam" ->
+            pick ctx "Personopplysninger: se eget team" "Personal details: view team"
+
+        "employment.viewAll" ->
+            pick ctx "Ansettelse: se alle" "Employment: view all"
+
+        "compensation.viewTeam" ->
+            pick ctx "Lønn: se eget team" "Pay: view team"
+
+        "compensation.viewAll" ->
+            pick ctx "Lønn: se alle" "Pay: view all"
+
+        other ->
+            other

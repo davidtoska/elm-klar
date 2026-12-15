@@ -23,6 +23,7 @@ import Klar.Button as Button
 import Klar.CommandPalette as CommandPalette
 import Klar.Icon as Icon
 import Klar.Layout as Layout
+import Klar.LeaveGuard as LeaveGuard exposing (Answer(..), Change(..))
 import Klar.Locale as Locale
 import Klar.Overlay exposing (Overlay)
 import Klar.Remote as Remote exposing (Remote)
@@ -56,13 +57,13 @@ type alias Model =
     , shortcut : Shortcut.State
     , palette : CommandPalette.State
     , paletteHits : Remote SearchResult
+    , guard : LeaveGuard.Guard () Route
     }
 
 
 type Msg
     = ShellMsg AppShell.Msg
     | LinkClicked Browser.UrlRequest
-    | UrlChanged Url
     | GotSession (Result Failure Me)
     | SignInMsg Page.SignIn.Msg
     | SignOut
@@ -75,6 +76,7 @@ type Msg
     | RetryHits
     | GoTo Route
     | DismissNotice
+    | GuardMsg LeaveGuard.Msg
 
 
 port savePreferences : String -> Cmd msg
@@ -88,7 +90,7 @@ main =
         , view = view
         , subscriptions = \model -> Shortcut.subscription ShortcutMsg shortcuts model.shortcut
         , onUrlRequest = LinkClicked
-        , onUrlChange = UrlChanged
+        , onUrlChange = AppShell.onUrlChange ShellMsg
         }
 
 
@@ -138,6 +140,7 @@ init flags url key =
       , shortcut = Shortcut.init
       , palette = CommandPalette.init "palette"
       , paletteHits = Remote.NotAsked
+      , guard = LeaveGuard.initAt "leave-guard" key Route.parse url
       }
     , Cmd.batch [ Api.get (Settings.locale settings) "/api/me" Session.meDecoder GotSession, Cmd.map SignInMsg signInCmd ]
     )
@@ -183,7 +186,7 @@ enter route model =
             ( { base | page = Pages.empty }, Cmd.none )
 
         Just ctx ->
-            Pages.init ctx route model.query |> Tuple.mapBoth (\page -> { base | page = page }) (Cmd.map PageMsg)
+            Pages.init ctx route model.query model.page |> Tuple.mapBoth (\page -> { base | page = page }) (Cmd.map PageMsg)
 
 
 endSession : Bool -> ( Model, Cmd Msg ) -> ( Model, Cmd Msg )
@@ -213,29 +216,50 @@ update msg model =
 
                 Just url ->
                     let
+                        ( guard, guardCmd, change ) =
+                            LeaveGuard.onUrlChange Route.parse url model.guard
+
                         ( next, load ) =
-                            enter (Route.parse url) { model | shell = shell, query = Route.queryOf url }
+                            case change of
+                                Unchanged ->
+                                    ( { model | shell = shell, guard = guard }, Cmd.none )
+
+                                _ ->
+                                    if Route.parse url == model.route && Route.queryOf url == model.query then
+                                        ( { model | shell = shell, guard = guard }, Cmd.none )
+
+                                    else
+                                        enter (Route.parse url) { model | shell = shell, guard = guard, query = Route.queryOf url }
                     in
-                    ( next, Cmd.batch [ Cmd.map ShellMsg cmd, load ] )
+                    ( next, Cmd.batch [ Cmd.map ShellMsg cmd, Cmd.map GuardMsg guardCmd, load ] )
 
         LinkClicked request ->
             case request of
-                Browser.Internal _ ->
-                    AppShell.follow request model.shell |> Tuple.mapBoth (\shell -> { model | shell = shell }) (Cmd.map ShellMsg)
+                Browser.Internal url ->
+                    case LeaveGuard.request (Route.parse url) model.guard of
+                        Proceed _ ->
+                            AppShell.follow request model.shell |> Tuple.mapBoth (\shell -> { model | shell = shell }) (Cmd.map ShellMsg)
+
+                        Hold guard cmd ->
+                            ( { model | guard = guard }, Cmd.map GuardMsg cmd )
 
                 Browser.External href ->
                     ( model, Nav.load href )
 
-        UrlChanged url ->
+        GuardMsg inner ->
             let
-                route =
-                    Route.parse url
+                ( guard, cmd, decision ) =
+                    LeaveGuard.update inner model.guard
             in
-            if route == model.route && Route.queryOf url == model.query then
-                ( model, Cmd.none )
+            case decision of
+                Just answer ->
+                    -- "Leave": the draft is given up with the page.
+                    ( { model | guard = guard, page = Pages.empty }
+                    , Cmd.batch [ Cmd.map GuardMsg cmd, LeaveGuard.follow Route.href answer guard ]
+                    )
 
-            else
-                enter route { model | query = Route.queryOf url }
+                Nothing ->
+                    ( { model | guard = guard }, Cmd.map GuardMsg cmd )
 
         GotSession (Ok me) ->
             let
@@ -273,7 +297,7 @@ update msg model =
                         ( page, cmd, outs ) =
                             Pages.update ctx inner model.page
                     in
-                    runOuts outs ( { model | page = page }, Cmd.map PageMsg cmd )
+                    runOuts outs ( { model | page = page, guard = LeaveGuard.setDirty () (Pages.isDirty page) model.guard }, Cmd.map PageMsg cmd )
 
                 Nothing ->
                     ( model, Cmd.none )
@@ -469,6 +493,7 @@ shellView model me =
         , AppShell.shortcuts (Shortcut.listen ShortcutMsg shortcuts model.shortcut)
         , AppShell.overlays (overlays model me)
         , AppShell.contentMaxWidth 1500
+        , AppShell.pageKey (Pages.key model.route)
         , AppShell.actions
             [ Button.view [ Button.ghost, Button.small, Button.id "open-palette", Button.settings model.settings, Button.icon Icon.search, Button.onClick OpenPalette ]
                 (Locale.pick lang { nb = "Søk (Ctrl K)", en = "Search (Ctrl K)" })
@@ -507,7 +532,8 @@ overlays model me =
             context model |> Maybe.map (\ctx -> List.map (Klar.Overlay.map PageMsg) (Pages.overlays ctx model.page)) |> Maybe.withDefault []
     in
     pageOverlays
-        ++ [ Palette.view
+        ++ [ LeaveGuard.view GuardMsg [ LeaveGuard.settings model.settings ] model.guard
+           , Palette.view
                 { settings = model.settings
                 , permissions = me.permissions
                 , hits = model.paletteHits
