@@ -2,7 +2,7 @@ module Klar.ConflictResolver exposing
     ( view
     , Field, field
     , State, init, Msg, update, resolved, reset
-    , Attribute, onApply, saving, onRetry, settings
+    , Attribute, onApply, saving, onRetry, showUnchangedFields, settings
     )
 
 {-| A three-way field merge that makes concurrent edits explicit and requires
@@ -41,6 +41,38 @@ is resolved. The application saves the result with its server revision token;
 the component performs no writes. A failed save belongs beside this component
 as an `Alert` or a form error. Unique field ids are required.
 
+Only the fields that differ are shown: a field whose base, yours and theirs are
+all equal is left out of the view. Hidden fields are not counted among the fields
+shown; the status says how many were left out, and says when no field differs.
+Hidden fields still belong to the merge: `resolved` and `onApply` return every
+field in input order, the unchanged ones with their common value. Hidden fields
+hold no controls. A field that becomes unchanged on a refresh leaves the view; the
+root (the `init` id) is the focus target to return to. `showUnchangedFields` lists
+every field.
+
+
+## Repeating rows
+
+A `Field` is one exact text value; the resolver does not merge lists of rows
+(contacts, order lines, addresses). It never matches, reorders or merges rows
+itself. Two sound ways to resolve them with this API:
+
+  - **The group as one field.** Give the rows one field whose value is a stable,
+    canonical summary (the same rows give the same text, for example one line per
+    row in a fixed order). On apply, compare the resolved summary with each side's
+    summary and take that side's rows (yours: the draft's rows, theirs: the latest
+    rows); never parse the summary.
+    Use this when rows have no stable ids or their order matters.
+  - **One field per row**, when rows have stable ids: an id such as
+    `"contact-" ++ rowId`, the row's summary as the value and `Nothing` where the
+    row does not exist in that version. When one side adds or removes a row, the
+    addition or the removal is kept automatically; only rows both sides changed
+    need a choice. The
+    application rebuilds the list from the resolved values in its own order.
+
+Anything finer (field-level merges inside a row, reordering) is resolved in the
+application before the remaining fields reach the resolver.
+
 @docs view
 
 
@@ -56,7 +88,7 @@ as an `Alert` or a form error. Unique field ids are required.
 
 # Attributes
 
-@docs Attribute, onApply, saving, onRetry, settings
+@docs Attribute, onApply, saving, onRetry, showUnchangedFields, settings
 
 -}
 
@@ -157,6 +189,11 @@ automatic versions =
         Nothing
 
 
+unchanged : Versions -> Bool
+unchanged versions =
+    versions.base == versions.yours && versions.yours == versions.theirs
+
+
 decision : String -> Versions -> State -> Maybe Side
 decision key versions (State state) =
     Dict.get key state.decisions
@@ -224,7 +261,7 @@ type Attribute id msg
 
 
 type alias Config id msg =
-    { onApply : Maybe (List ( id, Maybe String ) -> msg), saving : Bool, onRetry : Maybe msg, locale : Locale, settings : Settings }
+    { onApply : Maybe (List ( id, Maybe String ) -> msg), saving : Bool, onRetry : Maybe msg, showUnchangedFields : Bool, locale : Locale, settings : Settings }
 
 
 {-| Adds an apply button. Receives the complete resolved field list only after
@@ -250,6 +287,15 @@ onRetry msg =
     Attribute (\c -> { c | onRetry = Just msg })
 
 
+{-| Lists every field, also those equal in all three versions. By default only the
+fields that differ are shown; unchanged fields are merged with their common value
+either way.
+-}
+showUnchangedFields : Attribute id msg
+showUnchangedFields =
+    Attribute (\c -> { c | showUnchangedFields = True })
+
+
 {-| The language of the built-in text (`Settings.withLocale`; English without it) and the
 formatting of retained-data timestamps. Defaults to `Settings.default`.
 -}
@@ -258,7 +304,8 @@ settings value_ =
     Attribute (\c -> { c | settings = value_, locale = Settings.locale value_ })
 
 
-{-| The three versions and per-field choices. Radio groups are named by the
+{-| The three versions and per-field choices, for the fields that differ (all
+fields with `showUnchangedFields`). Radio groups are named by the
 resolver id and field id; two resolvers on a page must have distinct `init` ids.
 The root is a stable focus target for retry handlers.
 -}
@@ -270,7 +317,7 @@ view toMsg attributes data state =
 
         c =
             List.foldl (\(Attribute change) acc -> change acc)
-                { onApply = Nothing, saving = False, onRetry = Nothing, locale = Locale.default, settings = Settings.default }
+                { onApply = Nothing, saving = False, onRetry = Nothing, showUnchangedFields = False, locale = Locale.default, settings = Settings.default }
                 attributes
 
         pick en nb =
@@ -318,6 +365,16 @@ view toMsg attributes data state =
                                 Nothing
                         )
                         fields
+
+                shown =
+                    if c.showUnchangedFields then
+                        fields
+
+                    else
+                        List.filter (\(Field _ _ versions) -> not (unchanged versions)) fields
+
+                hidden =
+                    List.length fields - List.length shown
 
                 safe =
                     not (Remote.isRefreshing data.fields) && not (Remote.isStale data.fields)
@@ -380,7 +437,28 @@ view toMsg attributes data state =
             in
             Html.div []
                 [ Html.div [ Internal.cls [ "klar-workbench__bar" ] ]
-                    [ Html.span [ Attr.attribute "role" "status" ] [ Html.text (Format.int c.locale remaining ++ pick " unresolved of " " uløste av " ++ Format.int c.locale (List.length fields)) ]
+                    [ Html.span [ Attr.attribute "role" "status" ]
+                        [ Html.text
+                            (if List.isEmpty shown then
+                                pick "No differences: every field is the same in all three versions." "Ingen forskjeller: alle feltene er like i alle tre versjonene."
+
+                             else
+                                Format.int c.locale remaining
+                                    ++ " "
+                                    ++ Format.plural c.locale remaining { one = pick "unresolved of" "uløst av", other = pick "unresolved of" "uløste av" }
+                                    ++ " "
+                                    ++ Format.int c.locale (List.length shown)
+                                    ++ (if hidden > 0 then
+                                            ", "
+                                                ++ Format.int c.locale hidden
+                                                ++ " "
+                                                ++ Format.plural c.locale hidden { one = pick "unchanged field hidden" "uendret felt skjult", other = pick "unchanged fields hidden" "uendrede felt skjult" }
+
+                                        else
+                                            ""
+                                       )
+                            )
+                        ]
                     , if List.isEmpty conflicts then
                         Html.text ""
 
@@ -390,7 +468,12 @@ view toMsg attributes data state =
                             , Button.view [ Button.small, Button.disabled c.saving, Button.onClick (toMsg (ChooseAll conflicts Theirs)) ] (pick "Use all theirs" "Bruk alle deres")
                             ]
                     ]
-                , Keyed.node "div" [ Internal.cls [ "klar-conflict-resolver__fields" ] ] (List.map row fields)
+                , if List.isEmpty shown then
+                    -- "No differences" is said by the status above.
+                    Html.text ""
+
+                  else
+                    Keyed.node "div" [ Internal.cls [ "klar-conflict-resolver__fields" ] ] (List.map row shown)
                 , case c.onApply of
                     Just apply ->
                         Html.div [ Internal.cls [ "klar-workbench__bar" ] ]

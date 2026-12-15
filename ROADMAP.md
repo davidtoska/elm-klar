@@ -53,6 +53,22 @@ roadmap item is not a confirmed test.
 - Review README, AI.md, public contracts and the first-release changelog.
 - Publish only at the owner's request, following [AGENTS.md](AGENTS.md#releasing).
 
+
+## On demand (not in 1.0.0)
+
+Cut from the first release after the survey of what the ten applications asked for.
+Each is additive or an application-side concern, so none blocks 1.0.0. Start one when
+a real application needs it.
+
+| Item | Workaround today |
+| --- | --- |
+| `Form` kinds for `Tree`, `DataGrid` and `PermissionMatrix` | Render the component beside the form and hand its problems to `Form.outside`; the application keeps the component's state and checks it before submit |
+| `TimeGrid` uneven slots (breaks, such as a lunch gap) and more than 10 resources | Use `workingHours` and `resourceWorkingHours` to shade unavailable time, and `slotMinutes` for one even step; page the resources into groups of up to 10 |
+| `ConflictResolver` typed values (fields carry their own type, not text) | Convert to and from text at the application boundary when building each `field`; `showUnchangedFields` controls whether unchanged fields are listed |
+| `Workflow` drawn from a per-node server status | Map the server status into a `WorkflowRun` snapshot in the application, or list the statuses in a `Table` next to the diagram |
+| A named-shares control (n shares that add up to 100) | Build it from `NumberInput` rows and check the sum in the application before submit |
+| `Tree.prepare` (prepare a big tree once) | Keep the number of open rows in the low thousands with `Tree.virtual`; for very large trees filter on the server and show the result |
+
 ## On demand
 
 Start these when a real application needs them. Each is a scope decision, not a
@@ -76,7 +92,8 @@ its design is in [website/GRID.md](website/GRID.md). Formulas and merged cells s
 its scope until a real application needs them. `Klar.TimeGrid` is described in
 [website/TIMEGRID.md](website/TIMEGRID.md). Also built since the first draft of this
 list: `Klar.Menubar`, menu submenus and checkable items, hoverable and Escape-dismissable
-tooltips, `Klar.PinInput`, `Klar.Indicator`, `Klar.ShowMore` and `Klar.PermissionMatrix`.
+tooltips, `Klar.PinInput`, `Klar.Indicator`, `Klar.ShowMore`, `Klar.PermissionMatrix`, the Form kinds
+autocomplete, tree select, transfer and recurrence, and DataGrid pinned and computed columns.
 
 Rich-text editing, maps, embedded PDF viewers, signature pads and image cropping
 remain outside the library's current scope. Application integrations may supply
