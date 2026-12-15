@@ -352,10 +352,10 @@ statusName locale status =
             say "Avlyst" "Cancelled" locale
 
 
-machine : Locale -> Section -> Machine.Machine String
+machine : Locale -> Section -> Machine.Machine String String
 machine locale s =
     { states = List.map (\st -> { id = st, label = statusName locale st, terminal = st == "closed" || st == "cancelled" }) [ "planned", "open", "closed", "cancelled" ]
-    , transitions = List.map (\( from, to, event ) -> { from = from, to = to, event = event }) (statusEvents locale)
+    , transitions = List.map (\( from, to, event ) -> { from = from, to = to, event = event, label = event }) (statusEvents locale)
     , current = s.status
     }
 

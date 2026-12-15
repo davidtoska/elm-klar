@@ -17,7 +17,7 @@ view ctx current =
             { id = id, label = Copy.status ctx.locale id, terminal = terminal }
 
         move from to =
-            { from = from, to = to, event = Copy.status ctx.locale to }
+            { from = from, to = to, event = to, label = Copy.status ctx.locale to }
     in
     Machine.view [ Machine.settings ctx.settings, Machine.id "order-states" ]
         { states =

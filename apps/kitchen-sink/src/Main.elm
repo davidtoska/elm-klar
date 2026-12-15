@@ -320,7 +320,7 @@ type alias Model =
     , workflow : Workflow.Definition Choice
     , selectedNode : Maybe Choice
     , run : Maybe (Engine.Run Choice)
-    , machine : StateMachine.Machine Choice
+    , machine : StateMachine.Machine Choice String
     }
 
 
@@ -2622,9 +2622,9 @@ initialWorkflow =
     { title = "Dispatch process", ownerRole = "operator", nodes = [ Workflow.node (Choice "input") Workflow.input "Receive order", Workflow.node (Choice "check") Workflow.human "Check dispatch", Workflow.node (Choice "output") Workflow.output "Order dispatched" ], edges = [ Workflow.edge (Choice "input") (Choice "check") "Continue", Workflow.edge (Choice "check") (Choice "output") "Continue" ] }
 
 
-initialMachine : StateMachine.Machine Choice
+initialMachine : StateMachine.Machine Choice String
 initialMachine =
-    { current = Choice "draft", states = [ { id = Choice "draft", label = "Draft", terminal = False }, { id = Choice "ready", label = "Ready", terminal = False }, { id = Choice "done", label = "Done", terminal = True } ], transitions = [ { from = Choice "draft", to = Choice "ready", event = "Prepare" }, { from = Choice "ready", to = Choice "done", event = "Dispatch" } ] }
+    { current = Choice "draft", states = [ { id = Choice "draft", label = "Draft", terminal = False }, { id = Choice "ready", label = "Ready", terminal = False }, { id = Choice "done", label = "Done", terminal = True } ], transitions = [ { from = Choice "draft", to = Choice "ready", event = "Prepare", label = "Prepare" }, { from = Choice "ready", to = Choice "done", event = "Dispatch", label = "Dispatch" } ] }
 
 
 stockRows : List { sku : String, item : String, count : Maybe Float }

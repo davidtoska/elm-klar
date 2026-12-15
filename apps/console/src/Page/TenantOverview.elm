@@ -24,6 +24,7 @@ import Klar.ConfirmDialog as ConfirmDialog
 import Klar.DescriptionList as DescriptionList
 import Klar.Layout as Layout
 import Klar.Link as Link
+import Klar.Locale exposing (Locale)
 import Klar.Menu as Menu
 import Klar.Overlay exposing (Overlay)
 import Klar.Remote as Remote exposing (Remote)
@@ -262,8 +263,15 @@ closeDialog model =
     ( { model | dialog = dialog, event = Nothing, reason = "" }, Cmd.map DialogMsg cmd, [] )
 
 
-lifecycleOf : (String -> String) -> String -> Machine.Machine String
-lifecycleOf name current =
+lifecycleOf : Locale -> String -> Machine.Machine String String
+lifecycleOf locale current =
+    let
+        name =
+            Copy.statusName locale
+
+        move from to event =
+            { from = from, to = to, event = event, label = Texts.actionName locale event }
+    in
     { states =
         [ { id = "trial", label = name "trial", terminal = False }
         , { id = "active", label = name "active", terminal = False }
@@ -272,13 +280,13 @@ lifecycleOf name current =
         , { id = "pendingDeletion", label = name "pendingDeletion", terminal = True }
         ]
     , transitions =
-        [ { from = "trial", to = "active", event = "activate" }
-        , { from = "trial", to = "suspended", event = "suspend" }
-        , { from = "active", to = "suspended", event = "suspend" }
-        , { from = "suspended", to = "active", event = "reactivate" }
-        , { from = "active", to = "cancelled", event = "cancel" }
-        , { from = "cancelled", to = "active", event = "restore" }
-        , { from = "cancelled", to = "pendingDeletion", event = "delete" }
+        [ move "trial" "active" "activate"
+        , move "trial" "suspended" "suspend"
+        , move "active" "suspended" "suspend"
+        , move "suspended" "active" "reactivate"
+        , move "active" "cancelled" "cancel"
+        , move "cancelled" "active" "restore"
+        , move "cancelled" "pendingDeletion" "delete"
         ]
     , current = current
     }
@@ -358,7 +366,7 @@ body context model tenant =
             if context.user.kind == "staff" then
                 [ Card.view [ Card.title (Texts.lifecycle locale) ]
                     [ Layout.stack [ Layout.gap 3 ]
-                        (Machine.view [ Machine.settings context.settings, Machine.id "tenant-lifecycle" ] (lifecycleOf (Copy.statusName locale) tenant.status)
+                        (Machine.view [ Machine.settings context.settings, Machine.id "tenant-lifecycle" ] (lifecycleOf locale tenant.status)
                             :: [ Layout.row [ Layout.gap 2 ] (actionsView context model tenant) ]
                         )
                     ]
