@@ -103,8 +103,10 @@ after now, so the client needs no time zone database) and `teams` (every team wi
 |---|---|
 | 1 Sign in `/sign-in` (demo users) | built (S4) |
 | 3 Services `/services` (ServerList, filter bar, `rule=` in the address, CSV link) | built (S4) |
-| 4 Service `/services/:key` (facts, tabs Dependencies, Deploys, History; the Overview tab comes with S8) | partial: no Overview tab until S8 |
-| 30 Frame: settings, not found, no access (S4); `/` goes to `/services` until S8 builds the overview; `/search`, `/simulator`, print | partial: settings, not found, no access built |
+| 4 Service `/services/:key` (facts, tabs Overview with four signal charts under the range bar, Dependencies, Deploys, History) | built (S8, 15 Dec): range, compare and refresh in the address (`range=7d&compare=week&refresh=10s`), pause button; latency chart is a combo with deploys as bars on the second axis |
+| 2 Overview `/` (four tiles each on its own request, health matrix worst first, request and error lines, recent deploys) | partial (S8): custom range and click-to-narrow, the incident list, on-call list and "For you" row come later |
+| 30 Simulator `/simulator` (clock state, four scenarios on a service, active faults with End, the chain deploy to page, advance one minute on a frozen clock) | built (S8); the rule, incident and page steps stay without a time until S11-S17 |
+| 30 Frame: settings, not found, no access (S4); sign-in lands on `/services`; `/search`, print | partial: settings, not found, no access built |
 | 5 Service form `/services/new`, `/services/:key/edit` (Form + Spec, server field problems, version and ConflictResolver on 409, Edit by permission and team) | built (S5, 15 Dec): LeaveGuard; depends-on is a `MultiSelect` with `serverSearch` over `GET /api/services?q=`; field labels in both languages; C5c, C9, C10 and C14 pass over the routes of S4 and S5 |
 | `/audit`, `/admin/users` | planned: the address names its permission (No access) |
 | All other screens of plan section 4 | planned (S5 onwards) |

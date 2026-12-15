@@ -14,6 +14,7 @@ module Api exposing
     , moment
     , send
     , sessionDecoder
+    , settle
     , toProblem
     , toSubmission
     )
@@ -214,6 +215,23 @@ failureDecoder status =
 endsSession : Failure -> Bool
 endsSession failure =
     failure.status == 401 && failure.code /= "badCredentials"
+
+
+{-| An answer into a `Remote` that keeps its old data while refreshing. A 401 is not an answer to show:
+the second value says the session ended.
+-}
+settle : Remote.Remote a -> Result Failure a -> ( Remote.Remote a, Bool )
+settle remote result =
+    case result of
+        Ok value ->
+            ( Remote.settle remote (Ok value), False )
+
+        Err failure ->
+            if endsSession failure then
+                ( remote, True )
+
+            else
+                ( Remote.settle remote (Err (toProblem failure)), False )
 
 
 toProblem : Failure -> Remote.Problem
