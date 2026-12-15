@@ -300,6 +300,9 @@ helpers over `Select.Attribute String msg`.
 a field `Spec.label (\locale -> Locale.pick locale { en = "Name", nb = "Navn" })`, which
 `Form.bind` resolves with the locale it is given. It keeps the type of the spec, so it can
 sit anywhere in the pipeline (`Spec.text "Name" |> Spec.label ... |> Spec.required`).
+This is the one way to set a label: the control functions (`Form.textInput` and the others)
+show the label of the declaration, and a label attribute such as `TextInput.label` passed
+to them is ignored.
 
 **Fields that depend on others.** `Spec.shownWhen` keeps a field out of the form
 (not drawn, no problems, its empty value in the values and in the conditions of
@@ -1247,6 +1250,12 @@ bind =
 error and messages are set by the form and win over the application's
 attributes; the others (a placeholder, `TextInput.url`, a suffix) are the
 application's.
+
+`TextInput.label` therefore does nothing here: the label shown is always the one the
+field was declared with. To translate it, give the
+declaration `Spec.label (\locale -> Locale.pick locale { en = "Name (English)", nb = "Navn (engelsk)" })`
+(see "Labels in each language" in the module doc).
+
 -}
 textInput : View msg -> Field String -> List (TextInput.Attribute msg) -> Html msg
 textInput =

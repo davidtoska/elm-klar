@@ -651,7 +651,12 @@ viewTab toMsg config id allTabs activeIndex ( index, Tab data ) =
         [ Internal.viewMaybe Icon.view data.icon
         , Html.span [ Internal.cls [ "klar-tabs__label" ] ] [ Html.text data.label ]
         , Internal.viewMaybe
-            (\n -> Html.span [ Internal.cls [ "klar-tabs__count", "klar-tabular" ] ] [ Html.text (Format.int config.locale n) ])
+            (\n ->
+                Html.span []
+                    [ Html.span [ Internal.cls [ "klar-sr-only" ] ] [ Html.text ", " ]
+                    , Html.span [ Internal.cls [ "klar-tabs__count", "klar-tabular" ] ] [ Html.text (Format.int config.locale n) ]
+                    ]
+            )
             data.count
         , Internal.viewMaybe (\html -> Html.span [ Internal.cls [ "klar-tabs__badge" ] ] [ html ]) data.badge
 
