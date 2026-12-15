@@ -76,6 +76,9 @@ use this type, and so does `Klar.Format` when it writes dates.
 A server timestamp (when an order was placed, an entry in an audit log) is a
 moment, not a date: read it with `posixFromIso` into a `Time.Posix`, and write
 one back with `posixToIso`. Show it with `Klar.Format` in the zone of the user.
+`posixFromIso` reads every RFC 3339 timestamp a server sends (Go's
+`time.RFC3339` and `time.RFC3339Nano` among them), so an application needs no
+timestamp parser of its own.
 
 @docs posixFromIso, posixToIso
 
@@ -663,34 +666,53 @@ toPosix zone date =
         |> Time.millisToPosix
 
 
-{-| Reads an ISO 8601 timestamp with its offset from UTC, the text servers and
-APIs send for a moment, into a `Time.Posix`:
+{-| Reads an RFC 3339 timestamp (the ISO 8601 profile with an offset from UTC
+that servers and APIs send for a moment) into a `Time.Posix`:
 
-  - `YYYY-MM-DD`, then `T` (or a lower-case `t` or a space, as backends often
-    send, the same as `DateTimePicker.fromIso`), then `HH:MM`, then optionally
-    `:SS`, and after the seconds optionally `.` and one or more digits of a
-    fraction of a second;
+  - `YYYY-MM-DD`, then `T` (or a lower-case `t` or a space, as RFC 3339 allows
+    and backends often send, the same as `DateTimePicker.fromIso`), then
+    `HH:MM`, then optionally `:SS`, and after the seconds optionally `.` and
+    one or more digits of a fraction of a second (Go's `RFC3339Nano` writes 1
+    to 9 and drops trailing zeros);
   - then `Z` (or `z`) for UTC, or an offset `+HH:MM`, `-HH:MM`, `+HH` or `-HH`
-    from `-12:00` to `+14:00`.
+    from `-12:00` to `+14:00`. `-00:00` reads as UTC.
 
-The date follows `fromIso` (only days that exist), the hours go from 00 to 23
-and the minutes and seconds from 00 to 59, and the moment itself must fall in
-the years 1 to 9999 in UTC, the moments `posixToIso` writes. Digits of the
+The date follows `fromIso` (only days that exist: `2024-02-29` is read,
+`2026-02-29` and `2026-02-30` are `Nothing`), the hours go from 00 to 23 and
+the minutes and seconds from 00 to 59, and the moment itself must fall in the
+years 1 to 9999 in UTC, the moments `posixToIso` writes. Digits of the
 fraction after the third are dropped (the moment is cut to the millisecond,
-never rounded up). Surrounding spaces are ignored. Everything else is
-`Nothing`: a time without an offset (a local time is not a moment), `24:00`, a
-leap second `:60`, a comma before the fraction (`14:05:00,5Z`), an offset
-without its colon (`+0200`), and an offset outside the range.
+never rounded up: `.999999999` is 999 milliseconds). Surrounding spaces are
+ignored.
 
-This reads the timestamps of JavaScript (`toISOString`), Go (`RFC3339Nano`),
-Java (`Instant`), .NET (`"o"`), Python (`isoformat` and `str` of an aware
-`datetime`) and PostgreSQL (`2026-10-20 14:05:00.123456+02`).
+Everything else is `Nothing`, on purpose:
+
+  - a time without an offset (`2026-10-20T14:05:00`): a local time is not a
+    moment, and guessing the zone would put it hours off without a sign;
+  - `24:00`, and the leap second `:60` that RFC 3339 allows (`Time.Posix` has
+    no leap seconds, and no common server writes one);
+  - an offset beyond `-12:00` to `+14:00` (RFC 3339 allows up to `±23:59`, but
+    no zone in use has one), and an offset without its colon (`+0200`);
+  - a comma before the fraction (`14:05:00,5Z`), a fraction after the minutes,
+    a date alone (read it with `fromIso`), and any other character.
+
+It reads more than RFC 3339 in two places, for PostgreSQL and ISO 8601: the
+seconds may be left out (`14:05Z`) and the offset may be hours alone (`+02`).
+So it reads the timestamps of JavaScript (`toISOString`), Go (`time.RFC3339`,
+`time.RFC3339Nano`), Java (`Instant`), .NET (`"o"`), Python (`isoformat` and
+`str` of an aware `datetime`) and PostgreSQL (`2026-10-20 14:05:00.123456+02`).
 
     Date.posixFromIso "2026-10-20T14:05:00Z" -- Just (Time.millisToPosix 1792505100000)
 
     Date.posixFromIso "2026-10-20T16:05:00.250+02:00" -- Just (Time.millisToPosix 1792505100250)
 
+    Date.posixFromIso "2026-10-20T09:05:00.250123456-05:00" -- Just (Time.millisToPosix 1792505100250)
+
+    Date.posixFromIso "2026-10-20 14:05:00z" -- Just (Time.millisToPosix 1792505100000)
+
     Date.posixFromIso "2026-10-20T14:05:00" -- Nothing, no offset
+
+    Date.posixFromIso "2026-02-29T14:05:00Z" -- Nothing, not a day of 2026
 
 A JSON field with a timestamp:
 
@@ -855,8 +877,10 @@ isoClock clock =
             Nothing
 
 
-{-| Writes a moment as an ISO 8601 timestamp in UTC, always to the millisecond:
-`YYYY-MM-DDTHH:MM:SS.sssZ`, the same text as `toISOString` in JavaScript.
+{-| Writes a moment as an RFC 3339 timestamp in UTC, always to the millisecond:
+`YYYY-MM-DDTHH:MM:SS.sssZ`, the same text as `toISOString` in JavaScript, with
+an upper-case `T` and `Z` and always three digits of fraction. Go reads it with
+`time.Parse(time.RFC3339, s)` (which takes a fraction although it writes none).
 `posixFromIso` reads it back to the same moment. The fixed width means that
 timestamps of the years 1 to 9999 sort as text in the order of time.
 
