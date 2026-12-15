@@ -741,6 +741,11 @@ twice. Positions ("Contact 2") are only for the words and for problems from the
 server. This keeps the state of a select or tag field with its row, makes a
 removed row's problems go with it, and lets an application keep a handle.
 
+**A select that searches the server in a row** (`Select.serverSearch`) has its
+own search text in every row, but its options are what the view is given: keep
+them per row by `Form.domId` of the row's field, or one row's hits show in
+every row (see `Form.query`).
+
 -}
 rows : { label : String, item : String } -> Form.Form () rowFields rowValues -> Spec (Form.Rows rowFields) (List rowValues)
 rows =
@@ -840,6 +845,16 @@ rules =
 and keeps a number outside them as typed (it shows the problem, it does not move
 the number). The message writes the numbers as the locale does ("Må være mellom
 0,5 og 1,5").
+
+`range` takes both limits. For a limit on one side only, write it with `rule`
+(not `range 0 (1 / 0)`, which would print an infinite limit in the message):
+
+    Spec.number "Discount"
+        |> Spec.rule (Maybe.map (\n -> n >= 0) >> Maybe.withDefault True)
+            (\lang -> Locale.pick lang { nb = "Kan ikke være negativ", en = "Cannot be negative" })
+
+After `required` the rule sees a plain `Float`: `Spec.required |> Spec.rule (\n -> n >= 0) ...`.
+
 -}
 range : Float -> Float -> Spec (Maybe Float) o -> Spec (Maybe Float) o
 range =

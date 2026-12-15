@@ -435,6 +435,9 @@ import Klar.Remote as Remote exposing (Remote(..))
 import Klar.Rule as Rule exposing (Rule)
 import Klar.RuleBuilder.Support as Support
 import Klar.SavedViews as SavedViews exposing (SavedView)
+import Klar.ServerList.Address exposing (..)
+import Klar.ServerList.Helpers exposing (..)
+import Klar.ServerList.Types exposing (..)
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Table as Table
 import Klar.Table.Blocks as Blocks
@@ -443,7 +446,6 @@ import Klar.Table.Scrolling as Scrolling
 import Process
 import Task
 import Time
-import Url
 
 
 
@@ -456,144 +458,6 @@ id (see `Table.rowId`) and of a row. Make it with `init`.
 -}
 type State id row
     = State (Inner id row)
-
-
-type alias Inner id row =
-    { id : String
-    , table : Table.State id
-    , filterBar : FilterBar.State
-    , views : SavedViews.State
-    , rows : Remote (List row)
-
-    -- `Nothing` until the server said the total, or a short page or block showed
-    -- where the rows end; never a made-up count
-    , total : Maybe Int
-
-    -- the query (with no page) and rule that `total` was learned for: a full page
-    -- of the same query that ends at or before it keeps it (see `pageAnswered`)
-    , totalOf : Maybe TotalKey
-
-    -- the application's own filters (`setParams`): only names of `paramNames`, no empty
-    -- value, sorted and without repeats, so two lists that say the same compare equal
-    , params : List ( String, String )
-
-    -- the parameter names the page declared (`setParamNames`); every other is not the list's
-    , paramNames : List String
-    , ticket : Int
-    , viewsArrived : Bool
-    , pending : Pending
-    , fresh : Bool
-
-    -- what the last step of `fromQueryString` asked for, while no other step has asked
-    -- since: the same address again (the application wrote it after that step) asks for
-    -- nothing, also before the first answer (see `whileWaitingAt`)
-    , addressAsked : Maybe Asked
-
-    -- A list that scrolls (`initScrolling`) keeps its rows in `scroll`, the table's
-    -- blocks. There `ticket` is the highest block ticket made for an older query (the
-    -- blocks' tickets keep counting across a reset, so an answer with a higher ticket
-    -- is for the query on the screen) and `issued` the highest made so far; `rows` is
-    -- the latest answer for the query on the screen, which gives the filter bar its state.
-    , scroll : Maybe (Table.Blocks row)
-    , issued : Int
-
-    -- Rows added at the top on the server and not shown yet (`rowsAdded`). Both kinds of
-    -- list skip them in their requests (the server's offset is the page's or block's
-    -- plus `added`, kept in the ticket), so the rows the user reads and pages or scrolls
-    -- to next stay the same. An answer to a request that skipped another number is
-    -- asked again.
-    , added : Int
-
-    -- what the live region says: the rows that wait, as of the last announcement
-    -- (0: nothing). Set by `Announce`, at most once per `announceDelay`.
-    , said : Int
-
-    -- an `Announce` timer is on its way: arrivals until then are said together
-    , announcing : Bool
-
-    -- counts `rowsAdded`: a `CheckedTop` of an older arrival is dropped
-    , arrivals : Int
-
-    -- rows came at the top while the rows at the top were being asked (or the first
-    -- answer was on its way): ask once more when that answer is taken, instead of once
-    -- per arrival, whose answers a fast tail would make stale before they land
-    , topAgain : Bool
-
-    -- the server's sums of all the matching rows (`setTotals`), kept until new ones come
-    , totals : Dict String String
-    }
-
-
-{-| What a request asks the server, without the rows wanted (the rule is compared
-without its node ids, in `addressAlreadyAsked`).
--}
-type alias Asked =
-    { query : Table.Query
-    , rule : Rule
-    , params : List ( String, String )
-    }
-
-
-askedOf : Inner id row -> Asked
-askedOf inner =
-    { query = Table.query inner.table, rule = FilterBar.rule inner.filterBar, params = inner.params }
-
-
-{-| Whether the list still shows what the last step of `fromQueryString` asked for.
--}
-addressAlreadyAsked : Inner id row -> Bool
-addressAlreadyAsked inner =
-    case inner.addressAsked of
-        Just asked ->
-            let
-                now =
-                    askedOf inner
-            in
-            (asked.query == now.query)
-                && sameRule asked.rule now.rule
-                && (asked.params == now.params)
-
-        Nothing ->
-            False
-
-
-{-| Two rules that filter the same way as an address says them: without node ids, and
-every empty rule as one (`toQueryString` writes none of them).
--}
-sameRule : Rule -> Rule -> Bool
-sameRule a b =
-    (Rule.isEmpty a && Rule.isEmpty b) || Support.same a b
-
-
-{-| The rows in a block of a list that scrolls.
--}
-blockSize : Int
-blockSize =
-    100
-
-
-{-| A view that was named (by `applyView` or an address) before the views came: when
-they come it goes ahead of the default view. `Apply` loads the view's rule and query;
-`Mark` only makes it active, because the address gave the filters (`Mark Nothing`: the
-address said what the list shows, so the default view is not applied either).
--}
-type Pending
-    = NoPending
-    | Apply String
-    | Mark (Maybe String)
-
-
-pendingName : Pending -> Maybe String
-pendingName pending =
-    case pending of
-        NoPending ->
-            Nothing
-
-        Apply name ->
-            Just name
-
-        Mark name ->
-            name
 
 
 {-| The messages of the three parts and of the answer. Wrap it in a constructor of your
@@ -983,10 +847,6 @@ counted request answer =
                 { known = Just (request.offset + count), atLeast = request.offset + count }
 
 
-type alias TotalKey =
-    { query : Table.Query, rule : Rule, params : List ( String, String ) }
-
-
 {-| What a learned end belongs to: the query of the request without its page and
 page size (the end is a count of rows, the same at any page size), the rule and the
 application's parameters.
@@ -1207,16 +1067,6 @@ got request result =
     Answered request result
 
 
-hasData : Remote a -> Bool
-hasData remote =
-    case Remote.toMaybe remote of
-        Just _ ->
-            True
-
-        Nothing ->
-            False
-
-
 {-| Nothing to ask, nothing to store.
 -}
 idle : Inner id row -> Step id row
@@ -1423,57 +1273,6 @@ rememberAddress step =
         { step | state = mapInner (\inner -> { inner | addressAsked = Just (askedOf inner) }) step.state }
 
 
-{-| The user applied a view (or "Reset", or a link named one): its rule goes into the
-filter bar, and the query and the layout it holds into the table. A view without a
-query, and "Reset" to no view, take away the search and the column filters; the sort
-and the page size stay. A view without a layout leaves the columns as they are.
--}
-loadActiveView : Inner id row -> Inner id row
-loadActiveView inner =
-    let
-        active =
-            SavedViews.active inner.views
-
-        newRule =
-            active |> Maybe.map .rule |> Maybe.withDefault Rule.emptyGroup
-    in
-    { inner
-        | filterBar = FilterBar.setRule newRule inner.filterBar
-        , table =
-            (case active |> Maybe.andThen .query of
-                Just q ->
-                    Table.setQuery q inner.table
-
-                Nothing ->
-                    Table.clearFilters inner.table
-            )
-                |> (case active |> Maybe.andThen .layout of
-                        Just layout ->
-                            Table.setLayout layout
-
-                        Nothing ->
-                            identity
-                   )
-    }
-
-
-{-| Whether the user has filtered or paged the list yet: a default view that arrives
-later must not replace what they did. The sort and the page size do not count: the
-application may set them from a stored setting before the views come.
--}
-untouched : Inner id row -> Bool
-untouched inner =
-    let
-        q =
-            Table.query inner.table
-    in
-    Rule.isEmpty (FilterBar.rule inner.filterBar)
-        && (q.search == "")
-        && List.isEmpty q.filters
-        && (q.page == 1)
-        && (SavedViews.active inner.views == Nothing)
-
-
 
 -- OTHER CHANGES
 
@@ -1639,37 +1438,6 @@ params (State inner) =
     inner.params
 
 
-{-| The parameters a list writes into the address itself.
--}
-reservedParams : List String
-reservedParams =
-    [ "view", "search", "sort", "rule", "filters", "page", "size" ]
-
-
-{-| The pairs of `given` with a declared name and a value, sorted, each once.
--}
-ownParams : List String -> List ( String, String ) -> List ( String, String )
-ownParams names given =
-    given
-        |> List.filter (\( name, value ) -> value /= "" && List.member name names)
-        |> List.sort
-        |> dropRepeats
-
-
-dropRepeats : List a -> List a
-dropRepeats items =
-    case items of
-        first :: ((second :: _) as rest) ->
-            if first == second then
-                dropRepeats rest
-
-            else
-                first :: dropRepeats rest
-
-        _ ->
-            items
-
-
 {-| Tells the list that `count` rows were added at the top on the server (a live tail).
 
 **The contract:** `count` is the number of new rows that match the list's current
@@ -1759,14 +1527,6 @@ rowsAdded count (State before) =
 
                 else
                     { state = State waiting, cmd = announce, requests = [], save = Nothing }
-
-
-{-| How long the live region waits before it says how many rows wait, so a fast tail
-is announced every few seconds, not on every arrival.
--}
-announceDelay : Float
-announceDelay =
-    3000
 
 
 {-| Rows came at the top while the user is there: ask for the rows on the screen again
@@ -2082,6 +1842,23 @@ or search is safe in a link.
 
     ServerList.toQueryString model.orders -- "view=Open&search=fjord&page=3&size=25&status=open"
 
+The names, in the order they are written (a part that is empty or the default is left out,
+except `size`, which is always there):
+
+  - `view`: the name of the active saved view.
+  - `search`: the search text.
+  - `sort`: column ids joined by `,`, each with a leading `-` when descending.
+  - `rule`: the filter bar's rule as JSON (`Rule.encode`).
+  - `filters`: the column filters as a JSON list (the `filters` field of `Table.encodeQuery`).
+  - `page`: the page number, only when it is not 1.
+  - `size`: the page size.
+  - then the page's own parameters (`setParamNames`, `setParams`), sorted by name.
+
+These are the names of the address only. The request to your server is a separate
+thing: send `request.query` (`Table.encodeQuery`) and `request.params` in whatever shape
+your endpoint takes. Read an address back with `fromQueryString`, never by parsing these
+names yourself.
+
 -}
 toQueryString : State id row -> String
 toQueryString (State inner) =
@@ -2288,99 +2065,6 @@ fromAddress text before =
                         (loadActiveView { base | views = SavedViews.setActive Nothing base.views, pending = NoPending })
                         Cmd.none
                     )
-
-
-{-| The largest page size an address can ask for; a larger one counts as missing.
--}
-maxPageSize : Int
-maxPageSize =
-    500
-
-
-sortText : ( Table.ColumnId, Table.Direction ) -> String
-sortText ( column, direction ) =
-    let
-        name =
-            Internal.percentEncode (Table.columnName column)
-
-        -- a name that starts with "-" must not read as descending
-        safe =
-            if String.startsWith "-" name then
-                "%2D" ++ String.dropLeft 1 name
-
-            else
-                name
-    in
-    case direction of
-        Table.Descending ->
-            "-" ++ safe
-
-        Table.Ascending ->
-            safe
-
-
-parseSort : String -> List ( Table.ColumnId, Table.Direction )
-parseSort value =
-    String.split "," value
-        |> List.filterMap
-            (\part ->
-                if String.startsWith "-" part then
-                    decode (String.dropLeft 1 part) |> Maybe.map (\name -> ( Table.columnId name, Table.Descending ))
-
-                else
-                    decode part |> Maybe.map (\name -> ( Table.columnId name, Table.Ascending ))
-            )
-        |> List.filter (\( column, _ ) -> Table.columnName column /= "")
-
-
-filtersText : Table.Query -> String
-filtersText q =
-    Table.encodeQuery q
-        |> Decode.decodeValue (Decode.field "filters" Decode.value)
-        |> Result.map (Encode.encode 0)
-        |> Result.withDefault "[]"
-
-
-parseFilters : String -> List ( Table.ColumnId, Table.Filter )
-parseFilters value =
-    case Decode.decodeString (Decode.list Decode.value) value of
-        Ok filters ->
-            Encode.object [ ( "filters", Encode.list identity filters ) ]
-                |> Decode.decodeValue Table.queryDecoder
-                |> Result.map .filters
-                |> Result.withDefault []
-
-        Err _ ->
-            []
-
-
-parseParams : String -> List ( String, String )
-parseParams text =
-    (if String.startsWith "?" text then
-        String.dropLeft 1 text
-
-     else
-        text
-    )
-        |> String.split "&"
-        |> List.filterMap
-            (\pair ->
-                case String.indexes "=" pair of
-                    at :: _ ->
-                        Just ( String.left at pair, String.dropLeft (at + 1) pair )
-
-                    [] ->
-                        if String.isEmpty pair then
-                            Nothing
-
-                        else
-                            Just ( pair, "" )
-            )
-
-
-decode : String -> Maybe String
-decode value =
-    Url.percentDecode (String.replace "+" " " value)
 
 
 

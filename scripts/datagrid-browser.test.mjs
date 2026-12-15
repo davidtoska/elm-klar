@@ -11,6 +11,12 @@
 // The journal: its pinned first column stays in view while the grid scrolls sideways
 // (moving in it keeps the scroll, a focused pinned cell is on top), and a serverChoice
 // code committed with a fast Enter settles when the pretend server answers.
+// The totals grid (virtual, SKU pinned, a footer of totals): the footer stays at the bottom
+// of the box with no row drawn over it, the arrows, Mod+End, Home and End go into and along it
+// and ArrowUp back, a footer cell holds no Tab stop; the pinned cells (header, body, footer)
+// stay at the start while it scrolls sideways, and under 480px they scroll with the rest.
+// A serverChoice cell opened with Enter, searched ("Searching…", "No matches", the answer in
+// its datalist) and picked with the keyboard.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -626,6 +632,203 @@ test('the data grid in a real browser', { timeout: 240000 }, async t => {
     assert.equal(settled.changed, true, JSON.stringify(settled));
     assert.match(settled.text, /1920/, JSON.stringify(settled));
     assert.doesNotMatch(await b.evaluate(status('journal-grid')), /Choose one/, 'no problem in the status line');
+  });
+
+  // The totals grid: virtual, SKU pinned, a footer of totals (Avg price, Sum stock).
+  const totals = `document.getElementById('totals-grid-grid')`;
+  const foot = column => `document.getElementById('totals-grid_-_foot_-_${column}')`;
+  async function openTotals(width = 560) {
+    await open(b, base);
+    await b.wait('!!document.querySelector("#totals-grid [role=gridcell]") && !!document.querySelector("#totals-grid .klar-data-grid__row--foot")', 'the totals grid');
+    await b.evaluate(`document.getElementById('totals-grid').scrollIntoView({ block: 'center' })`);
+    // narrow enough to scroll sideways; 560px keeps the pin (under 480px nothing is pinned)
+    await b.evaluate(`document.getElementById('totals-grid').style.width = '${width}px'`);
+    await frames(b);
+  }
+  const rect = expression => b.evaluate(`(() => { const r = (${expression}).getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; })()`);
+  // the box the rows show in: the grid less its scroll bars
+  const inside = () => b.evaluate(`(() => { const g = ${totals}; const r = g.getBoundingClientRect();
+    return { left: r.left + g.clientLeft, top: r.top + g.clientTop, right: r.left + g.clientLeft + g.clientWidth, bottom: r.top + g.clientTop + g.clientHeight }; })()`);
+
+  await t.test('t: a virtual grid with totals: the footer stays at the bottom, the arrows go into it and back', async () => {
+    await openTotals();
+    assert.equal(await b.evaluate(`${totals}.getAttribute('aria-rowcount')`), '2002', 'the header, 2000 rows and the footer');
+    assert.equal(await b.evaluate(`document.querySelector('#totals-grid .klar-data-grid__row--foot').getAttribute('aria-rowindex')`), '2002');
+    assert.match(await b.evaluate(`${foot('stock')}.textContent`), /^Sum\s+\S/, 'the stock total says what it is');
+    assert.match(await b.evaluate(`${foot('price')}.textContent`), /^Avg\s+\S/, 'the price total says what it is');
+    // the footer is at the bottom of the box at the top of the list and in its middle
+    for (const top of [0, 30000]) {
+      await b.evaluate(`${totals}.scrollTop = ${top}`);
+      await frames(b);
+      const view = await inside();
+      const f = await rect(foot('stock'));
+      assert.ok(Math.abs(f.bottom - view.bottom) <= 2, `the footer is at the bottom of the box (scrollTop ${top}): ${JSON.stringify({ f, view })}`);
+      const over = await b.evaluate(`(() => { const r = ${foot('stock')}.getBoundingClientRect(); const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!e && ${foot('stock')}.contains(e); })()`);
+      assert.equal(over, true, `no row is drawn over the footer (scrollTop ${top})`);
+    }
+    await b.evaluate(`${totals}.scrollTop = 0`);
+    await frames(b);
+
+    // ArrowDown down the page: the focused cell is never under the footer
+    await focusCell(b, 'totals-grid', 1, 2);
+    for (let i = 0; i < 14; i++) {
+      await press(b, 'ArrowDown');
+      const c = await rect(`document.activeElement.closest('[role=gridcell]')`);
+      const f = await rect(foot('name'));
+      assert.ok(c.bottom <= f.top + 1, `row ${i + 3} is above the footer: ${JSON.stringify({ c, f })}`);
+    }
+    assert.deepEqual([(await focused(b)).row, (await focused(b)).column], ['16', '2']);
+
+    // Mod+End goes to the footer; along it with the arrows, Home and End; no edit there
+    await press(b, 'End', ctrl);
+    await b.wait(`document.activeElement.closest('[role=row]')?.getAttribute('aria-rowindex') === '2002'`, 'the focus in the footer');
+    let now = await focused(b);
+    assert.equal(now.role, 'gridcell', JSON.stringify(now));
+    assert.equal(now.id, 'totals-grid_-_foot_-_note', `Mod+End: the last footer cell: ${JSON.stringify(now)}`);
+    await press(b, 'Home');
+    assert.equal((await focused(b)).id, 'totals-grid_-_foot_-_sku', 'Home: the first footer cell');
+    await press(b, 'ArrowRight');
+    await press(b, 'ArrowRight');
+    await press(b, 'ArrowRight');
+    assert.equal((await focused(b)).id, 'totals-grid_-_foot_-_stock', 'ArrowRight along the footer');
+    await press(b, 'ArrowLeft');
+    assert.equal((await focused(b)).id, 'totals-grid_-_foot_-_price', 'ArrowLeft along the footer');
+    const stock = await b.evaluate(`${foot('stock')}.textContent`);
+    await press(b, 'Enter');
+    assert.notEqual(await b.evaluate('document.activeElement.tagName'), 'INPUT', 'Enter edits nothing in the footer');
+    assert.equal((await focused(b)).id, 'totals-grid_-_foot_-_price');
+    const footCell = await rect(foot('price'));
+    const view = await inside();
+    assert.ok(footCell.bottom <= view.bottom + 2 && footCell.top >= view.top, `the focused footer cell is in the box: ${JSON.stringify({ footCell, view })}`);
+
+    // ArrowUp goes back to the last row, which is drawn and above the footer
+    await press(b, 'ArrowUp');
+    await b.wait(`document.activeElement.closest('[role=row]')?.getAttribute('aria-rowindex') === '2001'`, 'the focus on the last row');
+    now = await focused(b);
+    assert.deepEqual([now.tag, now.column], ['TEXTAREA', '3'], `ArrowUp: the last row, same column: ${JSON.stringify(now)}`);
+    const last = await rect(`document.activeElement.closest('[role=gridcell]')`);
+    const f = await rect(foot('price'));
+    assert.ok(last.bottom <= f.top + 1 && last.top >= view.top - 1, `the last row shows above the footer: ${JSON.stringify({ last, f, view })}`);
+    // and ArrowDown from the last row reaches the footer again
+    await press(b, 'ArrowDown');
+    assert.equal((await focused(b)).id, 'totals-grid_-_foot_-_price', 'ArrowDown from the last row: the footer');
+
+    // a footer cell holds no Tab stop: Tab leaves the grid, which keeps one Tab stop
+    await press(b, 'Tab');
+    assert.equal(await b.evaluate(`!!document.activeElement.closest('#totals-grid-grid')`), false, 'Tab from the footer leaves the grid');
+    assert.equal(await b.evaluate(`document.querySelectorAll('#totals-grid-grid [tabindex="0"]').length`), 1, 'one Tab stop');
+    assert.equal(await b.evaluate(`document.querySelectorAll('#totals-grid .klar-data-grid__row--foot [tabindex="0"]').length`), 0, 'not in the footer');
+    assert.equal(await b.evaluate(`${foot('stock')}.textContent`), stock, 'the totals did not change');
+  });
+
+  await t.test('u: the pinned column of the virtual grid with totals stays at the start, with its header and footer cells', async () => {
+    await openTotals();
+    assert.ok(await b.evaluate(`${totals}.scrollWidth - ${totals}.clientWidth > 100`), 'the grid scrolls sideways');
+    await b.evaluate(`${totals}.scrollTop = 30000`);
+    await b.evaluate(`${totals}.scrollLeft = ${totals}.scrollWidth`);
+    await frames(b);
+    assert.ok(await b.evaluate(`${totals}.scrollLeft`) > 100, 'scrolled to the right');
+    const view = await inside();
+    const pinnedBody = await b.evaluate(`(() => {
+      const rows = [...document.querySelectorAll('#totals-grid .klar-data-grid__body [role=row]')];
+      const box = ${totals}.getBoundingClientRect();
+      const shown = rows.map(r => r.querySelector('[aria-colindex="1"]')).filter(c => { const r = c.getBoundingClientRect(); return r.bottom > box.top + 40 && r.top < box.bottom - 50; });
+      return shown.map(c => c.getBoundingClientRect().left);
+    })()`);
+    assert.ok(pinnedBody.length > 3, 'pinned body cells are in view');
+    for (const left of pinnedBody) assert.ok(Math.abs(left - view.left) <= 2, `a pinned body cell stays at the start: ${JSON.stringify({ pinnedBody, view })}`);
+    const head = await rect(`document.querySelector('#totals-grid [role=columnheader][aria-colindex="1"]')`);
+    assert.ok(Math.abs(head.left - view.left) <= 2, `the pinned header stays at the start: ${JSON.stringify(head)}`);
+    const pinFoot = await rect(foot('sku'));
+    assert.ok(Math.abs(pinFoot.left - view.left) <= 2, `the pinned footer cell stays at the start: ${JSON.stringify(pinFoot)}`);
+    assert.ok(Math.abs(pinFoot.bottom - view.bottom) <= 2, `and at the bottom: ${JSON.stringify({ pinFoot, view })}`);
+    // the pinned footer cell is drawn over the pinned body cells scrolled under it
+    const top = await b.evaluate(`(() => { const r = ${foot('sku')}.getBoundingClientRect(); const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!e && ${foot('sku')}.contains(e); })()`);
+    assert.equal(top, true, 'the pinned footer cell is on top');
+
+    // a move to a scrolled column from the pin scrolls it clear of the pin
+    const row = await b.evaluate(`(() => { const box = ${totals}.getBoundingClientRect(); return [...document.querySelectorAll('#totals-grid .klar-data-grid__body [role=row]')].find(r => r.getBoundingClientRect().top > box.top + 80).getAttribute('aria-rowindex'); })()`);
+    await focusCell(b, 'totals-grid', Number(row) - 1, 1);
+    await press(b, 'End');
+    await press(b, 'Home');
+    assert.equal((await focused(b)).column, '1');
+    await press(b, 'ArrowRight');
+    const pin = await rect(`document.activeElement.closest('[role=row]').querySelector('[aria-colindex="1"]')`);
+    const product = await rect(`document.activeElement.closest('[role=gridcell]')`);
+    assert.equal((await focused(b)).column, '2');
+    assert.ok(product.left >= pin.right - 1, `Product is beside the pin, not under it: ${JSON.stringify({ pin, product })}`);
+  });
+
+  await t.test('v: in a grid under 480px wide the pinned column scrolls with the rest', async () => {
+    await openTotals(400);
+    assert.ok(await b.evaluate(`${totals}.scrollWidth - ${totals}.clientWidth > 100`), 'the grid scrolls sideways');
+    await focusCell(b, 'totals-grid', 3, 4);
+    await b.evaluate(`${totals}.scrollLeft = ${totals}.scrollWidth`);
+    await frames(b);
+    const view = await inside();
+    const pin = await rect(cell('totals-grid', 3, 1));
+    const pinFoot = await rect(foot('sku'));
+    assert.ok(pin.right <= view.left + 1, `the pinned cell scrolled out at the start: ${JSON.stringify({ pin, view })}`);
+    assert.ok(pinFoot.right <= view.left + 1, `so did its footer cell: ${JSON.stringify(pinFoot)}`);
+    assert.equal(await b.evaluate(`getComputedStyle(${cell('totals-grid', 3, 1)}).position`), 'relative', 'not sticky');
+    // Home goes to SKU and brings it back into view, whole
+    await press(b, 'Home');
+    assert.equal((await focused(b)).column, '1');
+    const back = await rect(cell('totals-grid', 3, 1));
+    assert.ok(back.left >= view.left - 1 && back.right <= view.right + 1, `SKU is in view again: ${JSON.stringify({ back, view })}`);
+    // End: the last column is in view, nothing pinned covers the start of the box
+    await press(b, 'End');
+    const end = await rect(cell('totals-grid', 3, 6));
+    assert.ok(end.left >= view.left - 1 && end.right <= view.right + 1, `the last column is in view: ${JSON.stringify({ end, view })}`);
+    const atStart = await b.evaluate(`(() => { const g = ${totals}.getBoundingClientRect(); const c = ${cell('totals-grid', 3, 6)}.getBoundingClientRect(); const e = document.elementFromPoint(g.left + 20, c.top + c.height / 2); const x = e && e.closest('[role=gridcell]'); return x ? x.getAttribute('aria-colindex') : null; })()`);
+    assert.notEqual(atStart, '1', 'the start of the row is not covered by the pinned cell');
+  });
+
+  await t.test('w: a serverChoice cell opened, searched and picked with the keyboard', async () => {
+    await openJournal();
+    await b.evaluate(`${journal}.scrollLeft = 0`);
+    await focusCell(b, 'journal-grid', 2, 2);
+    const old = await b.evaluate(`${cell('journal-grid', 2, 2)}.textContent.trim()`);
+    await press(b, 'Enter');
+    const box = await b.evaluate(`(() => { const e = document.activeElement; const list = e.getAttribute('list');
+      return { tag: e.tagName, list, datalist: !!list && document.getElementById(list)?.tagName === 'DATALIST' }; })()`);
+    assert.equal(box.tag, 'INPUT', 'Enter opens a text box');
+    assert.equal(box.datalist, true, `the text box suggests from a datalist: ${JSON.stringify(box)}`);
+
+    // a text no account has: "No matches", and Escape puts the account back
+    await typeOver(b, 'zzqx');
+    await b.wait(`/No matches/.test(${status('journal-grid')})`, '"No matches"');
+    await press(b, 'Escape');
+    assert.equal((await focused(b)).tag, 'TEXTAREA', 'Escape ends the edit');
+    assert.equal(await b.evaluate(`${cell('journal-grid', 2, 2)}.textContent.trim()`), old, 'the account is back');
+
+    // search: "Searching…" while the server is asked, then the answer is suggested
+    await press(b, 'Enter');
+    await typeOver(b, 'rent');
+    await b.wait(`/Searching/.test(${status('journal-grid')})`, '"Searching…"');
+    await b.wait(`[...(document.activeElement.list?.options || [])].some(o => o.value === '6300 Rent')`, 'the answer in the suggestions');
+    assert.doesNotMatch(await b.evaluate(status('journal-grid')), /Searching/, 'the status line is done searching');
+    // ArrowDown belongs to the suggestions: the text box stays open
+    await press(b, 'ArrowDown');
+    assert.equal(await b.evaluate('document.activeElement.tagName'), 'INPUT', 'ArrowDown keeps the text box open');
+    // a pick from the suggestions writes its label into the box (headless Chrome draws no
+    // suggestion list, so the label is written as the browser does), and Enter commits it
+    await typeOver(b, '6300 Rent');
+    await press(b, 'Enter');
+    const after = await focused(b);
+    assert.deepEqual([after.tag, after.row, after.column], ['TEXTAREA', '4', '2'], `Enter commits and moves down: ${JSON.stringify(after)}`);
+    const picked = await b.evaluate(`(() => { const c = ${cell('journal-grid', 2, 2)}; return { text: c.textContent.trim(), changed: c.classList.contains('klar-data-grid__cell--changed'), invalid: c.getAttribute('aria-invalid') }; })()`);
+    assert.match(picked.text, /^6300 Rent/, JSON.stringify(picked));
+    assert.equal(picked.changed, true, JSON.stringify(picked));
+    assert.notEqual(picked.invalid, 'true', `the picked account is valid: ${JSON.stringify(picked)}`);
+    assert.doesNotMatch(await b.evaluate(status('journal-grid')), /Choose one|needs attention/, 'no problem in the status line');
+    // a later search in another cell does not change the picked account
+    await press(b, 'Enter');
+    await typeOver(b, '19');
+    await b.wait(`(document.activeElement.list?.options.length || 0) > 1`, 'suggestions for "19"');
+    await press(b, 'Escape');
+    assert.match(await b.evaluate(`${cell('journal-grid', 2, 2)}.textContent.trim()`), /^6300 Rent/, 'the picked account keeps its text');
+    assert.notEqual(await b.evaluate(`${cell('journal-grid', 2, 2)}.getAttribute('aria-invalid')`), 'true', 'and stays valid');
   });
 
   await t.test('g: no console errors', async () => {

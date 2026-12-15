@@ -83,15 +83,15 @@ pageToString page =
             "not-found"
 
 
-pageKeys : Ids Page
-pageKeys =
+pageIds : Ids Page
+pageIds =
     Ids.list pageToString [ Orders, SettingsPage ]
 
 
 navigation : List (SideNav.Entry Page msg)
 navigation =
-    [ SideNav.item pageKeys { key = Orders, label = "Orders", href = "/orders" }
-    , SideNav.item pageKeys { key = SettingsPage, label = "Settings", href = "/settings" }
+    [ SideNav.item pageIds { key = Orders, label = "Orders", href = "/orders" }
+    , SideNav.item pageIds { key = SettingsPage, label = "Settings", href = "/settings" }
     ]
 
 
@@ -310,6 +310,10 @@ view model =
             , AppShell.brand (Text.title "Starter")
             , AppShell.sidebar (AppShell.sideNav ShellMsg [ SideNav.entries navigation ] model.shell)
             , AppShell.pageTitle (pageTitle model.page)
+
+            -- Every page has its own key: a switch replaces the page's elements, so a
+            -- blur on the old page never reaches the new page's update.
+            , AppShell.pageKey (pageToString model.page)
             , AppShell.overlays (overlays model)
             ]
             [ viewPage model ]

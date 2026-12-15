@@ -38,6 +38,35 @@ attributes =
     ]
 
 
+{-| The unit column read-only on p2 only, and a computed column.
+-}
+lockedAttributes : List (Grid.Attribute String Product Grid.Msg)
+lockedAttributes =
+    [ Grid.ariaLabel "Price list"
+    , Grid.rowId Ids.string .sku
+    , Grid.remote (Remote.Loaded products)
+    , Grid.columns
+        [ Grid.text (Grid.columnId "name") { header = "Product", get = .name, set = \v p -> { p | name = v } }
+        , Grid.text (Grid.columnId "unit") { header = "Unit", get = .unit, set = \v p -> { p | unit = v } }
+            |> Grid.readOnlyWhen (\p -> p.sku == "p2")
+        , Grid.computed (Grid.columnId "label") { header = "Label", get = \p -> p.name ++ " / " ++ p.unit }
+        ]
+    ]
+
+
+{-| Focus a cell of `lockedAttributes`, tap it again (with this pointer type) and click.
+-}
+tapTwiceLocked : String -> String -> String -> Result String (Grid.State String)
+tapTwiceLocked pointer row column =
+    let
+        at =
+            on lockedAttributes [ S.id (cell row column) ]
+    in
+    at Event.focus start
+        |> Result.andThen (at (pointerDown { pointer = pointer, shift = False, active = "prices_-_clipboard" }))
+        |> Result.andThen (at Event.click)
+
+
 type alias Step =
     Grid.State String -> Result String (Grid.State String)
 
@@ -412,6 +441,26 @@ suite =
                     focusOn "p2" "sku" start
                         |> Result.andThen (touch True "p2" "sku")
                         |> Result.andThen (click "p2" "sku")
+                        |> Result.map editingOf
+                        |> Expect.equal (Ok Nothing)
+            , test "a second tap with a pen starts editing too" <|
+                \_ ->
+                    tapTwiceLocked "pen" "p1" "name"
+                        |> Result.map editingOf
+                        |> Expect.equal (Ok (Just ( "p1", "name" )))
+            , test "a second tap on a cell of a readOnlyWhen column edits it on a row it does not lock" <|
+                \_ ->
+                    tapTwiceLocked "touch" "p1" "unit"
+                        |> Result.map editingOf
+                        |> Expect.equal (Ok (Just ( "p1", "unit" )))
+            , test "a second tap on a cell readOnlyWhen locks does not edit it" <|
+                \_ ->
+                    tapTwiceLocked "touch" "p2" "unit"
+                        |> Result.map editingOf
+                        |> Expect.equal (Ok Nothing)
+            , test "a second tap on a computed cell does not edit it" <|
+                \_ ->
+                    tapTwiceLocked "touch" "p1" "label"
                         |> Result.map editingOf
                         |> Expect.equal (Ok Nothing)
             ]

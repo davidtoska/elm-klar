@@ -663,6 +663,23 @@ or search is safe in a link.
 
     ServerList.toQueryString model.orders -- "view=Open&search=fjord&page=3&size=25&status=open"
 
+The names, in the order they are written (a part that is empty or the default is left out,
+except `size`, which is always there):
+
+  - `view`: the name of the active saved view.
+  - `search`: the search text.
+  - `sort`: column ids joined by `,`, each with a leading `-` when descending.
+  - `rule`: the filter bar's rule as JSON (`Rule.encode`).
+  - `filters`: the column filters as a JSON list (the `filters` field of `Table.encodeQuery`).
+  - `page`: the page number, only when it is not 1.
+  - `size`: the page size.
+  - then the page's own parameters (`setParamNames`, `setParams`), sorted by name.
+
+These are the names of the address only. The request to your server is a separate
+thing: send `request.query` (`Table.encodeQuery`) and `request.params` in whatever shape
+your endpoint takes. Read an address back with `fromQueryString`, never by parsing these
+names yourself.
+
 ### `fromQueryString`
 
 ```elm

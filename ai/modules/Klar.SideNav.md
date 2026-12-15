@@ -112,17 +112,32 @@ toggles it, and the application can call `expandGroup`, `collapseGroup` and
 from somewhere else (the browser's back button, a link
 in the page), so the current link is never hidden inside a closed group.
 
-`collapsed` shows icons only. The labels stay in the page for screen readers and
-every link has a `title` tooltip. A group then opens as a flyout to the right of
-its icon while it has the mouse or the keyboard focus. With
+`collapsed` shows icons only. The labels stay in the page as the accessible names, and
+every top-level link shows its label as a tooltip on hover and on keyboard focus
+(see [Klar.Tooltip](Klar.Tooltip.md); Escape hides it). A group then opens as a flyout to the right of
+its icon. The mouse shows it while it hovers the group (a preview, which Escape hides
+inside an `AppShell` or an `Overlay.tipArea`). The keyboard opens it the way it opens
+any group, with Enter, Space or Arrow Right, so the button says `aria-expanded="true"`
+whenever the flyout shows for the keyboard; focus on a closed group shows nothing.
+An open flyout shows while focus is in its group, and Escape on the button or in the
+flyout closes it and puts focus back on the button. When focus leaves the group and
+its flyout goes away, the group closes too, so `aria-expanded` never says "true" over a
+hidden flyout. With
 [Klar.AppShell](Klar.AppShell.md)'s state the shell keeps this flag itself (its toggle flips it);
-on narrow screens the sidebar is a drawer and always shows labels.
+on narrow screens the sidebar is a drawer and always shows labels. There the groups
+open in place as in the full menu: Escape is left to the drawer (it closes it) and a
+group stays open when focus leaves it. SideNav tells the two apart by the layout
+(a flyout is out of the flow of the page), not by the flag.
 
 Touch and pen: a device without hover has no mouse to open the flyout, so a
 tap on the icon of a group opens it and it stays open until the group is tapped
 again (the same open state as the arrow keys use).
 
-Keyboard: Tab moves between links as usual. Arrow Up and Down also move to the
+Keyboard: this is a list of links with disclosure groups (the WAI-ARIA disclosure
+navigation pattern), not a menu or a tree, so every link and every group is a tab stop
+of its own and Tab moves between them as usual. A group is a button with
+`aria-expanded` (and `aria-controls` while its entries are in the page): Enter or Space
+opens and closes it. Arrow Up and Down also move to the
 previous and next visible entry, Home and End to the first and last. Arrow Right opens
 a closed group and then moves to its first entry; Arrow Left closes an open group, and
 on an entry inside a group moves to the group. Disabled links are skipped. The menu is a `nav` landmark, named by `ariaLabel`
@@ -291,8 +306,9 @@ is marked too. By default no entry is current.
 collapsed : Bool -> Attribute key msg
 ```
 
-Shows icons only: the labels stay in the page for screen readers, counts
-become small dots, badges are hidden and a group opens as a flyout. Default
+Shows icons only: the labels stay in the page for screen readers and are the
+tooltips of the links, counts become small dots, badges are hidden and a group
+opens as a flyout. Default
 `False`. With [Klar.AppShell](Klar.AppShell.md)'s state the shell sets it; a hand-wired
 shell passes the same flag to `AppShell.sidebarCollapsed`.
 
@@ -346,7 +362,7 @@ your model, and give it to `view`.
 type Msg  -- opaque: no constructors are exposed
 ```
 
-The messages of a menu: a group was clicked, an arrow key was pressed. Wrap it
+The messages of a menu: a group was clicked, an arrow key or Escape was pressed. Wrap it
 in a constructor of your own message type, pass that constructor to `view`, and
 hand the messages you get back to `update`.
 

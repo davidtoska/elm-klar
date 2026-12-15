@@ -83,6 +83,9 @@ type alias Model =
     , lazyIssue : Maybe Kanban.Problem
     , loads : Int
     , refuse : Bool
+
+    -- the person is a lead: a move into a full stage is allowed (allowOverLimit)
+    , lead : Bool
     , before : List (Kanban.Column Stage Order)
     , pending : Maybe (Kanban.Move OrderId Stage)
     , moveSave : Remote ()
@@ -113,6 +116,7 @@ type Msg
     | LoadColumn Stage
     | ColumnArrived Int
     | Refuse Bool
+    | Lead Bool
     | SaveAnswered Int
     | RetryMove OrderId
     | NoOp
@@ -216,6 +220,7 @@ init =
       , lazyIssue = Nothing
       , loads = 0
       , refuse = False
+      , lead = False
       , before = initialColumns
       , pending = Nothing
       , moveSave = Remote.NotAsked
@@ -355,6 +360,9 @@ update msg model =
         Refuse value ->
             ( { model | refuse = value }, Cmd.none )
 
+        Lead value ->
+            ( { model | lead = value }, Cmd.none )
+
         SaveAnswered round ->
             if round /= model.saveRound then
                 ( model, Cmd.none )
@@ -478,17 +486,18 @@ remote model =
 view : Config.Config -> Settings -> Locale -> Model -> Html Msg
 view playground settings locale model =
     Layout.stack (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 3) ]))
-        [ Text.paragraph "Move orders between stages without dragging. Picking is deliberately full; arrow navigation skips that stage, while the empty Dispatched stage is available. A move stays a proposal until you confirm it. Many orders loads 210 orders: Waiting shows 50 at a time, and Dispatched starts collapsed, yet stays a destination for moves. Each move is saved on a \"server\": the card moves at once and shows saving (dashed, aria-busy) until the answer, then saved. With Server refuses moves on, the card goes back to its stage marked not saved, with the server's message and Try again (saves, onRetrySave). A rule refuses some moves before they are sent (validateMove): a picked order does not go back to Waiting, and Waiting keeps its arrival order, so moving ORD-1042 down says why and Move here stays disabled."
+        [ Text.paragraph "Move orders between stages without dragging. Picking is deliberately full; arrow navigation skips that stage, while the empty Dispatched stage is available. A move stays a proposal until you confirm it. Many orders loads 210 orders: Waiting shows 50 at a time, and Dispatched starts collapsed, yet stays a destination for moves. Each move is saved on a \"server\": the card moves at once and shows saving (dashed, aria-busy) until the answer, then saved. With Server refuses moves on, the card goes back to its stage marked not saved, with the server's message and Try again (saves, onRetrySave). A rule refuses some moves before they are sent (validateMove): a picked order does not go back to Waiting, and Waiting keeps its arrival order, so moving ORD-1042 down says why and Move here stays disabled. With Lead on (allowOverLimit), a move into the full Picking stage is allowed, and the stage shows it is over its limit."
         , Layout.row (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "wrap" Layout.wrap, Config.keep playground "Layout" "gap" (Layout.gap 2) ]))
             (List.map (\( title, mode ) -> Options.buttonView playground (Options.klarButton playground (List.concat [ Config.keep playground "Button" "small" Button.small, Config.keep playground "Button" "pressed" (Button.pressed (model.mode == mode)), Config.keep playground "Button" "onClick" (Button.onClick (Mode mode)) ])) title)
                 [ ( "Data", Data ), ( "Loading", Loading ), ( "Failure", Failure ), ( "Refreshing", Refreshing ), ( "Old data", Stale ), ( "No stages", Empty ) ]
                 ++ [ Options.buttonView playground (Options.klarButton playground (List.concat [ Config.keep playground "Button" "small" Button.small, Config.keep playground "Button" "pressed" (Button.pressed model.refuse), Config.keep playground "Button" "onClick" (Button.onClick (Refuse (not model.refuse))) ])) "Server refuses moves"
+                   , Options.buttonView playground (Options.klarButton playground (List.concat [ Config.keep playground "Button" "small" Button.small, Config.keep playground "Button" "pressed" (Button.pressed model.lead), Config.keep playground "Button" "onClick" (Button.onClick (Lead (not model.lead))) ])) "Lead"
                    , Options.buttonView playground (Options.klarButton playground (List.concat [ Config.keep playground "Button" "small" Button.small, Config.keep playground "Button" "onClick" (Button.onClick ManyOrders) ])) "Many orders"
                    , Options.buttonView playground (Options.klarButton playground (List.concat [ Config.keep playground "Button" "small" Button.small, Config.keep playground "Button" "onClick" (Button.onClick Reset) ])) "Reset board"
                    ]
             )
         , Kanban.view BoardMsg
-            (Options.klarKanban playground (List.concat [ Config.keep playground "Kanban" "settings" (Kanban.settings (Settings.withLocale locale settings)), Config.keep playground "Kanban" "onRetry" (Kanban.onRetry Retry), Config.keep playground "Kanban" "onOpen" (Kanban.onOpen Open), Config.keep playground "Kanban" "saves" (Kanban.saves (saveOf model)), Config.keep playground "Kanban" "onRetrySave" (Kanban.onRetrySave RetryMove), Config.keep playground "Kanban" "validateMove" (Kanban.validateMove stageIds (dispatchRule locale)) ]))
+            (Options.klarKanban playground (List.concat [ Config.keep playground "Kanban" "settings" (Kanban.settings (Settings.withLocale locale settings)), Config.keep playground "Kanban" "onRetry" (Kanban.onRetry Retry), Config.keep playground "Kanban" "onOpen" (Kanban.onOpen Open), Config.keep playground "Kanban" "saves" (Kanban.saves (saveOf model)), Config.keep playground "Kanban" "onRetrySave" (Kanban.onRetrySave RetryMove), Config.keep playground "Kanban" "validateMove" (Kanban.validateMove stageIds (dispatchRule locale)), Config.keep playground "Kanban" "allowOverLimit" (Kanban.allowOverLimit model.lead) ]))
             { label = "Dispatch stages"
             , columns = remote model
             , columnIds = stageIds

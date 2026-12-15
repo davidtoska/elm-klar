@@ -267,7 +267,7 @@ view : List (Attribute msg) -> List (Html msg) -> Html msg
 
 The `form` element around the sections, the error summary and the button row.
 It has `novalidate`, so the browser shows none of its own validation bubbles.
-Reads `id`, `ariaLabel`, `onSubmit`, `stacked` and `saving`.
+Reads `id`, `ariaLabel`, `onSubmit`, `stacked`, `saving` and `settings`.
 
     FormLayout.view [ FormLayout.id "order-form", FormLayout.onSubmit Submit ]
         [ FormLayout.section "Customer" "Who the invoice is for." [ customerFields ]
@@ -276,7 +276,9 @@ Reads `id`, `ariaLabel`, `onSubmit`, `stacked` and `saving`.
 
 With an `onSubmit`, the form also holds an invisible submit button, so that Enter
 in a field submits it even when the real buttons are outside the form, as in the
-footer of a dialog.
+footer of a dialog. It is out of the tab order and hidden from screen readers,
+and it still has a name ("Submit", in the language of `settings`), so an
+accessibility check that does not skip hidden elements finds no unnamed button.
 
 ### `section`
 
@@ -396,7 +398,7 @@ focusSummary : String -> msg -> Cmd msg
 ```
 
 Moves focus to the error summary of the form with this id (the one given to
-`FormLayout.id`), so that a screen reader reads it. Call it in the update that finds
+`FormLayout.id`; the summary's own DOM id is `<id>--summary`), so that a screen reader reads it. Call it in the update that finds
 problems on a submit, after the problems are in the model. The message is sent
 when it is done.
 
@@ -432,10 +434,10 @@ with the title, detail and code of the problem in `Failed` and, when `onRetry`
 is given and trying again could help, a "Try again" button. Put it in the button
 row (`actions`). Reads `id`, `onRetry`, `onDismiss` and `settings`.
 
-**Focus.** The message sits in a region that can take focus (`tabindex="-1"`,
-with the DOM id `<form id>-status`), and the region is always in the page, in
-every state, also `Idle`: when a save that had the focus on the region ends in
-`Idle`, the focus stays on it and does not fall to the page. "Saving ..." and
+**Focus.** The message sits in a region that can take focus: `tabindex="-1"`
+and the DOM id `<form id>--status`, which no field id can be (see `id`). The
+region is always in the page, in every state, also `Idle`: when a save that had
+the focus on the region ends in `Idle`, the focus stays on it and does not fall to the page. "Saving ..." and
 the text of `Succeeded` are written into a polite live line (`role="status"`)
 that is always there, so a screen reader announces them; the message of `Failed`
 is an alert (`role="alert"`), announced at once. The "Try again" button is replaced by "Saving ..."
@@ -527,11 +529,17 @@ id : String -> Attribute msg
 ```
 
 The DOM id of the form. `view` puts it on the `form` element. The error
-summary and the status line make their own ids from it (`<id>-summary` and
-`<id>-status`), which is how `focusSummary` and `focusStatus` find them, so give
-the same id to all of them. Give every form on a page its own id: without one
-the summary and the status line use `form-summary` and `form-status`, and two
-forms without an id would share those ids.
+summary and the status line make their own ids from it (`<id>--summary` and
+`<id>--status`), which is how `focusSummary` and `focusStatus` find them, so give
+the same id to all of them. For a declared form ([Klar.Form](Klar.Form.md)) the id
+is the name given to `Spec.define`. The `--` keeps these ids apart from the
+fields: every field id is `<id>-` followed by slugs and numbers joined by a
+single `-`, never `--`, so fields named "Summary" or "Status" (`<id>-summary`,
+`<id>-status`) do not meet them. Give every form on a page its own id, and do not
+end one with `-` (a form `a-` with a field "Status" would meet the status line
+of a form `a`): without an id the summary and the status line use
+`form--summary` and `form--status`, and two forms without an id would share
+those ids.
 
 ### `ariaLabel`
 
@@ -575,9 +583,9 @@ settings : Settings.Settings -> Attribute msg
 ```
 
 The settings of the application (`Klar.Settings`): the language of the texts
-that `errorSummary`, `status`, `unsavedChanges` and `unsavedFlag` draw ("The form
-has 2 errors", "Saving ...", "Try again", "Unsaved changes" ...). English by
-default.
+that `view`, `errorSummary`, `status`, `unsavedChanges` and `unsavedFlag` draw
+("Submit", "The form has 2 errors", "Saving ...", "Try again", "Unsaved changes"
+...). English by default.
 
 The error summary (`errorSummary`):
 

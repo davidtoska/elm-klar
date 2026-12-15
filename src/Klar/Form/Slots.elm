@@ -395,14 +395,38 @@ asSelect key slot =
             Maybe.map (\value -> Select.setValue value (Select.init key)) (choiceKey slot)
 
 
-asMulti : String -> Slot -> Maybe (MultiSelect.State String)
-asMulti key slot =
+{-| The label given with `setOption` or `setOptions` for a value of a field.
+-}
+knownLabel : Labels -> String -> String -> Maybe String
+knownLabel labels key value =
+    Dict.get key labels |> Maybe.andThen (Dict.get value)
+
+
+{-| The options of the values whose labels the form knows.
+-}
+knownOptions : Labels -> String -> List String -> List (Select.Option String)
+knownOptions labels key values =
+    List.filterMap (\value -> Maybe.map (Select.option value) (knownLabel labels key value)) values
+
+
+{-| A multi select made from another control keeps the labels the form knows:
+`setValues` keeps the chips `setOptions` named and looks the others up in the
+options.
+-}
+asMulti : Labels -> String -> Slot -> Maybe (MultiSelect.State String)
+asMulti labels key slot =
     case slot of
         SMulti state ->
             Just state
 
         _ ->
-            Maybe.map (\values -> MultiSelect.setValues values (MultiSelect.init key)) (choiceKeys slot)
+            Maybe.map
+                (\values ->
+                    MultiSelect.init key
+                        |> MultiSelect.setOptions (knownOptions labels key values)
+                        |> MultiSelect.setValues values
+                )
+                (choiceKeys slot)
 
 
 asTree : String -> Slot -> Maybe (TreeSelect.State TreeSelect.Single String)
@@ -425,14 +449,31 @@ asTrees key slot =
             Maybe.map (treesFrom key) (choiceKeys slot)
 
 
-asTransfer : String -> Slot -> Maybe (Transfer.State String)
-asTransfer key slot =
+{-| A transfer made from another control names its chosen rows by the labels the
+form knows when it knows them all (`Transfer.setOptions`); otherwise by the
+labels of the items it is drawn with (`Transfer.setValues`), as a transfer
+cannot be given labels for only some of its values.
+-}
+asTransfer : Labels -> String -> Slot -> Maybe (Transfer.State String)
+asTransfer labels key slot =
     case slot of
         STransfer state ->
             Just state
 
         _ ->
-            Maybe.map (transferFrom key) (choiceKeys slot)
+            Maybe.map
+                (\values ->
+                    let
+                        known =
+                            knownOptions labels key values
+                    in
+                    if not (List.isEmpty values) && List.length known == List.length values then
+                        Transfer.setOptions keyIds known (Transfer.init key)
+
+                    else
+                        transferFrom key values
+                )
+                (choiceKeys slot)
 
 
 {-| The label is what the field shows for the value: the option's, or the text

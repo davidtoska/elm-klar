@@ -88,12 +88,14 @@ nothing to do).
 revealColumn : String -> Target -> Task.Task Dom.Error ()
 revealColumn gridId t =
     let
-        -- the width of a pinned first column the cell must stay clear of (`pinned`)
+        -- the width of the pinned columns the cell must stay clear of (`pinned`): from
+        -- the start of the first to the end of the last, which sit side by side
         pinWidth =
             case t.pin of
-                Just column ->
-                    Dom.getElement (cellDomId gridId t.row column)
-                        |> Task.map (\e -> e.element.width)
+                Just pin ->
+                    Task.map2 (\first last -> last.element.x + last.element.width - first.element.x)
+                        (Dom.getElement (cellDomId gridId t.row pin.first))
+                        (Dom.getElement (cellDomId gridId t.row pin.last))
                         |> Task.onError (\_ -> Task.succeed 0)
 
                 Nothing ->

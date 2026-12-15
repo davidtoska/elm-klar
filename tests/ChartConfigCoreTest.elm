@@ -13,7 +13,7 @@ suite =
             \_ ->
                 let
                     config =
-                        Config.configure [ Config.thresholds [ ( 100, Danger ), ( 70, Success ), ( 90, Warning ) ] ]
+                        Config.configure [ Config.thresholds [ { upTo = 100, label = "", tone = Danger }, { upTo = 70, label = "", tone = Success }, { upTo = 90, label = "", tone = Warning } ] ]
                 in
                 Expect.equal [ Just Warning, Just Danger ] (List.map (Config.zoneToneFor config) [ 75, 150 ])
         , test "the new attributes are empty by default" <|

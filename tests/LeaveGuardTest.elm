@@ -254,6 +254,18 @@ answerTests =
 
                     Hold _ _ ->
                         Expect.fail "held after leaving"
+        , test "after Stay, a new request is held again with the same marks" <|
+            \_ ->
+                let
+                    stayed =
+                        Tuple.first (press "stay" held)
+                in
+                case LeaveGuard.request 9 stayed of
+                    Hold again _ ->
+                        Expect.equal [ 1, 2 ] (LeaveGuard.dirtySources again)
+
+                    Proceed _ ->
+                        Expect.fail "a request after Stay went through"
         , test "Stay releases nothing, closes the dialog and keeps the dirty marks" <|
             \_ ->
                 press "stay" held

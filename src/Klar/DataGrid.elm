@@ -131,12 +131,12 @@ as a value, as in [Klar.Table](Klar-Table): the same value names the column in
 @docs Column, ColumnId, columnId, columnName, text, number, money, date, choice, computed, readOnly, readOnlyWhen, required, range, whole
 
 
-## Pinned first column
+## Pinned columns
 
-A grid wider than its box scrolls sideways; `pinned` on the first column keeps it (the
-row's name) in view, with its header and footer cell, as `Klar.Table.pinned` does for a
-table. The focused cell is never hidden under it: the browser scrolls a cell the keys
-move to clear of it.
+A grid wider than its box scrolls sideways; `pinned` on its leading columns keeps them
+(the row's name, its code) in view, with their header and footer cells, by the rule of
+`Klar.Table.pinned`. The focused cell is never hidden under them: the browser scrolls a
+cell the keys move to clear of them.
 
 @docs pinned
 
@@ -445,7 +445,7 @@ import Klar.DataGrid.Layout exposing (bodyLayout, boxPx, chunkRows, first, pageS
 import Klar.DataGrid.Selection exposing (farCorner, selectedRange)
 import Klar.DataGrid.Series as Series
 import Klar.DataGrid.Types exposing (Action(..), ColumnData, Config, Editing, Env, Hop, Kind(..), Known, Outcome(..), RowSave(..), Saying(..), Scope(..), Search, Start(..), StateData, Target, Total(..), Write(..), Writes)
-import Klar.DataGrid.Values exposing (answered, cellEditable, dataRows, draftOf, editedCells, isErr, isSearched, keyed, pinsFirst, rowProblems, seriesOf, setTyped, shownOf, shownSave, typedText, verdict, verdictAt)
+import Klar.DataGrid.Values exposing (answered, cellEditable, dataRows, draftOf, editedCells, isErr, isSearched, keyed, pinCount, rowProblems, seriesOf, setTyped, shownOf, shownSave, typedText, verdict, verdictAt)
 import Klar.DataGrid.ViewStatus exposing (fresh, viewEmpty, viewSaveProblems, viewSaveStatus, viewSkeleton, viewStatus)
 import Klar.DataGrid.ViewTable exposing (hasFooter, viewTable)
 import Klar.Date as Date exposing (Date)
@@ -1083,8 +1083,10 @@ the edit starts, then after a pause of 300 ms in the typing, so **write no debou
 your own**. A cell committed with a text no option of the answer named (Enter pressed
 before the pause, or before the answer came) stays searched: `query` keeps its text
 until the next edit starts, and the cell is read against the answer to it, so it
-settles when the answer comes. `Nothing` otherwise (Escape, and an undo or a paste
-that changes the searched text, end the search too).
+settles when the answer comes. `""` when no cell of the column is searched (Escape,
+and an undo or a paste that changes the searched text, end the search too) and when the
+searched text is empty: either way there is nothing to search for, as with the `query`
+of [Klar.Select](Klar-Select#query) and `Form.query`.
 
 One cell is searched at a time. A text committed before its answer that is left at
 once for the next edit (type a code, press Enter, type in the next row before the
@@ -1101,20 +1103,20 @@ command:
                 Grid.update inner model.grid
         in
         if Grid.query account grid /= Grid.query account model.grid then
-            case Grid.query account grid of
-                Just text ->
-                    ( { model | grid = grid, accounts = Remote.refresh model.accounts, searchedFor = text }
-                    , Cmd.batch [ Cmd.map GridMsg cmd, searchAccounts text ]
-                    )
+            if Grid.query account grid == "" then
+                -- nothing to search for: no suggestions, and a late answer is dropped
+                ( { model | grid = grid, accounts = Remote.NotAsked, searchedFor = "" }, Cmd.map GridMsg cmd )
 
-                Nothing ->
-                    ( { model | grid = grid }, Cmd.map GridMsg cmd )
+            else
+                ( { model | grid = grid, accounts = Remote.refresh model.accounts, searchedFor = Grid.query account grid }
+                , Cmd.batch [ Cmd.map GridMsg cmd, searchAccounts (Grid.query account grid) ]
+                )
 
         else
             ( { model | grid = grid }, Cmd.map GridMsg cmd )
 
 -}
-query : ColumnId -> State id -> Maybe String
+query : ColumnId -> State id -> String
 query (ColumnId column) (State s) =
     case s.searched of
         Just q ->
@@ -1130,13 +1132,13 @@ query (ColumnId column) (State s) =
                             typedText q.row q.column s.typed == Just q.text
             in
             if q.column == column && current then
-                Just q.text
+                q.text
 
             else
-                Nothing
+                ""
 
         Nothing ->
-            Nothing
+            ""
 
 
 {-| Forget what was typed in this row: it shows the application's values again. The
@@ -1793,15 +1795,21 @@ thousands, a customer, a product. It reads and checks a typed text as `choice` d
 whole label, or the start of exactly one: "1920" picks "1920 Operating bank account"),
 but against the server's answer (`options`, the same name as `choice`'s list) instead
 of a fixed list, and it keeps the label with the value, since no list holds every
-option: `get` and `set` carry both. A disabled option is not offered.
+option: `get` and `set` carry a [`Select.Option`](Klar-Select#Option), the shape every
+labelled choice has in Klar; read it with `Select.optionValue` and `Select.optionLabel`.
+A disabled option is not offered.
+
+It is a column of its own rather than `choice` with a `serverSearch` attribute (as
+Select, MultiSelect, Autocomplete and Transfer turn on the same idea), because its spec
+differs: `options` is a `Remote` answer and `get` gives the label as well as the value.
 
 While a cell of the column is edited, its text box suggests the labels of `options`,
 and `query` gives the text to search for (see `query`). Search when it changes and give
 the answer to `options`; drop an answer whose text is no longer the current `query`.
 The grid's status line says "Searching…" while `options` is `Loading` or refreshed, "No
 matches" on `Loaded []`, and on `Failed` (or old data whose refresh failed) "The search
-failed. Press Alt+Down to try again.": Alt+ArrowDown in the text box makes `query` go
-away and come back, so the application asks again.
+failed. Press Alt+Down to try again.": Alt+ArrowDown in the text box makes `query`
+`""` and then its text again, so the application asks again.
 
 A written text keeps its meaning. When an edit is committed, or a text is pasted,
 filled or written with `setCells`, the cell is tied to the option its text named then
@@ -1821,10 +1829,10 @@ the grid knows is "Choose one of the options".
         account
         { header = "Account"
         , options = model.accounts
-        , get = \line -> Maybe.map2 (\no name -> { value = no, label = name }) line.account line.accountName
+        , get = \line -> Maybe.map2 Select.option line.account line.accountName
         , set =
             \picked line ->
-                { line | account = Maybe.map .value picked, accountName = Maybe.map .label picked }
+                { line | account = Maybe.map Select.optionValue picked, accountName = Maybe.map Select.optionLabel picked }
         }
 
     -- update
@@ -1834,14 +1842,14 @@ the grid knows is "Choose one of the options".
                 Grid.update inner model.grid
         in
         if Grid.query account grid /= Grid.query account model.grid then
-            case Grid.query account grid of
-                Just text ->
-                    ( { model | grid = grid, accounts = Remote.refresh model.accounts, searchedFor = text }
-                    , Cmd.batch [ Cmd.map GridMsg cmd, searchAccounts text ]
-                    )
+            if Grid.query account grid == "" then
+                -- nothing to search for: no suggestions, and a late answer is dropped
+                ( { model | grid = grid, accounts = Remote.NotAsked, searchedFor = "" }, Cmd.map GridMsg cmd )
 
-                Nothing ->
-                    ( { model | grid = grid }, Cmd.map GridMsg cmd )
+            else
+                ( { model | grid = grid, accounts = Remote.refresh model.accounts, searchedFor = Grid.query account grid }
+                , Cmd.batch [ Cmd.map GridMsg cmd, searchAccounts (Grid.query account grid) ]
+                )
 
         else
             ( { model | grid = grid }, Cmd.map GridMsg cmd )
@@ -1858,20 +1866,20 @@ the grid knows is "Choose one of the options".
 serverChoice :
     Ids value
     -> ColumnId
-    -> { header : String, options : Remote (List (Select.Option value)), get : row -> Maybe { value : value, label : String }, set : Maybe { value : value, label : String } -> row -> row }
+    -> { header : String, options : Remote (List (Select.Option value)), get : row -> Maybe (Select.Option value), set : Maybe (Select.Option value) -> row -> row }
     -> Column row
 serverChoice ids id spec =
     let
         build options =
             ChoiceKind
                 { labels = List.map .label options
-                , label = \row -> spec.get row |> Maybe.map .label |> Maybe.withDefault ""
+                , label = \row -> spec.get row |> Maybe.map Option.label |> Maybe.withDefault ""
                 , pick =
                     pickFrom
                         (List.map
                             (\option ->
                                 { label = option.label
-                                , write = Maybe.map (\value -> spec.set (Just { value = value, label = option.label })) (Ids.fromKey ids option.key)
+                                , write = Maybe.map (\value -> spec.set (Just (Option.option value option.label))) (Ids.fromKey ids option.key)
                                 }
                             )
                             options
@@ -1899,7 +1907,7 @@ serverChoice ids id spec =
             | search =
                 Just
                     { options = answer
-                    , own = \row -> spec.get row |> Maybe.map (\option -> { key = Ids.toKey ids option.value, label = option.label })
+                    , own = \row -> spec.get row |> Maybe.map (\option -> { key = Ids.toKey ids (Option.value option), label = Option.label option })
                     , build = build
                     , at = \_ -> kind
                     }
@@ -1932,19 +1940,27 @@ computed id spec =
 
 
 {-| Keeps the column in view at the start while the grid scrolls sideways: the name of
-a row (a student, a product, an account) stays beside its cells, as `Klar.Table.pinned`.
-It applies to the first column only (a later column given it scrolls with the rest),
-which keeps its cells, header and footer over the others with a line at its edge; its
-width is fixed (12rem), so name the row briefly. A cell the keys move to is scrolled
-clear of it. In a grid narrower than 480px (a phone, a side panel) it scrolls with the
-rest, or it would cover most of the grid. The grid then measures its own width (a size
+a row (a student, a product, an account) stays beside its cells. The rule is
+`Klar.Table.pinned`'s: the leading columns that are `pinned` stay, side by side in
+their order, and a pinned column after one that scrolls scrolls too. At least one
+column is always left to scroll: if every column is pinned, the last one scrolls. The
+pinned columns keep their cells, headers and footers over the others, with a line at
+the edge of the last. A grid's columns have no width of their own, so each pinned
+column is 12rem wide (they sit exactly side by side): name the row briefly, and pin
+few. A cell the keys move to is scrolled clear of them. In a grid narrower than 480px
+(a phone, a side panel) they scroll with the rest, or they would cover most of the grid. The grid then measures its own width (a size
 container, as `Klar.Table`): give it a width from its parent, not one that shrinks to
 its content (a flex item with no basis, an `auto` grid track), or it collapses.
 
-    -- the order of the column modifiers does not matter
-    Grid.text name { header = "Student", get = .name, set = \v s -> { s | name = v } }
+    -- the order of the column modifiers does not matter; Student and Code stay
+    -- side by side, Minutes scrolls
+    [ Grid.text name { header = "Student", get = .name, set = \v s -> { s | name = v } }
         |> Grid.readOnly
         |> Grid.pinned
+    , Grid.text code { header = "Code", get = .code, set = \v s -> { s | code = v } }
+        |> Grid.pinned
+    , Grid.number minutes { header = "Minutes late", get = .minutes, set = \v s -> { s | minutes = v } }
+    ]
 
 -}
 pinned : Column row -> Column row
@@ -2656,7 +2672,7 @@ view toMsg_ attributes (State s) =
             , state = s
             , keys = keyArray
             , columnIds = Array.fromList columnIds
-            , pinsFirst = pinsFirst config
+            , pins = pinCount config
             , columnsEditable = Array.fromList (List.map .editable config.columns)
             , editable =
                 \r c ->
@@ -2834,7 +2850,7 @@ view toMsg_ attributes (State s) =
     Freshness.region s.id
         [ Internal.cls
             [ "klar-data-grid"
-            , if pinsFirst config then
+            , if pinCount config > 0 then
                 "klar-data-grid--pinned"
 
               else

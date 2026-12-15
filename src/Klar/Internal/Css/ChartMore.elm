@@ -76,7 +76,7 @@ css =
 .klar-chart-h5 { background: color-mix(in srgb, var(--klar-chart-1) 100%, var(--klar-surface)); color: var(--klar-on-primary); }
 .klar-chart-h6 { background: color-mix(in srgb, var(--klar-chart-1) 75%, var(--klar-text)); color: var(--klar-on-primary); }
 
-/* A cell in a named state (Chart.states): the state's tone (--_c from its
+/* A cell in a named zone (Chart.thresholds): the zone's tone (--_c from its
    klar-chart-t-* class) mixed into the surface, so the text color reads on it in
    light and dark mode. The state is also in words in the tooltip and the table. */
 .klar-chart__cell--state {

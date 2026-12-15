@@ -17,7 +17,8 @@ type State  -- opaque: no constructors are exposed
 type Msg  -- opaque: no constructors are exposed
 init : String -> State
 update : Msg -> State -> ( State, Cmd Msg )
-setFind : String -> State -> State
+query : State -> String
+setQuery : String -> State -> State
 
 -- Opening and closing
 isExpanded : String -> State -> Bool
@@ -109,7 +110,7 @@ search has settled, with the place of the match: "2 of 3 matches: customer › n
 The nodes above the current match are drawn open until the user opens or closes
 something (a click, the arrow keys, "Expand all", "Collapse all"); from then on
 `isExpanded` and `expandedIds` say what is drawn. With a new value the box keeps its
-text and its position by number: call `setFind` to start again at the first match.
+text and its position by number: call `setQuery` to start again at the first match.
 While a search is active the matches come from one walk of the value per render (linear in
 the number of nodes); a key press does not start a search until the typing pauses.
 
@@ -181,10 +182,19 @@ Handles opening and closing, the arrow keys, "expand all", "collapse all" and
 "show more". Moving with the keys and "show more" return a command that puts the
 focus on a row, so map the command with `Cmd.map`.
 
-### `setFind`
+### `query`
 
 ```elm
-setFind : String -> State -> State
+query : State -> String
+```
+
+The text in the find box, as the user typed it or `setQuery` put it there (empty
+when there is no search). It is the same as `query` of `Klar.Tree`.
+
+### `setQuery`
+
+```elm
+setQuery : String -> State -> State
 ```
 
 Puts text in the find box and searches for it at once, with the first match
@@ -193,7 +203,7 @@ it to start a search from your code, or to start again at the first match when t
 value changes: with a new value the box keeps its text and its position by number,
 so the current match can be another one.
 
-    JsonViewer.setFind "failed" state
+    JsonViewer.setQuery "failed" state
 
 An empty text clears the search.
 

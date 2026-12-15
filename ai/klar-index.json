@@ -645,7 +645,8 @@
         "view",
         "internal",
         "external",
-        "download"
+        "download",
+        "serverFile"
       ],
       "related": [
         "Klar.Button",
@@ -1018,10 +1019,10 @@
         "init",
         "set",
         "setOption",
+        "setOptions",
         "get",
         "query",
-        "rawFiles",
-        "rowFields"
+        "rawFiles"
       ],
       "related": [
         "Klar.Date",
@@ -1633,7 +1634,8 @@
         "Klar.Remote",
         "Klar.DatePicker",
         "Klar.Field",
-        "Klar.NumberInput"
+        "Klar.NumberInput",
+        "Klar.Select"
       ],
       "keywords": [
         "inline edit",
@@ -3002,8 +3004,8 @@
         "Klar.VirtualList",
         "Klar.Badge",
         "Klar.Date",
-        "Klar.FilterBar",
-        "Klar.Locale"
+        "Klar.EmptyState",
+        "Klar.FilterBar"
       ],
       "keywords": [
         "table",
@@ -3068,8 +3070,8 @@
       "related": [
         "Klar.Table",
         "Klar.Remote",
-        "Klar.Form",
-        "Klar.Select"
+        "Klar.Select",
+        "Klar.Form"
       ],
       "keywords": [
         "data grid",
@@ -3931,7 +3933,8 @@
       ],
       "related": [
         "Klar.AppShell",
-        "Klar.Ids"
+        "Klar.Ids",
+        "Klar.Tooltip"
       ],
       "keywords": [
         "side nav",
@@ -4751,7 +4754,7 @@
     },
     {
       "name": "Klar.ConflictResolver",
-      "import": "import Klar.ConflictResolver as Conflict",
+      "import": "import Klar.ConflictResolver as ConflictResolver",
       "group": "Text and change",
       "purpose": "A three-way field merge that makes concurrent edits explicit and requires a decision for every conflicting value before the result can be applied.",
       "whenToUse": "saving a record failed because someone else edited the same version.",
@@ -5252,11 +5255,11 @@
         "view",
         "init",
         "update",
-        "setFind",
+        "query",
+        "setQuery",
         "isExpanded",
         "expand",
-        "collapse",
-        "toggle"
+        "collapse"
       ],
       "related": [
         "Klar.Text",

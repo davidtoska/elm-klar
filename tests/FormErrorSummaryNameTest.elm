@@ -28,7 +28,7 @@ suite =
                 in
                 Expect.all
                     [ Query.has
-                        [ S.id "billing-summary"
+                        [ S.id "billing--summary"
                         , S.attribute (Attr.attribute "role" "group")
                         , S.attribute (Attr.attribute "aria-label" "The form has 1 error")
                         ]
@@ -41,5 +41,5 @@ suite =
             \_ ->
                 FormLayout.errorSummary [] problems
                     |> Query.fromHtml
-                    |> Query.has [ S.id "form-summary", S.attribute (Attr.attribute "aria-label" "The form has 1 error") ]
+                    |> Query.has [ S.id "form--summary", S.attribute (Attr.attribute "aria-label" "The form has 1 error") ]
         ]

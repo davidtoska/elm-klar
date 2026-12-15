@@ -676,8 +676,15 @@ css =
     background: transparent;
   }
 
+  /* The mouse previews a flyout on hover. The keyboard shows one only while its group
+     is open (aria-expanded="true") and has the focus: focus on a closed group shows
+     nothing, and Escape (SideNav closes the group) hides it. */
   & .klar-side-nav__group:hover > .klar-side-nav__children,
-  & .klar-side-nav__group:focus-within > .klar-side-nav__children { display: flex; }
+  & .klar-side-nav__group--open:focus-within > .klar-side-nav__children { display: flex; }
+
+  /* Escape hides a hover preview too (WCAG 1.4.13), until the pointer moves: the flag
+     of AppShell and Overlay.tipArea that hides the tooltips. */
+  [data-klar-tips-hidden] & .klar-side-nav__group:not(.klar-side-nav__group--open):hover > .klar-side-nav__children { display: none; }
 
   /* No hover on touch screens: a tap opens the group (iOS does not focus a tapped button),
      and the flyout stays until it is tapped again. */
@@ -791,7 +798,9 @@ css =
     }
 
     & .klar-side-nav__group:hover > .klar-side-nav__children,
-    & .klar-side-nav__group:focus-within > .klar-side-nav__children { display: flex; }
+    & .klar-side-nav__group--open:focus-within > .klar-side-nav__children { display: flex; }
+
+    [data-klar-tips-hidden] & .klar-side-nav__group:not(.klar-side-nav__group--open):hover > .klar-side-nav__children { display: none; }
 
     @media (hover: none) {
       & .klar-side-nav__group--open > .klar-side-nav__children { display: flex; }
@@ -820,6 +829,12 @@ css =
       position-try-fallbacks: flip-block;
     }
   }
+}
+
+/* The drawer of a narrow AppShell shows the labels with the collapsed flag still set:
+   no tooltip that repeats them (SideNav gives the links of the rail a data-tip). */
+@container klar-app-shell (max-width: 899px) {
+  .klar-app-shell__sidebar .klar-side-nav__link[data-tip]::after { display: none; }
 }
 
 /* Windows high contrast: the tint and the accent bar of the current link are gone,

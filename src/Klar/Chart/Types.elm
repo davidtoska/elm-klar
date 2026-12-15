@@ -116,7 +116,7 @@ type alias Config msg =
     , emptyText : Maybe String
     , centerLabel : Maybe String
     , centerCaption : Maybe String
-    , thresholds : List ( Float, Tone )
+    , thresholds : List Zone
     , rangeMin : Maybe Float
     , rangeMax : Maybe Float
     , maxLabels : Maybe Int
@@ -132,13 +132,13 @@ type alias Config msg =
     , sizeLabel : Maybe String
     , reference : Maybe Reference
     , annotations : List Annotation
-    , states : List CellState
     }
 
 
-{-| A state of a heat map cell (`Chart.states`): the cells up to `upTo` are in it.
+{-| A zone of a gauge, meter or heat map (`Chart.thresholds`): the values up to
+`upTo` are in it; `label` names it (empty for no name).
 -}
-type alias CellState =
+type alias Zone =
     { upTo : Float
     , label : String
     , tone : Tone

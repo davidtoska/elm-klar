@@ -20,7 +20,12 @@ stop of its own, since nothing there could take the arrows on.
 With the column menu a header can also be dragged with the mouse to move its column
 (`columnDrag`): the press is on the sort button or the label, a drag begins after 4
 pixels (so a click still sorts), and the column moves among the visible columns on
-its own side of the pins, as with Alt+Shift+Arrow and the Move items. Only a mouse
+its own side of the pins, as with Alt+Shift+Arrow and the Move items. While the
+pointer is within 40 pixels of the start or end of the part of the table that
+scrolls (inside the pinned columns), the table scrolls that way a step a frame, also
+when the pointer holds still (for about 2 seconds; a nudge goes on), so a column can
+be dropped at a place that was off screen (see `Update.edgeFrame`); a pinned
+column's drag does not scroll. The scrolling assumes a left-to-right page. Only a mouse
 starts a drag: a finger on a header scrolls the table sideways as before, and touch
 and pen users move columns with the menu.
 
@@ -44,7 +49,7 @@ import Klar.Table.ColumnLogic exposing (isSortable)
 import Klar.Table.DomIds exposing (columnMenuDomId, resizeDomId, sortDomId, triggerDomId)
 import Klar.Table.HeaderFilters exposing (viewFilterButton)
 import Klar.Table.Identity exposing (lookup)
-import Klar.Table.Layout exposing (PinSide(..), alignClass, currentWidth, gridPart, pinClasses, pinSide, pinStyle, resizeFloor, selectWidth, systemPinStyle, usableFilter)
+import Klar.Table.Layout exposing (PinSide(..), alignClass, currentWidth, gridPart, menuWidth, pinClasses, pinSide, pinStyle, resizeFloor, selectWidth, systemPinStyle, usableFilter)
 import Klar.Table.Order as Order
 import Klar.Table.Resize as Resize
 import Klar.Table.Selection exposing (isBlockTable, isLongClientTable, isPicked, matchingSelectionState, selectableKeys)
@@ -319,13 +324,20 @@ dragPress ctx col =
 
         layout =
             { source = col.id, order = group, fixed = List.map (always False) group, horizontal = True }
+
+        start =
+            { control = dragControl ctx col
+            , columns = List.map .id ctx.allColumns
+            , scrolls = dragScrolls ctx col.id
+            , edges = dragEdges ctx
+            }
     in
     Decode.map7
         (\kind button primary pageX pageY clientX clientY ->
             if kind == "mouse" && button == 0 && primary && ctx.model.resizing == Nothing then
                 Decode.succeed
                     (ctx.toMsg
-                        (ColumnDragPressed { control = dragControl ctx col, columns = List.map .id ctx.allColumns }
+                        (ColumnDragPressed start
                             (Machine.Press layout Mouse { x = pageX, y = pageY } { x = clientX, y = clientY })
                         )
                     )
@@ -341,6 +353,52 @@ dragPress ctx col =
         (Decode.field "clientX" Decode.float)
         (Decode.field "clientY" Decode.float)
         |> Decode.andThen identity
+
+
+{-| Does a drag of this column's header scroll the table at the edges? Only a
+column that scrolls itself: a pinned one moves among the pinned columns of its side,
+which stay where they are whatever the scroll.
+-}
+dragScrolls : Ctx row msg -> String -> Bool
+dragScrolls ctx colId =
+    ctx.visible
+        |> List.indexedMap (\index col -> ( col.id, pinSide ctx index ))
+        |> lookup colId
+        |> Maybe.map ((==) Nothing)
+        |> Maybe.withDefault False
+
+
+{-| Where the part of the scroll area that scrolls begins and ends (see
+`Types.ColumnDragStart`): the header cells of the innermost pinned column of each
+side, which the drag measures, and the sticky row menu column.
+-}
+dragEdges : Ctx row msg -> { start : Maybe String, end : Maybe String, endInset : Float }
+dragEdges ctx =
+    let
+        cellId index =
+            List.drop index ctx.visible
+                |> List.head
+                |> Maybe.map (\col -> Machine.itemDomId ctx.model.columnDrag.domId col.id)
+    in
+    { start =
+        if ctx.pinStart > 0 then
+            cellId (ctx.pinStart - 1)
+
+        else
+            Nothing
+    , end =
+        if ctx.pinEnd > 0 then
+            cellId ctx.pinEndFrom
+
+        else
+            Nothing
+    , endInset =
+        if ctx.hasMenu then
+            toFloat menuWidth
+
+        else
+            0
+    }
 
 
 {-| How a header looks during a drag: whether it is the dragged one, and whether

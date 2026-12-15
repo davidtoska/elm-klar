@@ -206,7 +206,7 @@ type View msg
         , hidden : Set String
         , submitting : Bool
         , askedNote : String
-        , labels : Dict String { key : String, label : String }
+        , labels : Labels
         }
 
 
@@ -1643,7 +1643,56 @@ setOption (Field field) choice_ (State data) =
                     data.slots
 
             -- an autocomplete drawn later shows this label for this value
-            , labels = Dict.insert field.key { key = Option.value keyed, label = Option.label keyed } data.labels
+            , labels = Dict.insert field.key (Dict.singleton (Option.value keyed) (Option.label keyed)) data.labels
+        }
+
+
+{-| Puts the values of a `choices` field together with their options, so that a
+multi select shows the chips and a transfer the "Chosen" rows by their labels
+also when the options it is drawn with do not have them (`serverSearch`). The
+labels stay with the form, so another control drawn for the field shows them too.
+-}
+setOptions : Field (List id) -> List (Select.Option id) -> State step -> State step
+setOptions (Field field) given (State data) =
+    let
+        -- deduplicated once, the first option of a value winning, so the controls
+        -- and the label store agree on a value given twice
+        keyed =
+            List.foldl
+                (\option ( kept, seen ) ->
+                    if Set.member (Option.value option) seen then
+                        ( kept, seen )
+
+                    else
+                        ( option :: kept, Set.insert (Option.value option) seen )
+                )
+                ( [], Set.empty )
+                (List.map (Select.mapOption (keyOf field.toRaw << List.singleton)) given)
+                |> Tuple.first
+                |> List.reverse
+    in
+    State
+        { data
+            | slots =
+                Dict.update field.key
+                    (Maybe.map
+                        (\slot ->
+                            case slot of
+                                SMulti state ->
+                                    SMulti (MultiSelect.setOptions keyed state)
+
+                                STransfer state ->
+                                    STransfer (Transfer.setOptions keyIds keyed state)
+
+                                other ->
+                                    putRaw (RKeys (List.map Option.value keyed)) other
+                        )
+                    )
+                    data.slots
+            , labels =
+                Dict.insert field.key
+                    (Dict.fromList (List.map (\option -> ( Option.value option, Option.label option )) keyed))
+                    data.labels
         }
 
 
@@ -1938,7 +1987,7 @@ updateReady declared msg ((State data) as current) =
                     ( current, Cmd.none )
 
         MultiMsg key inner ->
-            case slotAs (asMulti key) key data of
+            case slotAs (asMulti data.labels key) key data of
                 Just ( old, before ) ->
                     let
                         ( after, cmd ) =
@@ -2021,7 +2070,7 @@ updateReady declared msg ((State data) as current) =
                     ( current, Cmd.none )
 
         TransferMsg key inner ->
-            case slotAs (asTransfer key) key data of
+            case slotAs (asTransfer data.labels key) key data of
                 Just ( old, before ) ->
                     let
                         ( after, cmd ) =
@@ -3896,7 +3945,7 @@ select ((View view) as bound) ((Field field) as handle) options attributes =
 -}
 multiSelect : View msg -> Field (List id) -> Remote (List (Select.Option id)) -> List (MultiSelect.Attribute String msg) -> Html msg
 multiSelect ((View view) as bound) ((Field field) as handle) options attributes =
-    case fieldAs bound handle asMulti of
+    case fieldAs bound handle (asMulti view.labels) of
         Just ( def, state ) ->
             MultiSelect.view (\inner -> view.toMsg (MultiMsg def.key inner))
                 (MultiSelect.settings (Settings.withLocale view.locale Settings.default)
@@ -3932,15 +3981,7 @@ autocomplete ((View view) as bound) ((Field field) as handle) options attributes
                         |> Maybe.map Option.label
 
                 fromSetOption =
-                    Dict.get key view.labels
-                        |> Maybe.andThen
-                            (\known ->
-                                if Just known.key == value then
-                                    Just known.label
-
-                                else
-                                    Nothing
-                            )
+                    Maybe.andThen (knownLabel view.labels key) value
             in
             case fromOptions of
                 Just text_ ->
@@ -4087,7 +4128,7 @@ transfer ((View view) as bound) ((Field field) as handle) options attributes =
                 )
                 state
     in
-    case fieldAs bound handle asTransfer of
+    case fieldAs bound handle (asTransfer view.labels) of
         Just ( def, state ) ->
             draw def state
 
@@ -4812,7 +4853,7 @@ summary ((View view) as bound) =
         [ problemSummary bound
         , Html.p
             [ Internal.cls [ "klar-sr-only" ]
-            , Attr.id (view.prefix ++ "-asked")
+            , Attr.id (view.prefix ++ "--asked")
             , Attr.attribute "role" "status"
             ]
             [ Html.text view.askedNote ]
@@ -4826,7 +4867,7 @@ problemSummary (View view) =
             Just label ->
                 -- nothing to list, but a step with no fields of the form needs a place for the focus to land
                 Html.div
-                    [ Attr.id (view.prefix ++ "-summary")
+                    [ Attr.id (view.prefix ++ "--summary")
                     , Attr.tabindex -1
                     , Attr.attribute "role" "group"
                     , Attr.attribute "aria-label" label

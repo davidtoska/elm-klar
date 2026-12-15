@@ -534,6 +534,32 @@ attributeTests =
                         |> Event.toResult
                         |> Expect.err
             ]
+        , describe "serverFile"
+            [ test "is a real link to the path with download, in the same tab" <|
+                \_ ->
+                    link [] (Link.serverFile { url = "/api/orders/export.csv?status=open&q=a%20b", fileName = "orders.csv" })
+                        |> Query.fromHtml
+                        |> Expect.all
+                            [ Query.has [ Selector.tag "a", href "/api/orders/export.csv?status=open&q=a%20b" ]
+                            , Query.has [ attribute "download" "orders.csv" ]
+                            , Query.hasNot [ attribute "target" "_blank" ]
+                            ]
+            , test "stays in the application, and an empty name is download" <|
+                \_ ->
+                    link [] (Link.serverFile { url = "//evil.example/x.csv", fileName = " " })
+                        |> Query.fromHtml
+                        |> Expect.all
+                            [ Query.has [ href "/evil.example/x.csv" ]
+                            , Query.has [ attribute "download" "download" ]
+                            ]
+            , test "is left to the browser: onClick does not take it over" <|
+                \_ ->
+                    link [ Link.onClick Opened ] (Link.serverFile { url = "/api/x.csv", fileName = "x.csv" })
+                        |> Query.fromHtml
+                        |> Event.simulate plainClick
+                        |> Event.toResult
+                        |> Expect.err
+            ]
         , test "inline is the default, and standalone replaces it, the later one winning" <|
             \_ ->
                 Expect.all

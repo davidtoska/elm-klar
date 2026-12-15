@@ -1,4 +1,4 @@
-module Klar.DataGrid.Values exposing (answered, atRow, cellEditable, dataRows, draftOf, editedCells, firstFrom, formatNumber, isErr, isNumeric, isSearched, keyed, outsideRange, pinsFirst, rowProblems, rowSaveOf, seriesOf, serverProblem, setTyped, shownOf, shownSave, totalOf, typedFor, typedText, verdict, verdictAt)
+module Klar.DataGrid.Values exposing (answered, atRow, cellEditable, dataRows, draftOf, editedCells, firstFrom, formatNumber, isErr, isNumeric, isSearched, keyed, outsideRange, pinCount, rowProblems, rowSaveOf, seriesOf, serverProblem, setTyped, shownOf, shownSave, totalOf, typedFor, typedText, verdict, verdictAt)
 
 {-| The cells' values: how a column shows, reads and checks a typed text, and the rows' saves.
 -}
@@ -54,16 +54,28 @@ setTyped row column value typed =
         Dict.insert row next typed
 
 
-{-| Whether the first column is `pinned` (a later column's `pinned` is not read).
+{-| How many leading columns stay in view (`pinned`), as `Klar.Table`: the run of
+`pinned` columns at the start (a pinned column after one that scrolls scrolls too),
+leaving at least one column to scroll.
 -}
-pinsFirst : Config id row msg -> Bool
-pinsFirst config =
-    case config.columns of
-        c :: _ ->
-            c.pinned
+pinCount : Config id row msg -> Int
+pinCount config =
+    let
+        run =
+            config.columns
+                |> List.foldl
+                    (\c acc ->
+                        if acc.open && c.pinned then
+                            { acc | count = acc.count + 1 }
 
-        [] ->
-            False
+                        else
+                            { acc | open = False }
+                    )
+                    { open = True, count = 0 }
+                |> .count
+    in
+    min run (List.length config.columns - 1)
+        |> max 0
 
 
 {-| The row as it is being edited: the valid typed values of its cells written in (what

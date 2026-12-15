@@ -640,12 +640,15 @@ viewEmpty ctx =
 
     else if filtered then
         EmptyState.view
-            [ EmptyState.compact
-            , EmptyState.icon Icon.search
-            , EmptyState.title t.noMatches
-            , EmptyState.description t.noMatchesDescription
-            , EmptyState.actions [ resetFiltersButton ctx [] t.clearSearchAndFilters AllCleared ]
-            ]
+            ([ EmptyState.compact
+             , EmptyState.icon Icon.search
+             , EmptyState.title t.noMatches
+             , EmptyState.description t.noMatchesDescription
+             ]
+                ++ ctx.config.noMatchState
+                -- after the application's attributes: the way back to the rows always stays
+                ++ [ EmptyState.actions [ resetFiltersButton ctx [] t.clearSearchAndFilters AllCleared ] ]
+            )
 
     else
         EmptyState.view

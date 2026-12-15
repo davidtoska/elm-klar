@@ -641,31 +641,25 @@ saves saveOf =
     Attribute (\c -> { c | saves = Just saveOf })
 
 
-{-| A lead may override work-in-progress limits: with this attribute a column that is full
+{-| A lead may override work-in-progress limits: with `True` a column that is full
 still accepts cards, and `applyMove` accepts such a move (it reads the choice from the
 `Move`, so the application needs no second flag). Limits stay visible: a column shows
 "WIP limit reached" at its limit and "WIP limit exceeded" with a red count above it; the "Move to…" panel
 lists the full column as "full, over limit if chosen" and the polite status says "Over the
-work-in-progress limit of 3." for the proposed place, in both languages. Without the
-attribute a full column still refuses incoming cards. `applyMove` honours the override
+work-in-progress limit of 3." for the proposed place, in both languages. With `False` (the default) a full column still refuses incoming cards. `applyMove` honours the override
 recorded when the move was made (a move made while the attribute was on is accepted later,
 even if the person has lost the right since), so the server must check the person's role
-itself. Show the attribute only to people allowed to override.
+itself. Pass `True` only for people allowed to override.
 
     Kanban.view BoardMsg
-        (if model.isLead then
-            [ Kanban.allowOverLimit ]
-
-         else
-            []
-        )
+        [ Kanban.allowOverLimit model.isLead ]
         config
         model.board
 
 -}
-allowOverLimit : Attribute cardId msg
-allowOverLimit =
-    Attribute (\c -> { c | overLimit = True })
+allowOverLimit : Bool -> Attribute cardId msg
+allowOverLimit allowed =
+    Attribute (\c -> { c | overLimit = allowed })
 
 
 {-| The message of "Try again" on a card that was not saved (see `saves`), with the

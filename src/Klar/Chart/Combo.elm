@@ -8,6 +8,12 @@ the centre of the slots. The first axis is built from the primary series; the
 second from the series that say `secondaryAxis`. If every series is secondary,
 the secondary axis acts as the only (left) axis.
 
+On a time axis (`times`, or `dates` that are not evenly spaced) the categories are
+placed in time by `Preparation.placement`, exactly as on a vertical bar chart: each slot
+sits at its moment, as wide as the smallest step (so bars never overlap), the slots
+follow time order (so do the arrow keys), the ticks are the time axis's, and a line is
+broken at a hole and bridged there by a dashed line, as on a line chart.
+
 -}
 
 import Array
@@ -19,8 +25,8 @@ import Klar.Chart.Config exposing (configure, heightOf, referenceValues, selecta
 import Klar.Chart.Keys as Keys exposing (Keys)
 import Klar.Chart.Masks exposing (maskUrl, polylineShape)
 import Klar.Chart.Numbers exposing (formatTick, formatValue, num, pct)
-import Klar.Chart.Preparation exposing (categoryAt, hasAnyValue, labelledIndexes, prepare, runs, shortAt, trendOf, valueAt)
-import Klar.Chart.Shared exposing (categoryElement, dataTable, describedByTrend, gridLine, header, maskLayer, referenceLegend, referenceTrend, referenceView, shell, trendNote, withState, xLabel, yLabel)
+import Klar.Chart.Preparation exposing (Placement, categoryAt, hasAnyValue, labelledIndexes, placement, prepare, runs, shortAt, spanAtIndex, tickRoom, timeBridges, timeRuns, trendOf, valueAt, xAtIndex)
+import Klar.Chart.Shared exposing (categoryElementAt, dataTable, describedByTrend, gridLine, header, maskLayer, referenceLegend, referenceTrend, referenceView, shell, slotAt, slotSpanAt, trendNote, withState, xLabel, yLabel)
 import Klar.Chart.Texts exposing (summaryLine, texts)
 import Klar.Chart.Types exposing (Attribute, Axis, Config, PSeries, Prepared, Series(..), SeriesKind(..))
 import Klar.Internal as Internal
@@ -199,12 +205,21 @@ comboBody config roles prepared =
         slotWidth =
             100 / toFloat n
 
+        -- `times`, and `dates` that are not evenly spaced, sit at their place in time
+        placed =
+            placement config prepared
+
         xLabels =
-            labelledIndexes n every
-                |> List.map
-                    (\i ->
-                        xLabel ((toFloat i + 0.5) * slotWidth) (slotWidth * toFloat every) (categoryAt prepared i) (shortAt prepared i)
-                    )
+            case placed of
+                Just p ->
+                    List.map (\tick -> xLabel tick.x (tickRoom p.ticks tick) tick.full tick.label) p.ticks
+
+                Nothing ->
+                    labelledIndexes n every
+                        |> List.map
+                            (\i ->
+                                xLabel ((toFloat i + 0.5) * slotWidth) (slotWidth * toFloat every) (categoryAt prepared i) (shortAt prepared i)
+                            )
 
         tipOf i =
             entries
@@ -218,7 +233,7 @@ comboBody config roles prepared =
                 |> Annotations.withNotes notes i
 
         notes =
-            Annotations.notes config prepared Nothing (List.range 0 (n - 1))
+            Annotations.notes config prepared placed (List.range 0 (n - 1))
 
         headers =
             t.category
@@ -260,7 +275,7 @@ comboBody config roles prepared =
             valueText allSecondary
 
         plot =
-            comboPlot config keys n entries leftAxis axisOf tipOf referenceText (Annotations.view config prepared Nothing)
+            comboPlot config keys n placed entries leftAxis axisOf tipOf referenceText (Annotations.view config prepared placed)
 
         leftGutter =
             gutterOf (List.map (\tick -> leftTick tick) leftAxis.ticks)
@@ -268,7 +283,7 @@ comboBody config roles prepared =
         trends =
             List.filterMap (\e -> trendOf config True (valueText e.role.secondary) prepared e.series) (List.take 8 entries)
                 ++ referenceTrend config referenceText
-                ++ Annotations.sentences config prepared Nothing
+                ++ Annotations.sentences config prepared placed
 
         frame =
             case rightAxis of
@@ -400,8 +415,8 @@ legendOf config referenceText entries =
         )
 
 
-comboPlot : Config msg -> Keys -> Int -> List Entry -> Axis -> (Entry -> Axis) -> (Int -> String) -> (Float -> String) -> Html msg -> Html msg
-comboPlot config keys n entries leftAxis axisOf tipOf referenceText annotationLayer =
+comboPlot : Config msg -> Keys -> Int -> Maybe Placement -> List Entry -> Axis -> (Entry -> Axis) -> (Int -> String) -> (Float -> String) -> Html msg -> Html msg
+comboPlot config keys n placed entries leftAxis axisOf tipOf referenceText annotationLayer =
     let
         barEntries =
             List.filter (\e -> e.role.bars) entries
@@ -413,7 +428,43 @@ comboPlot config keys n entries leftAxis axisOf tipOf referenceText annotationLa
             not config.pointsOnHover && n <= 40
 
         xAt i =
-            (toFloat i + 0.5) / toFloat n * 100
+            case placed of
+                Just p ->
+                    xAtIndex p i
+
+                Nothing ->
+                    (toFloat i + 0.5) / toFloat n * 100
+
+        -- On a time axis a slot is placed by hand: with bars it is as wide as the
+        -- smallest step (the bars' band, as on a bar chart); with lines only it is the
+        -- line chart's target, which reaches halfway to its neighbours for moments.
+        placeOf i =
+            case placed of
+                Just p ->
+                    Array.get i p.places |> Maybe.withDefault i
+
+                Nothing ->
+                    i
+
+        slotStyle i =
+            case placed of
+                Just p ->
+                    if List.isEmpty barEntries then
+                        [ slotSpanAt (spanAtIndex p i) (xAtIndex p i) ]
+
+                    else
+                        [ slotAt (xAtIndex p i) p.width ]
+
+                Nothing ->
+                    []
+
+        order =
+            case placed of
+                Just p ->
+                    p.order
+
+                Nothing ->
+                    List.range 0 (n - 1)
 
         -- A value outside a fixed axis is pinned to the edge of the plot.
         along e v =
@@ -480,12 +531,13 @@ comboPlot config keys n entries leftAxis axisOf tipOf referenceText annotationLa
                     )
 
         slot i =
-            categoryElement config
+            categoryElementAt config
                 keys
                 n
+                (placeOf i)
                 i
                 (tipOf i)
-                []
+                (slotStyle i)
                 ((if List.isEmpty barEntries then
                     []
 
@@ -503,15 +555,37 @@ comboPlot config keys n entries leftAxis axisOf tipOf referenceText annotationLa
                         |> String.join " "
 
                 shapes =
-                    runs n e.series.values
+                    (case placed of
+                        Just p ->
+                            timeRuns p e.series.values
+
+                        Nothing ->
+                            runs n e.series.values
+                    )
                         |> List.filter (\run -> List.length run >= 2)
                         |> List.map (\run -> polylineShape 2 e.series.dashed (pointsOf run))
+
+                -- a hole in time is bridged by a dashed line, as on a line chart
+                bridges =
+                    case placed of
+                        Just p ->
+                            List.map (\run -> polylineShape 2 True (pointsOf run)) (timeBridges p e.series.values)
+
+                        Nothing ->
+                            []
             in
-            if List.isEmpty shapes then
+            (if List.isEmpty shapes then
                 []
 
-            else
+             else
                 [ maskLayer [ "klar-chart__line", e.series.cls ] (maskUrl 0 (String.concat shapes)) ]
+            )
+                ++ (if List.isEmpty bridges then
+                        []
+
+                    else
+                        [ maskLayer [ "klar-chart__line", "klar-chart__line--gap", e.series.cls ] (maskUrl 0 (String.concat bridges)) ]
+                   )
     in
     Html.div [ Internal.cls [ "klar-chart__plot" ] ]
         (List.map (\tick -> gridLine False "klar-chart__grid" (yPos leftAxis tick)) leftAxis.ticks
@@ -526,7 +600,7 @@ comboPlot config keys n entries leftAxis axisOf tipOf referenceText annotationLa
                         ]
                     , Internal.styleVars [ ( "--klar-n", String.fromInt n ) ]
                     ]
-                    (List.map slot (List.range 0 (n - 1)))
+                    (List.map slot order)
                , gridLine False "klar-chart__axis" (clamp 0 100 (yPos leftAxis 0))
                ]
             ++ List.concatMap lineLayer lineEntries

@@ -62,8 +62,20 @@ type alias Data =
     , submission : Submission.State
     , submitted : Maybe (Dict String Raw)
     , rowNotes : Dict String RowNote
-    , labels : Dict String { key : String, label : String }
+    , labels : Labels
     }
+
+
+{-| The labels given with `setOption` and `setOptions`: by field key, the label of
+each value key. A control that is drawn for the field after another one held it
+(a transfer after a multi select, an autocomplete after a select) reads them, so a
+saved value keeps its name. Labels of values the user picks are not recorded:
+the controls do not expose their chosen options, so a transfer can use the store
+only when it holds every chosen value (see `Slots.asTransfer`). A label stays
+after its value is taken out: it is still that value's name.
+-}
+type alias Labels =
+    Dict String (Dict String String)
 
 
 {-| The last change to the rows of a group, for its status line: the position (from

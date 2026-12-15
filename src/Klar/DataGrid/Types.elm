@@ -285,9 +285,9 @@ type alias Target =
     -- rows that stay in view over the scrolled ones (the header, and a footer of totals)
     , top : Maybe { index : Int, offset : Float, pinned : Int }
 
-    -- the id of the pinned first column when the target is another column: the cell
-    -- is scrolled clear of it (`pinned`)
-    , pin : Maybe String
+    -- the ids of the first and the last pinned column when the target is a column
+    -- that scrolls: the cell is scrolled clear of them (`pinned`)
+    , pin : Maybe { first : String, last : String }
     }
 
 
@@ -326,8 +326,8 @@ type alias ColumnData row =
     -- the footer cell of the column (`sum`, `average`, `count`)
     , total : Maybe Total
 
-    -- the column stays in view while the grid scrolls sideways (`pinned`; the first
-    -- column only)
+    -- the column stays in view while the grid scrolls sideways (`pinned`; only in the
+    -- leading run of pinned columns, `Klar.DataGrid.Values.pinCount`)
     , pinned : Bool
 
     -- a `serverChoice` column: what the server found, the row's own option and how a
@@ -402,8 +402,8 @@ type alias Env msg =
     , keys : Array String
     , columnIds : Array String
 
-    -- the first column is `pinned`
-    , pinsFirst : Bool
+    -- how many leading columns are `pinned` (`Klar.DataGrid.Values.pinCount`)
+    , pins : Int
 
     -- whether the cell at a row and a column index can be edited (`readOnly`, `readOnlyWhen`)
     , editable : Int -> Int -> Bool

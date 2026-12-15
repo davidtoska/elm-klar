@@ -2,7 +2,7 @@
 
 The API sketch below is superseded by the module docs of `Klar.DataGrid`.
 
-Status: slice 1 built as the unexposed module `Klar.DataGrid` (December 2026). It is
+Status: built and exposed as `Klar.DataGrid` (December 2026): editable typed cells, range selection, copy and paste, fill handle, undo/redo, virtual scrolling, remote states, pinned columns, computed columns, server-searched choices and footers. It is
 named DataGrid, not Grid, because `Klar.Layout` already uses "grid" (and the class
 `klar-grid`) for its responsive layout grid; the name below is the provisional one. This is the
 "write the design first" step that ROADMAP asks for before a grid is implemented.
@@ -354,39 +354,46 @@ included: a disabled option named in full is refused ("This option cannot be cho
 and never falls through to another option that starts the same. The cell keeps the typed text until it is saved and
 `accept`ed (rule 7); the suggestions of the text box show the full labels.
 
-## Pinned first column
+## Pinned columns
 
-`pinned` is a column modifier with `Klar.Table.pinned`'s name, but only the first column
-can be pinned (the row's name: a student, a product, an account); a later column given
-it scrolls. One pinned column covers the apps that asked (campus, harbor, ledger) and
-keeps the arithmetic out of Elm: no offsets per column, no column menu. The header,
-body and footer cells of the column carry `klar-data-grid__cell--pinned` and are
-`position: sticky; inset-inline-start: 0` at `--klar-z-sticky`, with a 1px border at the
-edge (a shape, kept in forced colours). A sticky cell is a stacking context, so the
-focused pinned cell (`:focus-within`: its text box, its problem bubble) goes to +2, over
-the pinned cells of the rows below; the header cell is +1; in a `virtual` grid the
-sticky header and footer rows go to +3, so pinned body cells, the focused one included,
-scroll under them. The problem bubble of a non-pinned invalid cell is also at +2. The
-ground is opaque (`--klar-surface`) in a one-class rule placed before the tints, so
-changed, selected and read-only cells keep theirs; the sticky rules are two classes
-deep, after `--changed` and `--invalid` (both `position: relative`). The column is 12rem
-wide (`--klar-data-grid-pin-w`, `grid-template-columns` of every row). The focus targets
-of the other cells (the cell, its clipboard box, its text box) carry that width as
+`pinned` is a column modifier with `Klar.Table.pinned`'s name and rule: the leading
+run of `pinned` columns stays in view (`Values.pinCount`), a pinned column after one
+that scrolls scrolls too, and at least one column scrolls (if every column is pinned,
+the last one scrolls). A grid's columns have no width of their own, so each pinned
+column is 12rem (`--klar-data-grid-pin-w`); the rows' `grid-template-columns` repeat
+it `--klar-data-grid-pins` times (set on the table), and each pinned cell (header, body,
+footer) carries `klar-data-grid__cell--pinned` and its place `--klar-data-grid-pin-at`
+(0, 1, ...), so it is `position: sticky` at `inset-inline-start: pin-at * 12rem`, at
+`--klar-z-sticky`. The last pinned column (`klar-data-grid__cell--pin-edge`) has the
+1px border at the edge (a shape, kept in forced colours). A sticky cell is a stacking
+context, so the focused pinned cell (`:focus-within`: its text box, its problem bubble)
+goes to +2, over the pinned cells of the rows below; the header cell is +1; in a
+`virtual` grid the sticky header and footer rows go to +3, so pinned body cells, the
+focused one included, scroll under them. The problem bubble of a non-pinned invalid
+cell is also at +2. The ground is opaque (`--klar-surface`) in a one-class rule placed
+before the tints, so changed, selected and read-only cells keep theirs; the sticky
+rules are two classes deep, after `--changed` and `--invalid` (both `position:
+relative`). The focus targets of the other cells (the cell, its clipboard box, its text
+box) carry the pinned columns' width (`--klar-data-grid-pins-w`) as
 `scroll-margin-inline-start`, so the browser scrolls a cell the keys move to clear of
-the pinned column; it is not `scroll-padding` on the box, which would count a pinned
-cell (always at 0 to 12rem) as hidden and throw the sideways scroll back to 0 on a move
-up or down the pinned column. The root is a size container when pinned; under 480px (as
-`Klar.Table`) the column scrolls with the rest. Like `Klar.Table`, a pinned grid in a
-shrink-to-fit parent collapses (the `pinned` doc says so). Not done: pinning at the end,
-more than one pinned column, the edge shadow `Klar.Table` animates with a scroll
-timeline, and a browser check (`scripts/datagrid-browser.test.mjs` is outside lane C).
+them; it is not `scroll-padding` on the box, which would count a pinned cell as hidden
+and throw the sideways scroll back to 0 on a move within the pinned columns. The
+keys' own sideways scroll (`Focus.revealColumn`) measures the pinned strip from the
+start of the first pinned cell to the end of the last in the target's row. The root
+is a size container when pinned; under 480px (as `Klar.Table`) the columns scroll with
+the rest. Like `Klar.Table`, a pinned grid in a shrink-to-fit parent collapses (the
+`pinned` doc says so). Not done: a width per pinned column (the grid has no column
+widths), pinning at the end, the edge shadow `Klar.Table` animates with a scroll
+timeline, and a browser check of more than one pinned column
+(`scripts/datagrid-browser.test.mjs`).
 
 ## Choices searched on the server
 
 `serverChoice` is a `choice` whose options come from the server, in Klar's
 transport-neutral pattern (as `Autocomplete.serverSearch`): the grid says what to search
-for (`query : ColumnId -> State id -> Maybe String`, scoped by the column as
-`Form.query` is by its field), the application asks and gives the answer back as
+for (`query : ColumnId -> State id -> String`, scoped by the column as
+`Form.query` is by its field, `""` when nothing is searched or the text is empty, as
+every other `query`), the application asks and gives the answer back as
 `options : Remote (List (Select.Option value))` (the name of `choice`'s list).
 
 The state keeps the searched cell (`searched`: row, column, text). An edit starts it at
@@ -420,12 +427,15 @@ still matches it. The known options are worked out only for a column with a type
 or a search going on. Not done (M7): an index by label; a typed cell still scans the
 known options.
 
-`get` and `set` carry `{ value, label }`, since no list holds every option. The text
+`get` and `set` carry a `Select.Option` (value and label, the shape of every labelled
+choice), since no list holds every option. It stays a column constructor rather than
+`choice` with a `serverSearch` attribute (the other controls' name for the idea): its
+spec differs (a `Remote` answer, `get` with the label). The text
 box suggests the answer only (`datalist`); the status line says "Searching…" (`Loading`,
 refreshing), "No matches" (`Loaded []`) and "The search failed. Press Alt+Down in the
 cell to try again." (`Failed`, an old answer whose refresh failed). Alt+ArrowDown in the
 text box (`Retried`) clears the search and sets it again on the next update, so `query`
-goes away and comes back with the same text and the application asks again. While the
+is `""` and then the same text again and the application asks again. While the
 answer is on its way the text being edited is not marked invalid. Disabled options are
 dropped from the answer. Not done: a popup list of suggestions of the grid's own (the
 native `datalist` filters by itself and cannot show a loading state).
@@ -513,7 +523,7 @@ rule 8 (one way, `label`/`ariaLabel`, `onChange`).
   the focus, Enter moving inside a range, and drag-to-select scrolling at the edges,
   server problems (`rejected`), values the application writes (`setCells`), footer
   totals (`footerSum`, `footerAverage`, `footerCount`), per-row read-only (`readOnlyWhen`), choices by
-  the start of their name, a pinned first column (`pinned`), choices searched on the
+  the start of their name, pinned leading columns (`pinned`, Table's rule), choices searched on the
   server (`serverChoice`, `query`) and computed columns (`computed`).
-- Later: a date picker, more pinned columns, auto-scroll for the fill handle, text series ("Item 1",
+- Later: a date picker, a width per pinned column, auto-scroll for the fill handle, text series ("Item 1",
   "Item 2"; month names) and trend fill for values that do not step evenly.

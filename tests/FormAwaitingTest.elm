@@ -314,7 +314,7 @@ suite =
                     statusOf locale state =
                         Form.summary (Form.bind locale identity form state)
                             |> Query.fromHtml
-                            |> Query.find [ Selector.id "account-asked" ]
+                            |> Query.find [ Selector.id "account--asked" ]
 
                     asked =
                         filled "aurora" |> Form.awaiting fields.userName

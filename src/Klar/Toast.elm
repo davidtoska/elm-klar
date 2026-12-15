@@ -464,7 +464,8 @@ step msg ((State state) as current) =
 {-| Adds a toast built from the attributes. The command starts its timer: map it
 into your own message. When the most toasts that can be shown are already on
 screen, the new one waits in the queue. A toast with the same `key` as one on
-screen or in the queue replaces it.
+screen or in the queue replaces it. `push` takes no `settings`: the language of the
+dismiss button belongs to `view` (`Toast.settings` there); on `push` it has no effect.
 
     Toast.push [ Toast.tone Warning, Toast.message "Stock is running low." ] model.toasts
 
@@ -798,8 +799,9 @@ sticky =
 
 {-| For `view`, the settings of the application (`Klar.Settings`): the language of the built-in text, which is the label of the
 stack for screen readers ("Notifications"), the note "+ 2 more waiting" and the
-label of the close buttons ("Dismiss notification"). `push` ignores it. English
-by default.
+label of the close buttons ("Dismiss notification"). Pass it to `view`, not to
+`push`: `push` ignores it (the text of a toast is the one you give it), so one
+`Toast.settings` on the `view` call localises the whole stack. English by default.
 -}
 settings : Settings -> Attribute msg
 settings given =

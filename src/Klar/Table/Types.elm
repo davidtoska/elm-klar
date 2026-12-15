@@ -115,6 +115,15 @@ type alias Model =
     , columnDrag : Machine.State
     , dragStart : Maybe ColumnDragStart
 
+    -- the serial of the drag session whose edge auto-scroll loop is running (a
+    -- frame every 16 ms while the pointer is held near an edge), Nothing when none is
+    , edgeLoop : Maybe Int
+
+    -- how many frames of that loop have run since the last pointer sample of the
+    -- drag: the loop ends after `Update.edgeIdleFrames` (about 2 s) with none, so a
+    -- pointer that the page no longer hears from does not scroll to the end
+    , edgeIdle : Int
+
     -- the row the user last selected or deselected by itself: where a Shift range starts
     , anchor : Maybe String
     }
@@ -124,10 +133,21 @@ type alias Model =
 header control (it keeps the focus when the column has moved, and takes it when the
 drag begins, so that Escape reaches the table) and the ids of all the columns,
 hidden ones too, in their order (the drop puts the column among them).
+
+`scrolls` is True when the column is not pinned: only then does a drag near an edge
+scroll the table sideways (pinned columns do not move with the scroll). `edges` says
+where the part of the scroll area that scrolls begins and ends, inside the sticky
+cells: the DOM id of the header cell of the innermost column pinned at the start
+(the part begins at its end) and at the end (the part ends at its start), and the
+width of the sticky row menu column, which bounds the end when no column is pinned
+there. The auto-scroll strips lie inside these bounds.
+
 -}
 type alias ColumnDragStart =
     { control : String
     , columns : List String
+    , scrolls : Bool
+    , edges : { start : Maybe String, end : Maybe String, endInset : Float }
     }
 
 
@@ -229,6 +249,12 @@ type Msg
       -- a mouse press on a header (the Press of the drag), and the rest of the drag
     | ColumnDragPressed ColumnDragStart Machine.Msg
     | ColumnDrag Machine.Msg
+      -- the edge auto-scroll loop of a header drag (the session serial): a frame is
+      -- due, and a frame has scrolled the area by so many pixels (Just, the offset
+      -- it reads back after the scroll less the one before) or found nothing to do
+      -- (Nothing)
+    | ColumnEdgeTick Int
+    | ColumnEdgeScrolled Int (Maybe Float)
     | ColumnHidden String (Maybe String)
     | ColumnsReset
     | ResizeStarted String Int Bool Bool Float Int
@@ -247,6 +273,27 @@ type Msg
     | RetryClicked
     | FirstPageClicked
     | ExportClicked String String
+
+
+{-| A message with the DOM id of the table that sent it: the public `Table.Msg`.
+`update` drops one whose id is not its state's (see `Update.receive`).
+
+Two fields on purpose, as a best-effort guard. elm/virtual-dom can misroute a
+message: when a patch removes a focused field (a form left by a save with Enter),
+the field's blur fires during the patch, and its message goes through the
+`Html.map` taggers the patch has already given the next page. It is the
+application's own constructors that are misrouted (page A's `FormMsg` arrives
+through page B's map, with the tag of page B's `TableMsg`), so the table gets the
+payload of the app's constructor. With one field `--optimize` unboxes the wrapper,
+and that payload lands in `step` as a table message: Klar.Form's `Left "city"` has
+the tag of `SortsPruned` and no second field, so `step` read `undefined.$`. With
+two fields the wrapper stays an object `{ $, a, b }`, and a foreign value has no
+matching id in `a` (see `Update.receive` for the comparison order). The app's own
+`update`, and other components whose `Msg` is a one-field wrapper, stay exposed.
+
+-}
+type Addressed
+    = Addressed String Msg
 
 
 type Column row msg
@@ -413,6 +460,7 @@ type alias Config row msg =
     , maxHeight : Maybe Int
     , fillHeight : Bool
     , emptyState : List (EmptyState.Attribute msg)
+    , noMatchState : List (EmptyState.Attribute msg)
     }
 
 

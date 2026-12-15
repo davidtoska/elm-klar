@@ -113,6 +113,9 @@ type alias Model =
     { products : List Product
     , grid : Grid.State String
     , longGrid : Grid.State String
+
+    -- a long grid with a pinned column and a footer of totals
+    , totalsGrid : Grid.State String
     , saved : Int
 
     -- the grid that saves row by row: its rows, the save of each row (by SKU) and how
@@ -134,6 +137,7 @@ type alias Model =
 type Msg
     = GridMsg Grid.Msg
     | LongGridMsg Grid.Msg
+    | TotalsGridMsg Grid.Msg
     | Save Settings
     | RevertAll
     | AllActive Settings
@@ -152,6 +156,7 @@ init =
     ( { products = products
       , grid = Grid.init "price-list-grid"
       , longGrid = Grid.init "long-grid"
+      , totalsGrid = Grid.init "totals-grid"
       , saved = 0
       , rowProducts = List.take 5 products
       , rowGrid = Grid.init "row-save-grid"
@@ -191,6 +196,13 @@ update msg model =
                     Grid.update inner model.longGrid
             in
             ( { model | longGrid = grid }, Cmd.map LongGridMsg cmd )
+
+        TotalsGridMsg inner ->
+            let
+                ( grid, cmd ) =
+                    Grid.update inner model.totalsGrid
+            in
+            ( { model | totalsGrid = grid }, Cmd.map TotalsGridMsg cmd )
 
         Save settings ->
             let
@@ -291,14 +303,14 @@ update msg model =
             -- the grid says what to search for, after a pause in the typing: ask the
             -- (pretend) server when it changed in the Account column
             if Grid.query accountColumn grid /= Grid.query accountColumn model.journalGrid then
-                case Grid.query accountColumn grid of
-                    Just text ->
-                        ( { next | accounts = Remote.refresh model.accounts, searchedFor = text }
-                        , Cmd.batch [ Cmd.map JournalMsg cmd, searchAccounts text ]
-                        )
+                if Grid.query accountColumn grid == "" then
+                    -- nothing to search for: no suggestions, and a late answer is dropped
+                    ( { next | accounts = Remote.NotAsked, searchedFor = "" }, Cmd.map JournalMsg cmd )
 
-                    Nothing ->
-                        ( next, Cmd.map JournalMsg cmd )
+                else
+                    ( { next | accounts = Remote.refresh model.accounts, searchedFor = Grid.query accountColumn grid }
+                    , Cmd.batch [ Cmd.map JournalMsg cmd, searchAccounts (Grid.query accountColumn grid) ]
+                    )
 
             else
                 ( next, Cmd.map JournalMsg cmd )
@@ -455,8 +467,43 @@ longAttributes settings =
     ]
 
 
+{-| Two thousand products in a virtual grid: SKU pinned, a footer of totals that stays
+at the bottom of the box.
+-}
+totalsProducts : List Product
+totalsProducts =
+    List.take 2000 longProducts
 
--- THE JOURNAL: a pinned first column, accounts searched on the server, a computed total
+
+totalsAttributes : Settings -> List (Grid.Attribute String Product Msg)
+totalsAttributes settings =
+    [ Grid.ariaLabel "Long product list with totals"
+    , Grid.settings settings
+    , Grid.rowId Ids.string .sku
+    , Grid.remote (Remote.Loaded totalsProducts)
+    , Grid.virtual
+    , Grid.columns
+        [ Grid.text skuColumn { header = "SKU", get = .sku, set = \value row -> { row | sku = value } }
+            |> Grid.readOnly
+            |> Grid.pinned
+        , Grid.text nameColumn { header = "Product", get = .name, set = \value row -> { row | name = value } }
+            |> Grid.required
+        , Grid.money Money.nok priceColumn { header = "Price (NOK)", get = .price, set = \value row -> { row | price = value } }
+            |> Grid.required
+            |> Grid.footerAverage
+        , Grid.number stockColumn { header = "Stock", get = .stock >> Maybe.map toFloat, set = \value row -> { row | stock = Maybe.map round value } }
+            |> Grid.whole
+            |> Grid.range 0 100000
+            |> Grid.footerSum
+        , Grid.date availableFromColumn { header = "Available from", get = .availableFrom, set = \value row -> { row | availableFrom = value } }
+        , Grid.text (Grid.columnId "note") { header = "Note", get = always "", set = \_ row -> row }
+            |> Grid.readOnly
+        ]
+    ]
+
+
+
+-- THE JOURNAL: two pinned leading columns, accounts searched on the server, a computed total
 
 
 type alias Line =
@@ -550,10 +597,11 @@ journalAttributes settings model =
             accountColumn
             { header = "Account"
             , options = model.accounts
-            , get = \row -> Maybe.map2 (\number name -> { value = number, label = name }) row.account row.accountName
-            , set = \picked row -> { row | account = Maybe.map .value picked, accountName = Maybe.map .label picked }
+            , get = \row -> Maybe.map2 Select.option row.account row.accountName
+            , set = \picked row -> { row | account = Maybe.map Select.optionValue picked, accountName = Maybe.map Select.optionLabel picked }
             }
             |> Grid.required
+            |> Grid.pinned
         , Grid.text (Grid.columnId "description") { header = "Description", get = .description, set = \value row -> { row | description = value } }
         , Grid.number (Grid.columnId "quantity") { header = "Quantity", get = .quantity, set = \value row -> { row | quantity = value } }
             |> Grid.range 0 10000
@@ -652,15 +700,22 @@ view playground settings _ model =
                 , code = Just longGridCode
                 }
                 (Grid.view LongGridMsg (longAttributes settings) model.longGrid)
+            , Doc.configuredExample playground
+                [ "DataGrid" ]
+                { title = "Two thousand products with totals"
+                , description = Just "Grid.virtual with Grid.pinned on SKU and a footer (footerAverage, footerSum): the footer row stays at the bottom of the box while the rows scroll under it, and SKU stays at the start while the grid scrolls sideways. ArrowDown from the last row (or Mod+End) reaches the footer."
+                , code = Just totalsGridCode
+                }
+                (Grid.view TotalsGridMsg (totalsAttributes settings) model.totalsGrid)
             ]
         , Doc.configuredSection playground
             [ "DataGrid" ]
             "A wide grid with accounts from the server"
-            "Journal lines with more columns than fit: the Line column is pinned and stays in view while the grid scrolls sideways. The Account column is searched on the server as you type (a pretend server with 309 accounts answers after a moment): type \"19\" or \"rent\" and pick from the suggestions, or type the start of one name (\"1920\" picks \"1920 Operating bank account\"). The status line says \"Searching…\" and \"No matches\". Total is computed from the quantity and the unit price as they are edited, before anything is saved."
+            "Journal lines with more columns than fit: the Line and Account columns are pinned and stay in view while the grid scrolls sideways. The Account column is searched on the server as you type (a pretend server with 309 accounts answers after a moment): type \"19\" or \"rent\" and pick from the suggestions, or type the start of one name (\"1920\" picks \"1920 Operating bank account\"). The status line says \"Searching…\" and \"No matches\". Total is computed from the quantity and the unit price as they are edited, before anything is saved."
             [ Doc.configuredExample playground
                 [ "DataGrid" ]
                 { title = "Journal lines"
-                , description = Just "Grid.pinned on the first column; Grid.serverChoice with the answer as options, searched when Grid.query accountColumn changes (Alt+Down asks again after a failed search); Grid.computed for the line total."
+                , description = Just "Grid.pinned on the first two columns (they stay side by side); Grid.serverChoice with the answer as options, searched when Grid.query accountColumn changes (Alt+Down asks again after a failed search); Grid.computed for the line total."
                 , code = Just journalCode
                 }
                 (Grid.view JournalMsg (journalAttributes settings model) model.journalGrid)
@@ -966,6 +1021,30 @@ Grid.view LongGridMsg
     model.longGrid"""
 
 
+totalsGridCode : String
+totalsGridCode =
+    """-- a virtual grid with a pinned column and a footer of totals
+Grid.view TotalsGridMsg
+    [ Grid.ariaLabel "Long product list with totals"
+    , Grid.rowId Ids.string .sku
+    , Grid.remote (Remote.Loaded model.products) -- two thousand rows
+    , Grid.virtual
+    , Grid.columns
+        [ Grid.text skuColumn { header = "SKU", get = .sku, set = \\value row -> { row | sku = value } }
+            |> Grid.readOnly
+            |> Grid.pinned
+        , Grid.text nameColumn { header = "Product", get = .name, set = \\value row -> { row | name = value } }
+        , Grid.money Money.nok priceColumn { header = "Price (NOK)", get = .price, set = \\value row -> { row | price = value } }
+            |> Grid.footerAverage
+        , Grid.number stockColumn { header = "Stock", get = .stock >> Maybe.map toFloat, set = \\value row -> { row | stock = Maybe.map round value } }
+            |> Grid.whole
+            |> Grid.footerSum
+        , Grid.date availableFromColumn { header = "Available from", get = .availableFrom, set = \\value row -> { row | availableFrom = value } }
+        ]
+    ]
+    model.totalsGrid"""
+
+
 journalCode : String
 journalCode =
     """-- model: { lines : List Line, journalGrid : Grid.State String
@@ -976,14 +1055,14 @@ JournalMsg inner ->
             Grid.update inner model.journalGrid
     in
     if Grid.query accountColumn grid /= Grid.query accountColumn model.journalGrid then
-        case Grid.query accountColumn grid of
-            Just text ->
-                ( { model | journalGrid = grid, accounts = Remote.refresh model.accounts, searchedFor = text }
-                , Cmd.batch [ Cmd.map JournalMsg cmd, searchAccounts text ]
-                )
+        if Grid.query accountColumn grid == "" then
+            -- nothing to search for: no suggestions, and a late answer is dropped
+            ( { model | journalGrid = grid, accounts = Remote.NotAsked, searchedFor = "" }, Cmd.map JournalMsg cmd )
 
-            Nothing ->
-                ( { model | journalGrid = grid }, Cmd.map JournalMsg cmd )
+        else
+            ( { model | journalGrid = grid, accounts = Remote.refresh model.accounts, searchedFor = Grid.query accountColumn grid }
+            , Cmd.batch [ Cmd.map JournalMsg cmd, searchAccounts (Grid.query accountColumn grid) ]
+            )
 
     else
         ( { model | journalGrid = grid }, Cmd.map JournalMsg cmd )
@@ -1004,10 +1083,11 @@ AccountsFound text answer ->
     accountColumn
     { header = "Account"
     , options = model.accounts
-    , get = \\row -> Maybe.map2 (\\number name -> { value = number, label = name }) row.account row.accountName
-    , set = \\picked row -> { row | account = Maybe.map .value picked, accountName = Maybe.map .label picked }
+    , get = \\row -> Maybe.map2 Select.option row.account row.accountName
+    , set = \\picked row -> { row | account = Maybe.map Select.optionValue picked, accountName = Maybe.map Select.optionLabel picked }
     }
     |> Grid.required
+    |> Grid.pinned
 , Grid.number quantityColumn { header = "Quantity", get = .quantity, set = \\value row -> { row | quantity = value } }
 , Grid.number priceColumn { header = "Unit price", get = .price, set = \\value row -> { row | price = value } }
 , Grid.computed totalColumn

@@ -75,6 +75,19 @@ Traps:
   (`filterValue` is optional: it makes the filter hold codes instead of labels).
 - `Table.currentRow` marks the open row. Keep the drawer body in `RemoteView` so
   loading and failure need no `case` of yours.
+- A server table (`Table.server { total = ... }`): `Nothing` means "the server does not count", and
+  while the first page loads it is fine (the range then reads "of more than" the page size). Keep the last
+  `Just` count you learned in your model (update it on every answer that has a count) and pass it again while the next page loads or after a failed page, or the pagination falls back to
+  "more than N".
+- A select filter in server mode needs `filterOptions` (the table only sees one page). The query holds
+  the option `value` (or the column's `filterValue` code), never the label:
+
+  ```elm
+  Table.badge (Table.columnId "status") "Status" statusBadge
+      [ Table.filterOptions [ { value = "shipped", label = "Shipped" }, { value = "open", label = "Open" } ] ]
+  -- the user ticks "Shipped" and "Open"; Table.query model.table then has
+  -- filters = [ ( Table.columnId "status", Table.OneOf [ "shipped", "open" ] ) ]
+  ```
 
 Real: [kitchen-sink Main.elm](../apps/kitchen-sink/src/Main.elm) (`OpenDrawer`,
 `DrawerMsg`, the `Table.view` with `Table.remote`/`Table.onRetry`); the detail pane
@@ -84,6 +97,10 @@ with `RemoteView` and a retry is `record-detail` in
 ## 2. Edit form with server errors and a 409 conflict
 
 Modules: `Form`, `Form.Spec`, `Form.Submission`, `Form.Layout`, `ConflictResolver`, `Ids`.
+
+For a plain 409 only (keep the edits, show the server's version), [recipe 14](#14-a-save-answered-with-409-keep-the-edits-show-the-servers-version) is enough.
+`ConflictResolver` field values are text (`Maybe String`): a number goes in with `String.fromInt` or `String.fromFloat`
+and comes back with `String.toInt` or `String.toFloat`.
 
 ```elm
 type alias Failure = { status : Int, fields : List Submission.Problem, problem : Remote.Problem }
@@ -116,7 +133,7 @@ update msg model =
         Saved ticket result ->
             let
                 ( form, cmd ) =
-                    Form.finish ticket (Result.map (\_ -> "Saved.") result |> Result.mapError toError) customerForm model.form
+                    Form.finish ticket (Result.map (\_ -> Locale.pick (Settings.locale model.settings) { nb = "Lagret.", en = "Saved." }) result |> Result.mapError toError) customerForm model.form
             in
             case result of
                 Err failure ->
@@ -166,6 +183,10 @@ Traps:
   ancestor of the three-way merge. Reapply only edits the form; saving again uses the new version.
 - `ConflictResolver.reset` when you begin another record. Never overwrite the draft on a 409.
 - Do not keep a second save status; draw `Form.submission`.
+- A `Tree`, `DataGrid` or `PermissionMatrix` has no form kind. Put it next to the form,
+  keep its state in your model, check it before submit and hand its problems to `Form.outside`.
+- `ConflictResolver` lists only the fields that differ; add `ConflictResolver.showUnchangedFields`
+  to list every field. Its values are text.
 
 Real: [realworld Main.elm](../apps/realworld/src/Main.elm) (`SaveArticle`, `ArticleSaved`,
 `finishForm`, `viewEditor`), its [Forms.elm](../apps/realworld/src/Forms.elm) and 422 mapping
@@ -1198,7 +1219,7 @@ update msg model =
             else ( { model | form = form }, Cmd.map FormMsg cmd )
 
         Saved ticket (Ok saved) ->
-            Form.finish ticket (Ok "Saved.") customerForm model.form
+            Form.finish ticket (Ok (Locale.pick (Settings.locale model.settings) { nb = "Lagret.", en = "Saved." })) customerForm model.form
                 |> Tuple.mapBoth (\form -> { model | form = Form.markClean form, base = saved }) (Cmd.map FormMsg)
 
         FormMsg inner ->
@@ -1735,3 +1756,148 @@ them in a footer:
     Table.footer (\_ -> Dict.get "amount" (ServerList.totals model.invoices) |> Maybe.withDefault "")
 
 They stay while the list asks again, like the rows on screen.
+
+## 21. Keeping the page language in step with Settings.locale
+
+Modules: `Settings`, `Locale`. WCAG 3.1.1 (language of page): `<html lang>` must name the
+language of the text. Klar has no ports, so it cannot set the attribute; your application
+does, in one place, and `Locale.toCode` gives the code (`"en"` or `"nb"`). `AppShell` already
+sets `lang` on its own root element; the port covers `<html>` itself (the document, overlays and
+anything outside the shell).
+
+```elm
+port module Main exposing (main)
+
+port setLang : String -> Cmd msg
+
+changeLocale locale model =
+    ( { model | settings = Settings.withLocale locale model.settings }
+    , setLang (Locale.toCode locale)
+    )
+
+init flags =
+    let
+        locale =
+            Locale.fromCode flags.locale |> Maybe.withDefault Locale.default
+    in
+    ( { settings = Settings.default |> Settings.withLocale locale }
+    , setLang (Locale.toCode locale)
+    )
+```
+
+On the JavaScript side, next to `Elm.Main.init`:
+
+```js
+app.ports.setLang.subscribe(function (lang) {
+  document.documentElement.lang = lang;
+});
+```
+
+Traps:
+
+- Call `setLang` on init too: the static `<html lang="en">` of `index.html` is wrong for a
+  user who stored Norwegian, until the first change.
+- Every place that changes the locale (a language switch, loading the user's saved
+  preference after sign-in) goes through `changeLocale`, which sets the locale and the
+  command together; never `Settings.withLocale` on its own in a second place.
+- A section of text in another language than the page (a quotation, a product name in
+  English on a Norwegian page) gets its own `Attr.lang`; the page's language is the one of
+  the interface.
+
+## 22. Switching pages safely (pageKey)
+
+Modules: `AppShell` (`AppShell.pageKey`), or `Html.Keyed` from elm/html without it. Elm
+patches a page switch in place: the order form becomes the order page by changing the
+elements that are there, and the one `Html.map` above them is pointed at the new page's
+message. An input that has focus and is removed during that patch fires `blur`, and the
+old page's message goes through the new page's mapping. A component's `update` then gets
+a message of another type; with `--optimize` that throws
+`Cannot read properties of undefined (reading '$')` (the message is lost) or stores a
+value of the wrong type in the model, which can fail later. A key per kind of page makes Elm
+take the old page out whole and put the new one in, so the blur arrives as the old
+page's own message, which `update` ignores when that page is gone.
+
+With `AppShell`, one attribute; the `Html.map` stays in the content:
+
+```elm
+pageKind : Page -> String
+pageKind page =
+    case page of
+        Orders _ ->
+            "orders"
+
+        Order _ ->
+            "order"
+
+        OrderForm form ->
+            "order-form/" ++ form.id
+
+view : Model -> Browser.Document Msg
+view model =
+    { title = "Acme Operations"
+    , body =
+        [ AppShell.view
+            [ AppShell.state ShellMsg model.shell
+            , AppShell.pageKey (pageKind model.page)
+            ]
+            [ viewPage model ]
+        ]
+    }
+
+viewPage : Model -> Html Msg
+viewPage model =
+    case model.page of
+        Orders page ->
+            Html.map OrdersMsg (Page.Orders.view page)
+
+        Order page ->
+            Html.map OrderMsg (Page.Order.view page)
+
+        OrderForm page ->
+            Html.map OrderFormMsg (Page.OrderForm.view page)
+```
+
+Without `AppShell`, the page's root is a keyed node with one child:
+
+```elm
+viewMain : Model -> Html Msg
+viewMain model =
+    Html.Keyed.node "div"
+        [ Attr.class "page" ]
+        [ ( pageKind model.page, viewPage model ) ]
+```
+
+And the message of a page that is gone is dropped, never forwarded:
+
+```elm
+update : Msg -> Model -> ( Model, Cmd Msg )
+update msg model =
+    case ( msg, model.page ) of
+        ( OrderFormMsg sub, OrderForm page ) ->
+            let
+                ( next, cmd ) =
+                    Page.OrderForm.update sub page
+            in
+            ( { model | page = OrderForm next }, Cmd.map OrderFormMsg cmd )
+
+        _ ->
+            ( model, Cmd.none )
+```
+
+Traps:
+
+- The `Html.map` goes inside the keyed child (`viewPage` above). A map around the keyed
+  node, or around the whole `AppShell.view`, whose function depends on the page is shared
+  by both pages and the bug is back; one with the same function on every page is harmless.
+- One key per kind of page: the same key on both renders reuses the elements and patches
+  them again.
+- Key the node on every render, on every page. A page with no key after one with a key,
+  or the other way round, is not protected; with `AppShell`, pass `pageKey` on every page.
+- Two pages of one kind (order 10481, then order 10482) share their elements and their
+  mapping under a key that is only the kind, so the first form's blur reaches the second
+  form's state. Add the entity id to the key when that matters (`"order-form/" ++ id`);
+  leave it out when the page should keep its elements (focus, an open popup) while only
+  its data changes.
+- The element that holds the key stays, so its id and the shell's focus after navigation
+  (to the content area, the `main` element) work as before; everything inside the page is
+  new, so focus that was inside the old page is gone, as it is after any new page.

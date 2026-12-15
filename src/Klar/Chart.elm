@@ -11,7 +11,7 @@ module Klar.Chart exposing
     , scatter, scatterRemote
     , Point, point, pointSize, pointLabel, PointSeries, pointSeries, pointSlot, pointTone, joined, labelled
     , xAxisLabel, yAxisLabel, xMin, xMax, xValueFormat, sizeLabel
-    , Grid, grid, heatmap, heatmapRemote, states
+    , Grid, grid, heatmap, heatmapRemote
     , onSelect
     , centerLabel, centerCaption, range, thresholds
     , onRetry, emptyText
@@ -42,7 +42,11 @@ Quick path: `line` or `bar` with `categories` and a list of `series`; for a time
 
     Chart.gauge
         [ Chart.range 0 100
-        , Chart.thresholds [ ( 70, Success ), ( 90, Warning ), ( 100, Danger ) ]
+        , Chart.thresholds
+            [ { upTo = 70, label = "Normal", tone = Success }
+            , { upTo = 90, label = "High", tone = Warning }
+            , { upTo = 100, label = "Critical", tone = Danger }
+            ]
         ]
         82
 
@@ -138,7 +142,15 @@ order), drawn on the points of a line or combo chart, on the points of a scatter
 chart and in their legend swatches, so series stay apart for a reader who cannot
 tell the colors apart and in Windows high contrast. A series pinned with `withSlot`
 or `pointSlot` takes the shape of its slot; one with a tone, the shape of its place
-in the list. The last point of every line always shows its marker.
+in the list. The last point of every line always shows its marker. The same eight
+colors are the categories of `Klar.TimeGrid` (`TimeGrid.category`, counted from 0:
+`TimeGrid.category 0` is slot 1).
+
+The modifiers of a `Series` use `with` (`withSlot`, `withTone`), like the other
+modules with one kind of item (`Select.withTone`, `Timeline.withTone`). A `Segment`
+and a `PointSeries` share this module with it, so their modifiers carry their
+builder's name (`segmentSlot`, `segmentTone`; `pointSlot`, `pointTone`, and for one
+point `pointSize`, `pointLabel`). A flag is a bare word (`dashed`, `joined`, `labelled`).
 
 Data from the backend goes to the sister of the chart that takes a `Remote`
 (`lineRemote`, `barRemote`, `donutRemote`, `sparklineRemote`, `gaugeRemote`,
@@ -201,7 +213,7 @@ axes and in the tooltips follow the language too, or your own `valueFormat`.
 
 # Heat maps
 
-@docs Grid, grid, heatmap, heatmapRemote, states
+@docs Grid, grid, heatmap, heatmapRemote
 
 
 # Selecting a category or segment
@@ -309,6 +321,9 @@ position in the list. A slot is a place in the chart palette of the theme, not a
 [Klar.Color](Klar-Color): a chart has no colors of your own, so it keeps its contrast. Use it to keep a color stable when series come and go.
 
     Chart.series "Returns" [ 2, 3, 1 ] |> Chart.withSlot 4
+
+The palette is the one of `TimeGrid.category`, which counts from 0: slot 4 here is
+`TimeGrid.category 3` there, so a calendar and its chart can share a color.
 
 -}
 withSlot : Int -> Series -> Series
@@ -440,8 +455,8 @@ in English, `21. sep.` in Norwegian, see `Format.dateShort`), so that eight of t
 fit under a half page chart, and the tooltip and the text alternative write the
 whole date. `categories`, `dates` and `times` replace each other.
 
-A line or vertical bar chart puts dates that are not evenly spaced at their place
-in time, with ticks by day, week, month, quarter or year, and a dashed line over
+A line, vertical bar or `combo` chart puts dates that are not evenly spaced at their
+place in time, with ticks by day, week, month, quarter or year, and a dashed line over
 a gap where no data is. The text alternative and the table still list every
 value, in the order given.
 
@@ -449,6 +464,10 @@ value, in the order given.
 
 For moments within a day (samples every 5 minutes, counts per hour) use `times`, not one
 date per value.
+
+An annotation on a `dates` chart is given as a moment (`annotationAt`), like on a
+`times` chart: turn a `Date` into its first moment in the zone of the `settings`,
+`Chart.annotationAt (Date.toPosix (Settings.zone model.settings) launchDate) "Launch"`.
 
 -}
 dates : List Date -> Attribute msg
@@ -477,8 +496,8 @@ each day starts; a span too long for 12-hour steps gets the ticks of `dates` (da
 weeks, months ...). Vertical bars are placed the same way, each as wide as the smallest
 step, so bars never overlap; on a line the pointer's target of a moment reaches halfway
 to its neighbours. A horizontal bar chart keeps a row per moment, named by its whole
-date and time. A `combo` chart is not placed in time: it keeps a slot per moment, labelled
-`14:05`, or `15 Dec 14:05` when the moments cover several days.
+date and time. A `combo` chart is placed in time like a vertical bar chart, its lines like
+a line chart's.
 
 The tooltip, the keyboard (the arrow keys walk the moments in time order), the trend note
 (its "from ... to ..." in time order too) and the hidden data table write each moment
@@ -630,7 +649,7 @@ short label beside it: a target, an alert threshold, a budget.
 It is drawn by `line`, `bar`, `combo` (against the left-hand axis, in its format)
 and `scatter` (against the vertical axis); in a `horizontal` bar chart it stands
 upright, since the value axis is horizontal there. The other charts ignore it; for
-the zones of a gauge or meter use `thresholds`. The axis always reaches the line's
+the zones of a gauge, meter or heat map use `thresholds`. The axis always reaches the line's
 value, so the line is never off the chart, unless a fixed `yMin` or `yMax` leaves
 it out: then the limit wins and only the text below says where the line is.
 
@@ -707,6 +726,11 @@ the zone of the `settings`. A chart with `categories` leaves it out; use
 `annotationOn` there.
 
     Chart.annotationAt deploy.at "Deploy 2.4"
+
+On a `dates` axis an annotation for a `Date` takes the date's first moment, in the
+same zone as the `settings`:
+
+    Chart.annotationAt (Date.toPosix (Settings.zone model.settings) launchDate) "Launch"
 
 -}
 annotationAt : Time.Posix -> String -> Annotation
@@ -846,20 +870,41 @@ range arg1 arg2 =
     fromCoreAttribute (Config.range arg1 arg2)
 
 
-{-| Zones of a gauge or meter: the upper limit of each zone and its meaning. The
-zone the value falls in colors the gauge and the value of the meter. A meter also
-draws every zone on its track, and a gauge a tick at each limit.
+{-| Zones by upper limit for a gauge, meter or heat map: each zone has an upper
+limit, a name and a meaning. A value is in the first zone whose limit it does not
+exceed; beyond the last limit, in the last zone.
 
-    Chart.thresholds [ ( 70, Success ), ( 90, Warning ), ( 100, Danger ) ]
+    Chart.thresholds
+        [ { upTo = 70, label = "Normal", tone = Success }
+        , { upTo = 90, label = "High", tone = Warning }
+        , { upTo = 100, label = "Critical", tone = Danger }
+        ]
 
-Here values up to 70 are good, up to 90 a warning, and up to 100 dangerous. Let the
-last limit be the top of the `range`: a value beyond it takes the color of the last
-zone, but a meter leaves the part of its track after the last limit uncolored. The
-zones are sorted by limit. Without thresholds the whole scale has the `tone` of the
-chart.
+Here values up to 70 are normal, up to 90 high, and above that critical.
+
+  - **gauge and meter**: the zone the value is in colors the gauge and the value of
+    the meter, and screen readers hear its name after the value ("84 %, High"). A
+    meter draws every zone on its track, a gauge a tick at each limit. Let the last
+    limit be the top of the `range`: a meter leaves the part of its track after the
+    last limit uncolored. Without thresholds the whole scale has the `tone` of the
+    chart.
+  - **heatmap**: the cells are colored by their zone instead of the scale; use it when
+    the reader acts on the state (ok, warning, critical), not on the size of the
+    number. Color is never the only cue: every cell's tooltip, keyboard text and
+    data table cell says the zone after the value ("Mon · 14:00: 93 %, Critical"),
+    the legend lists the zones by name, and the summary before the data table counts
+    the cells of each zone ("Critical: 3 cells."). For a map of states alone, give
+    the cells the numbers of the zones (0, 1, 2) and `Chart.valueFormat (\_ -> "")`:
+    the words are then the name alone.
+
+An empty `label` gives the zone no name: nothing is said after the value and the
+heat map legend leaves it out, so on a heat map name every zone. The zones are sorted
+by limit; a limit that is not a finite number leaves its zone out. The last
+`thresholds` given wins; the other charts ignore it. Write the names in the language
+of the page: they are your text.
 
 -}
-thresholds : List ( Float, Tone ) -> Attribute msg
+thresholds : List { upTo : Float, label : String, tone : Tone } -> Attribute msg
 thresholds arg1 =
     fromCoreAttribute (Config.thresholds arg1)
 
@@ -961,7 +1006,11 @@ gauge arg1 arg2 =
     Chart.meter
         [ Chart.range 0 100
         , Chart.title "Warehouse fill"
-        , Chart.thresholds [ ( 70, Success ), ( 90, Warning ), ( 100, Danger ) ]
+        , Chart.thresholds
+            [ { upTo = 70, label = "Normal", tone = Success }
+            , { upTo = 90, label = "High", tone = Warning }
+            , { upTo = 100, label = "Critical", tone = Danger }
+            ]
         ]
         84
 
@@ -1190,8 +1239,8 @@ type Point
 
 
 {-| A named group of points that share a color and a legend entry: the data of a
-scatter chart. Make one with `pointSeries`, adjust it with `pointSlot` and
-`pointTone`, and pass a list of them to `scatter`.
+scatter chart. Make one with `pointSeries`, adjust it with `pointSlot`,
+`pointTone`, `joined` and `labelled`, and pass a list of them to `scatter`.
 -}
 type PointSeries
     = PointSeries
@@ -1305,6 +1354,35 @@ shows for two or more series, each category has a tooltip with the values of all
 its series, and the hidden data table has a column per series. With `onSelect` every
 category is a button.
 
+On a time axis (`dates` or `times`) a combo chart is placed in time like a vertical bar
+chart: dates that are not evenly spaced and all moments sit at their place, with the
+ticks of the time axis, each bar as wide as the smallest step between two dates (so
+bars never overlap), and a line is bridged by a dashed line over a hole in the dates.
+The arrow keys walk the days in time order, and the hidden table lists them in the order
+given. Daily revenue with its 7-day average:
+
+    import Klar.Chart as Chart
+    import Klar.Date exposing (Date)
+
+    dailyRevenue : List { day : Date, amount : Float } -> Html msg
+    dailyRevenue days =
+        let
+            amounts =
+                List.map .amount days
+
+            -- the mean of a day's value and the six values before it
+            average i =
+                let
+                    week =
+                        List.drop (max 0 (i - 6)) (List.take (i + 1) amounts)
+                in
+                List.sum week / toFloat (max 1 (List.length week))
+        in
+        Chart.combo [ Chart.title "Daily revenue", Chart.dates (List.map .day days) ]
+            [ Chart.series "Revenue" amounts |> Chart.asBars
+            , Chart.series "7-day average" (List.indexedMap (\i _ -> average i) amounts)
+            ]
+
 -}
 combo : List (Attribute msg) -> List Series -> Html msg
 combo arg1 arg2 =
@@ -1312,8 +1390,8 @@ combo arg1 arg2 =
 
 
 {-| A combo chart from a `Remote`, with every state of `lineRemote`: it takes the
-same `Data`, with its categories (`byCategory`) or days (`byDate`) and its series
-together.
+same `Data`, with its categories (`byCategory`), days (`byDate`) or moments (`byTime`)
+and its series together.
 
     Chart.comboRemote [ Chart.secondaryUnit "%", Chart.onRetry ReloadSales ]
         (Remote.map
@@ -1553,44 +1631,13 @@ or 60 rows).
 
 With `onSelect` every cell is a button that sends its index counted row by row
 (`row * columnCount + column`). The hidden data table has a row per grid row. With
-`states` the cells are colored by named states (ok, warning, critical) instead of the
-scale.
+`thresholds` the cells are colored by named zones (ok, warning, critical) instead of
+the scale.
 
 -}
 heatmap : List (Attribute msg) -> Grid -> Html msg
 heatmap arg1 arg2 =
     Heatmap.heatmap (List.map unwrapAttribute arg1) (unwrapGrid arg2)
-
-
-{-| Colors the cells of a `heatmap` by named states instead of a scale: each state
-has an upper limit, a name and a meaning. A cell is in the first state whose limit
-its value does not exceed; beyond the last limit, in the last state. Use it when the
-reader acts on the state (ok, warning, critical), not on the size of the number.
-By default a heat map has no states and uses its scale.
-
-    Chart.heatmap
-        [ Chart.unit "%"
-        , Chart.states
-            [ { upTo = 70, label = "OK", tone = Success }
-            , { upTo = 90, label = "Warning", tone = Warning }
-            , { upTo = 100, label = "Critical", tone = Danger }
-            ]
-        ]
-        cpuGrid
-
-Color is never the only cue: every cell's tooltip, keyboard text and data table cell
-says its state after its value ("Mon · 14:00: 93 %, Critical"), the legend lists the
-states with their names, and the summary before the data table counts the cells of
-each state ("Critical: 3 cells."). For a map of states alone, give the cells the
-numbers of the states (0, 1, 2) and `Chart.valueFormat (\_ -> "")`: the words are then
-the state alone. The states are sorted by limit; a limit that is not a finite number
-leaves its state out. The last `states` given wins; the other charts ignore it. Write
-the names in the language of the page: they are your text.
-
--}
-states : List { upTo : Float, label : String, tone : Tone } -> Attribute msg
-states arg1 =
-    fromCoreAttribute (Config.states arg1)
 
 
 {-| A heat map from a `Remote`, with every state of `lineRemote`.

@@ -1,8 +1,9 @@
 module DataGridPinnedTest exposing (suite)
 
-{-| `Klar.DataGrid.pinned`: the first column stays in view while the grid scrolls
-sideways (its header, cells and footer cell are sticky, on a ground of their own,
-with a line at the edge), and only the first column can be pinned.
+{-| `Klar.DataGrid.pinned`: the leading pinned columns stay in view while the grid
+scrolls sideways (their headers, cells and footer cells are sticky, side by side, on a
+ground of their own, with a line at the edge of the last), by `Klar.Table.pinned`'s rule:
+a pinned column after one that scrolls scrolls too, and at least one column scrolls.
 -}
 
 import Expect
@@ -17,12 +18,22 @@ import Test.Html.Selector as S
 
 
 type alias Student =
-    { id : String, name : String, minutes : Maybe Float }
+    { id : String, name : String, code : String, minutes : Maybe Float }
 
 
 students : List Student
 students =
-    [ { id = "s1", name = "Ada", minutes = Just 5 }, { id = "s2", name = "Bo", minutes = Nothing } ]
+    [ { id = "s1", name = "Ada", code = "A1", minutes = Just 5 }, { id = "s2", name = "Bo", code = "B2", minutes = Nothing } ]
+
+
+code : Grid.ColumnId
+code =
+    Grid.columnId "code"
+
+
+codeColumn : Grid.Column Student
+codeColumn =
+    Grid.text code { header = "Code", get = .code, set = \v s -> { s | code = v } }
 
 
 name : Grid.ColumnId
@@ -94,18 +105,57 @@ suite =
                     , \q -> q |> Query.find [ S.attribute (Html.Attributes.attribute "role" "grid") ] |> Query.has [ S.class "klar-data-grid__table--pinned" ]
                     ]
                     (html [ nameColumn |> Grid.pinned, minutesColumn ])
-        , test "a later column given pinned scrolls with the rest" <|
+        , test "a later column given pinned, after one that scrolls, scrolls with the rest" <|
             \_ ->
                 pinnedCount [ nameColumn, minutesColumn |> Grid.pinned ] 0
+        , test "two leading pinned columns both stay: headers, cells and footer cells (2 * 4)" <|
+            \_ ->
+                pinnedCount [ nameColumn |> Grid.pinned, codeColumn |> Grid.pinned, minutesColumn ] 8
+        , test "only the last of them draws the line at the edge" <|
+            \_ ->
+                Expect.all
+                    [ \q -> q |> Query.find [ S.id (cellOf "s1" name) ] |> Query.hasNot [ S.class "klar-data-grid__cell--pin-edge" ]
+                    , \q -> q |> Query.find [ S.id (cellOf "s1" code) ] |> Query.has [ S.class "klar-data-grid__cell--pin-edge" ]
+                    , \q -> q |> Query.findAll [ S.class "klar-data-grid__cell--pin-edge" ] |> Query.count (Expect.equal 4)
+                    ]
+                    (html [ nameColumn |> Grid.pinned, codeColumn |> Grid.pinned, minutesColumn ])
+        , test "each pinned cell says its place among the pinned columns, and the table how many there are" <|
+            \_ ->
+                Expect.all
+                    [ \q -> q |> Query.find [ S.id (cellOf "s1" name) ] |> Query.has [ S.attribute (Html.Attributes.attribute "style" "--klar-data-grid-pin-at:0") ]
+                    , \q -> q |> Query.find [ S.id (cellOf "s1" code) ] |> Query.has [ S.attribute (Html.Attributes.attribute "style" "--klar-data-grid-pin-at:1") ]
+                    , \q -> q |> Query.find [ S.attribute (Html.Attributes.attribute "role" "grid") ] |> Query.has [ S.attribute (Html.Attributes.attribute "style" "--klar-data-grid-pins:2") ]
+                    ]
+                    (html [ nameColumn |> Grid.pinned, codeColumn |> Grid.pinned, minutesColumn ])
+        , test "a pinned column after one that scrolls scrolls too" <|
+            \_ ->
+                pinnedCount [ nameColumn |> Grid.pinned, codeColumn, minutesColumn |> Grid.pinned ] 4
+        , test "at least one column scrolls: if every column is pinned, the last one scrolls" <|
+            \_ ->
+                Expect.all
+                    [ \q -> q |> Query.findAll [ S.class "klar-data-grid__cell--pinned" ] |> Query.count (Expect.equal 8)
+                    , \q -> q |> Query.find [ S.id (cellOf "s1" minutes) ] |> Query.hasNot [ S.class "klar-data-grid__cell--pinned" ]
+                    ]
+                    (html [ nameColumn |> Grid.pinned, codeColumn |> Grid.pinned, minutesColumn |> Grid.pinned ])
         , test "no pinned column, no pinned cells and no pinned table" <|
             \_ ->
                 html [ nameColumn, minutesColumn ]
                     |> Query.findAll [ S.class "klar-data-grid__table--pinned" ]
                     |> Query.count (Expect.equal 0)
-        , test "the pinned cells are sticky at the start, over the others, with a line at the edge" <|
+        , test "the pinned cells are sticky at the start, each after the pinned columns before it, over the others" <|
             \_ ->
                 Css.rules
-                    |> String.contains ".klar-data-grid__table--pinned .klar-data-grid__cell--pinned{position: sticky;inset-inline-start: 0;z-index: var(--klar-z-sticky);border-inline-end: 1px solid var(--klar-border)}"
+                    |> String.contains ".klar-data-grid__table--pinned .klar-data-grid__cell--pinned{position: sticky;inset-inline-start: calc(var(--klar-data-grid-pin-at,0) * var(--klar-data-grid-pin-w));z-index: var(--klar-z-sticky)}"
+                    |> Expect.equal True
+        , test "the last pinned column draws the line at the edge" <|
+            \_ ->
+                Css.rules
+                    |> String.contains ".klar-data-grid__table--pinned .klar-data-grid__cell--pin-edge{border-inline-end: 1px solid var(--klar-border)}"
+                    |> Expect.equal True
+        , test "the pinned columns are 12rem each, side by side" <|
+            \_ ->
+                Css.rules
+                    |> String.contains ".klar-data-grid__table--pinned .klar-data-grid__row{grid-template-columns: repeat(var(--klar-data-grid-pins,1),var(--klar-data-grid-pin-w))}"
                     |> Expect.equal True
         , test "they have an opaque ground, before the tints so a changed or selected cell keeps its own" <|
             \_ ->
@@ -122,15 +172,15 @@ suite =
 
                     _ ->
                         Expect.fail "a rule is missing"
-        , test "a focused cell is scrolled clear of the pinned column: the other cells' focus targets keep its width as scroll margin" <|
+        , test "a focused cell is scrolled clear of the pinned columns: the other cells' focus targets keep their width as scroll margin" <|
             \_ ->
                 Css.rules
-                    |> String.contains ".klar-data-grid__cell:not(.klar-data-grid__cell--pinned) :is(.klar-data-grid__clipboard,.klar-data-grid__input){scroll-margin-inline-start: var(--klar-data-grid-pin-w)}"
+                    |> String.contains ".klar-data-grid__cell:not(.klar-data-grid__cell--pinned) :is(.klar-data-grid__clipboard,.klar-data-grid__input){scroll-margin-inline-start: var(--klar-data-grid-pins-w)}"
                     |> Expect.equal True
         , test "no scroll padding on the box, which would throw the sideways scroll back on a move in the pinned column" <|
             \_ ->
                 Css.rules
-                    |> String.contains "scroll-padding-inline-start: var(--klar-data-grid-pin-w)"
+                    |> String.contains "scroll-padding-inline-start: var(--klar-data-grid-pins-w)"
                     |> Expect.equal False
         , test "a focused pinned cell (its problem bubble) is over the pinned cells of the rows below" <|
             \_ ->

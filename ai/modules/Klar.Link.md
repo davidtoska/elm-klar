@@ -17,6 +17,7 @@ type alias Target = Link.Destination.Target
 internal : String -> Target
 external : String -> Maybe Target
 download : { fileName : String, mimeType : String, content : String } -> Target
+serverFile : { url : String, fileName : String } -> Target
 
 -- Attributes
 type Attribute msg  -- opaque: no constructors are exposed
@@ -54,8 +55,8 @@ Do not use when: the click is an action and not a navigation (as `Klar.Button`).
 
     Link.view [ Link.current (model.route == Route.Orders) ] (Link.internal "/orders") "Orders"
 
-**The destination is a `Target`**, made by `internal`, `external` or
-`download`, and no other string ever becomes an `href`; a
+**The destination is a `Target`**, made by `internal`, `external`,
+`download` or `serverFile`, and no other string ever becomes an `href`; a
 [Klar.Button](Klar.Button.md) that is a link (`Button.href`) takes the same
 `Target`. `external` accepts only `http`, `https`,
 `mailto` and `tel` and answers `Nothing` for anything else, so a `javascript:`
@@ -90,6 +91,9 @@ navigation (an action, a skip link, an error-summary entry).
 **A file to save** is a `download` target: the text is put in the link itself
 (a `data:` address, encoded so that any character is safe), the browser saves it
 under the name given instead of opening it, and no request goes to a server.
+**A file that the server makes** (an export of the rows behind a filter) is a
+`serverFile` target: a real `<a href download>` to a path of your application.
+`download` is for a file built here, `serverFile` for a file built there.
 
 **Disabled and current.** A `disabled` link has no `href`, so it cannot be
 followed, but it stays in the tab order: it is drawn dimmed and a screen reader
@@ -129,7 +133,7 @@ readers, so make it say where the link leads ("Order 10001"), not "click here".
 type alias Target = Link.Destination.Target
 ```
 
-Where a link leads. Make one with `internal`, `external` or `download`; the
+Where a link leads. Make one with `internal`, `external`, `download` or `serverFile`; the
 type is opaque, so it always holds an address that has been checked.
 [`Button.href`](Klar.Button.md#href) takes it too. A compiler message may call it
 `Klar.Link.Destination.Target`: that is this same type, and the module is not
@@ -195,6 +199,43 @@ and `text/html` (which Elm does not allow in a `data:` address), becomes
 the download then fails without a message. The encoded text counts: a comma, a
 space or a line break takes 3 characters, a letter like `ø` 6, an emoji 12. A few
 hundred kilobytes of CSV is safe; let a server send a larger file.
+
+### `serverFile`
+
+```elm
+serverFile : { url : String, fileName : String } -> Target
+```
+
+A file that your server makes, as a link: `<a href="..." download="...">`.
+Use it for an export that is too large to build in the client, or that must
+respect what the server knows (the rights of the user, all the rows and not only
+the loaded ones). The `url` is a path of your application, as for `internal`
+(it never leaves the application); the browser saves the answer under
+`fileName` (a `Content-Disposition` header from the server may still name it),
+opens nothing in a tab, and the link is never taken over by
+`Browser.application`. It has the same keyboard and focus styles as every link.
+
+    -- a file you build here (a few hundred kilobytes at most):
+    Link.view [] (Link.download { fileName = "orders.csv", mimeType = "text/csv", content = csv }) "Download"
+
+    -- a file the server makes, from the query of a ServerList / Table:
+    Link.view [ Link.icon Icon.download ]
+        (Link.serverFile
+            { url = "/api/orders/export.csv?" ++ ordersQuery
+            , fileName = "orders.csv"
+            }
+        )
+        "Export all matching orders"
+
+The request is a plain navigation: it carries the session cookie but no
+`Authorization` header, and the API must be on the same origin as the page. With
+token sign-in, fetch the file with `Http` and save it with `File.Download.bytes`.
+The server must also answer an error with a status and not with a page, or the
+browser saves that page under `fileName`.
+
+Build `ordersQuery` from the same state as the list (the `ServerList` params
+you send to the list endpoint), so the file holds what the table shows. An empty
+`fileName` becomes `download`.
 
 ## Attributes
 
@@ -304,7 +345,7 @@ In a `Browser.application` you do not need it: Elm reports the click to
 `onUrlRequest` anyway, and `msg` would be sent as well. A link that opens in a
 new tab (a page on another site) ignores `onClick`: taking the click over would
 keep the browser from opening the tab, which is the point of the link. Such a link,
-and a `download` link, is always left to the browser.
+and a file link (`download`, `serverFile`), is always left to the browser.
 
 ### `settings`
 

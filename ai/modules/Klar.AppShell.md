@@ -51,6 +51,7 @@ sidebar : Html msg -> Attribute msg
 
 -- Content
 pageTitle : String -> Attribute msg
+pageKey : String -> Attribute msg
 contentMaxWidth : Int -> Attribute msg
 contentPadding : Int -> Attribute msg
 
@@ -232,30 +233,33 @@ the content of the current page:
                         model.userMenu
                     )
                 , AppShell.pageTitle (pageTitle model.page)
+                , AppShell.pageKey (pageToString model.page)
                 , AppShell.contentMaxWidth 1280
                 ]
                 [ viewPage model ]
             ]
         }
 
-    pageKeys : Ids Page
-    pageKeys =
+    pageIds : Ids Page
+    pageIds =
         Ids.list pageToString [ Orders, Customers, Reports ]
 
     navigation : List (SideNav.Entry Page msg)
     navigation =
         [ SideNav.section "Workspace"
-            [ SideNav.item pageKeys { key = Orders, label = "Orders", href = "#/orders" }
+            [ SideNav.item pageIds { key = Orders, label = "Orders", href = "#/orders" }
                 |> SideNav.withIcon Icon.clipboardCheck
-            , SideNav.item pageKeys { key = Customers, label = "Customers", href = "#/customers" }
+            , SideNav.item pageIds { key = Customers, label = "Customers", href = "#/customers" }
                 |> SideNav.withIcon Icon.users
-            , SideNav.item pageKeys { key = Reports, label = "Reports", href = "#/reports" }
+            , SideNav.item pageIds { key = Reports, label = "Reports", href = "#/reports" }
                 |> SideNav.withIcon Icon.barChart
             ]
         ]
 
 `Page` (here `Orders | Customers | Reports`) is also the key type of the menu,
-`pageToString` writes a page as text and `Ids.list` (from [Klar.Ids](Klar.Ids.md)) reads it back, and `pageFromUrl`,
+`pageToString` writes a page as text and `Ids.list` (from [Klar.Ids](Klar.Ids.md)) reads it back;
+the same text is the `pageKey`, so a switch to another page replaces the page's elements
+instead of patching them (see `pageKey` for why every page needs it). `pageFromUrl`,
 `pageTitle` (the title of a page, also for `Browser.Document.title` and the
 `PageHeader.title`) and `viewPage` stand for your own routing and page views. `elm/url` must be a direct
 dependency of the application, as for every `Browser.application`.
@@ -793,6 +797,44 @@ after a route change, as it would after a page load; focus has gone to the conte
 then. Without it nothing is announced. Default: none.
 
     AppShell.pageTitle (pageTitle model.page)
+
+### `pageKey`
+
+```elm
+pageKey : String -> Attribute msg
+```
+
+Names the kind of page the content is, so that a switch to another kind of page
+replaces the page's elements instead of reusing them. Give it the kind of page
+(`"orders"`, `"order"`, `"order-form"`), and add the entity id
+(`"order-form/10482"`) when two pages of the same kind must not share elements,
+the text being typed or the focus. Default: none, and the page's elements are
+patched in place, as Elm does everywhere else.
+
+    AppShell.pageKey (pageToString model.page)
+
+It prevents a message of the old page from reaching the new page's `update`. Elm
+patches a page switch in place and points the shared `Html.map` at the new page's
+message; an input that had focus and is removed during that patch sends its blur
+through the new mapping, and a component's `update` then gets a message of another
+type. With `--optimize` that throws an error such as "reading '$'" (the message is
+lost) or stores a value of the wrong type in the model, which can fail later. With a
+new key the old page leaves whole, with its own mapping, and the new page gets
+elements of its own. The blur arrives as the old page's message, which your `update`
+ignores when that page is gone.
+
+  - The `Html.map` of the page goes inside the content given to `view` (the usual
+    shape: `[ Html.map OrderFormMsg (OrderForm.view model.form) ]`). A map outside
+    the shell is harmless only when its function is the same on every page.
+  - Pass it on every render, on every page. The same key on two renders reuses the
+    elements as before, and a page with no key after one with a key, or the other
+    way round, is not protected.
+  - The content area, the skip link and the focus after a route change are the
+    same with or without it: the element ids and the `main` element do not change.
+
+For an application without `AppShell`,
+[recipe 22](https://github.com/davidtoska/elm-klar/blob/main/website/RECIPES.md)
+does the same with `Html.Keyed`.
 
 ### `contentMaxWidth`
 

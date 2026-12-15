@@ -9,6 +9,37 @@ future work is in [ROADMAP.md](ROADMAP.md).
 
 Klar is a toolkit of more than 150 modules for data-intensive Elm applications.
 
+### Changes since the pre-release
+
+The API in this list differs from the pre-release that the example applications and the
+gallery first used. If you built against a source checkout, change these before 1.0.0:
+
+- `Chart.states` is removed; `Chart.thresholds` takes `List { upTo, label, tone }` and is
+  the one way to name value zones (gauge, meter, heat map).
+- `Stepper.withHref` takes a `Link.Target`, like `Button.href`.
+- `JsonViewer.setFind` is now `JsonViewer.setQuery`, with `JsonViewer.query` to read it back.
+- `Kanban.allowOverLimit` takes a `Bool`. A move into a full column is refused unless it
+  is set; `Kanban.validateMove` gives the reason instead of a silent snap.
+- `InlineEdit.choice` takes `Select.Option String` values.
+- `DataGrid.serverChoice` takes `Select.Option` in `get` and `set`, `DataGrid.query`
+  returns a `String` (`""` when nothing is searched), and `DataGrid.pinned` follows
+  `Table.pinned`'s rule.
+- The form's own regions have the ids `<form id>--summary`, `--status` and `--asked`.
+- `ConflictResolver` lists only the fields that differ; use `showUnchangedFields` for the
+  old, complete list. Its values are text (see [ROADMAP.md](ROADMAP.md) for typed values).
+- `AppShell.searchShortcut` takes `Shortcut.Keys` (was a list of strings).
+- `ServerList` page parameters (`setParamNames`/`setParams`) are no longer filters and are
+  not cleared by "Reset filters". `ServerList.fromQueryString` asks for nothing for the
+  address its own last step wrote: remove any loop guard of your own.
+- `Format.iso8601` is gone; use `Date.posixFromIso` and `Date.posixToIso`.
+- `Shortcut.listen`: `update` decides with the model's state, and a key that ends a
+  sequence is always kept from the browser.
+- `WorkQueue.Attribute` has the type parameters `record id msg`.
+- `Picking.fromFlat` and `Tree.fromFlat` follow one rule set: a row whose parent is missing or itself is at the top, a circle of parents is cut at its first row, and of two rows with the same id only the first is kept.
+- A `Table` ignores messages that are not its own.
+- `Klar.TimeGrid` and `Klar.DataGrid` are exposed in `elm.json`, so their names are now
+  bound by semantic versioning.
+
 ### Foundations and components
 
 - Theme (ten themes, density, light and dark mode), Settings (language, zone, today;
@@ -22,12 +53,12 @@ Klar is a toolkit of more than 150 modules for data-intensive Elm applications.
   `Kanban.validateMove` refuses a place by the application's rule with a reason, also inside
   a stage, `Kanban.replaceCard` puts the server's copy of a card in place, and a card whose
   save is on its way is `aria-busy`). A ConfirmDialog ignores its own cancel while busy.
-  `Kanban.allowOverLimit` lets a lead move a card into a full column: announced, shown over
+  `Kanban.allowOverLimit model.isLead` (a Bool) lets a lead move a card into a full column: announced, shown over
   its limit ("2 / 1", "WIP limit exceeded"); the server still checks the role.
   `Transfer.serverSearch` and `Transfer.query` search the remote source as the user types
   (after a 300 ms pause, like Autocomplete), announcing the count; `Transfer.setOptions`
   labels saved values the current hits do not hold.
-  `Stepper.withHref` and `withCount` draw a chain of documents (Order, Delivery (2), Invoice):
+  `Stepper.withHref` (takes a `Link.Target`, like `Button.href`) and `withCount` draw a chain of documents (Order, Delivery (2), Invoice):
   real links, a count in the locale outside the cut label, and link steps never marked
   completed. `InlineEdit.number`, `date` and `choice` (with `required`, `min`, `max`) edit a
   number, a date or a choice in place; confirming an untouched value saves nothing.
@@ -48,6 +79,9 @@ Klar is a toolkit of more than 150 modules for data-intensive Elm applications.
   last day changed with the keyboard, giving the same `Change` as in the hours; Space on
   such an event picks it up (Enter still opens it), and `readOnly` applies in a month.
 - Exact money: Money, MoneyInput and Budget.
+- `Link.serverFile` links to a file the server makes (`<a href download>`).
+  `ConflictResolver` shows only the fields that differ (`showUnchangedFields` lists all)
+  and says when nothing differs.
 - Text and change: Markdown, MarkdownEditor, Diff, Compare, AuditLog,
   ConflictResolver, CodeBlock and CommentThread. MarkdownEditor's toolbar is
   chosen with `toolbar` (built-in tools, `separator`, the application's own
@@ -65,7 +99,10 @@ Klar is a toolkit of more than 150 modules for data-intensive Elm applications.
 - Charts: line, bar, combo, scatter, heat map, donut and sparkline; a time axis,
   keyboard walking of points, series told apart by marker shape, and lines of many
   thousand points drawn from buckets that keep every peak; the hidden data table reaches
-  1 000 rows; a scatter chart says whether y rises or falls with x. `Chart.referenceLine`
+  1 000 rows; a scatter chart says whether y rises or falls with x. A `combo` over
+  uneven `dates` or any `times` sits on the time axis like a bar chart (bars as wide as
+  the smallest step, lines bridged over a hole; daily revenue with a 7-day average).
+  `Chart.referenceLine`
   draws one dashed, labelled target or threshold line that the axis reaches, the legend
   lists and the trend note says (a sloped ideal line is a `dashed` series). `Chart.times`
   and `Chart.byTime` give a time axis for moments from minutes to days (ticks on the clock
@@ -73,12 +110,14 @@ Klar is a toolkit of more than 150 modules for data-intensive Elm applications.
   `Chart.annotations` (with `annotationAt` a moment and `annotationOn` a category) marks
   deploys and other events on line, bar and combo charts, said in the trend note and the
   tooltip; `Chart.joined` and `labelled` draw a point series as a route with labels; and
-  `Chart.states` colours heat map cells by named states, said in words.
+  `Chart.thresholds` (zones of `{ upTo, label, tone }`) colours a gauge, meter or heat map
+  by named zones; the zone name is said after the value, and a heat map lists it in the
+  legend and counts its cells.
 - Review, rules, AI and workflow: PermissionMatrix, ApprovalFlow, Rule, RuleBuilder,
   FilterBar, SavedViews, AiReview, AiChat, Workflow (with Engine and Codec),
   WorkflowNode, WorkflowBuilder, WorkflowRun, StateMachine and UploadQueue.
-  `UploadQueue.withPreview` shows an image thumbnail on a row. `JsonViewer.findBox` and
-  `setFind` find keys and values in a long payload ("2 of 3", Enter and Shift+Enter, the
+  `UploadQueue.withPreview` shows an image thumbnail on a row. `JsonViewer.findBox`,
+  `setQuery` and `query` (named as in Tree) find keys and values in a long payload ("2 of 3", Enter and Shift+Enter, the
   path to the current match opened, accents ignored).
   `StateMachine.notAllowed` draws a transition as a focusable, aria-disabled button with
   a visible reason. `WorkQueue.meta` ends each row with short facts (text with an optional
@@ -99,6 +138,12 @@ Klar is a toolkit of more than 150 modules for data-intensive Elm applications.
 
 ### Tables and data grid
 
+- `Table.noMatchState` words the state shown when a search or filter hides every row
+  ("Clear search and filters" stays). A table ignores messages with another table's id,
+  so a message routed to it by a page switch cannot break its update.
+  `AppShell.pageKey` keys the page content by its kind, so a page switch replaces the
+  page instead of patching it, and a blur from the old page never reaches the new
+  page's update (recipe 22 shows the same with `Html.Keyed`).
 - Table: sorting, filters, pinned, resizable and reorderable columns (mouse and
   Alt+Shift+Arrow), grouping with footers, selection, CSV export, prepared rows,
   `Table.virtual`, `Table.serverScroll` (millions of server rows) and saved views.
@@ -132,14 +177,21 @@ Klar is a toolkit of more than 150 modules for data-intensive Elm applications.
   `DataGrid.setCells` writes the application's values as one undo step, `readOnlyWhen`
   locks cells per row, `footerSum`/`footerAverage`/`footerCount` add a footer of totals in
   the arrow path, and a choice cell takes a unique label prefix. `DataGrid.pinned` keeps
-  the first column in view while the grid scrolls sideways (sticky from 480px wide).
-  `DataGrid.serverChoice` and `DataGrid.query` make a choice column searched on the server
+  the leading pinned columns in view while the grid scrolls sideways, by `Table.pinned`'s
+  rule (12rem each; sticky from 480px wide).
+  `DataGrid.serverChoice` (its `get`/`set` carry a `Select.Option`) and `DataGrid.query` (a `String`, `""` when nothing is searched) make a choice column searched on the server
   as the user types (request out, answer in through `options`; each written text keeps the
   option it named; Alt+Down tries a failed search again). `DataGrid.computed` is a
   read-only column that follows the row's unsaved cells.
 
 ### Forms
 
+- `Form.setOptions` loads the labels of a choices field's saved values, so a
+  `multiSelect` or `transfer` that searches the server shows them by name. The error
+  summary, status region and announcement line have the ids `<form id>--summary`,
+  `--status` and `--asked`, so they never collide with fields named Summary, Status or
+  Asked. `InlineEdit.choice` takes `Select.Option` values; InlineEdit keeps every
+  kind's value as text on purpose.
 - Form with Form.Spec, Layout, Submission and Check; Field and Validate. One
   submission lifecycle (`Form.submit` and `finish`), stable row keys and server
   problems mapped by `Spec.serverKey`, and server checks of a value while it is typed. `Spec.label` gives a field's label in
@@ -169,6 +221,11 @@ Klar is a toolkit of more than 150 modules for data-intensive Elm applications.
   from overlays, live regions, contrast checks of every theme color pair, and axe and
   dark-mode browser checks of every gallery page.
 - Text fields no longer point `aria-describedby` at a blank hint or error.
+- SideNav's collapsed rail shows each link's label as a tooltip on hover and keyboard
+  focus; a group's flyout opens only when the group is expanded (Enter, Space, Arrow
+  Right) and Escape closes it and returns focus to the group button.
+- The invisible submit button of `FormLayout.onSubmit` is named ("Submit" / "Send inn").
+- A Stepper link step that opens a new tab says so to screen readers.
 - Not verified: Firefox, Safari, screen readers, touch and Windows high contrast.
 
 ### Performance

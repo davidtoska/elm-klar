@@ -184,13 +184,16 @@ suite =
                     nav [] open
                         |> Query.fromHtml
                         |> Query.find [ Selector.id (link "orders") ]
-                        |> Query.hasNot [ Selector.attribute (Attr.title "Orders") ]
-            , test "a link of the collapsed menu names its icon with a tooltip" <|
+                        |> Expect.all
+                            [ Query.hasNot [ Selector.attribute (Attr.title "Orders") ]
+                            , Query.hasNot [ Selector.attribute (Attr.attribute "data-tip" "Orders") ]
+                            ]
+            , test "a link of the collapsed menu names its icon with a tooltip that keyboard focus shows too" <|
                 \_ ->
                     nav [ SideNav.collapsed True ] open
                         |> Query.fromHtml
                         |> Query.find [ Selector.id (link "orders") ]
-                        |> Query.has [ Selector.attribute (Attr.title "Orders") ]
+                        |> Query.has [ Selector.attribute (Attr.attribute "data-tip" "Orders") ]
             , test "the current link is marked for screen readers" <|
                 \_ ->
                     nav [ SideNav.current "yearly" ] open

@@ -122,6 +122,7 @@ rowDisabled : (row -> Bool) -> Attribute id row msg
 onRefresh : msg -> Attribute id row msg
 onRetry : msg -> Attribute id row msg
 emptyState : List (EmptyState.Attribute msg) -> Attribute id row msg
+noMatchState : List (EmptyState.Attribute msg) -> Attribute id row msg
 
 -- Toolbar and export
 toolbarActions : List (Html msg) -> Attribute id row msg
@@ -529,6 +530,11 @@ Text typed into the search box and the filter fields reaches `query` after a
 short pause in server mode (`searchDebounce`, 350 ms by default) and at once in
 client mode.
 
+**Focusing the search box** (a "press / to search" shortcut): the box has the DOM
+id `<tableId>-search`, the `init` id plus `-search`. Move focus to it with
+`Klar.focus (tableId ++ "-search") NoOp`; `Table.focus` goes to the rows (the
+scroll area), not to the search box.
+
 **State.** The `State` holds what the user can change: sort, page, page size,
 search, filters, selection, expanded rows, hidden columns and density. Read it
 with the accessors (`query`, `selectedIds` ...) and compare before and after
@@ -671,7 +677,9 @@ can be done is offered. Alt+Shift+ArrowLeft and Alt+Shift+ArrowRight on the sort
 filter button of a header move the column the same way without opening the menu.
 With the mouse, a header can also be pressed and dragged to its new place (a line
 shows where it lands, Escape cancels); near the left or right edge of a table wider
-than its box the table scrolls sideways, so a column can go to a place out of view. Moving changes `columnOrder` and hiding `isColumnVisible`, so
+than its box the table scrolls sideways while the pointer stays there, so a column can
+go to a place out of view (this scrolling assumes a left-to-right page; pinned columns
+are physical left and right). Moving changes `columnOrder` and hiding `isColumnVisible`, so
 a kept `Layout` holds both; after a hide the focus goes to the menu of the next
 column.
 
@@ -713,6 +721,10 @@ A message from the table's own controls: sorting, paging, typing in a filter,
 opening a popup and so on. You never make one. Give `view` a constructor of your
 own that wraps it (`TableMsg`), and hand the `m` in `TableMsg m` to `update`.
 
+A message carries the id of the table that sent it, and `update` ignores one for
+another id: a message of an older table on the same page (a timer, a popup's
+focus) leaves a new one with another id alone.
+
 ### `init`
 
 ```elm
@@ -744,7 +756,9 @@ focus : State id -> Cmd Msg
 Moves keyboard focus to the table (its scroll area; Tab goes on to the
 header from there). Use it when whatever had focus is gone: a bulk action that
 removed the selected rows takes the bulk bar and its buttons with it, and focus
-would fall back to the page.
+would fall back to the page. It does not focus the search box: for that use
+`Klar.focus (tableId ++ "-search") NoOp`, where `tableId` is the id given to
+`init` (`"orders"` gives `"orders-search"`).
 
     DeleteSelected ->
         ( { model
@@ -821,9 +835,18 @@ type alias Query =
 
 Everything a backend needs to produce the rows the user asked for: the
 search text, the sort levels (primary first), the column filters (ordered by
-column id), the page (the first is 1) and the page size. It is plain data, so
+column id), the page (1-based: the first page is 1, so the offset is
+`(page - 1) * pageSize`) and the page size. It is plain data, so
 you can compare two queries with `==` and fetch only when it changed, or keep
 one in the URL or in a saved view (see `setQuery`).
+
+On the backend, find one column's filter by its name:
+
+    Table.query state
+        |> .filters
+        |> List.filter (\( column, _ ) -> Table.columnName column == "kind")
+        |> List.head
+        -- Just ( _, Table.OneOf codes ): the `filterValue` codes to match
 
 ### `Direction`
 
@@ -1803,14 +1826,32 @@ emptyState : List (EmptyState.Attribute msg) -> Attribute id row msg
 ```
 
 Changes the empty state shown when there are no rows at all (titled "No data"
-by default). The "No matches" state for a search or filter that hides every row
-is built in and not affected; its "Clear search and filters" button clears the
-search and the column filters, and sends your `onResetFilters` message. The
-attributes are those of
-[Klar.EmptyState](Klar.EmptyState.md), applied after the built-in ones, so yours
-win.
+by default). It is shown only while no search or filter is active: when one hides
+every row the table shows its "No matches" state instead, which you word with
+`noMatchState`. The attributes are those of [Klar.EmptyState](Klar.EmptyState.md),
+applied after the built-in ones, so yours win.
 
     Table.emptyState [ EmptyState.title "No orders yet", EmptyState.actions [ addButton ] ]
+
+### `noMatchState`
+
+```elm
+noMatchState : List (EmptyState.Attribute msg) -> Attribute id row msg
+```
+
+Changes the state shown when the search, a column filter or an outside filter
+(`rowFilter` in client mode, or any counted by `activeExternalFilters`) hides
+every row (titled "No matches" by default). The attributes are those of
+[Klar.EmptyState](Klar.EmptyState.md), applied after the built-in ones, so your
+title, description and icon win. The action is
+always the table's "Clear search and filters" button, which clears the search
+and the column filters and sends your `onResetFilters` message: an
+`EmptyState.actions` given here is not drawn.
+
+    Table.noMatchState
+        [ EmptyState.title "No orders match"
+        , EmptyState.description "Try another customer name, or clear the filters."
+        ]
 
 ## Toolbar and export
 
@@ -1989,6 +2030,14 @@ The order of the groups of `groupBy`, when it is not by name: the rank of a
 group is the rank of its first row, lower first, and groups of the same rank go by
 name. Give every row of a group the same rank, as a function of the value the rows
 are grouped by (the status order of a workflow, not the alphabet):
+
+    type Status
+        = New
+        | Picking
+        | Shipped
+
+    type alias Order =
+        { status : Status }
 
     statusRank : Order -> Int
     statusRank order =
@@ -3066,6 +3115,12 @@ filters in client mode, the current page in server mode. The footer row shows
 when any visible column has a footer value and there are rows.
 
     Table.int (Table.columnId "items") "Items" .items [ Table.footer (\orders -> String.fromInt (List.length orders) ++ " orders") ]
+
+In server mode the function only ever gets the rows of the page, but it may ignore
+them: keep the total over all matching rows (as the backend computed it for the
+current query) in your model and return it, as in `Table.footer (\_ -> model.amountTotal)`.
+With `ServerList` use `ServerList.setTotals` and `ServerList.totals` (recipe 20 in
+`website/RECIPES.md`).
 
 ### `footerSum`
 

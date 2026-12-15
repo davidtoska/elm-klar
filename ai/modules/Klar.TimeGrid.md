@@ -506,16 +506,19 @@ category : Int -> EventAttribute
 ```
 
 The color of the event, as one of the eight categorical colors of the charts
-(0 to 7; a number outside is held to it), the same slots as the series of
-`Klar.Chart`. The last of `tone`, `category` and `color` wins.
+(0 to 7; a number outside is held to it). It is the same palette as the slots of
+`Klar.Chart` (`Chart.withSlot`, `Chart.segmentSlot`, `Chart.pointSlot`), which
+count from 1: `category 0` is `Chart.withSlot 1`, `category 7` is slot 8. The
+last of `tone`, `category` and `color` wins. (Not to be confused with the time
+slots of the grid, `slotMinutes`.)
 
 This is the color of a calendar (or a project, a team) the application chooses: keep
-a slot per calendar and give it to every event of that calendar. The colors are
+a category per calendar and give it to every event of that calendar. The colors are
 tokens of the theme, so they follow light and dark mode and keep the event's text
 readable (a light tint of the color behind the theme's text, the full color on the
 event's leading edge); in forced colors every event has the same system colors. A
 color is never the only sign: say the calendar in the `detail` line or the title
-where it matters. Eight slots, not any color: a ninth calendar shares a slot
+where it matters. Eight categories, not any color: a ninth calendar shares one
 (`modBy 8`); a calendar whose color the person chose is `color`.
 
 ### `color`
@@ -533,7 +536,7 @@ each of its events. The last of `tone`, `category` and `color` wins.
             TimeGrid.color c
 
         Nothing ->
-            TimeGrid.category (modBy 8 calendar.slot)
+            TimeGrid.category (modBy 8 calendar.position)
 
 The event is filled with the color as it is, the same in light and dark mode (it is
 data, not the theme), and its text is black or white, whichever has the higher

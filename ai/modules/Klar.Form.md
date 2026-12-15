@@ -25,6 +25,7 @@ fields : Form step fields values -> fields
 init : Form step fields values -> State step
 set : Field c -> c -> State step -> State step
 setOption : Field (Maybe id) -> Select.Option id -> State step -> State step
+setOptions : Field (List id) -> List (Select.Option id) -> State step -> State step
 get : Field c -> State step -> c
 query : Field c -> State step -> String
 rawFiles : Field (List FileDrop.FileInfo) -> State step -> List File.File
@@ -373,6 +374,64 @@ it from the ticket and the values it was given. Pass only the ticket and the
 result on to `Form.finish`. Do not call `toValues` after `finish`: the fields may
 have changed since the request was sent.
 
+**Edit an existing record.** There is no `init` from values: start from `init`,
+put each value in with `set` (a number as `Just` the number, a choice as `Just`
+the id; a choice whose options come from a server search with `setOption`, the saved values of a `choices` field with `setOptions`, the
+rows of a group with `fillRows`), and end with `markClean`, so the loaded record
+is the baseline and `isDirty` is `False`. Keep the record's id in your model next
+to the form state (the form holds only its fields). Save with `submit` and
+`finish` as above: a successful `finish` makes the saved values the new baseline.
+`revert` brings back the loaded record. When the record arrives again while the
+user edits (a refresh), load it only if `isDirty` is `False`, so the user's
+changes are not thrown away.
+
+    type alias Product =
+        { id : Int, name : String, price : Float, note : Maybe String }
+
+    type alias Fields =
+        { name : Form.Field String
+        , price : Form.Field (Maybe Float)
+        , note : Form.Field String
+        }
+
+    type alias Values =
+        { name : String, price : Float, note : Maybe String }
+
+    form : Form.Form () Fields Values
+    form =
+        Spec.define "product" Fields Values
+            |> Spec.with (Spec.text "Name" |> Spec.required)
+            |> Spec.with (Spec.number "Price" |> Spec.required |> Spec.range 0 100000)
+            |> Spec.with (Spec.text "Note")
+            |> Spec.build
+
+    fields : Fields
+    fields =
+        Form.fields form
+
+    -- the record from the server becomes the values and the baseline
+    load : Product -> Form.State ()
+    load product =
+        Form.init form
+            |> Form.set fields.name product.name
+            |> Form.set fields.price (Just product.price)
+            |> Form.set fields.note (Maybe.withDefault "" product.note)
+            |> Form.markClean
+
+    -- a refresh of the record while the form is open
+    reload : Product -> Form.State () -> Form.State ()
+    reload product state =
+        if Form.isDirty state then
+            state
+
+        else
+            load product
+
+    -- "Discard changes"
+    discard : Form.State () -> Form.State ()
+    discard state =
+        Form.revert form state
+
 **Bind carries only the language.** `Form.bind` takes a `Locale`, not `Settings`,
 so a date control inside a form does not know today or the time zone. Give each
 `datePicker`, `dateRangePicker`, `dateTimePicker` and `timePicker` the picker's
@@ -429,9 +488,9 @@ runs at once ("the end date is after the start date"), on the step of its field;
 **A choice among thousands.** Give `select` the attribute `Select.serverSearch`
 (or `autocomplete` the attribute `Autocomplete.serverSearch`, or `transfer` the
 attribute `Transfer.serverSearch`), fetch the options when `query` changes, and
-load a saved value with `setOption`, so its label shows before the first search.
-A `transfer` shows its chosen items by the labels of the options it is given, so
-keep the saved items among them (the form has no `Transfer.setOptions` of its own).
+load a saved value with `setOption` (the saved values of a `multiSelect` or a
+`transfer` with `setOptions`), so its label shows before the first search. In
+the rows of a group every row has its own search: see `query`.
 
 **Several controls for one field.** A `choice` or `choices` field can be drawn by
 any of its controls, also by two at once or by a different one on a narrow screen:
@@ -610,9 +669,44 @@ Puts a value in a `choice` field together with its option, so that the field
 shows the option's label also when the options it is drawn with do not have it:
 a saved customer in a select that searches the server, whose options are only
 the latest hits. The same holds for an `autocomplete`. For a select that has
-all its options, `set` is enough.
+all its options, `set` is enough. It does nothing for a `treeSelect`: that field
+names its value from its nodes, so a saved id inside a branch that is not loaded
+(`Tree.unloaded`) reads "Unknown value" until the node is loaded, unless you pass
+`TreeSelect.valueText` to `treeSelect` to write it.
 
     Form.setOption fields.customer (Select.option order.customerId order.customerName) state
+
+### `setOptions`
+
+```elm
+setOptions : Field (List id) -> List (Select.Option id) -> State step -> State step
+```
+
+Puts the values of a `choices` field together with their options, the
+counterpart of `setOption` for several values: the chosen values become the
+options' values, in their order (duplicates dropped, the first option of a value
+wins; a `transfer` keeps its own order, see `Transfer.order`), and a
+`multiSelect` shows them as chips and a `transfer` as rows of "Chosen" by their
+labels, also when the options it is drawn with are only the latest hits of a
+server search (`MultiSelect.serverSearch`, `Transfer.serverSearch`). A
+`multiTreeSelect` takes only the values and names them from its nodes (a saved
+value in a branch that is not loaded reads "Unknown value" until it is loaded,
+or use `TreeSelect.valueText`). Like
+`set`, it does not change the baseline; call `markClean` after a load. For a
+field whose options are all there, `set` is enough.
+
+The form keeps these labels, so a control drawn for the field later (a transfer
+on a wide screen, a multi select on a narrow one) shows them too. It does not
+learn the labels of values the user picks: a `transfer` drawn after another
+control held the field names its rows by these labels only while the form knows
+the label of every chosen value, and otherwise by the items it is given ("Unknown
+value" for a saved value that is not among them). A `multiSelect` drawn later
+always keeps these labels.
+
+    Form.init form
+        |> Form.setOptions fields.dependsOn
+            (List.map (\service -> Select.option service.id service.name) saved.dependsOn)
+        |> Form.markClean
 
 ### `get`
 
@@ -654,6 +748,28 @@ text with the request so that a late answer to an old text can be dropped.
 
     -- in the view
     Form.select v fields.customer model.customers [ Select.serverSearch ]
+
+**In the rows of a group** (`Spec.rows`) every row's field has its own search
+text, list and chosen value; the options are an argument of the view, so the
+form keeps none of them. Give each row its own options: keep the results by the
+row's `domId`, which stays with the row while it lives and is not used again
+in the same `State`, and fetch for the row whose `query` changed. A new `init`
+numbers the rows from 1 again, so clear the kept results when you `init` the
+form again (after a save, for another record). One list for all rows would show
+one row's hits in every row.
+
+    -- the model: hits : Dict String (Remote (List (Select.Option ProductId)))
+    -- for a row field `product : Form.Field (Maybe ProductId)`
+    searches : Form.State () -> Form.State () -> List { row : String, text : String }
+    searches before after =
+        Form.rowFields fields.lines after
+            |> List.filter (\line -> Form.query line.product before /= Form.query line.product after)
+            |> List.map (\line -> { row = Form.domId line.product, text = Form.query line.product after })
+
+    -- in the view of a row
+    Form.select v row.product
+        (Dict.get (Form.domId row.product) model.hits |> Maybe.withDefault (Remote.Loaded []))
+        [ Select.serverSearch ]
 
 ### `rawFiles`
 
@@ -806,7 +922,9 @@ finish :
 
 Settles the matching save. `Ok` carries the success text; a
 `Submission.Rejected` carries server field keys and messages, and
-`Submission.Failed` a transport problem. Field keys use `Spec.serverKey` (by
+`Submission.Failed` a transport problem. The success text is shown as given, so
+pick the language yourself: `Ok (Locale.pick lang { nb = "Lagret.", en = "Saved." })`.
+Field keys use `Spec.serverKey` (by
 default the label's local key); a handle's `domId` also addresses that field,
 and `group.position.field` (`lines.2.debit`, from 0) a field in a row.
 Unrecognized keys stay visible in the summary without a broken focus link.
@@ -1311,7 +1429,11 @@ numberInput : View msg -> Field (Maybe Float) -> List (NumberInput.Attribute msg
 ```
 
 A number input for a `number` field. The limits of `range` and the decimals
-of `whole` are applied for you.
+of `whole` are applied for you. Your attributes come first, so a limit declared
+with `range` wins over `NumberInput.min` and `NumberInput.max`. For a limit on one
+side, which `range` cannot express, `NumberInput.min 0` here makes the stepper stop
+at the limit and shows the control's built-in error; the form's own validation still
+needs `Spec.rule` (it is what blocks the save).
 
 ### `select`
 

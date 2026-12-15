@@ -11,7 +11,7 @@ import Html exposing (Html)
 import Html.Attributes as Attr
 import Html.Events as Events
 import Klar.Chart.Colors exposing (toneClass)
-import Klar.Chart.Config exposing (configure, heightOf, stateFor)
+import Klar.Chart.Config exposing (configure, heightOf, zoneFor)
 import Klar.Chart.Keys as Keys exposing (Keys)
 import Klar.Chart.Numbers exposing (formatLabel, formatValue, pct)
 import Klar.Chart.Preparation exposing (labelledIndexes)
@@ -161,9 +161,10 @@ gridTrend config (Grid value) =
             Nothing
 
 
-{-| A value in words: its number as the tooltips write it, then its state when the
-map has `states` ("87 %, Critical"); only the state when the number is written as
-nothing (a `valueFormat` that returns "", for a map of states alone).
+{-| A value in words: its number as the tooltips write it, then the label of its
+zone when the map has `thresholds` ("87 %, Critical"); only the label when the
+number is written as nothing (a `valueFormat` that returns "", for a map of states
+alone). A zone without a label adds nothing.
 -}
 stateWords : Config msg -> Float -> String
 stateWords config v =
@@ -171,9 +172,12 @@ stateWords config v =
         number =
             formatValue config v
     in
-    case stateFor config v of
+    case zoneFor config v of
         Just s ->
-            if String.trim number == "" then
+            if s.label == "" then
+                number
+
+            else if String.trim number == "" then
                 s.label
 
             else
@@ -183,16 +187,17 @@ stateWords config v =
             number
 
 
-{-| The number of cells in each state, in the order of the states, for the trend
-note ("Critical: 3 cells."); a state without cells is left out.
+{-| The number of cells in each zone, in the order of the zones, for the trend
+note ("Critical: 3 cells."); a zone without cells or without a label is left out.
 -}
 stateTrend : Config msg -> Grid -> List String
 stateTrend config grid_ =
     let
         found =
-            List.filterMap (stateFor config) (cellsInside grid_)
+            List.filterMap (zoneFor config) (cellsInside grid_)
     in
-    config.states
+    config.thresholds
+        |> List.filter (\s -> s.label /= "")
         |> List.filterMap
             (\s ->
                 case List.length (List.filter (\c -> c == s) found) of
@@ -268,7 +273,7 @@ heatmapBody config (Grid value) =
                     rowName ++ " · " ++ columnName ++ ": " ++ shown
 
                 colorOf v =
-                    case stateFor config v of
+                    case zoneFor config v of
                         Just s ->
                             [ "klar-chart__cell--state", toneClass s.tone ]
 
@@ -370,12 +375,13 @@ heatmapBody config (Grid value) =
             if config.legend == Just False then
                 Html.text ""
 
-            else if not (List.isEmpty config.states) then
+            else if not (List.isEmpty config.thresholds) then
                 legendView config.id
                     "bar"
-                    (List.map
-                        (\s -> { label = s.label, cls = toneClass s.tone, shape = "", detail = "", dashed = False, select = Nothing })
-                        config.states
+                    (config.thresholds
+                        |> List.filter (\s -> s.label /= "")
+                        |> List.map
+                            (\s -> { label = s.label, cls = toneClass s.tone, shape = "", detail = "", dashed = False, select = Nothing })
                     )
 
             else

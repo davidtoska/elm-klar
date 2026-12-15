@@ -8,13 +8,14 @@ module Klar.Link.Destination exposing
     , inactiveAttributes
     , internal
     , opensInNewTab
+    , serverFile
     )
 
 {-| Where a link leads: the type behind `Klar.Link.Target`, kept here so that
 `Klar.Button` (a link that looks like a button) can read it too.
 
 Not meant for application code: an application makes a target with
-`Link.internal`, `Link.external` or `Link.download`.
+`Link.internal`, `Link.external`, `Link.download` or `Link.serverFile`.
 
 -}
 
@@ -62,15 +63,29 @@ download : { fileName : String, mimeType : String, content : String } -> Target
 download file =
     Target
         { href = "data:" ++ mediaType file.mimeType ++ ";charset=utf-8," ++ Internal.percentEncode file.content
-        , kind =
-            File
-                (if String.isEmpty (String.trim file.fileName) then
-                    "download"
-
-                 else
-                    String.trim file.fileName
-                )
+        , kind = fileKind file.fileName
         }
+
+
+{-| A file that your server makes: a path of the application (see `Address.path`,
+so it never leaves the application) and the name to save it under. An empty name
+becomes `download`.
+-}
+serverFile : { url : String, fileName : String } -> Target
+serverFile file =
+    Target
+        { href = Address.path file.url
+        , kind = fileKind file.fileName
+        }
+
+
+fileKind : String -> Kind
+fileKind name =
+    if String.isEmpty (String.trim name) then
+        File "download"
+
+    else
+        File (String.trim name)
 
 
 mediaType : String -> String

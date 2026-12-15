@@ -286,7 +286,9 @@ query (State data) =
 {-| Replaces the chosen items with these options and remembers their labels, so
 "Chosen" shows them by name (not as "Unknown value") even when the items of "Available"
 are only the latest hits of a `serverSearch`. Use it for saved values, as
-`MultiSelect.setOptions` does.
+`MultiSelect.setOptions` does. It takes the `Ids id` that the transfer is drawn with,
+unlike `MultiSelect.setOptions`, because the transfer turns values into its keys with
+them and the state has not seen your `Ids` yet.
 
     Transfer.setOptions productIds [ Select.option sku1 "Coffee 1 kg" ] model.products
 

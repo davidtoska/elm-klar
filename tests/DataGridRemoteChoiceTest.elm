@@ -73,8 +73,8 @@ gridWith locale rows options =
             account
             { header = "Account"
             , options = options
-            , get = \row -> Maybe.map2 (\number name -> { value = number, label = name }) row.account row.accountName
-            , set = \picked row -> { row | account = Maybe.map .value picked, accountName = Maybe.map .label picked }
+            , get = \row -> Maybe.map2 Select.option row.account row.accountName
+            , set = \picked row -> { row | account = Maybe.map Select.optionValue picked, accountName = Maybe.map Select.optionLabel picked }
             }
             |> Grid.required
         , Grid.text memo { header = "Memo", get = .memo, set = \v row -> { row | memo = v } }
@@ -318,34 +318,34 @@ suite =
                         |> Expect.equal (Ok [ ( "l2", "Choose one of the options" ) ])
             ]
         , describe "query"
-            [ test "Nothing while no cell is edited" <|
+            [ test "empty while no cell is edited" <|
                 \_ ->
-                    Grid.query account start |> Expect.equal Nothing
+                    Grid.query account start |> Expect.equal ""
             , test "the edit starts with a search for the cell's text, at once" <|
                 \_ ->
                     on Remote.NotAsked (cellOf "l1" account) (plain "Enter") start
                         |> Result.map (Grid.query account)
-                        |> Expect.equal (Ok (Just "4000 Goods for resale"))
+                        |> Expect.equal (Ok "4000 Goods for resale")
             , test "typing does not change it before the pause (no request per key)" <|
                 \_ ->
                     typing Remote.NotAsked "19"
                         |> Result.map (Grid.query account)
-                        |> Expect.equal (Ok (Just "4000 Goods for resale"))
+                        |> Expect.equal (Ok "4000 Goods for resale")
             , test "it is about its own column only" <|
                 \_ ->
                     on Remote.NotAsked (cellOf "l1" memo) (plain "Enter") start
                         |> Result.map (\state -> ( Grid.query account state, Grid.query memo state ))
-                        |> Expect.equal (Ok ( Nothing, Just "Order 1" ))
-            , test "Nothing once an edit is committed with a text the answer named" <|
+                        |> Expect.equal (Ok ( "", "Order 1" ))
+            , test "empty once an edit is committed with a text the answer named" <|
                 \_ ->
                     committed (Remote.Loaded answer) "1920"
                         |> Result.map (Grid.query account)
-                        |> Expect.equal (Ok Nothing)
+                        |> Expect.equal (Ok "")
             , test "a text committed before the pause is still searched" <|
                 \_ ->
                     committed Remote.NotAsked "1920"
                         |> Result.map (Grid.query account)
-                        |> Expect.equal (Ok (Just "1920"))
+                        |> Expect.equal (Ok "1920")
             , test "and settles when its answer comes, and keeps it when the next edit starts" <|
                 \_ ->
                     committed Remote.NotAsked "1920"
@@ -358,7 +358,7 @@ suite =
                         |> Result.andThen (typingAt "l2" Remote.NotAsked "15")
                         |> Result.andThen (on Remote.NotAsked (inputOf "l2" account) (plain "Escape"))
                         |> Result.map (\state -> ( Grid.query account state, problemsOf (attributes (Remote.Loaded answer)) state ))
-                        |> Expect.equal (Ok ( Nothing, [ ( "l1", "Choose one of the options" ) ] ))
+                        |> Expect.equal (Ok ( "", [ ( "l1", "Choose one of the options" ) ] ))
             , test "and editing it again searches its text, and Enter settles it on the answer" <|
                 \_ ->
                     committed Remote.NotAsked "1920"
@@ -370,7 +370,7 @@ suite =
                                 on (Remote.Loaded answer) (inputOf "l1" account) (plain "Enter") state
                                     |> Result.map (\after -> ( Grid.query account state, accountsOf (attributes (Remote.Loaded [])) after ))
                             )
-                        |> Expect.equal (Ok ( Just "1920", l1At1920 ))
+                        |> Expect.equal (Ok ( "1920", l1At1920 ))
             , test "Enter handled by a view older than the last typed text still searches the text (a fast Enter)" <|
                 \_ ->
                     let
@@ -398,19 +398,19 @@ suite =
                                     (messageOf (plain "Enter") editing)
                             )
                         |> Result.map (Grid.query account)
-                        |> Expect.equal (Ok (Just "1920"))
+                        |> Expect.equal (Ok "1920")
             , test "an undo of the searched text ends the search" <|
                 \_ ->
                     committed Remote.NotAsked "1920"
                         |> Result.andThen (on Remote.NotAsked (cellOf "l2" account) (key { ctrl = True, shift = False, alt = False } "z"))
                         |> Result.map (Grid.query account)
-                        |> Expect.equal (Ok Nothing)
+                        |> Expect.equal (Ok "")
             , test "Escape ends the search" <|
                 \_ ->
                     typing Remote.NotAsked "19"
                         |> Result.andThen (on Remote.NotAsked (inputOf "l1" account) (plain "Escape"))
                         |> Result.map (Grid.query account)
-                        |> Expect.equal (Ok Nothing)
+                        |> Expect.equal (Ok "")
             ]
         , describe "the view while editing"
             [ test "the text box suggests the labels of the answer (not the disabled one)" <|
@@ -469,12 +469,12 @@ suite =
                     typing stale "19"
                         |> Result.map (statusOf Locale.en stale >> Query.has [ S.text "The search failed. Press Alt+Down in the cell to try again." ])
                         |> Result.withDefault (Expect.fail "no edit")
-            , test "Alt+ArrowDown after a failure makes query go away, so it comes back as a change" <|
+            , test "Alt+ArrowDown after a failure makes query empty, so its text comes back as a change" <|
                 \_ ->
                     typing failed "19"
                         |> Result.andThen (on failed (inputOf "l1" account) (key { ctrl = False, shift = False, alt = True } "ArrowDown"))
                         |> Result.map (Grid.query account)
-                        |> Expect.equal (Ok Nothing)
+                        |> Expect.equal (Ok "")
             , test "no word about the search while no cell of the column is edited" <|
                 \_ ->
                     statusOf Locale.en Remote.Loading start

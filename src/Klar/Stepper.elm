@@ -9,6 +9,7 @@ module Klar.Stepper exposing
 Use when: the user needs to see where they are in the steps of a wizard or a checkout flow, or in a chain of related documents (Order, Delivery, Invoice) that are pages of their own.
 Do not use when: you need switchable views of the same thing (use `Klar.Tabs`), a plain progress measure (use `Klar.Progress`) or a hierarchy rather than a sequence (use `Klar.Breadcrumbs`).
 
+    import Klar.Link as Link
     import Klar.Stepper as Stepper
 
     steps : List Stepper.Step
@@ -49,9 +50,9 @@ A chain of documents is a stepper of links with counts. Each page renders the
 chain with its own `current`; no `onSelect` is needed:
 
     Stepper.view [ Stepper.current 1 ]
-        [ Stepper.step "Order" |> Stepper.withHref "/orders/17"
-        , Stepper.step "Delivery" |> Stepper.withHref "/orders/17/delivery" |> Stepper.withCount 2
-        , Stepper.step "Invoice" |> Stepper.withHref "/orders/17/invoice" |> Stepper.withCount 1
+        [ Stepper.step "Order" |> Stepper.withHref (Link.internal "/orders/17")
+        , Stepper.step "Delivery" |> Stepper.withHref (Link.internal "/orders/17/delivery") |> Stepper.withCount 2
+        , Stepper.step "Invoice" |> Stepper.withHref (Link.internal "/orders/17/invoice") |> Stepper.withCount 1
         ]
 
 A step with `withHref` is a link and wins over `onSelect` (see `withHref`). A chain
@@ -88,6 +89,8 @@ import Html.Events as Events
 import Klar.Format as Format
 import Klar.Icon as Icon
 import Klar.Internal as Internal
+import Klar.Link as Link
+import Klar.Link.Destination as Destination
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Settings as Settings exposing (Settings)
 
@@ -105,7 +108,7 @@ type Step
         , description : Maybe String
         , failed : Bool
         , disabled : Bool
-        , href : Maybe String
+        , href : Maybe Link.Target
         , count : Maybe Int
         }
 
@@ -130,18 +133,20 @@ new tab and followed with the keyboard, and the current step is the link with
 A step with an `href` is always a link, whatever `current`, `nonLinear` and
 `onSelect` say: if both are given, the link wins and `onSelect` is not called for
 that step (the other steps still use `onSelect`). A step marked with `disabledStep`
-is never a link. In a `Browser.application` the click arrives as a `UrlRequest`.
+is never a link. In a `Browser.application` the click arrives as a `UrlRequest`. A target that
+opens a new tab (a page on another site, from `Link.external`) gets the text
+"(opens in a new tab)" for screen readers, as `Klar.Link` does (it follows `settings`).
 
 A link step is a document, not a stage: before the current step it is not marked
 completed (no check mark, no "completed" read out).
 
     Stepper.step "Delivery"
-        |> Stepper.withHref "/orders/17/delivery"
+        |> Stepper.withHref (Link.internal "/orders/17/delivery")
 
 -}
-withHref : String -> Step -> Step
-withHref url (Step config) =
-    Step { config | href = Just url }
+withHref : Link.Target -> Step -> Step
+withHref target (Step config) =
+    Step { config | href = Just target }
 
 
 {-| A count shown after the label (documents in the step, open items). It is part
@@ -495,14 +500,23 @@ viewStep config total index ((Step data) as theStep) =
 
         head =
             case ( linkHref, selectWith ) of
-                ( Just url, _ ) ->
+                ( Just target, _ ) ->
                     Html.a
                         [ headClasses
-                        , Attr.href url
+                        , Destination.hrefAttribute target
+                        , Internal.attrMaybe (Attr.attribute "download") (Destination.fileName target)
+                        , Internal.attrIf (Destination.opensInNewTab target) (Attr.attribute "target" "_blank")
+                        , Internal.attrIf (Destination.opensInNewTab target) (Attr.attribute "rel" "noopener noreferrer")
                         , Attr.title data.label
                         , Internal.attrIf isCurrent (Attr.attribute "aria-current" "step")
                         ]
-                        [ marker, text ]
+                        [ marker
+                        , text
+                        , Internal.viewIf (Destination.opensInNewTab target)
+                            (Html.span [ Internal.cls [ "klar-sr-only" ] ]
+                                [ Html.text (" " ++ Locale.pick config.locale { nb = "(åpnes i en ny fane)", en = "(opens in a new tab)" }) ]
+                            )
+                        ]
 
                 ( Nothing, Just toMsg ) ->
                     clickable toMsg index isCurrent headClasses data.label marker text (status == Disabled)

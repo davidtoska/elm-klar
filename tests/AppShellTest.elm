@@ -12,9 +12,11 @@ import Html.Attributes as Attr
 import Json.Encode as Encode
 import Klar.AppShell as AppShell
 import Klar.AppShell.Address as Address exposing (Effect(..), Follow(..), Landing(..))
+import Klar.Ids as Ids
 import Klar.Locale as Locale
 import Klar.Settings as Settings
 import Klar.Shortcut as Shortcut
+import Klar.SideNav as SideNav
 import Test exposing (Test, describe, test)
 import Test.Html.Event as Event
 import Test.Html.Query as Query
@@ -175,6 +177,55 @@ suite =
                         |> Tuple.second
                         |> Expect.equal [ ResetScroll ]
             ]
+        , describe "pageKey (the keys themselves are not visible to Query)"
+            (List.map
+                (\( name, attributes ) ->
+                    test ("the content, its ids and its focus targets are the same " ++ name) <|
+                        \_ ->
+                            pageShell attributes
+                                |> Query.fromHtml
+                                |> Expect.all
+                                    [ Query.findAll [ Selector.tag "main", Selector.id "ops-content" ] >> Query.count (Expect.equal 1)
+                                    , Query.find [ Selector.id "ops-content" ]
+                                        >> Query.has [ Selector.attribute (Attr.tabindex -1) ]
+                                    , Query.find [ Selector.id "ops-content" ]
+                                        >> Query.children []
+                                        >> Query.first
+                                        >> Query.has [ Selector.class "klar-app-shell__page", Selector.id "klar-page-start", Selector.attribute (Attr.tabindex -1) ]
+                                    , Query.find [ Selector.id "klar-page-start" ]
+                                        >> Query.children []
+                                        >> Expect.all
+                                            [ Query.count (Expect.equal 2)
+                                            , Query.index 0 >> Query.has [ Selector.id "order-form", Selector.text "Order form" ]
+                                            , Query.index 1 >> Query.has [ Selector.id "order-totals", Selector.text "Totals" ]
+                                            ]
+                                    , Query.findAll [ Selector.class "klar-app-shell__page" ] >> Query.count (Expect.equal 1)
+                                    ]
+                )
+                [ ( "without a key", [] )
+                , ( "with a key", [ AppShell.pageKey "order-form" ] )
+                , ( "with a key and an entity id", [ AppShell.pageKey "order-form/10482" ] )
+                ]
+                ++ [ test "a framed shell with a key keeps the content region and no start of the page" <|
+                        \_ ->
+                            pageShell [ AppShell.height 400, AppShell.pageKey "orders" ]
+                                |> Query.fromHtml
+                                |> Expect.all
+                                    [ Query.find [ Selector.id "ops-content" ]
+                                        >> Query.has [ Selector.attribute (Attr.attribute "role" "region") ]
+                                    , Query.findAll [ Selector.id "klar-page-start" ] >> Query.count (Expect.equal 0)
+                                    , Query.find [ Selector.class "klar-app-shell__page" ]
+                                        >> Query.children []
+                                        >> Query.count (Expect.equal 2)
+                                    ]
+                   , test "the skip link still leads to the content area with a key" <|
+                        \_ ->
+                            pageShell [ AppShell.pageKey "orders" ]
+                                |> Query.fromHtml
+                                |> Query.find [ Selector.class "klar-app-shell__skip" ]
+                                |> Query.has [ Selector.attribute (Attr.href "#ops-content") ]
+                   ]
+            )
         , describe "the frame"
             [ test "a hand-wired id after the others is used" <|
                 \_ ->
@@ -325,6 +376,67 @@ suite =
                                 )
                             )
                         |> Event.expect "close"
+            , test "Escape in an open group of the SideNav in the narrow drawer is the drawer's (the collapsed flag stays set there)" <|
+                \_ ->
+                    let
+                        sideNavState =
+                            SideNav.init "nav" |> SideNav.expandGroup Ids.string "reports"
+
+                        drawer =
+                            AppShell.view
+                                [ AppShell.id "ops"
+                                , AppShell.sidebar
+                                    (SideNav.view (\_ -> "sidenav")
+                                        [ SideNav.collapsed True
+                                        , SideNav.entries
+                                            [ SideNav.group Ids.string
+                                                { key = "reports", label = "Reports" }
+                                                [ SideNav.item Ids.string { key = "monthly", label = "Monthly", href = "#/reports/monthly" } ]
+                                            ]
+                                        ]
+                                        sideNavState
+                                    )
+                                , AppShell.onToggleSidebar "toggle"
+                                , AppShell.sidebarCollapsed True
+                                , AppShell.drawerOpen True
+                                , AppShell.onCloseDrawer "close"
+                                ]
+                                [ Html.text "page" ]
+
+                        -- The group's children are in place in the drawer: the li is
+                        -- taller than its button.
+                        inPlace =
+                            Encode.object
+                                [ ( "offsetHeight", Encode.int 132 )
+                                , ( "firstElementChild", Encode.object [ ( "offsetHeight", Encode.int 32 ) ] )
+                                ]
+
+                        escapeFromLink currentTarget =
+                            Encode.object
+                                [ ( "key", Encode.string "Escape" )
+                                , ( "defaultPrevented", Encode.bool False )
+                                , ( "isComposing", Encode.bool False )
+                                , ( "keyCode", Encode.int 27 )
+                                , ( "currentTarget", currentTarget )
+                                , ( "target", element "klar-side-nav__link" (element "klar-side-nav__children" (element "klar-app-shell__sidebar" Encode.null)) )
+                                ]
+                    in
+                    Expect.all
+                        [ \_ ->
+                            drawer
+                                |> Query.fromHtml
+                                |> Query.find [ Selector.class "klar-side-nav__group" ]
+                                |> Event.simulate (Event.custom "keydown" (escapeFromLink inPlace))
+                                |> Event.toResult
+                                |> Expect.err
+                        , \_ ->
+                            drawer
+                                |> Query.fromHtml
+                                |> Query.find [ Selector.class "klar-app-shell__chrome" ]
+                                |> Event.simulate (Event.custom "keydown" (escapeFromLink Encode.null))
+                                |> Event.expect "close"
+                        ]
+                        ()
             , test "the live region of the title is outside the chrome, which turns inert under a dialog" <|
                 \_ ->
                     shell [ AppShell.pageTitle "Orders" ]
@@ -395,3 +507,19 @@ shell attributes =
             ++ attributes
         )
         [ Html.text "page" ]
+
+
+{-| A shell whose page has two elements, to see their order and ids through a key.
+-}
+pageShell : List (AppShell.Attribute String) -> Html String
+pageShell attributes =
+    AppShell.view
+        ([ AppShell.id "ops"
+         , AppShell.sidebar (Html.text "menu")
+         , AppShell.onToggleSidebar "toggle"
+         ]
+            ++ attributes
+        )
+        [ Html.div [ Attr.id "order-form" ] [ Html.text "Order form" ]
+        , Html.div [ Attr.id "order-totals" ] [ Html.text "Totals" ]
+        ]

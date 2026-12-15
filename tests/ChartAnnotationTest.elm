@@ -218,10 +218,10 @@ suite =
                         |> Query.fromHtml
                         |> marker
                         |> Query.has [ at "left:5.56%" ]
-            , test "a combo chart (slots by index) puts a moment between the two samples around it" <|
+            , test "a combo chart (placed in time) puts a moment at its place between the samples" <|
                 \_ ->
-                    -- samples at 0, 60 and 600 s sit in the middle of three equal slots
-                    -- (16.67 %, 50 %, 83.33 %): 30 s is halfway between the first two
+                    -- samples at 0, 60 and 600 s; the median step (300 s) is the margin, so
+                    -- the plot spans 900 s and 30 s is at (30 + 150) / 900 = 20 %
                     Chart.combo
                         [ Chart.times [ seconds 0, seconds 60, seconds 600 ]
                         , Chart.annotations [ Chart.annotationAt (seconds 30) "Deploy" ]
@@ -229,7 +229,7 @@ suite =
                         [ Chart.series "Orders" [ 10, 40, 100 ] |> Chart.asBars ]
                         |> Query.fromHtml
                         |> marker
-                        |> Query.has [ at "left:33.33%" ]
+                        |> Query.has [ at "left:20%" ]
             , test "uneven moments: the place is linear between neighbours, not end to end" <|
                 \_ ->
                     -- unsorted input; by index (no placement) the slots are at 16.67, 50, 83.33 %
@@ -259,7 +259,7 @@ suite =
 
 
 {-| The x of an annotation at second `moment` on a chart of samples at `moments`
-seconds, laid out by index (no time placement, as a combo chart).
+seconds, laid out by index (no time placement).
 -}
 placeIndexed : List Int -> Int -> Maybe Float
 placeIndexed moments moment =

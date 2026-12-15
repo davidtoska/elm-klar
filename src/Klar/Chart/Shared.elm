@@ -706,3 +706,37 @@ slotAt x width =
         , ( "left", pct (x - width / 2) )
         , ( "width", pct width )
         ]
+
+
+{-| The style of a line slot on a time axis that runs from `left` to `right` percent of the
+plot, for a moment at `x`: the slot reaches halfway to each neighbour, so with uneven
+moments `x` is not its centre. `--_at` carries where `x` falls inside the slot, and the
+point and the hover line sit there (CSS falls back to the centre without it).
+-}
+slotSpanAt : ( Float, Float ) -> Float -> Html.Attribute msg
+slotSpanAt ( left, right ) x =
+    let
+        width =
+            right - left
+
+        at =
+            if width > 0 then
+                clamp 0 100 ((x - left) / width * 100)
+
+            else
+                50
+    in
+    Internal.styleVars
+        ([ ( "position", "absolute" )
+         , ( "top", "0" )
+         , ( "bottom", "0" )
+         , ( "left", pct left )
+         , ( "width", pct width )
+         ]
+            ++ (if abs (at - 50) < 0.01 then
+                    []
+
+                else
+                    [ ( "--_at", pct at ) ]
+               )
+        )

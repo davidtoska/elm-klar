@@ -1,6 +1,6 @@
 module Klar.JsonViewer exposing
     ( view
-    , State, init, Msg, update, setFind
+    , State, init, Msg, update, query, setQuery
     , isExpanded, expand, collapse, toggle, expandAll, collapseAll, expandedIds, setExpandedIds, path
     , Attribute, toolbar, findBox, rootLabel, ariaLabel, maxHeight, maxDepth, maxItems, maxStringLength, settings
     )
@@ -69,7 +69,7 @@ search has settled, with the place of the match: "2 of 3 matches: customer › n
 The nodes above the current match are drawn open until the user opens or closes
 something (a click, the arrow keys, "Expand all", "Collapse all"); from then on
 `isExpanded` and `expandedIds` say what is drawn. With a new value the box keeps its
-text and its position by number: call `setFind` to start again at the first match.
+text and its position by number: call `setQuery` to start again at the first match.
 While a search is active the matches come from one walk of the value per render (linear in
 the number of nodes); a key press does not start a search until the typing pauses.
 
@@ -92,7 +92,7 @@ server sent byte for byte, show that text with `codeBlock` instead.
 
 # State
 
-@docs State, init, Msg, update, setFind
+@docs State, init, Msg, update, query, setQuery
 
 
 # Opening and closing
@@ -378,19 +378,27 @@ toggle at (State state) =
         }
 
 
+{-| The text in the find box, as the user typed it or `setQuery` put it there (empty
+when there is no search). It is the same as `query` of `Klar.Tree`.
+-}
+query : State -> String
+query (State state) =
+    state.find
+
+
 {-| Puts text in the find box and searches for it at once, with the first match
 current (the box also does this itself, a moment after the user stops typing). Use
 it to start a search from your code, or to start again at the first match when the
 value changes: with a new value the box keeps its text and its position by number,
 so the current match can be another one.
 
-    JsonViewer.setFind "failed" state
+    JsonViewer.setQuery "failed" state
 
 An empty text clears the search.
 
 -}
-setFind : String -> State -> State
-setFind text (State state) =
+setQuery : String -> State -> State
+setQuery text (State state) =
     State { state | find = text, searched = text, wait = state.wait + 1, step = 0, reveal = text /= "" }
 
 
@@ -819,11 +827,11 @@ noFind =
 contains the query, in document order. The query is already lower-cased.
 -}
 findMatches : Config -> String -> Node -> List String
-findMatches config query root =
+findMatches config needle root =
     let
         -- what the row shows, so that what is marked is what was counted
         has text =
-            String.contains query (Internal.normalize text)
+            String.contains needle (Internal.normalize text)
 
         hasText text =
             has (shownText text)
@@ -890,16 +898,16 @@ findOf config (State state) root =
     let
         -- the settled text, folded like the search of Select and Tree ("orsted" finds
         -- "Ørsted"); spaces around it are not part of the query
-        query =
+        needle =
             Internal.normalize (String.trim state.searched)
     in
-    if query == "" then
+    if needle == "" then
         noFind
 
     else
         let
             matches =
-                findMatches config query root
+                findMatches config needle root
 
             total =
                 List.length matches
@@ -911,7 +919,7 @@ findOf config (State state) root =
                 else
                     modBy total state.step
         in
-        { query = query
+        { query = needle
         , total = total
         , index = index
         , current = List.head (List.drop index matches)
@@ -986,21 +994,21 @@ neededChildren current childPaths =
 is the same in the original.
 -}
 marked : String -> String -> List (Html msg)
-marked query text =
+marked needle text =
     let
         lowered =
             Internal.normalize text
 
         width =
-            String.length query
+            String.length needle
     in
-    if query == "" || String.length lowered /= String.length text then
+    if needle == "" || String.length lowered /= String.length text then
         [ Html.text text ]
 
     else
         let
             starts =
-                String.indexes query lowered
+                String.indexes needle lowered
                     |> List.foldl
                         (\start ( kept, end ) ->
                             if start >= end then
@@ -1044,12 +1052,12 @@ marked query text =
 {-| A string as JSON writes it, in quotes, with the matches marked.
 -}
 quoted : String -> String -> List (Html msg)
-quoted query text =
-    if query == "" then
+quoted needle text =
+    if needle == "" then
         [ Html.text (Encode.encode 0 (Encode.string text)) ]
 
     else
-        Html.text "\"" :: marked query (shownText text) ++ [ Html.text "\"" ]
+        Html.text "\"" :: marked needle (shownText text) ++ [ Html.text "\"" ]
 
 
 {-| Shows a JSON value as a collapsible tree. The first argument wraps the
@@ -1498,7 +1506,7 @@ viewNode context at depth key isLast node =
             else
                 Html.span [ Internal.cls [ "klar-json__punct" ] ] [ Html.text "," ]
 
-        query =
+        needle =
             context.find.query
 
         found =
@@ -1510,7 +1518,7 @@ viewNode context at depth key isLast node =
                     Html.span [ Internal.cls [ "klar-json__index" ] ] [ Html.text text ]
 
                 Just ( text, False ) ->
-                    Html.span [ Internal.cls [ "klar-json__key" ] ] (quoted query text)
+                    Html.span [ Internal.cls [ "klar-json__key" ] ] (quoted needle text)
 
                 Nothing ->
                     Html.text ""
@@ -1548,12 +1556,12 @@ viewNode context at depth key isLast node =
             scalar (viewString context at (Set.member at state.fullStrings) text)
 
         JNumber number ->
-            scalar (Html.span [ Internal.cls [ "klar-json__number" ] ] (marked query (numberText number)))
+            scalar (Html.span [ Internal.cls [ "klar-json__number" ] ] (marked needle (numberText number)))
 
         JBool flag ->
             scalar
                 (Html.span [ Internal.cls [ "klar-json__boolean" ] ]
-                    (marked query
+                    (marked needle
                         (if flag then
                             "true"
 
@@ -1564,7 +1572,7 @@ viewNode context at depth key isLast node =
                 )
 
         JNull ->
-            scalar (Html.span [ Internal.cls [ "klar-json__null" ] ] (marked query "null"))
+            scalar (Html.span [ Internal.cls [ "klar-json__null" ] ] (marked needle "null"))
 
         JObject members ->
             viewContainer context

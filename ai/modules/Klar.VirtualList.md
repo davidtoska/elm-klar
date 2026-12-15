@@ -79,6 +79,9 @@ list of things to open, [Klar.ListItem](Klar.ListItem.md).
     import Klar.ListItem as ListItem
     import Klar.VirtualList as VirtualList
 
+    type alias Order =
+        { number : String, customer : String, date : String }
+
     -- model: { orders : Array Order, picked : Maybe Int, list : VirtualList.State }
     init =
         { orders = Array.fromList allOrders
