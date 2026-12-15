@@ -1,4 +1,4 @@
-module Page.Import exposing (Model, Msg, init, update, view)
+module Page.Import exposing (Model, Msg, init, update, view, viewPage)
 
 {-| The file half of the import page: a calendar file (`.ics`), a Google Calendar
 events list (`.json`) or an invitation that came by email. The Google connection
@@ -24,6 +24,7 @@ import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.ListItem as ListItem
 import Klar.Locale exposing (Locale)
+import Klar.PageHeader as PageHeader
 import Klar.Remote exposing (Problem)
 import Klar.Select as Select
 import Klar.Spinner as Spinner
@@ -269,6 +270,22 @@ readImport l name text =
 
 
 -- VIEW
+
+
+{-| The whole page: the Google connection (drawn by `Connections`) beside the file half.
+-}
+viewPage : Context -> { google : Html msg, import_ : Model, toMsg : Msg -> msg } -> Html msg
+viewPage ctx config =
+    Layout.stack [ Layout.gap 4 ]
+        [ PageHeader.view
+            [ PageHeader.title "Connections and import"
+            , PageHeader.subtitle "From Google Calendar, from a calendar file, or from an invitation that came by email."
+            ]
+        , Layout.grid [ Layout.minColumn 420, Layout.gap 4 ]
+            [ config.google
+            , view ctx config.import_ |> Html.map config.toMsg
+            ]
+        ]
 
 
 view : Context -> Model -> Html Msg

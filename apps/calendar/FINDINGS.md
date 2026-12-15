@@ -181,3 +181,13 @@ Follow-up verification: the full Go server suite and process-level HTTP integrat
 all 11 calendar Elm tests, all three calendar/workplace/connections browser scenarios,
 `npm run check:quick`, consumer import checks and `git diff --check` passed. The full
 repository test command was not repeated for this application-only iteration.
+
+## N3: Main.elm split, part 2 (16 Dec 2026)
+
+`Main.elm` is the shell only (599 lines, was 2 281); no Elm module is over 800. The calendar
+page is `Page/Calendar.elm` (state, update) and `Page/Calendar/View.elm`; the editor is
+`Event/Quick.elm`, the details state `Event/Details.elm`, the delete confirmation
+`DeleteConfirm.elm`; `Dialogs.elm` owns the four dialogs; `Clock.elm`, `Preferences.elm`,
+`Work.elm` and `Navigation.elm` hold the rest of the shell state; `Workplace/View.elm` is the
+workplace view. Pages ask the shell for things through `Context.Out`. No library gap found.
+Left: `Api/Calendar.elm` (Api.elm is 740 lines, under the limit).

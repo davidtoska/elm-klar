@@ -152,7 +152,7 @@ Numbers of COMMON 2.2 as they are after N0 (measured 14 Dec 2026):
 | Go tests | 60+ | 54 `func Test` (N6a added 5 in `events_repo_test.go`) |
 | elm-test cases | 15+ | 41 (`CalendarTest`, `RecurrenceParityTest`, `ZoneTest`) |
 | Browser cases | 22+ | 8 (own file: C1, C3 sweep, J1, J2 drag, J3 keyboard resize, J8 clock change, endpoints, C9/C10 first parts) plus 3 frozen files |
-| Largest Elm module / Go file | 800 / 600 | `Main.elm` 3 893 (split in N2, N3) / under 600 since N4b |
+| Largest Elm module / Go file | 800 / 600 | `Main.elm` 599 (split in N2, N3; largest module `Ics.elm` 781) / under 600 since N4b |
 | klar-lint | 0 and 0 | not run in N0 |
 
 ## Existing data

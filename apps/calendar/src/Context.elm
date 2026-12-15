@@ -8,11 +8,13 @@ returns what it wants done.
 -}
 
 import Api exposing (User)
-import Gcal exposing (CalendarEntry)
+import Editor exposing (Editor)
+import Gcal exposing (CalendarEntry, Event, ResponseStatus)
 import Klar.Date exposing (Date)
 import Klar.Locale exposing (Locale)
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Theme as Theme
+import Occurrence exposing (Occurrence)
 import Time
 
 
@@ -35,6 +37,12 @@ type Out
     | EntryChanged CalendarEntry
     | AskDeleteCalendar CalendarEntry
     | AskUnsubscribe CalendarEntry
+    | OpenEditor Editor String
+    | ShowDetails Occurrence String
+    | AskDeleteEvent Occurrence
+    | Answer Event ResponseStatus
+    | ModalClosed
+    | Deleted
 
 
 {-| The language a page writes in.
