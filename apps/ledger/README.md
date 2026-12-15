@@ -11,9 +11,10 @@ customers, invoices) keep their query in the address and survive a reload, an un
 Not found inside the shell, and a route the role may not open shows No access. Built screens:
 sign-in, dashboard, accounts, journal, customers, invoices (five filters), periods (close
 workflow), audit log (controllers), settings, and the five pages of run B3 (account, customer,
-journal entry, new entry, invoice), which keep their texts in `Copy.Legacy` until their slices
-replace them. Reconciliation and reports have no page yet and no navigation entry. Browser cases
-C1, C2, C3, C4, C9, C10 and C12 run in `scripts/browser.test.mjs`. The product plan is
+journal entry, new entry, invoice), of which account, entry, new entry and invoice keep their texts in `Copy.Legacy`
+until their slices replace them. Customers (S7) are the reference: list with saved views and the server CSV, detail page
+with tabs, tiles, chart, statement, history and notes in place, form with the leave guard. Reconciliation and reports have no page yet and no navigation entry. Browser cases
+C1, C2, C3, C4, C6, C7, C9, C10 and C12 and the two S7 customer cases run in `scripts/browser.test.mjs`. The product plan is
 `.autobuild/apps/ledger.md`; SPEC.md says what is built.
 
 Client layout: `src/Main.elm` (session, shell, settings), `src/Pages.elm` (the list and detail pages and what each asked of Main), `src/Route.elm` (path routes),

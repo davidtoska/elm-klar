@@ -22,6 +22,7 @@ import Klar.Alert as Alert
 import Klar.AppShell as AppShell
 import Klar.Icon as Icon
 import Klar.Layout as Layout
+import Klar.LeaveGuard as LeaveGuard exposing (Answer(..), Change(..))
 import Klar.Menu as Menu
 import Klar.Overlay as Overlay
 import Klar.Settings as Settings exposing (Settings)
@@ -51,6 +52,12 @@ port savePreferences : String -> Cmd msg
 -- MODEL
 
 
+{-| What can hold unsaved work: the customer form. More forms add a constructor.
+-}
+type Source
+    = CustomerFormSource
+
+
 type Auth
     = Checking
     | SignedOut
@@ -70,11 +77,14 @@ type alias Model =
     , userMenu : Menu.State
     , demoUsers : List Demo.User
     , pages : Pages.Model
+    , guard : LeaveGuard.Guard Source Route
     }
 
 
 type Msg
     = ShellMsg AppShell.Msg
+    | LinkClicked Browser.UrlRequest
+    | GuardMsg LeaveGuard.Msg
     | UserMenuMsg Menu.Msg
     | GotSession (Result Api.Failure Api.Session.Session)
     | GotDemoUsers (Result Api.Failure (List Demo.User))
@@ -96,7 +106,7 @@ main =
         , view = view
         , update = update
         , subscriptions = \_ -> Sub.none
-        , onUrlRequest = AppShell.onUrlRequest ShellMsg
+        , onUrlRequest = LinkClicked
         , onUrlChange = AppShell.onUrlChange ShellMsg
         }
 
@@ -122,6 +132,7 @@ init raw url key =
       , userMenu = Menu.init "user-menu"
       , demoUsers = []
       , pages = Pages.init
+      , guard = LeaveGuard.initAt "leave-dialog" key Route.parse url
       }
     , Cmd.batch
         [ Api.request
@@ -172,21 +183,58 @@ update msg model =
             case address of
                 Just url ->
                     let
+                        ( guard, guardCmd, change ) =
+                            LeaveGuard.onUrlChange Route.parse url model.guard
+
                         route =
                             Route.parse url
 
+                        entered =
+                            { model
+                                | route = route
+                                , query = Route.queryOf url
+                                , guard = guard
+                                , shell = AppShell.setPage (Navigation.entries model.settings (permissions model)) (Route.section route) shell
+                            }
+
                         ( next, enterCmd ) =
-                            enter
-                                { model
-                                    | route = route
-                                    , query = Route.queryOf url
-                                    , shell = AppShell.setPage (Navigation.entries model.settings (permissions model)) (Route.section route) shell
-                                }
+                            enter entered
                     in
-                    ( next, Cmd.batch [ Cmd.map ShellMsg cmd, enterCmd ] )
+                    case change of
+                        Unchanged ->
+                            ( { model | shell = shell, guard = guard }, Cmd.batch [ Cmd.map ShellMsg cmd, Cmd.map GuardMsg guardCmd ] )
+
+                        _ ->
+                            ( next, Cmd.batch [ Cmd.map ShellMsg cmd, Cmd.map GuardMsg guardCmd, enterCmd ] )
 
                 Nothing ->
                     ( { model | shell = shell }, Cmd.map ShellMsg cmd )
+
+        LinkClicked (Browser.Internal url) ->
+            case LeaveGuard.request (Route.parse url) model.guard of
+                Proceed _ ->
+                    followLink (Browser.Internal url) model
+
+                Hold guard cmd ->
+                    ( { model | guard = guard }, Cmd.map GuardMsg cmd )
+
+        LinkClicked request ->
+            followLink request model
+
+        GuardMsg inner ->
+            let
+                ( guard, cmd, decision ) =
+                    LeaveGuard.update inner model.guard
+            in
+            case decision of
+                Just answer ->
+                    -- "Leave": the form is given up, and the address is followed
+                    ( { model | guard = guard, pages = Pages.close model.pages }
+                    , Cmd.batch [ Cmd.map GuardMsg cmd, LeaveGuard.follow Route.href answer guard ]
+                    )
+
+                Nothing ->
+                    ( { model | guard = guard }, Cmd.map GuardMsg cmd )
 
         UserMenuMsg inner ->
             let
@@ -261,7 +309,10 @@ update msg model =
                 ( pages, cmd, effect ) =
                     Pages.update model.settings inner model.pages
             in
-            apply effect ( { model | pages = pages }, Cmd.map PagesMsg cmd )
+            apply effect
+                ( { model | pages = pages, guard = LeaveGuard.setDirty CustomerFormSource (Pages.isDirty pages) model.guard }
+                , Cmd.map PagesMsg cmd
+                )
 
         SettingsMsg inner ->
             let
@@ -292,6 +343,15 @@ update msg model =
             -- The preferences are already applied and kept in the browser; a failed save to the
             -- server only means the next sign-in elsewhere starts from the browser's choice.
             ( model, Cmd.none )
+
+
+followLink : Browser.UrlRequest -> Model -> ( Model, Cmd Msg )
+followLink request model =
+    let
+        ( shell, cmd ) =
+            AppShell.follow request model.shell
+    in
+    ( { model | shell = shell }, Cmd.map ShellMsg cmd )
 
 
 {-| Keep the preferences in the browser, so the sign-in page is already in the person's language.
@@ -349,7 +409,7 @@ person comes back to the page they were on.
 -}
 signedOut : Model -> Model
 signedOut model =
-    { model | auth = SignedOut, signIn = Page.SignIn.init, pages = Pages.init }
+    { model | auth = SignedOut, signIn = Page.SignIn.init, pages = Pages.init, guard = LeaveGuard.setDirty CustomerFormSource False model.guard }
 
 
 {-| Start what the current page needs, when the user is signed in and may open it.
@@ -456,7 +516,10 @@ viewShell model session =
             )
         , AppShell.pageTitle (title model)
         , AppShell.contentMaxWidth 1400
-        , AppShell.overlays (List.map (Overlay.map PagesMsg) (Pages.overlays model.settings model.pages))
+        , AppShell.overlays
+            (LeaveGuard.view GuardMsg [ LeaveGuard.settings model.settings ] model.guard
+                :: List.map (Overlay.map PagesMsg) (Pages.overlays model.settings model.pages)
+            )
         ]
         [ viewPage model session ]
 

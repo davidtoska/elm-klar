@@ -1,289 +1,204 @@
-module Page.Customer exposing (Mode(..), Model, Msg, init, update, view)
+module Page.Customer exposing (Model, Msg, init, isFor, sync, update, view)
 
-{-| A customer: detail with its invoices, and the create/edit form with the server's
-field errors and the 409 of a changed revision.
+{-| The customer (screen 10): tabs as routes (`?tab=invoices`), four figures and a chart of the
+revenue, the invoices, the statement of open items for a range of dates, the history of
+documents and changes, and the notes edited in place. The form is `Page.CustomerForm`.
 -}
 
 import Api
 import Api.Customers
 import Api.Invoices
 import Api.Json
+import Copy
 import Copy.Customers as Words
-import Copy.Legacy exposing (Key(..), statusBadge, t)
+import Copy.Lists as Lists
 import Html exposing (Html)
-import Json.Encode as Encode
-import Klar
 import Klar.Alert as Alert
+import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
-import Klar.ConflictResolver as ConflictResolver
+import Klar.Chart as Chart
+import Klar.Date as Date
+import Klar.DateRangePicker as DateRangePicker
 import Klar.DescriptionList as DescriptionList
 import Klar.EmptyState as EmptyState
-import Klar.Form as Form
-import Klar.Form.Spec as Spec
-import Klar.Form.Submission as Submission
 import Klar.Icon as Icon
-import Klar.Ids as Ids exposing (Ids)
+import Klar.Ids as Ids
+import Klar.InlineEdit as InlineEdit
 import Klar.Layout as Layout
 import Klar.Link as Link
-import Klar.ListItem as ListItem
-import Klar.NumberInput as NumberInput
+import Klar.Money as Money
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
-import Klar.Select as Select
 import Klar.Settings as Settings exposing (Settings)
-import Klar.Switch as Switch
-import Klar.TextInput as TextInput
+import Klar.Stat as Stat
+import Klar.Table as Table
+import Klar.Tabs as Tabs
 import Klar.Theme as Theme
-import Klar.Validate as Validate
+import Klar.Timeline as Timeline
 import Route
+import Time
 import Ui exposing (Effect(..))
+import Url.Builder
 
 
-type Mode
-    = Detail
-    | Edit
-    | New
-
-
-type alias Fields =
-    { name : Form.Field String
-    , email : Form.Field String
-    , country : Form.Field String
-    , currency : Form.Field (Maybe String)
-    , vatNo : Form.Field String
-    , paymentDays : Form.Field (Maybe Float)
-    , active : Form.Field Bool
-    , orgNo : Form.Field String
-    , address : Form.Field String
-    , postalCode : Form.Field String
-    , city : Form.Field String
-    , contactName : Form.Field String
-    , phone : Form.Field String
-    , language : Form.Field (Maybe String)
-    , creditLimit : Form.Field (Maybe Float)
-    }
-
-
-type alias Values =
-    { name : String
-    , email : Maybe String
-    , country : String
-    , currency : String
-    , vatNo : Maybe String
-    , paymentDays : Float
-    , active : Bool
-    , orgNo : Maybe String
-    , address : Maybe String
-    , postalCode : Maybe String
-    , city : Maybe String
-    , contactName : Maybe String
-    , phone : Maybe String
-    , language : String
-    , creditLimit : Maybe Float
-    }
-
-
-form : Form.Form () Fields Values
-form =
-    Spec.define "customer" Fields Values
-        |> Spec.with (Spec.text "Name" |> Spec.required |> Spec.rules [ Validate.maxLength 100 ])
-        |> Spec.with (Spec.text "Email" |> Spec.rules [ Validate.email ])
-        |> Spec.with (Spec.text "Country" |> Spec.required |> Spec.rules [ Validate.minLength 2, Validate.maxLength 2 ])
-        |> Spec.with (Spec.choice Ids.string "Currency" |> Spec.required)
-        |> Spec.with (Spec.text "VAT number" |> Spec.serverKey "vatNo" |> Spec.rules [ Validate.maxLength 20 ])
-        |> Spec.with (Spec.number "Payment days" |> Spec.required |> Spec.whole |> Spec.range 0 120 |> Spec.serverKey "paymentDays")
-        |> Spec.with (Spec.toggle "Active")
-        |> Spec.with (Spec.text "Organisation number" |> Spec.serverKey "orgNo" |> Spec.rules [ Validate.maxLength 20 ])
-        |> Spec.with (Spec.text "Address" |> Spec.rules [ Validate.maxLength 120 ])
-        |> Spec.with (Spec.text "Postal code" |> Spec.serverKey "postalCode" |> Spec.rules [ Validate.maxLength 12 ])
-        |> Spec.with (Spec.text "City" |> Spec.rules [ Validate.maxLength 60 ])
-        |> Spec.with (Spec.text "Contact person" |> Spec.serverKey "contactName" |> Spec.rules [ Validate.maxLength 100 ])
-        |> Spec.with (Spec.text "Phone" |> Spec.rules [ Validate.maxLength 40 ])
-        |> Spec.with (Spec.choice Ids.string "Language" |> Spec.required)
-        |> Spec.with (Spec.number "Credit limit" |> Spec.serverKey "creditLimit")
-        |> Spec.build
-
-
-fields : Fields
-fields =
-    Form.fields form
-
-
-type ConflictField
-    = CName
-    | CEmail
-    | CCountry
-    | CCurrency
-
-
-conflictIds : Ids ConflictField
-conflictIds =
-    Ids.list
-        (\id ->
-            case id of
-                CName ->
-                    "name"
-
-                CEmail ->
-                    "email"
-
-                CCountry ->
-                    "country"
-
-                CCurrency ->
-                    "currency"
-        )
-        [ CName, CEmail, CCountry, CCurrency ]
+type Tab
+    = Overview
+    | Invoices
+    | Statement
+    | History
 
 
 type alias Model =
-    { mode : Mode
-    , id : Maybe Int
-    , customer : Remote Api.Customers.Customer
+    { id : Int
+    , tabs : Tabs.State Tab
+    , detail : Remote Api.Customers.Detail
     , invoices : Remote ( List Api.Invoices.InvoiceRow, Int )
-    , form : Form.State ()
-    , base : Maybe Api.Customers.Customer
-    , latest : Remote Api.Customers.Customer
-    , conflict : ConflictResolver.State
+    , statement : Remote Api.Customers.Statement
+    , range : DateRangePicker.State
+    , invoiceTable : Table.State Int
+    , statementTable : Table.State Int
+    , notes : InlineEdit.State
     , keys : Api.Keys
     }
 
 
 type Msg
-    = GotCustomer (Result Api.Failure Api.Customers.Customer)
+    = GotDetail (Result Api.Failure Api.Customers.Detail)
     | GotInvoices (Result Api.Failure ( List Api.Invoices.InvoiceRow, Int ))
+    | GotStatement (Result Api.Failure Api.Customers.Statement)
     | Reload
     | ReloadInvoices
-    | FormMsg Form.Msg
-    | Save
-    | Saved Submission.Ticket (Result Api.Failure Api.Customers.Customer)
-    | GotLatest (Result Api.Failure Api.Customers.Customer)
-    | ConflictMsg ConflictResolver.Msg
-    | Merged (List ( ConflictField, Maybe String ))
-    | ReloadLatest
-    | NoOp
+    | ReloadStatement
+    | TabsMsg (Tabs.Msg Tab)
+    | RangeMsg DateRangePicker.Msg
+    | InvoiceTableMsg Table.Msg
+    | StatementTableMsg Table.Msg
+    | NotesMsg InlineEdit.Msg
+    | NotesSaved (Result Api.Failure Api.Customers.Customer)
 
 
-blank : Form.State ()
-blank =
-    Form.init form
-        |> Form.set fields.country "NO"
-        |> Form.set fields.currency (Just "NOK")
-        |> Form.set fields.paymentDays (Just 30)
-        |> Form.set fields.active True
-        |> Form.set fields.language (Just "nb")
-        |> Form.markClean
-
-
-init : String -> Mode -> Maybe Int -> ( Model, Cmd Msg )
-init seed mode id =
-    ( { mode = mode
-      , id = id
-      , customer = Remote.NotAsked |> Remote.refresh
+init : String -> Int -> String -> ( Model, Cmd Msg )
+init seed id query =
+    ( { id = id
+      , tabs = Tabs.init "customer-tabs" (tabFromQuery query)
+      , detail = Remote.NotAsked |> Remote.refresh
       , invoices = Remote.NotAsked |> Remote.refresh
-      , form = blank
-      , base = Nothing
-      , latest = Remote.NotAsked
-      , conflict = ConflictResolver.init "customer-conflict"
+      , statement = Remote.NotAsked |> Remote.refresh
+      , range = DateRangePicker.init "customer-statement-range"
+      , invoiceTable = Table.init "customer-invoice-table"
+      , statementTable = Table.init "customer-statement-table"
+      , notes = InlineEdit.init "customer-notes" ""
       , keys = Api.initKeys seed
       }
-    , Cmd.batch
-        [ case id of
-            Just customerId ->
-                Cmd.batch [ loadCustomer customerId, loadInvoices customerId ]
-
-            Nothing ->
-                Cmd.none
-        ]
+    , Cmd.batch [ loadDetail id, loadInvoices id, loadStatement id (DateRangePicker.init "customer-statement-range") ]
     )
 
 
-loadCustomer : Int -> Cmd Msg
-loadCustomer id =
-    Ui.get ("/api/customers/" ++ String.fromInt id) Api.Customers.customerDecoder GotCustomer
+{-| Is this the page of that customer?
+-}
+isFor : Int -> Model -> Bool
+isFor id model =
+    model.id == id
+
+
+{-| The same page at another address: only the tab can have changed.
+-}
+sync : String -> Model -> Model
+sync query model =
+    { model | tabs = Tabs.setActive (tabFromQuery query) model.tabs }
+
+
+tabName : Tab -> String
+tabName tab =
+    case tab of
+        Overview ->
+            "overview"
+
+        Invoices ->
+            "invoices"
+
+        Statement ->
+            "statement"
+
+        History ->
+            "history"
+
+
+tabFromQuery : String -> Tab
+tabFromQuery query =
+    query
+        |> String.split "&"
+        |> List.filter (String.startsWith "tab=")
+        |> List.head
+        |> Maybe.map (String.dropLeft 4)
+        |> Maybe.map
+            (\name ->
+                case name of
+                    "invoices" ->
+                        Invoices
+
+                    "statement" ->
+                        Statement
+
+                    "history" ->
+                        History
+
+                    _ ->
+                        Overview
+            )
+        |> Maybe.withDefault Overview
+
+
+tabAddress : Int -> Tab -> String
+tabAddress id tab =
+    Route.href (Route.CustomerDetail id)
+        ++ (if tab == Overview then
+                ""
+
+            else
+                Url.Builder.toQuery [ Url.Builder.string "tab" (tabName tab) ]
+           )
+
+
+loadDetail : Int -> Cmd Msg
+loadDetail id =
+    Ui.get ("/api/customers/" ++ String.fromInt id) Api.Customers.detailDecoder GotDetail
 
 
 loadInvoices : Int -> Cmd Msg
 loadInvoices id =
-    Ui.get ("/api/invoices?pageSize=50&customerId=" ++ String.fromInt id) (Api.Json.itemsDecoder Api.Invoices.invoiceRowDecoder) GotInvoices
+    Ui.get ("/api/invoices?pageSize=100&customerId=" ++ String.fromInt id) (Api.Json.itemsDecoder Api.Invoices.invoiceRowDecoder) GotInvoices
 
 
-toForm : Api.Customers.Customer -> Form.State ()
-toForm customer =
-    Form.init form
-        |> Form.set fields.name customer.name
-        |> Form.set fields.email customer.email
-        |> Form.set fields.country customer.country
-        |> Form.set fields.currency (Just customer.currency)
-        |> Form.set fields.vatNo customer.vatNo
-        |> Form.set fields.paymentDays (Just (toFloat customer.paymentDays))
-        |> Form.set fields.active customer.active
-        |> Form.set fields.orgNo customer.orgNo
-        |> Form.set fields.address customer.address
-        |> Form.set fields.postalCode customer.postalCode
-        |> Form.set fields.city customer.city
-        |> Form.set fields.contactName customer.contactName
-        |> Form.set fields.phone customer.phone
-        |> Form.set fields.language (Just customer.language)
-        |> Form.set fields.creditLimit
-            (if customer.creditLimit == 0 then
-                Nothing
-
-             else
-                Just (toFloat customer.creditLimit / 100)
-            )
-        |> Form.markClean
-
-
-encode : Int -> Values -> Encode.Value
-encode revision values =
-    Encode.object
-        [ ( "name", Encode.string values.name )
-        , ( "email", Encode.string (Maybe.withDefault "" values.email) )
-        , ( "country", Encode.string values.country )
-        , ( "currency", Encode.string values.currency )
-        , ( "vatNo", Encode.string (Maybe.withDefault "" values.vatNo) )
-        , ( "paymentDays", Encode.int (round values.paymentDays) )
-        , ( "active", Encode.bool values.active )
-        , ( "orgNo", Encode.string (Maybe.withDefault "" values.orgNo) )
-        , ( "address", Encode.string (Maybe.withDefault "" values.address) )
-        , ( "postalCode", Encode.string (Maybe.withDefault "" values.postalCode) )
-        , ( "city", Encode.string (Maybe.withDefault "" values.city) )
-        , ( "contactName", Encode.string (Maybe.withDefault "" values.contactName) )
-        , ( "phone", Encode.string (Maybe.withDefault "" values.phone) )
-        , ( "language", Encode.string values.language )
-        , ( "creditLimit", Encode.int (round (Maybe.withDefault 0 values.creditLimit * 100)) )
-        , ( "version", Encode.int revision )
-        ]
+loadStatement : Int -> DateRangePicker.State -> Cmd Msg
+loadStatement id range =
+    let
+        part name value =
+            value |> Maybe.map (\day -> [ Url.Builder.string name (Date.toIso day) ]) |> Maybe.withDefault []
+    in
+    Ui.get
+        (Url.Builder.absolute [ "api", "customers", String.fromInt id, "statement" ]
+            (part "from" (DateRangePicker.from range) ++ part "to" (DateRangePicker.to range))
+        )
+        Api.Customers.statementDecoder
+        GotStatement
 
 
 update : Settings -> Msg -> Model -> ( Model, Cmd Msg, Effect )
-update settings msg model =
+update _ msg model =
     case msg of
-        NoOp ->
-            ( model, Cmd.none, NoEffect )
-
-        GotCustomer result ->
+        GotDetail result ->
             let
-                ( customer, effect ) =
-                    Ui.settle model.customer result
+                ( detail, effect ) =
+                    Ui.settle model.detail result
             in
             ( case result of
                 Ok loaded ->
-                    { model
-                        | customer = customer
-                        , base = Just loaded
-                        , form =
-                            if model.mode == Edit then
-                                toForm loaded
-
-                            else
-                                model.form
-                    }
+                    { model | detail = detail, notes = InlineEdit.setValue loaded.customer.notes model.notes }
 
                 Err _ ->
-                    { model | customer = customer }
+                    { model | detail = detail }
             , Cmd.none
             , effect
             )
@@ -295,180 +210,141 @@ update settings msg model =
             in
             ( { model | invoices = invoices }, Cmd.none, effect )
 
-        Reload ->
-            case model.id of
-                Just id ->
-                    ( { model | customer = Remote.refresh model.customer }
-                    , Cmd.batch [ loadCustomer id, Klar.focus "customer-body" NoOp ]
-                    , NoEffect
-                    )
+        GotStatement result ->
+            let
+                ( statement, effect ) =
+                    Ui.settle model.statement result
+            in
+            ( { model | statement = statement }, Cmd.none, effect )
 
-                Nothing ->
-                    ( model, Cmd.none, NoEffect )
+        Reload ->
+            ( { model | detail = Remote.refresh model.detail }, loadDetail model.id, NoEffect )
 
         ReloadInvoices ->
-            case model.id of
-                Just id ->
-                    ( { model | invoices = Remote.refresh model.invoices }
-                    , Cmd.batch [ loadInvoices id, Klar.focus "customer-invoices" NoOp ]
-                    , NoEffect
-                    )
+            ( { model | invoices = Remote.refresh model.invoices }, loadInvoices model.id, NoEffect )
 
-                Nothing ->
-                    ( model, Cmd.none, NoEffect )
+        ReloadStatement ->
+            ( { model | statement = Remote.refresh model.statement }, loadStatement model.id model.range, NoEffect )
 
-        FormMsg inner ->
+        TabsMsg inner ->
             let
-                ( state, cmd ) =
-                    Form.update form inner model.form
+                ( tabs, cmd ) =
+                    Tabs.update inner model.tabs
             in
-            ( { model | form = state }, Cmd.map FormMsg cmd, NoEffect )
+            ( { model | tabs = tabs }
+            , Cmd.map TabsMsg cmd
+            , if Tabs.active tabs /= Tabs.active model.tabs then
+                GoTo (tabAddress model.id (Tabs.active tabs))
 
-        Save ->
+              else
+                NoEffect
+            )
+
+        RangeMsg inner ->
             let
-                attempt =
-                    Form.submit (Settings.locale settings) form model.form
+                ( range, cmd ) =
+                    DateRangePicker.update inner model.range
 
-                ( key, keys ) =
-                    Api.takeKey model.keys
-
-                revision =
-                    model.base |> Maybe.map .revision |> Maybe.withDefault 0
-
-                send r =
-                    Api.requestIn (Settings.locale settings)
-                        { method =
-                            if model.mode == New then
-                                "POST"
-
-                            else
-                                "PUT"
-                        , path =
-                            case model.id of
-                                Just id ->
-                                    "/api/customers/" ++ String.fromInt id
-
-                                Nothing ->
-                                    "/api/customers"
-                        , key = key
-                        , body = Just (encode revision r.values)
-                        , decoder = Api.Customers.customerDecoder
-                        , toMsg = Saved r.ticket
-                        }
+                changed =
+                    DateRangePicker.value range /= DateRangePicker.value model.range
             in
-            ( { model | form = attempt.state, keys = keys }
-            , Cmd.batch [ Cmd.map FormMsg attempt.cmd, Maybe.map send attempt.request |> Maybe.withDefault Cmd.none ]
+            ( { model
+                | range = range
+                , statement =
+                    if changed then
+                        Remote.refresh model.statement
+
+                    else
+                        model.statement
+              }
+            , Cmd.batch
+                [ Cmd.map RangeMsg cmd
+                , if changed then
+                    loadStatement model.id range
+
+                  else
+                    Cmd.none
+                ]
             , NoEffect
             )
 
-        Saved ticket result ->
+        InvoiceTableMsg inner ->
             let
-                ( state, cmd ) =
-                    Form.finish ticket
-                        (result |> Result.map (\_ -> t settings TextSaved) |> Result.mapError Api.submissionError)
-                        form
-                        model.form
-
-                keys =
-                    Api.settleKey result model.keys
+                ( table, cmd ) =
+                    Table.update inner model.invoiceTable
             in
-            case result of
-                Ok saved ->
-                    ( { model | form = Form.markClean state, keys = keys, base = Just saved }
-                    , Cmd.map FormMsg cmd
-                    , GoTo (Route.href (Route.CustomerDetail saved.id))
-                    )
+            ( { model | invoiceTable = table }, Cmd.map InvoiceTableMsg cmd, NoEffect )
 
-                Err failure ->
-                    if failure.status == 401 then
-                        ( model, Cmd.none, Unauthorized )
-
-                    else if failure.status == 409 then
-                        ( { model | form = state, keys = keys, latest = Remote.refresh model.latest }
-                        , Cmd.batch
-                            [ Cmd.map FormMsg cmd
-                            , case model.id of
-                                Just id ->
-                                    Ui.get ("/api/customers/" ++ String.fromInt id) Api.Customers.customerDecoder GotLatest
-
-                                Nothing ->
-                                    Cmd.none
-                            ]
-                        , NoEffect
-                        )
-
-                    else
-                        ( { model | form = state, keys = keys }, Cmd.map FormMsg cmd, NoEffect )
-
-        GotLatest result ->
+        StatementTableMsg inner ->
             let
-                ( latest, effect ) =
-                    Ui.settle model.latest result
+                ( table, cmd ) =
+                    Table.update inner model.statementTable
             in
-            ( { model | latest = latest }, Cmd.none, effect )
+            ( { model | statementTable = table }, Cmd.map StatementTableMsg cmd, NoEffect )
 
-        ReloadLatest ->
-            case model.id of
-                Just id ->
-                    ( { model | latest = Remote.refresh model.latest }
-                    , Ui.get ("/api/customers/" ++ String.fromInt id) Api.Customers.customerDecoder GotLatest
+        NotesMsg inner ->
+            let
+                ( notes, cmd ) =
+                    InlineEdit.update inner model.notes
+
+                startsSaving =
+                    InlineEdit.isSaving notes && not (InlineEdit.isSaving model.notes)
+
+                ( key, keys ) =
+                    Api.takeKey model.keys
+            in
+            case ( startsSaving, InlineEdit.pending notes, Remote.toMaybe model.detail ) of
+                ( True, Just text, Just detail ) ->
+                    ( { model | notes = notes, keys = keys }
+                    , Cmd.batch
+                        [ Cmd.map NotesMsg cmd
+                        , Api.request
+                            { method = "PUT"
+                            , path = "/api/customers/" ++ String.fromInt model.id
+                            , key = key
+                            , body = Just (Api.Customers.encode (withNotes text detail.customer))
+                            , decoder = Api.Customers.customerDecoder
+                            , toMsg = NotesSaved
+                            }
+                        ]
                     , NoEffect
                     )
 
-                Nothing ->
-                    ( model, Cmd.none, NoEffect )
+                _ ->
+                    ( { model | notes = notes }, Cmd.map NotesMsg cmd, NoEffect )
 
-        ConflictMsg inner ->
-            let
-                ( conflict, cmd ) =
-                    ConflictResolver.update inner model.conflict
-            in
-            ( { model | conflict = conflict }, Cmd.map ConflictMsg cmd, NoEffect )
+        NotesSaved (Ok saved) ->
+            ( { model
+                | notes = InlineEdit.saved model.notes
+                , keys = Api.settleKey (Ok saved) model.keys
+                , detail = Remote.map (\d -> { d | customer = saved }) model.detail
+              }
+            , loadDetail model.id
+            , NoEffect
+            )
 
-        Merged choices ->
-            case Remote.toMaybe model.latest of
-                Just theirs ->
-                    ( { model
-                        | form = List.foldl applyChoice model.form choices
-                        , base = Just theirs
-                        , latest = Remote.NotAsked
-                        , conflict = ConflictResolver.reset model.conflict
-                      }
-                    , Cmd.none
-                    , NoEffect
-                    )
+        NotesSaved (Err failure) ->
+            if failure.status == 401 then
+                ( model, Cmd.none, Unauthorized )
 
-                Nothing ->
-                    ( model, Cmd.none, NoEffect )
-
-
-applyChoice : ( ConflictField, Maybe String ) -> Form.State () -> Form.State ()
-applyChoice ( field, value ) state =
-    case field of
-        CName ->
-            Form.set fields.name (Maybe.withDefault "" value) state
-
-        CEmail ->
-            Form.set fields.email (Maybe.withDefault "" value) state
-
-        CCountry ->
-            Form.set fields.country (Maybe.withDefault "" value) state
-
-        CCurrency ->
-            Form.set fields.currency value state
+            else
+                ( { model
+                    | notes = InlineEdit.failed (Api.toProblem failure) model.notes
+                    , keys = Api.settleKey (Err failure) model.keys
+                  }
+                , Cmd.none
+                , NoEffect
+                )
 
 
-conflictFields : Settings -> Model -> Api.Customers.Customer -> List (ConflictResolver.Field ConflictField)
-conflictFields settings model theirs =
-    let
-        one id label mine base their =
-            ConflictResolver.field id label { base = Maybe.map base model.base, yours = mine, theirs = Just (their theirs) }
-    in
-    [ one CName (t settings ColName) (Just (Form.get fields.name model.form)) .name .name
-    , one CEmail (t settings Email) (Just (Form.get fields.email model.form)) .email .email
-    , one CCountry (t settings ColCountry) (Just (Form.get fields.country model.form)) .country .country
-    , one CCurrency (t settings ColCurrency) (Form.get fields.currency model.form) .currency .currency
-    ]
+nokMinor : Int -> Money.Money
+nokMinor minor =
+    Money.fromMinor Money.nok minor |> Maybe.withDefault (Money.zero Money.nok)
+
+
+withNotes : String -> Api.Customers.Customer -> Api.Customers.Customer
+withNotes text c =
+    { c | notes = text }
 
 
 
@@ -477,92 +353,151 @@ conflictFields settings model theirs =
 
 view : Settings -> List String -> Model -> Html Msg
 view settings permissions model =
-    case model.mode of
-        Detail ->
-            viewDetail settings permissions model
-
-        _ ->
-            viewForm settings model
-
-
-viewDetail : Settings -> List String -> Model -> Html Msg
-viewDetail settings permissions model =
     let
+        locale =
+            Settings.locale settings
+
+        may =
+            Ui.roleOf permissions "customer.manage"
+
+        detail =
+            Remote.toMaybe model.detail
+
         title =
-            Remote.toMaybe model.customer
-                |> Maybe.map (\c -> c.number ++ " " ++ c.name)
-                |> Maybe.withDefault (t settings PageCustomer)
+            detail
+                |> Maybe.map (\d -> d.customer.number ++ " " ++ d.customer.name)
+                |> Maybe.withDefault (Copy.customer locale)
     in
     Layout.stack [ Layout.gap 4 ]
         [ Ui.pageHeader settings
             { title = title
             , subtitle = ""
-            , back = Just ( Route.href Route.Customers, t settings PageCustomers )
+            , back = Just ( Route.href Route.Customers, Copy.customers locale )
             , actions =
-                case ( model.id, Ui.roleOf permissions "customer.manage" ) of
-                    ( Just id, True ) ->
-                        [ Button.view
-                            [ Button.secondary
-                            , Button.icon Icon.edit
-                            , Button.href (Link.internal (Route.href (Route.CustomerEdit id)))
-                            , Button.settings settings
-                            ]
-                            (t settings ActionEdit)
+                if may then
+                    [ Button.view
+                        [ Button.secondary
+                        , Button.icon Icon.edit
+                        , Button.href (Link.internal (Route.href (Route.CustomerEdit model.id)))
+                        , Button.settings settings
                         ]
+                        (Words.edit locale)
+                    ]
 
-                    _ ->
+                else
+                    []
+            , badges =
+                case detail of
+                    Just d ->
+                        if d.customer.active then
+                            []
+
+                        else
+                            [ Badge.view [ Badge.tone Theme.Neutral, Badge.settings settings ] (Words.inactive locale) ]
+
+                    Nothing ->
                         []
-            , badges = []
             }
-        , Card.view [ Card.title (t settings Details), Card.headingLevel 2, Card.id "customer-body" ]
-            (RemoteView.view [ RemoteView.onRetry Reload, RemoteView.loadingLabel (t settings TextLoading), RemoteView.settings settings ]
-                model.customer
-                (\c -> [ customerList settings c ])
-            )
-        , Card.view [ Card.title (t settings PageInvoices), Card.headingLevel 2, Card.id "customer-invoices" ]
-            (RemoteView.view
-                [ RemoteView.onRetry ReloadInvoices
-                , RemoteView.loadingLabel (t settings TextLoading)
-                , RemoteView.emptyState [ EmptyState.title (t settings NoInvoices) ]
-                , RemoteView.settings settings
+        , case detail of
+            Just d ->
+                if d.overLimit then
+                    Alert.view
+                        [ Alert.tone Theme.Warning, Alert.id "customer-over-limit", Alert.settings settings ]
+                        (Words.overLimit locale
+                            (Ui.money settings d.customer.outstanding)
+                            (Ui.money settings (nokMinor d.customer.creditLimit))
+                        )
+
+                else
+                    Html.text ""
+
+            Nothing ->
+                Html.text ""
+        , Tabs.view TabsMsg
+            [ Tabs.ariaLabel (Words.tabsLabel locale)
+            , Tabs.settings settings
+            , Tabs.tabs
+                [ Tabs.tab Overview (Words.tabOverview locale) |> Tabs.withPanel (\_ -> overview settings may model)
+                , Tabs.tab Invoices (Words.tabInvoices locale) |> Tabs.withPanel (\_ -> invoicesPanel settings model)
+                , Tabs.tab Statement (Words.tabStatement locale) |> Tabs.withPanel (\_ -> statementPanel settings model)
+                , Tabs.tab History (Words.tabHistory locale) |> Tabs.withPanel (\_ -> historyPanel settings model)
                 ]
-                model.invoices
-                (\( rows, total ) ->
-                    if List.isEmpty rows then
-                        []
+            ]
+            model.tabs
+        ]
 
-                    else
-                        [ ListItem.list [ ListItem.ariaLabel (t settings PageInvoices) ]
-                            (List.map (invoiceItem settings) rows)
-                        , if total > List.length rows then
-                            Html.text (String.fromInt (List.length rows) ++ " / " ++ String.fromInt total)
 
-                          else
-                            Html.text ""
+overview : Settings -> Bool -> Model -> Html Msg
+overview settings may model =
+    let
+        locale =
+            Settings.locale settings
+    in
+    Layout.stack [ Layout.gap 4 ]
+        (RemoteView.view [ RemoteView.onRetry Reload, RemoteView.loadingLabel (Copy.loading locale), RemoteView.settings settings ]
+            model.detail
+            (\d ->
+                [ Layout.stack [ Layout.gap 4 ]
+                    [ Stat.row
+                        [ Stat.view [ Stat.label (Lists.outstanding locale), Stat.money d.customer.outstanding, Stat.id "customer-outstanding", Stat.settings settings ]
+                        , Stat.view [ Stat.label (Words.overdueAmount locale), Stat.money d.customer.overdue, Stat.id "customer-overdue", Stat.settings settings ]
+                        , Stat.view
+                            (Stat.label (Words.avgDaysToPay locale)
+                                :: Stat.id "customer-avg-days"
+                                :: Stat.settings settings
+                                :: (case d.avgDaysToPay of
+                                        Just days ->
+                                            [ Stat.decimal 1 days, Stat.unit (Words.daysUnit locale) ]
+
+                                        Nothing ->
+                                            [ Stat.value "-" ]
+                                   )
+                            )
+                        , Stat.view [ Stat.label (Words.revenue12 locale), Stat.money d.revenue12, Stat.id "customer-revenue", Stat.settings settings ]
                         ]
-                )
+                    , Card.view [ Card.title (Words.revenueByMonth locale), Card.headingLevel 2 ] [ revenueChart settings d ]
+                    , Card.view [ Card.title (Words.details locale), Card.headingLevel 2, Card.id "customer-body" ] [ facts settings d.customer ]
+                    ]
+                ]
             )
-        ]
-
-
-invoiceItem : Settings -> Api.Invoices.InvoiceRow -> Html Msg
-invoiceItem settings row =
-    ListItem.view
-        [ ListItem.href (Route.href (Route.InvoiceDetail row.id))
-        , ListItem.secondary (t settings ColDue ++ " " ++ Ui.date settings row.dueDate)
-        , ListItem.meta (Ui.money settings row.gross)
-        , ListItem.trailing [ statusBadge settings row.status ]
-        ]
-        (if String.isEmpty row.number then
-            t settings StatusDraft
-
-         else
-            row.number
+            ++ [ Card.view [ Card.title (Words.notes locale), Card.headingLevel 2, Card.id "customer-notes-card" ]
+                    [ InlineEdit.view NotesMsg
+                        [ InlineEdit.ariaLabel (Words.notes locale)
+                        , InlineEdit.multiline
+                        , InlineEdit.emptyText (Words.notesEmpty locale)
+                        , InlineEdit.maxLength 2000
+                        , InlineEdit.disabled (not may)
+                        , InlineEdit.settings settings
+                        ]
+                        model.notes
+                    ]
+               ]
         )
 
 
-customerList : Settings -> Api.Customers.Customer -> Html Msg
-customerList settings c =
+revenueChart : Settings -> Api.Customers.Detail -> Html Msg
+revenueChart settings d =
+    let
+        locale =
+            Settings.locale settings
+
+        major money =
+            toFloat (Money.toMinor money) / 100
+    in
+    Chart.bar
+        [ Chart.id "customer-revenue-chart"
+        , Chart.ariaLabel (Words.revenueByMonth locale)
+        , Chart.categories (List.map Tuple.first d.byMonth)
+        , Chart.valueFormat (\value -> Ui.money settings (nokMinor (round (value * 100))))
+        , Chart.hideLegend
+        , Chart.height 220
+        , Chart.settings settings
+        ]
+        [ Chart.series (Words.revenue12 locale) (List.map (Tuple.second >> major) d.byMonth) |> Chart.withTone Theme.Info ]
+
+
+facts : Settings -> Api.Customers.Customer -> Html Msg
+facts settings c =
     let
         locale =
             Settings.locale settings
@@ -575,36 +510,16 @@ customerList settings c =
                 Just text
     in
     DescriptionList.view [ DescriptionList.columns 2, DescriptionList.settings settings ]
-        [ DescriptionList.text (t settings ColNumber) c.number
-        , DescriptionList.text (t settings ColName) c.name
-        , DescriptionList.maybe (t settings Email)
-            (if String.isEmpty c.email then
-                Nothing
-
-             else
-                Just c.email
-            )
-        , DescriptionList.text (t settings ColCountry) c.country
-        , DescriptionList.text (t settings ColCurrency) c.currency
-        , DescriptionList.maybe (t settings ColVatNo)
-            (if String.isEmpty c.vatNo then
-                Nothing
-
-             else
-                Just c.vatNo
-            )
-        , DescriptionList.text (t settings ColPaymentDays) (String.fromInt c.paymentDays)
-        , DescriptionList.text (t settings ColActive)
-            (if c.active then
-                t settings Yes
-
-             else
-                t settings No
-            )
+        [ DescriptionList.text (Lists.name locale) c.name
+        , DescriptionList.maybe (Words.email locale) (nonEmpty c.email)
+        , DescriptionList.text (Lists.country locale) c.country
+        , DescriptionList.text (Lists.currency locale) c.currency
         , DescriptionList.maybe (Words.orgNo locale) (nonEmpty c.orgNo)
+        , DescriptionList.maybe (Words.vatNo locale) (nonEmpty c.vatNo)
         , DescriptionList.maybe (Words.contactName locale) (nonEmpty c.contactName)
         , DescriptionList.maybe (Words.phone locale) (nonEmpty c.phone)
-        , DescriptionList.maybe (Words.address locale) (nonEmpty (String.join ", " (List.filter (not << String.isEmpty) [ c.address, c.postalCode ++ " " ++ c.city |> String.trim ])))
+        , DescriptionList.maybe (Words.address locale) (nonEmpty (String.join ", " (List.filter (not << String.isEmpty) [ c.address, String.trim (c.postalCode ++ " " ++ c.city) ])))
+        , DescriptionList.text (Words.paymentDays locale) (Words.days locale c.paymentDays)
         , DescriptionList.text (Words.language locale)
             (if c.language == "nb" then
                 Words.languageNb locale
@@ -612,117 +527,225 @@ customerList settings c =
              else
                 Words.languageEn locale
             )
-        , DescriptionList.text (t settings ColOutstanding) (Ui.money settings c.outstanding)
-        , DescriptionList.text (Words.overdueAmount locale) (Ui.money settings c.overdue)
+        , DescriptionList.maybe (Words.creditLimit locale)
+            (if c.creditLimit == 0 then
+                Nothing
+
+             else
+                Just (Ui.money settings (nokMinor c.creditLimit))
+            )
+        , DescriptionList.text (Words.activeLabel locale)
+            (if c.active then
+                Lists.yes locale
+
+             else
+                Words.no locale
+            )
         , DescriptionList.maybe (Words.lastInvoice locale) (nonEmpty c.lastInvoice |> Maybe.map (Ui.date settings))
-        , DescriptionList.text (t settings PageInvoices) (String.fromInt c.invoices)
         ]
 
 
-viewForm : Settings -> Model -> Html Msg
-viewForm settings model =
+
+-- INVOICES
+
+
+statusTone : String -> Theme.Tone
+statusTone status =
+    case status of
+        "paid" ->
+            Theme.Success
+
+        "issued" ->
+            Theme.Info
+
+        "credited" ->
+            Theme.Warning
+
+        _ ->
+            Theme.Neutral
+
+
+statusName : Settings -> String -> String
+statusName settings status =
+    let
+        locale =
+            Settings.locale settings
+    in
+    case status of
+        "paid" ->
+            Lists.paid locale
+
+        "issued" ->
+            Lists.issued locale
+
+        "credited" ->
+            Lists.credited locale
+
+        _ ->
+            Lists.draft locale
+
+
+invoiceColumns : Settings -> List (Table.Column Api.Invoices.InvoiceRow Msg)
+invoiceColumns settings =
     let
         locale =
             Settings.locale settings
 
-        title =
-            if model.mode == New then
-                t settings NewCustomer
+        numberOf i =
+            if String.isEmpty i.number then
+                Lists.draft locale
 
             else
-                t settings EditCustomer
-
-        cancel =
-            case model.id of
-                Just id ->
-                    Route.href (Route.CustomerDetail id)
-
-                Nothing ->
-                    Route.href Route.Customers
-
-        body =
-            [ Ui.formFrame settings
-                { id = "customer-form"
-                , form = form
-                , state = model.form
-                , toMsg = FormMsg
-                , onSave = Save
-                , saveLabel = t settings ActionSave
-                , cancel = Just cancel
-                , labels =
-                    [ ( Form.domId fields.name, t settings ColName )
-                    , ( Form.domId fields.email, t settings Email )
-                    , ( Form.domId fields.country, t settings ColCountry )
-                    , ( Form.domId fields.currency, t settings ColCurrency )
-                    , ( Form.domId fields.vatNo, t settings ColVatNo )
-                    , ( Form.domId fields.paymentDays, t settings ColPaymentDays )
-                    , ( Form.domId fields.orgNo, Words.orgNo locale )
-                    , ( Form.domId fields.address, Words.address locale )
-                    , ( Form.domId fields.postalCode, Words.postalCode locale )
-                    , ( Form.domId fields.city, Words.city locale )
-                    , ( Form.domId fields.contactName, Words.contactName locale )
-                    , ( Form.domId fields.phone, Words.phone locale )
-                    , ( Form.domId fields.language, Words.language locale )
-                    , ( Form.domId fields.creditLimit, Words.creditLimit locale )
-                    ]
-                , body =
-                    \bound f ->
-                        [ Layout.grid [ Layout.columns 2, Layout.gap 4 ]
-                            [ Form.textInput bound f.name [ TextInput.label (t settings ColName), TextInput.autofocus, TextInput.settings settings ]
-                            , Form.textInput bound f.email [ TextInput.label (t settings Email), TextInput.email, TextInput.settings settings ]
-                            , Form.textInput bound f.country [ TextInput.label (t settings ColCountry), TextInput.hint (t settings CountryHint), TextInput.maxLength 2, TextInput.settings settings ]
-                            , Form.select bound
-                                f.currency
-                                (Remote.Loaded (List.map (\c -> Select.option c c) Api.currencies))
-                                [ Select.label (t settings ColCurrency), Select.settings settings ]
-                            , Form.textInput bound f.vatNo [ TextInput.label (t settings ColVatNo), TextInput.settings settings ]
-                            , Form.numberInput bound f.paymentDays [ NumberInput.label (t settings ColPaymentDays), NumberInput.decimals 0, NumberInput.settings settings ]
-                            , Form.switch bound f.active [ Switch.label (t settings ColActive), Switch.settings settings ]
-                            , Form.textInput bound f.orgNo [ TextInput.label (Words.orgNo locale), TextInput.settings settings ]
-                            , Form.select bound
-                                f.language
-                                (Remote.Loaded [ Select.option "nb" (Words.languageNb locale), Select.option "en" (Words.languageEn locale) ])
-                                [ Select.label (Words.language locale), Select.settings settings ]
-                            , Form.textInput bound f.contactName [ TextInput.label (Words.contactName locale), TextInput.settings settings ]
-                            , Form.textInput bound f.phone [ TextInput.label (Words.phone locale), TextInput.settings settings ]
-                            , Form.textInput bound f.address [ TextInput.label (Words.address locale), TextInput.settings settings ]
-                            , Form.textInput bound f.postalCode [ TextInput.label (Words.postalCode locale), TextInput.settings settings ]
-                            , Form.textInput bound f.city [ TextInput.label (Words.city locale), TextInput.settings settings ]
-                            , Form.numberInput bound f.creditLimit [ NumberInput.label (Words.creditLimit locale), NumberInput.decimals 2, NumberInput.settings settings ]
-                            ]
-                        ]
-                }
-            , viewConflict settings model
-            ]
+                i.number
     in
-    Layout.stack [ Layout.gap 4 ]
-        [ Ui.pageHeader settings { title = title, subtitle = "", back = Just ( cancel, t settings Back ), actions = [], badges = [] }
-        , Card.view [ Card.title title, Card.headingLevel 2, Card.id "customer-body" ]
-            (if model.mode == New then
-                body
+    [ Table.text (Table.columnId "number")
+        (Lists.number locale)
+        numberOf
+        [ Table.width 130, Table.cell (\i -> Link.view [ Link.settings settings ] (Link.internal (Route.href (Route.InvoiceDetail i.id))) (numberOf i)) ]
+    , Table.text (Table.columnId "issueDate") (Lists.issueDate locale) (\i -> Ui.date settings i.issueDate) [ Table.width 130 ]
+    , Table.text (Table.columnId "dueDate") (Lists.due locale) (\i -> Ui.date settings i.dueDate) [ Table.width 130 ]
+    , Table.money (Table.columnId "gross") (Lists.gross locale) .gross []
+    , Table.money (Table.columnId "outstanding") (Lists.outstanding locale) .outstanding []
+    , Table.badge (Table.columnId "status")
+        (Lists.status locale)
+        (\i ->
+            if i.overdue then
+                ( Theme.Danger, Lists.overdue locale )
 
-             else
-                RemoteView.view [ RemoteView.onRetry Reload, RemoteView.loadingLabel (t settings TextLoading), RemoteView.settings settings ]
-                    model.customer
-                    (\_ -> body)
-            )
+            else
+                ( statusTone i.status, statusName settings i.status )
+        )
+        []
+    ]
+
+
+invoicesPanel : Settings -> Model -> Html Msg
+invoicesPanel settings model =
+    let
+        locale =
+            Settings.locale settings
+    in
+    Card.view [ Card.title (Words.tabInvoices locale), Card.headingLevel 2, Card.id "customer-invoices-card" ]
+        [ Table.view InvoiceTableMsg
+            [ Table.ariaLabel (Words.tabInvoices locale)
+            , Table.settings settings
+            , Table.columns (invoiceColumns settings)
+            , Table.rowId Ids.int .id
+            , Table.remote (Remote.map Tuple.first model.invoices)
+            , Table.onRetry ReloadInvoices
+            , Table.emptyState [ EmptyState.title (Words.noInvoices locale) ]
+            ]
+            model.invoiceTable
         ]
 
 
-viewConflict : Settings -> Model -> Html Msg
-viewConflict settings model =
-    case model.latest of
-        Remote.NotAsked ->
-            Html.text ""
 
-        _ ->
-            Layout.stack [ Layout.gap 3 ]
-                [ Alert.view [ Alert.tone Theme.Warning, Alert.title (t settings ConflictTitle), Alert.settings settings ] (t settings ConflictText)
-                , ConflictResolver.view ConflictMsg
-                    [ ConflictResolver.onApply Merged, ConflictResolver.onRetry ReloadLatest, ConflictResolver.settings settings ]
-                    { label = t settings ConflictTitle
-                    , ids = conflictIds
-                    , fields = Remote.map (conflictFields settings model) model.latest
-                    }
-                    model.conflict
+-- STATEMENT
+
+
+statementColumns : Settings -> List (Table.Column Api.Customers.StatementItem Msg)
+statementColumns settings =
+    let
+        locale =
+            Settings.locale settings
+    in
+    [ Table.text (Table.columnId "number")
+        (Lists.number locale)
+        .number
+        [ Table.width 130, Table.unsortable, Table.cell (\i -> Link.view [ Link.settings settings ] (Link.internal (Route.href (Route.InvoiceDetail i.invoiceId))) i.number) ]
+    , Table.text (Table.columnId "issueDate") (Lists.issueDate locale) (\i -> Ui.date settings i.issueDate) [ Table.width 130, Table.unsortable ]
+    , Table.text (Table.columnId "dueDate") (Lists.due locale) (\i -> Ui.date settings i.dueDate) [ Table.width 130, Table.unsortable ]
+    , Table.money (Table.columnId "outstanding") (Lists.outstanding locale) .outstanding [ Table.unsortable ]
+    , Table.money (Table.columnId "base") (Words.statementBase locale) .base [ Table.unsortable ]
+    , Table.money (Table.columnId "running") (Words.statementBalance locale) .running [ Table.unsortable ]
+    ]
+
+
+statementPanel : Settings -> Model -> Html Msg
+statementPanel settings model =
+    let
+        locale =
+            Settings.locale settings
+    in
+    Card.view [ Card.title (Words.statementLabel locale), Card.headingLevel 2, Card.id "customer-statement-card" ]
+        [ Layout.stack [ Layout.gap 3 ]
+            [ DateRangePicker.view RangeMsg
+                [ DateRangePicker.label (Lists.dateFrom locale ++ " - " ++ Lists.dateTo locale)
+                , DateRangePicker.settings settings
                 ]
+                model.range
+            , Table.view StatementTableMsg
+                [ Table.ariaLabel (Words.statementLabel locale)
+                , Table.settings settings
+                , Table.columns (statementColumns settings)
+                , Table.rowId Ids.int .invoiceId
+                , Table.remote (Remote.map .items model.statement)
+                , Table.onRetry ReloadStatement
+                , Table.emptyState [ EmptyState.title (Words.noOpenItems locale) ]
+                ]
+                model.statementTable
+            ]
+        ]
+
+
+
+-- HISTORY
+
+
+historyPanel : Settings -> Model -> Html Msg
+historyPanel settings model =
+    let
+        locale =
+            Settings.locale settings
+    in
+    Card.view [ Card.title (Words.tabHistory locale), Card.headingLevel 2, Card.id "customer-history-card" ]
+        (RemoteView.view [ RemoteView.onRetry Reload, RemoteView.loadingLabel (Copy.loading locale), RemoteView.settings settings ]
+            model.detail
+            (\d ->
+                [ Timeline.view
+                    [ Timeline.settings settings
+                    , Timeline.ariaLabel (Words.tabHistory locale)
+                    , Timeline.headingLevel 3
+                    , Timeline.emptyTitle (Words.noHistory locale)
+                    ]
+                    (events settings d (Remote.toMaybe model.invoices |> Maybe.map Tuple.first |> Maybe.withDefault []))
+                ]
+            )
+        )
+
+
+{-| The documents and the changes of the record, newest first.
+-}
+events : Settings -> Api.Customers.Detail -> List Api.Invoices.InvoiceRow -> List (Timeline.Event Msg)
+events settings d invoices =
+    let
+        locale =
+            Settings.locale settings
+
+        changes =
+            List.map
+                (\e ->
+                    ( Time.posixToMillis e.at
+                    , Timeline.event e.action e.at e.detail |> Timeline.withAuthor e.userName
+                    )
+                )
+                d.trail
+
+        documents =
+            invoices
+                |> List.filter (\i -> not (String.isEmpty i.number))
+                |> List.filterMap
+                    (\i ->
+                        Date.posixFromIso i.issueDate
+                            |> Maybe.map
+                                (\at ->
+                                    ( Time.posixToMillis at
+                                    , Timeline.event (Words.invoiceIssued locale i.number) at (Ui.money settings i.gross)
+                                        |> Timeline.withHref (Route.href (Route.InvoiceDetail i.id))
+                                    )
+                                )
+                    )
+    in
+    (changes ++ documents)
+        |> List.sortBy (Tuple.first >> negate)
+        |> List.map Tuple.second

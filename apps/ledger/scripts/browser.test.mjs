@@ -118,7 +118,8 @@ test('C3 route sweep: every screen draws its data and passes the page checks', {
   const routes = [...SWEEP,
     [`/accounts/${await first('/api/accounts')}`, null], [`/accounts/${await first('/api/accounts')}/edit`, null],
     [`/journal/${await first('/api/journal')}`, null],
-    [`/customers/${await first('/api/customers')}`, null], [`/customers/${await first('/api/customers')}/edit`, null],
+    [`/customers/${await first('/api/customers')}`, null], [`/customers/${await first('/api/customers')}?tab=statement`, null],
+    [`/customers/${await first('/api/customers')}?tab=history`, null], [`/customers/${await first('/api/customers')}/edit`, null], ['/customers/new', null],
     [`/invoices/${await first('/api/invoices')}`, null]];
   const bad = [];
   // C1 left the page signed in as the accountant; the sweep needs the controller (the audit log).
@@ -312,7 +313,7 @@ test('S7 customers: the overdue filter lives in the address; the form puts a dup
   await fill(page, 'Name', 'C5 Nordlys AS');
   await fill(page, 'Organisation number', '987654326');
   await click(page, 'button', 'Save');
-  await see(page, 'not a valid organisation number');
+  await see(page, 'The check digit is wrong'); // the masked field checks the digits before the server is asked
   await fill(page, 'Organisation number', '987654325');
   await click(page, 'button', 'Save');
   await page.wait(`location.pathname.startsWith('/customers/') && !location.pathname.endsWith('/new')`, 'the new customer page');
@@ -326,4 +327,149 @@ test('S7 customers: the overdue filter lives in the address; the form puts a dup
   await see(page, 'already uses this organisation number');
   assert.equal((await api(app.url, cookie, 'GET', '/api/customers?pageSize=1')).body.total, before + 1, 'the duplicate was not created');
   assert.deepEqual(problems(page, /401|422|Failed to load resource/), []);
+});
+
+// Signed in as the controller, whether or not an earlier case left the browser signed in.
+async function asController() {
+  await visit('/customers');
+  const form = await page.evaluate(`!!document.querySelector('input[type=email],input[autocomplete=username]')`);
+  if (form) {
+    await fill(page, 'Email', KARI.email);
+    await fill(page, 'Password', KARI.password);
+    await page.key('Enter');
+  }
+  await settled('Customers');
+}
+
+const newCustomer = name => ({ name, email: '', country: 'NO', currency: 'NOK', vatNo: '', paymentDays: 30, active: true, orgNo: '', address: '',
+  postalCode: '', city: '', contactName: '', phone: '', language: 'nb', creditLimit: 0, notes: '' });
+
+// C6 (S7): another person saves first; the 409 shows both versions; the merge is applied and saved.
+test('C6 conflict: a change made meanwhile opens the resolver, and the merged value is saved', { timeout: 60000 * 4 }, async () => {
+  await asController();
+  const made = (await api(app.url, cookie, 'POST', '/api/customers', newCustomer('C6 Konflikt AS'))).body;
+  assert.ok(made.id, 'the customer was made through the API');
+  await visit(`/customers/${made.id}/edit`);
+  await settled('Edit customer');
+  await page.wait(`!!${byRole('textbox', 'Name')} && ${byRole('textbox', 'Name')}.value === 'C6 Konflikt AS'`, 'the loaded name');
+  const theirs = await api(app.url, cookie, 'PUT', `/api/customers/${made.id}`, { ...newCustomer('C6 Konflikt AS (theirs)'), version: made.version });
+  assert.equal(theirs.status, 200);
+  await fill(page, 'Name', 'C6 Konflikt AS (mine)');
+  await click(page, 'button', 'Save');
+  await see(page, 'Someone else changed this first');
+  await see(page, 'C6 Konflikt AS (theirs)');
+  assert.equal((await api(app.url, cookie, 'GET', `/api/customers/${made.id}`)).body.name, 'C6 Konflikt AS (theirs)', 'nothing was overwritten');
+  // Keep my version of the name, then apply and save again.
+  await page.evaluate(`(() => { const r = Array.from(document.querySelectorAll('input[type=radio]')).find(e => /mine|yours/i.test((e.labels?.[0]?.textContent || '') + (e.getAttribute('aria-label') || '') + e.value)); if (r) r.click(); })()`);
+  await frames(page);
+  await click(page, 'button', 'Apply resolved values');
+  await page.wait(`${byRole('textbox', 'Name')}.value === 'C6 Konflikt AS (mine)'`, 'the merged name in the form');
+  await click(page, 'button', 'Save');
+  await page.wait(`location.pathname === '/customers/${made.id}'`, 'the customer page after the save');
+  const saved = (await api(app.url, cookie, 'GET', `/api/customers/${made.id}`)).body;
+  assert.equal(saved.name, 'C6 Konflikt AS (mine)');
+  assert.equal(saved.version, made.version + 2, 'one change by the other person and one merged save');
+  assert.deepEqual(problems(page, /401|409|422|Failed to load resource/), []);
+});
+
+// C7 (S7): two fast presses on Save and Enter twice make one customer.
+test('C7 one write: a double press on Save creates one customer', { timeout: 60000 * 4 }, async () => {
+  const count = async () => (await api(app.url, cookie, 'GET', '/api/customers?q=C7%20Dobbel&pageSize=50')).body.total;
+  await asController();
+  const before = await count();
+  await visit('/customers/new');
+  await settled('New customer');
+  await fill(page, 'Name', 'C7 Dobbel AS');
+  const target = byRole('button', 'Save');
+  const position = await page.evaluate(`(() => { const e = ${target}; e.scrollIntoView({block: 'center'}); const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+  for (let i = 0; i < 2; i++) {
+    await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...position, button: 'left', clickCount: 1 });
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...position, button: 'left', clickCount: 1 });
+  }
+  await page.wait(`location.pathname.startsWith('/customers/') && !location.pathname.endsWith('/new')`, 'the new customer page');
+  assert.equal(await count(), before + 1, 'two presses made one customer');
+
+  await visit('/customers/new');
+  await settled('New customer');
+  await fill(page, 'Name', 'C7 Dobbel Enter AS');
+  await page.key('Enter');
+  await page.key('Enter');
+  await page.wait(`location.pathname.startsWith('/customers/') && !location.pathname.endsWith('/new')`, 'the second customer page');
+  assert.equal(await count(), before + 2, 'two presses of Enter made one more customer');
+  assert.deepEqual(problems(page, /401|422|Failed to load resource/), []);
+});
+
+// S7: the detail page has tabs in the address, the figures, the chart, the statement and the history;
+// notes are edited in place; an unsaved form asks before it is left; the CSV link answers.
+test('S7 customer page: tabs, tiles, notes in place, leave guard, CSV and a saved view survive a reload', { timeout: 60000 * 5 }, async () => {
+  await asController();
+  const list = (await api(app.url, cookie, 'GET', '/api/customers?overdue=true&pageSize=5')).body;
+  const one = list.items[0];
+  await visit(`/customers/${one.id}`);
+  await settled(`${one.number} ${one.name}`);
+  await see(page, 'Average days to pay');
+  await see(page, 'Revenue, 12 months');
+  assert.ok(await page.evaluate(`!!document.querySelector('[role=img][aria-label*="Revenue"], figure, svg')`), 'the chart is drawn');
+  await click(page, 'tab', 'Statement');
+  await page.wait(`location.search === '?tab=statement'`, 'the tab in the address');
+  await page.send('Page.reload');
+  await page.wait(`document.querySelector('[role=tab][aria-selected=true]')?.textContent.includes('Statement')`, 'the statement tab after a reload');
+  await see(page, one.number.startsWith('K-') ? 'Open items' : 'Open items');
+  await click(page, 'tab', 'History');
+  await page.wait(`location.search === '?tab=history'`, 'the history tab');
+  await click(page, 'tab', 'Overview');
+
+  // Notes in place.
+  await click(page, 'button', 'Edit Notes');
+  await page.evaluate(`document.activeElement.select && document.activeElement.select()`);
+  await page.send('Input.insertText', { text: 'S7 notat i linjen' });
+  await page.key('Tab');
+  await page.wait(`document.body.innerText.includes('S7 notat i linjen')`, 'the note on the page');
+  await page.wait(`true`, 'a frame');
+  const kept = async () => (await api(app.url, cookie, 'GET', `/api/customers/${one.id}`)).body.notes;
+  for (let i = 0; i < 40 && (await kept()) !== 'S7 notat i linjen'; i++) await new Promise(r => setTimeout(r, 250));
+  assert.equal(await kept(), 'S7 notat i linjen', 'the server holds the note');
+
+  // The leave guard: a dirty form asks; Stay keeps it; Leave goes.
+  await visit(`/customers/${one.id}/edit`);
+  await settled('Edit customer');
+  await page.wait(`!!${byRole('textbox', 'Name')} && ${byRole('textbox', 'Name')}.value.length > 0`, 'the loaded name');
+  await fill(page, 'Name', one.name + ' x');
+  await click(page, 'link', 'Customers');
+  await see(page, 'Leave without saving');
+  await click(page, 'button', 'Stay');
+  assert.equal(await page.evaluate('location.pathname'), `/customers/${one.id}/edit`, 'Stay keeps the page');
+  await click(page, 'link', 'Customers');
+  await click(page, 'button', 'Leave');
+  await page.wait(`location.pathname === '/customers'`, 'the list after Leave');
+  assert.equal((await api(app.url, cookie, 'GET', `/api/customers/${one.id}`)).body.name, one.name, 'nothing was saved');
+
+  // The CSV link: the server's file, total + 1 lines.
+  await visit('/customers?overdue=true');
+  await settled('Customers');
+  const href = await page.evaluate(`${byRole('link', 'Download CSV')}?.getAttribute('href') || ${byRole('button', 'Download CSV')}?.getAttribute('href')`);
+  assert.match(href, /^\/api\/customers\/export\.csv\?.*overdue=true/, 'the link goes to the server file');
+  const csv = await fetch(app.url + href, { headers: { Cookie: cookie } });
+  assert.match(csv.headers.get('content-type'), /text\/csv/);
+  const lines = (await csv.text()).replace(/^﻿/, '').trim().split(/\r?\n/);
+  assert.equal(lines.length, list.total + 1, 'total + 1 lines');
+
+  // A saved view survives a reload.
+  await click(page, 'button', 'Saved views');
+  await click(page, 'button', 'Save current');
+  await fill(page, 'Name of the view', 'S7 forfalt');
+  await page.key('Enter');
+  await see(page, 'S7 forfalt');
+  await page.send('Page.reload');
+  await settled('Customers');
+  await click(page, 'button', 'Saved views');
+  await see(page, 'S7 forfalt');
+  // Applying it puts its filters in the address again.
+  await visit('/customers');
+  await settled('Customers');
+  assert.doesNotMatch(await page.evaluate('location.search'), /overdue/);
+  await click(page, 'button', 'Saved views');
+  await click(page, 'button', 'S7 forfalt');
+  await page.wait(`location.search.includes('overdue=true')`, 'the view applied to the address');
+  assert.deepEqual(problems(page, /401|Failed to load resource/), []);
 });
