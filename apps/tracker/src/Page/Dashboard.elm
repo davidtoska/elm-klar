@@ -13,6 +13,7 @@ week, workload, and the burn-down of an active sprint. All numbers come from the
 
 import Api exposing (Failure)
 import Copy
+import Copy.Project as Copy
 import CopyReports as Text
 import Html exposing (Html)
 import Klar.Card as Card

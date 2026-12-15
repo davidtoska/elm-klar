@@ -28,6 +28,7 @@ module Api exposing
     , issuePageDecoder
     , keyDone
     , keyFor
+    , listUrl
     , momentDecoder
     , newKeyBook
     , pageDecoder
@@ -38,6 +39,8 @@ module Api exposing
     , sessionDecoder
     , sprintDecoder
     , sprintPageDecoder
+    , toProblem
+    , toSubmission
     , usersDecoder
     )
 
@@ -49,8 +52,10 @@ import Dict exposing (Dict)
 import Http
 import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
+import Klar.Form.Submission as Submission
 import Klar.Remote as Remote
 import Time
+import Url.Builder
 
 
 type alias User =
@@ -60,7 +65,14 @@ type alias User =
 {-| The preferences stay JSON: Klar.Settings.preferencesDecoder reads them onto the settings.
 -}
 type alias Session =
-    { user : User, permissions : List String, leadOf : List Int, demo : Bool, preferences : D.Value, today : String }
+    { user : User
+    , permissions : List String
+    , leadOf : List Int
+    , demo : Bool
+    , preferences : D.Value
+    , today : String
+    , zone : Time.Zone
+    }
 
 
 {-| A person the sign-in page offers when the server runs with --demo.
@@ -167,13 +179,35 @@ userDecoder =
 
 sessionDecoder : Decoder Session
 sessionDecoder =
-    D.map6 Session
+    D.map7 Session
         (D.field "user" userDecoder)
         (D.field "permissions" (D.list D.string))
         (D.field "leadOf" (D.list D.int))
         (D.field "demo" D.bool)
         (D.field "preferences" D.value)
         (D.field "today" D.string)
+        (D.oneOf [ D.field "zone" zoneDecoder, D.succeed Time.utc ])
+
+
+{-| The server's zone with its offset changes: `Time.customZone` needs eras newest first,
+each starting in minutes since the epoch.
+-}
+zoneDecoder : Decoder Time.Zone
+zoneDecoder =
+    D.map2
+        (\base changes ->
+            Time.customZone base
+                (changes
+                    |> List.map (\( at, offset ) -> { start = at // 60000, offset = offset })
+                    |> List.reverse
+                )
+        )
+        (D.field "offsetMinutes" D.int)
+        (D.oneOf
+            [ D.field "changes" (D.list (D.map2 Tuple.pair (D.field "at" D.int) (D.field "offsetMinutes" D.int)))
+            , D.succeed []
+            ]
+        )
 
 
 demoUsersDecoder : Decoder (List DemoUser)
@@ -471,8 +505,60 @@ keyDone book =
     { book | last = Nothing }
 
 
+{-| A 422 puts its messages on the fields; everything else is a problem of the save.
+-}
+toSubmission : Failure -> Submission.Error
+toSubmission failure =
+    if failure.status == 422 && not (Dict.isEmpty failure.fields) then
+        Submission.Rejected (List.map (\( field, message ) -> { field = field, message = message }) (Dict.toList failure.fields))
+
+    else
+        Submission.Failed (toProblem failure)
+
+
+{-| The path and query of a list request. The server says `pageSize`, the table says page
+size too; this is the one place that writes the parameters of the paging, sorting and search.
+`extra` carries the filters.
+-}
+listUrl :
+    String
+    -> { sort : Maybe ( String, Bool ), page : Int, pageSize : Int, search : String }
+    -> List Url.Builder.QueryParameter
+    -> String
+listUrl path request extra =
+    Url.Builder.relative [ path ]
+        (List.filterMap identity
+            [ Maybe.map (\( column, _ ) -> Url.Builder.string "sort" column) request.sort
+            , Maybe.map
+                (\( _, ascending ) ->
+                    Url.Builder.string "dir"
+                        (if ascending then
+                            "asc"
+
+                         else
+                            "desc"
+                        )
+                )
+                request.sort
+            , Just (Url.Builder.int "page" request.page)
+            , Just (Url.Builder.int "pageSize" request.pageSize)
+            , if request.search == "" then
+                Nothing
+
+              else
+                Just (Url.Builder.string "q" request.search)
+            ]
+            ++ extra
+        )
+
+
 failureProblem : Failure -> Remote.Problem
-failureProblem failure =
+failureProblem =
+    toProblem
+
+
+toProblem : Failure -> Remote.Problem
+toProblem failure =
     Remote.problem
         (case failure.status of
             401 ->

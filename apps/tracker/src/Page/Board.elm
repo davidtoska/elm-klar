@@ -14,6 +14,7 @@ Idempotency-Key) and taken back, with the reason shown on the card, when the ser
 
 import Api exposing (Failure, Issue)
 import Copy
+import Copy.Sprint as Copy
 import CopyReports as Text
 import Html exposing (Html)
 import Json.Encode as E

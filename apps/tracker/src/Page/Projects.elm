@@ -2,7 +2,6 @@ module Page.Projects exposing
     ( Event(..)
     , Model
     , Msg
-    , Target(..)
     , init
     , update
     , view
@@ -12,7 +11,9 @@ module Page.Projects exposing
 -}
 
 import Api exposing (Failure, ProjectDetail)
+import Context exposing (Context)
 import Copy
+import Copy.Project as Copy
 import Dict
 import Html exposing (Html)
 import Json.Encode as E
@@ -42,13 +43,7 @@ import Klar.TextArea as TextArea
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Klar.Validate as Validate
-
-
-type Target
-    = Listing
-    | Detail Int
-    | Create
-    | Edit Int
+import Route exposing (ProjectsTarget(..))
 
 
 type Event
@@ -91,7 +86,7 @@ fields =
 
 
 type alias Model =
-    { target : Target
+    { target : ProjectsTarget
     , list : Remote (List Api.Project)
     , table : Table.State Int
     , detail : Remote ProjectDetail
@@ -112,9 +107,12 @@ type Msg
     | Reload
 
 
-init : String -> Target -> ( Model, Cmd Msg )
-init prefix target =
+init : Context -> ProjectsTarget -> ( Model, Cmd Msg )
+init ctx target =
     let
+        prefix =
+            ctx.keySeed
+
         model =
             { target = target
             , list = Remote.NotAsked
@@ -131,16 +129,16 @@ init prefix target =
 load : Model -> ( Model, Cmd Msg )
 load model =
     case model.target of
-        Listing ->
+        ProjectsListing ->
             ( { model | list = Remote.refresh model.list }, Api.get "projects" Api.projectsDecoder GotList )
 
-        Detail id ->
+        ProjectsDetail id ->
             ( { model | detail = Remote.refresh model.detail }, Api.get ("projects/" ++ String.fromInt id) Api.projectDetailDecoder GotDetail )
 
-        Create ->
+        ProjectsCreate ->
             ( { model | users = Remote.refresh model.users }, Api.get "users" Api.usersDecoder GotUsers )
 
-        Edit id ->
+        ProjectsEdit id ->
             ( { model | detail = Remote.refresh model.detail, users = Remote.refresh model.users }
             , Cmd.batch
                 [ Api.get ("projects/" ++ String.fromInt id) Api.projectDetailDecoder GotDetail
@@ -160,8 +158,8 @@ fill detail state =
         |> Form.markClean
 
 
-update : Settings -> Msg -> Model -> ( Model, Cmd Msg, Maybe Event )
-update settings msg model =
+update : Context -> Msg -> Model -> ( Model, Cmd Msg, Maybe Event )
+update { settings } msg model =
     case msg of
         TableMsg inner ->
             let
@@ -224,7 +222,7 @@ update settings msg model =
 
                         ( method, path ) =
                             case model.target of
-                                Edit id ->
+                                ProjectsEdit id ->
                                     ( "PUT", "projects/" ++ String.fromInt id )
 
                                 _ ->
@@ -274,7 +272,7 @@ expiredOf result =
             Nothing
 
 
-encode : Target -> Values -> E.Value
+encode : ProjectsTarget -> Values -> E.Value
 encode target v =
     let
         lead =
@@ -284,7 +282,7 @@ encode target v =
             E.string (Maybe.withDefault "" v.description)
     in
     case target of
-        Edit _ ->
+        ProjectsEdit _ ->
             E.object [ ( "name", E.string v.name ), ( "description", description ), ( "leadId", lead ), ( "archived", E.bool v.archived ) ]
 
         _ ->
@@ -295,19 +293,26 @@ encode target v =
 -- VIEW
 
 
-view : Settings -> Bool -> Model -> Html Msg
-view settings isAdmin model =
+view : Context -> Model -> Html Msg
+view ctx model =
+    let
+        settings =
+            ctx.settings
+
+        isAdmin =
+            ctx.can "project.manage"
+    in
     case model.target of
-        Listing ->
+        ProjectsListing ->
             listView settings isAdmin model
 
-        Detail _ ->
+        ProjectsDetail _ ->
             detailView settings isAdmin model
 
-        Create ->
+        ProjectsCreate ->
             formPage settings model
 
-        Edit id ->
+        ProjectsEdit id ->
             Layout.stack [ Layout.gap 4 ]
                 (header settings (Copy.editProject (Settings.locale settings)) ("/projects/" ++ String.fromInt id)
                     :: RemoteView.view [ RemoteView.id "project-form-record", RemoteView.onRetry Reload, RemoteView.settings settings ] model.detail (\_ -> [ formView settings model ])
@@ -499,7 +504,7 @@ formView settings model =
 
         editing =
             case model.target of
-                Edit _ ->
+                ProjectsEdit _ ->
                     True
 
                 _ ->

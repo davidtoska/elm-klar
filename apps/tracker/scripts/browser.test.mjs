@@ -1,5 +1,6 @@
 // Tracker browser cases (COMMON 4.3). One server and one browser for the file.
 // C1 sign in; C3 route sweep as the administrator over what exists after S4.
+import fs from 'node:fs';
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { browser } from '../../../scripts/lib/browser.mjs';
@@ -52,7 +53,62 @@ test('C1 sign in: a wrong password stays on the form, the right one opens the ap
   assert.ok(session.body.permissions.includes('audit.read'));
 });
 
-test('C3 route sweep: every route that exists draws data and passes checkPage', { timeout: 120000 }, async () => {
+// The client's routes: the example paths of tests/RouteTest.elm, between its two marker lines,
+// so Route.elm's round-trip test and the sweep use one list. KEY and ID are filled from the API.
+const routeSource = fs.readFileSync(new URL('../tests/RouteTest.elm', import.meta.url), 'utf8');
+const routePaths = [...routeSource.split('-- ROUTES-BEGIN')[1].split('-- ROUTES-END')[0].matchAll(/\( "(\/[^"]*)"/g)].map(m => m[1]);
+
+// Forms that S14 and S19 port: they open, but the sweep's accessibility checks wait for them
+// (S4 found a hidden submit button without a name and a duplicate id "issue-status").
+const formsUntilPorted = new Set(['/issues/new', '/issues/KEY/edit']);
+
+// A dark page: the first visible background behind the heading is dark.
+const darkBackground = `(() => {
+  let e = document.querySelector('h1');
+  while (e) {
+    const m = getComputedStyle(e).backgroundColor.match(/rgba?\\((\\d+), (\\d+), (\\d+)(?:, ([\\d.]+))?\\)/);
+    if (m && (m[4] === undefined || Number(m[4]) > 0.5)) return (0.2126 * m[1] + 0.7152 * m[2] + 0.0722 * m[3]) / 255 < 0.35;
+    e = e.parentElement;
+  }
+  return false;
+})()`;
+
+async function signInAgain(person, password = person.password) {
+  await page.wait('!!document.querySelector("#login-email")', 'the sign-in form');
+  await page.text('#login-email', person.email);
+  await page.click('input[type=password]');
+  await page.key('a', 2);
+  await page.send('Input.insertText', { text: password });
+  await page.click('#sign-in');
+}
+
+test('C2 deep link and sign out: an address opened signed out returns there after sign-in', { timeout: 90000 }, async () => {
+  const cookie = await apiSignIn(server.url, people.ada);
+  const issues = await api(server.url, cookie, 'GET', '/api/issues?pageSize=1&sort=key&dir=asc');
+  const issue = issues.body.items[0];
+  await signIn(page, server.url, people.ada);
+  await page.wait('!!document.querySelector("h1")', 'the app');
+  await page.click('button', 'Sign out');
+  await page.wait('!!document.querySelector("#login-email")', 'the sign-in form after sign-out');
+
+  await goto(page, `${server.url}/issues/${issue.key}`);
+  await signInAgain(people.ada);
+  await page.wait(`location.pathname === "/issues/${issue.key}"`, 'the asked address');
+  await page.wait(`!!document.querySelector("h1") && document.querySelector("h1").innerText.includes(${JSON.stringify(issue.key)})`, 'the issue page');
+  await see(page, issue.title);
+
+  await page.click('button', 'Sign out');
+  await page.wait('!!document.querySelector("#login-email")', 'the sign-in form after sign-out');
+  await page.evaluate('history.back()');
+  await page.wait('!!document.querySelector("#login-email")', 'the sign-in form after Back');
+  assert.ok(!(await page.evaluate('document.body.innerText')).includes(issue.title), 'no data of the issue after sign-out');
+  assert.deepEqual(problems(page, expectedRefusals), []);
+  // Leave the browser signed in for the next cases.
+  await signInAgain(people.ada);
+  await page.wait('!document.querySelector("#login-email")', 'the app');
+});
+
+test('C3 route sweep: every route that exists draws data and passes checkPage', { timeout: 180000 }, async () => {
   const cookie = await apiSignIn(server.url, people.ada);
   const issues = await api(server.url, cookie, 'GET', '/api/issues?pageSize=5&sort=key&dir=asc');
   assert.equal(issues.status, 200);
@@ -69,19 +125,11 @@ test('C3 route sweep: every route that exists draws data and passes checkPage', 
 
   await signIn(page, server.url, people.ada);
   await see(page, people.ada.name);
-  const routes = [
-    ['/issues', 'Backlog'],
-    ['/projects', null],
-    ['/sprints', null],
-    ['/settings', null],
-    // '/issues/new' is left out until S14 ports Page/IssueForm.elm: the S4 sweep found
-    // "no accessible name" on the form's hidden submit button and a duplicate id "issue-status".
-    [`/issues/${issueKey}`, issueKey],
-    [`/projects/${projectId}`, null],
-    [`/sprints/${sprintId}`, null],
-  ];
+  const fill = path => path.replace('/KEY', `/${issueKey}`).replace('/projects/ID', `/projects/${projectId}`).replace('/sprints/ID', `/sprints/${sprintId}`);
+  const routes = routePaths.map(path => [fill(path), path === '/issues' ? 'Backlog' : path === '/issues/KEY' ? issueKey : null, formsUntilPorted.has(path)]);
+  assert.ok(routes.length >= 15, 'the route list of tests/RouteTest.elm was read');
   const failures = [];
-  for (const [route, expected] of routes) {
+  for (const [route, expected, formUntilPorted] of routes) {
     await goto(page, server.url + route);
     await page.wait('!!document.querySelector("h1")', `a heading on ${route}`);
     await page.wait('!document.querySelector("[aria-busy=true]")', `${route} to finish loading`);
@@ -90,7 +138,7 @@ test('C3 route sweep: every route that exists draws data and passes checkPage', 
     for (const bad of ['could not be read', 'decode', 'Not found', 'No access']) {
       if (text.includes(bad)) failures.push(`${route}: the page says "${bad}"`);
     }
-    for (const problem of await checkPage(page)) failures.push(`${route}: ${problem}`);
+    if (!formUntilPorted) for (const problem of await checkPage(page)) failures.push(`${route}: ${problem}`);
     if (route === `/sprints/${sprintId}`) {
       const listed = await page.evaluate(`(() => {
         const t = document.querySelector('[aria-label="Open backlog issues of the project"]');
@@ -101,5 +149,75 @@ test('C3 route sweep: every route that exists draws data and passes checkPage', 
     }
   }
   assert.deepEqual(failures, []);
+  assert.deepEqual(problems(page, expectedRefusals), []);
+});
+
+async function savedPreferences() {
+  const cookie = await apiSignIn(server.url, people.ada);
+  const session = await api(server.url, cookie, 'GET', '/api/session');
+  return session.body.preferences;
+}
+
+test('C9 Norwegian: the switch reaches navigation, headings and messages, and survives reload and sign-in', { timeout: 120000 }, async () => {
+  await signIn(page, server.url, people.ada);
+  await goto(page, server.url + '/settings');
+  await page.wait('!!document.querySelector("h1")', 'the settings page');
+  await page.click('button', 'Norsk');
+  await see(page, 'Innstillinger');
+  await see(page, 'Sprinter');
+  await see(page, 'Prosjekter');
+  await see(page, 'Logg ut');
+  assert.equal((await savedPreferences()).locale, 'nb', 'the server holds the language');
+  assert.match(await page.evaluate('document.title'), /Innstillinger/, 'the document title is Norwegian');
+
+  await goto(page, server.url + '/issues');
+  await see(page, 'Sprinter');
+  await see(page, 'Oppdatert');
+
+  // Signed out: the sign-in page is already Norwegian (localStorage), and so is the refusal.
+  await page.click('button', 'Logg ut');
+  await goto(page, server.url + '/');
+  await page.wait('!!document.querySelector("#login-email")', 'the sign-in form');
+  await see(page, 'Logg inn');
+  await signInAgain(people.ada, 'not-the-password');
+  await see(page, 'E-posten eller passordet stemmer ikke.');
+  await signInAgain(people.ada);
+  await page.wait('!document.querySelector("#login-email")', 'the app');
+  await see(page, 'Sprinter');
+  await see(page, 'Oppdatert');
+  assert.deepEqual(problems(page, expectedRefusals), []);
+
+  await goto(page, server.url + '/settings');
+  await page.click('button', 'English');
+  await see(page, 'Settings');
+  assert.equal((await savedPreferences()).locale, 'en');
+});
+
+test('C10 dark and compact: both persist and five main routes stay clean', { timeout: 120000 }, async () => {
+  await signIn(page, server.url, people.ada);
+  await goto(page, server.url + '/settings');
+  await page.wait('!!document.querySelector("#setting-theme")', 'the appearance controls');
+  await page.click('label, button, span', 'Dark');
+  await page.click('label, button, span', 'Compact');
+  await page.wait(darkBackground, 'a dark page background');
+  await page.wait('!!(localStorage.getItem("tracker.preferences") || "").includes("compact")', 'the preferences in localStorage');
+  const saved = await savedPreferences();
+  assert.equal(saved.mode, 'dark');
+  assert.equal(saved.density, 'compact');
+
+  const failures = [];
+  for (const route of ['/issues', '/projects', '/sprints', '/dashboard', '/settings']) {
+    await goto(page, server.url + route);
+    await page.wait('!!document.querySelector("h1")', `a heading on ${route}`);
+    await page.wait('!document.querySelector("[aria-busy=true]")', `${route} to finish loading`);
+    assert.ok(await page.evaluate(darkBackground), `${route} is dark after a reload`);
+    for (const problem of await checkPage(page)) failures.push(`${route}: ${problem}`);
+  }
+  assert.deepEqual(failures, []);
+
+  await goto(page, server.url + '/settings');
+  await page.click('label, button, span', 'Light');
+  await page.click('label, button, span', 'Comfortable');
+  await page.wait(`!(${darkBackground})`, 'a light page background');
   assert.deepEqual(problems(page, expectedRefusals), []);
 });

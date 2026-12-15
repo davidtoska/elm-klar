@@ -13,6 +13,7 @@ version check (409) and one Idempotency-Key per distinct write.
 -}
 
 import Api exposing (Failure, IssueDetail)
+import Context exposing (Context)
 import Copy
 import Dict
 import Html exposing (Html)
@@ -150,9 +151,12 @@ type Msg
     | Reload
 
 
-init : String -> Target -> ( Model, Cmd Msg )
-init prefix target =
+init : Context -> Target -> ( Model, Cmd Msg )
+init ctx target =
     let
+        prefix =
+            ctx.keySeed
+
         base =
             Form.init form
                 |> Form.set fields.issueType (Just "task")
@@ -239,8 +243,8 @@ optionsOf toId toLabel =
     List.map (\item -> Select.option (toId item) (toLabel item))
 
 
-update : Settings -> Msg -> Model -> ( Model, Cmd Msg, Maybe Event )
-update settings msg model =
+update : Context -> Msg -> Model -> ( Model, Cmd Msg, Maybe Event )
+update { settings } msg model =
     let
         locale =
             Settings.locale settings
@@ -444,12 +448,8 @@ expiredEvent failure =
 {-| A 422 puts its messages on the fields; everything else is a problem of the save.
 -}
 submissionError : Failure -> Submission.Error
-submissionError failure =
-    if failure.status == 422 && not (Dict.isEmpty failure.fields) then
-        Submission.Rejected (List.map (\( field, message ) -> { field = field, message = message }) (Dict.toList failure.fields))
-
-    else
-        Submission.Failed (Api.failureProblem failure)
+submissionError =
+    Api.toSubmission
 
 
 encode : Model -> Values -> E.Value
@@ -497,8 +497,8 @@ encode model v =
 -- VIEW
 
 
-view : Settings -> Model -> Html Msg
-view settings model =
+view : Context -> Model -> Html Msg
+view { settings } model =
     let
         l =
             Settings.locale settings

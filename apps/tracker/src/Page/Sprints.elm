@@ -2,7 +2,6 @@ module Page.Sprints exposing
     ( Event(..)
     , Model
     , Msg
-    , Target(..)
     , init
     , overlays
     , update
@@ -14,7 +13,10 @@ backlog to pick from, start and close) and the create and edit form.
 -}
 
 import Api exposing (Failure, Issue, Page, Sprint)
+import Context exposing (Context)
 import Copy
+import Copy.Project as Copy
+import Copy.Sprint as Copy
 import Dict
 import Html exposing (Html)
 import Json.Decode as D
@@ -49,13 +51,7 @@ import Klar.TextArea as TextArea
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Klar.Validate as Validate
-
-
-type Target
-    = Listing
-    | Detail Int
-    | Create
-    | Edit Int
+import Route exposing (SprintsTarget(..))
 
 
 type Event
@@ -101,7 +97,7 @@ fields =
 
 
 type alias Model =
-    { target : Target
+    { target : SprintsTarget
     , projects : Remote (List Api.Project)
     , projectFilter : Select.State Int
     , list : Remote (Page Sprint)
@@ -146,9 +142,12 @@ type Msg
     | Reload
 
 
-init : String -> Target -> ( Model, Cmd Msg )
-init prefix target =
+init : Context -> SprintsTarget -> ( Model, Cmd Msg )
+init ctx target =
     let
+        prefix =
+            ctx.keySeed
+
         model =
             { target = target
             , projects = Remote.Loading
@@ -184,10 +183,10 @@ load model =
             { model | generation = generation }
     in
     case model.target of
-        Listing ->
+        SprintsListing ->
             ( { next | list = Remote.refresh model.list }, Api.get (listPath model) Api.sprintPageDecoder (ListReply generation) )
 
-        Detail id ->
+        SprintsDetail id ->
             ( { next | sprint = Remote.refresh model.sprint, inSprint = Remote.refresh model.inSprint }
             , Cmd.batch
                 [ Api.get ("sprints/" ++ String.fromInt id) Api.sprintDecoder (SprintReply generation)
@@ -195,10 +194,10 @@ load model =
                 ]
             )
 
-        Create ->
+        SprintsCreate ->
             ( next, Cmd.none )
 
-        Edit id ->
+        SprintsEdit id ->
             ( { next | sprint = Remote.refresh model.sprint }, Api.get ("sprints/" ++ String.fromInt id) Api.sprintDecoder (SprintReply generation) )
 
 
@@ -262,8 +261,8 @@ fresh generation model =
     generation == model.generation
 
 
-update : Settings -> Msg -> Model -> ( Model, Cmd Msg, Maybe Event )
-update settings msg model =
+update : Context -> Msg -> Model -> ( Model, Cmd Msg, Maybe Event )
+update { settings } msg model =
     case msg of
         ProjectsReply result ->
             ( { model | projects = settle model.projects result }, Cmd.none, expiredOf result )
@@ -338,7 +337,7 @@ update settings msg model =
                                 else
                                     Remote.refresh model.candidates
                           }
-                        , if model.target == Detail sprint.id then
+                        , if model.target == SprintsDetail sprint.id then
                             loadCandidates sprint generation
 
                           else
@@ -488,7 +487,7 @@ update settings msg model =
 
                         ( method, path, body ) =
                             case model.target of
-                                Edit id ->
+                                SprintsEdit id ->
                                     ( "PUT", "sprints/" ++ String.fromInt id, E.object common )
 
                                 _ ->
@@ -537,7 +536,7 @@ failureText failure =
 move : Settings -> List Int -> Bool -> Model -> ( Model, Cmd Msg, Maybe Event )
 move _ ids into model =
     case ( ids, model.target ) of
-        ( _ :: _, Detail sprintId ) ->
+        ( _ :: _, SprintsDetail sprintId ) ->
             let
                 body =
                     E.object
@@ -570,7 +569,7 @@ move _ ids into model =
 lifecycle : String -> Model -> ( Model, Cmd Msg, Maybe Event )
 lifecycle action model =
     case model.target of
-        Detail id ->
+        SprintsDetail id ->
             let
                 path =
                     "sprints/" ++ String.fromInt id ++ "/" ++ action
@@ -591,8 +590,8 @@ lifecycle action model =
             ( model, Cmd.none, Nothing )
 
 
-overlays : Settings -> Model -> List (Overlay Msg)
-overlays settings model =
+overlays : Context -> Model -> List (Overlay Msg)
+overlays { settings } model =
     let
         l =
             Settings.locale settings
@@ -626,22 +625,29 @@ overlays settings model =
 -- VIEW
 
 
-view : Settings -> Bool -> Model -> Html Msg
-view settings isAdmin model =
+view : Context -> Model -> Html Msg
+view ctx model =
+    let
+        settings =
+            ctx.settings
+
+        isAdmin =
+            ctx.can "sprint.manage"
+    in
     case model.target of
-        Listing ->
+        SprintsListing ->
             listView settings isAdmin model
 
-        Detail _ ->
+        SprintsDetail _ ->
             detailView settings isAdmin model
 
-        Create ->
+        SprintsCreate ->
             Layout.stack [ Layout.gap 4 ]
                 [ PageHeader.view [ PageHeader.title (Copy.newSprint (Settings.locale settings)), PageHeader.backLink { href = "/sprints", label = Copy.cancel (Settings.locale settings) } ]
                 , formView settings model
                 ]
 
-        Edit id ->
+        SprintsEdit id ->
             Layout.stack [ Layout.gap 4 ]
                 (PageHeader.view [ PageHeader.title (Copy.editSprint (Settings.locale settings)), PageHeader.backLink { href = "/sprints/" ++ String.fromInt id, label = Copy.cancel (Settings.locale settings) } ]
                     :: RemoteView.view [ RemoteView.id "sprint-form-record", RemoteView.onRetry Reload, RemoteView.settings settings ] model.sprint (\_ -> [ formView settings model ])
@@ -903,7 +909,7 @@ formView settings model =
 
         editing =
             case model.target of
-                Edit _ ->
+                SprintsEdit _ ->
                     True
 
                 _ ->

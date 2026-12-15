@@ -13,6 +13,7 @@ module Page.BulkEdit exposing
 -}
 
 import Api exposing (Failure)
+import Context exposing (Context)
 import Copy
 import Html
 import Json.Decode as D
@@ -221,8 +222,8 @@ update msg model =
             )
 
 
-overlay : Settings -> Model -> Overlay Msg
-overlay settings model =
+overlay : Context -> Model -> Overlay Msg
+overlay { settings } model =
     let
         l =
             Settings.locale settings

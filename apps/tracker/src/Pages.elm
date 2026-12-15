@@ -1,0 +1,40 @@
+module Pages exposing (Pages, none)
+
+{-| The model of the page the person is on. Main holds one `Pages`; entering a route fills the
+field of its page and leaving it (a new route, a sign-out) empties them all, so no data of
+another page or another person stays.
+-}
+
+import Page.Board as Board
+import Page.Dashboard as Dashboard
+import Page.Issue as Issue
+import Page.IssueForm as IssueForm
+import Page.Issues as Issues
+import Page.Logs as Logs
+import Page.Projects as Projects
+import Page.Sprints as Sprints
+
+
+type alias Pages =
+    { issues : Maybe Issues.Model
+    , issue : Maybe Issue.Model
+    , issueForm : Maybe IssueForm.Model
+    , projects : Maybe Projects.Model
+    , sprints : Maybe Sprints.Model
+    , board : Maybe Board.Model
+    , dashboard : Maybe Dashboard.Model
+    , logs : Maybe Logs.Model
+    }
+
+
+none : Pages
+none =
+    { issues = Nothing
+    , issue = Nothing
+    , issueForm = Nothing
+    , projects = Nothing
+    , sprints = Nothing
+    , board = Nothing
+    , dashboard = Nothing
+    , logs = Nothing
+    }

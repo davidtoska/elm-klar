@@ -1,0 +1,177 @@
+module Route exposing
+    ( ProjectsTarget(..)
+    , Route(..)
+    , SprintsTarget(..)
+    , href
+    , parse
+    , title
+    )
+
+{-| The addresses of the client, as paths (`/issues/WEB-12`), parsed with `Url.Parser`.
+`parse (href route) == route` for every route (tests/RouteTest.elm). The targets of the
+projects and sprints screens live here so that the router does not import its pages.
+-}
+
+import Copy
+import CopyReports
+import Klar.Locale exposing (Locale)
+import Url exposing (Url)
+import Url.Parser as Parser exposing ((</>), Parser)
+
+
+type ProjectsTarget
+    = ProjectsListing
+    | ProjectsDetail Int
+    | ProjectsCreate
+    | ProjectsEdit Int
+
+
+type SprintsTarget
+    = SprintsListing
+    | SprintsDetail Int
+    | SprintsCreate
+    | SprintsEdit Int
+
+
+type Route
+    = BacklogRoute
+    | DashboardRoute
+    | BoardRoute
+    | AuditRoute
+    | ActivityRoute
+    | IssueRoute String
+    | NewIssueRoute
+    | EditIssueRoute String
+    | ProjectsRoute ProjectsTarget
+    | SprintsRoute SprintsTarget
+    | SettingsRoute
+    | NotFoundRoute
+
+
+parser : Parser (Route -> a) a
+parser =
+    Parser.oneOf
+        [ Parser.map BacklogRoute Parser.top
+        , Parser.map BacklogRoute (Parser.s "issues")
+        , Parser.map DashboardRoute (Parser.s "dashboard")
+        , Parser.map BoardRoute (Parser.s "board")
+        , Parser.map AuditRoute (Parser.s "audit")
+        , Parser.map ActivityRoute (Parser.s "activity")
+        , Parser.map NewIssueRoute (Parser.s "issues" </> Parser.s "new")
+        , Parser.map EditIssueRoute (Parser.s "issues" </> Parser.string </> Parser.s "edit")
+        , Parser.map IssueRoute (Parser.s "issues" </> Parser.string)
+        , Parser.map (ProjectsRoute ProjectsListing) (Parser.s "projects")
+        , Parser.map (ProjectsRoute ProjectsCreate) (Parser.s "projects" </> Parser.s "new")
+        , Parser.map (\id -> ProjectsRoute (ProjectsEdit id)) (Parser.s "projects" </> Parser.int </> Parser.s "edit")
+        , Parser.map (\id -> ProjectsRoute (ProjectsDetail id)) (Parser.s "projects" </> Parser.int)
+        , Parser.map (SprintsRoute SprintsListing) (Parser.s "sprints")
+        , Parser.map (SprintsRoute SprintsCreate) (Parser.s "sprints" </> Parser.s "new")
+        , Parser.map (\id -> SprintsRoute (SprintsEdit id)) (Parser.s "sprints" </> Parser.int </> Parser.s "edit")
+        , Parser.map (\id -> SprintsRoute (SprintsDetail id)) (Parser.s "sprints" </> Parser.int)
+        , Parser.map SettingsRoute (Parser.s "settings")
+        ]
+
+
+parse : Url -> Route
+parse url =
+    Parser.parse parser url |> Maybe.withDefault NotFoundRoute
+
+
+href : Route -> String
+href route =
+    case route of
+        BacklogRoute ->
+            "/issues"
+
+        DashboardRoute ->
+            "/dashboard"
+
+        BoardRoute ->
+            "/board"
+
+        AuditRoute ->
+            "/audit"
+
+        ActivityRoute ->
+            "/activity"
+
+        IssueRoute key ->
+            "/issues/" ++ key
+
+        NewIssueRoute ->
+            "/issues/new"
+
+        EditIssueRoute key ->
+            "/issues/" ++ key ++ "/edit"
+
+        ProjectsRoute ProjectsListing ->
+            "/projects"
+
+        ProjectsRoute ProjectsCreate ->
+            "/projects/new"
+
+        ProjectsRoute (ProjectsEdit id) ->
+            "/projects/" ++ String.fromInt id ++ "/edit"
+
+        ProjectsRoute (ProjectsDetail id) ->
+            "/projects/" ++ String.fromInt id
+
+        SprintsRoute SprintsListing ->
+            "/sprints"
+
+        SprintsRoute SprintsCreate ->
+            "/sprints/new"
+
+        SprintsRoute (SprintsEdit id) ->
+            "/sprints/" ++ String.fromInt id ++ "/edit"
+
+        SprintsRoute (SprintsDetail id) ->
+            "/sprints/" ++ String.fromInt id
+
+        SettingsRoute ->
+            "/settings"
+
+        NotFoundRoute ->
+            "/not-found"
+
+
+{-| The heading of the page and the start of the document title.
+-}
+title : Locale -> Route -> String
+title l route =
+    case route of
+        BacklogRoute ->
+            Copy.backlog l
+
+        IssueRoute issueKey ->
+            issueKey
+
+        NewIssueRoute ->
+            Copy.newIssue l
+
+        EditIssueRoute issueKey ->
+            Copy.editIssue l ++ " " ++ issueKey
+
+        ProjectsRoute _ ->
+            Copy.projects l
+
+        SprintsRoute _ ->
+            Copy.sprints l
+
+        DashboardRoute ->
+            CopyReports.dashboardTitle l
+
+        BoardRoute ->
+            CopyReports.boardTitle l
+
+        AuditRoute ->
+            CopyReports.auditTitle l
+
+        ActivityRoute ->
+            CopyReports.activityTitle l
+
+        SettingsRoute ->
+            Copy.settings l
+
+        NotFoundRoute ->
+            Copy.notFound l
