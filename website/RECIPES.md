@@ -133,7 +133,7 @@ update msg model =
         Saved ticket result ->
             let
                 ( form, cmd ) =
-                    Form.finish ticket (Result.map (\_ -> "Saved.") result |> Result.mapError toError) customerForm model.form
+                    Form.finish ticket (Result.map (\_ -> Locale.pick (Settings.locale model.settings) { nb = "Lagret.", en = "Saved." }) result |> Result.mapError toError) customerForm model.form
             in
             case result of
                 Err failure ->
@@ -1219,7 +1219,7 @@ update msg model =
             else ( { model | form = form }, Cmd.map FormMsg cmd )
 
         Saved ticket (Ok saved) ->
-            Form.finish ticket (Ok "Saved.") customerForm model.form
+            Form.finish ticket (Ok (Locale.pick (Settings.locale model.settings) { nb = "Lagret.", en = "Saved." })) customerForm model.form
                 |> Tuple.mapBoth (\form -> { model | form = Form.markClean form, base = saved }) (Cmd.map FormMsg)
 
         FormMsg inner ->

@@ -71,8 +71,8 @@ Starting from nothing: copy the one compiling `Main.elm` in [website/STARTER.md]
   application boundary (`Remote.problem Remote.network`; a fake `Api.elm` is in recipe 3).
   Start a list you request in `init` as `Remote.Loading`. Correlate replies with the request.
 - Use `ServerList` for a server table with filters and saved views (it owns queries and
-  reply tickets; outside filters go through `setRule`, recipe 11 in `website/RECIPES.md`);
-  a server-mode `Table` alone follows its module reference. Add no extra debounce.
+  reply tickets; outside filters go through `setRule`, recipe 11 in `website/RECIPES.md`, whose first
+  table chooses between `ServerList` and a plain `Table.server`, see `Klar.Table`). Add no extra debounce.
 - Declare record forms with `Klar.Form.Spec` and keep one `Form.State`.
   `Form.submit` validates and returns one request with a ticket;
   `Form.finish` settles its reply. Draw the shared save state with
@@ -127,8 +127,8 @@ Starting from nothing: copy the one compiling `Main.elm` in [website/STARTER.md]
 Before publication, pin a checkout or git submodule and include its `src` directory
 in the application's `source-directories`. Elm uses the application's dependencies,
 not the dependencies of the source folder. A complete minimal `elm.json` for a new
-local app (use your checkout path in `source-directories`; for `elm/http` see
-[apps/calendar/elm.json](apps/calendar/elm.json)):
+local app (your checkout path in `source-directories`; `elm/http`: [apps/calendar/elm.json](apps/calendar/elm.json)).
+An application's `elm-version` is one exact version and must equal `elm --version`, not a range:
 
     {
       "type": "application",

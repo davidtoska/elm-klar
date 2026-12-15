@@ -520,7 +520,9 @@ submit =
 
 {-| Settles the matching save. `Ok` carries the success text; a
 `Submission.Rejected` carries server field keys and messages, and
-`Submission.Failed` a transport problem. Field keys use `Spec.serverKey` (by
+`Submission.Failed` a transport problem. The success text is shown as given, so
+pick the language yourself: `Ok (Locale.pick lang { nb = "Lagret.", en = "Saved." })`.
+Field keys use `Spec.serverKey` (by
 default the label's local key); a handle's `domId` also addresses that field,
 and `group.position.field` (`lines.2.debit`, from 0) a field in a row.
 Unrecognized keys stay visible in the summary without a broken focus link.
@@ -1222,7 +1224,11 @@ markdownEditor =
 
 
 {-| A number input for a `number` field. The limits of `range` and the decimals
-of `whole` are applied for you.
+of `whole` are applied for you. Your attributes come first, so a limit declared
+with `range` wins over `NumberInput.min` and `NumberInput.max`. For a limit on one
+side, which `range` cannot express, `NumberInput.min 0` here makes the stepper stop
+at the limit and shows the control's built-in error; the form's own validation still
+needs `Spec.rule` (it is what blocks the save).
 -}
 numberInput : View msg -> Field (Maybe Float) -> List (NumberInput.Attribute msg) -> Html msg
 numberInput =
