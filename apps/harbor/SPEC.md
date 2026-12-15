@@ -2,6 +2,8 @@
 
 Status: proposed product and evaluation contract. Version 0.1, 26 October 2026.
 
+Build status (15 Dec 2026): the data model of the December build is schema v2 (migrations 1-3). Records carry typed projection columns written only by `project`, order and purchase lines live in `order_lines` and `purchase_lines`, the stock ledger has product, warehouse and unit cost with `stock_levels` derived from it, and audit rows carry a field diff. The screen list and role table are added by slice H7; the plan is `.autobuild/apps/harbor.md`.
+
 Harbor is a fictional company's shared workspace for taking a customer request all the way through quotation, purchasing, inventory, delivery, installation, exceptions and settlement. People and AI workers collaborate on the same records, with explicit responsibilities, reviewable changes and recoverable failures.
 
 The experiment asks whether an external AI can build a large, coherent, attractive and understandable application from Klar's public documentation, while writing very little application-specific interaction machinery. It also asks whether humans and other AI agents can successfully use what was built. These are separate questions, with separate evidence and scores.

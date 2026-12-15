@@ -21,6 +21,23 @@ audit columns (actor name, kind, number, `detail` with the field diff) and the e
 `reorder`, `categories`, `prices`, `rates`, `lanes`, `resources` (filled by H5). `project(r)` in
 `server/project.go` is the only writer of those columns; an older v2 file is backfilled when opened.
 
+Every `json_extract` on the listed keys (`product`, `warehouse`, `resource`, `reference`, `owner`,
+`line`) is gone from non-test Go. What remains reads other keys of `data` (`quantity`, `amount`,
+`direction`, `visibility`, `order`, `cost`, `due`, `received`) and the historic migration 2 to 3
+backfill; they get columns when the screen that needs them is built.
+
+### Against the bar (COMMON 2.2), 15 Dec 2026, after H4
+
+| | Now | Bar |
+|---|---|---|
+| Go lines / test lines | 7 724 / 1 854 | 6 000+ / 2 000+ |
+| Go test functions | 47 | 60+ |
+| Elm lines | 2 262 | 8 000+ |
+| Browser cases | 4 | 22+ |
+| elm-test cases | 0 | 15+ |
+| Seed | learning fixture until H5 | 50 000+ rows in the largest table |
+| `go test ./server -short` | about 8 s | 20 s |
+
 ## Status (H3, schema v2 A)
 
 Sign-in is real: email, password and organisation (PBKDF2-SHA256, hashed session
