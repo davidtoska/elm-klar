@@ -68,6 +68,9 @@ func (g *gen) parties() {
 		if i == 0 {
 			limit = 200_000_000
 		}
+		if i%33 == 7 { // 3 % of the customers carry a limit below what they already buy
+			limit = 2_000_000
+		}
 		data := Object{"number": fmt.Sprintf("C-%d", 10401+i), "email": fmt.Sprintf("customer%d@example.invalid", i), "sites": sites, "creditLimit": limit, "segment": segment, "currency": "NOK", "accountManager": c.manager,
 			"paymentTerms": c.terms, "priceList": g.id(c.list), "orgNumber": orgNumberFor(i + g.oi*5000), "warehouse": g.whs[i%len(g.whs)],
 			"address": Object{"street": fmt.Sprintf("%s %d", streetNames[i%len(streetNames)], 1+(i*7)%90), "postcode": fmt.Sprintf("%04d", 150+(i*37)%9000), "city": cityNames[i%len(cityNames)]},

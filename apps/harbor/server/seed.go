@@ -68,6 +68,15 @@ type seedSize struct {
 var smallSeed = seedSize{"small", 120, 40, 12, 150, 60, 40, 45, 60, 12, 40, 20, 10, 6, 12, 6, 18}
 var fullSeed = seedSize{"full", 3000, 1200, 90, 10500, 2500, 1000, 2400, 1800, 350, 1200, 120, 250, 180, 120, 300, 400}
 
+// scaledDeliveries is the planned deliveries per working day of this week: 35 in the full seed, a
+// twelfth of that (at least one) in the small one.
+func (z seedSize) scaledDeliveries() int {
+	if z.Name == "full" {
+		return 35
+	}
+	return max(1, 35/12)
+}
+
 func parseSeedSize(name string) (seedSize, error) {
 	switch name {
 	case "", "small":

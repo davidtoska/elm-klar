@@ -135,7 +135,7 @@ func indexFold(s, sub string) int {
 func (g *gen) openQuotations() {
 	review, sent := g.scaled(40), g.scaled(30)
 	for i := 0; i < review+sent && g.err == nil; i++ {
-		c := g.customers[1+g.intn(len(g.customers)-1)]
+		c := g.customers[g.customerIndex()]
 		pool := g.pool(g.intn(len(g.whs)))
 		if len(pool) == 0 {
 			continue
@@ -175,7 +175,7 @@ func (g *gen) openOrders() {
 	total := g.scaled(180)
 	shortage, late, quality, credit := g.scaled(25), g.scaled(9), g.scaled(6), g.scaled(4)
 	reserved := map[string]int64{}
-	made := 0
+	made, planned, weekTarget := 0, 0, 5*g.scaled(35)
 	for i := 0; made < total && i < total*3 && g.err == nil; i++ {
 		kind := "normal"
 		switch {
@@ -190,7 +190,7 @@ func (g *gen) openOrders() {
 		}
 		wh := g.intn(len(g.whs))
 		pool := g.pool(wh)
-		c := g.customers[1+g.intn(len(g.customers)-1)]
+		c := g.customers[g.customerIndex()]
 		if len(pool) == 0 {
 			continue
 		}
@@ -226,6 +226,7 @@ func (g *gen) openOrders() {
 		var reservations []Object
 		for k, cl := range claims {
 			for _, r := range g.reserveFor(reserved, cl.p.id, cl.give) {
+				r["line"] = fmt.Sprintf("line-%d", k+1)
 				reservations = append(reservations, r)
 			}
 			net := lineNet(cl.quantity, cl.price, 0)
@@ -248,14 +249,28 @@ func (g *gen) openOrders() {
 		}
 		g.put(local, "orders", number+" · "+c.name, status, "", c.id, "", data)
 		for k, r := range reservations {
-			g.exec(`INSERT INTO reservations(id,org,batch,order_id,quantity) VALUES(?,?,?,?,?)`, fmt.Sprintf("%s-reservation-%03d-%d", g.org, made, k), g.org, str(r, "batch"), g.id(local), num(r, "quantity"))
+			g.exec(`INSERT INTO reservations(id,org,batch,order_id,quantity,line) VALUES(?,?,?,?,?,?)`, fmt.Sprintf("%s-reservation-%03d-%d", g.org, made, k), g.org, str(r, "batch"), g.id(local), num(r, "quantity"), str(r, "line"))
 		}
 		g.fail(projectOrderLines(g.tx, Record{ID: g.id(local), Org: g.org, Kind: "orders", Status: status, Data: data}))
 		g.event(g.wd(-1-g.intn(5)), 10, c.manager, "confirm", g.id(local), "orders", number, "Confirmed "+number, "draft", "confirmed")
 		if status == "confirmed" && kind != "shortage" {
-			// A planned delivery for the first line, in the week of the due date.
-			first := claims[0]
-			g.put(fmt.Sprintf("shipment-open-%03d", made), "shipments", "Delivery · "+str(lines[0], "site")+" · "+number, "planned", g.id(local), c.id, "", Object{"order": g.id(local), "line": "line-1", "product": first.p.id, "site": str(lines[0], "site"), "quantity": first.quantity, "due": due, "number": g.number("SHP-", 10001), "warehouse": g.whs[wh]})
+			// Planned deliveries, one or two parts per line, spread evenly over the working days of
+			// this week: 35 a day in the full seed.
+			for k, cl := range claims {
+				parts := []int64{cl.quantity}
+				if cl.quantity >= 2 && g.chance(40) {
+					parts = []int64{cl.quantity / 2, cl.quantity - cl.quantity/2}
+				}
+				for part, quantity := range parts {
+					if planned >= weekTarget {
+						break
+					}
+					day := workday(workday(g.today, 0), planned%5).Format("2006-01-02")
+					planned++
+					site := str(lines[k], "site")
+					g.put(fmt.Sprintf("shipment-open-%03d-%d-%d", made, k, part), "shipments", "Delivery · "+site+" · "+number, "planned", g.id(local), c.id, "", Object{"order": g.id(local), "line": str(lines[k], "id"), "product": cl.p.id, "site": site, "quantity": quantity, "due": day, "number": g.number("SHP-", 10001), "warehouse": g.whs[wh]})
+				}
+			}
 		}
 	}
 }

@@ -53,6 +53,55 @@ func TestSeedQueuesHaveWork(t *testing.T) {
 	}
 }
 
+func TestSeedSkewsAndDeliveryWeek(t *testing.T) {
+	s := seededStore(t, seedToday, smallSeed)
+	one := func(query string, args ...any) int {
+		var n int
+		if e := s.db.QueryRow(query, args...).Scan(&n); e != nil {
+			t.Fatal(query, e)
+		}
+		return n
+	}
+	// The planned deliveries are even over the five working days from today.
+	rows, e := s.db.Query(`SELECT date,count(*) FROM records WHERE org='harbor' AND kind='shipments' AND status='planned' GROUP BY date ORDER BY date`)
+	if e != nil {
+		t.Fatal(e)
+	}
+	days, per := 0, 0
+	for rows.Next() {
+		var date string
+		var n int
+		if e = rows.Scan(&date, &n); e != nil {
+			t.Fatal(e)
+		}
+		days++
+		if per == 0 {
+			per = n
+		}
+		if n != per {
+			t.Errorf("%s has %d planned deliveries, the first day has %d", date, n, per)
+		}
+	}
+	rows.Close()
+	if days != 5 || per != smallSeed.scaledDeliveries() {
+		t.Errorf("%d days with %d planned deliveries each", days, per)
+	}
+	// Reservations name their order line.
+	if n := one(`SELECT count(*) FROM reservations WHERE org='harbor' AND line=''`); n != 0 {
+		t.Errorf("%d reservations without a line", n)
+	}
+	// The first thirtieth of the customers (three here) carry most of the confirmed history.
+	total := one(`SELECT count(*) FROM records WHERE org='harbor' AND kind='orders' AND status IN ('closed','fulfilled') AND customer!=''`)
+	top := one(`SELECT count(*) FROM records WHERE org='harbor' AND kind='orders' AND status IN ('closed','fulfilled') AND customer IN ('harbor-customer-001','harbor-customer-002','harbor-customer-003')`)
+	if total == 0 || top*100/total < 40 {
+		t.Errorf("the top customers hold %d of %d orders", top, total)
+	}
+	// Some customers sit over a low credit limit.
+	if one(`SELECT count(*) FROM records WHERE org='harbor' AND kind='customers' AND json_extract(data,'$.creditLimit')=2000000`) < 1 {
+		t.Error("no customer over a credit limit")
+	}
+}
+
 func TestSeedFlagshipRequests(t *testing.T) {
 	s := seededStore(t, seedToday, smallSeed)
 	for _, c := range []struct {
@@ -183,9 +232,20 @@ func TestSeedFullSizeAndTime(t *testing.T) {
 		if e := s.db.QueryRow(`SELECT count(*) FROM ` + table + ` WHERE org='harbor'`).Scan(&n); e != nil {
 			t.Fatal(e)
 		}
+		t.Logf("%s: %d rows", table, n)
 		if n < floor {
 			t.Errorf("%s has %d rows, floor %d", table, n, floor)
 		}
+	}
+	if kinds, e := s.db.Query(`SELECT kind,count(*) FROM records WHERE org='harbor' GROUP BY kind ORDER BY kind`); e == nil {
+		for kinds.Next() {
+			var kind string
+			var n int
+			if kinds.Scan(&kind, &n) == nil {
+				t.Logf("records %s: %d", kind, n)
+			}
+		}
+		kinds.Close()
 	}
 	if broken := checkInvariants(s.db); len(broken) > 0 {
 		t.Fatalf("broken invariants: %v", broken)
