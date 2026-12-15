@@ -24,6 +24,7 @@ import Klar.Format as Format
 import Klar.Icon as Icon
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Layout as Layout
+import Klar.Link as Link
 import Klar.Locale exposing (Locale)
 import Klar.Menu as Menu
 import Klar.Settings as Settings
@@ -684,18 +685,18 @@ stepperSection playground locale model =
 
 documentChain : List Stepper.Step
 documentChain =
-    [ Stepper.step "Order" |> Stepper.withHref "#/components/navigation"
-    , Stepper.step "Delivery" |> Stepper.withHref "#/components/navigation" |> Stepper.withCount 2
-    , Stepper.step "Invoice" |> Stepper.withHref "#/components/navigation" |> Stepper.withCount 1
+    [ Stepper.step "Order" |> Stepper.withHref (Link.internal "#/components/navigation")
+    , Stepper.step "Delivery" |> Stepper.withHref (Link.internal "#/components/navigation") |> Stepper.withCount 2
+    , Stepper.step "Invoice" |> Stepper.withHref (Link.internal "#/components/navigation") |> Stepper.withCount 1
     ]
 
 
 documentChainCode : String
 documentChainCode =
     """Stepper.view [ Stepper.current 1 ]
-    [ Stepper.step "Order" |> Stepper.withHref "/orders/17"
-    , Stepper.step "Delivery" |> Stepper.withHref "/orders/17/delivery" |> Stepper.withCount 2
-    , Stepper.step "Invoice" |> Stepper.withHref "/orders/17/invoice" |> Stepper.withCount 1
+    [ Stepper.step "Order" |> Stepper.withHref (Link.internal "/orders/17")
+    , Stepper.step "Delivery" |> Stepper.withHref (Link.internal "/orders/17/delivery") |> Stepper.withCount 2
+    , Stepper.step "Invoice" |> Stepper.withHref (Link.internal "/orders/17/invoice") |> Stepper.withCount 1
     ]"""
 
 

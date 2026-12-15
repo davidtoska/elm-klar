@@ -8,6 +8,7 @@ import Expect
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Klar.Format as Format
+import Klar.Link as Link
 import Klar.Locale as Locale
 import Klar.Settings as Settings
 import Klar.Stepper as Stepper
@@ -23,9 +24,9 @@ type Msg
 
 chain : List Stepper.Step
 chain =
-    [ Stepper.step "Order" |> Stepper.withHref "/orders/17"
-    , Stepper.step "Delivery" |> Stepper.withHref "/orders/17/delivery" |> Stepper.withCount 2
-    , Stepper.step "Invoice" |> Stepper.withHref "/orders/17/invoice" |> Stepper.withCount 1
+    [ Stepper.step "Order" |> Stepper.withHref (Link.internal "/orders/17")
+    , Stepper.step "Delivery" |> Stepper.withHref (Link.internal "/orders/17/delivery") |> Stepper.withCount 2
+    , Stepper.step "Invoice" |> Stepper.withHref (Link.internal "/orders/17/invoice") |> Stepper.withCount 1
     ]
 
 
@@ -124,7 +125,7 @@ suite =
             \_ ->
                 view [ Stepper.current 0 ]
                     [ Stepper.step "Order"
-                    , Stepper.step "Invoice" |> Stepper.withHref "/i" |> Stepper.disabledStep
+                    , Stepper.step "Invoice" |> Stepper.withHref (Link.internal "/i") |> Stepper.disabledStep
                     ]
                     |> Query.fromHtml
                     |> Query.has [ Selector.attribute (Attr.tabindex 0) ]
@@ -143,7 +144,7 @@ suite =
         , test "steps without an href still use onSelect next to links" <|
             \_ ->
                 view [ Stepper.current 1, Stepper.onSelect GoTo ]
-                    [ Stepper.step "Order" |> Stepper.withHref "/o"
+                    [ Stepper.step "Order" |> Stepper.withHref (Link.internal "/o")
                     , Stepper.step "Delivery"
                     ]
                     |> Query.fromHtml
@@ -153,8 +154,8 @@ suite =
         , test "a disabled step is never a link" <|
             \_ ->
                 view [ Stepper.current 0 ]
-                    [ Stepper.step "Order" |> Stepper.withHref "/o"
-                    , Stepper.step "Invoice" |> Stepper.withHref "/i" |> Stepper.disabledStep
+                    [ Stepper.step "Order" |> Stepper.withHref (Link.internal "/o")
+                    , Stepper.step "Invoice" |> Stepper.withHref (Link.internal "/i") |> Stepper.disabledStep
                     ]
                     |> Query.fromHtml
                     |> Query.findAll [ Selector.tag "a" ]

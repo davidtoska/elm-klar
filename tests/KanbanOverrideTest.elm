@@ -84,12 +84,7 @@ widgetWith override loc cols state =
 widgetRule : Bool -> Bool -> Locale -> List (Kanban.Column StageId Card) -> Kanban.State -> Html Kanban.Msg
 widgetRule withRule override loc cols state =
     Kanban.view identity
-        ((if override then
-            [ Kanban.allowOverLimit ]
-
-          else
-            []
-         )
+        ([ Kanban.allowOverLimit override ]
             ++ (if withRule then
                     [ Kanban.validateMove stageIds (\_ -> Just "Not this one.") ]
 

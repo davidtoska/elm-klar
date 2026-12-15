@@ -59,7 +59,7 @@ orSame state result =
 -}
 typed : String -> JsonViewer.State -> JsonViewer.State
 typed =
-    JsonViewer.setFind
+    JsonViewer.setQuery
 
 
 {-| The find box with its keys (the wrapper around the field).
@@ -438,9 +438,11 @@ suite =
                             start |> typed "ada" |> clickButton "Next match"
                     in
                     render [] other state |> status |> Query.has [ Selector.exactText "1 of 1 matches: 0" ]
-            , test "setFind starts again at the first match" <|
+            , test "setQuery starts again at the first match" <|
                 \_ ->
                     start |> typed "ada" |> clickButton "Next match" |> typed "ada" |> says "1 of 3 matches: customer › name"
+            , test "query reads the text in the find box" <|
+                \_ -> start |> typed "ada" |> JsonViewer.query |> Expect.equal "ada"
             , test "an empty text clears the search" <|
                 \_ -> start |> typed "ada" |> typed "" |> says ""
             ]
