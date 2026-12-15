@@ -61,8 +61,8 @@
   the required fields, click in "City", press Enter.
 - Choosing a version in `ConflictResolver` lists every compared field, also those no one changed;
   "Use all theirs" and "Apply resolved values" are the buttons the browser case uses. Guardian rows
-  are not compared (a three-way merge of repeating rows is not in the component): the rows of the
-  draft are saved as they are after the merge.
+  are one compared field of our own ("Guardians": a line per guardian with relation and flags);
+  the component has no merge of repeating rows, so choosing theirs refills the rows from theirs.
 - `Form.Check.roundTrip` needs a `fill : values -> State -> State`; the student form's `fill` takes
   `Values`, so a loaded record goes through `fromStudent` (dates that do not read give `Nothing`).
 - A `Select` with `serverSearch` inside a `rows` group: one search result list is shared by all
@@ -71,7 +71,7 @@
 - The browser here is Norwegian (`navigator.language`): `browser-office` sets the locale override
   to en-US in `before`, so its cases do not depend on the machine's language.
 
-- Side navigation clicks do not ask the `LeaveGuard`: `AppShell.sideNav` reports the address through
-  `AppShell.update` instead of `onUrlRequest`, so a dirty form is left without the dialog from the
-  navigation (links in the page, Cancel, the palette, Back and Forward do ask). Left for the next run: ask
-  `LeaveGuard.request` for the reported address and fall back to the address of the page.
+- Fixed (B13): the side menu did ask the `LeaveGuard` all along; our own `GuardMsg` handler cleared the
+  dirty mark after every guard message, and a click sends the guard a focus message (`Seen`) before the
+  link request. The mark is now cleared only when the dialog gives a decision ("Leave"). The docs say the
+  same ("call `setDirty` only in the branches of the messages that edit a form"); worth a lint hint.

@@ -122,8 +122,15 @@ update msg model =
                 ( guard, cmd, decision ) =
                     LeaveGuard.update inner model.guard
 
+                -- only a decision ("Leave") gives the draft up: the guard's own focus messages (a click on a
+                -- link sends `Seen`) must not clear the mark, or the side menu would slip past the question
                 clean =
-                    LeaveGuard.setDirty "student-form" False guard
+                    case decision of
+                        Just _ ->
+                            LeaveGuard.setDirty "student-form" False guard
+
+                        Nothing ->
+                            guard
             in
             ( { model | guard = clean }
             , Cmd.batch [ Cmd.map GuardMsg cmd, decision |> Maybe.map (\d -> LeaveGuard.follow Route.href d clean) |> Maybe.withDefault Cmd.none ]

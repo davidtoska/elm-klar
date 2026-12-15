@@ -7,6 +7,7 @@ module Page.StudentSpec exposing
     , encode
     , fields
     , fill
+    , fillGuardian
     , form
     , fromStudent
     , guardianForm

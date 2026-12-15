@@ -258,7 +258,7 @@ update context msg model =
                     update context
                         Save
                         { model
-                            | form = List.foldl merge model.form choices
+                            | form = mergeGuardians (Settings.locale context.settings) theirs choices (List.foldl merge model.form choices)
                             , base = Just theirs
                             , latest = Remote.NotAsked
                             , conflict = Conflict.reset model.conflict
@@ -288,11 +288,24 @@ loaded student =
         Just values ->
             Form.init Spec.form
                 |> Spec.fill values
-                |> (\state -> List.map2 (\row g -> Form.setOption row.existing (Select.option g.id g.name)) (Spec.guardianRowFields state) (student.detail |> Maybe.map .guardians |> Maybe.withDefault []) |> List.foldl identity state)
+                |> withGuardianNames (guardiansOf student)
                 |> Form.markClean
 
         Nothing ->
             Form.init Spec.form
+
+
+guardiansOf : Student -> List Api.People.GuardianRef
+guardiansOf student =
+    student.detail |> Maybe.map .guardians |> Maybe.withDefault []
+
+
+{-| Show the name of each linked guardian in its row (the rows are in the order of the list).
+-}
+withGuardianNames : List Api.People.GuardianRef -> Form.State () -> Form.State ()
+withGuardianNames guardians state =
+    List.map2 (\row g -> Form.setOption row.existing (Select.option g.id g.name)) (Spec.guardianRowFields state) guardians
+        |> List.foldl identity state
 
 
 {-| The text of the first guardian row whose search box changed with this edit.
@@ -406,6 +419,83 @@ merge ( id, value ) state =
             state
 
 
+{-| The guardian rows are one field of the conflict: a line per guardian, with the relation and
+what the guardian is for. Two versions that give the same text are the same list.
+-}
+guardianLine : Locale -> String -> String -> Bool -> Bool -> Bool -> Bool -> String
+guardianLine locale name relation primary billing messages portal =
+    let
+        say nb en =
+            Locale.pick locale { nb = nb, en = en }
+
+        marks =
+            List.filterMap identity
+                [ ifTrue primary (say "hovedkontakt" "primary")
+                , ifTrue billing (say "faktura" "billing")
+                , ifTrue messages (say "meldinger" "messages")
+                , ifTrue portal (say "portal" "portal")
+                ]
+    in
+    name ++ " (" ++ String.join ", " (relation :: marks) ++ ")"
+
+
+ifTrue : Bool -> a -> Maybe a
+ifTrue on value =
+    if on then
+        Just value
+
+    else
+        Nothing
+
+
+guardianSummary : Locale -> List Api.People.GuardianRef -> String
+guardianSummary locale guardians =
+    guardians
+        |> List.map (\g -> guardianLine locale g.name g.relation g.isPrimary g.isBilling g.receivesMessages g.portalAccess)
+        |> String.join "; "
+
+
+{-| The draft's rows as the same text: a linked guardian by the name either version knows, a new one by its own.
+-}
+draftGuardianSummary : Locale -> List Api.People.GuardianRef -> List Spec.GuardianValues -> String
+draftGuardianSummary locale known rows =
+    let
+        nameOf row =
+            case row.guardianId of
+                Just id ->
+                    known |> List.filter (\g -> g.id == id) |> List.head |> Maybe.map .name |> Maybe.withDefault ("#" ++ String.fromInt id)
+
+                Nothing ->
+                    String.trim (Maybe.withDefault "" row.firstName ++ " " ++ Maybe.withDefault "" row.lastName)
+    in
+    rows
+        |> List.map (\r -> guardianLine locale (nameOf r) r.relation r.isPrimary r.isBilling r.receivesMessages r.portalAccess)
+        |> String.join "; "
+
+
+{-| When the list of guardians was chosen "theirs" the rows are theirs; "yours" (or no change) leaves the draft.
+-}
+mergeGuardians : Locale -> Student -> List ( String, Maybe String ) -> Form.State () -> Form.State ()
+mergeGuardians locale theirs choices state =
+    case List.filter (\( id, _ ) -> id == "guardians") choices of
+        ( _, Just chosen ) :: _ ->
+            if chosen == guardianSummary locale (guardiansOf theirs) then
+                case Spec.fromStudent theirs of
+                    Just values ->
+                        state
+                            |> Form.fillRows Spec.fields.guardians (\g row -> Spec.fillGuardian g row) values.guardians
+                            |> withGuardianNames (guardiansOf theirs)
+
+                    Nothing ->
+                        state
+
+            else
+                state
+
+        _ ->
+            state
+
+
 nonEmpty : String -> Maybe String
 nonEmpty value =
     if String.isEmpty value then
@@ -419,9 +509,23 @@ conflictFields : Locale -> Model -> Student -> List (Conflict.Field String)
 conflictFields locale model theirs =
     case ( Maybe.andThen Spec.fromStudent model.base, Result.toMaybe (Form.toValues locale Spec.form model.form), Spec.fromStudent theirs ) of
         ( Just base, Just yours, Just latest ) ->
+            let
+                known =
+                    guardiansOf theirs ++ (model.base |> Maybe.map guardiansOf |> Maybe.withDefault [])
+
+                guardianLabel =
+                    Locale.pick locale { nb = "Foresatte", en = "Guardians" }
+            in
             List.map
                 (\( id, label, get ) -> Conflict.field id label { base = Just (get base), yours = Just (get yours), theirs = Just (get latest) })
                 (compared locale)
+                ++ [ Conflict.field "guardians"
+                        guardianLabel
+                        { base = model.base |> Maybe.map (guardiansOf >> guardianSummary locale)
+                        , yours = Just (draftGuardianSummary locale known yours.guardians)
+                        , theirs = Just (guardianSummary locale (guardiansOf theirs))
+                        }
+                   ]
 
         _ ->
             []

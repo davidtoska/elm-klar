@@ -115,6 +115,36 @@ test('C6 conflict: the draft is kept, both versions are shown, the merged value 
   assert.deepEqual(problems(page, expected), []);
 });
 
+test('C6 conflict on guardian rows: their change to a guardian is kept when the merged draft is saved', { timeout: 90000 }, async () => {
+  const marte = await apiSignIn(server.url, people.marte);
+  const astrid = await apiSignIn(server.url, people.astrid);
+  const guardian = (await api(server.url, marte, 'GET', '/api/guardians?pageSize=1')).body.items[0];
+  const row = (relation) => ({ guardianId: guardian.id, firstName: '', lastName: '', email: '', phone: '', relation, isPrimary: true, isBilling: true, receivesMessages: true, portalAccess: false });
+  const own = { ...base, firstName: 'C6Rows', guardians: [row('mother')] };
+  const made = await api(server.url, marte, 'POST', '/api/students', own);
+  assert.equal(made.status, 201);
+  const id = made.body.id;
+  await signIn(page, server.url, people.marte, `/students/${id}/edit`);
+  await page.wait('document.querySelector("#student-firstname") && document.querySelector("#student-firstname").value === "C6Rows"', 'the edit form');
+
+  // someone else makes the guardian a father and changes the city; this draft changes the city too
+  const theirs = await api(server.url, astrid, 'PUT', `/api/students/${id}`, { ...own, version: made.body.version, city: 'TheirCity', guardians: [row('father')] });
+  assert.equal(theirs.status, 200);
+  await page.text('#student-city', 'MyCity');
+  await page.click('#student-save');
+  await see(page, 'Someone else changed this student');
+  await see(page, 'Guardians');
+  await see(page, 'father');
+
+  await page.click('button', 'Use all theirs');
+  await page.click('button', 'Apply resolved values');
+  await page.wait('/^\\/students\\/\\d+$/.test(location.pathname)', 'the saved student');
+  const now = (await api(server.url, marte, 'GET', `/api/students/${id}`)).body;
+  assert.equal(now.city, 'TheirCity');
+  assert.deepEqual(now.guardians.map((g) => g.relation), ['father'], 'their guardian change was not overwritten by the draft');
+  assert.deepEqual(problems(page, expected), []);
+});
+
 test('C7 one write: two fast presses on Save and two Enters create one record', { timeout: 90000 }, async () => {
   const marte = await apiSignIn(server.url, people.marte);
   await signIn(page, server.url, people.marte, '/students/new');
@@ -151,6 +181,30 @@ test('keys and the guard: leaving a dirty form by a link asks first, Ctrl+S save
   await page.key('s', 2);
   await page.wait('/^\\/students\\/\\d+$/.test(location.pathname)', 'the saved student');
   assert.equal((await totalOf(marte, 'KeysGuard')).total, 1);
+});
+
+test('the leave dialog: the side menu asks, Escape stays, n opens the form, "Leave" goes and drops the draft', { timeout: 90000 }, async () => {
+  await signIn(page, server.url, people.marte, '/students');
+  await see(page, 'New student');
+  // n on the list opens the new-student form
+  await page.key('n');
+  await page.wait('!!document.querySelector("#student-firstname")', 'the form opened by n');
+  assert.equal(await page.evaluate('location.pathname'), '/students/new');
+  await fillRequired('LeaveMenu');
+  // the side menu asks like any other link; Escape means stay
+  await page.click('nav a', 'Start');
+  await see(page, 'Leave without saving?');
+  assert.equal(await page.evaluate('location.pathname'), '/students/new');
+  await page.key('Escape');
+  await page.wait('!document.querySelector("[role=dialog]")', 'the dialog to close');
+  assert.equal(await page.evaluate('location.pathname'), '/students/new');
+  assert.equal(await page.evaluate('document.querySelector("#student-firstname").value'), 'LeaveMenu');
+  // the same link again, and this time Leave
+  await page.click('nav a', 'Start');
+  await see(page, 'Leave without saving?');
+  await page.click('button', 'Leave');
+  await page.wait('location.pathname === "/" || location.pathname === "/start"', 'the start page');
+  assert.deepEqual(problems(page, expected), []);
 });
 
 test('C13 session ended: the next save shows sign-in with a message, and the draft is still there after signing in', { timeout: 90000 }, async () => {
