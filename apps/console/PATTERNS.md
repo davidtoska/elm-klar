@@ -6,7 +6,8 @@ Every later slice copies one of these. Paths are under `apps/console/`.
 
 | Need | Copy | What it shows |
 |---|---|---|
-| A server list | `src/Page/Tenants.elm` | `ServerList` with the query in the address (`enter` reads it, `follow` writes it with `Replace`), the filter bar mapped to one parameter per filter (`Api.Tenants.listParams`), `Api.listUrl`, a 401 checked before `ServerList.got`, the CSV export link from the last request |
+| A server list | `src/Page/Tenants.elm` | `ServerList` with the query in the address (`enter` reads it, `follow` writes it with `Replace`), the filter bar mapped to one parameter per filter (`Api.Tenants.listParams`), `Api.listUrl`, a 401 checked before `ServerList.got`, the CSV export link from the last request, saved views (`step.save` PUT in `follow`, shared views built by `Api.Tenants.sharedView`), quick pills (`FilterBar.quick`) |
+| A bulk action (client) | `src/Page/Tenants.elm` (`bulk`, `bulkActions`) | `Table.bulkActions`, `ServerList.target` to ids or `matching` (the list's parameters, `Api.Tenants.BulkTarget`) + `except`, then clear the selection and `ServerList.refresh` |
 | A detail page | `src/Page/TenantOverview.elm` | `Remote.refresh` / `Remote.settle` on re-entry, `RemoteView` with retry, `DescriptionList`, `Stat`, "Recent activity" `Timeline` from the record's `trail` |
 | A dialog action | `src/Page/TenantOverview.elm` (`Ask`, `Confirm`, `Transitioned`, `overlays`) | `SplitButton` (next step first, the rest behind the arrow), `ConfirmDialog` with a `TextArea` reason, `typeToConfirm` for the destructive step, the request run in the dialog (`setBusy`, `setFailed` shows the server's message, `close`), an Idempotency-Key from `Api.takeKey` |
 | A route form | `src/Page/TenantEdit.elm` | `Form.Spec` with `serverKey`, `Form.submit` / `Form.finish` with `Api.toSubmission` (a 422 lands on its field), 409 `conflict` into `ConflictResolver` (base, yours, theirs), `isDirty` for the guard |
@@ -36,5 +37,5 @@ everything else through `Context.Out` (`Notify`, `Go`, `Replace`, `SessionEnded`
 
 - Go: `server/tenant_write_test.go` (a table of every transition pair; a 409 with `current`).
 - Elm: `tests/RouteTest.elm` (round trip of every route), `tests/ApiTest.elm` (`listUrl`, `toSubmission`).
-- Browser: `scripts/browser.test.mjs`, the cases C6, C7, C13, C15 and the lifecycle case: change
+- Browser: `scripts/browser.test.mjs`, the cases C6, C7, C12, C13, C15, saved views, bulk tag, quick pills and the lifecycle case: change
   through the UI, then assert the server state through `api`.

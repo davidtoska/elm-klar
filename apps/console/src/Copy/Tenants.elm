@@ -1,5 +1,8 @@
 module Copy.Tenants exposing
-    ( colCountry
+    ( addTag
+    , bulkDone
+    , bulkTag
+    , colCountry
     , colCreated
     , colLastActivity
     , colMrr
@@ -17,9 +20,16 @@ module Copy.Tenants exposing
     , filterStatus
     , filterTag
     , intro
+    , quickEnterprise
+    , quickSuspended
+    , quickTrials
     , regionName
+    , removeTag
     , searchPlaceholder
+    , sharedViewName
     , tableLabel
+    , tagMissing
+    , viewsLabel
     )
 
 {-| The texts of the Tenants list.
@@ -134,3 +144,69 @@ filterMrr locale =
 regionName : Locale -> String -> String
 regionName _ code =
     String.toUpper code
+
+
+viewsLabel : Locale -> String
+viewsLabel locale =
+    Locale.pick locale { nb = "Visninger", en = "Views" }
+
+
+{-| A shared view's name in the person's language; an unknown key keeps the server's name.
+-}
+sharedViewName : Locale -> String -> String -> String
+sharedViewName locale key name =
+    case key of
+        "trials" ->
+            Locale.pick locale { nb = "Prøveperioder", en = "Trials" }
+
+        "suspended" ->
+            Locale.pick locale { nb = "Suspendert", en = "Suspended" }
+
+        "top-mrr" ->
+            Locale.pick locale { nb = "Høyest MRR", en = "Top MRR" }
+
+        _ ->
+            name
+
+
+quickTrials : Locale -> String
+quickTrials locale =
+    Locale.pick locale { nb = "Prøveperioder", en = "Trials" }
+
+
+quickSuspended : Locale -> String
+quickSuspended locale =
+    Locale.pick locale { nb = "Suspendert", en = "Suspended" }
+
+
+quickEnterprise : Locale -> String
+quickEnterprise _ =
+    "Enterprise"
+
+
+bulkTag : Locale -> String
+bulkTag locale =
+    Locale.pick locale { nb = "Merke for de valgte", en = "Tag for the selected" }
+
+
+addTag : Locale -> String
+addTag locale =
+    Locale.pick locale { nb = "Legg til merke", en = "Add tag" }
+
+
+removeTag : Locale -> String
+removeTag locale =
+    Locale.pick locale { nb = "Fjern merke", en = "Remove tag" }
+
+
+tagMissing : Locale -> String
+tagMissing locale =
+    Locale.pick locale { nb = "Skriv et merke først.", en = "Type a tag first." }
+
+
+bulkDone : Locale -> { changed : Int, total : Int } -> String
+bulkDone locale { changed, total } =
+    Locale.pick locale
+        { nb = "Endret " ++ String.fromInt changed ++ " av " ++ String.fromInt total ++ " kunder."
+        , en = "Changed " ++ String.fromInt changed ++ " of " ++ String.fromInt total ++ " tenants."
+        }

@@ -8,7 +8,7 @@ Plan: `.autobuild/apps/console.md`. Specification: `SPEC.md`. Friction with Klar
 
 ## Status
 
-Slice S4 (pattern slice, partly, 15 Dec 2026): server `PUT /api/tenants/{tenant}` (version, 409 `conflict` with `current`), `POST /api/tenants/{id}/transition` (activate, suspend, reactivate, cancel, restore), `POST /api/tenants/bulk` (`bulkTarget`: ids or matching + except; add/remove tag), `GET /api/tenants/tags`, `GET /api/tenants/export.csv` (`export.go`), `GET|PUT /api/saved-views/{list}` (own + three shared, `savedviews.go`), the `trail` in the tenant answer. Client: Edit tenant (`Page/TenantEdit`, the form pattern) with the 409 merge, an Edit button on the overview; `tests/` (RouteTest, ApiTest; 20 cases, `npm run test:elm`). Run B13 L14 added: `LeaveGuard` in Main (leaving a dirty edit form asks; a lost session keeps the draft, C13), one write per double Save (C7), the lifecycle actions on the overview (`SplitButton`, `ConfirmDialog` with a reason for suspend and cancel, the slug typed for cancel, the server's refusal shown in the dialog), "Recent activity" (`Timeline` from `trail`), the CSV export link on Tenants (C15 CSV part), and `PATTERNS.md`. Not yet in the client: saved views, bulk tag, quick pills, C12, the theme field on the edit form.
+Slice S4 (pattern slice, partly, 15 Dec 2026): server `PUT /api/tenants/{tenant}` (version, 409 `conflict` with `current`), `POST /api/tenants/{id}/transition` (activate, suspend, reactivate, cancel, restore), `POST /api/tenants/bulk` (`bulkTarget`: ids or matching + except; add/remove tag), `GET /api/tenants/tags`, `GET /api/tenants/export.csv` (`export.go`), `GET|PUT /api/saved-views/{list}` (own + three shared, `savedviews.go`), the `trail` in the tenant answer. Client: Edit tenant (`Page/TenantEdit`, the form pattern) with the 409 merge, an Edit button on the overview; `tests/` (RouteTest, ApiTest; 20 cases, `npm run test:elm`). Run B13 L14 added: `LeaveGuard` in Main (leaving a dirty edit form asks; a lost session keeps the draft, C13), one write per double Save (C7), the lifecycle actions on the overview (`SplitButton`, `ConfirmDialog` with a reason for suspend and cancel, the slug typed for cancel, the server's refusal shown in the dialog), "Recent activity" (`Timeline` from `trail`), the CSV export link on Tenants (C15 CSV part), and `PATTERNS.md`. Run B13 L22 added on Tenants: saved views (own on the server, the three shared ones locked), bulk add/remove tag through `ServerList.target` (ids, or `matching` + `except`), quick pills (Trials, Suspended, Enterprise), C12, and dropped the hand-made address guard (`ServerList.fromQueryString` handles its own echo). Not yet in the client: the theme field on the edit form.
 
 Slice S1 (server foundation) and S2 (client shell) are built. The server has the two-scope
 authorisation, tenants, members, plans, sessions, preferences, audit, idempotency, the seed and the Go
@@ -135,8 +135,8 @@ Numbers as they are after S1, measured at 14 Dec 2026 on a loaded machine.
 | Small seed | under 1 s, 600 rows | 141 ms on a loaded machine (printed by `go test ./server -short -v`; the largest table has 512 rows) |
 | `go test ./server -short` | 20 s | 11.0 s (the run prints its own time) |
 | Largest table at the full seed | 50 000+ | not yet (users 36 012; the other areas add theirs) |
-| elm-test, browser cases | 15+, 22+ | 0, 0 (S2 and S4) |
-| klar-lint | 0 and 0 | no Elm yet |
+| elm-test, browser cases | 15+, 22+ | 20, 23 |
+| klar-lint | 0 and 0 | 0 and 0 |
 
 ## Deploy
 

@@ -531,3 +531,110 @@ test('C15 CSV: the export link carries the list query and answers text/csv with 
   assert.match(type, /^text\/csv/);
   assert.equal(text.split('\n').filter(line => line.trim() !== '').length, total + 1, 'a header and one line per tenant');
 });
+
+const ACTIVE_RULE = '/tenants?rule=' + encodeURIComponent(JSON.stringify({ type: 'group', combinator: 'all', not: false, children: [{ type: 'condition', field: 'status', operator: 'is', values: ['active'] }] }));
+
+// Opens the saved views (the button of the wrapper `tenants-views`) and waits for its list.
+async function openViews() {
+  await page.wait(`!!document.querySelector('#tenants-views button[aria-haspopup=dialog]')`, 'the views button');
+  await page.evaluate(`document.querySelector('#tenants-views button[aria-haspopup=dialog]').click()`);
+  await page.wait(`!!document.querySelector('#tenants-views-popup .klar-savedviews__item')`, 'the saved views');
+  await frames(page);
+}
+
+test('saved views: an own view survives reload and a new sign-in; the three shared ones are locked', { timeout: 180000 }, async () => {
+  await signedInAs(ASTRID, 'Astrid Lund');
+  await visit(ACTIVE_RULE);
+  await settled('Tenants');
+  await openViews();
+  await press('Save current view');
+  await fill(page, 'Name of the view', 'Only active');
+  await page.key('Enter');
+  await page.wait(`document.querySelector('#tenants-views button[aria-haspopup=dialog]').textContent.includes('Only active')`, 'the new view active');
+  let stored = [];
+  for (let i = 0; i < 50 && !stored.some(v => v.name === 'Only active'); i++) {
+    stored = (await api(app.url, cookie, 'GET', '/api/saved-views/tenants')).body.own;
+    if (!stored.some(v => v.name === 'Only active')) await new Promise(r => setTimeout(r, 100));
+  }
+  assert.ok(stored.some(v => v.name === 'Only active'), 'the server keeps the own view');
+  await open('/tenants');
+  await settled('Tenants');
+  await openViews();
+  await see(page, 'Only active');
+  await signedInAs(ASTRID, 'Astrid Lund');
+  await visit('/tenants');
+  await settled('Tenants');
+  await openViews();
+  await see(page, 'Only active');
+  const rows = await page.evaluate(`Array.from(document.querySelectorAll('#tenants-views-popup .klar-savedviews__item')).map(li => ({
+    name: li.querySelector('.klar-truncate').textContent, shared: li.textContent.includes('Shared'),
+    locked: !!li.querySelector('.klar-savedviews__lock'), buttons: li.querySelectorAll('button').length }))`);
+  const shared = rows.filter(r => r.shared);
+  assert.deepEqual(shared.map(r => r.name), ['Trials', 'Suspended', 'Top MRR']);
+  assert.ok(shared.every(r => r.locked && r.buttons === 2), 'a shared view can be applied and made default only');
+  const own = rows.find(r => r.name === 'Only active');
+  assert.ok(!own.shared && !own.locked && own.buttons > 2, 'the own view can be renamed and deleted');
+  assert.deepEqual(problems(page, /401|Failed to load resource|127.0.0.1:1\/blocked/), []);
+});
+
+test('bulk: select all matching, untick one, add a tag: every matching tenant but that one has it', { timeout: 180000 }, async () => {
+  await signedInAs(ASTRID, 'Astrid Lund');
+  await visit(ACTIVE_RULE);
+  await settled('Tenants');
+  await page.wait(`!!document.querySelector('#tenants-select-page')`, 'the page checkbox');
+  await page.evaluate(`document.querySelector('#tenants-select-page').click()`);
+  await press('matching');
+  const skipped = await page.evaluate(`(() => { const box = document.querySelectorAll('tbody input[type=checkbox]')[1]; box.click(); return box.getAttribute('aria-label').replace(/^Select /, ''); })()`);
+  await frames(page);
+  await page.evaluate(`document.querySelector('#tenants-bulk-tag').focus()`);
+  await page.send('Input.insertText', { text: 'bulk-b13' });
+  await frames(page);
+  await press('Add tag');
+  await see(page, 'Changed');
+  const all = (await api(app.url, cookie, 'GET', '/api/tenants?status=active&pageSize=200')).body.items;
+  assert.ok(all.length > 2);
+  for (const t of all) {
+    assert.equal(t.tags.includes('bulk-b13'), t.name !== skipped, `${t.name} has the tag unless it was unticked`);
+  }
+  assert.equal((await api(app.url, cookie, 'GET', '/api/tenants?tag=bulk-b13&pageSize=1')).body.total, all.length - 1, 'no tenant outside the filter got it');
+  assert.deepEqual(problems(page, /401|Failed to load resource|127.0.0.1:1\/blocked/), []);
+});
+
+test('C12 empty and failed: no hits offers clearing; offline keeps the rows with a retry that works online', { timeout: 180000 }, async () => {
+  await signedInAs(ASTRID, 'Astrid Lund');
+  await visit('/tenants');
+  await settled('Tenants');
+  const first = (await api(app.url, cookie, 'GET', '/api/tenants?pageSize=1&sort=name&dir=asc')).body.items[0].name;
+  await page.wait(`!!${SEARCH}`, 'the search box');
+  await page.evaluate(`${SEARCH}.focus()`);
+  await page.send('Input.insertText', { text: 'zzqx-no-such-tenant' });
+  await page.wait(`location.search.includes('zzqx')`, 'the search in the address');
+  await page.wait(`!document.querySelector('[aria-busy="true"]') && !document.querySelector('tbody tr td .klar-truncate, tbody tr strong')`, 'no rows');
+  await press('Clear');
+  await page.wait(`!location.search.includes('zzqx')`, 'the search cleared');
+  await page.wait(`!!document.querySelector('tbody tr strong')`, 'rows again');
+  const shown = await page.evaluate(`document.querySelector('tbody tr strong').textContent`);
+  assert.ok(first && shown);
+  await page.send('Network.enable');
+  await page.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+  try {
+    await press('MRR');
+    await see(page, 'Try again');
+    await see(page, shown);
+  } finally {
+    await page.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+  }
+  await press('Try again');
+  await page.wait(`!document.body.innerText.includes('Try again')`, 'the retry to answer');
+  assert.match(await page.evaluate('location.search'), /sort=/);
+});
+
+test('quick pills: Enterprise filters the list to the enterprise plan', { timeout: 180000 }, async () => {
+  await signedInAs(ASTRID, 'Astrid Lund');
+  await visit('/tenants');
+  await settled('Tenants');
+  const total = (await api(app.url, cookie, 'GET', '/api/tenants?plan=enterprise&pageSize=1')).body.total;
+  await press('Enterprise');
+  await page.wait(`location.search.includes('enterprise')`, 'the pill in the address');
+  await page.wait(`document.querySelector('#tenants-filters').innerText.replace(/\\s+/g, ' ').includes('${total} match')`, 'the enterprise count');
+});
