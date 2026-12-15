@@ -13,15 +13,18 @@ import Copy.Overview as Texts
 import Html exposing (Html)
 import Klar.Alert as Alert
 import Klar.Badge as Badge
+import Klar.Button as Button
 import Klar.Card as Card
 import Klar.DescriptionList as DescriptionList
 import Klar.Layout as Layout
+import Klar.Link as Link
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Settings as Settings
 import Klar.Stat as Stat
 import Klar.StateMachine as Machine
 import Klar.Theme as Theme
+import Route
 import Ui
 
 
@@ -170,8 +173,15 @@ view context model =
 
                 Nothing ->
                     ( Copy.overview locale, Texts.overviewIntro locale )
+
+        actions =
+            if Context.can context "org.update" || Context.can context "tenant.update" then
+                [ Button.view [ Button.secondary, Button.id "tenant-edit-link", Button.href (Link.internal (Route.href (Route.TenantEdit model.id))), Button.settings context.settings ] (Copy.editTenant locale) ]
+
+            else
+                []
     in
-    { header = Ui.pageHeader { title = heading, subtitle = subtitle, actions = [] }
+    { header = Ui.pageHeader { title = heading, subtitle = subtitle, actions = actions }
     , body =
         Layout.stack [ Layout.gap 4 ]
             (RemoteView.view [ RemoteView.onRetry Retry, RemoteView.settings context.settings ] model.tenant (body context))

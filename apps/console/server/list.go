@@ -152,33 +152,16 @@ func (c *Ctx) paged(l *listSpec, scan func(*sql.Rows) (any, error)) (*Page, erro
 	if size > 200 {
 		size = 200
 	}
-	sortKey, dir := l.defaultSort, l.defaultDir
-	if raw := c.str("sort"); raw != "" {
-		if _, ok := l.sorts[raw]; !ok {
-			l.errs.add("sort", c.say("Unknown sort key.", "Ukjent sorteringsnøkkel."))
-		} else {
-			sortKey = raw
-		}
-	}
-	if raw := strings.ToLower(c.str("dir")); raw != "" {
-		if raw != "asc" && raw != "desc" {
-			l.errs.add("dir", c.say("Use asc or desc.", "Bruk asc eller desc."))
-		} else {
-			dir = raw
-		}
-	}
+	order := c.order(l)
 	if err := l.errs.err(); err != nil {
 		return nil, err
 	}
-	where := ""
-	if len(l.where) > 0 {
-		where = " WHERE " + strings.Join(l.where, " AND ")
-	}
+	where := l.clause()
 	var total int
 	if err := c.db.QueryRow("SELECT COUNT(*) FROM "+l.from+where, l.args...).Scan(&total); err != nil {
 		return nil, err
 	}
-	query := "SELECT " + l.columns + " FROM " + l.from + where + " ORDER BY " + l.sorts[sortKey] + " " + dir + ", " + l.pk + " " + dir +
+	query := "SELECT " + l.columns + " FROM " + l.from + where + order +
 		" LIMIT " + strconv.Itoa(size) + " OFFSET " + strconv.Itoa((page-1)*size)
 	rows, err := c.db.Query(query, l.args...)
 	if err != nil {
@@ -197,4 +180,33 @@ func (c *Ctx) paged(l *listSpec, scan func(*sql.Rows) (any, error)) (*Page, erro
 		return nil, err
 	}
 	return &Page{Items: items, Total: total, Page: page, PageSize: size}, nil
+}
+
+// clause is the WHERE part of the list ("" when nothing filters).
+func (l *listSpec) clause() string {
+	if len(l.where) == 0 {
+		return ""
+	}
+	return " WHERE " + strings.Join(l.where, " AND ")
+}
+
+// order reads sort and dir and answers the ORDER BY part, which always ends with the
+// primary key; an unknown key or direction is noted in l.errs.
+func (c *Ctx) order(l *listSpec) string {
+	sortKey, dir := l.defaultSort, l.defaultDir
+	if raw := c.str("sort"); raw != "" {
+		if _, ok := l.sorts[raw]; !ok {
+			l.errs.add("sort", c.say("Unknown sort key.", "Ukjent sorteringsnøkkel."))
+		} else {
+			sortKey = raw
+		}
+	}
+	if raw := strings.ToLower(c.str("dir")); raw != "" {
+		if raw != "asc" && raw != "desc" {
+			l.errs.add("dir", c.say("Use asc or desc.", "Bruk asc eller desc."))
+		} else {
+			dir = raw
+		}
+	}
+	return " ORDER BY " + l.sorts[sortKey] + " " + dir + ", " + l.pk + " " + dir
 }

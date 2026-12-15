@@ -32,6 +32,13 @@ func routeTable(demo bool) []route {
 		{kind: "read", method: "GET", pattern: "/api/plans/{id}", scope: "signedIn", handler: getPlan},
 		{kind: "read", method: "GET", pattern: "/api/tenants", scope: "platform", permission: "tenant.read", handler: listTenants},
 		{kind: "read", method: "GET", pattern: "/api/tenants/{tenant}", scope: "tenant", permission: "org.read", closedOK: true, handler: getTenant},
+		{kind: "write", method: "PUT", pattern: "/api/tenants/{tenant}", scope: "tenant", permission: "org.update", handler: putTenant},
+		{kind: "read", method: "GET", pattern: "/api/tenants/export.csv", scope: "platform", permission: "tenant.read", handler: exportTenants},
+		{kind: "read", method: "GET", pattern: "/api/tenants/tags", scope: "platform", permission: "tenant.read", handler: tenantTags},
+		{kind: "write", method: "POST", pattern: "/api/tenants/bulk", scope: "platform", permission: "tenant.update", handler: bulkTenants},
+		{kind: "write", method: "POST", pattern: "/api/tenants/{id}/transition", scope: "platform", permission: "tenant.transition", handler: transitionTenant},
+		{kind: "read", method: "GET", pattern: "/api/saved-views/{list}", scope: "signedIn", handler: getSavedViews},
+		{kind: "write", method: "PUT", pattern: "/api/saved-views/{list}", scope: "signedIn", handler: putSavedViews},
 		{kind: "read", method: "GET", pattern: "/api/tenants/{tenant}/members", scope: "tenant", permission: "member.read", handler: listMembers},
 		{kind: "read", method: "GET", pattern: "/api/tenants/{tenant}/members/{id}", scope: "tenant", permission: "member.read", handler: getMember},
 	}

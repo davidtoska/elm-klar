@@ -1,0 +1,82 @@
+module ApiTest exposing (suite)
+
+import Api
+import Api.TenantEdit as TenantEdit
+import Dict
+import Expect
+import Json.Decode as Decode
+import Klar.Form.Submission as Submission
+import Klar.Remote as Remote
+import Test exposing (Test, describe, test)
+
+
+failure : Int -> String -> List ( String, String ) -> Api.Failure
+failure status code fields =
+    { status = status, code = code, message = "Message", fields = Dict.fromList fields }
+
+
+suite : Test
+suite =
+    describe "Api"
+        [ describe "toSubmission"
+            [ test "a 422 with fields lands on the fields, by the server's names" <|
+                \_ ->
+                    Api.toSubmission (failure 422 "validation" [ ( "billingEmail", "Bad" ), ( "name", "Short" ) ])
+                        |> Expect.equal (Submission.Rejected [ { field = "billingEmail", message = "Bad" }, { field = "name", message = "Short" } ])
+            , test "a 422 without fields is one message on the form" <|
+                \_ ->
+                    Api.toSubmission (failure 422 "validation" [])
+                        |> Expect.equal (Submission.Rejected [ { field = "", message = "Message" } ])
+            , test "a 409 is a conflict problem, not a field error" <|
+                \_ ->
+                    case Api.toSubmission (failure 409 "conflict" []) of
+                        Submission.Failed problem ->
+                            Remote.kind problem |> Expect.equal Remote.conflict
+
+                        Submission.Rejected _ ->
+                            Expect.fail "a 409 became a field error"
+            ]
+        , describe "toProblem"
+            [ test "status 0 is the network" <|
+                \_ -> Api.toProblem (failure 0 "network" []) |> Remote.kind |> Expect.equal Remote.network
+            , test "401 is unauthorized" <|
+                \_ -> Api.toProblem (failure 401 "unauthenticated" []) |> Remote.kind |> Expect.equal Remote.unauthorized
+            ]
+        , describe "keys"
+            [ test "a retry after a lost answer sends the same key" <|
+                \_ ->
+                    let
+                        ( first, keys ) =
+                            Api.takeKey (Api.initKeys "s")
+
+                        ( again, _ ) =
+                            Api.takeKey (Api.settleKey (Err (failure 0 "network" [])) keys)
+                    in
+                    again |> Expect.equal first
+            , test "an answered write frees the key" <|
+                \_ ->
+                    let
+                        ( first, keys ) =
+                            Api.takeKey (Api.initKeys "s")
+
+                        ( next, _ ) =
+                            Api.takeKey (Api.settleKey (Ok ()) keys)
+                    in
+                    next |> Expect.notEqual first
+            ]
+        , describe "TenantEdit"
+            [ test "encode then decode keeps the record" <|
+                \_ ->
+                    let
+                        e =
+                            { id = 3, version = 4, name = "Nordlys AS", billingEmail = "a@b.example", country = "NO", orgNumber = "923609016", vatId = "", addressLine = "Gate 1", postalCode = "0150", city = "Oslo", timezone = "Europe/Oslo", tags = [ "beta" ], theme = Just "ocean" }
+                    in
+                    TenantEdit.encode e
+                        |> Decode.decodeValue (Decode.map2 (\v n -> ( v, n )) (Decode.field "version" Decode.int) (Decode.field "tags" (Decode.list Decode.string)))
+                        |> Expect.equal (Ok ( 4, [ "beta" ] ))
+            , test "the conflict view compares tags as text" <|
+                \_ ->
+                    TenantEdit.fieldValue "tags" { id = 1, version = 1, name = "", billingEmail = "", country = "", orgNumber = "", vatId = "", addressLine = "", postalCode = "", city = "", timezone = "", tags = [ "a", "b" ], theme = Nothing }
+                        |> Expect.equal "a, b"
+            ]
+        ]
