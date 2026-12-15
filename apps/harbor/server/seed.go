@@ -242,6 +242,7 @@ func (g *gen) run(hashes map[string]string) error {
 	g.supply()
 	g.sales()
 	g.work()
+	g.pipeline()
 	g.history()
 	g.finish()
 	if g.err != nil {

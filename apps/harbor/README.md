@@ -132,7 +132,7 @@ drafts), shipments, customer and supplier invoices, 60 quotations, 40 requests, 
 returns with credits, 60 tasks, 40 bookings and about 500 ledger movements; the largest
 typed table is `movements`. `checkInvariants` (`invariants.go`) holds L1-L9 of the SPEC
 and is run by the seed test. Twelve personas plus Ingrid (Bergen) are demo users; Kai is
-deactivated. The open pipeline, the edge cases and the full size's tuning are H8.
+deactivated. H8 adds the open pipeline in mid-states (quotations in review and sent, open orders with reservations, shortages, late, quality and credit holds, planned deliveries, purchases awaiting approval or placed, supplier invoices to match with variances, a freight line and duplicates, open returns, unscheduled installations; the small seed uses a twelfth of the full counts, at least one of each), the three pinned flagship requests (Beacon Offices, Fjordbyen kommune, Nordlys Eiendom AS) and these edge cases, by name: customer Ålesund Sjømat & Utstyr AS; customer O'Neill & Sønner AS; a product name of 120 characters; a customer with every optional field empty; a zero-amount sample order; an invoice overdue today; a request titled =SUM(A1) please quote; the deactivated user Kai; the long order (250 lines in the full seed, 60 in the small one). Tuning of the full size and the seasonality of the history are still open.
 
 ## First complete business path
 
