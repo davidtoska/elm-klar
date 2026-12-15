@@ -1072,6 +1072,11 @@ asks for nothing, also before the first answer: follow the step of `init` too.
 
     ServerList.mapTable (Table.setPageSize 50) model.orders
 
+`init` starts with no sort (`request.query.sort` is `[]`, so the server's own order
+applies). To start sorted, map the state of `init` with
+`ServerList.mapTable (Table.setSort [ ( Table.columnId "created", Table.Descending ) ])`
+and follow that step as any other: it carries the first request.
+
 ### `mapRows`
 
 ```elm

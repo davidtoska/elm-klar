@@ -1395,8 +1395,10 @@ money arg1 arg2 arg3 arg4 =
 
 
 {-| A calendar date ([Klar.Date](Klar-Date)), sorted by date and shown as
-`2026-10-20` in English or `20.10.2026` in Norwegian. For a date that may be
-missing use `maybeDate`.
+`2026-10-20` in English or `20.10.2026` in Norwegian. The language is the one of
+`Table.settings`: without that attribute the table is English, so a Norwegian
+application must pass `Table.settings model.settings` (as for `dateTime`). For a date
+that may be missing use `maybeDate`.
 
     Table.date (Table.columnId "shipped") "Shipped" .shippedOn []
 
@@ -1442,7 +1444,8 @@ dateTime arg1 arg2 arg3 arg4 =
 
 {-| A tone ([Klar.Theme](Klar-Theme)) and a label, shown as a
 [Klar.Badge](Klar-Badge). The label is the text used for search, sorting, export
-and `filterSelect`; the column is 124 pixels wide.
+and `filterSelect`; the column is 124 pixels wide. Same arguments as `status`: `badge`
+draws a pill, `status` a quieter dot and text.
 
     Table.badge (Table.columnId "status")
         "Status"
@@ -2593,7 +2596,8 @@ densityToggle =
 
 {-| The choices of the "Rows per page" selector in the footer. The default is
 `[ 10, 25, 50, 100 ]`. The page size itself is part of the state (25 from
-`init`; see `pageSize` and `setPageSize`).
+`init`, whatever the first or last choice is: `pageSizes [ 10, 25 ]` still opens with
+25; start with 10 by `Table.setPageSize 10` on the state; see `pageSize`).
 -}
 pageSizes : List Int -> Attribute id row msg
 pageSizes arg1 =

@@ -36,6 +36,7 @@ Starting from nothing: copy the one compiling `Main.elm` in [website/STARTER.md]
 - Numbers and charts on a dashboard: `Stat`, `Chart` (line, bar, combo, scatter, heat map; dates on a time axis), `Card`, `Layout`, `Text`
 - Fields and values of one record: `DescriptionList`; badges and tags: `Badge`, `Tag`
 - Dates, money, display text, icons: `Date`, `Money`, `Format`, `Icon` (icons by meaning: `ai/icons.md`; server timestamps: `Date.posixFromIso`/`posixToIso`)
+- A planned date per record, a booking calendar: `TimeGrid` (month of `AllDay` events, `readOnly True`); choosing a date: `DatePicker`
 - Two people edited the same record (409): `ConflictResolver`; history: `AuditLog`, `Timeline`
 
 ## Component conventions
@@ -128,7 +129,7 @@ Starting from nothing: copy the one compiling `Main.elm` in [website/STARTER.md]
 
 Before publication, pin a checkout or git submodule and include its `src` directory
 in the application's `source-directories`. Elm uses the application's dependencies,
-not the dependencies of the source folder. A complete minimal `elm.json` for a new
+not the dependencies of the source folder. `elm/file` is needed as soon as the app imports `Table`, `Form`, `FileDrop` or `RuleBuilder` (they import `File`); keep it. A complete minimal `elm.json` for a new
 local app (your checkout path in `source-directories`: a relative or an absolute path to the checkout's `src` works, with forward slashes on Windows; `elm/http`: [apps/calendar/elm.json](apps/calendar/elm.json)).
 An application's `elm-version` is one exact version and must equal `elm --version`, not a range:
 

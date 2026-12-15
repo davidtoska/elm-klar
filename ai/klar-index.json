@@ -5057,7 +5057,8 @@
         "Klar.Icon",
         "Klar.Locale",
         "Klar.Progress",
-        "Klar.Remote"
+        "Klar.Remote",
+        "Klar.Table"
       ],
       "keywords": [
         "chart",

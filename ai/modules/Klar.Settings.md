@@ -210,6 +210,11 @@ withNow : Time.Posix -> Settings -> Settings
 The time now, as the application last read it: once at start with `Time.now`, or
 every minute with `Time.every` for a page that stays open past midnight. `today` is
 the day of it in the zone of the settings, so it changes at midnight on the user's wall.
+An application on fixed demo data may give a constant instead of `Time.now`
+(`Settings.withNow (Time.millisToPosix 1797000000000)`): every `today` the components and
+`Settings.today` returns is then that day. A fake server evaluates a rule with the same
+day: `Rule.matches demoToday fields request.rule row`, where `demoToday` is the `Date`
+that `Settings.today` gives for that settings.
 
     GotNow posix ->
         ( { model | settings = Settings.withNow posix model.settings }, Cmd.none )

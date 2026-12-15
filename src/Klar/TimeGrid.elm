@@ -102,6 +102,22 @@ to `month`, with the same view call and the same fetch on a new `visibleRange`:
         in
         ( { model | grid = grid }, fetchBookings (TimeGrid.visibleRange grid) )
 
+A calendar that only shows a date per record (planned arrivals) is a read-only month of
+`AllDay` events, started with `TimeGrid.init "arrivals" |> TimeGrid.setSpan (TimeGrid.month Time.Mon)`:
+
+    toEvent arrival =
+        TimeGrid.event arrival.id
+            { title = arrival.supplier, when = TimeGrid.AllDay { from = arrival.date, to = arrival.date } }
+            []
+
+    TimeGrid.view GridMsg
+        [ TimeGrid.readOnly True
+        , TimeGrid.settings model.settings
+        , TimeGrid.remote arrivalIds model.range (Remote.map (List.map toEvent) model.arrivals)
+        , TimeGrid.onOpen OpenArrival
+        ]
+        model.grid
+
 The grid never owns the events: they stay the application's records, and the state
 holds only what the user is doing (the shown days, the focus, a gesture in progress).
 A finished gesture is a `Change`, read by comparing the states before and after
