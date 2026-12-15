@@ -1,4 +1,4 @@
-module Api exposing (Actor, DemoUser, Failure, actorDecoder, demoUsersDecoder, failureProblem, get, post, request, scoped, upload)
+module Api exposing (Actor, DemoUser, Failure, User, actorDecoder, demoUsersDecoder, failureProblem, get, listUrl, post, request, scoped, toSubmission, upload, userDecoder)
 
 {-| Transport: the scoped paths, the write header, `Failure` and its problem. The record,
 action and detail types live in `Api.Records`.
@@ -9,11 +9,78 @@ import File exposing (File)
 import Http
 import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
+import Klar.Form.Submission as Submission
 import Klar.Remote as Remote
+import Klar.Table as Table
+import Url.Builder
+import Zone
 
 
 type alias Actor =
     { id : String, name : String, role : String, org : String, scope : String }
+
+
+{-| The session answer: the actor, and what the client needs to draw itself (the permission
+names, the saved preferences as they came, the zone, whether this is a demo server).
+-}
+type alias User =
+    { actor : Actor
+    , email : String
+    , title : String
+    , permissions : List String
+    , preferences : D.Value
+    , zone : Zone.Data
+    , demo : Bool
+    }
+
+
+userDecoder : Decoder User
+userDecoder =
+    D.map7 User
+        actorDecoder
+        (D.field "email" D.string)
+        (D.field "title" D.string)
+        (D.field "permissions" (D.list D.string))
+        (D.field "preferences" D.value)
+        (D.field "zone" Zone.decoder)
+        (D.oneOf [ D.field "demo" D.bool, D.succeed False ])
+
+
+{-| A refused write as the form's submission error: a 422 with fields lands on the fields,
+everything else (a 409 included) is a problem of the whole form.
+-}
+toSubmission : Failure -> Submission.Error
+toSubmission failure =
+    if Dict.isEmpty failure.fields then
+        Submission.Failed (failureProblem failure)
+
+    else
+        Submission.Rejected (Dict.toList failure.fields |> List.map (\( field, message ) -> { field = field, message = message }))
+
+
+{-| The request address of a kind's list for the table's query: search, sort, direction, page
+and page size. The server's `pageSize` is the table's `pageSize`; this is the one place of the
+mapping.
+-}
+listUrl : String -> Table.Query -> String
+listUrl kind query =
+    let
+        ( sort, direction ) =
+            List.head query.sort |> Maybe.withDefault ( Table.columnId "title", Table.Ascending )
+    in
+    Url.Builder.relative [ kind ]
+        [ Url.Builder.string "search" query.search
+        , Url.Builder.string "sort" (Table.columnName sort)
+        , Url.Builder.string "direction"
+            (if direction == Table.Ascending then
+                "asc"
+
+             else
+                "desc"
+            )
+        , Url.Builder.int "page" query.page
+        , Url.Builder.int "pageSize" query.pageSize
+        ]
 
 
 type alias DemoUser =

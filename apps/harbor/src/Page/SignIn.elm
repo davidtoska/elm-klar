@@ -1,10 +1,10 @@
-module Page.SignIn exposing (Credentials, Model, Msg, clearPassword, hidePassword, init, request, update, view)
+module Page.SignIn exposing (Credentials, Model, Msg, clearPassword, demoUsersOf, hidePassword, init, request, update, view)
 
 {-| Sign-in: organisation, email and password, and the demo users that fill the form.
 Main sends the session request when `update` hands back credentials.
 -}
 
-import Api exposing (Actor, DemoUser, Failure)
+import Api exposing (DemoUser, Failure, User)
 import Copy
 import Html exposing (Html)
 import Json.Encode as E
@@ -14,6 +14,7 @@ import Klar.Card as Card
 import Klar.Icon as Icon
 import Klar.Layout as Layout
 import Klar.ListItem as ListItem
+import Klar.Locale exposing (Locale)
 import Klar.PasswordInput as PasswordInput
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Select as Select
@@ -57,9 +58,16 @@ init =
 
 {-| The session request for the credentials.
 -}
-request : Credentials -> (Result Failure Actor -> msg) -> Cmd msg
+request : Credentials -> (Result Failure User -> msg) -> Cmd msg
 request credentials toMsg =
-    Api.post "session" (E.object [ ( "email", E.string credentials.email ), ( "password", E.string credentials.password ), ( "org", E.string credentials.org ) ]) Api.actorDecoder toMsg
+    Api.post "session" (E.object [ ( "email", E.string credentials.email ), ( "password", E.string credentials.password ), ( "org", E.string credentials.org ) ]) Api.userDecoder toMsg
+
+
+{-| The demo users the sign-in page loaded (empty without `--demo`).
+-}
+demoUsersOf : Model -> List DemoUser
+demoUsersOf model =
+    model.demoUsers
 
 
 {-| The password is hidden again while the sign-in request runs.
@@ -119,11 +127,11 @@ update msg model =
             )
 
 
-view : Settings -> Remote Actor -> Model -> Html Msg
+view : Settings -> Remote User -> Model -> Html Msg
 view settings actor model =
     let
-        t =
-            Copy.text (Settings.locale settings)
+        locale =
+            Settings.locale settings
     in
     Settings.scope settings
         [ Layout.container [ Layout.maxWidth 840, Layout.padding 12 ]
@@ -131,11 +139,11 @@ view settings actor model =
                 [ Layout.row [ Layout.gap 3 ] [ Icon.sized Icon.Huge Icon.layers, Text.title "Harbor" ]
                 , Text.lead "Clear commitments. Connected operations."
                 , Text.paragraph "From the first customer request to the final delivery. A shared workspace for the people who make work happen."
-                , Card.view [ Card.title (t "Your workspace"), Card.subtitle (t "Synthetic data · local demo") ]
-                    [ Select.view OrganizationMsg [ Select.label (t "Organization"), Select.options [ Select.option "harbor" "Harbor Supply", Select.option "cove" "Cove Equipment" ], Select.settings settings ] model.organization
+                , Card.view [ Card.title (Copy.yourWorkspace locale), Card.subtitle (Copy.syntheticData locale) ]
+                    [ Select.view OrganizationMsg [ Select.label (Copy.organization locale), Select.options [ Select.option "harbor" "Harbor Supply", Select.option "cove" "Cove Equipment" ], Select.settings settings ] model.organization
                     , TextInput.view
                         [ TextInput.id "login-email"
-                        , TextInput.label (t "Email")
+                        , TextInput.label (Copy.email locale)
                         , TextInput.value model.email
                         , TextInput.onInput EmailInput
                         , TextInput.onEnter Login
@@ -143,7 +151,7 @@ view settings actor model =
                         , TextInput.settings settings
                         ]
                     , PasswordInput.view PasswordMsg
-                        [ PasswordInput.label (t "Password")
+                        [ PasswordInput.label (Copy.password locale)
                         , PasswordInput.currentPassword
                         , PasswordInput.onEnter Login
                         , PasswordInput.settings settings
@@ -151,21 +159,21 @@ view settings actor model =
                         model.password
                     , case actor of
                         Remote.Failed problem ->
-                            Alert.view [ Alert.tone Theme.Warning ] (Remote.detail (Settings.locale settings) problem |> Maybe.withDefault "Sign in to continue.")
+                            Alert.view [ Alert.tone Theme.Warning, Alert.settings settings ] (Remote.detail (Settings.locale settings) problem |> Maybe.withDefault "Sign in to continue.")
 
                         _ ->
                             Html.text ""
-                    , Button.view [ Button.primary, Button.onClick Login, Button.loading (Remote.isLoading actor), Button.id "sign-in" ] (t "Sign in")
+                    , Button.view [ Button.primary, Button.onClick Login, Button.loading (Remote.isLoading actor), Button.id "sign-in", Button.settings settings ] (Copy.signIn locale)
                     ]
-                , demoUsersView t model
+                , demoUsersView locale model
                 , Text.caption "All people, documents and transactions are fictional. Persona selection is a local demo feature; permissions are checked by the Go service on every request."
                 ]
             ]
         ]
 
 
-demoUsersView : (String -> String) -> Model -> Html Msg
-demoUsersView t model =
+demoUsersView : Locale -> Model -> Html Msg
+demoUsersView locale model =
     let
         selected =
             Select.value model.organization |> Maybe.withDefault "harbor"
@@ -174,7 +182,7 @@ demoUsersView t model =
         Html.text ""
 
     else
-        Card.view [ Card.title (t "Demo users"), Card.subtitle (t "Choose one to fill in the address. Demo passwords are listed in the README (harbor-<role>-1).") ]
+        Card.view [ Card.title (Copy.demoUsers locale), Card.subtitle "Choose one to fill in the address. Demo passwords are listed in the README (harbor-<role>-1)." ]
             [ Layout.stack [ Layout.gap 1 ]
                 (model.demoUsers
                     |> List.filter (\user -> user.organisation == selected)

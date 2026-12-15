@@ -4,7 +4,7 @@ package public
 
 import "embed"
 
-// Files holds index.html, boot.js and main.js.
+// Files holds index.html, boot.js, main.js and print.css.
 //
-//go:embed *.html *.js
+//go:embed *.html *.js *.css
 var Files embed.FS

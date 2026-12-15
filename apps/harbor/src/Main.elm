@@ -1,21 +1,26 @@
-module Main exposing (main)
+port module Main exposing (main)
 
-import Api exposing (Actor, Failure)
+import Api exposing (Actor, DemoUser, Failure, User)
 import Api.Records exposing (Detail, Outcome, Page, Workspace)
 import Browser
 import Browser.Navigation as Nav
 import Command
+import Context exposing (Context)
 import Copy
+import Copy.Shell as Shell
 import Dict
 import File exposing (File)
 import File.Select
 import Html
 import Json.Decode as D
+import Json.Encode as E
 import Klar
 import Klar.AppShell as AppShell
 import Klar.Icon as Icon
 import Klar.Layout as Layout
 import Klar.LeaveGuard as LeaveGuard
+import Klar.Locale as Locale
+import Klar.Menu as Menu
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Settings as Settings
 import Klar.SideNav as SideNav
@@ -23,8 +28,10 @@ import Klar.Table as Table
 import Klar.Text as Text
 import Klar.Theme as Theme
 import Page.Home
-import Page.List
+import Page.NoAccess
+import Page.NotFound
 import Page.Record
+import Page.Settings
 import Page.SignIn as SignIn
 import Preferences
 import Route exposing (Route)
@@ -34,6 +41,13 @@ import Ui
 import Url exposing (Url)
 
 
+{-| The one port besides printing (COMMON 1.14): the text `Settings.encodePreferences` wrote,
+for `localStorage` under `harbor.preferences`, so the sign-in page is already in the person's
+language and mode.
+-}
+port savePreferences : String -> Cmd msg
+
+
 type alias Model =
     { key : Nav.Key
     , nonce : String
@@ -41,9 +55,10 @@ type alias Model =
     , shell : AppShell.State String
     , guard : LeaveGuard.Guard String Route
     , settings : Settings.Settings
-    , actor : Remote Actor
+    , session : Remote User
     , previousActor : Maybe Actor
     , signIn : SignIn.Model
+    , userMenu : Menu.State
     , workspace : Remote Workspace
     , page : Remote Page
     , detail : Remote Detail
@@ -59,29 +74,32 @@ type Msg
     = ShellMsg AppShell.Msg
     | GuardMsg LeaveGuard.Msg
     | LinkClicked Browser.UrlRequest
-    | SessionReply Int (Result Failure Actor)
+    | SessionReply Int (Result Failure User)
     | WorkspaceReply Int (Result Failure Workspace)
     | PageReply Int (Result Failure Page)
     | DetailReply Int (Result Failure Detail)
     | SignInMsg SignIn.Msg
+    | UserMenuMsg Menu.Msg
+    | SwitchDemoUser DemoUser
+    | DemoSwitched (Result Failure User)
     | Logout
     | LoggedOut (Result Failure Bool)
     | TableMsg Table.Msg
     | CommandMsg Command.Msg
     | Refresh
     | Tick Time.Posix
-    | GotZone Time.Zone
     | ToggleLocale
-    | ToggleDensity
+    | SetLocale Locale.Locale
+    | SetMode Theme.Mode
+    | SetDensity Theme.Density
     | DismissNotice
     | ChooseFile
     | FileChosen File
     | FileUploaded Int (Result Failure Outcome)
-    | SettingsReply String String (Result Failure Preferences.Saved)
     | NoOp
 
 
-main : Program String Model Msg
+main : Program D.Value Model Msg
 main =
     Browser.application
         { init = init
@@ -93,21 +111,22 @@ main =
         }
 
 
-init : String -> Url -> Nav.Key -> ( Model, Cmd Msg )
-init nonce url key =
+init : D.Value -> Url -> Nav.Key -> ( Model, Cmd Msg )
+init flags url key =
     let
         ( signIn, signInCmd ) =
             SignIn.init
     in
     ( { key = key
-      , nonce = nonce
+      , nonce = D.decodeValue (D.field "seed" D.string) flags |> Result.withDefault "seed"
       , route = Route.parse url
       , shell = AppShell.init { id = "harbor", key = key, url = url }
       , guard = LeaveGuard.initAt "leave-harbor" key Route.parse url
-      , settings = Settings.default |> Settings.withTheme Theme.ocean
-      , actor = Remote.Loading
+      , settings = Preferences.fromFlags flags
+      , session = Remote.Loading
       , previousActor = Nothing
       , signIn = signIn
+      , userMenu = Menu.init "user-menu"
       , workspace = Remote.NotAsked
       , page = Remote.NotAsked
       , detail = Remote.NotAsked
@@ -117,18 +136,23 @@ init nonce url key =
       , notice = Nothing
       , uploading = False
       }
-    , Cmd.batch [ Api.get "session" Api.actorDecoder (SessionReply 0), Cmd.map SignInMsg signInCmd, Task.perform GotZone Time.here ]
+    , Cmd.batch [ Api.get "session" Api.userDecoder (SessionReply 0), Cmd.map SignInMsg signInCmd, Task.perform Tick Time.now ]
     )
 
 
-t : Model -> String -> String
-t model =
-    Copy.text (Settings.locale model.settings)
+currentUser : Model -> Maybe User
+currentUser model =
+    Remote.toMaybe model.session
 
 
 currentActor : Model -> Maybe Actor
 currentActor model =
-    Remote.toMaybe model.actor
+    currentUser model |> Maybe.map .actor
+
+
+context : Model -> User -> Context
+context model user =
+    Context.init model.settings user model.nonce
 
 
 scoped : Model -> String -> String
@@ -141,15 +165,65 @@ get model path decoder toMsg =
     Api.get (scoped model path) decoder toMsg
 
 
+{-| What the route shows for this person.
+-}
+type Screen
+    = ShowNotFound String
+    | ShowNoAccess String
+    | ShowSettings
+    | ShowHome
+    | ShowRecords
+
+
+screenOf : User -> Route -> Screen
+screenOf user route =
+    case Route.permission route of
+        Just permission ->
+            if List.member permission user.permissions then
+                allowedScreen route
+
+            else
+                ShowNoAccess permission
+
+        Nothing ->
+            allowedScreen route
+
+
+allowedScreen : Route -> Screen
+allowedScreen route =
+    case route.page of
+        Route.Work ->
+            ShowHome
+
+        Route.Reports ->
+            ShowHome
+
+        Route.Settings ->
+            ShowSettings
+
+        Route.Audit ->
+            -- The audit screen is built in H25; until then the address is not a screen.
+            ShowNotFound "audit"
+
+        Route.Kind _ ->
+            ShowRecords
+
+        Route.Item _ _ ->
+            ShowRecords
+
+        Route.NotFound path ->
+            ShowNotFound path
+
+
 refresh : Model -> ( Model, Cmd Msg )
 refresh model =
-    case currentActor model of
+    case currentUser model of
         Nothing ->
             ( model, Cmd.none )
 
-        Just actor ->
-            if model.route.org /= actor.org then
-                ( model, Nav.replaceUrl model.key (Route.href (Route actor.org "work" "")) )
+        Just user ->
+            if model.route.org /= user.actor.org then
+                ( model, Nav.replaceUrl model.key (Route.href (Route.work user.actor.org)) )
 
             else
                 let
@@ -162,26 +236,22 @@ refresh model =
                     workspaceCmd =
                         get model "workspace" Api.Records.workspaceDecoder (WorkspaceReply generation)
                 in
-                if isHome model.route then
-                    ( base, workspaceCmd )
+                case ( screenOf user model.route, model.route.page ) of
+                    ( ShowRecords, Route.Kind kind ) ->
+                        ( { base | page = Remote.refresh model.page }, Cmd.batch [ workspaceCmd, get model (Api.listUrl kind (Table.query model.table)) Api.Records.pageDecoder (PageReply generation) ] )
 
-                else if model.route.record == "" then
-                    ( { base | page = Remote.refresh model.page }, Cmd.batch [ workspaceCmd, get model (Page.List.path model.route.kind model.table) Api.Records.pageDecoder (PageReply generation) ] )
+                    ( ShowRecords, Route.Item kind id ) ->
+                        ( { base | detail = Remote.refresh model.detail }, Cmd.batch [ workspaceCmd, get model (kind ++ "/" ++ id) Api.Records.detailDecoder (DetailReply generation) ] )
 
-                else
-                    ( { base | detail = Remote.refresh model.detail }, Cmd.batch [ workspaceCmd, get model (model.route.kind ++ "/" ++ model.route.record) Api.Records.detailDecoder (DetailReply generation) ] )
-
-
-isHome : Route -> Bool
-isHome route =
-    List.member route.kind [ "work", "reports" ]
+                    _ ->
+                        ( base, workspaceCmd )
 
 
 authenticationFailure : Failure -> Model -> Model
 authenticationFailure failure model =
     if failure.status == 401 || failure.status == 403 then
         { model
-            | actor = Remote.Failed (Api.failureProblem failure)
+            | session = Remote.Failed (Api.failureProblem failure)
             , previousActor = currentActor model |> Maybe.map Just |> Maybe.withDefault model.previousActor
             , workspace = Remote.NotAsked
             , page = Remote.NotAsked
@@ -249,12 +319,12 @@ update msg model =
                                             , page = Remote.NotAsked
                                             , detail = Remote.NotAsked
                                             , table =
-                                                if route.kind == model.route.kind then
+                                                if Route.kind route == Route.kind model.route then
                                                     model.table
 
                                                 else
                                                     Table.init "records"
-                                            , shell = AppShell.setPage (navigation next) route.kind shell
+                                            , shell = AppShell.setPage (navigation next) (Route.kind route) shell
                                         }
                             in
                             ( loaded, Cmd.batch [ Cmd.map ShellMsg cmd, Cmd.map GuardMsg guardCmd, loadCmd ] )
@@ -294,22 +364,57 @@ update msg model =
             else
                 case result of
                     Err failure ->
-                        ( { model | actor = Remote.Failed (Api.failureProblem failure), signIn = SignIn.clearPassword model.signIn }, Cmd.none )
+                        ( { model | session = Remote.Failed (Api.failureProblem failure), signIn = SignIn.clearPassword model.signIn }, Cmd.none )
 
-                    Ok actor ->
-                        signedIn actor model
+                    Ok user ->
+                        signedIn user model
 
         SignInMsg inner ->
             case SignIn.update inner model.signIn of
                 ( signIn, _, Just credentials ) ->
-                    if Remote.isLoading model.actor then
+                    if Remote.isLoading model.session then
                         ( model, Cmd.none )
 
                     else
-                        ( { model | actor = Remote.Loading, generation = model.generation + 1, signIn = SignIn.hidePassword signIn }, SignIn.request credentials (SessionReply (model.generation + 1)) )
+                        ( { model | session = Remote.Loading, generation = model.generation + 1, signIn = SignIn.hidePassword signIn }, SignIn.request credentials (SessionReply (model.generation + 1)) )
 
                 ( signIn, cmd, Nothing ) ->
                     ( { model | signIn = signIn }, Cmd.map SignInMsg cmd )
+
+        UserMenuMsg inner ->
+            let
+                ( menu, cmd ) =
+                    Menu.update inner model.userMenu
+            in
+            ( { model | userMenu = menu }, Cmd.map UserMenuMsg cmd )
+
+        SwitchDemoUser user ->
+            ( model, Api.post "demo-session" (E.object [ ( "email", E.string user.email ) ]) Api.userDecoder DemoSwitched )
+
+        DemoSwitched result ->
+            case result of
+                Err failure ->
+                    ( authenticationFailure failure { model | notice = Just ( Theme.Warning, failure.message ) }, Cmd.none )
+
+                Ok user ->
+                    let
+                        route =
+                            -- The address stays when the new role may open it; else home.
+                            if model.route.org == user.actor.org && not (isNoAccess (screenOf user model.route)) then
+                                model.route
+
+                            else
+                                Route.work user.actor.org
+                    in
+                    signedIn user
+                        { model
+                            | route = route
+                            , generation = model.generation + 1
+                            , workspace = Remote.NotAsked
+                            , page = Remote.NotAsked
+                            , detail = Remote.NotAsked
+                            , notice = Nothing
+                        }
 
         Logout ->
             ( model, Api.request "DELETE" "session" Nothing (D.field "signedOut" D.bool) LoggedOut )
@@ -320,7 +425,7 @@ update msg model =
                     ( { model | notice = Just ( Theme.Danger, failure.message ) }, Cmd.none )
 
                 Ok _ ->
-                    ( { model | actor = Remote.NotAsked, previousActor = currentActor model, workspace = Remote.NotAsked, page = Remote.NotAsked, detail = Remote.NotAsked, command = Command.discard model.command, notice = Nothing, generation = model.generation + 1 }, Cmd.none )
+                    ( { model | session = Remote.NotAsked, previousActor = currentActor model, workspace = Remote.NotAsked, page = Remote.NotAsked, detail = Remote.NotAsked, command = Command.discard model.command, notice = Nothing, generation = model.generation + 1 }, Cmd.none )
 
         WorkspaceReply generation result ->
             let
@@ -377,7 +482,7 @@ update msg model =
             , Cmd.batch
                 [ cmd
                 , Klar.focus
-                    (if model.route.record == "" then
+                    (if Route.record model.route == "" then
                         "records"
 
                      else
@@ -398,22 +503,28 @@ update msg model =
             else
                 refresh next
 
-        GotZone zone ->
-            ( { model | settings = Settings.withZone zone model.settings }, Cmd.none )
-
         ToggleLocale ->
-            persistPreferences { model | settings = Preferences.toggleLocale model.settings }
+            persistPreferences
+                { model
+                    | settings =
+                        Settings.withLocale
+                            (if Settings.locale model.settings == Locale.en then
+                                Locale.nb
 
-        ToggleDensity ->
-            persistPreferences { model | settings = Preferences.toggleDensity model.settings }
+                             else
+                                Locale.en
+                            )
+                            model.settings
+                }
 
-        SettingsReply org actor result ->
-            case ( currentActor model |> Maybe.map (\a -> a.org == org && a.id == actor) |> Maybe.withDefault False, result ) of
-                ( True, Ok saved ) ->
-                    ( { model | settings = Preferences.apply saved model.settings }, Cmd.none )
+        SetLocale locale ->
+            persistPreferences { model | settings = Settings.withLocale locale model.settings }
 
-                _ ->
-                    ( model, Cmd.none )
+        SetMode mode ->
+            persistPreferences { model | settings = Settings.withMode mode model.settings }
+
+        SetDensity density ->
+            persistPreferences { model | settings = Settings.withDensity density model.settings }
 
         DismissNotice ->
             ( { model | notice = Nothing }, Cmd.none )
@@ -440,7 +551,7 @@ update msg model =
             else
                 case result of
                     Ok outcome ->
-                        ( { model | uploading = False, notice = Just ( Theme.Info, outcome.message ) }, Nav.pushUrl model.key (Route.href (Route model.route.org outcome.kind outcome.record)) )
+                        ( { model | uploading = False, notice = Just ( Theme.Info, outcome.message ) }, Nav.pushUrl model.key (Route.href (Route.forRecord model.route.org outcome.kind outcome.record)) )
 
                     Err failure ->
                         ( authenticationFailure failure { model | uploading = False, notice = Just ( Theme.Warning, failure.message ) }, Cmd.none )
@@ -449,26 +560,42 @@ update msg model =
             ( model, Cmd.none )
 
 
-{-| A session answer: the same person keeps the open editor and the pending command.
+isNoAccess : Screen -> Bool
+isNoAccess screen =
+    case screen of
+        ShowNoAccess _ ->
+            True
+
+        _ ->
+            False
+
+
+{-| A session answer: the same person keeps the open editor and the pending command. The
+saved preferences and the organisation's zone from the answer become the settings, and are
+written to `localStorage` so the sign-in page speaks the person's language next time.
 -}
-signedIn : Actor -> Model -> ( Model, Cmd Msg )
-signedIn actor model =
+signedIn : User -> Model -> ( Model, Cmd Msg )
+signedIn user model =
     let
         same =
-            model.previousActor |> Maybe.map (\previous -> previous == actor) |> Maybe.withDefault False
+            model.previousActor |> Maybe.map (\previous -> previous == user.actor) |> Maybe.withDefault False
 
         route =
-            if model.route.org == actor.org then
+            if model.route.org == user.actor.org then
                 model.route
 
             else
-                Route actor.org "work" ""
+                Route.work user.actor.org
+
+        settings =
+            Preferences.withUser user model.settings
 
         next =
             { model
-                | actor = Remote.Loaded actor
-                , previousActor = Just actor
+                | session = Remote.Loaded user
+                , previousActor = Just user.actor
                 , route = route
+                , settings = settings
                 , command = Command.keepFor same model.command
                 , guard = LeaveGuard.setDirty "editor" (same && Command.isDirty model.command) model.guard
             }
@@ -476,7 +603,13 @@ signedIn actor model =
         ( loaded, cmd ) =
             refresh next
     in
-    ( loaded, Cmd.batch [ cmd, get next "preferences" Preferences.decoder (SettingsReply actor.org actor.id), Nav.replaceUrl model.key (Route.href route) ] )
+    ( loaded
+    , Cmd.batch
+        [ cmd
+        , savePreferences (E.encode 0 (Settings.encodePreferences settings))
+        , Nav.replaceUrl model.key (Route.href route)
+        ]
+    )
 
 
 commandEnv : Model -> Command.Env
@@ -484,8 +617,8 @@ commandEnv model =
     { nonce = model.nonce
     , scope = scoped model
     , locale = Settings.locale model.settings
-    , kind = model.route.kind
-    , record = model.route.record
+    , kind = Route.kind model.route
+    , record = Route.record model.route
     , revision = Remote.toMaybe model.detail |> Maybe.map (.record >> .revision) |> Maybe.withDefault 0
     }
 
@@ -508,7 +641,7 @@ applyOut out ( model, cmds ) =
             refresh model |> Tuple.mapSecond (\cmd -> cmd :: cmds)
 
         Command.Go kind record ->
-            ( model, Nav.pushUrl model.key (Route.href (Route model.route.org kind record)) :: cmds )
+            ( model, Nav.pushUrl model.key (Route.href (Route.forRecord model.route.org kind record)) :: cmds )
 
         Command.Close ->
             case LeaveGuard.request model.route model.guard of
@@ -519,68 +652,139 @@ applyOut out ( model, cmds ) =
                     ( { model | guard = guard }, Cmd.map GuardMsg cmd :: cmds )
 
 
+{-| The person's choices go to the browser (the port) and, signed in, to the server.
+-}
 persistPreferences : Model -> ( Model, Cmd Msg )
 persistPreferences model =
-    ( model, Api.request "PUT" (scoped model "preferences") (Just (Preferences.encode model.settings)) (D.field "locale" D.string) (\_ -> NoOp) )
+    let
+        encoded =
+            Settings.encodePreferences model.settings
+    in
+    ( model
+    , Cmd.batch
+        [ savePreferences (E.encode 0 encoded)
+        , case currentActor model of
+            Just _ ->
+                Api.request "PUT" (scoped model "preferences") (Just encoded) (D.field "locale" D.string) (\_ -> NoOp)
+
+            Nothing ->
+                Cmd.none
+        ]
+    )
 
 
 navigation : Model -> List (SideNav.Entry String Msg)
 navigation model =
+    case currentUser model of
+        Just user ->
+            Ui.navigation (context model user)
+
+        Nothing ->
+            []
+
+
+pageTitle : Model -> User -> String
+pageTitle model user =
     let
-        actor =
-            currentActor model
+        locale =
+            Settings.locale model.settings
     in
-    Ui.navigation (Settings.locale model.settings)
-        (actor |> Maybe.map .org |> Maybe.withDefault model.route.org)
-        (actor |> Maybe.map .role |> Maybe.withDefault "")
+    case screenOf user model.route of
+        ShowNotFound _ ->
+            Copy.notFound locale
+
+        ShowNoAccess _ ->
+            Shell.noAccessTitle locale
+
+        _ ->
+            case Remote.toMaybe model.detail of
+                Just detail ->
+                    if Route.record model.route /= "" then
+                        detail.record.title
+
+                    else
+                        Route.title locale model.route
+
+                Nothing ->
+                    Route.title locale model.route
 
 
 view : Model -> Browser.Document Msg
 view model =
-    { title = (Remote.toMaybe model.detail |> Maybe.map (.record >> .title) |> Maybe.withDefault (Copy.label model.route.kind)) ++ " · Harbor"
-    , body =
-        [ Klar.stylesheetFor model.settings
-        , case currentActor model of
-            Nothing ->
-                SignIn.view model.settings model.actor model.signIn |> Html.map SignInMsg
+    case currentUser model of
+        Nothing ->
+            { title = Copy.signIn (Settings.locale model.settings) ++ " - " ++ Shell.appName
+            , body = [ Klar.stylesheetFor model.settings, SignIn.view model.settings model.session model.signIn |> Html.map SignInMsg ]
+            }
 
-            Just actor ->
-                AppShell.view
-                    [ AppShell.state ShellMsg model.shell
-                    , AppShell.settings model.settings
-                    , AppShell.brand (AppShell.brandLink { name = "Harbor", href = Route.href (Route actor.org "work" ""), logo = Just (Icon.sized Icon.Large Icon.layers) })
-                    , AppShell.userName (actor.name ++ " · " ++ actor.role)
-                    , AppShell.userRole (Ui.organisationName actor)
-                    , AppShell.sidebar (AppShell.sideNav ShellMsg [ SideNav.entries (navigation model), SideNav.settings model.settings ] model.shell)
-                    , AppShell.pageTitle (t model (Copy.label model.route.kind))
-                    , AppShell.banner (Text.caption (Ui.organisationName actor ++ " · " ++ actor.name ++ " · " ++ actor.role ++ " · " ++ t model "Synthetic data · local demo"))
-                    , AppShell.contentMaxWidth 1600
-                    , AppShell.actions (Ui.shellActions model.settings { toggleLocale = ToggleLocale, toggleDensity = ToggleDensity, logout = Logout, canLogout = not (LeaveGuard.isDirty model.guard || Command.isBusy model.command) })
-                    , AppShell.overlays [ LeaveGuard.view GuardMsg [ LeaveGuard.settings model.settings ] model.guard ]
-                    , AppShell.onStrayDrop NoOp
-                    ]
-                    [ Layout.stack [ Layout.gap 6 ]
-                        [ Ui.notice DismissNotice model.notice
-                        , if isHome model.route then
-                            Page.Home.view model.settings { refresh = Refresh } model.route.kind actor model.workspace
+        Just user ->
+            { title = pageTitle model user ++ " - " ++ Shell.appName
+            , body = [ Klar.stylesheetFor model.settings, shellView model user ]
+            }
 
-                          else
-                            Page.Record.view model.settings
-                                { refresh = Refresh
-                                , chooseFile = ChooseFile
-                                , command = CommandMsg
-                                , table = TableMsg
-                                , noOp = NoOp
-                                , scope = scoped model
-                                , canUpload = not (List.member actor.role [ "auditor", "admin" ])
-                                , uploading = model.uploading
-                                }
-                                model.route
-                                model.command
-                                model.page
-                                model.detail
-                                model.table
-                        ]
-                    ]
+
+shellView : Model -> User -> Html.Html Msg
+shellView model user =
+    let
+        ctx =
+            context model user
+
+        actor =
+            user.actor
+
+        organisation =
+            Ui.organisationName actor
+    in
+    AppShell.view
+        [ AppShell.state ShellMsg model.shell
+        , AppShell.settings model.settings
+        , AppShell.brand (AppShell.brandLink { name = Shell.appName, href = Route.href (Route.work actor.org), logo = Just (Icon.sized Icon.Large Icon.layers) })
+        , AppShell.userName (actor.name ++ " · " ++ actor.role)
+        , AppShell.userRole organisation
+        , AppShell.userMenu (Ui.userMenu ctx UserMenuMsg model.userMenu { switchTo = SwitchDemoUser, users = SignIn.demoUsersOf model.signIn })
+        , AppShell.sidebar (AppShell.sideNav ShellMsg [ SideNav.entries (navigation model), SideNav.settings model.settings ] model.shell)
+        , AppShell.pageTitle (pageTitle model user)
+        , AppShell.banner (Text.caption (Shell.signedInAs ctx.locale organisation actor.name actor.role))
+        , AppShell.contentMaxWidth 1600
+        , AppShell.actions (Ui.shellActions model.settings { toggleLocale = ToggleLocale, logout = Logout, canLogout = not (LeaveGuard.isDirty model.guard || Command.isBusy model.command) })
+        , AppShell.overlays [ LeaveGuard.view GuardMsg [ LeaveGuard.settings model.settings ] model.guard ]
+        , AppShell.onStrayDrop NoOp
         ]
-    }
+        [ Layout.stack [ Layout.gap 6 ]
+            [ Ui.notice model.settings DismissNotice model.notice
+            , screenView model ctx
+            ]
+        ]
+
+
+screenView : Model -> Context -> Html.Html Msg
+screenView model ctx =
+    case screenOf ctx.user model.route of
+        ShowNotFound path ->
+            Page.NotFound.view ctx model.route.org path
+
+        ShowNoAccess permission ->
+            Page.NoAccess.view ctx permission
+
+        ShowSettings ->
+            Page.Settings.view ctx { setLocale = SetLocale, setMode = SetMode, setDensity = SetDensity }
+
+        ShowHome ->
+            Page.Home.view ctx { refresh = Refresh } model.route model.workspace
+
+        ShowRecords ->
+            Page.Record.view ctx
+                { refresh = Refresh
+                , chooseFile = ChooseFile
+                , command = CommandMsg
+                , table = TableMsg
+                , noOp = NoOp
+                , scope = scoped model
+                , canUpload = not (List.member ctx.user.actor.role [ "auditor", "admin" ])
+                , uploading = model.uploading
+                }
+                model.route
+                model.command
+                model.page
+                model.detail
+                model.table

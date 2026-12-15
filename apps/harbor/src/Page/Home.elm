@@ -3,9 +3,10 @@ module Page.Home exposing (view)
 {-| "My work" and "Reports": the record counts of the workspace and the next step per role.
 -}
 
-import Api exposing (Actor)
 import Api.Records exposing (Workspace)
+import Context exposing (Context)
 import Copy
+import Copy.Shell as Shell
 import Dict
 import Html exposing (Html)
 import Klar.Button as Button
@@ -17,7 +18,6 @@ import Klar.Link as Link
 import Klar.PageHeader as PageHeader
 import Klar.Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
-import Klar.Settings as Settings exposing (Settings)
 import Klar.Stat as Stat
 import Klar.Text as Text
 import Klar.Theme as Theme
@@ -27,23 +27,32 @@ import Ui
 
 {-| `kind` is "work" or "reports".
 -}
-view : Settings -> { refresh : msg } -> String -> Actor -> Remote Workspace -> Html msg
-view settings config kind actor workspace =
+view : Context -> { refresh : msg } -> Route -> Remote Workspace -> Html msg
+view ctx config route workspace =
     let
-        t =
-            Copy.text (Settings.locale settings)
+        settings =
+            ctx.settings
+
+        locale =
+            ctx.locale
+
+        actor =
+            ctx.user.actor
+
+        kind =
+            Route.kind route
 
         href k record =
-            Link.internal (Route.href (Route actor.org k record))
+            Link.internal (Route.href (Route.forRecord actor.org k record))
     in
     Layout.stack [ Layout.gap 6 ]
         [ PageHeader.view
             [ PageHeader.title
                 (if kind == "reports" then
-                    t "Reports"
+                    Copy.kind locale "reports"
 
                  else
-                    "Good work starts here, " ++ actor.name ++ "."
+                    Shell.welcome locale actor.name
                 )
             , PageHeader.subtitle
                 (if kind == "reports" then
@@ -52,7 +61,7 @@ view settings config kind actor workspace =
                  else
                     "Your commitments, decisions and next steps — across the whole operation."
                 )
-            , PageHeader.actions [ Button.view [ Button.secondary, Button.icon Icon.refresh, Button.onClick config.refresh ] (t "Refresh") ]
+            , PageHeader.actions [ Button.view [ Button.secondary, Button.icon Icon.refresh, Button.onClick config.refresh, Button.settings settings ] (Copy.refresh locale) ]
             ]
         , Layout.stack []
             (RemoteView.view [ RemoteView.id "workspace-data", RemoteView.onRetry config.refresh, RemoteView.settings settings ]
@@ -70,10 +79,10 @@ view settings config kind actor workspace =
                                 [ "requests", "quotations", "orders", "work-items" ]
                     in
                     [ Layout.grid [ Layout.minColumn 220, Layout.gap 4 ]
-                        (List.map (\k -> Card.view [ Card.accent Theme.Primary ] [ Stat.view [ Stat.label (t (Copy.label k)), Stat.int (Dict.get k loaded.counts |> Maybe.withDefault 0), Stat.icon (Ui.kindIcon k), Stat.caption "Authorized records · current snapshot" ], Link.view [] (href k "") (t "Open") ]) kinds)
+                        (List.map (\k -> Card.view [ Card.accent Theme.Primary ] [ Stat.view [ Stat.label (Copy.kind locale k), Stat.int (Dict.get k loaded.counts |> Maybe.withDefault 0), Stat.icon (Ui.kindIcon k), Stat.caption "Authorized records · current snapshot", Stat.settings settings ], Link.view [ Link.settings settings ] (href k "") (Copy.open locale) ]) kinds)
                     , if kind == "reports" then
                         Card.view [ Card.title "Record counts by operational area", Card.subtitle ("Snapshot: " ++ loaded.snapshot) ]
-                            [ DescriptionList.view [ DescriptionList.columns 3 ] (Dict.toList loaded.counts |> List.map (\( k, count ) -> DescriptionList.html (t (Copy.label k)) (Link.view [] (href k "") (String.fromInt count)))) ]
+                            [ DescriptionList.view [ DescriptionList.columns 3, DescriptionList.settings settings ] (Dict.toList loaded.counts |> List.map (\( k, count ) -> DescriptionList.html (Copy.kind locale k) (Link.view [ Link.settings settings ] (href k "") (String.fromInt count)))) ]
 
                       else
                         Layout.grid [ Layout.minColumn 300, Layout.gap 6 ]
@@ -85,11 +94,11 @@ view settings config kind actor workspace =
                                 Card.view [ Card.title "The twelve-location commitment", Card.subtitle "Beacon Offices · REQ-1042", Card.accent Theme.Info ]
                                     [ Text.paragraph "120 Dock Pro kits. Twelve delivery sites. NOK 228,000 after the agreed 5% discount. Opening stock covers 80 units; procurement must bridge the remaining 40."
                                     , Text.paragraph "Start by confirming the missing contact at location 12. Prepare an offer as Morgan, approve as Noor, then accept as Riley."
-                                    , Button.view [ Button.primary, Button.href (href "requests" (actor.org ++ "-request-beacon")) ] "Open customer request"
+                                    , Button.view [ Button.primary, Button.settings settings, Button.href (href "requests" (actor.org ++ "-request-beacon")) ] "Open customer request"
                                     ]
-                            , Card.view [ Card.title (t "Next action"), Card.subtitle "The right decision, with the right authority." ]
+                            , Card.view [ Card.title (Copy.nextAction locale), Card.subtitle "The right decision, with the right authority." ]
                                 [ Text.paragraph (roleBrief actor.role)
-                                , Link.view [ Link.icon Icon.arrowRight ] (href (roleWork actor.role) "") (t (Copy.label (roleWork actor.role)))
+                                , Link.view [ Link.icon Icon.arrowRight, Link.settings settings ] (href (roleWork actor.role) "") (Copy.kind locale (roleWork actor.role))
                                 , Layout.divider
                                 , Text.caption "Changes persist across restarts. Polling refreshes active records every five seconds. Unsaved form values stay in your editor."
                                 ]

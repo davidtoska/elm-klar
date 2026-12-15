@@ -8,6 +8,7 @@ sits above either.
 import Api exposing (Failure)
 import Api.Records exposing (Detail, Page)
 import Command
+import Context exposing (Context)
 import Copy
 import Dict
 import Html exposing (Html)
@@ -23,7 +24,7 @@ import Klar.Markdown as Markdown
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
-import Klar.Settings as Settings exposing (Settings)
+import Klar.Settings exposing (Settings)
 import Klar.Table as Table
 import Klar.Text as Text
 import Page.List
@@ -44,14 +45,20 @@ type alias Config msg =
     }
 
 
-view : Settings -> Config msg -> Route -> Command.State -> Remote Page -> Remote Detail -> Table.State String -> Html msg
-view settings config route command page detail table =
+view : Context -> Config msg -> Route -> Command.State -> Remote Page -> Remote Detail -> Table.State String -> Html msg
+view ctx config route command page detail table =
     let
-        t =
-            Copy.text (Settings.locale settings)
+        settings =
+            ctx.settings
+
+        locale =
+            ctx.locale
+
+        kind =
+            Route.kind route
 
         title =
-            Remote.toMaybe detail |> Maybe.map (.record >> .title) |> Maybe.withDefault (t (Copy.label route.kind))
+            Remote.toMaybe detail |> Maybe.map (.record >> .title) |> Maybe.withDefault (Copy.kind locale kind)
 
         blocked =
             Command.isOpen command || Command.isBusy command
@@ -59,25 +66,25 @@ view settings config route command page detail table =
     Layout.stack [ Layout.gap 6 ]
         [ PageHeader.view
             ([ PageHeader.title
-                (if route.record == "" then
-                    t (Copy.label route.kind)
+                (if Route.record route == "" then
+                    Copy.kind locale kind
 
                  else
                     title
                 )
-             , PageHeader.subtitle (Copy.description route.kind)
-             , PageHeader.actions [ Button.view [ Button.secondary, Button.icon Icon.refresh, Button.onClick config.refresh ] (t "Refresh") ]
+             , PageHeader.subtitle (Copy.description locale kind)
+             , PageHeader.actions [ Button.view [ Button.secondary, Button.icon Icon.refresh, Button.onClick config.refresh, Button.settings settings ] (Copy.refresh locale) ]
              ]
-                ++ (if route.record == "" then
+                ++ (if Route.record route == "" then
                         []
 
                     else
-                        [ PageHeader.backLink { href = Route.href { org = route.org, kind = route.kind, record = "" }, label = t (Copy.label route.kind) } ]
+                        [ PageHeader.backLink { href = Route.href (Route.forKind route.org kind), label = Copy.kind locale kind } ]
                    )
             )
         , case command.editor of
             Just editor ->
-                if (route.record == "" && Remote.toMaybe page /= Nothing) || Remote.toMaybe detail /= Nothing then
+                if (Route.record route == "" && Remote.toMaybe page /= Nothing) || Remote.toMaybe detail /= Nothing then
                     ActionForm.view settings command editor |> Html.map config.command
 
                 else
@@ -85,11 +92,11 @@ view settings config route command page detail table =
 
             Nothing ->
                 Html.text ""
-        , if route.record == "" then
-            Page.List.view settings { table = config.table, openAction = Command.OpenAction >> config.command, refresh = config.refresh, exportPath = config.scope "exports", blocked = blocked } route page table
+        , if Route.record route == "" then
+            Page.List.view ctx { table = config.table, openAction = Command.OpenAction >> config.command, refresh = config.refresh, exportPath = config.scope "exports", blocked = blocked } route page table
 
           else
-            Layout.stack [] (RemoteView.view [ RemoteView.id "record-detail", RemoteView.onRetry config.refresh, RemoteView.settings settings ] detail (detailView settings config route blocked))
+            Layout.stack [] (RemoteView.view [ RemoteView.id "record-detail", RemoteView.onRetry config.refresh, RemoteView.settings settings ] detail (detailView ctx config route blocked))
         ]
 
 
@@ -109,28 +116,31 @@ settle current reply =
             Remote.settle current (Ok detail)
 
 
-detailView : Settings -> Config msg -> Route -> Bool -> Detail -> List (Html msg)
-detailView settings config route blocked detail =
+detailView : Context -> Config msg -> Route -> Bool -> Detail -> List (Html msg)
+detailView ctx config route blocked detail =
     let
-        t =
-            Copy.text (Settings.locale settings)
+        settings =
+            ctx.settings
+
+        locale =
+            ctx.locale
     in
     [ Layout.row [ Layout.gap 3, Layout.wrap ]
         [ Badge.status (Ui.statusTone detail.record.status) detail.record.status
         , Text.mono detail.record.id
         , Text.caption ("Revision " ++ String.fromInt detail.record.revision)
         , if detail.record.kind == "attachments" && detail.record.status == "attached" then
-            Button.view [ Button.secondary, Button.newTab, Button.href (Link.internal ("/api/v1/" ++ config.scope ("files/" ++ detail.record.id))), Button.icon Icon.download ] "Download attachment"
+            Button.view [ Button.secondary, Button.settings settings, Button.newTab, Button.href (Link.internal ("/api/v1/" ++ config.scope ("files/" ++ detail.record.id))), Button.icon Icon.download ] "Download attachment"
 
           else if detail.record.kind /= "attachments" && config.canUpload then
-            Button.view [ Button.secondary, Button.onClick config.chooseFile, Button.icon Icon.paperclip, Button.loading config.uploading, Button.disabled (blocked || config.uploading) ] "Upload evidence"
+            Button.view [ Button.secondary, Button.settings settings, Button.onClick config.chooseFile, Button.icon Icon.paperclip, Button.loading config.uploading, Button.disabled (blocked || config.uploading) ] "Upload evidence"
 
           else
             Html.text ""
         ]
     , Layout.grid [ Layout.minColumn 300, Layout.gap 6 ]
-        [ Card.view [ Card.title "Record summary" ] [ DescriptionList.view [ DescriptionList.columns 2 ] (List.map (\fact -> DescriptionList.text (t fact.label) fact.value) detail.facts) ]
-        , Card.view [ Card.title (t "Next action"), Card.id "record-actions" ]
+        [ Card.view [ Card.title "Record summary" ] [ DescriptionList.view [ DescriptionList.columns 2, DescriptionList.settings settings ] (List.map (\fact -> DescriptionList.text fact.label fact.value) detail.facts) ]
+        , Card.view [ Card.title (Copy.nextAction locale), Card.id "record-actions" ]
             (if List.isEmpty detail.actions then
                 [ Text.paragraph "No transition is available to your current role in this state. Related records and evidence remain available below." ]
 
@@ -146,6 +156,7 @@ detailView settings config route blocked detail =
                                     Button.secondary
                                 , Button.onClick (config.command (Command.OpenAction action))
                                 , Button.disabled blocked
+                                , Button.settings settings
                                 , Button.id ("action-" ++ action.id)
                                 ]
                                 action.label
@@ -182,18 +193,18 @@ detailView settings config route blocked detail =
                 )
         )
     , Layout.stack [ Layout.gap 6 ] (List.indexedMap (sectionView settings config) detail.sections)
-    , Card.view [ Card.title (t "Related work") ]
+    , Card.view [ Card.title (Copy.relatedWork locale) ]
         (if List.isEmpty detail.related then
             [ Text.secondary "No related records yet. Business actions create linked records here." ]
 
          else
-            List.map (\r -> Layout.row [ Layout.justifyBetween, Layout.wrap ] [ Link.view [ Link.icon (Ui.kindIcon r.kind) ] (Link.internal (Page.List.recordHref route r)) r.title, Badge.status (Ui.statusTone r.status) r.status ]) detail.related
+            List.map (\r -> Layout.row [ Layout.justifyBetween, Layout.wrap ] [ Link.view [ Link.icon (Ui.kindIcon r.kind), Link.settings settings ] (Link.internal (Page.List.recordHref route r)) r.title, Badge.status (Ui.statusTone r.status) r.status ]) detail.related
         )
     , if List.isEmpty detail.history then
         Html.text ""
 
       else
-        Card.view [ Card.title (t "Evidence & history"), Card.subtitle "Append-only action history · latest 100 events" ]
+        Card.view [ Card.title (Copy.evidenceHistory locale), Card.subtitle "Append-only action history · latest 100 events" ]
             (List.map (\event -> Layout.stack [ Layout.gap 1 ] [ Layout.row [ Layout.gap 3, Layout.wrap ] [ Text.strong (event.actor ++ " · " ++ event.action), Text.caption ("revision " ++ String.fromInt event.revision ++ " · " ++ event.at) ], Text.paragraph event.summary, Text.caption ("Command " ++ event.command), Layout.divider ]) detail.history)
     ]
 
@@ -210,6 +221,7 @@ sectionView settings config index section =
             [ Table.rowId Ids.int Tuple.first
             , Table.remote (Remote.Loaded (List.indexedMap Tuple.pair section.rows))
             , Table.columns (List.indexedMap (\column label -> Table.text (Table.columnId (String.fromInt column)) label (Tuple.second >> List.drop column >> List.head >> Maybe.withDefault "") [ Table.unsortable, Table.wrap ]) section.columns)
+            , Table.ariaLabel section.title
             , Table.unpaged
             , Table.maxHeight 520
             , Table.settings settings

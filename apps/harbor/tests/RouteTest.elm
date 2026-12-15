@@ -1,0 +1,48 @@
+module RouteTest exposing (suite)
+
+import Expect
+import Klar.Locale as Locale
+import Route exposing (Page(..), Route)
+import Test exposing (Test, describe, test)
+import Url exposing (Url)
+
+
+url : String -> Url
+url fragment =
+    { protocol = Url.Http, host = "localhost", port_ = Nothing, path = "/", query = Nothing, fragment = Just fragment }
+
+
+routes : List Route
+routes =
+    List.concat
+        [ [ Route "harbor" Work, Route "cove" Reports, Route "harbor" Settings, Route "harbor" Audit ]
+        , List.map (\kind -> Route "harbor" (Kind kind)) Route.kinds
+        , List.map (\kind -> Route "cove" (Item kind (kind ++ "-1"))) Route.kinds
+        , [ Route "harbor" (NotFound "nowhere"), Route "harbor" (NotFound "orders/a/b"), Route "harbor" (NotFound "work/extra") ]
+        ]
+
+
+suite : Test
+suite =
+    describe "Route"
+        [ test "parse (href route) is the route for every route" <|
+            \_ ->
+                routes
+                    |> List.filter (\route -> Route.parse (url (String.dropLeft 1 (Route.href route))) /= route)
+                    |> Expect.equal []
+        , test "an empty address is the work page of Harbor Supply" <|
+            \_ ->
+                Route.parse { protocol = Url.Http, host = "localhost", port_ = Nothing, path = "/", query = Nothing, fragment = Nothing }
+                    |> Expect.equal (Route "harbor" Work)
+        , test "an unknown kind is not found, with the path kept" <|
+            \_ ->
+                Route.parse (url "/harbor/gadgets/7") |> Expect.equal (Route "harbor" (NotFound "gadgets/7"))
+        , test "the audit log and reports name their permission, a record kind its area" <|
+            \_ ->
+                List.map Route.permission [ Route "harbor" Audit, Route "harbor" Reports, Route "harbor" (Kind "orders"), Route "harbor" (Item "invoices" "x"), Route "harbor" Settings, Route "harbor" (Kind "products") ]
+                    |> Expect.equal [ Just "audit.read", Just "reports.read", Just "sales.read", Just "finance.read", Nothing, Nothing ]
+        , test "the title follows the route and the language" <|
+            \_ ->
+                ( Route.title Locale.en (Route "harbor" (Kind "orders")), Route.title Locale.nb (Route "harbor" (Kind "orders")), Route.title Locale.en (Route "harbor" Settings) )
+                    |> Expect.equal ( "Orders", "Ordrer", "Settings" )
+        ]

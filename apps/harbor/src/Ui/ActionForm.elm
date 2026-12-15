@@ -27,8 +27,8 @@ import Page.Process as Process
 view : Settings -> Command.State -> Editor -> Html Msg
 view settings state editor =
     let
-        t =
-            Copy.text (Settings.locale settings)
+        locale =
+            Settings.locale settings
 
         busy =
             Command.isBusy state
@@ -41,20 +41,20 @@ view settings state editor =
             Html.text ""
 
           else
-            Button.view [ Button.secondary, Button.onClick RecoverDraft ] (t "Recover saved draft")
+            Button.view [ Button.secondary, Button.onClick RecoverDraft, Button.settings settings ] (Copy.recoverDraft locale)
         , FormLayout.view [ FormLayout.id "command-form", FormLayout.onSubmit Submit, FormLayout.settings settings ]
             [ FormLayout.errorSummary [ FormLayout.id "command-form", FormLayout.settings settings, FormLayout.labels (List.map (\field -> ( field.key, field.label )) editor.action.fields), FormLayout.onFocusField FocusField ] (Submission.problems editor.submission)
             , FormLayout.grid 2 (List.map (fieldView settings editor) editor.action.fields)
             , Submission.view [ FormLayout.settings settings, FormLayout.onRetry Submit, FormLayout.labels (List.map (\field -> ( field.key, field.label )) editor.action.fields), FormLayout.onFocusField FocusField ] editor.submission
             , if state.uncertain then
-                Alert.view [ Alert.tone Theme.Warning, Alert.title "Outcome unknown", Alert.actions [ Button.view [ Button.primary, Button.onClick Reconcile ] (t "Check command outcome"), Button.view [ Button.secondary, Button.onClick RetryCommand ] (t "Retry exact command") ] ] "The server may have committed this command. Reconcile its identity before starting another business action."
+                Alert.view [ Alert.tone Theme.Warning, Alert.settings settings, Alert.title "Outcome unknown", Alert.actions [ Button.view [ Button.primary, Button.onClick Reconcile, Button.settings settings ] (Copy.checkOutcome locale), Button.view [ Button.secondary, Button.onClick RetryCommand, Button.settings settings ] (Copy.retryCommand locale) ] ] "The server may have committed this command. Reconcile its identity before starting another business action."
 
               else
                 Html.text ""
             , FormLayout.actions
-                [ Button.view [ Button.primary, Button.submit, Button.loading (busy && not state.uncertain), Button.disabled busy ] (t "Review and submit")
-                , Button.view [ Button.secondary, Button.onClick SaveDraft, Button.disabled busy ] (t "Save draft")
-                , Button.view [ Button.ghost, Button.onClick CloseEditor, Button.disabled busy ] (t "Cancel editing")
+                [ Button.view [ Button.primary, Button.submit, Button.loading (busy && not state.uncertain), Button.disabled busy, Button.settings settings ] (Copy.reviewAndSubmit locale)
+                , Button.view [ Button.secondary, Button.onClick SaveDraft, Button.disabled busy, Button.settings settings ] (Copy.saveDraft locale)
+                , Button.view [ Button.ghost, Button.onClick CloseEditor, Button.disabled busy, Button.settings settings ] (Copy.cancelEditing locale)
                 , FormLayout.unsavedFlag [ FormLayout.settings settings ] editor.dirty
                 ]
             ]

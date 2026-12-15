@@ -1,150 +1,388 @@
-module Copy exposing (area, description, label, text)
+module Copy exposing
+    ( area
+    , auditLog
+    , cancelEditing
+    , checkOutcome
+    , comfortable
+    , compact
+    , demoUsers
+    , description
+    , email
+    , evidenceHistory
+    , exportMatching
+    , kind
+    , languageToggle
+    , lastSaved
+    , nextAction
+    , noMatching
+    , notFound
+    , open
+    , organization
+    , password
+    , record
+    , recoverDraft
+    , refresh
+    , relatedWork
+    , retryCommand
+    , reviewAndSubmit
+    , revision
+    , saveDraft
+    , searchRecords
+    , settings
+    , signIn
+    , signOut
+    , state
+    , syntheticData
+    , yourWorkspace
+    )
 
-import Dict
-import Klar.Locale as Locale
+{-| The texts several pages share, one function per text (COMMON 1.13). The shell, the
+settings page and the edges are in `Copy.Shell`.
+-}
+
+import Klar.Locale as Locale exposing (Locale)
 
 
-label : String -> String
-label kind =
-    Dict.get kind
-        (Dict.fromList
-            [ ( "work", "My work" ), ( "customers", "Customers" ), ( "requests", "Requests" ), ( "products", "Product catalogue" ), ( "suppliers", "Suppliers" ), ( "quotations", "Quotations" ), ( "orders", "Orders" ), ( "order-changes", "Order changes" ), ( "rfqs", "Supplier requests" ), ( "offers", "Supplier offers" ), ( "purchases", "Purchases" ), ( "receipts", "Receipts" ), ( "stock", "Inventory" ), ( "warehouses", "Warehouses" ), ( "transfers", "Transfers" ), ( "projects", "Projects" ), ( "work-items", "Assigned work" ), ( "bookings", "Capacity & bookings" ), ( "shipments", "Deliveries" ), ( "returns", "Returns" ), ( "incidents", "Incidents" ), ( "invoices", "Invoices" ), ( "credits", "Credits" ), ( "payments", "Settlements" ), ( "documents", "Knowledge" ), ( "ai-runs", "AI workbench" ), ( "proposals", "Review suggestions" ), ( "workflow-definitions", "Workflow studio" ), ( "workflow-runs", "Run operations" ), ( "imports", "Data imports" ), ( "notifications", "Notifications" ), ( "connectors", "Integrations" ), ( "outbox", "Simulated outbox" ), ( "reports", "Reports" ), ( "memberships", "People & access" ), ( "bulk-jobs", "Bulk operations" ) ]
-        )
-        |> Maybe.withDefault kind
+pick : Locale -> String -> String -> String
+pick locale en nb =
+    Locale.pick locale { en = en, nb = nb }
 
 
-area : String -> String
-area kind =
-    if List.member kind [ "customers", "requests", "quotations", "orders", "invoices", "credits", "payments" ] then
-        "Customers and sales"
+{-| The name of a record kind (and of the two home screens).
+-}
+kind : Locale -> String -> String
+kind locale name =
+    case name of
+        "work" ->
+            pick locale "My work" "Mitt arbeid"
 
-    else if List.member kind [ "products", "suppliers", "purchases", "receipts", "stock", "warehouses", "transfers" ] then
-        "Supply and inventory"
+        "customers" ->
+            pick locale "Customers" "Kunder"
 
-    else if List.member kind [ "projects", "work-items", "bookings", "shipments", "returns", "incidents" ] then
-        "Delivery and projects"
-
-    else if List.member kind [ "documents", "ai-runs", "proposals", "workflow-definitions", "workflow-runs" ] then
-        "Knowledge and AI"
-
-    else if List.member kind [ "imports", "connectors", "outbox" ] then
-        "Administration"
-
-    else
-        "My work"
-
-
-description : String -> String
-description kind =
-    case kind of
         "requests" ->
-            "Turn customer requirements into clear, reviewable commitments."
+            pick locale "Requests" "Forespørsler"
+
+        "products" ->
+            pick locale "Product catalogue" "Produktkatalog"
+
+        "suppliers" ->
+            pick locale "Suppliers" "Leverandører"
 
         "quotations" ->
-            "Prepare the offer, obtain independent review and share the exact approved revision."
+            pick locale "Quotations" "Tilbud"
 
         "orders" ->
-            "Accepted terms, eligible stock and every delivery — one connected record."
+            pick locale "Orders" "Ordrer"
 
-        "stock" ->
-            "Physical goods, active reservations and quality holds, backed by the movement ledger."
+        "order-changes" ->
+            pick locale "Order changes" "Ordreendringer"
+
+        "rfqs" ->
+            pick locale "Supplier requests" "Leverandørforespørsler"
+
+        "offers" ->
+            pick locale "Supplier offers" "Leverandørtilbud"
 
         "purchases" ->
-            "Resolve shortages with independently approved, traceable supplier commitments."
+            pick locale "Purchases" "Innkjøp"
+
+        "receipts" ->
+            pick locale "Receipts" "Varemottak"
+
+        "stock" ->
+            pick locale "Inventory" "Lagerbeholdning"
+
+        "warehouses" ->
+            pick locale "Warehouses" "Lagre"
+
+        "transfers" ->
+            pick locale "Transfers" "Overføringer"
+
+        "projects" ->
+            pick locale "Projects" "Prosjekter"
+
+        "work-items" ->
+            pick locale "Assigned work" "Tildelt arbeid"
+
+        "bookings" ->
+            pick locale "Capacity & bookings" "Kapasitet og avtaler"
+
+        "shipments" ->
+            pick locale "Deliveries" "Leveringer"
+
+        "returns" ->
+            pick locale "Returns" "Returer"
+
+        "incidents" ->
+            pick locale "Incidents" "Avvik"
+
+        "invoices" ->
+            pick locale "Invoices" "Fakturaer"
+
+        "credits" ->
+            pick locale "Credits" "Kreditnotaer"
+
+        "payments" ->
+            pick locale "Settlements" "Oppgjør"
+
+        "documents" ->
+            pick locale "Knowledge" "Kunnskap"
 
         "ai-runs" ->
-            "Prepare with a deterministic local assistant. Evidence and human authority come first."
+            pick locale "AI workbench" "KI-arbeidsbenk"
+
+        "proposals" ->
+            pick locale "Review suggestions" "Vurder forslag"
 
         "workflow-definitions" ->
-            "Versioned ordered processes. Published definitions remain immutable."
+            pick locale "Workflow studio" "Prosessverksted"
+
+        "workflow-runs" ->
+            pick locale "Run operations" "Prosesskjøringer"
 
         "imports" ->
-            "Prepare and inspect a price change plan before committing every accepted row together."
+            pick locale "Data imports" "Dataimport"
+
+        "notifications" ->
+            pick locale "Notifications" "Varsler"
+
+        "connectors" ->
+            pick locale "Integrations" "Integrasjoner"
+
+        "outbox" ->
+            pick locale "Simulated outbox" "Simulert utboks"
+
+        "reports" ->
+            pick locale "Reports" "Rapporter"
+
+        "memberships" ->
+            pick locale "People & access" "Personer og tilgang"
+
+        "bulk-jobs" ->
+            pick locale "Bulk operations" "Masseoperasjoner"
+
+        "attachments" ->
+            pick locale "Attachments" "Vedlegg"
+
+        other ->
+            other
+
+
+{-| The navigation area a kind belongs to, by its English name as the key of `areaTitle`.
+-}
+area : Locale -> String -> String
+area locale name =
+    case name of
+        "sales" ->
+            pick locale "Customers and sales" "Kunder og salg"
+
+        "supply" ->
+            pick locale "Supply and inventory" "Innkjøp og lager"
+
+        "delivery" ->
+            pick locale "Delivery and projects" "Levering og prosjekter"
+
+        "knowledge" ->
+            pick locale "Knowledge and AI" "Kunnskap og KI"
+
+        "admin" ->
+            pick locale "Administration" "Administrasjon"
+
+        "yours" ->
+            pick locale "Your workspace" "Ditt arbeidsområde"
 
         _ ->
-            "Shared operational records with explicit responsibility, revisions and evidence."
+            pick locale "My work" "Mitt arbeid"
 
 
-text : Locale.Locale -> String -> String
-text locale english =
-    Locale.pick locale
-        { en = english
-        , nb = Dict.get english translations |> Maybe.withDefault english
-        }
+description : Locale -> String -> String
+description locale name =
+    case name of
+        "requests" ->
+            pick locale "Turn customer requirements into clear, reviewable commitments." "Gjør kundens behov om til tydelige forpliktelser som kan vurderes."
+
+        "quotations" ->
+            pick locale "Prepare the offer, obtain independent review and share the exact approved revision." "Lag tilbudet, få uavhengig vurdering og del nøyaktig den godkjente revisjonen."
+
+        "orders" ->
+            pick locale "Accepted terms, eligible stock and every delivery — one connected record." "Godkjente vilkår, tilgjengelig lager og hver levering i én sammenhengende post."
+
+        "stock" ->
+            pick locale "Physical goods, active reservations and quality holds, backed by the movement ledger." "Fysiske varer, aktive reservasjoner og kvalitetssperrer, støttet av bevegelsesloggen."
+
+        "purchases" ->
+            pick locale "Resolve shortages with independently approved, traceable supplier commitments." "Løs mangler med uavhengig godkjente, sporbare leverandøravtaler."
+
+        "ai-runs" ->
+            pick locale "Prepare with a deterministic local assistant. Evidence and human authority come first." "Forbered med en deterministisk lokal assistent. Dokumentasjon og menneskelig myndighet kommer først."
+
+        "workflow-definitions" ->
+            pick locale "Versioned ordered processes. Published definitions remain immutable." "Versjonerte, ordnede prosesser. Publiserte definisjoner kan ikke endres."
+
+        "imports" ->
+            pick locale "Prepare and inspect a price change plan before committing every accepted row together." "Forbered og kontroller en prisendringsplan før alle godkjente rader bokføres samlet."
+
+        _ ->
+            pick locale "Shared operational records with explicit responsibility, revisions and evidence." "Felles driftsposter med tydelig ansvar, revisjoner og dokumentasjon."
 
 
-translations : Dict.Dict String String
-translations =
-    Dict.fromList
-        [ ( "Supplier requests", "Leverandørforespørsler" )
-        , ( "Supplier offers", "Leverandørtilbud" )
-        , ( "Order changes", "Ordreendringer" )
-        , ( "My work", "Mitt arbeid" )
-        , ( "Customers and sales", "Kunder og salg" )
-        , ( "Supply and inventory", "Innkjøp og lager" )
-        , ( "Delivery and projects", "Levering og prosjekter" )
-        , ( "Knowledge and AI", "Kunnskap og KI" )
-        , ( "Administration", "Administrasjon" )
-        , ( "Customers", "Kunder" )
-        , ( "Requests", "Forespørsler" )
-        , ( "Product catalogue", "Produktkatalog" )
-        , ( "Suppliers", "Leverandører" )
-        , ( "Quotations", "Tilbud" )
-        , ( "Orders", "Ordrer" )
-        , ( "Purchases", "Innkjøp" )
-        , ( "Receipts", "Varemottak" )
-        , ( "Inventory", "Lagerbeholdning" )
-        , ( "Warehouses", "Lagere" )
-        , ( "Transfers", "Overføringer" )
-        , ( "Projects", "Prosjekter" )
-        , ( "Assigned work", "Tildelt arbeid" )
-        , ( "Capacity & bookings", "Kapasitet og avtaler" )
-        , ( "Deliveries", "Leveringer" )
-        , ( "Returns", "Returer" )
-        , ( "Incidents", "Avvik" )
-        , ( "Invoices", "Fakturaer" )
-        , ( "Credits", "Kreditnotaer" )
-        , ( "Settlements", "Oppgjør" )
-        , ( "Knowledge", "Kunnskap" )
-        , ( "AI workbench", "KI-arbeidsbenk" )
-        , ( "Review suggestions", "Vurder forslag" )
-        , ( "Workflow studio", "Prosessverksted" )
-        , ( "Run operations", "Prosesskjøringer" )
-        , ( "Data imports", "Dataimport" )
-        , ( "Notifications", "Varsler" )
-        , ( "Integrations", "Integrasjoner" )
-        , ( "Simulated outbox", "Simulert utboks" )
-        , ( "Reports", "Rapporter" )
-        , ( "Refresh", "Oppdater" )
-        , ( "Sign out", "Logg ut" )
-        , ( "Sign in", "Logg inn" )
-        , ( "Organization", "Organisasjon" )
-        , ( "Demo persona", "Demoperson" )
-        , ( "Record", "Post" )
-        , ( "State", "Status" )
-        , ( "Revision", "Revisjon" )
-        , ( "Last saved", "Sist lagret" )
-        , ( "Open", "Åpne" )
-        , ( "Actions", "Handlinger" )
-        , ( "Related work", "Relatert arbeid" )
-        , ( "Evidence & history", "Dokumentasjon og historikk" )
-        , ( "Save draft", "Lagre utkast" )
-        , ( "Recover saved draft", "Gjenopprett lagret utkast" )
-        , ( "Review and submit", "Kontroller og send inn" )
-        , ( "Cancel editing", "Avbryt redigering" )
-        , ( "Check command outcome", "Kontroller resultatet" )
-        , ( "Retry exact command", "Prøv samme kommando igjen" )
-        , ( "Export all matching", "Eksporter alle treff" )
-        , ( "No matching records", "Ingen treff" )
-        , ( "Next action", "Neste handling" )
-        , ( "Search records", "Søk i poster" )
-        , ( "Your workspace", "Ditt arbeidsområde" )
-        , ( "Small learning dataset", "Lite læringsdatasett" )
-        , ( "Synthetic data · local demo", "Syntetiske data · lokal demo" )
-        , ( "Draft saved", "Utkast lagret" )
-        , ( "Saved", "Lagret" )
-        , ( "Compact", "Kompakt" )
-        , ( "Comfortable", "Romslig" )
-        , ( "English", "English" )
-        , ( "Norwegian", "Norsk" )
-        ]
+refresh : Locale -> String
+refresh locale =
+    pick locale "Refresh" "Oppdater"
+
+
+open : Locale -> String
+open locale =
+    pick locale "Open" "Åpne"
+
+
+signOut : Locale -> String
+signOut locale =
+    pick locale "Sign out" "Logg ut"
+
+
+signIn : Locale -> String
+signIn locale =
+    pick locale "Sign in" "Logg inn"
+
+
+organization : Locale -> String
+organization locale =
+    pick locale "Organization" "Organisasjon"
+
+
+email : Locale -> String
+email locale =
+    pick locale "Email" "E-post"
+
+
+password : Locale -> String
+password locale =
+    pick locale "Password" "Passord"
+
+
+demoUsers : Locale -> String
+demoUsers locale =
+    pick locale "Demo users" "Demobrukere"
+
+
+yourWorkspace : Locale -> String
+yourWorkspace locale =
+    pick locale "Your workspace" "Ditt arbeidsområde"
+
+
+syntheticData : Locale -> String
+syntheticData locale =
+    pick locale "Synthetic data · local demo" "Syntetiske data · lokal demo"
+
+
+nextAction : Locale -> String
+nextAction locale =
+    pick locale "Next action" "Neste handling"
+
+
+relatedWork : Locale -> String
+relatedWork locale =
+    pick locale "Related work" "Relatert arbeid"
+
+
+evidenceHistory : Locale -> String
+evidenceHistory locale =
+    pick locale "Evidence & history" "Dokumentasjon og historikk"
+
+
+record : Locale -> String
+record locale =
+    pick locale "Record" "Post"
+
+
+state : Locale -> String
+state locale =
+    pick locale "State" "Status"
+
+
+revision : Locale -> String
+revision locale =
+    pick locale "Revision" "Revisjon"
+
+
+lastSaved : Locale -> String
+lastSaved locale =
+    pick locale "Last saved" "Sist lagret"
+
+
+searchRecords : Locale -> String
+searchRecords locale =
+    pick locale "Search records" "Søk i poster"
+
+
+noMatching : Locale -> String
+noMatching locale =
+    pick locale "No matching records" "Ingen treff"
+
+
+exportMatching : Locale -> String
+exportMatching locale =
+    pick locale "Export all matching" "Eksporter alle treff"
+
+
+saveDraft : Locale -> String
+saveDraft locale =
+    pick locale "Save draft" "Lagre utkast"
+
+
+recoverDraft : Locale -> String
+recoverDraft locale =
+    pick locale "Recover saved draft" "Gjenopprett lagret utkast"
+
+
+reviewAndSubmit : Locale -> String
+reviewAndSubmit locale =
+    pick locale "Review and submit" "Kontroller og send inn"
+
+
+cancelEditing : Locale -> String
+cancelEditing locale =
+    pick locale "Cancel editing" "Avbryt redigering"
+
+
+checkOutcome : Locale -> String
+checkOutcome locale =
+    pick locale "Check command outcome" "Kontroller resultatet"
+
+
+retryCommand : Locale -> String
+retryCommand locale =
+    pick locale "Retry exact command" "Prøv samme kommando igjen"
+
+
+compact : Locale -> String
+compact locale =
+    pick locale "Compact" "Kompakt"
+
+
+comfortable : Locale -> String
+comfortable locale =
+    pick locale "Comfortable" "Romslig"
+
+
+{-| The button that switches to the other language names that language.
+-}
+languageToggle : Locale -> String
+languageToggle locale =
+    pick locale "Norsk" "English"
+
+
+settings : Locale -> String
+settings locale =
+    pick locale "Settings" "Innstillinger"
+
+
+auditLog : Locale -> String
+auditLog locale =
+    pick locale "Audit log" "Revisjonslogg"
+
+
+notFound : Locale -> String
+notFound locale =
+    pick locale "Not found" "Ikke funnet"

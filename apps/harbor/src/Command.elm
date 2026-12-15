@@ -505,11 +505,7 @@ finish session result state =
                                 failure.status == 0 || failure.status >= 500 || failure.status == 401
 
                             submissionError =
-                                if Dict.isEmpty failure.fields then
-                                    Submission.Failed (Api.failureProblem failure)
-
-                                else
-                                    Submission.Rejected (Dict.toList failure.fields |> List.map (\( field, message ) -> { field = field, message = message }))
+                                Api.toSubmission failure
 
                             ( editor, cmd ) =
                                 case state.editor of

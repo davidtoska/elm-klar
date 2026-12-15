@@ -1,38 +1,275 @@
-module Route exposing (Route, href, parse)
+module Route exposing
+    ( Page(..)
+    , Route
+    , forKind
+    , forRecord
+    , href
+    , kind
+    , kinds
+    , parse
+    , permission
+    , record
+    , title
+    , work
+    )
 
-{-| Today's fragment routes `#/{org}/{kind}/{record}`. H7 replaces this with the typed
-route list of COMMON 1.15.
+{-| Fragment routes `#/{org}/...` (SPEC 9.3 keeps them): `parse`, `href` and `title`, with
+`parse (href route) == route` for every route of the table (RouteTest).
+
+    #/harbor/work                  Work
+    #/harbor/reports               Reports
+    #/harbor/settings              Settings
+    #/harbor/audit                 Audit        (needs audit.read; the screen is built in H25)
+    #/harbor/orders                Kind "orders"
+    #/harbor/orders/harbor-O1      Item "orders" "harbor-O1"
+    #/harbor/anything/else         NotFound "anything/else"
+
 -}
 
+import Copy
+import Klar.Locale exposing (Locale)
 import Url exposing (Url)
 
 
+type Page
+    = Work
+    | Reports
+    | Settings
+    | Audit
+    | Kind String
+    | Item String String
+    | NotFound String
+
+
 type alias Route =
-    { org : String, kind : String, record : String }
+    { org : String, page : Page }
+
+
+{-| The record kinds the server lists (`resourceKinds` in `server/http.go`): the generic list
+and record pages. Any other first segment is not found.
+-}
+kinds : List String
+kinds =
+    [ "attachments", "memberships", "bulk-jobs", "customers", "requests", "products", "suppliers", "quotations", "orders", "order-changes", "rfqs", "offers", "purchases", "receipts", "stock", "warehouses", "transfers", "projects", "work-items", "bookings", "shipments", "returns", "incidents", "invoices", "credits", "payments", "documents", "ai-runs", "proposals", "workflow-definitions", "workflow-runs", "imports", "notifications", "connectors", "outbox" ]
+
+
+work : String -> Route
+work org =
+    Route org Work
+
+
+{-| The list of a kind; "work" and "reports" are the two home screens.
+-}
+forKind : String -> String -> Route
+forKind org name =
+    case name of
+        "work" ->
+            Route org Work
+
+        "reports" ->
+            Route org Reports
+
+        _ ->
+            Route org (Kind name)
+
+
+forRecord : String -> String -> String -> Route
+forRecord org name id =
+    if id == "" then
+        forKind org name
+
+    else
+        Route org (Item name id)
 
 
 parse : Url -> Route
 parse url =
     case url.fragment |> Maybe.withDefault "" |> String.split "/" |> List.filter ((/=) "") of
-        org :: kind :: record :: _ ->
-            Route org kind record
+        [] ->
+            Route "harbor" Work
 
-        org :: kind :: _ ->
-            Route org kind ""
+        [ org ] ->
+            Route org Work
+
+        org :: rest ->
+            Route org (pageOf rest)
+
+
+pageOf : List String -> Page
+pageOf segments =
+    case segments of
+        [ "work" ] ->
+            Work
+
+        [ "reports" ] ->
+            Reports
+
+        [ "settings" ] ->
+            Settings
+
+        [ "audit" ] ->
+            Audit
+
+        [ name ] ->
+            if List.member name kinds then
+                Kind name
+
+            else
+                NotFound name
+
+        [ name, id ] ->
+            if List.member name kinds then
+                Item name id
+
+            else
+                NotFound (name ++ "/" ++ id)
 
         _ ->
-            Route "harbor" "work" ""
+            NotFound (String.join "/" segments)
 
 
 href : Route -> String
 href route =
     "#/"
         ++ route.org
-        ++ "/"
-        ++ route.kind
-        ++ (if route.record == "" then
-                ""
+        ++ (case route.page of
+                Work ->
+                    "/work"
 
-            else
-                "/" ++ route.record
+                Reports ->
+                    "/reports"
+
+                Settings ->
+                    "/settings"
+
+                Audit ->
+                    "/audit"
+
+                Kind name ->
+                    "/" ++ name
+
+                Item name id ->
+                    "/" ++ name ++ "/" ++ id
+
+                NotFound path ->
+                    "/" ++ path
            )
+
+
+{-| The key of the page in the navigation and in the server's paths: the kind, or the name of
+a screen.
+-}
+kind : Route -> String
+kind route =
+    case route.page of
+        Work ->
+            "work"
+
+        Reports ->
+            "reports"
+
+        Settings ->
+            "settings"
+
+        Audit ->
+            "audit"
+
+        Kind name ->
+            name
+
+        Item name _ ->
+            name
+
+        NotFound _ ->
+            ""
+
+
+{-| The record id, or "" on a page that is not one record.
+-}
+record : Route -> String
+record route =
+    case route.page of
+        Item _ id ->
+            id
+
+        _ ->
+            ""
+
+
+{-| The name of the page for the heading, the document title and the navigation.
+-}
+title : Locale -> Route -> String
+title locale route =
+    case route.page of
+        Work ->
+            Copy.kind locale "work"
+
+        Reports ->
+            Copy.kind locale "reports"
+
+        Settings ->
+            Copy.settings locale
+
+        Audit ->
+            Copy.auditLog locale
+
+        Kind name ->
+            Copy.kind locale name
+
+        Item name _ ->
+            Copy.kind locale name
+
+        NotFound _ ->
+            Copy.notFound locale
+
+
+{-| The permission a route needs, from the area read permissions of the server
+(`areaOf` in `server/permissions.go`), or Nothing when a session is enough.
+-}
+permission : Route -> Maybe String
+permission route =
+    case route.page of
+        Reports ->
+            Just "reports.read"
+
+        Audit ->
+            Just "audit.read"
+
+        Kind name ->
+            areaPermission name
+
+        Item name _ ->
+            areaPermission name
+
+        _ ->
+            Nothing
+
+
+areaPermission : String -> Maybe String
+areaPermission name =
+    if List.member name [ "customers", "requests", "quotations", "orders", "order-changes" ] then
+        Just "sales.read"
+
+    else if List.member name [ "suppliers", "purchases", "rfqs", "offers" ] then
+        Just "supply.read"
+
+    else if List.member name [ "stock", "warehouses", "receipts", "transfers" ] then
+        Just "stock.read"
+
+    else if List.member name [ "shipments", "work-items", "projects", "bookings" ] then
+        Just "delivery.read"
+
+    else if List.member name [ "invoices", "credits", "payments" ] then
+        Just "finance.read"
+
+    else if List.member name [ "returns", "incidents" ] then
+        Just "quality.read"
+
+    else if name == "memberships" then
+        Just "admin.people"
+
+    else if List.member name [ "connectors", "outbox", "imports", "bulk-jobs" ] then
+        Just "admin.integrations"
+
+    else
+        Nothing

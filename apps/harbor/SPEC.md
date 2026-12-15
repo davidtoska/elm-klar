@@ -4,6 +4,22 @@ Status: proposed product and evaluation contract. Version 0.1, 26 October 2026.
 
 Build status (15 Dec 2026): the data model of the December build is schema v2 (migrations 1-3). Records carry typed projection columns written only by `project`, order and purchase lines live in `order_lines` and `purchase_lines`, the stock ledger has product, warehouse and unit cost with `stock_levels` derived from it, and audit rows carry a field diff. The screen list and role table are added by slice H7; the plan is `.autobuild/apps/harbor.md`.
 
+## 0 Build status (16 Dec 2026, after H7)
+
+Plan: `.autobuild/apps/harbor.md`. The client is split along COMMON 1.15 (H6) and has a typed fragment route table, a `Context` for every page, settings saved per person and a test kit (H7). Fragment routes `#/{org}/...` are kept (SPEC 9.3).
+
+| Screen | Route | State |
+| --- | --- | --- |
+| Sign in | no session | built (email, password, organisation, demo users) |
+| My work, Reports | `#/{org}/work`, `#/{org}/reports` | partial: record counts per kind (the dashboard is H22, the reports H23) |
+| Settings | `#/{org}/settings` | built: language, mode, density, profile; saved to the server and `localStorage` |
+| Not found, No access | any unknown or forbidden address | built (`StatusPage`, names the permission) |
+| Generic list and record page | `#/{org}/{kind}`, `#/{org}/{kind}/{id}` | partial: stays the fallback for every kind until its own screen exists |
+| Audit log | `#/{org}/audit` | planned (H25): the address needs `audit.read`; with it the page is Not found until then |
+| Screens 2-34, 36, 38-55 of the plan | | planned |
+
+Roles: twelve role codes; the session answer carries `permissions` and the navigation is built from them (`Ui.navigation`). A route needs the area read permission of its kind (`Route.permission`, the client copy of `areaOf` in `server/permissions.go`); without it the page is No access. "Switch demo user" in the account menu exists only with `--demo` and keeps the address when the new role may open it.
+
 Harbor is a fictional company's shared workspace for taking a customer request all the way through quotation, purchasing, inventory, delivery, installation, exceptions and settlement. People and AI workers collaborate on the same records, with explicit responsibilities, reviewable changes and recoverable failures.
 
 The experiment asks whether an external AI can build a large, coherent, attractive and understandable application from Klar's public documentation, while writing very little application-specific interaction machinery. It also asks whether humans and other AI agents can successfully use what was built. These are separate questions, with separate evidence and scores.

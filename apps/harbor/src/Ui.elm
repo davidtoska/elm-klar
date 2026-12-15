@@ -1,47 +1,70 @@
-module Ui exposing (kindIcon, navigation, notice, organisationName, shellActions, statusTone)
+module Ui exposing (kindIcon, navigation, notice, organisationName, shellActions, statusTone, userMenu)
 
-{-| View helpers several pages share: the navigation, kind icons, status tones and the
-notice banner.
+{-| View helpers several pages share: the navigation, the account menu, kind icons, status
+tones and the notice banner.
 -}
 
+import Api exposing (DemoUser)
+import Context exposing (Context)
 import Copy
+import Copy.Shell as Shell
 import Html exposing (Html)
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Icon as Icon
 import Klar.Ids as Ids
-import Klar.Locale as Locale exposing (Locale)
+import Klar.Link as Link
+import Klar.Menu as Menu
 import Klar.Settings as Settings exposing (Settings)
 import Klar.SideNav as SideNav
 import Klar.Theme as Theme
-import Route
+import Route exposing (Route)
 
 
-{-| The side navigation for a role in an organisation.
+{-| The side navigation in six areas, built from what the session lets the person read: an
+entry whose route needs a permission the person lacks is not drawn, and an area with no entry
+is not drawn either.
 -}
-navigation : Locale -> String -> String -> List (SideNav.Entry String msg)
-navigation locale org role =
+navigation : Context -> List (SideNav.Entry String msg)
+navigation ctx =
     let
+        org =
+            ctx.user.actor.org
+
+        allowed kind =
+            case Route.permission (Route.forKind org kind) of
+                Nothing ->
+                    True
+
+                Just permission ->
+                    ctx.can permission
+
         item kind =
-            SideNav.item Ids.string { key = kind, label = Copy.text locale (Copy.label kind), href = Route.href (Route.Route org kind "") } |> SideNav.withIcon (kindIcon kind)
+            SideNav.item Ids.string { key = kind, label = Copy.kind ctx.locale kind, href = Route.href (Route.forKind org kind) } |> SideNav.withIcon (kindIcon kind)
 
-        section title kinds =
-            SideNav.section (Copy.text locale title) (List.map item kinds)
+        section name kinds =
+            case List.filter allowed kinds of
+                [] ->
+                    []
+
+                visible ->
+                    [ SideNav.section (Copy.area ctx.locale name) (List.map item visible) ]
     in
-    if role == "customer" then
-        [ section "Your workspace" [ "work", "requests", "quotations", "orders", "order-changes", "shipments", "returns", "incidents", "documents" ] ]
+    if ctx.user.actor.role == "customer" then
+        section "yours" [ "work", "requests", "quotations", "orders", "order-changes", "shipments", "returns", "incidents", "documents" ]
 
-    else if role == "supplier" then
-        [ section "Your workspace" [ "work", "rfqs", "offers", "purchases", "documents" ] ]
+    else if ctx.user.actor.role == "supplier" then
+        section "yours" [ "work", "rfqs", "offers", "purchases", "documents" ]
 
     else
-        [ section "My work" [ "work", "notifications", "reports" ]
-        , section "Customers and sales" [ "customers", "requests", "quotations", "orders", "order-changes", "invoices", "credits", "payments" ]
-        , section "Supply and inventory" [ "products", "suppliers", "rfqs", "offers", "purchases", "receipts", "stock", "transfers", "warehouses" ]
-        , section "Delivery and projects" [ "projects", "work-items", "bookings", "shipments", "incidents", "returns" ]
-        , section "Knowledge and AI" [ "documents", "ai-runs", "proposals", "workflow-definitions", "workflow-runs" ]
-        , section "Administration" [ "imports", "bulk-jobs", "memberships", "connectors", "outbox" ]
-        ]
+        List.concat
+            [ section "work" [ "work", "notifications", "reports" ]
+            , section "sales" [ "customers", "requests", "quotations", "orders", "order-changes", "invoices", "credits", "payments" ]
+            , section "supply" [ "products", "suppliers", "rfqs", "offers", "purchases", "receipts", "stock", "transfers", "warehouses" ]
+            , section "delivery" [ "projects", "work-items", "bookings", "shipments", "incidents", "returns" ]
+            , section "knowledge" [ "documents", "ai-runs", "proposals", "workflow-definitions", "workflow-runs" ]
+            , section "admin" [ "imports", "bulk-jobs", "memberships", "connectors", "outbox" ]
+            ]
 
 
 kindIcon : String -> Icon.Icon
@@ -117,38 +140,53 @@ organisationName actor =
         "Cove Equipment"
 
 
-{-| Language, density and sign-out in the shell's top bar.
+{-| The other language and sign-out in the shell's top bar (density and mode are on the
+settings page).
 -}
-shellActions : Settings -> { toggleLocale : msg, toggleDensity : msg, logout : msg, canLogout : Bool } -> List (Html msg)
+shellActions : Settings -> { toggleLocale : msg, logout : msg, canLogout : Bool } -> List (Html msg)
 shellActions settings config =
-    [ Button.view [ Button.ghost, Button.small, Button.onClick config.toggleLocale ]
-        (if Locale.toCode (Settings.locale settings) == "en" then
-            "Norsk"
-
-         else
-            "English"
-        )
-    , Button.iconOnly [ Button.ghost, Button.small, Button.onClick config.toggleDensity ]
-        Icon.rows
-        (Copy.text (Settings.locale settings)
-            (if Settings.density settings == Theme.Compact then
-                "Comfortable"
-
-             else
-                "Compact"
-            )
-        )
-    , Button.view [ Button.ghost, Button.small, Button.onClick config.logout, Button.disabled (not config.canLogout) ] (Copy.text (Settings.locale settings) "Sign out")
+    [ Button.view [ Button.ghost, Button.small, Button.onClick config.toggleLocale, Button.settings settings ] (Copy.languageToggle (Settings.locale settings))
+    , Button.view [ Button.ghost, Button.small, Button.onClick config.logout, Button.disabled (not config.canLogout), Button.settings settings ] (Copy.signOut (Settings.locale settings))
     ]
+
+
+{-| The account menu: the settings page, and with `--demo` "Switch demo user" listing the
+demo users of the organisation (the person's own entry is checked).
+-}
+userMenu : Context -> (Menu.Msg -> msg) -> Menu.State -> { switchTo : DemoUser -> msg, users : List DemoUser } -> Html msg
+userMenu ctx toMsg state config =
+    let
+        org =
+            ctx.user.actor.org
+
+        demoItems =
+            if ctx.user.demo && not (List.isEmpty config.users) then
+                [ Menu.submenu (Shell.switchDemoUser ctx.locale)
+                    (config.users
+                        |> List.filter (\user -> user.organisation == org)
+                        |> List.map (\user -> Menu.checkItem (user.name ++ " · " ++ user.role) (user.email == ctx.user.email) (config.switchTo user))
+                    )
+                ]
+
+            else
+                []
+    in
+    Menu.view toMsg
+        [ Menu.kebab (Shell.accountMenu ctx.locale)
+        , Menu.alignEnd
+        , Menu.settings ctx.settings
+        , Menu.items (Menu.link (Copy.settings ctx.locale) (Link.internal (Route.href (Route org Route.Settings))) :: demoItems)
+        ]
+        state
 
 
 {-| The dismissable notice above the page, or nothing.
 -}
-notice : msg -> Maybe ( Theme.Tone, String ) -> Html msg
-notice onDismiss current =
+notice : Settings -> msg -> Maybe ( Theme.Tone, String ) -> Html msg
+notice settings onDismiss current =
     case current of
         Nothing ->
             Html.text ""
 
         Just ( tone, message ) ->
-            Alert.view [ Alert.tone tone, Alert.onDismiss onDismiss, Alert.polite ] message
+            Alert.view [ Alert.tone tone, Alert.onDismiss onDismiss, Alert.polite, Alert.settings settings ] message

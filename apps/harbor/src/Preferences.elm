@@ -1,73 +1,52 @@
-module Preferences exposing (Saved, apply, decoder, encode, toggleDensity, toggleLocale)
+module Preferences exposing (fromFlags, withUser)
 
-{-| The person's language and density, as the server stores them under
-`P/preferences`.
+{-| Where the settings come from: the page's flags (`boot.js`) and the session answer. The
+person's own choices are language, mode and density (`Settings.encodePreferences`).
 -}
 
+import Api exposing (User)
 import Json.Decode as D
-import Json.Encode as E
 import Klar.Locale as Locale
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Theme as Theme
+import Zone
 
 
-type alias Saved =
-    { locale : String, density : String }
+{-| The flags are `{ seed, language, preferences }`: `preferences` is the text
+`encodePreferences` wrote last time, or null on a first visit, when the browser's language
+chooses between Norwegian and English. The decoder never fails.
+-}
+fromFlags : D.Value -> Settings
+fromFlags flags =
+    let
+        language =
+            D.decodeValue (D.field "language" D.string) flags |> Result.withDefault "en"
+
+        locale =
+            if List.any (\prefix -> String.startsWith prefix (String.toLower language)) [ "nb", "no", "nn" ] then
+                Locale.nb
+
+            else
+                Locale.default
+
+        base =
+            Settings.default |> Settings.withTheme Theme.ocean |> Settings.withLocale locale
+    in
+    case D.decodeValue (D.field "preferences" (D.nullable D.string)) flags of
+        Ok (Just text) ->
+            D.decodeString (Settings.preferencesDecoder base) text |> Result.withDefault base
+
+        _ ->
+            base
 
 
-decoder : D.Decoder Saved
-decoder =
-    D.map2 Saved (D.field "locale" D.string) (D.field "density" D.string)
-
-
-encode : Settings -> E.Value
-encode settings =
-    E.object
-        [ ( "locale", E.string (Locale.toCode (Settings.locale settings)) )
-        , ( "density"
-          , E.string
-                (if Settings.density settings == Theme.Compact then
-                    "compact"
-
-                 else
-                    "comfortable"
-                )
-          )
-        ]
-
-
-apply : Saved -> Settings -> Settings
-apply saved settings =
-    settings
-        |> Settings.withLocale (Locale.fromCode saved.locale |> Maybe.withDefault Locale.en)
-        |> Settings.withDensity
-            (if saved.density == "compact" then
-                Theme.Compact
-
-             else
-                Theme.Comfortable
-            )
-
-
-toggleLocale : Settings -> Settings
-toggleLocale settings =
-    Settings.withLocale
-        (if Locale.toCode (Settings.locale settings) == "en" then
-            Locale.nb
-
-         else
-            Locale.en
-        )
-        settings
-
-
-toggleDensity : Settings -> Settings
-toggleDensity settings =
-    Settings.withDensity
-        (if Settings.density settings == Theme.Compact then
-            Theme.Comfortable
-
-         else
-            Theme.Compact
-        )
-        settings
+{-| What the session answer sets: the organisation's zone and the person's saved
+preferences (an object without the keys leaves the settings as they are).
+-}
+withUser : User -> Settings -> Settings
+withUser user settings =
+    let
+        zoned =
+            Settings.withZone (Zone.toZone user.zone) settings
+    in
+    D.decodeValue (Settings.preferencesDecoder zoned) user.preferences |> Result.withDefault zoned

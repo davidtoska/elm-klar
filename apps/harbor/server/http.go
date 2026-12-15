@@ -91,7 +91,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	h.Set("Cache-Control", "no-cache")
 	switch r.URL.Path {
-	case "/main.js", "/boot.js":
+	case "/main.js", "/boot.js", "/print.css":
 		http.ServeFileFS(w, r, s.files, strings.TrimPrefix(r.URL.Path, "/"))
 	case "/favicon.ico":
 		w.WriteHeader(204)

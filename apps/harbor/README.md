@@ -11,6 +11,19 @@ substantial connected paths, not a claim that every requirement in
 [SPEC.md](SPEC.md) or its independent evaluation gates is complete. See the
 [coverage matrix](COVERAGE.md) and [consumer findings](FINDINGS.md).
 
+## Status (H7, client foundation)
+
+H7 gives the client its foundation: `Route.elm` (typed fragment routes, `parse`/`href`/`title`,
+round-trip tested), `Context.elm` (settings, language, the signed-in person with the permission
+names of the session, `can`), `Zone.elm` (the organisation's clock changes as `Time.customZone`),
+`Page/Settings` (language, mode, density, saved per person on the server and in `localStorage`
+under `harbor.preferences` through the one port), `Page/NotFound` and `Page/NoAccess`, a
+navigation built from `can`, the account menu with "Switch demo user" (`--demo` only), `Copy.elm`
+and `Copy/Shell.elm` as functions in both languages, `public/boot.js`, `print.css`, and the test
+kit: `npm run test:elm` (`tests/`), `scripts/lib-harbor.mjs` and the browser file with C1, C2, C3,
+C10, C13 and J13-J16. The document title is `<page> - Harbor`. `#/harbor/audit` needs `audit.read`
+and is Not found for those who hold it until H25.
+
 ## Status (H4, schema v2 B)
 
 H4 (migration 3 "projection") adds typed columns to `records` (number, date, amount, amount_nok,
