@@ -8,6 +8,7 @@ import Api
 import Api.Customers
 import Api.Invoices
 import Api.Json
+import Copy.Customers as Words
 import Copy.Legacy exposing (Key(..), statusBadge, t)
 import Html exposing (Html)
 import Json.Encode as Encode
@@ -53,6 +54,14 @@ type alias Fields =
     , vatNo : Form.Field String
     , paymentDays : Form.Field (Maybe Float)
     , active : Form.Field Bool
+    , orgNo : Form.Field String
+    , address : Form.Field String
+    , postalCode : Form.Field String
+    , city : Form.Field String
+    , contactName : Form.Field String
+    , phone : Form.Field String
+    , language : Form.Field (Maybe String)
+    , creditLimit : Form.Field (Maybe Float)
     }
 
 
@@ -64,6 +73,14 @@ type alias Values =
     , vatNo : Maybe String
     , paymentDays : Float
     , active : Bool
+    , orgNo : Maybe String
+    , address : Maybe String
+    , postalCode : Maybe String
+    , city : Maybe String
+    , contactName : Maybe String
+    , phone : Maybe String
+    , language : String
+    , creditLimit : Maybe Float
     }
 
 
@@ -75,8 +92,16 @@ form =
         |> Spec.with (Spec.text "Country" |> Spec.required |> Spec.rules [ Validate.minLength 2, Validate.maxLength 2 ])
         |> Spec.with (Spec.choice Ids.string "Currency" |> Spec.required)
         |> Spec.with (Spec.text "VAT number" |> Spec.serverKey "vatNo" |> Spec.rules [ Validate.maxLength 20 ])
-        |> Spec.with (Spec.number "Payment days" |> Spec.required |> Spec.whole |> Spec.range 0 180 |> Spec.serverKey "paymentDays")
+        |> Spec.with (Spec.number "Payment days" |> Spec.required |> Spec.whole |> Spec.range 0 120 |> Spec.serverKey "paymentDays")
         |> Spec.with (Spec.toggle "Active")
+        |> Spec.with (Spec.text "Organisation number" |> Spec.serverKey "orgNo" |> Spec.rules [ Validate.maxLength 20 ])
+        |> Spec.with (Spec.text "Address" |> Spec.rules [ Validate.maxLength 120 ])
+        |> Spec.with (Spec.text "Postal code" |> Spec.serverKey "postalCode" |> Spec.rules [ Validate.maxLength 12 ])
+        |> Spec.with (Spec.text "City" |> Spec.rules [ Validate.maxLength 60 ])
+        |> Spec.with (Spec.text "Contact person" |> Spec.serverKey "contactName" |> Spec.rules [ Validate.maxLength 100 ])
+        |> Spec.with (Spec.text "Phone" |> Spec.rules [ Validate.maxLength 40 ])
+        |> Spec.with (Spec.choice Ids.string "Language" |> Spec.required)
+        |> Spec.with (Spec.number "Credit limit" |> Spec.serverKey "creditLimit")
         |> Spec.build
 
 
@@ -147,6 +172,7 @@ blank =
         |> Form.set fields.currency (Just "NOK")
         |> Form.set fields.paymentDays (Just 30)
         |> Form.set fields.active True
+        |> Form.set fields.language (Just "nb")
         |> Form.markClean
 
 
@@ -193,6 +219,20 @@ toForm customer =
         |> Form.set fields.vatNo customer.vatNo
         |> Form.set fields.paymentDays (Just (toFloat customer.paymentDays))
         |> Form.set fields.active customer.active
+        |> Form.set fields.orgNo customer.orgNo
+        |> Form.set fields.address customer.address
+        |> Form.set fields.postalCode customer.postalCode
+        |> Form.set fields.city customer.city
+        |> Form.set fields.contactName customer.contactName
+        |> Form.set fields.phone customer.phone
+        |> Form.set fields.language (Just customer.language)
+        |> Form.set fields.creditLimit
+            (if customer.creditLimit == 0 then
+                Nothing
+
+             else
+                Just (toFloat customer.creditLimit / 100)
+            )
         |> Form.markClean
 
 
@@ -206,6 +246,14 @@ encode revision values =
         , ( "vatNo", Encode.string (Maybe.withDefault "" values.vatNo) )
         , ( "paymentDays", Encode.int (round values.paymentDays) )
         , ( "active", Encode.bool values.active )
+        , ( "orgNo", Encode.string (Maybe.withDefault "" values.orgNo) )
+        , ( "address", Encode.string (Maybe.withDefault "" values.address) )
+        , ( "postalCode", Encode.string (Maybe.withDefault "" values.postalCode) )
+        , ( "city", Encode.string (Maybe.withDefault "" values.city) )
+        , ( "contactName", Encode.string (Maybe.withDefault "" values.contactName) )
+        , ( "phone", Encode.string (Maybe.withDefault "" values.phone) )
+        , ( "language", Encode.string values.language )
+        , ( "creditLimit", Encode.int (round (Maybe.withDefault 0 values.creditLimit * 100)) )
         , ( "version", Encode.int revision )
         ]
 
@@ -515,6 +563,17 @@ invoiceItem settings row =
 
 customerList : Settings -> Api.Customers.Customer -> Html Msg
 customerList settings c =
+    let
+        locale =
+            Settings.locale settings
+
+        nonEmpty text =
+            if String.isEmpty text then
+                Nothing
+
+            else
+                Just text
+    in
     DescriptionList.view [ DescriptionList.columns 2, DescriptionList.settings settings ]
         [ DescriptionList.text (t settings ColNumber) c.number
         , DescriptionList.text (t settings ColName) c.name
@@ -542,7 +601,20 @@ customerList settings c =
              else
                 t settings No
             )
+        , DescriptionList.maybe (Words.orgNo locale) (nonEmpty c.orgNo)
+        , DescriptionList.maybe (Words.contactName locale) (nonEmpty c.contactName)
+        , DescriptionList.maybe (Words.phone locale) (nonEmpty c.phone)
+        , DescriptionList.maybe (Words.address locale) (nonEmpty (String.join ", " (List.filter (not << String.isEmpty) [ c.address, c.postalCode ++ " " ++ c.city |> String.trim ])))
+        , DescriptionList.text (Words.language locale)
+            (if c.language == "nb" then
+                Words.languageNb locale
+
+             else
+                Words.languageEn locale
+            )
         , DescriptionList.text (t settings ColOutstanding) (Ui.money settings c.outstanding)
+        , DescriptionList.text (Words.overdueAmount locale) (Ui.money settings c.overdue)
+        , DescriptionList.maybe (Words.lastInvoice locale) (nonEmpty c.lastInvoice |> Maybe.map (Ui.date settings))
         , DescriptionList.text (t settings PageInvoices) (String.fromInt c.invoices)
         ]
 
@@ -550,6 +622,9 @@ customerList settings c =
 viewForm : Settings -> Model -> Html Msg
 viewForm settings model =
     let
+        locale =
+            Settings.locale settings
+
         title =
             if model.mode == New then
                 t settings NewCustomer
@@ -581,6 +656,14 @@ viewForm settings model =
                     , ( Form.domId fields.currency, t settings ColCurrency )
                     , ( Form.domId fields.vatNo, t settings ColVatNo )
                     , ( Form.domId fields.paymentDays, t settings ColPaymentDays )
+                    , ( Form.domId fields.orgNo, Words.orgNo locale )
+                    , ( Form.domId fields.address, Words.address locale )
+                    , ( Form.domId fields.postalCode, Words.postalCode locale )
+                    , ( Form.domId fields.city, Words.city locale )
+                    , ( Form.domId fields.contactName, Words.contactName locale )
+                    , ( Form.domId fields.phone, Words.phone locale )
+                    , ( Form.domId fields.language, Words.language locale )
+                    , ( Form.domId fields.creditLimit, Words.creditLimit locale )
                     ]
                 , body =
                     \bound f ->
@@ -595,6 +678,17 @@ viewForm settings model =
                             , Form.textInput bound f.vatNo [ TextInput.label (t settings ColVatNo), TextInput.settings settings ]
                             , Form.numberInput bound f.paymentDays [ NumberInput.label (t settings ColPaymentDays), NumberInput.decimals 0, NumberInput.settings settings ]
                             , Form.switch bound f.active [ Switch.label (t settings ColActive), Switch.settings settings ]
+                            , Form.textInput bound f.orgNo [ TextInput.label (Words.orgNo locale), TextInput.settings settings ]
+                            , Form.select bound
+                                f.language
+                                (Remote.Loaded [ Select.option "nb" (Words.languageNb locale), Select.option "en" (Words.languageEn locale) ])
+                                [ Select.label (Words.language locale), Select.settings settings ]
+                            , Form.textInput bound f.contactName [ TextInput.label (Words.contactName locale), TextInput.settings settings ]
+                            , Form.textInput bound f.phone [ TextInput.label (Words.phone locale), TextInput.settings settings ]
+                            , Form.textInput bound f.address [ TextInput.label (Words.address locale), TextInput.settings settings ]
+                            , Form.textInput bound f.postalCode [ TextInput.label (Words.postalCode locale), TextInput.settings settings ]
+                            , Form.textInput bound f.city [ TextInput.label (Words.city locale), TextInput.settings settings ]
+                            , Form.numberInput bound f.creditLimit [ NumberInput.label (Words.creditLimit locale), NumberInput.decimals 2, NumberInput.settings settings ]
                             ]
                         ]
                 }

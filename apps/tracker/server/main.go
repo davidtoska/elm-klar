@@ -88,7 +88,11 @@ func main() {
 	}
 	defer store.db.Close()
 	if o.demo {
-		if err = store.seed(size); err != nil {
+		if err = store.checkSeedVersion(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		if err = seedDemo(store, osloMidnight(clockFor(o, started)()), size); err != nil {
 			log.Fatal(err)
 		}
 	}

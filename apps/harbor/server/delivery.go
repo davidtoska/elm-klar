@@ -34,7 +34,7 @@ func (o Operation) shipment(r Record) (Record, error) {
 			return r, e
 		}
 		if total < q {
-			return r, fail(409, "stock_unavailable", "Not enough eligible reserved goods. Allocate stock or resolve the quality hold first.")
+			return r, fail(409, "stockUnavailable", "Not enough eligible reserved goods. Allocate stock or resolve the quality hold first.")
 		}
 		if o.command.Action == "pack" {
 			r.Status = "packed"
@@ -52,7 +52,7 @@ func (o Operation) shipment(r Record) (Record, error) {
 					return r, e
 				}
 				if balance < take {
-					return r, fail(409, "stock_unavailable", "Physical stock does not cover the shipment.")
+					return r, fail(409, "stockUnavailable", "Physical stock does not cover the shipment.")
 				}
 				if _, e = o.db.Exec(`UPDATE reservations SET quantity=quantity-? WHERE id=? AND quantity>=?`, take, str(item, "id"), take); e != nil {
 					return r, e
@@ -87,7 +87,7 @@ func (o Operation) shipment(r Record) (Record, error) {
 			}
 		}
 		if !found {
-			return r, fail(409, "line_missing", "The order line no longer exists.")
+			return r, fail(409, "lineMissing", "The order line no longer exists.")
 		}
 		order.Data["lines"] = lines
 		if deliveredQuantity(order) == orderedQuantity(order) {
@@ -174,11 +174,11 @@ func (o Operation) returnGoods(r Record) (Record, error) {
 			}
 		}
 		if amount <= 0 {
-			return r, fail(409, "evidence_missing", "A delivered priced line is required for credit.")
+			return r, fail(409, "evidenceMissing", "A delivered priced line is required for credit.")
 		}
 		var invoiceID string
 		if e = o.db.QueryRow(`SELECT id FROM records WHERE org=? AND kind='invoices' AND parent=? AND json_extract(data,'$.direction')='customer'`, r.Org, order.ID).Scan(&invoiceID); e != nil {
-			return r, fail(409, "invoice_missing", "Issue the original invoice before posting a credit.")
+			return r, fail(409, "invoiceMissing", "Issue the original invoice before posting a credit.")
 		}
 		credit, e := o.add("credits", "Credit · "+r.Title, "posted", invoiceID, r.Customer, "", Object{"amount": amount, "currency": str(order.Data, "currency"), "return": r.ID, "reason": f["reason"], "approvedBy": o.actor.ID})
 		if e != nil {

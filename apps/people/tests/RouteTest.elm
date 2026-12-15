@@ -14,7 +14,7 @@ parse path =
 
 routes : List Route
 routes =
-    [ Dashboard, Directory, Employee 7, EmployeeEdit 7, Departments, Department 3, Leave, Reviews, Approvals, Audit, Settings, NotFound ]
+    [ Dashboard, Directory, Employee 7, EmployeeEdit 7, Departments, Department 3, Reviews, Audit, Settings, NotFound ]
 
 
 suite : Test

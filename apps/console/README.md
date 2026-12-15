@@ -8,6 +8,8 @@ Plan: `.autobuild/apps/console.md`. Specification: `SPEC.md`. Friction with Klar
 
 ## Status
 
+Slice S4 (pattern slice, partly, 15 Dec 2026): server `PUT /api/tenants/{tenant}` (version, 409 `conflict` with `current`), `POST /api/tenants/{id}/transition` (activate, suspend, reactivate, cancel, restore), `POST /api/tenants/bulk` (`bulkTarget`: ids or matching + except; add/remove tag), `GET /api/tenants/tags`, `GET /api/tenants/export.csv` (`export.go`), `GET|PUT /api/saved-views/{list}` (own + three shared, `savedviews.go`), the `trail` in the tenant answer. Client: Edit tenant (`Page/TenantEdit`, the form pattern) with the 409 merge, an Edit button on the overview; `tests/` (RouteTest, ApiTest; 20 cases, `npm run test:elm`). Run B13 L14 added: `LeaveGuard` in Main (leaving a dirty edit form asks; a lost session keeps the draft, C13), one write per double Save (C7), the lifecycle actions on the overview (`SplitButton`, `ConfirmDialog` with a reason for suspend and cancel, the slug typed for cancel, the server's refusal shown in the dialog), "Recent activity" (`Timeline` from `trail`), the CSV export link on Tenants (C15 CSV part), and `PATTERNS.md`. Run B13 L22 added on Tenants: saved views (own on the server, the three shared ones locked), bulk add/remove tag through `ServerList.target` (ids, or `matching` + `except`), quick pills (Trials, Suspended, Enterprise), C12, and dropped the hand-made address guard (`ServerList.fromQueryString` handles its own echo). Not yet in the client: the theme field on the edit form.
+
 Slice S1 (server foundation) and S2 (client shell) are built. The server has the two-scope
 authorisation, tenants, members, plans, sessions, preferences, audit, idempotency, the seed and the Go
 tests. The client has the shell (side navigation by permission, user menu, toasts), Sign in with the
@@ -111,7 +113,12 @@ an unknown sort key or filter value is 422 with the parameter's name.
 | `GET /api/permissions` | signed in | the 31 tenant permissions in nine groups and the five system roles |
 | `GET /api/plans`, `GET /api/plans/{id}` | signed in | plans with current prices and limits |
 | `GET /api/tenants` | staff, `tenant.read` | list; filters status, plan, country, region, tag, industry, from, to, mrrMin, mrrMax; sorts name, status, plan, seats, mrr, created, lastActivity |
-| `GET /api/tenants/{tenant}` | tenant scope, `org.read` | the tenant with counts and the caller's permissions |
+| `GET /api/tenants/{tenant}` | tenant scope, `org.read` | the tenant with counts, the caller's permissions and `trail` (last ten audit rows) |
+| `PUT /api/tenants/{tenant}` | tenant scope, `org.update` | edit with `version`; 409 `conflict` with `current` |
+| `POST /api/tenants/{id}/transition` | staff, `tenant.transition` | `event`, `reason` (10+ for suspend, cancel), `confirm` = slug for cancel |
+| `POST /api/tenants/bulk` | staff, `tenant.update` | `ids` or `matching` + `except`; `addTag`/`removeTag`; at most 500 rows |
+| `GET /api/tenants/tags`, `GET /api/tenants/export.csv` | staff, `tenant.read` | distinct tags; CSV of the list's filters, audited |
+| `GET`, `PUT /api/saved-views/{list}` | signed in | `{own, shared}`; only `own` is stored, under 64 KiB |
 | `GET /api/tenants/{tenant}/members`, `.../members/{id}` | tenant scope, `member.read` | list (filters role, status, mfa, from, to) and detail with sessions and trail |
 
 A member gets 404 for another tenant and 403 for a missing permission.
@@ -128,8 +135,8 @@ Numbers as they are after S1, measured at 14 Dec 2026 on a loaded machine.
 | Small seed | under 1 s, 600 rows | 141 ms on a loaded machine (printed by `go test ./server -short -v`; the largest table has 512 rows) |
 | `go test ./server -short` | 20 s | 11.0 s (the run prints its own time) |
 | Largest table at the full seed | 50 000+ | not yet (users 36 012; the other areas add theirs) |
-| elm-test, browser cases | 15+, 22+ | 0, 0 (S2 and S4) |
-| klar-lint | 0 and 0 | no Elm yet |
+| elm-test, browser cases | 15+, 22+ | 20, 23 |
+| klar-lint | 0 and 0 | 0 and 0 |
 
 ## Deploy
 

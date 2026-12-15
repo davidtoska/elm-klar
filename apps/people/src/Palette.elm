@@ -48,11 +48,9 @@ view config state =
             [ go (Copy.navDashboard lang) Icon.home Route.Dashboard |> CommandPalette.withKeywords [ "home", "dashboard" ]
             , go (Copy.navDirectory lang) Icon.users Route.Directory |> CommandPalette.withKeywords [ "employees", "people", "ansatte" ]
             , go (pick "Organisasjon" "Organization") Icon.building Route.Departments |> CommandPalette.withKeywords [ "departments", "avdelinger", "org chart" ]
-            , go (Copy.navLeave lang) Icon.calendar Route.Leave
             , go (Copy.navReviews lang) Icon.layers Route.Reviews
             , go (Copy.navSettings lang) Icon.settings Route.Settings
             ]
-                ++ permitted "leave.approve" [ go (pick "Godkjenninger" "Leave approvals") Icon.check Route.Approvals |> CommandPalette.withKeywords [ "approve", "godkjenn" ] ]
                 ++ permitted "audit.view" [ go (pick "Revisjonslogg" "Audit log") Icon.list Route.Audit |> CommandPalette.withKeywords [ "audit", "log" ] ]
 
         employeeItems : SearchResult -> List (CommandPalette.Item msg)

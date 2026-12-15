@@ -20,6 +20,14 @@ var f2WriteRoutes = map[string]bool{
 	"PUT /api/preferences":      true,
 	"PUT /api/preferences/ui":   true,
 	"PUT /api/session/password": true,
+	// the route writes of F7 are hit by routes_test.go
+	"POST /api/routes":                   true,
+	"PUT /api/routes/{id}":               true,
+	"DELETE /api/routes/{id}":            true,
+	"PUT /api/routes/{id}/stops":         true,
+	"POST /api/routes/{id}/stops/insert": true,
+	"POST /api/routes/{id}/stops/remove": true,
+	"POST /api/routes/{id}/status":       true,
 }
 
 func TestSecurityHeaders(t *testing.T) {

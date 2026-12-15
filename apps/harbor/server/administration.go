@@ -1,39 +1,68 @@
 package main
 
 import (
+	"database/sql"
+	"encoding/json"
+	"errors"
 	"fmt"
-	"net/http"
 	"time"
 )
 
-func (s *Server) preferences(w http.ResponseWriter, r *http.Request, a Actor) {
-	if r.Method == "GET" {
-		locale, density := "en", "comfortable"
-		_ = s.store.db.QueryRow(`SELECT locale,density FROM preferences WHERE org=? AND actor=?`, a.Org, a.ID).Scan(&locale, &density)
-		respond(w, 200, Object{"locale": locale, "density": density})
+// defaultPreferences are the three tokens of COMMON 1.14 before a person has chosen.
+const defaultPreferences = `{"locale":"en","mode":"system","density":"normal"}`
+
+var preferenceTokens = map[string][]string{
+	"locale":  {"en", "nb"},
+	"mode":    {"light", "dark", "system"},
+	"density": {"compact", "normal", "comfortable"},
+}
+
+func (st *Store) preferencesOf(a Actor) (json.RawMessage, error) {
+	var text string
+	e := st.db.QueryRow(`SELECT json FROM preferences WHERE org=? AND actor=?`, a.Org, a.ID).Scan(&text)
+	if errors.Is(e, sql.ErrNoRows) {
+		return json.RawMessage(defaultPreferences), nil
+	}
+	return json.RawMessage(text), e
+}
+
+func (c *Ctx) getPreferences() {
+	prefs, e := c.s.store.preferencesOf(c.a)
+	if e != nil {
+		respondError(c.w, e)
 		return
 	}
-	if r.Method != "POST" {
-		respondError(w, fail(405, "method", "Unsupported preference method."))
+	respond(c.w, 200, prefs)
+}
+
+// putPreferences takes any of locale, mode and density; each must be one of its tokens, and a
+// key that is left out keeps its stored value.
+func (c *Ctx) putPreferences() {
+	var input map[string]string
+	if e := readJSON(c.w, c.r, &input); e != nil {
+		respondError(c.w, e)
 		return
 	}
-	var input struct {
-		Locale  string `json:"locale"`
-		Density string `json:"density"`
-	}
-	if e := readJSON(w, r, &input); e != nil {
-		respondError(w, e)
+	stored, e := c.s.store.preferencesOf(c.a)
+	if e != nil {
+		respondError(c.w, e)
 		return
 	}
-	if !contains([]string{"en", "nb"}, input.Locale) || !contains([]string{"compact", "comfortable"}, input.Density) {
-		respondError(w, invalid("preferences", "Unsupported language or density."))
+	var current map[string]string
+	_ = json.Unmarshal(stored, &current)
+	for key, value := range input {
+		if !contains(preferenceTokens[key], value) {
+			respondError(c.w, invalid(key, "Unsupported value for "+key+"."))
+			return
+		}
+		current[key] = value
+	}
+	text := encoded(current)
+	if _, e = c.s.store.db.Exec(`INSERT INTO preferences VALUES(?,?,?) ON CONFLICT(org,actor) DO UPDATE SET json=excluded.json`, c.a.Org, c.a.ID, text); e != nil {
+		respondError(c.w, e)
 		return
 	}
-	if _, e := s.store.db.Exec(`INSERT INTO preferences VALUES(?,?,?,?) ON CONFLICT(org,actor) DO UPDATE SET locale=excluded.locale,density=excluded.density`, a.Org, a.ID, input.Locale, input.Density); e != nil {
-		respondError(w, e)
-		return
-	}
-	respond(w, 200, Object{"saved": true})
+	respond(c.w, 200, json.RawMessage(text))
 }
 
 func (o Operation) membership(r Record) (Record, error) {
@@ -97,7 +126,7 @@ func (o Operation) prepareBulk() (Record, error) {
 	for _, r := range targets {
 		items = append(items, Object{"target": r.ID, "title": r.Title, "revision": r.Revision, "before": str(r.Data, "owner"), "after": f["owner"], "status": "pending", "reason": ""})
 	}
-	return o.add("bulk-jobs", fmt.Sprintf("Reassign %d tasks to %s", len(items), f["owner"]), "prepared", "", "", "", Object{"query": f["search"], "owner": f["owner"], "rows": items, "count": len(items), "expires": time.Now().Add(30 * time.Minute).UTC().Format(time.RFC3339), "succeeded": 0, "failed": 0})
+	return o.add("bulk-jobs", fmt.Sprintf("Reassign %d tasks to %s", len(items), f["owner"]), "prepared", "", "", "", Object{"query": f["search"], "owner": f["owner"], "rows": items, "count": len(items), "expires": clock().Add(30 * time.Minute).UTC().Format(time.RFC3339), "succeeded": 0, "failed": 0})
 }
 func (o Operation) bulk(r Record) (Record, error) {
 	if o.command.Action == "cancel" {
@@ -105,8 +134,8 @@ func (o Operation) bulk(r Record) (Record, error) {
 		return r, o.save(&r)
 	}
 	expires, e := time.Parse(time.RFC3339, str(r.Data, "expires"))
-	if e != nil || time.Now().After(expires) {
-		return r, fail(409, "plan_expired", "This captured plan expired. Prepare a new plan for remaining tasks.")
+	if e != nil || clock().After(expires) {
+		return r, fail(409, "planExpired", "This captured plan expired. Prepare a new plan for remaining tasks.")
 	}
 	if e = o.owner(str(r.Data, "owner")); e != nil {
 		return r, e

@@ -449,5 +449,5 @@ func TestIdempotencyMissing(t *testing.T) {
 
 // walkPath fills the placeholders of a route pattern with values that exist in the small seed.
 func walkPath(pattern string) string {
-	return strings.NewReplacer("{list}", "logs", "{key}", "payments").Replace(pattern)
+	return strings.NewReplacer("{list}", "logs", "{key}", "payments", "{name}", "errorRate", "{id}", "1").Replace(pattern)
 }

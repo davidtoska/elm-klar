@@ -5,7 +5,6 @@ and the stored preferences. Anything missing or malformed falls back to the defa
 -}
 
 import Json.Decode as Decode
-import Json.Encode as Encode
 import Klar.Locale as Locale
 import Klar.Settings as Settings exposing (Settings)
 
@@ -19,7 +18,7 @@ decode raw =
     let
         flags =
             Decode.decodeValue decoder raw
-                |> Result.withDefault { seed = "seed", language = "en", preferences = Encode.object [] }
+                |> Result.withDefault { seed = "seed", language = "en", preferences = Nothing }
 
         fallback =
             Settings.default
@@ -27,14 +26,15 @@ decode raw =
     in
     { seed = flags.seed
     , settings =
-        Decode.decodeValue (Settings.preferencesDecoder fallback) flags.preferences
-            |> Result.withDefault fallback
+        flags.preferences
+            |> Maybe.andThen (Decode.decodeString (Settings.preferencesDecoder fallback) >> Result.toMaybe)
+            |> Maybe.withDefault fallback
     }
 
 
-decoder : Decode.Decoder { seed : String, language : String, preferences : Decode.Value }
+decoder : Decode.Decoder { seed : String, language : String, preferences : Maybe String }
 decoder =
     Decode.map3 (\seed language preferences -> { seed = seed, language = language, preferences = preferences })
         (Decode.oneOf [ Decode.field "seed" Decode.string, Decode.succeed "seed" ])
         (Decode.oneOf [ Decode.field "language" Decode.string, Decode.succeed "en" ])
-        (Decode.oneOf [ Decode.field "preferences" Decode.value, Decode.succeed (Encode.object []) ])
+        (Decode.oneOf [ Decode.field "preferences" (Decode.nullable Decode.string), Decode.succeed Nothing ])

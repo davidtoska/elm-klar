@@ -6,6 +6,8 @@ module Api.People exposing
     , SectionRow
     , Student
     , StudentRow
+    , Trail
+    , TrailChange
     , childrenDecoder
     , groupsDecoder
     , sectionRowDecoder
@@ -34,7 +36,23 @@ type alias StudentRow =
     , status : String
     , full : Bool
     , email : Maybe String
+    , primaryGuardian : Maybe String
     }
+
+
+{-| One row of the audit trail of a record, with the fields it changed.
+-}
+type alias Trail =
+    { id : Int
+    , at : Int
+    , user : String
+    , summary : String
+    , changes : List TrailChange
+    }
+
+
+type alias TrailChange =
+    { field : String, from : String, to : String }
 
 
 type alias GuardianRef =
@@ -79,6 +97,7 @@ type alias Student =
     , version : Int
     , groupId : Maybe Int
     , detail : Maybe Detail
+    , trail : List Trail
     }
 
 
@@ -119,6 +138,48 @@ studentRowDecoder =
         |> req "status" Decode.string
         |> req "view" (Decode.map (\view -> view == "full") Decode.string)
         |> Decode.andThen (\build -> Decode.map build (maybeString "email"))
+        |> Decode.andThen (\build -> Decode.map build (maybeString "primaryGuardian"))
+
+
+{-| The trail of a record: `[{ id, at, user, action, summary, detail }]` where `detail` is the
+text of `{"changes":[{field, from, to}]}`.
+-}
+trailDecoder : Decoder (List Trail)
+trailDecoder =
+    Decode.oneOf
+        [ Decode.field "trail" (Decode.list trailRow)
+        , Decode.succeed []
+        ]
+
+
+trailRow : Decoder Trail
+trailRow =
+    Decode.map5 Trail
+        (Decode.field "id" Decode.int)
+        (Decode.field "at" Decode.int)
+        (Decode.field "user" Decode.string)
+        (Decode.field "summary" Decode.string)
+        (Decode.field "detail" Decode.string
+            |> Decode.map
+                (\text ->
+                    Decode.decodeString (Decode.field "changes" (Decode.list changeDecoder)) text
+                        |> Result.withDefault []
+                )
+        )
+
+
+changeDecoder : Decoder TrailChange
+changeDecoder =
+    Decode.map3 TrailChange
+        (Decode.field "field" Decode.string)
+        (Decode.field "from" (Decode.map scalar Decode.value))
+        (Decode.field "to" (Decode.map scalar Decode.value))
+
+
+scalar : Decode.Value -> String
+scalar value =
+    Decode.decodeValue (Decode.oneOf [ Decode.string, Decode.map String.fromInt Decode.int, Decode.map (\_ -> "") (Decode.null ()) ]) value
+        |> Result.withDefault ""
 
 
 studentDecoder : Decoder Student
@@ -139,10 +200,10 @@ studentDecoder =
                     |> Decode.andThen
                         (\view ->
                             if view == "full" then
-                                Decode.map (\detail -> build (Just detail)) detailDecoder
+                                Decode.map2 (\detail trail -> build (Just detail) trail) detailDecoder trailDecoder
 
                             else
-                                Decode.succeed (build Nothing)
+                                Decode.succeed (build Nothing [])
                         )
             )
 

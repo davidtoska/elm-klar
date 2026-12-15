@@ -17,7 +17,7 @@ type SavedView struct {
 	Name      string          `json:"name"`
 	Filters   json.RawMessage `json:"filters"`
 	Shared    bool            `json:"shared"`
-	CreatedAt string          `json:"createdAt"`
+	CreatedAt Moment          `json:"createdAt"`
 }
 
 func (s *Server) listViews(c *Ctx) (any, error) {
@@ -93,7 +93,7 @@ func (s *Server) createView(c *Ctx) (int, any, error) {
 	}
 	id, _ := res.LastInsertId()
 	c.note("create", "saved_view", id, "Saved view "+name)
-	return 201, SavedView{ID: id, UserID: c.actor.ID, OwnerName: c.actor.Name, ProjectID: in.ProjectID, Name: name, Filters: raw, Shared: in.Shared, CreatedAt: stamp}, nil
+	return 201, SavedView{ID: id, UserID: c.actor.ID, OwnerName: c.actor.Name, ProjectID: in.ProjectID, Name: name, Filters: raw, Shared: in.Shared, CreatedAt: Moment(stamp)}, nil
 }
 
 func (s *Server) deleteView(c *Ctx) (int, any, error) {

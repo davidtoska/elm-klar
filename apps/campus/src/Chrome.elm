@@ -1,4 +1,4 @@
-module Chrome exposing (Command(..), Env, Msg, State, focusShell, forPerson, init, listen, notify, overlays, saved, subscription, update)
+module Chrome exposing (Command(..), Env, Msg, State, announce, focusShell, forPerson, init, listen, notify, overlays, saved, subscription, update)
 
 {-| The parts of the frame that belong to no page: the command palette, the shortcut sheet, the
 toasts and the global shortcuts. Main owns one `State`, passes the settings and permissions in an
@@ -157,6 +157,17 @@ notify settings body state =
     let
         ( toasts, cmd ) =
             Toast.push [ Toast.tone Theme.Success, Toast.title (Copy.studentSaved (Settings.locale settings)), Toast.message body ] state.toasts
+    in
+    ( { state | toasts = toasts }, Cmd.map ToastMsg cmd )
+
+
+{-| A success toast with a title of the page's own (a bulk change).
+-}
+announce : String -> String -> State -> ( State, Cmd Msg )
+announce title body state =
+    let
+        ( toasts, cmd ) =
+            Toast.push [ Toast.tone Theme.Success, Toast.title title, Toast.message body ] state.toasts
     in
     ( { state | toasts = toasts }, Cmd.map ToastMsg cmd )
 

@@ -177,14 +177,14 @@ func (o Operation) orderChange(r Record) (Record, error) {
 		r.Data["decision"] = f["reason"]
 	case "commercial-review":
 		if r.CreatedBy == o.actor.ID {
-			return r, fail(403, "independent_review", "The proposer cannot approve this change.")
+			return r, fail(403, "independentReview", "The proposer cannot approve this change.")
 		}
 		r.Status = "planning review"
 		r.Data["commercialReviewer"] = o.actor.ID
 		r.Data["commercialReason"] = f["reason"]
 	case "planning-review":
 		if r.CreatedBy == o.actor.ID {
-			return r, fail(403, "independent_review", "The proposer cannot approve their own plan.")
+			return r, fail(403, "independentReview", "The proposer cannot approve their own plan.")
 		}
 		r.Status = "awaiting customer"
 		r.Data["planningReviewer"] = o.actor.ID
@@ -195,7 +195,7 @@ func (o Operation) orderChange(r Record) (Record, error) {
 			return r, e
 		}
 		if int64(order.Revision) != num(r.Data, "targetRevision") {
-			return r, fail(409, "outdated", "The order changed after this proposal. Prepare a fresh change for review.")
+			return r, conflictWith(o.actor, order, "The order changed after this proposal. Prepare a fresh change for review.")
 		}
 		if order.Customer != o.actor.Scope {
 			return r, fail(403, "scope", "Only the customer's contact may accept this change.")

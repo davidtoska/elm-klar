@@ -7,7 +7,6 @@ module Pages exposing (Msg, Page, empty, init, overlays, update, view)
 import Context exposing (Context, Out(..))
 import Html exposing (Html)
 import Klar.Overlay as Overlay exposing (Overlay)
-import Page.Approvals
 import Page.Audit
 import Page.Department
 import Page.Departments
@@ -15,7 +14,6 @@ import Page.Directory
 import Page.EmployeeDetail
 import Page.EmployeeForm
 import Page.Home
-import Page.Leave
 import Page.NoAccess
 import Page.NotFound
 import Page.Reviews
@@ -31,9 +29,7 @@ type Page
     | Form Page.EmployeeForm.Model
     | Department Page.Department.Model
     | Departments Page.Departments.Model
-    | Leave Page.Leave.Model
     | Reviews Page.Reviews.Model
-    | Approvals Page.Approvals.Model
     | Audit Page.Audit.Model
     | Settings Page.Settings.Model
 
@@ -45,9 +41,7 @@ type Msg
     | FormMsg Page.EmployeeForm.Msg
     | DepartmentMsg Page.Department.Msg
     | DepartmentsMsg Page.Departments.Msg
-    | LeaveMsg Page.Leave.Msg
     | ReviewsMsg Page.Reviews.Msg
-    | ApprovalsMsg Page.Approvals.Msg
     | AuditMsg Page.Audit.Msg
     | SettingsMsg Page.Settings.Msg
 
@@ -57,9 +51,6 @@ type Msg
 requires : Route -> Maybe String
 requires route =
     case route of
-        Route.Approvals ->
-            Just "leave.approve"
-
         Route.Audit ->
             Just "audit.view"
 
@@ -104,14 +95,8 @@ init ctx route query =
             Route.Department id ->
                 wrap Department DepartmentMsg (Page.Department.init ctx id)
 
-            Route.Approvals ->
-                wrap Approvals ApprovalsMsg (Page.Approvals.init ctx)
-
             Route.Audit ->
                 wrap Audit AuditMsg (Page.Audit.init ctx)
-
-            Route.Leave ->
-                wrap Leave LeaveMsg (Page.Leave.init ctx)
 
             Route.Reviews ->
                 wrap Reviews ReviewsMsg (Page.Reviews.init ctx)
@@ -154,14 +139,8 @@ update ctx msg page =
         ( DepartmentsMsg inner, Departments pm ) ->
             step Departments DepartmentsMsg (Page.Departments.update ctx inner pm)
 
-        ( LeaveMsg inner, Leave pm ) ->
-            step Leave LeaveMsg (Page.Leave.update ctx inner pm)
-
         ( ReviewsMsg inner, Reviews pm ) ->
             step Reviews ReviewsMsg (Page.Reviews.update ctx inner pm)
-
-        ( ApprovalsMsg inner, Approvals pm ) ->
-            step Approvals ApprovalsMsg (Page.Approvals.update ctx inner pm)
 
         ( AuditMsg inner, Audit pm ) ->
             step Audit AuditMsg (Page.Audit.update ctx inner pm)
@@ -227,14 +206,8 @@ draw ctx page =
         Departments pm ->
             Html.map DepartmentsMsg (Page.Departments.view ctx pm)
 
-        Leave pm ->
-            Html.map LeaveMsg (Page.Leave.view ctx pm)
-
         Reviews pm ->
             Html.map ReviewsMsg (Page.Reviews.view ctx pm)
-
-        Approvals pm ->
-            Html.map ApprovalsMsg (Page.Approvals.view ctx pm)
 
         Audit pm ->
             Html.map AuditMsg (Page.Audit.view ctx pm)
@@ -248,8 +221,5 @@ draw ctx page =
 overlays : Context -> Page -> List (Overlay Msg)
 overlays ctx page =
     case page of
-        Approvals pm ->
-            List.map (Overlay.map ApprovalsMsg) (Page.Approvals.overlays ctx pm)
-
         _ ->
             []

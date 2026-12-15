@@ -1,7 +1,9 @@
 module Page.Tenants exposing (Model, Msg, enter, init, update, view)
 
 {-| The Tenants list: a `ServerList` whose query lives in the address
-(`/tenants?sort=mrr&page=2`), with a filter bar on the server's filters.
+(`/tenants?sort=mrr&page=2`), with a filter bar on the server's filters, quick pills, saved
+views (the person's own on the server, the shared ones locked) and a bulk add or remove tag
+through `ServerList.target`.
 -}
 
 import Api
@@ -11,61 +13,104 @@ import Context exposing (Context, Out(..))
 import Copy
 import Copy.Tenants as Texts
 import Html exposing (Html)
+import Klar.Button as Button
 import Klar.FilterBar as FilterBar
+import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
+import Klar.Link as Link
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Remote as Remote exposing (Remote)
 import Klar.Rule as Rule
+import Klar.SavedViews as SavedViews exposing (SavedView)
 import Klar.ServerList as ServerList
 import Klar.Settings as Settings
 import Klar.Table as Table
 import Klar.Text as Text
+import Klar.TextInput as TextInput
+import Klar.Theme as Theme
 import Route
 import Ui
 
 
 type alias Model =
     { list : ServerList.State Int Tenant
-    , shown : Maybe String
+    , asked : Maybe ServerList.Request
+    , views : Remote ()
+    , saves : Int
+    , tag : String
+    , bulkBusy : Bool
+    , bulks : Int
     }
 
 
 type Msg
     = ListMsg (ServerList.Msg Tenant)
     | Answered ServerList.Request (Result Api.Failure (ServerList.Answer Tenant))
+    | ViewsLoaded (Result Api.Failure (List SavedView))
+    | ViewsSaved (Result Api.Failure (List SavedView))
+    | RetryViews
+    | TagTyped String
+    | BulkTag String
+    | BulkDone (Result Api.Failure { changed : Int, total : Int })
 
 
 {-| Nothing is asked until `enter`: the model is made before anyone is signed in.
 -}
 init : Model
 init =
-    { list = (ServerList.init "tenants" []).state, shown = Nothing }
+    { list = (ServerList.init "tenants" []).state
+    , asked = Nothing
+    , views = Remote.NotAsked
+    , saves = 0
+    , tag = ""
+    , bulkBusy = False
+    , bulks = 0
+    }
 
 
-{-| The route was entered, or its address changed: put the list where the address says.
-
-`shown` is the query the list last wrote into the address. The `replaceUrl` of `follow`
-comes back through `AppShell.update` as a new address; before the first answer
-`ServerList.fromQueryString` always asks again, and the new request makes the pending answer
-old, so following that echo would ask and replace without end (the page stopped answering
-after sign-in). An address that says what the list already shows is therefore left alone.
-
+{-| The route was entered, or its address changed: put the list where the address says, and
+load the saved views the first time. Every address goes to `ServerList.fromQueryString`,
+the echo of the list's own `replaceUrl` too: the library asks for nothing when the address
+says what its last step asked for.
 -}
 enter : Context -> String -> Model -> ( Model, Cmd Msg, List Out )
 enter context query model =
     let
-        step =
-            ServerList.fromQueryString query model.list
+        ( listed, cmd, out ) =
+            follow context model (ServerList.fromQueryString query model.list)
     in
-    if model.shown == Just (ServerList.toQueryString step.state) then
-        ( model, Cmd.none, [] )
+    case listed.views of
+        Remote.NotAsked ->
+            ( { listed | views = Remote.Loading }, Cmd.batch [ cmd, loadViews context ], out )
 
-    else
-        follow context model step
+        _ ->
+            ( listed, cmd, out )
+
+
+loadViews : Context -> Cmd Msg
+loadViews context =
+    let
+        locale =
+            Settings.locale context.settings
+    in
+    Api.request
+        { locale = locale
+        , method = "GET"
+        , path = "/api/saved-views/tenants"
+        , key = ""
+        , body = Nothing
+        , decoder = Tenants.savedViewsDecoder (Texts.sharedViewName locale)
+        , toMsg = ViewsLoaded
+        }
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
 update context msg model =
+    let
+        locale =
+            Settings.locale context.settings
+    in
     case msg of
         ListMsg inner ->
             follow context model (ServerList.update inner model.list)
@@ -82,29 +127,159 @@ update context msg model =
                 Ok answer ->
                     follow context model (ServerList.update (ServerList.got request (Ok answer)) model.list)
 
+        ViewsLoaded (Ok views) ->
+            follow context { model | views = Remote.Loaded () } (ServerList.setViews views model.list)
+
+        ViewsLoaded (Err failure) ->
+            if failure.status == 401 then
+                ( { model | views = Remote.NotAsked }, Cmd.none, [ SessionEnded ] )
+
+            else
+                ( { model | views = Remote.Failed (Api.toProblem failure) }, Cmd.none, [] )
+
+        RetryViews ->
+            ( { model | views = Remote.Loading }, loadViews context, [] )
+
+        ViewsSaved (Ok _) ->
+            ( model, Cmd.none, [] )
+
+        ViewsSaved (Err failure) ->
+            if failure.status == 401 then
+                ( model, Cmd.none, [ SessionEnded ] )
+
+            else
+                ( model, Cmd.none, [ Notify Theme.Danger failure.message ] )
+
+        TagTyped text ->
+            ( { model | tag = text }, Cmd.none, [] )
+
+        BulkTag action ->
+            bulk context action model
+
+        BulkDone (Ok result) ->
+            let
+                cleared =
+                    (ServerList.mapTable Table.clearSelection model.list).state
+
+                ( next, cmd, out ) =
+                    follow context { model | bulkBusy = False, tag = "" } (ServerList.refresh cleared)
+            in
+            ( next, cmd, Notify Theme.Success (Texts.bulkDone locale result) :: out )
+
+        BulkDone (Err failure) ->
+            if failure.status == 401 then
+                ( { model | bulkBusy = False }, Cmd.none, [ SessionEnded ] )
+
+            else
+                ( { model | bulkBusy = False }, Cmd.none, [ Notify Theme.Danger failure.message ] )
+
+
+{-| Adds or removes the typed tag on the selection: the ids picked, or every tenant the list's
+query matches but the unticked ones (`matching` carries the list's parameters as in the address).
+-}
+bulk : Context -> String -> Model -> ( Model, Cmd Msg, List Out )
+bulk context action model =
+    let
+        locale =
+            Settings.locale context.settings
+
+        tag =
+            String.trim model.tag
+
+        target =
+            case ( ServerList.target Ids.int model.list, model.asked ) of
+                ( Just (ServerList.Picked ids), _ ) ->
+                    Just (Tenants.Ids ids)
+
+                ( Just (ServerList.Matching m), Just request ) ->
+                    Just (Tenants.Matching (matching locale { request | query = m.query, rule = m.rule }) m.except)
+
+                _ ->
+                    Nothing
+    in
+    case target of
+        Just chosen ->
+            if model.bulkBusy then
+                ( model, Cmd.none, [] )
+
+            else if String.isEmpty tag then
+                ( model, Cmd.none, [ Notify Theme.Warning (Texts.tagMissing locale) ] )
+
+            else
+                ( { model | bulkBusy = True, bulks = model.bulks + 1 }
+                , Api.request
+                    { locale = locale
+                    , method = "POST"
+                    , path = "/api/tenants/bulk"
+                    , key = "console-" ++ context.keySeed ++ "-tenants-bulk-" ++ String.fromInt model.bulks
+                    , body = Just (Tenants.bulkBody { action = action, tag = tag } chosen)
+                    , decoder = Tenants.bulkDecoder
+                    , toMsg = BulkDone
+                    }
+                , []
+                )
+
+        Nothing ->
+            ( model, Cmd.none, [] )
+
+
+{-| The list's filters and search as the server's query parameters, without page and sort.
+-}
+matching : Locale -> ServerList.Request -> List ( String, String )
+matching locale request =
+    Tenants.listParams (fields locale) request
+        ++ (if String.isEmpty (String.trim request.query.search) then
+                []
+
+            else
+                [ ( "q", String.trim request.query.search ) ]
+           )
+        |> List.filter (\( _, value ) -> value /= "")
+
 
 {-| The one place that turns a step of the list into commands and, when the step asked the
-server, into the address that describes the list now.
+server, into the address that describes the list now. A step that changed the saved views
+stores the person's own.
 -}
 follow : Context -> Model -> ServerList.Step Int Tenant -> ( Model, Cmd Msg, List Out )
 follow context model step =
+    let
+        locale =
+            Settings.locale context.settings
+
+        ( saves, store ) =
+            case step.save of
+                Just views ->
+                    ( model.saves + 1
+                    , [ Api.request
+                            { locale = locale
+                            , method = "PUT"
+                            , path = "/api/saved-views/tenants"
+                            , key = "console-" ++ context.keySeed ++ "-tenant-views-" ++ String.fromInt model.saves
+                            , body = Just (Tenants.encodeViews views)
+                            , decoder = Tenants.savedViewsDecoder (Texts.sharedViewName locale)
+                            , toMsg = ViewsSaved
+                            }
+                      ]
+                    )
+
+                Nothing ->
+                    ( model.saves, [] )
+    in
     ( { model
         | list = step.state
-        , shown =
-            if List.isEmpty step.requests then
-                model.shown
-
-            else
-                Just (ServerList.toQueryString step.state)
+        , saves = saves
+        , asked = List.head (List.reverse step.requests) |> Maybe.map Just |> Maybe.withDefault model.asked
       }
     , Cmd.batch
         (Cmd.map ListMsg step.cmd
-            :: List.map
+            :: store
+            ++ List.map
                 (\request ->
                     Api.request
-                        { locale = Settings.locale context.settings
+                        { locale = locale
                         , method = "GET"
-                        , path = Api.listUrl "tenants" (Tenants.listParams (fields (Settings.locale context.settings)) request) request
+                        , path = Api.listUrl "tenants" (Tenants.listParams (fields locale) request) request
                         , key = ""
                         , body = Nothing
                         , decoder = Json.answer Tenants.tenantDecoder
@@ -154,6 +329,16 @@ fields locale =
     ]
 
 
+{-| The quick pills: presets of the filter bar.
+-}
+quick : Locale -> List ( String, Rule.Rule )
+quick locale =
+    [ ( Texts.quickTrials locale, Rule.allOf [ Rule.is "status" "trial" ] )
+    , ( Texts.quickSuspended locale, Rule.allOf [ Rule.is "status" "suspended" ] )
+    , ( Texts.quickEnterprise locale, Rule.allOf [ Rule.is "plan" "enterprise" ] )
+    ]
+
+
 columns : Locale -> List (Table.Column Tenant Msg)
 columns locale =
     [ Table.text (Table.columnId "name")
@@ -178,6 +363,70 @@ columns locale =
     ]
 
 
+{-| The CSV of every tenant the list's filters, search and sort match (not only this page): the
+same query as the list, at `export.csv` (COMMON 1.18). Main loads `/api/` links as files.
+-}
+exportLink : Context -> Model -> List (Html Msg)
+exportLink context model =
+    case model.asked of
+        Just request ->
+            [ Button.view
+                [ Button.secondary
+                , Button.id "tenants-export"
+                , Button.icon Icon.download
+                , Button.href (Link.internal (Api.listUrl "tenants/export.csv" (Tenants.listParams (fields (Settings.locale context.settings)) request) request))
+                , Button.settings context.settings
+                ]
+                (Texts.exportCsv (Settings.locale context.settings))
+            ]
+
+        Nothing ->
+            []
+
+
+{-| The bulk bar's own part: the tag and the two actions, for those who may change tenants.
+-}
+bulkActions : Context -> Model -> List (Html Msg)
+bulkActions context model =
+    let
+        locale =
+            Settings.locale context.settings
+    in
+    if Context.can context "tenant.update" then
+        [ TextInput.view
+            [ TextInput.id "tenants-bulk-tag"
+            , TextInput.label (Texts.bulkTag locale)
+            , TextInput.labelHidden
+            , TextInput.placeholder (Texts.bulkTag locale)
+            , TextInput.size Theme.Small
+            , TextInput.value model.tag
+            , TextInput.onInput TagTyped
+            , TextInput.onEnter (BulkTag "addTag")
+            , TextInput.settings context.settings
+            ]
+        , Button.view
+            [ Button.small
+            , Button.id "tenants-bulk-add"
+            , Button.loading model.bulkBusy
+            , Button.onClick (BulkTag "addTag")
+            , Button.settings context.settings
+            ]
+            (Texts.addTag locale)
+        , Button.view
+            [ Button.small
+            , Button.secondary
+            , Button.id "tenants-bulk-remove"
+            , Button.disabled model.bulkBusy
+            , Button.onClick (BulkTag "removeTag")
+            , Button.settings context.settings
+            ]
+            (Texts.removeTag locale)
+        ]
+
+    else
+        []
+
+
 view : Context -> Model -> { header : Html Msg, body : Html Msg }
 view context model =
     let
@@ -185,11 +434,25 @@ view context model =
             Settings.locale context.settings
     in
     { header =
-        Ui.pageHeader { title = Copy.tenants locale, subtitle = Texts.intro locale, actions = [] }
+        Ui.pageHeader
+            { title = Copy.tenants locale
+            , subtitle = Texts.intro locale
+            , actions =
+                ServerList.viewSavedViews ListMsg
+                    [ SavedViews.remote model.views
+                    , SavedViews.onRetry RetryViews
+                    , SavedViews.label (Texts.viewsLabel locale)
+                    , SavedViews.alignEnd
+                    , SavedViews.settings context.settings
+                    ]
+                    model.list
+                    :: exportLink context model
+            }
     , body =
         Layout.stack [ Layout.gap 3 ]
             [ ServerList.viewFilterBar ListMsg
                 [ FilterBar.fields (fields locale)
+                , FilterBar.quick (quick locale)
                 , FilterBar.ariaLabel (Texts.filterBarLabel locale)
                 , FilterBar.settings context.settings
                 ]
@@ -202,6 +465,7 @@ view context model =
                 , Table.searchable
                 , Table.searchPlaceholder (Texts.searchPlaceholder locale)
                 , Table.pageSizes [ 25, 50, 100 ]
+                , Table.bulkActions (bulkActions context model)
                 ]
                 model.list
             ]

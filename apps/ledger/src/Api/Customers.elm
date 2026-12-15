@@ -19,7 +19,18 @@ type alias Customer =
     , paymentDays : Int
     , active : Bool
     , revision : Int
+    , orgNo : String
+    , address : String
+    , postalCode : String
+    , city : String
+    , contactName : String
+    , phone : String
+    , language : String
+    , creditLimit : Int
+    , notes : String
     , outstanding : Money
+    , overdue : Money
+    , lastInvoice : String
     , invoices : Int
     }
 
@@ -37,5 +48,16 @@ customerDecoder =
         |> req "paymentDays" Decode.int
         |> req "active" Decode.bool
         |> req "version" Decode.int
+        |> req "orgNo" Decode.string
+        |> req "address" Decode.string
+        |> req "postalCode" Decode.string
+        |> req "city" Decode.string
+        |> req "contactName" Decode.string
+        |> req "phone" Decode.string
+        |> req "language" Decode.string
+        |> req "creditLimit" Decode.int
+        |> req "notes" Decode.string
         |> andMap (nokMoney "outstanding")
+        |> andMap (nokMoney "overdue")
+        |> req "lastInvoice" Decode.string
         |> req "invoices" Decode.int

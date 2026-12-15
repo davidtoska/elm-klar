@@ -5,12 +5,25 @@ import path from 'node:path';
 import { browser } from '../../../scripts/lib/browser.mjs';
 import { appDir, startHarbor } from './server.mjs';
 
+// Types the address and password into the sign-in form and presses the button.
+async function signIn(page, email, password) {
+  await page.text('#login-email', email);
+  await page.text('#login-password', password);
+  await page.click('#sign-in');
+}
+
 test('Harbor: real sign-in, keyboard validation, drafts, persistence and responsive portals', { timeout: 120000 }, async () => {
   const server = await startHarbor();
   const page = await browser();
   try {
     await page.navigate(server.url + '/');
     await page.wait('document.querySelector("#sign-in")?.getAttribute("aria-busy") === null');
+    // A wrong password shows the message and keeps the address.
+    await signIn(page, 'morgan@harborsupply.example', 'not-the-password');
+    await page.wait('document.body.innerText.includes("email address or the password is not correct")');
+    assert.equal(await page.evaluate('document.querySelector("#login-email").value'), 'morgan@harborsupply.example');
+    assert.equal(await page.evaluate('document.querySelector("#login-password").value'), '');
+    await page.text('#login-password', 'harbor-sales-1');
     await page.click('#sign-in');
     await page.wait('document.body.innerText.includes("Good work starts here, Morgan")');
     await page.click('a', 'Open customer request');
@@ -78,10 +91,7 @@ test('Harbor: real sign-in, keyboard validation, drafts, persistence and respons
     await page.wait('!document.querySelector("#action-heading")');
     await page.click('button', 'Sign out');
     await page.wait('document.querySelector("#sign-in")');
-    await page.click('#login-persona');
-    await page.wait('document.querySelector("[role=option]")');
-    await page.click('[role=option]', 'Riley · Customer contact');
-    await page.click('#sign-in');
+    await signIn(page, 'riley@beaconoffices.example', 'harbor-customer-1');
     await page.wait('document.body.innerText.includes("Riley") && !document.querySelector("#sign-in")');
     await page.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
     await page.navigate(server.url + '/#/harbor/orders');
@@ -101,7 +111,7 @@ test('Harbor: lost acknowledgement reconciliation and retained-focus refresh fai
   try {
     await page.navigate(server.url + '/#/harbor/customers');
     await page.wait('document.querySelector("#sign-in")?.getAttribute("aria-busy") === null');
-    await page.click('#sign-in');
+    await signIn(page, 'morgan@harborsupply.example', 'harbor-sales-1');
     await page.wait('document.querySelector("#records")?.innerText.includes("Beacon Offices")');
     await page.click('button', 'New customer');
     await page.wait('document.querySelector("#field-title")');
@@ -129,7 +139,7 @@ test('Harbor: lost acknowledgement reconciliation and retained-focus refresh fai
     const missingReferences = await page.evaluate(`Array.from(document.querySelectorAll('[aria-labelledby],[aria-describedby]')).flatMap(element => ['aria-labelledby','aria-describedby'].flatMap(name => (element.getAttribute(name)||'').split(/\\s+/).filter(id=>id&&!document.getElementById(id))))`);
     assert.deepEqual(missingReferences, []);
     assert.equal(await page.evaluate('document.querySelectorAll("h1").length'), 1);
-    const actual = await (await fetch(server.url + '/api/v1/session', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Harbor-Request':'1' }, body: JSON.stringify({ actor:'morgan',org:'harbor' }) })).headers.get('set-cookie');
+    const actual = await (await fetch(server.url + '/api/v1/session', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Harbor-Request':'1' }, body: JSON.stringify({ email:'morgan@harborsupply.example',password:'harbor-sales-1',org:'harbor' }) })).headers.get('set-cookie');
     const list = await (await fetch(server.url + '/api/v1/customers?search=One%20persisted%20customer', { headers: { cookie:actual.split(';')[0] } })).json();
     assert.equal(list.total, 1);
     const unexpected = page.errors.filter(error => !(error.source === 'network' && /401|ERR_EMPTY_RESPONSE|ERR_INTERNET_DISCONNECTED|ERR_NETWORK_CHANGED|ERR_CONNECTION_CLOSED|ERR_FAILED/.test(error.text)));
@@ -143,10 +153,9 @@ test('Harbor: workflow draft uses the public visual builder', { timeout: 60000 }
   try {
     await page.navigate(server.url + '/#/harbor/workflow-definitions/harbor-W01');
     await page.wait('document.querySelector("#sign-in")?.getAttribute("aria-busy") === null');
-    await page.click('#login-persona');
-    await page.wait('document.querySelector("[role=option]")');
-    await page.click('[role=option]', 'Alex · Operations planner');
-    await page.click('#sign-in');
+    await page.click('#demo-alex-harborsupply\\.example');
+    assert.equal(await page.evaluate('document.querySelector("#login-email").value'), 'alex@harborsupply.example');
+    await signIn(page, 'alex@harborsupply.example', 'harbor-planner-1');
     await page.wait('document.querySelector("#action-edit")');
     await page.click('#action-edit');
     await page.wait('document.querySelector("#process-builder")');
@@ -166,12 +175,12 @@ test('Harbor: changed permissions remove open content and do not restore an unau
   try {
     await page.navigate(server.url + '/#/harbor/customers/harbor-customer-beacon');
     await page.wait('document.querySelector("#sign-in")?.getAttribute("aria-busy") === null');
-    await page.click('#sign-in');
+    await signIn(page, 'morgan@harborsupply.example', 'harbor-sales-1');
     await page.wait('document.querySelector("#action-edit-site")');
     await page.click('#action-edit-site');
     await page.wait('document.querySelector("#field-contact")');
     await page.text('#field-contact', 'Private contact draft');
-    const session = await fetch(server.url + '/api/v1/session', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Harbor-Request': '1' }, body: JSON.stringify({ actor: 'drew', org: 'harbor' }) });
+    const session = await fetch(server.url + '/api/v1/session', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Harbor-Request': '1' }, body: JSON.stringify({ email: 'drew@harborsupply.example', password: 'harbor-admin-1', org: 'harbor' }) });
     const cookie = session.headers.get('set-cookie').split(';')[0];
     const membership = await (await fetch(server.url + '/api/v1/memberships/harbor-membership-morgan', { headers: { cookie } })).json();
     const changed = await fetch(server.url + '/api/v1/memberships/harbor-membership-morgan/commands', {
@@ -182,7 +191,7 @@ test('Harbor: changed permissions remove open content and do not restore an unau
     await page.wait('document.querySelector("#sign-in")');
     assert.equal(await page.evaluate('document.body.innerText.includes("Beacon Offices")'), false);
     assert.equal(await page.evaluate('!!document.querySelector("#field-contact")'), false);
-    await page.click('#sign-in');
+    await signIn(page, 'morgan@harborsupply.example', 'harbor-sales-1');
     await page.wait('!document.querySelector("#sign-in") && document.body.innerText.includes("This record is unavailable")');
     assert.equal(await page.evaluate('!!document.querySelector("#field-contact")'), false);
     assert.equal(await page.evaluate('document.body.innerText.includes("Beacon Offices")'), false);

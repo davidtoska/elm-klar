@@ -48,3 +48,12 @@ S2 notes (15 Dec):
    cannot be sorted by default (as documented), and `Stat.onClick` on a tile needs a target that
    S4 can filter (the four tiles open the plain Tenants list until the list has quick filters).
    App-side: `Route.ids` uses `Ids.make` with a `Url` parse because the routes carry ids.
+9. S4 (B13 L14, 15 Dec). KLAR GAP: `Klar.Link` has no target for a file the server makes (the CSV
+   export at `/api/tenants/export.csv?...`). `Link.internal` is routed in the app, so a click would
+   push `/api/...` and show Not found; `Link.download` needs the content in the page. Workaround in
+   `Main.update` (`LinkClicked`): an internal link whose path starts with `/api/` is `Nav.load`ed.
+   Request: `Link.serverFile` (or `Link.internal` with a "not routed" attribute) that AppShell
+   and LeaveGuard leave to the browser. Friction (no marker): `ConfirmDialog.confirmLabel "Cancel"`
+   next to the built-in "Cancel" gives two buttons with the same name; the app says "Cancel
+   tenant". A page's dialogs need a way to `AppShell.overlays`; Console adds `Pages.overlays`.
+   `LeaveGuard` with `AppShell` worked as documented on the first try (C13, the guard case).

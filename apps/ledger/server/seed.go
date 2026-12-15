@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math/rand"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -229,6 +230,25 @@ func seedAll(db DB, today time.Time, size seedSize) error {
 		}
 		id, _ := res.LastInsertId()
 		customers = append(customers, cust{id, name, cc.currency, cc.country, days})
+	}
+	// Edge cases with stable numbers (README): a 120-character name, æøå, an apostrophe,
+	// every optional field empty, and a name that starts with "=" (the CSV guard).
+	edge := map[string]string{
+		"C-00001": strings.Repeat("Nordvik Marine Supply and Offshore Services ", 3)[:119] + "A",
+		"C-00002": "Bjørnsgård Sjømat & Fiskeri AS",
+		"C-00003": "O'Brien Marine Ltd",
+		"C-00004": "=SUM(A1:A9) Shipping AS",
+	}
+	for number, name := range edge {
+		if _, err := db.Exec(`UPDATE customers SET name=? WHERE number=?`, name, number); err != nil {
+			return err
+		}
+	}
+	if _, err := db.Exec(`UPDATE customers SET email='',vat_no='' WHERE number='C-00004'`); err != nil {
+		return err
+	}
+	if _, err := db.Exec(`UPDATE customers SET language = CASE WHEN country='NO' THEN 'nb' ELSE 'en' END`); err != nil {
+		return err
 	}
 
 	post := func(e seedEntry, source string, sourceID *int64, userID int64) (int64, error) {

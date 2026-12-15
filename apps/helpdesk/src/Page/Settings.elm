@@ -18,7 +18,7 @@ import Klar.Theme as Theme
 view :
     Settings
     -> Maybe ( Theme.Tone, String )
-    -> { dismiss : msg, setLanguage : String -> msg, setMode : String -> msg }
+    -> { dismiss : msg, setLanguage : String -> msg, setMode : String -> msg, setDensity : String -> msg }
     -> Html msg
 view settings notice msgs =
     let
@@ -54,4 +54,31 @@ view settings notice msgs =
                 , SegmentedControl.onChange msgs.setMode
                 ]
             ]
+        , Card.view [ Card.title (Copy.density l) ]
+            [ SegmentedControl.view
+                [ SegmentedControl.id "setting-density"
+                , SegmentedControl.label (Copy.density l)
+                , SegmentedControl.labelHidden
+                , SegmentedControl.options
+                    [ SegmentedControl.option "compact" (Copy.compact l)
+                    , SegmentedControl.option "normal" (Copy.normalDensity l)
+                    , SegmentedControl.option "comfortable" (Copy.comfortable l)
+                    ]
+                , SegmentedControl.selected (densityKey (Settings.density settings))
+                , SegmentedControl.onChange msgs.setDensity
+                ]
+            ]
         ]
+
+
+densityKey : Theme.Density -> String
+densityKey density =
+    case density of
+        Theme.Compact ->
+            "compact"
+
+        Theme.Normal ->
+            "normal"
+
+        Theme.Comfortable ->
+            "comfortable"

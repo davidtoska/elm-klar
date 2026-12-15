@@ -5,6 +5,7 @@ through `ServerList`; the log is not kept in the address.
 -}
 
 import Api
+import Api.Session as Api
 import Copy
 import Fmt
 import Html exposing (Html)
@@ -14,6 +15,7 @@ import Klar.Badge as Badge
 import Klar.EmptyState as EmptyState
 import Klar.Ids as Ids
 import Klar.Layout as Layout
+import Klar.Locale exposing (Locale)
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote
 import Klar.ServerList as ServerList
@@ -66,41 +68,42 @@ entry =
         (D.field "summary" D.string)
 
 
-open : State -> ( State, Cmd Msg, Out )
-open state =
-    follow (ServerList.refresh state.list) state
+open : Locale -> State -> ( State, Cmd Msg, Out )
+open l state =
+    follow l (ServerList.refresh state.list) state
 
 
-follow : ServerList.Step Int Entry -> State -> ( State, Cmd Msg, Out )
-follow plan state =
+follow : Locale -> ServerList.Step Int Entry -> State -> ( State, Cmd Msg, Out )
+follow l plan state =
     ( { state | list = plan.state }
-    , Cmd.batch (Cmd.map ListMsg plan.cmd :: List.map fetch plan.requests)
+    , Cmd.batch (Cmd.map ListMsg plan.cmd :: List.map (fetch l) plan.requests)
     , Stay
     )
 
 
-fetch : ServerList.Request -> Cmd Msg
-fetch request =
-    Api.get (Api.listUrl "audit" [] [] [] request)
+fetch : Locale -> ServerList.Request -> Cmd Msg
+fetch l request =
+    Api.get l
+        (Api.listUrl "audit" [] [] [] request)
         (D.map2 ServerList.Answer (D.field "items" (D.list entry)) (D.map Just (D.field "total" D.int)))
         (GotList request)
 
 
-update : Msg -> State -> ( State, Cmd Msg, Out )
-update msg state =
+update : Locale -> Msg -> State -> ( State, Cmd Msg, Out )
+update l msg state =
     case msg of
         ListMsg inner ->
-            follow (ServerList.update inner state.list) state
+            follow l (ServerList.update inner state.list) state
 
         GotList request (Ok answer) ->
-            follow (ServerList.update (ServerList.got request (Ok answer)) state.list) state
+            follow l (ServerList.update (ServerList.got request (Ok answer)) state.list) state
 
         GotList request (Err error) ->
             if Remote.kind error.problem == Remote.unauthorized then
                 ( state, Cmd.none, Expired )
 
             else
-                follow (ServerList.update (ServerList.got request (Err error.problem)) state.list) state
+                follow l (ServerList.update (ServerList.got request (Err error.problem)) state.list) state
 
 
 view : Settings -> Api.User -> State -> Html Msg

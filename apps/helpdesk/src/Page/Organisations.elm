@@ -6,6 +6,8 @@ its plan and customers.
 
 import Api
 import Copy
+import Copy.Customers as Copy
+import Copy.Session as Copy
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Json.Decode as D
@@ -66,7 +68,7 @@ init =
 
 plans : List String
 plans =
-    [ "free", "team", "business", "enterprise" ]
+    [ "standard", "business", "enterprise" ]
 
 
 fields : Locale -> List (Rule.Field Api.Organisation)
@@ -101,12 +103,13 @@ openList l query state =
     follow l query plan state
 
 
-openDetail : Int -> State -> ( State, Cmd Msg, Out )
-openDetail id state =
+openDetail : Locale -> Int -> State -> ( State, Cmd Msg, Out )
+openDetail l id state =
     ( { state | id = id, organisation = Remote.Loading, customers = Remote.Loading }
     , Cmd.batch
-        [ Api.get ("/api/organisations/" ++ String.fromInt id) Api.organisation (GotOrganisation id)
-        , Api.get (Builder.absolute [ "api", "customers" ] [ Builder.int "org" id, Builder.int "pageSize" 100 ])
+        [ Api.get l ("/api/organisations/" ++ String.fromInt id) Api.organisation (GotOrganisation id)
+        , Api.get l
+            (Builder.absolute [ "api", "customers" ] [ Builder.int "org" id, Builder.int "pageSize" 100 ])
             (Api.page Api.customer)
             (GotCustomers id)
         ]
@@ -132,7 +135,8 @@ follow l current plan state =
 
 fetch : Locale -> ServerList.Request -> Cmd Msg
 fetch l request =
-    Api.get (Api.listUrl "organisations" (fields l) [ "plan" ] [] request)
+    Api.get l
+        (Api.listUrl "organisations" (fields l) [ "plan" ] [] request)
         (D.map2 ServerList.Answer (D.field "items" (D.list Api.organisation)) (D.map Just (D.field "total" D.int)))
         (GotList request)
 
@@ -189,7 +193,7 @@ update l current msg state =
             ( { state | table = table }, Cmd.map TableMsg cmd, Stay )
 
         Retry ->
-            openDetail state.id { state | organisation = Remote.refresh state.organisation, customers = Remote.refresh state.customers }
+            openDetail l state.id { state | organisation = Remote.refresh state.organisation, customers = Remote.refresh state.customers }
 
 
 unauthorized : Api.Failure -> Out

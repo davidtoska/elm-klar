@@ -285,3 +285,114 @@ test('C11 keyboard: Ctrl+K opens the palette and goes to a page, g then s too, ?
   await choice('Normal');
   assert.deepEqual(problems(page, expectedRefusals), []);
 });
+
+const studentRows = '(document.body.innerText.match(/S-\\d{5}/g) || []).length';
+const rowsAre = (n, what) => page.wait(`${studentRows} === ${n} && !document.querySelector("[aria-busy=true]")`, `${n} rows: ${what}`);
+const adminApi = async () => apiSignIn(server.url, people.astrid);
+// An earlier case may leave Norwegian or dark in the browser's storage: these cases read English.
+const freshSignIn = async (path) => {
+  await goto(page, server.url + '/');
+  await page.evaluate('localStorage.clear()');
+  await signIn(page, server.url, people.astrid, path);
+};
+
+test('C4 list: search, sort, a filter and page 2 are in the address, survive reload, and the count equals the API total', { timeout: 120000 }, async () => {
+  const cookie = await adminApi();
+  await freshSignIn('/students');
+  const all = await api(server.url, cookie, 'GET', '/api/students?pageSize=25&sort=name');
+  await rowsAre(Math.min(25, all.body.items.length), 'the first page');
+  await see(page, `${all.body.total}`);
+  // search
+  const found = await api(server.url, cookie, 'GET', '/api/students?pageSize=25&q=farah');
+  await page.text('#students-search', 'farah');
+  await rowsAre(found.body.total, 'the search');
+  assert.ok((await page.evaluate('location.search')).includes('farah'), 'the search is in the address');
+  await goto(page, server.url + (await page.evaluate('location.pathname + location.search')));
+  await rowsAre(found.body.total, 'the search after reload');
+  // sort, filter
+  await goto(page, server.url + '/students');
+  await rowsAre(25, 'the list again');
+  await page.click('#students-sort-number');
+  await page.wait('location.search.includes("sort=number")', 'sort in the address');
+  await page.click('label', '10');
+  await page.wait('location.search.includes("yearLevel=10")', 'the year filter in the address');
+  const year10 = await api(server.url, cookie, 'GET', '/api/students?pageSize=25&yearLevel=10&sort=number');
+  await rowsAre(year10.body.total, 'year 10 sorted by number');
+  const first = await page.evaluate('document.body.innerText.match(/S-\\d{5}/)[0]');
+  assert.equal(first, year10.body.items[0].number);
+  // page 2 of all students
+  await goto(page, server.url + '/students?sort=name');
+  await rowsAre(25, 'all students');
+  await page.click('#students-pagination-page-2');
+  await page.wait('location.search.includes("page=2")', 'page 2 in the address');
+  const second = await api(server.url, cookie, 'GET', '/api/students?pageSize=25&page=2&sort=name');
+  await rowsAre(second.body.items.length, 'page 2');
+  await goto(page, server.url + (await page.evaluate('location.pathname + location.search')));
+  await rowsAre(second.body.items.length, 'page 2 after reload');
+  assert.deepEqual(await checkPage(page), []);
+  assert.deepEqual(problems(page, expectedRefusals), []);
+});
+
+test('C12 empty and failed: no hits offer a way back; offline keeps the old rows and online retry works', { timeout: 120000 }, async () => {
+  await freshSignIn('/students');
+  await rowsAre(25, 'the list');
+  await page.text('#students-search', 'zzzzzz');
+  await page.wait(`${studentRows} === 0 && !document.querySelector("[aria-busy=true]")`, 'no hits');
+  assert.ok(await page.evaluate('/No matches|No students match/i.test(document.body.innerText)'), 'an empty state is shown');
+  await page.text('#students-search', '');
+  await rowsAre(25, 'the search cleared');
+  await page.setOffline(true);
+  await page.text('#students-search', 'farah');
+  await page.wait('/try again|retry/i.test(document.body.innerText)', 'the failure with a retry');
+  assert.ok((await page.evaluate(studentRows)) > 0, 'the old rows are kept');
+  await page.setOffline(false);
+  await page.click('button', await page.evaluate('Array.from(document.querySelectorAll("button")).map(b => b.textContent.trim()).find(t => /try again|retry/i.test(t))'));
+  const found = await api(server.url, await adminApi(), 'GET', '/api/students?q=farah');
+  await rowsAre(found.body.total, 'the retry');
+});
+
+test('C15 CSV: the export link answers text/csv with total + 1 lines for the list as filtered', { timeout: 90000 }, async () => {
+  await freshSignIn('/students?yearLevel=10&status=active');
+  await page.wait('!!document.querySelector("#student-export")', 'the export link');
+  await rowsAre(12, 'year 10');
+  const probe = await page.evaluate(`fetch(document.querySelector('#student-export').href).then(async r => ({ status: r.status, type: r.headers.get('content-type'), text: await r.text() }))`);
+  assert.equal(probe.status, 200);
+  assert.match(probe.type, /^text\/csv/);
+  assert.equal(probe.text.replace(/^﻿/, '').trim().split('\n').length, 12 + 1);
+  assert.ok(probe.text.includes('yearLevel') === false);
+  assert.ok(await page.evaluate('document.querySelector("#student-export").hasAttribute("download")'));
+});
+
+test('bulk: select two students, set them on leave after the confirmation, and the server has them on leave', { timeout: 120000 }, async () => {
+  const cookie = await adminApi();
+  await freshSignIn('/students?yearLevel=10&status=active');
+  await rowsAre(12, 'year 10 active');
+  const before = await api(server.url, cookie, 'GET', '/api/students?status=leave');
+  const numbers = await page.evaluate('Array.from(document.querySelectorAll("input[type=checkbox][aria-label^=\\"Select S-\\"]")).slice(0, 2).map(i => i.getAttribute("aria-label").slice(7))');
+  for (const n of numbers) await page.click(`input[aria-label="Select ${n}"]`);
+  await page.click('#bulk-leave');
+  await see(page, '2 students will be changed');
+  await page.click('button', 'Apply');
+  await see(page, '2 students changed');
+  const after = await api(server.url, cookie, 'GET', '/api/students?status=leave');
+  assert.equal(after.body.total, before.body.total + 2);
+  await rowsAre(10, 'two fewer active students');
+});
+
+test('a saved view is kept per person and is there after signing in again', { timeout: 120000 }, async () => {
+  const cookie = await adminApi();
+  await freshSignIn('/students?status=graduated');
+  await page.click('#student-views-trigger');
+  await see(page, 'Save current view');
+  await page.click('button', await page.evaluate('Array.from(document.querySelectorAll("button")).map(b => b.textContent.trim()).find(t => t.startsWith("Save current view"))'));
+  await page.wait('!!document.querySelector("[role=dialog] input[type=text], [role=dialog] input:not([type])")', 'the name field');
+  await page.send('Input.insertText', { text: 'Graduated' });
+  await page.key('Enter');
+  const saved = async () => (await api(server.url, cookie, 'GET', '/api/saved-views/students')).body.views;
+  for (let i = 0; i < 40 && !(await saved())?.some((v) => v.name === 'Graduated'); i++) await new Promise((r) => setTimeout(r, 100));
+  assert.ok((await saved()).some((v) => v.name === 'Graduated'), 'the server has the view');
+  await freshSignIn('/students');
+  await page.click('#student-views-trigger');
+  await see(page, 'Graduated');
+  await see(page, 'Year 10');
+});

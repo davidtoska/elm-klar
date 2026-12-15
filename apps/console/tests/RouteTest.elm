@@ -1,0 +1,35 @@
+module RouteTest exposing (suite)
+
+import Expect
+import Route exposing (Route(..))
+import Test exposing (Test, describe, test)
+import Url
+
+
+every : List Route
+every =
+    [ Home, SignIn, Tenants, Tenant 7, TenantMembers 7, TenantEdit 7, Profile, Appearance ]
+
+
+parseText : String -> Route
+parseText path =
+    Url.fromString ("http://console" ++ path)
+        |> Maybe.map Route.parse
+        |> Maybe.withDefault NotFound
+
+
+suite : Test
+suite =
+    describe "Route"
+        [ describe "parse (href route) is the route"
+            (List.map
+                (\route -> test (Route.href route) (\_ -> parseText (Route.href route) |> Expect.equal route))
+                every
+            )
+        , test "an address no screen owns is NotFound" <|
+            \_ -> parseText "/tenants/7/nope" |> Expect.equal NotFound
+        , test "a non-numeric tenant id is NotFound" <|
+            \_ -> parseText "/tenants/abc/edit" |> Expect.equal NotFound
+        , test "the query is not part of the route" <|
+            \_ -> parseText "/tenants?status=trial&page=2" |> Expect.equal Tenants
+        ]

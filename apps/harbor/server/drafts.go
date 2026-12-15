@@ -40,7 +40,7 @@ func (s *Server) draft(w http.ResponseWriter, r *http.Request, a Actor) {
 		return
 	}
 	if r.Method != "POST" {
-		respondError(w, fail(405, "method", "Unsupported draft method."))
+		respondError(w, fail(405, "methodNotAllowed", "Unsupported draft method."))
 		return
 	}
 	var input struct {

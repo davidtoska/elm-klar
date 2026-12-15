@@ -4,7 +4,11 @@ Customer support tickets with SLA timers, built with Klar (Elm), a Go HTTP serve
 SQLite. See [SPEC.md](SPEC.md) for the screens, roles and data model, and
 [FINDINGS.md](FINDINGS.md) for what the application found missing or awkward in Klar.
 
-Status: slices S1 to S4. The Go server is complete for the specified API; the Elm client has
+Status: slices S1 to S6 (S5: path routes, pages with their own state behind a `Context`,
+`Accept-Language` from the chosen language on every request, elm-test; S6: language, mode and density kept per
+user on the server and in `localStorage` so the sign-in page already speaks the person's language, one exit for a lost
+session (401) that returns to the asked address, demo users on the sign-in page from `/api/demo-users`, theme plum,
+browser cases C2, C2b, C3, C9, C10). The Go server is complete for the specified API; the Elm client has
 sign-in, the shell, dashboard counts, the ticket list, the ticket detail with its edit form and
 CSAT, the new ticket form, customers and organisations (list and detail), settings, and (S4) My queue with keyboard triage
 (`j`/`k`, `a` take, `s` next status, `o` open, `g q` go to the queue), saved views, macros, SLA policies
@@ -55,7 +59,8 @@ password; every other seeded person has an empty hash and cannot sign in.
 
 Five failed sign-ins for one email inside a minute answer 429 `tooManyAttempts`. With `--demo`,
 `GET /api/demo-users` lists the demo users and `POST /api/demo-session` switches to one; the user
-menu has "Switch demo user". Seed text is English.
+menu has "Switch demo user". The demo list also carries each demo password, so the sign-in page draws one button
+per demo user (demo mode only). Seed text is English.
 
 ## API contract (COMMON 1.5 to 1.13)
 
@@ -71,7 +76,8 @@ milliseconds in fields ending `At`. Records that can be edited carry `version`; 
 ## Test
 
     npm test          # go test ./server
-    npm run test:browser  # two headless-browser cases on a small-seed server (needs Chrome or Edge)
+    npm run test:elm      # elm-test --offline: routes, list addresses, form errors
+    npm run test:browser  # eleven headless-browser cases on a small-seed server (needs Chrome or Edge)
     npm run verify    # Elm build, the Go tests, then the browser cases
 
 The Go tests cover sign-in and roles, paging, sorting and filtering, validation errors per
@@ -83,14 +89,17 @@ One test seeds the full 10 500 tickets twice and takes about half a minute on a 
 
     server/   main.go routes.go http.go store.go list.go auth.go audit.go export.go seed.go
               tickets.go messages.go macros.go sla.go customers.go organisations.go users.go
-              views.go search.go dashboard.go *_test.go (harness_test.go has the shared helpers)
-    scripts/  run.mjs server.mjs browser.test.mjs (npm run test:browser: cases C1, T0, D0)
+              views.go search.go dashboard.go calendar.go sla_plans.go sla_seed.go *_test.go (harness_test.go has the shared helpers)
+    scripts/  run.mjs server.mjs browser.test.mjs (npm run test:browser: cases C1, T0, R1, N1, K1, D0, C2, C2b, C3, C9, C10)
     tests/    RouteTest.elm ListUrlTest.elm SubmissionTest.elm (npm run test:elm, 17 cases)
-    src/      Main.elm (update, 778 lines) Types.elm (Model, Msg) View.elm (shell, dispatch) Detail.elm (ticket screen update)
-              Context.elm Api.elm (transport, Failure, toProblem, toSubmission, listUrl) Route.elm (path routes)
-              Copy.elm Copy/NewTicket.elm (English and Norwegian) Fmt.elm Options.elm
-    src/Page/ SignIn Dashboard Tickets Ticket Settings NotFound (views, S5) Customers Organisations NewTicket TicketEdit
-              MyQueue Views Macros Sla Audit
+    src/      Main.elm (flags, the preferences port, session, shell, one state per page; 599 lines) Types.elm (Model, Msg) View.elm (shell, dispatch)
+              Context.elm (Context in, Out back: Go, Address, SessionEnded, Notify) Route.elm (path routes)
+              Api.elm (transport with Accept-Language and Idempotency-Key, Failure, toProblem, toSubmission, listUrl)
+              Api/Tickets.elm Api/Session.elm (decoders)
+              Copy.elm Copy/Session.elm Copy/Customers.elm Copy/NewTicket.elm (English and Norwegian) Fmt.elm Options.elm
+    src/Page/ SignIn Tickets Ticket (own state, update and Out) Dashboard Settings NotFound Customers Organisations
+              NewTicket TicketEdit MyQueue Views Macros Sla Audit
     routes    /, /tickets, /tickets/12, /tickets?status=..., /customers, /organisations, /queue, /settings ...
               the server answers index.html for every path that is neither /api/ nor a file
-    public/   index.html boot.js (main.js is built)
+    public/   index.html boot.js (flags: seed, language, preferences from localStorage `helpdesk.preferences`; the
+              port `savePreferences`) (main.js is built)

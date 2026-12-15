@@ -151,17 +151,17 @@ func TestLeadManagesOnlyOwnProjects(t *testing.T) {
 	sprint := func(project int) map[string]any {
 		return map[string]any{"projectId": project, "name": "Lead sprint", "startDate": "2027-03-01", "endDate": "2027-03-14"}
 	}
-	// WEB (1) and API (2) are Ivar's, MOB (3) is Tora's.
+	// WEB (1) and API (2) are Ivar's, LAB (4) is Tora's.
 	expect(t, a.send(ivar, "POST", "/api/sprints", sprint(1)), 201)
-	expect(t, a.send(ivar, "POST", "/api/sprints", sprint(3)), 403)
-	expect(t, a.send(tora, "POST", "/api/sprints", sprint(3)), 201)
+	expect(t, a.send(ivar, "POST", "/api/sprints", sprint(4)), 403)
+	expect(t, a.send(tora, "POST", "/api/sprints", sprint(4)), 201)
 	expect(t, a.send(tora, "POST", "/api/sprints", sprint(1)), 403)
 	expect(t, a.send(ivar, "PUT", "/api/projects/1", map[string]any{"description": "Led by Ivar"}), 200)
-	expect(t, a.send(ivar, "PUT", "/api/projects/3", map[string]any{"description": "Not Ivar's"}), 403)
-	expect(t, a.send(ivar, "PUT", "/api/projects/3/workflow", map[string]any{"statuses": []any{}}), 403)
-	expect(t, a.send(ivar, "PUT", "/api/projects/3/members", map[string]any{"userIds": []int64{1}}), 403)
-	expect(t, a.send(ivar, "POST", "/api/projects/3/labels", map[string]any{"name": "x", "color": "#112233"}), 403)
-	expect(t, a.send(admin, "PUT", "/api/projects/3", map[string]any{"description": "Admin may"}), 200)
+	expect(t, a.send(ivar, "PUT", "/api/projects/4", map[string]any{"description": "Not Ivar's"}), 403)
+	expect(t, a.send(ivar, "PUT", "/api/projects/4/workflow", map[string]any{"statuses": []any{}}), 403)
+	expect(t, a.send(ivar, "PUT", "/api/projects/4/members", map[string]any{"userIds": []int64{1}}), 403)
+	expect(t, a.send(ivar, "POST", "/api/projects/4/labels", map[string]any{"name": "x", "color": "#112233"}), 403)
+	expect(t, a.send(admin, "PUT", "/api/projects/4", map[string]any{"description": "Admin may"}), 200)
 	// Only an admin creates projects; a lead shares views and deletes issues.
 	expect(t, a.send(ivar, "POST", "/api/projects", map[string]any{}), 403)
 	expect(t, a.send(ivar, "DELETE", "/api/issues/1", nil), 204)
@@ -206,7 +206,13 @@ func TestUnknownSortIs422(t *testing.T) {
 		"pageSize=abc":       "pageSize",
 		"from=yesterday":     "from",
 		"offset=10&limit=5":  "offset",
-		"open=maybe":         "open",
+		"category=maybe":     "category",
+		"open=1":             "open",
+		"status=todo":        "status",
+		"assignee=zed":       "assignee",
+		"sprintNot=soon":     "sprintNot",
+		"dueFrom=tomorrow":   "dueFrom",
+		"blocked=maybe":      "blocked",
 		"sort=key&dir=asc&x": "x",
 	} {
 		r := a.get(token, "/api/issues?"+query)
@@ -218,8 +224,8 @@ func TestUnknownSortIs422(t *testing.T) {
 	}
 	expect(t, a.get(token, "/api/sprints?state=weird"), 422)
 	expect(t, a.get(a.admin(), "/api/audit?sort=nope"), 422)
-	// What the committed client sends keeps working until S9 renames it.
-	expect(t, a.get(token, "/api/issues?sort=updated&dir=desc&page=1&pageSize=50&open=1&q=fix"), 200)
+	// What the committed client sends keeps working.
+	expect(t, a.get(token, "/api/issues?sort=updated&dir=desc&page=1&pageSize=50&category=open&q=fix"), 200)
 	expect(t, a.get(token, "/api/sprints?state=planned,active&pageSize=100&project=1"), 200)
 	expect(t, a.get(a.admin(), "/api/audit?sort=at&dir=desc&entity=issue&page=1&pageSize=25"), 200)
 }
@@ -230,7 +236,8 @@ func TestListInjection(t *testing.T) {
 	users := a.count(`SELECT count(*) FROM users`)
 	expect(t, a.get(token, "/api/issues?sort=id;DROP%20TABLE%20users"), 422)
 	expect(t, a.get(token, "/api/issues?type=a'%20OR%20'1'='1"), 422)
-	for _, query := range []string{"q=%25'%20OR%201=1%20--", "status=a'%20OR%20'1'='1", "label=x'%20OR%20'1'='1", "assignee=1%20OR%201=1"} {
+	expect(t, a.get(token, "/api/issues?assignee=1%20OR%201=1"), 422)
+	for _, query := range []string{"q=%25'%20OR%201=1%20--", "project=WEB&status=a'%20OR%20'1'='1", "label=x'%20OR%20'1'='1"} {
 		r := a.get(token, "/api/issues?"+query)
 		expect(t, r, 200)
 		if total := r.obj(t)["total"]; total != float64(0) {

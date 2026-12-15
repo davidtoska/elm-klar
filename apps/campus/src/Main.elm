@@ -422,6 +422,13 @@ apply effect ( model, cmd ) =
             -- undefined on the next page (FINDINGS.md); the focus goes to the shell first, then the address changes
             ( { model | chrome = chrome }, Cmd.batch [ cmd, Cmd.map ChromeMsg notice, Klar.focus "app-shell" (Navigate url) ] )
 
+        Notice title body ->
+            let
+                ( chrome, notice ) =
+                    Chrome.announce title body model.chrome
+            in
+            ( { model | chrome = chrome }, Cmd.batch [ cmd, Cmd.map ChromeMsg notice ] )
+
         ReplaceUrl url ->
             ( model, Cmd.batch [ cmd, Nav.replaceUrl model.navKey url ] )
 

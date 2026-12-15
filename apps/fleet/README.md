@@ -86,7 +86,7 @@ so an older database is seeded afresh on the next `--demo` start. What F3 writes
 
 | Table | small | full (plan, not measured yet) |
 | --- | --- | --- |
-| depots / areas | 2 (OSL, BGO) / 7 (6 urban, 1 regional) | 6 / 39 |
+| depots / areas | 2 (OSL, BGO) / 8 (6 urban, 2 regional: one is the long-haul area OSL-I) | 6 / 40 |
 | drivers / vehicles | 12 / 10 | 84 / 64 |
 | customers / addresses | 40 / about 130 | 2 400 / about 19 800 |
 | routes / stops | about 80 / about 410 (at most 95 / 600) | about 8 600 / 105 000 |
@@ -98,7 +98,13 @@ days up to tomorrow; days after tomorrow have unplanned orders only. Today's rou
 (stops due before 10:30 recorded) and one `published`; tomorrow's are `published` and `draft`.
 The days from today - 2 to tomorrow are working days whatever the weekday, so a Sunday demo has
 routes. Drivers 1 and 2 (Ola, Kari) have a route every day that has routes. Times are written
-arithmetically (`schedule` in `seed_history.go`), F6 will compute the recent days.
+arithmetically (`schedule` in `seed_history.go`) up to today - 3. The routes of today - 2 to
+today + 3 get theirs from the planning engine (`seedRecent` in `seed_recent.go`, run after the
+maintenance): routes with no recorded stop that are not fixtures are reordered by window start
+then distance from the depot; then every route stores the leg, arrival and departure of each
+stop, its end, kilometres, driving, service, waiting, break, peak load and hard violations from
+`computeSchedule` (late stops too while it is draft, published or loading). A linked shift that
+would end before the driver is back is lengthened to the return plus 30 minutes.
 
 ### Seed, F4: the rest, fixtures and edge cases
 
@@ -129,7 +135,7 @@ Fixtures (routes are rebuilt for OSL today, OSL tomorrow and BGO today; staged a
 | BGO today | 2 out, 1 published, 1 completed, 1 loading | no loading route: BGO has 4 vehicles for 4 routes |
 | OSL tomorrow -01, -02 | published (Ola, Kari) | same |
 | OSL tomorrow -03 | draft, two stops with windows closing 09:00 placed last | no driver and no vehicle (none free) |
-| OSL tomorrow -04 | draft truck, 9 h 40 min of driving, planned break, one hard violation | same, urban stops (no regional area in OSL small) |
+| OSL tomorrow -04 | draft truck to the long-haul area OSL-I Innlandet (Lillehammer, about 205 km north; added by the fixture because Lillestrøm and Drammen are too close to break the daily limit): about 9 h 41 min of driving (581 min in the test seed), planned breaks, `dailyDriving` | same |
 | OSL tomorrow -05, -06 | cancelled, no stops | same |
 | OSL tomorrow -09 | draft, TR 20001, 38 stops in order-number order | no driver (no second C driver) |
 | OSL tomorrow unplanned | 45+ orders incl. NF-100004 (900 kg, tail lift) and NF-100005 (cooled, 40 kg) | same |
@@ -169,6 +175,7 @@ the stored answer (`Idempotent-Replay: true`), the same key with another request
 - Messages follow `Accept-Language` (`nb`, `no`, `nn` give Norwegian, anything else English); the
   answer carries `Content-Language`. Codes are never translated.
 - `GET /api/orders` (sorts `number, customer, dueOn, status, id`; filters `status, priority, service` as lists, `depot, customer, import` as ids, `planned, cooled, code` as yes/no, `from, to, window=all, q`; `q` of the form `NF-1042` is a number prefix) and `GET /api/orders/{id}` (`order.read`; a driver sees only own orders)
+- Route writes (F7, 15 Dec 2026; all `route.plan` with a key and the route's `version`, 409 `conflict` with `current` when stale; a dispatcher of another depot gets 403 with the depot message): `POST /api/routes` (`depotId, plannedOn, driverId?, vehicleId?, departsAt?`, 201, code `OSL-261214-03`), `PUT /api/routes/{id}` (driver, vehicle, departure, note; draft and published only), `DELETE /api/routes/{id}` (empty draft), `PUT /api/routes/{id}/stops` (`{version, orderIds}`, the whole sequence), `POST .../stops/insert` (`{version, orderId, position?}`; without a position the order goes last until F12) and `.../stops/remove`, `GET .../preview?orders=&driver=&vehicle=` (nothing written), `POST /api/routes/{id}/status` (`{to, version}`; `route.dispatch`, or `route.execute` for `out` and `completed`, a driver only on the own route; refusals 409 `notFeasible`, `baysFull`, `shiftNotConfirmed`, `stopsOpen`, `wrongState`, `orderLocked`), `GET /api/plan/{date}?depot=` (routes with violations and minutes, unplanned orders, drivers and vehicles with the reason when not free). Every write recomputes the route with `computeSchedule` and refuses hard violations beyond draft. `openException` (`exceptions.go`) and `recordMessage` (`recipient.go`) are called by the writes; nothing is sent to anyone.
 - `GET /api/vehicles` (`vehicle.read`)
 - `GET /api/dashboard`, `GET /api/search?q=` (`report.read`)
 - `GET /api/audit` (`audit.read`: admin and manager)

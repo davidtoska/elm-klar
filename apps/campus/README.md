@@ -11,6 +11,8 @@ Slice S1 (server foundation) is built: clock (`--clock`), the school zone, migra
 
 Slice S2 (client shell) is built in its parts A and B and the teacher's sections of part C: sign-in with demo users, the side navigation by permission, the user menu, the school zone and clock, the start page with three tiles, the students list (year, group, status, search, the query in the address), the student page (Overview, guardians, medical marker), settings (language, mode, density, kept on the server and in localStorage), the guardian's portal home, Not found and No access, in English and Norwegian. The frame has the command palette (Ctrl+K), the shortcut sheet (`?`), the shortcuts `g h` (home), `g s` (students), `g i` (settings) and toasts (`src/Chrome.elm`). The browser files `browser-office` and `browser-teaching` are made by the first slice with a case for them (S3 and S12).
 
+Slice S4 (students list complete, guardians) is built in part: the server side is complete (`GET /api/students/export.csv`, `POST /api/students/bulk/count` and `/bulk`, `GET`/`PUT /api/saved-views/{list}`, `POST`/`PUT /api/guardians`, the primary guardian in the students list), and the students list has saved views per person (the seeded "Year 10" and "On leave"), bulk actions with a count confirm (move to a group, set on leave or active; "all matching" asks the server for the count first and names the filter in words), the CSV of everything that matches and the CSV of the page, "No students match" with Clear filters, and the student page has a History tab (`AuditLog` with `Diff`). Left: the Guardians screens (list, detail, drawer edit).
+
 ## Run
 
     npm start                                  # go run ./server --demo (full seed) on http://127.0.0.1:8807
@@ -25,7 +27,7 @@ Slice S3 (student form) is built: `/students/new` and `/students/:id/edit` (`src
 
 ## Patterns
 
-A form (copy these): the declaration `src/Page/StudentSpec.elm` (fields, labels in both languages, client rules, `fill`, `fromStudent`, `encode`), the page `src/Page/StudentForm.elm` (one `Form.State`, one request per save with its own key from `Api.takeKey`, the 409 flow, `isDirty` for the guard), the elm-test file `tests/FormTest.elm` (`Check.roundTrip`, `failingWhenHidden`, the rules) and the browser cases C5, C6, C7, C13 in `scripts/browser-office.test.mjs`. Routes in `tests/RouteTest.elm`, the decoder and error mapping in `tests/ApiTest.elm`. Lists, detail and drawer patterns come with S4.
+A form (copy these): the declaration `src/Page/StudentSpec.elm` (fields, labels in both languages, client rules, `fill`, `fromStudent`, `encode`), the page `src/Page/StudentForm.elm` (one `Form.State`, one request per save with its own key from `Api.takeKey`, the 409 flow, `isDirty` for the guard), the elm-test file `tests/FormTest.elm` (`Check.roundTrip`, `failingWhenHidden`, the rules) and the browser cases C5, C6, C7, C13 in `scripts/browser-office.test.mjs`. Routes in `tests/RouteTest.elm`, the decoder and error mapping in `tests/ApiTest.elm`. A list (copy these): `src/Page/Students.elm` with the filters in `src/Page/StudentFilters.elm` (address, saved views as a `Rule`, `tests/FiltersTest.elm`), `Api.listUrlWith` and `Api.exportUrl`, bulk actions with `Table.selectable` and `ConfirmDialog` (its overlay is given to the shell by `Page.Students.overlays`), and the browser cases C4, C12, C15 (CSV), bulk and saved views in `scripts/browser.test.mjs`. The detail page with tabs: `src/Page/Student.elm` (Overview, History). The drawer edit comes with the Guardians screens.
 
 ## Test
 

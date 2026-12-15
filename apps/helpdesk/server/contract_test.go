@@ -151,6 +151,8 @@ var routeTests = map[string]string{
 	"DELETE /api/macros/{id}":               "TestMessagesMacrosAndSLA",
 	"GET /api/sla":                          "TestMessagesMacrosAndSLA",
 	"PUT /api/sla":                          "TestEveryWriteIsAudited",
+	"GET /api/sla/plans":                    "TestSlaPlansRoute",
+	"GET /api/calendars":                    "TestSlaPlansRoute",
 	"GET /api/views":                        "TestSettingsViewsAndSearch",
 	"POST /api/views":                       "TestEveryWriteIsAudited",
 	"DELETE /api/views/{id}":                "TestSettingsViewsAndSearch",

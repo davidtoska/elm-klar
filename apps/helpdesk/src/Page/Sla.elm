@@ -6,6 +6,7 @@ All four are saved together. Server errors are keyed `<priority>.firstResponseMi
 -}
 
 import Api
+import Api.Session as Api
 import Copy
 import Dict exposing (Dict)
 import Html exposing (Html)
@@ -72,14 +73,14 @@ decoder =
         )
 
 
-open : State -> ( State, Cmd Msg, Out )
-open state =
-    ( { state | policies = Remote.refresh state.policies, notice = Nothing, errors = Dict.empty, message = Nothing }, load, Stay )
+open : Settings -> State -> ( State, Cmd Msg, Out )
+open settings state =
+    ( { state | policies = Remote.refresh state.policies, notice = Nothing, errors = Dict.empty, message = Nothing }, load settings, Stay )
 
 
-load : Cmd Msg
-load =
-    Api.get "/api/sla" decoder Got
+load : Settings -> Cmd Msg
+load settings =
+    Api.get (Settings.locale settings) "/api/sla" decoder Got
 
 
 update : Settings -> String -> Msg -> State -> ( State, Cmd Msg, Out )
@@ -100,7 +101,7 @@ update settings seed msg state =
                 ( { state | policies = Remote.settle state.policies (Err error.problem) }, Cmd.none, Stay )
 
         Retry ->
-            ( { state | policies = Remote.refresh state.policies }, load, Stay )
+            ( { state | policies = Remote.refresh state.policies }, load settings, Stay )
 
         First priority value ->
             ( change priority (\r -> { r | first = value }) (priority ++ ".firstResponseMinutes") state, Cmd.none, Stay )
@@ -143,7 +144,7 @@ update settings seed msg state =
                             ]
                 in
                 ( { state | pending = True, key = Just key, writes = writes, errors = Dict.empty, message = Nothing, notice = Nothing }
-                , Api.write "PUT" key "/api/sla" body decoder Saved
+                , Api.write (Settings.locale settings) "PUT" key "/api/sla" body decoder Saved
                 , Stay
                 )
 

@@ -45,7 +45,7 @@ never reset. The last start line is `Pulse ready at http://127.0.0.1:<port>`.
 | `--seed-size` | `full` | `small` (16 users) or `full` (64 users) |
 | `--clock` | none | freeze the server clock at an RFC 3339 moment (needs `--demo`) |
 | `--public` | embedded files | directory of the compiled client |
-| `--simulate`, `--simulate-interval` | off, 8 s | the simulated platform (from S7) |
+| `--simulate`, `--simulate-interval` | off, 8 s | the simulated platform (S7): real clock at 1 s or more; under 1 s a virtual clock that runs 60 s a tick; `--clock` freezes it and registers `POST /api/simulator/step` (refused with `--simulate`) |
 
 ## Test
 
@@ -90,7 +90,11 @@ All on the sign-in page with `--demo`. Synthetic people; the passwords are demo 
 Edge case: `legacy-batch` has every optional field empty. Edges that name a service the small
 seed leaves out are left out too.
 
-## API (S2, S3)
+## Seed (area `telemetry`, S6)
+
+Small: 105 series, 11 340 points (60 minutes and 48 hours each), 14 fault episodes. Full: 224 series, about 806 000 points, 1 830 episodes (not measured yet). The last 24 hours hold five scripted faults: `orders-db` saturation at T-14 h 50 min (reaches `orders` and `checkout`), `search` errors at T-5 h 25 min, `invoicing` latency at T-3 h, and the ongoing `image-proxy` latency (T-40 min) and `shipping` errors (T-25 min). `legacy-batch` has no requests at night, so its error rate there is no data.
+
+## API (S2, S3, S6)
 
 | Route | Needs |
 | --- | --- |
@@ -105,6 +109,11 @@ seed leaves out are left out too.
 | `POST /api/services`, `PUT /api/services/{key}` | `service.edit` and the person's team (`notYourTeam`) |
 | `DELETE /api/services/{key}` (archive; 409 `hasOpenIncident`) | `service.archive` |
 | `GET /api/services/{key}/dependencies?direction=down\|up&depth=1-5`, `/impact`, `/deploys` | `service.read` |
+| `GET /api/metrics/query` (S6: `metric`, `services=a,b` or `rule=`, `groupBy`, `agg`, `since`, `until` in ms, `compare=off\|day\|week`), `GET /api/metrics/matrix?hours=1-48` | `metrics.read` |
+
+Simulation (S7): `simulate.go` (`simulateStep(db, now, rng)`: due episodes end, faults and working-hours deploys start, minute and running-hour points are upserted from the model, retention once an hour: minute points 24 h, hour points 90 days, idempotency rows 24 h), `catchUp` at start with `--demo`, `ticker.go`, `scenarios.go`, `overview.go`. Routes: `GET /api/changes?since=` (`latest`, `entities`, `now` ms, `telemetry` Unix s), `GET /api/overview/tiles/{incidents,alerts,errorRate,latency}`, `GET /api/overview/deploys` (last 8, `followedByFault`), `GET /api/simulator`, `POST /api/simulator/scenarios {scenario: badDeploy|dbSaturation|providerTimeout|errorBurst, service}` (two injected faults at most), `POST /api/simulator/faults/{id}/end`, `POST /api/simulator/step {steps, seconds}` (only with `--clock`). Bad deploy records the deploy and a waiting fault that starts at the second minute boundary after it.
+
+Metrics (S6): seven stored metrics per service (`requests`, `errors`, `latency_p50`, `latency_p95`, `cpu`, `memory`, `saturation`) and the derived `error_rate` (summed errors over summed requests, `null` where there are no requests). The step follows the span (up to 1 h: 1 min, 6 h: 2 min, 24 h: 10 min, 7 d: 1 h, then 1 day, UTC days); an answer is `{metric, unit, step, times, series[{key, name, values, compare}]}` with `null` for a bucket without data. The model (`model.go`) is a pure function of the minute and the stored fault episodes, so a point the table does not hold (the small seed stores 60 minutes and 48 hours) is filled from it with the same value. `GET /api/services` rows carry the error rate and p95 of the last hour and 24 hourly error rates (`spark`), and sort by them.
 
 A services list also takes `rule=<Rule.encode JSON>` over the fields `service`, `team`, `tier`,
 `kind`, `status` and `tag` (deviation D4: no named filter parameters); a field or operator

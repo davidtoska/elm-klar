@@ -221,7 +221,7 @@ loadCandidates sprint generation =
 
     else
         Api.get
-            ("issues?project=" ++ String.fromInt sprint.projectId ++ "&sprint=none&open=1&pageSize=200&sort=priority&dir=desc")
+            ("issues?project=" ++ String.fromInt sprint.projectId ++ "&sprint=none&category=open&pageSize=200&sort=priority&dir=desc")
             Api.issuePageDecoder
             (CandidatesReply generation)
 

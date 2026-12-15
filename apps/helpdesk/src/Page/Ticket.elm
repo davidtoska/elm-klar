@@ -1,15 +1,21 @@
-module Page.Ticket exposing (Data, Msgs, Reply, emptyReply, nextStatus, replyAfterFailure, view)
+module Page.Ticket exposing (Msg, Reply, State, emptyReply, init, nextStatus, open, replyAfterFailure, update, view)
 
-{-| The ticket screen: header, conversation, reply form and the side cards. The messages
-and the state live in Main; this module draws them.
+{-| The ticket screen: header, conversation, reply form, the side cards, and below them
+the edit and rating forms of `Page.TicketEdit`. The page owns its state: the ticket, the
+macros, the reply being written and the notice of a conflict.
 -}
 
 import Api
+import Api.Session as Api
+import Api.Tickets as Api
+import Context exposing (Context, Out(..))
 import Copy
+import Copy.Session as Copy
 import Dict exposing (Dict)
 import Fmt
 import Html exposing (Html)
 import Html.Attributes as Attr
+import Json.Encode as E
 import Klar.Alert as Alert
 import Klar.Badge as Badge
 import Klar.Button as Button
@@ -28,7 +34,302 @@ import Klar.Settings as Settings exposing (Settings)
 import Klar.Text as Text
 import Klar.TextArea as TextArea
 import Klar.Theme as Theme
+import Page.TicketEdit
 import Route exposing (Route(..))
+
+
+type alias State =
+    { id : Int
+    , detail : Remote Api.Detail
+    , macros : Remote (List Api.Macro)
+    , macroMenu : Menu.State
+    , reply : Reply
+    , edit : Page.TicketEdit.State
+    , notice : Maybe ( Theme.Tone, String )
+    , writes : Int
+    }
+
+
+type Msg
+    = GotDetail Int (Result Api.Failure Api.Detail)
+    | GotMacros (Result Api.Failure (List Api.Macro))
+    | Retry
+    | Dismiss
+    | ReplyInput String
+    | ReplyInternal Bool
+    | SendReply
+    | Replied Int (Result Api.Failure Api.Detail)
+    | AssignToMe
+    | SetStatus String
+    | ApplyMacro Int
+    | Changed Int (Result Api.Failure Api.Detail)
+    | MacroMenuMsg Menu.Msg
+    | EditMsg Page.TicketEdit.Msg
+
+
+init : Locale -> State
+init l =
+    { id = 0
+    , detail = Remote.NotAsked
+    , macros = Remote.NotAsked
+    , macroMenu = Menu.init "macro-menu"
+    , reply = emptyReply
+    , edit = Page.TicketEdit.init l
+    , notice = Nothing
+    , writes = 0
+    }
+
+
+open : Context -> Int -> State -> ( State, Cmd Msg )
+open context id state =
+    let
+        l =
+            Context.locale context
+
+        ( edit, editCmd ) =
+            Page.TicketEdit.open l state.edit
+    in
+    ( { state | id = id, detail = Remote.Loading, macros = Remote.refresh state.macros, reply = emptyReply, edit = edit, notice = Nothing }
+    , Cmd.batch [ fetch l id, Api.get l "/api/macros" Api.macro GotMacros, Cmd.map EditMsg editCmd ]
+    )
+
+
+fetch : Locale -> Int -> Cmd Msg
+fetch l id =
+    Api.get l ("/api/tickets/" ++ String.fromInt id) Api.detail (GotDetail id)
+
+
+{-| The key of a write that may be sent again: a fresh one per attempt.
+-}
+freshKey : Context -> State -> ( String, State )
+freshKey context state =
+    ( context.keySeed ++ "-t" ++ String.fromInt (state.writes + 1), { state | writes = state.writes + 1 } )
+
+
+update : Context -> Msg -> State -> ( State, Cmd Msg, Maybe Out )
+update context msg state =
+    case failureOf msg of
+        Just error ->
+            if Api.expired error then
+                ( state, Cmd.none, Just SessionEnded )
+
+            else
+                step context msg state
+
+        Nothing ->
+            step context msg state
+
+
+failureOf : Msg -> Maybe Api.Failure
+failureOf msg =
+    case msg of
+        GotDetail _ (Err error) ->
+            Just error
+
+        GotMacros (Err error) ->
+            Just error
+
+        Replied _ (Err error) ->
+            Just error
+
+        Changed _ (Err error) ->
+            Just error
+
+        _ ->
+            Nothing
+
+
+step : Context -> Msg -> State -> ( State, Cmd Msg, Maybe Out )
+step context msg state =
+    let
+        l =
+            Context.locale context
+
+        stay next =
+            ( next, Cmd.none, Nothing )
+
+        loaded next detail =
+            { next | detail = Remote.Loaded detail, notice = Nothing, edit = Page.TicketEdit.load l detail next.edit }
+    in
+    case msg of
+        GotDetail id result ->
+            if id == state.id then
+                stay
+                    { state
+                        | detail = Remote.settle state.detail (Result.mapError .problem result)
+                        , edit = result |> Result.map (\detail -> Page.TicketEdit.load l detail state.edit) |> Result.withDefault state.edit
+                    }
+
+            else
+                stay state
+
+        GotMacros result ->
+            stay { state | macros = Remote.settle state.macros (Result.mapError .problem result) }
+
+        Retry ->
+            let
+                ( next, cmd ) =
+                    open context state.id state
+            in
+            ( next, cmd, Nothing )
+
+        Dismiss ->
+            stay { state | notice = Nothing }
+
+        ReplyInput value ->
+            stay (updateReply (\reply -> { reply | body = value, key = Nothing, errors = Dict.remove "body" reply.errors }) state)
+
+        ReplyInternal value ->
+            stay (updateReply (\reply -> { reply | internal = value, key = Nothing }) state)
+
+        SendReply ->
+            case Remote.toMaybe state.detail of
+                Just detail ->
+                    if state.reply.pending then
+                        stay state
+
+                    else
+                        let
+                            ( key, keyed ) =
+                                case state.reply.key of
+                                    Just existing ->
+                                        ( existing, state )
+
+                                    Nothing ->
+                                        freshKey context state
+
+                            body =
+                                E.object
+                                    [ ( "body", E.string state.reply.body )
+                                    , ( "internal", E.bool state.reply.internal )
+                                    , ( "version", E.int detail.ticket.version )
+                                    ]
+                        in
+                        ( updateReply (\reply -> { reply | pending = True, key = Just key, errors = Dict.empty }) keyed
+                        , Api.write l "POST" key ("/api/tickets/" ++ String.fromInt detail.ticket.id ++ "/messages") body Api.detail (Replied detail.ticket.id)
+                        , Nothing
+                        )
+
+                Nothing ->
+                    stay state
+
+        Replied id (Ok detail) ->
+            if id == state.id then
+                stay (loaded { state | reply = emptyReply } detail)
+
+            else
+                stay state
+
+        Replied id (Err error) ->
+            if id /= state.id then
+                stay state
+
+            else if error.status == 409 && error.code == "conflict" then
+                ( { state | notice = Just ( Theme.Warning, Copy.conflict l ), reply = replyAfterFailure state.reply error }, fetch l id, Nothing )
+
+            else
+                stay { state | reply = replyAfterFailure state.reply error }
+
+        AssignToMe ->
+            case Remote.toMaybe state.detail of
+                Just detail ->
+                    changeTicket context state detail.ticket { assignee = Just context.user.id, status = nextStatus detail.ticket }
+
+                Nothing ->
+                    stay state
+
+        SetStatus status ->
+            case Remote.toMaybe state.detail of
+                Just detail ->
+                    changeTicket context state detail.ticket { assignee = detail.ticket.assigneeId, status = status }
+
+                Nothing ->
+                    stay state
+
+        ApplyMacro macroId ->
+            case Remote.toMaybe state.detail of
+                Just detail ->
+                    let
+                        ( key, keyed ) =
+                            freshKey context state
+                    in
+                    ( keyed
+                    , Api.write l "POST" key ("/api/tickets/" ++ String.fromInt detail.ticket.id ++ "/macros/" ++ String.fromInt macroId) E.null Api.detail (Changed detail.ticket.id)
+                    , Nothing
+                    )
+
+                Nothing ->
+                    stay state
+
+        Changed id (Ok detail) ->
+            if id == state.id then
+                stay (loaded state detail)
+
+            else
+                stay state
+
+        Changed id (Err error) ->
+            if error.status == 409 && error.code == "conflict" then
+                ( { state | notice = Just ( Theme.Warning, Copy.conflict l ) }, fetch l id, Nothing )
+
+            else
+                stay { state | notice = Just ( Theme.Danger, error.message ) }
+
+        MacroMenuMsg inner ->
+            let
+                ( menu, cmd ) =
+                    Menu.update inner state.macroMenu
+            in
+            ( { state | macroMenu = menu }, Cmd.map MacroMenuMsg cmd, Nothing )
+
+        EditMsg inner ->
+            let
+                ( edit, cmd, out ) =
+                    Page.TicketEdit.update l (context.keySeed ++ "-e" ++ String.fromInt state.writes) inner state.edit
+
+                next =
+                    { state | edit = edit }
+
+                mapped =
+                    Cmd.map EditMsg cmd
+            in
+            case out of
+                Page.TicketEdit.Stay ->
+                    ( next, mapped, Nothing )
+
+                Page.TicketEdit.Expired ->
+                    ( next, mapped, Just SessionEnded )
+
+                Page.TicketEdit.Updated detail ->
+                    ( loaded next detail, mapped, Nothing )
+
+                Page.TicketEdit.Conflict ->
+                    ( { next | notice = Just ( Theme.Warning, Copy.conflictKept l ) }, Cmd.batch [ mapped, fetch l state.id ], Nothing )
+
+
+updateReply : (Reply -> Reply) -> State -> State
+updateReply change state =
+    { state | reply = change state.reply }
+
+
+changeTicket : Context -> State -> Api.Ticket -> { assignee : Maybe Int, status : String } -> ( State, Cmd Msg, Maybe Out )
+changeTicket context state ticket wanted =
+    let
+        ( key, keyed ) =
+            freshKey context state
+
+        body =
+            E.object
+                [ ( "subject", E.string ticket.subject )
+                , ( "status", E.string wanted.status )
+                , ( "priority", E.string ticket.priority )
+                , ( "queueId", E.int ticket.queueId )
+                , ( "assigneeId", Maybe.map E.int wanted.assignee |> Maybe.withDefault E.null )
+                , ( "tags", E.list (.id >> E.int) ticket.tags )
+                , ( "version", E.int ticket.version )
+                ]
+    in
+    ( keyed, Api.write (Context.locale context) "PUT" key ("/api/tickets/" ++ String.fromInt ticket.id) body Api.detail (Changed ticket.id), Nothing )
 
 
 type alias Reply =
@@ -76,7 +377,7 @@ nextStatus ticket =
 
 type alias Data msg =
     { settings : Settings
-    , user : Maybe Api.User
+    , user : Api.User
     , route : Route
     , notice : Maybe ( Theme.Tone, String )
     , detail : Remote Api.Detail
@@ -88,8 +389,40 @@ type alias Data msg =
     }
 
 
-view : Msgs msg -> Data msg -> Html msg
-view msgs data =
+{-| `listQuery` is the ticket list's query, for the back link.
+-}
+view : Context -> Route -> String -> State -> Html Msg
+view context route listQuery state =
+    draw
+        { retry = Retry
+        , dismiss = Dismiss
+        , replyInput = ReplyInput
+        , replyInternal = ReplyInternal
+        , sendReply = SendReply
+        , assignToMe = AssignToMe
+        , setStatus = SetStatus
+        , applyMacro = ApplyMacro
+        , macroMenu = MacroMenuMsg
+        }
+        { settings = context.settings
+        , user = context.user
+        , route = route
+        , notice = state.notice
+        , detail = state.detail
+        , macros = state.macros
+        , macroMenu = state.macroMenu
+        , reply = state.reply
+        , listQuery = listQuery
+        , extras =
+            \detail ->
+                [ Page.TicketEdit.viewEdit context.settings state.edit |> Html.map EditMsg
+                , Page.TicketEdit.viewCsat context.settings state.edit detail.ticket |> Html.map EditMsg
+                ]
+        }
+
+
+draw : Msgs msg -> Data msg -> Html msg
+draw msgs data =
     let
         l =
             Settings.locale data.settings
@@ -122,7 +455,7 @@ view msgs data =
             (RemoteView.view
                 [ RemoteView.onRetry msgs.retry, RemoteView.id "ticket-region", RemoteView.loadingLabel (Copy.loadingTicket l), RemoteView.settings data.settings ]
                 data.detail
-                (body msgs data)
+                (content msgs data)
             )
         ]
 
@@ -145,7 +478,7 @@ actions msgs data detail =
             detail.ticket
 
         mine =
-            Maybe.map .id data.user == ticket.assigneeId
+            Just data.user.id == ticket.assigneeId
 
         finished =
             ticket.status == "solved" || ticket.status == "closed"
@@ -178,8 +511,8 @@ actions msgs data detail =
     ]
 
 
-body : Msgs msg -> Data msg -> Api.Detail -> List (Html msg)
-body msgs data detail =
+content : Msgs msg -> Data msg -> Api.Detail -> List (Html msg)
+content msgs data detail =
     let
         l =
             Settings.locale data.settings

@@ -22,7 +22,7 @@ func TestDuplicateInvoiceAndReceiptMismatch(t *testing.T) {
 		t.Fatal("duplicate not identified")
 	}
 	_, e = s.execute(actor("priya"), duplicate.Kind, duplicate.ID, Command{ID: newID("test"), Action: "match", Revision: duplicate.Revision, Fields: fields("reason", "Attempt duplicate")})
-	mustError(t, e, "duplicate_invoice")
+	mustError(t, e, "duplicateInvoice")
 }
 
 func TestCSVFormulaPolicyAndRounding(t *testing.T) {

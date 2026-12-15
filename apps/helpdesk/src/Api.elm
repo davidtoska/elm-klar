@@ -1,47 +1,32 @@
 module Api exposing
-    ( Brief
-    , Customer
+    ( Customer
     , Dashboard
     , DayCount
-    , DemoUser
-    , Detail
     , Failure
-    , History
-    , Macro
-    , Message
     , Organisation
     , Page
-    , QueueInfo
     , QueueLoad
-    , Tag
-    , Ticket
-    , User
     , customer
     , dashboard
-    , demoUsers
-    , detail
     , empty
     , error
+    , expired
     , get
     , listUrl
-    , macro
     , maybeMoment
     , moment
     , organisation
     , page
-    , queue
-    , session
-    , tags
-    , ticket
     , toProblem
     , toSubmission
-    , user
-    , users
     , write
     )
 
-{-| The HTTP boundary: JSON decoders and the requests to the Go server.
-Every failure becomes one `Failure`; a write always carries an `Idempotency-Key`.
+{-| The HTTP boundary: the requests to the Go server, the shared decoders and the list
+address. Every failure becomes one `Failure`; a write always carries an `Idempotency-Key`;
+every request carries `Accept-Language` from the person's locale, so the server's
+messages come back in the language the screen shows. The tickets are in `Api.Tickets`,
+the people in `Api.Session`.
 -}
 
 import Dict exposing (Dict)
@@ -49,6 +34,7 @@ import Http
 import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
 import Klar.Form.Submission as Submission
+import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote
 import Klar.Rule as Rule
 import Klar.ServerList as ServerList
@@ -57,78 +43,8 @@ import Time
 import Url.Builder as Builder
 
 
-type alias User =
-    { id : Int
-    , email : String
-    , name : String
-    , role : String
-    , language : String
-    , theme : String
-    , demo : Bool
-    , permissions : List String
-    }
-
-
-{-| A user of the demo (`GET /api/demo-users`), for the sign-in buttons and the switch.
--}
-type alias DemoUser =
-    { name : String, email : String, role : String }
-
-
-type alias Tag =
-    { id : Int, name : String, color : String }
-
-
-type alias Ticket =
-    { id : Int
-    , subject : String
-    , status : String
-    , priority : String
-    , queueId : Int
-    , queue : String
-    , assigneeId : Maybe Int
-    , assignee : Maybe String
-    , customerId : Int
-    , customer : String
-    , orgId : Int
-    , org : String
-    , channel : String
-    , tags : List Tag
-    , createdAt : Time.Posix
-    , updatedAt : Time.Posix
-    , firstResponseDueAt : Time.Posix
-    , resolutionDueAt : Time.Posix
-    , firstRespondedAt : Maybe Time.Posix
-    , resolvedAt : Maybe Time.Posix
-    , version : Int
-    , csat : Maybe Int
-    , sla : String
-    }
-
-
-type alias Message =
-    { id : Int, authorKind : String, authorName : String, internal : Bool, body : String, createdAt : Time.Posix }
-
-
 type alias Customer =
     { id : Int, orgId : Int, org : String, name : String, email : String, phone : String, language : String, tickets : Int, open : Int }
-
-
-type alias Brief =
-    { id : Int, subject : String, status : String, createdAt : Time.Posix }
-
-
-type alias History =
-    { at : Time.Posix, actor : String, action : String, detail : String }
-
-
-type alias Detail =
-    { ticket : Ticket
-    , messages : List Message
-    , customer : Customer
-    , related : List Brief
-    , history : List History
-    }
 
 
 type alias Organisation =
@@ -137,14 +53,6 @@ type alias Organisation =
 
 type alias Page a =
     { items : List a, total : Int, page : Int, pageSize : Int }
-
-
-type alias Macro =
-    { id : Int, name : String, body : String, setStatus : String, setPriority : String }
-
-
-type alias QueueInfo =
-    { id : Int, name : String, open : Int }
 
 
 type alias QueueLoad =
@@ -202,91 +110,6 @@ maybeMoment =
     D.nullable moment
 
 
-{-| A user as the staff list shows one: no session facts.
--}
-user : Decoder User
-user =
-    D.map4 (\id email name role -> { id = id, email = email, name = name, role = role, language = "en", theme = "system", demo = False, permissions = [] })
-        (D.field "id" D.int)
-        (D.field "email" D.string)
-        (D.field "name" D.string)
-        (D.field "role" D.string)
-
-
-demoUsers : Decoder (List DemoUser)
-demoUsers =
-    D.field "items" (D.list (D.map3 DemoUser (D.field "name" D.string) (D.field "email" D.string) (D.field "role" D.string)))
-
-
-users : Decoder (List User)
-users =
-    D.field "items" (D.list user)
-
-
-{-| The answer of `GET /api/session` (and sign-in): the user, the permissions, the
-preferences (`locale`, `mode`; null before the first save) and `demo`.
--}
-session : Decoder User
-session =
-    D.map4
-        (\u permissions preferences demo ->
-            { u
-                | permissions = permissions
-                , demo = demo
-                , language = Maybe.withDefault u.language (Maybe.map .locale preferences)
-                , theme = Maybe.withDefault u.theme (Maybe.map .mode preferences)
-            }
-        )
-        (D.field "user" user)
-        (D.field "permissions" (D.list D.string))
-        (D.field "preferences" (D.nullable (D.map2 (\a b -> { locale = a, mode = b }) (D.field "locale" D.string) (D.field "mode" D.string))))
-        (D.field "demo" D.bool)
-
-
-tag : Decoder Tag
-tag =
-    D.map3 Tag (D.field "id" D.int) (D.field "name" D.string) (D.field "color" D.string)
-
-
-ticket : Decoder Ticket
-ticket =
-    D.succeed Ticket
-        |> field "id" D.int
-        |> field "subject" D.string
-        |> field "status" D.string
-        |> field "priority" D.string
-        |> field "queueId" D.int
-        |> field "queue" D.string
-        |> field "assigneeId" (D.nullable D.int)
-        |> field "assignee" (D.nullable D.string)
-        |> field "customerId" D.int
-        |> field "customer" D.string
-        |> field "orgId" D.int
-        |> field "org" D.string
-        |> field "channel" D.string
-        |> field "tags" (D.list tag)
-        |> field "createdAt" moment
-        |> field "updatedAt" moment
-        |> field "firstResponseDueAt" moment
-        |> field "resolutionDueAt" moment
-        |> field "firstRespondedAt" maybeMoment
-        |> field "resolvedAt" maybeMoment
-        |> field "version" D.int
-        |> field "csat" (D.nullable D.int)
-        |> field "sla" D.string
-
-
-message : Decoder Message
-message =
-    D.succeed Message
-        |> field "id" D.int
-        |> field "authorKind" D.string
-        |> field "authorName" D.string
-        |> field "internal" D.bool
-        |> field "body" D.string
-        |> field "createdAt" moment
-
-
 customer : Decoder Customer
 customer =
     D.succeed Customer
@@ -313,37 +136,9 @@ organisation =
         |> field "open" D.int
 
 
-tags : Decoder (List Tag)
-tags =
-    D.field "items" (D.list tag)
-
-
-detail : Decoder Detail
-detail =
-    D.map5 Detail
-        (D.field "ticket" ticket)
-        (D.field "messages" (D.list message))
-        (D.field "customer" customer)
-        (D.field "related" (D.list (D.map4 Brief (D.field "id" D.int) (D.field "subject" D.string) (D.field "status" D.string) (D.field "createdAt" moment))))
-        (D.field "history" (D.list (D.map4 History (D.field "at" moment) (D.field "user" D.string) (D.field "action" D.string) (D.field "summary" D.string))))
-
-
 page : Decoder a -> Decoder (Page a)
 page item =
     D.map4 Page (D.field "items" (D.list item)) (D.field "total" D.int) (D.field "page" D.int) (D.field "pageSize" D.int)
-
-
-macro : Decoder (List Macro)
-macro =
-    D.field "items"
-        (D.list
-            (D.map5 Macro (D.field "id" D.int) (D.field "name" D.string) (D.field "body" D.string) (D.field "setStatus" D.string) (D.field "setPriority" D.string))
-        )
-
-
-queue : Decoder (List QueueInfo)
-queue =
-    D.field "items" (D.list (D.map3 QueueInfo (D.field "id" D.int) (D.field "name" D.string) (D.field "open" D.int)))
 
 
 dashboard : Decoder Dashboard
@@ -370,17 +165,20 @@ empty =
 -- REQUESTS
 
 
-get : String -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
-get path decoder receive =
-    send "GET" [] path Http.emptyBody decoder receive
+{-| A read. The locale goes out as `Accept-Language`.
+-}
+get : Locale -> String -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
+get l path decoder receive =
+    send l "GET" [] path Http.emptyBody decoder receive
 
 
 {-| A write (POST, PUT, DELETE). The key lets the server answer a repeat with the first
 reply. Sign-in passes an empty key: it is the one write the server takes without one.
 -}
-write : String -> String -> String -> E.Value -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
-write method key path body decoder receive =
-    send method
+write : Locale -> String -> String -> String -> E.Value -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
+write l method key path body decoder receive =
+    send l
+        method
         (if key == "" then
             []
 
@@ -393,11 +191,18 @@ write method key path body decoder receive =
         receive
 
 
-send : String -> List Http.Header -> String -> Http.Body -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
-send method headers path body decoder receive =
+{-| The session is gone: the page hands the person back to the sign-in screen.
+-}
+expired : Failure -> Bool
+expired failed =
+    failed.status == 401
+
+
+send : Locale -> String -> List Http.Header -> String -> Http.Body -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
+send l method headers path body decoder receive =
     Http.request
         { method = method
-        , headers = headers
+        , headers = Http.header "Accept-Language" (Locale.toCode l) :: headers
         , url = path
         , body = body
         , expect = Http.expectStringResponse receive (resolve decoder)

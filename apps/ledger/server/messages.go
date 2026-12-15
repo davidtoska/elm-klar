@@ -81,6 +81,13 @@ var nbMessages = map[string]string{
 	"Enter a valid email address.":                                                "Skriv inn en gyldig e-postadresse.",
 	"Use a two-letter country code such as NO.":                                   "Bruk en landskode på to bokstaver, for eksempel NO.",
 	"Use 0 to 180 days.":                                                          "Bruk 0 til 180 dager.",
+	"Use 0 to 120 days.":                                                          "Bruk 0 til 120 dager.",
+	"Use at most 120 characters.":                                                 "Bruk høyst 120 tegn.",
+	"Use two-letter country codes such as NO.":                                    "Bruk landskoder på to bokstaver, for eksempel NO.",
+	"Choose nb or en.":                                                            "Velg nb eller en.",
+	"The credit limit cannot be negative.":                                        "Kredittgrensen kan ikke være negativ.",
+	"This is not a valid organisation number.":                                    "Dette er ikke et gyldig organisasjonsnummer.",
+	"Another customer already uses this organisation number.":                     "En annen kunde bruker allerede dette organisasjonsnummeret.",
 	"A Norwegian VAT number is nine digits, optionally followed by MVA.":          "Et norsk MVA-nummer er ni siffer, eventuelt etterfulgt av MVA.",
 	"That account does not exist.":                                                "Kontoen finnes ikke.",
 	"Someone else changed this account. Review their version before saving.":      "Noen andre har endret kontoen. Se gjennom deres versjon før du lagrer.",
@@ -141,6 +148,7 @@ var nbPatterns = []struct {
 	en *regexp.Regexp
 	nb string
 }{
+	{regexp.MustCompile(`^Use at most (\d+) characters\.$`), "Bruk høyst $1 tegn."},
 	{regexp.MustCompile(`^The kind must match the parent account \((\w+)\)\.$`), "Typen må være den samme som for overordnet konto ($1)."},
 	{regexp.MustCompile(`^The invoice currency \((\w+)\) differs from the bank transaction \((\w+)\)\.$`), "Fakturavalutaen ($1) er en annen enn banktransaksjonens ($2)."},
 	{regexp.MustCompile(`^The payment exceeds the outstanding (.+)\.$`), "Innbetalingen er større enn utestående $1."},

@@ -7,8 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -64,36 +62,21 @@ type DB interface {
 	QueryRow(string, ...any) *sql.Row
 }
 
+// openStore opens (and migrates) the database file. An empty or missing file is migrated from
+// nothing; the learning database is refused untouched; any other file is migrated forward.
 func openStore(path string) (*Store, error) {
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+	if err := prepareDirectory(path); err != nil {
 		return nil, err
 	}
-	db, err := sql.Open("sqlite", path+"?_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)")
+	if err := checkDatabaseFile(path); err != nil {
+		return nil, err
+	}
+	db, err := sql.Open("sqlite", path+"?_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_txlock=immediate")
 	if err != nil {
 		return nil, err
 	}
-	db.SetMaxOpenConns(1)
-	_, err = db.Exec(`PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;
-CREATE TABLE IF NOT EXISTS migrations(version INTEGER PRIMARY KEY);
-CREATE TABLE IF NOT EXISTS organizations(id TEXT PRIMARY KEY, name TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS memberships(org TEXT REFERENCES organizations(id), actor TEXT, name TEXT NOT NULL, role TEXT NOT NULL, scope TEXT NOT NULL DEFAULT '', active INTEGER NOT NULL DEFAULT 1, PRIMARY KEY(org,actor));
-CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, org TEXT NOT NULL, actor TEXT NOT NULL, expires TEXT NOT NULL, FOREIGN KEY(org,actor) REFERENCES memberships(org,actor));
-CREATE TABLE IF NOT EXISTS records(id TEXT PRIMARY KEY, org TEXT NOT NULL REFERENCES organizations(id), kind TEXT NOT NULL, title TEXT NOT NULL, status TEXT NOT NULL, revision INTEGER NOT NULL CHECK(revision>0), customer TEXT NOT NULL DEFAULT '', supplier TEXT NOT NULL DEFAULT '', parent TEXT NOT NULL DEFAULT '', created_by TEXT NOT NULL, updated TEXT NOT NULL, data TEXT NOT NULL CHECK(json_valid(data)));
-CREATE INDEX IF NOT EXISTS records_query ON records(org,kind,status,title,id);
-CREATE INDEX IF NOT EXISTS records_parent ON records(org,parent);
-CREATE INDEX IF NOT EXISTS records_customer ON records(org,customer,kind);
-CREATE TABLE IF NOT EXISTS versions(record TEXT REFERENCES records(id), revision INTEGER, snapshot TEXT NOT NULL, PRIMARY KEY(record,revision));
-CREATE TABLE IF NOT EXISTS commands(org TEXT, actor TEXT, id TEXT, hash TEXT NOT NULL, outcome TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY(org,actor,id));
-CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY, org TEXT NOT NULL, actor TEXT NOT NULL, command TEXT NOT NULL, action TEXT NOT NULL, record TEXT NOT NULL, revision INTEGER NOT NULL, at TEXT NOT NULL, origin TEXT NOT NULL, summary TEXT NOT NULL);
-CREATE INDEX IF NOT EXISTS audit_record ON audit(org,record,id);
-CREATE TABLE IF NOT EXISTS movements(id TEXT PRIMARY KEY, org TEXT NOT NULL, batch TEXT NOT NULL REFERENCES records(id), record TEXT NOT NULL REFERENCES records(id), quantity INTEGER NOT NULL, reason TEXT NOT NULL, at TEXT NOT NULL);
-CREATE INDEX IF NOT EXISTS movements_batch ON movements(org,batch);
-CREATE TABLE IF NOT EXISTS reservations(id TEXT PRIMARY KEY, org TEXT NOT NULL, batch TEXT NOT NULL REFERENCES records(id), order_id TEXT NOT NULL REFERENCES records(id), quantity INTEGER NOT NULL CHECK(quantity>=0), UNIQUE(batch,order_id));
-CREATE TABLE IF NOT EXISTS drafts(org TEXT, actor TEXT, record TEXT, action TEXT, revision INTEGER NOT NULL, fields TEXT NOT NULL, updated TEXT NOT NULL, PRIMARY KEY(org,actor,record,action));
-CREATE TABLE IF NOT EXISTS preferences(org TEXT, actor TEXT, locale TEXT NOT NULL, density TEXT NOT NULL, PRIMARY KEY(org,actor), FOREIGN KEY(org,actor) REFERENCES memberships(org,actor));
-CREATE TABLE IF NOT EXISTS files(id TEXT PRIMARY KEY, org TEXT NOT NULL, record TEXT NOT NULL REFERENCES records(id), name TEXT NOT NULL, content_type TEXT NOT NULL, body BLOB NOT NULL, created_by TEXT NOT NULL, at TEXT NOT NULL);
-INSERT OR IGNORE INTO migrations VALUES(1);`)
-	if err != nil {
+	db.SetMaxOpenConns(4)
+	if err = migrate(db); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -107,7 +90,7 @@ func newID(prefix string) string {
 	}
 	return prefix + "_" + hex.EncodeToString(b[:])
 }
-func now() string { return time.Now().UTC().Format(time.RFC3339Nano) }
+func now() string { return clock().UTC().Format(time.RFC3339Nano) }
 func encoded(v any) string {
 	b, err := json.Marshal(v)
 	if err != nil {
@@ -182,7 +165,7 @@ func scanRecord(row interface{ Scan(...any) error }) (Record, error) {
 func getRecord(db DB, org, id string) (Record, error) {
 	r, err := scanRecord(db.QueryRow(`SELECT `+recordColumns+` FROM records WHERE org=? AND id=?`, org, id))
 	if errors.Is(err, sql.ErrNoRows) {
-		return r, fail(404, "not_found", "This record is unavailable in your workspace.")
+		return r, fail(404, "notFound", "This record is unavailable in your workspace.")
 	}
 	return r, err
 }
@@ -283,7 +266,7 @@ func projected(a Actor, r Record) Record {
 func authorized(db DB, a Actor, id string) (Record, error) {
 	r, e := getRecord(db, a.Org, id)
 	if e == nil && !canRead(a, r) {
-		e = fail(404, "not_found", "This record is unavailable in your workspace.")
+		e = fail(404, "notFound", "This record is unavailable in your workspace.")
 	}
 	return r, e
 }
@@ -323,4 +306,10 @@ func dateValue(fields map[string]string, k string) (string, error) {
 		return "", invalid(k, "Use a date in YYYY-MM-DD format.")
 	}
 	return v, nil
+}
+
+// conflictWith answers 409 `conflict` with the target as the actor may see it now.
+func conflictWith(a Actor, current Record, message string) error {
+	p := projected(a, current)
+	return &Problem{Status: 409, Code: "conflict", Message: message, Fields: map[string]string{}, Current: &p}
 }

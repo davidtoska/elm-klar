@@ -232,7 +232,19 @@ transport language config =
                         [ Http.header "Idempotency-Key" config.key ]
                    )
         , url = config.path
-        , body = config.body |> Maybe.map Http.jsonBody |> Maybe.withDefault Http.emptyBody
+        , body =
+            case config.body of
+                Just value ->
+                    Http.jsonBody value
+
+                Nothing ->
+                    -- A write without a body still says it is JSON: the server answers 415 to
+                    -- a change with no Content-Type (a DELETE, a sign-out).
+                    if config.method == "GET" then
+                        Http.emptyBody
+
+                    else
+                        Http.stringBody "application/json" ""
         , expect = Http.expectStringResponse config.toMsg (resolve config.decoder)
         , timeout = Just 20000
         , tracker = Nothing

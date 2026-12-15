@@ -196,7 +196,7 @@ func (s *Server) roadmap(c *Ctx) (any, error) {
 			return nil, err
 		}
 		if er.StartDate == "" {
-			er.StartDate = e.CreatedAt[:10]
+			er.StartDate = string(e.CreatedAt[:10])
 			if start.Valid && start.String < er.StartDate {
 				er.StartDate = start.String
 			}

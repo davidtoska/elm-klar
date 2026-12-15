@@ -134,7 +134,8 @@
         "output": "public/main.js"
       },
       "format": [
-        "src"
+        "src",
+        "tests"
       ],
       "lint": [
         "src"
@@ -176,7 +177,8 @@
       ],
       "verify": "verify",
       "browserTests": [
-        "apps/pulse/scripts/browser.test.mjs"
+        "apps/pulse/scripts/browser.test.mjs",
+        "apps/pulse/scripts/browser-telemetry.test.mjs"
       ]
     },
     {
@@ -205,7 +207,8 @@
         "output": "public/main.js"
       },
       "format": [
-        "src"
+        "src",
+        "tests"
       ],
       "lint": [
         "src"

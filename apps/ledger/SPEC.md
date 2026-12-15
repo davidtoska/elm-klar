@@ -61,13 +61,13 @@ their own transport types until the slice that replaces them.
 | `/journal` | Journal | built (list, query in the address); S10 adds filters and saved views |
 | `/journal/:id` | Journal entry | partial: `Copy.Legacy`; S10 |
 | `/journal/new` | New journal entry | partial: form with rows, no grid; S11 |
-| `/customers` | Customers | built (list, query in the address); S7 adds filters |
-| `/customers/:id`, `/customers/new`, `/customers/:id/edit` | Customer detail and form | partial: `Copy.Legacy`; S7 |
+| `/customers` | Customers | built (list with the active and overdue filters and the query in the address, overdue and last invoice columns, on-screen CSV); partial: saved views, server CSV link (FINDINGS 16), filter bar for country and currency (the server takes both) |
+| `/customers/:id`, `/customers/new`, `/customers/:id/edit` | Customer detail and form | partial (2026-12-15, S7): the form has org number (MOD11, unique for NO), address, contact, language, credit limit and the 409 resolver; the detail page is still the S2b layout on `Copy.Legacy` (no tabs, tiles, chart or history yet) |
 | `/invoices` | Invoices | partial: five filters and the list in the address; S12 |
 | `/invoices/:id` | Invoice | partial: issue, payment, full credit; `Copy.Legacy`; S12 |
 | `/periods` | Periods | partial: close request, approve, reject (run B4); S21 |
 | `/audit` | Audit log | partial: needs `audit`, else No access (run B4); S22 |
-| `/settings` | Settings | built (language, mode, who is signed in); S6 adds density and the server copy |
+| `/settings` | Settings | built (language, mode, density, who is signed in; kept per user on the server and in localStorage) |
 | any other address | Not found, inside the shell | built |
 | a route the role may not open | No access, names the permission | built |
 | `/bank`, `/bank/import`, `/bank/reconcile` | Bank | planned (S14-S16) |
@@ -106,6 +106,17 @@ sources to hold it), chosen by `Accept-Language`; the client sends `Accept-Langu
 `Settings.locale` on every change (`Api.requestIn`), while reads go with the browser's own header.
 Server flags: `--seed-size empty|small|full` and `--clock <RFC 3339>` (only with `--demo`), as in
 the README; the seed runs on `stmtTx`, which prepares each statement text once.
+Customers (S7, migration 6): columns `org_no`, `address`, `postal_code`, `city`, `contact_name`,
+`phone`, `language` (`nb`/`en`, from the country), `credit_limit` (NOK minor units), `notes`; table
+`saved_views(user_id, list, json)`. `GET /api/customers` filters: `country` and `currency` (several
+values with commas), `active`, `overdue`, `q`; sorts include `overdue` and `lastInvoice`; rows carry
+`outstanding`, `overdue` (NOK, due before today) and `lastInvoice`. `GET /api/customers/:id` adds
+`avgDaysToPay`, `revenue12`, `byMonth` (12 months), `overLimit` and `trail`;
+`GET /api/customers/:id/statement?from=&to=` lists open items with a running NOK balance;
+`GET /api/customers/export.csv` takes the list's parameters, streams a UTF-8 file with a byte order
+mark, guards cells that start with `=`, `+`, `-`, `@` and writes an `export.csv` audit row;
+`GET|PUT /api/views/:list` keeps `{views}` per user for journal, customers and invoices (64 KiB).
+Deviation: customer numbers stay `C-00001` (the plan says `K-000001`).
 Preferences (S6, COMMON 1.14): table `preferences(user_id, json)` (migration 5); `GET /api/session`
 (and sign-in, demo switch) returns `preferences` (null until saved); `PUT /api/preferences` takes
 `{locale, mode, density}` with only the nine tokens (422 naming the field otherwise) and writes an

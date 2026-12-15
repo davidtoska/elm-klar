@@ -1,4 +1,4 @@
-module Api exposing (Action, Actor, Detail, Failure, Field, Outcome, Page, Record, Section, Workspace, actionDecoder, actorDecoder, detailDecoder, failureProblem, get, outcomeDecoder, pageDecoder, post, request, stringData, upload, workspaceDecoder)
+module Api exposing (Action, Actor, DemoUser, Detail, Failure, Field, Outcome, Page, Record, Section, Workspace, actionDecoder, actorDecoder, demoUsersDecoder, detailDecoder, failureProblem, get, outcomeDecoder, pageDecoder, post, request, stringData, upload, workspaceDecoder)
 
 import Dict exposing (Dict)
 import File exposing (File)
@@ -10,6 +10,10 @@ import Klar.Remote as Remote
 
 type alias Actor =
     { id : String, name : String, role : String, org : String, scope : String }
+
+
+type alias DemoUser =
+    { name : String, email : String, role : String, title : String, organisation : String }
 
 
 type alias Record =
@@ -57,6 +61,20 @@ type alias Failure =
 actorDecoder : Decoder Actor
 actorDecoder =
     D.map5 Actor (D.field "id" D.string) (D.field "name" D.string) (D.field "role" D.string) (D.field "org" D.string) (D.field "scope" D.string)
+
+
+demoUsersDecoder : Decoder (List DemoUser)
+demoUsersDecoder =
+    D.field "users"
+        (D.list
+            (D.map5 DemoUser
+                (D.field "name" D.string)
+                (D.field "email" D.string)
+                (D.field "role" D.string)
+                (D.field "title" D.string)
+                (D.field "organisation" D.string)
+            )
+        )
 
 
 recordDecoder : Decoder Record

@@ -8,6 +8,7 @@ module Copy exposing
     , demoStaff
     , demoUsersHint
     , demoUsersTitle
+    , editTenant
     , email
     , goToStart
     , members
@@ -272,6 +273,11 @@ dashboard locale =
 overview : Locale -> String
 overview locale =
     Locale.pick locale { nb = "Organisasjon", en = "Overview" }
+
+
+editTenant : Locale -> String
+editTenant locale =
+    Locale.pick locale { nb = "Rediger organisasjon", en = "Edit tenant" }
 
 
 members : Locale -> String

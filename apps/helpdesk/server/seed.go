@@ -161,7 +161,8 @@ func seedDemo(store *Store, today time.Time, cfg seedSize) error {
 			must(tx.Exec(`INSERT INTO sla_policies(priority,first_response_minutes,resolution_minutes) VALUES(?,?,?)`, p.priority, p.first, p.resolves))
 		}
 		// Organisations and customers.
-		plans := []string{"free", "team", "business", "enterprise"}
+		// Four draws keep the seed's random sequence; free and team are now standard (S7).
+		plans := []string{"standard", "standard", "business", "enterprise"}
 		for i := 0; i < cfg.Orgs; i++ {
 			name := fmt.Sprintf("%s %s", orgWords[i%len(orgWords)], orgKinds[(i/len(orgWords))%len(orgKinds)])
 			if i >= len(orgWords)*len(orgKinds) {
@@ -376,6 +377,10 @@ func seedDemo(store *Store, today time.Time, cfg seedSize) error {
 			{1, "Waiting on customer", "assignee=me&status=pending&sort=updated&dir=desc", 0},
 		} {
 			must(tx.Exec(`INSERT INTO saved_views(owner_id,name,query,shared,created_at) VALUES(?,?,?,?,?)`, v.owner, v.name, v.query, v.shared, ts(now)))
+		}
+		must(tx.Exec(`UPDATE tickets SET org_id=(SELECT org_id FROM customers WHERE customers.id=tickets.customer_id)`))
+		if err := seedSla(tx, now); err != nil {
+			panic(err)
 		}
 		// A little history so the audit screen has content on first start.
 		for i := 0; i < 240; i++ {

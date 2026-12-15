@@ -9,25 +9,33 @@ import (
 	"time"
 )
 
-// rules is the part of the planning rules row that geometry and the first schedule need.
+// rules is the part of the planning rules row that geometry and the planning engine need.
 type rules struct {
 	DetourPercent, SpeedNear, SpeedMid, SpeedFar int
 	LoadingMin, ServiceBase, ServicePer50kg      int
 	LateReasonMin, OnTimeTolerance, MaxAttempts  int
+	// the planning engine (plan.go)
+	MaxContinuousDrive, BreakMin, MaxDailyDrive    int
+	MaxWeeklyDrive, MaxFortnightDrive, MaxShiftMin int
+	LongWaitMin, RangePercent                      int
 }
 
 // defaultRules are the values the migration inserts; the seed and unit tests use them.
 func defaultRules() rules {
 	return rules{DetourPercent: 130, SpeedNear: 22, SpeedMid: 35, SpeedFar: 60, LoadingMin: 30,
-		ServiceBase: 6, ServicePer50kg: 1, LateReasonMin: 15, OnTimeTolerance: 0, MaxAttempts: 3}
+		ServiceBase: 6, ServicePer50kg: 1, LateReasonMin: 15, OnTimeTolerance: 0, MaxAttempts: 3,
+		MaxContinuousDrive: 270, BreakMin: 45, MaxDailyDrive: 540, MaxWeeklyDrive: 3360, MaxFortnightDrive: 5400,
+		MaxShiftMin: 780, LongWaitMin: 30, RangePercent: 85}
 }
 
 func loadRules(db querier) (rules, error) {
 	var r rules
 	err := db.QueryRow(`SELECT detour_percent,speed_near_kmh,speed_mid_kmh,speed_far_kmh,loading_min,service_base_min,
-		service_per_50kg_min,late_reason_min,on_time_tolerance_min,max_attempts FROM planning_rules WHERE id=1`).
+		service_per_50kg_min,late_reason_min,on_time_tolerance_min,max_attempts,max_continuous_drive_min,break_min,max_daily_drive_min,
+		max_weekly_drive_min,max_fortnight_drive_min,max_shift_min,long_wait_min,range_percent FROM planning_rules WHERE id=1`).
 		Scan(&r.DetourPercent, &r.SpeedNear, &r.SpeedMid, &r.SpeedFar, &r.LoadingMin, &r.ServiceBase, &r.ServicePer50kg,
-			&r.LateReasonMin, &r.OnTimeTolerance, &r.MaxAttempts)
+			&r.LateReasonMin, &r.OnTimeTolerance, &r.MaxAttempts, &r.MaxContinuousDrive, &r.BreakMin, &r.MaxDailyDrive,
+			&r.MaxWeeklyDrive, &r.MaxFortnightDrive, &r.MaxShiftMin, &r.LongWaitMin, &r.RangePercent)
 	return r, err
 }
 

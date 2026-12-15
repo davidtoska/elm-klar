@@ -57,10 +57,6 @@ func raw(method, pattern string, h http.HandlerFunc) route {
 }
 
 var (
-	issueRule = &listRule{sorts: issueSorts, filters: map[string][]string{
-		"project": nil, "status": nil, "type": issueTypes, "priority": {"low", "medium", "high", "urgent"},
-		"assignee": nil, "sprint": nil, "label": nil, "parent": nil, "open": {"1", "0", "true", "false"}, "overdue": {"1", "0", "true", "false"},
-	}}
 	sprintRule   = &listRule{filters: map[string][]string{"project": nil, "state": {"planned", "active", "closed"}}}
 	auditRule    = &listRule{sorts: auditSorts, filters: map[string][]string{"entity": nil, "action": nil, "user": nil}}
 	activityRule = &listRule{filters: map[string][]string{"project": nil, "actor": nil, "kind": nil}}
@@ -97,6 +93,7 @@ func (s *Server) routeTable() []route {
 		read("/api/labels", readIssues, s.listLabels),
 
 		readList("/api/issues", readIssues, issueRule, s.listIssues),
+		readList("/api/issues/summary", readIssues, issueRule, s.issueSummary),
 		read("/api/issues/{id}", readIssues, s.getIssue),
 		read("/api/issue-keys/{key}", readIssues, s.getIssueByKey),
 		readList("/api/issues/{id}/comments", readIssues, plainRule, s.listComments),

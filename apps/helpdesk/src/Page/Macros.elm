@@ -6,6 +6,7 @@ Server errors are shown on the field they belong to.
 -}
 
 import Api
+import Api.Session as Api
 import Copy
 import Dict exposing (Dict)
 import Html exposing (Html)
@@ -129,14 +130,14 @@ andMap =
     D.map2 (|>)
 
 
-open : State -> ( State, Cmd Msg, Out )
-open state =
-    ( { state | macros = Remote.refresh state.macros, draft = Nothing, confirming = Nothing, notice = Nothing }, load, Stay )
+open : Settings -> State -> ( State, Cmd Msg, Out )
+open settings state =
+    ( { state | macros = Remote.refresh state.macros, draft = Nothing, confirming = Nothing, notice = Nothing }, load settings, Stay )
 
 
-load : Cmd Msg
-load =
-    Api.get "/api/macros" decoder Got
+load : Settings -> Cmd Msg
+load settings =
+    Api.get (Settings.locale settings) "/api/macros" decoder Got
 
 
 
@@ -161,7 +162,7 @@ update settings seed msg state =
                 ( { state | macros = Remote.settle state.macros (Err error.problem) }, Cmd.none, Stay )
 
         Retry ->
-            ( { state | macros = Remote.refresh state.macros }, load, Stay )
+            ( { state | macros = Remote.refresh state.macros }, load settings, Stay )
 
         New ->
             ( { state | draft = Just blank, errors = Dict.empty, message = Nothing, key = Nothing, confirming = Nothing }, Cmd.none, Stay )
@@ -226,7 +227,7 @@ update settings seed msg state =
                                         ( "POST", "/api/macros" )
                         in
                         ( { state | pending = True, key = Just key, writes = writes, errors = Dict.empty, message = Nothing }
-                        , Api.write method key path (encode draft) Api.empty Saved
+                        , Api.write (Settings.locale settings) method key path (encode draft) Api.empty Saved
                         , Stay
                         )
 
@@ -241,7 +242,7 @@ update settings seed msg state =
                 , macros = Remote.refresh state.macros
                 , notice = Just ( Theme.Success, Copy.p l "Makroen er lagret." "The macro is saved." )
               }
-            , load
+            , load settings
             , Stay
             )
 
@@ -264,7 +265,7 @@ update settings seed msg state =
                     seed ++ "-m" ++ String.fromInt (state.writes + 1)
             in
             ( { state | writes = state.writes + 1, pending = True }
-            , Api.write "DELETE" key ("/api/macros/" ++ String.fromInt id) E.null Api.empty Deleted
+            , Api.write (Settings.locale settings) "DELETE" key ("/api/macros/" ++ String.fromInt id) E.null Api.empty Deleted
             , Stay
             )
 
@@ -275,7 +276,7 @@ update settings seed msg state =
                 , macros = Remote.refresh state.macros
                 , notice = Just ( Theme.Success, Copy.p l "Makroen er slettet." "The macro is deleted." )
               }
-            , load
+            , load settings
             , Stay
             )
 

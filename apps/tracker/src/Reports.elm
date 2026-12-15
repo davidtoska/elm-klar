@@ -22,6 +22,7 @@ module Reports exposing
 
 import Api exposing (Issue, Page, Sprint, andMap)
 import Json.Decode as D exposing (Decoder)
+import Time
 
 
 type alias BoardColumn =
@@ -130,7 +131,7 @@ burndownDecoder =
 
 
 type alias AuditRow =
-    { id : Int, at : String, userName : String, method : String, path : String, action : String, entity : String, entityId : Int, summary : String, key : String }
+    { id : Int, at : Time.Posix, userName : String, method : String, path : String, action : String, entity : String, entityId : Int, summary : String, key : String }
 
 
 auditPageDecoder : Decoder (Page AuditRow)
@@ -138,7 +139,7 @@ auditPageDecoder =
     Api.pageDecoder
         (D.succeed AuditRow
             |> andMap (D.field "id" D.int)
-            |> andMap (D.field "at" D.string)
+            |> andMap (D.field "at" Api.momentDecoder)
             |> andMap (D.field "userName" D.string)
             |> andMap (D.field "method" D.string)
             |> andMap (D.field "path" D.string)
@@ -151,7 +152,7 @@ auditPageDecoder =
 
 
 type alias FeedRow =
-    { id : Int, issueKey : String, issueTitle : String, actorName : String, kind : String, field : String, oldValue : String, newValue : String, at : String }
+    { id : Int, issueKey : String, issueTitle : String, actorName : String, kind : String, field : String, oldValue : String, newValue : String, at : Time.Posix }
 
 
 feedPageDecoder : Decoder (Page FeedRow)
@@ -166,5 +167,5 @@ feedPageDecoder =
             |> andMap (D.field "field" D.string)
             |> andMap (D.field "oldValue" D.string)
             |> andMap (D.field "newValue" D.string)
-            |> andMap (D.field "at" D.string)
+            |> andMap (D.field "at" Api.momentDecoder)
         )

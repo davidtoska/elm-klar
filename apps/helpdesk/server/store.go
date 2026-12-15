@@ -126,6 +126,52 @@ var migrations = []migration{
 	DROP TABLE sessions;
 	CREATE TABLE sessions(token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), created_at TEXT NOT NULL, expires_at TEXT NOT NULL);
 	CREATE INDEX sessions_user ON sessions(user_id);`},
+	{4, "SLA plans, calendars and the ticket state columns", `
+	CREATE TABLE calendars(id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, zone TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1);
+	CREATE TABLE calendar_hours(calendar_id INTEGER NOT NULL REFERENCES calendars(id), weekday INTEGER NOT NULL CHECK(weekday BETWEEN 1 AND 7),
+	  open_minute INTEGER NOT NULL, close_minute INTEGER NOT NULL, CHECK(open_minute >= 0 AND close_minute <= 1440 AND open_minute < close_minute));
+	CREATE INDEX calendar_hours_day ON calendar_hours(calendar_id, weekday, open_minute);
+	CREATE TABLE holidays(calendar_id INTEGER NOT NULL REFERENCES calendars(id), date TEXT NOT NULL, name TEXT NOT NULL, PRIMARY KEY(calendar_id, date));
+	CREATE TABLE sla_plans(id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, position INTEGER NOT NULL, calendar_id INTEGER NOT NULL REFERENCES calendars(id),
+	  match_plan TEXT NOT NULL DEFAULT '', match_queue_id INTEGER REFERENCES queues(id), active INTEGER NOT NULL DEFAULT 1, version INTEGER NOT NULL DEFAULT 1);
+	CREATE TABLE sla_targets(plan_id INTEGER NOT NULL REFERENCES sla_plans(id), priority TEXT NOT NULL CHECK(priority IN ('low','normal','high','urgent')),
+	  first_response_minutes INTEGER NOT NULL, next_response_minutes INTEGER NOT NULL, resolution_minutes INTEGER NOT NULL, PRIMARY KEY(plan_id, priority));
+	ALTER TABLE tickets ADD COLUMN org_id INTEGER NOT NULL DEFAULT 0;
+	ALTER TABLE tickets ADD COLUMN sla_plan_id INTEGER NOT NULL DEFAULT 0;
+	ALTER TABLE tickets ADD COLUMN next_response_due TEXT NOT NULL DEFAULT '';
+	ALTER TABLE tickets ADD COLUMN next_due_at TEXT NOT NULL DEFAULT '9999-12-31T00:00:00Z';
+	ALTER TABLE tickets ADD COLUMN at_risk_at TEXT NOT NULL DEFAULT '9999-12-31T00:00:00Z';
+	ALTER TABLE tickets ADD COLUMN at_risk_seen_due TEXT NOT NULL DEFAULT '';
+	ALTER TABLE tickets ADD COLUMN sla_paused_at TEXT NOT NULL DEFAULT '';
+	ALTER TABLE tickets ADD COLUMN sla_paused_minutes INTEGER NOT NULL DEFAULT 0;
+	ALTER TABLE tickets ADD COLUMN first_response_breached_at TEXT NOT NULL DEFAULT '';
+	ALTER TABLE tickets ADD COLUMN resolution_breached_at TEXT NOT NULL DEFAULT '';
+	ALTER TABLE tickets ADD COLUMN type TEXT NOT NULL DEFAULT 'question' CHECK(type IN ('question','incident','problem','task'));
+	ALTER TABLE tickets ADD COLUMN waiting_on TEXT NOT NULL DEFAULT '' CHECK(waiting_on IN ('','customer','vendor'));
+	ALTER TABLE tickets ADD COLUMN status_since TEXT NOT NULL DEFAULT '';
+	ALTER TABLE tickets ADD COLUMN last_customer_message_at TEXT NOT NULL DEFAULT '';
+	ALTER TABLE tickets ADD COLUMN last_agent_message_at TEXT NOT NULL DEFAULT '';
+	ALTER TABLE tickets ADD COLUMN closed_at TEXT NOT NULL DEFAULT '';
+	ALTER TABLE tickets ADD COLUMN reopen_count INTEGER NOT NULL DEFAULT 0;
+	ALTER TABLE tickets ADD COLUMN csat_requested_at TEXT NOT NULL DEFAULT '';
+	ALTER TABLE tickets ADD COLUMN csat_at TEXT NOT NULL DEFAULT '';
+	ALTER TABLE tickets ADD COLUMN created_day TEXT NOT NULL DEFAULT '';
+	ALTER TABLE tickets ADD COLUMN created_hour INTEGER NOT NULL DEFAULT 0;
+	ALTER TABLE tickets ADD COLUMN created_weekday INTEGER NOT NULL DEFAULT 0;
+	ALTER TABLE tickets ADD COLUMN resolved_day TEXT NOT NULL DEFAULT '';
+	UPDATE tickets SET org_id = (SELECT org_id FROM customers WHERE customers.id = tickets.customer_id);
+	UPDATE organisations SET plan = 'standard' WHERE plan IN ('free','team');
+	CREATE INDEX tickets_due ON tickets(status, next_due_at, id);
+	CREATE INDEX tickets_risk ON tickets(status, at_risk_at);
+	CREATE INDEX tickets_since ON tickets(status, status_since);
+	CREATE INDEX tickets_assignee_due ON tickets(assignee_id, status, next_due_at);
+	CREATE INDEX tickets_queue_due ON tickets(queue_id, status, next_due_at);
+	CREATE INDEX tickets_customer_created ON tickets(customer_id, created_at);
+	CREATE INDEX tickets_org_created ON tickets(org_id, created_at);
+	CREATE INDEX tickets_updated_id ON tickets(updated_at, id);
+	CREATE INDEX tickets_created_id ON tickets(created_at, id);
+	CREATE INDEX tickets_created_day ON tickets(created_day, id);
+	CREATE INDEX tickets_resolved_day ON tickets(resolved_day);`},
 }
 
 func (s *Store) migrate() error {

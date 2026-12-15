@@ -11,6 +11,23 @@ substantial connected paths, not a claim that every requirement in
 [SPEC.md](SPEC.md) or its independent evaluation gates is complete. See the
 [coverage matrix](COVERAGE.md) and [consumer findings](FINDINGS.md).
 
+## Status (H3, schema v2 A)
+
+Sign-in is real: email, password and organisation (PBKDF2-SHA256, hashed session
+tokens, five failures a minute give 429). The demo users listed on the sign-in page
+fill the address; passwords are `harbor-<role>-1` (Cove Equipment's administrator,
+`drew@cove.example`, is `harbor-admin-2`; its other people cannot sign in).
+`GET /api/v1/session` answers with `permissions`, `preferences` and `zone`;
+`PUT .../preferences` takes locale, mode and density. `POST /api/v1/demo-session`
+(only with `--demo`) switches the signed-in user to another demo user of the same
+organisation; the menu entry that uses it arrives with H7. Read routes need the
+area permission (`sales.read`, `supply.read`, `stock.read`, ...).
+
+Two notes for the owner: the old learning database `data/harbor.sqlite` is left
+untouched and no longer used (the new default is `data/harbor-v2.sqlite`; the server
+refuses a learning file with a message and never changes it); SPEC sections 23-25 are
+not part of this build.
+
 ## Run
 
 Install the repository's pinned Elm tools with `npm install` at the repository
@@ -29,7 +46,7 @@ Open **http://127.0.0.1:8084**. To use another port:
 
 ```sh
 npm run build
-node scripts/run.mjs --addr 127.0.0.1:8085
+node scripts/run.mjs --port 8085
 ```
 
 Root `npm start` also starts Harbor and prints its link at `/harbor-app/` on the
@@ -43,7 +60,7 @@ frontend JavaScript framework, ORM, CSS framework or external AI SDK is used.
 
 ## Demo identities and data
 
-Choose Harbor Supply or Cove Equipment, then a named persona. Authentication is
+Choose Harbor Supply or Cove Equipment, then a demo user to fill the address, and type the demo password. Authentication is
 an explicit synthetic demo facility. The server requires `--demo`, binds only to
 a loopback IP, issues an HttpOnly SameSite=Strict cookie, checks the mutation
 header and Origin, and rechecks current membership inside business transactions.
@@ -70,7 +87,7 @@ an existing workspace. External views exclude draft offers/orders, supplier
 competition, internal notes and internal navigation. Sign out is disabled until
 dirty input is saved as a draft or explicitly discarded.
 
-SQLite lives at `data/harbor.sqlite`. Normal startup seeds only an empty database
+SQLite lives at `data/harbor-v2.sqlite` (migrations table `migrations(version, name, applied_at)`). Normal startup seeds only an empty database
 and never resets an existing one. To start a separate disposable learning dataset,
 pass a **new** path with `--db data/my-experiment.sqlite`. Tests create independent
 temporary databases and clean up only their own temporary directories.
@@ -155,6 +172,17 @@ The machine-readable implemented service contract is at `/api/v1/contract`.
 Business commands use `{ id, action, revision, fields }`. `id` identifies the
 logical operation; identical retries replay its stored outcome, and changed content
 under the same key is rejected. `/api/v1/commands/{id}` resolves a missing reply.
+
+Server shell (H2). Flags: `--host` (loopback only, default 127.0.0.1), `--port` (default 8084,
+`0` picks a free port), `--db`, `--public` (a directory; empty serves the files embedded from
+`public/embed.go`, so run `npm run build` before `go build`), `--demo` (required), `--clock
+<RFC 3339>` (with `--demo`; the clock starts there and runs on; use a fresh `--db`). `--addr` is
+gone. `GET /api/health` answers `{"status":"ok","app":"harbor","schema":n}` without a session.
+Every route is in the table in `server/routes.go` with a permission; commands need
+`<kind>.<action>` from the catalogue (`server/permissions.go`) and a role without it gets 403
+before anything is written. An unknown `/api/` path is a JSON 404. Error codes are lowerCamelCase
+(`unauthenticated`, `forbidden`, `conflict` with `current`, `idempotencyKeyReused` as 422,
+`sessionChanged`, `internal`). The store opens with `_txlock=immediate` and four connections.
 Record details expose the permitted current action schemas; clients never choose
 authority by sending a role flag.
 

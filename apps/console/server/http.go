@@ -69,6 +69,7 @@ type Ctx struct {
 	key      string
 	audited  bool
 	lang     string
+	streamed bool // a read handler that wrote its own answer (CSV)
 }
 
 type handler func(c *Ctx) (any, error)
@@ -250,7 +251,9 @@ func (s *Server) read(rt *route) http.HandlerFunc {
 			writeProblem(w, err)
 			return
 		}
-		writeJSON(w, c.status, out)
+		if !c.streamed {
+			writeJSON(w, c.status, out)
+		}
 	}
 }
 

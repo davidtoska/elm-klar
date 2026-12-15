@@ -424,6 +424,7 @@ func TestEveryRouteIsHit(t *testing.T) {
 			continue
 		}
 		path := strings.Replace(strings.SplitN(rt.pattern, " ", 2)[1], "{id}", "1", 1)
+		path = strings.Replace(path, "{date}", "2026-12-14", 1)
 		if strings.HasSuffix(path, "/search") {
 			path += "?q=NF"
 		}

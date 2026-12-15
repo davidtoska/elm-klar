@@ -17,7 +17,7 @@ intake), and customer satisfaction (CSAT) is entered on the ticket after it is s
 
 ## Screens (14)
 
-1. **Sign in**: email and password, demo shortcuts, server errors per field. (built)
+1. **Sign in**: email and password, one button per demo user (from `/api/demo-users`, demo mode only), server errors per field; in the language and mode kept in the browser. After a lost session or a deep link the person returns to the address asked for. (built, S6)
 2. **Dashboard**: open, breached, at-risk and unassigned counts, first-response and
    resolution compliance, CSAT, backlog and created/solved per day, load per queue and
    per agent. (counts and queues built; charts next)
@@ -35,7 +35,7 @@ intake), and customer satisfaction (CSAT) is entered on the ticket after it is s
 11. **Macros**: list, edit, create, delete (lead). (API done)
 12. **SLA policies**: first-response and resolution targets per priority (lead). (API done)
 13. **Audit log**: who did what, when, filterable (lead). (API done)
-14. **Staff** (admin) and **Settings** (language, light/dark; built).
+14. **Staff** (admin) and **Settings** (language, light/dark/system, density compact/normal/comfortable; kept per user on the server and in the browser; built, S6).
 
 Also: a search and command palette (`Ctrl+K`, API `/api/search`), and the Norwegian and
 English copy for every text.
@@ -69,6 +69,23 @@ response falls due within the hour or the resolution within two hours. A solved 
 ticket is **met** or **missed**. The clock keeps running while a ticket is pending: pausing
 it is a later decision. A public agent reply stops the first-response clock; an internal
 note does not.
+
+### SLA arithmetic and plans (slice S7, built in `calendar.go`, `sla_plans.go`, `sla_seed.go`)
+
+Not yet used by the handlers (S8 wires it into tickets; the rules above still describe what
+tickets do today). Business-hours calendars (`calendars`, `calendar_hours`, `holidays`, zone
+Europe/Oslo) give `addMinutes`, `minutesBetween` and `atRiskAt`, stepping by day segment.
+Three seeded calendars: Always (24/7), Extended (Mon-Fri 07:00-20:00, Sat 10:00-15:00) and
+Oslo office (Mon-Fri 08:00-17:00); Norwegian public holidays for today-2 to today+1 on the
+last two (Easter by the anonymous Gregorian algorithm; two holidays on one date share a row).
+Three plans (`sla_plans`, first active by position that matches the organisation plan and
+queue; the last matches all) with 4 priorities x 3 targets each: Enterprise 24/7, Business,
+Standard. Organisation plans are `standard`, `business`, `enterprise` (decided 15 Dec 2026:
+`free` and `team` became `standard`). At risk = target + paused minutes - max(15, target/5)
+business minutes. `GET /api/sla/plans` and `GET /api/calendars` (permission `ticket.read`).
+The old `sla_policies` table and `/api/sla` stay until S8 and S36 replace them. Migration 4 also
+adds the ticket state columns (`next_due_at`, `at_risk_at`, `waiting_on`, `created_day`, ...);
+`org_id` is filled, the rest keep defaults until S8's backfill.
 
 ## API conventions
 

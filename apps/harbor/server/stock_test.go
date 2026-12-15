@@ -16,7 +16,7 @@ func TestHeldStockAndPartialReceipt(t *testing.T) {
 	command(t, s, "jamie", record(t, s, "harbor-batch-000"), "hold", fields("reason", "Quarantine opening lot"))
 	shipment := command(t, s, "sam", record(t, s, order.ID), "shipment", fields("line", str(objects(order.Data, "lines")[0], "id"), "quantity", "10"))
 	_, e := s.execute(actor("sam"), shipment.Kind, shipment.ID, Command{ID: newID("test"), Action: "pack", Revision: shipment.Revision, Fields: fields("reason", "Attempt held pick")})
-	mustError(t, e, "stock_unavailable")
+	mustError(t, e, "stockUnavailable")
 	var n int
 	_ = s.db.QueryRow(`SELECT count(*) FROM movements WHERE record=?`, shipment.ID).Scan(&n)
 	if n != 0 {

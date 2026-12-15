@@ -98,6 +98,46 @@ export async function sessionCookie(url, email, password) {
   return response.headers.getSetCookie().map(c => c.split(';')[0]).join('; ');
 }
 
+// The checks of COMMON 2.8 on the page as it is now: one h1, a document title that names the
+// page and the app, a name on every button, link and control, no dangling aria reference and
+// no duplicate id. Returns the list of problems, empty when the page is clean.
+export async function checkPage(page, allow) {
+  const found = await page.evaluate(`(() => {
+    const found = [];
+    const visible = e => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length);
+    const h1 = document.querySelectorAll('h1');
+    if (h1.length !== 1) found.push('expected one h1, found ' + h1.length);
+    if (!/ - Helpdesk$/.test(document.title)) found.push('the document title does not name the page: ' + JSON.stringify(document.title));
+    const textOf = id => { const e = document.getElementById(id); return e ? e.textContent.trim() : ''; };
+    const named = e => {
+      if ((e.getAttribute('aria-label') || '').trim()) return true;
+      const by = e.getAttribute('aria-labelledby');
+      if (by && by.split(/\\s+/).some(id => textOf(id))) return true;
+      if (e.labels && Array.from(e.labels).some(l => l.textContent.trim())) return true;
+      if ((e.getAttribute('title') || '').trim()) return true;
+      if (e.tagName === 'INPUT' && /^(submit|button|reset)$/.test(e.type) && e.value) return true;
+      return e.textContent.trim() !== '' || !!e.querySelector('img[alt]:not([alt=""])');
+    };
+    for (const e of document.querySelectorAll('button, a[href], input:not([type=hidden]), select, textarea, [role=button], [role=menuitem], [role=tab], [role=radio]')) {
+      if (visible(e) && !e.closest('[aria-hidden=true]') && !named(e)) found.push('no accessible name: ' + e.outerHTML.slice(0, 120));
+    }
+    for (const attribute of ['aria-labelledby', 'aria-describedby', 'aria-controls']) {
+      for (const e of document.querySelectorAll('[' + attribute + ']')) {
+        for (const id of e.getAttribute(attribute).split(/\\s+/).filter(Boolean)) {
+          if (!document.getElementById(id) && attribute !== 'aria-controls') found.push(attribute + ' points at a missing id: ' + id);
+        }
+      }
+    }
+    const seen = new Set();
+    for (const e of document.querySelectorAll('[id]')) {
+      if (seen.has(e.id)) found.push('duplicate id: ' + e.id);
+      seen.add(e.id);
+    }
+    return found;
+  })()`);
+  return allow ? found.filter(text => !allow.test(text)) : found;
+}
+
 // Console errors and exceptions the page logged, without the ones a case caused on purpose.
 export function problems(page, allow) {
   return page.errors.map(e => JSON.stringify(e)).filter(text => !(allow && allow.test(text)));

@@ -103,6 +103,7 @@ type sessionBody struct {
 	Preferences Preferences `json:"preferences"`
 	Demo        bool        `json:"demo"`
 	Today       string      `json:"today"` // YYYY-MM-DD, the Oslo date of the server clock
+	Zone        ZoneInfo    `json:"zone"`
 }
 
 var oslo = func() *time.Location {
@@ -129,7 +130,7 @@ func (s *Server) sessionBody(db DB, a *Actor) (sessionBody, error) {
 	if err != nil {
 		return sessionBody{}, err
 	}
-	return sessionBody{User: a, Permissions: permissionsOf(a.Role), LeadOf: lead, Preferences: p, Demo: s.demo, Today: osloDate(s.now())}, nil
+	return sessionBody{User: a, Permissions: permissionsOf(a.Role), LeadOf: lead, Preferences: p, Demo: s.demo, Today: osloDate(s.now()), Zone: zoneInfo(s.now())}, nil
 }
 
 // startSession starts a session for a in one transaction: expired sessions go, the old one (if

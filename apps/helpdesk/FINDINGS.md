@@ -118,3 +118,41 @@ where, and the application workaround.
 - The split of `Main.elm` is by file (Types, View, Detail, six view modules), not yet by page state:
   the ticket list, the ticket screen and sign-in keep their state and update in Main/Detail. Main is 778
   lines (limit 800), not the 600 the plan asks for.
+
+## Slice S5 finished (run B13, 15 Dec 2026)
+
+- Both entries above are done. `Api.get` and `Api.write` take the `Locale` first and send it as
+  `Accept-Language`; every page passes its locale (from `Context` or its own `Settings`/`Locale`
+  argument). `Page.SignIn`, `Page.Tickets` and `Page.Ticket` own their state and update; the last two
+  take a `Context` and answer `Maybe Context.Out` (`Go`, `Address`, `SessionEnded`, `Notify`).
+  `Detail.elm` is gone; Main is 590 lines.
+- The address query of a `ServerList` (`toQueryString`) is documented as "the rule as JSON" without
+  the name of its parameter; the browser case R1 found it is `rule`. A line in
+  `ai/modules/Klar.ServerList.md` with the parameter names would let a test build an address
+  without reading the library.
+- Elm 0.19 lets two modules share an import alias (`import Api.Tickets as Api`,
+  `import Api.Session as Api`): the split of `Api` and `Copy` kept every call site of the older pages
+  unchanged. New code imports the split modules under their own names.
+
+## Slice S6 (preferences, session end, browser base; run B13, 15 Dec 2026)
+
+- First full browser run (C2, C2b, C3, C9, C10 over the whole app): the sweep of all ten navigation entries
+  and two detail pages, in English light and in Norwegian dark, found no decoder or error state. It found
+  (1) a duplicate id on the ticket page, (2) that a `history.back()` after sign-out can return to a page the
+  browser restored with its old data (a test artefact: the case now moves inside the app first), and (3) that the
+  sign-in labels follow the kept language, so a test must fill the fields by id (it does).
+- KLAR GAP: a `Select` built from a `Form.Spec` choice field (`Page.TicketEdit`, id `ticket-edit-status`) gives its
+  field wrapper `div` and its combobox button the same id; `checkPage` reports `duplicate id`, the case lets
+  that one pattern through (`KNOWN` in `browser.test.mjs`). S15 replaces that form; check the id again then.
+- 401 handling is one exit in `Main` (`withExpiry`): pages with a `Context` answer `Context.SessionEnded`, the
+  older pages answer their own `Expired` (Macros, Views, Sla, Audit, MyQueue, Customers, Organisations, NewTicket),
+  and Main's own requests (dashboard, settings save, demo switch) call `unlessExpired`; `errorOf` is gone.
+  The older pages move to `Context` when their slice touches them.
+- `Settings.encodePreferences` and `preferencesDecoder` fit the server object exactly (the server stores the same
+  JSON, with density); one object serves `localStorage`, `PUT /api/preferences` and the session answer.
+  The server's copy wins at sign-in; the browser's copy is what the sign-in page reads. No gap.
+- The demo passwords were typed into the client (three buttons, role-based). The demo list now carries
+  `password` (demo mode only) so the page draws one button per listed demo user.
+- Two preference saves sent within a few milliseconds (Dark, then Compact) can reach the server in either order and the
+  older one wins, because each `PUT /api/preferences` carries the whole object. A person cannot click that fast; C10 waits
+  for the first save before the second click. Sending saves one at a time would remove the race.

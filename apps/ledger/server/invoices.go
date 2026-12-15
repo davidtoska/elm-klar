@@ -226,7 +226,7 @@ func (in *invoiceInput) validate(db DB) (fieldErrors, *Customer, error) {
 		v.add("customerId", "Choose a customer.")
 	} else {
 		var err error
-		cust, err = loadCustomer(db, in.CustomerID)
+		cust, err = loadCustomer(db, "0000-00-00", in.CustomerID)
 		if p, ok := err.(*Problem); ok && p.Status == 404 {
 			v.add("customerId", "That customer does not exist.")
 			cust = nil

@@ -1,15 +1,141 @@
-module Api.Tenants exposing (Overview, Tenant, countries, listParams, overviewDecoder, plans, regions, statuses, tenantDecoder)
+module Api.Tenants exposing (BulkTarget(..), Overview, Tenant, TrailRow, bulkBody, bulkDecoder, countries, encodeViews, listParams, overviewDecoder, plans, regions, savedViewsDecoder, sharedView, statuses, tenantDecoder)
 
 {-| The Tenants list: the row, its decoder, the closed sets the filters offer, and the mapping
-from the filter bar's rule to the server's one-parameter-per-filter query (COMMON 1.12).
+from the filter bar's rule to the server's one-parameter-per-filter query (COMMON 1.12); the
+saved views (`/api/saved-views/tenants`) and the body of a bulk action (`/api/tenants/bulk`).
 -}
 
 import Api.Json as Json
 import Json.Decode as Decode exposing (Decoder)
+import Json.Encode as Encode
 import Klar.Money as Money exposing (Money)
 import Klar.Rule as Rule
+import Klar.SavedViews as SavedViews exposing (SavedView)
 import Klar.ServerList as ServerList
+import Klar.Table as Table
 import Time
+import Url
+
+
+
+-- SAVED VIEWS
+
+
+{-| The person's own views (as `SavedViews.encode` wrote them), then the shared views of the
+list, which come as a key, a name and the server's list query and are shared and locked.
+`nameOf key name` gives a shared view its name in the person's language.
+-}
+savedViewsDecoder : (String -> String -> String) -> Decoder (List SavedView)
+savedViewsDecoder nameOf =
+    Decode.map2 (++)
+        (Decode.field "own" (Decode.list SavedViews.decoder)
+            |> Decode.map (List.map (\v -> { v | isShared = False, isLocked = False }))
+        )
+        (Decode.field "shared"
+            (Decode.list
+                (Decode.map3 (\key name query -> sharedView (nameOf key name) key query)
+                    (Decode.field "key" Decode.string)
+                    (Decode.field "name" Decode.string)
+                    (Decode.field "query" Decode.string)
+                )
+            )
+        )
+
+
+{-| A shared view from the server's query (`status=trial&sort=created&dir=desc`): every
+parameter but `sort` and `dir` is a condition "is" (a comma means "is any of").
+-}
+sharedView : String -> String -> String -> SavedView
+sharedView name key query =
+    let
+        pairs =
+            String.split "&" query
+                |> List.filterMap
+                    (\part ->
+                        case String.split "=" part of
+                            [ k, v ] ->
+                                Just ( k, Maybe.withDefault v (Url.percentDecode v) )
+
+                            _ ->
+                                Nothing
+                    )
+
+        get k =
+            pairs |> List.filter (\( n, _ ) -> n == k) |> List.head |> Maybe.map Tuple.second
+
+        sort =
+            case get "sort" of
+                Just column ->
+                    [ ( Table.columnId column
+                      , if get "dir" == Just "desc" then
+                            Table.Descending
+
+                        else
+                            Table.Ascending
+                      )
+                    ]
+
+                Nothing ->
+                    []
+
+        isCondition ( n, v ) =
+            case String.split "," v of
+                [ one ] ->
+                    Rule.is n one
+
+                many ->
+                    Rule.isAnyOf n many
+    in
+    SavedViews.savedView name (Rule.allOf (pairs |> List.filter (\( n, _ ) -> n /= "sort" && n /= "dir") |> List.map isCondition))
+        |> SavedViews.withQuery { search = "", sort = sort, filters = [], page = 1, pageSize = 25 }
+        |> SavedViews.withKey key
+        |> SavedViews.asShared
+        |> SavedViews.asLocked
+
+
+{-| The body of a PUT: only the person's own views; the shared ones are the server's.
+-}
+encodeViews : List SavedView -> Encode.Value
+encodeViews views =
+    Encode.object [ ( "own", Encode.list SavedViews.encode (List.filter (not << .isShared) views) ) ]
+
+
+
+-- BULK
+
+
+{-| What a bulk action is for: tenants picked by id, or every tenant the list's query (its
+parameters as in the address) matches except some.
+-}
+type BulkTarget
+    = Ids (List Int)
+    | Matching (List ( String, String )) (List Int)
+
+
+bulkBody : { action : String, tag : String } -> BulkTarget -> Encode.Value
+bulkBody { action, tag } target =
+    Encode.object
+        (( "action", Encode.string action )
+            :: ( "tag", Encode.string tag )
+            :: (case target of
+                    Ids ids ->
+                        [ ( "ids", Encode.list Encode.int ids ) ]
+
+                    Matching params except ->
+                        [ ( "matching", Encode.object (List.map (Tuple.mapSecond Encode.string) params) )
+                        , ( "except", Encode.list Encode.int except )
+                        ]
+               )
+        )
+
+
+{-| How many tenants changed, of how many targeted.
+-}
+bulkDecoder : Decoder { changed : Int, total : Int }
+bulkDecoder =
+    Decode.map2 (\changed total -> { changed = changed, total = total })
+        (Decode.field "changed" Decode.int)
+        (Decode.field "total" Decode.int)
 
 
 type alias Tenant =
@@ -48,7 +174,29 @@ type alias Overview =
     , pendingInvitations : Int
     , suspendedReason : String
     , suspendedByName : String
+    , trail : List TrailRow
     }
+
+
+{-| One row of the tenant's audit trail, newest first, for "Recent activity".
+-}
+type alias TrailRow =
+    { id : Int
+    , at : Time.Posix
+    , userName : String
+    , action : String
+    , summary : String
+    }
+
+
+trailDecoder : Decoder TrailRow
+trailDecoder =
+    Decode.map5 TrailRow
+        (Decode.field "id" Decode.int)
+        (Decode.field "at" Json.momentOr)
+        (Decode.field "userName" Decode.string)
+        (Decode.field "action" Decode.string)
+        (Decode.field "summary" Decode.string)
 
 
 overviewDecoder : Decoder Overview
@@ -83,6 +231,7 @@ overviewDecoder =
                         , pendingInvitations = pending
                         , suspendedReason = reason
                         , suspendedByName = ""
+                        , trail = []
                         }
                     )
                     (Decode.field "billingEmail" Decode.string)
@@ -96,7 +245,9 @@ overviewDecoder =
             )
         |> Decode.andThen
             (\overview ->
-                Decode.map (\by -> { overview | suspendedByName = by }) (Decode.field "suspendedByName" Decode.string)
+                Decode.map2 (\by trail -> { overview | suspendedByName = by, trail = trail })
+                    (Decode.field "suspendedByName" Decode.string)
+                    (Decode.oneOf [ Decode.field "trail" (Decode.list trailDecoder), Decode.succeed [] ])
             )
 
 

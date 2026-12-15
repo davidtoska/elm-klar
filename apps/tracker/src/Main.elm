@@ -15,7 +15,6 @@ import Klar.AppShell as AppShell
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
-import Klar.Date as Date
 import Klar.DescriptionList as DescriptionList
 import Klar.EmptyState as EmptyState
 import Klar.Icon as Icon
@@ -459,7 +458,7 @@ issuesPath model =
                 Nothing
 
               else
-                Just (Url.Builder.string "open" "1")
+                Just (Url.Builder.string "category" "open")
             , if model.scope == ScopeMine then
                 Just (Url.Builder.string "assignee" "me")
 
@@ -1617,7 +1616,7 @@ issueTable model =
          , Table.columns
             [ Table.text (Table.columnId "key") (Copy.key l) .key [ Table.width 110, Table.cell (\i -> Link.view [ Link.settings model.settings ] (Link.internal ("/issues/" ++ i.key)) i.key) ]
             , Table.text (Table.columnId "title") (Copy.title l) .title [ Table.minWidth 280, Table.wrap ]
-            , Table.text (Table.columnId "type") "Type" (\i -> Copy.issueType l i.issueType) [ Table.width 110 ]
+            , Table.text (Table.columnId "type") "Type" (\i -> Copy.issueType l i.issueType) [ Table.width 110, Table.unsortable ]
             , Table.status (Table.columnId "status") (Copy.status l) (\i -> ( categoryTone i.statusCategory, i.statusName )) [ Table.width 140 ]
             , Table.status (Table.columnId "priority") (Copy.priority l) (\i -> ( priorityTone i.priority, Copy.priorityName l i.priority )) [ Table.width 120 ]
             , Table.int (Table.columnId "estimate") (Copy.estimate l) .estimate [ Table.width 90, Table.alignRight ]
@@ -1793,14 +1792,9 @@ nonEmpty value =
 
 {-| A server timestamp in the zone and language of the user.
 -}
-timeText : Settings -> String -> String
-timeText settings iso =
-    case Date.posixFromIso iso of
-        Just posix ->
-            Settings.dateTime settings posix
-
-        Nothing ->
-            iso
+timeText : Settings -> Time.Posix -> String
+timeText settings posix =
+    Settings.dateTime settings posix
 
 
 commentView : Settings -> Comment -> Html Msg

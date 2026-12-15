@@ -1,13 +1,15 @@
-module View exposing (currentUser, locale, navigation, shortcuts, view)
+module View exposing (context, currentUser, locale, navigation, shortcuts, view)
 
 {-| What the person sees: the document, the sign-in page, the shell with its menu and
 shortcuts, and the dispatch to the screen of the route.
 -}
 
-import Api
+import Api.Session as Api
 import Browser
-import Context
+import Context exposing (Context)
 import Copy
+import Copy.Customers as Copy
+import Copy.Session as Copy
 import Html exposing (Html)
 import Klar
 import Klar.AppShell as AppShell
@@ -16,7 +18,6 @@ import Klar.Ids as Ids exposing (Ids)
 import Klar.Layout as Layout
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Menu as Menu
-import Klar.ServerList as ServerList
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Shortcut as Shortcut
 import Klar.SideNav as SideNav
@@ -33,7 +34,6 @@ import Page.Settings
 import Page.SignIn
 import Page.Sla
 import Page.Ticket
-import Page.TicketEdit
 import Page.Tickets
 import Page.Views
 import Route exposing (Route(..))
@@ -128,12 +128,12 @@ view model =
     in
     case model.session of
         SignedIn user ->
-            { title = Route.title l model.route ++ " · " ++ Copy.appName
+            { title = Route.title l model.route ++ " - " ++ Copy.appName
             , body = [ Klar.stylesheetFor model.settings, shellView model user ]
             }
 
         SignedOut notice ->
-            { title = Copy.signIn l ++ " · " ++ Copy.appName
+            { title = Copy.signIn l ++ " - " ++ Copy.appName
             , body = [ Klar.stylesheetFor model.settings, signInPage model notice ]
             }
 
@@ -145,10 +145,7 @@ view model =
 
 signInPage : Model -> Maybe String -> Html Msg
 signInPage model notice =
-    Page.SignIn.view model.settings
-        { email = EmailInput, password = PasswordMsg, submit = SubmitSignIn, demo = DemoSignIn }
-        notice
-        model.signIn
+    Page.SignIn.view model.settings notice model.demoUsers model.signIn |> Html.map SignInMsg
 
 
 shellView : Model -> Api.User -> Html Msg
@@ -195,7 +192,7 @@ page : Model -> Api.User -> Html Msg
 page model user =
     case model.route of
         Dashboard ->
-            Page.Dashboard.view (Context.fromUser model.settings (seed model) user) model.dashboard RetryDashboard
+            Page.Dashboard.view (context model user) model.dashboard RetryDashboard
 
         MyQueue ->
             Page.MyQueue.view model.settings user model.myQueue |> Html.map QueueMsg
@@ -213,18 +210,18 @@ page model user =
             Page.Audit.view model.settings user model.audit |> Html.map AuditMsg
 
         Tickets _ ->
-            Page.Tickets.view model.settings TicketsMsg model.queues model.tickets
+            Page.Tickets.view model.settings model.tickets |> Html.map TicketsMsg
 
         Ticket _ ->
-            ticketPage model
+            Page.Ticket.view (context model user) model.route (Page.Tickets.query model.tickets) model.ticket |> Html.map TicketMsg
 
         Settings ->
             Page.Settings.view model.settings
                 model.notice
-                { dismiss = DismissNotice, setLanguage = SetLanguage, setMode = SetMode }
+                { dismiss = DismissNotice, setLanguage = SetLanguage, setMode = SetMode, setDensity = SetDensity }
 
         SignIn ->
-            Page.Dashboard.view (Context.fromUser model.settings (seed model) user) model.dashboard RetryDashboard
+            Page.Dashboard.view (context model user) model.dashboard RetryDashboard
 
         NewTicket ->
             Page.NewTicket.view model.settings model.newTicket |> Html.map NewTicketMsg
@@ -245,31 +242,8 @@ page model user =
             Page.NotFound.view model.settings
 
 
-ticketPage : Model -> Html Msg
-ticketPage model =
-    Page.Ticket.view
-        { retry = RetryDetail
-        , dismiss = DismissNotice
-        , replyInput = ReplyInput
-        , replyInternal = ReplyInternal
-        , sendReply = SendReply
-        , assignToMe = AssignToMe
-        , setStatus = SetStatus
-        , applyMacro = ApplyMacro
-        , macroMenu = MacroMenuMsg
-        }
-        { settings = model.settings
-        , user = currentUser model
-        , route = model.route
-        , notice = model.notice
-        , detail = model.detail
-        , macros = model.macros
-        , macroMenu = model.macroMenu
-        , reply = model.reply
-        , listQuery = ServerList.toQueryString model.tickets
-        , extras =
-            \detail ->
-                [ Page.TicketEdit.viewEdit model.settings model.edit |> Html.map EditMsg
-                , Page.TicketEdit.viewCsat model.settings model.edit detail.ticket |> Html.map EditMsg
-                ]
-        }
+{-| What a page gets from Main once someone is signed in.
+-}
+context : Model -> Api.User -> Context
+context model user =
+    Context.fromUser model.settings (seed model) user

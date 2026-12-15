@@ -1,16 +1,16 @@
-module Types exposing (Model, Msg(..), Reply, Session(..), SignInForm, freshKey, modeFromKey, seed, withUser)
+module Types exposing (Flags, Model, Msg(..), Session(..), densityFromKey, freshKey, modeFromKey, seed, withUser)
 
 {-| The model and the messages of the application, shared by `Main` (update) and `View`.
+The pages own their state; Main holds one field per page and the session.
 -}
 
 import Api
+import Api.Session as Api
 import Browser.Navigation as Nav
+import Json.Decode as D
 import Klar.AppShell as AppShell
-import Klar.Locale as Locale
 import Klar.Menu as Menu
-import Klar.PasswordInput as PasswordInput
 import Klar.Remote exposing (Remote)
-import Klar.ServerList as ServerList
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Shortcut as Shortcut
 import Klar.Theme as Theme
@@ -23,7 +23,7 @@ import Page.Organisations
 import Page.SignIn
 import Page.Sla
 import Page.Ticket
-import Page.TicketEdit
+import Page.Tickets
 import Page.Views
 import Route exposing (Route)
 import Time
@@ -33,18 +33,20 @@ import Time
 -- MODEL
 
 
+{-| What `public/boot.js` hands over: a seed that is new at every page load, the browser's
+language, and the preferences text kept in `localStorage` (or null).
+-}
+type alias Flags =
+    { seed : String
+    , language : String
+    , preferences : Maybe String
+    }
+
+
 type Session
     = Booting
     | SignedOut (Maybe String)
     | SignedIn Api.User
-
-
-type alias SignInForm =
-    Page.SignIn.Form
-
-
-type alias Reply =
-    Page.Ticket.Reply
 
 
 type alias Model =
@@ -53,17 +55,12 @@ type alias Model =
     , shell : AppShell.State Route
     , settings : Settings
     , session : Session
-    , signIn : SignInForm
+    , signIn : Page.SignIn.Form
     , userMenu : Menu.State
     , demoUsers : List Api.DemoUser
-    , macroMenu : Menu.State
-    , tickets : ServerList.State Int Api.Ticket
-    , queues : Remote (List Api.QueueInfo)
     , dashboard : Remote Api.Dashboard
-    , detailId : Int
-    , detail : Remote Api.Detail
-    , macros : Remote (List Api.Macro)
-    , reply : Reply
+    , tickets : Page.Tickets.State
+    , ticket : Page.Ticket.State
     , customers : Page.Customers.State
     , organisations : Page.Organisations.State
     , myQueue : Page.MyQueue.State
@@ -73,9 +70,8 @@ type alias Model =
     , audit : Page.Audit.State
     , shortcuts : Shortcut.State
     , newTicket : Page.NewTicket.State
-    , edit : Page.TicketEdit.State
     , notice : Maybe ( Theme.Tone, String )
-    , started : Int
+    , pageSeed : String
     , writes : Int
     }
 
@@ -85,20 +81,15 @@ type Msg
     | Clock Time.Zone Time.Posix
     | Tick Time.Posix
     | GotSession (Result Api.Failure Api.User)
-    | EmailInput String
-    | PasswordMsg PasswordInput.Msg
-    | SubmitSignIn
-    | DemoSignIn String String
-    | SignedInAs (Result Api.Failure Api.User)
+    | SignInMsg Page.SignIn.Msg
     | SignOut
     | GotDemoUsers (Result Api.Failure (List Api.DemoUser))
     | SwitchDemo String
     | Switched (Result Api.Failure Api.User)
     | SignedOutDone (Result Api.Failure ())
     | UserMenuMsg Menu.Msg
-    | MacroMenuMsg Menu.Msg
-    | TicketsMsg (ServerList.Msg Api.Ticket)
-    | GotTickets ServerList.Request (Result Api.Failure (ServerList.Answer Api.Ticket))
+    | TicketsMsg Page.Tickets.Msg
+    | TicketMsg Page.Ticket.Msg
     | CustomersMsg Page.Customers.Msg
     | OrganisationsMsg Page.Organisations.Msg
     | NewTicketMsg Page.NewTicket.Msg
@@ -108,23 +99,11 @@ type Msg
     | ViewsMsg Page.Views.Msg
     | AuditMsg Page.Audit.Msg
     | ShortcutMsg Shortcut.Msg
-    | EditMsg Page.TicketEdit.Msg
-    | GotQueues (Result Api.Failure (List Api.QueueInfo))
     | GotDashboard (Result Api.Failure Api.Dashboard)
     | RetryDashboard
-    | GotDetail Int (Result Api.Failure Api.Detail)
-    | GotMacros (Result Api.Failure (List Api.Macro))
-    | RetryDetail
-    | ReplyInput String
-    | ReplyInternal Bool
-    | SendReply
-    | Replied Int (Result Api.Failure Api.Detail)
-    | AssignToMe
-    | SetStatus String
-    | ApplyMacro Int
-    | Changed Int (Result Api.Failure Api.Detail)
     | SetLanguage String
     | SetMode String
+    | SetDensity String
     | SettingsSaved (Result Api.Failure ())
     | DismissNotice
     | Go Route
@@ -135,16 +114,20 @@ type Msg
 -}
 seed : Model -> String
 seed model =
-    "hd" ++ String.fromInt model.started ++ "-" ++ String.fromInt model.writes
+    "hd" ++ model.pageSeed ++ "-" ++ String.fromInt model.writes
 
 
-{-| Take the language and the look from the signed-in user.
+{-| Put the signed-in user's saved preferences (language, mode, density) on the settings.
+Without saved preferences the settings stay as they were (the browser's and `localStorage`).
 -}
 withUser : Api.User -> Settings -> Settings
 withUser user settings =
-    settings
-        |> Settings.withLocale (Locale.fromCode user.language |> Maybe.withDefault Locale.en)
-        |> Settings.withMode (modeFromKey user.theme)
+    case user.preferences of
+        Just value ->
+            D.decodeValue (Settings.preferencesDecoder settings) value |> Result.withDefault settings
+
+        Nothing ->
+            settings
 
 
 modeFromKey : String -> Theme.Mode
@@ -152,8 +135,21 @@ modeFromKey key =
     Theme.modeFromKey key |> Maybe.withDefault Theme.System
 
 
+densityFromKey : String -> Theme.Density
+densityFromKey key =
+    case key of
+        "compact" ->
+            Theme.Compact
+
+        "comfortable" ->
+            Theme.Comfortable
+
+        _ ->
+            Theme.Normal
+
+
 {-| The key of a write that may be sent again. A fresh one per attempt.
 -}
 freshKey : Model -> ( String, Model )
 freshKey model =
-    ( "hd-" ++ String.fromInt model.started ++ "-" ++ String.fromInt (model.writes + 1), { model | writes = model.writes + 1 } )
+    ( "hd-" ++ model.pageSeed ++ "-" ++ String.fromInt (model.writes + 1), { model | writes = model.writes + 1 } )

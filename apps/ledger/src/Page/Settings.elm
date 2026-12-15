@@ -1,7 +1,7 @@
 module Page.Settings exposing (Msg, update, view)
 
-{-| The settings page: language and mode (stored by Main through the `saveSettings` port), and
-who is signed in. `update` changes the settings; Main saves them.
+{-| The settings page: language, mode and density (stored by Main through the `savePreferences`
+port and `PUT /api/preferences`), and who is signed in. `update` changes the settings; Main saves them.
 -}
 
 import Context exposing (Context)
@@ -21,11 +21,15 @@ import Klar.Theme as Theme
 type Msg
     = LanguageChosen String
     | ModeChosen Theme.Mode
+    | DensityChosen Theme.Density
 
 
 update : Msg -> Settings -> Settings
 update msg settings =
     case msg of
+        DensityChosen density ->
+            Settings.withDensity density settings
+
         LanguageChosen code ->
             Settings.withLocale (Locale.fromCode code |> Maybe.withDefault Locale.en) settings
 
@@ -69,6 +73,20 @@ view context =
                     ]
                 , SegmentedControl.selected (Settings.mode settings)
                 , SegmentedControl.onChange ModeChosen
+                ]
+            ]
+        , Card.view [ Card.title (Shell.density locale), Card.headingLevel 2 ]
+            [ SegmentedControl.view
+                [ SegmentedControl.label (Shell.density locale)
+                , SegmentedControl.labelHidden
+                , SegmentedControl.id "settings-density"
+                , SegmentedControl.options
+                    [ SegmentedControl.option Theme.Compact (Shell.densityCompact locale)
+                    , SegmentedControl.option Theme.Normal (Shell.densityNormal locale)
+                    , SegmentedControl.option Theme.Comfortable (Shell.densityComfortable locale)
+                    ]
+                , SegmentedControl.selected (Settings.density settings)
+                , SegmentedControl.onChange DensityChosen
                 ]
             ]
         , Card.view [ Card.title (Shell.aboutYou locale), Card.headingLevel 2 ]

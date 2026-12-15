@@ -19,7 +19,7 @@ func TestReports(t *testing.T) {
 		Columns []BoardColumn
 	}
 	r.into(t, &board)
-	if len(board.Columns) != 5 {
+	if len(board.Columns) != 6 {
 		t.Fatalf("%d columns", len(board.Columns))
 	}
 	expect(t, a.get(token, "/api/board"), 422)

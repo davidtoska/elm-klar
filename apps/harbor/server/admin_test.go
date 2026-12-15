@@ -24,7 +24,7 @@ func TestImportPlanAtomicConflictAndNumericAmbiguity(t *testing.T) {
 		t.Fatal(e)
 	}
 	_, e = s.execute(actor("lin"), plan.Kind, plan.ID, Command{ID: newID("test"), Action: "commit", Revision: plan.Revision, Fields: fields("reason", "Reviewed plan")})
-	mustError(t, e, "outdated_plan")
+	mustError(t, e, "outdatedPlan")
 	if num(record(t, s, "harbor-product-dock").Data, "price") != 200000 {
 		t.Fatal("partial import leaked")
 	}

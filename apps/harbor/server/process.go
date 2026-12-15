@@ -108,11 +108,11 @@ func (o Operation) run(r Record) (Record, error) {
 		}
 		node := nodes[index]
 		if str(node, "kind") == "review" && str(node, "role") != o.actor.Role {
-			return r, fail(403, "review_role", "This step requires the published review role: "+str(node, "role"))
+			return r, fail(403, "reviewRole", "This step requires the published review role: "+str(node, "role"))
 		}
 		if str(node, "kind") == "wait" {
 			deadline, e := time.Parse(time.RFC3339Nano, str(r.Data, "readyAt"))
-			if e != nil || time.Now().Before(deadline) {
+			if e != nil || clock().Before(deadline) {
 				return r, fail(409, "waiting", "This wait has not reached its server-owned deadline.")
 			}
 		}
@@ -122,7 +122,7 @@ func (o Operation) run(r Record) (Record, error) {
 				return r, e
 			}
 			if int64(target.Revision) != num(r.Data, "targetRevision") {
-				return r, fail(409, "outdated", "The workflow's target changed after its input snapshot. Start a new reviewed run.")
+				return r, conflictWith(o.actor, target, "The workflow's target changed after its input snapshot. Start a new reviewed run.")
 			}
 			var definition *Action
 			for _, candidate := range actionCatalog(target.Kind) {
@@ -133,7 +133,7 @@ func (o Operation) run(r Record) (Record, error) {
 				}
 			}
 			if definition == nil || !contains(definition.States, target.Status) {
-				return r, fail(409, "action_precondition", "The published action is unavailable for the target's current state.")
+				return r, fail(409, "actionPrecondition", "The published action is unavailable for the target's current state.")
 			}
 			if e = requireRole(o.actor, definition.Roles...); e != nil {
 				return r, e
@@ -155,7 +155,7 @@ func (o Operation) run(r Record) (Record, error) {
 		}
 		if len(edges) > 0 && str(node, "kind") != "output" {
 			if len(outgoing) == 0 {
-				return r, fail(409, "dead_end", "This definition has no outgoing connection for the active step.")
+				return r, fail(409, "deadEnd", "This definition has no outgoing connection for the active step.")
 			}
 			chosen := outgoing[0]
 			if len(outgoing) > 1 {
@@ -187,7 +187,7 @@ func (o Operation) run(r Record) (Record, error) {
 				}
 				count := num(visits, key) + 1
 				if count > num(chosen, "maxVisits") {
-					return r, fail(409, "return_limit", "The published clarification return limit has been reached.")
+					return r, fail(409, "returnLimit", "The published clarification return limit has been reached.")
 				}
 				visits[key] = count
 				r.Data["visits"] = visits
@@ -207,7 +207,7 @@ func (o Operation) run(r Record) (Record, error) {
 				r.Status = "awaiting input"
 			case "wait":
 				r.Status = "waiting"
-				r.Data["readyAt"] = time.Now().Add(time.Duration(num(nodes[next], "waitSeconds")) * time.Second).UTC().Format(time.RFC3339Nano)
+				r.Data["readyAt"] = clock().Add(time.Duration(num(nodes[next], "waitSeconds")) * time.Second).UTC().Format(time.RFC3339Nano)
 			}
 		}
 	}

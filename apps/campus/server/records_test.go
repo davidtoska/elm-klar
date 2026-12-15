@@ -223,7 +223,7 @@ func TestEveryReadRouteAnswers(t *testing.T) {
 		if r.method != "GET" {
 			continue
 		}
-		path := strings.NewReplacer("{id}", "1", "{tile}", "students").Replace(r.pattern)
+		path := strings.NewReplacer("{id}", "1", "{tile}", "students", "{list}", "students").Replace(r.pattern)
 		if strings.HasPrefix(r.permission, "portal.") {
 			continue // a guardian's route: TestPortalChildren walks it
 		}

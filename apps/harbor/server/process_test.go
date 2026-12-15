@@ -68,7 +68,7 @@ func TestWorkflowFrozenDefinitionAndWaitingRestart(t *testing.T) {
 	s.db = reopened.db
 	run = record(t, s, run.ID)
 	_, e = s.execute(actor("alex"), run.Kind, run.ID, Command{ID: newID("test"), Action: "advance", Revision: run.Revision, Fields: fields("reason", "Wrong reviewer")})
-	mustError(t, e, "review_role")
+	mustError(t, e, "reviewRole")
 	command(t, s, "taylor", run, "advance", fields("reason", "Independent review completed"))
 }
 
@@ -90,7 +90,7 @@ func TestWorkflowBranchBoundsAndRealDomainAction(t *testing.T) {
 	run = command(t, s, "alex", run, "advance", fields("reason", "Clarification supplied"))
 	run = command(t, s, "alex", run, "advance", fields("reason", "Revalidate allocation"))
 	_, e := s.execute(actor("taylor"), run.Kind, run.ID, Command{ID: newID("test"), Action: "advance", Revision: run.Revision, Fields: fields("reason", "Attempt second return", "branch", "input")})
-	mustError(t, e, "return_limit")
+	mustError(t, e, "returnLimit")
 	run = command(t, s, "taylor", run, "advance", fields("reason", "Review accepted", "branch", "output"))
 	run = command(t, s, "alex", run, "advance", fields("reason", "Output exists"))
 	if run.Status != "succeeded" {

@@ -13,17 +13,17 @@ sign-in, dashboard, accounts, journal, customers, invoices (five filters), perio
 workflow), audit log (controllers), settings, and the five pages of run B3 (account, customer,
 journal entry, new entry, invoice), which keep their texts in `Copy.Legacy` until their slices
 replace them. Reconciliation and reports have no page yet and no navigation entry. Browser cases
-C1, C3 and C4 run in `scripts/browser.test.mjs`. The product plan is
+C1, C2, C3, C4, C9, C10 and C12 run in `scripts/browser.test.mjs`. The product plan is
 `.autobuild/apps/ledger.md`; SPEC.md says what is built.
 
-Client layout: `src/Main.elm` (session, shell, which page is open), `src/Route.elm` (path routes),
+Client layout: `src/Main.elm` (session, shell, settings), `src/Pages.elm` (the list and detail pages and what each asked of Main), `src/Route.elm` (path routes),
 `src/Context.elm`, `src/Navigation.elm`, `src/Page/*.elm` (one module per screen), `src/Api.elm`
 (transport) and `src/Api/*.elm` (types and decoders per area), `src/Copy.elm` and `src/Copy/*.elm`
 (texts as functions, English and Norwegian), `src/Ui.elm` (helpers). Every form is a
 `Klar.Form.Spec` form: client rules first, then the server's 422 messages put on the fields they name,
 a 409 shows the server's version in a `ConflictResolver`, and a write that got no answer is retried
-with the same Idempotency-Key. Preferences (language, mode) are stored with
-`Settings.encodePreferences` in `localStorage` (`ledger-preferences`) and per user on the server
+with the same Idempotency-Key. Preferences (language, mode, density) are stored with
+`Settings.encodePreferences` in `localStorage` (`ledger.preferences`, written through the `savePreferences` port) and per user on the server
 (`PUT /api/preferences`, returned by `GET /api/session`), so a new sign-in in another browser starts
 in the person's language.
 
@@ -54,8 +54,9 @@ Flags of the server (`go run ./server`): `--port` (default 8801, 0 picks one), `
 
 ```sh
 npm test               # go test ./server (temporary databases; the full seed test takes a few seconds)
-npm run test:browser   # the browser cases (C1, C1 for all eight active demo users, Switch demo user, C3, C4, Not found, C9/C10 language survives a reload and a new sign-in); needs Chrome or Edge, builds the server into a temp directory
-npm run verify         # build + go test + browser cases
+npm run test:browser   # the browser cases (C1, C1 for all eight active demo users, Switch demo user, C3, C4, Not found, C9 language and C10 dark and compact survive a reload and a new sign-in, C2 deep link and sign out, C12 empty and failed: 10 cases); needs Chrome or Edge, builds the server into a temp directory
+npm run test:elm       # elm-test --offline: tests/RouteTest.elm, tests/ApiTest.elm (40 cases)
+npm run verify         # build + go test + elm-test + browser cases
 ```
 
 ## Demo users
@@ -85,6 +86,11 @@ accounts in a tree, 27 monthly periods (old ones closed, one waiting for approva
 customers in six currencies, about 2 600 invoices with payments, credit notes and drafts,
 about 9 500 journal entries (over 20 000 lines), and bank transactions, some of them not yet
 matched. Delete `data/ledger.sqlite*` to start over.
+
+Customer edge cases by number (seed text is English): `C-00001` has a 120-character name,
+`C-00002` is "Bjørnsgård Sjømat & Fiskeri AS", `C-00003` "O'Brien Marine Ltd", and `C-00004`
+is `=SUM(A1:A9) Shipping AS` with no email or VAT number, so the CSV export shows the guard
+(`'=SUM...`).
 
 ## API shape
 

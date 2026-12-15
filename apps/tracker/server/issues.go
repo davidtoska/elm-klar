@@ -44,8 +44,8 @@ type IssueRow struct {
 	StartDate      string   `json:"startDate"`
 	DueDate        string   `json:"dueDate"`
 	Version        int      `json:"version"`
-	CreatedAt      string   `json:"createdAt"`
-	UpdatedAt      string   `json:"updatedAt"`
+	CreatedAt      Moment   `json:"createdAt"`
+	UpdatedAt      Moment   `json:"updatedAt"`
 }
 
 const issueSelect = `SELECT i.id,p.key||'-'||i.number,i.project,p.key,i.number,i.type,i.title,i.status,COALESCE(ws.name,i.status),COALESCE(ws.category,'todo'),i.priority,i.estimate,i.assignee,COALESCE(u.name,''),i.sprint,COALESCE(sp.name,''),i.parent,CASE WHEN pa.id IS NULL THEN '' ELSE p.key||'-'||pa.number END,COALESCE((SELECT group_concat(l.name,',') FROM issue_labels il JOIN labels l ON l.id=il.label WHERE il.issue=i.id),''),i.start_date,i.due_date,i.version,i.created_at,i.updated_at `
@@ -101,7 +101,6 @@ func issueByID(db DB, id int64) (*IssueRow, error) {
 var issueSorts = map[string]string{
 	"key":      "(p.key||printf('%08d',i.number))",
 	"title":    "i.title COLLATE NOCASE",
-	"type":     "i.type",
 	"status":   "ws.position",
 	"priority": "i.priority",
 	"estimate": "i.estimate",
@@ -110,6 +109,7 @@ var issueSorts = map[string]string{
 	"due":      "i.due_date",
 	"created":  "i.created_at",
 	"updated":  "i.updated_at",
+	"rank":     "i.rank",
 }
 
 // projectID accepts a numeric id or a project key such as WEB.
@@ -130,107 +130,11 @@ func projectID(db DB, v string) (int64, bool) {
 	return -1, true
 }
 
-func (c *Ctx) issueFilters() *where {
-	w := &where{}
-	w.scopeIssues(c, "i")
-	if v, ok := projectID(c.db, c.q("project")); ok {
-		w.add("i.project=?", v)
-	}
-	w.in("i.status", c.csv("status"))
-	w.in("i.type", c.csv("type"))
-	if pr := c.csv("priority"); len(pr) > 0 {
-		vals := []string{}
-		for _, n := range pr {
-			vals = append(vals, strconv.Itoa(priorityValue(n)))
-		}
-		w.in("i.priority", vals)
-	}
-	if as := c.csv("assignee"); len(as) > 0 {
-		ids := []string{}
-		none := false
-		for _, a := range as {
-			switch a {
-			case "none":
-				none = true
-			case "me":
-				ids = append(ids, strconv.FormatInt(c.actor.ID, 10))
-			default:
-				ids = append(ids, a)
-			}
-		}
-		cond := ""
-		var args []any
-		if len(ids) > 0 {
-			cond = "i.assignee IN (" + placeholders(len(ids)) + ")"
-			for _, id := range ids {
-				args = append(args, id)
-			}
-		}
-		if none {
-			if cond != "" {
-				cond += " OR "
-			}
-			cond += "i.assignee IS NULL"
-		}
-		w.add("("+cond+")", args...)
-	}
-	if sp := c.csv("sprint"); len(sp) > 0 {
-		ids := []string{}
-		none := false
-		for _, s := range sp {
-			if s == "none" {
-				none = true
-			} else {
-				ids = append(ids, s)
-			}
-		}
-		cond := ""
-		var args []any
-		if len(ids) > 0 {
-			cond = "i.sprint IN (" + placeholders(len(ids)) + ")"
-			for _, id := range ids {
-				args = append(args, id)
-			}
-		}
-		if none {
-			if cond != "" {
-				cond += " OR "
-			}
-			cond += "i.sprint IS NULL"
-		}
-		w.add("("+cond+")", args...)
-	}
-	if labels := c.csv("label"); len(labels) > 0 {
-		args := make([]any, len(labels))
-		for i, l := range labels {
-			args[i] = l
-		}
-		w.add("EXISTS(SELECT 1 FROM issue_labels il JOIN labels l ON l.id=il.label WHERE il.issue=i.id AND l.name IN ("+placeholders(len(labels))+"))", args...)
-	}
-	if v := c.q("parent"); v != "" {
-		if v == "none" {
-			w.add("i.parent IS NULL")
-		} else {
-			w.add("i.parent=?", v)
-		}
-	}
-	switch c.q("open") {
-	case "1", "true":
-		w.add("COALESCE(ws.category,'todo')<>'done'")
-	case "0", "false":
-		w.add("ws.category='done'")
-	}
-	if c.q("overdue") == "1" {
-		w.add("i.due_date<>'' AND i.due_date<? AND COALESCE(ws.category,'todo')<>'done'", c.asOf())
-	}
-	if q := c.q("q"); q != "" {
-		w.add(`(i.title LIKE ? ESCAPE '\' OR (p.key||'-'||i.number) LIKE ? ESCAPE '\')`, likePattern(q), likePattern(q))
-	}
-	return w
-}
-
 func (s *Server) listIssues(c *Ctx) (any, error) {
-	w := c.issueFilters()
+	w, err := c.issueFilters()
+	if err != nil {
+		return nil, err
+	}
 	pg := c.paging(50)
 	var total int
 	if err := c.db.QueryRow(`SELECT count(*) `+issueFrom+w.sql(), w.args...).Scan(&total); err != nil {

@@ -7,6 +7,7 @@ module Copy.Overview exposing
     , colMfa
     , colRole
     , colStatus
+    , confirmLabel
     , dashboardIntro
     , factBillingEmail
     , factCountry
@@ -25,7 +26,12 @@ module Copy.Overview exposing
     , membersIntro
     , membersTableLabel
     , mfaName
+    , moreActions
+    , noActivity
     , overviewIntro
+    , reasonHint
+    , reasonLabel
+    , recentActivity
     , searchMembers
     , statActiveMembers
     , statMrr
@@ -39,6 +45,9 @@ module Copy.Overview exposing
     , tileMembersCaption
     , tileTrials
     , tileTrialsCaption
+    , transitionDone
+    , transitionMessage
+    , transitionQuestion
     )
 
 {-| The texts of the dashboard, the tenant overview and the Members list.
@@ -300,3 +309,80 @@ mfaName locale kind =
 
         _ ->
             Locale.pick locale { nb = "Ingen", en = "None" }
+
+
+
+-- LIFECYCLE ACTIONS AND RECENT ACTIVITY
+
+
+recentActivity : Locale -> String
+recentActivity locale =
+    Locale.pick locale { nb = "Siste aktivitet", en = "Recent activity" }
+
+
+noActivity : Locale -> String
+noActivity locale =
+    Locale.pick locale { nb = "Ingen endringer ennå.", en = "No changes yet." }
+
+
+moreActions : Locale -> String
+moreActions locale =
+    Locale.pick locale { nb = "Flere handlinger", en = "More actions" }
+
+
+transitionQuestion : Locale -> String -> String -> String
+transitionQuestion locale event name =
+    case event of
+        "suspend" ->
+            Locale.pick locale { nb = "Suspendere " ++ name ++ "?", en = "Suspend " ++ name ++ "?" }
+
+        "cancel" ->
+            Locale.pick locale { nb = "Avslutte " ++ name ++ "?", en = "Cancel " ++ name ++ "?" }
+
+        "activate" ->
+            Locale.pick locale { nb = "Aktivere " ++ name ++ "?", en = "Activate " ++ name ++ "?" }
+
+        "reactivate" ->
+            Locale.pick locale { nb = "Gjenaktivere " ++ name ++ "?", en = "Reactivate " ++ name ++ "?" }
+
+        _ ->
+            Locale.pick locale { nb = "Gjenopprette " ++ name ++ "?", en = "Restore " ++ name ++ "?" }
+
+
+transitionMessage : Locale -> String -> String
+transitionMessage locale event =
+    case event of
+        "suspend" ->
+            Locale.pick locale { nb = "Medlemmene kan ikke logge inn mens organisasjonen er suspendert.", en = "Members cannot sign in while the tenant is suspended." }
+
+        "cancel" ->
+            Locale.pick locale { nb = "Abonnementet avsluttes, og dataene slettes etter 60 dager.", en = "The subscription ends, and the data is deleted after 60 days." }
+
+        _ ->
+            Locale.pick locale { nb = "Organisasjonen blir aktiv igjen.", en = "The tenant becomes active again." }
+
+
+{-| The confirm button of the dialog; "Cancel" alone would read like the dialog's own cancel.
+-}
+confirmLabel : Locale -> String -> String
+confirmLabel locale event =
+    if event == "cancel" then
+        Locale.pick locale { nb = "Avslutt organisasjonen", en = "Cancel tenant" }
+
+    else
+        actionName locale event
+
+
+reasonLabel : Locale -> String
+reasonLabel locale =
+    Locale.pick locale { nb = "Begrunnelse", en = "Reason" }
+
+
+reasonHint : Locale -> String
+reasonHint locale =
+    Locale.pick locale { nb = "Minst 10 tegn. Vises i loggen og for kunden.", en = "At least 10 characters. Shown in the log and to the customer." }
+
+
+transitionDone : Locale -> String -> String
+transitionDone locale status =
+    Locale.pick locale { nb = "Ny status: " ++ status ++ ".", en = "New status: " ++ status ++ "." }

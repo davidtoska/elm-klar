@@ -170,15 +170,22 @@ type routeStop struct {
 type routeDetailAnswer struct {
 	routeRow
 	Stops []routeStop  `json:"stops"`
+	Plan  planAnswer   `json:"plan"`
 	Trail []auditEntry `json:"trail"`
 }
 
-// routeDetail is GET /api/routes/{id}: the route and its stops as stored (F6 adds the computed plan).
+// routeDetail is GET /api/routes/{id}: the route and its stops as stored, the plan computed now
+// (times, totals, violations) with the schematic points and extentKm, and the trail.
 func (s *Server) routeDetail(c *Ctx) (any, error) {
 	id, err := c.pathID("id")
 	if err != nil {
 		return nil, err
 	}
+	return c.routeDetailOf(id)
+}
+
+// routeDetailOf is the answer of the route page, also the answer of every route write.
+func (c *Ctx) routeDetailOf(id int64) (any, error) {
 	r, err := scanRoute(c.db.QueryRow("SELECT "+routeColumns+" FROM "+routeFrom+" WHERE r.id=?", id))
 	if err == sql.ErrNoRows {
 		return nil, notFound()
@@ -225,6 +232,9 @@ func (s *Server) routeDetail(c *Ctx) (any, error) {
 		return nil, err
 	}
 	rows.Close()
+	if out.Plan, err = routePlan(c.db, id); err != nil {
+		return nil, err
+	}
 	if out.Trail, err = c.trailOf("route", id); err != nil {
 		return nil, err
 	}

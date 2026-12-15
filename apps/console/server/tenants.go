@@ -53,8 +53,9 @@ type tenantItem struct {
 	TrialEndsAt    *int64   `json:"trialEndsAt"`
 }
 
-// listTenants: GET /api/tenants (platform, tenant.read).
-func listTenants(c *Ctx) (any, error) {
+// tenantList builds the tenants list from the request's query: the list, its CSV export and
+// the bulk target (bulkTarget) share it, so the three always match the same rows.
+func tenantList(c *Ctx) *listSpec {
 	l := newList(`t.id,t.slug,t.name,t.country,t.region,t.industry,t.status,t.plan_key,t.currency,t.seats,t.mrr_nok_minor,t.tags,t.created_at,t.last_activity_at,t.trial_ends_at`,
 		`tenants t`, `t.id`, map[string]string{
 			"name": `t.name COLLATE NOCASE`, "status": `t.status`, "plan": planRankSQL, "seats": `t.seats`,
@@ -76,7 +77,12 @@ func listTenants(c *Ctx) (any, error) {
 	c.intFilter(l, "mrrMin", "t.mrr_nok_minor", ">=")
 	c.intFilter(l, "mrrMax", "t.mrr_nok_minor", "<=")
 	c.dateFilter(l, "t.created_at")
-	page, err := c.paged(l, func(rows *sql.Rows) (any, error) {
+	return l
+}
+
+// listTenants: GET /api/tenants (platform, tenant.read).
+func listTenants(c *Ctx) (any, error) {
+	page, err := c.paged(tenantList(c), func(rows *sql.Rows) (any, error) {
 		var t tenantItem
 		var tags, created, active string
 		var trial sql.NullString
@@ -116,6 +122,10 @@ func getTenant(c *Ctx) (any, error) {
 	if err := c.db.QueryRow(`SELECT COUNT(*) FROM invitations WHERE tenant_id=? AND status='pending'`, c.tenantID).Scan(&pending); err != nil {
 		return nil, err
 	}
+	trail, err := tenantTrail(c.db, c.tenantID)
+	if err != nil {
+		return nil, err
+	}
 	perms := []string{}
 	for _, p := range allTenantPermissions() {
 		if c.tperms[p] {
@@ -134,6 +144,7 @@ func getTenant(c *Ctx) (any, error) {
 		"version":     version,
 		"counts":      map[string]int{"members": members, "activeMembers": activeMembers, "pendingInvitations": pending},
 		"permissions": perms,
+		"trail":       trail,
 	}, nil
 }
 

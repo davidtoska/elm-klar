@@ -1,4 +1,4 @@
-module Pages exposing (Model, Msg, enter, init, update, view)
+module Pages exposing (Model, Msg, discard, enter, init, isDirty, keepDraft, overlays, update, view)
 
 {-| The pages behind one union, so that Main stays small: each page has its model, message,
 `enter`, `update` and `view`. A page model survives moving between pages and is dropped when
@@ -7,12 +7,14 @@ the session ends or the person is switched (Main starts again from `init`).
 
 import Context exposing (Context, Out)
 import Html exposing (Html)
+import Klar.Overlay as Overlay exposing (Overlay)
 import Page.Appearance
 import Page.Dashboard
 import Page.Members
 import Page.NoAccess
 import Page.NotFound
 import Page.Profile
+import Page.TenantEdit
 import Page.TenantOverview
 import Page.Tenants
 import Route exposing (Route)
@@ -24,6 +26,7 @@ type alias Model =
     , overview : Page.TenantOverview.Model
     , members : Page.Members.Model
     , profile : Page.Profile.Model
+    , edit : Page.TenantEdit.Model
     }
 
 
@@ -34,6 +37,7 @@ type Msg
     | MembersMsg Page.Members.Msg
     | ProfileMsg Page.Profile.Msg
     | AppearanceMsg Page.Appearance.Msg
+    | EditMsg Page.TenantEdit.Msg
 
 
 init : Model
@@ -43,7 +47,30 @@ init =
     , overview = Page.TenantOverview.init
     , members = Page.Members.init
     , profile = Page.Profile.init
+    , edit = Page.TenantEdit.init
     }
+
+
+{-| Unsaved work on any page (the edit form): Main's `LeaveGuard` asks before leaving.
+-}
+isDirty : Model -> Bool
+isDirty model =
+    Page.TenantEdit.isDirty model.edit
+
+
+{-| "Leave" gave the unsaved work up: the edit page starts from the server next time.
+-}
+discard : Model -> Model
+discard model =
+    { model | edit = Page.TenantEdit.init }
+
+
+{-| The session ended (a 401): nothing is kept but an open draft, which is there again after
+the person signs in (C13).
+-}
+keepDraft : Model -> Model
+keepDraft model =
+    { init | edit = model.edit }
 
 
 {-| What is shown for a route: a page, or one of the two status pages.
@@ -53,6 +80,7 @@ type Shown
     | Tenants
     | Overview Int
     | Members Int
+    | Edit Int
     | Profile
     | Appearance
     | Missing
@@ -115,6 +143,9 @@ shown context route =
         Route.TenantMembers id ->
             tenantPage context id "member.read" Members
 
+        Route.TenantEdit id ->
+            tenantPage context id "org.update" Edit
+
         Route.Profile ->
             Profile
 
@@ -157,6 +188,13 @@ enter context route query model =
                     Page.Members.enter context id query model.members
             in
             ( { model | members = next }, Cmd.map MembersMsg cmd, out )
+
+        Edit id ->
+            let
+                ( next, cmd, out ) =
+                    Page.TenantEdit.enter context id model.edit
+            in
+            ( { model | edit = next }, Cmd.map EditMsg cmd, out )
 
         Profile ->
             let
@@ -210,6 +248,13 @@ update context msg model =
         AppearanceMsg inner ->
             ( model, Cmd.none, Page.Appearance.update inner )
 
+        EditMsg inner ->
+            let
+                ( next, cmd, out ) =
+                    Page.TenantEdit.update context inner model.edit
+            in
+            ( { model | edit = next }, Cmd.map EditMsg cmd, out )
+
 
 view : Context -> Route -> Model -> { header : Html Msg, body : Html Msg }
 view context route model =
@@ -226,6 +271,9 @@ view context route model =
         Members _ ->
             wrap MembersMsg (Page.Members.view context model.members)
 
+        Edit _ ->
+            wrap EditMsg (Page.TenantEdit.view context model.edit)
+
         Profile ->
             wrap ProfileMsg (Page.Profile.view context model.profile)
 
@@ -237,6 +285,18 @@ view context route model =
 
         Missing ->
             { header = Html.text "", body = Page.NotFound.view context }
+
+
+{-| The dialogs of the page that is shown, for `AppShell.overlays`.
+-}
+overlays : Context -> Route -> Model -> List (Overlay Msg)
+overlays context route model =
+    case shown context route of
+        Overview _ ->
+            List.map (Overlay.map OverviewMsg) (Page.TenantOverview.overlays context model.overview)
+
+        _ ->
+            []
 
 
 wrap : (a -> Msg) -> { header : Html a, body : Html a } -> { header : Html Msg, body : Html Msg }

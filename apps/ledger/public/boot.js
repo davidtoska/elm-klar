@@ -1,11 +1,12 @@
-// Mounting and two small browser facts only: the saved preferences (written by Elm with
-// Settings.encodePreferences) and a random seed for Idempotency-Keys. Business state,
+// Mounting and two small browser facts only: the saved preferences (the text Elm wrote with
+// Settings.encodePreferences, or null) and a random seed for Idempotency-Keys. Business state,
 // transport and interaction are Elm and Go.
+const KEY = 'ledger.preferences';
 const read = () => {
   try {
-    return JSON.parse(localStorage.getItem('ledger-preferences') || '{}');
+    return localStorage.getItem(KEY);
   } catch (e) {
-    return {};
+    return null;
   }
 };
 const browserLanguage = (navigator.language || 'en').toLowerCase();
@@ -16,9 +17,9 @@ const app = Elm.Main.init({
     preferences: read(),
   },
 });
-app.ports.saveSettings.subscribe((preferences) => {
+app.ports.savePreferences.subscribe((text) => {
   try {
-    localStorage.setItem('ledger-preferences', JSON.stringify(preferences));
+    localStorage.setItem(KEY, text);
   } catch (e) {
     // Private mode: the preferences last until the page closes.
   }

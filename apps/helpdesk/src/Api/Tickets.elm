@@ -1,0 +1,160 @@
+module Api.Tickets exposing
+    ( Brief
+    , Detail
+    , History
+    , Macro
+    , Message
+    , QueueInfo
+    , Tag
+    , Ticket
+    , detail
+    , macro
+    , queue
+    , tags
+    , ticket
+    )
+
+{-| The tickets of the API: a ticket as the list shows it, the detail with its
+conversation, and what a ticket refers to (tags, queues, macros).
+-}
+
+import Api exposing (Customer, maybeMoment, moment)
+import Json.Decode as D exposing (Decoder)
+import Time
+
+
+type alias Tag =
+    { id : Int, name : String, color : String }
+
+
+type alias Ticket =
+    { id : Int
+    , subject : String
+    , status : String
+    , priority : String
+    , queueId : Int
+    , queue : String
+    , assigneeId : Maybe Int
+    , assignee : Maybe String
+    , customerId : Int
+    , customer : String
+    , orgId : Int
+    , org : String
+    , channel : String
+    , tags : List Tag
+    , createdAt : Time.Posix
+    , updatedAt : Time.Posix
+    , firstResponseDueAt : Time.Posix
+    , resolutionDueAt : Time.Posix
+    , firstRespondedAt : Maybe Time.Posix
+    , resolvedAt : Maybe Time.Posix
+    , version : Int
+    , csat : Maybe Int
+    , sla : String
+    }
+
+
+type alias Message =
+    { id : Int, authorKind : String, authorName : String, internal : Bool, body : String, createdAt : Time.Posix }
+
+
+type alias Brief =
+    { id : Int, subject : String, status : String, createdAt : Time.Posix }
+
+
+type alias History =
+    { at : Time.Posix, actor : String, action : String, detail : String }
+
+
+type alias Detail =
+    { ticket : Ticket
+    , messages : List Message
+    , customer : Customer
+    , related : List Brief
+    , history : List History
+    }
+
+
+type alias Macro =
+    { id : Int, name : String, body : String, setStatus : String, setPriority : String }
+
+
+type alias QueueInfo =
+    { id : Int, name : String, open : Int }
+
+
+field : String -> Decoder a -> Decoder (a -> b) -> Decoder b
+field name decoder =
+    D.map2 (|>) (D.field name decoder)
+
+
+tag : Decoder Tag
+tag =
+    D.map3 Tag (D.field "id" D.int) (D.field "name" D.string) (D.field "color" D.string)
+
+
+tags : Decoder (List Tag)
+tags =
+    D.field "items" (D.list tag)
+
+
+ticket : Decoder Ticket
+ticket =
+    D.succeed Ticket
+        |> field "id" D.int
+        |> field "subject" D.string
+        |> field "status" D.string
+        |> field "priority" D.string
+        |> field "queueId" D.int
+        |> field "queue" D.string
+        |> field "assigneeId" (D.nullable D.int)
+        |> field "assignee" (D.nullable D.string)
+        |> field "customerId" D.int
+        |> field "customer" D.string
+        |> field "orgId" D.int
+        |> field "org" D.string
+        |> field "channel" D.string
+        |> field "tags" (D.list tag)
+        |> field "createdAt" moment
+        |> field "updatedAt" moment
+        |> field "firstResponseDueAt" moment
+        |> field "resolutionDueAt" moment
+        |> field "firstRespondedAt" maybeMoment
+        |> field "resolvedAt" maybeMoment
+        |> field "version" D.int
+        |> field "csat" (D.nullable D.int)
+        |> field "sla" D.string
+
+
+message : Decoder Message
+message =
+    D.succeed Message
+        |> field "id" D.int
+        |> field "authorKind" D.string
+        |> field "authorName" D.string
+        |> field "internal" D.bool
+        |> field "body" D.string
+        |> field "createdAt" moment
+
+
+detail : Decoder Detail
+detail =
+    D.map5 Detail
+        (D.field "ticket" ticket)
+        (D.field "messages" (D.list message))
+        (D.field "customer" Api.customer)
+        (D.field "related" (D.list (D.map4 Brief (D.field "id" D.int) (D.field "subject" D.string) (D.field "status" D.string) (D.field "createdAt" moment))))
+        (D.field "history" (D.list (D.map4 History (D.field "at" moment) (D.field "user" D.string) (D.field "action" D.string) (D.field "summary" D.string))))
+
+
+macro : Decoder (List Macro)
+macro =
+    D.field "items"
+        (D.list
+            (D.map5 Macro (D.field "id" D.int) (D.field "name" D.string) (D.field "body" D.string) (D.field "setStatus" D.string) (D.field "setPriority" D.string))
+        )
+
+
+queue : Decoder (List QueueInfo)
+queue =
+    D.field "items" (D.list (D.map3 QueueInfo (D.field "id" D.int) (D.field "name" D.string) (D.field "open" D.int)))

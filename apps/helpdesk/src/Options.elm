@@ -3,7 +3,8 @@ module Options exposing (channels, priorities, queues, statuses, tags, users)
 {-| The choices of the ticket forms, as `Select` options in the user's language.
 -}
 
-import Api
+import Api.Session as Api
+import Api.Tickets as Api
 import Copy
 import Copy.NewTicket
 import Klar.Locale exposing (Locale)

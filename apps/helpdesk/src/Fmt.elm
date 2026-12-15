@@ -3,7 +3,7 @@ module Fmt exposing (dateTime, due, nextDue, priorityTone, slaTone, statusTone)
 {-| Showing the server's moments (`Time.Posix`, read by `Api.moment`) and the tones of the badges.
 -}
 
-import Api
+import Api.Tickets as Api
 import Klar.Format as Format
 import Klar.Locale as Locale
 import Klar.Settings as Settings exposing (Settings)

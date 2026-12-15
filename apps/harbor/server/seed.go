@@ -15,6 +15,34 @@ var personas = []Actor{
 	{ID: "ellis", Name: "Ellis", Role: "auditor"}, {ID: "drew", Name: "Drew", Role: "admin"},
 }
 
+var personaTitles = map[string]string{"morgan": "Sales coordinator", "noor": "Account manager", "lin": "Procurement specialist", "sam": "Warehouse operator", "alex": "Operations planner", "jamie": "Quality reviewer", "priya": "Finance reviewer", "taylor": "Team manager", "riley": "Customer contact", "casey": "Supplier contact", "ellis": "Auditor", "drew": "Organization administrator"}
+
+// demoEmail is the sign-in address of a seeded person. Cove Equipment's people use cove.example.
+func demoEmail(org string, a Actor) string {
+	if org == "cove" {
+		return a.ID + "@cove.example"
+	}
+	switch a.ID {
+	case "riley":
+		return "riley@beaconoffices.example"
+	case "casey":
+		return "casey@suppliernorth.example"
+	}
+	return a.ID + "@harborsupply.example"
+}
+
+// demoPassword follows COMMON 1.5: harbor-<role>-1. Cove Equipment has one demo user, its
+// administrator; the other Cove members cannot sign in (empty hash).
+func demoPassword(org string, a Actor) string {
+	if org == "cove" {
+		if a.Role == "admin" {
+			return "harbor-admin-2"
+		}
+		return ""
+	}
+	return "harbor-" + a.Role + "-1"
+}
+
 var templates = []struct {
 	ID, Title string
 	Steps     []string
@@ -38,17 +66,25 @@ func (s *Store) seed() error {
 	if count != 0 {
 		return nil
 	}
+	if _, e := s.db.Exec(`INSERT OR REPLACE INTO meta VALUES('fixture','harbor-learning-v1'),('seed_size','small'),('seed_date','2026-10-26')`); e != nil {
+		return e
+	}
 	tx, e := s.db.Begin()
 	if e != nil {
 		return e
 	}
 	defer tx.Rollback()
+	hashes := map[string]string{} // one hash per distinct password, never one per person
 	for _, org := range []string{"harbor", "cove"} {
 		name := "Harbor Supply"
 		if org == "cove" {
 			name = "Cove Equipment"
 		}
-		if _, e = tx.Exec(`INSERT INTO organizations VALUES(?,?)`, org, name); e != nil {
+		number := "923456781"
+		if org == "cove" {
+			number = "923456782"
+		}
+		if _, e = tx.Exec(`INSERT INTO organizations(id,name,org_number,base_currency,zone) VALUES(?,?,?,?,?)`, org, name, number, "NOK", "Europe/Oslo"); e != nil {
 			return e
 		}
 		id := func(local string) string { return org + "-" + local }
@@ -57,7 +93,21 @@ func (s *Store) seed() error {
 			if a.Scope != "" {
 				scope = id(a.Scope)
 			}
-			if _, e = tx.Exec(`INSERT INTO memberships(org,actor,name,role,scope) VALUES(?,?,?,?,?)`, org, a.ID, a.Name, a.Role, scope); e != nil {
+			var limit any
+			switch a.Role {
+			case "commercial":
+				limit = int64(75_000_000)
+			case "manager":
+				limit = int64(500_000_000)
+			}
+			hash := ""
+			if password := demoPassword(org, a); password != "" {
+				if hashes[password] == "" {
+					hashes[password] = hashPassword(password)
+				}
+				hash = hashes[password]
+			}
+			if _, e = tx.Exec(`INSERT INTO memberships(org,actor,name,role,scope,email,title,approval_limit,password_hash) VALUES(?,?,?,?,?,?,?,?,?)`, org, a.ID, a.Name, a.Role, scope, demoEmail(org, a), personaTitles[a.ID], limit, hash); e != nil {
 				return e
 			}
 		}

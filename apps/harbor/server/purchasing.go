@@ -13,14 +13,14 @@ func (o Operation) purchase(r Record) (Record, error) {
 		r.Status = "awaiting approval"
 	case "approve":
 		if r.CreatedBy == o.actor.ID || str(r.Data, "requestedBy") == o.actor.ID {
-			return r, fail(403, "independent_review", "The purchase requester cannot approve it.")
+			return r, fail(403, "independentReview", "The purchase requester cannot approve it.")
 		}
 		r.Status = "approved"
 		r.Data["approvedBy"] = o.actor.ID
 		r.Data["approvedRevision"] = r.Revision
 	case "place":
 		if str(r.Data, "approvedBy") == "" {
-			return r, fail(409, "review_required", "Purchase approval is required.")
+			return r, fail(409, "reviewRequired", "Purchase approval is required.")
 		}
 		r.Status = "placed"
 		r.Data["placedAt"] = now()

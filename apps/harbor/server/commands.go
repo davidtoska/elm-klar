@@ -82,7 +82,7 @@ func (s *Store) execute(a Actor, kind, id string, c Command) (Outcome, error) {
 	e = tx.QueryRow(`SELECT hash,outcome FROM commands WHERE org=? AND actor=? AND id=?`, a.Org, a.ID, c.ID).Scan(&previousHash, &result)
 	if e == nil {
 		if fingerprint != previousHash {
-			return out, fail(409, "key_reused", "This command ID was already used with different content.")
+			return out, fail(422, "idempotencyKeyReused", "This command ID was already used with different content.")
 		}
 		e = json.Unmarshal([]byte(result), &out)
 		if e == nil {
@@ -110,7 +110,7 @@ func (s *Store) execute(a Actor, kind, id string, c Command) (Outcome, error) {
 			return out, e
 		}
 		if r.Kind != kind {
-			return out, fail(404, "not_found", "Record unavailable.")
+			return out, fail(404, "notFound", "Record unavailable.")
 		}
 		if r.Revision != c.Revision {
 			current := projected(a, r)

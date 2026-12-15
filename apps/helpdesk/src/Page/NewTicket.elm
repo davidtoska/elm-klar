@@ -6,6 +6,8 @@ when the user edits).
 -}
 
 import Api
+import Api.Session as Api
+import Api.Tickets as Api
 import Copy
 import Copy.NewTicket
 import Html exposing (Html)
@@ -135,17 +137,18 @@ open l state =
         , writes = state.writes
       }
     , Cmd.batch
-        [ searchCustomers ""
-        , Api.get "/api/queues" Api.queue GotQueues
-        , Api.get "/api/users" Api.users GotUsers
-        , Api.get "/api/tags" Api.tags GotTags
+        [ searchCustomers l ""
+        , Api.get l "/api/queues" Api.queue GotQueues
+        , Api.get l "/api/users" Api.users GotUsers
+        , Api.get l "/api/tags" Api.tags GotTags
         ]
     )
 
 
-searchCustomers : String -> Cmd Msg
-searchCustomers query =
-    Api.get (Builder.absolute [ "api", "customers" ] [ Builder.string "q" query, Builder.int "pageSize" 20, Builder.string "sort" "name" ])
+searchCustomers : Locale -> String -> Cmd Msg
+searchCustomers l query =
+    Api.get l
+        (Builder.absolute [ "api", "customers" ] [ Builder.string "q" query, Builder.int "pageSize" 20, Builder.string "sort" "name" ])
         (Api.page Api.customer)
         (GotCustomers query)
 
@@ -170,7 +173,7 @@ update l seed msg state =
             in
             if changed then
                 ( { state | form = next, key = Nothing, search = query, customers = Remote.refresh state.customers }
-                , Cmd.batch [ Cmd.map FormMsg cmd, searchCustomers query ]
+                , Cmd.batch [ Cmd.map FormMsg cmd, searchCustomers l query ]
                 , Stay
                 )
 
@@ -199,7 +202,7 @@ update l seed msg state =
                     ( { state | form = attempt.state, key = Just key, writes = writes }
                     , Cmd.batch
                         [ Cmd.map FormMsg attempt.cmd
-                        , Api.write "POST" key "/api/tickets" (encode request.values) Api.detail (Saved request.ticket)
+                        , Api.write l "POST" key "/api/tickets" (encode request.values) Api.detail (Saved request.ticket)
                         ]
                     , Stay
                     )

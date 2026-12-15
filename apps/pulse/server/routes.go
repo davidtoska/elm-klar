@@ -18,6 +18,14 @@ type route struct {
 }
 
 func (s *Server) routeTable() []route {
+	table := s.baseRoutes()
+	if s.clk != nil && s.clk.mode == "frozen" {
+		table = append(table, route{"write", "POST", "/api/simulator/step", "simulator.inject", false, s.simulatorStep})
+	}
+	return table
+}
+
+func (s *Server) baseRoutes() []route {
 	return []route{
 		{"open", "GET", "/api/health", "", false, s.health},
 		{"open", "POST", "/api/session", "", false, s.signIn},
@@ -41,6 +49,14 @@ func (s *Server) routeTable() []route {
 		{"read", "GET", "/api/services/{key}/dependencies", "service.read", false, s.getDependencies},
 		{"read", "GET", "/api/services/{key}/impact", "service.read", false, s.getImpact},
 		{"read", "GET", "/api/services/{key}/deploys", "service.read", false, s.listServiceDeploys},
+		{"read", "GET", "/api/metrics/query", "metrics.read", false, s.queryMetrics},
+		{"read", "GET", "/api/metrics/matrix", "metrics.read", false, s.getMatrix},
+		{"read", "GET", "/api/changes", signedIn, false, s.getChanges},
+		{"read", "GET", "/api/overview/tiles/{name}", "service.read", false, s.getTile},
+		{"read", "GET", "/api/overview/deploys", "service.read", false, s.getOverviewDeploys},
+		{"read", "GET", "/api/simulator", "simulator.inject", false, s.getSimulator},
+		{"write", "POST", "/api/simulator/scenarios", "simulator.inject", false, s.runScenario},
+		{"write", "POST", "/api/simulator/faults/{id}/end", "simulator.inject", false, s.endFault},
 	}
 }
 

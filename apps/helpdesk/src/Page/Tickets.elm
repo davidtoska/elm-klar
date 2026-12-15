@@ -1,13 +1,16 @@
-module Page.Tickets exposing (fields, view)
+module Page.Tickets exposing (Msg, State, fields, init, open, query, update, view)
 
-{-| The ticket list: filter bar and table over a `ServerList`. The wrapping message is Main's.
+{-| The ticket list: filter bar and table over a `ServerList`, its query in the address.
 -}
 
 import Api
+import Api.Tickets as Tickets exposing (QueueInfo, Ticket)
+import Context exposing (Context, Out(..))
 import Copy
 import Fmt
 import Html exposing (Html)
 import Html.Attributes as Attr
+import Json.Decode as D
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.EmptyState as EmptyState
@@ -28,14 +31,133 @@ import Klar.Theme as Theme
 import Route
 
 
-view : Settings -> (ServerList.Msg Api.Ticket -> msg) -> Remote (List Api.QueueInfo) -> ServerList.State Int Api.Ticket -> Html msg
-view settings toMsg queueList tickets =
+type alias State =
+    { list : ServerList.State Int Ticket
+    , queues : Remote (List QueueInfo)
+    }
+
+
+type Msg
+    = ListMsg (ServerList.Msg Ticket)
+    | GotList ServerList.Request (Result Api.Failure (ServerList.Answer Ticket))
+    | GotQueues (Result Api.Failure (List QueueInfo))
+
+
+init : State
+init =
+    { list = (ServerList.init "tickets" []).state, queues = Remote.NotAsked }
+
+
+{-| The list's query, for the back link of a ticket and the start of a saved view.
+-}
+query : State -> String
+query state =
+    ServerList.toQueryString state.list
+
+
+{-| Open the list at the query of the address. The same query with rows already shown
+refreshes them; another query (a reload, a pasted address) starts from the address.
+-}
+open : Context -> String -> State -> ( State, Cmd Msg, Maybe Out )
+open context address state =
+    let
+        plan =
+            if query state == address && not (Remote.isFailed (ServerList.rows state.list)) && Remote.toMaybe (ServerList.rows state.list) /= Nothing then
+                ServerList.refresh state.list
+
+            else
+                let
+                    fromAddress =
+                        ServerList.fromQueryString address state.list
+                in
+                if List.isEmpty fromAddress.requests then
+                    ServerList.refresh fromAddress.state
+
+                else
+                    fromAddress
+
+        ( next, cmd, out ) =
+            follow context address plan { state | queues = Remote.refresh state.queues }
+    in
+    ( next, Cmd.batch [ cmd, Api.get (Context.locale context) "/api/queues" Tickets.queue GotQueues ], out )
+
+
+update : Context -> String -> Msg -> State -> ( State, Cmd Msg, Maybe Out )
+update context address msg state =
+    case msg of
+        ListMsg inner ->
+            follow context address (ServerList.update inner state.list) state
+
+        GotList request (Ok answer) ->
+            follow context address (ServerList.update (ServerList.got request (Ok answer)) state.list) state
+
+        GotList request (Err error) ->
+            if Api.expired error then
+                ( state, Cmd.none, Just SessionEnded )
+
+            else
+                follow context address (ServerList.update (ServerList.got request (Err error.problem)) state.list) state
+
+        GotQueues result ->
+            ( { state | queues = Remote.settle state.queues (Result.mapError .problem result) }
+            , Cmd.none
+            , case result of
+                Err error ->
+                    if Api.expired error then
+                        Just SessionEnded
+
+                    else
+                        Nothing
+
+                Ok _ ->
+                    Nothing
+            )
+
+
+{-| The one place that turns what the list asks for into requests and the address.
+-}
+follow : Context -> String -> ServerList.Step Int Ticket -> State -> ( State, Cmd Msg, Maybe Out )
+follow context address plan state =
+    let
+        next =
+            ServerList.toQueryString plan.state
+    in
+    ( { state | list = plan.state }
+    , Cmd.batch (Cmd.map ListMsg plan.cmd :: List.map (fetch context (Remote.withDefault [] state.queues)) plan.requests)
+    , if next /= address then
+        Just (Address (Route.Tickets next))
+
+      else
+        Nothing
+    )
+
+
+fetch : Context -> List QueueInfo -> ServerList.Request -> Cmd Msg
+fetch context queues request =
+    let
+        l =
+            Context.locale context
+    in
+    Api.get l
+        (Api.listUrl "tickets" (fields l queues) [ "status", "priority", "sla", "queue", "assignee" ] [] request)
+        (D.map2 ServerList.Answer (D.field "items" (D.list Tickets.ticket)) (D.map Just (D.field "total" D.int)))
+        (GotList request)
+
+
+view : Settings -> State -> Html Msg
+view settings state =
     let
         l =
             Settings.locale settings
 
+        toMsg =
+            ListMsg
+
+        tickets =
+            state.list
+
         queues =
-            Remote.withDefault [] queueList
+            Remote.withDefault [] state.queues
     in
     Layout.stack [ Layout.gap 16 ]
         [ PageHeader.view
@@ -71,7 +193,7 @@ choices =
     List.map (\( value, label ) -> { value = value, label = label })
 
 
-fields : Locale -> List Api.QueueInfo -> List (Rule.Field Api.Ticket)
+fields : Locale -> List QueueInfo -> List (Rule.Field Ticket)
 fields l queues =
     let
         pick label options accessor id =
@@ -86,7 +208,7 @@ fields l queues =
     ]
 
 
-columns : Settings -> List (Table.Column Api.Ticket msg)
+columns : Settings -> List (Table.Column Ticket msg)
 columns settings =
     let
         l =

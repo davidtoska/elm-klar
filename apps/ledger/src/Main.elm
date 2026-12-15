@@ -1,7 +1,8 @@
 port module Main exposing (main)
 
-{-| Ledger: accounting and invoicing. Main owns the session, the shell, the settings and which
-page is open; every screen is a module under `Page`. Every request goes through `Api`.
+{-| Ledger: accounting and invoicing. Main owns the session, the shell and the settings; the
+list and detail screens are `Pages`, which delegates to the modules under `Page`. Every request
+goes through `Api`.
 -}
 
 import Api
@@ -28,22 +29,11 @@ import Klar.SideNav as SideNav
 import Klar.Text as Text
 import Klar.Theme as Theme
 import Navigation
-import Page.Account
-import Page.Accounts
-import Page.Audit
-import Page.Customer
-import Page.Customers
-import Page.Dashboard
-import Page.Entry
-import Page.EntryForm
-import Page.Invoice
-import Page.Invoices
-import Page.Journal
 import Page.NoAccess
 import Page.NotFound
-import Page.Periods
 import Page.Settings
 import Page.SignIn
+import Pages
 import Route exposing (Route)
 import Task
 import Time
@@ -51,7 +41,10 @@ import Ui exposing (Effect(..))
 import Url exposing (Url)
 
 
-port saveSettings : Encode.Value -> Cmd msg
+{-| The preferences as the text `Settings.encodePreferences` writes (COMMON 1.14); `boot.js`
+keeps it in `localStorage` under `ledger.preferences`.
+-}
+port savePreferences : String -> Cmd msg
 
 
 
@@ -62,20 +55,6 @@ type Auth
     = Checking
     | SignedOut
     | SignedIn Api.Session.Session
-
-
-{-| The open detail or form page. It is made fresh every time its route is entered.
--}
-type Page
-    = NoPage
-    | AccountPage Page.Account.Model
-    | CustomerPage Page.Customer.Model
-    | EntryPage Page.Entry.Model
-    | EntryFormPage Page.EntryForm.Model
-    | InvoicePage Page.Invoice.Model
-    | DashboardPage Page.Dashboard.Model
-    | PeriodsPage Page.Periods.Model
-    | AuditPage Page.Audit.Model
 
 
 type alias Model =
@@ -90,11 +69,7 @@ type alias Model =
     , signIn : Page.SignIn.Model
     , userMenu : Menu.State
     , demoUsers : List Demo.User
-    , accounts : Page.Accounts.Model
-    , journal : Page.Journal.Model
-    , customers : Page.Customers.Model
-    , invoices : Page.Invoices.Model
-    , page : Page
+    , pages : Pages.Model
     }
 
 
@@ -109,18 +84,7 @@ type Msg
     | SignOutClicked
     | GotSignOut (Result Api.Failure ())
     | SavedPreferences (Result Api.Failure ())
-    | AccountsMsg Page.Accounts.Msg
-    | JournalMsg Page.Journal.Msg
-    | CustomersMsg Page.Customers.Msg
-    | InvoicesMsg Page.Invoices.Msg
-    | AccountMsg Page.Account.Msg
-    | CustomerMsg Page.Customer.Msg
-    | EntryMsg Page.Entry.Msg
-    | EntryFormMsg Page.EntryForm.Msg
-    | InvoiceMsg Page.Invoice.Msg
-    | DashboardMsg Page.Dashboard.Msg
-    | PeriodsMsg Page.Periods.Msg
-    | AuditMsg Page.Audit.Msg
+    | PagesMsg Pages.Msg
     | SettingsMsg Page.Settings.Msg
     | GotTime ( Time.Zone, Time.Posix )
 
@@ -157,11 +121,7 @@ init raw url key =
       , signIn = Page.SignIn.init
       , userMenu = Menu.init "user-menu"
       , demoUsers = []
-      , accounts = Page.Accounts.init
-      , journal = Page.Journal.init
-      , customers = Page.Customers.init
-      , invoices = Page.Invoices.init
-      , page = NoPage
+      , pages = Pages.init
       }
     , Cmd.batch
         [ Api.request
@@ -203,8 +163,8 @@ title model =
 
 update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
-    case ( msg, model.page ) of
-        ( ShellMsg inner, _ ) ->
+    case msg of
+        ShellMsg inner ->
             let
                 ( shell, cmd, address ) =
                     AppShell.update inner model.shell
@@ -228,26 +188,26 @@ update msg model =
                 Nothing ->
                     ( { model | shell = shell }, Cmd.map ShellMsg cmd )
 
-        ( UserMenuMsg inner, _ ) ->
+        UserMenuMsg inner ->
             let
                 ( menu, cmd ) =
                     Menu.update inner model.userMenu
             in
             ( { model | userMenu = menu }, Cmd.map UserMenuMsg cmd )
 
-        ( GotTime ( zone, now ), _ ) ->
+        GotTime ( zone, now ) ->
             ( { model | settings = model.settings |> Settings.withZone zone |> Settings.withNow now }, Cmd.none )
 
-        ( GotSession (Ok session), _ ) ->
+        GotSession (Ok session) ->
             signedIn session model
 
-        ( GotDemoUsers result, _ ) ->
+        GotDemoUsers result ->
             ( { model | demoUsers = Result.withDefault [] result }, Cmd.none )
 
-        ( SwitchDemoUser email, _ ) ->
+        SwitchDemoUser email ->
             ( model, Demo.switch email GotSwitched )
 
-        ( GotSwitched (Ok session), _ ) ->
+        GotSwitched (Ok session) ->
             -- Reset as a sign-in does; the address stays when the new role may open it.
             let
                 ( next, cmd ) =
@@ -266,13 +226,13 @@ update msg model =
             else
                 ( next, Cmd.batch [ cmd, Nav.pushUrl model.navKey (Route.href home) ] )
 
-        ( GotSwitched (Err _), _ ) ->
+        GotSwitched (Err _) ->
             ( model, Cmd.none )
 
-        ( GotSession (Err _), _ ) ->
+        GotSession (Err _) ->
             ( { model | auth = SignedOut }, Cmd.none )
 
-        ( SignInMsg inner, _ ) ->
+        SignInMsg inner ->
             let
                 ( form, cmd, started ) =
                     Page.SignIn.update model.seed inner model.signIn
@@ -284,7 +244,7 @@ update msg model =
                 Nothing ->
                     ( { model | signIn = form }, Cmd.map SignInMsg cmd )
 
-        ( SignOutClicked, _ ) ->
+        SignOutClicked ->
             let
                 ( key, keyed ) =
                     nextKey model
@@ -293,46 +253,17 @@ update msg model =
             , Api.requestIn (Settings.locale model.settings) { method = "DELETE", path = "/api/session", key = key, body = Nothing, decoder = Decode.succeed (), toMsg = GotSignOut }
             )
 
-        ( GotSignOut _, _ ) ->
+        GotSignOut _ ->
             ( signedOut model, Cmd.none )
 
-        ( AccountsMsg inner, _ ) ->
-            Page.Accounts.update inner model.accounts |> listed (\next -> { model | accounts = next }) AccountsMsg
+        PagesMsg inner ->
+            let
+                ( pages, cmd, effect ) =
+                    Pages.update model.settings inner model.pages
+            in
+            apply effect ( { model | pages = pages }, Cmd.map PagesMsg cmd )
 
-        ( JournalMsg inner, _ ) ->
-            Page.Journal.update inner model.journal |> listed (\next -> { model | journal = next }) JournalMsg
-
-        ( CustomersMsg inner, _ ) ->
-            Page.Customers.update inner model.customers |> listed (\next -> { model | customers = next }) CustomersMsg
-
-        ( InvoicesMsg inner, _ ) ->
-            Page.Invoices.update inner model.invoices |> listed (\next -> { model | invoices = next }) InvoicesMsg
-
-        ( AccountMsg inner, AccountPage page ) ->
-            embed AccountPage AccountMsg (Page.Account.update model.settings inner page) model
-
-        ( CustomerMsg inner, CustomerPage page ) ->
-            embed CustomerPage CustomerMsg (Page.Customer.update model.settings inner page) model
-
-        ( EntryMsg inner, EntryPage page ) ->
-            embed EntryPage EntryMsg (Page.Entry.update model.settings inner page) model
-
-        ( EntryFormMsg inner, EntryFormPage page ) ->
-            embed EntryFormPage EntryFormMsg (Page.EntryForm.update model.settings inner page) model
-
-        ( InvoiceMsg inner, InvoicePage page ) ->
-            embed InvoicePage InvoiceMsg (Page.Invoice.update model.settings inner page) model
-
-        ( DashboardMsg inner, DashboardPage page ) ->
-            embed DashboardPage DashboardMsg (Page.Dashboard.update inner page) model
-
-        ( PeriodsMsg inner, PeriodsPage page ) ->
-            embed PeriodsPage PeriodsMsg (Page.Periods.update model.settings inner page) model
-
-        ( AuditMsg inner, AuditPage page ) ->
-            embed AuditPage AuditMsg (Page.Audit.update inner page) model
-
-        ( SettingsMsg inner, _ ) ->
+        SettingsMsg inner ->
             let
                 settings =
                     Page.Settings.update inner model.settings
@@ -345,7 +276,7 @@ update msg model =
                 , shell = AppShell.setPage (Navigation.entries settings (permissions model)) (Route.section model.route) model.shell
               }
             , Cmd.batch
-                [ saveSettings (Settings.encodePreferences settings)
+                [ remember settings
                 , Api.requestIn (Settings.locale settings)
                     { method = "PUT"
                     , path = "/api/preferences"
@@ -357,27 +288,17 @@ update msg model =
                 ]
             )
 
-        ( SavedPreferences _, _ ) ->
+        SavedPreferences _ ->
             -- The preferences are already applied and kept in the browser; a failed save to the
             -- server only means the next sign-in elsewhere starts from the browser's choice.
             ( model, Cmd.none )
 
-        _ ->
-            ( model, Cmd.none )
 
-
-{-| Put the answer of a list page in the model: its model, its command, and what it asked of Main.
+{-| Keep the preferences in the browser, so the sign-in page is already in the person's language.
 -}
-listed : (pageModel -> Model) -> (pageMsg -> Msg) -> ( pageModel, Cmd pageMsg, Effect ) -> ( Model, Cmd Msg )
-listed set toMsg ( next, cmd, effect ) =
-    apply effect ( set next, Cmd.map toMsg cmd )
-
-
-{-| Put the answer of a page's `update` in the model: its model, its command, and what it asked of Main.
--}
-embed : (pageModel -> Page) -> (pageMsg -> Msg) -> ( pageModel, Cmd pageMsg, Effect ) -> Model -> ( Model, Cmd Msg )
-embed toPage toMsg ( next, cmd, effect ) model =
-    apply effect ( { model | page = toPage next }, Cmd.map toMsg cmd )
+remember : Settings -> Cmd msg
+remember settings =
+    savePreferences (Encode.encode 0 (Settings.encodePreferences settings))
 
 
 {-| What a page asked of Main: leave the session, go to another address, or write the address
@@ -418,7 +339,7 @@ signedIn session model =
                 Cmd.none
 
             else
-                saveSettings (Settings.encodePreferences settings)
+                remember settings
     in
     ( next, Cmd.batch [ cmd, kept, Demo.fetchIf session.demo GotDemoUsers ] )
 
@@ -428,15 +349,7 @@ person comes back to the page they were on.
 -}
 signedOut : Model -> Model
 signedOut model =
-    { model
-        | auth = SignedOut
-        , signIn = Page.SignIn.init
-        , accounts = Page.Accounts.init
-        , journal = Page.Journal.init
-        , customers = Page.Customers.init
-        , invoices = Page.Invoices.init
-        , page = NoPage
-    }
+    { model | auth = SignedOut, signIn = Page.SignIn.init, pages = Pages.init }
 
 
 {-| Start what the current page needs, when the user is signed in and may open it.
@@ -446,95 +359,33 @@ enter model =
     case model.auth of
         SignedIn session ->
             if Navigation.mayOpen session.permissions model.route then
-                start model
+                start session model
 
             else
-                ( { model | page = NoPage, shell = AppShell.setPage (Navigation.entries model.settings session.permissions) (Route.section model.route) model.shell }, Cmd.none )
+                ( { model
+                    | pages = Pages.close model.pages
+                    , shell = AppShell.setPage (Navigation.entries model.settings session.permissions) (Route.section model.route) model.shell
+                  }
+                , Cmd.none
+                )
 
         _ ->
             ( model, Cmd.none )
 
 
-start : Model -> ( Model, Cmd Msg )
-start model =
-    case model.auth of
-        SignedIn session ->
-            let
-                shelled =
-                    { model
-                        | shell = AppShell.setPage (Navigation.entries model.settings session.permissions) (Route.section model.route) model.shell
-                        , counter = model.counter + 1
-                        , page = NoPage
-                    }
+start : Api.Session.Session -> Model -> ( Model, Cmd Msg )
+start session model =
+    let
+        shelled =
+            { model
+                | shell = AppShell.setPage (Navigation.entries model.settings session.permissions) (Route.section model.route) model.shell
+                , counter = model.counter + 1
+            }
 
-                seed =
-                    model.seed ++ "-" ++ String.fromInt model.counter
-
-                open page cmd =
-                    ( { shelled | page = page }, cmd )
-            in
-            case model.route of
-                Route.AccountNew ->
-                    Page.Account.init seed Page.Account.New Nothing |> openWith AccountPage AccountMsg open
-
-                Route.AccountDetail id ->
-                    Page.Account.init seed Page.Account.Detail (Just id) |> openWith AccountPage AccountMsg open
-
-                Route.AccountEdit id ->
-                    Page.Account.init seed Page.Account.Edit (Just id) |> openWith AccountPage AccountMsg open
-
-                Route.CustomerNew ->
-                    Page.Customer.init seed Page.Customer.New Nothing |> openWith CustomerPage CustomerMsg open
-
-                Route.CustomerDetail id ->
-                    Page.Customer.init seed Page.Customer.Detail (Just id) |> openWith CustomerPage CustomerMsg open
-
-                Route.CustomerEdit id ->
-                    Page.Customer.init seed Page.Customer.Edit (Just id) |> openWith CustomerPage CustomerMsg open
-
-                Route.JournalDetail id ->
-                    Page.Entry.init seed model.settings id |> openWith EntryPage EntryMsg open
-
-                Route.JournalNew ->
-                    Page.EntryForm.init seed model.settings |> openWith EntryFormPage EntryFormMsg open
-
-                Route.InvoiceDetail id ->
-                    Page.Invoice.init seed model.settings id |> openWith InvoicePage InvoiceMsg open
-
-                Route.Periods ->
-                    Page.Periods.init seed |> openWith PeriodsPage PeriodsMsg open
-
-                Route.Dashboard ->
-                    Page.Dashboard.init |> openWith DashboardPage DashboardMsg open
-
-                Route.Audit ->
-                    Page.Audit.init |> openWith AuditPage AuditMsg open
-
-                Route.Accounts ->
-                    Page.Accounts.enter model.query model.accounts |> listed (\next -> { shelled | accounts = next }) AccountsMsg
-
-                Route.Journal ->
-                    Page.Journal.enter model.query model.journal |> listed (\next -> { shelled | journal = next }) JournalMsg
-
-                Route.Customers ->
-                    Page.Customers.enter model.query model.customers |> listed (\next -> { shelled | customers = next }) CustomersMsg
-
-                Route.Invoices ->
-                    Page.Invoices.enter model.query model.invoices |> listed (\next -> { shelled | invoices = next }) InvoicesMsg
-
-                Route.Settings ->
-                    ( shelled, Cmd.none )
-
-                Route.NotFound ->
-                    ( shelled, Cmd.none )
-
-        _ ->
-            ( model, Cmd.none )
-
-
-openWith : (pageModel -> Page) -> (pageMsg -> Msg) -> (Page -> Cmd Msg -> ( Model, Cmd Msg )) -> ( pageModel, Cmd pageMsg ) -> ( Model, Cmd Msg )
-openWith toPage toMsg open ( page, cmd ) =
-    open (toPage page) (Cmd.map toMsg cmd)
+        ( pages, cmd, effect ) =
+            Pages.enter (model.seed ++ "-" ++ String.fromInt model.counter) model.settings model.query model.route model.pages
+    in
+    apply effect ( { shelled | pages = pages }, Cmd.map PagesMsg cmd )
 
 
 
@@ -605,19 +456,9 @@ viewShell model session =
             )
         , AppShell.pageTitle (title model)
         , AppShell.contentMaxWidth 1400
-        , AppShell.overlays (pageOverlays model)
+        , AppShell.overlays (List.map (Overlay.map PagesMsg) (Pages.overlays model.settings model.pages))
         ]
         [ viewPage model session ]
-
-
-pageOverlays : Model -> List (Overlay.Overlay Msg)
-pageOverlays model =
-    case model.page of
-        PeriodsPage page ->
-            List.map (Overlay.map PeriodsMsg) (Page.Periods.overlays model.settings page)
-
-        _ ->
-            []
 
 
 viewPage : Model -> Api.Session.Session -> Html Msg
@@ -632,7 +473,15 @@ viewPage model session =
             Page.NoAccess.view context needed
 
         Nothing ->
-            viewOpen model session context
+            case model.route of
+                Route.Settings ->
+                    Html.map SettingsMsg (Page.Settings.view context)
+
+                Route.NotFound ->
+                    Page.NotFound.view context
+
+                _ ->
+                    Html.map PagesMsg (Pages.view context session.permissions session.user.name model.route model.pages)
 
 
 ifMissing : String -> List String -> Maybe String
@@ -642,56 +491,3 @@ ifMissing permission held =
 
     else
         Just permission
-
-
-viewOpen : Model -> Api.Session.Session -> Context -> Html Msg
-viewOpen model session context =
-    let
-        allowed =
-            session.permissions
-    in
-    case ( model.route, model.page ) of
-        ( Route.Accounts, _ ) ->
-            Html.map AccountsMsg (Page.Accounts.view context model.accounts)
-
-        ( Route.Journal, _ ) ->
-            Html.map JournalMsg (Page.Journal.view context model.journal)
-
-        ( Route.Customers, _ ) ->
-            Html.map CustomersMsg (Page.Customers.view context model.customers)
-
-        ( Route.Invoices, _ ) ->
-            Html.map InvoicesMsg (Page.Invoices.view context model.invoices)
-
-        ( Route.Settings, _ ) ->
-            Html.map SettingsMsg (Page.Settings.view context)
-
-        ( Route.NotFound, _ ) ->
-            Page.NotFound.view context
-
-        ( Route.Audit, AuditPage page ) ->
-            Html.map AuditMsg (Page.Audit.view model.settings page)
-
-        ( _, AccountPage page ) ->
-            Html.map AccountMsg (Page.Account.view model.settings allowed page)
-
-        ( _, CustomerPage page ) ->
-            Html.map CustomerMsg (Page.Customer.view model.settings allowed page)
-
-        ( _, EntryPage page ) ->
-            Html.map EntryMsg (Page.Entry.view model.settings allowed page)
-
-        ( _, EntryFormPage page ) ->
-            Html.map EntryFormMsg (Page.EntryForm.view model.settings page)
-
-        ( _, PeriodsPage page ) ->
-            Html.map PeriodsMsg (Page.Periods.view model.settings allowed session.user.name page)
-
-        ( _, DashboardPage page ) ->
-            Html.map DashboardMsg (Page.Dashboard.view model.settings page)
-
-        ( _, InvoicePage page ) ->
-            Html.map InvoiceMsg (Page.Invoice.view model.settings allowed page)
-
-        _ ->
-            Html.text ""

@@ -39,7 +39,7 @@ func listOrganisations(c *Ctx) (any, error) {
 	if err := c.parseList(l); err != nil {
 		return nil, err
 	}
-	plans, err := c.oneOf("plan", []string{"free", "team", "business", "enterprise"})
+	plans, err := c.oneOf("plan", []string{"standard", "business", "enterprise"})
 	if err != nil {
 		return nil, err
 	}

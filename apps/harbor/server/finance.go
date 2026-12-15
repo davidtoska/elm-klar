@@ -44,7 +44,7 @@ func (o Operation) invoice(r Record) (Record, error) {
 				return r, e
 			}
 			if duplicate > 0 {
-				return r, fail(409, "duplicate_invoice", "Duplicate supplier invoice reference. No payment is allowed; resolve the duplicate with the supplier.")
+				return r, fail(409, "duplicateInvoice", "Duplicate supplier invoice reference. No payment is allowed; resolve the duplicate with the supplier.")
 			}
 			p, e := getRecord(o.db, r.Org, r.Parent)
 			if e != nil {
@@ -70,7 +70,7 @@ func (o Operation) invoice(r Record) (Record, error) {
 				return r, e
 			}
 			if order.Status != "fulfilled" || num(order.Data, "total") != num(r.Data, "total") {
-				return r, fail(409, "evidence_missing", "The invoice does not reconcile with completed delivery and accepted terms.")
+				return r, fail(409, "evidenceMissing", "The invoice does not reconcile with completed delivery and accepted terms.")
 			}
 		}
 		r.Status = "matched"

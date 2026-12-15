@@ -1,7 +1,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { startApp, cleanBuild, fill, api, sessionCookie, problems } from './server.mjs';
+import { startApp, cleanBuild, fill, api, sessionCookie, problems, checkPage } from './server.mjs';
 
 // One server and one browser for the file. The routes are paths (/tickets, /tickets/12);
 // the server answers index.html for every address that is neither /api/ nor a file.
@@ -86,6 +86,76 @@ test('T0 Ticket list: rows are drawn and the count equals the API total', { time
   assert.deepEqual(problems(page, /status of 401.*\/api\/session/), []);
 });
 
+// Signs the lead in when the page asks for it (the browser may hold an earlier case's session).
+async function asLead() {
+  await open('/');
+  await page.wait('document.querySelector("#sign-in-submit") || document.querySelector("h1")', 'the sign-in page or a page');
+  if (await page.evaluate('!!document.querySelector("#sign-in-submit")')) {
+    await fill(page, 'Email', 'lead@helpdesk.test');
+    await fill(page, 'Password', 'helpdesk-lead-1');
+    await page.click('#sign-in-submit');
+  }
+  await page.wait('document.body.innerText.includes("Leon Berg")', 'the lead signed in');
+}
+
+test('R1 Reload /tickets?<query>: the search, the status filter and the sort survive a reload', { timeout: 90000 }, async () => {
+  const cookie = await sessionCookie(server.url, 'lead@helpdesk.test', 'helpdesk-lead-1');
+  const first = (await api(server.url, cookie, 'GET', '/api/tickets?pageSize=1&sort=id&dir=desc')).body.items[0];
+  const word = first.subject.split(/\s+/).find(w => /^[A-Za-z]{4,}$/.test(w));
+  assert.ok(word, `a word to search for in ${JSON.stringify(first.subject)}`);
+  const expected = (await api(server.url, cookie, 'GET', `/api/tickets?pageSize=25&q=${encodeURIComponent(word)}&status=${first.status}`)).body.total;
+  assert.ok(expected >= 1, `the search ${word} with status ${first.status} finds tickets`);
+  const searchOnly = (await api(server.url, cookie, 'GET', `/api/tickets?pageSize=25&q=${encodeURIComponent(word)}`)).body.total;
+
+  await asLead();
+  const rule = JSON.stringify({ type: 'group', combinator: 'all', not: false, children: [{ type: 'condition', field: 'status', operator: 'is', values: [first.status] }] });
+  await open(`/tickets?search=${encodeURIComponent(word)}&rule=${encodeURIComponent(rule)}&sort=-id`);
+  await page.wait('document.querySelectorAll("tbody tr").length >= 1', 'ticket rows');
+  await page.wait(`/\\bof\\s+${expected}\\b/.test(document.body.innerText)`, `the footer to say of ${expected} for the address's search and filter`);
+  const address = await page.evaluate('location.search');
+  assert.ok(address.includes(encodeURIComponent(word)) || address.includes(word), `the address keeps the search: ${address}`);
+
+  await page.send('Page.reload');
+  await page.wait('document.readyState === "complete" && document.querySelectorAll("tbody tr").length >= 1', 'rows after the reload');
+  await page.wait(`/\\bof\\s+${expected}\\b/.test(document.body.innerText)`, `the footer to say of ${expected} after the reload`);
+  assert.equal(await page.evaluate('location.search'), address, 'the reload keeps the address');
+  const search = await page.evaluate('Array.from(document.querySelectorAll("input")).map(i => i.value).filter(Boolean)');
+  assert.ok(search.includes(word), `the search box shows ${word} after the reload: ${JSON.stringify(search)}`);
+  const firstId = await page.evaluate('document.querySelector("tbody tr a")?.textContent.trim()');
+  assert.equal(firstId, '#' + first.id, 'the newest matching ticket is first: the sort survived');
+  if (searchOnly !== expected) {
+    assert.ok(!new RegExp(`\\bof\\s+${searchOnly}\\b`).test(await page.evaluate('document.body.innerText')), 'the status filter is applied, not only the search');
+  }
+});
+
+test('N1 Not found: an unknown address shows Not found inside the shell', { timeout: 60000 }, async () => {
+  await asLead();
+  await open('/no-such-page');
+  await page.wait('document.querySelector("h1")?.textContent.includes("Page not found")', 'the Not found heading');
+  assert.ok(await page.evaluate('document.body.innerText.includes("Leon Berg")'), 'the shell is still drawn around it');
+  assert.ok(await page.evaluate('!!document.querySelector("nav")'), 'the navigation is still there');
+  await open('/tickets/not-a-number');
+  await page.wait('document.querySelector("h1")?.textContent.includes("Page not found")', 'Not found for a ticket address without a number');
+});
+
+test('K1 Ticket page: the page loads its ticket and an internal note is saved and shown', { timeout: 60000 }, async () => {
+  const cookie = await sessionCookie(server.url, 'lead@helpdesk.test', 'helpdesk-lead-1');
+  const ticket = (await api(server.url, cookie, 'GET', '/api/tickets?pageSize=1&status=open')).body.items[0];
+  await asLead();
+  await open(`/tickets/${ticket.id}`);
+  await page.wait(`document.querySelector("h1")?.textContent.includes("#${ticket.id}")`, 'the ticket heading');
+  const note = `Browser note ${Date.now()}`;
+  await fill(page, 'Message', note);
+  await page.click('#reply-internal');
+  await page.click('#send-reply');
+  await page.wait(`document.body.innerText.includes(${JSON.stringify(note)})`, 'the note in the conversation');
+  const detail = (await api(server.url, cookie, 'GET', `/api/tickets/${ticket.id}`)).body;
+  const saved = detail.messages.find(m => m.body === note);
+  assert.ok(saved, 'the server has the note');
+  assert.equal(saved.internal, true, 'the note is internal');
+  assert.ok(await page.evaluate(`document.querySelector('a[href="/tickets"], a[href^="/tickets?"]') !== null`), 'the back link leads to the list');
+});
+
 test('D0 Switch demo user: the user menu switches to another demo user without typing', { timeout: 60000 }, async () => {
   await open('/');
   await page.wait('document.querySelector("#sign-in-submit") || document.querySelector("h1")', 'the sign-in page or a page');
@@ -105,4 +175,231 @@ test('D0 Switch demo user: the user menu switches to another demo user without t
   const session = await api(server.url, cookie, 'GET', '/api/session');
   assert.equal(session.body.user.role, 'agent');
   assert.equal(session.body.demo, true);
+});
+
+// ---- S6: session end, preferences, the route sweep ----
+
+const ADMIN = { email: 'admin@helpdesk.test', password: 'helpdesk-admin-1' };
+// KLAR GAP: a Select inside a Form.Spec form gives its field wrapper and its combobox the same id (ticket-edit-status).
+const KNOWN = /duplicate id: ticket-edit-/;
+const PROBE_401 = /status of 401/; // the cases end the session on purpose, so a request may meet it
+
+// Ends the browser's session from inside the page (the cookie is HttpOnly).
+async function endSession() {
+  await open('/');
+  await page.evaluate(`fetch('/api/session', { method: 'DELETE', headers: { 'Idempotency-Key': 'end-' + Math.random() } }).then(r => r.status)`);
+}
+
+// Signs in through the form at `route`: the session is ended first, so the page asks.
+async function signInAt(route, { email, password }, heading) {
+  await endSession();
+  await open(route);
+  await page.wait('document.querySelector("#sign-in-submit")', 'the sign-in page');
+  await fillSignIn({ email, password });
+  await page.click('#sign-in-submit');
+  await page.wait(`document.querySelector("h1")?.textContent.includes(${JSON.stringify(heading)})`, `the heading ${heading}`);
+}
+
+// The sign-in fields by id: their labels follow the language kept in localStorage.
+async function fillSignIn({ email, password }) {
+  for (const [id, value] of [['sign-in-email', email], ['sign-in-password', password]]) {
+    await page.wait(`!!document.getElementById('${id}')`, id);
+    await page.evaluate(`(() => { const c = document.getElementById('${id}'); c.focus(); c.select && c.select(); })()`);
+    await page.send('Input.insertText', { text: value });
+  }
+}
+
+async function press(label) {
+  const done = await page.evaluate(`(() => { const e = Array.from(document.querySelectorAll('button,[role=menuitem],label')).find(x => (x.getAttribute('aria-label') || x.textContent).trim().startsWith(${JSON.stringify(label)})); if (e) e.click(); return !!e; })()`);
+  assert.ok(done, `a control named ${label}`);
+}
+
+// The preferences the server holds, once they match (the save is a request that may still be on its way).
+async function savedPreferences(cookie, matches = () => true) {
+  let saved;
+  for (let i = 0; i < 50; i++) {
+    saved = (await api(server.url, cookie, 'GET', '/api/session')).body.preferences;
+    if (matches(saved)) break;
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  return saved;
+}
+
+async function setPreferences(cookie, locale, mode, density = 'normal') {
+  const answer = await api(server.url, cookie, 'PUT', '/api/preferences', { locale, mode, density });
+  assert.equal(answer.status, 200);
+}
+
+async function resetPreferences(cookie) {
+  await setPreferences(cookie, 'en', 'light');
+  await open('/');
+  await page.evaluate('localStorage.clear()');
+}
+
+test('C2 Deep link and sign out: a ticket address asked for signed out opens after sign-in; Back after sign-out shows nothing', { timeout: 90000 }, async () => {
+  page.errors.length = 0; // each case judges only its own console
+  const cookie = await sessionCookie(server.url, ADMIN.email, ADMIN.password);
+  await resetPreferences(cookie);
+  const ticket = (await api(server.url, cookie, 'GET', '/api/tickets?pageSize=1&status=open')).body.items[0];
+  await signInAt(`/tickets/${ticket.id}`, ADMIN, `#${ticket.id}`);
+  assert.equal(await page.evaluate('location.pathname'), `/tickets/${ticket.id}`, 'the asked address is kept');
+  await page.wait(`document.body.innerText.includes(${JSON.stringify(ticket.subject)})`, 'the ticket is drawn');
+
+  // Move inside the app first, so Back stays in this document and not in an earlier page load.
+  await page.evaluate(`Array.from(document.querySelectorAll('nav a')).find(a => a.getAttribute('href') === '/tickets').click()`);
+  await page.wait('document.querySelector("h1")?.textContent.includes("Tickets")', 'the ticket list');
+  await press('User menu');
+  await page.wait(`!!Array.from(document.querySelectorAll('[role=menuitem]')).find(x => x.textContent.includes('Sign out'))`, 'the sign-out entry');
+  await press('Sign out');
+  await page.wait('document.querySelector("#sign-in-submit")', 'the sign-in page after sign-out');
+  await page.evaluate('history.back()');
+  await page.wait('location.pathname === ' + JSON.stringify(`/tickets/${ticket.id}`), 'Back to the ticket address');
+  await page.wait('document.querySelector("#sign-in-submit")', 'the sign-in page again');
+  assert.ok(!(await page.evaluate(`document.body.innerText.includes(${JSON.stringify(ticket.subject)})`)), 'no ticket data after Back');
+  assert.deepEqual(problems(page, PROBE_401), []);
+});
+
+test('C2b A lost session: the next action shows sign-in with a message, and after sign-in the same page', { timeout: 90000 }, async () => {
+  page.errors.length = 0; // each case judges only its own console
+  await signInAt('/', ADMIN, 'Dashboard');
+  // The server forgets the session while the page stays open; the next thing the person does is a click.
+  await page.evaluate(`fetch('/api/session', { method: 'DELETE', headers: { 'Idempotency-Key': 'lost-' + Math.random() } }).then(r => r.status)`);
+  await page.evaluate(`Array.from(document.querySelectorAll('nav a')).find(a => a.getAttribute('href') === '/customers').click()`);
+  await page.wait('document.querySelector("#sign-in-submit")', 'sign-in after the lost session');
+  assert.ok(await page.evaluate('document.body.innerText.includes("You are signed out")'), 'the page says why');
+  assert.equal(await page.evaluate('location.pathname'), '/customers', 'the address is the one asked for');
+  await fillSignIn(ADMIN);
+  await page.click('#sign-in-submit');
+  await page.wait('document.querySelector("h1")?.textContent.includes("Customers")', 'the customer list again');
+  await page.wait('document.querySelectorAll("tbody tr").length > 1', 'customer rows');
+  assert.deepEqual(problems(page, /status of 401/), []);
+});
+
+// One sweep over every navigation entry and two detail pages as the administrator.
+async function sweep(names) {
+  const cookie = await sessionCookie(server.url, ADMIN.email, ADMIN.password);
+  const ticket = (await api(server.url, cookie, 'GET', '/api/tickets?pageSize=1')).body.items[0];
+  const customer = (await api(server.url, cookie, 'GET', '/api/customers?pageSize=1')).body.items[0];
+  const routes = [
+    ['/', names.dashboard], ['/queue', names.queue], ['/tickets', names.tickets], ['/views', names.views],
+    ['/customers', names.customers], ['/organisations', names.organisations], ['/settings', names.settings],
+    ['/macros', names.macros], ['/sla', names.sla], ['/audit', names.audit],
+    [`/tickets/${ticket.id}`, `#${ticket.id}`], [`/customers/${customer.id}`, customer.name],
+  ];
+  for (const [route, heading] of routes) {
+    await open(route);
+    await page.wait(`document.querySelector("h1")?.textContent.includes(${JSON.stringify(heading)})`, `the heading ${heading} at ${route}`);
+    await page.wait('!/Loading|Laster|Try again|Prøv igjen/.test(document.body.innerText)', `${route} to finish loading without an error`);
+    if (['/tickets', '/customers', '/organisations'].includes(route)) await page.wait('document.querySelectorAll("tbody tr").length > 1', `rows at ${route}`);
+    assert.deepEqual(await checkPage(page, KNOWN), [], `checkPage at ${route}`);
+  }
+  assert.deepEqual(problems(page, PROBE_401), []);
+}
+
+test('C3 Route sweep: every entry in English and light, then in Norwegian and dark (restored from the server)', { timeout: 150000 }, async () => {
+  page.errors.length = 0; // each case judges only its own console
+  const cookie = await sessionCookie(server.url, ADMIN.email, ADMIN.password);
+  await setPreferences(cookie, 'en', 'light');
+  await signInAt('/', ADMIN, 'Dashboard');
+  await sweep({ dashboard: 'Dashboard', queue: 'My queue', tickets: 'Tickets', views: 'Saved views', customers: 'Customers',
+    organisations: 'Organisations', settings: 'Settings', macros: 'Macros', sla: 'SLA', audit: 'Audit log' });
+  // After a change of route inside the app the focus is in the page, not on the body.
+  await open('/');
+  await page.wait('document.querySelector("h1")?.textContent.includes("Dashboard")', 'the dashboard');
+  await page.evaluate(`Array.from(document.querySelectorAll('nav a')).find(a => a.getAttribute('href') === '/customers').click()`);
+  await page.wait('document.querySelector("h1")?.textContent.includes("Customers")', 'the customers page through the navigation');
+  assert.notEqual(await page.evaluate('document.activeElement && document.activeElement.tagName'), 'BODY', 'focus is not left on the body after a route change');
+
+  await setPreferences(cookie, 'nb', 'dark');
+  await signInAt('/', ADMIN, 'Oversikt');
+  assert.ok(await page.evaluate('document.documentElement.lang === "nb" || document.body.innerText.includes("Saker")'), 'the page is Norwegian');
+  await sweep({ dashboard: 'Oversikt', queue: 'Min kø', tickets: 'Saker', views: 'Lagrede visninger', customers: 'Kunder',
+    organisations: 'Organisasjoner', settings: 'Innstillinger', macros: 'Makroer', sla: 'SLA', audit: 'Revisjonslogg' });
+  await resetPreferences(cookie);
+});
+
+test('C9 Norwegian: the switch in settings is kept across a reload and a new sign-in', { timeout: 120000 }, async () => {
+  page.errors.length = 0; // each case judges only its own console
+  const cookie = await sessionCookie(server.url, ADMIN.email, ADMIN.password);
+  await resetPreferences(cookie);
+  await signInAt('/settings', ADMIN, 'Settings');
+  await press('Norsk bokmål');
+  await page.wait('document.querySelector("h1")?.textContent.includes("Innstillinger")', 'the Norwegian heading');
+  assert.ok(await page.evaluate('document.body.innerText.includes("Saker") && document.body.innerText.includes("Kunder")'), 'the navigation is Norwegian');
+  assert.equal((await savedPreferences(cookie, p => p.locale === 'nb')).locale, 'nb', 'the server holds nb');
+  assert.equal(JSON.parse(await page.evaluate('localStorage.getItem("helpdesk.preferences")')).locale, 'nb', 'localStorage holds nb');
+
+  // A message from the client's own validation, in Norwegian.
+  await open('/tickets/new');
+  await page.wait('document.querySelector("h1")?.textContent.includes("Ny sak")', 'the Norwegian new-ticket page');
+  await page.evaluate(`Array.from(document.querySelectorAll('button')).find(b => /Opprett|Lagre|Send/.test(b.textContent))?.click()`);
+  await page.wait('/obligatorisk|påkrevd|Skriv|Velg|Fyll/i.test(document.body.innerText)', 'a Norwegian validation message');
+  assert.ok(!/is required|Enter |Choose /.test(await page.evaluate('document.body.innerText')), 'no English validation message');
+  // A date in the list.
+  await open('/tickets');
+  await page.wait('Array.from(document.querySelectorAll("tbody td")).some(td => /^\\d{2}\\.\\d{2}\\.\\d{4}/.test(td.textContent.trim()))', 'a Norwegian date in the table');
+  const created = await page.evaluate(`(() => {
+    const heads = Array.from(document.querySelectorAll('thead th'));
+    const index = heads.findIndex(h => /^Opprettet/.test(h.textContent.trim()));
+    return index < 0 ? null : document.querySelector('tbody tr').children[index].textContent.trim();
+  })()`);
+  assert.ok(created && /\d/.test(created) && /^\d{2}\.\d{2}\.\d{4}/.test(created), `a Norwegian date: ${JSON.stringify(created)}`);
+
+  await page.send('Page.reload');
+  await page.wait('document.querySelector("h1")?.textContent.includes("Saker")', 'Norwegian after the reload');
+  // A server message in Norwegian: sign out and submit the empty form.
+  await endSession();
+  await open('/');
+  await page.wait('document.querySelector("#sign-in-submit")', 'the sign-in page');
+  assert.ok(await page.evaluate('document.body.innerText.includes("Logg inn")'), 'the sign-in page is Norwegian before anyone is signed in');
+  await page.click('#sign-in-submit');
+  await page.wait('document.body.innerText.includes("Skriv inn e-postadressen din.")', 'the server message in Norwegian');
+  await fillSignIn(ADMIN);
+  await page.click('#sign-in-submit');
+  await page.wait('document.querySelector("h1")?.textContent.includes("Oversikt")', 'Norwegian after a new sign-in');
+  assert.deepEqual(problems(page, /status of (401|422).*\/api\/session/), []);
+  await resetPreferences(cookie);
+});
+
+test('C10 Dark and compact: both persist, the page is dark and the rows are tighter', { timeout: 120000 }, async () => {
+  page.errors.length = 0; // each case judges only its own console
+  const cookie = await sessionCookie(server.url, ADMIN.email, ADMIN.password);
+  await resetPreferences(cookie);
+  await signInAt('/tickets', ADMIN, 'Tickets');
+  await page.wait('document.querySelectorAll("tbody tr").length > 1', 'ticket rows');
+  const rowHeight = () => page.evaluate('document.querySelector("tbody tr").getBoundingClientRect().height');
+  const before = await rowHeight();
+  await open('/settings');
+  await page.wait('document.querySelector("h1")?.textContent.includes("Settings")', 'settings');
+  await press('Dark');
+  // Two saves in flight at once may land in either order; a person's clicks are further apart than that.
+  await savedPreferences(cookie, p => p.mode === 'dark');
+  await press('Compact');
+  await page.wait(`(() => { const p = JSON.parse(localStorage.getItem('helpdesk.preferences') || '{}'); return p.mode === 'dark' && p.density === 'compact'; })()`, 'both kept in localStorage');
+  const darkExpression = `(() => {
+    for (let e = document.querySelector('h1'); e; e = e.parentElement) {
+      const m = /rgba?\\((\\d+), (\\d+), (\\d+)(?:, ([\\d.]+))?\\)/.exec(getComputedStyle(e).backgroundColor);
+      if (m && (m[4] === undefined || Number(m[4]) > 0.5)) return (Number(m[1]) * 299 + Number(m[2]) * 587 + Number(m[3]) * 114) / 1000;
+    }
+    return 255;
+  })() < 80`;
+  await page.wait(darkExpression, 'the page background to turn dark');
+  const saved = await savedPreferences(cookie, p => p.mode === 'dark' && p.density === 'compact');
+  assert.deepEqual([saved.mode, saved.density], ['dark', 'compact'], 'the server holds them');
+
+  await page.send('Page.reload');
+  await page.wait('document.querySelector("h1")?.textContent.includes("Settings")', 'settings after the reload');
+  await page.wait(darkExpression, 'still dark after the reload');
+  await endSession();
+  await signInAt('/tickets', ADMIN, 'Tickets');
+  await page.wait(darkExpression, 'still dark after a new sign-in');
+  await page.wait('document.querySelectorAll("tbody tr").length > 1', 'ticket rows');
+  assert.ok(await rowHeight() < before, `compact rows are tighter than normal (${await rowHeight()} < ${before})`);
+  for (const route of ['/', '/tickets', '/customers', '/organisations', '/settings']) {
+    await open(route);
+    await page.wait('document.querySelector("h1")', `a heading at ${route}`);
+    assert.deepEqual(await checkPage(page), [], `checkPage at ${route}`);
+  }
+  assert.deepEqual(problems(page, PROBE_401), []);
+  await resetPreferences(cookie);
 });

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"path/filepath"
 	"testing"
 )
@@ -25,12 +26,30 @@ func TestMigrationsFreshAndRepeat(t *testing.T) {
 func TestSeedDeterministic(t *testing.T) {
 	digest := func() string {
 		a := newFreshApp(t, 300)
-		var sum string
-		err := a.store.db.QueryRow(`SELECT group_concat(project||':'||number||':'||type||':'||title||':'||status||':'||priority||':'||created_at, '|') FROM (SELECT * FROM issues ORDER BY id)`).Scan(&sum)
+		var sum, comments string
+		err := a.store.db.QueryRow(`SELECT group_concat(project||':'||number||':'||type||':'||title||':'||description||':'||status||':'||priority||':'||estimate||':'||ifnull(assignee,0)||':'||ifnull(sprint,0)||':'||created_at, '|') FROM (SELECT * FROM issues ORDER BY id)`).Scan(&sum)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return sum
+		if err = a.store.db.QueryRow(`SELECT group_concat(issue||':'||author||':'||body||':'||created_at, '|') FROM (SELECT * FROM comments ORDER BY id)`).Scan(&comments); err != nil {
+			t.Fatal(err)
+		}
+		counts := ""
+		rows, err := a.store.db.Query(`SELECT name FROM sqlite_master WHERE type='table' AND name NOT IN('sessions','idempotency','schema_migrations') AND name NOT LIKE 'sqlite_%' ORDER BY name`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for rows.Next() {
+			var n string
+			rows.Scan(&n)
+			names = append(names, n)
+		}
+		rows.Close()
+		for _, n := range names {
+			counts += fmt.Sprintf("%s=%d,", n, a.count(`SELECT count(*) FROM `+n))
+		}
+		return sum + "#" + comments + "#" + counts
 	}
 	if digest() != digest() {
 		t.Fatal("two seeds of the same size differ")

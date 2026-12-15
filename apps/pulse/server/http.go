@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"math/rand/v2"
 	"mime"
 	"net/http"
 	"path"
@@ -47,9 +48,17 @@ type Server struct {
 	now func() time.Time
 	// wall is the real clock, used only by the sign-in throttle, which must not stand still under a
 	// frozen demo clock.
-	wall     func() time.Time
-	routes   []route
-	failures struct {
+	wall func() time.Time
+	// clk is the virtual or frozen clock (nil on the wall clock); simMode is off, real, virtual or
+	// frozen; stepMu serialises steps (ticker and /simulator/step) and guards rng.
+	clk         *simClock
+	simMode     string
+	simRunning  bool
+	simInterval time.Duration
+	stepMu      sync.Mutex
+	rng         *rand.Rand
+	routes      []route
+	failures    struct {
 		sync.Mutex
 		at map[string][]time.Time
 	}
@@ -143,9 +152,33 @@ func respondError(c *Ctx, w http.ResponseWriter, err error) {
 	respond(w, 500, &Problem{Code: "internal", Message: c.say("The server could not complete the request. Nothing was changed; try again.", "Tjeneren klarte ikke å fullføre forespørselen. Ingenting ble endret; prøv igjen."), Fields: map[string]string{}})
 }
 
-func newServer(store *Store, files fs.FS, demo bool, now func() time.Time) *Server {
-	s := &Server{store: store, files: files, mux: http.NewServeMux(), demo: demo, now: now, wall: time.Now}
+// serverOption changes a Server before its routes are registered.
+type serverOption func(*Server)
+
+// withClock gives the server a virtual or frozen clock; a frozen one registers /simulator/step.
+func withClock(c *simClock) serverOption {
+	return func(s *Server) {
+		s.clk, s.now, s.simMode = c, c.now, c.mode
+	}
+}
+
+// withTicker records that the ticker runs, and how often.
+func withTicker(interval time.Duration) serverOption {
+	return func(s *Server) {
+		s.simRunning, s.simInterval = true, interval
+		if s.simMode == "off" {
+			s.simMode = "real"
+		}
+	}
+}
+
+func newServer(store *Store, files fs.FS, demo bool, now func() time.Time, opts ...serverOption) *Server {
+	s := &Server{store: store, files: files, mux: http.NewServeMux(), demo: demo, now: now, wall: time.Now, simMode: "off"}
+	s.rng = rand.New(rand.NewPCG(20260101, 7))
 	s.failures.at = map[string][]time.Time{}
+	for _, o := range opts {
+		o(s)
+	}
 	s.register()
 	return s
 }

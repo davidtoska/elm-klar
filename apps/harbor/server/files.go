@@ -79,7 +79,7 @@ func (s *Server) stageFile(w http.ResponseWriter, r *http.Request, a Actor, targ
 	e = tx.QueryRow(`SELECT body FROM files WHERE id=? AND org=?`, id, a.Org).Scan(&prior)
 	if e == nil {
 		if !bytes.Equal(prior, body) {
-			respondError(w, fail(409, "key_reused", "This upload identity already has different content."))
+			respondError(w, fail(422, "idempotencyKeyReused", "This upload identity already has different content."))
 			return
 		}
 		respond(w, 200, Outcome{Record: id, Kind: "attachments", Revision: 1, Message: "The existing staged upload was recovered.", Command: uploadID})
@@ -134,7 +134,7 @@ func (o Operation) attachment(r Record) (Record, error) {
 		return r, e
 	}
 	if int64(target.Revision) != num(r.Data, "targetRevision") {
-		return r, fail(409, "outdated", "The target record changed. Discard this staging and upload against the reviewed revision.")
+		return r, conflictWith(o.actor, target, "The target record changed. Discard this staging and upload against the reviewed revision.")
 	}
 	r.Parent = target.ID
 	r.Status = "attached"
@@ -145,7 +145,7 @@ func (o Operation) attachment(r Record) (Record, error) {
 func (s *Server) downloadFile(w http.ResponseWriter, r *http.Request, a Actor, id string) {
 	attachment, e := authorized(s.store.db, a, id)
 	if e != nil || attachment.Status != "attached" {
-		respondError(w, fail(404, "not_found", "File unavailable."))
+		respondError(w, fail(404, "notFound", "File unavailable."))
 		return
 	}
 	if _, e = authorized(s.store.db, a, attachment.Parent); e != nil {
@@ -156,7 +156,7 @@ func (s *Server) downloadFile(w http.ResponseWriter, r *http.Request, a Actor, i
 	var body []byte
 	e = s.store.db.QueryRow(`SELECT name,body FROM files WHERE org=? AND id=?`, a.Org, id).Scan(&name, &body)
 	if e != nil {
-		respondError(w, fail(404, "not_found", "File unavailable."))
+		respondError(w, fail(404, "notFound", "File unavailable."))
 		return
 	}
 	w.Header().Set("Content-Type", "application/octet-stream")
@@ -174,5 +174,5 @@ func (s *Server) file(w http.ResponseWriter, r *http.Request, a Actor, parts []s
 		s.stageFile(w, r, a, parts[1])
 		return
 	}
-	respondError(w, fail(405, "method", "Unsupported file operation."))
+	respondError(w, fail(405, "methodNotAllowed", "Unsupported file operation."))
 }

@@ -119,7 +119,8 @@ func TestSeedSmallIsDeterministic(t *testing.T) {
 	if took > 5*time.Second {
 		t.Fatalf("the small seed took %s (aim: under 1 s)", took)
 	}
-	for table, want := range map[string]int{"depots": 2, "areas": 7, "drivers": 12, "vehicles": 10, "customers": 40} {
+	// 7 areas of plan section 3 plus OSL's long-haul area of the fixture OSL-<tomorrow>-04 (seed_recent.go)
+	for table, want := range map[string]int{"depots": 2, "areas": 8, "drivers": 12, "vehicles": 10, "customers": 40} {
 		if a.count(table) != want {
 			t.Fatalf("%s: %d, want %d", table, a.count(table), want)
 		}
