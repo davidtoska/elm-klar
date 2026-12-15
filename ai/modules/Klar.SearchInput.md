@@ -142,7 +142,8 @@ drawn by the application, under it, with a component that takes the `Remote`
 itself and so has every state of the answer (`Klar.Table`, `Klar.ListItem`,
 `Klar.DataGrid`, or `Klar.RemoteView` around a list of your own): the loading
 skeleton, the failure with "Try again", no hits ("Nothing to show", or your own
-`emptyState` that says what was searched for), the hits, and old hits dimmed while
+`emptyState` that says what was searched for; for a `Klar.Table` with the search
+counted by `activeExternalFilters`, `Table.noMatchState`), the hits, and old hits dimmed while
 they are refreshed or marked "Old data" with a retry when the refresh failed. The
 field only shows that a search is on its way, with `busy`; it never shows the
 failure a second time. A new text is a new question, so its answer starts as

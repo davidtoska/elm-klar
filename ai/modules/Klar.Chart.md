@@ -115,7 +115,6 @@ type Grid  -- opaque: no constructors are exposed
 grid : { rows : List String, columns : List String, cells : List (List (Maybe Float)) } -> Grid
 heatmap : List (Attribute msg) -> Grid -> Html msg
 heatmapRemote : List (Attribute msg) -> Remote.Remote Grid -> Html msg
-states : List { upTo : Float, label : String, tone : Theme.Tone } -> Attribute msg
 
 -- Selecting a category or segment
 onSelect : (Int -> msg) -> Attribute msg
@@ -124,7 +123,7 @@ onSelect : (Int -> msg) -> Attribute msg
 centerLabel : String -> Attribute msg
 centerCaption : String -> Attribute msg
 range : Float -> Float -> Attribute msg
-thresholds : List ( Float, Theme.Tone ) -> Attribute msg
+thresholds : List { upTo : Float, label : String, tone : Theme.Tone } -> Attribute msg
 
 -- Failure and empty
 onRetry : msg -> Attribute msg
@@ -158,7 +157,11 @@ Quick path: `line` or `bar` with `categories` and a list of `series`; for a time
 
     Chart.gauge
         [ Chart.range 0 100
-        , Chart.thresholds [ ( 70, Success ), ( 90, Warning ), ( 100, Danger ) ]
+        , Chart.thresholds
+            [ { upTo = 70, label = "Normal", tone = Success }
+            , { upTo = 90, label = "High", tone = Warning }
+            , { upTo = 100, label = "Critical", tone = Danger }
+            ]
         ]
         82
 
@@ -360,7 +363,11 @@ A horizontal meter: the value as a marker on a scale with zones.
     Chart.meter
         [ Chart.range 0 100
         , Chart.title "Warehouse fill"
-        , Chart.thresholds [ ( 70, Success ), ( 90, Warning ), ( 100, Danger ) ]
+        , Chart.thresholds
+            [ { upTo = 70, label = "Normal", tone = Success }
+            , { upTo = 90, label = "High", tone = Warning }
+            , { upTo = 100, label = "Critical", tone = Danger }
+            ]
         ]
         84
 
@@ -988,7 +995,7 @@ short label beside it: a target, an alert threshold, a budget.
 It is drawn by `line`, `bar`, `combo` (against the left-hand axis, in its format)
 and `scatter` (against the vertical axis); in a `horizontal` bar chart it stands
 upright, since the value axis is horizontal there. The other charts ignore it; for
-the zones of a gauge or meter use `thresholds`. The axis always reaches the line's
+the zones of a gauge, meter or heat map use `thresholds`. The axis always reaches the line's
 value, so the line is never off the chart, unless a fixed `yMin` or `yMax` leaves
 it out: then the limit wins and only the text below says where the line is.
 
@@ -1081,6 +1088,11 @@ the zone of the `settings`. A chart with `categories` leaves it out; use
 `annotationOn` there.
 
     Chart.annotationAt deploy.at "Deploy 2.4"
+
+On a `dates` axis an annotation for a `Date` takes the date's first moment, in the
+same zone as the `settings`:
+
+    Chart.annotationAt (Date.toPosix (Settings.zone model.settings) launchDate) "Launch"
 
 ### `annotationOn`
 
@@ -1486,8 +1498,8 @@ or 60 rows).
 
 With `onSelect` every cell is a button that sends its index counted row by row
 (`row * columnCount + column`). The hidden data table has a row per grid row. With
-`states` the cells are colored by named states (ok, warning, critical) instead of the
-scale.
+`thresholds` the cells are colored by named zones (ok, warning, critical) instead of
+the scale.
 
 ### `heatmapRemote`
 
@@ -1499,37 +1511,6 @@ A heat map from a `Remote`, with every state of `lineRemote`.
 
     Chart.heatmapRemote [ Chart.onRetry ReloadOrders ]
         (Remote.map toGrid model.orders)
-
-### `states`
-
-```elm
-states : List { upTo : Float, label : String, tone : Theme.Tone } -> Attribute msg
-```
-
-Colors the cells of a `heatmap` by named states instead of a scale: each state
-has an upper limit, a name and a meaning. A cell is in the first state whose limit
-its value does not exceed; beyond the last limit, in the last state. Use it when the
-reader acts on the state (ok, warning, critical), not on the size of the number.
-By default a heat map has no states and uses its scale.
-
-    Chart.heatmap
-        [ Chart.unit "%"
-        , Chart.states
-            [ { upTo = 70, label = "OK", tone = Success }
-            , { upTo = 90, label = "Warning", tone = Warning }
-            , { upTo = 100, label = "Critical", tone = Danger }
-            ]
-        ]
-        cpuGrid
-
-Color is never the only cue: every cell's tooltip, keyboard text and data table cell
-says its state after its value ("Mon · 14:00: 93 %, Critical"), the legend lists the
-states with their names, and the summary before the data table counts the cells of
-each state ("Critical: 3 cells."). For a map of states alone, give the cells the
-numbers of the states (0, 1, 2) and `Chart.valueFormat (\_ -> "")`: the words are then
-the state alone. The states are sorted by limit; a limit that is not a finite number
-leaves its state out. The last `states` given wins; the other charts ignore it. Write
-the names in the language of the page: they are your text.
 
 ## Selecting a category or segment
 
@@ -1591,20 +1572,41 @@ highest value in the grid. If the first number is the larger, the two are swappe
 ### `thresholds`
 
 ```elm
-thresholds : List ( Float, Theme.Tone ) -> Attribute msg
+thresholds : List { upTo : Float, label : String, tone : Theme.Tone } -> Attribute msg
 ```
 
-Zones of a gauge or meter: the upper limit of each zone and its meaning. The
-zone the value falls in colors the gauge and the value of the meter. A meter also
-draws every zone on its track, and a gauge a tick at each limit.
+Zones by upper limit for a gauge, meter or heat map: each zone has an upper
+limit, a name and a meaning. A value is in the first zone whose limit it does not
+exceed; beyond the last limit, in the last zone.
 
-    Chart.thresholds [ ( 70, Success ), ( 90, Warning ), ( 100, Danger ) ]
+    Chart.thresholds
+        [ { upTo = 70, label = "Normal", tone = Success }
+        , { upTo = 90, label = "High", tone = Warning }
+        , { upTo = 100, label = "Critical", tone = Danger }
+        ]
 
-Here values up to 70 are good, up to 90 a warning, and up to 100 dangerous. Let the
-last limit be the top of the `range`: a value beyond it takes the color of the last
-zone, but a meter leaves the part of its track after the last limit uncolored. The
-zones are sorted by limit. Without thresholds the whole scale has the `tone` of the
-chart.
+Here values up to 70 are normal, up to 90 high, and above that critical.
+
+  - **gauge and meter**: the zone the value is in colors the gauge and the value of
+    the meter, and screen readers hear its name after the value ("84 %, High"). A
+    meter draws every zone on its track, a gauge a tick at each limit. Let the last
+    limit be the top of the `range`: a meter leaves the part of its track after the
+    last limit uncolored. Without thresholds the whole scale has the `tone` of the
+    chart.
+  - **heatmap**: the cells are colored by their zone instead of the scale; use it when
+    the reader acts on the state (ok, warning, critical), not on the size of the
+    number. Color is never the only cue: every cell's tooltip, keyboard text and
+    data table cell says the zone after the value ("Mon · 14:00: 93 %, Critical"),
+    the legend lists the zones by name, and the summary before the data table counts
+    the cells of each zone ("Critical: 3 cells."). For a map of states alone, give
+    the cells the numbers of the zones (0, 1, 2) and `Chart.valueFormat (\_ -> "")`:
+    the words are then the name alone.
+
+An empty `label` gives the zone no name: nothing is said after the value and the
+heat map legend leaves it out, so on a heat map name every zone. The zones are sorted
+by limit; a limit that is not a finite number leaves its zone out. The last
+`thresholds` given wins; the other charts ignore it. Write the names in the language
+of the page: they are your text.
 
 ## Failure and empty
 

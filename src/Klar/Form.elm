@@ -618,8 +618,8 @@ one row's hits in every row.
     searches : Form.State () -> Form.State () -> List { row : String, text : String }
     searches before after =
         Form.rowFields fields.lines after
-            |> List.filter (\row -> Form.query row.product before /= Form.query row.product after)
-            |> List.map (\row -> { row = Form.domId row.product, text = Form.query row.product after })
+            |> List.filter (\line -> Form.query line.product before /= Form.query line.product after)
+            |> List.map (\line -> { row = Form.domId line.product, text = Form.query line.product after })
 
     -- in the view of a row
     Form.select v row.product

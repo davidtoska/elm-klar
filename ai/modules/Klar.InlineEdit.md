@@ -35,7 +35,7 @@ edit : State -> ( State, Cmd Msg )
 -- Kinds of value
 number : Attribute msg
 date : Attribute msg
-choice : List { value : String, label : String } -> Attribute msg
+choice : List (Select.Option String) -> Attribute msg
 
 -- Name and texts
 ariaLabel : String -> Attribute msg
@@ -69,6 +69,13 @@ on the text opens the editor; the keyboard reaches the pencil with focus.
 Use when: a single value (a text, a quantity, a due date, a status) that is edited in place and saved at once, such as a customer name on a detail page.
 Do not use when: the value is one field of a form that is saved with a button; use `Klar.TextInput`, `Klar.NumberInput`, `Klar.DatePicker` or `Klar.Select`.
 Quick path: `init`, `update`, `view`, `pending`, `saved`, `failed`
+
+**The value is text, for every kind.** A `number`, `date` or `choice` editor keeps
+and hands back the text it shows (`"12.5"`, `"2026-12-15"`, an option's value), so
+one `State` type serves every kind. Read it back once, where you send it
+(`String.toFloat`, `Date.fromIso`), and send the server the value you parsed, not a
+number formatted again; a confirm that changed nothing gives back the same text,
+so it never adds float noise.
 
     import Klar.InlineEdit as InlineEdit
     import Klar.Locale as Locale
@@ -172,7 +179,8 @@ are the only way in and out:
   - `date`: `"2026-12-24"`, written with `Date.toIso` and read with
     `Date.fromIso` ([Klar.Date](Klar.Date.md)); shown as `24 December 2026` (en) or
     `24. desember 2026` (nb), and edited as `2026-12-24` (en) or `24.12.2026` (nb).
-  - `choice`: the `value` of the chosen option; shown as its `label`.
+  - `choice`: the value of the chosen `Select.Option` (`Select.optionValue`);
+    shown as its label.
 
 The empty text `""` is "no value" for every kind, and an empty field is saved as
 `""` unless it is `required`. The user types a number and a date in the language
@@ -231,8 +239,8 @@ nothing.
     InlineEdit.view StatusMsg
         [ InlineEdit.ariaLabel "Status"
         , InlineEdit.choice
-            [ { value = "open", label = "Open" }
-            , { value = "shipped", label = "Shipped" }
+            [ Select.option "open" "Open"
+            , Select.option "shipped" "Shipped"
             ]
         ]
         model.status
@@ -479,24 +487,31 @@ editor open with "Invalid date". There is no calendar popup: for one, use
 ### `choice`
 
 ```elm
-choice : List { value : String, label : String } -> Attribute msg
+choice : List (Select.Option String) -> Attribute msg
 ```
 
-The value is one of these options, such as the status of an order. Each
-option has the `value` the state holds and the `label` people see: the label is
-shown in reading mode and the editor is a native `<select>` (the arrow keys and
-type-ahead of the platform pick an option, Enter saves, Escape cancels). A value
-that is none of the options (`""` before the first choice, or `"archived"` from an
-older list) is shown as it is, or as `emptyText` when it is empty, and the select
-starts on an extra first option with that value as its text (empty for `""`), so
-nothing is picked for the user. That option goes away once another is saved: to
-let people clear a choice, give an option of your own with the value `""`, as
-below. Default: a text.
+The value is one of these options ([Klar.Select](Klar.Select.md) options, the
+same ones `Select`, `MultiSelect` and a form's choice fields take), such as the
+status of an order. The state holds the option's value (`Select.optionValue`)
+and people see its label (`Select.optionLabel`): the label is shown in reading
+mode and the editor is a native `<select>` (the arrow keys and type-ahead of the
+platform pick an option, Enter saves, Escape cancels). A disabled option
+(`Select.disabledOption`) is a disabled `<option>`: it is shown when it is the
+value, but cannot be picked. The description, group, icon and color of an option
+are not shown. The values are text: an application with an id type of its own
+makes them text with `Select.mapOption`.
+
+A value that is none of the options (`""` before the first choice, or
+`"archived"` from an older list) is shown as it is, or as `emptyText` when it is
+empty, and the select starts on an extra first option with that value as its
+text (empty for `""`), so nothing is picked for the user. That option goes away
+once another is saved: to let people clear a choice, give an option of your own
+with the value `""`, as below. Default: a text.
 
     InlineEdit.choice
-        [ { value = "", label = "No status" }
-        , { value = "open", label = "Open" }
-        , { value = "shipped", label = "Shipped" }
+        [ Select.option "" "No status"
+        , Select.option "open" "Open"
+        , Select.option "shipped" "Shipped"
         ]
 
 ## Name and texts

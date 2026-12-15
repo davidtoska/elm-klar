@@ -17,7 +17,7 @@ progress : List (Attribute msg) -> List Step -> Html msg
 type Step  -- opaque: no constructors are exposed
 step : String -> Step
 withDescription : String -> Step -> Step
-withHref : String -> Step -> Step
+withHref : Link.Target -> Step -> Step
 withCount : Int -> Step -> Step
 failed : Step -> Step
 disabledStep : Step -> Step
@@ -40,6 +40,7 @@ The steps of a wizard or a checkout flow, laid out horizontally or vertically.
 Use when: the user needs to see where they are in the steps of a wizard or a checkout flow, or in a chain of related documents (Order, Delivery, Invoice) that are pages of their own.
 Do not use when: you need switchable views of the same thing (use `Klar.Tabs`), a plain progress measure (use `Klar.Progress`) or a hierarchy rather than a sequence (use `Klar.Breadcrumbs`).
 
+    import Klar.Link as Link
     import Klar.Stepper as Stepper
 
     steps : List Stepper.Step
@@ -80,9 +81,9 @@ A chain of documents is a stepper of links with counts. Each page renders the
 chain with its own `current`; no `onSelect` is needed:
 
     Stepper.view [ Stepper.current 1 ]
-        [ Stepper.step "Order" |> Stepper.withHref "/orders/17"
-        , Stepper.step "Delivery" |> Stepper.withHref "/orders/17/delivery" |> Stepper.withCount 2
-        , Stepper.step "Invoice" |> Stepper.withHref "/orders/17/invoice" |> Stepper.withCount 1
+        [ Stepper.step "Order" |> Stepper.withHref (Link.internal "/orders/17")
+        , Stepper.step "Delivery" |> Stepper.withHref (Link.internal "/orders/17/delivery") |> Stepper.withCount 2
+        , Stepper.step "Invoice" |> Stepper.withHref (Link.internal "/orders/17/invoice") |> Stepper.withCount 1
         ]
 
 A step with `withHref` is a link and wins over `onSelect` (see `withHref`). A chain
@@ -158,7 +159,7 @@ holds.
 ### `withHref`
 
 ```elm
-withHref : String -> Step -> Step
+withHref : Link.Target -> Step -> Step
 ```
 
 Makes the step a real link (`<a href>`), for a chain of documents where every
@@ -175,7 +176,7 @@ A link step is a document, not a stage: before the current step it is not marked
 completed (no check mark, no "completed" read out).
 
     Stepper.step "Delivery"
-        |> Stepper.withHref "/orders/17/delivery"
+        |> Stepper.withHref (Link.internal "/orders/17/delivery")
 
 ### `withCount`
 

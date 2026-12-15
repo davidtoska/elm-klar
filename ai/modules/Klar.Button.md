@@ -73,7 +73,7 @@ like a link). A button with `href` is rendered as an anchor, so it can be opened
 in a new tab, but it keeps the look of the other buttons. Its destination is a
 [`Link.Target`](Klar.Link.md#target), checked like the one of a
 [Klar.Link](Klar.Link.md): a page of the application, another site, or a file to
-save (`Link.download`).
+save (`Link.download`, `Link.serverFile`).
 
 `danger` marks a destructive action. On its own (or with `primary`) it is the
 solid red button. Combined with `secondary`, `ghost` or `link` it keeps that
@@ -264,7 +264,7 @@ href : Link.Target -> Attribute msg
 
 Makes the button an anchor (`<a href>`) that leads to the target: a page of
 the application (`Link.internal`), another site (`Link.external`, which opens in
-a new tab) or a file to save (`Link.download`). See [Klar.Link](Klar.Link.md).
+a new tab) or a file to save (`Link.download`, `Link.serverFile`). See [Klar.Link](Klar.Link.md).
 
     Button.view [ Button.primary, Button.href (Link.internal "/orders/new") ] "New order"
 

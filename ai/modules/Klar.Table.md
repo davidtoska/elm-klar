@@ -122,6 +122,7 @@ rowDisabled : (row -> Bool) -> Attribute id row msg
 onRefresh : msg -> Attribute id row msg
 onRetry : msg -> Attribute id row msg
 emptyState : List (EmptyState.Attribute msg) -> Attribute id row msg
+noMatchState : List (EmptyState.Attribute msg) -> Attribute id row msg
 
 -- Toolbar and export
 toolbarActions : List (Html msg) -> Attribute id row msg
@@ -529,6 +530,11 @@ Text typed into the search box and the filter fields reaches `query` after a
 short pause in server mode (`searchDebounce`, 350 ms by default) and at once in
 client mode.
 
+**Focusing the search box** (a "press / to search" shortcut): the box has the DOM
+id `<tableId>-search`, the `init` id plus `-search`. Move focus to it with
+`Klar.focus (tableId ++ "-search") NoOp`; `Table.focus` goes to the rows (the
+scroll area), not to the search box.
+
 **State.** The `State` holds what the user can change: sort, page, page size,
 search, filters, selection, expanded rows, hidden columns and density. Read it
 with the accessors (`query`, `selectedIds` ...) and compare before and after
@@ -713,6 +719,10 @@ A message from the table's own controls: sorting, paging, typing in a filter,
 opening a popup and so on. You never make one. Give `view` a constructor of your
 own that wraps it (`TableMsg`), and hand the `m` in `TableMsg m` to `update`.
 
+A message carries the id of the table that sent it, and `update` ignores one for
+another id: a message of an older table on the same page (a timer, a popup's
+focus) leaves a new one with another id alone.
+
 ### `init`
 
 ```elm
@@ -744,7 +754,9 @@ focus : State id -> Cmd Msg
 Moves keyboard focus to the table (its scroll area; Tab goes on to the
 header from there). Use it when whatever had focus is gone: a bulk action that
 removed the selected rows takes the bulk bar and its buttons with it, and focus
-would fall back to the page.
+would fall back to the page. It does not focus the search box: for that use
+`Klar.focus (tableId ++ "-search") NoOp`, where `tableId` is the id given to
+`init` (`"orders"` gives `"orders-search"`).
 
     DeleteSelected ->
         ( { model
@@ -1803,14 +1815,32 @@ emptyState : List (EmptyState.Attribute msg) -> Attribute id row msg
 ```
 
 Changes the empty state shown when there are no rows at all (titled "No data"
-by default). The "No matches" state for a search or filter that hides every row
-is built in and not affected; its "Clear search and filters" button clears the
-search and the column filters, and sends your `onResetFilters` message. The
-attributes are those of
-[Klar.EmptyState](Klar.EmptyState.md), applied after the built-in ones, so yours
-win.
+by default). It is shown only while no search or filter is active: when one hides
+every row the table shows its "No matches" state instead, which you word with
+`noMatchState`. The attributes are those of [Klar.EmptyState](Klar.EmptyState.md),
+applied after the built-in ones, so yours win.
 
     Table.emptyState [ EmptyState.title "No orders yet", EmptyState.actions [ addButton ] ]
+
+### `noMatchState`
+
+```elm
+noMatchState : List (EmptyState.Attribute msg) -> Attribute id row msg
+```
+
+Changes the state shown when the search, a column filter or an outside filter
+(`rowFilter` in client mode, or any counted by `activeExternalFilters`) hides
+every row (titled "No matches" by default). The attributes are those of
+[Klar.EmptyState](Klar.EmptyState.md), applied after the built-in ones, so your
+title, description and icon win. The action is
+always the table's "Clear search and filters" button, which clears the search
+and the column filters and sends your `onResetFilters` message: an
+`EmptyState.actions` given here is not drawn.
+
+    Table.noMatchState
+        [ EmptyState.title "No orders match"
+        , EmptyState.description "Try another customer name, or clear the filters."
+        ]
 
 ## Toolbar and export
 

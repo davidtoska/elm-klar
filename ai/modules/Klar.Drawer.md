@@ -110,6 +110,11 @@ disabled (a button replaced after an action), focus moves to the drawer itself.
 [Klar.Modal](Klar.Modal.md) and [Klar.Overlay](Klar.Overlay.md) explain all of this once,
 for every overlay.
 
+An open drawer is only state in your model, so it stays open across a route
+change: nothing in the library closes it. When a click navigates away (an "Edit"
+link in the drawer), close it yourself in the same `update` (`Drawer.close`), or
+keep the drawer state per page.
+
 Which id to pass to `open`: a button that opened the drawer needs an id
 (`Button.id`), and that id is the opener. A table row has no id of yours, and the
 row's DOM id is positional and not part of the API, so a drawer opened from

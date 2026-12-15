@@ -191,7 +191,7 @@ forComponent component =
             , { name = "block", type_ = "Flag", description = "Full width: the button fills its container.", control = Choice [ "Enabled", "omit" ] }
             , { name = "onClick", type_ = "msg", description = "The message sent when the button is clicked (or activated with the keyboard). Nothing is sent while the button is `loading`, `disabled` or `ariaDisabled`.", control = Example }
             , { name = "submit", type_ = "Flag", description = "Makes this the submit button of the surrounding `form`. Without it a button has the type `button` and never submits anything.", control = Choice [ "Enabled", "omit" ] }
-            , { name = "href", type_ = "Link.Target", description = "Makes the button an anchor (`<a href>`) that leads to the target: a page of the application (`Link.internal`), another site (`Link.external`, which opens in a new tab) or a file to save (`Link.download`). See [Klar.Link](Klar-Link).", control = Text }
+            , { name = "href", type_ = "Link.Target", description = "Makes the button an anchor (`<a href>`) that leads to the target: a page of the application (`Link.internal`), another site (`Link.external`, which opens in a new tab) or a file to save (`Link.download`, `Link.serverFile`). See [Klar.Link](Klar-Link).", control = Text }
             , { name = "newTab", type_ = "Flag", description = "Opens a link made with `href` in a new tab (`target=\"_blank\"`, with `rel=\"noopener noreferrer\"`), with the text \"(opens in a new tab)\" for screen readers in the language of `settings`. A link to another site (`Link.external`) does this without it.", control = Choice [ "Enabled", "omit" ] }
             , { name = "id", type_ = "String", description = "The DOM id of the button. Needed to return focus to it, for example with `Modal.open`.", control = Text }
             , { name = "title", type_ = "String", description = "The native tooltip (the `title` attribute). For a keyboard-friendly hint use `Klar.Tooltip` instead. On an `iconOnly` button it is the text of the tooltip that the button has already, instead of the label.", control = Text }
@@ -363,7 +363,7 @@ forComponent component =
             ]
 
         "Form.Layout" ->
-            [ { name = "id", type_ = "String", description = "The DOM id of the form. `view` puts it on the `form` element. The error summary and the status line make their own ids from it (`<id>-summary` and `<id>-status`), which is how `focusSummary` and `focusStatus` find them, so give the same id to all of them. Give every form on a page its own id: without one the summary and the status line use `form-su", control = Text }
+            [ { name = "id", type_ = "String", description = "The DOM id of the form. `view` puts it on the `form` element. The error summary and the status line make their own ids from it (`<id>--summary` and `<id>--status`), which is how `focusSummary` and `focusStatus` find them, so give the same id to all of them. For a declared form ([Klar.Form](Klar-Form)) the id is the name given to `Spec.define`. The ", control = Text }
             , { name = "ariaLabel", type_ = "String", description = "The accessible name of the form (`view`). A form with a name is a landmark that screen reader users can jump to.", control = Text }
             , { name = "onSubmit", type_ = "msg", description = "The message sent when the form is submitted, by a submit button (`Button.submit`) or by Enter in a field (`view`). The browser's own submit, which would reload the page, is prevented only when this is given: always give a form an `onSubmit`. Enter submits also while a request is running, so ignore the message in `update` while the status is `Submit", control = Example }
             , { name = "stacked", type_ = "Flag", description = "Puts the title and description of every section above its fields instead of beside them (`view`). Sections already stack on a narrow window; use this for a form in a narrow place such as a dialog or a drawer, where the width of the window says nothing about the room the form has.", control = Choice [ "Enabled", "omit" ] }
@@ -549,7 +549,7 @@ forComponent component =
         "InlineEdit" ->
             [ { name = "number", type_ = "Flag", description = "The value is a number, such as a quantity or a price. The user types it in the language of `settings` (`1,234.5` or `1234.5` in English, `1 234,5` in Norwegian; the rules of [Klar.NumberInput](Klar-NumberInput)), and it is shown the same way, with at most 10 decimals (the stored value keeps all of them, and is not changed when the user confirms it ", control = Choice [ "Enabled", "omit" ] }
             , { name = "date", type_ = "Flag", description = "The value is a calendar date ([Klar.Date](Klar-Date)), such as a due date. It is shown long (`24 December 2026`, `24. desember 2026`) and edited as text (`2026-12-24` in English, `24.12.2026` in Norwegian); the editor reads what the date fields of Klar read (`24/12/2026`, `241226`, `+3` for in three days when `settings` know today). The state holds", control = Choice [ "Enabled", "omit" ] }
-            , { name = "choice", type_ = "List { value : String, label : String }", description = "The value is one of these options, such as the status of an order. Each option has the `value` the state holds and the `label` people see: the label is shown in reading mode and the editor is a native `<select>` (the arrow keys and type-ahead of the platform pick an option, Enter saves, Escape cancels). A value that is none of the options (`\"\"` bef", control = Example }
+            , { name = "choice", type_ = "List (Select.Option String)", description = "The value is one of these options ([Klar.Select](Klar-Select) options, the same ones `Select`, `MultiSelect` and a form's choice fields take), such as the status of an order. The state holds the option's value (`Select.optionValue`) and people see its label (`Select.optionLabel`): the label is shown in reading mode and the editor is a native `<sele", control = Example }
             , { name = "required", type_ = "Flag", description = "An empty value is refused: confirming `\"\"` keeps the editor open with \"Required\" (\"Må fylles ut\"), for every kind, and the input is `aria-required`. With it, `pending` of a `number` or a `date` is always one that `String.toFloat` or `Date.fromIso` reads. Default: an empty value is accepted and saved as `\"\"`.", control = Choice [ "Enabled", "omit" ] }
             , { name = "min", type_ = "Float", description = "The smallest `number` accepted; a smaller one keeps the editor open with \"Must be at least ...\". Nothing is moved into range for the user. An empty field is not checked against it: add `required` for that. Default: none. Only for a `number`.", control = Number }
             , { name = "max", type_ = "Float", description = "The largest `number` accepted; a larger one keeps the editor open with \"Must be at most ...\". An empty field is not checked against it. Default: none. Only for a `number`.", control = Number }
@@ -1092,7 +1092,8 @@ forComponent component =
             , { name = "zebra", type_ = "Flag", description = "Gives every second row a light gray background.", control = Choice [ "Enabled", "omit" ] }
             , { name = "maxHeight", type_ = "Int", description = "The rows scroll inside this height in pixels, under a header that stays in view. Without it the table is as tall as its rows.", control = Number }
             , { name = "fillHeight", type_ = "Flag", description = "The table fills the height of its parent, which must have a height of its own, and the rows scroll inside under the header. For the rest of the page under a heading, put the table in a `Layout.stack [ Layout.fillRest ]` (inside an `AppShell` that is the height of the window under the top bar).", control = Choice [ "Enabled", "omit" ] }
-            , { name = "emptyState", type_ = "List (EmptyState.Attribute msg)", description = "Changes the empty state shown when there are no rows at all (titled \"No data\" by default). The \"No matches\" state for a search or filter that hides every row is built in and not affected; its \"Clear search and filters\" button clears the search and the column filters, and sends your `onResetFilters` message. The attributes are those of [Klar.EmptySt", control = Example }
+            , { name = "emptyState", type_ = "List (EmptyState.Attribute msg)", description = "Changes the empty state shown when there are no rows at all (titled \"No data\" by default). It is shown only while no search or filter is active: when one hides every row the table shows its \"No matches\" state instead, which you word with `noMatchState`. The attributes are those of [Klar.EmptyState](Klar-EmptyState), applied after the built-in ones,", control = Example }
+            , { name = "noMatchState", type_ = "List (EmptyState.Attribute msg)", description = "Changes the state shown when the search, a column filter or an outside filter (`rowFilter` in client mode, or any counted by `activeExternalFilters`) hides every row (titled \"No matches\" by default). The attributes are those of [Klar.EmptyState](Klar-EmptyState), applied after the built-in ones, so your title, description and icon win. The action i", control = Example }
             ]
 
         "DataGrid" ->
@@ -1246,7 +1247,7 @@ forComponent component =
             , { name = "key", type_ = "String", description = "Names the toast, so that the application can take it away from `update` with `dismiss`, and so that a new toast with the same key replaces the old one instead of stacking next to it (a second failed save shows one toast, not two).", control = Text }
             , { name = "duration", type_ = "Int", description = "Dismiss after this many milliseconds, whatever the tone. The timer stops while the pointer is over the toast or focus is inside it.", control = Number }
             , { name = "sticky", type_ = "Flag", description = "Stays until the user closes it, whatever the tone.", control = Choice [ "Enabled", "omit" ] }
-            , { name = "settings", type_ = "Settings", description = "For `view`, the settings of the application (`Klar.Settings`): the language of the built-in text, which is the label of the stack for screen readers (\"Notifications\"), the note \"+ 2 more waiting\" and the label of the close buttons (\"Dismiss notification\"). `push` ignores it. English by default.", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
+            , { name = "settings", type_ = "Settings", description = "For `view`, the settings of the application (`Klar.Settings`): the language of the built-in text, which is the label of the stack for screen readers (\"Notifications\"), the note \"+ 2 more waiting\" and the label of the close buttons (\"Dismiss notification\"). Pass it to `view`, not to `push`: `push` ignores it (the text of a toast is the one you give ", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
             ]
 
         "Popover" ->
@@ -1301,6 +1302,7 @@ forComponent component =
             , { name = "userMenu", type_ = "Html msg", description = "A [Klar.Menu](Klar-Menu) placed after the name, with the actions on the account: profile, settings, sign out. Without `userName` the menu is shown on its own.", control = Text }
             , { name = "banner", type_ = "Html msg", description = "A full-width message above the top bar, such as a notice about planned maintenance. Usually an alert from [Klar.Alert](Klar-Alert) with the `banner` look.", control = Text }
             , { name = "pageTitle", type_ = "String", description = "The title of the current page, such as \"Orders\" or \"Order 10482\": the text of its `PageHeader.title`, and of `Browser.Document.title` without the name of the application. The shell keeps it in a hidden polite live region, so a screen reader says the new title after a route change, as it would after a page load; focus has gone to the content by then", control = Text }
+            , { name = "pageKey", type_ = "String", description = "Names the kind of page the content is, so that a switch to another kind of page replaces the page's elements instead of reusing them. Give it the kind of page (`\"orders\"`, `\"order\"`, `\"order-form\"`), and add the entity id (`\"order-form/10482\"`) when two pages of the same kind must not share elements, the text being typed or the focus. Default: none", control = Text }
             , { name = "contentMaxWidth", type_ = "Int", description = "Limits the width of the page content, in pixels, and centers it in the content area. Default: no limit, the content uses the full width. Wide screens are easier to read with a limit, 1280 for example.", control = Number }
             , { name = "contentPadding", type_ = "Int", description = "The padding around the content, in steps of the 4px spacing scale; default 6, which is 24px, and 0 lets the page go edge to edge. The valid steps are 1 to 6, 8, 10 and 12, and other numbers are moved down to the nearest step (7 becomes 6). On narrow shells, below 900px, the padding never exceeds 16px.", control = Number }
             , { name = "overlays", type_ = "List (Overlay msg)", description = "The overlays of the page: dialogs, drawers, the command palette, the shortcut sheet and the toasts, each as the [`Overlay`](Klar-Overlay#Overlay) that its `view` returns. They are drawn after the page, outside the part that becomes `inert` while one of them is open. See [Klar.Overlay](Klar-Overlay) for everything the list takes care of.", control = Example }
@@ -1414,7 +1416,7 @@ forComponent component =
             , { name = "onRetry", type_ = "msg", description = "Retry message for initial errors and failed refreshes. Absent by default.", control = Example }
             , { name = "onRetryColumn", type_ = "Ids columnId -> (columnId -> msg)", description = "The message that loads one `remoteColumn` again, given its id: sent by \"Try again\" in a failed column (also on its strip when it is collapsed) and by the old-data marker of a column whose refresh failed. Set the column to `Loading` (or `Remote.refresh` it) and fetch it; either way the board moves the focus to the column's body (to its expand button", control = Example }
             , { name = "saves", type_ = "(cardId -> Remote ())", description = "The save of each card, for an application that saves moves (or any change of a card) on a server: the same [Klar.Remote](Klar-Remote) vocabulary and the same meaning as `DataGrid.saves`, given a card's id. A card whose save is `NotAsked` (the default for every card) shows nothing.", control = Example }
-            , { name = "allowOverLimit", type_ = "Flag", description = "A lead may override work-in-progress limits: with this attribute a column that is full still accepts cards, and `applyMove` accepts such a move (it reads the choice from the `Move`, so the application needs no second flag). Limits stay visible: a column shows \"WIP limit reached\" at its limit and \"WIP limit exceeded\" with a red count above it; the \"", control = Choice [ "Enabled", "omit" ] }
+            , { name = "allowOverLimit", type_ = "Bool", description = "A lead may override work-in-progress limits: with `True` a column that is full still accepts cards, and `applyMove` accepts such a move (it reads the choice from the `Move`, so the application needs no second flag). Limits stay visible: a column shows \"WIP limit reached\" at its limit and \"WIP limit exceeded\" with a red count above it; the \"Move to…", control = Choice [ "True", "False" ] }
             , { name = "onRetrySave", type_ = "(cardId -> msg)", description = "The message of \"Try again\" on a card that was not saved (see `saves`), with the card's id. Without it a card that was not saved shows its problem and no button.", control = Example }
             , { name = "validateMove", type_ = "Ids columnId -> (Move cardId columnId -> Maybe String)", description = "The application's rule for which moves are allowed: given the proposed `Move`, return `Nothing` to allow it or `Just` the reason (your text, in the person's language) to refuse it. Absent by default (every move that fits the limits is allowed).", control = Example }
             , { name = "settings", type_ = "Settings", description = "Built-in text language and formatting of retained-data timestamps in the application's zone. Defaults to `Settings.default`: English, explicitly UTC.", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
@@ -1522,6 +1524,7 @@ forComponent component =
             [ { name = "onApply", type_ = "(List ( id, Maybe String ) -> msg)", description = "Adds an apply button. Receives the complete resolved field list only after an explicit click. Disabled for stale, refreshing, empty or unresolved data.", control = Example }
             , { name = "saving", type_ = "Bool", description = "Disables choices and shows the apply button busy while a save is pending. Defaults to `False`.", control = Choice [ "True", "False" ] }
             , { name = "onRetry", type_ = "msg", description = "Retry for initial failures and failed refreshes. Absent by default.", control = Example }
+            , { name = "showUnchangedFields", type_ = "Flag", description = "Lists every field, also those equal in all three versions. By default only the fields that differ are shown; unchanged fields are merged with their common value either way.", control = Choice [ "Enabled", "omit" ] }
             , { name = "settings", type_ = "Settings", description = "The language of the built-in text (`Settings.withLocale`; English without it) and the formatting of retained-data timestamps. Defaults to `Settings.default`.", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
             ]
 
@@ -1637,7 +1640,7 @@ forComponent component =
             , { name = "centerLabel", type_ = "String", description = "The big text in the middle of a donut or gauge. The default is the total of a donut and the value of a gauge. A meter writes it as its value text above the scale.", control = Text }
             , { name = "centerCaption", type_ = "String", description = "A small text under the center value of a donut or gauge: \"orders\". On a gauge it is also part of the accessible name (which says \"Gauge\" without it).", control = Text }
             , { name = "range", type_ = "Float -> Float", description = "The scale of a gauge, meter or heat map: its lowest and its highest value. The default for a gauge and a meter is 0 to 100; for a heat map it is the lowest and the highest value in the grid. If the first number is the larger, the two are swapped.", control = Example }
-            , { name = "thresholds", type_ = "List ( Float, Tone )", description = "Zones of a gauge or meter: the upper limit of each zone and its meaning. The zone the value falls in colors the gauge and the value of the meter. A meter also draws every zone on its track, and a gauge a tick at each limit.", control = Example }
+            , { name = "thresholds", type_ = "List { upTo : Float, label : String, tone : Tone }", description = "Zones by upper limit for a gauge, meter or heat map: each zone has an upper limit, a name and a meaning. A value is in the first zone whose limit it does not exceed; beyond the last limit, in the last zone.", control = Example }
             , { name = "maxLabels", type_ = "Int", description = "At most this many category labels on the axis of a line or bar chart. The rest are left out evenly (every second, third ... label is shown), and the label of the last category is always there. The default is 12 for a line chart and a vertical bar chart; a horizontal bar chart names every bar that has a row of at least 14 pixels. The value is kept b", control = Number }
             , { name = "secondaryUnit", type_ = "String", description = "Like `unit`, for the series on the second axis of a `combo` chart: written after the tick labels of that axis and after the values in the tooltips and in the data table, whose column header of such a series says it too (\"Margin (%)\"). In the labels and values it is ignored when `secondaryValueFormat` is set.", control = Text }
             , { name = "secondaryValueFormat", type_ = "(Float -> String)", description = "Like `valueFormat`, for the second axis of a `combo` chart: how its ticks, its tooltip values and its table values are written.", control = Example }
@@ -1649,7 +1652,6 @@ forComponent component =
             , { name = "xMax", type_ = "Float", description = "Fixes the upper end of the horizontal axis of a scatter chart; the vertical axis uses `yMax`. A limit that cannot make an axis is ignored.", control = Number }
             , { name = "xValueFormat", type_ = "(Float -> String)", description = "How an x value is written on the horizontal axis of a scatter chart, in the tooltips and in the data table; the y values use `valueFormat`.", control = Example }
             , { name = "sizeLabel", type_ = "String", description = "What the size of a bubble means, for the tooltips and the data table: with `sizeLabel \"Orders\"` they say \"Size (Orders)\".", control = Text }
-            , { name = "states", type_ = "List { upTo : Float, label : String, tone : Tone }", description = "Colors the cells of a `heatmap` by named states instead of a scale: each state has an upper limit, a name and a meaning. A cell is in the first state whose limit its value does not exceed; beyond the last limit, in the last state. Use it when the reader acts on the state (ok, warning, critical), not on the size of the number. By default a heat map ", control = Example }
             ]
 
         "Timeline" ->
@@ -5326,6 +5328,7 @@ klarAppShell config original =
             , Config.get config "AppShell" "userMenu" |> Maybe.andThen (\value -> Just (Config.slot value) |> Maybe.map KlarAppShell.userMenu)
             , Config.get config "AppShell" "banner" |> Maybe.andThen (\value -> Just (Config.slot value) |> Maybe.map KlarAppShell.banner)
             , Config.get config "AppShell" "pageTitle" |> Maybe.andThen (\value -> Just value |> Maybe.map KlarAppShell.pageTitle)
+            , Config.get config "AppShell" "pageKey" |> Maybe.andThen (\value -> Just value |> Maybe.map KlarAppShell.pageKey)
             , Config.get config "AppShell" "contentMaxWidth" |> Maybe.andThen (\value -> String.toInt value |> Maybe.map KlarAppShell.contentMaxWidth)
             , Config.get config "AppShell" "contentPadding" |> Maybe.andThen (\value -> String.toInt value |> Maybe.map KlarAppShell.contentPadding)
             , Config.get config "AppShell" "height" |> Maybe.andThen (\value -> String.toInt value |> Maybe.map KlarAppShell.height)
@@ -5691,15 +5694,7 @@ klarKanban config original =
         ++ List.filterMap identity
             [ Config.get config "Kanban" "disabled" |> Maybe.andThen (\value -> Just (value == "True") |> Maybe.map KlarKanban.disabled)
             , Config.get config "Kanban" "headingLevel" |> Maybe.andThen (\value -> String.toInt value |> Maybe.map KlarKanban.headingLevel)
-            , Config.get config "Kanban" "allowOverLimit"
-                |> Maybe.andThen
-                    (\value ->
-                        if value == "Enabled" then
-                            Just KlarKanban.allowOverLimit
-
-                        else
-                            Nothing
-                    )
+            , Config.get config "Kanban" "allowOverLimit" |> Maybe.andThen (\value -> Just (value == "True") |> Maybe.map KlarKanban.allowOverLimit)
             , Config.get config "Kanban" "settings" |> Maybe.andThen (\value -> Config.choice [ ( "Compact", Settings.withDensity Theme.Compact Sample.settings ), ( "Normal", Sample.settings ), ( "Comfortable", Settings.withDensity Theme.Comfortable Sample.settings ), ( "Mac keyboard", Settings.withPlatform Settings.mac Sample.settings ) ] value |> Maybe.map KlarKanban.settings)
             ]
 
@@ -5934,6 +5929,15 @@ klarConflictResolver config original =
     original
         ++ List.filterMap identity
             [ Config.get config "ConflictResolver" "saving" |> Maybe.andThen (\value -> Just (value == "True") |> Maybe.map KlarConflictResolver.saving)
+            , Config.get config "ConflictResolver" "showUnchangedFields"
+                |> Maybe.andThen
+                    (\value ->
+                        if value == "Enabled" then
+                            Just KlarConflictResolver.showUnchangedFields
+
+                        else
+                            Nothing
+                    )
             , Config.get config "ConflictResolver" "settings" |> Maybe.andThen (\value -> Config.choice [ ( "Compact", Settings.withDensity Theme.Compact Sample.settings ), ( "Normal", Sample.settings ), ( "Comfortable", Settings.withDensity Theme.Comfortable Sample.settings ), ( "Mac keyboard", Settings.withPlatform Settings.mac Sample.settings ) ] value |> Maybe.map KlarConflictResolver.settings)
             ]
 

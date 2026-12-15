@@ -302,6 +302,42 @@ succeeded, with `False`), and reset the form you left (`Form.init`, or the draft
 the saved value) in the branch that gets the decision of "Leave". The guard cannot tell
 a value that is unchanged from one that is new: both are "dirty".
 
+**Never clear the dirty mark on every guard message.** The guard sends messages of its
+own (the focus message after the dialog opens or closes, the dialog's animation
+and key messages), and they pass through your `GuardMsg` branch like the user's
+answer. A wrapper that calls `setDirty source False` after every `GuardMsg` therefore
+clears the mark on the first of them, and the next link in the side menu is
+followed without a question. Clear the mark only when the user chose "Leave" (the
+guard has already done it for you; with `saveAndLeave` a decision can also be
+"Save and leave", where the marks stay until the save has succeeded) or when a save has
+succeeded, and in every other branch of `GuardMsg` keep the guard that `update` gave you:
+
+    GuardMsg inner ->
+        let
+            ( guard, cmd, decision ) =
+                LeaveGuard.update inner model.guard
+        in
+        case decision of
+            Just answer ->
+                if LeaveGuard.savesFirst answer then
+                    -- "Save and leave": keep the draft and the marks, save, then follow
+                    ( { model | guard = guard }, Cmd.map GuardMsg cmd )
+
+                else
+                    -- "Leave": the guard forgot the marks, you reset the draft
+                    ( { model | guard = guard, draft = "" }
+                    , Cmd.batch [ Cmd.map GuardMsg cmd, LeaveGuard.follow toPath answer guard ]
+                    )
+
+            Nothing ->
+                -- focus, "Stay", Escape: the marks stay exactly as they were
+                ( { model | guard = guard }, Cmd.map GuardMsg cmd )
+
+    Saved (Ok _) ->
+        ( { model | saved = model.draft, guard = LeaveGuard.setDirty OrderForm False model.guard }
+        , Cmd.none
+        )
+
 **The same page at another address.** A page often keeps its sort, its filter or its tab
 in the query. Such a change is no departure when the target of the new address is the
 target of the page that is shown: `onUrlChange` asks nothing and answers `SamePage url`,
