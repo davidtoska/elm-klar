@@ -204,6 +204,10 @@ import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Rule as Rule exposing (Rule)
 import Klar.RuleBuilder.Support as Support
+import Klar.SavedViews.Helpers exposing (..)
+import Klar.SavedViews.Ids exposing (..)
+import Klar.SavedViews.Text exposing (texts)
+import Klar.SavedViews.Types exposing (..)
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Table as Table
 import Klar.TextInput as TextInput
@@ -504,25 +508,6 @@ type alias Inner =
     }
 
 
-type Mode
-    = Browsing
-    | Saving Form
-    | Renaming String Form
-    | Deleting String
-
-
-type alias Form =
-    { name : String
-    , note : String
-    , problem : Maybe Problem
-    }
-
-
-type Problem
-    = Missing
-    | Taken
-
-
 {-| No views, nothing active. The `String` is the DOM id of the wrapper around
 the button and its list, and must be unique on the page; the ids of the controls
 inside start with it.
@@ -678,31 +663,6 @@ startSave (State s) =
     ( State { s | open = True, mode = Saving { name = "", note = "", problem = Nothing } }
     , Internal.focusFirst [ nameDomId s.id, resetDomId s.id ] NoOp
     )
-
-
-{-| The view with this name, ignoring case and surrounding spaces (names are unique
-that way).
--}
-find : String -> List SavedView -> Maybe SavedView
-find name list =
-    list |> List.filter (\saved -> sameName saved.name name) |> List.head
-
-
-sameName : String -> String -> Bool
-sameName a b =
-    String.toLower (String.trim a) == String.toLower (String.trim b)
-
-
-checkName : List SavedView -> Maybe String -> String -> Maybe Problem
-checkName list except name =
-    if String.trim name == "" then
-        Just Missing
-
-    else if List.any (\saved -> sameName saved.name name && Just saved.name /= except) list then
-        Just Taken
-
-    else
-        Nothing
 
 
 
@@ -989,21 +949,6 @@ update msg (State s) =
             ( State s, Cmd.none )
 
 
-isLockedView : String -> List SavedView -> Bool
-isLockedView name list =
-    List.any (\saved -> saved.name == name && saved.isLocked) list
-
-
-orElse : Maybe a -> Maybe a -> Maybe a
-orElse fallback maybe =
-    case maybe of
-        Just _ ->
-            maybe
-
-        Nothing ->
-            fallback
-
-
 open : Inner -> ( State, Cmd Msg )
 open s =
     ( State { s | open = True, mode = Browsing }
@@ -1036,88 +981,6 @@ close s =
     )
 
 
-mapForm : (Form -> Form) -> Mode -> Mode
-mapForm change mode =
-    case mode of
-        Saving form ->
-            Saving (change form)
-
-        Renaming original form ->
-            Renaming original (change form)
-
-        other ->
-            other
-
-
-indexOf : String -> List SavedView -> Int
-indexOf name list =
-    list
-        |> List.indexedMap Tuple.pair
-        |> List.filter (\( _, saved ) -> saved.name == name)
-        |> List.head
-        |> Maybe.map Tuple.first
-        |> Maybe.withDefault 0
-
-
-
--- DOM IDS
-
-
-triggerDomId : String -> String
-triggerDomId id =
-    id ++ "-trigger"
-
-
-popupDomId : String -> String
-popupDomId id =
-    id ++ "-popup"
-
-
-itemDomId : String -> Int -> String
-itemDomId id index =
-    id ++ "-item-" ++ String.fromInt index
-
-
-statusDomId : String -> String
-statusDomId id =
-    id ++ "-status"
-
-
-nameDomId : String -> String
-nameDomId id =
-    id ++ "-name"
-
-
-noteDomId : String -> String
-noteDomId id =
-    id ++ "-note"
-
-
-renameDomId : String -> String
-renameDomId id =
-    id ++ "-rename"
-
-
-confirmDomId : String -> String
-confirmDomId id =
-    id ++ "-confirm"
-
-
-saveDomId : String -> String
-saveDomId id =
-    id ++ "-save"
-
-
-resetDomId : String -> String
-resetDomId id =
-    id ++ "-reset"
-
-
-questionDomId : String -> String
-questionDomId id =
-    id ++ "-question"
-
-
 
 -- ATTRIBUTES
 
@@ -1127,27 +990,6 @@ pass a list to `view`; later attributes win over earlier ones.
 -}
 type Attribute msg
     = Attribute (Config msg -> Config msg)
-
-
-type alias Config msg =
-    { current : Maybe Rule
-    , currentQuery : Maybe Table.Query
-    , currentLayout : Maybe Table.Layout
-    , settings : Settings
-    , label : Maybe String
-    , alignEnd : Bool
-    , size : Size
-    , source : Source
-    , onRetry : Maybe msg
-    }
-
-
-{-| How the request for the views stands, from `remote`.
--}
-type Source
-    = Waiting
-    | FailedWith Remote.Problem
-    | Ready Freshness
 
 
 configure : List (Attribute msg) -> Config msg
@@ -1854,102 +1696,3 @@ viewAction options =
             Nothing ->
                 Html.text ""
         ]
-
-
-
--- TEXT
-
-
-type alias Texts =
-    { views : String
-    , title : String
-    , activeView : String
-    , noViews : String
-    , defaultBadge : String
-    , sharedBadge : String
-    , modified : String
-    , defaultView : String
-    , rename : String
-    , delete : String
-    , deleteQuestion : String -> String
-    , saveCurrent : String
-    , updateView : String -> String
-    , reset : String
-    , noFilters : String
-    , name : String
-    , newName : String
-    , namePlaceholder : String
-    , note : String
-    , optional : String
-    , save : String
-    , cancel : String
-    , missing : String
-    , taken : String
-    , loading : String
-    , retry : String
-    , locked : String
-    }
-
-
-texts : Locale -> Texts
-texts lang =
-    Locale.pick lang
-        { nb =
-            { views = "Visninger"
-            , title = "Lagrede visninger"
-            , activeView = "Aktiv visning"
-            , noViews = "Ingen lagrede visninger ennå. Lagre filteret du har nå for å finne det igjen."
-            , defaultBadge = "Standard"
-            , sharedBadge = "Delt"
-            , modified = "endret"
-            , defaultView = "Standardvisning"
-            , rename = "Gi nytt navn"
-            , delete = "Slett"
-            , deleteQuestion = \name -> "Slette «" ++ name ++ "»?"
-            , saveCurrent = "Lagre gjeldende visning ..."
-            , updateView = \name -> "Oppdater «" ++ name ++ "» med endringene"
-            , reset = "Tilbakestill"
-            , noFilters = "ingen filtre"
-            , name = "Navn på visningen"
-            , newName = "Nytt navn"
-            , namePlaceholder = "For eksempel «Forfalt i Oslo»"
-            , note = "Merknad"
-            , optional = "(valgfritt)"
-            , save = "Lagre"
-            , cancel = "Avbryt"
-            , missing = "Skriv inn et navn."
-            , taken = "Det finnes allerede en visning med dette navnet."
-            , loading = "Laster lagrede visninger …"
-            , retry = "Prøv igjen"
-            , locked = "Låst: kan ikke gis nytt navn eller slettes"
-            }
-        , en =
-            { views = "Views"
-            , title = "Saved views"
-            , activeView = "Active view"
-            , noViews = "No saved views yet. Save the current filter to find it again."
-            , defaultBadge = "Default"
-            , sharedBadge = "Shared"
-            , modified = "modified"
-            , defaultView = "Default view"
-            , rename = "Rename"
-            , delete = "Delete"
-            , deleteQuestion = \name -> "Delete “" ++ name ++ "”?"
-            , saveCurrent = "Save current view ..."
-            , updateView = \name -> "Update “" ++ name ++ "” with the changes"
-            , reset = "Reset"
-            , noFilters = "no filters"
-            , name = "Name of the view"
-            , newName = "New name"
-            , namePlaceholder = "For example “Overdue in Oslo”"
-            , note = "Note"
-            , optional = "(optional)"
-            , save = "Save"
-            , cancel = "Cancel"
-            , missing = "Enter a name."
-            , taken = "There is already a view with this name."
-            , loading = "Loading saved views …"
-            , retry = "Try again"
-            , locked = "Locked: cannot be renamed or deleted"
-            }
-        }
