@@ -224,4 +224,63 @@ func TestFullSeed(t *testing.T) {
 	if !strings.HasPrefix(fmt.Sprint(a.count("sections")), "7") && a.count("sections") < 400 {
 		t.Errorf("%d sections", a.count("sections"))
 	}
+	if n := a.one(`SELECT count(*) FROM enrollments e JOIN sections sp ON sp.id=e.section_id WHERE sp.name='Spanish 10-1' AND e.status='enrolled' AND sp.term_id=(SELECT id FROM terms WHERE status='open')
+		AND e.student_id IN (SELECT m.student_id FROM enrollments m JOIN sections ms ON ms.id=m.section_id WHERE ms.name='Mathematics 10-2' AND ms.term_id=sp.term_id AND m.status='enrolled')`); n != 14 {
+		t.Errorf("F2: %d students of Mathematics 10-2 in Spanish 10-1, want 14", n)
+	}
+	if n := a.one(`SELECT count(*) FROM students WHERE first_name='Selma' AND last_name='Aas'`); n != 1 {
+		t.Errorf("F5: %d students named Selma Aas", n)
+	}
+}
+
+// TestFixtureF2 checks Spanish 10-1: block C, exactly the seed's share of Mathematics 10-2 in it,
+// B204 free in block C and B205 a free classroom of 30 in block B.
+func TestFixtureF2(t *testing.T) {
+	a := newApp(t, true)
+	for _, term := range []string{"Term 1 2026/27", "Term 2 2026/27"} {
+		if a.one(`SELECT count(*) FROM sections s JOIN terms t ON t.id=s.term_id WHERE s.name='Spanish 10-1' AND s.block='C' AND t.name=?`, term) != 1 {
+			t.Errorf("Spanish 10-1 is block C in %s", term)
+		}
+		if n := a.one(`SELECT count(*) FROM enrollments e JOIN sections sp ON sp.id=e.section_id JOIN terms t ON t.id=sp.term_id
+			WHERE sp.name='Spanish 10-1' AND t.name=? AND e.status='enrolled' AND e.student_id IN
+			(SELECT m.student_id FROM enrollments m JOIN sections ms ON ms.id=m.section_id WHERE ms.name='Mathematics 10-2' AND ms.term_id=sp.term_id AND m.status='enrolled')`, term); n != 2 {
+			t.Errorf("%s: %d students of Mathematics 10-2 are in Spanish 10-1, want 2 at the small seed", term, n)
+		}
+		if a.one(`SELECT count(*) FROM sections s JOIN terms t ON t.id=s.term_id JOIN rooms r ON r.id=s.room_id WHERE t.name=? AND s.block='C' AND r.code IN ('B204','B205')`, term) != 0 {
+			t.Errorf("%s: B204 and B205 are free in block C", term)
+		}
+		if a.one(`SELECT count(*) FROM sections s JOIN terms t ON t.id=s.term_id JOIN rooms r ON r.id=s.room_id WHERE t.name=? AND r.code='B205'`, term) != 0 {
+			t.Errorf("%s: B205 is never used", term)
+		}
+	}
+	if a.one(`SELECT count(*) FROM rooms WHERE code='B205' AND capacity=30 AND type='classroom'`) != 1 {
+		t.Error("B205 is a classroom for 30")
+	}
+}
+
+// TestFixtureF5 checks Mathematics R 11 and Selma Aas.
+func TestFixtureF5(t *testing.T) {
+	a := newApp(t, true)
+	if a.one(`SELECT count(*) FROM courses WHERE code='MATR11' AND title='Mathematics R' AND year_level=11 AND kind='elective'`) != 1 {
+		t.Fatal("course Mathematics R 11")
+	}
+	if a.one(`SELECT count(*) FROM course_prerequisites p JOIN courses c ON c.id=p.course_id JOIN courses r ON r.id=p.requires_course_id WHERE c.code='MATR11' AND r.code='MAT10' AND p.min_mark=4`) != 1 {
+		t.Error("Mathematics R 11 needs MAT10 with mark 4")
+	}
+	sec := a.openSection("Mathematics R 11-1")
+	if sec == 0 || a.one(`SELECT count(*) FROM sections WHERE id=? AND enrolled_count<capacity AND waitlist_count=0`, sec) != 1 {
+		t.Error("Mathematics R 11-1 has places left")
+	}
+	if a.one(`SELECT count(*) FROM students WHERE first_name='Selma' AND last_name='Aas' AND year_level=11`) != 1 {
+		t.Fatal("one Selma Aas in Year 11")
+	}
+	if a.one(`SELECT count(*) FROM enrollments e JOIN sections s ON s.id=e.section_id JOIN courses c ON c.id=s.course_id JOIN students st ON st.id=e.student_id
+		WHERE st.last_name='Aas' AND st.first_name='Selma' AND c.code='MAT10' AND e.status='completed' AND e.final_mark='3'`) < 1 {
+		t.Error("Selma has mark 3 in MAT10")
+	}
+	if a.one(`SELECT count(*) FROM enrollments e JOIN sections s ON s.id=e.section_id JOIN students st ON st.id=e.student_id
+		WHERE st.last_name='Aas' AND st.first_name='Selma' AND e.status IN ('enrolled','waitlisted')
+		AND s.term_id=(SELECT term_id FROM sections WHERE id=?) AND (s.block=(SELECT block FROM sections WHERE id=?) OR s.id=?)`, sec, sec, sec) != 0 {
+		t.Error("Selma has the block of Mathematics R 11-1 free")
+	}
 }
