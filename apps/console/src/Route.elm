@@ -16,9 +16,11 @@ type Route
     = Home
     | SignIn
     | Tenants
+    | TenantNew
     | Tenant Int
     | TenantMembers Int
     | TenantEdit Int
+    | TenantMember Int Int
     | Profile
     | Appearance
     | NotFound
@@ -38,6 +40,9 @@ toString route =
         Tenants ->
             "tenants"
 
+        TenantNew ->
+            "tenants/new"
+
         Tenant id ->
             "tenants/" ++ String.fromInt id
 
@@ -46,6 +51,9 @@ toString route =
 
         TenantEdit id ->
             "tenants/" ++ String.fromInt id ++ "/edit"
+
+        TenantMember id uid ->
+            "tenants/" ++ String.fromInt id ++ "/members/" ++ String.fromInt uid
 
         Profile ->
             "settings/profile"
@@ -85,9 +93,11 @@ parser =
         [ Parser.map Home Parser.top
         , Parser.map SignIn (Parser.s "sign-in")
         , Parser.map Tenants (Parser.s "tenants")
+        , Parser.map TenantNew (Parser.s "tenants" </> Parser.s "new")
         , Parser.map Tenant (Parser.s "tenants" </> Parser.int)
         , Parser.map TenantMembers (Parser.s "tenants" </> Parser.int </> Parser.s "members")
         , Parser.map TenantEdit (Parser.s "tenants" </> Parser.int </> Parser.s "edit")
+        , Parser.map TenantMember (Parser.s "tenants" </> Parser.int </> Parser.s "members" </> Parser.int)
         , Parser.map Profile (Parser.s "settings" </> Parser.s "profile")
         , Parser.map Appearance (Parser.s "settings" </> Parser.s "appearance")
         ]
@@ -112,6 +122,9 @@ title locale route =
         Tenants ->
             Copy.tenants locale
 
+        TenantNew ->
+            Copy.newTenant locale
+
         Tenant _ ->
             Copy.overview locale
 
@@ -120,6 +133,9 @@ title locale route =
 
         TenantEdit _ ->
             Copy.editTenant locale
+
+        TenantMember _ _ ->
+            Copy.member locale
 
         Profile ->
             Copy.profile locale

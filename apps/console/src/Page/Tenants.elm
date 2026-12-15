@@ -52,6 +52,7 @@ type Msg
     | RetryViews
     | TagTyped String
     | BulkTag String
+    | OpenTenant Int
     | BulkDone (Result Api.Failure { changed : Int, total : Int })
 
 
@@ -155,6 +156,9 @@ update context msg model =
 
         BulkTag action ->
             bulk context action model
+
+        OpenTenant id ->
+            ( model, Cmd.none, [ Go (Route.href (Route.Tenant id)) ] )
 
         BulkDone (Ok result) ->
             let
@@ -363,6 +367,23 @@ columns locale =
     ]
 
 
+newTenantLink : Context -> List (Html Msg)
+newTenantLink context =
+    if Context.can context "tenant.create" then
+        [ Button.view
+            [ Button.primary
+            , Button.id "tenants-new"
+            , Button.icon Icon.plus
+            , Button.href (Link.internal (Route.href Route.TenantNew))
+            , Button.settings context.settings
+            ]
+            (Copy.newTenant (Settings.locale context.settings))
+        ]
+
+    else
+        []
+
+
 {-| The CSV of every tenant the list's filters, search and sort match (not only this page): the
 same query as the list, at `export.csv` (COMMON 1.18). Main loads `/api/` links as files.
 -}
@@ -446,7 +467,8 @@ view context model =
                     , SavedViews.settings context.settings
                     ]
                     model.list
-                    :: exportLink context model
+                    :: newTenantLink context
+                    ++ exportLink context model
             }
     , body =
         Layout.stack [ Layout.gap 3 ]
@@ -466,6 +488,7 @@ view context model =
                 , Table.searchPlaceholder (Texts.searchPlaceholder locale)
                 , Table.pageSizes [ 25, 50, 100 ]
                 , Table.bulkActions (bulkActions context model)
+                , Table.onRowClick (\t -> OpenTenant t.id)
                 ]
                 model.list
             ]

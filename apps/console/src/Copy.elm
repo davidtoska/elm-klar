@@ -11,11 +11,13 @@ module Copy exposing
     , editTenant
     , email
     , goToStart
+    , member
     , members
     , navOrganisation
     , navPlatform
     , navSettings
     , needs
+    , newTenant
     , noAccess
     , noAccessText
     , notFound
@@ -36,6 +38,7 @@ module Copy exposing
     , switchDemoUser
     , switchTo
     , tenants
+    , undo
     , userMenu
     )
 
@@ -278,6 +281,21 @@ overview locale =
 editTenant : Locale -> String
 editTenant locale =
     Locale.pick locale { nb = "Rediger organisasjon", en = "Edit tenant" }
+
+
+newTenant : Locale -> String
+newTenant locale =
+    Locale.pick locale { nb = "Ny organisasjon", en = "New tenant" }
+
+
+member : Locale -> String
+member locale =
+    Locale.pick locale { nb = "Medlem", en = "Member" }
+
+
+undo : Locale -> String
+undo locale =
+    Locale.pick locale { nb = "Angre", en = "Undo" }
 
 
 members : Locale -> String

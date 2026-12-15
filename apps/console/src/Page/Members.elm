@@ -1,21 +1,29 @@
 module Page.Members exposing (Model, Msg, enter, init, update, view)
 
 {-| The members of one tenant: a `ServerList` whose query lives in the address, with a filter bar
-on status and second factor. Bulk work and the member page arrive with S5.
+on status and second factor. A row opens the member page; the bulk bar sets a role or deactivates
+the ticked members (across pages, with the unticked rows excepted) and the CSV export carries the
+list's own query.
 -}
 
 import Api
 import Api.Json as Json
+import Api.Member as MemberApi
 import Api.Members as Members exposing (Member)
 import Context exposing (Context, Out(..))
+import Copy.Members as MemberTexts
 import Copy.Overview as Texts
 import Html exposing (Html)
 import Klar.Avatar as Avatar
+import Klar.Button as Button
 import Klar.FilterBar as FilterBar
+import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
+import Klar.Link as Link
 import Klar.Locale exposing (Locale)
 import Klar.Rule as Rule
+import Klar.Select as Select
 import Klar.ServerList as ServerList
 import Klar.Settings as Settings
 import Klar.Table as Table
@@ -29,12 +37,22 @@ type alias Model =
     { tenantId : Int
     , list : ServerList.State Int Member
     , shown : Maybe String
+    , asked : Maybe ServerList.Request
+    , roles : List MemberApi.Role
+    , role : Select.State Int
+    , busy : Bool
+    , bulks : Int
     }
 
 
 type Msg
     = ListMsg (ServerList.Msg Member)
     | Answered Int ServerList.Request (Result Api.Failure (ServerList.Answer Member))
+    | Open Member
+    | GotRoles Int (Result Api.Failure (List MemberApi.Role))
+    | RoleMsg (Select.Msg Int)
+    | Bulk String
+    | BulkDone (Result Api.Failure { changed : Int, total : Int, skipped : Int })
 
 
 fresh : ServerList.State Int Member
@@ -44,7 +62,7 @@ fresh =
 
 init : Model
 init =
-    { tenantId = 0, list = fresh, shown = Nothing }
+    { tenantId = 0, list = fresh, shown = Nothing, asked = Nothing, roles = [], role = Select.init "members-bulk-role", busy = False, bulks = 0 }
 
 
 {-| The route was entered, or its address changed. A list of another tenant starts again; the
@@ -58,16 +76,38 @@ enter context tenantId query model =
                 model
 
             else
-                { tenantId = tenantId, list = fresh, shown = Nothing }
+                { init | tenantId = tenantId }
 
         step =
             ServerList.fromQueryString query base.list
+
+        locale =
+            Settings.locale context.settings
+
+        loadRoles =
+            if Context.canInTenant context "member.update" then
+                Api.request
+                    { locale = locale
+                    , method = "GET"
+                    , path = "/api/tenants/" ++ String.fromInt tenantId ++ "/members/roles"
+                    , key = ""
+                    , body = Nothing
+                    , decoder = MemberApi.rolesDecoder
+                    , toMsg = GotRoles tenantId
+                    }
+
+            else
+                Cmd.none
     in
     if base.shown == Just (ServerList.toQueryString step.state) then
-        ( base, Cmd.none, [] )
+        ( base, loadRoles, [] )
 
     else
-        follow context base step
+        let
+            ( next, cmd, out ) =
+                follow context base step
+        in
+        ( next, Cmd.batch [ cmd, loadRoles ], out )
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
@@ -75,6 +115,48 @@ update context msg model =
     case msg of
         ListMsg inner ->
             follow context model (ServerList.update inner model.list)
+
+        Open member ->
+            ( model, Cmd.none, [ Go (Route.href (Route.TenantMember model.tenantId member.id)) ] )
+
+        GotRoles tenantId result ->
+            case result of
+                Ok roles ->
+                    if tenantId == model.tenantId then
+                        ( { model | roles = roles }, Cmd.none, [] )
+
+                    else
+                        ( model, Cmd.none, [] )
+
+                Err _ ->
+                    ( model, Cmd.none, [] )
+
+        RoleMsg inner ->
+            let
+                ( select, cmd ) =
+                    Select.update inner model.role
+            in
+            ( { model | role = select }, Cmd.map RoleMsg cmd, [] )
+
+        Bulk action ->
+            bulk context action model
+
+        BulkDone (Ok result) ->
+            let
+                cleared =
+                    (ServerList.mapTable Table.clearSelection model.list).state
+
+                ( next, cmd, out ) =
+                    follow context { model | busy = False } (ServerList.refresh cleared)
+            in
+            ( next, cmd, Notify Theme.Success (MemberTexts.bulkDone (Settings.locale context.settings) result) :: out )
+
+        BulkDone (Err failure) ->
+            if failure.status == 401 then
+                ( { model | busy = False }, Cmd.none, [ SessionEnded ] )
+
+            else
+                ( { model | busy = False }, Cmd.none, [ Notify Theme.Danger failure.message ] )
 
         Answered tenantId request result ->
             if tenantId /= model.tenantId then
@@ -101,6 +183,7 @@ follow context model step =
     in
     ( { model
         | list = step.state
+        , asked = List.head (List.reverse step.requests) |> Maybe.map Just |> Maybe.withDefault model.asked
         , shown =
             if List.isEmpty step.requests then
                 model.shown
@@ -130,6 +213,139 @@ follow context model step =
       else
         [ Replace (withQuery model.tenantId (ServerList.toQueryString step.state)) ]
     )
+
+
+{-| Sets the chosen role or deactivates: the ids ticked, or every member the list's query matches
+but the unticked ones.
+-}
+bulk : Context -> String -> Model -> ( Model, Cmd Msg, List Out )
+bulk context action model =
+    let
+        locale =
+            Settings.locale context.settings
+
+        target =
+            case ( ServerList.target Ids.int model.list, model.asked ) of
+                ( Just (ServerList.Picked ids), _ ) ->
+                    Just (Err ids)
+
+                ( Just (ServerList.Matching m), Just request ) ->
+                    Just (Ok { matching = matching locale { request | query = m.query, rule = m.rule }, except = m.except })
+
+                _ ->
+                    Nothing
+
+        roleId =
+            if action == "setRole" then
+                Select.value model.role
+
+            else
+                Nothing
+    in
+    case target of
+        Just chosen ->
+            if model.busy then
+                ( model, Cmd.none, [] )
+
+            else if action == "setRole" && roleId == Nothing then
+                ( model, Cmd.none, [ Notify Theme.Warning (MemberTexts.bulkRoleLabel locale) ] )
+
+            else
+                ( { model | busy = True, bulks = model.bulks + 1 }
+                , Api.request
+                    { locale = locale
+                    , method = "POST"
+                    , path = "/api/tenants/" ++ String.fromInt model.tenantId ++ "/members/bulk"
+                    , key = "console-" ++ context.keySeed ++ "-members-bulk-" ++ String.fromInt model.bulks
+                    , body = Just (MemberApi.bulkBody { action = action, roleId = roleId } chosen)
+                    , decoder = MemberApi.bulkDecoder
+                    , toMsg = BulkDone
+                    }
+                , []
+                )
+
+        Nothing ->
+            ( model, Cmd.none, [] )
+
+
+matching : Locale -> ServerList.Request -> List ( String, String )
+matching locale request =
+    Members.listParams (fields locale) request
+        ++ (if String.isEmpty (String.trim request.query.search) then
+                []
+
+            else
+                [ ( "q", String.trim request.query.search ) ]
+           )
+        |> List.filter (\( _, value ) -> value /= "")
+
+
+bulkActions : Context -> Model -> List (Html Msg)
+bulkActions context model =
+    let
+        locale =
+            Settings.locale context.settings
+    in
+    (if Context.canInTenant context "member.update" then
+        [ Select.view RoleMsg
+            [ Select.options (List.map (\r -> Select.option r.id r.name) model.roles)
+            , Select.label (MemberTexts.bulkRoleLabel locale)
+            , Select.labelHidden
+            , Select.placeholder (MemberTexts.bulkRoleLabel locale)
+            , Select.size Theme.Small
+            , Select.settings context.settings
+            ]
+            model.role
+        , Button.view
+            [ Button.small
+            , Button.id "members-bulk-role"
+            , Button.loading model.busy
+            , Button.onClick (Bulk "setRole")
+            , Button.settings context.settings
+            ]
+            (MemberTexts.bulkAction locale "setRole")
+        ]
+
+     else
+        []
+    )
+        ++ (if Context.canInTenant context "member.deactivate" then
+                [ Button.view
+                    [ Button.small
+                    , Button.secondary
+                    , Button.id "members-bulk-deactivate"
+                    , Button.disabled model.busy
+                    , Button.onClick (Bulk "deactivate")
+                    , Button.settings context.settings
+                    ]
+                    (MemberTexts.bulkAction locale "deactivate")
+                ]
+
+            else
+                []
+           )
+
+
+exportLink : Context -> Model -> List (Html Msg)
+exportLink context model =
+    let
+        locale =
+            Settings.locale context.settings
+    in
+    case model.asked of
+        Just request ->
+            [ Button.view
+                [ Button.secondary
+                , Button.id "members-export"
+                , Button.icon Icon.download
+                , Button.href (Link.internal (Api.listUrl ("tenants/" ++ String.fromInt model.tenantId ++ "/members/export.csv") (Members.listParams (fields locale) request) request))
+                , Button.settings context.settings
+                ]
+                (MemberTexts.exportCsv locale)
+            ]
+
+        Nothing ->
+            []
 
 
 withQuery : Int -> String -> String
@@ -207,7 +423,7 @@ view context model =
             Settings.locale context.settings
     in
     { header =
-        Ui.pageHeader { title = Texts.membersTableLabel locale, subtitle = Texts.membersIntro locale, actions = [] }
+        Ui.pageHeader { title = Texts.membersTableLabel locale, subtitle = Texts.membersIntro locale, actions = exportLink context model }
     , body =
         Layout.stack [ Layout.gap 3 ]
             [ ServerList.viewFilterBar ListMsg
@@ -222,6 +438,8 @@ view context model =
                 , Table.columns (columns context.settings)
                 , Table.rowId Ids.int .id
                 , Table.searchable
+                , Table.onRowClick Open
+                , Table.bulkActions (bulkActions context model)
                 , Table.searchPlaceholder (Texts.searchMembers locale)
                 , Table.pageSizes [ 25, 50, 100 ]
                 ]

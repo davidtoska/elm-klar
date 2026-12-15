@@ -424,6 +424,19 @@ apply out ( model, cmd ) =
             in
             ( { model | toasts = toasts }, Cmd.batch [ cmd, Cmd.map ToastMsg toastCmd ] )
 
+        NotifyUndoRole text undo ->
+            let
+                ( toasts, toastCmd ) =
+                    Toast.push
+                        [ Toast.tone Theme.Success
+                        , Toast.message text
+                        , Toast.action (Copy.undo (Settings.locale model.settings)) (PagesMsg (Pages.undoRole undo))
+                        , Toast.settings model.settings
+                        ]
+                        model.toasts
+            in
+            ( { model | toasts = toasts }, Cmd.batch [ cmd, Cmd.map ToastMsg toastCmd ] )
+
         Go url ->
             ( model, Cmd.batch [ cmd, Nav.pushUrl model.navKey url ] )
 

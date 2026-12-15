@@ -121,6 +121,7 @@ test('a member lands on the own organisation, sees only its sidebar and Not foun
 const SWEEP = [
   ['/', 'Dashboard'],
   ['/tenants', 'Tenants'],
+  ['/tenants/new', 'New tenant'],
   ['/sign-in', 'Dashboard'],
   ['/settings/profile', 'Profile'],
   ['/settings/appearance', 'Appearance'],
@@ -376,14 +377,14 @@ test('C6 Edit tenant: a save on an old version keeps the draft, the merge keeps 
     ...Object.fromEntries(Object.keys(theirs).filter(k => !['version', 'name', 'billingEmail', 'country', 'orgNumber', 'vatId', 'addressLine', 'postalCode', 'city', 'timezone', 'tags', 'theme'].includes(k)).map(k => [k, undefined])) });
   assert.equal(put.status, 200, 'the other person saves first');
   await page.evaluate(`document.querySelector('#tenant-save').click()`);
-  await see(page, 'unresolved of 11');
+  await see(page, 'unresolved of 2'); // only the fields that differ are listed (name, billing email)
   await see(page, 'moved@billing.example');
   assert.equal(await page.evaluate(`Array.from(document.querySelectorAll('input')).some(e => e.value === 'Changed In The Browser AS')`), true, 'the draft is kept');
   const before = (await api(app.url, cookie, 'GET', `/api/tenants/${target.id}`)).body;
   assert.equal(before.name, theirs.name, 'nothing of the draft was written');
   // each side changed a different field, so the merge resolves by itself: apply, then save again
   await click(page, 'button', 'Apply resolved values');
-  await page.wait(`!document.body.innerText.includes('unresolved of 11')`, 'the conflict view to close');
+  await page.wait(`!document.body.innerText.includes('unresolved of 2')`, 'the conflict view to close');
   await page.evaluate(`document.querySelector('#tenant-save').click()`);
   await page.wait(`location.pathname === '/tenants/${target.id}'`, 'the overview after the save');
   const after = (await api(app.url, cookie, 'GET', `/api/tenants/${target.id}`)).body;

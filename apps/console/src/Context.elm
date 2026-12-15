@@ -1,4 +1,4 @@
-module Context exposing (Context, Out(..), can, fromSession)
+module Context exposing (Context, Out(..), RoleUndo, can, canInTenant, fromSession)
 
 {-| What every page is given by Main: the settings, who is signed in, what they may do and the
 seed of the Idempotency-Keys. A page never reads the session itself. `Out` is what a page asks
@@ -31,11 +31,35 @@ type Out
     | SessionEnded
     | SetPreference String String
     | SetName String
+    | NotifyUndoRole String RoleUndo
+
+
+{-| What an Undo toast needs to put a member's role back: who, in which tenant, and the role
+before (the page sends it with the version it then holds).
+-}
+type alias RoleUndo =
+    { tenantId : Int
+    , memberId : Int
+    , roleId : Int
+    }
 
 
 can : Context -> String -> Bool
 can context permission =
     List.member permission context.permissions
+
+
+{-| May the person do this inside a tenant? A member holds tenant permissions; a staff member's
+session lists platform permissions, and the staff roles that may change tenants (`tenant.update`:
+Admin and Support) may also change their members. The server decides in the end.
+-}
+canInTenant : Context -> String -> Bool
+canInTenant context permission =
+    if context.user.kind == "staff" then
+        can context "tenant.update"
+
+    else
+        can context permission
 
 
 fromSession : Settings -> String -> String -> Api.Session.Session -> Context

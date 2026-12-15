@@ -1,4 +1,4 @@
-module Pages exposing (Model, Msg, discard, enter, init, isDirty, keepDraft, overlays, update, view)
+module Pages exposing (Model, Msg, discard, enter, init, isDirty, keepDraft, overlays, undoRole, update, view)
 
 {-| The pages behind one union, so that Main stays small: each page has its model, message,
 `enter`, `update` and `view`. A page model survives moving between pages and is dropped when
@@ -10,11 +10,13 @@ import Html exposing (Html)
 import Klar.Overlay as Overlay exposing (Overlay)
 import Page.Appearance
 import Page.Dashboard
+import Page.Member
 import Page.Members
 import Page.NoAccess
 import Page.NotFound
 import Page.Profile
 import Page.TenantEdit
+import Page.TenantNew
 import Page.TenantOverview
 import Page.Tenants
 import Route exposing (Route)
@@ -27,6 +29,8 @@ type alias Model =
     , members : Page.Members.Model
     , profile : Page.Profile.Model
     , edit : Page.TenantEdit.Model
+    , member : Page.Member.Model
+    , new : Page.TenantNew.Model
     }
 
 
@@ -38,6 +42,8 @@ type Msg
     | ProfileMsg Page.Profile.Msg
     | AppearanceMsg Page.Appearance.Msg
     | EditMsg Page.TenantEdit.Msg
+    | MemberMsg Page.Member.Msg
+    | NewMsg Page.TenantNew.Msg
 
 
 init : Model
@@ -48,21 +54,30 @@ init =
     , members = Page.Members.init
     , profile = Page.Profile.init
     , edit = Page.TenantEdit.init
+    , member = Page.Member.init
+    , new = Page.TenantNew.init
     }
+
+
+{-| The message of an Undo toast for a member's role (Main wraps it in `PagesMsg`).
+-}
+undoRole : Context.RoleUndo -> Msg
+undoRole undo =
+    MemberMsg (Page.Member.undoRole undo)
 
 
 {-| Unsaved work on any page (the edit form): Main's `LeaveGuard` asks before leaving.
 -}
 isDirty : Model -> Bool
 isDirty model =
-    Page.TenantEdit.isDirty model.edit
+    Page.TenantEdit.isDirty model.edit || Page.TenantNew.isDirty model.new
 
 
 {-| "Leave" gave the unsaved work up: the edit page starts from the server next time.
 -}
 discard : Model -> Model
 discard model =
-    { model | edit = Page.TenantEdit.init }
+    { model | edit = Page.TenantEdit.init, new = Page.TenantNew.init }
 
 
 {-| The session ended (a 401): nothing is kept but an open draft, which is there again after
@@ -70,7 +85,7 @@ the person signs in (C13).
 -}
 keepDraft : Model -> Model
 keepDraft model =
-    { init | edit = model.edit }
+    { init | edit = model.edit, new = model.new }
 
 
 {-| What is shown for a route: a page, or one of the two status pages.
@@ -81,6 +96,8 @@ type Shown
     | Overview Int
     | Members Int
     | Edit Int
+    | Member Int Int
+    | New
     | Profile
     | Appearance
     | Missing
@@ -146,6 +163,20 @@ shown context route =
         Route.TenantEdit id ->
             tenantPage context id "org.update" Edit
 
+        Route.TenantMember id uid ->
+            tenantPage context id "member.read" (\i -> Member i uid)
+
+        Route.TenantNew ->
+            if isStaff context then
+                if Context.can context "tenant.create" then
+                    New
+
+                else
+                    Denied "tenant.create"
+
+            else
+                Missing
+
         Route.Profile ->
             Profile
 
@@ -196,6 +227,20 @@ enter context route query model =
             in
             ( { model | edit = next }, Cmd.map EditMsg cmd, out )
 
+        Member id uid ->
+            let
+                ( next, cmd, out ) =
+                    Page.Member.enter context id uid model.member
+            in
+            ( { model | member = next }, Cmd.map MemberMsg cmd, out )
+
+        New ->
+            let
+                ( next, cmd, out ) =
+                    Page.TenantNew.enter context model.new
+            in
+            ( { model | new = next }, Cmd.map NewMsg cmd, out )
+
         Profile ->
             let
                 ( next, cmd, out ) =
@@ -245,6 +290,20 @@ update context msg model =
             in
             ( { model | profile = next }, Cmd.map ProfileMsg cmd, out )
 
+        MemberMsg inner ->
+            let
+                ( next, cmd, out ) =
+                    Page.Member.update context inner model.member
+            in
+            ( { model | member = next }, Cmd.map MemberMsg cmd, out )
+
+        NewMsg inner ->
+            let
+                ( next, cmd, out ) =
+                    Page.TenantNew.update context inner model.new
+            in
+            ( { model | new = next }, Cmd.map NewMsg cmd, out )
+
         AppearanceMsg inner ->
             ( model, Cmd.none, Page.Appearance.update inner )
 
@@ -274,6 +333,12 @@ view context route model =
         Edit _ ->
             wrap EditMsg (Page.TenantEdit.view context model.edit)
 
+        Member _ _ ->
+            wrap MemberMsg (Page.Member.view context model.member)
+
+        New ->
+            wrap NewMsg (Page.TenantNew.view context model.new)
+
         Profile ->
             wrap ProfileMsg (Page.Profile.view context model.profile)
 
@@ -294,6 +359,9 @@ overlays context route model =
     case shown context route of
         Overview _ ->
             List.map (Overlay.map OverviewMsg) (Page.TenantOverview.overlays context model.overview)
+
+        Member _ _ ->
+            List.map (Overlay.map MemberMsg) (Page.Member.overlays context model.member)
 
         _ ->
             []
