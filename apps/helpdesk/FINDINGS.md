@@ -118,3 +118,18 @@ where, and the application workaround.
 - The split of `Main.elm` is by file (Types, View, Detail, six view modules), not yet by page state:
   the ticket list, the ticket screen and sign-in keep their state and update in Main/Detail. Main is 778
   lines (limit 800), not the 600 the plan asks for.
+
+## Slice S5 finished (run B13, 15 Dec 2026)
+
+- Both entries above are done. `Api.get` and `Api.write` take the `Locale` first and send it as
+  `Accept-Language`; every page passes its locale (from `Context` or its own `Settings`/`Locale`
+  argument). `Page.SignIn`, `Page.Tickets` and `Page.Ticket` own their state and update; the last two
+  take a `Context` and answer `Maybe Context.Out` (`Go`, `Address`, `SessionEnded`, `Notify`).
+  `Detail.elm` is gone; Main is 590 lines.
+- The address query of a `ServerList` (`toQueryString`) is documented as "the rule as JSON" without
+  the name of its parameter; the browser case R1 found it is `rule`. A line in
+  `ai/modules/Klar.ServerList.md` with the parameter names would let a test build an address
+  without reading the library.
+- Elm 0.19 lets two modules share an import alias (`import Api.Tickets as Api`,
+  `import Api.Session as Api`): the split of `Api` and `Copy` kept every call site of the older pages
+  unchanged. New code imports the split modules under their own names.

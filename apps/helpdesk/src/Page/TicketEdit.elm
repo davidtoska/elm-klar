@@ -7,6 +7,8 @@ Every write carries an Idempotency-Key that a retry reuses and an edit renews.
 -}
 
 import Api
+import Api.Session as Api
+import Api.Tickets as Api
 import Copy
 import Html exposing (Html)
 import Json.Encode as E
@@ -156,9 +158,9 @@ open l state =
         , ticketId = 0
       }
     , Cmd.batch
-        [ Api.get "/api/queues" Api.queue GotQueues
-        , Api.get "/api/users" Api.users GotUsers
-        , Api.get "/api/tags" Api.tags GotTags
+        [ Api.get l "/api/queues" Api.queue GotQueues
+        , Api.get l "/api/users" Api.users GotUsers
+        , Api.get l "/api/tags" Api.tags GotTags
         ]
     )
 
@@ -233,7 +235,7 @@ update l seed msg state =
                     ( { state | form = attempt.state, key = Just key, writes = writes }
                     , Cmd.batch
                         [ Cmd.map FormMsg attempt.cmd
-                        , Api.write "PUT" key ("/api/tickets/" ++ String.fromInt state.ticketId) (encode state.version request.values) Api.detail (Saved request.ticket)
+                        , Api.write l "PUT" key ("/api/tickets/" ++ String.fromInt state.ticketId) (encode state.version request.values) Api.detail (Saved request.ticket)
                         ]
                     , Stay
                     )
@@ -280,7 +282,7 @@ update l seed msg state =
                     ( { state | csat = attempt.state, csatKey = Just key, writes = writes }
                     , Cmd.batch
                         [ Cmd.map CsatMsg attempt.cmd
-                        , Api.write "POST" key ("/api/tickets/" ++ String.fromInt state.ticketId ++ "/csat") body Api.detail (CsatSaved request.ticket)
+                        , Api.write l "POST" key ("/api/tickets/" ++ String.fromInt state.ticketId ++ "/csat") body Api.detail (CsatSaved request.ticket)
                         ]
                     , Stay
                     )

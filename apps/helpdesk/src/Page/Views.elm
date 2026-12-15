@@ -6,6 +6,7 @@ the query of the list as the user left it (`current`), which can be edited.
 -}
 
 import Api
+import Api.Session as Api
 import Copy
 import Dict exposing (Dict)
 import Html exposing (Html)
@@ -101,8 +102,8 @@ decoder =
 
 {-| `current` is the query of the ticket list, the starting point of a new view.
 -}
-open : String -> State -> ( State, Cmd Msg, Out )
-open current state =
+open : Settings -> String -> State -> ( State, Cmd Msg, Out )
+open settings current state =
     ( { state
         | views = Remote.refresh state.views
         , query =
@@ -114,14 +115,14 @@ open current state =
         , notice = Nothing
         , confirming = Nothing
       }
-    , load
+    , load settings
     , Stay
     )
 
 
-load : Cmd Msg
-load =
-    Api.get "/api/views" decoder Got
+load : Settings -> Cmd Msg
+load settings =
+    Api.get (Settings.locale settings) "/api/views" decoder Got
 
 
 update : Settings -> String -> Msg -> State -> ( State, Cmd Msg, Out )
@@ -145,7 +146,7 @@ update settings seed msg state =
                 ( { state | views = Remote.settle state.views (Err error.problem) }, Cmd.none, Stay )
 
         Retry ->
-            ( { state | views = Remote.refresh state.views }, load, Stay )
+            ( { state | views = Remote.refresh state.views }, load settings, Stay )
 
         Name value ->
             ( { state | name = value, errors = Dict.remove "name" state.errors, key = Nothing }, Cmd.none, Stay )
@@ -176,7 +177,7 @@ update settings seed msg state =
                         E.object [ ( "name", E.string state.name ), ( "query", E.string state.query ), ( "shared", E.bool state.shared ) ]
                 in
                 ( { state | pending = True, key = Just key, writes = writes, errors = Dict.empty, message = Nothing }
-                , Api.write "POST" key "/api/views" body Api.empty Created
+                , Api.write (Settings.locale settings) "POST" key "/api/views" body Api.empty Created
                 , Stay
                 )
 
@@ -189,7 +190,7 @@ update settings seed msg state =
                 , views = Remote.refresh state.views
                 , notice = Just ( Theme.Success, Copy.p l "Visningen er lagret." "The view is saved." )
               }
-            , load
+            , load settings
             , Stay
             )
 
@@ -212,13 +213,13 @@ update settings seed msg state =
                     seed ++ "-v" ++ String.fromInt (state.writes + 1)
             in
             ( { state | writes = state.writes + 1, pending = True }
-            , Api.write "DELETE" key ("/api/views/" ++ String.fromInt id) E.null Api.empty Deleted
+            , Api.write (Settings.locale settings) "DELETE" key ("/api/views/" ++ String.fromInt id) E.null Api.empty Deleted
             , Stay
             )
 
         Deleted (Ok ()) ->
             ( { state | pending = False, confirming = Nothing, views = Remote.refresh state.views, notice = Just ( Theme.Success, Copy.p l "Visningen er slettet." "The view is deleted." ) }
-            , load
+            , load settings
             , Stay
             )
 

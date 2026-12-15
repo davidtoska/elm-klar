@@ -1,16 +1,16 @@
-module Types exposing (Model, Msg(..), Reply, Session(..), SignInForm, freshKey, modeFromKey, seed, withUser)
+module Types exposing (Model, Msg(..), Session(..), freshKey, modeFromKey, seed, withUser)
 
 {-| The model and the messages of the application, shared by `Main` (update) and `View`.
+The pages own their state; Main holds one field per page and the session.
 -}
 
 import Api
+import Api.Session as Api
 import Browser.Navigation as Nav
 import Klar.AppShell as AppShell
 import Klar.Locale as Locale
 import Klar.Menu as Menu
-import Klar.PasswordInput as PasswordInput
 import Klar.Remote exposing (Remote)
-import Klar.ServerList as ServerList
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Shortcut as Shortcut
 import Klar.Theme as Theme
@@ -23,7 +23,7 @@ import Page.Organisations
 import Page.SignIn
 import Page.Sla
 import Page.Ticket
-import Page.TicketEdit
+import Page.Tickets
 import Page.Views
 import Route exposing (Route)
 import Time
@@ -39,31 +39,18 @@ type Session
     | SignedIn Api.User
 
 
-type alias SignInForm =
-    Page.SignIn.Form
-
-
-type alias Reply =
-    Page.Ticket.Reply
-
-
 type alias Model =
     { key : Nav.Key
     , route : Route
     , shell : AppShell.State Route
     , settings : Settings
     , session : Session
-    , signIn : SignInForm
+    , signIn : Page.SignIn.Form
     , userMenu : Menu.State
     , demoUsers : List Api.DemoUser
-    , macroMenu : Menu.State
-    , tickets : ServerList.State Int Api.Ticket
-    , queues : Remote (List Api.QueueInfo)
     , dashboard : Remote Api.Dashboard
-    , detailId : Int
-    , detail : Remote Api.Detail
-    , macros : Remote (List Api.Macro)
-    , reply : Reply
+    , tickets : Page.Tickets.State
+    , ticket : Page.Ticket.State
     , customers : Page.Customers.State
     , organisations : Page.Organisations.State
     , myQueue : Page.MyQueue.State
@@ -73,7 +60,6 @@ type alias Model =
     , audit : Page.Audit.State
     , shortcuts : Shortcut.State
     , newTicket : Page.NewTicket.State
-    , edit : Page.TicketEdit.State
     , notice : Maybe ( Theme.Tone, String )
     , started : Int
     , writes : Int
@@ -85,20 +71,15 @@ type Msg
     | Clock Time.Zone Time.Posix
     | Tick Time.Posix
     | GotSession (Result Api.Failure Api.User)
-    | EmailInput String
-    | PasswordMsg PasswordInput.Msg
-    | SubmitSignIn
-    | DemoSignIn String String
-    | SignedInAs (Result Api.Failure Api.User)
+    | SignInMsg Page.SignIn.Msg
     | SignOut
     | GotDemoUsers (Result Api.Failure (List Api.DemoUser))
     | SwitchDemo String
     | Switched (Result Api.Failure Api.User)
     | SignedOutDone (Result Api.Failure ())
     | UserMenuMsg Menu.Msg
-    | MacroMenuMsg Menu.Msg
-    | TicketsMsg (ServerList.Msg Api.Ticket)
-    | GotTickets ServerList.Request (Result Api.Failure (ServerList.Answer Api.Ticket))
+    | TicketsMsg Page.Tickets.Msg
+    | TicketMsg Page.Ticket.Msg
     | CustomersMsg Page.Customers.Msg
     | OrganisationsMsg Page.Organisations.Msg
     | NewTicketMsg Page.NewTicket.Msg
@@ -108,21 +89,8 @@ type Msg
     | ViewsMsg Page.Views.Msg
     | AuditMsg Page.Audit.Msg
     | ShortcutMsg Shortcut.Msg
-    | EditMsg Page.TicketEdit.Msg
-    | GotQueues (Result Api.Failure (List Api.QueueInfo))
     | GotDashboard (Result Api.Failure Api.Dashboard)
     | RetryDashboard
-    | GotDetail Int (Result Api.Failure Api.Detail)
-    | GotMacros (Result Api.Failure (List Api.Macro))
-    | RetryDetail
-    | ReplyInput String
-    | ReplyInternal Bool
-    | SendReply
-    | Replied Int (Result Api.Failure Api.Detail)
-    | AssignToMe
-    | SetStatus String
-    | ApplyMacro Int
-    | Changed Int (Result Api.Failure Api.Detail)
     | SetLanguage String
     | SetMode String
     | SettingsSaved (Result Api.Failure ())

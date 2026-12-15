@@ -5,7 +5,10 @@ customer detail with its tickets.
 -}
 
 import Api
+import Api.Tickets as Api
 import Copy
+import Copy.Customers as Copy
+import Copy.Session as Copy
 import Fmt
 import Html exposing (Html)
 import Html.Attributes as Attr
@@ -16,6 +19,7 @@ import Klar.DescriptionList as DescriptionList
 import Klar.EmptyState as EmptyState
 import Klar.Ids as Ids
 import Klar.Layout as Layout
+import Klar.Locale exposing (Locale)
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
@@ -66,8 +70,8 @@ init =
 -- LOADING
 
 
-openList : String -> State -> ( State, Cmd Msg, Out )
-openList query state =
+openList : Locale -> String -> State -> ( State, Cmd Msg, Out )
+openList l query state =
     let
         plan =
             if ServerList.toQueryString state.list == query && Remote.toMaybe (ServerList.rows state.list) /= Nothing && not (Remote.isFailed (ServerList.rows state.list)) then
@@ -84,15 +88,16 @@ openList query state =
                 else
                     fromAddress
     in
-    follow query plan state
+    follow l query plan state
 
 
-openDetail : Int -> State -> ( State, Cmd Msg, Out )
-openDetail id state =
+openDetail : Locale -> Int -> State -> ( State, Cmd Msg, Out )
+openDetail l id state =
     ( { state | id = id, customer = Remote.Loading, tickets = Remote.Loading }
     , Cmd.batch
-        [ Api.get ("/api/customers/" ++ String.fromInt id) Api.customer (GotCustomer id)
-        , Api.get (Builder.absolute [ "api", "tickets" ] [ Builder.int "customer" id, Builder.int "pageSize" 100, Builder.string "sort" "created", Builder.string "dir" "desc" ])
+        [ Api.get l ("/api/customers/" ++ String.fromInt id) Api.customer (GotCustomer id)
+        , Api.get l
+            (Builder.absolute [ "api", "tickets" ] [ Builder.int "customer" id, Builder.int "pageSize" 100, Builder.string "sort" "created", Builder.string "dir" "desc" ])
             (Api.page Api.ticket)
             (GotTickets id)
         ]
@@ -100,14 +105,14 @@ openDetail id state =
     )
 
 
-follow : String -> ServerList.Step Int Api.Customer -> State -> ( State, Cmd Msg, Out )
-follow current plan state =
+follow : Locale -> String -> ServerList.Step Int Api.Customer -> State -> ( State, Cmd Msg, Out )
+follow l current plan state =
     let
         query =
             ServerList.toQueryString plan.state
     in
     ( { state | list = plan.state }
-    , Cmd.batch (Cmd.map ListMsg plan.cmd :: List.map fetch plan.requests)
+    , Cmd.batch (Cmd.map ListMsg plan.cmd :: List.map (fetch l) plan.requests)
     , if query /= current then
         Address query
 
@@ -116,9 +121,10 @@ follow current plan state =
     )
 
 
-fetch : ServerList.Request -> Cmd Msg
-fetch request =
-    Api.get (Api.listUrl "customers" [] [] [] request)
+fetch : Locale -> ServerList.Request -> Cmd Msg
+fetch l request =
+    Api.get l
+        (Api.listUrl "customers" [] [] [] request)
         (D.map2 ServerList.Answer (D.field "items" (D.list Api.customer)) (D.map Just (D.field "total" D.int)))
         (GotList request)
 
@@ -127,21 +133,21 @@ fetch request =
 -- UPDATE
 
 
-update : String -> Msg -> State -> ( State, Cmd Msg, Out )
-update current msg state =
+update : Locale -> String -> Msg -> State -> ( State, Cmd Msg, Out )
+update l current msg state =
     case msg of
         ListMsg inner ->
-            follow current (ServerList.update inner state.list) state
+            follow l current (ServerList.update inner state.list) state
 
         GotList request (Ok answer) ->
-            follow current (ServerList.update (ServerList.got request (Ok answer)) state.list) state
+            follow l current (ServerList.update (ServerList.got request (Ok answer)) state.list) state
 
         GotList request (Err error) ->
             if Remote.kind error.problem == Remote.unauthorized then
                 ( state, Cmd.none, Expired )
 
             else
-                follow current (ServerList.update (ServerList.got request (Err error.problem)) state.list) state
+                follow l current (ServerList.update (ServerList.got request (Err error.problem)) state.list) state
 
         GotCustomer id result ->
             if id /= state.id then
@@ -175,7 +181,7 @@ update current msg state =
             ( { state | table = table }, Cmd.map TableMsg cmd, Stay )
 
         Retry ->
-            openDetail state.id { state | customer = Remote.refresh state.customer, tickets = Remote.refresh state.tickets }
+            openDetail l state.id { state | customer = Remote.refresh state.customer, tickets = Remote.refresh state.tickets }
 
 
 unauthorized : Api.Failure -> Out

@@ -7,6 +7,8 @@ the whole application) and arrive here as `Assign`, `Advance` and `OpenSelected`
 -}
 
 import Api
+import Api.Session as Api
+import Api.Tickets as Api
 import Copy
 import Fmt
 import Html exposing (Html)
@@ -75,14 +77,14 @@ init =
     }
 
 
-open : State -> ( State, Cmd Msg, Out )
-open state =
-    ( { state | items = Remote.refresh state.items, notice = Nothing }, fetch state.scope, Stay )
+open : Locale.Locale -> State -> ( State, Cmd Msg, Out )
+open l state =
+    ( { state | items = Remote.refresh state.items, notice = Nothing }, fetch l state.scope, Stay )
 
 
-fetch : Scope -> Cmd Msg
-fetch scope =
-    Api.get
+fetch : Locale.Locale -> Scope -> Cmd Msg
+fetch l scope =
+    Api.get l
         (Builder.absolute [ "api", "tickets" ]
             [ Builder.string "assignee"
                 (case scope of
@@ -149,7 +151,7 @@ update l user seed msg state =
                     else
                         Mine
             in
-            ( { state | scope = scope, items = Remote.Loading, notice = Nothing, queue = WorkQueue.setSelected Ids.int Nothing state.queue }, fetch scope, Stay )
+            ( { state | scope = scope, items = Remote.Loading, notice = Nothing, queue = WorkQueue.setSelected Ids.int Nothing state.queue }, fetch l scope, Stay )
 
         Got scope (Ok items) ->
             if scope == state.scope then
@@ -169,7 +171,7 @@ update l user seed msg state =
                 ( state, Cmd.none, Stay )
 
         Retry ->
-            ( { state | items = Remote.refresh state.items }, fetch state.scope, Stay )
+            ( { state | items = Remote.refresh state.items }, fetch l state.scope, Stay )
 
         Assign ->
             case selected state of
@@ -178,7 +180,7 @@ update l user seed msg state =
                         ( { state | notice = Just ( Theme.Info, Copy.p l "Saken er allerede din." "This ticket is already yours." ) }, Cmd.none, Stay )
 
                     else
-                        write seed state ticket { assignee = Just user.id, status = ticket.status }
+                        write l seed state ticket { assignee = Just user.id, status = ticket.status }
 
                 Nothing ->
                     ( state, Cmd.none, Stay )
@@ -186,7 +188,7 @@ update l user seed msg state =
         Advance ->
             case selected state |> Maybe.andThen (\t -> nextStatus t.status |> Maybe.map (\s -> ( t, s ))) of
                 Just ( ticket, status ) ->
-                    write seed state ticket { assignee = ticket.assigneeId, status = status }
+                    write l seed state ticket { assignee = ticket.assigneeId, status = status }
 
                 Nothing ->
                     ( state, Cmd.none, Stay )
@@ -233,7 +235,7 @@ update l user seed msg state =
                 ( state, Cmd.none, Expired )
 
             else if error.status == 409 && error.code == "conflict" then
-                ( { state | busy = False, notice = Just ( Theme.Warning, Copy.conflict l ), items = Remote.refresh state.items }, fetch state.scope, Stay )
+                ( { state | busy = False, notice = Just ( Theme.Warning, Copy.conflict l ), items = Remote.refresh state.items }, fetch l state.scope, Stay )
 
             else
                 ( { state | busy = False, notice = Just ( Theme.Danger, error.message ) }, Cmd.none, Stay )
@@ -242,8 +244,8 @@ update l user seed msg state =
             ( { state | notice = Nothing }, Cmd.none, Stay )
 
 
-write : String -> State -> Api.Ticket -> { assignee : Maybe Int, status : String } -> ( State, Cmd Msg, Out )
-write seed state ticket change =
+write : Locale.Locale -> String -> State -> Api.Ticket -> { assignee : Maybe Int, status : String } -> ( State, Cmd Msg, Out )
+write l seed state ticket change =
     if state.busy then
         ( state, Cmd.none, Stay )
 
@@ -264,7 +266,7 @@ write seed state ticket change =
                     ]
         in
         ( { state | busy = True, writes = state.writes + 1, notice = Nothing }
-        , Api.write "PUT" key ("/api/tickets/" ++ String.fromInt ticket.id) body Api.detail (Changed ticket.id)
+        , Api.write l "PUT" key ("/api/tickets/" ++ String.fromInt ticket.id) body Api.detail (Changed ticket.id)
         , Stay
         )
 
