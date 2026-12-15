@@ -11,7 +11,7 @@ customers, invoices) keep their query in the address and survive a reload, an un
 Not found inside the shell, and a route the role may not open shows No access. Built screens:
 sign-in, dashboard, accounts, journal, customers, invoices (five filters), periods (close
 workflow), audit log (controllers), settings, and the five pages of run B3 (account, customer,
-journal entry, new entry, invoice), of which account, entry, new entry and invoice keep their texts in `Copy.Legacy`
+journal entry, new entry, invoice), of which entry, new entry and invoice keep their texts in `Copy.Legacy`
 until their slices replace them. Customers (S7) are the reference: list with saved views and the server CSV, detail page
 with tabs, tiles, chart, statement, history and notes in place, form with the leave guard. Reconciliation and reports have no page yet and no navigation entry. Browser cases
 C1, C2, C3, C4, C6, C7, C9, C10 and C12 and the two S7 customer cases run in `scripts/browser.test.mjs`. The product plan is
@@ -55,8 +55,8 @@ Flags of the server (`go run ./server`): `--port` (default 8801, 0 picks one), `
 
 ```sh
 npm test               # go test ./server (temporary databases; the full seed test takes a few seconds)
-npm run test:browser   # the browser cases (C1, C1 for all eight active demo users, Switch demo user, C3, C4, Not found, C9 language and C10 dark and compact survive a reload and a new sign-in, C2 deep link and sign out, C12 empty and failed: 10 cases); needs Chrome or Edge, builds the server into a temp directory
-npm run test:elm       # elm-test --offline: tests/RouteTest.elm, tests/ApiTest.elm (40 cases)
+npm run test:browser   # the browser cases (C1, C1 for all eight active demo users, Switch demo user, C3, C4, Not found, C9 language and C10 dark and compact survive a reload and a new sign-in, C2 deep link and sign out, C12 empty and failed, S7 customers, C6, C7, S7 customer page, S9 chart and ledger, S9 account form: 17 cases); needs Chrome or Edge, builds the server into a temp directory
+npm run test:elm       # elm-test --offline: tests/RouteTest.elm, tests/ApiTest.elm, tests/CustomerFormTest.elm, tests/AccountFormTest.elm
 npm run verify         # build + go test + elm-test + browser cases
 ```
 

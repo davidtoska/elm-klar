@@ -473,3 +473,74 @@ test('S7 customer page: tabs, tiles, notes in place, leave guard, CSV and a save
   await page.wait(`location.search.includes('overdue=true')`, 'the view applied to the address');
   assert.deepEqual(problems(page, /401|Failed to load resource/), []);
 });
+
+// S9: typing 1920 in the chart's filter lands on the bank account; its ledger closes at the
+// tree's balance; the ledger has no sortable header and no search; a counterparty hides the running
+// balance; the CSV link answers total + 1 lines.
+test('S9 chart and ledger: 1920 finds the bank account, the ledger agrees with the tree, a counterparty hides the running balance', { timeout: 60000 * 5 }, async () => {
+  await asController();
+  const tree = (await api(app.url, cookie, 'GET', '/api/accounts/tree')).body.items;
+  const bank = tree.find(a => a.code === '1920');
+  await visit('/accounts');
+  await settled('Chart of accounts');
+  await page.evaluate(`document.querySelector('input[placeholder="Filter accounts: code or name"]').focus()`);
+  await page.send('Input.insertText', { text: '1920' });
+  await page.wait(`!!document.querySelector('#account-open-ledger')`, 'the detail of the chosen account');
+  await see(page, 'Balance today');
+  await click(page, 'link', 'Open ledger').catch(async () => { await page.evaluate(`document.querySelector('#account-open-ledger').click()`); });
+  await page.wait(`location.pathname === '/accounts/${bank.id}'`, 'the ledger address');
+  await settled(null);
+  await page.wait(`!!document.querySelector('#ledger-closing')`, 'the closing balance');
+  const digits = text => text.replace(/\D/g, '').replace(/^0+/, '');
+  const closing = digits(await page.evaluate(`document.querySelector('#ledger-closing').innerText`));
+  assert.equal(closing, digits((Math.abs(bank.balance) / 100).toFixed(2)), 'the ledger closes at the balance of the tree');
+  assert.equal(await page.evaluate(`document.querySelectorAll('thead button, thead [aria-sort]').length`), 0, 'no sortable header');
+  assert.equal(await page.evaluate(`document.querySelectorAll('input[type=search]').length`), 0, 'no search box');
+  assert.ok(await page.evaluate(`document.body.innerText.includes('Running balance')`), 'the running balance is shown');
+
+  // The CSV link: total + 1 lines.
+  const total = (await api(app.url, cookie, 'GET', `/api/accounts/${bank.id}/lines?pageSize=1`)).body.total;
+  const href = await page.evaluate(`document.querySelector('#ledger-export')?.getAttribute('href')`);
+  assert.match(href, new RegExp(`^/api/accounts/${bank.id}/lines/export\\.csv`));
+  const csv = await fetch(app.url + href, { headers: { Cookie: cookie } });
+  assert.match(csv.headers.get('content-type'), /text\/csv/);
+  assert.equal((await csv.text()).replace(/^﻿/, '').trim().split(/\r?\n/).length, total + 1, 'total + 1 lines');
+
+  // A counterparty on the receivables account hides the running balance and keeps the filter in the address.
+  const receivables = tree.find(a => a.code === '1500');
+  const invoice = (await api(app.url, cookie, 'GET', '/api/invoices?status=issued&pageSize=1')).body.items[0];
+  await visit(`/accounts/${receivables.id}?customer=${invoice.customerId}`);
+  await settled(null);
+  await page.wait(`!!document.querySelector('#ledger-closing')`, 'the totals');
+  assert.ok(await page.evaluate(`!document.querySelector('thead')?.innerText.includes('Running balance')`), 'no running balance with a counterparty');
+  assert.ok(await page.evaluate(`document.body.innerText.includes('not shown while a counterparty is set')`), 'the page says why');
+  assert.match(await page.evaluate('location.search'), new RegExp(`customer=${invoice.customerId}`));
+  assert.deepEqual(problems(page, /401|Failed to load resource/), []);
+});
+
+// S9: the account form puts a duplicate code on its field, saves a sub-account, and says why a system account's fields are locked.
+test('S9 account form: a duplicate code lands on the field, a system account says what is locked', { timeout: 60000 * 4 }, async () => {
+  await asController();
+  const tree = (await api(app.url, cookie, 'GET', '/api/accounts/tree')).body.items;
+  const bank = tree.find(a => a.code === '1920');
+  const before = (await api(app.url, cookie, 'GET', '/api/accounts?pageSize=1')).body.total;
+  await visit('/accounts/new');
+  await settled('New account');
+  await fill(page, 'Code', '1920');
+  await fill(page, 'Name (English)', 'S9 duplicate');
+  await click(page, 'button', 'Save');
+  await see(page, 'Another account already uses this code');
+  assert.equal((await api(app.url, cookie, 'GET', '/api/accounts?pageSize=1')).body.total, before, 'nothing was created');
+  await fill(page, 'Code', '1925');
+  await fill(page, 'Name (Norwegian)', 'S9 sparekonto');
+  await click(page, 'button', 'Save');
+  await page.wait(`location.pathname.startsWith('/accounts/') && !location.pathname.endsWith('/new')`, 'the ledger of the new account');
+  assert.equal((await api(app.url, cookie, 'GET', '/api/accounts?pageSize=1')).body.total, before + 1, 'one account was created');
+
+  await visit(`/accounts/${bank.id}/edit`);
+  await settled('Edit account');
+  await see(page, 'System account: some fields are locked');
+  assert.ok(await page.evaluate(`Array.from(document.querySelectorAll('input')).some(e => e.readOnly && e.value === '1920')`), 'the code is read-only');
+  await see(page, 'Locked: system account');
+  assert.deepEqual(problems(page, /401|422|Failed to load resource/), []);
+});

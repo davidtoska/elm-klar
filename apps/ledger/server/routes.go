@@ -27,6 +27,7 @@ var routeTable = []route{
 	{kind: kindRead, method: "GET", pattern: "/api/accounts", permission: "ledger.read", handler: listAccounts},
 	{kind: kindRead, method: "GET", pattern: "/api/accounts/tree", permission: "ledger.read", handler: accountTree},
 	{kind: kindRead, method: "GET", pattern: "/api/accounts/{id}/lines", permission: "ledger.read", handler: accountLines},
+	{kind: kindRead, method: "GET", pattern: "/api/accounts/{id}/trend", permission: "ledger.read", handler: accountTrend},
 	{kind: kindRead, method: "GET", pattern: "/api/accounts/{id}/lines/export.csv", permission: "ledger.read", handler: exportAccountLines},
 	{kind: kindWrite, method: "POST", pattern: "/api/accounts", permission: "account.manage", handler: createAccount},
 	{kind: kindRead, method: "GET", pattern: "/api/accounts/{id}", permission: "ledger.read", handler: getAccount},
