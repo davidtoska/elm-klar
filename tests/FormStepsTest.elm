@@ -451,7 +451,8 @@ rowDirty =
                     |> Form.revert form
                     |> addContact
                     |> contactKeys
-                    |> Expect.equal [ "s-contacts-2-name", "s-contacts-3-name", "s-contacts-4-name" ]
+                    -- fillRows reused the first row (1) and added 2, so the next is 3
+                    |> Expect.equal [ "s-contacts-1-name", "s-contacts-2-name", "s-contacts-3-name" ]
         ]
 
 

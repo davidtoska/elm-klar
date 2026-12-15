@@ -1763,9 +1763,9 @@ rowFields field state =
             handles
 
 
-{-| Loads a list of records into the rows of a group: the rows that are there are
-replaced by one new row for each item, and `fill` puts the item in the row's
-fields. Like `set`, it does not change the baseline; call `markClean` after a
+{-| Loads a list of records into the rows of a group: one row for each item, the
+rows that are there reused in order (their ids kept, their fields emptied), and
+`fill` puts the item in the row's fields. Like `set`, it does not change the baseline; call `markClean` after a
 load.
 
     Fm.fillRows f.contacts
@@ -1792,8 +1792,19 @@ fillRows ((Field field) as handle) fill items (State data) =
                         _ ->
                             1
 
+                -- The rows that are there keep their ids, in order, so the DOM ids of
+                -- their controls stay the same (`domId`, `Klar.focus`, ARIA references);
+                -- only the rows beyond them get new ids. A kept row's own groups of rows
+                -- start again from their declaration, numbered on from their old `next`
+                -- (`seedAfter`), so a nested id is never given to a second row.
+                kept =
+                    List.take (List.length items) (rowIds field.key data)
+
+                added =
+                    List.length items - List.length kept
+
                 ids =
-                    List.range next (next + List.length items - 1)
+                    kept ++ List.range next (next + added - 1)
 
                 -- the slots of the group's own rows, not of a field whose label starts like the group's
                 under key =
@@ -1805,15 +1816,52 @@ fillRows ((Field field) as handle) fill items (State data) =
                             | slots =
                                 data.slots
                                     |> Dict.filter (\key _ -> not (under key))
-                                    |> Dict.union (seed (List.concatMap (\id -> plan.defsAt (rowPrefix field.key id)) ids))
-                                    |> Dict.insert field.key (SRows { order = ids, next = next + List.length items })
+                                    |> Dict.union (seedAfter data.slots (List.concatMap (\id -> plan.defsAt (rowPrefix field.key id)) ids))
+                                    |> Dict.insert field.key (SRows { order = ids, next = next + added })
                             , touched = Set.filter (not << under) data.touched
                             , server = Dict.filter (\key _ -> not (under key)) data.server
                             , asked = Dict.filter (\key _ -> not (under key)) data.asked
+                            , outside = List.filter (\found -> not (under found.field)) data.outside
                         }
             in
             List.map2 fill items (rowFields handle emptied)
                 |> List.foldl (\apply state -> apply state) emptied
+
+
+{-| `seed` for the rows `fillRows` makes: a group of rows that had slots before
+(a nested group of a row that keeps its id) numbers its first rows on from its
+old `next`, so its new rows never get the id of a row it had; a group that is
+new starts at 1, as in `seed`.
+-}
+seedAfter : Dict String Slot -> List Def -> Dict String Slot
+seedAfter old defs =
+    List.foldl
+        (\def all ->
+            Dict.union
+                (case def.rows of
+                    Nothing ->
+                        seedOne def
+
+                    Just (RowsPlan inner) ->
+                        let
+                            first =
+                                case Dict.get def.key old of
+                                    Just (SRows group) ->
+                                        group.next
+
+                                    _ ->
+                                        1
+
+                            ids =
+                                List.range first (first + inner.minimum - 1)
+                        in
+                        seedAfter old (List.concatMap (\id -> inner.defsAt (rowPrefix def.key id)) ids)
+                            |> Dict.insert def.key (SRows { order = ids, next = first + inner.minimum })
+                )
+                all
+        )
+        Dict.empty
+        defs
 
 
 {-| The record the form produces, or all the problems, in the order of the
