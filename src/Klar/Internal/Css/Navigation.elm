@@ -822,6 +822,12 @@ css =
   }
 }
 
+/* The drawer of a narrow AppShell shows the labels with the collapsed flag still set:
+   no tooltip that repeats them (SideNav gives the links of the rail a data-tip). */
+@container klar-app-shell (max-width: 899px) {
+  .klar-app-shell__sidebar .klar-side-nav__link[data-tip]::after { display: none; }
+}
+
 /* Windows high contrast: the tint and the accent bar of the current link are gone,
    so it gets an outline, and the bar is painted in the system color. */
 @media (forced-colors: active) {

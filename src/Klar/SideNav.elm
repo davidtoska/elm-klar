@@ -70,8 +70,9 @@ toggles it, and the application can call `expandGroup`, `collapseGroup` and
 from somewhere else (the browser's back button, a link
 in the page), so the current link is never hidden inside a closed group.
 
-`collapsed` shows icons only. The labels stay in the page for screen readers and
-every link has a `title` tooltip. A group then opens as a flyout to the right of
+`collapsed` shows icons only. The labels stay in the page as the accessible names, and
+every top-level link shows its label as a tooltip on hover and on keyboard focus
+(see [Klar.Tooltip](Klar-Tooltip); Escape hides it). A group then opens as a flyout to the right of
 its icon while it has the mouse or the keyboard focus. With
 [Klar.AppShell](Klar-AppShell)'s state the shell keeps this flag itself (its toggle flips it);
 on narrow screens the sidebar is a drawer and always shows labels.
@@ -80,7 +81,11 @@ Touch and pen: a device without hover has no mouse to open the flyout, so a
 tap on the icon of a group opens it and it stays open until the group is tapped
 again (the same open state as the arrow keys use).
 
-Keyboard: Tab moves between links as usual. Arrow Up and Down also move to the
+Keyboard: this is a list of links with disclosure groups (the WAI-ARIA disclosure
+navigation pattern), not a menu or a tree, so every link and every group is a tab stop
+of its own and Tab moves between them as usual. A group is a button with
+`aria-expanded` (and `aria-controls` while its entries are in the page): Enter or Space
+opens and closes it. Arrow Up and Down also move to the
 previous and next visible entry, Home and End to the first and last. Arrow Right opens
 a closed group and then moves to its first entry; Arrow Left closes an open group, and
 on an entry inside a group moves to the group. Disabled links are skipped. The menu is a `nav` landmark, named by `ariaLabel`
@@ -135,6 +140,7 @@ import Klar.Internal as Internal
 import Klar.Internal.Event as Event
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Settings as Settings exposing (Settings)
+import Klar.Tooltip as Tooltip
 
 
 textOf : Ids key -> key -> String
@@ -361,8 +367,9 @@ current value =
     Attribute (\config -> { config | current = Just value })
 
 
-{-| Shows icons only: the labels stay in the page for screen readers, counts
-become small dots, badges are hidden and a group opens as a flyout. Default
+{-| Shows icons only: the labels stay in the page for screen readers and are the
+tooltips of the links, counts become small dots, badges are hidden and a group
+opens as a flyout. Default
 `False`. With [Klar.AppShell](Klar-AppShell)'s state the shell sets it; a hand-wired
 shell passes the same flag to `AppShell.sidebarCollapsed`.
 -}
@@ -831,29 +838,43 @@ viewLink context depth data =
     Html.li [ Internal.cls [ "klar-side-nav__item" ] ]
         [ if data.disabled then
             Html.span
-                [ Internal.cls classes
-                , Attr.attribute "role" "link"
-                , Attr.attribute "aria-disabled" "true"
-                , Internal.attrIf context.config.collapsed (Attr.title data.label)
-                , depthStyle depth
-                ]
+                ([ Internal.cls classes
+                 , Attr.attribute "role" "link"
+                 , Attr.attribute "aria-disabled" "true"
+                 , depthStyle depth
+                 ]
+                    ++ railTip context depth data.label
+                )
                 content
 
           else
             Html.a
-                [ Internal.cls classes
-                , Attr.href data.href
-                , Attr.id domId
-
-                -- the label is hidden in the collapsed menu: the tooltip names the icon
-                , Internal.attrIf context.config.collapsed (Attr.title data.label)
-                , Internal.attrIf isCurrent (Attr.attribute "aria-current" "page")
-                , Internal.attrMaybe (\toMsg -> onPlainClick (toMsg data.value)) context.config.onSelect
-                , arrowKeys context domId []
-                , depthStyle depth
-                ]
+                ([ Internal.cls classes
+                 , Attr.href data.href
+                 , Attr.id domId
+                 , Internal.attrIf isCurrent (Attr.attribute "aria-current" "page")
+                 , Internal.attrMaybe (\toMsg -> onPlainClick (toMsg data.value)) context.config.onSelect
+                 , arrowKeys context domId []
+                 , depthStyle depth
+                 ]
+                    ++ railTip context depth data.label
+                )
                 content
         ]
+
+
+{-| The tooltip of a link in the icon rail: its label is hidden there (it stays in the
+page as the link's accessible name), so the tip shows it on hover and on keyboard focus,
+which a `title` does not. A link in a flyout shows its label and gets no tip, and the
+stylesheet hides the tip in the drawer of a narrow `AppShell`, where the labels show.
+-}
+railTip : Context key msg -> Int -> String -> List (Html.Attribute msg)
+railTip context depth label =
+    if context.config.collapsed && depth == 0 then
+        Tooltip.attrs [] label
+
+    else
+        []
 
 
 viewAside : Locale -> Maybe Int -> Maybe (Html msg) -> Html msg
