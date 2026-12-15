@@ -10,6 +10,7 @@ module Api exposing
     , calendarBody
     , calendarList
     , calendarsUrl
+    , call
     , config
     , connection
     , connectionWrite
