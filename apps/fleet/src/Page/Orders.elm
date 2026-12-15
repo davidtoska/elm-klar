@@ -8,6 +8,7 @@ the whole answer.
 import Api exposing (Order)
 import Context exposing (Context)
 import Copy
+import Copy.OrderForm as FormWords
 import Copy.OrderPage as Copy2
 import Copy.Orders as Words
 import Html exposing (Html)
@@ -32,11 +33,12 @@ type alias Config msg =
     , page : Lists.Page Order
     , toMsg : Lists.Msg Order -> msg
     , onOpen : String -> msg
+    , canWrite : Bool
     }
 
 
-{-| The row menu: open the order, or its delivery note. Edit and duplicate join it with the
-order form (F9).
+{-| The row menu: open the order, edit it (while it can still be edited), duplicate it, or open its
+delivery note.
 -}
 rowMenu : Config msg -> Order -> List (Menu.Item msg)
 rowMenu config order =
@@ -49,9 +51,20 @@ rowMenu config order =
     in
     -- KLAR GAP: Menu.item takes only a message, so a menu entry cannot be a link (no href, no
     -- new tab); the entries navigate through a Main message instead.
-    [ Menu.item (Words.openOrder locale) (config.onOpen path) |> Menu.withIcon Icon.eye
-    , Menu.item (Words.deliveryNote locale) (config.onOpen ("/print/delivery-note/" ++ String.fromInt order.id)) |> Menu.withIcon Icon.print
-    ]
+    List.concat
+        [ [ Menu.item (Words.openOrder locale) (config.onOpen path) |> Menu.withIcon Icon.eye ]
+        , if config.canWrite && List.member order.status [ "new", "on_hold", "planned" ] then
+            [ Menu.item (FormWords.edit locale) (config.onOpen (path ++ "/edit")) |> Menu.withIcon Icon.edit ]
+
+          else
+            []
+        , if config.canWrite then
+            [ Menu.item (FormWords.duplicate locale) (config.onOpen (path ++ "/duplicate")) |> Menu.withIcon Icon.copy ]
+
+          else
+            []
+        , [ Menu.item (Words.deliveryNote locale) (config.onOpen ("/print/delivery-note/" ++ String.fromInt order.id)) |> Menu.withIcon Icon.print ]
+        ]
 
 
 view : Config msg -> Html msg
@@ -67,7 +80,14 @@ view config =
         [ PageHeader.view
             [ PageHeader.title (Copy.orders locale)
             , PageHeader.actions
-                [ Button.view [ Button.secondary, Button.icon Icon.refresh, Button.onClick (config.toMsg Lists.Refresh), Button.settings settings ] (Copy.refresh locale) ]
+                ((if config.canWrite then
+                    [ Button.view [ Button.primary, Button.id "orders-new", Button.icon Icon.plus, Button.href (Link.internal "/orders/new"), Button.settings settings ] (FormWords.newOrder locale) ]
+
+                  else
+                    []
+                 )
+                    ++ [ Button.view [ Button.secondary, Button.icon Icon.refresh, Button.onClick (config.toMsg Lists.Refresh), Button.settings settings ] (Copy.refresh locale) ]
+                )
             ]
         , Select.view (config.toMsg << Lists.Status)
             [ Select.label (Words.statusFilter locale)

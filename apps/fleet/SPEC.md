@@ -30,9 +30,9 @@ migration 1's JSON and are rebuilt on the new schema by the slices named here.
 
 1. built: Sign-in (demo users listed, never their passwords); on a demo server the user menu switches demo user without typing (browser C1b).
 2. partial: Dashboard: stat tiles only (charts return with F11 and the report slices).
-3. partial: Orders list: server paging, sort, status filter, quick filters (Unplanned, Due today, Failed, On hold), text, a line saying the list shows the last 90 days with the "All dates" link, the query in the address, CSV export through `Link.serverFile`, the order number opens the order, a row menu with Open and Delivery note (F5, F8; Edit and Duplicate join the row menu with F9, the other filters with F22).
-4. built (F8, 15 Dec 2026): Order page `/orders/:id`: tabs Overview (facts, goods, requirements, money, route and stop, the delivery code line), Tracking, Attempts, Proof (pictures and downloads), Messages, Exceptions, History (audit trail, for those who may read the audit log); the order's state diagram; header actions by permission: put on hold and release (toast with Undo), cancel (confirm dialog) and new attempt (confirm dialog with a date picker and two time pickers, suggested as the next day and the order's window, refused fields shown on their picker), print delivery note (`/print/delivery-note/:id`, no shell, light mode). Edit and Duplicate arrive with the order form (F9).
-5. planned (F9): Order create/edit form with per-field server errors and version conflicts.
+3. partial: Orders list: server paging, sort, status filter, quick filters (Unplanned, Due today, Failed, On hold), text, a line saying the list shows the last 90 days with the "All dates" link, the query in the address, CSV export through `Link.serverFile`, the order number opens the order, a row menu with Open, Edit (while the order can be edited), Duplicate and Delivery note, and a "New order" button for people with `order.write` (F5, F8, F9; the other filters with F22).
+4. built (F8, 15 Dec 2026): Order page `/orders/:id`: tabs Overview (facts, goods, requirements, money, route and stop, the delivery code line), Tracking, Attempts, Proof (pictures and downloads), Messages, Exceptions, History (audit trail, for those who may read the audit log); the order's state diagram; header actions by permission: put on hold and release (toast with Undo), cancel (confirm dialog) and new attempt (confirm dialog with a date picker and two time pickers, suggested as the next day and the order's window, refused fields shown on their picker), print delivery note (`/print/delivery-note/:id`, no shell, light mode). Edit (new, on hold, planned) and Duplicate (F9) open the order form.
+5. built (F9, 15 Dec 2026): Order form `/orders/new`, `/orders/:id/edit`, `/orders/:id/duplicate` (new, edit, and a copy for the day after today): customer by server search (preselects the address, the window and, for a pharmacy, the delivery code of the customer's latest order), an address of the customer or a new recipient address, recipient, language of messages, due date, two time pickers, service, priority, weight in kg, volume, parcels, price and cash on delivery (`MoneyInput`), cooled, tail lift, proof required, delivery code required (switched on by a pharmacy or by cash on delivery above zero; the server draws the code, the form never takes one), reference, instructions. Server-only rules (postal code outside the depot's areas, due date in the past by the server's date, window outside the depot's hours, weight above the largest vehicle, the planned-order rules) land on their fields; a stale version shows the three-way conflict view and never drops the draft; a change of language keeps the typed values; leaving with unsaved changes asks first. The customer and the address are not part of the conflict comparison.
 6. planned: Route board (Klar.Kanban by route status).
 7. planned (F10): Route detail: stops in sequence, load against capacity, status actions.
 8. partial: Vehicles list (no row link until F25); 9. planned (F25): vehicle detail and form.
@@ -61,6 +61,31 @@ migration 1's JSON and are rebuilt on the new schema by the slices named here.
 - A document to print is a route of its own (`/print/...`) drawn without the shell, in light mode, with the
   `printPage` port behind its button; `public/print.css` hides the button and keeps rows together.
 - The delivery code (four digits) goes to the page only for people with `order.write`; the print page never shows it.
+
+## How a form is built here (F9, 15 Dec 2026)
+
+- The form is declared once, as constants, in `Page/<Entity>Form/Declaration.elm`: `Fields` (the handles), `Values`
+  (what a valid form produces, filled by position), `form` (`Spec.define ... |> Spec.with ... |> Spec.checkFields`), `fields = Form.fields form`,
+  `fill` (put a `Values` in, as loading a record does) and `encode` (the JSON the server takes). Every field has
+  `Spec.label` with a function of the language, so the labels follow the language while the form is open and the typed
+  values stay (the plan's `form : Locale -> Form` is not used: the library's own advice is `label`), and
+  `Spec.serverKey` with the server's field name, so a 422 lands on its field. A rule over several fields is a
+  `checkFields` function that takes the locale.
+- The page (`Page/<Entity>Form.elm`) keeps one `Form.State`, the record it was loaded from (`base`, the common ancestor
+  of the merge), the choices that come from the server (a `Select.serverSearch` fetches when `Form.query` changes) and
+  `Ui.attemptKey` for the write: a retry of an unanswered save reuses its key; a second press while a save is in flight is
+  ignored. Loading puts the record in with `Declaration.fill` and `Form.setOption` (so a searched choice shows its label),
+  then `Form.markClean`.
+- A 409 `conflict` loads the order as it is now and draws `ConflictResolver` over the fields both sides changed
+  (`Page/<Entity>Form/Conflict.elm` turns the base, the draft and the current record into text and writes a choice
+  back); "Apply" puts the choices in the form and the person saves again with the new version.
+- The frame is `Ui.FormFrame`: header with title and back link, and the button row (save state, Cancel, primary button).
+  The page draws `Form.summary` above the fields, `FormLayout.unsavedFlag` under them.
+- Leaving with unsaved changes: Main keeps a `LeaveGuard` (target = address text); the page reports `Form.isDirty` after each of its
+  messages; `LinkClicked`, `Go` and the browser's Back go through it. After a save the page's `Saved` message marks the
+  form clean before Main opens the record, and Main shows the toast on the record's page (`flash`).
+- Main draws the page inside `Html.Keyed.node`, keyed by the route's path: Elm reuses DOM nodes of an old page for a new
+  one, and an input of the form that blurs while it is removed would send its message to the page that replaced it.
 
 ## Data model
 

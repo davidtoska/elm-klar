@@ -1,4 +1,4 @@
-module Page.Order exposing (Model, Msg, failure, init, loaded, overlays, reload, update, view)
+module Page.Order exposing (Model, Msg, announce, failure, init, loaded, overlays, reload, update, view)
 
 {-| One order (plan screen 5): facts on the Overview tab, then Tracking, Attempts, Proof,
 Messages, Exceptions and History. The header holds the actions the person may make: hold,
@@ -13,6 +13,7 @@ import Api exposing (Failure)
 import Api.Orders as Orders exposing (Detail)
 import Context exposing (Context)
 import Copy
+import Copy.OrderForm as FormWords
 import Copy.OrderPage as Words
 import Dict exposing (Dict)
 import Html exposing (Html)
@@ -117,6 +118,17 @@ init seed id =
 reload : Msg
 reload =
     Reload
+
+
+{-| A toast the page shows on arrival: the order form was saved and sent the person here.
+-}
+announce : Context -> String -> Model -> ( Model, Cmd Msg )
+announce ctx text model =
+    let
+        ( toasts, cmd ) =
+            Toast.push [ Toast.tone Theme.Success, Toast.message text, Toast.settings ctx.settings ] model.toasts
+    in
+    ( { model | toasts = toasts }, Cmd.map ToastMsg cmd )
 
 
 {-| What the page has loaded, for the delivery note that prints it.
@@ -544,7 +556,25 @@ actions ctx can detail =
                 []
     in
     List.concat
-        [ when (write && (detail.status == "new" || detail.status == "planned"))
+        [ when (write && List.member detail.status [ "new", "on_hold", "planned" ])
+            (button
+                [ Button.secondary
+                , Button.id "order-edit"
+                , Button.icon Icon.edit
+                , Button.href (Link.internal ("/orders/" ++ String.fromInt detail.id ++ "/edit"))
+                ]
+                (FormWords.edit ctx.locale)
+            )
+        , when write
+            (button
+                [ Button.secondary
+                , Button.id "order-duplicate"
+                , Button.icon Icon.copy
+                , Button.href (Link.internal ("/orders/" ++ String.fromInt detail.id ++ "/duplicate"))
+                ]
+                (FormWords.duplicate ctx.locale)
+            )
+        , when (write && (detail.status == "new" || detail.status == "planned"))
             (button [ Button.secondary, Button.id "order-hold", Button.icon Icon.pause, Button.onClick (Run Hold) ] (Words.hold ctx.locale))
         , when (write && detail.status == "on_hold")
             (button [ Button.secondary, Button.id "order-release", Button.icon Icon.play, Button.onClick (Run Release) ] (Words.release ctx.locale))

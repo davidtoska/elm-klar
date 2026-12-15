@@ -5,13 +5,16 @@ import Browser
 import Browser.Navigation as Nav
 import Context exposing (Context)
 import Copy
+import Copy.OrderForm as FormWords
 import Html exposing (Html)
+import Html.Keyed as Keyed
 import Json.Decode as D
 import Json.Encode as E
 import Klar
 import Klar.AppShell as AppShell
 import Klar.Button as Button
 import Klar.Icon as Icon
+import Klar.LeaveGuard as LeaveGuard exposing (Answer(..), Change(..))
 import Klar.Locale as Locale
 import Klar.Menu as Menu
 import Klar.Overlay as Overlay
@@ -27,6 +30,7 @@ import Page.Dashboard as PageDashboard
 import Page.NoAccess as PageNoAccess
 import Page.NotFound as PageNotFound
 import Page.Order as PageOrder
+import Page.OrderForm as PageOrderForm
 import Page.Orders as PageOrders
 import Page.Print.DeliveryNote as PageDeliveryNote
 import Page.Settings as PageSettings
@@ -68,11 +72,17 @@ type alias Model =
     , seed : String
     , visits : Int
     , order : Maybe PageOrder.Model
+    , orderForm : Maybe PageOrderForm.Model
+    , guard : LeaveGuard.Guard () String
+    , flash : Maybe String
     }
 
 
 type Msg
     = ShellMsg AppShell.Msg
+    | LinkClicked Browser.UrlRequest
+    | GuardMsg LeaveGuard.Msg
+    | OrderFormMsg PageOrderForm.Msg
     | GotSession (Result Failure User)
     | GotDemoUsers (Result Failure (List DemoUser))
     | SignInMsg PageSignIn.Msg
@@ -102,7 +112,7 @@ main =
         , update = update
         , view = view
         , subscriptions = subscriptions
-        , onUrlRequest = AppShell.onUrlRequest ShellMsg
+        , onUrlRequest = LinkClicked
         , onUrlChange = AppShell.onUrlChange ShellMsg
         }
 
@@ -131,6 +141,9 @@ init flags url key =
       , seed = D.decodeValue (D.field "seed" D.string) flags |> Result.withDefault "page"
       , visits = 0
       , order = Nothing
+      , orderForm = Nothing
+      , guard = LeaveGuard.initAt "leave-dialog" key Route.target url
+      , flash = Nothing
       }
     , Cmd.batch
         [ Api.get "/api/session" Api.userDecoder GotSession
@@ -173,13 +186,76 @@ update msg model =
 
                 Just url ->
                     let
+                        ( guard, guardCmd, _ ) =
+                            LeaveGuard.onUrlChange Route.target url model.guard
+
                         route =
                             Route.fromUrl url
 
                         ( entered, load ) =
-                            enter { model | route = route, query = Maybe.withDefault "" url.query, shell = AppShell.setPage (navigation (context model) model.session) (Route.key route) shell }
+                            enter { model | route = route, guard = guard, query = Maybe.withDefault "" url.query, shell = AppShell.setPage (navigation (context model) model.session) (Route.key route) shell }
                     in
-                    ( entered, Cmd.batch [ Cmd.map ShellMsg cmd, load ] )
+                    if LeaveGuard.isOpen guard then
+                        -- the question is open: the page stays as it is until the person answers
+                        ( { model | shell = shell, guard = guard }, Cmd.batch [ Cmd.map ShellMsg cmd, Cmd.map GuardMsg guardCmd ] )
+
+                    else
+                        ( entered, Cmd.batch [ Cmd.map ShellMsg cmd, Cmd.map GuardMsg guardCmd, load ] )
+
+        LinkClicked (Browser.Internal url) ->
+            case LeaveGuard.request (Route.target url) model.guard of
+                Proceed _ ->
+                    follow (Browser.Internal url) model
+
+                Hold guard cmd ->
+                    ( { model | guard = guard }, Cmd.map GuardMsg cmd )
+
+        LinkClicked request ->
+            follow request model
+
+        GuardMsg inner ->
+            let
+                ( guard, cmd, decision ) =
+                    LeaveGuard.update inner model.guard
+            in
+            case decision of
+                Just answer ->
+                    -- "Leave": the draft is given up here
+                    ( { model | guard = guard, orderForm = Nothing }, Cmd.batch [ Cmd.map GuardMsg cmd, LeaveGuard.follow identity answer guard ] )
+
+                Nothing ->
+                    ( { model | guard = guard }, Cmd.map GuardMsg cmd )
+
+        OrderFormMsg inner ->
+            case model.orderForm of
+                Just page ->
+                    let
+                        ( next, cmd ) =
+                            PageOrderForm.update (context model) inner page
+
+                        updated =
+                            { model | orderForm = Just next, guard = LeaveGuard.setDirty () (PageOrderForm.dirty next) model.guard }
+                                |> expireOnMaybe (PageOrderForm.failure inner)
+                    in
+                    case PageOrderForm.saved inner of
+                        Just detail ->
+                            let
+                                words =
+                                    if model.route == Route.OrderEdit detail.id then
+                                        FormWords.orderSaved
+
+                                    else
+                                        FormWords.orderCreated
+                            in
+                            ( { updated | flash = Just (words (Settings.locale model.settings) detail.number) }
+                            , Cmd.batch [ Cmd.map OrderFormMsg cmd, Nav.pushUrl model.key (Route.toPath (Route.OrderShow detail.id)) ]
+                            )
+
+                        Nothing ->
+                            ( updated, Cmd.map OrderFormMsg cmd )
+
+                Nothing ->
+                    ( model, Cmd.none )
 
         GotSession (Ok user) ->
             signedIn user { model | checking = False }
@@ -277,7 +353,12 @@ update msg model =
             ( model, printPage () )
 
         Go path ->
-            ( model, Nav.pushUrl model.key path )
+            case LeaveGuard.request path model.guard of
+                Proceed _ ->
+                    ( model, Nav.pushUrl model.key path )
+
+                Hold guard cmd ->
+                    ( { model | guard = guard }, Cmd.map GuardMsg cmd )
 
         Reload ->
             case model.route of
@@ -301,6 +382,11 @@ update msg model =
 
         Tick now ->
             ( { model | now = now, settings = Settings.withNow now model.settings }, Cmd.none )
+
+
+follow : Browser.UrlRequest -> Model -> ( Model, Cmd Msg )
+follow request model =
+    AppShell.follow request model.shell |> Tuple.mapBoth (\shell -> { model | shell = shell }) (Cmd.map ShellMsg)
 
 
 {-| A 401 from any request ends the session in the client too.
@@ -347,6 +433,8 @@ forgetLists model =
         , orders = Lists.init (ordersKind Time.utc model.now)
         , vehicles = Lists.init vehiclesKind
         , order = Nothing
+        , orderForm = Nothing
+        , flash = Nothing
     }
 
 
@@ -410,6 +498,15 @@ enter model =
                 Route.DeliveryNote id ->
                     openOrder id model
 
+                Route.OrderNew ->
+                    openForm PageOrderForm.Create model
+
+                Route.OrderEdit id ->
+                    openForm (PageOrderForm.Edit id) model
+
+                Route.OrderDuplicate id ->
+                    openForm (PageOrderForm.Duplicate id) model
+
                 Route.Vehicles ->
                     if staff then
                         vehiclesStep model (Lists.enter vehiclesKind (place model Route.Vehicles) model.vehicles)
@@ -441,8 +538,27 @@ openOrder id model =
     let
         ( page, cmd ) =
             PageOrder.init (model.seed ++ "-" ++ String.fromInt model.visits) id
+
+        ( shown, toastCmd ) =
+            case model.flash of
+                Just text ->
+                    PageOrder.announce (context model) text page
+
+                Nothing ->
+                    ( page, Cmd.none )
     in
-    ( { model | order = Just page, visits = model.visits + 1 }, Cmd.map OrderMsg cmd )
+    ( { model | order = Just shown, visits = model.visits + 1, flash = Nothing }, Cmd.map OrderMsg (Cmd.batch [ cmd, toastCmd ]) )
+
+
+{-| Every visit to the form starts it afresh; nothing is dirty until the person types.
+-}
+openForm : PageOrderForm.Mode -> Model -> ( Model, Cmd Msg )
+openForm mode model =
+    let
+        ( page, cmd ) =
+            PageOrderForm.init (model.seed ++ "-" ++ String.fromInt model.visits) mode
+    in
+    ( { model | orderForm = Just page, visits = model.visits + 1, guard = LeaveGuard.setDirty () False model.guard }, Cmd.map OrderFormMsg cmd )
 
 
 
@@ -586,14 +702,17 @@ appFrame model user =
          , AppShell.pageTitle (pageName model)
          , AppShell.banner (Text.caption (Copy.demoSynthetic ctx.locale))
          , AppShell.contentMaxWidth 1600
-         , AppShell.overlays (orderOverlays model ctx)
+         , AppShell.overlays (orderOverlays model ctx ++ [ LeaveGuard.view GuardMsg [ LeaveGuard.settings model.settings ] model.guard ])
          , AppShell.actions
-            [ Button.view [ Button.ghost, Button.small, Button.icon Icon.logOut, Button.onClick RequestSignOut, Button.settings model.settings ] (Copy.signOut ctx.locale)
+            [ Navigation.languageToggle ctx SetLocale
+            , Button.view [ Button.ghost, Button.small, Button.icon Icon.logOut, Button.onClick RequestSignOut, Button.settings model.settings ] (Copy.signOut ctx.locale)
             ]
          ]
             ++ menu
         )
-        [ pageView model user ]
+        -- Keyed by the page's address: a page never reuses the DOM of another, so an event of the
+        -- page that was left (a blur of a form field) cannot reach the page that replaced it.
+        [ Keyed.node "div" [] [ ( Route.toPath model.route, pageView model user ) ] ]
 
 
 orderOverlays : Model -> Context -> List (Overlay.Overlay Msg)
@@ -621,13 +740,32 @@ pageView model user =
 
         ctx =
             context model
+
+        formPage =
+            only (List.member "order.write" user.permissions)
+                (case model.orderForm of
+                    Just page ->
+                        PageOrderForm.view ctx page |> Html.map OrderFormMsg
+
+                    Nothing ->
+                        PageNotFound.view ctx
+                )
     in
     case model.route of
         Route.Dashboard ->
             only staff (PageDashboard.view { context = ctx, userName = user.name, tiles = model.tiles, onReload = Reload })
 
         Route.Orders ->
-            PageOrders.view { context = ctx, page = model.orders, toMsg = OrdersMsg, onOpen = Go }
+            PageOrders.view { context = ctx, page = model.orders, toMsg = OrdersMsg, onOpen = Go, canWrite = List.member "order.write" user.permissions }
+
+        Route.OrderNew ->
+            formPage
+
+        Route.OrderEdit _ ->
+            formPage
+
+        Route.OrderDuplicate _ ->
+            formPage
 
         Route.OrderShow _ ->
             case model.order of

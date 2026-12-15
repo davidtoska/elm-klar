@@ -1,11 +1,12 @@
-module Route exposing (Route(..), fromUrl, key, title, toPath)
+module Route exposing (Route(..), fromUrl, key, target, title, toPath)
 
 {-| The addresses of Fleet. Paths, not fragments: the Go server answers every
 non-API path with the application page.
 
-After slice F8 the screens are sign-in, dashboard, orders, an order, vehicles and settings,
-and the print page of an order's delivery note; the form, route, board, exception, audit and
-driver addresses return with the slices that own those screens (F9, F10, F23, F25 and later).
+After slice F9 the screens are sign-in, dashboard, orders, an order, the order form (new, edit,
+duplicate), vehicles and settings, and the print page of an order's delivery note; the route,
+board, exception, audit and driver addresses return with the slices that own those screens
+(F10, F23, F25 and later).
 
 -}
 
@@ -29,6 +30,15 @@ title locale route =
         OrderShow _ ->
             Copy.orders locale
 
+        OrderNew ->
+            Copy.orders locale
+
+        OrderEdit _ ->
+            Copy.orders locale
+
+        OrderDuplicate _ ->
+            Copy.orders locale
+
         DeliveryNote _ ->
             Copy.orders locale
 
@@ -46,10 +56,20 @@ type Route
     = Dashboard
     | Orders
     | OrderShow Int
+    | OrderNew
+    | OrderEdit Int
+    | OrderDuplicate Int
     | DeliveryNote Int
     | Vehicles
     | Settings
     | NotFound
+
+
+{-| The leave guard's target: the address a link or the Back button leads to, with its query.
+-}
+target : Url -> String
+target url =
+    url.path ++ (Maybe.map ((++) "?") url.query |> Maybe.withDefault "")
 
 
 fromUrl : Url -> Route
@@ -62,6 +82,9 @@ parser =
     Parser.oneOf
         [ Parser.map Dashboard Parser.top
         , Parser.map Orders (Parser.s "orders")
+        , Parser.map OrderNew (Parser.s "orders" </> Parser.s "new")
+        , Parser.map OrderEdit (Parser.s "orders" </> Parser.int </> Parser.s "edit")
+        , Parser.map OrderDuplicate (Parser.s "orders" </> Parser.int </> Parser.s "duplicate")
         , Parser.map OrderShow (Parser.s "orders" </> Parser.int)
         , Parser.map DeliveryNote (Parser.s "print" </> Parser.s "delivery-note" </> Parser.int)
         , Parser.map Vehicles (Parser.s "vehicles")
@@ -80,6 +103,15 @@ toPath route =
 
         OrderShow id ->
             "/orders/" ++ String.fromInt id
+
+        OrderNew ->
+            "/orders/new"
+
+        OrderEdit id ->
+            "/orders/" ++ String.fromInt id ++ "/edit"
+
+        OrderDuplicate id ->
+            "/orders/" ++ String.fromInt id ++ "/duplicate"
 
         DeliveryNote id ->
             "/print/delivery-note/" ++ String.fromInt id
@@ -106,6 +138,15 @@ key route =
             "orders"
 
         OrderShow _ ->
+            "orders"
+
+        OrderNew ->
+            "orders"
+
+        OrderEdit _ ->
+            "orders"
+
+        OrderDuplicate _ ->
             "orders"
 
         DeliveryNote _ ->

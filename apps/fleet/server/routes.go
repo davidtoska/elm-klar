@@ -21,6 +21,8 @@ func (s *Server) registerTable() {
 	s.read("GET /api/orders/export.csv", "export.csv", s.orderExport)
 	s.read("GET /api/vehicles/export.csv", "export.csv", s.vehicleExport)
 	s.read("GET /api/orders/{id}", "order.read", s.orderDetail)
+	s.write("POST /api/orders", "order.write", s.orderCreate)
+	s.write("PUT /api/orders/{id}", "order.write", s.orderUpdate)
 	s.write("POST /api/orders/{id}/hold", "order.write", s.orderHold)
 	s.write("POST /api/orders/{id}/release", "order.write", s.orderRelease)
 	s.write("POST /api/orders/{id}/cancel", "order.cancel", s.orderCancel)
