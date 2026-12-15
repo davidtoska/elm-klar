@@ -20,18 +20,33 @@ type Account struct {
 	Revision   int    `json:"version"`
 	Balance    int64  `json:"balance"` // base currency, debit minus credit
 	Children   int    `json:"children"`
+	NameNb     string `json:"nameNb"`
+	VatCode    string `json:"vatCode"`
+	SystemKey  string `json:"systemKey"`
 }
 
-const accountColumns = `a.id,a.code,a.name,a.kind,a.parent_id,COALESCE(p.name,''),a.postable,a.active,a.version,
-  COALESCE((SELECT SUM(l.base_debit-l.base_credit) FROM journal_lines l WHERE l.account_id=a.id),0),
-  (SELECT COUNT(*) FROM accounts k WHERE k.parent_id=a.id)`
+const accountExtra = `,a.name_nb,a.vat_code,a.system_key`
+
+// accountCols selects an account with its balance; dated adds a placeholder for "up to and
+// including this date".
+func accountCols(dated bool) string {
+	cond := ""
+	if dated {
+		cond = " AND l.entry_date<=?"
+	}
+	return `a.id,a.code,a.name,a.kind,a.parent_id,COALESCE(p.name,''),a.postable,a.active,a.version,
+  COALESCE((SELECT SUM(l.base_debit-l.base_credit) FROM journal_lines l WHERE l.account_id=a.id` + cond + `),0),
+  (SELECT COUNT(*) FROM accounts k WHERE k.parent_id=a.id)` + accountExtra
+}
+
+var accountColumns = accountCols(false)
 
 const accountFrom = `accounts a LEFT JOIN accounts p ON p.id=a.parent_id`
 
 func scanAccount(rows interface{ Scan(...any) error }) (*Account, error) {
 	var a Account
 	var postable, active int
-	if err := rows.Scan(&a.ID, &a.Code, &a.Name, &a.Kind, &a.ParentID, &a.ParentName, &postable, &active, &a.Revision, &a.Balance, &a.Children); err != nil {
+	if err := rows.Scan(&a.ID, &a.Code, &a.Name, &a.Kind, &a.ParentID, &a.ParentName, &postable, &active, &a.Revision, &a.Balance, &a.Children, &a.NameNb, &a.VatCode, &a.SystemKey); err != nil {
 		return nil, err
 	}
 	a.Postable, a.Active = postable == 1, active == 1
@@ -40,7 +55,7 @@ func scanAccount(rows interface{ Scan(...any) error }) (*Account, error) {
 
 func listAccounts(c *Ctx) (any, error) {
 	l := &listSpec{
-		columns:     `a.id,a.code,a.name,a.kind,a.parent_id,COALESCE(p.name,''),a.postable,a.active,a.version,0,0`,
+		columns:     `a.id,a.code,a.name,a.kind,a.parent_id,COALESCE(p.name,''),a.postable,a.active,a.version,0,0` + accountExtra,
 		from:        accountFrom,
 		sorts:       map[string]string{"code": "a.code", "name": "a.name COLLATE NOCASE", "kind": "a.kind"},
 		defaultSort: "code", defaultDir: "asc",
@@ -60,7 +75,20 @@ func listAccounts(c *Ctx) (any, error) {
 
 // accountTree returns every account with its balance; the client builds the tree from parentId.
 func accountTree(c *Ctx) (any, error) {
-	rows, err := c.db.Query(`SELECT ` + accountColumns + ` FROM ` + accountFrom + ` ORDER BY a.code`)
+	var args []any
+	dated := false
+	if at := c.str("at"); at != "" {
+		if !validDate(at) {
+			c.badParam("at", "Enter a date as YYYY-MM-DD.", "Skriv datoen som ÅÅÅÅ-MM-DD.")
+		} else {
+			dated = true
+			args = append(args, at)
+		}
+	}
+	if err := c.bad.err(); err != nil {
+		return nil, err
+	}
+	rows, err := c.db.Query(`SELECT `+accountCols(dated)+` FROM `+accountFrom+` ORDER BY a.code`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -228,6 +256,9 @@ func updateAccount(c *Ctx) (any, error) {
 	active := cur.Active
 	if in.Active != nil {
 		active = *in.Active
+	}
+	if cur.SystemKey != "" && (!active || !postable) {
+		return nil, fail(409, "systemAccount", "This account is used by the system and cannot be deactivated or made a header.")
 	}
 	if e := v.err(); e != nil {
 		return nil, e

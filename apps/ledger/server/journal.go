@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -49,10 +50,38 @@ type entryHeader struct {
 	SourceID   *int64
 	ReversesID *int64
 	UserID     int64
+	CustomerID int64  // the customer behind a document entry; stored on lines of the receivables account
 	At         string // creation time as stored text; handlers pass c.stamp(), the seed leaves it empty
 }
 
-func toBase(amount, rate int64) int64 { return (amount*rate + ppm/2) / ppm }
+// toBase converts to NOK, rounding half away from zero (refunds and reversals are negative).
+func toBase(amount, rate int64) int64 {
+	if amount < 0 {
+		return -((-amount*rate + ppm/2) / ppm)
+	}
+	return (amount*rate + ppm/2) / ppm
+}
+
+// ensurePeriod returns the period that holds the date and creates the month when it is
+// missing.
+func ensurePeriod(db DB, date string) (int64, error) {
+	id, _, err := periodFor(db, date)
+	if err != nil || id != 0 {
+		return id, err
+	}
+	d, err := time.Parse("2006-01-02", date)
+	if err != nil {
+		return 0, err
+	}
+	start := time.Date(d.Year(), d.Month(), 1, 0, 0, 0, 0, time.UTC)
+	end := start.AddDate(0, 1, -1)
+	res, err := db.Exec(`INSERT INTO periods(label,start_date,end_date,fiscal_year) VALUES(?,?,?,?)`,
+		start.Format("2006-01"), start.Format("2006-01-02"), end.Format("2006-01-02"), start.Year())
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
+}
 
 // baseLines converts each line to the base currency. A rounding difference between the
 // base debits and credits goes onto the last line so that the base entry balances too.
@@ -176,6 +205,13 @@ func minor(n int64) string { return fmt.Sprintf("%d.%02d", n/100, n%100) }
 
 // postEntry inserts an entry with its lines. The lines must already be validated and balanced.
 func postEntry(db DB, h entryHeader, lines []postLine) (int64, string, error) {
+	if h.PeriodID == 0 {
+		p, err := ensurePeriod(db, h.Date)
+		if err != nil {
+			return 0, "", err
+		}
+		h.PeriodID = p
+	}
 	number, err := nextNumber(db, "journal", "JE", 6)
 	if err != nil {
 		return 0, "", err
@@ -195,8 +231,18 @@ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, number, h.Date, h.PeriodID, h.Memo, h.Curr
 	}
 	id, _ := res.LastInsertId()
 	for i, l := range lines {
-		if _, err := db.Exec(`INSERT INTO journal_lines(entry_id,line_no,account_id,debit,credit,base_debit,base_credit,memo) VALUES(?,?,?,?,?,?,?,?)`,
-			id, i+1, l.Account, l.Debit, l.Credit, l.BaseDebit, l.BaseCredit, l.Memo); err != nil {
+		var customer any
+		if h.CustomerID != 0 {
+			customer = h.CustomerID
+		}
+		if _, err := db.Exec(`INSERT INTO journal_lines(entry_id,line_no,account_id,debit,credit,base_debit,base_credit,memo,entry_date,customer_id)
+VALUES(?,?,?,?,?,?,?,?,?,(SELECT ? FROM accounts WHERE id=? AND system_key='ar'))`,
+			id, i+1, l.Account, l.Debit, l.Credit, l.BaseDebit, l.BaseCredit, l.Memo, h.Date, customer, l.Account); err != nil {
+			return 0, "", err
+		}
+		if _, err := db.Exec(`INSERT INTO period_balances(account_id,period_id,debit,credit) VALUES(?,?,?,?)
+ON CONFLICT(account_id,period_id) DO UPDATE SET debit=debit+excluded.debit, credit=credit+excluded.credit`,
+			l.Account, h.PeriodID, l.BaseDebit, l.BaseCredit); err != nil {
 			return 0, "", err
 		}
 	}

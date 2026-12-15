@@ -26,57 +26,6 @@ var demoUsers = []demoUser{
 	{"rolf.former@ledger.example", "Rolf Moen", "accountant", "ledger-accountant-3", true},
 }
 
-type seedAccount struct {
-	code, name, kind, parent string
-	header                   bool
-}
-
-var seedAccounts = []seedAccount{
-	{"1000", "Assets", "asset", "", true},
-	{"1100", "Fixed assets", "asset", "1000", true},
-	{"1110", "Equipment", "asset", "1100", false},
-	{"1120", "Vehicles", "asset", "1100", false},
-	{"1400", "Current assets", "asset", "1000", true},
-	{"1500", "Accounts receivable", "asset", "1400", false},
-	{"1570", "Prepaid expenses", "asset", "1400", false},
-	{"1900", "Cash and bank", "asset", "1400", true},
-	{"1920", "Operating bank account", "asset", "1900", false},
-	{"1930", "Savings account", "asset", "1900", false},
-	{"2000", "Equity", "equity", "", true},
-	{"2050", "Share capital", "equity", "2000", false},
-	{"2080", "Retained earnings", "equity", "2000", false},
-	{"2300", "Liabilities", "liability", "", true},
-	{"2400", "Accounts payable", "liability", "2300", false},
-	{"2600", "Payroll liabilities", "liability", "2300", true},
-	{"2610", "Employer's tax payable", "liability", "2600", false},
-	{"2620", "Withheld tax payable", "liability", "2600", false},
-	{"2700", "Output VAT", "liability", "2300", false},
-	{"2710", "Input VAT", "liability", "2300", false},
-	{"3000", "Operating revenue", "revenue", "", true},
-	{"3100", "Sales of services", "revenue", "3000", false},
-	{"3200", "Sales of goods", "revenue", "3000", false},
-	{"3900", "Other revenue", "revenue", "3000", false},
-	{"4000", "Cost of goods sold", "expense", "", true},
-	{"4300", "Purchase of goods", "expense", "4000", false},
-	{"4500", "Subcontractors", "expense", "4000", false},
-	{"5000", "Payroll expenses", "expense", "", true},
-	{"5010", "Salaries", "expense", "5000", false},
-	{"5400", "Employer's tax", "expense", "5000", false},
-	{"5900", "Other staff costs", "expense", "5000", false},
-	{"6000", "Operating expenses", "expense", "", true},
-	{"6300", "Rent", "expense", "6000", false},
-	{"6340", "Electricity", "expense", "6000", false},
-	{"6540", "Software subscriptions", "expense", "6000", false},
-	{"6700", "Accounting and audit", "expense", "6000", false},
-	{"6800", "Office supplies", "expense", "6000", false},
-	{"6900", "Telephone and internet", "expense", "6000", false},
-	{"7140", "Travel", "expense", "6000", false},
-	{"7320", "Advertising", "expense", "6000", false},
-	{"8000", "Financial items", "expense", "", true},
-	{"8060", "Currency gain and loss", "expense", "8000", false},
-	{"8150", "Interest expense", "expense", "8000", false},
-}
-
 var firstWords = []string{"Nordic", "Fjord", "Arctic", "Bergen", "Oslo", "Aurora", "Viking", "Polar", "Coastal", "Summit", "Birch", "Harbor", "Granite", "Cedar", "Alpine", "Lofoten", "Trondheim", "Baltic", "Skagen", "Vestland"}
 var secondWords = []string{"Consulting", "Software", "Logistics", "Fisheries", "Energy", "Design", "Construction", "Foods", "Marine", "Analytics", "Capital", "Media", "Transport", "Labs", "Systems", "Retail", "Health", "Education", "Materials", "Studio"}
 var companySuffix = []string{"AS", "AS", "AS", "ASA", "Group"}
@@ -168,18 +117,25 @@ func seedAll(db DB, today time.Time, size seedSize) error {
 	_ = db.QueryRow(`SELECT id FROM users WHERE email=?`, demoUsers[1].Email).Scan(&ola)
 	actors := []int64{anna, ola}
 
-	// Chart of accounts.
+	// Chart of accounts: migration 7 inserted it; the seed only looks the ids up.
 	ids := map[string]int64{}
-	for _, a := range seedAccounts {
-		var parent any
-		if a.parent != "" {
-			parent = ids[a.parent]
-		}
-		res, err := db.Exec(`INSERT INTO accounts(code,name,kind,parent_id,postable,created_at) VALUES(?,?,?,?,?,?)`, a.code, a.name, a.kind, parent, boolInt(!a.header), now())
+	{
+		rows, err := db.Query(`SELECT code,id FROM accounts`)
 		if err != nil {
 			return err
 		}
-		ids[a.code], _ = res.LastInsertId()
+		for rows.Next() {
+			var code string
+			var id int64
+			if err := rows.Scan(&code, &id); err != nil {
+				_ = rows.Close()
+				return err
+			}
+			ids[code] = id
+		}
+		if err := rows.Close(); err != nil {
+			return err
+		}
 	}
 
 	// Periods: 24 months back to 3 months ahead.
@@ -386,7 +342,7 @@ VALUES(?,'invoice',?,?,?,?,?,'issued',?,?,?,?,?,?)`, number, c.id, day(sp.date),
 			el = append(el, lineInput{AccountID: vatAcc, Credit: vat})
 		}
 		entryID, _, err := postEntry(db, entryHeader{Date: day(sp.date), PeriodID: periodIDs[day(sp.date)[:7]], Memo: "Invoice " + number + " " + c.name,
-			Currency: c.currency, RatePpm: rate, Source: "invoice", SourceID: &id, UserID: actor}, baseLines(el, rate))
+			Currency: c.currency, RatePpm: rate, Source: "invoice", SourceID: &id, UserID: actor, CustomerID: c.id}, baseLines(el, rate))
 		if err != nil {
 			return err
 		}
@@ -453,7 +409,7 @@ VALUES(?,'invoice',?,?,?,?,?,'issued',?,?,?,?,?,?)`, number, c.id, day(sp.date),
 				}
 				pid, _ := pres.LastInsertId()
 				pe, _, err := postEntry(db, entryHeader{Date: day(d), PeriodID: periodIDs[day(d)[:7]], Memo: "Payment of " + number + " " + c.name,
-					Currency: c.currency, RatePpm: rate, Source: "payment", SourceID: &pid, UserID: actor},
+					Currency: c.currency, RatePpm: rate, Source: "payment", SourceID: &pid, UserID: actor, CustomerID: c.id},
 					baseLines([]lineInput{{AccountID: bank, Debit: amount}, {AccountID: ar, Credit: amount}}, rate))
 				if err != nil {
 					return err
@@ -497,7 +453,7 @@ VALUES(?,'credit_note',?,?,?,?,?,'issued',?,?,?,?,?,?,?,?)`, cn, c.id, day(cnDat
 				mirror[k] = lineInput{AccountID: l.AccountID, Debit: l.Credit, Credit: l.Debit}
 			}
 			ce, _, err := postEntry(db, entryHeader{Date: day(cnDate), PeriodID: periodIDs[day(cnDate)[:7]], Memo: "Credit note " + cn + " for " + number,
-				Currency: c.currency, RatePpm: rate, Source: "credit_note", SourceID: &cid, UserID: actor}, baseLines(mirror, rate))
+				Currency: c.currency, RatePpm: rate, Source: "credit_note", SourceID: &cid, UserID: actor, CustomerID: c.id}, baseLines(mirror, rate))
 			if err != nil {
 				return err
 			}

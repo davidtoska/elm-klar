@@ -46,6 +46,16 @@ rate in ppm, base-currency amounts on the lines), `customers`, `invoices` and `i
 (kind, status, VAT per line in basis points), `payments`, `bank_transactions`. The end-state
 tables, migrations and invariants are in plan section 3; `revision` became `version` in S4 (migration 3).
 
+S8 (migration 7, 2026-12-15): `accounts` gained `name_nb`, `vat_code` and `system_key` (12 system
+accounts, unique; 409 `systemAccount` on deactivate or header); the chart has 112 accounts in two languages
+(`server/seed_chart.go`); `vat_codes` (13 rows; the 13th, `7`, is input without deduction); `periods.fiscal_year`;
+`journal_lines` gained `entry_date`, `vat_code`, `vat_base`, `generated`, `customer_id` (set on receivables
+lines by the document postings); `period_balances` is kept by `postEntry`, which also creates a missing month
+(`ensurePeriod`). `GET /api/meta` returns the chart, VAT codes, roles and today; `GET /api/accounts/tree?at=`
+balances at a date; `GET /api/accounts/:id/lines` (+ `/export.csv`) takes only from, to, dir, customer, page,
+pageSize (sort or q is 422) and answers opening, closing, debit, credit and a running balance per row.
+
+
 ## 4. Screens
 
 State per screen: `built`, `partial: what is missing`, `planned (slice)`. The five pages of run
