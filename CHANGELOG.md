@@ -267,6 +267,19 @@ gallery first used. If you built against a source checkout, change these before 
   server-searched select, before and after); `Klar.Form.Spec` says how a label is
   translated. `PermissionMatrix.refused` is shown marking the cells of a refused save.
   Recipe 24 splits a page module that has grown past 800 lines.
+- `StateMachine.eventId` is the id of an event's button (buttons have ids `<id>-event-<n>`
+  when the machine has `StateMachine.id`; reason ids use the same number), so a
+  `ConfirmDialog` opened from an event returns focus to it; with an id the machine can take
+  focus after a confirmed event. A transition button is named "Finish to Done" for screen
+  readers (the arrow stays visible). The ServerList docs say when a scrolling list asks
+  for blocks (after scrolling rests, for the rows drawn there).
+- DataGrid: Ctrl/Cmd+Enter (with or without Shift) on a cell is left to the page, so a
+  `Klar.Shortcut` save fires from inside the grid. `changes`, `problems` and `canSave`
+  include the cell being edited, and `accept` after such a save takes the saved text as the
+  cell's own. `money`'s currency can follow the model, keeping typed text and undo. The docs
+  say how a browser test pastes and what to do with a paste longer than the grid.
+- `MultiSelect`: with its list open, one click on a button outside it (Save in a Drawer
+  footer) closes the list and presses the button; the list closes when focus leaves it.
 
 ### Accessibility
 

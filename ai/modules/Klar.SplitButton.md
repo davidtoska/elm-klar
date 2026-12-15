@@ -353,5 +353,6 @@ The settings of the application (`Klar.Settings`): the language of the built-in
 text (the accessible name of the arrow) and the keyboard that the
 shortcuts of the menu items (`Menu.withShortcut`) are drawn and announced for
 (`Settings.withPlatform`: a PC by default, with Ctrl, Alt, Shift, or a Mac, with ⌘ ⌥ ⇧).
+The same language is used for the "(opens in a new tab)" text of a `Menu.link`.
 
     SplitButton.settings model.settings

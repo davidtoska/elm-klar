@@ -100,6 +100,22 @@ Two languages: give each field a `label` (see "A form in two languages"); never 
 
     import Klar.Form as Form
     import Klar.Form.Spec as Spec
+    import Klar.Ids as Ids exposing (Ids)
+    import Klar.Validate as Validate
+
+    type CountryId
+        = CountryId String
+
+    type CategoryId
+        = CategoryId String
+
+    countryIds : Ids CountryId
+    countryIds =
+        Ids.make { toKey = \(CountryId code) -> code, fromKey = Just << CountryId }
+
+    categoryIds : Ids CategoryId
+    categoryIds =
+        Ids.make { toKey = \(CategoryId code) -> code, fromKey = Just << CategoryId }
 
     type alias Fields =
         { name : Form.Field String
@@ -262,6 +278,21 @@ The form's controls draw the declared label: a `TextInput.label` (or the `label`
 of any other control) passed to `Form.textInput` and the other `Form` controls
 at view time is ignored, because the label must be the same on the control, in
 the summary and in every problem.
+
+    import Html exposing (Html)
+    import Klar.Form as Form
+    import Klar.Form.Spec as Spec
+    import Klar.Locale as Locale
+    import Klar.Settings as Settings exposing (Settings)
+
+    type alias Fields =
+        { name : Form.Field String, email : Form.Field String }
+
+    type alias Values =
+        { name : String, email : Maybe String }
+
+    type Msg
+        = FormMsg Form.Msg
 
     form : Form.Form () Fields Values
     form =

@@ -158,6 +158,11 @@ map : (a -> id) -> (id -> a) -> Ids a -> Ids id
 The ids of a type that wraps another, from the `Ids` of the inner type: the
 function that wraps a value and the one that unwraps it.
 
+    import Klar.Ids as Ids exposing (Ids)
+
+    type CustomerId
+        = CustomerId Int
+
     customerIds : Ids CustomerId
     customerIds =
         Ids.int |> Ids.map CustomerId (\(CustomerId n) -> n)

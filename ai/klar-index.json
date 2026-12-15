@@ -3111,7 +3111,8 @@
         "Klar.Table",
         "Klar.Remote",
         "Klar.Select",
-        "Klar.Form"
+        "Klar.Form",
+        "Klar.Shortcut"
       ],
       "keywords": [
         "data grid",
@@ -6654,9 +6655,12 @@
         "settings",
         "onTransition",
         "notAllowed",
-        "id"
+        "id",
+        "eventId"
       ],
-      "related": [],
+      "related": [
+        "Klar.ConfirmDialog"
+      ],
       "keywords": [
         "state machine",
         "statemachine",

@@ -215,7 +215,7 @@ forComponent component =
         "Menubar" ->
             [ { name = "ariaLabel", type_ = "String", description = "The name of the bar for screen readers, such as \"Order editor\"; it is not shown. Every menubar needs one.", control = Text }
             , { name = "menus", type_ = "List (Menu msg)", description = "The menus, from left to right.", control = Example }
-            , { name = "settings", type_ = "Settings", description = "The settings of the application (`Klar.Settings`): the keyboard that the shortcuts of `Menu.withShortcut` are drawn and announced for.", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
+            , { name = "settings", type_ = "Settings", description = "The settings of the application (`Klar.Settings`): the keyboard that the shortcuts of `Menu.withShortcut` are drawn and announced for, and the language of the \"(opens in a new tab)\" text of a `Menu.link`.", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
             ]
 
         "ButtonGroup" ->
@@ -250,7 +250,7 @@ forComponent component =
             , { name = "loading", type_ = "Bool", description = "While `True` the main part shows a spinner instead of its icon, announces `aria-busy` and ignores clicks, and the arrow cannot open the menu. Both parts stay in the tab order (`aria-disabled`, not `disabled`), so a user who has just picked an item from the menu keeps the keyboard focus. Pass a field of your model, so the button cannot be clicked tw", control = Choice [ "True", "False" ] }
             , { name = "disabled", type_ = "Bool", description = "Turns both parts off: they are dimmed, send nothing and cannot open the menu, and screen readers hear that they are unavailable (`aria-disabled`). They stay in the tab order, so a split button that is disabled while the user is on it keeps the focus. A menu that is open stays open until it is closed. The default is `False`.", control = Choice [ "True", "False" ] }
             , { name = "menuLabel", type_ = "String", description = "The accessible name of the arrow, which has no text. The default is \"More options for\" and the text of the main part (\"More options for Save\"), in the language of `settings`. Set it when the default does not fit, for example \"Save options\".", control = Text }
-            , { name = "settings", type_ = "Settings", description = "The settings of the application (`Klar.Settings`): the language of the built-in text (the accessible name of the arrow) and the keyboard that the shortcuts of the menu items (`Menu.withShortcut`) are drawn and announced for (`Settings.withPlatform`: a PC by default, with Ctrl, Alt, Shift, or a Mac, with ⌘ ⌥ ⇧).", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
+            , { name = "settings", type_ = "Settings", description = "The settings of the application (`Klar.Settings`): the language of the built-in text (the accessible name of the arrow) and the keyboard that the shortcuts of the menu items (`Menu.withShortcut`) are drawn and announced for (`Settings.withPlatform`: a PC by default, with Ctrl, Alt, Shift, or a Mac, with ⌘ ⌥ ⇧). The same language is used for the \"(o", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
             ]
 
         "Link" ->
@@ -1845,7 +1845,7 @@ forComponent component =
             [ { name = "settings", type_ = "Settings", description = "The settings of the application (`Klar.Settings`): the language of the built-in text and numbers, English by default.", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
             , { name = "onTransition", type_ = "(event -> msg)", description = "Receive the event of an enabled transition (its `event`, never its label). The host validates and applies it, for example with `transition`.", control = Example }
             , { name = "notAllowed", type_ = "event -> String", description = "Mark the transition with this event as not allowed right now, with a short reason that is drawn under the button. The button looks disabled and stays focusable (`aria-disabled=\"true\"`, never the `disabled` attribute), the reason is its `aria-describedby`, and pressing it (mouse, Enter or Space) sends no message. Several calls mark several events; t", control = Example }
-            , { name = "id", type_ = "String", description = "The DOM id of the machine, unique on the page. The reasons of `notAllowed` build their ids from it (`<id>-reason-<n>`, which `aria-describedby` points at). Without it the machine has no id and the reason ids are built from the label of the current state, which is unique unless two machines on one page are in the same state: give each machine its ow", control = Text }
+            , { name = "id", type_ = "String", description = "The DOM id of the machine, unique on the page. With it the machine can take focus (`tabindex` -1, for `Klar.focus`) and every event button has an id of its own (`eventId`). The reasons of `notAllowed` build their ids from it (`<id>-reason-<n>`, which `aria-describedby` points at); `n` is the place of the transition in `transitions`, as in `<id>-eve", control = Text }
             ]
 
         _ ->

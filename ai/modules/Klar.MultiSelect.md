@@ -134,6 +134,17 @@ then out of the list. Backspace removes a chip only on a fresh key press, so
 holding it down to delete search text never eats the chips. Keys that belong to
 an input method composition (Japanese, Chinese, Korean ...) are left to it.
 
+The open list is not modal. It closes when focus leaves the field and the list, and
+a press outside still reaches what was pressed: one click on Save in the footer of
+a drawer closes the list and saves, and one click on a table row behind closes the
+list and acts on the row. A click on the field closes the list, and a press on
+the backdrop of a dialog closes the list but keeps the dialog open. The list stays
+open when the window loses focus (another window, the address bar). Two known gaps
+follow from closing on focus: a press on something that keeps focus where it is
+(a slider handle, a splitter, a toolbar that prevents focus) leaves the list open,
+and on iOS a tap on a bare part of the page does not take focus from the search
+box, so the list stays open until the user taps a control or presses Done.
+
 Accessibility: the field is a button with `role="combobox"` whose hidden text
 lists the chosen values for screen readers ("3 selected: Books, Games, Toys"),
 and the open list is a `listbox` with `aria-multiselectable`. The status line is
