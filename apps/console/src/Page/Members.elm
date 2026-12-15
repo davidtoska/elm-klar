@@ -11,6 +11,7 @@ import Api.Json as Json
 import Api.Member as MemberApi
 import Api.Members as Members exposing (Member)
 import Context exposing (Context, Out(..))
+import Copy
 import Copy.Members as MemberTexts
 import Copy.Overview as Texts
 import Html exposing (Html)
@@ -423,7 +424,34 @@ view context model =
             Settings.locale context.settings
     in
     { header =
-        Ui.pageHeader { title = Texts.membersTableLabel locale, subtitle = Texts.membersIntro locale, actions = exportLink context model }
+        Ui.pageHeader
+            { title = Texts.membersTableLabel locale
+            , subtitle = Texts.membersIntro locale
+            , actions =
+                Button.view
+                    [ Button.secondary
+                    , Button.id "members-invitations"
+                    , Button.icon Icon.mail
+                    , Button.href (Link.internal (Route.href (Route.TenantInvitations model.tenantId)))
+                    , Button.settings context.settings
+                    ]
+                    (Copy.invitations locale)
+                    :: (if Context.canInTenant context "member.invite" then
+                            [ Button.view
+                                [ Button.primary
+                                , Button.id "members-invite"
+                                , Button.icon Icon.userPlus
+                                , Button.href (Link.internal (Route.href (Route.TenantInviteNew model.tenantId)))
+                                , Button.settings context.settings
+                                ]
+                                (Copy.inviteMembers locale)
+                            ]
+
+                        else
+                            []
+                       )
+                    ++ exportLink context model
+            }
     , body =
         Layout.stack [ Layout.gap 3 ]
             [ ServerList.viewFilterBar ListMsg

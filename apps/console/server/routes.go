@@ -50,6 +50,14 @@ func routeTable(demo bool) []route {
 		{kind: "write", method: "POST", pattern: "/api/tenants/{tenant}/members/{id}/reactivate", scope: "tenant", permission: "member.update", handler: reactivateMember},
 		{kind: "write", method: "DELETE", pattern: "/api/tenants/{tenant}/members/{id}/sessions", scope: "tenant", permission: "session.revoke", handler: revokeMemberSessions},
 		{kind: "write", method: "POST", pattern: "/api/tenants/{tenant}/members/bulk", scope: "tenant", permission: "member.read", handler: bulkMembers},
+		{kind: "read", method: "GET", pattern: "/api/tenants/{tenant}/invitations", scope: "tenant", permission: "member.read", handler: listInvitations},
+		{kind: "read", method: "GET", pattern: "/api/tenants/{tenant}/invitations/options", scope: "tenant", permission: "member.invite", handler: invitationOptions},
+		{kind: "write", method: "POST", pattern: "/api/tenants/{tenant}/invitations", scope: "tenant", permission: "member.invite", handler: createInvitations},
+		{kind: "write", method: "POST", pattern: "/api/tenants/{tenant}/invitations/{id}/resend", scope: "tenant", permission: "invitation.resend", handler: resendInvitation},
+		{kind: "write", method: "DELETE", pattern: "/api/tenants/{tenant}/invitations/{id}", scope: "tenant", permission: "invitation.revoke", handler: revokeInvitation},
+		{kind: "write", method: "POST", pattern: "/api/tenants/{tenant}/invitations/{id}/restore", scope: "tenant", permission: "invitation.revoke", handler: restoreInvitation},
+		{kind: "read", method: "GET", pattern: "/api/invitations/accept/{token}", scope: "open", handler: acceptInfo},
+		{kind: "write", method: "POST", pattern: "/api/invitations/accept/{token}", scope: "open", noKey: true, handler: acceptInvitation},
 	}
 	if demo {
 		rows = append(rows, route{kind: "read", method: "GET", pattern: "/api/demo-users", scope: "open", handler: demoUsersList},

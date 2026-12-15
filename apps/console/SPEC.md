@@ -80,7 +80,7 @@ State per screen: `built`, `partial: what is missing`, `planned`. S1 built the s
 | # | Route | Screen | Slice | State |
 |---|---|---|---|---|
 | 1 | `/sign-in` | Sign in | S2 | built (demo users by scope; a 401 elsewhere returns here with a message and comes back to the same address) |
-| 2 | `/invite/{token}` | Accept invitation | S6 | planned |
+| 2 | `/invite/{token}` | Accept invitation | S6 | built (B16): no shell; a card with organisation, role and inviter, name + password (10+, repeated); used, withdrawn, expired and unknown tokens each a `StatusPage` (unknown says only "This link is not valid"); a signed-in person is asked to sign out first. Plain TextInput/PasswordInput, not `Klar.Form` |
 | 3 | `/` (staff) | Dashboard | S3, S22 | partial: four count tiles, each with retry (S3); missing: MRR, overdue, requests, webhooks tiles, charts, attention list (S12-S22); a tile opens the Tenants list until S4 gives it filters |
 | 4 | `/` (member) | Organisation home | S22 | planned |
 | 5 | `/tenants` | Tenants | S2, S4 | partial: search, sort, paging, filters status, plan, country, region, tag, created, MRR in the address; CSV export link with the list query, saved views (own on the server, three shared and locked), bulk add/remove tag across pages, quick pills Trials, Suspended, Enterprise (S4, 15 Dec: "Trials ending" and "Past due" have no server filter yet, so the pills are Trials and Suspended); missing: row menu |
@@ -89,8 +89,8 @@ State per screen: `built`, `partial: what is missing`, `planned`. S1 built the s
 | 8 | `/tenants/{id}/edit` | Edit tenant | S4 | partial: Form.Spec form, 422 on the fields, 409 with ConflictResolver and merge (C6), LeaveGuard (leaving asks; a lost session keeps the draft); theme Select (S4 done) |
 | 9 | `/tenants/{id}/members` | Members | S3, S5 | built except two filters (15 Dec, B14): search, sort, paging, filters status and second factor in the address; a row opens the member; bulk set role and deactivate across pages (the last Owner and yourself are skipped and reported); CSV export; missing: role filter, last-seen filter |
 | 10 | `/tenants/{id}/members/{uid}` | Member | S5, S7, S8 | partial (15 Dec, B14): facts, role Select that saves at once with an Undo toast, sessions with Revoke, trail, Deactivate / Reactivate dialogs (`lastOwner` shown in the dialog); missing: effective access (S7), View as (S8) |
-| 11 | `/tenants/{id}/invitations` | Invitations | S6 | planned |
-| 12 | `/tenants/{id}/invitations/new` | Invite members | S6 | planned |
+| 11 | `/tenants/{id}/invitations` | Invitations | S6 | built (B16): status filter, search, sort, paging in the address; row menu Copy link (only after a Resend in this visit: the server keeps a hash), Resend (disabled after 5), Revoke with an Undo toast (restore within 60 s) |
+| 12 | `/tenants/{id}/invitations/new` | Invite members | S6 | built (B16): `Spec.rows` of email + role, several addresses typed or pasted into one field become rows, row errors from the server (`invitations.N.email`), seats left and the price of an extra seat (informational: seats do not block an invitation), the result list with the links |
 | 13 | `/tenants/{id}/roles` | Roles and permissions | S7 | planned |
 | 14 | `/tenants/{id}/roles/{rid}` | Role | S7 | planned |
 | 15 | `/tenants/{id}/support-access` | Support access | S8 | planned |

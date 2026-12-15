@@ -24,6 +24,12 @@ current maybeSession route =
         ( Just session, Route.TenantMembers _ ) ->
             staffOr session Route.Tenants route
 
+        ( Just session, Route.TenantInvitations id ) ->
+            staffOr session Route.Tenants (Route.TenantInvitations id)
+
+        ( Just session, Route.TenantInviteNew id ) ->
+            staffOr session Route.Tenants (Route.TenantInvitations id)
+
         ( Just session, Route.TenantNew ) ->
             staffOr session Route.Tenants route
 
@@ -94,7 +100,9 @@ entries settings maybeSession =
                             section (Copy.navOrganisation locale)
                                 (item (Route.Tenant tenantId) Icon.building
                                     :: (if allowed "member.read" session then
-                                            [ item (Route.TenantMembers tenantId) Icon.users ]
+                                            [ item (Route.TenantMembers tenantId) Icon.users
+                                            , item (Route.TenantInvitations tenantId) Icon.mail
+                                            ]
 
                                         else
                                             []

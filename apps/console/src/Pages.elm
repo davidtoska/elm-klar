@@ -1,4 +1,4 @@
-module Pages exposing (Model, Msg, discard, enter, init, isDirty, keepDraft, overlays, undoRole, update, view)
+module Pages exposing (Model, Msg, discard, enter, init, isDirty, keepDraft, overlays, undoInvitation, undoRole, update, view)
 
 {-| The pages behind one union, so that Main stays small: each page has its model, message,
 `enter`, `update` and `view`. A page model survives moving between pages and is dropped when
@@ -10,6 +10,8 @@ import Html exposing (Html)
 import Klar.Overlay as Overlay exposing (Overlay)
 import Page.Appearance
 import Page.Dashboard
+import Page.Invitations
+import Page.InviteMembers
 import Page.Member
 import Page.Members
 import Page.NoAccess
@@ -31,6 +33,8 @@ type alias Model =
     , edit : Page.TenantEdit.Model
     , member : Page.Member.Model
     , new : Page.TenantNew.Model
+    , invitations : Page.Invitations.Model
+    , invite : Page.InviteMembers.Model
     }
 
 
@@ -44,6 +48,8 @@ type Msg
     | EditMsg Page.TenantEdit.Msg
     | MemberMsg Page.Member.Msg
     | NewMsg Page.TenantNew.Msg
+    | InvitationsMsg Page.Invitations.Msg
+    | InviteMsg Page.InviteMembers.Msg
 
 
 init : Model
@@ -56,6 +62,8 @@ init =
     , edit = Page.TenantEdit.init
     , member = Page.Member.init
     , new = Page.TenantNew.init
+    , invitations = Page.Invitations.init
+    , invite = Page.InviteMembers.init
     }
 
 
@@ -64,6 +72,13 @@ init =
 undoRole : Context.RoleUndo -> Msg
 undoRole undo =
     MemberMsg (Page.Member.undoRole undo)
+
+
+{-| The message of an Undo toast for a revoked invitation.
+-}
+undoInvitation : Context.InvitationUndo -> Msg
+undoInvitation undo =
+    InvitationsMsg (Page.Invitations.undoInvitation undo)
 
 
 {-| Unsaved work on any page (the edit form): Main's `LeaveGuard` asks before leaving.
@@ -98,6 +113,8 @@ type Shown
     | Edit Int
     | Member Int Int
     | New
+    | Invitations Int
+    | InviteNew Int
     | Profile
     | Appearance
     | Missing
@@ -165,6 +182,21 @@ shown context route =
 
         Route.TenantMember id uid ->
             tenantPage context id "member.read" (\i -> Member i uid)
+
+        Route.TenantInvitations id ->
+            tenantPage context id "member.read" Invitations
+
+        Route.TenantInviteNew id ->
+            tenantPage context
+                id
+                "member.invite"
+                (\i ->
+                    if Context.canInTenant context "member.invite" then
+                        InviteNew i
+
+                    else
+                        Denied "member.invite"
+                )
 
         Route.TenantNew ->
             if isStaff context then
@@ -241,6 +273,20 @@ enter context route query model =
             in
             ( { model | new = next }, Cmd.map NewMsg cmd, out )
 
+        Invitations id ->
+            let
+                ( next, cmd, out ) =
+                    Page.Invitations.enter context id query model.invitations
+            in
+            ( { model | invitations = next }, Cmd.map InvitationsMsg cmd, out )
+
+        InviteNew id ->
+            let
+                ( next, cmd, out ) =
+                    Page.InviteMembers.enter context id model.invite
+            in
+            ( { model | invite = next }, Cmd.map InviteMsg cmd, out )
+
         Profile ->
             let
                 ( next, cmd, out ) =
@@ -304,6 +350,20 @@ update context msg model =
             in
             ( { model | new = next }, Cmd.map NewMsg cmd, out )
 
+        InvitationsMsg inner ->
+            let
+                ( next, cmd, out ) =
+                    Page.Invitations.update context inner model.invitations
+            in
+            ( { model | invitations = next }, Cmd.map InvitationsMsg cmd, out )
+
+        InviteMsg inner ->
+            let
+                ( next, cmd, out ) =
+                    Page.InviteMembers.update context inner model.invite
+            in
+            ( { model | invite = next }, Cmd.map InviteMsg cmd, out )
+
         AppearanceMsg inner ->
             ( model, Cmd.none, Page.Appearance.update inner )
 
@@ -339,6 +399,12 @@ view context route model =
         New ->
             wrap NewMsg (Page.TenantNew.view context model.new)
 
+        Invitations _ ->
+            wrap InvitationsMsg (Page.Invitations.view context model.invitations)
+
+        InviteNew _ ->
+            wrap InviteMsg (Page.InviteMembers.view context model.invite)
+
         Profile ->
             wrap ProfileMsg (Page.Profile.view context model.profile)
 
@@ -362,6 +428,9 @@ overlays context route model =
 
         Member _ _ ->
             List.map (Overlay.map MemberMsg) (Page.Member.overlays context model.member)
+
+        Invitations _ ->
+            List.map (Overlay.map InvitationsMsg) (Page.Invitations.overlays context model.invitations)
 
         _ ->
             []
