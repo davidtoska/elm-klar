@@ -568,7 +568,8 @@ comments, the second record of a duplicate id and the comment being edited.
 The button's accessible name names the kind, the author and the time ("Actions
 for comment by Ada, 2026-12-14 10:02 UTC"; two comments by one person in the same
 minute share that name). The keyboard is the menu's own. The thread keeps the
-menu's state (one open at a time), so it needs no wiring beyond `update`.
+menu's state (one open at a time), so it needs no wiring beyond `update`. The
+language of the "(opens in a new tab)" text of a `Menu.link` comes from `settings`.
 
 An item that opens a dialog names the comment as the opener, so focus goes back
 to the comment's article when the dialog closes (the menu button itself is not

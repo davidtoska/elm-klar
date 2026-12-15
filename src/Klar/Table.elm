@@ -2412,7 +2412,8 @@ Return `[]` for rows without actions. The menu buttons are one tab stop for the
 whole table (the arrow keys move between rows), and Shift+F10 or the menu key
 on a row opens its menu. On a `rowDisabled` row the button is disabled and no
 key opens the menu. When an item opens a dialog, its opener is the row's button:
-`rowActionsId`.
+`rowActionsId`. The language of the "(opens in a new tab)" text of a `Menu.link`
+comes from the table's `settings`.
 
     Table.rowActions
         (\order ->

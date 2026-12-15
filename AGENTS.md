@@ -108,7 +108,7 @@ file, not a heredoc; Elm reports compile errors one module at a time.
    major release. Values an application keeps and compares are of its own type, with one
    `Klar.Ids` per id type. The same word means the same role: `Option` is a choosable value
    (`Select.Option`, `Radio.option`), `Node` an element of a hierarchy (`Tree.Node`,
-   `Picking.Node`), `Item` a row that runs an action (`Menu.Item`, `CommandPalette.Item`) and
+   `Picking.Node`), `Item` a row that runs an action or follows a link (`Menu.Item`, `CommandPalette.Item`) and
    `Entry` a mixed navigation row (`SideNav.Entry`). Callbacks: `onChange` carries the new
    value, `onSelect` makes an item the current one, `onOpen` opens its detail and `onClick`
    is a raw click on a plain element.

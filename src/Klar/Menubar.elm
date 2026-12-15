@@ -298,7 +298,8 @@ menus value =
 
 
 {-| The settings of the application (`Klar.Settings`): the keyboard that the
-shortcuts of `Menu.withShortcut` are drawn and announced for.
+shortcuts of `Menu.withShortcut` are drawn and announced for, and the language of
+the "(opens in a new tab)" text of a `Menu.link`.
 -}
 settings : Settings -> Attribute msg
 settings value =

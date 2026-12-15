@@ -641,7 +641,8 @@ ariaLabel text =
 name of the menu (English by default, see [Klar.Locale](Klar-Locale); the items are
 your own text) and the keyboard that the shortcuts of the items (`Menu.withShortcut`)
 are drawn and announced for (`Settings.withPlatform`: a PC by default, with Ctrl,
-Alt, Shift, or a Mac, with ⌘ ⌥ ⇧).
+Alt, Shift, or a Mac, with ⌘ ⌥ ⇧). The same language is used for the "(opens in a
+new tab)" text of a `Menu.link`.
 
     ContextMenu.settings model.settings
 
