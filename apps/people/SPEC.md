@@ -269,8 +269,10 @@ seed from an older version is left alone and the start says so: delete
 - `POST .../decision/revoke`: the user's own decision, while no later step has a decision and the first day has not
   passed (else 409 `tooLateToRevoke`; none to take back 409 `nothingToRevoke`). An approved request is pending again and
   its days are reversed in the ledger.
-- `POST /leave/requests/bulk/decision {ids, approve, comment}` (1 to 200): 200 with `results [{id, ok, code}]`, `decided`,
-  `failed`; each row is refused or done on its own.
+- `POST /leave/requests/bulk/decision {ids | matching, approve, comment}` (1 to 1000 rows): 200 with `results [{id, ok, code}]`, `decided`,
+  `failed`; each row is refused or done on its own. `matching: {query, except}` means every request the list shows for that query string
+  (the same filters as `GET /leave/requests`, read by one function) minus the exceptions; the server finds the rows itself. More than 1000
+  matches is 422 on `matching` (nothing is decided on a part of a filter); `ids` together with `matching` is 422.
 - `POST /leave/requests/{id}/comments {body}` (1 to 2 000 characters; requester, an approver, `leave.override`; others 404):
   the other side gets `leave.comment`; the request stays pending. The detail's `questionAsked` is true while the last
   comment is not the requester's.
@@ -321,10 +323,14 @@ change to Norwegian (the document language is set by `public/index.html`, no por
 - `GET /api/inbox` is paged and answers `{kind, id, title, summary, at}`; S11a adds only the kind `leave` (pending requests the user can
   decide). Later slices add their kinds to the same list. The nav badge reads the total.
 - `GET/PUT /api/saved-views?list=leave` store the views per user as the JSON of `SavedViews.encode`. Three shared views are seeded; they
-  are locked for users without `org.manage`. A per-user default flag on a locked shared view is not stored (open).
+  are locked for users without `org.manage`. A person's default among the shared views is stored per user on the server (`meta` key `viewdefault:<user>:<list>`, the id of the shared
+  view); the shared row is not changed, so one person's choice does not reach another, and an own default replaces it. The shared views come
+  back with `default` set for the person who chose them.
 - `/inbox` is a `WorkQueue` with the keys a (approve), x (reject, a dialog with a required reason), u (Undo in a toast) and e; the next
   line is selected after a decision. `/leave/requests` is a `ServerList` with saved views; the bulk action approves the selected rows and
   shows one outcome line per row (a refused row does not undo the others: S9b answers 200 with a result per row).
-- Bulk approve after "Select all N matching" pages through the ids of the filter on the client (100 per request, minus the exceptions) and
-  posts them in one call (the server accepts up to 1000 ids); not yet covered by a browser case. Open: the detail of a request is not yet one shared view
-  (`Ui/Leave`) between the Inbox and `/leave/requests/:id`; the CSV button is S11b.
+- Bulk approve after "Select all N matching" sends the query and the exceptions of `ServerList.target` as `matching`; the client gathers no ids.
+  Browser case: 27 more requests wait, one click decides all of them.
+- The request is one view (`Ui.Leave.facts`, `Ui.Leave.approval`) shared by the Inbox detail and `/leave/requests/:id`; `GET /inbox` items
+  carry `steps` and `flow` for it. An override row is not an approver of its step: it settles the step with `ApprovalFlow.overriddenBy`
+  (a step with only override rows shows them as approvers). The CSV button is S11b.

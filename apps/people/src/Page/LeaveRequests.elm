@@ -49,8 +49,7 @@ type Msg
     | GotViews (Result Failure (List SavedViews.SavedView))
     | SavedViewsDone (Result Failure (List SavedViews.SavedView))
     | ApproveSelected
-    | Gathered (List Int) (List Int) ServerList.Request (Result Failure (ServerList.Answer Request))
-    | Bulk (List Int) (Result Failure (List BulkRow))
+    | Bulk (Result Failure (List BulkRow))
     | Open Request
     | DismissOutcome
 
@@ -109,40 +108,14 @@ update ctx msg model =
                     ( Just (ServerList.Picked ids), _ ) ->
                         postBulk ctx model ids
 
-                    ( Just (ServerList.Matching { except }), Just request ) ->
-                        -- "Select all N matching": page through the ids of the whole filter.
-                        let
-                            first =
-                                { request | offset = 0, limit = gatherSize }
-                        in
-                        ( { model | busy = True, outcome = Nothing }, gather ctx except [] first, [] )
+                    ( Just (ServerList.Matching { query, rule, except }), Just request ) ->
+                        -- "Select all N matching": the server applies the filter itself.
+                        postMatching ctx model (requestUrl ctx { request | query = query, rule = rule }) except
 
                     _ ->
                         ( model, Cmd.none, [] )
 
-        Gathered except gathered request result ->
-            case result of
-                Err failure ->
-                    ( { model | busy = False, outcome = Just ( Theme.Danger, failure.message ) }, Cmd.none, endOf result )
-
-                Ok answer ->
-                    let
-                        seen =
-                            List.map .id answer.rows
-
-                        collected =
-                            gathered ++ List.filter (\id -> not (List.member id except)) seen
-
-                        next =
-                            { request | offset = request.offset + gatherSize }
-                    in
-                    if List.isEmpty seen || next.offset >= Maybe.withDefault 0 answer.total then
-                        postBulk ctx { model | busy = False } collected
-
-                    else
-                        ( model, gather ctx except collected next, [] )
-
-        Bulk _ result ->
+        Bulk result ->
             let
                 writes =
                     Api.settleWrite result model.writes
@@ -192,35 +165,51 @@ viewsCame ctx model result =
             ( { model | outcome = Just ( Theme.Warning, failure.message ) }, Cmd.none, endOf result )
 
 
-gatherSize : Int
-gatherSize =
-    100
-
-
-{-| One page of the ids behind the filter; the answer comes back as `Gathered`.
--}
-gather : Context -> List Int -> List Int -> ServerList.Request -> Cmd Msg
-gather ctx except gathered request =
-    Api.get (Ui.lang ctx) (requestUrl ctx request) answerDecoder (Gathered except gathered request)
-
-
 postBulk : Context -> Model -> List Int -> ( Model, Cmd Msg, List Out )
 postBulk ctx model ids =
     if List.isEmpty ids then
         ( model, Cmd.none, [] )
 
     else
-        let
-            payload =
-                E.object [ ( "ids", E.list E.int ids ), ( "approve", E.bool True ), ( "comment", E.string "" ) ]
+        sendBulk ctx model [ ( "ids", E.list E.int ids ) ]
 
-            ( key, writes ) =
-                Api.keyFor ctx.keySeed "bulk-approve" payload model.writes
-        in
-        ( { model | busy = True, writes = writes, outcome = Nothing }
-        , Api.send (Ui.lang ctx) "POST" "/api/leave/requests/bulk/decision" key payload Leave.bulkDecoder (Bulk ids)
-        , []
-        )
+
+{-| Every request the list shows for this address, except the ones taken out: the server
+reads the filter from the query string and decides the rows itself, so no id travels.
+-}
+postMatching : Context -> Model -> String -> List Int -> ( Model, Cmd Msg, List Out )
+postMatching ctx model url except =
+    sendBulk ctx
+        model
+        [ ( "matching"
+          , E.object
+                [ ( "query", E.string (queryOf url) )
+                , ( "except", E.list E.int except )
+                ]
+          )
+        ]
+
+
+{-| What follows the ? of an address.
+-}
+queryOf : String -> String
+queryOf url =
+    String.split "?" url |> List.drop 1 |> String.join "?"
+
+
+sendBulk : Context -> Model -> List ( String, E.Value ) -> ( Model, Cmd Msg, List Out )
+sendBulk ctx model target =
+    let
+        payload =
+            E.object (target ++ [ ( "approve", E.bool True ), ( "comment", E.string "" ) ])
+
+        ( key, writes ) =
+            Api.keyFor ctx.keySeed "bulk-approve" payload model.writes
+    in
+    ( { model | busy = True, writes = writes, outcome = Nothing }
+    , Api.send (Ui.lang ctx) "POST" "/api/leave/requests/bulk/decision" key payload Leave.bulkDecoder Bulk
+    , []
+    )
 
 
 remoteMaybe : Remote a -> Maybe a

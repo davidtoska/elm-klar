@@ -82,7 +82,9 @@ test('J3 and J6: the manager approves with a, takes it back with u, rejects only
 
   // Reject needs a reason: the dialog's button stays disabled until there is one.
   await page.wait('document.querySelector("#inbox-reject")', 'the reject button');
-  await page.click('#inbox-reject');
+  // The toast of the undo sits over the button for a few seconds: use the key, as a person would.
+  await focusSelected();
+  await page.key('x');
   await page.wait('document.querySelector("#inbox-reject-reason")', 'the reject dialog');
   const confirms = `Array.from(document.querySelectorAll('button')).filter(b => b.textContent.trim() === 'Reject' && b.id !== 'inbox-reject')`;
   const disabled = await page.evaluate(`${confirms}.length > 0 && ${confirms}.every(b => b.disabled || b.getAttribute('aria-disabled') === 'true')`);
@@ -164,6 +166,38 @@ test('Bulk approve: three rows selected, one is decided meanwhile; the outcome n
   assert.ok(text.includes(`#${ids[1]}: already decided`), text);
   assert.ok(!text.includes(`#${ids[0]}:`) && !text.includes(`#${ids[2]}:`), 'only the decided row is named: ' + text);
   for (const id of ids) assert.equal((await api(server.url, theirs, 'GET', `/api/leave/requests/${id}`)).body.request.status, 'approved');
+  assert.deepEqual(await checkPage(page), []);
+  assert.deepEqual(problems(page, allowed), []);
+});
+
+test('Select all N matching: 27 more requests wait, one click decides every row of the filter on the server', { timeout: 240000 }, async () => {
+  const mine = await sessionCookie(server.url, employee.email, employee.password);
+  const theirs = await sessionCookie(server.url, manager.email, manager.password);
+  // Unpaid leave has a manager step and then an HR step: the manager's approval leaves the
+  // request pending, but it no longer waits for the manager. One working day each.
+  let day = new Date(Date.UTC(2026, 8, 7));
+  for (let made = 0; made < 27; day.setUTCDate(day.getUTCDate() + 1)) {
+    if (day.getUTCDay() === 0 || day.getUTCDay() === 6) continue;
+    const iso = day.toISOString().slice(0, 10);
+    const sent = await api(server.url, mine, 'POST', '/api/leave/requests', { type: 'unpaid', startDate: iso, endDate: iso, reason: 'S11a all matching' });
+    assert.equal(sent.status, 201, JSON.stringify(sent.body));
+    made += 1;
+  }
+  const waiting = (await api(server.url, theirs, 'GET', '/api/leave/requests?waitingFor=me&pageSize=1')).body.total;
+  assert.ok(waiting >= 27, 'requests wait for the manager: ' + waiting);
+  await signOutAndIn(manager);
+  await page.navigate(server.url + '/leave/requests?view=' + encodeURIComponent('Waiting for my decision'));
+  await page.wait('document.querySelectorAll("tbody tr").length >= 25', 'a full page of rows');
+  await page.click('thead input[type=checkbox]');
+  const more = `Array.from(document.querySelectorAll('button')).find(b => /^Select all \\d+ matching/.test(b.textContent.trim()))`;
+  await page.wait(`!!(${more})`, 'the "Select all N matching" button');
+  assert.ok((await page.evaluate(`${more}.textContent`)).includes(String(waiting)), 'the button names the total ' + waiting);
+  await page.click('button', await page.evaluate(`${more}.textContent.trim()`));
+  await page.click('#bulk-approve');
+  await page.wait('document.querySelector("#bulk-outcome")', 'the outcome');
+  const text = await page.evaluate('document.querySelector("#bulk-outcome").innerText');
+  assert.ok(text.includes(`${waiting} approved.`), 'the server decided all ' + waiting + ' rows, not one page: ' + text);
+  assert.equal((await api(server.url, theirs, 'GET', '/api/leave/requests?waitingFor=me&pageSize=1')).body.total, 0);
   assert.deepEqual(await checkPage(page), []);
   assert.deepEqual(problems(page, allowed), []);
 });

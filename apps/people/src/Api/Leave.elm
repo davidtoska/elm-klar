@@ -408,7 +408,7 @@ previewDecoder =
 {-| One line of the Inbox: a leave request that waits for the signed-in person.
 -}
 type alias InboxItem =
-    { id : Int, questionAsked : Bool, request : Request }
+    { id : Int, questionAsked : Bool, request : Request, steps : List Step, flow : String }
 
 
 {-| The answer of a bulk decision for one request: `code` is empty when it was decided.
@@ -420,7 +420,17 @@ type alias BulkRow =
 inboxDecoder : Decoder ( List InboxItem, Int )
 inboxDecoder =
     D.map2 Tuple.pair
-        (D.field "items" (list (D.map3 InboxItem (D.field "id" D.int) (D.field "questionAsked" D.bool) (D.field "request" requestDecoder))))
+        (D.field "items"
+            (list
+                (D.succeed InboxItem
+                    |> andMap (D.field "id" D.int)
+                    |> andMap (D.field "questionAsked" D.bool)
+                    |> andMap (D.field "request" requestDecoder)
+                    |> andMap (D.field "steps" (list stepDecoder))
+                    |> andMap (D.field "flow" D.string)
+                )
+            )
+        )
         (D.field "total" D.int)
 
 

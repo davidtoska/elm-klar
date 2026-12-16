@@ -20,6 +20,10 @@ type inboxItem struct {
 	At            Moment       `json:"at"`
 	QuestionAsked bool         `json:"questionAsked"`
 	Request       leaveRequest `json:"request"`
+	// Steps and Flow are what the request page shows as its approval flow, so the Inbox
+	// draws the same one beside the decision.
+	Steps []approvalStep `json:"steps"`
+	Flow  string         `json:"flow"`
 }
 
 func (s *Server) inbox(q *req, db DB) (any, error) {
@@ -45,6 +49,12 @@ func (s *Server) inbox(q *req, db DB) (any, error) {
 			return nil, err
 		}
 		item.QuestionAsked = len(comments) > 0 && comments[len(comments)-1].AuthorID != item.Request.EmployeeID
+		steps, err := loadSteps(db, item.ID)
+		if err != nil {
+			return nil, err
+		}
+		item.Flow, _ = flowStatus(steps)
+		item.Steps = steps
 		r := item.Request
 		item.Title = fmt.Sprintf("%s, %s", r.EmployeeName, r.Type)
 		item.Summary = fmt.Sprintf("%s to %s", r.StartDate, r.EndDate)

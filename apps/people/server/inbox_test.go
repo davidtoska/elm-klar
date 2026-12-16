@@ -18,6 +18,10 @@ func TestInboxHoldsWhatWaitsForMe(t *testing.T) {
 	for _, it := range got.body["items"].([]any) {
 		m := it.(map[string]any)
 		if int64(m["id"].(float64)) == id && m["kind"] == "leave" && m["questionAsked"] == false {
+			// The line carries the approval flow the request page draws.
+			if steps, _ := m["steps"].([]any); len(steps) == 0 || m["flow"] == "" {
+				t.Fatalf("the item has no approval flow: %v", m)
+			}
 			found = true
 		}
 	}
@@ -39,6 +43,40 @@ func TestInboxHoldsWhatWaitsForMe(t *testing.T) {
 	after := r.manager.get("/api/inbox")
 	if after.body["total"].(float64) != got.body["total"].(float64)-1 {
 		t.Fatalf("a decided request stays: %s", after.raw)
+	}
+}
+
+// The default of a locked shared view is the person's own: it is kept for them and not for
+// anyone else, and an own default replaces it.
+func TestSharedViewDefaultIsPerUser(t *testing.T) {
+	_, r := setup(t)
+	items := r.employee.get("/api/saved-views?list=leave").body["items"].([]any)
+	first := items[1].(map[string]any)
+	first["default"] = true
+	put := r.employee.write("PUT", "/api/saved-views?list=leave", items)
+	if put.status != 200 {
+		t.Fatalf("%d %s", put.status, put.raw)
+	}
+	for _, it := range r.employee.get("/api/saved-views?list=leave").body["items"].([]any) {
+		v := it.(map[string]any)
+		if (v["name"] == first["name"]) != (v["default"] == true) {
+			t.Fatalf("only the chosen view is the default: %v", v)
+		}
+	}
+	for _, it := range r.manager.get("/api/saved-views?list=leave").body["items"].([]any) {
+		if it.(map[string]any)["default"] == true {
+			t.Fatalf("another person's default leaks: %v", it)
+		}
+	}
+	cleared := r.employee.get("/api/saved-views?list=leave").body["items"].([]any)
+	for _, it := range cleared {
+		it.(map[string]any)["default"] = false
+	}
+	r.employee.write("PUT", "/api/saved-views?list=leave", cleared)
+	for _, it := range r.employee.get("/api/saved-views?list=leave").body["items"].([]any) {
+		if it.(map[string]any)["default"] == true {
+			t.Fatalf("a cleared default stays: %v", it)
+		}
 	}
 }
 

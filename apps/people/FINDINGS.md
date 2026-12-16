@@ -165,7 +165,7 @@ S9b (approvals, server). Nothing missing from klar-go for this slice. Two notes:
     rolls back one row (a savepoint) and keeps the rest.
 47. **Override rows need a column**: the `ApprovalFlow` doc has `decidedBy` for a deputy but nothing for "a holder of a
     stronger permission decided this step"; migration 8 adds `override` and the server treats that row as final for
-    the step. The client will show it as a deputy line ("for <approver>").
+    the step. Fixed in the library (daa970d7): the client now draws it with `ApprovalFlow.overriddenBy`; the override row is left out of the step's approvers.
 
 Also seen: no after-commit hook (avoided by reading grants per request; wanted `Ctx.AfterCommit(func())`), and the
 audit action names `auth.login`/`auth.logout` changed what the Audit page shows (client labels added).
@@ -181,3 +181,9 @@ S11a (inbox and leave requests). One library note:
 49. **`Table.bulkActions` knows only the rows of the page.** "Select all N matching" has no way to hand the filter to the action, so a bulk
     approve over every matching row needs the server to take a filter, or the client to page through ids. Wanted: a bulk message that
     carries the selection as `Rows (List id) | AllMatching`.
+    **Answered in be7eb4dc**: `Table.selection` gives `AllMatching { except }` and `ServerList.target` gives `Matching { query, rule, except }`; the
+    client sends the query and the exceptions to the bulk endpoint and no longer pages through ids (the cap of 1000 stays on the server).
+
+50. **A per-user default of a shared view** needs the application to keep it: the library marks a locked view as default, but a shared row has
+    one owner. People stores the choice per user in `meta` (no migration); a rewrite of a shared view by its owner gives it a new id, which drops
+    other people's default of it (they fall back to no default).

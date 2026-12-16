@@ -18,7 +18,6 @@ import Json.Encode as E
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.ConfirmDialog as ConfirmDialog
-import Klar.DescriptionList as DescriptionList
 import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
@@ -27,13 +26,13 @@ import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Shortcut as Shortcut
-import Klar.Text as Text
 import Klar.TextArea as TextArea
 import Klar.Theme as Theme
 import Klar.Toast as Toast
 import Klar.WorkQueue as WorkQueue
 import Route
 import Ui
+import Ui.Leave
 
 
 type alias Model =
@@ -398,34 +397,14 @@ summary ctx i =
 
 detail : Context -> Model -> InboxItem -> Html Msg
 detail ctx model i =
-    let
-        lang =
-            Ui.lang ctx
-
-        r =
-            i.request
-
-        item label value =
-            if value == "" then
-                []
-
-            else
-                [ DescriptionList.text label value ]
-    in
     Layout.stack [ Layout.gap 4 ]
-        [ DescriptionList.view [ DescriptionList.columns 1, DescriptionList.settings ctx.settings ]
-            (item (Ui.pick ctx "Person" "Person") r.employeeName
-                ++ item (Ui.pick ctx "Avdeling" "Department") r.departmentName
-                ++ item (Ui.pick ctx "Type" "Type") (C.kindName lang r.code)
-                ++ item (Ui.pick ctx "Periode" "Period") (C.dateRange lang r.startDate r.endDate)
-                ++ item (Ui.pick ctx "Dager" "Days") (C.amount lang r.amountC)
-                ++ item (Ui.pick ctx "Begrunnelse" "Reason") r.reason
-            )
+        [ Ui.Leave.facts ctx i.request
         , if i.questionAsked then
-            Text.muted (Ui.pick ctx "Et spørsmål er stilt. Søknaden venter fortsatt." "A question has been asked. The request is still pending.")
+            Ui.Leave.questionNote ctx
 
           else
             Html.text ""
+        , Ui.Leave.approval ctx i
         , Layout.row [ Layout.gap 3 ]
             [ Button.view [ Button.primary, Button.id "inbox-approve", Button.icon Icon.check, Button.loading model.busy, Button.onClick (Approve i.id), Button.settings ctx.settings ] (Ui.pick ctx "Godkjenn" "Approve")
             , Button.view [ Button.secondary, Button.id "inbox-reject", Button.onClick (OpenReject i.id), Button.settings ctx.settings ] (Ui.pick ctx "Avslå" "Reject")

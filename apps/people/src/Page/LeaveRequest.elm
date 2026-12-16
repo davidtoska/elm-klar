@@ -367,33 +367,10 @@ content ctx model d =
 
         r =
             d.request
-
-        item label value =
-            if value == "" then
-                []
-
-            else
-                [ DescriptionList.text label value ]
     in
     [ Layout.grid [ Layout.minColumn 420, Layout.gap 6 ]
         [ Card.view [ Card.title (Ui.pick ctx "Fakta" "Facts") ]
-            [ DescriptionList.view [ DescriptionList.columns 1, DescriptionList.settings ctx.settings ]
-                (item (Ui.pick ctx "Person" "Person") r.employeeName
-                    ++ item (Ui.pick ctx "Avdeling" "Department") r.departmentName
-                    ++ item (Ui.pick ctx "Type" "Type") (C.kindName lang r.code)
-                    ++ item (Ui.pick ctx "Periode" "Period") (C.dateRange lang r.startDate r.endDate ++ halves ctx r)
-                    ++ item (Ui.pick ctx "Dager" "Days") (C.amount lang r.amountC)
-                    ++ item (Ui.pick ctx "Begrunnelse" "Reason") r.reason
-                    ++ item (Ui.pick ctx "Status" "Status") (C.statusLabel lang r.status)
-                    ++ item (Ui.pick ctx "Avgjort av" "Decided by") r.decidedByName
-                    ++ item (Ui.pick ctx "Kommentar til avgjørelsen" "Comment on the decision") r.decisionComment
-                )
-            , if r.needsCertificate then
-                Alert.view [ Alert.tone Theme.Warning, Alert.settings ctx.settings ] (Ui.pick ctx "Mangler sykmelding." "A medical certificate is missing.")
-
-              else
-                Html.text ""
-            ]
+            [ Ui.Leave.facts ctx r ]
         , Card.view [ Card.title (Ui.pick ctx "Status" "Status"), Card.id "leave-status-card" ]
             [ Layout.stack [ Layout.gap 4 ]
                 [ Machine.view
@@ -422,18 +399,7 @@ content ctx model d =
             ]
         ]
     , Card.view [ Card.title (Ui.pick ctx "Godkjenning" "Approval"), Card.id "leave-approval" ]
-        [ Layout.stack [ Layout.gap 3 ]
-            [ ApprovalFlow.view (personOf d)
-                [ ApprovalFlow.id "leave-flow"
-                , ApprovalFlow.viewer (Just ctx.user.employeeId)
-                , ApprovalFlow.ariaLabel (Ui.pick ctx "Godkjenningstrinn" "Approval steps")
-                , ApprovalFlow.settings ctx.settings
-                ]
-                (flowOf ctx d)
-            , Text.muted (C.flowLabel lang d.flow)
-            , Layout.stack [ Layout.gap 1 ] (List.concatMap (approverNotes ctx) d.steps)
-            ]
-        ]
+        [ Ui.Leave.approval ctx d ]
     , Card.view [ Card.title (Ui.pick ctx "Kommentarer" "Comments") ]
         [ Thread.view ThreadMsg
             [ Thread.onSubmit PostComment
@@ -448,7 +414,7 @@ content ctx model d =
             }
             model.thread
         , if d.questionAsked then
-            Text.muted (Ui.pick ctx "Et spørsmål er stilt. Søknaden venter fortsatt." "A question has been asked. The request is still pending.")
+            Ui.Leave.questionNote ctx
 
           else
             Html.text ""
@@ -487,123 +453,6 @@ allowOnly d m =
                 )
                 m.transitions
     }
-
-
-halves : Context -> Leave.Request -> String
-halves ctx r =
-    case ( r.halfStart, r.halfEnd ) of
-        ( True, True ) ->
-            " (" ++ Ui.pick ctx "halv dag først og sist" "half days at both ends" ++ ")"
-
-        ( True, False ) ->
-            " (" ++ Ui.pick ctx "halv første dag" "half first day" ++ ")"
-
-        ( False, True ) ->
-            " (" ++ Ui.pick ctx "halv siste dag" "half last day" ++ ")"
-
-        _ ->
-            ""
-
-
-personOf : Detail -> Int -> Avatar.Entry
-personOf d id =
-    Avatar.entry (Dict.get id (names d) |> Maybe.withDefault "?")
-
-
-names : Detail -> Dict Int String
-names d =
-    d.steps |> List.concatMap .approvers |> List.map (\a -> ( a.employeeId, a.name )) |> Dict.fromList
-
-
-{-| The server's steps as an `ApprovalFlow`. A step without a named approver cannot be
-drawn (the flow needs one) and is listed in the note under it.
--}
-flowOf : Context -> Detail -> ApprovalFlow.Flow Int
-flowOf ctx d =
-    ApprovalFlow.flow (List.filterMap (stepOf ctx) d.steps)
-
-
-stepOf : Context -> Step -> Maybe (ApprovalFlow.Step Int)
-stepOf ctx s =
-    case List.map decided s.approvers of
-        first :: rest ->
-            ApprovalFlow.step (C.stepLabel (Ui.lang ctx) s.label)
-                (if s.quorum == "all" then
-                    ApprovalFlow.all
-
-                 else
-                    ApprovalFlow.any
-                )
-                first
-                rest
-                |> withDue s.due
-                |> Just
-
-        [] ->
-            Nothing
-
-
-withDue : String -> ApprovalFlow.Step Int -> ApprovalFlow.Step Int
-withDue due step =
-    case Date.fromIso due of
-        Just day ->
-            ApprovalFlow.withDue (Date.toPosix Time.utc day) step
-
-        Nothing ->
-            step
-
-
-decided : Approver -> ApprovalFlow.Approver Int
-decided a =
-    ApprovalFlow.approver a.employeeId
-        (case a.decision of
-            "approved" ->
-                ApprovalFlow.approved { at = a.decidedAt, comment = nonEmpty a.comment }
-
-            "rejected" ->
-                ApprovalFlow.rejected { at = a.decidedAt, comment = nonEmpty a.comment }
-
-            _ ->
-                ApprovalFlow.pending
-        )
-
-
-nonEmpty : String -> Maybe String
-nonEmpty text =
-    if String.trim text == "" then
-        Nothing
-
-    else
-        Just text
-
-
-{-| Lines under the flow: who acts for whom, who was added, who decided as HR, and a
-step nobody is named for.
--}
-approverNotes : Context -> Step -> List (Html msg)
-approverNotes ctx s =
-    let
-        lang =
-            Ui.lang ctx
-
-        label =
-            C.stepLabel lang s.label
-
-        note a =
-            case C.approverRole lang a of
-                "" ->
-                    []
-
-                text ->
-                    [ Text.muted (label ++ ": " ++ a.name ++ ", " ++ text) ]
-    in
-    List.concatMap note s.approvers
-        ++ (if List.isEmpty s.approvers then
-                [ Text.muted (label ++ ": " ++ Ui.pick ctx "ingen navngitt godkjenner, HR kan avgjøre." "no named approver, HR may decide.") ]
-
-            else
-                []
-           )
 
 
 

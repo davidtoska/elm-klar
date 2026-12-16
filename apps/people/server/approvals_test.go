@@ -457,6 +457,36 @@ func TestBulkDecisionPerRow(t *testing.T) {
 	}
 }
 
+// "Select all N matching": the server applies the query itself, minus the exceptions.
+func TestBulkDecisionMatching(t *testing.T) {
+	_, r := majaSetup(t)
+	a := requestAs(t, r.employee, "vacation", "2027-01-11", "2027-01-12", nil)
+	b := requestAs(t, r.employee, "vacation", "2027-01-18", "2027-01-19", nil)
+	c := requestAs(t, r.employee, "vacation", "2027-01-25", "2027-01-26", nil)
+	path := "/api/leave/requests/bulk/decision"
+	query := "status=pending&waitingFor=me&sort=created&dir=asc"
+	both := r.manager.write("POST", path, map[string]any{"ids": []int64{a}, "matching": map[string]any{"query": query, "except": []int64{}}, "approve": true})
+	if both.status != 422 {
+		t.Fatalf("ids and matching together: %d %s", both.status, both.raw)
+	}
+	got := r.manager.write("POST", path, map[string]any{"matching": map[string]any{"query": query, "except": []int64{b}}, "approve": true})
+	if got.status != 200 || got.body["decided"] != float64(2) || got.body["failed"] != float64(0) {
+		t.Fatalf("%d %s", got.status, got.raw)
+	}
+	detail := r.employee.get(fmt.Sprintf("/api/leave/requests/%d", b))
+	if st := detail.body["request"].(map[string]any)["status"]; st != "pending" {
+		t.Fatalf("the exception was decided: %v", st)
+	}
+	for _, id := range []int64{a, c} {
+		if st := r.employee.get(fmt.Sprintf("/api/leave/requests/%d", id)).body["request"].(map[string]any)["status"]; st == "pending" && id == a {
+			t.Fatalf("a matching row was left: %v", st)
+		}
+	}
+	if bad := r.manager.write("POST", path, map[string]any{"matching": map[string]any{"query": "status=nope", "except": []int64{}}, "approve": true}); bad.status != 422 {
+		t.Fatalf("a bad filter: %d %s", bad.status, bad.raw)
+	}
+}
+
 func TestCommentNotifies(t *testing.T) {
 	s, r := majaSetup(t)
 	id := requestAs(t, r.employee, "vacation", fiveDays, fiveDaysEnd, nil)

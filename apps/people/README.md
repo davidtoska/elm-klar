@@ -185,4 +185,5 @@ days for 17 to 21 May 2027 in Copenhagen) and J4b the conflict card. A database 
 
 `/inbox` (approvals work queue, keys a x u e) and `/leave/requests` (all requests, saved views, bulk approve) are built on
 `GET /api/inbox` and `/api/saved-views`. Browser file `scripts/browser-leave.test.mjs` covers J3, J6, J17, J19 and the bulk approve with one
-refused row. Left: a browser case for bulk over all matching rows, a shared request view, a stored default view, CSV (S11b).
+refused row and "Select all N matching" over 30 waiting requests (the server applies the filter). The Inbox and the request page draw one
+shared request view (`Ui/Leave`, with the approval flow and override rows); the default of a shared view is stored per user. Left: CSV (S11b).

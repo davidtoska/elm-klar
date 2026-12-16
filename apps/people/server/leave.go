@@ -107,7 +107,10 @@ func (q *req) multi(name string, allowed []string) ([]string, error) {
 	return vals, nil
 }
 
-func (s *Server) listLeave(q *req, db DB) (any, error) {
+// leaveFilter is the list of leave requests the person may see, narrowed by the filters of
+// the query string (scope, status, type, waitingFor, certificate, department, from, to, q).
+// The list and the bulk decision over all matching rows read the same one.
+func (s *Server) leaveFilter(q *req, db DB) (klar.List, error) {
 	l := leaveList()
 	scope := q.param("scope")
 	if scope == "" {
@@ -124,35 +127,35 @@ func (s *Server) listLeave(q *req, db DB) (any, error) {
 		l.Where(`r.employee_id=?`, q.user.EmployeeID)
 	case "team":
 		if !q.user.can("leave.viewTeam") && !q.user.can("leave.viewAll") {
-			return nil, forbidden()
+			return l, forbidden()
 		}
 		l.Where(`(e.manager_id=? OR e.id=?)`, q.user.EmployeeID, q.user.EmployeeID)
 	case "all":
 		if !q.user.can("leave.viewAll") {
-			return nil, forbidden()
+			return l, forbidden()
 		}
 	default:
-		return nil, fieldErrors(map[string]string{"scope": q.say("scope must be mine, team or all", "scope må være mine, team eller all")})
+		return l, fieldErrors(map[string]string{"scope": q.say("scope must be mine, team or all", "scope må være mine, team eller all")})
 	}
 	statuses, err := q.multi("status", []string{"pending", "approved", "rejected", "cancelled"})
 	if err != nil {
-		return nil, err
+		return l, err
 	}
 	klar.In(&l, `r.status`, statuses)
 	types, err := q.multi("type", typeCodes(db))
 	if err != nil {
-		return nil, err
+		return l, err
 	}
 	klar.In(&l, `r.kind`, types)
 	if v := q.param("waitingFor"); v != "" {
 		if v != "me" {
-			return nil, fieldErrors(map[string]string{"waitingFor": q.say("waitingFor must be me", "waitingFor må være me")})
+			return l, fieldErrors(map[string]string{"waitingFor": q.say("waitingFor must be me", "waitingFor må være me")})
 		}
 		l.Where(waitingForMe, q.user.EmployeeID)
 	}
 	if v := q.param("certificate"); v != "" {
 		if v != "missing" {
-			return nil, fieldErrors(map[string]string{"certificate": q.say("certificate must be missing", "certificate må være missing")})
+			return l, fieldErrors(map[string]string{"certificate": q.say("certificate must be missing", "certificate må være missing")})
 		}
 		l.Where(`r.needs_certificate=1`)
 	}
@@ -161,11 +164,11 @@ func (s *Server) listLeave(q *req, db DB) (any, error) {
 	}
 	fromDay, err := q.dateParam("from")
 	if err != nil {
-		return nil, err
+		return l, err
 	}
 	toDay, err := q.dateParam("to")
 	if err != nil {
-		return nil, err
+		return l, err
 	}
 	if fromDay != "" {
 		l.Where(`r.start_date>=?`, fromDay)
@@ -174,6 +177,14 @@ func (s *Server) listLeave(q *req, db DB) (any, error) {
 		l.Where(`r.start_date<=?`, toDay)
 	}
 	l.Search(q.param("q"), `e.first_name||' '||e.last_name`)
+	return l, nil
+}
+
+func (s *Server) listLeave(q *req, db DB) (any, error) {
+	l, err := s.leaveFilter(q, db)
+	if err != nil {
+		return nil, err
+	}
 	return q.Page(&l, func(rows *sql.Rows) (any, error) { return s.scanLeave(rows, q.user) })
 }
 

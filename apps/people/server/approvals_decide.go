@@ -1,6 +1,7 @@
 package main
 
 import (
+	"database/sql"
 	"fmt"
 	"strings"
 )
@@ -159,9 +160,64 @@ func (s *Server) decisionRoute(q *req, db DB) (any, error) {
 }
 
 type bulkInput struct {
-	IDs     []int64 `json:"ids"`
-	Approve bool    `json:"approve"`
-	Comment string  `json:"comment"`
+	IDs []int64 `json:"ids"`
+	// Matching is "every request the list shows for this query, except these": the server
+	// applies the filter itself, so the client never gathers ids.
+	Matching *bulkMatching `json:"matching"`
+	Approve  bool          `json:"approve"`
+	Comment  string        `json:"comment"`
+}
+
+type bulkMatching struct {
+	Query  string  `json:"query"`
+	Except []int64 `json:"except"`
+}
+
+const bulkCap = 1000
+
+// matchingIDs lists the ids behind a query string of the leave list, minus the exceptions.
+// More than bulkCap matches is a 422: nothing is decided on a part of the filter.
+func (s *Server) matchingIDs(q *req, db DB, m *bulkMatching) ([]int64, error) {
+	saved := q.R
+	clone := saved.Clone(saved.Context())
+	u := *saved.URL
+	u.RawQuery = m.Query
+	clone.URL = &u
+	q.R = clone
+	defer func() { q.R = saved }()
+	l, err := s.leaveFilter(q, db)
+	if err != nil {
+		return nil, err
+	}
+	l.Columns = "r.id"
+	var ids []int64
+	total, err := q.All(&l, bulkCap, func(rows *sql.Rows) error {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return err
+		}
+		ids = append(ids, id)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if total > bulkCap {
+		return nil, fieldErrors(map[string]string{"matching": q.say(
+			fmt.Sprintf("%d requests match; at most %d can be decided at once. Narrow the filter.", total, bulkCap),
+			fmt.Sprintf("%d søknader passer; høyst %d kan avgjøres samtidig. Snevre inn filteret.", total, bulkCap))})
+	}
+	skip := map[int64]bool{}
+	for _, id := range m.Except {
+		skip[id] = true
+	}
+	out := ids[:0]
+	for _, id := range ids {
+		if !skip[id] {
+			out = append(out, id)
+		}
+	}
+	return out, nil
 }
 
 type bulkResult struct {
@@ -176,7 +232,17 @@ func (s *Server) bulkDecision(q *req, db DB) (any, error) {
 	if err := q.decode(&in); err != nil {
 		return nil, err
 	}
-	if len(in.IDs) == 0 || len(in.IDs) > 1000 {
+	if in.Matching != nil {
+		if len(in.IDs) > 0 {
+			return nil, fieldErrors(map[string]string{"matching": q.say("Send ids or matching, not both.", "Send ids eller matching, ikke begge.")})
+		}
+		ids, err := s.matchingIDs(q, db, in.Matching)
+		if err != nil {
+			return nil, err
+		}
+		in.IDs = ids
+	}
+	if len(in.IDs) == 0 || len(in.IDs) > bulkCap {
 		return nil, fieldErrors(map[string]string{"ids": q.say("Choose between 1 and 1000 requests.", "Velg mellom 1 og 1000 søknader.")})
 	}
 	results := make([]bulkResult, 0, len(in.IDs))
