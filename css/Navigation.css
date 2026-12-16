@@ -33,7 +33,10 @@
   min-height: 0;
 }
 .klar-app-shell__overlays { display: contents; }
-.klar-app-shell__banner { flex: none; }/* skip link: invisible until it gets keyboard focus */
+.klar-app-shell__banner { flex: none; }
+/* an empty banner (given an empty text) takes no room */
+.klar-app-shell__banner:empty { display: none; }
+/* skip link: invisible until it gets keyboard focus */
 .klar-app-shell__skip {
   position: absolute;
   top: var(--klar-space-2);
