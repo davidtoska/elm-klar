@@ -128,4 +128,27 @@ DROP TABLE audit_log;
 DROP TABLE idempotency;
 DROP TABLE sessions;
 `},
+	{Version: 7, Name: "oncall", SQL: `
+CREATE TABLE schedules(id INTEGER PRIMARY KEY, name TEXT NOT NULL, team_id INTEGER NOT NULL REFERENCES teams(id),
+  time_zone TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', version INTEGER NOT NULL DEFAULT 1);
+CREATE INDEX schedules_team ON schedules(team_id);
+CREATE TABLE schedule_layers(id INTEGER PRIMARY KEY, schedule_id INTEGER NOT NULL REFERENCES schedules(id) ON DELETE CASCADE,
+  position INTEGER NOT NULL, name TEXT NOT NULL, rrule TEXT NOT NULL, period_days INTEGER NOT NULL CHECK(period_days >= 1),
+  handoff_minute INTEGER NOT NULL CHECK(handoff_minute BETWEEN 0 AND 1439), starts_on TEXT NOT NULL, ends_on TEXT,
+  restrict_from INTEGER, restrict_to INTEGER, UNIQUE(schedule_id, position));
+CREATE TABLE layer_members(layer_id INTEGER NOT NULL REFERENCES schedule_layers(id) ON DELETE CASCADE, position INTEGER NOT NULL,
+  user_id INTEGER NOT NULL REFERENCES users(id), PRIMARY KEY(layer_id, position));
+CREATE INDEX layer_members_user ON layer_members(user_id);
+CREATE TABLE overrides(id INTEGER PRIMARY KEY, schedule_id INTEGER NOT NULL REFERENCES schedules(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id), starts_at TEXT NOT NULL, ends_at TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '',
+  created_by INTEGER NOT NULL REFERENCES users(id), version INTEGER NOT NULL DEFAULT 1);
+CREATE INDEX overrides_schedule ON overrides(schedule_id, starts_at);
+CREATE INDEX overrides_user ON overrides(user_id);
+CREATE TABLE escalation_policies(id INTEGER PRIMARY KEY, name TEXT NOT NULL, team_id INTEGER NOT NULL REFERENCES teams(id),
+  "repeat" INTEGER NOT NULL DEFAULT 0 CHECK("repeat" BETWEEN 0 AND 5), version INTEGER NOT NULL DEFAULT 1);
+CREATE INDEX escalation_policies_team ON escalation_policies(team_id);
+CREATE TABLE escalation_levels(policy_id INTEGER NOT NULL REFERENCES escalation_policies(id) ON DELETE CASCADE,
+  position INTEGER NOT NULL, delay_minutes INTEGER NOT NULL CHECK(delay_minutes BETWEEN 1 AND 120),
+  target_kind TEXT NOT NULL CHECK(target_kind IN('schedule','user')),
+  schedule_id INTEGER REFERENCES schedules(id), user_id INTEGER REFERENCES users(id), PRIMARY KEY(policy_id, position));`},
 }

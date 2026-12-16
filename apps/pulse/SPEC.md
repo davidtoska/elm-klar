@@ -142,7 +142,7 @@ after now, so the client needs no time zone database) and `teams` (every team wi
 | `server/main.go` | changed (port 8806, flags, clock) | |
 | `server/metrics.go` | removed | S6 |
 | `server/migrations.go` | changed (one `foundation` migration, D10) | |
-| `server/oncall.go` | removed | S15 |
+| `server/oncall.go`, `shifts.go`, `overrides.go`, `oncall_write.go`, `seed_oncall.go` | built (S15): layers, overrides (O1), gaps, policies, now/mine/.ics; migration 7 `oncall`; seed area 6 | S15 |
 | `server/rules.go` | kept as `rule.go` | S3 (whitelist `toSQL`) |
 | `server/seed.go` | changed (areas; area 4 `logs`) | S9 |
 | `server/server_test.go` | removed | foundation tests in `foundation_test.go` |

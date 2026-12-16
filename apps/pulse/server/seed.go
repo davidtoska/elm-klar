@@ -56,6 +56,7 @@ var seedAreas = []seedArea{
 	{3, "telemetry", "metric_series", seedTelemetry},
 	{4, "logs", "logs", seedLogs},
 	{5, "alerts", "alert_rules", seedAlerts},
+	{6, "oncall", "schedules", seedOncall},
 }
 
 // seedProgress receives one line per area; main prints them.

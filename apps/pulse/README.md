@@ -35,6 +35,12 @@ on-call, status) are removed; later slices write them again on the new schema (t
 "Reconciliation" table in SPEC.md says which). The client is only sign-in (demo users) and
 a signed-in placeholder with name, role and Sign out; S4 builds the shell and the screens.
 
+S15 (on-call, server only): schedules with layers (daily, or weekly on one weekday; an optional
+daily window that leaves gaps), overrides that never overlap, escalation policies, `/api/oncall/now`,
+`/api/oncall/mine(.ics)`, `/api/schedules/:id/shifts` (per layer, final, `gaps`; one 25-hour shift on
+25 October 2026 in Europe/Oslo). Aisha Rahman is on call for "Payments primary" at the seed moment,
+Marcus Lindqvist next. `POST /api/demo-session` already existed (S2).
+
 ## Run
 
 From `apps/pulse`, with the repository's tools installed:
