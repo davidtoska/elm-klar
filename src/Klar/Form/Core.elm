@@ -27,6 +27,7 @@ import Klar.Form.Slots exposing (..)
 import Klar.Form.Submission as Submission
 import Klar.Form.Text as FormText exposing (formatNumber, indexOf, nextAfter, requiredText, rowLabel, rowPrefix, slug, uniqueLocal)
 import Klar.Form.Types exposing (..)
+import Klar.Form.Update as Update exposing (askedKey, markdownFrom)
 import Klar.Icon as Icon
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Internal as Internal
@@ -2053,389 +2054,88 @@ settleListing declared ((State data) as current) =
 
 updateReady : Form step fields values -> Msg -> State step -> ( State step, Cmd Msg )
 updateReady declared msg ((State data) as current) =
+    let
+        run change =
+            change data |> Tuple.mapFirst State
+    in
     case msg of
         SubmissionMsg _ ->
             ( current, Cmd.none )
 
         Typed key value ->
-            case Dict.get key data.slots of
-                Just ((SText _) as old) ->
-                    ( moved key old (SText value) current, Cmd.none )
-
-                Just ((SMarkdown editor) as old) ->
-                    ( moved key old (SMarkdown (MarkdownEditor.setValue value editor)) current, Cmd.none )
-
-                _ ->
-                    ( current, Cmd.none )
+            run (Update.typedValue key value)
 
         MarkdownMsg key inner ->
-            -- A text field is drawn by a Markdown editor once it sends a message: from
-            -- then on the slot keeps the editor (its undo history, tab and selection).
-            let
-                edit old before =
-                    let
-                        ( after, cmd ) =
-                            MarkdownEditor.update inner before
-                    in
-                    ( moved key old (SMarkdown after) current, Cmd.map (MarkdownMsg key) cmd )
-            in
-            case Dict.get key data.slots of
-                Just ((SText value) as old) ->
-                    edit old (markdownFrom key value)
-
-                Just ((SMarkdown before) as old) ->
-                    edit old before
-
-                _ ->
-                    ( current, Cmd.none )
+            run (Update.markdown (MarkdownMsg key) key inner)
 
         PasswordMsg key inner ->
-            -- the slot keeps the password and whether it is shown
-            case Dict.get key data.slots of
-                Just ((SPassword before) as old) ->
-                    let
-                        ( after, cmd ) =
-                            PasswordInput.update inner before
-                    in
-                    ( moved key old (SPassword after) current, Cmd.map (PasswordMsg key) cmd )
-
-                _ ->
-                    ( current, Cmd.none )
+            run (Update.password (PasswordMsg key) key inner)
 
         Left key ->
-            ( touch key current, Cmd.none )
+            ( State (Update.touch key data), Cmd.none )
 
         Edited key raw ->
-            case Dict.get key data.slots of
-                Just old ->
-                    ( moved key old (putRaw raw old) current, Cmd.none )
-
-                Nothing ->
-                    ( current, Cmd.none )
+            run (Update.edited key raw)
 
         Toggled key value ->
-            case Dict.get key data.slots of
-                Just ((SToggle _) as old) ->
-                    ( moved key old (SToggle value) current, Cmd.none )
-
-                _ ->
-                    ( current, Cmd.none )
+            run (Update.toggled key value)
 
         SelectMsg key inner ->
-            case slotAs (asSelect key) key data of
-                Just ( old, before ) ->
-                    let
-                        ( after, cmd ) =
-                            Select.update inner before
-
-                        left =
-                            Select.isOpen before && not (Select.isOpen after)
-                    in
-                    ( moved key old (SSelect after) current |> touchIf left key
-                    , Cmd.map (SelectMsg key) cmd
-                    )
-
-                Nothing ->
-                    ( current, Cmd.none )
+            run (Update.select (SelectMsg key) key inner)
 
         MultiMsg key inner ->
-            case slotAs (asMulti data.labels key) key data of
-                Just ( old, before ) ->
-                    let
-                        ( after, cmd ) =
-                            MultiSelect.update inner before
-
-                        left =
-                            MultiSelect.isOpen before && not (MultiSelect.isOpen after)
-                    in
-                    ( moved key old (SMulti after) current |> touchIf left key
-                    , Cmd.map (MultiMsg key) cmd
-                    )
-
-                Nothing ->
-                    ( current, Cmd.none )
+            run (Update.multi (MultiMsg key) data.labels key inner)
 
         AutocompleteMsg key label inner ->
-            case slotAs (asAutocomplete key label) key data of
-                Just ( old, before ) ->
-                    let
-                        ( after, cmd ) =
-                            Autocomplete.update inner before
-
-                        next =
-                            SAutocomplete { key = key, state = after }
-
-                        changed =
-                            stable (rawOf old) /= stable (rawOf next)
-
-                        -- typed text shows its problem when the list closes; a picked
-                        -- suggestion or an emptied field is a whole answer
-                        settledNow =
-                            (Autocomplete.isOpen before && not (Autocomplete.isOpen after))
-                                || (changed && rawOf next /= RUnreadable)
-                    in
-                    case old of
-                        SAutocomplete _ ->
-                            ( moved key old next current |> touchIf settledNow key
-                            , Cmd.map (AutocompleteMsg key "") cmd
-                            )
-
-                        _ ->
-                            if changed || Autocomplete.isOpen after then
-                                ( moved key old next current |> touchIf settledNow key
-                                , Cmd.map (AutocompleteMsg key "") cmd
-                                )
-
-                            else
-                                -- a late message (a timer of a field since reverted or set) changes nothing
-                                ( current, Cmd.none )
-
-                Nothing ->
-                    ( current, Cmd.none )
+            run (Update.autocomplete (AutocompleteMsg key "") key label inner)
 
         TreeMsg key inner ->
-            let
-                -- as a select: leaving the popup shows the field's problem
-                left before after =
-                    TreeSelect.isOpen before && not (TreeSelect.isOpen after)
-            in
-            case ( slotAs (asTree key) key data, slotAs (asTrees key) key data ) of
-                ( Just ( old, before ), _ ) ->
-                    let
-                        ( after, cmd ) =
-                            TreeSelect.update inner before
-                    in
-                    ( moved key old (STree after) current |> touchIf (left before after) key
-                    , Cmd.map (TreeMsg key) cmd
-                    )
-
-                ( Nothing, Just ( old, before ) ) ->
-                    let
-                        ( after, cmd ) =
-                            TreeSelect.update inner before
-                    in
-                    ( moved key old (STrees after) current |> touchIf (left before after) key
-                    , Cmd.map (TreeMsg key) cmd
-                    )
-
-                ( Nothing, Nothing ) ->
-                    ( current, Cmd.none )
+            run (Update.tree (TreeMsg key) key inner)
 
         TransferMsg key inner ->
-            case slotAs (asTransfer data.labels key) key data of
-                Just ( old, before ) ->
-                    let
-                        ( after, cmd ) =
-                            Transfer.update inner before
-                    in
-                    ( moved key old (STransfer after) current, Cmd.map (TransferMsg key) cmd )
-
-                Nothing ->
-                    ( current, Cmd.none )
+            run (Update.transfer (TransferMsg key) data.labels key inner)
 
         RecurrenceMsg key start inner ->
-            case Dict.get key data.slots of
-                Just ((SRecurrence before) as old) ->
-                    let
-                        ( kept, keptCmd ) =
-                            RecurrencePicker.update inner before
-
-                        -- a message that changes the rule or its problem builds it on the start of
-                        -- the view; a focus or a blur leaves the start alone
-                        ( after, cmd ) =
-                            if sameRule kept before then
-                                ( kept, keptCmd )
-
-                            else
-                                RecurrencePicker.update inner (onStart start before)
-
-                        next =
-                            SRecurrence after
-
-                        -- a chosen frequency or a finished rule is a whole answer; half a
-                        -- rule is how one is typed, and the picker says what is missing itself
-                        wholeAnswer =
-                            stable (rawOf old) /= stable (rawOf next) && rawOf next /= RUnreadable
-                    in
-                    ( moved key old next current |> touchIf wholeAnswer key
-                    , Cmd.map (RecurrenceMsg key start) cmd
-                    )
-
-                _ ->
-                    ( current, Cmd.none )
+            run (Update.recurrence (RecurrenceMsg key start) key start inner)
 
         NumberMsg key inner ->
-            case Dict.get key data.slots of
-                Just ((SNumber before) as old) ->
-                    let
-                        ( after, cmd ) =
-                            NumberInput.update inner before
-                    in
-                    ( moved key old (SNumber after) current |> touchIf (NumberInput.isTouched after) key
-                    , Cmd.map (NumberMsg key) cmd
-                    )
-
-                _ ->
-                    ( current, Cmd.none )
+            run (Update.number (NumberMsg key) key inner)
 
         TagsMsg key inner ->
-            case Dict.get key data.slots of
-                Just ((STags before) as old) ->
-                    let
-                        ( after, cmd ) =
-                            TagInput.update inner before
-                    in
-                    ( moved key old (STags after) current |> touchIf (TagInput.isTouched after) key
-                    , Cmd.map (TagsMsg key) cmd
-                    )
-
-                _ ->
-                    ( current, Cmd.none )
+            run (Update.tags (TagsMsg key) key inner)
 
         FilesMsg key inner ->
-            case Dict.get key data.slots of
-                Just ((SFiles before) as old) ->
-                    let
-                        ( after, cmd ) =
-                            FileDrop.update inner before
-                    in
-                    ( moved key old (SFiles after) current |> touchIf (FileDrop.isTouched after) key
-                    , Cmd.map (FilesMsg key) cmd
-                    )
-
-                _ ->
-                    ( current, Cmd.none )
+            run (Update.files (FilesMsg key) key inner)
 
         RuleMsg key inner ->
-            case Dict.get key data.slots of
-                Just ((SRule before) as old) ->
-                    let
-                        ( after, cmd ) =
-                            RuleBuilder.update inner before
-                    in
-                    ( moved key old (SRule after) current, Cmd.map (RuleMsg key) cmd )
-
-                _ ->
-                    ( current, Cmd.none )
+            run (Update.rule (RuleMsg key) key inner)
 
         DateMsg key inner ->
-            case Dict.get key data.slots of
-                Just ((SDate before) as old) ->
-                    let
-                        ( after, cmd ) =
-                            DatePicker.update inner before
-                    in
-                    ( moved key old (SDate after) current, Cmd.map (DateMsg key) cmd )
-
-                _ ->
-                    ( current, Cmd.none )
+            run (Update.date (DateMsg key) key inner)
 
         TimeMsg key inner ->
-            case Dict.get key data.slots of
-                Just ((STime before) as old) ->
-                    let
-                        ( after, cmd ) =
-                            TimePicker.update inner before
-                    in
-                    ( moved key old (STime after) current, Cmd.map (TimeMsg key) cmd )
-
-                _ ->
-                    ( current, Cmd.none )
+            run (Update.time (TimeMsg key) key inner)
 
         DateTimeMsg key inner ->
-            case Dict.get key data.slots of
-                Just ((SDateTime before) as old) ->
-                    let
-                        ( after, cmd ) =
-                            DateTimePicker.update inner before
-                    in
-                    ( moved key old (SDateTime after) current, Cmd.map (DateTimeMsg key) cmd )
-
-                _ ->
-                    ( current, Cmd.none )
+            run (Update.dateTime (DateTimeMsg key) key inner)
 
         PeriodMsg key inner ->
-            case Dict.get key data.slots of
-                Just ((SPeriod before) as old) ->
-                    let
-                        ( after, cmd ) =
-                            DateRangePicker.update inner before
-                    in
-                    ( moved key old (SPeriod after) current, Cmd.map (PeriodMsg key) cmd )
-
-                _ ->
-                    ( current, Cmd.none )
+            run (Update.period (PeriodMsg key) key inner)
 
         MoneyMsg key inner ->
-            case Dict.get key data.slots of
-                Just ((SMoney before) as old) ->
-                    let
-                        ( after, cmd ) =
-                            MoneyInput.update inner before
-                    in
-                    ( moved key old (SMoney after) current |> touchIf (MoneyInput.isTouched after) key
-                    , Cmd.map (MoneyMsg key) cmd
-                    )
-
-                _ ->
-                    ( current, Cmd.none )
+            run (Update.money (MoneyMsg key) key inner)
 
         MaskedMsg key inner ->
-            case Dict.get key data.slots of
-                Just ((SMasked before) as old) ->
-                    let
-                        ( after, cmd ) =
-                            MaskedInput.update inner before
-                    in
-                    ( moved key old (SMasked after) current |> touchIf (MaskedInput.isTouched after) key
-                    , Cmd.map (MaskedMsg key) cmd
-                    )
-
-                _ ->
-                    ( current, Cmd.none )
+            run (Update.masked (MaskedMsg key) key inner)
 
         QuantityMsg key locale inner ->
-            case Dict.get key data.slots of
-                Just ((SQuantity before) as old) ->
-                    let
-                        shown =
-                            shownQuantity locale before
-
-                        ( after, _ ) =
-                            QuantityInput.update inner shown
-
-                        -- The text is read in the language it was typed in: a unit
-                        -- pick or a blur after a language switch leaves it as it was.
-                        typedIn =
-                            if before.locale == Nothing || Quantity.rawText after /= Quantity.rawText shown then
-                                Just locale
-
-                            else
-                                before.locale
-                    in
-                    ( moved key old (SQuantity { state = after, locale = typedIn }) current |> touchIf (Quantity.isTouched after) key
-                    , Cmd.none
-                    )
-
-                _ ->
-                    ( current, Cmd.none )
+            run (Update.quantity key locale inner)
 
         Picked key value ->
-            case slotAs (asSelect key) key data of
-                Just ( old, before ) ->
-                    ( moved key old (SSelect (Select.setValue (Just value) before)) current, Cmd.none )
-
-                Nothing ->
-                    ( current, Cmd.none )
+            run (Update.picked key value)
 
         Slid key value ->
-            case Dict.get key data.slots of
-                Just ((SNumber before) as old) ->
-                    -- A slider is a whole answer: its problem shows at once.
-                    ( moved key old (SNumber (NumberInput.setValue (Just value) before)) current |> touch key, Cmd.none )
-
-                _ ->
-                    ( current, Cmd.none )
+            run (Update.slid key value)
 
         AddRow key ->
             addRowTo declared key current
@@ -2454,101 +2154,6 @@ updateReady declared msg ((State data) as current) =
 
         NoOp ->
             ( current, Cmd.none )
-
-
-{-| Puts the new slot in place. When the value changed, the field is touched
-and its server problem is dropped (also when the old value is typed again: the
-server said no to a value the user has since changed). A question to the server
-(`awaiting`) goes only when the value it was about changed: a trailing space does
-not change the text the form saves.
--}
-moved : String -> Slot -> Slot -> State step -> State step
-moved key before after (State data) =
-    let
-        next =
-            { data | slots = Dict.insert key after data.slots }
-
-        asked =
-            if askedKey (rawOf before) == askedKey (rawOf after) then
-                next.asked
-
-            else
-                Dict.remove key next.asked
-    in
-    if stable (rawOf before) /= stable (rawOf after) then
-        State { next | touched = touchedBy after key next.touched, server = Dict.remove key next.server, asked = asked, submission = Submission.edited key next.submission }
-
-    else
-        State next
-
-
-{-| Which edits show the field's problems at once. A choice, a switch, a picked
-date, a tag or a file is a whole answer, so its problem shows when it is given.
-A text, a number, an amount and an identifier are typed a character at a time:
-"a" is not an email address yet, so their problems wait until the user leaves
-the field (`Left`, or the control's own `isTouched`), and from then on they
-follow every keystroke. A rule builder is never "left": half a condition is how
-a rule is made, so its problems show once the step has been tried, as the
-problems of something the form does not draw itself do.
--}
-touchedBy : Slot -> String -> Set String -> Set String
-touchedBy slot key touched =
-    case slot of
-        SRule _ ->
-            touched
-
-        SText _ ->
-            touched
-
-        SMarkdown _ ->
-            touched
-
-        SPassword _ ->
-            touched
-
-        SNumber _ ->
-            touched
-
-        SMoney _ ->
-            touched
-
-        SMasked _ ->
-            touched
-
-        SQuantity _ ->
-            touched
-
-        SAutocomplete _ ->
-            touched
-
-        SRecurrence _ ->
-            touched
-
-        _ ->
-            Set.insert key touched
-
-
-{-| The slot of a field and that slot read as the state of a control: the
-control's own state, or one made from the value another control left.
--}
-slotAs : (Slot -> Maybe a) -> String -> Data -> Maybe ( Slot, a )
-slotAs read key data =
-    Dict.get key data.slots
-        |> Maybe.andThen (\slot -> Maybe.map (Tuple.pair slot) (read slot))
-
-
-touch : String -> State step -> State step
-touch key (State data) =
-    State { data | touched = Set.insert key data.touched }
-
-
-touchIf : Bool -> String -> State step -> State step
-touchIf condition key state =
-    if condition then
-        touch key state
-
-    else
-        state
 
 
 addRowTo : Form step fields values -> String -> State step -> ( State step, Cmd Msg )
@@ -3358,19 +2963,6 @@ rejected found ((Form form) as declared) (State data) =
     ( State (revealSteps (allSteps declared) defs landed)
     , FormLayout.focusSummary form.prefix NoOp
     )
-
-
-{-| The value a question to the server is about: the value the form will save,
-so a text is trimmed as `Spec.text` trims it ("alice " is asked as "alice").
--}
-askedKey : Raw -> Raw
-askedKey raw =
-    case stable raw of
-        RText typed ->
-            RText (String.trim typed)
-
-        other ->
-            other
 
 
 {-| The open question or the refusal of a field while the field holds the value
@@ -4344,11 +3936,6 @@ textDef bound field =
 
         _ ->
             Nothing
-
-
-markdownFrom : String -> String -> MarkdownEditor.State
-markdownFrom key value =
-    MarkdownEditor.setValue value (MarkdownEditor.init key)
 
 
 markdownEditor : View msg -> Field String -> List (MarkdownEditor.Attribute msg) -> Html msg
