@@ -973,6 +973,22 @@ css =
 .klar-field__error {
   font-size: var(--klar-text-sm);
   color: var(--klar-danger);
+  animation: klar-field-error-hold 1ms backwards;
+}
+
+/* A problem that appears while a mouse button or a key is held down waits, out of the
+   flow, until it is let go. Leaving an empty required field by pressing a button below
+   it shows "Required" on the mouse down; had the line taken its room at once, the button
+   would move down before the mouse up and the click would land on nothing. The message
+   starts a 1 ms animation when it is drawn; :active (the pressed element and all its
+   ancestors, so the root while anything is pressed) pauses it on its first keyframe, out
+   of the flow and hidden, and it finishes (the line takes its room) once the press ends,
+   after the click. A message that was already shown has finished its animation, so a
+   press never moves it. */
+:root:active .klar-field__error { animation-play-state: paused; }
+
+@keyframes klar-field-error-hold {
+  from { position: absolute; visibility: hidden; }
 }
 
 /* A small decorative error mark before the message (Carbon/Spectrum): a ring with

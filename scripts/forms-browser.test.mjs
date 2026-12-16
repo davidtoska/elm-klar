@@ -147,9 +147,10 @@ test('Form rows and the form summary in the wizard', { timeout: 300000 }, async 
     await b.click(`${form} [aria-label="Remove contact 1"]`); await frames(b);
     await b.click(`${form} [aria-label="Remove contact 1"]`); await frames(b);
     await clickText(b, `${form} button`, 'Add contact');
-    // The new row's name field has the focus. Leave it first: a press on Next would blur it between
-    // the mouse down and the mouse up, the field's problem would then move Next (the redraw is a
-    // frame away), and on a slower page the up lands on another element (a flaky click, not a form).
+    // The new row's name field has the focus. Leave it first. Without this, the press on Next
+    // (blur and click in one frame) gives only "Name: Required" in the summary, but only since the
+    // Spec.initial order lines joined the page (run 33). The layout shift is fixed in Css Core;
+    // this is another cause, open in PLAN.md for run 34.
     await b.evaluate('document.activeElement.blur()');
     await frames(b);
     await clickText(b, `${form} button`, 'Next');
