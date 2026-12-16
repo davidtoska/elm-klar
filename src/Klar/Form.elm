@@ -351,7 +351,10 @@ button that goes there.
 that stays with it while it lives, so the DOM ids, the focus and the state of a
 select follow the row when another row is removed; "Contact 2" in the words is
 the position. A new row's fields start with the values declared with
-`Spec.initial` in the row's form, the same values as in `init`.
+`Spec.initial` in the row's form, the same values as in `init`. DOM ids count rows
+from 1 by that number (`customer-addresses-1-postal-code`), server paths from 0 by
+position now (`addresses.0.postalCode` is the row on top, whatever its number): see
+`Spec.rows`. A stored row's id is a field of the row the view does not draw.
 
 **A rule builder in a row.** `Spec.conditions` is the kind for the conditions of a
 rule, drawn with `ruleBuilder`. In a row of a group it sits next to the outcome of

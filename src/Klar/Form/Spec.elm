@@ -866,6 +866,30 @@ twice. Positions ("Contact 2") are only for the words and for problems from the
 server. This keeps the state of a select or tag field with its row, makes a
 removed row's problems go with it, and lets an application keep a handle.
 
+**DOM ids and server paths number rows differently.** A DOM id has the row's
+number, from 1 and never reused (`customer-addresses-1-postal-code` is the first
+row ever added); a server path has the row's position now, from 0
+(`addresses.0.postalCode`, or from 1 with `serverRowsFromOne`). So a 422 on
+`addresses.0.postalCode` goes to the postal code of the row on top now, whatever
+its DOM id (`customer-addresses-2-postal-code` once the first row added was
+removed). Never build either from the other: write ids with `Form.domId` and
+hand the server's path to `Form.rejected` or `Form.finish` as it comes.
+
+**A value a row carries but does not draw** (the id of a stored address, so the
+save updates that row instead of adding one) is an ordinary field that the view
+never draws: no other kind is needed. Give it no rules (a problem on it would
+point at nothing), load it with `fillRows` and read it from the values; it goes
+with its row when the row is removed, and a new row has it empty. The view draws
+`row.street` and the rest and leaves `row.id` out; on save, a row whose `id` is
+`Nothing` is new and the others update their stored row.
+
+    site : Form.Form () SiteFields Site
+    site =
+        Spec.define "address" SiteFields Site
+            |> Spec.with (Spec.text "Id" |> Spec.serverKey "id")
+            |> Spec.with (Spec.text "Street" |> Spec.required)
+            |> Spec.build
+
 **A select that searches the server in a row** (`Select.serverSearch`) has its
 own search text in every row, but its options are what the view is given: keep
 the hits by the search text and draw each row with the hits for its own

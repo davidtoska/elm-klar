@@ -126,8 +126,87 @@ itself. Two sound ways to resolve them with this API:
     need a choice. The
     application rebuilds the list from the resolved values in its own order.
 
-Anything finer (field-level merges inside a row, reordering) is resolved in the
-application before the remaining fields reach the resolver.
+**A `Klar.Form` with rows after a 409.** Use one `fieldWith` per stored row, its
+value the row's own record (compared with `==`, so nothing is parsed back) and
+its id built from the row's stored id (not its position, which differs between
+the versions). The stored id is a field of the row the view does not draw (see
+`Spec.rows` in `Klar.Form.Spec`); rows the draft added have no id yet and are
+kept as they are. The other fields of the form are `field` or `fieldWith` as
+above. The draft is read with `Form.get`, so a draft with problems still compares.
+Here a `Site` is `{ id : Maybe String, street : String, postalCode : String }`, and
+`model.loaded.sites` and `model.latest.sites` are the stored rows (all with an id):
+
+
+    draftSites : Model -> List Site
+    draftSites model =
+        Form.rowFields fields.addresses model.form
+            |> List.map
+                (\row ->
+                    { id = storedId (Form.get row.id model.form)
+                    , street = Form.get row.street model.form
+                    , postalCode = Form.get row.postalCode model.form
+                    }
+                )
+
+    storedId : String -> Maybe String
+    storedId text =
+        if text == "" then
+            Nothing
+
+        else
+            Just text
+
+    storedIds : Model -> List String
+    storedIds model =
+        (model.latest.sites ++ draftSites model ++ model.loaded.sites)
+            |> List.filterMap .id
+            |> List.foldl
+                (\id seen ->
+                    if List.member id seen then
+                        seen
+
+                    else
+                        seen ++ [ id ]
+                )
+                []
+
+    siteVersions : Model -> String -> { base : Maybe Site, yours : Maybe Site, theirs : Maybe Site }
+    siteVersions model id =
+        let
+            find =
+                List.filter (\s -> s.id == Just id) >> List.head
+        in
+        { base = find model.loaded.sites, yours = find (draftSites model), theirs = find model.latest.sites }
+
+    siteText : Site -> String
+    siteText s =
+        s.street ++ ", " ++ s.postalCode
+
+    siteFields : Model -> List (ConflictResolver.Field String)
+    siteFields model =
+        storedIds model
+            |> List.map (\id -> ConflictResolver.fieldWith siteText ("addresses." ++ id) "Address" (siteVersions model id))
+
+    -- on apply (ids = Ids.string; apply is enabled only when every row is resolved):
+    -- the winning row, or none where the winning side removed it
+    mergedSites : Model -> List Site
+    mergedSites model =
+        List.filterMap
+            (\id ->
+                ConflictResolver.resolvedValue Ids.string siteText ("addresses." ++ id) (siteVersions model id) model.conflict
+                    |> Maybe.withDefault Nothing
+            )
+            (storedIds model)
+            ++ List.filter (\s -> s.id == Nothing) (draftSites model)
+
+    -- then: Form.fillRows fields.addresses fillSite (mergedSites model) model.form
+
+A change to one part of a row is still the whole row here (both sides edited the
+same address: one choice). For a choice per part, give each part its own
+`fieldWith` (`"addresses." ++ id ++ ".street"`) and rebuild the row from the
+parts, deciding yourself what a row removed on one side and edited on the other
+becomes. Anything finer (reordering) is resolved in the application before the
+remaining fields reach the resolver.
 
 @docs view
 
