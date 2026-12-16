@@ -468,11 +468,11 @@ import Klar.DataGrid.Chunks as Chunks
 import Klar.DataGrid.Clipboard exposing (rangeTsv)
 import Klar.DataGrid.DomIds exposing (cellDomId, inputDomId, proxyDomId)
 import Klar.DataGrid.Fill exposing (fillPlan)
-import Klar.DataGrid.Focus exposing (edgeScroll, holdFocus, moveFocus)
 import Klar.DataGrid.Layout exposing (bodyLayout, boxPx, chunkRows, first, indexOf, pageSize, rowPx)
 import Klar.DataGrid.Selection exposing (farCorner, selectedRange, targetAt)
 import Klar.DataGrid.Series as Series
-import Klar.DataGrid.Types exposing (Action(..), ColumnData, Config, Editing, Env, Hop, Kind(..), Known, Outcome(..), RowSave(..), Saying(..), Scope(..), Search, Start(..), StateData, Target, Total(..), Write(..), Writes)
+import Klar.DataGrid.Types exposing (Action(..), ColumnData, Config, Editing, Env, Kind(..), Known, Outcome(..), RowSave(..), Scope(..), Search, StateData, Total(..), Write(..))
+import Klar.DataGrid.Update as Update
 import Klar.DataGrid.Values exposing (answered, cellEditable, dataRows, draftOf, editedCells, isErr, isSearched, keyed, pinCount, rowProblems, seriesOf, setTyped, shownOf, shownSave, typedText, verdict, verdictAt)
 import Klar.DataGrid.ViewStatus exposing (fresh, viewEmpty, viewSaveProblems, viewSaveStatus, viewSkeleton, viewStatus)
 import Klar.DataGrid.ViewTable exposing (hasFooter, viewTable)
@@ -489,9 +489,7 @@ import Klar.Remote as Remote exposing (Remote)
 import Klar.Select as Select
 import Klar.Select.Option as Option
 import Klar.Settings as Settings exposing (Settings)
-import Process
 import Set
-import Task
 
 
 
@@ -523,532 +521,9 @@ init id =
 -}
 update : Msg -> State id -> ( State id, Cmd Msg )
 update (Msg action) state =
-    Tuple.mapSecond (Cmd.map Msg) (updateAction action state)
-
-
-updateAction : Action -> State id -> ( State id, Cmd Action )
-updateAction msg (State state) =
-    let
-        -- the text of the range lives for one view only (`clip`)
-        s =
-            case msg of
-                Copying _ ->
-                    state
-
-                _ ->
-                    { state | clip = Nothing }
-    in
-    case msg of
-        Focused row column ->
-            -- Another cell taking the focus ends an edit whose text box is gone (its
-            -- row was filtered away; not every browser sends a blur for a removed box).
-            case s.editing of
-                Just e ->
-                    if e.row == row && e.column == column then
-                        ( State { s | cell = Just { row = row, column = column } }, Cmd.none )
-
-                    else
-                        ( State (record OneCell e.row e.column (before e s.typed) (settle e s.typed) { s | cell = Just { row = row, column = column }, anchor = Nothing, editing = Nothing }), holdFocus s.id )
-
-                Nothing ->
-                    -- the focus that follows a Shift key or click already is the cell: the range stays
-                    if s.cell == Just { row = row, column = column } then
-                        ( State s, holdFocus s.id )
-
-                    else
-                        ( State { s | cell = Just { row = row, column = column }, anchor = Nothing, said = Nothing }, holdFocus s.id )
-
-        Moved t ->
-            let
-                moved =
-                    { s | cell = Just { row = t.row, column = t.column }, anchor = Nothing, said = Nothing, scroll = Maybe.withDefault s.scroll (Maybe.map .offset t.top) }
-            in
-            -- a move comes from a cell that is not being edited: an edit still open lost
-            -- its text box with no blur (its row became read-only, `readOnlyWhen`), so it
-            -- ends here as a blur would end it
-            ( State
-                (case s.editing of
-                    Just e ->
-                        record OneCell e.row e.column (before e s.typed) (settle e s.typed) { moved | editing = Nothing }
-
-                    Nothing ->
-                        moved
-                )
-            , moveFocus s.id t
-            )
-
-        Extended from t ->
-            ( State
-                { s
-                    | cell = Just { row = t.row, column = t.column }
-                    , anchor = Just from
-                    , corner = Nothing
-                    , said = Nothing
-                    , scroll = Maybe.withDefault s.scroll (Maybe.map .offset t.top)
-                }
-            , moveFocus s.id t
-            )
-
-        Boxed box ->
-            -- the focus stays on its cell (inside the box), so nothing scrolls; the far
-            -- corner is kept, as after Tab inside a range, and the status line says the size
-            ( State
-                { s
-                    | cell = Just box.at
-                    , anchor = Just box.anchor
-                    , corner = Just box.far
-                    , said = Just { what = SaidSelected box.count, flip = nextFlip s }
-                }
-            , Cmd.none
-            )
-
-        DragNearEdge pointer ->
-            case s.drag of
-                Just _ ->
-                    ( State s, edgeScroll s.id pointer )
-
-                Nothing ->
-                    ( State s, Cmd.none )
-
-        Collapsed ->
-            ( State { s | anchor = Nothing }, Cmd.none )
-
-        Escaped ->
-            -- Escape ends the range and a drag going on (or the next cell entered would
-            -- make the range again); a plain click's `Collapsed` comes after its own press
-            -- and keeps the drag that press began
-            ( State { s | anchor = Nothing, drag = Nothing, fill = Nothing }, Cmd.none )
-
-        Stretched far ->
-            -- Shift+Arrow while Tab or Enter has put the focus inside the range: the far
-            -- corner moves and the focus stays (the view sends this only when the new box
-            -- still holds the focused cell)
-            ( State { s | corner = Just far, said = Nothing }, Cmd.none )
-
-        Cycled t outcome ->
-            -- Tab or Enter inside a range: the focus moves, the box stays (its far corner
-            -- is kept); an edit on the way is committed, as Tab and Enter commit
-            let
-                moved =
-                    { s
-                        | cell = Just { row = t.row, column = t.column }
-                        , corner = farCorner s
-                        , said = Nothing
-                        , scroll = Maybe.withDefault s.scroll (Maybe.map .offset t.top)
-                    }
-            in
-            ( State
-                (case s.editing of
-                    Just e ->
-                        commitEdit outcome e moved
-
-                    Nothing ->
-                        moved
-                )
-            , moveFocus s.id t
-            )
-
-        Pressed press ->
-            -- a new press (or a touch that became a scroll) ends a fill drag too
-            ( State { s | drag = press.drag, tap = press.tap, fill = Nothing }, Cmd.none )
-
-        Released ->
-            ( State { s | drag = Nothing }, Cmd.none )
-
-        FillPressed at ->
-            -- the status line keeps what it said until the fill is done
-            ( State { s | fill = Just at, drag = Nothing, tap = Nothing }, Cmd.none )
-
-        FillOver over ->
-            case s.fill of
-                Just _ ->
-                    ( State { s | fill = Just over }, Cmd.none )
-
-                Nothing ->
-                    ( State s, Cmd.none )
-
-        Filled result ->
-            -- the drag let go (`Just`: the cells it fills) or cancelled (Escape: `Nothing`)
-            case ( s.fill, s.editing, result ) of
-                ( Just _, Nothing, Just f ) ->
-                    let
-                        done =
-                            writeBlock Fill f.writes { s | fill = Nothing }
-                    in
-                    ( State { done | anchor = Just f.anchor, corner = Just f.corner }, Cmd.none )
-
-                _ ->
-                    ( State { s | fill = Nothing }, Cmd.none )
-
-        FilledDown result ->
-            -- a double click on the fill handle (no drag: the clicks' own presses started
-            -- and ended one, or left it to the next press); `Nothing`: nothing beside it
-            case ( s.editing, result ) of
-                ( Nothing, Just f ) ->
-                    let
-                        done =
-                            writeBlock Fill f.writes { s | fill = Nothing }
-                    in
-                    ( State { done | anchor = Just f.anchor, corner = Just f.corner }, Cmd.none )
-
-                _ ->
-                    ( State { s | fill = Nothing }, Cmd.none )
-
-        Scrolled top ->
-            ( State { s | scroll = max 0 top }, Cmd.none )
-
-        Started how start outcome ->
-            let
-                { row, column, own } =
-                    start
-            in
-            case s.editing of
-                Just e ->
-                    if e.row == row && e.column == column then
-                        -- a key that came before the text box had the focus
-                        case how of
-                            WithKey ->
-                                ( State { s | typed = setTyped row column (Just (Maybe.withDefault "" (typedText row column s.typed) ++ start.text)) s.typed, wait = s.wait + 1 }
-                                , pause (s.wait + 1)
-                                )
-
-                            WithText ->
-                                ( State s, Cmd.none )
-
-                    else
-                        -- the open edit lost its text box without a blur (its row went
-                        -- away): it is done, as a blur would have done it, and one undo step
-                        beginEdit row column start.text own (commitEdit outcome e s)
-
-                Nothing ->
-                    -- a cell still searched after its edit ended keeps the option the
-                    -- answer gave it before the new edit takes the search
-                    beginEdit row column start.text own (pinOutcome outcome s)
-
-        Typed value searchedColumn ->
-            case s.editing of
-                Just e ->
-                    if searchedColumn then
-                        ( State { s | typed = setTyped e.row e.column (Just value) s.typed, wait = s.wait + 1 }, pause (s.wait + 1) )
-
-                    else
-                        ( State { s | typed = setTyped e.row e.column (Just value) s.typed }, Cmd.none )
-
-                Nothing ->
-                    ( State s, Cmd.none )
-
-        Settle n ->
-            case s.editing of
-                Just e ->
-                    if n == s.wait then
-                        ( State { s | searched = Just { row = e.row, column = e.column, text = Maybe.withDefault "" (typedText e.row e.column s.typed) } }, Cmd.none )
-
-                    else
-                        ( State s, Cmd.none )
-
-                Nothing ->
-                    ( State s, Cmd.none )
-
-        Retried ->
-            -- the search is asked for again: `query` goes away for one update and comes
-            -- back with the same text, so the application sees it change
-            case s.editing of
-                Just _ ->
-                    ( State { s | searched = Nothing, wait = s.wait + 1 }, Task.perform (\_ -> Settle (s.wait + 1)) (Task.succeed ()) )
-
-                Nothing ->
-                    ( State s, Cmd.none )
-
-        Committed destination outcome ->
-            case ( s.editing, destination ) of
-                ( Nothing, _ ) ->
-                    ( State s, Cmd.none )
-
-                ( Just e, Just t ) ->
-                    ( State (commitEdit outcome e { s | anchor = Nothing, cell = Just { row = t.row, column = t.column }, scroll = Maybe.withDefault s.scroll (Maybe.map .offset t.top) })
-                    , moveFocus s.id t
-                    )
-
-                ( Just e, Nothing ) ->
-                    ( State (commitEdit outcome e s), Cmd.none )
-
-        Cancelled ->
-            case s.editing of
-                Just e ->
-                    ( State { s | editing = Nothing, typed = setTyped e.row e.column e.before s.typed, searched = Nothing }
-                    , holdFocus s.id
-                    )
-
-                Nothing ->
-                    ( State s, Cmd.none )
-
-        Cleared cell ->
-            ( State
-                (record OneCell
-                    cell.row
-                    cell.column
-                    s.typed
-                    (setTyped cell.row
-                        cell.column
-                        (if cell.own == "" then
-                            Nothing
-
-                         else
-                            Just ""
-                        )
-                        s.typed
-                    )
-                    { s | cell = Just { row = cell.row, column = cell.column }, anchor = Nothing }
-                )
-            , Cmd.none
-            )
-
-        Undid hop ->
-            hopped True hop s
-
-        Redid hop ->
-            hopped False hop s
-
-        Wrote how writes ->
-            case s.editing of
-                Just _ ->
-                    ( State s, Cmd.none )
-
-                Nothing ->
-                    ( State (writeBlock how writes s), Cmd.none )
-
-        Copying rangeText ->
-            ( State { s | clip = Just rangeText, rounds = s.rounds + 1 }, Cmd.none )
-
-        Copied cells ->
-            ( State { s | said = Just { what = SaidCopy cells, flip = nextFlip s } }, Cmd.none )
-
-        TooMany cells ->
-            ( State { s | said = Just { what = SaidTooMany cells, flip = nextFlip s } }, Cmd.none )
-
-        Refused column ->
-            ( State { s | said = Just { what = SaidReadOnly column, flip = nextFlip s }, tap = Nothing }, Cmd.none )
-
-        Restored ->
-            ( State { s | rounds = s.rounds + 1 }, Cmd.none )
-
-        ToFoot domId ->
-            -- the footer is no part of the state: the focused cell (the Tab stop) stays,
-            -- and ArrowUp there goes back to the last row
-            ( State { s | anchor = Nothing, said = Nothing }, Internal.focus domId NoOp )
-
-        NoOp ->
-            ( State s, Cmd.none )
-
-
-{-| A block of cells written at once (a paste, a cut, a range emptied, a fill), as one
-undo step, and the status line says how many.
--}
-writeBlock : Write -> Writes -> StateData -> StateData
-writeBlock how writes s =
-    let
-        next =
-            List.foldl (\c acc -> setTyped c.row c.column c.text acc) s.typed writes.cells
-
-        -- the `serverChoice` cells written keep the option their text named
-        recorded =
-            record (Cells how writes.done) writes.at.row writes.at.column s.typed next (pinAll writes.pins { s | rounds = s.rounds + 1 })
-    in
-    { recorded | said = Just { what = SaidWrite how { done = writes.done, total = writes.total }, flip = nextFlip s } }
-
-
-{-| Every other announcement ends differently, so the same words are read again.
--}
-nextFlip : StateData -> Bool
-nextFlip s =
-    not (Maybe.map .flip s.said |> Maybe.withDefault False)
-
-
-{-| The typed text as it was when the edit began.
--}
-before : Editing -> Dict String (Dict String String) -> Dict String (Dict String String)
-before e typed =
-    setTyped e.row e.column e.before typed
-
-
-{-| Write `next` as the typed text and, if it differs from `previous`, keep `previous` as a
-step that touched this cell. A new step forgets what could be redone.
--}
-record : Scope -> String -> String -> Dict String (Dict String String) -> Dict String (Dict String String) -> StateData -> StateData
-record scope row column previous next s =
-    if previous == next then
-        { s | typed = next }
-
-    else
-        { s | typed = next, past = List.take historyLimit ({ typed = previous, cell = { row = row, column = column }, scope = scope } :: s.past), future = [], said = Nothing }
-
-
-historyLimit : Int
-historyLimit =
-    100
-
-
-hopped : Bool -> Maybe Hop -> StateData -> ( State id, Cmd Action )
-hopped undoing hop s =
-    case hop of
-        Just h ->
-            stepped undoing h.skip (Just h.target) s
-
-        Nothing ->
-            ( State s, Cmd.none )
-
-
-{-| Undo (`True`) or redo one step, after dropping `skip` steps (their row is gone), and
-move the focus to the cell it changed. Nothing to do, or a cell being edited (the text box
-has its own undo), changes nothing.
--}
-stepped : Bool -> Int -> Maybe Target -> StateData -> ( State id, Cmd Action )
-stepped undoing skip maybeTarget s =
-    let
-        ( from, to ) =
-            if undoing then
-                ( List.drop skip s.past, s.future )
-
-            else
-                ( List.drop skip s.future, s.past )
-    in
-    case ( s.editing, from ) of
-        ( Nothing, step :: rest ) ->
-            let
-                other =
-                    { typed = s.typed, cell = step.cell, scope = step.scope }
-
-                next =
-                    if undoing then
-                        { s | past = rest, future = other :: to }
-
-                    else
-                        { s | future = rest, past = other :: to }
-
-                cell =
-                    case maybeTarget of
-                        Just t ->
-                            { row = t.row, column = t.column }
-
-                        Nothing ->
-                            step.cell
-            in
-            ( State
-                { next
-                    | typed = step.typed
-                    , cell = Just cell
-                    , anchor = Nothing
-                    , said = Just { what = SaidStep { undone = undoing, cell = cell, scope = step.scope }, flip = nextFlip s }
-                }
-            , case maybeTarget of
-                Just t ->
-                    moveFocus s.id t
-
-                Nothing ->
-                    Cmd.none
-            )
-
-        _ ->
-            ( State s, Cmd.none )
-
-
-beginEdit : String -> String -> String -> String -> StateData -> ( State id, Cmd Action )
-beginEdit row column startText own s =
-    ( State
-        { s
-            | cell = Just { row = row, column = column }
-
-            -- an edit of the focused cell keeps the range: its Enter and Tab move inside it
-            , anchor =
-                if s.cell == Just { row = row, column = column } then
-                    s.anchor
-
-                else
-                    Nothing
-            , tap = Nothing
-            , editing = Just { row = row, column = column, before = typedText row column s.typed, own = own }
-            , said = Nothing
-            , typed = setTyped row column (Just startText) s.typed
-
-            -- the search follows the text the edit starts with at once (`query`)
-            , searched = Just { row = row, column = column, text = startText }
-            , wait = s.wait + 1
-        }
-    , Internal.focus (inputDomId s.id row column) NoOp
-    )
-
-
-{-| An edit ends with its text kept (Enter, Tab, a move inside a range, leaving the
-text box): one undo step. A `serverChoice` cell keeps the option its text named as a
-pin; a text no option named yet stays searched (`query`) until the next edit starts,
-so a text committed before the pause is still searched for.
--}
-commitEdit : Outcome -> Editing -> StateData -> StateData
-commitEdit outcome e s =
-    let
-        typed =
-            settle e s.typed
-
-        final =
-            typedText e.row e.column typed
-
-        -- the outcome was worked out by the last view, which may be older than the
-        -- last typed text (a fast Enter right after typing): an option picked for
-        -- another text does not count, the cell stays searched with its final text
-        current =
-            case outcome of
-                Picked k ->
-                    if Maybe.map normal final == Just (normal k.text) then
-                        outcome
-
-                    else
-                        Unpicked
-
-                _ ->
-                    outcome
-
-        searched =
-            case current of
-                Unpicked ->
-                    final |> Maybe.map (\written -> { row = e.row, column = e.column, text = written })
-
-                _ ->
-                    Nothing
-
-        ended =
-            pinOutcome current { s | editing = Nothing }
-    in
-    record OneCell e.row e.column (before e s.typed) typed { ended | searched = searched }
-
-
-pinOutcome : Outcome -> StateData -> StateData
-pinOutcome outcome s =
-    case outcome of
-        Picked k ->
-            pinAll [ k ] s
-
-        _ ->
-            s
-
-
-{-| How long the text of a cell being edited must stay still before `query` follows
-it (as `Autocomplete.query`).
--}
-pause : Int -> Cmd Action
-pause n =
-    Process.sleep 300 |> Task.perform (\_ -> Settle n)
-
-
-{-| An edit that ends with the row's own text leaves nothing typed: the cell shows
-the row's value again, and follows it when the application refreshes the row.
--}
-settle : Editing -> Dict String (Dict String String) -> Dict String (Dict String String)
-settle e typed =
-    if typedText e.row e.column typed == Just e.own then
-        setTyped e.row e.column Nothing typed
-
-    else
-        typed
+    case state of
+        State data ->
+            Update.update action data |> Tuple.mapBoth State (Cmd.map Msg)
 
 
 {-| The cell that holds the Tab stop as the user left it: the row id and the
@@ -1186,7 +661,7 @@ revertRow ids id (State s) =
         cell =
             Dict.get key s.typed |> Maybe.andThen (Dict.keys >> List.head) |> Maybe.withDefault ""
     in
-    State (record WholeRow key cell s.typed removed { s | editing = forgetBefore (\e -> e.row == key) s.editing, server = Dict.remove key s.server })
+    State (Update.record WholeRow key cell s.typed removed { s | editing = forgetBefore (\e -> e.row == key) s.editing, server = Dict.remove key s.server })
 
 
 {-| Forget everything that was typed, after a save (the application's rows now hold
@@ -1205,14 +680,14 @@ Nothing happens while a cell is being edited or when there is nothing to undo.
 -}
 undo : State id -> State id
 undo (State s) =
-    stepped True 0 Nothing s |> Tuple.first
+    State (Update.stepped True 0 Nothing s |> Tuple.first)
 
 
 {-| Do again what `undo` took back.
 -}
 redo : State id -> State id
 redo (State s) =
-    stepped False 0 Nothing s |> Tuple.first
+    State (Update.stepped False 0 Nothing s |> Tuple.first)
 
 
 {-| Whether `undo` has a step to take back (and no cell is being edited).
@@ -1391,7 +866,7 @@ pinnedKind search pin fallback =
                 { other
                     | pick =
                         \typed ->
-                            if normal typed == normal pin.text then
+                            if Update.normal typed == Update.normal pin.text then
                                 { exact = (one.pick pin.label).exact, starting = [] }
 
                             else
@@ -1400,11 +875,6 @@ pinnedKind search pin fallback =
 
         _ ->
             fallback
-
-
-normal : String -> String
-normal value =
-    String.toLower (String.trim value)
 
 
 {-| The options a `serverChoice` column knows without a search: those its cells were
@@ -1532,23 +1002,6 @@ standingOf options =
 
         _ ->
             SearchSettled
-
-
-{-| Keeps the options these cells were resolved to.
--}
-pinAll : List Known -> StateData -> StateData
-pinAll known s =
-    { s
-        | pins =
-            List.foldl
-                (\k pins ->
-                    Dict.insert k.row
-                        (Dict.insert k.column { text = k.text, key = k.key, label = k.label } (Maybe.withDefault Dict.empty (Dict.get k.row pins)))
-                        pins
-                )
-                s.pins
-                known
-    }
 
 
 {-| How a row is known: its id, with the `Ids` of the id type (the same attribute as
@@ -2535,7 +1988,7 @@ setCells attributes cells (State s) =
             -- with no cell changed only the refused ones are said ("Nothing changed: the
             -- cells are read-only"), and no undo step is kept
             State
-                (writeBlock Set
+                (Update.writeBlock Set
                     { cells = changed
                     , pins =
                         List.filterMap
