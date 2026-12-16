@@ -155,8 +155,8 @@ S12 (16 Dec 2026):
   Undo toast lives in the issue page, with its own state, and Main only forwards its overlay.
 - `InlineEdit` fits the conflict flow well: `failed` with a retryable problem gives "Try again" (keep mine) and
   "Cancel" (take theirs) without a modal; only the description needed a modal with `Diff.viewStatic`.
-- `PUT` (the full form), bulk edit and the board move still skip the strict-transition check (S14, S17, S18);
-  only `PATCH` enforces it. Undo of a status change restores `closed_at` by recomputing it, not from a stored copy.
+- `PUT` (the full form and the board move), bulk edit and `PATCH` all run `checkTransition` now (fixed in B19; bulk
+  reports it per issue in `failures`). Undo of a status change restores `closed_at` by recomputing it, not from a stored copy.
 - `Page/Issue.elm` was over 800 lines after elm-format (about 1 370): fixed by the split in B18 (743 lines now).
 - Update, second pass (16 Dec 2026, B18 L20): `Page/Issue.elm` was split by an earlier lane (`Issue/Types`, `Issue/View`,
   `Issue/Sync`) and is 743 lines now; the sending helpers moved to `Issue/Send` and the sprint, epic and label
@@ -172,4 +172,9 @@ S12 (16 Dec 2026):
   `/issues?project=&type=epic`, `/projects/{id}`); the detail answer could carry them. A failed list leaves the control
   with the current value only and no message.
 - `Select` has no accessor for an option's id, so the options are built from `( id, name )` pairs first.
-- `main.js` is 4.37 MB with `--optimize`, over the 3.5 MB bar of COMMON 2.2; not looked into in S12.
+- `main.js` is 4.37 MB with `--optimize`, over the 3.5 MB bar of COMMON 2.2. Measured in B19: 3.67 MB (84%) is
+  library code, 0.69 MB is the app, Elm core and runtime. Biggest library parts: `Klar.Internal.*` (CSS as Elm
+  strings and records) 0.87 MB, `Klar.Table` 0.44 MB, `Klar.Form` 0.17, `Klar.Chart` 0.17, `Klar.Markdown` 0.15,
+  `Klar.Diff` 0.12, `Klar.Calendar` 0.10, `Klar.Kanban` 0.10 (the app's own `Page.*` is 0.33). The app imports
+  only components the plan names, so the bar cannot be met from the app; it needs the library to shrink
+  `Klar.Internal.Css.*` or to split the pieces dead-code elimination cannot drop. Library request.

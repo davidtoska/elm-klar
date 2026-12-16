@@ -39,8 +39,8 @@ Demo sign-in: eight people, see README. Other seeded users cannot sign in. Seed 
    disabled; description editor with conflict view and diff, and `LeaveGuard` on an edited description (Main
    holds the guard: links, Back and Forward ask "Leave without saving?"); history on Timeline; watch; Undo
    toast; breadcrumbs; keys s a p e w m u [ ] and Ctrl+Z. Left: comments, relations and triage are S13;
-   `ConflictResolver` for the full form is S14; PUT, bulk and board moves skip the transition check
-   (S14, S17, S18)]
+   `ConflictResolver` for the full form is S14; PUT, bulk and the board move (a PUT) now run the same
+   transition check as PATCH (B19)]
 5. Create issue / edit issue (forms with server errors per field, optimistic version check)  [built, S2b]
 6. Board: Kanban by status for one project (sprint filter)
 7. Sprints: planned, active and closed with capacity versus planned points; start and close  [list, plan, start, close, create and edit built, S2b]

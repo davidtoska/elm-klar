@@ -704,7 +704,7 @@ func (s *seeder) links(keys map[string]*seedIssue) {
 			if src.p.flow[src.p.indexOf(src.status)].cat != "done" {
 				continue
 			}
-			s.exec(`UPDATE issues SET resolution='duplicate' WHERE id=?`, src.id)
+			s.exec(seedMarkDuplicate, src.id)
 		}
 		s.exec(`INSERT OR IGNORE INTO issue_links(source,target,kind,created_by,created_at) VALUES(?,?,?,?,?)`, src.id, dst.id, kind, src.reporter, stamp(b.created.Add(2*time.Hour)))
 		want--

@@ -15,23 +15,23 @@ func TestBoardMoveIsIdempotentVersionCheckedAndAudited(t *testing.T) {
 	}
 	a.get(member, "/api/board?project=WEB").into(t, &board)
 	var card IssueRow
-	var from string
+	var from, target string
+	// The first card with a column the strict workflow of WEB lets it move to.
 	for _, col := range board.Columns {
 		for _, it := range col.Items {
-			if col.Category == "todo" && card.ID == 0 && it.Type != "epic" {
-				card, from = it, col.Key
+			if card.ID != 0 || it.Type == "epic" {
+				continue
+			}
+			for _, to := range board.Columns {
+				if to.Key != col.Key && a.count(`SELECT count(*) FROM workflow_transitions WHERE project=(SELECT id FROM projects WHERE key='WEB') AND from_status=? AND to_status=?`, col.Key, to.Key) > 0 {
+					card, from, target = it, col.Key, to.Key
+					break
+				}
 			}
 		}
 	}
 	if card.ID == 0 {
 		t.Skip("no movable card in the seed")
-	}
-	target := ""
-	for _, col := range board.Columns {
-		if col.Category == "doing" {
-			target = col.Key
-			break
-		}
 	}
 	path := fmt.Sprintf("/api/issues/%d", card.ID)
 	body := map[string]any{"version": card.Version, "status": target}
@@ -96,4 +96,21 @@ func TestBurndown(t *testing.T) {
 		prev = *d.Remaining
 	}
 	expect(t, a.get(a.viewer(), "/api/sprints/99999/burndown"), 404)
+}
+
+func TestBoardMoveRefusesStrictTransition(t *testing.T) {
+	a := newApp(t, 100)
+	mia := a.member()
+	d := a.newIssue(mia, a.projectID("WEB"), nil)
+	// A drop on a column the workflow does not reach from here is a 409 and changes nothing.
+	r := a.sendKey(mia, "PUT", fmt.Sprintf("/api/issues/%d", d.ID), "refuse-1", map[string]any{"version": 1, "status": "done"})
+	expect(t, r, 409)
+	var p Problem
+	r.into(t, &p)
+	if p.Code != "transitionNotAllowed" {
+		t.Fatalf("body: %s", r.Raw)
+	}
+	if a.count(`SELECT count(*) FROM issues WHERE id=? AND status='backlog' AND version=1`, d.ID) != 1 {
+		t.Fatal("a refused move changed the issue")
+	}
 }

@@ -169,12 +169,7 @@ UPDATE workflow_statuses SET resolution='done' WHERE category='done' AND resolut
 UPDATE workflow_statuses SET is_initial=1 WHERE key=(SELECT w.key FROM workflow_statuses w WHERE w.project=workflow_statuses.project ORDER BY w.position, w.key LIMIT 1) AND NOT EXISTS(SELECT 1 FROM workflow_statuses x WHERE x.project=workflow_statuses.project AND x.is_initial=1);
 `
 
-const derivedIssueColumns = `UPDATE issues SET rank=id*1024 WHERE rank=0;
-UPDATE issues SET has_estimate=1 WHERE estimate>0 AND has_estimate=0;
-UPDATE issues SET triaged_at=created_at WHERE triaged_at='';
-UPDATE issues SET resolution='done', closed_at=updated_at WHERE closed_at='' AND EXISTS(SELECT 1 FROM workflow_statuses w WHERE w.project=issues.project AND w.key=issues.status AND w.category='done');
-UPDATE issues SET comment_count=(SELECT count(*) FROM comments WHERE comments.issue=issues.id) WHERE comment_count<>(SELECT count(*) FROM comments WHERE comments.issue=issues.id);
-`
+// derivedIssueColumns (the idempotent backfills of the issue columns) lives in issue_write.go.
 
 // finishRows runs the idempotent backfills for rows made by code that predates the new columns.
 func finishRows(db DB) error {
@@ -185,13 +180,6 @@ func finishRows(db DB) error {
 // finishProject does the same for the small tables a project write touches.
 func finishProject(db DB) error {
 	_, err := db.Exec(derivedProjectColumns)
-	return err
-}
-
-// finishIssue gives a new issue its rank, estimate flag and triage stamp. Created by a member,
-// lead or admin, it is triaged at creation (the guest rule arrives with S13).
-func finishIssue(db DB, id int64) error {
-	_, err := db.Exec(`UPDATE issues SET rank=id*1024, has_estimate=(estimate>0), triaged_at=created_at WHERE id=?`, id)
 	return err
 }
 

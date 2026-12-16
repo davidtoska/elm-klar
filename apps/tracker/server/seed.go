@@ -171,7 +171,7 @@ func seedDemo(store *Store, today time.Time, cfg seedConfig) error {
 // finish writes what follows from the issues: release links,
 // next numbers, saved views, the audit trail of the seed and the version.
 func (s *seeder) finish() {
-	s.exec(`UPDATE issues SET release=(SELECT r.id FROM releases r WHERE r.project=issues.project AND r.target_date>=substr(issues.closed_at,1,10) ORDER BY r.target_date LIMIT 1) WHERE closed_at<>'' AND type<>'epic' AND id%2=0`)
+	s.exec(seedReleaseLinks)
 	for _, p := range s.projects {
 		s.exec(`UPDATE projects SET next_number=? WHERE id=?`, p.next, p.id)
 	}
@@ -183,7 +183,7 @@ SELECT i.sprint, i.assignee, sum(i.estimate)-1 FROM issues i
 WHERE i.sprint=(SELECT s.id FROM sprints s JOIN projects p ON p.id=s.project WHERE p.key='API' AND s.state='planned' ORDER BY s.start_date LIMIT 1) AND i.assignee IS NOT NULL
 GROUP BY i.assignee HAVING sum(i.estimate)>1 ORDER BY sum(i.estimate) DESC, i.assignee LIMIT 1`)
 	s.exec(`UPDATE sprints SET capacity=(SELECT sum(points) FROM sprint_capacity WHERE sprint=sprints.id) WHERE EXISTS(SELECT 1 FROM sprint_capacity WHERE sprint=sprints.id)`)
-	s.exec(`UPDATE issues SET comment_count=(SELECT count(*) FROM comments WHERE comments.issue=issues.id)`)
+	s.exec(seedCommentCounts)
 	ada, mia := s.who("ada@northwind.test"), s.who("mia@northwind.test")
 	created := stamp(at(s.today.AddDate(0, 0, -1), 9, 0))
 	s.exec(`INSERT INTO saved_views(user,project,name,json,shared,created_at) VALUES(?,?,'My open WEB bugs','{"project":"WEB","assignee":"me","type":"bug","category":"open"}',0,?)`, mia, s.byKey["WEB"].id, created)

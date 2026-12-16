@@ -120,10 +120,10 @@ func TestPutConflictReturnsCurrent(t *testing.T) {
 	var d IssueDetail
 	r.into(t, &d)
 	path := fmt.Sprintf("/api/issues/%d", d.ID)
-	r = a.send(token, "PUT", path, map[string]any{"version": 1, "status": "in_progress", "assigneeId": 3})
+	r = a.send(token, "PUT", path, map[string]any{"version": 1, "status": "todo", "assigneeId": 3})
 	expect(t, r, 200)
 	r.into(t, &d)
-	if d.Version != 2 || d.Status != "in_progress" || d.AssigneeID == nil {
+	if d.Version != 2 || d.Status != "todo" || d.AssigneeID == nil {
 		t.Fatalf("after update: %+v", d)
 	}
 	r = a.send(token, "PUT", path, map[string]any{"version": 1, "title": "Stale"})

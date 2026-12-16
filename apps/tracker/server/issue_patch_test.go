@@ -334,3 +334,38 @@ func TestWatchSelfOnly(t *testing.T) {
 		t.Fatal("stopping to watch removed someone else too")
 	}
 }
+
+func TestPutRefusesStrictTransition(t *testing.T) {
+	a := newApp(t, 100)
+	mia := a.member()
+	d := a.newIssue(mia, a.projectID("WEB"), nil)
+	path := fmt.Sprintf("/api/issues/%d", d.ID)
+	r := a.send(mia, "PUT", path, map[string]any{"version": 1, "status": "done"})
+	expect(t, r, 409)
+	var p Problem
+	r.into(t, &p)
+	if p.Code != "transitionNotAllowed" || p.Fields["status"] == "" {
+		t.Fatalf("body: %s", r.Raw)
+	}
+	if a.count(`SELECT count(*) FROM issues WHERE id=? AND status='backlog' AND version=1`, d.ID) != 1 {
+		t.Fatal("a refused PUT changed the issue")
+	}
+	expect(t, a.send(mia, "PUT", path, map[string]any{"version": 1, "status": "todo"}), 200)
+}
+
+func TestBulkRefusesStrictTransition(t *testing.T) {
+	a := newApp(t, 100)
+	mia := a.member()
+	d := a.newIssue(mia, a.projectID("WEB"), nil)
+	r := a.send(mia, "POST", "/api/issues/bulk", map[string]any{"ids": []int64{d.ID}, "patch": map[string]any{"status": "done"}})
+	expect(t, r, 422)
+	var p Problem
+	r.into(t, &p)
+	if len(p.Failures) != 1 || p.Failures[0].ID != d.ID || p.Failures[0].Fields["status"] == "" {
+		t.Fatalf("failures: %s", r.Raw)
+	}
+	if a.count(`SELECT count(*) FROM issues WHERE id=? AND status='backlog' AND version=1`, d.ID) != 1 {
+		t.Fatal("a refused bulk move changed the issue")
+	}
+	expect(t, a.send(mia, "POST", "/api/issues/bulk", map[string]any{"ids": []int64{d.ID}, "patch": map[string]any{"status": "todo"}}), 200)
+}

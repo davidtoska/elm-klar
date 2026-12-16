@@ -470,8 +470,9 @@ func (s *Server) updateIssue(c *Ctx) (int, any, error) {
 	if bad := applyPatch(c, &rec, p, false); len(bad) > 0 {
 		return 0, nil, c.invalid(bad)
 	}
-	// Note: the full form (PUT), the board move and bulk edit do not check transitions yet;
-	// S14, S17 and S18 bring them to PATCH's rule.
+	if err = checkTransition(c, before.Project, before.Status, rec.Status); err != nil {
+		return 0, nil, err
+	}
 	if err = writeIssueFields(c.db, c, before, &rec, "changed"); err != nil {
 		return 0, nil, err
 	}
@@ -499,4 +500,30 @@ func (s *Server) deleteIssue(c *Ctx) (int, any, error) {
 	}
 	c.note("delete", "issue", id, "Deleted "+rec.key()+" "+rec.Title)
 	return 204, nil, nil
+}
+
+// ---- the only other statements that update issue columns ---------------------------------
+
+// Everything that updates an issue after the seed goes through writeIssueFields; the statements below
+// are the derived-column backfills, the rank helper and the seed's own touch-ups, kept here so that
+// `grep -n "UPDATE issues SET" server/*.go` finds issue updates in this file only.
+
+const derivedIssueColumns = `UPDATE issues SET rank=id*1024 WHERE rank=0;
+UPDATE issues SET has_estimate=1 WHERE estimate>0 AND has_estimate=0;
+UPDATE issues SET triaged_at=created_at WHERE triaged_at='';
+UPDATE issues SET resolution='done', closed_at=updated_at WHERE closed_at='' AND EXISTS(SELECT 1 FROM workflow_statuses w WHERE w.project=issues.project AND w.key=issues.status AND w.category='done');
+UPDATE issues SET comment_count=(SELECT count(*) FROM comments WHERE comments.issue=issues.id) WHERE comment_count<>(SELECT count(*) FROM comments WHERE comments.issue=issues.id);
+`
+
+const seedReleaseLinks = `UPDATE issues SET release=(SELECT r.id FROM releases r WHERE r.project=issues.project AND r.target_date>=substr(issues.closed_at,1,10) ORDER BY r.target_date LIMIT 1) WHERE closed_at<>'' AND type<>'epic' AND id%2=0`
+
+const seedCommentCounts = `UPDATE issues SET comment_count=(SELECT count(*) FROM comments WHERE comments.issue=issues.id)`
+
+const seedMarkDuplicate = `UPDATE issues SET resolution='duplicate' WHERE id=?`
+
+// finishIssue gives a new issue its rank, estimate flag and triage stamp. Created by a member,
+// lead or admin, it is triaged at creation (the guest rule arrives with S13).
+func finishIssue(db DB, id int64) error {
+	_, err := db.Exec(`UPDATE issues SET rank=id*1024, has_estimate=(estimate>0), triaged_at=created_at WHERE id=?`, id)
+	return err
 }

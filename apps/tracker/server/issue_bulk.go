@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 )
 
@@ -69,6 +70,14 @@ func (s *Server) bulkUpdate(c *Ctx) (int, any, error) {
 		if bad := applyPatch(c, &rec, p, false); len(bad) > 0 {
 			failures = append(failures, BulkFailure{ID: id, Key: before.key(), Fields: bad})
 			continue
+		}
+		if terr := checkTransition(c, before.Project, before.Status, rec.Status); terr != nil {
+			var pr *Problem
+			if errors.As(terr, &pr) {
+				failures = append(failures, BulkFailure{ID: id, Key: before.key(), Fields: pr.Fields})
+				continue
+			}
+			return 0, nil, terr
 		}
 		if len(changes(c.db, before, &rec)) == 0 {
 			continue
