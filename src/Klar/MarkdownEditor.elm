@@ -2,7 +2,7 @@ module Klar.MarkdownEditor exposing
     ( view
     , State, init, value, setValue, focus, insert, Msg, update
     , Attribute, label, labelHidden, hint, error, errorMaybe, required, optionalText
-    , rows, placeholder, maxLength, disabled, readOnly, onFocus, onBlur
+    , rows, placeholder, maxLength, disabled, readOnly, onFocus, onBlur, onCtrlEnter
     , tabbed, sideBySide, preview, syntaxHelp, settings
     , toolbar, Tool, bold, italic, code, link, heading, quote, bulletList, numberedList, taskList, separator
     , wrapTool, insertTool
@@ -68,11 +68,14 @@ twice undoes itself. Bold, italic and link also have the keyboard shortcuts
 `Ctrl B`, `Ctrl I` and `Ctrl K` (`Cmd` on a Mac), on every keyboard layout (on one
 that does not write Latin letters the physical key counts), while their tool is in the
 toolbar. Those, and `Ctrl Z`, `Ctrl Y` and
-`Ctrl Shift Z` while the text is exactly what the last button left (see below), are
-the only keys the text area takes over; every other key is the browser's. A key the
+`Ctrl Shift Z` while the text is exactly what the last button left (see below), and
+`Ctrl Enter` (`Cmd Enter`) when you give `onCtrlEnter` (the usual key to send a
+comment or a reply), are the only keys the text area takes over; every other key is
+the browser's, so a plain Enter is always a new line. A key the
 text area takes over goes no further: when the application has a shortcut of its own on
 `Ctrl K` (a command palette), the cursor in the text gets the link and the palette does
-not open as well.
+not open as well. To send with `Ctrl Enter`, give the editor `onCtrlEnter SendReply`
+rather than a page-level `Klar.Shortcut`.
 
 **What cannot be done in plain Elm, and what is done about it.** A text area has a
 selection, and an application cannot read or write it without JavaScript. The editor
@@ -153,7 +156,7 @@ in English and Norwegian Bokmål (`settings`).
 
 # The text area
 
-@docs rows, placeholder, maxLength, disabled, readOnly, onFocus, onBlur
+@docs rows, placeholder, maxLength, disabled, readOnly, onFocus, onBlur, onCtrlEnter
 
 
 # Layout and preview
@@ -622,6 +625,7 @@ type alias Config msg =
     , readOnly : Bool
     , onFocus : Maybe msg
     , onBlur : Maybe msg
+    , onCtrlEnter : Maybe msg
     , layout : Layout
     , preview : List (Markdown.Attribute msg)
     , syntaxHelp : Bool
@@ -641,6 +645,7 @@ configure attributes =
         , readOnly = False
         , onFocus = Nothing
         , onBlur = Nothing
+        , onCtrlEnter = Nothing
         , layout = ResponsiveLayout
         , preview = []
         , syntaxHelp = False
@@ -770,6 +775,27 @@ the text, so that an error does not appear while the user is still typing.
 onBlur : msg -> Attribute msg
 onBlur msg =
     Attribute (\config -> { config | onBlur = Just msg })
+
+
+{-| Sends this message when the user presses Ctrl+Enter (Cmd+Enter on a Mac) in
+the text area, the usual key to send a comment or a reply. The key press is
+cancelled and goes no further, so no new line is added and a page-level
+`Klar.Shortcut` on the same keys does not fire as well; a plain Enter (and
+Shift+Enter) still adds a new line, and the Enter that confirms a word in an
+input method sends nothing. The toolbar shortcuts and undo keep working beside it.
+The message carries nothing: read the text with `value`. Default: none. The same
+attribute as `TextArea.onCtrlEnter`.
+
+    MarkdownEditor.view ReplyMsg
+        [ MarkdownEditor.label "Reply"
+        , MarkdownEditor.onCtrlEnter SendReply
+        ]
+        model.reply
+
+-}
+onCtrlEnter : msg -> Attribute msg
+onCtrlEnter msg =
+    Attribute (\config -> { config | onCtrlEnter = Just msg })
 
 
 {-| Always two tabs, "Write" and "Preview", also when the container is wide. Use it
@@ -1289,6 +1315,18 @@ viewControl toMsg config words field state =
 
                 [] ->
                     False
+
+        -- Ctrl Enter works in a read-only editor too, as in `Klar.TextArea`; the
+        -- shortcuts that change the text only in an editable one
+        keyDecoders =
+            List.filterMap identity
+                [ Maybe.map ctrlEnterDecoder config.onCtrlEnter
+                , if config.disabled || config.readOnly then
+                    Nothing
+
+                  else
+                    Just (shortcutDecoder toMsg placeholders (shortcutsOf config.tools) canUndo canRedo |> Decode.map Tuple.first)
+                ]
     in
     Html.textarea
         (Field.controlAttributes field
@@ -1304,15 +1342,19 @@ viewControl toMsg config words field state =
                , Event.on "mouseup" (Decode.map (\r -> toMsg (Moved r.value r.selection)) reading)
                , Event.on "select" (Decode.map (\r -> toMsg (Moved r.value r.selection)) reading)
                , Event.on "focusout" (Decode.map (\r -> toMsg (Moved r.value r.selection)) reading)
-               , Internal.attrIf (not (config.disabled || config.readOnly))
-                    -- a shortcut of the editor is handled completely: it goes no further, so
-                    -- the shortcut of the application on the same keys (Ctrl K opens a command
-                    -- palette) does not fire as well
-                    (Event.custom "keydown"
-                        (shortcutDecoder toMsg placeholders (shortcutsOf config.tools) canUndo canRedo
-                            |> Decode.map (\( message, _ ) -> { message = message, stopPropagation = True, preventDefault = True })
-                        )
-                    )
+               , case keyDecoders of
+                    [] ->
+                        Internal.noAttr
+
+                    _ ->
+                        -- a key of the editor is handled completely: it goes no further, so
+                        -- the shortcut of the application on the same keys (Ctrl K opens a command
+                        -- palette, Ctrl Enter sends) does not fire as well. One keydown handler
+                        -- for all of them: a second one on the element would replace the first.
+                        Event.custom "keydown"
+                            (Decode.oneOf keyDecoders
+                                |> Decode.map (\message -> { message = message, stopPropagation = True, preventDefault = True })
+                            )
                , Internal.attrMaybe Events.onFocus config.onFocus
                , Internal.attrMaybe Events.onBlur config.onBlur
                ]
@@ -1435,6 +1477,23 @@ shortcutDecoder toMsg placeholders shortcuts canUndo canRedo =
                                     _ ->
                                         Decode.fail "not a shortcut"
                         )
+            )
+
+
+{-| Ctrl+Enter or Cmd+Enter, with no Alt and not the Enter that ends a composition,
+as in `Klar.TextArea`. It fails for any other key, so a plain Enter is the browser's
+new line.
+-}
+ctrlEnterDecoder : msg -> Decoder msg
+ctrlEnterDecoder msg =
+    Internal.keyEvent
+        |> Decode.andThen
+            (\event ->
+                if event.key == "Enter" && (event.ctrl || event.meta) && not event.alt then
+                    Decode.succeed msg
+
+                else
+                    Decode.fail "not Ctrl+Enter"
             )
 
 
