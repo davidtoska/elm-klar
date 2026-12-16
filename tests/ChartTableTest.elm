@@ -8,6 +8,7 @@ it leaves out. There is no disclosure and no second table.
 
 import Expect
 import Html exposing (Html)
+import Html.Attributes as Attr
 import Klar.Chart as Chart
 import Klar.Format as Format
 import Klar.Locale as Locale exposing (Locale)
@@ -122,4 +123,39 @@ suite =
                         , bodyRows >> Query.count (Expect.equal 130)
                         , noDisclosure
                         ]
+        , test "showTable: the table is visible (klar-chart__table), the hidden class is gone, still one table" <|
+            \_ ->
+                let
+                    shown =
+                        Chart.bar [ Chart.title "Orders", Chart.showTable ] [ Chart.series "Orders" [ 1, 2, 3 ] ]
+                            |> Query.fromHtml
+                in
+                Expect.all
+                    [ Query.findAll [ Selector.class "klar-chart__table" ] >> Query.count (Expect.equal 1)
+                    , Query.findAll [ Selector.class "klar-sr-only", Selector.containing [ Selector.tag "table" ] ] >> Query.count (Expect.equal 0)
+                    , Query.findAll [ Selector.tag "table" ] >> Query.count (Expect.equal 1)
+                    , Query.find [ Selector.tag "caption" ] >> Query.has [ Selector.exactText "Orders", Selector.class "klar-sr-only" ]
+                    , Query.find [ Selector.class "klar-chart__table" ]
+                        >> Query.has
+                            [ Selector.attribute (Attr.attribute "role" "region")
+                            , Selector.attribute (Attr.attribute "aria-label" "Orders")
+                            , Selector.attribute (Attr.tabindex 0)
+                            ]
+                    , Query.findAll [ Selector.tag "tbody" ] >> Query.first >> Query.findAll [ Selector.tag "tr" ] >> Query.count (Expect.equal 3)
+                    ]
+                    shown
+        , test "showTable on a line chart (whose hidden table is drawn lazily) is visible too" <|
+            \_ ->
+                Chart.line [ Chart.title "Orders", Chart.showTable ] [ Chart.series "Orders" [ 1, 2, 3 ] ]
+                    |> Query.fromHtml
+                    |> Expect.all
+                        [ Query.findAll [ Selector.class "klar-chart__table" ] >> Query.count (Expect.equal 1)
+                        , Query.findAll [ Selector.tag "table" ] >> Query.count (Expect.equal 1)
+                        ]
+        , test "without showTable the table is hidden and there is no visible table class" <|
+            \_ ->
+                Chart.bar [ Chart.title "Orders" ] [ Chart.series "Orders" [ 1, 2, 3 ] ]
+                    |> Query.fromHtml
+                    |> Query.findAll [ Selector.class "klar-chart__table" ]
+                    |> Query.count (Expect.equal 0)
         ]

@@ -297,6 +297,37 @@
 .klar-chart-t-warning { --_c: var(--klar-amber-500); --_t: var(--klar-amber-100); }
 .klar-chart-t-danger { --_c: var(--klar-red-500); --_t: var(--klar-red-100); }
 .klar-chart-t-primary, .klar-chart-t-info { --_c: var(--klar-primary); }
+/* The data table made visible (Chart.showTable): the same table that is otherwise inside .klar-sr-only. */
+.klar-chart__table { max-width: 100%; overflow-x: auto; }
+.klar-chart__table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--klar-text-sm);
+  color: var(--klar-text);
+}
+.klar-chart__table caption {
+  padding: var(--klar-space-2) 0;
+  color: var(--klar-text-secondary);
+  font-weight: var(--klar-weight-bold);
+  text-align: left;
+}
+.klar-chart__table th,
+.klar-chart__table td {
+  padding: var(--klar-space-2);
+  border-bottom: 1px solid var(--klar-border-subtle);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.klar-chart__table th[scope="row"],
+.klar-chart__table thead th:first-child { text-align: left; }
+.klar-chart__table thead th {
+  background: var(--klar-gray-50);
+  border-bottom: 1px solid var(--klar-border);
+  color: var(--klar-text-secondary);
+  font-weight: var(--klar-weight-bold);
+}
+.klar-chart__table tbody th { font-weight: inherit; }
+.klar-chart__table tfoot td { color: var(--klar-text-muted); text-align: left; }
 .klar-chart {
   display: flex;
   flex-direction: column;

@@ -97,6 +97,7 @@ type alias Config msg =
     , stacked : Bool
     , horizontal : Bool
     , valueLabels : Bool
+    , showTable : Bool
     , legend : Maybe Bool
     , yMin : Maybe Float
     , yMax : Maybe Float

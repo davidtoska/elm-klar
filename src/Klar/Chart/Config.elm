@@ -29,6 +29,7 @@ configure attributes =
         , stacked = False
         , horizontal = False
         , valueLabels = False
+        , showTable = False
         , legend = Nothing
         , yMin = Nothing
         , yMax = Nothing
@@ -136,6 +137,11 @@ horizontal =
 valueLabels : Attribute msg
 valueLabels =
     Attribute (\config -> { config | valueLabels = True })
+
+
+showTable : Attribute msg
+showTable =
+    Attribute (\config -> { config | showTable = True })
 
 
 legend : Attribute msg

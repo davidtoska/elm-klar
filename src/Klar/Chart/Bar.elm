@@ -189,7 +189,12 @@ barBody config seriesList prepared =
             xLabels
         , legendIfWanted config "bar" prepared
         , trendNote config keys trends
-        , if List.isEmpty config.times then
+        , if config.showTable then
+            -- Visible (showTable): drawn from the whole configuration, since the
+            -- lazy tables below rebuild theirs from eight pieces and stay hidden.
+            barTableOf config prepared
+
+          else if List.isEmpty config.times then
             Lazy.lazy8 barTable
                 seriesList
                 config.categories

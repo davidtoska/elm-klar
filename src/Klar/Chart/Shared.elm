@@ -406,10 +406,31 @@ dataTable config headers rows =
     in
     -- The hiding class goes on a wrapper: a table ignores `width` and
     -- `overflow`, so a hidden table itself would be as wide as its text and
-    -- push the page sideways on a phone.
-    Html.div [ Internal.cls [ "klar-sr-only" ] ]
+    -- push the page sideways on a phone. `showTable` swaps the wrapper's class
+    -- for a visible one: the same single table, so it is read once.
+    -- Visible: the wrapper scrolls sideways, so it is a focusable labelled
+    -- region (keyboard users can scroll it), and the caption stays for screen
+    -- readers only when the chart already shows its title.
+    Html.div
+        (if config.showTable then
+            [ Internal.cls [ "klar-chart__table" ]
+            , Attr.tabindex 0
+            , Attr.attribute "role" "region"
+            , Attr.attribute "aria-label" name
+            ]
+
+         else
+            [ Internal.cls [ "klar-sr-only" ] ]
+        )
         [ Html.table []
-            [ Html.caption [] [ Html.text name ]
+            [ Html.caption
+                (if config.showTable && config.title /= Nothing then
+                    [ Internal.cls [ "klar-sr-only" ] ]
+
+                 else
+                    []
+                )
+                [ Html.text name ]
             , head
             , body shown
             , foot
