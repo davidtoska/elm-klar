@@ -33,7 +33,7 @@ import Klar.Table.Keyboard exposing (groupRowKeys, ignoreControls, rangeKeysTo, 
 import Klar.Table.Layout exposing (dataCellClasses, gridPart, isFiltered, isTreegrid, pinLeft, pinStyle, selectWidth, systemCells, systemPinStyle)
 import Klar.Table.Selection exposing (isPicked, passesLimit, rowIsDisabled)
 import Klar.Table.Toolbar exposing (resetFiltersButton)
-import Klar.Table.Types exposing (ColumnConfig, Ctx, DataStatus(..), Msg(..), VisualRow(..))
+import Klar.Table.Types exposing (ColumnConfig, Ctx, DataStatus(..), Msg(..), RowInfo, VisualRow(..))
 import Klar.Table.Window exposing (virtualWindow)
 import Set exposing (Set)
 
@@ -165,38 +165,78 @@ pendingRow ctx index =
     let
         domId =
             rowDomId ctx.model.id index
-
-        info =
-            { index = index
-            , key = ""
-            , domId = domId
-            , disabled = True
-            , selected = False
-            , expanded = False
-            , click = Nothing
-            , menu = Nothing
-            , menuTrigger = ""
-            , appKeys = []
-            }
     in
     Html.tr
-        [ Internal.cls [ "klar-table__row", "klar-table__row--skeleton" ]
-        , Attr.id domId
-        , gridPart ctx "row"
-        , Attr.attribute "aria-rowindex" (String.fromInt (index + 2))
-        , Attr.attribute "aria-busy" "true"
-        , Attr.attribute "aria-label" ctx.t.loading
-        , Attr.tabindex
-            (if index == ctx.activeRow then
-                0
-
-             else
-                -1
-            )
-        , Event.on "focusin" (Decode.succeed (ctx.toMsg (RowFocused index)))
-        , Event.preventDefaultOn "keydown" (rowKeys ctx info)
-        ]
+        ([ Internal.cls [ "klar-table__row", "klar-table__row--skeleton" ]
+         , Attr.id domId
+         , gridPart ctx "row"
+         , rowIndexAttr index
+         , Attr.attribute "aria-busy" "true"
+         , Attr.attribute "aria-label" ctx.t.loading
+         ]
+            ++ rowFocusAttrs ctx index (rowKeys ctx (inertRowInfo index domId))
+        )
         (skeletonCells ctx index)
+
+
+{-| The `aria-rowindex` of the row at a place among all the rows: the header row
+is the first, so it is the place plus 2.
+-}
+rowIndexAttr : Int -> Html.Attribute msg
+rowIndexAttr at =
+    Attr.attribute "aria-rowindex" (String.fromInt (at + 2))
+
+
+trueFalse : Bool -> String
+trueFalse flag =
+    if flag then
+        "true"
+
+    else
+        "false"
+
+
+{-| What a group row and a subtotal row have in common: the classes, the id, the
+place among the rows and the grid role.
+-}
+rowShell : Ctx row msg -> List String -> String -> Int -> List (Html.Attribute msg)
+rowShell ctx classes domId at =
+    [ Internal.cls classes, Attr.id domId, rowIndexAttr at, gridPart ctx "row" ]
+
+
+{-| The tab stop of a row (the active one), its focus message and its keys.
+-}
+rowFocusAttrs : Ctx row msg -> Int -> Decoder ( msg, Bool ) -> List (Html.Attribute msg)
+rowFocusAttrs ctx index keydown =
+    [ Attr.tabindex
+        (if index == ctx.activeRow then
+            0
+
+         else
+            -1
+        )
+
+    -- focusin, not focus: it also tells when a control in the row got the focus
+    , Event.on "focusin" (Decode.succeed (ctx.toMsg (RowFocused index)))
+    , Event.preventDefaultOn "keydown" keydown
+    ]
+
+
+{-| The facts of a row that cannot be picked, opened or acted on.
+-}
+inertRowInfo : Int -> String -> RowInfo msg
+inertRowInfo index domId =
+    { index = index
+    , key = ""
+    , domId = domId
+    , disabled = True
+    , selected = False
+    , expanded = False
+    , click = Nothing
+    , menu = Nothing
+    , menuTrigger = ""
+    , appKeys = []
+    }
 
 
 {-| A row of a block that could not be loaded. The first one in view says which
@@ -207,7 +247,7 @@ failedRow ctx index first block =
     Html.tr
         [ Internal.cls [ "klar-table__row", "klar-table__row--failed" ]
         , gridPart ctx "row"
-        , Attr.attribute "aria-rowindex" (String.fromInt (index + 2))
+        , rowIndexAttr index
         ]
         [ Html.td [ Internal.cls [ "klar-table__td", "klar-table__failed-cell" ], Attr.colspan ctx.colCount, gridPart ctx "gridcell" ]
             (if first then
@@ -298,7 +338,7 @@ viewGroupRow ctx index group =
     in
     ( "group-" ++ group.key
     , Html.tr
-        [ Internal.cls
+        (rowShell ctx
             [ "klar-table__row"
             , "klar-table__group-row"
             , if group.collapsed then
@@ -307,28 +347,14 @@ viewGroupRow ctx index group =
               else
                 ""
             ]
-        , Attr.id domId
-        , Attr.attribute "aria-rowindex" (String.fromInt (at + 2))
-        , gridPart ctx "row"
-        , Attr.attribute "aria-level" "1"
-        , Attr.attribute "aria-expanded"
-            (if group.collapsed then
-                "false"
-
-             else
-                "true"
-            )
-        , Attr.tabindex
-            (if index == ctx.activeRow then
-                0
-
-             else
-                -1
-            )
-        , Event.on "focusin" (Decode.succeed (ctx.toMsg (RowFocused index)))
-        , Event.preventDefaultOn "keydown" (groupRowKeys ctx index domId (not group.collapsed) toggle)
-        , Event.on "click" (ignoreControls toggle)
-        ]
+            domId
+            at
+            ++ [ Attr.attribute "aria-level" "1"
+               , Attr.attribute "aria-expanded" (trueFalse (not group.collapsed))
+               ]
+            ++ rowFocusAttrs ctx index (groupRowKeys ctx index domId (not group.collapsed) toggle)
+            ++ [ Event.on "click" (ignoreControls toggle) ]
+        )
         (groupCells ctx
             group.key
             -- with subtotal rows an open group says its aggregates once, at its end
@@ -381,39 +407,13 @@ viewSubtotalRow ctx index subtotal =
 
             else
                 subtotal.title
-
-        info =
-            { index = index
-            , key = ""
-            , domId = domId
-            , disabled = True
-            , selected = False
-            , expanded = False
-            , click = Nothing
-            , menu = Nothing
-            , menuTrigger = ""
-            , appKeys = []
-            }
     in
     ( "subtotal-" ++ subtotal.key
     , Html.tr
-        ([ Internal.cls [ "klar-table__row", "klar-table__subtotal-row" ]
-         , Attr.id domId
-         , Attr.attribute "aria-rowindex" (String.fromInt (ctx.data.visualOffset + index + 2))
-         , gridPart ctx "row"
-         , Internal.attrIf (isTreegrid ctx) (Attr.attribute "aria-level" "2")
-         ]
-            ++ (if ctx.interactiveRows then
-                    [ Attr.tabindex
-                        (if index == ctx.activeRow then
-                            0
-
-                         else
-                            -1
-                        )
-                    , Event.on "focusin" (Decode.succeed (ctx.toMsg (RowFocused index)))
-                    , Event.preventDefaultOn "keydown" (rowKeys ctx info)
-                    ]
+        (rowShell ctx [ "klar-table__row", "klar-table__subtotal-row" ] domId (ctx.data.visualOffset + index)
+            ++ Internal.attrIf (isTreegrid ctx) (Attr.attribute "aria-level" "2")
+            :: (if ctx.interactiveRows then
+                    rowFocusAttrs ctx index (rowKeys ctx (inertRowInfo index domId))
 
                 else
                     []
@@ -1100,7 +1100,7 @@ viewRow ctx index row key expanded =
                                 ""
                         ]
                   , Attr.id domId
-                  , Attr.attribute "aria-rowindex" (String.fromInt (ctx.data.visualOffset + index + 2))
+                  , rowIndexAttr (ctx.data.visualOffset + index)
                   , Internal.attrIf ctx.hasSelect
                         (Attr.attribute "aria-selected"
                             (if selected then
@@ -1137,18 +1137,7 @@ viewRow ctx index row key expanded =
                         )
                   ]
                 , if ctx.interactiveRows then
-                    [ Attr.tabindex
-                        (if index == ctx.activeRow then
-                            0
-
-                         else
-                            -1
-                        )
-                    , -- focusin, not focus: it also tells when a control in the row got the focus
-                      Event.on "focusin" (Decode.succeed (ctx.toMsg (RowFocused index)))
-                    , Event.preventDefaultOn "keydown" (rowKeys ctx info)
-                    , Event.preventDefaultOn "contextmenu" (rowContextMenu info)
-                    ]
+                    rowFocusAttrs ctx index (rowKeys ctx info) ++ [ Event.preventDefaultOn "contextmenu" (rowContextMenu info) ]
 
                   else
                     []
