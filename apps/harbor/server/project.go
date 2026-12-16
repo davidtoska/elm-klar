@@ -301,8 +301,26 @@ func projectedValues(r *Record, number, created, party string, nok func(currency
 		category = str(d, "category")
 	}
 	owner := firstString(d, "owner", "requestedBy", "preparer", "salesOwner", "buyer", "accountManager", "preferredSupplier")
-	search := strings.ToLower(strings.Join([]string{number, r.Title, party, str(d, "sku")}, " "))
+	search := searchText(r.Title, number, party, str(d, "sku"))
 	return []any{number, date, amount, nok(currency, month, amount), currency, owner, str(d, "warehouse"), product, category, flagsFor(*r), search, created}
+}
+
+// searchText is the lower-cased text a free-text search matches: the parts that are not already
+// inside an earlier part (a title usually carries its number and its party), joined by spaces.
+// A substring search finds the same records as with the repeated parts.
+func searchText(parts ...string) string {
+	text := ""
+	for _, p := range parts {
+		p = strings.ToLower(p)
+		if p == "" || strings.Contains(text, p) {
+			continue
+		}
+		if text != "" {
+			text += " "
+		}
+		text += p
+	}
+	return text
 }
 
 // partyID is the customer or supplier whose name a record's search text carries.

@@ -287,7 +287,7 @@ func TestSeedFullSizeAndTime(t *testing.T) {
 	s := seededStore(t, seedToday, fullSeed)
 	elapsed := time.Since(started)
 	t.Logf("seeded in %s; phases: %v", elapsed, seedPhases)
-	if rows, e := s.db.Query(`SELECT name, sum(pgsize)>>10, sum(unused)>>10 FROM dbstat GROUP BY name ORDER BY 2 DESC LIMIT 16`); e == nil {
+	if rows, e := s.db.Query(`SELECT name, sum(pgsize)>>10, sum(unused)>>10 FROM dbstat GROUP BY name ORDER BY 2 DESC LIMIT 30`); e == nil {
 		for rows.Next() {
 			var name string
 			var kb, unused int64

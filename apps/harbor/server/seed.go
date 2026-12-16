@@ -73,7 +73,7 @@ type seedSize struct {
 }
 
 var smallSeed = seedSize{"small", 120, 40, 12, 150, 60, 40, 45, 60, 12, 40, 20, 10, 6, 12, 6, 18, 6, 12, 20, 3, 4, 600}
-var fullSeed = seedSize{"full", 3000, 1200, 90, 10500, 2500, 1000, 2400, 1800, 350, 1200, 120, 250, 180, 120, 300, 400, 1200, 10000, 1, 6, 6, 30000}
+var fullSeed = seedSize{"full", 3000, 1200, 90, 10500, 1500, 1000, 2400, 1800, 350, 1200, 120, 250, 180, 120, 300, 400, 1200, 10000, 1, 6, 6, 30000}
 
 // scaledDeliveries is the planned deliveries per working day of this week: 35 in the full seed, a
 // twelfth of that (at least one) in the small one.
@@ -359,6 +359,19 @@ func seedDemo(s *Store, today time.Time, size seedSize) error {
 	started = time.Now()
 	e = tx.Commit()
 	seedPhases = append(seedPhases, "commit "+time.Since(started).Round(time.Millisecond).String())
+	if e != nil || size.Name != "full" {
+		return e
+	}
+	// Rows of 600-900 bytes in 4 KB pages leave a third of a row free at the end of every page
+	// (about 4,7 MB of the records table). One VACUUM into 16 KB pages, which needs the rollback
+	// journal (a WAL database keeps its page size), packs the full database before anyone uses it.
+	started = time.Now()
+	for _, statement := range []string{`PRAGMA journal_mode=DELETE`, `PRAGMA page_size=16384`, `VACUUM`, `PRAGMA journal_mode=WAL`} {
+		if _, e = conn.ExecContext(ctx, statement); e != nil {
+			return e
+		}
+	}
+	seedPhases = append(seedPhases, "vacuum "+time.Since(started).Round(time.Millisecond).String())
 	return e
 }
 

@@ -111,6 +111,20 @@ ALTER TABLE audit ADD COLUMN number TEXT NOT NULL DEFAULT '';
 ALTER TABLE audit ADD COLUMN detail TEXT NOT NULL DEFAULT '{"changes":[]}';
 CREATE INDEX audit_org ON audit(org,id);
 CREATE INDEX audit_actor ON audit(org,actor,id);`},
+	// Indexes no query can use (EXPLAIN QUERY PLAN, full seed, 17 MB): records_query (status, title)
+	// is served by records_kind_status_date; the partial indexes on customer, supplier, owner,
+	// product, warehouse and category are never chosen, because SQLite does not infer
+	// `customer!=''` from `customer=?`; movements_kind has no reader. records_customer
+	// (org,customer,kind) stays: it serves the portal's customer queries.
+	{4, "slim indexes", `
+DROP INDEX IF EXISTS records_query;
+DROP INDEX IF EXISTS records_kind_customer;
+DROP INDEX IF EXISTS records_kind_supplier;
+DROP INDEX IF EXISTS records_kind_owner;
+DROP INDEX IF EXISTS records_kind_product;
+DROP INDEX IF EXISTS records_kind_warehouse;
+DROP INDEX IF EXISTS records_kind_category;
+DROP INDEX IF EXISTS movements_kind;`},
 }
 
 // errLearningDatabase is returned for a file of the learning build. Nothing is changed in it.
