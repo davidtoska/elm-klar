@@ -48,9 +48,12 @@ func emptyState() *state {
 }
 
 type store struct {
-	db    *sql.DB
-	clock func() time.Time // nil: the real clock
-	cache stateCache       // the aggregate's rows at one state_version (state.go)
+	db        *sql.DB
+	clock     func() time.Time // nil: the real clock
+	cache     stateCache       // the aggregate's rows at one state_version (state.go)
+	seedSize  string           // small, standard (default) or full
+	seedRNG   *pcg
+	noCompany bool // tests: leave out the company and meetings parts (an "old" database)
 }
 
 func openStore(filename string) (*store, error) { return openStoreWith("sqlite", filename) }
@@ -113,11 +116,24 @@ func (s *store) initialize(legacy string, demo bool) error {
 	if err := s.migrate(); err != nil {
 		return err
 	}
+	if demo {
+		if err := s.initSeedHorizon(); err != nil {
+			return err
+		}
+	}
 	if err := s.initializeCalendar(legacy, demo); err != nil {
 		return err
 	}
 	if err := s.initializeWorkplace(demo); err != nil {
 		return err
+	}
+	if demo && !s.noCompany {
+		if err := s.seedCompany(); err != nil {
+			return err
+		}
+		if err := s.seedMeetings(); err != nil {
+			return err
+		}
 	}
 	_, err := s.extendHorizon(s.now())
 	return err
@@ -199,7 +215,7 @@ func (s *store) initializeCalendar(legacy string, demo bool) error {
 				}
 			}
 			if demo && len(d.Users) == 0 && len(d.Calendars) == 0 && len(sessions) == 0 && len(d.Prefs) == 0 {
-				if err = seedDemo(d); err != nil {
+				if err = seedDemo(d, s.now().In(location("Europe/Oslo")), s.rng()); err != nil {
 					return err
 				}
 			}
@@ -210,7 +226,7 @@ func (s *store) initializeCalendar(legacy string, demo bool) error {
 		}
 	}
 	if demo {
-		if err = seedDemo(d); err != nil {
+		if err = seedDemo(d, s.now().In(location("Europe/Oslo")), s.rng()); err != nil {
 			return err
 		}
 	}

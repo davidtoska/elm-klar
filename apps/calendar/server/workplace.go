@@ -111,7 +111,7 @@ SELECT email,json_extract(record,'$.name'),'admin','Operations' FROM users ORDER
 			return
 		}
 	}
-	if _, err = tx.Exec("INSERT OR IGNORE INTO work_employees VALUES(?,?,?,?)", u.Email, u.Name, role, "Operations"); err != nil {
+	if _, err = tx.Exec("INSERT OR IGNORE INTO work_employees(email,name,role,department) VALUES(?,?,?,?)", u.Email, u.Name, role, "Operations"); err != nil {
 		sendError(w, err)
 		return
 	}

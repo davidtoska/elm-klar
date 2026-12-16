@@ -518,7 +518,7 @@ func (d *state) importGoogle(tx *sql.Tx, c *calendar, u *user, items []object) (
 	return imported, skipped, nil
 }
 
-func seedDemo(d *state) error {
+func seedDemo(d *state, now time.Time, rng *pcg) error {
 	zone := "Europe/Oslo"
 	ada, err := d.createUser("Ada Lovelace", "ada@example.com", demoPassword(), zone)
 	if err != nil {
@@ -531,7 +531,7 @@ func seedDemo(d *state) error {
 	if _, err = d.createUser("Cleo Berg", "cleo@example.com", demoPassword(), zone); err != nil {
 		return err
 	}
-	today := time.Now().In(location(zone))
+	today := now.In(location(zone))
 	day := func(offset int) string { return today.AddDate(0, 0, offset).Format("2006-01-02") }
 	monday := -(int(today.Weekday()) + 6) % 7
 	at := func(offset int, clock string) object {
@@ -542,6 +542,7 @@ func seedDemo(d *state) error {
 		if e != nil {
 			panic(e)
 		}
+		stampSeedEvent(ev, rng)
 		c.Events[str(ev["id"])] = ev
 	}
 	a, b := d.Calendars[ada.Email], d.Calendars[bob.Email]
@@ -549,7 +550,7 @@ func seedDemo(d *state) error {
 	add(a, ada, object{"summary": "Lunch with Cleo", "location": "Fjord Café", "start": at(1, "11:30"), "end": at(1, "12:30")})
 	add(a, ada, object{"summary": "Quarterly planning", "description": "Orders, warehouses and the new product line.", "start": at(2, "13:00"), "end": at(2, "15:30"), "attendees": []object{{"email": "bob@example.com"}, {"email": "cleo@example.com"}}})
 	add(a, ada, object{"summary": "Conference", "start": object{"date": day(monday + 10)}, "end": object{"date": day(monday + 12)}})
-	team := d.createCalendar(ada, object{"summary": "Warehouse team", "description": "Shifts and deliveries", "timeZone": zone})
+	team := d.createCalendar(ada, object{"id": rng.id() + "@group.calendar.local", "summary": "Warehouse team", "description": "Shifts and deliveries", "timeZone": zone})
 	team.ACL = append(team.ACL, object{"id": "user:bob@example.com", "role": "writer", "scope": object{"type": "user", "value": bob.Email}}, object{"id": "user:cleo@example.com", "role": "reader", "scope": object{"type": "user", "value": "cleo@example.com"}})
 	add(team, ada, object{"summary": "Delivery from Aurora Logistics", "start": at(0, "07:00"), "end": at(0, "08:00")})
 	add(team, ada, object{"summary": "Stock count", "start": at(3, "14:00"), "end": at(3, "17:00")})

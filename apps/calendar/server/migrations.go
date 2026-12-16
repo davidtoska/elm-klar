@@ -142,6 +142,43 @@ CREATE TRIGGER state_calendars_delete AFTER DELETE ON calendars BEGIN UPDATE met
 CREATE TRIGGER state_preferences_insert AFTER INSERT ON preferences BEGIN UPDATE metadata SET value=lower(hex(randomblob(8))) WHERE key='state_version'; END;
 CREATE TRIGGER state_preferences_update AFTER UPDATE ON preferences BEGIN UPDATE metadata SET value=lower(hex(randomblob(8))) WHERE key='state_version'; END;
 CREATE TRIGGER state_preferences_delete AFTER DELETE ON preferences BEGIN UPDATE metadata SET value=lower(hex(randomblob(8))) WHERE key='state_version'; END;`},
+	{name: "company", sql: `
+CREATE TABLE sites(
+ id TEXT PRIMARY KEY,
+ name TEXT NOT NULL,
+ city TEXT NOT NULL DEFAULT '',
+ zone TEXT NOT NULL,
+ country TEXT NOT NULL DEFAULT '',
+ address TEXT NOT NULL DEFAULT '',
+ version INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE resources(
+ id TEXT PRIMARY KEY,
+ name TEXT NOT NULL,
+ site_id TEXT NOT NULL,
+ floor INTEGER NOT NULL DEFAULT 0,
+ capacity INTEGER NOT NULL DEFAULT 1,
+ features TEXT NOT NULL DEFAULT '',
+ policy TEXT NOT NULL DEFAULT 'open',
+ departments TEXT NOT NULL DEFAULT '',
+ max_minutes INTEGER NOT NULL DEFAULT 0,
+ min_notice_minutes INTEGER NOT NULL DEFAULT 0,
+ active INTEGER NOT NULL DEFAULT 1,
+ version INTEGER NOT NULL DEFAULT 1);
+CREATE UNIQUE INDEX resources_site_floor_name ON resources(site_id,floor,name);
+CREATE INDEX resources_capacity ON resources(capacity);`},
+	{name: "employee columns", sql: `
+ALTER TABLE work_employees ADD COLUMN site_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE work_employees ADD COLUMN zone TEXT NOT NULL DEFAULT '';
+ALTER TABLE work_employees ADD COLUMN title TEXT NOT NULL DEFAULT '';
+ALTER TABLE work_employees ADD COLUMN manager_email TEXT NOT NULL DEFAULT '';
+ALTER TABLE work_employees ADD COLUMN team TEXT NOT NULL DEFAULT '';
+ALTER TABLE work_employees ADD COLUMN has_calendar INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE work_employees ADD COLUMN active INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE work_employees ADD COLUMN working_hours TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE work_employees ADD COLUMN version INTEGER NOT NULL DEFAULT 1;
+CREATE INDEX work_employee_site ON work_employees(site_id,name);
+CREATE INDEX work_employee_manager ON work_employees(manager_email);
+CREATE INDEX work_employee_team ON work_employees(team);`},
 }
 
 // schemaVersion is the number of the last migration (health reports it).

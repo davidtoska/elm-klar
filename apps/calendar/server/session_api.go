@@ -145,7 +145,16 @@ func sessionRoute(c *Ctx) (any, error) {
 		return nil, err
 	}
 	zones := object{}
+	sites, err := readSites(c.tx)
+	if err != nil {
+		return nil, err
+	}
 	names := append([]string{s.Zone, s.SecondZone}, siteZones...)
+	siteList := []object{}
+	for _, st := range sites {
+		names = append(names, st.Zone)
+		siteList = append(siteList, st.view())
+	}
 	for _, name := range names {
 		if eras, ok := cachedEras(name); ok {
 			zones[name] = eras
@@ -163,6 +172,8 @@ func sessionRoute(c *Ctx) (any, error) {
 		"settings":    s,
 		"zones":       zones,
 		"demoWeek":    demoWeek,
+		"company":     companyNameOf(c.tx),
+		"sites":       siteList,
 	}, nil
 }
 

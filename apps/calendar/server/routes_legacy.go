@@ -23,13 +23,21 @@ func (a *application) route(q *request) (any, error) {
 				}
 			}
 		}
-		return object{"googleClientId": a.googleClientID, "demo": people}, nil
+		more := []object{}
+		if a.demo {
+			for _, person := range d.Users {
+				if demoMoreRoles[person.Email] != "" {
+					more = append(more, publicUser(person))
+				}
+			}
+		}
+		return object{"googleClientId": a.googleClientID, "demo": people, "demoMore": more}, nil
 	}
 	if len(p) == 2 && p[0] == "auth" {
 		switch {
 		case p[1] == "demo" && m == "POST":
 			person := d.findUser(str(b["email"]))
-			if !a.demo || person == nil || demoWorkRoles[person.Email] == "" {
+			if !a.demo || person == nil || (demoWorkRoles[person.Email] == "" && demoMoreRoles[person.Email] == "") {
 				return nil, apiError(404, "notFound", "Not Found")
 			}
 			if err := a.session(q, person); err != nil {
@@ -126,7 +134,7 @@ func (a *application) route(q *request) (any, error) {
 				items := []object{}
 				prefs := d.prefsOf(u)
 				for _, c := range sortedCalendars(d) {
-					if roleRank[roleOf(c, u)] < 1 || (q.r.URL.Query().Get("showHidden") != "true" && prefs[c.ID]["hidden"] == true) {
+					if roleRank[roleOf(c, u)] < 1 || strings.HasPrefix(c.ID, holidayCalendarPrefix) || (q.r.URL.Query().Get("showHidden") != "true" && prefs[c.ID]["hidden"] == true) {
 						continue
 					}
 					items = append(items, d.listEntry(c, u))

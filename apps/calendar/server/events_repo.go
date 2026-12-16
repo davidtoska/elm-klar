@@ -85,10 +85,11 @@ func (s *store) extendHorizon(now time.Time) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if to >= now.AddDate(0, horizonMinimumMonths, 0).Unix() {
+	spec := seedSpecOf(s.seedSize)
+	if to >= now.AddDate(0, spec.minMonths, 0).Unix() {
 		return false, nil
 	}
-	if err = setHorizon(tx, from, now.AddDate(0, horizonAheadMonths, 0).Unix()); err != nil {
+	if err = setHorizon(tx, from, now.AddDate(0, spec.aheadMonths, 0).Unix()); err != nil {
 		return false, err
 	}
 	if err = writeAllOccurrences(tx); err != nil {
@@ -191,8 +192,8 @@ func writeAttendees(tx *sql.Tx, c *calendar, id string, ev object) error {
 		}
 		seen[email] = true
 		_, err := tx.Exec(`INSERT INTO event_attendees(calendar_id,event_id,email,response,is_resource,is_organizer,optional,external,comment)
-VALUES(?,?,?,?,?,?,?,NOT EXISTS(SELECT 1 FROM users WHERE email=?),?)`,
-			c.ID, id, email, first(str(p["responseStatus"]), "needsAction"), boolInt(p["resource"] == true), boolInt(p["organizer"] == true || strings.ToLower(email) == organizer), boolInt(p["optional"] == true), email, str(p["comment"]))
+VALUES(?,?,?,?,?,?,?,CASE WHEN ? THEN 0 ELSE NOT EXISTS(SELECT 1 FROM users WHERE email=?) END,?)`,
+			c.ID, id, email, first(str(p["responseStatus"]), "needsAction"), boolInt(p["resource"] == true), boolInt(p["organizer"] == true || strings.ToLower(email) == organizer), boolInt(p["optional"] == true), p["resource"] == true, email, str(p["comment"]))
 		if err != nil {
 			return err
 		}

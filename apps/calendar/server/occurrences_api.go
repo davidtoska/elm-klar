@@ -25,6 +25,7 @@ type occurrenceQuery struct {
 	lo, hi         int64
 	calendars      []string
 	allCalendars   bool
+	holidays       bool
 }
 
 func parseOccurrenceQuery(c *Ctx) (*occurrenceQuery, error) {
@@ -70,6 +71,7 @@ func parseOccurrenceQuery(c *Ctx) (*occurrenceQuery, error) {
 		}
 	}
 	q.allCalendars = len(q.calendars) == 0
+	q.holidays = values.Get("holidays") == "1"
 	return q, nil
 }
 
@@ -165,11 +167,20 @@ func occurrencesFor(c *Ctx, q *occurrenceQuery) (items []object, truncated bool,
 	wanted := map[string]bool{}
 	if q.allCalendars {
 		for id, cal := range cals {
-			if roleRank[roleOf(cal, me)] >= 1 {
+			if roleRank[roleOf(cal, me)] >= 1 && !strings.HasPrefix(id, holidayCalendarPrefix) {
 				wanted[id] = true
 			}
 		}
 		wanted[me.Email] = cals[me.Email] != nil
+		if q.holidays {
+			country := siteCountryOf(c.tx, me.Email)
+			if country == "" {
+				country = countryOfZone(first(zoneOrEmpty(accountZone(c)), "Europe/Oslo"))
+			}
+			if id := holidayCalendarPrefix + strings.ToLower(country); cals[id] != nil {
+				wanted[id] = true
+			}
+		}
 	} else {
 		for _, id := range q.calendars {
 			if cal := cals[id]; cal != nil && roleRank[roleOf(cal, me)] >= 1 {

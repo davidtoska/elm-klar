@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS work_audit(id INTEGER PRIMARY KEY,actor TEXT NOT NULL
 }
 
 func (s *store) initializeWorkplace(demo bool) error {
+	spec := seedSpecOf(s.seedSize)
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -74,27 +75,28 @@ func (s *store) initializeWorkplace(demo bool) error {
 		if demo && demoWorkRoles[u.Email] != "" {
 			role = demoWorkRoles[u.Email]
 		}
-		if _, err = tx.Exec("INSERT INTO work_employees VALUES(?,?,?,?)", u.Email, u.Name, role, workDepartments[i%len(workDepartments)]); err != nil {
+		if _, err = tx.Exec("INSERT INTO work_employees(email,name,role,department) VALUES(?,?,?,?)", u.Email, u.Name, role, workDepartments[i%len(workDepartments)]); err != nil {
 			return err
 		}
 	}
 	if demo {
 		firstNames := []string{"Alex", "Morgan", "Sam", "Robin", "Jamie", "Taylor", "Charlie", "Jordan", "Avery", "Riley"}
 		lastNames := []string{"Berg", "Hansen", "Olsen", "Lund", "Dahl", "Nilsen", "Solberg", "Strand", "Moen", "Vik"}
-		for i := 0; i < 5000; i++ {
+		for n := 0; n < spec.synthetic; n++ {
+			i := spec.syntheticIndex(n)
 			email := fmt.Sprintf("employee%04d@example.test", i+1)
 			role := "employee"
 			if i%25 == 0 {
 				role = "manager"
 			}
 			name := fmt.Sprintf("%s %s %04d", firstNames[i%10], lastNames[(i/10)%10], i+1)
-			if _, err = tx.Exec("INSERT INTO work_employees VALUES(?,?,?,?)", email, name, role, workDepartments[i%8]); err != nil {
+			if _, err = tx.Exec("INSERT INTO work_employees(email,name,role,department) VALUES(?,?,?,?)", email, name, role, workDepartments[i%8]); err != nil {
 				return err
 			}
 		}
-		today := time.Now().In(location("Europe/Oslo"))
-		for i := 0; i < 30000; i++ {
-			assignee := fmt.Sprintf("employee%04d@example.test", i%5000+1)
+		today := s.now().In(location("Europe/Oslo"))
+		for i := 0; i < spec.tasks; i++ {
+			assignee := fmt.Sprintf("employee%04d@example.test", spec.syntheticIndex(i%spec.synthetic)+1)
 			// The first forty items give the six sign-in identities useful work.
 			if i < 40 {
 				assignee = []string{"cleo@example.com", "frida@example.com", "bob@example.com", "dana@example.com"}[i%4]
@@ -117,11 +119,13 @@ func (s *store) initializeWorkplace(demo bool) error {
 				return err
 			}
 		}
-		if _, err = tx.Exec("INSERT INTO work_audit(actor,action,task_id,at) VALUES(?,?,?,?)", "system", "Initialized 5,006 employees and 30,000 work items", "", now()); err != nil {
+		if _, err = tx.Exec("INSERT INTO work_audit(actor,action,task_id,at) VALUES(?,?,?,?)", "system", fmt.Sprintf("Initialized %d employees and %d work items", spec.synthetic+6, spec.tasks), "", now()); err != nil {
 			return err
 		}
-		if err = seedWorkCalendars(d); err != nil {
-			return err
+		if spec.departmentMeetings {
+			if err = seedWorkCalendars(d, s.now(), s.rng()); err != nil {
+				return err
+			}
 		}
 		if err = saveState(tx, d); err != nil {
 			return err
@@ -136,14 +140,14 @@ func (s *store) initializeWorkplace(demo bool) error {
 	return tx.Commit()
 }
 
-func seedWorkCalendars(d *state) error {
+func seedWorkCalendars(d *state, now time.Time, rng *pcg) error {
 	owner := d.findUser("ada@example.com")
 	if owner == nil {
 		return nil
 	}
-	today := time.Now().In(location("Europe/Oslo"))
+	today := now.In(location("Europe/Oslo"))
 	for index, department := range workDepartments {
-		c := d.createCalendar(owner, object{"summary": department + " planning", "timeZone": "Europe/Oslo"})
+		c := d.createCalendar(owner, object{"id": rng.id() + "@group.calendar.local", "summary": department + " planning", "timeZone": "Europe/Oslo"})
 		for _, email := range []string{"bob@example.com", "cleo@example.com", "dana@example.com", "evan@example.com", "frida@example.com"} {
 			if d.findUser(email) == nil {
 				continue
@@ -168,6 +172,7 @@ func seedWorkCalendars(d *state) error {
 			if err != nil {
 				return err
 			}
+			stampSeedEvent(ev, rng)
 			c.Events[str(ev["id"])] = ev
 		}
 	}

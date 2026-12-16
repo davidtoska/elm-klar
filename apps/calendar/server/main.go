@@ -26,7 +26,12 @@ func main() {
 	demo := flag.Bool("demo", false, "seed and enable demo identities")
 	google := flag.String("google-client-id", os.Getenv("GOOGLE_CLIENT_ID"), "optional Google import client id")
 	clockFlag := flag.String("clock", "", "demo only: start the server clock at an RFC 3339 instant or a date (00:00 Europe/Oslo)")
+	sizeFlag := flag.String("seed-size", "standard", "demo seed size: small, standard or full")
 	flag.Parse()
+	if _, ok := seedSizes[*sizeFlag]; !ok {
+		fmt.Fprintln(os.Stderr, "calendar: --seed-size must be small, standard or full")
+		os.Exit(2)
+	}
 	now, err := resolveClock(*clockFlag, *demo, time.Now())
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "calendar:", err)
@@ -52,6 +57,7 @@ func main() {
 	}
 	defer s.db.Close()
 	s.clock = now
+	s.seedSize = *sizeFlag
 	if err = s.initialize(*legacy, *demo); err != nil {
 		log.Fatal(err)
 	}
