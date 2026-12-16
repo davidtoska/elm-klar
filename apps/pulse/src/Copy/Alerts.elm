@@ -8,6 +8,8 @@ module Copy.Alerts exposing
     , cancel
     , conflictToggled
     , createSilence
+    , editSilence
+    , editSilenceButton
     , enabledColumn
     , endNow
     , endSilence
@@ -42,6 +44,7 @@ module Copy.Alerts exposing
     , rulesLead
     , rulesTitle
     , runbookHeading
+    , saveSilenceButton
     , scopeFieldLabel
     , scopeLabel
     , searchPlaceholder
@@ -53,7 +56,10 @@ module Copy.Alerts exposing
     , silenceEndsLabel
     , silenceNameLabel
     , silenceReasonLabel
+    , silenceSaved
     , silenceStartsLabel
+    , silenceStateFilter
+    , silenceStateName
     , silenceStatusPageLabel
     , silencesAria
     , silencesEmpty
@@ -560,3 +566,44 @@ silenceCreated l name =
 silenceEnded : Locale -> String -> String
 silenceEnded l name =
     pick l ("Silence " ++ name ++ " ended.") ("Stansen " ++ name ++ " er avsluttet.")
+
+
+editSilence : Locale -> String
+editSilence l =
+    pick l "Edit silence" "Rediger stans"
+
+
+editSilenceButton : Locale -> String
+editSilenceButton l =
+    pick l "Edit" "Rediger"
+
+
+saveSilenceButton : Locale -> String
+saveSilenceButton l =
+    pick l "Save changes" "Lagre endringer"
+
+
+silenceSaved : Locale -> String -> String
+silenceSaved l name =
+    pick l ("Silence " ++ name ++ " saved.") ("Stansen " ++ name ++ " er lagret.")
+
+
+silenceStateFilter : Locale -> String
+silenceStateFilter l =
+    pick l "Show" "Vis"
+
+
+silenceStateName : Locale -> String -> String
+silenceStateName l state =
+    case state of
+        "active" ->
+            pick l "Active" "Aktive"
+
+        "scheduled" ->
+            pick l "Scheduled" "Planlagte"
+
+        "ended" ->
+            pick l "Ended" "Avsluttede"
+
+        _ ->
+            pick l "All" "Alle"

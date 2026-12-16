@@ -39,6 +39,7 @@ import Klar.Table as Table
 import Klar.Tabs as Tabs
 import Klar.Text as Text
 import Klar.Theme as Theme
+import Page.Logs.Filter exposing (addCondition, fields, levelTone)
 import Task
 import Time
 import TimeRange exposing (Range)
@@ -524,47 +525,8 @@ settleInto put remote result =
             ( put settled, Cmd.none, [] )
 
 
-addCondition : Rule.Rule -> Rule.Rule -> Rule.Rule
-addCondition current extra =
-    if Rule.isEmpty current then
-        extra
-
-    else
-        Rule.allOf [ current, extra ]
-
-
 
 -- VIEW
-
-
-fields : Locale -> List (Rule.Field Line)
-fields l =
-    [ Rule.textField "service" (Copy.filterService l) .serviceKey |> Rule.withOperators [ Rule.Is, Rule.IsNot ]
-    , Rule.choiceField "level"
-        (Copy.filterLevel l)
-        (List.map (\v -> { value = v, label = v }) [ "debug", "info", "warn", "error", "fatal" ])
-        .level
-        |> Rule.withOperators [ Rule.Is, Rule.IsNot, Rule.IsAnyOf ]
-    , Rule.textField "host" (Copy.filterHost l) .host |> Rule.withOperators [ Rule.Is, Rule.IsNot ]
-    , Rule.numberField "status" (Copy.filterStatus l) (.status >> Maybe.map toFloat)
-    , Rule.numberField "duration" (Copy.filterDuration l) (\_ -> Nothing)
-    ]
-
-
-levelTone : String -> Theme.Tone
-levelTone level =
-    case level of
-        "error" ->
-            Theme.Danger
-
-        "fatal" ->
-            Theme.Danger
-
-        "warn" ->
-            Theme.Warning
-
-        _ ->
-            Theme.Neutral
 
 
 columns : Context -> Bool -> List (Table.Column Line Msg)

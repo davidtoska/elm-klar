@@ -122,3 +122,72 @@ test('J4 silence: silence payments for an hour, run the scenario and step: the s
   assert.equal(errs.length, 0, JSON.stringify(errs));
   assert.ok((await where()).startsWith('/silences'));
 });
+
+// ---- silences: state filter and the edit form (PUT from the client) ----
+
+const base = Date.parse('2026-12-13T12:00:00Z');
+const HOUR = 3600000;
+const scopeOn = (key) => ({ type: 'group', combinator: 'all', not: false, children: [{ type: 'condition', field: 'service', operator: 'is', values: [key] }] });
+const silenceNamed = async (name) => (await call('GET', '/silences?pageSize=100')).body.items.find(x => x.name === name);
+const rows = () => page.evaluate('Array.from(document.querySelectorAll("tbody tr")).map(r => r.textContent)');
+const noise = () => page.errors.filter(e => !/favicon|api\/session|alert-rules\/999999|status of 409/.test(JSON.stringify(e)));
+
+test('S13 silences: the state filter shows only active, scheduled or ended, and the address keeps it', { timeout: 90000 }, async () => {
+  await engineer();
+  assert.equal((await call('POST', '/silences', { name: 'S13 filter active', scope: scopeOn('search'), reason: '', startsAt: base - HOUR, endsAt: base + 10 * HOUR, onStatusPage: false })).status, 201);
+  assert.equal((await call('POST', '/silences', { name: 'S13 filter planned', scope: scopeOn('search'), reason: '', startsAt: base + 48 * HOUR, endsAt: base + 49 * HOUR, onStatusPage: false })).status, 201);
+  await open('/silences');
+  await see('S13 filter active');
+  await page.click('label, button, [role=radio]', 'Scheduled');
+  await page.wait('location.search.includes("state=scheduled")', 'state in the address');
+  await page.wait('Array.from(document.querySelectorAll("tbody tr")).length > 0 && !document.body.innerText.includes("S13 filter active")', 'only scheduled rows');
+  assert.ok((await rows()).every(r => r.includes('Scheduled')), JSON.stringify(await rows()));
+  assert.ok((await rows()).some(r => r.includes('S13 filter planned')));
+  await open('/silences?state=ended');
+  await page.wait('Array.from(document.querySelectorAll("tbody tr")).length > 0', 'ended rows');
+  assert.ok((await rows()).every(r => r.includes('Ended')), JSON.stringify(await rows()));
+  await open('/silences?state=active');
+  await see('S13 filter active');
+  assert.ok((await rows()).every(r => r.includes('Active')), JSON.stringify(await rows()));
+  assert.equal(noise().length, 0, JSON.stringify(noise()));
+});
+
+test('S13 silences: the edit form loads the silence, saves with PUT and keeps scope and rule', { timeout: 90000 }, async () => {
+  await engineer();
+  const rule = await ruleNamed('Payments error rate');
+  const made = await call('POST', '/silences', { name: 'S13 edit me', scope: scopeOn('payments'), ruleId: rule.id, reason: 'first', startsAt: base - HOUR, endsAt: base + 10 * HOUR, onStatusPage: false });
+  assert.equal(made.status, 201);
+  const before = made.body;
+  await open('/silences');
+  await see('S13 edit me');
+  await page.click(`#edit-silence-${before.id}`);
+  await page.wait('!!document.querySelector("#silence-form")', 'the form');
+  await see('Edit silence');
+  assert.equal(await page.evaluate('document.querySelector("#silence-form input").value'), 'S13 edit me');
+  await page.text('#silence-form input', 'S13 edited');
+  await page.click('#silence-save');
+  await see('Silence S13 edited saved.');
+  const after = await silenceNamed('S13 edited');
+  assert.equal(after.id, before.id);
+  assert.equal(after.version, before.version + 1);
+  assert.equal(after.ruleId, rule.id, 'the rule of the silence is kept');
+  assert.deepEqual(after.scope, before.scope);
+  assert.equal(after.reason, 'first');
+  assert.equal(after.endsAt, before.endsAt);
+  assert.equal(noise().length, 0, JSON.stringify(noise()));
+});
+
+test('S13 silences: saving a silence another session changed shows the conflict and the fresh row', { timeout: 90000 }, async () => {
+  await engineer();
+  const made = (await call('POST', '/silences', { name: 'S13 conflict', scope: scopeOn('payments'), reason: '', startsAt: base - HOUR, endsAt: base + 10 * HOUR, onStatusPage: false })).body;
+  await open('/silences');
+  await see('S13 conflict');
+  await page.click(`#edit-silence-${made.id}`);
+  await page.wait('!!document.querySelector("#silence-form")', 'the form');
+  const other = await call('PUT', `/silences/${made.id}`, { name: 'S13 conflict by other', scope: made.scope, reason: '', startsAt: made.startsAt, endsAt: made.endsAt, onStatusPage: false, version: made.version });
+  assert.equal(other.status, 200);
+  await page.click('#silence-save');
+  await see('Someone else saved this silence first.');
+  await page.wait('document.body.innerText.includes("S13 conflict by other")', 'the fresh row behind the dialog');
+  assert.equal((await silenceNamed('S13 conflict by other')).version, made.version + 1, 'the stale save wrote nothing');
+});

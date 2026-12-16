@@ -26,6 +26,7 @@ import Klar.Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
 import Klar.Rule as Rule
 import Klar.RuleBuilder as RuleBuilder
+import Klar.SegmentedControl as SegmentedControl
 import Klar.ServerList as ServerList
 import Klar.Settings as Settings
 import Klar.Table as Table
@@ -83,6 +84,7 @@ type alias Model =
     , form : Form.State ()
     , scope : RuleBuilder.State
     , scopeShown : Bool
+    , editing : Maybe Silence
     , ending : Maybe Silence
     , confirm : ConfirmDialog.State
     , counter : Int
@@ -93,6 +95,8 @@ type Msg
     = ListMsg (ServerList.Msg Silence)
     | GotSilences ServerList.Request (Result Api.Failure (ServerList.Answer Silence))
     | OpenForm
+    | Edit Silence
+    | SetState String
     | DialogMsg Modal.Msg
     | CloseForm
     | FormMsg Form.Msg
@@ -110,6 +114,7 @@ init ctx query =
     let
         base =
             (ServerList.init "silences" []).state
+                |> ServerList.setParamNames [ "state" ]
 
         asked =
             ServerList.fromQueryString query base
@@ -127,6 +132,7 @@ init ctx query =
             , form = freshForm ctx
             , scope = RuleBuilder.init "silence-scope"
             , scopeShown = False
+            , editing = Nothing
             , ending = Nothing
             , confirm = ConfirmDialog.init "end-silence-dialog"
             , counter = 0
@@ -191,9 +197,49 @@ openForm ctx scope model =
         , form = freshForm ctx
         , scope = RuleBuilder.setRule scope (RuleBuilder.init "silence-scope")
         , scopeShown = False
+        , editing = Nothing
       }
     , Cmd.map DialogMsg cmd
     )
+
+
+editForm : Context -> Silence -> Model -> ( Model, Cmd Msg )
+editForm ctx silence model =
+    let
+        zone =
+            Settings.zone ctx.settings
+
+        at posix =
+            Just (DateTimePicker.fromPosix zone posix)
+
+        ( dialog, cmd ) =
+            Modal.open ("edit-silence-" ++ String.fromInt silence.id) model.dialog
+    in
+    ( { model
+        | dialog = dialog
+        , form =
+            Form.init form
+                |> Form.set fields.name silence.name
+                |> Form.set fields.reason silence.reason
+                |> Form.set fields.startsAt (at silence.startsAt)
+                |> Form.set fields.endsAt (at silence.endsAt)
+                |> Form.set fields.onStatusPage silence.onStatusPage
+                |> Form.markClean
+        , scope = RuleBuilder.setRule silence.scope (RuleBuilder.init "silence-scope")
+        , scopeShown = False
+        , editing = Just silence
+      }
+    , Cmd.map DialogMsg cmd
+    )
+
+
+stateOf : Model -> String
+stateOf model =
+    ServerList.params model.list
+        |> List.filter (\( name, _ ) -> name == "state")
+        |> List.head
+        |> Maybe.map Tuple.second
+        |> Maybe.withDefault ""
 
 
 urlChanged : Context -> String -> Model -> ( Model, Cmd Msg, List Out )
@@ -257,6 +303,16 @@ update ctx msg model =
             in
             ( next, cmd, [] )
 
+        Edit silence ->
+            let
+                ( next, cmd ) =
+                    editForm ctx silence model
+            in
+            ( next, cmd, [] )
+
+        SetState state ->
+            follow ctx model (ServerList.setParams [ ( "state", state ) ] model.list)
+
         DialogMsg inner ->
             let
                 ( dialog, cmd ) =
@@ -308,7 +364,12 @@ update ctx msg model =
                     [ Cmd.map FormMsg attempt.cmd
                     , case attempt.request of
                         Just request ->
-                            Alerts.saveSilence l key (draft ctx scope request.values) (Saved request.ticket)
+                            case model.editing of
+                                Just old ->
+                                    Alerts.updateSilence l key old (draft ctx (Just old) scope request.values) (Saved request.ticket)
+
+                                Nothing ->
+                                    Alerts.saveSilence l key (draft ctx Nothing scope request.values) (Saved request.ticket)
 
                         Nothing ->
                             Cmd.none
@@ -320,8 +381,15 @@ update ctx msg model =
             case result of
                 Ok saved ->
                     let
+                        text =
+                            if model.editing == Nothing then
+                                Copy.silenceCreated l saved.name
+
+                            else
+                                Copy.silenceSaved l saved.name
+
                         ( state, cmd ) =
-                            Form.finish ticket (Ok (Copy.silenceCreated l saved.name)) form model.form
+                            Form.finish ticket (Ok text) form model.form
 
                         ( dialog, dialogCmd ) =
                             Modal.close model.dialog
@@ -331,21 +399,28 @@ update ctx msg model =
                     in
                     ( next
                     , Cmd.batch [ Cmd.map FormMsg cmd, Cmd.map DialogMsg dialogCmd, listCmd ]
-                    , Notify Theme.Success (Copy.silenceCreated l saved.name) :: outs
+                    , Notify Theme.Success text :: outs
                     )
 
                 Err failure ->
                     let
                         ( state, cmd ) =
                             Form.finish ticket (Err (Api.toSubmission failure)) form model.form
+
+                        ( next, listCmd, outs ) =
+                            if failure.status == 409 then
+                                follow ctx { model | form = state } (ServerList.refresh model.list)
+
+                            else
+                                ( { model | form = state }, Cmd.none, [] )
                     in
-                    ( { model | form = state }
-                    , Cmd.map FormMsg cmd
+                    ( next
+                    , Cmd.batch [ Cmd.map FormMsg cmd, listCmd ]
                     , if Api.endsSession failure then
-                        [ SessionEnded ]
+                        SessionEnded :: outs
 
                       else
-                        []
+                        outs
                     )
 
         AskEnd silence ->
@@ -391,8 +466,8 @@ update ctx msg model =
                 ( { model | confirm = ConfirmDialog.setFailed (Api.toProblem failure) model.confirm }, Cmd.none, [] )
 
 
-draft : Context -> Rule.Rule -> Values -> Alerts.SilenceDraft
-draft ctx scope v =
+draft : Context -> Maybe Silence -> Rule.Rule -> Values -> Alerts.SilenceDraft
+draft ctx old scope v =
     let
         zone =
             Settings.zone ctx.settings
@@ -403,6 +478,7 @@ draft ctx scope v =
     , endsAt = DateTimePicker.toPosix zone v.endsAt
     , reason = Maybe.withDefault "" v.reason
     , onStatusPage = v.onStatusPage
+    , ruleId = Maybe.andThen .ruleId old
     }
 
 
@@ -452,17 +528,25 @@ columns ctx =
         ""
         (\s ->
             if s.state /= "ended" && ctx.can "alert.silence" then
-                Button.view
-                    [ Button.id ("end-silence-" ++ String.fromInt s.id)
-                    , Button.onClick (AskEnd s)
-                    , Button.settings ctx.settings
+                Layout.row [ Layout.gap 2 ]
+                    [ Button.view
+                        [ Button.id ("edit-silence-" ++ String.fromInt s.id)
+                        , Button.onClick (Edit s)
+                        , Button.settings ctx.settings
+                        ]
+                        (Copy.editSilenceButton l)
+                    , Button.view
+                        [ Button.id ("end-silence-" ++ String.fromInt s.id)
+                        , Button.onClick (AskEnd s)
+                        , Button.settings ctx.settings
+                        ]
+                        (Copy.endNow l)
                     ]
-                    (Copy.endNow l)
 
             else
                 Html.text ""
         )
-        [ Table.width 120, Table.unsortable ]
+        [ Table.width 220, Table.unsortable ]
     ]
 
 
@@ -494,16 +578,27 @@ view ctx model =
                 )
             ]
     , body =
-        ServerList.viewTable ListMsg
-            [ Table.columns (columns ctx)
-            , Table.rowId Ids.int .id
-            , Table.rowLabel .name
-            , Table.ariaLabel (Copy.silencesAria l)
-            , Table.searchable
-            , Table.searchPlaceholder (Copy.searchPlaceholder l)
-            , Table.settings ctx.settings
+        Layout.stack [ Layout.gap 3 ]
+            [ SegmentedControl.view
+                [ SegmentedControl.id "silence-state"
+                , SegmentedControl.label (Copy.silenceStateFilter l)
+                , SegmentedControl.labelHidden
+                , SegmentedControl.options (List.map (\v -> SegmentedControl.option v (Copy.silenceStateName l v)) [ "", "active", "scheduled", "ended" ])
+                , SegmentedControl.selected (stateOf model)
+                , SegmentedControl.onChange SetState
+                , SegmentedControl.settings ctx.settings
+                ]
+            , ServerList.viewTable ListMsg
+                [ Table.columns (columns ctx)
+                , Table.rowId Ids.int .id
+                , Table.rowLabel .name
+                , Table.ariaLabel (Copy.silencesAria l)
+                , Table.searchable
+                , Table.searchPlaceholder (Copy.searchPlaceholder l)
+                , Table.settings ctx.settings
+                ]
+                model.list
             ]
-            model.list
     , overlays = [ formDialog ctx model, endDialog ctx model ]
     }
 
@@ -530,7 +625,12 @@ formDialog ctx model =
     Modal.view DialogMsg
         [ Modal.large, Modal.onRequestClose CloseForm, Modal.settings ctx.settings ]
         model.dialog
-        (Copy.newSilence l)
+        (if model.editing == Nothing then
+            Copy.newSilence l
+
+         else
+            Copy.editSilence l
+        )
         [ FormLayout.view [ FormLayout.id "silence-form", FormLayout.onSubmit Save, FormLayout.saving saving ]
             [ Form.summary v
             , FormLayout.grid 2
@@ -554,7 +654,13 @@ formDialog ctx model =
                 [ Submission.view [ FormLayout.onRetry Save ] (Form.submission model.form)
                 , Layout.spacer
                 , Button.view [ Button.onClick CloseForm, Button.settings ctx.settings ] (Copy.cancel l)
-                , Button.view [ Button.primary, Button.submit, Button.loading saving, Button.id "silence-save", Button.settings ctx.settings ] (Copy.createSilence l)
+                , Button.view [ Button.primary, Button.submit, Button.loading saving, Button.id "silence-save", Button.settings ctx.settings ]
+                    (if model.editing == Nothing then
+                        Copy.createSilence l
+
+                     else
+                        Copy.saveSilenceButton l
+                    )
                 ]
             ]
         ]

@@ -12,6 +12,7 @@ module Api.Alerts exposing
     , saveSilence
     , setEnabled
     , silenceDecoder
+    , updateSilence
     )
 
 {-| Alert rules, their states and events, and silences, as the server sends them (plan 3.1, 6.1).
@@ -102,6 +103,7 @@ type alias SilenceDraft =
     , endsAt : Time.Posix
     , reason : String
     , onStatusPage : Bool
+    , ruleId : Maybe Int
     }
 
 
@@ -236,23 +238,35 @@ setEnabled locale key row on toMsg =
 
 saveSilence : Locale -> String -> SilenceDraft -> (Result Api.Failure Silence -> msg) -> Cmd msg
 saveSilence locale key draft toMsg =
+    Api.send locale "POST" "/silences" key (Just (silenceBody draft [])) silenceDecoder toMsg
+
+
+{-| PUT /silences/:id with the version the form was opened on; a stale version is a 409 conflict.
+-}
+updateSilence : Locale -> String -> Silence -> SilenceDraft -> (Result Api.Failure Silence -> msg) -> Cmd msg
+updateSilence locale key old draft toMsg =
     Api.send locale
-        "POST"
-        "/silences"
+        "PUT"
+        ("/silences/" ++ String.fromInt old.id)
         key
-        (Just
-            (E.object
-                [ ( "name", E.string draft.name )
-                , ( "scope", Rule.encode draft.scope )
-                , ( "startsAt", Api.encodeMoment draft.startsAt )
-                , ( "endsAt", Api.encodeMoment draft.endsAt )
-                , ( "reason", E.string draft.reason )
-                , ( "onStatusPage", E.bool draft.onStatusPage )
-                ]
-            )
-        )
+        (Just (silenceBody draft [ ( "version", E.int old.version ) ]))
         silenceDecoder
         toMsg
+
+
+silenceBody : SilenceDraft -> List ( String, E.Value ) -> E.Value
+silenceBody draft extra =
+    E.object
+        ([ ( "name", E.string draft.name )
+         , ( "scope", Rule.encode draft.scope )
+         , ( "ruleId", Maybe.withDefault E.null (Maybe.map E.int draft.ruleId) )
+         , ( "startsAt", Api.encodeMoment draft.startsAt )
+         , ( "endsAt", Api.encodeMoment draft.endsAt )
+         , ( "reason", E.string draft.reason )
+         , ( "onStatusPage", E.bool draft.onStatusPage )
+         ]
+            ++ extra
+        )
 
 
 endSilence : Locale -> String -> Int -> (Result Api.Failure Silence -> msg) -> Cmd msg
