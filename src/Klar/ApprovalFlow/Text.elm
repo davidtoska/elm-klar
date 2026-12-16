@@ -40,6 +40,9 @@ type alias Texts =
     , waitingForChanges : String
     , actingFor : String -> String -> String
     , forSeat : String -> String
+    , override : String
+    , decidedByOverride : String
+    , byOverride : String
     }
 
 
@@ -84,4 +87,7 @@ texts loc =
     , waitingForChanges = pick "Venter på endringer" "Waiting for changes"
     , actingFor = \deputy seat -> deputy ++ pick (" på vegne av " ++ seat) (" for " ++ seat)
     , forSeat = \seat -> pick (" på vegne av " ++ seat) (" for " ++ seat)
+    , override = pick "Overstyring" "Override"
+    , decidedByOverride = pick "Avgjort ved overstyring" "Decided by override"
+    , byOverride = pick ", ved overstyring" ", by override"
     }

@@ -1,6 +1,6 @@
 module Klar.ApprovalFlow exposing
     ( view, viewRemote
-    , Flow, flow, Step, step, withDue, Quorum, all, any, atLeast
+    , Flow, flow, Step, step, withDue, overriddenBy, Quorum, all, any, atLeast
     , Approver, approver, decidedBy, Decision, pending, approved, rejected, returned
     , Status, status, isInProgress, isApproved, isRejected, isReturned
     , StepStatus, stepStatuses, stepIsWaiting, stepIsInProgress, stepIsApproved, stepIsRejected, stepIsReturned, stepIsSkipped
@@ -164,6 +164,30 @@ her deputy gets the decide buttons, as Ada would.
     ApprovalFlow.approver ada (ApprovalFlow.approved { at = Just time, comment = Nothing })
         |> ApprovalFlow.decidedBy bo
 
+**Overrides.** When someone with the authority settles a step in place of its approvers
+(an HR override, an administrator), give the step that decision with `overriddenBy`: the
+step is approved, rejected or returned as the override says, whatever its rule, and the
+person shows on a line of their own with an "Override" mark and the reason. A deputy's
+decision counts as one approver's; an override decides the step.
+
+    ApprovalFlow.step "Team lead" ApprovalFlow.all (ApprovalFlow.approver ada ApprovalFlow.pending) []
+        |> ApprovalFlow.overriddenBy hanne (ApprovalFlow.rejected { at = Just time, comment = Just "Outside the policy." })
+
+**No named approver.** A step that any member of a role may decide ("Any HR manager"), or
+whose approver is not assigned yet, still has a seat: make your approver type able to name
+a role, and show the role's name in the function you give `view`.
+
+    type Seat
+        = Person UserId
+        | RoleSeat String -- "Any HR manager", "Not assigned yet"
+
+    ApprovalFlow.step "HR" ApprovalFlow.any (ApprovalFlow.approver (RoleSeat "Any HR manager") ApprovalFlow.pending) []
+
+On the step being decided the seat reads "Any HR manager" and "Pending" (on other steps
+"Not asked yet" or "Not reached", like any approver). Once someone has decided, give the
+step that person in place of the role (`approver (Person grace) (approved ...)`). See
+`approver` for who gets the buttons.
+
 **What is shown.** The steps form an ordered list, connected by a line. Each step
 shows its title as a heading (`headingLevel`, `h3` by default), its status as an icon
 and in words (never in colour alone), its rule ("All must approve", "Any one of 2 must
@@ -217,7 +241,7 @@ buttons) is English unless the `settings` give a language. Names and comments co
 
 # The flow
 
-@docs Flow, flow, Step, step, withDue, Quorum, all, any, atLeast
+@docs Flow, flow, Step, step, withDue, overriddenBy, Quorum, all, any, atLeast
 
 
 # Approvers and decisions
@@ -291,6 +315,7 @@ type alias StepData approver =
     , first : Approver approver
     , rest : List (Approver approver)
     , due : Maybe Time.Posix
+    , override : Maybe { by : approver, decision : Decision }
     }
 
 
@@ -343,9 +368,10 @@ flow =
 
 {-| A step: the title, the rule, the first approver and the other approvers. A
 step needs at least one approver, which is why the first one is a separate
-argument: a step nobody can decide on cannot be written. If your data may hold a
-step without approvers, decide what that means (leave the step out, show an
-error) before you call this; the type does not let you guess.
+argument: a step nobody can decide on cannot be written. A step decided by whoever
+holds a role, or whose approver is not assigned yet, has a role as its seat (see
+`approver` and "No named approver" above), so it is drawn like any other step; leave a
+step out only when nobody will decide it.
 
     ApprovalFlow.step "Finance"
         ApprovalFlow.any
@@ -374,7 +400,7 @@ step title quorum ((Approver firstWho _ _) as first) rest =
                 ( [ firstWho ], [] )
                 rest
     in
-    Step { title = title, quorum = settle quorum (1 + List.length kept), first = first, rest = List.reverse kept, due = Nothing }
+    Step { title = title, quorum = settle quorum (1 + List.length kept), first = first, rest = List.reverse kept, due = Nothing, override = Nothing }
 
 
 {-| A number of approvals that is one, or all of them, is the rule `any` or `all`, with
@@ -404,6 +430,47 @@ the `settings` (`Settings.now`) is later. Without it a step has no deadline.
 withDue : Time.Posix -> Step approver -> Step approver
 withDue time (Step data) =
     Step { data | due = Just time }
+
+
+{-| A decision that settles the step whatever its approvers decided: an override by
+someone with the authority to decide in place of the approvers (HR, an administrator).
+The step is approved, rejected or returned for changes as the override says, whatever
+its `Quorum` and the decisions of its approvers, so it can approve an `all` step where
+one approver is still pending, or reject a step that was approved. Give the person who
+overrode and their decision, with the time and the reason as the comment:
+
+    ApprovalFlow.step "Team lead" ApprovalFlow.all (ApprovalFlow.approver ada ApprovalFlow.pending) []
+        |> ApprovalFlow.overriddenBy hanne
+            (ApprovalFlow.approved { at = Just time, comment = Just "Ada is on leave; approved by HR." })
+
+The viewer shows the person who overrode as a line of its own below the approvers, with
+an "Override" mark next to the name and the decision, time and comment, and says
+"Decided by override" with the rule of the step. The approvers keep what they decided;
+those still pending read "Not needed" (or "Waiting for changes" when the override
+returned the item). A flow rejected or returned by an override says so in the line above
+the steps, which is announced: "Rejected at step 1 (Team lead), by override", and a flow
+whose last step was approved by override says "Approved, by override".
+
+**Override or deputy?** Use `decidedBy` when someone decides for one approver and the
+decision counts as that approver's, in the step's rule (a deputy, a substitute). Use
+`overriddenBy` when the decision settles the whole step on its own. Like any decision,
+an override on a step that waits or is not reached is shown, muted, and settles the step
+as soon as the flow reaches it, with no approver asked.
+
+The override is shown, not offered: the viewer never gets decide buttons because they
+could override (your server knows who may, the flow does not). The last `overriddenBy`
+wins, and `overriddenBy who pending` removes an override given before it. The person who overrode does not count as
+an approver of the step (`pendingApprovers` and the "1 of 2 approved" counts are about
+the approvers).
+
+-}
+overriddenBy : approver -> Decision -> Step approver -> Step approver
+overriddenBy who decision (Step data) =
+    if decision == DecisionPending then
+        Step { data | override = Nothing }
+
+    else
+        Step { data | override = Just { by = who, decision = decision } }
 
 
 {-| Every approver of the step has to approve. One rejection rejects the step.
@@ -455,9 +522,9 @@ give to `viewer`.
 
     ApprovalFlow.approver ada (ApprovalFlow.approved { at = Just time, comment = Nothing })
 
-`who` need not be a person. For a role pool ("any manager may approve") there is
-no named group: make one seat per required decision, with your own type such as
-`Seat = Person UserId | RoleSeat String`, show the role name for `RoleSeat` in the
+`who` need not be a person. For a role pool ("any manager may approve"), or a seat
+whose person is not assigned yet, there is no named group: make one seat per required
+decision, with your own type such as `Seat = Person UserId | RoleSeat String`, show the role name for `RoleSeat` in the
 function you give `view`, and let the step's `Quorum` count seats. While a seat is
 open, pass the eligible viewer as that seat (`viewer (Just (RoleSeat "Manager"))`)
 so the buttons appear for them; once someone has decided, show them as `Person`.
@@ -714,12 +781,30 @@ countWhere test data =
         |> List.length
 
 
-{-| Whether the rule of a step is met, failed, sent back for changes, or still open,
-by its own decisions alone. A return only counts while the rule is open: a met or
-failed step is that, whatever else was returned.
+{-| Whether a step is met, failed, sent back for changes, or still open, by its own
+decisions alone: an override (`overriddenBy`) settles it, otherwise its rule does.
 -}
 outcome : StepData approver -> Outcome
 outcome data =
+    case Maybe.map .decision data.override of
+        Just (DecisionApproved _) ->
+            Met
+
+        Just (DecisionRejected _) ->
+            Failed
+
+        Just (DecisionReturned _) ->
+            SentBack
+
+        _ ->
+            byRule data
+
+
+{-| The same by the rule and the approvers' decisions. A return only counts while the
+rule is open: a met or failed step is that, whatever else was returned.
+-}
+byRule : StepData approver -> Outcome
+byRule data =
     case ruled data of
         Open ->
             if countWhere isReturn data > 0 then
@@ -1283,16 +1368,29 @@ viewSteps person config t freshness theFlow steps =
                 Nothing ->
                     ""
 
+        -- the step that settled the flow was settled by an override: the current step of a
+        -- rejected or returned flow, the last step of an approved one (so the override counts)
+        byOverride data =
+            case Maybe.andThen .override data of
+                Just _ ->
+                    t.byOverride
+
+                Nothing ->
+                    ""
+
+        lastData =
+            steps |> List.reverse |> List.head |> Maybe.map (\(Step data) -> data)
+
         summaryText =
             case status theFlow of
                 FlowApproved ->
-                    t.summaryApproved
+                    t.summaryApproved ++ byOverride lastData
 
                 FlowRejected ->
-                    t.summaryRejected (Maybe.withDefault 0 current + 1) titleOf
+                    t.summaryRejected (Maybe.withDefault 0 current + 1) titleOf ++ byOverride currentData
 
                 FlowReturned ->
-                    t.summaryReturned (Maybe.withDefault 0 current + 1) titleOf
+                    t.summaryReturned (Maybe.withDefault 0 current + 1) titleOf ++ byOverride currentData
 
                 FlowInProgress ->
                     t.summaryInProgress (Maybe.withDefault 0 current + 1) env.total titleOf ++ progressOf
@@ -1467,8 +1565,15 @@ viewStep env index (Step data) state =
                 _ ->
                     True
 
+        -- an override counts on a step that was reached, and then settled it
+        overrideCounts =
+            data.override /= Nothing && state /= StepWaiting && state /= StepSkipped
+
         progress =
-            if total > 1 && counts && (state == StepInProgress || state == StepApproved) then
+            if overrideCounts then
+                Just t.decidedByOverride
+
+            else if total > 1 && counts && (state == StepInProgress || state == StepApproved) then
                 Just (t.countApproved yes total)
 
             else
@@ -1556,7 +1661,15 @@ viewStep env index (Step data) state =
             , Internal.viewIf (not (List.isEmpty notes))
                 (Html.p [ Internal.cls [ "klar-approval__meta" ] ] notes)
             , Html.ul [ Internal.cls [ "klar-approval__people" ], Attr.attribute "role" "list" ]
-                (List.map (viewPerson env state) people)
+                (List.map (viewPerson env state) people
+                    ++ (case data.override of
+                            Just override ->
+                                [ viewOverride env overrideCounts override ]
+
+                            Nothing ->
+                                []
+                       )
+                )
             , viewActions env state isCurrent data.title
             ]
         ]
@@ -1678,6 +1791,79 @@ viewPerson env stepState (Approver who decision deputy) =
             Nothing ->
                 Html.text ""
         ]
+
+
+{-| The person who overrode the step (`overriddenBy`), below its approvers: the name with
+an "Override" mark, then the decision, the time and the reason like an approver's. An
+override on a step that was not reached did not decide it and is drawn muted.
+-}
+viewOverride : Env approver msg -> Bool -> { by : approver, decision : Decision } -> Html msg
+viewOverride env counts override =
+    let
+        t =
+            env.t
+
+        entry =
+            env.person override.by
+
+        shown =
+            case override.decision of
+                DecisionApproved d ->
+                    Just { suffix = "approved", glyph = Icon.check, text = t.approved, details = d }
+
+                DecisionRejected d ->
+                    Just { suffix = "rejected", glyph = Icon.close, text = t.rejected, details = d }
+
+                DecisionReturned d ->
+                    Just { suffix = "returned", glyph = Icon.undo, text = t.returned, details = d }
+
+                DecisionPending ->
+                    Nothing
+    in
+    case shown of
+        Just s ->
+            Html.li
+                [ Internal.cls
+                    [ "klar-approval__person"
+                    , "klar-approval__person--"
+                        ++ (if counts then
+                                s.suffix
+
+                            else
+                                "idle"
+                           )
+                    ]
+                ]
+                [ Avatar.view
+                    (Avatar.extraSmall
+                        :: Avatar.decorative
+                        :: List.filterMap identity [ Maybe.map Avatar.image (AvatarEntry.image entry) ]
+                    )
+                    (AvatarEntry.name entry)
+                , Html.span [ Internal.cls [ "klar-approval__name" ], Attr.title (AvatarEntry.name entry) ]
+                    [ Html.text (AvatarEntry.name entry)
+                    , Internal.viewIf (env.config.viewer == Just override.by)
+                        (Html.span [ Internal.cls [ "klar-approval__you" ] ] [ Html.text (" (" ++ t.you ++ ")") ])
+                    ]
+
+                -- beside the name, not in it: the name is cut with an ellipsis, the mark must stay
+                , Badge.view [ Badge.tone Warning, Badge.size Small ] t.override
+                , Html.span [ Internal.cls [ "klar-approval__decision" ] ]
+                    [ Icon.view s.glyph
+                    , Html.span [] [ Html.text s.text ]
+                    ]
+                , Html.span [ Internal.cls [ "klar-approval__when" ] ]
+                    [ Internal.viewMaybe (timeElement env) s.details.at ]
+                , case s.details.comment of
+                    Just comment ->
+                        Html.p [ Internal.cls [ "klar-approval__comment" ] ] [ Html.text comment ]
+
+                    Nothing ->
+                        Html.text ""
+                ]
+
+        Nothing ->
+            Html.text ""
 
 
 viewActions : Env approver msg -> StepStatus -> Bool -> String -> Html msg
