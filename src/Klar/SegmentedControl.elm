@@ -281,6 +281,14 @@ control (when no segment can take the focus, the group gets it). It is also the
 `name` that the segments share, which makes them one group for the browser:
 without an id it is made from the label and the texts of the segments, and two
 controls with the same label and the same texts on one page need an id each.
+
+Every segment also has an id of its own that never changes with the selection:
+`<id>-option-<index>`, where the index counts the segments of `options` from 0
+(`period-option-0`, `period-option-1` ...). It is on the segment's `label`, so a test
+or a script clicks it to choose that segment. The radio input inside carries `<id>`
+itself while it is the chosen (or first choosable) segment and `<id>-<index>`
+otherwise; do not use those two for anything but focus.
+
 -}
 id : String -> Attribute value msg
 id value =
@@ -540,7 +548,8 @@ viewOption config isReadOnly field mainIndex index (Option o) =
                     Just i
     in
     Html.label
-        [ Internal.cls
+        [ Attr.id (optionId (FieldConfig.id field) index)
+        , Internal.cls
             [ "klar-segmented__item"
             , if isDisabled then
                 "klar-segmented__item--disabled"
@@ -606,6 +615,13 @@ viewOption config isReadOnly field mainIndex index (Option o) =
                 [ Html.text o.label ]
             ]
         ]
+
+
+{-| The stable id of the segment at a position: `<id>-option-<index>`, on its `label`.
+-}
+optionId : String -> Int -> String
+optionId groupId index =
+    groupId ++ "-option-" ++ String.fromInt index
 
 
 {-| The group's id, which is also the `name` its radio buttons share. Without
