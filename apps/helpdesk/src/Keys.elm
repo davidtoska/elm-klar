@@ -1,0 +1,96 @@
+module Keys exposing (all, forModel)
+
+{-| Every keyboard shortcut of the application, in one list (plan section 7). The global
+keys work everywhere; the triage keys exist only in the inbox, so `a` or `s` never fire
+on another page; the reply box's keys exist where a reply box is. A single key never
+fires while typing (`Shortcut` skips text fields unless a shortcut is marked
+`inInputs`), and `g` only starts sequences.
+-}
+
+import Copy
+import Klar.Locale as Locale exposing (Locale)
+import Klar.Settings as Settings
+import Klar.Shortcut as Shortcut exposing (Shortcut)
+import Page.Inbox as Inbox
+import Page.Ticket
+import Page.Ticket.Composer as Composer
+import Route exposing (Route(..))
+import Types exposing (Model, Msg(..))
+
+
+forModel : Model -> List (Shortcut Msg)
+forModel model =
+    forRoute (Settings.locale model.settings) model.route (Composer.hasText model.ticket.composer)
+
+
+{-| The keys of every page at once, for `ShortcutTest`: the inbox has them all.
+-}
+all : List (Shortcut Msg)
+all =
+    forRoute Locale.en (Inbox "needsReply" Nothing) True
+
+
+forRoute : Locale -> Route -> Bool -> List (Shortcut Msg)
+forRoute l route composing =
+    let
+        key c =
+            Shortcut.char c
+
+        go keys label target =
+            Shortcut.shortcut (Shortcut.sequence [ key 'g', key keys ]) (Copy.p l "Navigasjon" "Navigation") label (Go target)
+
+        global =
+            [ go 'd' (Copy.p l "Gå til oversikten" "Go to the dashboard") Dashboard
+            , go 'i' (Copy.p l "Gå til innboksen" "Go to the inbox") (Inbox "needsReply" Nothing)
+            , go 't' (Copy.p l "Gå til sakene" "Go to the tickets") (Tickets "")
+            , go 'c' (Copy.p l "Gå til kundene" "Go to the customers") (Customers "")
+            , Shortcut.shortcut (key 'c') (Copy.p l "Navigasjon" "Navigation") (Copy.p l "Ny sak" "New ticket") (Go NewTicket)
+            ]
+
+        ticketGroup =
+            Copy.p l "Svar" "Reply"
+
+        send =
+            Shortcut.shortcut (Shortcut.mod Shortcut.enter) ticketGroup (Copy.p l "Send svaret" "Send the reply") (TicketMsg Page.Ticket.sendShortcut) |> Shortcut.inInputs
+
+        macro =
+            Shortcut.shortcut (key 'm') ticketGroup (Copy.p l "Velg en makro" "Pick a macro") (TicketMsg Page.Ticket.openMacros)
+
+        inboxGroup =
+            Copy.p l "Innboks" "Inbox"
+
+        triage c label msg =
+            Shortcut.shortcut (key c) inboxGroup label (InboxMsg msg)
+    in
+    global
+        ++ (case route of
+                Ticket _ ->
+                    [ send
+                    , Shortcut.shortcut Shortcut.escape ticketGroup (Copy.p l "Gå ut av svarfeltet" "Leave the reply box") (TicketMsg Page.Ticket.blurComposer) |> Shortcut.inInputs
+                    , macro
+                    ]
+
+                Inbox _ _ ->
+                    [ triage 'j' (Copy.p l "Neste sak" "Next ticket") (Inbox.Move 1)
+                    , triage 'k' (Copy.p l "Forrige sak" "Previous ticket") (Inbox.Move -1)
+                    , triage 'a' (Copy.p l "Tildel meg" "Assign to me") Inbox.Assign
+                    , triage 'u' (Copy.p l "Fjern tildeling" "Unassign") Inbox.Unassign
+                    , Shortcut.shortcut (key 'r') inboxGroup (Copy.p l "Svar" "Reply") (TicketMsg Page.Ticket.writeReply)
+                    , Shortcut.shortcut (key 'n') inboxGroup (Copy.p l "Internt notat" "Internal note") (TicketMsg Page.Ticket.writeNote)
+                    , macro
+                    , triage 'p' (Copy.p l "Sett på vent" "Set pending") Inbox.Pending
+                    , triage 's' (Copy.p l "Løs" "Solve") Inbox.Solve
+                    , triage 'z' (Copy.p l "Utsett ett døgn" "Snooze for a day") Inbox.Snooze
+                    , triage 'x' (Copy.p l "Ta neste" "Take next") Inbox.TakeNext
+                    , Shortcut.shortcut Shortcut.escape ticketGroup (Copy.p l "Tilbake til køen" "Back to the queue") (InboxMsg Inbox.FocusQueue) |> Shortcut.inInputs
+                    ]
+                        ++ (if composing then
+                                [ send ]
+
+                            else
+                                []
+                           )
+
+                _ ->
+                    []
+           )

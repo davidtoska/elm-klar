@@ -17,7 +17,9 @@ routes : List Route
 routes =
     [ SignIn
     , Dashboard
-    , MyQueue
+    , Inbox "needsReply" Nothing
+    , Inbox "mine" (Just 35990)
+    , Inbox "snoozed" Nothing
     , Macros
     , Views
     , Sla

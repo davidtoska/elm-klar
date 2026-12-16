@@ -1,4 +1,4 @@
-module Page.Ticket exposing (Msg, State, blurComposer, demoCustomerReply, demoPresence, init, open, openMacros, overlays, refresh, resized, sendShortcut, subscriptions, update, view)
+module Page.Ticket exposing (Msg, State, blurComposer, demoCustomerReply, demoPresence, init, open, openMacros, overlays, pane, refresh, resized, sendShortcut, subscriptions, update, view, writeNote, writeReply)
 
 {-| The ticket screen: the header with its actions, tabs (Conversation, SLA, History,
 Related) on the left and the side column on the right. The conversation lives in
@@ -9,23 +9,19 @@ and the History and Related tabs in `Page.Ticket.Properties`.
 import Api
 import Api.Session as Api
 import Api.Tickets as Api
+import Browser.Dom as Dom
 import Context exposing (Context, Out(..))
 import Copy
-import Copy.Collision
 import Copy.Conversation
 import Copy.Properties
 import Copy.Session as Copy
 import Copy.Sla
 import Copy.Topic
 import Dict
-import Fmt
 import Html exposing (Html)
 import Json.Encode as E
 import Klar.Alert as Alert
-import Klar.Avatar as Avatar
-import Klar.Badge as Badge
 import Klar.Button as Button
-import Klar.Format as Format
 import Klar.Icon as Icon
 import Klar.Layout as Layout
 import Klar.Locale exposing (Locale)
@@ -37,14 +33,15 @@ import Klar.Settings as Settings exposing (Settings)
 import Klar.Tabs as Tabs
 import Klar.Text as Text
 import Klar.Theme as Theme
+import Page.Ticket.Banner as Banner
 import Page.Ticket.Composer as Composer
 import Page.Ticket.Conversation as Conversation
 import Page.Ticket.Facts as Facts
 import Page.Ticket.Properties as Properties
 import Page.TicketSla
 import Route exposing (Route(..))
+import Task
 import Time
-import Ui
 
 
 type Tab
@@ -87,6 +84,8 @@ type Msg
     | DemoReply
     | DemoPresence Int
     | Demoed Bool (Result Api.Failure ())
+    | Write Bool
+    | Focused
 
 
 init : Locale -> State
@@ -217,6 +216,18 @@ sendShortcut =
 blurComposer : Msg
 blurComposer =
     ComposerMsg Composer.Blur
+
+
+{-| `r` and `n` (inbox): the reply box in reply or note mode.
+-}
+writeReply : Msg
+writeReply =
+    Write False
+
+
+writeNote : Msg
+writeNote =
+    Write True
 
 
 {-| `m` opens the macro picker of the reply box.
@@ -384,6 +395,16 @@ step context msg state =
               else
                 Nothing
             )
+
+        Write internal ->
+            let
+                ( next, cmd, out ) =
+                    step context (ComposerMsg (Composer.SetInternal internal)) state
+            in
+            ( next, Cmd.batch [ cmd, Task.attempt (\_ -> Focused) (Dom.focus "reply-body") ], out )
+
+        Focused ->
+            ( state, Cmd.none, Nothing )
 
         ComposerMsg inner ->
             let
@@ -568,7 +589,7 @@ view context route listQuery state =
              ]
                 ++ (case Remote.toMaybe state.detail of
                         Just detail ->
-                            [ PageHeader.badges (badges context.settings detail.ticket), PageHeader.actions (actions context detail) ]
+                            [ PageHeader.badges (Banner.badges context.settings detail.ticket), PageHeader.actions (actions context detail) ]
 
                         Nothing ->
                             []
@@ -577,7 +598,7 @@ view context route listQuery state =
         , state.notice
             |> Maybe.map (\( tone, text ) -> Alert.view [ Alert.tone tone, Alert.onDismiss Dismiss, Alert.settings context.settings ] text)
             |> Maybe.withDefault (Html.text "")
-        , collisionBanner context.settings state.presence
+        , Banner.collision context.settings state.presence
         , Layout.stack [ Layout.gap 4, Layout.id "ticket-body" ]
             (RemoteView.view
                 [ RemoteView.onRetry Retry, RemoteView.id "ticket-region", RemoteView.loadingLabel (Copy.loadingTicket l), RemoteView.settings context.settings ]
@@ -585,69 +606,6 @@ view context route listQuery state =
                 (content context state)
             )
         ]
-
-
-{-| Who else has the ticket open: avatars, what they do, and the time of a draft. A polite
-live region, so a screen reader finishes its sentence first.
--}
-collisionBanner : Settings -> List Api.Presence -> Html msg
-collisionBanner settings others =
-    let
-        l =
-            Settings.locale settings
-
-        line other =
-            Layout.stack [ Layout.gap 0 ]
-                (Text.strong
-                    (if other.mode == "replying" then
-                        Copy.Collision.replyingLine l other.name
-
-                     else
-                        Copy.Collision.viewingLine l other.name
-                    )
-                    :: (case other.draftAt of
-                            Just at ->
-                                [ Text.caption (Copy.Collision.draftFrom l other.name (Format.time (Settings.zone settings) at)) ]
-
-                            Nothing ->
-                                []
-                       )
-                )
-    in
-    if List.isEmpty others then
-        Html.text ""
-
-    else
-        Alert.viewWith
-            [ Alert.tone Theme.Warning
-            , Alert.polite
-            , Alert.id "collision-banner"
-            , Alert.settings settings
-            ]
-            [ Layout.row [ Layout.gap 3, Layout.alignCenter ]
-                [ Avatar.group [ Avatar.maxShown 3, Avatar.settings settings ] (List.map (\o -> Avatar.entry o.name) others)
-                , Layout.stack [ Layout.gap 2 ] (List.map line others)
-                ]
-            ]
-
-
-badges : Settings -> Api.Ticket -> List (Html msg)
-badges settings ticket =
-    let
-        l =
-            Settings.locale settings
-    in
-    [ Badge.status (Fmt.statusTone ticket.status) (Copy.statusName l ticket.status)
-    , Badge.status (Fmt.priorityTone ticket.priority) (Copy.priorityName l ticket.priority)
-    , Ui.slaChip settings ticket
-    ]
-        ++ (case Copy.Topic.ofTicket l ticket of
-                Just name ->
-                    [ Badge.status Theme.Neutral name ]
-
-                Nothing ->
-                    []
-           )
 
 
 {-| Why this person may not change the ticket, or Nothing: the server's `allowed.update`.
@@ -766,3 +724,44 @@ content context state detail =
         , Layout.stack [ Layout.gap 4, Layout.width 340 ] [ Properties.sidebar settings (blockedReason detail) state.properties detail |> Html.map PropertiesMsg ]
         ]
     ]
+
+
+{-| The inbox's detail pane: the ticket under a second-level heading, with its badges,
+the conversation, the reply box and the properties stacked in one column.
+-}
+pane : Context -> State -> Html Msg
+pane context state =
+    let
+        settings =
+            context.settings
+
+        l =
+            Settings.locale settings
+
+        body detail =
+            [ Layout.row [ Layout.gap 2, Layout.wrap ] (Banner.badges settings detail.ticket)
+            , Conversation.view settings ConversationMsg state.conversation
+            , Composer.view { settings = settings, toMsg = ComposerMsg, detail = detail, macros = Remote.toMaybe state.macros |> Maybe.withDefault [] } state.composer
+            , Properties.sidebar settings (blockedReason detail) state.properties detail |> Html.map PropertiesMsg
+            ]
+    in
+    Layout.stack [ Layout.gap 4 ]
+        [ Text.headingAt 2
+            (case Remote.toMaybe state.detail of
+                Just detail ->
+                    "#" ++ String.fromInt detail.ticket.id ++ " " ++ detail.ticket.subject
+
+                Nothing ->
+                    Copy.loadingTicket l
+            )
+        , state.notice
+            |> Maybe.map (\( tone, text ) -> Alert.view [ Alert.tone tone, Alert.onDismiss Dismiss, Alert.settings settings ] text)
+            |> Maybe.withDefault (Html.text "")
+        , Banner.collision settings state.presence
+        , Layout.stack [ Layout.gap 4 ]
+            (RemoteView.view
+                [ RemoteView.onRetry Retry, RemoteView.id "inbox-ticket-region", RemoteView.loadingLabel (Copy.loadingTicket l), RemoteView.settings settings ]
+                state.detail
+                body
+            )
+        ]

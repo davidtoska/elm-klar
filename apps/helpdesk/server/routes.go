@@ -22,6 +22,8 @@ func (s *Server) routes() {
 	a.Route("GET /api/changes", klar.SignedIn, handle(changes))
 	a.Route("GET /api/notifications", klar.SignedIn, handle(listNotifications))
 
+	a.Route("GET /api/inbox", "ticket.read", handle(listInbox))
+	a.Route("POST /api/inbox/next", "ticket.assignSelf", handle(takeNext))
 	a.Route("GET /api/tickets", "ticket.read", handle(listTickets))
 	a.Route("POST /api/tickets", "ticket.create", handle(createTicket))
 	a.Route("GET /api/tickets/export.csv", "ticket.export", handle(exportTickets))
@@ -31,6 +33,7 @@ func (s *Server) routes() {
 	a.Route("GET /api/tickets/{id}/messages", "ticket.read", handle(listMessages))
 	a.Route("POST /api/tickets/{id}/messages", "ticket.reply", handle(postMessage))
 	a.Route("GET /api/tickets/{id}/presence", "ticket.read", handle(s.ticketPresence))
+	a.Route("POST /api/tickets/{id}/snooze", "ticket.update", handle(snoozeTicket))
 	a.Route("PUT /api/tickets/{id}/draft", "ticket.reply", handle(putDraft))
 	a.Route("POST /api/tickets/{id}/macros/{macro}", "macro.use", handle(applyMacro))
 	a.Route("POST /api/tickets/{id}/followers", "ticket.update", handle(setFollowers))

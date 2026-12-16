@@ -81,7 +81,7 @@ func customerMessage(db DB, now time.Time, id int64, body string) error {
 	if _, err = db.Exec(`INSERT INTO messages(ticket_id,author_kind,author_id,author_name,internal,body,created_at) VALUES(?,?,?,?,?,?,?)`, id, "customer", author, name, 0, body, n); err != nil {
 		return err
 	}
-	if _, err = db.Exec(`UPDATE tickets SET last_customer_message_at=?,updated_at=?,version=version+1 WHERE id=?`, n, n, id); err != nil {
+	if _, err = db.Exec(`UPDATE tickets SET last_customer_message_at=?,snoozed_until='',updated_at=?,version=version+1 WHERE id=?`, n, n, id); err != nil {
 		return err
 	}
 	env, err := loadSlaEnv(db)

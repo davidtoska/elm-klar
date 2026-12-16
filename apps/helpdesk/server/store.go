@@ -214,6 +214,11 @@ var migrations = []klar.Migration{
 	  ticket_id INTEGER, title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', at TEXT NOT NULL, audit_seq INTEGER NOT NULL DEFAULT 0,
 	  read_at TEXT, dismissed_at TEXT);
 	CREATE INDEX notifications_user ON notifications(user_id, id);`},
+	{Version: 12, Name: "snooze", SQL: `
+	-- snoozed_until is empty when the ticket is not snoozed; a customer message or the
+	-- scheduler clears it.
+	ALTER TABLE tickets ADD COLUMN snoozed_until TEXT NOT NULL DEFAULT '';
+	CREATE INDEX tickets_snoozed ON tickets(snoozed_until) WHERE snoozed_until<>'';`},
 }
 
 func (s *Store) empty() (bool, error) {

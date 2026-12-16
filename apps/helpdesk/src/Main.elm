@@ -8,7 +8,7 @@ one port keeps the preferences in `localStorage` (`public/boot.js`).
 
 -}
 
-import Answer exposing (followLink, following, fromAudit, fromCustomerForm, fromCustomers, fromDashboard, fromGuard, fromMacros, fromNewTicket, fromOrganisations, fromQueue, fromSla, fromTickets, fromViews, resetSession, staying, syncGuard, unlessExpired, withExpiry)
+import Answer exposing (followLink, following, fromAudit, fromCustomerForm, fromCustomers, fromDashboard, fromGuard, fromInbox, fromMacros, fromNewTicket, fromOrganisations, fromSla, fromTickets, fromViews, inboxFollows, resetSession, staying, syncGuard, unlessExpired, withExpiry)
 import Api
 import Api.Session as Session
 import Browser
@@ -31,8 +31,8 @@ import Load exposing (enter, refreshed)
 import Page.Audit
 import Page.CustomerForm
 import Page.Customers
+import Page.Inbox
 import Page.Macros
-import Page.MyQueue
 import Page.Organisations
 import Page.SignIn
 import Page.Sla
@@ -83,7 +83,7 @@ init flags url key =
     in
     ( { key = key
       , route = route
-      , shell = AppShell.init { id = "helpdesk-shell", key = key, url = url } |> AppShell.setPage (navigation settings (\_ -> True)) (Route.key route)
+      , shell = AppShell.init { id = "helpdesk-shell", key = key, url = url } |> AppShell.setPage (navigation settings (\_ -> True) 0) (Route.key route)
       , settings = settings
       , session = Booting
       , signIn = Page.SignIn.empty
@@ -95,7 +95,7 @@ init flags url key =
       , ticket = Page.Ticket.init Locale.en
       , customers = Page.Customers.init
       , organisations = Page.Organisations.init
-      , myQueue = Page.MyQueue.init
+      , inbox = Page.Inbox.init
       , macroPage = Page.Macros.init
       , sla = Page.Sla.init
       , views = Page.Views.init
@@ -352,6 +352,7 @@ update msg model =
                             Page.Ticket.update ctx inner model.ticket
                     in
                     following out (Cmd.map TicketMsg cmd) { model | ticket = ticket }
+                        |> inboxFollows ctx model.ticket
                 )
 
         CustomersMsg inner ->
@@ -360,13 +361,8 @@ update msg model =
         OrganisationsMsg inner ->
             fromOrganisations (Page.Organisations.update l (Route.listQuery model.route) inner model.organisations) model
 
-        QueueMsg inner ->
-            case currentUser model of
-                Just user ->
-                    fromQueue (Page.MyQueue.update l user (seed model) inner model.myQueue) model
-
-                Nothing ->
-                    ( model, Cmd.none )
+        InboxMsg inner ->
+            withContext model (\ctx -> fromInbox (Page.Inbox.update ctx inner model.inbox) model)
 
         MacrosMsg inner ->
             fromMacros (Page.Macros.update model.settings (seed model) inner model.macroPage) model
@@ -461,11 +457,19 @@ subscriptions model =
         , Shortcut.subscription ShortcutMsg (shortcuts model) model.shortcuts
         , case model.route of
             Ticket _ ->
-                Sub.batch
-                    [ Browser.Events.onResize (\_ _ -> TicketMsg Page.Ticket.resized)
-                    , Sub.map TicketMsg Page.Ticket.subscriptions
-                    ]
+                ticketSubscriptions
+
+            Inbox _ (Just _) ->
+                ticketSubscriptions
 
             _ ->
                 Sub.none
+        ]
+
+
+ticketSubscriptions : Sub Msg
+ticketSubscriptions =
+    Sub.batch
+        [ Browser.Events.onResize (\_ _ -> TicketMsg Page.Ticket.resized)
+        , Sub.map TicketMsg Page.Ticket.subscriptions
         ]

@@ -4,7 +4,7 @@ module Load exposing (enter, loadPage, refreshed)
 that show tickets. A page the role may not open asks for nothing.
 -}
 
-import Answer exposing (fromAudit, fromCustomers, fromMacros, fromOrganisations, fromQueue, fromSla, fromTickets, fromViews)
+import Answer exposing (fromAudit, fromCustomers, fromMacros, fromOrganisations, fromSla, fromTickets, fromViews)
 import Api
 import Api.Session as Session
 import Klar.AppShell as AppShell
@@ -13,8 +13,8 @@ import Klar.Settings as Settings
 import Page.Audit
 import Page.CustomerForm
 import Page.Customers
+import Page.Inbox
 import Page.Macros
-import Page.MyQueue
 import Page.Organisations
 import Page.Sla
 import Page.Ticket
@@ -32,7 +32,7 @@ enter route model0 =
         model =
             { model0
                 | route = route
-                , shell = AppShell.setPage (navigation model0.settings (canDo model0)) (Route.key route) model0.shell
+                , shell = AppShell.setPage (navigation model0.settings (canDo model0) (Page.Inbox.needsReply model0.inbox)) (Route.key route) model0.shell
                 , notice = Nothing
             }
     in
@@ -74,8 +74,24 @@ loadAllowed user model =
         Dashboard ->
             ( { model | dashboard = Remote.refresh model.dashboard }, Api.get l "/api/dashboard" Api.dashboard GotDashboard )
 
-        MyQueue ->
-            fromQueue (Page.MyQueue.open l model.myQueue) model
+        Inbox view selected ->
+            let
+                ( inbox, inboxCmd ) =
+                    Page.Inbox.open l view selected model.inbox
+
+                ( ticket, ticketCmd ) =
+                    case selected of
+                        Just id ->
+                            if id == model.ticket.id && Remote.toMaybe model.ticket.detail /= Nothing then
+                                ( model.ticket, Cmd.none )
+
+                            else
+                                Page.Ticket.open ctx id model.ticket
+
+                        Nothing ->
+                            ( model.ticket, Cmd.none )
+            in
+            ( { model | inbox = inbox, ticket = ticket }, Cmd.batch [ Cmd.map InboxMsg inboxCmd, Cmd.map TicketMsg ticketCmd ] )
 
         Macros ->
             fromMacros (Page.Macros.open model.settings model.macroPage) model
@@ -151,8 +167,14 @@ refreshed entities cmd model =
                 Dashboard ->
                     reload user cmd model
 
-                MyQueue ->
-                    reload user cmd model
+                Inbox _ _ ->
+                    let
+                        ( inbox, more ) =
+                            Page.Inbox.refresh (locale model) model.inbox
+                    in
+                    ( { model | inbox = inbox }
+                    , Cmd.batch [ cmd, Cmd.map InboxMsg more, Cmd.map TicketMsg (Page.Ticket.refresh (context model user) model.ticket) ]
+                    )
 
                 Tickets address ->
                     let

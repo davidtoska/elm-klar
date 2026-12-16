@@ -51,7 +51,10 @@ func systemAudit(db DB, now time.Time, action string, ticket int64, summary stri
 
 // runScheduled is one pass. Tests call it directly with a fixed clock.
 func runScheduled(db DB, now time.Time) error {
-	return sweepSLA(db, now)
+	if err := sweepSLA(db, now); err != nil {
+		return err
+	}
+	return wakeSnoozed(db, now)
 }
 
 func sweepSLA(db DB, now time.Time) error {

@@ -1,4 +1,4 @@
-module Route exposing (Route(..), fromUrl, href, key, listQuery, permission, title)
+module Route exposing (Route(..), fromUrl, href, inboxViews, key, listQuery, permission, title)
 
 {-| The pages of the application. A route is a path (`/tickets/12`); the server answers
 `index.html` for every path that is not a file or `/api/`. The ticket list keeps its filters, sort and page in the
@@ -12,7 +12,7 @@ import Url exposing (Url)
 type Route
     = SignIn
     | Dashboard
-    | MyQueue
+    | Inbox String (Maybe Int)
     | Macros
     | Views
     | Sla
@@ -47,7 +47,17 @@ fromUrl url =
             SignIn
 
         [ "queue" ] ->
-            MyQueue
+            Inbox "needsReply" Nothing
+
+        [ "inbox" ] ->
+            Inbox "needsReply" (selectedIn query)
+
+        [ "inbox", view ] ->
+            if List.member view inboxViews then
+                Inbox view (selectedIn query)
+
+            else
+                NotFound
 
         [ "macros" ] ->
             Macros
@@ -132,8 +142,20 @@ href route =
         Dashboard ->
             "/"
 
-        MyQueue ->
-            "/queue"
+        Inbox view selected ->
+            (if view == "needsReply" then
+                "/inbox"
+
+             else
+                "/inbox/" ++ view
+            )
+                ++ (case selected of
+                        Just id ->
+                            "?t=" ++ String.fromInt id
+
+                        Nothing ->
+                            ""
+                   )
 
         Macros ->
             "/macros"
@@ -190,6 +212,30 @@ href route =
             "/"
 
 
+{-| The views of the inbox, in the order of its tabs.
+-}
+inboxViews : List String
+inboxViews =
+    [ "needsReply", "mine", "unassigned", "breaching", "snoozed" ]
+
+
+{-| The selected ticket of the inbox, `?t=<id>`.
+-}
+selectedIn : String -> Maybe Int
+selectedIn query =
+    String.split "&" query
+        |> List.filterMap
+            (\part ->
+                case String.split "=" part of
+                    [ "t", id ] ->
+                        String.toInt id
+
+                    _ ->
+                        Nothing
+            )
+        |> List.head
+
+
 {-| The query part of the address of a list page.
 -}
 listQuery : Route -> String
@@ -240,6 +286,9 @@ key route =
         Organisation _ ->
             Organisations ""
 
+        Inbox _ _ ->
+            Inbox "needsReply" Nothing
+
         other ->
             other
 
@@ -253,8 +302,8 @@ title locale route =
         Dashboard ->
             Locale.pick locale { nb = "Oversikt", en = "Dashboard" }
 
-        MyQueue ->
-            Locale.pick locale { nb = "Min kø", en = "My queue" }
+        Inbox _ _ ->
+            Locale.pick locale { nb = "Innboks", en = "Inbox" }
 
         Macros ->
             Locale.pick locale { nb = "Makroer", en = "Macros" }

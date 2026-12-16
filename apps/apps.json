@@ -179,7 +179,8 @@
       "verify": "verify",
       "browserTests": [
         "apps/helpdesk/scripts/browser.test.mjs",
-        "apps/helpdesk/scripts/browser-live.test.mjs"
+        "apps/helpdesk/scripts/browser-live.test.mjs",
+        "apps/helpdesk/scripts/browser-inbox.test.mjs"
       ]
     },
     {

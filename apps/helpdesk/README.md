@@ -9,7 +9,7 @@ Status: slices S1 to S6 (S5: path routes, pages with their own state behind a `C
 user on the server and in `localStorage` so the sign-in page already speaks the person's language, one exit for a lost
 session (401) that returns to the asked address, demo users on the sign-in page from `/api/demo-users`, theme plum,
 browser cases C2, C2b, C3, C9, C10). The Go server is complete for the specified API; the Elm client has
-sign-in, the shell, dashboard counts, the ticket list, the ticket detail with its properties column (S15), the new ticket form, customers and organisations (list and detail), settings, and (S4) My queue with keyboard triage
+sign-in, the shell, dashboard counts, the ticket list, the ticket detail with its properties column (S15), the new ticket form, customers and organisations (list and detail), settings, and (S18) the inbox with keyboard triage, Take next, Undo and snooze
 (`j`/`k`, `a` take, `s` next status, `o` open, `g q` go to the queue), saved views, macros, SLA policies
 and the audit log (the last three for team leads). Dashboard charts and the command palette (`Ctrl+K`) are next.
 
@@ -20,6 +20,8 @@ S16 (collision): a banner names who else is on the ticket and who has a draft; a
 S14 (conversation and composer): the ticket page reads like a support tool: Conversation and SLA tabs, message cards by kind with day dividers, the last 50 messages with paging to earlier ones, long forwarded customer mails cut with Show more, and a reply box with Public reply / Internal note, macros (`m`, previewed by the server in the customer's first name), a split Send with the status to set, `Ctrl+Enter`, and a server draft ("Draft saved 10:42") that survives a reload.
 
 S19 (live updates): the page asks `GET /api/changes?since=` every 10 s while the tab is visible; when tickets changed, the dashboard, My queue, the ticket list (rows only) and the open ticket (detail only, the reply box and its draft stay) ask again and keep their old rows until the answer arrives. The header has a Live mark that pauses the polls, a bell (unread count from `GET /api/notifications`, the newest ten in a popover, each linking to its ticket) and, after two failed polls, an offline banner with Try again. With `--demo` the Demo menu has Simulate new ticket and, on a ticket, Simulate a customer rating (`POST /api/demo/new-ticket`, `/api/demo/csat`). `--simulate --simulate-interval 300ms` makes the desk move; the browser file `scripts/browser-live.test.mjs` (C16, L1 to L4) starts its own server that way. The ticker and the handlers share `insertTicket` and `recordRating` (`server/ticket_make.go`).
+
+S18 (inbox triage): `/inbox` with five views as tabs with counts, a `WorkQueue` beside the selected ticket (conversation, reply box with its draft, properties), every key of plan section 7 that is built (`src/Keys.elm`), Take next (`POST /api/inbox/next`, one statement, two agents never get the same ticket), snooze (`POST /api/tickets/{id}/snooze`, migration 12, woken by a customer message or the scheduler), next-after-action with an Undo toast, and the selected ticket in the address (`?t=`). Go: TestTakeNextIsAtomic, TestInboxOrder, TestInboxNeedsReply, TestSnooze. Browser: `scripts/browser-inbox.test.mjs`.
 
 ## Run
 
@@ -98,7 +100,7 @@ Oslo `zone`. A scheduler goroutine sweeps the clocks every minute (also without 
 
     npm test          # go test ./server
     npm run test:elm      # elm-test --offline: routes, list addresses, form errors
-    npm run test:browser  # twenty-four headless-browser cases on a small-seed server (needs Chrome or Edge)
+    npm run test:browser  # browser.test.mjs (34 cases), browser-live.test.mjs (5), browser-inbox.test.mjs (6: J1 J2 J20 C14 N1 D1)
     npm run verify    # Elm build, the Go tests, then the browser cases
 
 The Go tests cover sign-in and roles, paging, sorting and filtering, validation errors per
@@ -119,8 +121,9 @@ One test seeds the full 10 500 tickets twice and takes about half a minute on a 
               Api/Tickets.elm Api/Session.elm (decoders)
               Copy.elm Copy/Session.elm Copy/Customers.elm Copy/NewTicket.elm (English and Norwegian) Fmt.elm Options.elm
     src/Page/ SignIn Tickets Ticket (own state, update and Out) Dashboard Settings NotFound Customers Organisations
-              NewTicket Ticket/Properties Ticket/Facts MyQueue Views Macros Sla Audit
-    routes    /, /tickets, /tickets/12, /tickets?status=..., /customers, /organisations, /queue, /settings ...
+              NewTicket Ticket/Properties Ticket/Facts Ticket/Banner Inbox Views Macros Sla Audit
+              Keys.elm (every shortcut, one list; tests/ShortcutTest.elm checks Shortcut.conflicts) Api/Inbox.elm
+    routes    /, /tickets, /tickets/12, /tickets?status=..., /customers, /organisations, /inbox, /inbox/mine?t=12, /settings ...
               the server answers index.html for every path that is neither /api/ nor a file
     public/   index.html boot.js (flags: seed, language, preferences from localStorage `helpdesk.preferences`; the
               port `savePreferences`) (main.js is built)

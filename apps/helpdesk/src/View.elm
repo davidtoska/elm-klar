@@ -13,6 +13,7 @@ import Copy.Customers as Copy
 import Copy.Live
 import Copy.Session as Copy
 import Html exposing (Html)
+import Keys
 import Klar
 import Klar.AppShell as AppShell
 import Klar.Icon as Icon
@@ -31,8 +32,8 @@ import Page.Audit
 import Page.CustomerForm
 import Page.Customers
 import Page.Dashboard
+import Page.Inbox
 import Page.Macros
-import Page.MyQueue
 import Page.NoAccess
 import Page.NotFound
 import Page.Organisations
@@ -62,11 +63,22 @@ currentUser model =
             Nothing
 
 
+{-| The inbox entry shows how many tickets need my reply, once that is known.
+-}
+withCount : Int -> SideNav.Entry Route msg -> SideNav.Entry Route msg
+withCount n entry =
+    if n > 0 then
+        SideNav.withCount n entry
+
+    else
+        entry
+
+
 {-| The side navigation. `can` is the permission check of the signed-in person: an entry
 for a page the role may not open is not drawn, and a section with no entry is left out.
 -}
-navigation : Settings -> (String -> Bool) -> List (SideNav.Entry Route msg)
-navigation settings can =
+navigation : Settings -> (String -> Bool) -> Int -> List (SideNav.Entry Route msg)
+navigation settings can inboxCount =
     let
         l =
             Settings.locale settings
@@ -90,8 +102,9 @@ navigation settings can =
     SideNav.section "Helpdesk"
         [ SideNav.item routeIds { key = Dashboard, label = Copy.dashboardTitle l, href = Route.href Dashboard }
             |> SideNav.withIcon Icon.barChart
-        , SideNav.item routeIds { key = MyQueue, label = Copy.p l "Min kø" "My queue", href = Route.href MyQueue }
+        , SideNav.item routeIds { key = Inbox "needsReply" Nothing, label = Route.title l (Inbox "" Nothing), href = Route.href (Inbox "needsReply" Nothing) }
             |> SideNav.withIcon Icon.checkCircle
+            |> withCount inboxCount
         , SideNav.item routeIds { key = Tickets "", label = Copy.ticketsTitle l, href = Route.href (Tickets "") }
             |> SideNav.withIcon Icon.inbox
         , SideNav.item routeIds { key = Views, label = Route.title l Views, href = Route.href Views }
@@ -140,48 +153,14 @@ canDo model permission =
 
 routeIds : Ids Route
 routeIds =
-    Ids.list Route.href [ Dashboard, MyQueue, Tickets "", Customers "", Organisations "", Settings, Macros, Sla, Audit, Views ]
+    Ids.list Route.href [ Dashboard, Inbox "needsReply" Nothing, Tickets "", Customers "", Organisations "", Settings, Macros, Sla, Audit, Views ]
 
 
-{-| All keyboard shortcuts of the application. The queue keys exist only on the queue page,
-so `a`, `s` and `o` never fire elsewhere.
+{-| All keyboard shortcuts of the application: the one list is in `Keys`.
 -}
 shortcuts : Model -> List (Shortcut.Shortcut Msg)
-shortcuts model =
-    let
-        l =
-            locale model
-
-        group =
-            Copy.p l "Min kø" "My queue"
-
-        key c =
-            Shortcut.char c
-    in
-    Shortcut.shortcut (Shortcut.sequence [ key 'g', key 'q' ]) (Copy.p l "Navigasjon" "Navigation") (Copy.p l "Gå til min kø" "Go to my queue") (Go MyQueue)
-        :: (if model.route == MyQueue then
-                [ Shortcut.shortcut (key 'a') group (Copy.p l "Ta valgt sak" "Take the selected ticket") (QueueMsg Page.MyQueue.Assign)
-                , Shortcut.shortcut (key 's') group (Copy.p l "Sett neste status" "Set the next status") (QueueMsg Page.MyQueue.Advance)
-                , Shortcut.shortcut (key 'o') group (Copy.p l "Åpne valgt sak" "Open the selected ticket") (QueueMsg Page.MyQueue.OpenSelected)
-                ]
-
-            else
-                []
-           )
-        ++ (case model.route of
-                Ticket _ ->
-                    let
-                        ticketGroup =
-                            Copy.p l "Sak" "Ticket"
-                    in
-                    [ Shortcut.shortcut (Shortcut.mod Shortcut.enter) ticketGroup (Copy.p l "Send svaret" "Send the reply") (TicketMsg Page.Ticket.sendShortcut) |> Shortcut.inInputs
-                    , Shortcut.shortcut Shortcut.escape ticketGroup (Copy.p l "Gå ut av svarfeltet" "Leave the reply box") (TicketMsg Page.Ticket.blurComposer) |> Shortcut.inInputs
-                    , Shortcut.shortcut (key 'm') ticketGroup (Copy.p l "Velg en makro" "Pick a macro") (TicketMsg Page.Ticket.openMacros)
-                    ]
-
-                _ ->
-                    []
-           )
+shortcuts =
+    Keys.forModel
 
 
 view : Model -> Browser.Document Msg
@@ -232,7 +211,7 @@ shellView model user =
         , AppShell.settings model.settings
         , AppShell.brand
             (AppShell.brandLink { name = Copy.appName, href = Route.href Dashboard, logo = Just (Icon.sized Icon.Large Icon.inbox) })
-        , AppShell.sidebar (AppShell.sideNav ShellMsg [ SideNav.entries (navigation model.settings (canDo model)) ] model.shell)
+        , AppShell.sidebar (AppShell.sideNav ShellMsg [ SideNav.entries (navigation model.settings (canDo model) (Page.Inbox.needsReply model.inbox)) ] model.shell)
         , AppShell.searchPlaceholder (Copy.searchTickets l)
         , AppShell.actions (Html.map LiveMsg (Live.mark model.settings model.live) :: Html.map LiveMsg (Live.bell model.settings model.live) :: demoMenu model user)
         , AppShell.userName user.name
@@ -280,6 +259,10 @@ shellView model user =
 
                         Ticket _ ->
                             Page.Ticket.overlays model.settings model.ticket |> List.map (Overlay.map TicketMsg)
+
+                        Inbox _ _ ->
+                            (Page.Ticket.overlays model.settings model.ticket |> List.map (Overlay.map TicketMsg))
+                                ++ (Page.Inbox.overlays model.settings model.inbox |> List.map (Overlay.map InboxMsg))
 
                         NewTicket ->
                             Page.TicketNew.overlays model.settings { canBlock = canDo model "customer.block" } model.newTicket |> List.map (Overlay.map NewTicketMsg)
@@ -346,8 +329,11 @@ allowedPage model user =
         Dashboard ->
             Page.Dashboard.view (context model user) model.dashboard RetryDashboard
 
-        MyQueue ->
-            Page.MyQueue.view model.settings user model.myQueue |> Html.map QueueMsg
+        Inbox _ _ ->
+            Layout.stack [ Layout.gap 4 ]
+                [ Text.headingAt 1 (Route.title (locale model) model.route)
+                , Page.Inbox.view InboxMsg model.settings model.inbox (\_ -> Page.Ticket.pane (context model user) model.ticket |> Html.map TicketMsg)
+                ]
 
         Macros ->
             Page.Macros.view model.settings user model.macroPage |> Html.map MacrosMsg

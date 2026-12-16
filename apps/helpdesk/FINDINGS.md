@@ -271,3 +271,23 @@ where, and the application workaround.
 - `AppShell.banner` has no "none": the app passes an empty text when there is no banner.
 - The poll period is fixed at 10 s (COMMON 1.17), so the live browser cases wait 10 to 30 s each; there is no way to shorten it for a test short of a flag, which the rules do not allow.
 
+## Slice S18 (inbox triage, run B22, 16 Dec 2026)
+
+- `Klar.WorkQueue` row limit: answered. The S3 request (a toned fact per row, keys on the selected
+  row) arrived as `WorkQueue.meta` and `WorkQueue.onKey`. The inbox uses `meta` for the priority
+  (toned) and keeps the summary string with the SLA word first (plan screen 3); the S3 and S4 entries
+  above ("rows are plain strings", "no paging": `onLoadMore`/`totalCount` are used now) are fixed.
+  `onKey` is not used: the triage keys are page-level `Shortcut`s (one list in `src/Keys.elm`), so
+  they also work while the focus is in the detail pane, as plan section 7 asks.
+- Fallback kept: none. The summary is still one plain string (an avatar per row is not in `meta`,
+  which takes text and a tone only; the assignee is in the detail pane).
+- Screenshot of the inbox (1400 x 900, Ada, Mine, the charged-twice fixture selected), not committed:
+  `C:/Users/DavidToska/AppData/Local/Temp/claude/s/443206132333/scratchpad/helpdesk-inbox-s18.png`.
+- The app-level `j`/`k` select the neighbour with `WorkQueue.setSelected`; `setSelected` does not move
+  focus, so after an action the app focuses the queue region by its id (`inbox-queue`). J1 asserts one
+  `j` moves one row.
+- `z` snoozes for 24 hours (no time picker yet); the toast says snoozing does not pause the SLA.
+- In the small seed Ada has one ticket in Needs reply at the start; J1 first gives her work through the
+  demo customer-reply route and Take next. The charged-twice fixture is first in Ada's Mine in the screenshot;
+  D1 asserts that the first row is the API's most urgent ticket, not which fixture it is.
+

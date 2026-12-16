@@ -293,7 +293,7 @@ async function sweep(names) {
   const ticket = (await api(server.url, cookie, 'GET', '/api/tickets?pageSize=1')).body.items[0];
   const customer = (await api(server.url, cookie, 'GET', '/api/customers?pageSize=1')).body.items[0];
   const routes = [
-    ['/', names.dashboard], ['/queue', names.queue], ['/tickets', names.tickets], ['/views', names.views],
+    ['/', names.dashboard], ['/inbox', names.queue], ['/tickets', names.tickets], ['/views', names.views],
     ['/customers', names.customers], ['/organisations', names.organisations], ['/settings', names.settings],
     ['/macros', names.macros], ['/sla', names.sla], ['/audit', names.audit],
     [`/tickets/${ticket.id}`, `#${ticket.id}`], [`/customers/${customer.id}`, customer.name],
@@ -313,7 +313,7 @@ test('C3 Route sweep: every entry in English and light, then in Norwegian and da
   const cookie = await sessionCookie(server.url, ADMIN.email, ADMIN.password);
   await setPreferences(cookie, 'en', 'light');
   await signInAt('/', ADMIN, 'Dashboard');
-  await sweep({ dashboard: 'Dashboard', queue: 'My queue', tickets: 'Tickets', views: 'Saved views', customers: 'Customers',
+  await sweep({ dashboard: 'Dashboard', queue: 'Inbox', tickets: 'Tickets', views: 'Saved views', customers: 'Customers',
     organisations: 'Organisations', settings: 'Settings', macros: 'Macros', sla: 'SLA', audit: 'Audit log' });
   // After a change of route inside the app the focus is in the page, not on the body.
   await open('/');
@@ -325,7 +325,7 @@ test('C3 Route sweep: every entry in English and light, then in Norwegian and da
   await setPreferences(cookie, 'nb', 'dark');
   await signInAt('/', ADMIN, 'Oversikt');
   assert.ok(await page.evaluate('document.documentElement.lang === "nb" || document.body.innerText.includes("Saker")'), 'the page is Norwegian');
-  await sweep({ dashboard: 'Oversikt', queue: 'Min kø', tickets: 'Saker', views: 'Lagrede visninger', customers: 'Kunder',
+  await sweep({ dashboard: 'Oversikt', queue: 'Innboks', tickets: 'Saker', views: 'Lagrede visninger', customers: 'Kunder',
     organisations: 'Organisasjoner', settings: 'Innstillinger', macros: 'Makroer', sla: 'SLA', audit: 'Revisjonslogg' });
   await resetPreferences(cookie);
 });

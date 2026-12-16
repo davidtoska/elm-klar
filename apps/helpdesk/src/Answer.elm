@@ -6,13 +6,14 @@ module Answer exposing
     , fromCustomers
     , fromDashboard
     , fromGuard
+    , fromInbox
     , fromMacros
     , fromNewTicket
     , fromOrganisations
-    , fromQueue
     , fromSla
     , fromTickets
     , fromViews
+    , inboxFollows
     , resetSession
     , staying
     , syncGuard
@@ -39,8 +40,8 @@ import Live
 import Page.Audit
 import Page.CustomerForm
 import Page.Customers
+import Page.Inbox
 import Page.Macros
-import Page.MyQueue
 import Page.Organisations
 import Page.SignIn
 import Page.Sla
@@ -157,14 +158,53 @@ fromTickets ( state, cmd, out ) model =
     following safe (Cmd.map TicketsMsg cmd) { model | tickets = state }
 
 
-fromQueue : ( Page.MyQueue.State, Cmd Page.MyQueue.Msg, Page.MyQueue.Out ) -> Model -> ( Model, Cmd Msg )
-fromQueue ( state, cmd, out ) model =
-    case out of
-        Page.MyQueue.Navigate id ->
-            following (Just (Context.Go (Ticket id))) (Cmd.map QueueMsg cmd) { model | myQueue = state }
+{-| On the inbox, a change made in the detail pane (a status, an assignee, a sent reply)
+moves the queue on as the triage keys do: the ticket that left the view leaves the list,
+the next one is selected, and a toast says what happened.
+-}
+inboxFollows : Context.Context -> Page.Ticket.State -> ( Model, Cmd Msg ) -> ( Model, Cmd Msg )
+inboxFollows ctx was ( model, cmd ) =
+    let
+        replies detail =
+            List.length (List.filter (\m -> not m.internal && m.authorKind == "agent") detail.messages)
+    in
+    case ( model.route, Remote.toMaybe was.detail, Remote.toMaybe model.ticket.detail ) of
+        ( Inbox _ _, Just before, Just after ) ->
+            if
+                (before.ticket.id == after.ticket.id)
+                    && (after.ticket.version > before.ticket.version)
+                    && (before.ticket.status /= after.ticket.status || before.ticket.assigneeId /= after.ticket.assigneeId || replies after > replies before)
+            then
+                let
+                    ( next, more ) =
+                        fromInbox (Page.Inbox.changed ctx (Page.Inbox.beforeOf before.ticket) after model.inbox) model
+                in
+                ( next, Cmd.batch [ cmd, more ] )
+
+            else
+                ( model, cmd )
 
         _ ->
-            staying (out == Page.MyQueue.Expired) (Cmd.map QueueMsg cmd) { model | myQueue = state }
+            ( model, cmd )
+
+
+{-| An inbox answer may come after the person has left the inbox: it must not pull them back.
+-}
+fromInbox : ( Page.Inbox.State, Cmd Page.Inbox.Msg, Maybe Context.Out ) -> Model -> ( Model, Cmd Msg )
+fromInbox ( state, cmd, out ) model =
+    let
+        safe =
+            case ( out, model.route ) of
+                ( Just (Context.Address _), Inbox _ _ ) ->
+                    out
+
+                ( Just (Context.Address _), _ ) ->
+                    Nothing
+
+                _ ->
+                    out
+    in
+    following safe (Cmd.map InboxMsg cmd) { model | inbox = state }
 
 
 fromCustomers : ( Page.Customers.State, Cmd Page.Customers.Msg, Page.Customers.Out ) -> Model -> ( Model, Cmd Msg )
@@ -228,7 +268,7 @@ resetSession notice model =
         , tickets = Page.Tickets.init
         , ticket = Page.Ticket.init (locale model)
         , customers = Page.Customers.init
-        , myQueue = Page.MyQueue.init
+        , inbox = Page.Inbox.init
         , macroPage = Page.Macros.init
         , sla = Page.Sla.init
         , views = Page.Views.init

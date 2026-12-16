@@ -20,8 +20,8 @@ import Live
 import Page.Audit
 import Page.CustomerForm
 import Page.Customers
+import Page.Inbox
 import Page.Macros
-import Page.MyQueue
 import Page.Organisations
 import Page.SignIn
 import Page.Sla
@@ -75,7 +75,7 @@ type alias Model =
     , ticket : Page.Ticket.State
     , customers : Page.Customers.State
     , organisations : Page.Organisations.State
-    , myQueue : Page.MyQueue.State
+    , inbox : Page.Inbox.State
     , macroPage : Page.Macros.State
     , sla : Page.Sla.State
     , views : Page.Views.State
@@ -113,7 +113,7 @@ type Msg
     | CustomerFormMsg Page.CustomerForm.Msg
     | LinkClicked Browser.UrlRequest
     | GuardMsg LeaveGuard.Msg
-    | QueueMsg Page.MyQueue.Msg
+    | InboxMsg Page.Inbox.Msg
     | MacrosMsg Page.Macros.Msg
     | SlaMsg Page.Sla.Msg
     | ViewsMsg Page.Views.Msg

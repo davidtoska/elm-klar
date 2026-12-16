@@ -236,6 +236,9 @@ func counts(c *Ctx) (any, error) {
 			return nil, err
 		}
 	}
+	if err = inboxCounts(c, out); err != nil {
+		return nil, err
+	}
 	return out, nil
 }
 

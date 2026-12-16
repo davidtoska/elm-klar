@@ -43,8 +43,7 @@ intake). Customer satisfaction (CSAT) is shown read-only on the ticket; agents d
    S16 (16 Dec 2026): built: collision. While a ticket is open the client calls `GET /api/tickets/{id}/presence?mode=viewing|replying` every 10 s (and at once when the reply box gets or loses text); a banner (`Alert.polite`, `Avatar.group`) says "Jonas Moen is replying" or "is viewing" and "has a draft from 10:42". A reply carries `lastMessageId`; a newer message from someone else (customer, colleague, note; not system lines, not my own) is 409 `newActivity` with the messages in `current`, nothing stored; the box shows them above the kept draft with Review (updates the thread, the next Send goes through) and Send anyway (`force: true`, a new key). The demo menu (only with `--demo`, on a ticket) has Simulate customer reply and Simulate Jonas replying here. Presence is memory only (30 s per poll, not audited: a stated deviation).
 5. **New ticket** (`Page/TicketNew.elm`): create form with server field errors and an Idempotency-Key, SLA preview column (`GET /api/sla/preview`), "New customer" dialog, "Create and open another", LeaveGuard. Not built: contact reason Cascader, attachments. (partial, 16 Dec)
 10. **Customer form** (`/customers/new`, `/customers/:id/edit`, `Page/CustomerForm.elm`): unique email on its field, `version` and 409 with ConflictResolver, `blocked` only with `customer.block`, LeaveGuard, draft kept across sign-in. (built, 16 Dec)
-6. **My queue** (work queue): my tickets ordered by next SLA due, keyboard triage
-   (j/k, Enter, r, a, s). (next)
+6. **Inbox** (`/inbox`, `/inbox/:view`, `?t=<id>`; `Page/Inbox.elm`; S18, 16 Dec 2026: built; replaces My queue, `/queue` opens it). Tabs with counts: Needs reply (mine, the customer waits; the default), Mine, Unassigned in my queues, Breaching soon, Snoozed. `WorkQueue` left (30 per page by next due, Load more, the priority as a toned `meta` fact, the summary "SLA · whose turn · customer · organisation · priority · Draft"); the selected ticket right (`Page.Ticket.pane`: badges, conversation, the reply box with its draft, the properties). Keys (`src/Keys.elm`): j/k, a assign to me, u unassign, r reply, n note, m macro, p pending on the customer, s solve, z snooze one day, x take next, Ctrl+Enter send (only while the box has text), Escape back to the queue; g d / g i / g t / g c, c new ticket. After a change (a key, or the pane: status, assignee, a sent reply) the ticket that left the view leaves the list, the next is selected, focus goes to the queue, and a toast names it with Undo (status, assignee, snooze; a sent reply has no Undo). Empty: "Inbox zero" with Take next. Not built: a snooze time picker (z snoozes 24 h), pinned views as tabs (S40), the assistant line (S35).
 7. **Saved views**: stored filters, personal and shared, in the tickets list's Saved views button (16 Dec 2026, S13: built; the Views screen stays as a plain list of names and filters). Five locked system views; a lead shares a view with a button; pinned (at most 5) is stored, drawn from S40.
    **Tickets list** (S13, 16 Dec 2026): built: all filters (status, priority, type, queue, assignee, SLA, awaiting, reason, tag, plan, channel, rating, period), saved views, column chooser, bulk assign/status/priority/tag/macro with server preview and a typed-count confirmation, server CSV export. Result dialog lists the skipped tickets; a 30 s Undo toast follows assign, priority, tag and (for tickets that were open) status changes. Missing: pins drawn (S40), row menu items that need S18.
 8. **Customers**: paged list with ticket counts. (built)
@@ -60,12 +59,14 @@ English copy for every text.
 
 ### Live updates (S19, 16 Dec 2026: built)
 
-- Poll: `GET /api/changes?since=<audit id>` every 10 s while the tab is visible and Live is not paused; the first answer only sets the position. Entity `ticket` refreshes the dashboard, My queue, the ticket list and the open ticket; `notification` refreshes the bell. A page with a form or dialog (customers, macros, SLA, views) is not refreshed.
+- Poll: `GET /api/changes?since=<audit id>` every 10 s while the tab is visible and Live is not paused; the first answer only sets the position. Entity `ticket` refreshes the dashboard, the inbox (list and selected ticket, `Page.Inbox.refresh`, never `open`), the ticket list and the open ticket; `notification` refreshes the bell. A page with a form or dialog (customers, macros, SLA, views) is not refreshed.
 - Live mark (`#live-mark`): pauses and resumes the polls. Bell (`#bell-trigger`, unread count in `#bell-unread`, list `#bell-list`, newest ten, kinds assigned, customerReply, slaBreached, badRating). Offline banner (`#offline-banner`) after two failed polls; Try again polls at once.
 - Demo menu (only with `--demo`, permission `demo.simulate`): Simulate new ticket (anywhere), and on a ticket Simulate a customer reply, Simulate a customer rating (cycles 5, 4, 2, 3, 1; only a solved ticket takes it) and Simulate Jonas replying here.
 - Reading a notification does not mark it read yet: that is S27.
 
 ## Data model (SQLite)
+
+- S18: `tickets.snoozed_until` (migration 12; '' when not snoozed). `POST /api/tickets/{id}/snooze` (`snoozedUntilAt` ms, future, at most 30 days; null clears; event `snoozed`); a customer message clears it, and `runScheduled` clears the ended ones. `GET /api/inbox?view=needsReply|mine|unassigned|breaching|snoozed` (by `next_due_at, id`; rows add `awaiting`, `preview`, `hasDraft`, `snoozedUntilAt`). `POST /api/inbox/next` (`ticket.assignSelf`): one `UPDATE ... WHERE id=(SELECT ... LIMIT 1) AND assignee_id IS NULL RETURNING id` in the write transaction; 200 `{ "ticket": null }` when none. `GET /api/counts` adds `inbox.<view>`.
 
 - `users` (role, role_name, hash, active, availability, capacity, signature, last_assigned_at), `klar_sessions` (token hash, expiry; kept by klar-go)
 - `queues` (restricted, version), `queue_members`, `ticket_events` (ticket, at, actor, kind, from, to, cause)
@@ -114,7 +115,7 @@ in S10).
 State machine (`checkMove`): nothing moves back to `new`; `solved` goes to `open` or
 `closed` only; pending needs `waitingOn` (no server default since S9, 15 Dec 2026: a missing one is 422 on
 `waitingOn`; a save that leaves the ticket pending keeps it; a macro that sets pending
-means `customer`; My queue and the edit form send `customer` explicitly, the ticket page asks) and, for
+means `customer`; the inbox key `p` and the edit form send `customer` explicitly, the ticket page asks) and, for
 `customer`, a public agent message on the ticket or in the same request (422 code
 `replyFirst` on `status`); solved needs an assignee (a reply that solves takes the ticket for
 its author). A customer message on `pending` or `solved` opens it (`reopen_count` counts a
