@@ -51,9 +51,9 @@ Starting from nothing: copy the one compiling `Main.elm` in [website/STARTER.md]
   Keep DOM ids and table column ids as named values.
 - Domain ids are your own types, shared through one `Klar.Ids` per type.
   Use `Ids.make`, `Ids.list`, `Ids.string` or `Ids.int` as appropriate.
-- Put `Klar.stylesheetFor model.settings` once in the view (`Klar.stylesheet`
-  uses the default settings). Use `Klar.Layout`, `Klar.Text` and typed themes;
-  do not add CSS, class names, style strings or copied components.
+- Put `Klar.stylesheetFor model.settings` once in the view (`Klar.stylesheet`: default settings).
+  Use `Klar.Layout`, `Klar.Text` and typed themes; no own CSS, class names, style strings or
+  copied components. A lone `Button` in a `Layout.stack` stretches: put it in `Layout.row []`.
 - Dates are `Klar.Date`, money `Klar.Money`, presentation `Klar.Format`.
   Read the language, time zone and current time into `Settings`; pass
   `X.settings model.settings` to every component that has built-in text or needs the
@@ -145,6 +145,6 @@ An application's `elm-version` is one exact version and must equal `elm --versio
     }
 
 After publication, use `elm install davidtoska/elm-klar` instead. Compile a program with `elm make src/Main.elm --output=main.js` (not `--output=/dev/null`:
-Git Bash on Windows rewrites it to `nul` and elm answers "bad value --output=nul"; or set `MSYS_NO_PATHCONV=1`). To only type-check, build `src/Main.elm`: a module without `main` cannot be written to a JS file. For a shell-based `Browser.application`, an HTML page only needs `<script src="main.js"></script>` and `<script>Elm.Main.init();</script>`; Klar supplies the page styles.
+Git Bash on Windows rewrites it to `nul` and elm answers "bad value --output=nul"; or set `MSYS_NO_PATHCONV=1`). To only type-check, build `src/Main.elm`: a module without `main` cannot be written to a JS file. The HTML page is `<!DOCTYPE html><html><head><meta charset="utf-8"></head><body><script src="main.js"></script><script>Elm.Main.init();</script></body></html>`; Klar supplies the page styles. Without the charset line the built-in arrows, ellipses and dashes show as garbage. Only `Browser.application` and `Browser.document` take over the body; a `Browser.element` needs `Elm.Main.init({ node: document.getElementById("app") })`.
 The [calendar HTML](apps/calendar/index.html) shows the mounting shape. New repository applications belong in `apps/`, with their own Elm client,
 Go HTTP server and SQLite database. In the application's own agent instructions, point to this guide; do not copy it.

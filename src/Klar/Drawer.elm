@@ -46,6 +46,11 @@ Quick path: `init`, `open`, `update`, `view`, `close`, `isOpen`
         "Order 1042"
         [ orderDetails ]
 
+**A form in a drawer**: put the form in the body and its Save in `Drawer.footer`, which is
+outside the form's `<form>` element, so the button cannot be `Button.submit`: give it
+`Button.onClick SaveClicked` (the same message as `FormLayout.onSubmit SaveClicked`,
+which handles Enter in a field), and `Button.loading` while saving.
+
 A drawer is a [Klar.Modal](Klar-Modal) shown along the right or left edge of
 the window. It has the same state and the same attributes, and it behaves the
 same way: focus moves in when it opens, `Tab` stays inside, focus returns to

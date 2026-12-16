@@ -69,6 +69,9 @@ Traps:
 - A table row has no id of yours, so `onRowClick` opens with `Drawer.open ""`: focus
   returns to the row. Passing the table's id would send focus to the table. With a
   button as opener, give it `Button.id` and pass that id.
+- A form in the drawer: the form goes in the body, Save in `Drawer.footer` (outside the
+  `<form>`, so `Button.onClick Save`, not `Button.submit`) and `FormLayout.onSubmit Save`
+  for Enter in a field.
 - Do not clear `model.order` on close; the next `Remote.refresh` keeps the old
   data while the new row loads. Drop replies of an older click with the ticket.
 - A status column with a select filter: `Table.status (Table.columnId "status") "Status" (\o -> ( statusTone o.status, statusLabel o.status )) [ Table.filterSelect, Table.filterValue (.status >> statusCode) ]`
@@ -743,6 +746,10 @@ the screen has:
 | More rows than anyone pages through | `ServerList.initScrolling`, wired the same way |
 
 If you are about to write a ticket counter or `Table.setPage 1`, you want `ServerList`.
+For a prototype backend in memory, filter with `Rule.matches today fields request.rule`
+(`today = Date.fromPosix Time.utc now`; `Date.fromParts` gives a `Maybe`), then
+`List.drop request.offset >> List.take request.limit` with `total = Just (List.length matching)`;
+the full snippet is in the [ServerList docs](../ai/modules/Klar.ServerList.md).
 
 The model holds the list and the controls that live outside it. The controls own no
 filter of their own: their value is a `Rule`, and the list owns the rule.

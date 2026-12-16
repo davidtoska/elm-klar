@@ -540,6 +540,9 @@ build =
 {-| A line of text. Blank is `Nothing` in the output, and the output is trimmed
 (the display is not: nothing is changed behind the user's back). Add `required`
 to get a `String`. Draw it with `textInput`, or with `textArea` for a long note.
+`label` and `rules` keep the type and `required` turns `Maybe String` into `String`, so
+this pipeline is fine:
+`Spec.text "Name" |> Spec.label toLabel |> Spec.required |> Spec.rules [ Validate.maxLength 80 ]`.
 -}
 text : String -> Spec String (Maybe String)
 text =

@@ -975,6 +975,10 @@ state), read by the column's rules exactly as Enter would leave it: `changes`,
 is being edited (Mod+S or Mod+Enter, which the grid leaves to the page) saves what is
 in the text box, and the edit stays open for the user:
 
+    -- the shortcut: it needs `inInputs`, or it does not fire while a cell's edit box is open
+    Shortcut.shortcut (Shortcut.mod (Shortcut.char 's')) "Products" "Save" SaveClicked
+        |> Shortcut.inInputs
+
     -- Klar.Shortcut fires SaveClicked from anywhere on the page, inside the grid too
     SaveClicked ->
         if Grid.canSave (gridAttributes model) model.grid then

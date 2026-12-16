@@ -188,6 +188,12 @@ it from the ticket and the values it was given. Pass only the ticket and the
 result on to `Form.finish`. Do not call `toValues` after `finish`: the fields may
 have changed since the request was sent.
 
+**A form in a drawer or dialog.** The footer of a [Klar.Drawer](Klar-Drawer) or
+[Klar.Modal](Klar-Modal) is outside the form's `<form>` element, so a Save there cannot be
+`Button.submit`: use `Button.onClick Save` with the message that calls `Form.submit`, and
+give the form `FormLayout.onSubmit Save` so that Enter in a field does the same.
+A `FormLayout.actions` row inside the body can use `Button.submit` as above.
+
 **Edit an existing record.** There is no `init` from values: start from `init`,
 put each value in with `set` (a number as `Just` the number, a choice as `Just`
 the id; a choice whose options come from a server search with `setOption`, the saved values of a `choices` field with `setOptions`, the
@@ -1336,7 +1342,8 @@ select =
     Core.select
 
 
-{-| A multi select for a `choices` field.
+{-| A multi select for a `choices` field. The attributes are `MultiSelect.Attribute String msg`
+whatever your id type is (see "Kinds and controls").
 -}
 multiSelect : View msg -> Field (List id) -> Remote (List (Select.Option id)) -> List (MultiSelect.Attribute String msg) -> Html msg
 multiSelect =
