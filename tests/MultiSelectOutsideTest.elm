@@ -2,7 +2,8 @@ module MultiSelectOutsideTest exposing (suite)
 
 {-| A press outside an open `Klar.MultiSelect` closes the list and still reaches
 what was pressed (a Save button in the footer of a drawer, say): the layer behind
-the list lets the pointer through and takes no click, and the list closes when focus
+the list lets the pointer through (a mouse never clicks it; a tap on a touch screen
+does, and closes the list), and the list closes when focus
 leaves the field and its list. A click on the field closes the open list; Escape
 on the list closes it.
 -}
@@ -73,14 +74,11 @@ suite =
                     |> Query.fromHtml
                     |> Query.find [ Selector.class "klar-layer" ]
                     |> Query.has [ Selector.class "klar-layer--through" ]
-        , test "the layer takes no click (the press goes to what is under it)" <|
+        , test "a click on the layer (a tap on a touch screen; a mouse passes through) closes the list" <|
             \_ ->
-                viewOf opened
-                    |> Query.fromHtml
-                    |> Query.find [ Selector.class "klar-layer" ]
-                    |> Event.simulate Event.click
-                    |> Event.toResult
-                    |> Expect.err
+                after [ Selector.class "klar-layer" ] Event.click opened
+                    |> Result.map MultiSelect.isOpen
+                    |> Expect.equal (Ok False)
         , test "focus that leaves for a button outside closes the list" <|
             \_ ->
                 after anchor (focusOut (element "save" Encode.null)) opened
@@ -124,12 +122,24 @@ suite =
                     ( "focusout"
                     , Encode.object
                         [ ( "relatedTarget", Encode.null )
-                        , ( "target", element "" (element "tags-popup" Encode.null) )
+                        , ( "target", Encode.object ([ ( "id", Encode.string "" ), ( "className", Encode.string "" ), ( "parentElement", element "tags-popup" Encode.null ) ] ++ [ ( "isConnected", Encode.bool False ) ]) )
                         ]
                     )
                     opened
                     |> Result.map MultiSelect.isOpen
                     |> Expect.equal (Ok True)
+        , test "a button of the list that loses focus to nothing but is still there (a press outside) closes the list" <|
+            \_ ->
+                after anchor
+                    ( "focusout"
+                    , Encode.object
+                        [ ( "relatedTarget", Encode.null )
+                        , ( "target", Encode.object ([ ( "id", Encode.string "" ), ( "className", Encode.string "" ), ( "parentElement", element "tags-popup" Encode.null ) ] ++ [ ( "isConnected", Encode.bool True ), ( "disabled", Encode.bool False ) ]) )
+                        ]
+                    )
+                    opened
+                    |> Result.map MultiSelect.isOpen
+                    |> Expect.equal (Ok False)
         , test "a closed field does not watch focus" <|
             \_ ->
                 viewOf (MultiSelect.init "tags")

@@ -145,11 +145,15 @@ several filter bars on a page, find the dialog first, by its name or by
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Html.Events as Events
+import Json.Decode as Decode
 import Klar.Button as Button
 import Klar.Icon as Icon
 import Klar.Internal as Internal
+import Klar.Internal.ChoicePopup as ChoicePopup
+import Klar.Internal.Event as Event
 import Klar.Internal.Roving as Roving
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Overlay.Focus as Focus
 import Klar.Remote exposing (Remote(..))
 import Klar.Rule as Rule exposing (Combinator(..), Condition, Field, Group, Operator(..), Rule(..))
 import Klar.RuleBuilder.Count as Count
@@ -405,6 +409,7 @@ type Msg
     | UndoClicked
     | ChipFocused Int
     | MovedTo Int
+    | ListClosed
     | NoOp
 
 
@@ -518,6 +523,11 @@ update msg (State s) =
 
         Left ->
             ( State { s | editing = Nothing }, Cmd.none )
+
+        ListClosed ->
+            -- A press outside the editor while a list in it was open: focus goes
+            -- to the editor, so the list sees focus leave it, and the editor stays.
+            ( State s, Internal.focus (popupDomId s.id) NoOp )
 
         RemovedInEditor ->
             case Maybe.map .target s.editing of
@@ -1270,7 +1280,26 @@ viewPopup ctx editing =
     in
     Html.div
         [ Internal.cls [ "klar-layer" ]
-        , Events.onClick (ctx.toMsg Cancelled)
+
+        -- A press outside the editor while a list in it (a Select, a MultiSelect)
+        -- is open closes only that list: the press keeps focus in the list, and
+        -- the click moves it to the editor. The next press cancels the editor.
+        , Event.preventDefaultOn "mousedown"
+            (Decode.map2 (\inside listOpen -> ( ctx.toMsg NoOp, listOpen && not inside ))
+                (Decode.oneOf [ Decode.field "target" (Focus.isInside (popupDomId s.id)), Decode.succeed False ])
+                ChoicePopup.listOpenInside
+            )
+        , Event.on "click"
+            (ChoicePopup.listOpenInside
+                |> Decode.map
+                    (\listOpen ->
+                        if listOpen then
+                            ctx.toMsg ListClosed
+
+                        else
+                            ctx.toMsg Cancelled
+                    )
+            )
         , if Editor.anyOpen s.controls then
             Internal.noAttr
 

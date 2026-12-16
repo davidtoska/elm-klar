@@ -570,9 +570,16 @@ keyTests =
                     , \_ -> Expect.equal False (TreeSelect.isOpen (onButton "Escape"))
                     ]
                     ()
-        , test "a click outside (the layer) closes it" <|
+        , test "focus that leaves it for something outside (a press outside) closes it" <|
             \_ ->
-                feed (Drive.fire [ Selector.class "klar-layer" ] Event.click (html [] open)) open
+                feed
+                    (Drive.fire [ Selector.id "site-anchor" ]
+                        ( "focusout"
+                        , Encode.object [ ( "relatedTarget", Encode.object [ ( "id", Encode.string "save" ), ( "className", Encode.string "" ), ( "parentElement", Encode.null ) ] ) ]
+                        )
+                        (html [] open)
+                    )
+                    open
                     |> TreeSelect.isOpen
                     |> Expect.equal False
         , test "a node that is disabled cannot be chosen, but it opens and closes" <|

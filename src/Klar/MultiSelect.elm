@@ -85,11 +85,11 @@ a press outside still reaches what was pressed: one click on Save in the footer 
 a drawer closes the list and saves, and one click on a table row behind closes the
 list and acts on the row. A click on the field closes the list, and a press on
 the backdrop of a dialog closes the list but keeps the dialog open. The list stays
-open when the window loses focus (another window, the address bar). Two known gaps
-follow from closing on focus: a press on something that keeps focus where it is
-(a slider handle, a splitter, a toolbar that prevents focus) leaves the list open,
-and on iOS a tap on a bare part of the page does not take focus from the search
-box, so the list stays open until the user taps a control or presses Done.
+open when the window loses focus (another window, the address bar). On a touch
+screen a tap outside the list closes it and is not passed on (a tap on a bare part
+of the page does not take focus on iOS). One known gap follows from closing on
+focus: a mouse press on something that keeps focus where it is (a slider handle, a
+splitter, a toolbar that prevents focus) leaves the list open.
 
 Accessibility: the field is a button with `role="combobox"` whose hidden text
 lists the chosen values for screen readers ("3 selected: Books, Games, Toys"),
@@ -146,13 +146,14 @@ import Klar.Field as Field
 import Klar.Field.Config as FieldConfig
 import Klar.Icon as Icon
 import Klar.Internal as Internal
+import Klar.Internal.ChoicePopup as ChoicePopup
 import Klar.Internal.Event as Event
 import Klar.Internal.Freshness as Freshness exposing (Freshness)
 import Klar.Locale as Locale exposing (Locale)
 import Klar.MultiSelect.Chips as Chips exposing (Chip(..), backTarget, chipText, defaultVisibleChips, forwardTarget, fromRemoveButton, hiddenPreview, isLabelled, numbered, resolve, spokenNames)
 import Klar.MultiSelect.Chosen as Chosen exposing (AllChosen, Selected, dedupe, dedupeBy, isChosen, unchosen)
-import Klar.MultiSelect.Helpers exposing (focusLeft, isLoaded, viewLoading)
-import Klar.MultiSelect.Types as Types exposing (Config, Inner, Said(..), anchorId, chipId, listboxId, popupId, searchId)
+import Klar.MultiSelect.Helpers exposing (isLoaded, viewLoading)
+import Klar.MultiSelect.Types as Types exposing (Config, Inner, Said(..), chipId, listboxId, popupId, searchId)
 import Klar.Remote as Remote exposing (Remote(..))
 import Klar.Select as Select exposing (Option)
 import Klar.Select.Option as Option
@@ -1015,7 +1016,7 @@ view toMsg attributes ((State state) as current) =
     -- rebuild the field and take the focus out of the search box.
     Field.view field
         (Html.div
-            [ Internal.cls
+            (Internal.cls
                 [ "klar-anchor"
                 , "klar-anchor--block"
                 , "klar-select"
@@ -1026,16 +1027,13 @@ view toMsg attributes ((State state) as current) =
                   else
                     ""
                 ]
-            , Attr.id (anchorId state.id)
-            , -- Focus that leaves the field and its open list closes the list,
-              -- without taking focus back: the press outside goes on to its
-              -- target (see viewPopup).
-              if state.open && interactive then
-                Event.on "focusout" (focusLeft { anchor = anchorId state.id, popup = popupId state.id, search = searchId state.id } { left = toMsg Dismiss, lost = toMsg FocusSearch })
-
-              else
-                Internal.noAttr
-            ]
+                -- Focus that leaves the field and its open list closes the list,
+                -- without taking focus back: the press outside goes on to its
+                -- target (see viewPopup).
+                :: ChoicePopup.onFocusLeave
+                    { id = state.id, popup = popupId state.id, search = searchId state.id, open = state.open && interactive }
+                    { left = toMsg Dismiss, lost = toMsg FocusSearch }
+            )
             [ viewControl toMsg config field t env current
             , if state.open && interactive then
                 viewPopup toMsg config t env current
@@ -1723,15 +1721,11 @@ viewPopup toMsg config t env (State state) =
                         viewLoading t
     in
     -- No click-away layer that takes the press: the layer lets the pointer
-    -- through (klar-layer--through), so one click on a button outside the
-    -- list (Save in the footer of a drawer) both closes the list (the focus
-    -- leaves the field, see focusLeft in view) and presses the button. The layer
-    -- stays for the Escape of the list and for what finds a popup by it.
-    Html.div
-        [ Internal.cls [ "klar-layer", "klar-layer--through" ]
-        , Popup.onKeydown { handled = [ ( "Escape", toMsg Close ) ], passive = [] }
-        ]
-        [ Html.div
+    -- through, so one click on a button outside the list (Save in the footer
+    -- of a drawer) both closes the list (the focus leaves the field, see
+    -- onFocusLeave in view) and presses the button.
+    Popup.viewLayer { close = toMsg Close, dismiss = toMsg Dismiss }
+        (Html.div
             [ Internal.cls [ "klar-popup", "klar-select__popup" ]
             , Attr.id (popupId state.id)
             , Internal.onClickStop (toMsg NoOp)
@@ -1792,4 +1786,4 @@ viewPopup toMsg config t env (State state) =
                     rows
                 )
             ]
-        ]
+        )

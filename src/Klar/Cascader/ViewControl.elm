@@ -130,11 +130,18 @@ viewControl toMsg config field t env data =
               else
                 ""
             ]
-        , if interactive then
+        , if interactive && data.open then
+            -- a click on the field closes its open popup
+            Events.onClick (toMsg Close)
+
+          else if interactive then
             Events.onClick openMsg
 
           else
             Internal.noAttr
+        , -- While the popup is open, a press on the field leaves focus in the
+          -- search box, so the popup does not take it for focus leaving.
+          Internal.attrIf (interactive && data.open) (Internal.onMouseDownPrevent (toMsg NoOp))
         ]
         [ Html.button
             (Field.controlAttributes field

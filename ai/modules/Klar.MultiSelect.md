@@ -139,11 +139,11 @@ a press outside still reaches what was pressed: one click on Save in the footer 
 a drawer closes the list and saves, and one click on a table row behind closes the
 list and acts on the row. A click on the field closes the list, and a press on
 the backdrop of a dialog closes the list but keeps the dialog open. The list stays
-open when the window loses focus (another window, the address bar). Two known gaps
-follow from closing on focus: a press on something that keeps focus where it is
-(a slider handle, a splitter, a toolbar that prevents focus) leaves the list open,
-and on iOS a tap on a bare part of the page does not take focus from the search
-box, so the list stays open until the user taps a control or presses Done.
+open when the window loses focus (another window, the address bar). On a touch
+screen a tap outside the list closes it and is not passed on (a tap on a bare part
+of the page does not take focus on iOS). One known gap follows from closing on
+focus: a mouse press on something that keeps focus where it is (a slider handle, a
+splitter, a toolbar that prevents focus) leaves the list open.
 
 Accessibility: the field is a button with `role="combobox"` whose hidden text
 lists the chosen values for screen readers ("3 selected: Books, Games, Toys"),

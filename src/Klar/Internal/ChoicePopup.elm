@@ -1,5 +1,7 @@
 module Klar.Internal.ChoicePopup exposing
     ( holdSearchFocus
+    , listOpenInside
+    , onFocusLeave
     , retryFor
     , search
     , viewChevron
@@ -25,20 +27,132 @@ import Json.Decode as Decode
 import Klar.EmptyState as EmptyState
 import Klar.Icon as Icon exposing (Icon)
 import Klar.Internal as Internal
+import Klar.Internal.Escape as Escape
 import Klar.Internal.Event as Event
+import Klar.Overlay.Focus as Focus
 import Klar.Remote as Remote
 import Klar.Skeleton as Skeleton
 import Klar.Spinner as Spinner
 
 
+{-| The layer of a combobox list (Select, MultiSelect, TreeSelect, Cascader): the
+pass-through variant `klar-layer klar-layer--through`. It takes no pointer events (only
+the popup does) and no click, so a press outside the list reaches its target: one click
+on Save in the footer of a drawer closes the list and saves. The list closes when focus
+leaves the field and the list (`onFocusLeave` on the wrapper). `keys` (the Escape of the
+list) stay on the layer.
+
+On a touch screen (`hover: none` and `pointer: coarse`, see `Css.Base`) the layer takes
+the tap again and sends `dismiss`: iOS does not take focus from the search box on a tap
+on a bare area, so focus alone would never close the list. A mouse never reaches this
+click (the layer has no pointer events).
+
+Menus, popovers and date pickers keep their own modal layer, which swallows the press.
+A modal layer that can hold a combobox (Modal, Popover, FilterBar) checks
+`listOpenInside` first, so one press outside closes only the list.
+
+-}
 viewLayer : Html.Attribute msg -> msg -> Html msg -> Html msg
-viewLayer keys close popup =
+viewLayer keys dismiss popup =
     Html.div
-        [ Internal.cls [ "klar-layer" ]
-        , Events.onClick close
+        [ Internal.cls [ "klar-layer", "klar-layer--through" ]
+        , Events.onClick dismiss
         , keys
         ]
         [ popup ]
+
+
+{-| Whether focus (`target.ownerDocument.activeElement` of the event) is in the open
+list of a combobox (`klar-layer--through`). The modal layer of a popup that holds a
+combobox reads it on the press: while the list is open, the press keeps focus where it
+is (`mousedown` prevented) and the click moves focus to the popup instead of closing it,
+so the list closes (it sees focus leave) and the popup stays.
+-}
+listOpenInside : Decode.Decoder Bool
+listOpenInside =
+    Decode.oneOf
+        [ Decode.at [ "target", "ownerDocument", "activeElement" ] (Escape.withinClass "klar-layer--through")
+        , Decode.succeed False
+        ]
+
+
+{-| The id of the wrapper (`klar-anchor`) of a combobox field and its list: focus
+that leaves it closes the list.
+-}
+anchorId : String -> String
+anchorId id =
+    id ++ "-anchor"
+
+
+{-| The attributes of the wrapper of a combobox field and its list: its id
+(`anchorId id`), and while the list is open the `focusout` of `focusLeft`.
+-}
+onFocusLeave : { id : String, popup : String, search : String, open : Bool } -> { left : msg, lost : msg } -> List (Html.Attribute msg)
+onFocusLeave ids msgs =
+    [ Attr.id (anchorId ids.id)
+    , if ids.open then
+        Event.on "focusout" (focusLeft { anchor = anchorId ids.id, popup = ids.popup, search = ids.search } msgs)
+
+      else
+        Internal.noAttr
+    ]
+
+
+{-| The `focusout` of the field and its open list (the element with the id `ids.anchor`):
+`left` when focus goes to an element outside it, or to nothing (a press on a bare part of
+the page). Focus that moves inside (the field, a chip, the search box) does nothing, and
+so does a `focusout` after which the focused element is still inside: the window lost
+focus (another window, the address bar, DevTools), and the search box keeps it for when
+the user comes back.
+
+A button of the list (Select all, Clear all, Try again) that loses focus to nothing
+because it was taken out of the page (`isConnected` is false, or in Chrome, which fires
+the event before the removal, `sourceCapabilities` is null: no user input moved focus) or
+disabled under the focus (Try again makes way for the loading rows) sends `lost` instead: focus goes back to the
+search box and the list stays open. A press outside while such a button has focus (it
+loses focus to nothing too, but is still there) is `left`.
+
+This is how the list closes on a press outside it, with no click-away layer that would
+swallow the press: the button pressed outside (a Save in the footer of a drawer) gets
+its click the first time. `left` is a dismiss without refocus: focus is already where
+the user put it.
+
+-}
+focusLeft : { anchor : String, popup : String, search : String } -> { left : msg, lost : msg } -> Decode.Decoder msg
+focusLeft ids msgs =
+    Decode.map4
+        (\related stillHere fromButton removed ->
+            if related == Just True || stillHere then
+                Decode.fail "focus stays inside"
+
+            else if related == Nothing && fromButton && removed then
+                Decode.succeed msgs.lost
+
+            else
+                Decode.succeed msgs.left
+        )
+        (Decode.field "relatedTarget" (Decode.nullable (Focus.isInside ids.anchor)))
+        (Decode.oneOf
+            [ Decode.at [ "target", "ownerDocument", "activeElement" ] (Focus.isInside ids.anchor)
+            , Decode.succeed False
+            ]
+        )
+        (Decode.oneOf
+            [ Decode.map2 (\inPopup id -> inPopup && id /= ids.search)
+                (Decode.field "target" (Focus.isInside ids.popup))
+                (Decode.oneOf [ Decode.at [ "target", "id" ] Decode.string, Decode.succeed "" ])
+            , Decode.succeed False
+            ]
+        )
+        (Decode.map3 (\gone disabled byScript -> gone || disabled || byScript)
+            (Decode.oneOf [ Decode.at [ "target", "isConnected" ] Decode.bool |> Decode.map not, Decode.succeed False ])
+            (Decode.oneOf [ Decode.at [ "target", "disabled" ] Decode.bool, Decode.succeed False ])
+            -- Chrome fires the focusout of a removed element while it is still in
+            -- the page; its sourceCapabilities is null there, and an object for a
+            -- press of the user (the field is missing in other browsers)
+            (Decode.oneOf [ Decode.field "sourceCapabilities" (Decode.null True), Decode.succeed False ])
+        )
+        |> Decode.andThen identity
 
 
 holdSearchFocus : msg -> Html.Attribute msg

@@ -263,13 +263,7 @@ viewControl toMsg config field t env data =
                 resolveChosen config data 1 |> List.head
         in
         Html.div
-            [ Internal.cls controlClasses
-            , if interactive then
-                Events.onClick openMsg
-
-              else
-                Internal.noAttr
-            ]
+            (Internal.cls controlClasses :: pressWhileOpen toMsg interactive data.open openMsg)
             [ Html.button
                 (triggerAttributes
                     [ Internal.cls [ "klar-select__trigger" ]
@@ -355,6 +349,31 @@ fromViewMove move =
 
         View.MoveChoose ->
             Enter
+
+
+{-| The press on a single field: a click opens the popup, or closes it while it
+is open.
+-}
+pressWhileOpen : (Action id -> msg) -> Bool -> Bool -> msg -> List (Html.Attribute msg)
+pressWhileOpen toMsg interactive open openMsg =
+    (if interactive && open then
+        Events.onClick (toMsg Close)
+
+     else if interactive then
+        Events.onClick openMsg
+
+     else
+        Internal.noAttr
+    )
+        :: holdWhileOpen toMsg interactive open
+
+
+{-| While the popup is open, a press on the field (or a chip's ×) leaves focus in
+the search box, so the popup does not take it for focus leaving.
+-}
+holdWhileOpen : (Action id -> msg) -> Bool -> Bool -> List (Html.Attribute msg)
+holdWhileOpen toMsg interactive open =
+    [ Internal.attrIf (interactive && open) (Internal.onMouseDownPrevent (toMsg NoOp)) ]
 
 
 {-| A click that started on a chip's remove button must not open the popup.
@@ -466,23 +485,29 @@ viewMultipleControl toMsg config t data controlClasses triggerAttributes openMsg
                        )
     in
     Html.div
-        [ Internal.cls controlClasses
-        , if interactive then
-            Event.on "click"
-                (fromRemoveButton
-                    |> Decode.andThen
-                        (\isRemove ->
-                            if isRemove then
-                                Decode.fail "chip removed"
+        (Internal.cls controlClasses
+            :: (if interactive then
+                    Event.on "click"
+                        (fromRemoveButton
+                            |> Decode.andThen
+                                (\isRemove ->
+                                    if isRemove then
+                                        Decode.fail "chip removed"
 
-                            else
-                                Decode.succeed openMsg
+                                    else if data.open then
+                                        -- a click on the field closes its open popup
+                                        Decode.succeed (toMsg Close)
+
+                                    else
+                                        Decode.succeed openMsg
+                                )
                         )
-                )
 
-          else
-            Internal.noAttr
-        ]
+                else
+                    Internal.noAttr
+               )
+            :: holdWhileOpen toMsg interactive data.open
+        )
         [ Html.button
             (triggerAttributes [ Internal.cls [ "klar-select__trigger", "klar-select__trigger--overlay" ] ])
             [ Html.span [ Internal.cls [ "klar-sr-only" ] ] [ Html.text summary ] ]

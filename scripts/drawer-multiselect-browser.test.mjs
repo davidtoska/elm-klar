@@ -208,6 +208,7 @@ const activeId = b => b.evaluate('document.activeElement && document.activeEleme
 const activeInside = (b, id) => b.evaluate(`!!document.activeElement.closest(${JSON.stringify('#' + id + '-anchor')})`);
 
 async function openList(b, id) {
+  if (await isOpen(b, id)) await press(b, 'Escape'); // left open by a failed step
   await clickAt(b, await center(b, '#' + id));
   await b.wait(`!!document.getElementById(${JSON.stringify(id + '-popup')})`, `the list of ${id} is open`);
   await b.wait(`document.activeElement && document.activeElement.id === ${JSON.stringify(id + '-search')}`, `focus in the search box of ${id}`);
