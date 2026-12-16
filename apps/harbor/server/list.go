@@ -64,6 +64,42 @@ func (l *List) Where(condition string, args ...any) {
 	l.args = append(l.args, args...)
 }
 
+// WhereIn keeps the rows whose column is one of the values (none: no row).
+func (l *List) WhereIn(column string, values []string) {
+	marks := make([]string, len(values))
+	args := make([]any, len(values))
+	for i, v := range values {
+		marks[i], args[i] = "?", v
+	}
+	if len(values) == 0 {
+		l.Where("0")
+		return
+	}
+	l.Where(column+" IN ("+strings.Join(marks, ",")+")", args...)
+}
+
+// scopeWarehouses limits a stock list to the warehouses of a warehouse member with a non-empty
+// list (H2 rule 3); every other role and an empty list see all of them.
+func (s *Server) scopeWarehouses(l *List, a Actor, column string) error {
+	if a.Role != "warehouse" {
+		return nil
+	}
+	var list string
+	if e := s.store.db.QueryRow(`SELECT warehouses FROM memberships WHERE org=? AND actor=?`, a.Org, a.ID).Scan(&list); e != nil {
+		return e
+	}
+	var ws []string
+	for _, w := range strings.Split(list, ",") {
+		if w = strings.TrimSpace(w); w != "" {
+			ws = append(ws, w)
+		}
+	}
+	if len(ws) > 0 {
+		l.WhereIn(column, ws)
+	}
+	return nil
+}
+
 // Search keeps the rows where any of the columns contains the text; % _ and \ in the text are literal.
 func (l *List) Search(text string, columns ...string) {
 	if text == "" || len(columns) == 0 {
@@ -625,12 +661,22 @@ var (
 )
 
 func (s *Server) levels(w http.ResponseWriter, r *http.Request, a Actor) {
-	page, e := s.paged(levelsList(a), r.URL.Query(), levelSearch, scanLevel)
+	l := levelsList(a)
+	if e := s.scopeWarehouses(l, a, "s.warehouse"); e != nil {
+		respondError(w, e)
+		return
+	}
+	page, e := s.paged(l, r.URL.Query(), levelSearch, scanLevel)
 	answer(w, page, e)
 }
 
 func (s *Server) batches(w http.ResponseWriter, r *http.Request, a Actor) {
-	page, e := s.paged(batchesList(a), r.URL.Query(), recordSearch, scanBatch(a))
+	l := batchesList(a)
+	if e := s.scopeWarehouses(l, a, "warehouse"); e != nil {
+		respondError(w, e)
+		return
+	}
+	page, e := s.paged(l, r.URL.Query(), recordSearch, scanBatch(a))
 	answer(w, page, e)
 }
 
@@ -642,7 +688,12 @@ func (s *Server) auditPage(w http.ResponseWriter, r *http.Request, a Actor) {
 // movements is the scrolling list (the stock ledger): blocks as offset and limit, and the sum of
 // the quantities it matches.
 func (s *Server) movements(w http.ResponseWriter, r *http.Request, a Actor) {
-	block, e := s.scrolled(movementsList(a), r.URL.Query(), movementSearch, "m.quantity", scanMovement)
+	l := movementsList(a)
+	e := s.scopeWarehouses(l, a, "m.warehouse")
+	var block Object
+	if e == nil {
+		block, e = s.scrolled(l, r.URL.Query(), movementSearch, "m.quantity", scanMovement)
+	}
 	if e != nil {
 		respondError(w, e)
 		return

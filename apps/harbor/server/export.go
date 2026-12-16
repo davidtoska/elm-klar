@@ -157,6 +157,10 @@ func (c *Ctx) exportList() {
 		respondError(w, fail(404, "notFound", "This list has no export."))
 		return
 	}
+	if e := s.exportScope(l, a, kind); e != nil {
+		respondError(w, e)
+		return
+	}
 	v := r.URL.Query()
 	// Validate the request before anything is sent: the same checks as the list, on a copy.
 	probe := *l
@@ -193,4 +197,15 @@ func (c *Ctx) exportList() {
 		_ = writer.Write([]string{pick(fmt.Sprintf("Cut at %d of %d rows.", written, total), fmt.Sprintf("Kuttet ved %d av %d rader.", written, total))})
 	}
 	writer.Flush()
+}
+
+// exportScope gives an export the warehouse scope of the list it exports.
+func (s *Server) exportScope(l *List, a Actor, kind string) error {
+	switch kind {
+	case "stock-levels":
+		return s.scopeWarehouses(l, a, "s.warehouse")
+	case "movements":
+		return s.scopeWarehouses(l, a, "m.warehouse")
+	}
+	return nil
 }

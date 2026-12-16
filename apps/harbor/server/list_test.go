@@ -339,3 +339,69 @@ func TestLedgerBlocksAreStable(t *testing.T) {
 		}
 	}
 }
+
+func httpGetBody(t *testing.T, base, who, path string) (int, string) {
+	t.Helper()
+	client := clientFor(t, base, who, "harbor")
+	response := httpCall(t, client, "GET", base+"/api/v1/"+path, nil)
+	defer response.Body.Close()
+	var sb strings.Builder
+	buf := make([]byte, 4096)
+	for {
+		n, e := response.Body.Read(buf)
+		sb.Write(buf[:n])
+		if e != nil {
+			break
+		}
+	}
+	return response.StatusCode, sb.String()
+}
+
+// TestStockListsScopedToWarehouses: sam (Oslo, Drammen) and ingrid (Bergen) never see another
+// warehouse's rows in stock levels, batches, movements or their exports; a manager sees all.
+func TestStockListsScopedToWarehouses(t *testing.T) {
+	_, base := listServer(t)
+	own := map[string][]string{"sam": {"harbor-warehouse-0", "harbor-warehouse-3"}, "ingrid": {"harbor-warehouse-1"}}
+	for _, list := range []string{"stock-levels", "batches", "movements"} {
+		size := "?pageSize=100"
+		if list == "movements" {
+			size = "?limit=100"
+		}
+		_, all := getList(t, base, "taylor", list+size)
+		if all.Total == 0 {
+			t.Fatalf("%s: the seed has no rows", list)
+		}
+		for who, warehouses := range own {
+			status, out := getList(t, base, who, list+size)
+			if status != 200 || out.Total == 0 || out.Total >= all.Total {
+				t.Fatalf("%s %s: status %d total %d of %d", list, who, status, out.Total, all.Total)
+			}
+			for _, i := range out.Items {
+				if !contains(warehouses, i["warehouse"].(string)) {
+					t.Fatalf("%s %s sees another warehouse: %v", list, who, i)
+				}
+			}
+		}
+	}
+	for _, list := range []string{"stock-levels", "movements"} {
+		for who, warehouses := range own {
+			status, body := httpGetBody(t, base, who, list+"/export.csv")
+			if status != 200 {
+				t.Fatalf("%s export %s: %d", list, who, status)
+			}
+			rows, e := csv.NewReader(strings.NewReader(strings.TrimPrefix(body, "\xef\xbb\xbf"))).ReadAll()
+			if e != nil || len(rows) < 2 {
+				t.Fatalf("%s export %s: %v rows %d", list, who, e, len(rows))
+			}
+			for _, row := range rows[1:] {
+				column := 3
+				if list == "movements" {
+					column = 5
+				}
+				if !contains(warehouses, row[column]) {
+					t.Fatalf("%s export %s has another warehouse: %v", list, who, row)
+				}
+			}
+		}
+	}
+}

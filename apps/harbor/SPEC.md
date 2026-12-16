@@ -28,6 +28,22 @@ The intended result is a substantial working business simulation with persistent
 
 This document specifies future work. It introduces no implementation, no new public Klar API and no claim that the current library already meets the requirements. Numeric thresholds below are proposed acceptance targets, to be frozen before measured trials.
 
+### 0.1 List contract (H9)
+
+Every list answers the query contract of COMMON 1.12; the code is `server/list.go` (`List`, `paged`, `scrolled`).
+
+| Route | Answer |
+| --- | --- |
+| `P/{kind}` (customers, orders, products, purchases, shipments, invoices and the other record kinds) | `{items, total, page, pageSize, snapshot, create}`; `items` are typed rows |
+| `P/stock-levels`, `P/batches`, `P/audit` | the same shape, paged |
+| `P/movements` | the scrolling stock ledger: `{items, total, offset, limit, sum}`, asked with the blocks `offset` (0-based) and `limit` (default 100, at most 200); `sum` is the quantity total of the match; a block answer never carries `page` and a paged list never takes `offset` or `limit` (422) |
+| `P/lookup/{kind}?q=&ids=` | at most 25 options `{id, label, description}`; `ids` resolves labels for stored values |
+| `P/{list}/export.csv` | the same filters as the list, UTF-8 with BOM, formula-safe cells, cut at a row limit with a note row, one `export.csv` audit row; lists: orders, customers, invoices, stock-levels, movements, audit |
+
+An unknown `sort` key, filter or malformed date is 422 `validation` naming the parameter. The order always ends with the primary key.
+
+Warehouse scope: a `warehouse` member with a non-empty `warehouses` list (Sam: Oslo and Drammen, Ingrid: Bergen) sees only rows of those warehouses in `P/stock-levels`, `P/batches` and `P/movements` (including `total` and `sum`) and in the exports of stock-levels and movements. An empty list and every other role see all. Test: `TestStockListsScopedToWarehouses`.
+
 ## 1 Reading paths
 
 | Reader | Start with | Then read |
