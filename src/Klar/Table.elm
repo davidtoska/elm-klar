@@ -711,6 +711,14 @@ chose "Select all N matching": every row that matches the current `query` is
 selected, except the ids in `except` (the table cannot list rows it never
 received). A new search or filter drops it, because it would then mean other
 rows.
+
+A bulk action on a server-paged table sends the selection as it is, never a
+list of ids gathered page by page: `Selected ids` as the ids, `AllMatching
+{ except }` as the current `query` (`encodeQuery`) with `except`, and the server
+acts on every row its own filter for that query finds, minus `except`. In a
+[Klar.ServerList](Klar-ServerList), `ServerList.target` gives the same two
+cases with the filter bar's rule added.
+
 -}
 type Selection id
     = Selected (List id)
@@ -2295,6 +2303,11 @@ match is highlighted. Escape clears the box and is used up (its default is
 prevented, so a dialog that closes only on an Escape nothing inside took stays
 open); an Escape in the empty box is left to the dialog. In server mode the table
 only records the text (see `query`).
+
+The box has the DOM id `<tableId>-search` (the `init` id plus `-search`), so a
+"press / to search" shortcut ([Klar.Shortcut](Klar-Shortcut)) focuses it with
+`Klar.focus (tableId ++ "-search") NoOp`.
+
 -}
 searchable : Attribute id row msg
 searchable =
