@@ -2405,14 +2405,54 @@ maxSelection arg1 =
     fromCoreAttribute (Config.maxSelection arg1)
 
 
-{-| Buttons for the bar that covers the toolbar while rows are selected, next to
-the count, the export menu and a Cancel button that clears the selection. Your
-buttons send plain messages: read `selection` in your update, which is
+{-| Controls for the bar that covers the toolbar while rows are selected, next to
+the count, the export menu and a Cancel button that clears the selection. Any
+small control fits: a `Button.small`, a [Klar.Select](Klar-Select) with
+`Select.size Small` for an action that takes a value (a tag, a status), a
+[Klar.Menu](Klar-Menu) with `Menu.trigger [ Button.small ]`, or a
+[Klar.SplitButton](Klar-SplitButton) with `SplitButton.small`. Their lists open
+over the table, and Escape closes the list only: the selection and the bar stay.
+The controls send plain messages: read `selection` in your update, which is
 `AllMatching { except }` after "Select all N matching" in server mode (then
-`selectedIds` is `[]`). Use small buttons; it also turns on `selectable`, and like
-it needs `rowId`: without it the table draws no checkboxes and no bar.
+`selectedIds` is `[]`). It also turns on `selectable`, and like it needs `rowId`:
+without it the table draws no checkboxes and no bar. When the bar wraps in a
+narrow table, the actions go to a line of their own.
 
     Table.bulkActions [ Button.view [ Button.small, Button.onClick DeleteSelected ] "Delete" ]
+
+"Tag selected" as a Select (the `Small` of [Klar.Theme](Klar-Theme)): when its
+value changes, tag the selected rows and empty it again, ready for the next tag.
+Focus stays on the field.
+
+    -- view
+    Table.bulkActions
+        [ Select.view TagMsg
+            [ Select.label "Tag selected"
+            , Select.labelHidden
+            , Select.placeholder "Tag selected"
+            , Select.size Small
+            , Select.options (List.map (\tag -> Select.option tag tag) tags)
+            ]
+            model.tagPicker
+        ]
+
+    -- update
+    TagMsg inner ->
+        let
+            ( picker, cmd ) =
+                Select.update inner model.tagPicker
+        in
+        case Select.value picker of
+            Just tag ->
+                ( { model | tagPicker = Select.setValue Nothing picker }
+                , Cmd.batch
+                    [ Cmd.map TagMsg cmd
+                    , Api.tagOrders tag (Table.selection orderIds model.table)
+                    ]
+                )
+
+            Nothing ->
+                ( { model | tagPicker = picker }, Cmd.map TagMsg cmd )
 
 -}
 bulkActions : List (Html msg) -> Attribute id row msg
