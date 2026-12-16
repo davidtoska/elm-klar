@@ -1,0 +1,456 @@
+module Page.Incidents exposing (Model, Msg, init, update, urlChanged, view)
+
+{-| Screen 15: the incidents. A `ServerList` whose filter travels as `rule=`, saved views kept on the server (the
+two shared ones are locked), bulk acknowledge and resolve over picked rows or over everything the filter matches
+(which asks first, with the filter in words), and the server's CSV.
+-}
+
+import Api
+import Api.Catalogue as Catalogue
+import Api.Incidents as Incidents exposing (Row)
+import Context exposing (Context, Out(..))
+import Copy.Incidents as Copy
+import Html exposing (Html)
+import Html.Attributes as Attr
+import Json.Decode as D
+import Json.Encode as E
+import Klar.Button as Button
+import Klar.ConfirmDialog as ConfirmDialog
+import Klar.Date as Date
+import Klar.FilterBar as FilterBar
+import Klar.Format as Format
+import Klar.Ids as Ids
+import Klar.Layout as Layout
+import Klar.Link as Link
+import Klar.Locale exposing (Locale)
+import Klar.Overlay exposing (Overlay)
+import Klar.PageHeader as PageHeader
+import Klar.Rule as Rule
+import Klar.SavedViews as SavedViews
+import Klar.ServerList as ServerList
+import Klar.Settings as Settings
+import Klar.Table as Table
+import Klar.Text as Text
+import Klar.Theme as Theme
+import Page.Incident.Cards as Cards
+import Route
+import Time
+import Ui
+import Ui.Signals as Signals
+
+
+type alias Pending =
+    { action : String
+    , request : { action : String, numbers : List Int, matching : Maybe { q : String, rule : String, except : List Int } }
+    , count : Int
+    , words : String
+    }
+
+
+type alias Model =
+    { list : ServerList.State Int Row
+    , last : Maybe ServerList.Request
+    , confirm : ConfirmDialog.State
+    , pending : Maybe Pending
+    , counter : Int
+    }
+
+
+type Msg
+    = ListMsg (ServerList.Msg Row)
+    | GotRows ServerList.Request (Result Api.Failure (ServerList.Answer Row))
+    | GotViews (Result Api.Failure (List SavedViews.SavedView))
+    | SavedViewsDone (Result Api.Failure ())
+    | Open Row
+    | Ask String
+    | ConfirmMsg ConfirmDialog.Msg
+    | Confirmed
+    | BulkDone (Result Api.Failure Incidents.Bulk)
+
+
+init : Context -> String -> ( Model, Cmd Msg, List Out )
+init ctx query =
+    let
+        base =
+            (ServerList.init "incidents" []).state
+
+        asked =
+            ServerList.fromQueryString query base
+
+        step =
+            if List.isEmpty asked.requests then
+                ServerList.refresh asked.state
+
+            else
+                asked
+
+        ( model, cmd, outs ) =
+            follow ctx { list = base, last = Nothing, confirm = ConfirmDialog.init "bulk-dialog", pending = Nothing, counter = 0 } step
+    in
+    ( model, Cmd.batch [ cmd, loadViews ctx ], outs )
+
+
+urlChanged : Context -> String -> Model -> ( Model, Cmd Msg, List Out )
+urlChanged ctx query model =
+    if query == ServerList.toQueryString model.list then
+        ( model, Cmd.none, [] )
+
+    else
+        follow ctx model (ServerList.fromQueryString query model.list)
+
+
+loadViews : Context -> Cmd Msg
+loadViews ctx =
+    Api.get (Settings.locale ctx.settings)
+        "/saved-views/incidents"
+        (D.list (D.oneOf [ D.map Just SavedViews.decoder, D.succeed Nothing ]) |> D.map (List.filterMap identity))
+        GotViews
+
+
+saveViews : Context -> Model -> List SavedViews.SavedView -> ( Model, Cmd Msg )
+saveViews ctx model views =
+    ( { model | counter = model.counter + 1 }
+    , Api.send (Settings.locale ctx.settings)
+        "PUT"
+        "/saved-views/incidents"
+        (ctx.keySeed ++ "-views-" ++ String.fromInt model.counter)
+        -- the shared, locked views are the server's: SavedViews.encode does not carry the lock, so they are not sent back
+        (Just (E.list SavedViews.encode (List.filter (.isLocked >> not) views)))
+        (D.succeed ())
+        SavedViewsDone
+    )
+
+
+follow : Context -> Model -> ServerList.Step Int Row -> ( Model, Cmd Msg, List Out )
+follow ctx model step =
+    let
+        ( kept, saveCmd ) =
+            case step.save of
+                Just views ->
+                    saveViews ctx { model | list = step.state } views
+
+                Nothing ->
+                    ( { model | list = step.state }, Cmd.none )
+    in
+    ( { kept | last = List.head (List.reverse step.requests) |> orKeep model.last }
+    , Cmd.batch (saveCmd :: Cmd.map ListMsg step.cmd :: List.map (fetch ctx) step.requests)
+    , if List.isEmpty step.requests then
+        []
+
+      else
+        [ Replace ("/incidents?" ++ ServerList.toQueryString step.state) ]
+    )
+
+
+orKeep : Maybe a -> Maybe a -> Maybe a
+orKeep old new =
+    case new of
+        Just _ ->
+            new
+
+        Nothing ->
+            old
+
+
+fetch : Context -> ServerList.Request -> Cmd Msg
+fetch ctx request =
+    Api.get (Settings.locale ctx.settings)
+        (Api.listUrl "/incidents" request)
+        (Catalogue.answerDecoder Incidents.rowDecoder)
+        (GotRows request)
+
+
+update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
+update ctx msg model =
+    let
+        l =
+            Settings.locale ctx.settings
+    in
+    case msg of
+        ListMsg inner ->
+            follow ctx model (ServerList.update inner model.list)
+
+        GotRows request (Err failure) ->
+            if Api.endsSession failure then
+                ( model, Cmd.none, [ SessionEnded ] )
+
+            else
+                follow ctx model (ServerList.update (ServerList.got request (Err (Api.toProblem failure))) model.list)
+
+        GotRows request (Ok answer) ->
+            follow ctx model (ServerList.update (ServerList.got request (Ok answer)) model.list)
+
+        GotViews (Ok views) ->
+            follow ctx model (ServerList.setViews views model.list)
+
+        GotViews (Err failure) ->
+            ( model, Cmd.none, onlyIf (Api.endsSession failure) SessionEnded )
+
+        SavedViewsDone (Err failure) ->
+            ( model
+            , Cmd.none
+            , [ if Api.endsSession failure then
+                    SessionEnded
+
+                else
+                    Notify Theme.Danger failure.message
+              ]
+            )
+
+        SavedViewsDone (Ok _) ->
+            ( model, Cmd.none, [] )
+
+        Open row ->
+            ( model, Cmd.none, [ Go (Route.Incident row.number) ] )
+
+        Ask action ->
+            case ServerList.target Ids.int model.list of
+                Nothing ->
+                    ( model, Cmd.none, [] )
+
+                Just (ServerList.Picked numbers) ->
+                    send ctx model { action = action, numbers = numbers, matching = Nothing }
+
+                Just (ServerList.Matching m) ->
+                    let
+                        count =
+                            Maybe.withDefault 0 (ServerList.total model.list) - List.length m.except
+
+                        pending =
+                            { action = action
+                            , request =
+                                { action = action
+                                , numbers = []
+                                , matching =
+                                    Just
+                                        { q = m.query.search
+                                        , rule =
+                                            if Rule.isEmpty m.rule then
+                                                ""
+
+                                            else
+                                                E.encode 0 (Rule.encode m.rule)
+                                        , except = m.except
+                                        }
+                                }
+                            , count = count
+                            , words = Copy.matchWords l m.query.search (Rule.describe l (fields l ctx) m.rule)
+                            }
+
+                        ( confirm, cmd ) =
+                            ConfirmDialog.open ("bulk-" ++ action) model.confirm
+                    in
+                    ( { model | confirm = confirm, pending = Just pending }, Cmd.map ConfirmMsg cmd, [] )
+
+        ConfirmMsg inner ->
+            let
+                ( confirm, cmd ) =
+                    ConfirmDialog.update inner model.confirm
+            in
+            ( { model | confirm = confirm }, Cmd.map ConfirmMsg cmd, [] )
+
+        Confirmed ->
+            case model.pending of
+                Just pending ->
+                    send ctx { model | confirm = ConfirmDialog.setBusy model.confirm } pending.request
+
+                Nothing ->
+                    ( model, Cmd.none, [] )
+
+        BulkDone (Ok result) ->
+            let
+                ( confirm, cmd ) =
+                    ConfirmDialog.close model.confirm
+
+                action =
+                    Maybe.map .action model.pending |> Maybe.withDefault "ack"
+
+                cleared =
+                    (ServerList.mapTable Table.clearSelection model.list).state
+
+                ( next, listCmd, outs ) =
+                    follow ctx { model | confirm = confirm, pending = Nothing } (ServerList.refresh cleared)
+
+                reason =
+                    List.head result.skipped |> Maybe.map .reason
+            in
+            ( next
+            , Cmd.batch [ Cmd.map ConfirmMsg cmd, listCmd ]
+            , Notify (toneOf result) (Copy.bulkResult l action (List.length result.done) (List.length result.skipped) reason) :: outs
+            )
+
+        BulkDone (Err failure) ->
+            if Api.endsSession failure then
+                ( model, Cmd.none, [ SessionEnded ] )
+
+            else
+                ( { model | confirm = ConfirmDialog.setFailed (Api.toProblem failure) model.confirm }, Cmd.none, [ Notify Theme.Danger failure.message ] )
+
+
+toneOf : Incidents.Bulk -> Theme.Tone
+toneOf result =
+    if List.isEmpty result.skipped then
+        Theme.Success
+
+    else
+        Theme.Warning
+
+
+send : Context -> Model -> { action : String, numbers : List Int, matching : Maybe { q : String, rule : String, except : List Int } } -> ( Model, Cmd Msg, List Out )
+send ctx model request =
+    ( { model | counter = model.counter + 1, pending = Just (pendingOf model request) }
+    , Incidents.bulk (Settings.locale ctx.settings) (ctx.keySeed ++ "-bulk-" ++ String.fromInt model.counter) request BulkDone
+    , []
+    )
+
+
+pendingOf : Model -> { action : String, numbers : List Int, matching : Maybe { q : String, rule : String, except : List Int } } -> Pending
+pendingOf model request =
+    case model.pending of
+        Just p ->
+            p
+
+        Nothing ->
+            { action = request.action, request = request, count = List.length request.numbers, words = "" }
+
+
+onlyIf : Bool -> a -> List a
+onlyIf yes value =
+    if yes then
+        [ value ]
+
+    else
+        []
+
+
+fields : Locale -> Context -> List (Rule.Field Row)
+fields l _ =
+    [ Rule.choiceField "status" (Copy.statusColumn l) (List.map (\v -> { value = v, label = Copy.statusName l v }) [ "triggered", "acknowledged", "mitigated", "resolved" ]) .status
+        |> Rule.withOperators [ Rule.Is, Rule.IsAnyOf ]
+    , Rule.choiceField "severity" (Copy.severityColumn l) (List.map (\v -> { value = v, label = Copy.severityName l v }) [ "sev1", "sev2", "sev3", "sev4" ]) .severity
+        |> Rule.withOperators [ Rule.Is, Rule.IsAnyOf ]
+    , Rule.textField "service" (Copy.serviceColumn l) (.service >> .key)
+        |> Rule.withOperators [ Rule.Is ]
+    , Rule.textField "commander" (Copy.commanderColumn l) (.commander >> Maybe.map .name >> Maybe.withDefault "")
+    , Rule.dateField "opened" (Copy.openedColumn l) (.openedAt >> Date.fromPosix Time.utc >> Just)
+    ]
+
+
+columns : Context -> List (Table.Column Row Msg)
+columns ctx =
+    let
+        l =
+            Settings.locale ctx.settings
+
+        id =
+            Table.columnId
+
+        now =
+            Signals.nowOf ctx.settings
+    in
+    [ Table.custom (id "number")
+        (Copy.numberColumn l)
+        (\row -> Link.view [ Link.settings ctx.settings ] (Link.internal (Route.href (Route.Incident row.number))) (Copy.label row.number))
+        [ Table.width 110, Table.sortNumber (.number >> toFloat) ]
+    , Table.badge (id "severity") (Copy.severityColumn l) (\row -> ( Cards.tone row.severity, Copy.severityName l row.severity )) [ Table.width 100 ]
+    , Table.badge (id "status") (Copy.statusColumn l) (\row -> ( Cards.tone row.status, Copy.statusName l row.status )) [ Table.width 140 ]
+    , Table.text (id "title") (Copy.titleColumn l) .title [ Table.minWidth 260 ]
+    , Table.text (id "service") (Copy.serviceColumn l) (.service >> .name) [ Table.width 150 ]
+    , Table.text (id "commander") (Copy.commanderColumn l) (.commander >> Maybe.map .name >> Maybe.withDefault (Copy.none l)) [ Table.width 150 ]
+    , Table.text (id "opened") (Copy.openedColumn l) (.openedAt >> Ui.timeText ctx.settings) [ Table.width 170 ]
+    , Table.text (id "duration")
+        (Copy.durationColumn l)
+        (\row -> Format.duration l (Time.posixToMillis (Maybe.withDefault now row.resolvedAt) - Time.posixToMillis row.openedAt))
+        [ Table.width 110, Table.alignRight, Table.unsortable ]
+    ]
+
+
+bulkButtons : Context -> List (Html Msg)
+bulkButtons ctx =
+    let
+        l =
+            Settings.locale ctx.settings
+
+        button action label =
+            Button.view [ Button.small, Button.id ("bulk-" ++ action), Button.onClick (Ask action), Button.settings ctx.settings ] label
+    in
+    if ctx.can "incident.respond" then
+        [ button "ack" (Copy.ackLabel l), button "resolve" (Copy.resolveLabel l) ]
+
+    else
+        []
+
+
+view : Context -> Model -> { header : Html Msg, body : Html Msg, overlays : List (Overlay Msg) }
+view ctx model =
+    let
+        l =
+            Settings.locale ctx.settings
+
+        csv =
+            case model.last of
+                Just request ->
+                    Api.listUrl "/incidents/export.csv" { request | offset = 0 }
+
+                Nothing ->
+                    "/incidents/export.csv"
+    in
+    { header =
+        PageHeader.view
+            [ PageHeader.title (Copy.listTitle l)
+            , PageHeader.subtitle (Copy.listLead l)
+            , PageHeader.actions
+                (List.filterMap identity
+                    [ Just (Html.a [ Attr.id "incidents-csv", Attr.href ("/api" ++ csv), Attr.attribute "download" "incidents.csv" ] [ Text.text (Copy.exportCsv l) ])
+                    ]
+                )
+            ]
+    , body =
+        Layout.stack [ Layout.gap 3 ]
+            [ Layout.row [ Layout.gap 2, Layout.alignStart, Layout.wrap ]
+                [ ServerList.viewSavedViews ListMsg [ SavedViews.label (Copy.viewsLabel l), SavedViews.settings ctx.settings ] model.list
+                , ServerList.viewFilterBar ListMsg
+                    [ FilterBar.fields (fields l ctx), FilterBar.ariaLabel (Copy.listAria l), FilterBar.settings ctx.settings ]
+                    model.list
+                ]
+            , ServerList.viewTable ListMsg
+                [ Table.columns (columns ctx)
+                , Table.rowId Ids.int .number
+                , Table.rowLabel (.number >> Copy.label)
+                , Table.ariaLabel (Copy.listAria l)
+                , Table.searchable
+                , Table.searchPlaceholder (Copy.searchPlaceholder l)
+                , Table.bulkActions (bulkButtons ctx)
+                , Table.onRowClick Open
+                , Table.settings ctx.settings
+                ]
+                model.list
+            ]
+    , overlays = [ dialog ctx model ]
+    }
+
+
+dialog : Context -> Model -> Overlay Msg
+dialog ctx model =
+    let
+        l =
+            Settings.locale ctx.settings
+
+        ( action, count, words ) =
+            case model.pending of
+                Just p ->
+                    ( p.action, p.count, p.words )
+
+                Nothing ->
+                    ( "ack", 0, "" )
+    in
+    ConfirmDialog.view ConfirmMsg
+        [ ConfirmDialog.message (Copy.bulkAsk l action count words)
+        , ConfirmDialog.confirmLabel (Copy.bulkConfirm l action count)
+        , ConfirmDialog.cancelLabel (Copy.cancel l)
+        , ConfirmDialog.tone Theme.Warning
+        , ConfirmDialog.onConfirm Confirmed
+        , ConfirmDialog.settings ctx.settings
+        ]
+        model.confirm
+        (Copy.bulkTitle l action)

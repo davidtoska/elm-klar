@@ -23,6 +23,9 @@ type Route
     | AlertRules
     | AlertRule Int
     | Silences
+    | Incidents
+    | Incident Int
+    | PrintIncident Int
     | Planned { path : String, permission : String }
     | NotFound
 
@@ -47,6 +50,10 @@ parser =
         , Parser.map AlertRules (Parser.s "alert-rules")
         , Parser.map AlertRule (Parser.s "alert-rules" </> Parser.int)
         , Parser.map Silences (Parser.s "silences")
+        , Parser.map Incidents (Parser.s "incidents")
+        , Parser.map Incident (Parser.s "incidents" </> Parser.int)
+        , Parser.map PrintIncident (Parser.s "print" </> Parser.s "incident" </> Parser.int)
+        , Parser.map (planned "/incidents/new" "incident.declare") (Parser.s "incidents" </> Parser.s "new")
         , Parser.map (planned "/audit" "audit.read") (Parser.s "audit")
         , Parser.map (planned "/admin/users" "user.admin") (Parser.s "admin" </> Parser.s "users")
         ]
@@ -96,6 +103,15 @@ href route =
         Silences ->
             "/silences"
 
+        Incidents ->
+            "/incidents"
+
+        Incident n ->
+            "/incidents/" ++ String.fromInt n
+
+        PrintIncident n ->
+            "/print/incident/" ++ String.fromInt n
+
         Planned p ->
             p.path
 
@@ -137,6 +153,15 @@ permission route =
 
         ServiceEdit _ ->
             Just "service.edit"
+
+        Incidents ->
+            Just "incident.read"
+
+        Incident _ ->
+            Just "incident.read"
+
+        PrintIncident _ ->
+            Just "incident.read"
 
         Planned p ->
             Just p.permission
@@ -183,6 +208,12 @@ key route =
         Silences ->
             "silences"
 
+        Incidents ->
+            "incidents"
+
+        Incident _ ->
+            "incidents"
+
         _ ->
             ""
 
@@ -211,6 +242,15 @@ title locale route =
 
         Silences ->
             pick "Silences" "Stanser"
+
+        Incidents ->
+            pick "Incidents" "Hendelser"
+
+        Incident n ->
+            "INC-" ++ String.fromInt n
+
+        PrintIncident n ->
+            "INC-" ++ String.fromInt n
 
         SignIn ->
             pick "Sign in" "Logg inn"

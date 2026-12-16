@@ -21,8 +21,6 @@ import Klar.Shortcut as Shortcut
 import Klar.ShortcutHelp as ShortcutHelp
 import Klar.Toast as Toast
 import Live
-import Page.NoAccess as NoAccess
-import Page.NotFound as NotFound
 import Page.Settings as SettingsPage
 import Page.SignIn as SignIn
 import Pages
@@ -32,10 +30,12 @@ import Shell
 import Task
 import Time
 import Url exposing (Url)
-import Url.Builder
 
 
 port savePreferences : String -> Cmd msg
+
+
+port printPage : () -> Cmd msg
 
 
 
@@ -138,7 +138,7 @@ subscriptions model =
         , case model.auth of
             SignedIn _ ->
                 Sub.batch
-                    [ Shortcut.subscription ShortcutMsg (Shell.shortcuts model.settings messages) model.shortcuts
+                    [ Shortcut.subscription ShortcutMsg (keys model) model.shortcuts
                     , Sub.map PageMsg (Pages.subscriptions model.page)
                     , Sub.map LiveMsg (Live.subscriptions model.live)
                     ]
@@ -264,7 +264,7 @@ update msg model =
         ShortcutMsg inner ->
             let
                 ( state, fired ) =
-                    Shortcut.update (Shell.shortcuts model.settings messages) inner model.shortcuts
+                    Shortcut.update (keys model) inner model.shortcuts
             in
             case fired of
                 Just next ->
@@ -481,6 +481,9 @@ carryOut out ( model, cmd ) =
         Go route ->
             go route ( model, cmd )
 
+        PrintPage ->
+            ( model, Cmd.batch [ cmd, printPage () ] )
+
         SessionEnded ->
             endSession model |> Tuple.mapSecond (\more -> Cmd.batch [ cmd, more ])
 
@@ -505,16 +508,12 @@ messages =
 
 view : Model -> Browser.Document Msg
 view model =
-    let
-        l =
-            Settings.locale model.settings
-    in
-    { title = Copy.pageTitle l (Route.title l model.route)
+    { title = Copy.pageTitle (Settings.locale model.settings) (Route.title (Settings.locale model.settings) model.route)
     , body =
-        [ Klar.stylesheetFor model.settings
+        [ Klar.stylesheetFor (Pages.styleSettings model.page model.settings)
         , case model.auth of
             SignedIn session ->
-                frame model (context session model)
+                Pages.printView (context session model) model.page |> Maybe.map (Html.map PageMsg) |> Maybe.withDefault (frame model (context session model))
 
             SignedOut state ->
                 Overlay.host
@@ -529,37 +528,21 @@ view model =
     }
 
 
-type alias Parts =
-    { header : Html Msg, body : Html Msg, overlays : List (Overlay Msg) }
-
-
-mapParts : (a -> Msg) -> { header : Html a, body : Html a, overlays : List (Overlay a) } -> Parts
+mapParts : (a -> Msg) -> { header : Html a, body : Html a, overlays : List (Overlay a) } -> { header : Html Msg, body : Html Msg, overlays : List (Overlay Msg) }
 mapParts toMsg parts =
     { header = Html.map toMsg parts.header, body = Html.map toMsg parts.body, overlays = List.map (Overlay.map toMsg) parts.overlays }
 
 
-plain : { header : Html Msg, body : Html Msg } -> Parts
+plain : { header : Html Msg, body : Html Msg } -> { header : Html Msg, body : Html Msg, overlays : List (Overlay Msg) }
 plain parts =
     { header = parts.header, body = parts.body, overlays = [] }
 
 
-pageParts : Model -> Context -> Parts
+pageParts : Model -> Context -> { header : Html Msg, body : Html Msg, overlays : List (Overlay Msg) }
 pageParts model ctx =
-    let
-        denied =
-            Route.permission model.route
-                |> Maybe.andThen
-                    (\p ->
-                        if ctx.can p then
-                            Nothing
-
-                        else
-                            Just p
-                    )
-    in
-    case ( denied, Pages.view ctx model.page, model.route ) of
-        ( Just permission, _, _ ) ->
-            plain (NoAccess.view model.settings permission)
+    case ( Pages.fixed ctx model.route, Pages.view ctx model.page, model.route ) of
+        ( Just parts, _, _ ) ->
+            plain parts
 
         ( _, Just parts, _ ) ->
             mapParts PageMsg parts
@@ -567,14 +550,25 @@ pageParts model ctx =
         ( _, _, Route.Settings ) ->
             plain { header = Html.map SettingsMsg (SettingsPage.view model.settings).header, body = Html.map SettingsMsg (SettingsPage.view model.settings).body }
 
-        ( _, _, Route.NotFound ) ->
-            plain (NotFound.view model.settings)
-
-        ( _, _, Route.Planned _ ) ->
-            plain (NotFound.view model.settings)
-
         _ ->
             { header = Html.text "", body = Html.text "", overlays = [] }
+
+
+{-| The shell's keys and those of the page that is shown.
+-}
+keys : Model -> List (Shortcut.Shortcut Msg)
+keys model =
+    Shell.shortcuts model.settings messages (pageKeys model)
+
+
+pageKeys : Model -> List (Shortcut.Shortcut Msg)
+pageKeys model =
+    case model.auth of
+        SignedIn session ->
+            Pages.shortcuts (context session model) PageMsg model.page
+
+        _ ->
+            []
 
 
 frame : Model -> Context -> Html Msg
@@ -592,6 +586,7 @@ frame model ctx =
         , help = model.help
         , toasts = model.toasts
         , shortcuts = model.shortcuts
+        , pageKeys = pageKeys model
         , live = Live.view model.settings LiveToggle model.live
         , overlays = shown.overlays ++ [ LeaveGuard.view GuardMsg [ LeaveGuard.settings model.settings ] model.guard ]
         , header = shown.header

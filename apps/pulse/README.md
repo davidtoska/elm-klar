@@ -7,7 +7,11 @@ server and SQLite (`modernc.org/sqlite`). English and Norwegian. All data is syn
 See [SPEC.md](SPEC.md) for the target and [FINDINGS.md](FINDINGS.md) for the friction met
 while using Klar. The build plan is `.autobuild/apps/pulse.md` in the autobuild checkout.
 
-## Status (slice S8, 15 Dec 2026)
+## Status (slice S18, 16 Dec 2026)
+
+S18 adds the incidents list at `/incidents` (filters, server-kept saved views with two locked shared ones, bulk acknowledge and resolve with a confirm over all matching rows, CSV), the incident page at `/incidents/:number` (state machine, keys `a` `m` `r` `n`, notes, timeline with Load more, side cards, error-rate chart, window links) and the print document `/print/incident/:number`. Tests: elm-test 82, browser file `browser-incidents.test.mjs` (9: J5, a refused second acknowledge, load more, saved views, bulk picked, bulk matching, window links, print under print media, viewer). Not built yet: Declare (S19), the incident menu and Roll back (S19), public updates (S21).
+
+## Earlier status (slice S8, 15 Dec 2026)
 
 S8 adds the Overview at `/` (tiles, health matrix, request and error lines, recent deploys), the time range bar (range, compare, refresh and pause, all in the address), the golden-signal charts on the service page, the Live mark with the `/api/changes` poll, and the Simulator at `/simulator`. Run B16 finished it: a custom range (two date-time pickers, `since=&until=` in the address), a click on a chart point narrows the range one step, and a failed refresh shows the stale notice. Tests: elm-test 60, browser files `browser.test.mjs` (16), `browser-telemetry.test.mjs` (2), `browser-observe.test.mjs` (7: J1 range, narrow, custom, tile, stale, simulator, C16).
 

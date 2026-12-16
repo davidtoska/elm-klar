@@ -80,10 +80,24 @@ func (s *Server) putSavedViews(c *Ctx) (any, error) {
 	if err = c.Decode(&in); err != nil {
 		return nil, err
 	}
+	// A shared view that comes back without its lock (SavedViews.encode does not write isLocked) is still the shared one.
+	shared, err := readViews(c.DB, nil, list)
+	if err != nil {
+		return nil, err
+	}
+	sharedKeys := map[string]bool{}
+	for _, v := range shared {
+		if k, _ := v["key"].(string); k != "" {
+			sharedKeys[k] = true
+		}
+	}
 	fields := map[string]string{}
 	own := []map[string]any{}
 	for i, v := range in {
 		if locked, _ := v["isLocked"].(bool); locked {
+			continue
+		}
+		if k, _ := v["key"].(string); sharedKeys[k] {
 			continue
 		}
 		if name, _ := v["name"].(string); strings.TrimSpace(name) == "" {

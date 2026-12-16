@@ -8,6 +8,7 @@ import Api.Catalogue exposing (ServiceRow)
 import Context exposing (Context)
 import Copy
 import Copy.Alerts as Alerts
+import Copy.Incidents as Incidents
 import Copy.Logs as Logs
 import Copy.Observe as Observe
 import Html exposing (Html)
@@ -42,8 +43,8 @@ type alias Messages msg =
     }
 
 
-shortcuts : Settings -> Messages msg -> List (Shortcut.Shortcut msg)
-shortcuts settings messages =
+shortcuts : Settings -> Messages msg -> List (Shortcut.Shortcut msg) -> List (Shortcut.Shortcut msg)
+shortcuts settings messages pageKeys =
     let
         l =
             Settings.locale settings
@@ -55,9 +56,11 @@ shortcuts settings messages =
         |> Shortcut.inInputs
     , goTo 'h' Route.Home (Observe.goToOverview l)
     , goTo 's' Route.Services (Copy.goToServices l)
+    , goTo 'i' Route.Incidents (Incidents.goToIncidents l)
     , goTo 'p' Route.Settings (Copy.goToSettings l)
     , Shortcut.shortcut (Shortcut.char '?') (Copy.helpGroupGeneral l) (Copy.showShortcuts l) messages.openHelp
     ]
+        ++ pageKeys
 
 
 navigation : Context -> List (SideNav.Entry String msg)
@@ -74,6 +77,11 @@ navigation ctx =
         (List.concat
             [ if ctx.can "service.read" then
                 [ item Route.Home (Observe.navOverview l) Icon.activity, item Route.Services (Copy.navServices l) Icon.server ]
+
+              else
+                []
+            , if ctx.can "incident.read" then
+                [ item Route.Incidents (Incidents.navIncidents l) Icon.alertOctagon ]
 
               else
                 []
@@ -112,6 +120,12 @@ paletteSections ctx messages hits =
                 else
                     []
                )
+            ++ (if ctx.can "incident.read" then
+                    [ CommandPalette.item (Incidents.goToIncidents l) (messages.go Route.Incidents) |> CommandPalette.withIcon Icon.alertOctagon ]
+
+                else
+                    []
+               )
             ++ [ CommandPalette.item (Copy.goToServices l) (messages.go Route.Services) |> CommandPalette.withIcon Icon.server
                , CommandPalette.item (Copy.goToSettings l) (messages.go Route.Settings) |> CommandPalette.withIcon Icon.settings
                , CommandPalette.item (Copy.signOut l) messages.signOut |> CommandPalette.withIcon Icon.logOut
@@ -131,6 +145,7 @@ type alias Parts msg =
     , help : ShortcutHelp.State
     , toasts : Toast.State msg
     , shortcuts : Shortcut.State
+    , pageKeys : List (Shortcut.Shortcut msg)
     , overlays : List (Overlay msg)
     , live : Html msg
     , header : Html msg
@@ -151,7 +166,7 @@ frame ctx messages parts =
             Settings.locale settings
 
         listing =
-            shortcuts settings messages
+            shortcuts settings messages parts.pageKeys
     in
     AppShell.view
         [ AppShell.state messages.shell parts.shell

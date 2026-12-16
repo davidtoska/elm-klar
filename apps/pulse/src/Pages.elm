@@ -1,4 +1,4 @@
-module Pages exposing (Msg, Page, isDirty, none, open, subscriptions, update, urlChanged, view)
+module Pages exposing (Msg, Page, fixed, isDirty, none, open, printView, shortcuts, styleSettings, subscriptions, update, urlChanged, view)
 
 {-| The pages that keep a model: which one is shown, its messages, and the step from a route to a
 page. Main keeps the session, the shell and the guard; this module keeps it under its size limit
@@ -9,10 +9,18 @@ import Context exposing (Context, Out)
 import Html exposing (Html)
 import Klar.Form as Form
 import Klar.Overlay as Overlay exposing (Overlay)
+import Klar.Settings as Settings exposing (Settings)
+import Klar.Shortcut as Shortcut
+import Klar.Theme as Theme
 import Page.AlertRule as AlertRule
 import Page.AlertRules as AlertRules
+import Page.Incident as Incident
+import Page.Incidents as Incidents
 import Page.Logs as Logs
+import Page.NoAccess as NoAccess
+import Page.NotFound as NotFound
 import Page.Overview as Overview
+import Page.PrintIncident as PrintIncident
 import Page.Service as Service
 import Page.ServiceForm as ServiceForm
 import Page.Services as Services
@@ -32,6 +40,9 @@ type Page
     | AlertRulesPage AlertRules.Model
     | AlertRulePage AlertRule.Model
     | SilencesPage Silences.Model
+    | IncidentsPage Incidents.Model
+    | IncidentPage Incident.Model
+    | PrintIncidentPage PrintIncident.Model
 
 
 type Msg
@@ -44,6 +55,9 @@ type Msg
     | AlertRulesMsg AlertRules.Msg
     | AlertRuleMsg AlertRule.Msg
     | SilencesMsg Silences.Msg
+    | IncidentsMsg Incidents.Msg
+    | IncidentMsg Incident.Msg
+    | PrintIncidentMsg PrintIncident.Msg
 
 
 type alias Step =
@@ -83,6 +97,15 @@ open ctx route query =
         Route.Silences ->
             Silences.init ctx query |> step SilencesPage SilencesMsg
 
+        Route.Incidents ->
+            Incidents.init ctx query |> step IncidentsPage IncidentsMsg
+
+        Route.Incident number ->
+            Incident.init ctx number |> step IncidentPage IncidentMsg
+
+        Route.PrintIncident number ->
+            PrintIncident.init ctx number |> step PrintIncidentPage PrintIncidentMsg
+
         Route.Services ->
             Services.init ctx query |> step ServicesPage ServicesMsg
 
@@ -115,6 +138,16 @@ urlChanged ctx route query page =
 
         ( SilencesPage model, Route.Silences ) ->
             Just (Silences.urlChanged ctx query model |> step SilencesPage SilencesMsg)
+
+        ( IncidentsPage model, Route.Incidents ) ->
+            Just (Incidents.urlChanged ctx query model |> step IncidentsPage IncidentsMsg)
+
+        ( IncidentPage model, Route.Incident number ) ->
+            if number == model.number then
+                Just ( page, Cmd.none, [] )
+
+            else
+                Nothing
 
         ( ServicesPage model, Route.Services ) ->
             Just (Services.urlChanged ctx query model |> step ServicesPage ServicesMsg)
@@ -150,6 +183,15 @@ update ctx msg page =
 
         ( SilencesMsg inner, SilencesPage model ) ->
             Silences.update ctx inner model |> step SilencesPage SilencesMsg
+
+        ( IncidentsMsg inner, IncidentsPage model ) ->
+            Incidents.update ctx inner model |> step IncidentsPage IncidentsMsg
+
+        ( IncidentMsg inner, IncidentPage model ) ->
+            Incident.update ctx inner model |> step IncidentPage IncidentMsg
+
+        ( PrintIncidentMsg inner, PrintIncidentPage model ) ->
+            PrintIncident.update ctx inner model |> step PrintIncidentPage PrintIncidentMsg
 
         ( ServicesMsg inner, ServicesPage model ) ->
             Services.update ctx inner model |> step ServicesPage ServicesMsg
@@ -232,5 +274,75 @@ view ctx page =
         FormPage model ->
             Just (mapParts FormMsg (ServiceForm.view ctx model))
 
-        NoPage ->
+        IncidentsPage model ->
+            Just (mapParts IncidentsMsg (Incidents.view ctx model))
+
+        IncidentPage model ->
+            Just (mapParts IncidentMsg (Incident.view ctx model))
+
+        _ ->
             Nothing
+
+
+{-| A page that is a document of its own (COMMON 1.19): no shell, light whatever the person's mode is.
+-}
+printView : Context -> Page -> Maybe (Html Msg)
+printView ctx page =
+    case page of
+        PrintIncidentPage model ->
+            Just (Html.map PrintIncidentMsg (PrintIncident.view { ctx | settings = styleSettings page ctx.settings } model))
+
+        _ ->
+            Nothing
+
+
+styleSettings : Page -> Settings -> Settings
+styleSettings page settings =
+    case page of
+        PrintIncidentPage _ ->
+            Settings.withMode Theme.Light settings
+
+        _ ->
+            settings
+
+
+{-| What stands in place of a page: No access naming the missing permission, or Not found.
+-}
+fixed : Context -> Route -> Maybe { header : Html msg, body : Html msg }
+fixed ctx route =
+    case
+        ( Route.permission route
+            |> Maybe.andThen
+                (\p ->
+                    if ctx.can p then
+                        Nothing
+
+                    else
+                        Just p
+                )
+        , route
+        )
+    of
+        ( Just permission, _ ) ->
+            Just (NoAccess.view ctx.settings permission)
+
+        ( _, Route.NotFound ) ->
+            Just (NotFound.view ctx.settings)
+
+        ( _, Route.Planned _ ) ->
+            Just (NotFound.view ctx.settings)
+
+        _ ->
+            Nothing
+
+
+{-| The keys of the page that is shown, in the root list the shell listens to (Klar.Shortcut, "Shortcuts of one page").
+-}
+shortcuts : Context -> (Msg -> msg) -> Page -> List (Shortcut.Shortcut msg)
+shortcuts ctx wrap page =
+    case page of
+        IncidentPage _ ->
+            Incident.shortcuts ctx (IncidentMsg >> wrap)
+
+        _ ->
+            []

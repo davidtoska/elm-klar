@@ -117,7 +117,8 @@
         "apps/people/scripts/browser.test.mjs",
         "apps/people/scripts/browser-leave.test.mjs",
         "apps/people/scripts/browser-admin.test.mjs",
-        "apps/people/scripts/browser-home.test.mjs"
+        "apps/people/scripts/browser-home.test.mjs",
+        "apps/people/scripts/browser-calendar.test.mjs"
       ]
     },
     {
@@ -201,7 +202,8 @@
         "apps/pulse/scripts/browser-telemetry.test.mjs",
         "apps/pulse/scripts/browser-observe.test.mjs",
         "apps/pulse/scripts/browser-logs.test.mjs",
-        "apps/pulse/scripts/browser-alerts.test.mjs"
+        "apps/pulse/scripts/browser-alerts.test.mjs",
+        "apps/pulse/scripts/browser-incidents.test.mjs"
       ]
     },
     {

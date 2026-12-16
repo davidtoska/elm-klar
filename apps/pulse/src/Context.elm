@@ -23,3 +23,4 @@ type Out
     | Replace String
     | Go Route
     | SessionEnded
+    | PrintPage

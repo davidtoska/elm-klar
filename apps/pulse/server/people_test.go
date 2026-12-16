@@ -81,6 +81,22 @@ func TestSavedViewsLockedSurvivePut(t *testing.T) {
 	}
 }
 
+// The client's SavedViews.encode does not write isLocked: a shared view that comes back by its key is not copied.
+func TestSavedViewsSharedKeyComesBackUnlocked(t *testing.T) {
+	x := newTestServer(t)
+	var views []map[string]any
+	decodeBody(t, x.get("lead", "/api/saved-views/incidents"), &views)
+	for _, v := range views {
+		delete(v, "isLocked")
+	}
+	expect(t, x.send("lead", "PUT", "/api/saved-views/incidents", views), 200)
+	var after []map[string]any
+	decodeBody(t, x.get("lead", "/api/saved-views/incidents"), &after)
+	if len(after) != 2 || after[0]["isLocked"] != true || after[1]["isLocked"] != true {
+		t.Fatalf("the shared views were copied: %v", after)
+	}
+}
+
 func TestDemoSwitch(t *testing.T) {
 	x := newTestServer(t)
 	old := x.login("engineer")

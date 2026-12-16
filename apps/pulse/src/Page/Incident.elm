@@ -1,0 +1,633 @@
+module Page.Incident exposing (Model, Msg, init, shortcuts, update, view)
+
+{-| Screen 16: one incident, as far as reading and responding. The header with the clock since it opened,
+the timeline (newest first, "Load more"), the note composer, the state machine with its three events
+(`a` acknowledge, `m` mitigated, `r` resolve after a question, `n` note) and the side cards. A refused
+event (a second acknowledge) shows the server's sentence and the incident as it is now.
+-}
+
+import Api
+import Api.Incidents as Incidents exposing (Detail, Event)
+import Api.Telemetry as Telemetry exposing (Query)
+import Context exposing (Context, Out(..))
+import Copy.Incidents as Copy
+import Html exposing (Html)
+import Html.Attributes as Attr
+import Json.Decode as D
+import Klar.Badge as Badge
+import Klar.Button as Button
+import Klar.Card as Card
+import Klar.ConfirmDialog as ConfirmDialog
+import Klar.Format as Format
+import Klar.Layout as Layout
+import Klar.Locale exposing (Locale)
+import Klar.MarkdownEditor as MarkdownEditor
+import Klar.Overlay exposing (Overlay)
+import Klar.PageHeader as PageHeader
+import Klar.Remote as Remote exposing (Remote)
+import Klar.RemoteView as RemoteView
+import Klar.Settings as Settings
+import Klar.Shortcut as Shortcut
+import Klar.StateMachine as Machine
+import Klar.Theme as Theme
+import Klar.Timeline as Timeline
+import Page.Incident.Cards as Cards
+import Route
+import Time
+import TimeRange
+import Ui
+import Ui.Signals as Signals
+
+
+type Action
+    = Ack
+    | Mitigate
+    | Resolve
+
+
+type alias Model =
+    { number : Int
+    , detail : Remote Detail
+    , events : Remote (List Event)
+    , next : Maybe Int
+    , total : Int
+    , more : Remote Bool
+    , metric : Remote Query
+    , note : MarkdownEditor.State
+    , noting : Bool
+    , busy : Bool
+    , confirm : ConfirmDialog.State
+    , force : Maybe String
+    , counter : Int
+    }
+
+
+type Msg
+    = GotDetail Int (Result Api.Failure Detail)
+    | GotEvents Int (Result Api.Failure Incidents.EventsPage)
+    | GotMore Int (Result Api.Failure Incidents.EventsPage)
+    | GotMetric Int (Result Api.Failure Query)
+    | LoadMore
+    | Retry
+    | NoteMsg MarkdownEditor.Msg
+    | AddNote
+    | NoteAdded (Result Api.Failure Event)
+    | Do Action
+    | Done Action (Result Api.Failure Detail)
+    | ConfirmMsg ConfirmDialog.Msg
+    | ResolveConfirmed
+    | FocusNote
+
+
+init : Context -> Int -> ( Model, Cmd Msg, List Out )
+init ctx number =
+    ( { number = number
+      , detail = Remote.Loading
+      , events = Remote.Loading
+      , next = Nothing
+      , total = 0
+      , more = Remote.NotAsked
+      , metric = Remote.NotAsked
+      , note = MarkdownEditor.init "incident-note"
+      , noting = False
+      , busy = False
+      , confirm = ConfirmDialog.init "resolve-dialog"
+      , force = Nothing
+      , counter = 0
+      }
+    , Cmd.batch [ loadDetail ctx number, loadEvents ctx number ]
+    , []
+    )
+
+
+loadDetail : Context -> Int -> Cmd Msg
+loadDetail ctx number =
+    Api.get (Settings.locale ctx.settings) ("/incidents/" ++ String.fromInt number) Incidents.detailDecoder (GotDetail number)
+
+
+loadEvents : Context -> Int -> Cmd Msg
+loadEvents ctx number =
+    Api.get (Settings.locale ctx.settings) (Incidents.eventsPath number Nothing) Incidents.eventsDecoder (GotEvents number)
+
+
+{-| The error rate of the primary service from one hour before the incident opened to its end.
+-}
+loadMetric : Context -> Detail -> Cmd Msg
+loadMetric ctx d =
+    let
+        opened =
+            Time.posixToMillis d.row.openedAt
+
+        until =
+            Maybe.map Time.posixToMillis d.row.resolvedAt |> Maybe.withDefault (Time.posixToMillis (Signals.nowOf ctx.settings))
+    in
+    Telemetry.query (Settings.locale ctx.settings)
+        { metric = "error_rate"
+        , services = [ d.row.service.key ]
+        , since = opened - 3600000
+        , until = max (opened + 600000) until + 300000
+        , compare = TimeRange.NoCompare
+        }
+        (GotMetric d.row.number)
+
+
+shortcuts : Context -> (Msg -> msg) -> List (Shortcut.Shortcut msg)
+shortcuts ctx wrap =
+    let
+        l =
+            Settings.locale ctx.settings
+
+        key letter label msg =
+            Shortcut.shortcut (Shortcut.char letter) (Copy.shortcutGroup l) label (wrap msg)
+    in
+    (if ctx.can "incident.respond" then
+        [ key 'a' (Copy.ackLabel l) (Do Ack), key 'm' (Copy.mitigateLabel l) (Do Mitigate), key 'r' (Copy.resolveLabel l) (Do Resolve) ]
+
+     else
+        []
+    )
+        ++ (if ctx.can "incident.note" then
+                [ key 'n' (Copy.noteShortcut l) FocusNote ]
+
+            else
+                []
+           )
+
+
+update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
+update ctx msg model =
+    let
+        l =
+            Settings.locale ctx.settings
+
+        keyed prefix =
+            ctx.keySeed ++ "-" ++ prefix ++ String.fromInt model.counter
+    in
+    case msg of
+        GotDetail number result ->
+            if number /= model.number then
+                ( model, Cmd.none, [] )
+
+            else
+                case result of
+                    Ok detail ->
+                        ( { model | detail = Remote.settle model.detail (Ok detail), metric = Remote.refresh model.metric |> loadingIfNew }, loadMetric ctx detail, [] )
+
+                    Err failure ->
+                        ( { model | detail = Remote.settle model.detail (Err (Api.toProblem failure)) }, Cmd.none, endsOn failure )
+
+        GotEvents number result ->
+            if number /= model.number then
+                ( model, Cmd.none, [] )
+
+            else
+                case result of
+                    Ok page ->
+                        ( { model | events = Remote.Loaded page.items, next = page.nextBefore, total = page.total, more = Remote.Loaded (page.nextBefore /= Nothing) }, Cmd.none, [] )
+
+                    Err failure ->
+                        ( { model | events = Remote.settle model.events (Err (Api.toProblem failure)) }, Cmd.none, endsOn failure )
+
+        GotMore number result ->
+            if number /= model.number then
+                ( model, Cmd.none, [] )
+
+            else
+                case result of
+                    Ok page ->
+                        ( { model
+                            | events = Remote.map (\old -> old ++ page.items) model.events
+                            , next = page.nextBefore
+                            , total = page.total
+                            , more = Remote.Loaded (page.nextBefore /= Nothing)
+                          }
+                        , Cmd.none
+                        , []
+                        )
+
+                    Err failure ->
+                        ( { model | more = Remote.Failed (Api.toProblem failure) }, Cmd.none, endsOn failure )
+
+        GotMetric number result ->
+            if number /= model.number then
+                ( model, Cmd.none, [] )
+
+            else
+                case Api.settle model.metric result of
+                    ( remote, ended ) ->
+                        ( { model | metric = remote }, Cmd.none, onlyIf ended SessionEnded )
+
+        LoadMore ->
+            ( { model | more = Remote.Loading }
+            , Api.get l (Incidents.eventsPath model.number model.next) Incidents.eventsDecoder (GotMore model.number)
+            , []
+            )
+
+        Retry ->
+            ( { model | detail = Remote.refresh model.detail, events = Remote.refresh model.events }
+            , Cmd.batch [ loadDetail ctx model.number, loadEvents ctx model.number ]
+            , []
+            )
+
+        NoteMsg inner ->
+            let
+                ( note, cmd ) =
+                    MarkdownEditor.update inner model.note
+            in
+            ( { model | note = note }, Cmd.map NoteMsg cmd, [] )
+
+        FocusNote ->
+            ( model, Cmd.map NoteMsg (MarkdownEditor.focus model.note), [] )
+
+        AddNote ->
+            let
+                body =
+                    String.trim (MarkdownEditor.value model.note)
+            in
+            if String.isEmpty body || model.noting then
+                ( model, Cmd.none, [] )
+
+            else
+                ( { model | noting = True, counter = model.counter + 1 }, Incidents.addNote l (keyed "note-") model.number body NoteAdded, [] )
+
+        NoteAdded (Ok event) ->
+            ( { model
+                | noting = False
+                , note = MarkdownEditor.setValue "" model.note
+                , events = Remote.map ((::) event) model.events
+                , total = model.total + 1
+              }
+            , Cmd.none
+            , [ Notify Theme.Success (Copy.noteAdded l) ]
+            )
+
+        NoteAdded (Err failure) ->
+            ( { model | noting = False }, Cmd.none, failed failure )
+
+        Do action ->
+            case currentStatus model |> Maybe.andThen (\status -> Machine.transition action (machine l status)) of
+                Nothing ->
+                    ( model, Cmd.none, [] )
+
+                Just _ ->
+                    if model.busy then
+                        ( model, Cmd.none, [] )
+
+                    else if action == Resolve then
+                        let
+                            ( confirm, cmd ) =
+                                ConfirmDialog.open (Machine.eventId "incident-machine" Resolve (machine l (currentStatus model |> Maybe.withDefault "triggered"))) model.confirm
+                        in
+                        ( { model | confirm = confirm, force = Nothing }, Cmd.map ConfirmMsg cmd, [] )
+
+                    else
+                        ( { model | busy = True, counter = model.counter + 1 }, send ctx model action False, [] )
+
+        ResolveConfirmed ->
+            ( { model | confirm = ConfirmDialog.setBusy model.confirm, busy = True, counter = model.counter + 1 }, send ctx model Resolve (model.force /= Nothing), [] )
+
+        ConfirmMsg inner ->
+            let
+                ( confirm, cmd ) =
+                    ConfirmDialog.update inner model.confirm
+            in
+            ( { model | confirm = confirm }, Cmd.map ConfirmMsg cmd, [] )
+
+        Done action (Ok detail) ->
+            let
+                ( confirm, cmd ) =
+                    ConfirmDialog.close model.confirm
+            in
+            ( { model | busy = False, confirm = confirm, force = Nothing, detail = Remote.Loaded detail, metric = Remote.refresh model.metric }
+            , Cmd.batch [ Cmd.map ConfirmMsg cmd, loadEvents ctx model.number, loadMetric ctx detail ]
+            , [ Notify Theme.Success (Copy.done l (actionName action) (Copy.label model.number)) ]
+            )
+
+        Done _ (Err failure) ->
+            let
+                current =
+                    failure.current |> Maybe.andThen (\value -> D.decodeValue Incidents.detailDecoder value |> Result.toMaybe)
+
+                next =
+                    { model | busy = False, detail = Maybe.map Remote.Loaded current |> Maybe.withDefault model.detail }
+            in
+            if failure.status == 409 && failure.code == "alertStillFiring" then
+                ( { next | force = Just failure.message, confirm = ConfirmDialog.setFailed (Api.toProblem failure) model.confirm }, Cmd.none, [] )
+
+            else if Api.endsSession failure then
+                ( next, Cmd.none, [ SessionEnded ] )
+
+            else
+                let
+                    ( confirm, cmd ) =
+                        ConfirmDialog.close model.confirm
+                in
+                ( { next | confirm = confirm, force = Nothing }
+                , Cmd.batch [ Cmd.map ConfirmMsg cmd, loadEvents ctx model.number ]
+                , [ Notify Theme.Danger failure.message ]
+                )
+
+
+loadingIfNew : Remote a -> Remote a
+loadingIfNew remote =
+    case remote of
+        Remote.NotAsked ->
+            Remote.Loading
+
+        other ->
+            other
+
+
+actionName : Action -> String
+actionName action =
+    case action of
+        Ack ->
+            "ack"
+
+        Mitigate ->
+            "mitigate"
+
+        Resolve ->
+            "resolve"
+
+
+send : Context -> Model -> Action -> Bool -> Cmd Msg
+send ctx model action force =
+    Incidents.transition (Settings.locale ctx.settings) (ctx.keySeed ++ "-" ++ actionName action ++ String.fromInt model.counter) model.number (actionName action) force (Done action)
+
+
+endsOn : Api.Failure -> List Out
+endsOn failure =
+    onlyIf (Api.endsSession failure) SessionEnded
+
+
+failed : Api.Failure -> List Out
+failed failure =
+    if Api.endsSession failure then
+        [ SessionEnded ]
+
+    else
+        [ Notify Theme.Danger failure.message ]
+
+
+onlyIf : Bool -> a -> List a
+onlyIf yes value =
+    if yes then
+        [ value ]
+
+    else
+        []
+
+
+currentStatus : Model -> Maybe String
+currentStatus model =
+    Remote.toMaybe model.detail |> Maybe.map (.row >> .status)
+
+
+machine : Locale -> String -> Machine.Machine String Action
+machine l current =
+    let
+        state id =
+            { id = id, label = Copy.statusName l id, terminal = id == "resolved" }
+
+        tr from to action =
+            { from = from, to = to, event = action, label = Copy.transition l (actionName action) }
+    in
+    { states = List.map state [ "triggered", "acknowledged", "mitigated", "resolved" ]
+    , transitions =
+        [ tr "triggered" "acknowledged" Ack
+        , tr "acknowledged" "mitigated" Mitigate
+        , tr "triggered" "resolved" Resolve
+        , tr "acknowledged" "resolved" Resolve
+        , tr "mitigated" "resolved" Resolve
+        ]
+    , current = current
+    }
+
+
+view : Context -> Model -> { header : Html Msg, body : Html Msg, overlays : List (Overlay Msg) }
+view ctx model =
+    let
+        l =
+            Settings.locale ctx.settings
+
+        d =
+            Remote.toMaybe model.detail
+
+        now =
+            Signals.nowOf ctx.settings
+
+        age row =
+            let
+                ms =
+                    Time.posixToMillis (Maybe.withDefault now row.resolvedAt) - Time.posixToMillis row.openedAt
+            in
+            if ms < 60000 then
+                Copy.underAMinute l
+
+            else
+                Format.duration l ms
+    in
+    { header =
+        PageHeader.view
+            ([ PageHeader.title (Copy.label model.number ++ (Maybe.map (\x -> " " ++ x.row.title) d |> Maybe.withDefault ""))
+             , PageHeader.backLink { href = Route.href Route.Incidents, label = Copy.backToList l }
+             ]
+                ++ (case d of
+                        Just x ->
+                            [ PageHeader.badges
+                                [ Badge.view [ Badge.tone (Cards.tone x.row.severity), Badge.settings ctx.settings ] (Copy.severityName l x.row.severity)
+                                , Badge.view [ Badge.tone (Cards.tone x.row.status), Badge.dot, Badge.settings ctx.settings ] (Copy.statusName l x.row.status)
+                                ]
+                            , PageHeader.subtitle (Copy.openedAgo l (Ui.timeText ctx.settings x.row.openedAt) (age x.row) (x.row.resolvedAt /= Nothing))
+                            , PageHeader.actions
+                                [ Html.a [ Attr.id "print-incident", Attr.href (Route.href (Route.PrintIncident model.number)), Attr.target "_blank", Attr.rel "noopener" ] [ Html.text (Copy.print l) ] ]
+                            ]
+
+                        Nothing ->
+                            []
+                   )
+            )
+    , body =
+        Layout.stack [ Layout.gap 4 ]
+            (RemoteView.view [ RemoteView.id "incident", RemoteView.onRetry Retry, RemoteView.settings ctx.settings ]
+                model.detail
+                (\x -> [ columns ctx model x ])
+            )
+    , overlays = [ resolveDialog ctx model ]
+    }
+
+
+resolveDialog : Context -> Model -> Overlay Msg
+resolveDialog ctx model =
+    let
+        l =
+            Settings.locale ctx.settings
+    in
+    ConfirmDialog.view ConfirmMsg
+        [ ConfirmDialog.message (Maybe.withDefault (Copy.resolveBody l) model.force)
+        , ConfirmDialog.confirmLabel
+            (if model.force /= Nothing then
+                Copy.resolveAnyway l
+
+             else
+                Copy.resolveLabel l
+            )
+        , ConfirmDialog.cancelLabel (Copy.cancel l)
+        , ConfirmDialog.tone Theme.Warning
+        , ConfirmDialog.onConfirm ResolveConfirmed
+        , ConfirmDialog.settings ctx.settings
+        ]
+        model.confirm
+        (Copy.resolveTitle l (Copy.label model.number))
+
+
+columns : Context -> Model -> Detail -> Html Msg
+columns ctx model d =
+    Layout.grid [ Layout.gap 4, Layout.columns 3, Layout.minColumn 320 ]
+        [ Layout.stack [ Layout.gap 4, Layout.columnSpan 2 ] (main_ ctx model d)
+        , Layout.stack [ Layout.gap 4 ]
+            [ Cards.responders ctx d
+            , Cards.services ctx d
+            , Cards.alerts ctx d
+            , Cards.suspect ctx d
+            , Cards.runbook ctx d
+            , Cards.similar ctx d
+            , Cards.windowLinks ctx d.row
+            ]
+        ]
+
+
+main_ : Context -> Model -> Detail -> List (Html Msg)
+main_ ctx model d =
+    let
+        l =
+            Settings.locale ctx.settings
+    in
+    [ Card.view [ Card.title (Copy.stateHeading l), Card.headingLevel 2 ]
+        [ Machine.view
+            ([ Machine.id "incident-machine", Machine.settings ctx.settings ]
+                ++ (if ctx.can "incident.respond" && not model.busy then
+                        [ Machine.onTransition Do ]
+
+                    else
+                        []
+                   )
+            )
+            (machine l d.row.status)
+        ]
+    , if String.isEmpty d.summary then
+        Html.text ""
+
+      else
+        Card.view [ Card.title (Copy.summaryHeading l), Card.headingLevel 2 ] [ Html.text d.summary ]
+    , if ctx.can "incident.note" then
+        composer ctx model
+
+      else
+        Html.text ""
+    , Cards.chart ctx d model.metric Retry
+    , Card.view [ Card.title (Copy.timelineHeading l), Card.headingLevel 2 ] [ timeline ctx model d ]
+    ]
+
+
+composer : Context -> Model -> Html Msg
+composer ctx model =
+    let
+        l =
+            Settings.locale ctx.settings
+    in
+    Card.view [ Card.title (Copy.noteHeading l), Card.headingLevel 2 ]
+        [ Layout.stack [ Layout.gap 2 ]
+            [ MarkdownEditor.view NoteMsg
+                [ MarkdownEditor.label (Copy.noteHeading l)
+                , MarkdownEditor.labelHidden
+                , MarkdownEditor.placeholder (Copy.notePlaceholder l)
+                , MarkdownEditor.rows 4
+                , MarkdownEditor.maxLength 4000
+                , MarkdownEditor.onCtrlEnter AddNote
+                , MarkdownEditor.settings ctx.settings
+                ]
+                model.note
+            , Layout.row [ Layout.justifyEnd ]
+                [ Button.view
+                    [ Button.primary
+                    , Button.id "note-add"
+                    , Button.loading model.noting
+                    , Button.onClick AddNote
+                    , Button.settings ctx.settings
+                    ]
+                    (Copy.addNote l)
+                ]
+            ]
+        ]
+
+
+timeline : Context -> Model -> Detail -> Html Msg
+timeline ctx model d =
+    let
+        l =
+            Settings.locale ctx.settings
+    in
+    Timeline.viewRemote
+        [ Timeline.id "incident-timeline"
+        , Timeline.ariaLabel (Copy.timelineHeading l)
+        , Timeline.emptyTitle (Copy.noEvents l)
+        , Timeline.headingLevel 3
+        , Timeline.total model.total
+        , Timeline.loadMore LoadMore model.more
+        , Timeline.onRetry Retry
+        , Timeline.settings ctx.settings
+        ]
+        (Remote.map (withSuspect l model d >> List.map (eventView l)) model.events)
+
+
+{-| The deploy the server suspects is a row of the timeline too, at its own time, once the oldest events are in.
+-}
+withSuspect : Locale -> Model -> Detail -> List Event -> List Event
+withSuspect l model d events =
+    case ( d.suspect, model.next ) of
+        ( Just s, Nothing ) ->
+            events ++ [ { id = -s.id, at = s.at, kind = "deploy", actor = s.author, body = Copy.deployEvent l s.serviceName s.versionTag, isPublic = False } ]
+
+        _ ->
+            events
+
+
+eventView : Locale -> Event -> Timeline.Event Msg
+eventView l e =
+    Timeline.event (String.fromInt e.id) e.at (Copy.kindName l e.kind)
+        |> Timeline.withDescription e.body
+        |> Timeline.withTone (kindTone e.kind)
+        |> (case e.actor of
+                Just who ->
+                    Timeline.withAuthor who.name
+
+                Nothing ->
+                    identity
+           )
+
+
+kindTone : String -> Theme.Tone
+kindTone kind =
+    case kind of
+        "opened" ->
+            Theme.Danger
+
+        "alert" ->
+            Theme.Warning
+
+        "recovered" ->
+            Theme.Success
+
+        "ack" ->
+            Theme.Success
+
+        "rollback" ->
+            Theme.Info
+
+        "escalate" ->
+            Theme.Warning
+
+        _ ->
+            Theme.Neutral

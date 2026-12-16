@@ -34,6 +34,9 @@ suite =
                 , AlertRules
                 , AlertRule 12
                 , Silences
+                , Incidents
+                , Incident 1000
+                , PrintIncident 1000
                 ]
             )
         , test "a query does not change the route" <|
@@ -48,6 +51,9 @@ suite =
             \_ -> Expect.equal (Just "service.edit") (Route.permission (parse "/services/payments/edit"))
         , test "the overview needs service.read and the simulator simulator.inject" <|
             \_ -> Expect.equal [ Just "service.read", Just "simulator.inject" ] [ Route.permission Home, Route.permission Simulator ]
+        , test "the incident pages need incident.read, and /incidents/new is the planned declare form" <|
+            \_ ->
+                Expect.equal [ Just "incident.read", Just "incident.read", Just "incident.declare" ] [ Route.permission Incidents, Route.permission (Incident 7), Route.permission (parse "/incidents/new") ]
         , test "settings need no permission" <|
             \_ -> Expect.equal Nothing (Route.permission Settings)
         , test "a service belongs to the Services entry" <|
