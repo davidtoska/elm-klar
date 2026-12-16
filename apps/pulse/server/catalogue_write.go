@@ -200,7 +200,7 @@ func (s *Server) createService(c *Ctx) (any, error) {
 	if err = c.audit("service.create", "service", b.Key, "Created service "+b.Name, nil); err != nil {
 		return nil, err
 	}
-	c.status = 201
+	c.Status = 201
 	return c.loadService(b.Key)
 }
 
@@ -330,6 +330,6 @@ func (s *Server) archiveService(c *Ctx) (any, error) {
 	if err = c.audit("service.archive", "service", key, "Archived service "+d.Name, nil); err != nil {
 		return nil, err
 	}
-	c.status = 204
+	c.Status = 204
 	return nil, nil
 }

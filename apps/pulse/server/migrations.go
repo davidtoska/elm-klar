@@ -1,15 +1,11 @@
 package main
 
-type migration struct {
-	version int
-	name    string
-	sql     string
-}
+import klar "github.com/davidtoska/elm-klar/klar-go"
 
 // migrations only grows at the end. Never edit one that is committed: a change to a table is a
 // new migration. Each slice adds its own (catalogue, telemetry, logs, alerting, ...).
-var migrations = []migration{
-	{1, "foundation", `
+var migrations = []klar.Migration{
+	{Version: 1, Name: "foundation", SQL: `
 CREATE TABLE users(id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
   role TEXT NOT NULL CHECK(role IN('admin','lead','engineer','comms','viewer')),
   title TEXT NOT NULL DEFAULT '', time_zone TEXT NOT NULL DEFAULT 'Europe/Oslo',
@@ -39,7 +35,7 @@ CREATE TABLE notifications(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFE
   at TEXT NOT NULL, read_at TEXT, dismissed_at TEXT);
 CREATE INDEX notifications_user ON notifications(user_id, dismissed_at, at);
 CREATE TABLE sequences(name TEXT PRIMARY KEY, next INTEGER NOT NULL);`},
-	{2, "catalogue", `
+	{Version: 2, Name: "catalogue", SQL: `
 CREATE TABLE services(id INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
   kind TEXT NOT NULL CHECK(kind IN('service','datastore','queue','external')),
   tier INTEGER NOT NULL CHECK(tier BETWEEN 1 AND 3), team_id INTEGER NOT NULL REFERENCES teams(id),
@@ -66,7 +62,7 @@ CREATE TABLE deploys(id INTEGER PRIMARY KEY, service_id INTEGER NOT NULL REFEREN
   rolled_back_at TEXT, rolled_back_by INTEGER REFERENCES users(id));
 CREATE INDEX deploys_service_at ON deploys(service_id, at);
 CREATE INDEX deploys_at ON deploys(at, id);`},
-	{3, "telemetry", `
+	{Version: 3, Name: "telemetry", SQL: `
 CREATE TABLE metric_series(id INTEGER PRIMARY KEY, service_id INTEGER NOT NULL REFERENCES services(id),
   metric TEXT NOT NULL, unit TEXT NOT NULL, UNIQUE(service_id, metric));
 CREATE TABLE metric_points(series_id INTEGER NOT NULL, tier INTEGER NOT NULL CHECK(tier IN(60,3600)), ts INTEGER NOT NULL,
@@ -79,7 +75,7 @@ CREATE TABLE fault_episodes(id INTEGER PRIMARY KEY, service_id INTEGER NOT NULL 
 CREATE INDEX fault_episodes_started ON fault_episodes(started_at);
 CREATE INDEX fault_episodes_ended ON fault_episodes(ended_at);
 CREATE INDEX fault_episodes_service ON fault_episodes(service_id, started_at);`},
-	{4, "logs", `
+	{Version: 4, Name: "logs", SQL: `
 CREATE TABLE logs(id INTEGER PRIMARY KEY, ts INTEGER NOT NULL, service_id INTEGER NOT NULL, host_id INTEGER NOT NULL,
   level INTEGER NOT NULL CHECK(level BETWEEN 1 AND 5), template_id INTEGER NOT NULL, message TEXT NOT NULL,
   trace_id INTEGER, status INTEGER, duration_ms INTEGER, fingerprint INTEGER);
@@ -90,7 +86,7 @@ CREATE INDEX logs_trace ON logs(trace_id) WHERE trace_id IS NOT NULL;
 CREATE INDEX logs_fingerprint ON logs(fingerprint) WHERE fingerprint IS NOT NULL;
 CREATE TABLE log_rollup(bucket INTEGER NOT NULL, service_id INTEGER NOT NULL, level INTEGER NOT NULL, n INTEGER NOT NULL,
   PRIMARY KEY(bucket, service_id, level)) WITHOUT ROWID;`},
-	{5, "alerting", `
+	{Version: 5, Name: "alerting", SQL: `
 CREATE TABLE alert_rules(id INTEGER PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
   team_id INTEGER NOT NULL REFERENCES teams(id), level TEXT NOT NULL CHECK(level IN('critical','warning','info')),
   scope_json TEXT NOT NULL CHECK(json_valid(scope_json)), condition_json TEXT NOT NULL CHECK(json_valid(condition_json)),
@@ -119,4 +115,17 @@ CREATE TABLE silences(id INTEGER PRIMARY KEY, name TEXT NOT NULL, scope_json TEX
   on_status_page INTEGER NOT NULL DEFAULT 0, status_post_id INTEGER, created_by INTEGER NOT NULL REFERENCES users(id),
   version INTEGER NOT NULL DEFAULT 1);
 CREATE INDEX silences_ends ON silences(ends_at);`},
+	// Sessions, idempotency keys and the audit trail are kept by klar-go from here on. Every row
+	// moves over: nobody is signed out, a retried change still replays, no audit row is lost.
+	{Version: 6, Name: "klar_tables", SQL: `
+INSERT INTO klar_sessions(token_hash,user_id,created_at,expires_at)
+  SELECT token_hash,user_id,created_at,expires_at FROM sessions;
+INSERT INTO klar_idempotency(user_id,key,method,path,body_hash,status,body,at)
+  SELECT user_id,key,method,path,body_hash,status,body,at FROM idempotency;
+INSERT INTO klar_audit(id,at,user_id,user_name,action,entity,entity_id,summary,detail,idempotency_key)
+  SELECT id,at,user_id,user_name,action,entity,CASE WHEN entity_id='' THEN 0 ELSE entity_id END,summary,detail,idempotency_key FROM audit_log;
+DROP TABLE audit_log;
+DROP TABLE idempotency;
+DROP TABLE sessions;
+`},
 }

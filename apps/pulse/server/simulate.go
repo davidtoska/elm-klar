@@ -141,17 +141,14 @@ func writePoints(db DB, now time.Time, from, hourFrom int64) error {
 	return batch.flush()
 }
 
-// retention deletes machine data only: minute points past 24 hours, hour points past 90 days and
-// idempotency rows past 24 hours (deviation D8). Logs join in S9.
+// retention deletes machine data only: minute points past 24 hours and hour points past 90 days
+// (idempotency keys are klar's to prune). Logs join in S9.
 func retention(db DB, now time.Time) error {
 	nowMin := minuteOf(now)
 	if _, err := db.Exec(`DELETE FROM metric_points WHERE tier=? AND ts<?`, tierMinute, (nowMin-retentionMinutes+1)*60); err != nil {
 		return err
 	}
-	if _, err := db.Exec(`DELETE FROM metric_points WHERE tier=? AND ts<?`, tierHour, (nowMin/60-retentionHours+1)*3600); err != nil {
-		return err
-	}
-	_, err := db.Exec(`DELETE FROM idempotency WHERE at<?`, stamp(now.Add(-24*time.Hour)))
+	_, err := db.Exec(`DELETE FROM metric_points WHERE tier=? AND ts<?`, tierHour, (nowMin/60-retentionHours+1)*3600)
 	return err
 }
 
@@ -194,7 +191,7 @@ func endDueEpisodes(db DB, now time.Time) error {
 		if _, err = db.Exec(`UPDATE fault_episodes SET ended_at=? WHERE id=?`, d.end, d.id); err != nil {
 			return err
 		}
-		if err = writeAudit(db, now, sys, "System", "episode.end", "episode", fmtID(d.id), "The "+d.kind+" fault on "+d.key+" ended", nil, ""); err != nil {
+		if err = systemAudit(db, now, sys, "episode.end", "episode", fmtID(d.id), "The "+d.kind+" fault on "+d.key+" ended"); err != nil {
 			return err
 		}
 	}
@@ -364,7 +361,7 @@ func startEvents(db DB, now time.Time, rng *rand.Rand, minutes int64) error {
 			return err
 		}
 		active++
-		if err = writeAudit(db, now, sys, "System", "episode.start", "episode", fmtID(id), "A "+kind+" fault started on "+t.key, nil, ""); err != nil {
+		if err = systemAudit(db, now, sys, "episode.start", "episode", fmtID(id), "A "+kind+" fault started on "+t.key); err != nil {
 			return err
 		}
 	}
@@ -385,7 +382,7 @@ func startEvents(db DB, now time.Time, rng *rand.Rand, minutes int64) error {
 		if err != nil {
 			return err
 		}
-		if err = writeAudit(db, now, sys, "System", "deploy.record", "deploy", fmtID(id), "Deployed "+t.key, nil, ""); err != nil {
+		if err = systemAudit(db, now, sys, "deploy.record", "deploy", fmtID(id), "Deployed "+t.key); err != nil {
 			return err
 		}
 		if active < 2 && rng.IntN(100) < 25 {
@@ -395,7 +392,7 @@ func startEvents(db DB, now time.Time, rng *rand.Rand, minutes int64) error {
 			if err != nil {
 				return err
 			}
-			if err = writeAudit(db, now, sys, "System", "episode.start", "episode", fmtID(eid), "A "+kind+" fault is coming on "+t.key, nil, ""); err != nil {
+			if err = systemAudit(db, now, sys, "episode.start", "episode", fmtID(eid), "A "+kind+" fault is coming on "+t.key); err != nil {
 				return err
 			}
 		}

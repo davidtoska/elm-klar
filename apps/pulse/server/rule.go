@@ -497,28 +497,35 @@ func (b *sqlBuilder) existsCondition(f ruleField, n *ruleNode) string {
 	return s
 }
 
-// ruleFilter reads the list's rule= parameter, checks it against the list's whitelist and adds it
-// to the query as a condition whose values are arguments only (plan 6.2, deviation D4). A problem
-// is recorded as a 422 on the parameter "rule". A draft with incomplete conditions is allowed: the
-// filter bar sends what it has, and an incomplete condition is left out.
-func (c *Ctx) ruleFilter(l *listSpec, fields map[string]ruleField) {
+// ruleCondition reads the list's rule= parameter, checks it against the list's whitelist and gives
+// the condition, whose values are arguments only (plan 6.2, deviation D4). A problem comes back as
+// text for the parameter "rule". A draft with incomplete conditions is allowed: the filter bar
+// sends what it has, and an incomplete condition is left out.
+func (c *Ctx) ruleCondition(fields map[string]ruleField) (cond string, args []any, problem string) {
 	raw := c.q("rule")
 	if raw == "" {
-		return
+		return "", nil, ""
 	}
 	if len(raw) > 8192 {
-		l.bad("rule", c.say("The rule is too long.", "Regelen er for lang."))
-		return
+		return "", nil, c.say("The rule is too long.", "Regelen er for lang.")
 	}
 	n, err := parseRule(raw)
 	if err != nil {
-		l.bad("rule", c.say("The rule is not a valid rule.", "Regelen er ikke en gyldig regel."))
-		return
+		return "", nil, c.say("The rule is not a valid rule.", "Regelen er ikke en gyldig regel.")
 	}
 	if p := n.validate(fields, true); p != nil {
-		l.bad("rule", c.say(p.en, p.nb))
-		return
+		return "", nil, c.say(p.en, p.nb)
 	}
-	cond, args := n.toSQL(fields, c.now())
-	l.and(cond, args...)
+	cond, args = n.toSQL(fields, c.now())
+	return cond, args, ""
+}
+
+// ruleFilter is ruleCondition for the reads that collect their problems in a filter.
+func (c *Ctx) ruleFilter(l *filter, fields map[string]ruleField) {
+	cond, args, problem := c.ruleCondition(fields)
+	if problem != "" {
+		l.bad("rule", problem)
+	} else if cond != "" {
+		l.and(cond, args...)
+	}
 }

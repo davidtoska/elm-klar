@@ -379,7 +379,7 @@ func TestServicesExportGuardsFormulas(t *testing.T) {
 		t.Fatal("header not in Norwegian")
 	}
 	var audited int
-	_ = x.store.db.QueryRow(`SELECT COUNT(*) FROM audit_log WHERE action='export.csv'`).Scan(&audited)
+	_ = x.store.db.QueryRow(`SELECT COUNT(*) FROM klar_audit WHERE action='export.csv'`).Scan(&audited)
 	if audited != 3 {
 		t.Fatalf("%d export audit rows", audited)
 	}

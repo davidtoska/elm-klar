@@ -18,12 +18,12 @@ func (s *Server) getChanges(c *Ctx) (any, error) {
 		since = n
 	}
 	var latest int64
-	if err := c.db.QueryRow(`SELECT COALESCE(MAX(id),0) FROM audit_log`).Scan(&latest); err != nil {
+	if err := c.db.QueryRow(`SELECT COALESCE(MAX(id),0) FROM klar_audit`).Scan(&latest); err != nil {
 		return nil, err
 	}
 	entities := []string{}
 	if latest > since {
-		rows, err := c.db.Query(`SELECT DISTINCT entity FROM audit_log WHERE id>? ORDER BY entity`, since)
+		rows, err := c.db.Query(`SELECT DISTINCT entity FROM klar_audit WHERE id>? ORDER BY entity`, since)
 		if err != nil {
 			return nil, err
 		}

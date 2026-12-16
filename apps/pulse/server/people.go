@@ -1,6 +1,10 @@
 package main
 
-import "database/sql"
+import (
+	"database/sql"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
+)
 
 type teamMember struct {
 	UserID int64  `json:"userId"`
@@ -76,17 +80,21 @@ func (s *Server) listUsers(c *Ctx) (any, error) {
 			return nil, err
 		}
 	}
-	l := &listSpec{
-		columns: `id,name,email,role,title,time_zone,active`, from: "users", primaryKey: "id",
-		sorts:       map[string]string{"name": "name COLLATE NOCASE", "role": "role", "title": "title"},
-		defaultSort: "name", defaultDir: "asc",
+	l := &klar.List{
+		Columns: `id,name,email,role,title,time_zone,active`, From: "users", Key: "id",
+		Sorts: map[string]string{"name": "name COLLATE NOCASE", "role": "role", "title": "title"},
+		Sort:  "name",
 	}
 	if activeOnly {
-		l.and("active=1")
+		l.Where("active=1")
 	}
-	l.in("role", c.csvParam(l, "role", roleAdmin, roleLead, roleEngineer, roleComms, roleViewer))
-	l.like(c.q("q"), "name", "title")
-	page, err := c.paged(l, func(rows *sql.Rows) (any, error) {
+	roles, err := c.Values("role", roleAdmin, roleLead, roleEngineer, roleComms, roleViewer)
+	if err != nil {
+		return nil, err
+	}
+	klar.In(l, "role", roles)
+	l.Search(c.q("q"), "name", "title")
+	page, err := c.Page(l, func(rows *sql.Rows) (any, error) {
 		var u userRow
 		if err := rows.Scan(&u.ID, &u.Name, &u.Email, &u.Role, &u.Title, &u.TimeZone, &u.Active); err != nil {
 			return nil, err

@@ -187,7 +187,7 @@ func (s *Server) runScenario(c *Ctx) (any, error) {
 	if err != nil || len(list) != 1 {
 		return nil, err
 	}
-	c.status = 201
+	c.Status = 201
 	return list[0], nil
 }
 
@@ -238,7 +238,7 @@ type stepIn struct {
 // simulatorStep is POST /simulator/step (only with --clock): advance the frozen clock and run steps.
 func (s *Server) simulatorStep(c *Ctx) (any, error) {
 	in := stepIn{Steps: 1, Seconds: 60}
-	if len(c.body) > 0 {
+	if c.r.ContentLength != 0 {
 		if err := c.decode(&in); err != nil {
 			return nil, err
 		}

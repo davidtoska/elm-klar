@@ -4,6 +4,8 @@ import (
 	"database/sql"
 	"errors"
 	"strings"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
 type teamRef struct {
@@ -115,27 +117,28 @@ func scanServiceRow(rows interface{ Scan(...any) error }) (serviceRow, error) {
 	return r, err
 }
 
-// servicesSpec reads the request of the list and of its CSV export, which share every parameter.
-func (c *Ctx) servicesSpec() *listSpec {
-	l := &listSpec{
-		columns: serviceColumns, from: serviceFrom, primaryKey: "s.id",
-		sorts: map[string]string{
+// servicesList reads the request of the list and of its CSV export, which share every parameter.
+func (c *Ctx) servicesList() (*klar.List, error) {
+	l := &klar.List{
+		Columns: serviceColumns, From: serviceFrom + telemetryJoin(c.now()), Key: "s.id",
+		Sorts: map[string]string{
 			"name": "s.name COLLATE NOCASE", "key": "s.key", "tier": "s.tier", "kind": "s.kind", "team": "t.name COLLATE NOCASE",
 			"status":    "CASE COALESCE(st.status,'operational') WHEN 'outage' THEN 0 WHEN 'degraded' THEN 1 WHEN 'maintenance' THEN 2 ELSE 3 END",
 			"errorRate": sortErrorRate, "p95": sortP95,
 		},
-		defaultSort: "name", defaultDir: "asc",
+		Sort: "name",
 	}
-	l.from += telemetryJoin(c.now())
-	l.and("s.archived_at IS NULL")
-	l.like(c.q("q"), "s.name", "s.key", "s.description")
-	c.ruleFilter(l, serviceFields)
-	return l
+	l.Where("s.archived_at IS NULL")
+	l.Search(c.q("q"), "s.name", "s.key", "s.description")
+	return l, c.ruleList(l, serviceFields)
 }
 
 func (s *Server) listServices(c *Ctx) (any, error) {
-	l := c.servicesSpec()
-	page, err := c.paged(l, func(rows *sql.Rows) (any, error) { return scanServiceRow(rows) })
+	l, err := c.servicesList()
+	if err != nil {
+		return nil, err
+	}
+	page, err := c.Page(l, func(rows *sql.Rows) (any, error) { return scanServiceRow(rows) })
 	if err != nil {
 		return nil, err
 	}

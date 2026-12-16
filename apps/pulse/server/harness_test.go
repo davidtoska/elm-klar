@@ -15,9 +15,39 @@ import (
 	"time"
 
 	"klar-pulse/public"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
-func init() { pbkdf2Rounds = 1000 }
+func init() { klar.PasswordRounds = 1000 }
+
+const sessionCookie = "pulse_session"
+
+// route is one row of the route table, as the tests that walk it read it.
+type route struct{ kind, method, pattern, permission string }
+
+func (s *Server) routeTable() []route {
+	var out []route
+	for _, r := range s.app.Routes() {
+		out = append(out, route{r.Kind, r.Method, r.Pattern, r.Permission})
+	}
+	return out
+}
+
+// openStore opens (and migrates) a database through the server, as the program does.
+func openStore(path string) (*Store, error) {
+	s, err := newServer(path, public.Files, true, func() time.Time { return testNow })
+	if err != nil {
+		return nil, err
+	}
+	return s.store, nil
+}
+
+func (s *Store) schemaVersion() int {
+	var v int
+	_ = s.db.QueryRow(`SELECT COALESCE(MAX(version),0) FROM schema_migrations`).Scan(&v)
+	return v
+}
 
 // testNow is the fixed clock of every test (plan 3.4).
 var testNow = time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
@@ -69,6 +99,7 @@ type testServer struct {
 	t       *testing.T
 	s       *Server
 	store   *Store
+	path    string
 	cookies map[string]string
 	keys    atomic.Int64
 }
@@ -88,13 +119,12 @@ func newTestServerWith(t *testing.T, demo bool) *testServer {
 	if err = os.WriteFile(path, data, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	store, err := openStore(path)
+	s, err := newServer(path, public.Files, demo, func() time.Time { return testNow })
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { store.db.Close() })
-	s := newServer(store, public.Files, demo, func() time.Time { return testNow })
-	return &testServer{t: t, s: s, store: store, cookies: map[string]string{}}
+	t.Cleanup(func() { s.app.Close() })
+	return &testServer{t: t, s: s, store: s.store, path: path, cookies: map[string]string{}}
 }
 
 // req describes one request. key "" makes a fresh Idempotency-Key, "-" sends none.

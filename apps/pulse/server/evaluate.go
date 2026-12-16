@@ -435,7 +435,7 @@ func (e *evaluator) event(key [2]int64, from, to string, now time.Time, values s
 	if to != "firing" {
 		action, verb = "alert.recovered", " has recovered on "
 	}
-	return writeAudit(e.db, now, e.sys, "System", action, "alert", fmtID(id), name+verb+e.keys[key[1]], nil, "")
+	return systemAudit(e.db, now, e.sys, action, "alert", fmtID(id), name+verb+e.keys[key[1]])
 }
 
 // deriveStatus writes service_status from the states and the silences (plan 3.2): maintenance while a

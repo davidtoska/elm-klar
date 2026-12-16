@@ -1,6 +1,10 @@
 package main
 
-import "database/sql"
+import (
+	"database/sql"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
+)
 
 type deployRow struct {
 	ID           int64  `json:"id"`
@@ -48,19 +52,29 @@ func (s *Server) listServiceDeploys(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	l := &listSpec{
-		columns: deployColumns, from: deployFrom, primaryKey: "d.id",
-		sorts:       map[string]string{"at": "d.at", "version": "d.version_tag", "author": "u.name COLLATE NOCASE", "status": "d.status"},
-		defaultSort: "at", defaultDir: "desc",
+	l := &klar.List{
+		Columns: deployColumns, From: deployFrom, Key: "d.id",
+		Sorts: map[string]string{"at": "d.at", "version": "d.version_tag", "author": "u.name COLLATE NOCASE", "status": "d.status"},
+		Sort:  "at", Desc: true,
 	}
-	l.and("d.service_id=?", id)
-	l.like(c.q("q"), "d.version_tag", "d.commit_sha", "d.note", "u.name")
-	c.ruleFilter(l, deployFields)
-	if from, ok := c.dateParam(l, "from"); ok {
-		l.and("d.at >= ?", stamp(from))
+	l.Where("d.service_id=?", id)
+	l.Search(c.q("q"), "d.version_tag", "d.commit_sha", "d.note", "u.name")
+	if err = c.ruleList(l, deployFields); err != nil {
+		return nil, err
 	}
-	if to, ok := c.dateParam(l, "to"); ok {
-		l.and("d.at < ?", stamp(to.AddDate(0, 0, 1)))
+	from, err := c.Date("from")
+	if err != nil {
+		return nil, err
 	}
-	return c.paged(l, scanDeploy)
+	to, err := c.Date("to")
+	if err != nil {
+		return nil, err
+	}
+	if from != "" {
+		l.Where("d.at >= ?", stamp(parseDay(from)))
+	}
+	if to != "" {
+		l.Where("d.at < ?", stamp(parseDay(to).AddDate(0, 0, 1)))
+	}
+	return c.Page(l, scanDeploy)
 }

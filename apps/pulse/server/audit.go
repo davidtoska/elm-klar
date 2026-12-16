@@ -4,6 +4,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"time"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
 type auditNote struct {
@@ -28,6 +30,9 @@ func scanAudit(rows *sql.Rows) (any, error) {
 		return nil, err
 	}
 	a.At = stampMillis(at)
+	if a.EntityID == "0" { // klar keeps "no record" as 0
+		a.EntityID = ""
+	}
 	if uid.Valid {
 		a.UserID = &uid.Int64
 	}
@@ -35,35 +40,18 @@ func scanAudit(rows *sql.Rows) (any, error) {
 	return a, nil
 }
 
-// audit writes one row in the transaction of the change (or on the pool, for sign-in). The actor is
-// the signed-in person; detail is JSON: {"changes":[{"field","from","to"}]} for an edit.
-func (c *Ctx) audit(action, entity, id, summary string, detail any) error {
-	c.audited = true
-	var uid any
-	name := ""
-	if c.user != nil {
-		uid, name = c.user.ID, c.user.Name
-	}
-	return writeAudit(c.db, c.now(), uid, name, action, entity, id, summary, detail, c.key)
-}
-
-func writeAudit(db DB, at time.Time, userID any, userName, action, entity, id, summary string, detail any, key string) error {
-	raw := "{}"
-	if detail != nil {
-		b, err := json.Marshal(detail)
-		if err != nil {
-			return err
-		}
-		raw = string(b)
-	}
-	_, err := db.Exec(`INSERT INTO audit_log(at,user_id,user_name,action,entity,entity_id,summary,detail,idempotency_key) VALUES(?,?,?,?,?,?,?,?,?)`,
-		stamp(at), userID, userName, action, entity, id, summary, raw, key)
+// systemAudit writes the row of a change made by the simulated platform, outside a request, in the
+// shape Ctx.Audit writes (klar-go doc.go, Tables). sys is the id of the system user; id is the
+// record's number as text.
+func systemAudit(db DB, at time.Time, sys any, action, entity, id, summary string) error {
+	_, err := db.Exec(`INSERT INTO klar_audit(at,user_id,user_name,action,entity,entity_id,summary) VALUES(?,?,'System',?,?,?,?)`,
+		stamp(at), sys, action, entity, id, summary)
 	return err
 }
 
 // trailOf is the trail of one record inside the record's own answer: at most 100 rows, newest first.
 func trailOf(db DB, entity, id string) ([]auditNote, error) {
-	rows, err := db.Query(`SELECT `+auditColumns+` FROM audit_log WHERE entity=? AND entity_id=? ORDER BY at DESC, id DESC LIMIT 100`, entity, id)
+	rows, err := db.Query(`SELECT `+auditColumns+` FROM klar_audit WHERE entity=? AND entity_id=? ORDER BY at DESC, id DESC LIMIT 100`, entity, id)
 	if err != nil {
 		return nil, err
 	}
@@ -81,20 +69,43 @@ func trailOf(db DB, entity, id string) ([]auditNote, error) {
 
 // listAudit is GET /audit: entity, user, action, q, from and to filter it.
 func (s *Server) listAudit(c *Ctx) (any, error) {
-	l := &listSpec{
-		columns: auditColumns, from: "audit_log", primaryKey: "id",
-		sorts:       map[string]string{"at": "at", "action": "action", "user": "user_name", "entity": "entity"},
-		defaultSort: "at", defaultDir: "desc",
+	l := &klar.List{
+		Columns: auditColumns, From: "klar_audit", Key: "id",
+		Sorts: map[string]string{"at": "at", "action": "action", "user": "user_name", "entity": "entity"},
+		Sort:  "at", Desc: true,
 	}
-	l.in("entity", c.csvParam(l, "entity"))
-	l.in("action", c.csvParam(l, "action"))
-	l.in("CAST(user_id AS TEXT)", c.csvParam(l, "user"))
-	l.like(c.q("q"), "summary", "user_name", "action", "entity_id")
-	if from, ok := c.dateParam(l, "from"); ok {
-		l.and("at >= ?", stamp(from))
+	for _, name := range []string{"entity", "action"} {
+		values, err := c.Values(name)
+		if err != nil {
+			return nil, err
+		}
+		klar.In(l, name, values)
 	}
-	if to, ok := c.dateParam(l, "to"); ok {
-		l.and("at < ?", stamp(to.AddDate(0, 0, 1)))
+	users, err := c.Values("user")
+	if err != nil {
+		return nil, err
 	}
-	return c.paged(l, scanAudit)
+	klar.In(l, "CAST(user_id AS TEXT)", users)
+	l.Search(c.q("q"), "summary", "user_name", "action", "entity_id")
+	from, err := c.Date("from")
+	if err != nil {
+		return nil, err
+	}
+	to, err := c.Date("to")
+	if err != nil {
+		return nil, err
+	}
+	if from != "" {
+		l.Where("at >= ?", stamp(parseDay(from)))
+	}
+	if to != "" {
+		l.Where("at < ?", stamp(parseDay(to).AddDate(0, 0, 1)))
+	}
+	return c.Page(l, scanAudit)
+}
+
+// parseDay reads a YYYY-MM-DD the request holder already checked.
+func parseDay(day string) time.Time {
+	t, _ := time.Parse("2006-01-02", day)
+	return t
 }

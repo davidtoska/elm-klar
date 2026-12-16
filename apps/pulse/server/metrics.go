@@ -174,7 +174,7 @@ type scopedService struct {
 	kind             string
 }
 
-func (c *Ctx) scopedServices(l *listSpec) ([]scopedService, error) {
+func (c *Ctx) scopedServices(l *filter) ([]scopedService, error) {
 	rows, err := c.db.Query(`SELECT s.id,s.key,s.name,t.key,t.name,s.tier,s.kind FROM `+l.from+l.condition()+` ORDER BY s.tier, s.name COLLATE NOCASE, s.id`, l.args...)
 	if err != nil {
 		return nil, err
@@ -252,7 +252,7 @@ func (s *Server) queryMetrics(c *Ctx) (any, error) {
 		fields["since"] = c.say("The range is at most 90 days.", "Perioden er høyst 90 dager.")
 	}
 
-	l := &listSpec{from: serviceFrom}
+	l := &filter{from: serviceFrom}
 	l.and("s.archived_at IS NULL")
 	if raw := c.q("services"); raw != "" {
 		keys := []string{}
@@ -438,7 +438,7 @@ func (s *Server) getMatrix(c *Ctx) (any, error) {
 		}
 		hours = n
 	}
-	l := &listSpec{from: serviceFrom}
+	l := &filter{from: serviceFrom}
 	l.and("s.archived_at IS NULL")
 	services, err := c.scopedServices(l)
 	if err != nil {

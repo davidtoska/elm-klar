@@ -22,21 +22,21 @@ func fullServer(t *testing.T) (*testServer, *simClock) {
 	if os.Getenv("PULSE_FULL") != "1" {
 		t.Skip("full seed: set PULSE_FULL=1")
 	}
-	store, err := openStore(filepath.Join(t.TempDir(), "pulse-full.sqlite"))
+	clk := newSimClock(testNow, "frozen")
+	path := filepath.Join(t.TempDir(), "pulse-full.sqlite")
+	s, err := newServer(path, public.Files, true, clk.now, withClock(clk))
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { store.db.Close() })
+	t.Cleanup(func() { s.app.Close() })
 	began := time.Now()
-	if err = seedDemo(store, testNow, fullSeed); err != nil {
+	if err = seedDemo(s.store, testNow, fullSeed); err != nil {
 		t.Fatal(err)
 	}
 	if took := time.Since(began); took > 75*time.Second {
 		t.Errorf("first start, full seed: %v, budget 75 s", took)
 	}
-	clk := newSimClock(testNow, "frozen")
-	s := newServer(store, public.Files, true, clk.now, withClock(clk))
-	return &testServer{t: t, s: s, store: store, cookies: map[string]string{}}, clk
+	return &testServer{t: t, s: s, store: s.store, path: path, cookies: map[string]string{}}, clk
 }
 
 // TestStepBudget: one simulation step on the full seed stays under 400 ms (the 95th of 30 steps).

@@ -6,6 +6,8 @@ import (
 	"errors"
 	"time"
 	"unicode/utf8"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
 // Silences (plan 3.2, 6.1): planned work. While one covers a (rule, service) pair the alert is
@@ -79,15 +81,19 @@ func (c *Ctx) loadSilence(id int64) (silenceRow, error) {
 }
 
 func (s *Server) listSilences(c *Ctx) (any, error) {
-	l := &listSpec{
-		columns: silenceColumns, from: silenceFrom, primaryKey: "x.id",
-		sorts:       map[string]string{"name": "x.name COLLATE NOCASE", "startsAt": "x.starts_at", "endsAt": "x.ends_at"},
-		defaultSort: "startsAt", defaultDir: "desc",
+	l := &klar.List{
+		Columns: silenceColumns, From: silenceFrom, Key: "x.id",
+		Sorts: map[string]string{"name": "x.name COLLATE NOCASE", "startsAt": "x.starts_at", "endsAt": "x.ends_at"},
+		Sort:  "startsAt", Desc: true,
 	}
 	now := stamp(c.now())
 	var parts []string
 	var args []any
-	for _, st := range c.csvParam(l, "state", "active", "scheduled", "ended") {
+	states, err := c.Values("state", "active", "scheduled", "ended")
+	if err != nil {
+		return nil, err
+	}
+	for _, st := range states {
 		switch st {
 		case "active":
 			parts = append(parts, "(x.starts_at<=? AND x.ends_at>?)")
@@ -105,10 +111,10 @@ func (s *Server) listSilences(c *Ctx) (any, error) {
 		for _, p := range parts[1:] {
 			cond += " OR " + p
 		}
-		l.and("("+cond+")", args...)
+		l.Where("("+cond+")", args...)
 	}
-	l.like(c.q("q"), "x.name", "x.reason")
-	return c.paged(l, func(rows *sql.Rows) (any, error) { return c.scanSilence(rows) })
+	l.Search(c.q("q"), "x.name", "x.reason")
+	return c.Page(l, func(rows *sql.Rows) (any, error) { return c.scanSilence(rows) })
 }
 
 type silenceChecked struct {
@@ -179,7 +185,7 @@ func (s *Server) createSilence(c *Ctx) (any, error) {
 	if err = c.audit("silence.create", "silence", fmtID(id), "Silenced alerts: "+b.Name, nil); err != nil {
 		return nil, err
 	}
-	c.status = 201
+	c.Status = 201
 	return c.loadSilence(id)
 }
 

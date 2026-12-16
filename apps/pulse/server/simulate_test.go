@@ -24,14 +24,13 @@ func newClockServer(t *testing.T, mode string) (*testServer, *simClock) {
 	if err = os.WriteFile(path, data, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	store, err := openStore(path)
+	clk := newSimClock(testNow, mode)
+	s, err := newServer(path, public.Files, true, clk.now, withClock(clk))
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { store.db.Close() })
-	clk := newSimClock(testNow, mode)
-	s := newServer(store, public.Files, true, clk.now, withClock(clk))
-	return &testServer{t: t, s: s, store: store, cookies: map[string]string{}}, clk
+	t.Cleanup(func() { s.app.Close() })
+	return &testServer{t: t, s: s, store: s.store, path: path, cookies: map[string]string{}}, clk
 }
 
 func (x *testServer) pointOf(service, metric string, tier, ts int64) (float64, bool) {
@@ -147,18 +146,15 @@ func TestRetentionKeepsWindows(t *testing.T) {
 	if hours != 48+48 {
 		t.Fatalf("hour points %d, want 96", hours)
 	}
-	// an old hour point and an old idempotency row go; a recent one stays
+	// an old hour point goes (old idempotency keys are klar's to prune, and klar-go tests that)
 	x.store.db.Exec(`INSERT INTO metric_points(series_id,tier,ts,value,peak) VALUES(1,3600,?,1,1)`, (nowMin/60-retentionHours-5)*3600)
-	x.store.db.Exec(`INSERT INTO idempotency(user_id,key,method,path,body_hash,status,body,at) VALUES(1,'old','POST','/x','h',200,'',?),(1,'new','POST','/x','h',200,'',?)`,
-		stamp(later.Add(-25*time.Hour)), stamp(later.Add(-time.Hour)))
 	if err := retention(x.store.db, later); err != nil {
 		t.Fatal(err)
 	}
-	var old, keys int
+	var old int
 	x.store.db.QueryRow(`SELECT COUNT(*) FROM metric_points WHERE tier=3600 AND ts<?`, (nowMin/60-retentionHours+1)*3600).Scan(&old)
-	x.store.db.QueryRow(`SELECT COUNT(*) FROM idempotency WHERE key IN('old','new')`).Scan(&keys)
-	if old != 0 || keys != 1 {
-		t.Fatalf("old hour points %d, idempotency rows %d", old, keys)
+	if old != 0 {
+		t.Fatalf("old hour points %d", old)
 	}
 }
 
@@ -331,7 +327,7 @@ func TestStepInvariants(t *testing.T) {
 		}
 	}
 	var rolled int
-	x.store.db.QueryRow(`SELECT COUNT(*) FROM audit_log WHERE user_name='System'`).Scan(&rolled)
+	x.store.db.QueryRow(`SELECT COUNT(*) FROM klar_audit WHERE user_name='System'`).Scan(&rolled)
 	if rolled == 0 {
 		t.Error("the System user wrote no audit row")
 	}

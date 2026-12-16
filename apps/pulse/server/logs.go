@@ -2,7 +2,6 @@ package main
 
 import (
 	"database/sql"
-	"net/http"
 	"strconv"
 	"strings"
 	"time"
@@ -67,7 +66,7 @@ func (r *logRequest) where() (string, []any) {
 func (r *logRequest) empty() bool { return r.hi == 0 || r.lo > r.hi }
 
 // readLogFilter reads q and rule into conditions, and records problems in l.
-func (c *Ctx) readLogFilter(l *listSpec, src *logSource) (conds []string, args []any, indexed, rollupOK bool) {
+func (c *Ctx) readLogFilter(l *filter, src *logSource) (conds []string, args []any, indexed, rollupOK bool) {
 	indexed, rollupOK = true, true
 	if raw := c.q("q"); raw != "" {
 		f, problem := compileLogQuery(raw, src)
@@ -86,7 +85,7 @@ func (c *Ctx) readLogFilter(l *listSpec, src *logSource) (conds []string, args [
 	return
 }
 
-func (c *Ctx) millisParam(l *listSpec, name string, fallback int64) int64 {
+func (c *Ctx) millisParam(l *filter, name string, fallback int64) int64 {
 	v := c.q(name)
 	if v == "" {
 		return fallback
@@ -100,7 +99,7 @@ func (c *Ctx) millisParam(l *listSpec, name string, fallback int64) int64 {
 }
 
 // readLogRequest reads the range and the filters; a problem is a 422 with the parameter names.
-func (c *Ctx) readLogRequest(l *listSpec) (*logRequest, error) {
+func (c *Ctx) readLogRequest(l *filter) (*logRequest, error) {
 	src, err := loadLogSource(c.db)
 	if err != nil {
 		return nil, err
@@ -234,7 +233,7 @@ func queryLogLines(db DB, query string, args ...any) ([]LogLine, error) {
 
 // GET /logs: one block of the explorer's scrolling list (COMMON 1.12: offset and limit).
 func (s *Server) listLogs(c *Ctx) (any, error) {
-	l := &listSpec{}
+	l := &filter{}
 	offset, limit := 0, 100
 	intParam := func(name string, min, max int, into *int) {
 		if v := c.q(name); v != "" {
@@ -299,7 +298,7 @@ func histogramStep(widthMs int64) int64 {
 // GET /logs/histogram: counts per bucket for the same parameters as the list. With only service and
 // level filters and edges on five-minute marks it reads log_rollup; otherwise it scans (and says so).
 func (s *Server) logHistogram(c *Ctx) (any, error) {
-	l := &listSpec{}
+	l := &filter{}
 	r, err := c.readLogRequest(l)
 	if err != nil {
 		return nil, err
@@ -443,7 +442,7 @@ func (s *Server) traceLines(c *Ctx) (any, error) {
 // GET /logs/tail?after=&q=&rule=: at most 200 lines newer than `after`, oldest first. Without `after`
 // it starts 50 lines before the newest. `last` is what the next call passes.
 func (s *Server) tailLogs(c *Ctx) (any, error) {
-	l := &listSpec{}
+	l := &filter{}
 	after := c.millisParam(l, "after", -1)
 	src, err := loadLogSource(c.db)
 	if err != nil {
@@ -482,7 +481,7 @@ func (s *Server) tailLogs(c *Ctx) (any, error) {
 
 // GET /logs/export.csv: the lines the list parameters match (at most maxExportRows, newest first).
 func (s *Server) exportLogs(c *Ctx) (any, error) {
-	l := &listSpec{}
+	l := &filter{}
 	r, err := c.readLogRequest(l)
 	if err != nil {
 		return nil, err
@@ -514,7 +513,5 @@ func (s *Server) exportLogs(c *Ctx) (any, error) {
 		}
 		_ = w.Write([]string{ln.At, ln.Level, ln.Service.Key, csvCell(ln.Host.Name), csvCell(ln.Message), status, duration, trace})
 	}
-	w.Flush()
-	c.status = http.StatusOK
-	return rawDone{}, nil
+	return w.file(), nil
 }

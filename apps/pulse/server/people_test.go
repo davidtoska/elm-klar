@@ -38,7 +38,7 @@ func TestNorwegianMessages(t *testing.T) {
 		}
 	}
 	w := x.do(req{method: "POST", path: "/api/session", body: map[string]string{"email": "", "password": ""}, key: "-", lang: "nb"})
-	if f := asMap(t, w)["fields"].(map[string]any)["email"]; f != "Skriv inn e-postadressen din." {
+	if f := asMap(t, w)["fields"].(map[string]any)["email"]; f != "Skriv inn en e-postadresse." {
 		t.Errorf("field message %v", f)
 	}
 }
@@ -103,7 +103,7 @@ func TestDemoSwitch(t *testing.T) {
 	expect(t, x.do(req{token: old, method: "GET", path: "/api/session"}), 401)
 	expect(t, x.do(req{token: fresh, method: "GET", path: "/api/audit"}), 200)
 	var n int
-	_ = x.store.db.QueryRow(`SELECT COUNT(*) FROM audit_log WHERE action='auth.switch'`).Scan(&n)
+	_ = x.store.db.QueryRow(`SELECT COUNT(*) FROM klar_audit WHERE action='auth.switch'`).Scan(&n)
 	if n != 1 {
 		t.Fatalf("%d auth.switch rows", n)
 	}

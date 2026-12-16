@@ -3,10 +3,11 @@ package main
 import (
 	"database/sql"
 	"encoding/json"
-	"fmt"
 	"math/rand/v2"
 	"strings"
 	"time"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
 type seedTeam struct{ key, name, color string }
@@ -114,7 +115,9 @@ func seedFoundation(tx *sql.Tx, rng *rand.Rand, now time.Time, size seedSize) er
 		}
 		hash := ""
 		if u.password != "" {
-			hash = hashPassword(u.password, fmt.Sprintf("%016x%016x", rng.Uint64(), rng.Uint64()), pbkdf2Rounds)
+			rng.Uint64() // the salt is klar's now; the stream stays what it was, so no other seed row changes
+			rng.Uint64()
+			hash = klar.HashPassword(u.password)
 		}
 		created := now.AddDate(0, 0, -(30 + rng.IntN(700)))
 		if _, err := tx.Exec(`INSERT INTO users(id,email,name,role,title,time_zone,active,password_hash,created_at) VALUES(?,?,?,?,?,?,?,?,?)`,

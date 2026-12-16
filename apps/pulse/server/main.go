@@ -7,11 +7,8 @@ import (
 	"io/fs"
 	"log"
 	"net"
-	"net/http"
 	"os"
-	"os/signal"
 	"strconv"
-	"syscall"
 	"time"
 	_ "time/tzdata" // zone offsets in the session answer must not depend on the machine
 
@@ -75,17 +72,17 @@ func main() {
 	if *public_ != "" {
 		files = os.DirFS(*public_)
 	}
-	store, err := openStore(*database)
+	pulse, err := newServer(*database, files, *demo, now, opts...)
 	if err != nil {
 		log.Fatal(err)
 	}
-	defer store.db.Close()
+	defer pulse.app.Close()
 	if *demo {
 		seedProgress = func(line string) { fmt.Println(line) }
-		if err = seedDemo(store, now(), size); err != nil {
+		if err = seedDemo(pulse.store, now(), size); err != nil {
 			log.Fatal(err)
 		}
-		if err = catchUp(store, now()); err != nil {
+		if err = catchUp(pulse.store, now()); err != nil {
 			log.Fatal(err)
 		}
 	}
@@ -93,11 +90,8 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	pulse := newServer(store, files, *demo, now, opts...)
-	server := &http.Server{Handler: pulse, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}
 	fmt.Printf("Pulse ready at http://%s\n", listener.Addr())
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
+	ctx, stop := context.WithCancel(context.Background())
 	tickerDone := make(chan struct{})
 	go func() {
 		defer close(tickerDone)
@@ -105,17 +99,10 @@ func main() {
 			pulse.runTicker(ctx, *interval)
 		}
 	}()
-	drained := make(chan struct{})
-	go func() {
-		defer close(drained)
-		<-ctx.Done()
-		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		_ = server.Shutdown(shutdown)
-	}()
-	if err = server.Serve(listener); err != nil && err != http.ErrServerClosed {
+	err = pulse.app.Serve(listener) // returns when the process is told to stop
+	stop()
+	<-tickerDone
+	if err != nil {
 		log.Fatal(err)
 	}
-	<-drained
-	<-tickerDone
 }

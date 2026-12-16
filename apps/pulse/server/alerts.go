@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"time"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
 // Alerts (plan 6.1): the firing list, the events of one rule, acknowledge and unacknowledge. An alert
@@ -53,44 +55,60 @@ func scanAlertEvent(rows interface{ Scan(...any) error }) (alertEventRow, error)
 
 // listEvents is the list of alert events under a condition the caller wrote (the rule's id).
 func (c *Ctx) listEvents(cond string) (any, error) {
-	l := &listSpec{
-		columns: alertEventColumns, from: alertEventFrom, primaryKey: "e.id",
-		sorts:       map[string]string{"at": "e.at", "service": "s.name COLLATE NOCASE", "to": "e.to_state"},
-		defaultSort: "at", defaultDir: "desc",
+	l := &klar.List{
+		Columns: alertEventColumns, From: alertEventFrom, Key: "e.id",
+		Sorts: map[string]string{"at": "e.at", "service": "s.name COLLATE NOCASE", "to": "e.to_state"},
+		Sort:  "at", Desc: true,
 	}
-	l.and(cond)
-	l.in("s.key", c.csvParam(l, "service"))
-	l.in("e.to_state", c.csvParam(l, "to", "ok", "pending", "firing", "silenced"))
-	return c.paged(l, func(rows *sql.Rows) (any, error) { return scanAlertEvent(rows) })
+	l.Where(cond)
+	services, err := c.Values("service")
+	if err != nil {
+		return nil, err
+	}
+	klar.In(l, "s.key", services)
+	states, err := c.Values("to", "ok", "pending", "firing", "silenced")
+	if err != nil {
+		return nil, err
+	}
+	klar.In(l, "e.to_state", states)
+	return c.Page(l, func(rows *sql.Rows) (any, error) { return scanAlertEvent(rows) })
 }
 
 // listFiring is GET /alerts: the alerts that are firing now, one row each with their newest firing event.
 func (s *Server) listFiring(c *Ctx) (any, error) {
-	l := &listSpec{
-		columns: alertEventColumns,
-		from: `alert_states a JOIN alert_events e ON e.id=(SELECT MAX(x.id) FROM alert_events x WHERE x.rule_id=a.rule_id AND x.service_id=a.service_id AND x.to_state='firing')
+	l := &klar.List{
+		Columns: alertEventColumns,
+		From: `alert_states a JOIN alert_events e ON e.id=(SELECT MAX(x.id) FROM alert_events x WHERE x.rule_id=a.rule_id AND x.service_id=a.service_id AND x.to_state='firing')
 JOIN alert_rules r ON r.id=a.rule_id JOIN services s ON s.id=a.service_id LEFT JOIN users u ON u.id=e.acked_by`,
-		primaryKey: "e.id",
-		sorts: map[string]string{
+		Key: "e.id",
+		Sorts: map[string]string{
 			"at": "e.at", "level": "CASE r.level WHEN 'critical' THEN 0 WHEN 'warning' THEN 1 ELSE 2 END",
 			"service": "s.name COLLATE NOCASE", "rule": "r.name COLLATE NOCASE",
 		},
-		defaultSort: "level", defaultDir: "asc",
+		Sort: "level",
 	}
-	l.and("a.state='firing'")
-	l.in("r.level", c.csvParam(l, "level", alertLevels...))
-	l.in("s.key", c.csvParam(l, "service"))
+	l.Where("a.state='firing'")
+	levels, err := c.Values("level", alertLevels...)
+	if err != nil {
+		return nil, err
+	}
+	klar.In(l, "r.level", levels)
+	services, err := c.Values("service")
+	if err != nil {
+		return nil, err
+	}
+	klar.In(l, "s.key", services)
 	switch c.q("acked") {
 	case "1":
-		l.and("e.acked_by IS NOT NULL")
+		l.Where("e.acked_by IS NOT NULL")
 	case "0":
-		l.and("e.acked_by IS NULL")
+		l.Where("e.acked_by IS NULL")
 	case "":
 	default:
-		l.bad("acked", c.say("Use 1 or 0.", "Bruk 1 eller 0."))
+		return nil, c.Invalid("acked", "Use 1 or 0.", "Bruk 1 eller 0.")
 	}
-	l.like(c.q("q"), "r.name", "s.name", "s.key")
-	return c.paged(l, func(rows *sql.Rows) (any, error) { return scanAlertEvent(rows) })
+	l.Search(c.q("q"), "r.name", "s.name", "s.key")
+	return c.Page(l, func(rows *sql.Rows) (any, error) { return scanAlertEvent(rows) })
 }
 
 func (c *Ctx) loadAlertEvent(id int64) (alertEventRow, error) {

@@ -76,9 +76,6 @@ func (s *Server) putSavedViews(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(c.body) > maxSavedViewsBody {
-		return nil, c.fail(413, "payloadTooLarge", "Saved views may take 64 KiB at most.", "Lagrede visninger kan være høyst 64 KiB.")
-	}
 	var in []map[string]any
 	if err = c.decode(&in); err != nil {
 		return nil, err
@@ -100,6 +97,9 @@ func (s *Server) putSavedViews(c *Ctx) (any, error) {
 	raw, err := json.Marshal(own)
 	if err != nil {
 		return nil, err
+	}
+	if len(raw) > maxSavedViewsBody {
+		return nil, c.fail(413, "payloadTooLarge", "Saved views may take 64 KiB at most.", "Lagrede visninger kan være høyst 64 KiB.")
 	}
 	if _, err = c.db.Exec(`INSERT INTO saved_views(user_id,list,json,updated_at) VALUES(?,?,?,?) ON CONFLICT(user_id,list) DO UPDATE SET json=excluded.json,updated_at=excluded.updated_at`,
 		c.user.ID, list, string(raw), stamp(c.now())); err != nil {

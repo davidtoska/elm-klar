@@ -9,6 +9,8 @@ import (
 	"reflect"
 	"strconv"
 	"unicode/utf8"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
 // Alert rules (plan 3.1 alerting, 5.3, 6.1): CRUD with the two whitelists, the enabled switch and the
@@ -152,46 +154,55 @@ func (c *Ctx) loadAlertRule(id int64) (*alertRuleDetail, error) {
 }
 
 func (s *Server) listAlertRules(c *Ctx) (any, error) {
-	l := &listSpec{
-		columns: alertRuleColumns, from: alertRuleFrom, primaryKey: "r.id",
-		sorts: map[string]string{
+	l := &klar.List{
+		Columns: alertRuleColumns, From: alertRuleFrom, Key: "r.id",
+		Sorts: map[string]string{
 			"name": "r.name COLLATE NOCASE", "level": "CASE r.level WHEN 'critical' THEN 0 WHEN 'warning' THEN 1 ELSE 2 END", "team": "t.name COLLATE NOCASE",
 			"enabled": "r.enabled", "updatedAt": "r.updated_at", "action": "r.action",
 			"firing": "(SELECT COUNT(*) FROM alert_states a WHERE a.rule_id=r.id AND a.state='firing')",
 		},
-		defaultSort: "name", defaultDir: "asc",
+		Sort: "name",
 	}
-	l.in("r.level", c.csvParam(l, "level", alertLevels...))
-	l.in("r.action", c.csvParam(l, "action", alertActions...))
-	l.in("t.key", c.csvParam(l, "team"))
+	levels, err := c.Values("level", alertLevels...)
+	if err != nil {
+		return nil, err
+	}
+	klar.In(l, "r.level", levels)
+	actions, err := c.Values("action", alertActions...)
+	if err != nil {
+		return nil, err
+	}
+	klar.In(l, "r.action", actions)
+	teams, err := c.Values("team")
+	if err != nil {
+		return nil, err
+	}
+	klar.In(l, "t.key", teams)
 	switch c.q("enabled") {
 	case "1":
-		l.and("r.enabled=1")
+		l.Where("r.enabled=1")
 	case "0":
-		l.and("r.enabled=0")
+		l.Where("r.enabled=0")
 	case "":
 	default:
-		l.bad("enabled", c.say("Use 1 or 0.", "Bruk 1 eller 0."))
+		return nil, c.Invalid("enabled", "Use 1 or 0.", "Bruk 1 eller 0.")
 	}
-	l.like(c.q("q"), "r.name", "r.description")
+	l.Search(c.q("q"), "r.name", "r.description")
 	if key := c.q("service"); key != "" {
 		ids, err := c.rulesHolding(key)
 		if err != nil {
 			return nil, err
 		}
 		if ids == nil {
-			l.bad("service", c.say("No such service.", "Ingen slik tjeneste."))
-		} else if len(ids) == 0 {
-			l.and("0")
+			return nil, c.Invalid("service", "No such service.", "Ingen slik tjeneste.")
+		}
+		if len(ids) == 0 {
+			l.Where("0")
 		} else {
-			args := make([]any, len(ids))
-			for i, id := range ids {
-				args[i] = id
-			}
-			l.and("r.id IN ("+placeholders(len(ids))+")", args...)
+			klar.In(l, "r.id", ids)
 		}
 	}
-	page, err := c.paged(l, func(rows *sql.Rows) (any, error) { return scanAlertRule(rows) })
+	page, err := c.Page(l, func(rows *sql.Rows) (any, error) { return scanAlertRule(rows) })
 	if err != nil {
 		return nil, err
 	}
@@ -415,7 +426,7 @@ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 	if err = c.audit("alertRule.create", "alertRule", fmtID(id), "Created alert rule "+b.Name, nil); err != nil {
 		return nil, err
 	}
-	c.status = 201
+	c.Status = 201
 	return c.loadAlertRule(id)
 }
 
@@ -560,7 +571,7 @@ func (s *Server) deleteAlertRule(c *Ctx) (any, error) {
 	if err = c.audit("alertRule.delete", "alertRule", fmtID(id), "Deleted alert rule "+old.Name, nil); err != nil {
 		return nil, err
 	}
-	c.status = 204
+	c.Status = 204
 	return nil, nil
 }
 
