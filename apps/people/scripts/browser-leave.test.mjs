@@ -137,3 +137,33 @@ test('J17 A saved view: save, reload, apply; the address carries the view and th
   assert.deepEqual(await checkPage(page), []);
   assert.deepEqual(problems(page, allowed), []);
 });
+
+test('Bulk approve: three rows selected, one is decided meanwhile; the outcome names the refused row', { timeout: 150000 }, async () => {
+  const mine = await sessionCookie(server.url, employee.email, employee.password);
+  const theirs = await sessionCookie(server.url, manager.email, manager.password);
+  const ids = [await request(mine, '2027-04-05', '2027-04-06'), await request(mine, '2027-04-12', '2027-04-13'), await request(mine, '2027-04-19', '2027-04-20')];
+  await signOutAndIn(manager);
+  await page.navigate(server.url + '/leave/requests?status=pending');
+  await page.wait('document.querySelectorAll("tbody tr").length >= 3', 'rows');
+  const rowOf = id => `Array.from(document.querySelectorAll('tbody tr')).find(r => r.querySelector('a[href="/leave/requests/${id}"]'))`;
+  for (const id of ids) {
+    await page.wait(`!!(${rowOf(id)})`, `the row of request ${id} on this page`);
+    await page.evaluate(`${rowOf(id)}.querySelector('input[type=checkbox]').scrollIntoView({block: 'center'})`);
+    const at = await page.evaluate(`(() => { const r = ${rowOf(id)}.querySelector('input[type=checkbox]').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...at, button: 'left', clickCount: 1 });
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at, button: 'left', clickCount: 1 });
+  }
+  await page.wait(`!!document.querySelector('#bulk-approve')`, 'the bulk action');
+  // Another approver decides the middle row after it was selected: the server refuses it.
+  const decided = await api(server.url, theirs, 'POST', `/api/leave/requests/${ids[1]}/decision`, { approve: true });
+  assert.ok(decided.status < 300, JSON.stringify(decided.body));
+  await page.click('#bulk-approve');
+  await page.wait('document.querySelector("#bulk-outcome")', 'the outcome');
+  const text = await page.evaluate('document.querySelector("#bulk-outcome").innerText');
+  assert.ok(text.includes('2 approved, 1 refused'), text);
+  assert.ok(text.includes(`#${ids[1]}: already decided`), text);
+  assert.ok(!text.includes(`#${ids[0]}:`) && !text.includes(`#${ids[2]}:`), 'only the decided row is named: ' + text);
+  for (const id of ids) assert.equal((await api(server.url, theirs, 'GET', `/api/leave/requests/${id}`)).body.request.status, 'approved');
+  assert.deepEqual(await checkPage(page), []);
+  assert.deepEqual(problems(page, allowed), []);
+});

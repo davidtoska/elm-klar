@@ -14,7 +14,7 @@ parse path =
 
 routes : List Route
 routes =
-    [ Dashboard, Directory, Employee 7, EmployeeJob 7, EmployeeActivity 7, EmployeeEdit 7, EmployeeChange 7, EmployeeHistory 7, Departments, Department 3, Reviews, Audit, Settings, NotFound ]
+    [ Dashboard, Directory, Employee 7, EmployeeJob 7, EmployeeActivity 7, EmployeeEdit 7, EmployeeChange 7, EmployeeHistory 7, Departments, Department 3, Inbox, LeaveRequests, LeaveRequest 5, LeaveEdit 5, Reviews, Audit, Settings, NotFound ]
 
 
 suite : Test
@@ -28,6 +28,10 @@ suite =
             \_ -> Expect.equal NotFound (parse "/no/such/page")
         , test "a person id that is not a number is Not found" <|
             \_ -> Expect.equal NotFound (parse "/people/abc")
+        , test "/inbox is built and is not declared" <|
+            \_ -> Expect.equal ( Inbox, False ) ( parse "/inbox", List.member "/inbox" Route.declared )
+        , test "/leave/requests is the list and /leave/requests/9 is one request" <|
+            \_ -> Expect.equal [ LeaveRequests, LeaveRequest 9 ] [ parse "/leave/requests", parse "/leave/requests/9" ]
         , describe "declared but unbuilt screens are Not found"
             (List.map (\path -> test path (\_ -> Expect.equal NotFound (parse path))) Route.declared)
         , test "the document title is <page> - People in both languages" <|

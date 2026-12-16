@@ -37,6 +37,7 @@ import Ui
 type alias Model =
     { list : ServerList.State Int Request
     , busy : Bool
+    , last : Maybe ServerList.Request
     , outcome : Maybe ( Theme.Tone, String )
     , writes : Api.Writes
     }
@@ -48,6 +49,7 @@ type Msg
     | GotViews (Result Failure (List SavedViews.SavedView))
     | SavedViewsDone (Result Failure (List SavedViews.SavedView))
     | ApproveSelected
+    | Gathered (List Int) (List Int) ServerList.Request (Result Failure (ServerList.Answer Request))
     | Bulk (List Int) (Result Failure (List BulkRow))
     | Open Request
     | DismissOutcome
@@ -59,6 +61,7 @@ init ctx query =
         start =
             { list = (ServerList.init "leave-requests" []).state
             , busy = False
+            , last = Nothing
             , outcome = Nothing
             , writes = Api.noWrites
             }
@@ -76,16 +79,20 @@ update ctx msg model =
             follow ctx model (ServerList.update inner model.list)
 
         Answered request result ->
+            let
+                remembered =
+                    { model | last = Just request }
+            in
             case result of
                 Err failure ->
                     if failure.status == 401 then
-                        ( model, Cmd.none, [ SessionEnded ] )
+                        ( remembered, Cmd.none, [ SessionEnded ] )
 
                     else
-                        follow ctx model (ServerList.update (ServerList.got request (Err (Api.toProblem failure))) model.list)
+                        follow ctx remembered (ServerList.update (ServerList.got request (Err (Api.toProblem failure))) remembered.list)
 
                 Ok answer ->
-                    follow ctx model (ServerList.update (ServerList.got request (Ok answer)) model.list)
+                    follow ctx remembered (ServerList.update (ServerList.got request (Ok answer)) remembered.list)
 
         GotViews result ->
             viewsCame ctx model result
@@ -94,25 +101,46 @@ update ctx msg model =
             viewsCame ctx model result
 
         ApproveSelected ->
-            let
-                ids =
-                    selectedIds model
-            in
-            if List.isEmpty ids || model.busy then
+            if model.busy then
                 ( model, Cmd.none, [] )
 
             else
-                let
-                    payload =
-                        E.object [ ( "ids", E.list E.int ids ), ( "approve", E.bool True ), ( "comment", E.string "" ) ]
+                case ( ServerList.target Ids.int model.list, model.last ) of
+                    ( Just (ServerList.Picked ids), _ ) ->
+                        postBulk ctx model ids
 
-                    ( key, writes ) =
-                        Api.keyFor ctx.keySeed "bulk-approve" payload model.writes
-                in
-                ( { model | busy = True, writes = writes, outcome = Nothing }
-                , Api.send (Ui.lang ctx) "POST" "/api/leave/requests/bulk/decision" key payload Leave.bulkDecoder (Bulk ids)
-                , []
-                )
+                    ( Just (ServerList.Matching { except }), Just request ) ->
+                        -- "Select all N matching": page through the ids of the whole filter.
+                        let
+                            first =
+                                { request | offset = 0, limit = gatherSize }
+                        in
+                        ( { model | busy = True, outcome = Nothing }, gather ctx except [] first, [] )
+
+                    _ ->
+                        ( model, Cmd.none, [] )
+
+        Gathered except gathered request result ->
+            case result of
+                Err failure ->
+                    ( { model | busy = False, outcome = Just ( Theme.Danger, failure.message ) }, Cmd.none, endOf result )
+
+                Ok answer ->
+                    let
+                        seen =
+                            List.map .id answer.rows
+
+                        collected =
+                            gathered ++ List.filter (\id -> not (List.member id except)) seen
+
+                        next =
+                            { request | offset = request.offset + gatherSize }
+                    in
+                    if List.isEmpty seen || next.offset >= Maybe.withDefault 0 answer.total then
+                        postBulk ctx { model | busy = False } collected
+
+                    else
+                        ( model, gather ctx except collected next, [] )
 
         Bulk _ result ->
             let
@@ -164,22 +192,35 @@ viewsCame ctx model result =
             ( { model | outcome = Just ( Theme.Warning, failure.message ) }, Cmd.none, endOf result )
 
 
-{-| The ids to approve: the rows ticked on this page; after "Select all matching" every
-row of the page but the ones taken out.
+gatherSize : Int
+gatherSize =
+    100
+
+
+{-| One page of the ids behind the filter; the answer comes back as `Gathered`.
 -}
-selectedIds : Model -> List Int
-selectedIds model =
-    case ServerList.target Ids.int model.list of
-        Just (ServerList.Picked ids) ->
-            ids
+gather : Context -> List Int -> List Int -> ServerList.Request -> Cmd Msg
+gather ctx except gathered request =
+    Api.get (Ui.lang ctx) (requestUrl ctx request) answerDecoder (Gathered except gathered request)
 
-        Just (ServerList.Matching { except }) ->
-            ServerList.rows model.list
-                |> (\remote -> Maybe.withDefault [] (Maybe.map (List.map .id) (remoteMaybe remote)))
-                |> List.filter (\id -> not (List.member id except))
 
-        Nothing ->
-            []
+postBulk : Context -> Model -> List Int -> ( Model, Cmd Msg, List Out )
+postBulk ctx model ids =
+    if List.isEmpty ids then
+        ( model, Cmd.none, [] )
+
+    else
+        let
+            payload =
+                E.object [ ( "ids", E.list E.int ids ), ( "approve", E.bool True ), ( "comment", E.string "" ) ]
+
+            ( key, writes ) =
+                Api.keyFor ctx.keySeed "bulk-approve" payload model.writes
+        in
+        ( { model | busy = True, writes = writes, outcome = Nothing }
+        , Api.send (Ui.lang ctx) "POST" "/api/leave/requests/bulk/decision" key payload Leave.bulkDecoder (Bulk ids)
+        , []
+        )
 
 
 remoteMaybe : Remote a -> Maybe a
@@ -275,8 +316,8 @@ followWith store ctx model step =
     )
 
 
-fetch : Context -> ServerList.Request -> Cmd Msg
-fetch ctx request =
+requestUrl : Context -> ServerList.Request -> String
+requestUrl ctx request =
     let
         known =
             fieldsOf (Ui.lang ctx)
@@ -292,10 +333,12 @@ fetch ctx request =
                             ( name, value )
                     )
     in
-    Api.get (Ui.lang ctx)
-        (Api.listUrl "leave/requests" (renamed ++ Api.rangeParams "start" request) request)
-        answerDecoder
-        (Answered request)
+    Api.listUrl "leave/requests" (renamed ++ Api.rangeParams "start" request) request
+
+
+fetch : Context -> ServerList.Request -> Cmd Msg
+fetch ctx request =
+    Api.get (Ui.lang ctx) (requestUrl ctx request) answerDecoder (Answered request)
 
 
 answerDecoder : D.Decoder (ServerList.Answer Request)

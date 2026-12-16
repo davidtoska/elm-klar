@@ -176,8 +176,8 @@ func (s *Server) bulkDecision(q *req, db DB) (any, error) {
 	if err := q.decode(&in); err != nil {
 		return nil, err
 	}
-	if len(in.IDs) == 0 || len(in.IDs) > 200 {
-		return nil, fieldErrors(map[string]string{"ids": q.say("Choose between 1 and 200 requests.", "Velg mellom 1 og 200 søknader.")})
+	if len(in.IDs) == 0 || len(in.IDs) > 1000 {
+		return nil, fieldErrors(map[string]string{"ids": q.say("Choose between 1 and 1000 requests.", "Velg mellom 1 og 1000 søknader.")})
 	}
 	results := make([]bulkResult, 0, len(in.IDs))
 	done := 0

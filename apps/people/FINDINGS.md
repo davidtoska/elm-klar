@@ -175,3 +175,9 @@ S10 (time off, client). One library note:
 48. **`Radio` has no `settings` attribute**, so the type radio of the leave form cannot take the locale; its labels come from the form's
     `Spec.label`. Wanted: `Radio.settings`. The earlier "no 2027 holiday" finding was the seed, not the library: the demo employee is
     in DK and the seed had no Danish holidays; fixed in the seed.
+
+S11a (inbox and leave requests). One library note:
+
+49. **`Table.bulkActions` knows only the rows of the page.** "Select all N matching" has no way to hand the filter to the action, so a bulk
+    approve over every matching row needs the server to take a filter, or the client to page through ids. Wanted: a bulk message that
+    carries the selection as `Rows (List id) | AllMatching`.

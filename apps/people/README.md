@@ -180,3 +180,9 @@ My time off (`/leave`), Request time off (`/leave/new`, `/leave/requests/:id/edi
 the S9a/S9b server. Holidays are computed per year for NO, SE, DK and GB (seed: previous year and three ahead). A 409 on an edit shows
 the conflict resolver; sick leave ("Register absence") shows the self-certification count. Browser J4 asserts the exact cost (4 working
 days for 17 to 21 May 2027 in Copenhagen) and J4b the conflict card. A database seeded before S10 lacks DK holidays: delete `data/people.sqlite*`.
+
+## S11a status (inbox and leave requests, client)
+
+`/inbox` (approvals work queue, keys a x u e) and `/leave/requests` (all requests, saved views, bulk approve) are built on
+`GET /api/inbox` and `/api/saved-views`. Browser file `scripts/browser-leave.test.mjs` covers J3, J6, J17, J19 and the bulk approve with one
+refused row. Left: a browser case for bulk over all matching rows, a shared request view, a stored default view, CSV (S11b).

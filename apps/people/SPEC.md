@@ -315,3 +315,16 @@ change to Norwegian (the document language is set by `public/index.html`, no por
 - The preview answers `selfCert {spells, maxSpells, maxDays}` for sick leave only; "Register absence" shows it as a row.
 - An edit of a pending request that meets a newer `version` (409) fetches the current request and shows `ConflictResolver`
   with base = the request the form loaded, yours = the form, theirs = the server now; applying saves on the current version.
+
+## S11a decisions (Inbox and leave requests, 16 Dec 2026)
+
+- `GET /api/inbox` is paged and answers `{kind, id, title, summary, at}`; S11a adds only the kind `leave` (pending requests the user can
+  decide). Later slices add their kinds to the same list. The nav badge reads the total.
+- `GET/PUT /api/saved-views?list=leave` store the views per user as the JSON of `SavedViews.encode`. Three shared views are seeded; they
+  are locked for users without `org.manage`. A per-user default flag on a locked shared view is not stored (open).
+- `/inbox` is a `WorkQueue` with the keys a (approve), x (reject, a dialog with a required reason), u (Undo in a toast) and e; the next
+  line is selected after a decision. `/leave/requests` is a `ServerList` with saved views; the bulk action approves the selected rows and
+  shows one outcome line per row (a refused row does not undo the others: S9b answers 200 with a result per row).
+- Bulk approve after "Select all N matching" pages through the ids of the filter on the client (100 per request, minus the exceptions) and
+  posts them in one call (the server accepts up to 1000 ids); not yet covered by a browser case. Open: the detail of a request is not yet one shared view
+  (`Ui/Leave`) between the Inbox and `/leave/requests/:id`; the CSV button is S11b.
