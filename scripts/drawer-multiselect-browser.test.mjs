@@ -245,22 +245,25 @@ test('MultiSelect: one press outside the open list closes it and acts', { timeou
 
   await t.test('2. the window losing focus keeps the list open, with focus in the search box', async () => {
     await openList(b, 'page-tags');
-    const { targetInfos } = await b.send('Target.getTargets');
-    const self = targetInfos.find(info => info.type === 'page' && info.url === url);
-    assert.ok(self, 'found the page target');
-    await b.send('Emulation.setFocusEmulationEnabled', { enabled: false });
-    const { targetId } = await b.send('Target.createTarget', { url: 'about:blank' });
-    await b.send('Target.activateTarget', { targetId });
-    // Wait until the page has really lost focus (the blur reaches it a moment later).
-    let focused = true;
-    for (let i = 0; i < 40 && focused; i++) {
-      await new Promise(r => setTimeout(r, 50));
-      focused = await b.evaluate('document.hasFocus()');
-    }
-    assert.equal(focused, false, 'the page lost focus while the other tab was in front');
-    await b.send('Target.activateTarget', { targetId: self.targetId });
-    await b.send('Target.closeTarget', { targetId });
-    await b.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+    // Headless Chrome no longer blurs the page when another target is activated, so the loss of
+    // window focus is made the way the browser makes it: the focused element gets `blur` and a
+    // `focusout` with no relatedTarget (focus went to nothing in this document) while
+    // document.activeElement stays where it was; coming back is `focus` and `focusin`.
+    const lost = await b.evaluate(`(() => {
+      const el = document.activeElement;
+      el.dispatchEvent(new FocusEvent('blur', { relatedTarget: null }));
+      el.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
+      window.dispatchEvent(new Event('blur'));
+      return el.id;
+    })()`);
+    assert.equal(lost, 'page-tags-search', 'the search box had focus when the window lost it');
+    await frames(b); await frames(b);
+    await b.evaluate(`(() => {
+      const el = document.activeElement;
+      window.dispatchEvent(new Event('focus'));
+      el.dispatchEvent(new FocusEvent('focus', { relatedTarget: null }));
+      el.dispatchEvent(new FocusEvent('focusin', { bubbles: true, relatedTarget: null }));
+    })()`);
     await frames(b); await frames(b);
     assert.equal(await isOpen(b, 'page-tags'), true, 'the list is still open');
     assert.equal(await activeId(b), 'page-tags-search', 'focus is in the search box, not on BODY');
