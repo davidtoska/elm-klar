@@ -119,4 +119,23 @@ SELECT a.id, a.at, a.user_id, a.user_name, a.action, a.entity, a.entity_id, a.su
   COALESCE(x.on_behalf_of_name,'') AS on_behalf_of_name
 FROM klar_audit a LEFT JOIN audit_context x ON x.audit_id=a.id LEFT JOIN users u ON u.id=a.user_id;
 `},
+	{Version: 5, Name: "api_keys", SQL: `
+CREATE TABLE api_keys(
+  id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL REFERENCES tenants(id), name TEXT NOT NULL,
+  env TEXT NOT NULL CHECK(env IN ('live','test')), prefix TEXT NOT NULL UNIQUE, last4 TEXT NOT NULL, secret_hash TEXT NOT NULL,
+  scopes TEXT NOT NULL, ip_allowlist TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL CHECK(status IN ('active','rotating','revoked','expired')),
+  created_by INTEGER REFERENCES users(id), created_at TEXT NOT NULL, expires_at TEXT, last_used_at TEXT, last_used_ip TEXT NOT NULL DEFAULT '',
+  rotated_to INTEGER, grace_ends_at TEXT, revoked_at TEXT, version INTEGER NOT NULL DEFAULT 1);
+CREATE INDEX api_keys_tenant ON api_keys(tenant_id, status, created_at);
+CREATE INDEX api_keys_hash ON api_keys(secret_hash);
+-- A key secret is shown once: what the idempotency store keeps of the create and rotate answers is
+-- cut down to the refusal a replay gets, in the transaction that stores it.
+-- KLAR-GO GAP: no way to keep an answer out of the idempotency store (a Ctx.NoReplay).
+CREATE TRIGGER api_key_secret_once AFTER INSERT ON klar_idempotency WHEN NEW.body LIKE '%"secret":"ck\_%' ESCAPE '\'
+BEGIN
+  UPDATE klar_idempotency SET status=409, body=json_object('code','secretAlreadyShown','message','This key was created by this request. Its secret is shown only once.','fields',json('{}'),'keyId',json_extract(NEW.body,'$.key.id'))
+  WHERE user_id=NEW.user_id AND key=NEW.key;
+END;
+`},
 }

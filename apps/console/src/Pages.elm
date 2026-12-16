@@ -8,6 +8,8 @@ the session ends or the person is switched (Main starts again from `init`).
 import Context exposing (Context, Out)
 import Html exposing (Html)
 import Klar.Overlay as Overlay exposing (Overlay)
+import Page.ApiKeyNew
+import Page.ApiKeys
 import Page.Appearance
 import Page.Audit
 import Page.Dashboard
@@ -42,6 +44,8 @@ type alias Model =
     , new : Page.TenantNew.Model
     , invitations : Page.Invitations.Model
     , invite : Page.InviteMembers.Model
+    , apiKeys : Page.ApiKeys.Model
+    , apiKeyNew : Page.ApiKeyNew.Model
     , roles : Page.Roles.Model
     , role : Page.Role.Model
     , support : Page.SupportAccess.Model
@@ -64,6 +68,8 @@ type Msg
     | NewMsg Page.TenantNew.Msg
     | InvitationsMsg Page.Invitations.Msg
     | InviteMsg Page.InviteMembers.Msg
+    | ApiKeysMsg Page.ApiKeys.Msg
+    | ApiKeyNewMsg Page.ApiKeyNew.Msg
     | RolesMsg Page.Roles.Msg
     | RoleMsg Page.Role.Msg
     | SupportMsg Page.SupportAccess.Msg
@@ -85,6 +91,8 @@ init =
     , new = Page.TenantNew.init
     , invitations = Page.Invitations.init
     , invite = Page.InviteMembers.init
+    , apiKeys = Page.ApiKeys.init
+    , apiKeyNew = Page.ApiKeyNew.init
     , roles = Page.Roles.init
     , role = Page.Role.init
     , support = Page.SupportAccess.init
@@ -113,7 +121,7 @@ undoInvitation undo =
 -}
 isDirty : Model -> Bool
 isDirty model =
-    Page.TenantEdit.isDirty model.edit || Page.TenantNew.isDirty model.new || Page.Roles.isDirty model.roles || Page.Role.isDirty model.role
+    Page.TenantEdit.isDirty model.edit || Page.TenantNew.isDirty model.new || Page.Roles.isDirty model.roles || Page.Role.isDirty model.role || Page.ApiKeyNew.isDirty model.apiKeyNew
 
 
 {-| "Leave" gave the unsaved work up: the edit page starts from the server next time.
@@ -142,6 +150,8 @@ type Shown
     | Member Int Int
     | New
     | Invitations Int
+    | ApiKeysOf Int
+    | ApiKeyNewOf Int
     | InviteNew Int
     | RolesOf Int
     | RoleOf Int Int
@@ -220,6 +230,12 @@ shown context route =
 
         Route.TenantInvitations id ->
             tenantPage context id "member.read" Invitations
+
+        Route.TenantApiKeys id ->
+            tenantPage context id "apikey.read" ApiKeysOf
+
+        Route.TenantApiKeyNew id ->
+            tenantPage context id "apikey.create" ApiKeyNewOf
 
         Route.TenantInviteNew id ->
             tenantPage context
@@ -364,6 +380,20 @@ enter context route query model =
             in
             ( { model | invite = next }, Cmd.map InviteMsg cmd, out )
 
+        ApiKeysOf id ->
+            let
+                ( next, cmd, out ) =
+                    Page.ApiKeys.enter context id model.apiKeys
+            in
+            ( { model | apiKeys = next }, Cmd.map ApiKeysMsg cmd, out )
+
+        ApiKeyNewOf id ->
+            let
+                ( next, cmd, out ) =
+                    Page.ApiKeyNew.enter context id model.apiKeyNew
+            in
+            ( { model | apiKeyNew = next }, Cmd.map ApiKeyNewMsg cmd, out )
+
         RolesOf id ->
             let
                 ( next, cmd, out ) =
@@ -490,6 +520,20 @@ update context msg model =
             in
             ( { model | invite = next }, Cmd.map InviteMsg cmd, out )
 
+        ApiKeysMsg inner ->
+            let
+                ( next, cmd, out ) =
+                    Page.ApiKeys.update context inner model.apiKeys
+            in
+            ( { model | apiKeys = next }, Cmd.map ApiKeysMsg cmd, out )
+
+        ApiKeyNewMsg inner ->
+            let
+                ( next, cmd, out ) =
+                    Page.ApiKeyNew.update context inner model.apiKeyNew
+            in
+            ( { model | apiKeyNew = next }, Cmd.map ApiKeyNewMsg cmd, out )
+
         RolesMsg inner ->
             let
                 ( next, cmd, out ) =
@@ -580,6 +624,12 @@ view context route model =
         InviteNew _ ->
             wrap InviteMsg (Page.InviteMembers.view context model.invite)
 
+        ApiKeysOf _ ->
+            wrap ApiKeysMsg (Page.ApiKeys.view context model.apiKeys)
+
+        ApiKeyNewOf _ ->
+            wrap ApiKeyNewMsg (Page.ApiKeyNew.view context model.apiKeyNew)
+
         RolesOf _ ->
             wrap RolesMsg (Page.Roles.view context model.roles)
 
@@ -627,6 +677,9 @@ overlays context route model =
 
         Invitations _ ->
             List.map (Overlay.map InvitationsMsg) (Page.Invitations.overlays context model.invitations)
+
+        ApiKeysOf _ ->
+            List.map (Overlay.map ApiKeysMsg) (Page.ApiKeys.overlays context model.apiKeys)
 
         RolesOf _ ->
             List.map (Overlay.map RolesMsg) (Page.Roles.overlays context model.roles)

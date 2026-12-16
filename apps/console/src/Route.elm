@@ -24,6 +24,8 @@ type Route
     | TenantMember Int Int
     | TenantInvitations Int
     | TenantInviteNew Int
+    | TenantApiKeys Int
+    | TenantApiKeyNew Int
     | TenantRoles Int
     | TenantRole Int Int
     | TenantSupport Int
@@ -71,6 +73,12 @@ toString route =
 
         TenantInviteNew id ->
             "tenants/" ++ String.fromInt id ++ "/invitations/new"
+
+        TenantApiKeys id ->
+            "tenants/" ++ String.fromInt id ++ "/api-keys"
+
+        TenantApiKeyNew id ->
+            "tenants/" ++ String.fromInt id ++ "/api-keys/new"
 
         TenantRoles id ->
             "tenants/" ++ String.fromInt id ++ "/roles"
@@ -140,6 +148,8 @@ parser =
         , Parser.map TenantEdit (Parser.s "tenants" </> Parser.int </> Parser.s "edit")
         , Parser.map TenantMember (Parser.s "tenants" </> Parser.int </> Parser.s "members" </> Parser.int)
         , Parser.map TenantInvitations (Parser.s "tenants" </> Parser.int </> Parser.s "invitations")
+        , Parser.map TenantApiKeys (Parser.s "tenants" </> Parser.int </> Parser.s "api-keys")
+        , Parser.map TenantApiKeyNew (Parser.s "tenants" </> Parser.int </> Parser.s "api-keys" </> Parser.s "new")
         , Parser.map TenantInviteNew (Parser.s "tenants" </> Parser.int </> Parser.s "invitations" </> Parser.s "new")
         , Parser.map TenantRoles (Parser.s "tenants" </> Parser.int </> Parser.s "roles")
         , Parser.map TenantRole (Parser.s "tenants" </> Parser.int </> Parser.s "roles" </> Parser.int)
@@ -193,6 +203,12 @@ title locale route =
 
         TenantInviteNew _ ->
             Copy.inviteMembers locale
+
+        TenantApiKeys _ ->
+            Copy.apiKeys locale
+
+        TenantApiKeyNew _ ->
+            Copy.apiKeyNew locale
 
         TenantRoles _ ->
             Copy.roles locale

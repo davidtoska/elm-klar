@@ -1,5 +1,7 @@
 module Copy exposing
-    ( appName
+    ( apiKeyNew
+    , apiKeys
+    , appName
     , appearance
     , auditLog
     , checkingSession
@@ -308,6 +310,16 @@ undo locale =
 invitations : Locale -> String
 invitations locale =
     Locale.pick locale { nb = "Invitasjoner", en = "Invitations" }
+
+
+apiKeys : Locale -> String
+apiKeys locale =
+    Locale.pick locale { nb = "API-nøkler", en = "API keys" }
+
+
+apiKeyNew : Locale -> String
+apiKeyNew locale =
+    Locale.pick locale { nb = "Ny API-nøkkel", en = "New API key" }
 
 
 inviteMembers : Locale -> String

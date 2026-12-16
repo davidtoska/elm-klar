@@ -71,6 +71,7 @@ view context =
                 , SegmentedControl.label label
                 , SegmentedControl.selected current
                 , SegmentedControl.onChange (Chose key)
+                , SegmentedControl.settings settings
                 , SegmentedControl.options (List.map (\value -> SegmentedControl.option value (name value)) values)
                 ]
     in

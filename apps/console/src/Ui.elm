@@ -94,6 +94,6 @@ changes settings title empty list =
             Text.paragraph empty
 
           else
-            Diff.viewStatic [ Diff.ariaLabel title ]
+            Diff.viewStatic [ Diff.ariaLabel title, Diff.settings settings ]
                 (Diff.fields (List.map (\c -> { label = c.field, before = c.before, after = c.after }) list))
         ]

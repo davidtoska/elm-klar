@@ -30,6 +30,12 @@ current maybeSession route =
         ( Just session, Route.TenantInviteNew id ) ->
             staffOr session Route.Tenants (Route.TenantInvitations id)
 
+        ( Just session, Route.TenantApiKeys id ) ->
+            staffOr session Route.Tenants (Route.TenantApiKeys id)
+
+        ( Just session, Route.TenantApiKeyNew id ) ->
+            staffOr session Route.Tenants (Route.TenantApiKeys id)
+
         ( Just session, Route.TenantRoles id ) ->
             staffOr session Route.Tenants (Route.TenantRoles id)
 
@@ -121,6 +127,12 @@ entries settings maybeSession =
                                             [ item (Route.TenantMembers tenantId) Icon.users
                                             , item (Route.TenantInvitations tenantId) Icon.mail
                                             ]
+
+                                        else
+                                            []
+                                       )
+                                    ++ (if allowed "apikey.read" session then
+                                            [ item (Route.TenantApiKeys tenantId) Icon.key ]
 
                                         else
                                             []

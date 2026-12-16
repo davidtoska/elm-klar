@@ -1,0 +1,635 @@
+module Page.ApiKeys exposing (Model, Msg, enter, init, overlays, update, view)
+
+{-| The API keys of one tenant: a client `Table` with pills (All, Active, Expiring soon, Never used,
+Revoked), a row menu with Rotate (the hours the old key keeps working) and Revoke (the key's name
+is typed), and "Check a key". A rotate shows the new secret once, in a dialog; nothing of it
+is kept when the dialog closes.
+-}
+
+import Api
+import Api.Keys as Keys exposing (ApiKey)
+import Context exposing (Context, Out(..))
+import Copy.Keys as Texts
+import Html exposing (Html)
+import Json.Decode as Json
+import Json.Encode as Encode
+import Klar.Alert as Alert
+import Klar.Button as Button
+import Klar.ConfirmDialog as ConfirmDialog
+import Klar.EmptyState as EmptyState
+import Klar.Format as Format
+import Klar.Icon as Icon
+import Klar.Ids as Ids
+import Klar.Layout as Layout
+import Klar.Link as Link
+import Klar.Menu as Menu
+import Klar.Modal as Modal
+import Klar.Overlay exposing (Overlay)
+import Klar.Remote as Remote exposing (Remote)
+import Klar.RemoteView as RemoteView
+import Klar.SegmentedControl as SegmentedControl
+import Klar.Settings as Settings exposing (Settings)
+import Klar.Table as Table
+import Klar.Text as Text
+import Klar.TextInput as TextInput
+import Klar.Theme as Theme
+import Route
+import Time
+import Ui
+
+
+type alias Model =
+    { tenantId : Int
+    , listing : Remote Keys.Listing
+    , pill : String
+    , table : Table.State Int
+    , revoking : Maybe ApiKey
+    , dialog : ConfirmDialog.State
+    , secret : Maybe Keys.Made
+    , secretDialog : Modal.State
+    , checkDialog : Modal.State
+    , checking : Bool
+    , checkValue : String
+    , checkResult : Maybe Keys.Check
+    , keys : Api.Keys
+    }
+
+
+type Msg
+    = Got Int (Result Api.Failure Keys.Listing)
+    | Retry
+    | Pill String
+    | TableMsg Table.Msg
+    | Rotate ApiKey Int
+    | Rotated (Result Api.Failure Keys.Made)
+    | Ask ApiKey
+    | DialogMsg ConfirmDialog.Msg
+    | ConfirmRevoke
+    | CancelRevoke
+    | Revoked (Result Api.Failure ApiKey)
+    | SecretMsg Modal.Msg
+    | CloseSecret
+    | OpenCheck
+    | CheckMsg Modal.Msg
+    | CheckInput String
+    | RunCheck
+    | Checked (Result Api.Failure Keys.Check)
+    | CloseCheck
+
+
+init : Model
+init =
+    { tenantId = 0
+    , listing = Remote.NotAsked
+    , pill = "all"
+    , table = Table.init "api-keys"
+    , revoking = Nothing
+    , dialog = ConfirmDialog.init "api-key-revoke-dialog"
+    , secret = Nothing
+    , secretDialog = Modal.init "api-key-secret-dialog"
+    , checkDialog = Modal.init "api-key-check-dialog"
+    , checking = False
+    , checkValue = ""
+    , checkResult = Nothing
+    , keys = Api.initKeys "api-keys"
+    }
+
+
+path : Int -> String
+path tenantId =
+    "/api/tenants/" ++ String.fromInt tenantId ++ "/api-keys"
+
+
+fetch : Context -> Int -> Cmd Msg
+fetch context tenantId =
+    Api.request
+        { locale = Settings.locale context.settings
+        , method = "GET"
+        , path = path tenantId
+        , key = ""
+        , body = Nothing
+        , decoder = Keys.listingDecoder
+        , toMsg = Got tenantId
+        }
+
+
+enter : Context -> Int -> Model -> ( Model, Cmd Msg, List Out )
+enter context tenantId model =
+    let
+        base =
+            if model.tenantId == tenantId then
+                model
+
+            else
+                { init | tenantId = tenantId, keys = Api.initKeys (context.keySeed ++ "-api-keys-" ++ String.fromInt tenantId) }
+    in
+    ( { base | listing = Remote.refresh base.listing }, fetch context tenantId, [] )
+
+
+failed : Api.Failure -> List Out
+failed failure =
+    if failure.status == 401 then
+        [ SessionEnded ]
+
+    else
+        [ Notify Theme.Danger failure.message ]
+
+
+post : Context -> Model -> String -> Encode.Value -> String -> (Result Api.Failure a -> Msg) -> Json.Decoder a -> ( Model, Cmd Msg )
+post context model suffix payload key toMsg decoder =
+    ( model
+    , Api.request
+        { locale = Settings.locale context.settings
+        , method = "POST"
+        , path = path model.tenantId ++ suffix
+        , key = key
+        , body = Just payload
+        , decoder = decoder
+        , toMsg = toMsg
+        }
+    )
+
+
+update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
+update context msg model =
+    let
+        locale =
+            Settings.locale context.settings
+    in
+    case msg of
+        Got tenantId result ->
+            if tenantId /= model.tenantId then
+                ( model, Cmd.none, [] )
+
+            else
+                case result of
+                    Ok listing ->
+                        ( { model | listing = Remote.Loaded listing }, Cmd.none, [] )
+
+                    Err failure ->
+                        if failure.status == 401 then
+                            ( model, Cmd.none, [ SessionEnded ] )
+
+                        else
+                            ( { model | listing = Remote.settle model.listing (Err (Api.toProblem failure)) }, Cmd.none, [] )
+
+        Retry ->
+            ( { model | listing = Remote.refresh model.listing }, fetch context model.tenantId, [] )
+
+        Pill pill ->
+            ( { model | pill = pill }, Cmd.none, [] )
+
+        TableMsg inner ->
+            let
+                ( table, cmd ) =
+                    Table.update inner model.table
+            in
+            ( { model | table = table }, Cmd.map TableMsg cmd, [] )
+
+        Rotate key hours ->
+            let
+                ( taken, keys ) =
+                    Api.takeKey model.keys
+
+                ( next, cmd ) =
+                    post context
+                        { model | keys = keys }
+                        ("/" ++ String.fromInt key.id ++ "/rotate")
+                        (Encode.object [ ( "graceHours", Encode.int hours ), ( "version", Encode.int key.version ) ])
+                        taken
+                        Rotated
+                        Keys.madeDecoder
+            in
+            ( next, cmd, [] )
+
+        Rotated result ->
+            let
+                settled =
+                    { model | keys = Api.settleKey result model.keys }
+            in
+            case result of
+                Ok made ->
+                    let
+                        ( opened, cmd ) =
+                            -- klar-lint: verified opened from a row menu item (Rotate); the row keeps the focus
+                            Modal.open "" settled.secretDialog
+                    in
+                    ( { settled | secret = Just made, secretDialog = opened, listing = Remote.refresh settled.listing }
+                    , Cmd.batch [ Cmd.map SecretMsg cmd, fetch context settled.tenantId ]
+                    , [ Notify Theme.Success (Texts.rotated locale made.key.name) ]
+                    )
+
+                Err failure ->
+                    ( settled, Cmd.none, failed failure )
+
+        Ask key ->
+            let
+                ( dialog, cmd ) =
+                    -- klar-lint: verified opened from a row menu item (Revoke); the row keeps the focus
+                    ConfirmDialog.open "" model.dialog
+            in
+            ( { model | dialog = dialog, revoking = Just key }, Cmd.map DialogMsg cmd, [] )
+
+        DialogMsg inner ->
+            let
+                ( dialog, cmd ) =
+                    ConfirmDialog.update inner model.dialog
+            in
+            ( { model | dialog = dialog }, Cmd.map DialogMsg cmd, [] )
+
+        ConfirmRevoke ->
+            case model.revoking of
+                Just key ->
+                    if ConfirmDialog.isBusy model.dialog then
+                        ( model, Cmd.none, [] )
+
+                    else
+                        let
+                            ( taken, keys ) =
+                                Api.takeKey model.keys
+
+                            ( next, cmd ) =
+                                post context
+                                    { model | dialog = ConfirmDialog.setBusy model.dialog, keys = keys }
+                                    ("/" ++ String.fromInt key.id ++ "/revoke")
+                                    (Encode.object [ ( "confirm", Encode.string key.name ), ( "version", Encode.int key.version ) ])
+                                    taken
+                                    Revoked
+                                    Keys.decoder
+                        in
+                        ( next, cmd, [] )
+
+                Nothing ->
+                    ( model, Cmd.none, [] )
+
+        CancelRevoke ->
+            if ConfirmDialog.isBusy model.dialog then
+                ( model, Cmd.none, [] )
+
+            else
+                closeRevoke model
+
+        Revoked result ->
+            let
+                settled =
+                    { model | keys = Api.settleKey result model.keys }
+            in
+            case result of
+                Err failure ->
+                    ( { settled | dialog = ConfirmDialog.setFailed (Api.toProblem failure) settled.dialog }, Cmd.none, failed failure |> List.filter ((==) SessionEnded) )
+
+                Ok key ->
+                    let
+                        ( closed, cmd, _ ) =
+                            closeRevoke settled
+                    in
+                    ( { closed | listing = Remote.refresh closed.listing }
+                    , Cmd.batch [ cmd, fetch context model.tenantId ]
+                    , [ Notify Theme.Success (Texts.revoked locale key.name) ]
+                    )
+
+        SecretMsg inner ->
+            let
+                ( dialog, cmd ) =
+                    Modal.update inner model.secretDialog
+            in
+            ( { model | secretDialog = dialog }, Cmd.map SecretMsg cmd, [] )
+
+        CloseSecret ->
+            let
+                ( dialog, cmd ) =
+                    Modal.close model.secretDialog
+            in
+            ( { model | secretDialog = dialog, secret = Nothing }, Cmd.map SecretMsg cmd, [] )
+
+        OpenCheck ->
+            let
+                ( dialog, cmd ) =
+                    Modal.open "api-keys-check" model.checkDialog
+            in
+            ( { model | checkDialog = dialog, checking = True, checkValue = "", checkResult = Nothing }, Cmd.map CheckMsg cmd, [] )
+
+        CheckMsg inner ->
+            let
+                ( dialog, cmd ) =
+                    Modal.update inner model.checkDialog
+            in
+            ( { model | checkDialog = dialog }, Cmd.map CheckMsg cmd, [] )
+
+        CheckInput text ->
+            ( { model | checkValue = text, checkResult = Nothing }, Cmd.none, [] )
+
+        RunCheck ->
+            if String.isEmpty (String.trim model.checkValue) then
+                ( model, Cmd.none, [] )
+
+            else
+                let
+                    ( taken, keys ) =
+                        Api.takeKey model.keys
+
+                    ( next, cmd ) =
+                        post context
+                            { model | keys = keys }
+                            "/check"
+                            (Encode.object [ ( "value", Encode.string (String.trim model.checkValue) ) ])
+                            taken
+                            Checked
+                            Keys.checkDecoder
+                in
+                ( next, cmd, [] )
+
+        Checked result ->
+            let
+                settled =
+                    { model | keys = Api.settleKey result model.keys }
+            in
+            case result of
+                Ok check ->
+                    ( { settled | checkResult = Just check }, Cmd.none, [] )
+
+                Err failure ->
+                    ( settled, Cmd.none, failed failure )
+
+        CloseCheck ->
+            let
+                ( dialog, cmd ) =
+                    Modal.close model.checkDialog
+            in
+            -- the pasted value is dropped with the dialog
+            ( { model | checkDialog = dialog, checking = False, checkValue = "", checkResult = Nothing }, Cmd.map CheckMsg cmd, [] )
+
+
+closeRevoke : Model -> ( Model, Cmd Msg, List Out )
+closeRevoke model =
+    let
+        ( dialog, cmd ) =
+            ConfirmDialog.close model.dialog
+    in
+    ( { model | dialog = dialog, revoking = Nothing }, Cmd.map DialogMsg cmd, [] )
+
+
+tone : String -> Theme.Tone
+tone status =
+    case status of
+        "active" ->
+            Theme.Success
+
+        "rotating" ->
+            Theme.Info
+
+        "expired" ->
+            Theme.Warning
+
+        _ ->
+            Theme.Neutral
+
+
+within14Days : Settings -> ApiKey -> Bool
+within14Days settings key =
+    case ( Settings.now settings, key.expiresAt ) of
+        ( Just now, Just at ) ->
+            key.status == "active" && Time.posixToMillis at - Time.posixToMillis now <= 14 * 24 * 3600 * 1000 && Time.posixToMillis at > Time.posixToMillis now
+
+        _ ->
+            False
+
+
+matches : Settings -> String -> ApiKey -> Bool
+matches settings pill key =
+    case pill of
+        "active" ->
+            key.status == "active" || key.status == "rotating"
+
+        "soon" ->
+            within14Days settings key
+
+        "never" ->
+            key.lastUsedAt == Nothing && (key.status == "active" || key.status == "rotating")
+
+        "revoked" ->
+            key.status == "revoked"
+
+        _ ->
+            True
+
+
+relative : Settings -> Maybe Time.Posix -> String
+relative settings moment =
+    case ( Settings.now settings, moment ) of
+        ( Just now, Just at ) ->
+            Format.relative (Settings.locale settings) now at
+
+        ( Nothing, Just at ) ->
+            Settings.dateTime settings at
+
+        _ ->
+            "-"
+
+
+columns : Settings -> List (Table.Column ApiKey Msg)
+columns settings =
+    let
+        locale =
+            Settings.locale settings
+    in
+    [ Table.text (Table.columnId "name") (Texts.colName locale) .name [ Table.minWidth 200 ]
+    , Table.text (Table.columnId "prefix") (Texts.colPrefix locale) (\k -> k.prefix ++ "..." ++ k.last4) [ Table.width 230 ]
+    , Table.text (Table.columnId "env") (Texts.colEnv locale) (\k -> Texts.envName locale k.env) [ Table.width 100 ]
+    , Table.text (Table.columnId "scopes") (Texts.colScopes locale) (\k -> String.join ", " k.scopes) [ Table.minWidth 220, Table.unsortable ]
+    , Table.badge (Table.columnId "status") (Texts.colStatus locale) (\k -> ( tone k.status, Texts.statusName locale k.status )) [ Table.width 130 ]
+    , Table.dateTime (Table.columnId "created") (Texts.colCreated locale) .createdAt [ Table.width 170 ]
+    , Table.text (Table.columnId "expires") (Texts.colExpires locale) (\k -> Maybe.map (Settings.dateTime settings) k.expiresAt |> Maybe.withDefault (Texts.noExpiry locale)) [ Table.width 170 ]
+    , Table.text (Table.columnId "used")
+        (Texts.colLastUsed locale)
+        (\k ->
+            if k.lastUsedAt == Nothing then
+                Texts.neverUsed locale
+
+            else
+                relative settings k.lastUsedAt
+                    ++ (if String.isEmpty k.lastUsedIp then
+                            ""
+
+                        else
+                            " (" ++ k.lastUsedIp ++ ")"
+                       )
+        )
+        [ Table.width 220, Table.unsortable ]
+    ]
+
+
+rowMenu : Context -> ApiKey -> List (Menu.Item Msg)
+rowMenu context key =
+    let
+        locale =
+            Settings.locale context.settings
+    in
+    (if key.status == "active" && Context.canInTenant context "apikey.rotate" then
+        List.map (\hours -> Menu.item (Texts.rotateItem locale hours) (Rotate key hours) |> Menu.withIcon Icon.refresh) [ 24, 72, 1, 0 ]
+
+     else
+        []
+    )
+        ++ (if (key.status == "active" || key.status == "rotating") && Context.canInTenant context "apikey.revoke" then
+                [ Menu.item (Texts.revokeLabel locale) (Ask key) |> Menu.danger |> Menu.withIcon Icon.trash ]
+
+            else
+                []
+           )
+
+
+overlays : Context -> Model -> List (Overlay Msg)
+overlays context model =
+    let
+        locale =
+            Settings.locale context.settings
+
+        revoke =
+            case model.revoking of
+                Just key ->
+                    [ ConfirmDialog.view DialogMsg
+                        [ ConfirmDialog.message (Texts.revokeMessage locale)
+                        , ConfirmDialog.confirmLabel (Texts.revokeLabel locale)
+                        , ConfirmDialog.tone Theme.Danger
+                        , ConfirmDialog.typeToConfirm key.name
+                        , ConfirmDialog.onConfirm ConfirmRevoke
+                        , ConfirmDialog.onCancel CancelRevoke
+                        , ConfirmDialog.settings context.settings
+                        ]
+                        model.dialog
+                        (Texts.revokeQuestion locale key.name)
+                    ]
+
+                Nothing ->
+                    []
+
+        secret =
+            case model.secret of
+                Just made ->
+                    [ Modal.view SecretMsg
+                        [ Modal.small
+                        , Modal.onRequestClose CloseSecret
+                        , Modal.footer [ Button.view [ Button.primary, Button.id "api-key-secret-close", Button.onClick CloseSecret, Button.settings context.settings ] (Texts.doneLabel locale) ]
+                        , Modal.settings context.settings
+                        ]
+                        model.secretDialog
+                        (Texts.secretTitle locale)
+                        [ Layout.stack [ Layout.gap 3 ]
+                            [ Text.caption (Texts.secretIntro locale)
+                            , TextInput.view
+                                [ TextInput.id "api-key-secret"
+                                , TextInput.label (Texts.secretLabel locale)
+                                , TextInput.readOnly True
+                                , TextInput.value made.secret
+                                , TextInput.settings context.settings
+                                ]
+                            ]
+                        ]
+                    ]
+
+                Nothing ->
+                    []
+
+        check =
+            if model.checking then
+                [ Modal.view CheckMsg
+                    [ Modal.small
+                    , Modal.onRequestClose CloseCheck
+                    , Modal.footer
+                        [ Button.view [ Button.secondary, Button.id "api-key-check-close", Button.onClick CloseCheck, Button.settings context.settings ] (Texts.doneLabel locale)
+                        , Button.view [ Button.primary, Button.id "api-key-check-run", Button.onClick RunCheck, Button.settings context.settings ] (Texts.checkAction locale)
+                        ]
+                    , Modal.settings context.settings
+                    ]
+                    model.checkDialog
+                    (Texts.checkTitle locale)
+                    [ Layout.stack [ Layout.gap 3 ]
+                        [ Text.caption (Texts.checkIntro locale)
+                        , TextInput.view
+                            [ TextInput.id "api-key-check-value"
+                            , TextInput.label (Texts.checkLabel locale)
+                            , TextInput.value model.checkValue
+                            , TextInput.onInput CheckInput
+                            , TextInput.onEnter RunCheck
+                            , TextInput.settings context.settings
+                            ]
+                        , case model.checkResult of
+                            Just result ->
+                                if result.found then
+                                    Alert.view [ Alert.tone Theme.Success, Alert.polite, Alert.id "api-key-check-result", Alert.settings context.settings ] (Texts.checkFound locale result.name result.prefix result.status)
+
+                                else
+                                    Alert.view [ Alert.tone Theme.Warning, Alert.polite, Alert.id "api-key-check-result", Alert.settings context.settings ] (Texts.checkNone locale)
+
+                            Nothing ->
+                                Html.text ""
+                        ]
+                    ]
+                ]
+
+            else
+                []
+    in
+    revoke ++ secret ++ check
+
+
+view : Context -> Model -> { header : Html Msg, body : Html Msg }
+view context model =
+    let
+        locale =
+            Settings.locale context.settings
+
+        actions =
+            Button.view [ Button.secondary, Button.id "api-keys-check", Button.onClick OpenCheck, Button.settings context.settings ] (Texts.checkAction locale)
+                :: (if Context.canInTenant context "apikey.create" then
+                        [ Button.view
+                            [ Button.primary
+                            , Button.id "api-keys-new"
+                            , Button.icon Icon.plus
+                            , Button.href (Link.internal (Route.href (Route.TenantApiKeyNew model.tenantId)))
+                            , Button.settings context.settings
+                            ]
+                            (Texts.emptyAction locale)
+                        ]
+
+                    else
+                        []
+                   )
+    in
+    { header = Ui.pageHeader { title = Texts.tableLabel locale, subtitle = Texts.listIntro locale, actions = actions }
+    , body =
+        Layout.stack [ Layout.gap 3 ]
+            (RemoteView.view [ RemoteView.onRetry Retry, RemoteView.settings context.settings ] model.listing (body context model))
+    }
+
+
+body : Context -> Model -> Keys.Listing -> List (Html Msg)
+body context model listing =
+    let
+        locale =
+            Settings.locale context.settings
+
+        shown =
+            List.filter (matches context.settings model.pill) listing.items
+    in
+    [ Text.caption (Texts.limitLine locale listing.active listing.limit)
+    , SegmentedControl.view
+        [ SegmentedControl.id "api-keys-pills"
+        , SegmentedControl.label (Texts.tableLabel locale)
+        , SegmentedControl.selected model.pill
+        , SegmentedControl.onChange Pill
+        , SegmentedControl.settings context.settings
+        , SegmentedControl.options (List.map (\pill -> SegmentedControl.option pill (Texts.pillName locale pill)) Texts.pills)
+        ]
+    , Table.view TableMsg
+        [ Table.ariaLabel (Texts.tableLabel locale)
+        , Table.settings context.settings
+        , Table.columns (columns context.settings)
+        , Table.remote (Remote.Loaded shown)
+        , Table.rowId Ids.int .id
+        , Table.rowActions (rowMenu context)
+        , Table.emptyState [ EmptyState.title (Texts.emptyTitle locale), EmptyState.description (Texts.emptyText locale) ]
+        ]
+        model.table
+    ]

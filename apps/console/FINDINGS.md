@@ -86,3 +86,15 @@ klar-go gaps kept as small pieces of the app, each marked `// KLAR-GO GAP` in th
 - The /v1 bearer-key API does not exist yet in Console; nothing to keep.
 
 Behaviour that moved with klar: sign-out answers 204; pages are `no-store`; a POST to a client path answers the page; `pageSize` above 200 is a 422 (was capped); marking notifications read now writes the `request.write` audit row klar writes for every change; messages of sign-in, 403 and 404 are klar's.
+
+## S11 API keys (B20)
+
+- KLAR-GO GAP: no way to keep one answer out of the idempotency store (a `Ctx.NoReplay`). A trigger on
+  `klar_idempotency` (migration 5) cuts a stored answer that holds `"secret":"ck_` down to a 409
+  `secretAlreadyShown` with the key id, in the transaction that stores it.
+- KLAR-GO GAP: the request body is private to the package, so "body at most 200 bytes" of Check a key is
+  checked on the value.
+- KLAR GAP: no copy-to-clipboard button; the secret is a `CodeBlock` and a read-only field.
+- Left out of S11: the key `Drawer` (facts, trail; the `GET T/api-keys/{id}` answer already carries the trail),
+  the date choice for the expiry (never, 30, 90, 365 days), rotate hours chosen from the row menu (four items)
+  instead of one dialog.

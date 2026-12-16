@@ -105,6 +105,29 @@ func search(c *Ctx) (any, error) {
 		}
 		return rows.Err()
 	}
+	// An API key is found by its prefix (ck_live_a1b2c3d4), by whoever may read the keys of its organisation.
+	if strings.HasPrefix(strings.ToLower(q), "ck_") && (c.User.Kind == "staff" && members || c.User.Kind == "member" && c.User.perms["apikey.read"]) {
+		cond, args := "", []any{likePrefix(q), 3}
+		if only != 0 {
+			cond, args = " AND k.tenant_id=?", []any{likePrefix(q), only, 3}
+		}
+		rows, err := c.DB.Query(`SELECT k.id,k.tenant_id,k.name,k.prefix,t.name FROM api_keys k JOIN tenants t ON t.id=k.tenant_id WHERE k.prefix LIKE ? ESCAPE '\'`+cond+` ORDER BY k.prefix LIMIT ?`, args...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var h searchHit
+			var prefix, tenant string
+			h.Kind, h.Exact = "apiKey", len(q) >= 16
+			if err := rows.Scan(&h.ID, &h.TenantID, &h.Label, &prefix, &tenant); err != nil {
+				_ = rows.Close()
+				return nil, err
+			}
+			h.Description = prefix + ", " + tenant
+			add(h)
+		}
+		_ = rows.Close()
+	}
 	const tenantCols = `SELECT t.id,t.name,t.slug,t.org_number FROM tenants t WHERE `
 	const memberCols = `SELECT u.id,u.tenant_id,u.name,u.email,t.name FROM users u JOIN tenants t ON t.id=u.tenant_id WHERE u.kind='member' AND `
 	if tenants {
@@ -147,12 +170,13 @@ func search(c *Ctx) (any, error) {
 			return nil, err
 		}
 	}
-	// exact hits first, then tenants before members
+	// exact hits first, then tenants before members, then keys
 	out := make([]searchHit, 0, len(hits))
 	for _, pass := range []func(searchHit) bool{
 		func(h searchHit) bool { return h.Exact },
 		func(h searchHit) bool { return !h.Exact && h.Kind == "tenant" },
 		func(h searchHit) bool { return !h.Exact && h.Kind == "member" },
+		func(h searchHit) bool { return !h.Exact && h.Kind == "apiKey" },
 	} {
 		for _, h := range hits {
 			if pass(h) {

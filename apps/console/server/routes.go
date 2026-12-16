@@ -80,6 +80,13 @@ func routeTable(demo bool) []route {
 		{kind: "read", method: "GET", pattern: "/api/search", scope: "signedIn", handler: search},
 		{kind: "read", method: "GET", pattern: "/api/invitations/accept/{token}", scope: "open", handler: acceptInfo},
 		{kind: "query", method: "POST", pattern: "/api/invitations/accept/{token}", scope: "open", handler: acceptInvitation},
+		{kind: "read", method: "GET", pattern: "/api/tenants/{tenant}/api-keys", scope: "tenant", permission: "apikey.read", handler: listKeys},
+		{kind: "query", method: "POST", pattern: "/api/tenants/{tenant}/api-keys/check", scope: "tenant", permission: "apikey.read", handler: checkKey},
+		{kind: "read", method: "GET", pattern: "/api/tenants/{tenant}/api-keys/{id}", scope: "tenant", permission: "apikey.read", handler: getKey},
+		{kind: "write", method: "POST", pattern: "/api/tenants/{tenant}/api-keys", scope: "tenant", permission: "apikey.create", handler: createKey},
+		{kind: "write", method: "PUT", pattern: "/api/tenants/{tenant}/api-keys/{id}", scope: "tenant", permission: "apikey.create", handler: putKey},
+		{kind: "write", method: "POST", pattern: "/api/tenants/{tenant}/api-keys/{id}/rotate", scope: "tenant", permission: "apikey.rotate", handler: rotateKey},
+		{kind: "write", method: "POST", pattern: "/api/tenants/{tenant}/api-keys/{id}/revoke", scope: "tenant", permission: "apikey.revoke", handler: revokeKey},
 	}
 	if demo {
 		rows = append(rows, route{kind: "read", method: "GET", pattern: "/api/demo-users", scope: "open", handler: demoUsersList},

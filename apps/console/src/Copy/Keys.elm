@@ -1,0 +1,354 @@
+module Copy.Keys exposing
+    ( ackLabel
+    , back
+    , checkAction
+    , checkFound
+    , checkIntro
+    , checkLabel
+    , checkNone
+    , checkTitle
+    , colCreated
+    , colEnv
+    , colExpires
+    , colLastUsed
+    , colName
+    , colPrefix
+    , colScopes
+    , colStatus
+    , created
+    , curlLine
+    , doneLabel
+    , emptyAction
+    , emptyText
+    , emptyTitle
+    , envLabel
+    , envName
+    , expiryLabel
+    , expiryName
+    , ipsHint
+    , ipsLabel
+    , limitLine
+    , listIntro
+    , nameLabel
+    , neverUsed
+    , newIntro
+    , newTitle
+    , noExpiry
+    , pillName
+    , pills
+    , revokeLabel
+    , revokeMessage
+    , revokeQuestion
+    , revoked
+    , rotateItem
+    , rotated
+    , saveLabel
+    , scopesLabel
+    , secretIntro
+    , secretLabel
+    , secretTitle
+    , statusName
+    , tableLabel
+    )
+
+{-| The texts of the API keys pages.
+-}
+
+import Klar.Locale as Locale exposing (Locale)
+
+
+pick : Locale -> String -> String -> String
+pick locale nb en =
+    Locale.pick locale { nb = nb, en = en }
+
+
+tableLabel : Locale -> String
+tableLabel locale =
+    pick locale "API-nøkler" "API keys"
+
+
+listIntro : Locale -> String
+listIntro locale =
+    pick locale "Nøklene produktet ditt bruker mot API-et. Hemmeligheten vises bare én gang." "The keys your product uses against the API. A secret is shown only once."
+
+
+limitLine : Locale -> Int -> Int -> String
+limitLine locale active limit =
+    pick locale (String.fromInt active ++ " av " ++ String.fromInt limit ++ " aktive nøkler") (String.fromInt active ++ " of " ++ String.fromInt limit ++ " active keys")
+
+
+emptyTitle : Locale -> String
+emptyTitle locale =
+    pick locale "Ingen API-nøkler ennå" "No API keys yet"
+
+
+emptyText : Locale -> String
+emptyText locale =
+    pick locale "En API-nøkkel lar koden din snakke med API-et uten at noen logger inn." "An API key lets your code talk to the API without anyone signing in."
+
+
+emptyAction : Locale -> String
+emptyAction locale =
+    pick locale "Ny nøkkel" "New key"
+
+
+colName : Locale -> String
+colName locale =
+    pick locale "Navn" "Name"
+
+
+colPrefix : Locale -> String
+colPrefix locale =
+    pick locale "Nøkkel" "Key"
+
+
+colEnv : Locale -> String
+colEnv locale =
+    pick locale "Miljø" "Environment"
+
+
+colScopes : Locale -> String
+colScopes locale =
+    pick locale "Omfang" "Scopes"
+
+
+colStatus : Locale -> String
+colStatus locale =
+    pick locale "Status" "Status"
+
+
+colCreated : Locale -> String
+colCreated locale =
+    pick locale "Opprettet" "Created"
+
+
+colExpires : Locale -> String
+colExpires locale =
+    pick locale "Utløper" "Expires"
+
+
+colLastUsed : Locale -> String
+colLastUsed locale =
+    pick locale "Sist brukt" "Last used"
+
+
+neverUsed : Locale -> String
+neverUsed locale =
+    pick locale "Aldri brukt" "Never used"
+
+
+noExpiry : Locale -> String
+noExpiry locale =
+    pick locale "Aldri" "Never"
+
+
+statusName : Locale -> String -> String
+statusName locale status =
+    case status of
+        "active" ->
+            pick locale "Aktiv" "Active"
+
+        "rotating" ->
+            pick locale "Roterer" "Rotating"
+
+        "revoked" ->
+            pick locale "Trukket tilbake" "Revoked"
+
+        _ ->
+            pick locale "Utløpt" "Expired"
+
+
+pills : List String
+pills =
+    [ "all", "active", "soon", "never", "revoked" ]
+
+
+pillName : Locale -> String -> String
+pillName locale pill =
+    case pill of
+        "active" ->
+            pick locale "Aktive" "Active"
+
+        "soon" ->
+            pick locale "Utløper snart" "Expiring soon"
+
+        "never" ->
+            neverUsed locale
+
+        "revoked" ->
+            pick locale "Trukket tilbake" "Revoked"
+
+        _ ->
+            pick locale "Alle" "All"
+
+
+rotateItem : Locale -> Int -> String
+rotateItem locale hours =
+    case hours of
+        0 ->
+            pick locale "Roter nå (gammel nøkkel stopper)" "Rotate now (old key stops)"
+
+        1 ->
+            pick locale "Roter, gammel nøkkel virker i 1 time" "Rotate, old key works for 1 hour"
+
+        _ ->
+            pick locale ("Roter, gammel nøkkel virker i " ++ String.fromInt hours ++ " timer") ("Rotate, old key works for " ++ String.fromInt hours ++ " hours")
+
+
+revokeLabel : Locale -> String
+revokeLabel locale =
+    pick locale "Trekk tilbake" "Revoke"
+
+
+revokeQuestion : Locale -> String -> String
+revokeQuestion locale name =
+    pick locale ("Trekke tilbake " ++ name ++ "?") ("Revoke " ++ name ++ "?")
+
+
+revokeMessage : Locale -> String
+revokeMessage locale =
+    pick locale "Dette kan ikke angres. Skriv navnet på nøkkelen for å bekrefte." "This cannot be undone. Type the name of the key to confirm."
+
+
+revoked : Locale -> String -> String
+revoked locale name =
+    pick locale ("Trakk tilbake " ++ name) ("Revoked " ++ name)
+
+
+rotated : Locale -> String -> String
+rotated locale name =
+    pick locale ("Roterte " ++ name) ("Rotated " ++ name)
+
+
+checkAction : Locale -> String
+checkAction locale =
+    pick locale "Sjekk en nøkkel" "Check a key"
+
+
+checkTitle : Locale -> String
+checkTitle locale =
+    pick locale "Sjekk en nøkkel" "Check a key"
+
+
+checkIntro : Locale -> String
+checkIntro locale =
+    pick locale "Lim inn en nøkkel for å se hvilken den er. Verdien lagres ikke." "Paste a key to see which one it is. The value is not stored."
+
+
+checkLabel : Locale -> String
+checkLabel locale =
+    pick locale "Nøkkelverdi" "Key value"
+
+
+checkFound : Locale -> String -> String -> String -> String
+checkFound locale name prefix status =
+    pick locale ("Dette er " ++ name ++ " (" ++ prefix ++ "), status: " ++ statusName locale status) ("This is " ++ name ++ " (" ++ prefix ++ "), status: " ++ statusName locale status)
+
+
+checkNone : Locale -> String
+checkNone locale =
+    pick locale "Ingen nøkkel i denne organisasjonen har denne verdien." "No key in this organisation has this value."
+
+
+newTitle : Locale -> String
+newTitle locale =
+    pick locale "Ny API-nøkkel" "New API key"
+
+
+newIntro : Locale -> String
+newIntro locale =
+    pick locale "Velg navn, miljø og hva nøkkelen får gjøre." "Choose a name, an environment and what the key may do."
+
+
+nameLabel : Locale -> String
+nameLabel locale =
+    pick locale "Navn" "Name"
+
+
+envLabel : Locale -> String
+envLabel locale =
+    pick locale "Miljø" "Environment"
+
+
+envName : Locale -> String -> String
+envName locale env =
+    if env == "live" then
+        "Live"
+
+    else
+        pick locale "Test" "Test"
+
+
+scopesLabel : Locale -> String
+scopesLabel locale =
+    pick locale "Omfang" "Scopes"
+
+
+expiryLabel : Locale -> String
+expiryLabel locale =
+    pick locale "Utløper" "Expires"
+
+
+expiryName : Locale -> Int -> String
+expiryName locale days =
+    case days of
+        0 ->
+            noExpiry locale
+
+        _ ->
+            pick locale (String.fromInt days ++ " dager") (String.fromInt days ++ " days")
+
+
+ipsLabel : Locale -> String
+ipsLabel locale =
+    pick locale "Tillatte IP-adresser" "Allowed IP addresses"
+
+
+ipsHint : Locale -> String
+ipsHint locale =
+    pick locale "Adresser eller områder som 203.0.113.0/24. Tomt betyr alle." "Addresses or ranges like 203.0.113.0/24. Empty means all."
+
+
+saveLabel : Locale -> String
+saveLabel locale =
+    pick locale "Opprett nøkkel" "Create key"
+
+
+back : Locale -> String
+back locale =
+    pick locale "Tilbake til nøklene" "Back to the keys"
+
+
+created : Locale -> String
+created locale =
+    pick locale "Nøkkelen er opprettet" "The key was created"
+
+
+secretTitle : Locale -> String
+secretTitle locale =
+    pick locale "Kopier nøkkelen nå" "Copy your key now"
+
+
+secretIntro : Locale -> String
+secretIntro locale =
+    pick locale "Dette er eneste gang hemmeligheten vises. Lagre den på et trygt sted." "This is the only time the secret is shown. Store it somewhere safe."
+
+
+secretLabel : Locale -> String
+secretLabel locale =
+    pick locale "Hemmelighet" "Secret"
+
+
+ackLabel : Locale -> String
+ackLabel locale =
+    pick locale "Jeg har lagret nøkkelen" "I have stored this key"
+
+
+doneLabel : Locale -> String
+doneLabel locale =
+    pick locale "Ferdig" "Done"
+
+
+curlLine : String -> String -> String
+curlLine origin secret =
+    "curl -H \"Authorization: Bearer " ++ secret ++ "\" " ++ origin ++ "/v1/whoami"

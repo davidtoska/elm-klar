@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/rand"
+	"io"
 	"io/fs"
 	"net"
 	"net/http"
@@ -33,6 +35,7 @@ type Server struct {
 	byRoute  map[string]route // by "METHOD /pattern", as the mux names it
 	closedOK map[string]bool  // the routes a member of a closed tenant may still reach
 	now      func() time.Time
+	random   io.Reader // the source of key secrets; a test injects a fixed one
 	demo     bool
 	fault    string
 	pollMs   int
@@ -47,7 +50,7 @@ func newServer(database string, cfg config) (*Server, error) {
 	if cfg.public != "" {
 		files = os.DirFS(cfg.public)
 	}
-	s := &Server{now: cfg.clock(), demo: cfg.demo, fault: cfg.fault, pollMs: cfg.pollMs, closedOK: map[string]bool{}, byRoute: map[string]route{}}
+	s := &Server{now: cfg.clock(), random: rand.Reader, demo: cfg.demo, fault: cfg.fault, pollMs: cfg.pollMs, closedOK: map[string]bool{}, byRoute: map[string]route{}}
 	app, err := klar.Open(klar.Config[*User]{
 		Name:        "console",
 		Database:    database,

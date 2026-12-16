@@ -22,6 +22,7 @@ type step struct {
 var steps = []step{
 	{name: "invitations.expire", always: true, fn: stepExpireInvitations},
 	{name: "impersonations.expire", always: true, fn: stepExpireImpersonations},
+	{name: "apikeys.expire", always: true, fn: stepExpireKeys},
 	{name: "member.signIn", weight: 6, fn: stepMemberSignIn},
 	{name: "invitation.accept", weight: 2, fn: stepAcceptInvitation},
 }
@@ -215,4 +216,26 @@ func nameFromEmail(email string) string {
 		return "New member"
 	}
 	return strings.Join(parts, " ")
+}
+
+// stepExpireKeys stores what the clock decided: a key past its expiry is expired, a rotating key
+// past its grace period is revoked. One System row for each kind.
+func stepExpireKeys(db DB, now time.Time, _ *rand.Rand) error {
+	res, err := db.Exec(`UPDATE api_keys SET status='expired',version=version+1 WHERE status='active' AND expires_at IS NOT NULL AND expires_at <= ?`, stamp(now))
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n > 0 {
+		if err := insertAudit(db, now, systemRow(auditRow{Action: "apikey.expire", Entity: "apiKey", Summary: plural(int(n), "API key expired", "API keys expired")}), "", "", ""); err != nil {
+			return err
+		}
+	}
+	res, err = db.Exec(`UPDATE api_keys SET status='revoked',revoked_at=grace_ends_at,version=version+1 WHERE status='rotating' AND grace_ends_at <= ?`, stamp(now))
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n > 0 {
+		return insertAudit(db, now, systemRow(auditRow{Action: "apikey.graceEnd", Entity: "apiKey", Summary: plural(int(n), "rotated API key ended its overlap", "rotated API keys ended their overlap")}), "", "", "")
+	}
+	return nil
 }

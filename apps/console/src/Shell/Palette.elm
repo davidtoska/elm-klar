@@ -166,6 +166,7 @@ entries context =
                 [ Just (entry (Route.Tenant id) Icon.building (Just shortcutKeys.dashboard))
                 , whenTrue (allowed "member.read") (entry (Route.TenantMembers id) Icon.users Nothing)
                 , whenTrue (allowed "member.read") (entry (Route.TenantInvitations id) Icon.mail Nothing)
+                , whenTrue (allowed "apikey.read") (entry (Route.TenantApiKeys id) Icon.key Nothing)
                 , whenTrue (allowed "role.read") (entry (Route.TenantRoles id) Icon.shield Nothing)
                 , whenTrue (allowed "security.read") (entry (Route.TenantSupport id) Icon.lock Nothing)
                 , whenTrue (allowed "org.audit") (entry (Route.TenantAudit id) Icon.history (Just shortcutKeys.audit))
