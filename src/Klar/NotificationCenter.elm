@@ -1,7 +1,7 @@
 module Klar.NotificationCenter exposing
     ( view
     , Notification, notification
-    , Attribute, id, unreadOnly, onOpen, onRead, onDismiss, onReadAll, onLoadMore, onRetry, settings
+    , Attribute, id, unreadOnly, unreadCount, onOpen, onRead, onDismiss, onReadAll, onLoadMore, onRetry, settings
     )
 
 {-| Persistent notifications with an unread filter and explicit read and dismiss
@@ -26,8 +26,10 @@ Do not use when: feedback should disappear after a few seconds; use `Klar.Toast`
             ]
         }
 
-Items remain in the supplied order. All counts and the read-all action refer only
-to loaded notifications; the application owns paging, persistence and mutations.
+Items remain in the supplied order. The status counts loaded notifications
+("3 unread of 20 loaded"); when the list is paged, give the server's unread count with
+`unreadCount` ("57 unread · 20 loaded"). The read-all action always refers only to
+loaded notifications; the application owns paging, persistence and mutations.
 Keep dismissed items in the list until the server confirms removal if a failure
 must be recoverable. `Remote.Kept` retains the inbox during refresh and failed
 refresh, with the shared old-data notice and retry.
@@ -42,7 +44,7 @@ refresh, with the shared old-data notice and retry.
 
 # Attributes
 
-@docs Attribute, id, unreadOnly, onOpen, onRead, onDismiss, onReadAll, onLoadMore, onRetry, settings
+@docs Attribute, id, unreadOnly, unreadCount, onOpen, onRead, onDismiss, onReadAll, onLoadMore, onRetry, settings
 
 -}
 
@@ -84,6 +86,7 @@ type Attribute id msg
 type alias Config id msg =
     { domId : Maybe String
     , unreadOnly : Maybe ( Bool, Bool -> msg )
+    , unreadCount : Maybe Int
     , onOpen : Maybe (id -> msg)
     , onRead : Maybe (id -> msg)
     , onDismiss : Maybe (id -> msg)
@@ -109,6 +112,34 @@ id value =
 unreadOnly : Bool -> (Bool -> msg) -> Attribute id msg
 unreadOnly value toMsg =
     Attribute (\c -> { c | unreadOnly = Just ( value, toMsg ) })
+
+
+{-| How many notifications are unread on the server, for an inbox that loads a page at a
+time. The status then reads "57 unread · 20 loaded" instead of counting only the loaded
+unread items ("3 unread of 20 loaded"). It is like `WorkQueue.totalCount`, but it counts
+only unread notifications and does not change "Load more". Unknown by default. A count
+below the number of loaded unread items cannot be true, so the loaded count is shown
+instead.
+
+It changes only the status text: the unread filter and `onReadAll` still work on the
+loaded items. When the unread filter finds no loaded unread item while the server has
+some, the empty text says "No unread notifications loaded", and "Load more" (with
+`onLoadMore`) fetches the next page.
+
+The status is a polite live region, so a new count is announced when it changes (the
+same text is not announced again): give it the count the server answered, not a value
+that changes on every tick. When you mark items read locally before the server answers
+(`onRead`, `onReadAll`), lower the count by the same number at once, and replace it
+with the server's count when the answer comes; otherwise the status lags behind the rows
+and announces twice. Give the same number to the bell's `Indicator.count`, so the two
+agree.
+
+    NotificationCenter.unreadCount model.unread
+
+-}
+unreadCount : Int -> Attribute id msg
+unreadCount value =
+    Attribute (\c -> { c | unreadCount = Just value })
 
 
 {-| Opens a notification by id. Opening does not also send `onRead`.
@@ -170,7 +201,7 @@ view attributes data =
     let
         c =
             List.foldl (\(Attribute change) acc -> change acc)
-                { domId = Nothing, unreadOnly = Nothing, onOpen = Nothing, onRead = Nothing, onDismiss = Nothing, onReadAll = Nothing, onLoadMore = Nothing, onRetry = Nothing, locale = Locale.default, settings = Settings.default }
+                { domId = Nothing, unreadOnly = Nothing, unreadCount = Nothing, onOpen = Nothing, onRead = Nothing, onDismiss = Nothing, onReadAll = Nothing, onLoadMore = Nothing, onRetry = Nothing, locale = Locale.default, settings = Settings.default }
                 attributes
 
         pick en nb =
@@ -195,6 +226,20 @@ view attributes data =
 
                         Nothing ->
                             []
+
+                loadedUnread =
+                    List.length unread
+
+                status =
+                    case c.unreadCount of
+                        Just total ->
+                            Format.int c.locale (Basics.max total loadedUnread)
+                                ++ pick " unread · " " uleste · "
+                                ++ Format.int c.locale (List.length items)
+                                ++ pick " loaded" " innlastede"
+
+                        Nothing ->
+                            Format.int c.locale loadedUnread ++ pick " unread of " " uleste av " ++ Format.int c.locale (List.length items) ++ pick " loaded" " innlastede"
 
                 row (Notification item) =
                     ( Ids.toKey data.ids item.id
@@ -231,7 +276,7 @@ view attributes data =
             in
             Html.div []
                 [ Html.div [ Internal.cls [ "klar-workbench__bar" ] ]
-                    [ Html.span [ Attr.attribute "role" "status" ] [ Html.text (Format.int c.locale (List.length unread) ++ pick " unread of " " uleste av " ++ Format.int c.locale (List.length items) ++ pick " loaded" " innlastede") ]
+                    [ Html.span [ Attr.attribute "role" "status" ] [ Html.text status ]
                     , case c.unreadOnly of
                         Just ( value, toMsg ) ->
                             Switch.view ([ Switch.checked value, Switch.onCheck toMsg, Switch.label (pick "Unread only" "Bare uleste") ] ++ (Maybe.map (\domId -> [ Switch.id (domId ++ "-unread") ]) c.domId |> Maybe.withDefault []))
@@ -246,7 +291,11 @@ view attributes data =
                             Html.text ""
                     ]
                 , if List.isEmpty visible then
-                    Collection.empty (pick "No unread notifications" "Ingen uleste varsler")
+                    if Maybe.withDefault 0 c.unreadCount > loadedUnread then
+                        Collection.empty (pick "No unread notifications loaded" "Ingen uleste varsler er lastet inn")
+
+                    else
+                        Collection.empty (pick "No unread notifications" "Ingen uleste varsler")
 
                   else
                     Keyed.ul [ Internal.cls [ "klar-notification-center__list" ] ] (List.map row visible)

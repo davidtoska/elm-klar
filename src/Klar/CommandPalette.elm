@@ -118,7 +118,11 @@ K").
 
 **Text**: the built-in text (placeholder, headings, hints, the announcement of
 the number of results) follows the language of `settings`, which is English by default. The labels
-of items and sections are yours.
+of items and sections are yours. Write a section title in ordinary case ("Go to"): the
+stylesheet draws headings in capitals (`text-transform`), but the text in the page (its
+`textContent`) stays as written. A browser test
+that checks a heading reads `textContent` ("Go to"), not `innerText`, which applies the
+transform ("GO TO").
 
 
 # View
@@ -178,8 +182,9 @@ preceded by `recent` if you gave any.
 application fills, for example with the result of a search in the backend. The
 palette shows a skeleton while it is `Loading`, a short failure message when it
 is `Failed` (with a "Try again" button if the section has an `onRetry` and the
-problem can be retried), "No results" when it is `Loaded []` (see
-`withEmptyText`). A section that is `NotAsked` shows the skeleton while the user
+problem can be retried), "No results" when it is `Loaded []` (each remote section
+can say its own, "No customers found", with `withEmptyText`; without one it says the
+palette's `emptyText`). A section that is `NotAsked` shows the skeleton while the user
 is typing (the request is about to start), so the palette never says "No
 results" before the answer is there, and is left out once the typing has paused:
 that is how the application says there is nothing to ask for this text. Data
