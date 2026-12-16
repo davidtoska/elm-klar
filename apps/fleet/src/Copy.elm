@@ -37,7 +37,6 @@ module Copy exposing
     , switchDemoUser
     , themeMode
     , themeModeHint
-    , tile
     , vehicles
     , welcomeBack
     , wrongCredentials
@@ -256,36 +255,6 @@ comfortable locale =
 welcomeBack : Locale -> String -> String
 welcomeBack locale name =
     pick locale ("Hei, " ++ name) ("Welcome back, " ++ name)
-
-
-{-| The label of a dashboard tile by the name of its field in `GET /api/dashboard`.
--}
-tile : Locale -> String -> String
-tile locale field =
-    case field of
-        "openOrders" ->
-            pick locale "Åpne ordrer" "Open orders"
-
-        "openExceptions" ->
-            pick locale "Åpne avvik" "Open exceptions"
-
-        "todayRoutes" ->
-            pick locale "Ruter i dag" "Routes today"
-
-        "vehiclesAvailable" ->
-            pick locale "Ledige kjøretøy" "Vehicles available"
-
-        "vehiclesInMaintenance" ->
-            pick locale "Kjøretøy på verksted" "Vehicles in maintenance"
-
-        "serviceDueSoon" ->
-            pick locale "Service innen 14 dager" "Service due within 14 days"
-
-        "onTimeRate" ->
-            pick locale "Punktlighet (30 dager)" "On-time rate (30 days)"
-
-        other ->
-            other
 
 
 

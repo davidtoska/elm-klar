@@ -194,3 +194,6 @@ where, workaround. Slice 1 and 2 only; extend as the app grows.
 - Shortcut: a page-level key (`[`, `]`) reaches the shell only through `AppShell.shortcuts`; Fleet gives the shell the current page's attribute from `RoutePages.shortcutAttribute` and the page's `Shortcut.subscription` from Main. Works with focus on a button or on nothing.
 - Latent bug fixed: `Page.Plan` decoded the answer of `stops/insert` at `route.route.version`; it is `route.version`. "Add selected to route" therefore always showed "The server reply could not be read" until the J1 browser case ran.
 - Remembered depot: the address wins; without `?depot=` the key `depot` of the person's `ui` text is used. Changing the depot select writes the address (the page starts afresh) and saves the merged `ui` object.
+
+- F16 dashboard: Chart.gaugeRemote takes a Float only, so a day with no stop that has a time window (rate unknown) draws 0 % in the red zone; the page cannot say "no data" on the gauge. Workaround: none (value 0). Library request: let a gauge remote show its empty text for a missing value.
+- F16: Stat.onClick would make a tile a drill-down link, but it takes a message, not an address, so tiles are not clickable; the donut is the drill-down.

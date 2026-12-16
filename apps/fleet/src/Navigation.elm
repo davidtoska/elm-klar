@@ -103,7 +103,10 @@ chrome ctx config =
 -}
 afterSwitch : String -> Route.Route -> Route.Route
 afterSwitch role route =
-    if role /= "driver" || (List.member (Route.key route) [ "my-route", "orders", "settings", "not-found" ] && route /= Route.Orders) then
+    if role == "mechanic" && route == Route.Dashboard then
+        Route.Vehicles
+
+    else if role /= "driver" || (List.member (Route.key route) [ "my-route", "orders", "settings", "not-found" ] && route /= Route.Orders) then
         route
 
     else
@@ -131,9 +134,12 @@ entries ctx role openCount =
     else
         [ SideNav.section (Copy.operations locale)
             (List.concat
-                [ [ item Route.Dashboard (Copy.dashboard locale) Icon.home
-                  , item Route.Orders (Copy.orders locale) Icon.package
-                  ]
+                [ if role == "mechanic" then
+                    []
+
+                  else
+                    [ item Route.Dashboard (Copy.dashboard locale) Icon.home ]
+                , [ item Route.Orders (Copy.orders locale) Icon.package ]
                 , if role == "mechanic" then
                     []
 

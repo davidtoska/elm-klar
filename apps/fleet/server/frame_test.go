@@ -369,7 +369,7 @@ func TestDriverSeesOnlyOwn(t *testing.T) {
 	expect(t, d.get(fmt.Sprintf("/api/orders/%d", other)), 404)
 	// A driver holds no vehicle or report permission.
 	expect(t, d.get("/api/vehicles"), 403)
-	expect(t, d.get("/api/dashboard"), 403)
+	expect(t, d.get("/api/dashboard/tiles"), 403)
 }
 
 func TestDepotScopeRefusesOtherDepot(t *testing.T) {
@@ -451,9 +451,9 @@ func TestSessionAndDashboardStillWork(t *testing.T) {
 	app := newServer(t)
 	c := app.manager()
 	expect(t, c.get("/api/session"), 200)
-	tiles := c.get("/api/dashboard?days=30")
+	tiles := c.get("/api/dashboard/tiles")
 	expect(t, tiles, 200)
-	if tiles.body["tiles"] == nil {
+	if tiles.body["targetPercent"] == nil {
 		t.Fatal("no tiles")
 	}
 	bad := app.client().send("POST", "/api/session", map[string]string{"email": "manager@fleet.test", "password": "wrong"}, "")

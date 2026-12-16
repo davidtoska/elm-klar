@@ -187,7 +187,7 @@ pageView model user =
     in
     case model.route of
         Route.Dashboard ->
-            only staff (PageDashboard.view { context = ctx, userName = user.name, tiles = model.tiles, onReload = Reload })
+            only (List.member "report.read" user.permissions) (PageDashboard.view { context = ctx, userName = user.name } model.dashboard |> Html.map DashboardMsg)
 
         Route.Orders ->
             PageOrders.view { context = ctx, page = model.orders, toMsg = OrdersMsg, onOpen = Go, canWrite = List.member "order.write" user.permissions }

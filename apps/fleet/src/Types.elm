@@ -3,7 +3,7 @@ module Types exposing (Model, Msg(..), context, navigation)
 {-| The model and the messages of Main, in a module of their own so that `View` can read them.
 -}
 
-import Api exposing (DemoUser, Failure, Order, Tiles, User, Vehicle)
+import Api exposing (DemoUser, Failure, Order, User, Vehicle)
 import Api.Exceptions as ApiExceptions
 import Browser
 import Browser.Navigation as Nav
@@ -19,6 +19,7 @@ import Klar.SideNav as SideNav
 import Klar.Theme as Theme
 import Lists
 import Navigation
+import Page.Dashboard as PageDashboard
 import Page.Exceptions as PageExceptions
 import Page.Order as PageOrder
 import Page.OrderForm as PageOrderForm
@@ -40,7 +41,7 @@ type alias Model =
     , signIn : PageSignIn.Model
     , signInFailure : Maybe Failure
     , demoUsers : Remote (List DemoUser)
-    , tiles : Remote Tiles
+    , dashboard : PageDashboard.Model
     , query : String
     , orders : Lists.Page Order
     , vehicles : Lists.Page Vehicle
@@ -72,7 +73,7 @@ type Msg
     | SwitchDemo String
     | Switched (Result Failure User)
     | SignedOut (Result Failure ())
-    | GotTiles (Result Failure Tiles)
+    | DashboardMsg PageDashboard.Msg
     | OrdersMsg (Lists.Msg Order)
     | VehiclesMsg (Lists.Msg Vehicle)
     | RoutesMsg RoutePages.Msg

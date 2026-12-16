@@ -16,6 +16,7 @@ import Klar.Remote as Remote exposing (Remote)
 import Klar.Settings as Settings
 import Lists
 import Navigation
+import Page.Dashboard as PageDashboard
 import Page.Exceptions as PageExceptions
 import Page.Order as PageOrder
 import Page.OrderForm as PageOrderForm
@@ -69,7 +70,7 @@ init flags url key =
       , signIn = PageSignIn.init
       , signInFailure = Nothing
       , demoUsers = Remote.Loading
-      , tiles = Remote.NotAsked
+      , dashboard = PageDashboard.init
       , query = Maybe.withDefault "" url.query
       , orders = Lists.init (Kinds.orders Time.utc (Time.millisToPosix 0))
       , vehicles = Lists.init Kinds.vehicles
@@ -237,11 +238,24 @@ update msg model =
         SignedOut _ ->
             ( { model | session = Remote.NotAsked, signInFailure = Nothing } |> forgetLists, Cmd.none )
 
-        GotTiles result ->
-            ( { model | tiles = Remote.settle model.tiles (Result.mapError Api.failureProblem result) }
-                |> expireOn result
-            , Cmd.none
-            )
+        DashboardMsg inner ->
+            let
+                ( page, cmd, address ) =
+                    PageDashboard.update inner model.dashboard
+
+                next =
+                    expireOnMaybe (PageDashboard.failure inner) { model | dashboard = page }
+            in
+            case address of
+                Just path ->
+                    let
+                        ( went, goCmd ) =
+                            update (Go path) next
+                    in
+                    ( went, Cmd.batch [ Cmd.map DashboardMsg cmd, goCmd ] )
+
+                Nothing ->
+                    ( next, Cmd.map DashboardMsg cmd )
 
         OrdersMsg inner ->
             ordersStep model (Lists.update (Kinds.orders (Settings.zone model.settings) model.now) (place model Route.Orders) inner model.orders)
@@ -371,7 +385,7 @@ expireFailure failure model =
 forgetLists : Model -> Model
 forgetLists model =
     { model
-        | tiles = Remote.NotAsked
+        | dashboard = PageDashboard.init
         , orders = Lists.init (Kinds.orders Time.utc model.now)
         , vehicles = Lists.init Kinds.vehicles
         , routes = RoutePages.init
@@ -390,6 +404,9 @@ signedIn user model =
         home =
             if user.role == "driver" && model.route == Route.Dashboard then
                 Route.MyRoute
+
+            else if user.role == "mechanic" && model.route == Route.Dashboard then
+                Route.Vehicles
 
             else
                 model.route
@@ -432,10 +449,9 @@ enter model =
             in
             case model.route of
                 Route.Dashboard ->
-                    if staff then
-                        ( { model | tiles = Remote.refresh model.tiles }
-                        , Api.get "/api/dashboard?days=30" Api.dashboardDecoder GotTiles
-                        )
+                    if List.member "report.read" user.permissions then
+                        PageDashboard.enter model.dashboard
+                            |> (\( page, cmd ) -> ( { model | dashboard = page }, Cmd.map DashboardMsg cmd ))
 
                     else
                         ( model, Cmd.none )

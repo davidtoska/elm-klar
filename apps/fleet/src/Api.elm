@@ -17,12 +17,10 @@ module Api exposing
     , RouteStop
     , RouteSummary
     , StopInfo
-    , Tiles
     , User
     , Vehicle
     , VehicleDetail
     , auditDecoder
-    , dashboardDecoder
     , demoUsersDecoder
     , depotsDecoder
     , driverDecoder
@@ -302,17 +300,6 @@ type alias Depot =
     { id : Int, code : String, name : String, city : String }
 
 
-type alias Tiles =
-    { openOrders : Int
-    , openExceptions : Int
-    , todayRoutes : Int
-    , vehiclesAvailable : Int
-    , vehiclesInMaintenance : Int
-    , serviceDueSoon : Int
-    , onTimeRate : Float
-    }
-
-
 
 -- DECODERS
 
@@ -581,20 +568,6 @@ depotsDecoder =
     D.field "items"
         (D.list
             (D.map4 Depot (D.field "id" D.int) (D.field "code" D.string) (D.field "name" D.string) (D.field "city" D.string))
-        )
-
-
-dashboardDecoder : Decoder Tiles
-dashboardDecoder =
-    D.field "tiles"
-        (D.map7 Tiles
-            (D.field "openOrders" D.int)
-            (D.field "openExceptions" D.int)
-            (D.field "todayRoutes" D.int)
-            (D.field "vehiclesAvailable" D.int)
-            (D.field "vehiclesInMaintenance" D.int)
-            (D.field "serviceDueSoon" D.int)
-            (D.field "onTimeRate" D.float)
         )
 
 
