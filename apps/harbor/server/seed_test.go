@@ -32,7 +32,7 @@ func fingerprint(t *testing.T, s *Store) string {
 		`SELECT org,batch,product,warehouse,record,kind,quantity,unit_cost,at FROM movements ORDER BY id`,
 		`SELECT org,product,warehouse,on_hand,held,reserved,incoming,value FROM stock_levels ORDER BY org,product,warehouse`,
 		`SELECT org,order_id,line,quantity,net,due FROM order_lines ORDER BY org,order_id,line`,
-		`SELECT org,actor,action,record,at,summary FROM audit ORDER BY id`,
+		`SELECT tenant_id,json_extract(detail,'$.actor'),action,entity_id,at,summary FROM klar_audit ORDER BY id`,
 	} {
 		rows, e := s.db.Query(query)
 		if e != nil {
@@ -81,7 +81,7 @@ func TestSeedInvariantsSmall(t *testing.T) {
 		t.Fatalf("the small seed took %s", elapsed)
 	}
 	for _, org := range []string{"harbor", "cove"} {
-		for _, table := range []string{"movements", "order_lines", "purchase_lines", "audit", "prices", "stock_levels", "reorder", "booking_slots", "categories", "rates", "lanes"} {
+		for _, table := range []string{"movements", "order_lines", "purchase_lines", "(SELECT json_extract(detail,'$.org') AS org FROM klar_audit)", "prices", "stock_levels", "reorder", "booking_slots", "categories", "rates", "lanes"} {
 			var n int
 			if e := s.db.QueryRow(`SELECT count(*) FROM `+table+` WHERE org=?`, org).Scan(&n); e != nil {
 				t.Fatal(e)

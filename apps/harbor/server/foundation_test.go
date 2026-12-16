@@ -243,7 +243,7 @@ func TestFailedDatabaseWriteRollsBackCrossRecordAcceptance(t *testing.T) {
 		t.Fatal("partial acceptance escaped transaction")
 	}
 	var n int
-	_ = s.db.QueryRow(`SELECT count(*) FROM audit WHERE command='atomic-acceptance-failure'`).Scan(&n)
+	_ = s.db.QueryRow(`SELECT count(*) FROM klar_audit WHERE json_extract(detail,'$.command')='atomic-acceptance-failure'`).Scan(&n)
 	if n != 0 {
 		t.Fatal("failed effect reported as committed")
 	}

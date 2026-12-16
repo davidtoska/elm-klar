@@ -1,14 +1,15 @@
 package main
 
 import (
+	"bytes"
 	"database/sql"
 	"encoding/csv"
 	"fmt"
-	"io"
-	"mime"
 	"net/http"
 	"strconv"
 	"strings"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
 // safeCSV guards a text cell a spreadsheet would read as a formula (COMMON 1.18).
@@ -25,28 +26,24 @@ func safeCSV(value string) string {
 	return value
 }
 
-func (s *Server) export(w http.ResponseWriter, r *http.Request, a Actor) {
+func (s *Server) export(r *http.Request, a Actor) (any, error) {
 	kind := r.URL.Query().Get("kind")
 	if !contains(resourceKinds, kind) {
-		respondError(w, invalid("kind", "Choose a supported resource family."))
-		return
+		return nil, invalid("kind", "Choose a supported resource family.")
 	}
 	q, e := parseQuery(r)
 	if e != nil {
-		respondError(w, e)
-		return
+		return nil, e
 	}
 	where, args := queryWhere(a, kind, q)
 	tx, e := s.store.db.Begin()
 	if e != nil {
-		respondError(w, e)
-		return
+		return nil, e
 	}
 	defer tx.Rollback()
 	records, e := recordsWhere(tx, where+` ORDER BY `+q.Sort+` `+q.Direction+`,id`, args...)
 	if e != nil {
-		respondError(w, e)
-		return
+		return nil, e
 	}
 	var buffer strings.Builder
 	writer := csv.NewWriter(&buffer)
@@ -57,21 +54,16 @@ func (s *Server) export(w http.ResponseWriter, r *http.Request, a Actor) {
 	}
 	writer.Flush()
 	if e = writer.Error(); e != nil {
-		respondError(w, e)
-		return
+		return nil, e
 	}
-	_, e = tx.Exec(`INSERT INTO audit(org,actor,command,action,record,revision,at,origin,summary) VALUES(?,?,?,?,?,?,?,?,?)`, a.Org, a.ID, newID("export"), "export", "", 0, at, "human", fmt.Sprintf("%d authorized %s records; query %s", len(records), kind, encoded(q)))
+	e = writeAudit(tx, auditRow{Org: a.Org, Actor: a.ID, ActorName: a.Name, Command: newID("export"), Action: "export", At: at, Origin: "human", Summary: fmt.Sprintf("%d authorized %s records; query %s", len(records), kind, encoded(q))}, nil)
 	if e != nil {
-		respondError(w, e)
-		return
+		return nil, e
 	}
 	if e = tx.Commit(); e != nil {
-		respondError(w, e)
-		return
+		return nil, e
 	}
-	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
-	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": "harbor-" + kind + ".csv"}))
-	_, _ = io.WriteString(w, buffer.String())
+	return klar.File{Name: "harbor-" + kind + ".csv", Type: "text/csv; charset=utf-8", Body: []byte(buffer.String())}, nil
 }
 
 // exportRows is the most rows one export writes (COMMON 1.18); a last line says when it cut.
@@ -95,8 +87,8 @@ func norwegian(r *http.Request) bool {
 }
 
 // exportList streams everything a list matches, with the list's own parameters and no paging.
-func (c *Ctx) exportList() {
-	s, a, r, w := c.s, c.a, c.r, c.w
+func (c *Ctx) exportList() (any, error) {
+	s, a, r := c.s, c.a, c.r
 	kind := c.params["kind"]
 	var l *List
 	var search, header []string
@@ -116,8 +108,7 @@ func (c *Ctx) exportList() {
 			permission = "audit.read"
 		}
 		if !can(a, permission) {
-			respondError(w, fail(403, "forbidden", "Your role does not hold the permission "+permission+"."))
-			return
+			return nil, fail(403, "forbidden", "Your role does not hold the permission "+permission+".")
 		}
 		switch kind {
 		case "stock-levels":
@@ -144,8 +135,7 @@ func (c *Ctx) exportList() {
 		}
 	case contains(exportKinds, kind):
 		if p := readPermission(kind); p != "" && !can(a, p) {
-			respondError(w, fail(403, "forbidden", "Your role does not hold the permission "+p+"."))
-			return
+			return nil, fail(403, "forbidden", "Your role does not hold the permission "+p+".")
 		}
 		l, search, scan = recordList(a, kind), recordSearch, scanRow(a)
 		header = []string{pick("number", "nummer"), pick("title", "tittel"), pick("state", "status"), pick("date", "dato"), pick("amount", "beløp"), pick("currency", "valuta"), pick("owner", "eier"), pick("customer", "kunde"), pick("supplier", "leverandør"), pick("warehouse", "lager")}
@@ -154,38 +144,31 @@ func (c *Ctx) exportList() {
 			return []string{safeCSV(x.Number), safeCSV(x.Title), x.Status, x.Date, money(x.Amount), x.Currency, x.Owner, x.Customer, x.Supplier, x.Warehouse}
 		}
 	default:
-		respondError(w, fail(404, "notFound", "This list has no export."))
-		return
+		return nil, fail(404, "notFound", "This list has no export.")
 	}
 	if e := s.exportScope(l, a, kind); e != nil {
-		respondError(w, e)
-		return
+		return nil, e
 	}
 	v := r.URL.Query()
 	// Validate the request before anything is sent: the same checks as the list, on a copy.
 	probe := *l
 	probe.where, probe.args = append([]string{}, l.where...), append([]any{}, l.args...)
 	if e := probe.apply(v, v.Get("q")); e != nil {
-		respondError(w, e)
-		return
+		return nil, e
 	}
 	if _, e := probe.orderBy(v); e != nil {
-		respondError(w, e)
-		return
+		return nil, e
 	}
 	at := now()
-	if _, e := s.store.db.Exec(`INSERT INTO audit(org,actor,command,action,record,revision,at,origin,summary,actor_name,kind) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
-		a.Org, a.ID, newID("export"), "export.csv", "", 0, at, "human", kind+" "+v.Encode(), a.Name, kind); e != nil {
-		respondError(w, e)
-		return
+	if e := writeAudit(s.store.db, auditRow{Org: a.Org, Actor: a.ID, ActorName: a.Name, Command: newID("export"), Action: "export.csv", At: at, Origin: "human", Summary: kind + " " + v.Encode(), Kind: kind}, nil); e != nil {
+		return nil, e
 	}
-	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
-	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": "harbor-" + kind + "-" + day(at) + ".csv"}))
-	_, _ = io.WriteString(w, "\xef\xbb\xbf")
-	writer := csv.NewWriter(w)
+	var out bytes.Buffer
+	out.WriteString("\xef\xbb\xbf")
+	writer := csv.NewWriter(&out)
 	_ = writer.Write(header)
 	written := 0
-	total, e := s.eachRow(l, v, search, exportRows, func(rows *sql.Rows) error {
+	total, e := s.eachRow(c.kc, l, search, exportRows, func(rows *sql.Rows) error {
 		item, e := scan(rows)
 		if e != nil {
 			return e
@@ -197,6 +180,13 @@ func (c *Ctx) exportList() {
 		_ = writer.Write([]string{pick(fmt.Sprintf("Cut at %d of %d rows.", written, total), fmt.Sprintf("Kuttet ved %d av %d rader.", written, total))})
 	}
 	writer.Flush()
+	if e == nil {
+		e = writer.Error()
+	}
+	if e != nil {
+		return nil, e
+	}
+	return klar.File{Name: "harbor-" + kind + "-" + day(at) + ".csv", Type: "text/csv; charset=utf-8", Body: out.Bytes()}, nil
 }
 
 // exportScope gives an export the warehouse scope of the list it exports.

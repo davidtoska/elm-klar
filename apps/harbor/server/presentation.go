@@ -19,15 +19,13 @@ type Section struct {
 	Rows    [][]string `json:"rows"`
 }
 
-func (s *Server) detail(w http.ResponseWriter, r *http.Request, a Actor, kind, id string) {
+func (s *Server) detail(r *http.Request, a Actor, kind, id string) (any, error) {
 	record, e := authorized(s.store.db, a, id)
 	if e != nil {
-		respondError(w, e)
-		return
+		return nil, e
 	}
 	if record.Kind != kind {
-		respondError(w, fail(404, "notFound", "Record unavailable."))
-		return
+		return nil, fail(404, "notFound", "Record unavailable.")
 	}
 	actions := []Action{}
 	for _, action := range actionCatalog(kind) {
@@ -39,8 +37,7 @@ func (s *Server) detail(w http.ResponseWriter, r *http.Request, a Actor, kind, i
 	where, args := scopeSQL(a)
 	related, e := recordsWhere(s.store.db, where+` AND (parent=? OR id=? OR (customer=? AND kind='customers')) ORDER BY updated DESC,id LIMIT 50`, append(args, id, record.Parent, record.Customer)...)
 	if e != nil {
-		respondError(w, e)
-		return
+		return nil, e
 	}
 	for i := range related {
 		related[i] = projected(a, related[i])
@@ -49,13 +46,12 @@ func (s *Server) detail(w http.ResponseWriter, r *http.Request, a Actor, kind, i
 	if a.Role != "customer" && a.Role != "supplier" {
 		history, e = auditEntries(s.store.db, a.Org, id, 100)
 		if e != nil {
-			respondError(w, e)
-			return
+			return nil, e
 		}
 	}
 	visible := projected(a, record)
 	facts, sections := s.presentation(a, visible)
-	respond(w, 200, Object{"record": visible, "actions": actions, "related": related, "history": history, "facts": facts, "sections": sections, "snapshot": now()})
+	return Object{"record": visible, "actions": actions, "related": related, "history": history, "facts": facts, "sections": sections, "snapshot": now()}, nil
 }
 
 func (s *Server) fillFields(a Actor, r Record, action *Action) {

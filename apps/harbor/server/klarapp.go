@@ -126,7 +126,7 @@ func (s *Store) demoSwitch(c *klar.Ctx[*Member]) (any, error) {
 	if e = c.SignIn(next.UID); e != nil {
 		return nil, e
 	}
-	if _, e = c.DB.Exec(`INSERT INTO audit(org,actor,command,action,record,revision,at,origin,summary) VALUES(?,?,?,?,?,?,?,?,?)`, next.Org, before.ID, newID("auth"), "auth.switch", "", 0, now(), "human", before.Name+" switched to "+next.Name+" ("+next.Role+")"); e != nil {
+	if e = writeAudit(c.DB, auditRow{Org: next.Org, Actor: before.ID, ActorName: before.Name, Command: newID("auth"), Action: "auth.switch", At: now(), Origin: "human", Summary: before.Name + " switched to " + next.Name + " (" + next.Role + ")"}, nil); e != nil {
 		return nil, e
 	}
 	return s.sessionFor(next.Actor)
@@ -189,8 +189,7 @@ func (s *Store) command(c *klar.Ctx[*Member]) (any, error) {
 	return out, c.Audit(kind+"."+cmd.Action, kind, out.Record, c.User.Name+": "+kind+" "+cmd.Action, nil)
 }
 
-// recorder keeps an answer in memory: what a legacy handler writes, and the answer of a command
-// run under the demo fault F03 (it commits, then the connection closes with no reply).
+// recorder keeps the answer of a command run under the demo fault F03 (it commits, then the connection closes with no reply).
 type recorder struct {
 	header http.Header
 	status int

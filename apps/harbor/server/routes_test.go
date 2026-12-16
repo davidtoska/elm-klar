@@ -65,7 +65,8 @@ func TestSecurityHeaders(t *testing.T) {
 			}
 		}
 		cache := response.Header.Get("Cache-Control")
-		if strings.HasPrefix(path, "/api/") && cache != "no-store" || path == "/" && cache != "no-cache" {
+		// The page is no-store too (klar-go): Back after sign-out shows nothing from a cache.
+		if cache != "no-store" {
 			t.Errorf("%s: Cache-Control is %q", path, cache)
 		}
 	}
@@ -124,7 +125,7 @@ func TestEveryWriteNeedsItsPermission(t *testing.T) {
 	server := httptest.NewServer(newServer(s, "../public", true))
 	defer server.Close()
 	count := func() (n int) {
-		for _, table := range []string{"audit", "klar_idempotency", "records"} {
+		for _, table := range []string{"klar_audit", "klar_idempotency", "records"} {
 			var c int
 			if e := s.db.QueryRow(`SELECT count(*) FROM ` + table).Scan(&c); e != nil {
 				t.Fatal(e)

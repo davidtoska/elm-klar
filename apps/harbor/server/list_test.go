@@ -292,7 +292,7 @@ func TestExportMatchesTotalAndGuardsFormulas(t *testing.T) {
 		t.Fatalf("formula guard: %v", rows)
 	}
 	var audited int
-	_ = s.db.QueryRow(`SELECT count(*) FROM audit WHERE action='export.csv' AND actor='morgan'`).Scan(&audited)
+	_ = s.db.QueryRow(`SELECT count(*) FROM klar_audit WHERE action='export.csv' AND json_extract(detail,'$.actor')='morgan'`).Scan(&audited)
 	if audited != 2 {
 		t.Fatalf("%d export audit rows", audited)
 	}

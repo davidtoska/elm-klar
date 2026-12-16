@@ -26,43 +26,38 @@ func (st *Store) preferencesOf(a Actor) (json.RawMessage, error) {
 	return json.RawMessage(text), e
 }
 
-func (c *Ctx) getPreferences() {
+func (c *Ctx) getPreferences() (any, error) {
 	prefs, e := c.s.store.preferencesOf(c.a)
 	if e != nil {
-		respondError(c.w, e)
-		return
+		return nil, e
 	}
-	respond(c.w, 200, prefs)
+	return prefs, nil
 }
 
 // putPreferences takes any of locale, mode and density; each must be one of its tokens, and a
 // key that is left out keeps its stored value.
-func (c *Ctx) putPreferences() {
+func (c *Ctx) putPreferences() (any, error) {
 	var input map[string]string
 	if e := c.decode(&input); e != nil {
-		respondError(c.w, e)
-		return
+		return nil, e
 	}
 	stored, e := c.s.store.preferencesOf(c.a)
 	if e != nil {
-		respondError(c.w, e)
-		return
+		return nil, e
 	}
 	var current map[string]string
 	_ = json.Unmarshal(stored, &current)
 	for key, value := range input {
 		if !contains(preferenceTokens[key], value) {
-			respondError(c.w, invalid(key, "Unsupported value for "+key+"."))
-			return
+			return nil, invalid(key, "Unsupported value for "+key+".")
 		}
 		current[key] = value
 	}
 	text := encoded(current)
 	if _, e = c.db.Exec(`INSERT INTO preferences VALUES(?,?,?) ON CONFLICT(org,actor) DO UPDATE SET json=excluded.json`, c.a.Org, c.a.ID, text); e != nil {
-		respondError(c.w, e)
-		return
+		return nil, e
 	}
-	respond(c.w, 200, json.RawMessage(text))
+	return json.RawMessage(text), nil
 }
 
 func (o Operation) membership(r Record) (Record, error) {

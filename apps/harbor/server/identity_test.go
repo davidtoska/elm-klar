@@ -278,7 +278,7 @@ func TestDemoSwitchOnlyWithDemoFlag(t *testing.T) {
 		t.Fatalf("the old cookie still works: %d", stale.StatusCode)
 	}
 	var n int
-	if e = s.db.QueryRow(`SELECT count(*) FROM audit WHERE action='auth.switch' AND actor='morgan'`).Scan(&n); e != nil || n != 1 {
+	if e = s.db.QueryRow(`SELECT count(*) FROM klar_audit WHERE action='auth.switch' AND json_extract(detail,'$.actor')='morgan'`).Scan(&n); e != nil || n != 1 {
 		t.Fatalf("auth.switch audit rows: %d %v", n, e)
 	}
 }

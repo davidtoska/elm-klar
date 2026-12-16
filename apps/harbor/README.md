@@ -11,6 +11,32 @@ substantial connected paths, not a claim that every requirement in
 [SPEC.md](SPEC.md) or its independent evaluation gates is complete. See the
 [coverage matrix](COVERAGE.md) and [consumer findings](FINDINGS.md).
 
+## Status (K1, server on klar-go)
+
+The server runs on `klar-go` (`../../klar-go`, `go.mod` `replace`): `klar.Open` opens and migrates
+the database (the old `migrations` table is kept as `migrations_before_klar`), keeps the sessions
+(`klar_sessions`, cookie `harbor_session`, PBKDF2 of the package), serves the built client and the
+security headers, and runs every route (`server/routes.go`, `registerRoutes`) with its permission.
+API shape now:
+
+- Every change (POST, PUT, DELETE) needs an `Idempotency-Key` header; a repeat with the same key and
+  body gets the first answer back and changes nothing (`klar_idempotency`). A business command's
+  key is its command `id` (`{id, action, revision, fields}`; a different `id` is a 422);
+  `GET P/commands/{id}` reads the stored answer. A staged upload's key is its `uploadID` (25 MiB).
+- There is no `X-Harbor-Request` header any more: the cookie is `SameSite=Strict` and a change
+  from another origin is a 403.
+- Sign-in stays Harbor's own route, `POST /api/v1/session` with `{email, password, org}`, which
+  calls `Ctx.SignIn`; the package's `POST /api/session` signs nobody in. Sign-out
+  (`DELETE /api/v1/session`) ends every session of the membership.
+- The scoped prefix `/api/v1/scope/{org}/{actor}/` is checked in `Config.Tenant` (401
+  `sessionChanged`); the tenant is the organisation's rowid.
+- The audit trail is `klar_audit` (migration 5 copied every old row; migration 6 dropped the
+  bridge view): organisation in `tenant_id`, person in `user_id` and `user_name`, record in
+  `entity`/`entity_id`, Harbor's own fields (org, actor, command, revision, origin, number) in
+  `detail` beside `changes`. The tables `audit`, `sessions` and `commands` are gone.
+- Paged lists run through `Ctx.Page` and exports through `Ctx.All`. The scrolling ledger
+  (`P/movements`, offset/limit with a sum) is still Harbor's own query (`// KLAR-GO GAP`).
+
 ## Status (H9, lists, lookup, export)
 
 Every list answers COMMON 1.12: `{items,total,page,pageSize}` for `P/{kind}`, `P/stock-levels`,

@@ -175,7 +175,6 @@ func (g *gen) history() {
 			origin = "system"
 		}
 		detail := Object{"changes": []Object{{"field": "status", "from": e.from, "to": e.to}}}
-		g.exec(`INSERT INTO audit(org,actor,command,action,record,revision,at,origin,summary,actor_name,kind,number,detail) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-			g.org, e.actor, fmt.Sprintf("seed-%05d", i+1), e.action, e.record, e.revision, e.at, origin, e.summary, seedPersonaNames[e.actor], e.kind, e.number, encoded(detail))
+		g.fail(writeAudit(g.tx, auditRow{Org: g.org, Actor: e.actor, ActorName: seedPersonaNames[e.actor], Command: fmt.Sprintf("seed-%05d", i+1), Action: e.action, Record: e.record, Revision: e.revision, At: e.at, Origin: origin, Summary: e.summary, Kind: e.kind, Number: e.number}, detail))
 	}
 }

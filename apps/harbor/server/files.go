@@ -5,8 +5,6 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
-	"fmt"
-	"mime"
 	"net/http"
 	"strconv"
 	"strings"
@@ -119,25 +117,19 @@ func (o Operation) attachment(r Record) (Record, error) {
 	return r, o.save(&r)
 }
 
-func (s *Server) downloadFile(w http.ResponseWriter, r *http.Request, a Actor, id string) {
+func (s *Server) downloadFile(r *http.Request, a Actor, id string) (any, error) {
 	attachment, e := authorized(s.store.db, a, id)
 	if e != nil || attachment.Status != "attached" {
-		respondError(w, fail(404, "notFound", "File unavailable."))
-		return
+		return nil, fail(404, "notFound", "File unavailable.")
 	}
 	if _, e = authorized(s.store.db, a, attachment.Parent); e != nil {
-		respondError(w, e)
-		return
+		return nil, e
 	}
 	var name string
 	var body []byte
 	e = s.store.db.QueryRow(`SELECT name,body FROM files WHERE org=? AND id=?`, a.Org, id).Scan(&name, &body)
 	if e != nil {
-		respondError(w, fail(404, "notFound", "File unavailable."))
-		return
+		return nil, fail(404, "notFound", "File unavailable.")
 	}
-	w.Header().Set("Content-Type", "application/octet-stream")
-	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
-	w.Header().Set("Content-Length", fmt.Sprint(len(body)))
-	_, _ = w.Write(body)
+	return klar.File{Name: name, Type: "application/octet-stream", Body: body}, nil
 }

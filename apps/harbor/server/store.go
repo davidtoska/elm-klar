@@ -58,7 +58,8 @@ type Store struct {
 	demo       bool      // --demo: set by newServer
 	throttle   *throttle // failed sign-ins per organisation and address
 	routesOnce sync.Once
-	server     *Server // the last newServer: the legacy handlers' receiver
+	server     *Server      // the last newServer: the handlers' receiver
+	files      *clientFiles // the built client, set by newServer
 }
 type DB interface {
 	Exec(string, ...any) (sql.Result, error)
@@ -75,13 +76,14 @@ func openStore(path string) (*Store, error) {
 	if err := checkDatabaseFile(path); err != nil {
 		return nil, err
 	}
-	store := &Store{throttle: &throttle{failed: map[string][]time.Time{}}}
+	store := &Store{throttle: &throttle{failed: map[string][]time.Time{}}, files: &clientFiles{}}
 	// klar-go opens the file (WAL, _txlock=immediate, four connections), runs the migrations
 	// and keeps the sessions.
 	app, err := klar.Open(klar.Config[*Member]{
 		Name:       "harbor",
 		Database:   path,
 		Migrations: klarMigrations(),
+		Files:      store.files,
 		Now:        func() time.Time { return clock() },
 		LoadUser:   loadMember,
 		// Sign-in needs the organisation besides the address, so it is Harbor's own route

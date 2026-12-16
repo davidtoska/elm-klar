@@ -159,6 +159,10 @@ CREATE TRIGGER audit_insert INSTEAD OF INSERT ON audit BEGIN
       '$.revision', coalesce(NEW.revision,0), '$.origin', coalesce(NEW.origin,'human'), '$.number', coalesce(NEW.number,'')),
     '', (SELECT rowid FROM organizations WHERE id=NEW.org));
 END;`},
+	// The server reads and writes klar_audit itself now (audit.go): the bridge of version 5 goes.
+	{6, "audit view", `
+DROP TRIGGER audit_insert;
+DROP VIEW audit;`},
 }
 
 // errLearningDatabase is returned for a file of the learning build. Nothing is changed in it.

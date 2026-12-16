@@ -1,10 +1,7 @@
 package main
 
 import (
-	"encoding/json"
-	"errors"
 	"io/fs"
-	"log"
 	"net/http"
 	"os"
 	"strconv"
@@ -13,12 +10,10 @@ import (
 	"klar-harbor/public"
 )
 
-// K1 (klar-go) is partly done: passwords, Problem, migrations, sessions, sign-in, health and the
-// session routes are klar-go's (klarapp.go); this wrapper, the router, commands' idempotency,
-// audit and lists are still the app's own.
+// Server is Harbor's HTTP handler. klar-go answers everything (the API, the client files, the
+// security headers); Harbor adds only the empty favicon and the demo fault F03.
 type Server struct {
 	store *Store
-	files fs.FS // the compiled client: a directory with --public, else the embedded files
 	demo  bool
 }
 
@@ -27,55 +22,32 @@ func newServer(store *Store, publicDir string, demo bool) http.Handler {
 	if publicDir != "" {
 		files = os.DirFS(publicDir)
 	}
-	server := &Server{store: store, files: files, demo: demo}
-	store.demo, store.server = demo, server
+	server := &Server{store: store, demo: demo}
+	store.demo, store.server, store.files.fsys = demo, server, files
 	store.routesOnce.Do(store.registerRoutes)
 	return server
 }
 
-func respond(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
-}
-
-func respondError(w http.ResponseWriter, e error) {
-	var p *Problem
-	if errors.As(e, &p) {
-		respond(w, p.Status, p)
-		return
-	}
-	log.Printf("Harbor request: %v", e)
-	respond(w, 500, &Problem{Code: "internal", Message: "The operation could not be committed. Your input is unchanged. Retry using the same command identity.", Fields: map[string]string{}})
-}
-
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	h := w.Header()
-	h.Set("X-Content-Type-Options", "nosniff")
-	h.Set("Referrer-Policy", "same-origin")
-	h.Set("X-Frame-Options", "DENY")
-	h.Set("Cross-Origin-Opener-Policy", "same-origin")
-	h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
-	h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
-	if strings.HasPrefix(r.URL.Path, "/api/") {
-		h.Set("Cache-Control", "no-store")
-		// klar-go answers the API: session, permission, origin, media type, Idempotency-Key.
-		if s.demo && r.Header.Get("X-Harbor-Fault") == "F03" && commandPath(r) {
-			s.serveLostReply(w, r)
-			return
-		}
-		s.store.app.ServeHTTP(w, r)
-		return
-	}
-	h.Set("Cache-Control", "no-cache")
-	switch r.URL.Path {
-	case "/main.js", "/boot.js", "/print.css":
-		http.ServeFileFS(w, r, s.files, strings.TrimPrefix(r.URL.Path, "/"))
-	case "/favicon.ico":
-		w.WriteHeader(204)
+	switch {
+	case r.URL.Path == "/favicon.ico":
+		w.WriteHeader(http.StatusNoContent)
+	case s.demo && r.Header.Get("X-Harbor-Fault") == "F03" && commandPath(r):
+		s.serveLostReply(w, r)
 	default:
-		http.ServeFileFS(w, r, s.files, "index.html")
+		s.store.app.ServeHTTP(w, r)
 	}
+}
+
+// clientFiles is the built client klar-go serves (Config.Files): the embedded files, or the
+// --public directory, set by newServer. Only the page, scripts and style sheet are served.
+type clientFiles struct{ fsys fs.FS }
+
+func (f *clientFiles) Open(name string) (fs.File, error) {
+	if f.fsys == nil || !(strings.HasSuffix(name, ".html") || strings.HasSuffix(name, ".js") || strings.HasSuffix(name, ".css")) {
+		return nil, fs.ErrNotExist
+	}
+	return f.fsys.Open(name)
 }
 
 var resourceKinds = []string{"attachments", "memberships", "bulk-jobs", "customers", "requests", "products", "suppliers", "quotations", "orders", "order-changes", "rfqs", "offers", "purchases", "receipts", "stock", "warehouses", "transfers", "projects", "work-items", "bookings", "shipments", "returns", "incidents", "invoices", "credits", "payments", "documents", "ai-runs", "proposals", "workflow-definitions", "workflow-runs", "imports", "notifications", "connectors", "outbox"}
@@ -94,12 +66,11 @@ func scopeSQL(a Actor) (string, []any) {
 	return where, args
 }
 
-func (s *Server) workspace(w http.ResponseWriter, r *http.Request, a Actor) {
+func (s *Server) workspace(r *http.Request, a Actor) (any, error) {
 	where, args := scopeSQL(a)
 	rows, e := s.store.db.Query(`SELECT kind,count(*) FROM records WHERE `+where+` GROUP BY kind`, args...)
 	if e != nil {
-		respondError(w, e)
-		return
+		return nil, e
 	}
 	counts := map[string]int{}
 	for rows.Next() {
@@ -107,18 +78,16 @@ func (s *Server) workspace(w http.ResponseWriter, r *http.Request, a Actor) {
 		var n int
 		if e = rows.Scan(&kind, &n); e != nil {
 			rows.Close()
-			respondError(w, e)
-			return
+			return nil, e
 		}
 		counts[kind] = n
 	}
 	e = rows.Err()
 	rows.Close()
 	if e != nil {
-		respondError(w, e)
-		return
+		return nil, e
 	}
-	respond(w, 200, Object{"actor": a, "counts": counts, "snapshot": now(), "fixture": "harbor-learning-v1", "clock": "2026-10-26T08:00:00Z", "pollSeconds": 5})
+	return Object{"actor": a, "counts": counts, "snapshot": now(), "fixture": "harbor-learning-v1", "clock": "2026-10-26T08:00:00Z", "pollSeconds": 5}, nil
 }
 
 type ListQuery struct {

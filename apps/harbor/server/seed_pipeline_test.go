@@ -307,7 +307,7 @@ func TestSeedFullSizeAndTime(t *testing.T) {
 	if bytes > 80<<20 {
 		t.Errorf("the database is %d MB (bar 80 MB)", bytes>>20)
 	}
-	for table, floor := range map[string]int{"movements": 60000, "order_lines": 30000, "purchase_lines": 8000, "audit": 15000, "stock_levels": 5000} {
+	for table, floor := range map[string]int{"movements": 60000, "order_lines": 30000, "purchase_lines": 8000, "(SELECT json_extract(detail,'$.org') AS org FROM klar_audit)": 15000, "stock_levels": 5000} {
 		var n int
 		if e := s.db.QueryRow(`SELECT count(*) FROM ` + table + ` WHERE org='harbor'`).Scan(&n); e != nil {
 			t.Fatal(e)

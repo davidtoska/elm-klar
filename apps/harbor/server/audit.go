@@ -38,20 +38,44 @@ func appendAuditDetail(db DB, a Actor, command, action string, r Record, summary
 	if changes == nil {
 		changes = []Object{}
 	}
-	_, err := db.Exec(`INSERT INTO audit(org,actor,command,action,record,revision,at,origin,summary,actor_name,kind,number,detail) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		a.Org, a.ID, command, action, r.ID, r.Revision, now(), "human", summary, name, r.Kind, number, encoded(Object{"changes": changes}))
-	return err
+	return writeAudit(db, auditRow{Org: a.Org, Actor: a.ID, ActorName: name, Command: command, Action: action, Record: r.ID, Revision: r.Revision, At: now(), Origin: "human", Summary: summary, Kind: r.Kind, Number: number}, Object{"changes": changes})
+}
+
+// Harbor's audit trail is klar-go's klar_audit (K1): the organisation is tenant_id, the person
+// user_id (the membership's rowid) and user_name, the record entity and entity_id; Harbor's own
+// fields (org, actor, command, revision, origin, number) are in detail next to "changes". A row
+// of the package itself (sign-in, request.write) has no origin and is not part of Harbor's trail.
+const (
+	auditFrom  = `klar_audit k JOIN organizations o ON o.rowid=k.tenant_id`
+	auditOwn   = `json_extract(k.detail,'$.origin') IS NOT NULL`
+	auditOrg   = `o.id`
+	auditActor = `json_extract(k.detail,'$.actor')`
+	// auditDetail is detail without Harbor's own fields: {"changes":[...]}.
+	auditDetail = `json_remove(k.detail,'$.org','$.actor','$.command','$.revision','$.origin','$.number')`
+)
+
+// writeAudit adds one row of Harbor's trail to klar_audit. In a request a klar-go change could use
+// Ctx.Audit, but the trail is also written by commands run outside one (tests, the seed).
+func writeAudit(db DB, r auditRow, detail Object) error {
+	if detail == nil {
+		detail = Object{"changes": []Object{}}
+	}
+	detail["org"], detail["actor"], detail["command"], detail["revision"], detail["origin"], detail["number"] = r.Org, r.Actor, r.Command, r.Revision, r.Origin, r.Number
+	_, e := db.Exec(`INSERT INTO klar_audit(at,user_id,user_name,action,entity,entity_id,summary,detail,idempotency_key,tenant_id)
+VALUES(?,(SELECT rowid FROM memberships WHERE org=? AND actor=?),?,?,?,?,?,?,'',(SELECT rowid FROM organizations WHERE id=?))`,
+		r.At, r.Org, r.Actor, r.ActorName, r.Action, r.Kind, r.Record, r.Summary, encoded(detail), r.Org)
+	return e
 }
 
 func auditEntries(db DB, org, record string, limit int) ([]AuditEntry, error) {
-	where := "org=?"
+	where := auditOwn + " AND " + auditOrg + "=?"
 	args := []any{org}
 	if record != "" {
-		where += " AND record=?"
+		where += " AND k.entity_id=?"
 		args = append(args, record)
 	}
 	args = append(args, limit)
-	rows, e := db.Query(`SELECT id,actor,action,record,revision,at,summary,command,actor_name,kind,number,detail,origin FROM audit WHERE `+where+` ORDER BY id DESC LIMIT ?`, args...)
+	rows, e := db.Query(`SELECT k.id,`+auditActor+`,k.action,k.entity_id,json_extract(k.detail,'$.revision'),k.at,k.summary,json_extract(k.detail,'$.command'),k.user_name,k.entity,json_extract(k.detail,'$.number'),`+auditDetail+`,json_extract(k.detail,'$.origin') FROM `+auditFrom+` WHERE `+where+` ORDER BY k.id DESC LIMIT ?`, args...)
 	if e != nil {
 		return nil, e
 	}
@@ -69,15 +93,13 @@ func auditEntries(db DB, org, record string, limit int) ([]AuditEntry, error) {
 	return out, rows.Err()
 }
 
-func (s *Server) auditList(w http.ResponseWriter, r *http.Request, a Actor) {
+func (s *Server) auditList(r *http.Request, a Actor) (any, error) {
 	if a.Role == "customer" || a.Role == "supplier" {
-		respondError(w, fail(403, "forbidden", "Internal audit history is not shared with external contacts."))
-		return
+		return nil, fail(403, "forbidden", "Internal audit history is not shared with external contacts.")
 	}
 	items, e := auditEntries(s.store.db, a.Org, r.URL.Query().Get("record"), 100)
 	if e != nil {
-		respondError(w, e)
-		return
+		return nil, e
 	}
-	respond(w, 200, items)
+	return items, nil
 }

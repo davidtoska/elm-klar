@@ -3,7 +3,6 @@ package main
 import (
 	"database/sql"
 	"encoding/json"
-	"net/http"
 	"sort"
 	"strings"
 	"sync"
@@ -86,12 +85,11 @@ func demoUsers() []demoUser {
 	return out
 }
 
-func (c *Ctx) demoUsers() {
+func (c *Ctx) demoUsers() (any, error) {
 	if !c.s.store.demo {
-		respondError(c.w, fail(404, "notFound", "No such API route."))
-		return
+		return nil, fail(404, "notFound", "No such API route.")
 	}
-	respond(c.w, 200, Object{"users": demoUsers(), "organizations": []Option{{"harbor", "Harbor Supply"}, {"cove", "Cove Equipment"}}, "demo": true})
+	return Object{"users": demoUsers(), "organizations": []Option{{"harbor", "Harbor Supply"}, {"cove", "Cove Equipment"}}, "demo": true}, nil
 }
 
 // sessionView is the answer of GET /api/v1/session (and of sign-in and the demo switch): the
@@ -107,15 +105,6 @@ type sessionView struct {
 	Zone          Object          `json:"zone"`
 	Demo          bool            `json:"demo"`
 	Organizations []Option        `json:"organizations"`
-}
-
-func (s *Server) sessionAnswer(w http.ResponseWriter, a Actor) {
-	view, e := s.store.sessionFor(a)
-	if e != nil {
-		respondError(w, e)
-		return
-	}
-	respond(w, 200, view)
 }
 
 func (s *Store) sessionFor(a Actor) (sessionView, error) {

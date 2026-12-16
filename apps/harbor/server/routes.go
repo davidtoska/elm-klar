@@ -4,20 +4,15 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"io"
-	"mime"
 	"net/http"
 	"strings"
 
 	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
-// Ctx is what a handler written before klar-go receives: the request, the signed-in actor (zero
-// on a public route), the path parameters, and db, the change's transaction on a write. Such a
-// handler writes its answer to w, which klarHandler records and hands back to klar-go.
+// Ctx is what a Harbor handler receives besides klar-go's own: the request, the signed-in actor
+// (zero on a public route), the path parameters and db, the change's transaction on a write.
 type Ctx struct {
-	w      http.ResponseWriter
 	r      *http.Request
 	s      *Server
 	a      Actor
@@ -26,9 +21,12 @@ type Ctx struct {
 	kc     *klar.Ctx[*Member]
 }
 
+// handler is a Harbor handler: it returns the answer (JSON, or a klar.File) or the error.
+type handler func(*Ctx) (any, error)
+
 // registerRoutes adds every API route of Harbor to klar-go, under /api/v1/ and under the scoped
 // prefix /api/v1/scope/{org}/{actor}/ (memberTenant checks the scope). ServeMux picks the most
-// specific pattern, so P/{kind}/{rest} holds both export.csv and a record id.
+// specific pattern, so P/{kind}/{id} holds both export.csv and a record id.
 func (s *Store) registerRoutes() {
 	app := s.app
 	app.Query("POST /api/v1/session", klar.Public, s.signIn)
@@ -36,64 +34,57 @@ func (s *Store) registerRoutes() {
 	app.Query("POST /api/v1/demo-session", klar.SignedIn, s.demoSwitch)
 	app.Route("DELETE /api/v1/session", klar.SignedIn, signOut)
 	app.Route("GET /api/v1/contract", klar.Public, func(*klar.Ctx[*Member]) (any, error) { return contract(), nil })
-	app.Route("GET /api/v1/demo-users", klar.Public, s.legacy((*Ctx).demoUsers))
+	app.Route("GET /api/v1/demo-users", klar.Public, s.h((*Ctx).demoUsers))
 	for _, p := range []string{"/api/v1/", "/api/v1/scope/{org}/{actor}/"} {
 		app.Route("POST "+p+"{kind}", klar.SignedIn, s.command)
 		app.Route("POST "+p+"{kind}/{id}/commands", klar.SignedIn, s.command)
-		app.Route("GET "+p+"preferences", klar.SignedIn, s.legacy((*Ctx).getPreferences))
-		app.Route("PUT "+p+"preferences", klar.SignedIn, s.legacy((*Ctx).putPreferences))
-		app.Route("GET "+p+"commands/{id}", klar.SignedIn, s.legacy((*Ctx).commandOutcome))
-		app.Route("GET "+p+"workspace", klar.SignedIn, s.legacy(func(c *Ctx) { c.s.workspace(c.w, c.r, c.a) }))
-		app.Route("GET "+p+"drafts", klar.SignedIn, s.legacy((*Ctx).draft))
-		app.Route("POST "+p+"drafts", klar.SignedIn, s.legacy((*Ctx).draft))
-		app.Route("GET "+p+"audit-events", "audit.read", s.legacy(func(c *Ctx) { c.s.auditList(c.w, c.r, c.a) }))
-		app.Route("GET "+p+"exports", "export.csv", s.legacy(func(c *Ctx) { c.s.export(c.w, c.r, c.a) }))
-		app.Route("GET "+p+"files/{id}", klar.SignedIn, s.legacy(func(c *Ctx) { c.s.downloadFile(c.w, c.r, c.a, c.params["id"]) }))
+		app.Route("GET "+p+"preferences", klar.SignedIn, s.h((*Ctx).getPreferences))
+		app.Route("PUT "+p+"preferences", klar.SignedIn, s.h((*Ctx).putPreferences))
+		app.Route("GET "+p+"commands/{id}", klar.SignedIn, s.h((*Ctx).commandOutcome))
+		app.Route("GET "+p+"workspace", klar.SignedIn, s.h(func(c *Ctx) (any, error) { return c.s.workspace(c.r, c.a) }))
+		app.Route("GET "+p+"drafts", klar.SignedIn, s.h((*Ctx).draft))
+		app.Route("POST "+p+"drafts", klar.SignedIn, s.h((*Ctx).draft))
+		app.Route("GET "+p+"audit-events", "audit.read", s.h(func(c *Ctx) (any, error) { return c.s.auditList(c.r, c.a) }))
+		app.Route("GET "+p+"exports", "export.csv", s.h(func(c *Ctx) (any, error) { return c.s.export(c.r, c.a) }))
+		app.Route("GET "+p+"files/{id}", klar.SignedIn, s.h(func(c *Ctx) (any, error) { return c.s.downloadFile(c.r, c.a, c.params["id"]) }))
 		// The staged upload: 25 MiB of file plus the form's other fields.
 		app.Upload("POST "+p+"files/{id}/stage", klar.SignedIn, (25<<20)+(1<<20), s.stageFile)
-		app.Route("GET "+p+"stock-levels", "stock.read", s.legacy(func(c *Ctx) { c.s.levels(c.w, c.r, c.a) }))
-		app.Route("GET "+p+"batches", "stock.read", s.legacy(func(c *Ctx) { c.s.batches(c.w, c.r, c.a) }))
-		app.Route("GET "+p+"movements", "stock.read", s.legacy(func(c *Ctx) { c.s.movements(c.w, c.r, c.a) }))
-		app.Route("GET "+p+"audit", "audit.read", s.legacy(func(c *Ctx) { c.s.auditPage(c.w, c.r, c.a) }))
-		app.Route("GET "+p+"lookup/{kind}", klar.SignedIn, s.legacy(readable((*Ctx).lookup)))
-		app.Route("GET "+p+"{kind}", klar.SignedIn, s.legacy(readable((*Ctx).list)))
-		app.Route("GET "+p+"{kind}/{id}", klar.SignedIn, s.legacy(func(c *Ctx) {
+		app.Route("GET "+p+"stock-levels", "stock.read", s.h(func(c *Ctx) (any, error) { return c.s.levels(c.kc, c.a) }))
+		app.Route("GET "+p+"batches", "stock.read", s.h(func(c *Ctx) (any, error) { return c.s.batches(c.kc, c.a) }))
+		app.Route("GET "+p+"movements", "stock.read", s.h(func(c *Ctx) (any, error) { return c.s.movements(c.r, c.a) }))
+		app.Route("GET "+p+"audit", "audit.read", s.h(func(c *Ctx) (any, error) { return c.s.auditPage(c.kc, c.a) }))
+		app.Route("GET "+p+"lookup/{kind}", klar.SignedIn, s.h(readable((*Ctx).lookup)))
+		app.Route("GET "+p+"{kind}", klar.SignedIn, s.h(readable((*Ctx).list)))
+		app.Route("GET "+p+"{kind}/{id}", klar.SignedIn, s.h(func(c *Ctx) (any, error) {
 			if c.params["id"] == "export.csv" {
 				delete(c.params, "id")
 				if !can(c.a, "export.csv") {
-					respondError(c.w, fail(403, "forbidden", "Your role does not hold the permission export.csv."))
-					return
+					return nil, fail(403, "forbidden", "Your role does not hold the permission export.csv.")
 				}
-				c.exportList()
-				return
+				return c.exportList()
 			}
-			readable((*Ctx).detail)(c)
+			return readable((*Ctx).detail)(c)
 		}))
 	}
 }
 
 // readable checks the read permission of the path's kind (permissions.go) before the handler.
 // An external person is not told that a record outside their areas exists.
-func readable(h func(*Ctx)) func(*Ctx) {
-	return func(c *Ctx) {
+func readable(h handler) handler {
+	return func(c *Ctx) (any, error) {
 		if permission := readPermission(c.params["kind"]); permission != "" && !can(c.a, permission) {
 			if c.params["id"] != "" && (c.a.Role == "customer" || c.a.Role == "supplier") {
-				respondError(c.w, fail(404, "notFound", "This record is unavailable in your workspace."))
-				return
+				return nil, fail(404, "notFound", "This record is unavailable in your workspace.")
 			}
-			respondError(c.w, fail(403, "forbidden", "Your role does not hold the permission "+permission+"."))
-			return
+			return nil, fail(403, "forbidden", "Your role does not hold the permission "+permission+".")
 		}
-		h(c)
+		return h(c)
 	}
 }
 
-// legacy runs a handler written before klar-go under klar-go: it records what the handler
-// writes and returns it as the answer (JSON, a download as a klar.File, a Problem as the error).
-// KLAR-GO GAP: none; this adapter goes as each handler is rewritten to return its answer.
-func (s *Store) legacy(h func(*Ctx)) klar.Handler[*Member] {
+// h makes a Harbor handler a klar-go handler.
+func (s *Store) h(h handler) klar.Handler[*Member] {
 	return func(kc *klar.Ctx[*Member]) (any, error) {
-		rec := &recorder{header: http.Header{}}
 		params := map[string]string{}
 		for _, name := range []string{"kind", "id"} {
 			if v := kc.R.PathValue(name); v != "" {
@@ -104,28 +95,7 @@ func (s *Store) legacy(h func(*Ctx)) klar.Handler[*Member] {
 		if kc.User != nil {
 			a = kc.User.Actor
 		}
-		h(&Ctx{w: rec, r: kc.R, s: s.server, a: a, params: params, db: kc.DB, kc: kc})
-		if rec.status == 0 {
-			rec.status = http.StatusOK
-		}
-		kind := rec.header.Get("Content-Type")
-		if rec.status >= 400 {
-			p := &Problem{}
-			if e := json.Unmarshal(rec.body, p); e != nil || p.Code == "" {
-				return nil, fmt.Errorf("harbor: unreadable error answer %d: %s", rec.status, rec.body)
-			}
-			p.Status = rec.status
-			if p.Fields == nil {
-				p.Fields = map[string]string{}
-			}
-			return nil, p
-		}
-		kc.Status = rec.status
-		if kind == "" || strings.HasPrefix(kind, "application/json") {
-			return json.RawMessage(rec.body), nil
-		}
-		_, values, _ := mime.ParseMediaType(rec.header.Get("Content-Disposition"))
-		return klar.File{Name: values["filename"], Type: kind, Body: rec.body}, nil
+		return h(&Ctx{r: kc.R, s: s.server, a: a, params: params, db: kc.DB, kc: kc})
 	}
 }
 
@@ -145,54 +115,51 @@ func signOut(c *klar.Ctx[*Member]) (any, error) {
 
 // commandOutcome answers GET P/commands/{id}: the answer klar-go stored for the command's
 // Idempotency-Key (its id), or 404 notCommitted.
-func (c *Ctx) commandOutcome() {
+func (c *Ctx) commandOutcome() (any, error) {
 	var result string
 	e := c.s.store.db.QueryRow(`SELECT body FROM klar_idempotency WHERE user_id=? AND key=? AND method='POST' AND status=200`, c.a.UID, c.params["id"]).Scan(&result)
 	if errors.Is(e, sql.ErrNoRows) {
-		respondError(c.w, fail(404, "notCommitted", "No committed outcome exists for this command. Retry the exact same command to reconcile an in-flight request safely."))
-		return
+		return nil, fail(404, "notCommitted", "No committed outcome exists for this command. Retry the exact same command to reconcile an in-flight request safely.")
 	}
 	if e != nil {
-		respondError(c.w, e)
-		return
+		return nil, e
 	}
 	var outcome Outcome
 	if e = json.Unmarshal([]byte(result), &outcome); e != nil {
-		respondError(c.w, e)
-		return
+		return nil, e
 	}
 	if _, e = authorized(c.s.store.db, c.a, outcome.Record); e != nil {
-		respondError(c.w, e)
-		return
+		return nil, e
 	}
-	c.w.Header().Set("Content-Type", "application/json")
-	_, _ = io.WriteString(c.w, result)
+	return json.RawMessage(result), nil
 }
 
-func (c *Ctx) knownKind() bool {
+func (c *Ctx) knownKind() error {
 	if contains(resourceKinds, c.params["kind"]) {
-		return true
+		return nil
 	}
-	respondError(c.w, fail(404, "notFound", "Unknown resource family."))
-	return false
+	return fail(404, "notFound", "Unknown resource family.")
 }
 
-func (c *Ctx) list() {
-	if c.knownKind() {
-		c.s.typedList(c.w, c.r, c.a, c.params["kind"])
+func (c *Ctx) list() (any, error) {
+	if e := c.knownKind(); e != nil {
+		return nil, e
 	}
+	return c.s.typedList(c.kc, c.a, c.params["kind"])
 }
 
-func (c *Ctx) lookup() {
-	if c.knownKind() {
-		c.s.lookup(c.w, c.r, c.a, c.params["kind"])
+func (c *Ctx) lookup() (any, error) {
+	if e := c.knownKind(); e != nil {
+		return nil, e
 	}
+	return c.s.lookup(c.r, c.a, c.params["kind"])
 }
 
-func (c *Ctx) detail() {
-	if c.knownKind() {
-		c.s.detail(c.w, c.r, c.a, c.params["kind"], c.params["id"])
+func (c *Ctx) detail() (any, error) {
+	if e := c.knownKind(); e != nil {
+		return nil, e
 	}
+	return c.s.detail(c.r, c.a, c.params["kind"], c.params["id"])
 }
 
 func segments(path string) []string {

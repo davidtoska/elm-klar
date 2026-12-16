@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
 // The list contract of COMMON 1.12, in the shape klar-go's List and Page have (klar-go/list.go): a
@@ -39,11 +41,16 @@ type List struct {
 }
 
 // Page is one answer of a paged list.
-type Page struct {
-	Items    any `json:"items"`
-	Total    int `json:"total"`
-	Page     int `json:"page"`
-	PageSize int `json:"pageSize"`
+type Page = klar.Page
+
+// toKlar is the list as klar-go runs it (Ctx.Page, Ctx.All): Harbor's filters, dates and search
+// are already conditions of the list (apply, Search).
+func (l *List) toKlar() *klar.List {
+	k := &klar.List{Columns: l.Columns, From: l.From, FromArgs: l.FromArgs, Sorts: l.Sorts, Sort: l.Sort, Desc: l.Desc, Key: l.Key}
+	if len(l.where) > 0 {
+		k.Where(strings.Join(l.where, " AND "), l.args...)
+	}
+	return k
 }
 
 // Block is one answer of a scrolling list: the same shape with the block named instead of the page.
@@ -294,50 +301,24 @@ func intParam(v url.Values, name string, def, min, max int) (int, error) {
 	return n, nil
 }
 
-// paged runs a list for the request: page (from 1), pageSize (1 to 200, 25 when absent), sort, dir,
-// q, from, to and the list's own filters. Total and items are one transaction.
-func (s *Server) paged(l *List, v url.Values, search []string, scan func(*sql.Rows) (any, error)) (*Page, error) {
+// paged runs a list for the request through klar-go's Ctx.Page (page, pageSize from 1 to 200,
+// 25 when absent, sort, dir), with Harbor's q, from, to and the list's own filters.
+func (s *Server) paged(kc *klar.Ctx[*Member], l *List, search []string, scan func(*sql.Rows) (any, error)) (*Page, error) {
+	v := kc.R.URL.Query()
 	for _, name := range []string{"offset", "limit"} {
 		if v.Get(name) != "" {
 			return nil, invalid(name, "This list pages with page and pageSize.")
 		}
 	}
-	page, e := intParam(v, "page", 1, 1, 10000000)
-	if e != nil {
-		return nil, e
-	}
-	size, e := intParam(v, "pageSize", 25, 1, 200)
-	if e != nil {
-		return nil, e
-	}
-	if e = l.apply(v, v.Get("q")); e != nil {
+	if e := l.apply(v, v.Get("q")); e != nil {
 		return nil, e
 	}
 	l.Search(v.Get("q"), search...)
-	order, e := l.orderBy(v)
-	if e != nil {
-		return nil, e
-	}
-	tx, e := s.store.db.Begin()
-	if e != nil {
-		return nil, e
-	}
-	defer tx.Rollback()
-	total, e := l.count(tx)
-	if e != nil {
-		return nil, e
-	}
-	rows, e := l.query(tx, order, size, (page-1)*size)
-	if e != nil {
-		return nil, e
-	}
-	items, e := scanAll(rows, scan)
-	if e != nil {
-		return nil, e
-	}
-	return &Page{Items: items, Total: total, Page: page, PageSize: size}, nil
+	return kc.Page(l.toKlar(), scan)
 }
 
+// KLAR-GO GAP: klar.List pages only; a scrolling block (offset, limit) with the sum of a column
+// over the rows it matches is Harbor's own query below.
 // scrolled runs a list as blocks: offset (from 0) and limit (1 to 200, 100 when absent).
 func (s *Server) scrolled(l *List, v url.Values, search []string, sumOf string, scan func(*sql.Rows) (any, error)) (Object, error) {
 	for _, name := range []string{"page", "pageSize"} {
@@ -387,36 +368,15 @@ func (s *Server) scrolled(l *List, v url.Values, search []string, sumOf string, 
 	return out, nil
 }
 
-// eachRow streams every row the list matches, in the request's order, at most max rows; it reports
-// the total the list has (the rows are cut at max).
-func (s *Server) eachRow(l *List, v url.Values, search []string, max int, each func(*sql.Rows) error) (total int, e error) {
-	if e = l.apply(v, v.Get("q")); e != nil {
+// eachRow streams every row the list matches, in the request's order, at most max rows
+// (klar-go's Ctx.All); it reports the total the list has (the rows are cut at max).
+func (s *Server) eachRow(kc *klar.Ctx[*Member], l *List, search []string, max int, each func(*sql.Rows) error) (int, error) {
+	v := kc.R.URL.Query()
+	if e := l.apply(v, v.Get("q")); e != nil {
 		return 0, e
 	}
 	l.Search(v.Get("q"), search...)
-	order, e := l.orderBy(v)
-	if e != nil {
-		return 0, e
-	}
-	tx, e := s.store.db.Begin()
-	if e != nil {
-		return 0, e
-	}
-	defer tx.Rollback()
-	if total, e = l.count(tx); e != nil {
-		return 0, e
-	}
-	rows, e := l.query(tx, order, max, 0)
-	if e != nil {
-		return 0, e
-	}
-	defer rows.Close()
-	for rows.Next() {
-		if e = each(rows); e != nil {
-			return total, e
-		}
-	}
-	return total, rows.Err()
+	return kc.All(l.toKlar(), max, each)
 }
 
 // ---- the typed lists -------------------------------------------------------------------------
@@ -504,18 +464,17 @@ func recordList(a Actor, kind string) *List {
 var recordSearch = []string{"title", "number", "id", "search"}
 
 // listKinds is where a typed list route answers: a record kind with a read permission of its area.
-func (s *Server) typedList(w http.ResponseWriter, r *http.Request, a Actor, kind string) {
-	page, e := s.paged(recordList(a, kind), r.URL.Query(), recordSearch, scanRow(a))
+func (s *Server) typedList(kc *klar.Ctx[*Member], a Actor, kind string) (any, error) {
+	page, e := s.paged(kc, recordList(a, kind), recordSearch, scanRow(a))
 	if e != nil {
-		respondError(w, e)
-		return
+		return nil, e
 	}
 	var create *Action
 	if action, ok := createAction(kind); ok && contains(action.Roles, a.Role) {
 		s.fillFields(a, Record{Org: a.Org, Kind: kind, Data: Object{}}, &action)
 		create = &action
 	}
-	respond(w, 200, Object{"items": page.Items, "total": page.Total, "page": page.Page, "pageSize": page.PageSize, "snapshot": now(), "create": create})
+	return Object{"items": page.Items, "total": page.Total, "page": page.Page, "pageSize": page.PageSize, "snapshot": now(), "create": create}, nil
 }
 
 // ---- stock levels, batches, movements, audit --------------------------------------------------
@@ -622,19 +581,24 @@ func scanMovement(rows *sql.Rows) (any, error) {
 }
 
 func auditList(a Actor) *List {
+	number, origin := `json_extract(k.detail,'$.number')`, `json_extract(k.detail,'$.origin')`
 	l := &List{
-		Columns: `id,at,actor,actor_name,action,kind,number,record,revision,summary,origin`,
-		From:    `audit`,
-		Sorts:   map[string]string{"at": "at", "actor": "actor_name", "action": "action", "kind": "kind", "number": "number", "id": "id"},
-		Sort:    "at", Desc: true, Key: "id", Dates: "substr(at,1,10)",
+		Columns: `k.id,k.at,` + auditActor + `,k.user_name,k.action,k.entity,` + number + `,k.entity_id,json_extract(k.detail,'$.revision'),k.summary,` + origin,
+		From:    auditFrom,
+		Sorts:   map[string]string{"at": "k.at", "actor": "k.user_name", "action": "k.action", "kind": "k.entity", "number": number, "id": "k.id"},
+		Sort:    "at", Desc: true, Key: "k.id", Dates: "substr(k.at,1,10)",
 		Filters: map[string]func(*List, []string) error{
-			"actor": equalsFilter("actor"), "action": equalsFilter("action"), "kind": equalsFilter("kind"), "record": equalsFilter("record"), "origin": equalsFilter("origin"),
+			"actor": equalsFilter(auditActor), "action": equalsFilter("k.action"), "kind": equalsFilter("k.entity"), "record": equalsFilter("k.entity_id"), "origin": equalsFilter(origin),
 		}}
-	l.Where("org=?", a.Org)
+	l.Where(auditOwn)
+	l.Where(auditOrg+"=?", a.Org)
 	return l
 }
 
+// auditRow is one row of the audit list, and what writeAudit stores.
 type auditRow struct {
+	Org       string `json:"-"`
+	Command   string `json:"-"`
 	ID        int64  `json:"id"`
 	At        string `json:"at"`
 	Actor     string `json:"actor"`
@@ -657,37 +621,35 @@ func scanAuditRow(rows *sql.Rows) (any, error) {
 var (
 	levelSearch    = []string{"p.title", "p.number", "s.warehouse"}
 	movementSearch = []string{"p.title", "p.number", "m.reason", "m.record", "m.batch"}
-	auditSearch    = []string{"summary", "number", "actor_name", "record"}
+	auditSearch    = []string{"k.summary", "json_extract(k.detail,'$.number')", "k.user_name", "k.entity_id"}
 )
 
-func (s *Server) levels(w http.ResponseWriter, r *http.Request, a Actor) {
+func (s *Server) levels(kc *klar.Ctx[*Member], a Actor) (any, error) {
 	l := levelsList(a)
 	if e := s.scopeWarehouses(l, a, "s.warehouse"); e != nil {
-		respondError(w, e)
-		return
+		return nil, e
 	}
-	page, e := s.paged(l, r.URL.Query(), levelSearch, scanLevel)
-	answer(w, page, e)
+	page, e := s.paged(kc, l, levelSearch, scanLevel)
+	return answer(page, e)
 }
 
-func (s *Server) batches(w http.ResponseWriter, r *http.Request, a Actor) {
+func (s *Server) batches(kc *klar.Ctx[*Member], a Actor) (any, error) {
 	l := batchesList(a)
 	if e := s.scopeWarehouses(l, a, "warehouse"); e != nil {
-		respondError(w, e)
-		return
+		return nil, e
 	}
-	page, e := s.paged(l, r.URL.Query(), recordSearch, scanBatch(a))
-	answer(w, page, e)
+	page, e := s.paged(kc, l, recordSearch, scanBatch(a))
+	return answer(page, e)
 }
 
-func (s *Server) auditPage(w http.ResponseWriter, r *http.Request, a Actor) {
-	page, e := s.paged(auditList(a), r.URL.Query(), auditSearch, scanAuditRow)
-	answer(w, page, e)
+func (s *Server) auditPage(kc *klar.Ctx[*Member], a Actor) (any, error) {
+	page, e := s.paged(kc, auditList(a), auditSearch, scanAuditRow)
+	return answer(page, e)
 }
 
 // movements is the scrolling list (the stock ledger): blocks as offset and limit, and the sum of
 // the quantities it matches.
-func (s *Server) movements(w http.ResponseWriter, r *http.Request, a Actor) {
+func (s *Server) movements(r *http.Request, a Actor) (any, error) {
 	l := movementsList(a)
 	e := s.scopeWarehouses(l, a, "m.warehouse")
 	var block Object
@@ -695,18 +657,16 @@ func (s *Server) movements(w http.ResponseWriter, r *http.Request, a Actor) {
 		block, e = s.scrolled(l, r.URL.Query(), movementSearch, "m.quantity", scanMovement)
 	}
 	if e != nil {
-		respondError(w, e)
-		return
+		return nil, e
 	}
-	respond(w, 200, block)
+	return block, nil
 }
 
-func answer(w http.ResponseWriter, page *Page, e error) {
+func answer(page *Page, e error) (any, error) {
 	if e != nil {
-		respondError(w, e)
-		return
+		return nil, e
 	}
-	respond(w, 200, page)
+	return page, nil
 }
 
 // ---- lookup -----------------------------------------------------------------------------------
@@ -719,12 +679,11 @@ type LookupOption struct {
 }
 
 // lookup answers `P/lookup/{kind}?q=&ids=`: up to 25 options, or the labels of the ids named.
-func (s *Server) lookup(w http.ResponseWriter, r *http.Request, a Actor, kind string) {
+func (s *Server) lookup(r *http.Request, a Actor, kind string) (any, error) {
 	v := r.URL.Query()
 	for name := range v {
 		if name != "q" && name != "ids" {
-			respondError(w, invalid(name, "Unsupported query parameter."))
-			return
+			return nil, invalid(name, "Unsupported query parameter.")
 		}
 	}
 	l := &List{Columns: `id,number,title,status`, From: "records", Sorts: map[string]string{"title": "title"}, Sort: "title", Key: "id"}
@@ -735,8 +694,7 @@ func (s *Server) lookup(w http.ResponseWriter, r *http.Request, a Actor, kind st
 	if raw := v.Get("ids"); raw != "" {
 		ids := splitValues(raw)
 		if len(ids) > 200 {
-			respondError(w, invalid("ids", "At most 200 ids."))
-			return
+			return nil, invalid("ids", "At most 200 ids.")
 		}
 		l.In("id", ids)
 		limit = 200
@@ -746,8 +704,7 @@ func (s *Server) lookup(w http.ResponseWriter, r *http.Request, a Actor, kind st
 	order, _ := l.orderBy(url.Values{})
 	rows, e := l.query(s.store.db, order, limit, 0)
 	if e != nil {
-		respondError(w, e)
-		return
+		return nil, e
 	}
 	items, e := scanAll(rows, func(rows *sql.Rows) (any, error) {
 		var o LookupOption
@@ -761,8 +718,7 @@ func (s *Server) lookup(w http.ResponseWriter, r *http.Request, a Actor, kind st
 		return o, e
 	})
 	if e != nil {
-		respondError(w, e)
-		return
+		return nil, e
 	}
-	respond(w, 200, Object{"items": items})
+	return Object{"items": items}, nil
 }
