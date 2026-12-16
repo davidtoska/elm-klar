@@ -1679,6 +1679,78 @@ setOption (Field field) choice_ (State data) =
         }
 
 
+{-| The option the form knows for the value of a `choice` field: the one the
+user picked in a select (a Create row's option has the typed text as its label)
+or an autocomplete, or the one given with `setOption`, whatever control draws
+the field now, mapped back to the application's value. When the slot no longer
+holds the option (`revert`, another control) the label the form recorded for the
+value is used. `Nothing` when the field is empty or the form never saw an
+option for the value (`set`, a radio or segmented pick).
+
+    Fm.chosenOption fields.customer state
+        |> Maybe.map Select.optionLabel
+
+-}
+chosenOption : Field (Maybe id) -> State step -> Maybe (Select.Option id)
+chosenOption ((Field field) as handle) ((State data) as state) =
+    case get handle state of
+        Just chosen ->
+            let
+                key =
+                    keyOf field.toRaw (Just chosen)
+
+                fromSlot =
+                    case Dict.get field.key data.slots of
+                        Just (SSelect held) ->
+                            Select.chosenOption held
+                                |> Maybe.map (Select.mapOption (\_ -> chosen))
+
+                        Just (SAutocomplete held) ->
+                            if Autocomplete.picked held.state == Just key then
+                                Just (Select.option chosen (Autocomplete.text held.state))
+
+                            else
+                                Nothing
+
+                        _ ->
+                            Nothing
+            in
+            case fromSlot of
+                Just option ->
+                    Just option
+
+                Nothing ->
+                    knownLabel data.labels field.key key
+                        |> Maybe.map (Select.option chosen)
+
+        Nothing ->
+            Nothing
+
+
+{-| Records the label of the option the user chose in a select, so that
+`chosenOption` and a control drawn later (an autocomplete) still name the value
+after `revert` rebuilt the slot without it.
+-}
+rememberChosen : String -> Data -> Data
+rememberChosen key data =
+    case Dict.get key data.slots of
+        Just (SSelect held) ->
+            case Select.chosenOption held of
+                Just option ->
+                    { data
+                        | labels =
+                            Dict.update key
+                                (Just << Dict.insert (Option.value option) (Option.label option) << Maybe.withDefault Dict.empty)
+                                data.labels
+                    }
+
+                Nothing ->
+                    data
+
+        _ ->
+            data
+
+
 {-| Puts the values of a `choices` field together with their options, so that a
 multi select shows the chips and a transfer the "Chosen" rows by their labels
 also when the options it is drawn with do not have them (`serverSearch`). The
@@ -2062,7 +2134,7 @@ updateReady declared msg ((State data) as current) =
             run (Update.toggled key value)
 
         SelectMsg key inner ->
-            run (Update.select (SelectMsg key) key inner)
+            run (Update.select (SelectMsg key) key inner >> Tuple.mapFirst (rememberChosen key))
 
         MultiMsg key inner ->
             run (Update.multi (MultiMsg key) data.labels key inner)

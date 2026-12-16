@@ -1,6 +1,6 @@
 module Klar.Select exposing
     ( State, init, Msg, update, view
-    , value, setValue, setOption, clear, query, isOpen, open, close
+    , value, setValue, setOption, chosenOption, clear, query, isOpen, open, close
     , Option, option, withDescription, withMeta, withGroup, withIcon, withTone, withColor, withKeywords, disabledOption, mapOption, optionValue, optionLabel, filter
     , Attribute, options, remote, serverSearch, onRetry
     , label, labelHidden, hint, error, errorMaybe, required, optionalText
@@ -100,7 +100,7 @@ the application watches `Select.query` and fetches. The built-in texts ("Select
 
 # Value and popup
 
-@docs value, setValue, setOption, clear, query, isOpen, open, close
+@docs value, setValue, setOption, chosenOption, clear, query, isOpen, open, close
 
 
 # Options
@@ -458,6 +458,31 @@ search, where the options are only the latest hits.
 setOption : Option id -> State id -> State id
 setOption opt (State state) =
     State { state | value = Just (Option.value opt), picked = Just opt }
+
+
+{-| The option of the chosen value: the one the user picked (the "Create" row's
+option has the typed text as its label) or the one given with `setOption`.
+With `serverSearch` the options are only the latest hits, so the chosen one
+leaves them at the next search; this is the way to read its label without a list
+of your own. `Nothing` when nothing is chosen, or when the value came from
+`setValue` with no option for it.
+
+    Select.chosenOption model.customer
+        |> Maybe.map Select.optionLabel
+
+-}
+chosenOption : State id -> Maybe (Option id)
+chosenOption (State state) =
+    case ( state.value, state.picked ) of
+        ( Just chosen, Just opt ) ->
+            if Option.value opt == chosen then
+                Just opt
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
 
 
 {-| Removes the chosen value, so `value` is `Nothing` again. This is the way to

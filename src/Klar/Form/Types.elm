@@ -74,8 +74,10 @@ type alias Data =
 {-| The labels given with `setOption` and `setOptions`: by field key, the label of
 each value key. A control that is drawn for the field after another one held it
 (a transfer after a multi select, an autocomplete after a select) reads them, so a
-saved value keeps its name. Labels of values the user picks are not recorded:
-the controls do not expose their chosen options, so a transfer can use the store
+saved value keeps its name. The label of an option picked in a select is
+recorded too (`Core.rememberChosen`, read by `chosenOption` after `revert`). Labels
+of values picked in the other controls are not: they do not expose their chosen
+options, so a transfer can use the store
 only when it holds every chosen value (see `Slots.asTransfer`). A label stays
 after its value is taken out: it is still that value's name.
 -}
