@@ -188,3 +188,13 @@ Format: what, where, workaround. Nothing in the library was changed.
 32. **A foreign currency rebuilds the money columns.** `Grid.money` takes the currency when the column is made, so changing the
     currency writes the typed text into the rows, reads it again in the new currency and calls `Grid.revertAll` (which also ends the
     undo history). Wanted: a column whose currency follows the row or the page without losing typed text.
+33. **No `Remote.map3`, and no tuple of four** (S12). The print page needs three loads (invoice, customer, company) before it can
+    draw; `Remote.map2` twice with a pair works. Wanted: `Remote.map3` (or `Remote.combine`), since a document built from several
+    answers is common.
+34. **`print.css` cannot style Klar parts, and nothing says which parts print well.** The print page uses `Text`, `DescriptionList`
+    and `Layout` and plain `table` elements for the lines and the VAT summary (the app's own wrapper classes only). `Klar.Table` needs a
+    state and draws a toolbar that the page would have to hide by a Klar class name; a `Table.printable` view (no state, no controls)
+    would let the app keep to `Klar.Table`. Also: `Button.href` with `Button.newTab` worked for the Print button.
+35. **Seed and cores (S12 left).** `issueCore` and `payCore` exist; the seed still posts all VAT of an invoice to 2700 and each payment's
+    base amount on its own, so `backfillInvoiceBases` computes `base_claim` and `base_settled` from the posted lines after the seed.
+    S17 should make the seed call the cores.

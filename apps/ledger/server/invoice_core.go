@@ -1,0 +1,168 @@
+package main
+
+import (
+	"database/sql"
+	"fmt"
+	"sort"
+	"strconv"
+	"strings"
+)
+
+// mod10 is the Luhn-style check digit of a KID body: weights 2 and 1 from the right.
+func mod10(digits string) string {
+	sum, w := 0, 2
+	for i := len(digits) - 1; i >= 0; i-- {
+		d := int(digits[i] - '0')
+		p := d * w
+		if p > 9 {
+			p -= 9
+		}
+		sum += p
+		if w == 2 {
+			w = 1
+		} else {
+			w = 2
+		}
+	}
+	return strconv.Itoa((10 - sum%10) % 10)
+}
+
+func onlyDigits(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if r >= '0' && r <= '9' {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// kidFor is the payment reference of an invoice: the customer number (6 digits), the invoice
+// sequence (7 digits) and a MOD10 check digit (plan 3.4). Customer `K-000007` and invoice
+// `INV-000123` give 0000070000123 and its check digit.
+func kidFor(customerNumber, invoiceNumber string) string {
+	c, n := onlyDigits(customerNumber), onlyDigits(invoiceNumber)
+	body := fmt.Sprintf("%06s%07s", lastN(c, 6), lastN(n, 7))
+	body = strings.ReplaceAll(body, " ", "0")
+	return body + mod10(body)
+}
+
+func lastN(s string, n int) string {
+	if len(s) > n {
+		return s[len(s)-n:]
+	}
+	return s
+}
+
+// issueCore numbers a draft, gives it its KID and posts receivables, revenue per account and
+// VAT per code (generated lines that carry the code, so the VAT return finds them). It sets
+// base_claim, the NOK value posted to receivables. The handler, the seed and the ticker all
+// call it; the caller has checked the posting date and passes the period.
+func issueCore(db DB, userID int64, at string, inv *Invoice, period int64) (string, error) {
+	number, err := nextNumber(db, "invoice", "INV", 6)
+	if err != nil {
+		return "", err
+	}
+	ar, err := accountIDByKey(db, "ar")
+	if err != nil {
+		return "", err
+	}
+	type key struct {
+		account int64
+		code    string
+	}
+	rev := map[key]int64{}
+	vat := map[string]int64{}
+	vatBase := map[string]int64{}
+	rows, err := db.Query(`SELECT COALESCE(account_id,(SELECT id FROM accounts WHERE code=?)),vat_code,net,vat FROM invoice_lines WHERE invoice_id=?`, codeRevenue, inv.ID)
+	if err != nil {
+		return "", err
+	}
+	for rows.Next() {
+		var acc, net, v int64
+		var code string
+		if err := rows.Scan(&acc, &code, &net, &v); err != nil {
+			rows.Close()
+			return "", err
+		}
+		rev[key{acc, code}] += net
+		vat[code] += v
+		vatBase[code] += net
+	}
+	rows.Close()
+	lines := []lineInput{{AccountID: ar, Debit: inv.Gross}}
+	var keys []key
+	for k := range rev {
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		if keys[i].account != keys[j].account {
+			return keys[i].account < keys[j].account
+		}
+		return keys[i].code < keys[j].code
+	})
+	for _, k := range keys {
+		if rev[k] != 0 {
+			lines = append(lines, lineInput{AccountID: k.account, Credit: rev[k], VatCode: k.code})
+		}
+	}
+	var codes []string
+	for code, v := range vat {
+		if v != 0 {
+			codes = append(codes, code)
+		}
+	}
+	sort.Strings(codes)
+	for _, code := range codes {
+		var acc sql.NullInt64
+		if err := db.QueryRow(`SELECT account_id FROM vat_codes WHERE code=?`, code).Scan(&acc); err != nil || !acc.Valid {
+			return "", fail(500, "chartIncomplete", "The VAT code "+code+" has no VAT account.")
+		}
+		lines = append(lines, lineInput{AccountID: acc.Int64, Credit: vat[code], VatCode: code, vatBase: vatBase[code], generated: true})
+	}
+	pl := baseLines(lines, inv.RatePpm)
+	id := inv.ID
+	entryID, _, err := postEntry(db, entryHeader{At: at, Date: inv.IssueDate, PeriodID: period, Memo: "Invoice " + number + " " + inv.CustomerName,
+		Currency: inv.Currency, RatePpm: inv.RatePpm, Source: "invoice", SourceID: &id, UserID: userID, CustomerID: inv.CustomerID}, pl)
+	if err != nil {
+		return "", err
+	}
+	if _, err := db.Exec(`UPDATE invoices SET number=?,kid=?,status='issued',entry_id=?,base_claim=?,base_settled=0,version=version+1,updated_at=? WHERE id=?`,
+		number, kidFor(inv.Reference, number), entryID, pl[0].BaseDebit, at, id); err != nil {
+		return "", err
+	}
+	return number, nil
+}
+
+// backfillInvoiceBases gives seeded invoices their KID, base_claim and base_settled; the
+// migration runs the same SQL on an existing database.
+func backfillInvoiceBases(db DB) error {
+	if _, err := db.Exec(invoiceBasesSQL); err != nil {
+		return err
+	}
+	rows, err := db.Query(`SELECT i.id,i.number,c.number FROM invoices i JOIN customers c ON c.id=i.customer_id WHERE i.kind='invoice' AND i.number IS NOT NULL AND i.kid=''`)
+	if err != nil {
+		return err
+	}
+	type pair struct {
+		id  int64
+		kid string
+	}
+	var all []pair
+	for rows.Next() {
+		var id int64
+		var n, cn string
+		if err := rows.Scan(&id, &n, &cn); err != nil {
+			rows.Close()
+			return err
+		}
+		all = append(all, pair{id, kidFor(cn, n)})
+	}
+	rows.Close()
+	for _, p := range all {
+		if _, err := db.Exec(`UPDATE invoices SET kid=? WHERE id=?`, p.kid, p.id); err != nil {
+			return err
+		}
+	}
+	return nil
+}

@@ -49,7 +49,7 @@ func TestInvoiceLifecycle(t *testing.T) {
 	}
 	// The entry balances and uses receivables, revenue and VAT.
 	entry := h.get("auditor", fmt.Sprintf("/api/journal/%d", int64(issued.num("entryId"))))
-	if entry.num("total") != 1895000 || entry.num("lines") != 3 {
+	if entry.num("total") != 1895000 || entry.num("lines") != 4 { // receivables, revenue per VAT code (25 % and none), output VAT
 		t.Fatalf("entry: %v", entry.body)
 	}
 	// Payments: too much, part, rest.

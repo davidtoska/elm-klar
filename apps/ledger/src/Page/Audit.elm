@@ -174,7 +174,8 @@ view settings model =
             { title = Copy.auditLog (Settings.locale settings), subtitle = Reports.auditIntro (Settings.locale settings), back = Nothing, actions = [], badges = [] }
         , Layout.row [ Layout.gap 4, Layout.wrap, Layout.alignEnd ]
             [ SegmentedControl.view
-                [ SegmentedControl.label (Reports.filterEntity (Settings.locale settings))
+                [ SegmentedControl.settings settings
+                , SegmentedControl.label (Reports.filterEntity (Settings.locale settings))
                 , SegmentedControl.id "audit-entity"
                 , SegmentedControl.options (entityOptions settings)
                 , SegmentedControl.selected model.entity

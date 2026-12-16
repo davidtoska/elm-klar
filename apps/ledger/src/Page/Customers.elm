@@ -413,7 +413,8 @@ view context model =
         (Layout.stack [ Layout.gap 3 ]
             [ Layout.row [ Layout.gap 4, Layout.wrap, Layout.alignEnd ]
                 [ SegmentedControl.view
-                    [ SegmentedControl.label (Words.activeFilter locale)
+                    [ SegmentedControl.settings settings
+                    , SegmentedControl.label (Words.activeFilter locale)
                     , SegmentedControl.id "customer-active"
                     , SegmentedControl.options
                         [ SegmentedControl.option "" (Lists.filterAll locale)

@@ -1,4 +1,4 @@
-module Api.Invoices exposing (Invoice, InvoiceLine, InvoiceRow, Payment, invoiceDecoder, invoiceRowDecoder)
+module Api.Invoices exposing (Company, Invoice, InvoiceLine, InvoiceRow, Payment, companyDecoder, invoiceDecoder, invoiceRowDecoder)
 
 {-| Invoices and credit notes as the server sends them: the row of the list, and the invoice
 with its lines, payments and trail.
@@ -36,7 +36,37 @@ type alias InvoiceLine =
     , vatBp : Int
     , net : Money
     , vat : Money
+    , vatCode : String
     }
+
+
+{-| The seller printed on every invoice (`GET /api/company`).
+-}
+type alias Company =
+    { name : String
+    , orgNo : String
+    , vatRegistered : Bool
+    , address : String
+    , postalCode : String
+    , city : String
+    , bankAccountNo : String
+    , iban : String
+    , termsDays : Int
+    }
+
+
+companyDecoder : Decoder Company
+companyDecoder =
+    Decode.succeed Company
+        |> req "name" Decode.string
+        |> req "orgNo" Decode.string
+        |> req "vatRegistered" Decode.bool
+        |> req "address" Decode.string
+        |> req "postalCode" Decode.string
+        |> req "city" Decode.string
+        |> req "bankAccountNo" Decode.string
+        |> req "iban" Decode.string
+        |> req "invoiceTermsDays" Decode.int
 
 
 type alias Payment =
@@ -56,6 +86,9 @@ type alias Invoice =
     , note : String
     , revision : Int
     , createdBy : String
+    , kid : String
+    , customerNumber : String
+    , creditOfNumber : String
     , lines : List InvoiceLine
     , payments : List Payment
     , trail : List Audit
@@ -102,6 +135,7 @@ invoiceDecoder =
                             |> req "vatBp" Decode.int
                             |> andMap (amount "net")
                             |> andMap (amount "vat")
+                            |> req "vatCode" Decode.string
 
                     paymentDecoder =
                         Decode.succeed Payment
@@ -119,6 +153,9 @@ invoiceDecoder =
                     |> req "note" Decode.string
                     |> req "version" Decode.int
                     |> req "createdBy" Decode.string
+                    |> req "kid" Decode.string
+                    |> req "customerNumber" Decode.string
+                    |> req "creditOfNumber" Decode.string
                     |> req "lines" (Decode.list lineDecoder)
                     |> req "payments" (Decode.list paymentDecoder)
                     |> req "trail" (Decode.list auditDecoder)

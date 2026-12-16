@@ -17,6 +17,7 @@ const app = Elm.Main.init({
     preferences: read(),
   },
 });
+app.ports.printPage.subscribe(() => window.print());
 app.ports.savePreferences.subscribe((text) => {
   try {
     localStorage.setItem(KEY, text);

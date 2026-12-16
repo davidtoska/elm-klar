@@ -3,6 +3,21 @@ package main
 // registerPayment records money against an issued invoice and posts bank against receivables.
 // Problems come back as validation errors on the field named by errField.
 func registerPayment(c *Ctx, inv *Invoice, date string, amount int64, bankTxn *int64, errField string) (int64, error) {
+	pid, err := payCore(c.db, c.user.ID, c.stamp(), inv, date, amount, bankTxn, errField)
+	if err != nil {
+		return 0, err
+	}
+	return pid, c.audit("invoice.payment", "invoice", inv.ID, inv.Number+" "+minor(amount)+" "+inv.Currency)
+}
+
+// payCore is the payment rule, shared by the handler, the seed and the ticker: it checks the
+// amount and the date, posts bank against receivables and keeps invariant 4b. The receivable
+// leaves by toBase(settled after) - toBase(settled before), and the payment that settles the
+// invoice releases exactly what is left of base_claim, so the balance of the receivables
+// account equals the sum of base_claim - base_settled to the ore, also for a foreign invoice
+// paid in parts. The bank arrives at the payment's rate; the difference is a base-only line on
+// fx_gain or fx_loss.
+func payCore(db DB, userID int64, at string, inv *Invoice, date string, amount int64, bankTxn *int64, errField string) (int64, error) {
 	v := fieldErrors{}
 	if inv.Kind != "invoice" || inv.Status != "issued" {
 		return 0, fail(409, "notPayable", "Only an issued, unpaid invoice can take a payment.")
@@ -13,7 +28,7 @@ func registerPayment(c *Ctx, inv *Invoice, date string, amount int64, bankTxn *i
 		v.add("amount", "The payment exceeds the outstanding "+minor(inv.Outstanding)+" "+inv.Currency+".")
 	}
 	tmp := fieldErrors{}
-	period, err := checkPostingDate(c.db, date, tmp)
+	period, err := checkPostingDate(db, date, tmp)
 	if err != nil {
 		return 0, err
 	}
@@ -25,42 +40,66 @@ func registerPayment(c *Ctx, inv *Invoice, date string, amount int64, bankTxn *i
 	if e := v.err(); e != nil {
 		return 0, e
 	}
-	bank, err := accountIDByKey(c.db, "bank")
+	bank, err := accountIDByKey(db, "bank")
 	if err != nil {
 		return 0, err
 	}
-	ar, err := accountIDByKey(c.db, "ar")
+	ar, err := accountIDByKey(db, "ar")
 	if err != nil {
 		return 0, err
 	}
-	res, err := c.db.Exec(`INSERT INTO payments(invoice_id,pay_date,amount,currency,bank_txn_id,created_by,created_at) VALUES(?,?,?,?,?,?,?)`,
-		inv.ID, date, amount, inv.Currency, bankTxn, c.user.ID, c.stamp())
+	before := inv.Paid
+	after := before + amount
+	release := toBase(after, inv.RatePpm) - toBase(before, inv.RatePpm)
+	if after == inv.Gross {
+		release = inv.BaseClaim - inv.BaseSettle
+	}
+	bankBase := toBase(amount, inv.RatePpm)
+	lines := []postLine{
+		{Account: bank, Debit: amount, BaseDebit: bankBase},
+		{Account: ar, Credit: amount, BaseCredit: release},
+	}
+	if diff := bankBase - release; diff > 0 {
+		gain, err := accountIDByKey(db, "fx_gain")
+		if err != nil {
+			return 0, err
+		}
+		lines = append(lines, postLine{Account: gain, BaseCredit: diff})
+	} else if diff < 0 {
+		loss, err := accountIDByKey(db, "fx_loss")
+		if err != nil {
+			return 0, err
+		}
+		lines = append(lines, postLine{Account: loss, BaseDebit: -diff})
+	}
+	res, err := db.Exec(`INSERT INTO payments(invoice_id,pay_date,amount,currency,rate_ppm,bank_txn_id,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)`,
+		inv.ID, date, amount, inv.Currency, inv.RatePpm, bankTxn, userID, at)
 	if err != nil {
 		return 0, err
 	}
 	pid, _ := res.LastInsertId()
-	entryID, _, err := postEntry(c.db, entryHeader{At: c.stamp(), Date: date, PeriodID: period, Memo: "Payment of " + inv.Number + " " + inv.CustomerName,
-		Currency: inv.Currency, RatePpm: inv.RatePpm, Source: "payment", SourceID: &pid, UserID: c.user.ID, CustomerID: inv.CustomerID},
-		baseLines([]lineInput{{AccountID: bank, Debit: amount}, {AccountID: ar, Credit: amount}}, inv.RatePpm))
+	entryID, _, err := postEntry(db, entryHeader{At: at, Date: date, PeriodID: period, Memo: "Payment of " + inv.Number + " " + inv.CustomerName,
+		Currency: inv.Currency, RatePpm: inv.RatePpm, Source: "payment", SourceID: &pid, UserID: userID, CustomerID: inv.CustomerID}, lines)
 	if err != nil {
 		return 0, err
 	}
-	if _, err := c.db.Exec(`UPDATE payments SET entry_id=? WHERE id=?`, entryID, pid); err != nil {
+	if _, err := db.Exec(`UPDATE payments SET entry_id=? WHERE id=?`, entryID, pid); err != nil {
 		return 0, err
 	}
 	status := "issued"
-	if inv.Paid+amount == inv.Gross {
+	if after == inv.Gross {
 		status = "paid"
 	}
-	if _, err := c.db.Exec(`UPDATE invoices SET paid_amount=paid_amount+?,status=?,version=version+1,updated_at=? WHERE id=?`, amount, status, c.stamp(), inv.ID); err != nil {
+	if _, err := db.Exec(`UPDATE invoices SET paid_amount=paid_amount+?,base_settled=base_settled+?,status=?,version=version+1,updated_at=? WHERE id=?`,
+		amount, release, status, at, inv.ID); err != nil {
 		return 0, err
 	}
 	if bankTxn != nil {
-		if _, err := c.db.Exec(`UPDATE bank_transactions SET payment_id=? WHERE id=?`, pid, *bankTxn); err != nil {
+		if _, err := db.Exec(`UPDATE bank_transactions SET payment_id=? WHERE id=?`, pid, *bankTxn); err != nil {
 			return 0, err
 		}
 	}
-	return pid, c.audit("invoice.payment", "invoice", inv.ID, inv.Number+" "+minor(amount)+" "+inv.Currency)
+	return pid, nil
 }
 
 func payInvoice(c *Ctx) (any, error) {

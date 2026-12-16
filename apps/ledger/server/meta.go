@@ -77,6 +77,10 @@ FROM vat_codes v LEFT JOIN accounts a ON a.id=v.account_id LEFT JOIN accounts r 
 	if err := arows.Err(); err != nil {
 		return nil, err
 	}
-	return map[string]any{"baseCurrency": "NOK", "currencies": currencies, "vatRatesBp": vatRatesBp,
+	co, err := loadCompany(c.db)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"company": co, "baseCurrency": "NOK", "currencies": currencies, "vatRatesBp": vatRatesBp,
 		"accountKinds": accountKinds, "vatCodes": codes, "roles": roles, "today": c.today, "chart": accounts}, nil
 }

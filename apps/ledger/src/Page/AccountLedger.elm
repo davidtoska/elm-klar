@@ -466,7 +466,8 @@ view context model =
                 ]
                 model.customer
             , SegmentedControl.view
-                [ SegmentedControl.label (Words.order locale)
+                [ SegmentedControl.settings settings
+                , SegmentedControl.label (Words.order locale)
                 , SegmentedControl.id "ledger-order"
                 , SegmentedControl.options
                     [ SegmentedControl.option "" (Words.orderOldest locale)

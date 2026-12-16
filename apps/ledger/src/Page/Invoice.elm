@@ -1,17 +1,18 @@
 module Page.Invoice exposing (Model, Msg, init, update, view)
 
-{-| An invoice or a credit note: lines, payments, the audit trail, and the actions the status
-allows: issue a draft, register a payment, credit an unpaid invoice in full.
+{-| An invoice or a credit note: lines with their VAT codes, the KID, payments, the audit trail, and the
+actions the status allows: issue a draft, register a payment, credit an unpaid invoice in full, print.
 -}
 
 import Api
 import Api.Invoices
-import Copy.Legacy exposing (Key(..), statusBadge, t)
+import Copy.Invoice as C
 import Dict
 import Html exposing (Html)
 import Json.Encode as Encode
 import Klar
 import Klar.Alert as Alert
+import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Date as Date
@@ -25,6 +26,7 @@ import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
+import Klar.Locale exposing (Locale)
 import Klar.Money as Money
 import Klar.NumberInput as NumberInput
 import Klar.Remote as Remote exposing (Remote)
@@ -185,8 +187,8 @@ load id =
     Ui.get ("/api/invoices/" ++ String.fromInt id) Api.Invoices.invoiceDecoder GotInvoice
 
 
-post : Settings -> String -> Api.Keys -> String -> Encode.Value -> (Result Api.Failure Api.Invoices.Invoice -> Msg) -> ( Cmd Msg, Api.Keys )
-post settings path keys _ body toMsg =
+post : Settings -> String -> Api.Keys -> Encode.Value -> (Result Api.Failure Api.Invoices.Invoice -> Msg) -> ( Cmd Msg, Api.Keys )
+post settings path keys body toMsg =
     let
         ( key, next ) =
             Api.takeKey keys
@@ -201,6 +203,9 @@ update settings msg model =
     let
         base =
             "/api/invoices/" ++ String.fromInt model.id
+
+        locale =
+            Settings.locale settings
     in
     case msg of
         NoOp ->
@@ -251,7 +256,7 @@ update settings msg model =
             else
                 let
                     ( cmd, keys ) =
-                        post settings (base ++ "/issue") model.keys "issue" (Encode.object []) Issued
+                        post settings (base ++ "/issue") model.keys (Encode.object []) Issued
                 in
                 ( { model | issuing = True, issueFailure = Nothing, keys = keys }, cmd, NoEffect )
 
@@ -275,11 +280,7 @@ update settings msg model =
                 Err failure ->
                     ( { model | issuing = False, issueFailure = Just failure, keys = keys }
                     , Klar.focus "invoice-issue-error" NoOp
-                    , if failure.status == 401 then
-                        Unauthorized
-
-                      else
-                        NoEffect
+                    , failed failure
                     )
 
         PayMsg inner ->
@@ -292,13 +293,13 @@ update settings msg model =
         Pay ->
             let
                 attempt =
-                    Form.submit (Settings.locale settings) payForm model.pay
+                    Form.submit locale payForm model.pay
 
                 ( key, keys ) =
                     Api.takeKey model.keys
 
                 send r =
-                    Api.requestIn (Settings.locale settings)
+                    Api.requestIn locale
                         { method = "POST"
                         , path = base ++ "/payments"
                         , key = key
@@ -322,7 +323,7 @@ update settings msg model =
             let
                 ( state, cmd ) =
                     Form.finish ticket
-                        (result |> Result.map (\_ -> t settings TextPaymentSaved) |> Result.mapError Api.submissionError)
+                        (result |> Result.map (\_ -> C.paymentSaved locale) |> Result.mapError Api.submissionError)
                         payForm
                         model.pay
 
@@ -341,14 +342,7 @@ update settings msg model =
                     )
 
                 Err failure ->
-                    ( { model | pay = state, keys = keys }
-                    , Cmd.map PayMsg cmd
-                    , if failure.status == 401 then
-                        Unauthorized
-
-                      else
-                        NoEffect
-                    )
+                    ( { model | pay = state, keys = keys }, Cmd.map PayMsg cmd, failed failure )
 
         CreditMsg inner ->
             let
@@ -360,13 +354,13 @@ update settings msg model =
         Credit ->
             let
                 attempt =
-                    Form.submit (Settings.locale settings) creditForm model.credit
+                    Form.submit locale creditForm model.credit
 
                 ( key, keys ) =
                     Api.takeKey model.keys
 
                 send r =
-                    Api.requestIn (Settings.locale settings)
+                    Api.requestIn locale
                         { method = "POST"
                         , path = base ++ "/credit-note"
                         , key = key
@@ -390,7 +384,7 @@ update settings msg model =
             let
                 ( state, cmd ) =
                     Form.finish ticket
-                        (result |> Result.map (\_ -> t settings TextSaved) |> Result.mapError Api.submissionError)
+                        (result |> Result.map (\_ -> C.saved locale) |> Result.mapError Api.submissionError)
                         creditForm
                         model.credit
 
@@ -405,14 +399,16 @@ update settings msg model =
                     )
 
                 Err failure ->
-                    ( { model | credit = state, keys = keys }
-                    , Cmd.map CreditMsg cmd
-                    , if failure.status == 401 then
-                        Unauthorized
+                    ( { model | credit = state, keys = keys }, Cmd.map CreditMsg cmd, failed failure )
 
-                      else
-                        NoEffect
-                    )
+
+failed : Api.Failure -> Effect
+failed failure =
+    if failure.status == 401 then
+        Unauthorized
+
+    else
+        NoEffect
 
 
 {-| After a payment the next one defaults to what is still owed.
@@ -428,14 +424,14 @@ keepAmountFor invoice state =
 -- VIEW
 
 
-lineColumns : Settings -> List (Table.Column ( Int, Api.Invoices.InvoiceLine ) Msg)
-lineColumns settings =
-    [ Table.text (Table.columnId "description") (t settings ColDescription) (\( _, l ) -> l.description) [ Table.minWidth 240, Table.unsortable ]
-    , Table.int (Table.columnId "quantity") (t settings ColQuantity) (\( _, l ) -> l.quantity) [ Table.unsortable ]
-    , Table.money (Table.columnId "unitPrice") (t settings ColUnitPrice) (\( _, l ) -> l.unitPrice) [ Table.unsortable ]
-    , Table.text (Table.columnId "vatRate") (t settings ColVatRate) (\( _, l ) -> vatText l.vatBp) [ Table.unsortable, Table.alignRight ]
-    , Table.money (Table.columnId "net") (t settings ColNet) (\( _, l ) -> l.net) [ Table.unsortable, Table.footerSum ]
-    , Table.money (Table.columnId "vat") (t settings ColVat) (\( _, l ) -> l.vat) [ Table.unsortable, Table.footerSum ]
+lineColumns : Locale -> List (Table.Column ( Int, Api.Invoices.InvoiceLine ) Msg)
+lineColumns locale =
+    [ Table.text (Table.columnId "description") (C.description locale) (\( _, l ) -> l.description) [ Table.minWidth 240, Table.unsortable ]
+    , Table.int (Table.columnId "quantity") (C.quantity locale) (\( _, l ) -> l.quantity) [ Table.unsortable ]
+    , Table.money (Table.columnId "unitPrice") (C.unitPrice locale) (\( _, l ) -> l.unitPrice) [ Table.unsortable ]
+    , Table.text (Table.columnId "vatCode") (C.vatCode locale) (\( _, l ) -> l.vatCode ++ " (" ++ vatText l.vatBp ++ ")") [ Table.unsortable, Table.alignRight ]
+    , Table.money (Table.columnId "net") (C.net locale) (\( _, l ) -> l.net) [ Table.unsortable, Table.footerSum ]
+    , Table.money (Table.columnId "vat") (C.vat locale) (\( _, l ) -> l.vat) [ Table.unsortable, Table.footerSum ]
     ]
 
 
@@ -446,15 +442,51 @@ vatText bp =
 
 paymentColumns : Settings -> List (Table.Column Api.Invoices.Payment Msg)
 paymentColumns settings =
-    [ Table.text (Table.columnId "date") (t settings ColDate) (\p -> Ui.date settings p.date) [ Table.unsortable ]
-    , Table.money (Table.columnId "amount") (t settings ColAmount) .amount [ Table.unsortable, Table.footerSum ]
-    , Table.text (Table.columnId "by") (t settings ColCreatedBy) .by [ Table.unsortable ]
+    let
+        locale =
+            Settings.locale settings
+    in
+    [ Table.text (Table.columnId "date") (C.date locale) (\p -> Ui.date settings p.date) [ Table.unsortable ]
+    , Table.money (Table.columnId "amount") (C.amount locale) .amount [ Table.unsortable, Table.footerSum ]
+    , Table.text (Table.columnId "by") (C.createdBy locale) .by [ Table.unsortable ]
     ]
+
+
+statusBadge : Settings -> String -> Html msg
+statusBadge settings code =
+    let
+        locale =
+            Settings.locale settings
+
+        ( tone, label ) =
+            case code of
+                "credit_note" ->
+                    ( Theme.Warning, C.kindName locale code )
+
+                "invoice" ->
+                    ( Theme.Neutral, C.kindName locale code )
+
+                "issued" ->
+                    ( Theme.Info, C.statusName locale code )
+
+                "paid" ->
+                    ( Theme.Success, C.statusName locale code )
+
+                "credited" ->
+                    ( Theme.Warning, C.statusName locale code )
+
+                _ ->
+                    ( Theme.Neutral, C.statusName locale code )
+    in
+    Badge.view [ Badge.tone tone, Badge.settings settings ] label
 
 
 view : Settings -> List String -> Model -> Html Msg
 view settings permissions model =
     let
+        locale =
+            Settings.locale settings
+
         invoice =
             Remote.toMaybe model.invoice
 
@@ -469,20 +501,30 @@ view settings permissions model =
 
         titleOf i =
             if String.isEmpty i.row.number then
-                t settings StatusDraft
+                C.statusName locale "draft"
 
             else
                 i.row.number
+
+        printButton i =
+            Button.view
+                [ Button.icon Icon.receipt
+                , Button.id "invoice-print"
+                , Button.href (Link.internal (Route.href (Route.PrintInvoice i.row.id)))
+                , Button.newTab
+                , Button.settings settings
+                ]
+                (C.print locale)
     in
     Layout.stack [ Layout.gap 4 ]
         [ Ui.pageHeader settings
-            { title = invoice |> Maybe.map titleOf |> Maybe.withDefault (t settings PageInvoice)
+            { title = invoice |> Maybe.map titleOf |> Maybe.withDefault (C.kindName locale "invoice")
             , subtitle = invoice |> Maybe.map (.row >> .customerName) |> Maybe.withDefault ""
-            , back = Just ( Route.href Route.Invoices, t settings PageInvoices )
+            , back = Just ( Route.href Route.Invoices, Route.title locale Route.Invoices )
             , actions =
                 case invoice of
                     Just i ->
-                        if canIssue && i.row.status == "draft" then
+                        (if canIssue && i.row.status == "draft" then
                             [ Button.view
                                 [ Button.primary
                                 , Button.icon Icon.send
@@ -491,11 +533,18 @@ view settings permissions model =
                                 , Button.onClick Issue
                                 , Button.settings settings
                                 ]
-                                (t settings ActionIssue)
+                                (C.actionIssue locale)
                             ]
 
-                        else
+                         else
                             []
+                        )
+                            ++ (if i.row.status == "draft" then
+                                    []
+
+                                else
+                                    [ printButton i ]
+                               )
 
                     Nothing ->
                         []
@@ -508,32 +557,32 @@ view settings permissions model =
                         []
             }
         , viewIssueFailure settings model
-        , Card.view [ Card.title (t settings Details), Card.headingLevel 2, Card.id "invoice-body" ]
-            (RemoteView.view [ RemoteView.onRetry Reload, RemoteView.loadingLabel (t settings TextLoading), RemoteView.settings settings ]
+        , Card.view [ Card.title (C.details locale), Card.headingLevel 2, Card.id "invoice-body" ]
+            (RemoteView.view [ RemoteView.onRetry Reload, RemoteView.loadingLabel (C.loading locale), RemoteView.settings settings ]
                 model.invoice
                 (\i -> [ details settings i ])
             )
-        , Card.view [ Card.title (t settings ColLines), Card.headingLevel 2 ]
+        , Card.view [ Card.title (C.lines locale), Card.headingLevel 2 ]
             [ Table.view LinesMsg
-                [ Table.ariaLabel (t settings ColLines)
+                [ Table.ariaLabel (C.lines locale)
                 , Table.settings settings
-                , Table.columns (lineColumns settings)
+                , Table.columns (lineColumns locale)
                 , Table.rowId Ids.int Tuple.first
                 , Table.remote (Remote.map (\i -> List.indexedMap Tuple.pair i.lines) model.invoice)
                 , Table.onRetry Reload
-                , Table.emptyState [ EmptyState.title (t settings NoLines) ]
+                , Table.emptyState [ EmptyState.title (C.noLines locale) ]
                 ]
                 model.lines
             ]
-        , Card.view [ Card.title (t settings Payments), Card.headingLevel 2 ]
+        , Card.view [ Card.title (C.payments locale), Card.headingLevel 2 ]
             [ Table.view PaymentsMsg
-                [ Table.ariaLabel (t settings Payments)
+                [ Table.ariaLabel (C.payments locale)
                 , Table.settings settings
                 , Table.columns (paymentColumns settings)
                 , Table.rowId Ids.int .id
                 , Table.remote (Remote.map .payments model.invoice)
                 , Table.onRetry Reload
-                , Table.emptyState [ EmptyState.title (t settings NoPayments) ]
+                , Table.emptyState [ EmptyState.title (C.noPayments locale) ]
                 ]
                 model.payments
             ]
@@ -554,10 +603,10 @@ view settings permissions model =
 
             Nothing ->
                 Html.text ""
-        , Card.view [ Card.title (t settings AuditTrail), Card.headingLevel 2 ]
-            (RemoteView.view [ RemoteView.onRetry Reload, RemoteView.loadingLabel (t settings TextLoading), RemoteView.settings settings ]
+        , Card.view [ Card.title (C.auditTrail locale), Card.headingLevel 2 ]
+            (RemoteView.view [ RemoteView.onRetry Reload, RemoteView.loadingLabel (C.loading locale), RemoteView.settings settings ]
                 model.invoice
-                (\i -> [ Ui.trail settings (t settings AuditTrail) i.trail ])
+                (\i -> [ Ui.trail settings (C.auditTrail locale) i.trail ])
             )
         ]
 
@@ -571,7 +620,7 @@ viewIssueFailure settings model =
         Just failure ->
             Alert.view
                 [ Alert.tone Theme.Danger
-                , Alert.title (t settings IssueFailed)
+                , Alert.title (C.issueFailed (Settings.locale settings))
                 , Alert.id "invoice-issue-error"
                 , Alert.settings settings
                 ]
@@ -581,57 +630,64 @@ viewIssueFailure settings model =
 details : Settings -> Api.Invoices.Invoice -> Html Msg
 details settings i =
     let
+        locale =
+            Settings.locale settings
+
         row =
             i.row
 
         invoiceLink id label =
             Link.view [ Link.settings settings ] (Link.internal (Route.href (Route.InvoiceDetail id))) label
+
+        optional label value =
+            DescriptionList.maybe label
+                (if String.isEmpty value then
+                    Nothing
+
+                 else
+                    Just value
+                )
     in
     DescriptionList.view [ DescriptionList.columns 2, DescriptionList.settings settings ]
-        ([ DescriptionList.html (t settings ColCustomer)
+        ([ DescriptionList.html (C.customer locale)
             (Link.view [ Link.settings settings ] (Link.internal (Route.href (Route.CustomerDetail row.customerId))) row.customerName)
-         , DescriptionList.text (t settings ColStatus) (statusText settings row.status ++ overdueText settings row.overdue)
-         , DescriptionList.text (t settings ColIssueDate) (Ui.date settings row.issueDate)
-         , DescriptionList.text (t settings ColDue) (Ui.date settings row.dueDate)
-         , DescriptionList.text (t settings ColCurrency)
+         , DescriptionList.text (C.status locale) (C.statusName locale row.status ++ overdueText locale row.overdue)
+         , DescriptionList.text (C.issueDate locale) (Ui.date settings row.issueDate)
+         , DescriptionList.text (C.due locale) (Ui.date settings row.dueDate)
+         , DescriptionList.text (C.currency locale)
             (if row.currency == "NOK" then
                 row.currency
 
              else
                 row.currency ++ " (" ++ String.fromFloat (toFloat i.ratePpm / 1000000) ++ " NOK)"
             )
-         , DescriptionList.text (t settings ColNet) (Ui.money settings row.net)
-         , DescriptionList.text (t settings ColVat) (Ui.money settings row.vat)
-         , DescriptionList.text (t settings ColGross) (Ui.money settings row.gross)
-         , DescriptionList.text (t settings ColPaid) (Ui.money settings row.paid)
-         , DescriptionList.text (t settings ColOutstanding) (Ui.money settings row.outstanding)
-         , DescriptionList.maybe (t settings ColNote)
-            (if String.isEmpty i.note then
-                Nothing
-
-             else
-                Just i.note
-            )
-         , DescriptionList.text (t settings ColCreatedBy) i.createdBy
+         , optional (C.kid locale) i.kid
+         , DescriptionList.text (C.net locale) (Ui.money settings row.net)
+         , DescriptionList.text (C.vat locale) (Ui.money settings row.vat)
+         , DescriptionList.text (C.gross locale) (Ui.money settings row.gross)
+         , DescriptionList.text (C.paid locale) (Ui.money settings row.paid)
+         , DescriptionList.text (C.outstanding locale) (Ui.money settings row.outstanding)
+         , optional (C.note locale) i.note
+         , DescriptionList.text (C.createdBy locale) i.createdBy
          ]
             ++ (case i.creditOf of
                     Just id ->
-                        [ DescriptionList.html (t settings CreditOf) (invoiceLink id (t settings OriginalInvoice)) ]
+                        [ DescriptionList.html (C.creditOf locale) (invoiceLink id (C.originalInvoice locale)) ]
 
                     Nothing ->
                         []
                )
             ++ (case i.creditedBy of
                     Just id ->
-                        [ DescriptionList.html (t settings CreditedBy) (invoiceLink id (t settings CreditNoteLink)) ]
+                        [ DescriptionList.html (C.creditedBy locale) (invoiceLink id (C.creditNoteLink locale)) ]
 
                     Nothing ->
                         []
                )
             ++ (case i.entryId of
                     Just id ->
-                        [ DescriptionList.html (t settings JournalEntry)
-                            (Link.view [ Link.settings settings ] (Link.internal (Route.href (Route.JournalDetail id))) (t settings OpenEntry))
+                        [ DescriptionList.html (C.journalEntry locale)
+                            (Link.view [ Link.settings settings ] (Link.internal (Route.href (Route.JournalDetail id))) (C.openEntry locale))
                         ]
 
                     Nothing ->
@@ -640,31 +696,10 @@ details settings i =
         )
 
 
-statusText : Settings -> String -> String
-statusText settings status =
-    t settings
-        (case status of
-            "draft" ->
-                StatusDraft
-
-            "issued" ->
-                StatusIssued
-
-            "paid" ->
-                StatusPaid
-
-            "credited" ->
-                StatusCredited
-
-            _ ->
-                StatusPosted
-        )
-
-
-overdueText : Settings -> Bool -> String
-overdueText settings overdue =
+overdueText : Locale -> Bool -> String
+overdueText locale overdue =
     if overdue then
-        " - " ++ t settings StatusOverdue
+        " - " ++ C.overdue locale
 
     else
         ""
@@ -672,27 +707,31 @@ overdueText settings overdue =
 
 viewPay : Settings -> Api.Invoices.Invoice -> Model -> Html Msg
 viewPay settings invoice model =
-    Card.view [ Card.title (t settings RegisterPayment), Card.headingLevel 2, Card.id "invoice-pay" ]
+    let
+        locale =
+            Settings.locale settings
+    in
+    Card.view [ Card.title (C.registerPayment locale), Card.headingLevel 2, Card.id "invoice-pay" ]
         [ Ui.formFrame settings
             { id = "payment-form"
             , form = payForm
             , state = model.pay
             , toMsg = PayMsg
             , onSave = Pay
-            , saveLabel = t settings RegisterPayment
+            , saveLabel = C.registerPayment locale
             , cancel = Nothing
             , labels =
-                [ ( Form.domId payFields.date, t settings ColDate )
-                , ( Form.domId payFields.amount, t settings ColAmount )
+                [ ( Form.domId payFields.date, C.date locale )
+                , ( Form.domId payFields.amount, C.amount locale )
                 ]
             , body =
                 \bound f ->
                     [ Layout.grid [ Layout.columns 2, Layout.gap 4 ]
-                        [ Form.datePicker bound f.date [ DatePicker.label (t settings ColDate), DatePicker.settings settings ]
+                        [ Form.datePicker bound f.date [ DatePicker.label (C.date locale), DatePicker.settings settings ]
                         , Form.numberInput bound
                             f.amount
-                            [ NumberInput.label (t settings ColAmount ++ " (" ++ invoice.row.currency ++ ")")
-                            , NumberInput.hint (t settings ColOutstanding ++ ": " ++ Ui.money settings invoice.row.outstanding)
+                            [ NumberInput.label (C.amount locale ++ " (" ++ invoice.row.currency ++ ")")
+                            , NumberInput.hint (C.outstanding locale ++ ": " ++ Ui.money settings invoice.row.outstanding)
                             , NumberInput.decimals 2
                             , NumberInput.alignRight
                             , NumberInput.settings settings
@@ -705,26 +744,30 @@ viewPay settings invoice model =
 
 viewCredit : Settings -> Model -> Html Msg
 viewCredit settings model =
-    Card.view [ Card.title (t settings CreateCreditNote), Card.headingLevel 2, Card.id "invoice-credit" ]
+    let
+        locale =
+            Settings.locale settings
+    in
+    Card.view [ Card.title (C.createCreditNote locale), Card.headingLevel 2, Card.id "invoice-credit" ]
         [ Layout.stack [ Layout.gap 3 ]
-            [ Alert.view [ Alert.tone Theme.Info, Alert.settings settings ] (t settings CreditHint)
+            [ Alert.view [ Alert.tone Theme.Info, Alert.settings settings ] (C.creditHint locale)
             , Ui.formFrame settings
                 { id = "credit-form"
                 , form = creditForm
                 , state = model.credit
                 , toMsg = CreditMsg
                 , onSave = Credit
-                , saveLabel = t settings CreateCreditNote
+                , saveLabel = C.createCreditNote locale
                 , cancel = Nothing
                 , labels =
-                    [ ( Form.domId creditFields.date, t settings ColDate )
-                    , ( Form.domId creditFields.reason, t settings ColReason )
+                    [ ( Form.domId creditFields.date, C.date locale )
+                    , ( Form.domId creditFields.reason, C.reason locale )
                     ]
                 , body =
                     \bound f ->
                         [ Layout.grid [ Layout.columns 2, Layout.gap 4 ]
-                            [ Form.datePicker bound f.date [ DatePicker.label (t settings ColDate), DatePicker.settings settings ]
-                            , Form.textInput bound f.reason [ TextInput.label (t settings ColReason), TextInput.settings settings ]
+                            [ Form.datePicker bound f.date [ DatePicker.label (C.date locale), DatePicker.settings settings ]
+                            , Form.textInput bound f.reason [ TextInput.label (C.reason locale), TextInput.settings settings ]
                             ]
                         ]
                 }

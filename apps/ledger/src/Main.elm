@@ -49,6 +49,11 @@ keeps it in `localStorage` under `ledger.preferences`.
 port savePreferences : String -> Cmd msg
 
 
+{-| The print page's button: `boot.js` calls `window.print()` (COMMON 1.14, 1.19).
+-}
+port printPage : () -> Cmd msg
+
+
 
 -- MODEL
 
@@ -385,6 +390,9 @@ apply effect ( model, cmd ) =
         ReplaceUrl url ->
             ( model, Cmd.batch [ cmd, Nav.replaceUrl model.navKey url ] )
 
+        PrintDocument ->
+            ( model, Cmd.batch [ cmd, printPage () ] )
+
 
 {-| A session has started (the page loaded with a cookie, a sign-in, or a demo switch): open the page
 and, in a demo, fetch the demo users for the user menu.
@@ -475,7 +483,13 @@ view model =
             ++ " - "
             ++ Copy.appName locale
     , body =
-        [ Klar.stylesheetFor model.settings
+        [ Klar.stylesheetFor
+            (if isPrint model.route then
+                Settings.withMode Theme.Light model.settings
+
+             else
+                model.settings
+            )
         , case model.auth of
             Checking ->
                 Layout.container [ Layout.maxWidth 420, Layout.padding 6 ]
@@ -487,9 +501,24 @@ view model =
                 Html.map SignInMsg (Page.SignIn.view model.settings model.signIn)
 
             SignedIn session ->
-                viewShell model session
+                if isPrint model.route && Navigation.mayOpen session.permissions model.route then
+                    -- a document to print: no navigation, light mode (COMMON 1.19)
+                    Html.map PagesMsg (Pages.view (Context.fromSession model.settings model.seed session) session.permissions session.user.name model.route model.pages)
+
+                else
+                    viewShell model session
         ]
     }
+
+
+isPrint : Route -> Bool
+isPrint route =
+    case route of
+        Route.PrintInvoice _ ->
+            True
+
+        _ ->
+            False
 
 
 viewShell : Model -> Api.Session.Session -> Html Msg

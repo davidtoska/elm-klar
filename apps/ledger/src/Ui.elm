@@ -46,6 +46,7 @@ type Effect
     | Unauthorized
     | GoTo String
     | ReplaceUrl String
+    | PrintDocument
 
 
 money : Settings -> Money -> String

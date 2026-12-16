@@ -220,7 +220,43 @@ DROP TABLE audit_log;
 DROP TABLE sessions;
 DROP TABLE idempotency;
 `},
+	{Version: 10, Name: "invoices: company, KID, base claim and settlement, VAT code and account per line", SQL: `
+CREATE TABLE company(
+  id INTEGER PRIMARY KEY CHECK(id=1), name TEXT NOT NULL, org_no TEXT NOT NULL DEFAULT '',
+  vat_registered INTEGER NOT NULL DEFAULT 1, address TEXT NOT NULL DEFAULT '', postal_code TEXT NOT NULL DEFAULT '',
+  city TEXT NOT NULL DEFAULT '', bank_account_no TEXT NOT NULL DEFAULT '', iban TEXT NOT NULL DEFAULT '',
+  invoice_terms_days INTEGER NOT NULL DEFAULT 30, version INTEGER NOT NULL DEFAULT 1);
+INSERT OR IGNORE INTO company(id,name,org_no,vat_registered,address,postal_code,city,bank_account_no,iban,invoice_terms_days)
+  VALUES(1,'Fjordvik Handel AS','923456783',1,'Strandkaien 14','5013','Bergen','12345678903','NO7112345678903',30);
+ALTER TABLE invoices ADD COLUMN kid TEXT NOT NULL DEFAULT '';
+ALTER TABLE invoices ADD COLUMN base_claim INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE invoices ADD COLUMN base_settled INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE invoices ADD COLUMN sent_at TEXT;
+ALTER TABLE invoice_lines ADD COLUMN account_id INTEGER REFERENCES accounts(id);
+ALTER TABLE invoice_lines ADD COLUMN vat_code TEXT NOT NULL DEFAULT '';
+ALTER TABLE payments ADD COLUMN rate_ppm INTEGER NOT NULL DEFAULT 1000000;
+UPDATE invoice_lines SET vat_code = CASE vat_bp WHEN 2500 THEN '3' WHEN 1500 THEN '31' WHEN 1200 THEN '33' ELSE '5' END;
+UPDATE invoice_lines SET account_id=(SELECT id FROM accounts WHERE code='3100');
+UPDATE payments SET rate_ppm=(SELECT rate_ppm FROM invoices i WHERE i.id=payments.invoice_id);
+CREATE INDEX invoices_kid ON invoices(kid) WHERE kid<>'';
+CREATE INDEX invoices_gross ON invoices(gross);
+` + invoiceBasesSQL},
 }
+
+// invoiceBasesSQL fills base_claim and base_settled from what the invoice documents posted to
+// receivables (invariant 4b of the plan). The migration and the seed run the same text, so a
+// fresh and a migrated database agree.
+const invoiceBasesSQL = `
+UPDATE invoices SET
+  base_claim=(SELECT COALESCE(SUM(jl.base_debit),0) FROM journal_lines jl
+    WHERE jl.entry_id=invoices.entry_id AND jl.account_id=(SELECT id FROM accounts WHERE system_key='ar'))
+WHERE kind='invoice' AND entry_id IS NOT NULL;
+UPDATE invoices SET
+  base_settled=(SELECT COALESCE(SUM(jl.base_credit),0) FROM payments p JOIN journal_lines jl ON jl.entry_id=p.entry_id
+    WHERE p.invoice_id=invoices.id AND jl.account_id=(SELECT id FROM accounts WHERE system_key='ar'))
+WHERE kind='invoice' AND entry_id IS NOT NULL;
+UPDATE invoices SET base_settled=base_claim WHERE kind='invoice' AND status='credited';
+`
 
 func now() string { return time.Now().UTC().Format(time.RFC3339) }
 

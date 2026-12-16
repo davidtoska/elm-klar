@@ -76,7 +76,8 @@ their own transport types until the slice that replaces them.
 | `/customers/:id` | Customer | built (2026-12-15, S7): tabs as routes (`?tab=invoices`, `statement`, `history`), four tiles, a bar chart of the revenue by month, the invoices, the statement of open items for a range of dates, a timeline of documents and changes, notes edited in place (`InlineEdit`), an `Alert` over the credit limit; `Copy.Customers`, no `Copy.Legacy` |
 | `/customers/new`, `/customers/:id/edit` | Customer form | built (2026-12-15, S7): sections Company, Contact, Terms; the organisation number is a `MaskedInput` shown for Norway only (check digit on the client, unique on the server); the 409 `ConflictResolver`; `LeaveGuard` on a dirty form (wired in `Main`); `Check.roundTrip` in `tests/CustomerFormTest.elm` |
 | `/invoices` | Invoices | partial: five filters and the list in the address; S12 |
-| `/invoices/:id` | Invoice | partial: issue, payment, full credit; `Copy.Legacy`; S12 |
+| `/invoices/:id` | Invoice | partial (2026-12-16, S12): issue (number and KID), payment, full credit, VAT code per line, Print; `Copy.Invoice`, `Copy.Legacy` is deleted. Left: confirmation dialog on issue, status diagram, `Ledger.Actions` with tooltips on disabled actions |
+| `/print/invoice/:id` | Invoice print | built (2026-12-16, S12): no shell, light, in the customer's language, seller with `Org.nr. NO ... MVA` and Foretaksregisteret, KID, bank account, lines, VAT per code, total; `printPage` port, `public/print.css` |
 | `/periods` | Periods | partial: close request, approve, reject (run B4); S21 |
 | `/audit` | Audit log | partial: needs `audit`, else No access (run B4); S22 |
 | `/settings` | Settings | built (language, mode, density, who is signed in; kept per user on the server and in localStorage) |

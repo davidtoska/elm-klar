@@ -405,8 +405,8 @@ VALUES(?,'invoice',?,?,?,?,?,'issued',?,?,?,?,?,?)`, number, c.id, day(sp.date),
 					return err
 				}
 				bid, _ := bres.LastInsertId()
-				pres, err := db.Exec(`INSERT INTO payments(invoice_id,pay_date,amount,currency,bank_txn_id,created_by,created_at) VALUES(?,?,?,?,?,?,?)`,
-					id, day(d), amount, c.currency, bid, actor, now())
+				pres, err := db.Exec(`INSERT INTO payments(invoice_id,pay_date,amount,currency,rate_ppm,bank_txn_id,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)`,
+					id, day(d), amount, c.currency, rate, bid, actor, now())
 				if err != nil {
 					return err
 				}
@@ -467,6 +467,10 @@ VALUES(?,'credit_note',?,?,?,?,?,'issued',?,?,?,?,?,?,?,?)`, cn, c.id, day(cnDat
 				return err
 			}
 		}
+	}
+
+	if err := backfillInvoiceBases(db); err != nil {
+		return err
 	}
 
 	// Bank noise: card payments and fees that match no invoice.

@@ -2,6 +2,7 @@ package main
 
 import (
 	"database/sql"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -70,6 +71,11 @@ func scanInvoiceRow(r interface{ Scan(...any) error }, today string) (InvoiceRow
 }
 
 func listInvoices(c *Ctx) (any, error) {
+	return c.paged(invoiceList(c), func(r *sql.Rows) (any, error) { return scanInvoiceRow(r, c.today) })
+}
+
+// invoiceList is the list's builder; the list, the export and "all matching" in bulk issue use it.
+func invoiceList(c *Ctx) *klar.List {
 	l := &klar.List{
 		Columns: invoiceColumns,
 		From:    invoiceFrom,
@@ -94,7 +100,10 @@ func listInvoices(c *Ctx) (any, error) {
 	if c.oneOf("overdue", "true", "false") && c.str("overdue") == "true" {
 		l.Where("i.kind='invoice' AND i.status='issued' AND i.due_date < ?", c.today)
 	}
-	return c.paged(l, func(r *sql.Rows) (any, error) { return scanInvoiceRow(r, c.today) })
+	if c.oneOf("author", "me") {
+		l.Where("i.created_by = ?", c.user.ID)
+	}
+	return l
 }
 
 // InvoiceLine is one priced line.
@@ -105,6 +114,7 @@ type InvoiceLine struct {
 	VatBp       int    `json:"vatBp"`
 	Net         int64  `json:"net"`
 	Vat         int64  `json:"vat"`
+	VatCode     string `json:"vatCode"`
 }
 
 // Payment is money received against an invoice.
@@ -127,6 +137,11 @@ type Invoice struct {
 	Revision   int           `json:"version"`
 	CreatedBy  string        `json:"createdBy"`
 	CreatedAt  string        `json:"createdAt"`
+	Kid        string        `json:"kid"`
+	BaseClaim  int64         `json:"baseClaim"`
+	BaseSettle int64         `json:"baseSettled"`
+	Reference  string        `json:"customerNumber"`
+	CreditOfNo string        `json:"creditOfNumber"`
 	Lines      []InvoiceLine `json:"lines"`
 	Payments   []Payment     `json:"payments"`
 	Trail      []AuditRow    `json:"trail"`
@@ -134,11 +149,12 @@ type Invoice struct {
 
 func loadInvoice(db DB, id int64, today string) (*Invoice, error) {
 	var inv Invoice
-	row := db.QueryRow(`SELECT `+invoiceColumns+`,i.rate_ppm,i.credit_of,(SELECT k.id FROM invoices k WHERE k.credit_of=i.id),i.entry_id,i.note,i.version,u.name,i.created_at
+	row := db.QueryRow(`SELECT `+invoiceColumns+`,i.rate_ppm,i.credit_of,(SELECT k.id FROM invoices k WHERE k.credit_of=i.id),i.entry_id,i.note,i.version,u.name,i.created_at,i.kid,i.base_claim,i.base_settled,c.number,COALESCE((SELECT o.number FROM invoices o WHERE o.id=i.credit_of),'')
 FROM `+invoiceFrom+` JOIN users u ON u.id=i.created_by WHERE i.id=?`, id)
 	x := &inv.InvoiceRow
 	err := row.Scan(&x.ID, &x.Number, &x.Kind, &x.CustomerID, &x.CustomerName, &x.IssueDate, &x.DueDate, &x.Currency, &x.Status, &x.Net, &x.Vat, &x.Gross, &x.Paid,
-		&inv.RatePpm, &inv.CreditOf, &inv.CreditedBy, &inv.EntryID, &inv.Note, &inv.Revision, &inv.CreatedBy, &inv.CreatedAt)
+		&inv.RatePpm, &inv.CreditOf, &inv.CreditedBy, &inv.EntryID, &inv.Note, &inv.Revision, &inv.CreatedBy, &inv.CreatedAt,
+		&inv.Kid, &inv.BaseClaim, &inv.BaseSettle, &inv.Reference, &inv.CreditOfNo)
 	if err == sql.ErrNoRows {
 		return nil, fail(404, "notFound", "That invoice does not exist.")
 	}
@@ -149,14 +165,17 @@ FROM `+invoiceFrom+` JOIN users u ON u.id=i.created_by WHERE i.id=?`, id)
 		x.Outstanding = x.Gross - x.Paid
 		x.Overdue = x.DueDate < today
 	}
-	rows, err := db.Query(`SELECT description,quantity,unit_price,vat_bp,net,vat FROM invoice_lines WHERE invoice_id=? ORDER BY line_no`, id)
+	if inv.Kid == "" && x.Kind == "invoice" && x.Number != "" {
+		inv.Kid = kidFor(inv.Reference, x.Number)
+	}
+	rows, err := db.Query(`SELECT description,quantity,unit_price,vat_bp,net,vat,vat_code FROM invoice_lines WHERE invoice_id=? ORDER BY line_no`, id)
 	if err != nil {
 		return nil, err
 	}
 	inv.Lines = []InvoiceLine{}
 	for rows.Next() {
 		var l InvoiceLine
-		if err := rows.Scan(&l.Description, &l.Quantity, &l.UnitPrice, &l.VatBp, &l.Net, &l.Vat); err != nil {
+		if err := rows.Scan(&l.Description, &l.Quantity, &l.UnitPrice, &l.VatBp, &l.Net, &l.Vat, &l.VatCode); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -216,16 +235,53 @@ func validVatBp(bp int) bool {
 	return false
 }
 
-// priced computes line and invoice totals; VAT is rounded half up per line.
+// vatCodeForBp is the VAT code a line without a product carries: the plan's backfill of
+// vat_bp (2500 to 3, 1500 to 31, 1200 to 33, else 5).
+func vatCodeForBp(bp int) string {
+	switch bp {
+	case 2500:
+		return "3"
+	case 1500:
+		return "31"
+	case 1200:
+		return "33"
+	}
+	return "5"
+}
+
+// priced computes line and invoice totals. VAT is computed per rate group on the sum of the
+// line nets and spread over the lines of the group by largest remainder (plan 3.4), so the
+// invoice total is what the customer recomputes.
 func priced(lines []invoiceLineInput) ([]InvoiceLine, int64, int64) {
 	out := make([]InvoiceLine, len(lines))
 	var net, vat int64
+	groupNet := map[int]int64{}
 	for i, l := range lines {
 		n := l.Quantity * l.UnitPrice
-		v := (n*int64(l.VatBp) + 5000) / 10000
-		out[i] = InvoiceLine{Description: strings.TrimSpace(l.Description), Quantity: l.Quantity, UnitPrice: l.UnitPrice, VatBp: l.VatBp, Net: n, Vat: v}
+		out[i] = InvoiceLine{Description: strings.TrimSpace(l.Description), Quantity: l.Quantity, UnitPrice: l.UnitPrice, VatBp: l.VatBp, Net: n, VatCode: vatCodeForBp(l.VatBp)}
 		net += n
-		vat += v
+		groupNet[l.VatBp] += n
+	}
+	for bp, sum := range groupNet {
+		total := (sum*int64(bp) + 5000) / 10000
+		var idx []int
+		var floors int64
+		rem := map[int]int64{}
+		for i := range out {
+			if out[i].VatBp != bp {
+				continue
+			}
+			x := out[i].Net * int64(bp)
+			out[i].Vat = x / 10000
+			rem[i] = x % 10000
+			floors += out[i].Vat
+			idx = append(idx, i)
+		}
+		sort.SliceStable(idx, func(a, b int) bool { return rem[idx[a]] > rem[idx[b]] })
+		for k := int64(0); k < total-floors && int(k) < len(idx); k++ {
+			out[idx[k]].Vat++
+		}
+		vat += total
 	}
 	return out, net, vat
 }
@@ -300,8 +356,13 @@ func saveLines(db DB, id int64, lines []InvoiceLine) error {
 		return err
 	}
 	for i, l := range lines {
-		if _, err := db.Exec(`INSERT INTO invoice_lines(invoice_id,line_no,description,quantity,unit_price,vat_bp,net,vat) VALUES(?,?,?,?,?,?,?,?)`,
-			id, i+1, l.Description, l.Quantity, l.UnitPrice, l.VatBp, l.Net, l.Vat); err != nil {
+		code := l.VatCode
+		if code == "" {
+			code = vatCodeForBp(l.VatBp)
+		}
+		if _, err := db.Exec(`INSERT INTO invoice_lines(invoice_id,line_no,description,quantity,unit_price,vat_bp,net,vat,vat_code,account_id)
+VALUES(?,?,?,?,?,?,?,?,?,(SELECT id FROM accounts WHERE code=?))`,
+			id, i+1, l.Description, l.Quantity, l.UnitPrice, l.VatBp, l.Net, l.Vat, code, codeRevenue); err != nil {
 			return err
 		}
 	}
@@ -434,32 +495,8 @@ func issueInvoice(c *Ctx) (any, error) {
 	if e := v.err(); e != nil {
 		return nil, e
 	}
-	number, err := nextNumber(c.db, "invoice", "INV", 6)
+	number, err := issueCore(c.db, c.user.ID, c.stamp(), inv, period)
 	if err != nil {
-		return nil, err
-	}
-	ar, err := accountIDByKey(c.db, "ar")
-	if err != nil {
-		return nil, err
-	}
-	rev, err := accountIDByCode(c.db, codeRevenue)
-	if err != nil {
-		return nil, err
-	}
-	lines := []lineInput{{AccountID: ar, Debit: inv.Gross}, {AccountID: rev, Credit: inv.Net}}
-	if inv.Vat > 0 {
-		vatAcc, err := accountIDByCode(c.db, codeOutputVat)
-		if err != nil {
-			return nil, err
-		}
-		lines = append(lines, lineInput{AccountID: vatAcc, Credit: inv.Vat})
-	}
-	entryID, _, err := postEntry(c.db, entryHeader{At: c.stamp(), Date: inv.IssueDate, PeriodID: period, Memo: "Invoice " + number + " " + inv.CustomerName,
-		Currency: inv.Currency, RatePpm: inv.RatePpm, Source: "invoice", SourceID: &id, UserID: c.user.ID, CustomerID: inv.CustomerID}, baseLines(lines, inv.RatePpm))
-	if err != nil {
-		return nil, err
-	}
-	if _, err := c.db.Exec(`UPDATE invoices SET number=?,status='issued',entry_id=?,version=version+1,updated_at=? WHERE id=?`, number, entryID, c.stamp(), id); err != nil {
 		return nil, err
 	}
 	if err := c.audit("invoice.issue", "invoice", id, number); err != nil {
@@ -536,7 +573,7 @@ VALUES(?,'credit_note',?,?,?,?,?,'issued',?,?,?,?,?,?,?,?)`, number, inv.Custome
 	if _, err := c.db.Exec(`UPDATE invoices SET entry_id=? WHERE id=?`, entryID, cid); err != nil {
 		return nil, err
 	}
-	if _, err := c.db.Exec(`UPDATE invoices SET status='credited',version=version+1,updated_at=? WHERE id=?`, c.stamp(), id); err != nil {
+	if _, err := c.db.Exec(`UPDATE invoices SET status='credited',base_settled=base_claim,version=version+1,updated_at=? WHERE id=?`, c.stamp(), id); err != nil {
 		return nil, err
 	}
 	if err := c.audit("invoice.credit", "invoice", id, inv.Number+" credited by "+number+": "+in.Reason); err != nil {

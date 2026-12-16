@@ -29,6 +29,7 @@ everyRoute =
     , CustomerEdit 3
     , Invoices
     , InvoiceDetail 1042
+    , PrintInvoice 1042
     , Periods
     , Audit
     , Settings

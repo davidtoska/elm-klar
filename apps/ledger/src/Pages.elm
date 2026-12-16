@@ -21,6 +21,7 @@ import Page.CustomerForm
 import Page.Customers
 import Page.Dashboard
 import Page.Invoice
+import Page.InvoicePrint
 import Page.Invoices
 import Page.Journal
 import Page.JournalEntry
@@ -41,6 +42,7 @@ type Page
     | EntryPage Page.JournalEntry.Model
     | EntryNewPage Page.JournalNew.Model
     | InvoicePage Page.Invoice.Model
+    | InvoicePrintPage Page.InvoicePrint.Model
     | DashboardPage Page.Dashboard.Model
     | PeriodsPage Page.Periods.Model
     | AuditPage Page.Audit.Model
@@ -67,6 +69,7 @@ type Msg
     | EntryMsg Page.JournalEntry.Msg
     | EntryNewMsg Page.JournalNew.Msg
     | InvoiceMsg Page.Invoice.Msg
+    | InvoicePrintMsg Page.InvoicePrint.Msg
     | DashboardMsg Page.Dashboard.Msg
     | PeriodsMsg Page.Periods.Msg
     | AuditMsg Page.Audit.Msg
@@ -170,6 +173,9 @@ update settings msg model =
         ( InvoiceMsg inner, InvoicePage page ) ->
             embed InvoicePage InvoiceMsg (Page.Invoice.update settings inner page) model
 
+        ( InvoicePrintMsg inner, InvoicePrintPage page ) ->
+            embed InvoicePrintPage InvoicePrintMsg (Page.InvoicePrint.update inner page) model
+
         ( DashboardMsg inner, DashboardPage page ) ->
             embed DashboardPage DashboardMsg (Page.Dashboard.update inner page) model
 
@@ -264,6 +270,9 @@ enter seed settings query route model =
         Route.InvoiceDetail id ->
             Page.Invoice.init seed settings id |> open InvoicePage InvoiceMsg
 
+        Route.PrintInvoice id ->
+            Page.InvoicePrint.init id |> open InvoicePrintPage InvoicePrintMsg
+
         Route.Periods ->
             Page.Periods.init seed |> open PeriodsPage PeriodsMsg
 
@@ -357,6 +366,9 @@ view context allowed userName route model =
 
         ( _, InvoicePage page ) ->
             Html.map InvoiceMsg (Page.Invoice.view settings allowed page)
+
+        ( _, InvoicePrintPage page ) ->
+            Html.map InvoicePrintMsg (Page.InvoicePrint.view settings page)
 
         _ ->
             Html.text ""

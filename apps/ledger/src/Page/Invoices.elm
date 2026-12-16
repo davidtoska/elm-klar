@@ -332,7 +332,8 @@ view context model =
         (Layout.stack [ Layout.gap 3 ]
             [ Layout.row [ Layout.gap 4, Layout.wrap, Layout.alignEnd ]
                 [ SegmentedControl.view
-                    [ SegmentedControl.label (Lists.filterStatus locale)
+                    [ SegmentedControl.settings settings
+                    , SegmentedControl.label (Lists.filterStatus locale)
                     , SegmentedControl.id "invoice-status"
                     , SegmentedControl.options
                         [ SegmentedControl.option "" (Lists.filterAll locale)
@@ -345,7 +346,8 @@ view context model =
                     , SegmentedControl.onChange StatusChosen
                     ]
                 , SegmentedControl.view
-                    [ SegmentedControl.label (Lists.filterKind locale)
+                    [ SegmentedControl.settings settings
+                    , SegmentedControl.label (Lists.filterKind locale)
                     , SegmentedControl.id "invoice-kind"
                     , SegmentedControl.options
                         [ SegmentedControl.option "" (Lists.filterAll locale)

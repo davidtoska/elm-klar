@@ -317,7 +317,8 @@ view settings permissions me model =
         [ Ui.pageHeader settings
             { title = Copy.periods (Settings.locale settings), subtitle = Reports.periodsIntro (Settings.locale settings), back = Nothing, actions = [], badges = [] }
         , SegmentedControl.view
-            [ SegmentedControl.label (Reports.filterStatus (Settings.locale settings))
+            [ SegmentedControl.settings settings
+            , SegmentedControl.label (Reports.filterStatus (Settings.locale settings))
             , SegmentedControl.id "periods-status"
             , SegmentedControl.options (statusOptions settings)
             , SegmentedControl.selected model.status

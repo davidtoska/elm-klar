@@ -50,7 +50,8 @@ view context =
         [ PageHeader.view [ PageHeader.title (Copy.settings locale) ]
         , Card.view [ Card.title (Shell.language locale), Card.headingLevel 2 ]
             [ SegmentedControl.view
-                [ SegmentedControl.label (Shell.language locale)
+                [ SegmentedControl.settings settings
+                , SegmentedControl.label (Shell.language locale)
                 , SegmentedControl.labelHidden
                 , SegmentedControl.id "settings-language"
                 , SegmentedControl.options
@@ -63,7 +64,8 @@ view context =
             ]
         , Card.view [ Card.title (Shell.appearance locale), Card.headingLevel 2 ]
             [ SegmentedControl.view
-                [ SegmentedControl.label (Shell.appearance locale)
+                [ SegmentedControl.settings settings
+                , SegmentedControl.label (Shell.appearance locale)
                 , SegmentedControl.labelHidden
                 , SegmentedControl.id "settings-mode"
                 , SegmentedControl.options
@@ -77,7 +79,8 @@ view context =
             ]
         , Card.view [ Card.title (Shell.density locale), Card.headingLevel 2 ]
             [ SegmentedControl.view
-                [ SegmentedControl.label (Shell.density locale)
+                [ SegmentedControl.settings settings
+                , SegmentedControl.label (Shell.density locale)
                 , SegmentedControl.labelHidden
                 , SegmentedControl.id "settings-density"
                 , SegmentedControl.options
