@@ -24,6 +24,7 @@ import Live
 import Page.Settings as SettingsPage
 import Page.SignIn as SignIn
 import Pages
+import Paging
 import Palette
 import Route exposing (Route)
 import Shell
@@ -65,6 +66,7 @@ type alias Model =
     , toasts : Toast.State Msg
     , shortcuts : Shortcut.State
     , live : Live.Model
+    , paging : Paging.Model
     }
 
 
@@ -90,6 +92,7 @@ type Msg
     | GoTo Route
     | LiveMsg Live.Msg
     | LiveToggle
+    | PagingMsg Paging.Msg
 
 
 main : Program D.Value Model Msg
@@ -126,6 +129,7 @@ init flags url key =
       , toasts = Toast.init "toasts"
       , shortcuts = Shortcut.init
       , live = Live.init
+      , paging = Paging.init
       }
     , Api.get (Settings.locale settings) "/session" Api.sessionDecoder GotSession
     )
@@ -141,6 +145,7 @@ subscriptions model =
                     [ Shortcut.subscription ShortcutMsg (keys model) model.shortcuts
                     , Sub.map PageMsg (Pages.subscriptions model.page)
                     , Sub.map LiveMsg (Live.subscriptions model.live)
+                    , Sub.map PagingMsg Paging.subscriptions
                     ]
 
             _ ->
@@ -282,6 +287,10 @@ update msg model =
         LiveToggle ->
             ( { model | live = Live.toggle model.live }, Cmd.none )
 
+        PagingMsg inner ->
+            Paging.update (Settings.locale model.settings) (nextKey model) inner model.paging
+                |> (\( paging, cmd, outs ) -> List.foldl carryOut ( { model | paging = paging, counter = model.counter + 1 }, Cmd.map PagingMsg cmd ) outs)
+
         LiveMsg inner ->
             let
                 ( live, cmd, outcome ) =
@@ -338,7 +347,7 @@ signedOut model =
         ( state, cmd ) =
             SignIn.init (Settings.locale model.settings)
     in
-    ( { model | auth = SignedOut state, page = Pages.none }, Cmd.map SignInMsg cmd )
+    ( { model | auth = SignedOut state, page = Pages.none, paging = Paging.init }, Cmd.map SignInMsg cmd )
 
 
 endSession : Model -> ( Model, Cmd Msg )
@@ -377,6 +386,7 @@ enter session model =
         [ cmd
         , savePreferences (E.encode 0 (Settings.encodePreferences settings))
         , Task.perform (Synced session.now) Time.now
+        , Cmd.map PagingMsg (Paging.load (Settings.locale settings))
         ]
     )
 
@@ -508,7 +518,7 @@ messages =
 
 view : Model -> Browser.Document Msg
 view model =
-    { title = Copy.pageTitle (Settings.locale model.settings) (Route.title (Settings.locale model.settings) model.route)
+    { title = Paging.titlePrefix (Settings.locale model.settings) model.paging ++ Copy.pageTitle (Settings.locale model.settings) (Route.title (Settings.locale model.settings) model.route)
     , body =
         [ Klar.stylesheetFor (Pages.styleSettings model.page model.settings)
         , case model.auth of
@@ -528,27 +538,17 @@ view model =
     }
 
 
-mapParts : (a -> Msg) -> { header : Html a, body : Html a, overlays : List (Overlay a) } -> { header : Html Msg, body : Html Msg, overlays : List (Overlay Msg) }
-mapParts toMsg parts =
-    { header = Html.map toMsg parts.header, body = Html.map toMsg parts.body, overlays = List.map (Overlay.map toMsg) parts.overlays }
-
-
-plain : { header : Html Msg, body : Html Msg } -> { header : Html Msg, body : Html Msg, overlays : List (Overlay Msg) }
-plain parts =
-    { header = parts.header, body = parts.body, overlays = [] }
-
-
 pageParts : Model -> Context -> { header : Html Msg, body : Html Msg, overlays : List (Overlay Msg) }
 pageParts model ctx =
     case ( Pages.fixed ctx model.route, Pages.view ctx model.page, model.route ) of
         ( Just parts, _, _ ) ->
-            plain parts
+            Shell.plain parts
 
         ( _, Just parts, _ ) ->
-            mapParts PageMsg parts
+            Shell.mapParts PageMsg parts
 
         ( _, _, Route.Settings ) ->
-            plain { header = Html.map SettingsMsg (SettingsPage.view model.settings).header, body = Html.map SettingsMsg (SettingsPage.view model.settings).body }
+            Shell.plain { header = Html.map SettingsMsg (SettingsPage.view model.settings).header, body = Html.map SettingsMsg (SettingsPage.view model.settings).body }
 
         _ ->
             { header = Html.text "", body = Html.text "", overlays = [] }
@@ -588,6 +588,8 @@ frame model ctx =
         , shortcuts = model.shortcuts
         , pageKeys = pageKeys model
         , live = Live.view model.settings LiveToggle model.live
+        , paged = Paging.banner model.settings model.paging |> Maybe.map (Html.map PagingMsg)
+        , bell = Html.map PagingMsg (Paging.bell model.settings model.paging)
         , overlays = shown.overlays ++ [ LeaveGuard.view GuardMsg [ LeaveGuard.settings model.settings ] model.guard ]
         , header = shown.header
         , body = shown.body

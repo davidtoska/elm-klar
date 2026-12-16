@@ -1,4 +1,4 @@
-module Shell exposing (Messages, Parts, frame, navigation, paletteSections, shortcuts)
+module Shell exposing (Messages, Parts, frame, mapParts, navigation, paletteSections, plain, shortcuts)
 
 {-| What the shell offers: the side menu by permission, the keyboard shortcuts and the palette's sections.
 Main gives the messages, so this module holds no state.
@@ -18,7 +18,7 @@ import Klar.CommandPalette as CommandPalette
 import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
-import Klar.Overlay exposing (Overlay)
+import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Shortcut as Shortcut
@@ -148,6 +148,8 @@ type alias Parts msg =
     , pageKeys : List (Shortcut.Shortcut msg)
     , overlays : List (Overlay msg)
     , live : Html msg
+    , paged : Maybe (Html msg)
+    , bell : Html msg
     , header : Html msg
     , body : Html msg
     }
@@ -176,7 +178,7 @@ frame ctx messages parts =
         , AppShell.userRole (Copy.roleName l ctx.user.role)
         , AppShell.sidebar (AppShell.sideNav messages.shell [ SideNav.entries (navigation ctx), SideNav.settings settings ] parts.shell)
         , AppShell.pageTitle (Route.title l parts.route)
-        , AppShell.banner (Text.caption (Copy.demoBanner l))
+        , AppShell.banner (Layout.stack [] (List.filterMap identity [ parts.paged, Just (Text.caption (Copy.demoBanner l)) ]))
         , AppShell.contentMaxWidth 1600
         , AppShell.onSearch messages.openPalette
         , AppShell.searchPlaceholder (Copy.searchHint l)
@@ -184,6 +186,7 @@ frame ctx messages parts =
         , AppShell.shortcuts (Shortcut.listen messages.shortcut listing parts.shortcuts)
         , AppShell.actions
             [ parts.live
+            , parts.bell
             , Button.view [ Button.ghost, Button.small, Button.icon Icon.logOut, Button.id "sign-out", Button.onClick messages.signOut, Button.settings settings ] (Copy.signOut l)
             ]
         , AppShell.overlays
@@ -200,3 +203,13 @@ frame ctx messages parts =
             )
         ]
         [ Layout.stack [ Layout.gap 4 ] [ parts.header, parts.body ] ]
+
+
+mapParts : (a -> msg) -> { header : Html a, body : Html a, overlays : List (Overlay a) } -> { header : Html msg, body : Html msg, overlays : List (Overlay msg) }
+mapParts toMsg parts =
+    { header = Html.map toMsg parts.header, body = Html.map toMsg parts.body, overlays = List.map (Overlay.map toMsg) parts.overlays }
+
+
+plain : { header : Html msg, body : Html msg } -> { header : Html msg, body : Html msg, overlays : List (Overlay msg) }
+plain parts =
+    { header = parts.header, body = parts.body, overlays = [] }

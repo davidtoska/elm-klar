@@ -2,6 +2,7 @@ module Copy.Incidents exposing
     ( ackLabel
     , ackedColumn
     , addNote
+    , addResponder
     , alertState
     , alertsHeading
     , backToList
@@ -16,6 +17,7 @@ module Copy.Incidents exposing
     , deployEvent
     , done
     , durationColumn
+    , escalateNow
     , exportCsv
     , goToIncidents
     , kindColumn
@@ -664,3 +666,13 @@ textColumn l =
 loadingEvents : Locale -> String
 loadingEvents l =
     pick l "Loading the timeline..." "Laster tidslinjen..."
+
+
+escalateNow : Locale -> String
+escalateNow l =
+    pick l "Escalate now" "Eskaler nå"
+
+
+addResponder : Locale -> String
+addResponder l =
+    pick l "Add responder" "Legg til responder"

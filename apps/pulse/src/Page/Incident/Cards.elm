@@ -169,8 +169,8 @@ alertLine ctx a =
         ]
 
 
-suspect : Context -> Detail -> Html msg
-suspect ctx d =
+suspect : Context -> Detail -> Html msg -> Html msg
+suspect ctx d rollback =
     let
         l =
             Settings.locale ctx.settings
@@ -189,7 +189,7 @@ suspect ctx d =
                         Badge.view [ Badge.tone Theme.Info, Badge.settings ctx.settings ] (Copy.rolledBack l)
 
                       else
-                        Html.text ""
+                        rollback
                     ]
                 ]
 

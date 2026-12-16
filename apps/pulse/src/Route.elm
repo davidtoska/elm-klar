@@ -27,6 +27,7 @@ type Route
     | Silences
     | Incidents
     | Incident Int
+    | IncidentNew
     | PrintIncident Int
     | Planned { path : String, permission : String }
     | NotFound
@@ -57,7 +58,7 @@ parser =
         , Parser.map Incidents (Parser.s "incidents")
         , Parser.map Incident (Parser.s "incidents" </> Parser.int)
         , Parser.map PrintIncident (Parser.s "print" </> Parser.s "incident" </> Parser.int)
-        , Parser.map (planned "/incidents/new" "incident.declare") (Parser.s "incidents" </> Parser.s "new")
+        , Parser.map IncidentNew (Parser.s "incidents" </> Parser.s "new")
         , Parser.map (planned "/audit" "audit.read") (Parser.s "audit")
         , Parser.map (planned "/admin/users" "user.admin") (Parser.s "admin" </> Parser.s "users")
         ]
@@ -119,6 +120,9 @@ href route =
         Incident n ->
             "/incidents/" ++ String.fromInt n
 
+        IncidentNew ->
+            "/incidents/new"
+
         PrintIncident n ->
             "/print/incident/" ++ String.fromInt n
 
@@ -175,6 +179,9 @@ permission route =
 
         Incident _ ->
             Just "incident.read"
+
+        IncidentNew ->
+            Just "incident.declare"
 
         PrintIncident _ ->
             Just "incident.read"
@@ -236,6 +243,9 @@ key route =
         Incident _ ->
             "incidents"
 
+        IncidentNew ->
+            "incidents"
+
         _ ->
             ""
 
@@ -279,6 +289,9 @@ title locale route =
 
         PrintIncident n ->
             "INC-" ++ String.fromInt n
+
+        IncidentNew ->
+            pick "Declare incident" "Erklær hendelse"
 
         SignIn ->
             pick "Sign in" "Logg inn"

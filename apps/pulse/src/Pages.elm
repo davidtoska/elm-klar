@@ -15,6 +15,7 @@ import Klar.Theme as Theme
 import Page.AlertRule as AlertRule
 import Page.AlertRuleForm as AlertRuleForm
 import Page.AlertRules as AlertRules
+import Page.DeclareIncident as DeclareIncident
 import Page.Incident as Incident
 import Page.Incidents as Incidents
 import Page.Logs as Logs
@@ -45,6 +46,7 @@ type Page
     | IncidentsPage Incidents.Model
     | IncidentPage Incident.Model
     | PrintIncidentPage PrintIncident.Model
+    | DeclarePage DeclareIncident.Model
 
 
 type Msg
@@ -61,6 +63,7 @@ type Msg
     | IncidentsMsg Incidents.Msg
     | IncidentMsg Incident.Msg
     | PrintIncidentMsg PrintIncident.Msg
+    | DeclareMsg DeclareIncident.Msg
 
 
 type alias Step =
@@ -114,6 +117,9 @@ open ctx route query =
 
         Route.PrintIncident number ->
             PrintIncident.init ctx number |> step PrintIncidentPage PrintIncidentMsg
+
+        Route.IncidentNew ->
+            DeclareIncident.init ctx |> step DeclarePage DeclareMsg
 
         Route.Services ->
             Services.init ctx query |> step ServicesPage ServicesMsg
@@ -205,6 +211,9 @@ update ctx msg page =
         ( PrintIncidentMsg inner, PrintIncidentPage model ) ->
             PrintIncident.update ctx inner model |> step PrintIncidentPage PrintIncidentMsg
 
+        ( DeclareMsg inner, DeclarePage model ) ->
+            DeclareIncident.update ctx inner model |> step DeclarePage DeclareMsg
+
         ( ServicesMsg inner, ServicesPage model ) ->
             Services.update ctx inner model |> step ServicesPage ServicesMsg
 
@@ -228,6 +237,9 @@ isDirty page =
 
         RuleFormPage model ->
             AlertRuleForm.isDirty model
+
+        DeclarePage model ->
+            Form.isDirty model.form
 
         _ ->
             False
@@ -297,6 +309,9 @@ view ctx page =
 
         IncidentPage model ->
             Just (mapParts IncidentMsg (Incident.view ctx model))
+
+        DeclarePage model ->
+            Just (mapParts DeclareMsg (DeclareIncident.view ctx model))
 
         _ ->
             Nothing

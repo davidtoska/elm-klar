@@ -7,7 +7,9 @@ server and SQLite (`modernc.org/sqlite`). English and Norwegian. All data is syn
 See [SPEC.md](SPEC.md) for the target and [FINDINGS.md](FINDINGS.md) for the friction met
 while using Klar. The build plan is `.autobuild/apps/pulse.md` in the autobuild checkout.
 
-## Status (slice S14, 16 Dec 2026)
+## Status (slice S19, 16 Dec 2026)
+
+S19 (B23) adds declaring and being paged: the wizard at `/incidents/new` (three steps, the review lists who will be paged now, two fast presses declare one incident) with a Declare button on the incidents list; the shell's paging banner with Acknowledge and the `(1) Paged` title prefix; the bell with the unread count opening the notification inbox; the overview's "For you" row, open incidents and on call now; the incident's Actions menu (Escalate now `e`, Add responder `+`, Change severity, Assign commander) and Roll back on the Suspect deploy card. Tests: browser file `browser-paging.test.mjs` (6: J6, banner acknowledge, J7, declare, bell, For you and viewer).
 
 S14 (B23) adds the rule editor at `/alert-rules/new` (also `?from=<id>` to duplicate) and `/alert-rules/:id/edit`: both rule builders inside one form, a preview panel that asks the server once the rule has been still for 600 ms (services in scope, matching now, firings per hour over the last 24 hours), save with the version and the conflict resolver, Edit and Duplicate on the rule page, New rule on the list. Tests: elm-test 92, browser file `browser-rules.test.mjs` (4: J3, operator whitelist, scope refusal at the builder, duplicate and edit); `/alert-rules/new` is in the C9, C10 and C14 sweeps.
 
@@ -174,7 +176,7 @@ key or value is 422.
 | Go test functions | 60+ | 91 after S11 (16 in `alerts_test.go`); every route of the table hit; coverage not measured by the lane |
 | `go test ./server -short` | 20 s | 14.9 s (test binary run, compile excluded) |
 | elm-test cases | 15+ | 92 (S14) |
-| Browser cases | 22+ | 48 over seven files after S14 (16 in `browser.test.mjs`, 2 telemetry, 7 observe, 2 logs, 8 alerts, 9 incidents, 4 rules) |
+| Browser cases | 22+ | 54 over eight files after S19 (16 in `browser.test.mjs`, 2 telemetry, 7 observe, 2 logs, 8 alerts, 9 incidents, 4 rules, 6 paging) |
 | klar-lint | 0 and 0 | ok |
 | Largest Elm module / Go file | 800 / 600 | `Page/Service.elm` 620 / `auth.go` 459 |
 | `main.js` | 3.5 MB | 0.25 MB |

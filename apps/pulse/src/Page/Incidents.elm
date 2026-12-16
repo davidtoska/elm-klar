@@ -22,7 +22,7 @@ import Klar.Format as Format
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
-import Klar.Locale exposing (Locale)
+import Klar.Locale as Locale exposing (Locale)
 import Klar.Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
 import Klar.Rule as Rule
@@ -402,6 +402,11 @@ view ctx model =
             , PageHeader.actions
                 (List.filterMap identity
                     [ Just (Html.a [ Attr.id "incidents-csv", Attr.href ("/api" ++ csv), Attr.attribute "download" "incidents.csv" ] [ Text.text (Copy.exportCsv l) ])
+                    , if ctx.can "incident.declare" then
+                        Just (Button.view [ Button.primary, Button.id "declare-incident", Button.href (Link.internal (Route.href Route.IncidentNew)), Button.settings ctx.settings ] (Locale.pick l { en = "Declare incident", nb = "Erklær hendelse" }))
+
+                      else
+                        Nothing
                     ]
                 )
             ]

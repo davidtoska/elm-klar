@@ -22,7 +22,7 @@ import Klar.Format as Format
 import Klar.Layout as Layout
 import Klar.Locale exposing (Locale)
 import Klar.MarkdownEditor as MarkdownEditor
-import Klar.Overlay exposing (Overlay)
+import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
@@ -31,6 +31,7 @@ import Klar.Shortcut as Shortcut
 import Klar.StateMachine as Machine
 import Klar.Theme as Theme
 import Klar.Timeline as Timeline
+import Page.Incident.Actions as Actions
 import Page.Incident.Cards as Cards
 import Route
 import Time
@@ -59,6 +60,7 @@ type alias Model =
     , confirm : ConfirmDialog.State
     , force : Maybe String
     , counter : Int
+    , actions : Actions.Model
     }
 
 
@@ -77,6 +79,7 @@ type Msg
     | ConfirmMsg ConfirmDialog.Msg
     | ResolveConfirmed
     | FocusNote
+    | ActionsMsg Actions.Msg
 
 
 init : Context -> Int -> ( Model, Cmd Msg, List Out )
@@ -94,6 +97,7 @@ init ctx number =
       , confirm = ConfirmDialog.init "resolve-dialog"
       , force = Nothing
       , counter = 0
+      , actions = Actions.init
       }
     , Cmd.batch [ loadDetail ctx number, loadEvents ctx number ]
     , []
@@ -141,7 +145,12 @@ shortcuts ctx wrap =
             Shortcut.shortcut (Shortcut.char letter) (Copy.shortcutGroup l) label (wrap msg)
     in
     (if ctx.can "incident.respond" then
-        [ key 'a' (Copy.ackLabel l) (Do Ack), key 'm' (Copy.mitigateLabel l) (Do Mitigate), key 'r' (Copy.resolveLabel l) (Do Resolve) ]
+        [ key 'a' (Copy.ackLabel l) (Do Ack)
+        , key 'm' (Copy.mitigateLabel l) (Do Mitigate)
+        , key 'r' (Copy.resolveLabel l) (Do Resolve)
+        , key 'e' (Copy.escalateNow l) (ActionsMsg Actions.escalate)
+        , key '+' (Copy.addResponder l) (ActionsMsg Actions.addResponder)
+        ]
 
      else
         []
@@ -164,6 +173,28 @@ update ctx msg model =
             ctx.keySeed ++ "-" ++ prefix ++ String.fromInt model.counter
     in
     case msg of
+        ActionsMsg inner ->
+            case Remote.toMaybe model.detail of
+                Just d ->
+                    let
+                        ( actions, cmd, ( outs, changed ) ) =
+                            Actions.update ctx d inner model.actions
+                    in
+                    ( { model | actions = actions }
+                    , Cmd.batch
+                        [ Cmd.map ActionsMsg cmd
+                        , if changed then
+                            Cmd.batch [ loadDetail ctx model.number, loadEvents ctx model.number ]
+
+                          else
+                            Cmd.none
+                        ]
+                    , outs
+                    )
+
+                Nothing ->
+                    ( model, Cmd.none, [] )
+
         GotDetail number result ->
             if number /= model.number then
                 ( model, Cmd.none, [] )
@@ -441,7 +472,9 @@ view ctx model =
                                 ]
                             , PageHeader.subtitle (Copy.openedAgo l (Ui.timeText ctx.settings x.row.openedAt) (age x.row) (x.row.resolvedAt /= Nothing))
                             , PageHeader.actions
-                                [ Html.a [ Attr.id "print-incident", Attr.href (Route.href (Route.PrintIncident model.number)), Attr.target "_blank", Attr.rel "noopener" ] [ Html.text (Copy.print l) ] ]
+                                [ Html.map ActionsMsg (Actions.menu ctx x model.actions)
+                                , Html.a [ Attr.id "print-incident", Attr.href (Route.href (Route.PrintIncident model.number)), Attr.target "_blank", Attr.rel "noopener" ] [ Html.text (Copy.print l) ]
+                                ]
                             ]
 
                         Nothing ->
@@ -454,7 +487,7 @@ view ctx model =
                 model.detail
                 (\x -> [ columns ctx model x ])
             )
-    , overlays = [ resolveDialog ctx model ]
+    , overlays = resolveDialog ctx model :: (Maybe.map (\x -> Actions.overlays ctx x model.actions |> List.map (Overlay.map ActionsMsg)) d |> Maybe.withDefault [])
     }
 
 
@@ -490,7 +523,7 @@ columns ctx model d =
             [ Cards.responders ctx d
             , Cards.services ctx d
             , Cards.alerts ctx d
-            , Cards.suspect ctx d
+            , Cards.suspect ctx d (Html.map ActionsMsg (Actions.rollbackButton ctx d))
             , Cards.runbook ctx d
             , Cards.similar ctx d
             , Cards.windowLinks ctx d.row

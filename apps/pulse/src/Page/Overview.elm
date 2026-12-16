@@ -2,8 +2,7 @@ module Page.Overview exposing (Model, Msg, init, subscriptions, update, urlChang
 
 {-| Screen 2: the first screen. Four tiles (each its own request and its own failure), the health matrix of
 the last 24 hours with the worst service first, the platform's request and error lines under the one time
-range, and the last deploys. The incident list, the on-call list and the "For you" row come with the incident
-slices. The range is in the address; pausing stops every request of the page.
+range, and the last deploys. The "For you" row, the open incidents and who is on call now are in `Page.Overview.ForYou` (S19). The range is in the address; pausing stops every request of the page.
 -}
 
 import Api
@@ -25,6 +24,7 @@ import Klar.Settings as Settings
 import Klar.Stat as Stat
 import Klar.Text as Text
 import Klar.Theme as Theme
+import Page.Overview.ForYou as ForYou
 import Route
 import Time
 import TimeRange exposing (Range)
@@ -43,6 +43,7 @@ type alias Model =
     , requests : Remote Query
     , errors : Remote Query
     , deploys : Remote (List OverviewDeploy)
+    , forYou : ForYou.Model
     }
 
 
@@ -59,6 +60,7 @@ type Msg
     | Retry
     | RetryTile String
     | PickCell Int
+    | ForYouMsg ForYou.Msg
 
 
 tileNames : List String
@@ -79,9 +81,13 @@ init ctx query =
             , requests = Remote.Loading
             , errors = Remote.Loading
             , deploys = Remote.Loading
+            , forYou = forYou
             }
+
+        ( forYou, forYouCmd ) =
+            ForYou.init ctx
     in
-    ( model, Cmd.batch [ fetchStatic ctx, fetchSeries ctx model ], [] )
+    ( model, Cmd.batch [ fetchStatic ctx, fetchSeries ctx model, Cmd.map ForYouMsg forYouCmd ], [] )
 
 
 fetchStatic : Context -> Cmd Msg
@@ -153,6 +159,9 @@ subscriptions model =
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
 update ctx msg model =
     case msg of
+        ForYouMsg inner ->
+            ForYou.update ctx inner model.forYou |> (\( f, c, outs ) -> ( { model | forYou = f }, Cmd.map ForYouMsg c, outs ))
+
         RangeChanged range ->
             let
                 ( next, cmd ) =
@@ -296,6 +305,7 @@ view ctx model =
                     , Remote.staleIn (Copy.signalErrorRate l) model.errors
                     ]
                 )
+            , Html.map ForYouMsg (ForYou.view ctx model.forYou)
             , tiles ctx model
             , RangeBar.view ctx.settings { range = model.range, paused = model.paused, state = model.bar, onRange = RangeChanged, onPause = TogglePause, onBar = BarMsg }
             , if model.paused then

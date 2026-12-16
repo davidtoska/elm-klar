@@ -1,0 +1,217 @@
+module Page.Overview.ForYou exposing (Model, Msg, init, update, view)
+
+{-| The overview's incident parts (S19): the "For you" row from `/overview/me` (on-call status, pages that
+wait, incidents this person commands), the open incidents and who is on call now. Viewer and comms get the row
+without its on-call line (plan, screen 2).
+-}
+
+import Api
+import Api.Incidents as Incidents exposing (Row)
+import Context exposing (Context, Out(..))
+import Copy.Incidents exposing (label, severityName)
+import Html exposing (Html)
+import Json.Decode as D
+import Klar.Badge as Badge
+import Klar.EmptyState as EmptyState
+import Klar.Layout as Layout
+import Klar.ListItem as ListItem
+import Klar.Locale as Locale exposing (Locale)
+import Klar.Remote as Remote exposing (Remote)
+import Klar.Settings as Settings
+import Klar.Text as Text
+import Klar.Theme as Theme
+import Route
+import Time
+import Ui
+
+
+type alias Paged =
+    { number : Int, title : String, severity : String }
+
+
+type alias Span =
+    { scheduleName : String, endsAt : Time.Posix, person : Maybe String }
+
+
+type alias Me =
+    { pages : List Paged, incidents : List Row, onCall : List Span }
+
+
+type alias Model =
+    { me : Remote Me, open : Remote (List Row), onCall : Remote (List Span) }
+
+
+type Msg
+    = GotMe (Result Api.Failure Me)
+    | GotOpen (Result Api.Failure (List Row))
+    | GotOnCall (Result Api.Failure (List Span))
+    | Retry
+
+
+span : String -> D.Decoder Span
+span at =
+    D.map3 Span
+        (D.field "scheduleName" D.string)
+        (D.at [ at, "endsAt" ] Api.moment)
+        (D.maybe (D.at [ at, "user", "name" ] D.string))
+
+
+meDecoder : D.Decoder Me
+meDecoder =
+    D.map3 Me
+        (D.field "pages" (D.list (D.map3 Paged (D.field "number" D.int) (D.field "title" D.string) (D.field "severity" D.string))))
+        (D.field "incidents" (D.list Incidents.rowDecoder))
+        (D.field "onCallNow" (D.list (D.map3 Span (D.field "scheduleName" D.string) (D.field "endsAt" Api.moment) (D.succeed Nothing))))
+
+
+fetch : Context -> Cmd Msg
+fetch ctx =
+    let
+        l =
+            Settings.locale ctx.settings
+    in
+    Cmd.batch
+        [ Api.get l "/overview/me" meDecoder GotMe
+        , if ctx.can "incident.read" then
+            Api.get l "/overview/incidents" (D.list Incidents.rowDecoder) GotOpen
+
+          else
+            Cmd.none
+        , if ctx.can "oncall.read" then
+            -- a gap has no current span; it is left out of the list
+            Api.get l "/overview/oncall" (D.field "items" (D.list (D.maybe (span "current")) |> D.map (List.filterMap identity))) GotOnCall
+
+          else
+            Cmd.none
+        ]
+
+
+init : Context -> ( Model, Cmd Msg )
+init ctx =
+    ( { me = Remote.Loading, open = Remote.Loading, onCall = Remote.Loading }, fetch ctx )
+
+
+settle : Remote a -> Result Api.Failure a -> ( Remote a, List Out )
+settle remote result =
+    case Api.settle remote result of
+        ( next, True ) ->
+            ( next, [ SessionEnded ] )
+
+        ( next, False ) ->
+            ( next, [] )
+
+
+update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
+update ctx msg model =
+    case msg of
+        GotMe result ->
+            settle model.me result |> (\( r, outs ) -> ( { model | me = r }, Cmd.none, outs ))
+
+        GotOpen result ->
+            settle model.open result |> (\( r, outs ) -> ( { model | open = r }, Cmd.none, outs ))
+
+        GotOnCall result ->
+            settle model.onCall result |> (\( r, outs ) -> ( { model | onCall = r }, Cmd.none, outs ))
+
+        Retry ->
+            ( { model | me = Remote.refresh model.me, open = Remote.refresh model.open, onCall = Remote.refresh model.onCall }, fetch ctx, [] )
+
+
+pick : Locale -> String -> String -> String
+pick l en nb =
+    Locale.pick l { en = en, nb = nb }
+
+
+incidentItem : Context -> String -> { number : Int, title : String, severity : String } -> List (ListItem.Attribute Msg) -> ( String, Html Msg )
+incidentItem ctx prefix i more =
+    ( prefix ++ String.fromInt i.number
+    , ListItem.view
+        ([ ListItem.href (Route.href (Route.Incident i.number))
+         , ListItem.secondary (label i.number)
+         , ListItem.trailing [ Badge.view [ Badge.settings ctx.settings ] (severityName (Settings.locale ctx.settings) i.severity) ]
+         ]
+            ++ more
+        )
+        i.title
+    )
+
+
+view : Context -> Model -> Html Msg
+view ctx model =
+    let
+        l =
+            Settings.locale ctx.settings
+
+        rolesOnCall =
+            not (List.member ctx.user.role [ "viewer", "comms" ])
+
+        forYou me =
+            List.concat
+                [ if rolesOnCall then
+                    [ ( "oncall"
+                      , ListItem.view [ ListItem.id "for-you-oncall" ]
+                            (case me.onCall of
+                                s :: _ ->
+                                    pick l "On call for " "Vakt for " ++ s.scheduleName ++ pick l " until " " til " ++ Ui.timeText ctx.settings s.endsAt
+
+                                [] ->
+                                    pick l "Not on call now." "Ikke på vakt nå."
+                            )
+                      )
+                    ]
+
+                  else
+                    []
+                , List.map (\p -> incidentItem ctx "page-" p [ ListItem.accent Theme.Danger, ListItem.meta (pick l "Paged, not acknowledged" "Varslet, ikke kvittert") ]) me.pages
+                , List.map (\r -> incidentItem ctx "mine-" { number = r.number, title = r.title, severity = r.severity } [ ListItem.meta (pick l "You are involved" "Du er involvert") ]) me.incidents
+                ]
+
+        section id title aria remote empty =
+            Layout.stack [ Layout.gap 2 ]
+                [ Text.headingAt 2 title
+                , ListItem.viewRemote
+                    [ ListItem.ariaLabel aria
+                    , ListItem.listId id
+                    , ListItem.onRetry Retry
+                    , ListItem.emptyState [ EmptyState.title empty ]
+                    , ListItem.settings ctx.settings
+                    ]
+                    remote
+                ]
+    in
+    Layout.stack [ Layout.gap 4 ]
+        [ section "for-you" (pick l "For you" "For deg") (pick l "What waits for you" "Det som venter på deg") (Remote.map forYou model.me) (pick l "Nothing waits for you." "Ingenting venter på deg.")
+        , Layout.grid [ Layout.columns 2, Layout.gap 4 ]
+            (List.concat
+                [ if ctx.can "incident.read" then
+                    [ section "open-incidents"
+                        (pick l "Open incidents" "Åpne hendelser")
+                        (pick l "Open incidents, worst first" "Åpne hendelser, verst først")
+                        (Remote.map (List.map (\r -> incidentItem ctx "open-" { number = r.number, title = r.title, severity = r.severity } [])) model.open)
+                        (pick l "No open incidents." "Ingen åpne hendelser.")
+                    ]
+
+                  else
+                    []
+                , if ctx.can "oncall.read" then
+                    [ section "on-call-now"
+                        (pick l "On call now" "På vakt nå")
+                        (pick l "Who is on call now" "Hvem som har vakt nå")
+                        (Remote.map
+                            (List.indexedMap
+                                (\i s ->
+                                    ( String.fromInt i
+                                    , ListItem.view [ ListItem.secondary (Maybe.withDefault "" s.person ++ pick l " until " " til " ++ Ui.timeText ctx.settings s.endsAt) ] s.scheduleName
+                                    )
+                                )
+                            )
+                            model.onCall
+                        )
+                        (pick l "Nobody is on call." "Ingen har vakt.")
+                    ]
+
+                  else
+                    []
+                ]
+            )
+        ]
