@@ -1,6 +1,7 @@
 /* Application boundary only: transport, cancellation and streamed JSON. No UI. */
 const application = Elm.Main.init();
 const controllers = new Map();
+application.ports.copyToClipboard?.subscribe(text => navigator.clipboard?.writeText(text));
 const reply = (id, ok, body, extra = {}) => application.ports.incoming.send({ id, ok, body, at: Date.now(), ...extra });
 // Creates the server de-duplicates by Idempotency-Key. The same request sent again
 // (a lost reply) reuses its key; a reply that reached the server (not a network

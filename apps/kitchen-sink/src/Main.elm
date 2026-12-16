@@ -41,6 +41,7 @@ import Klar.Compare as Compare
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.ConflictResolver as ConflictResolver
 import Klar.ContextMenu as ContextMenu
+import Klar.CopyField as CopyField
 import Klar.DataGrid as DataGrid
 import Klar.Date as Date
 import Klar.DatePicker as DatePicker
@@ -163,6 +164,9 @@ port outgoing : Encode.Value -> Cmd msg
 port incoming : (Decode.Value -> msg) -> Sub msg
 
 
+port copyToClipboard : String -> Cmd msg
+
+
 type Page
     = Page String
 
@@ -264,6 +268,7 @@ type alias Model =
     , jsonViewer : JsonViewer.State
     , markdownEditor : MarkdownEditor.State
     , showMore : ShowMore.State
+    , copyField : CopyField.State
     , diff : Diff.State
     , modal : Modal.State
     , drawer : Drawer.State
@@ -398,6 +403,7 @@ type Msg
     | JsonViewerMsg JsonViewer.Msg
     | MarkdownEditorMsg MarkdownEditor.Msg
     | ShowMoreMsg ShowMore.Msg
+    | CopyFieldMsg CopyField.Msg
     | DiffMsg Diff.Msg
     | ModalMsg Modal.Msg
     | DrawerMsg Drawer.Msg
@@ -525,6 +531,7 @@ init _ url key =
       , jsonViewer = JsonViewer.init "json"
       , markdownEditor = MarkdownEditor.init "markdown-editor" |> MarkdownEditor.setValue "## Dispatch notes\n\n**Ready** for review."
       , showMore = ShowMore.init "show-more"
+      , copyField = CopyField.init "copy-field"
       , diff = Diff.init "diff"
       , modal = Modal.init "modal"
       , drawer = Drawer.init "drawer"
@@ -900,6 +907,13 @@ update msg model =
                     TimeGrid.update inner model.timeGrid
             in
             ( { model | timeGrid = next }, Cmd.map TimeGridMsg cmd )
+
+        CopyFieldMsg inner ->
+            let
+                ( next, cmd ) =
+                    CopyField.update copyToClipboard inner model.copyField
+            in
+            ( { model | copyField = next }, Cmd.map CopyFieldMsg cmd )
 
         ShowMoreMsg inner ->
             let
@@ -2129,6 +2143,7 @@ viewPage model =
         "Inputs" ->
             Layout.stack [ Layout.gap 4 ]
                 [ Card.view [ Card.title "TextInput", Card.id "component-TextInput" ] [ TextInput.view [ TextInput.settings model.settings, TextInput.id "text", TextInput.label "Customer name", TextInput.value model.text, TextInput.onInput SetText, TextInput.clearable ] ]
+                , Card.view [ Card.title "CopyField", Card.id "component-CopyField" ] [ CopyField.view CopyFieldMsg [ CopyField.label "Delivery reference", CopyField.hint "Give it to the driver at the gate.", CopyField.settings model.settings ] "DLV-2026-004817" model.copyField ]
                 , Card.view [ Card.title "TextArea", Card.id "component-TextArea" ] [ TextArea.view [ TextArea.settings model.settings, TextArea.label "Notes", TextArea.value model.text, TextArea.onInput SetText, TextArea.rows 3 ] ]
                 , Card.view [ Card.title "NumberInput", Card.id "component-NumberInput" ] [ NumberInput.view NumberInputMsg [ NumberInput.settings (Settings.default |> Settings.withLocale locale), NumberInput.label "NumberInput", NumberInput.settings (Settings.default |> Settings.withLocale locale) ] model.numberInput ]
                 , Card.view [ Card.title "PasswordInput", Card.id "component-PasswordInput" ] [ PasswordInput.view PasswordInputMsg [ PasswordInput.settings (Settings.default |> Settings.withLocale locale), PasswordInput.label "PasswordInput", PasswordInput.settings (Settings.default |> Settings.withLocale locale) ] model.passwordInput ]

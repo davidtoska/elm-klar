@@ -1254,5 +1254,13 @@
     "implemented": true,
     "browserRenderVerified": true,
     "interactionVerified": false
+  },
+  {
+    "module": "Klar.CopyField",
+    "group": "Inputs",
+    "scenario": "Inputs",
+    "implemented": true,
+    "browserRenderVerified": true,
+    "interactionVerified": false
   }
 ]
