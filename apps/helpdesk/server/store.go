@@ -226,6 +226,21 @@ var migrations = []klar.Migration{
 	` + ftsTriggers + `
 	INSERT INTO messages_fts(messages_fts) VALUES('rebuild');
 	ALTER TABLE users ADD COLUMN single_key_shortcuts INTEGER NOT NULL DEFAULT 1;`},
+	{Version: 14, Name: "automations and the run log", SQL: `
+	CREATE TABLE automations(id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, description TEXT NOT NULL DEFAULT '',
+	  kind TEXT NOT NULL CHECK(kind IN ('trigger','time')), event TEXT NOT NULL DEFAULT '', combinator TEXT NOT NULL DEFAULT 'all' CHECK(combinator IN ('all','any')),
+	  conditions TEXT NOT NULL DEFAULT '[]', rule_json TEXT NOT NULL DEFAULT '', position INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1,
+	  run_count INTEGER NOT NULL DEFAULT 0, last_run_at TEXT NOT NULL DEFAULT '', version INTEGER NOT NULL DEFAULT 1);
+	CREATE TABLE automation_actions(automation_id INTEGER NOT NULL REFERENCES automations(id) ON DELETE CASCADE, position INTEGER NOT NULL,
+	  kind TEXT NOT NULL, value TEXT NOT NULL DEFAULT '', PRIMARY KEY(automation_id, position));
+	CREATE TABLE automation_runs(id INTEGER PRIMARY KEY, automation_id INTEGER NOT NULL REFERENCES automations(id) ON DELETE CASCADE,
+	  ticket_id INTEGER NOT NULL REFERENCES tickets(id), at TEXT NOT NULL, outcome TEXT NOT NULL CHECK(outcome IN ('applied','skipped','failed')),
+	  detail TEXT NOT NULL DEFAULT '', changes TEXT NOT NULL DEFAULT '[]', period_key TEXT NOT NULL,
+	  UNIQUE(automation_id, ticket_id, period_key));
+	CREATE INDEX automation_runs_auto ON automation_runs(automation_id, id);
+	CREATE INDEX automation_runs_ticket ON automation_runs(ticket_id);
+	CREATE INDEX automation_runs_at ON automation_runs(at, id);
+	CREATE TABLE automation_pass(id INTEGER PRIMARY KEY CHECK(id=1), hour TEXT NOT NULL);`},
 }
 
 // ftsTriggers keep messages_fts in step with messages.

@@ -515,6 +515,11 @@ func updateTicket(c *Ctx) (any, error) {
 	if err = c.Audit("ticket.update", "ticket", id, "Ticket updated", changes); err != nil {
 		return nil, err
 	}
+	if len(changes) > 0 {
+		if err = runTriggers(c.DB, c.Now(), "ticket.updated", id, lastEventID(c.DB, id)); err != nil {
+			return nil, err
+		}
+	}
 	return getDetail(c, id)
 }
 

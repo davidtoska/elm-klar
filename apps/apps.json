@@ -191,7 +191,8 @@
         "apps/helpdesk/scripts/browser-live.test.mjs",
         "apps/helpdesk/scripts/browser-inbox.test.mjs",
         "apps/helpdesk/scripts/browser-keys.test.mjs",
-        "apps/helpdesk/scripts/browser-lists.test.mjs"
+        "apps/helpdesk/scripts/browser-lists.test.mjs",
+        "apps/helpdesk/scripts/browser-automations.test.mjs"
       ]
     },
     {

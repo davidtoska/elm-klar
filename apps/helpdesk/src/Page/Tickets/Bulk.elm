@@ -218,6 +218,7 @@ menuView config state =
             ([ Menu.heading (Copy.p l "Tildel" "Assign")
              , pick (Copy.p l "Tildel meg" "Assign to me") Assign [ ( "action", E.string "assign" ), ( "assigneeId", E.int config.userId ) ]
              , pick (Copy.p l "Fjern ansvarlig" "Unassign") Assign [ ( "action", E.string "assign" ), ( "assigneeId", E.null ) ]
+             , pick (Copy.p l "Tildel rundt" "Assign round robin") Assign [ ( "action", E.string "roundRobin" ) ]
              , Menu.heading (Copy.p l "Status" "Status")
              ]
                 ++ List.map statusItem [ "open", "pending", "solved" ]

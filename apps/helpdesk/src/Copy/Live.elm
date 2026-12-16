@@ -104,6 +104,9 @@ notificationLine l kind body =
         "badRating" ->
             p l ("Dårlig vurdering: " ++ body ++ " av 5") ("Bad rating: " ++ body ++ " of 5")
 
+        "automation" ->
+            p l ("Automatisering: " ++ body) ("Automation: " ++ body)
+
         _ ->
             p l "Nytt varsel" "New notification"
 

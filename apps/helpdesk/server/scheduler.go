@@ -54,7 +54,14 @@ func runScheduled(db DB, now time.Time) error {
 	if err := sweepSLA(db, now); err != nil {
 		return err
 	}
-	return wakeSnoozed(db, now)
+	if err := wakeSnoozed(db, now); err != nil {
+		return err
+	}
+	due, err := timeRulesDue(db, now)
+	if err != nil || !due {
+		return err
+	}
+	return runTimeRules(db, now)
 }
 
 func sweepSLA(db DB, now time.Time) error {
@@ -99,6 +106,9 @@ func sweepSLA(db DB, now time.Time) error {
 			if err = addEvent(db, c.id, now, actor{}, "sla.breached", "", "firstResponse", ""); err != nil {
 				return err
 			}
+			if err = runTriggers(db, now, "sla.breached", c.id, lastEventID(db, c.id)); err != nil {
+				return err
+			}
 		}
 		if !isPaused(c.status, c.waitingOn) && c.resStamp == "" && c.resDue <= n {
 			if _, err = db.Exec(`UPDATE tickets SET resolution_breached_at=? WHERE id=?`, c.resDue, c.id); err != nil {
@@ -113,6 +123,9 @@ func sweepSLA(db DB, now time.Time) error {
 			if err = addEvent(db, c.id, now, actor{}, "sla.breached", "", "resolution", ""); err != nil {
 				return err
 			}
+			if err = runTriggers(db, now, "sla.breached", c.id, lastEventID(db, c.id)); err != nil {
+				return err
+			}
 		}
 		if c.riskAt <= n && c.nextDue > n && c.seen != c.nextDue {
 			if _, err = db.Exec(`UPDATE tickets SET at_risk_seen_due=? WHERE id=?`, c.nextDue, c.id); err != nil {
@@ -122,6 +135,9 @@ func sweepSLA(db DB, now time.Time) error {
 				return err
 			}
 			if err = addEvent(db, c.id, now, actor{}, "sla.atRisk", "", "", ""); err != nil {
+				return err
+			}
+			if err = runTriggers(db, now, "sla.atRisk", c.id, lastEventID(db, c.id)); err != nil {
 				return err
 			}
 		}

@@ -8,7 +8,7 @@ one port keeps the preferences in `localStorage` (`public/boot.js`).
 
 -}
 
-import Answer exposing (followLink, following, fromAudit, fromCustomer, fromCustomerForm, fromCustomers, fromDashboard, fromGuard, fromInbox, fromMacros, fromNewTicket, fromOrganisations, fromSla, fromTickets, fromViews, inboxFollows, resetSession, staying, syncGuard, unlessExpired, withExpiry)
+import Answer exposing (followLink, following, fromAudit, fromAutomationRuns, fromCustomer, fromCustomerForm, fromCustomers, fromDashboard, fromGuard, fromInbox, fromMacros, fromNewTicket, fromOrganisations, fromSla, fromTickets, fromViews, inboxFollows, resetSession, staying, syncGuard, unlessExpired, withExpiry)
 import Api
 import Api.Session as Session
 import Browser
@@ -29,6 +29,7 @@ import Klar.Theme as Theme
 import Live
 import Load exposing (enter, refreshed)
 import Page.Audit
+import Page.AutomationRuns
 import Page.Customer
 import Page.CustomerForm
 import Page.Customers
@@ -104,6 +105,7 @@ init flags url key =
       , sla = Page.Sla.init
       , views = Page.Views.init
       , audit = Page.Audit.init
+      , automationRuns = Page.AutomationRuns.init
       , search = Page.Search.init
       , palette = Palette.init
       , shortcuts = Shortcut.init
@@ -388,6 +390,9 @@ update msg model =
 
         AuditMsg inner ->
             fromAudit (Page.Audit.update l inner model.audit) model
+
+        AutomationRunsMsg inner ->
+            fromAutomationRuns (Page.AutomationRuns.update l (seed model) inner model.automationRuns) model
 
         SearchMsg inner ->
             let

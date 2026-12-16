@@ -132,6 +132,8 @@ func bulkTickets(c *Ctx) (any, error) {
 		if !exists(c.DB, `SELECT COUNT(*) FROM tags WHERE id=?`, in.TagID) {
 			return nil, c.Invalid("tagId", "Unknown tag.", "Ukjent merke.")
 		}
+	case "roundRobin":
+		// each ticket picks its own agent in bulkOne
 	case "macro":
 		if !c.User.Can("macro.use") {
 			return nil, c.Require("macro.use")
@@ -141,7 +143,7 @@ func bulkTickets(c *Ctx) (any, error) {
 			return nil, err
 		}
 	default:
-		return nil, c.Invalid("action", "Choose assign, status, priority, addTag or macro.", "Velg assign, status, priority, addTag eller macro.")
+		return nil, c.Invalid("action", "Choose assign, roundRobin, status, priority, addTag or macro.", "Velg assign, roundRobin, status, priority, addTag eller macro.")
 	}
 	ids, err := c.bulkTargets(&in)
 	if err != nil {
@@ -237,6 +239,21 @@ func (c *Ctx) bulkOne(in *bulkInput, macro Macro, id int64) (string, error) {
 	touch := func() error {
 		_, err := c.DB.Exec(`UPDATE tickets SET updated_at=?,version=version+1 WHERE id=?`, stamp(c.Now()), id)
 		return err
+	}
+	if in.Action == "roundRobin" {
+		who, ok, err := pickRoundRobin(c.DB, t.QueueID)
+		if err != nil {
+			return "", err
+		}
+		if !ok {
+			return c.Say("Nobody is available in the queue.", "Ingen er tilgjengelig i køen."), nil
+		}
+		if _, err = c.DB.Exec(`UPDATE users SET last_assigned_at=? WHERE id=?`, stamp(c.Now()), who); err != nil {
+			return "", err
+		}
+		one := *in
+		one.Action, one.AssigneeID = "assign", &who
+		return c.bulkOne(&one, macro, id)
 	}
 	switch in.Action {
 	case "assign":

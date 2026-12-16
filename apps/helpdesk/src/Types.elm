@@ -18,6 +18,7 @@ import Klar.Shortcut as Shortcut
 import Klar.Theme as Theme
 import Live
 import Page.Audit
+import Page.AutomationRuns
 import Page.Customer
 import Page.CustomerForm
 import Page.Customers
@@ -84,6 +85,7 @@ type alias Model =
     , sla : Page.Sla.State
     , views : Page.Views.State
     , audit : Page.Audit.State
+    , automationRuns : Page.AutomationRuns.State
     , search : Page.Search.State
     , palette : Palette.State
     , shortcuts : Shortcut.State
@@ -125,6 +127,7 @@ type Msg
     | SlaMsg Page.Sla.Msg
     | ViewsMsg Page.Views.Msg
     | AuditMsg Page.Audit.Msg
+    | AutomationRunsMsg Page.AutomationRuns.Msg
     | SearchMsg Page.Search.Msg
     | PaletteMsg Palette.Msg
     | OpenPalette

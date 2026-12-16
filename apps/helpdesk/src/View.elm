@@ -29,6 +29,7 @@ import Klar.SideNav as SideNav
 import Klar.Text as Text
 import Live
 import Page.Audit
+import Page.AutomationRuns
 import Page.Customer
 import Page.CustomerForm
 import Page.Customers
@@ -97,6 +98,7 @@ navigation settings can inboxCount =
         administration =
             [ ( Macros, SideNav.item routeIds { key = Macros, label = Route.title l Macros, href = Route.href Macros } |> SideNav.withIcon Icon.messageSquare )
             , ( Sla, SideNav.item routeIds { key = Sla, label = Route.title l Sla, href = Route.href Sla } |> SideNav.withIcon Icon.shieldCheck )
+            , ( AutomationRuns, SideNav.item routeIds { key = AutomationRuns, label = Route.title l AutomationRuns, href = Route.href AutomationRuns } |> SideNav.withIcon Icon.zap )
             , ( Audit, SideNav.item routeIds { key = Audit, label = Route.title l Audit, href = Route.href Audit } |> SideNav.withIcon Icon.inbox )
             ]
                 |> List.filter shown
@@ -156,7 +158,7 @@ canDo model permission =
 
 routeIds : Ids Route
 routeIds =
-    Ids.list Route.href [ Dashboard, Inbox "needsReply" Nothing, Tickets "", Customers "", Organisations "", Settings, Macros, Sla, Audit, Views ]
+    Ids.list Route.href [ Dashboard, Inbox "needsReply" Nothing, Tickets "", Customers "", Organisations "", Settings, Macros, Sla, AutomationRuns, Audit, Views ]
 
 
 {-| What the palette needs to know: the settings, the page, the permissions, the keys.
@@ -292,6 +294,9 @@ shellView model user =
                             (Page.Ticket.overlays model.settings model.ticket |> List.map (Overlay.map TicketMsg))
                                 ++ (Page.Inbox.overlays model.settings model.inbox |> List.map (Overlay.map InboxMsg))
 
+                        AutomationRuns ->
+                            Page.AutomationRuns.overlays model.settings model.automationRuns |> List.map (Overlay.map AutomationRunsMsg)
+
                         NewTicket ->
                             Page.TicketNew.overlays model.settings { canBlock = canDo model "customer.block" } model.newTicket |> List.map (Overlay.map NewTicketMsg)
 
@@ -374,6 +379,9 @@ allowedPage model user =
 
         Audit ->
             Page.Audit.view model.settings user model.audit |> Html.map AuditMsg
+
+        AutomationRuns ->
+            Page.AutomationRuns.view model.settings user model.automationRuns |> Html.map AutomationRunsMsg
 
         Tickets _ ->
             Page.Tickets.view (context model user) model.tickets |> Html.map TicketsMsg

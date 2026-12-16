@@ -65,6 +65,12 @@ func (s *Server) routes() {
 	a.Route("GET /api/calendars", "ticket.read", handle(listCalendars))
 	a.Route("GET /api/sla/preview", "ticket.read", handle(slaPreview))
 
+	a.Route("GET /api/automations", "automation.read", handle(listAutomations))
+	a.Route("POST /api/automations", "automation.write", handle(createAutomation))
+	a.Route("GET /api/automations/{id}", "automation.read", handle(showAutomation))
+	a.Route("PUT /api/automations/{id}", "automation.write", handle(saveAutomation))
+	a.Route("GET /api/automation-runs", "automation.read", handle(listAutomationRuns))
+
 	a.Route("GET /api/views", "ticket.read", handle(listViews))
 	a.Route("POST /api/views", "view.save", handle(createView))
 	a.Route("PUT /api/views/{key}", "view.save", handle(updateView))

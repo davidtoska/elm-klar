@@ -87,9 +87,14 @@ func (c *Ctx) addMessage(t Ticket, body string, internal bool, status, waitingOn
 		}
 	}
 	if !internal && t.FirstRespondedAt == nil {
-		return c.event(t.ID, "sla.met", "", "firstResponse")
+		if err = c.event(t.ID, "sla.met", "", "firstResponse"); err != nil {
+			return err
+		}
 	}
-	return nil
+	if internal {
+		return nil
+	}
+	return runTriggers(c.DB, c.Now(), "message.agent", t.ID, lastMessageID(c.DB, t.ID))
 }
 
 func boolInt(b bool) int {

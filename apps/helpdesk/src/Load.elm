@@ -4,13 +4,14 @@ module Load exposing (enter, loadPage, refreshed)
 that show tickets. A page the role may not open asks for nothing.
 -}
 
-import Answer exposing (fromAudit, fromCustomer, fromCustomers, fromMacros, fromOrganisations, fromSla, fromTickets, fromViews)
+import Answer exposing (fromAudit, fromAutomationRuns, fromCustomer, fromCustomers, fromMacros, fromOrganisations, fromSla, fromTickets, fromViews)
 import Api
 import Api.Session as Session
 import Klar.AppShell as AppShell
 import Klar.Remote as Remote
 import Klar.Settings as Settings
 import Page.Audit
+import Page.AutomationRuns
 import Page.Customer
 import Page.CustomerForm
 import Page.Customers
@@ -113,6 +114,9 @@ loadAllowed user model =
 
         Audit ->
             fromAudit (Page.Audit.open l model.audit) model
+
+        AutomationRuns ->
+            fromAutomationRuns (Page.AutomationRuns.open l model.automationRuns) model
 
         Tickets query ->
             fromTickets (Page.Tickets.open ctx query model.tickets) model

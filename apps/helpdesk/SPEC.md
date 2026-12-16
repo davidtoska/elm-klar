@@ -52,6 +52,7 @@ intake). Customer satisfaction (CSAT) is shown read-only on the ticket; agents d
 11. **Macros**: list, edit, create, delete (lead). (API done)
 12. **SLA policies**: first-response and resolution targets per priority (lead). (API done)
 13. **Audit log**: who did what, when, filterable (lead). (API done)
+13b. **Automations and run log** (`/automations/runs`, screen 21, S22; `automation.read`): the eleven rules read-only with an active Switch for `automation.write`, and the runs (rule, ticket, outcome) with a drawer that shows field, from and to. The rule list and wizard are S29. (built, 16 Dec 2026)
 14. **Staff** (admin) and **Settings** (language, light/dark/system, density compact/normal/comfortable; kept per user on the server and in the browser; built, S6).
 
 Also: a search and command palette (`Ctrl+K`, API `/api/search`; built, S20), and the Norwegian and
@@ -184,3 +185,7 @@ and a hidden column in the ticket list.
    version.
 5. **Administer**: an admin adds an agent, a lead changes an SLA target, the audit log shows
    both.
+
+## Automations (S22, 16 Dec 2026)
+
+Tables `automations`, `automation_actions`, `automation_runs`, `automation_pass` (migration 14). A trigger rule runs inside the write transaction of the event (`ticket.created`, `ticket.updated`, `message.customer`, `message.agent`, `sla.atRisk`, `sla.breached`, `csat.received`); hooks are in `insertTicket`, `updateTicket`, `customerMessage`, `addMessage`, `recordRating` and `sweepSLA`. Time rules run from `runScheduled` when the clock hour changed. Actions use direct SQL and call no hook, so an automation never triggers another. Each rule runs in `SAVEPOINT auto_<id>`; an error rolls back that rule only and logs a `failed` run. `period_key` is `<event>:<causing row id>` for a trigger (message id for message events, last ticket_events id for the others, ticket version for a rating) and `<status>:<status_since>` for a time rule. Values of conditions: ids for queue, topic, assignee and tag; plain words for the rest. `sendReply` takes a macro id or a literal text, `English||Norsk` for two languages, sent as "Tindra Support"; `notify` takes `assignee`, `leads` or `user:<id>`. Deviation: `rule_json` is empty for the seeded rules (S29 fills it when the wizard saves). Round robin: online members of the queue under capacity, fewest active first, then oldest `last_assigned_at`; the bulk action `roundRobin` uses the same pick per ticket. The observer role has no `automation.read` (it is in the staff set).

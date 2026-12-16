@@ -295,7 +295,7 @@ async function sweep(names) {
   const routes = [
     ['/', names.dashboard], ['/inbox', names.queue], ['/tickets', names.tickets], ['/views', names.views],
     ['/customers', names.customers], ['/organisations', names.organisations], ['/settings', names.settings],
-    ['/macros', names.macros], ['/sla', names.sla], ['/audit', names.audit],
+    ['/macros', names.macros], ['/sla', names.sla], ['/audit', names.audit], ['/automations/runs', names.automations],
     [`/tickets/${ticket.id}`, `#${ticket.id}`], [`/customers/${customer.id}`, customer.name],
   ];
   for (const [route, heading] of routes) {
@@ -314,7 +314,7 @@ test('C3 Route sweep: every entry in English and light, then in Norwegian and da
   await setPreferences(cookie, 'en', 'light');
   await signInAt('/', ADMIN, 'Dashboard');
   await sweep({ dashboard: 'Dashboard', queue: 'Inbox', tickets: 'Tickets', views: 'Saved views', customers: 'Customers',
-    organisations: 'Organisations', settings: 'Settings', macros: 'Macros', sla: 'SLA', audit: 'Audit log' });
+    organisations: 'Organisations', settings: 'Settings', macros: 'Macros', sla: 'SLA', audit: 'Audit log', automations: 'Automations' });
   // After a change of route inside the app the focus is in the page, not on the body.
   await open('/');
   await page.wait('document.querySelector("h1")?.textContent.includes("Dashboard")', 'the dashboard');
@@ -326,7 +326,7 @@ test('C3 Route sweep: every entry in English and light, then in Norwegian and da
   await signInAt('/', ADMIN, 'Oversikt');
   assert.ok(await page.evaluate('document.documentElement.lang === "nb" || document.body.innerText.includes("Saker")'), 'the page is Norwegian');
   await sweep({ dashboard: 'Oversikt', queue: 'Innboks', tickets: 'Saker', views: 'Lagrede visninger', customers: 'Kunder',
-    organisations: 'Organisasjoner', settings: 'Innstillinger', macros: 'Makroer', sla: 'SLA', audit: 'Revisjonslogg' });
+    organisations: 'Organisasjoner', settings: 'Innstillinger', macros: 'Makroer', sla: 'SLA', audit: 'Revisjonslogg', automations: 'Automatiseringer' });
   await resetPreferences(cookie);
 });
 

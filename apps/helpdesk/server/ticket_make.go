@@ -64,7 +64,10 @@ func insertTicket(db DB, now time.Time, t newTicketRow) (int64, error) {
 	}
 	_, err = db.Exec(`INSERT INTO messages(ticket_id,author_kind,author_id,author_name,internal,body,created_at) VALUES(?,?,?,?,?,?,?)`,
 		id, "customer", t.customer, cname, 0, t.body, n)
-	return id, err
+	if err != nil {
+		return id, err
+	}
+	return id, runTriggers(db, now, "ticket.created", id, lastEventID(db, id))
 }
 
 // recordRating stores a customer's rating (the demo route and the ticker share it) and
@@ -74,7 +77,13 @@ func recordRating(db DB, now time.Time, id int64, score int, comment string) err
 		return err
 	}
 	if score <= 2 {
-		return notifyTicket(db, now, id, 0, "badRating", fmt.Sprint(score))
+		if err := notifyTicket(db, now, id, 0, "badRating", fmt.Sprint(score)); err != nil {
+			return err
+		}
 	}
-	return nil
+	var version int64
+	if err := db.QueryRow(`SELECT version FROM tickets WHERE id=?`, id).Scan(&version); err != nil {
+		return err
+	}
+	return runTriggers(db, now, "csat.received", id, version)
 }

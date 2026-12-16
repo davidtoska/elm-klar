@@ -305,3 +305,9 @@ where, and the application workaround.
 - Customer page moved to `Page/Customer.elm`; lists carry FilterBar, CSV export (customers) and MRR/breached/CSAT/manager (organisations). The organisation list waits for `/api/users` before its first request so a pasted manager filter is kept.
 - Customer filter "organisation plan" has no value on the row (`always ""` getter); matching is on the server only.
 - "See all tickets" link on the customer page uses the ticket search by email (the ticket list has no customer filter in its bar).
+
+## S22 (B23)
+- No new library gap. `Table.onRowClick` takes the page's own message, so a ServerList row can open a Drawer without a button column; `Diff.fields` with `viewStatic` shows field, from and to with no state.
+- The Drawer's overlay is returned from the page's `overlays` and Main's `View` picks it per route, as for the ticket pages.
+- Seeded rules fire on every test ticket, so Go tests that count assignees or tags use `newAutoEnv` (rules off).
+- J11 makes its ticket through the API, not the form: the form needs a requester search, which F3 covers.

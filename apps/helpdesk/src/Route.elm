@@ -17,6 +17,7 @@ type Route
     | Views
     | Sla
     | Audit
+    | AutomationRuns
     | Tickets String
     | Ticket Int
     | NewTicket
@@ -72,6 +73,9 @@ fromUrl url =
         [ "audit" ] ->
             Audit
 
+        [ "automations", "runs" ] ->
+            AutomationRuns
+
         [ "tickets" ] ->
             Tickets query
 
@@ -124,6 +128,9 @@ permission route =
         Audit ->
             Just "audit.read"
 
+        AutomationRuns ->
+            Just "automation.read"
+
         NewTicket ->
             Just "ticket.create"
 
@@ -172,6 +179,9 @@ href route =
 
         Audit ->
             "/audit"
+
+        AutomationRuns ->
+            "/automations/runs"
 
         Tickets "" ->
             "/tickets"
@@ -344,6 +354,9 @@ title locale route =
 
         Audit ->
             Locale.pick locale { nb = "Revisjonslogg", en = "Audit log" }
+
+        AutomationRuns ->
+            Locale.pick locale { nb = "Automatiseringer", en = "Automations" }
 
         Tickets _ ->
             Locale.pick locale { nb = "Saker", en = "Tickets" }

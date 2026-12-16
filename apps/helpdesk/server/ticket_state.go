@@ -95,7 +95,10 @@ func customerMessage(db DB, now time.Time, id int64, body string) error {
 	if err = applySLA(db, env, id, now, ch); err != nil {
 		return err
 	}
-	return notifyTicket(db, now, id, 0, "customerReply", t.Customer)
+	if err = notifyTicket(db, now, id, 0, "customerReply", t.Customer); err != nil {
+		return err
+	}
+	return runTriggers(db, now, "message.customer", id, lastMessageID(db, id))
 }
 
 // backfillDerived fills what SQL cannot compute for rows made before the state columns

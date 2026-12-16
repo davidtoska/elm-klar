@@ -472,7 +472,11 @@ func seedDemo(store *Store, today time.Time, cfg seedSize) error {
 	if seedErr != nil {
 		return seedErr
 	}
-	return rawTx.Commit()
+	if err := rawTx.Commit(); err != nil {
+		return err
+	}
+	// The areas added after the core seed fill a fresh database too (plan section 3, "Seed").
+	return seedMissingAreas(store, today, cfg)
 }
 
 // pick chooses the label whose cumulative threshold the roll falls under; the last label is the rest.
