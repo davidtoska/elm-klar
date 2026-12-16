@@ -28,6 +28,7 @@ import Page.CourseForm
 import Page.Courses
 import Page.Guardian
 import Page.Guardians
+import Page.Notices
 import Page.Portal
 import Page.Register
 import Page.Registers
@@ -353,6 +354,9 @@ update msg model =
 
         ( RegistersMsg inner, RegistersPage page ) ->
             withContext model (\context -> embed RegistersPage RegistersMsg (Page.Registers.update context inner page) model)
+
+        ( NoticesMsg inner, NoticesPage page ) ->
+            withContext model (\context -> embed NoticesPage NoticesMsg (Page.Notices.update context inner page) model)
 
         ( RegisterMsg inner, RegisterPage page ) ->
             withContext model
@@ -713,6 +717,12 @@ enter model =
 
                     Route.Register id ->
                         Page.Register.init context nonce id |> openWith RegisterPage RegisterMsg open
+
+                    Route.Notices ->
+                        Page.Notices.init context nonce model.query False |> openWith NoticesPage NoticesMsg open
+
+                    Route.NoticeNew ->
+                        Page.Notices.init context nonce model.query True |> openWith NoticesPage NoticesMsg open
 
                     Route.TimetableClashes ->
                         Page.Clashes.init context |> openWith ClashesPage ClashesMsg open

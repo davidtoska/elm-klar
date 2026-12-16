@@ -40,6 +40,8 @@ import Klar.Tabs as Tabs
 import Klar.Text as Text
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
+import Page.GuardianColumns as GuardianColumns
+import Page.StudentAttendance as Attendance
 import Route
 import Ui exposing (Effect(..))
 import WeekPlan
@@ -60,12 +62,14 @@ type alias Model =
     , consequences : Remote Consequences
     , keys : Api.Keys
     , week : WeekPlan.Model
+    , attendance : Attendance.Model
     }
 
 
 type Tab
     = OverviewTab
     | EnrolmentTab
+    | AttendanceTab
     | HistoryTab
 
 
@@ -94,6 +98,7 @@ type Msg
     | Cancel
     | Done (Result Api.Failure ())
     | WeekMsg WeekPlan.Msg
+    | AttendanceMsg Attendance.Msg
 
 
 init : Context -> String -> Int -> ( Model, Cmd Msg )
@@ -116,6 +121,7 @@ init context nonce id =
       , consequences = Remote.Loading
       , keys = Api.initKeys nonce
       , week = week
+      , attendance = Attendance.init context id
       }
     , Cmd.batch [ load context id, loadEnrolments context id, Cmd.map WeekMsg weekCmd ]
     )
@@ -194,12 +200,26 @@ update context msg model =
             in
             ( { model | guardians = table }, Cmd.map GuardiansMsg cmd, NoEffect )
 
+        AttendanceMsg inner ->
+            let
+                ( attendance, cmd, effect ) =
+                    Attendance.update context inner model.attendance
+            in
+            ( { model | attendance = attendance }, Cmd.map AttendanceMsg cmd, effect )
+
         TabsMsg inner ->
             let
                 ( tabs, cmd ) =
                     Tabs.update inner model.tabs
+
+                ( attendance, asked ) =
+                    if Tabs.active tabs == AttendanceTab then
+                        Attendance.activate context model.attendance
+
+                    else
+                        ( model.attendance, Cmd.none )
             in
-            ( { model | tabs = tabs }, Cmd.map TabsMsg cmd, NoEffect )
+            ( { model | tabs = tabs, attendance = attendance }, Cmd.batch [ Cmd.map TabsMsg cmd, Cmd.map AttendanceMsg asked ], NoEffect )
 
         GotEnrolments result ->
             let
@@ -421,7 +441,13 @@ view context model =
                  , Tabs.tab EnrolmentTab (say "Påmelding" "Enrolment" locale) |> Tabs.withPanel (\() -> enrolmentPanel context model)
                  ]
                     ++ (if hasDetail loaded then
-                            [ Tabs.tab HistoryTab (People.history locale) |> Tabs.withPanel (\() -> historyPanel context model) ]
+                            (if Context.can context "attendance.read" then
+                                [ Tabs.tab AttendanceTab (say "Fravær" "Attendance" locale) |> Tabs.withPanel (\() -> Html.map AttendanceMsg (Attendance.view context model.attendance)) ]
+
+                             else
+                                []
+                            )
+                                ++ [ Tabs.tab HistoryTab (People.history locale) |> Tabs.withPanel (\() -> historyPanel context model) ]
 
                         else
                             []
@@ -702,7 +728,7 @@ overview context model student =
                 [ Table.view GuardiansMsg
                     [ Table.ariaLabel (Copy.guardians locale)
                     , Table.settings settings
-                    , Table.columns (guardianColumns locale)
+                    , Table.columns (GuardianColumns.columns locale)
                     , Table.rowId guardianIds .id
                     , Table.remote (Remote.Loaded detail.guardians)
                     ]
@@ -753,43 +779,3 @@ address detail =
 guardianIds : Ids.Ids Int
 guardianIds =
     Ids.int
-
-
-guardianColumns : Locale -> List (Table.Column GuardianRef Msg)
-guardianColumns locale =
-    [ Table.text (Table.columnId "name") (People.name locale) .name [ Table.minWidth 200 ]
-    , Table.text (Table.columnId "relation") (relationLabel locale) (\g -> relationName locale g.relation) [ Table.width 120 ]
-    , Table.text (Table.columnId "email") (People.email locale) .email [ Table.minWidth 220 ]
-    , Table.text (Table.columnId "phone") (People.phone locale) .phone [ Table.width 140 ]
-    , Table.text (Table.columnId "primary") (People.primaryGuardian locale) (\g -> primaryText locale g) [ Table.width 140 ]
-    ]
-
-
-primaryText : Locale -> GuardianRef -> String
-primaryText locale g =
-    if g.isPrimary then
-        People.primaryGuardian locale
-
-    else
-        ""
-
-
-relationLabel : Locale -> String
-relationLabel locale =
-    Locale.pick locale { nb = "Relasjon", en = "Relation" }
-
-
-relationName : Locale -> String -> String
-relationName locale relation =
-    case relation of
-        "mother" ->
-            Locale.pick locale { nb = "Mor", en = "Mother" }
-
-        "father" ->
-            Locale.pick locale { nb = "Far", en = "Father" }
-
-        "guardian" ->
-            Copy.guardian locale
-
-        _ ->
-            Locale.pick locale { nb = "Annen", en = "Other" }

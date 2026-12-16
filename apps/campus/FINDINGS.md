@@ -167,3 +167,10 @@
 ## F7 and the physics section (S12, B21)
 
 The plan puts Yusuf Farah (11B) in Physics 11-1, but the core enrolment by group gives 11B Physics 11-2 (11-1 belongs to 11A, Ingrid's). The seed plants the F7 shares on whichever Physics 11 and English 11 section he is in: 12.5 % and 8 % of the lessons, rounded to whole lessons (exact when the count divides by 8 and 25); at the small seed Physics gets at least one absence (over 10 %) and English none (under). `TestYusufShares` checks it. Moving him to Physics 11-1 needs a block check in `seed_enrolment.go`; left to the orchestrator.
+
+## S13 notes (B21, L12)
+
+- "Chronic absence" has two rules. The plan's rule (10 % or more of at least 20 marks absent or excused over 30 days) does not list Yusuf Farah: F7 plants his absence in two courses only, so overall he is near 3 %. The students filter therefore also counts a Year 11-13 student with undocumented absence over the school's limit in one course of the term (`server/chronic.go`). Both are in one SQL condition; the follow-up queue of S26 may split them.
+- The attendance column of the students list is the share of marks that were neither absent nor excused over the last 30 days, read from `student_days` (kept equal to the marks by every write). The per-course share on the student tab is absent marks over marks of that student and section, read from `attendance_marks`.
+- A server search for a student matches `sort_name` ("haugen emma") and the number, so the words "Emma Haugen" find nothing; the notice drawer's student box needs "Haugen" or "Emma". A multi-word match would be one more `Search` column in `studentsSpec`.
+- `Page.Notices` writes the list query to the address only after the person changes it, not when the page opens, because the page is rebuilt on every address change (Main.elm has 7 lines to spare; a `kept` model would take 15). Back inside the list therefore restarts it.

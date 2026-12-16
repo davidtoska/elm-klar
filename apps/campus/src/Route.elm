@@ -31,6 +31,8 @@ type Route
     | TimetableClashes
     | Registers
     | Register Int
+    | Notices
+    | NoticeNew
     | Sections
     | SectionDetail Int
     | SectionRoster Int
@@ -44,7 +46,7 @@ type Route
 -}
 all : List Route
 all =
-    [ Start, Students, Guardians, Courses, Sections, StaffList, Rooms, Timetable, Registers, Search, Portal, Settings ]
+    [ Start, Students, Guardians, Courses, Sections, StaffList, Rooms, Timetable, Registers, Notices, Search, Portal, Settings ]
 
 
 {-| The first page of a person: the portal for a guardian, the start page for staff.
@@ -117,6 +119,12 @@ permission route =
         Register _ ->
             Just "attendance.read"
 
+        Notices ->
+            Just "attendance.read"
+
+        NoticeNew ->
+            Just "attendance.amend"
+
         Sections ->
             Just "section.read"
 
@@ -178,6 +186,9 @@ section route =
 
         Register _ ->
             Registers
+
+        NoticeNew ->
+            Notices
 
         SectionDetail _ ->
             Sections
@@ -248,6 +259,12 @@ toString route =
         Register id ->
             "attendance/lessons/" ++ String.fromInt id
 
+        Notices ->
+            "attendance/notices"
+
+        NoticeNew ->
+            "attendance/notices/new"
+
         Sections ->
             "sections"
 
@@ -310,6 +327,8 @@ parser =
         , Parser.map TimetableClashes (Parser.s "timetable" </> Parser.s "clashes")
         , Parser.map Registers (Parser.s "attendance")
         , Parser.map Register (Parser.s "attendance" </> Parser.s "lessons" </> Parser.int)
+        , Parser.map Notices (Parser.s "attendance" </> Parser.s "notices")
+        , Parser.map NoticeNew (Parser.s "attendance" </> Parser.s "notices" </> Parser.s "new")
         , Parser.map Sections (Parser.s "sections")
         , Parser.map SectionDetail (Parser.s "sections" </> Parser.int)
         , Parser.map SectionRoster (Parser.s "sections" </> Parser.int </> Parser.s "roster")
@@ -401,6 +420,12 @@ title locale route =
 
         Register _ ->
             Locale.pick locale { nb = "Fravær", en = "Register" }
+
+        Notices ->
+            Locale.pick locale { nb = "Fraværsmeldinger", en = "Absence notices" }
+
+        NoticeNew ->
+            Locale.pick locale { nb = "Registrer fraværsmelding", en = "Record absence notice" }
 
         Sections ->
             Locale.pick locale { nb = "Undervisningsgrupper", en = "Sections" }

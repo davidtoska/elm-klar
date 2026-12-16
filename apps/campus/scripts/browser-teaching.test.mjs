@@ -135,3 +135,107 @@ test('a series change keeps a lesson whose register is taken (after J1, which ta
   assert.equal(after.room, taken.room, 'the lesson with a register stays where it was');
   assert.equal(after.registerStatus, 'taken');
 });
+
+// S13 -------------------------------------------------------------------------------------------
+
+const frames = () => page.evaluate('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))');
+const absentOn = async (cookie) => (await api(server.url, cookie, 'GET', `/api/attendance/day?date=${today}`)).body.items.find((l) => l.absent > 0);
+
+test('J2 absence notice: the office records one for Emma, the register already taken changes (1 mark) and its counters agree; deleting the notice gives the mark back', { timeout: 150000 }, async () => {
+  const marte = await apiSignIn(server.url, people.marte);
+  const lesson = await absentOn(marte);
+  assert.ok(lesson, 'Emma is absent in a register taken today');
+  await signIn(page, server.url, people.marte, '/attendance/notices');
+  await see(page, 'Absence notices');
+  await page.click('#notice-new');
+  await page.wait('!!document.querySelector("#notice-form")', 'the notice drawer');
+
+  // the student by server search, the day, the reason
+  await page.click('#notice-student');
+  await page.paste('Haugen');
+  await see(page, 'Emma Haugen');
+  await page.click('[role=option]');
+  await page.text('#notice-period-from', today);
+  await page.text('#notice-period-to', today);
+  await page.click('#notice-reason');
+  await page.click('[role=option]', 'Illness');
+  await see(page, '1 mark in a register already taken will change');
+  await page.click('#notice-save');
+  await see(page, '1 mark in a register already taken changed');
+
+  const notices = (await api(server.url, marte, 'GET', '/api/absence-notices?q=Haugen')).body.items;
+  const mine = notices.find((n) => n.student === 'Emma Haugen');
+  assert.ok(mine, 'the notice is in the list');
+  const register = (await api(server.url, marte, 'GET', `/api/lessons/${lesson.id}/register`)).body;
+  const emma = register.rows.find((r) => r.name === 'Emma Haugen');
+  assert.equal(emma.status, 'excused');
+  assert.equal(emma.noticeId, mine.id);
+  const counted = (await api(server.url, marte, 'GET', `/api/attendance/day?date=${today}`)).body.items.find((l) => l.id === lesson.id);
+  const byRows = (status) => register.rows.filter((r) => r.status === status).length;
+  assert.deepEqual([counted.absent, counted.excused], [byRows('absent'), byRows('excused')], 'the lesson counters agree with its marks');
+  assert.equal(counted.excused, lesson.excused + 1);
+
+  // deleting it gives the mark back
+  await page.click(`#notice-delete-${mine.id}`);
+  await page.click('[role=alertdialog] button, [role=dialog] button', 'Delete');
+  await see(page, 'changed');
+  const again = (await api(server.url, marte, 'GET', `/api/lessons/${lesson.id}/register`)).body.rows.find((r) => r.name === 'Emma Haugen');
+  assert.equal(again.status, 'absent');
+  assert.deepEqual(problems(page, expected), []);
+});
+
+test('the palette action "Record absence notice" opens the same drawer from any screen', { timeout: 90000 }, async () => {
+  await signIn(page, server.url, people.marte, '/students');
+  await see(page, 'Students');
+  await page.key('k', ctrl);
+  await page.paste('absence notice');
+  await page.wait('!!document.querySelector("[role=option]")', 'the palette options');
+  await page.click('[role=option]', 'Record absence notice');
+  await page.wait('!!document.querySelector("#notice-form")', 'the notice drawer');
+  await see(page, 'Record absence notice');
+  assert.deepEqual(problems(page, expected), []);
+});
+
+test('the student Attendance tab: Yusuf Farah is over the limit in Physics, under it in English, and a missed period is not a whole day away', { timeout: 120000 }, async () => {
+  const marte = await apiSignIn(server.url, people.marte);
+  const yusuf = (await api(server.url, marte, 'GET', '/api/students?q=S-20006')).body.items[0];
+  await signIn(page, server.url, people.marte, `/students/${yusuf.id}`);
+  await see(page, 'Student');
+  await page.click('[role=tab]', 'Attendance');
+  await see(page, 'Over the limit');
+  assert.equal(await page.evaluate(`[...document.querySelectorAll('tr, [role=row]')].filter((r) => /Physics 11/.test(r.innerText) && /Over the limit/.test(r.innerText)).length`), 1);
+  assert.equal(await page.evaluate(`[...document.querySelectorAll('tr, [role=row]')].filter((r) => /English 11/.test(r.innerText) && /Over the limit/.test(r.innerText)).length`), 0);
+  // the week with his absent period
+  const data = (await api(server.url, marte, 'GET', `/api/students/${yusuf.id}/attendance?week=2026-12-11`)).body;
+  const missed = data.week.marks.find((m) => m.status === 'absent');
+  assert.ok(missed, 'he missed a period in the week before');
+  await page.click('#attendance-week-previous');
+  await page.wait(`!!document.querySelector('[title="${missed.course}: absent"]')`, 'the missed period in the week table');
+  assert.ok(await page.evaluate('document.body.innerText.includes("Part of the day")'), 'a part of the day, not the whole day');
+  assert.ok(!(await page.evaluate('document.body.innerText.includes("Whole day")')), 'no day is marked whole');
+  assert.deepEqual(await checkPage(page), []);
+  assert.deepEqual(problems(page, expected), []);
+});
+
+test('the students list: the chronic absence filter lists Yusuf Farah and the column shows the 30-day rate', { timeout: 90000 }, async () => {
+  await signIn(page, server.url, people.marte, '/students');
+  await see(page, 'Attendance 30 days');
+  await page.click('#student-chronic');
+  await see(page, 'S-20006');
+  await page.wait('location.search.includes("chronic=true")', 'the filter in the address');
+  const marte = await apiSignIn(server.url, people.marte);
+  const chronic = (await api(server.url, marte, 'GET', '/api/students?chronic=true&pageSize=200')).body;
+  assert.ok(chronic.items.some((s) => s.number === 'S-20006'));
+  assert.ok(await page.evaluate('document.body.innerText.includes("Farah")'));
+  assert.deepEqual(problems(page, expected), []);
+});
+
+test('a register older than 7 days is locked for the teacher, with the reason on the page', { timeout: 90000 }, async () => {
+  const ingrid = await apiSignIn(server.url, people.ingrid);
+  const old = (await api(server.url, ingrid, 'GET', '/api/attendance/day?date=2026-12-04')).body.items.find((l) => l.state === 'taken');
+  assert.ok(old, 'Ingrid has a register from 4 December');
+  await signIn(page, server.url, people.ingrid, `/attendance/lessons/${old.id}`);
+  await see(page, 'locked after 7 days');
+  assert.equal(await page.evaluate('document.querySelector("#register-save")?.disabled ?? true'), true);
+  assert.deepEqual(problems(page, expected), []);
+});

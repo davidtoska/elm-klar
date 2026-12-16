@@ -17,7 +17,7 @@ suite =
     describe "StudentFilters"
         [ test "the address round trips through the filters" <|
             \_ ->
-                Expect.equal { year = "10", group = "3", status = "leave" }
+                Expect.equal { year = "10", group = "3", status = "leave", chronic = "" }
                     (Filters.fromQuery "yearLevel=10&group=3&status=leave&page=2")
         , test "a value the server would refuse is dropped" <|
             \_ ->
@@ -26,20 +26,27 @@ suite =
             \_ ->
                 let
                     f =
-                        { year = "10", group = "3", status = "active" }
+                        { year = "10", group = "3", status = "active", chronic = "true" }
                 in
                 Expect.equal f (Filters.fromRule Locale.en groups (Filters.ruleOf f))
         , test "the empty filters make an empty rule and come back empty" <|
             \_ -> Expect.equal noFilters (Filters.fromRule Locale.en groups (Filters.ruleOf noFilters))
-        , test "the two seeded views are Year 10 and On leave" <|
+        , test "the seeded views are Year 10, On leave and Chronic absence" <|
             \_ ->
-                Expect.equal [ "Year 10", "On leave" ]
+                Expect.equal [ "Year 10", "On leave", "Chronic absence" ]
                     (Filters.seededViews Locale.en |> List.map .name)
         , test "a seeded view applies as its filter" <|
             \_ ->
                 Filters.seededViews Locale.en
                     |> List.map (\v -> Filters.fromRule Locale.en groups v.rule)
-                    |> Expect.equal [ { noFilters | year = "10" }, { noFilters | status = "leave" } ]
+                    |> Expect.equal [ { noFilters | year = "10" }, { noFilters | status = "leave" }, { noFilters | chronic = "true" } ]
         , test "everything that is set is in the address" <|
-            \_ -> Expect.equal [ ( "yearLevel", "10" ), ( "status", "leave" ) ] (Filters.params { year = "10", group = "", status = "leave" })
+            \_ -> Expect.equal [ ( "yearLevel", "10" ), ( "status", "leave" ) ] (Filters.params { noFilters | year = "10", status = "leave" })
+        , test "chronic absence is in the address only when it is on, and only as true" <|
+            \_ ->
+                Expect.equal ( [ ( "chronic", "true" ) ], "true", "" )
+                    ( Filters.params (Filters.setChronic True noFilters)
+                    , (Filters.fromQuery "chronic=true").chronic
+                    , (Filters.fromQuery "chronic=maybe").chronic
+                    )
         ]

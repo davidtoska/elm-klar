@@ -7,6 +7,7 @@ module Page.StudentFilters exposing
     , params
     , ruleOf
     , seededViews
+    , setChronic
     , setGroup
     , setStatus
     , setYear
@@ -30,12 +31,27 @@ type alias Filters =
     { year : String
     , group : String
     , status : String
+    , chronic : String
     }
 
 
 noFilters : Filters
 noFilters =
-    { year = "", group = "", status = "" }
+    { year = "", group = "", status = "", chronic = "" }
+
+
+{-| Chronic absence on or off.
+-}
+setChronic : Bool -> Filters -> Filters
+setChronic on filters =
+    { filters
+        | chronic =
+            if on then
+                "true"
+
+            else
+                ""
+    }
 
 
 setYear : String -> Filters -> Filters
@@ -69,6 +85,7 @@ params f =
         [ ( "yearLevel", f.year )
         , ( "group", f.group )
         , ( "status", f.status )
+        , ( "chronic", f.chronic )
         ]
 
 
@@ -104,6 +121,7 @@ fromQuery query =
     { year = known years (get "yearLevel")
     , group = whole (get "group")
     , status = known statuses (get "status")
+    , chronic = known [ "true" ] (get "chronic")
     }
 
 
@@ -117,6 +135,7 @@ fields locale groups =
         (List.map (\g -> { value = String.fromInt g.id, label = g.name }) groups)
         .group
     , Rule.choiceField "status" (Locale.pick locale { nb = "Status", en = "Status" }) (List.map (\s -> { value = s, label = Copy.statusName locale s }) statuses) .status
+    , Rule.choiceField "chronic" (Locale.pick locale { nb = "Kronisk fravær", en = "Chronic absence" }) [ { value = "true", label = Locale.pick locale { nb = "Ja", en = "Yes" } } ] (\_ -> "")
     ]
 
 
@@ -135,7 +154,7 @@ fromRule locale groups rule =
         one name =
             Rule.valuesOf (fields locale groups) name rule |> Maybe.andThen List.head |> Maybe.withDefault ""
     in
-    { year = one "yearLevel", group = one "group", status = one "status" }
+    { year = one "yearLevel", group = one "group", status = one "status", chronic = one "chronic" }
 
 
 describe : Locale -> List Group -> Filters -> String
@@ -151,4 +170,6 @@ seededViews locale =
         |> SavedViews.withKey "year-10"
     , SavedViews.savedView (Locale.pick locale { nb = "I permisjon", en = "On leave" }) (ruleOf { noFilters | status = "leave" })
         |> SavedViews.withKey "on-leave"
+    , SavedViews.savedView (Locale.pick locale { nb = "Kronisk fravær", en = "Chronic absence" }) (ruleOf { noFilters | chronic = "true" })
+        |> SavedViews.withKey "chronic-absence"
     ]

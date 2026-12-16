@@ -26,6 +26,7 @@ import Page.Guardian
 import Page.Guardians
 import Page.NoAccess
 import Page.NotFound
+import Page.Notices
 import Page.Portal
 import Page.Register
 import Page.Registers
@@ -117,6 +118,9 @@ viewShell model session =
                         StudentPage page ->
                             List.map (Overlay.map StudentMsg) (Page.Student.overlays (Context.fromSession model.settings model.seed session) page)
 
+                        NoticesPage page ->
+                            List.map (Overlay.map NoticesMsg) (Page.Notices.overlays (Context.fromSession model.settings model.seed session) page)
+
                         SectionPage page ->
                             List.map (Overlay.map SectionMsg) (Page.Section.overlays (Context.fromSession model.settings model.seed session) page)
 
@@ -193,6 +197,9 @@ viewOpen model context =
 
         ( _, ClashesPage page ) ->
             Html.map ClashesMsg (Page.Clashes.view context page)
+
+        ( _, NoticesPage page ) ->
+            Html.map NoticesMsg (Page.Notices.view context page)
 
         ( _, RegistersPage page ) ->
             Html.map RegistersMsg (Page.Registers.view context page)

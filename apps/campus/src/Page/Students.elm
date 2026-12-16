@@ -17,6 +17,7 @@ import Json.Encode as Encode
 import Klar.Button as Button
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.EmptyState as EmptyState
+import Klar.Format as Format
 import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
@@ -30,6 +31,7 @@ import Klar.SegmentedControl as SegmentedControl
 import Klar.Select as Select
 import Klar.ServerList as ServerList
 import Klar.Settings as Settings
+import Klar.Switch as Switch
 import Klar.Table as Table
 import Klar.Theme as Theme
 import Page.ListKit as ListKit
@@ -82,6 +84,7 @@ type Msg
     | GotGroups (Result Api.Failure (List Group))
     | YearChosen String
     | StatusChosen String
+    | ChronicChosen Bool
     | GroupMsg (Select.Msg Int)
     | ClearFilters
     | ViewsMsg SavedViews.Msg
@@ -183,6 +186,9 @@ update context msg model =
 
         StatusChosen status ->
             toAddress { model | filters = Filters.setStatus status model.filters }
+
+        ChronicChosen on ->
+            toAddress { model | filters = Filters.setChronic on model.filters }
 
         GroupMsg inner ->
             let
@@ -524,6 +530,10 @@ columns settings locale =
     , Table.text (Table.columnId "group") (People.groupLabel locale) .group [ Table.width 100 ]
     , Table.badge (Table.columnId "status") (People.filterStatus locale) (\s -> ( Ui.statusTone s.status, Copy.statusName locale s.status )) []
     , Table.text (Table.columnId "primaryGuardian") (People.primaryGuardian locale) (\s -> Maybe.withDefault "" s.primaryGuardian) [ Table.minWidth 180, Table.unsortable ]
+    , Table.text (Table.columnId "attendance")
+        (Locale.pick locale { nb = "Oppmøte 30 dager", en = "Attendance 30 days" })
+        (\s -> s.attendanceBp |> Maybe.map (\bp -> Format.percent locale 1 (toFloat bp / 10000)) |> Maybe.withDefault "")
+        [ Table.alignRight, Table.width 150 ]
     ]
 
 
@@ -653,6 +663,13 @@ view context model =
                     , SegmentedControl.selected f.status
                     , SegmentedControl.onChange StatusChosen
                     ]
+                , Switch.view
+                    [ Switch.id "student-chronic"
+                    , Switch.label (Locale.pick locale { nb = "Kronisk fravær", en = "Chronic absence" })
+                    , Switch.checked (f.chronic == "true")
+                    , Switch.onCheck ChronicChosen
+                    , Switch.settings settings
+                    ]
                 , Select.view GroupMsg
                     [ Select.label (People.filterGroup locale)
                     , Select.options (List.map (\g -> Select.option g.id g.name) model.groups)
@@ -680,7 +697,7 @@ view context model =
                 , Table.searchable
                 , Table.searchPlaceholder (People.search locale)
                 , Table.pageSizes [ 25, 50, 100 ]
-                , Table.sortableColumns (List.map Table.columnId [ "number", "name", "yearLevel", "group", "status" ])
+                , Table.sortableColumns (List.map Table.columnId [ "number", "name", "yearLevel", "group", "status", "attendance" ])
                 , Table.selectable
                 , Table.bulkActions (bulkButtons context model)
                 , Table.exportCsv "students.csv"

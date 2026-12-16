@@ -38,6 +38,7 @@ type alias StudentRow =
     , full : Bool
     , email : Maybe String
     , primaryGuardian : Maybe String
+    , attendanceBp : Maybe Int
     }
 
 
@@ -140,6 +141,7 @@ studentRowDecoder =
         |> req "view" (Decode.map (\view -> view == "full") Decode.string)
         |> Decode.andThen (\build -> Decode.map build (maybeString "email"))
         |> Decode.andThen (\build -> Decode.map build (maybeString "primaryGuardian"))
+        |> Decode.andThen (\build -> Decode.map build (maybeInt "attendanceBp"))
 
 
 {-| The trail of a record: `[{ id, at, user, action, summary, detail }]` where `detail` is the

@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"strconv"
+	"time"
 )
 
 var studentStatuses = []string{"active", "leave", "graduated", "withdrawn"}
@@ -25,7 +26,9 @@ type studentRow struct {
 	Phone     *string `json:"phone,omitempty"`
 	// PrimaryGuardian is empty in a limited row (S4).
 	PrimaryGuardian *string `json:"primaryGuardian,omitempty"`
-	notes           string
+	// AttendanceBp is the share of present marks over the last 30 days (S13); absent without marks.
+	AttendanceBp *int `json:"attendanceBp,omitempty"`
+	notes        string
 }
 
 const primaryGuardianSQL = `COALESCE((SELECT gu.first_name||' '||gu.last_name FROM student_guardians sg JOIN guardians gu ON gu.id=sg.guardian_id
@@ -34,11 +37,14 @@ const primaryGuardianSQL = `COALESCE((SELECT gu.first_name||' '||gu.last_name FR
 // studentsSpec is the filter set of the students list; the list, the export and the bulk
 // actions all read their matching rows through it, so they cannot disagree.
 func (c *Ctx) studentsSpec() (*klar.List, error) {
+	today := schoolDate(c.Now())
+	t, _ := time.Parse("2006-01-02", today)
+	since := t.AddDate(0, 0, -30).Format("2006-01-02")
 	l := &klar.List{
-		Columns: `s.id,s.number,s.first_name,s.last_name,s.year_level,s.group_id,COALESCE(g.name,''),s.status,s.version,s.email,s.phone,` + primaryGuardianSQL + `,s.notes`,
+		Columns: `s.id,s.number,s.first_name,s.last_name,s.year_level,s.group_id,COALESCE(g.name,''),s.status,s.version,s.email,s.phone,` + primaryGuardianSQL + `,s.notes,` + attendanceRate(since, today),
 		From:    `students s LEFT JOIN groups g ON g.id=s.group_id`,
 		Sorts: map[string]string{"name": "s.sort_name", "number": "s.number", "yearLevel": "s.year_level",
-			"group": "COALESCE(g.name,'')", "status": "s.status"},
+			"group": "COALESCE(g.name,'')", "status": "s.status", "attendance": attendanceRate(since, today)},
 		Sort: "name", Key: "s.id",
 	}
 	years, err := c.Ints("yearLevel")
@@ -74,6 +80,13 @@ func (c *Ctx) studentsSpec() (*klar.List, error) {
 	if to != "" {
 		l.Where("s.enrolled_on <= ?", to)
 	}
+	chronic, err := c.Bool("chronic")
+	if err != nil {
+		return nil, err
+	}
+	if chronic != nil && *chronic {
+		l.Where(chronicCondition(since, today, currentTermID(c.DB, today)))
+	}
 	l.Search(c.Param("q"), "s.sort_name", "s.number")
 	return l, nil
 }
@@ -85,7 +98,8 @@ func (c *Ctx) scanStudentRow(groupsFull map[int64]bool) func(*sql.Rows) (student
 		var r studentRow
 		var group sql.NullInt64
 		var email, phone, guardian, notes string
-		if err := rows.Scan(&r.ID, &r.Number, &r.FirstName, &r.LastName, &r.YearLevel, &group, &r.Group, &r.Status, &r.Version, &email, &phone, &guardian, &notes); err != nil {
+		var rate sql.NullInt64
+		if err := rows.Scan(&r.ID, &r.Number, &r.FirstName, &r.LastName, &r.YearLevel, &group, &r.Group, &r.Status, &r.Version, &email, &phone, &guardian, &notes, &rate); err != nil {
 			return r, err
 		}
 		if group.Valid {
@@ -96,6 +110,10 @@ func (c *Ctx) scanStudentRow(groupsFull map[int64]bool) func(*sql.Rows) (student
 			r.View = "full"
 			r.notes = notes
 			r.Email, r.Phone, r.PrimaryGuardian = &email, &phone, &guardian
+			if rate.Valid {
+				v := int(rate.Int64)
+				r.AttendanceBp = &v
+			}
 		}
 		return r, nil
 	}

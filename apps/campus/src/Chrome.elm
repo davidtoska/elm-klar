@@ -434,6 +434,13 @@ overlays env state =
                             else
                                 items
                        )
+                    |> (\items ->
+                            if List.member "attendance.amend" env.permissions then
+                                items ++ [ CommandPalette.item (Route.title locale Route.NoticeNew) (Go Route.NoticeNew) |> CommandPalette.withIcon Icon.plus ]
+
+                            else
+                                items
+                       )
                 )
     in
     [ CommandPalette.view PaletteMsg

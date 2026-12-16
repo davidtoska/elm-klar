@@ -20,6 +20,7 @@ import Page.CourseForm
 import Page.Courses
 import Page.Guardian
 import Page.Guardians
+import Page.Notices
 import Page.Portal
 import Page.Register
 import Page.Registers
@@ -64,6 +65,7 @@ type Page
     | TimetablePage Page.Timetable.Model
     | ClashesPage Page.Clashes.Model
     | RegistersPage Page.Registers.Model
+    | NoticesPage Page.Notices.Model
     | RegisterPage Page.Register.Model
     | SectionsPage Page.Sections.Model
     | SectionPage Page.Section.Model
@@ -122,6 +124,7 @@ type Msg
     | TimetableMsg Page.Timetable.Msg
     | ClashesMsg Page.Clashes.Msg
     | RegistersMsg Page.Registers.Msg
+    | NoticesMsg Page.Notices.Msg
     | RegisterMsg Page.Register.Msg
     | SectionsMsg Page.Sections.Msg
     | SectionMsg Page.Section.Msg
