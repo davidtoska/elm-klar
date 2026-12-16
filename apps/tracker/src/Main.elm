@@ -5,12 +5,11 @@ module; Main only holds what is shared between them. One port keeps the preferen
 `localStorage` (COMMON 1.14).
 -}
 
-import Api exposing (Failure, Session)
-import Api.Views
+import Api exposing (Session)
 import AppView
 import Browser
 import Browser.Navigation as Nav
-import Context exposing (Context, Out(..))
+import Driver exposing (addressOfTarget, carryOut, clearPages, endSession, enterRoute, guardForm, guardIssue, listKeysAfter, loadViews, step, storeProject, trackProject, withNav)
 import Events
 import Json.Decode as D
 import Json.Encode as E
@@ -21,14 +20,13 @@ import Klar.Menu as Menu
 import Klar.Settings as Settings
 import Klar.Shortcut as Shortcut
 import Klar.ShortcutHelp as ShortcutHelp
-import Navigation exposing (Entry(..))
+import Navigation exposing (Entry)
 import Page.Board as Board
 import Page.Dashboard as Dashboard
 import Page.Issue as Issue
 import Page.IssueForm as IssueForm
 import Page.Issues as Issues
 import Page.Logs as Logs
-import Page.MyIssues as MyIssues
 import Page.Projects as Projects
 import Page.QuickCreate as QuickCreate
 import Page.Search as Search
@@ -36,13 +34,13 @@ import Page.Settings as PageSettings
 import Page.SignIn as SignIn
 import Page.Sprints as Sprints
 import Page.Views as PageViews
-import Pages exposing (Pages)
+import Pages
 import Palette
 import Preferences
-import Route exposing (ProjectsTarget(..), Route(..), SprintsTarget(..))
-import Shortcuts exposing (Target(..))
+import Route exposing (Route(..))
+import Shortcuts
 import Time
-import Types exposing (Model, Msg(..), SessionState(..), context, draftFor, draftTaken, languageOf, localeOf, recentAfter, sessionOf, shortcutsOf)
+import Types exposing (Model, Msg(..), SessionState(..), context, languageOf, localeOf, recentAfter, sessionOf, shortcutsOf)
 import Url exposing (Url)
 
 
@@ -129,123 +127,6 @@ init flags url key =
       }
     , Cmd.batch [ Api.getIn (languageOf settings) "session" Api.sessionDecoder SessionReply, Cmd.map SignInMsg signInCmd ]
     )
-
-
-{-| The list the person came from, kept while issues are opened one after the other (`[` and `]`
-walk it); any other move forgets it.
--}
-listKeysAfter : Model -> Route -> List String
-listKeysAfter model target =
-    case ( model.route, target ) of
-        ( BacklogRoute, IssueRoute _ ) ->
-            Maybe.map Issues.visibleKeys model.pages.issues |> Maybe.withDefault []
-
-        ( MyRoute _, IssueRoute _ ) ->
-            Maybe.map Issues.visibleKeys model.pages.my |> Maybe.withDefault []
-
-        ( IssueRoute _, IssueRoute _ ) ->
-            model.listKeys
-
-        _ ->
-            []
-
-
-clearPages : Model -> Model
-clearPages model =
-    { model | pages = Pages.none }
-
-
-{-| The shell marks the entry of the route.
--}
-withNav : Model -> Model
-withNav model =
-    case sessionOf model of
-        Just session ->
-            { model | shell = AppShell.setPage (Navigation.entries (localeOf model) session model.views) (Navigation.entryOf model.route |> Maybe.withDefault EntryBacklog) model.shell }
-
-        Nothing ->
-            model
-
-
-
--- ENTERING A ROUTE
-
-
-{-| What a route needs once the person is known: a fresh page model and its first requests.
--}
-enterRoute : Model -> ( Model, Cmd Msg )
-enterRoute model0 =
-    let
-        model =
-            { model0 | sequence = model0.sequence + 1, guard = LeaveGuard.setDirty () False model0.guard }
-
-        ctx =
-            context model
-    in
-    case model.route of
-        BacklogRoute ->
-            let
-                ( page, cmd, outs ) =
-                    Issues.init ctx
-
-                ( entered, outCmd ) =
-                    carryOut outs { model | pages = (\p -> { p | issues = Just page }) model.pages }
-            in
-            ( entered, Cmd.batch [ Cmd.map IssuesMsg cmd, outCmd ] )
-
-        MyRoute tab ->
-            let
-                ( page, cmd, outs ) =
-                    MyIssues.init tab ctx
-
-                ( entered, outCmd ) =
-                    carryOut outs { model | pages = (\p -> { p | my = Just page }) model.pages }
-            in
-            ( entered, Cmd.batch [ Cmd.map MyMsg cmd, outCmd ] )
-
-        ViewsRoute ->
-            into ViewsMsg (\p s -> { s | views = Just p }) model PageViews.init
-
-        IssueRoute issueKey ->
-            into IssueMsg (\p s -> { s | issue = Just p }) model (Issue.init ctx issueKey)
-
-        NewIssueRoute ->
-            into IssueFormMsg (\p s -> { s | issueForm = Just p }) (draftTaken model) (IssueForm.init ctx IssueForm.Create (draftFor model))
-
-        EditIssueRoute issueKey ->
-            into IssueFormMsg (\p s -> { s | issueForm = Just p }) (draftTaken model) (IssueForm.init ctx (IssueForm.Edit issueKey) (draftFor model))
-
-        ProjectsRoute target ->
-            into ProjectsMsg (\p s -> { s | projects = Just p }) model (Projects.init ctx target)
-
-        SprintsRoute target ->
-            into SprintsMsg (\p s -> { s | sprints = Just p }) model (Sprints.init ctx target)
-
-        DashboardRoute ->
-            into DashboardMsg (\p s -> { s | dashboard = Just p }) model Dashboard.init
-
-        BoardRoute ->
-            into BoardMsg (\p s -> { s | board = Just p }) model (Board.init ctx.keySeed ctx.currentProject)
-
-        AuditRoute ->
-            into LogsMsg (\p s -> { s | logs = Just p }) model (Logs.init Logs.Audit)
-
-        ActivityRoute ->
-            into LogsMsg (\p s -> { s | logs = Just p }) model (Logs.init Logs.Feed)
-
-        SearchRoute ->
-            into SearchMsg (\p s -> { s | search = Just p }) model (Search.init ctx)
-
-        SettingsRoute ->
-            ( model, Cmd.none )
-
-        NotFoundRoute ->
-            ( model, Cmd.none )
-
-
-into : (pmsg -> Msg) -> (page -> Pages -> Pages) -> Model -> ( page, Cmd pmsg ) -> ( Model, Cmd Msg )
-into toMsg set model ( page, cmd ) =
-    ( { model | pages = set page model.pages }, Cmd.map toMsg cmd )
 
 
 
@@ -568,95 +449,6 @@ enterAddress url model shell shellCmd =
     trackProject entered |> Tuple.mapSecond (\c -> Cmd.batch [ shellCmd, enterCmd, c ])
 
 
-{-| Tell the guard whether the issue page holds unsaved work.
--}
-guardIssue : Model -> Model
-guardIssue model =
-    { model | guard = LeaveGuard.setDirty () (Maybe.map Issue.isDirty model.pages.issue |> Maybe.withDefault False) model.guard }
-
-
-{-| Tell the guard whether the issue form holds unsaved work.
--}
-guardForm : Model -> Model
-guardForm model =
-    { model | guard = LeaveGuard.setDirty () (Maybe.map IssueForm.isDirty model.pages.issueForm |> Maybe.withDefault False) model.guard }
-
-
-{-| Run one page's update and carry out what it asks for.
--}
-step :
-    (Pages -> Maybe page)
-    -> (page -> Pages -> Pages)
-    -> (pmsg -> Msg)
-    -> (Context -> pmsg -> page -> ( page, Cmd pmsg, List Out ))
-    -> pmsg
-    -> Model
-    -> ( Model, Cmd Msg )
-step get set toMsg run inner model =
-    case get model.pages of
-        Just page ->
-            let
-                ( next, cmd, requests ) =
-                    run (context model) inner page
-
-                ( done, doneCmd ) =
-                    carryOut requests { model | pages = set next model.pages }
-            in
-            ( done, Cmd.batch [ Cmd.map toMsg cmd, doneCmd ] )
-
-        Nothing ->
-            ( model, Cmd.none )
-
-
-carryOut : List Out -> Model -> ( Model, Cmd Msg )
-carryOut requests model =
-    List.foldl
-        (\request ( m, cmd ) ->
-            case request of
-                Notify text ->
-                    ( { m | notice = Just text }, cmd )
-
-                Go route ->
-                    ( m, Cmd.batch [ cmd, Nav.pushUrl m.key (Route.href route) ] )
-
-                SessionEnded ->
-                    ( endSession m, cmd )
-
-                ReplaceAddress address ->
-                    ( m, Cmd.batch [ cmd, Nav.replaceUrl m.key address ] )
-
-                KeepDraft saved ->
-                    ( { m | draft = Just ( Route.href m.route, saved ) }, cmd )
-
-                ReplaceQuery query ->
-                    ( m
-                    , Cmd.batch
-                        [ cmd
-                        , Nav.replaceUrl m.key
-                            (if query == "" then
-                                Route.href m.route
-
-                             else
-                                Route.href m.route ++ "?" ++ query
-                            )
-                        ]
-                    )
-
-                RefreshViews ->
-                    ( m, Cmd.batch [ cmd, loadViews ] )
-        )
-        ( model, Cmd.none )
-        requests
-
-
-{-| The cookie is gone or was refused: show the sign-in page on the same address, so that
-signing in returns to it. The page models go, so no data of the last person stays.
--}
-endSession : Model -> Model
-endSession model =
-    clearPages { model | session = SignedOut, signIn = SignIn.clear model.signIn, notice = Nothing, guard = LeaveGuard.setDirty () False model.guard }
-
-
 signedIn : Session -> Model -> ( Model, Cmd Msg )
 signedIn session model =
     let
@@ -677,13 +469,6 @@ signedIn session model =
     trackProject entered |> Tuple.mapSecond (\c -> Cmd.batch [ enterCmd, c, loadViews ])
 
 
-{-| The views of the person for the navigation: the first five of their own.
--}
-loadViews : Cmd Msg
-loadViews =
-    Api.get "views?scope=issues" Api.Views.listDecoder ViewsLoaded
-
-
 savePrefs : Model -> ( Model, Cmd Msg )
 savePrefs model =
     ( { model | sequence = model.sequence + 1 }
@@ -699,43 +484,6 @@ savePrefs model =
             PreferencesSaved
         ]
     )
-
-
-{-| Where a `g` sequence goes: the project-bound ones need a current project, else the projects.
-`g l` is the open issues of the current project in All issues.
--}
-addressOfTarget : Model -> Target -> String
-addressOfTarget model target =
-    let
-        withProject toAddress =
-            case (context model).currentProject of
-                Just key ->
-                    toAddress key
-
-                Nothing ->
-                    Route.href (ProjectsRoute ProjectsListing)
-    in
-    case target of
-        Dashboard ->
-            Route.href (Maybe.map Navigation.home (sessionOf model) |> Maybe.withDefault DashboardRoute)
-
-        Backlog ->
-            withProject (\key -> Route.issuesWhere [ ( "project", key ), ( "category", "open" ) ])
-
-        Board ->
-            withProject (\_ -> Route.href BoardRoute)
-
-        Sprints ->
-            withProject (\_ -> Route.href (SprintsRoute SprintsListing))
-
-        Projects ->
-            Route.href (ProjectsRoute ProjectsListing)
-
-        Activity ->
-            Route.href ActivityRoute
-
-        Audit ->
-            Route.href AuditRoute
 
 
 {-| What a pick in the palette does.
@@ -772,32 +520,3 @@ choose choice model =
                 , Nav.pushUrl model.key (Route.href BoardRoute)
                 ]
             )
-
-
-storeProject : Model -> String -> Cmd Msg
-storeProject model key =
-    Api.send
-        { method = "PUT", path = "session/project", body = Just (E.object [ ( "project", E.string key ) ]), key = Just (model.seed ++ "-proj" ++ String.fromInt model.sequence ++ key) }
-        (D.succeed ())
-        ProjectStored
-
-
-{-| A project route for another project than the current one makes it current, here and on the server.
--}
-trackProject : Model -> ( Model, Cmd Msg )
-trackProject model =
-    case sessionOf model of
-        Just session ->
-            case Navigation.currentProject session.currentProject model.route of
-                Just key ->
-                    if Just key /= session.currentProject then
-                        ( { model | session = SignedIn { session | currentProject = Just key } }, storeProject model key )
-
-                    else
-                        ( model, Cmd.none )
-
-                Nothing ->
-                    ( model, Cmd.none )
-
-        Nothing ->
-            ( model, Cmd.none )

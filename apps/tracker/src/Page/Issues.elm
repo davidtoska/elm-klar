@@ -330,7 +330,12 @@ update ctx msg model =
                             Toast.push
                                 (toastWith ctx
                                     "undo"
-                                    (TextB.changedAndSkipped l applied.changed applied.skipped)
+                                    (if applied.deleted then
+                                        TextB.deletedMany l applied.changed applied.skipped
+
+                                     else
+                                        TextB.changedAndSkipped l applied.changed applied.skipped
+                                    )
                                     (if applied.operation > 0 then
                                         Just (TextB.undo l)
 
@@ -751,7 +756,15 @@ issueTable ctx model =
          ]
             ++ (if ctx.can "issue.bulk" then
                     [ Table.selectable
-                    , Table.bulkActions [ Button.view [ Button.small, Button.id "bulk-open", Button.onClick (OpenBulk "status"), Button.settings ctx.settings ] (Copy.editSelected l) ]
+                    , Table.bulkActions
+                        (Button.view [ Button.small, Button.id "bulk-open", Button.onClick (OpenBulk "status"), Button.settings ctx.settings ] (Copy.editSelected l)
+                            :: (if ctx.can "issue.delete" then
+                                    [ Button.view [ Button.small, Button.danger, Button.id "bulk-delete-open", Button.onClick (OpenBulk "delete"), Button.settings ctx.settings ] (TextB.rowDelete l) ]
+
+                                else
+                                    []
+                               )
+                        )
                     ]
 
                 else

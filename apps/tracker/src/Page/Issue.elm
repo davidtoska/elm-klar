@@ -28,7 +28,6 @@ import Api exposing (Failure, IssueDetail)
 import Api.Issues
 import Browser.Dom as Dom
 import Context exposing (Context, Out(..))
-import Copy
 import Copy.IssuePage as IP
 import Dict
 import Html exposing (Html)
@@ -52,6 +51,7 @@ import Page.Issue.Discuss as Discuss
 import Page.Issue.Relations as Relations
 import Page.Issue.Scope as Scope
 import Page.Issue.Send exposing (addCmd, loadActivity, nextKey, selectStep, send, withDetail)
+import Page.Issue.Settle as Settle
 import Page.Issue.Sync exposing (endedBy, problem, statusChange, syncControls)
 import Page.Issue.Types as Types exposing (Change, Msg(..), Save(..), canEditText, pageShortcuts, theirsText)
 import Page.Issue.View as View
@@ -524,134 +524,13 @@ update ctx msg model =
             Scope.update ctx msg model |> withNone
 
         Saved generation change (Ok ( detail, _ )) ->
-            if generation /= model.generation then
-                ( model, Cmd.none, [] )
-
-            else
-                let
-                    cleared =
-                        { model
-                            | detail = Remote.settle model.detail (Ok detail)
-                            , saves = Dict.remove change.field model.saves
-                            , changes = Dict.remove change.field model.changes
-                            , title =
-                                if change.field == "title" then
-                                    InlineEdit.saved model.title
-
-                                else
-                                    model.title
-                            , due =
-                                if change.field == "dueDate" then
-                                    InlineEdit.saved model.due
-
-                                else
-                                    model.due
-                            , descEditor =
-                                if change.field == "description" then
-                                    Nothing
-
-                                else
-                                    model.descEditor
-                            , conflict = Nothing
-                        }
-                            |> syncControls detail
-
-                    ( afterToast, toastCmd ) =
-                        if change.field == "status" then
-                            Toast.push
-                                [ Toast.tone Theme.Success
-                                , Toast.message (IP.moved (Settings.locale ctx.settings) change.text)
-                                , Toast.action (IP.undo (Settings.locale ctx.settings)) UndoLast
-                                , Toast.key "undo-status"
-                                , Toast.settings ctx.settings
-                                ]
-                                cleared.toasts
-
-                        else
-                            ( cleared.toasts, Cmd.none )
-                in
-                loadActivity { cleared | toasts = afterToast }
-                    |> addCmd (Cmd.map ToastMsg toastCmd)
-                    |> withNone
+            Settle.saved ctx generation change detail model
 
         Saved generation change (Err failure) ->
-            if generation /= model.generation then
-                ( model, Cmd.none, [] )
-
-            else if failure.code == "conflict" then
-                -- The 409 carries the issue as it is now (Remote.extension "current"): no second GET.
-                case Remote.extension "current" Api.issueDetailDecoder (Api.toProblem failure) of
-                    Just current ->
-                        update ctx (Conflicted generation change current) model
-
-                    Nothing ->
-                        ( { model | saves = Dict.insert change.field (Failed failure.message) model.saves }, Cmd.none, [] )
-
-            else
-                let
-                    message =
-                        Dict.get change.field failure.fields |> Maybe.withDefault failure.message
-
-                    failed =
-                        { model
-                            | saves = Dict.insert change.field (Failed message) model.saves
-                            , title =
-                                if change.field == "title" then
-                                    InlineEdit.failed (Api.toProblem failure) model.title
-
-                                else
-                                    model.title
-                            , due =
-                                if change.field == "dueDate" then
-                                    InlineEdit.failed (Api.toProblem failure) model.due
-
-                                else
-                                    model.due
-                        }
-                in
-                ( failed, Cmd.none, endedBy failure )
+            Settle.failed ctx generation change failure model
 
         Conflicted generation change current ->
-            if generation /= model.generation then
-                ( model, Cmd.none, [] )
-
-            else
-                let
-                    theirs =
-                        theirsText current change.field
-
-                    moved =
-                        { model | detail = Remote.settle model.detail (Ok current) }
-                in
-                if change.field == "description" then
-                    let
-                        ( modal, cmd ) =
-                            Modal.open "issue-detail" model.conflictModal
-                    in
-                    ( { moved | conflict = Just { change = change, theirs = theirs }, conflictModal = modal }
-                    , Cmd.map ConflictModalMsg cmd
-                    , []
-                    )
-
-                else
-                    ( { moved
-                        | saves = Dict.insert change.field (Failed (IP.conflictTitle (Settings.locale ctx.settings) (Copy.fieldName (Settings.locale ctx.settings) change.field))) moved.saves
-                        , title =
-                            if change.field == "title" then
-                                InlineEdit.failed (Remote.problem Remote.network |> Remote.withDetail (IP.conflictBody (Settings.locale ctx.settings))) model.title
-
-                            else
-                                model.title
-                        , due =
-                            if change.field == "dueDate" then
-                                InlineEdit.failed (Remote.problem Remote.network |> Remote.withDetail (IP.conflictBody (Settings.locale ctx.settings))) model.due
-
-                            else
-                                model.due
-                      }
-                    , Cmd.none
-                    , []
-                    )
+            Settle.conflicted ctx generation change current model
 
         Retry field ->
             case Dict.get field model.changes of

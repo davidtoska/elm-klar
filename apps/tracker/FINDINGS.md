@@ -18,8 +18,10 @@ not yet been driven in a browser (S3 forms, projects and sprints included).
   `init`, before `fromQueryString`; the arrow shows and the plain address has no `sort=`.
 - Row action "Open" is `Menu.link` with `Link.internal`, so Ctrl+click or the middle button opens a
   new tab; no workaround needed. The row's own `Table.onRowClick` still opens in the same tab.
-- The bulk dialog is still S2b's (`Page/BulkEdit.elm`); C4c ticks two rows, sets the priority in
-  the dialog and checks both issues through the API. S17 ports it.
+- The bulk dialog (`Page/BulkEdit.elm`) was ported in S17 and gained label fields and a delete mode (B22);
+  the J6 to J8 cases of `scripts/browser-bulk.test.mjs` tick two rows with Space and check both issues
+  through the API. The sprint field lost its `l` key to labels (it stays in the dialog). A browser case
+  that signs in as someone else must sign the session out first: `signIn` keeps an earlier cookie.
 
 ## S10 (15 Dec 2026)
 

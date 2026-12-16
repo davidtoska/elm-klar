@@ -43,7 +43,7 @@ import Page.QuickCreate as QuickCreate
 import Page.Search as Search
 import Page.Settings as PageSettings
 import Page.SignIn as SignIn
-import Page.Sprints as Sprints
+import Page.Sprints.Types as SprintsT
 import Page.Views as Views
 import Pages exposing (Pages)
 import Palette
@@ -114,7 +114,7 @@ type Msg
     | ProjectStored (Result Failure ())
     | NoOp
     | ProjectsMsg Projects.Msg
-    | SprintsMsg Sprints.Msg
+    | SprintsMsg SprintsT.Msg
     | BoardMsg Board.Msg
     | DashboardMsg Dashboard.Msg
     | LogsMsg Logs.Msg

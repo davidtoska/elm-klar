@@ -18,7 +18,7 @@ This is a work in progress, built in slices. See [SPEC.md](SPEC.md) for the targ
 - **Elm client** (`src/`, pages in `src/Page/`): sign-in, application shell with navigation,
   all issues (S11: `Klar.ServerList` with filter bar, quick pills, totals line, search, sort
   (Updated, newest first, by default), paging, the query in the address, row actions, bulk edit
-  of ticked rows),
+  of ticked rows or all matching with preview, Undo, label fields and bulk delete),
   issue detail (S12: every field saves at once through `PATCH` with merge and Undo: title, due date,
   status (machine and control), priority, assignee, estimate, sprint, epic and labels, each with the
   inline "not saved" and Retry and disabled with the permission named; description editor with the

@@ -1,19 +1,26 @@
 module Copy.Bulk exposing
-    ( back
+    ( addLabels
+    , back
     , categoryDone
     , categoryLabel
     , categoryStart
     , changedAndSkipped
+    , deleteConfirm
+    , deleteTitle
+    , deleteWarning
+    , deletedMany
     , deletedToast
     , downloadCsv
     , hint
     , keyHelp
+    , labelsHint
     , mixedStatusWhy
     , noPreview
     , preview
     , previewLine
     , previewing
     , reasonText
+    , removeLabels
     , restoreBanner
     , restoreIssue
     , rowDelete
@@ -227,3 +234,50 @@ restoreIssue l =
 keyHelp : Locale -> String -> String
 keyHelp l field =
     pick l ("Edit the selected issues: " ++ field) ("Rediger de valgte sakene: " ++ field)
+
+
+addLabels : Locale -> String
+addLabels l =
+    pick l "Add labels" "Legg til etiketter"
+
+
+removeLabels : Locale -> String
+removeLabels l =
+    pick l "Remove labels" "Fjern etiketter"
+
+
+labelsHint : Locale -> String
+labelsHint l =
+    pick l "Names separated by commas. A label the project does not have is skipped." "Navn skilt med komma. En etikett prosjektet ikke har, hoppes over."
+
+
+deleteTitle : Locale -> Bool -> Int -> String
+deleteTitle l allMatching count =
+    if allMatching then
+        pick l ("Delete all " ++ String.fromInt count ++ " matching issues?") ("Slette alle " ++ String.fromInt count ++ " treff?")
+
+    else
+        pick l ("Delete " ++ String.fromInt count ++ " issues?") ("Slette " ++ String.fromInt count ++ " saker?")
+
+
+deleteWarning : Locale -> String
+deleteWarning l =
+    pick l
+        "Nobody else sees the issues once they are deleted. An issue with sub-issues is skipped. You can undo this from the message that follows."
+        "Ingen andre ser sakene når de er slettet. En sak med deloppgaver hoppes over. Du kan angre fra meldingen som følger."
+
+
+deleteConfirm : Locale -> String
+deleteConfirm l =
+    pick l "Delete" "Slett"
+
+
+deletedMany : Locale -> Int -> Int -> String
+deletedMany l count skipped =
+    if skipped == 0 then
+        pick l (String.fromInt count ++ " issues deleted.") (String.fromInt count ++ " saker slettet.")
+
+    else
+        pick l
+            (String.fromInt count ++ " issues deleted, " ++ String.fromInt skipped ++ " skipped.")
+            (String.fromInt count ++ " saker slettet, " ++ String.fromInt skipped ++ " hoppet over.")

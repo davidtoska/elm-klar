@@ -13,7 +13,7 @@ import Page.Issues.Types as IssuesT
 import Page.Logs as Logs
 import Page.Projects as Projects
 import Page.Search as Search
-import Page.Sprints as Sprints
+import Page.Sprints.Types as SprintsT
 import Page.Views as Views
 
 
@@ -24,7 +24,7 @@ type alias Pages =
     , issue : Maybe Issue.Model
     , issueForm : Maybe IssueForm.Model
     , projects : Maybe Projects.Model
-    , sprints : Maybe Sprints.Model
+    , sprints : Maybe SprintsT.Model
     , board : Maybe Board.Model
     , dashboard : Maybe Dashboard.Model
     , logs : Maybe Logs.Model

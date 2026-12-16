@@ -32,7 +32,9 @@ Demo sign-in: eight people, see README. Other seeded users cannot sign in. Seed 
    Open / Assigned to me / Overdue, totals line from `/api/issues/summary`, `?parent=` tag, row
    actions Open (a link) and Assign to me, default sort Updated descending, the whole query in the
    address, bulk edit of ticked rows or all matching (a preview step says how many change and which
-   are skipped and why, then Apply; Undo toast and Ctrl+Z; `s a p l` on a selection), row action
+   are skipped and why, then Apply; Undo toast and Ctrl+Z; `s a p l` on a selection: status, assignee, priority, labels; the dialog has Add labels and Remove labels
+   as names separated by commas), Delete in the bulk bar (a confirm dialog that holds the focus on Cancel,
+   then an Undo toast: `set.delete`, which stands alone), row action
    Delete with Undo, CSV download link  [built, S11 (15 Dec 2026), S17 (16 Dec 2026)]
 
    Bulk rule (S17, 16 Dec 2026): bulk is no longer all or nothing. An issue that cannot take the

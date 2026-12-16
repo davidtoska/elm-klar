@@ -35,13 +35,14 @@ import Klar.Remote as Remote exposing (Remote)
 import Klar.Select as Select
 import Klar.Settings as Settings
 import Klar.Text as Text_
+import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 
 
 {-| What the page tells Main's list about the change that was written.
 -}
 type alias Applied =
-    { operation : Int, changed : Int, skipped : Int }
+    { operation : Int, changed : Int, skipped : Int, deleted : Bool }
 
 
 type Event
@@ -83,6 +84,9 @@ type alias Model =
     , priority : Select.State String
     , assignee : Select.State Int
     , sprint : Select.State String
+    , addLabels : String
+    , removeLabels : String
+    , deleting : Bool
     , users : Remote (List Api.User)
     , projects : Dict String Project
     , problem : List String
@@ -96,6 +100,8 @@ type Msg
     | PriorityMsg (Select.Msg String)
     | AssigneeMsg (Select.Msg Int)
     | SprintMsg (Select.Msg String)
+    | AddLabelsInput String
+    | RemoveLabelsInput String
     | UsersReply (Result Failure (List Api.User))
     | DetailReply String (Result Failure Api.ProjectDetail)
     | SprintsReply String (Result Failure (Api.Page Api.Sprint))
@@ -103,6 +109,7 @@ type Msg
     | Previewed (Result Failure Bulk.Answer)
     | Back
     | Apply
+    | DeleteNow
     | Applied_ (Result Failure Bulk.Answer)
     | Cancel
 
@@ -119,6 +126,9 @@ init prefix =
     , priority = Select.init "bulk-priority"
     , assignee = Select.init "bulk-assignee"
     , sprint = Select.init "bulk-sprint"
+    , addLabels = ""
+    , removeLabels = ""
+    , deleting = False
     , users = Remote.NotAsked
     , projects = Dict.empty
     , problem = []
@@ -133,7 +143,7 @@ open : String -> Opening -> Model -> ( Model, Cmd Msg )
 open opener opening model =
     let
         ( dialog, cmd ) =
-            Modal.open opener (Modal.setInitialFocus [ "bulk-" ++ opening.field ] model.dialog)
+            Modal.open opener (Modal.setInitialFocus [ focusOf opening.field ] model.dialog)
 
         loads =
             [ if Remote.isLoaded model.users then
@@ -171,16 +181,50 @@ open opener opening model =
         , priority = fresh.priority
         , assignee = fresh.assignee
         , sprint = fresh.sprint
+        , addLabels = ""
+        , removeLabels = ""
+        , deleting = opening.field == "delete"
         , users = Remote.refresh model.users
       }
     , Cmd.batch (Cmd.map DialogMsg cmd :: loads)
     )
 
 
-{-| The fields the person chose, as the server's `set`.
+{-| The control the dialog opens on: the field of the key, and for a delete the Cancel button.
+-}
+focusOf : String -> String
+focusOf field =
+    case field of
+        "delete" ->
+            "bulk-cancel"
+
+        "labels" ->
+            "bulk-labels"
+
+        _ ->
+            "bulk-" ++ field
+
+
+{-| Label names from a text of names separated by commas.
+-}
+namesOf : String -> List String
+namesOf text =
+    String.split "," text |> List.map String.trim |> List.filter (not << String.isEmpty)
+
+
+{-| The fields the person chose, as the server's `set`. A delete stands alone.
 -}
 setOf : Model -> List ( String, E.Value )
 setOf model =
+    if model.deleting then
+        [ ( "delete", E.bool True ) ]
+
+    else
+        fieldsOf model
+
+
+fieldsOf : Model -> List ( String, E.Value )
+fieldsOf model =
     List.filterMap identity
         [ Select.value model.status
             |> Maybe.map
@@ -207,7 +251,19 @@ setOf model =
                         Nothing ->
                             ( "sprint", E.string v )
                 )
+        , labelsSet "addLabels" model.addLabels
+        , labelsSet "removeLabels" model.removeLabels
         ]
+
+
+labelsSet : String -> String -> Maybe ( String, E.Value )
+labelsSet name text =
+    case namesOf text of
+        [] ->
+            Nothing
+
+        names ->
+            Just ( name, E.list E.string names )
 
 
 {-| A change of a field sends the person back to choosing: a preview of other fields is stale.
@@ -259,6 +315,26 @@ update msg model =
                     Select.update inner model.sprint
             in
             ( chosen { model | sprint = select }, Cmd.map SprintMsg cmd, Nothing )
+
+        AddLabelsInput text ->
+            ( chosen { model | addLabels = text }, Cmd.none, Nothing )
+
+        RemoveLabelsInput text ->
+            ( chosen { model | removeLabels = text }, Cmd.none, Nothing )
+
+        DeleteNow ->
+            if model.deleting && model.stage == Choose then
+                let
+                    set =
+                        setOf model
+
+                    ( key, keys ) =
+                        Api.keyFor (Bulk.body model.target set False) model.keys
+                in
+                ( { model | stage = Writing, keys = keys }, Bulk.apply key model.target set Applied_, Nothing )
+
+            else
+                ( model, Cmd.none, Nothing )
 
         UsersReply result ->
             ( { model | users = Remote.settle model.users (Result.mapError Api.failureProblem result) }, Cmd.none, Nothing )
@@ -332,7 +408,7 @@ update msg model =
             in
             ( { model | dialog = dialog, stage = Choose, keys = Api.keyDone model.keys }
             , Cmd.map DialogMsg cmd
-            , Just (Done { operation = answer.operationId, changed = answer.willChange, skipped = List.sum (List.map .count answer.skipped) })
+            , Just (Done { operation = answer.operationId, changed = answer.willChange, skipped = List.sum (List.map .count answer.skipped), deleted = model.deleting })
             )
 
         Applied_ (Err failure) ->
@@ -373,6 +449,22 @@ overlay { settings } model =
             List.isEmpty (setOf model)
 
         footer =
+            if model.deleting then
+                [ Button.view [ Button.id "bulk-cancel", Button.onClick Cancel, Button.disabled busy, Button.settings settings ] (Copy.cancel l)
+                , Button.view
+                    [ Button.id "bulk-delete-confirm"
+                    , Button.danger
+                    , Button.onClick DeleteNow
+                    , Button.loading (model.stage == Writing)
+                    , Button.settings settings
+                    ]
+                    (Text.deleteConfirm l)
+                ]
+
+            else
+                stageFooter
+
+        stageFooter =
             case model.stage of
                 Review answer ->
                     [ Button.view [ Button.id "bulk-back", Button.onClick Back, Button.settings settings ] (Text.back l)
@@ -390,7 +482,7 @@ overlay { settings } model =
                     [ Button.view [ Button.id "bulk-apply", Button.primary, Button.loading True, Button.settings settings ] (Copy.apply l) ]
 
                 _ ->
-                    [ Button.view [ Button.onClick Cancel, Button.settings settings ] (Copy.cancel l)
+                    [ Button.view [ Button.id "bulk-cancel", Button.onClick Cancel, Button.settings settings ] (Copy.cancel l)
                     , Button.view
                         [ Button.id "bulk-preview"
                         , Button.primary
@@ -403,12 +495,23 @@ overlay { settings } model =
                     ]
     in
     Modal.view DialogMsg
-        [ Modal.subtitle (Text.hint l)
+        [ Modal.subtitle
+            (if model.deleting then
+                Text.deleteWarning l
+
+             else
+                Text.hint l
+            )
         , Modal.footer footer
         , Modal.settings settings
         ]
         model.dialog
-        (Text.title l model.allMatching model.count)
+        (if model.deleting then
+            Text.deleteTitle l model.allMatching model.count
+
+         else
+            Text.title l model.allMatching model.count
+        )
         [ Layout.stack [ Layout.gap 4 ]
             ((if List.isEmpty model.problem then
                 Html.text ""
@@ -424,7 +527,11 @@ overlay { settings } model =
                             [ Text_.caption (Text.previewing l) ]
 
                         _ ->
-                            fieldViews l settings busy model
+                            if model.deleting then
+                                []
+
+                            else
+                                fieldViews l settings busy model
                    )
             )
         ]
@@ -523,6 +630,23 @@ fieldViews l settings busy model =
         , Select.settings settings
         ]
         model.sprint
+    , TextInput.view
+        [ TextInput.id "bulk-labels"
+        , TextInput.label (Text.addLabels l)
+        , TextInput.hint (Text.labelsHint l)
+        , TextInput.value model.addLabels
+        , TextInput.onInput AddLabelsInput
+        , TextInput.onEnter Preview
+        , TextInput.settings settings
+        ]
+    , TextInput.view
+        [ TextInput.id "bulk-remove-labels"
+        , TextInput.label (Text.removeLabels l)
+        , TextInput.value model.removeLabels
+        , TextInput.onInput RemoveLabelsInput
+        , TextInput.onEnter Preview
+        , TextInput.settings settings
+        ]
     , Text_.caption
         (if busy then
             Text.previewing l

@@ -151,3 +151,81 @@ test('C15 export, the CSV half: the link answers text/csv with total + 1 lines f
   assert.ok(text.includes("'=SUM") || total > 0);
   assert.deepEqual(problems(page, expectedRefusals), []);
 });
+
+// Two rows ticked with Space, the way J6 does it; the first two rows of the list are returned.
+async function tickTwo(cookie) {
+  await goto(page, `${server.url}/issues?rule=${ruleOf(cond('project', 'is', 'WEB'), cond('category', 'is', 'open'), cond('type', 'is', 'task'))}&size=25&sort=key&dir=asc`);
+  await ready();
+  const list = (await api(server.url, cookie, 'GET', '/api/issues?project=WEB&category=open&type=task&sort=key&dir=asc&pageSize=25')).body;
+  await page.evaluate(`document.querySelector('tbody tr[tabindex]').focus()`);
+  await page.key(' ');
+  await page.key('ArrowDown');
+  await page.key(' ');
+  await page.wait(`Array.from(document.querySelectorAll('tbody input[type=checkbox]')).filter(c => c.checked).length === 2 && !!document.querySelector('#bulk-open')`, 'two rows selected');
+  return list.items.slice(0, 2);
+}
+
+async function pressUndo() {
+  await page.wait(`Array.from(document.querySelectorAll('button')).some(e => e.textContent.trim() === 'Undo')`, 'the Undo button of the toast');
+  await page.evaluate(`Array.from(document.querySelectorAll('button')).find(e => e.textContent.trim() === 'Undo').setAttribute('data-press', 'now')`);
+  await page.click('[data-press="now"]');
+}
+
+test('J7 bulk labels: l opens the dialog on Add labels, the label is added to both issues, Undo takes it off', { timeout: 240000 }, async () => {
+  const cookie = await apiSignIn(server.url, people.mia);
+  await signIn(page, server.url, people.mia);
+  const projects = (await api(server.url, cookie, 'GET', '/api/projects')).body.items;
+  const web = projects.find(p => p.key === 'WEB');
+  const names = (await api(server.url, cookie, 'GET', `/api/projects/${web.id}`)).body.labels.map(l => l.name);
+  const [first, second] = await tickTwo(cookie);
+  const had = [first, second].flatMap(i => i.labels || []);
+  const label = names.find(n => !had.includes(n));
+  assert.ok(label, `a label of WEB that neither issue has: ${names}`);
+  await page.evaluate('document.activeElement && document.activeElement.type !== "text" && document.activeElement.blur && document.activeElement.blur()');
+  await page.key('l');
+  await see(page, 'Edit 2 issues');
+  await page.wait(`document.activeElement && document.activeElement.id === 'bulk-labels'`, 'the label field to take focus');
+  await page.text('#bulk-labels', label);
+  await press('Preview');
+  await see(page, '2 will change');
+  await press('Apply');
+  await see(page, '2 issues updated');
+  for (const issue of [first, second]) {
+    const now = (await api(server.url, cookie, 'GET', `/api/issues/${issue.id}`)).body;
+    assert.ok(now.labels.includes(label), `${issue.key} has ${label}: ${now.labels}`);
+  }
+  await pressUndo();
+  await see(page, 'put back');
+  for (const issue of [first, second]) {
+    const now = (await api(server.url, cookie, 'GET', `/api/issues/${issue.id}`)).body;
+    assert.ok(!now.labels.includes(label) || (issue.labels || []).includes(label), `${issue.key} lost ${label} again`);
+  }
+  assert.deepEqual(problems(page, expectedRefusals), []);
+});
+
+test('J8 bulk delete: the bar asks first, the issues are gone for the API, Undo brings both back', { timeout: 240000 }, async () => {
+  const cookie = await apiSignIn(server.url, people.ada);
+  // The browser may hold another person from an earlier case: only a lead or admin sees Delete.
+  await goto(page, server.url + '/');
+  await page.evaluate(`fetch('/api/session', { method: 'DELETE', headers: { 'Idempotency-Key': 'out-' + Date.now() } }).then(() => true)`);
+  await signIn(page, server.url, people.ada);
+  const [first, second] = await tickTwo(cookie);
+  await press('Delete');
+  await see(page, 'Delete 2 issues?');
+  await page.wait(`document.activeElement && document.activeElement.id === 'bulk-cancel'`, 'Cancel to hold the focus, not Delete');
+  // Cancel writes nothing.
+  await page.click('#bulk-cancel');
+  await page.wait('!document.querySelector("#bulk-delete-confirm")', 'the dialog to close');
+  assert.equal((await api(server.url, cookie, 'GET', `/api/issues/${first.id}`)).body.deleted, false);
+  await page.click('#bulk-delete-open');
+  await see(page, 'Delete 2 issues?');
+  await page.click('#bulk-delete-confirm');
+  await see(page, '2 issues deleted');
+  for (const issue of [first, second]) assert.equal((await api(server.url, cookie, 'GET', `/api/issues/${issue.id}`)).body.deleted, true, `${issue.key} is deleted`);
+  const live = (await api(server.url, cookie, 'GET', '/api/issues?project=WEB&category=open&type=task&pageSize=200')).body.items.map(i => i.id);
+  assert.ok(!live.includes(first.id) && !live.includes(second.id), 'the list no longer shows them');
+  await pressUndo();
+  await see(page, 'put back');
+  for (const issue of [first, second]) assert.equal((await api(server.url, cookie, 'GET', `/api/issues/${issue.id}`)).body.deleted, false, `${issue.key} is back`);
+  assert.deepEqual(problems(page, expectedRefusals), []);
+});

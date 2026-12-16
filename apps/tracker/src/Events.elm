@@ -22,7 +22,7 @@ import Page.IssueForm as IssueForm
 import Page.Projects as Projects
 import Page.QuickCreate as QuickCreate
 import Page.Search as Search
-import Page.Sprints as Sprints
+import Page.Sprints.Types as SprintsT
 import Route exposing (ProjectsTarget(..), Route(..), SprintsTarget(..))
 
 
@@ -85,13 +85,13 @@ projectsOuts event =
             []
 
 
-sprintsOuts : Maybe Sprints.Event -> List Out
+sprintsOuts : Maybe SprintsT.Event -> List Out
 sprintsOuts event =
     case event of
-        Just (Sprints.Saved sprint) ->
+        Just (SprintsT.Saved sprint) ->
             [ Go (SprintsRoute (SprintsDetail sprint.id)) ]
 
-        Just Sprints.Expired ->
+        Just SprintsT.Expired ->
             [ SessionEnded ]
 
         Nothing ->

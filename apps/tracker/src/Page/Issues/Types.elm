@@ -263,14 +263,14 @@ openingOf ctx model field target =
                 }
 
 
-{-| The keys of a selection: s, a, p and l open the bulk dialog on that field.
+{-| The keys of a selection: s, a, p and l (labels) open the bulk dialog on that field.
 -}
 pageShortcuts : Locale -> List (Shortcut.Shortcut Msg)
 pageShortcuts l =
     [ Shortcut.shortcut (Shortcut.char 's') (Copy.editSelected l) (TextB.keyHelp l (Copy.status l)) (OpenBulk "status")
     , Shortcut.shortcut (Shortcut.char 'a') (Copy.editSelected l) (TextB.keyHelp l (Copy.assignee l)) (OpenBulk "assignee")
     , Shortcut.shortcut (Shortcut.char 'p') (Copy.editSelected l) (TextB.keyHelp l (Copy.priority l)) (OpenBulk "priority")
-    , Shortcut.shortcut (Shortcut.char 'l') (Copy.editSelected l) (TextB.keyHelp l (Copy.sprint l)) (OpenBulk "sprint")
+    , Shortcut.shortcut (Shortcut.char 'l') (Copy.editSelected l) (TextB.keyHelp l (Copy.labelsLabel l)) (OpenBulk "labels")
     ]
 
 
