@@ -497,6 +497,9 @@ word locale key =
         "print" ->
             pick locale "Skriv ut kjøreliste" "Print run sheet"
 
+        "sequence" ->
+            pick locale "Endre rekkefølge" "Edit sequence"
+
         "printNow" ->
             pick locale "Skriv ut" "Print"
 

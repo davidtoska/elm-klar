@@ -1,7 +1,7 @@
-module RoutePages exposing (Env, Model, Msg, enter, init, overlays, print, reload, update, view)
+module RoutePages exposing (Env, Model, Msg, dirty, enter, init, overlays, print, reload, update, view)
 
 {-| The route screens as Main sees them (plan screens 12 and 13 and the run sheet): the routes
-list and the route page, with the state they keep. Main holds one `Model`, hands it an `Env` and
+list, the route page and the sequence editor (screen 11), with the state they keep. Main holds one `Model`, hands it an `Env` and
 takes back what a list asks of it (`Lists.Out`): the query to remember, an address to write, or a
 failure that ends the session.
 -}
@@ -13,10 +13,13 @@ import Kinds
 import Klar.Overlay as Overlay
 import Klar.Remote as Remote
 import Lists
+import Page.NoAccess as PageNoAccess
 import Page.NotFound as PageNotFound
 import Page.Print.RunSheet as RunSheet
 import Page.Route as PageRoute
 import Page.Routes as PageRoutes
+import Page.Sequence as PageSequence
+import Page.Sequence.View as SequenceView
 import Route exposing (Route)
 import Time
 
@@ -24,6 +27,7 @@ import Time
 type alias Model =
     { list : Lists.Page Routes.Row
     , page : Maybe PageRoute.Model
+    , sequence : Maybe PageSequence.Model
     , visits : Int
     }
 
@@ -31,6 +35,7 @@ type alias Model =
 type Msg
     = ListMsg (Lists.Msg Routes.Row)
     | PageMsg PageRoute.Msg
+    | SequenceMsg PageSequence.Msg
 
 
 {-| What the screens need from Main: the zone and clock, a seed for idempotency keys and where the
@@ -42,7 +47,7 @@ type alias Env =
 
 init : Model
 init =
-    { list = Lists.init (Kinds.routes Time.utc (Time.millisToPosix 0)), page = Nothing, visits = 0 }
+    { list = Lists.init (Kinds.routes Time.utc (Time.millisToPosix 0)), page = Nothing, sequence = Nothing, visits = 0 }
 
 
 {-| The message of the page's own Refresh button, for the address now shown.
@@ -52,6 +57,9 @@ reload route =
     case route of
         Route.Routes ->
             ListMsg Lists.Refresh
+
+        Route.RouteSequence _ ->
+            SequenceMsg PageSequence.reload
 
         _ ->
             PageMsg PageRoute.reload
@@ -79,6 +87,13 @@ enter env route model =
 
         Route.RunSheet id ->
             open env id model
+
+        Route.RouteSequence id ->
+            let
+                ( sequence, cmd ) =
+                    PageSequence.init (env.seed ++ "-" ++ String.fromInt model.visits) id
+            in
+            ( { model | sequence = Just sequence, visits = model.visits + 1 }, Cmd.map SequenceMsg cmd, unchanged env )
 
         _ ->
             ( model, Cmd.none, unchanged env )
@@ -118,6 +133,33 @@ update env ctx msg model =
                 Nothing ->
                     ( model, Cmd.none, unchanged env )
 
+        SequenceMsg inner ->
+            case model.sequence of
+                Just sequence ->
+                    let
+                        ( next, cmd ) =
+                            PageSequence.update ctx inner sequence
+
+                        out =
+                            unchanged env
+                    in
+                    ( { model | sequence = Just next }, Cmd.map SequenceMsg cmd, { out | expired = PageSequence.failure inner } )
+
+                Nothing ->
+                    ( model, Cmd.none, unchanged env )
+
+
+{-| The sequence editor holds changes that are not saved (Main's leave guard asks first).
+-}
+dirty : Route -> Model -> Bool
+dirty route model =
+    case ( route, model.sequence ) of
+        ( Route.RouteSequence _, Just sequence ) ->
+            PageSequence.dirty sequence
+
+        _ ->
+            False
+
 
 view : Context -> List String -> Route -> Model -> Html Msg
 view ctx permissions route model =
@@ -133,6 +175,17 @@ view ctx permissions route model =
         ( Route.RouteShow _, Just page ) ->
             PageRoute.view ctx permissions page |> Html.map PageMsg
 
+        ( Route.RouteSequence _, _ ) ->
+            case ( List.member "route.plan" permissions, model.sequence ) of
+                ( False, _ ) ->
+                    PageNoAccess.view ctx (Route.title ctx.locale route)
+
+                ( True, Just sequence ) ->
+                    SequenceView.view ctx permissions sequence |> Html.map SequenceMsg
+
+                ( True, Nothing ) ->
+                    PageNotFound.view ctx
+
         _ ->
             PageNotFound.view ctx
 
@@ -142,6 +195,9 @@ overlays ctx route model =
     case ( route, model.page ) of
         ( Route.RouteShow _, Just page ) ->
             List.map (Overlay.map PageMsg) (PageRoute.overlays ctx page)
+
+        ( Route.RouteSequence _, _ ) ->
+            model.sequence |> Maybe.map (PageSequence.overlays ctx >> List.map (Overlay.map SequenceMsg)) |> Maybe.withDefault []
 
         _ ->
             []

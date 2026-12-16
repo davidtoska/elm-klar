@@ -102,6 +102,7 @@ test('C3 route sweep: the app signs in and shows orders and vehicles', { timeout
     ['/orders', 'Orders', firstOrder],
     ['/routes', 'Routes', firstRoute.code],
     [`/routes/${firstRoute.id}`, firstRoute.code, 'Stops in sequence'],
+    [`/routes/${firstRoute.id}/sequence`, `Stop sequence of ${firstRoute.code}`, 'Unplanned orders of the day'],
     ['/vehicles', 'Vehicles', firstPlate],
     ['/settings', 'Settings', null],
     ['/no-such-page', 'Page not found', null],
@@ -560,5 +561,162 @@ test('F10 routes: violations filter, a refused move shows the server\'s message 
   // A driver does not see other routes: the list is theirs only and another route is not found.
   const ola = await apiSignIn(server.url, people.ola);
   assert.equal((await api(server.url, ola, 'GET', `/api/routes/${route.id}`)).status, 404);
+  assert.deepEqual(problems(page, expectedRefusals), []);
+});
+
+// F11: the sequence editor (screen 11) on tomorrow's draft OSL-<tomorrow>-03.
+const tomorrowTag = '261214';
+const tomorrowDay = '2026-12-14';
+
+async function openSequence(code) {
+  const cookie = await apiSignIn(server.url, people.dana);
+  const route = (await api(server.url, cookie, 'GET', `/api/routes?q=${code}&window=all`)).body.items[0];
+  assert.equal(route.code, code);
+  await signIn(page, server.url, people.dana, `/routes/${route.id}/sequence`);
+  await goto(page, server.url + `/routes/${route.id}/sequence`);
+  await page.wait(`Array.from(document.querySelectorAll("h1")).some(h => h.textContent.includes(${JSON.stringify('Stop sequence of ' + code)}))`, 'the editor heading');
+  await page.wait('document.querySelectorAll("[data-arrival]").length > 0 && !document.querySelector("[aria-busy=true]")', 'the planned arrivals');
+  return { cookie, route };
+}
+
+// The arrival texts of the stops, in the order of the list.
+const arrivals = () => page.evaluate('Array.from(document.querySelectorAll("[data-arrival]")).map(e => e.getAttribute("data-arrival") + " " + e.textContent)');
+const settled = () => page.wait('!document.querySelector("[aria-busy=true]") && !document.body.innerText.includes("Calculating")', 'the preview to settle');
+
+// The drag handle of a stop: the button the Sortable names after the item, marked as a sortable item.
+const handleOf = number => `Array.from(document.querySelectorAll('[aria-roledescription]')).find(b => (b.getAttribute('aria-label') || b.textContent).startsWith(${JSON.stringify(number)})).focus()`;
+
+async function chooseIn(select, name) {
+  await page.click(`#${select}`);
+  await page.wait(`Array.from(document.querySelectorAll('#${select}-listbox [role=option]')).some(e => e.textContent.includes(${JSON.stringify(name)}))`, `${name} offered`);
+  await pressMatching(`#${select}-listbox [role=option]`, new RegExp(name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  await page.wait(`document.querySelector('#${select}').textContent.includes(${JSON.stringify(name)})`, `${name} chosen`);
+}
+
+async function addFromPool(number) {
+  // The pool table's own search box (the only text box of the page while no select is open).
+  await page.evaluate(`Array.from(document.querySelectorAll('input')).find(i => /search/i.test((i.getAttribute('aria-label') || '') + (i.getAttribute('placeholder') || ''))).setAttribute('data-pool-search', '1')`);
+  await page.text('[data-pool-search="1"]', number);
+  await page.wait(`!!document.querySelector('#add-${number}')`, `the Add button of ${number}`);
+  await page.click(`#add-${number}`);
+  await page.wait(`!!document.querySelector('[data-arrival="${number}"]')`, `${number} on the draft`);
+}
+
+test('F11 J3 reorder with keys: arrival times change, undo restores them, the saved sequence is the screen\'s', { timeout: 180000 }, async () => {
+  const code = `OSL-${tomorrowTag}-03`;
+  const { cookie, route } = await openSequence(code);
+  assert.deepEqual(await checkPage(page), []);
+  const before = await arrivals();
+  assert.ok(before.length >= 3, 'the draft has three stops or more');
+  const third = before[2].split(' ')[0];
+
+  // Keys only: the handle of stop 3 takes the focus, Enter picks it up, Up twice, Enter drops it.
+  await page.evaluate(handleOf(third));
+  await page.key('Enter');
+  await page.key('ArrowUp');
+  await page.key('ArrowUp');
+  await page.key('Enter');
+  await page.wait(`document.querySelector("[data-arrival]").getAttribute("data-arrival") === ${JSON.stringify(third)}`, 'stop 3 first');
+  await settled();
+  const moved = await arrivals();
+  assert.notDeepEqual(moved, before, 'the arrival times change');
+
+  // Ctrl+Z (the History shortcut) puts the draft back.
+  await page.key('z', 2);
+  await page.wait(`document.querySelector("[data-arrival]").getAttribute("data-arrival") === ${JSON.stringify(before[0].split(' ')[0])}`, 'the first stop back');
+  await settled();
+  assert.deepEqual(await arrivals(), before, 'undo restores the arrival times');
+
+  // Move again and save with the keyboard.
+  await page.evaluate(handleOf(third));
+  await page.key('Enter');
+  await page.key('ArrowUp');
+  await page.key('ArrowUp');
+  await page.key('Enter');
+  await page.wait(`document.querySelector("[data-arrival]").getAttribute("data-arrival") === ${JSON.stringify(third)}`, 'stop 3 first again');
+  await page.evaluate('document.querySelector("#sequence-save").focus()');
+  await page.key('Enter');
+  await see(page, `Route ${code} is saved.`);
+  const screen = (await arrivals()).map(a => a.split(' ')[0]);
+  const stored = (await api(server.url, cookie, 'GET', `/api/routes/${route.id}`)).body;
+  assert.deepEqual(stored.stops.filter(s => s.status !== 'skipped').map(s => s.orderNumber), screen, 'the API\'s sequence equals the screen\'s');
+  assert.deepEqual(problems(page, expectedRefusals), []);
+});
+
+test('F11 cold chain: a chilled order on a van that is not cooled is a coldChain violation, the cooled vehicle clears it', { timeout: 180000 }, async () => {
+  // OSL-<tomorrow>-04 runs a cooled truck with a cold-chain driver: the chilled NF-100005 fits; on EL 10002 it does not.
+  const code = `OSL-${tomorrowTag}-04`;
+  const { cookie, route } = await openSequence(code);
+  const own = route.plate;
+  const day = (await api(server.url, cookie, 'GET', `/api/plan/${tomorrowDay}?depot=${route.depotId}`)).body;
+  assert.equal(day.vehicles.find(v => v.name === own).cooled, true, `${own} is cooled`);
+  const before = await api(server.url, cookie, 'GET', `/api/routes/${route.id}`);
+  await addFromPool('NF-100005');
+  await settled();
+  assert.equal(await page.evaluate(`(document.querySelector('#sequence-violations') || {}).textContent?.includes('coldChain') || false`), false, 'no coldChain on the cooled truck');
+  await chooseIn('sequence-vehicle', 'EL 10002');
+  await page.wait(`!!document.querySelector('#sequence-violations') && document.querySelector('#sequence-violations').textContent.includes('coldChain')`, 'the coldChain violation');
+  await chooseIn('sequence-vehicle', own);
+  await page.wait(`!document.querySelector('#sequence-violations') || !document.querySelector('#sequence-violations').textContent.includes('coldChain')`, 'coldChain gone with the cooled vehicle');
+  // Nothing was saved: three undos bring the draft back to what is stored, and the preview wrote nothing.
+  await page.evaluate('document.querySelector("#sequence-save").focus()'); // out of the search box: Ctrl+Z there is the field's own
+  await page.key('z', 2);
+  await page.key('z', 2);
+  await page.key('z', 2);
+  await page.wait(`!document.querySelector('[data-arrival="NF-100005"]')`, 'NF-100005 off the draft again');
+  await gone(page, 'Unsaved changes');
+  assert.equal((await api(server.url, cookie, 'GET', `/api/routes/${route.id}`)).body.version, before.body.version, 'the previews wrote nothing');
+  assert.deepEqual(problems(page, expectedRefusals), []);
+});
+
+test('F11 J2 capacity refusal: 900 kg on an 800 kg van names capacity, Publish says why, the API answers notFeasible', { timeout: 180000 }, async () => {
+  const code = `OSL-${tomorrowTag}-03`;
+  const { cookie, route } = await openSequence(code);
+  // -03 has no driver: Fredrik Ledig is free tomorrow, so the only refusal left is the load.
+  await chooseIn('sequence-driver', 'Fredrik Ledig');
+  await chooseIn('sequence-vehicle', 'EL 10002');
+  await addFromPool('NF-100004');
+  await page.wait(`!!document.querySelector('#sequence-violations') && document.querySelector('#sequence-violations').textContent.includes('capacityWeight')`, 'the capacity violation');
+  await page.wait(`document.querySelector('#sequence-publish').getAttribute('aria-disabled') === 'true'`, 'Publish disabled');
+  await page.click('#sequence-save');
+  await see(page, `Route ${code} is saved.`);
+  await page.wait(`(document.querySelector('#publish-reason') || {}).textContent?.includes('capacityWeight')`, 'the reason names capacity');
+  assert.equal(await page.evaluate(`document.querySelector('#sequence-publish').getAttribute('aria-disabled')`), 'true');
+  const stored = (await api(server.url, cookie, 'GET', `/api/routes/${route.id}`)).body;
+  assert.equal(stored.plate, 'EL 10002');
+  assert.ok(stored.stops.some(s => s.orderNumber === 'NF-100004'), 'NF-100004 is on the saved route');
+  const refused = await api(server.url, cookie, 'POST', `/api/routes/${route.id}/status`, { to: 'published', version: stored.version });
+  assert.equal(refused.status, 409);
+  assert.equal(refused.body.code, 'notFeasible');
+  assert.match(refused.body.message, /capacityWeight/);
+  assert.deepEqual(problems(page, expectedRefusals), []);
+});
+
+test('F11 save conflict and leave guard: unsaved changes ask before leaving, a stale save offers theirs or mine, mine wins with their version', { timeout: 180000 }, async () => {
+  const code = `OSL-${tomorrowTag}-03`;
+  const { cookie, route } = await openSequence(code);
+  const first = (await arrivals())[0].split(' ')[0];
+  await page.click(`#remove-${first}`);
+  await page.wait(`!document.querySelector('[data-arrival="${first}"]')`, `${first} off the draft`);
+  await see(page, 'Unsaved changes');
+
+  // Leaving asks first; Stay keeps the draft.
+  await pressMatching('a', /^\s*Routes\s*$/);
+  await see(page, 'Leave without saving');
+  await pressMatching('button', /^\s*Stay\s*$/);
+  assert.equal(await page.evaluate(`!!document.querySelector('[data-arrival="${first}"]')`), false, 'the draft is kept');
+
+  // Someone else saves the route meanwhile (the same stops, a new version).
+  const theirs = (await api(server.url, cookie, 'GET', `/api/routes/${route.id}`)).body;
+  const ids = theirs.stops.filter(s => s.status !== 'skipped').map(s => s.orderId);
+  assert.equal((await api(server.url, cookie, 'PUT', `/api/routes/${route.id}/stops`, { version: theirs.version, orderIds: ids })).status, 200);
+  await page.click('#sequence-save');
+  await see(page, 'Someone else changed the route');
+  await pressMatching('button', /^\s*Save mine over theirs\s*$/);
+  await see(page, `Route ${code} is saved.`);
+  await gone(page, 'Unsaved changes');
+  const stored = (await api(server.url, cookie, 'GET', `/api/routes/${route.id}`)).body;
+  assert.equal(stored.stops.some(s => s.orderNumber === first && s.status !== 'skipped'), false, `${first} is off the saved route`);
+  assert.deepEqual(stored.stops.filter(s => s.status !== 'skipped').map(s => s.orderNumber), (await arrivals()).map(a => a.split(' ')[0]));
   assert.deepEqual(problems(page, expectedRefusals), []);
 });

@@ -294,7 +294,7 @@ view ctx permissions model =
                 { back = { href = "/routes", label = Words.word ctx.locale "back" }
                 , title = detail.route.code
                 , badges = badges ctx detail
-                , actions = actions ctx detail
+                , actions = actions ctx permissions detail
                 }
                 (body ctx permissions model detail)
 
@@ -320,19 +320,33 @@ badges ctx detail =
         ]
 
 
-actions : Context -> Detail -> List (Html Msg)
-actions ctx detail =
-    [ Button.view
-        [ Button.secondary
-        , Button.id "route-print"
-        , Button.icon Icon.print
-        , Button.href (Link.internal ("/print/run-sheet/" ++ String.fromInt detail.route.id))
-        , Button.newTab
-        , Button.settings ctx.settings
+actions : Context -> List String -> Detail -> List (Html Msg)
+actions ctx permissions detail =
+    (if List.member "route.plan" permissions then
+        [ Button.view
+            [ Button.secondary
+            , Button.id "route-sequence"
+            , Button.icon Icon.edit
+            , Button.href (Link.internal ("/routes/" ++ String.fromInt detail.route.id ++ "/sequence"))
+            , Button.settings ctx.settings
+            ]
+            (Words.word ctx.locale "sequence")
         ]
-        (Words.word ctx.locale "print")
-    , Button.view [ Button.ghost, Button.id "route-reload", Button.icon Icon.refresh, Button.onClick Reload, Button.settings ctx.settings ] (Copy.refresh ctx.locale)
-    ]
+
+     else
+        []
+    )
+        ++ [ Button.view
+                [ Button.secondary
+                , Button.id "route-print"
+                , Button.icon Icon.print
+                , Button.href (Link.internal ("/print/run-sheet/" ++ String.fromInt detail.route.id))
+                , Button.newTab
+                , Button.settings ctx.settings
+                ]
+                (Words.word ctx.locale "print")
+           , Button.view [ Button.ghost, Button.id "route-reload", Button.icon Icon.refresh, Button.onClick Reload, Button.settings ctx.settings ] (Copy.refresh ctx.locale)
+           ]
 
 
 body : Context -> List String -> Model -> Detail -> List (Html Msg)

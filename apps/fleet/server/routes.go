@@ -310,6 +310,11 @@ type crewRow struct {
 	Free  bool   `json:"free"`
 	Why   string `json:"reason,omitempty"` // onRoute, absent, inactive, workshop, retired, workOrder
 	Route string `json:"route,omitempty"`  // the route that holds it
+	// A vehicle's capacity and equipment, so the sequence editor can put fitting ones first.
+	CapacityG int  `json:"capacityG,omitempty"`
+	Cooled    bool `json:"cooled,omitempty"`
+	TailLift  bool `json:"tailLift,omitempty"`
+	Regulated bool `json:"regulated,omitempty"`
 }
 
 type dayMinutes struct {
@@ -399,6 +404,12 @@ func (s *Server) planDay(c *Ctx) (any, error) {
 		}
 	}
 	out["unplanned"], out["unplannedTotal"], out["drivers"], out["vehicles"] = unplanned, total, drivers, vehicles
+	// the daily driving limit of a regulated vehicle, for the sequence editor's meter
+	var maxDaily int
+	if err := c.db.QueryRow("SELECT max_daily_drive_min FROM planning_rules WHERE id=1").Scan(&maxDaily); err != nil {
+		return nil, err
+	}
+	out["maxDailyDriveMin"] = maxDaily
 	return out, nil
 }
 
@@ -408,12 +419,13 @@ func (c *Ctx) crewOf(day string, depot int64, kind string) ([]crewRow, error) {
 	if kind == "driver" {
 		query = `SELECT d.id,d.name,d.active,
 			EXISTS(SELECT 1 FROM driver_absences a WHERE a.driver_id=d.id AND a.from_on<=? AND a.to_on>=?),
-			'',0,COALESCE((SELECT r.code FROM routes r WHERE r.driver_id=d.id AND r.planned_on=? AND r.status<>'cancelled' LIMIT 1),'')
+			'',0,COALESCE((SELECT r.code FROM routes r WHERE r.driver_id=d.id AND r.planned_on=? AND r.status<>'cancelled' LIMIT 1),''),0,0,0,0
 			FROM drivers d WHERE d.depot_id=? ORDER BY d.name,d.id`
 	} else {
 		query = `SELECT v.id,v.plate,1,0,v.status,
 			EXISTS(SELECT 1 FROM work_orders w WHERE w.vehicle_id=v.id AND w.status<>'cancelled' AND w.from_on<=? AND w.to_on>=?),
-			COALESCE((SELECT r.code FROM routes r WHERE r.vehicle_id=v.id AND r.planned_on=? AND r.status<>'cancelled' LIMIT 1),'')
+			COALESCE((SELECT r.code FROM routes r WHERE r.vehicle_id=v.id AND r.planned_on=? AND r.status<>'cancelled' LIMIT 1),''),
+			v.capacity_g,v.cooled,v.tail_lift,v.regulated
 			FROM vehicles v WHERE v.depot_id=? ORDER BY v.plate,v.id`
 	}
 	rows, err := c.db.Query(query, day, day, day, depot)
@@ -428,11 +440,11 @@ func (c *Ctx) crewOf(day string, depot int64, kind string) ([]crewRow, error) {
 		var status string
 		var spare int
 		if kind == "driver" {
-			if err := rows.Scan(&r.ID, &r.Name, &active, &flag, &status, &spare, &r.Route); err != nil {
+			if err := rows.Scan(&r.ID, &r.Name, &active, &flag, &status, &spare, &r.Route, &r.CapacityG, &r.Cooled, &r.TailLift, &r.Regulated); err != nil {
 				return nil, err
 			}
 		} else {
-			if err := rows.Scan(&r.ID, &r.Name, &active, &spare, &status, &flag, &r.Route); err != nil {
+			if err := rows.Scan(&r.ID, &r.Name, &active, &spare, &status, &flag, &r.Route, &r.CapacityG, &r.Cooled, &r.TailLift, &r.Regulated); err != nil {
 				return nil, err
 			}
 		}

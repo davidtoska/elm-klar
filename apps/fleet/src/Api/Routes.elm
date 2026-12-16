@@ -1,12 +1,16 @@
 module Api.Routes exposing
-    ( Detail
+    ( Crew
+    , Day
+    , Detail
     , Plan
     , PlanStop
     , Point
     , Row
     , Stop
     , Violation
+    , dayDecoder
     , decoder
+    , planDecoder
     , rowDecoder
     , statusBody
     )
@@ -17,6 +21,7 @@ computed now (times, totals, violations, the schematic's points and `extentKm`) 
 Instants are Unix milliseconds on the wire and `Time.Posix` here.
 -}
 
+import Api
 import Api.Orders as Orders
 import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
@@ -99,6 +104,7 @@ type alias Point =
 
 type alias PlanStop =
     { seq : Int
+    , orderId : Int
     , orderNumber : String
     , arrivalAt : Time.Posix
     , slackMin : Int
@@ -131,6 +137,61 @@ type alias Detail =
     , plan : Plan
     , trail : List Orders.Trail
     }
+
+
+{-| A driver or a vehicle of the depot on the day: free or not, and why not (onRoute, absent,
+inactive, workshop, retired, workOrder) with the route that holds it. A vehicle also says what it
+carries and whether the driving rules apply to it.
+-}
+type alias Crew =
+    { id : Int
+    , name : String
+    , free : Bool
+    , reason : String
+    , route : String
+    , capacityG : Int
+    , cooled : Bool
+    , tailLift : Bool
+    , regulated : Bool
+    }
+
+
+{-| `GET /api/plan/{date}?depot=`, as the sequence editor reads it: the day's unplanned orders, the
+depot's drivers and vehicles, and the daily driving limit.
+-}
+type alias Day =
+    { unplanned : List Api.Order
+    , drivers : List Crew
+    , vehicles : List Crew
+    , maxDailyDriveMin : Int
+    }
+
+
+dayDecoder : Decoder Day
+dayDecoder =
+    D.map4 Day
+        (D.field "unplanned" (D.list Api.orderDecoder))
+        (D.field "drivers" (D.list crewDecoder))
+        (D.field "vehicles" (D.list crewDecoder))
+        (D.field "maxDailyDriveMin" D.int)
+
+
+crewDecoder : Decoder Crew
+crewDecoder =
+    let
+        optional name field fallback =
+            D.oneOf [ D.field name field, D.succeed fallback ]
+    in
+    D.succeed Crew
+        |> with "id" D.int
+        |> with "name" D.string
+        |> with "free" D.bool
+        |> D.map2 (|>) (optional "reason" D.string "")
+        |> D.map2 (|>) (optional "route" D.string "")
+        |> D.map2 (|>) (optional "capacityG" D.int 0)
+        |> D.map2 (|>) (optional "cooled" D.bool False)
+        |> D.map2 (|>) (optional "tailLift" D.bool False)
+        |> D.map2 (|>) (optional "regulated" D.bool False)
 
 
 instant : Decoder Time.Posix
@@ -238,8 +299,9 @@ planDecoder =
 
 planStopDecoder : Decoder PlanStop
 planStopDecoder =
-    D.map6 PlanStop
+    D.map7 PlanStop
         (D.field "seq" D.int)
+        (D.field "orderId" D.int)
         (D.field "orderNumber" D.string)
         (D.field "arrivalAt" instant)
         (D.field "slackMin" D.int)

@@ -3,7 +3,7 @@ module Route exposing (Route(..), fromUrl, key, target, title, toPath)
 {-| The addresses of Fleet. Paths, not fragments: the Go server answers every
 non-API path with the application page.
 
-After slice F10 the screens are sign-in, dashboard, orders, an order, the order form (new, edit,
+After slice F11 (the sequence editor, `/routes/:id/sequence`) the screens are sign-in, dashboard, orders, an order, the order form (new, edit,
 duplicate), routes, a route, vehicles and settings, and the print pages of an order's delivery note
 and a route's run sheet; the board, exception, audit and driver addresses return with the slices
 that own those screens (F23, F25 and later).
@@ -50,6 +50,9 @@ title locale route =
         RouteShow _ ->
             Words.routes locale
 
+        RouteSequence _ ->
+            Words.routes locale
+
         RunSheet _ ->
             Words.routes locale
 
@@ -79,6 +82,7 @@ type Route
     | DeliveryNote Int
     | Routes
     | RouteShow Int
+    | RouteSequence Int
     | RunSheet Int
     | Vehicles
     | MyRoute
@@ -111,6 +115,7 @@ parser =
         , Parser.map DeliveryNote (Parser.s "print" </> Parser.s "delivery-note" </> Parser.int)
         , Parser.map Routes (Parser.s "routes")
         , Parser.map RouteShow (Parser.s "routes" </> Parser.int)
+        , Parser.map RouteSequence (Parser.s "routes" </> Parser.int </> Parser.s "sequence")
         , Parser.map RunSheet (Parser.s "print" </> Parser.s "run-sheet" </> Parser.int)
         , Parser.map Vehicles (Parser.s "vehicles")
         , Parser.map MyRoute (Parser.s "my-route")
@@ -148,6 +153,9 @@ toPath route =
 
         RouteShow id ->
             "/routes/" ++ String.fromInt id
+
+        RouteSequence id ->
+            "/routes/" ++ String.fromInt id ++ "/sequence"
 
         RunSheet id ->
             "/print/run-sheet/" ++ String.fromInt id
@@ -198,6 +206,9 @@ key route =
             "routes"
 
         RouteShow _ ->
+            "routes"
+
+        RouteSequence _ ->
             "routes"
 
         RunSheet _ ->

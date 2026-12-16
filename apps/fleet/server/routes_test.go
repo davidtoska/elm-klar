@@ -499,6 +499,20 @@ func TestPlanDay(t *testing.T) {
 	if !found {
 		t.Fatal("Fredrik is not free")
 	}
+	// the sequence editor sorts vehicles by what fits: capacity and cooling travel with each one
+	cooled, el := false, false
+	for _, v := range r.body["vehicles"].([]any) {
+		m := v.(map[string]any)
+		if m["cooled"] == true && num(m["capacityG"]) > 0 {
+			cooled = true
+		}
+		if m["name"] == "EL 10002" && num(m["capacityG"]) == 800000 && m["free"] == true {
+			el = true
+		}
+	}
+	if !cooled || !el || num(r.body["maxDailyDriveMin"]) != 540 {
+		t.Fatalf("vehicle facts: cooled %v, EL 10002 free with 800 kg %v", cooled, el)
+	}
 	expect(t, app.dispatcher().get("/api/plan/tomorrow"), 422)
 }
 

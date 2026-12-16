@@ -566,7 +566,8 @@ routesEnv model =
 
 routesStep : Model -> ( RoutePages.Model, Cmd RoutePages.Msg, Lists.Out ) -> ( Model, Cmd Msg )
 routesStep model ( page, cmd, out ) =
-    landList out { model | routes = page } (Cmd.map RoutesMsg cmd)
+    -- the sequence editor's unsaved draft is guarded like the order form's
+    landList out { model | routes = page, guard = LeaveGuard.setDirty () (RoutePages.dirty model.route page) model.guard } (Cmd.map RoutesMsg cmd)
 
 
 place : Model -> Route -> Lists.Place
@@ -692,11 +693,8 @@ orderOverlays model ctx =
         ( Route.OrderShow _, Just page ) ->
             List.map (Overlay.map OrderMsg) (PageOrder.overlays ctx page)
 
-        ( Route.RouteShow _, _ ) ->
-            List.map (Overlay.map RoutesMsg) (RoutePages.overlays ctx model.route model.routes)
-
         _ ->
-            []
+            List.map (Overlay.map RoutesMsg) (RoutePages.overlays ctx model.route model.routes)
 
 
 pageView : Model -> User -> Html Msg
@@ -759,6 +757,9 @@ pageView model user =
             routePage
 
         Route.RouteShow _ ->
+            routePage
+
+        Route.RouteSequence _ ->
             routePage
 
         Route.Vehicles ->
