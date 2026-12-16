@@ -115,6 +115,15 @@ back). Each `Browser.Dom.focus` waits for an animation frame, so the button hold
 focus for one frame. A button that is hidden (`Klar.ContextMenu` draws one) or
 missing takes no focus and scrolls nothing; the menu is focused all the same.
 
+There is no test of whether the button is in view first (REVIEW36 L7): the
+`Browser.Dom` measures give a button's place in the page, not whether a scrolling
+box around it clips it, so a button hidden in a scrolled box (an `AppShell` main
+area) and a visible one in a sticky table column measure alike. Testing the window
+alone would leave the first one hidden. The cost is that a sticky button that is
+on screen can still make its box scroll (a `Klar.Table` row menu: the table moves
+sideways); a caller that knows its button is in view (the Table's `Shift F10` on a
+focused row) should use `openWith FirstItem`, which focuses only the menu.
+
 -}
 openRevealing : MenuState -> ( MenuState, Cmd MenuMsg )
 openRevealing ((MenuState state) as current) =

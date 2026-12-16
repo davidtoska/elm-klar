@@ -218,9 +218,15 @@ command (`Cmd.map`) for this; the state alone only marks the menu open.
 To scroll, the button takes the focus for one animation frame before the menu
 does (Elm has no other way to scroll an element into view in every box around it).
 In that frame its focus ring can show and a screen reader can start to name the
-button; the menu then takes the focus and is read. Out of view sideways counts too:
-the menu of a row's actions button in a wide `Klar.Table` (`Shift F10` on a row)
-scrolls the table sideways to the actions column, as the menu opens beside it.
+button; the menu then takes the focus and is read.
+
+The browser decides what counts as out of view, and Elm cannot ask it which
+scrolling boxes hide the button, so the command does not test first: it always
+lets the browser bring the button into view. A button in a sticky part of a
+scrolling box (a column that stays at the right edge of a wide table while the
+rest scrolls sideways) can make the box scroll sideways even though the button was
+already on screen. Open such a menu from the user's own click or key on its button
+where you can.
 
 -}
 open : State -> ( State, Cmd Msg )

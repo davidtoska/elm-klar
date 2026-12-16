@@ -9,6 +9,7 @@ import File.Download as Download
 import Klar.Internal as Internal
 import Klar.Internal.Window as Window
 import Klar.Menu as Menu
+import Klar.Menu.Core as MenuCore
 import Klar.Sortable.Machine as Machine
 import Klar.Sortable.Order as SortableOrder
 import Klar.Sortable.Session as Session
@@ -390,10 +391,13 @@ step msg model =
             )
 
         RowMenuOpened key menuId fallback ->
-            -- Shift+F10 or the menu key on a row: the same as its "more" button
+            -- Shift+F10 or the menu key on a row: the same as its "more" button.
+            -- The focused row is in view, so the menu opens on its first item
+            -- without first focusing the trigger (Menu.open's reveal would
+            -- scroll a wide table sideways to the sticky actions column).
             let
                 ( opened, cmd ) =
-                    Menu.open (Menu.init menuId)
+                    MenuCore.openWith MenuCore.FirstItem (Menu.init menuId)
             in
             ( { model | rowMenu = Just ( key, opened ) }
             , Cmd.map (RowMenu key menuId fallback) cmd
