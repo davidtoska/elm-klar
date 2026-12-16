@@ -312,10 +312,15 @@ func (e *evaluator) ruleByID(id int64) *alertRule {
 
 // values reads the fields the condition names; noData is true when one of them has no data.
 func (e *evaluator) values(r *alertRule, sid, nowMin int64) (map[string]float64, bool) {
+	return e.pts.ruleValues(r, sid, nowMin)
+}
+
+// ruleValues is the value of every field the rule's condition names, over the rule's window.
+func (pc pointCache) ruleValues(r *alertRule, sid, nowMin int64) (map[string]float64, bool) {
 	vals := map[string]float64{}
 	noData := false
 	for _, f := range r.fields {
-		v, ok := e.pts.windowValue(sid, f, r.agg, nowMin, r.window)
+		v, ok := pc.windowValue(sid, f, r.agg, nowMin, r.window)
 		if !ok {
 			noData = true
 			continue
@@ -325,68 +330,81 @@ func (e *evaluator) values(r *alertRule, sid, nowMin int64) (map[string]float64,
 	return vals, noData
 }
 
-func (e *evaluator) evalOne(r *alertRule, sid int64, key [2]int64, now time.Time, nowMin int64) error {
-	vals, noData := e.values(r, sid, nowMin)
-	holds := false
+// holds says whether the rule's condition is true for these values; without data it follows no_data.
+func (r *alertRule) holds(vals map[string]float64, noData bool) bool {
 	if noData {
-		holds = r.noData == "alert"
-	} else {
-		row := map[string]any{}
-		for f, v := range vals {
-			row[f] = v
-		}
-		holds = r.cond.eval(conditionFields, row)
+		return r.noData == "alert"
 	}
-	cur := e.states[key]
+	row := map[string]any{}
+	for f, v := range vals {
+		row[f] = v
+	}
+	return r.cond.eval(conditionFields, row)
+}
+
+// advanceState is the state machine of plan 3.2 for one (rule, service) pair and one minute: the
+// evaluator, the preview and the seeded history all move a pair with this one function, so they agree.
+// cur is nil for a pair that has no state yet (ok).
+func advanceState(cur *alertState, holds, silenced bool, now time.Time, forDur, recoverDur time.Duration) alertState {
 	curState := "ok"
 	next := alertState{state: "ok", since: stamp(now)}
 	if cur != nil {
 		curState = cur.state
 		next = *cur
 	}
-	rawValues, _ := json.Marshal(vals)
-	forDur := time.Duration(r.forMin) * time.Minute
-	recoverDur := time.Duration(r.recover) * time.Minute
-	if e.silenced(r.id, sid, now) {
+	if silenced {
 		if curState != "silenced" {
 			next.state, next.since, next.clearSince = "silenced", stamp(now), ""
 		}
-	} else {
-		base := curState
-		if base == "silenced" {
-			base = "ok"
+		return next
+	}
+	base := curState
+	if base == "silenced" {
+		base = "ok"
+	}
+	switch base {
+	case "ok":
+		next.state, next.clearSince = "ok", ""
+		if curState == "silenced" || cur == nil || holds {
+			next.since = stamp(now)
 		}
-		switch base {
-		case "ok":
-			next.state, next.clearSince = "ok", ""
-			if curState == "silenced" || cur == nil || holds {
-				next.since = stamp(now)
+		if holds {
+			next.state = "pending"
+			if forDur == 0 {
+				next.state = "firing"
 			}
-			if holds {
-				next.state = "pending"
-				if forDur == 0 {
-					next.state = "firing"
-				}
+		}
+	case "pending":
+		if !holds {
+			next.state, next.since = "ok", stamp(now)
+		} else if now.Sub(parseStamp(next.since)) >= forDur {
+			next.state, next.since = "firing", stamp(now)
+		}
+	case "firing":
+		if holds {
+			next.clearSince = ""
+		} else {
+			if next.clearSince == "" {
+				next.clearSince = stamp(now)
 			}
-		case "pending":
-			if !holds {
-				next.state, next.since = "ok", stamp(now)
-			} else if now.Sub(parseStamp(next.since)) >= forDur {
-				next.state, next.since = "firing", stamp(now)
-			}
-		case "firing":
-			if holds {
-				next.clearSince = ""
-			} else {
-				if next.clearSince == "" {
-					next.clearSince = stamp(now)
-				}
-				if now.Sub(parseStamp(next.clearSince)) >= recoverDur {
-					next.state, next.since, next.clearSince = "ok", stamp(now), ""
-				}
+			if now.Sub(parseStamp(next.clearSince)) >= recoverDur {
+				next.state, next.since, next.clearSince = "ok", stamp(now), ""
 			}
 		}
 	}
+	return next
+}
+
+func (e *evaluator) evalOne(r *alertRule, sid int64, key [2]int64, now time.Time, nowMin int64) error {
+	vals, noData := e.values(r, sid, nowMin)
+	holds := r.holds(vals, noData)
+	cur := e.states[key]
+	curState := "ok"
+	if cur != nil {
+		curState = cur.state
+	}
+	rawValues, _ := json.Marshal(vals)
+	next := advanceState(cur, holds, e.silenced(r.id, sid, now), now, time.Duration(r.forMin)*time.Minute, time.Duration(r.recover)*time.Minute)
 	if next.state != "ok" {
 		next.values = string(rawValues)
 	} else if cur == nil {

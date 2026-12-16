@@ -51,6 +51,7 @@ func (s *Server) routes() {
 	a.Route("PUT /api/alert-rules/{id}", "alert.edit", handle(s.updateAlertRule))
 	a.Route("PATCH /api/alert-rules/{id}/enabled", "alert.edit", handle(s.setAlertRuleEnabled))
 	a.Route("DELETE /api/alert-rules/{id}", "alert.edit", handle(s.deleteAlertRule))
+	a.Query("POST /api/alert-rules/preview", "alert.read", handle(s.previewRule))
 	a.Route("GET /api/silences", "alert.read", handle(s.listSilences))
 	a.Route("POST /api/silences", "alert.silence", handle(s.createSilence))
 	a.Route("PUT /api/silences/{id}", "alert.silence", handle(s.updateSilence))

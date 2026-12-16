@@ -310,7 +310,45 @@ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			return err
 		}
 	}
+	if size.name != "small" {
+		if err = seedMoreSilences(tx, rng, now, admin); err != nil {
+			return err
+		}
+	}
 	return replayAlerts(tx, now, size)
+}
+
+// seedMoreSilences adds 26 silences to the four of the small seed (plan 3.4: 30 in all): planned
+// work in the past 60 days, one active and a few scheduled. None touches a service of the scripted
+// faults of the last 24 hours, so the first screen keeps its firing alerts.
+func seedMoreSilences(tx *sql.Tx, rng *rand.Rand, now time.Time, admin int64) error {
+	pool := []string{"recommendations", "email-worker", "sms-gateway", "webhooks", "notifications", "image-proxy-cache", "catalog", "pricing", "cart", "accounts", "ledger-sync", "redis-cache", "object-store", "search-index", "fraud-scoring"}
+	reasons := []string{"Planned database maintenance.", "Rolling restart after a library upgrade.", "Load test against the staging path.", "Certificate rotation.", "Migrating the queue to new hardware.", "Vendor maintenance window."}
+	h := time.Hour
+	for i := 0; i < 26; i++ {
+		key := pool[rng.IntN(len(pool))]
+		var one int
+		if tx.QueryRow(`SELECT 1 FROM services WHERE key=?`, key).Scan(&one) != nil {
+			continue
+		}
+		length := time.Duration(1+rng.IntN(10)) * h
+		var from time.Time
+		switch {
+		case i < 20: // past
+			from = now.Add(-time.Duration(2+rng.IntN(58*24)) * h).Truncate(time.Hour)
+		case i < 22: // active
+			from = now.Add(-30 * time.Minute)
+			length = time.Duration(3+rng.IntN(5)) * h
+		default: // scheduled
+			from = now.Add(time.Duration(6+rng.IntN(100)) * h).Truncate(time.Hour)
+		}
+		if _, err := tx.Exec(`INSERT INTO silences(name,scope_json,starts_at,ends_at,reason,on_status_page,created_by) VALUES(?,?,?,?,?,?,?)`,
+			"Maintenance "+key, ruleNodeJSON(groupNode("all", condNode("service", "anyOf", key))), stamp(from), stamp(from.Add(length)),
+			reasons[rng.IntN(len(reasons))], rng.IntN(3) == 0, admin); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // replayAlerts runs the evaluator minute by minute over the last three hours (or as far back as the
@@ -321,6 +359,9 @@ func replayAlerts(db DB, now time.Time, size seedSize) error {
 	span := int64(179)
 	if int64(size.minutePoints-1) < span {
 		span = int64(size.minutePoints - 1)
+	}
+	if err := deriveAlertHistory(db, now, nowMin-span); err != nil {
+		return err
 	}
 	rules, err := loadAlertRules(db)
 	if err != nil {

@@ -383,6 +383,7 @@ func bodyFor(r route) any {
 
 func TestQueryRoutesWriteNothing(t *testing.T) {
 	x := newTestServer(t)
+	x.login("admin") // signing in writes a session and an audit row; do it before counting
 	for _, r := range x.s.routeTable() {
 		if r.kind != "query" {
 			continue

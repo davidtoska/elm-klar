@@ -184,14 +184,15 @@ func TestForZeroFiresAtOnce(t *testing.T) {
 	if got := x.stateOf("Payments error rate", "payments"); got != "ok" {
 		t.Fatalf("before the burst: %s", got)
 	}
+	seeded := x.eventCount("Payments error rate", "payments") // the seeded history has its own events
 	x.burst("payments")
 	x.step(true, 1, 60)
 	if got := x.stateOf("Payments error rate", "payments"); got != "firing" {
 		t.Fatalf("after one step: %s", got)
 	}
 	x.step(true, 1, 60)
-	if got := x.stateOf("Payments error rate", "payments"); got != "firing" || x.eventCount("Payments error rate", "payments") != 1 {
-		t.Fatalf("after two steps: %s with %d events", got, x.eventCount("Payments error rate", "payments"))
+	if got := x.stateOf("Payments error rate", "payments"); got != "firing" || x.eventCount("Payments error rate", "payments") != seeded+1 {
+		t.Fatalf("after two steps: %s with %d events (seeded %d)", got, x.eventCount("Payments error rate", "payments"), seeded)
 	}
 }
 
@@ -241,20 +242,21 @@ func TestSilenceSuppresses(t *testing.T) {
 	})
 	expect(t, w, 201)
 	id := int64(asMap(t, w)["id"].(float64))
+	seeded := x.eventCount("Payments error rate", "payments")
 	x.burst("payments")
 	x.step(true, 2, 60)
 	if got := x.stateOf("Payments error rate", "payments"); got != "silenced" {
 		t.Fatalf("under a silence: %s", got)
 	}
-	if n := x.eventCount("Payments error rate", "payments"); n != 0 {
+	if n := x.eventCount("Payments error rate", "payments") - seeded; n != 0 {
 		t.Fatalf("a silenced alert wrote %d events", n)
 	}
 	// Ending the silence lets the alert fire at once (the condition still holds).
 	expect(t, x.send("engineer", "POST", "/api/silences/"+itoa(int(id))+"/end", map[string]any{}), 200)
 	expect(t, x.send("engineer", "POST", "/api/silences/"+itoa(int(id))+"/end", map[string]any{}), 409)
 	x.step(true, 1, 60)
-	if got := x.stateOf("Payments error rate", "payments"); got != "firing" || x.eventCount("Payments error rate", "payments") != 1 {
-		t.Fatalf("after the silence: %s with %d events", got, x.eventCount("Payments error rate", "payments"))
+	if got := x.stateOf("Payments error rate", "payments"); got != "firing" || x.eventCount("Payments error rate", "payments") != seeded+1 {
+		t.Fatalf("after the silence: %s with %d events (seeded %d)", got, x.eventCount("Payments error rate", "payments"), seeded)
 	}
 }
 
