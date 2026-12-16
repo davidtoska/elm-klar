@@ -33,8 +33,12 @@ type alias Span =
     { scheduleName : String, endsAt : Time.Posix, person : Maybe String }
 
 
+type alias Shift =
+    { scheduleName : String, startsAt : Time.Posix, endsAt : Time.Posix }
+
+
 type alias Me =
-    { pages : List Paged, incidents : List Row, onCall : List Span }
+    { pages : List Paged, incidents : List Row, onCall : List Span, next : Maybe Shift }
 
 
 type alias Model =
@@ -58,10 +62,11 @@ span at =
 
 meDecoder : D.Decoder Me
 meDecoder =
-    D.map3 Me
+    D.map4 Me
         (D.field "pages" (D.list (D.map3 Paged (D.field "number" D.int) (D.field "title" D.string) (D.field "severity" D.string))))
         (D.field "incidents" (D.list Incidents.rowDecoder))
         (D.field "onCallNow" (D.list (D.map3 Span (D.field "scheduleName" D.string) (D.field "endsAt" Api.moment) (D.succeed Nothing))))
+        (D.field "nextShift" (D.nullable (D.map3 Shift (D.field "scheduleName" D.string) (D.field "startsAt" Api.moment) (D.field "endsAt" Api.moment))))
 
 
 fetch : Context -> Cmd Msg
@@ -159,6 +164,17 @@ view ctx model =
                             )
                       )
                     ]
+                        ++ (case me.next of
+                                Just n ->
+                                    [ ( "next-shift"
+                                      , ListItem.view [ ListItem.id "for-you-next-shift" ]
+                                            (pick l "Next shift: " "Neste vakt: " ++ n.scheduleName ++ pick l ", from " ", fra " ++ Ui.timeText ctx.settings n.startsAt ++ pick l " to " " til " ++ Ui.timeText ctx.settings n.endsAt)
+                                      )
+                                    ]
+
+                                Nothing ->
+                                    []
+                           )
 
                   else
                     []

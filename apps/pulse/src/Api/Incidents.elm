@@ -1,6 +1,7 @@
 module Api.Incidents exposing
     ( AlertLine
     , Bulk
+    , BulkRequest
     , Detail
     , Event
     , EventsPage
@@ -74,6 +75,7 @@ type alias AlertLine =
     , serviceKey : String
     , serviceName : String
     , to : String
+    , state : String
     , at : Time.Posix
     }
 
@@ -196,6 +198,7 @@ alertDecoder =
         |> field "serviceKey" D.string
         |> field "serviceName" D.string
         |> field "to" D.string
+        |> field "state" D.string
         |> field "at" Api.moment
 
 
@@ -316,12 +319,16 @@ addNote l key number body =
     Api.send l "POST" ("/incidents/" ++ String.fromInt number ++ "/notes") key (Just (E.object [ ( "body", E.string body ) ])) eventDecoder
 
 
+type alias BulkRequest =
+    { action : String, numbers : List Int, matching : Maybe { q : String, rule : String, except : List Int }, commanderId : Maybe Int }
+
+
 {-| A bulk action over picked numbers, or over everything the query matches except some.
 -}
 bulk :
     Locale
     -> String
-    -> { action : String, numbers : List Int, matching : Maybe { q : String, rule : String, except : List Int } }
+    -> BulkRequest
     -> (Result Api.Failure Bulk -> msg)
     -> Cmd msg
 bulk l key request =
@@ -330,12 +337,23 @@ bulk l key request =
         "/incidents/bulk"
         key
         (Just
-            (case request.matching of
-                Just m ->
-                    E.object [ ( "action", E.string request.action ), ( "matching", E.bool True ), ( "q", E.string m.q ), ( "rule", E.string m.rule ), ( "except", E.list E.int m.except ) ]
+            (E.object
+                (( "action", E.string request.action )
+                    :: (case request.matching of
+                            Just m ->
+                                [ ( "matching", E.bool True ), ( "q", E.string m.q ), ( "rule", E.string m.rule ), ( "except", E.list E.int m.except ) ]
 
-                Nothing ->
-                    E.object [ ( "action", E.string request.action ), ( "numbers", E.list E.int request.numbers ) ]
+                            Nothing ->
+                                [ ( "numbers", E.list E.int request.numbers ) ]
+                       )
+                    ++ (case request.commanderId of
+                            Just id ->
+                                [ ( "commanderId", E.int id ) ]
+
+                            Nothing ->
+                                []
+                       )
+                )
             )
         )
         bulkDecoder

@@ -117,6 +117,8 @@ type bulkBody struct {
 	Matches bool    `json:"matching"`
 	Except  []int64 `json:"except"`
 	Force   bool    `json:"force"`
+	// CommanderID is the person the "assign" action makes commander (incident.manage).
+	CommanderID int64 `json:"commanderId"`
 }
 
 type bulkSkip struct {
@@ -132,8 +134,16 @@ func (s *Server) bulkIncidents(c *Ctx) (any, error) {
 	if err := c.Decode(&b); err != nil {
 		return nil, err
 	}
-	if !slices.Contains([]string{"ack", "mitigate", "resolve"}, b.Action) {
-		return nil, c.invalid(map[string]string{"action": c.Say("Choose ack, mitigate or resolve.", "Velg ack, mitigate eller resolve.")})
+	if !slices.Contains([]string{"ack", "mitigate", "resolve", "assign"}, b.Action) {
+		return nil, c.invalid(map[string]string{"action": c.Say("Choose ack, mitigate, resolve or assign.", "Velg ack, mitigate, resolve eller assign.")})
+	}
+	if b.Action == "assign" {
+		if err := c.Require("incident.manage"); err != nil {
+			return nil, err
+		}
+		if !c.activeUser(b.CommanderID) {
+			return nil, c.invalid(map[string]string{"commanderId": c.Say("Choose an active person.", "Velg en aktiv person.")})
+		}
 	}
 	var numbers []int64
 	switch {
@@ -197,6 +207,8 @@ func (s *Server) bulkIncidents(c *Ctx) (any, error) {
 			err = c.applyAck(&o)
 		case "mitigate":
 			err = c.applyMitigate(&o)
+		case "assign":
+			err = c.applyCommander(&o, b.CommanderID)
 		default:
 			err = c.applyResolve(&o, b.Force)
 		}
@@ -214,6 +226,27 @@ func (s *Server) bulkIncidents(c *Ctx) (any, error) {
 		return nil, err
 	}
 	return map[string]any{"done": done, "skipped": skipped}, nil
+}
+
+// applyCommander makes a person the commander of an open incident; a resolved one is refused, the same person is a no-op skip.
+func (c *Ctx) applyCommander(o *incidentOut, userID int64) error {
+	if o.Status == "resolved" {
+		return &refused{"resolved", "This incident is resolved.", "Saken er løst."}
+	}
+	if o.Commander != nil && o.Commander.ID == userID {
+		return &refused{"alreadyCommander", "This person already commands it.", "Personen leder den allerede."}
+	}
+	var name string
+	if err := c.DB.QueryRow(`SELECT name FROM users WHERE id=?`, userID).Scan(&name); err != nil {
+		return err
+	}
+	if _, err := addIncidentEvent(c.DB, o.id, c.Now(), "assign", c.User.ID, name+" is now commander", map[string]any{"role": "commander", "userId": userID}); err != nil {
+		return err
+	}
+	if _, err := c.DB.Exec(`UPDATE incidents SET commander_id=?,version=version+1 WHERE id=?`, userID, o.id); err != nil {
+		return err
+	}
+	return c.auditIncident("incident.update", o, c.User.Name+" made "+name+" commander of "+incidentLabel(o.Number), nil)
 }
 
 // rollbackDeploy is POST /deploys/:id/rollback: the deploy is marked rolled back, every open incident

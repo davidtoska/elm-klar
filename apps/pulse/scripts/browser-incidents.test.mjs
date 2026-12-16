@@ -233,3 +233,66 @@ test('S18 list: the table, the filter, the CSV link and a viewer reading', { tim
   await see('Card payments failing with acquirer timeouts');
   assert.ok(!(await page.evaluate('!!document.getElementById("note-add")')), 'a viewer cannot write a note');
 });
+
+const marcus = () => signInAs('marcus.lindqvist@brygga.example', 'pulse-lead-1');
+const fieldOf = async (label) => '#' + await page.evaluate(`CSS.escape(Array.from(document.querySelectorAll('label')).find(l => l.innerText.trim().startsWith(${JSON.stringify(label)})).htmlFor)`);
+
+test('S19 title: the title is edited in place and the server and the header have it', { timeout: 90000 }, async () => {
+  await aisha();
+  const made = await declare('S19 title before the edit', 'orders');
+  await open(`/incidents/${made.number}`);
+  await page.click('#incident-title-display');
+  await page.text('#incident-title', 'S19 title after the edit');
+  await page.key('Enter');
+  await page.wait('document.querySelector("h1").innerText.includes("S19 title after the edit")', 'the new title in the header');
+  assert.equal((await call('GET', `/incidents/${made.number}`)).body.title, 'S19 title after the edit');
+  // a too short title is refused in the field and nothing is sent
+  await page.click('#incident-title-display');
+  await page.text('#incident-title', 'abc');
+  await page.key('Enter');
+  await see('Use 5 to 140 characters.');
+  assert.equal((await call('GET', `/incidents/${made.number}`)).body.title, 'S19 title after the edit');
+});
+
+test('S19 bulk assign: a lead assigns a commander to picked incidents; an engineer has no such button', { timeout: 120000 }, async () => {
+  await aisha();
+  await open('/incidents');
+  await see('INC-1011');
+  await page.click('tbody tr input[type="checkbox"]');
+  await page.wait('!!document.getElementById("bulk-ack")', 'the bulk buttons');
+  assert.ok(!(await page.evaluate('!!document.getElementById("bulk-assign")')), 'an engineer has no assign button');
+  await marcus();
+  const one = await declare('S19 assign one thing', 'orders');
+  const two = await declare('S19 assign two things', 'orders');
+  await open(`/incidents?search=${encodeURIComponent('S19 assign')}`);
+  await see(`INC-${two.number}`);
+  await page.click('thead input[type="checkbox"]');
+  await page.click('#bulk-assign');
+  await see('Assign commander');
+  await page.text(await fieldOf('Commander'), 'Aish');
+  await page.wait('Array.from(document.querySelectorAll("[role=option]")).some(o => o.innerText.includes("Aisha"))', 'the person hits');
+  await page.evaluate('Array.from(document.querySelectorAll("[role=option]")).find(o => o.innerText.includes("Aisha")).click()');
+  await page.click('#assign-apply');
+  await see('2 assigned');
+  for (const n of [one.number, two.number]) {
+    assert.equal((await call('GET', `/incidents/${n}`)).body.commander.name, 'Aisha Rahman');
+  }
+});
+
+test('S19 narrow: at 390 px the timeline comes first and the side cards sit in an accordion', { timeout: 90000 }, async () => {
+  await aisha();
+  await open('/incidents/1011');
+  await see('Suspect deploy');
+  assert.ok(!(await page.evaluate('!!document.getElementById("incident-side-header-people")')), 'no accordion on a wide screen');
+  await page.setViewport(390, 844, { mobile: true });
+  try {
+    await page.wait('!!document.getElementById("incident-side-header-people")', 'the accordion');
+    const order = await page.evaluate('(() => { const t = document.getElementById("incident-timeline").getBoundingClientRect().top; const a = document.getElementById("incident-side-header-people").getBoundingClientRect().top; return t < a; })()');
+    assert.ok(order, 'the timeline is above the accordion');
+    await page.evaluate('document.getElementById("incident-side-header-people").click()');
+    await page.wait('document.getElementById("incident-side-header-people").getAttribute("aria-expanded") === "true"', 'the first group open');
+    await see('Linked alerts');
+  } finally {
+    await page.resetViewport();
+  }
+});

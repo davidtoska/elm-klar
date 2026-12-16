@@ -219,13 +219,20 @@ type policyRef struct {
 	MaxStep int    `json:"maxStep"`
 }
 
+// incidentAlert is a linked alert event with the state of its (rule, service) pair now: the event says
+// what happened when the incident took it in, `state` says whether it still is so.
+type incidentAlert struct {
+	alertEventRow
+	State string `json:"state"`
+}
+
 // incidentDetail is GET /incidents/:number and the "current" of a conflict.
 type incidentDetail struct {
 	incidentOut
 	Summary       string          `json:"summary"`
 	Policy        *policyRef      `json:"policy"`
 	Services      []serviceRef    `json:"services"`
-	Alerts        []alertEventRow `json:"alerts"`
+	Alerts        []incidentAlert `json:"alerts"`
 	Pages         []pageOut       `json:"pages"`
 	SuspectDeploy *suspectOut     `json:"suspectDeploy"`
 	Runbooks      []runbookOut    `json:"runbooks"`
@@ -289,7 +296,7 @@ ORDER BY (d.id=?) DESC, d.at DESC, d.id DESC LIMIT 1`, args...).
 }
 
 func (c *Ctx) incidentDetailOf(o incidentOut) (*incidentDetail, error) {
-	d := &incidentDetail{incidentOut: o, Summary: o.summary, Services: []serviceRef{}, Alerts: []alertEventRow{}, Pages: []pageOut{}, Runbooks: []runbookOut{}, Similar: []similarOut{}}
+	d := &incidentDetail{incidentOut: o, Summary: o.summary, Services: []serviceRef{}, Alerts: []incidentAlert{}, Pages: []pageOut{}, Runbooks: []runbookOut{}, Similar: []similarOut{}}
 	db := c.DB
 	// Services, with their ids for the suspect deploy.
 	var ids []int64
@@ -336,9 +343,18 @@ func (c *Ctx) incidentDetailOf(o incidentOut) (*incidentDetail, error) {
 			rows.Close()
 			return nil, err
 		}
-		d.Alerts = append(d.Alerts, a)
+		d.Alerts = append(d.Alerts, incidentAlert{alertEventRow: a, State: a.To})
 	}
 	rows.Close()
+	for i := range d.Alerts {
+		var now string
+		err := db.QueryRow(`SELECT st.state FROM alert_states st JOIN alert_events e ON e.rule_id=st.rule_id AND e.service_id=st.service_id WHERE e.id=?`, d.Alerts[i].ID).Scan(&now)
+		if err == nil {
+			d.Alerts[i].State = now
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		}
+	}
 	rows, err = db.Query(`SELECT DISTINCT r.id,r.name,r.runbook_md FROM incident_alerts ia JOIN alert_events e ON e.id=ia.alert_event_id JOIN alert_rules r ON r.id=e.rule_id WHERE ia.incident_id=? AND r.runbook_md<>'' ORDER BY r.id`, o.id)
 	if err != nil {
 		return nil, err

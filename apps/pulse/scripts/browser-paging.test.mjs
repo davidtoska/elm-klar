@@ -117,6 +117,9 @@ test('J7 rollback: Roll back on the Suspect deploy card, recovered, then resolve
   assert.deepEqual(await stillFiring(), [], 'the linked alerts read ok');
   await open(`/incidents/${paged}`);
   await see('Rolled back');
+  // the Linked alerts card shows the alert as it is now, not the firing event that opened the incident
+  await page.wait('(() => { const t = document.body.innerText; const i = t.indexOf("Linked alerts"); return i < 0 ? "" : t.slice(i, i + 160); })().includes("Recovered")', 'the linked alerts read Recovered');
+  assert.ok(!(await page.evaluate('(() => { const t = document.body.innerText; const i = t.indexOf("Linked alerts"); return i < 0 ? "" : t.slice(i, i + 160); })().includes("Firing")')), 'no linked alert still reads Firing');
   await page.key('r');
   await page.wait('!!document.querySelector("[role=alertdialog], [role=dialog]")', 'the resolve question');
   await page.evaluate('Array.from(document.querySelectorAll("[role=alertdialog] button, [role=dialog] button")).find(b => /^Resolve/.test(b.innerText.trim())).click()');
@@ -167,8 +170,11 @@ test('S19 overview: the For you row; a viewer has no on-call line', { timeout: 9
   await page.wait('!!document.getElementById("for-you-oncall")', 'the on-call line');
   await see('Open incidents');
   await see('On call now');
+  await page.wait('!!document.getElementById("for-you-next-shift")', 'the next shift line');
+  await see('Next shift: Payments primary');
   await signInAs('thomas.berg@brygga.example', 'pulse-viewer-1');
   await open('/');
   await see('For you');
   assert.ok(!(await page.evaluate('!!document.getElementById("for-you-oncall")')), 'no on-call line for a viewer');
+  assert.ok(!(await page.evaluate('!!document.getElementById("for-you-next-shift")')), 'no next shift for a viewer');
 });

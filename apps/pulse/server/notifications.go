@@ -184,9 +184,21 @@ func (s *Server) getOverviewMe(c *Ctx) (any, error) {
 		return nil, err
 	}
 	now := c.Now().UTC().Truncate(time.Minute)
-	onCall, err := c.mineSpans(now, now.Add(time.Minute)) // the schedules this person is on call for right now
+	// One look ahead of 30 days: the spans that cover now are "on call now" (with their true end), the first
+	// that starts later is the next shift, null when there is none.
+	ahead, err := c.mineSpans(now, now.Add(30*24*time.Hour))
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"pages": paged, "incidents": mine, "unreadNotifications": unread, "onCallNow": onCall}, nil
+	onCall := []mineItem{}
+	var next *mineItem
+	for i := range ahead {
+		switch {
+		case ahead[i].StartsAt <= millis(now):
+			onCall = append(onCall, ahead[i])
+		case next == nil:
+			next = &ahead[i]
+		}
+	}
+	return map[string]any{"pages": paged, "incidents": mine, "unreadNotifications": unread, "onCallNow": onCall, "nextShift": next}, nil
 }

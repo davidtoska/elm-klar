@@ -23,10 +23,13 @@ import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Modal as Modal
 import Klar.Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
+import Klar.Remote as Remote exposing (Remote)
 import Klar.Rule as Rule
 import Klar.SavedViews as SavedViews
+import Klar.Select as Select
 import Klar.ServerList as ServerList
 import Klar.Settings as Settings
 import Klar.Table as Table
@@ -37,11 +40,12 @@ import Route
 import Time
 import Ui
 import Ui.Signals as Signals
+import Url
 
 
 type alias Pending =
     { action : String
-    , request : { action : String, numbers : List Int, matching : Maybe { q : String, rule : String, except : List Int } }
+    , request : Incidents.BulkRequest
     , count : Int
     , words : String
     }
@@ -53,6 +57,9 @@ type alias Model =
     , confirm : ConfirmDialog.State
     , pending : Maybe Pending
     , counter : Int
+    , modal : Modal.State
+    , person : Select.State Int
+    , people : Remote (List (Select.Option Int))
     }
 
 
@@ -62,7 +69,13 @@ type Msg
     | GotViews (Result Api.Failure (List SavedViews.SavedView))
     | SavedViewsDone (Result Api.Failure ())
     | Open Row
-    | Ask String
+    | Ask String (Maybe Int)
+    | ModalMsg Modal.Msg
+    | OpenAssign
+    | PersonMsg (Select.Msg Int)
+    | GotPeople String (Result Api.Failure (List (Select.Option Int)))
+    | RetryPeople
+    | ApplyAssign
     | ConfirmMsg ConfirmDialog.Msg
     | Confirmed
     | BulkDone (Result Api.Failure Incidents.Bulk)
@@ -85,7 +98,7 @@ init ctx query =
                 asked
 
         ( model, cmd, outs ) =
-            follow ctx { list = base, last = Nothing, confirm = ConfirmDialog.init "bulk-dialog", pending = Nothing, counter = 0 } step
+            follow ctx { list = base, last = Nothing, confirm = ConfirmDialog.init "bulk-dialog", pending = Nothing, counter = 0, modal = Modal.init "bulk-assign-modal", person = Select.init "bulk-person", people = Remote.NotAsked } step
     in
     ( model, Cmd.batch [ cmd, loadViews ctx ], outs )
 
@@ -203,13 +216,13 @@ update ctx msg model =
         Open row ->
             ( model, Cmd.none, [ Go (Route.Incident row.number) ] )
 
-        Ask action ->
+        Ask action commanderId ->
             case ServerList.target Ids.int model.list of
                 Nothing ->
                     ( model, Cmd.none, [] )
 
                 Just (ServerList.Picked numbers) ->
-                    send ctx model { action = action, numbers = numbers, matching = Nothing }
+                    send ctx model { action = action, numbers = numbers, matching = Nothing, commanderId = commanderId }
 
                 Just (ServerList.Matching m) ->
                     let
@@ -220,6 +233,7 @@ update ctx msg model =
                             { action = action
                             , request =
                                 { action = action
+                                , commanderId = commanderId
                                 , numbers = []
                                 , matching =
                                     Just
@@ -241,6 +255,57 @@ update ctx msg model =
                             ConfirmDialog.open ("bulk-" ++ action) model.confirm
                     in
                     ( { model | confirm = confirm, pending = Just pending }, Cmd.map ConfirmMsg cmd, [] )
+
+        OpenAssign ->
+            let
+                ( modal, cmd ) =
+                    Modal.open "bulk-assign" model.modal
+            in
+            ( { model | modal = modal, person = Select.clear model.person, people = Remote.NotAsked }, Cmd.map ModalMsg cmd, [] )
+
+        ModalMsg inner ->
+            Modal.update inner model.modal |> (\( m, cmd ) -> ( { model | modal = m }, Cmd.map ModalMsg cmd, [] ))
+
+        PersonMsg inner ->
+            let
+                ( person, cmd ) =
+                    Select.update inner model.person
+
+                q =
+                    Select.query person
+            in
+            if q /= Select.query model.person && String.length q >= 1 then
+                ( { model | person = person, people = Remote.refresh model.people }, Cmd.batch [ Cmd.map PersonMsg cmd, searchPeople l q ], [] )
+
+            else
+                ( { model | person = person }, Cmd.map PersonMsg cmd, [] )
+
+        GotPeople q result ->
+            if q /= Select.query model.person then
+                ( model, Cmd.none, [] )
+
+            else
+                case Api.settle model.people result of
+                    ( people, ended ) ->
+                        ( { model | people = people }, Cmd.none, onlyIf ended SessionEnded )
+
+        RetryPeople ->
+            ( { model | people = Remote.refresh model.people }, searchPeople l (Select.query model.person), [] )
+
+        ApplyAssign ->
+            case Select.value model.person of
+                Just id ->
+                    let
+                        ( modal, cmd ) =
+                            Modal.close model.modal
+
+                        ( next, ask, outs ) =
+                            update ctx (Ask "assign" (Just id)) { model | modal = modal }
+                    in
+                    ( next, Cmd.batch [ Cmd.map ModalMsg cmd, ask ], outs )
+
+                Nothing ->
+                    ( model, Cmd.none, [ Notify Theme.Warning (Locale.pick l { en = "Choose a person first.", nb = "Velg en person først." }) ] )
 
         ConfirmMsg inner ->
             let
@@ -296,7 +361,7 @@ toneOf result =
         Theme.Warning
 
 
-send : Context -> Model -> { action : String, numbers : List Int, matching : Maybe { q : String, rule : String, except : List Int } } -> ( Model, Cmd Msg, List Out )
+send : Context -> Model -> Incidents.BulkRequest -> ( Model, Cmd Msg, List Out )
 send ctx model request =
     ( { model | counter = model.counter + 1, pending = Just (pendingOf model request) }
     , Incidents.bulk (Settings.locale ctx.settings) (ctx.keySeed ++ "-bulk-" ++ String.fromInt model.counter) request BulkDone
@@ -304,7 +369,7 @@ send ctx model request =
     )
 
 
-pendingOf : Model -> { action : String, numbers : List Int, matching : Maybe { q : String, rule : String, except : List Int } } -> Pending
+pendingOf : Model -> Incidents.BulkRequest -> Pending
 pendingOf model request =
     case model.pending of
         Just p ->
@@ -312,6 +377,14 @@ pendingOf model request =
 
         Nothing ->
             { action = request.action, request = request, count = List.length request.numbers, words = "" }
+
+
+searchPeople : Locale -> String -> Cmd Msg
+searchPeople l q =
+    Api.get l
+        ("/users?active=1&pageSize=20&sort=name&dir=asc&q=" ++ Url.percentEncode q)
+        (D.field "items" (D.list (D.map2 Select.option (D.field "id" D.int) (D.field "name" D.string))))
+        (GotPeople q)
 
 
 onlyIf : Bool -> a -> List a
@@ -372,10 +445,16 @@ bulkButtons ctx =
             Settings.locale ctx.settings
 
         button action label =
-            Button.view [ Button.small, Button.id ("bulk-" ++ action), Button.onClick (Ask action), Button.settings ctx.settings ] label
+            Button.view [ Button.small, Button.id ("bulk-" ++ action), Button.onClick (Ask action Nothing), Button.settings ctx.settings ] label
     in
     if ctx.can "incident.respond" then
         [ button "ack" (Copy.ackLabel l), button "resolve" (Copy.resolveLabel l) ]
+            ++ (if ctx.can "incident.manage" then
+                    [ Button.view [ Button.small, Button.id "bulk-assign", Button.onClick OpenAssign, Button.settings ctx.settings ] (Copy.assignCommander l) ]
+
+                else
+                    []
+               )
 
     else
         []
@@ -431,8 +510,32 @@ view ctx model =
                 ]
                 model.list
             ]
-    , overlays = [ dialog ctx model ]
+    , overlays = [ dialog ctx model, assignModal ctx model ]
     }
+
+
+assignModal : Context -> Model -> Overlay Msg
+assignModal ctx model =
+    let
+        l =
+            Settings.locale ctx.settings
+    in
+    Modal.view ModalMsg
+        [ Modal.footer
+            [ Button.view [ Button.primary, Button.id "assign-apply", Button.onClick ApplyAssign, Button.settings ctx.settings ] (Locale.pick l { en = "Assign", nb = "Velg" }) ]
+        , Modal.settings ctx.settings
+        ]
+        model.modal
+        (Copy.assignCommander l)
+        [ Select.view PersonMsg
+            [ Select.label (Copy.commander l)
+            , Select.remote model.people
+            , Select.serverSearch
+            , Select.onRetry RetryPeople
+            , Select.settings ctx.settings
+            ]
+            model.person
+        ]
 
 
 dialog : Context -> Model -> Overlay Msg

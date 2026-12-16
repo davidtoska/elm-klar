@@ -5,6 +5,7 @@ module Copy.Incidents exposing
     , addResponder
     , alertState
     , alertsHeading
+    , assignCommander
     , backToList
     , bulkAsk
     , bulkConfirm
@@ -76,6 +77,7 @@ module Copy.Incidents exposing
     , timeColumn
     , timelineHeading
     , titleColumn
+    , titleEdit
     , transition
     , underAMinute
     , viewsLabel
@@ -260,7 +262,10 @@ resolveLabel l =
 
 bulkTitle : Locale -> String -> String
 bulkTitle l action =
-    if action == "resolve" then
+    if action == "assign" then
+        pick l "Assign a commander to the matching incidents?" "Velge leder for de samsvarende hendelsene?"
+
+    else if action == "resolve" then
         pick l "Resolve the matching incidents?" "Løse de samsvarende hendelsene?"
 
     else
@@ -271,7 +276,10 @@ bulkAsk : Locale -> String -> Int -> String -> String
 bulkAsk l action count words =
     let
         what =
-            if action == "resolve" then
+            if action == "assign" then
+                pick l "assign a commander to" "velge leder for"
+
+            else if action == "resolve" then
                 pick l "resolve" "løse"
 
             else
@@ -295,7 +303,10 @@ matchWords l search rule =
 
 bulkConfirm : Locale -> String -> Int -> String
 bulkConfirm l action count =
-    (if action == "resolve" then
+    (if action == "assign" then
+        assignCommander l
+
+     else if action == "resolve" then
         resolveLabel l
 
      else
@@ -311,7 +322,10 @@ bulkResult : Locale -> String -> Int -> Int -> Maybe String -> String
 bulkResult l action doneCount skipped reason =
     let
         verb =
-            if action == "resolve" then
+            if action == "assign" then
+                pick l "assigned" "tildelt"
+
+            else if action == "resolve" then
                 pick l "resolved" "løst"
 
             else
@@ -676,3 +690,13 @@ escalateNow l =
 addResponder : Locale -> String
 addResponder l =
     pick l "Add responder" "Legg til responder"
+
+
+titleEdit : Locale -> String
+titleEdit l =
+    pick l "Incident title" "Tittel på saken"
+
+
+assignCommander : Locale -> String
+assignCommander l =
+    pick l "Assign commander" "Velg leder"

@@ -1,4 +1,4 @@
-module Page.Incident exposing (Model, Msg, init, shortcuts, update, view)
+module Page.Incident exposing (Model, Msg, init, shortcuts, subscriptions, update, view)
 
 {-| Screen 16: one incident, as far as reading and responding. The header with the clock since it opened,
 the timeline (newest first, "Load more"), the note composer, the state machine with its three events
@@ -9,18 +9,23 @@ event (a second acknowledge) shows the server's sentence and the incident as it 
 import Api
 import Api.Incidents as Incidents exposing (Detail, Event)
 import Api.Telemetry as Telemetry exposing (Query)
+import Browser.Dom
+import Browser.Events
 import Context exposing (Context, Out(..))
 import Copy.Incidents as Copy
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Json.Decode as D
+import Json.Encode as E
+import Klar.Accordion as Accordion
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Format as Format
+import Klar.InlineEdit as InlineEdit
 import Klar.Layout as Layout
-import Klar.Locale exposing (Locale)
+import Klar.Locale as Locale exposing (Locale)
 import Klar.MarkdownEditor as MarkdownEditor
 import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
@@ -33,7 +38,9 @@ import Klar.Theme as Theme
 import Klar.Timeline as Timeline
 import Page.Incident.Actions as Actions
 import Page.Incident.Cards as Cards
+import Page.Incident.Side as Side
 import Route
+import Task
 import Time
 import TimeRange
 import Ui
@@ -61,6 +68,9 @@ type alias Model =
     , force : Maybe String
     , counter : Int
     , actions : Actions.Model
+    , title : InlineEdit.State
+    , narrow : Bool
+    , side : Accordion.State Side.Group
     }
 
 
@@ -80,6 +90,10 @@ type Msg
     | ResolveConfirmed
     | FocusNote
     | ActionsMsg Actions.Msg
+    | TitleMsg InlineEdit.Msg
+    | TitleSaved (Result Api.Failure Detail)
+    | Width Int
+    | SideMsg (Accordion.Msg Side.Group)
 
 
 init : Context -> Int -> ( Model, Cmd Msg, List Out )
@@ -98,10 +112,18 @@ init ctx number =
       , force = Nothing
       , counter = 0
       , actions = Actions.init
+      , title = InlineEdit.init "incident-title" ""
+      , narrow = False
+      , side = Accordion.init "incident-side"
       }
-    , Cmd.batch [ loadDetail ctx number, loadEvents ctx number ]
+    , Cmd.batch [ loadDetail ctx number, loadEvents ctx number, Task.perform (\v -> Width (round v.viewport.width)) Browser.Dom.getViewport ]
     , []
     )
+
+
+subscriptions : Sub Msg
+subscriptions =
+    Browser.Events.onResize (\w _ -> Width w)
 
 
 loadDetail : Context -> Int -> Cmd Msg
@@ -202,10 +224,63 @@ update ctx msg model =
             else
                 case result of
                     Ok detail ->
-                        ( { model | detail = Remote.settle model.detail (Ok detail), metric = Remote.refresh model.metric |> loadingIfNew }, loadMetric ctx detail, [] )
+                        ( { model
+                            | detail = Remote.settle model.detail (Ok detail)
+                            , metric = Remote.refresh model.metric |> loadingIfNew
+                            , title = syncTitle detail model.title
+                          }
+                        , loadMetric ctx detail
+                        , []
+                        )
 
                     Err failure ->
                         ( { model | detail = Remote.settle model.detail (Err (Api.toProblem failure)) }, Cmd.none, endsOn failure )
+
+        Width w ->
+            ( { model | narrow = w < Side.narrowBelow }, Cmd.none, [] )
+
+        SideMsg inner ->
+            Accordion.update inner model.side |> (\( side, cmd ) -> ( { model | side = side }, Cmd.map SideMsg cmd, [] ))
+
+        TitleMsg inner ->
+            let
+                ( title, cmd ) =
+                    InlineEdit.update inner model.title
+
+                starts =
+                    InlineEdit.isSaving title && not (InlineEdit.isSaving model.title)
+            in
+            ( { model | title = title, counter = model.counter + 1 }
+            , Cmd.batch
+                [ Cmd.map TitleMsg cmd
+                , case ( starts, InlineEdit.pending title, Remote.toMaybe model.detail ) of
+                    ( True, Just text, Just d ) ->
+                        Api.send l "PATCH" ("/incidents/" ++ String.fromInt model.number) (keyed "title-") (Just (E.object [ ( "title", E.string text ), ( "version", E.int d.row.version ) ])) Incidents.detailDecoder TitleSaved
+
+                    _ ->
+                        Cmd.none
+                ]
+            , []
+            )
+
+        TitleSaved (Ok detail) ->
+            ( { model | detail = Remote.Loaded detail, title = InlineEdit.setValue detail.row.title model.title |> InlineEdit.saved }
+            , loadEvents ctx model.number
+            , []
+            )
+
+        TitleSaved (Err failure) ->
+            let
+                current =
+                    failure.current |> Maybe.andThen (\value -> D.decodeValue Incidents.detailDecoder value |> Result.toMaybe)
+            in
+            ( { model
+                | title = InlineEdit.failed (Api.toProblem failure) model.title
+                , detail = Maybe.map Remote.Loaded current |> Maybe.withDefault model.detail
+              }
+            , Cmd.none
+            , onlyIf (Api.endsSession failure) SessionEnded
+            )
 
         GotEvents number result ->
             if number /= model.number then
@@ -359,6 +434,15 @@ update ctx msg model =
                 )
 
 
+syncTitle : Detail -> InlineEdit.State -> InlineEdit.State
+syncTitle detail state =
+    if InlineEdit.isEditing state || InlineEdit.isSaving state then
+        state
+
+    else
+        InlineEdit.setValue detail.row.title state
+
+
 loadingIfNew : Remote a -> Remote a
 loadingIfNew remote =
     case remote of
@@ -399,6 +483,15 @@ failed failure =
 
     else
         [ Notify Theme.Danger failure.message ]
+
+
+onlyWhen : Bool -> String -> Maybe String
+onlyWhen yes text =
+    if yes then
+        Just text
+
+    else
+        Nothing
 
 
 onlyIf : Bool -> a -> List a
@@ -517,18 +610,19 @@ resolveDialog ctx model =
 
 columns : Context -> Model -> Detail -> Html Msg
 columns ctx model d =
-    Layout.grid [ Layout.gap 4, Layout.columns 3, Layout.minColumn 320 ]
-        [ Layout.stack [ Layout.gap 4, Layout.columnSpan 2 ] (main_ ctx model d)
-        , Layout.stack [ Layout.gap 4 ]
-            [ Cards.responders ctx d
-            , Cards.services ctx d
-            , Cards.alerts ctx d
-            , Cards.suspect ctx d (Html.map ActionsMsg (Actions.rollbackButton ctx d))
-            , Cards.runbook ctx d
-            , Cards.similar ctx d
-            , Cards.windowLinks ctx d.row
+    let
+        side =
+            Side.view ctx model.narrow SideMsg model.side d (Html.map ActionsMsg (Actions.rollbackButton ctx d))
+    in
+    if model.narrow then
+        -- one column: the timeline and its cards first, the side cards in the accordion after them
+        Layout.stack [ Layout.gap 4 ] (main_ ctx model d ++ [ side ])
+
+    else
+        Layout.grid [ Layout.gap 4, Layout.columns 3, Layout.minColumn 320 ]
+            [ Layout.stack [ Layout.gap 4, Layout.columnSpan 2 ] (main_ ctx model d)
+            , side
             ]
-        ]
 
 
 main_ : Context -> Model -> Detail -> List (Html Msg)
@@ -537,7 +631,18 @@ main_ ctx model d =
         l =
             Settings.locale ctx.settings
     in
-    [ Card.view [ Card.title (Copy.stateHeading l), Card.headingLevel 2 ]
+    [ Card.view [ Card.title (Copy.titleEdit l), Card.headingLevel 2 ]
+        [ InlineEdit.view TitleMsg
+            [ InlineEdit.ariaLabel (Copy.titleEdit l)
+            , InlineEdit.required
+            , InlineEdit.maxLength 140
+            , InlineEdit.validate (\text -> Locale.pick l { en = "Use 5 to 140 characters.", nb = "Bruk 5 til 140 tegn." } |> onlyWhen (String.length (String.trim text) < 5))
+            , InlineEdit.disabled (not (ctx.can "incident.respond"))
+            , InlineEdit.settings ctx.settings
+            ]
+            model.title
+        ]
+    , Card.view [ Card.title (Copy.stateHeading l), Card.headingLevel 2 ]
         [ Machine.view
             ([ Machine.id "incident-machine", Machine.settings ctx.settings ]
                 ++ (if ctx.can "incident.respond" && not model.busy then

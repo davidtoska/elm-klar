@@ -267,6 +267,9 @@ subscriptions page =
         LogsPage model ->
             Sub.map LogsMsg (Logs.subscriptions model)
 
+        IncidentPage _ ->
+            Sub.map IncidentMsg Incident.subscriptions
+
         _ ->
             Sub.none
 

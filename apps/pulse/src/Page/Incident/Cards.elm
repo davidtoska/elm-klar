@@ -165,7 +165,7 @@ alertLine ctx a =
     Layout.row [ Layout.gap 2, Layout.alignCenter, Layout.wrap ]
         [ link ctx (Route.href (Route.AlertRule a.ruleId)) a.ruleName
         , Text.caption a.serviceName
-        , Badge.view [ Badge.tone (tone a.to), Badge.dot, Badge.settings ctx.settings ] (Copy.alertState l a.to)
+        , Badge.view [ Badge.tone (tone a.state), Badge.dot, Badge.settings ctx.settings ] (Copy.alertState l a.state)
         ]
 
 
