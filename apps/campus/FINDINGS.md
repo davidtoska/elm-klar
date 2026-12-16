@@ -216,3 +216,11 @@ The plan puts Yusuf Farah (11B) in Physics 11-1, but the core enrolment by group
 - The queue's own "next item" key behaviour is not used: after Approve or Return the page calls `WorkQueue.setSelected` with the section that followed it.
 - Next on step 1 of the wizard is a disabled button (and ignored in `update`) while a blocker exists; the blockers are links to the gradebooks.
 - `GET /api/gradebooks` allows `pageSize` 100 at most; a browser case that needs all sections of the small seed pages through it.
+
+## S19 notes (B23)
+
+- `writeReportCards` is the one place that makes cards; the seed calls it for every closed term inside the seed transaction (it takes `DB`, which a `*sql.Tx` satisfies). The seed first gives a completed enrolment without a mark the mark 3 so no line is empty.
+- A card that closes with an empty mark (English 9-2 approved with no stored marks, S18) shows an empty mark on screen and in print; only seeded data can do this.
+- The report cards table is grouped by year level with `Table.groupBy` on a visible "Year" column; one row per group, not per student (the cards of a group are a list under it).
+- The print route is drawn by `View.viewPrint` instead of the frame; the light theme comes from `Settings.withMode Theme.Light` for that route only. The print table is plain `Html.table` with inline styles (COMMON 1.19 allows plain Html; `print.css` has no Klar class names).
+- The plan puts J10 in `browser-teaching`; it lives in `browser-grades` (own server, S17 note), so the third part is there too.

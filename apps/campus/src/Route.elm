@@ -43,6 +43,10 @@ type Route
     | Gradebook Int
     | Approvals
     | CloseTerm Int
+    | ReportCards
+    | ReportCard Int
+    | PrintReportCard Int
+    | GradesReport
     | Search
     | Portal
     | Settings
@@ -53,7 +57,7 @@ type Route
 -}
 all : List Route
 all =
-    [ Start, Students, Guardians, Courses, Sections, StaffList, Rooms, Timetable, Registers, Notices, AbsenceLog, AttendanceReport, Gradebooks, Approvals, Search, Portal, Settings ]
+    [ Start, Students, Guardians, Courses, Sections, StaffList, Rooms, Timetable, Registers, Notices, AbsenceLog, AttendanceReport, Gradebooks, Approvals, ReportCards, GradesReport, Search, Portal, Settings ]
 
 
 {-| The first page of a person: the portal for a guardian, the start page for staff.
@@ -162,6 +166,18 @@ permission route =
         CloseTerm _ ->
             Just "reportcard.read"
 
+        ReportCards ->
+            Just "reportcard.read"
+
+        ReportCard _ ->
+            Just "reportcard.read"
+
+        PrintReportCard _ ->
+            Just "reportcard.read"
+
+        GradesReport ->
+            Just "report.read"
+
         Search ->
             Just "student.read"
 
@@ -232,6 +248,12 @@ section route =
 
         CloseTerm _ ->
             Approvals
+
+        ReportCard _ ->
+            ReportCards
+
+        PrintReportCard id ->
+            ReportCard id
 
         other ->
             other
@@ -332,6 +354,18 @@ toString route =
         CloseTerm id ->
             "terms/" ++ String.fromInt id ++ "/close"
 
+        ReportCards ->
+            "report-cards"
+
+        ReportCard id ->
+            "report-cards/" ++ String.fromInt id
+
+        PrintReportCard id ->
+            "print/report-card/" ++ String.fromInt id
+
+        GradesReport ->
+            "reports/grades"
+
         Search ->
             "search"
 
@@ -397,6 +431,10 @@ parser =
         , Parser.map CloseTerm (Parser.s "terms" </> Parser.int </> Parser.s "close")
         , Parser.map GradebookSetup (Parser.s "gradebook" </> Parser.int </> Parser.s "setup")
         , Parser.map Gradebook (Parser.s "gradebook" </> Parser.int)
+        , Parser.map ReportCards (Parser.s "report-cards")
+        , Parser.map ReportCard (Parser.s "report-cards" </> Parser.int)
+        , Parser.map PrintReportCard (Parser.s "print" </> Parser.s "report-card" </> Parser.int)
+        , Parser.map GradesReport (Parser.s "reports" </> Parser.s "grades")
         , Parser.map Search (Parser.s "search")
         , Parser.map Portal (Parser.s "portal")
         , Parser.map Settings (Parser.s "settings")
@@ -521,6 +559,18 @@ title locale route =
 
         CloseTerm _ ->
             Locale.pick locale { nb = "Avslutt termin", en = "Close term" }
+
+        ReportCards ->
+            Locale.pick locale { nb = "Vitnemål", en = "Report cards" }
+
+        ReportCard _ ->
+            Locale.pick locale { nb = "Vitnemål", en = "Report card" }
+
+        PrintReportCard _ ->
+            Locale.pick locale { nb = "Vitnemål", en = "Report card" }
+
+        GradesReport ->
+            Locale.pick locale { nb = "Karakterrapport", en = "Grades report" }
 
         Search ->
             Locale.pick locale { nb = "Søk", en = "Search" }

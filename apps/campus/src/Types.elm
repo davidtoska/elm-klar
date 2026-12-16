@@ -25,12 +25,16 @@ import Page.Courses
 import Page.GradebookModel
 import Page.GradebookSetup
 import Page.Gradebooks
+import Page.GradesReport
 import Page.Guardian
 import Page.Guardians
 import Page.Notices
 import Page.Portal
+import Page.PrintReportCard
 import Page.Register
 import Page.Registers
+import Page.ReportCard
+import Page.ReportCards
 import Page.Rooms
 import Page.Roster
 import Page.Search
@@ -80,6 +84,10 @@ type Page
     | GradebookPage Page.GradebookModel.Model
     | ApprovalsPage Page.Approvals.Model
     | CloseTermPage Page.CloseTerm.Model
+    | ReportCardsPage Page.ReportCards.Model
+    | ReportCardPage Page.ReportCard.Model
+    | PrintReportCardPage Page.PrintReportCard.Model
+    | GradesReportPage Page.GradesReport.Model
     | RegisterPage Page.Register.Model
     | SectionsPage Page.Sections.Model
     | SectionPage Page.Section.Model
@@ -146,6 +154,10 @@ type Msg
     | GradebookMsg Page.GradebookModel.Msg
     | ApprovalsMsg Page.Approvals.Msg
     | CloseTermMsg Page.CloseTerm.Msg
+    | ReportCardsMsg Page.ReportCards.Msg
+    | ReportCardMsg Page.ReportCard.Msg
+    | PrintReportCardMsg Page.PrintReportCard.Msg
+    | GradesReportMsg Page.GradesReport.Msg
     | RegisterMsg Page.Register.Msg
     | SectionsMsg Page.Sections.Msg
     | SectionMsg Page.Section.Msg

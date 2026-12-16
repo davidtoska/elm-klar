@@ -77,8 +77,14 @@ entries settings permissions =
                 else
                     []
                )
+            ++ (if List.member "reportcard.read" permissions then
+                    [ item Route.ReportCards Icon.fileText ]
+
+                else
+                    []
+               )
             ++ (if List.member "report.read" permissions then
-                    [ item Route.AttendanceReport Icon.barChart ]
+                    [ item Route.AttendanceReport Icon.barChart, item Route.GradesReport Icon.barChart ]
 
                 else
                     []

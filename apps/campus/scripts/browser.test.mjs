@@ -570,3 +570,28 @@ test('timetable at 390 px: one day, the lessons as a list, and no sideways scrol
   }
   assert.deepEqual(problems(page, expectedRefusals), []);
 });
+
+test('C15 print: Emma Haugen\'s published card of last year prints with the same marks as the API and the shell is not drawn', { timeout: 90000 }, async () => {
+  const cookie = await adminApi();
+  const emma = (await api(server.url, cookie, 'GET', '/api/students?q=Haugen')).body.items.find((s) => s.firstName === 'Emma' && s.lastName === 'Haugen');
+  assert.ok(emma, 'Emma Haugen');
+  const terms = (await api(server.url, cookie, 'GET', '/api/terms')).body;
+  const closed = (Array.isArray(terms) ? terms : terms.items).filter((t) => t.status === 'closed').sort((a, b) => (a.startsOn < b.startsOn ? 1 : -1));
+  let card = null;
+  for (const t of closed) {
+    const groups = (await api(server.url, cookie, 'GET', `/api/report-cards?term=${t.id}`)).body.groups;
+    for (const g of groups) {
+      const found = (await api(server.url, cookie, 'GET', `/api/report-cards?term=${t.id}&group=${g.groupId}`)).body.items.find((i) => i.studentId === emma.id);
+      if (found) card = (await api(server.url, cookie, 'GET', `/api/report-cards/${found.id}`)).body;
+    }
+    if (card) break;
+  }
+  assert.ok(card && card.status === 'published', 'a published card for Emma');
+  await freshSignIn(`/print/report-card/${card.id}`);
+  await page.wait('!!document.querySelector("#print-lines")', 'the printed card');
+  assert.equal(await page.evaluate('!!document.querySelector("nav, [role=navigation]")'), false, 'no shell on the print route');
+  const rows = await page.evaluate('[...document.querySelectorAll("#print-lines tbody tr")].map((r) => [...r.querySelectorAll("td")].map((c) => c.innerText.trim()))');
+  assert.deepEqual(rows.map((r) => [r[0], r[3]]), card.lines.map((l) => [l.courseTitle, l.mark]));
+  await see(page, 'Emma Haugen');
+  assert.deepEqual(problems(page, expectedRefusals), []);
+});

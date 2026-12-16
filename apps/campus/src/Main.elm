@@ -33,12 +33,16 @@ import Page.Courses
 import Page.Gradebook
 import Page.GradebookSetup
 import Page.Gradebooks
+import Page.GradesReport
 import Page.Guardian
 import Page.Guardians
 import Page.Notices
 import Page.Portal
+import Page.PrintReportCard
 import Page.Register
 import Page.Registers
+import Page.ReportCard
+import Page.ReportCards
 import Page.Rooms
 import Page.Roster
 import Page.Search
@@ -63,6 +67,9 @@ import View
 
 
 port savePreferences : String -> Cmd msg
+
+
+port printPage : () -> Cmd msg
 
 
 
@@ -371,6 +378,25 @@ update msg model =
 
         ( ApprovalsMsg inner, ApprovalsPage page ) ->
             withContext model (\context -> embed ApprovalsPage ApprovalsMsg (Page.Approvals.update context inner page) model)
+
+        ( ReportCardsMsg inner, ReportCardsPage page ) ->
+            withContext model (\context -> embed ReportCardsPage ReportCardsMsg (Page.ReportCards.update context inner page) model)
+
+        ( ReportCardMsg inner, ReportCardPage page ) ->
+            withContext model (\context -> embed ReportCardPage ReportCardMsg (Page.ReportCard.update context inner page) model)
+
+        ( GradesReportMsg inner, GradesReportPage page ) ->
+            withContext model (\context -> embed GradesReportPage GradesReportMsg (Page.GradesReport.update context inner page) model)
+
+        ( PrintReportCardMsg Page.PrintReportCard.PrintClicked, PrintReportCardPage _ ) ->
+            ( model, printPage () )
+
+        ( PrintReportCardMsg inner, PrintReportCardPage page ) ->
+            let
+                ( next, effect ) =
+                    Page.PrintReportCard.update inner page
+            in
+            embed PrintReportCardPage PrintReportCardMsg ( next, Cmd.none, effect ) model
 
         ( CloseTermMsg inner, CloseTermPage page ) ->
             withContext model

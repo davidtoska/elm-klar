@@ -17,6 +17,7 @@ import Klar
 import Klar.LeaveGuard as LeaveGuard
 import Klar.Overlay as Overlay
 import Klar.Settings as Settings
+import Klar.Theme as Theme
 import Page.AbsenceLog
 import Page.Approvals
 import Page.AttendanceReport
@@ -29,14 +30,18 @@ import Page.Courses
 import Page.Gradebook
 import Page.GradebookSetup
 import Page.Gradebooks
+import Page.GradesReport
 import Page.Guardian
 import Page.Guardians
 import Page.NoAccess
 import Page.NotFound
 import Page.Notices
 import Page.Portal
+import Page.PrintReportCard
 import Page.Register
 import Page.Registers
+import Page.ReportCard
+import Page.ReportCards
 import Page.Rooms
 import Page.Roster
 import Page.Search
@@ -72,7 +77,13 @@ view model =
             ++ " - "
             ++ Copy.appName locale
     , body =
-        [ Klar.stylesheetFor model.settings
+        [ Klar.stylesheetFor
+            (if isPrint model.route then
+                Settings.withMode Theme.Light model.settings
+
+             else
+                model.settings
+            )
         , case model.auth of
             Checking ->
                 Page.Checking.view model.settings locale
@@ -81,9 +92,40 @@ view model =
                 Html.map SignInMsg (Page.SignIn.view model.settings model.demoUsers model.signIn)
 
             SignedIn session _ ->
-                viewShell model session
+                case model.route of
+                    Route.PrintReportCard _ ->
+                        viewPrint model session
+
+                    _ ->
+                        viewShell model session
         ]
     }
+
+
+{-| A document with no shell: the print route draws the page alone, in the light theme.
+-}
+viewPrint : Model -> Session -> Html Msg
+viewPrint model session =
+    let
+        context =
+            Context.fromSession model.settings model.seed session
+    in
+    case model.page of
+        PrintReportCardPage page ->
+            Html.map PrintReportCardMsg (Page.PrintReportCard.view context page)
+
+        _ ->
+            Html.text ""
+
+
+isPrint : Route.Route -> Bool
+isPrint route =
+    case route of
+        Route.PrintReportCard _ ->
+            True
+
+        _ ->
+            False
 
 
 viewShell : Model -> Session -> Html Msg
@@ -130,6 +172,9 @@ viewShell model session =
 
                         NoticesPage page ->
                             List.map (Overlay.map NoticesMsg) (Page.Notices.overlays (Context.fromSession model.settings model.seed session) page)
+
+                        ReportCardsPage page ->
+                            List.map (Overlay.map ReportCardsMsg) (Page.ReportCards.overlays (Context.fromSession model.settings model.seed session) page)
 
                         SectionPage page ->
                             List.map (Overlay.map SectionMsg) (Page.Section.overlays (Context.fromSession model.settings model.seed session) page)
@@ -216,6 +261,18 @@ viewOpen model context =
 
         ( _, ApprovalsPage page ) ->
             Html.map ApprovalsMsg (Page.Approvals.view context page)
+
+        ( _, ReportCardsPage page ) ->
+            Html.map ReportCardsMsg (Page.ReportCards.view context page)
+
+        ( _, ReportCardPage page ) ->
+            Html.map ReportCardMsg (Page.ReportCard.view context page)
+
+        ( _, GradesReportPage page ) ->
+            Html.map GradesReportMsg (Page.GradesReport.view context page)
+
+        ( _, PrintReportCardPage page ) ->
+            Html.map PrintReportCardMsg (Page.PrintReportCard.view context page)
 
         ( _, CloseTermPage page ) ->
             Html.map CloseTermMsg (Page.CloseTerm.view context page)

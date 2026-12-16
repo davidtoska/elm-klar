@@ -245,3 +245,51 @@ test('J10 approvals and close: return needs a note, approve selects the next sec
   assert.ok(status.cards > 0, 'draft report cards exist');
   assert.deepEqual(problems(page, expected), []);
 });
+
+// ---- J10 third part: publish a group's report cards and print one (S19); runs after the close above
+
+test('J10 report cards: Marte publishes the cards of one group, the print route has no shell, shows the API\'s marks and, in Norwegian, Norwegian labels', { timeout: 240000 }, async () => {
+  const marte = await apiSignIn(server.url, people.marte);
+  const terms = (await api(server.url, marte, 'GET', '/api/terms')).body;
+  const term = (Array.isArray(terms) ? terms : terms.items).filter((t) => t.status === 'closed').sort((x, y) => (x.startsOn < y.startsOn ? 1 : -1))[0];
+  const listing = (await api(server.url, marte, 'GET', `/api/report-cards?term=${term.id}`)).body;
+  const group = listing.groups.find((g) => g.draft > 0);
+  assert.ok(group, 'a group with draft cards');
+
+  await signIn(page, server.url, people.marte, '/report-cards');
+  await page.wait(`!!document.querySelector("#cards-show-${group.groupId}")`, 'the group rows');
+  await see(page, 'Report cards');
+  await page.evaluate(`document.querySelector("#cards-show-${group.groupId}").click()`);
+  await page.wait('!!document.querySelector("a[href^=\\"/report-cards/\\"]")', 'the cards of the group');
+  await page.evaluate(`document.querySelector("#cards-publish-${group.groupId}").click()`);
+  await page.wait('[...document.querySelectorAll("button")].some((b) => b.innerText.trim() === "Publish" && b.id !== "cards-publish-all" && !b.id.startsWith("cards-publish-"))', 'the confirmation');
+  await page.evaluate('[...document.querySelectorAll("button")].find((b) => b.innerText.trim() === "Publish" && !b.id.startsWith("cards-publish-")).click()');
+  for (let i = 0; i < 40; i++) {
+    const now = (await api(server.url, marte, 'GET', `/api/report-cards?term=${term.id}`)).body;
+    if (now.groups.find((g) => g.groupId === group.groupId).draft === 0) break;
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  const after = (await api(server.url, marte, 'GET', `/api/report-cards?term=${term.id}&group=${group.groupId}`)).body;
+  assert.ok(after.items.every((i) => i.status === 'published'));
+  assert.ok(after.groups.some((g) => g.groupId !== group.groupId && g.draft > 0), 'another group is still in draft');
+
+  const card = (await api(server.url, marte, 'GET', `/api/report-cards/${after.items[0].id}`)).body;
+  await page.send('Page.navigate', { url: `${server.url}/print/report-card/${card.id}` });
+  await page.wait('!!document.querySelector("#print-lines")', 'the printed card');
+  assert.equal(await page.evaluate('!!document.querySelector("nav, [role=navigation], header[role=banner]")'), false, 'no shell');
+  const printed = await page.evaluate('[...document.querySelectorAll("#print-lines tbody tr")].map((r) => [...r.querySelectorAll("td")].map((c) => c.innerText.trim()))');
+  assert.deepEqual(printed.map((r) => [r[0], r[3]]), card.lines.map((l) => [l.courseTitle, l.mark]));
+  await see(page, 'Lessons undocumented');
+
+  // Norwegian: the labels are Norwegian, the marks the same
+  const { userAgent } = await page.send('Browser.getVersion');
+  await page.send('Network.setUserAgentOverride', { userAgent, acceptLanguage: 'nb-NO' });
+  await page.evaluate('localStorage.removeItem("campus.preferences")');
+  await page.send('Page.navigate', { url: `${server.url}/print/report-card/${card.id}` });
+  await page.wait('!!document.querySelector("#print-lines")', 'the printed card in Norwegian');
+  await see(page, 'Timer uten gyldig grunn');
+  const printedNb = await page.evaluate('[...document.querySelectorAll("#print-lines tbody tr")].map((r) => r.querySelectorAll("td")[3].innerText.trim())');
+  assert.deepEqual(printedNb, card.lines.map((l) => l.mark));
+  await englishBrowser(page);
+  assert.deepEqual(problems(page, expected), []);
+});

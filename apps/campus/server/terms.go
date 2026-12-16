@@ -205,29 +205,8 @@ func (s *Server) termClose(c *Ctx) (any, error) {
 	if in.Publish {
 		status, published = "published", c.Now().UTC().Format(time.RFC3339)
 	}
-	res, err = c.DB.Exec(`INSERT INTO report_cards(student_id,term_id,status,issued_on,signatory,published_at,lessons_total,absent_days,absent_lessons,excused_lessons,late_lessons)
-		SELECT st.id,?,?,?,?,?,
-		 (SELECT count(*) FROM attendance_marks m WHERE m.student_id=st.id AND m.date BETWEEN ? AND ?),
-		 (SELECT count(*) FROM student_days d WHERE d.student_id=st.id AND d.date BETWEEN ? AND ? AND d.marks>0 AND d.absent+d.excused=d.marks),
-		 (SELECT count(*) FROM attendance_marks m WHERE m.student_id=st.id AND m.date BETWEEN ? AND ? AND m.status='absent'),
-		 (SELECT count(*) FROM attendance_marks m WHERE m.student_id=st.id AND m.date BETWEEN ? AND ? AND m.status='excused'),
-		 (SELECT count(*) FROM attendance_marks m WHERE m.student_id=st.id AND m.date BETWEEN ? AND ? AND m.status='late')
-		FROM students st WHERE st.id IN (SELECT e.student_id FROM enrollments e JOIN sections s ON s.id=e.section_id
-		 WHERE s.term_id=? AND s.status<>'cancelled' AND e.status='completed') ORDER BY st.id`,
-		id, status, in.IssuedOn, in.Signatory, published, t.startsOn, t.endsOn, t.startsOn, t.endsOn, t.startsOn, t.endsOn,
-		t.startsOn, t.endsOn, t.startsOn, t.endsOn, id)
+	cards, err := writeReportCards(c.DB, id, status, in.IssuedOn, in.Signatory, published, t.startsOn, t.endsOn)
 	if err != nil {
-		return nil, err
-	}
-	cards, _ := res.RowsAffected()
-	if _, err = c.DB.Exec(`INSERT INTO report_card_lines(report_card_id,course_code,course_title,teacher_name,percent_bp,mark,credits,comment,position)
-		SELECT rc.id,c.code,c.title,
-		 COALESCE((SELECT st.first_name||' '||st.last_name FROM section_teachers x JOIN staff st ON st.id=x.staff_id WHERE x.section_id=s.id ORDER BY x.role,st.id LIMIT 1),''),
-		 e.final_percent_bp,COALESCE(e.final_mark,''),c.credits,e.final_comment,
-		 ROW_NUMBER() OVER (PARTITION BY rc.id ORDER BY c.title,s.id)-1
-		FROM report_cards rc JOIN enrollments e ON e.student_id=rc.student_id JOIN sections s ON s.id=e.section_id AND s.term_id=rc.term_id
-		JOIN courses c ON c.id=s.course_id
-		WHERE rc.term_id=? AND e.status='completed' AND s.status<>'cancelled'`, id); err != nil {
 		return nil, err
 	}
 	if _, err = c.DB.Exec(`UPDATE sections SET status='closed',version=version+1 WHERE term_id=? AND status NOT IN ('cancelled','closed')`, id); err != nil {

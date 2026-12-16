@@ -24,12 +24,16 @@ import Page.Courses
 import Page.Gradebook
 import Page.GradebookSetup
 import Page.Gradebooks
+import Page.GradesReport
 import Page.Guardian
 import Page.Guardians
 import Page.Notices
 import Page.Portal
+import Page.PrintReportCard
 import Page.Register
 import Page.Registers
+import Page.ReportCard
+import Page.ReportCards
 import Page.Rooms
 import Page.Roster
 import Page.Search
@@ -290,6 +294,18 @@ enter model =
 
                     Route.Approvals ->
                         Page.Approvals.init context nonce |> openWith ApprovalsPage ApprovalsMsg open
+
+                    Route.ReportCards ->
+                        Page.ReportCards.init context nonce |> openWith ReportCardsPage ReportCardsMsg open
+
+                    Route.ReportCard id ->
+                        Page.ReportCard.init context nonce id |> openWith ReportCardPage ReportCardMsg open
+
+                    Route.PrintReportCard id ->
+                        Page.PrintReportCard.init context id |> openWith PrintReportCardPage PrintReportCardMsg open
+
+                    Route.GradesReport ->
+                        Page.GradesReport.init context |> openWith GradesReportPage GradesReportMsg open
 
                     Route.CloseTerm id ->
                         Page.CloseTerm.init context nonce id |> openWith CloseTermPage CloseTermMsg open
