@@ -381,7 +381,7 @@ func writeIssueFields(db DB, c *Ctx, before, rec *issueRec, kind string) error {
 			return err
 		}
 	}
-	return nil
+	return notifyAfterWrite(db, c, before, rec)
 }
 
 // finishIssueRank gives a new issue its rank (the rank helper of the plan: rank never bumps the version).
@@ -418,7 +418,7 @@ func (s *Server) createIssue(c *Ctx) (any, error) {
 		return nil, err
 	}
 	rec.ID, _ = res.LastInsertId()
-	if err = finishIssue(c.DB, rec.ID); err != nil {
+	if err = finishIssue(c.DB, rec.ID, c.User.Role == roleGuest); err != nil {
 		return nil, err
 	}
 	if _, err = c.DB.Exec(`UPDATE projects SET next_number=next_number+1 WHERE id=?`, rec.Project); err != nil {
@@ -538,7 +538,7 @@ const seedMarkDuplicate = `UPDATE issues SET resolution='duplicate' WHERE id=?`
 
 // finishIssue gives a new issue its rank, estimate flag and triage stamp. Created by a member,
 // lead or admin, it is triaged at creation (the guest rule arrives with S13).
-func finishIssue(db DB, id int64) error {
-	_, err := db.Exec(`UPDATE issues SET rank=id*1024, has_estimate=(estimate>0), triaged_at=created_at WHERE id=?`, id)
+func finishIssue(db DB, id int64, untriaged bool) error {
+	_, err := db.Exec(`UPDATE issues SET rank=id*1024, has_estimate=(estimate>0), triaged_at=CASE WHEN ? THEN '' ELSE created_at END WHERE id=?`, untriaged, id)
 	return err
 }

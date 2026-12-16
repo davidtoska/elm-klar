@@ -55,6 +55,11 @@ func (s *Server) routes() {
 	route("DELETE /api/issues/{id}", "issue.delete", s.deleteIssue)
 	route("POST /api/issues/bulk", "issue.bulk", s.bulkUpdate)
 	route("POST /api/issues/{id}/comments", "issue.comment", s.addComment)
+	route("PUT /api/comments/{id}", "issue.comment", s.editComment)
+	route("DELETE /api/comments/{id}", "issue.comment", s.deleteComment)
+	route("POST /api/issues/{id}/links", "issue.edit", s.addLink)
+	route("DELETE /api/links/{id}", "issue.edit", s.deleteLink)
+	route("POST /api/issues/{id}/triage", "issue.edit", s.triage)
 	list("GET /api/activity", reports, activityRule, s.workspaceActivity)
 
 	list("GET /api/sprints", readIssues, sprintRule, s.listSprints)

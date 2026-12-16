@@ -171,6 +171,7 @@ type IssueDetail struct {
 	Resolution        string           `json:"resolution"`
 	StartedAt         Moment           `json:"startedAt"`
 	ClosedAt          Moment           `json:"closedAt"`
+	Links             []LinkInfo       `json:"links"`
 }
 
 func issueDetail(db DB, id int64) (*IssueDetail, error) {
@@ -178,8 +179,8 @@ func issueDetail(db DB, id int64) (*IssueDetail, error) {
 	if err != nil {
 		return nil, err
 	}
-	d := &IssueDetail{IssueRow: *row, Children: []IssueRow{}}
-	if err = db.QueryRow(`SELECT i.description,i.reporter,u.name,(SELECT count(*) FROM comments WHERE issue=i.id) FROM issues i JOIN users u ON u.id=i.reporter WHERE i.id=?`, id).Scan(&d.Description, &d.ReporterID, &d.ReporterName, &d.Comments); err != nil {
+	d := &IssueDetail{IssueRow: *row, Children: []IssueRow{}, Links: []LinkInfo{}}
+	if err = db.QueryRow(`SELECT i.description,i.reporter,u.name,(SELECT count(*) FROM comments WHERE issue=i.id AND deleted_at='') FROM issues i JOIN users u ON u.id=i.reporter WHERE i.id=?`, id).Scan(&d.Description, &d.ReporterID, &d.ReporterName, &d.Comments); err != nil {
 		return nil, err
 	}
 	rows, err := db.Query(issueSelect+issueFrom+`WHERE i.parent=? AND i.deleted_at = '' ORDER BY i.number LIMIT 300`, id)
@@ -213,8 +214,15 @@ func visibleDetail(c *Ctx, id int64) (any, error) {
 		return nil, err
 	}
 	d, err := issueDetail(c.DB, id)
-	if err != nil || c.User.Role != roleGuest {
+	if err != nil {
 		return d, err
+	}
+	d.DescriptionLinked = linkKeys(c, d.Description)
+	if err = fillLinks(c, d); err != nil {
+		return nil, err
+	}
+	if c.User.Role != roleGuest {
+		return d, nil
 	}
 	kept := []IssueRow{}
 	for _, ch := range d.Children {
