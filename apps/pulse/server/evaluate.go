@@ -163,6 +163,8 @@ type evaluator struct {
 	pts    pointCache
 	sys    int64
 	keys   map[int64]string
+	// seeding is set while the seed replays history: no incident is opened for what it writes (area 7 owns them).
+	seeding bool
 }
 
 // newEvaluator loads what a run of steps needs: scopes, the stored states, the silences that end after
@@ -289,12 +291,17 @@ func (e *evaluator) step(now time.Time) error {
 	for _, key := range gone {
 		st := e.states[key]
 		if st.state == "firing" {
-			if err := e.event(key, "firing", "ok", now, st.values); err != nil {
+			if _, err := e.event(key, "firing", "ok", now, st.values); err != nil {
 				return err
 			}
 		}
 		if _, err := e.db.Exec(`DELETE FROM alert_states WHERE rule_id=? AND service_id=?`, key[0], key[1]); err != nil {
 			return err
+		}
+		if st.state == "firing" && !e.seeding {
+			if err := alertRecovered(e.db, now, key[0], key[1]); err != nil {
+				return err
+			}
 		}
 		delete(e.states, key)
 	}
@@ -410,10 +417,14 @@ func (e *evaluator) evalOne(r *alertRule, sid int64, key [2]int64, now time.Time
 	} else if cur == nil {
 		next.values = "{}"
 	}
-	if (next.state == "firing") != (curState == "firing") {
-		if err := e.event(key, curState, next.state, now, string(rawValues)); err != nil {
+	var firedEvent int64
+	transition := (next.state == "firing") != (curState == "firing")
+	if transition {
+		id, err := e.event(key, curState, next.state, now, string(rawValues))
+		if err != nil {
 			return err
 		}
+		firedEvent = id
 	}
 	if cur != nil && cur.state == next.state && cur.since == next.since && cur.clearSince == next.clearSince && (next.state == "ok" || cur.values == next.values) {
 		return nil
@@ -431,18 +442,27 @@ ON CONFLICT(rule_id,service_id) DO UPDATE SET state=excluded.state,since=exclude
 		return err
 	}
 	e.states[key] = &next
+	if e.seeding {
+		return nil
+	}
+	if transition && next.state == "firing" {
+		return groupAlert(e.db, now, firedEvent, key[0], key[1])
+	}
+	if transition && next.state == "ok" {
+		return alertRecovered(e.db, now, key[0], key[1])
+	}
 	return nil
 }
 
 // event writes the one alert_events row of a transition into or out of firing, and its audit row.
-func (e *evaluator) event(key [2]int64, from, to string, now time.Time, values string) error {
+func (e *evaluator) event(key [2]int64, from, to string, now time.Time, values string) (int64, error) {
 	if values == "" {
 		values = "{}"
 	}
 	res, err := e.db.Exec(`INSERT INTO alert_events(rule_id,service_id,from_state,to_state,at,values_json) VALUES(?,?,?,?,?,?)`,
 		key[0], key[1], from, to, stamp(now), values)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	id, _ := res.LastInsertId()
 	name := "rule " + fmtID(key[0])
@@ -453,7 +473,7 @@ func (e *evaluator) event(key [2]int64, from, to string, now time.Time, values s
 	if to != "firing" {
 		action, verb = "alert.recovered", " has recovered on "
 	}
-	return systemAudit(e.db, now, e.sys, action, "alert", fmtID(id), name+verb+e.keys[key[1]])
+	return id, systemAudit(e.db, now, e.sys, action, "alert", fmtID(id), name+verb+e.keys[key[1]])
 }
 
 // deriveStatus writes service_status from the states and the silences (plan 3.2): maintenance while a

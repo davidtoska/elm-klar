@@ -41,7 +41,15 @@ func (s *Server) getChanges(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"latest": latest, "entities": entities, "now": c.Now().UnixMilli(), "telemetry": newest * 60}, nil
+	pages, err := pagedFor(c.DB, c.User.ID)
+	if err != nil {
+		return nil, err
+	}
+	firing, err := firingCount(c.DB)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"latest": latest, "entities": entities, "now": c.Now().UnixMilli(), "telemetry": newest * 60, "pages": pages, "firing": firing}, nil
 }
 
 // tilePoints returns, per minute of the last 120, the platform sum or mean of a metric.
@@ -116,7 +124,7 @@ func (s *Server) getTile(c *Ctx) (any, error) {
 	nowMin := minuteOf(c.Now())
 	switch name {
 	case "incidents":
-		return map[string]any{"name": name, "value": 0, "bySeverity": map[string]int{"sev1": 0, "sev2": 0, "sev3": 0}}, nil
+		return incidentTile(c.DB)
 	case "alerts":
 		return alertTile(c.DB)
 	case "errorRate":

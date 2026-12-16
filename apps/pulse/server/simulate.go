@@ -436,6 +436,12 @@ func simulateStep(db DB, now time.Time, rng *rand.Rand) error {
 	if err = evaluateAlerts(db, now); err != nil {
 		return err
 	}
+	if err = escalateDue(db, now); err != nil {
+		return err
+	}
+	if err = simulateResponders(db, now); err != nil {
+		return err
+	}
 	if newest > 0 && newest/60 != nowMin/60 {
 		return retention(db, now)
 	}

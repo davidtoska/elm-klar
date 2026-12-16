@@ -375,6 +375,7 @@ func replayAlerts(db DB, now time.Time, size seedSize) error {
 	if err != nil {
 		return err
 	}
+	e.seeding = true
 	for m := nowMin - span; m <= nowMin; m++ {
 		if err = e.step(time.Unix(m*60, 0)); err != nil {
 			return err

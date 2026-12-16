@@ -164,6 +164,7 @@ type sessionAnswer struct {
 	Now         int64           `json:"now"`
 	Zone        zoneInfo        `json:"zone"`
 	Teams       []teamRow       `json:"teams"`
+	PagedFor    []pagedOut      `json:"pagedFor"`
 }
 
 // sessionBody is what the client gets about the signed-in user.
@@ -178,9 +179,13 @@ func (s *Server) sessionBody(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	paged, err := pagedFor(c.DB, u.ID)
+	if err != nil {
+		return nil, err
+	}
 	now := c.Now()
 	return sessionAnswer{User: u, Permissions: u.permissionList(), Preferences: json.RawMessage(prefs), Demo: s.demo,
-		Now: millis(now), Zone: zoneOffsets(u.TimeZone, now), Teams: teams}, nil
+		Now: millis(now), Zone: zoneOffsets(u.TimeZone, now), Teams: teams, PagedFor: paged}, nil
 }
 
 // putPreferences is PUT /preferences: the object Settings.encodePreferences writes, the nine tokens only.
