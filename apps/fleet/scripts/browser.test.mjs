@@ -524,14 +524,14 @@ test('F10 routes: violations filter, a refused move shows the server\'s message 
   await page.wait(`Array.from(document.querySelectorAll("h1")).some(h => h.textContent.includes(${JSON.stringify(code)}))`, 'the route heading');
   await see(page, 'Stops in sequence');
   assert.deepEqual(await checkPage(page), []);
+  // The server's own refusal, asked for directly first: the confirm dialog's own text also mentions a bay and a shift,
+  // so the case waits for this exact message, not for those words.
+  const direct = await api(server.url, cookie, 'POST', `/api/routes/${route.id}/status`, { to: 'loading', version: route.version });
+  assert.equal(direct.status, 409);
   await pressMatching('button', /^\s*Start loading\b/);
   await page.wait(`!!document.querySelector('[role=dialog], [role=alertdialog], dialog[open]')`, 'the confirm dialog');
   await pressMatching('[role=dialog] button, [role=alertdialog] button, dialog[open] button', /^\s*Start loading\s*$/);
-  await page.wait(`/shift|bay/i.test(document.querySelector('[role=dialog], [role=alertdialog], dialog[open]').textContent)`, 'the server\'s refusal in the dialog');
-  const refusal = await page.evaluate(`document.querySelector('[role=dialog], [role=alertdialog], dialog[open]').textContent`);
-  const direct = await api(server.url, cookie, 'POST', `/api/routes/${route.id}/status`, { to: 'loading', version: route.version });
-  assert.equal(direct.status, 409);
-  assert.ok(refusal.includes(direct.body.message), 'the dialog shows the server\'s own message');
+  await page.wait(`document.querySelector('[role=dialog], [role=alertdialog], dialog[open]').textContent.includes(${JSON.stringify(direct.body.message)})`, 'the server\'s refusal in the dialog');
   assert.equal((await api(server.url, cookie, 'GET', `/api/routes/${route.id}`)).body.status, 'published', 'the status is unchanged');
   await pressMatching('[role=dialog] button, [role=alertdialog] button, dialog[open] button', /^\s*Cancel\s*$/);
   await see(page, 'Published');

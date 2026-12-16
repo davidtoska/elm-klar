@@ -204,7 +204,13 @@ Permissions and roles are in `server/perms.go`.
 1 `core`, 2 `route version`, 3 `infra` (F1: `idempotency` and `audit_log` made again in
 their final shape, `user_depots`, `preferences`, `saved_views`, `notifications`,
 `planning_rules`), 4 `auth` (F2: `users` with `password`, `active`, `version`; `sessions` by
-`token_hash`, so every session ends once), 5 `domain` (F3: the domain tables of plan section 3). Migrations are never edited once committed.
+`token_hash`, so every session ends once), 5 `domain` (F3: the domain tables of plan section 3). Migrations are never edited once committed. 6 `klar_tables` (K1: audit rows move to `klar_audit`; `audit_log`, `sessions` and `idempotency` are dropped).
+
+### On klar-go (K1, 16 Dec 2026)
+
+The server's frame (open and migrate, sign-in and sessions, permissions per route, request checks, one transaction per change, Idempotency-Key replay, audit, lists, error body, headers, the built client) is the `klar-go` package. It keeps `schema_migrations`, `klar_sessions`, `klar_idempotency` and `klar_audit` in Fleet's database; Fleet reads only `klar_audit`. Non-test Go in `server/`: 9 934 lines before, 9 372 after.
+
+KLAR-GO GAP: Fleet's own multipart route `server/upload.go` stays until klar-go has multipart keys hashed over the parts; also `Content-Language` on API answers, `App.Serve` for a wrapping handler and a fact that outlives a refusal (see SPEC.md "Server on klar-go").
 
 ## Against the bar (COMMON 2.2), after F13
 

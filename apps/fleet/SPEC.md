@@ -160,3 +160,19 @@ Routes are created, edited, sequenced, published and moved through their states 
    delivery, a failure or damage opens an exception automatically.
 3. Dispatcher works the exception queue and resolves each item.
 4. Manager reads on-time performance, schedules vehicle maintenance, reads the audit log.
+
+## Server on klar-go (K1, 16 Dec 2026)
+
+The server's frame is the `klar-go` package (`klar.Open`, `App.Route`, `Ctx`, lists, sessions, idempotency, audit). Decisions:
+
+- Tables kept by klar-go in the application's database: `schema_migrations`, `klar_sessions` (the SHA-256 of the session token, user, created and expiry), `klar_idempotency` (per user and key, with a hash of the body, the stored status and answer, 24 hours) and `klar_audit` (id, at, user, user name, action, entity, entity id, summary, detail, idempotency key). The application only reads `klar_audit` (the audit screen, the order and route histories) and never writes the klar tables except through `Ctx.Audit`.
+- Migration 6 `klar_tables` moves every row of the old `audit_log` into `klar_audit` (same ids) and drops `audit_log`, `sessions` and `idempotency`. Old sessions end (people sign in again); stored answers were at most 24 hours old.
+- Passwords, roles (`perms.go`: 27 permissions over six roles, `User.Can`), the planning engine, the seed, the domain tables and every domain handler stay in the application.
+- Non-test Go lines in `server/`: 9 934 before, 9 372 after (-562).
+
+KLAR-GO GAP (what the application still carries because klar-go does not yet have it):
+
+1. Multipart upload: `server/upload.go` is its own route (`POST /api/stops/{id}/files`), because klar-go's idempotency key is a hash of the whole body and a multipart body is not a JSON value; it stays until klar-go has multipart keys hashed over the parts. `ServeHTTP` in `http.go` sends the upload patterns to it before klar's.
+2. `Content-Language` on every API answer is set by the application (`http.go`); klar-go's `Say` reads only the first `Accept-Language` tag.
+3. `App.Serve` serves the App itself, not a handler that wraps it, so `serve` in `http.go` repeats its shutdown code.
+4. A fact that must outlive a refusal: `Ctx.afterRollback` (see FINDINGS F13) next to klar's `OnRefusal`.

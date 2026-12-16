@@ -160,3 +160,9 @@ where, workaround. Slice 1 and 2 only; extend as the app grows.
 - `ListItem.view` has no `settings` attribute (`ListItem.list` has), so a row link keeps the default language of its own text; the rows here only carry application text.
 - A refused write is rolled back, so the order event `codeRefused` of a wrong delivery code would be lost with it: `Ctx.afterRollback` (http.go) runs a function on the pool after the rollback. klar-go should offer the same (a fact that outlives a refusal).
 - The seed used other late and failure reason codes than the plan (`noOneHome`, `accessBlocked`, `earlierStop` ...): the seed now writes the plan's codes (`nobodyHome`, `noAccess`, `previousStop` ...), so the history and the run sheet agree.
+
+## K1 (B19): server onto klar-go
+
+- Server size: 9 934 -> 9 372 non-test Go lines. The application no longer has its own sessions, idempotency or audit tables; klar-go keeps `klar_sessions`, `klar_idempotency` and `klar_audit` (migration 6 moves the audit rows over).
+- KLAR-GO GAP: `server/upload.go` is a route of its own because a multipart body cannot be hashed as one JSON value for the idempotency key; it stays until klar-go has multipart keys hashed over the parts. Also: `Content-Language` on API answers, `App.Serve` for a wrapping handler, and a fact that outlives a refusal (`afterRollback`). All four are listed in SPEC.md.
+- Test race, not a server change: browser case F10 failed in 1 of 2 full runs because it waited for `/shift|bay/i` in the confirm dialog, and the dialog's own text ("a free loading bay and a confirmed shift") matches before the server has answered, so the case read the confirm text as the refusal. The case now asks the server for the refusal first and waits for that exact message in the dialog. Lesson for every app: a wait for words in a dialog must not match the dialog's own explanation.
