@@ -155,6 +155,7 @@ func TestPostForeignCurrencyBaseBalances(t *testing.T) {
 
 func TestPostRefusedInClosedPeriod(t *testing.T) {
 	h := newHarness(t, 25)
+	h.waitForApproval("2026-10")
 	if r := h.send("accountant", "POST", "/api/journal", h.entryBody("2026-08-15", 100)); r.status != 422 || !strings.Contains(r.field("date"), "closed") {
 		t.Fatalf("closed: %d %v", r.status, r.body)
 	}

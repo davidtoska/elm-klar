@@ -55,6 +55,7 @@ func TestS4ScreenContracts(t *testing.T) {
 	}
 
 	// Rejecting without a reason is a field error; the same user cannot approve their own request.
+	h.waitForApproval("2026-10")
 	closing := h.get("auditor", "/api/periods?status=closing").items()
 	if len(closing) == 0 {
 		t.Fatal("the seed has no period waiting for approval")

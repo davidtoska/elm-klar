@@ -10,11 +10,10 @@ module Page.InvoiceEditor exposing
     )
 
 {-| The invoice editor (screen 14): customer, dates, currency and rate, and the lines as
-`Spec.rows`. A line may name a product (`Select.serverSearch`, hits kept by search text, recipe 13),
-which fills description, unit, price and, for a user who may read the ledger, the account and
-VAT code. The account and VAT columns exist only with `ledger.read`. A side card totals the
-invoice per VAT rate with the VAT code of every line. A draft is saved with POST or PUT; the
-server answers `warnings` (a code with a rate for a customer outside Norway), shown as an Alert.
+`Spec.rows`. A line may name a product (`Select.serverSearch`, recipe 13), which fills description,
+unit, price and, with `ledger.read`, the account and VAT code (those columns exist only then).
+A side card totals the invoice per VAT rate. A draft is saved with POST or PUT; the server's
+`warnings` are shown as an Alert.
 -}
 
 import Api
@@ -208,10 +207,6 @@ searchProducts text =
 isDirty : Model -> Bool
 isDirty model =
     Form.isDirty model.form
-
-
-
--- LOADING AN INVOICE INTO THE FORM
 
 
 customerLabel : Api.Customers.Customer -> String

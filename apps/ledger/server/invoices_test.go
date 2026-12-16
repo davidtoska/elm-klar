@@ -116,6 +116,7 @@ func TestInvoiceLifecycle(t *testing.T) {
 
 func TestPeriodCloseWithApproval(t *testing.T) {
 	h := newHarness(t, 20)
+	h.waitForApproval("2026-10")
 	periods := h.get("auditor", "/api/periods?pageSize=100")
 	byLabel := map[string]map[string]any{}
 	for _, p := range periods.items() {

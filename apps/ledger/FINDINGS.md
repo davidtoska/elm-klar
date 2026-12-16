@@ -213,3 +213,10 @@ Format: what, where, workaround. Nothing in the library was changed.
 41. **UploadQueue (S14).** No gap found: `addImmediately` with the transfer started in `onAdd`, `Http.track` per ticket and a retry with the key of the first attempt worked as RECIPES 9 shows. An `UploadQueue.failed` row shows only the problem text, not the server field message, so the page draws the 422 fields in its own `Alert`.
 42. **Split rows are plain inputs, not a DataGrid (S16).** The plan wants a small `DataGrid` (amount, invoice number or account code, VAT code) in the split modal. The rows are three `TextInput`s per row with an add and a remove button, because a grid in a `Modal` needs its own focus and paste handling and the modal has three rows at most in practice; the logic (`Ledger.SplitParts`: `parseMinor`, `difference`, `toParts`) is pure and shared, so a grid can replace the inputs later. No library gap found.
 43. **The server resolves typed targets (S16).** A part may name an invoice by `invoiceNumber` or an account by `accountCode` instead of its id (`resolveTyped` in `match_parts.go`), so the split modal needs no list of accounts or invoices.
+44. **The seed (S17, B23 L18).** The seed's bank difference is now 0 because every ledger line on a bank account comes from a matched
+    bank line (payment, entry or transfer part), the three payments registered by hand excepted (those are "In ledger, not on statement").
+    Before, manual entries posted straight to 1920, foreign-currency payments were bank lines in USD or EUR on the NOK account (outside the
+    currency filter of the bank figures) and 57 lines stayed open in closed months. Foreign invoices are now paid in NOK through
+    `foreignPart` (rate within 2 %), so the exchange difference is booked by the core. Left for later slices: the seeded invoices are
+    not yet tied to supplier bills (S26), an invoice of zero, an invoice due yesterday and `JE-000240` with 240 lines are not seeded,
+    and VAT terms are not filed (S20). No library gap found.

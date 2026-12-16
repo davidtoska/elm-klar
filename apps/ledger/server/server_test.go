@@ -139,6 +139,7 @@ func TestJournalValidationPerField(t *testing.T) {
 			t.Errorf("no message for %s: %v", f, r.body["fields"])
 		}
 	}
+	h.waitForApproval("2026-10")
 	unbalanced := h.entryBody("2026-12-02", 100)
 	unbalanced["lines"].([]map[string]any)[1]["credit"] = 90
 	if r := h.send("accountant", "POST", "/api/journal", unbalanced); r.status != 422 || !strings.Contains(r.field("lines"), "must be equal") {

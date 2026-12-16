@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"math/rand"
-	"sort"
 	"strings"
 	"time"
 )
@@ -164,19 +163,12 @@ func seedAll(db DB, today time.Time, size seedSize) error {
 	if err != nil {
 		return err
 	}
-	span := int(today.Sub(first).Hours() / 24)
-	randomDay := func() time.Time { return first.AddDate(0, 0, rng.Intn(span+1)) }
-
 	// Customers.
-	type cust struct {
-		id       int64
-		name     string
-		currency string
-		country  string
-		days     int
+	nCustomers := 25
+	if scale == 1 {
+		nCustomers = 1200
 	}
-	customers := []cust{}
-	for i := 0; i < 150/scale+8; i++ {
+	for i := 0; i < nCustomers; i++ {
 		cc := countryCurrency[rng.Intn(len(countryCurrency))]
 		name := fmt.Sprintf("%s %s %s", firstWords[rng.Intn(len(firstWords))], secondWords[rng.Intn(len(secondWords))], companySuffix[rng.Intn(len(companySuffix))])
 		days := []int{14, 20, 30, 30, 45}[rng.Intn(5)]
@@ -189,13 +181,11 @@ func seedAll(db DB, today time.Time, size seedSize) error {
 			vat = fmt.Sprintf("%09d", 900000000+rng.Intn(99999999))
 		}
 		email := fmt.Sprintf("accounts%d@example.com", i+1)
-		res, err := db.Exec(`INSERT INTO customers(number,name,email,country,currency,vat_no,payment_days,created_at) VALUES(?,?,?,?,?,?,?,?)`,
+		_, err = db.Exec(`INSERT INTO customers(number,name,email,country,currency,vat_no,payment_days,created_at) VALUES(?,?,?,?,?,?,?,?)`,
 			number, name, email, cc.country, cc.currency, vat, days, now())
 		if err != nil {
 			return err
 		}
-		id, _ := res.LastInsertId()
-		customers = append(customers, cust{id, name, cc.currency, cc.country, days})
 	}
 	// Edge cases with stable numbers (README): a 120-character name, æøå, an apostrophe,
 	// every optional field empty, and a name that starts with "=" (the CSV guard).
@@ -213,302 +203,67 @@ func seedAll(db DB, today time.Time, size seedSize) error {
 	if _, err := db.Exec(`UPDATE customers SET email='',vat_no='' WHERE number='C-00004'`); err != nil {
 		return err
 	}
+	// Customers 5, 6 and 7 are the named edge cases of the README: C-00005 pays two invoices with
+	// one bank line, C-00006 holds an advance, C-00007 is a German customer in EUR.
+	for _, q := range []string{
+		`UPDATE customers SET country='NO',currency='NOK',vat_no='912345678' WHERE number IN ('C-00005','C-00006')`,
+		`UPDATE customers SET name='Hansa Schiffsausrüstung GmbH',country='DE',currency='EUR',vat_no='' WHERE number='C-00007'`,
+		`UPDATE customers SET country='US',currency='USD',vat_no='' WHERE number='C-00008'`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			return err
+		}
+	}
+	custRows, err := db.Query(`SELECT id,number,name,currency,country,payment_days FROM customers ORDER BY id`)
+	if err != nil {
+		return err
+	}
+	var customers []seedCustomer
+	for custRows.Next() {
+		var c seedCustomer
+		if err := custRows.Scan(&c.id, &c.number, &c.name, &c.currency, &c.country, &c.days); err != nil {
+			_ = custRows.Close()
+			return err
+		}
+		c.habit = len(customers) % 5
+		customers = append(customers, c)
+	}
+	if err := custRows.Close(); err != nil {
+		return err
+	}
 	if _, err := db.Exec(`UPDATE customers SET language = CASE WHEN country='NO' THEN 'nb' ELSE 'en' END`); err != nil {
 		return err
 	}
 
-	post := func(e seedEntry, source string, sourceID *int64, userID int64) (int64, error) {
-		d := parseDay(e.date)
-		rate := rateOn(e.currency, d, rng)
-		id, _, err := postEntry(db, entryHeader{Date: e.date, PeriodID: periodIDs[e.date[:7]], Memo: e.memo, Currency: e.currency,
-			RatePpm: rate, Source: source, SourceID: sourceID, UserID: userID}, baseLines(e.lines, rate))
-		return id, err
-	}
+	var rolf, kari int64
+	_ = db.QueryRow(`SELECT id FROM users WHERE email=?`, demoUsers[8].Email).Scan(&rolf)
+	_ = db.QueryRow(`SELECT id FROM users WHERE role='controller' ORDER BY id`).Scan(&kari)
+	ids["_anna"], ids["_kari"] = anna, kari
+	env := &seedEnv{db: db, today: today, rng: rng, size: size, ids: ids, periodIDs: periodIDs, actors: actors,
+		anna: anna, ola: ola, rolf: rolf, at: now()}
 
-	// Manual entries, in date order.
-	entries := []seedEntry{}
-	round := func(n int64) int64 { return n / 100 * 100 }
-	for i := 0; i < 4200/scale+20; i++ {
-		d := randomDay()
-		net := round(20000 + rng.Int63n(1_800_000))
-		vat := net / 4
-		exp := []string{"6300", "6340", "6540", "6700", "6800", "6900", "7140", "7320", "4300", "4500"}[rng.Intn(10)]
-		vendor := vendors[rng.Intn(len(vendors))]
-		switch rng.Intn(10) {
-		case 0, 1, 2, 3, 4:
-			entries = append(entries, seedEntry{day(d), vendor + " invoice", "NOK", []lineInput{
-				{AccountID: ids[exp], Debit: net}, {AccountID: ids["2710"], Debit: vat}, {AccountID: ids["1920"], Credit: net + vat}}})
-		case 5, 6:
-			net2 := round(10000 + rng.Int63n(500_000))
-			entries = append(entries, seedEntry{day(d), vendor + " split purchase", "NOK", []lineInput{
-				{AccountID: ids[exp], Debit: net}, {AccountID: ids["6800"], Debit: net2}, {AccountID: ids["2710"], Debit: (net + net2) / 4}, {AccountID: ids["2400"], Credit: net + net2 + (net+net2)/4}}})
-		case 7:
-			cur := []string{"USD", "EUR", "GBP"}[rng.Intn(3)]
-			amt := round(5000 + rng.Int63n(300_000))
-			entries = append(entries, seedEntry{day(d), vendor + " (" + cur + ")", cur, []lineInput{
-				{AccountID: ids["6540"], Debit: amt}, {AccountID: ids["1920"], Credit: amt}}})
-		case 8:
-			amt := round(100_000 + rng.Int63n(2_000_000))
-			entries = append(entries, seedEntry{day(d), "Transfer to savings", "NOK", []lineInput{{AccountID: ids["1930"], Debit: amt}, {AccountID: ids["1920"], Credit: amt}}})
-		default:
-			amt := round(2000 + rng.Int63n(60_000))
-			entries = append(entries, seedEntry{day(d), "Bank fees and interest", "NOK", []lineInput{{AccountID: ids["8150"], Debit: amt}, {AccountID: ids["1920"], Credit: amt}}})
-		}
+	reserve, err := env.seedInvoices(customers, catalogue)
+	if err != nil {
+		return seedErr("invoices", err)
 	}
-	for m := 0; m < 24; m++ {
-		d := first.AddDate(0, m, 24)
-		if d.After(today) {
-			break
-		}
-		gross := int64(95_000_00 + rng.Intn(5_000_00))
-		tax := gross * 14 / 100
-		withheld := gross * 30 / 100
-		entries = append(entries, seedEntry{day(d), "Payroll " + d.Format("2006-01"), "NOK", []lineInput{
-			{AccountID: ids["5010"], Debit: gross}, {AccountID: ids["5400"], Debit: tax},
-			{AccountID: ids["1920"], Credit: gross - withheld}, {AccountID: ids["2620"], Credit: withheld}, {AccountID: ids["2610"], Credit: tax}}})
-		rent := int64(32_500_00)
-		entries = append(entries, seedEntry{day(first.AddDate(0, m, 1)), "Office rent " + d.Format("2006-01"), "NOK", []lineInput{
-			{AccountID: ids["6300"], Debit: rent}, {AccountID: ids["2710"], Debit: rent / 4}, {AccountID: ids["1920"], Credit: rent + rent/4}}})
+	if err := env.seedDrafts(customers, catalogue); err != nil {
+		return seedErr("drafts", err)
 	}
-	sort.SliceStable(entries, func(i, j int) bool { return entries[i].date < entries[j].date })
-	for i, e := range entries {
-		if e.date > day(today) {
-			continue
-		}
-		if _, err := post(e, "manual", nil, actors[i%2]); err != nil {
-			return err
-		}
+	if err := env.seedCosts(first); err != nil {
+		return seedErr("costs", err)
 	}
-
-	// Invoices.
-	type spec struct {
-		customer int
-		date     time.Time
-		lines    []invoiceLineInput
+	if err := env.seedDemoState(reserve, customers); err != nil {
+		return seedErr("state", err)
 	}
-	specs := make([]spec, 0, 2600/scale+10)
-	for i := 0; i < 2600/scale+10; i++ {
-		ci := rng.Intn(len(customers))
-		c := customers[ci]
-		var lines []invoiceLineInput
-		for k := 0; k < 1+rng.Intn(4); k++ {
-			bp := 2500
-			switch {
-			case c.country != "NO":
-				bp = 0
-			case rng.Intn(10) == 0:
-				bp = []int{0, 1200, 1500}[rng.Intn(3)]
-			}
-			price := round(50_000 + rng.Int63n(2_500_000))
-			if c.currency != "NOK" {
-				price = round(price / 10)
-			}
-			lines = append(lines, invoiceLineInput{Description: lineTexts[rng.Intn(len(lineTexts))], Quantity: int64(1 + rng.Intn(40)), UnitPrice: price, VatBp: bp})
-		}
-		specs = append(specs, spec{ci, randomDay(), lines})
-	}
-	sort.SliceStable(specs, func(i, j int) bool { return specs[i].date.Before(specs[j].date) })
-
-	ar, rev, vatAcc, bank := ids["1500"], ids["3100"], ids["2700"], ids["1920"]
-	drafts := 0
-	for i, sp := range specs {
-		c := customers[sp.customer]
-		actor := actors[i%2]
-		rate := rateOn(c.currency, sp.date, rng)
-		lines, net, vat := priced(sp.lines)
-		useProducts(lines, catalogue, i)
-		due := sp.date.AddDate(0, 0, c.days)
-		recent := sp.date.After(monthStart(today).AddDate(0, -1, -1))
-		if recent && drafts < 8+4/scale && rng.Intn(25) == 0 {
-			drafts++
-			res, err := db.Exec(`INSERT INTO invoices(kind,customer_id,issue_date,due_date,currency,rate_ppm,status,net,vat,gross,created_by,created_at,updated_at)
-VALUES('invoice',?,?,?,?,?,'draft',?,?,?,?,?,?)`, c.id, day(sp.date), day(due), c.currency, rate, net, vat, net+vat, actor, now(), now())
-			if err != nil {
-				return err
-			}
-			id, _ := res.LastInsertId()
-			if err := saveLines(db, id, lines); err != nil {
-				return err
-			}
-			if err := writeAudit(db, &User{ID: actor, Name: nameOf(actor, anna, ola)}, today, "invoice.draft", "invoice", id, "seed"); err != nil {
-				return err
-			}
-			continue
-		}
-		number, err := nextNumber(db, "invoice", "INV", 6)
-		if err != nil {
-			return err
-		}
-		res, err := db.Exec(`INSERT INTO invoices(number,kind,customer_id,issue_date,due_date,currency,rate_ppm,status,net,vat,gross,created_by,created_at,updated_at)
-VALUES(?,'invoice',?,?,?,?,?,'issued',?,?,?,?,?,?)`, number, c.id, day(sp.date), day(due), c.currency, rate, net, vat, net+vat, actor, now(), now())
-		if err != nil {
-			return err
-		}
-		id, _ := res.LastInsertId()
-		if err := saveLines(db, id, lines); err != nil {
-			return err
-		}
-		el := []lineInput{{AccountID: ar, Debit: net + vat}, {AccountID: rev, Credit: net}}
-		if vat > 0 {
-			el = append(el, lineInput{AccountID: vatAcc, Credit: vat})
-		}
-		entryID, _, err := postEntry(db, entryHeader{Date: day(sp.date), PeriodID: periodIDs[day(sp.date)[:7]], Memo: "Invoice " + number + " " + c.name,
-			Currency: c.currency, RatePpm: rate, Source: "invoice", SourceID: &id, UserID: actor, CustomerID: c.id}, baseLines(el, rate))
-		if err != nil {
-			return err
-		}
-		if _, err := db.Exec(`UPDATE invoices SET entry_id=? WHERE id=?`, entryID, id); err != nil {
-			return err
-		}
-		if err := writeAudit(db, &User{ID: actor, Name: nameOf(actor, anna, ola)}, today, "invoice.issue", "invoice", id, number); err != nil {
-			return err
-		}
-
-		age := int(today.Sub(due).Hours() / 24)
-		pPaid := 20
-		if age > 60 {
-			pPaid = 92
-		} else if age > 0 {
-			pPaid = 65
-		}
-		payDay := func(base time.Time, add int) time.Time {
-			d := base.AddDate(0, 0, add)
-			if d.After(today) {
-				d = today
-			}
-			if d.Before(sp.date) {
-				d = sp.date
-			}
-			return d
-		}
-		switch {
-		case rng.Intn(100) < pPaid && rng.Intn(100) < 6:
-			// Money arrived but nobody matched it yet: a bank line only.
-			d := payDay(due, rng.Intn(20))
-			if _, err := db.Exec(`INSERT INTO bank_transactions(txn_date,description,reference,amount,currency) VALUES(?,?,?,?,?)`,
-				day(d), "Incoming payment "+c.name, number+" "+c.name, net+vat, c.currency); err != nil {
-				return err
-			}
-		case rng.Intn(100) < pPaid:
-			remaining := net + vat
-			parts := 1
-			if remaining > 200_000 && rng.Intn(5) == 0 {
-				parts = 2
-			}
-			d := payDay(due, rng.Intn(28)-3)
-			for p := 0; p < parts; p++ {
-				amount := remaining
-				if p < parts-1 {
-					amount = round(remaining / 2)
-				}
-				if p > 0 {
-					d = payDay(d, 5+rng.Intn(25))
-				}
-				if amount <= 0 {
-					break
-				}
-				bres, err := db.Exec(`INSERT INTO bank_transactions(txn_date,description,reference,amount,currency) VALUES(?,?,?,?,?)`,
-					day(d), "Incoming payment "+c.name, number+" "+c.name, amount, c.currency)
-				if err != nil {
-					return err
-				}
-				bid, _ := bres.LastInsertId()
-				pres, err := db.Exec(`INSERT INTO payments(invoice_id,pay_date,amount,currency,rate_ppm,bank_txn_id,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)`,
-					id, day(d), amount, c.currency, rate, bid, actor, now())
-				if err != nil {
-					return err
-				}
-				pid, _ := pres.LastInsertId()
-				pe, _, err := postEntry(db, entryHeader{Date: day(d), PeriodID: periodIDs[day(d)[:7]], Memo: "Payment of " + number + " " + c.name,
-					Currency: c.currency, RatePpm: rate, Source: "payment", SourceID: &pid, UserID: actor, CustomerID: c.id},
-					baseLines([]lineInput{{AccountID: bank, Debit: amount}, {AccountID: ar, Credit: amount}}, rate))
-				if err != nil {
-					return err
-				}
-				status := "issued"
-				if remaining == amount {
-					status = "paid"
-				}
-				if _, err := db.Exec(`UPDATE payments SET entry_id=? WHERE id=?`, pe, pid); err != nil {
-					return err
-				}
-				if _, err := db.Exec(`UPDATE bank_transactions SET payment_id=? WHERE id=?`, pid, bid); err != nil {
-					return err
-				}
-				if _, err := db.Exec(`UPDATE invoices SET paid_amount=paid_amount+?,status=? WHERE id=?`, amount, status, id); err != nil {
-					return err
-				}
-				remaining -= amount
-			}
-		case rng.Intn(100) < 4 && sp.date.Before(today.AddDate(0, 0, -25)):
-			cnDate := payDay(sp.date, 5+rng.Intn(15))
-			cn, err := nextNumber(db, "credit", "CN", 6)
-			if err != nil {
-				return err
-			}
-			cres, err := db.Exec(`INSERT INTO invoices(number,kind,customer_id,issue_date,due_date,currency,rate_ppm,status,net,vat,gross,credit_of,note,created_by,created_at,updated_at)
-VALUES(?,'credit_note',?,?,?,?,?,'issued',?,?,?,?,?,?,?,?)`, cn, c.id, day(cnDate), day(cnDate), c.currency, rate, -net, -vat, -(net + vat), id, "Agreed reduction", actor, now(), now())
-			if err != nil {
-				return err
-			}
-			cid, _ := cres.LastInsertId()
-			neg := make([]InvoiceLine, len(lines))
-			for k, l := range lines {
-				neg[k] = InvoiceLine{Description: l.Description, Quantity: -l.Quantity, UnitPrice: l.UnitPrice, VatBp: l.VatBp, Net: -l.Net, Vat: -l.Vat}
-			}
-			if err := saveLines(db, cid, neg); err != nil {
-				return err
-			}
-			mirror := make([]lineInput, len(el))
-			for k, l := range el {
-				mirror[k] = lineInput{AccountID: l.AccountID, Debit: l.Credit, Credit: l.Debit}
-			}
-			ce, _, err := postEntry(db, entryHeader{Date: day(cnDate), PeriodID: periodIDs[day(cnDate)[:7]], Memo: "Credit note " + cn + " for " + number,
-				Currency: c.currency, RatePpm: rate, Source: "credit_note", SourceID: &cid, UserID: actor, CustomerID: c.id}, baseLines(mirror, rate))
-			if err != nil {
-				return err
-			}
-			if _, err := db.Exec(`UPDATE invoices SET entry_id=? WHERE id=?`, ce, cid); err != nil {
-				return err
-			}
-			if _, err := db.Exec(`UPDATE invoices SET status='credited' WHERE id=?`, id); err != nil {
-				return err
-			}
-		}
-	}
-
-	if err := backfillInvoiceBases(db); err != nil {
-		return err
-	}
-
-	// Bank noise: card payments and fees that match no invoice.
-	for i := 0; i < 1200/scale+5; i++ {
-		d := randomDay()
-		if _, err := db.Exec(`INSERT INTO bank_transactions(txn_date,description,reference,amount,currency) VALUES(?,?,?,?,?)`,
-			day(d), "Card payment "+vendors[rng.Intn(len(vendors))], fmt.Sprintf("CARD-%06d", rng.Intn(999999)), -round(5000+rng.Int63n(400_000)), "NOK"); err != nil {
-			return err
-		}
-	}
-
-	// Every line is on the operating account (the column default); status and fingerprint as the
-	// migration gives an earlier line.
-	for _, q := range strings.Split(bankLegacySQL+bankMatchBackfillSQL, ";") {
+	// Every line has the fingerprint and status the migration gives an earlier line.
+	for _, q := range strings.Split(bankLegacySQL, ";") {
 		if q = strings.TrimSpace(q); q != "" {
 			if _, err := db.Exec(q); err != nil {
 				return err
 			}
 		}
 	}
-
-	// Period states: old months closed, the one before last waiting for approval.
-	closedUntil := monthStart(today).AddDate(0, -3, 0).Format("2006-01")
-	closing := monthStart(today).AddDate(0, -2, 0).Format("2006-01")
-	kari := int64(0)
-	_ = db.QueryRow(`SELECT id FROM users WHERE role='controller'`).Scan(&kari)
-	if _, err := db.Exec(`UPDATE periods SET status='closed',requested_by=?,requested_at=?,closed_by=?,closed_at=? WHERE label<=?`, anna, now(), kari, now(), closedUntil); err != nil {
-		return err
-	}
-	if _, err := db.Exec(`UPDATE periods SET status='closing',requested_by=?,requested_at=?,note='All bank lines matched.' WHERE label=?`, anna, now(), closing); err != nil {
+	if err := env.closePeriods(); err != nil {
 		return err
 	}
 	return writeAudit(db, nil, today, "seed", "system", 0, "Demo data created")
@@ -518,5 +273,8 @@ func nameOf(id, anna, ola int64) string {
 	if id == anna {
 		return demoUsers[0].Name
 	}
-	return demoUsers[1].Name
+	if id == ola {
+		return demoUsers[1].Name
+	}
+	return demoUsers[8].Name
 }

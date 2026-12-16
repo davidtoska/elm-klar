@@ -70,6 +70,7 @@ func TestMatchCreatesEntryWithVat(t *testing.T) {
 
 func TestOverpaymentGoesToAdvance(t *testing.T) {
 	h := newHarness(t, 20)
+	advance0 := h.count(`SELECT COALESCE(SUM(credit-debit),0) FROM journal_lines WHERE account_id=?`, h.accountID("2900"))
 	inv := h.issued(h.firstCustomer(), 3)
 	line := h.addLine("2026-12-10", "Betaling", inv.kid, "", inv.gross+5000)
 	r := h.matchParts(line, map[string]any{"kind": "payment", "invoiceId": inv.id, "amount": inv.gross}, map[string]any{"kind": "advance", "customerId": inv.custID, "amount": 5000})
@@ -79,12 +80,12 @@ func TestOverpaymentGoesToAdvance(t *testing.T) {
 	if st, _ := h.invoiceState(inv.id); st != "paid" {
 		t.Fatalf("invoice %s", st)
 	}
-	if h.count(`SELECT COALESCE(SUM(credit-debit),0) FROM journal_lines WHERE account_id=?`, h.accountID("2900")) != 5000 {
+	if h.count(`SELECT COALESCE(SUM(credit-debit),0) FROM journal_lines WHERE account_id=?`, h.accountID("2900")) != advance0+5000 {
 		t.Fatal("the advance is not on 2900")
 	}
 	// Unmatch frees everything.
 	u := h.send("accountant", "POST", fmt.Sprintf("/api/bank/transactions/%d/unmatch", line), map[string]any{})
-	if u.status != 200 || h.count(`SELECT COALESCE(SUM(credit-debit),0) FROM journal_lines WHERE account_id=?`, h.accountID("2900")) != 0 {
+	if u.status != 200 || h.count(`SELECT COALESCE(SUM(credit-debit),0) FROM journal_lines WHERE account_id=?`, h.accountID("2900")) != advance0 {
 		t.Fatalf("unmatch: %d %v", u.status, u.body)
 	}
 	if st, _ := h.invoiceState(inv.id); st != "issued" {

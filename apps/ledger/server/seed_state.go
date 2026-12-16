@@ -1,0 +1,149 @@
+package main
+
+import "fmt"
+
+// seedDemoState builds the state around today (plan 3.5): three payments registered by hand,
+// an advance, last month's one open bank line and the thirteen open lines of this month, in
+// that date order. Nothing else is left open, so no closed month holds an open line.
+func (e *seedEnv) seedDemoState(reserve []*Invoice, customers []seedCustomer) error {
+	user := e.actors[0]
+	// Three payments registered by hand: in the ledger, not on a statement. The last one is dated
+	// the day before today and has a bank line of the same amount (below).
+	handDays := []int{-20, -9, -1}
+	hand := reserve[12:15]
+	var handAmount int64
+	for k, inv := range hand {
+		d := e.day(e.today.AddDate(0, 0, handDays[k]))
+		if d < inv.IssueDate {
+			d = inv.IssueDate
+		}
+		if _, err := payCore(e.db, user, e.at, inv, d, inv.Outstanding, nil, "date", 0); err != nil {
+			return err
+		}
+		handAmount = inv.Gross
+	}
+	// A credit balance: C-00006 paid money on account.
+	adv := e.day(e.weekday(e.today.AddDate(0, 0, -20)))
+	ln, err := e.addLine(1, adv, 25_000_00, "Advance "+customers[5].name, "", "", customers[5].name)
+	if err != nil {
+		return err
+	}
+	if err := matchCore(e.db, user, e.at, ln, []matchPart{{Kind: "advance", CustomerID: customers[5].id, Amount: 25_000_00}}, 0); err != nil {
+		return err
+	}
+
+	// Two statement lines that were put aside (a duplicate and a test transfer), two months back.
+	for k, desc := range []string{"Duplicate statement line", "Bank test transfer"} {
+		l, err := e.addLine(1, e.day(e.weekday(e.today.AddDate(0, -2, -k))), -1_00*int64(k+1), desc, "", "", "")
+		if err != nil {
+			return err
+		}
+		if _, err := e.db.Exec(`UPDATE bank_transactions SET status='ignored',matched_at=?,matched_by=? WHERE id=?`, e.at, user, l.ID); err != nil {
+			return err
+		}
+	}
+
+	// Last month's one open line: bank charges.
+	lastMonth := monthStart(e.today).AddDate(0, -1, 0)
+	if _, err := e.addLine(1, e.day(e.weekday(lastMonth.AddDate(0, 0, 26))), -350_00, "Bank charges", "", "", ""); err != nil {
+		return err
+	}
+	// This month: nine KID lines with exact amounts, one line for both invoices of C-00005, one
+	// Telenor line, one line equal to the hand payment, one overpayment.
+	this := monthStart(e.today)
+	maxOff := e.today.Day() - 1
+	n := 0
+	date := func() string {
+		off := n
+		if off > maxOff {
+			off = maxOff
+		}
+		n++
+		return e.day(this.AddDate(0, 0, off))
+	}
+	for _, inv := range reserve[2:11] {
+		if _, err := e.addLine(1, date(), inv.Outstanding, "Incoming payment "+inv.CustomerName, "", inv.Kid, inv.CustomerName); err != nil {
+			return err
+		}
+	}
+	two := reserve[0].Outstanding + reserve[1].Outstanding
+	if _, err := e.addLine(1, date(), two, "Incoming payment "+reserve[0].CustomerName, fmt.Sprintf("%s %s", reserve[0].Number, reserve[1].Number), "", reserve[0].CustomerName); err != nil {
+		return err
+	}
+	if _, err := e.addLine(1, date(), -2_350_00, "Telenor Norge AS mobile subscriptions", "", "", "Telenor Norge AS"); err != nil {
+		return err
+	}
+	if _, err := e.addLine(1, date(), handAmount, "Incoming payment "+hand[2].CustomerName, "", "", hand[2].CustomerName); err != nil {
+		return err
+	}
+	over := reserve[11]
+	if _, err := e.addLine(1, date(), over.Outstanding+500_00, "Incoming payment "+over.CustomerName, "", over.Kid, over.CustomerName); err != nil {
+		return err
+	}
+	return nil
+}
+
+// closePeriods closes every month before last month by a direct status change (S21 replaces it
+// with closeCore). It refuses to close a month that holds an open bank line or an unbalanced entry.
+func (e *seedEnv) closePeriods() error {
+	lastMonth := monthStart(e.today).AddDate(0, -1, 0).Format("2006-01")
+	var bad int
+	if err := e.db.QueryRow(`SELECT COUNT(*) FROM bank_transactions WHERE status='open' AND substr(txn_date,1,7)<?`, lastMonth).Scan(&bad); err != nil {
+		return err
+	}
+	if bad > 0 {
+		return fmt.Errorf("seed: %d open bank lines before %s", bad, lastMonth)
+	}
+	if err := e.db.QueryRow(`SELECT COUNT(*) FROM (SELECT entry_id FROM journal_lines GROUP BY entry_id HAVING SUM(debit)<>SUM(credit) OR SUM(base_debit)<>SUM(base_credit))`).Scan(&bad); err != nil {
+		return err
+	}
+	if bad > 0 {
+		return fmt.Errorf("seed: %d unbalanced entries", bad)
+	}
+	_, err := e.db.Exec(`UPDATE periods SET status='closed',requested_by=?,requested_at=?,closed_by=?,closed_at=? WHERE label<?`,
+		e.ids["_anna"], e.at, e.ids["_kari"], e.at, lastMonth)
+	return err
+}
+
+// seedDrafts adds the unissued drafts: three by demo users in the last 30 days, the rest older
+// ones by a former employee.
+func (e *seedEnv) seedDrafts(customers []seedCustomer, catalogue []catalogueProduct) error {
+	n := 3
+	if e.size.scale == 1 {
+		n = 40
+	}
+	for i := 0; i < n; i++ {
+		c := customers[6+e.rng.Intn(len(customers)-6)]
+		actor, date := e.rolf, e.today.AddDate(0, 0, -(31+e.rng.Intn(200)))
+		if i < 3 {
+			actor, date = e.actors[i%2], e.today.AddDate(0, 0, -(2+i*9))
+		}
+		var lines []invoiceLineInput
+		for k := 0; k < 1+e.rng.Intn(3); k++ {
+			bp := 2500
+			if c.country != "NO" {
+				bp = 0
+			}
+			lines = append(lines, invoiceLineInput{Description: lineTexts[e.rng.Intn(len(lineTexts))], Quantity: int64(1 + e.rng.Intn(5)), UnitPrice: int64(20_000+e.rng.Intn(400_000)) / 100 * 100, VatBp: bp})
+		}
+		pl, net, vat := priced(lines)
+		useProducts(pl, catalogue, i)
+		rate, _, _, err := rateOnOrBefore(e.db, c.currency, e.day(date))
+		if err != nil {
+			return err
+		}
+		res, err := e.db.Exec(`INSERT INTO invoices(kind,customer_id,issue_date,due_date,currency,rate_ppm,status,net,vat,gross,created_by,created_at,updated_at)
+VALUES('invoice',?,?,?,?,?,'draft',?,?,?,?,?,?)`, c.id, e.day(date), e.day(date.AddDate(0, 0, c.days)), c.currency, rate, net, vat, net+vat, actor, e.at, e.at)
+		if err != nil {
+			return err
+		}
+		id, _ := res.LastInsertId()
+		if err := saveLines(e.db, id, pl); err != nil {
+			return err
+		}
+		if err := writeAudit(e.db, &User{ID: actor, Name: nameOf(actor, e.anna, e.ola)}, e.today, "invoice.draft", "invoice", id, "seed"); err != nil {
+			return err
+		}
+	}
+	return nil
+}

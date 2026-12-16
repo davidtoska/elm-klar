@@ -97,16 +97,35 @@ password (`POST /api/demo-session`). Without `--demo` that route and `GET /api/d
 
 ## Demo data
 
-`--demo` seeds an empty database deterministically (relative to the day it is run): 42
-accounts in a tree, 27 monthly periods (old ones closed, one waiting for approval), 150
-customers in six currencies, about 2 600 invoices with payments, credit notes and drafts,
-about 9 500 journal entries (over 20 000 lines), and bank transactions, some of them not yet
-matched. Delete `data/ledger.sqlite*` to start over.
+`--demo` seeds an empty database deterministically (relative to the day it is run; S17). Every
+document is posted through the cores the handlers call: invoices through `issueCore`, payments
+through a bank line and `matchCore`, purchases, rent, salaries, bank fees and the opening balance as
+bank lines matched with kind `entry`, transfers to the savings account as a transfer part. So every
+seeded bank account reconciles to a difference of 0, and a month before last month holds no open
+bank line. Small seed: 25 customers, 60 invoices (3 drafts, credit notes, EUR and USD invoices),
+about 400 bank lines, about 1 400 journal lines. Full seed: 1 200 customers, 16 000 invoices, 24
+months of purchases (600 a month) and payroll; `TestSeedFullVolumes` logs seconds and megabytes
+and fails above 15 s / 80 MB (run it without `-short`). Costs follow each month's revenue: goods
+about 65 %, payroll about 17 %, other operating cost about 10.5 %, result about 6 %. There is no
+stock accounting: purchases are expensed on 4300. Customers have a payment habit (early, on time,
+late, very late, chronic); 85 % of payments carry the KID, 10 % the invoice number, 5 % nothing.
+Opening balance: 6 000 000 NOK (small), 30 000 000 NOK (full) paid in as share capital.
+Delete `data/ledger.sqlite*` to start over.
+
+State around today (both sizes): every month before last month is closed (a direct, checked
+status change until S21), last month and this month are open, none is waiting for approval.
+14 bank lines are open: last month's "Bank charges" of -350.00, then nine KID lines with exact
+amounts, one line that pays both open invoices of `C-00005`, one Telenor line, one line equal to a
+payment registered by hand yesterday, and one overpayment of 500.00. Three payments are
+registered by hand (in the ledger, not on the statement).
 
 Customer edge cases by number (seed text is English): `C-00001` has a 120-character name,
-`C-00002` is "Bjørnsgård Sjømat & Fiskeri AS", `C-00003` "O'Brien Marine Ltd", and `C-00004`
+`C-00002` is "Bjørnsgård Sjømat & Fiskeri AS", `C-00003` "O'Brien Marine Ltd", `C-00004`
 is `=SUM(A1:A9) Shipping AS` with no email or VAT number, so the CSV export shows the guard
-(`'=SUM...`).
+(`'=SUM...`), `C-00005` has two open invoices that one bank line pays, `C-00006` holds an
+advance (credit balance), `C-00007` is "Hansa Schiffsausrüstung GmbH" (Germany, EUR, English) and
+`C-00008` pays in USD. A journal entry with the memo `=SUM(A1:A9) correction` exists. The
+deactivated user is Rolf Moen.
 
 ## API shape
 
