@@ -29,6 +29,8 @@ type Route
     | Incident Int
     | IncidentNew
     | PrintIncident Int
+    | OnCall
+    | Schedule Int
     | Planned { path : String, permission : String }
     | NotFound
 
@@ -59,6 +61,8 @@ parser =
         , Parser.map Incident (Parser.s "incidents" </> Parser.int)
         , Parser.map PrintIncident (Parser.s "print" </> Parser.s "incident" </> Parser.int)
         , Parser.map IncidentNew (Parser.s "incidents" </> Parser.s "new")
+        , Parser.map OnCall (Parser.s "oncall")
+        , Parser.map Schedule (Parser.s "oncall" </> Parser.s "schedules" </> Parser.int)
         , Parser.map (planned "/audit" "audit.read") (Parser.s "audit")
         , Parser.map (planned "/admin/users" "user.admin") (Parser.s "admin" </> Parser.s "users")
         ]
@@ -126,6 +130,12 @@ href route =
         PrintIncident n ->
             "/print/incident/" ++ String.fromInt n
 
+        OnCall ->
+            "/oncall"
+
+        Schedule id ->
+            "/oncall/schedules/" ++ String.fromInt id
+
         Planned p ->
             p.path
 
@@ -185,6 +195,12 @@ permission route =
 
         PrintIncident _ ->
             Just "incident.read"
+
+        OnCall ->
+            Just "oncall.read"
+
+        Schedule _ ->
+            Just "oncall.read"
 
         Planned p ->
             Just p.permission
@@ -246,6 +262,12 @@ key route =
         IncidentNew ->
             "incidents"
 
+        OnCall ->
+            "oncall"
+
+        Schedule _ ->
+            "oncall"
+
         _ ->
             ""
 
@@ -292,6 +314,12 @@ title locale route =
 
         IncidentNew ->
             pick "Declare incident" "Erklær hendelse"
+
+        OnCall ->
+            pick "On call" "Vakt"
+
+        Schedule _ ->
+            pick "Schedule" "Vaktplan"
 
         SignIn ->
             pick "Sign in" "Logg inn"

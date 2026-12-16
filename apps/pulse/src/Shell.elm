@@ -85,6 +85,11 @@ navigation ctx =
 
               else
                 []
+            , if ctx.can "oncall.read" then
+                [ item Route.OnCall (Route.title l Route.OnCall) Icon.phone ]
+
+              else
+                []
             , if ctx.can "logs.read" then
                 [ item Route.Logs (Logs.navLogs l) Icon.fileText ]
 

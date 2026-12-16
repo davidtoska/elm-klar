@@ -21,8 +21,10 @@ import Page.Incidents as Incidents
 import Page.Logs as Logs
 import Page.NoAccess as NoAccess
 import Page.NotFound as NotFound
+import Page.OnCallNow as OnCallNow
 import Page.Overview as Overview
 import Page.PrintIncident as PrintIncident
+import Page.Schedule as Schedule
 import Page.Service as Service
 import Page.ServiceForm as ServiceForm
 import Page.Services as Services
@@ -47,6 +49,8 @@ type Page
     | IncidentPage Incident.Model
     | PrintIncidentPage PrintIncident.Model
     | DeclarePage DeclareIncident.Model
+    | OnCallPage OnCallNow.Model
+    | SchedulePage Schedule.Model
 
 
 type Msg
@@ -64,6 +68,8 @@ type Msg
     | IncidentMsg Incident.Msg
     | PrintIncidentMsg PrintIncident.Msg
     | DeclareMsg DeclareIncident.Msg
+    | OnCallMsg OnCallNow.Msg
+    | ScheduleMsg Schedule.Msg
 
 
 type alias Step =
@@ -120,6 +126,12 @@ open ctx route query =
 
         Route.IncidentNew ->
             DeclareIncident.init ctx |> step DeclarePage DeclareMsg
+
+        Route.OnCall ->
+            OnCallNow.init ctx |> step OnCallPage OnCallMsg
+
+        Route.Schedule id ->
+            Schedule.init ctx id |> step SchedulePage ScheduleMsg
 
         Route.Services ->
             Services.init ctx query |> step ServicesPage ServicesMsg
@@ -214,6 +226,12 @@ update ctx msg page =
         ( DeclareMsg inner, DeclarePage model ) ->
             DeclareIncident.update ctx inner model |> step DeclarePage DeclareMsg
 
+        ( OnCallMsg inner, OnCallPage model ) ->
+            OnCallNow.update ctx inner model |> step OnCallPage OnCallMsg
+
+        ( ScheduleMsg inner, SchedulePage model ) ->
+            Schedule.update ctx inner model |> step SchedulePage ScheduleMsg
+
         ( ServicesMsg inner, ServicesPage model ) ->
             Services.update ctx inner model |> step ServicesPage ServicesMsg
 
@@ -239,6 +257,9 @@ isDirty page =
             AlertRuleForm.isDirty model
 
         DeclarePage model ->
+            Form.isDirty model.form
+
+        SchedulePage model ->
             Form.isDirty model.form
 
         _ ->
@@ -312,6 +333,12 @@ view ctx page =
 
         IncidentPage model ->
             Just (mapParts IncidentMsg (Incident.view ctx model))
+
+        OnCallPage model ->
+            Just (mapParts OnCallMsg (OnCallNow.view ctx model))
+
+        SchedulePage model ->
+            Just (mapParts ScheduleMsg (Schedule.view ctx model))
 
         DeclarePage model ->
             Just (mapParts DeclareMsg (DeclareIncident.view ctx model))

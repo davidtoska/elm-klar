@@ -218,7 +218,7 @@
         "apps/pulse/scripts/browser-alerts.test.mjs",
         "apps/pulse/scripts/browser-incidents.test.mjs",
         "apps/pulse/scripts/browser-rules.test.mjs",
-        "apps/pulse/scripts/browser-paging.test.mjs"
+        "apps/pulse/scripts/browser-paging.test.mjs", "apps/pulse/scripts/browser-oncall.test.mjs"
       ]
     },
     {
