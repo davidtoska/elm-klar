@@ -20,6 +20,8 @@ import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.Money as Money exposing (Money)
 import Klar.PageHeader as PageHeader
+import Klar.Rule as Rule
+import Klar.SavedViews as SavedViews
 import Klar.SegmentedControl as SegmentedControl
 import Klar.ServerList as ServerList
 import Klar.Table as Table
@@ -61,7 +63,7 @@ quickFilters =
 init : Model
 init =
     { list =
-        (ServerList.init "orders" []).state
+        (ServerList.init "orders" startingViews).state
             |> ServerList.setParamNames [ "quick" ]
             |> ServerList.setDefaultSort [ ( Table.columnId "date", Table.Ascending ) ]
             |> .state
@@ -96,7 +98,27 @@ update : (String -> String) -> Msg -> Model -> ( Model, Cmd Msg, Out )
 update scope msg model =
     case msg of
         ListMsg inner ->
-            follow scope model (ServerList.update inner model.list)
+            let
+                step =
+                    ServerList.update inner model.list
+
+                before =
+                    ServerList.activeView model.list |> Maybe.map .name
+
+                after =
+                    ServerList.activeView step.state |> Maybe.map .name
+            in
+            case ServerList.activeView step.state of
+                Just applied ->
+                    -- a view was applied: its rule carries the quick filter, which is a parameter here
+                    if before /= after && viewQuick applied /= quickOf (ServerList.params step.state) then
+                        follow scope model (ServerList.setParams [ ( "quick", viewQuick applied ) ] step.state)
+
+                    else
+                        follow scope model step
+
+                Nothing ->
+                    follow scope model step
 
         Answered request result ->
             case result of
@@ -132,6 +154,33 @@ follow scope model step =
             Just (ServerList.toQueryString step.state)
         )
     )
+
+
+{-| The quick filter travels in a saved view as a rule on one choice field; the list asks the server
+by the `quick` parameter, so a view that is applied sets that parameter.
+-}
+quickRule : String -> Rule.Rule
+quickRule quick =
+    if quick == "" then
+        Rule.emptyGroup
+
+    else
+        Rule.is "quick" quick
+
+
+quickField : Rule.Field ()
+quickField =
+    Rule.choiceField "quick" "Quick" (List.map (\q -> { value = q, label = q }) quickFilters) (\_ -> "")
+
+
+viewQuick : SavedViews.SavedView -> String
+viewQuick view_ =
+    Rule.valuesOf [ quickField ] "quick" view_.rule |> Maybe.andThen List.head |> Maybe.withDefault ""
+
+
+startingViews : List SavedViews.SavedView
+startingViews =
+    [ SavedViews.savedView "Late orders" (quickRule "late"), SavedViews.savedView "Shortages" (quickRule "shortage") ]
 
 
 quickOf : List ( String, String ) -> String
@@ -245,13 +294,16 @@ view ctx config model =
             , PageHeader.subtitle (T.ordersIntro locale)
             , PageHeader.actions exportButton
             ]
-        , SegmentedControl.view
-            [ SegmentedControl.id "orders-quick"
-            , SegmentedControl.label (T.quickFilter locale)
-            , SegmentedControl.options (SegmentedControl.option "" (T.allOrders locale) :: List.map (\q -> SegmentedControl.option q (T.quickName locale q)) quickFilters)
-            , SegmentedControl.selected (quickOf (ServerList.params model.list))
-            , SegmentedControl.onChange (SetQuick >> config.toMsg)
-            , SegmentedControl.settings settings
+        , Layout.row [ Layout.gap 3, Layout.wrap ]
+            [ ServerList.viewSavedViews (ListMsg >> config.toMsg) [ SavedViews.currentRule (quickRule (quickOf (ServerList.params model.list))), SavedViews.settings settings ] model.list
+            , SegmentedControl.view
+                [ SegmentedControl.id "orders-quick"
+                , SegmentedControl.label (T.quickFilter locale)
+                , SegmentedControl.options (SegmentedControl.option "" (T.allOrders locale) :: List.map (\q -> SegmentedControl.option q (T.quickName locale q)) quickFilters)
+                , SegmentedControl.selected (quickOf (ServerList.params model.list))
+                , SegmentedControl.onChange (SetQuick >> config.toMsg)
+                , SegmentedControl.settings settings
+                ]
             ]
         , ServerList.viewTable (ListMsg >> config.toMsg)
             [ Table.ariaLabel (T.orderList locale)

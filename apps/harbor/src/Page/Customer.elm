@@ -1,4 +1,4 @@
-module Page.Customer exposing (Config, Model, Msg, creditCard, init, update, view)
+module Page.Customer exposing (Config, Model, Msg, creditCard, historyPanel, init, update, view)
 
 {-| Screen 4, Customer (H10): the pattern later detail pages copy. The header names the
 customer and carries Edit (the customer form) and the actions the role may take now (hold,
@@ -147,7 +147,7 @@ body ctx config model detail =
         , Tabs.tabs
             [ Tabs.tab "account" (T.account locale) |> Tabs.withPanel (\_ -> accountPanel ctx detail customer)
             , Tabs.tab "sites" (T.sites locale) |> Tabs.withCount (List.length customer.sites) |> Tabs.withPanel (\_ -> sitesPanel ctx config customer)
-            , Tabs.tab "history" (T.history locale) |> Tabs.withCount (List.length detail.history) |> Tabs.withPanel (\_ -> historyPanel ctx detail.history)
+            , Tabs.tab "history" (T.history locale) |> Tabs.withCount (List.length detail.history) |> Tabs.withPanel (\_ -> historyPanel ctx (T.customerHistory locale) detail.history)
             ]
         ]
         model.tabs
@@ -201,10 +201,10 @@ sitesPanel ctx config customer =
         (Table.init "customer-sites")
 
 
-historyPanel : Context -> List Event -> Html msg
-historyPanel ctx events =
+historyPanel : Context -> String -> List Event -> Html msg
+historyPanel ctx label events =
     AuditLog.view [ AuditLog.id "customer-history", AuditLog.settings ctx.settings ]
-        { label = T.customerHistory ctx.locale
+        { label = label
         , ids = Ids.int
         , entries = Remote.Loaded (List.indexedMap entry events)
         }

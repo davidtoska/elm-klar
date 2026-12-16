@@ -37,6 +37,7 @@ independent first-time builder trial.
 | H12 / Alert body | `Alert.view` takes its body as a `String`, not `List (Html msg)`; the first try passed HTML and cost a compile. Docs are right; noted as a trap. | The availability summary is the alert text. |
 | H12 / SegmentedControl in tests | `SegmentedControl.id` goes on the chosen segment (and is the shared `name`), not on the group, so `#orders-quick button` finds nothing; tests choose a segment by `[name=orders-quick]` and its label. Library: as documented. | `chooseSegment` in `scripts/browser.test.mjs`. |
 | H12 / list address and navigate | A list that writes its query (`?size=25`) into a fragment route makes `page.navigate(url)` wait forever: the href never equals the target. Tests set `location.hash` instead. Test-library behaviour. | J13 sets the hash for `#/harbor/orders`. |
+| H12 / saved view and page parameter | A `SavedView` holds a rule and a table query, not the page's own parameters (`setParams`), so the quick filter cannot be saved as such. Workaround: the view's rule is `quick is <name>`, and when a view is applied `Page.Orders` copies that value into the `quick` parameter. Library: let a saved view carry the list's parameters. | `-- KLAR GAP` not marked in code; see `Page.Orders.viewQuick`. |
 
 ## Verified boundaries
 

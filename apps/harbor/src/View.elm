@@ -17,6 +17,7 @@ import Klar.AppShell as AppShell
 import Klar.Icon as Icon
 import Klar.Layout as Layout
 import Klar.LeaveGuard as LeaveGuard
+import Klar.Overlay as Overlay
 import Klar.Remote as Remote
 import Klar.Settings as Settings
 import Klar.SideNav as SideNav
@@ -91,7 +92,7 @@ shellView model user =
         , AppShell.banner (Text.caption (Shell.signedInAs ctx.locale organisation actor.name actor.role))
         , AppShell.contentMaxWidth 1600
         , AppShell.actions (Ui.shellActions model.settings { toggleLocale = ToggleLocale, logout = Logout, canLogout = not (LeaveGuard.isDirty model.guard || Command.isBusy model.command) })
-        , AppShell.overlays [ LeaveGuard.view GuardMsg [ LeaveGuard.settings model.settings ] model.guard ]
+        , AppShell.overlays (LeaveGuard.view GuardMsg [ LeaveGuard.settings model.settings ] model.guard :: orderOverlays model ctx)
         , AppShell.onStrayDrop NoOp
         ]
         [ Layout.stack [ Layout.gap 6 ]
@@ -99,6 +100,16 @@ shellView model user =
             , screenView model ctx
             ]
         ]
+
+
+orderOverlays : Model -> Context -> List (Overlay.Overlay Msg)
+orderOverlays model ctx =
+    case screenOf ctx.user model.route of
+        ShowOrder ->
+            Page.Order.overlays ctx OrderMsg model.order
+
+        _ ->
+            []
 
 
 editor : Model -> Html.Html Msg

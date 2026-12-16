@@ -187,6 +187,24 @@ test('Order workspace: the Beacon order shows three state badges and 80 reserved
 }); } finally { await own.close(); }
 });
 
+test('Orders: a saved view sets the quick filter; the workspace has History, the lifecycle panel and the why-late drawer', { timeout: 120000 }, () => withPage(async page => {
+  await harborSignIn(page, server.url, users.morgan, '/#/harbor/orders');
+  await page.wait(`document.querySelectorAll('${orderRows}').length > 0`, 'the order list');
+  await page.click('button', 'Views');
+  await page.wait(`[...document.querySelectorAll('[role=dialog] button')].some(b => b.textContent.includes('Late orders'))`, 'the saved views');
+  await pressIn(page, '[role=dialog]', 'Late orders');
+  await page.wait(`location.hash.includes('quick=late')`, 'the view sets the quick filter');
+  const first = (await ordersApi(page, 'pageSize=25')).items[0].id;
+  await page.evaluate(`location.hash = '#/harbor/orders/${first}'`);
+  await page.wait(`document.querySelector('#order-lifecycle') && document.querySelector('#order-machine')`, 'the lifecycle panel');
+  await pressIn(page, '[role=tablist]', 'History');
+  await page.wait(`document.querySelector('[role=tab][aria-selected=true]')?.textContent.includes('History') && document.querySelector('[aria-label="Changes to this order"]')`, 'the History tab');
+  await pressIn(page, '[role=tablist]', 'Lines');
+  await page.wait(`document.querySelectorAll('table[aria-label="Lines"] tbody tr').length > 0`, 'the lines');
+  await page.wait(`(() => { const r = document.querySelector('table[aria-label="Lines"] tbody tr.klar-table__row--clickable'); if (r && !document.querySelector('[role=dialog]')) r.querySelector('td').click(); return !!document.querySelector('[role=dialog]') && document.body.innerText.includes('Why is this line late?'); })()`, 'the drawer');
+  assert.deepEqual(problems(page, /status of (401|422)/), []);
+}));
+
 test('C12 Customers: no hits shows the empty state and Clear filters; offline keeps the old rows with a retry', { timeout: 120000 }, () => withPage(async page => {
   await harborSignIn(page, server.url, users.morgan, '/#/harbor/customers');
   await page.wait(`document.querySelectorAll('${customerRows}').length > 0`, 'rows');
