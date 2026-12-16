@@ -389,12 +389,43 @@ table {
 }
 
 /* Transparent full-viewport layer: a click anywhere outside the popup
-   lands on it and closes the popup. */
+   lands on it and closes the popup (not the --through layer below). */
 .klar-layer {
   position: fixed;
   inset: 0;
   z-index: var(--klar-z-layer);
   background: transparent;
+}
+
+/* The layer of a combobox list (Select, MultiSelect, TreeSelect, Cascader) lets
+   the pointer through: the list closes when focus leaves the field, not on a
+   click on its layer, so a press outside goes to what is under it. One click on
+   a button (Save in the footer of a drawer) closes the list and presses it.
+   Menus, popovers and date pickers keep the layer above, which takes the press. */
+.klar-layer--through {
+  pointer-events: none;
+}
+
+.klar-layer--through > .klar-popup {
+  pointer-events: auto;
+}
+
+/* The wheel now scrolls what is under the list (the body of a drawer): when the
+   field scrolls out of view, the fixed popup hides with it instead of floating
+   over the header or the footer (the absolute fallback is clipped anyway). */
+/* On a touch screen a tap on a bare area does not take focus from the search box
+   (iOS), so the layer takes the tap again and closes the list: the old modal
+   behaviour, for touch only. */
+@media (hover: none) and (pointer: coarse) {
+  .klar-layer--through {
+    pointer-events: auto;
+  }
+}
+
+@supports (position-visibility: anchors-visible) {
+  .klar-layer--through > .klar-popup {
+    position-visibility: anchors-visible;
+  }
 }
 
 .klar-popup {

@@ -118,6 +118,7 @@ import Json.Decode as Decode
 import Klar.Button as Button
 import Klar.Icon as Icon exposing (Icon)
 import Klar.Internal as Internal
+import Klar.Internal.ChoicePopup as ChoicePopup
 import Klar.Internal.Event as Event
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Overlay.Focus as Focus
@@ -497,8 +498,25 @@ viewPanel toMsg config state label content =
 
         -- Where each press begins, without taking over the press (text selection,
         -- focus): the click that follows closes the panel only if it began outside.
-        , Event.on "mousedown" (Decode.map (\inside -> toMsg (Pressed inside)) (Decode.field "target" (Focus.isInside (popupId state.id))))
-        , Events.onClick (toMsg Dismiss)
+        -- A press outside the panel while a list in it (a Select, a MultiSelect)
+        -- is open closes only that list: the press keeps focus in the list, and
+        -- the click moves it to the panel (Lost). The next press closes the panel.
+        , Event.preventDefaultOn "mousedown"
+            (Decode.map2 (\inside listOpen -> ( toMsg (Pressed inside), listOpen && not inside ))
+                (Decode.field "target" (Focus.isInside (popupId state.id)))
+                ChoicePopup.listOpenInside
+            )
+        , Event.on "click"
+            (ChoicePopup.listOpenInside
+                |> Decode.map
+                    (\listOpen ->
+                        if listOpen then
+                            toMsg Lost
+
+                        else
+                            toMsg Dismiss
+                    )
+            )
         , Event.preventDefaultOn "keydown" (Focus.escape (popupId state.id) (toMsg Close))
         ]
         [ Html.div

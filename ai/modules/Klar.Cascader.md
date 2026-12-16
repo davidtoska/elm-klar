@@ -145,6 +145,12 @@ ArrowRight. Escape closes the popup and returns to the field, and Tab closes it 
 moves on. In the list of search results ArrowDown, ArrowUp, Home, End and Enter
 work on the results. Typing searches, so there is no separate type-ahead.
 
+The open popup is not modal. It closes when focus leaves the field and the popup, and
+a press outside still reaches what was pressed: one click on Save in the footer of
+a drawer closes the popup and saves. A click on the field closes the popup, and a press
+on the backdrop of a dialog closes the popup but keeps the dialog open. A press on
+something that keeps focus where it is (a slider handle, a splitter) leaves it open.
+
 Accessibility: no standard pattern describes columns, so a cascader is a tree that
 is drawn in columns. The field is a button with `role="combobox"` and
 `aria-haspopup="tree"`; the popup is a `tree` whose `treeitem` rows have

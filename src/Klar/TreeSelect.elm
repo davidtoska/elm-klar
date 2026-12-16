@@ -107,6 +107,12 @@ returns to the field, and Tab closes it and moves on. Typing letters searches
 instead of jumping to the next node whose name starts with them: the search is the
 type-ahead.
 
+The open popup is not modal. It closes when focus leaves the field and the popup, and
+a press outside still reaches what was pressed: one click on Save in the footer of
+a drawer closes the popup and saves. A click on the field closes the popup, and a press
+on the backdrop of a dialog closes the popup but keeps the dialog open. A press on
+something that keeps focus where it is (a slider handle, a splitter) leaves it open.
+
 Accessibility: the field is a button with `role="combobox"` and
 `aria-haspopup="tree"`. The open popup is a `tree` of `treeitem` rows with
 `aria-level`, `aria-setsize`, `aria-posinset` and `aria-expanded`, and
@@ -169,6 +175,7 @@ import Html exposing (Html)
 import Klar.Field as Field
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Internal as Internal
+import Klar.Internal.ChoicePopup as ChoicePopup
 import Klar.Internal.Freshness as Freshness exposing (Freshness)
 import Klar.Picking as Picking exposing (Node)
 import Klar.Picking.Cover as Cover
@@ -181,7 +188,7 @@ import Klar.Theme exposing (Size)
 import Klar.TreeSelect.Config as Config exposing (Config)
 import Klar.TreeSelect.Data as Data
 import Klar.TreeSelect.Step as Step
-import Klar.TreeSelect.Types as Types exposing (Action, Data, searchId)
+import Klar.TreeSelect.Types as Types exposing (Action, Data, popupId, searchId)
 import Klar.TreeSelect.ViewControl as ViewControl
 import Klar.TreeSelect.ViewPopup as ViewPopup
 import Klar.VirtualList as VirtualList
@@ -783,7 +790,7 @@ view toMsg attributes (State data) =
     in
     Field.view field
         (Html.div
-            [ Internal.cls
+            (Internal.cls
                 [ "klar-anchor"
                 , "klar-anchor--block"
                 , "klar-select"
@@ -799,7 +806,13 @@ view toMsg attributes (State data) =
                   else
                     ""
                 ]
-            ]
+                -- Focus that leaves the field and its open popup closes it,
+                -- without taking focus back: the press outside goes on to its
+                -- target (the layer lets the pointer through).
+                :: ChoicePopup.onFocusLeave
+                    { id = data.id, popup = popupId data.id, search = searchId data.id, open = data.open && interactive }
+                    { left = wrap Types.Dismiss, lost = wrap Types.FocusSearch }
+            )
             [ ViewControl.viewControl wrap config field t env data
             , if data.open && interactive then
                 ViewPopup.viewPopup wrap config t env current

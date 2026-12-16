@@ -278,8 +278,15 @@ gallery first used. If you built against a source checkout, change these before 
   include the cell being edited, and `accept` after such a save takes the saved text as the
   cell's own. `money`'s currency can follow the model, keeping typed text and undo. The docs
   say how a browser test pastes and what to do with a paste longer than the grid.
-- `MultiSelect`: with its list open, one click on a button outside it (Save in a Drawer
-  footer) closes the list and presses the button; the list closes when focus leaves it.
+- `Select`, `MultiSelect`, `TreeSelect` and `Cascader` lists are no longer modal: with a list
+  open, one click on a button outside it (Save in a Drawer footer) closes the list and
+  presses the button; the list closes when focus leaves the field (not when the window loses
+  focus). A press on a dialog backdrop, or outside a Popover or FilterBar, with such a list
+  open closes only the list (the FilterBar keeps its draft). On touch screens a tap outside
+  closes the list and is not passed on. Menus, popovers and date pickers keep their modal layer.
+- A field's problem that appears while a press is held (leaving an empty required field by
+  pressing Next or Save below it) takes its room only when the press ends, so the button
+  does not move away and the click is not lost.
 
 ### Accessibility
 

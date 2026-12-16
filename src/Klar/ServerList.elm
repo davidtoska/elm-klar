@@ -137,6 +137,24 @@ so that a wrong total fails as a problem. Without a total, the list counts no mo
 it has seen: see `got`. A failed answer keeps the rows that are on
 the screen as old data, with a retry; with no rows yet the table shows the failure.
 
+**An in-memory backend** for a prototype (instead of the one hard-coded row of
+`fetchOrders`): filter with `Rule.matches`, which takes today's `Date`, search the text
+yourself, then cut the page. `Date.fromParts` gives a `Maybe`; get today with
+`Date.fromPosix Time.utc now` (or `Settings.today`):
+
+    answer today all request =
+        let
+            matching =
+                all
+                    |> List.filter (Rule.matches today fields request.rule)
+                    |> List.filter (\order -> String.contains (String.toLower request.query.search) (String.toLower order.customer))
+        in
+        { rows = matching |> List.drop request.offset |> List.take request.limit
+        , total = Just (List.length matching)
+        }
+
+Sorting by `request.query.sort` is up to you as well. Wrap it as `got request (Ok (answer today all request))`.
+
 **One filter language.** In a server list the filters are the filter bar's: your backend
 reads `request.rule` for them and `request.query` for the search, the sort and the page.
 Give the columns no filter of their own (`Table.filterText`, `Table.filterSelect` ...):

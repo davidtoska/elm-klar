@@ -91,6 +91,12 @@ ArrowRight. Escape closes the popup and returns to the field, and Tab closes it 
 moves on. In the list of search results ArrowDown, ArrowUp, Home, End and Enter
 work on the results. Typing searches, so there is no separate type-ahead.
 
+The open popup is not modal. It closes when focus leaves the field and the popup, and
+a press outside still reaches what was pressed: one click on Save in the footer of
+a drawer closes the popup and saves. A click on the field closes the popup, and a press
+on the backdrop of a dialog closes the popup but keeps the dialog open. A press on
+something that keeps focus where it is (a slider handle, a splitter) leaves it open.
+
 Accessibility: no standard pattern describes columns, so a cascader is a tree that
 is drawn in columns. The field is a button with `role="combobox"` and
 `aria-haspopup="tree"`; the popup is a `tree` whose `treeitem` rows have
@@ -151,7 +157,7 @@ import Dict exposing (Dict)
 import Html exposing (Html)
 import Klar.Cascader.Columns as Columns exposing (Cell(..), Column)
 import Klar.Cascader.Cursor exposing (cursorAt, listAt, posOfCell)
-import Klar.Cascader.Ids exposing (resultsId, searchId, treeId)
+import Klar.Cascader.Ids exposing (popupId, resultsId, searchId, treeId)
 import Klar.Cascader.Layout exposing (commonLength, geometry, navigable, nearest)
 import Klar.Cascader.Refresh exposing (refreshCached, refreshFor, refreshWith)
 import Klar.Cascader.Types exposing (Action(..), Config, Data, Env, Move(..), Pos(..))
@@ -160,6 +166,7 @@ import Klar.Cascader.ViewPopup exposing (viewPopup)
 import Klar.Field as Field
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Internal as Internal
+import Klar.Internal.ChoicePopup as ChoicePopup
 import Klar.Internal.Freshness as Freshness exposing (Freshness)
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Picking as Picking exposing (Node)
@@ -1257,7 +1264,7 @@ view toMsg attributes (State data) =
     in
     Field.view field
         (Html.div
-            [ Internal.cls
+            (Internal.cls
                 [ "klar-anchor"
                 , "klar-anchor--block"
                 , "klar-select"
@@ -1268,7 +1275,13 @@ view toMsg attributes (State data) =
                   else
                     ""
                 ]
-            ]
+                -- Focus that leaves the field and its open popup closes it,
+                -- without taking focus back: the press outside goes on to its
+                -- target (the layer lets the pointer through).
+                :: ChoicePopup.onFocusLeave
+                    { id = data.id, popup = popupId data.id, search = searchId data.id, open = data.open && interactive }
+                    { left = toMsg (Msg Dismiss), lost = toMsg (Msg FocusSearch) }
+            )
             [ viewControl (Msg >> toMsg) config field t env data
             , if data.open && interactive then
                 viewPopup (Msg >> toMsg) config t env current

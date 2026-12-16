@@ -72,6 +72,12 @@ and moves on (to "Try again" first, when old or failed options offer it). Keys t
 an input method composition (Japanese, Chinese, Korean ...) are left to it: the
 Enter that confirms the composed text does not choose an option.
 
+The open list is not modal. It closes when focus leaves the field and the list, and
+a press outside still reaches what was pressed: one click on Save in the footer of
+a drawer closes the list and saves. A click on the field closes the list, and a press
+on the backdrop of a dialog closes the list but keeps the dialog open. A press on
+something that keeps focus where it is (a slider handle, a splitter) leaves it open.
+
 Accessibility: the field is a button with `role="combobox"` and `aria-expanded`.
 The open list is a `listbox` whose options carry `aria-selected`,
 `aria-posinset` and `aria-setsize` (and the name of their group), and the search
@@ -135,6 +141,7 @@ import Klar.Field as Field
 import Klar.Field.Config as FieldConfig
 import Klar.Icon as Icon exposing (Icon)
 import Klar.Internal as Internal
+import Klar.Internal.ChoicePopup as ChoicePopup
 import Klar.Internal.Freshness as Freshness exposing (Freshness)
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Remote(..))
@@ -657,7 +664,15 @@ update msg ((State state) as current) =
             choose opt current
 
         Clear ->
-            ( State { state | value = Nothing, picked = Nothing }, Internal.focus state.id NoOp )
+            ( State { state | value = Nothing, picked = Nothing }
+            , -- while the list is open, focus stays in its search box (the list
+              -- closes when focus leaves it)
+              if state.open then
+                Internal.focus (searchId state.id) NoOp
+
+              else
+                Internal.focus state.id NoOp
+            )
 
         SearchFocused env rowsVisible ->
             -- A list opened from code (`open`) has not seen the options. Now
@@ -1138,7 +1153,7 @@ view toMsg attributes ((State state) as current) =
     -- rebuild the field and take the focus out of the search box.
     Field.view field
         (Html.div
-            [ Internal.cls
+            (Internal.cls
                 [ "klar-anchor"
                 , "klar-anchor--block"
                 , "klar-select"
@@ -1148,7 +1163,13 @@ view toMsg attributes ((State state) as current) =
                   else
                     ""
                 ]
-            ]
+                -- Focus that leaves the field and its open list closes the list,
+                -- without taking focus back: the press outside goes on to its
+                -- target (the layer lets the pointer through).
+                :: ChoicePopup.onFocusLeave
+                    { id = state.id, popup = popupId state.id, search = searchId state.id, open = state.open && interactive }
+                    { left = toMsg Dismiss, lost = toMsg FocusSearch }
+            )
             [ viewControl toMsg config field t env current
             , if state.open && interactive then
                 viewPopup toMsg config t env current
@@ -1306,11 +1327,18 @@ viewControl toMsg config field t env ((State state) as current) =
               else
                 ""
             ]
-        , if interactive then
+        , if interactive && state.open then
+            -- a click on the field closes its open list
+            Events.onClick (toMsg Close)
+
+          else if interactive then
             Events.onClick openMsg
 
           else
             Internal.noAttr
+        , -- While the list is open, a press on the field leaves focus in the
+          -- search box, so the list does not take it for focus leaving.
+          Internal.attrIf (interactive && state.open) (Internal.onMouseDownPrevent (toMsg NoOp))
         ]
         [ Html.button
             (Field.controlAttributes field
@@ -1570,7 +1598,7 @@ viewPopup toMsg config t env (State state) =
                     else
                         viewLoading t
     in
-    Popup.viewLayer (toMsg Close)
+    Popup.viewLayer { close = toMsg Close, dismiss = toMsg Dismiss }
         (Html.div
             [ Internal.cls [ "klar-popup", "klar-select__popup" ]
             , Attr.id (popupId state.id)

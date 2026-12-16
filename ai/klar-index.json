@@ -1028,12 +1028,12 @@
       "related": [
         "Klar.Form.Spec",
         "Klar.Date",
+        "Klar.Drawer",
         "Klar.Form.Layout",
         "Klar.Form.Submission",
         "Klar.InlineEdit",
         "Klar.MarkdownEditor",
-        "Klar.Money",
-        "Klar.Picking"
+        "Klar.Modal"
       ],
       "keywords": [
         "form",

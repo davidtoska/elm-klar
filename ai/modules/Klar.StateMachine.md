@@ -50,11 +50,11 @@ it with the labels in the language of the settings:
     lifecycle : Locale -> String -> Machine.Machine String Event
     lifecycle locale current =
         let
-            tr en nb =
-                Locale.pick locale { en = en, nb = nb }
+            tr nb en =
+                Locale.pick locale { nb = nb, en = en }
         in
-        { states = [ { id = "draft", label = tr "Draft" "Utkast", terminal = False }, { id = "ready", label = tr "Ready" "Klar", terminal = True } ]
-        , transitions = [ { from = "draft", to = "ready", event = Approve, label = tr "Approve" "Godkjenn" } ]
+        { states = [ { id = "draft", label = tr "Utkast" "Draft", terminal = False }, { id = "ready", label = tr "Klar" "Ready", terminal = True } ]
+        , transitions = [ { from = "draft", to = "ready", event = Approve, label = tr "Godkjenn" "Approve" } ]
         , current = current
         }
 

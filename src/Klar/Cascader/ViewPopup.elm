@@ -265,7 +265,7 @@ viewPopup toMsg config t env data =
                 _ ->
                     viewLoading t
     in
-    View.viewLayer (toMsg Close)
+    View.viewLayer { close = toMsg Close, dismiss = toMsg Dismiss }
         (Html.div
             [ Internal.cls [ "klar-popup", "klar-cascader__popup" ]
             , Attr.id (popupId data.id)

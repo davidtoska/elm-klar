@@ -451,9 +451,13 @@ onWindowKeys bindings =
 -- PARTS
 
 
-viewLayer : msg -> Html msg -> Html msg
-viewLayer close popup =
-    Popup.viewLayer (onKeydown { handled = [ ( "Escape", close ) ], passive = [] }) close popup
+{-| The layer of the list, which lets the pointer through (see
+`Klar.Internal.ChoicePopup.viewLayer`): `close` is its Escape, `dismiss` a tap on it on
+a touch screen.
+-}
+viewLayer : { close : msg, dismiss : msg } -> Html msg -> Html msg
+viewLayer msgs popup =
+    Popup.viewLayer (onKeydown { handled = [ ( "Escape", msgs.close ) ], passive = [] }) msgs.dismiss popup
 
 
 holdSearchFocus : msg -> Html.Attribute msg

@@ -162,18 +162,27 @@ when to make the page inert and where focus goes back. A closed dialog stays in 
   open decides on the layer whether the click started inside. Escape and Tab are handled on
   the layer (`Internal.onKeysPassive`); the popup is focused on open (`Internal.focus`) and
   focus returns to the trigger.
-- A combobox list that must not be modal (`Klar.MultiSelect`) uses the pass-through
-  variant `klar-layer klar-layer--through`: the layer takes no pointer events (only the
-  popup does) and no click, so a press outside reaches its target. The list closes when
-  focus leaves the wrapper `<id>-anchor` (`focusout`): `Dismiss`, with no refocus, for
-  focus that went outside or to nothing; nothing when the focused element is still inside
-  (the window lost focus); back to the search box when a button of the list lost focus to
-  nothing (it was removed or disabled). `Close`, with refocus, on Escape and on a click on
-  the field; `mousedown` on the field is prevented while open so focus stays in the search
-  box. A dialog's backdrop press with such a list open only moves focus to the dialog
-  (closing the list). Known gaps: a press on something that prevents `mousedown` (a
-  slider, a splitter) and a tap on a bare area on iOS do not move focus, so the list stays
-  open. Select, TreeSelect and Cascader still use the modal layer.
+- Comboboxes pass the press through; menus swallow it. The lists of `Select`,
+  `MultiSelect`, `TreeSelect` and `Cascader` use the shared pass-through layer
+  (`Internal.ChoicePopup.viewLayer`: `klar-layer klar-layer--through`, rule in
+  `Css.Base`): the layer takes no pointer events (only the popup does) and no click, so a
+  press outside reaches its target (one click on a drawer's Save closes the list and
+  saves). The list closes when focus leaves the wrapper `<id>-anchor`
+  (`ChoicePopup.onFocusLeave`, `focusout`): `Dismiss`, with no refocus, for focus that
+  went outside or to nothing; nothing when the focused element is still inside (the
+  window lost focus); back to the search box when a button of the list lost focus to
+  nothing (it was removed or disabled). `Close`, with refocus, on Escape and on a click
+  on the field; `mousedown` on the field is prevented while open so focus stays in the
+  search box. A dialog's backdrop press with such a list open only moves focus to the
+  dialog (closing the list). A modal layer that can hold a combobox (Modal's backdrop,
+  `Popover`, `FilterBar`) must do the same: on a press outside while
+  `ChoicePopup.listOpenInside`, prevent `mousedown` and move focus to its own popup on the
+  click, so one press closes only the list. A button of the list sends `lost` only when it
+  was removed or disabled (`isConnected`, `disabled`). On touch screens (`hover: none` and
+  `pointer: coarse`) the layer takes the tap again and sends `Dismiss`, since iOS does not
+  blur on a tap on a bare area. Known gap: a mouse press on something that prevents
+  `mousedown` (a slider, a splitter) does not move focus, so the list stays open. Menus,
+  popovers, date and time pickers keep the modal layer that swallows the press.
 - Lists in popups have a fixed row height (`--klar-option-h`) for `Internal.ensureVisible`;
   thousands of rows go through `Klar.VirtualList`.
 - Focus must survive a re-render: an element with focus that is replaced or moved drops

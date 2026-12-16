@@ -49,7 +49,8 @@ the one before. A key that is a shortcut by itself cannot also start a sequence.
     -- model
     { shortcuts : Shortcut.State } -- Shortcut.init
 
-    -- view: the root element listens, and takes focus so that it keeps it
+    -- view: your own root element listens, and takes focus so that it keeps it
+    -- (with Overlay.host or AppShell.shortcuts the root already has tabindex -1: add none)
     Html.div
         [ Shortcut.listen ShortcutMsg shortcuts model.shortcuts
         , Attr.tabindex -1
@@ -82,7 +83,7 @@ action for the keys (Ctrl+K, `/`). With [Klar.AppShell](Klar-AppShell), give
     AppShell.shortcuts (Shortcut.listen ShortcutMsg shortcuts model.shortcuts)
 
 With [Klar.Overlay](Klar-Overlay), put it in the `attributes` of `Overlay.host`,
-which can take focus already. Keep `subscription` in either setup as well:
+which already has `tabindex -1`: add none of your own. Keep `subscription` in either setup as well:
 `subscription` catches the key presses that happen while nothing has focus, so
 that shortcuts keep working after a dialog has closed. A subscription cannot
 prevent the browser's own action, so a key pressed while nothing has focus
@@ -105,7 +106,9 @@ typing a letter starts editing the cell, so a plain printable key (a letter, a
 digit, a symbol or the space bar, with Shift at most) pressed there is text, as in
 a field: it fires only a shortcut marked `inInputs`. Ctrl, Alt and Cmd
 combinations, and keys like the arrows, `Enter` and `F2`, fire as everywhere
-else. A read-only cell of a data grid and the cells of a [Klar.Table](Klar-Table)
+else on a cell, but not while its edit box is open: that is a text box, so a save
+shortcut such as `mod (char 's')` that must work while a cell is being edited
+is marked `inInputs`. A read-only cell of a data grid and the cells of a [Klar.Table](Klar-Table)
 are not typing targets.
 
 **Keys that are already taken** never fire a shortcut: a key that a component

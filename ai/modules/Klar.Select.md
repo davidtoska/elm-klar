@@ -138,6 +138,12 @@ and moves on (to "Try again" first, when old or failed options offer it). Keys t
 an input method composition (Japanese, Chinese, Korean ...) are left to it: the
 Enter that confirms the composed text does not choose an option.
 
+The open list is not modal. It closes when focus leaves the field and the list, and
+a press outside still reaches what was pressed: one click on Save in the footer of
+a drawer closes the list and saves. A click on the field closes the list, and a press
+on the backdrop of a dialog closes the list but keeps the dialog open. A press on
+something that keeps focus where it is (a slider handle, a splitter) leaves it open.
+
 Accessibility: the field is a button with `role="combobox"` and `aria-expanded`.
 The open list is a `listbox` whose options carry `aria-selected`,
 `aria-posinset` and `aria-setsize` (and the name of their group), and the search
