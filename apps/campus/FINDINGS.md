@@ -120,3 +120,12 @@
   marker: it works, it is only indirect.
 - `Select` option labels are matched whole by the browser helper: a term shown as "Term 2 2026/27 (open for enrolment)"
   is chosen by that whole text in `browser-office`.
+
+- `Calendar.visibleRange` (B18, S8): a month calendar shows up to six weeks (42 days), so the marks of its days cannot be
+  fetched with the 31-day range the timetable route allows; `/api/calendar` takes 62. Not a library gap, a note for routes
+  that feed a `Calendar`.
+- `TimeGrid` now line (B18, S8): the browser case reads it as a line of the grid's text ("10:20"); the doc names no stable
+  id or label for the now line, so the assertion is on text. No marker.
+- `TimeGrid.resources` draws every resource given (no paging of its own), so the rooms of a building are paged by the
+  application, ten at a time (`Page.Timetable.shownRooms`). Not a gap yet; a long list of resources would want it.
+

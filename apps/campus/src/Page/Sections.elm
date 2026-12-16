@@ -295,7 +295,8 @@ view context model =
                     ]
                     model.termSelect
                 , SegmentedControl.view
-                    [ SegmentedControl.label (text locale "Plasser" "Places")
+                    [ SegmentedControl.settings settings
+                    , SegmentedControl.label (text locale "Plasser" "Places")
                     , SegmentedControl.id "section-full"
                     , SegmentedControl.options
                         [ SegmentedControl.option "" (text locale "Alle" "All")

@@ -39,6 +39,7 @@ import Page.Start
 import Page.Student
 import Page.StudentForm
 import Page.Students
+import Page.Timetable
 import Route
 import Types exposing (Auth(..), Model, Msg(..), Page(..))
 
@@ -106,6 +107,9 @@ viewShell model session =
 
                         RoomsPage page ->
                             List.map (Overlay.map RoomsMsg) (Page.Rooms.overlays (Context.fromSession model.settings model.seed session) page)
+
+                        TimetablePage page ->
+                            List.map (Overlay.map TimetableMsg) (Page.Timetable.overlays (Context.fromSession model.settings model.seed session) page)
 
                         StudentPage page ->
                             List.map (Overlay.map StudentMsg) (Page.Student.overlays (Context.fromSession model.settings model.seed session) page)
@@ -183,6 +187,9 @@ viewOpen model context =
 
         ( _, RoomsPage page ) ->
             Html.map RoomsMsg (Page.Rooms.view context page)
+
+        ( _, TimetablePage page ) ->
+            Html.map TimetableMsg (Page.Timetable.view context page)
 
         ( _, SectionsPage page ) ->
             Html.map SectionsMsg (Page.Sections.view context page)

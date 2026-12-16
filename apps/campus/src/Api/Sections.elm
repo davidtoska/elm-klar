@@ -24,6 +24,7 @@ module Api.Sections exposing
 -}
 
 import Api.Json exposing (req)
+import Api.Timetable exposing (Meeting)
 import Json.Decode as Decode exposing (Decoder)
 import Time
 
@@ -69,6 +70,7 @@ type alias Section =
     , room : String
     , version : Int
     , teachers : List Teacher
+    , meetings : List Meeting
     }
 
 
@@ -273,6 +275,7 @@ sectionDecoder =
                     |> req "role" Decode.string
                 )
             )
+        |> req "meetings" (Decode.list Api.Timetable.meetingDecoder)
 
 
 rosterRowDecoder : Decoder RosterRow

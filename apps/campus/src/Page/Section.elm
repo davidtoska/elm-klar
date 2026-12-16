@@ -41,6 +41,7 @@ import Klar.Tabs as Tabs
 import Klar.Theme as Theme
 import Klar.Timeline as Timeline
 import Page.ListKit as ListKit
+import Page.SectionMeetings
 import Route
 import Ui exposing (Effect(..))
 
@@ -48,6 +49,7 @@ import Ui exposing (Effect(..))
 type Tab
     = RosterTab
     | WaitingTab
+    | MeetingsTab
     | HistoryTab
 
 
@@ -652,6 +654,7 @@ overview context model s =
         , Tabs.tabs
             [ Tabs.tab RosterTab (say "Elever" "Roster" locale) |> Tabs.withCount (count .enrolled) |> Tabs.withPanel (\() -> rosterPanel context model)
             , Tabs.tab WaitingTab (say "Venteliste" "Waiting list" locale) |> Tabs.withCount (count .waiting) |> Tabs.withPanel (\() -> waitingPanel context model)
+            , Tabs.tab MeetingsTab (say "Timer" "Meetings" locale) |> Tabs.withCount (List.length s.meetings) |> Tabs.withPanel (\() -> Page.SectionMeetings.view settings s.meetings)
             , Tabs.tab HistoryTab (say "Historikk" "History" locale) |> Tabs.withPanel (\() -> historyPanel context model)
             ]
         ]

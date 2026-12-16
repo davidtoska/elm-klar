@@ -39,6 +39,7 @@ import Page.Start
 import Page.Student
 import Page.StudentForm
 import Page.Students
+import Page.Timetable
 import Route exposing (Route)
 import Task
 import Time
@@ -332,6 +333,9 @@ update msg model =
 
         ( RoomsMsg inner, RoomsPage page ) ->
             withContext model (\context -> embed RoomsPage RoomsMsg (Page.Rooms.update context inner page) model)
+
+        ( TimetableMsg inner, TimetablePage page ) ->
+            withContext model (\context -> embed TimetablePage TimetableMsg (Page.Timetable.update context inner page) model)
 
         ( SectionsMsg inner, SectionsPage page ) ->
             withContext model (\context -> embed SectionsPage SectionsMsg (Page.Sections.update context inner page) model)
@@ -670,6 +674,21 @@ enter model =
 
                     Route.Rooms ->
                         Page.Rooms.init context nonce |> openWith RoomsPage RoomsMsg open
+
+                    Route.Timetable ->
+                        let
+                            kept =
+                                case model.page of
+                                    TimetablePage page ->
+                                        page
+
+                                    _ ->
+                                        Page.Timetable.init
+
+                            ( next, cmd, effect ) =
+                                Page.Timetable.enter context model.query kept
+                        in
+                        apply effect ( { shelled | page = TimetablePage next }, Cmd.map TimetableMsg cmd )
 
                     Route.Sections ->
                         let

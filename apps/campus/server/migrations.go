@@ -146,4 +146,38 @@ DROP TABLE audit_log;
 DROP TABLE sessions;
 DROP TABLE idempotency;
 `},
+	{Version: 5, Name: "timetable", SQL: `
+CREATE TABLE meetings(
+  id INTEGER PRIMARY KEY, version INTEGER NOT NULL DEFAULT 1, section_id INTEGER NOT NULL REFERENCES sections(id),
+  weekday INTEGER NOT NULL CHECK(weekday BETWEEN 1 AND 5), period_id INTEGER NOT NULL REFERENCES periods(id),
+  length INTEGER NOT NULL CHECK(length IN (1,2)), room_id INTEGER REFERENCES rooms(id),
+  effective_from TEXT NOT NULL, effective_to TEXT);
+CREATE INDEX meetings_slot ON meetings(weekday, period_id, room_id);
+CREATE INDEX meetings_section ON meetings(section_id);
+CREATE TABLE calendar_events(
+  id INTEGER PRIMARY KEY, version INTEGER NOT NULL DEFAULT 1, title TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK(kind IN ('holiday','exam','event','parents','deadline')),
+  from_date TEXT NOT NULL, to_date TEXT NOT NULL, starts_min INTEGER, ends_min INTEGER,
+  no_school INTEGER NOT NULL DEFAULT 0, audience TEXT NOT NULL DEFAULT 'all' CHECK(audience IN ('all','staff')),
+  description TEXT NOT NULL DEFAULT '');
+CREATE INDEX calendar_events_from ON calendar_events(from_date);
+CREATE TABLE lessons(
+  id INTEGER PRIMARY KEY, version INTEGER NOT NULL DEFAULT 1, meeting_id INTEGER REFERENCES meetings(id),
+  section_id INTEGER NOT NULL REFERENCES sections(id), date TEXT NOT NULL, period_id INTEGER NOT NULL REFERENCES periods(id),
+  length INTEGER NOT NULL CHECK(length IN (1,2)), room_id INTEGER REFERENCES rooms(id), teacher_id INTEGER REFERENCES staff(id),
+  status TEXT NOT NULL DEFAULT 'scheduled' CHECK(status IN ('scheduled','cancelled','substituted','moved')),
+  cancel_reason TEXT NOT NULL DEFAULT '', calendar_event_id INTEGER REFERENCES calendar_events(id),
+  substitute_id INTEGER REFERENCES staff(id), note TEXT NOT NULL DEFAULT '',
+  register_status TEXT NOT NULL DEFAULT 'none' CHECK(register_status IN ('none','taken')),
+  taken_by INTEGER REFERENCES users(id), taken_at TEXT, reminded_at TEXT,
+  present_count INTEGER NOT NULL DEFAULT 0, absent_count INTEGER NOT NULL DEFAULT 0,
+  late_count INTEGER NOT NULL DEFAULT 0, excused_count INTEGER NOT NULL DEFAULT 0,
+  UNIQUE(meeting_id, date));
+CREATE INDEX lessons_date_period ON lessons(date, period_id);
+CREATE INDEX lessons_section_date ON lessons(section_id, date);
+CREATE INDEX lessons_teacher_date ON lessons(teacher_id, date);
+CREATE INDEX lessons_substitute_date ON lessons(substitute_id, date);
+CREATE INDEX lessons_room_date ON lessons(room_id, date);
+CREATE INDEX lessons_date_register ON lessons(date, register_status);
+`},
 }

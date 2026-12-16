@@ -224,6 +224,9 @@ func TestEveryReadRouteAnswers(t *testing.T) {
 			continue
 		}
 		path := strings.NewReplacer("{id}", "1", "{tile}", "students", "{list}", "students").Replace(r.pattern)
+		if path == "/api/timetable" || path == "/api/calendar" {
+			path += "?from=2026-12-14&to=2026-12-18"
+		}
 		if strings.HasPrefix(r.permission, "portal.") {
 			continue // a guardian's route: TestPortalChildren walks it
 		}

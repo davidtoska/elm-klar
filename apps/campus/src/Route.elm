@@ -27,6 +27,7 @@ type Route
     | StaffList
     | StaffDetail Int
     | Rooms
+    | Timetable
     | Sections
     | SectionDetail Int
     | SectionRoster Int
@@ -40,7 +41,7 @@ type Route
 -}
 all : List Route
 all =
-    [ Start, Students, Guardians, Courses, Sections, StaffList, Rooms, Search, Portal, Settings ]
+    [ Start, Students, Guardians, Courses, Sections, StaffList, Rooms, Timetable, Search, Portal, Settings ]
 
 
 {-| The first page of a person: the portal for a guardian, the start page for staff.
@@ -100,6 +101,9 @@ permission route =
 
         Rooms ->
             Just "course.read"
+
+        Timetable ->
+            Just "timetable.read"
 
         Sections ->
             Just "section.read"
@@ -214,6 +218,9 @@ toString route =
         Rooms ->
             "rooms"
 
+        Timetable ->
+            "timetable"
+
         Sections ->
             "sections"
 
@@ -272,6 +279,7 @@ parser =
         , Parser.map StaffList (Parser.s "staff")
         , Parser.map StaffDetail (Parser.s "staff" </> Parser.int)
         , Parser.map Rooms (Parser.s "rooms")
+        , Parser.map Timetable (Parser.s "timetable")
         , Parser.map Sections (Parser.s "sections")
         , Parser.map SectionDetail (Parser.s "sections" </> Parser.int)
         , Parser.map SectionRoster (Parser.s "sections" </> Parser.int </> Parser.s "roster")
@@ -351,6 +359,9 @@ title locale route =
 
         Rooms ->
             Locale.pick locale { nb = "Rom", en = "Rooms" }
+
+        Timetable ->
+            Locale.pick locale { nb = "Timeplan", en = "Timetable" }
 
         Sections ->
             Locale.pick locale { nb = "Undervisningsgrupper", en = "Sections" }

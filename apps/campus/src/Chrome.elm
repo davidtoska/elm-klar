@@ -124,6 +124,11 @@ places env =
 
           else
             Nothing
+        , if List.member "timetable.read" env.permissions then
+            Just { route = Route.Timetable, title = Route.title locale Route.Timetable, icon = Icon.calendar, keys = sequence 'l' }
+
+          else
+            Nothing
         , if List.member "staff.read" env.permissions then
             Just { route = Route.StaffList, title = Route.title locale Route.StaffList, icon = Icon.users, keys = sequence 't' }
 

@@ -632,7 +632,8 @@ view context model =
         (Layout.stack [ Layout.gap 3 ]
             [ Layout.row [ Layout.gap 4, Layout.wrap, Layout.alignEnd ]
                 [ SegmentedControl.view
-                    [ SegmentedControl.label (People.filterYear locale)
+                    [ SegmentedControl.settings settings
+                    , SegmentedControl.label (People.filterYear locale)
                     , SegmentedControl.id "student-year"
                     , SegmentedControl.options
                         (SegmentedControl.option "" (People.allYears locale)
@@ -642,7 +643,8 @@ view context model =
                     , SegmentedControl.onChange YearChosen
                     ]
                 , SegmentedControl.view
-                    [ SegmentedControl.label (People.filterStatus locale)
+                    [ SegmentedControl.settings settings
+                    , SegmentedControl.label (People.filterStatus locale)
                     , SegmentedControl.id "student-status"
                     , SegmentedControl.options
                         (SegmentedControl.option "" (People.allYears locale)

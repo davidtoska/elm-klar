@@ -112,8 +112,12 @@ func (s *Server) sectionGet(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	meetings, err := sectionMeetings(c.DB, id)
+	if err != nil {
+		return nil, err
+	}
 	return map[string]any{"id": id, "name": name, "block": block, "courseId": course, "courseCode": code, "courseTitle": title,
-		"yearLevel": year, "termId": term, "term": termName, "groupId": nullInt(group), "group": groupName,
+		"yearLevel": year, "termId": term, "term": termName, "meetings": meetings, "groupId": nullInt(group), "group": groupName,
 		"capacity": capacity, "enrolled": enrolled, "waiting": waiting, "status": status, "gradeStatus": gradeStatus,
 		"gradeNote": gradeNote, "roomId": nullInt(room), "room": roomCode, "version": version, "teachers": teachers,
 		"teaches": c.teachesSection(id)}, nil

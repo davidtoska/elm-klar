@@ -111,6 +111,7 @@ test('C3 route sweep: every route that exists draws data and passes checkPage', 
     ['/staff', person.lastName],
     [`/staff/${person.id}`, person.number],
     ['/rooms', room.code],
+    ['/timetable?date=2026-12-14&building=B', 'Mathematics 10-2'],
     [`/courses/${course.id}/edit`, 'Add prerequisite'],
     ['/search?q=sol', 'Students'],
     ['/settings', 'Appearance'],
@@ -420,4 +421,38 @@ test('a saved view is kept per person and is there after signing in again', { ti
   await page.click('#student-views-trigger');
   await see(page, 'Graduated');
   await see(page, 'Year 10');
+});
+
+test('timetable: the day view of building B has Mathematics 10-2 in B204 at 10:00 and the now line is in period 3', { timeout: 120000 }, async () => {
+  const astrid = await apiSignIn(server.url, people.astrid);
+  const lessons = (await api(server.url, astrid, 'GET', '/api/timetable?from=2026-12-14&to=2026-12-14&building=B')).body.lessons;
+  const maths = lessons.find((l) => l.section === 'Mathematics 10-2' && l.startsMin === 600);
+  assert.equal(maths.room, 'B204');
+  await signIn(page, server.url, people.marte, '/timetable?date=2026-12-14&building=B');
+  await page.wait('!!document.querySelector("h1")', 'the timetable');
+  await see(page, 'Monday 14 December');
+  const id = `#timetable-event-${maths.id}`;
+  await page.wait(`!!document.querySelector(${JSON.stringify(id)})`, 'the lesson in the grid');
+  const name = await page.evaluate(`document.querySelector(${JSON.stringify(id)}).getAttribute('aria-label')`);
+  for (const part of ['Mathematics 10-2', '10:00 to 10:45', 'B204', 'Ingrid Solberg']) assert.ok(name.includes(part), `${part} in "${name}"`);
+  // the now line is the server's clock (10:20), inside period 3, whatever the machine says
+  const gridLines = await page.evaluate(`document.querySelector('#timetable').innerText.split('\\n')`);
+  assert.ok(gridLines.includes('10:20'), 'the grid draws the time now, 10:20, from the server clock');
+  // opening the lesson shows its drawer, read only
+  await page.click(id);
+  await page.wait('!!document.querySelector("[role=dialog]")', 'the lesson drawer');
+  await see(page, 'Ingrid Solberg');
+  await see(page, 'Not taken');
+  assert.deepEqual(await checkPage(page), []);
+  assert.deepEqual(problems(page, expectedRefusals), []);
+});
+
+test('timetable: a day without school says so and the calendar marks it; the address carries the day', { timeout: 120000 }, async () => {
+  await signIn(page, server.url, people.marte, '/timetable?date=2026-12-24&building=B');
+  await page.wait('!!document.querySelector("h1")', 'the timetable');
+  await see(page, 'No school');
+  await see(page, 'Christmas holiday');
+  await page.click('#timetable-next');
+  await page.wait('location.search.includes("date=2026-12-25")', 'the next school day in the address');
+  assert.deepEqual(problems(page, expectedRefusals), []);
 });

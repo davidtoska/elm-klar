@@ -33,6 +33,7 @@ import Page.Start
 import Page.Student
 import Page.StudentForm
 import Page.Students
+import Page.Timetable
 import Route exposing (Route)
 import Time
 
@@ -57,6 +58,7 @@ type Page
     | StaffPage Page.Staff.Model
     | StaffMemberPage Page.StaffMember.Model
     | RoomsPage Page.Rooms.Model
+    | TimetablePage Page.Timetable.Model
     | SectionsPage Page.Sections.Model
     | SectionPage Page.Section.Model
     | RosterPage Page.Roster.Model
@@ -110,6 +112,7 @@ type Msg
     | StaffMsg Page.Staff.Msg
     | StaffMemberMsg Page.StaffMember.Msg
     | RoomsMsg Page.Rooms.Msg
+    | TimetableMsg Page.Timetable.Msg
     | SectionsMsg Page.Sections.Msg
     | SectionMsg Page.Section.Msg
     | RosterMsg Page.Roster.Msg

@@ -53,6 +53,12 @@ entries settings permissions =
                 else
                     []
                )
+            ++ (if List.member "timetable.read" permissions then
+                    [ item Route.Timetable Icon.calendar ]
+
+                else
+                    []
+               )
             ++ (if List.member "staff.read" permissions then
                     [ item Route.StaffList PeopleIcons.userCog ]
 

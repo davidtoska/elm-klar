@@ -166,13 +166,20 @@ func TestEdgeCaseStudents(t *testing.T) {
 	}
 }
 
+// The seed has no teacher or room twice in one block, except the faults S8 plants in the current
+// term (TestSeedTimetableHasOnlyThePlantedClashes): one teacher and one room, once each.
 func TestTeachersHaveOneSectionPerBlock(t *testing.T) {
 	a := newApp(t, true)
-	if n := a.one(`SELECT count(*) FROM (SELECT t.staff_id, s.term_id, s.block FROM section_teachers t JOIN sections s ON s.id=t.section_id GROUP BY 1,2,3 HAVING count(*)>1)`); n != 0 {
-		t.Fatalf("%d teacher/block clashes", n)
-	}
-	if n := a.one(`SELECT count(*) FROM (SELECT room_id, term_id, block FROM sections WHERE room_id IS NOT NULL GROUP BY 1,2,3 HAVING count(*)>1)`); n != 0 {
-		t.Fatalf("%d room/block clashes", n)
+	const current = `(SELECT id FROM terms WHERE name='Term 1 2026/27')`
+	teachers := `SELECT count(*) FROM (SELECT t.staff_id, s.term_id, s.block FROM section_teachers t JOIN sections s ON s.id=t.section_id WHERE s.term_id` + `%s` + current + ` GROUP BY 1,2,3 HAVING count(*)>1)`
+	rooms := `SELECT count(*) FROM (SELECT room_id, term_id, block FROM sections WHERE room_id IS NOT NULL AND term_id` + `%s` + current + ` GROUP BY 1,2,3 HAVING count(*)>1)`
+	for _, q := range []string{teachers, rooms} {
+		if n := a.one(fmt.Sprintf(q, "<>")); n != 0 {
+			t.Fatalf("%d clashes outside the current term", n)
+		}
+		if n := a.one(fmt.Sprintf(q, "=")); n != 1 {
+			t.Fatalf("%d clashes in the current term, want the one planted", n)
+		}
 	}
 }
 
@@ -218,7 +225,7 @@ func TestFullSeed(t *testing.T) {
 	if n := a.count("courses"); n != 84 {
 		t.Errorf("%d courses", n)
 	}
-	if n := a.count("rooms"); n < 50 || n > 62 {
+	if n := a.count("rooms"); n < 50 || n > 72 { // 58 from the academic seed plus the labs and rooms the timetable seed adds (S8)
 		t.Errorf("%d rooms", n)
 	}
 	if !strings.HasPrefix(fmt.Sprint(a.count("sections")), "7") && a.count("sections") < 400 {
