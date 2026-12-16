@@ -283,7 +283,15 @@ query (State data) =
     data.searched
 
 
-{-| Replaces the chosen items with these options and remembers their labels, so
+{-| Sets the chosen items, with their labels: **despite the name, these are not the
+items to choose from**. Every option given is put in "Chosen" and becomes part of
+`values`, and what was chosen before is replaced. The items to choose from go to
+`Transfer.options` (or `remote`) in `view` and nowhere else: passing them to
+`setOptions` chooses every one of them, so a user who marks one row and moves it
+changes the value by that row only, and the rest stay chosen. To open a field with
+nothing chosen use `clear`.
+
+It replaces the chosen items with these options and remembers their labels, so
 "Chosen" shows them by name (not as "Unknown value") even when the items of "Available"
 are only the latest hits of a `serverSearch`. Use it for saved values, as
 `MultiSelect.setOptions` does. It takes the `Ids id` that the transfer is drawn with,

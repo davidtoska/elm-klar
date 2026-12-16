@@ -154,6 +154,7 @@ suite =
         , sourceTests
         , localeTests
         , reviewTests
+        , setOptionsTests
         ]
 
 
@@ -1358,4 +1359,70 @@ reviewTests =
                             )
                 in
                 Expect.equal Nothing (Drive.fire [ Selector.id "products" ] composing (html [] field))
+        ]
+
+
+
+-- SET OPTIONS (Fleet J16: "one marked, all moved")
+
+
+{-| `setOptions` chooses the options it gets (as `MultiSelect.setOptions`): an app that
+gave it the items to choose from had them all in "Chosen", so a marked row there
+and the value of the field were different sets. The marked set is exactly what moves.
+-}
+setOptionsTests : Test
+setOptionsTests =
+    let
+        three =
+            List.filter (\o -> List.member (Option.value o) [ 1, 2, 3 ]) products
+
+        marked side state =
+            List.range 0 4
+                |> List.filter (\row -> Drive.has [ Selector.id ("products-" ++ side ++ "-" ++ String.fromInt row), attr "aria-selected" "true" ] (html [] state))
+                |> List.length
+    in
+    describe "setOptions chooses, it does not give the items"
+        [ test "setOptions puts every option in Chosen" <|
+            \_ ->
+                let
+                    state =
+                        Transfer.setOptions ids three (Transfer.clear field)
+                in
+                Expect.all
+                    [ \_ -> Expect.equal [ 1, 2, 3 ] (Transfer.values state)
+                    , \_ -> Expect.equal 3 (optionCount "chosen" (html [] state))
+                    ]
+                    ()
+        , test "with setOptions, one marked row in Chosen and Move takes out only that one" <|
+            \_ ->
+                let
+                    clicked =
+                        Transfer.setOptions ids three (Transfer.clear field) |> clickRow "c" 0
+
+                    moved =
+                        clicked |> button "Move selected to “Available”"
+                in
+                Expect.all
+                    [ \_ -> Expect.equal 1 (marked "c" clicked)
+                    , \_ -> Expect.equal [ 2, 3 ] (Transfer.values moved)
+                    ]
+                    ()
+        , test "with the items in options, one click and Move chooses exactly the marked one" <|
+            \_ ->
+                let
+                    clicked =
+                        Transfer.clear field |> clickRow "a" 1
+
+                    moved =
+                        clicked |> button "Move selected to “Chosen”"
+
+                    entered =
+                        Transfer.clear field |> clickRow "a" 1 |> pressIn "available" "Enter"
+                in
+                Expect.all
+                    [ \_ -> Expect.equal 1 (marked "a" clicked)
+                    , \_ -> Expect.equal [ 2 ] (Transfer.values moved)
+                    , \_ -> Expect.equal [ 2 ] (Transfer.values entered)
+                    ]
+                    ()
         ]
