@@ -34,8 +34,11 @@ function sweepOldProfiles() {
 // page that takes its language from the browser turned Norwegian in the middle of a test.
 export async function browser(options = {}) {
   const candidates = [process.env.KLAR_BROWSER,
-    'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+    // Chrome before Edge: on 16 Dec headless Edge's launcher exited at once and left a real
+    // Edge running without its debugging port (one orphan and a growing profile per test, 7 GB
+    // in one run). Edge is used only where Chrome is not installed.
     'C:/Program Files/Google/Chrome/Application/chrome.exe',
+    'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
     '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome',
     '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'];
   const executables = candidates.filter(candidate => candidate && fs.existsSync(candidate));
