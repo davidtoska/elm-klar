@@ -127,6 +127,8 @@ test('K1 Keys: g sequences move between pages with focus in the content, and wit
 
   // Off in the profile: the switch in settings and the API agree; single keys do nothing.
   await open('/settings');
+  await page.wait('!!document.querySelector("[role=tab]")', 'the settings tabs');
+  await page.evaluate('Array.from(document.querySelectorAll("[role=tab]")).find(t => t.textContent.trim().startsWith("Appearance")).click()');
   await page.wait('!!document.querySelector("#setting-single-keys")', 'the switch');
   assert.equal(await page.evaluate('document.querySelector("#setting-single-keys").checked'), true);
   await page.click('#setting-single-keys');

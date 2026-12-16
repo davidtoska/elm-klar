@@ -1,27 +1,142 @@
-module Page.Settings exposing (view)
+module Page.Settings exposing (Msg, Out(..), State, init, open, update, view)
 
-{-| The settings screen: language and colour mode. The messages are Main's, handed in.
+{-| The settings screen: tabs Profile (name, signature, availability, saved with
+`PUT /api/me`) and Appearance (language, colour mode, density, single-key shortcuts). The
+appearance messages are Main's, handed in.
 -}
 
+import Api
+import Api.Session as Session
 import Copy
+import Dict exposing (Dict)
 import Html exposing (Html)
+import Json.Decode as D
+import Json.Encode as E
 import Klar.Alert as Alert
+import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Layout as Layout
-import Klar.Locale as Locale
+import Klar.Locale as Locale exposing (Locale)
 import Klar.PageHeader as PageHeader
+import Klar.Remote as Remote
 import Klar.SegmentedControl as SegmentedControl
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Switch as Switch
+import Klar.Tabs as Tabs
+import Klar.TextArea as TextArea
+import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 
 
+type Tab
+    = ProfileTab
+    | AppearanceTab
+
+
+type Out
+    = Stay
+    | Expired
+    | Saved { name : String, signature : String, availability : String }
+
+
+type alias State =
+    { tabs : Tabs.State Tab
+    , name : String
+    , signature : String
+    , availability : String
+    , errors : Dict String String
+    , saving : Bool
+    , saved : Bool
+    , writes : Int
+    }
+
+
+type Msg
+    = TabsMsg (Tabs.Msg Tab)
+    | SetName String
+    | SetSignature String
+    | SetAvailability String
+    | Save
+    | GotSaved (Result Api.Failure ())
+
+
+init : State
+init =
+    { tabs = Tabs.init "settings-tabs" ProfileTab
+    , name = ""
+    , signature = ""
+    , availability = "online"
+    , errors = Dict.empty
+    , saving = False
+    , saved = False
+    , writes = 0
+    }
+
+
+{-| Entering the page: the fields start from what the session knows about the person.
+-}
+open : Session.User -> State -> State
+open user state =
+    { state | name = user.name, signature = user.signature, availability = user.availability, errors = Dict.empty, saved = False }
+
+
+update : Locale -> String -> Msg -> State -> ( State, Cmd Msg, Out )
+update l seed msg state =
+    case msg of
+        TabsMsg inner ->
+            let
+                ( tabs, cmd ) =
+                    Tabs.update inner state.tabs
+            in
+            ( { state | tabs = tabs }, Cmd.map TabsMsg cmd, Stay )
+
+        SetName text ->
+            ( { state | name = text, saved = False, errors = Dict.remove "name" state.errors }, Cmd.none, Stay )
+
+        SetSignature text ->
+            ( { state | signature = text, saved = False, errors = Dict.remove "signature" state.errors }, Cmd.none, Stay )
+
+        SetAvailability key ->
+            ( { state | availability = key, saved = False, errors = Dict.remove "availability" state.errors }, Cmd.none, Stay )
+
+        Save ->
+            let
+                writes =
+                    state.writes + 1
+            in
+            ( { state | saving = True, saved = False, writes = writes }
+            , Api.write l
+                "PUT"
+                (seed ++ "-profile" ++ String.fromInt writes)
+                "/api/me"
+                (E.object [ ( "name", E.string (String.trim state.name) ), ( "signature", E.string state.signature ), ( "availability", E.string state.availability ) ])
+                (D.succeed ())
+                GotSaved
+            , Stay
+            )
+
+        GotSaved (Ok ()) ->
+            ( { state | saving = False, saved = True, errors = Dict.empty }
+            , Cmd.none
+            , Saved { name = String.trim state.name, signature = state.signature, availability = state.availability }
+            )
+
+        GotSaved (Err error) ->
+            if Remote.kind error.problem == Remote.unauthorized then
+                ( { state | saving = False }, Cmd.none, Expired )
+
+            else
+                ( { state | saving = False, errors = Dict.insert "form" error.message error.fields }, Cmd.none, Stay )
+
+
 view :
-    Settings
+    (Msg -> msg)
+    -> Settings
+    -> State
     -> Maybe ( Theme.Tone, String )
     -> { dismiss : msg, setLanguage : String -> msg, setMode : String -> msg, setDensity : String -> msg, setSingleKeys : Bool -> msg, singleKeys : Bool }
     -> Html msg
-view settings notice msgs =
+view toMsg settings state notice msgs =
     let
         l =
             Settings.locale settings
@@ -31,7 +146,93 @@ view settings notice msgs =
         , notice
             |> Maybe.map (\( tone, text ) -> Alert.view [ Alert.tone tone, Alert.onDismiss msgs.dismiss, Alert.settings settings ] text)
             |> Maybe.withDefault (Html.text "")
-        , Card.view [ Card.title (Copy.language l) ]
+        , Tabs.view (TabsMsg >> toMsg)
+            [ Tabs.ariaLabel (Copy.p l "Innstillingsfaner" "Settings tabs")
+            , Tabs.settings settings
+            , Tabs.tabs
+                [ Tabs.tab ProfileTab (Copy.p l "Profil" "Profile") |> Tabs.withPanel (\_ -> profile toMsg settings state)
+                , Tabs.tab AppearanceTab (Copy.p l "Utseende" "Appearance") |> Tabs.withPanel (\_ -> appearance settings msgs)
+                ]
+            ]
+            state.tabs
+        ]
+
+
+profile : (Msg -> msg) -> Settings -> State -> Html msg
+profile toMsg settings state =
+    let
+        l =
+            Settings.locale settings
+
+        problem name =
+            Dict.get name state.errors
+    in
+    Card.view [ Card.title (Copy.p l "Din profil" "Your profile") ]
+        [ Layout.stack [ Layout.gap 12 ]
+            [ case problem "form" of
+                Just text ->
+                    Alert.view [ Alert.tone Theme.Danger, Alert.settings settings ] text
+
+                Nothing ->
+                    Html.text ""
+            , TextInput.view
+                [ TextInput.id "profile-name"
+                , TextInput.label (Copy.p l "Navn" "Name")
+                , TextInput.value state.name
+                , TextInput.onInput (SetName >> toMsg)
+                , TextInput.maxLength 80
+                , TextInput.errorMaybe (problem "name")
+                , TextInput.settings settings
+                ]
+            , TextArea.view
+                [ TextArea.id "profile-signature"
+                , TextArea.label (Copy.p l "Signatur" "Signature")
+                , TextArea.hint (Copy.p l "Settes inn som {{agent.signature}} i svarmaler." "Inserted as {{agent.signature}} in macros.")
+                , TextArea.value state.signature
+                , TextArea.onInput (SetSignature >> toMsg)
+                , TextArea.maxLength 500
+                , TextArea.errorMaybe (problem "signature")
+                , TextArea.settings settings
+                ]
+            , SegmentedControl.view
+                [ SegmentedControl.id "profile-availability"
+                , SegmentedControl.settings settings
+                , SegmentedControl.label (Copy.p l "Tilgjengelighet" "Availability")
+                , SegmentedControl.options
+                    [ SegmentedControl.option "online" (Copy.p l "Pålogget" "Online")
+                    , SegmentedControl.option "away" (Copy.p l "Borte" "Away")
+                    , SegmentedControl.option "offline" (Copy.p l "Avlogget" "Offline")
+                    ]
+                , SegmentedControl.selected state.availability
+                , SegmentedControl.onChange (SetAvailability >> toMsg)
+                ]
+            , Layout.row [ Layout.gap 12 ]
+                [ Button.view
+                    [ Button.primary
+                    , Button.id "profile-save"
+                    , Button.loading state.saving
+                    , Button.onClick (toMsg Save)
+                    , Button.settings settings
+                    ]
+                    (Copy.p l "Lagre profil" "Save profile")
+                , if state.saved then
+                    Alert.view [ Alert.tone Theme.Success, Alert.polite, Alert.settings settings ] (Copy.p l "Profilen er lagret." "Profile saved.")
+
+                  else
+                    Html.text ""
+                ]
+            ]
+        ]
+
+
+appearance : Settings -> { a | setLanguage : String -> msg, setMode : String -> msg, setDensity : String -> msg, setSingleKeys : Bool -> msg, singleKeys : Bool } -> Html msg
+appearance settings msgs =
+    let
+        l =
+            Settings.locale settings
+    in
+    Layout.stack [ Layout.gap 16 ]
+        [ Card.view [ Card.title (Copy.language l) ]
             [ SegmentedControl.view
                 [ SegmentedControl.id "setting-language"
                 , SegmentedControl.settings settings

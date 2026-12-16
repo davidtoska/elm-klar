@@ -404,7 +404,9 @@ allowedPage model user =
             Page.Ticket.view (context model user) model.route (Page.Tickets.query model.tickets) model.ticket |> Html.map TicketMsg
 
         Settings ->
-            Page.Settings.view model.settings
+            Page.Settings.view SettingsMsg
+                model.settings
+                model.settingsPage
                 model.notice
                 { dismiss = DismissNotice, setLanguage = SetLanguage, setMode = SetMode, setDensity = SetDensity, setSingleKeys = SetSingleKeys, singleKeys = user.singleKeys }
 

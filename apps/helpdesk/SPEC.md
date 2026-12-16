@@ -52,9 +52,9 @@ intake). Customer satisfaction (CSAT) is shown read-only on the ticket; agents d
 11. **Macros**: list, edit, create, delete (lead). (API done)
 12. **SLA policies**: first-response and resolution targets per priority (lead). (API done)
 13. **Audit log**: who did what, when, filterable (lead); a row opens a Drawer with a Diff of the fields it changed; CSV export `GET /api/audit/export.csv`. (built, S24 part, 17 Dec 2026)
-14. **Print ticket** `/print/ticket/:id`: the conversation without internal notes, no shell, light mode; the Print button calls the `printPage` port; the ticket page has a Print link that opens it in a new tab. `GET /api/print/ticket/{id}`. (built, S24 part, 17 Dec 2026). Settings: Profile tab (name, signature, availability) is still missing (partial).
+14. **Print ticket** `/print/ticket/:id`: the conversation without internal notes, no shell, light mode; the Print button calls the `printPage` port; the ticket page has a Print link that opens it in a new tab. `GET /api/print/ticket/{id}`. (built, S24 part, 17 Dec 2026). 
 13b. **Automations and run log** (`/automations/runs`, screen 21, S22; `automation.read`): the eleven rules read-only with an active Switch for `automation.write`, and the runs (rule, ticket, outcome) with a drawer that shows field, from and to. The rule list and wizard are S29. (built, 16 Dec 2026)
-14. **Staff** (admin) and **Settings** (language, light/dark/system, density compact/normal/comfortable; kept per user on the server and in the browser; built, S6).
+14. **Staff** (admin) and **Settings** (Tabs: Profile with name, signature and availability saved by `PUT /api/me`; Appearance with language, light/dark/system, density compact/normal/comfortable and single-key shortcuts, kept per user on the server and in the browser; built, S6, S24). **Audit log** has a FilterBar (entity, action) beside the search; the CSV export carries the same filters (S24). Left: user and date filters.
 
 Also: a search and command palette (`Ctrl+K`, API `/api/search`; built, S20), and the Norwegian and
 English copy for every text.

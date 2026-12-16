@@ -335,6 +335,8 @@ test('C9 Norwegian: the switch in settings is kept across a reload and a new sig
   const cookie = await sessionCookie(server.url, ADMIN.email, ADMIN.password);
   await resetPreferences(cookie);
   await signInAt('/settings', ADMIN, 'Settings');
+  await press('Appearance');
+  await page.wait('!!document.querySelector("#setting-mode")', 'the Appearance tab');
   await press('Norsk bokmål');
   await page.wait('document.querySelector("h1")?.textContent.includes("Innstillinger")', 'the Norwegian heading');
   assert.ok(await page.evaluate('document.body.innerText.includes("Saker") && document.body.innerText.includes("Kunder")'), 'the navigation is Norwegian');
@@ -383,6 +385,8 @@ test('C10 Dark and compact: both persist, the page is dark and the rows are tigh
   const before = await rowHeight();
   await open('/settings');
   await page.wait('document.querySelector("h1")?.textContent.includes("Settings")', 'settings');
+  await press('Appearance');
+  await page.wait('!!document.querySelector("#setting-mode")', 'the Appearance tab');
   await press('Dark');
   // Two saves in flight at once may land in either order; a person's clicks are further apart than that.
   await savedPreferences(cookie, p => p.mode === 'dark');

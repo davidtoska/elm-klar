@@ -3,7 +3,7 @@ port module Main exposing (main)
 {-| Helpdesk: Main holds the session, the shell and one state per page; a page answers with `Context.Out` or its own `Out`. Ports: `savePreferences`, `printPage` (`public/boot.js`).
 -}
 
-import Answer exposing (followLink, following, fromAudit, fromAutomationRuns, fromCustomer, fromCustomerForm, fromCustomers, fromDashboard, fromGuard, fromInbox, fromMacros, fromNewTicket, fromOrganisations, fromPrint, fromSla, fromTickets, fromViews, inboxFollows, resetSession, staying, syncGuard, unlessExpired, withExpiry)
+import Answer exposing (followLink, following, fromAudit, fromAutomationRuns, fromCustomer, fromCustomerForm, fromCustomers, fromDashboard, fromGuard, fromInbox, fromMacros, fromNewTicket, fromOrganisations, fromPrint, fromSettings, fromSla, fromTickets, fromViews, inboxFollows, resetSession, setSingleKeys, staying, syncGuard, unlessExpired, withExpiry)
 import Api
 import Api.Session as Session
 import Browser
@@ -34,6 +34,7 @@ import Page.Macros
 import Page.Organisations
 import Page.Print
 import Page.Search
+import Page.Settings
 import Page.SignIn
 import Page.Sla
 import Page.Ticket
@@ -108,6 +109,7 @@ init flags url key =
       , print = Page.Print.init
       , automationRuns = Page.AutomationRuns.init
       , search = Page.Search.init
+      , settingsPage = Page.Settings.init
       , palette = Palette.init
       , shortcuts = Shortcut.init
       , newTicket = Page.TicketNew.init Locale.en
@@ -461,18 +463,10 @@ update msg model =
                     update (Go (Search "")) model
 
         SetSingleKeys on ->
-            case model.session of
-                SignedIn user ->
-                    let
-                        ( key, keyed ) =
-                            freshKey model
-                    in
-                    ( { keyed | session = SignedIn { user | singleKeys = on } }
-                    , Api.write l "PUT" key "/api/me" (E.object [ ( "singleKeyShortcuts", E.bool on ) ]) (D.succeed ()) SettingsSaved
-                    )
+            setSingleKeys on model
 
-                _ ->
-                    ( model, Cmd.none )
+        SettingsMsg inner ->
+            fromSettings (Page.Settings.update l (seed model) inner model.settingsPage) model
 
         ShortcutMsg inner ->
             let

@@ -21,6 +21,7 @@ import Page.Macros
 import Page.Organisations
 import Page.Print
 import Page.Search
+import Page.Settings
 import Page.Sla
 import Page.Ticket
 import Page.TicketNew
@@ -124,6 +125,9 @@ loadAllowed user model =
                     Page.Print.open ctx id model.print
             in
             ( { model | print = print }, Cmd.map PrintMsg cmd )
+
+        Settings ->
+            ( { model | settingsPage = Page.Settings.open user model.settingsPage }, Cmd.none )
 
         Audit ->
             fromAudit (Page.Audit.open l model.audit) model

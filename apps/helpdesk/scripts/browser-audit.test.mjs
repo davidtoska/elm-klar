@@ -82,3 +82,60 @@ test('Audit drawer: a row of a ticket edit opens a drawer with the fields it cha
   await page.wait('document.querySelector("[role=dialog]")', 'the drawer');
   await page.wait('/priority/i.test(document.querySelector("[role=dialog]").innerText) && /urgent|low/.test(document.querySelector("[role=dialog]").innerText)', 'the changed field in the drawer');
 });
+
+async function press(label) {
+  const done = await page.evaluate(`(() => { const e = Array.from(document.querySelectorAll('button,[role=tab],label')).find(x => (x.getAttribute('aria-label') || x.textContent).trim().startsWith(${JSON.stringify(label)})); if (e) e.click(); return !!e; })()`);
+  assert.ok(done, `a control named ${label}`);
+}
+
+test('Settings profile: name, signature and availability are saved with the Profile tab and the API holds them', { timeout: 90000 }, async () => {
+  const cookie = await sessionCookie(server.url, LEAD.email, LEAD.password);
+  const before = (await api(server.url, cookie, 'GET', '/api/session')).body;
+  try {
+    await asLead('/settings');
+    await page.wait('!!document.querySelector("#profile-name")', 'the Profile tab with its fields');
+    assert.equal(await page.evaluate('document.querySelector("#profile-name").value'), before.user.name, 'the name field starts from the session');
+    const name = `Leon B25 ${Date.now() % 10000}`;
+    await fill(page, 'Name', name);
+    await fill(page, 'Signature', 'Best regards, L17');
+    await press('Away');
+    await page.click('#profile-save');
+    await page.wait('document.body.innerText.includes("Profile saved.")', 'the saved note');
+    const saved = (await api(server.url, cookie, 'GET', '/api/session')).body;
+    assert.equal(saved.user.name, name);
+    assert.equal(saved.profile.signature, 'Best regards, L17');
+    assert.equal(saved.profile.availability, 'away');
+    // A server rule lands on its field: an empty name.
+    await fill(page, 'Name', '');
+    await page.click('#profile-save');
+    await page.wait('document.body.innerText.includes("Use 1 to 80 characters.")', 'the server message on the name field');
+  } finally {
+    const p = before.profile;
+    await api(server.url, cookie, 'PUT', '/api/me', { name: before.user.name, signature: p.signature, availability: p.availability });
+  }
+});
+
+test('Audit filters and D1 last step: the filter bar narrows the log, the export keeps the filter; Norwegian and dark, and the print is still light', { timeout: 120000 }, async () => {
+  const cookie = await sessionCookie(server.url, LEAD.email, LEAD.password);
+  await asLead('/audit');
+  await page.wait('document.querySelectorAll("tbody tr").length > 1', 'audit rows');
+  assert.ok(await page.evaluate('!!document.querySelector("[aria-label=\\"Filter the audit log\\"]")'), 'the filter bar');
+  const total = (await api(server.url, cookie, 'GET', '/api/audit?pageSize=1')).body.total;
+  const users = (await api(server.url, cookie, 'GET', '/api/audit?pageSize=1&entity=user')).body.total;
+  assert.ok(users < total, 'the entity filter narrows the log on the server');
+
+  const ticket = (await api(server.url, cookie, 'GET', '/api/tickets?pageSize=1&status=open')).body.items[0];
+  await open('/settings');
+  await page.wait('!!document.querySelector("[role=tab]")', 'the settings tabs');
+  await press('Appearance');
+  await page.wait('!!document.querySelector("#setting-mode")', 'the Appearance tab');
+  await press('Norsk bokmål');
+  await page.wait('document.querySelector("h1")?.textContent.includes("Innstillinger")', 'Norwegian settings');
+  await press('Mørkt');
+  await page.wait('JSON.parse(localStorage.getItem("helpdesk.preferences") || "{}").mode === "dark"', 'dark kept');
+  await open(`/print/ticket/${ticket.id}`);
+  await page.wait('!!document.querySelector("#print-now")', 'the print page');
+  assert.ok((await page.evaluate('document.querySelector("#print-now").textContent')).includes('Skriv ut'), 'the print page is Norwegian');
+  const bright = await page.evaluate(`(() => { const m = /rgba?\\((\\d+), (\\d+), (\\d+)/.exec(getComputedStyle(document.body).backgroundColor); return !m || (Number(m[1]) * 299 + Number(m[2]) * 587 + Number(m[3]) * 114) / 1000 > 200; })()`);
+  assert.ok(bright, 'the print page stays light in dark mode');
+});

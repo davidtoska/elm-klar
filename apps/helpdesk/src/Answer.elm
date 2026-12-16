@@ -13,11 +13,13 @@ module Answer exposing
     , fromNewTicket
     , fromOrganisations
     , fromPrint
+    , fromSettings
     , fromSla
     , fromTickets
     , fromViews
     , inboxFollows
     , resetSession
+    , setSingleKeys
     , staying
     , syncGuard
     , unlessExpired
@@ -35,9 +37,12 @@ import Browser
 import Browser.Navigation as Nav
 import Context exposing (Out)
 import Copy.Session as Copy
+import Json.Decode as D
+import Json.Encode as E
 import Klar.AppShell as AppShell
 import Klar.LeaveGuard as LeaveGuard
 import Klar.Remote as Remote
+import Klar.Settings as Settings
 import Klar.Theme as Theme
 import Live
 import Page.Audit
@@ -51,6 +56,7 @@ import Page.Macros
 import Page.Organisations
 import Page.Print
 import Page.Search
+import Page.Settings
 import Page.SignIn
 import Page.Sla
 import Page.Ticket
@@ -59,7 +65,7 @@ import Page.Tickets
 import Page.Views
 import Palette
 import Route exposing (Route(..))
-import Types exposing (Model, Msg(..), Session(..), Source(..))
+import Types exposing (Model, Msg(..), Session(..), Source(..), freshKey)
 import View exposing (locale)
 
 
@@ -128,6 +134,41 @@ fromMacros ( state, cmd, out ) model =
 fromViews : ( Page.Views.State, Cmd Page.Views.Msg, Page.Views.Out ) -> Model -> ( Model, Cmd Msg )
 fromViews ( state, cmd, out ) model =
     staying (out == Page.Views.Expired) (Cmd.map ViewsMsg cmd) { model | views = state }
+
+
+fromSettings : ( Page.Settings.State, Cmd Page.Settings.Msg, Page.Settings.Out ) -> Model -> ( Model, Cmd Msg )
+fromSettings ( state, cmd, out ) model =
+    let
+        next =
+            { model | settingsPage = state }
+
+        sent =
+            Cmd.map SettingsMsg cmd
+    in
+    case ( out, model.session ) of
+        ( Page.Settings.Saved saved, SignedIn user ) ->
+            ( { next | session = SignedIn { user | name = saved.name, signature = saved.signature, availability = saved.availability } }, sent )
+
+        _ ->
+            staying (out == Page.Settings.Expired) sent next
+
+
+{-| The switch "Single-key shortcuts": kept in the session at once, saved with `PUT /api/me`.
+-}
+setSingleKeys : Bool -> Model -> ( Model, Cmd Msg )
+setSingleKeys on model =
+    case model.session of
+        SignedIn user ->
+            let
+                ( key, keyed ) =
+                    freshKey model
+            in
+            ( { keyed | session = SignedIn { user | singleKeys = on } }
+            , Api.write (Settings.locale model.settings) "PUT" key "/api/me" (E.object [ ( "singleKeyShortcuts", E.bool on ) ]) (D.succeed ()) SettingsSaved
+            )
+
+        _ ->
+            ( model, Cmd.none )
 
 
 fromSla : ( Page.Sla.State, Cmd Page.Sla.Msg, Page.Sla.Out ) -> Model -> ( Model, Cmd Msg )

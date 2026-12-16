@@ -18,6 +18,7 @@ import Klar.DescriptionList as DescriptionList
 import Klar.Diff as Diff
 import Klar.Drawer as Drawer
 import Klar.EmptyState as EmptyState
+import Klar.FilterBar as FilterBar
 import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
@@ -26,6 +27,7 @@ import Klar.Locale exposing (Locale)
 import Klar.Overlay as Overlay
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote
+import Klar.Rule as Rule
 import Klar.ServerList as ServerList
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Table as Table
@@ -55,6 +57,7 @@ type alias State =
     { list : ServerList.State Int Entry
     , drawer : Drawer.State
     , selected : Maybe Entry
+    , lastUrl : String
     }
 
 
@@ -68,7 +71,7 @@ type Msg
 
 init : State
 init =
-    { list = (ServerList.init "audit" []).state, drawer = Drawer.init "audit-drawer", selected = Nothing }
+    { list = (ServerList.init "audit" []).state, drawer = Drawer.init "audit-drawer", selected = Nothing, lastUrl = "" }
 
 
 entry : Decoder Entry
@@ -107,16 +110,54 @@ open l state =
 
 follow : Locale -> ServerList.Step Int Entry -> State -> ( State, Cmd Msg, Out )
 follow l plan state =
-    ( { state | list = plan.state }
+    ( { state | list = plan.state, lastUrl = List.reverse plan.requests |> List.head |> Maybe.map (url l) |> Maybe.withDefault state.lastUrl }
     , Cmd.batch (Cmd.map ListMsg plan.cmd :: List.map (fetch l) plan.requests)
     , Stay
     )
 
 
+filterIds : List String
+filterIds =
+    [ "entity", "action" ]
+
+
+fields : Locale -> List (Rule.Field Entry)
+fields l =
+    [ Rule.choiceField "entity" (Copy.p l "Objekt" "Entity") (List.map (\value -> { value = value, label = value }) [ "automation", "customer", "macro", "sla", "tag", "ticket", "user", "view" ]) .entity
+        |> Rule.withOperators [ Rule.Is, Rule.IsAnyOf ]
+    , Rule.choiceField "action" (Copy.p l "Handling" "Action") (List.map (\value -> { value = value, label = value }) actions) .action
+        |> Rule.withOperators [ Rule.Is, Rule.IsAnyOf ]
+    ]
+
+
+actions : List String
+actions =
+    [ "auth.switch", "automation.create", "automation.update", "customer.create", "customer.update", "macro.delete", "sla.update", "tag.create", "ticket.bulk", "ticket.create", "ticket.followers", "ticket.macro", "ticket.snooze", "ticket.takeNext", "ticket.update", "user.create", "user.preferences", "user.profile", "user.update", "view.create", "view.delete", "view.update" ]
+
+
+url : Locale -> ServerList.Request -> String
+url l request =
+    Api.listUrl "audit" (fields l) filterIds [] request
+
+
+{-| The list's address without its page and page size: the file holds every row.
+-}
+exportAddress : String -> String
+exportAddress lastUrl =
+    case String.split "?" lastUrl of
+        _ :: rest :: _ ->
+            String.split "&" rest
+                |> List.filter (\part -> not (String.startsWith "page=" part || String.startsWith "pageSize=" part))
+                |> String.join "&"
+
+        _ ->
+            ""
+
+
 fetch : Locale -> ServerList.Request -> Cmd Msg
 fetch l request =
     Api.get l
-        (Api.listUrl "audit" [] [] [] request)
+        (url l request)
         (D.map2 ServerList.Answer (D.field "items" (D.list entry)) (D.map Just (D.field "total" D.int)))
         (GotList request)
 
@@ -187,12 +228,15 @@ view settings user state =
                         , Button.small
                         , Button.id "export-audit"
                         , Button.icon Icon.download
-                        , Button.href (Link.serverFile { url = "/api/audit/export.csv", fileName = "audit.csv" })
+                        , Button.href (Link.serverFile { url = "/api/audit/export.csv?" ++ exportAddress state.lastUrl, fileName = "audit.csv" })
                         , Button.settings settings
                         ]
                         (Copy.p l "Eksporter (CSV)" "Export (CSV)")
                     ]
                 ]
+            , ServerList.viewFilterBar ListMsg
+                [ FilterBar.fields (fields l), FilterBar.settings settings, FilterBar.ariaLabel (Copy.p l "Filtrer revisjonsloggen" "Filter the audit log") ]
+                state.list
             , ServerList.viewTable ListMsg
                 [ Table.columns (columns settings)
                 , Table.rowId Ids.int .id

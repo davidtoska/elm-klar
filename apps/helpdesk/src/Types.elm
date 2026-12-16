@@ -28,6 +28,7 @@ import Page.Macros
 import Page.Organisations
 import Page.Print
 import Page.Search
+import Page.Settings
 import Page.SignIn
 import Page.Sla
 import Page.Ticket
@@ -90,6 +91,7 @@ type alias Model =
     , print : Page.Print.State
     , automationRuns : Page.AutomationRuns.State
     , search : Page.Search.State
+    , settingsPage : Page.Settings.State
     , palette : Palette.State
     , shortcuts : Shortcut.State
     , newTicket : Page.TicketNew.State
@@ -133,6 +135,7 @@ type Msg
     | PrintMsg Page.Print.Msg
     | AutomationRunsMsg Page.AutomationRuns.Msg
     | SearchMsg Page.Search.Msg
+    | SettingsMsg Page.Settings.Msg
     | PaletteMsg Palette.Msg
     | OpenPalette
     | OpenHelp
