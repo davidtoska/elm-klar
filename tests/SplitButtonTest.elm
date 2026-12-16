@@ -559,6 +559,53 @@ inactiveTests =
                         , arrow >> Query.has [ attribute "aria-disabled" "true", Selector.disabled False ]
                         , mainPart >> Event.simulate Event.click >> Event.toResult >> Expect.err
                         ]
+        , test "disabled: no click or Enter/Space (a click with detail 0) on either part sends a message or opens the menu" <|
+            \_ ->
+                let
+                    keyboardClick =
+                        Event.custom "click"
+                            (Encode.object
+                                [ ( "detail", Encode.int 0 )
+                                , ( "currentTarget", Encode.object [ ( "className", Encode.string "klar-button klar-button--disabled" ) ] )
+                                ]
+                            )
+
+                    onMain event =
+                        split [ SplitButton.disabled True ] closed
+                            |> Query.fromHtml
+                            |> mainPart
+                            |> Event.simulate event
+                            |> Event.toResult
+
+                    onArrow event =
+                        split [ SplitButton.disabled True ] closed
+                            |> Query.fromHtml
+                            |> arrow
+                            |> Event.simulate event
+                            |> Event.toResult
+
+                    -- a message that reached `update` cannot open the menu
+                    opensMenu result =
+                        case result of
+                            Ok (SplitMsg inner) ->
+                                SplitButton.update inner closed |> Tuple.first |> SplitButton.isOpen
+
+                            Ok _ ->
+                                True
+
+                            Err _ ->
+                                False
+                in
+                Expect.all
+                    [ \_ -> onMain Event.click |> Expect.err
+                    , \_ -> onMain keyboardClick |> Expect.err
+                    , \_ -> onArrow (clickOn "klar-button klar-button--disabled") |> Expect.err
+                    , \_ -> onArrow keyboardClick |> Expect.err
+                    , \_ -> onArrow Event.click |> opensMenu |> Expect.equal False
+                    , \_ -> onArrow (keyDown { alt = False } "ArrowDown") |> opensMenu |> Expect.equal False
+                    , \_ -> onArrow (keyDown { alt = False } "ArrowUp") |> opensMenu |> Expect.equal False
+                    ]
+                    ()
         , test "mainId and triggerId name the two parts" <|
             \_ ->
                 split [] closed
