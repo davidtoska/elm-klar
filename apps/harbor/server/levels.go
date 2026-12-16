@@ -110,27 +110,29 @@ func recomputeAllLevels(db DB, org string) error {
 	if _, e := db.Exec(`DELETE FROM stock_levels WHERE org=?`, org); e != nil {
 		return e
 	}
-	rows, e := db.Query(`SELECT product,warehouse FROM movements WHERE org=? UNION SELECT product,warehouse FROM records WHERE org=? AND kind='transfers' AND product!='' UNION SELECT l.product,p.warehouse FROM purchase_lines l JOIN records p ON p.id=l.purchase_id WHERE l.org=? AND l.product!=''`, org, org, org)
-	if e != nil {
-		return e
-	}
-	var pairs []pair
-	for rows.Next() {
-		var p pair
-		if e = rows.Scan(&p[0], &p[1]); e != nil {
-			rows.Close()
-			return e
-		}
-		pairs = append(pairs, p)
-	}
-	rows.Close()
-	for _, p := range pairs {
-		if p[0] == "" {
-			continue
-		}
-		if e = recomputeLevels(db, org, p[0], p[1]); e != nil {
-			return e
-		}
-	}
-	return nil
+	// The same sums as recomputeLevels, for every pair at once (TestLevelsRebuildAllMatchesPairs).
+	_, e := db.Exec(`WITH pairs AS (
+  SELECT product,warehouse FROM movements WHERE org=?1 AND product!=''
+  UNION SELECT product,warehouse FROM records WHERE org=?1 AND kind='transfers' AND product!=''
+  UNION SELECT l.product,p.warehouse FROM purchase_lines l JOIN records p ON p.id=l.purchase_id WHERE l.org=?1 AND l.product!=''),
+ledger AS (SELECT m.product, m.warehouse, sum(m.quantity) AS q, sum(m.quantity*m.unit_cost) AS v,
+  sum(CASE WHEN b.status IS NOT NULL AND b.status!='available' THEN m.quantity ELSE 0 END) AS h
+  FROM movements m LEFT JOIN records b ON b.id=m.batch WHERE m.org=?1 GROUP BY m.product, m.warehouse),
+claims AS (SELECT b.product, b.warehouse, sum(x.quantity) AS q FROM reservations x JOIN records b ON b.id=x.batch
+  WHERE x.org=?1 AND b.status='available' GROUP BY b.product, b.warehouse),
+transit AS (SELECT product, warehouse, sum(json_extract(data,'$.quantity')) AS q FROM records
+  WHERE org=?1 AND kind='transfers' AND status='in transit' GROUP BY product, warehouse),
+owed AS (SELECT l.product, p.warehouse, sum(max(l.quantity-l.received,0)) AS q FROM purchase_lines l JOIN records p ON p.id=l.purchase_id
+  WHERE l.org=?1 AND p.status IN (`+openPurchaseStates+`) GROUP BY l.product, p.warehouse),
+levels AS (SELECT pairs.product, pairs.warehouse, COALESCE(ledger.q,0) AS on_hand, COALESCE(ledger.h,0) AS held,
+  COALESCE(claims.q,0) AS reserved, COALESCE(transit.q,0)+COALESCE(owed.q,0) AS incoming, COALESCE(ledger.v,0) AS value
+  FROM pairs
+  LEFT JOIN ledger ON ledger.product=pairs.product AND ledger.warehouse=pairs.warehouse
+  LEFT JOIN claims ON claims.product=pairs.product AND claims.warehouse=pairs.warehouse
+  LEFT JOIN transit ON transit.product=pairs.product AND transit.warehouse=pairs.warehouse
+  LEFT JOIN owed ON owed.product=pairs.product AND owed.warehouse=pairs.warehouse)
+INSERT INTO stock_levels(org,product,warehouse,on_hand,held,reserved,incoming,value)
+SELECT ?1, product, warehouse, on_hand, held, reserved, incoming, value FROM levels
+WHERE on_hand!=0 OR held!=0 OR reserved!=0 OR incoming!=0 OR value!=0`, org)
+	return e
 }

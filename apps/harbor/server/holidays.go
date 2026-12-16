@@ -1,6 +1,9 @@
 package main
 
-import "time"
+import (
+	"sync"
+	"time"
+)
 
 // Norwegian public holidays and working days. The seed puts promised dates, due dates and bookings
 // on working days; the organisation's zone is Europe/Oslo, so a day here is a calendar date.
@@ -24,8 +27,19 @@ func easter(year int) time.Time {
 	return time.Date(year, time.Month(month), dayOfMonth, 0, 0, 0, 0, time.UTC)
 }
 
-// holidays lists the public holidays of a year as YYYY-MM-DD.
+var holidayCache sync.Map // year -> map[string]string; a year's list never changes
+
+// holidays lists the public holidays of a year as YYYY-MM-DD. The map is shared: callers only read.
 func holidays(year int) map[string]string {
+	if list, ok := holidayCache.Load(year); ok {
+		return list.(map[string]string)
+	}
+	list := holidaysOf(year)
+	holidayCache.Store(year, list)
+	return list
+}
+
+func holidaysOf(year int) map[string]string {
 	at := func(m time.Month, d int) time.Time { return time.Date(year, m, d, 0, 0, 0, 0, time.UTC) }
 	e := easter(year)
 	list := map[string]string{

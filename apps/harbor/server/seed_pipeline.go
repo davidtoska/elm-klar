@@ -329,7 +329,25 @@ func (g *gen) supplierInvoicesToMatch() {
 		id, supplier, currency string
 		total                  int64
 	}
-	rows, e := g.tx.Query(`SELECT p.id, p.supplier, COALESCE(json_extract(p.data,'$.currency'),'NOK'), COALESCE(json_extract(p.data,'$.total'),0) FROM records p WHERE p.org=? AND p.kind='purchases' AND p.status='received' AND NOT EXISTS (SELECT 1 FROM records i WHERE i.org=p.org AND i.kind='invoices' AND i.parent=p.id) ORDER BY p.id`, g.org)
+	// The invoiced purchases are read first: a correlated NOT EXISTS here made SQLite scan every
+	// invoice for every purchase.
+	invoiced := map[string]bool{}
+	parents, e := g.tx.Query(`SELECT parent FROM records WHERE org=? AND kind='invoices' AND parent!=''`, g.org)
+	if e != nil {
+		g.fail(e)
+		return
+	}
+	for parents.Next() {
+		var id string
+		if e = parents.Scan(&id); e != nil {
+			parents.Close()
+			g.fail(e)
+			return
+		}
+		invoiced[id] = true
+	}
+	parents.Close()
+	rows, e := g.tx.Query(`SELECT p.id, p.supplier, COALESCE(json_extract(p.data,'$.currency'),'NOK'), COALESCE(json_extract(p.data,'$.total'),0) FROM records p WHERE p.org=? AND p.kind='purchases' AND p.status='received' ORDER BY p.id`, g.org)
 	if e != nil {
 		g.fail(e)
 		return
@@ -342,7 +360,9 @@ func (g *gen) supplierInvoicesToMatch() {
 			g.fail(e)
 			return
 		}
-		found = append(found, c)
+		if !invoiced[c.id] {
+			found = append(found, c)
+		}
 	}
 	rows.Close()
 	wanted, variances, freight, duplicates := g.scaled(45), g.scaled(12), g.scaled(3), g.scaled(2)

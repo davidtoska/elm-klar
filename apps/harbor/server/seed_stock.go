@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"sort"
+	"time"
 )
 
 // movement writes one ledger row. Every unit of stock in the seed comes from a movement, and
@@ -46,6 +47,140 @@ func (g *gen) openingStock() {
 		}
 		local := fmt.Sprintf("batch-%03d", i)
 		g.addBatch(local, p.title, p, p.home, quantity, date, "available", "", g.id(local), "opening", "Opening balance", bin)
+	}
+	// Buffer stock in other warehouses: every SpareEvery-th product (never Dock Pro kit or a
+	// discontinued one) in the next warehouse, a third of those also in a farther one. Orders ship
+	// from a product's home warehouse, so these batches are moved by transfers, not picked.
+	g.spare = map[string][]*gBatch{}
+	for i, p := range g.products {
+		if i == 0 || p.discontinued || i%g.size.SpareEvery != 0 {
+			continue
+		}
+		others := []int{(p.home + 1) % len(g.whs)}
+		if i%3 == 0 {
+			others = append(others, (p.home+4)%len(g.whs))
+		}
+		for k, w := range others {
+			local := fmt.Sprintf("batch-%03d-s%d", i, k+1)
+			b := g.addBatch(local, p.title, p, w, int64(40+(i*17+k*7)%60), date, "available", "", g.id(local), "opening", "Opening balance", fmt.Sprintf("R-%02d", 1+(i+k)%20))
+			list := g.batches[p.id]
+			g.batches[p.id] = list[:len(list)-1]
+			g.spare[p.id] = append(g.spare[p.id], b)
+		}
+	}
+}
+
+// transfers moves part of the buffer stock to the home warehouse over the history: a
+// `transfer-out` on the buffer batch and, on arrival, a new batch at home with its `transfer-in`.
+// The last few are still in transit (on hand nowhere, incoming at home).
+func (g *gen) transfers() {
+	var products []gProduct
+	for _, p := range g.products {
+		if len(g.spare[p.id]) > 0 {
+			products = append(products, p)
+		}
+	}
+	if len(products) == 0 {
+		return
+	}
+	inTransit := max(1, g.size.Transfers/150)
+	for i := 0; i < g.size.Transfers && g.err == nil; i++ {
+		p := products[g.intn(len(products))]
+		var from *gBatch
+		for _, b := range g.spare[p.id] {
+			if b.remaining > 15 {
+				from = b
+				break
+			}
+		}
+		if from == nil {
+			continue
+		}
+		quantity := int64(g.between(5, 15))
+		last := i >= g.size.Transfers-inTransit
+		shipped := workday(g.today, -10-g.intn(480))
+		if last {
+			shipped = workday(g.today, -1)
+		}
+		source := 0
+		for k, w := range g.whs {
+			if w == from.warehouse {
+				source = k
+			}
+		}
+		arrive := workday(shipped, 1+(source+p.home)%3)
+		number := g.number("TRF-", 5001)
+		local := fmt.Sprintf("transfer-%04d", i+1)
+		status := "received"
+		data := Object{"number": number, "product": p.id, "quantity": quantity, "source": from.warehouse, "warehouse": g.whs[p.home], "batch": from.id,
+			"shipped": shipped.Format("2006-01-02"), "expected": arrive.Format("2006-01-02"), "reason": "Replenish the home warehouse from buffer stock"}
+		if last {
+			status = "in transit"
+		} else {
+			data["received"] = arrive.Format("2006-01-02")
+			data["destinationBatch"] = g.id(local + "-in")
+		}
+		g.put(local, "transfers", number+" · "+p.title, status, "", "", "", data)
+		from.remaining -= quantity
+		g.movement(from, g.id(local), "transfer-out", -quantity, "Transfer "+number, "sam", g.at(shipped.Format("2006-01-02"), 13, 0))
+		g.event(shipped.Format("2006-01-02"), 13, "sam", "dispatch", g.id(local), "transfers", number, "Dispatched "+number, "draft", "in transit")
+		if last {
+			continue
+		}
+		g.addBatch(local+"-in", p.title+" · transfer", p, p.home, quantity, arrive.Format("2006-01-02"), "available", g.id(local), g.id(local), "transfer-in", "Transfer "+number, "Receiving")
+		g.event(arrive.Format("2006-01-02"), 9, "sam", "receive", g.id(local), "transfers", number, "Received "+number, "in transit", "received")
+	}
+}
+
+// counts writes the monthly cycle counts of the 24 months: one approved count per warehouse and
+// month, with `count` movements for the differences found (mostly shrinkage, some found units).
+// It runs after the sales, so an adjustment never takes a batch below what was shipped from it.
+func (g *gen) counts() {
+	pools := map[string][]*gBatch{} // warehouse -> its pickable batches
+	for i, p := range g.products {
+		if i == 0 {
+			continue // Dock Pro kit keeps exactly its 80 opening units
+		}
+		for _, b := range g.batches[p.id] {
+			pools[b.warehouse] = append(pools[b.warehouse], b)
+		}
+	}
+	if g.size.Adjustments == 0 {
+		return
+	}
+	months := 24
+	per := max(1, g.size.Adjustments/(months*len(g.whs)))
+	made := 0
+	for m := months; m >= 1 && g.err == nil; m-- {
+		day := workday(time.Date(g.today.Year(), g.today.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, -m+1, 0), -1).Format("2006-01-02")
+		for w := range g.whs {
+			if made >= g.size.Adjustments {
+				return
+			}
+			number := g.number("CNT-", 2001)
+			local := fmt.Sprintf("count-%02d-%d", m, w)
+			var found []*gBatch
+			pool := pools[g.whs[w]]
+			chosen := map[*gBatch]bool{}
+			for tries := 0; tries < per*4 && len(found) < per && len(pool) > 0; tries++ {
+				b := pool[g.intn(len(pool))]
+				if !chosen[b] && b.date < day && b.remaining >= 3 {
+					chosen[b] = true
+					found = append(found, b)
+				}
+			}
+			g.put(local, "counts", number+" · "+warehouseNames[w%len(warehouseNames)].Name, "approved", "", "", "", Object{"number": number, "warehouse": g.whs[w], "due": day, "counted": len(found) + per*3, "differences": len(found), "approvedBy": "taylor", "owner": "sam"})
+			for _, b := range found {
+				delta := -int64(1 + g.intn(2))
+				if g.chance(30) {
+					delta = 1
+				}
+				b.remaining += delta
+				g.movement(b, g.id(local), "count", delta, "Cycle count difference", "sam", g.at(day, 15, 0))
+				made++
+			}
+			g.event(day, 16, "taylor", "approve", g.id(local), "counts", number, "Approved "+number, "counted", "approved")
+		}
 	}
 }
 

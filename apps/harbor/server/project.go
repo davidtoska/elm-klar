@@ -53,10 +53,20 @@ func toNOK(db DB, org, currency, month string, amount int64) int64 {
 	if currency == "" || currency == "NOK" {
 		return amount
 	}
+	return convertPPM(amount, rateOf(db, org, currency, month))
+}
+
+// rateOf is the NOK rate (parts per million) of a currency in a month: the month's row, else the
+// latest earlier one, else the fallback.
+func rateOf(db DB, org, currency, month string) int64 {
 	var ppm int64
 	if e := db.QueryRow(`SELECT rate_ppm FROM rates WHERE org=? AND currency=? AND month<=? ORDER BY month DESC LIMIT 1`, org, currency, month).Scan(&ppm); e != nil {
 		ppm = fallbackRates[currency]
 	}
+	return ppm
+}
+
+func convertPPM(amount, ppm int64) int64 {
 	if ppm == 0 {
 		return amount
 	}
@@ -239,32 +249,34 @@ func flagsFor(r Record) string {
 	return " " + strings.Join(t, " ") + " "
 }
 
-func project(db DB, r *Record) error {
-	var number, created string
-	e := db.QueryRow(`SELECT number,created FROM records WHERE id=? AND org=?`, r.ID, r.Org).Scan(&number, &created)
-	if e != nil && !errors.Is(e, sql.ErrNoRows) {
-		return e
-	}
-	if created == "" {
-		created = r.Updated
+// recordNumber is the number a record keeps, or the one it is given: the SKU, the invoice
+// reference, `data.number`, a number at the start of the title, else the kind's next number.
+func recordNumber(db DB, r *Record, number string) (string, error) {
+	if number != "" {
+		return number, nil
 	}
 	d := r.Data
-	if number == "" {
-		switch {
-		case r.Kind == "products" && str(d, "sku") != "":
-			number = str(d, "sku")
-		case r.Kind == "invoices" && str(d, "reference") != "":
-			number = str(d, "reference")
-		case str(d, "number") != "":
-			number = str(d, "number")
-		default:
-			if m := titleNumber.FindStringSubmatch(r.Title); m != nil && numberPrefix[r.Kind] != "" {
-				number = m[1]
-			} else if number, e = nextNumber(db, r.Org, r.Kind); e != nil {
-				return e
-			}
-		}
+	switch {
+	case r.Kind == "products" && str(d, "sku") != "":
+		return str(d, "sku"), nil
+	case r.Kind == "invoices" && str(d, "reference") != "":
+		return str(d, "reference"), nil
+	case str(d, "number") != "":
+		return str(d, "number"), nil
 	}
+	if m := titleNumber.FindStringSubmatch(r.Title); m != nil && numberPrefix[r.Kind] != "" {
+		return m[1], nil
+	}
+	return nextNumber(db, r.Org, r.Kind)
+}
+
+// projectedColumns are the typed columns of a record, in the order of projectedColumnNames.
+const projectedColumnNames = `number,date,amount,amount_nok,currency,owner,warehouse,product,category,flags,search,created`
+
+// projectedValues computes the typed columns of a record from its document. The caller supplies
+// the number, the creation moment, the title of its party and the NOK conversion.
+func projectedValues(r *Record, number, created, party string, nok func(currency, month string, amount int64) int64) []any {
+	d := r.Data
 	date := projectedDate(*r, created)
 	amount := projectedAmount(*r)
 	currency := str(d, "currency")
@@ -289,13 +301,36 @@ func project(db DB, r *Record) error {
 		category = str(d, "category")
 	}
 	owner := firstString(d, "owner", "requestedBy", "preparer", "salesOwner", "buyer", "accountManager", "preferredSupplier")
-	party := ""
+	search := strings.ToLower(strings.Join([]string{number, r.Title, party, str(d, "sku")}, " "))
+	return []any{number, date, amount, nok(currency, month, amount), currency, owner, str(d, "warehouse"), product, category, flagsFor(*r), search, created}
+}
+
+// partyID is the customer or supplier whose name a record's search text carries.
+func partyID(r *Record) string {
 	if id := firstString2(r.Customer, r.Supplier); id != "" && id != r.ID {
+		return id
+	}
+	return ""
+}
+
+func project(db DB, r *Record) error {
+	var number, created string
+	e := db.QueryRow(`SELECT number,created FROM records WHERE id=? AND org=?`, r.ID, r.Org).Scan(&number, &created)
+	if e != nil && !errors.Is(e, sql.ErrNoRows) {
+		return e
+	}
+	if created == "" {
+		created = r.Updated
+	}
+	if number, e = recordNumber(db, r, number); e != nil {
+		return e
+	}
+	party := ""
+	if id := partyID(r); id != "" {
 		_ = db.QueryRow(`SELECT title FROM records WHERE id=? AND org=?`, id, r.Org).Scan(&party)
 	}
-	search := strings.ToLower(strings.Join([]string{number, r.Title, party, str(d, "sku")}, " "))
-	_, e = db.Exec(`UPDATE records SET number=?,date=?,amount=?,amount_nok=?,currency=?,owner=?,warehouse=?,product=?,category=?,flags=?,search=?,created=? WHERE id=? AND org=?`,
-		number, date, amount, toNOK(db, r.Org, currency, month, amount), currency, owner, str(d, "warehouse"), product, category, flagsFor(*r), search, created, r.ID, r.Org)
+	values := projectedValues(r, number, created, party, func(currency, month string, amount int64) int64 { return toNOK(db, r.Org, currency, month, amount) })
+	_, e = db.Exec(`UPDATE records SET number=?,date=?,amount=?,amount_nok=?,currency=?,owner=?,warehouse=?,product=?,category=?,flags=?,search=?,created=? WHERE id=? AND org=?`, append(values, r.ID, r.Org)...)
 	if e != nil {
 		return e
 	}
@@ -308,6 +343,73 @@ func project(db DB, r *Record) error {
 		return projectBooking(db, *r)
 	}
 	return nil
+}
+
+const orderLineInsert = `INSERT OR REPLACE INTO order_lines(org,order_id,line,position,product,site,quantity,reserved,delivered,price,discount_bp,net,vat_bp,cost,due,status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+const purchaseLineInsert = `INSERT OR REPLACE INTO purchase_lines(org,purchase_id,line,product,quantity,received,invoiced,cost,due) VALUES(?,?,?,?,?,?,?,?,?)`
+const bookingSlotInsert = `INSERT OR REPLACE INTO booking_slots(org,booking,work_item,resource,start_ms,end_ms,active) VALUES(?,?,?,?,?,?,?)`
+
+// orderLineValues gives the order_lines rows of an order; pool is the reserved quantity per
+// product, handed out to the lines in their order (it is consumed).
+func orderLineValues(r Record, pool map[string]int64) [][]any {
+	var out [][]any
+	for i, l := range objects(r.Data, "lines") {
+		quantity, delivered := num(l, "quantity"), num(l, "delivered")
+		product := str(l, "product")
+		reserved := min(pool[product], max(0, quantity-delivered))
+		pool[product] -= reserved
+		discount := num(l, "discount")
+		net := (quantity*num(l, "price")*(10000-discount) + 5000) / 10000
+		vat := int64(2500)
+		if _, ok := l["vat"]; ok {
+			vat = num(l, "vat")
+		}
+		due := firstString(l, "due")
+		if due == "" {
+			due = str(r.Data, "due")
+		}
+		id := str(l, "id")
+		if id == "" {
+			id = fmt.Sprintf("line-%d", i+1)
+		}
+		out = append(out, []any{r.Org, r.ID, id, i + 1, product, str(l, "site"), quantity, reserved, delivered, num(l, "price"), discount, net, vat, num(l, "cost"), day(due), r.Status})
+	}
+	return out
+}
+
+// purchaseLineValues gives the purchase_lines rows of a purchase.
+func purchaseLineValues(r Record) [][]any {
+	lines := objects(r.Data, "lines")
+	if len(lines) == 0 {
+		lines = []Object{{"id": "line-1", "product": str(r.Data, "product"), "quantity": num(r.Data, "quantity"), "received": num(r.Data, "received"), "cost": num(r.Data, "cost")}}
+	}
+	var out [][]any
+	for i, l := range lines {
+		id := str(l, "id")
+		if id == "" {
+			id = fmt.Sprintf("line-%d", i+1)
+		}
+		due := firstString(l, "due")
+		if due == "" {
+			due = firstString(r.Data, "revisedDue", "acknowledgedDue", "due")
+		}
+		out = append(out, []any{r.Org, r.ID, id, str(l, "product"), num(l, "quantity"), num(l, "received"), num(l, "invoiced"), num(l, "cost"), day(due)})
+	}
+	return out
+}
+
+// bookingSlotValues gives the booking_slots row of a booking, nil when it has no valid times.
+func bookingSlotValues(r Record) []any {
+	start, e1 := time.Parse(time.RFC3339, str(r.Data, "start"))
+	end, e2 := time.Parse(time.RFC3339, str(r.Data, "end"))
+	if e1 != nil || e2 != nil {
+		return nil
+	}
+	active := 0
+	if r.Status == "scheduled" {
+		active = 1
+	}
+	return []any{r.Org, r.ID, r.Parent, str(r.Data, "resource"), start.UnixMilli(), end.UnixMilli(), active}
 }
 
 func firstString2(a, b string) string {
@@ -338,27 +440,8 @@ func projectOrderLines(db DB, r Record) error {
 		pool[p] = q
 	}
 	rows.Close()
-	for i, l := range objects(r.Data, "lines") {
-		quantity, delivered := num(l, "quantity"), num(l, "delivered")
-		product := str(l, "product")
-		reserved := min(pool[product], max(0, quantity-delivered))
-		pool[product] -= reserved
-		discount := num(l, "discount")
-		net := (quantity*num(l, "price")*(10000-discount) + 5000) / 10000
-		vat := int64(2500)
-		if _, ok := l["vat"]; ok {
-			vat = num(l, "vat")
-		}
-		due := firstString(l, "due")
-		if due == "" {
-			due = str(r.Data, "due")
-		}
-		id := str(l, "id")
-		if id == "" {
-			id = fmt.Sprintf("line-%d", i+1)
-		}
-		if _, e = db.Exec(`INSERT OR REPLACE INTO order_lines(org,order_id,line,position,product,site,quantity,reserved,delivered,price,discount_bp,net,vat_bp,cost,due,status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-			r.Org, r.ID, id, i+1, product, str(l, "site"), quantity, reserved, delivered, num(l, "price"), discount, net, vat, num(l, "cost"), day(due), r.Status); e != nil {
+	for _, values := range orderLineValues(r, pool) {
+		if _, e = db.Exec(orderLineInsert, values...); e != nil {
 			return e
 		}
 	}
@@ -378,21 +461,8 @@ func projectPurchaseLines(db DB, r Record) error {
 	if _, e := db.Exec(`DELETE FROM purchase_lines WHERE org=? AND purchase_id=?`, r.Org, r.ID); e != nil {
 		return e
 	}
-	lines := objects(r.Data, "lines")
-	if len(lines) == 0 {
-		lines = []Object{{"id": "line-1", "product": str(r.Data, "product"), "quantity": num(r.Data, "quantity"), "received": num(r.Data, "received"), "cost": num(r.Data, "cost")}}
-	}
-	for i, l := range lines {
-		id := str(l, "id")
-		if id == "" {
-			id = fmt.Sprintf("line-%d", i+1)
-		}
-		due := firstString(l, "due")
-		if due == "" {
-			due = firstString(r.Data, "revisedDue", "acknowledgedDue", "due")
-		}
-		if _, e := db.Exec(`INSERT OR REPLACE INTO purchase_lines(org,purchase_id,line,product,quantity,received,invoiced,cost,due) VALUES(?,?,?,?,?,?,?,?,?)`,
-			r.Org, r.ID, id, str(l, "product"), num(l, "quantity"), num(l, "received"), num(l, "invoiced"), num(l, "cost"), day(due)); e != nil {
+	for _, values := range purchaseLineValues(r) {
+		if _, e := db.Exec(purchaseLineInsert, values...); e != nil {
 			return e
 		}
 	}
@@ -400,18 +470,12 @@ func projectPurchaseLines(db DB, r Record) error {
 }
 
 func projectBooking(db DB, r Record) error {
-	start, e1 := time.Parse(time.RFC3339, str(r.Data, "start"))
-	end, e2 := time.Parse(time.RFC3339, str(r.Data, "end"))
-	if e1 != nil || e2 != nil {
+	values := bookingSlotValues(r)
+	if values == nil {
 		_, e := db.Exec(`DELETE FROM booking_slots WHERE org=? AND booking=?`, r.Org, r.ID)
 		return e
 	}
-	active := 0
-	if r.Status == "scheduled" {
-		active = 1
-	}
-	_, e := db.Exec(`INSERT OR REPLACE INTO booking_slots(org,booking,work_item,resource,start_ms,end_ms,active) VALUES(?,?,?,?,?,?,?)`,
-		r.Org, r.ID, r.Parent, str(r.Data, "resource"), start.UnixMilli(), end.UnixMilli(), active)
+	_, e := db.Exec(bookingSlotInsert, values...)
 	return e
 }
 

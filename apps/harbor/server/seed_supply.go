@@ -5,13 +5,18 @@ import "fmt"
 const seedEURRate = 11_300_000 // NOK per EUR in parts per million, used for supplier cost in EUR
 
 // pool is the products that may be bought and sold from one warehouse: sellable, not Dock Pro kit.
+// The products do not change after the catalog, so each warehouse's pool is built once.
 func (g *gen) pool(warehouse int) []gProduct {
+	if out, ok := g.pools[warehouse]; ok {
+		return out
+	}
 	var out []gProduct
 	for i, p := range g.products {
 		if i > 0 && p.sellable && p.home == warehouse {
 			out = append(out, p)
 		}
 	}
+	g.pools[warehouse] = out
 	return out
 }
 
@@ -40,7 +45,11 @@ func (g *gen) supply() {
 		if len(pool) == 0 {
 			continue
 		}
-		lines := g.pickDistinct(pool, g.between(1, 4))
+		least := 1
+		if g.size.PurchaseLines > 4 {
+			least = 2 // the full seed: about four lines per purchase
+		}
+		lines := g.pickDistinct(pool, g.between(least, g.size.PurchaseLines))
 		placed := g.today.AddDate(0, 0, -700+i*(680/n)+g.intn(8))
 		due := workday(placed, supplier.lead)
 		received := workday(placed, supplier.lead+g.between(0, 2))
@@ -154,7 +163,11 @@ func (g *gen) supply() {
 			data["cancelledQuantity"] = left
 		}
 		g.put(local, "purchases", data["number"].(string)+" · "+supplier.name, status, "", "", supplier.id, data)
-		g.event(placed.Format("2006-01-02"), 10, "lin", "place", g.id(local), "purchases", data["number"].(string), "Placed "+data["number"].(string), "approved", "placed")
+		poNumber := data["number"].(string)
+		g.event(placed.Format("2006-01-02"), 8, "lin", "submit", g.id(local), "purchases", poNumber, "Submitted "+poNumber, "draft", "awaiting approval")
+		g.event(placed.Format("2006-01-02"), 9, approver, "approve", g.id(local), "purchases", poNumber, "Approved "+poNumber, "awaiting approval", "approved")
+		g.event(placed.Format("2006-01-02"), 10, "lin", "place", g.id(local), "purchases", poNumber, "Placed "+poNumber, "approved", "placed")
+		g.event(workday(placed, 1).Format("2006-01-02"), 10, "casey", "acknowledge", g.id(local), "purchases", poNumber, "Acknowledged "+poNumber, "placed", "acknowledged")
 		g.event(received.Format("2006-01-02"), 9, "sam", "receive", g.id(local), "purchases", data["number"].(string), "Received "+data["number"].(string), "placed", status)
 		if invoiced {
 			invoices++
@@ -165,8 +178,14 @@ func (g *gen) supply() {
 			}
 			g.put(fmt.Sprintf("invoice-s%03d", invoices), "invoices", fmt.Sprintf("Supplier invoice · SINV-%d", 5000+invoices), invoiceStatus, g.id(local), "", supplier.id, Object{"reference": fmt.Sprintf("SINV-%d", 5000+invoices), "direction": "supplier", "purchase": g.id(local),
 				"total": billed + shipping, "currency": currency, "issued": issued, "due": invoiceDay.AddDate(0, 0, 30).Format("2006-01-02"), "paid": paid, "price": billed})
+			ref := fmt.Sprintf("SINV-%d", 5000+invoices)
+			g.event(issued, 14, "priya", "match", g.id(fmt.Sprintf("invoice-s%03d", invoices)), "invoices", ref, "Matched "+ref, "issued", "matched")
+			if invoiceStatus == "settled" {
+				g.event(invoiceDay.AddDate(0, 0, 30).Format("2006-01-02"), 12, "priya", "settle", g.id(fmt.Sprintf("invoice-s%03d", invoices)), "invoices", ref, "Settled "+ref, "matched", "settled")
+			}
 		}
 	}
+	g.transfers()
 	g.sortBatches()
 	g.requestsForOffers()
 }

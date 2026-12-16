@@ -24,6 +24,7 @@ func (g *gen) catalog() {
 		month := g.today.AddDate(0, m, 0).Format("2006-01")
 		g.exec(`INSERT INTO rates(org,currency,month,rate_ppm) VALUES(?,?,?,?)`, g.org, "EUR", month, eurRate(-m+30))
 	}
+	g.ratesWritten = true
 	for a := range g.whs {
 		for b := range g.whs {
 			if a != b {

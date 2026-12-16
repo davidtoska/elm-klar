@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -107,7 +108,7 @@ func (g *gen) sales() {
 		shipDay := workday(spec.date, 2+g.intn(3)).Format("2006-01-02")
 		var lines []soldLine
 		currency := "NOK"
-		for _, p := range g.pickDistinct(pool, g.between(1, 3)) {
+		for _, p := range g.pickDistinct(pool, g.between(1, g.size.SaleLines)) {
 			quantity := int64(g.between(2, 40))
 			if spec.kind == "delivered" {
 				quantity = min(quantity, g.available(p.id, shipDay))
@@ -174,16 +175,24 @@ func (g *gen) sales() {
 					lines[li].allocations = allocations
 					items = append(items, allocations...)
 					quantity += taken
-					shipLines = append(shipLines, Object{"line": fmt.Sprintf("line-%d", li+1), "product": lines[li].p.id, "quantity": taken, "allocations": allocations})
+					shipLines = append(shipLines, Object{"line": fmt.Sprintf("line-%d", li+1), "product": lines[li].p.id, "quantity": taken})
 				}
 				data := Object{"number": g.number("SHP-", 10001), "delivery": fmt.Sprintf("DEL-%d", 10000+shipments), "order": g.id(local), "quantity": quantity, "warehouse": g.whs[spec.wh], "due": due, "deliveredAt": g.at(arrive, 10, 0), "dispatchedAt": g.at(dispatch, 9, 30),
-					"lines": shipLines, "allocations": items, "items": items, "deliveryEvidence": "Signed delivery note."}
+					"lines": shipLines, "allocations": items, "deliveryEvidence": "Signed delivery note."}
 				if len(group) == 1 {
 					data["product"] = lines[group[0]].p.id
 				}
 				g.put(shipLocal, "shipments", data["number"].(string)+" · "+c.name, "delivered", g.id(local), c.id, "", data)
 				lastDelivery = max(lastDelivery, arrive)
-				g.event(dispatch, 9, "sam", "dispatch", g.id(shipLocal), "shipments", data["number"].(string), "Dispatched "+data["number"].(string), "packed", "dispatched")
+				shipNumber := data["number"].(string)
+				if gi == 0 {
+					g.event(dispatch, 7, "alex", "start", g.id(local), "orders", number, "Fulfilment started "+number, "confirmed", "fulfilling")
+				}
+				g.event(orderDay, 12, "alex", "plan", g.id(shipLocal), "shipments", shipNumber, "Planned "+shipNumber, "", "planned")
+				g.event(dispatch, 7, "sam", "pick", g.id(shipLocal), "shipments", shipNumber, "Picking "+shipNumber, "planned", "picking")
+				g.event(dispatch, 8, "sam", "pack", g.id(shipLocal), "shipments", shipNumber, "Packed "+shipNumber, "picking", "packed")
+				g.event(dispatch, 9, "sam", "dispatch", g.id(shipLocal), "shipments", shipNumber, "Dispatched "+shipNumber, "packed", "dispatched")
+				g.event(arrive, 10, "sam", "deliver", g.id(shipLocal), "shipments", shipNumber, "Delivered "+shipNumber, "dispatched", "delivered")
 			}
 		}
 		var total, vatTotal int64
@@ -230,12 +239,18 @@ func (g *gen) sales() {
 				if paidOn > g.date(-1) {
 					paidOn = g.date(-1)
 				}
+				g.event(paidOn, 12, "priya", "settle", g.id(invoiceID), "invoices", ref, "Settled "+ref, "issued", "settled")
+				g.event(paidOn, 13, "system", "close", g.id(local), "orders", number, "Closed "+number, "fulfilled", "closed")
 				if paidOn >= g.date(-90) {
 					payments++
 					g.put(fmt.Sprintf("payment-%03d", payments), "payments", "Settlement · Invoice "+ref, "posted", g.id(invoiceID), c.id, "", Object{"amount": gross, "currency": currency, "paidAt": g.at(paidOn, 12, 0), "reason": "Bank transfer"})
 				}
 			}
-			g.event(issued, 11, "priya", "issue", g.id(invoiceID), "invoices", ref, "Issued "+ref, "draft", invoiceStatus)
+			g.event(lastDelivery, 15, "alex", "fulfil", g.id(local), "orders", number, "Fulfilled "+number, "fulfilling", "fulfilled")
+			g.event(issued, 11, "priya", "issue", g.id(invoiceID), "invoices", ref, "Issued "+ref, "draft", "issued")
+			if invoiceStatus == "partially settled" {
+				g.event(max(issued, g.date(-1-g.intn(10))), 12, "priya", "settle", g.id(invoiceID), "invoices", ref, "Part payment on "+ref, "issued", "partially settled")
+			}
 			g.invoiceOf[g.id(local)] = g.id(invoiceID)
 		}
 		data := Object{"number": number, "lines": lineData, "currency": currency, "total": total, "due": due, "warehouse": g.whs[spec.wh], "financial": financial, "exception": "none", "owner": c.manager, "placedAt": g.at(orderDay, 10, 0)}
@@ -278,6 +293,7 @@ func (g *gen) sales() {
 		number := g.number("QUO-", 20001)
 		g.put(quote, "quotations", number+" · "+c.name, "accepted", req, c.id, "", Object{"number": number, "lines": linesCopy, "total": o.invoiceTotal, "currency": o.currency, "validUntil": workday(mustDay(date), 20).Format("2006-01-02"), "preparer": c.manager, "submittedBy": c.manager, "approvedBy": "noor", "approvedRevision": 1, "approvedTotal": o.invoiceTotal,
 			"sentAt": g.at(date, 14, 0), "acceptedBy": "riley", "acceptedAt": g.at(o.date, 9, 0), "order": o.id, "request": req})
+		g.quotationEvents(g.id(quote), number, c.manager, date, "accepted", o.date)
 	}
 	lostStatuses := []string{"rejected", "declined", "expired"}
 	for i := 0; i < size.Quotations-len(quotes) && g.err == nil; i++ {
@@ -300,8 +316,24 @@ func (g *gen) sales() {
 			data["reviewReason"] = "The price needs another review."
 		}
 		g.put(quote, "quotations", number+" · "+c.name, status, req, c.id, "", data)
+		g.quotationEvents(g.id(quote), number, c.manager, date, status, workday(mustDay(date), 5+g.intn(10)).Format("2006-01-02"))
 	}
 	g.afterSales(sold)
+}
+
+// quotationEvents remembers the path of a quotation prepared on a day: submitted, then approved
+// and sent the same day (or rejected in review), then the outcome on the day it was decided.
+func (g *gen) quotationEvents(id, number, preparer, day, outcome, decided string) {
+	g.event(day, 9, preparer, "submit", id, "quotations", number, "Submitted "+number, "draft", "in review")
+	if outcome == "rejected" {
+		g.event(day, 11, "noor", "reject", id, "quotations", number, "Rejected "+number, "in review", "rejected")
+		return
+	}
+	g.event(day, 11, "noor", "approve", id, "quotations", number, "Approved "+number, "in review", "approved")
+	g.event(day, 14, preparer, "send", id, "quotations", number, "Sent "+number, "approved", "sent")
+	actor := map[string]string{"accepted": "riley", "declined": preparer, "expired": "system"}[outcome]
+	action := map[string]string{"accepted": "accept", "declined": "decline", "expired": "expire"}[outcome]
+	g.event(decided, 9, actor, action, id, "quotations", number, strings.ToUpper(outcome[:1])+outcome[1:]+" "+number, "sent", outcome)
 }
 
 func mustDay(s string) time.Time {

@@ -20,7 +20,7 @@ var seedTemplates = []struct {
 }
 
 var seedPersonaNames = func() map[string]string {
-	m := map[string]string{"kai": "Kai", "seed": "Seed"}
+	m := map[string]string{"kai": "Kai", "seed": "Seed", "system": "System"}
 	for _, a := range personas {
 		m[a.ID] = a.Name
 	}
@@ -114,7 +114,9 @@ func (g *gen) work() {
 	}
 	spacing := max(1, 70/max(1, g.size.Bookings/4))
 	for k := 0; k < g.size.Bookings && g.err == nil && g.size.WorkItems > 10; k++ {
-		day := workday(g.today, -40+(k/4)*spacing)
+		// Counted from a working day, so distinct steps are distinct days (workday(today, 0) on a
+		// weekend is the Monday that workday(today, 1) also gives: two sets of slots overlapped).
+		day := workday(workday(g.today, -40), (k/4)*spacing)
 		start, end := 12*60, 14*60
 		if (k/2)%2 == 1 {
 			start, end = 14*60+30, 16*60+30
@@ -164,12 +166,16 @@ func (g *gen) history() {
 			recent = append(recent, e)
 		}
 	}
-	if len(recent) > 600 {
-		recent = recent[len(recent)-600:]
+	if limit := g.size.AuditCap; len(recent) > limit {
+		recent = recent[len(recent)-limit:]
 	}
 	for i, e := range recent {
+		origin := "human"
+		if e.actor == "system" {
+			origin = "system"
+		}
 		detail := Object{"changes": []Object{{"field": "status", "from": e.from, "to": e.to}}}
 		g.exec(`INSERT INTO audit(org,actor,command,action,record,revision,at,origin,summary,actor_name,kind,number,detail) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-			g.org, e.actor, fmt.Sprintf("seed-%04d", i+1), e.action, e.record, e.revision, e.at, "human", e.summary, seedPersonaNames[e.actor], e.kind, e.number, encoded(detail))
+			g.org, e.actor, fmt.Sprintf("seed-%05d", i+1), e.action, e.record, e.revision, e.at, origin, e.summary, seedPersonaNames[e.actor], e.kind, e.number, encoded(detail))
 	}
 }

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"fmt"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -208,6 +210,73 @@ func TestSeedSecondOrganisationIsolated(t *testing.T) {
 	}
 }
 
+// TestSeedKeepsIndexes: the seed drops the secondary indexes while it writes and builds every one
+// of them again, with the same definition, before it commits.
+func TestSeedKeepsIndexes(t *testing.T) {
+	definitions := func(s *Store) string {
+		var all string
+		if e := s.db.QueryRow(`SELECT group_concat(sql, ';') FROM (SELECT sql FROM sqlite_master WHERE type='index' AND sql IS NOT NULL ORDER BY name)`).Scan(&all); e != nil {
+			t.Fatal(e)
+		}
+		return all
+	}
+	empty, e := openStore(filepath.Join(t.TempDir(), "empty.sqlite"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer empty.db.Close()
+	want := definitions(empty)
+	if got := definitions(seededStore(t, seedToday, smallSeed)); got != want || len(want) < 500 {
+		t.Fatalf("indexes after the seed differ:\n%s\nwant\n%s", got, want)
+	}
+}
+
+// TestLevelsRebuildAllMatchesPairs: the set-based rebuild of every pair gives the rows the
+// pair-by-pair rebuild of a command gives.
+func TestLevelsRebuildAllMatchesPairs(t *testing.T) {
+	s := seededStore(t, seedToday, smallSeed)
+	read := func() map[string]string {
+		out := map[string]string{}
+		rows, e := s.db.Query(`SELECT org,product,warehouse,on_hand,held,reserved,incoming,value FROM stock_levels`)
+		if e != nil {
+			t.Fatal(e)
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var org, product, warehouse string
+			var a, b, c, d, v int64
+			if e = rows.Scan(&org, &product, &warehouse, &a, &b, &c, &d, &v); e != nil {
+				t.Fatal(e)
+			}
+			out[org+" "+product+" "+warehouse] = fmt.Sprint(a, b, c, d, v)
+		}
+		return out
+	}
+	all := read()
+	if len(all) < 100 {
+		t.Fatalf("only %d stock level rows", len(all))
+	}
+	if _, e := s.db.Exec(`DELETE FROM stock_levels`); e != nil {
+		t.Fatal(e)
+	}
+	for key := range all {
+		var org, product, warehouse string
+		fmt.Sscan(key, &org, &product, &warehouse)
+		if e := recomputeLevels(s.db, org, product, warehouse); e != nil {
+			t.Fatal(e)
+		}
+	}
+	pairs := read()
+	for key, v := range all {
+		if pairs[key] != v {
+			t.Errorf("%s: all %s, pair %s", key, v, pairs[key])
+		}
+	}
+	if len(pairs) != len(all) {
+		t.Errorf("rows: all %d, pair %d", len(all), len(pairs))
+	}
+}
+
 // TestSeedFullSizeAndTime is written for the orchestrator's idle machine and skipped by -short:
 // the row floors of SPEC section 3, 15 s, 80 MB and an empty checkInvariants.
 func TestSeedFullSizeAndTime(t *testing.T) {
@@ -217,6 +286,17 @@ func TestSeedFullSizeAndTime(t *testing.T) {
 	started := time.Now()
 	s := seededStore(t, seedToday, fullSeed)
 	elapsed := time.Since(started)
+	t.Logf("seeded in %s; phases: %v", elapsed, seedPhases)
+	if rows, e := s.db.Query(`SELECT name, sum(pgsize)>>10, sum(unused)>>10 FROM dbstat GROUP BY name ORDER BY 2 DESC LIMIT 16`); e == nil {
+		for rows.Next() {
+			var name string
+			var kb, unused int64
+			if rows.Scan(&name, &kb, &unused) == nil {
+				t.Logf("size %s: %d KB (%d KB unused)", name, kb, unused)
+			}
+		}
+		rows.Close()
+	}
 	if elapsed > 15*time.Second {
 		t.Errorf("the full seed took %s (bar 15 s)", elapsed)
 	}

@@ -1,8 +1,11 @@
 package main
 
 import (
+	"context"
+	"database/sql"
 	"fmt"
 	"math/rand/v2"
+	"sort"
 	"time"
 )
 
@@ -63,10 +66,14 @@ type seedSize struct {
 	Products, Customers, Suppliers, Orders, Quotations       int
 	Requests, Purchases, WorkItems, Projects, Bookings       int
 	Documents, Returns, Credits, Incidents, Rfqs, Draftorder int
+	// Transfers between warehouses, count adjustments over the 24 months, every how many products
+	// also has opening stock in a second warehouse, the most lines of a sold order and of a purchase,
+	// and the most audit rows of the last 90 days.
+	Transfers, Adjustments, SpareEvery, SaleLines, PurchaseLines, AuditCap int
 }
 
-var smallSeed = seedSize{"small", 120, 40, 12, 150, 60, 40, 45, 60, 12, 40, 20, 10, 6, 12, 6, 18}
-var fullSeed = seedSize{"full", 3000, 1200, 90, 10500, 2500, 1000, 2400, 1800, 350, 1200, 120, 250, 180, 120, 300, 400}
+var smallSeed = seedSize{"small", 120, 40, 12, 150, 60, 40, 45, 60, 12, 40, 20, 10, 6, 12, 6, 18, 6, 12, 20, 3, 4, 600}
+var fullSeed = seedSize{"full", 3000, 1200, 90, 10500, 2500, 1000, 2400, 1800, 350, 1200, 120, 250, 180, 120, 300, 400, 1200, 10000, 1, 6, 6, 30000}
 
 // scaledDeliveries is the planned deliveries per working day of this week: 35 in the full seed, a
 // twelfth of that (at least one) in the small one.
@@ -118,23 +125,30 @@ type gBatch struct {
 }
 
 type gen struct {
-	tx        DB
-	org       string
-	oi        int
-	size      seedSize
-	today     time.Time
-	stamp     string
-	rng       *rand.Rand
-	err       error
-	counters  map[string]int
-	products  []gProduct
-	customers []gCustomer
-	suppliers []gSupplier
-	whs       []string
-	batches   map[string][]*gBatch // product -> batches, oldest first
-	events    []auditEvent
-	invoiceOf map[string]string // order -> customer invoice id
-	sold      []soldOrder
+	tx           DB
+	sqlTx        *sql.Tx
+	stmts        map[string]*sql.Stmt
+	titles       map[string]string // record id -> title, for the search text of the records naming it
+	rates        map[string]int64  // "EUR 2026-03" -> rate, once the rates are written
+	ratesWritten bool
+	pools        map[int][]gProduct
+	org          string
+	oi           int
+	size         seedSize
+	today        time.Time
+	stamp        string
+	rng          *rand.Rand
+	err          error
+	counters     map[string]int
+	products     []gProduct
+	customers    []gCustomer
+	suppliers    []gSupplier
+	whs          []string
+	batches      map[string][]*gBatch // product -> batches, oldest first
+	spare        map[string][]*gBatch // product -> buffer batches outside its home warehouse
+	events       []auditEvent
+	invoiceOf    map[string]string // order -> customer invoice id
+	sold         []soldOrder
 }
 
 type auditEvent struct {
@@ -180,29 +194,87 @@ func (g *gen) put(local, kind, title, status, parent, customer, supplier string,
 		return
 	}
 	r := Record{ID: g.id(local), Org: g.org, Kind: kind, Title: title, Status: status, Parent: parent, Customer: customer, Supplier: supplier, CreatedBy: "seed", Data: data}
-	g.fail(seedRecord(g.tx, &r, g.stamp))
+	g.fail(g.seedRecord(&r))
+}
+
+// prepared gives the transaction's prepared statement of a query, preparing it once.
+func (g *gen) prepared(query string) (*sql.Stmt, error) {
+	if s, ok := g.stmts[query]; ok {
+		return s, nil
+	}
+	s, e := g.sqlTx.Prepare(query)
+	if e != nil {
+		return nil, e
+	}
+	g.stmts[query] = s
+	return s, nil
 }
 
 func (g *gen) exec(query string, args ...any) {
 	if g.err != nil {
 		return
 	}
-	_, e := g.tx.Exec(query, args...)
+	s, e := g.prepared(query)
+	if e == nil {
+		_, e = s.Exec(args...)
+	}
 	g.fail(e)
 }
 
-// seedRecord inserts a record in revision 1 without a `versions` row (the seed writes none) and
-// projects it like insertRecord.
-func seedRecord(db DB, r *Record, at string) error {
+const seedRecordInsert = `INSERT INTO records(` + recordColumns + `,` + projectedColumnNames + `) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+
+// seedRecord inserts a record in revision 1 without a `versions` row (the seed writes none),
+// projected like insertRecord in the same statement: projectedValues with the party titles and
+// rates the generator already knows, and the line tables through prepared statements.
+func (g *gen) seedRecord(r *Record) error {
 	r.Revision = 1
-	r.Updated = at
+	r.Updated = g.stamp
 	if r.Data == nil {
 		r.Data = Object{}
 	}
-	if _, e := db.Exec(`INSERT INTO records(`+recordColumns+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, r.ID, r.Org, r.Kind, r.Title, r.Status, r.Revision, r.Customer, r.Supplier, r.Parent, r.CreatedBy, r.Updated, encoded(r.Data)); e != nil {
-		return fmt.Errorf("%s: %w", r.ID, e)
+	number, e := recordNumber(g.tx, r, "")
+	if e != nil {
+		return e
 	}
-	return project(db, r)
+	party := g.titles[partyID(r)]
+	values := append([]any{r.ID, r.Org, r.Kind, r.Title, r.Status, r.Revision, r.Customer, r.Supplier, r.Parent, r.CreatedBy, r.Updated, encoded(r.Data)},
+		projectedValues(r, number, r.Updated, party, g.nok)...)
+	g.exec(seedRecordInsert, values...)
+	if g.err != nil {
+		return fmt.Errorf("%s: %w", r.ID, g.err)
+	}
+	g.titles[r.ID] = r.Title
+	switch r.Kind {
+	case "orders":
+		for _, v := range orderLineValues(*r, map[string]int64{}) {
+			g.exec(orderLineInsert, v...)
+		}
+	case "purchases":
+		for _, v := range purchaseLineValues(*r) {
+			g.exec(purchaseLineInsert, v...)
+		}
+	case "bookings":
+		if v := bookingSlotValues(*r); v != nil {
+			g.exec(bookingSlotInsert, v...)
+		}
+	}
+	return g.err
+}
+
+// nok converts an amount like toNOK, remembering each month's rate once the rates are written.
+func (g *gen) nok(currency, month string, amount int64) int64 {
+	if currency == "" || currency == "NOK" {
+		return amount
+	}
+	key := currency + " " + month
+	ppm, ok := g.rates[key]
+	if !ok {
+		ppm = rateOf(g.tx, g.org, currency, month)
+		if g.ratesWritten {
+			g.rates[key] = ppm
+		}
+	}
+	return convertPPM(amount, ppm)
 }
 
 // seedDemo fills an empty database. A database that already has an organisation is left alone.
@@ -215,7 +287,24 @@ func seedDemo(s *Store, today time.Time, size seedSize) error {
 		return nil
 	}
 	today = time.Date(today.Year(), today.Month(), today.Day(), 0, 0, 0, 0, time.UTC)
-	tx, e := s.db.Begin()
+	ctx := context.Background()
+	conn, e := s.db.Conn(ctx)
+	if e != nil {
+		return e
+	}
+	defer conn.Close()
+	// The seed is one large transaction: a page cache that holds the whole file keeps SQLite from
+	// spilling dirty pages to the log while the indexes grow. The connection gets the default back.
+	// Helper threads let SQLite sort the index builds in parallel.
+	if _, e = conn.ExecContext(ctx, `PRAGMA cache_size=-200000`); e != nil {
+		return e
+	}
+	if _, e = conn.ExecContext(ctx, `PRAGMA threads=4`); e != nil {
+		return e
+	}
+	defer conn.ExecContext(ctx, `PRAGMA threads=0`)
+	defer conn.ExecContext(ctx, `PRAGMA cache_size=-2000`)
+	tx, e := conn.BeginTx(ctx, nil)
 	if e != nil {
 		return e
 	}
@@ -223,9 +312,30 @@ func seedDemo(s *Store, today time.Time, size seedSize) error {
 	if _, e = tx.Exec(`INSERT OR REPLACE INTO meta VALUES('fixture','harbor-seed-v2'),('seed_size',?),('seed_date',?)`, size.Name, today.Format("2006-01-02")); e != nil {
 		return e
 	}
+	// The database is empty, so the secondary (non-unique) indexes are dropped inside the
+	// transaction and built again from their own definitions before it commits: one sorted build
+	// per index is several times faster than maintaining eleven indexes on every insert, and its
+	// pages are full. Nothing outside the transaction ever sees the database without them.
+	indexes, e := secondaryIndexes(tx)
+	if e != nil {
+		return e
+	}
+	for name := range indexes {
+		if _, e = tx.Exec(`DROP INDEX ` + name); e != nil {
+			return e
+		}
+	}
 	hashes := map[string]string{} // one hash per distinct password, never one per person
+	seedPhases = nil
+	stmts := map[string]*sql.Stmt{}
+	defer func() {
+		for _, s := range stmts {
+			s.Close()
+		}
+	}()
 	for oi, org := range []string{"harbor", "cove"} {
-		g := &gen{tx: tx, org: org, oi: oi, size: size, today: today, stamp: today.Format("2006-01-02") + "T08:00:00Z",
+		g := &gen{tx: tx, sqlTx: tx, stmts: stmts, titles: map[string]string{}, rates: map[string]int64{}, pools: map[int][]gProduct{},
+			org: org, oi: oi, size: size, today: today, stamp: today.Format("2006-01-02") + "T08:00:00Z",
 			rng: rand.New(rand.NewPCG(20260101, 7+uint64(oi))), counters: map[string]int{}, batches: map[string][]*gBatch{}, invoiceOf: map[string]string{}}
 		if org == "cove" {
 			g.size = smallSeed
@@ -234,7 +344,40 @@ func seedDemo(s *Store, today time.Time, size seedSize) error {
 			return e
 		}
 	}
-	return tx.Commit()
+	started := time.Now()
+	names := make([]string, 0, len(indexes))
+	for name := range indexes {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		if _, e = tx.Exec(indexes[name]); e != nil {
+			return fmt.Errorf("index %s: %w", name, e)
+		}
+	}
+	seedPhases = append(seedPhases, "indexes "+time.Since(started).Round(time.Millisecond).String())
+	started = time.Now()
+	e = tx.Commit()
+	seedPhases = append(seedPhases, "commit "+time.Since(started).Round(time.Millisecond).String())
+	return e
+}
+
+// secondaryIndexes are the non-unique indexes of the schema by name, with their definitions.
+func secondaryIndexes(tx *sql.Tx) (map[string]string, error) {
+	rows, e := tx.Query(`SELECT name, sql FROM sqlite_master WHERE type='index' AND sql IS NOT NULL AND sql NOT LIKE 'CREATE UNIQUE%'`)
+	if e != nil {
+		return nil, e
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var name, definition string
+		if e = rows.Scan(&name, &definition); e != nil {
+			return nil, e
+		}
+		out[name] = definition
+	}
+	return out, rows.Err()
 }
 
 func (g *gen) run(hashes map[string]string) error {
@@ -243,22 +386,28 @@ func (g *gen) run(hashes map[string]string) error {
 		name, number = "Cove Equipment AS", "923456782"
 	}
 	g.exec(`INSERT INTO organizations(id,name,org_number,base_currency,zone) VALUES(?,?,?,?,?)`, g.org, name, number, "NOK", "Europe/Oslo")
-	g.people(hashes)
-	g.warehouses()
-	g.parties()
-	g.catalog()
-	g.openingStock()
-	g.supply()
-	g.sales()
-	g.work()
-	g.pipeline()
-	g.history()
-	g.finish()
-	if g.err != nil {
-		return g.err
+	for _, phase := range []struct {
+		name string
+		run  func()
+	}{
+		{"people", func() { g.people(hashes) }}, {"warehouses", g.warehouses}, {"parties", g.parties},
+		{"catalog", g.catalog}, {"opening", g.openingStock}, {"supply", g.supply}, {"sales", g.sales}, {"counts", g.counts},
+		{"work", g.work}, {"pipeline", g.pipeline}, {"history", g.history}, {"finish", g.finish},
+		{"levels", func() {
+			if g.err == nil {
+				g.fail(recomputeAllLevels(g.tx, g.org))
+			}
+		}},
+	} {
+		started := time.Now()
+		phase.run()
+		seedPhases = append(seedPhases, fmt.Sprintf("%s/%s %s", g.org, phase.name, time.Since(started).Round(time.Millisecond)))
 	}
-	return recomputeAllLevels(g.tx, g.org)
+	return g.err
 }
+
+// seedPhases holds the duration of each phase of the last seed, for TestSeedFullSizeAndTime.
+var seedPhases []string
 
 // people writes the memberships and their membership records.
 func (g *gen) people(hashes map[string]string) {
