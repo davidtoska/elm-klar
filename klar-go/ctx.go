@@ -34,6 +34,8 @@ type Ctx[U Account] struct {
 	key      string
 	lang     string
 	audited  bool
+	refused  []func() error
+	refusing bool
 }
 
 // Now is the application's clock (Config.Now).

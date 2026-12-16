@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -21,6 +22,13 @@ type DB interface {
 // Migration is one step of the application's schema. The list only grows at the end:
 // versions rise from 1 and a migration that has been released is never edited. Each one
 // runs once, in its own transaction.
+//
+// A database the application migrated before it used this package, with its own table
+// migrations (a version column, and applied_at or at), is taken over on the first Open
+// when its versions are exactly 1 to n and the build has at least n migrations: they
+// count as run, the old table is renamed migrations_before_klar, and Open runs only what
+// is new. So keep the old numbering and append. A table migrations of any other shape is
+// left alone.
 type Migration struct {
 	Version int
 	Name    string
@@ -78,6 +86,9 @@ func migrate(db *sql.DB, migrations []Migration, at time.Time) error {
 			return fmt.Errorf("klar: migration %q has version %d, expected %d: versions rise from 1 with no gaps", m.Name, m.Version, i+1)
 		}
 	}
+	if err := adopt(db, migrations, at); err != nil {
+		return err
+	}
 	var current int
 	if err := db.QueryRow(`SELECT COALESCE(MAX(version),0) FROM schema_migrations`).Scan(&current); err != nil {
 		return err
@@ -103,6 +114,128 @@ func migrate(db *sql.DB, migrations []Migration, at time.Time) error {
 		}
 	}
 	return nil
+}
+
+// adopt takes over a database that an application migrated before it used this package.
+// It acts only when schema_migrations is empty, the application has migrations, and the
+// database has a table migrations whose versions are exactly 1 to n with n no more than
+// the application's count: then those versions move to schema_migrations (named from
+// Config.Migrations, timed by the old applied_at or at column when it reads as a time,
+// else by the clock) and the old table is renamed migrations_before_klar, all in one
+// transaction. Any other table called migrations is the application's own and is left
+// as it is. So Open runs only the migrations that are new.
+func adopt(db *sql.DB, migrations []Migration, now time.Time) error {
+	if len(migrations) == 0 {
+		return nil
+	}
+	var mine, old, kept int
+	if err := db.QueryRow(`SELECT count(*) FROM schema_migrations`).Scan(&mine); err != nil || mine > 0 {
+		return err
+	}
+	if err := db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type='table' AND name='migrations'`).Scan(&old); err != nil || old == 0 {
+		return err
+	}
+	if err := db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE name='migrations_before_klar'`).Scan(&kept); err != nil || kept > 0 {
+		return err
+	}
+	timeColumn, hasVersion := "", false
+	rows, err := db.Query(`SELECT name FROM pragma_table_info('migrations')`)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var name string
+		if err = rows.Scan(&name); err != nil {
+			rows.Close()
+			return err
+		}
+		switch strings.ToLower(name) {
+		case "version":
+			hasVersion = true
+		case "applied_at":
+			timeColumn = "applied_at"
+		case "at":
+			if timeColumn == "" {
+				timeColumn = "at"
+			}
+		}
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil || !hasVersion {
+		return err
+	}
+	at := "NULL"
+	if timeColumn != "" {
+		at = timeColumn
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	rows, err = tx.Query(`SELECT version,` + at + ` FROM migrations ORDER BY version`)
+	if err != nil {
+		return err
+	}
+	type done struct {
+		version int
+		at      string
+	}
+	var found []done
+	for rows.Next() {
+		var v, when any
+		if err = rows.Scan(&v, &when); err != nil {
+			rows.Close()
+			return err
+		}
+		n, ok := v.(int64)
+		if !ok || n != int64(len(found)+1) || n > int64(len(migrations)) {
+			rows.Close()
+			return nil // not a list of versions this application made: leave it alone
+		}
+		found = append(found, done{int(n), oldTime(when, now)})
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil || len(found) == 0 {
+		return err
+	}
+	for _, d := range found {
+		if _, err = tx.Exec(`INSERT INTO schema_migrations(version,name,applied_at) VALUES(?,?,?)`, d.version, migrations[d.version-1].Name, d.at); err != nil {
+			return err
+		}
+	}
+	if _, err = tx.Exec(`ALTER TABLE migrations RENAME TO migrations_before_klar`); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// oldTime reads the time an older runner stored: RFC 3339 (or SQLite's "YYYY-MM-DD
+// HH:MM:SS") text, or Unix seconds. Anything else is the clock.
+func oldTime(v any, now time.Time) string {
+	switch t := v.(type) {
+	case int64:
+		if t > 0 {
+			return stamp(time.Unix(t, 0))
+		}
+	case float64:
+		if t > 0 {
+			return stamp(time.Unix(int64(t), 0))
+		}
+	case time.Time:
+		return stamp(t)
+	case string, []byte:
+		s := strings.TrimSpace(fmt.Sprint(t))
+		if b, ok := t.([]byte); ok {
+			s = strings.TrimSpace(string(b))
+		}
+		for _, layout := range []string{time.RFC3339Nano, "2006-01-02 15:04:05", "2006-01-02T15:04:05", "2006-01-02"} {
+			if p, err := time.Parse(layout, s); err == nil {
+				return stamp(p)
+			}
+		}
+	}
+	return stamp(now)
 }
 
 // stamp is the one writer of a stored moment: UTC RFC 3339 text, which sorts as time.

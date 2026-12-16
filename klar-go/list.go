@@ -10,7 +10,9 @@ import (
 // List is one sorted, filtered query, paged by Page or read whole by All: the server side
 // of a table. The SQL in it is
 // written by the programmer; text from the request reaches the database only as an
-// argument, and a sort key only through Sorts.
+// argument, and a sort key only through Sorts. A ? may stand in From (its value in
+// FromArgs) and in a condition (its value given to Where), nowhere else: not in Columns
+// or Sorts.
 //
 //	l := klar.List{
 //		Columns: "o.id, o.number, c.name",
@@ -22,8 +24,16 @@ import (
 //	return c.Page(&l, scanOrder)
 type List struct {
 	Columns string // what one row selects
-	From    string // the tables and joins
-	// Sorts maps the sort keys the client may ask for to their SQL expressions.
+	From    string // the tables and joins, or a subquery: "(SELECT ...) t"
+	// FromArgs are the values of the ? in From, in order: a path id or a date range a
+	// subquery filters on, which Where cannot reach because it stands outside From.
+	FromArgs []any
+	// Sorts maps the sort keys the client may ask for to their SQL expressions. An
+	// expression may name several columns with commas, "e.last_name, e.first_name", so a
+	// sort can use a many-column index; the direction applies to each of them. An
+	// expression holds no ASC, DESC or NULLS FIRST/LAST of its own, no ? and no SQL
+	// comment: a list with such an expression answers every request with a 500 that names
+	// the key.
 	Sorts map[string]string
 	// Sort is the key used when the request names none, and Desc its direction.
 	Sort string
@@ -155,14 +165,16 @@ func (c *Ctx[U]) run(l *List, limit, offset int, each func(*sql.Rows) error) (in
 	if len(l.where) > 0 {
 		cond = " WHERE " + strings.Join(l.where, " AND ")
 	}
+	// The ? of From come before those of the conditions, as they stand in the SQL.
+	args := append(append([]any{}, l.FromArgs...), l.args...)
 	var total int
-	if err := db.QueryRow("SELECT count(*) FROM "+l.From+cond, l.args...).Scan(&total); err != nil {
+	if err := db.QueryRow("SELECT count(*) FROM "+l.From+cond, args...).Scan(&total); err != nil {
 		return 0, err
 	}
 	if limit == 0 || offset >= total {
 		return total, nil
 	}
-	args := append(append([]any{}, l.args...), limit, offset)
+	args = append(args, limit, offset)
 	rows, err := db.Query("SELECT "+l.Columns+" FROM "+l.From+cond+order+" LIMIT ? OFFSET ?", args...)
 	if err != nil {
 		return 0, err
@@ -179,8 +191,70 @@ func (c *Ctx[U]) run(l *List, limit, offset int, each func(*sql.Rows) error) (in
 	return total, nil
 }
 
+// splitTop splits a sort expression at its commas outside parentheses and quotes, so
+// "a, coalesce(b, c)" is two terms; empty terms are dropped.
+func splitTop(expr string) []string {
+	var out []string
+	depth, start := 0, 0
+	var quote byte
+	for i := 0; i <= len(expr); i++ {
+		if i < len(expr) {
+			ch := expr[i]
+			switch {
+			case quote != 0:
+				if ch == quote {
+					quote = 0
+				}
+				continue
+			case ch == '\'' || ch == '"' || ch == '`':
+				quote = ch
+				continue
+			case ch == '[':
+				quote = ']'
+				continue
+			case ch == '(':
+				depth++
+				continue
+			case ch == ')':
+				depth--
+				continue
+			case ch != ',' || depth > 0:
+				continue
+			}
+		}
+		if term := strings.TrimSpace(expr[start:i]); term != "" {
+			out = append(out, term)
+		}
+		start = i + 1
+	}
+	return out
+}
+
+// badSort tells what is wrong with a sort expression, or "" when nothing is.
+func badSort(expr string) string {
+	if strings.Contains(expr, "--") || strings.Contains(expr, "/*") {
+		return "holds an SQL comment"
+	}
+	if strings.Contains(expr, "?") {
+		return "holds a ?"
+	}
+	for _, term := range splitTop(expr) {
+		words := strings.Fields(strings.ToUpper(term))
+		last := words[len(words)-1]
+		if last == "ASC" || last == "DESC" || (len(words) > 1 && words[len(words)-2] == "NULLS") {
+			return "ends in its own direction"
+		}
+	}
+	return ""
+}
+
 // order is the ORDER BY of the request's sort and dir, checked against the list.
 func (c *Ctx[U]) order(l *List) (string, error) {
+	for key, expr := range l.Sorts {
+		if bad := badSort(expr); bad != "" {
+			return "", fmt.Errorf("klar: List.Sorts[%q] = %q %s; the request's dir gives the direction", key, expr, bad)
+		}
+	}
 	key, dir := l.Sort, "ASC"
 	if l.Desc {
 		dir = "DESC"
@@ -201,7 +275,7 @@ func (c *Ctx[U]) order(l *List) (string, error) {
 		return "", c.Invalid("dir", "Use asc or desc.", "Bruk asc eller desc.")
 	}
 	var order []string
-	if expr := l.Sorts[key]; expr != "" {
+	for _, expr := range splitTop(l.Sorts[key]) {
 		order = append(order, expr+" "+dir)
 	}
 	if l.Key != "" {

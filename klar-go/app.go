@@ -49,7 +49,9 @@ type Config[U Account] struct {
 	// Cache-Control: no-store, so Back after sign-out shows nothing from a cache; every
 	// other file with no-cache.
 	Files fs.FS
-	// Now is the clock of every handler and stored moment. Nil is the real clock.
+	// Now is the clock of every handler and stored moment, and of the sign-in throttle (five
+	// wrong passwords for one address inside a minute): a clock that stands still keeps a
+	// throttled address locked until it moves past the minute. Nil is the real clock.
 	Now func() time.Time
 
 	// LoadUser returns the user with this id, or sql.ErrNoRows when the account is gone
@@ -183,6 +185,9 @@ func (a *App[U]) add(kind, pattern, permission string, h Handler[U]) {
 			out, err = h(c)
 		}
 		if err != nil {
+			if kind == "write" {
+				c.keepRefusal()
+			}
 			writeProblem(w, r, a.cfg.Name, err)
 			return
 		}

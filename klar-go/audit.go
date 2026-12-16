@@ -2,6 +2,11 @@ package klar
 
 import (
 	"encoding/json"
+	"fmt"
+	"math"
+	"reflect"
+	"regexp"
+	"strconv"
 	"time"
 )
 
@@ -17,8 +22,16 @@ type Change struct {
 // a person can read. detail is stored as JSON; a []Change is stored as
 // {"changes":[...]}, and nil as {}.
 //
+// id is the record's id: any integer type, or any string type for an application whose
+// records have text ids; 0 or "" when there is no one record (both are stored as 0). A
+// string that is the plain decimal form of a whole number ("12", "-3") is stored as that
+// number, so "12" and 12 are the same record. Any other string that reads as a number
+// ("007", "+5", " 12", "1e3", "1.5", or past the int64 range) is an error, because the
+// database would change it on the way in; so is any other type, and an unsigned value
+// above the int64 range.
+//
 // A change whose handler never calls Audit still gets one row, "request.write".
-func (c *Ctx[U]) Audit(action, entity string, id int64, summary string, detail any) error {
+func (c *Ctx[U]) Audit(action, entity string, id any, summary string, detail any) error {
 	c.audited = true
 	var userID any
 	name := ""
@@ -28,7 +41,11 @@ func (c *Ctx[U]) Audit(action, entity string, id int64, summary string, detail a
 	return writeAudit(c.DB, c.Now(), userID, name, action, entity, id, summary, detail, c.key)
 }
 
-func writeAudit(db DB, at time.Time, userID any, userName, action, entity string, id int64, summary string, detail any, key string) error {
+func writeAudit(db DB, at time.Time, userID any, userName, action, entity string, id any, summary string, detail any, key string) error {
+	id, err := auditID(id)
+	if err != nil {
+		return err
+	}
 	raw := "{}"
 	if changes, ok := detail.([]Change); ok {
 		if len(changes) > 0 {
@@ -44,7 +61,37 @@ func writeAudit(db DB, at time.Time, userID any, userName, action, entity string
 		}
 		raw = string(b)
 	}
-	_, err := db.Exec(`INSERT INTO klar_audit(at,user_id,user_name,action,entity,entity_id,summary,detail,idempotency_key) VALUES(?,?,?,?,?,?,?,?,?)`,
+	_, err = db.Exec(`INSERT INTO klar_audit(at,user_id,user_name,action,entity,entity_id,summary,detail,idempotency_key) VALUES(?,?,?,?,?,?,?,?,?)`,
 		stamp(at), userID, userName, action, entity, id, summary, raw, key)
 	return err
+}
+
+// numeric is what SQLite reads as a number when it stores text in an INTEGER column.
+var numeric = regexp.MustCompile(`^[ \t\n\r\f\v]*[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?[ \t\n\r\f\v]*$`)
+
+// auditID is the value stored in entity_id: an int64 or a text the database keeps as it is.
+func auditID(id any) (any, error) {
+	v := reflect.ValueOf(id)
+	switch v.Kind() {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return v.Int(), nil
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		if v.Uint() > math.MaxInt64 {
+			return nil, fmt.Errorf("klar: Audit record id %d is above the int64 range", v.Uint())
+		}
+		return int64(v.Uint()), nil
+	case reflect.String:
+		s := v.String()
+		if s == "" {
+			return int64(0), nil
+		}
+		if n, err := strconv.ParseInt(s, 10, 64); err == nil && strconv.FormatInt(n, 10) == s {
+			return n, nil
+		}
+		if numeric.MatchString(s) {
+			return nil, fmt.Errorf("klar: Audit record id %q reads as a number that is not the plain decimal form of an int64; the database would store it changed", s)
+		}
+		return s, nil
+	}
+	return nil, fmt.Errorf("klar: Audit takes an integer or a string as the record id, got %T", id)
 }

@@ -54,6 +54,10 @@
 // request gets the first answer back and changes nothing. [App.Query] is for a POST that
 // only reads.
 //
+// A refused change leaves nothing behind. A fact that must outlive the refusal (a wrong
+// code was entered) goes to [Ctx.OnRefusal], which runs after the rollback in a
+// transaction of its own, once per attempt.
+//
 // The package serves these routes itself: GET /api/health, POST /api/session (sign in with
 // {"email","password"}), GET /api/session and DELETE /api/session.
 //
@@ -62,6 +66,8 @@
 // A [List] is the server side of a table: its columns, joins, conditions and sort keys.
 // [Ctx.Page] answers one page of it for the client; [Ctx.All] runs the same list with the
 // request's sort and no paging, at most 100 000 rows, for an export or a bulk action.
+// A From that is a subquery takes its values as List.FromArgs; a sort key may name several
+// columns ("e.last_name, e.first_name") and the direction applies to each.
 //
 //	var ids []int64
 //	total, err := c.All(&l, 5000, func(rows *sql.Rows) error {
@@ -88,5 +94,21 @@
 // The package keeps schema_migrations, klar_sessions, klar_idempotency and klar_audit in the
 // application's database. Only klar_audit is for the application to read: id, at (UTC
 // RFC 3339), user_id, user_name, action, entity, entity_id, summary, detail (JSON) and
-// idempotency_key. Write to it only with [Ctx.Audit].
+// idempotency_key. entity_id is the record id given to [Ctx.Audit]: a whole number, or a
+// text for an application whose records have text ids, which scans it into a string. A
+// text that is the plain decimal form of an int64 ("12") is stored as that number, ""
+// as 0, and a text that reads as a number in any other form ("007", "1e3", " 12") is
+// refused, so what is stored is what was given.
+// In a request, write to it only with [Ctx.Audit]. Outside one (a seed, a scheduled job)
+// the application inserts the row itself, with the same shape:
+//
+//	INSERT INTO klar_audit(at,user_id,user_name,action,entity,entity_id,summary)
+//	VALUES('2026-12-15T09:00:00Z', NULL, 'system', 'order.import', 'order', 42, 'Order imported')
+//
+// at is UTC RFC 3339 (time.RFC3339 of a UTC time), user_id is NULL for the system, and
+// detail ('{}' when left out) is a JSON object.
+//
+// A database migrated before the package, with a table migrations of versions 1 to n, is
+// taken over on the first Open; the old table stays as migrations_before_klar (see
+// [Migration]).
 package klar

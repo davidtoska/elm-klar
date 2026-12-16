@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"log"
 	"net/http"
 	"time"
 )
@@ -81,6 +83,65 @@ func (a *App[U]) change(c *Ctx[U], h Handler[U]) (any, error) {
 		return nil, err
 	}
 	return out, nil
+}
+
+// OnRefusal keeps a fact that must outlive a refused change, such as the event "a wrong
+// code was entered" on a change whose transaction rolls back. When the change fails (the
+// handler returns an error, or the change cannot be stored), f runs after the rollback,
+// in a transaction of its own; while f runs, c.DB is that transaction, so f writes with
+// c.DB and c.Audit as a handler does. On a change that succeeds f never runs.
+//
+// Calls add up and run in order in the one transaction, which commits when all return
+// nil. An error or a panic in f rolls it back and is logged; the client still gets the
+// refusal. The refusal is not a stored answer, so a retry with the same Idempotency-Key
+// runs the handler again and records the refusal again: one record per attempt.
+// OnRefusal is only for a change (a route that is not a GET or a Query), and f may not
+// call it; either is a mistake of the program and panics.
+//
+//	c.OnRefusal(func() error {
+//		_, err := c.DB.Exec(`INSERT INTO order_events(order_id,kind) VALUES(?,'codeRefused')`, id)
+//		return err
+//	})
+//	return nil, c.Invalid("code", "The code does not match.", "Koden stemmer ikke.")
+func (c *Ctx[U]) OnRefusal(f func() error) {
+	switch {
+	case c.refusing:
+		panic("klar: OnRefusal was called from inside an OnRefusal function")
+	case c.key == "":
+		panic("klar: OnRefusal is only for a change; " + c.R.Method + " " + c.R.URL.Path + " is not one")
+	}
+	c.refused = append(c.refused, f)
+}
+
+// keepRefusal runs the OnRefusal functions of a failed change. The change's own
+// transaction has rolled back by now (change returned), so the write lock is free.
+func (c *Ctx[U]) keepRefusal() {
+	if len(c.refused) == 0 {
+		return
+	}
+	err := func() (err error) {
+		tx, err := c.app.db.Begin()
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+		c.DB, c.refusing = tx, true
+		defer func() {
+			c.DB, c.refusing = c.app.db, false
+			if p := recover(); p != nil {
+				err = fmt.Errorf("panic: %v", p)
+			}
+		}()
+		for _, f := range c.refused {
+			if err = f(); err != nil {
+				return err
+			}
+		}
+		return tx.Commit()
+	}()
+	if err != nil {
+		log.Printf("%s: %s %s: keeping a refusal: %v", c.app.cfg.Name, c.R.Method, c.R.URL.Path, err)
+	}
 }
 
 // pruneKeys forgets the keys older than a day, at most once an hour.

@@ -192,7 +192,7 @@ func (a *App[U]) signIn(c *Ctx[U]) (any, error) {
 	if err := f.Err(); err != nil {
 		return nil, err
 	}
-	if a.tooManyFailures(email) {
+	if a.tooManyFailures(email, c.Now()) {
 		return nil, c.Fail(429, "tooManyAttempts", "Too many attempts. Wait a minute and try again.", "For mange forsøk. Vent ett minutt og prøv igjen.")
 	}
 	id, hash, err := a.cfg.Credentials(c.DB, email)
@@ -205,7 +205,7 @@ func (a *App[U]) signIn(c *Ctx[U]) (any, error) {
 		hash = decoyHash()
 	}
 	if !CheckPassword(in.Password, hash) || !known {
-		a.recordFailure(email)
+		a.recordFailure(email, c.Now())
 		_ = writeAudit(c.DB, c.Now(), nil, "", "auth.failed", "user", 0, "Failed sign-in for "+email, nil, "")
 		return nil, c.Fail(401, "badCredentials", "The email or password is wrong.", "E-posten eller passordet er feil.")
 	}
@@ -229,11 +229,12 @@ func (a *App[U]) signOut(c *Ctx[U]) (any, error) {
 	return nil, c.Audit("auth.logout", "user", c.userID, c.User.AuditName()+" signed out", nil)
 }
 
-// The throttle runs on the real clock: it must not stand still under a frozen Config.Now.
-func (a *App[U]) tooManyFailures(email string) bool {
+// The throttle runs on Config.Now, so a test can step past its minute. A moment before the
+// last failure (a clock set back) counts as inside the minute.
+func (a *App[U]) tooManyFailures(email string, now time.Time) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	cut := time.Now().Add(-time.Minute)
+	cut := now.Add(-time.Minute)
 	recent := a.failures[email][:0]
 	for _, t := range a.failures[email] {
 		if t.After(cut) {
@@ -248,10 +249,9 @@ func (a *App[U]) tooManyFailures(email string) bool {
 	return len(recent) >= failuresAllowed
 }
 
-func (a *App[U]) recordFailure(email string) {
+func (a *App[U]) recordFailure(email string, now time.Time) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	now := time.Now()
 	// Made-up addresses must not fill the memory: past a bound, forget the old ones.
 	if len(a.failures) >= 10_000 {
 		for e, at := range a.failures {
