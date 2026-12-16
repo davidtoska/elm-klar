@@ -57,12 +57,15 @@ const issueTables = `issues i JOIN projects p ON p.id=i.project LEFT JOIN workfl
 const issueSelect = `SELECT ` + issueColumns + ` `
 const issueFrom = `FROM ` + issueTables + ` `
 
-func scanIssue(rows *sql.Rows) (IssueRow, error) {
+func scanIssue(rows *sql.Rows) (IssueRow, error) { return scanIssueWith(rows) }
+
+// scanIssueWith scans the issue columns and then any extra columns the query selected after them.
+func scanIssueWith(rows *sql.Rows, extra ...any) (IssueRow, error) {
 	var r IssueRow
 	var assignee, sprint, parent sql.NullInt64
 	var priority int
 	var labels string
-	if err := rows.Scan(&r.ID, &r.Key, &r.ProjectID, &r.ProjectKey, &r.Number, &r.Type, &r.Title, &r.Status, &r.StatusName, &r.StatusCategory, &priority, &r.Estimate, &assignee, &r.AssigneeName, &sprint, &r.SprintName, &parent, &r.ParentKey, &labels, &r.StartDate, &r.DueDate, &r.Version, &r.CreatedAt, &r.UpdatedAt); err != nil {
+	if err := rows.Scan(append([]any{&r.ID, &r.Key, &r.ProjectID, &r.ProjectKey, &r.Number, &r.Type, &r.Title, &r.Status, &r.StatusName, &r.StatusCategory, &priority, &r.Estimate, &assignee, &r.AssigneeName, &sprint, &r.SprintName, &parent, &r.ParentKey, &labels, &r.StartDate, &r.DueDate, &r.Version, &r.CreatedAt, &r.UpdatedAt}, extra...)...); err != nil {
 		return r, err
 	}
 	r.Priority = priorityNames[priority]

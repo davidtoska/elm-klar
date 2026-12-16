@@ -146,7 +146,7 @@ pageView ctx model =
             logs
 
         BoardRoute ->
-            pageOr pages.board (Board.view ctx.settings (ctx.can "board.move") >> Html.map BoardMsg)
+            pageOr pages.board (Board.view ctx >> Html.map BoardMsg)
 
         SearchRoute ->
             pageOr pages.search (Search.view ctx >> Html.map SearchMsg)
@@ -209,6 +209,14 @@ pageOverlays ctx model =
 
         ( SprintsRoute _, _, Just page ) ->
             List.map (Overlay.map SprintsMsg) (Sprints.overlays ctx page)
+
+        ( BoardRoute, _, _ ) ->
+            case model.pages.board of
+                Just page ->
+                    List.map (Overlay.map BoardMsg) (Board.overlays ctx page)
+
+                Nothing ->
+                    []
 
         _ ->
             []

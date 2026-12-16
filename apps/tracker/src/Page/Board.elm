@@ -3,17 +3,29 @@ module Page.Board exposing
     , Model
     , Msg
     , init
+    , overlays
+    , subscriptions
     , update
     , view
     )
 
-{-| The board: Klar.Kanban by workflow status for one project, filtered by sprint. A move is
-written to the server at once (PUT /issues/{id} with the version the card had, under an
-Idempotency-Key) and taken back, with the reason shown on the card, when the server refuses.
+{-| The board of one project (plan screen 13): `Klar.Kanban` by workflow status, the active sprint or all
+work in play, an assignee filter, and the issue drawer. A move is written at once (`POST /board/move`
+under an Idempotency-Key) and taken back, with the server's sentence, when the server refuses.
+
+WIP limits have two paths. A member gets the limit on the column (`Kanban.withLimit`): the component
+refuses the move and the page shows `Kanban.problemText`. A lead gets the same column with
+`allowOverLimit`: the move is sent, the server answers 409 `wipLimitReached`, and a `Modal` asks for a
+reason before the move is sent again with `override`. With a filter or the wider scope no column has a
+component limit and the server is the guard.
+
 -}
 
 import Api exposing (Failure, Issue)
+import Browser.Events
+import Context exposing (Context)
 import Copy
+import Copy.Board as T
 import Copy.Sprint as Copy
 import CopyReports as Text
 import Html exposing (Html)
@@ -24,12 +36,19 @@ import Klar.Button as Button
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Kanban as Kanban
 import Klar.Layout as Layout
+import Klar.Modal as Modal
+import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
+import Klar.SegmentedControl as SegmentedControl
 import Klar.Select as Select
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Text as KText
+import Klar.TextInput as TextInput
 import Klar.Theme as Theme
+import Page.Board.Card as Card
+import Page.Board.Data as Data exposing (Loaded, Meta, Req, findCard, firstOf, limitsOn, neighbourOf, orElse, toLoaded)
+import Page.Board.Drawer as Drawer
 import Reports exposing (Board)
 
 
@@ -38,45 +57,50 @@ type Event
     | Open String
 
 
-type alias Meta =
-    { key : String, name : String, total : Int, shown : Int }
-
-
-type alias Loaded =
-    { metas : List Meta
-    , columns : List (Kanban.Column String Issue)
-    }
+type alias Ask =
+    { req : Req, text : String, problem : Maybe String }
 
 
 type alias Model =
     { projects : Remote (List Api.Project)
     , preferred : Maybe String
     , projectFilter : Select.State Int
-    , sprintFilter : Select.State String
-    , sprints : List Api.Sprint
+    , scope : Maybe String
+    , assigneeFilter : Select.State String
     , data : Remote Loaded
+    , quiet : Bool
     , kanban : Kanban.State
     , before : List (Kanban.Column String Issue)
     , pending : Maybe (Kanban.Move Int String)
+    , last : Maybe Req
     , movedId : Maybe Int
     , moveSave : Remote ()
     , moveProblem : Maybe String
+    , ask : Maybe Ask
+    , askModal : Modal.State
+    , drawer : Drawer.Model
     , keys : Api.KeyBook
     , generation : Int
+    , round : Int
     }
 
 
 type Msg
     = ProjectsReply (Result Failure (List Api.Project))
     | ProjectMsg (Select.Msg Int)
-    | SprintMsg (Select.Msg String)
-    | SprintsReply Int (Result Failure (Api.Page Api.Sprint))
+    | ScopeChanged String
+    | AssigneeMsg (Select.Msg String)
     | BoardReply Int (Result Failure Board)
     | KanbanMsg Kanban.Msg
-    | MoveReply Int (Result Failure Api.IssueDetail)
+    | MoveReply Int Int (Result Failure Api.IssueDetail)
     | RetryMove Int
     | Reload
     | OpenCard Int
+    | DrawerMsg Drawer.Msg
+    | AskInput String
+    | AskModalMsg Modal.Msg
+    | AskSubmit
+    | Resized
 
 
 cardIds : Ids Int
@@ -94,24 +118,39 @@ init prefix preferred =
     ( { projects = Remote.Loading
       , preferred = preferred
       , projectFilter = Select.init "board-project"
-      , sprintFilter = Select.init "board-sprint" |> Select.setValue (Just "active")
-      , sprints = []
+      , scope = Nothing
+      , assigneeFilter = Select.init "board-assignee"
       , data = Remote.NotAsked
+      , quiet = False
       , kanban = Kanban.init "board"
       , before = []
       , pending = Nothing
+      , last = Nothing
       , movedId = Nothing
       , moveSave = Remote.NotAsked
       , moveProblem = Nothing
+      , ask = Nothing
+      , askModal = Modal.init "board-override"
+      , drawer = Drawer.init
       , keys = Api.newKeyBook prefix
       , generation = 0
+      , round = 0
       }
     , Api.get "projects" Api.projectsDecoder ProjectsReply
     )
 
 
-loadBoard : Model -> ( Model, Cmd Msg )
-loadBoard model =
+subscriptions : Model -> Sub Msg
+subscriptions model =
+    if Drawer.isOpen model.drawer then
+        Browser.Events.onResize (\_ _ -> Resized)
+
+    else
+        Sub.none
+
+
+loadBoard : Bool -> Model -> ( Model, Cmd Msg )
+loadBoard quiet model =
     case Select.value model.projectFilter of
         Nothing ->
             ( { model | data = Remote.NotAsked }, Cmd.none )
@@ -121,40 +160,31 @@ loadBoard model =
                 generation =
                     model.generation + 1
 
-                sprint =
-                    case Select.value model.sprintFilter of
-                        Just value ->
-                            "&sprint=" ++ value
+                param name value =
+                    case value of
+                        Just v ->
+                            "&" ++ name ++ "=" ++ v
 
                         Nothing ->
                             ""
             in
             ( { model
                 | generation = generation
+                , quiet = quiet
                 , data = Remote.refresh model.data
                 , pending = Nothing
                 , moveSave = Remote.NotAsked
                 , moveProblem = Nothing
               }
-            , Api.get ("board?project=" ++ String.fromInt project ++ sprint) Reports.boardDecoder (BoardReply generation)
+            , Api.get
+                ("board?project="
+                    ++ String.fromInt project
+                    ++ param "scope" model.scope
+                    ++ param "assignee" (Select.value model.assigneeFilter)
+                )
+                Reports.boardDecoder
+                (BoardReply generation)
             )
-
-
-{-| The first item that passes the test.
--}
-firstOf : (a -> Bool) -> List a -> Maybe a
-firstOf test items =
-    List.filter test items |> List.head
-
-
-orElse : Maybe a -> Maybe a -> Maybe a
-orElse fallback first =
-    case first of
-        Just _ ->
-            first
-
-        Nothing ->
-            fallback
 
 
 settle : Remote a -> Result Failure a -> Remote a
@@ -176,63 +206,44 @@ expiredOf result =
             Nothing
 
 
-toLoaded : Board -> Loaded
-toLoaded board =
-    { metas = List.map (\c -> { key = c.key, name = c.name, total = c.total, shown = List.length c.items }) board.columns
-    , columns = List.map (\c -> Kanban.column c.key c.name c.items) board.columns
-    }
-
-
-{-| The same columns with one card replaced by the server's version of it.
--}
-replaceCard : Issue -> List (Kanban.Column String Issue) -> List Meta -> List (Kanban.Column String Issue)
-replaceCard issue columns metas =
-    List.map2
-        (\meta column ->
-            Kanban.column meta.key
-                meta.name
-                (List.map
-                    (\card ->
-                        if card.id == issue.id then
-                            issue
-
-                        else
-                            card
-                    )
-                    (Kanban.cards column)
-                )
-        )
-        metas
-        columns
-
-
-findCard : Int -> List (Kanban.Column String Issue) -> Maybe Issue
-findCard id columns =
-    columns
-        |> List.concatMap Kanban.cards
-        |> List.filter (\card -> card.id == id)
-        |> List.head
-
-
-sendMove : Int -> Issue -> String -> Model -> ( Model, Cmd Msg )
-sendMove _ card target model =
+sendMove : Req -> Maybe String -> Model -> ( Model, Cmd Msg )
+sendMove req reason model =
     let
+        round =
+            model.round + 1
+
         body =
-            E.object [ ( "version", E.int card.version ), ( "status", E.string target ) ]
+            E.object
+                (List.concat
+                    [ [ ( "issue", E.int req.card.id ), ( "version", E.int req.card.version ), ( "status", E.string req.target ) ]
+                    , case req.neighbour of
+                        Just ( side, id ) ->
+                            [ ( side, E.int id ) ]
+
+                        Nothing ->
+                            []
+                    , case reason of
+                        Just text ->
+                            [ ( "override", E.bool True ), ( "reason", E.string text ) ]
+
+                        Nothing ->
+                            []
+                    ]
+                )
 
         ( key, keys ) =
             Api.keyFor body model.keys
     in
-    ( { model | keys = keys }
-    , Api.send { method = "PUT", path = "issues/" ++ String.fromInt card.id, body = Just body, key = Just key } Api.issueDetailDecoder (MoveReply card.id)
+    ( { model | keys = keys, round = round, last = Just req, movedId = Just req.card.id }
+    , Api.send { method = "POST", path = "board/move", body = Just body, key = Just key } Api.issueDetailDecoder (MoveReply round req.card.id)
     )
 
 
-update : Settings -> Msg -> Model -> ( Model, Cmd Msg, Maybe Event )
-update settings msg model =
+update : Context -> Msg -> Model -> ( Model, Cmd Msg, Maybe Event )
+update ctx msg model =
     let
         l =
-            Settings.locale settings
+            Settings.locale ctx.settings
     in
     case msg of
         ProjectsReply result ->
@@ -253,7 +264,7 @@ update settings msg model =
                 Ok _ ->
                     let
                         ( loaded, cmd ) =
-                            loadAll withProject
+                            loadBoard False withProject
                     in
                     ( loaded, cmd, Nothing )
 
@@ -271,42 +282,42 @@ update settings msg model =
             if Select.value select /= Select.value model.projectFilter then
                 let
                     ( loaded, request ) =
-                        loadAll { moved | sprintFilter = Select.setValue (Just "active") model.sprintFilter, sprints = [] }
+                        loadBoard False { moved | scope = Nothing, assigneeFilter = Select.setValue Nothing model.assigneeFilter }
                 in
                 ( loaded, Cmd.batch [ Cmd.map ProjectMsg cmd, request ], Nothing )
 
             else
                 ( moved, Cmd.map ProjectMsg cmd, Nothing )
 
-        SprintMsg inner ->
+        ScopeChanged scope ->
+            let
+                ( loaded, cmd ) =
+                    loadBoard False { model | scope = Just scope }
+            in
+            ( loaded, cmd, Nothing )
+
+        AssigneeMsg inner ->
             let
                 ( select, cmd ) =
-                    Select.update inner model.sprintFilter
+                    Select.update inner model.assigneeFilter
 
                 moved =
-                    { model | sprintFilter = select }
+                    { model | assigneeFilter = select }
             in
-            if Select.value select /= Select.value model.sprintFilter then
+            if Select.value select /= Select.value model.assigneeFilter then
                 let
                     ( loaded, request ) =
-                        loadBoard moved
+                        loadBoard False moved
                 in
-                ( loaded, Cmd.batch [ Cmd.map SprintMsg cmd, request ], Nothing )
+                ( loaded, Cmd.batch [ Cmd.map AssigneeMsg cmd, request ], Nothing )
 
             else
-                ( moved, Cmd.map SprintMsg cmd, Nothing )
-
-        SprintsReply generation result ->
-            if generation /= model.generation then
-                ( model, Cmd.none, Nothing )
-
-            else
-                ( { model | sprints = Result.map .items result |> Result.withDefault model.sprints }, Cmd.none, expiredOf result )
+                ( moved, Cmd.map AssigneeMsg cmd, Nothing )
 
         Reload ->
             let
                 ( loaded, cmd ) =
-                    loadBoard model
+                    loadBoard False model
             in
             ( loaded, cmd, Nothing )
 
@@ -318,30 +329,53 @@ update settings msg model =
                 case result of
                     Ok board ->
                         let
-                            loaded =
-                                toLoaded board
-
                             done =
                                 board.columns |> List.filter (\c -> c.category == "done") |> List.map .key
                         in
                         ( { model
-                            | data = Remote.settle model.data (Ok loaded)
-                            , kanban = Kanban.init "board" |> Kanban.setCollapsedIds columnIds done
+                            | data = Remote.settle model.data (Ok (toLoaded board))
+                            , kanban =
+                                if model.quiet then
+                                    model.kanban
+
+                                else
+                                    Kanban.init "board" |> Kanban.setCollapsedIds columnIds done
+                            , quiet = False
                           }
                         , Cmd.none
                         , Nothing
                         )
 
                     Err _ ->
-                        ( { model | data = settle model.data (Result.map toLoaded result) }, Cmd.none, expiredOf result )
+                        ( { model | data = settle model.data (Result.map toLoaded result), quiet = False }, Cmd.none, expiredOf result )
 
         OpenCard id ->
-            case Remote.toMaybe model.data |> Maybe.andThen (\d -> findCard id d.columns) of
-                Just card ->
-                    ( model, Cmd.none, Just (Open card.key) )
+            let
+                ( drawer, cmd ) =
+                    Drawer.open id model.drawer
+            in
+            ( { model | drawer = drawer }, Cmd.map DrawerMsg cmd, Nothing )
+
+        DrawerMsg inner ->
+            let
+                ( drawer, cmd, event ) =
+                    Drawer.update inner model.drawer
+            in
+            ( { model | drawer = drawer }
+            , Cmd.map DrawerMsg cmd
+            , case event of
+                Just Drawer.Expired ->
+                    Just Expired
+
+                Just (Drawer.OpenIssue key) ->
+                    Just (Open key)
 
                 Nothing ->
-                    ( model, Cmd.none, Nothing )
+                    Nothing
+            )
+
+        Resized ->
+            ( model, Cmd.map DrawerMsg (Drawer.resized model.drawer), Nothing )
 
         KanbanMsg inner ->
             let
@@ -364,13 +398,15 @@ update settings msg model =
                             ( Ok columns, Just card ) ->
                                 let
                                     ( sent, request ) =
-                                        sendMove card.id card (Kanban.target change) next
+                                        sendMove
+                                            { card = card, target = Kanban.target change, neighbour = neighbourOf card.id (Kanban.target change) data columns }
+                                            Nothing
+                                            next
                                 in
                                 ( { sent
                                     | data = Remote.map (\d -> { d | columns = columns }) model.data
                                     , before = data.columns
                                     , pending = Just change
-                                    , movedId = Just card.id
                                     , moveSave = Remote.Loading
                                     , moveProblem = Nothing
                                   }
@@ -379,7 +415,7 @@ update settings msg model =
                                 )
 
                             ( Err problem, _ ) ->
-                                ( { next | moveProblem = Just (Kanban.problemText (Settings.locale settings) problem), pending = Nothing, moveSave = Remote.NotAsked }, Cmd.map KanbanMsg cmd, Nothing )
+                                ( { next | moveProblem = Just (Kanban.problemText l problem), pending = Nothing, moveSave = Remote.NotAsked }, Cmd.map KanbanMsg cmd, Nothing )
 
                             ( Ok _, Nothing ) ->
                                 keep
@@ -387,151 +423,202 @@ update settings msg model =
                 _ ->
                     keep
 
-        MoveReply id result ->
-            if model.movedId /= Just id then
+        MoveReply round id result ->
+            if round /= model.round || model.movedId /= Just id then
                 ( model, Cmd.none, Nothing )
 
             else
                 case result of
                     Ok detail ->
-                        ( { model
-                            | data =
-                                Remote.map
-                                    (\d -> { d | columns = replaceCard detail.issue d.columns d.metas })
-                                    model.data
-                            , keys = Api.keyDone model.keys
-                            , moveSave = Remote.settle model.moveSave (Ok ())
-                            , pending = Nothing
-                          }
-                        , Cmd.map KanbanMsg (Kanban.focusCard cardIds id model.kanban)
+                        let
+                            ( reloaded, reload ) =
+                                loadBoard True
+                                    { model
+                                        | data = Remote.map (\d -> { d | columns = Kanban.replaceCard cardIds .id detail.issue d.columns }) model.data
+                                        , keys = Api.keyDone model.keys
+                                        , moveSave = Remote.settle model.moveSave (Ok ())
+                                        , ask = Nothing
+                                    }
+                        in
+                        ( { reloaded | moveSave = Remote.settle model.moveSave (Ok ()), movedId = Just id }
+                        , Cmd.batch [ Cmd.map KanbanMsg (Kanban.focusCard cardIds id model.kanban), reload ]
                         , Nothing
                         )
 
                     Err failure ->
-                        ( { model
-                            | data = Remote.map (\d -> { d | columns = model.before }) model.data
-                            , moveSave = Remote.settle model.moveSave (Err (Api.failureProblem failure))
-                            , pending =
-                                if failure.status == 409 || failure.status == 422 then
-                                    Nothing
+                        let
+                            refused =
+                                failure.status == 409 || failure.status == 422
 
-                                else
-                                    model.pending
-                            , keys =
-                                if failure.status == 409 || failure.status == 422 then
-                                    Api.keyDone model.keys
+                            overridable =
+                                failure.code == "wipLimitReached" && ctx.can "board.override"
 
-                                else
-                                    model.keys
-                          }
-                        , Cmd.none
-                        , expiredOf result
-                        )
+                            reverted =
+                                { model
+                                    | data = Remote.map (\d -> { d | columns = model.before }) model.data
+                                    , keys =
+                                        if refused then
+                                            Api.keyDone model.keys
+
+                                        else
+                                            model.keys
+                                }
+                        in
+                        if overridable then
+                            case model.last of
+                                Just req ->
+                                    let
+                                        -- klar-lint: verified a column has no opener element of its own; the board keeps focus on its card
+                                        ( modal, cmd ) =
+                                            Modal.open "" model.askModal
+                                    in
+                                    ( { reverted
+                                        | ask = Just { req = req, text = "", problem = Nothing }
+                                        , askModal = modal
+                                        , moveSave = Remote.NotAsked
+                                        , moveProblem = Nothing
+                                      }
+                                    , Cmd.map AskModalMsg cmd
+                                    , Nothing
+                                    )
+
+                                Nothing ->
+                                    ( reverted, Cmd.none, Nothing )
+
+                        else
+                            ( { reverted
+                                | moveSave = Remote.settle model.moveSave (Err (Api.failureProblem failure))
+                                , moveProblem =
+                                    if refused then
+                                        Just failure.message
+
+                                    else
+                                        model.moveProblem
+                                , pending =
+                                    if refused then
+                                        Nothing
+
+                                    else
+                                        model.pending
+                              }
+                            , Cmd.none
+                            , expiredOf result
+                            )
 
         RetryMove id ->
-            case ( model.pending, Remote.toMaybe model.data ) of
-                ( Just change, Just data ) ->
-                    case ( Kanban.applyMove cardIds columnIds .id change data.columns, findCard id data.columns ) of
-                        ( Ok columns, Just card ) ->
+            case ( model.pending, Remote.toMaybe model.data, model.last ) of
+                ( Just change, Just data, Just req ) ->
+                    case Kanban.applyMove cardIds columnIds .id change data.columns of
+                        Ok columns ->
                             let
                                 ( sent, request ) =
-                                    sendMove id card (Kanban.target change) model
+                                    sendMove req Nothing model
                             in
                             ( { sent
                                 | data = Remote.map (\d -> { d | columns = columns }) model.data
                                 , before = data.columns
                                 , moveSave = Remote.refresh model.moveSave
+                                , movedId = Just id
                               }
                             , request
                             , Nothing
                             )
 
-                        _ ->
+                        Err _ ->
                             ( { model | pending = Nothing, moveSave = Remote.NotAsked, moveProblem = Just (Text.reloadBoard l) }, Cmd.none, Nothing )
 
                 _ ->
                     ( model, Cmd.none, Nothing )
 
+        AskInput text ->
+            ( { model | ask = Maybe.map (\a -> { a | text = text, problem = Nothing }) model.ask }, Cmd.none, Nothing )
 
-loadAll : Model -> ( Model, Cmd Msg )
-loadAll model =
-    let
-        ( loaded, boardCmd ) =
-            loadBoard model
-    in
-    case Select.value model.projectFilter of
-        Just project ->
-            ( loaded
-            , Cmd.batch
-                [ boardCmd
-                , Api.get ("sprints?pageSize=100&project=" ++ String.fromInt project) Api.sprintPageDecoder (SprintsReply loaded.generation)
-                ]
+        AskModalMsg inner ->
+            let
+                ( modal, cmd ) =
+                    Modal.update inner model.askModal
+            in
+            ( { model
+                | askModal = modal
+                , ask =
+                    if Modal.isOpen modal then
+                        model.ask
+
+                    else
+                        Nothing
+                , pending =
+                    if Modal.isOpen modal then
+                        model.pending
+
+                    else
+                        Nothing
+              }
+            , Cmd.map AskModalMsg cmd
+            , Nothing
             )
 
-        Nothing ->
-            ( loaded, boardCmd )
+        AskSubmit ->
+            case ( model.ask, model.pending, Remote.toMaybe model.data ) of
+                ( Just ask, Just change, Just data ) ->
+                    if String.length (String.trim ask.text) < 3 then
+                        ( { model | ask = Just { ask | problem = Just (T.reasonShort l) } }, Cmd.none, Nothing )
+
+                    else
+                        case Kanban.applyMove cardIds columnIds .id change data.columns of
+                            Ok columns ->
+                                let
+                                    ( sent, request ) =
+                                        sendMove ask.req (Just (String.trim ask.text)) model
+
+                                    ( modal, close ) =
+                                        Modal.close model.askModal
+                                in
+                                ( { sent
+                                    | data = Remote.map (\d -> { d | columns = columns }) model.data
+                                    , before = data.columns
+                                    , moveSave = Remote.Loading
+                                    , askModal = modal
+                                    , ask = Nothing
+                                  }
+                                , Cmd.batch [ request, Cmd.map AskModalMsg close ]
+                                , Nothing
+                                )
+
+                            Err _ ->
+                                ( { model | ask = Nothing, pending = Nothing, moveProblem = Just (Text.reloadBoard l) }, Cmd.none, Nothing )
+
+                _ ->
+                    ( model, Cmd.none, Nothing )
 
 
-priorityTone : String -> Theme.Tone
-priorityTone priority =
-    case priority of
-        "urgent" ->
-            Theme.Danger
-
-        "high" ->
-            Theme.Warning
-
-        "medium" ->
-            Theme.Info
-
-        _ ->
-            Theme.Neutral
-
-
-viewCard : Settings -> Issue -> Html msg
-viewCard settings issue =
+view : Context -> Model -> Html Msg
+view ctx model =
     let
+        settings =
+            ctx.settings
+
         l =
             Settings.locale settings
-    in
-    Layout.stack [ Layout.gap 1 ]
-        [ Layout.row [ Layout.gap 2, Layout.wrap ]
-            [ Badge.status Theme.Neutral (Copy.issueType l issue.issueType)
-            , Badge.status (priorityTone issue.priority) (Copy.priorityName l issue.priority)
-            , if issue.estimate > 0 then
-                Badge.view [ Badge.outline, Badge.settings settings ] (String.fromInt issue.estimate ++ " " ++ Copy.estimate l)
 
-              else
-                Html.text ""
-            ]
-        , KText.caption
-            (if issue.assigneeName == "" then
-                Copy.unassigned l
+        canMove =
+            ctx.can "board.move"
 
-             else
-                issue.assigneeName
-            )
-        ]
-
-
-view : Settings -> Bool -> Model -> Html Msg
-view settings canMove model =
-    let
-        l =
-            Settings.locale settings
+        loaded =
+            Remote.toMaybe model.data
 
         moving =
             Remote.isLoading model.moveSave
 
         truncated =
-            Remote.toMaybe model.data
-                |> Maybe.map (\d -> List.filter (\m -> m.total > m.shown) d.metas)
+            loaded
+                |> Maybe.map (\d -> List.filter (\m -> m.count > m.shown) d.metas)
                 |> Maybe.withDefault []
 
-        sprintOptions =
-            Select.option "active" (Text.activeSprintOption l)
-                :: Select.option "none" (Text.noSprintOption l)
-                :: List.map (\s -> Select.option (String.fromInt s.id) (s.name ++ " (" ++ Copy.sprintState l s.state ++ ")")) model.sprints
+        blocked =
+            Maybe.map .blocked loaded |> Maybe.withDefault []
+
+        people =
+            Maybe.map .people loaded |> Maybe.withDefault []
     in
     Layout.stack [ Layout.gap 4 ]
         [ PageHeader.view [ PageHeader.title (Text.boardTitle l), PageHeader.subtitle (Text.boardHint l) ]
@@ -543,14 +630,34 @@ view settings canMove model =
                 , Select.settings settings
                 ]
                 model.projectFilter
-            , Select.view SprintMsg
-                [ Select.label (Text.sprintFilter l)
-                , Select.options sprintOptions
+            , case loaded of
+                Just d ->
+                    if d.hasActive then
+                        SegmentedControl.view
+                            [ SegmentedControl.id "board-scope"
+                            , SegmentedControl.label (T.scopeLabel l)
+                            , SegmentedControl.options
+                                [ SegmentedControl.option "sprint" (T.scopeSprint l)
+                                , SegmentedControl.option "all" (T.scopeAll l)
+                                ]
+                            , SegmentedControl.selected d.scope
+                            , SegmentedControl.onChange ScopeChanged
+                            , SegmentedControl.settings settings
+                            ]
+
+                    else
+                        Html.text ""
+
+                Nothing ->
+                    Html.text ""
+            , Select.view AssigneeMsg
+                [ Select.label (T.assigneeFilter l)
+                , Select.options (List.map (\p -> Select.option (String.fromInt p.id) p.name) people)
                 , Select.clearable
-                , Select.placeholder (Text.sprintAny l)
+                , Select.placeholder (T.anyone l)
                 , Select.settings settings
                 ]
-                model.sprintFilter
+                model.assigneeFilter
             ]
         , if canMove then
             Html.text ""
@@ -571,12 +678,13 @@ view settings canMove model =
             Html.text ""
         , Layout.stack [ Layout.gap 2 ]
             (List.map
-                (\m -> Alert.view [ Alert.tone Theme.Info, Alert.settings settings ] (Text.boardTruncated l m.name m.shown m.total))
+                (\m -> Alert.view [ Alert.tone Theme.Info, Alert.settings settings ] (Text.boardTruncated l m.name m.shown m.count))
                 truncated
             )
         , Kanban.view KanbanMsg
             [ Kanban.onOpen OpenCard
             , Kanban.disabled (not canMove || moving)
+            , Kanban.allowOverLimit (ctx.can "board.override")
             , Kanban.onRetry Reload
             , Kanban.saves
                 (\id ->
@@ -596,7 +704,48 @@ view settings canMove model =
             , cardIds = cardIds
             , cardId = .id
             , title = \issue -> issue.key ++ " · " ++ issue.title
-            , content = viewCard settings
+            , content = Card.view settings blocked
             }
             model.kanban
         ]
+
+
+overlays : Context -> Model -> List (Overlay Msg)
+overlays ctx model =
+    let
+        l =
+            Settings.locale ctx.settings
+
+        question =
+            case model.ask of
+                Just ask ->
+                    Remote.toMaybe model.data
+                        |> Maybe.andThen (\d -> firstOf (\m -> m.key == ask.req.target) d.metas)
+                        |> Maybe.map (\m -> T.overrideQuestion l m.name (Maybe.withDefault 0 m.limit))
+                        |> Maybe.withDefault ""
+
+                Nothing ->
+                    ""
+    in
+    [ Overlay.map DrawerMsg (Drawer.overlay ctx model.drawer)
+    , Modal.view AskModalMsg
+        [ Modal.settings ctx.settings
+        , Modal.footer
+            [ Button.view [ Button.id "board-override-submit", Button.primary, Button.onClick AskSubmit, Button.settings ctx.settings ] (T.moveAnyway l) ]
+        ]
+        model.askModal
+        (T.overrideTitle l)
+        [ Layout.stack [ Layout.gap 3 ]
+            [ KText.paragraph question
+            , TextInput.view
+                [ TextInput.id "board-override-reason"
+                , TextInput.label (T.reasonLabel l)
+                , TextInput.value (Maybe.map .text model.ask |> Maybe.withDefault "")
+                , TextInput.onInput AskInput
+                , TextInput.onEnter AskSubmit
+                , TextInput.errorMaybe (Maybe.andThen .problem model.ask)
+                , TextInput.settings ctx.settings
+                ]
+            ]
+        ]
+    ]

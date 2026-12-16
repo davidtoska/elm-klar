@@ -526,7 +526,23 @@ sendIn language request decoder toMsg =
                     Just (Http.header "Accept-Language" language)
                 ]
         , url = basePath ++ request.path
-        , body = Maybe.map Http.jsonBody request.body |> Maybe.withDefault Http.emptyBody
+        , body =
+            case ( request.body, request.method ) of
+                ( Just value, _ ) ->
+                    Http.jsonBody value
+
+                ( Nothing, "POST" ) ->
+                    -- The server answers 415 to a POST without a JSON content type: send an empty object.
+                    Http.jsonBody (E.object [])
+
+                ( Nothing, "PUT" ) ->
+                    Http.jsonBody (E.object [])
+
+                ( Nothing, "PATCH" ) ->
+                    Http.jsonBody (E.object [])
+
+                ( Nothing, _ ) ->
+                    Http.emptyBody
         , expect =
             Http.expectStringResponse toMsg
                 (\response ->

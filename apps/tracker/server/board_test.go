@@ -24,7 +24,7 @@ func TestBoardMoveIsIdempotentVersionCheckedAndAudited(t *testing.T) {
 			}
 			for _, to := range board.Columns {
 				if to.Key != col.Key && a.count(`SELECT count(*) FROM workflow_transitions WHERE project=(SELECT id FROM projects WHERE key='WEB') AND from_status=? AND to_status=?`, col.Key, to.Key) > 0 {
-					card, from, target = it, col.Key, to.Key
+					card, from, target = it.IssueRow, col.Key, to.Key
 					break
 				}
 			}

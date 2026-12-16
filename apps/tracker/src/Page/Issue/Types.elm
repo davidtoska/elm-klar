@@ -66,6 +66,8 @@ type alias Model =
     , linkProblem : Maybe String
     , triaging : Maybe { action : String, text : String, busy : Bool, problem : Maybe String }
     , triageModal : Modal.State
+    , wipAsk : Maybe { change : Change, question : String, text : String, problem : Maybe String }
+    , wipModal : Modal.State
     , childTable : Table.State Int
     , title : InlineEdit.State
     , due : InlineEdit.State
@@ -122,6 +124,9 @@ type Msg
     | TriageInput String
     | TriageModalMsg Modal.Msg
     | TriageSubmit
+    | WipInput String
+    | WipModalMsg Modal.Msg
+    | WipSubmit
     | TriageDone Int (Result Failure IssueDetail)
     | RestoreIssue
     | Restored Int (Result Failure IssueDetail)

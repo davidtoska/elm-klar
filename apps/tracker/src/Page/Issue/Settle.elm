@@ -15,6 +15,7 @@ import Klar.Remote as Remote
 import Klar.Settings as Settings
 import Klar.Theme as Theme
 import Klar.Toast as Toast
+import Page.Issue.Override as Override
 import Page.Issue.Send exposing (addCmd, loadActivity)
 import Page.Issue.Sync exposing (endedBy, syncControls)
 import Page.Issue.Types exposing (Change, Model, Msg(..), Save(..), theirsText)
@@ -79,6 +80,9 @@ failed : Context -> Int -> Change -> Failure -> Model -> ( Model, Cmd Msg, List 
 failed ctx generation change failure model =
     if generation /= model.generation then
         ( model, Cmd.none, [] )
+
+    else if failure.code == "wipLimitReached" && change.field == "status" && ctx.can "board.override" then
+        Override.ask ctx change failure model
 
     else if failure.code == "conflict" then
         -- The 409 carries the issue as it is now (Remote.extension "current"): no second GET.

@@ -83,6 +83,8 @@ func (s *Server) routes() {
 	route("GET /api/dashboard", reports, s.dashboard)
 	route("GET /api/sprints/{id}/burndown", reports, s.burndown)
 	route("GET /api/board", readIssues, s.board)
+	route("POST /api/board/move", "board.move", s.moveCard)
+	route("POST /api/issues/{id}/rank", "issue.rank", s.rankIssue)
 	route("GET /api/roadmap", reports, s.roadmap)
 	route("GET /api/search", readIssues, s.search)
 	list("GET /api/audit", "audit.read", auditRule, s.listAudit)

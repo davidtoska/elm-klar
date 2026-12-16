@@ -30,7 +30,8 @@ This is a work in progress, built in slices. See [SPEC.md](SPEC.md) for the targ
   create, edit), settings (language, light/dark/system, density, kept with
   `Settings.encodePreferences`), English and Norwegian.
 
-- **Slice 4**: the board (`/board`, Klar.Kanban by workflow status for one project, sprint
+- **S18 (16 Dec 2026)**: the board is rebuilt on `POST /board/move` (see SPEC 6): WIP limits with the member path (the component refuses) and the lead path (a reason dialog, audited), the scope switch, the assignee filter, the issue drawer with `ShowMore`, `scripts/browser-board.test.mjs` (J7 as Mia and Ivar, the issue page's override, the filters).
+- **Slice 4** (the first board, now replaced by S18 above): the board (`/board`, Klar.Kanban by workflow status for one project, sprint
   filter; moving a card is `PUT /issues/{id}` with the card's version and an Idempotency-Key, shown
   as saving, saved or not saved with retry, taken back when the server refuses; viewers cannot move),
   the dashboard (`/dashboard`, counts, charts by status, type and priority, created against closed
@@ -96,7 +97,7 @@ To run the server by hand: `go run ./server --demo --port 0 --db /tmp/tracker.sq
 ```sh
 npm test               # go test ./server
 npm run test:elm       # elm-test --offline: 93 cases (tests/RouteTest.elm, ApiTest.elm, RuleParamsTest.elm, WorkflowTest.elm, ListContextTest.elm, IssueFormTest.elm)
-npm run test:browser   # 14 browser cases: C1, C2, C3, C4, C4b, C4c, C4d, C5, C6, C7, C9, C10, C12, C13 (scripts/browser.test.mjs)
+npm run test:browser   # browser.test.mjs, browser-journeys.test.mjs and browser-board.test.mjs (J7); browser.test.mjs has 14 cases: C1, C2, C3, C4, C4b, C4c, C4d, C5, C6, C7, C9, C10, C12, C13 (scripts/browser.test.mjs)
 node --test --test-concurrency=1 scripts/browser-journeys.test.mjs   # 12 cases: J2, J3, J4, J10, J12 (guest), quick create, title states, sprint and label edits with the leave question, list context, C8, comment reply/edit/delete, the thread at scale (WEB-8, WEB-9)
 npm run verify         # elm make (optimized), go test, elm-test and the browser file
 ```
@@ -146,7 +147,9 @@ unknown sort key, parameter or filter value is 422 with the name in `fields`. Er
 | `GET/POST/PUT /sprints`, `POST /sprints/{id}/start`, `/close` | `sprint.manage` (a lead: own projects) |
 | `GET/POST/PUT /projects`, `PUT /projects/{id}/workflow`, `/members`, `POST /projects/{id}/labels` | `project.create` (admin), `project.manage`, `workflow.manage` |
 | `GET/POST /api/views`, `PUT /api/views/{id}`, `PUT /api/views/order`, `DELETE /api/views/{id}` | Saved views (scope `issues` or `my`), own and shared; the stored `json` is `SavedViews.encode` (seeded views hold flat list parameters) |
-| `GET /dashboard`, `/board`, `/roadmap`, `/search`, `/audit` (admin) | |
+| `GET /dashboard`, `/board?project=&scope=sprint|all&assignee=`, `/roadmap`, `/search`, `/audit` (admin) | the board answers columns with `limit`, `count`, `more`, at most 50 cards by rank, `people`, blocked cards |
+| `POST /board/move` | `board.move`; `override` with a reason needs `board.override` (a lead: own projects); 409 `wipLimitReached` |
+| `POST /issues/{id}/rank` | `issue.rank`; `{ before }` or `{ after }` an issue of the same project |
 | `GET /sprints/{id}/burndown` | Points left per day against the ideal line; `remaining` is null after the data clock |
 
 The data clock of the dashboard is the newest issue change, because the seed is anchored in

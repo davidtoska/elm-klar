@@ -243,3 +243,12 @@ Wording changes: the 422 message and the 403 text of `Require` are klar's.
 - A person now always has a current project by fallback, so a new issue form opens with the project filled
   in (C5 expects one error, not two).
 - S16: `Table` has no row reorder, so the Views page moves a view with up and down buttons instead of `Sortable` (plan screen 20). `Switch.label` makes a DOM id from its text, so a list of switches must use `ariaLabel` only (duplicate id otherwise). `SavedViews.changes` reports a rename as `Updated` with the same key; the app matches records by `key` = the view id.
+
+## S18 board
+
+- `Kanban` answered two plan gaps: `allowOverLimit` lets a lead's move into a full column through to the server (the label still reads "5 / 5"), and `replaceCard` puts the server's copy of a card in place with its limit kept. The override path is therefore `Kanban.withLimit` for everyone plus `allowOverLimit` for leads, not a column without a limit.
+- `Kanban.view` has no per-column count of cards cut by the server (the server cuts at 50, the component's own "Show 50 more" starts above 50): the page shows an `Alert` per cut column. LIBRARY, low: a way to say "this column has n more than the cards you gave".
+- `Alert.stale` on outside changes is not built: it needs `GET /api/changes` (S24). The board refreshes quietly after its own successful move (`quiet`: the Kanban state, so collapsed columns and focus, is kept).
+- `Drawer.open` and `Modal.open` need an opener id; a Kanban card has no element id the page can name for the drawer, and the override dialog is opened by an answer, so both use `""` (klar-lint "verified" lines in `Page/Board.elm`, `Page/Board/Drawer.elm`, `Page/Issue/Override.elm`).
+- The 415 of a POST without a body (run B22): `Api.sendIn` now sends `{}` as JSON for POST, PUT and PATCH without a body.
+- Server: the WIP check now guards PATCH and PUT too, so a test that walks an issue into "In review" in WEB (limit 5, five fixture issues in it) must clear the limit first (`TestUndoStatusBypassesTransition` does).

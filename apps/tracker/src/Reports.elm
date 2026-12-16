@@ -2,6 +2,7 @@ module Reports exposing
     ( AuditRow
     , Board
     , BoardColumn
+    , BoardPerson
     , BurnDay
     , Burndown
     , Count
@@ -26,11 +27,33 @@ import Time
 
 
 type alias BoardColumn =
-    { key : String, name : String, category : String, total : Int, points : Int, items : List Issue }
+    { key : String
+    , name : String
+    , category : String
+    , limit : Maybe Int
+    , count : Int
+    , total : Int
+    , points : Int
+    , items : List Issue
+    }
 
 
+type alias BoardPerson =
+    { id : Int, name : String }
+
+
+{-| The board of one project: the resolved scope (`sprint` or `all`), whether the project has an
+active sprint, whether a filter was applied, the people with cards, the ids of blocked cards.
+-}
 type alias Board =
-    { projectId : Int, columns : List BoardColumn }
+    { projectId : Int
+    , scope : String
+    , hasActiveSprint : Bool
+    , filtered : Bool
+    , people : List BoardPerson
+    , blocked : List Int
+    , columns : List BoardColumn
+    }
 
 
 type alias Count =
@@ -71,20 +94,38 @@ type alias Burndown =
 
 boardDecoder : Decoder Board
 boardDecoder =
-    D.map2 Board
-        (D.field "projectId" D.int)
-        (D.field "columns"
-            (D.list
-                (D.map6 BoardColumn
-                    (D.field "key" D.string)
-                    (D.field "name" D.string)
-                    (D.field "category" D.string)
-                    (D.field "total" D.int)
-                    (D.field "points" D.int)
-                    (D.field "items" (D.list Api.issueDecoder))
+    D.succeed Board
+        |> andMap (D.field "projectId" D.int)
+        |> andMap (D.field "scope" D.string)
+        |> andMap (D.field "hasActiveSprint" D.bool)
+        |> andMap (D.field "filtered" D.bool)
+        |> andMap (D.field "people" (D.list (D.map2 BoardPerson (D.field "id" D.int) (D.field "name" D.string))))
+        |> andMap
+            (D.field "columns"
+                (D.list
+                    (D.field "items"
+                        (D.list
+                            (D.map2 Tuple.pair (D.field "id" D.int) (D.field "blocked" D.bool))
+                        )
+                    )
+                )
+                |> D.map (List.concat >> List.filter Tuple.second >> List.map Tuple.first)
+            )
+        |> andMap
+            (D.field "columns"
+                (D.list
+                    (D.succeed BoardColumn
+                        |> andMap (D.field "key" D.string)
+                        |> andMap (D.field "name" D.string)
+                        |> andMap (D.field "category" D.string)
+                        |> andMap (D.field "limit" (D.nullable D.int))
+                        |> andMap (D.field "count" D.int)
+                        |> andMap (D.field "total" D.int)
+                        |> andMap (D.field "points" D.int)
+                        |> andMap (D.field "items" (D.list Api.issueDecoder))
+                    )
                 )
             )
-        )
 
 
 countDecoder : Decoder Count

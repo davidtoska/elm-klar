@@ -68,6 +68,14 @@ subscriptions model =
             ( IssueRoute _, Just page ) ->
                 Sub.map IssueMsg (Issue.subscriptions page)
 
+            ( BoardRoute, _ ) ->
+                case model.pages.board of
+                    Just page ->
+                        Sub.map BoardMsg (Board.subscriptions page)
+
+                    Nothing ->
+                        Sub.none
+
             _ ->
                 Sub.none
         , listKeysSub model
@@ -385,7 +393,7 @@ update msg model =
             step .sprints (\p s -> { s | sprints = Just p }) SprintsMsg (\ctx i p -> Events.outs Sprints.update ctx i p Events.sprintsOuts) inner model
 
         BoardMsg inner ->
-            step .board (\p s -> { s | board = Just p }) BoardMsg (\ctx i p -> Events.outs (\c -> Board.update c.settings) ctx i p Events.boardOuts) inner model
+            step .board (\p s -> { s | board = Just p }) BoardMsg (\ctx i p -> Events.outs Board.update ctx i p Events.boardOuts) inner model
 
         DashboardMsg inner ->
             step .dashboard (\p s -> { s | dashboard = Just p }) DashboardMsg (\ctx i p -> Events.outs (\_ -> Dashboard.update) ctx i p Events.expiredOuts) inner model

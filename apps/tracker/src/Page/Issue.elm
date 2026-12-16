@@ -48,6 +48,7 @@ import Klar.Theme as Theme
 import Klar.Toast as Toast
 import ListContext
 import Page.Issue.Discuss as Discuss
+import Page.Issue.Override as Override
 import Page.Issue.Relations as Relations
 import Page.Issue.Scope as Scope
 import Page.Issue.Send exposing (addCmd, loadActivity, nextKey, selectStep, send, withDetail)
@@ -91,6 +92,8 @@ init _ issueKey =
       , linkProblem = Nothing
       , triaging = Nothing
       , triageModal = Modal.init "issue-triage"
+      , wipAsk = Nothing
+      , wipModal = Modal.init "issue-wip"
       , childTable = Table.init "issue-children"
       , title = InlineEdit.init "issue-title" ""
       , due = InlineEdit.init "issue-due" ""
@@ -174,6 +177,7 @@ overlays ctx model =
     [ Toast.view ToastMsg [ Toast.settings ctx.settings ] model.toasts
     , View.conflictOverlay ctx model
     , Discuss.removeOverlay ctx model
+    , Override.overlay ctx model
     ]
         ++ Relations.overlays ctx model
 
@@ -352,6 +356,15 @@ update ctx msg model =
 
         TriageSubmit ->
             Relations.update ctx msg model
+
+        WipInput _ ->
+            Override.update ctx msg model |> withNone
+
+        WipModalMsg _ ->
+            Override.update ctx msg model |> withNone
+
+        WipSubmit ->
+            Override.update ctx msg model |> withNone
 
         TriageDone _ _ ->
             Relations.update ctx msg model

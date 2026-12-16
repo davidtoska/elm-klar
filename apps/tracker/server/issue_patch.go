@@ -16,6 +16,9 @@ type patchBody struct {
 	Version Opt[int]    `json:"version"`
 	Set     *issuePatch `json:"set"`
 	Undo    *int64      `json:"undo"`
+
+	Override bool   `json:"override"`
+	Reason   string `json:"reason"`
 }
 
 // patchFieldOf maps a JSON key of `set` to the field name the activity rows use.
@@ -180,8 +183,17 @@ func (s *Server) patchIssue(c *Ctx) (any, error) {
 	if err = checkTransition(c, before.Project, before.Status, rec.Status); err != nil {
 		return nil, err
 	}
+	overridden, err := checkWip(c, &rec, before.Status, rec.Status, in.Override, in.Reason)
+	if err != nil {
+		return nil, err
+	}
 	if err = writeIssueFields(c.DB, c, before, &rec, "changed"); err != nil {
 		return nil, err
+	}
+	if overridden {
+		if err = auditOverride(c, &rec, rec.Status, in.Reason); err != nil {
+			return nil, err
+		}
 	}
 	if err := c.Audit("update", "issue", id, "Updated "+rec.key(), request(c)); err != nil {
 		return nil, err

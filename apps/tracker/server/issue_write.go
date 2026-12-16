@@ -43,6 +43,8 @@ type issuePatch struct {
 	StartDate   Opt[string]   `json:"startDate"`
 	DueDate     Opt[string]   `json:"dueDate"`
 	Version     Opt[int]      `json:"version"`
+	Override    bool          `json:"override"`
+	Reason      string        `json:"reason"`
 }
 
 // touchesMoreThanText reports whether the patch sets anything besides title, description and version.
@@ -491,8 +493,17 @@ func (s *Server) updateIssue(c *Ctx) (any, error) {
 	if err = checkTransition(c, before.Project, before.Status, rec.Status); err != nil {
 		return nil, err
 	}
+	overridden, err := checkWip(c, &rec, before.Status, rec.Status, p.Override, p.Reason)
+	if err != nil {
+		return nil, err
+	}
 	if err = writeIssueFields(c.DB, c, before, &rec, "changed"); err != nil {
 		return nil, err
+	}
+	if overridden {
+		if err = auditOverride(c, &rec, rec.Status, p.Reason); err != nil {
+			return nil, err
+		}
 	}
 	if err := c.Audit("update", "issue", id, "Updated "+rec.key(), request(c)); err != nil {
 		return nil, err

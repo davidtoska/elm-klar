@@ -10,6 +10,7 @@ module Api.Issues exposing
     , editComment
     , exportPath
     , patch
+    , patchOverride
     , postComment
     , requestPath
     , ruleParams
@@ -442,6 +443,20 @@ patch issueId version ( field, value ) key toMsg =
         { method = "PATCH"
         , path = "issues/" ++ String.fromInt issueId
         , body = Just (E.object [ ( "version", E.int version ), ( "set", E.object [ ( field, value ) ] ) ])
+        , key = Just key
+        }
+        patchDecoder
+        toMsg
+
+
+{-| The same change over a full WIP limit: needs board.override and a reason, which the server writes to the audit log.
+-}
+patchOverride : Int -> Int -> ( String, E.Value ) -> String -> String -> (Result Failure ( IssueDetail, List String ) -> msg) -> Cmd msg
+patchOverride issueId version ( field, value ) reason key toMsg =
+    Api.send
+        { method = "PATCH"
+        , path = "issues/" ++ String.fromInt issueId
+        , body = Just (E.object [ ( "version", E.int version ), ( "set", E.object [ ( field, value ) ] ), ( "override", E.bool True ), ( "reason", E.string reason ) ])
         , key = Just key
         }
         patchDecoder

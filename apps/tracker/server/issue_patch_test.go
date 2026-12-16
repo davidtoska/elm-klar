@@ -189,6 +189,8 @@ func TestUndoStatusBypassesTransition(t *testing.T) {
 	a := newApp(t, 100)
 	mia := a.member()
 	d := a.newIssue(mia, a.projectID("WEB"), nil)
+	// This test is about undo, not about the limit of In review (TestWipLimitRefuses).
+	_, _ = a.store.db.Exec(`UPDATE workflow_statuses SET wip_limit=NULL WHERE key='review'`)
 	got := a.walk(mia, d, "todo", "in_progress", "review", "done")
 	// Done back to In review is no transition of the workflow, but undo restores it.
 	expect(t, a.patch(mia, d.ID, got.Version, map[string]any{"status": "review"}), 409)
