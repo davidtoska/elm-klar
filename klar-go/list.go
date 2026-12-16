@@ -49,6 +49,11 @@ type List struct {
 	// application without Config.Tenant) a list with Tenant is a 500. It filters the list;
 	// a lookup by id still needs its own "AND tenant_id = ?".
 	Tenant string
+	// PageSize is the page size of Page when the request names none, and MaxPageSize the
+	// largest pageSize a request may ask for. MaxPageSize is 200 when 0; PageSize is 25
+	// when 0, or MaxPageSize when that is smaller. A PageSize above the maximum is an
+	// error of the program, answered as a 500.
+	PageSize, MaxPageSize int
 
 	where []string
 	args  []any
@@ -97,25 +102,40 @@ type Page struct {
 	PageSize int `json:"pageSize"`
 }
 
-// Page runs a list for the request. It reads page (from 1), pageSize (1 to 200, 25 when
-// absent), sort and dir (asc or desc) from the query; a value that does not read is a 422.
-// scan turns the current row into one item. The total and the items are one consistent
-// read.
+// Page runs a list for the request. It reads page (from 1), pageSize (1 to
+// List.MaxPageSize, List.PageSize when absent), sort and dir (asc or desc) from the query;
+// a value that does not read is a 422 that names every parameter of the request that did
+// not read (see Values). A reader's error the handler did not return (Values, Ints, Date,
+// Bool) still refuses the list with that 422. scan turns the current row into one item.
+// The total and the items are one consistent read.
 func (c *Ctx[U]) Page(l *List, scan func(*sql.Rows) (any, error)) (*Page, error) {
-	page, size := 1, 25
+	size, most := l.PageSize, l.MaxPageSize
+	if most == 0 {
+		most = 200
+	}
+	if size == 0 {
+		size = min(25, most)
+	}
+	if size < 1 || most < 1 || size > most {
+		return nil, fmt.Errorf("klar: List.PageSize %d does not fit in 1 to List.MaxPageSize %d", size, most)
+	}
+	page := 1
 	if v := c.Param("page"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 {
-			return nil, c.Invalid("page", "Must be 1 or more.", "Må være 1 eller mer.")
+			c.badParam("page", "Must be 1 or more.", "Må være 1 eller mer.")
+		} else {
+			page = n
 		}
-		page = n
 	}
 	if v := c.Param("pageSize"); v != "" {
 		n, err := strconv.Atoi(v)
-		if err != nil || n < 1 || n > 200 {
-			return nil, c.Invalid("pageSize", "Must be 1 to 200.", "Må være 1 til 200.")
+		if err != nil || n < 1 || n > most {
+			m := strconv.Itoa(most)
+			c.badParam("pageSize", "Must be 1 to "+m+".", "Må være 1 til "+m+".")
+		} else {
+			size = n
 		}
-		size = n
 	}
 	items := []any{}
 	total, err := c.run(l, size, (page-1)*size, func(rows *sql.Rows) error {
@@ -134,7 +154,8 @@ const maxAll = 100000
 
 // All runs a list for the request without paging: an export, a count of what a bulk
 // action would change, the ids it would change. It reads sort and dir as Page does (page
-// and pageSize are not read), calls each for at most limit rows in that order, and
+// and pageSize are not read), refuses as Page does a request whose parameters did not read
+// (even a reader's error the handler did not return), calls each for at most limit rows in that order, and
 // returns the number of rows that match in all, so total > limit tells that rows were
 // left out. A limit of 0 only counts. The count and the rows are one consistent read.
 // each reads only its row; collect what you need and act after All returns. An error from
@@ -151,10 +172,56 @@ func (c *Ctx[U]) All(l *List, limit int, each func(*sql.Rows) error) (total int,
 	return c.run(l, limit, 0, each)
 }
 
+// Filter is the WHERE of a list as Page and All run it, for another query over the same
+// rows: a count per status beside the page, a board, a report. cond is "" or " WHERE ..."
+// with the list's conditions and its tenant (List.Tenant), and args are its values; the
+// values of From come first, so the query is
+//
+//	cond, args, err := c.Filter(&l)
+//	if err != nil {
+//		return nil, err
+//	}
+//	rows, err := c.DB.Query("SELECT i.status, count(*) FROM "+l.From+cond+" GROUP BY i.status", args...)
+//
+// args hold the values of From, then of the conditions, then the tenant: a ? the query
+// has before From (in its select list) takes its value before args, and one after cond
+// after them. cond holds only what List.Where, Search and In and List.Tenant put there.
+// Filter does not read sort, dir, page or pageSize, so a summary route need not take
+// them; like Page it refuses a request whose parameters did not read (see Values). A list
+// with Tenant on a request without one is an error, as in Page.
+func (c *Ctx[U]) Filter(l *List) (cond string, args []any, err error) {
+	if c.params != nil {
+		return "", nil, c.params.Err()
+	}
+	// Each condition stands in parentheses, so an OR in one cannot reach past the AND.
+	var where []string
+	for _, w := range l.where {
+		where = append(where, "("+w+")")
+	}
+	largs := l.args
+	tenant, err := c.tenantRows(l)
+	if err != nil {
+		return "", nil, err
+	}
+	if tenant != "" {
+		where = append(where, tenant)
+		largs = append(largs[:len(largs):len(largs)], c.tenant)
+	}
+	if len(where) > 0 {
+		cond = " WHERE " + strings.Join(where, " AND ")
+	}
+	// The ? of From come before those of the conditions, as they stand in the SQL.
+	return cond, append(append([]any{}, l.FromArgs...), largs...), nil
+}
+
 // run counts the rows of a list and calls each for at most limit of them from offset, in
 // the request's sort, all in one read transaction (a change is one already).
 func (c *Ctx[U]) run(l *List, limit, offset int, each func(*sql.Rows) error) (int, error) {
 	order, err := c.order(l)
+	if err != nil {
+		return 0, err
+	}
+	cond, args, err := c.Filter(l)
 	if err != nil {
 		return 0, err
 	}
@@ -169,26 +236,6 @@ func (c *Ctx[U]) run(l *List, limit, offset int, each func(*sql.Rows) error) (in
 		defer tx.Rollback()
 		db = tx
 	}
-	// Each condition stands in parentheses, so an OR in one cannot reach past the AND.
-	var where []string
-	for _, w := range l.where {
-		where = append(where, "("+w+")")
-	}
-	largs := l.args
-	tenant, err := c.tenantRows(l)
-	if err != nil {
-		return 0, err
-	}
-	if tenant != "" {
-		where = append(where, tenant)
-		largs = append(largs[:len(largs):len(largs)], c.tenant)
-	}
-	cond := ""
-	if len(where) > 0 {
-		cond = " WHERE " + strings.Join(where, " AND ")
-	}
-	// The ? of From come before those of the conditions, as they stand in the SQL.
-	args := append(append([]any{}, l.FromArgs...), largs...)
 	var total int
 	if err := db.QueryRow("SELECT count(*) FROM "+l.From+cond, args...).Scan(&total); err != nil {
 		return 0, err
@@ -282,10 +329,11 @@ func (c *Ctx[U]) order(l *List) (string, error) {
 		dir = "DESC"
 	}
 	if v := c.Param("sort"); v != "" {
-		if _, ok := l.Sorts[v]; !ok {
-			return "", c.Invalid("sort", "Unknown sort key.", "Ukjent sorteringsnøkkel.")
+		if _, ok := l.Sorts[v]; ok {
+			key = v
+		} else {
+			c.badParam("sort", "Unknown sort key.", "Ukjent sorteringsnøkkel.")
 		}
-		key = v
 	}
 	switch strings.ToLower(c.Param("dir")) {
 	case "":
@@ -294,7 +342,11 @@ func (c *Ctx[U]) order(l *List) (string, error) {
 	case "desc":
 		dir = "DESC"
 	default:
-		return "", c.Invalid("dir", "Use asc or desc.", "Bruk asc eller desc.")
+		c.badParam("dir", "Use asc or desc.", "Bruk asc eller desc.")
+	}
+	if c.params != nil {
+		// Every parameter of the request that did not read, these and the handler's own.
+		return "", c.params.Err()
 	}
 	var order []string
 	for _, expr := range splitTop(l.Sorts[key]) {

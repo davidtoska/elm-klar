@@ -223,7 +223,7 @@ func (a *App[U]) add(kind, pattern, permission string, maxBytes int64, h Handler
 			if change {
 				c.keepRefusal()
 			}
-			writeProblem(w, r, a.cfg.Name, err)
+			writeProblem(w, r, a.cfg.Name, c.withParams(err))
 			return
 		}
 		c.send(out)

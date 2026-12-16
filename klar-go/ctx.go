@@ -41,6 +41,7 @@ type Ctx[U Account] struct {
 	audited  bool
 	refused  []func() error
 	refusing bool
+	params   *Fields // the problems the query readers found (badParam)
 }
 
 // Now is the application's clock (Config.Now).
@@ -145,7 +146,8 @@ func (f *Fields) Err() error {
 	return p
 }
 
-// Invalid is the 422 for one field or query parameter.
+// Invalid is the 422 for one field or query parameter that the handler found wrong. The
+// query readers Values, Ints, Date and Bool, and Page and All, make their own (see Values).
 func (c *Ctx[U]) Invalid(field, en, nb string) error {
 	f := c.Fields()
 	f.Add(field, en, nb)
@@ -157,6 +159,23 @@ func (c *Ctx[U]) Param(name string) string { return strings.TrimSpace(c.R.URL.Qu
 
 // Values reads a comma-separated query parameter. With allowed values given, any other
 // value is a 422.
+//
+// Values, Ints, Date and Bool (the query readers) answer a 422 for a parameter that does
+// not read, and the request keeps that problem: any 422 "validation" the route answers
+// (from a reader, Fields.Err, Ctx.Invalid, Page, All or Filter) names every parameter that
+// did not read, not only the first. So a handler reads all its parameters first, then
+// returns their errors joined (errors.Join, which may also hold a Fields.Err of the body):
+//
+//	levels, err1 := c.Values("level", "info", "warn", "error")
+//	from, err2 := c.Date("from")
+//	to, err3 := c.Date("to")
+//	if err := errors.Join(err1, err2, err3); err != nil {
+//		return nil, err // one 422 naming level, from and to, as many as were wrong
+//	}
+//
+// Page, All and Filter refuse a request whose parameters did not read with the same 422,
+// even when the handler did not return the reader's error. The readers keep that state on
+// the Ctx: call them from the handler's own goroutine only.
 func (c *Ctx[U]) Values(name string, allowed ...string) ([]string, error) {
 	var out []string
 	for _, v := range strings.Split(c.Param(name), ",") {
@@ -164,7 +183,7 @@ func (c *Ctx[U]) Values(name string, allowed ...string) ([]string, error) {
 			continue
 		}
 		if len(allowed) > 0 && !contains(allowed, v) {
-			return nil, c.Invalid(name, "Unknown value "+v+".", "Ukjent verdi "+v+".")
+			return nil, c.badParam(name, "Unknown value "+v+".", "Ukjent verdi "+v+".")
 		}
 		out = append(out, v)
 	}
@@ -178,7 +197,7 @@ func (c *Ctx[U]) Ints(name string) ([]int64, error) {
 	for _, v := range values {
 		n, err := strconv.ParseInt(v, 10, 64)
 		if err != nil {
-			return nil, c.Invalid(name, "Must be a whole number.", "Må være et heltall.")
+			return nil, c.badParam(name, "Must be a whole number.", "Må være et heltall.")
 		}
 		out = append(out, n)
 	}
@@ -192,7 +211,7 @@ func (c *Ctx[U]) Date(name string) (string, error) {
 		return "", nil
 	}
 	if _, err := time.Parse("2006-01-02", v); err != nil {
-		return "", c.Invalid(name, "Use the form YYYY-MM-DD.", "Bruk formen ÅÅÅÅ-MM-DD.")
+		return "", c.badParam(name, "Use the form YYYY-MM-DD.", "Bruk formen ÅÅÅÅ-MM-DD.")
 	}
 	return v, nil
 }
@@ -209,7 +228,59 @@ func (c *Ctx[U]) Bool(name string) (*bool, error) {
 		v := false
 		return &v, nil
 	}
-	return nil, c.Invalid(name, "Use true or false.", "Bruk true eller false.")
+	return nil, c.badParam(name, "Use true or false.", "Bruk true eller false.")
+}
+
+// badParam records a query parameter that does not read and answers the 422 that names
+// every one the request has had so far.
+func (c *Ctx[U]) badParam(name, en, nb string) error {
+	if c.params == nil {
+		c.params = c.Fields()
+	}
+	c.params.Add(name, en, nb)
+	return c.withParams(fail(422, "validation", c.Say("Some fields need attention.", "Noen felt må rettes.")))
+}
+
+// withParams makes the answer to a 422 "validation" name every field: those of each
+// validation Problem in the error (errors.Join of several), the first's text winning for
+// a field named twice, and the query parameters that did not read (badParam). Any other
+// error is returned as it is. The Problem is copied, never changed: an application may
+// keep one in a variable.
+func (c *Ctx[U]) withParams(err error) error {
+	var p *Problem
+	if !errors.As(err, &p) || p.Status != 422 || p.Code != "validation" {
+		return err
+	}
+	q := *p
+	q.Fields = map[string]string{}
+	var walk func(error)
+	walk = func(e error) {
+		switch x := e.(type) {
+		case *Problem:
+			if x.Status == 422 && x.Code == "validation" {
+				for k, v := range x.Fields {
+					if _, ok := q.Fields[k]; !ok {
+						q.Fields[k] = v
+					}
+				}
+			}
+		case interface{ Unwrap() []error }:
+			for _, inner := range x.Unwrap() {
+				walk(inner)
+			}
+		case interface{ Unwrap() error }:
+			walk(x.Unwrap())
+		}
+	}
+	walk(err)
+	if c.params != nil {
+		for k, v := range c.params.fields {
+			if _, ok := q.Fields[k]; !ok {
+				q.Fields[k] = v
+			}
+		}
+	}
+	return &q
 }
 
 // File is an answer the browser saves instead of JSON: an export.

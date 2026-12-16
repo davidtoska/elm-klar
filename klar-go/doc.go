@@ -69,7 +69,12 @@
 // transaction of its own, once per attempt.
 //
 // The package serves these routes itself: GET /api/health, POST /api/session (sign in with
-// {"email","password"}), GET /api/session and DELETE /api/session.
+// {"email","password"}), GET /api/session and DELETE /api/session. An application whose
+// API has its own sign-out route (another path or answer) ends the request's session there
+// with [Ctx.SignOut], as DELETE /api/session does; [EndSessions] ends every session of a
+// user. Only the package's own GET and DELETE /api/session go on for a user whom
+// Config.Tenant refuses (a closed or deleted tenant); an application's sign-out route
+// answers them like any other route.
 //
 // # Sessions
 //
@@ -106,7 +111,12 @@
 // [Ctx.Page] answers one page of it for the client; [Ctx.All] runs the same list with the
 // request's sort and no paging, at most 100 000 rows, for an export or a bulk action.
 // A From that is a subquery takes its values as List.FromArgs; a sort key may name several
-// columns ("e.last_name, e.first_name") and the direction applies to each.
+// columns ("e.last_name, e.first_name") and the direction applies to each. A list sets its
+// own page size and the largest a request may ask for with List.PageSize and
+// List.MaxPageSize (200 when left out, and the page size then 25 or that maximum when smaller). A filter with a fixed set of values reads
+// them with [Ctx.Values] and its allowed values, so an unknown value is a 422; [In] then
+// keeps those rows. [Ctx.Filter] gives the list's WHERE and its values for another query
+// over the same rows: the counts per status beside the page, a board, a report.
 //
 //	var ids []int64
 //	total, err := c.All(&l, 5000, func(rows *sql.Rows) error {
@@ -163,6 +173,18 @@
 // Every failure is a [Problem]: {"code","message","fields","current"} with the HTTP status.
 // A handler returns one with [Ctx.Fail], [Ctx.NotFound], [Ctx.Require], [Ctx.Invalid] or
 // [Fields.Err]. Any other error is logged and answered as 500 without its text.
+//
+// A 422 "validation" names every field that needs attention in one answer: the fields of
+// each such Problem in the error (several joined with errors.Join, the first's text kept
+// for a field named twice) and every query parameter the readers ([Ctx.Values], [Ctx.Ints],
+// [Ctx.Date], [Ctx.Bool], and page, pageSize, sort and dir in [Ctx.Page]) could not read.
+// So a handler reads all its parameters, then returns their errors joined:
+//
+//	from, err1 := c.Date("from")
+//	to, err2 := c.Date("to")
+//	if err := errors.Join(err1, err2); err != nil {
+//		return nil, err // names from and to when both are wrong
+//	}
 //
 // # Tables
 //

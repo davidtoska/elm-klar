@@ -283,14 +283,39 @@ func (a *App[U]) signIn(c *Ctx[U]) (any, error) {
 	return a.cfg.Session(c)
 }
 
-// signOut is DELETE /api/session.
-func (a *App[U]) signOut(c *Ctx[U]) (any, error) {
+// SignOut ends the request's session, as DELETE /api/session does, for an application's
+// own sign-out route (one with another path or answer): the session the request came with
+// (by header, cookie or both) ends, the cookie is cleared, and the audit row auth.logout
+// is written. The user's other sessions go on; to end those too, call EndSessions. Only on
+// a change route (not a GET or a Query): the session ends with the change's transaction,
+// and a replay of the change answers 401, since its session has ended.
+//
+// Call it last, after everything that may still refuse the change: the cookie is cleared
+// at once (as SignIn sets it at once), so a refusal after SignOut rolls the session back
+// in the database while the browser has dropped its cookie. A user whom Config.Tenant
+// refuses (a closed or deleted tenant) never reaches the application's route; only the
+// package's DELETE /api/session goes on outside the tenant, so the client falls back to
+// that one when its own route answers 404.
+//
+//	app.Route("DELETE /api/v1/session", klar.SignedIn, func(c *klar.Ctx[*User]) (any, error) {
+//		return map[string]bool{"signedOut": true}, c.SignOut()
+//	})
+func (c *Ctx[U]) SignOut() error {
+	if c.key == "" {
+		return errors.New("klar: SignOut is only for a change; " + c.R.Method + " " + c.R.URL.Path + " is not one")
+	}
 	if err := c.endSession(); err != nil {
-		return nil, err
+		return err
 	}
 	c.setCookie("", -1)
+	c.token = ""
+	return c.Audit("auth.logout", "user", c.userID, c.User.AuditName()+" signed out", nil)
+}
+
+// signOut is DELETE /api/session.
+func (a *App[U]) signOut(c *Ctx[U]) (any, error) {
 	c.Status = http.StatusNoContent
-	return nil, c.Audit("auth.logout", "user", c.userID, c.User.AuditName()+" signed out", nil)
+	return nil, c.SignOut()
 }
 
 // The throttle runs on Config.Now, so a test can step past its minute. A moment before the
