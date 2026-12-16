@@ -23,13 +23,11 @@ const anySignedIn = klar.SignedIn
 
 // Server holds what every handler needs. Handlers read the clock through c.now().
 type Server struct {
-	app     *klar.App[*user]
-	store   *Store
-	public  string
-	demo    bool
-	now     func() time.Time
-	uploads *http.ServeMux
-	upTable []uploadRoute
+	app    *klar.App[*user]
+	store  *Store
+	public string
+	demo   bool
+	now    func() time.Time
 }
 
 type user struct {
@@ -173,7 +171,7 @@ func (s *Server) newApp(database string, files fs.FS) error {
 
 // openServer opens the database (never reset) and registers the routes.
 func openServer(database, public string, now func() time.Time, demo bool) (*Server, error) {
-	s := &Server{public: public, demo: demo, now: now, uploads: http.NewServeMux()}
+	s := &Server{public: public, demo: demo, now: now}
 	if err := s.newApp(database, os.DirFS(public)); err != nil {
 		return nil, err
 	}
@@ -185,16 +183,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(r.URL.Path, "/api/") {
 		// KLAR-GO GAP: Content-Language on every API answer (the client and tests read it).
 		w.Header().Set("Content-Language", languageOf(r))
-		if _, pattern := s.uploads.Handler(r); pattern != "" {
-			s.uploads.ServeHTTP(w, r)
-			return
-		}
 	}
 	s.app.ServeHTTP(w, r)
 }
 
 // serve answers on the listener until an interrupt, as klar's App.Serve does.
-// KLAR-GO GAP: App.Serve serves the App itself, not a handler that wraps it (the upload route).
+// KLAR-GO GAP: App.Serve serves the App itself, not a handler that wraps it (Content-Language).
 func (s *Server) serve(l net.Listener) error {
 	server := &http.Server{Handler: s, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

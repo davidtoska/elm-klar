@@ -8,6 +8,7 @@ button of the top bar.
 import Api exposing (DemoUser, User)
 import Context exposing (Context)
 import Copy
+import Copy.Dispatch as Dispatch
 import Copy.Driver as Driver
 import Copy.Exceptions as ExceptionWords
 import Copy.Plan as Plan
@@ -146,6 +147,7 @@ entries ctx role openCount =
                   else
                     [ item Route.Routes (Words.routes locale) Logistics.route
                     , item (Route.Plan (Date.fromPosix (Settings.zone ctx.settings) ctx.now |> Date.toIso) Nothing) (Plan.word locale "title") Calendar.calendarDays
+                    , item (Route.Dispatch (Date.fromPosix (Settings.zone ctx.settings) ctx.now |> Date.toIso) Nothing) (Dispatch.word locale "title") Icon.columns
                     ]
                 , if List.member role [ "admin", "manager", "dispatcher", "viewer" ] then
                     [ item Route.Exceptions (ExceptionWords.title locale) Icon.warning

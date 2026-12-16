@@ -92,9 +92,6 @@ func (a *testApp) routes() []route {
 		}
 		out = append(out, route{r.Kind, r.Method + " " + r.Pattern, r.Permission})
 	}
-	for _, u := range a.srv.upTable {
-		out = append(out, route{kindUpload, u.pattern, u.permission})
-	}
 	return out
 }
 
@@ -351,17 +348,16 @@ func registerTestRoutes(s *Server) {
 	s.query("POST /api/_test/check", "order.read", func(c *Ctx) (any, error) {
 		return map[string]any{"matches": 3}, nil
 	})
-	s.upload("POST /api/_test/file", "pod.upload", 64<<10, func(c *uploadCtx) (any, error) {
-		if len(c.parts) != 1 {
+	s.upload("POST /api/_test/file", "pod.upload", 64<<10, func(c *Ctx) (any, error) {
+		parts := c.Parts()
+		if len(parts) != 1 {
 			return nil, fieldProblem("file", "Send one file.", "Send én fil.")
 		}
-		if _, err := c.db.Exec("INSERT INTO meta(key,value) VALUES(?,?)", fmt.Sprintf("file-%d", metaKeys.Add(1)), c.parts[0].Filename); err != nil {
+		if _, err := c.db.Exec("INSERT INTO meta(key,value) VALUES(?,?)", fmt.Sprintf("file-%d", metaKeys.Add(1)), parts[0].Filename); err != nil {
 			return nil, err
 		}
-		if err := c.audit("file.upload", "file", 1, "Uploaded "+c.parts[0].Filename, nil); err != nil {
-			return nil, err
-		}
-		return map[string]any{"name": c.parts[0].Filename, "size": len(c.parts[0].Data)}, nil
+		c.audit("file.upload", "file", 1, "Uploaded "+parts[0].Filename, nil)
+		return map[string]any{"name": parts[0].Filename, "size": len(parts[0].Body)}, nil
 	})
 }
 

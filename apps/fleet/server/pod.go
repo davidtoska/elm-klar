@@ -4,9 +4,12 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"net/http"
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
 // Proof of delivery (plan section 5.5): up to four JPEG, PNG or PDF files of at most 5 MiB on a
@@ -77,7 +80,7 @@ func cleanName(name string) string {
 }
 
 // podUpload is POST /api/stops/{id}/files: one multipart part named `file`.
-func (s *Server) podUpload(c *uploadCtx) (any, error) {
+func (s *Server) podUpload(c *Ctx) (any, error) {
 	id, err := c.pathID("id")
 	if err != nil {
 		return nil, err
@@ -89,22 +92,23 @@ func (s *Server) podUpload(c *uploadCtx) (any, error) {
 	if st.Status != "pending" && st.Status != "arrived" && c.u.Role == "driver" {
 		return nil, wrongState("Stop "+st.Number+" is recorded: its proof can no longer change.", "Stopp "+st.Number+" er registrert: beviset kan ikke lenger endres.")
 	}
-	var file *part
-	for i := range c.parts {
-		if c.parts[i].Name == "file" {
+	var file *klar.Part
+	parts := c.Parts()
+	for i := range parts {
+		if parts[i].Name == "file" {
 			if file != nil {
 				return nil, fieldProblem("file", "Send one file at a time.", "Send én fil om gangen.")
 			}
-			file = &c.parts[i]
+			file = &parts[i]
 		}
 	}
-	if file == nil || len(file.Data) == 0 {
+	if file == nil || len(file.Body) == 0 {
 		return nil, fieldProblem("file", "Choose a file.", "Velg en fil.")
 	}
-	if len(file.Data) > maxPodFile {
+	if len(file.Body) > maxPodFile {
 		return nil, fieldProblem("file", "The file is larger than 5 MB.", "Filen er større enn 5 MB.")
 	}
-	contentType, kind := sniff(file.Data)
+	contentType, kind := sniff(file.Body)
 	if contentType == "" {
 		return nil, fieldProblem("file", "Only JPEG, PNG and PDF files are accepted.", "Bare JPEG-, PNG- og PDF-filer godtas.")
 	}
@@ -115,7 +119,7 @@ func (s *Server) podUpload(c *uploadCtx) (any, error) {
 	if count >= maxPodFiles {
 		return nil, fieldProblem("file", "A stop takes at most four files.", "Et stopp tar høyst fire filer.")
 	}
-	sum := sha256.Sum256(file.Data)
+	sum := sha256.Sum256(file.Body)
 	hash := hex.EncodeToString(sum[:])
 	var same int
 	if err := c.db.QueryRow("SELECT COUNT(*) FROM pod_files WHERE stop_id=? AND sha256=?", id, hash).Scan(&same); err != nil {
@@ -124,8 +128,8 @@ func (s *Server) podUpload(c *uploadCtx) (any, error) {
 	if same > 0 {
 		return nil, apiError(409, "duplicateFile", "This file is already on the stop.", "Denne filen ligger allerede på stoppet.")
 	}
-	now := stamp(c.at)
-	if _, err := c.db.Exec("INSERT OR IGNORE INTO pod_blobs(sha256,content_type,size,data) VALUES(?,?,?,?)", hash, contentType, len(file.Data), file.Data); err != nil {
+	now := stamp(c.now())
+	if _, err := c.db.Exec("INSERT OR IGNORE INTO pod_blobs(sha256,content_type,size,data) VALUES(?,?,?,?)", hash, contentType, len(file.Body), file.Body); err != nil {
 		return nil, err
 	}
 	name := cleanName(file.Filename)
@@ -134,14 +138,12 @@ func (s *Server) podUpload(c *uploadCtx) (any, error) {
 		return nil, err
 	}
 	fileID, _ := res.LastInsertId()
-	if err := c.audit("pod.upload", "stop", id, "Added proof "+name+" to stop "+st.Number, nil); err != nil {
-		return nil, err
-	}
+	c.audit("pod.upload", "stop", id, "Added proof "+name+" to stop "+st.Number, nil)
 	files, err := filesOfStop(c.db, id)
 	if err != nil {
 		return nil, err
 	}
-	c.status = 201
+	c.Status = http.StatusCreated
 	for _, f := range files {
 		if f.ID == fileID {
 			return f, nil

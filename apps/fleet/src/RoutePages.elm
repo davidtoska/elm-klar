@@ -16,6 +16,8 @@ import Kinds
 import Klar.Overlay as Overlay
 import Klar.Remote as Remote exposing (Remote)
 import Lists
+import Page.Dispatch as PageDispatch
+import Page.Dispatch.Types as DispatchTypes
 import Page.NoAccess as PageNoAccess
 import Page.NotFound as PageNotFound
 import Page.Plan as PagePlan
@@ -35,6 +37,7 @@ type alias Model =
     , page : Maybe PageRoute.Model
     , sequence : Maybe PageSequence.Model
     , plan : Maybe PlanTypes.Model
+    , dispatch : Maybe DispatchTypes.Model
     , sheets : Remote (List Routes.Detail)
     , visits : Int
     , ui : Maybe String
@@ -46,6 +49,7 @@ type Msg
     | PageMsg PageRoute.Msg
     | SequenceMsg PageSequence.Msg
     | PlanMsg PlanTypes.Msg
+    | DispatchMsg DispatchTypes.Msg
     | SheetsGot (Result Api.Failure (List Routes.Detail))
 
 
@@ -58,7 +62,7 @@ type alias Env =
 
 init : Model
 init =
-    { list = Lists.init (Kinds.routes Time.utc (Time.millisToPosix 0)), page = Nothing, sequence = Nothing, plan = Nothing, sheets = Remote.NotAsked, visits = 0, ui = Nothing }
+    { list = Lists.init (Kinds.routes Time.utc (Time.millisToPosix 0)), page = Nothing, sequence = Nothing, plan = Nothing, dispatch = Nothing, sheets = Remote.NotAsked, visits = 0, ui = Nothing }
 
 
 {-| The message of the page's own Refresh button, for the address now shown.
@@ -74,6 +78,9 @@ reload route =
 
         Route.Plan _ _ ->
             PlanMsg PagePlan.reload
+
+        Route.Dispatch _ _ ->
+            DispatchMsg PageDispatch.reload
 
         _ ->
             PageMsg PageRoute.reload
@@ -108,6 +115,13 @@ enter env route model =
                     PagePlan.init { seed = env.seed ++ "-" ++ String.fromInt model.visits, zone = env.zone, now = env.now, depotIds = env.depotIds, ui = Maybe.withDefault env.ui model.ui } date depot
             in
             ( { model | plan = Just plan, visits = model.visits + 1 }, Cmd.map PlanMsg cmd, unchanged env )
+
+        Route.Dispatch date depot ->
+            let
+                ( dispatch, cmd ) =
+                    PageDispatch.init { seed = env.seed ++ "-" ++ String.fromInt model.visits, zone = env.zone, now = env.now, depotIds = env.depotIds } date depot
+            in
+            ( { model | dispatch = Just dispatch, visits = model.visits + 1 }, Cmd.map DispatchMsg cmd, unchanged env )
 
         Route.PlanSheets date depot ->
             ( { model | sheets = Remote.Loading }
@@ -175,6 +189,21 @@ update env ctx msg model =
                 Nothing ->
                     ( model, Cmd.none, unchanged env )
 
+        DispatchMsg inner ->
+            case model.dispatch of
+                Just dispatch ->
+                    let
+                        ( next, cmd, address ) =
+                            PageDispatch.update ctx inner dispatch
+
+                        out =
+                            unchanged env
+                    in
+                    ( { model | dispatch = Just next }, Cmd.map DispatchMsg cmd, { out | expired = PageDispatch.failure inner, address = address } )
+
+                Nothing ->
+                    ( model, Cmd.none, unchanged env )
+
         SheetsGot result ->
             let
                 out =
@@ -235,6 +264,14 @@ view ctx permissions route model =
                 Nothing ->
                     PageNotFound.view ctx
 
+        ( Route.Dispatch _ _, _ ) ->
+            case model.dispatch of
+                Just dispatch ->
+                    PageDispatch.view ctx permissions dispatch |> Html.map DispatchMsg
+
+                Nothing ->
+                    PageNotFound.view ctx
+
         ( Route.RouteSequence _, _ ) ->
             case ( List.member "route.plan" permissions, model.sequence ) of
                 ( False, _ ) ->
@@ -258,6 +295,9 @@ overlays ctx route model =
 
         ( Route.Plan _ _, _ ) ->
             model.plan |> Maybe.map (PagePlan.overlays ctx >> List.map (Overlay.map PlanMsg)) |> Maybe.withDefault []
+
+        ( Route.Dispatch _ _, _ ) ->
+            model.dispatch |> Maybe.map (PageDispatch.overlays ctx >> List.map (Overlay.map DispatchMsg)) |> Maybe.withDefault []
 
         ( Route.RouteSequence _, _ ) ->
             model.sequence |> Maybe.map (PageSequence.overlays ctx >> List.map (Overlay.map SequenceMsg)) |> Maybe.withDefault []

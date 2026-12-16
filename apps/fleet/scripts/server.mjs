@@ -78,7 +78,7 @@ export const people = {
   ada: { email: 'admin@fleet.test', password: 'fleet-admin-1', name: 'Ada Admin' },
   mats: { email: 'manager@fleet.test', password: 'fleet-manager-1', name: 'Mats Manager' },
   dana: { email: 'dana@fleet.test', password: 'fleet-dispatcher-1', name: 'Dana Dispatcher' },
-  mona: { email: 'mechanic@fleet.test', password: 'fleet-mechanic-1', name: 'Mona Mechanic' },
+  mona: { email: 'mona@fleet.test', password: 'fleet-mechanic-1', name: 'Mona Mechanic' },
   ola: { email: 'ola@fleet.test', password: 'fleet-driver-1', name: 'Ola Hansen' },
   bjorn: { email: 'bjorn@fleet.test', password: 'fleet-dispatcher-2', name: 'Bjørn Berg' },
   vera: { email: 'viewer@fleet.test', password: 'fleet-viewer-1', name: 'Vera Viewer' },

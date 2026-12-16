@@ -11,6 +11,7 @@ that own those screens (F23, F25 and later).
 -}
 
 import Copy
+import Copy.Dispatch as Dispatch
 import Copy.Driver as Driver
 import Copy.Exceptions as ExceptionWords
 import Copy.Plan as Plan
@@ -65,6 +66,9 @@ title locale route =
         PlanSheets _ _ ->
             Plan.word locale "title"
 
+        Dispatch _ _ ->
+            Dispatch.word locale "title"
+
         Vehicles ->
             Copy.vehicles locale
 
@@ -101,6 +105,7 @@ type Route
     | RunSheet Int
     | Plan String (Maybe Int)
     | PlanSheets String Int
+    | Dispatch String (Maybe Int)
     | Vehicles
     | Exceptions
     | ExceptionShow Int
@@ -137,6 +142,7 @@ parser =
         , Parser.map RouteSequence (Parser.s "routes" </> Parser.int </> Parser.s "sequence")
         , Parser.map RunSheet (Parser.s "print" </> Parser.s "run-sheet" </> Parser.int)
         , Parser.map Plan (Parser.s "plan" </> Parser.string <?> Query.int "depot")
+        , Parser.map Dispatch (Parser.s "dispatch" </> Parser.string <?> Query.int "depot")
         , Parser.map PlanSheets (Parser.s "print" </> Parser.s "run-sheets" </> Parser.string </> Parser.int)
         , Parser.map Vehicles (Parser.s "vehicles")
         , Parser.map Exceptions (Parser.s "exceptions")
@@ -185,6 +191,9 @@ toPath route =
 
         Plan day depot ->
             "/plan/" ++ day ++ (Maybe.map (\d -> "?depot=" ++ String.fromInt d) depot |> Maybe.withDefault "")
+
+        Dispatch day depot ->
+            "/dispatch/" ++ day ++ (Maybe.map (\d -> "?depot=" ++ String.fromInt d) depot |> Maybe.withDefault "")
 
         PlanSheets day depot ->
             "/print/run-sheets/" ++ day ++ "/" ++ String.fromInt depot
@@ -254,6 +263,9 @@ key route =
 
         PlanSheets _ _ ->
             "plan"
+
+        Dispatch _ _ ->
+            "dispatch"
 
         Vehicles ->
             "vehicles"

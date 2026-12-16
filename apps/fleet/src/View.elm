@@ -221,6 +221,9 @@ pageView model user =
         Route.Plan _ _ ->
             routePage
 
+        Route.Dispatch _ _ ->
+            routePage
+
         Route.Exceptions ->
             exceptionPage
 

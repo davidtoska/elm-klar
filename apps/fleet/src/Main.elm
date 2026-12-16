@@ -330,7 +330,7 @@ update msg model =
                     update (VehiclesMsg Lists.Refresh) model
 
                 _ ->
-                    if List.member (Route.key model.route) [ "routes", "plan" ] then
+                    if List.member (Route.key model.route) [ "routes", "plan", "dispatch" ] then
                         update (RoutesMsg (RoutePages.reload model.route)) model
 
                     else
@@ -495,7 +495,7 @@ enter model =
 
                 _ ->
                     -- the routes list, a route and its run sheet, for a person who may read routes
-                    if List.member (Route.key model.route) [ "routes", "plan" ] && List.member "route.read" user.permissions then
+                    if List.member (Route.key model.route) [ "routes", "plan", "dispatch" ] && List.member "route.read" user.permissions then
                         routesStep model (RoutePages.enter (routesEnv model) model.route model.routes)
 
                     else

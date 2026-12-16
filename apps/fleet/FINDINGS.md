@@ -164,7 +164,7 @@ where, workaround. Slice 1 and 2 only; extend as the app grows.
 ## K1 (B19): server onto klar-go
 
 - Server size: 9 934 -> 9 372 non-test Go lines. The application no longer has its own sessions, idempotency or audit tables; klar-go keeps `klar_sessions`, `klar_idempotency` and `klar_audit` (migration 6 moves the audit rows over).
-- KLAR-GO GAP: `server/upload.go` is a route of its own because a multipart body cannot be hashed as one JSON value for the idempotency key; it stays until klar-go has multipart keys hashed over the parts. Also: `Content-Language` on API answers, `App.Serve` for a wrapping handler, and a fact that outlives a refusal (`afterRollback`). All four are listed in SPEC.md.
+- KLAR-GO GAP (the upload route is fixed in F17: `server/upload.go` was deleted, the route is `App.Upload`):  `Content-Language` on API answers, `App.Serve` for a wrapping handler, and a fact that outlives a refusal (`afterRollback`). All four are listed in SPEC.md.
 - Test race, not a server change: browser case F10 failed in 1 of 2 full runs because it waited for `/shift|bay/i` in the confirm dialog, and the dialog's own text ("a free loading bay and a confirmed shift") matches before the server has answered, so the case read the confirm text as the refusal. The case now asks the server for the refusal first and waits for that exact message in the dialog. Lesson for every app: a wait for words in a dialog must not match the dialog's own explanation.
 
 ## F11 (B19): sequence editor
@@ -197,3 +197,5 @@ where, workaround. Slice 1 and 2 only; extend as the app grows.
 
 - F16 dashboard: Chart.gaugeRemote takes a Float only, so a day with no stop that has a time window (rate unknown) draws 0 % in the red zone; the page cannot say "no data" on the gauge. Workaround: none (value 0). Library request: let a gauge remote show its empty text for a missing value.
 - F16: Stat.onClick would make a tile a drill-down link, but it takes a message, not an address, so tiles are not clickable; the donut is the drill-down.
+
+- F17 (16 Dec 2026): `Kanban` with a server that may refuse works as its page says; the bookkeeping (kept columns, kept `Move`, round, `saves`) is the same for both boards and lives in `Page/Dispatch/Lane.elm`. A 422 answers a general line ("Some fields need attention.") and the rule in `fields`: the board shows the field text. The toast's Undo has to be sent against the version the answer gave, not the board's (the board is reloaded after the move and may not have arrived). `Kanban` column labels are fixed strings in the columns, so a language switch needs a reload to translate them (a library request: labels from a function of the locale). The move panel's destination `select` answers `input` and `change` events together; a browser case that sends only `change` does nothing.

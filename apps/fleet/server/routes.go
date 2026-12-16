@@ -9,8 +9,7 @@ import (
 	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
-// read, write and query register a route on klar; upload (upload.go) is the one route klar
-// cannot carry. Sign-in, sign-out, the session and health are klar's own. Tests walk the
+// read, write, query and upload register a route on klar. Sign-in, sign-out, the session and health are klar's own. Tests walk the
 // routes through s.app.Routes().
 func (s *Server) read(pattern, permission string, h handler) {
 	s.app.Route(pattern, permission, s.handle(h))
@@ -18,6 +17,12 @@ func (s *Server) read(pattern, permission string, h handler) {
 
 func (s *Server) write(pattern, permission string, h handler) {
 	s.app.Route(pattern, permission, s.handle(h))
+}
+
+// upload is a change whose body is multipart/form-data of at most maxBytes; the handler reads
+// the parts with c.Parts().
+func (s *Server) upload(pattern, permission string, maxBytes int64, h handler) {
+	s.app.Upload(pattern, permission, maxBytes, s.handle(h))
 }
 
 func (s *Server) query(pattern, permission string, h handler) {
@@ -70,6 +75,7 @@ func (s *Server) registerTable() {
 	// The permission depends on the target state (dispatch, or execute for out and completed),
 	// so routeStatus checks it itself.
 	s.write("POST /api/routes/{id}/status", anySignedIn, s.routeStatus)
+	s.read("GET /api/board/{date}", "route.read", s.board)
 	s.read("GET /api/plan/counts", "route.read", s.planCounts)
 	s.read("GET /api/plan/{date}/run-sheets", "route.read", s.planRunSheets)
 	s.write("POST /api/plan/{date}/suggest", "route.plan", s.planSuggest)
