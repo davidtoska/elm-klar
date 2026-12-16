@@ -192,8 +192,10 @@ onCtrlEnter : msg -> Attribute msg
 
 Sends this message when the user presses Ctrl+Enter (Cmd+Enter on a Mac) in
 the text area, the usual key to send a comment or a note. The key press is
-cancelled, so no new line is added; a plain Enter still adds one, and the Enter
-that confirms a word in an input method sends nothing. Default: none.
+cancelled and goes no further, so no new line is added and a page-level
+`Klar.Shortcut` or a `keydown` handler higher up on the same keys does not fire as
+well; a plain Enter still adds one, and the Enter that confirms a word in an input
+method sends nothing. Default: none. The same as `MarkdownEditor.onCtrlEnter`.
 
     TextArea.onCtrlEnter SaveNote
 

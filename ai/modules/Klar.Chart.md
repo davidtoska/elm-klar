@@ -361,8 +361,16 @@ is 0 to 100). The zone the value falls in (see `thresholds`) decides the color.
 
 The value is written in the middle unless `centerLabel` says otherwise. A value
 outside the scale fills the arc completely or not at all but is written as it is.
-A value that is not a number (NaN, infinity) is a missing measurement: the arc
-stays empty, the middle shows a dash and screen readers hear "No value".
+A value that is not a number (NaN, infinity) is a missing measurement: the ring is
+the neutral track with no zone color, the middle shows a dash and screen readers hear
+"No value", or the `emptyText` when it is given (shown under the dash in place of
+the caption, so give a gauge that can be empty a `title` to say what it measures).
+Screen readers then find an image named by its title, caption and that text, with no
+`aria-valuenow`, so a missing value is never read as 0 %. A value the application
+does not have is written as `0 / 0`, never 0:
+
+    Chart.gauge [ Chart.title "On time", Chart.emptyText "No deliveries today", Chart.unit "%" ]
+        (Maybe.withDefault (0 / 0) model.onTimeRate)
 
 ### `meter`
 
@@ -387,7 +395,7 @@ The title and the value are written above the track, and the two ends of the
 scale below it. A meter is flat and as wide as its container, so it fits where
 a gauge would take too much room. A value that is not a number is a missing
 measurement: the value is a dash, the track has no marker and screen readers hear
-"No value".
+"No value"; with `emptyText` that text replaces the dash and is what they hear.
 
 ### `sparkline`
 
@@ -528,6 +536,17 @@ from 14:05" when the last refresh failed).
     Chart.gaugeRemote [ Chart.centerCaption "of capacity", Chart.onRetry Reload ]
         (Remote.map .utilization model.warehouse)
 
+Data that arrived but has no value for today (a `Maybe Float`) is a missing
+measurement, not 0, so it is never drawn in the lowest zone: map it to `0 / 0` and
+give the text to show with `emptyText` (see `gauge`).
+
+    Chart.gaugeRemote
+        [ Chart.centerCaption "on time"
+        , Chart.emptyText "No deliveries with a time window today"
+        , Chart.onRetry Reload
+        ]
+        (Remote.map (.onTimeRate >> Maybe.withDefault (0 / 0)) model.dashboard)
+
 ### `meterRemote`
 
 ```elm
@@ -538,6 +557,8 @@ A meter from a `Remote`, with every state of `gaugeRemote`.
 
     Chart.meterRemote [ Chart.title "Warehouse fill", Chart.onRetry Reload ]
         (Remote.map .fill model.warehouse)
+
+A missing value is `0 / 0` with an `emptyText`, as for `gaugeRemote`.
 
 ### `sparklineRemote`
 
@@ -1688,5 +1709,6 @@ emptyText : String -> Attribute msg
 
 The text of the empty state, shown when there is nothing to draw: no series,
 no values, or a donut whose slices add up to 0. The default is "No data to show".
-A sparkline uses it as its accessible label. A gauge and a meter always have a
-value, so they never show it.
+A sparkline uses it as its accessible label. A gauge or a meter with no value (see
+`gauge`) shows it in place of its caption (gauge) or its value (meter) and says it to
+screen readers; without it they show a dash and say "No value".

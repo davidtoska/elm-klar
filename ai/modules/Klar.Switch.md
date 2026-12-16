@@ -287,9 +287,10 @@ id : String -> Attribute msg
 
 The DOM id of the switch, for moving focus to it with `Klar.focus`. No id is
 set by default. The label, the hint and the error message get the ids
-`<id>-label`, `<id>-description` and `<id>-error`. Without an id they are made
-from the label (or the `ariaLabel`), so give switches that share a text and show
-a hint or an error (the rows of a table) an id each.
+`<id>-label`, `<id>-description` and `<id>-error`. Without an id the label has
+no id (it names the switch as an `aria-label`), and the hint and the error get an
+id made from the label, hint and error texts together, so two switches only share
+an id when all their texts are equal: give those (the rows of a table) an id each.
 
 ### `settings`
 

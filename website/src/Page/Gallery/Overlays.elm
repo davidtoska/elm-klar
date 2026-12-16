@@ -24,6 +24,7 @@ import Klar.Format as Format
 import Klar.Icon as Icon exposing (Icon)
 import Klar.Kbd as Kbd
 import Klar.Layout as Layout
+import Klar.ListItem as ListItem
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Menu as Menu
 import Klar.Modal as Modal
@@ -1549,6 +1550,26 @@ contextSection playground model =
             , code = Just contextMenuCode
             }
             (orderList playground model contextSamples (contextRow playground model))
+        , Doc.configuredExample playground
+            [ "ListItem" ]
+            { title = "List rows with a context menu"
+            , description = Just "The rows of one ListItem.list open the same menu with ListItem.contextMenu: right-click, long press, or Tab to a row and press Shift+F10. A row with onClick keeps focus on its button."
+            , code = Just listItemContextCode
+            }
+            (ListItem.list []
+                (List.map
+                    (\order ->
+                        ListItem.view
+                            [ ListItem.id (contextRowId order ++ "-li")
+                            , ListItem.onClick (OpenOrder (contextRowId order ++ "-li") order)
+                            , ListItem.meta order.city
+                            , ListItem.contextMenu ContextMsg model.context order
+                            ]
+                            (Types.orderIdText order.id ++ " · " ++ order.customer)
+                    )
+                    (remaining model contextSamples)
+                )
+            )
         ]
 
 
@@ -2673,6 +2694,24 @@ Tooltip.wrap [ Tooltip.shortcut (Shortcut.mod (Shortcut.char 'k')) ]
 
 -- a badge or a truncated text: the wrapper takes focus and is described
 Tooltip.wrap [ Tooltip.focusable ] "A long hint" (\\_ -> Badge.view [ Badge.tone Info ] "Hover over me")"""
+
+
+listItemContextCode : String
+listItemContextCode =
+    """ListItem.list []
+    (List.map
+        (\\order ->
+            ListItem.view
+                [ ListItem.id ("order-" ++ order.id)
+                , ListItem.onClick (OpenOrder order)
+                , ListItem.contextMenu ContextMsg model.context order
+                ]
+                order.number
+        )
+        orders
+    )
+
+-- one ContextMenu.view ContextMsg ... model.context serves all rows"""
 
 
 contextMenuCode : String

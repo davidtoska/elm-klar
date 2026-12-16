@@ -36,6 +36,7 @@ type alias Model =
     , workspace : Splitter.State
     , center : Splitter.State
     , filters : Splitter.State
+    , narrow : Splitter.State
     }
 
 
@@ -44,6 +45,7 @@ type Msg
     | WorkspaceMsg Splitter.Msg
     | CenterMsg Splitter.Msg
     | FiltersMsg Splitter.Msg
+    | NarrowMsg Splitter.Msg
     | Select Int
     | SaveLayout
     | RestoreLayout
@@ -58,6 +60,7 @@ init =
     , workspace = Splitter.init "workspace" [ Splitter.percent 18, Splitter.percent 47, Splitter.percent 35 ]
     , center = Splitter.init "workspace-center" [ Splitter.percent 60, Splitter.percent 40 ]
     , filters = Splitter.init "filters-split" [ Splitter.percent 28, Splitter.percent 72 ]
+    , narrow = Splitter.init "narrow-split" [ Splitter.percent 40, Splitter.percent 60 ]
     }
 
 
@@ -101,6 +104,13 @@ update msg model =
             in
             ( { model | filters = split }, Cmd.map FiltersMsg cmd )
 
+        NarrowMsg inner ->
+            let
+                ( split, cmd ) =
+                    Splitter.update inner model.narrow
+            in
+            ( { model | narrow = split }, Cmd.map NarrowMsg cmd )
+
         Select index ->
             ( { model | selected = index }, Cmd.none )
 
@@ -141,6 +151,7 @@ view playground locale model =
         [ masterDetailExample playground locale model
         , workspaceExample playground locale model
         , foldExample playground locale model
+        , narrowExample playground locale model
         ]
 
 
@@ -384,6 +395,31 @@ FiltersToggled ->
                     ]
                 )
             ]
+        )
+
+
+narrowExample : Config.Config -> Locale -> Model -> Html Msg
+narrowExample playground locale model =
+    Doc.configuredExample playground
+        [ "Splitter", "Card", "ListItem" ]
+        { title = "Stacked on a narrow screen"
+        , description = Just "This splitter has stackBelow 700: when the splitter is narrower than 700 pixels (a phone, or a window made smaller) its panes lie one above the other, each as high as the splitter, and the separators go away. Make the window narrower to see it. The page keeps no width of its own."
+        , code = Just """Splitter.view NarrowMsg
+    [ Splitter.height 260, Splitter.stackBelow 700 ]
+    model.narrow
+    [ Splitter.pane "Filters" filters
+        |> Splitter.minPixels 180
+    , Splitter.pane "Results" results
+    ]"""
+        }
+        (framed playground
+            (Splitter.view NarrowMsg
+                (Options.klarSplitter playground (List.concat [ Config.keep playground "Splitter" "height" (Splitter.height 260), Config.keep playground "Splitter" "stackBelow" (Splitter.stackBelow 700), Config.keep playground "Splitter" "settings" (Splitter.settings (Settings.withLocale locale Settings.default)) ]))
+                model.narrow
+                [ Splitter.pane "Filters" (filterPanel playground) |> Splitter.minPixels 180
+                , Splitter.pane "Results" (resultList playground locale)
+                ]
+            )
         )
 
 

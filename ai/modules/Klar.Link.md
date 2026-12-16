@@ -218,10 +218,10 @@ opens nothing in a tab, and the link is never taken over by
     -- a file you build here (a few hundred kilobytes at most):
     Link.view [] (Link.download { fileName = "orders.csv", mimeType = "text/csv", content = csv }) "Download"
 
-    -- a file the server makes, from the query of a ServerList / Table:
+    -- a file the server makes, from the query of a ServerList / Table (see below):
     Link.view [ Link.icon Icon.download ]
         (Link.serverFile
-            { url = "/api/orders/export.csv?" ++ ordersQuery
+            { url = "/api/orders/export.csv" ++ ordersQuery request
             , fileName = "orders.csv"
             }
         )
@@ -233,9 +233,54 @@ token sign-in, fetch the file with `Http` and save it with `File.Download.bytes`
 The server must also answer an error with a status and not with a page, or the
 browser saves that page under `fileName`.
 
-Build `ordersQuery` from the same state as the list (the `ServerList` params
-you send to the list endpoint), so the file holds what the table shows. An empty
-`fileName` becomes `download`.
+An empty `fileName` becomes `download`.
+
+**A CSV file of a server list, with its current query, in one click.** Build the
+query of the file with the same function that builds the request to the list's
+endpoint, so the file holds the rows the table shows (all of them that match,
+not only the page: the export endpoint ignores `offset` and `limit`). A
+`ServerList.Request` has the fields `query`, `rule` and `params`, and
+`ServerList.query`, `ServerList.rule` and `ServerList.params` read the same
+three from the state, so one function serves both. The link is drawn from the
+state, so it always carries the current search, sort, filters and the page's
+own parameters; there is nothing to fetch first and no second click.
+`ServerList.toQueryString` is the address of the page, not the request to your
+API: do not send it to the server.
+
+    import Html exposing (Html)
+    import Json.Encode as Encode
+    import Klar.Icon as Icon
+    import Klar.Link as Link
+    import Klar.Rule as Rule
+    import Klar.ServerList as ServerList
+    import Klar.Table as Table
+    import Url.Builder
+
+    -- one function for the list endpoint and the file: a ServerList.Request fits it too
+    ordersQuery : { a | query : Table.Query, rule : Rule.Rule, params : List ( String, String ) } -> String
+    ordersQuery request =
+        Url.Builder.toQuery
+            (Url.Builder.string "search" request.query.search
+                :: Url.Builder.string "rule" (Encode.encode 0 (Rule.encode request.rule))
+                :: List.map (\( name, value ) -> Url.Builder.string name value) request.params
+            )
+
+    exportLink : ServerList.State id row -> Html msg
+    exportLink list =
+        Link.view [ Link.icon Icon.download ]
+            (Link.serverFile
+                { url =
+                    "/api/orders/export.csv"
+                        ++ ordersQuery { query = ServerList.query list, rule = ServerList.rule list, params = ServerList.params list }
+                , fileName = "orders.csv"
+                }
+            )
+            "Export all matching orders"
+
+`Url.Builder.toQuery` starts with the `?` (and is empty for no parameters). The
+sort, when the file should follow it, is `request.query.sort` in the same function.
+A `401` on such a link is a download that fails in the browser, not a message to
+the application: show the link only to a signed-in user.
 
 ## Attributes
 

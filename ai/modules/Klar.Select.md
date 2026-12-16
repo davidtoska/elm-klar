@@ -499,7 +499,25 @@ optionLabel : Option id -> String
 
 The text people see and search: the second argument of `option`. Like
 `optionValue`, it reads any `Select.Option`, also those of `MultiSelect`,
-`Autocomplete` and `Transfer`.
+`Autocomplete` and `Transfer`. It is exactly the text you gave: the group,
+description, meta and disabled flag do not change it, and Klar does not
+translate it, so build the options from the `Locale` (a function
+`Locale -> List (Select.Option id)`) and the label follows the language.
+
+To show the name of the chosen value elsewhere on the page (a summary, a
+confirmation), look it up in the same options the select shows; there is no
+list of names to keep on the side:
+
+    chosenName : List (Select.Option id) -> Select.State id -> Maybe String
+    chosenName opts state =
+        opts
+            |> List.filter (\opt -> Just (Select.optionValue opt) == Select.value state)
+            |> List.head
+            |> Maybe.map Select.optionLabel
+
+With `serverSearch` the options are only the latest hits, so the chosen option
+may no longer be among them: keep the option you got from the server next to
+the value (or give it back with `setOption`) when you need its label later.
 
 ### `filter`
 

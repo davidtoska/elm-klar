@@ -1078,8 +1078,11 @@ outside : Form step fields values -> List (Problem step) -> State step -> State 
 Gives the form the problems of something it does not hold itself, such as
 the rule builder of a price rule. They count like the form's own: they are in
 `problems`, `toValues` fails while they stand, the stepper marks their step, and
-`summary` lists them once their step has been tried (`advance`, `reveal`,
-`rejected`). Each is a `Problem` you write by hand; its `field` is the DOM id of
+`summary` lists them as it lists the form's own: after a try (`submit`,
+`advance`, `reveal`, `rejected`) until their step has no problems left, then
+not again before the next try. A step whose last problem goes with this call
+leaves the summary at once, so a field the user leaves later with a problem
+shows it under the field only. Each is a `Problem` you write by hand; its `field` is the DOM id of
 the element the summary moves the focus to, and its `step` the step it belongs
 to.
 
@@ -1098,13 +1101,20 @@ problem : Field c -> String -> Problem step
 A message from the server tied to a field. Map the backend's own field type
 to a handle once, in the application:
 
-    fromBackend : Backend.Problem -> Form.Problem step
-    fromBackend p =
+    type BackendField
+        = Name
+        | Country
+
+    type alias BackendProblem =
+        { field : BackendField, message : String }
+
+    fromBackend : { f | name : Form.Field String, country : Form.Field String } -> BackendProblem -> Form.Problem step
+    fromBackend f p =
         case p.field of
-            Backend.Name ->
+            Name ->
                 Form.problem f.name p.message
 
-            Backend.Country ->
+            Country ->
                 Form.problem f.country p.message
 
 The label and the step are filled in from the declaration. A field in a row has
@@ -1129,13 +1139,24 @@ row is found for you, so the mapping needs no `List.drop`. `Nothing` when the
 group has no row at that position, for example because the user has removed it
 since.
 
-    fromBackend : Backend.Problem -> Form.State Step -> Maybe (Form.Problem Step)
-    fromBackend p state =
+    type BackendField
+        = ContactEmail Int
+        | Name
+
+    type alias BackendProblem =
+        { field : BackendField, message : String }
+
+    fromBackend :
+        { f | name : Form.Field String, contacts : Form.Field (Form.Rows { row | email : Form.Field String }) }
+        -> BackendProblem
+        -> Form.State step
+        -> Maybe (Form.Problem step)
+    fromBackend f p state =
         case p.field of
-            Backend.ContactEmail position ->
+            ContactEmail position ->
                 Form.problemInRow f.contacts position .email p.message state
 
-            Backend.Name ->
+            Name ->
                 Just (Form.problem f.name p.message)
 
 Hand the list to `rejected` (`List.filterMap` drops the `Nothing`s).
@@ -1354,6 +1375,10 @@ currentStep : Form step fields values -> State step -> Maybe step
 
 The step the form is on, or `Nothing` in a form that was declared without
 steps.
+
+    type Step
+        = Company
+        | Contacts
 
     case Form.currentStep form model.form of
         Just Company ->

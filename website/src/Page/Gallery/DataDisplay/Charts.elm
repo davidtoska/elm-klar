@@ -664,7 +664,7 @@ gaugeExamples playground locale =
     [ Doc.configuredExample playground
         [ "Chart" ]
         { title = "Gauge"
-        , description = Just "The zone the value falls in colors the arc, and screen readers hear the zone's name after the value (“84 %, High”). The light track is a lighter step of the same color, so the state can be read along the whole arc. Values outside the scale are clipped."
+        , description = Just "The zone the value falls in colors the arc, and screen readers hear the zone's name after the value (“84 %, High”). The light track is a lighter step of the same color, so the state can be read along the whole arc. Values outside the scale are clipped. A value the application does not have is written as 0 / 0 (never 0): the ring is the neutral track, the middle shows a dash, and emptyText says why under it and to screen readers (without it they hear “No value”). Give such a gauge a title."
         , code = Just """Chart.gauge
     [ Chart.range 0 100
     , Chart.thresholds
@@ -673,12 +673,16 @@ gaugeExamples playground locale =
         , { upTo = 100, label = "Critical", tone = Danger }
         ]
     ]
-    84"""
+    84
+
+-- a missing value: 0 / 0, not 0
+Chart.gauge [ Chart.title "On time", Chart.emptyText "No deliveries today" ] (0 / 0)"""
         }
         (Layout.row (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "gap" (Layout.gap 8), Config.keep playground "Layout" "wrap" Layout.wrap, Config.keep playground "Layout" "alignStart" Layout.alignStart ]))
             [ gauge "Low" 35 (Options.klarChart playground (List.concat [ Config.keep playground "Chart" "thresholds" (Chart.thresholds zones), Config.keep playground "Chart" "unit" (Chart.unit "%"), Config.keep playground "Chart" "centerCaption" (Chart.centerCaption "Utilization") ]))
             , gauge "High" 84 (Options.klarChart playground (List.concat [ Config.keep playground "Chart" "thresholds" (Chart.thresholds zones), Config.keep playground "Chart" "unit" (Chart.unit "%"), Config.keep playground "Chart" "centerCaption" (Chart.centerCaption "Utilization") ]))
             , gauge "Critical" 97 (Options.klarChart playground (List.concat [ Config.keep playground "Chart" "thresholds" (Chart.thresholds zones), Config.keep playground "Chart" "unit" (Chart.unit "%"), Config.keep playground "Chart" "centerCaption" (Chart.centerCaption "Utilization") ]))
+            , gauge "On time" (0 / 0) (Options.klarChart playground (List.concat [ Config.keep playground "Chart" "emptyText" (Chart.emptyText (Locale.pick locale { en = "No deliveries today", nb = "Ingen leveranser i dag" })) ]))
             , gauge "Another scale" 150 (Options.klarChart playground (List.concat [ Config.keep playground "Chart" "range" (Chart.range 0 200), Config.keep playground "Chart" "centerCaption" (Chart.centerCaption "Orders") ]))
             , gauge "Outside the scale" 130 (Options.klarChart playground (List.concat [ Config.keep playground "Chart" "thresholds" (Chart.thresholds zones), Config.keep playground "Chart" "centerCaption" (Chart.centerCaption "Clipped") ]))
             ]

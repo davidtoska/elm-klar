@@ -272,6 +272,9 @@ again, for a change that can move the row to another page or out of the list.
 selection that reaches over several pages, or "Select all N matching", is a `target`:
 the ids picked, or the query, the rule and the exceptions, for the application to
 fulfil in its backend (a bulk action, a CSV file of all the matching rows).
+A CSV file of all the rows that match the current query, in one click, is a
+`Link.serverFile` whose address is built from `query`, `rule` and `params` by the same
+function that builds the request (see the example under `Link.serverFile`).
 
 ### `State`
 
@@ -347,6 +350,42 @@ To forget the old rows (signing out), put `(ServerList.init "orders" []).state` 
     -- when the user is signed in and opens the page
     follow model (ServerList.refresh model.orders)
 
+**Opening the page is not every address change.** "Follow `refresh` each time the page
+opens" means when the route comes to the list's page from another page (or the program
+starts on it), never on every address change while the page stays open. `refresh`
+always asks, a step that asks is followed by your `replaceUrl`, and `Browser.application`
+reports that address back as a change: refreshing on every change asks for ever. So a
+page has two entry points. `enter` reads the address and asks once (with the request of
+`fromQueryString` when the address changed the list, with `refresh` when it did not);
+`addressChanged` gives the address to `fromQueryString` only, which asks for nothing
+when the address is the one the list wrote itself (see "The list in the address"):
+
+    -- the route came to the orders page from another page, or the program started there
+    enterOrders : String -> Model -> ( Model, Cmd Msg )
+    enterOrders queryText model =
+        let
+            step =
+                ServerList.fromQueryString queryText model.orders
+        in
+        if List.isEmpty step.requests then
+            follow model (ServerList.refresh step.state)
+
+        else
+            follow model step
+
+    -- the address changed while the orders page stays open: Back, a link, your own replaceUrl
+    ordersAddressChanged : String -> Model -> ( Model, Cmd Msg )
+    ordersAddressChanged queryText model =
+        follow model (ServerList.fromQueryString queryText model.orders)
+
+    -- in update: which one depends on the page before
+    UrlChanged url ->
+        if model.route == Orders then
+            ordersAddressChanged (queryOf url) model
+
+        else
+            enterOrders (queryOf url) { model | route = Orders }
+
 ### `update`
 
 ```elm
@@ -398,6 +437,13 @@ problem before `got` (your `toProblem` maps the status 401 to `Remote.unauthoriz
 
             Ok _ ->
                 follow model (ServerList.update (ServerList.got request result) model.orders)
+
+This is the one way, for a list with pages and one that scrolls alike: the list has no
+signed-out message of its own, since the `Problem` the application made is already the
+fact. The answer that was kept from the list leaves it waiting; when the user has
+signed in again, follow `refresh`, which asks again for the rows on the screen. To
+forget the rows instead (another user may sign in), put
+`(ServerList.init "orders" []).state` back when signing out (see `init`).
 
 ## A list that scrolls
 
@@ -662,7 +708,8 @@ and read it when the address changes.
     UrlChanged url ->
         follow model (ServerList.fromQueryString (queryOf url) model.orders)
 
-There is no guard to write: give `fromQueryString` every address that comes, the ones
+There is no guard to write: give `fromQueryString` every address that comes while the
+page is open (never `refresh` there: that is for the page opening, see `init`), the ones
 you wrote too (`Browser.application` and `AppShell` report your own `replaceUrl`), and
 write the address only after a step that asks. What an address asks for:
 

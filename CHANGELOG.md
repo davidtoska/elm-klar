@@ -48,8 +48,22 @@ gallery first used. If you built against a source checkout, change these before 
 - A `Table` ignores messages that are not its own.
 - `Klar.TimeGrid` and `Klar.DataGrid` are exposed in `elm.json`, so their names are now
   bound by semantic versioning.
+- `ContextMenu.attrs` takes the menu's `State` (`ContextMenu.attrs ContextMsg model.context order`):
+  an element with it cancels the click after a long press and is tinted while its menu is
+  open. Put `aria-keyshortcuts="Shift+F10"` on the element that has the focus yourself.
+- A `Switch` without `Switch.id` no longer gives its label an id made from the text (the
+  label is its `aria-label`): give switches with the same label in table rows an id each.
+- `TextArea.onCtrlEnter` stops the key going further, as `MarkdownEditor.onCtrlEnter` does.
+- A gauge or meter with no value (`0 / 0`) draws a neutral ring and is an image named by
+  its text ("No value" or `Chart.emptyText`) instead of a meter at 0.
 
 ### Foundations and components
+
+- New in run 36: `ListItem.contextMenu` (a list row opens a `ContextMenu` while the list
+  stays `ul > li`), `Splitter.stackBelow` (below a width of the splitter itself the panes
+  stack and the separators go away, with a CSS container query), `Stat.href` (a KPI tile
+  that is a real link for a drill-down). CommentThread's "Show more" names the author;
+  the Form error summary settles the same way after `outside`, `set` and `answered`.
 
 - Theme (ten themes, density, light and dark mode), Settings (language, zone, today;
   `encodePreferences`/`preferencesDecoder` keep the person's language, mode and density),

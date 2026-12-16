@@ -181,8 +181,15 @@ the tags as they were before the removal, and the same id function as
 `removeId`. The tags must be unique (`==`), as their ids are: with two equal
 values the first one is taken as the removed one.
 
+    import Klar
+    import Klar.Tag as Tag
+
     type alias Warehouse =
         { name : String, code : String }
+
+    type Msg
+        = WarehouseRemoved Warehouse
+        | NoOp
 
     viewTag : Warehouse -> Html Msg
     viewTag warehouse =

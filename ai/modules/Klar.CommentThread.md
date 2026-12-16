@@ -131,8 +131,12 @@ reach it, and the body opens when they do). Which comments are open is kept in
 this `State`, so it needs no wiring beyond `update`; `acknowledge` keeps them
 open, `reset` closes them. Only bodies over 280 characters or with six line
 breaks are candidates, and a candidate gets the button only when the page
-measures it taller than the cut (when it is drawn and after each press). The
-cut is not configurable.
+measures it taller than the cut (when it is drawn, when its text changes in
+place, and after each press). The button names the author ("Show more of the
+comment by Kari"), so a list of buttons is not N times the same. A comment is
+not measured again when only its width changes (a window resize or a side panel
+that opens): until it is pressed, a body that now fits keeps its button and fade,
+and nothing is hidden. The cut is not configurable.
 
 **Kinds of entry.** A `comment` is a public reply. `internal True` marks an
 internal note (a helpdesk note only staff see): it gets a tinted box, an
@@ -142,18 +146,30 @@ system ("Ada changed status to Closed"): plain text with its time, no Markdown,
 no reply, resolve, menu or edit. Which entries a person may see is decided by
 the application before it builds the list.
 
-    -- entry.kind : Kind, with type Kind = Public | Note | StatusChange
-    entries
-        |> List.map
-            (\entry ->
-                case entry.kind of
-                    StatusChange ->
-                        Thread.event { id = entry.id, text = entry.body, at = entry.at }
+    import Klar.CommentThread as Thread
+    import Time
 
-                    _ ->
-                        Thread.comment { id = entry.id, author = entry.author, body = entry.body, at = entry.at }
-                            |> Thread.internal (entry.kind == Note)
-            )
+    type Kind
+        = Public
+        | Note
+        | StatusChange
+
+    type alias Entry =
+        { id : String, kind : Kind, author : String, body : String, at : Time.Posix }
+
+    threadComments : List Entry -> List (Thread.Comment String)
+    threadComments entries =
+        entries
+            |> List.map
+                (\entry ->
+                    case entry.kind of
+                        StatusChange ->
+                            Thread.event { id = entry.id, text = entry.body, at = entry.at }
+
+                        _ ->
+                            Thread.comment { id = entry.id, author = entry.author, body = entry.body, at = entry.at }
+                                |> Thread.internal (entry.kind == Note)
+                )
 
 **Per-comment menu and editing.** `menu` adds a "more" button to each comment
 that opens a [Klar.Menu](Klar.Menu.md) with your items; its state lives in this

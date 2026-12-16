@@ -42,6 +42,7 @@ toPercent : Share -> Float
 -- Attributes
 type Attribute msg  -- opaque: no constructors are exposed
 stacked : Attribute msg
+stackBelow : Int -> Attribute msg
 height : Int -> Attribute msg
 fillRest : Attribute msg
 settings : Settings.Settings -> Attribute msg
@@ -125,6 +126,12 @@ container has (a phone), the splitter scrolls sideways, or downwards when it is
 `stacked`, so that no pane is cut off. Only the two panes beside a separator change when it
 moves, and the content of every pane is drawn all the time, also in a pane that is
 folded away. Right-to-left languages are not mirrored yet.
+
+Narrow screens: give a side-by-side splitter `stackBelow 900` and it lays its panes
+one above the other, each as high as the splitter and with no separators, whenever
+the splitter itself is narrower than 900 pixels (a phone, a narrow column, a window
+made smaller). The stylesheet decides it from the width of the splitter, so the
+page needs no resize message and no `model.narrow` of its own.
 
 ## View
 
@@ -370,7 +377,8 @@ separatorId : Int -> State -> String
 
 The DOM id of the separator after the pane at this place (`0` is the separator
 between the first and the second pane), for `Klar.focus`: the place for the focus
-when a button inside a pane folds that pane away.
+when a button inside a pane folds that pane away. Below the width of `stackBelow`
+the separators are not drawn and cannot take the focus.
 
     Klar.focus (Splitter.separatorId 0 model.split) NoOp
 
@@ -424,6 +432,38 @@ stacked : Attribute msg
 The panes lie one above the other, with horizontal separators, instead of side
 by side. The keyboard then moves a separator with `Up` and `Down`. The default is
 side by side.
+
+### `stackBelow`
+
+```elm
+stackBelow : Int -> Attribute msg
+```
+
+Below this width in pixels, the width of the splitter itself and not of the
+window, the panes lie one above the other in their order and the separators are
+gone: not drawn, not a tab stop and not read by screen readers. The splitter keeps
+its height (`height`, `fillRest` or its parent's), each pane is as high as the
+splitter and scrolls inside itself, and the splitter scrolls downwards from one pane
+to the next. So content that fills its pane (a `Klar.VirtualList`, a table with a
+sticky header, a `Layout.fillRest` stack) works the same narrow and wide. The sizes in
+the state are kept and come back when the splitter is wide again; a folded pane
+stays folded, so a page that folds a pane gives the user its own button to open it.
+A focused separator that goes away takes the focus with it, to the page.
+
+The default is never: the panes stay side by side however narrow the splitter is,
+and scroll sideways when their `minPixels` do not fit. A `stacked` splitter, and a
+number of 0 or less, ignore it. Decide it once in the view, not from the model:
+adding or removing it (or `stacked`) draws the splitter anew, and the panes lose
+their scroll positions and the focus. The parent must give the splitter a width (a
+block, a flex or grid cell): inside a box that is as wide as its content (an inline
+block, a dialog sized to its content) the splitter has no width of its own. The
+rules come in a `style` element beside the splitter, so a Content Security Policy
+must allow inline styles, as for `Klar.css`.
+
+    Splitter.view SplitterMsg
+        [ Splitter.height 640, Splitter.stackBelow 900 ]
+        model.split
+        panes
 
 ### `height`
 

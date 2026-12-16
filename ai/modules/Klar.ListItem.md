@@ -31,6 +31,7 @@ selected : Bool -> Attribute msg
 disabled : Bool -> Attribute msg
 id : String -> Attribute msg
 rowAriaLabel : String -> Attribute msg
+contextMenu : (ContextMenu.Msg a -> msg) -> ContextMenu.State a -> a -> Attribute msg
 
 -- Lists
 type ListAttribute msg  -- opaque: no constructors are exposed
@@ -307,7 +308,38 @@ An accessible name (`aria-label`) for the button or link of the row, which
 only screen readers hear. It replaces the text of the row when a screen reader
 reads it, so use it only when the title and the secondary text would not make
 sense out of context. A row that is neither a button nor a link (it has no
-`onClick` or `href`) is plain content and ignores it.
+`onClick` or `href`) is plain content and ignores it, unless it has a
+`contextMenu`: then its `li` takes the focus and this is its name.
+
+### `contextMenu`
+
+```elm
+contextMenu : (ContextMenu.Msg a -> msg) -> ContextMenu.State a -> a -> Attribute msg
+```
+
+Makes the row open a [Klar.ContextMenu](Klar.ContextMenu.md) for `what`: on a
+right-click, on the context menu key or `Shift+F10` while the row has the focus,
+and on a long press of a finger. It is `ContextMenu.attrs` on the row's `li`, so
+the whole row opens the menu (the `trailing` slot too, unless a control there
+has a menu of its own) and is tinted while it is open; a long press opens only
+the menu, not the row. The `li` stays a direct child of the list, so the markup
+is a valid list. For the keyboard: a row with `onClick` or `href` keeps the
+focus on its button or link, which carries `aria-keyshortcuts` for a screen
+reader; any other row's `li` takes the focus with `Tab` and is named by its
+`rowAriaLabel`, or else by its title (`aria-labelledby` when the row has an `id`,
+`aria-label` otherwise). Give the row an `id`, so that focus comes back to it when
+the menu closes. Each plain row is one more tab stop: a long list whose rows
+need not be tab stops is a [Klar.VirtualList](Klar.VirtualList.md) with its own
+arrow-key focus and `ContextMenu.attrs` on its rows. The menu opens on a
+`disabled` row too; its items decide what can be done. There is no menu by
+default; `content` ignores it.
+
+    ListItem.view
+        [ ListItem.id ("order-" ++ order.id)
+        , ListItem.onClick (OpenOrder order)
+        , ListItem.contextMenu ContextMsg model.context order
+        ]
+        order.number
 
 ## Lists
 

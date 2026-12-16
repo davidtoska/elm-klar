@@ -377,6 +377,10 @@ pinned copy no `id`: it is a visual duplicate, hidden from screen readers.
         }
         model.list
 
+    type Row
+        = Heading String
+        | Item String
+
     pinnedHeading : Row -> Maybe (Html msg)
     pinnedHeading row =
         case row of

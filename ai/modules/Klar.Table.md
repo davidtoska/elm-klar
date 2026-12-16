@@ -639,8 +639,15 @@ for tens of thousands, because every value is turned into text again each time. 
 for many rows, make the work once, when the rows arrive, and keep the result in your
 model instead of the `List`:
 
+    import Klar.Remote as Remote
+
+    type Msg
+        = Loaded (List Order)
+        | LoadFailed
+
+    -- in update
     Loaded orders ->
-        { model | orders = Loaded (Table.prepareRows locale columns (Array.fromList orders)) }
+        { model | orders = Remote.Loaded (Table.prepareRows locale columns (Array.fromList orders)) }
 
     Table.remotePrepared model.orders
 
@@ -2292,8 +2299,15 @@ looks in, and for each sortable column the rows in order. Make them once, when t
 rows arrive or change, and keep them in your model instead of the `Array`; give
 them to the table with `remotePrepared`.
 
+    import Klar.Remote as Remote
+
+    type Msg
+        = Loaded (List Order)
+        | LoadFailed
+
+    -- in update
     Loaded orders ->
-        { model | orders = Loaded (Table.prepareRows locale columns (Array.fromList orders)) }
+        { model | orders = Remote.Loaded (Table.prepareRows locale columns (Array.fromList orders)) }
 
 They are made for one locale and one list of columns. A table that is given other
 columns or another locale shows the right rows all the same, but works them out

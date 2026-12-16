@@ -3227,6 +3227,7 @@
       ],
       "related": [
         "Klar.VirtualList",
+        "Klar.ContextMenu",
         "Klar.ErrorState",
         "Klar.Locale",
         "Klar.Table"
@@ -3759,6 +3760,7 @@
         "isOpen"
       ],
       "related": [
+        "Klar.ListItem",
         "Klar.Menu",
         "Klar.Overlay",
         "Klar.AppShell",
@@ -5042,6 +5044,7 @@
       "related": [
         "Klar.Theme",
         "Klar.Chart",
+        "Klar.Link",
         "Klar.Locale",
         "Klar.Remote"
       ],

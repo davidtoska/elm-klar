@@ -10,6 +10,7 @@ import Klar.Card as Card
 import Klar.Format as Format
 import Klar.Icon as Icon
 import Klar.Layout as Layout
+import Klar.Link as Link
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Problem, Remote)
 import Klar.RemoteView as RemoteView
@@ -189,6 +190,8 @@ Stat.view [ Stat.label "Loading", Stat.remote Remote.Loading (\\_ -> []) ]
 
 Stat.view [ Stat.label "Alerts", Stat.int 37, Stat.icon Icon.bell, Stat.onClick OpenAlerts ]
 
+Stat.view [ Stat.label "Late orders", Stat.int 12, Stat.href (Link.internal "/orders?status=late") ]
+
 Stat.view [ Stat.label "Backlog", Stat.int 218, Stat.deltaBy 7, Stat.deltaLabel "orders since yesterday", Stat.lowerIsBetter ]
 
 Stat.view [ Stat.label "Perfect orders", Stat.value "96.2%", Stat.deltaPoints 1.1 ]"""
@@ -232,6 +235,17 @@ Stat.view [ Stat.label "Perfect orders", Stat.value "96.2%", Stat.deltaPoints 1.
                                         )
                                     )
                                 , Config.keep playground "Stat" "onClick" (Stat.onClick Clicked)
+                                , Config.keep playground "Stat" "settings" (Stat.settings (Settings.withLocale locale Settings.default))
+                                ]
+                            )
+                        )
+                    , Stat.view
+                        (Options.klarStat playground
+                            (List.concat
+                                [ Config.keep playground "Stat" "label" (Stat.label "A link to a page")
+                                , Config.keep playground "Stat" "int" (Stat.int 12)
+                                , Config.keep playground "Stat" "caption" (Stat.caption "Opens the component list")
+                                , Config.keep playground "Stat" "href" (Stat.href (Link.internal "#/components"))
                                 , Config.keep playground "Stat" "settings" (Stat.settings (Settings.withLocale locale Settings.default))
                                 ]
                             )
