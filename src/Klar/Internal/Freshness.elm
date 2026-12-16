@@ -185,7 +185,8 @@ lands on it reads it whole. Its first child is a polite live region that is
 always there, with the text the component gives for the state (`"Loading events"`
 while loading, `""` once the data is there), so the change is announced; a live region
 that comes in together with its text often is not. The component's own classes and
-attributes go in the list; `wrap` goes inside it, around the data.
+attributes go in the list; `wrap` goes inside it, around the data. The id is an
+attribute, and an empty id draws none (never `id=""`).
 
     Freshness.region config.id
         [ Internal.cls [ "klar-timeline" ] ]
@@ -209,7 +210,17 @@ attributes go in the list; `wrap` goes inside it, around the data.
 -}
 region : String -> List (Html.Attribute msg) -> String -> List (Html msg) -> Html msg
 region id attributes spoken children =
-    Html.div (Attr.id id :: Attr.tabindex -1 :: Internal.cls [ "klar-region" ] :: attributes)
+    -- the id as an attribute, and none for an empty id: Elm removes an `Attr.id`
+    -- property by writing "", and an empty id counts as a duplicate
+    Html.div
+        ((if id == "" then
+            identity
+
+          else
+            (::) (Attr.attribute "id" id)
+         )
+            (Attr.tabindex -1 :: Internal.cls [ "klar-region" ] :: attributes)
+        )
         (Html.span [ Internal.cls [ "klar-sr-only" ], Attr.attribute "role" "status" ] [ Html.text spoken ]
             :: children
         )

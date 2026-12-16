@@ -129,7 +129,9 @@ blockRows ctx slotAt =
             Window.window virtualWindow ctx.geometry ctx.model.scroll
 
         -- every row is keyed by its position, so a skeleton row that holds the
-        -- focus becomes the loaded row in place and keeps it
+        -- focus becomes the loaded or failed row in place and keeps it; so all three
+        -- draw the row's id as an attribute (Elm removes an `Attr.id` property by
+        -- writing "") and can hold the focus
         slotKey index =
             "slot-" ++ String.fromInt index
 
@@ -148,7 +150,7 @@ blockRows ctx slotAt =
 
                 Failing block ->
                     ( index
-                    , [ ( "slot-" ++ String.fromInt index
+                    , [ ( slotKey index
                         , failedRow ctx index (index == block.first || index == shown.first) block
                         )
                       ]
@@ -168,7 +170,7 @@ pendingRow ctx index =
     in
     Html.tr
         ([ Internal.cls [ "klar-table__row", "klar-table__row--skeleton" ]
-         , Attr.id domId
+         , Attr.attribute "id" domId
          , gridPart ctx "row"
          , rowIndexAttr index
          , Attr.attribute "aria-busy" "true"
@@ -240,15 +242,24 @@ inertRowInfo index domId =
 
 
 {-| A row of a block that could not be loaded. The first one in view says which
-rows and has the Try again button; the others keep the room.
+rows and has the Try again button; the others keep the room. Like a skeleton row
+it has the row's id and the keys move over it, so a skeleton row that held the
+focus keeps it when its block fails.
 -}
 failedRow : Ctx row msg -> Int -> Bool -> { problem : Problem, first : Int, last : Int } -> Html msg
 failedRow ctx index first block =
+    let
+        domId =
+            rowDomId ctx.model.id index
+    in
     Html.tr
-        [ Internal.cls [ "klar-table__row", "klar-table__row--failed" ]
-        , gridPart ctx "row"
-        , rowIndexAttr index
-        ]
+        ([ Internal.cls [ "klar-table__row", "klar-table__row--failed" ]
+         , Attr.attribute "id" domId
+         , gridPart ctx "row"
+         , rowIndexAttr index
+         ]
+            ++ rowFocusAttrs ctx index (rowKeys ctx (inertRowInfo index domId))
+        )
         [ Html.td [ Internal.cls [ "klar-table__td", "klar-table__failed-cell" ], Attr.colspan ctx.colCount, gridPart ctx "gridcell" ]
             (if first then
                 [ Html.span [ Internal.cls [ "klar-table__failed-text" ] ] [ Html.text (ctx.t.blockFailed (block.first + 1) (block.last + 1)) ]
@@ -1099,7 +1110,7 @@ viewRow ctx index row key expanded =
                             Nothing ->
                                 ""
                         ]
-                  , Attr.id domId
+                  , Attr.attribute "id" domId
                   , rowIndexAttr (ctx.data.visualOffset + index)
                   , Internal.attrIf ctx.hasSelect
                         (Attr.attribute "aria-selected"

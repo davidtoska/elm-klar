@@ -811,7 +811,7 @@ viewRecords config t columns freshness records =
                                     ]
                                 , Attr.scope "col"
                                 ]
-                                [ Html.div [ Internal.cls [ "klar-compare__title" ], Internal.attrIf picking (Attr.id titleId) ] [ columns.header record ]
+                                [ Html.div [ Internal.cls [ "klar-compare__title" ], Internal.attrIf picking (Attr.attribute "id" titleId) ] [ columns.header record ]
                                 , case ( config.onBaseline, recordCount >= 2 ) of
                                     ( Just toMsg, True ) ->
                                         -- every record has the button, the baseline's says so and

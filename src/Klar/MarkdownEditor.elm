@@ -780,7 +780,7 @@ onBlur msg =
 {-| Sends this message when the user presses Ctrl+Enter (Cmd+Enter on a Mac) in
 the text area, the usual key to send a comment or a reply. The key press is
 cancelled and goes no further, so no new line is added and a page-level
-`Klar.Shortcut` on the same keys does not fire as well; a plain Enter (and
+`Klar.Shortcut` or a `keydown` handler higher up on the same keys does not fire as well; a plain Enter (and
 Shift+Enter) still adds a new line, and the Enter that confirms a word in an
 input method sends nothing. The toolbar shortcuts and undo keep working beside it.
 The message carries nothing: read the text with `value`. Default: none. The same

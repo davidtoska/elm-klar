@@ -280,7 +280,7 @@ emptyIdTests =
             ]
 
         empty span =
-            TimeGrid.init "grid" |> TimeGrid.showDate wednesday |> TimeGrid.setSpan span
+            TimeGrid.init "" |> TimeGrid.showDate wednesday |> TimeGrid.setSpan span
     in
     describe "no empty id"
         (List.map
@@ -288,7 +288,7 @@ emptyIdTests =
                 test (name ++ ": no element has id=\"\"") <|
                     \_ ->
                         render [ loaded busy ] (empty span)
-                            |> Query.findAll [ S.id "" ]
+                            |> Query.findAll [ S.attribute (Attr.attribute "id" "") ]
                             |> Query.count (Expect.equal 0)
             )
             spans

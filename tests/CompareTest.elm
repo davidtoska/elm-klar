@@ -506,6 +506,13 @@ baselineTests =
                         ]
         , test "a single record has nothing to choose" <|
             \_ -> shown [ Compare.onBaseline Chosen ] [ widget ] |> Query.hasNot [ Selector.tag "button" ]
+        , test "a single record's title has no id, and no element has id=\"\"" <|
+            \_ ->
+                shown [ Compare.onBaseline Chosen, Compare.id "cmp" ] [ widget ]
+                    |> Expect.all
+                        [ Query.hasNot [ Selector.id "cmp-title-1" ]
+                        , Query.findAll [ Selector.attribute (Attr.attribute "id" "") ] >> Query.count (Expect.equal 0)
+                        ]
         , test "a single record is not called the baseline" <|
             \_ -> shown [] [ widget ] |> Query.hasNot [ byClass "klar-compare__head--baseline" ]
         ]

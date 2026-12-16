@@ -104,6 +104,37 @@ suite =
                             |> Expect.equal [ 0 ]
                     ]
                     ()
+        , test "a failed row keeps the row's id and tab stop of the skeleton row in its slot, and no row has id=\"\"" <|
+            \_ ->
+                let
+                    ( asked, requests ) =
+                        Table.blockRequests start (Table.emptyBlocks { blockSize = 50 })
+
+                    failed =
+                        List.foldl (\r b -> Table.gotBlock r (Err (Remote.problem Remote.network)) b) asked requests
+
+                    firstRow rows =
+                        view rows start
+                            |> Query.fromHtml
+                            |> Query.findAll [ S.attribute (Attr.attribute "aria-rowindex" "2") ]
+                            |> Query.first
+                in
+                Expect.all
+                    [ \_ -> firstRow asked |> Query.has [ S.class "klar-table__row--skeleton", S.id "audit-row-0", S.attribute (Attr.tabindex 0) ]
+                    , \_ -> firstRow failed |> Query.has [ S.class "klar-table__row--failed", S.id "audit-row-0", S.attribute (Attr.tabindex 0) ]
+                    , \_ ->
+                        view failed start
+                            |> Query.fromHtml
+                            |> Query.findAll [ S.class "klar-table__row--failed", S.attribute (Attr.tabindex -1) ]
+                            |> Query.first
+                            |> Query.has [ S.id "audit-row-1" ]
+                    , \_ ->
+                        view failed start
+                            |> Query.fromHtml
+                            |> Query.findAll [ S.attribute (Attr.attribute "id" "") ]
+                            |> Query.count (Expect.equal 0)
+                    ]
+                    ()
         , test "an answer for an older query changes nothing" <|
             \_ ->
                 let

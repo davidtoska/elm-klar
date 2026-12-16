@@ -215,6 +215,13 @@ button. A button already in view scrolls nothing. A mouse user therefore sees th
 menu that the shortcut opened even when its button was scrolled away. Run the
 command (`Cmd.map`) for this; the state alone only marks the menu open.
 
+To scroll, the button takes the focus for one animation frame before the menu
+does (Elm has no other way to scroll an element into view in every box around it).
+In that frame its focus ring can show and a screen reader can start to name the
+button; the menu then takes the focus and is read. Out of view sideways counts too:
+the menu of a row's actions button in a wide `Klar.Table` (`Shift F10` on a row)
+scrolls the table sideways to the actions column, as the menu opens beside it.
+
 -}
 open : State -> ( State, Cmd Msg )
 open =

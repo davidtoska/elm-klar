@@ -357,8 +357,10 @@ onFocus msg =
 
 {-| Sends this message when the user presses Ctrl+Enter (Cmd+Enter on a Mac) in
 the text area, the usual key to send a comment or a note. The key press is
-cancelled, so no new line is added; a plain Enter still adds one, and the Enter
-that confirms a word in an input method sends nothing. Default: none.
+cancelled and goes no further, so no new line is added and a page-level
+`Klar.Shortcut` or a `keydown` handler higher up on the same keys does not fire as
+well; a plain Enter still adds one, and the Enter that confirms a word in an input
+method sends nothing. Default: none. The same as `MarkdownEditor.onCtrlEnter`.
 
     TextArea.onCtrlEnter SaveNote
 
@@ -550,7 +552,17 @@ view attributes =
                                , Internal.attrMaybe Events.onInput config.onInput
                                , Internal.attrMaybe Events.onBlur config.onBlur
                                , Internal.attrMaybe Events.onFocus config.onFocus
-                               , Internal.attrMaybe (\msg -> Event.preventDefaultOn "keydown" (ctrlEnterDecoder msg)) config.onCtrlEnter
+
+                               -- handled completely, as in Klar.MarkdownEditor: cancelled, and it goes no
+                               -- further, so a handler on the same keys higher up does not fire as well
+                               , Internal.attrMaybe
+                                    (\msg ->
+                                        Event.custom "keydown"
+                                            (ctrlEnterDecoder msg
+                                                |> Decode.map (\( message, _ ) -> { message = message, stopPropagation = True, preventDefault = True })
+                                            )
+                                    )
+                                    config.onCtrlEnter
                                ]
                         )
                         []
