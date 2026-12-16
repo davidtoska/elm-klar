@@ -4,7 +4,7 @@ module Klar.UploadQueue exposing
     , focusNext
     , Upload, upload, withStatus, withPreview, FileInfo
     , Status, pending, transferring, completed, failed, cancelled
-    , Attribute, accept, maxSize, maxFiles, disabled, onStart, onStartAll, onRetryAll, onRetry, onCancel, onRemove, settings
+    , Attribute, accept, maxSize, maxFiles, disabled, addImmediately, onStart, onStartAll, onRetryAll, onRetry, onCancel, onRemove, settings
     )
 
 {-| A local file-transfer workbench: validated file staging, an explicit add
@@ -41,7 +41,8 @@ Quick path: `init`, `update`, `view`, `upload`, `withStatus`
         model.uploadPicker
 
 **The application owns transmission.** `onAdd` receives the accepted browser
-`File` values only after the person clicks "Add files to queue". Give them your
+`File` values only after the person clicks "Add files to queue" (or at once, with
+`addImmediately`: see "One tap" below). Give them your
 own ids, keep the files in your model, add `upload` values and `clear` the staging
 state. No request starts until your application starts one. The component reads
 neither file contents nor HTTP, and performs no automatic retry. Metadata in the
@@ -77,6 +78,38 @@ disappears after your update, run `Klar.focus "order-files" NoOp` in that handle
 after removing a row use `focusNext`, which goes to the neighbouring row. The view's
 "Clear selection" action restores focus to its file chooser; the pure `clear`
 function does not move focus.
+
+**One tap.** On a phone, choosing a photo is the decision; a second press of
+"Add files to queue" is one step too many. With `addImmediately`, files that are
+chosen, dropped or pasted go straight to `onAdd` when the whole batch is accepted,
+and the add button is hidden while staging is empty. Your `onAdd` handler is the
+same: keep the files, add `upload` values, `clear` the staging (required: it also
+ends the drop zone's drag highlight, because the drop went to `onAdd`, not to
+staging) and, if you like, start the transfers there. Also return
+`Klar.focus "<init id>-choose" NoOp`, the file chooser: after a press of "Add
+files to queue" that button goes away, and focus must not fall to the page. A
+batch with a rejected file stays in staging, shown with its reasons as without
+the attribute; once the person removes the rejected files (or clears the
+selection and chooses again) the "Add files to queue" button adds the rest; files
+chosen meanwhile join that staging and are added with it. `maxFiles` limits what
+is staged at once; files already in the queue are not counted. The queue's live
+region then also ends with how many files are in the queue ("3 files in the
+queue"), after any failure it says, so a screen reader hears every arrival.
+
+    UploadQueue.view UploadPickerMsg
+        [ UploadQueue.accept [ "image/*" ]
+        , UploadQueue.addImmediately
+        , UploadQueue.onRetry StartUpload
+        , UploadQueue.onCancel CancelUpload
+        , UploadQueue.onRemove RemoveUpload
+        , UploadQueue.settings model.settings
+        ]
+        { label = "Delivery photos"
+        , ids = uploadIds
+        , uploads = model.uploads
+        , onAdd = AddAndStart
+        }
+        model.uploadPicker
 
 **Image preview.** Give an upload a preview URL with `withPreview` and its row
 shows a small square thumbnail (40 px, cropped to fill). The application makes the URL
@@ -124,7 +157,7 @@ files completed. Rows and the summary are not live regions, so one change is spo
 
 # Attributes
 
-@docs Attribute, accept, maxSize, maxFiles, disabled, onStart, onStartAll, onRetryAll, onRetry, onCancel, onRemove, settings
+@docs Attribute, accept, maxSize, maxFiles, disabled, addImmediately, onStart, onStartAll, onRetryAll, onRetry, onCancel, onRemove, settings
 
 -}
 
@@ -142,6 +175,7 @@ import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote
 import Klar.Settings as Settings exposing (Settings)
 import Klar.UploadQueue.Focus as Focus
+import Klar.UploadQueue.Pick as Pick
 import Set
 
 
@@ -381,6 +415,7 @@ type alias Config id msg =
     , maxSize : Maybe Int
     , maxFiles : Maybe Int
     , disabled : Bool
+    , addImmediately : Bool
     , onStart : Maybe (id -> msg)
     , onStartAll : Maybe (List id -> msg)
     , onRetryAll : Maybe msg
@@ -394,7 +429,7 @@ type alias Config id msg =
 configure : List (Attribute id msg) -> Config id msg
 configure attributes =
     List.foldl (\(Attribute change) acc -> change acc)
-        { accept = [], maxSize = Nothing, maxFiles = Nothing, disabled = False, onStart = Nothing, onStartAll = Nothing, onRetryAll = Nothing, onRetry = Nothing, onCancel = Nothing, onRemove = Nothing, locale = Locale.default }
+        { accept = [], maxSize = Nothing, maxFiles = Nothing, disabled = False, addImmediately = False, onStart = Nothing, onStartAll = Nothing, onRetryAll = Nothing, onRetry = Nothing, onCancel = Nothing, onRemove = Nothing, locale = Locale.default }
         attributes
 
 
@@ -436,6 +471,44 @@ Defaults to `False`.
 disabled : Bool -> Attribute id msg
 disabled value =
     Attribute (\c -> { c | disabled = value })
+
+
+{-| Sends chosen, dropped or pasted files straight to `onAdd`, with no
+"Add files to queue" press: one tap for a photo on a phone. Off by default, so
+staging waits for the explicit add.
+
+Files go to `onAdd` only when the batch they make would be added by the button:
+every file accepted, real browser files, the rules unchanged, not `disabled`.
+Otherwise they stay in staging with their reasons, and the button (shown again
+while staging has files) adds them once the rejected ones are removed. Removing a
+staged file never adds by itself. The view does not keep the files: your `onAdd`
+handler does, as without the attribute. It must call `clear`, which also ends the
+drop zone's drag highlight (the drop went to `onAdd`, so staging never saw it end),
+and it should move focus to the file chooser, `<init id>-choose`, because after a
+press of "Add files to queue" that button is gone. While this is on, the queue's
+live region ends with how many files the queue holds ("3 files in the queue"),
+also after a failure it says, so the arrival of every file is heard.
+
+    UploadQueue.addImmediately
+
+    -- update:
+    AddAndStart chosen ->
+        let
+            added =
+                List.indexedMap (\i file -> { id = model.nextId + i, file = file, status = UploadQueue.pending }) chosen
+        in
+        ( { model
+            | uploads = model.uploads ++ added
+            , nextId = model.nextId + List.length chosen
+            , uploadPicker = UploadQueue.clear model.uploadPicker
+          }
+        , Cmd.batch (Klar.focus "delivery-photos-choose" NoOp :: List.map startRequest added)
+        )
+
+-}
+addImmediately : Attribute id msg
+addImmediately =
+    Attribute (\c -> { c | addImmediately = True })
 
 
 {-| Adds a start action to pending transfers. The callback receives the application id.
@@ -502,7 +575,8 @@ settings given =
 
 {-| Draws validated staging and the controlled queue. `label` names the region;
 `ids` writes unique application ids; `onAdd` receives actual accepted files only
-after an explicit click. It does not also clear staging or start a request.
+after an explicit click, or as soon as they are chosen with `addImmediately`. It
+does not also clear staging or start a request.
 -}
 view :
     (Msg -> msg)
@@ -526,6 +600,28 @@ view toMsg attributes data ((State state) as staging) =
 
         policyChanged =
             hasStaging && (state.invalidated || state.policy /= Just (policyOf c))
+
+        rules =
+            policyOf c
+
+        -- with addImmediately, a choice that makes a ready batch goes to onAdd instead of staging
+        pickerMsg inner =
+            if c.addImmediately then
+                let
+                    ( next, _ ) =
+                        update (Picker rules inner) staging
+
+                    shape s =
+                        { accepted = files s, count = List.length (files s) + List.length (rejected s) }
+                in
+                if Pick.addsAtOnce { before = shape staging, after = shape next, ready = canAdd attributes next } then
+                    data.onAdd (rawFiles next)
+
+                else
+                    toMsg (Picker rules inner)
+
+            else
+                toMsg (Picker rules inner)
 
         pendingIds =
             List.filterMap
@@ -676,13 +772,17 @@ view toMsg attributes data ((State state) as staging) =
             )
     in
     Html.section [ Attr.id state.id, Attr.tabindex -1, Attr.attribute "aria-label" data.label, Internal.cls [ "klar-upload-queue" ] ]
-        [ FileDrop.view (Picker (policyOf c) >> toMsg)
+        [ FileDrop.view pickerMsg
             ([ FileDrop.label (pick "Add files" "Legg til filer"), FileDrop.multiple, FileDrop.accept c.accept, FileDrop.disabled c.disabled, FileDrop.settings (Settings.default |> Settings.withLocale c.locale) ]
                 ++ List.filterMap identity [ Maybe.map FileDrop.maxSize c.maxSize, Maybe.map FileDrop.maxFiles c.maxFiles ]
             )
             state.picker
         , Html.div [ Internal.cls [ "klar-upload-queue__staging-actions" ] ]
-            [ Button.view [ Button.primary, Button.small, Button.disabled (not (canAdd attributes staging)), Button.onClick (data.onAdd actualFiles) ] (pick "Add files to queue" "Legg filer i køen")
+            [ if c.addImmediately && not hasStaging then
+                Html.text ""
+
+              else
+                Button.view [ Button.primary, Button.small, Button.disabled (not (canAdd attributes staging)), Button.onClick (data.onAdd actualFiles) ] (pick "Add files to queue" "Legg filer i køen")
             , if hasStaging then
                 Button.view [ Button.small, Button.disabled c.disabled, Button.onClick (toMsg ClearStaging) ] (pick "Clear selection" "Tøm utvalget")
 
@@ -731,7 +831,7 @@ view toMsg attributes data ((State state) as staging) =
         , viewNotice ambiguousIds
             (pick "Duplicate upload ids: transfer actions are unavailable. Every upload needs a unique id." "Dupliserte opplastings-ID-er: overføringshandlinger er utilgjengelige. Hver opplasting må ha en unik ID.")
         , -- The one live region of the queue: always in the page, so a change of its text is spoken once.
-          Html.div [ Internal.cls [ "klar-sr-only" ], Attr.attribute "role" "status" ] [ Html.text (announcement c.locale data.uploads) ]
+          Html.div [ Internal.cls [ "klar-sr-only" ], Attr.attribute "role" "status" ] [ Html.text (announcement c.locale c.addImmediately data.uploads) ]
         , if List.isEmpty data.uploads then
             Html.div [ Internal.cls [ "klar-upload-queue__empty" ] ] [ Html.text (pick "No files in the queue" "Ingen filer i køen") ]
 
@@ -787,10 +887,35 @@ isInvalidReport report =
 {-| The text of the queue's one live region. It follows the state of the queue, so it is
 spoken when it changes: one failure with its reason, several as their count and the
 first three file names (so a new failure always changes the text), else the
-latest invalid progress report, else "all completed". Progress ticks are never said.
+latest invalid progress report, else "all completed". With `addImmediately`, whose
+files arrive with no press, it also ends with how many files the queue holds, so
+every arrival changes the text, a failure or not. Progress ticks are never said.
 -}
-announcement : Locale -> List (Upload id) -> String
-announcement lang uploads =
+announcement : Locale -> Bool -> List (Upload id) -> String
+announcement lang sayCount uploads =
+    let
+        said =
+            statusText lang uploads
+
+        queueCount =
+            if List.length uploads == 1 then
+                Locale.pick lang { en = "1 file in the queue", nb = "1 fil i køen" }
+
+            else
+                Format.int lang (List.length uploads) ++ Locale.pick lang { en = " files in the queue", nb = " filer i køen" }
+    in
+    if not sayCount || List.isEmpty uploads || List.all (\(Upload item) -> item.status == Completed) uploads then
+        said
+
+    else if said == "" then
+        queueCount
+
+    else
+        said ++ ". " ++ queueCount
+
+
+statusText : Locale -> List (Upload id) -> String
+statusText lang uploads =
     let
         pick en nb =
             Locale.pick lang { en = en, nb = nb }
