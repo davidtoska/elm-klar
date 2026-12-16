@@ -9,6 +9,7 @@ import Context exposing (Out(..))
 import Dict
 import Json.Encode as E
 import Klar.InlineEdit as InlineEdit
+import Klar.MultiSelect as MultiSelect
 import Klar.Remote as Remote
 import Klar.Select as Select
 import Page.Issue.Types exposing (Change, Model, statusNameOf)
@@ -76,4 +77,22 @@ syncControls d model =
 
             else
                 model.estimate
+        , sprint =
+            if free "sprintId" then
+                Select.setValue issue.sprintId model.sprint
+
+            else
+                model.sprint
+        , parent =
+            if free "parentId" then
+                Select.setValue issue.parentId model.parent
+
+            else
+                model.parent
+        , labels =
+            if free "labels" then
+                MultiSelect.setValues issue.labels model.labels
+
+            else
+                model.labels
     }

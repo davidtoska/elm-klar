@@ -19,7 +19,12 @@ This is a work in progress, built in slices. See [SPEC.md](SPEC.md) for the targ
   all issues (S11: `Klar.ServerList` with filter bar, quick pills, totals line, search, sort
   (Updated, newest first, by default), paging, the query in the address, row actions, bulk edit
   of ticked rows),
-  issue detail (status change, Markdown comments, history), create and edit issue (declared
+  issue detail (S12: every field saves at once through `PATCH` with merge and Undo: title, due date,
+  status (machine and control), priority, assignee, estimate, sprint, epic and labels, each with the
+  inline "not saved" and Retry and disabled with the permission named; description editor with the
+  conflict view and diff, history on `Timeline`, watch, keys `s a p e w m u [ ] Ctrl+Z`, breadcrumbs;
+  an edited description asks "Leave without saving?" through `LeaveGuard` wired in `Main`; Markdown
+  comments are still S2b's box until S13), create and edit issue (declared
   Klar form, server errors on the fields, version conflict, Idempotency-Key), projects (list,
   detail, create, edit), sprints (list, plan with add and remove of issues, start, close,
   create, edit), settings (language, light/dark/system, density, kept with
@@ -40,6 +45,22 @@ Slice S10 (15 Dec 2026) restructured the client with no change in what it does: 
 is `<page> - Tracker`, the zone comes from the session, the preferences are kept in
 `localStorage` (`tracker.preferences`, port `savePreferences`) and on the server, and a 401
 shows sign-in on the same address so signing in returns there.
+
+### Against the bar (COMMON 2.2, 16 Dec 2026, after S12)
+
+| | Bar | Now |
+|---|---|---|
+| Elm lines (src) | 8 000+ | 10 881 |
+| Go lines, with tests and seed | 6 000+ | 10 799 |
+| Go test functions | 60+ | 72 |
+| elm-test cases | 15+ | 85 |
+| Browser cases | 22+ | 16 (10 in `browser.test.mjs`, 6 in `browser-journeys.test.mjs`) |
+| Screens | 24+ | partial: backlog, issue, issue form, projects, sprints, board, dashboard, audit and activity, settings, sign-in |
+| Largest Elm module | 800 | `Page/Sprints.elm` 940 (S12 did not touch it); `Page/Issue.elm` 743 |
+| Largest Go file | 600 | 712 (`seed_issues.go`) |
+| klar-lint | 0 and 0 | 0 errors, 0 warnings |
+| `main.js` (`--optimize`) | 3.5 MB or less | 4.37 MB, over the bar |
+| Go coverage | 70 %+ | not measured in S12 |
 
 Not built yet: saved views screen, command palette (Ctrl+K), roadmap timeline, editing the
 workflow, members and labels of a project.
@@ -74,8 +95,9 @@ To run the server by hand: `go run ./server --demo --port 0 --db /tmp/tracker.sq
 
 ```sh
 npm test               # go test ./server
-npm run test:elm       # elm-test --offline: 72 cases (tests/RouteTest.elm, tests/ApiTest.elm, tests/RuleParamsTest.elm)
+npm run test:elm       # elm-test --offline: 85 cases (tests/RouteTest.elm, ApiTest.elm, RuleParamsTest.elm, WorkflowTest.elm, ListContextTest.elm)
 npm run test:browser   # 10 browser cases: C1, C2, C3, C4, C4b, C4c, C4d, C9, C10, C12 (scripts/browser.test.mjs)
+node --test --test-concurrency=1 scripts/browser-journeys.test.mjs   # 6 cases: J3, J4, title states, sprint and label edits with the leave question, list context, C8
 npm run verify         # elm make (optimized), go test, elm-test and the browser file
 ```
 

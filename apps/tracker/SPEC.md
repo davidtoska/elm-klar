@@ -31,13 +31,16 @@ Demo sign-in: eight people, see README. Other seeded users cannot sign in. Seed 
    status category, due date, blocked, overdue; status, sprint and label for one project), pills
    Open / Assigned to me / Overdue, totals line from `/api/issues/summary`, `?parent=` tag, row
    actions Open (a link) and Assign to me, default sort Updated descending, the whole query in the
-   address, bulk edit of ticked rows  [partial, S12 (16 Dec 2026): the issue page is partial: title, status
-   (machine and control), priority, assignee, estimate and due date save at once and merge; description editor
-   and conflict view with diff; history on Timeline; watch; Undo toast; keys s a p e w m u and Ctrl+Z. Left:
-   labels, sprint and epic controls, `[` `]` with ListContext, breadcrumbs, `ConflictResolver` for the form;
-   S11 (15 Dec 2026): built; saved views are S16, the
+   address, bulk edit of ticked rows  [built, S11 (15 Dec 2026); saved views are S16, the
    bulk dialog with preview and "all matching" is S17]
-4. Issue detail: fields, parent epic and children, comments (Markdown), activity history  [built, S2b]
+4. Issue detail: fields, parent epic and children, comments (Markdown), activity history  [built, S12
+   (16 Dec 2026): title, due date, status (machine and control), priority, assignee, estimate, sprint, epic
+   and labels save at once through PATCH with merge, failed/Retry per field and the permission named when
+   disabled; description editor with conflict view and diff, and `LeaveGuard` on an edited description (Main
+   holds the guard: links, Back and Forward ask "Leave without saving?"); history on Timeline; watch; Undo
+   toast; breadcrumbs; keys s a p e w m u [ ] and Ctrl+Z. Left: comments, relations and triage are S13;
+   `ConflictResolver` for the full form is S14; PUT, bulk and board moves skip the transition check
+   (S14, S17, S18)]
 5. Create issue / edit issue (forms with server errors per field, optimistic version check)  [built, S2b]
 6. Board: Kanban by status for one project (sprint filter)
 7. Sprints: planned, active and closed with capacity versus planned points; start and close  [list, plan, start, close, create and edit built, S2b]

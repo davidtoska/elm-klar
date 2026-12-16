@@ -157,4 +157,19 @@ S12 (16 Dec 2026):
   "Cancel" (take theirs) without a modal; only the description needed a modal with `Diff.viewStatic`.
 - `PUT` (the full form), bulk edit and the board move still skip the strict-transition check (S14, S17, S18);
   only `PATCH` enforces it. Undo of a status change restores `closed_at` by recomputing it, not from a stored copy.
-- `Page/Issue.elm` is over 800 lines after elm-format (about 1 370): the next slice splits Model/Msg and the view parts first.
+- `Page/Issue.elm` was over 800 lines after elm-format (about 1 370): fixed by the split in B18 (743 lines now).
+- Update, second pass (16 Dec 2026, B18 L20): `Page/Issue.elm` was split by an earlier lane (`Issue/Types`, `Issue/View`,
+  `Issue/Sync`) and is 743 lines now; the sending helpers moved to `Issue/Send` and the sprint, epic and label
+  options to `Issue/Scope`, so the page stays under 800 lines.
+- `LeaveGuard` fits an application with its own `Route`: `initAt` with `Route.parse`, `onUrlRequest` goes to `LinkClicked`
+  and `AppShell.follow` when the guard says `Proceed`, and `onUrlChange` stays the shell's: its address goes to
+  `LeaveGuard.onUrlChange`. Friction: the guard needs `Main` to call `setDirty` after every message of a page that
+  can be dirty (here `guardIssue` after `IssueMsg`), so every page with a draft adds a line to `Main`.
+- `MultiSelect` for labels saves on every pick, so while a save is in flight the control is disabled (a second pick
+  would send a stale version and conflict on the same field). That closes the popup after each pick. A "save when
+  the popup closes" mode, or an `onClose` message, would give a nicer flow (library request).
+- Option lists for sprint, epic and labels are three GETs after the issue arrives (`/sprints?project=`,
+  `/issues?project=&type=epic`, `/projects/{id}`); the detail answer could carry them. A failed list leaves the control
+  with the current value only and no message.
+- `Select` has no accessor for an option's id, so the options are built from `( id, name )` pairs first.
+- `main.js` is 4.37 MB with `--optimize`, over the 3.5 MB bar of COMMON 2.2; not looked into in S12.

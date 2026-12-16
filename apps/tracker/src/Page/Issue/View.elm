@@ -4,7 +4,7 @@ module Page.Issue.View exposing (conflictOverlay, view)
 the updates are in `Page.Issue`; the model and messages in `Page.Issue.Types`.
 -}
 
-import Api exposing (Activity, Comment, IssueDetail)
+import Api exposing (Activity, Comment, Issue, IssueDetail)
 import Context exposing (Context)
 import Copy
 import Copy.Activity
@@ -24,6 +24,7 @@ import Klar.Link as Link
 import Klar.Markdown as Markdown
 import Klar.MarkdownEditor as MarkdownEditor
 import Klar.Modal as Modal
+import Klar.MultiSelect as MultiSelect
 import Klar.Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote
@@ -272,6 +273,52 @@ detailBody ctx model detail =
                     )
                     model.estimate
                 , saveNote ctx model "estimate"
+                , Select.view SprintMsg
+                    (controlHint
+                        [ Select.label (Copy.sprint l)
+                        , Select.options (sprintOptions model issue)
+                        , Select.clearable
+                        , Select.placeholder (Copy.noSprint l)
+                        , Select.disabled (not editable)
+                        , Select.settings ctx.settings
+                        ]
+                    )
+                    model.sprint
+                , saveNote ctx model "sprintId"
+                , if issue.issueType == "epic" then
+                    Html.text ""
+
+                  else
+                    Layout.stack [ Layout.gap 4 ]
+                        [ Select.view ParentMsg
+                            (controlHint
+                                [ Select.label (Copy.parent l)
+                                , Select.options (parentOptions model issue)
+                                , Select.clearable
+                                , Select.placeholder (Copy.noParent l)
+                                , Select.disabled (not editable)
+                                , Select.settings ctx.settings
+                                ]
+                            )
+                            model.parent
+                        , saveNote ctx model "parentId"
+                        ]
+                , MultiSelect.view LabelsMsg
+                    ([ MultiSelect.label (Copy.labelsLabel l)
+                     , MultiSelect.options (labelOptions model issue)
+                     , MultiSelect.disabled (not editable || Dict.get "labels" model.saves == Just Saving)
+                     , MultiSelect.settings ctx.settings
+                     ]
+                        ++ (case hint of
+                                Just text ->
+                                    [ MultiSelect.hint text ]
+
+                                Nothing ->
+                                    []
+                           )
+                    )
+                    model.labels
+                , saveNote ctx model "labels"
                 , Layout.stack [ Layout.gap 1 ]
                     [ Text.strong (Copy.dueDate l)
                     , InlineEdit.view DueMsg
@@ -287,9 +334,6 @@ detailBody ctx model detail =
                 , DescriptionList.view [ DescriptionList.columns 2, DescriptionList.settings ctx.settings ]
                     [ DescriptionList.text "Type" (Copy.issueType l issue.issueType)
                     , DescriptionList.text (Copy.reporter l) detail.reporterName
-                    , DescriptionList.maybe (Copy.sprint l) (Ui.nonEmpty issue.sprintName)
-                    , DescriptionList.maybe (Copy.parent l) (Ui.nonEmpty issue.parentKey)
-                    , DescriptionList.maybe (Copy.labelsLabel l) (Ui.nonEmpty (String.join ", " issue.labels))
                     , DescriptionList.maybe (IP.watchers l) (Ui.nonEmpty (String.join ", " (List.map .name detail.watchers)))
                     , DescriptionList.text (Copy.updated l) (Ui.timeText ctx.settings issue.updatedAt)
                     ]
@@ -310,6 +354,54 @@ detailBody ctx model detail =
             )
         )
     ]
+
+
+{-| The project's sprints that can take issues, and the issue's own when it is a closed one.
+-}
+sprintOptions : Model -> Issue -> List (Select.Option Int)
+sprintOptions model issue =
+    List.filter (\s -> s.state /= "closed" || Just s.id == issue.sprintId) model.sprints
+        |> List.map (\s -> ( s.id, s.name ))
+        |> withCurrent issue.sprintId issue.sprintName
+
+
+{-| The project's epics other than the issue itself.
+-}
+parentOptions : Model -> Issue -> List (Select.Option Int)
+parentOptions model issue =
+    List.filter (\e -> e.id /= issue.id) model.epics
+        |> List.map (\e -> ( e.id, e.key ++ " " ++ e.title ))
+        |> withCurrent issue.parentId issue.parentKey
+
+
+labelOptions : Model -> Issue -> List (Select.Option String)
+labelOptions model issue =
+    let
+        names =
+            List.map .name model.projectLabels
+
+        missing =
+            List.filter (\n -> not (List.member n names)) issue.labels
+    in
+    List.map (\n -> Select.option n n) (names ++ missing)
+
+
+withCurrent : Maybe Int -> String -> List ( Int, String ) -> List (Select.Option Int)
+withCurrent current name choices =
+    let
+        all =
+            case current of
+                Just id ->
+                    if List.any (\( other, _ ) -> other == id) choices then
+                        choices
+
+                    else
+                        ( id, name ) :: choices
+
+                Nothing ->
+                    choices
+    in
+    List.map (\( id, label ) -> Select.option id label) all
 
 
 estimateChoices : Int -> List Int

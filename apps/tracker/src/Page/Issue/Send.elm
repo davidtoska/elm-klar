@@ -1,0 +1,81 @@
+module Page.Issue.Send exposing (addCmd, nextKey, selectStep, send, withDetail)
+
+{-| Sending one field change from the issue page, shared by `Page.Issue` and `Page.Issue.Scope`.
+-}
+
+import Api exposing (IssueDetail)
+import Api.Issues
+import Context exposing (Context)
+import Dict
+import Klar.Remote as Remote
+import Klar.Select as Select
+import Page.Issue.Types exposing (Change, Model, Msg(..), Save(..))
+
+
+nextKey : Context -> Model -> ( String, Model )
+nextKey ctx model =
+    ( ctx.keySeed ++ "i" ++ String.fromInt model.sequence, { model | sequence = model.sequence + 1 } )
+
+
+addCmd : Cmd Msg -> ( Model, Cmd Msg ) -> ( Model, Cmd Msg )
+addCmd extra ( model, cmd ) =
+    ( model, Cmd.batch [ cmd, extra ] )
+
+
+{-| Send one field change from the version this page last read.
+-}
+send : Context -> Change -> Model -> ( Model, Cmd Msg )
+send ctx change model =
+    case Remote.toMaybe model.detail of
+        Just d ->
+            let
+                ( key, keyed ) =
+                    nextKey ctx model
+            in
+            ( { keyed | saves = Dict.insert change.field Saving keyed.saves, changes = Dict.insert change.field change keyed.changes }
+            , Api.Issues.patch d.issue.id d.issue.version ( change.field, change.value ) key (Saved model.generation change)
+            )
+
+        Nothing ->
+            ( model, Cmd.none )
+
+
+{-| Shared handling of a `Select` that saves on change.
+-}
+selectStep :
+    (Select.Msg a -> Msg)
+    -> Select.Msg a
+    -> Select.State a
+    -> (Select.State a -> Model)
+    -> (Maybe a -> Maybe Change)
+    -> Context
+    -> Model
+    -> ( Model, Cmd Msg )
+selectStep toMsg inner state set toChange ctx model =
+    let
+        ( next, cmd ) =
+            Select.update inner state
+
+        moved =
+            set next
+    in
+    if Select.value next /= Select.value state then
+        case toChange (Select.value next) of
+            Just change ->
+                send ctx change moved |> addCmd (Cmd.map toMsg cmd)
+
+            Nothing ->
+                ( moved, Cmd.map toMsg cmd )
+
+    else
+        ( moved, Cmd.map toMsg cmd )
+
+
+withDetail : Model -> (IssueDetail -> ( Model, Cmd Msg )) -> ( Model, Cmd Msg )
+withDetail model run =
+    case Remote.toMaybe model.detail of
+        Just d ->
+            run d
+
+        Nothing ->
+            ( model, Cmd.none )

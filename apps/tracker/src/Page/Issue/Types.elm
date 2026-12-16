@@ -5,6 +5,7 @@ module Page.Issue.Types exposing
     , Save(..)
     , canEdit
     , canEditText
+    , isDirty
     , pageShortcuts
     , statusNameOf
     , theirsText
@@ -14,14 +15,15 @@ module Page.Issue.Types exposing
 and `Page.Issue.View` (screen).
 -}
 
-import Api exposing (Activity, Comment, Failure, IssueDetail, Page, User)
+import Api exposing (Activity, Comment, Failure, Issue, IssueDetail, Label, Page, ProjectDetail, Sprint, User)
 import Context exposing (Context)
 import Dict exposing (Dict)
 import Json.Encode as E
 import Klar.InlineEdit as InlineEdit
 import Klar.MarkdownEditor as MarkdownEditor
 import Klar.Modal as Modal
-import Klar.Remote exposing (Remote)
+import Klar.MultiSelect as MultiSelect
+import Klar.Remote as Remote exposing (Remote)
 import Klar.Select as Select
 import Klar.Shortcut as Shortcut
 import Klar.Toast as Toast
@@ -56,6 +58,13 @@ type alias Model =
     , priority : Select.State String
     , assignee : Select.State Int
     , estimate : Select.State Int
+    , sprint : Select.State Int
+    , parent : Select.State Int
+    , labels : MultiSelect.State String
+    , scopeFor : Maybe Int
+    , sprints : List Sprint
+    , epics : List Issue
+    , projectLabels : List Label
     , people : List User
     , saves : Dict String Save
     , changes : Dict String Change
@@ -82,6 +91,12 @@ type Msg
     | PriorityMsg (Select.Msg String)
     | AssigneeMsg (Select.Msg Int)
     | EstimateMsg (Select.Msg Int)
+    | SprintMsg (Select.Msg Int)
+    | ParentMsg (Select.Msg Int)
+    | LabelsMsg (MultiSelect.Msg String)
+    | SprintsReply Int (Result Failure (Page Sprint))
+    | EpicsReply Int (Result Failure (Page Issue))
+    | LabelsReply Int (Result Failure ProjectDetail)
     | MoveTo Workflow.Event
     | Saved Int Change (Result Failure ( IssueDetail, List String ))
     | Conflicted Int Change (Result Failure IssueDetail)
@@ -124,6 +139,21 @@ pageShortcuts =
     ]
 
 
+{-| Unsaved work: the description editor is open with text that is not what the server holds.
+-}
+isDirty : Model -> Bool
+isDirty model =
+    case ( model.descEditor, Remote.toMaybe model.detail ) of
+        ( Just editor, Just d ) ->
+            MarkdownEditor.value editor /= d.description
+
+        ( Just _, Nothing ) ->
+            True
+
+        _ ->
+            False
+
+
 canEdit : Context -> IssueDetail -> Bool
 canEdit ctx d =
     ctx.can "issue.edit" && not d.archived
@@ -159,6 +189,15 @@ theirsText d field =
 
         "assigneeId" ->
             d.issue.assigneeName
+
+        "sprintId" ->
+            d.issue.sprintName
+
+        "parentId" ->
+            d.issue.parentKey
+
+        "labels" ->
+            String.join ", " d.issue.labels
 
         _ ->
             String.fromInt d.issue.estimate

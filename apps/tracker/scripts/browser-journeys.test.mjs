@@ -135,6 +135,40 @@ test('title states: an edit while offline fails with Try again, and goes through
   assert.equal((await api(server.url, cookie, 'GET', `/api/issues/${issue.id}`)).body.title, 'Title states, edited');
 });
 
+test('sprint and label edits save at once from the issue page, and an unsaved description asks before leaving', { timeout: 150000 }, async () => {
+  const { cookie, issue } = await newIssue('Sprint and labels');
+  const sprints = (await api(server.url, cookie, 'GET', '/api/sprints?project=WEB&pageSize=100')).body.items.filter(s => s.state !== 'closed');
+  assert.ok(sprints.length > 0, 'the seed has an open WEB sprint');
+  const sprint = sprints[0];
+  const project = (await api(server.url, cookie, 'GET', `/api/projects/${await webId()}`)).body;
+  assert.ok(project.labels.length > 0, 'the seed has WEB labels');
+  const label = project.labels[0].name;
+  await openIssue(people.mia, issue.key);
+
+  await page.click('#issue-sprint');
+  await page.click('[role=option]', sprint.name);
+  await page.wait(`(async () => (await (await fetch('/api/issues/${issue.id}')).json()).sprintId === ${sprint.id})()`, 'the sprint saved');
+
+  await page.click('#issue-labels');
+  await page.click('[role=option]', label);
+  await page.wait(`(async () => (await (await fetch('/api/issues/${issue.id}')).json()).labels.includes(${JSON.stringify(label)}))()`, 'the label saved');
+  await page.key('Escape');
+  const saved = (await api(server.url, cookie, 'GET', `/api/issues/${issue.id}`)).body;
+  assert.equal(saved.sprintId, sprint.id);
+  assert.deepEqual(saved.labels, [label]);
+
+  // An edited description is unsaved work: leaving by a link asks first, and Stay keeps the text.
+  await page.click('#edit-description');
+  await page.wait('!!document.querySelector("#issue-description-editor")', 'the editor');
+  await page.text('#issue-description-editor', 'Unsaved words');
+  await page.click('nav[aria-label] a[href="/issues"]');
+  await see(page, 'Leave without saving');
+  await pressButton('Stay');
+  await page.wait('!document.body.innerText.includes("Leave without saving")', 'the question to close');
+  assert.equal(await page.evaluate('document.querySelector("#issue-description-editor").value'), 'Unsaved words');
+  assert.deepEqual(problems(page, refusals), []);
+});
+
 test('list context: ] and [ walk the issues of the list the page was opened from, and the breadcrumbs name the way back', { timeout: 120000 }, async () => {
   await signIn(page, server.url, people.mia);
   await goto(page, server.url + '/issues');

@@ -2,6 +2,7 @@ module Page.Issue exposing
     ( Model
     , Msg
     , init
+    , isDirty
     , overlays
     , subscriptions
     , update
@@ -30,6 +31,7 @@ import Json.Encode as E
 import Klar.InlineEdit as InlineEdit
 import Klar.MarkdownEditor as MarkdownEditor
 import Klar.Modal as Modal
+import Klar.MultiSelect as MultiSelect
 import Klar.Overlay exposing (Overlay)
 import Klar.Remote as Remote
 import Klar.Select as Select
@@ -38,6 +40,8 @@ import Klar.Shortcut as Shortcut
 import Klar.Theme as Theme
 import Klar.Toast as Toast
 import ListContext
+import Page.Issue.Scope as Scope
+import Page.Issue.Send exposing (addCmd, nextKey, selectStep, send, withDetail)
 import Page.Issue.Sync exposing (endedBy, problem, statusChange, syncControls)
 import Page.Issue.Types as Types exposing (Change, Msg(..), Save(..), canEditText, pageShortcuts, theirsText)
 import Page.Issue.View as View
@@ -72,6 +76,13 @@ init _ issueKey =
       , priority = Select.init "issue-priority"
       , assignee = Select.init "issue-assignee"
       , estimate = Select.init "issue-estimate"
+      , sprint = Select.init "issue-sprint"
+      , parent = Select.init "issue-parent"
+      , labels = MultiSelect.init "issue-labels"
+      , scopeFor = Nothing
+      , sprints = []
+      , epics = []
+      , projectLabels = []
       , people = []
       , saves = Dict.empty
       , changes = Dict.empty
@@ -104,6 +115,13 @@ overlays ctx model =
 view : Context -> Model -> Html Msg
 view =
     View.view
+
+
+{-| Unsaved work on the page (an edited description), for Main's `LeaveGuard`.
+-}
+isDirty : Model -> Bool
+isDirty =
+    Types.isDirty
 
 
 
@@ -149,78 +167,9 @@ loadDiscussion issueId model =
     )
 
 
-nextKey : Context -> Model -> ( String, Model )
-nextKey ctx model =
-    ( ctx.keySeed ++ "i" ++ String.fromInt model.sequence, { model | sequence = model.sequence + 1 } )
-
-
 withNone : ( Model, Cmd Msg ) -> ( Model, Cmd Msg, List Out )
 withNone ( model, cmd ) =
     ( model, cmd, [] )
-
-
-addCmd : Cmd Msg -> ( Model, Cmd Msg ) -> ( Model, Cmd Msg )
-addCmd extra ( model, cmd ) =
-    ( model, Cmd.batch [ cmd, extra ] )
-
-
-{-| Send one field change from the version this page last read.
--}
-send : Context -> Change -> Model -> ( Model, Cmd Msg )
-send ctx change model =
-    case Remote.toMaybe model.detail of
-        Just d ->
-            let
-                ( key, keyed ) =
-                    nextKey ctx model
-            in
-            ( { keyed | saves = Dict.insert change.field Saving keyed.saves, changes = Dict.insert change.field change keyed.changes }
-            , Api.Issues.patch d.issue.id d.issue.version ( change.field, change.value ) key (Saved model.generation change)
-            )
-
-        Nothing ->
-            ( model, Cmd.none )
-
-
-{-| Shared handling of a `Select` that saves on change.
--}
-selectStep :
-    (Select.Msg a -> Msg)
-    -> Select.Msg a
-    -> Select.State a
-    -> (Select.State a -> Model)
-    -> (Maybe a -> Maybe Change)
-    -> Context
-    -> Model
-    -> ( Model, Cmd Msg )
-selectStep toMsg inner state set toChange ctx model =
-    let
-        ( next, cmd ) =
-            Select.update inner state
-
-        moved =
-            set next
-    in
-    if Select.value next /= Select.value state then
-        case toChange (Select.value next) of
-            Just change ->
-                send ctx change moved |> addCmd (Cmd.map toMsg cmd)
-
-            Nothing ->
-                ( moved, Cmd.map toMsg cmd )
-
-    else
-        ( moved, Cmd.map toMsg cmd )
-
-
-withDetail : Model -> (IssueDetail -> ( Model, Cmd Msg )) -> ( Model, Cmd Msg )
-withDetail model run =
-    case Remote.toMaybe model.detail of
-        Just d ->
-            run d
-
-        Nothing ->
-            ( model, Cmd.none )
 
 
 
@@ -240,9 +189,13 @@ update ctx msg model =
             else
                 case result of
                     Ok detail ->
-                        loadDiscussion detail.issue.id
-                            (syncControls detail { model | detail = Remote.settle model.detail (Ok detail) })
+                        let
+                            ( scoped, scopeCmd ) =
+                                Scope.load detail (syncControls detail { model | detail = Remote.settle model.detail (Ok detail) })
+                        in
+                        loadDiscussion detail.issue.id scoped
                             |> addCmd (Task.attempt (\_ -> NoFocus) (Dom.focus "issue-page"))
+                            |> addCmd scopeCmd
                             |> withNone
 
                     Err failure ->
@@ -434,6 +387,24 @@ update ctx msg model =
                         model
                 )
                 |> withNone
+
+        SprintMsg _ ->
+            Scope.update ctx msg model |> withNone
+
+        ParentMsg _ ->
+            Scope.update ctx msg model |> withNone
+
+        LabelsMsg _ ->
+            Scope.update ctx msg model |> withNone
+
+        SprintsReply _ _ ->
+            Scope.update ctx msg model |> withNone
+
+        EpicsReply _ _ ->
+            Scope.update ctx msg model |> withNone
+
+        LabelsReply _ _ ->
+            Scope.update ctx msg model |> withNone
 
         Saved generation change (Ok ( detail, _ )) ->
             if generation /= model.generation then

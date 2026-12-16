@@ -19,6 +19,7 @@ import Klar.Alert as Alert
 import Klar.AppShell as AppShell
 import Klar.Button as Button
 import Klar.Icon as Icon
+import Klar.LeaveGuard as LeaveGuard
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Menu as Menu
 import Klar.Overlay as Overlay exposing (Overlay)
@@ -73,6 +74,7 @@ type alias Model =
     , pages : Pages
     , listKeys : List String
     , notice : Maybe String
+    , guard : LeaveGuard.Guard () Route
     }
 
 
@@ -81,6 +83,8 @@ type Msg
     | SessionReply (Result Failure Session)
     | SignInMsg SignIn.Msg
     | SignOut
+    | LinkClicked Browser.UrlRequest
+    | GuardMsg LeaveGuard.Msg
     | SignedOutReply (Result Failure ())
     | UserMenuMsg Menu.Msg
     | SwitchDemoUser String
@@ -106,7 +110,7 @@ main =
         , update = update
         , view = view
         , subscriptions = subscriptions
-        , onUrlRequest = AppShell.onUrlRequest ShellMsg
+        , onUrlRequest = LinkClicked
         , onUrlChange = AppShell.onUrlChange ShellMsg
         }
 
@@ -146,6 +150,7 @@ init flags url key =
       , pages = Pages.none
       , listKeys = []
       , notice = Nothing
+      , guard = LeaveGuard.initAt "leave-guard" key Route.parse url
       }
     , Cmd.batch [ Api.getIn (languageOf settings) "session" Api.sessionDecoder SessionReply, Cmd.map SignInMsg signInCmd ]
     )
@@ -295,26 +300,44 @@ update msg model =
             case address of
                 Just url ->
                     let
-                        moved =
-                            withNav { model | route = Route.parse url, query = Maybe.withDefault "" url.query, shell = shell, listKeys = listKeysAfter model (Route.parse url) }
-
-                        ( entered, enterCmd ) =
-                            if sessionOf model == Nothing then
-                                ( moved, Cmd.none )
-
-                            else
-                                case ( model.route, moved.route, model.pages.issues ) of
-                                    ( BacklogRoute, BacklogRoute, Just _ ) ->
-                                        -- Only the query of the list changed: the list reads it, the page stays.
-                                        step .issues (\p s -> { s | issues = Just p }) IssuesMsg Issues.update (Issues.addressChanged moved.query) moved
-
-                                    _ ->
-                                        enterRoute (clearPages moved)
+                        ( guard, guardCmd, change ) =
+                            LeaveGuard.onUrlChange Route.parse url model.guard
                     in
-                    ( entered, Cmd.batch [ Cmd.map ShellMsg cmd, enterCmd ] )
+                    if change == LeaveGuard.Unchanged then
+                        -- Back or Forward with unsaved work: the page stays and the guard asks.
+                        ( { model | shell = shell, guard = guard }, Cmd.batch [ Cmd.map ShellMsg cmd, Cmd.map GuardMsg guardCmd ] )
+
+                    else
+                        enterAddress url { model | guard = guard } shell (Cmd.batch [ Cmd.map ShellMsg cmd, Cmd.map GuardMsg guardCmd ])
 
                 Nothing ->
                     ( { model | shell = shell }, Cmd.map ShellMsg cmd )
+
+        LinkClicked (Browser.Internal url) ->
+            case LeaveGuard.request (Route.parse url) model.guard of
+                LeaveGuard.Proceed _ ->
+                    followLink (Browser.Internal url) model
+
+                LeaveGuard.Hold guard cmd ->
+                    ( { model | guard = guard }, Cmd.map GuardMsg cmd )
+
+        LinkClicked request ->
+            followLink request model
+
+        GuardMsg inner ->
+            let
+                ( guard, cmd, decision ) =
+                    LeaveGuard.update inner model.guard
+            in
+            case decision of
+                Just answer ->
+                    -- "Leave": the unsaved description is given up with the page.
+                    ( { model | guard = guard }
+                    , Cmd.batch [ Cmd.map GuardMsg cmd, LeaveGuard.follow Route.href answer guard ]
+                    )
+
+                Nothing ->
+                    ( { model | guard = guard }, Cmd.map GuardMsg cmd )
 
         SessionReply (Ok session) ->
             signedIn session model
@@ -390,6 +413,7 @@ update msg model =
 
         IssueMsg inner ->
             step .issue (\p s -> { s | issue = Just p }) IssueMsg Issue.update inner model
+                |> Tuple.mapFirst guardIssue
 
         IssueFormMsg inner ->
             step .issueForm (\p s -> { s | issueForm = Just p }) IssueFormMsg (\ctx i p -> Events.outs IssueForm.update ctx i p (Events.issueFormOuts (Settings.locale ctx.settings))) inner model
@@ -420,6 +444,46 @@ update msg model =
 
         Tick now ->
             ( { model | settings = Settings.withNow now model.settings }, Cmd.none )
+
+
+followLink : Browser.UrlRequest -> Model -> ( Model, Cmd Msg )
+followLink request model =
+    let
+        ( shell, cmd ) =
+            AppShell.follow request model.shell
+    in
+    ( { model | shell = shell }, Cmd.map ShellMsg cmd )
+
+
+{-| The address changed to a page the guard let through: show its route.
+-}
+enterAddress : Url -> Model -> AppShell.State Entry -> Cmd Msg -> ( Model, Cmd Msg )
+enterAddress url model shell shellCmd =
+    let
+        moved =
+            withNav { model | route = Route.parse url, query = Maybe.withDefault "" url.query, shell = shell, listKeys = listKeysAfter model (Route.parse url) }
+
+        ( entered, enterCmd ) =
+            if sessionOf model == Nothing then
+                ( moved, Cmd.none )
+
+            else
+                case ( model.route, moved.route, model.pages.issues ) of
+                    ( BacklogRoute, BacklogRoute, Just _ ) ->
+                        -- Only the query of the list changed: the list reads it, the page stays.
+                        step .issues (\p s -> { s | issues = Just p }) IssuesMsg Issues.update (Issues.addressChanged moved.query) moved
+
+                    _ ->
+                        enterRoute (clearPages moved)
+    in
+    ( entered, Cmd.batch [ shellCmd, enterCmd ] )
+
+
+{-| Tell the guard whether the issue page holds unsaved work.
+-}
+guardIssue : Model -> Model
+guardIssue model =
+    { model | guard = LeaveGuard.setDirty () (Maybe.map Issue.isDirty model.pages.issue |> Maybe.withDefault False) model.guard }
 
 
 {-| Run one page's update and carry out what it asks for.
@@ -485,7 +549,7 @@ signing in returns to it. The page models go, so no data of the last person stay
 -}
 endSession : Model -> Model
 endSession model =
-    clearPages { model | session = SignedOut, signIn = SignIn.clear model.signIn, notice = Nothing }
+    clearPages { model | session = SignedOut, signIn = SignIn.clear model.signIn, notice = Nothing, guard = LeaveGuard.setDirty () False model.guard }
 
 
 signedIn : Session -> Model -> ( Model, Cmd Msg )
@@ -641,6 +705,11 @@ pageOr page toHtml =
 
 overlaysOf : Context -> Model -> List (Overlay Msg)
 overlaysOf ctx model =
+    LeaveGuard.view GuardMsg [ LeaveGuard.settings ctx.settings ] model.guard :: pageOverlays ctx model
+
+
+pageOverlays : Context -> Model -> List (Overlay Msg)
+pageOverlays ctx model =
     case ( model.route, model.pages.issues, model.pages.sprints ) of
         ( IssueRoute _, _, _ ) ->
             case model.pages.issue of
