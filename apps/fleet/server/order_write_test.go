@@ -26,6 +26,11 @@ var f2WriteRoutes = map[string]bool{
 	"POST /api/orders/{id}/release":   true,
 	"POST /api/orders/{id}/cancel":    true,
 	"POST /api/orders/{id}/reattempt": true,
+	// the run sheet of F13 is hit by stops_test.go
+	"POST /api/stops/{id}/arrive":   true,
+	"POST /api/stops/{id}/complete": true,
+	"POST /api/stops/{id}/files":    true,
+	"DELETE /api/files/{id}":        true,
 }
 
 // site is a customer and a site address in a depot.

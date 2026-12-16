@@ -6,6 +6,7 @@ import Browser.Navigation as Nav
 import Context exposing (Context)
 import Copy
 import Copy.OrderForm as FormWords
+import DriverPages
 import Html exposing (Html)
 import Html.Keyed as Keyed
 import Json.Decode as D
@@ -13,8 +14,6 @@ import Json.Encode as E
 import Kinds
 import Klar
 import Klar.AppShell as AppShell
-import Klar.Button as Button
-import Klar.Icon as Icon
 import Klar.LeaveGuard as LeaveGuard exposing (Answer(..), Change(..))
 import Klar.Locale as Locale
 import Klar.Menu as Menu
@@ -23,7 +22,6 @@ import Klar.Remote as Remote exposing (Remote)
 import Klar.Settings as Settings
 import Klar.SideNav as SideNav
 import Klar.Spinner as Spinner
-import Klar.Text as Text
 import Klar.Theme as Theme
 import Lists
 import Navigation
@@ -72,6 +70,7 @@ type alias Model =
     , orders : Lists.Page Order
     , vehicles : Lists.Page Vehicle
     , routes : RoutePages.Model
+    , driver : DriverPages.Model
     , seed : String
     , visits : Int
     , order : Maybe PageOrder.Model
@@ -99,6 +98,7 @@ type Msg
     | OrdersMsg (Lists.Msg Order)
     | VehiclesMsg (Lists.Msg Vehicle)
     | RoutesMsg RoutePages.Msg
+    | DriverMsg DriverPages.Msg
     | OrderMsg PageOrder.Msg
     | PrintNote
     | Go String
@@ -143,6 +143,7 @@ init flags url key =
       , orders = Lists.init (Kinds.orders Time.utc (Time.millisToPosix 0))
       , vehicles = Lists.init Kinds.vehicles
       , routes = RoutePages.init
+      , driver = DriverPages.init
       , seed = D.decodeValue (D.field "seed" D.string) flags |> Result.withDefault "page"
       , visits = 0
       , order = Nothing
@@ -303,33 +304,8 @@ update msg model =
 
         Switched (Ok user) ->
             -- As a sign-in: nothing of the old user's lists stays. The address stays when the new role may open it.
-            let
-                fresh =
-                    forgetLists model
-
-                allowed =
-                    user.role /= "driver" || List.member fresh.route [ Route.Orders, Route.Settings, Route.NotFound ] || isOrderRoute fresh.route
-
-                kept =
-                    if allowed then
-                        fresh
-
-                    else
-                        { fresh | route = Route.Dashboard }
-
-                ( next, cmd ) =
-                    signedIn user kept
-            in
-            ( next
-            , Cmd.batch
-                [ cmd
-                , if allowed then
-                    Cmd.none
-
-                  else
-                    Nav.replaceUrl model.key (Route.toPath next.route)
-                ]
-            )
+            -- (a driver sent to the dashboard lands on the run sheet: signedIn writes that address)
+            signedIn user (forgetLists model |> (\fresh -> { fresh | route = Navigation.afterSwitch user.role fresh.route }))
 
         Switched (Err failure) ->
             ( expireFailure failure model, Cmd.none )
@@ -351,6 +327,15 @@ update msg model =
 
         RoutesMsg inner ->
             routesStep model (RoutePages.update (routesEnv model) (context model) inner model.routes)
+
+        DriverMsg inner ->
+            let
+                ( driver, cmd, go ) =
+                    DriverPages.update (model.seed ++ "-" ++ String.fromInt model.visits) (context model) inner model.driver
+            in
+            ( expireOnMaybe (DriverPages.failure inner) { model | driver = driver }
+            , Cmd.batch [ Cmd.map DriverMsg cmd, Maybe.map (Nav.pushUrl model.key) go |> Maybe.withDefault Cmd.none ]
+            )
 
         OrderMsg inner ->
             case model.order of
@@ -443,6 +428,7 @@ forgetLists model =
         , orders = Lists.init (Kinds.orders Time.utc model.now)
         , vehicles = Lists.init Kinds.vehicles
         , routes = RoutePages.init
+        , driver = DriverPages.init
         , order = Nothing
         , orderForm = Nothing
         , flash = Nothing
@@ -454,7 +440,7 @@ signedIn user model =
     let
         home =
             if user.role == "driver" && model.route == Route.Dashboard then
-                Route.Orders
+                Route.MyRoute
 
             else
                 model.route
@@ -525,6 +511,12 @@ enter model =
                     else
                         ( model, Cmd.none )
 
+                Route.MyRoute ->
+                    enterDriver model
+
+                Route.MyStop _ ->
+                    enterDriver model
+
                 _ ->
                     -- the routes list, a route and its run sheet, for a person who may read routes
                     if Route.key model.route == "routes" && List.member "route.read" user.permissions then
@@ -538,9 +530,9 @@ enter model =
 -- ORDER
 
 
-isOrderRoute : Route -> Bool
-isOrderRoute route =
-    List.member (Route.key route) [ "orders" ] && route /= Route.Orders
+enterDriver : Model -> ( Model, Cmd Msg )
+enterDriver model =
+    DriverPages.enter model.route model.driver |> Tuple.mapBoth (\driver -> { model | driver = driver }) (Cmd.map DriverMsg)
 
 
 {-| Every visit to an order starts its page afresh: the old page's dialog and toasts are gone,
@@ -607,8 +599,8 @@ landList out model cmd =
 
 
 subscriptions : Model -> Sub Msg
-subscriptions _ =
-    Time.every 30000 Tick
+subscriptions model =
+    Sub.batch [ Time.every 30000 Tick, Sub.map DriverMsg (DriverPages.subscriptions model.driver) ]
 
 
 
@@ -675,36 +667,18 @@ appFrame model user =
             context model
 
         menu =
-            if user.demo && Remote.toMaybe model.demoUsers /= Just [] then
-                [ AppShell.userMenu
-                    (Navigation.demoMenu ctx
-                        { toMsg = UserMenuMsg
-                        , onSwitch = SwitchDemo
-                        , state = model.userMenu
-                        , others = Remote.toMaybe model.demoUsers |> Maybe.withDefault [] |> List.filter (\demo -> demo.email /= user.email)
-                        }
-                    )
-                ]
-
-            else
-                []
+            Navigation.userMenu ctx { toMsg = UserMenuMsg, onSwitch = SwitchDemo, state = model.userMenu, users = Remote.toMaybe model.demoUsers, user = user }
     in
     AppShell.view
         ([ AppShell.state ShellMsg model.shell
          , AppShell.settings model.settings
-         , AppShell.brand (AppShell.brandLink { name = Copy.appName ctx.locale, href = Route.toPath Route.Dashboard, logo = Just (Icon.sized Icon.Large Icon.truck) })
          , AppShell.userName user.name
          , AppShell.userRole (Copy.role ctx.locale user.role)
          , AppShell.sidebar (AppShell.sideNav ShellMsg [ SideNav.entries (navigation ctx model.session), SideNav.settings model.settings ] model.shell)
          , AppShell.pageTitle (pageName model)
-         , AppShell.banner (Text.caption (Copy.demoSynthetic ctx.locale))
-         , AppShell.contentMaxWidth 1600
          , AppShell.overlays (orderOverlays model ctx ++ [ LeaveGuard.view GuardMsg [ LeaveGuard.settings model.settings ] model.guard ])
-         , AppShell.actions
-            [ Navigation.languageToggle ctx SetLocale
-            , Button.view [ Button.ghost, Button.small, Button.icon Icon.logOut, Button.onClick RequestSignOut, Button.settings model.settings ] (Copy.signOut ctx.locale)
-            ]
          ]
+            ++ Navigation.chrome ctx { onLocale = SetLocale, onSignOut = RequestSignOut }
             ++ menu
         )
         -- Keyed by the page's address: a page never reuses the DOM of another, so an event of the
@@ -751,6 +725,9 @@ pageView model user =
                         PageNotFound.view ctx
                 )
 
+        driverPage =
+            only (List.member "route.execute" user.permissions) (DriverPages.view ctx model.route model.driver |> Html.map DriverMsg)
+
         routePage =
             only (List.member "route.read" user.permissions) (RoutePages.view ctx user.permissions model.route model.routes |> Html.map RoutesMsg)
     in
@@ -786,6 +763,12 @@ pageView model user =
 
         Route.Vehicles ->
             only staff (PageVehicles.view { context = ctx, page = model.vehicles, toMsg = VehiclesMsg })
+
+        Route.MyRoute ->
+            driverPage
+
+        Route.MyStop _ ->
+            driverPage
 
         Route.Settings ->
             PageSettings.view { context = ctx, setLocale = SetLocale, setMode = SetMode, setDensity = SetDensity }

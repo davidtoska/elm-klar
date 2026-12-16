@@ -1,15 +1,17 @@
-module Navigation exposing (demoMenu, entries, languageToggle)
+module Navigation exposing (afterSwitch, chrome, demoMenu, entries, languageToggle, userMenu)
 
-{-| The side navigation, by role. A driver has Orders and settings only until F13 gives
-the driver a run sheet; the others see dashboard, orders and vehicles. Also the language
+{-| The side navigation, by role. A driver has the run sheet and settings; the others
+see dashboard, orders and vehicles. Also the language
 button of the top bar.
 -}
 
-import Api exposing (DemoUser)
+import Api exposing (DemoUser, User)
 import Context exposing (Context)
 import Copy
+import Copy.Driver as Driver
 import Copy.Routes as Words
 import Html exposing (Html)
+import Klar.AppShell as AppShell
 import Klar.Button as Button
 import Klar.Icon as Icon
 import Klar.Icon.Logistics as Logistics
@@ -17,6 +19,7 @@ import Klar.Ids as Ids
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Menu as Menu
 import Klar.SideNav as SideNav
+import Klar.Text as Text
 import Route
 
 
@@ -55,6 +58,53 @@ demoMenu ctx config =
         config.state
 
 
+{-| The user menu of the shell: only on a demo server that has other demo users to switch to.
+-}
+userMenu :
+    Context
+    -> { toMsg : Menu.Msg -> msg, onSwitch : String -> msg, state : Menu.State, users : Maybe (List DemoUser), user : User }
+    -> List (AppShell.Attribute msg)
+userMenu ctx config =
+    if config.user.demo && config.users /= Just [] then
+        [ AppShell.userMenu
+            (demoMenu ctx
+                { toMsg = config.toMsg
+                , onSwitch = config.onSwitch
+                , state = config.state
+                , others = Maybe.withDefault [] config.users |> List.filter (\demo -> demo.email /= config.user.email)
+                }
+            )
+        ]
+
+    else
+        []
+
+
+{-| The brand, the demo banner, the width of the content and the buttons of the top bar.
+-}
+chrome : Context -> { onLocale : Locale -> msg, onSignOut : msg } -> List (AppShell.Attribute msg)
+chrome ctx config =
+    [ AppShell.brand (AppShell.brandLink { name = Copy.appName ctx.locale, href = Route.toPath Route.Dashboard, logo = Just (Icon.sized Icon.Large Icon.truck) })
+    , AppShell.banner (Text.caption (Copy.demoSynthetic ctx.locale))
+    , AppShell.contentMaxWidth 1600
+    , AppShell.actions
+        [ languageToggle ctx config.onLocale
+        , Button.view [ Button.ghost, Button.small, Button.icon Icon.logOut, Button.onClick config.onSignOut, Button.settings ctx.settings ] (Copy.signOut ctx.locale)
+        ]
+    ]
+
+
+{-| The addresses a driver may open after the demo switch: the run sheet, an order of it, settings.
+-}
+afterSwitch : String -> Route.Route -> Route.Route
+afterSwitch role route =
+    if role /= "driver" || (List.member (Route.key route) [ "my-route", "orders", "settings", "not-found" ] && route /= Route.Orders) then
+        route
+
+    else
+        Route.Dashboard
+
+
 entries : Context -> String -> List (SideNav.Entry String msg)
 entries ctx role =
     let
@@ -69,7 +119,7 @@ entries ctx role =
             SideNav.section (Copy.administration locale) [ item Route.Settings (Copy.settingsTitle locale) Icon.settings ]
     in
     if role == "driver" then
-        [ SideNav.section (Copy.operations locale) [ item Route.Orders (Copy.orders locale) Icon.package ]
+        [ SideNav.section (Copy.operations locale) [ item Route.MyRoute (Driver.myRoute locale) Logistics.route ]
         , preferences
         ]
 

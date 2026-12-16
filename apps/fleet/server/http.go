@@ -73,6 +73,9 @@ type Ctx struct {
 	key      string
 	audited  bool
 	auditErr error
+	// afterRollback runs on the pool once a refused write has been rolled back, for a fact the
+	// refusal must leave behind (the event of a wrong delivery code).
+	afterRollback func(db querier)
 }
 
 type fieldError struct {
@@ -397,6 +400,10 @@ func (s *Server) runWrite(c *Ctx, rt route) {
 	c.db = tx
 	result, err := rt.handler(c)
 	if err != nil {
+		if c.afterRollback != nil {
+			_ = tx.Rollback()
+			c.afterRollback(s.store.db)
+		}
 		respondError(c.w, err)
 		return
 	}

@@ -428,7 +428,11 @@ func TestEveryRouteIsHit(t *testing.T) {
 		if strings.HasSuffix(path, "/search") {
 			path += "?q=NF"
 		}
-		r := c.get(path)
+		who := c
+		if strings.HasSuffix(path, "/my/route") {
+			who = app.driver() // the run sheet is the driver's own
+		}
+		r := who.get(path)
 		if r.status != 200 {
 			t.Fatalf("%s answered %d: %s", rt.pattern, r.status, r.raw)
 		}

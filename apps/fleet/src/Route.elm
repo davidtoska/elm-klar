@@ -11,6 +11,7 @@ that own those screens (F23, F25 and later).
 -}
 
 import Copy
+import Copy.Driver as Driver
 import Copy.Routes as Words
 import Klar.Locale exposing (Locale)
 import Url exposing (Url)
@@ -55,6 +56,12 @@ title locale route =
         Vehicles ->
             Copy.vehicles locale
 
+        MyRoute ->
+            Driver.myRoute locale
+
+        MyStop _ ->
+            Driver.myRoute locale
+
         Settings ->
             Copy.settingsTitle locale
 
@@ -74,6 +81,8 @@ type Route
     | RouteShow Int
     | RunSheet Int
     | Vehicles
+    | MyRoute
+    | MyStop Int
     | Settings
     | NotFound
 
@@ -104,6 +113,8 @@ parser =
         , Parser.map RouteShow (Parser.s "routes" </> Parser.int)
         , Parser.map RunSheet (Parser.s "print" </> Parser.s "run-sheet" </> Parser.int)
         , Parser.map Vehicles (Parser.s "vehicles")
+        , Parser.map MyRoute (Parser.s "my-route")
+        , Parser.map MyStop (Parser.s "my-route" </> Parser.s "stops" </> Parser.int)
         , Parser.map Settings (Parser.s "settings")
         ]
 
@@ -143,6 +154,12 @@ toPath route =
 
         Vehicles ->
             "/vehicles"
+
+        MyRoute ->
+            "/my-route"
+
+        MyStop id ->
+            "/my-route/stops/" ++ String.fromInt id
 
         Settings ->
             "/settings"
@@ -188,6 +205,12 @@ key route =
 
         Vehicles ->
             "vehicles"
+
+        MyRoute ->
+            "my-route"
+
+        MyStop _ ->
+            "my-route"
 
         Settings ->
             "settings"

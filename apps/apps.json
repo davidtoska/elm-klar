@@ -93,7 +93,8 @@
       ],
       "verify": "verify",
       "browserTests": [
-        "apps/fleet/scripts/browser.test.mjs"
+        "apps/fleet/scripts/browser.test.mjs",
+        "apps/fleet/scripts/browser-driver.test.mjs"
       ]
     },
     {

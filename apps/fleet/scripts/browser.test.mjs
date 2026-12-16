@@ -197,7 +197,7 @@ test('C1b switch demo user: the user menu signs in as another demo user and keep
   await pressMatching('[role=menuitem]', /Ola Hansen/);
   await see(page, people.ola.name);
   // A driver may not open vehicles: the switch goes to the driver's home, not to No access.
-  await page.wait('location.pathname === "/orders"', 'the driver landing on orders');
+  await page.wait('location.pathname === "/my-route"', 'the driver landing on the run sheet');
   await pressMatching('button', /^Switch demo user$/);
   await pressMatching('[role=menuitem]', /Dana Dispatcher/);
   await see(page, people.dana.name);

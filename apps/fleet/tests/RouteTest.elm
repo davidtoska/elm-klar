@@ -33,9 +33,13 @@ suite =
             \_ -> Expect.equal NotFound (parse "/no-such-page")
         , test "toPath is the inverse of the parser" <|
             \_ ->
-                [ Dashboard, Orders, OrderShow 7, OrderNew, OrderEdit 7, OrderDuplicate 7, DeliveryNote 7, Vehicles, Settings ]
+                [ Dashboard, Orders, OrderShow 7, OrderNew, OrderEdit 7, OrderDuplicate 7, DeliveryNote 7, Vehicles, MyRoute, MyStop 7, Settings ]
                     |> List.map (\route -> parse (Route.toPath route))
-                    |> Expect.equal [ Dashboard, Orders, OrderShow 7, OrderNew, OrderEdit 7, OrderDuplicate 7, DeliveryNote 7, Vehicles, Settings ]
+                    |> Expect.equal [ Dashboard, Orders, OrderShow 7, OrderNew, OrderEdit 7, OrderDuplicate 7, DeliveryNote 7, Vehicles, MyRoute, MyStop 7, Settings ]
+        , test "the run sheet and a stop of it have their own paths, under one navigation key" <|
+            \_ ->
+                Expect.equal ( [ MyRoute, MyStop 31, NotFound ], [ "my-route", "my-route" ] )
+                    ( [ parse "/my-route", parse "/my-route/stops/31", parse "/my-route/stops/x" ], List.map Route.key [ MyRoute, MyStop 31 ] )
         , test "the leave guard's target keeps the query" <|
             \_ ->
                 Url.fromString "http://localhost:8803/orders?status=failed"

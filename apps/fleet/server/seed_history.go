@@ -11,8 +11,7 @@ import (
 // the arithmetic of schedule below, which follows the same rules (leg, service time, waiting
 // for the window) without breaks, so what is stored is close to what F6 will compute.
 
-var lateReasons = []string{"traffic", "earlierStop", "waitedForRecipient", "loadingDelay"}
-var failureReasons = []string{"noOneHome", "wrongAddress", "refused", "accessBlocked"}
+// The late and failure reasons are the codes of stops.go, the ones the run sheet records.
 
 type sStop struct {
 	o                  *sOrder

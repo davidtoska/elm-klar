@@ -43,6 +43,7 @@ module Api exposing
     , routeSummaryDecoder
     , send
     , submissionError
+    , upload
     , userDecoder
     , vehicleDecoder
     , vehicleDetailDecoder
@@ -57,6 +58,7 @@ Transport failures become one `Failure`; `failureProblem` maps it to a Klar
 -}
 
 import Dict exposing (Dict)
+import File exposing (File)
 import Http
 import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
@@ -675,6 +677,21 @@ send method path key body decoder toMsg =
         , expect = Http.expectStringResponse toMsg (readResponse decoder)
         , timeout = Just 30000
         , tracker = Nothing
+        }
+
+
+{-| One file as multipart `file`, tracked for progress and cancel; a retry reuses the key.
+-}
+upload : String -> String -> String -> File -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
+upload path key tracker file decoder toMsg =
+    Http.request
+        { method = "POST"
+        , headers = [ Http.header "Idempotency-Key" key ]
+        , url = path
+        , body = Http.multipartBody [ Http.filePart "file" file ]
+        , expect = Http.expectStringResponse toMsg (readResponse decoder)
+        , timeout = Just 60000
+        , tracker = Just tracker
         }
 
 

@@ -152,3 +152,11 @@ where, workaround. Slice 1 and 2 only; extend as the app grows.
 - A route's state is also called "Loading": C3's check "no `Loading` text left on the page" (a spinner) cannot tell the state from the spinner, so the sweep asks the routes pages for no `aria-busy` element instead.
 - `Alert.view` without `Alert.polite` has `role=alert`, which the C3 sweep reads as an error state; the rule violations of a route are information, so they are `polite`.
 - `Table.footer` takes `List row -> String` and `Table.footerSum` sums an `int` column: the stops table's footers (count, weight, parcels) need no work beyond the attributes.
+
+## F13 (B18)
+
+- KLAR GAP: `UploadQueue` stages files and needs an explicit "Add files to queue" press before `onAdd` fires, so on a phone adding a photo is three taps (choose, add, then it starts at once because the application starts every upload on add). A `UploadQueue.autoAdd` attribute (or `onAdd` on selection) would make it one. Workaround: the application starts each upload as soon as it is added; the browser case presses the add button.
+- `PinInput` takes `Input.insertText` of the whole code in its first box as a paste and fills all four boxes (the DOM value of the first box reads `0000` for a moment); a test must wait for the button to wake up before it clicks.
+- `ListItem.view` has no `settings` attribute (`ListItem.list` has), so a row link keeps the default language of its own text; the rows here only carry application text.
+- A refused write is rolled back, so the order event `codeRefused` of a wrong delivery code would be lost with it: `Ctx.afterRollback` (http.go) runs a function on the pool after the rollback. klar-go should offer the same (a fact that outlives a refusal).
+- The seed used other late and failure reason codes than the plan (`noOneHome`, `accessBlocked`, `earlierStop` ...): the seed now writes the plan's codes (`nobodyHome`, `noAccess`, `previousStop` ...), so the history and the run sheet agree.

@@ -321,7 +321,7 @@ func (sd *seeder) restage(routeID int64, day, status string, plan []string) {
 			sd.exec("UPDATE orders SET parcels=3 WHERE id=?", f.orderID)
 			sd.exec(`UPDATE stops SET status='partial',arrived_at=?,completed_at=?,eta_at=?,parcels_done=2,recipient=?,failure_reason='damaged' WHERE id=?`, f.arr, f.dep, f.arr, recipient, f.id)
 		case "failed":
-			sd.exec(`UPDATE stops SET status='failed',arrived_at=?,completed_at=?,eta_at=?,failure_reason='noOneHome' WHERE id=?`, f.arr, f.arr, f.arr, f.id)
+			sd.exec(`UPDATE stops SET status='failed',arrived_at=?,completed_at=?,eta_at=?,failure_reason='nobodyHome' WHERE id=?`, f.arr, f.arr, f.arr, f.id)
 			sd.exec("UPDATE orders SET status='failed' WHERE id=?", f.orderID)
 		case "skipped":
 			sd.exec("UPDATE stops SET status='skipped',failure_reason='' WHERE id=?", f.id)

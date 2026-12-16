@@ -74,7 +74,11 @@ func (s *Server) routeStatus(c *Ctx) (any, error) {
 				fmt.Sprintf("Rute %s har fortsatt %d stopp som ikke er registrert.", r.Code, open))
 		}
 		if err == nil {
-			_, err = c.db.Exec("UPDATE routes SET completed_at=? WHERE id=?", now, id)
+			// the kilometres of the route (the planned ones until the close-out of D1) go on the odometer
+			_, err = c.db.Exec("UPDATE routes SET completed_at=?,actual_km_x10=COALESCE(actual_km_x10,planned_km_x10) WHERE id=?", now, id)
+		}
+		if err == nil && r.VehicleID != nil {
+			_, err = c.db.Exec("UPDATE vehicles SET odometer_km=odometer_km+(SELECT (COALESCE(actual_km_x10,0)+5)/10 FROM routes WHERE id=?),version=version+1,updated_at=? WHERE id=?", id, now, *r.VehicleID)
 		}
 	case "cancelled":
 		err = c.cancelRoute(r)

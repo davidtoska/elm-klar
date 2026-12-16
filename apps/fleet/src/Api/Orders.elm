@@ -9,6 +9,7 @@ module Api.Orders exposing
     , Tracking
     , Trail
     , decoder
+    , fileDecoder
     , trailDecoder
     )
 

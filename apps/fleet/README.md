@@ -6,7 +6,7 @@ delivery exceptions and on-time performance. Elm client (public Klar modules onl
 Go `net/http` server, SQLite (`modernc.org/sqlite`). All data is synthetic.
 [SPEC.md](SPEC.md) describes the target; [FINDINGS.md](FINDINGS.md) lists Klar friction.
 
-Status: slice F10 (routes list `/routes`, route page `/routes/:id` with the state machine and its confirm dialog, the schematic, the run sheet `/print/run-sheet/:id`, `GET /api/routes/export.csv`; the route detail's stops now carry recipient name, phone and parcels; 16 Dec 2026) on top of slice F9 (the order form: new, edit, duplicate; `POST /api/orders`, `PUT /api/orders/{id}`, 15 Dec 2026) on top of slice F8 (order page with tabs, actions, new attempt pickers, delivery note and the orders row menu, 15 Dec 2026) on top of F7 (route writes) and F5 (client foundation and the browser file, 15 Dec 2026) on top of F3 (domain schema and core seed, 14 Dec 2026) on top of F2 (sessions, preferences, languages, flags, clock) on top of F1 (server frame) of
+Status: slice F13 (the driver's run sheet `/my-route` and stops `/my-route/stops/:id`: arrive, proof files, cash, delivery code, outcomes; `GET /api/my/route`, `POST /api/stops/{id}/arrive|complete|files`, `DELETE /api/files/{id}`; 16 Dec 2026) on top of slice F10 (routes list `/routes`, route page `/routes/:id` with the state machine and its confirm dialog, the schematic, the run sheet `/print/run-sheet/:id`, `GET /api/routes/export.csv`; the route detail's stops now carry recipient name, phone and parcels; 16 Dec 2026) on top of slice F9 (the order form: new, edit, duplicate; `POST /api/orders`, `PUT /api/orders/{id}`, 15 Dec 2026) on top of slice F8 (order page with tabs, actions, new attempt pickers, delivery note and the orders row menu, 15 Dec 2026) on top of F7 (route writes) and F5 (client foundation and the browser file, 15 Dec 2026) on top of F3 (domain schema and core seed, 14 Dec 2026) on top of F2 (sessions, preferences, languages, flags, clock) on top of F1 (server frame) of
 the plan `.autobuild/apps/fleet.md`. The server has the request frame of COMMON 1.6-1.12 (flat
 error body, the four route wrappers from one table, 27 named permissions over six roles,
 idempotency per user with a body hash, one audit writer, one list builder) and, from F2: users
@@ -206,14 +206,14 @@ their final shape, `user_depots`, `preferences`, `saved_views`, `notifications`,
 `planning_rules`), 4 `auth` (F2: `users` with `password`, `active`, `version`; `sessions` by
 `token_hash`, so every session ends once), 5 `domain` (F3: the domain tables of plan section 3). Migrations are never edited once committed.
 
-## Against the bar (COMMON 2.2), after F10
+## Against the bar (COMMON 2.2), after F13
 
 | Measure | Now |
 | --- | --- |
-| Screens built | 9 and the two print pages, delivery note and run sheet (target 24) |
-| Go test functions | 108 (`server/*_test.go`; harness in `harness_test.go`) |
-| Browser cases | 13 in `scripts/browser.test.mjs`: F10 (routes: violations filter, a refused move, the run sheet in reverse), C1, C1b (switch demo user), C2 (on an order address), C3, C4, C5 (create), C6 (conflict), C7 (one write), C12, C13a, F8 (order page, new attempt with pickers, row menu), F9 (language switch with a draft, postal code on its field, edit and duplicate, leave guard, another depot is refused) (small seed, fixed clock) |
-| elm-test cases | 36 (`tests/RouteTest.elm`, `ApiTest.elm`, `ClockTest.elm`, `OrderFormTest.elm`, `RouteStateTest.elm`, `SchematicTest.elm`) |
+| Screens built | 11 (the run sheet and a stop of it, F13) and the two print pages, delivery note and run sheet (target 24) |
+| Go test functions | 124 (`server/*_test.go`; harness in `harness_test.go`) |
+| Browser cases | 16: 3 in `scripts/browser-driver.test.mjs` (F13: J7 the run sheet at 390 x 844 with photo, cash and the code, J7b a failed stop, C8 driver half) and 13 in `scripts/browser.test.mjs`: F10 (routes: violations filter, a refused move, the run sheet in reverse), C1, C1b (switch demo user), C2 (on an order address), C3, C4, C5 (create), C6 (conflict), C7 (one write), C12, C13a, F8 (order page, new attempt with pickers, row menu), F9 (language switch with a draft, postal code on its field, edit and duplicate, leave guard, another depot is refused) (small seed, fixed clock) |
+| elm-test cases | 42 (`tests/DriverTest.elm`, `tests/RouteTest.elm`, `ApiTest.elm`, `ClockTest.elm`, `OrderFormTest.elm`, `RouteStateTest.elm`, `SchematicTest.elm`) |
 
 F5 client structure: `Main` (model, update, view), `Route`, `Context` (a record of settings, language and
 clock that every page takes), `Copy` and `Copy.Orders` (texts as functions of the language, no `Key` union),
