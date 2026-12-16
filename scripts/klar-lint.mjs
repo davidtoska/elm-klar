@@ -486,7 +486,9 @@ function oneOfHandler(files) {
   return out;
 }
 
-// The Klar modules (src/Klar/*.elm) that expose `settings : Settings -> Attribute ...`.
+// The Klar modules (src/Klar/*.elm) that expose `settings : Settings -> Attribute ...`, with the view
+// functions that take it: view, viewStatic and viewRemote; for `settings : Settings -> ListAttribute`
+// (ListItem: the list's text) only viewRemote.
 let settingsModules = null;
 function modulesWithSettings() {
   if (settingsModules) return settingsModules;
@@ -495,8 +497,12 @@ function modulesWithSettings() {
   if (fs.existsSync(dir)) {
     for (const name of fs.readdirSync(dir)) {
       if (!name.endsWith('.elm')) continue;
-      if (/^settings\s*:\s*Settings\s*->\s*Attribute\b/m.test(fs.readFileSync(path.join(dir, name), 'utf8'))) {
-        settingsModules.push(`Klar.${name.slice(0, -4)}`);
+      const text = fs.readFileSync(path.join(dir, name), 'utf8');
+      const module = `Klar.${name.slice(0, -4)}`;
+      if (/^settings\s*:\s*Settings\s*->\s*Attribute\b/m.test(text)) {
+        settingsModules.push({ module, names: ['view', 'viewStatic', 'viewRemote'] });
+      } else if (/^settings\s*:\s*Settings\s*->\s*ListAttribute\b/m.test(text)) {
+        settingsModules.push({ module, names: ['viewRemote'] });
       }
     }
   }
@@ -506,9 +512,9 @@ function modulesWithSettings() {
 // `Module.view <at most one simple argument> [ ... ]`: the literal attribute lists of the view calls
 // of a module, as { index, list } where list is the text of the bracketed list. A list followed by
 // `++`, `::` or `<|` style continuation, or with no literal list, is skipped.
-function literalViewCalls(src, module) {
+function literalViewCalls(src, module, names = ['view']) {
   const out = [];
-  for (const site of uses(src, module, ['view'])) {
+  for (const site of uses(src, module, names)) {
     const m = src.text.slice(site.end, site.end + 200).match(/^(?:\s+(?:[\w.']+|\([^()\[\]]*\)))?\s*\[/);
     if (!m) continue;
     const open = site.end + m[0].length - 1;
@@ -519,7 +525,7 @@ function literalViewCalls(src, module) {
     // An item that is a bare local function or value (not `Qualified.name`) may carry the attribute.
     const items = topLevel(list).slice(1, -1).split(',').map((t) => t.trim()).filter(Boolean);
     if (items.some((t) => /^[a-z]\w*(\s|$)/.test(t) || /(\+\+|::)/.test(t))) continue;
-    out.push({ index: site.index, list });
+    out.push({ index: site.index, list, fn: src.text.slice(site.index, site.end).split('.').pop() });
   }
   return out;
 }
@@ -530,17 +536,17 @@ function missingSettings(files) {
   // (Ui.notice around Alert.view) that never imports Klar.Settings still has to pass it on.
   if (!files.some((f) => f.imports.some((i) => i.module === 'Klar.Settings'))) return out;
   for (const src of files) {
-    for (const module of modulesWithSettings()) {
+    for (const { module, names } of modulesWithSettings()) {
       const quals = qualifiers(src, module);
       if (quals.length === 0) continue;
       const has = new RegExp(`(?<![\\w.])(?:${quals.map(esc).join('|')})\\.settings(?![\\w'])`);
-      for (const call of literalViewCalls(src, module)) {
+      for (const call of literalViewCalls(src, module, names)) {
         if (has.test(call.list)) continue;
         out.push({
           src,
           index: call.index,
           rule: 'missing-settings',
-          message: `${module.replace('Klar.', '')}.view has no ${module.replace('Klar.', '')}.settings, so its built-in text stays English and unformatted`,
+          message: `${module.replace('Klar.', '')}.${call.fn} has no ${module.replace('Klar.', '')}.settings, so its built-in text stays English and unformatted`,
           fix: `AI.md "Locale and settings": add ${module.replace('Klar.', '')}.settings settings to the attribute list`,
         });
       }
