@@ -70,7 +70,8 @@ visible; no selection is discarded or silently reinterpreted. `canAdd` exposes
 the same check for application submission controls.
 The add action is unavailable until rejections are resolved and actual browser
 files exist. Limits apply to each staged batch, not completed queue history.
-A failed row's reason has the id `<queue id>-<key>-problem`, and its buttons name it
+A failed row's reason (the problem's title and explanation) has the id
+`<queue id>-<key>-problem`, and its buttons name it
 with `aria-describedby`, so a screen reader says why it failed at the button. Row
 buttons have stable ids `<queue id>-<key>-start`, `-retry`, `-cancel` and `-remove`.
 The region's `init` id is a stable focus target: when a retry/start/cancel action
@@ -342,8 +343,27 @@ completed =
     Completed
 
 
-{-| A transfer failed. Retry appears only if an `onRetry` callback is supplied
+{-| A transfer failed. The row shows the problem's title and explanation
+(`Remote.title`, `Remote.detail`) as its reason, which its buttons name with
+`aria-describedby`. Retry appears only if an `onRetry` callback is supplied
 and `Remote.isRetryable` says trying again can help.
+
+To show the server's own messages, such as the field messages of a 422, make them
+the problem's explanation with `Remote.withDetail` where you build the problem. The
+explanation keeps its line breaks, so messages joined with `"\n"` are shown one per
+line:
+
+    -- the body of a 422, kept with Remote.withBody: { ..., "fields": { "date": "The date is in a closed period" } }
+    case Remote.extension "fields" (Decode.dict Decode.string) problem of
+        Just fields ->
+            UploadQueue.failed (Remote.withDetail (String.join "\n" (Dict.values fields)) problem)
+
+        Nothing ->
+            UploadQueue.failed problem
+
+The member's name is your backend's; the library reads no body by itself. A blank
+explanation hides it, as everywhere a `Remote.Problem` is drawn.
+
 -}
 failed : Remote.Problem -> Status
 failed =
@@ -1082,7 +1102,7 @@ viewStatus lang problemId fileName status =
         Failed problem ->
             Html.div [ Attr.id problemId, Internal.cls [ "klar-upload-queue__status", "klar-upload-queue__status--failed" ] ]
                 [ Html.strong [] [ Html.text (pick "Failed: " "Feilet: " ++ Remote.title lang problem) ]
-                , Html.span [] [ Html.text (Remote.detail lang problem |> Maybe.withDefault "") ]
+                , Html.span [ Internal.cls [ "klar-upload-queue__detail" ] ] [ Html.text (Remote.detail lang problem |> Maybe.withDefault "") ]
                 ]
 
         Transferring report ->
