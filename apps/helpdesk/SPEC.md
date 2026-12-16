@@ -39,6 +39,7 @@ intake), and customer satisfaction (CSAT) is entered on the ticket after it is s
    assignee, tag and text; the filters live in the address. (built)
 4. **Ticket detail**: conversation (Markdown), internal notes, reply form, quick actions,
    macros, customer card, related tickets, history. (built, including the edit form and CSAT)
+   S14 (16 Dec 2026): partial: tabs Conversation and SLA; messages as cards by kind (customer, agent reply, internal note with its badge, system line), day dividers, the last 50 messages with "Show N earlier messages" paging by 50, a customer message over 12 lines cut with Show more (never the newest customer message, never an agent message); the reply box: Public reply / Internal note, Markdown editor, macro picker (`m`) with the server's preview in the customer's first name, split Send (and set pending on the customer, and solve, and keep open), `Ctrl+Enter` sends, `Escape` leaves the box, a server draft saved 2 s after typing stops ("Draft saved 10:42") that comes back after a reload and is deleted when the reply is sent; a closed ticket or a role or queue that may not write shows why (the ticket answer's `allowed`). Missing: properties column, History and Related tabs (S15), collision (S16).
 5. **New ticket**: create form with server field errors and an Idempotency-Key. (built)
 6. **My queue** (work queue): my tickets ordered by next SLA due, keyboard triage
    (j/k, Enter, r, a, s). (next)
@@ -64,8 +65,9 @@ English copy for every text.
   (`low normal high urgent`), queue, assignee (nullable), customer, channel, created and
   updated times, `first_response_due`, `resolution_due`, `first_responded_at`,
   `resolved_at`, `version` (optimistic locking), `csat` and its comment
-- `ticket_tags`, `messages` (author kind customer/agent/system, `internal`, Markdown body)
-- `macros` (reply body with `{{customer.name}}`, `{{agent.name}}`, `{{ticket.id}}` and
+- `ticket_tags`, `messages` (author kind customer/agent/system, `internal`, Markdown body; migration 9: `via` email/web/chat/phone/macro/automation/assistant, empty on older rows and read as the ticket's channel for a customer and web for staff, and `macro_id`)
+- `drafts` (user, ticket, body, internal, updated_at; migration 9): one reply draft per person per ticket, deleted when the reply is sent
+- `macros` (reply body with `{{customer.name}}`, `{{customer.firstName}}` (S14), `{{agent.name}}`, `{{ticket.id}}` and
   actions: status, priority, tag, assign to me, internal)
 - `saved_views` (owner or none for a system view, name, `key`, `json` from `SavedViews.encode`, `params` (the list's filters), shared, pinned, system, position, version; migration 7)
 - `sla_policies` (per priority: minutes to first response, minutes to resolution)

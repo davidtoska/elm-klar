@@ -198,6 +198,13 @@ var migrations = []klar.Migration{
 	DROP TABLE sessions;
 	DROP TABLE idempotency;
 `},
+	{Version: 9, Name: "message via and macro, reply drafts", SQL: `
+	-- via is empty for older rows: the API reads it as the ticket's channel for a customer
+	-- message and "web" for a staff message.
+	ALTER TABLE messages ADD COLUMN via TEXT NOT NULL DEFAULT '';
+	ALTER TABLE messages ADD COLUMN macro_id INTEGER;
+	CREATE TABLE drafts(user_id INTEGER NOT NULL REFERENCES users(id), ticket_id INTEGER NOT NULL REFERENCES tickets(id),
+	  body TEXT NOT NULL, internal INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL, PRIMARY KEY(user_id, ticket_id));`},
 }
 
 func (s *Store) empty() (bool, error) {

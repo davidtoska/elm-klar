@@ -4,8 +4,9 @@ import Api
 import Dict
 import Expect
 import Klar.Form.Submission as Submission
+import Klar.MarkdownEditor as MarkdownEditor
 import Klar.Remote as Remote
-import Page.Ticket
+import Page.Ticket.Composer as Composer
 import Test exposing (Test, describe, test)
 
 
@@ -56,18 +57,21 @@ suite =
         , test "a failed reply keeps the text and shows the field's message" <|
             \_ ->
                 let
-                    reply =
-                        Page.Ticket.emptyReply
+                    start =
+                        Composer.init 7
 
                     after =
-                        Page.Ticket.replyAfterFailure { reply | body = "Hello", pending = True } (failure 422 [ ( "body", "Too short." ) ])
+                        Composer.afterFailure (failure 422 [ ( "body", "Too short." ) ]) { start | editor = MarkdownEditor.setValue "Hello" start.editor, pending = True }
                 in
-                Expect.equal ( "Hello", False, Just "Too short." ) ( after.body, after.pending, Dict.get "body" after.errors )
+                Expect.equal ( "Hello", False, Just "Too short." ) ( MarkdownEditor.value after.editor, after.pending, after.error )
+        , test "a refused status shows why" <|
+            \_ ->
+                Composer.afterFailure (failure 422 [ ( "status", "Choose a contact reason first." ) ]) (Composer.init 7)
+                    |> .error
+                    |> Expect.equal (Just "Choose a contact reason first.")
         , test "a failed reply without a field message shows the server's message" <|
             \_ ->
-                let
-                    after =
-                        Page.Ticket.replyAfterFailure Page.Ticket.emptyReply (failure 500 [])
-                in
-                Expect.equal (Just "The server said no.") (Dict.get "body" after.errors)
+                Composer.afterFailure (failure 500 []) (Composer.init 7)
+                    |> .error
+                    |> Expect.equal (Just "The server said no.")
         ]

@@ -14,6 +14,8 @@ CSAT, the new ticket form, customers and organisations (list and detail), settin
 (`j`/`k`, `a` take, `s` next status, `o` open, `g q` go to the queue), saved views, macros, SLA policies
 and the audit log (the last three for team leads). Dashboard charts and the command palette (`Ctrl+K`) are next.
 
+S14 (conversation and composer): the ticket page reads like a support tool: Conversation and SLA tabs, message cards by kind with day dividers, the last 50 messages with paging to earlier ones, long forwarded customer mails cut with Show more, and a reply box with Public reply / Internal note, macros (`m`, previewed by the server in the customer's first name), a split Send with the status to set, `Ctrl+Enter`, and a server draft ("Draft saved 10:42") that survives a reload.
+
 ## Run
 
 From the repository root, install the root tools once (`npm install`), then:
@@ -66,6 +68,8 @@ per demo user (demo mode only). Seed text is English.
 
 ## API contract (COMMON 1.5 to 1.13)
 
+S14 (conversation): `GET /api/tickets/{id}` holds the last 50 messages (`via`, `macroId`), `earlier` (how many before them), `allowed` (`reply`, `note`, `macro`, `update`: `ok` and the `reason` when not) and my `draft`; `GET /api/tickets/{id}/messages?before=<id>` the 50 before; `POST /api/tickets/{id}/messages` takes `status`, `waitingOn`, `topicId`, `macroId` (the macro's status, priority, tag and assignment apply with the reply) and deletes my draft; `PUT /api/tickets/{id}/draft` (`ticket.reply`, body up to 20 000, empty deletes); `POST /api/tickets/{id}/macros/{macro}` with `{"preview": true}` answers the rendered body, its language, the customer's language and the changes, and writes nothing.
+
 S13 (ticket list): `GET /api/tickets` filters `status, priority, type, queue, assignee (me, none, ids), sla, awaiting, topic, tag, plan, channel, customer, organisation, rating=bad, when (pending3, solvedWeek), ids, from, to, q`; `GET /api/tickets/export.csv` (same filters, `ticket.export`, formula-safe cells, at most 50 000 rows); `POST /api/tickets/bulk` (`ticket.bulk`; `ids` or `filter` plus `except`; action `assign`, `status`, `priority`, `addTag`, `macro`; `preview: true` does the work in a savepoint and rolls it back; at most 5 000 tickets); `GET/POST /api/views`, `PUT/DELETE /api/views/{key}` (system views are locked, a view that is not yours is 403).
 
 Cookie `helpdesk_session` (HttpOnly, SameSite=Strict, 12 hours; the table holds its SHA-256).
@@ -86,7 +90,7 @@ Oslo `zone`. A scheduler goroutine sweeps the clocks every minute (also without 
 
     npm test          # go test ./server
     npm run test:elm      # elm-test --offline: routes, list addresses, form errors
-    npm run test:browser  # nineteen headless-browser cases on a small-seed server (needs Chrome or Edge)
+    npm run test:browser  # twenty-four headless-browser cases on a small-seed server (needs Chrome or Edge)
     npm run verify    # Elm build, the Go tests, then the browser cases
 
 The Go tests cover sign-in and roles, paging, sorting and filtering, validation errors per
@@ -99,7 +103,7 @@ One test seeds the full 10 500 tickets twice and takes about half a minute on a 
     server/   main.go routes.go http.go store.go list.go auth.go audit.go export.go seed.go
               tickets.go messages.go macros.go sla.go customers.go organisations.go users.go
               views.go search.go dashboard.go calendar.go sla_plans.go sla_seed.go *_test.go (harness_test.go has the shared helpers)
-    scripts/  run.mjs server.mjs browser.test.mjs (npm run test:browser: cases C1, T0, R1, N1, K1, D0, C2, C2b, C3, C9, C10)
+    scripts/  run.mjs server.mjs browser.test.mjs (npm run test:browser: cases C1, T0, R1, N1, K1, D0, C2, C2b, C3, C9, C10, J4, C8, C4/C12, C15, J8, J9, J9b, J8b, C7, J3, J7, J20, K2)
     tests/    RouteTest.elm ListUrlTest.elm SubmissionTest.elm (npm run test:elm, 17 cases)
     src/      Main.elm (flags, the preferences port, session, shell, one state per page; 599 lines) Types.elm (Model, Msg) View.elm (shell, dispatch)
               Context.elm (Context in, Out back: Go, Address, SessionEnded, Notify) Route.elm (path routes)

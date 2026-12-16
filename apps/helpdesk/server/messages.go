@@ -18,12 +18,15 @@ type messageInput struct {
 	Version   int    `json:"version"`
 	// TopicID sets the contact reason in the same request (a solving reply needs one).
 	TopicID *int64 `json:"topicId"`
+	// MacroID names the macro whose preview the reply started from: its other actions
+	// (priority, tag, assign to me) apply with the reply, and its status unless Status is set.
+	MacroID *int64 `json:"macroId"`
 }
 
 // addMessage appends an agent message and applies its effect on the ticket: the
 // first public reply stops the first-response clock, a new ticket becomes open,
 // an unassigned ticket goes to the author, and an optional status is applied.
-func (c *Ctx) addMessage(t Ticket, body string, internal bool, status, waitingOn string, topicID *int64) error {
+func (c *Ctx) addMessage(t Ticket, body string, internal bool, status, waitingOn string, topicID *int64, via string, macroID *int64) error {
 	if t.Status == "closed" {
 		return c.Fail(409, "ticketClosed", "A closed ticket cannot take new messages. Reopen it first.", "En lukket sak kan ikke få nye meldinger. Gjenåpne den først.")
 	}
@@ -55,8 +58,8 @@ func (c *Ctx) addMessage(t Ticket, body string, internal bool, status, waitingOn
 	if err = c.saveTopic(t.ID, t.TopicID, topic); err != nil {
 		return err
 	}
-	if _, err = c.DB.Exec(`INSERT INTO messages(ticket_id,author_kind,author_id,author_name,internal,body,created_at) VALUES(?,?,?,?,?,?,?)`,
-		t.ID, "agent", c.User.ID, c.User.Name, boolInt(internal), body, now); err != nil {
+	if _, err = c.DB.Exec(`INSERT INTO messages(ticket_id,author_kind,author_id,author_name,internal,body,created_at,via,macro_id) VALUES(?,?,?,?,?,?,?,?,?)`,
+		t.ID, "agent", c.User.ID, c.User.Name, boolInt(internal), body, now, via, macroID); err != nil {
 		return err
 	}
 	if !internal {
@@ -130,7 +133,33 @@ func postMessage(c *Ctx) (any, error) {
 	if in.WaitingOn != "" && in.WaitingOn != "customer" && in.WaitingOn != "vendor" {
 		return nil, c.Invalid("waitingOn", "Choose customer or vendor.", "Velg customer eller vendor.")
 	}
-	if err = c.addMessage(t, in.Body, in.Internal, in.Status, in.WaitingOn, in.TopicID); err != nil {
+	via := "web"
+	var macro Macro
+	if in.MacroID != nil {
+		if err = c.Require("macro.use"); err != nil {
+			return nil, err
+		}
+		if macro, err = c.macro(*in.MacroID); err != nil {
+			return nil, err
+		}
+		via = "macro"
+		c.cause = "macro:" + strconv.FormatInt(macro.ID, 10)
+		if in.Status == "" {
+			in.Status = macro.SetStatus
+			if in.Status == "pending" && in.WaitingOn == "" {
+				in.WaitingOn = "customer"
+			}
+		}
+	}
+	if err = c.addMessage(t, in.Body, in.Internal, in.Status, in.WaitingOn, in.TopicID, via, in.MacroID); err != nil {
+		return nil, err
+	}
+	if in.MacroID != nil {
+		if err = c.macroActions(t, macro); err != nil {
+			return nil, err
+		}
+	}
+	if _, err = c.DB.Exec(`DELETE FROM drafts WHERE user_id=? AND ticket_id=?`, c.User.ID, id); err != nil {
 		return nil, err
 	}
 	action := "ticket.reply"

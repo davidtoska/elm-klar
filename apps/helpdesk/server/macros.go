@@ -28,6 +28,15 @@ func applyMacro(c *Ctx) (any, error) {
 	if err = c.requireMember(t.QueueID); err != nil {
 		return nil, err
 	}
+	var in struct {
+		Preview bool `json:"preview"`
+	}
+	if err = c.Decode(&in); err != nil {
+		return nil, err
+	}
+	if in.Preview {
+		return c.macroPreview(t, m)
+	}
 	c.cause = "macro:" + strconv.FormatInt(mid, 10)
 	if err = c.applyMacroTo(t, m); err != nil {
 		return nil, err
@@ -41,15 +50,21 @@ func applyMacro(c *Ctx) (any, error) {
 // applyMacroTo writes the macro's reply and its changes on one ticket; the caller has
 // checked membership and set the cause. The single route and the bulk route share it.
 func (c *Ctx) applyMacroTo(t Ticket, m Macro) error {
-	id := t.ID
-	body := strings.NewReplacer("{{customer.name}}", t.Customer, "{{agent.name}}", c.User.Name, "{{ticket.id}}", strconv.FormatInt(t.ID, 10)).Replace(m.Body)
+	body := c.renderMacro(t, m)
 	waitingOn := ""
 	if m.SetStatus == "pending" {
 		waitingOn = "customer" // a macro answers the customer, so "pending" means waiting on them
 	}
-	if err := c.addMessage(t, body, m.Internal, m.SetStatus, waitingOn, nil); err != nil {
+	if err := c.addMessage(t, body, m.Internal, m.SetStatus, waitingOn, nil, "macro", &m.ID); err != nil {
 		return err
 	}
+	return c.macroActions(t, m)
+}
+
+// macroActions applies what a macro changes besides its reply and status: the priority,
+// a tag, and assigning the ticket to the person who used it.
+func (c *Ctx) macroActions(t Ticket, m Macro) error {
+	id := t.ID
 	var err error
 	if m.SetPriority != "" && m.SetPriority != t.Priority {
 		if _, err = c.DB.Exec(`UPDATE tickets SET priority=? WHERE id=?`, m.SetPriority, id); err != nil {

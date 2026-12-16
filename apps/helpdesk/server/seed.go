@@ -405,7 +405,7 @@ func seedDemo(store *Store, today time.Time, cfg seedSize) error {
 		for _, m := range []macro{
 			{"Acknowledge", "Hi {{customer.name}},\n\nThanks for contacting us. I am on it and will update you soon.\n\n{{agent.name}}", "open", "", nil, 1, 0},
 			{"Ask for details", "Hi {{customer.name}},\n\nCould you send us the **exact time** and a screenshot of the problem?\n\n{{agent.name}}", "pending", "", nil, 0, 0},
-			{"Refund issued", "Hi {{customer.name}},\n\nYour refund has been issued. It should arrive within 3-5 days.\n\n{{agent.name}}", "solved", "", 4, 0, 0},
+			{"Refund issued", "Hi {{customer.firstName}},\n\nYour refund has been issued. It should arrive within 3-5 days.\n\n{{agent.name}}", "solved", "", 4, 0, 0},
 			{"Escalate to engineering", "Escalated ticket #{{ticket.id}} to engineering. Customer waits.", "open", "high", 1, 0, 1},
 			{"Duplicate", "Hi {{customer.name}},\n\nThis is a duplicate of an earlier request, so we close it here.\n\n{{agent.name}}", "solved", "", nil, 0, 0},
 			{"Password reset help", "Hi {{customer.name}},\n\nUse *Forgot password* on the sign-in page. The mail arrives within a minute.\n\n{{agent.name}}", "pending", "", 6, 1, 0},

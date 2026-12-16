@@ -153,8 +153,8 @@ test('K1 Ticket page: the page loads its ticket and an internal note is saved an
   await page.wait(`document.querySelector("h1")?.textContent.includes("#${ticket.id}")`, 'the ticket heading');
   const note = `Browser note ${Date.now()}`;
   await fill(page, 'Message', note);
-  await page.click('#reply-internal');
-  await page.click('#send-reply');
+  await press('Internal note');
+  await page.click(SEND);
   await page.wait(`document.body.innerText.includes(${JSON.stringify(note)})`, 'the note in the conversation');
   const detail = (await api(server.url, cookie, 'GET', `/api/tickets/${ticket.id}`)).body;
   const saved = detail.messages.find(m => m.body === note);
@@ -189,6 +189,8 @@ test('D0 Switch demo user: the user menu switches to another demo user without t
 const ADMIN = { email: 'admin@helpdesk.test', password: 'helpdesk-admin-1' };
 // KLAR GAP: a Select inside a Form.Spec form gives its field wrapper and its combobox the same id (ticket-edit-status).
 const KNOWN = /duplicate id: ticket-edit-/;
+// The main part of the reply box's split Send button (S14).
+const SEND = '#composer button[id^="send-reply"]';
 const PROBE_401 = /status of 401/; // the cases end the session on purpose, so a request may meet it
 
 // Ends the browser's session from inside the page (the cookie is HttpOnly).
@@ -466,9 +468,10 @@ test('C8 Roles: the observer has no administration entry, no write controls, a N
   assert.ok(await page.evaluate('!document.querySelector("#new-ticket")'), 'no New ticket button');
   await open(`/tickets/${ticket.id}`);
   await page.wait(`document.querySelector("h1")?.textContent.includes("#${ticket.id}")`, 'the ticket heading');
-  await page.wait('!!document.querySelector("#send-reply")', 'the reply form');
-  assert.ok(await page.evaluate('document.querySelector("#send-reply").disabled'), 'Send is disabled');
-  assert.ok(await page.evaluate('document.body.innerText.includes("Needs the permission ticket.update")'), 'the reason names the permission');
+  await page.wait('!!document.querySelector("#send-reply-main")', 'the reply form');
+  assert.ok(await page.evaluate('document.querySelector("#send-reply-main").disabled'), 'Send is disabled');
+  // S14: the reply box says why with the server's allowed.reply reason.
+  assert.ok(await page.evaluate('document.body.innerText.includes("Needs the permission ticket.reply")'), 'the reason names the permission');
   assert.ok(await page.evaluate('!document.querySelector("#solve") || document.querySelector("#solve").disabled'), 'Solve is not available');
   assert.deepEqual(await checkPage(page), []);
   // A typed address the role may not open is No access, and names the permission.
@@ -656,4 +659,142 @@ test('J8b Saved view: a view saved with a hidden column draws without it when it
   const opened = await headers();
   assert.ok(!opened.some(h => h.startsWith('Priority')), `the view hides Priority: ${opened}`);
   assert.ok(opened.some(h => h.startsWith('Subject')), 'the other columns are there');
+});
+
+// ---- S14: conversation and composer ----
+
+// Opens a ticket as the lead and waits for its reply box.
+async function openTicket(id) {
+  await asLead();
+  await open(`/tickets/${id}`);
+  await page.wait(`document.querySelector("h1")?.textContent.includes("#${id}")`, 'the ticket heading');
+  await page.wait(`!!document.querySelector(${JSON.stringify(SEND)})`, 'the reply box');
+}
+
+async function ticketBySubject(cookie, subject) {
+  const found = (await api(server.url, cookie, 'GET', `/api/tickets?pageSize=5&q=${encodeURIComponent(subject)}`)).body.items.find(t => t.subject === subject);
+  assert.ok(found, `the fixture ${subject}`);
+  return found;
+}
+
+test('C7 One write: two fast presses on Send, and Ctrl+Enter twice, each store one message', { timeout: 90000 }, async () => {
+  page.errors.length = 0;
+  const cookie = await sessionCookie(server.url, 'lead@helpdesk.test', 'helpdesk-lead-1');
+  const ticket = (await api(server.url, cookie, 'GET', '/api/tickets?pageSize=1&status=open')).body.items[0];
+  await openTicket(ticket.id);
+  const first = `C7 click ${Date.now()}`;
+  await fill(page, 'Message', first);
+  await page.evaluate(`(() => { const b = document.querySelector(${JSON.stringify(SEND)}); b.click(); b.click(); })()`);
+  await page.wait(`document.querySelector("#conversation").innerText.includes(${JSON.stringify(first)})`, 'the message in the conversation');
+  const second = `C7 keys ${Date.now()}`;
+  await fill(page, 'Message', second);
+  await page.key('Enter', 2);
+  await page.key('Enter', 2);
+  await page.wait(`document.querySelector("#conversation").innerText.includes(${JSON.stringify(second)})`, 'the second message');
+  const detail = (await api(server.url, cookie, 'GET', `/api/tickets/${ticket.id}`)).body;
+  assert.equal(detail.messages.filter(m => m.body === first).length, 1, 'two clicks store one message');
+  assert.equal(detail.messages.filter(m => m.body === second).length, 1, 'Ctrl+Enter twice stores one message');
+  assert.equal(await page.evaluate('document.getElementById("reply-body").value'), '', 'the reply box is empty after sending');
+  assert.deepEqual(problems(page, PROBE_401), []);
+});
+
+test('J3 Macro: a long first message is cut with Show more; m picks "Refund issued" with the first name, Send applies its status and tag', { timeout: 120000 }, async () => {
+  page.errors.length = 0;
+  const cookie = await sessionCookie(server.url, 'lead@helpdesk.test', 'helpdesk-lead-1');
+  // Read only: the 40-line customer mail of the webhook fixture is cut, the short messages are not.
+  const webhook = await ticketBySubject(cookie, 'Webhook signature check fails after key rotation');
+  const firstMessage = (await api(server.url, cookie, 'GET', `/api/tickets/${webhook.id}`)).body.messages[0];
+  await openTicket(webhook.id);
+  const toggle = `message-${firstMessage.id}-body-toggle`;
+  await page.wait(`document.getElementById(${JSON.stringify(toggle)})?.textContent.includes("Show more")`, 'the Show more button');
+  assert.equal(await page.evaluate('document.querySelectorAll("[id$=-body-toggle]").length'), 1, 'only the long message has a button');
+  const cut = `(() => { const c = document.getElementById(${JSON.stringify(`message-${firstMessage.id}-body`)}); return c.scrollHeight > c.clientHeight + 2; })()`;
+  assert.ok(await page.evaluate(cut), 'the message is cut');
+  await page.click('#' + toggle);
+  await page.wait(`document.getElementById(${JSON.stringify(toggle)})?.textContent.includes("Show less")`, 'the Show less button');
+  assert.ok(!(await page.evaluate(cut)), 'the whole message, its last line included, is shown');
+  assert.deepEqual(await checkPage(page, KNOWN), []);
+
+  // The macro on an open ticket that has a contact reason (solving needs one).
+  const list = (await api(server.url, cookie, 'GET', '/api/tickets?pageSize=50&status=open')).body.items;
+  const ticket = list.find(t => t.topicId !== null && t.id !== webhook.id);
+  assert.ok(ticket, 'an open ticket with a contact reason');
+  const detail = (await api(server.url, cookie, 'GET', `/api/tickets/${ticket.id}`)).body;
+  const firstName = detail.customer.name.split(' ')[0];
+  await openTicket(ticket.id);
+  await page.evaluate('document.activeElement && document.activeElement.blur()');
+  await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'm', text: 'm', windowsVirtualKeyCode: 77 });
+  await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'm', windowsVirtualKeyCode: 77 });
+  await page.wait("Array.from(document.querySelectorAll('[role=menuitem]')).some(e => e.textContent.trim() === 'Refund issued')", 'the macro picker');
+  // The picker opens with the focus in it (also when it is below the fold): type to jump to the macro, Enter picks it.
+  await page.wait("document.activeElement?.id === 'macro-menu-popup'", 'the focus in the picker');
+  for (const ch of 'Ref') {
+    await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: ch, text: ch });
+    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: ch });
+  }
+  await page.wait("document.getElementById(document.activeElement.getAttribute('aria-activedescendant') || 'none')?.textContent.trim() === 'Refund issued'", 'Refund issued highlighted');
+  await page.key('Enter');
+  await page.wait(`document.getElementById("reply-body").value.startsWith(${JSON.stringify(`Hi ${firstName},`)})`, 'the reply with the first name');
+  assert.ok(await page.evaluate('document.body.innerText.includes("Macro: Refund issued")'), 'the reply box names the macro');
+  await page.click(SEND);
+  await page.wait('document.getElementById("reply-body").value === ""', 'the reply to be sent');
+  const after = (await api(server.url, cookie, 'GET', `/api/tickets/${ticket.id}`)).body;
+  assert.equal(after.ticket.status, 'solved', 'the macro solves');
+  assert.ok(after.ticket.tags.some(t => t.name === 'refund'), 'the macro adds its tag');
+  const last = after.messages[after.messages.length - 1];
+  assert.equal(last.via, 'macro');
+  assert.ok(last.body.startsWith(`Hi ${firstName},`), 'the stored reply has the first name');
+  assert.deepEqual(problems(page, PROBE_401), []);
+});
+
+test('J7 Internal note: a note is drawn as internal and does not count as the reply', { timeout: 90000 }, async () => {
+  page.errors.length = 0;
+  const cookie = await sessionCookie(server.url, 'lead@helpdesk.test', 'helpdesk-lead-1');
+  const created = await api(server.url, cookie, 'POST', '/api/tickets', { subject: `J7 ${Date.now()}`, body: 'The invoice is wrong.', priority: 'normal', channel: 'email', customerId: 5, queueId: 1 });
+  assert.equal(created.status, 201);
+  const id = created.body.ticket.id;
+  await openTicket(id);
+  const note = `J7 note ${Date.now()}`;
+  await press('Internal note');
+  await fill(page, 'Message', note);
+  await page.click(SEND);
+  await page.wait(`Array.from(document.querySelectorAll("#conversation section, #conversation article, #conversation [id^=message-]")).some(c => c.innerText.includes(${JSON.stringify(note)}))`, 'the note in the conversation');
+  const card = `Array.from(document.querySelectorAll("#conversation *")).filter(e => e.innerText && e.innerText.includes(${JSON.stringify(note)}) && e.innerText.includes("Internal note")).length > 0`;
+  assert.ok(await page.evaluate(card), 'the note carries the Internal note badge');
+  const detail = (await api(server.url, cookie, 'GET', `/api/tickets/${id}`)).body;
+  assert.equal(detail.messages.find(m => m.body === note)?.internal, true);
+  assert.equal(detail.ticket.firstRespondedAt, null, 'a note is no first response');
+  assert.equal(detail.ticket.awaiting, 'agent', 'the customer still waits');
+  assert.deepEqual(problems(page, PROBE_401), []);
+});
+
+test('J20 Draft: a typed reply is saved as a draft and is there again after a reload', { timeout: 90000 }, async () => {
+  page.errors.length = 0;
+  const cookie = await sessionCookie(server.url, 'lead@helpdesk.test', 'helpdesk-lead-1');
+  const ticket = (await api(server.url, cookie, 'GET', '/api/tickets?pageSize=2&status=open')).body.items[1];
+  await openTicket(ticket.id);
+  const text = `J20 draft ${Date.now()}`;
+  await fill(page, 'Message', text);
+  await page.wait('/Draft saved \\d/.test(document.body.innerText)', 'Draft saved with its time');
+  await open(`/tickets/${ticket.id}`);
+  await page.wait(`document.getElementById("reply-body")?.value === ${JSON.stringify(text)}`, 'the draft in the reply box after the reload');
+  assert.ok(await page.evaluate('/Draft saved \\d/.test(document.body.innerText)'), 'the time of the draft is shown');
+  const detail = (await api(server.url, cookie, 'GET', `/api/tickets/${ticket.id}`)).body;
+  assert.equal(detail.draft?.body, text, 'the server keeps the draft for the lead');
+  assert.deepEqual(problems(page, PROBE_401), []);
+});
+
+test('K2 Long thread: the 210-message ticket opens with 50 messages and loads the earlier ones', { timeout: 90000 }, async () => {
+  page.errors.length = 0;
+  const cookie = await sessionCookie(server.url, 'lead@helpdesk.test', 'helpdesk-lead-1');
+  const ticket = await ticketBySubject(cookie, 'Kassesystem: recurring sync failure');
+  await openTicket(ticket.id);
+  const cards = 'document.querySelectorAll("#conversation h3").length';
+  await page.wait('document.getElementById("show-earlier")?.textContent.includes("Show 160 earlier messages")', 'the earlier-messages button');
+  assert.equal(await page.evaluate(cards), 50, '50 messages first');
+  await page.click('#show-earlier');
+  await page.wait('document.getElementById("show-earlier")?.textContent.includes("Show 110 earlier messages")', 'the next 50');
+  assert.equal(await page.evaluate(cards), 100);
+  assert.deepEqual(await checkPage(page, KNOWN), []);
+  assert.deepEqual(problems(page, PROBE_401), []);
 });

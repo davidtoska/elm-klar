@@ -163,6 +163,20 @@ shortcuts model =
             else
                 []
            )
+        ++ (case model.route of
+                Ticket _ ->
+                    let
+                        ticketGroup =
+                            Copy.p l "Sak" "Ticket"
+                    in
+                    [ Shortcut.shortcut (Shortcut.mod Shortcut.enter) ticketGroup (Copy.p l "Send svaret" "Send the reply") (TicketMsg Page.Ticket.sendShortcut) |> Shortcut.inInputs
+                    , Shortcut.shortcut Shortcut.escape ticketGroup (Copy.p l "Gå ut av svarfeltet" "Leave the reply box") (TicketMsg Page.Ticket.blurComposer) |> Shortcut.inInputs
+                    , Shortcut.shortcut (key 'm') ticketGroup (Copy.p l "Velg en makro" "Pick a macro") (TicketMsg Page.Ticket.openMacros)
+                    ]
+
+                _ ->
+                    []
+           )
 
 
 view : Model -> Browser.Document Msg

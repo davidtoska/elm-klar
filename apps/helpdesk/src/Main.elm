@@ -11,6 +11,7 @@ one port keeps the preferences in `localStorage` (`public/boot.js`).
 import Api
 import Api.Session as Session
 import Browser
+import Browser.Events
 import Browser.Navigation as Nav
 import Context exposing (Out)
 import Copy.Session as Copy
@@ -641,4 +642,10 @@ subscriptions model =
     Sub.batch
         [ Time.every 60000 Tick
         , Shortcut.subscription ShortcutMsg (shortcuts model) model.shortcuts
+        , case model.route of
+            Ticket _ ->
+                Browser.Events.onResize (\_ _ -> TicketMsg Page.Ticket.resized)
+
+            _ ->
+                Sub.none
         ]

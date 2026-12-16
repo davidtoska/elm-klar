@@ -1,15 +1,22 @@
 module Api.Tickets exposing
-    ( Brief
+    ( Allow
+    , Brief
     , Detail
+    , Draft
     , History
     , Macro
+    , MacroPreview
     , Message
+    , MessagePage
     , QueueInfo
     , Tag
     , Ticket
     , Topic
     , detail
+    , draftSaved
     , macro
+    , macroPreview
+    , messagePage
     , queue
     , tags
     , ticket
@@ -21,6 +28,7 @@ conversation, and what a ticket refers to (tags, queues, macros).
 -}
 
 import Api exposing (Customer, maybeMoment, moment)
+import Dict exposing (Dict)
 import Json.Decode as D exposing (Decoder)
 import Sla exposing (Sla)
 import Time
@@ -69,7 +77,7 @@ type alias Topic =
 
 
 type alias Message =
-    { id : Int, authorKind : String, authorName : String, internal : Bool, body : String, createdAt : Time.Posix }
+    { id : Int, authorKind : String, authorName : String, internal : Bool, body : String, createdAt : Time.Posix, via : String }
 
 
 type alias Brief =
@@ -86,7 +94,32 @@ type alias Detail =
     , customer : Customer
     , related : List Brief
     , history : List History
+    , earlier : Int
+    , allowed : Dict String Allow
+    , draft : Maybe Draft
     }
+
+
+{-| Whether the person may take an action on the ticket (reply, note, macro, update), and why not.
+-}
+type alias Allow =
+    { ok : Bool, reason : String }
+
+
+type alias Draft =
+    { body : String, internal : Bool, updatedAt : Time.Posix }
+
+
+{-| Earlier messages of a ticket: up to 50, oldest first, and how many come before them.
+-}
+type alias MessagePage =
+    { items : List Message, earlier : Int }
+
+
+{-| A macro rendered for one ticket, nothing written: the reply and what it changes.
+-}
+type alias MacroPreview =
+    { macroId : Int, body : String, internal : Bool, customerLanguage : String, status : String, priority : String, tag : String }
 
 
 type alias Macro =
@@ -162,16 +195,49 @@ message =
         |> field "internal" D.bool
         |> field "body" D.string
         |> field "createdAt" moment
+        |> field "via" D.string
 
 
 detail : Decoder Detail
 detail =
-    D.map5 Detail
-        (D.field "ticket" ticket)
-        (D.field "messages" (D.list message))
-        (D.field "customer" Api.customer)
-        (D.field "related" (D.list (D.map4 Brief (D.field "id" D.int) (D.field "subject" D.string) (D.field "status" D.string) (D.field "createdAt" moment))))
-        (D.field "history" (D.list (D.map4 History (D.field "at" moment) (D.field "user" D.string) (D.field "action" D.string) (D.field "summary" D.string))))
+    D.succeed Detail
+        |> field "ticket" ticket
+        |> field "messages" (D.list message)
+        |> field "customer" Api.customer
+        |> field "related" (D.list (D.map4 Brief (D.field "id" D.int) (D.field "subject" D.string) (D.field "status" D.string) (D.field "createdAt" moment)))
+        |> field "history" (D.list (D.map4 History (D.field "at" moment) (D.field "user" D.string) (D.field "action" D.string) (D.field "summary" D.string)))
+        |> field "earlier" D.int
+        |> field "allowed" (D.dict (D.map2 Allow (D.field "ok" D.bool) (D.field "reason" D.string)))
+        |> field "draft" (D.nullable draft)
+
+
+draft : Decoder Draft
+draft =
+    D.map3 Draft (D.field "body" D.string) (D.field "internal" D.bool) (D.field "updatedAt" moment)
+
+
+{-| The answer of PUT /tickets/{id}/draft: the kept draft, or null when it was deleted.
+-}
+draftSaved : Decoder (Maybe Draft)
+draftSaved =
+    D.field "draft" (D.nullable draft)
+
+
+messagePage : Decoder MessagePage
+messagePage =
+    D.map2 MessagePage (D.field "items" (D.list message)) (D.field "earlier" D.int)
+
+
+macroPreview : Decoder MacroPreview
+macroPreview =
+    D.succeed MacroPreview
+        |> field "macroId" D.int
+        |> field "body" D.string
+        |> field "internal" D.bool
+        |> field "customerLanguage" D.string
+        |> D.map2 (|>) (D.at [ "changes", "status" ] D.string)
+        |> D.map2 (|>) (D.at [ "changes", "priority" ] D.string)
+        |> D.map2 (|>) (D.at [ "changes", "tag" ] D.string)
 
 
 macro : Decoder (List Macro)

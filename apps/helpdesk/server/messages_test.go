@@ -48,7 +48,7 @@ func TestMessagesMacrosAndSLA(t *testing.T) {
 	status, body = c.write("POST", fmt.Sprintf("/api/tickets/%d/macros/%d", id, refund.ID), map[string]any{})
 	decodeInto(t, body, &d)
 	last := d.Messages[len(d.Messages)-1]
-	if status != 200 || d.Ticket.Status != "solved" || d.Ticket.ResolvedAt == nil || !strings.Contains(last.Body, d.Customer.Name) || strings.Contains(last.Body, "{{") {
+	if status != 200 || d.Ticket.Status != "solved" || d.Ticket.ResolvedAt == nil || !strings.Contains(last.Body, "Hi "+strings.Fields(d.Customer.Name)[0]+",") || strings.Contains(last.Body, "{{") {
 		t.Fatalf("macro: %d %+v %q", status, d.Ticket, last.Body)
 	}
 	if status, body := c.write("POST", fmt.Sprintf("/api/tickets/%d/macros/9999", id), map[string]any{}); status != 404 {

@@ -142,6 +142,8 @@ var routeTests = map[string]string{
 	"GET /api/tickets/{id}":                 "TestCreateTicketValidation",
 	"PUT /api/tickets/{id}":                 "TestVersionConflictAndPermissions",
 	"POST /api/tickets/{id}/messages":       "TestMessagesMacrosAndSLA",
+	"GET /api/tickets/{id}/messages":        "TestMessagePaging",
+	"PUT /api/tickets/{id}/draft":           "TestDraftSaveLoadDeleteOnSend",
 	"POST /api/tickets/{id}/macros/{macro}": "TestMessagesMacrosAndSLA",
 	"POST /api/tickets/{id}/csat":           "TestTicketEditFormAndCsat",
 	"GET /api/customers":                    "TestCustomerAndOrganisationScreens",

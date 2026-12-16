@@ -60,6 +60,9 @@ type Message struct {
 	Internal   bool   `json:"internal"`
 	Body       string `json:"body"`
 	CreatedAt  moment `json:"createdAt"`
+	// Via is how the message came: email, web, chat, phone, macro, automation or assistant.
+	Via     string `json:"via"`
+	MacroID *int64 `json:"macroId"`
 }
 
 const ticketFrom = ` FROM tickets t JOIN customers cu ON cu.id=t.customer_id JOIN organisations o ON o.id=cu.org_id
@@ -210,6 +213,10 @@ type Detail struct {
 	Customer Customer       `json:"customer"`
 	Related  []Brief        `json:"related"`
 	History  []HistoryEntry `json:"history"`
+	// Earlier is how many messages come before the first one in Messages (the last 50).
+	Earlier int              `json:"earlier"`
+	Allowed map[string]Allow `json:"allowed"`
+	Draft   *Draft           `json:"draft"`
 }
 
 func getDetail(c *Ctx, id int64) (Detail, error) {
@@ -219,26 +226,15 @@ func getDetail(c *Ctx, id int64) (Detail, error) {
 		return d, err
 	}
 	d.Ticket = t
-	d.Messages = []Message{}
-	rows, err := c.DB.Query(`SELECT id,ticket_id,author_kind,author_id,author_name,internal,body,created_at FROM messages WHERE ticket_id=? ORDER BY id`, id)
-	if err != nil {
+	if d.Messages, d.Earlier, err = loadMessages(c.DB, id, 0); err != nil {
 		return d, err
 	}
-	for rows.Next() {
-		var m Message
-		var author sql.NullInt64
-		var internal int
-		if err = rows.Scan(&m.ID, &m.TicketID, &m.AuthorKind, &author, &m.AuthorName, &internal, &m.Body, &m.CreatedAt); err != nil {
-			rows.Close()
-			return d, err
-		}
-		if author.Valid {
-			m.AuthorID = &author.Int64
-		}
-		m.Internal = internal == 1
-		d.Messages = append(d.Messages, m)
+	if d.Allowed, err = c.allowed(t); err != nil {
+		return d, err
 	}
-	rows.Close()
+	if d.Draft, err = c.draftOf(id); err != nil {
+		return d, err
+	}
 	if d.Customer, err = c.customer(t.CustomerID, c.visibleTickets()); err != nil {
 		return d, err
 	}
