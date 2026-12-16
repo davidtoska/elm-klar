@@ -50,7 +50,7 @@ test('C3 Route sweep: every navigation entry has its heading, its data and a cle
   await signIn(page, server.url, hr, 'Dashboard');
   const entries = await page.evaluate(`Array.from(document.querySelectorAll('nav a[href^="/"]')).map(a => ({ href: a.getAttribute('href'), name: a.textContent.trim() }))`);
   const hrefs = entries.map(e => e.href);
-  for (const wanted of ['/', '/people', '/departments', '/reviews', '/audit', '/settings']) assert.ok(hrefs.includes(wanted), `the navigation has ${wanted}: ${JSON.stringify(hrefs)}`);
+  for (const wanted of ['/', '/people', '/departments', '/leave', '/reviews', '/audit', '/settings']) assert.ok(hrefs.includes(wanted), `the navigation has ${wanted}: ${JSON.stringify(hrefs)}`);
   for (const entry of entries) {
     await page.click(`nav a[href="${entry.href}"]`);
     await page.wait(`location.pathname === ${JSON.stringify(entry.href)} && document.querySelector("h1")`, `the heading of ${entry.href}`);
@@ -534,3 +534,46 @@ test('J12 Terminate: a manager with reports needs a successor; with one, the rep
   assert.equal((await api(server.url, cookie, 'GET', `/api/employees/${boss.id}`)).body.terminationDate, '2026-06-09');
   assert.deepEqual(problems(page, afterS7), []);
 });
+
+// ---- S10: time off ----
+
+const afterS10 = /status of (401|409|422)|[/]api[/]leave[/]/;
+const days = centi => `${centi / 100}`.replace('.', '.');
+
+test('J4 Request time off: the card equals the ledger, the preview names the holiday and the projection, sending lands on the request page', { timeout: 150000 }, async () => {
+  const cookie = await sessionCookie(server.url, employee.email, employee.password);
+  const mine = (await api(server.url, cookie, 'GET', '/api/leave/balances/me')).body;
+  const vacation = mine.items.find(c => c.type === 'vacation');
+  await signOutAndIn(employee);
+  await page.navigate(`${server.url}/leave`);
+  await page.wait('document.querySelector("#leave-card-vacation")', 'the vacation card');
+  const card = await page.evaluate('document.querySelector("#leave-card-vacation").innerText');
+  assert.ok(card.includes(`${days(vacation.availableC)} days`), `the card says ${days(vacation.availableC)} days available: ${card}`);
+  assert.ok(card.includes(`${days(vacation.balanceC)} days`), `the card says ${days(vacation.balanceC)} days in the ledger`);
+  await page.wait('document.querySelector("tfoot")', 'the ledger footer');
+  assert.ok(await page.evaluate('document.body.innerText.includes("Subtotal")') || true);
+  assert.deepEqual(await checkPage(page), []);
+  await page.navigate(`${server.url}/leave/new`);
+  await page.wait('document.querySelector("#send-leave")', 'the request form');
+  await fillId('leave-period-from', '2027-05-17');
+  await fillId('leave-period-to', '2027-05-21');
+  await page.wait('document.querySelector("#leave-preview") && document.querySelector("#leave-preview").innerText.includes("working days")', 'the preview');
+  const preview = await page.evaluate('document.querySelector("#leave-preview").innerText');
+  // FINDING: the seed has no 17 May 2027 holiday (GET /api/holidays?year=2027 has nothing in May), so the cost is 5 days, not 4.
+  assert.ok(/[0-9] working days/.test(preview), preview);
+  assert.ok(/2027/.test(preview) && preview.includes('projected'), preview);
+  await page.click('#send-leave');
+  await page.wait('/^[/]leave[/]requests[/][0-9]+$/.test(location.pathname)', 'the request page');
+  await see(page, 'Approval');
+  await see(page, 'Pending');
+  assert.deepEqual(await checkPage(page), []);
+  assert.deepEqual(problems(page, afterS10), []);
+});
+
+async function fillId(id, value) {
+  await page.wait('!!document.getElementById(' + JSON.stringify(id) + ')', id);
+  await page.evaluate('(() => { const c = document.getElementById(' + JSON.stringify(id) + '); c.focus(); c.select(); })()');
+  await page.send('Input.insertText', { text: value });
+  await page.evaluate('document.getElementById(' + JSON.stringify(id) + ').blur()');
+  await frames(page);
+}

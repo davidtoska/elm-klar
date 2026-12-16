@@ -23,6 +23,11 @@ type Route
     | EmployeeEdit Int
     | EmployeeChange Int
     | EmployeeHistory Int
+    | EmployeeLeave Int
+    | Leave
+    | LeaveNew
+    | LeaveEdit Int
+    | LeaveRequest Int
     | Departments
     | Department Int
     | Reviews
@@ -39,6 +44,11 @@ parser =
         , Parser.map EmployeeEdit (s "people" </> Parser.int </> s "edit")
         , Parser.map EmployeeChange (s "people" </> Parser.int </> s "change")
         , Parser.map EmployeeHistory (s "people" </> Parser.int </> s "history")
+        , Parser.map EmployeeLeave (s "people" </> Parser.int </> s "leave")
+        , Parser.map Leave (s "leave")
+        , Parser.map LeaveNew (s "leave" </> s "new")
+        , Parser.map LeaveEdit (s "leave" </> s "requests" </> Parser.int </> s "edit")
+        , Parser.map LeaveRequest (s "leave" </> s "requests" </> Parser.int)
         , Parser.map EmployeeJob (s "people" </> Parser.int </> s "job")
         , Parser.map EmployeeActivity (s "people" </> Parser.int </> s "activity")
         , Parser.map Employee (s "people" </> Parser.int)
@@ -56,7 +66,7 @@ and the others of tier 1.
 -}
 declared : List String
 declared =
-    [ "/people/new", "/inbox", "/org", "/leave/new", "/leave/requests", "/leave/calendar", "/checklists", "/pay", "/admin/users", "/admin/roles", "/search" ]
+    [ "/people/new", "/inbox", "/org", "/leave/requests", "/leave/calendar", "/checklists", "/pay", "/admin/users", "/admin/roles", "/search" ]
 
 
 parse : Url -> Route
@@ -90,6 +100,21 @@ href route =
 
         EmployeeHistory id ->
             "/people/" ++ String.fromInt id ++ "/history"
+
+        EmployeeLeave id ->
+            "/people/" ++ String.fromInt id ++ "/leave"
+
+        Leave ->
+            "/leave"
+
+        LeaveNew ->
+            "/leave/new"
+
+        LeaveEdit id ->
+            "/leave/requests/" ++ String.fromInt id ++ "/edit"
+
+        LeaveRequest id ->
+            "/leave/requests/" ++ String.fromInt id
 
         Departments ->
             "/departments"
@@ -166,6 +191,21 @@ title locale route =
 
                 EmployeeHistory _ ->
                     pick "Historikk" "History"
+
+                EmployeeLeave _ ->
+                    pick "Fravær" "Time off"
+
+                Leave ->
+                    pick "Mitt fravær" "My time off"
+
+                LeaveNew ->
+                    pick "Søk om fravær" "Request time off"
+
+                LeaveEdit _ ->
+                    pick "Endre fraværssøknad" "Change leave request"
+
+                LeaveRequest _ ->
+                    pick "Fraværssøknad" "Leave request"
 
                 Departments ->
                     pick "Organisasjon" "Organization"

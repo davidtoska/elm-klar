@@ -26,7 +26,6 @@ import Json.Decode exposing (Decoder)
 import Json.Encode as E
 import Klar.Alert as Alert
 import Klar.Badge as Badge
-import Klar.Breadcrumbs as Breadcrumbs
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.DescriptionList as DescriptionList
@@ -48,6 +47,7 @@ import Klar.Text as Text
 import Klar.Theme as Theme
 import Page.EmployeeActions as Actions
 import Page.EmployeeActivity as ActivityView
+import Page.EmployeeLeave as TimeOff
 import Page.EmployeeTerminate as Terminate
 import Route
 import Ui
@@ -57,6 +57,7 @@ type Tab
     = Overview
     | JobPay
     | Activity
+    | TimeOff
 
 
 type alias Model =
@@ -68,6 +69,7 @@ type alias Model =
     , trail : Remote (Page TrailEntry)
     , seen : Remote (List Viewing)
     , tasks : Remote (List OnboardingTask)
+    , leave : TimeOff.Model
     , jobTable : Table.State Int
     , payTable : Table.State Int
     , writes : Api.Writes
@@ -84,6 +86,7 @@ type Msg
     | GotTrail (Result Failure (Page TrailEntry))
     | GotSeen (Result Failure (List Viewing))
     | GotTasks (Result Failure (List OnboardingTask))
+    | LeaveMsg TimeOff.Msg
     | TabsMsg (Tabs.Msg Tab)
     | JobTableMsg Table.Msg
     | PayTableMsg Table.Msg
@@ -115,6 +118,7 @@ init ctx id tab =
             , trail = Remote.NotAsked
             , seen = Remote.NotAsked
             , tasks = Remote.NotAsked
+            , leave = TimeOff.init
             , jobTable = Table.init "job-records"
             , payTable = Table.init "pay-records"
             , writes = Api.noWrites
@@ -198,6 +202,9 @@ loadTab ctx model =
                 JobPay ->
                     ( m1, c1 )
 
+                TimeOff ->
+                    TimeOff.load ctx model.id m1.leave |> Tuple.mapBoth (\l -> { m1 | leave = l }) (\c -> Cmd.batch [ c1, Cmd.map LeaveMsg c ])
+
                 Activity ->
                     if seesActivity ctx m1 && m1.trail == Remote.NotAsked then
                         ( { m1 | trail = Remote.Loading, seen = Remote.Loading }
@@ -240,6 +247,9 @@ update ctx msg model =
 
         GotTasks result ->
             ( { model | tasks = Ui.settle model.tasks result }, Cmd.none, Ui.expired result )
+
+        LeaveMsg inner ->
+            TimeOff.update inner model.leave |> (\( l, ended ) -> loadTab ctx { model | leave = l } |> (\( m, c ) -> ( m, c, ended )))
 
         TabsMsg inner ->
             let
@@ -408,6 +418,9 @@ routeOf id tab =
         Activity ->
             Route.EmployeeActivity id
 
+        TimeOff ->
+            Route.EmployeeLeave id
+
 
 
 -- View
@@ -435,7 +448,7 @@ header ctx model =
             PageHeader.tabs
                 (Tabs.view TabsMsg
                     [ Tabs.ariaLabel (t Copy.navDirectory)
-                    , Tabs.tabs [ Tabs.tab Overview (t C.overview), Tabs.tab JobPay (t C.jobAndPay), Tabs.tab Activity (t C.activity) ]
+                    , Tabs.tabs ([ Tabs.tab Overview (t C.overview), Tabs.tab JobPay (t C.jobAndPay), Tabs.tab Activity (t C.activity) ] ++ List.filter (\_ -> TimeOff.shows ctx model.id) [ Tabs.tab TimeOff (Ui.pick ctx "Fravær" "Time off") ])
                     , Tabs.settings ctx.settings
                     ]
                     model.tabs
@@ -449,7 +462,7 @@ header ctx model =
                         detail.employee
                 in
                 [ PageHeader.title (e.firstName ++ " " ++ e.lastName)
-                , PageHeader.breadcrumbs (chain ctx detail)
+                , PageHeader.breadcrumbs (Actions.chain ctx detail)
                 , PageHeader.subtitle (e.title ++ " · " ++ e.departmentName)
                 , PageHeader.badges [ Badge.status (Ui.statusTone e.status) (Labels.statusLabel (Ui.lang ctx) e.status) ]
                 , PageHeader.meta [ PageHeader.metaItem (t Copy.number) e.number ]
@@ -479,22 +492,6 @@ overlays ctx model =
     [ Terminate.overlay ctx model.records model.terminate |> Klar.Overlay.map TerminateMsg ]
 
 
-{-| Directory, then the managers from the top down, then the person.
--}
-chain : Context -> Detail -> Html Msg
-chain ctx detail =
-    Breadcrumbs.viewStatic
-        [ Breadcrumbs.ariaLabel (Ui.t ctx C.chainLabel)
-        , Breadcrumbs.maxItems 6
-        , Breadcrumbs.settings ctx.settings
-        , Breadcrumbs.items
-            (Breadcrumbs.link { label = Ui.t ctx Copy.navDirectory, href = Route.toPath Route.Directory }
-                :: List.map (\link -> Breadcrumbs.link { label = link.name, href = Route.toPath (Route.Employee link.id) }) (List.reverse detail.chain)
-                ++ [ Breadcrumbs.text (detail.employee.firstName ++ " " ++ detail.employee.lastName) ]
-            )
-        ]
-
-
 tabBody : Context -> Model -> Detail -> List (Html Msg)
 tabBody ctx model detail =
     (case model.notice of
@@ -513,6 +510,9 @@ tabBody ctx model detail =
 
                 Activity ->
                     ActivityView.activity ctx { canSee = seesActivity ctx model, onRetry = RetryActivity } model.trail model.seen
+
+                TimeOff ->
+                    [ Html.map LeaveMsg (TimeOff.view ctx model.id model.leave) ]
            )
 
 

@@ -483,5 +483,8 @@ func seedDemo(db *sql.DB, today time.Time, size seedSize) error {
 	if _, err := tx.Exec(`INSERT INTO meta(key,value) VALUES('seed_version',?)`, seedVersion); err != nil {
 		return err
 	}
+	if _, err := tx.Exec(backfillSQL); err != nil {
+		return err
+	}
 	return tx.Commit()
 }

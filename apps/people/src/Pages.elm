@@ -16,6 +16,9 @@ import Page.EmployeeChange
 import Page.EmployeeEdit
 import Page.EmployeeHistory
 import Page.Home
+import Page.LeaveForm
+import Page.LeaveRequest
+import Page.MyLeave
 import Page.NoAccess
 import Page.NotFound
 import Page.Reviews
@@ -31,6 +34,9 @@ type Page
     | Form Page.EmployeeEdit.Model
     | Change Page.EmployeeChange.Model
     | History Page.EmployeeHistory.Model
+    | MyLeave Page.MyLeave.Model
+    | LeaveForm Page.LeaveForm.Model
+    | LeaveRequest Page.LeaveRequest.Model
     | Department Page.Department.Model
     | Departments Page.Departments.Model
     | Reviews Page.Reviews.Model
@@ -45,6 +51,9 @@ type Msg
     | FormMsg Page.EmployeeEdit.Msg
     | ChangeMsg Page.EmployeeChange.Msg
     | HistoryMsg Page.EmployeeHistory.Msg
+    | MyLeaveMsg Page.MyLeave.Msg
+    | LeaveFormMsg Page.LeaveForm.Msg
+    | LeaveRequestMsg Page.LeaveRequest.Msg
     | DepartmentMsg Page.Department.Msg
     | DepartmentsMsg Page.Departments.Msg
     | ReviewsMsg Page.Reviews.Msg
@@ -62,6 +71,15 @@ requires route =
 
         Route.EmployeeChange _ ->
             Just "employment.change"
+
+        Route.Leave ->
+            Just "leave.request"
+
+        Route.LeaveNew ->
+            Just "leave.request"
+
+        Route.LeaveEdit _ ->
+            Just "leave.request"
 
         _ ->
             Nothing
@@ -100,6 +118,21 @@ init ctx route query current =
 
             Route.EmployeeActivity id ->
                 employee ctx id Page.Employee.Activity current
+
+            Route.EmployeeLeave id ->
+                employee ctx id Page.Employee.TimeOff current
+
+            Route.Leave ->
+                wrap MyLeave MyLeaveMsg (Page.MyLeave.init ctx)
+
+            Route.LeaveNew ->
+                wrap LeaveForm LeaveFormMsg (Page.LeaveForm.init ctx Nothing)
+
+            Route.LeaveEdit id ->
+                wrap LeaveForm LeaveFormMsg (Page.LeaveForm.init ctx (Just id))
+
+            Route.LeaveRequest id ->
+                wrap LeaveRequest LeaveRequestMsg (Page.LeaveRequest.init ctx id)
 
             Route.EmployeeEdit id ->
                 case current of
@@ -190,6 +223,15 @@ update ctx msg page =
             in
             ( History next, Cmd.map HistoryMsg cmd, outs )
 
+        ( MyLeaveMsg inner, MyLeave pm ) ->
+            step MyLeave MyLeaveMsg (Page.MyLeave.update ctx inner pm)
+
+        ( LeaveFormMsg inner, LeaveForm pm ) ->
+            step LeaveForm LeaveFormMsg (Page.LeaveForm.update ctx inner pm)
+
+        ( LeaveRequestMsg inner, LeaveRequest pm ) ->
+            step LeaveRequest LeaveRequestMsg (Page.LeaveRequest.update ctx inner pm)
+
         ( DepartmentMsg inner, Department pm ) ->
             step Department DepartmentMsg (Page.Department.update ctx inner pm)
 
@@ -263,6 +305,15 @@ draw ctx page =
         History pm ->
             Html.map HistoryMsg (Page.EmployeeHistory.view ctx pm)
 
+        MyLeave pm ->
+            Html.map MyLeaveMsg (Page.MyLeave.view ctx pm)
+
+        LeaveForm pm ->
+            Html.map LeaveFormMsg (Page.LeaveForm.view ctx pm)
+
+        LeaveRequest pm ->
+            Html.map LeaveRequestMsg (Page.LeaveRequest.view ctx pm)
+
         Department pm ->
             Html.map DepartmentMsg (Page.Department.view ctx pm)
 
@@ -290,6 +341,9 @@ isDirty page =
         Change pm ->
             Page.EmployeeChange.isDirty pm
 
+        LeaveForm pm ->
+            Page.LeaveForm.isDirty pm
+
         _ ->
             False
 
@@ -306,6 +360,9 @@ key route =
             "employee/" ++ String.fromInt id
 
         Route.EmployeeActivity id ->
+            "employee/" ++ String.fromInt id
+
+        Route.EmployeeLeave id ->
             "employee/" ++ String.fromInt id
 
         Route.EmployeeEdit id ->
@@ -325,6 +382,9 @@ overlays ctx page =
     case page of
         Detail pm ->
             List.map (Overlay.map DetailMsg) (Page.Employee.overlays ctx pm)
+
+        LeaveRequest pm ->
+            List.map (Overlay.map LeaveRequestMsg) (Page.LeaveRequest.overlays ctx pm)
 
         _ ->
             []

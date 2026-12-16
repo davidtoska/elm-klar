@@ -1,4 +1,4 @@
-module Page.EmployeeActions exposing (view)
+module Page.EmployeeActions exposing (chain, view)
 
 {-| The "Actions" menu of the employee record: change job or pay, history and compare, end
 employment, each by permission. The menu's id comes from `Menu.init` in the page, so the
@@ -8,12 +8,30 @@ terminate dialog (focus returns to it) both use.
 
 import Api.Employee exposing (Detail)
 import Context exposing (Context)
+import Copy
 import Copy.Employee as C
 import Html exposing (Html)
+import Klar.Breadcrumbs as Breadcrumbs
 import Klar.Icon as Icon
 import Klar.Menu as Menu
 import Route
 import Ui
+
+
+{-| The header's breadcrumbs: Directory, then the managers from the top down, then the person.
+-}
+chain : Context -> Detail -> Html msg
+chain ctx detail =
+    Breadcrumbs.viewStatic
+        [ Breadcrumbs.ariaLabel (Ui.t ctx C.chainLabel)
+        , Breadcrumbs.maxItems 6
+        , Breadcrumbs.settings ctx.settings
+        , Breadcrumbs.items
+            (Breadcrumbs.link { label = Ui.t ctx Copy.navDirectory, href = Route.toPath Route.Directory }
+                :: List.map (\link -> Breadcrumbs.link { label = link.name, href = Route.toPath (Route.Employee link.id) }) (List.reverse detail.chain)
+                ++ [ Breadcrumbs.text (detail.employee.firstName ++ " " ++ detail.employee.lastName) ]
+            )
+        ]
 
 
 view :
