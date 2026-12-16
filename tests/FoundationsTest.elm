@@ -93,7 +93,13 @@ textTests =
                     |> Query.has [ Selector.tag "pre", Selector.attribute (Attr.tabindex 0), Selector.text "x = 1" ]
         , test "a figure has tabular digits, so that a number that changes does not move" <|
             \_ ->
-                Expect.equal True (String.contains "font-variant-numeric: tabular-nums;\n}\n\n/* One line with an ellipsis" Klar.css)
+                Klar.css
+                    |> String.split ".klar-text--figure {"
+                    |> List.drop 1
+                    |> List.head
+                    |> Maybe.andThen (String.split "}" >> List.head)
+                    |> Maybe.map (String.contains "font-variant-numeric: tabular-nums;")
+                    |> Expect.equal (Just True)
         ]
 
 
@@ -343,5 +349,5 @@ iconTests =
                     |> Query.has [ Selector.classes [ "klar-icon--lg", "klar-icon--size-20" ] ]
         , test "an icon prints: its color is kept when the page is printed" <|
             \_ ->
-                Expect.equal True (String.contains "vertical-align: -0.2em;\n  /* The color is a background" Klar.css)
+                Expect.equal True (String.contains "vertical-align: -0.2em;\n  -webkit-print-color-adjust: exact;\n  print-color-adjust: exact;" Klar.css)
         ]
