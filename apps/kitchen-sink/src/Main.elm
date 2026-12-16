@@ -1964,7 +1964,7 @@ receive value model =
             Just ticket ->
                 let
                     errors =
-                        read "problems" (Decode.list (Decode.map2 (\field message -> { field = field, message = message }) (Decode.field "field" Decode.string) (Decode.field "message" Decode.string))) []
+                        read "fields" (Decode.keyValuePairs Decode.string |> Decode.map (List.map (\( field, message ) -> { field = field, message = message }))) []
 
                     result =
                         if ok then

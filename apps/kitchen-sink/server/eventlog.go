@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"net/http"
 	"strings"
 	"time"
 )
@@ -166,10 +165,10 @@ func eventBlock(q eventQuery) ([]eventRow, int, error) {
 	return rows, total, nil
 }
 
-func (a app) queryEvents(w http.ResponseWriter, r *http.Request) {
+func queryEvents(c *ctx) (any, error) {
 	var q eventQuery
-	if !decode(w, r, &q) {
-		return
+	if err := c.Decode(&q); err != nil {
+		return nil, err
 	}
 	if q.Offset < 0 {
 		q.Offset = 0
@@ -181,16 +180,14 @@ func (a app) queryEvents(w http.ResponseWriter, r *http.Request) {
 		q.Limit = 500
 	}
 	if strings.TrimSpace(q.Search) == "fail" {
-		problem(w, 503, "Intentional event log failure")
-		return
+		return nil, c.Fail(503, "unavailable", "Intentional event log failure", "Tilsiktet feil i hendelsesloggen")
 	}
 	rows, total, err := eventBlock(q)
 	if err != nil {
-		problem(w, 400, err.Error())
-		return
+		return nil, c.Fail(400, "badRequest", err.Error(), err.Error())
 	}
-	jsonReply(w, 200, struct {
+	return struct {
 		Rows  []eventRow `json:"rows"`
 		Total int        `json:"total"`
-	}{rows, total})
+	}{rows, total}, nil
 }

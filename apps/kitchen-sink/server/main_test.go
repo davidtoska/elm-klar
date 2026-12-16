@@ -2,32 +2,70 @@ package main
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/json"
 	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/davidtoska/elm-klar/klar-go"
 )
 
-func testApp(t *testing.T) (app, string) {
+type bench struct {
+	app    *klar.App[*user]
+	cookie *http.Cookie
+	n      int
+}
+
+func testApp(t *testing.T) (*bench, string) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "test.sqlite")
-	db, err := openDB(path)
+	return openBench(t, path), path
+}
+func openBench(t *testing.T, path string) *bench {
+	t.Helper()
+	app, err := newApp(path, "../public")
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { db.Close() })
-	return app{db}, path
+	t.Cleanup(func() { app.Close() })
+	b := &bench{app: app}
+	w := b.do("POST", "/api/bench/session", "{}", "")
+	for _, c := range w.Result().Cookies() {
+		b.cookie = c
+	}
+	if w.Code != 200 || b.cookie == nil {
+		t.Fatal("bench sign-in", w.Code, w.Body.String())
+	}
+	return b
 }
-func call(a app, method, path, body string) *httptest.ResponseRecorder {
+func (b *bench) do(method, path, body, key string) *httptest.ResponseRecorder {
 	r := httptest.NewRequest(method, path, strings.NewReader(body))
 	r.Header.Set("Content-Type", "application/json")
+	if b.cookie != nil {
+		r.AddCookie(b.cookie)
+	}
+	if key != "" {
+		r.Header.Set("Idempotency-Key", key)
+	}
 	w := httptest.NewRecorder()
-	a.routes("../public").ServeHTTP(w, r)
+	b.app.ServeHTTP(w, r)
 	return w
+}
+
+// call sends a request with a key of its own when it is a change.
+func call(b *bench, method, path, body string) *httptest.ResponseRecorder {
+	key := ""
+	if method != "GET" && !strings.HasSuffix(path, "/query") && !strings.HasSuffix(path, "/chat") {
+		b.n++
+		key = "test-" + strconv.Itoa(b.n)
+	}
+	return b.do(method, path, body, key)
 }
 func TestSQLitePersistsAcrossReopen(t *testing.T) {
 	a, path := testApp(t)
@@ -35,18 +73,14 @@ func TestSQLitePersistsAcrossReopen(t *testing.T) {
 	if w.Code != 200 {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	a.db.Close()
-	db, err := openDB(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	w = call(app{db}, "GET", "/api/documents/playground", "")
+	a.app.Close()
+	a = openBench(t, path)
+	w = call(a, "GET", "/api/documents/playground", "")
 	if w.Code != 200 || !strings.Contains(w.Body.String(), "Saved customer") {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	var count int
-	if err := db.QueryRow("SELECT count(*) FROM orders").Scan(&count); err != nil || count != 250 {
+	if err := a.app.DB().QueryRow("SELECT count(*) FROM orders").Scan(&count); err != nil || count != 250 {
 		t.Fatal(count, err)
 	}
 }
@@ -102,7 +136,7 @@ func TestCustomerValidationAndFailure(t *testing.T) {
 	for _, tc := range []struct {
 		name, email string
 		status      int
-	}{{"Alex", "taken@example.com", 422}, {"Crash", "a@example.com", 503}, {"Alex", "a@example.com", 200}, {"", "invalid", 400}} {
+	}{{"Alex", "taken@example.com", 422}, {"Crash", "a@example.com", 503}, {"Alex", "a@example.com", 200}, {"", "invalid", 422}} {
 		body, _ := json.Marshal(map[string]string{"name": tc.name, "email": tc.email})
 		w := call(a, "POST", "/api/customers", string(body))
 		if w.Code != tc.status {
@@ -122,8 +156,10 @@ func TestUploadRoundTrip(t *testing.T) {
 	writer.Close()
 	r := httptest.NewRequest("POST", "/api/uploads", &body)
 	r.Header.Set("Content-Type", writer.FormDataContentType())
+	r.Header.Set("Idempotency-Key", "upload-1")
+	r.AddCookie(a.cookie)
 	w := httptest.NewRecorder()
-	a.upload(w, r)
+	a.app.ServeHTTP(w, r)
 	if w.Code != 201 {
 		t.Fatal(w.Code, w.Body.String())
 	}
@@ -146,18 +182,27 @@ func TestMalformedAndCrossOriginWrites(t *testing.T) {
 		}
 	}
 	r := httptest.NewRequest("PUT", "http://localhost/api/documents/test", strings.NewReader(`{}`))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Idempotency-Key", "origin-1")
+	r.AddCookie(a.cookie)
 	r.Header.Set("Origin", "https://other.example")
 	w := httptest.NewRecorder()
-	a.routes("../public").ServeHTTP(w, r)
+	a.app.ServeHTTP(w, r)
 	if w.Code != 403 {
 		t.Fatal(w.Code)
 	}
 }
 func TestChatAcceptsStreamsAndPersists(t *testing.T) {
 	a, _ := testApp(t)
-	server := httptest.NewServer(a.routes("../public"))
+	server := httptest.NewServer(a.app)
 	defer server.Close()
-	res, err := http.Post(server.URL+"/api/chat", "application/json", strings.NewReader(`{"text":"Hello"}`))
+	post := func(body string) (*http.Response, error) {
+		r, _ := http.NewRequest("POST", server.URL+"/api/chat", strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		r.AddCookie(a.cookie)
+		return http.DefaultClient.Do(r)
+	}
+	res, err := post(`{"text":"Hello"}`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,11 +228,11 @@ func TestChatAcceptsStreamsAndPersists(t *testing.T) {
 		t.Fatal(buffer.String())
 	}
 	var count int
-	if err := a.db.QueryRow("SELECT count(*) FROM messages").Scan(&count); err != nil || count != 2 {
+	if err := a.app.DB().QueryRow("SELECT count(*) FROM messages").Scan(&count); err != nil || count != 2 {
 		t.Fatal(count, err)
 	}
 	// A retry regenerates the previous prompt; it must not insert another user message.
-	retry, err := http.Post(server.URL+"/api/chat", "application/json", strings.NewReader(`{"text":"Hello","retry":true}`))
+	retry, err := post(`{"text":"Hello","retry":true}`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +241,7 @@ func TestChatAcceptsStreamsAndPersists(t *testing.T) {
 		t.Fatal(accepted, err)
 	}
 	retry.Body.Close()
-	if err := a.db.QueryRow("SELECT count(*) FROM messages WHERE role='user'").Scan(&count); err != nil || count != 1 {
+	if err := a.app.DB().QueryRow("SELECT count(*) FROM messages WHERE role='user'").Scan(&count); err != nil || count != 1 {
 		t.Fatal(count, err)
 	}
 }
@@ -239,13 +284,8 @@ func TestMissingOptionalDocument(t *testing.T) {
 	}
 }
 
-func keyed(a app, method, path, body, key string) *httptest.ResponseRecorder {
-	r := httptest.NewRequest(method, path, strings.NewReader(body))
-	r.Header.Set("Content-Type", "application/json")
-	r.Header.Set("Idempotency-Key", key)
-	w := httptest.NewRecorder()
-	a.routes("../public").ServeHTTP(w, r)
-	return w
+func keyed(a *bench, method, path, body, key string) *httptest.ResponseRecorder {
+	return a.do(method, path, body, key)
 }
 func TestIdempotentCreateReplaysFirstResult(t *testing.T) {
 	a, _ := testApp(t)
@@ -258,11 +298,11 @@ func TestIdempotentCreateReplaysFirstResult(t *testing.T) {
 		t.Fatal("repeat was not marked as a replay")
 	}
 	var count int
-	if err := a.db.QueryRow("SELECT count(*) FROM events").Scan(&count); err != nil || count != 1 {
+	if err := a.app.DB().QueryRow("SELECT count(*) FROM events").Scan(&count); err != nil || count != 1 {
 		t.Fatal("events written", count, err)
 	}
 	keyed(a, "POST", "/api/events", `{"action":"Other"}`, "req-2")
-	if err := a.db.QueryRow("SELECT count(*) FROM events").Scan(&count); err != nil || count != 2 {
+	if err := a.app.DB().QueryRow("SELECT count(*) FROM events").Scan(&count); err != nil || count != 2 {
 		t.Fatal("a new key must write", count, err)
 	}
 	if w := keyed(a, "POST", "/api/customers", `{"name":"A","email":"a@b.c"}`, "req-1"); w.Code != 422 {
@@ -329,5 +369,53 @@ func TestEventLogBlocksOverAMillionRows(t *testing.T) {
 	}
 	if w := call(a, "POST", "/api/event-log/query", `{"sort":[{"field":"kind"}]}`); w.Code != 400 {
 		t.Fatal(w.Code)
+	}
+}
+
+func TestSessionAndKeyAreRequired(t *testing.T) {
+	a, _ := testApp(t)
+	r := httptest.NewRequest("GET", "/api/orders", nil)
+	w := httptest.NewRecorder()
+	a.app.ServeHTTP(w, r)
+	if w.Code != 401 {
+		t.Fatal("no session", w.Code)
+	}
+	if w := a.do("PUT", "/api/documents/x", `{}`, ""); w.Code != 400 {
+		t.Fatal("no Idempotency-Key", w.Code, w.Body.String())
+	}
+	if w := a.do("PUT", "/api/documents/x", `{}`, "k"); w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+}
+func TestCustomerRejectionNamesTheField(t *testing.T) {
+	a, _ := testApp(t)
+	w := call(a, "POST", "/api/customers", `{"name":"Alex","email":"taken@example.com"}`)
+	var p struct {
+		Code   string
+		Fields map[string]string
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &p); err != nil || w.Code != 422 || p.Fields["email_address"] == "" {
+		t.Fatal(w.Code, w.Body.String(), err)
+	}
+}
+func TestOldIdempotencyTableIsRetired(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "old.sqlite")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(`CREATE TABLE idempotency (key TEXT PRIMARY KEY, route TEXT NOT NULL, status INTEGER NOT NULL, body TEXT NOT NULL, at TEXT NOT NULL);
+CREATE TABLE documents (id TEXT PRIMARY KEY, body TEXT NOT NULL, updated_at TEXT NOT NULL);
+INSERT INTO documents VALUES('kept','{"a":1}','2026-01-01T00:00:00Z');`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	a := openBench(t, path)
+	var n int
+	if err := a.app.DB().QueryRow(`SELECT count(*) FROM sqlite_master WHERE name='idempotency'`).Scan(&n); err != nil || n != 0 {
+		t.Fatal("old table kept", n, err)
+	}
+	if w := call(a, "GET", "/api/documents/kept", ""); !strings.Contains(w.Body.String(), `"a":1`) {
+		t.Fatal(w.Body.String())
 	}
 }

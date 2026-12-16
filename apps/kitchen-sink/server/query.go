@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"net/http"
 	"sort"
 	"strconv"
 	"strings"
@@ -118,10 +117,13 @@ type listQuery struct {
 	Rule condition `json:"rule"`
 }
 
-func (a app) queryOrders(w http.ResponseWriter, r *http.Request) {
+// KLAR-GO GAP: a list whose conditions are the client's rule tree (Table.Query and Rule in
+// the body of a POST). klar.List takes URL parameters and SQL columns, so the rule is
+// still evaluated here, over the rows.
+func queryOrders(c *ctx) (any, error) {
 	var q listQuery
-	if !decode(w, r, &q) {
-		return
+	if err := c.Decode(&q); err != nil {
+		return nil, err
 	}
 	if q.Page < 1 {
 		q.Page = 1
@@ -133,34 +135,29 @@ func (a app) queryOrders(w http.ResponseWriter, r *http.Request) {
 		q.PageSize = 250
 	}
 	if q.Search == "fail" {
-		problem(w, 503, "Intentional server list failure")
-		return
+		return nil, c.Fail(503, "unavailable", "Intentional server list failure", "Tilsiktet feil i serverlisten")
 	}
 	for _, s := range q.Sort {
 		if s.Field != "id" && s.Field != "customer" && s.Field != "total" {
-			problem(w, 400, "Unsupported sort field")
-			return
+			return nil, c.Fail(400, "badRequest", "Unsupported sort field", "Sorteringsfeltet støttes ikke")
 		}
 	}
-	rows, err := a.loadOrders(r.Context())
+	rows, err := loadOrders(c.DB)
 	if err != nil {
-		problem(w, 500, "Could not load orders")
-		return
+		return nil, err
 	}
 	filtered := []order{}
 	for _, row := range rows {
 		match, err := q.Rule.matches(row)
 		if err != nil {
-			problem(w, 400, err.Error())
-			return
+			return nil, c.Fail(400, "badRequest", err.Error(), err.Error())
 		}
 		if !strings.Contains(strings.ToLower(row.Customer+" "+row.ID), strings.ToLower(q.Search)) {
 			continue
 		}
 		for _, f := range q.Filters {
 			if f.Field != "customer" {
-				problem(w, 400, "Unsupported column filter")
-				return
+				return nil, c.Fail(400, "badRequest", "Unsupported column filter", "Kolonnefilteret støttes ikke")
 			}
 			match = match && strings.Contains(strings.ToLower(row.Customer), strings.ToLower(f.Contains))
 		}
@@ -199,8 +196,8 @@ func (a app) queryOrders(w http.ResponseWriter, r *http.Request) {
 		start = min((q.Page-1)*q.PageSize, total)
 	}
 	end := min(start+q.PageSize, total)
-	jsonReply(w, 200, struct {
+	return struct {
 		Rows  []order `json:"rows"`
 		Total int     `json:"total"`
-	}{filtered[start:end], total})
+	}{filtered[start:end], total}, nil
 }

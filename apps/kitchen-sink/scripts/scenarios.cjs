@@ -341,7 +341,7 @@ in
             Nothing -> ( model, Cmd.none )
             Just ticket ->
                 let
-                    errors = read "problems" (Decode.list (Decode.map2 (\\field message -> { field = field, message = message }) (Decode.field "field" Decode.string) (Decode.field "message" Decode.string))) []
+                    errors = read "fields" (Decode.keyValuePairs Decode.string |> Decode.map (List.map (\\( field, message ) -> { field = field, message = message }))) []
                     result = if ok then Ok "Customer saved to SQLite" else if List.isEmpty errors then Err (Submission.Failed (Remote.problem Remote.server)) else Err (Submission.Rejected errors)
                     ( next, cmd ) = Form.finish ticket result customerForm model.form
                 in
