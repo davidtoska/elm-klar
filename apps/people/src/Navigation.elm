@@ -19,6 +19,7 @@ type NavPage
     | Inbox
     | TimeOff
     | LeaveRequests
+    | AbsenceCalendar
     | Reviews
     | Audit
     | Users
@@ -68,6 +69,9 @@ pageOf route =
         Route.LeaveRequests ->
             LeaveRequests
 
+        Route.LeaveCalendar ->
+            AbsenceCalendar
+
         Route.Inbox ->
             Inbox
 
@@ -96,6 +100,9 @@ keyOf page =
         LeaveRequests ->
             "leave-requests"
 
+        AbsenceCalendar ->
+            "leave-calendar"
+
         Reviews ->
             "reviews"
 
@@ -118,7 +125,7 @@ ids =
         { toKey = keyOf
         , fromKey =
             \key ->
-                List.filter (\page -> keyOf page == key) [ Home, Inbox, People, Organization, TimeOff, LeaveRequests, Reviews, Audit, Users, Roles, Settings ] |> List.head
+                List.filter (\page -> keyOf page == key) [ Home, Inbox, People, Organization, TimeOff, LeaveRequests, AbsenceCalendar, Reviews, Audit, Users, Roles, Settings ] |> List.head
         }
 
 
@@ -150,6 +157,7 @@ entries lang permissions inbox =
             else
                 []
            )
+        ++ only "calendar.view" [ item AbsenceCalendar (pick "Fraværskalender" "Absence calendar") Route.LeaveCalendar Icon.calendar ]
         ++ [ item Reviews (Copy.navReviews lang) Route.Reviews Icon.layers ]
         ++ only "audit.view" [ item Audit (pick "Revisjonslogg" "Audit log") Route.Audit Icon.list ]
         ++ only "users.manage" [ item Users (pick "Brukere" "Users") Route.AdminUsers Icon.users ]

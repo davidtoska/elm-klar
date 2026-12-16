@@ -49,6 +49,7 @@ type Msg
     | GotViews (Result Failure (List SavedViews.SavedView))
     | SavedViewsDone (Result Failure (List SavedViews.SavedView))
     | ApproveSelected
+    | ExportCsv
     | Bulk (Result Failure (List BulkRow))
     | Open Request
     | DismissOutcome
@@ -98,6 +99,15 @@ update ctx msg model =
 
         SavedViewsDone result ->
             viewsCame ctx model result
+
+        ExportCsv ->
+            -- the same filters as the list; the server answers a file and the page stays
+            case model.last of
+                Just request ->
+                    ( model, Api.download (String.replace "/api/leave/requests?" "/api/leave/requests/export.csv?" (requestUrl ctx request)), [] )
+
+                Nothing ->
+                    ( model, Cmd.none, [] )
 
         ApproveSelected ->
             if model.busy then
@@ -374,6 +384,13 @@ view ctx model =
         [ PageHeader.view
             [ PageHeader.title (t "Fraværssøknader" "Leave requests")
             , PageHeader.subtitle (ServerList.total model.list |> Maybe.map String.fromInt |> Maybe.withDefault "")
+            , PageHeader.actions
+                (if Ui.can ctx "export.csv" then
+                    [ Button.view [ Button.secondary, Button.small, Button.id "export-csv", Button.icon Icon.download, Button.onClick ExportCsv, Button.settings ctx.settings ] (t "Last ned CSV" "Download CSV") ]
+
+                 else
+                    []
+                )
             ]
         , case model.outcome of
             Just ( tone, text ) ->

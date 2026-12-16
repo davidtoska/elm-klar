@@ -7,6 +7,7 @@ module Pages exposing (Msg, Page, empty, init, isDirty, key, overlays, update, v
 import Context exposing (Context, Out(..))
 import Html exposing (Html)
 import Klar.Overlay as Overlay exposing (Overlay)
+import Page.AbsenceCalendar
 import Page.Audit
 import Page.Directory
 import Page.Employee
@@ -43,6 +44,7 @@ type Page
     | LeaveForm Page.LeaveForm.Model
     | LeaveRequest Page.LeaveRequest.Model
     | LeaveRequests Page.LeaveRequests.Model
+    | AbsenceCalendar Page.AbsenceCalendar.Model
     | Inbox Page.Inbox.Model
     | Org Page.Org.State.Model
     | Reviews Page.Reviews.Model
@@ -64,6 +66,7 @@ type Msg
     | LeaveFormMsg Page.LeaveForm.Msg
     | LeaveRequestMsg Page.LeaveRequest.Msg
     | LeaveRequestsMsg Page.LeaveRequests.Msg
+    | AbsenceCalendarMsg Page.AbsenceCalendar.Msg
     | InboxMsg Page.Inbox.Msg
     | OrgMsg Page.Org.State.Msg
     | ReviewsMsg Page.Reviews.Msg
@@ -96,6 +99,9 @@ requires route =
 
         Route.LeaveNew ->
             Just "leave.request"
+
+        Route.LeaveCalendar ->
+            Just "calendar.view"
 
         Route.LeaveEdit _ ->
             Just "leave.request"
@@ -160,6 +166,9 @@ init ctx route query current =
                 in
                 ( LeaveRequests pm, Cmd.map LeaveRequestsMsg cmd )
 
+            Route.LeaveCalendar ->
+                wrap AbsenceCalendar AbsenceCalendarMsg (Page.AbsenceCalendar.init ctx query)
+
             Route.Inbox ->
                 wrap Inbox InboxMsg (Page.Inbox.init ctx)
 
@@ -204,7 +213,7 @@ init ctx route query current =
                 wrap Reviews ReviewsMsg (Page.Reviews.init ctx)
 
             Route.Settings ->
-                ( Settings (Page.Settings.init ctx.settings), Cmd.none )
+                wrap Settings SettingsMsg (Page.Settings.init ctx)
 
             Route.NotFound ->
                 ( None, Cmd.none )
@@ -276,6 +285,9 @@ update ctx msg page =
                     Page.LeaveRequests.update ctx inner pm
             in
             ( LeaveRequests next, Cmd.map LeaveRequestsMsg cmd, outs )
+
+        ( AbsenceCalendarMsg inner, AbsenceCalendar pm ) ->
+            step AbsenceCalendar AbsenceCalendarMsg (Page.AbsenceCalendar.update ctx inner pm)
 
         ( InboxMsg inner, Inbox pm ) ->
             let
@@ -379,6 +391,9 @@ draw ctx page =
         LeaveRequests pm ->
             Html.map LeaveRequestsMsg (Page.LeaveRequests.view ctx pm)
 
+        AbsenceCalendar pm ->
+            Html.map AbsenceCalendarMsg (Page.AbsenceCalendar.view ctx pm)
+
         Inbox pm ->
             Html.map InboxMsg (Page.Inbox.view ctx pm)
 
@@ -459,6 +474,9 @@ overlays ctx page =
 
         LeaveRequest pm ->
             List.map (Overlay.map LeaveRequestMsg) (Page.LeaveRequest.overlays ctx pm)
+
+        AbsenceCalendar pm ->
+            List.map (Overlay.map AbsenceCalendarMsg) (Page.AbsenceCalendar.overlays ctx pm)
 
         Inbox pm ->
             List.map (Overlay.map InboxMsg) (Page.Inbox.overlays ctx pm)

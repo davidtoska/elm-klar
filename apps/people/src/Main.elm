@@ -6,7 +6,6 @@ preferences in the browser, so the sign-in page already has the person's languag
 -}
 
 import Api exposing (Failure)
-import Api.Home exposing (SearchResult)
 import Api.Session as Session exposing (Me)
 import Browser
 import Browser.Navigation as Nav
@@ -19,7 +18,6 @@ import Json.Encode as E
 import Klar
 import Klar.AppShell as AppShell
 import Klar.Button as Button
-import Klar.CommandPalette as CommandPalette
 import Klar.Icon as Icon
 import Klar.Layout as Layout
 import Klar.LeaveGuard as LeaveGuard exposing (Answer(..), Change(..))
@@ -29,7 +27,6 @@ import Klar.Overlay exposing (Overlay)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Settings as Settings
 import Klar.Shortcut as Shortcut
-import Klar.ShortcutHelp as ShortcutHelp
 import Klar.SideNav as SideNav
 import Klar.Text as Text
 import Klar.Theme as Theme
@@ -56,10 +53,7 @@ type alias Model =
     , signIn : Page.SignIn.Model
     , page : Pages.Page
     , shortcut : Shortcut.State
-    , palette : CommandPalette.State
-    , paletteHits : Remote SearchResult
-    , help : ShortcutHelp.State
-    , recent : List ( String, Route )
+    , palette : Palette.Model
     , guard : LeaveGuard.Guard () Route
     , inbox : Maybe Int
     , userMenu : Menu.State
@@ -76,12 +70,7 @@ type Msg
     | SignedOut (Result Failure ())
     | PageMsg Pages.Msg
     | ShortcutMsg Shortcut.Msg
-    | OpenPalette
-    | PaletteMsg CommandPalette.Msg
-    | GotHits String (Result Failure SearchResult)
-    | RetryHits
-    | OpenHelp
-    | HelpMsg ShortcutHelp.Msg
+    | PaletteMsg Palette.Msg
     | Visit String Route
     | OpenSearch String
     | ToggleLanguage
@@ -134,10 +123,7 @@ init flags url key =
       , signIn = signIn
       , page = Pages.empty
       , shortcut = Shortcut.init
-      , palette = CommandPalette.init "palette"
-      , paletteHits = Remote.NotAsked
-      , help = ShortcutHelp.init "shortcut-help"
-      , recent = []
+      , palette = Palette.init
       , guard = LeaveGuard.initAt "leave-guard" key Route.parse url
       , inbox = Nothing
       , userMenu = Menu.init "user-menu"
@@ -326,65 +312,22 @@ update msg model =
                 Nothing ->
                     ( { model | shortcut = state }, Cmd.none )
 
-        OpenPalette ->
-            let
-                ( palette, cmd ) =
-                    CommandPalette.open "open-palette" model.palette
-            in
-            ( { model | palette = palette, paletteHits = Remote.NotAsked }, Cmd.map PaletteMsg cmd )
-
         PaletteMsg inner ->
             let
-                ( palette, cmd ) =
-                    CommandPalette.update inner model.palette
-
-                text =
-                    String.trim (CommandPalette.query palette)
+                ( palette, cmd, expired ) =
+                    Palette.update (locale model) inner model.palette
             in
-            if CommandPalette.query palette /= CommandPalette.query model.palette then
-                if text == "" then
-                    ( { model | palette = palette, paletteHits = Remote.NotAsked }, Cmd.map PaletteMsg cmd )
-
-                else
-                    ( { model | palette = palette, paletteHits = Remote.Loading }, Cmd.batch [ Cmd.map PaletteMsg cmd, searchHits (Settings.locale model.settings) text ] )
-
-            else
-                ( { model | palette = palette }, Cmd.map PaletteMsg cmd )
-
-        GotHits asked result ->
-            -- An answer to a text that is no longer the palette's comes too late.
-            if asked == String.trim (CommandPalette.query model.palette) then
-                ( { model | paletteHits = Ui.settle model.paletteHits result }, Cmd.none ) |> endSession (Ui.expired result)
-
-            else
-                ( model, Cmd.none )
-
-        RetryHits ->
-            ( { model | paletteHits = Remote.Loading }, searchHits (Settings.locale model.settings) (String.trim (CommandPalette.query model.palette)) )
+            ( { model | palette = palette }, Cmd.map PaletteMsg cmd ) |> endSession expired
 
         GoTo route ->
             closePalette model |> go (Route.href route)
 
         Visit label route ->
-            closePalette { model | recent = ( label, route ) :: List.filter (\( _, other ) -> other /= route) model.recent |> List.take 5 }
+            closePalette { model | palette = Palette.visited label route model.palette }
                 |> go (Route.href route)
 
         OpenSearch text ->
             closePalette model |> go (Route.href Route.Search ++ "?q=" ++ Url.percentEncode text)
-
-        OpenHelp ->
-            let
-                ( help, cmd ) =
-                    ShortcutHelp.open "" model.help
-            in
-            ( { model | help = help }, Cmd.map HelpMsg cmd )
-
-        HelpMsg inner ->
-            let
-                ( help, cmd ) =
-                    ShortcutHelp.update inner model.help
-            in
-            ( { model | help = help }, Cmd.map HelpMsg cmd )
 
         ToggleLanguage ->
             runOut
@@ -449,7 +392,7 @@ closePalette : Model -> ( Model, Cmd Msg )
 closePalette model =
     let
         ( palette, cmd ) =
-            CommandPalette.close model.palette
+            Palette.close model.palette
     in
     ( { model | palette = palette }, Cmd.map PaletteMsg cmd )
 
@@ -546,14 +489,9 @@ store settings =
     savePreferences (E.encode 0 (Settings.encodePreferences settings))
 
 
-searchHits : Locale.Locale -> String -> Cmd Msg
-searchHits language text =
-    Api.Home.search language text GotHits
-
-
 shortcuts : Model -> List (Shortcut.Shortcut Msg)
 shortcuts model =
-    Palette.shortcuts (locale model) (permissionsOf model) { palette = OpenPalette, help = OpenHelp, go = GoTo }
+    Palette.shortcuts (locale model) (permissionsOf model) { palette = PaletteMsg Palette.Open, help = PaletteMsg Palette.OpenHelp, go = GoTo }
 
 
 
@@ -603,7 +541,7 @@ shellView model me =
                , AppShell.contentMaxWidth 1500
                , AppShell.pageKey (Pages.key model.route)
                , AppShell.actions
-                    [ Button.view [ Button.ghost, Button.small, Button.id "open-palette", Button.settings model.settings, Button.icon Icon.search, Button.onClick OpenPalette ]
+                    [ Button.view [ Button.ghost, Button.small, Button.id "open-palette", Button.settings model.settings, Button.icon Icon.search, Button.onClick (PaletteMsg Palette.Open) ]
                         (Locale.pick lang { nb = "Søk (Ctrl K)", en = "Search (Ctrl K)" })
                     , Button.view [ Button.ghost, Button.small, Button.id "sign-out", Button.settings model.settings, Button.icon Icon.logOut, Button.onClick SignOut ] (Copy.signOutLabel lang)
                     ]
@@ -635,16 +573,13 @@ overlays model me =
            , Palette.view
                 { settings = model.settings
                 , permissions = me.permissions
-                , hits = model.paletteHits
-                , recent = model.recent
                 , toMsg = PaletteMsg
                 , go = GoTo
                 , visit = Visit
                 , search = OpenSearch
-                , retry = RetryHits
                 , toggleLanguage = ToggleLanguage
                 , toggleMode = ToggleMode
                 }
                 model.palette
-           , ShortcutHelp.view HelpMsg [ ShortcutHelp.settings model.settings, ShortcutHelp.title (Locale.pick (locale model) { nb = "Hurtigtaster", en = "Keyboard shortcuts" }) ] (shortcuts model) model.help
+           , Palette.help { settings = model.settings, toMsg = PaletteMsg } (shortcuts model) model.palette
            ]

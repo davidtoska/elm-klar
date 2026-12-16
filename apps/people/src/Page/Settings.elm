@@ -18,6 +18,7 @@ import Klar.Select as Select
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Text as Text
 import Klar.Theme as Theme
+import Page.Deputy
 import Ui
 
 
@@ -26,6 +27,7 @@ type alias Model =
     , mode : Select.State String
     , density : Select.State String
     , writes : Api.Writes
+    , deputy : Maybe Page.Deputy.Model
     }
 
 
@@ -34,15 +36,30 @@ type Msg
     | ModeMsg (Select.Msg String)
     | DensityMsg (Select.Msg String)
     | Saved (Result Failure D.Value)
+    | DeputyMsg Page.Deputy.Msg
 
 
-init : Settings -> Model
-init settings =
-    { language = Select.init "settings-language" |> Select.setValue (Just (Locale.toCode (Settings.locale settings)))
-    , mode = Select.init "settings-theme" |> Select.setValue (Just (Theme.modeKey (Settings.mode settings)))
-    , density = Select.init "settings-density" |> Select.setValue (Just (densityKey (Settings.density settings)))
-    , writes = Api.noWrites
-    }
+init : Context -> ( Model, Cmd Msg )
+init ctx =
+    let
+        settings =
+            ctx.settings
+
+        ( deputy, cmd ) =
+            if ctx.can "leave.approve" then
+                Page.Deputy.init ctx |> Tuple.mapBoth Just (Cmd.map DeputyMsg)
+
+            else
+                ( Nothing, Cmd.none )
+    in
+    ( { language = Select.init "settings-language" |> Select.setValue (Just (Locale.toCode (Settings.locale settings)))
+      , mode = Select.init "settings-theme" |> Select.setValue (Just (Theme.modeKey (Settings.mode settings)))
+      , density = Select.init "settings-density" |> Select.setValue (Just (densityKey (Settings.density settings)))
+      , writes = Api.noWrites
+      , deputy = deputy
+      }
+    , cmd
+    )
 
 
 densityKey : Theme.Density -> String
@@ -104,6 +121,18 @@ update ctx msg model =
                     Select.update inner model.density
             in
             changed ctx { model | density = select } (Cmd.map DensityMsg cmd)
+
+        DeputyMsg inner ->
+            case model.deputy of
+                Just deputy ->
+                    let
+                        ( next, cmd, outs ) =
+                            Page.Deputy.update ctx inner deputy
+                    in
+                    ( { model | deputy = Just next }, Cmd.map DeputyMsg cmd, outs )
+
+                Nothing ->
+                    ( model, Cmd.none, [] )
 
         Saved (Ok _) ->
             ( model, Cmd.none, [ Notify Theme.Success (Ui.t ctx Copy.settingsSaved) ] )
@@ -181,5 +210,11 @@ view ctx model =
                     model.density
                 ]
             ]
+        , case model.deputy of
+            Just deputy ->
+                Html.map DeputyMsg (Page.Deputy.view ctx deputy)
+
+            Nothing ->
+                Html.text ""
         , Text.caption (Locale.name (Ui.lang ctx))
         ]

@@ -213,3 +213,11 @@ S13a (Home, palette, search, shortcuts). Notes:
 57. **`CommandPalette` keeps itself open for a message that is sent from outside it**: an item picked with a synthetic click (and, to be safe, with Enter) left the palette open on the next page, so `Main` closes it in `GoTo`, `Visit` and `OpenSearch`. Wanted: the doc says the palette closes when an item is picked; say what `close` is for when the item's message navigates.
 58. **`Chart` data tables are hidden**: the chart writes its own visually hidden table, so the plan's "a table with the same numbers" needed a second, visible `Table` per chart (client mode, the same rows). Wanted: `Chart.showTable` that draws the built-in table visibly, so the numbers cannot differ from the picture.
 59. **`Table.view` needs a `State` per table and a message per table**: four tables on Home cost four fields and four messages for static rows. Wanted: a stateless `Table.simple` for a short list that needs no sorting or paging.
+
+S11b (absence calendar, deputy, CSV). Notes:
+
+60. **Speed of the matrix**: a department of 54 people x 31 days is on screen 172 ms after the pick (browser case `Speed`, full seed), so the plan's fallback table "Who is away" was not needed.
+61. **`Table` pages by default**: a client table of 60 people shows 25 rows until `Table.setPageSize 100` and `Table.pageSizes [ 100 ]` are given; an absence matrix must say so or it cuts people away.
+62. **A row of a `Table` has no id to give a `Drawer`** except through `rowActionsId`, so the matrix has a row menu "Show absence" besides the row click (klar-lint `opener-without-id`).
+63. **`TimeGrid.month` has its own previous and next**: its toolbar moves the month by itself, so the Month view keeps its own range and fetches it when `visibleRange` changes instead of following the page's month buttons. Wanted: a way to drive the grid only from outside.
+64. **The CSV is a plain navigation** (`Api.download`, `Nav.load`) to a server file; `Content-Disposition: attachment` keeps the page.

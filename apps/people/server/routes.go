@@ -94,6 +94,7 @@ func (s *Server) routes() {
 	a.Route("GET /api/employees/{id}/leave-balances", "directory.view", h(s.employeeLeaveBalances))
 	a.Route("GET /api/leave/preview", "leave.request", h(s.leavePreview))
 	a.Route("GET /api/leave/requests", "directory.view", h(s.listLeave))
+	a.Route("GET /api/leave/requests/export.csv", "export.csv", h(s.exportLeave))
 	a.Route("GET /api/leave/requests/{id}", "directory.view", h(s.getLeave))
 	a.Route("POST /api/leave/requests", "leave.request", h(s.createLeave))
 	a.Route("PUT /api/leave/requests/{id}", "leave.request", h(s.updateLeave))

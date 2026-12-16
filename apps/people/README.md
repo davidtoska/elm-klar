@@ -131,6 +131,11 @@ and a leave.override decision), decisions, revoke, bulk decision, comments, dele
 (`/api/leave/calendar`), all on the server with no screen yet (the Inbox and request pages are S10 and S11a). Schema 8,
 seed version 5: delete `data/people.sqlite*` before the first demo.
 
+## S11b status (absence calendar, deputy, CSV)
+
+`/leave/calendar` (Matrix and Month), "My deputy for approvals" in Settings and the CSV of the leave requests list are built. Browser file
+`scripts/browser-calendar.test.mjs` (J5, the matrix of J3, the private type, the department in July, C15 CSV, the Month view, speed).
+
 ## Patterns (S6)
 
 The files to copy from when a later slice builds a record page or an edit form:

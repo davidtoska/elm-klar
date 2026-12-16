@@ -30,6 +30,7 @@ type Route
     | LeaveEdit Int
     | LeaveRequest Int
     | LeaveRequests
+    | LeaveCalendar
     | Inbox
     | Org
     | Department Int
@@ -56,6 +57,7 @@ parser =
         , Parser.map LeaveEdit (s "leave" </> s "requests" </> Parser.int </> s "edit")
         , Parser.map LeaveRequest (s "leave" </> s "requests" </> Parser.int)
         , Parser.map LeaveRequests (s "leave" </> s "requests")
+        , Parser.map LeaveCalendar (s "leave" </> s "calendar")
         , Parser.map Inbox (s "inbox")
         , Parser.map EmployeeJob (s "people" </> Parser.int </> s "job")
         , Parser.map EmployeeActivity (s "people" </> Parser.int </> s "activity")
@@ -79,7 +81,7 @@ and the others of tier 1.
 -}
 declared : List String
 declared =
-    [ "/people/new", "/leave/calendar", "/checklists", "/pay" ]
+    [ "/people/new", "/checklists", "/pay" ]
 
 
 parse : Url -> Route
@@ -131,6 +133,9 @@ href route =
 
         LeaveRequests ->
             "/leave/requests"
+
+        LeaveCalendar ->
+            "/leave/calendar"
 
         Inbox ->
             "/inbox"
@@ -240,6 +245,9 @@ title locale route =
 
                 LeaveRequests ->
                     pick "Fraværssøknader" "Leave requests"
+
+                LeaveCalendar ->
+                    pick "Fraværskalender" "Absence calendar"
 
                 Inbox ->
                     pick "Innboks" "Inbox"
