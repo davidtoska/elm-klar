@@ -95,7 +95,7 @@ func TestNorwegianMessages(t *testing.T) {
 		{"comments", "POST", "/api/issues/1/comments", admin, map[string]any{"body": ""}},
 		{"projects", "POST", "/api/projects", admin, map[string]any{}},
 		{"sprints", "POST", "/api/sprints", admin, map[string]any{}},
-		{"views", "POST", "/api/saved-views", admin, map[string]any{}},
+		{"views", "POST", "/api/views", admin, map[string]any{}},
 		{"workflow", "PUT", "/api/projects/1/workflow", admin, map[string]any{"statuses": []any{}}},
 		{"issue_bulk", "POST", "/api/issues/bulk", admin, map[string]any{"ids": []int{}, "patch": map[string]any{}}},
 		{"board", "GET", "/api/board", admin, nil},

@@ -1,9 +1,11 @@
 module Route exposing
-    ( ProjectsTarget(..)
+    ( MyTab(..)
+    , ProjectsTarget(..)
     , Route(..)
     , SprintsTarget(..)
     , href
     , issuesWhere
+    , myCode
     , parse
     , title
     )
@@ -15,6 +17,7 @@ projects and sprints screens live here so that the router does not import its pa
 
 import Copy
 import Copy.Frame as CopyFrame
+import Copy.Views as CopyViews
 import CopyReports
 import Json.Encode as E
 import Klar.Locale exposing (Locale)
@@ -36,8 +39,16 @@ type SprintsTarget
     | SprintsEdit Int
 
 
+type MyTab
+    = MyAssigned
+    | MyReported
+    | MyWatching
+
+
 type Route
     = BacklogRoute
+    | MyRoute MyTab
+    | ViewsRoute
     | DashboardRoute
     | BoardRoute
     | AuditRoute
@@ -52,11 +63,30 @@ type Route
     | NotFoundRoute
 
 
+{-| The name of a tab in the texts and the ids of its list.
+-}
+myCode : MyTab -> String
+myCode tab =
+    case tab of
+        MyAssigned ->
+            "assigned"
+
+        MyReported ->
+            "reported"
+
+        MyWatching ->
+            "watching"
+
+
 parser : Parser (Route -> a) a
 parser =
     Parser.oneOf
         [ Parser.map BacklogRoute Parser.top
         , Parser.map BacklogRoute (Parser.s "issues")
+        , Parser.map (MyRoute MyAssigned) (Parser.s "my")
+        , Parser.map (MyRoute MyReported) (Parser.s "my" </> Parser.s "reported")
+        , Parser.map (MyRoute MyWatching) (Parser.s "my" </> Parser.s "watching")
+        , Parser.map ViewsRoute (Parser.s "views")
         , Parser.map DashboardRoute (Parser.s "dashboard")
         , Parser.map BoardRoute (Parser.s "board")
         , Parser.map AuditRoute (Parser.s "audit")
@@ -87,6 +117,18 @@ href route =
     case route of
         BacklogRoute ->
             "/issues"
+
+        MyRoute MyAssigned ->
+            "/my"
+
+        MyRoute MyReported ->
+            "/my/reported"
+
+        MyRoute MyWatching ->
+            "/my/watching"
+
+        ViewsRoute ->
+            "/views"
 
         DashboardRoute ->
             "/dashboard"
@@ -175,6 +217,12 @@ title l route =
     case route of
         BacklogRoute ->
             Copy.backlog l
+
+        MyRoute _ ->
+            CopyViews.myIssues l
+
+        ViewsRoute ->
+            CopyViews.viewsTitle l
 
         IssueRoute issueKey ->
             issueKey

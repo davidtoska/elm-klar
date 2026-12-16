@@ -1,11 +1,14 @@
 module Page.Issues exposing
-    ( Model
+    ( Kind(..)
+    , Model
     , Msg
     , addressChanged
     , init
+    , initFor
     , overlays
     , update
     , view
+    , viewWith
     , visibleKeys
     )
 
@@ -16,10 +19,12 @@ one-parameter-per-field filters (`Api.Issues.ruleParams`).
 
 import Api exposing (Failure, Issue, Page, Project, ProjectDetail, Sprint, User)
 import Api.Issues exposing (Summary)
+import Api.Views as Views
 import Context exposing (Context, Out(..))
 import Copy
 import Copy.IssueForm as CopyForm
 import Copy.Issues as Text
+import Copy.Views as CopyViews
 import Dict exposing (Dict)
 import Html exposing (Html)
 import Klar.Alert as Alert
@@ -30,11 +35,13 @@ import Klar.FilterBar as FilterBar
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
+import Klar.Locale exposing (Locale)
 import Klar.Menu as Menu
 import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Rule as Rule exposing (Operator(..))
+import Klar.SavedViews as SavedViews
 import Klar.ServerList as ServerList
 import Klar.Settings as Settings
 import Klar.Table as Table
@@ -42,12 +49,25 @@ import Klar.Tag as Tag
 import Klar.Text as KText
 import Klar.Theme as Theme
 import Page.BulkEdit as BulkEdit
-import Route exposing (Route(..))
+import Page.IssueFields as Fields
+import Route exposing (MyTab(..), Route(..))
 import Ui
 
 
+{-| All issues, or one tab of My issues: the same list with a fixed part of the filter that
+stays out of the address and the person's views of their own scope.
+-}
+type Kind
+    = AllIssues
+    | MineIssues MyTab
+
+
 type alias Model =
-    { list : ServerList.State Int Issue
+    { kind : Kind
+    , viewRecords : List Views.Record
+    , views : Remote (List Views.Record)
+    , viewSeq : Int
+    , list : ServerList.State Int Issue
     , projects : Remote (List Project)
     , users : List User
     , details : Dict String ProjectDetail
@@ -74,6 +94,9 @@ type Msg
     | AssignMe Issue
     | Assigned (Result Failure Api.IssueDetail)
     | ClearParent
+    | ViewsReply (Result Failure (List Views.Record))
+    | ViewSaved (Result Failure ())
+    | ReloadViews
 
 
 addressChanged : String -> Msg
@@ -89,10 +112,53 @@ visibleKeys model =
 
 
 init : Context -> ( Model, Cmd Msg, List Out )
-init ctx =
+init =
+    initFor AllIssues
+
+
+listId : Kind -> String
+listId kind =
+    case kind of
+        AllIssues ->
+            "issues"
+
+        MineIssues tab ->
+            "my-" ++ Route.myCode tab
+
+
+scopeOf : Kind -> Views.Scope
+scopeOf kind =
+    case kind of
+        AllIssues ->
+            Views.Issues
+
+        MineIssues _ ->
+            Views.Mine
+
+
+{-| The part of the filter a tab of My issues fixes.
+-}
+presetOf : Kind -> List ( String, String )
+presetOf kind =
+    case kind of
+        AllIssues ->
+            []
+
+        MineIssues MyAssigned ->
+            [ ( "assignee", "me" ) ]
+
+        MineIssues MyReported ->
+            [ ( "reporter", "me" ) ]
+
+        MineIssues MyWatching ->
+            [ ( "watching", "1" ) ]
+
+
+initFor : Kind -> Context -> ( Model, Cmd Msg, List Out )
+initFor kind ctx =
     let
         first =
-            ServerList.init "issues" []
+            ServerList.init (listId kind) []
 
         -- The server's own order, newest change first, shown on the column and kept out of the address.
         named =
@@ -101,7 +167,11 @@ init ctx =
                 |> .state
 
         model =
-            { list = named
+            { kind = kind
+            , viewRecords = []
+            , views = Remote.Loading
+            , viewSeq = 0
+            , list = named
             , projects = Remote.Loading
             , users = []
             , details = Dict.empty
@@ -120,6 +190,7 @@ init ctx =
         [ cmd
         , Api.get "projects" Api.projectsDecoder ProjectsReply
         , Api.get "users" Api.usersDecoder UsersReply
+        , Api.get (Views.listPath (scopeOf kind)) Views.listDecoder ViewsReply
         ]
     , outs
     )
@@ -135,106 +206,28 @@ today ctx =
 -- FIELDS
 
 
-choice : String -> String -> Rule.Choice
-choice value label =
-    { value = value, label = label }
-
-
-choiceField : String -> String -> List Rule.Choice -> List Operator -> Rule.Field Issue
-choiceField id label choices operators =
-    Rule.bareField id label (Rule.choiceKind choices)
-        |> Rule.withOperators operators
-
-
-multi : List Operator
-multi =
-    [ Is, IsAnyOf, IsNot, IsNoneOf ]
-
-
-{-| The fields that need no project, and those of the one project the rule names (status,
-sprint, label), once its data is here.
--}
 fieldsFor : Context -> Model -> List (Rule.Field Issue)
 fieldsFor ctx model =
-    let
-        l =
-            Settings.locale ctx.settings
-
-        projects =
-            Remote.toMaybe model.projects |> Maybe.withDefault []
-
-        base =
-            [ choiceField "project" (Copy.project l) (List.map (\p -> choice p.key (p.key ++ " · " ++ p.name)) projects) [ Is, IsAnyOf ]
-            , choiceField "type" "Type" (List.map (\t -> choice t (Copy.issueType l t)) [ "epic", "story", "task", "bug" ]) multi
-            , choiceField "priority" (Copy.priority l) (List.map (\p -> choice p (Copy.priorityName l p)) [ "urgent", "high", "medium", "low" ]) multi
-            , choiceField "assignee"
-                (Text.assigned l)
-                (choice "me" (Text.me l) :: List.map (\u -> choice (String.fromInt u.id) u.name) model.users)
-                (multi ++ [ IsEmpty ])
-            , choiceField "category" (Text.category l) (List.map (\c -> choice c (Text.categoryName l c)) [ "todo", "doing", "done" ] ++ [ choice "open" (Text.pillOpen l) ]) [ Is ]
-            , Rule.bareField "due" (Text.dueDate l) Rule.dateKind
-                |> Rule.withOperators [ OnOrAfter, OnOrBefore, Between, InLastDays, InNextDays ]
-            , Rule.bareField "blocked" (Text.blocked l) Rule.booleanKind |> Rule.withOperators [ IsTrue, IsFalse ]
-            , Rule.bareField "overdue" (Text.overdue l) Rule.booleanKind |> Rule.withOperators [ IsTrue, IsFalse ]
-            ]
-    in
-    case singleProject base (ServerList.rule model.list) of
-        Just key ->
-            base
-                ++ List.filterMap identity
-                    [ Dict.get key model.details
-                        |> Maybe.map (\d -> choiceField "status" (Copy.status l) (List.map (\s -> choice s.key s.name) d.workflow) multi)
-                    , Dict.get key model.sprints
-                        |> Maybe.map
-                            (\sprints ->
-                                choiceField "sprint"
-                                    (Text.sprint l)
-                                    (choice "active" (Text.sprintActive l) :: List.map (\s -> choice (String.fromInt s.id) s.name) sprints)
-                                    (multi ++ [ IsEmpty ])
-                            )
-                    , Dict.get key model.details
-                        |> Maybe.map (\d -> choiceField "label" (Text.label l) (List.map (\x -> choice x.name x.name) d.labels) multi)
-                    ]
-
-        Nothing ->
-            base
+    Fields.fieldsFor ctx
+        { projects = Remote.toMaybe model.projects |> Maybe.withDefault []
+        , users = model.users
+        , details = model.details
+        , sprints = model.sprints
+        , hidden = hiddenFields model.kind
+        , rule = ServerList.rule model.list
+        }
 
 
-singleProject : List (Rule.Field Issue) -> Rule.Rule -> Maybe String
-singleProject fields rule =
-    case Rule.valuesOf fields "project" rule of
-        Just [ key ] ->
-            Just key
+{-| The field a tab already fixes needs no chip.
+-}
+hiddenFields : Kind -> List String
+hiddenFields kind =
+    case kind of
+        MineIssues MyAssigned ->
+            [ "assignee" ]
 
         _ ->
-            Nothing
-
-
-scopedIds : List String
-scopedIds =
-    [ "status", "sprint", "label" ]
-
-
-withoutScoped : Rule.Rule -> Rule.Rule
-withoutScoped rule =
-    List.foldl (\id r -> Rule.setConditionOn id Nothing r) rule scopedIds
-
-
-hasScoped : Rule.Rule -> Bool
-hasScoped rule =
-    withoutScoped rule /= rule
-
-
-pills : Context -> List ( String, Rule.Rule )
-pills ctx =
-    let
-        l =
-            Settings.locale ctx.settings
-    in
-    [ ( Text.pillOpen l, Rule.is "category" "open" )
-    , ( Text.pillMine l, Rule.is "assignee" "me" )
-    , ( Text.pillOverdue l, Rule.when "overdue" IsTrue [] )
-    ]
+            []
 
 
 
@@ -247,6 +240,32 @@ same filters, the address, and the data of the one project the filters name.
 follow : Context -> Model -> ServerList.Step Int Issue -> ( Model, Cmd Msg, List Out )
 follow ctx model0 step =
     let
+        ( model, cmd, outs ) =
+            followRequests ctx model0 step
+    in
+    case step.save of
+        Just views ->
+            -- The person saved, renamed, shared or deleted a view: send each change, then read them again.
+            let
+                changes =
+                    SavedViews.changes (ServerList.savedViews model0.list) views
+
+                base =
+                    ctx.keySeed ++ "views" ++ String.fromInt model.viewSeq
+            in
+            ( { model | viewSeq = model.viewSeq + 1 }
+            , Cmd.batch
+                (cmd :: List.map (\change -> Views.applyChange base (scopeOf model.kind) model.viewRecords change ViewSaved) changes)
+            , outs
+            )
+
+        Nothing ->
+            ( model, cmd, outs )
+
+
+followRequests : Context -> Model -> ServerList.Step Int Issue -> ( Model, Cmd Msg, List Out )
+followRequests ctx model0 step =
+    let
         model1 =
             { model0 | list = step.state }
 
@@ -257,11 +276,11 @@ follow ctx model0 step =
             ServerList.rule step.state
 
         project =
-            singleProject fields rule
+            Fields.singleProject fields rule
     in
-    if project == Nothing && hasScoped rule then
+    if project == Nothing && Fields.hasScoped rule then
         -- Status, sprint and label belong to one project: with none or two, their conditions go.
-        follow ctx model1 (ServerList.setRule (withoutScoped rule) step.state)
+        followRequests ctx model1 (ServerList.setRule (Fields.withoutScoped rule) step.state)
 
     else
         let
@@ -270,7 +289,7 @@ follow ctx model0 step =
                     (\request ( m, cmds ) ->
                         let
                             ruleParts =
-                                Api.Issues.ruleParams (today ctx) fields request.rule
+                                Api.Issues.ruleParams (today ctx) fields request.rule ++ presetOf m.kind
 
                             generation =
                                 m.summaryGeneration + 1
@@ -306,7 +325,7 @@ ensureScoped model =
             Remote.toMaybe model.projects |> Maybe.withDefault []
 
         keys =
-            Rule.valuesOf [ Rule.bareField "project" "" (Rule.choiceKind (List.map (\p -> choice p.key p.key) projects)) ] "project" (ServerList.rule model.list)
+            Rule.valuesOf [ Rule.bareField "project" "" (Rule.choiceKind (List.map (\p -> Fields.choice p.key p.key) projects)) ] "project" (ServerList.rule model.list)
     in
     case keys of
         Just [ key ] ->
@@ -469,6 +488,43 @@ update ctx msg model =
         ClearParent ->
             follow ctx model (ServerList.setParams [] model.list)
 
+        ViewsReply result ->
+            case result of
+                Ok records ->
+                    let
+                        step =
+                            ServerList.setViews (List.map (Views.toSaved ctx.me) records) model.list
+
+                        ( next, cmd, outs ) =
+                            follow ctx { model | viewRecords = records, views = Remote.settle model.views (Ok records) } { step | save = Nothing }
+                    in
+                    ( next, cmd, outs )
+
+                Err failure ->
+                    ( { model | views = Remote.settle model.views (Err (Api.toProblem failure)) }, Cmd.none, endedBy result )
+
+        ViewSaved result ->
+            case result of
+                Ok () ->
+                    ( { model | views = Remote.refresh model.views }
+                    , Api.get (Views.listPath (scopeOf model.kind)) Views.listDecoder ViewsReply
+                    , [ RefreshViews ]
+                    )
+
+                Err failure ->
+                    -- A refused change (a name taken, a view someone else owns): say why and show the server's views.
+                    ( { model | views = Remote.refresh model.views }
+                    , Api.get (Views.listPath (scopeOf model.kind)) Views.listDecoder ViewsReply
+                    , if failure.status == 401 then
+                        [ SessionEnded ]
+
+                      else
+                        [ Notify failure.message ]
+                    )
+
+        ReloadViews ->
+            ( { model | views = Remote.refresh model.views }, Api.get (Views.listPath (scopeOf model.kind)) Views.listDecoder ViewsReply, [] )
+
 
 {-| A list answer: a 401 was checked before this, so what is left is the list's to show.
 -}
@@ -481,7 +537,7 @@ deliver ctx model request answer =
 -}
 scopedArrived : Context -> Model -> ( Model, Cmd Msg, List Out )
 scopedArrived ctx model =
-    if hasScoped (ServerList.rule model.list) then
+    if Fields.hasScoped (ServerList.rule model.list) then
         refreshed ctx model
 
     else
@@ -518,6 +574,24 @@ view ctx model =
     let
         l =
             Settings.locale ctx.settings
+    in
+    viewWith
+        { title = guestOr ctx (CopyForm.myRequests l) (Copy.backlog l)
+        , subtitle = guestOr ctx (CopyForm.myRequestsHint l) (Copy.backlogHint l)
+        , above = Html.text ""
+        }
+        ctx
+        model
+
+
+{-| The page with its own heading and, between the heading and the filters, what the caller adds
+(the tabs of My issues).
+-}
+viewWith : { title : String, subtitle : String, above : Html Msg } -> Context -> Model -> Html Msg
+viewWith heading ctx model =
+    let
+        l =
+            Settings.locale ctx.settings
 
         rule =
             ServerList.rule model.list
@@ -527,8 +601,8 @@ view ctx model =
     in
     Layout.stack [ Layout.gap 4 ]
         [ PageHeader.view
-            [ PageHeader.title (guestOr ctx (CopyForm.myRequests l) (Copy.backlog l))
-            , PageHeader.subtitle (guestOr ctx (CopyForm.myRequestsHint l) (Copy.backlogHint l))
+            [ PageHeader.title heading.title
+            , PageHeader.subtitle heading.subtitle
             , PageHeader.actions
                 (if ctx.can "issue.create" then
                     [ Button.view [ Button.primary, Button.id "new-issue", Button.href (Link.internal "/issues/new"), Button.settings ctx.settings ] (guestOr ctx (CopyForm.newRequest l) (Copy.newIssue l)) ]
@@ -537,6 +611,7 @@ view ctx model =
                     []
                 )
             ]
+        , heading.above
         , if Api.Issues.unsupported rule then
             Alert.view [ Alert.tone Theme.Warning, Alert.settings ctx.settings ] (Text.unsupportedRule l)
 
@@ -551,10 +626,24 @@ view ctx model =
                 Html.text ""
         , ServerList.viewFilterBar ListMsg
             [ FilterBar.fields (fieldsFor ctx model)
-            , FilterBar.quick (pills ctx)
+            , FilterBar.quick (Fields.pills ctx (model.kind == AllIssues))
             , FilterBar.ariaLabel (Text.filtersLabel l)
             , FilterBar.settings ctx.settings
             ]
+            model.list
+        , ServerList.viewSavedViews ListMsg
+            ([ SavedViews.remote model.views
+             , SavedViews.onRetry ReloadViews
+             , SavedViews.label (CopyViews.viewsLabel l)
+             , SavedViews.settings ctx.settings
+             ]
+                ++ (if ctx.can "view.share" then
+                        [ SavedViews.shareable ]
+
+                    else
+                        []
+                   )
+            )
             model.list
         , summaryLine ctx model
         , issueTable ctx model
@@ -607,7 +696,7 @@ issueTable ctx model =
                             []
                        )
             )
-         , Table.emptyState [ EmptyState.title (Copy.noIssues l), EmptyState.settings ctx.settings ]
+         , Table.emptyState [ EmptyState.title (emptyTitle l model.kind), EmptyState.settings ctx.settings ]
          ]
             ++ (if ctx.can "issue.bulk" then
                     [ Table.selectable
@@ -630,3 +719,13 @@ guestOr ctx guest team =
 
     else
         guest
+
+
+emptyTitle : Locale -> Kind -> String
+emptyTitle l kind =
+    case kind of
+        AllIssues ->
+            Copy.noIssues l
+
+        MineIssues tab ->
+            CopyViews.myEmpty l (Route.myCode tab)

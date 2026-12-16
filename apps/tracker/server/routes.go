@@ -70,9 +70,11 @@ func (s *Server) routes() {
 	route("POST /api/sprints/{id}/start", "sprint.manage", s.startSprint)
 	route("POST /api/sprints/{id}/close", "sprint.manage", s.closeSprint)
 
-	route("GET /api/saved-views", readIssues, s.listViews)
-	route("POST /api/saved-views", "view.save", s.createView)
-	route("DELETE /api/saved-views/{id}", "view.save", s.deleteView)
+	route("GET /api/views", readIssues, s.listViews)
+	route("POST /api/views", "view.save", s.createView)
+	route("PUT /api/views/order", "view.save", s.reorderViews)
+	route("PUT /api/views/{id}", "view.save", s.updateView)
+	route("DELETE /api/views/{id}", "view.save", s.deleteView)
 
 	route("GET /api/dashboard", reports, s.dashboard)
 	route("GET /api/sprints/{id}/burndown", reports, s.burndown)

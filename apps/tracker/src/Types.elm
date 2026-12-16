@@ -3,8 +3,11 @@ module Types exposing
     , Msg(..)
     , SessionState(..)
     , context
+    , draftFor
+    , draftTaken
     , languageOf
     , localeOf
+    , recentAfter
     , sessionOf
     , shortcutsOf
     )
@@ -14,6 +17,7 @@ module Types exposing
 -}
 
 import Api exposing (Failure, Session)
+import Api.Views
 import Browser
 import Browser.Navigation as Nav
 import Context exposing (Context)
@@ -39,9 +43,10 @@ import Page.Search as Search
 import Page.Settings as PageSettings
 import Page.SignIn as SignIn
 import Page.Sprints as Sprints
+import Page.Views as Views
 import Pages exposing (Pages)
 import Palette
-import Route exposing (Route)
+import Route exposing (Route(..))
 import Shortcuts exposing (Target)
 import Time
 
@@ -73,6 +78,7 @@ type alias Model =
     , palette : Palette.Model
     , help : ShortcutHelp.State
     , recent : List String
+    , views : List Api.Views.Record
     }
 
 
@@ -88,6 +94,9 @@ type Msg
     | SwitchDemoUser String
     | SwitchedUser (Result Failure Session)
     | IssuesMsg Issues.Msg
+    | MyMsg Issues.Msg
+    | ViewsMsg Views.Msg
+    | ViewsLoaded (Result Failure (List Api.Views.Record))
     | IssueMsg Issue.Msg
     | IssueFormMsg IssueForm.Msg
     | QuickMsg QuickCreate.Msg
@@ -151,3 +160,41 @@ shortcutsOf : Model -> List (Shortcut.Shortcut Msg)
 shortcutsOf model =
     Shortcuts.all (localeOf model)
         { palette = OpenPalette, help = OpenHelp, create = OpenQuick, search = FocusSearch, undo = UndoNewest, go = GoTarget }
+
+
+{-| The draft a lost session kept, when it belongs to the address now entered.
+-}
+draftFor : Model -> Maybe E.Value
+draftFor model =
+    case model.draft of
+        Just ( address, saved ) ->
+            if address == Route.href model.route then
+                Just saved
+
+            else
+                Nothing
+
+        Nothing ->
+            Nothing
+
+
+draftTaken : Model -> Model
+draftTaken model =
+    case draftFor model of
+        Just _ ->
+            { model | draft = Nothing }
+
+        Nothing ->
+            model
+
+
+{-| The last issues opened, newest first.
+-}
+recentAfter : Model -> Route -> List String
+recentAfter model route =
+    case route of
+        IssueRoute key ->
+            key :: List.filter (\k -> k /= key) model.recent |> List.take 5
+
+        _ ->
+            model.recent

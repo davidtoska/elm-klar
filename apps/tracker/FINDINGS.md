@@ -235,3 +235,4 @@ Wording changes: the 422 message and the 403 text of `Require` are klar's.
   the pause; a browser test must wait for the first option to be the filtered one before Enter.
 - A person now always has a current project by fallback, so a new issue form opens with the project filled
   in (C5 expects one error, not two).
+- S16: `Table` has no row reorder, so the Views page moves a view with up and down buttons instead of `Sortable` (plan screen 20). `Switch.label` makes a DOM id from its text, so a list of switches must use `ariaLabel` only (duplicate id otherwise). `SavedViews.changes` reports a rename as `Updated` with the same key; the app matches records by `key` = the view id.

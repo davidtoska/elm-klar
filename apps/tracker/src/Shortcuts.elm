@@ -61,6 +61,9 @@ go l a target second label =
 searchBoxOf : Route -> String
 searchBoxOf route =
     case route of
+        MyRoute tab ->
+            "my-" ++ Route.myCode tab ++ "-search"
+
         BacklogRoute ->
             "issues-search"
 

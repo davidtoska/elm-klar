@@ -28,6 +28,7 @@ import Page.Issue as Issue
 import Page.IssueForm as IssueForm
 import Page.Issues as Issues
 import Page.Logs as Logs
+import Page.MyIssues as MyIssues
 import Page.NotFound as NotFound
 import Page.Projects as Projects
 import Page.QuickCreate as QuickCreate
@@ -35,6 +36,7 @@ import Page.Search as Search
 import Page.Settings as PageSettings
 import Page.SignIn as SignIn
 import Page.Sprints as Sprints
+import Page.Views as Views
 import Palette
 import Route exposing (Route(..))
 import Types exposing (Model, Msg(..), SessionState(..), context, localeOf, sessionOf, shortcutsOf)
@@ -79,7 +81,7 @@ appView ctx model session =
         , AppShell.brand (AppShell.brandLink { name = Copy.appName, href = "/issues", logo = Just (Icon.sized Icon.Large Icon.list) })
         , AppShell.userName session.user.name
         , AppShell.userRole session.user.role
-        , AppShell.sidebar (AppShell.sideNav ShellMsg [ SideNav.entries (Navigation.entries l session), SideNav.settings model.settings ] model.shell)
+        , AppShell.sidebar (AppShell.sideNav ShellMsg [ SideNav.entries (Navigation.entries l session model.views), SideNav.settings model.settings ] model.shell)
         , AppShell.pageTitle (Route.title l model.route)
         , AppShell.contentMaxWidth 1600
         , AppShell.overlays (overlaysOf ctx model)
@@ -112,6 +114,12 @@ pageView ctx model =
     case model.route of
         BacklogRoute ->
             pageOr pages.issues (Issues.view ctx >> Html.map IssuesMsg)
+
+        MyRoute tab ->
+            pageOr pages.my (MyIssues.view tab ctx >> Html.map MyMsg)
+
+        ViewsRoute ->
+            pageOr pages.views (Views.view ctx >> Html.map ViewsMsg)
 
         IssueRoute _ ->
             pageOr pages.issue (Issue.view ctx >> Html.map IssueMsg)
@@ -182,6 +190,22 @@ pageOverlays ctx model =
 
         ( BacklogRoute, Just page, _ ) ->
             List.map (Overlay.map IssuesMsg) (Issues.overlays ctx page)
+
+        ( MyRoute _, _, _ ) ->
+            case model.pages.my of
+                Just page ->
+                    List.map (Overlay.map MyMsg) (Issues.overlays ctx page)
+
+                Nothing ->
+                    []
+
+        ( ViewsRoute, _, _ ) ->
+            case model.pages.views of
+                Just page ->
+                    List.map (Overlay.map ViewsMsg) (Views.overlays ctx page)
+
+                Nothing ->
+                    []
 
         ( SprintsRoute _, _, Just page ) ->
             List.map (Overlay.map SprintsMsg) (Sprints.overlays ctx page)

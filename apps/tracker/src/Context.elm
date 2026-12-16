@@ -33,6 +33,7 @@ type Out
     | ReplaceQuery String
     | ReplaceAddress String
     | KeepDraft E.Value
+    | RefreshViews
 
 
 make : Settings -> Maybe Session -> String -> String -> Context

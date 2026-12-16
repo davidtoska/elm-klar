@@ -4,14 +4,17 @@ module Navigation exposing (Entry(..), currentProject, entries, entryOf, home, r
 -}
 
 import Api exposing (Session)
+import Api.Views
 import Copy
 import Copy.IssueForm as CopyForm
+import Copy.Views as CopyViews
 import CopyReports
 import Klar.Icon as Icon
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Locale exposing (Locale)
 import Klar.SideNav as SideNav
-import Route exposing (Route(..))
+import Route exposing (MyTab(..), Route(..))
+import Url
 
 
 type Entry
@@ -20,6 +23,9 @@ type Entry
     | EntryActivity
     | EntryAudit
     | EntryBacklog
+    | EntryMy
+    | EntryViews
+    | EntryView Int
     | EntryProjects
     | EntrySprints
     | EntrySettings
@@ -30,6 +36,12 @@ entryOf route =
     case route of
         BacklogRoute ->
             Just EntryBacklog
+
+        MyRoute _ ->
+            Just EntryMy
+
+        ViewsRoute ->
+            Just EntryViews
 
         DashboardRoute ->
             Just EntryDashboard
@@ -70,43 +82,68 @@ entryOf route =
 
 keys : Ids Entry
 keys =
-    Ids.list
-        (\entry ->
-            case entry of
-                EntryBacklog ->
-                    "backlog"
+    Ids.make { toKey = keyOf, fromKey = \text -> List.filter (\entry -> keyOf entry == text) fixed |> List.head |> orElse (viewOf text) }
 
-                EntryDashboard ->
-                    "dashboard"
 
-                EntryBoard ->
-                    "board"
+fixed : List Entry
+fixed =
+    [ EntryDashboard, EntryBacklog, EntryMy, EntryViews, EntryBoard, EntryProjects, EntrySprints, EntryActivity, EntryAudit, EntrySettings ]
 
-                EntryActivity ->
-                    "activity"
 
-                EntryAudit ->
-                    "audit"
+viewOf : String -> Maybe Entry
+viewOf text =
+    if String.startsWith "view-" text then
+        String.dropLeft 5 text |> String.toInt |> Maybe.map EntryView
 
-                EntryProjects ->
-                    "projects"
+    else
+        Nothing
 
-                EntrySprints ->
-                    "sprints"
 
-                EntrySettings ->
-                    "settings"
-        )
-        [ EntryDashboard, EntryBacklog, EntryBoard, EntryProjects, EntrySprints, EntryActivity, EntryAudit, EntrySettings ]
+keyOf : Entry -> String
+keyOf entry =
+    case entry of
+        EntryBacklog ->
+            "backlog"
+
+        EntryMy ->
+            "my"
+
+        EntryViews ->
+            "views"
+
+        EntryView id ->
+            "view-" ++ String.fromInt id
+
+        EntryDashboard ->
+            "dashboard"
+
+        EntryBoard ->
+            "board"
+
+        EntryActivity ->
+            "activity"
+
+        EntryAudit ->
+            "audit"
+
+        EntryProjects ->
+            "projects"
+
+        EntrySprints ->
+            "sprints"
+
+        EntrySettings ->
+            "settings"
 
 
 {-| The entries of the side menu. An entry the person's role cannot use is not built.
 -}
-entries : Locale -> Session -> List (SideNav.Entry Entry msg)
-entries l session =
+entries : Locale -> Session -> List Api.Views.Record -> List (SideNav.Entry Entry msg)
+entries l session views =
     [ SideNav.section "Tracker"
         (List.filterMap identity
             [ whenTeam session (item EntryDashboard (CopyReports.dashboardTitle l) "/dashboard" Icon.list)
+            , Just (item EntryMy (CopyViews.myIssues l) (Route.href (MyRoute MyAssigned)) Icon.list)
             , Just
                 (item EntryBacklog
                     (if isGuest session then
@@ -125,6 +162,10 @@ entries l session =
             , whenCan "audit.read" session (item EntryAudit (CopyReports.auditTitle l) "/audit" Icon.list)
             , Just (item EntrySettings (Copy.settings l) "/settings" Icon.settings)
             ]
+        )
+    , SideNav.section (CopyViews.navViews l)
+        (List.map (\r -> item (EntryView r.id) r.name ("/issues?view=" ++ Url.percentEncode r.name) Icon.list) (Api.Views.navigation session.user.id views)
+            ++ [ item EntryViews (CopyViews.allViews l) (Route.href ViewsRoute) Icon.list ]
         )
     ]
 

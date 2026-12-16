@@ -6,6 +6,7 @@ module; Main only holds what is shared between them. One port keeps the preferen
 -}
 
 import Api exposing (Failure, Session)
+import Api.Views
 import AppView
 import Browser
 import Browser.Navigation as Nav
@@ -27,19 +28,21 @@ import Page.Issue as Issue
 import Page.IssueForm as IssueForm
 import Page.Issues as Issues
 import Page.Logs as Logs
+import Page.MyIssues as MyIssues
 import Page.Projects as Projects
 import Page.QuickCreate as QuickCreate
 import Page.Search as Search
 import Page.Settings as PageSettings
 import Page.SignIn as SignIn
 import Page.Sprints as Sprints
+import Page.Views as PageViews
 import Pages exposing (Pages)
 import Palette
 import Preferences
 import Route exposing (ProjectsTarget(..), Route(..), SprintsTarget(..))
 import Shortcuts exposing (Target(..))
 import Time
-import Types exposing (Model, Msg(..), SessionState(..), context, languageOf, localeOf, sessionOf, shortcutsOf)
+import Types exposing (Model, Msg(..), SessionState(..), context, draftFor, draftTaken, languageOf, localeOf, recentAfter, sessionOf, shortcutsOf)
 import Url exposing (Url)
 
 
@@ -106,6 +109,7 @@ init flags url key =
       , palette = Palette.init
       , help = ShortcutHelp.init "shortcut-help"
       , recent = []
+      , views = []
       }
     , Cmd.batch [ Api.getIn (languageOf settings) "session" Api.sessionDecoder SessionReply, Cmd.map SignInMsg signInCmd ]
     )
@@ -119,6 +123,9 @@ listKeysAfter model target =
     case ( model.route, target ) of
         ( BacklogRoute, IssueRoute _ ) ->
             Maybe.map Issues.visibleKeys model.pages.issues |> Maybe.withDefault []
+
+        ( MyRoute _, IssueRoute _ ) ->
+            Maybe.map Issues.visibleKeys model.pages.my |> Maybe.withDefault []
 
         ( IssueRoute _, IssueRoute _ ) ->
             model.listKeys
@@ -138,7 +145,7 @@ withNav : Model -> Model
 withNav model =
     case sessionOf model of
         Just session ->
-            { model | shell = AppShell.setPage (Navigation.entries (localeOf model) session) (Navigation.entryOf model.route |> Maybe.withDefault EntryBacklog) model.shell }
+            { model | shell = AppShell.setPage (Navigation.entries (localeOf model) session model.views) (Navigation.entryOf model.route |> Maybe.withDefault EntryBacklog) model.shell }
 
         Nothing ->
             model
@@ -169,6 +176,19 @@ enterRoute model0 =
                     carryOut outs { model | pages = (\p -> { p | issues = Just page }) model.pages }
             in
             ( entered, Cmd.batch [ Cmd.map IssuesMsg cmd, outCmd ] )
+
+        MyRoute tab ->
+            let
+                ( page, cmd, outs ) =
+                    MyIssues.init tab ctx
+
+                ( entered, outCmd ) =
+                    carryOut outs { model | pages = (\p -> { p | my = Just page }) model.pages }
+            in
+            ( entered, Cmd.batch [ Cmd.map MyMsg cmd, outCmd ] )
+
+        ViewsRoute ->
+            into ViewsMsg (\p s -> { s | views = Just p }) model PageViews.init
 
         IssueRoute issueKey ->
             into IssueMsg (\p s -> { s | issue = Just p }) model (Issue.init ctx issueKey)
@@ -338,6 +358,18 @@ update msg model =
         IssuesMsg inner ->
             step .issues (\p s -> { s | issues = Just p }) IssuesMsg Issues.update inner model
 
+        MyMsg inner ->
+            step .my (\p s -> { s | my = Just p }) MyMsg Issues.update inner model
+
+        ViewsMsg inner ->
+            step .views (\p s -> { s | views = Just p }) ViewsMsg PageViews.update inner model
+
+        ViewsLoaded (Ok records) ->
+            ( withNav { model | views = records }, Cmd.none )
+
+        ViewsLoaded (Err _) ->
+            ( model, Cmd.none )
+
         IssueMsg inner ->
             step .issue (\p s -> { s | issue = Just p }) IssueMsg Issue.update inner model
                 |> Tuple.mapFirst guardIssue
@@ -501,6 +533,13 @@ enterAddress url model shell shellCmd =
                         -- Only the query of the list changed: the list reads it, the page stays.
                         step .issues (\p s -> { s | issues = Just p }) IssuesMsg Issues.update (Issues.addressChanged moved.query) moved
 
+                    ( MyRoute a, MyRoute b, _ ) ->
+                        if a == b && model.pages.my /= Nothing then
+                            step .my (\p s -> { s | my = Just p }) MyMsg Issues.update (Issues.addressChanged moved.query) moved
+
+                        else
+                            enterRoute (clearPages moved)
+
                     _ ->
                         enterRoute (clearPages moved)
     in
@@ -519,32 +558,6 @@ guardIssue model =
 guardForm : Model -> Model
 guardForm model =
     { model | guard = LeaveGuard.setDirty () (Maybe.map IssueForm.isDirty model.pages.issueForm |> Maybe.withDefault False) model.guard }
-
-
-{-| The draft a lost session kept, when it belongs to the address now entered.
--}
-draftFor : Model -> Maybe E.Value
-draftFor model =
-    case model.draft of
-        Just ( address, saved ) ->
-            if address == Route.href model.route then
-                Just saved
-
-            else
-                Nothing
-
-        Nothing ->
-            Nothing
-
-
-draftTaken : Model -> Model
-draftTaken model =
-    case draftFor model of
-        Just _ ->
-            { model | draft = Nothing }
-
-        Nothing ->
-            model
 
 
 {-| Run one page's update and carry out what it asks for.
@@ -599,13 +612,16 @@ carryOut requests model =
                         [ cmd
                         , Nav.replaceUrl m.key
                             (if query == "" then
-                                Route.href BacklogRoute
+                                Route.href m.route
 
                              else
-                                Route.href BacklogRoute ++ "?" ++ query
+                                Route.href m.route ++ "?" ++ query
                             )
                         ]
                     )
+
+                RefreshViews ->
+                    ( m, Cmd.batch [ cmd, loadViews ] )
         )
         ( model, Cmd.none )
         requests
@@ -636,7 +652,14 @@ signedIn session model =
                 )
     in
     -- An address opened directly (an issue of API) makes its project current, as a link inside the app does.
-    trackProject entered |> Tuple.mapSecond (\c -> Cmd.batch [ enterCmd, c ])
+    trackProject entered |> Tuple.mapSecond (\c -> Cmd.batch [ enterCmd, c, loadViews ])
+
+
+{-| The views of the person for the navigation: the first five of their own.
+-}
+loadViews : Cmd Msg
+loadViews =
+    Api.get "views?scope=issues" Api.Views.listDecoder ViewsLoaded
 
 
 savePrefs : Model -> ( Model, Cmd Msg )
@@ -735,18 +758,6 @@ storeProject model key =
         { method = "PUT", path = "session/project", body = Just (E.object [ ( "project", E.string key ) ]), key = Just (model.seed ++ "-proj" ++ String.fromInt model.sequence ++ key) }
         (D.succeed ())
         ProjectStored
-
-
-{-| The last issues opened, newest first.
--}
-recentAfter : Model -> Route -> List String
-recentAfter model route =
-    case route of
-        IssueRoute key ->
-            key :: List.filter (\k -> k /= key) model.recent |> List.take 5
-
-        _ ->
-            model.recent
 
 
 {-| A project route for another project than the current one makes it current, here and on the server.

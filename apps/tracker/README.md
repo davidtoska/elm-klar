@@ -145,7 +145,7 @@ unknown sort key, parameter or filter value is 422 with the name in `fields`. Er
 | `GET/POST /issues/{id}/comments`, `GET /issues/{id}/activity`, `GET /activity` | |
 | `GET/POST/PUT /sprints`, `POST /sprints/{id}/start`, `/close` | `sprint.manage` (a lead: own projects) |
 | `GET/POST/PUT /projects`, `PUT /projects/{id}/workflow`, `/members`, `POST /projects/{id}/labels` | `project.create` (admin), `project.manage`, `workflow.manage` |
-| `GET/POST/DELETE /saved-views` | Personal or shared filters |
+| `GET/POST /api/views`, `PUT /api/views/{id}`, `PUT /api/views/order`, `DELETE /api/views/{id}` | Saved views (scope `issues` or `my`), own and shared; the stored `json` is `SavedViews.encode` (seeded views hold flat list parameters) |
 | `GET /dashboard`, `/board`, `/roadmap`, `/search`, `/audit` (admin) | |
 | `GET /sprints/{id}/burndown` | Points left per day against the ideal line; `remaining` is null after the data clock |
 

@@ -239,13 +239,13 @@ func TestMomentsAreUnixMs(t *testing.T) {
 	var d IssueDetail
 	a.send(member, "POST", "/api/issues", map[string]any{"projectId": 1, "title": "Moments"}).into(t, &d)
 	a.send(member, "POST", fmt.Sprintf("/api/issues/%d/comments", d.ID), map[string]any{"body": "hello"})
-	a.send(member, "POST", "/api/saved-views", map[string]any{"projectId": 1, "name": "Mine", "filters": map[string]any{"type": "bug"}})
+	a.send(member, "POST", "/api/views", map[string]any{"projectId": 1, "name": "Mine", "json": map[string]any{"type": "bug"}})
 	paths := []string{
 		"/api/session", "/api/users", "/api/projects", "/api/projects/1", "/api/labels?project=1",
 		"/api/issues?pageSize=50", "/api/issues/summary", fmt.Sprintf("/api/issues/%d", d.ID), "/api/issue-keys/" + d.Key,
 		fmt.Sprintf("/api/issues/%d/comments", d.ID), fmt.Sprintf("/api/issues/%d/activity", d.ID),
 		"/api/activity", "/api/sprints", "/api/sprints/1", "/api/sprints/1/burndown",
-		"/api/saved-views", "/api/dashboard", "/api/board?project=1", "/api/roadmap?project=1", "/api/search?q=moments", "/api/audit",
+		"/api/views", "/api/dashboard", "/api/board?project=1", "/api/roadmap?project=1", "/api/search?q=moments", "/api/audit",
 	}
 	for _, p := range paths {
 		r := a.get(admin, p)

@@ -1,7 +1,7 @@
 module RouteTest exposing (suite)
 
 import Expect
-import Route exposing (ProjectsTarget(..), Route(..), SprintsTarget(..))
+import Route exposing (MyTab(..), ProjectsTarget(..), Route(..), SprintsTarget(..))
 import Test exposing (Test, describe, test)
 import Url
 
@@ -13,6 +13,10 @@ routes : List ( String, Route )
 routes =
     -- ROUTES-BEGIN
     [ ( "/issues", BacklogRoute )
+    , ( "/my", MyRoute MyAssigned )
+    , ( "/my/reported", MyRoute MyReported )
+    , ( "/my/watching", MyRoute MyWatching )
+    , ( "/views", ViewsRoute )
     , ( "/dashboard", DashboardRoute )
     , ( "/board", BoardRoute )
     , ( "/audit", AuditRoute )

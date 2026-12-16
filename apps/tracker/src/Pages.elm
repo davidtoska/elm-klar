@@ -14,10 +14,13 @@ import Page.Logs as Logs
 import Page.Projects as Projects
 import Page.Search as Search
 import Page.Sprints as Sprints
+import Page.Views as Views
 
 
 type alias Pages =
     { issues : Maybe Issues.Model
+    , my : Maybe Issues.Model
+    , views : Maybe Views.Model
     , issue : Maybe Issue.Model
     , issueForm : Maybe IssueForm.Model
     , projects : Maybe Projects.Model
@@ -32,6 +35,8 @@ type alias Pages =
 none : Pages
 none =
     { issues = Nothing
+    , my = Nothing
+    , views = Nothing
     , issue = Nothing
     , issueForm = Nothing
     , projects = Nothing
