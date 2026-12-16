@@ -1,4 +1,4 @@
-module Page.Invoice exposing (Model, Msg, enter, init, update, view)
+module Page.Invoice exposing (Model, Msg, enter, init, overlays, update, view)
 
 {-| One invoice (screen 35), for both routes: the platform's (`/invoices/{id}`) and the
 organisation's (`/tenants/{id}/invoices/{iid}`). Read-only in this slice: the lines, the VAT line
@@ -8,9 +8,12 @@ the dunning `StateMachine`. Another organisation's invoice is Not found, as on t
 
 import Api
 import Api.Billing as Billing exposing (Detail, Line, Payment)
+import Billing.InvoiceActions as Actions
 import Context exposing (Context, Out(..))
 import Copy.Invoices as Texts
 import Html exposing (Html)
+import Json.Decode as Decode
+import Json.Encode as Encode
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
@@ -22,6 +25,7 @@ import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.Locale exposing (Locale)
 import Klar.Money as Money
+import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Settings as Settings
@@ -43,6 +47,10 @@ type alias Model =
     , missing : Bool
     , lines : Table.State Int
     , payments : Table.State Int
+    , actions : Actions.Model
+    , busy : Bool
+    , said : String
+    , keys : Api.Keys
     }
 
 
@@ -51,6 +59,10 @@ type Msg
     | Retry
     | LinesMsg Table.Msg
     | PaymentsMsg Table.Msg
+    | ActionsMsg Actions.Msg
+    | OpenDialog Actions.Mode
+    | Act String String
+    | Acted (Result Api.Failure ())
 
 
 type Event
@@ -65,6 +77,10 @@ init =
     , missing = False
     , lines = Table.init "invoice-lines"
     , payments = Table.init "invoice-payments"
+    , actions = Actions.init
+    , busy = False
+    , said = ""
+    , keys = Api.initKeys "invoice-act"
     }
 
 
@@ -128,6 +144,67 @@ update context msg model =
                     Table.update inner model.payments
             in
             ( { model | payments = table }, Cmd.map PaymentsMsg cmd, [] )
+
+        ActionsMsg inner ->
+            let
+                ( next, cmd, out ) =
+                    Actions.update context inner model.actions
+
+                reload =
+                    if next.done then
+                        fetch context model.tenant model.id
+
+                    else
+                        Cmd.none
+            in
+            ( { model | actions = { next | done = False } }, Cmd.batch [ Cmd.map ActionsMsg cmd, reload ], out )
+
+        OpenDialog mode ->
+            case Remote.toMaybe model.detail of
+                Just detail ->
+                    Actions.open context mode detail model.actions
+                        |> (\( next, cmd ) -> ( { model | actions = next }, Cmd.map ActionsMsg cmd, [] ))
+
+                Nothing ->
+                    ( model, Cmd.none, [] )
+
+        Act suffix said ->
+            if model.busy then
+                ( model, Cmd.none, [] )
+
+            else
+                let
+                    ( key, keys ) =
+                        Api.takeKey model.keys
+                in
+                ( { model | busy = True, said = said, keys = keys }
+                , Api.request
+                    { locale = Settings.locale context.settings
+                    , method = "POST"
+                    , path = "/api/invoices/" ++ String.fromInt model.id ++ "/" ++ suffix
+                    , key = key
+                    , body = Just (Encode.object [])
+                    , decoder = Decode.succeed ()
+                    , toMsg = Acted
+                    }
+                , []
+                )
+
+        Acted result ->
+            let
+                settled =
+                    { model | busy = False, keys = Api.settleKey result model.keys }
+            in
+            case result of
+                Ok () ->
+                    ( settled, fetch context model.tenant model.id, [ Notify Theme.Success model.said ] )
+
+                Err failure ->
+                    if failure.status == 401 then
+                        ( settled, Cmd.none, [ SessionEnded ] )
+
+                    else
+                        ( settled, Cmd.none, [ Notify Theme.Danger failure.message ] )
 
 
 dunning : Locale -> Detail -> Machine.Machine String Event
@@ -206,6 +283,7 @@ view context model =
                         ]
                         (Texts.print locale)
                     ]
+                        ++ manageButtons context model detail
 
                 _ ->
                     []
@@ -230,6 +308,57 @@ view context model =
                     (\detail -> body context model detail)
                 )
         }
+
+
+{-| Record payment, Retry, Credit note and Void: staff with `invoice.manage`, on an invoice that
+can take them.
+-}
+manageButtons : Context -> Model -> Detail -> List (Html Msg)
+manageButtons context model detail =
+    let
+        l =
+            Actions.labels (Settings.locale context.settings)
+
+        invoice =
+            detail.invoice
+
+        collectable =
+            invoice.kind == "invoice" && (invoice.status == "open" || invoice.status == "uncollectible")
+
+        button id label attrs msg =
+            Button.view ([ Button.secondary, Button.id id, Button.disabled model.busy, Button.onClick msg, Button.settings context.settings ] ++ attrs) label
+    in
+    if context.user.kind /= "staff" || not (Context.can context "invoice.manage") then
+        []
+
+    else
+        (if collectable then
+            [ button "invoice-pay" l.pay [] (OpenDialog Actions.Pay)
+            , button "invoice-retry" l.retry [] (Act "retry" l.retried)
+            ]
+
+         else
+            []
+        )
+            ++ (if invoice.kind == "invoice" && invoice.status /= "void" && invoice.status /= "draft" then
+                    [ button "invoice-credit" l.credit [] (OpenDialog Actions.Credit) ]
+
+                else
+                    []
+               )
+            ++ (if collectable && Money.isZero detail.paid then
+                    [ button "invoice-void" l.void [ Button.danger ] (Act "void" l.voided) ]
+
+                else
+                    []
+               )
+
+
+{-| The dialogs, for `AppShell.overlays`.
+-}
+overlays : Context -> Model -> List (Overlay Msg)
+overlays context model =
+    [ Overlay.map ActionsMsg (Actions.overlay context model.actions) ]
 
 
 backHref : Model -> Detail -> String

@@ -381,6 +381,7 @@ type alias Subscription =
     , price : Money
     , paymentMethod : String
     , cardLast4 : String
+    , paymentSim : String
     , creditBalance : Money
     , changes : List SubscriptionChange
     }
@@ -406,6 +407,7 @@ subscriptionDecoder =
                     |> andMap (amount currency "priceMinor")
                     |> andMap (Decode.field "paymentMethod" Decode.string)
                     |> andMap (Decode.field "cardLast4" Decode.string)
+                    |> andMap (Decode.field "paymentSim" Decode.string)
                     |> andMap (amount currency "creditBalanceMinor")
                     |> andMap (Decode.field "changes" (Decode.list changeDecoder))
             )

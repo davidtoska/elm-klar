@@ -157,3 +157,12 @@ Behaviour that moved with klar: sign-out answers 204; pages are `no-store`; a PO
 - A POST with `Http.emptyBody` has no `Content-Type: application/json` and the write route refuses it: every empty write sends `{}` (`Page.Billing`, `Page.OrgClosed`).
 - `Compare` with two records is enough for "now against after"; its `Field.text` compares the text, so the price is compared as formatted money.
 - `Pages.elm` is at 797 lines, three under the limit. The closed-organisation page and the Tenants dialog were put behind `Page.BillingArea` and `Page.Tenants` so that it grew by 17 lines only; the next slice that needs a new route should first move the `overlays` and `refresh` functions out.
+
+## S21 (billing III)
+
+- `Pages.elm` was split before any new code: `Pages/Types.elm` (Model, Msg, init), `Pages/Shown.elm` (the route to page decision) and `Pages/Overlays.elm` (overlays, refresh). `Pages` re-exports them, so Main did not change; it is 427 lines now.
+- S21 adds no route: the invoice actions are buttons and two dialogs on `Page.Invoice`, the payment demo is four buttons on `Page.Billing`, Run billing a button on `Page.Invoices`.
+- One `settle` function closes an invoice that owes nothing, lets the subscription leave `pastDue` and runs the recovery rule; pay, retry, credit note, void and the ticker all call it, so a recovery is audited the same (`tenant.reactivate`, System) whichever path paid.
+- The bill run applies `pending_*` when it bills the period that starts at `pending_from`: the invoice is priced with the pending terms and the price version of that day, then pending is cleared, a `subscription_changes` row (kind `applied`) is written and `applySubscription` runs. The unique-index guard is also checked by query, so a second run creates nothing.
+- A card subscription whose payment demo is `ok` is charged when its period invoice is issued; the others stay open and get their first retry day at due date + 3.
+- Notification kinds `paymentFailed`, `trialEnding`, `trialMovedToFree` reuse the `name` and `reason` params that the bell already reads. No library request. Left out: mrr_monthly is not rewritten by the bill run (the S22/E1 slices read the tenants copy for the tile).

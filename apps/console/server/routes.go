@@ -156,6 +156,12 @@ func routeTable(demo bool) []route {
 		{kind: "read", method: "GET", pattern: "/api/tenants/{tenant}/closure/invoices.csv", scope: "tenant", permission: "org.update", closedOK: true, handler: closureInvoices},
 		{kind: "read", method: "GET", pattern: "/api/tenants/{tenant}/closure/audit.csv", scope: "tenant", permission: "org.update", closedOK: true, handler: closureAudit},
 		{kind: "write", method: "POST", pattern: "/api/tenants/{id}/subscription/extend-trial", scope: "platform", permission: "subscription.manage", handler: extendTrial},
+		{kind: "write", method: "PUT", pattern: "/api/tenants/{id}/subscription/payment-sim", scope: "platform", permission: "subscription.manage", handler: setPaymentSim},
+		{kind: "write", method: "POST", pattern: "/api/invoices/{id}/pay", scope: "platform", permission: "invoice.manage", handler: payInvoice},
+		{kind: "write", method: "POST", pattern: "/api/invoices/{id}/retry", scope: "platform", permission: "invoice.manage", handler: retryInvoice},
+		{kind: "write", method: "POST", pattern: "/api/invoices/{id}/void", scope: "platform", permission: "invoice.manage", handler: voidInvoice},
+		{kind: "write", method: "POST", pattern: "/api/invoices/{id}/credit-notes", scope: "platform", permission: "invoice.manage", handler: creditInvoice},
+		{kind: "write", method: "POST", pattern: "/api/billing/run", scope: "platform", permission: "billing.run", handler: runBilling},
 		{kind: "write", method: "POST", pattern: "/api/tenants/extend-trials", scope: "platform", permission: "subscription.manage", handler: extendTrials},
 	}
 	if demo {

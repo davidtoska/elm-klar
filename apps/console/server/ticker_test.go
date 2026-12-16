@@ -30,6 +30,34 @@ WHERE t.status IN ('trial','active','suspended') AND u.kind='member' AND u.activ
 		t.Errorf("%s: %d members without an organisation", label, n)
 	}
 	ts.checkWebhookInvariants(t)
+	for name, q := range map[string]string{
+		"lines sum to net":       `SELECT COUNT(*) FROM invoices i WHERE i.net_minor <> (SELECT COALESCE(SUM(amount_minor),0) FROM invoice_lines WHERE invoice_id=i.id)`,
+		"total is net plus vat":  `SELECT COUNT(*) FROM invoices WHERE total_minor <> net_minor + vat_minor`,
+		"no negative amounts":    `SELECT COUNT(*) FROM invoices WHERE net_minor<0 OR total_minor<0 OR balance_applied_minor<0 OR paid_minor<0 OR credited_minor<0`,
+		"paid equals payments":   `SELECT COUNT(*) FROM invoices i WHERE i.paid_minor <> (SELECT COALESCE(SUM(amount_minor),0) FROM payments WHERE invoice_id=i.id AND status='succeeded')`,
+		"balance equals entries": `SELECT COUNT(*) FROM tenants t WHERE t.credit_balance_minor <> (SELECT COALESCE(SUM(amount_minor),0) FROM credit_entries WHERE tenant_id=t.id)`,
+		"one invoice per period": `SELECT COUNT(*) FROM (SELECT 1 FROM invoices WHERE kind='invoice' AND reason='period' GROUP BY subscription_id, period_start HAVING COUNT(*)>1)`,
+		"list copies match":      `SELECT COUNT(*) FROM tenants t JOIN subscriptions s ON s.tenant_id=t.id JOIN plans p ON p.id=s.plan_id WHERE t.plan_key<>p.key OR t.seats<>s.seats`,
+	} {
+		if n := ts.one(q); n != 0 {
+			t.Errorf("%s: %s: %d rows", label, name, n)
+		}
+	}
+}
+
+func (ts *testServer) dunningSteps() string {
+	rows, err := ts.store.db.Query(`SELECT id||':'||dunning_step FROM invoices WHERE kind='invoice' AND status IN ('open','uncollectible') ORDER BY id`)
+	if err != nil {
+		ts.t.Fatal(err)
+	}
+	defer rows.Close()
+	out := ""
+	for rows.Next() {
+		var s string
+		_ = rows.Scan(&s)
+		out += s + ","
+	}
+	return out
 }
 
 func TestSimulate300StepsKeepsInvariants(t *testing.T) {
@@ -38,6 +66,7 @@ func TestSimulate300StepsKeepsInvariants(t *testing.T) {
 	now := testNow
 	ts.checkInvariants(t, now, "before")
 	auditBefore := ts.count("klar_audit")
+	stepsBefore := ts.dunningSteps()
 	acceptedBefore := ts.one(`SELECT COUNT(*) FROM invitations WHERE status='accepted'`)
 	// A session that ends inside the 150 hours.
 	nordlys := ts.tenantID("nordlys")
@@ -63,6 +92,9 @@ func TestSimulate300StepsKeepsInvariants(t *testing.T) {
 		}
 	}
 	ts.checkInvariants(t, now, "after")
+	if ts.dunningSteps() == stepsBefore {
+		t.Errorf("no invoice changed dunning step in 150 hours")
+	}
 	if ts.count("klar_audit") <= auditBefore+100 {
 		t.Errorf("300 steps wrote %d audit rows", ts.count("klar_audit")-auditBefore)
 	}

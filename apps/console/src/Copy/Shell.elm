@@ -88,6 +88,15 @@ notificationTitle locale kind staff =
         "keyExpiring" ->
             Locale.pick locale { nb = "API-nøkkel utløper snart", en = "An API key is expiring" }
 
+        "paymentFailed" ->
+            Locale.pick locale { nb = "Betaling feilet", en = "Payment failed" }
+
+        "trialEnding" ->
+            Locale.pick locale { nb = "Prøveperioden slutter snart", en = "Your trial is ending" }
+
+        "trialMovedToFree" ->
+            Locale.pick locale { nb = "Flyttet til gratisplanen", en = "Moved to the Free plan" }
+
         "endpointDisabled" ->
             Locale.pick locale { nb = "Webhook-endepunkt slått av", en = "A webhook endpoint was disabled" }
 
@@ -118,6 +127,21 @@ notificationBody locale kind staff reason name =
             Locale.pick locale
                 { nb = "Nøkkelen " ++ name ++ " utløper om " ++ reason ++ " dager."
                 , en = "The key " ++ name ++ " expires in " ++ reason ++ " days."
+                }
+
+        "paymentFailed" ->
+            Locale.pick locale
+                { nb = "Betalingen av " ++ name ++ " feilet (purretrinn " ++ reason ++ ")."
+                , en = "The payment of " ++ name ++ " failed (dunning step " ++ reason ++ ")."
+                }
+
+        "trialEnding" ->
+            Locale.pick locale { nb = "Prøveperioden slutter " ++ reason ++ ".", en = "The trial ends on " ++ reason ++ "." }
+
+        "trialMovedToFree" ->
+            Locale.pick locale
+                { nb = "Prøveperioden endte uten betalingsmåte, og organisasjonen er flyttet til Free."
+                , en = "The trial ended without a payment method; the organisation moved to Free."
                 }
 
         "quotaReached" ->

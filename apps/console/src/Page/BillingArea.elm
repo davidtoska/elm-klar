@@ -158,5 +158,11 @@ overlays context route model =
         Route.TenantBilling _ ->
             List.map (Overlay.map BillingMsg) (Page.Billing.overlays context model.billing)
 
+        Route.Invoice _ ->
+            List.map (Overlay.map OneMsg) (Page.Invoice.overlays context model.one)
+
+        Route.TenantInvoice _ _ ->
+            List.map (Overlay.map OneMsg) (Page.Invoice.overlays context model.one)
+
         _ ->
             []

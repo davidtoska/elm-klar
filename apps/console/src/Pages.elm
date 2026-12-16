@@ -37,98 +37,37 @@ import Page.TenantNew
 import Page.TenantOverview
 import Page.Tenants
 import Page.Webhooks
+import Pages.Overlays
+import Pages.Shown exposing (Shown(..), isStaff, shown)
+import Pages.Types as Types exposing (Msg(..))
 import Route exposing (Route)
 
 
 type alias Model =
-    { dashboard : Page.Dashboard.Model
-    , tenants : Page.Tenants.Model
-    , overview : Page.TenantOverview.Model
-    , members : Page.Members.Model
-    , profile : Page.Profile.Model
-    , edit : Page.TenantEdit.Model
-    , member : Page.Member.Model
-    , new : Page.TenantNew.Model
-    , invitations : Page.Invitations.Model
-    , invite : Page.InviteMembers.Model
-    , apiKeys : Page.ApiKeys.Model
-    , apiRequests : Page.ApiRequests.Model
-    , features : Page.Features.Model
-    , apiKeyNew : Page.ApiKeyNew.Model
-    , webhooks : Page.Webhooks.Model
-    , roles : Page.Roles.Model
-    , role : Page.Role.Model
-    , support : Page.SupportAccess.Model
-    , sessions : Page.Impersonations.Model
-    , audit : Page.Audit.Model
-    , tenantAudit : Page.TenantAudit.Model
-    , search : Page.Search.Model
-    , flags : Page.FlagsArea.Model
-    , deliveries : Page.DeliveriesArea.Model
-    , plans : Page.PlansArea.Model
-    , billing : Page.BillingArea.Model
-    }
+    Types.Model
 
 
-type Msg
-    = DashboardMsg Page.Dashboard.Msg
-    | TenantsMsg Page.Tenants.Msg
-    | OverviewMsg Page.TenantOverview.Msg
-    | MembersMsg Page.Members.Msg
-    | ProfileMsg Page.Profile.Msg
-    | AppearanceMsg Page.Appearance.Msg
-    | EditMsg Page.TenantEdit.Msg
-    | MemberMsg Page.Member.Msg
-    | NewMsg Page.TenantNew.Msg
-    | InvitationsMsg Page.Invitations.Msg
-    | InviteMsg Page.InviteMembers.Msg
-    | ApiKeysMsg Page.ApiKeys.Msg
-    | ApiRequestsMsg Page.ApiRequests.Msg
-    | FeaturesMsg Page.Features.Msg
-    | ApiKeyNewMsg Page.ApiKeyNew.Msg
-    | WebhooksMsg Page.Webhooks.Msg
-    | RolesMsg Page.Roles.Msg
-    | RoleMsg Page.Role.Msg
-    | SupportMsg Page.SupportAccess.Msg
-    | SessionsMsg Page.Impersonations.Msg
-    | AuditMsg Page.Audit.Msg
-    | TenantAuditMsg Page.TenantAudit.Msg
-    | SearchMsg Page.Search.Msg
-    | FlagsMsg Page.FlagsArea.Msg
-    | DeliveriesMsg Page.DeliveriesArea.Msg
-    | PlansMsg Page.PlansArea.Msg
-    | BillingMsg Page.BillingArea.Msg
+type alias Msg =
+    Types.Msg
 
 
 init : Model
 init =
-    { dashboard = Page.Dashboard.init
-    , tenants = Page.Tenants.init
-    , overview = Page.TenantOverview.init
-    , members = Page.Members.init
-    , profile = Page.Profile.init
-    , edit = Page.TenantEdit.init
-    , member = Page.Member.init
-    , new = Page.TenantNew.init
-    , invitations = Page.Invitations.init
-    , invite = Page.InviteMembers.init
-    , apiKeys = Page.ApiKeys.init
-    , apiRequests = Page.ApiRequests.init
-    , features = Page.Features.init
-    , apiKeyNew = Page.ApiKeyNew.init
-    , webhooks = Page.Webhooks.init
-    , roles = Page.Roles.init
-    , role = Page.Role.init
-    , support = Page.SupportAccess.init
-    , sessions = Page.Impersonations.init
-    , audit = Page.Audit.init
-    , tenantAudit = Page.TenantAudit.init
-    , search = Page.Search.init
-    , flags = Page.FlagsArea.init
-    , deliveries = Page.DeliveriesArea.init
-    , plans = Page.PlansArea.init
-    , billing = Page.BillingArea.init
-    }
+    Types.init
+
+
+{-| The dialogs of the page that is shown, for `AppShell.overlays`.
+-}
+overlays : Context -> Route -> Model -> List (Overlay Msg)
+overlays =
+    Pages.Overlays.overlays
+
+
+{-| The changes poll named entities that were written: the page that shows them asks again.
+-}
+refresh : Context -> Route -> List String -> Model -> ( Model, Cmd Msg, List Out )
+refresh =
+    Pages.Overlays.refresh
 
 
 {-| The message of an Undo toast for a member's role (Main wraps it in `PagesMsg`).
@@ -165,236 +104,6 @@ the person signs in (C13).
 keepDraft : Model -> Model
 keepDraft model =
     { init | edit = model.edit, new = model.new }
-
-
-{-| What is shown for a route: a page, or one of the two status pages.
--}
-type Shown
-    = Dashboard
-    | Tenants
-    | Overview Int
-    | Members Int
-    | Edit Int
-    | Member Int Int
-    | New
-    | Invitations Int
-    | ApiKeysOf Int
-    | ApiRequestsOf Int
-    | FeaturesOf Int
-    | ApiKeyNewOf Int
-    | WebhooksOf Int
-    | InviteNew Int
-    | RolesOf Int
-    | RoleOf Int Int
-    | SupportOf Int
-    | Sessions
-    | AuditOf
-    | TenantAuditOf Int
-    | Profile
-    | Appearance
-    | SearchOf
-    | FlagsOf
-    | DeliveriesOf
-    | PlansOf
-    | BillingOf
-    | Missing
-    | Denied String
-
-
-isStaff : Context -> Bool
-isStaff context =
-    context.user.kind == "staff"
-
-
-{-| A member reaches only the own tenant; every other tenant is not found, as on the server.
--}
-tenantPage : Context -> Int -> String -> (Int -> Shown) -> Shown
-tenantPage context id permission page =
-    if isStaff context then
-        if Context.can context "tenant.read" then
-            page id
-
-        else
-            Denied "tenant.read"
-
-    else if context.tenantId /= Just id then
-        Missing
-
-    else if Context.can context permission then
-        page id
-
-    else
-        Denied permission
-
-
-{-| The platform delivery log: a member sees No access, as the plan says, not Not found.
--}
-platformLog : Context -> Shown
-platformLog context =
-    if Context.can context "delivery.read" then
-        DeliveriesOf
-
-    else
-        Denied "delivery.read"
-
-
-staffOnly : Context -> String -> Shown -> Shown
-staffOnly context permission page =
-    if not (isStaff context) then
-        Missing
-
-    else if Context.can context permission then
-        page
-
-    else
-        Denied permission
-
-
-{-| A member of a closed organisation reaches one page, shown whatever the address says.
--}
-shown : Context -> Route -> Shown
-shown context route =
-    if context.closed then
-        BillingOf
-
-    else
-        shownOpen context route
-
-
-shownOpen : Context -> Route -> Shown
-shownOpen context route =
-    case route of
-        Route.Home ->
-            staffOnly context "report.read" Dashboard
-
-        Route.Tenants ->
-            if Context.can context "tenant.read" then
-                Tenants
-
-            else if isStaff context then
-                Denied "tenant.read"
-
-            else
-                Missing
-
-        Route.Tenant id ->
-            tenantPage context id "org.read" Overview
-
-        Route.TenantMembers id ->
-            tenantPage context id "member.read" Members
-
-        Route.TenantEdit id ->
-            tenantPage context id "org.update" Edit
-
-        Route.TenantMember id uid ->
-            tenantPage context id "member.read" (\i -> Member i uid)
-
-        Route.TenantInvitations id ->
-            tenantPage context id "member.read" Invitations
-
-        Route.TenantApiKeys id ->
-            tenantPage context id "apikey.read" ApiKeysOf
-
-        Route.TenantApiRequests id ->
-            tenantPage context id "apikey.read" ApiRequestsOf
-
-        Route.TenantFeatures id ->
-            tenantPage context id "entitlement.read" FeaturesOf
-
-        Route.TenantApiKeyNew id ->
-            tenantPage context id "apikey.create" ApiKeyNewOf
-
-        Route.TenantWebhooks id ->
-            tenantPage context id "webhook.read" WebhooksOf
-
-        Route.TenantInviteNew id ->
-            tenantPage context
-                id
-                "member.invite"
-                (\i ->
-                    if Context.canInTenant context "member.invite" then
-                        InviteNew i
-
-                    else
-                        Denied "member.invite"
-                )
-
-        Route.TenantRoles id ->
-            tenantPage context id "role.read" RolesOf
-
-        Route.TenantRole id rid ->
-            tenantPage context id "role.read" (\i -> RoleOf i rid)
-
-        Route.TenantSupport id ->
-            tenantPage context id "security.read" SupportOf
-
-        Route.Audit ->
-            staffOnly context "audit.read" AuditOf
-
-        Route.TenantAudit id ->
-            tenantPage context id "org.audit" TenantAuditOf
-
-        Route.Impersonations ->
-            staffOnly context "audit.read" Sessions
-
-        Route.TenantNew ->
-            staffOnly context "tenant.create" New
-
-        Route.Profile ->
-            -- the own-session routes are closed while viewing as a member (section 2)
-            if context.viewing then
-                Missing
-
-            else
-                Profile
-
-        Route.Appearance ->
-            Appearance
-
-        Route.Search ->
-            SearchOf
-
-        Route.Deliveries ->
-            platformLog context
-
-        Route.Delivery _ ->
-            platformLog context
-
-        Route.TenantDelivery id _ ->
-            tenantPage context id "webhook.read" (\_ -> DeliveriesOf)
-
-        Route.TenantEndpoint id _ ->
-            tenantPage context id "webhook.read" (\_ -> DeliveriesOf)
-
-        Route.Plans ->
-            PlansOf
-
-        Route.Invoices ->
-            staffOnly context "invoice.read" BillingOf
-
-        Route.Invoice _ ->
-            staffOnly context "invoice.read" BillingOf
-
-        Route.TenantInvoice id _ ->
-            tenantPage context id "billing.invoices" (\_ -> BillingOf)
-
-        Route.PrintInvoice id _ ->
-            tenantPage context id "billing.invoices" (\_ -> BillingOf)
-
-        Route.TenantBilling id ->
-            tenantPage context id "billing.read" (\_ -> BillingOf)
-
-        Route.TenantUsage id ->
-            tenantPage context id "usage.read" (\_ -> PlansOf)
-
-        Route.Flags ->
-            staffOnly context "flag.read" FlagsOf
-
-        Route.Flag _ ->
-            staffOnly context "flag.read" FlagsOf
-
-        _ ->
-            Missing
 
 
 {-| The route was entered, or its address changed (the query is what follows the `?`).
@@ -712,86 +421,6 @@ view context route model =
             { header = Html.text "", body = Page.NotFound.view context }
 
 
-{-| The dialogs of the page that is shown, for `AppShell.overlays`.
--}
-overlays : Context -> Route -> Model -> List (Overlay Msg)
-overlays context route model =
-    case shown context route of
-        Overview _ ->
-            List.map (Overlay.map OverviewMsg) (Page.TenantOverview.overlays context model.overview)
-
-        Member _ _ ->
-            List.map (Overlay.map MemberMsg) (Page.Member.overlays context model.member)
-
-        Invitations _ ->
-            List.map (Overlay.map InvitationsMsg) (Page.Invitations.overlays context model.invitations)
-
-        ApiKeysOf _ ->
-            List.map (Overlay.map ApiKeysMsg) (Page.ApiKeys.overlays context model.apiKeys)
-
-        WebhooksOf _ ->
-            List.map (Overlay.map WebhooksMsg) (Page.Webhooks.overlays context model.webhooks)
-
-        FeaturesOf _ ->
-            List.map (Overlay.map FeaturesMsg) (Page.Features.overlays context model.features)
-
-        ApiRequestsOf _ ->
-            List.map (Overlay.map ApiRequestsMsg) (Page.ApiRequests.overlays context model.apiRequests)
-
-        RolesOf _ ->
-            List.map (Overlay.map RolesMsg) (Page.Roles.overlays context model.roles)
-
-        RoleOf _ _ ->
-            List.map (Overlay.map RoleMsg) (Page.Role.overlays context model.role)
-
-        SupportOf _ ->
-            List.map (Overlay.map SupportMsg) (Page.SupportAccess.overlays context model.support)
-
-        Sessions ->
-            List.map (Overlay.map SessionsMsg) (Page.Impersonations.overlays context model.sessions)
-
-        AuditOf ->
-            List.map (Overlay.map AuditMsg) (Page.Audit.overlays context model.audit)
-
-        FlagsOf ->
-            List.map (Overlay.map FlagsMsg) (Page.FlagsArea.overlays context route model.flags)
-
-        DeliveriesOf ->
-            List.map (Overlay.map DeliveriesMsg) (Page.DeliveriesArea.overlays context route model.deliveries)
-
-        Tenants ->
-            List.map (Overlay.map TenantsMsg) (Page.Tenants.overlays context model.tenants)
-
-        BillingOf ->
-            List.map (Overlay.map BillingMsg) (Page.BillingArea.overlays context route model.billing)
-
-        _ ->
-            []
-
-
 wrap : (a -> Msg) -> { header : Html a, body : Html a } -> { header : Html Msg, body : Html Msg }
 wrap toMsg page =
     { header = Html.map toMsg page.header, body = Html.map toMsg page.body }
-
-
-{-| The changes poll named entities that were written: the page that shows them asks again, and
-keeps what is on screen (its rows, its open drawer, its draft) until the answer arrives. The
-dashboard's tiles count members, organisations and invitations; the audit lists show every entity.
--}
-refresh : Context -> Route -> List String -> Model -> ( Model, Cmd Msg, List Out )
-refresh context route entities model =
-    case shown context route of
-        Dashboard ->
-            Page.Dashboard.enter context model.dashboard
-                |> (\( next, cmd, out ) -> ( { model | dashboard = next }, Cmd.map DashboardMsg cmd, out ))
-
-        AuditOf ->
-            Page.Audit.refresh context model.audit
-                |> (\( next, cmd, out ) -> ( { model | audit = next }, Cmd.map AuditMsg cmd, out ))
-
-        TenantAuditOf _ ->
-            Page.TenantAudit.refresh context model.tenantAudit
-                |> (\( next, cmd, out ) -> ( { model | tenantAudit = next }, Cmd.map TenantAuditMsg cmd, out ))
-
-        _ ->
-            ( model, Cmd.none, [] )

@@ -76,9 +76,13 @@ module Copy.Invoices exposing
     , quickOverdue
     , reference
     , remainingLine
+    , runBilling
+    , runResult
     , searchPlaceholder
     , seats
     , seller
+    , simLabel
+    , simSaved
     , statusName
     , subscriptionStatus
     , subscriptionTitle
@@ -697,3 +701,43 @@ orgNumberLine locale number =
 vatIdLine : Locale -> String -> String
 vatIdLine locale id =
     pick locale ("MVA-nummer " ++ id) ("VAT ID " ++ id)
+
+
+{-| The payment demo of a subscription (staff): which outcome the next attempt has.
+-}
+simLabel : Locale -> String -> String
+simLabel locale sim =
+    pick locale "Demo: " "Demo: " ++ simName locale sim
+
+
+simName : Locale -> String -> String
+simName locale sim =
+    case sim of
+        "declined" ->
+            pick locale "kort avvist" "card declined"
+
+        "insufficientFunds" ->
+            pick locale "ikke dekning" "insufficient funds"
+
+        "expiredCard" ->
+            pick locale "utløpt kort" "expired card"
+
+        _ ->
+            "OK"
+
+
+simSaved : Locale -> String -> String
+simSaved locale sim =
+    pick locale "Betalingsdemoen er satt til " "The payment demo is set to " ++ simName locale sim ++ "."
+
+
+runBilling : Locale -> String
+runBilling locale =
+    pick locale "Kjør fakturering" "Run billing"
+
+
+runResult : Locale -> Int -> Int -> Int -> String
+runResult locale created skipped applied =
+    pick locale
+        (String.fromInt created ++ " fakturaer opprettet, " ++ String.fromInt skipped ++ " hoppet over, " ++ String.fromInt applied ++ " planlagte endringer gjennomført.")
+        (String.fromInt created ++ " invoices created, " ++ String.fromInt skipped ++ " skipped, " ++ String.fromInt applied ++ " scheduled changes applied.")

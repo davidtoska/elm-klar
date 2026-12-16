@@ -12,6 +12,8 @@ import Context exposing (Context, Out(..))
 import Copy.Invoices as Texts
 import Html exposing (Html)
 import Html.Attributes
+import Json.Decode as Decode
+import Json.Encode as Encode
 import Klar.Button as Button
 import Klar.EmptyState as EmptyState
 import Klar.FilterBar as FilterBar
@@ -35,6 +37,8 @@ type alias Model =
     { list : ServerList.State Int Invoice
     , asked : Maybe ServerList.Request
     , totals : List Total
+    , busy : Bool
+    , keys : Api.Keys
     }
 
 
@@ -42,6 +46,8 @@ type Msg
     = ListMsg (ServerList.Msg Invoice)
     | Answered ServerList.Request (Result Api.Failure ( ServerList.Answer Invoice, List Total ))
     | Open Invoice
+    | RunBilling
+    | Ran (Result Api.Failure ( Int, Int, Int ))
 
 
 init : Model
@@ -49,6 +55,8 @@ init =
     { list = (ServerList.init "invoices" []).state |> ServerList.setParamNames [ "tenant" ]
     , asked = Nothing
     , totals = []
+    , busy = False
+    , keys = Api.initKeys "invoices-run"
     }
 
 
@@ -74,6 +82,48 @@ update context msg model =
 
                 Ok ( answer, totals ) ->
                     follow context { model | totals = totals } (ServerList.update (ServerList.got request (Ok answer)) model.list)
+
+        RunBilling ->
+            if model.busy then
+                ( model, Cmd.none, [] )
+
+            else
+                let
+                    ( key, keys ) =
+                        Api.takeKey model.keys
+                in
+                ( { model | busy = True, keys = keys }
+                , Api.request
+                    { locale = Settings.locale context.settings
+                    , method = "POST"
+                    , path = "/api/billing/run"
+                    , key = key
+                    , body = Just (Encode.object [])
+                    , decoder = Decode.map3 (\a b c -> ( a, b, c )) (Decode.field "created" Decode.int) (Decode.field "skipped" Decode.int) (Decode.field "applied" Decode.int)
+                    , toMsg = Ran
+                    }
+                , []
+                )
+
+        Ran result ->
+            let
+                settled =
+                    { model | busy = False, keys = Api.settleKey result model.keys }
+            in
+            case result of
+                Ok ( created, skipped, applied ) ->
+                    let
+                        ( next, cmd, out ) =
+                            follow context settled (ServerList.refresh settled.list)
+                    in
+                    ( next, cmd, Notify Theme.Success (Texts.runResult (Settings.locale context.settings) created skipped applied) :: out )
+
+                Err failure ->
+                    if failure.status == 401 then
+                        ( settled, Cmd.none, [ SessionEnded ] )
+
+                    else
+                        ( settled, Cmd.none, [ Notify Theme.Danger failure.message ] )
 
         Open invoice ->
             ( model, Cmd.none, [ Go (Route.href (Route.Invoice invoice.id)) ] )
@@ -215,6 +265,28 @@ totalsLine context model =
 
 exportLink : Context -> Model -> List (Html Msg)
 exportLink context model =
+    runButton context model ++ exportOnly context model
+
+
+runButton : Context -> Model -> List (Html Msg)
+runButton context model =
+    if context.user.kind == "staff" && Context.can context "billing.run" then
+        [ Button.view
+            [ Button.primary
+            , Button.id "invoices-run-billing"
+            , Button.loading model.busy
+            , Button.onClick RunBilling
+            , Button.settings context.settings
+            ]
+            (Texts.runBilling (Settings.locale context.settings))
+        ]
+
+    else
+        []
+
+
+exportOnly : Context -> Model -> List (Html Msg)
+exportOnly context model =
     case model.asked of
         Just request ->
             let

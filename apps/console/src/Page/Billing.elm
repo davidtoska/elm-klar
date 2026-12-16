@@ -58,6 +58,7 @@ type alias Model =
 
 type Msg
     = GotSubscription Int (Result Api.Failure Subscription)
+    | SendSim String
     | GotUpcoming Int (Result Api.Failure Upcoming)
     | GotInvoices Int (Result Api.Failure (List Invoice))
     | Retry
@@ -200,6 +201,28 @@ update context msg model =
                     Trial.update context inner model.trial
             in
             reloaded context next.done { model | trial = { next | done = False } } (Cmd.map TrialMsg cmd) out
+
+        SendSim sim ->
+            if model.busy then
+                ( model, Cmd.none, [] )
+
+            else
+                let
+                    ( key, keys ) =
+                        Api.takeKey model.keys
+                in
+                ( { model | busy = True, keys = keys }
+                , Api.request
+                    { locale = Settings.locale context.settings
+                    , method = "PUT"
+                    , path = "/api/tenants/" ++ String.fromInt model.tenant ++ "/subscription/payment-sim"
+                    , key = key
+                    , body = Just (Encode.object [ ( "sim", Encode.string sim ) ])
+                    , decoder = Decode.succeed ()
+                    , toMsg = Wrote (Texts.simSaved (Settings.locale context.settings) sim)
+                    }
+                , []
+                )
 
         Send suffix said ->
             if model.busy then
@@ -354,6 +377,23 @@ subscriptionActions context model =
                     []
                 , if subscription.status == "trialing" && context.user.kind == "staff" && Context.can context "subscription.manage" then
                     [ button "billing-extend-trial" (ChangeTexts.extendTitle locale) [] OpenTrial ]
+
+                  else
+                    []
+                , if context.user.kind == "staff" && Context.can context "subscription.manage" then
+                    List.map
+                        (\sim ->
+                            button ("billing-sim-" ++ sim)
+                                (Texts.simLabel locale sim)
+                                (if sim == subscription.paymentSim then
+                                    [ Button.primary ]
+
+                                 else
+                                    []
+                                )
+                                (SendSim sim)
+                        )
+                        [ "ok", "declined", "insufficientFunds", "expiredCard" ]
 
                   else
                     []
