@@ -6,7 +6,9 @@ module Occurrence exposing
     , covers
     , exdates
     , expand
+    , fromServed
     , ids
+    , isHoliday
     , isLocked
     , monthName
     , rule
@@ -26,6 +28,7 @@ on the wall clock of the zone the events were fetched in.
 
 -}
 
+import Api.Occurrences as Served
 import Dict exposing (Dict)
 import Gcal exposing (AccessRole(..), CalendarEntry, Event, EventTime(..), ResponseStatus(..))
 import Klar.Color as Color
@@ -34,6 +37,7 @@ import Klar.Format as Format
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Locale as Locale
 import Klar.Recurrence as Recurrence
+import Klar.Theme as Theme
 import Klar.TimeGrid as TimeGrid
 import Time
 import Zone
@@ -47,6 +51,7 @@ type alias Occurrence =
     , end : Int
     , allDay : Bool
     , date : Date
+    , served : Maybe Served.Occurrence
     }
 
 
@@ -172,6 +177,7 @@ expand { from, to } calendar event =
             , end = start + shift + length
             , allDay = allDay
             , date = date
+            , served = Nothing
             }
 
         dates =
@@ -219,6 +225,109 @@ unique sorted =
 
         _ ->
             sorted
+
+
+
+-- THE SERVER'S OCCURRENCES
+
+
+{-| The prefix of the id of a public-holiday calendar.
+-}
+holidayPrefix : String
+holidayPrefix =
+    "holidays-"
+
+
+isHoliday : Occurrence -> Bool
+isHoliday occ =
+    String.startsWith holidayPrefix occ.calendar.id
+
+
+{-| An occurrence of `api/occurrences` as the page works with it, in the wall minutes
+of the person's zone. The event is what the list holds (title, place, time); the
+details dialog fetches the whole event before it opens.
+-}
+fromServed : Time.Zone -> List CalendarEntry -> Served.Occurrence -> Occurrence
+fromServed zone entries item =
+    let
+        calendar =
+            entries
+                |> List.filter (\c -> c.id == item.calendarId)
+                |> List.head
+                |> Maybe.withDefault
+                    (if item.invited then
+                        entries |> List.filter .primary |> List.head |> Maybe.withDefault (strangerEntry item)
+
+                     else
+                        strangerEntry item
+                    )
+
+        ( start, end ) =
+            case ( item.allDay, item.from, item.to ) of
+                ( True, Just from, Just to ) ->
+                    ( Date.toEpochDay from * 1440, (Date.toEpochDay to + 1) * 1440 )
+
+                _ ->
+                    ( Zone.posixToWall zone (Time.millisToPosix item.startMs)
+                    , Zone.posixToWall zone (Time.millisToPosix item.endMs)
+                    )
+
+        dayOf wall =
+            Date.fromEpochDay (floor (toFloat wall / 1440))
+
+        timeOf wall =
+            if item.allDay then
+                AllDay (dayOf wall)
+
+            else
+                Timed { date = dayOf wall, minute = wall - Date.toEpochDay (dayOf wall) * 1440, offset = "", timeZone = item.zone }
+
+        base =
+            Gcal.emptyEvent (timeOf start) (timeOf end)
+    in
+    { key = Served.key item
+    , event =
+        { base
+            | id = item.eventId
+            , status = item.status
+            , summary = item.title
+            , location = item.location
+            , transparency =
+                if item.transparent then
+                    "transparent"
+
+                else
+                    ""
+        }
+    , calendar = calendar
+    , start = start
+    , end = end
+    , allDay = item.allDay
+    , date = dayOf start
+    , served = Just item
+    }
+
+
+{-| The calendar of an occurrence the person sees only as a guest or as a holiday: not
+one of their own list.
+-}
+strangerEntry : Served.Occurrence -> CalendarEntry
+strangerEntry item =
+    { id = item.calendarId
+    , summary =
+        if String.startsWith holidayPrefix item.calendarId then
+            "Public holidays"
+
+        else
+            item.organizer
+    , description = ""
+    , timeZone = item.zone
+    , backgroundColor = "#6b7280"
+    , foregroundColor = "#ffffff"
+    , accessRole = Reader
+    , primary = False
+    , selected = True
+    }
 
 
 
@@ -356,10 +465,21 @@ isLocked occ =
                     False
     in
     not (List.isEmpty occ.event.recurrence)
+        || servedLock occ
         || not (Gcal.canEdit occ.calendar)
         || occ.calendar.accessRole
         == FreeBusyReader
         || guest
+
+
+servedLock : Occurrence -> Bool
+servedLock occ =
+    case occ.served of
+        Just item ->
+            item.recurring || item.masked /= Served.Unmasked || (item.invited && item.role == "attendee")
+
+        Nothing ->
+            False
 
 
 {-| The time of an occurrence for the grid. All-day dates are inclusive; a
@@ -401,15 +521,57 @@ toGridEvent zone occ =
             occ.calendar.accessRole == FreeBusyReader
 
         answer =
-            Gcal.selfAttendee occ.event
-                |> Maybe.andThen
-                    (\a ->
-                        if a.organizer then
-                            Nothing
+            case occ.served of
+                Just item ->
+                    if item.invited then
+                        case item.response of
+                            "declined" ->
+                                Just Declined
 
-                        else
-                            Just a.responseStatus
-                    )
+                            "tentative" ->
+                                Just Tentative
+
+                            "needsAction" ->
+                                Just NeedsAction
+
+                            _ ->
+                                Nothing
+
+                    else
+                        Nothing
+
+                Nothing ->
+                    Gcal.selfAttendee occ.event
+                        |> Maybe.andThen
+                            (\a ->
+                                if a.organizer then
+                                    Nothing
+
+                                else
+                                    Just a.responseStatus
+                            )
+
+        neutral =
+            isHoliday occ || (occ.served |> Maybe.map (\item -> item.masked /= Served.Unmasked) |> Maybe.withDefault False)
+
+        moved =
+            occ.served |> Maybe.map .moved |> Maybe.withDefault False
+
+        detailText =
+            String.join " · "
+                (List.filter ((/=) "")
+                    [ if busyOnly then
+                        ""
+
+                      else
+                        occ.event.location
+                    , if moved then
+                        "moved"
+
+                      else
+                        ""
+                    ]
+                )
 
         look =
             case answer of
@@ -426,22 +588,26 @@ toGridEvent zone occ =
                     []
 
         color =
-            case Color.hex (colorOf occ) of
-                Just c ->
-                    TimeGrid.color c
+            if neutral then
+                TimeGrid.tone Theme.Neutral
 
-                Nothing ->
-                    TimeGrid.category 1
+            else
+                case Color.hex (colorOf occ) of
+                    Just c ->
+                        TimeGrid.color c
+
+                    Nothing ->
+                        TimeGrid.category 1
     in
     TimeGrid.event occ.key
         { title = title occ, when = whenOf zone occ }
         (color
             :: look
-            ++ (if occ.event.location == "" || busyOnly then
+            ++ (if detailText == "" then
                     []
 
                 else
-                    [ TimeGrid.detail occ.event.location ]
+                    [ TimeGrid.detail detailText ]
                )
             ++ (if isLocked occ then
                     [ TimeGrid.locked ]

@@ -335,7 +335,8 @@ func (a *application) googleAction(ctx context.Context, email, action, method st
 		return object{"ok": true}, err
 	}
 	if action == "sync" && method == "POST" {
-		_, err = a.store.db.Exec("UPDATE google_streams SET next_sync=0 WHERE email=? AND failures=0", email)
+		// A page that shows a failing calendar asks with force: the person's own request ends the back-off.
+		_, err = a.store.db.Exec("UPDATE google_streams SET next_sync=0 WHERE email=? AND (failures=0 OR ?)", email, b["force"] == true)
 		if err == nil {
 			err = a.syncGoogleDue(ctx, email)
 		}

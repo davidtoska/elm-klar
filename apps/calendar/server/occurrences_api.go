@@ -172,20 +172,21 @@ func occurrencesFor(c *Ctx, q *occurrenceQuery) (items []object, truncated bool,
 			}
 		}
 		wanted[me.Email] = cals[me.Email] != nil
-		if q.holidays {
-			country := siteCountryOf(c.tx, me.Email)
-			if country == "" {
-				country = countryOfZone(first(zoneOrEmpty(accountZone(c)), "Europe/Oslo"))
-			}
-			if id := holidayCalendarPrefix + strings.ToLower(country); cals[id] != nil {
-				wanted[id] = true
-			}
-		}
 	} else {
 		for _, id := range q.calendars {
 			if cal := cals[id]; cal != nil && roleRank[roleOf(cal, me)] >= 1 {
 				wanted[id] = true
 			}
+		}
+	}
+	if q.holidays {
+		// The public holidays of the person's country come with any list of calendars.
+		country := siteCountryOf(c.tx, me.Email)
+		if country == "" {
+			country = countryOfZone(first(zoneOrEmpty(accountZone(c)), "Europe/Oslo"))
+		}
+		if id := holidayCalendarPrefix + strings.ToLower(country); cals[id] != nil {
+			wanted[id] = true
 		}
 	}
 	ids := make([]string, 0, len(wanted))

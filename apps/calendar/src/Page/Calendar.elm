@@ -7,11 +7,14 @@ module Page.Calendar exposing
     , fetchRange
     , init
     , loadCalendars
+    , occurrences
+    , openDemoWeek
     , openRoute
     , refresh
     , replaceEntry
     , returnFocus
     , scrollToMorning
+    , setSecondZone
     , signedOut
     , tick
     , update
@@ -29,10 +32,13 @@ modules; this one asks for them through `Out`.
 
 import Agenda
 import Api
+import Api.Occurrences as Served
 import Context exposing (Context, Out(..))
 import Dict exposing (Dict)
 import Editor exposing (Editor, fromWall, newEditor)
 import Gcal exposing (CalendarEntry, Event, EventTime(..))
+import Http
+import Json.Decode as Decode
 import Json.Encode as Encode
 import Klar.Calendar as Calendar
 import Klar.Date as Date exposing (Date)
@@ -60,7 +66,11 @@ type alias Moving =
 
 type alias Model =
     { calendars : Remote (List CalendarEntry)
-    , events : Dict String (List Event)
+    , items : List Served.Occurrence
+    , stale : List Served.Stale
+    , truncated : Bool
+    , days : Dict String Int
+    , second : Maybe ( String, Time.Zone )
     , eventsProblem : Maybe Problem
     , ticket : Int
     , mode : Mode
@@ -70,12 +80,19 @@ type alias Model =
     , returnTo : Maybe String
     , mini : Calendar.State
     , routed : Bool
+    , demoOpened : Bool
     }
 
 
 type Msg
     = GotCalendars (Result Problem (List CalendarEntry))
-    | GotEvents Int String (Result Problem (List Event))
+    | GotItems Int (Result Api.Failure Served.Answer)
+    | GotDays ( Date, Date ) (Result Api.Failure (Dict String Int))
+    | GotFull Occurrence String (Result Problem Event)
+    | GotSecondZone String (Result Http.Error Time.Zone)
+    | SyncNow
+    | Synced (Result Problem ())
+    | GoDay Date
     | Retry
     | MiniMsg Calendar.Msg
     | SetMode String
@@ -109,7 +126,11 @@ init route =
                     ( WeekMode, epoch, False )
     in
     { calendars = Loading
-    , events = Dict.empty
+    , items = []
+    , stale = []
+    , truncated = False
+    , days = Dict.empty
+    , second = Nothing
     , eventsProblem = Nothing
     , ticket = 0
     , mode = mode
@@ -119,6 +140,7 @@ init route =
     , returnTo = Nothing
     , mini = Calendar.init "mini-calendar"
     , routed = routed
+    , demoOpened = False
     }
 
 
@@ -126,7 +148,7 @@ init route =
 -}
 signedOut : Model -> Model
 signedOut model =
-    { model | calendars = Loading, events = Dict.empty }
+    { model | calendars = Loading, items = [], stale = [], days = Dict.empty }
 
 
 entries : Model -> List CalendarEntry
@@ -158,6 +180,33 @@ enter =
 openRoute : Mode -> Date -> Model -> Model
 openRoute mode date model =
     showFocus { model | mode = mode, focus = date, mini = model.mini |> Calendar.setValue (Just date) |> Calendar.showDate date }
+
+
+{-| The first load of a demo opens the week the demo data lives in, unless the
+address named a date.
+-}
+openDemoWeek : String -> Date -> Model -> ( Model, Cmd Msg )
+openDemoWeek zoneName date model =
+    if model.routed || model.demoOpened then
+        ( model, Cmd.none )
+
+    else
+        let
+            next =
+                showFocus { model | focus = date, demoOpened = True, mini = model.mini |> Calendar.setValue (Just date) |> Calendar.showDate date }
+        in
+        ( next, loadEvents zoneName next ) |> withTicket True
+
+
+{-| The second zone of the person's settings: its changes of the clock are fetched.
+-}
+setSecondZone : String -> Model -> ( Model, Cmd Msg )
+setSecondZone name model =
+    if name == "" then
+        ( { model | second = Nothing }, Cmd.none )
+
+    else
+        ( model, Zone.fetch name (GotSecondZone name) )
 
 
 {-| The clock has been read: the first reading puts the calendar on today, unless
@@ -227,17 +276,67 @@ update ctx msg model =
                 |> withTicket True
                 |> plain
 
-        GotEvents ticket calendarId result ->
+        GotItems ticket result ->
             if ticket /= model.ticket then
                 ( model, Cmd.none, [] )
 
             else
                 case result of
-                    Ok events ->
-                        ( { model | events = Dict.insert calendarId events model.events, eventsProblem = Nothing }, Cmd.none, [] )
+                    Ok answer ->
+                        ( { model | items = answer.items, stale = answer.stale, truncated = answer.truncated, eventsProblem = Nothing }, Cmd.none, [] )
 
-                    Err problem ->
-                        ( { model | eventsProblem = Just problem }, Cmd.none, [] )
+                    Err failure ->
+                        ( { model | eventsProblem = Just (Api.toProblem failure) }, Cmd.none, [] )
+
+        GotDays range result ->
+            case result of
+                Ok days ->
+                    if range == miniRange model then
+                        ( { model | days = days }, Cmd.none, [] )
+
+                    else
+                        ( model, Cmd.none, [] )
+
+                Err _ ->
+                    ( model, Cmd.none, [] )
+
+        GotSecondZone name (Ok zone) ->
+            ( { model | second = Just ( name, zone ) }, Cmd.none, [] )
+
+        GotSecondZone _ (Err _) ->
+            ( model, Cmd.none, [] )
+
+        GotFull occ opener (Ok event) ->
+            ( model, Cmd.none, [ ShowDetails { occ | event = event } opener ] )
+
+        GotFull occ opener (Err problem) ->
+            -- What the list holds is enough to read; a person who may change it needs the whole event.
+            if Gcal.canEdit occ.calendar && not (isInvitation occ) then
+                ( model, Cmd.none, [ Notify Theme.Danger ("The event could not be opened: " ++ Api.message problem) ] )
+
+            else
+                ( model, Cmd.none, [ ShowDetails occ opener ] )
+
+        SyncNow ->
+            ( model
+            , Api.connection "POST" "connections/google/sync" (Just (Encode.object [ ( "force", Encode.bool True ) ])) (Decode.succeed ()) Synced
+            , []
+            )
+
+        Synced (Ok ()) ->
+            ( model, Cmd.none, [ Reload ] )
+
+        Synced (Err problem) ->
+            ( model, Cmd.none, [ Notify Theme.Danger (Api.message problem) ] )
+
+        GoDay date ->
+            let
+                next =
+                    showFocus { model | mode = DayMode, focus = date, mini = model.mini |> Calendar.setValue (Just date) |> Calendar.showDate date }
+            in
+            ( next, Cmd.batch [ loadEvents ctx.zoneName next, scrollToMorning ] )
+                |> withTicket True
+                |> plain
 
         Retry ->
             ( model, Cmd.none, [ Reload ] )
@@ -261,7 +360,10 @@ update ctx msg model =
                         ( { model | mini = mini }, Cmd.map MiniMsg cmd, [] )
 
             else
-                ( { model | mini = mini }, Cmd.map MiniMsg cmd, [] )
+                ( { model | mini = mini }
+                , Cmd.batch [ Cmd.map MiniMsg cmd, loadDaysIfMoved ctx.zoneName model { model | mini = mini } ]
+                , []
+                )
 
         SetMode key ->
             let
@@ -276,43 +378,51 @@ update ctx msg model =
             gridMsg ctx m model
 
         OpenGridEvent key ->
-            case findOccurrence key model of
+            case findOccurrence ctx key model of
                 Just occ ->
                     update ctx (OpenOccurrence occ) model
 
                 Nothing ->
                     ( model, Cmd.none, [] )
 
-        GotMoved (Ok saved) ->
+        GotMoved (Ok _) ->
             case model.moving of
                 Just m ->
                     let
-                        calendarId =
-                            m.occurrence.calendar.id
+                        shift item =
+                            if item.calendarId == m.occurrence.calendar.id && item.eventId == m.occurrence.event.id then
+                                case m.when of
+                                    TimeGrid.Timed t ->
+                                        { item | startMs = Time.posixToMillis t.start, endMs = Time.posixToMillis t.end }
 
-                        -- The saved event replaces the old one at once, so the draft does not jump back.
-                        events =
-                            Dict.update calendarId
-                                (Maybe.map
-                                    (List.map
-                                        (\e ->
-                                            if e.id == saved.id then
-                                                { saved | recurrence = e.recurrence }
+                                    TimeGrid.AllDay _ ->
+                                        item
 
-                                            else
-                                                e
-                                        )
-                                    )
-                                )
-                                model.events
+                            else
+                                item
+
+                        items =
+                            List.map shift model.items
+
+                        moved =
+                            { model | moving = Nothing, items = items }
 
                         key =
-                            saved.id ++ "/" ++ Date.toIso (Date.fromEpochDay (floor (toFloat (Occurrence.wallOf saved.start) / 1440)))
+                            moved
+                                |> occurrences ctx.zone
+                                |> List.filter (\o -> o.event.id == m.occurrence.event.id && o.calendar.id == m.occurrence.calendar.id)
+                                |> List.head
+                                |> Maybe.map .key
+                                |> Maybe.withDefault m.occurrence.key
                     in
-                    ( { model | moving = Nothing, events = events }
-                    , Cmd.map GridMsg (TimeGrid.focusEvent Occurrence.ids key model.grid)
+                    ( moved
+                    , Cmd.batch
+                        [ Cmd.map GridMsg (TimeGrid.focusEvent Occurrence.ids key model.grid)
+                        , loadEvents ctx.zoneName moved
+                        ]
                     , []
                     )
+                        |> withTicketOut
 
                 Nothing ->
                     ( model, Cmd.none, [] )
@@ -354,14 +464,11 @@ update ctx msg model =
             ( next
             , Cmd.batch
                 [ Api.patchListEntry entry.id [ ( "selected", Encode.bool on ) ] GotListEntry
-                , if on then
-                    loadCalendarWith next.ticket ctx.zoneName next entry.id
-
-                  else
-                    Cmd.none
+                , loadEvents ctx.zoneName next
                 ]
             , []
             )
+                |> withTicketOut
 
         GotListEntry (Ok entry) ->
             ( replaceEntry entry model, Cmd.none, [] )
@@ -379,7 +486,11 @@ update ctx msg model =
                     else
                         ( "", Just occ.key )
             in
-            ( { model | returnTo = returnTo }, Cmd.none, [ ShowDetails occ opener ] )
+            if needsWhole occ then
+                ( { model | returnTo = returnTo }, Api.eventById occ.calendar.id occ.event.id ctx.zoneName (GotFull occ opener), [] )
+
+            else
+                ( { model | returnTo = returnTo }, Cmd.none, [ ShowDetails occ opener ] )
 
         OpenNew ->
             ( { model | returnTo = Nothing }
@@ -450,6 +561,11 @@ withTicket bump ( model, cmd ) =
         ( model, cmd )
 
 
+withTicketOut : ( Model, Cmd Msg, List Out ) -> ( Model, Cmd Msg, List Out )
+withTicketOut ( model, cmd, outs ) =
+    ( { model | ticket = model.ticket + 1 }, cmd, outs )
+
+
 replaceEntry : CalendarEntry -> Model -> Model
 replaceEntry entry model =
     { model
@@ -468,29 +584,99 @@ replaceEntry entry model =
     }
 
 
-{-| The events of every shown calendar for the period on screen. Answers carry
-`model.ticket + 1` (see `withTicket`).
+{-| The occurrences of every shown calendar for the period on screen, with the public
+holidays, in one request; and the counts of the days of the mini month. Answers carry
+`model.ticket + 1` (see `withTicket`), so an answer that comes late is dropped.
 -}
 loadEvents : String -> Model -> Cmd Msg
 loadEvents zoneName model =
     case Remote.toMaybe model.calendars of
         Just calendars ->
-            calendars
-                |> List.filter .selected
-                |> List.map (\c -> loadCalendarWith (model.ticket + 1) zoneName model c.id)
-                |> Cmd.batch
+            let
+                ( from, to ) =
+                    fetchRange model
+
+                ids =
+                    case List.map .id (List.filter .selected calendars) of
+                        [] ->
+                            -- No calendar is shown: only the holidays (an empty list would mean all).
+                            [ "none" ]
+
+                        some ->
+                            some
+            in
+            Cmd.batch
+                [ Served.range { from = from, to = Date.addDays -1 to, zone = zoneName, calendars = ids, holidays = True } (GotItems (model.ticket + 1))
+                , loadDays zoneName ids model
+                ]
 
         Nothing ->
             Cmd.none
 
 
-loadCalendarWith : Int -> String -> Model -> String -> Cmd Msg
-loadCalendarWith ticket zoneName model id =
+miniRange : Model -> ( Date, Date )
+miniRange model =
+    let
+        r =
+            Calendar.visibleRange model.mini
+    in
+    ( r.from, r.to )
+
+
+loadDays : String -> List String -> Model -> Cmd Msg
+loadDays zoneName ids model =
     let
         ( from, to ) =
-            fetchRange model
+            miniRange model
     in
-    Api.events { calendarId = id, from = from, to = to, zone = zoneName } (GotEvents ticket id)
+    Served.days { from = from, to = to, zone = zoneName, calendars = ids } (GotDays ( from, to ))
+
+
+loadDaysIfMoved : String -> Model -> Model -> Cmd Msg
+loadDaysIfMoved zoneName before after =
+    if miniRange before == miniRange after then
+        Cmd.none
+
+    else
+        loadDays zoneName (shownIds after) after
+
+
+shownIds : Model -> List String
+shownIds model =
+    case List.map .id (List.filter .selected (entries model)) of
+        [] ->
+            [ "none" ]
+
+        some ->
+            some
+
+
+{-| The occurrences on screen, in the wall minutes of the person's zone. Those the
+person declined are not drawn.
+-}
+occurrences : Time.Zone -> Model -> List Occurrence
+occurrences zone model =
+    model.items
+        |> List.filter (\item -> not (item.invited && item.response == "declined"))
+        |> List.map (Occurrence.fromServed zone (entries model))
+
+
+{-| Does the details dialog need the whole event first? Not for a holiday or an
+event the server has masked.
+-}
+needsWhole : Occurrence -> Bool
+needsWhole occ =
+    case occ.served of
+        Just item ->
+            item.masked == Served.Unmasked && not (Occurrence.isHoliday occ)
+
+        Nothing ->
+            False
+
+
+isInvitation : Occurrence -> Bool
+isInvitation occ =
+    occ.served |> Maybe.map .invited |> Maybe.withDefault False
 
 
 goTo : String -> Date -> Model -> ( Model, Cmd Msg )
@@ -500,7 +686,7 @@ goTo zoneName date model =
             showFocus { model | focus = date, mini = model.mini |> Calendar.setValue (Just date) |> Calendar.showDate date }
     in
     if fetchRange next == fetchRange model then
-        ( next, Cmd.none )
+        ( next, loadDaysIfMoved zoneName model next )
 
     else
         ( next, loadEvents zoneName next ) |> withTicket True
@@ -590,7 +776,12 @@ fetchRange model =
         monthFirst =
             mondayOf (Date.startOfMonth model.focus)
     in
-    ( minDate from monthFirst, maxDate to (Date.addDays 42 monthFirst) )
+    if model.mode == AgendaMode then
+        -- 30 days from the focus: the server answers at most 62 days.
+        ( from, to )
+
+    else
+        ( minDate from monthFirst, maxDate to (Date.addDays 42 monthFirst) )
 
 
 minDate : Date -> Date -> Date
@@ -644,13 +835,9 @@ returnFocus model =
 {-| The occurrence of a grid event, among those fetched (a held event may have
 been carried past the period on screen).
 -}
-findOccurrence : String -> Model -> Maybe Occurrence
-findOccurrence key model =
-    let
-        ( from, to ) =
-            fetchRange model
-    in
-    Occurrence.between (entries model) model.events from to
+findOccurrence : Context -> String -> Model -> Maybe Occurrence
+findOccurrence ctx key model =
+    occurrences ctx.zone model
         |> List.filter (\o -> o.key == key)
         |> List.head
 
@@ -670,7 +857,7 @@ applyChange ctx change model =
             ( { model | returnTo = Just "" }, Cmd.none, [ OpenEditor (editorAt ctx model when) "" ] )
 
         Just key ->
-            case ( findOccurrence key model, model.moving ) of
+            case ( findOccurrence ctx key model, model.moving ) of
                 ( Just occ, Nothing ) ->
                     if Occurrence.isLocked occ then
                         ( model, Cmd.none, [] )

@@ -26,6 +26,18 @@ openerId occ =
     "occurrence-" ++ String.replace " " "-" (String.replace "/" "-" occ.key)
 
 
+{-| The id of a row: an occurrence that spans days has one row for each day, and only the
+row of its first day has the id of `openerId`.
+-}
+rowId : Date -> Occurrence -> String
+rowId day o =
+    if floor (toFloat o.start / 1440) == Date.toEpochDay day then
+        openerId o
+
+    else
+        openerId o ++ "-" ++ Date.toIso day
+
+
 view : { today : Date, onOpen : Occurrence -> msg } -> Date -> Int -> List Occurrence -> Html msg
 view config from days occurrences =
     let
@@ -50,7 +62,7 @@ view config from days occurrences =
                         ""
                    )
 
-        row o =
+        row day o =
             ListItem.view
                 [ ListItem.icon
                     (if o.allDay then
@@ -73,7 +85,7 @@ view config from days occurrences =
                     )
                 , ListItem.meta (Occurrence.timeRange o)
                 , ListItem.onClick (config.onOpen o)
-                , ListItem.id (openerId o)
+                , ListItem.id (rowId day o)
                 ]
                 (Occurrence.title o)
 
@@ -89,7 +101,7 @@ view config from days occurrences =
                                 (Layout.stack [ Layout.gap 2 ]
                                     [ Text.heading (heading day)
                                     , ListItem.list [ ListItem.bordered, ListItem.ariaLabel (Format.dateLong Locale.en day) ]
-                                        (List.map row occs)
+                                        (List.map (row day) occs)
                                     ]
                                 )
                 )

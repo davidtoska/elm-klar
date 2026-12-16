@@ -19,6 +19,7 @@ module Api exposing
     , deleteCalendar
     , deleteEvent
     , demoLogin
+    , eventById
     , events
     , googleImport
     , importEvent
@@ -462,6 +463,13 @@ insertEvent key calendarId zone event toMsg =
     create key (calendarUrl calendarId [ "events" ] [ Builder.string "timeZone" zone ]) (Gcal.encodeEvent event) toMsg Gcal.eventDecoder
 
 
+{-| `events.get`: one event with everything the person may read of it.
+-}
+eventById : String -> String -> String -> (Result Problem Event -> msg) -> Cmd msg
+eventById calendarId eventId zone toMsg =
+    get (calendarUrl calendarId [ "events", eventId ] [ Builder.string "timeZone" zone ]) toMsg Gcal.eventDecoder
+
+
 patchEvent : String -> String -> String -> Encode.Value -> (Result Problem Event -> msg) -> Cmd msg
 patchEvent calendarId eventId zone body toMsg =
     send "PATCH" (calendarUrl calendarId [ "events", eventId ] [ Builder.string "timeZone" zone ]) body toMsg Gcal.eventDecoder
@@ -716,17 +724,19 @@ type alias Session =
     , permissions : List String
     , preferences : Decode.Value
     , demoWeek : Maybe String
+    , secondZone : String
     }
 
 
 session : (Result Failure Session -> msg) -> Cmd msg
 session toMsg =
     call { method = "GET", path = "api/session", key = Nothing, body = Nothing }
-        (Decode.map4 Session
+        (Decode.map5 Session
             (Decode.field "role" Decode.string)
             (Decode.field "permissions" (Decode.list Decode.string))
             (Decode.field "preferences" Decode.value)
             (Decode.oneOf [ Decode.field "demoWeek" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+            (Decode.oneOf [ Decode.at [ "settings", "secondZone" ] (Decode.nullable Decode.string) |> Decode.map (Maybe.withDefault ""), Decode.succeed "" ])
         )
         toMsg
 

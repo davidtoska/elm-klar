@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -125,6 +126,14 @@ func TestSmallSeedKeepsPersonasAndCompany(t *testing.T) {
 	plain, _ := h.call("GET", "/api/occurrences?from=2027-01-01&to=2027-01-01", ada, nil, 200)
 	with, _ := h.call("GET", "/api/occurrences?from=2027-01-01&to=2027-01-01&holidays=1", ada, nil, 200)
 	check(t, len(objects(with["items"])) == len(objects(plain["items"]))+1, "holidays=1 adds New Year's Day")
+	listed, _ := h.call("GET", "/api/occurrences?from=2027-01-01&to=2027-01-01&holidays=1&calendars=ada@example.com", ada, nil, 200)
+	holiday := 0
+	for _, item := range objects(listed["items"]) {
+		if strings.HasPrefix(str(item["calendarId"]), holidayCalendarPrefix) {
+			holiday++
+		}
+	}
+	check(t, holiday == 1, "holidays=1 adds the holiday with an explicit list of calendars")
 }
 
 func TestSmallSeedBudget(t *testing.T) {

@@ -28,6 +28,7 @@ import Klar.Menu as Menu
 import Klar.Overlay as Overlay
 import Klar.Remote as Remote exposing (Problem, Remote)
 import Klar.Settings as Settings
+import Klar.Shortcut as Shortcut
 import Klar.SideNav as SideNav
 import Klar.Spinner as Spinner
 import Klar.Theme as Theme
@@ -75,6 +76,7 @@ main =
                 Sub.batch
                     [ Sub.map ClockMsg Clock.subscriptions
                     , Sub.map WorkMsg (Work.subscriptions (working model) model.work)
+                    , Shortcut.subscription ShortcutMsg (calendarShortcuts model) model.shortcuts
                     ]
         , onUrlRequest = AppShell.onUrlRequest ShellMsg
         , onUrlChange = AppShell.onUrlChange ShellMsg
@@ -112,6 +114,7 @@ type alias Model =
     , work : Work.Model
     , calendar : Calendar.Model
     , dialogs : Dialogs.Model
+    , shortcuts : Shortcut.State
     , import_ : Import.Model
     }
 
@@ -148,6 +151,7 @@ init flags url key =
       , work = Work.init 0
       , calendar = Calendar.init route
       , dialogs = Dialogs.init
+      , shortcuts = Shortcut.init
       , import_ = Import.init
       }
     , Cmd.batch [ Cmd.map ClockMsg clockCmd, Api.me GotMe, Api.config GotConfig ]
@@ -180,6 +184,7 @@ type Msg
     | CalendarMsg Calendar.Msg
     | DialogsMsg Dialogs.Msg
     | ImportMsg Import.Msg
+    | ShortcutMsg Shortcut.Msg
 
 
 update : Msg -> Model -> ( Model, Cmd Msg )
@@ -300,7 +305,21 @@ update msg model =
                 ( settings, cmd ) =
                     Preferences.adopt (prefConfig model) session.preferences model.settings model.preferences
             in
-            ( { model | settings = settings, role = session.role, permissions = session.permissions }, cmd )
+            let
+                ( withDemo, demoCmd ) =
+                    case session.demoWeek |> Maybe.andThen Date.fromIso of
+                        Just week ->
+                            Calendar.openDemoWeek model.clock.zoneName week model.calendar
+
+                        Nothing ->
+                            ( model.calendar, Cmd.none )
+
+                ( withZone, zoneCmd ) =
+                    Calendar.setSecondZone session.secondZone withDemo
+            in
+            ( { model | settings = settings, role = session.role, permissions = session.permissions, calendar = withZone }
+            , Cmd.batch [ cmd, Cmd.map CalendarMsg demoCmd, Cmd.map CalendarMsg zoneCmd ]
+            )
 
         GotSession (Err _) ->
             ( model, Cmd.none )
@@ -335,6 +354,18 @@ update msg model =
         DialogsMsg inner ->
             Dialogs.update (anyContext model) inner model.dialogs |> lift (\s -> { model | dialogs = s }) DialogsMsg
 
+        ShortcutMsg inner ->
+            let
+                ( shortcuts, fired ) =
+                    Shortcut.update (calendarShortcuts model) inner model.shortcuts
+            in
+            case fired of
+                Just next ->
+                    update next { model | shortcuts = shortcuts }
+
+                Nothing ->
+                    ( { model | shortcuts = shortcuts }, Cmd.none )
+
         ImportMsg inner ->
             withContext model
                 (\ctx -> Import.update ctx inner model.import_ |> lift (\s -> { model | import_ = s }) ImportMsg)
@@ -342,6 +373,34 @@ update msg model =
 
 
 -- UPDATE HELPERS
+
+
+{-| The keys of the calendar page (plan section 7): only while it is shown and someone is
+signed in. `Shortcut` does not fire them in a field or while a dialog is open.
+-}
+calendarShortcuts : Model -> List (Shortcut.Shortcut Msg)
+calendarShortcuts model =
+    if model.page == CalendarPage && isSignedIn model then
+        let
+            on key label msg =
+                Shortcut.shortcut (Shortcut.char key) "Calendar" label (CalendarMsg msg)
+        in
+        [ on 'c' "Create event" Calendar.OpenNew
+        , on 't' "Today" Calendar.GoToday
+        , on 'j' "Next period" Calendar.GoNext
+        , on 'n' "Next period" Calendar.GoNext
+        , on 'k' "Previous period" Calendar.GoPrevious
+        , on 'p' "Previous period" Calendar.GoPrevious
+        , on 'd' "Day" (Calendar.SetMode "day")
+        , on 'x' "Work week" (Calendar.SetMode "workweek")
+        , on 'w' "Week" (Calendar.SetMode "week")
+        , on 'm' "Month" (Calendar.SetMode "month")
+        , on 'a' "Agenda" (Calendar.SetMode "agenda")
+        , Shortcut.shortcut (Shortcut.char 'r') "Calendar" "Refresh" Reload
+        ]
+
+    else
+        []
 
 
 andThen : (Model -> ( Model, Cmd Msg )) -> ( Model, Cmd Msg ) -> ( Model, Cmd Msg )
@@ -562,6 +621,7 @@ viewShell user model =
                 model.userMenu
             )
         , AppShell.actions [ Button.view [ Button.ghost, Button.small, Button.icon Icon.logOut, Button.onClick SignOut ] "Sign out" ]
+        , AppShell.shortcuts (Shortcut.listen ShortcutMsg (calendarShortcuts model) model.shortcuts)
         , AppShell.overlays (List.map (Overlay.map DialogsMsg) (Dialogs.overlays ctx model.dialogs) ++ [ Toast.view ToastMsg [] model.toasts ])
         ]
         [ case model.page of
@@ -595,5 +655,6 @@ viewSidebar model =
             :: CalendarView.viewSidebar
                 { toMsg = CalendarMsg, onNewCalendar = DialogsMsg Dialogs.newCalendar, onSettings = DialogsMsg << Dialogs.settingsOf }
                 model.clock.today
+                model.clock.zone
                 model.calendar
         )
