@@ -38,8 +38,15 @@ Demo sign-in: eight people, see README. Other seeded users cannot sign in. Seed 
    and labels save at once through PATCH with merge, failed/Retry per field and the permission named when
    disabled; description editor with conflict view and diff, and `LeaveGuard` on an edited description (Main
    holds the guard: links, Back and Forward ask "Leave without saving?"); history on Timeline; watch; Undo
-   toast; breadcrumbs; keys s a p e w m u [ ] and Ctrl+Z. Left: comments, relations and triage are S13;
-   `ConflictResolver` for the full form is S14; PUT, bulk and the board move (a PUT) now run the same
+   toast; breadcrumbs; keys s a p e w m u [ ] and Ctrl+Z. S13 (16 Dec 2026): the comments are a
+   `CommentThread` (replies one level deep, Edit and Delete on one's own comments, an admin may delete; a deleted
+   comment keeps its place and replies; `@first.last` mentions; issue keys the reader may see are links that open
+   without a page load; paged by 100 with Load more; the draft survives a failure and a 401, one Idempotency-Key per
+   unchanged draft); a Relations card (blocks, blocked by, duplicates, relates; the other issue is picked with a
+   server search; a cycle is refused on the field; an end the person cannot see is only counted); the triage banner
+   of an untriaged issue (Accept, Close as duplicate, Decline with a reason) and the badge "Duplicate of ...";
+   an epic's children table with progress by points. Not built: resolving a comment (the server has no
+   resolved state; `CommentThread.onResolve` is not wired). `ConflictResolver` for the full form is S14; PUT, bulk and the board move (a PUT) now run the same
    transition check as PATCH (B19)]
 5. Create issue / edit issue (forms with server errors per field, optimistic version check)  [built, S2b]
 6. Board: Kanban by status for one project (sprint filter)

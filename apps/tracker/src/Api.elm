@@ -7,6 +7,7 @@ module Api exposing
     , IssueDetail
     , KeyBook
     , Label
+    , Link
     , Page
     , Person
     , Project
@@ -30,6 +31,7 @@ module Api exposing
     , issuePageDecoder
     , keyDone
     , keyFor
+    , linkDecoder
     , listUrl
     , momentDecoder
     , newKeyBook
@@ -129,6 +131,8 @@ type alias IssueDetail =
     , resolution : String
     , descriptionLinked : String
     , reporterId : Int
+    , links : List Link
+    , untriaged : Bool
     }
 
 
@@ -142,8 +146,35 @@ type alias Person =
     { id : Int, name : String }
 
 
+{-| One link of an issue, seen from this issue: `kind` is blocks, duplicates or relates and
+`outgoing` says whether this issue is the source. An end the person may not see is `hidden` and
+only counted.
+-}
+type alias Link =
+    { id : Int
+    , kind : String
+    , outgoing : Bool
+    , hidden : Bool
+    , otherId : Int
+    , otherKey : String
+    , otherTitle : String
+    , otherStatus : String
+    , otherDone : Bool
+    }
+
+
 type alias Comment =
-    { id : Int, authorName : String, body : String, createdAt : Time.Posix }
+    { id : Int
+    , authorId : Int
+    , authorName : String
+    , body : String
+    , bodyLinked : String
+    , parentId : Maybe Int
+    , createdAt : Time.Posix
+    , editedAt : Maybe Time.Posix
+    , removed : Bool
+    , version : Int
+    }
 
 
 type alias Activity =
@@ -189,7 +220,7 @@ type alias Page a =
 
 
 type alias Failure =
-    { status : Int, code : String, message : String, fields : Dict String String, details : List String }
+    { status : Int, code : String, message : String, fields : Dict String String, details : List String, body : D.Value }
 
 
 userDecoder : Decoder User
@@ -318,6 +349,8 @@ issueDetailDecoder =
         |> andMap (D.field "resolution" D.string)
         |> andMap (D.field "descriptionLinked" D.string)
         |> andMap (D.field "reporterId" D.int)
+        |> andMap (D.field "links" (D.list linkDecoder))
+        |> andMap (D.field "untriaged" D.bool)
 
 
 transitionDecoder : Decoder Transition
@@ -327,7 +360,31 @@ transitionDecoder =
 
 commentDecoder : Decoder Comment
 commentDecoder =
-    D.map4 Comment (D.field "id" D.int) (D.field "authorName" D.string) (D.field "body" D.string) (D.field "createdAt" momentDecoder)
+    D.succeed Comment
+        |> andMap (D.field "id" D.int)
+        |> andMap (D.field "authorId" D.int)
+        |> andMap (D.field "authorName" D.string)
+        |> andMap (D.field "body" D.string)
+        |> andMap (D.field "bodyLinked" D.string)
+        |> andMap (D.field "parentId" (D.nullable D.int))
+        |> andMap (D.field "createdAt" momentDecoder)
+        |> andMap (D.field "editedAt" (D.nullable momentDecoder))
+        |> andMap (D.field "removed" D.bool)
+        |> andMap (D.field "version" D.int)
+
+
+linkDecoder : Decoder Link
+linkDecoder =
+    D.succeed Link
+        |> andMap (D.field "id" D.int)
+        |> andMap (D.field "kind" D.string)
+        |> andMap (D.field "outgoing" D.bool)
+        |> andMap (D.field "hidden" D.bool)
+        |> andMap (D.field "otherId" D.int)
+        |> andMap (D.field "otherKey" D.string)
+        |> andMap (D.field "otherTitle" D.string)
+        |> andMap (D.field "otherStatus" D.string)
+        |> andMap (D.field "otherDone" D.bool)
 
 
 commentPageDecoder : Decoder (Page Comment)
@@ -454,21 +511,21 @@ sendIn language request decoder toMsg =
                     case response of
                         Http.GoodStatus_ _ raw ->
                             D.decodeString decoder raw
-                                |> Result.mapError (\_ -> Failure 0 "decode" "The reply could not be read." Dict.empty [])
+                                |> Result.mapError (\_ -> Failure 0 "decode" "The reply could not be read." Dict.empty [] E.null)
 
                         Http.BadStatus_ metadata raw ->
                             D.decodeString failureDecoder raw
-                                |> Result.withDefault (Failure metadata.statusCode "server" "The server could not complete this request." Dict.empty [])
+                                |> Result.withDefault (Failure metadata.statusCode "server" "The server could not complete this request." Dict.empty [] E.null)
                                 |> (\failure -> Err { failure | status = metadata.statusCode })
 
                         Http.Timeout_ ->
-                            Err (Failure 0 "timeout" "The reply timed out." Dict.empty [])
+                            Err (Failure 0 "timeout" "The reply timed out." Dict.empty [] E.null)
 
                         Http.NetworkError_ ->
-                            Err (Failure 0 "network" "The connection was interrupted." Dict.empty [])
+                            Err (Failure 0 "network" "The connection was interrupted." Dict.empty [] E.null)
 
                         Http.BadUrl_ _ ->
-                            Err (Failure 0 "url" "The request address was invalid." Dict.empty [])
+                            Err (Failure 0 "url" "The request address was invalid." Dict.empty [] E.null)
                 )
         , timeout = Just 30000
         , tracker = Nothing
@@ -477,11 +534,12 @@ sendIn language request decoder toMsg =
 
 failureDecoder : Decoder Failure
 failureDecoder =
-    D.map4 (Failure 0)
+    D.map5 (Failure 0)
         (D.field "code" D.string)
         (D.field "message" D.string)
         (D.oneOf [ D.field "fields" (D.dict D.string), D.succeed Dict.empty ])
         (D.oneOf [ D.field "failures" (D.list failureLine), D.succeed [] ])
+        D.value
 
 
 {-| One refused issue of a bulk edit: "WEB-12: status: not in the workflow".
@@ -624,3 +682,4 @@ toProblem failure =
         )
         |> Remote.withCode failure.code
         |> Remote.withDetail failure.message
+        |> Remote.withBody failure.body

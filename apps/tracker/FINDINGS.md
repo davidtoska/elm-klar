@@ -151,6 +151,8 @@ S12 (16 Dec 2026):
 
 - **KLAR GAP (library request): `Failure`/`Remote.Problem` carry no `current`.** A 409 `conflict` body has the current record
   and `changedFields`, but `Api.Failure` drops both, so the page re-reads the issue after a conflict.
+  Fixed in 4ffba0c9 (`Remote.withBody`, `Remote.extension`): `Api.Failure` keeps the body, `Api.toProblem` calls
+  `Remote.withBody`, and `Page.Issue` reads `Remote.extension "current" Api.issueDetailDecoder`; the second GET is gone.
 - **Toast actions need the page's own `Msg`.** `Toast` holds the application's message (`State msg`), so the
   Undo toast lives in the issue page, with its own state, and Main only forwards its overlay.
 - `InlineEdit` fits the conflict flow well: `failed` with a retryable problem gives "Try again" (keep mine) and
@@ -178,6 +180,22 @@ S12 (16 Dec 2026):
   `Klar.Diff` 0.12, `Klar.Calendar` 0.10, `Klar.Kanban` 0.10 (the app's own `Page.*` is 0.33). The app imports
   only components the plan names, so the bar cannot be met from the app; it needs the library to shrink
   `Klar.Internal.Css.*` or to split the pieces dead-code elimination cannot drop. Library request.
+
+## S13 (16 Dec 2026)
+
+- `Remote.withBody` / `Remote.extension` (fixed in 4ffba0c9) answer the S12 entry above: a 409 on a field save gives the
+  page the issue as it is now, with no second GET (elm-test: "a conflict keeps the answer").
+- `CommentThread` draws the body it is given as Markdown, so `bodyLinked` (issue keys the reader may see turned into
+  `[KEY-n](/issues/KEY-n)` by the server) gives links; the app's `onUrlRequest` keeps them from loading the page.
+  No friction there. The composer's DOM id is `<thread id>-draft` and is not documented: the page key `m` and the
+  browser cases use it (library request: document the composer's id, or give `Thread.composerId`).
+- `CommentThread` has `onResolve` but the server keeps no resolved state, so the slice's "resolve" is not built (see SPEC).
+- `Select.serverSearch` fits the relation picker well. The ids of the hits are the issue keys (a `String`), so the
+  chosen value is what the server takes as `target` and `valueText identity` labels the field; no `setOption` was needed.
+- The PATCH, watch and undo answers and the 409 `current` were plain details (no `links`, no `descriptionLinked`, no
+  `untriaged`), so a save made the relations and key links vanish; they now come from `visibleDetail` (server change,
+  plus `untriaged` in the detail for the triage banner).
+- Admin may delete any comment; the client has no role in `Context`, so `ctx.can "audit.read"` (admin only) stands for it.
 
 ## K1: server onto klar-go (B19 L8)
 

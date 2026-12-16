@@ -77,9 +77,9 @@ test('J3 forbidden transition: only allowed targets are offered, a direct PATCH 
   await page.wait(`(async () => (await (await fetch('/api/issues/${issue.id}')).json()).status === 'todo')()`, 'Undo to put the old status back');
   assert.equal(await statusOf(cookie, issue.id), 'todo');
 
-  // The comment box of S2b still posts.
-  await page.text('#comment-body', 'J3 comment from the box');
-  await page.click('button', 'Add comment');
+  // The comment box of the thread posts.
+  await page.text('#issue-thread-draft', 'J3 comment from the box');
+  await page.click('button', 'Post comment');
   await see(page, 'J3 comment from the box');
   const comments = (await api(server.url, cookie, 'GET', `/api/issues/${issue.id}/comments`)).body;
   assert.ok(comments.items.some(c => c.body.includes('J3 comment from the box')));
@@ -200,5 +200,152 @@ test('C8 roles on the issue page: the viewer sees controls disabled with the per
   const cookie = await apiSignIn(server.url, people.vera);
   const refused = await api(server.url, cookie, 'PATCH', `/api/issues/${issue.id}`, { version: 1, set: { title: 'No' } });
   assert.equal(refused.status, 403);
+  assert.deepEqual(problems(page, refusals), []);
+});
+
+// Signed out whatever the earlier case left on the page.
+async function freshSession() {
+  await page.send('Network.clearBrowserCookies');
+  await goto(page, server.url + '/');
+  await page.wait('!!document.querySelector("#login-email")', 'the sign-in form');
+}
+
+// Picks `key` in the relation picker, which asks the server as the text is typed.
+async function pickRelation(kind, key, title) {
+  await page.click('#issue-link-kind');
+  await page.click('[role=option]', kind);
+  await page.click('#issue-link-target');
+  await page.send('Input.insertText', { text: title });
+  await page.wait(`Array.from(document.querySelectorAll('[role=option]')).some(e => e.textContent.includes(${JSON.stringify(key)}))`, `the hit ${key}`);
+  await page.evaluate(`Array.from(document.querySelectorAll('[role=option]')).find(e => e.textContent.includes(${JSON.stringify(key)})).setAttribute('data-hit', 'now')`);
+  await page.click('[data-hit="now"]');
+  await pressButton('Add relation');
+}
+
+test('J2 issue life: edit the title in place, Start work, comment with an issue key that opens without a page load, close', { timeout: 150000 }, async () => {
+  const { cookie, issue } = await newIssue('J2 life');
+  await freshSession();
+  await openIssue(people.mia, issue.key);
+  await page.click('button', 'J2 life');
+  await page.text('#issue-title', 'J2 life, renamed');
+  await page.key('Enter');
+  await page.wait(`(async () => (await (await fetch('/api/issues/${issue.id}')).json()).title === 'J2 life, renamed')()`, 'the title saved');
+  await pressButton('Plan');
+  await page.wait(`document.body.innerText.includes('Moved to To do')`, 'the first toast');
+  await pressButton('Start work');
+  await page.wait(`document.body.innerText.includes('Moved to In progress')`, 'the second toast');
+
+  await page.evaluate('window.__stillHere = 42');
+  await page.text('#issue-thread-draft', 'Same as WEB-12 and not as NOPE-1');
+  await page.click('button', 'Post comment');
+  await page.wait(`!!document.querySelector('#issue-thread a[href="/issues/WEB-12"]')`, 'the key as a link');
+  assert.equal(await page.evaluate(`!!document.querySelector('#issue-thread a[href="/issues/NOPE-1"]')`), false, 'a key nobody sees stays text');
+  await page.click('#issue-thread a[href="/issues/WEB-12"]');
+  await page.wait('document.querySelector("h1").innerText.includes("WEB-12")', 'WEB-12 to open');
+  assert.equal(await page.evaluate('window.__stillHere'), 42, 'no page load');
+
+  // Close: the strict workflow offers Done from In progress through the status control.
+  await goto(page, `${server.url}/issues/${issue.key}`);
+  await page.wait('!!document.querySelector("#issue-status")', 'the issue again');
+  await page.click('#issue-status');
+  const offered = await page.evaluate(`Array.from(document.querySelectorAll('[role=option]')).map(e => e.textContent.trim())`);
+  const done = offered.find(t => /done/i.test(t));
+  assert.ok(done, `Done offered from In progress: ${offered}`);
+  await page.click('[role=option]', done);
+  await page.wait(`(async () => !!(await (await fetch('/api/issues/${issue.id}')).json()).closedAt)()`, 'the issue to close');
+  const activity = (await api(server.url, cookie, 'GET', `/api/issues/${issue.id}/activity`)).body.items;
+  for (const kind of ['created', 'commented', 'changed']) assert.ok(activity.some(r => r.kind === kind), `activity has ${kind}`);
+  assert.ok(activity.some(r => r.field === 'title'), 'the title change is in the history');
+  assert.deepEqual(problems(page, refusals), []);
+});
+
+test('J10 relations and triage: blocked by shows the alert, a cycle is refused on the field, Close as duplicate shows its badge', { timeout: 180000 }, async () => {
+  const first = await newIssue('J10 first blocker target');
+  const second = await newIssue('J10 second blocking issue');
+  await freshSession();
+  await openIssue(people.mia, first.issue.key);
+  await pickRelation('Blocked by', second.issue.key, 'J10 second');
+  await see(page, 'blocked by another issue that is still open');
+  await page.wait(`!!document.querySelector('#issue-relations a[href="/issues/${second.issue.key}"]')`, 'the relation row');
+
+  // The other end sees the opposite link, and the reverse relation would be a cycle.
+  await goto(page, `${server.url}/issues/${second.issue.key}`);
+  await page.wait('!!document.querySelector("#issue-link-kind")', 'the other issue');
+  await page.wait(`!!document.querySelector('#issue-relations a[href="/issues/${first.issue.key}"]')`, 'its relation row');
+  await pickRelation('Blocked by', first.issue.key, 'J10 first');
+  await see(page, 'That would make a cycle');
+  assert.equal(await page.evaluate("document.body.innerText.includes('blocked by another issue that is still open')"), false, 'the blocker is not blocked');
+  const links = (await api(server.url, first.cookie, 'GET', `/api/issues/${second.issue.id}`)).body.links;
+  assert.equal(links.length, 1, 'only the first link exists');
+
+  // Triage: a guest request is untriaged; a member closes it as a duplicate.
+  const gus = await apiSignIn(server.url, people.gus);
+  const supId = (await api(server.url, first.cookie, 'GET', '/api/projects')).body.items.find(p => p.key === 'SUP').id;
+  const request = await api(server.url, gus, 'POST', '/api/issues', { projectId: supId, title: 'J10 request from a guest' });
+  assert.equal(request.status, 201);
+  const original = await api(server.url, first.cookie, 'POST', '/api/issues', { projectId: supId, title: 'J10 the original request' });
+  assert.equal(original.status, 201);
+  await goto(page, `${server.url}/issues/${request.body.key}`);
+  await page.wait('!!document.querySelector("#triage-banner")', 'the triage banner');
+  await page.click('#triage-duplicate');
+  await page.text('#triage-text', original.body.key);
+  await page.click('#triage-submit');
+  await see(page, `Duplicate of ${original.body.key}`);
+  await page.wait('!document.querySelector("#triage-banner")', 'the banner to go');
+  const after = (await api(server.url, first.cookie, 'GET', `/api/issues/${request.body.id}`)).body;
+  assert.equal(after.resolution, 'duplicate');
+  assert.ok(after.closedAt, 'closed');
+  assert.deepEqual(problems(page, refusals), []);
+});
+
+test('comments: reply, edit in place and delete leave the reply, and the API agrees', { timeout: 150000 }, async () => {
+  const { cookie, issue } = await newIssue('Comment life');
+  await freshSession();
+  await openIssue(people.mia, issue.key);
+  await page.text('#issue-thread-draft', 'First words');
+  await page.click('button', 'Post comment');
+  await page.wait(`!!document.querySelector('[id^="comment-edit-"]')`, 'the comment with its Edit button');
+  const list = async () => (await api(server.url, cookie, 'GET', `/api/issues/${issue.id}/comments`)).body.items;
+  await page.click('#issue-thread button', 'Reply');
+  await page.text('#issue-thread-draft', 'A reply');
+  await page.click('button', 'Post comment');
+  await page.wait(`document.body.innerText.includes('A reply')`, 'the reply');
+  const [root, reply] = await list();
+  assert.equal(reply.parentId, root.id);
+  await page.click(`#comment-edit-${root.id}`);
+  await page.text('#edit-comment-text', 'Changed words');
+  await page.click('#issue-thread button', 'Save');
+  await page.wait(`(async () => (await (await fetch('/api/issues/${issue.id}/comments')).json()).items[0].body === 'Changed words')()`, 'the edit saved');
+  assert.ok((await list())[0].editedAt, 'edited time is set');
+  await page.click(`#comment-delete-${root.id}`);
+  await page.click('[role=alertdialog] button', 'Delete');
+  await page.wait(`(async () => (await (await fetch('/api/issues/${issue.id}/comments')).json()).items[0].removed)()`, 'the delete saved');
+  const after = await list();
+  assert.equal(after[0].body, '');
+  assert.equal(after[1].body, 'A reply', 'the reply stays');
+  assert.equal(await page.evaluate(`document.body.innerText.includes('Changed words')`), false);
+  assert.deepEqual(problems(page, refusals), []);
+});
+
+test('the thread at scale: WEB-8 pages its 250 comments, WEB-9 draws its 40-line comment whole without a sideways scroll at 390 px', { timeout: 150000 }, async () => {
+  await signIn(page, server.url, people.mia);
+  await goto(page, `${server.url}/issues/WEB-8`);
+  await page.wait('document.querySelectorAll("#issue-thread article").length > 0', 'the first page of comments');
+  const first = await page.evaluate('document.querySelectorAll("#issue-thread article").length');
+  assert.ok(first <= 100 && first > 0, `first page: ${first}`);
+  await page.click('#issue-thread button', 'Load more');
+  await page.wait(`document.querySelectorAll("#issue-thread article").length > ${first}`, 'the second page');
+  assert.deepEqual(problems(page, refusals), []);
+
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 800, deviceScaleFactor: 1, mobile: false });
+  try {
+    await goto(page, `${server.url}/issues/WEB-9`);
+    await page.wait('document.querySelectorAll("#issue-thread article").length > 0', 'the comments of WEB-9');
+    const long = await page.evaluate(`(() => { const pre = Array.from(document.querySelectorAll('#issue-thread pre')).sort((a, b) => b.textContent.length - a.textContent.length)[0]; return pre ? { lines: pre.textContent.split('\\n').length } : null; })()`);
+    assert.ok(long && long.lines >= 5, 'a code block in a comment: ' + JSON.stringify(long));
+    assert.equal(await page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'), true, 'no sideways scroll of the page');
+  } finally {
+    await page.send('Emulation.setDeviceMetricsOverride', { width: 1024, height: 768, deviceScaleFactor: 1, mobile: false });
+  }
   assert.deepEqual(problems(page, refusals), []);
 });

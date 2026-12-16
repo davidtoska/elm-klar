@@ -37,6 +37,8 @@ import Klar.Text as Text
 import Klar.TextArea as TextArea
 import Klar.Theme as Theme
 import Klar.Timeline as Timeline
+import Page.Issue.Discuss as Discuss
+import Page.Issue.Relations as Relations
 import Page.Issue.Types exposing (Model, Msg(..), Save(..), canEdit, canEditText, pageShortcuts, statusNameOf)
 import Ui
 import Workflow
@@ -195,14 +197,18 @@ detailBody ctx model detail =
             else
                 detail.workflow
     in
-    [ InlineEdit.view TitleMsg
-        [ InlineEdit.ariaLabel (IP.titleLabel l)
-        , InlineEdit.required
-        , InlineEdit.maxLength 200
-        , InlineEdit.disabled (not (canEditText ctx detail))
-        , InlineEdit.settings ctx.settings
+    [ Layout.row [ Layout.gap 3, Layout.alignCenter ]
+        [ InlineEdit.view TitleMsg
+            [ InlineEdit.ariaLabel (IP.titleLabel l)
+            , InlineEdit.required
+            , InlineEdit.maxLength 200
+            , InlineEdit.disabled (not (canEditText ctx detail))
+            , InlineEdit.settings ctx.settings
+            ]
+            model.title
+        , Relations.resolutionBadge ctx detail
         ]
-        model.title
+    , Relations.banner ctx model detail
     , if detail.archived then
         Alert.view [ Alert.tone Theme.Warning, Alert.settings ctx.settings ] (IP.archivedBanner l)
 
@@ -340,8 +346,9 @@ detailBody ctx model detail =
                 ]
             ]
         ]
-    , childrenCard ctx detail
-    , commentsCard ctx model detail
+    , Relations.childrenCard ctx model detail
+    , Relations.relationsCard ctx model detail
+    , Discuss.view ctx model detail
     , Card.view [ Card.title (Copy.history l) ]
         (RemoteView.view [ RemoteView.id "issue-history", RemoteView.onRetry Refresh, RemoteView.settings ctx.settings ]
             model.activity
@@ -464,81 +471,6 @@ descriptionCard ctx model detail =
 
                 else
                     Markdown.view [ Markdown.headingOffset 2, Markdown.settings ctx.settings ] detail.descriptionLinked
-        ]
-
-
-childrenCard : Context -> IssueDetail -> Html Msg
-childrenCard ctx detail =
-    let
-        l =
-            Settings.locale ctx.settings
-    in
-    if detail.issue.issueType == "epic" then
-        Card.view [ Card.title (Copy.children l) ]
-            [ if List.isEmpty detail.children then
-                Text.muted (Copy.noChildren l)
-
-              else
-                Layout.stack [ Layout.gap 2 ]
-                    (List.map
-                        (\child ->
-                            Layout.row [ Layout.gap 3, Layout.alignCenter ]
-                                [ Link.view [ Link.settings ctx.settings ] (Link.internal ("/issues/" ++ child.key)) child.key
-                                , Text.text child.title
-                                , Ui.statusBadge child
-                                ]
-                        )
-                        detail.children
-                    )
-            ]
-
-    else
-        Html.text ""
-
-
-commentsCard : Context -> Model -> IssueDetail -> Html Msg
-commentsCard ctx model detail =
-    let
-        l =
-            Settings.locale ctx.settings
-    in
-    Card.view [ Card.title (Copy.comments l ++ " (" ++ String.fromInt detail.commentCount ++ ")") ]
-        [ Layout.stack [ Layout.gap 4 ]
-            (RemoteView.view [ RemoteView.id "issue-comments", RemoteView.onRetry Refresh, RemoteView.settings ctx.settings ]
-                model.comments
-                (\page ->
-                    if List.isEmpty page.items then
-                        [ Text.muted (Copy.noComments l) ]
-
-                    else
-                        List.map (commentView ctx.settings) page.items
-                )
-                ++ [ TextArea.view
-                        [ TextArea.id "comment-body"
-                        , TextArea.label (Copy.comment l)
-                        , TextArea.placeholder (Copy.commentPlaceholder l)
-                        , TextArea.hint (Copy.commentMarkdown l)
-                        , TextArea.value model.commentDraft
-                        , TextArea.onInput CommentInput
-                        , TextArea.onCtrlEnter SubmitComment
-                        , TextArea.errorMaybe model.commentProblem
-                        , TextArea.rows 3
-                        , TextArea.settings ctx.settings
-                        ]
-                   , Layout.row [] [ Button.view [ Button.primary, Button.onClick SubmitComment, Button.disabled (String.trim model.commentDraft == ""), Button.loading model.commentBusy, Button.settings ctx.settings ] (Copy.saveComment l) ]
-                   ]
-            )
-        ]
-
-
-commentView : Settings -> Comment -> Html Msg
-commentView settings c =
-    Layout.stack [ Layout.gap 1 ]
-        [ Layout.row [ Layout.gap 2, Layout.alignBaseline ]
-            [ Text.strong c.authorName
-            , Text.caption (Ui.timeText settings c.createdAt)
-            ]
-        , Markdown.view [ Markdown.headingOffset 3, Markdown.settings settings ] c.body
         ]
 
 

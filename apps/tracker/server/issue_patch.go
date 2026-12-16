@@ -190,14 +190,14 @@ func (s *Server) patchIssue(c *Ctx) (any, error) {
 }
 
 func answer(c *Ctx, id int64, merged []string) (any, error) {
-	d, err := issueDetail(c.DB, id)
+	v, err := visibleDetail(c, id)
 	if err != nil {
 		return nil, err
 	}
 	if merged == nil {
 		merged = []string{}
 	}
-	return patchAnswer{d, merged}, nil
+	return patchAnswer{v.(*IssueDetail), merged}, nil
 }
 
 // undoChange restores the old value of one activity row: the caller's own, under 60 seconds old,
@@ -359,7 +359,12 @@ func watchersOf(db DB, id int64) ([]PersonRef, error) {
 // fillDetail adds the parts of screen 7 that need more than the issue's own row.
 func fillDetail(db DB, d *IssueDetail) error {
 	var err error
-	d.DescriptionLinked = d.Description // plain copy until S13 links issue keys
+	d.DescriptionLinked = d.Description // visibleDetail links the issue keys the caller may see
+	var triaged string
+	if err = db.QueryRow(`SELECT triaged_at FROM issues WHERE id=?`, d.ID).Scan(&triaged); err != nil {
+		return err
+	}
+	d.Untriaged = triaged == ""
 	if err = db.QueryRow(`SELECT workflow_mode,archived FROM projects WHERE id=?`, d.ProjectID).Scan(&d.WorkflowMode, &d.Archived); err != nil {
 		return err
 	}

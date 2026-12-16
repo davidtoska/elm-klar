@@ -28,6 +28,8 @@ import Copy.IssuePage as IP
 import Dict
 import Html exposing (Html)
 import Json.Encode as E
+import Klar.CommentThread as Thread
+import Klar.ConfirmDialog as ConfirmDialog
 import Klar.InlineEdit as InlineEdit
 import Klar.MarkdownEditor as MarkdownEditor
 import Klar.Modal as Modal
@@ -37,11 +39,14 @@ import Klar.Remote as Remote
 import Klar.Select as Select
 import Klar.Settings as Settings
 import Klar.Shortcut as Shortcut
+import Klar.Table as Table
 import Klar.Theme as Theme
 import Klar.Toast as Toast
 import ListContext
+import Page.Issue.Discuss as Discuss
+import Page.Issue.Relations as Relations
 import Page.Issue.Scope as Scope
-import Page.Issue.Send exposing (addCmd, nextKey, selectStep, send, withDetail)
+import Page.Issue.Send exposing (addCmd, loadActivity, nextKey, selectStep, send, withDetail)
 import Page.Issue.Sync exposing (endedBy, problem, statusChange, syncControls)
 import Page.Issue.Types as Types exposing (Change, Msg(..), Save(..), canEditText, pageShortcuts, theirsText)
 import Page.Issue.View as View
@@ -66,10 +71,22 @@ init _ issueKey =
       , detail = Remote.Loading
       , comments = Remote.NotAsked
       , activity = Remote.NotAsked
-      , commentDraft = ""
+      , thread = Thread.init "issue-thread"
       , commentKey = Nothing
       , commentProblem = Nothing
       , commentBusy = False
+      , commentsMore = False
+      , editing = Nothing
+      , removing = Nothing
+      , removeDialog = ConfirmDialog.init "issue-remove-comment"
+      , linkKind = Select.init "issue-link-kind" |> Select.setValue (Just "blockedBy")
+      , linkTarget = Select.init "issue-link-target"
+      , linkHits = Remote.NotAsked
+      , linkBusy = False
+      , linkProblem = Nothing
+      , triaging = Nothing
+      , triageModal = Modal.init "issue-triage"
+      , childTable = Table.init "issue-children"
       , title = InlineEdit.init "issue-title" ""
       , due = InlineEdit.init "issue-due" ""
       , status = Select.init "issue-status"
@@ -109,7 +126,9 @@ overlays : Context -> Model -> List (Overlay Msg)
 overlays ctx model =
     [ Toast.view ToastMsg [ Toast.settings ctx.settings ] model.toasts
     , View.conflictOverlay ctx model
+    , Discuss.removeOverlay ctx model
     ]
+        ++ Relations.overlays ctx model
 
 
 view : Context -> Model -> Html Msg
@@ -145,23 +164,11 @@ reload model =
     )
 
 
-loadActivity : Model -> ( Model, Cmd Msg )
-loadActivity model =
-    case Remote.toMaybe model.detail of
-        Just d ->
-            ( { model | activity = Remote.refresh model.activity }
-            , Api.get (Api.Issues.activityPath d.issue.id) Api.activityPageDecoder (ActivityReply model.generation)
-            )
-
-        Nothing ->
-            ( model, Cmd.none )
-
-
 loadDiscussion : Int -> Model -> ( Model, Cmd Msg )
 loadDiscussion issueId model =
     ( { model | comments = Remote.refresh model.comments, activity = Remote.refresh model.activity }
     , Cmd.batch
-        [ Api.get (Api.Issues.commentsPath issueId) Api.commentPageDecoder (CommentsReply model.generation)
+        [ Api.get (Api.Issues.commentsPath issueId 1) Api.commentPageDecoder (CommentsReply model.generation)
         , Api.get (Api.Issues.activityPath issueId) Api.activityPageDecoder (ActivityReply model.generation)
         ]
     )
@@ -221,48 +228,89 @@ update ctx msg model =
             else
                 ( { model | activity = Remote.settle model.activity (problem result) }, Cmd.none, [] )
 
-        CommentInput value ->
-            -- A changed text is another comment, so it gets another Idempotency-Key.
-            ( { model | commentDraft = value, commentKey = Nothing, commentProblem = Nothing }, Cmd.none, [] )
+        MoreComments ->
+            Discuss.update ctx msg model
 
-        SubmitComment ->
-            case Remote.toMaybe model.detail of
-                Nothing ->
-                    ( model, Cmd.none, [] )
+        MoreCommentsReply _ _ ->
+            Discuss.update ctx msg model
 
-                Just detail ->
-                    let
-                        ( key, withKey ) =
-                            case model.commentKey of
-                                Just existing ->
-                                    ( existing, model )
+        ThreadMsg _ ->
+            Discuss.update ctx msg model
 
-                                Nothing ->
-                                    nextKey ctx model
-                    in
-                    ( { withKey | commentKey = Just key, commentBusy = True, commentProblem = Nothing }
-                    , Api.Issues.postComment detail.issue.id key model.commentDraft (CommentReply model.generation)
-                    , []
-                    )
+        PostComment _ ->
+            Discuss.update ctx msg model
 
-        CommentReply generation (Ok _) ->
-            if generation /= model.generation then
-                ( model, Cmd.none, [] )
+        CommentPosted _ _ _ ->
+            Discuss.update ctx msg model
 
-            else
-                case Remote.toMaybe model.detail of
-                    Just detail ->
-                        loadDiscussion detail.issue.id { model | commentDraft = "", commentKey = Nothing, commentProblem = Nothing, commentBusy = False }
-                            |> withNone
+        StartEdit _ ->
+            Discuss.update ctx msg model
 
-                    Nothing ->
-                        ( model, Cmd.none, [] )
+        EditInput _ ->
+            Discuss.update ctx msg model
 
-        CommentReply _ (Err failure) ->
-            ( { model | commentBusy = False, commentProblem = Just (Dict.get "body" failure.fields |> Maybe.withDefault failure.message) }
-            , Cmd.none
-            , endedBy failure
-            )
+        CancelEdit ->
+            Discuss.update ctx msg model
+
+        SaveEdit _ _ _ ->
+            Discuss.update ctx msg model
+
+        EditSaved _ _ _ ->
+            Discuss.update ctx msg model
+
+        AskRemove _ ->
+            Discuss.update ctx msg model
+
+        RemoveDialogMsg _ ->
+            Discuss.update ctx msg model
+
+        ConfirmRemove ->
+            Discuss.update ctx msg model
+
+        Removed _ _ ->
+            Discuss.update ctx msg model
+
+        LinkKindMsg _ ->
+            Relations.update ctx msg model
+
+        LinkTargetMsg _ ->
+            Relations.update ctx msg model
+
+        LinkHitsReply _ _ ->
+            Relations.update ctx msg model
+
+        AddLink ->
+            Relations.update ctx msg model
+
+        LinkAdded _ _ ->
+            Relations.update ctx msg model
+
+        RemoveLink _ ->
+            Relations.update ctx msg model
+
+        LinkRemoved _ _ ->
+            Relations.update ctx msg model
+
+        TriageAccept ->
+            Relations.update ctx msg model
+
+        TriageAsk _ ->
+            Relations.update ctx msg model
+
+        TriageInput _ ->
+            Relations.update ctx msg model
+
+        TriageModalMsg _ ->
+            Relations.update ctx msg model
+
+        TriageSubmit ->
+            Relations.update ctx msg model
+
+        TriageDone _ _ ->
+            Relations.update ctx msg model
+
+        ChildTableMsg _ ->
+            Relations.update ctx msg model
 
         TitleMsg inner ->
             let
@@ -462,10 +510,13 @@ update ctx msg model =
                 ( model, Cmd.none, [] )
 
             else if failure.code == "conflict" then
-                ( model
-                , Api.Issues.detailByKey model.issueKey (Conflicted generation change)
-                , []
-                )
+                -- The 409 carries the issue as it is now (Remote.extension "current"): no second GET.
+                case Remote.extension "current" Api.issueDetailDecoder (Api.toProblem failure) of
+                    Just current ->
+                        update ctx (Conflicted generation change current) model
+
+                    Nothing ->
+                        ( { model | saves = Dict.insert change.field (Failed failure.message) model.saves }, Cmd.none, [] )
 
             else
                 let
@@ -491,7 +542,7 @@ update ctx msg model =
                 in
                 ( failed, Cmd.none, endedBy failure )
 
-        Conflicted generation change (Ok current) ->
+        Conflicted generation change current ->
             if generation /= model.generation then
                 ( model, Cmd.none, [] )
 
@@ -532,9 +583,6 @@ update ctx msg model =
                     , Cmd.none
                     , []
                     )
-
-        Conflicted _ _ (Err failure) ->
-            ( model, Cmd.none, endedBy failure )
 
         Retry field ->
             case Dict.get field model.changes of
@@ -718,7 +766,7 @@ update ctx msg model =
             ( { model | priority = s }, Cmd.map PriorityMsg cmd, [] )
 
         FocusComment ->
-            ( model, Task.attempt (\_ -> NoFocus) (Dom.focus "comment-body"), [] )
+            ( model, Task.attempt (\_ -> NoFocus) (Dom.focus Discuss.composerId), [] )
 
         NoFocus ->
             ( model, Cmd.none, [] )

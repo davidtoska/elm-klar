@@ -1,15 +1,21 @@
 module Api.Issues exposing
     ( Summary
     , activityPath
+    , addLink
     , assignTo
     , commentsPath
+    , deleteComment
+    , deleteLink
     , detailByKey
+    , editComment
     , patch
     , postComment
     , requestPath
     , ruleParams
+    , searchIssues
     , summaryDecoder
     , summaryPath
+    , triage
     , undo
     , unsupported
     , watch
@@ -284,9 +290,9 @@ detailByKey issueKey toMsg =
     Api.get ("issue-keys/" ++ issueKey) Api.issueDetailDecoder toMsg
 
 
-commentsPath : Int -> String
-commentsPath issueId =
-    "issues/" ++ String.fromInt issueId ++ "/comments?pageSize=100"
+commentsPath : Int -> Int -> String
+commentsPath issueId page =
+    "issues/" ++ String.fromInt issueId ++ "/comments?pageSize=100&page=" ++ String.fromInt page
 
 
 activityPath : Int -> String
@@ -294,16 +300,120 @@ activityPath issueId =
     "issues/" ++ String.fromInt issueId ++ "/activity?pageSize=100"
 
 
-postComment : Int -> String -> String -> (Result Failure Comment -> msg) -> Cmd msg
-postComment issueId key body toMsg =
+postComment : Int -> String -> String -> Maybe Int -> (Result Failure Comment -> msg) -> Cmd msg
+postComment issueId key body parent toMsg =
     Api.send
         { method = "POST"
         , path = "issues/" ++ String.fromInt issueId ++ "/comments"
-        , body = Just (E.object [ ( "body", E.string body ) ])
+        , body =
+            Just
+                (E.object
+                    (( "body", E.string body )
+                        :: (case parent of
+                                Just id ->
+                                    [ ( "parent", E.int id ) ]
+
+                                Nothing ->
+                                    []
+                           )
+                    )
+                )
         , key = Just key
         }
         Api.commentDecoder
         toMsg
+
+
+{-| Change the text of one own comment, from the version the page last read.
+-}
+editComment : Int -> Int -> String -> String -> (Result Failure Comment -> msg) -> Cmd msg
+editComment commentId version body key toMsg =
+    Api.send
+        { method = "PUT"
+        , path = "comments/" ++ String.fromInt commentId
+        , body = Just (E.object [ ( "body", E.string body ), ( "version", E.int version ) ])
+        , key = Just key
+        }
+        Api.commentDecoder
+        toMsg
+
+
+{-| Remove a comment; its place and replies stay and the body goes.
+-}
+deleteComment : Int -> Int -> String -> (Result Failure Comment -> msg) -> Cmd msg
+deleteComment commentId version key toMsg =
+    Api.send
+        { method = "DELETE"
+        , path = "comments/" ++ String.fromInt commentId ++ "?version=" ++ String.fromInt version
+        , body = Nothing
+        , key = Just key
+        }
+        Api.commentDecoder
+        toMsg
+
+
+{-| Link this issue to another: `kind` is blocks, blockedBy, duplicates or relates and `target` the
+other issue's key. The answer is the issue with its links.
+-}
+addLink : Int -> String -> String -> String -> (Result Failure IssueDetail -> msg) -> Cmd msg
+addLink issueId kind target key toMsg =
+    Api.send
+        { method = "POST"
+        , path = "issues/" ++ String.fromInt issueId ++ "/links"
+        , body = Just (E.object [ ( "kind", E.string kind ), ( "target", E.string target ) ])
+        , key = Just key
+        }
+        Api.issueDetailDecoder
+        toMsg
+
+
+deleteLink : Int -> String -> (Result Failure IssueDetail -> msg) -> Cmd msg
+deleteLink linkId key toMsg =
+    Api.send
+        { method = "DELETE"
+        , path = "links/" ++ String.fromInt linkId
+        , body = Nothing
+        , key = Just key
+        }
+        Api.issueDetailDecoder
+        toMsg
+
+
+{-| Triage an untriaged issue: action is accept, duplicate (`extra` is the key it duplicates) or
+decline (`extra` is the reason).
+-}
+triage : Int -> String -> String -> String -> (Result Failure IssueDetail -> msg) -> Cmd msg
+triage issueId action extra key toMsg =
+    Api.send
+        { method = "POST"
+        , path = "issues/" ++ String.fromInt issueId ++ "/triage"
+        , body =
+            Just
+                (E.object
+                    (( "action", E.string action )
+                        :: (case action of
+                                "duplicate" ->
+                                    [ ( "of", E.string extra ) ]
+
+                                "decline" ->
+                                    [ ( "comment", E.string extra ) ]
+
+                                _ ->
+                                    []
+                           )
+                    )
+                )
+        , key = Just key
+        }
+        Api.issueDetailDecoder
+        toMsg
+
+
+{-| Issues matching a text, for the picker of a relation: at most eight, by the list's search.
+-}
+searchIssues : String -> (Result Failure (Api.Page Api.Issue) -> msg) -> Cmd msg
+searchIssues text toMsg =
+    Api.get (Api.listUrl "issues" { sort = Nothing, page = 1, pageSize = 8, search = text } []) Api.issuePageDecoder toMsg
 
 
 {-| What a PATCH answers: the whole current issue and the fields that were merged around.

@@ -4,6 +4,7 @@ import Api
 import Dict
 import Expect
 import Json.Decode as D
+import Json.Encode as E
 import Klar.Form.Submission as Submission
 import Klar.Remote as Remote
 import Test exposing (Test, describe, test)
@@ -13,7 +14,7 @@ import Url.Builder
 
 failure : Int -> Dict.Dict String String -> Api.Failure
 failure status fields =
-    { status = status, code = "x", message = "m", fields = fields, details = [] }
+    { status = status, code = "x", message = "m", fields = fields, details = [], body = E.null }
 
 
 request : { sort : Maybe ( String, Bool ), page : Int, pageSize : Int, search : String }
@@ -98,5 +99,27 @@ suite =
 
                         Err error ->
                             Expect.fail (D.errorToString error)
+            ]
+        , describe "comments, links and conflicts (S13)"
+            [ test "a comment reads its reply parent, edit time and removed flag" <|
+                \_ ->
+                    D.decodeString Api.commentDecoder """{"id":7,"issueId":1,"authorId":2,"authorName":"Mia","body":"","bodyLinked":"","parentId":3,"createdAt":1000,"editedAt":2000,"removed":true,"version":4}"""
+                        |> Result.map (\c -> { parent = c.parentId, edited = c.editedAt |> Maybe.map Time.posixToMillis, removed = c.removed, version = c.version })
+                        |> Expect.equal (Ok { parent = Just 3, edited = Just 2000, removed = True, version = 4 })
+            , test "a link of a hidden end has no key" <|
+                \_ ->
+                    D.decodeString Api.linkDecoder """{"id":1,"kind":"blocks","outgoing":false,"hidden":true,"otherId":0,"otherKey":"","otherTitle":"","otherStatus":"","otherDone":false}"""
+                        |> Result.map (\k -> ( k.hidden, k.otherKey, k.outgoing ))
+                        |> Expect.equal (Ok ( True, "", False ))
+            , test "a conflict keeps the answer, so the page reads current without a second request" <|
+                \_ ->
+                    let
+                        body =
+                            D.decodeString D.value """{"code":"conflict","current":{"n":5}}""" |> Result.withDefault E.null
+                    in
+                    { status = 409, code = "conflict", message = "m", fields = Dict.empty, details = [], body = body }
+                        |> Api.toProblem
+                        |> Remote.extension "current" (D.field "n" D.int)
+                        |> Expect.equal (Just 5)
             ]
         ]

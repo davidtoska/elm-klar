@@ -19,6 +19,8 @@ import Api exposing (Activity, Comment, Failure, Issue, IssueDetail, Label, Page
 import Context exposing (Context)
 import Dict exposing (Dict)
 import Json.Encode as E
+import Klar.CommentThread as Thread
+import Klar.ConfirmDialog as ConfirmDialog
 import Klar.InlineEdit as InlineEdit
 import Klar.MarkdownEditor as MarkdownEditor
 import Klar.Modal as Modal
@@ -26,6 +28,7 @@ import Klar.MultiSelect as MultiSelect
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Select as Select
 import Klar.Shortcut as Shortcut
+import Klar.Table as Table
 import Klar.Toast as Toast
 import Workflow
 
@@ -48,10 +51,22 @@ type alias Model =
     , detail : Remote IssueDetail
     , comments : Remote (Page Comment)
     , activity : Remote (Page Activity)
-    , commentDraft : String
-    , commentKey : Maybe String
+    , thread : Thread.State
+    , commentKey : Maybe ( String, String )
     , commentProblem : Maybe String
     , commentBusy : Bool
+    , commentsMore : Bool
+    , editing : Maybe { id : Int, version : Int, text : String, busy : Bool, problem : Maybe String }
+    , removing : Maybe { id : Int, version : Int }
+    , removeDialog : ConfirmDialog.State
+    , linkKind : Select.State String
+    , linkTarget : Select.State String
+    , linkHits : Remote (List Issue)
+    , linkBusy : Bool
+    , linkProblem : Maybe String
+    , triaging : Maybe { action : String, text : String, busy : Bool, problem : Maybe String }
+    , triageModal : Modal.State
+    , childTable : Table.State Int
     , title : InlineEdit.State
     , due : InlineEdit.State
     , status : Select.State String
@@ -80,10 +95,35 @@ type Msg
     = Refresh
     | DetailReply Int (Result Failure IssueDetail)
     | CommentsReply Int (Result Failure (Page Comment))
+    | MoreComments
+    | MoreCommentsReply Int (Result Failure (Page Comment))
     | ActivityReply Int (Result Failure (Page Activity))
-    | CommentInput String
-    | SubmitComment
-    | CommentReply Int (Result Failure Comment)
+    | ThreadMsg Thread.Msg
+    | PostComment (Thread.Submission Int)
+    | CommentPosted Int (Thread.Submission Int) (Result Failure Comment)
+    | StartEdit Int
+    | EditInput String
+    | CancelEdit
+    | SaveEdit Int Int String
+    | EditSaved Int Int (Result Failure Comment)
+    | AskRemove Int
+    | RemoveDialogMsg ConfirmDialog.Msg
+    | ConfirmRemove
+    | Removed Int (Result Failure Comment)
+    | LinkKindMsg (Select.Msg String)
+    | LinkTargetMsg (Select.Msg String)
+    | LinkHitsReply String (Result Failure (Page Issue))
+    | AddLink
+    | LinkAdded Int (Result Failure IssueDetail)
+    | RemoveLink Int
+    | LinkRemoved Int (Result Failure IssueDetail)
+    | TriageAccept
+    | TriageAsk String
+    | TriageInput String
+    | TriageModalMsg Modal.Msg
+    | TriageSubmit
+    | TriageDone Int (Result Failure IssueDetail)
+    | ChildTableMsg Table.Msg
     | PeopleReply (Result Failure (List User))
     | TitleMsg InlineEdit.Msg
     | DueMsg InlineEdit.Msg
@@ -99,7 +139,7 @@ type Msg
     | LabelsReply Int (Result Failure ProjectDetail)
     | MoveTo Workflow.Event
     | Saved Int Change (Result Failure ( IssueDetail, List String ))
-    | Conflicted Int Change (Result Failure IssueDetail)
+    | Conflicted Int Change IssueDetail
     | Retry String
     | EditDescription
     | DescriptionMsg MarkdownEditor.Msg

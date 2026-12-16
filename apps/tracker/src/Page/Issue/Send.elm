@@ -1,4 +1,4 @@
-module Page.Issue.Send exposing (addCmd, nextKey, selectStep, send, withDetail)
+module Page.Issue.Send exposing (addCmd, loadActivity, nextKey, selectStep, send, withDetail)
 
 {-| Sending one field change from the issue page, shared by `Page.Issue` and `Page.Issue.Scope`.
 -}
@@ -76,6 +76,20 @@ withDetail model run =
     case Remote.toMaybe model.detail of
         Just d ->
             run d
+
+        Nothing ->
+            ( model, Cmd.none )
+
+
+{-| Read the issue's history again, after a change.
+-}
+loadActivity : Model -> ( Model, Cmd Msg )
+loadActivity model =
+    case Remote.toMaybe model.detail of
+        Just d ->
+            ( { model | activity = Remote.refresh model.activity }
+            , Api.get (Api.Issues.activityPath d.issue.id) Api.activityPageDecoder (ActivityReply model.generation)
+            )
 
         Nothing ->
             ( model, Cmd.none )

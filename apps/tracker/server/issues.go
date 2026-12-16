@@ -172,6 +172,7 @@ type IssueDetail struct {
 	StartedAt         Moment           `json:"startedAt"`
 	ClosedAt          Moment           `json:"closedAt"`
 	Links             []LinkInfo       `json:"links"`
+	Untriaged         bool             `json:"untriaged"`
 }
 
 func issueDetail(db DB, id int64) (*IssueDetail, error) {

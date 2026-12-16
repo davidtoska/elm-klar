@@ -50,13 +50,13 @@ shows sign-in on the same address so signing in returns there.
 
 | | Bar | Now |
 |---|---|---|
-| Elm lines (src) | 8 000+ | 10 881 |
-| Go lines, with tests and seed | 6 000+ | 10 799 |
-| Go test functions | 60+ | 72 |
-| elm-test cases | 15+ | 85 |
-| Browser cases | 22+ | 16 (10 in `browser.test.mjs`, 6 in `browser-journeys.test.mjs`) |
+| Elm lines (src) | 8 000+ | 12 333 |
+| Go lines, with tests and seed | 6 000+ | 11 272 |
+| Go test functions | 60+ | 86 |
+| elm-test cases | 15+ | 88 |
+| Browser cases | 22+ | 20 (10 in `browser.test.mjs`, 10 in `browser-journeys.test.mjs`) |
 | Screens | 24+ | partial: backlog, issue, issue form, projects, sprints, board, dashboard, audit and activity, settings, sign-in |
-| Largest Elm module | 800 | `Page/Sprints.elm` 940 (S12 did not touch it); `Page/Issue.elm` 743 |
+| Largest Elm module | 800 | `Page/Sprints.elm` 940 (S12 did not touch it); `Page/Issue.elm` 791 |
 | Largest Go file | 600 | 712 (`seed_issues.go`) |
 | klar-lint | 0 and 0 | 0 errors, 0 warnings |
 | `main.js` (`--optimize`) | 3.5 MB or less | 4.37 MB, over the bar |
@@ -95,9 +95,9 @@ To run the server by hand: `go run ./server --demo --port 0 --db /tmp/tracker.sq
 
 ```sh
 npm test               # go test ./server
-npm run test:elm       # elm-test --offline: 85 cases (tests/RouteTest.elm, ApiTest.elm, RuleParamsTest.elm, WorkflowTest.elm, ListContextTest.elm)
+npm run test:elm       # elm-test --offline: 88 cases (tests/RouteTest.elm, ApiTest.elm, RuleParamsTest.elm, WorkflowTest.elm, ListContextTest.elm)
 npm run test:browser   # 10 browser cases: C1, C2, C3, C4, C4b, C4c, C4d, C9, C10, C12 (scripts/browser.test.mjs)
-node --test --test-concurrency=1 scripts/browser-journeys.test.mjs   # 6 cases: J3, J4, title states, sprint and label edits with the leave question, list context, C8
+node --test --test-concurrency=1 scripts/browser-journeys.test.mjs   # 10 cases: J2, J3, J4, J10, title states, sprint and label edits with the leave question, list context, C8, comment reply/edit/delete, the thread at scale (WEB-8, WEB-9)
 npm run verify         # elm make (optimized), go test, elm-test and the browser file
 ```
 
