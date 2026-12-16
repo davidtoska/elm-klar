@@ -80,9 +80,10 @@ func TestSmallSeedShapeAndNamedPeople(t *testing.T) {
 	}
 }
 
+// The plan (people.md 3.x seed table) has 3 650 people: 3 000 active, 40 starting, 610 who left.
 func TestFullSeedSizeAndDeterminism(t *testing.T) {
 	if testing.Short() {
-		t.Skip("the full seed takes about 25 seconds")
+		t.Skip("the full seed takes about 6 to 15 seconds")
 	}
 	counts := func() [4]int {
 		db, err := openDB(filepath.Join(t.TempDir(), "p.sqlite"))
@@ -99,7 +100,7 @@ func TestFullSeedSizeAndDeterminism(t *testing.T) {
 	if a != b {
 		t.Fatalf("the seed is not deterministic: %v and %v", a, b)
 	}
-	if a[0] != 3000 || a[1] < 10000 || a[2] < 10000 || a[3] < 3000 {
+	if a[0] != 3650 || a[1] < 10000 || a[2] < 10000 || a[3] < 3000 {
 		t.Fatalf("unexpected sizes employees=%d history=%d leave_days=%d requests=%d", a[0], a[1], a[2], a[3])
 	}
 }

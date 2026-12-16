@@ -12,7 +12,9 @@ import (
 // ones, and then the ledger through the same posting functions the handlers use,
 // so the invariant holds by construction. It runs after the records, which hold
 // the work patterns and the countries. Approval steps arrive with S9b.
-func seedLeave(tx *sql.Tx, today time.Time) error {
+func seedLeave(rawTx *sql.Tx, today time.Time) error {
+	tx := newStmtCache(rawTx)
+	defer tx.Close()
 	r := &rng{rand.New(rand.NewPCG(20260101, 9))}
 	todayS := today.Format(dateLayout)
 	rows, err := tx.Query(`SELECT id,COALESCE(manager_id,0),department_id,hire_date,work_days,country,status,birth_date FROM employees WHERE status<>'terminated' ORDER BY id`)
@@ -43,7 +45,7 @@ func seedLeave(tx *sql.Tx, today time.Time) error {
 	}
 	used := map[string]int{} // employee/type/year -> centidays of balance types already seeded
 
-	if err := seedDelegations(tx, todayS); err != nil {
+	if err := seedDelegations(rawTx, todayS); err != nil {
 		return err
 	}
 
@@ -231,7 +233,7 @@ func seedLeave(tx *sql.Tx, today time.Time) error {
 			return err
 		}
 	}
-	if err := seedComments(tx); err != nil {
+	if err := seedComments(rawTx); err != nil {
 		return err
 	}
 	return backfillLedger(tx, todayS, todayS+"T07:00:00Z")

@@ -47,6 +47,8 @@ func familyOf(dept, title string) string {
 
 func seedRecords(tx *sql.Tx, today time.Time, n int) error {
 	r := rand.New(rand.NewPCG(20260101, 8))
+	bands := newStmtCache(tx)
+	defer bands.Close()
 	if err := seedNamed(tx, today); err != nil {
 		return err
 	}
@@ -112,7 +114,7 @@ func seedRecords(tx *sql.Tx, today time.Time, n int) error {
 		if cur == "DKK" || cur == "EUR" || cur == "USD" {
 			cur = "NOK"
 		}
-		_, _, mid, _, ok := bandFor(tx, p.family, p.level, cur)
+		_, _, mid, _, ok := bandFor(bands, p.family, p.level, cur)
 		if !ok {
 			mid = 60000000
 		}
@@ -133,7 +135,7 @@ func seedRecords(tx *sql.Tx, today time.Time, n int) error {
 			p.level = 4
 		case 11:
 			p.level, p.family = 3, "engineering"
-			_, _, _, hi, _ := bandFor(tx, "engineering", 3, "NOK")
+			_, _, _, hi, _ := bandFor(bands, "engineering", 3, "NOK")
 			p.salary = hi * 96 / 100
 		}
 	}
@@ -320,7 +322,7 @@ func seedRecords(tx *sql.Tx, today time.Time, n int) error {
 				to = fmtd(pstarts[j+1].AddDate(0, 0, -1))
 			}
 			band := nullable(0)
-			if id, _, _, _, ok := bandFor(tx, p.family, p.level, strings.NewReplacer("DKK", "NOK").Replace(p.currency)); ok && j == pk {
+			if id, _, _, _, ok := bandFor(bands, p.family, p.level, strings.NewReplacer("DKK", "NOK").Replace(p.currency)); ok && j == pk {
 				band = id
 			}
 			by := int64(24)

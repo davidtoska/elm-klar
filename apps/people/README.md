@@ -55,6 +55,17 @@ leave requests and 22,700 leave days for `full`; 60 employees for `small`. Emplo
 numbers are `10000 + id`. Seed text is English. If `data/people.sqlite` was seeded by an
 older version, the start says so and changes nothing: delete the file for the new company.
 
+Seed speed (B21, modernc sqlite, `GOMAXPROCS=3`): the whole seed is one transaction. A CPU
+profile of one full `seedDemo` showed about 60 % of the time in `seedLeave`, and in it about half
+in SQLite parsing the same statements again (`tx.Exec` of the request, day, ledger and
+approval statements and the lookup queries, some 90 000 calls). `seed_stmts.go` (`stmtCache`)
+prepares each distinct statement once; `seedLeave` (and with it `backfillLedger`) and the band
+lookups of `seedRecords` run through it. Before: 15.0 s for one full seed under load (a profile
+run; the lane brief reports over 10 minutes for two seeds on a loaded machine). After: 6.2 s on a
+quiet machine, phases: people 1.9 s, org 0.16 s, records 0.5 s, leave 3.4 s, backfill 0.23 s. The
+database file after one full seed is not measured here (not recorded). Seed content and
+determinism are unchanged (same random streams, same statements, same order).
+
 ## Demo users
 
 All data is fictional. Passwords are stored as salted PBKDF2-SHA256 hashes.
