@@ -731,7 +731,11 @@ field the text of its "Available" box after the same pause (draw it with
 records, give the select `Select.serverSearch` and fetch the options when the
 text changes: compare it before and after `update`. It follows the box after a
 pause of 300 ms in the typing, so write no debounce of your own, and send the
-text with the request so that a late answer to an old text can be dropped.
+text with the request so that a late answer to an old text can be dropped. There
+is no "query changed" message and no stored previous text: the comparison above
+is the pattern. `query` is `""` as soon as the list closes, also after the user
+chose an option, so an option that needs the typed text (a "Create bolt" row)
+must read it while the list is open and keep it in your model.
 
     FormMsg inner ->
         let

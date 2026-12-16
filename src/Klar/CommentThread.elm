@@ -80,7 +80,9 @@ comment by Kari"), so a list of buttons is not N times the same. A comment is
 not measured again when only its width changes (a window resize or a side panel
 that opens): until it is pressed, a body that now fits keeps its button and fade,
 and nothing is hidden. There is no function to measure again after a resize;
-the thread measures again when the comments change. The cut is not configurable.
+the thread measures again when the comments change. After a resize the app does
+nothing: a body that now needs the cut but was measured to fit is shown whole
+(nothing is hidden), and a press on a button measures that body again. The cut is not configurable.
 
 **Kinds of entry.** A `comment` is a public reply. `internal True` marks an
 internal note (a helpdesk note only staff see): it gets a tinted box, an
