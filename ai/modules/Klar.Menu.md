@@ -227,6 +227,14 @@ Opens the menu with the first item that can be picked highlighted, as the
 keyboard opens it, and moves keyboard focus into it. Use it to open the menu from
 your own code, from a keyboard shortcut for example.
 
+The menu opens beside its button, so the command first brings the button into view
+when it is not: it scrolls the page and every scrolling box around the button (an
+`AppShell` main area, a table, a drawer) as the browser does for an element that
+takes focus, and then puts focus in the menu, which is drawn next to the visible
+button. A button already in view scrolls nothing. A mouse user therefore sees the
+menu that the shortcut opened even when its button was scrolled away. Run the
+command (`Cmd.map`) for this; the state alone only marks the menu open.
+
 ### `close`
 
 ```elm

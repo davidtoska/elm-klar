@@ -153,6 +153,13 @@ gallery first used. If you built against a source checkout, change these before 
 - `UploadQueue.addImmediately`: a fully accepted pick, drop or paste goes straight to `onAdd`
   (one tap on a phone).
 - `NotificationCenter.unreadCount`: the server's unread count in the status of a paged inbox.
+- `MarkdownEditor.onCtrlEnter`: Ctrl+Enter (Cmd+Enter on a Mac) sends a message, the same
+  attribute as `TextArea.onCtrlEnter`; a plain Enter is still a new line.
+- `Menu.open` (and `SplitButton.open`, a table row's Shift+F10 menu) first brings a button
+  scrolled out of view, in the page or in a scrolling box, into view, so the menu is never
+  drawn beside an off-screen button.
+- `CommentThread` cuts a long comment after six lines with Show more / Show less
+  (`Klar.ShowMore`); the composer's id `<id>-draft` is documented for `Klar.focus`.
 
 ### Tables and data grid
 
@@ -201,6 +208,9 @@ gallery first used. If you built against a source checkout, change these before 
   as the user types (request out, answer in through `options`; each written text keeps the
   option it named; Alt+Down tries a failed search again). `DataGrid.computed` is a
   read-only column that follows the row's unsaved cells.
+- `DataGrid.focusCell` focuses a given cell, also before the grid was ever focused and in
+  a `virtual` grid (a row not drawn yet is scrolled to); an open edit on another cell ends
+  as Tab ends it.
 
 ### Forms
 
@@ -296,6 +306,12 @@ gallery first used. If you built against a source checkout, change these before 
 - A field's problem that appears while a press is held (leaving an empty required field by
   pressing Next or Save below it) takes its room only when the press ends, so the button
   does not move away and the click is not lost.
+- `Spec.password` and `Form.passwordInput`: a password kept exactly as typed (never
+  trimmed), `new-password` by default, hidden again when the values go out, its value
+  never in the form's text.
+- `Form.summary` lists a step's problems only after a try (submit, advance, reveal,
+  rejected) and until they are fixed; leaving a field shows its problem at the field only.
+  A successful `finish` clears `attempted`.
 
 ### Accessibility
 
@@ -331,6 +347,8 @@ gallery first used. If you built against a source checkout, change these before 
 
 ### Dependencies and tooling
 
+- The stylesheet is written in `css/<Group>.css` and generated into compact Elm strings
+  (`npm run gen:css`): about 112 KB less in every application's optimized `main.js`.
 - Only the official `elm/*` packages: `core`, `html`, `browser`, `json`, `time`, `url`
   (application navigation and leave guards) and `file` (file controls hand values to
   applications; table CSV export uses `File.Download.string`). No ports, JavaScript or

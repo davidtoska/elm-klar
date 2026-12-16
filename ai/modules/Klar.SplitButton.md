@@ -107,7 +107,13 @@ While the button is `loading` the main part shows a spinner and does nothing, an
 the arrow cannot open the menu; with `disabled` both parts are dimmed and do
 nothing. In both cases the parts are `aria-disabled` and stay in the tab order, so
 a user who has just picked an item (or pressed the main part) keeps the keyboard
-focus. A menu that is open when this happens stays open and working until it is
+focus. This is the same as `Button.ariaDisabled`, on purpose: neither part gets
+the HTML `disabled` attribute, so `element.disabled` is `false` and a test must
+check `aria-disabled="true"` (and the class `klar-button--disabled`) instead. A
+click, Enter or Space on a disabled main part sends nothing, and on a disabled
+arrow they do not open the menu (the handlers are not attached to the main part;
+the arrow ignores them and `update` refuses to open); `ArrowDown`, `ArrowUp` and
+`Alt+ArrowDown` open nothing either. A menu that is open when this happens stays open and working until it is
 closed (`close`, `Escape`, a click outside): the state is never faked. If the
 items go away while the menu is open, the empty menu stays until it is closed,
 and focus then goes to the main part. The look (`primary`, `secondary`, `ghost`,
@@ -328,9 +334,10 @@ disabled : Bool -> Attribute msg
 ```
 
 Turns both parts off: they are dimmed, send nothing and cannot open the menu,
-and screen readers hear that they are unavailable (`aria-disabled`). They stay in
-the tab order, so a split button that is disabled while the user is on it keeps
-the focus. A menu that is open stays open until it is closed. The default is
+and screen readers hear that they are unavailable (`aria-disabled="true"`). Neither
+part has the HTML `disabled` attribute (as `Button.ariaDisabled`), so test it with
+`aria-disabled`, not `.disabled`. They stay in the tab order, so a split button
+that is disabled while the user is on it keeps the focus. A menu that is open stays open until it is closed. The default is
 `False`.
 
 ### `menuLabel`

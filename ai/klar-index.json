@@ -1082,12 +1082,12 @@
         "build"
       ],
       "related": [
+        "Klar.Validate",
         "Klar.Date",
         "Klar.Form",
         "Klar.Money",
         "Klar.Recurrence",
-        "Klar.Rule",
-        "Klar.Validate"
+        "Klar.Rule"
       ],
       "keywords": [
         "spec",
@@ -4908,7 +4908,8 @@
       "related": [
         "Klar.Menu",
         "Klar.Card",
-        "Klar.RemoteView"
+        "Klar.RemoteView",
+        "Klar.ShowMore"
       ],
       "keywords": [
         "comment thread",

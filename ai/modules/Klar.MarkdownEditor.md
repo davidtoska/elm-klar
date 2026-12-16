@@ -40,6 +40,7 @@ disabled : Bool -> Attribute msg
 readOnly : Bool -> Attribute msg
 onFocus : msg -> Attribute msg
 onBlur : msg -> Attribute msg
+onCtrlEnter : msg -> Attribute msg
 
 -- Layout and preview
 tabbed : Attribute msg
@@ -127,11 +128,14 @@ twice undoes itself. Bold, italic and link also have the keyboard shortcuts
 `Ctrl B`, `Ctrl I` and `Ctrl K` (`Cmd` on a Mac), on every keyboard layout (on one
 that does not write Latin letters the physical key counts), while their tool is in the
 toolbar. Those, and `Ctrl Z`, `Ctrl Y` and
-`Ctrl Shift Z` while the text is exactly what the last button left (see below), are
-the only keys the text area takes over; every other key is the browser's. A key the
+`Ctrl Shift Z` while the text is exactly what the last button left (see below), and
+`Ctrl Enter` (`Cmd Enter`) when you give `onCtrlEnter` (the usual key to send a
+comment or a reply), are the only keys the text area takes over; every other key is
+the browser's, so a plain Enter is always a new line. A key the
 text area takes over goes no further: when the application has a shortcut of its own on
 `Ctrl K` (a command palette), the cursor in the text gets the link and the palette does
-not open as well.
+not open as well. To send with `Ctrl Enter`, give the editor `onCtrlEnter SendReply`
+rather than a page-level `Klar.Shortcut`.
 
 **What cannot be done in plain Elm, and what is done about it.** A text area has a
 selection, and an application cannot read or write it without JavaScript. The editor
@@ -470,6 +474,27 @@ onBlur : msg -> Attribute msg
 
 Sends this message when the text area loses the focus: a good moment to check
 the text, so that an error does not appear while the user is still typing.
+
+### `onCtrlEnter`
+
+```elm
+onCtrlEnter : msg -> Attribute msg
+```
+
+Sends this message when the user presses Ctrl+Enter (Cmd+Enter on a Mac) in
+the text area, the usual key to send a comment or a reply. The key press is
+cancelled and goes no further, so no new line is added and a page-level
+`Klar.Shortcut` on the same keys does not fire as well; a plain Enter (and
+Shift+Enter) still adds a new line, and the Enter that confirms a word in an
+input method sends nothing. The toolbar shortcuts and undo keep working beside it.
+The message carries nothing: read the text with `value`. Default: none. The same
+attribute as `TextArea.onCtrlEnter`.
+
+    MarkdownEditor.view ReplyMsg
+        [ MarkdownEditor.label "Reply"
+        , MarkdownEditor.onCtrlEnter SendReply
+        ]
+        model.reply
 
 ## Layout and preview
 

@@ -121,6 +121,7 @@ onRetrySave : (id -> msg) -> Attribute id row msg
 cellId : Ids.Ids id -> State id -> id -> ColumnId -> String
 inputId : Ids.Ids id -> State id -> id -> ColumnId -> String
 focus : State id -> Cmd Msg
+focusCell : List (Attribute id row msg) -> id -> ColumnId -> State id -> ( State id, Cmd Msg )
 focusAfterRemoval : Ids.Ids id -> State id -> List id -> id -> Cmd Msg
 ```
 
@@ -182,6 +183,11 @@ Quick path: `init`, `update`, `view` with `rowId` (required: without it the grid
             , Grid.number stock { header = "In stock", get = .stock, set = \v p -> { p | stock = v } } |> Grid.whole |> Grid.range 0 100000
             ]
         ]
+
+The type variables are in the order of [Klar.Table](Klar.Table.md): `id` is the type of a
+row's id (`String` with `Ids.string`, see `rowId`), `row` is your record and `msg` your
+application's message; a `Column row` (`Grid.Column Product`) sends no message of yours,
+`Attribute id row msg` (for `onRetry`, `onRetrySave`) and `State id` add what they need.
 
 Give `changes`, `problems`, `canSave`, `accept` and `rejected` the same attributes as `view`. Draw the
 save button disabled while `canSave` is `False`.
@@ -1299,6 +1305,53 @@ drawn in a `virtual` grid), else to the grid itself (the id given to `init`). Us
 `Klar.Table.focus`: a bar of actions on the grid that went away, say.
 
     ( model, Cmd.map GridMsg (Grid.focus model.grid) )
+
+### `focusCell`
+
+```elm
+focusCell : List (Attribute id row msg) -> id -> ColumnId -> State id -> ( State id, Cmd Msg )
+```
+
+Makes a cell the focused one and moves keyboard focus to it, also before the user
+has been in the grid: the row by its id (as in `rowId`), the column by its `ColumnId`.
+Use it to start the user on another cell than the first one (the code column, past a
+`pinned` name column) when the rows first come, or to bring them to a row the
+application just added. Give it the same attributes as `view`.
+
+It always moves the keyboard focus, wherever it is on the page: call it on a step
+the user took (the first load, "Add row"), never on a refresh or a late answer, which
+would pull the keyboard out of a search box mid-word. It changes the state, so it
+returns one, as `update` does: keep the state and map the command with the grid's
+message.
+
+    ProductsLoaded result ->
+        let
+            next =
+                { model | products = Remote.settle model.products result }
+
+            -- only when the rows come for the first time, not on a refresh
+            firstLoad =
+                Remote.toMaybe model.products == Nothing
+
+            ( grid, cmd ) =
+                case ( firstLoad, Remote.toMaybe next.products |> Maybe.andThen List.head ) of
+                    ( True, Just product ) ->
+                        Grid.focusCell (gridAttributes next) product.sku price next.grid
+
+                    _ ->
+                        ( next.grid, Cmd.none )
+        in
+        ( { next | grid = grid }, Cmd.map GridMsg cmd )
+
+The cell takes the grid's Tab stop, the range ends, and the focus moves there as Tab
+moves it: an edit still open on another cell ends as Tab ends it (its text kept, one
+undo step, a `serverChoice` cell keeping the option its text names), and the grid and
+the page scroll the cell into view, clear of the `pinned` columns. In a `virtual` grid
+the rows are scrolled to it first, so a row far below what is drawn is drawn and
+focused. On the cell being edited the edit stays open and the focus goes to its text
+box. A row that is not in the rows (or no rows yet, as while `Loading`), a column that
+is not in the grid and a grid without `rowId` change nothing and move no focus. To
+focus the cell the grid already has, use `focus`.
 
 ### `focusAfterRemoval`
 

@@ -100,6 +100,7 @@ bind : Locale.Locale -> (Msg -> msg) -> Form step fields values -> State step ->
 textInput : View msg -> Field String -> List (TextInput.Attribute msg) -> Html msg
 textArea : View msg -> Field String -> List (TextArea.Attribute msg) -> Html msg
 markdownEditor : View msg -> Field String -> List (MarkdownEditor.Attribute msg) -> Html msg
+passwordInput : View msg -> Field String -> List (PasswordInput.Attribute msg) -> Html msg
 numberInput : View msg -> Field (Maybe Float) -> List (NumberInput.Attribute msg) -> Html msg
 select :
     View msg
@@ -470,6 +471,7 @@ types, so nothing is parsed twice:
 | Kind (`Klar.Form.Spec`) | Value | Drawn with |
 |---|---|---|
 | `text` | `String` | `textInput`, `textArea`, `markdownEditor` |
+| `password` | `String`, as typed | `passwordInput` |
 | `number` | `Float` | `numberInput` |
 | `choice` | your id type | `select`, `autocomplete`, `treeSelect`, `radio`, `segmented` |
 | `choices` | a list of your ids | `multiSelect`, `multiTreeSelect`, `transfer` |
@@ -932,7 +934,11 @@ field of every step and every row, so one flag is enough for the leave guard.
 markClean : State step -> State step
 ```
 
-The values now become the baseline, after a load or a successful save.
+The values now become the baseline, after a load or a successful save. It
+changes nothing else: the steps already tried stay tried (an autosave in the
+middle of a wizard keeps the summary and the problems of `outside`), so a form
+that settles its own save and wants to start over calls `revert` after it, or
+uses `finish`, whose success does both.
 
 ### `revert`
 
@@ -1018,7 +1024,9 @@ Field keys use `Spec.serverKey` (by
 default the label's local key); a handle's `domId` also addresses that field,
 and `group.position.field` (`lines.2.debit`, from 0) a field in a row.
 Unrecognized keys stay visible in the summary without a broken focus link.
-Success marks only the submitted values clean. Older or duplicate replies are
+Success marks only the submitted values clean and starts the form over as
+untried: no step is `attempted`, and the summary waits for the next try (a
+field left with a problem afterwards shows it at the field only). Older or duplicate replies are
 ignored within this state; the application still correlates record/editor sessions.
 
 ### `submission`
@@ -1306,7 +1314,8 @@ value and shows only if it comes back; an answer about a value never asked
 about and not in the field changes nothing. `Ok ()` leaves the field without a
 problem; `Err message` is the field's problem at once and stops `submit`, as a
 problem from `rejected` does, but without revealing the other problems or moving
-the focus. It stands until the value changes. Write the message in the user's
+the focus. It is at the field at once and joins the summary once the step has
+been tried. It stands until the value changes. Write the message in the user's
 language. While typing use `answered`; for the reply to Save, `finish` or
 `rejected`.
 
@@ -1363,7 +1372,8 @@ attempted : Form step fields values -> step -> State step -> Bool
 ```
 
 `True` when the user has tried to leave this step (with `advance`) or the
-problems were revealed (`reveal`, `rejected`). Something you draw yourself that
+problems were revealed (`reveal`, `rejected`, a `submit` with problems), until a
+successful `finish` or `revert`. Something you draw yourself that
 shows problems only after a try, such as the rule builder, asks it.
 
 ### `advance`
@@ -1519,6 +1529,62 @@ mark, error, language and blur are set by the form; the others (`MarkdownEditor.
 `maxLength`, `sideBySide`, `preview`) are the application's.
 
     Form.markdownEditor view fields.body [ MarkdownEditor.rows 12, MarkdownEditor.maxLength 20000 ]
+
+### `passwordInput`
+
+```elm
+passwordInput : View msg -> Field String -> List (PasswordInput.Attribute msg) -> Html msg
+```
+
+A [Klar.PasswordInput](Klar.PasswordInput.md) for a `Spec.password` field: a
+password an administrator gives a new account, or a user's new password. The
+value is never trimmed (see `Spec.password`); `Spec.required`, `Spec.rules`
+(`Validate.minLength 12`), `Spec.checkFields` ("the two passwords match"), server
+problems, `revert` and the lock while saving work as for `textInput`. Given a
+field of another kind it draws an error naming the field.
+
+The input is `type="password"`, with a show/hide button whose name says what it
+does ("Show password", "Hide password", in the language of `Form.bind`) and a
+Caps Lock warning. The form keeps whether the password is shown, and `submit`
+(and the save of `advance`) hides it again when the values go out, so it is not
+left on screen.
+
+**New or current.** The field is `autocomplete="new-password"` by default, so a
+password manager offers to generate and save one; that is what a form that
+creates or changes an account wants. A form that asks for the password the user
+already has (to confirm a change of e-mail address) passes
+`PasswordInput.currentPassword`, which wins. The application's other attributes
+(`PasswordInput.strengthMeter`, `placeholder`, `size`) are its own; the id,
+label, hint, required mark, error, language and blur are set by the form.
+
+**The value is never shown as text.** The form puts no value into text it draws:
+the summary, the field's error, `problems`, `problemText` and the status line
+carry the label and the rule's message ("Password: Must be at least 12
+characters"), never what was typed, and the built-in rules of
+[Klar.Validate](Klar.Validate.md) never quote the value. Only `get` and `toValues`
+give it, to the application. So a review step or a list of changes you draw
+yourself must mask it (show "Set" or dots), and a `Validate.customWith` message
+must not quote it.
+
+    type alias Fields =
+        { email : Form.Field String
+        , password : Form.Field String
+        }
+
+    type alias Values =
+        { email : String
+        , password : String
+        }
+
+    form : Form.Form () Fields Values
+    form =
+        Spec.define "account" Fields Values
+            |> Spec.with (Spec.text "E-mail" |> Spec.required |> Spec.rules [ Validate.email ])
+            |> Spec.with (Spec.password "Password" |> Spec.required |> Spec.rules [ Validate.minLength 12 ])
+            |> Spec.build
+
+    -- view
+    Form.passwordInput v fields.password [ PasswordInput.strengthMeter ]
 
 ### `numberInput`
 
@@ -2047,7 +2113,13 @@ summary : View msg -> Html msg
 ```
 
 The list of problems that are showing, with the labels of the declaration,
-as `FormLayout.errorSummary`: the form's own and those given to `outside`. Each line
+as `FormLayout.errorSummary`: the form's own and those given to `outside`. It
+lists the problems of a step only after a try (`submit`, `advance`, `reveal`,
+`rejected`, a refused `finish`), until the step has no problems left; then it
+waits for the next try again, and a successful `finish` and `revert` start over. In between, a field the user leaves with a problem shows it
+under the field only, so leaving a field never inserts the summary above the
+fields and moves what the user is about to click. While the summary is showing,
+a problem the user makes on a field of that step joins it. Each line
 moves the focus to its element, on another step if need be. On a step it lists
 the problems of that step; on the review step (a step with no fields) it lists
 every problem of every step, shown or not, with the step in brackets. Nothing

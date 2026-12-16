@@ -113,6 +113,27 @@ Give each thread a unique `init` id. Use `reset` when switching to another recor
 it invalidates outstanding draft acknowledgements. The root id is a stable focus
 target for the application's retry/load-more handlers (`Klar.focus`).
 
+**Ids.** The ids are made from the `init` id: the root `section` has it, the
+composer's text area has `<id>-draft` (the `init` id plus `-draft`; `"order-discussion"`
+gives `"order-discussion-draft"`) and each comment's article has `commentId`.
+Move the cursor to the composer, for a page shortcut such as `m` (`Klar.Shortcut`),
+with `Klar.focus (threadId ++ "-draft") NoOp`, where `threadId` is the id given to
+`init`. The text area is there only with `onSubmit`, and stays mounted in every
+remote state and while the preview is shown (hidden then, so focus it after
+switching back to Write).
+
+**Long comments.** A long comment body is cut after six lines, with a "Show more"
+button under it ("Vis mer" in Norwegian, from `settings`), as in
+[Klar.ShowMore](Klar.ShowMore.md); "Show less" closes it again. The button has
+`aria-expanded` and `aria-controls` naming the cut body, and keeps the focus when
+pressed. The whole text is always in the page (screen readers and find-in-page
+reach it, and the body opens when they do). Which comments are open is kept in
+this `State`, so it needs no wiring beyond `update`; `acknowledge` keeps them
+open, `reset` closes them. Only bodies over 280 characters or with six line
+breaks are candidates, and a candidate gets the button only when the page
+measures it taller than the cut (when it is drawn and after each press). The
+cut is not configurable.
+
 **Kinds of entry.** A `comment` is a public reply. `internal True` marks an
 internal note (a helpdesk note only staff see): it gets a tinted box, an
 "Internal note" label and the accessible name "Internal note by ...", so it is
@@ -281,8 +302,9 @@ False by default; `onResolve` asks the application to change it.
 type State  -- opaque: no constructors are exposed
 ```
 
-A raw draft, optional reply key, acknowledgement revision and the comment menu
-that is open (at most one). No records or functions are stored in the state.
+A raw draft, optional reply key, acknowledgement revision, the comment menu
+that is open (at most one) and which long comments are opened with "Show more".
+No records or functions are stored in the state.
 
 ### `Msg`
 
@@ -290,7 +312,8 @@ that is open (at most one). No records or functions are stored in the state.
 type Msg  -- opaque: no constructors are exposed
 ```
 
-Internal draft, preview, focus and comment-menu interactions. Route through `update`.
+Internal draft, preview, focus, comment-menu and "Show more" interactions.
+Route through `update`.
 
 ### `init`
 
@@ -298,7 +321,8 @@ Internal draft, preview, focus and comment-menu interactions. Route through `upd
 init : String -> State
 ```
 
-An empty draft. The string is a DOM id unique on the page.
+An empty draft. The string is the DOM id of the thread's root, unique on the
+page; the composer's text area gets `<id>-draft` (see the module documentation).
 
 ### `update`
 
@@ -342,7 +366,8 @@ reset : State -> State
 ```
 
 Clears the draft and target, preserving the DOM id and invalidating pending
-acknowledgements. Use when beginning a different record's discussion.
+acknowledgements. Long comments that were opened with "Show more" start closed
+again. Use when beginning a different record's discussion.
 
 ### `commentId`
 
@@ -420,6 +445,8 @@ onSubmit : (Submission id -> msg) -> Attribute id msg
 
 Adds the draft composer and explicit post button. Receives an exact snapshot;
 the application sends it, updates comments and acknowledges success. Absent by default.
+The composer's text area has the DOM id `<id>-draft` (the `init` id plus `-draft`),
+so `Klar.focus (threadId ++ "-draft") NoOp` puts the cursor in it.
 
 ### `sending`
 
