@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	klar "github.com/davidtoska/elm-klar/klar-go"
 	"io"
 	"log"
 	"mime"
@@ -15,17 +16,8 @@ import (
 	"time"
 )
 
-// Problem is the one error body of the new routes (COMMON 1.11). fields is always
-// present; current only with a 409 conflict.
-type Problem struct {
-	Status  int
-	Code    string
-	Message string
-	Fields  map[string]string
-	Current any
-}
-
-func (p *Problem) Error() string { return p.Message }
+// Problem is klar-go's error body {code, message, fields, current} with the HTTP status (K1a).
+type Problem = klar.Problem
 
 func newProblem(status int, code, message string) *Problem {
 	return &Problem{Status: status, Code: code, Message: message, Fields: map[string]string{}}

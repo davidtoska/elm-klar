@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	klar "github.com/davidtoska/elm-klar/klar-go"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -191,3 +192,6 @@ func (h *testHost) plain(path string) (int, http.Header) {
 	resp.Body.Close()
 	return resp.StatusCode, resp.Header
 }
+
+// Hashing hundreds of seeded users at the production cost would take minutes (COMMON 1.5).
+func init() { klar.PasswordRounds = 1000 }

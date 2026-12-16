@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"fmt"
+	klar "github.com/davidtoska/elm-klar/klar-go"
 	"os"
 	"sort"
 	"strconv"
@@ -96,8 +97,11 @@ func (d *state) findUser(email string) *user {
 	return nil
 }
 
-func passwordHash(password, salt string) (string, error) {
-	// Node's former crypto.scryptSync used these defaults and the hex salt as text.
+// legacyPasswordHash is the scrypt hash of the JSON stores this app imported before klar-go.
+// KLAR-GO GAP: klar.CheckPassword reads only its own pbkdf2 text, so a user imported from a
+// legacy store keeps its scrypt hash and salt until the app's own code replaces them; every
+// new password is klar.HashPassword.
+func legacyPasswordHash(password, salt string) (string, error) {
 	key, err := scrypt.Key([]byte(password), []byte(salt), 16384, 8, 1, 32)
 	if err != nil {
 		return "", err
@@ -105,16 +109,15 @@ func passwordHash(password, salt string) (string, error) {
 	return hex.EncodeToString(key), nil
 }
 func passwordMatches(u *user, password string) bool {
-	hash, err := passwordHash(password, u.Salt)
+	if strings.HasPrefix(u.Hash, "pbkdf2$") {
+		return klar.CheckPassword(password, u.Hash)
+	}
+	hash, err := legacyPasswordHash(password, u.Salt)
 	return err == nil && subtle.ConstantTimeCompare([]byte(hash), []byte(u.Hash)) == 1
 }
 func (d *state) createUser(name, email, password, zone string) (*user, error) {
-	u := &user{Name: strings.TrimSpace(name), Email: strings.ToLower(strings.TrimSpace(email)), Salt: newID() + newID()[:8], TimeZone: first(zoneOrEmpty(zone), "UTC")}
-	var err error
-	u.Hash, err = passwordHash(password, u.Salt)
-	if err != nil {
-		return nil, err
-	}
+	u := &user{Name: strings.TrimSpace(name), Email: strings.ToLower(strings.TrimSpace(email)), TimeZone: first(zoneOrEmpty(zone), "UTC")}
+	u.Hash = klar.HashPassword(password)
 	d.Users = append(d.Users, u)
 	d.createCalendar(u, object{"id": u.Email, "summary": u.Name, "timeZone": u.TimeZone})
 	return u, nil
