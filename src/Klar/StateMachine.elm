@@ -214,6 +214,9 @@ the same state) and cannot take focus back: send focus to the machine itself wit
     import Klar.Settings as Settings
     import Klar.StateMachine as Machine
 
+    type Event
+        = Cancel
+
     -- model:   confirm : ConfirmDialog.State   (ConfirmDialog.init "cancel-dialog")
     --          pending : Maybe Event
 

@@ -13,6 +13,8 @@ Do not use when: a person only needs to inspect changes; use `Klar.Diff` or `Kla
 Quick path: `field` (or `fieldWith`), `init`, `update`, `view`, `resolved`
 
     import Klar.ConflictResolver as ConflictResolver
+    import Klar.Locale exposing (Locale)
+    import Klar.Money as Money exposing (Money)
 
     -- model: { conflict : ConflictResolver.State } -- ConflictResolver.init "order-conflict"
     -- update:
@@ -43,18 +45,18 @@ field's versions in one function of the model, used both for the field list and
 when reading back, and read every typed field on apply:
 
     priceVersions : Model -> { base : Maybe Money, yours : Maybe Money, theirs : Maybe Money }
-    priceVersions model =
-        { base = model.loaded.price, yours = Form.get formFields.price model.form, theirs = model.latest.price }
+    priceVersions page =
+        { base = page.loaded.price, yours = Form.get formFields.price page.form, theirs = page.latest.price }
 
     cooledVersions : Model -> { base : Maybe Bool, yours : Maybe Bool, theirs : Maybe Bool }
-    cooledVersions model =
-        { base = Just model.loaded.cooled, yours = Just (Form.get formFields.cooled model.form), theirs = Just model.latest.cooled }
+    cooledVersions page =
+        { base = Just page.loaded.cooled, yours = Just (Form.get formFields.cooled page.form), theirs = Just page.latest.cooled }
 
     conflictFields : Locale -> Model -> List (ConflictResolver.Field OrderField)
-    conflictFields locale model =
-        [ ConflictResolver.field Note "Dispatch note" (noteVersions model)
-        , ConflictResolver.fieldWith (Money.toString locale) Price "Price" (priceVersions model)
-        , ConflictResolver.fieldWith yesNo Cooled "Cooled" (cooledVersions model)
+    conflictFields locale page =
+        [ ConflictResolver.field Note "Dispatch note" (noteVersions page)
+        , ConflictResolver.fieldWith (Money.toString locale) Price "Price" (priceVersions page)
+        , ConflictResolver.fieldWith yesNo Cooled "Cooled" (cooledVersions page)
         ]
 
     -- update, after the apply click (the payload's text is not used):
