@@ -1,0 +1,318 @@
+module Shell.Palette exposing (Action(..), Model, Msg, init, open, overlay, remember, shortcutKeys, update)
+
+{-| The command palette (Ctrl+K): navigation and actions by permission, the records the search
+finds (`CommandPalette.remote`, asked when the typing pauses and answered only if the text is
+still the palette's), and the records opened last. A pasted organisation number, slug or email
+gives an exact "Go to" hit that comes first, so one Enter lands on it.
+-}
+
+import Api
+import Api.Search as Search exposing (Hit)
+import Context exposing (Context, Out(..))
+import Copy.Shell as Texts
+import Klar.CommandPalette as CommandPalette
+import Klar.Icon as Icon
+import Klar.Locale as Locale
+import Klar.Overlay exposing (Overlay)
+import Klar.Remote as Remote exposing (Remote)
+import Klar.Settings as Settings
+import Klar.Shortcut as Shortcut
+import Klar.Theme as Theme
+import Route exposing (Route)
+
+
+type alias Model =
+    { state : CommandPalette.State
+    , hits : Remote (List Hit)
+    , recent : List Hit
+    }
+
+
+type Msg
+    = Inner CommandPalette.Msg
+    | Got String (Result Api.Failure (List Hit))
+    | Retry
+
+
+{-| What a picked item asks of Main.
+-}
+type Action
+    = GoTo String
+    | OpenHit Hit
+    | Choose String String
+    | StopViewing
+
+
+init : Model
+init =
+    { state = CommandPalette.init "palette", hits = Remote.NotAsked, recent = [] }
+
+
+open : Model -> ( Model, Cmd Msg )
+open model =
+    let
+        ( state, cmd ) =
+            CommandPalette.open "" model.state
+    in
+    ( { model | state = state, hits = Remote.NotAsked }, Cmd.map Inner cmd )
+
+
+{-| A record that was opened from the palette or the Search page, newest first, five at most.
+-}
+remember : Hit -> Model -> Model
+remember hit model =
+    { model | recent = hit :: List.filter (\other -> other.kind /= hit.kind || other.id /= hit.id) model.recent |> List.take 5 }
+
+
+sameText : String -> Model -> Bool
+sameText text model =
+    text == CommandPalette.query model.state
+
+
+update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
+update context msg model =
+    let
+        locale =
+            Settings.locale context.settings
+    in
+    case msg of
+        Inner inner ->
+            let
+                ( state, cmd ) =
+                    CommandPalette.update inner model.state
+
+                text =
+                    CommandPalette.query state
+            in
+            if text /= CommandPalette.query model.state then
+                if String.length text < 2 then
+                    ( { model | state = state, hits = Remote.NotAsked }, Cmd.map Inner cmd, [] )
+
+                else
+                    ( { model | state = state, hits = Remote.Loading }
+                    , Cmd.batch [ Cmd.map Inner cmd, Search.request locale text (Got text) ]
+                    , []
+                    )
+
+            else
+                ( { model | state = state }, Cmd.map Inner cmd, [] )
+
+        Got asked result ->
+            if not (sameText asked model) then
+                ( model, Cmd.none, [] )
+
+            else
+                case result of
+                    Ok hits ->
+                        ( { model | hits = Remote.Loaded hits }, Cmd.none, [] )
+
+                    Err failure ->
+                        if failure.status == 401 then
+                            ( model, Cmd.none, [ SessionEnded ] )
+
+                        else
+                            ( { model | hits = Remote.fromResult (Err (Api.toProblem failure)) }, Cmd.none, [] )
+
+        Retry ->
+            let
+                text =
+                    CommandPalette.query model.state
+            in
+            ( { model | hits = Remote.Loading }, Search.request locale text (Got text), [] )
+
+
+{-| The keys written next to the commands; the same list is what `Main` listens to.
+-}
+shortcutKeys : { dashboard : Shortcut.Keys, tenants : Shortcut.Keys, audit : Shortcut.Keys, settings : Shortcut.Keys }
+shortcutKeys =
+    let
+        g key =
+            Shortcut.sequence [ Shortcut.char 'g', Shortcut.char key ]
+    in
+    { dashboard = g 'd', tenants = g 't', audit = g 'a', settings = g 's' }
+
+
+type alias Entry =
+    { route : Route
+    , label : String
+    , icon : Icon.Icon
+    , keys : Maybe Shortcut.Keys
+    }
+
+
+entries : Context -> List Entry
+entries context =
+    let
+        locale =
+            Settings.locale context.settings
+
+        entry route icon keys =
+            { route = route, label = Route.title locale route, icon = icon, keys = keys }
+
+        allowed permission =
+            Context.can context permission
+    in
+    (case ( context.user.kind, context.tenantId ) of
+        ( "staff", _ ) ->
+            List.filterMap identity
+                [ whenTrue (allowed "report.read") (entry Route.Home Icon.home (Just shortcutKeys.dashboard))
+                , whenTrue (allowed "tenant.read") (entry Route.Tenants Icon.building (Just shortcutKeys.tenants))
+                , whenTrue (allowed "audit.read") (entry Route.Impersonations Icon.eye Nothing)
+                , whenTrue (allowed "audit.read") (entry Route.Audit Icon.history (Just shortcutKeys.audit))
+                ]
+
+        ( _, Just id ) ->
+            List.filterMap identity
+                [ Just (entry (Route.Tenant id) Icon.building (Just shortcutKeys.dashboard))
+                , whenTrue (allowed "member.read") (entry (Route.TenantMembers id) Icon.users Nothing)
+                , whenTrue (allowed "member.read") (entry (Route.TenantInvitations id) Icon.mail Nothing)
+                , whenTrue (allowed "role.read") (entry (Route.TenantRoles id) Icon.shield Nothing)
+                , whenTrue (allowed "security.read") (entry (Route.TenantSupport id) Icon.lock Nothing)
+                , whenTrue (allowed "org.audit") (entry (Route.TenantAudit id) Icon.history (Just shortcutKeys.audit))
+                ]
+
+        _ ->
+            []
+    )
+        ++ List.filterMap identity
+            [ whenTrue (not context.viewing) (entry Route.Profile Icon.user Nothing)
+            , Just (entry Route.Appearance Icon.settings (Just shortcutKeys.settings))
+            , Just (entry Route.Search Icon.search Nothing)
+            ]
+
+
+whenTrue : Bool -> a -> Maybe a
+whenTrue condition value =
+    if condition then
+        Just value
+
+    else
+        Nothing
+
+
+hitItem : Context -> (Action -> msg) -> Hit -> CommandPalette.Item msg
+hitItem context run hit =
+    CommandPalette.item hit.label (run (OpenHit hit))
+        |> CommandPalette.withDescription (Texts.hitKind (Settings.locale context.settings) hit.kind ++ ": " ++ hit.description)
+        |> CommandPalette.withIcon
+            (if hit.kind == "member" then
+                Icon.user
+
+             else
+                Icon.building
+            )
+        |> CommandPalette.withId (hit.kind ++ "-" ++ String.fromInt hit.id)
+
+
+overlay : Context -> (Msg -> msg) -> (Action -> msg) -> Model -> Overlay msg
+overlay context toMsg run model =
+    let
+        locale =
+            Settings.locale context.settings
+
+        navigation =
+            List.map
+                (\entry ->
+                    CommandPalette.item entry.label (run (GoTo (Route.href entry.route)))
+                        |> CommandPalette.withIcon entry.icon
+                        |> withKeys entry.keys
+                )
+                (entries context)
+
+        actions =
+            List.filterMap identity
+                [ whenTrue (Context.can context "tenant.create" && context.user.kind == "staff")
+                    (CommandPalette.item (Texts.newTenant locale) (run (GoTo (Route.href Route.TenantNew)))
+                        |> CommandPalette.withIcon Icon.plus
+                        |> CommandPalette.withKeywords [ "create", "add", "opprett" ]
+                    )
+                , case context.tenantId of
+                    Just id ->
+                        whenTrue (Context.can context "member.invite" && context.user.kind == "member")
+                            (CommandPalette.item (Texts.inviteMembers locale) (run (GoTo (Route.href (Route.TenantInviteNew id))))
+                                |> CommandPalette.withIcon Icon.userPlus
+                                |> CommandPalette.withKeywords [ "invite", "add", "inviter" ]
+                            )
+
+                    Nothing ->
+                        Nothing
+                , whenTrue context.viewing
+                    (CommandPalette.item (Texts.stopViewing locale) (run StopViewing)
+                        |> CommandPalette.withIcon Icon.logOut
+                    )
+                , Just
+                    (CommandPalette.item (Texts.switchLanguage locale)
+                        (run
+                            (Choose "locale"
+                                (if locale == Locale.en then
+                                    "nb"
+
+                                 else
+                                    "en"
+                                )
+                            )
+                        )
+                        |> CommandPalette.withIcon Icon.globe
+                        |> CommandPalette.withKeywords [ "language", "norwegian", "english", "norsk", "språk" ]
+                    )
+                , Just
+                    (CommandPalette.item (Texts.toggleDark locale)
+                        (run
+                            (Choose "mode"
+                                (if Settings.mode context.settings == Theme.Dark then
+                                    "light"
+
+                                 else
+                                    "dark"
+                                )
+                            )
+                        )
+                        |> CommandPalette.withIcon Icon.moon
+                        |> CommandPalette.withKeywords [ "theme", "light", "mode", "mørk", "lys" ]
+                    )
+                ]
+
+        navigationSection =
+            CommandPalette.section (Texts.paletteNavigation locale) navigation
+
+        actionsSection =
+            CommandPalette.section (Texts.paletteActions locale) actions
+
+        records =
+            CommandPalette.remote (Texts.paletteRecords locale) (Remote.map (List.map (hitItem context run)) model.hits)
+                |> CommandPalette.onRetry (toMsg Retry)
+                |> CommandPalette.withEmptyText (Texts.paletteEmpty locale)
+
+        exactFirst =
+            case Remote.toMaybe model.hits of
+                Just (hit :: _) ->
+                    hit.exact
+
+                _ ->
+                    False
+    in
+    CommandPalette.view (\inner -> toMsg (Inner inner))
+        [ CommandPalette.sections
+            (if exactFirst then
+                [ records, navigationSection, actionsSection ]
+
+             else
+                [ navigationSection, actionsSection, records ]
+            )
+        , CommandPalette.recent (List.map (hitItem context run) model.recent)
+        , CommandPalette.placeholder (Texts.palettePlaceholder locale)
+        , CommandPalette.ariaLabel (Texts.paletteLabel locale)
+        , CommandPalette.emptyText (Texts.paletteEmpty locale)
+        , CommandPalette.settings context.settings
+        ]
+        model.state
+
+
+withKeys : Maybe Shortcut.Keys -> CommandPalette.Item msg -> CommandPalette.Item msg
+withKeys keys item =
+    case keys of
+        Just value ->
+            CommandPalette.withShortcut value item
+
+        Nothing ->
+            item

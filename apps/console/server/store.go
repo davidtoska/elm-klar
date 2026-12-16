@@ -128,6 +128,12 @@ CREATE TABLE impersonations(
   mode TEXT NOT NULL CHECK(mode IN ('read','write')), started_at TEXT NOT NULL, ends_at TEXT NOT NULL, ended_at TEXT,
   end_reason TEXT CHECK(end_reason IN ('stopped','expired','signedOut','accessRevoked')), writes INTEGER NOT NULL DEFAULT 0);
 `},
+	{3, "notifications", `
+CREATE TABLE notifications(
+  id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), kind TEXT NOT NULL, params TEXT NOT NULL DEFAULT '{}',
+  entity TEXT NOT NULL DEFAULT '', entity_id INTEGER, tenant_id INTEGER, at TEXT NOT NULL, read_at TEXT);
+CREATE INDEX notifications_user ON notifications(user_id, at);
+`},
 }
 
 // lastSchema is the version the health route reports.

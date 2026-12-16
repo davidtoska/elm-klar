@@ -125,6 +125,7 @@ const SWEEP = [
   ['/sign-in', 'Dashboard'],
   ['/settings/profile', 'Profile'],
   ['/settings/appearance', 'Appearance'],
+  ['/search?q=nordlys', 'Search'],
   ['/no-such-page', 'Not found'],
 ];
 

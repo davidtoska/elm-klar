@@ -6,6 +6,7 @@ behind `Pages`. Every request goes through `Api`.
 -}
 
 import Api
+import Api.Search as Search
 import Api.Session exposing (DemoUser, Session)
 import Banner
 import Browser
@@ -14,6 +15,7 @@ import Browser.Navigation as Nav
 import Context exposing (Context, Out(..))
 import Copy
 import Copy.Invitations as InvitationTexts
+import Copy.Shell as ShellTexts
 import Copy.Support as SupportTexts
 import Flags
 import Html exposing (Html)
@@ -25,9 +27,12 @@ import Klar.AppShell as AppShell
 import Klar.Icon as Icon
 import Klar.Layout as Layout
 import Klar.LeaveGuard as LeaveGuard exposing (Change(..))
+import Klar.Locale exposing (Locale)
 import Klar.Menu as Menu
 import Klar.Overlay as Overlay
 import Klar.Settings as Settings exposing (Settings)
+import Klar.Shortcut as Shortcut exposing (Shortcut)
+import Klar.ShortcutHelp as ShortcutHelp
 import Klar.SideNav as SideNav
 import Klar.Text as Text
 import Klar.Theme as Theme
@@ -39,6 +44,8 @@ import Page.SignIn
 import Pages
 import Preferences
 import Route exposing (Route)
+import Shell.Bell as Bell
+import Shell.Palette as Palette
 import Task
 import Time
 import Url exposing (Url)
@@ -77,6 +84,10 @@ type alias Model =
     , pages : Pages.Model
     , guard : LeaveGuard.Guard () Route
     , live : Live.State
+    , bell : Bell.Model
+    , palette : Palette.Model
+    , help : ShortcutHelp.State
+    , shortcuts : Shortcut.State
     }
 
 
@@ -105,6 +116,16 @@ type Msg
     | VisibilityChanged Browser.Events.Visibility
     | PollTick Time.Posix
     | GotChanges (Result Api.Failure Live.Answer)
+    | BellMsg Bell.Msg
+    | PaletteMsg Palette.Msg
+    | PaletteRun Palette.Action
+    | HelpMsg ShortcutHelp.Msg
+    | ShortcutMsg Shortcut.Msg
+    | OpenPalette
+    | OpenHelp
+    | KeyGo Char
+    | KeyNew
+    | KeyEdit
 
 
 main : Program Decode.Value Model Msg
@@ -132,6 +153,12 @@ subscriptions model =
             Nothing ->
                 Sub.none
         , Browser.Events.onVisibilityChange VisibilityChanged
+        , case session model of
+            Just _ ->
+                Shortcut.subscription ShortcutMsg (shortcuts (Settings.locale model.settings)) model.shortcuts
+
+            Nothing ->
+                Sub.none
         , case session model of
             Just signedIn ->
                 if Live.isRunning model.live then
@@ -173,6 +200,10 @@ init raw url key =
       , pages = Pages.init
       , guard = LeaveGuard.initAt "leave-dialog" key Route.parse url
       , live = Live.init
+      , bell = Bell.init
+      , palette = Palette.init
+      , help = ShortcutHelp.init "shortcut-help"
+      , shortcuts = Shortcut.init
       }
     , Cmd.batch
         [ Api.request
@@ -437,8 +468,110 @@ update msg model =
                                 Pages.refresh (contextOf model signedIn) model.route answer.entities model.pages
                     in
                     applyAll outs ( { model | live = live, pages = pages }, Cmd.map PagesMsg cmd )
+                        |> reloadBell first
 
                 Nothing ->
+                    ( model, Cmd.none )
+
+        BellMsg inner ->
+            let
+                ( bell, cmd, outs ) =
+                    Bell.update model.settings model.seed inner model.bell
+            in
+            applyAll outs ( { model | bell = bell }, Cmd.map BellMsg cmd )
+
+        PaletteMsg inner ->
+            case session model of
+                Just signedIn ->
+                    let
+                        ( palette, cmd, outs ) =
+                            Palette.update (contextOf model signedIn) inner model.palette
+                    in
+                    applyAll outs ( { model | palette = palette }, Cmd.map PaletteMsg cmd )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        PaletteRun action ->
+            case action of
+                Palette.GoTo url ->
+                    apply (Go url) ( model, Cmd.none )
+
+                Palette.OpenHit hit ->
+                    apply (Go (Search.hitHref hit)) ( { model | palette = Palette.remember hit model.palette }, Cmd.none )
+
+                Palette.Choose key value ->
+                    apply (SetPreference key value) ( model, Cmd.none )
+
+                Palette.StopViewing ->
+                    update StopViewing model
+
+        HelpMsg inner ->
+            let
+                ( help, cmd ) =
+                    ShortcutHelp.update inner model.help
+            in
+            ( { model | help = help }, Cmd.map HelpMsg cmd )
+
+        OpenPalette ->
+            let
+                ( palette, cmd ) =
+                    Palette.open model.palette
+            in
+            ( { model | palette = palette }, Cmd.map PaletteMsg cmd )
+
+        OpenHelp ->
+            let
+                ( help, cmd ) =
+                    ShortcutHelp.open "" model.help
+            in
+            ( { model | help = help }, Cmd.map HelpMsg cmd )
+
+        ShortcutMsg inner ->
+            let
+                ( state, fired ) =
+                    Shortcut.update (shortcuts (Settings.locale model.settings)) inner model.shortcuts
+
+                next =
+                    { model | shortcuts = state }
+            in
+            case ( fired, session model ) of
+                ( Just fire, Just _ ) ->
+                    update fire next
+
+                _ ->
+                    ( next, Cmd.none )
+
+        KeyGo key ->
+            case session model |> Maybe.andThen (\signedIn -> keyRoute (contextOf model signedIn) key) of
+                Just route ->
+                    apply (Go (Route.href route)) ( model, Cmd.none )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        KeyNew ->
+            case session model of
+                Just signedIn ->
+                    if model.route == Route.Tenants && signedIn.user.kind == "staff" && List.member "tenant.create" signedIn.permissions then
+                        apply (Go (Route.href Route.TenantNew)) ( model, Cmd.none )
+
+                    else
+                        ( model, Cmd.none )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        KeyEdit ->
+            case ( session model, model.route ) of
+                ( Just signedIn, Route.Tenant id ) ->
+                    if Context.canInTenant (contextOf model signedIn) "org.update" then
+                        apply (Go (Route.href (Route.TenantEdit id))) ( model, Cmd.none )
+
+                    else
+                        ( model, Cmd.none )
+
+                _ ->
                     ( model, Cmd.none )
 
         GotSession (Ok signedIn) ->
@@ -520,6 +653,93 @@ reload model route =
         }
 
 
+{-| The changes poll saw new rows: the bell asks for the inbox again (not on the first answer, which
+only learns where the log is).
+-}
+reloadBell : Bool -> ( Model, Cmd Msg ) -> ( Model, Cmd Msg )
+reloadBell first ( model, cmd ) =
+    if first then
+        ( model, cmd )
+
+    else
+        let
+            ( bell, bellCmd ) =
+                Bell.load model.settings model.bell
+        in
+        ( { model | bell = bell }, Cmd.batch [ cmd, Cmd.map BellMsg bellCmd ] )
+
+
+{-| The keyboard shortcuts of COMMON 7 that exist so far: Ctrl+K, `?`, `g` then a letter, `n` on a
+list and `e` on a record. The same list is listened to and shown in the help sheet.
+-}
+shortcuts : Locale -> List (Shortcut Msg)
+shortcuts locale =
+    let
+        go key label message =
+            Shortcut.shortcut (Shortcut.sequence [ Shortcut.char 'g', Shortcut.char key ]) (ShellTexts.groupNavigation locale) label message
+    in
+    [ Shortcut.shortcut (Shortcut.mod (Shortcut.char 'k')) (ShellTexts.groupNavigation locale) (ShellTexts.shortcutPalette locale) OpenPalette
+        |> Shortcut.inInputs
+    , go 'd' (ShellTexts.shortcutDashboard locale) (KeyGo 'd')
+    , go 't' (ShellTexts.shortcutTenants locale) (KeyGo 't')
+    , go 'a' (ShellTexts.shortcutAudit locale) (KeyGo 'a')
+    , go 's' (ShellTexts.shortcutSettings locale) (KeyGo 's')
+    , Shortcut.shortcut (Shortcut.char 'n') (ShellTexts.actionsGroup locale) (ShellTexts.shortcutNew locale) KeyNew
+    , Shortcut.shortcut (Shortcut.char 'e') (ShellTexts.actionsGroup locale) (ShellTexts.shortcutEdit locale) KeyEdit
+    , Shortcut.shortcut (Shortcut.char '?') (ShellTexts.groupHelp locale) (ShellTexts.helpLabel locale) OpenHelp
+    ]
+
+
+{-| Where `g` and a letter goes for this person, if anywhere.
+-}
+keyRoute : Context -> Char -> Maybe Route
+keyRoute context key =
+    let
+        staff =
+            context.user.kind == "staff"
+    in
+    case key of
+        'd' ->
+            case context.tenantId of
+                Just id ->
+                    Just (Route.Tenant id)
+
+                Nothing ->
+                    Just Route.Home
+
+        't' ->
+            if staff && Context.can context "tenant.read" then
+                Just Route.Tenants
+
+            else
+                Nothing
+
+        'a' ->
+            case ( staff, context.tenantId ) of
+                ( True, _ ) ->
+                    if Context.can context "audit.read" then
+                        Just Route.Audit
+
+                    else
+                        Nothing
+
+                ( False, Just id ) ->
+                    if Context.can context "org.audit" then
+                        Just (Route.TenantAudit id)
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+
+        's' ->
+            Just Route.Appearance
+
+        _ ->
+            Nothing
+
+
 {-| The person is signed in: take over their preferences (and keep them for the sign-in page),
 then open the page the address names.
 -}
@@ -530,7 +750,10 @@ signedInAs signedIn model =
             Preferences.fromSession signedIn.preferences model.browserZone model.settings
 
         ( next, cmd ) =
-            enter { model | auth = SignedIn signedIn, settings = settings, zoneKey = zoneKey }
+            enter { model | auth = SignedIn signedIn, settings = settings, zoneKey = zoneKey, bell = Bell.init, palette = Palette.init }
+
+        ( bell, bellCmd ) =
+            Bell.load settings Bell.init
 
         demoCmd =
             if signedIn.demo then
@@ -547,9 +770,10 @@ signedInAs signedIn model =
             else
                 Cmd.none
     in
-    ( next
+    ( { next | bell = bell }
     , Cmd.batch
         [ cmd
+        , Cmd.map BellMsg bellCmd
         , demoCmd
         , if signedIn.impersonation == Nothing then
             savePreferences (Settings.encodePreferences settings)
@@ -702,6 +926,8 @@ signedOut ended model =
         , pages = pages
         , guard = LeaveGuard.setDirty () (Pages.isDirty pages) model.guard
         , demoUsers = []
+        , bell = Bell.init
+        , palette = Palette.init
         , shell = AppShell.setPage (Navigation.entries model.settings Nothing) model.route model.shell
       }
     , Cmd.batch
@@ -825,7 +1051,11 @@ viewShell model signedIn =
                 [ SideNav.entries (Navigation.entries model.settings (Just signedIn)), SideNav.settings model.settings ]
                 model.shell
             )
-         , AppShell.actions [ Live.button model.settings LiveToggled model.live ]
+         , AppShell.actions
+            [ Html.map BellMsg (Bell.view model.settings model.bell)
+            , Live.button model.settings LiveToggled model.live
+            ]
+         , AppShell.shortcuts (Shortcut.listen ShortcutMsg (shortcuts locale) model.shortcuts)
          , AppShell.userName signedIn.user.name
          , AppShell.userRole
             (if signedIn.user.kind == "staff" then
@@ -852,7 +1082,10 @@ viewShell model signedIn =
          , AppShell.contentMaxWidth 1400
          , AppShell.overlays
             (List.map (Overlay.map PagesMsg) (Pages.overlays (contextOf model signedIn) model.route model.pages)
-                ++ [ Toast.view ToastMsg [ Toast.settings model.settings ] model.toasts
+                ++ [ Overlay.map BellMsg (Bell.overlay model.settings model.bell)
+                   , Palette.overlay (contextOf model signedIn) PaletteMsg PaletteRun model.palette
+                   , ShortcutHelp.view HelpMsg [ ShortcutHelp.title (ShellTexts.helpTitle locale), ShortcutHelp.settings model.settings ] (shortcuts locale) model.help
+                   , Toast.view ToastMsg [ Toast.settings model.settings ] model.toasts
                    , LeaveGuard.view GuardMsg [ LeaveGuard.settings model.settings ] model.guard
                    ]
             )

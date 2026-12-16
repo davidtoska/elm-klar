@@ -1,0 +1,61 @@
+module Api.Search exposing (Hit, hitHref, request)
+
+{-| `GET /api/search?q=`: the exact "Go to" hits first, then at most eight per kind by prefix,
+only what the caller may read. The palette and the Search page both ask through here.
+-}
+
+import Api
+import Json.Decode as Decode exposing (Decoder)
+import Klar.Locale exposing (Locale)
+import Route
+import Url
+
+
+type alias Hit =
+    { kind : String
+    , id : Int
+    , tenantId : Int
+    , label : String
+    , description : String
+    , exact : Bool
+    }
+
+
+decoder : Decoder (List Hit)
+decoder =
+    Decode.field "items"
+        (Decode.list
+            (Decode.map6 Hit
+                (Decode.field "kind" Decode.string)
+                (Decode.field "id" Decode.int)
+                (Decode.field "tenantId" Decode.int)
+                (Decode.field "label" Decode.string)
+                (Decode.field "description" Decode.string)
+                (Decode.field "exact" Decode.bool)
+            )
+        )
+
+
+{-| Where a hit opens: an organisation, or a member inside its organisation.
+-}
+hitHref : Hit -> String
+hitHref hit =
+    case hit.kind of
+        "member" ->
+            Route.href (Route.TenantMember hit.tenantId hit.id)
+
+        _ ->
+            Route.href (Route.Tenant hit.id)
+
+
+request : Locale -> String -> (Result Api.Failure (List Hit) -> msg) -> Cmd msg
+request locale text toMsg =
+    Api.request
+        { locale = locale
+        , method = "GET"
+        , path = "/api/search?q=" ++ Url.percentEncode text
+        , key = ""
+        , body = Nothing
+        , decoder = decoder
+        , toMsg = toMsg
+        }

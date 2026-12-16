@@ -21,6 +21,7 @@ import Page.NotFound
 import Page.Profile
 import Page.Role
 import Page.Roles
+import Page.Search
 import Page.SupportAccess
 import Page.TenantAudit
 import Page.TenantEdit
@@ -47,6 +48,7 @@ type alias Model =
     , sessions : Page.Impersonations.Model
     , audit : Page.Audit.Model
     , tenantAudit : Page.TenantAudit.Model
+    , search : Page.Search.Model
     }
 
 
@@ -68,6 +70,7 @@ type Msg
     | SessionsMsg Page.Impersonations.Msg
     | AuditMsg Page.Audit.Msg
     | TenantAuditMsg Page.TenantAudit.Msg
+    | SearchMsg Page.Search.Msg
 
 
 init : Model
@@ -88,6 +91,7 @@ init =
     , sessions = Page.Impersonations.init
     , audit = Page.Audit.init
     , tenantAudit = Page.TenantAudit.init
+    , search = Page.Search.init
     }
 
 
@@ -147,6 +151,7 @@ type Shown
     | TenantAuditOf Int
     | Profile
     | Appearance
+    | SearchOf
     | Missing
     | Denied String
 
@@ -284,6 +289,9 @@ shown context route =
         Route.Appearance ->
             Appearance
 
+        Route.Search ->
+            SearchOf
+
         _ ->
             Missing
 
@@ -405,6 +413,13 @@ enter context route query model =
             in
             ( { model | profile = next }, Cmd.map ProfileMsg cmd, out )
 
+        SearchOf ->
+            let
+                ( next, cmd, out ) =
+                    Page.Search.enter context query model.search
+            in
+            ( { model | search = next }, Cmd.map SearchMsg cmd, out )
+
         _ ->
             ( model, Cmd.none, [] )
 
@@ -517,6 +532,13 @@ update context msg model =
             in
             ( { model | tenantAudit = next }, Cmd.map TenantAuditMsg cmd, out )
 
+        SearchMsg inner ->
+            let
+                ( next, cmd, out ) =
+                    Page.Search.update context inner model.search
+            in
+            ( { model | search = next }, Cmd.map SearchMsg cmd, out )
+
         AppearanceMsg inner ->
             ( model, Cmd.none, Page.Appearance.update inner )
 
@@ -581,6 +603,9 @@ view context route model =
 
         Appearance ->
             wrap AppearanceMsg (Page.Appearance.view context)
+
+        SearchOf ->
+            wrap SearchMsg (Page.Search.view context model.search)
 
         Denied permission ->
             { header = Html.text "", body = Page.NoAccess.view context permission }

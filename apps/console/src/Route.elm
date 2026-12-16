@@ -6,6 +6,7 @@ module Route exposing (Route(..), href, ids, parse, queryOf, title, toString)
 -}
 
 import Copy
+import Copy.Shell as Shell
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Locale exposing (Locale)
 import Url exposing (Url)
@@ -29,6 +30,7 @@ type Route
     | Impersonations
     | Audit
     | TenantAudit Int
+    | Search
     | Invite String
     | Profile
     | Appearance
@@ -88,6 +90,9 @@ toString route =
         TenantAudit id ->
             "tenants/" ++ String.fromInt id ++ "/audit"
 
+        Search ->
+            "search"
+
         Invite token ->
             "invite/" ++ token
 
@@ -142,6 +147,7 @@ parser =
         , Parser.map TenantAudit (Parser.s "tenants" </> Parser.int </> Parser.s "audit")
         , Parser.map Impersonations (Parser.s "impersonations")
         , Parser.map Audit (Parser.s "audit")
+        , Parser.map Search (Parser.s "search")
         , Parser.map Invite (Parser.s "invite" </> Parser.string)
         , Parser.map Profile (Parser.s "settings" </> Parser.s "profile")
         , Parser.map Appearance (Parser.s "settings" </> Parser.s "appearance")
@@ -205,6 +211,9 @@ title locale route =
 
         TenantAudit _ ->
             Copy.auditLog locale
+
+        Search ->
+            Shell.searchTitle locale
 
         Invite _ ->
             Copy.invitations locale

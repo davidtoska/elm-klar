@@ -265,6 +265,9 @@ WHERE u.id=? AND u.tenant_id=? AND u.kind='member'`, in.MemberID, in.TenantID).S
 		TenantID: in.TenantID, ActorKind: "staff", OnBehalfID: in.MemberID, OnBehalfName: member}); err != nil {
 		return nil, err
 	}
+	if err := c.notifyOwners(in.TenantID, kindImpersonationStarted, map[string]any{"staff": c.user.Name, "reason": in.Reason, "mode": in.Mode, "minutes": in.Minutes}, "impersonation", id); err != nil {
+		return nil, err
+	}
 	c.status = 201
 	return map[string]any{"id": id, "endsAt": ends.UnixMilli(), "mode": in.Mode}, nil
 }

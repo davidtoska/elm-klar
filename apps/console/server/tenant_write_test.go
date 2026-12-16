@@ -251,6 +251,7 @@ func TestServerMessagesNorwegian(t *testing.T) {
 		{"invitations", "POST", fmt.Sprintf("/api/tenants/%d/invitations", id), map[string]any{"invitations": []any{}}, "Inviter 1 til 50"},
 		{"impersonation", "POST", "/api/impersonations", map[string]any{"reason": "x"}, "Oppgi en grunn på minst 10 tegn"},
 		{"saved views", "PUT", "/api/saved-views/tenants", map[string]any{"own": []any{strings.Repeat("x", 70<<10)}}, "For mange lagrede"},
+		{"notifications", "POST", "/api/notifications/read", map[string]any{}, "Oppgi ids eller all"},
 	}
 	for _, c := range cases {
 		r := astrid.send(c.method, c.path, c.body)

@@ -79,6 +79,9 @@ func routeTable(demo bool) []route {
 		{kind: "read", method: "GET", pattern: "/api/tenants/{tenant}/audit", scope: "tenant", permission: "org.audit", handler: listTenantAudit},
 		{kind: "read", method: "GET", pattern: "/api/tenants/{tenant}/audit/export.csv", scope: "tenant", permission: "org.audit", handler: exportTenantAudit},
 		{kind: "read", method: "GET", pattern: "/api/changes", scope: "signedIn", handler: getChanges},
+		{kind: "read", method: "GET", pattern: "/api/notifications", scope: "signedIn", handler: listNotifications},
+		{kind: "write", method: "POST", pattern: "/api/notifications/read", scope: "signedIn", handler: readNotifications},
+		{kind: "read", method: "GET", pattern: "/api/search", scope: "signedIn", handler: search},
 		{kind: "read", method: "GET", pattern: "/api/invitations/accept/{token}", scope: "open", handler: acceptInfo},
 		{kind: "write", method: "POST", pattern: "/api/invitations/accept/{token}", scope: "open", noKey: true, handler: acceptInvitation},
 	}

@@ -8,6 +8,8 @@ Plan: `.autobuild/apps/console.md`. Specification: `SPEC.md`. Friction with Klar
 
 ## Status
 
+Slice S10 (notifications, search, command palette, shortcuts, B19 L12, 16 Dec 2026): migration 3 `notifications` and its seeder (twelve per demo user, four unread; Kari's include "support accessed your organisation"), `server/notifications.go` (`GET /api/notifications` own rows newest first with the unread count, `POST /api/notifications/read` by `ids` or `all`; reading writes no audit row; `startImpersonation` now notifies the tenant's active Owners), `server/search.go` (`GET /api/search?q=`, two characters at least, exact resolvers for slug, nine-digit organisation number and member email first, then at most eight per kind by prefix over tenants and members; a member only the own organisation and only with `org.read` / `member.read`). Client: `Shell/Bell` (`Indicator.count` on a bell, `NotificationCenter` in a `Drawer`, reloaded when the changes poll sees new rows), `Shell/Palette` (`CommandPalette`: navigation and actions by permission, `remote` records, recent records, an exact hit first), `Page/Search`, `Api/Search`, `Api/Notifications`, `Copy/Shell`, the `Shortcut` set in `Main` (Ctrl+K, `?`, `g d/t/a/s`, `n` on Tenants, `e` on an organisation) with `ShortcutHelp`. Go: 3 new named test functions (TestNotificationsOwnRows, TestSearchRespectsScope, TestSearchExactIdentifiers) and a Norwegian message case; browser file `scripts/browser-shell.test.mjs` (5 cases: K1, the bell, Search and scope, C14, N1); C3 sweeps `/search`. Not built: recent records survive only in the model (not a reload), the `/` and `g f/w/i` shortcuts (no such screens yet), staff emails as exact hits (no staff screen), Switch demo user in the palette, counts per kind on the Search page, the full-key hint (S11).
+
 Slice S9 (audit screens, live changes, the ticker, 16 Dec 2026): server `server/audit_list.go` (`GET /api/audit` with filters entity, action, actorKind, tenant, impersonated, date range, `q` over summary, name, action, IP and the impersonated member; `GET /api/audit/{id}` with the changed fields; `GET /api/audit/export.csv` for `audit.export`; `GET T/audit` and `T/audit/export.csv` for `org.audit`, scoped to the tenant, the export audited as a row of the tenant; `GET /api/changes?since=` answers the newest audit id and the entities written since, a member only those of the own organisation), `server/ticker.go` (the step registry, `simulateStep(db, now, rng)`; housekeeping that runs every tick: invitation and impersonation expiry sweeps; weighted steps: member sign-in, invitation accepted; started by `--simulate`), the dashboard tile cache keyed by tile, newest audit id and minute (the Pending invitations tile no longer counts expired rows). Client: `Page/Audit`, `Page/TenantAudit`, `Api/Audit`, `Copy/Audit`, `Ui.trail` (the shared trail card of the tenant overview and the member page) and `Ui.changes`, `Live` (the changes poll every `pollMs` while the tab is visible, a Live/Paused toggle in the top bar, `Pages.refresh` asks the open dashboard or audit page again and keeps what is on screen). Go: 4 new named test functions (TestAuditListFiltersAndIndex, TestTenantAuditExportScoped, TestChangesSince, TestSimulate300StepsKeepsInvariants) and the three full-seed ones written in `budget_test.go` (TestListBudgets, TestDefaultListsUseIndexes, TestFullSeedTimeAndSize; skipped by `-short`, not run by the lane); browser file `scripts/browser-audit.test.mjs` (3 cases: the platform log, the tenant log with export, C16 with the ticker on). Not built: the date range on the Audit screen, saved views on Audit (cut), the tile cache is per server process only.
 
 Slice S8 (impersonation and support access, 16 Dec 2026): migration 2 `impersonations` and its seeder (12 past sessions in the small seed, 300 in the full one, with their audit rows; three Nordlys anchors); `server/impersonation.go`: `POST /api/impersonations` (reason of 10 or more characters, 15/30/60 minutes, read or write mode, refused with `supportAccessDisabled`, `memberInactive`, `tenantClosed`), `DELETE /api/impersonations/current`, `GET /api/impersonations` (+ `/{id}` with the session's audit rows), `POST /api/impersonations/{id}/end`, `GET/PUT T/support-access` (`customerOnly` for staff; switching off ends running sessions). The session switches the staff user's own session to the member: `GET /api/session` answers the member with `actor` and `impersonation {mode, leftMs, ...}`; a session ends by itself on the first request after its time (`impersonation.expire`), after the customer withdraws consent or the member is deactivated. In a session a write is 403 `readOnlyImpersonation` in the read mode, a query always passes, the blocked list (`apikey.create`, `apikey.rotate`, `webhook.secret`, `security.manage`, `sso.manage`, `billing.changePlan`, `billing.cancel`, `role.manage`, preferences, profile, own sessions, saved views) is 403 `blockedWhileImpersonating` in both modes, Stop and sign-out always work; every audit row names the staff user and the member (`on_behalf_of`), and idempotency rows belong to the staff user. Client: `ViewAs` dialog, the banner with minutes left and Stop, a full model reset on start and stop, the tenant's theme while viewing, `Page/SupportAccess`, `Page/Impersonations`, `Api/Impersonation`, `Copy/Support`. Go: 4 new test functions (TestImpersonationRules, TestImpersonationExpiresByTheClock, TestImpersonatedWritesAuditBothActors, TestSupportAccessWindow); browser file `scripts/browser-support.test.mjs` (4 cases: J3, J16, J17, the list with End now). Not built: notifications to the Owners on a start (S10), the audit screens (S9; `/audit` is not routed yet, so J16 asserts `/impersonations` instead).
@@ -113,7 +115,7 @@ an unknown sort key or filter value is 422 with the parameter's name.
 
 | Route | Who | Answer |
 |---|---|---|
-| `GET /api/health` | open | `{"status":"ok","app":"console","schema":2}` |
+| `GET /api/health` | open | `{"status":"ok","app":"console","schema":3}` |
 | `POST /api/session`, `GET /api/session`, `DELETE /api/session` | open, signed in | sign in (no key), the session, sign out |
 | `GET /api/demo-users` | open, `--demo` only | the eight demo users without passwords |
 | `POST /api/session/switch` | open, `--demo` only | sign in as one of the eight demo users without a password (the old session ends) |
@@ -133,21 +135,24 @@ an unknown sort key or filter value is 422 with the parameter's name.
 | `POST /api/tenants`, `GET /api/tenants/slug-available` | staff, `tenant.create` | S5: create a tenant and its owner invitation in one transaction (201, `acceptLink`); free slug check with a suggestion |
 | `PUT .../members/{id}`, `POST .../deactivate`, `POST .../reactivate`, `DELETE .../sessions`, `POST .../members/bulk`, `GET .../members/export.csv`, `GET .../members/roles` | tenant scope, `member.update` / `member.deactivate` / `session.revoke` / `member.read` | S5: role and name with the version (409 `conflict` or `lastOwner`), deactivate (not yourself, not the last Owner), reactivate (seats), bulk `setRole` / `deactivate` with per-id results |
 
+| `GET /api/notifications`, `POST /api/notifications/read` | signed in | S10: own rows `{items: [{id, kind, params, entity, entityId, tenantId, at, unread}], unread}`; read by `{ids}` or `{all: true}` (another person's id changes nothing) |
+| `GET /api/search?q=` | signed in | S10: `{items: [{kind, id, tenantId, label, description, exact}]}`, exact hits first; under two characters an empty list; only what the caller may read |
+
 A member gets 404 for another tenant and 403 for a missing permission.
 
 ## Against the bar (COMMON 2.2)
 
-Numbers as they are after S9 (16 Dec 2026; the Go and Elm line counts and test functions are `wc -l` and a count of `func Test`; the rest were measured after S1).
+Numbers as they are after S10 (16 Dec 2026; the Go and Elm line counts and test functions are `wc -l` and a count of `func Test`; the rest were measured after S1).
 
 | | Bar | Now |
 |---|---|---|
-| Routed screens | 24+ | built per SPEC.md (screens 1-18 and 20-21; Search is S10) |
-| Go lines, `server/*.go` | 6 000+ with 2 000+ of tests | 10 966 in all, test files included (`wc -l`) |
-| Go test functions | 60+ | 67 (the three full-seed ones are skipped by `-short`) |
+| Routed screens | 24+ | built per SPEC.md (screens 1-21) |
+| Go lines, `server/*.go` | 6 000+ with 2 000+ of tests | 11 500 in all, test files included (`wc -l`) |
+| Go test functions | 60+ | 70 (the three full-seed ones are skipped by `-short`) |
 | Small seed | under 1 s, 600 rows | 141 ms on a loaded machine (printed by `go test ./server -short -v`; the largest table has 512 rows) |
 | `go test ./server -short` | 20 s | 11.0 s (the run prints its own time) |
 | Largest table at the full seed | 50 000+ | not yet (users 36 012; the other areas add theirs) |
-| elm-test, browser cases | 15+, 22+ | 31, 41 (19 + 4 + 7 + 3 + 5 + 3) |
+| elm-test, browser cases | 15+, 22+ | 36, 46 (19 + 4 + 7 + 3 + 5 + 3 + 5) |
 | klar-lint | 0 and 0 | 0 and 0 |
 
 ## Deploy
