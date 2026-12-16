@@ -61,6 +61,35 @@
 // The package serves these routes itself: GET /api/health, POST /api/session (sign in with
 // {"email","password"}), GET /api/session and DELETE /api/session.
 //
+// # Sessions
+//
+// The browser carries the session in an HttpOnly, SameSite=Strict cookie that no script
+// can read, and by default that cookie is the only credential: an Authorization header is
+// ignored. An application whose API serves clients that are not browsers (the RealWorld
+// spec's) sets [Config].SessionHeader, and such a client carries the same session in a
+// header instead: "Authorization: Token <token>" or
+// "Authorization: Bearer <token>". The package reads it there for every route as it reads
+// the cookie: the same twelve hours, the same permissions, Idempotency-Key and audit, and
+// DELETE /api/session ends it (and the cookie's session, when both came). A header with
+// either scheme decides alone (a wrong or empty token is a 401 beside a good cookie); any
+// other Authorization header is not the package's. A proxy in front of the server that adds
+// its own "Authorization: Bearer" must strip it, or every browser session is a 401. The
+// client gets the token only from an answer that holds [Ctx.SessionToken]: a sign-in
+// route of the application's own returns it after [Ctx.SignIn]. A change that answers it
+// stores a marker in its place, and a replay gets the replaying session's token.
+//
+//	app.Query("POST /api/users/login", klar.Public, func(c *klar.Ctx[*User]) (any, error) {
+//		... // find the user
+//		if err := c.SignIn(id); err != nil {
+//			return nil, err
+//		}
+//		return map[string]any{"user": userBody(c.User, c.SessionToken())}, nil
+//	})
+//
+// Never answer SessionToken from Config.Session or from any route the application's own
+// page reads: the page would hand its scripts the secret of the HttpOnly cookie. An
+// application whose only client is its own page never calls it.
+//
 // # Lists
 //
 // A [List] is the server side of a table: its columns, joins, conditions and sort keys.

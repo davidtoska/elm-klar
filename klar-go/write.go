@@ -10,12 +10,18 @@ import (
 	"log"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 )
 
 const keyLifetime = 24 * time.Hour
 
-// stored is the answer of a change that was already made: it is sent as it was.
+// tokenMarker stands for the session token in a stored answer. json.Marshal writes '<' as
+// \u003c, so no encoded value can contain it by chance.
+const tokenMarker = "<klar-session-token>"
+
+// stored is the answer of a change that was already made: it is sent as it was, with the
+// replaying session's token where SessionToken stood.
 type stored struct {
 	status int
 	body   string
@@ -55,7 +61,9 @@ func (a *App[U]) change(c *Ctx[U], h Handler[U]) (any, error) {
 		}
 		c.W.Header().Set("Idempotent-Replay", "true")
 		c.Status = old.status
-		return json.RawMessage(old.body), nil
+		// The stored answer holds a marker where the first request's session token was
+		// (SessionToken); a replay gets its own session's token there.
+		return json.RawMessage(strings.ReplaceAll(old.body, tokenMarker, c.token)), nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
@@ -81,6 +89,10 @@ func (a *App[U]) change(c *Ctx[U], h Handler[U]) (any, error) {
 			return nil, err
 		}
 		raw = string(b)
+		if c.token != "" {
+			// A session token is never stored: a copy of the database must not sign in.
+			raw = strings.ReplaceAll(raw, c.token, tokenMarker)
+		}
 	}
 	if _, err = tx.Exec(`INSERT INTO klar_idempotency(user_id,key,method,path,body_hash,status,body,at) VALUES(?,?,?,?,?,?,?,?)`,
 		c.userID, key, c.R.Method, c.R.URL.Path, hash, c.Status, raw, stamp(c.Now())); err != nil {

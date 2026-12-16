@@ -62,8 +62,15 @@ type Config[U Account] struct {
 	// sql.ErrNoRows when there is none that may sign in.
 	Credentials func(db DB, email string) (id int64, passwordHash string, err error)
 	// Session builds what the client gets about the signed-in user: the answer of
-	// GET /api/session and of a sign-in.
+	// GET /api/session and of a sign-in. Never put Ctx.SessionToken in it: the page reads
+	// this answer, and the token is the HttpOnly cookie's secret.
 	Session func(c *Ctx[U]) (any, error)
+
+	// SessionHeader is for an API whose clients are not browsers, such as RealWorld's: the
+	// session may then also come as "Authorization: Token <token>" or "Bearer <token>"
+	// (the token from Ctx.SessionToken). False, the default, is the rule of every other
+	// application: the cookie is the only credential and an Authorization header is ignored.
+	SessionHeader bool
 
 	// Tenant is for an application whose data is split into tenants (organisations,
 	// warehouses): nil means it has none. It runs on every signed-in request, after the

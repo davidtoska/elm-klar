@@ -31,6 +31,7 @@ type Ctx[U Account] struct {
 	app      *App[U]
 	userID   int64
 	signedIn bool
+	token    string // the session token, for SessionToken
 	tenant   int64
 	tenanted bool // Config.Tenant answered this request
 	body     []byte

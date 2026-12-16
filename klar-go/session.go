@@ -109,16 +109,56 @@ func (c *Ctx[U]) setCookie(value string, maxAge int) {
 	})
 }
 
-// authenticate resolves the cookie to the user, or answers 401.
+// headerToken reads "Authorization: Bearer <token>" or "Token <token>". ok is true for
+// either scheme, even with no token after it ("Token" alone is a token of ""), so such a
+// header decides alone and a wrong or empty token there is a 401 even beside a cookie.
+// Any other Authorization header is not the package's: ok is false.
+func headerToken(r *http.Request) (token string, ok bool) {
+	v := strings.TrimSpace(r.Header.Get("Authorization"))
+	scheme, rest := v, ""
+	if i := strings.IndexAny(v, " \t"); i >= 0 {
+		scheme, rest = v[:i], v[i+1:]
+	}
+	if strings.EqualFold(scheme, "Bearer") || strings.EqualFold(scheme, "Token") {
+		return strings.TrimSpace(rest), true
+	}
+	return "", false
+}
+
+func (a *App[U]) cookieToken(r *http.Request) string {
+	if cookie, err := r.Cookie(a.cookieName()); err == nil {
+		return cookie.Value
+	}
+	return ""
+}
+
+// requestToken is the session token the request carries: with Config.SessionHeader the
+// Authorization header's when it has one of the package's schemes, else the cookie's.
+func (a *App[U]) requestToken(r *http.Request) string {
+	if token, ok := headerToken(r); ok && a.cfg.SessionHeader {
+		return token
+	}
+	return a.cookieToken(r)
+}
+
+// SessionToken is the token of the request's session: the one it came with, or the one
+// SignIn made in this request; "" when there is none, and on a Public route until SignIn.
+// It is only for a client that is not a browser (the RealWorld spec answers it as
+// user.token), which sends it back as "Authorization: Token <token>" to an application
+// with Config.SessionHeader. Never answer it from Config.Session or from any route the
+// application's own page reads: that hands page scripts the HttpOnly cookie's secret.
+func (c *Ctx[U]) SessionToken() string { return c.token }
+
+// authenticate resolves the session token (header or cookie) to the user, or answers 401.
 func (a *App[U]) authenticate(c *Ctx[U]) error {
-	cookie, err := c.R.Cookie(a.cookieName())
-	if err != nil || cookie.Value == "" {
+	token := a.requestToken(c.R)
+	if token == "" {
 		return c.Fail(401, "unauthenticated", "Sign in to continue.", "Logg inn for å fortsette.")
 	}
 	ended := c.Fail(401, "unauthenticated", "Your session has ended. Sign in again.", "Økten er avsluttet. Logg inn på nytt.")
 	var id int64
 	var expires string
-	err = a.db.QueryRow(`SELECT user_id,expires_at FROM klar_sessions WHERE token_hash=?`, hashToken(cookie.Value)).Scan(&id, &expires)
+	err := a.db.QueryRow(`SELECT user_id,expires_at FROM klar_sessions WHERE token_hash=?`, hashToken(token)).Scan(&id, &expires)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && expires <= stamp(c.Now())) {
 		return ended
 	}
@@ -132,12 +172,13 @@ func (a *App[U]) authenticate(c *Ctx[U]) error {
 	if err != nil {
 		return err
 	}
-	c.User, c.userID, c.signedIn = u, id, true
+	c.User, c.userID, c.signedIn, c.token = u, id, true, token
 	return nil
 }
 
 // SignIn makes the request, and the browser from now on, act as another user: the session
-// the request came with ends and a new one begins. It is for a route of the application
+// the request came with (by header, cookie or both) ends and a new one begins (a client
+// without cookies reads the new one from SessionToken). It is for a route of the application
 // that switches user without a password, such as a demo switch; the password sign-in is
 // POST /api/session. With Config.Tenant the request then acts in the new user's tenant;
 // sql.ErrNoRows (from LoadUser or Config.Tenant) means the user may not sign in, and no
@@ -168,16 +209,26 @@ func (c *Ctx[U]) SignIn(userID int64) error {
 		return err
 	}
 	c.setCookie(token, int(sessionLifetime.Seconds()))
+	c.token = token
 	return nil
 }
 
+// endSession ends every session the request carries: the header's and the cookie's, so
+// neither stays usable after a sign-out.
 func (c *Ctx[U]) endSession() error {
-	cookie, err := c.R.Cookie(c.app.cookieName())
-	if err != nil {
-		return nil
+	header, _ := headerToken(c.R)
+	if !c.app.cfg.SessionHeader {
+		header = ""
 	}
-	_, err = c.DB.Exec(`DELETE FROM klar_sessions WHERE token_hash=?`, hashToken(cookie.Value))
-	return err
+	for _, token := range []string{header, c.app.cookieToken(c.R)} {
+		if token == "" {
+			continue
+		}
+		if _, err := c.DB.Exec(`DELETE FROM klar_sessions WHERE token_hash=?`, hashToken(token)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // signIn is POST /api/session. It takes no Idempotency-Key: repeating it only makes
