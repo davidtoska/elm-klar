@@ -73,7 +73,7 @@ func (s *Server) bulkUpdate(c *Ctx) (int, any, error) {
 		if len(changes(c.db, before, &rec)) == 0 {
 			continue
 		}
-		if err = saveIssue(c.db, c, before, &rec); err != nil {
+		if err = writeIssueFields(c.db, c, before, &rec, "changed"); err != nil {
 			return 0, nil, err
 		}
 		updated++

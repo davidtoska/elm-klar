@@ -62,13 +62,15 @@ type issueRec struct {
 	Version                 int
 	Created, Updated        string
 	Labels                  []string
+	Resolution              string
+	StartedAt, ClosedAt     string
 	statusCategory, project string
 }
 
 func loadIssue(db DB, id int64) (*issueRec, error) {
 	var r issueRec
-	err := db.QueryRow(`SELECT i.id,i.project,p.key,i.number,i.type,i.title,i.description,i.status,i.priority,i.estimate,i.assignee,i.sprint,i.parent,i.reporter,i.start_date,i.due_date,i.version,i.created_at,i.updated_at FROM issues i JOIN projects p ON p.id=i.project WHERE i.id=?`, id).
-		Scan(&r.ID, &r.Project, &r.project, &r.Number, &r.Type, &r.Title, &r.Desc, &r.Status, &r.Priority, &r.Estimate, &r.Assignee, &r.Sprint, &r.Par, &r.Reporter, &r.Start, &r.Due, &r.Version, &r.Created, &r.Updated)
+	err := db.QueryRow(`SELECT i.id,i.project,p.key,i.number,i.type,i.title,i.description,i.status,i.priority,i.estimate,i.assignee,i.sprint,i.parent,i.reporter,i.start_date,i.due_date,i.version,i.created_at,i.updated_at,i.resolution,i.started_at,i.closed_at FROM issues i JOIN projects p ON p.id=i.project WHERE i.id=?`, id).
+		Scan(&r.ID, &r.Project, &r.project, &r.Number, &r.Type, &r.Title, &r.Desc, &r.Status, &r.Priority, &r.Estimate, &r.Assignee, &r.Sprint, &r.Par, &r.Reporter, &r.Start, &r.Due, &r.Version, &r.Created, &r.Updated, &r.Resolution, &r.StartedAt, &r.ClosedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, errNotFound
 	}
@@ -312,7 +314,7 @@ func changes(db DB, before, after *issueRec) [][3]string {
 	add("type", before.Type, after.Type)
 	add("title", before.Title, after.Title)
 	if before.Desc != after.Desc {
-		out = append(out, [3]string{"description", "", ""})
+		out = append(out, [3]string{"description", before.Desc, after.Desc})
 	}
 	add("status", before.Status, after.Status)
 	add("priority", priorityNames[before.Priority], priorityNames[after.Priority])
@@ -326,24 +328,65 @@ func changes(db DB, before, after *issueRec) [][3]string {
 	return out
 }
 
-func saveIssue(db DB, c *Ctx, before, rec *issueRec) error {
+// writeIssueFields is the one writer of an issue's fields (plan section 3, "One writer"). PATCH, PUT,
+// bulk edit, undo and the closing of a sprint all call it. It bumps the version by one, keeps the
+// derived columns (started_at, closed_at, resolution) in step with the status, and writes one
+// activity row per changed field, each carrying the version it produced. kind is "changed", or
+// "undone" for an undo. Version and updated_at never change without such a row.
+func writeIssueFields(db DB, c *Ctx, before, rec *issueRec, kind string) error {
 	stamp := c.nowText()
+	list := changes(db, before, rec)
+	if len(list) == 0 {
+		return nil
+	}
+	reopened := false
+	if before.Status != rec.Status {
+		catBefore, _ := statusCategory(db, rec.Project, before.Status)
+		catAfter, _ := statusCategory(db, rec.Project, rec.Status)
+		switch {
+		case catAfter == "done" && catBefore != "done":
+			rec.ClosedAt = stamp
+			var res string
+			_ = db.QueryRow(`SELECT resolution FROM workflow_statuses WHERE project=? AND key=?`, rec.Project, rec.Status).Scan(&res)
+			if res == "" {
+				res = "done"
+			}
+			rec.Resolution = res
+		case catBefore == "done" && catAfter != "done":
+			rec.ClosedAt, rec.Resolution = "", ""
+			reopened = true
+		}
+		if catAfter == "doing" && rec.StartedAt == "" {
+			rec.StartedAt = stamp
+		}
+	}
 	rec.Version = before.Version + 1
 	rec.Updated = stamp
-	_, err := db.Exec(`UPDATE issues SET type=?,title=?,description=?,status=?,priority=?,estimate=?,assignee=?,sprint=?,parent=?,start_date=?,due_date=?,version=?,updated_at=? WHERE id=?`,
-		rec.Type, rec.Title, rec.Desc, rec.Status, rec.Priority, rec.Estimate, nullInt(rec.Assignee), nullInt(rec.Sprint), nullInt(rec.Par), rec.Start, rec.Due, rec.Version, stamp, rec.ID)
+	_, err := db.Exec(`UPDATE issues SET type=?,title=?,description=?,status=?,priority=?,estimate=?,assignee=?,sprint=?,parent=?,start_date=?,due_date=?,resolution=?,started_at=?,closed_at=?,version=?,updated_at=? WHERE id=?`,
+		rec.Type, rec.Title, rec.Desc, rec.Status, rec.Priority, rec.Estimate, nullInt(rec.Assignee), nullInt(rec.Sprint), nullInt(rec.Par), rec.Start, rec.Due, rec.Resolution, rec.StartedAt, rec.ClosedAt, rec.Version, stamp, rec.ID)
 	if err != nil {
 		return err
 	}
 	if err = writeLabels(db, rec); err != nil {
 		return err
 	}
-	for _, ch := range changes(db, before, rec) {
-		if _, err = db.Exec(`INSERT INTO activity(issue,actor,kind,field,old_value,new_value,at) VALUES(?,?,'changed',?,?,?,?)`, rec.ID, c.actor.ID, ch[0], ch[1], ch[2], stamp); err != nil {
+	for _, ch := range list {
+		if _, err = db.Exec(`INSERT INTO activity(issue,actor,kind,field,old_value,new_value,at,version_after) VALUES(?,?,?,?,?,?,?,?)`, rec.ID, c.actor.ID, kind, ch[0], ch[1], ch[2], stamp, rec.Version); err != nil {
+			return err
+		}
+	}
+	if reopened {
+		if _, err = db.Exec(`INSERT INTO activity(issue,actor,kind,field,old_value,new_value,at,version_after) VALUES(?,?,'reopened','',?,?,?,?)`, rec.ID, c.actor.ID, before.Status, rec.Status, stamp, rec.Version); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// finishIssueRank gives a new issue its rank (the rank helper of the plan: rank never bumps the version).
+func finishIssueRank(db DB, id int64) error {
+	_, err := db.Exec(`UPDATE issues SET rank=id*1024 WHERE id=?`, id)
+	return err
 }
 
 func (s *Server) createIssue(c *Ctx) (int, any, error) {
@@ -391,10 +434,10 @@ func (s *Server) createIssue(c *Ctx) (int, any, error) {
 	return 201, d, err
 }
 
-func conflict(c *Ctx, id int64) error {
+func conflict(c *Ctx, id int64, fields []string) error {
 	db := c.db
 	cur, _ := issueDetail(db, id)
-	return &Problem{Status: 409, Code: "conflict", Message: c.say("Someone else changed this issue. Review the current version and apply your change again.", "Noen andre har endret denne saken. Se gjennom den nåværende versjonen og gjør endringen på nytt."), Fields: map[string]string{"version": c.say("The issue changed after you opened it.", "Saken ble endret etter at du åpnet den.")}, Current: cur}
+	return &Problem{Status: 409, Code: "conflict", ChangedFields: fields, Message: c.say("Someone else changed this issue. Review the current version and apply your change again.", "Noen andre har endret denne saken. Se gjennom den nåværende versjonen og gjør endringen på nytt."), Fields: map[string]string{"version": c.say("The issue changed after you opened it.", "Saken ble endret etter at du åpnet den.")}, Current: cur}
 }
 
 func (s *Server) updateIssue(c *Ctx) (int, any, error) {
@@ -420,14 +463,16 @@ func (s *Server) updateIssue(c *Ctx) (int, any, error) {
 		return 0, nil, c.fieldError("version", c.say("Send the version you edited.", "Send versjonen du redigerte."))
 	}
 	if p.Version.Value != before.Version {
-		return 0, nil, conflict(c, id)
+		return 0, nil, conflict(c, id, nil)
 	}
 	rec := *before
 	rec.Labels = append([]string{}, before.Labels...)
 	if bad := applyPatch(c, &rec, p, false); len(bad) > 0 {
 		return 0, nil, c.invalid(bad)
 	}
-	if err = saveIssue(c.db, c, before, &rec); err != nil {
+	// Note: the full form (PUT), the board move and bulk edit do not check transitions yet;
+	// S14, S17 and S18 bring them to PATCH's rule.
+	if err = writeIssueFields(c.db, c, before, &rec, "changed"); err != nil {
 		return 0, nil, err
 	}
 	c.note("update", "issue", id, "Updated "+rec.key())

@@ -146,3 +146,15 @@ not yet been driven in a browser (S3 forms, projects and sprints included).
   the pages can send the header everywhere.
 - Audit actions stay `sign_in`, `sign_out`; new: `sign_in_failed` (no user id, the address in `user_name`)
   and `auth.switch`. COMMON 1.9's `auth.login` naming is not applied (the client has no text for either yet).
+
+S12 (16 Dec 2026):
+
+- **KLAR GAP (library request): `Failure`/`Remote.Problem` carry no `current`.** A 409 `conflict` body has the current record
+  and `changedFields`, but `Api.Failure` drops both, so the page re-reads the issue after a conflict.
+- **Toast actions need the page's own `Msg`.** `Toast` holds the application's message (`State msg`), so the
+  Undo toast lives in the issue page, with its own state, and Main only forwards its overlay.
+- `InlineEdit` fits the conflict flow well: `failed` with a retryable problem gives "Try again" (keep mine) and
+  "Cancel" (take theirs) without a modal; only the description needed a modal with `Diff.viewStatic`.
+- `PUT` (the full form), bulk edit and the board move still skip the strict-transition check (S14, S17, S18);
+  only `PATCH` enforces it. Undo of a status change restores `closed_at` by recomputing it, not from a stored copy.
+- `Page/Issue.elm` is over 800 lines after elm-format (about 1 370): the next slice splits Model/Msg and the view parts first.

@@ -161,6 +161,16 @@ type IssueDetail struct {
 	Children     []IssueRow   `json:"children"`
 	Comments     int          `json:"commentCount"`
 	Workflow     []StatusInfo `json:"workflow"`
+
+	DescriptionLinked string           `json:"descriptionLinked"`
+	WorkflowMode      string           `json:"workflowMode"`
+	Archived          bool             `json:"archived"`
+	Transitions       []TransitionInfo `json:"transitions"`
+	Watchers          []PersonRef      `json:"watchers"`
+	Blocked           bool             `json:"blocked"`
+	Resolution        string           `json:"resolution"`
+	StartedAt         Moment           `json:"startedAt"`
+	ClosedAt          Moment           `json:"closedAt"`
 }
 
 func issueDetail(db DB, id int64) (*IssueDetail, error) {
@@ -180,6 +190,9 @@ func issueDetail(db DB, id int64) (*IssueDetail, error) {
 		return nil, err
 	}
 	if d.Workflow, err = workflowOf(db, row.ProjectID); err != nil {
+		return nil, err
+	}
+	if err = fillDetail(db, d); err != nil {
 		return nil, err
 	}
 	return d, nil

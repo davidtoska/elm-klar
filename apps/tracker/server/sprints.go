@@ -257,17 +257,31 @@ func (s *Server) closeSprint(c *Ctx) (int, any, error) {
 	if cur.State != "active" {
 		return 0, nil, fail(409, "sprintState", c.say("Only an active sprint can close.", "Bare en aktiv sprint kan avsluttes."))
 	}
-	var target any
 	if in.MoveOpenTo != nil {
 		var project int64
 		var state string
 		if e := c.db.QueryRow(`SELECT project,state FROM sprints WHERE id=?`, *in.MoveOpenTo).Scan(&project, &state); e != nil || project != cur.ProjectID || state != "planned" {
 			return 0, nil, c.fieldError("moveOpenTo", c.say("Choose a planned sprint of the same project.", "Velg en planlagt sprint i samme prosjekt."))
 		}
-		target = *in.MoveOpenTo
 	}
-	if _, err = c.db.Exec(`UPDATE issues SET sprint=?,version=version+1,updated_at=? WHERE sprint=? AND status NOT IN (SELECT key FROM workflow_statuses WHERE project=? AND category='done')`, target, c.nowText(), id, cur.ProjectID); err != nil {
+	open, err := openIssueIDs(c.db, id, cur.ProjectID)
+	if err != nil {
 		return 0, nil, err
+	}
+	for _, issueID := range open {
+		before, e := loadIssue(c.db, issueID)
+		if e != nil {
+			return 0, nil, e
+		}
+		rec := *before
+		rec.Labels = append([]string{}, before.Labels...)
+		rec.Sprint = sql.NullInt64{}
+		if in.MoveOpenTo != nil {
+			rec.Sprint = sql.NullInt64{Int64: *in.MoveOpenTo, Valid: true}
+		}
+		if err = writeIssueFields(c.db, c, before, &rec, "changed"); err != nil {
+			return 0, nil, err
+		}
 	}
 	if _, err = c.db.Exec(`UPDATE sprints SET state='closed' WHERE id=?`, id); err != nil {
 		return 0, nil, err
@@ -275,4 +289,22 @@ func (s *Server) closeSprint(c *Ctx) (int, any, error) {
 	c.note("close", "sprint", id, "Closed sprint "+cur.Name)
 	out, err := sprintByID(c.db, id)
 	return 200, out, err
+}
+
+// openIssueIDs lists the issues of a sprint that are not in a done status.
+func openIssueIDs(db DB, sprint, project int64) ([]int64, error) {
+	rows, err := db.Query(`SELECT id FROM issues WHERE sprint=? AND deleted_at = '' AND status NOT IN (SELECT key FROM workflow_statuses WHERE project=? AND category='done')`, sprint, project)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []int64
+	for rows.Next() {
+		var id int64
+		if err = rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
 }

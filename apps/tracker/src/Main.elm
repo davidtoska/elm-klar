@@ -104,10 +104,23 @@ main =
         { init = init
         , update = update
         , view = view
-        , subscriptions = \_ -> Time.every 60000 Tick
+        , subscriptions = subscriptions
         , onUrlRequest = AppShell.onUrlRequest ShellMsg
         , onUrlChange = AppShell.onUrlChange ShellMsg
         }
+
+
+subscriptions : Model -> Sub Msg
+subscriptions model =
+    Sub.batch
+        [ Time.every 60000 Tick
+        , case ( model.route, model.pages.issue ) of
+            ( IssueRoute _, Just page ) ->
+                Sub.map IssueMsg (Issue.subscriptions page)
+
+            _ ->
+                Sub.none
+        ]
 
 
 init : D.Value -> Url -> Nav.Key -> ( Model, Cmd Msg )
@@ -607,6 +620,14 @@ pageOr page toHtml =
 overlaysOf : Context -> Model -> List (Overlay Msg)
 overlaysOf ctx model =
     case ( model.route, model.pages.issues, model.pages.sprints ) of
+        ( IssueRoute _, _, _ ) ->
+            case model.pages.issue of
+                Just page ->
+                    List.map (Overlay.map IssueMsg) (Issue.overlays ctx page)
+
+                Nothing ->
+                    []
+
         ( BacklogRoute, Just page, _ ) ->
             List.map (Overlay.map IssuesMsg) (Issues.overlays ctx page)
 

@@ -8,11 +8,13 @@ module Api exposing
     , KeyBook
     , Label
     , Page
+    , Person
     , Project
     , ProjectDetail
     , Session
     , Sprint
     , Status
+    , Transition
     , User
     , activityPageDecoder
     , andMap
@@ -119,7 +121,25 @@ type alias IssueDetail =
     , children : List Issue
     , commentCount : Int
     , workflow : List Status
+    , workflowMode : String
+    , transitions : List Transition
+    , watchers : List Person
+    , blocked : Bool
+    , archived : Bool
+    , resolution : String
+    , descriptionLinked : String
+    , reporterId : Int
     }
+
+
+{-| One allowed move of a strict workflow: from a status key to another, with the name of the action.
+-}
+type alias Transition =
+    { from : String, to : String, name : String }
+
+
+type alias Person =
+    { id : Int, name : String }
 
 
 type alias Comment =
@@ -281,15 +301,28 @@ issuePageDecoder =
 
 issueDetailDecoder : Decoder IssueDetail
 issueDetailDecoder =
-    D.map8 IssueDetail
-        issueDecoder
-        (D.field "description" D.string)
-        (D.field "reporterName" D.string)
-        (D.field "createdAt" momentDecoder)
-        (D.field "startDate" D.string)
-        (D.field "children" (D.list issueDecoder))
-        (D.field "commentCount" D.int)
-        (D.field "workflow" (D.list statusDecoder))
+    D.succeed IssueDetail
+        |> andMap issueDecoder
+        |> andMap (D.field "description" D.string)
+        |> andMap (D.field "reporterName" D.string)
+        |> andMap (D.field "createdAt" momentDecoder)
+        |> andMap (D.field "startDate" D.string)
+        |> andMap (D.field "children" (D.list issueDecoder))
+        |> andMap (D.field "commentCount" D.int)
+        |> andMap (D.field "workflow" (D.list statusDecoder))
+        |> andMap (D.field "workflowMode" D.string)
+        |> andMap (D.field "transitions" (D.list transitionDecoder))
+        |> andMap (D.field "watchers" (D.list (D.map2 Person (D.field "id" D.int) (D.field "name" D.string))))
+        |> andMap (D.field "blocked" D.bool)
+        |> andMap (D.field "archived" D.bool)
+        |> andMap (D.field "resolution" D.string)
+        |> andMap (D.field "descriptionLinked" D.string)
+        |> andMap (D.field "reporterId" D.int)
+
+
+transitionDecoder : Decoder Transition
+transitionDecoder =
+    D.map3 Transition (D.field "from" D.string) (D.field "to" D.string) (D.field "name" D.string)
 
 
 commentDecoder : Decoder Comment

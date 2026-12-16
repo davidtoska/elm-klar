@@ -15,7 +15,9 @@ type Problem struct {
 	MessageNb string            `json:"-"` // set only on shared values made without a request (errNotFound)
 	Fields    map[string]string `json:"fields"`
 	Current   any               `json:"current,omitempty"`
-	Failures  []BulkFailure     `json:"failures,omitempty"`
+	// ChangedFields names the fields someone else changed since the version the client read (409 conflict on a PATCH).
+	ChangedFields []string      `json:"changedFields,omitempty"`
+	Failures      []BulkFailure `json:"failures,omitempty"`
 }
 
 type BulkFailure struct {

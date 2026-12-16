@@ -4,13 +4,15 @@ module Api.Issues exposing
     , assignTo
     , commentsPath
     , detailByKey
+    , patch
     , postComment
-    , putStatus
     , requestPath
     , ruleParams
     , summaryDecoder
     , summaryPath
+    , undo
     , unsupported
+    , watch
     )
 
 {-| The requests of the issue list and the issue page. The list is a `ServerList`: its request
@@ -304,15 +306,59 @@ postComment issueId key body toMsg =
         toMsg
 
 
-putStatus : IssueDetail -> String -> String -> (Result Failure IssueDetail -> msg) -> Cmd msg
-putStatus detail status key toMsg =
+{-| What a PATCH answers: the whole current issue and the fields that were merged around.
+-}
+patchDecoder : D.Decoder ( IssueDetail, List String )
+patchDecoder =
+    D.map2 Tuple.pair Api.issueDetailDecoder (D.oneOf [ D.field "merged" (D.list D.string), D.succeed [] ])
+
+
+{-| Change one field of an issue (`set` takes the server's JSON names). The server merges the
+change with what others changed since `version` when the fields differ, and answers 409
+`conflict` when they do not.
+-}
+patch : Int -> Int -> ( String, E.Value ) -> String -> (Result Failure ( IssueDetail, List String ) -> msg) -> Cmd msg
+patch issueId version ( field, value ) key toMsg =
     Api.send
-        { method = "PUT"
-        , path = "issues/" ++ String.fromInt detail.issue.id
-        , body = Just (E.object [ ( "version", E.int detail.issue.version ), ( "status", E.string status ) ])
+        { method = "PATCH"
+        , path = "issues/" ++ String.fromInt issueId
+        , body = Just (E.object [ ( "version", E.int version ), ( "set", E.object [ ( field, value ) ] ) ])
         , key = Just key
         }
-        Api.issueDetailDecoder
+        patchDecoder
+        toMsg
+
+
+{-| Undo the change an activity row recorded (the server allows it for 60 seconds, for the newest change).
+-}
+undo : Int -> Int -> String -> (Result Failure ( IssueDetail, List String ) -> msg) -> Cmd msg
+undo issueId activityId key toMsg =
+    Api.send
+        { method = "PATCH"
+        , path = "issues/" ++ String.fromInt issueId
+        , body = Just (E.object [ ( "undo", E.int activityId ) ])
+        , key = Just key
+        }
+        patchDecoder
+        toMsg
+
+
+{-| Start or stop watching, for oneself.
+-}
+watch : Int -> Bool -> String -> (Result Failure ( IssueDetail, List String ) -> msg) -> Cmd msg
+watch issueId on key toMsg =
+    Api.send
+        { method =
+            if on then
+                "PUT"
+
+            else
+                "DELETE"
+        , path = "issues/" ++ String.fromInt issueId ++ "/watch"
+        , body = Nothing
+        , key = Just key
+        }
+        patchDecoder
         toMsg
 
 

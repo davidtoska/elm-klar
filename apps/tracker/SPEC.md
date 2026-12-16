@@ -31,7 +31,11 @@ Demo sign-in: eight people, see README. Other seeded users cannot sign in. Seed 
    status category, due date, blocked, overdue; status, sprint and label for one project), pills
    Open / Assigned to me / Overdue, totals line from `/api/issues/summary`, `?parent=` tag, row
    actions Open (a link) and Assign to me, default sort Updated descending, the whole query in the
-   address, bulk edit of ticked rows  [partial, S11 (15 Dec 2026): built; saved views are S16, the
+   address, bulk edit of ticked rows  [partial, S12 (16 Dec 2026): the issue page is partial: title, status
+   (machine and control), priority, assignee, estimate and due date save at once and merge; description editor
+   and conflict view with diff; history on Timeline; watch; Undo toast; keys s a p e w m u and Ctrl+Z. Left:
+   labels, sprint and epic controls, `[` `]` with ListContext, breadcrumbs, `ConflictResolver` for the form;
+   S11 (15 Dec 2026): built; saved views are S16, the
    bulk dialog with preview and "all matching" is S17]
 4. Issue detail: fields, parent epic and children, comments (Markdown), activity history  [built, S2b]
 5. Create issue / edit issue (forms with server errors per field, optimistic version check)  [built, S2b]
