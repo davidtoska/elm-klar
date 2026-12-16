@@ -97,6 +97,9 @@ func TestSeedSmallHasEveryStatusAndEdgeCase(t *testing.T) {
 	}
 	for _, q := range []string{
 		`SELECT COUNT(*) FROM users WHERE active=0`,
+		`SELECT COUNT(*) FROM invoices WHERE kind='invoice' AND status<>'draft' AND gross=0`,
+		`SELECT COUNT(*) FROM invoices WHERE kind='invoice' AND status='issued' AND due_date='2026-12-12'`,
+		`SELECT COUNT(*) FROM journal_entries WHERE number='JE-000240' AND line_count=240 AND (SELECT COUNT(*) FROM journal_lines WHERE entry_id=journal_entries.id)=240`,
 		`SELECT COUNT(*) FROM customers WHERE number='C-00001' AND LENGTH(name)=120`,
 		`SELECT COUNT(*) FROM customers WHERE number='C-00002' AND name LIKE '%ø%'`,
 		`SELECT COUNT(*) FROM customers WHERE number='C-00003' AND name LIKE '%''%'`,
@@ -111,6 +114,9 @@ func TestSeedSmallHasEveryStatusAndEdgeCase(t *testing.T) {
 	}
 	if n := h.count(`SELECT COUNT(*) FROM invoices i JOIN customers c ON c.id=i.customer_id WHERE c.number='C-00005' AND i.status='issued' AND i.paid_amount=0`); n != 2 {
 		t.Errorf("C-00005 has %d open invoices, want 2", n)
+	}
+	if n := h.count(`SELECT COUNT(*) FROM users WHERE active=0`); n != 2 {
+		t.Errorf("%d deactivated users, want 2", n)
 	}
 	if n := h.count(`SELECT COUNT(*) FROM bank_transactions`); n > 600 {
 		t.Errorf("%d bank lines in the small seed, want at most 600", n)
@@ -203,6 +209,20 @@ func TestSeedFinancialsArePlausible(t *testing.T) {
 		}
 	}
 	brows.Close()
+	// VAT payable (output less input) is positive in at least four of the last six terms.
+	positive := 0
+	for k := 0; k < 6; k++ {
+		start := time.Date(testToday.Year(), time.Month(((int(testToday.Month())-1)/2*2)+1), 1, 0, 0, 0, 0, time.UTC).AddDate(0, -2*k, 0)
+		end := start.AddDate(0, 2, -1)
+		v := h.count(`SELECT COALESCE(SUM(l.credit-l.debit),0) FROM journal_lines l JOIN accounts a ON a.id=l.account_id
+ WHERE a.code IN ('2700','2702','2703','2710','2712','2713','2720') AND l.entry_date BETWEEN ? AND ?`, start.Format("2006-01-02"), end.Format("2006-01-02"))
+		if v > 0 {
+			positive++
+		}
+	}
+	if positive < 4 {
+		t.Errorf("VAT payable is positive in %d of the last six terms, want 4", positive)
+	}
 	h.checkInvariants()
 }
 
@@ -274,7 +294,6 @@ func TestSeedDemoStateAroundToday(t *testing.T) {
 	if n := h.count(`SELECT COUNT(*) FROM invoices WHERE kind='invoice' AND status='draft'`); n != 3 {
 		t.Fatalf("%d drafts, want 3", n)
 	}
-	_ = time.Second
 	h.checkInvariants()
 }
 

@@ -22,6 +22,7 @@ type seedEnv struct {
 	rolf      int64
 	at        string
 	lineNo    int
+	allocated bool
 }
 
 func (e *seedEnv) day(t time.Time) string { return t.Format("2006-01-02") }
@@ -56,6 +57,9 @@ func (e *seedEnv) addLine(account int64, date string, amount int64, desc, ref, k
 
 // bankEntry is a purchase, a salary, a fee: a bank line matched at once with kind entry.
 func (e *seedEnv) bankEntry(date string, amount int64, desc, who, account, vatCode string, user int64) error {
+	if err := e.tick(date, 1); err != nil {
+		return err
+	}
 	ln, err := e.addLine(1, date, amount, desc, "", "", who)
 	if err != nil {
 		return err
@@ -68,6 +72,9 @@ func (e *seedEnv) bankEntry(date string, amount int64, desc, who, account, vatCo
 
 // bankParts matches one line with several entry parts.
 func (e *seedEnv) bankParts(date string, desc, who string, parts []matchPart, user int64) error {
+	if err := e.tick(date, len(parts)); err != nil {
+		return err
+	}
 	var sum int64
 	for i := range parts {
 		parts[i].Kind = "entry"
@@ -83,6 +90,9 @@ func (e *seedEnv) bankParts(date string, desc, who string, parts []matchPart, us
 }
 
 func (e *seedEnv) transfer(date string, amount int64, user int64) error {
+	if err := e.tick(date, 1); err != nil {
+		return err
+	}
 	out, err := e.addLine(1, date, -amount, "Transfer to savings", "", "", "")
 	if err != nil {
 		return err
@@ -115,6 +125,9 @@ type invSpec struct {
 func (e *seedEnv) issueSpec(i int, sp invSpec, c seedCustomer, catalogue []catalogueProduct) (*Invoice, error) {
 	actor := e.actors[i%2]
 	date := e.day(sp.date)
+	if err := e.tick(date, 1); err != nil {
+		return nil, err
+	}
 	rate, _, _, err := rateOnOrBefore(e.db, c.currency, date)
 	if err != nil {
 		return nil, err
@@ -148,6 +161,9 @@ VALUES('invoice',?,?,?,?,?,'draft',?,?,?,?,?,?)`, c.id, date, e.day(due), c.curr
 // credit posts a full credit note for an unpaid invoice, as the handler does.
 func (e *seedEnv) credit(inv *Invoice, date time.Time, user int64) error {
 	d := e.day(date)
+	if err := e.tick(d, 1); err != nil {
+		return err
+	}
 	number, err := nextNumber(e.db, "credit", "CN", 6)
 	if err != nil {
 		return err
@@ -193,6 +209,9 @@ VALUES(?,'credit_note',?,?,?,?,?,'issued',?,?,?,?,?,?,?,?)`, number, inv.Custome
 // how: 0 KID (85 %), 1 invoice number in the text (10 %), 2 nothing but the name (5 %).
 func (e *seedEnv) pay(inv *Invoice, date time.Time, amount int64, how int, user int64) error {
 	d := e.day(date)
+	if err := e.tick(d, 1); err != nil {
+		return err
+	}
 	amt := amount
 	if inv.Currency != "NOK" {
 		rate, _, found, err := rateOnOrBefore(e.db, inv.Currency, d)

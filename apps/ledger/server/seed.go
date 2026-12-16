@@ -23,6 +23,7 @@ var demoUsers = []demoUser{
 	{"sara.sales@ledger.example", "Sara Dahl", "sales", "ledger-sales-1", false},
 	{"vera.auditor@ledger.example", "Vera Lund", "auditor", "ledger-auditor-1", false},
 	{"rolf.former@ledger.example", "Rolf Moen", "accountant", "ledger-accountant-3", true},
+	{"tone.former@ledger.example", "Tone Vik", "sales", "ledger-sales-2", true},
 }
 
 var firstWords = []string{"Nordic", "Fjord", "Arctic", "Bergen", "Oslo", "Aurora", "Viking", "Polar", "Coastal", "Summit", "Birch", "Harbor", "Granite", "Cedar", "Alpine", "Lofoten", "Trondheim", "Baltic", "Skagen", "Vestland"}
@@ -262,6 +263,9 @@ func seedAll(db DB, today time.Time, size seedSize) error {
 				return err
 			}
 		}
+	}
+	if !env.allocated {
+		return fmt.Errorf("seed: the journal never reached JE-%06d", allocationNumber)
 	}
 	if err := env.closePeriods(); err != nil {
 		return err

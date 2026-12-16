@@ -91,6 +91,7 @@ no production identity. The passwords below are synthetic.
 | sara.sales@ledger.example | sales | `ledger-sales-1` |
 | vera.auditor@ledger.example | auditor (read only) | `ledger-auditor-1` |
 | rolf.former@ledger.example | accountant, deactivated (cannot sign in) | `ledger-accountant-3` |
+| tone.former@ledger.example | sales, deactivated (cannot sign in) | `ledger-sales-2` |
 
 With `--demo` the user menu has "Switch demo user": it signs in as another demo user without a
 password (`POST /api/demo-session`). Without `--demo` that route and `GET /api/demo-users` do not exist.
@@ -110,6 +111,12 @@ about 65 %, payroll about 17 %, other operating cost about 10.5 %, result about 
 stock accounting: purchases are expensed on 4300. Customers have a payment habit (early, on time,
 late, very late, chronic); 85 % of payments carry the KID, 10 % the invoice number, 5 % nothing.
 Opening balance: 6 000 000 NOK (small), 30 000 000 NOK (full) paid in as share capital.
+Edge cases: a complimentary invoice of 0 (100 % discount, paid on issue), an open invoice that fell due
+yesterday, entry `JE-000240` (a payroll allocation of 240 lines, posted when the journal reaches that
+number), two deactivated users. Partial indexes: `journal_lines(customer_id)`, `journal_lines(vat_code, entry_date)`,
+`invoices(kid)`, `bank_transactions(kid)`. Measured once on a busy machine (13 Dec 2026 clock): full seed 73.5 s, 42.8 MB
+(size within budget; time over 15 s, to be measured on an idle machine). Full counts: 127 600 journal lines, 45 500
+entries, 17 500 invoices, 38 900 invoice lines, 28 000 bank lines.
 Delete `data/ledger.sqlite*` to start over.
 
 State around today (both sizes): every month before last month is closed (a direct, checked

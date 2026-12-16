@@ -138,6 +138,9 @@ func (e *seedEnv) seedCosts(first time.Time) error {
 			if err := e.bankEntry(e.day(d), -(salary - withheld), "Salaries "+label, "Payroll", "5010", "", user); err != nil {
 				return err
 			}
+			if err := e.tick(e.day(d), 1); err != nil {
+				return err
+			}
 			if _, _, err := postEntry(e.db, entryHeader{At: e.at, Date: e.day(d), PeriodID: e.periodIDs[label], Memo: "Payroll tax " + label, Currency: "NOK", RatePpm: ppm,
 				Source: "manual", UserID: user}, baseLines([]lineInput{
 				{AccountID: e.ids["5010"], Debit: withheld}, {AccountID: e.ids["5400"], Debit: aga},

@@ -77,6 +77,9 @@ func (e *seedEnv) seedDemoState(reserve []*Invoice, customers []seedCustomer) er
 		return err
 	}
 	over := reserve[11]
+	if err := e.seedEdgeInvoices(customers, reserve[15]); err != nil {
+		return err
+	}
 	if _, err := e.addLine(1, date(), over.Outstanding+500_00, "Incoming payment "+over.CustomerName, "", over.Kid, over.CustomerName); err != nil {
 		return err
 	}
