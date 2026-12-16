@@ -96,6 +96,18 @@ func (q *req) audit(db DB, action, entity string, entityID int64, summary string
 	return q.Audit(action, entity, entityID, summary, nil)
 }
 
+// auditChanges records an edit with what it changed: the audit drawer shows each field
+// as a Diff. Fields whose value did not change are left out.
+func (q *req) auditChanges(db DB, action, entity string, entityID int64, summary string, changes ...klar.Change) error {
+	kept := []klar.Change{}
+	for _, c := range changes {
+		if fmt.Sprint(c.From) != fmt.Sprint(c.To) {
+			kept = append(kept, c)
+		}
+	}
+	return q.Audit(action, entity, entityID, summary, kept)
+}
+
 // handler is shared by reads (db is the pool) and writes (db is the request's transaction).
 type handler func(q *req, db DB) (any, error)
 

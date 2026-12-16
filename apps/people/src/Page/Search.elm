@@ -20,7 +20,6 @@ import Klar.ListItem as ListItem
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
-import Klar.Search as Search
 import Klar.SearchInput as SearchInput
 import Klar.Text as Text
 import Route
@@ -191,36 +190,31 @@ results ctx text found =
         lang =
             Ui.lang ctx
 
-        -- KLAR GAP: a ListItem title is plain text, so the part that matched is marked in a
-        -- second text at the end of the row (Search.highlight), hidden from assistive technology
-        marked line =
-            Html.span [ Attr.attribute "aria-hidden" "true" ] (Search.highlight text line)
-
         person : Employee -> Html Msg
         person e =
             ListItem.view
-                [ ListItem.avatar (e.firstName ++ " " ++ e.lastName)
+                [ ListItem.highlight text
+                , ListItem.avatar (e.firstName ++ " " ++ e.lastName)
                 , ListItem.href (Route.href (Route.Employee e.id))
                 , ListItem.secondary (e.title ++ ", " ++ e.departmentName)
-                , ListItem.trailing [ marked (e.number ++ "  " ++ e.firstName ++ " " ++ e.lastName ++ "  " ++ e.email) ]
                 ]
                 (e.firstName ++ " " ++ e.lastName)
 
         department d =
             ListItem.view
-                [ ListItem.icon Icon.building
+                [ ListItem.highlight text
+                , ListItem.icon Icon.building
                 , ListItem.href (Route.href (Route.Department d.id))
                 , ListItem.secondary (t "Leder: " "Head: " ++ d.headName)
-                , ListItem.trailing [ marked d.name ]
                 ]
                 d.name
 
         leave l =
             ListItem.view
-                [ ListItem.icon Icon.calendar
+                [ ListItem.highlight text
+                , ListItem.icon Icon.calendar
                 , ListItem.href (Route.href (Route.LeaveRequest l.id))
                 , ListItem.secondary (C.kindName lang l.kind ++ ", " ++ C.dateRange lang l.startDate l.endDate ++ " (" ++ C.statusLabel lang l.status ++ ")")
-                , ListItem.trailing [ marked l.employeeName ]
                 ]
                 l.employeeName
 

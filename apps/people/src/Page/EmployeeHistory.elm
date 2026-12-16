@@ -13,6 +13,8 @@ module Page.EmployeeHistory exposing (Model, Msg, init, update, view)
 import Api exposing (Failure, Page)
 import Api.Employee exposing (Detail, HistoryEntry, JobRecord, Records)
 import Context exposing (Context, Out(..))
+import Copy.Labels as Labels
+import Copy.Leave as L
 import Html exposing (Html)
 import Klar.Alert as Alert
 import Klar.Button as Button
@@ -279,7 +281,7 @@ timelineCard : Context -> Model -> Html Msg
 timelineCard ctx model =
     let
         event h =
-            Timeline.event (String.fromInt h.id) h.at (h.field ++ ": " ++ h.old ++ " → " ++ h.new)
+            Timeline.event (String.fromInt h.id) h.at (Labels.field (Ui.lang ctx) h.field ++ ": " ++ h.old ++ " → " ++ h.new)
                 |> Timeline.withAuthor h.actor
                 |> Timeline.withOnClick (Pick h)
     in
@@ -299,7 +301,7 @@ timelineCard ctx model =
 
                 Just h ->
                     Diff.viewStatic [ Diff.ariaLabel (Ui.pick ctx "Valgt endring" "Chosen change"), Diff.settings ctx.settings ]
-                        (Diff.fields [ { label = h.field, before = Just h.old, after = Just h.new } ])
+                        (Diff.fields [ { label = Labels.field (Ui.lang ctx) h.field, before = Just h.old, after = Just h.new } ])
             ]
         ]
 
@@ -330,7 +332,7 @@ compareCard ctx model detail =
                         , Table.selectable
                         , Table.remote (Remote.map (Maybe.withDefault []) remote)
                         , Table.columns
-                            [ Table.text (Table.columnId "from") (Ui.pick ctx "Fra" "From") .effectiveFrom [ Table.width 120 ]
+                            [ Table.text (Table.columnId "from") (Ui.pick ctx "Fra" "From") (.effectiveFrom >> L.date (Ui.lang ctx)) [ Table.width 120 ]
                             , Table.text (Table.columnId "title") (Ui.pick ctx "Stilling" "Job title") .title []
                             , Table.text (Table.columnId "department") (Ui.pick ctx "Avdeling" "Department") .departmentName []
                             , Table.text (Table.columnId "state") (Ui.pick ctx "Status" "State") .state []
@@ -376,7 +378,7 @@ compare ctx model rows =
         { ariaLabel = Ui.pick ctx "Sammenligning av poster" "Record comparison"
         , ids = Ids.int
         , id = .id
-        , header = \r -> Html.text r.effectiveFrom
+        , header = \r -> Html.text (L.date (Ui.lang ctx) r.effectiveFrom)
         , fields =
             [ Compare.text (Ui.pick ctx "Stilling" "Job title") .title
             , Compare.text (Ui.pick ctx "Avdeling" "Department") .departmentName
@@ -384,7 +386,7 @@ compare ctx model rows =
             , Compare.text (Ui.pick ctx "Sted" "Location") .location
             , Compare.text (Ui.pick ctx "Nivå" "Level") (.level >> String.fromInt)
             , Compare.text (Ui.pick ctx "Stillingsprosent" "FTE %") (.ftePercent >> String.fromInt)
-            , Compare.text (Ui.pick ctx "Årsak" "Reason") .reason
+            , Compare.text (Ui.pick ctx "Årsak" "Reason") (.reason >> Labels.reasonLabel (Ui.lang ctx))
             ]
         }
         rows

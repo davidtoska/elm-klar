@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	klar "github.com/davidtoska/elm-klar/klar-go"
 	"strings"
 )
 
@@ -198,7 +199,10 @@ func (s *Server) updateDepartment(q *req, db DB) (any, error) {
 		in.Name, nullable(in.ParentID), nullable(in.HeadID), in.CostCenter, in.HrPartnerID, cover, q.now().UTC().Format("2006-01-02T15:04:05Z"), id); err != nil {
 		return nil, err
 	}
-	if err := q.audit(db, "update", "department", id, "Changed department "+in.Name); err != nil {
+	if err := q.auditChanges(db, "update", "department", id, "Changed department "+in.Name,
+		klar.Change{Field: "name", From: old.Name, To: in.Name}, klar.Change{Field: "parentId", From: old.ParentID, To: in.ParentID},
+		klar.Change{Field: "headId", From: old.HeadID, To: in.HeadID}, klar.Change{Field: "costCenter", From: old.CostCenter, To: in.CostCenter},
+		klar.Change{Field: "hrPartnerId", From: old.HrPartnerID, To: in.HrPartnerID}, klar.Change{Field: "minCoveragePercent", From: old.MinCoveragePercent, To: cover}); err != nil {
 		return nil, err
 	}
 	return oneDepartment(db, id)

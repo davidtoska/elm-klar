@@ -139,7 +139,7 @@ toMatrix ctx roles =
                 roles.roles
         , roleKey = identity
         , permissions =
-            List.map (\p -> PermissionMatrix.permission p.key (pickText p.label p.labelNb) |> PermissionMatrix.inGroup p.group) roles.permissions
+            List.map (\p -> PermissionMatrix.permission p.key (pickText p.label p.labelNb) |> PermissionMatrix.inGroup (groupName pickText p.group)) roles.permissions
         , permissionKey = identity
         , cell = cellOf roles
         }
@@ -417,6 +417,48 @@ seenList model =
 hidden : Context -> String -> String
 hidden ctx permission =
     Ui.t ctx (A.restricted permission)
+
+
+{-| The area of a permission as the server names it, in the language of the page.
+-}
+groupName : (String -> String -> String) -> String -> String
+groupName pickText group =
+    case group of
+        "Directory" ->
+            pickText "Directory" "Katalog"
+
+        "Personal data" ->
+            pickText "Personal data" "Personopplysninger"
+
+        "Employment" ->
+            pickText "Employment" "Ansettelse"
+
+        "Compensation" ->
+            pickText "Compensation" "Lønn"
+
+        "Organisation" ->
+            pickText "Organisation" "Organisasjon"
+
+        "Leave" ->
+            pickText "Leave" "Fravær"
+
+        "Reviews" ->
+            pickText "Reviews" "Vurderinger"
+
+        "Checklists" ->
+            pickText "Checklists" "Sjekklister"
+
+        "Documents" ->
+            pickText "Documents" "Dokumenter"
+
+        "Reports" ->
+            pickText "Reports" "Rapporter"
+
+        "Administration" ->
+            pickText "Administration" "Administrasjon"
+
+        other ->
+            other
 
 
 {-| The permission that would open a group for this viewer: the team permission when the

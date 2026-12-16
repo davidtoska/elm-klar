@@ -2,6 +2,7 @@ package main
 
 import (
 	"database/sql"
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
 // treeNode is one department of the organisation tree. People counts the department
@@ -210,7 +211,7 @@ func (s *Server) moveDepartment(q *req, db DB) (any, error) {
 	if _, err := db.Exec(`UPDATE departments SET parent_id=?,version=version+1,updated_at=? WHERE id=?`, nullable(in.ParentID), q.now().UTC().Format("2006-01-02T15:04:05Z"), id); err != nil {
 		return nil, err
 	}
-	if err := q.audit(db, "update", "department", id, "Moved department "+d.Name); err != nil {
+	if err := q.auditChanges(db, "update", "department", id, "Moved department "+d.Name, klar.Change{Field: "parentId", From: d.ParentID, To: in.ParentID}); err != nil {
 		return nil, err
 	}
 	return oneDepartment(db, id)

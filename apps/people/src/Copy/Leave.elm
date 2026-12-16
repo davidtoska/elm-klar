@@ -2,6 +2,7 @@ module Copy.Leave exposing
     ( amount
     , approverRole
     , carriedOver
+    , date
     , dateRange
     , daysUnit
     , flowLabel
@@ -27,6 +28,7 @@ English and are translated here.
 -}
 
 import Api.Leave exposing (LeaveType)
+import Klar.Date as Date
 import Klar.Format as Format
 import Klar.Locale as Locale exposing (Locale)
 
@@ -256,15 +258,28 @@ savedWord =
     p "Søknaden er sendt." "The request is sent."
 
 
-{-| "10 Dec 2026 to 14 Dec 2026" style text for a period: the dates as the server sends them.
+{-| A date the server sends (`2027-02-08`): in Norwegian "8. februar 2027"; in English the ISO text stays,
+which is what a person reads next to the date pickers.
+-}
+date : Locale -> String -> String
+date locale iso =
+    case ( locale == Locale.nb, Date.fromIso iso ) of
+        ( True, Just d ) ->
+            Format.dateLong locale d
+
+        _ ->
+            iso
+
+
+{-| "8. februar 2027 til 12. februar 2027" style text for a period.
 -}
 dateRange : Locale -> String -> String -> String
 dateRange locale from to =
     if from == to then
-        from
+        date locale from
 
     else
-        from ++ p " til " " to " locale ++ to
+        date locale from ++ p " til " " to " locale ++ date locale to
 
 
 {-| ISO weekdays "12345" as "Monday to Friday"; other patterns as a list.

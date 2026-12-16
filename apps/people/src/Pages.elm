@@ -484,6 +484,9 @@ overlays ctx page =
         Users pm ->
             List.map (Overlay.map UsersMsg) (Page.Users.overlays ctx pm)
 
+        Audit pm ->
+            List.map (Overlay.map AuditMsg) (Page.Audit.overlays ctx pm)
+
         Org pm ->
             List.map (Overlay.map OrgMsg) (Page.Org.overlays ctx pm)
 

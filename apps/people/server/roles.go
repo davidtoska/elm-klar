@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	klar "github.com/davidtoska/elm-klar/klar-go"
 	"sort"
 	"strings"
 )
@@ -247,8 +248,17 @@ func (s *Server) saveGrants(q *req, db DB) (any, error) {
 			return nil, err
 		}
 	}
-	if err := q.audit(db, "roles.grants", "role", 0, fmt.Sprintf("Changed %d role permissions", len(in.Changes))); err != nil {
+	if err := q.Audit("roles.grants", "role", 0, fmt.Sprintf("Changed %d role permissions", len(in.Changes)), grantChanges(in.Changes)); err != nil {
 		return nil, err
 	}
 	return s.rolesBody(db)
+}
+
+// grantChanges is the detail of a change of the matrix: one line per cell.
+func grantChanges(cells []grantChange) []klar.Change {
+	out := []klar.Change{}
+	for _, c := range cells {
+		out = append(out, klar.Change{Field: c.Role + ": " + c.Permission, From: !c.Granted, To: c.Granted})
+	}
+	return out
 }

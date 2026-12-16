@@ -1,9 +1,45 @@
-module Copy.Labels exposing (employmentLabel, field, leaveKindLabel, leaveStatusLabel, reviewStatusLabel, statusLabel)
+module Copy.Labels exposing (employmentLabel, field, leaveKindLabel, leaveStatusLabel, reasonLabel, reviewStatusLabel, statusLabel)
 
 {-| Labels of the codes the server sends: server field names, statuses and kinds.
 -}
 
 import Klar.Locale as Locale exposing (Locale)
+
+
+{-| Why a job or pay record exists: the reason codes of the records.
+-}
+reasonLabel : Locale -> String -> String
+reasonLabel locale code =
+    case code of
+        "hire" ->
+            pick locale "Ansettelse" "Hire"
+
+        "promotion" ->
+            pick locale "Opprykk" "Promotion"
+
+        "transfer" ->
+            pick locale "Overføring" "Transfer"
+
+        "reorganisation" ->
+            pick locale "Omorganisering" "Reorganisation"
+
+        "contract" ->
+            pick locale "Kontraktsendring" "Contract change"
+
+        "correction" ->
+            pick locale "Korreksjon" "Correction"
+
+        "termination" ->
+            pick locale "Avslutning" "Termination"
+
+        "merit" ->
+            pick locale "Lønnsregulering" "Merit increase"
+
+        "market" ->
+            pick locale "Markedsjustering" "Market adjustment"
+
+        other ->
+            other
 
 
 {-| Labels of server field names, for server errors in forms and the history list.

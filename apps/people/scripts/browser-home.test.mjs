@@ -59,8 +59,8 @@ test('J16 Reports agree: the headcount tile is the Directory total and the last 
   // The same number is the last row of the table beside the headcount chart.
   const series = (await api(server.url, cookie, 'GET', '/api/me/home/headcountByMonth')).body.items;
   assert.equal(series.at(-1).value, total, 'the API series ends on the total');
-  await page.wait('document.querySelector("#block-headcount table[aria-label$=numbers]")', 'the table beside the chart');
-  const rows = await page.evaluate('Array.from(document.querySelectorAll("#block-headcount table[aria-label$=numbers] tbody tr")).map(r => r.innerText.replace(/\\s+/g, " ").trim())');
+  await page.wait('document.querySelector("#block-headcount table")', 'the table beside the chart');
+  const rows = await page.evaluate('Array.from(document.querySelectorAll("#block-headcount table tbody tr")).map(r => r.innerText.replace(/\\s+/g, " ").trim())');
   assert.ok(rows.some(row => row.endsWith(String(total))), `the table has ${total}: ${JSON.stringify(rows)}`);
   // The tile is a link that proves the number: the Directory with the same states.
   const href = await page.evaluate('document.querySelector("#tile-headcount a, a#tile-headcount")?.getAttribute("href") || document.getElementById("tile-headcount").closest("a")?.getAttribute("href")');
@@ -71,15 +71,15 @@ test('J16 Reports agree: the headcount tile is the Directory total and the last 
 
 test('Every chart has a table with the same numbers, and a segment opens the Directory filtered', { timeout: 120000 }, async () => {
   await signOutAndIn(hr);
-  await page.wait('document.querySelector("#block-flow table[aria-label$=numbers]") && document.querySelector("#block-departments table[aria-label$=numbers]") && document.querySelector("#block-headcount table[aria-label$=numbers]")', 'three tables');
+  await page.wait('document.querySelector("#block-flow table") && document.querySelector("#block-departments table") && document.querySelector("#block-headcount table")', 'three tables');
   const cookie = await sessionCookie(server.url, hr.email, hr.password);
   const flow = (await api(server.url, cookie, 'GET', '/api/me/home/hiresAndLeavers')).body.items;
   const departments = (await api(server.url, cookie, 'GET', '/api/me/home/byDepartment')).body.items;
   assert.equal(flow.length, 12);
   assert.ok(departments.length <= 8, 'at most seven departments and Other');
-  const flowText = await page.evaluate('document.querySelector("#block-flow table[aria-label$=numbers]").innerText');
+  const flowText = await page.evaluate('document.querySelector("#block-flow table").innerText');
   for (const row of flow) assert.ok(flowText.includes(row.month), `the flow table has ${row.month}`);
-  const departmentRows = await page.evaluate('Array.from(document.querySelectorAll("#block-departments table[aria-label$=numbers] tbody tr")).map(r => r.innerText.replace(/\\s+/g, " ").trim())');
+  const departmentRows = await page.evaluate('Array.from(document.querySelectorAll("#block-departments table tbody tr")).map(r => r.innerText.replace(/\\s+/g, " ").trim())');
   assert.equal(departmentRows.length, departments.length);
   departments.forEach((d, i) => assert.ok(departmentRows[i].includes(String(d.value)) || departmentRows.some(r => r.endsWith(String(d.value))), `row for ${d.name}`));
   // A donut segment is a button in the legend: choosing the first opens the Directory with the department.

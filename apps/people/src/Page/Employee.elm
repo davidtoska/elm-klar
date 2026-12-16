@@ -21,6 +21,7 @@ import Context exposing (Context)
 import Copy
 import Copy.Employee as C
 import Copy.Labels as Labels
+import Copy.Leave as L
 import Html exposing (Html)
 import Json.Decode exposing (Decoder)
 import Json.Encode as E
@@ -668,8 +669,8 @@ scheduledCard ctx model detail =
 
                     else
                         [ list ctx
-                            (List.map (\r -> DescriptionList.text (t C.recordFrom ++ " " ++ r.effectiveFrom) (r.title ++ " · " ++ r.departmentName ++ " (" ++ r.reason ++ ")")) jobs
-                                ++ List.map (\r -> DescriptionList.text (t C.recordFrom ++ " " ++ r.effectiveFrom) (money ctx (Just r.salaryMinor) (Just r.currency) ++ " (" ++ r.reason ++ ")")) pays
+                            (List.map (\r -> DescriptionList.text (t C.recordFrom ++ " " ++ L.date (Ui.lang ctx) r.effectiveFrom) (r.title ++ " · " ++ r.departmentName ++ " (" ++ Labels.reasonLabel (Ui.lang ctx) r.reason ++ ")")) jobs
+                                ++ List.map (\r -> DescriptionList.text (t C.recordFrom ++ " " ++ L.date (Ui.lang ctx) r.effectiveFrom) (money ctx (Just r.salaryMinor) (Just r.currency) ++ " (" ++ Labels.reasonLabel (Ui.lang ctx) r.reason ++ ")")) pays
                             )
                         , if ctx.can "employment.change" then
                             Layout.row [ Layout.gap 2 ]
@@ -756,11 +757,11 @@ jobPay ctx model detail =
                         , Table.rowLabel .effectiveFrom
                         , Table.remote (Remote.map (Maybe.withDefault []) remote)
                         , Table.columns
-                            [ Table.text (Table.columnId "from") (t C.recordFrom) .effectiveFrom [ Table.width 120 ]
+                            [ Table.text (Table.columnId "from") (t C.recordFrom) (.effectiveFrom >> L.date (Ui.lang ctx)) [ Table.width 120 ]
                             , Table.text (Table.columnId "title") (t Copy.jobTitle) .title []
                             , Table.text (Table.columnId "department") (t Copy.departmentName) .departmentName []
                             , Table.text (Table.columnId "manager") (t Copy.manager) .managerName []
-                            , Table.text (Table.columnId "reason") (t C.recordReason) .reason []
+                            , Table.text (Table.columnId "reason") (t C.recordReason) (.reason >> Labels.reasonLabel (Ui.lang ctx)) []
                             , Table.text (Table.columnId "state") (t Copy.status) state []
                             ]
                         , Table.settings ctx.settings
@@ -781,10 +782,10 @@ jobPay ctx model detail =
                         , Table.rowLabel .effectiveFrom
                         , Table.remote (Remote.map (Maybe.withDefault []) remote)
                         , Table.columns
-                            [ Table.text (Table.columnId "from") (t C.recordFrom) .effectiveFrom [ Table.width 120 ]
+                            [ Table.text (Table.columnId "from") (t C.recordFrom) (.effectiveFrom >> L.date (Ui.lang ctx)) [ Table.width 120 ]
                             , Table.text (Table.columnId "salary") (t Copy.salary) (\r -> money ctx (Just r.salaryMinor) (Just r.currency)) []
                             , Table.text (Table.columnId "bonus") (t Copy.bonus) (\r -> String.fromInt r.bonusPercent ++ " %") []
-                            , Table.text (Table.columnId "reason") (t C.recordReason) .reason []
+                            , Table.text (Table.columnId "reason") (t C.recordReason) (.reason >> Labels.reasonLabel (Ui.lang ctx)) []
                             , Table.text (Table.columnId "state") (t Copy.status) state []
                             ]
                         , Table.settings ctx.settings

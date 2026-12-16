@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	klar "github.com/davidtoska/elm-klar/klar-go"
 	"regexp"
 	"sort"
 	"strings"
@@ -205,17 +206,19 @@ func (s *Server) updateEmployee(q *req, db DB) (any, error) {
 		return nil, err
 	}
 	names := []string{}
+	detail := []klar.Change{}
 	for _, c := range changed {
 		o, n := c.old, c.new
 		if c.field == "nationalId" || c.field == "bankAccount" {
 			o, n = maskID(o), maskID(n)
 		}
+		detail = append(detail, klar.Change{Field: c.field, From: o, To: n})
 		if err := historyRow(db, q, id, stamp, c.field, o, n); err != nil {
 			return nil, err
 		}
 		names = append(names, c.field)
 	}
-	if err := q.audit(db, "update", "employee", id, fmt.Sprintf("Changed %s %s: %s", old.FirstName, old.LastName, strings.Join(names, ", "))); err != nil {
+	if err := q.auditChanges(db, "update", "employee", id, fmt.Sprintf("Changed %s %s: %s", old.FirstName, old.LastName, strings.Join(names, ", ")), detail...); err != nil {
 		return nil, err
 	}
 	updated, err := loadEmployee(db, id)

@@ -177,6 +177,7 @@ view settings notice model =
                         , SegmentedControl.options [ SegmentedControl.option "en" "English", SegmentedControl.option "nb" "Norsk" ]
                         , SegmentedControl.selected (Locale.toCode lang)
                         , SegmentedControl.onChange UseLocale
+                        , SegmentedControl.settings settings
                         ]
                     ]
                 ]

@@ -54,7 +54,7 @@ facts ctx p =
             ++ [ DescriptionList.view [ DescriptionList.columns 1, DescriptionList.settings ctx.settings ]
                     (row (Ui.pick ctx "Kostnad" "Cost") daysText
                         ++ row (Ui.pick ctx "Helligdager i perioden" "Public holidays in the period")
-                            (String.join "; " (List.map (\h -> h.day ++ " " ++ Ui.pick ctx h.nameNb h.nameEn) p.holidays))
+                            (String.join "; " (List.map (\h -> C.date (Ui.lang ctx) h.day ++ " " ++ Ui.pick ctx h.nameNb h.nameEn) p.holidays))
                         ++ List.concatMap (yearRow ctx) p.years
                         ++ (case p.selfCert of
                                 Just s ->
@@ -147,6 +147,6 @@ awayView ctx p =
             [ Avatar.group [ Avatar.settings ctx.settings ] (List.map (\a -> Avatar.entry a.name) p.teammates)
             , Text.muted
                 (Ui.pick ctx "Borte samtidig: " "Away at the same time: "
-                    ++ String.join ", " (List.map (\a -> a.name ++ " (" ++ a.startDate ++ " - " ++ a.endDate ++ ")") p.teammates)
+                    ++ String.join ", " (List.map (\a -> a.name ++ " (" ++ C.dateRange (Ui.lang ctx) a.startDate a.endDate ++ ")") p.teammates)
                 )
             ]

@@ -376,6 +376,7 @@ view ctx model =
                 , SegmentedControl.onChange ScopeChanged
                 , SegmentedControl.label (t Copy.reviewsScope)
                 , SegmentedControl.id "reviews-scope"
+                , SegmentedControl.settings ctx.settings
                 ]
 
           else

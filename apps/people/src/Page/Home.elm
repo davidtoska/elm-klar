@@ -47,9 +47,6 @@ type alias Model =
     , departments : Remote (List Slice)
     , activity : Remote (List Activity)
     , teamTable : Table.State Int
-    , headcountTable : Table.State String
-    , flowTable : Table.State String
-    , departmentTable : Table.State Int
     }
 
 
@@ -74,9 +71,6 @@ type Msg
     | Retry Part
     | Refresh
     | TeamTableMsg Table.Msg
-    | HeadcountTableMsg Table.Msg
-    | FlowTableMsg Table.Msg
-    | DepartmentTableMsg Table.Msg
     | OpenPerson TeamRow
     | PickSlice Int
 
@@ -116,9 +110,6 @@ init ctx =
             , departments = Remote.NotAsked
             , activity = Remote.NotAsked
             , teamTable = Table.init "home-team"
-            , headcountTable = Table.init "home-headcount-table"
-            , flowTable = Table.init "home-flow-table"
-            , departmentTable = Table.init "home-departments-table"
             }
 
         asked =
@@ -253,27 +244,6 @@ update ctx msg model =
                     Table.update inner model.teamTable
             in
             ( { model | teamTable = table }, Cmd.map TeamTableMsg cmd, False )
-
-        HeadcountTableMsg inner ->
-            let
-                ( table, cmd ) =
-                    Table.update inner model.headcountTable
-            in
-            ( { model | headcountTable = table }, Cmd.map HeadcountTableMsg cmd, False )
-
-        FlowTableMsg inner ->
-            let
-                ( table, cmd ) =
-                    Table.update inner model.flowTable
-            in
-            ( { model | flowTable = table }, Cmd.map FlowTableMsg cmd, False )
-
-        DepartmentTableMsg inner ->
-            let
-                ( table, cmd ) =
-                    Table.update inner model.departmentTable
-            in
-            ( { model | departmentTable = table }, Cmd.map DepartmentTableMsg cmd, False )
 
         OpenPerson person ->
             ( model, Nav.pushUrl ctx.key (Route.href (Route.Employee person.id)), False )
@@ -601,23 +571,12 @@ headcountCard ctx model =
                 [ Chart.categories (List.map Tuple.first points)
                 , Chart.hideLegend
                 , Chart.id "chart-headcount"
+                , Chart.showTable
                 , Chart.ariaLabel (t "Ansatte per måned, siste 12 måneder" "Headcount by month, last 12 months")
                 , Chart.emptyText (t "Ingen data" "No data")
                 , Chart.settings ctx.settings
                 ]
                 [ Chart.series (t "Ansatte" "Employees") (List.map (Tuple.second >> toFloat) points) ]
-            , Table.view HeadcountTableMsg
-                [ Table.rowId Ids.string Tuple.first
-                , Table.rowLabel Tuple.first
-                , Table.remote (Remote.Loaded points)
-                , Table.columns
-                    [ Table.text (Table.columnId "month") (t "Måned" "Month") Tuple.first []
-                    , Table.int (Table.columnId "value") (t "Ansatte" "Employees") Tuple.second [ Table.alignRight ]
-                    ]
-                , Table.settings ctx.settings
-                , Table.ariaLabel (t "Ansatte per måned, tall" "Headcount by month, numbers")
-                ]
-                model.headcountTable
             ]
         )
 
@@ -635,6 +594,7 @@ flowCard ctx model =
             [ Chart.bar
                 [ Chart.categories (List.map .month points)
                 , Chart.id "chart-flow"
+                , Chart.showTable
                 , Chart.includeZero
                 , Chart.ariaLabel (t "Nyansatte og avganger per måned" "Hires and leavers per month")
                 , Chart.emptyText (t "Ingen data" "No data")
@@ -643,19 +603,6 @@ flowCard ctx model =
                 [ Chart.series (t "Nyansatte" "Hires") (List.map (.hires >> toFloat) points)
                 , Chart.series (t "Avganger" "Leavers") (List.map (.leavers >> toFloat) points)
                 ]
-            , Table.view FlowTableMsg
-                [ Table.rowId Ids.string .month
-                , Table.rowLabel .month
-                , Table.remote (Remote.Loaded points)
-                , Table.columns
-                    [ Table.text (Table.columnId "month") (t "Måned" "Month") .month []
-                    , Table.int (Table.columnId "hires") (t "Nyansatte" "Hires") .hires [ Table.alignRight ]
-                    , Table.int (Table.columnId "leavers") (t "Avganger" "Leavers") .leavers [ Table.alignRight ]
-                    ]
-                , Table.settings ctx.settings
-                , Table.ariaLabel (t "Nyansatte og avganger, tall" "Hires and leavers, numbers")
-                ]
-                model.flowTable
             ]
         )
 
@@ -679,6 +626,7 @@ departmentCard ctx model =
         (\slices ->
             [ Chart.donut
                 [ Chart.id "chart-departments"
+                , Chart.showTable
                 , Chart.centerCaption (t "ansatte" "employees")
                 , Chart.ariaLabel (t "Ansatte per avdeling" "Headcount by department")
                 , Chart.emptyText (t "Ingen data" "No data")
@@ -686,18 +634,6 @@ departmentCard ctx model =
                 , Chart.settings ctx.settings
                 ]
                 (List.map (\s -> Chart.segment (label s) (toFloat s.value)) slices)
-            , Table.view DepartmentTableMsg
-                [ Table.rowId Ids.int .id
-                , Table.rowLabel label
-                , Table.remote (Remote.Loaded slices)
-                , Table.columns
-                    [ Table.text (Table.columnId "name") (t "Avdeling" "Department") label []
-                    , Table.int (Table.columnId "value") (t "Ansatte" "Employees") .value [ Table.alignRight ]
-                    ]
-                , Table.settings ctx.settings
-                , Table.ariaLabel (t "Ansatte per avdeling, tall" "Headcount by department, numbers")
-                ]
-                model.departmentTable
             ]
         )
 

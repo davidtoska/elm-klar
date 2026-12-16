@@ -188,7 +188,8 @@ func (s *Server) updateUser(q *req, db DB) (any, error) {
 			return nil, err
 		}
 	}
-	if err := q.audit(db, "update", "user", id, "Changed the account of "+old.Name+": "+strings.Join(summary, ", ")); err != nil {
+	if err := q.auditChanges(db, "update", "user", id, "Changed the account of "+old.Name+": "+strings.Join(summary, ", "),
+		klar.Change{Field: "role", From: old.Role, To: role}, klar.Change{Field: "active", From: old.Active, To: active}); err != nil {
 		return nil, err
 	}
 	return loadAccount(db, id, q.user.ID)
