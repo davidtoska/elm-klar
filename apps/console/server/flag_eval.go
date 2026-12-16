@@ -83,12 +83,15 @@ func (s flagServe) servesNonOff(off string) bool {
 // treat every tenant alike (rule ids and names are not part of it).
 func (e flagEnv) snapshotHash() string {
 	type r struct {
-		Rule  json.RawMessage `json:"rule"`
-		Serve flagServe       `json:"serve"`
+		Rule  any       `json:"rule"`
+		Serve flagServe `json:"serve"`
 	}
 	rules := make([]r, len(e.Rules))
 	for i, x := range e.Rules {
-		rules[i] = r{x.Rule, x.Serve}
+		// the rule as a value, so that key order and spacing of the stored text do not matter
+		var rule any
+		_ = json.Unmarshal(x.Rule, &rule)
+		rules[i] = r{rule, x.Serve}
 	}
 	raw, _ := json.Marshal(struct {
 		E bool      `json:"e"`

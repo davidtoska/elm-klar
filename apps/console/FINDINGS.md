@@ -115,3 +115,13 @@ Behaviour that moved with klar: sign-out answers 204; pages are `no-store`; a PO
   draft's rules again after undo and redo (`setRule` keeps open pickers when the rule says the same). Works well.
 - The Slider sends onInput and onCommit per arrow key; the editor asks the exposure diff on commit only, ticketed.
 - No KLAR GAP marker was needed for S14. The nested-group fallback of the plan was not taken: the builder allows depth 3.
+
+## S15 (flags III)
+
+- Two labelled controls with the same name on one page break a browser case that finds fields by label (the Try it
+  panel's "Tenant" and the override form's, the editor's "Comment" and the override comment): the new form says
+  "Tenant to override" and "Override comment", the dialogs say "Reason".
+- A snapshot hash over the rule's stored text says two environments differ after a copy, because `Rule.encode` writes
+  the keys in another order than the seeder: the hash is taken over the rule as a value now.
+- `Table.custom` with a `Button` per row (Remove, Revert to this, Add override) worked; no row menu was needed.
+- No KLAR GAP marker was needed for S15.

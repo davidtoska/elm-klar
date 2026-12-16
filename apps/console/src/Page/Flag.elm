@@ -10,10 +10,13 @@ in production): `Flag.Editor` holds the draft, `Flag.RuleCard` draws it.
 import Api
 import Api.Flags as Flags exposing (Detail, Env, Serve)
 import Context exposing (Context, Out(..))
+import Copy.FlagExtras as Extra
 import Copy.Flags as Texts
 import Dict exposing (Dict)
 import Flag.Editor as Editor
-import Flag.Fields as Fields
+import Flag.History as History
+import Flag.Overrides as Overrides
+import Flag.Panels as Panels exposing (bars, exposureCard, onBadge, ownerText, ruleCard, variationName)
 import Flag.RuleCard as RuleCard
 import Html exposing (Html)
 import Json.Decode as Decode exposing (Decoder)
@@ -21,15 +24,12 @@ import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.DescriptionList as DescriptionList
-import Klar.Format as Format
 import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.Locale exposing (Locale)
 import Klar.Overlay as Overlay exposing (Overlay)
-import Klar.Progress as Progress
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
-import Klar.Rule as Rule
 import Klar.Select as Select
 import Klar.Settings as Settings
 import Klar.Tabs as Tabs
@@ -49,6 +49,8 @@ type alias Model =
     , options : Remote (List (Select.Option Int))
     , tried : Remote Flags.TriedFor
     , editors : Dict String Editor.Model
+    , overrides : Dict String Overrides.Model
+    , histories : Dict String History.Model
     , tags : List String
     }
 
@@ -63,6 +65,9 @@ type Msg
     | Retry
     | EditorMsg String Editor.Msg
     | GotTags (Result Api.Failure (List String))
+    | OverridesMsg String Overrides.Msg
+    | HistoryMsg String History.Msg
+    | CopyStaging
 
 
 init : Model
@@ -75,6 +80,8 @@ init =
     , options = Remote.NotAsked
     , tried = Remote.NotAsked
     , editors = Dict.empty
+    , overrides = Dict.empty
+    , histories = Dict.empty
     , tags = []
     }
 
@@ -87,9 +94,24 @@ enter context key model =
                 { model | detail = Remote.refresh model.detail }
 
             else
-                { init | key = key, detail = Remote.Loading }
+                { init | key = key, detail = Remote.Loading, overrides = model.overrides, histories = model.histories }
+
+        again =
+            [ "production", "staging" ]
+                |> List.concatMap
+                    (\env ->
+                        List.filterMap identity
+                            [ Dict.get (scoped key env) base.overrides |> Maybe.map (\m -> Cmd.map (OverridesMsg env) (Tuple.second (Overrides.enter context m)))
+                            , Dict.get (scoped key env) base.histories |> Maybe.map (\m -> Cmd.map (HistoryMsg env) (Tuple.second (History.enter context m)))
+                            ]
+                    )
     in
-    ( base, Cmd.batch [ fetchAll context key, fetchOptions context "", get context "/api/tenants/tags" (Decode.field "items" (Decode.list Decode.string)) GotTags ], [] )
+    ( base, Cmd.batch (again ++ [ fetchAll context key, fetchOptions context "", get context "/api/tenants/tags" (Decode.field "items" (Decode.list Decode.string)) GotTags ]), [] )
+
+
+scoped : String -> String -> String
+scoped key env =
+    key ++ "/" ++ env
 
 
 fetchAll : Context -> String -> Cmd Msg
@@ -141,7 +163,11 @@ update context msg model =
             else
                 case result of
                     Ok detail ->
-                        ( { model | detail = Remote.Loaded detail, editors = editorsFor context model detail }, Cmd.none, [] )
+                        let
+                            ( withExtras, extraCmd ) =
+                                ensureExtras context detail model
+                        in
+                        ( { withExtras | detail = Remote.Loaded detail, editors = editorsFor context model detail }, extraCmd, [] )
 
                     Err failure ->
                         if failure.status == 401 then
@@ -175,14 +201,14 @@ update context msg model =
                     Tabs.update inner model.tabs
 
                 changed =
-                    Tabs.active tabs /= Tabs.active model.tabs
+                    triedEnv { model | tabs = tabs } /= triedEnv model
             in
             ( { model | tabs = tabs, tried = keepIf (not changed) model.tried }
             , Cmd.batch
                 [ Cmd.map TabsMsg cmd
                 , case ( changed, Select.value model.tenant ) of
                     ( True, Just id ) ->
-                        fetchTried context model.key (Tabs.active tabs) id
+                        fetchTried context model.key (triedEnv { model | tabs = tabs }) id
 
                     _ ->
                         Cmd.none
@@ -225,7 +251,7 @@ update context msg model =
                     Cmd.none
                 , case ( chosen, Select.value tenant ) of
                     ( True, Just id ) ->
-                        fetchTried context model.key (Tabs.active model.tabs) id
+                        fetchTried context model.key (triedEnv model) id
 
                     _ ->
                         Cmd.none
@@ -250,7 +276,7 @@ update context msg model =
                             ( { model | options = Remote.settle model.options (Err (Api.toProblem failure)) }, Cmd.none, [] )
 
         GotTried tenantId env result ->
-            if Just tenantId /= Select.value model.tenant || env /= Tabs.active model.tabs then
+            if Just tenantId /= Select.value model.tenant || env /= triedEnv model then
                 ( model, Cmd.none, [] )
 
             else
@@ -279,7 +305,7 @@ update context msg model =
                             List.foldl (applyEvent context env) ( withEditor, Cmd.none ) events
                     in
                     ( stored
-                    , Cmd.batch [ Cmd.map (EditorMsg env) cmd, storeCmd ]
+                    , Cmd.batch [ Cmd.map (EditorMsg env) cmd, storeCmd, refreshHistory context env events stored ]
                     , List.filterMap
                         (\e ->
                             case e of
@@ -306,6 +332,97 @@ update context msg model =
         Retry ->
             ( { model | detail = Remote.refresh model.detail }, fetchAll context model.key, [] )
 
+        OverridesMsg env inner ->
+            case Dict.get (scoped model.key env) model.overrides of
+                Just overrides ->
+                    let
+                        ( next, cmd, events ) =
+                            Overrides.update context inner overrides
+
+                        outs =
+                            List.filterMap
+                                (\e ->
+                                    case e of
+                                        Overrides.Tell out ->
+                                            Just out
+
+                                        Overrides.Changed ->
+                                            Nothing
+                                )
+                                events
+
+                        changed =
+                            List.any (\e -> e == Overrides.Changed) events
+                    in
+                    ( { model | overrides = Dict.insert (scoped model.key env) next model.overrides }
+                    , Cmd.batch
+                        [ Cmd.map (OverridesMsg env) cmd
+                        , if changed then
+                            get context (Url.Builder.absolute [ "api", "flags", model.key ] []) Flags.detailDecoder (GotDetail model.key)
+
+                          else
+                            Cmd.none
+                        , if changed && Select.value model.tenant /= Nothing then
+                            Maybe.map (fetchTried context model.key (triedEnv model)) (Select.value model.tenant) |> Maybe.withDefault Cmd.none
+
+                          else
+                            Cmd.none
+                        ]
+                    , outs
+                    )
+
+                Nothing ->
+                    ( model, Cmd.none, [] )
+
+        HistoryMsg env inner ->
+            case Dict.get (scoped model.key env) model.histories of
+                Just history ->
+                    let
+                        ( next, cmd, events ) =
+                            History.update context inner history
+
+                        withHistory =
+                            { model | histories = Dict.insert (scoped model.key env) next model.histories }
+
+                        ( stored, storeCmd ) =
+                            List.foldl
+                                (\e ( m, c ) ->
+                                    case e of
+                                        History.Stored stored_ ->
+                                            applyEvent context env (Editor.Stored stored_) ( { m | editors = Dict.update env (Maybe.map (Editor.reload stored_)) m.editors }, c )
+
+                                        History.Tell _ ->
+                                            ( m, c )
+                                )
+                                ( withHistory, Cmd.none )
+                                events
+                    in
+                    ( stored
+                    , Cmd.batch [ Cmd.map (HistoryMsg env) cmd, storeCmd ]
+                    , List.filterMap
+                        (\e ->
+                            case e of
+                                History.Tell out ->
+                                    Just out
+
+                                History.Stored _ ->
+                                    Nothing
+                        )
+                        events
+                    )
+
+                Nothing ->
+                    ( model, Cmd.none, [] )
+
+        CopyStaging ->
+            case Dict.get "staging" model.editors of
+                Just staging ->
+                    update context (EditorMsg "production" (Editor.CopyDraft (Editor.draftOf staging))) model
+                        |> (\( m, c, outs ) -> ( m, c, Notify Theme.Success (Extra.copiedToast (Settings.locale context.settings)) :: outs ))
+
+                Nothing ->
+                    ( model, Cmd.none, [] )
+
 
 {-| The environment was stored (a save, the switch, a conflict resolved): the page shows it, and the
 exposure and the open "Try it" are asked again.
@@ -329,7 +446,7 @@ applyEvent context envName event ( model, cmd ) =
             , Cmd.batch
                 [ cmd
                 , fetchExposure context model.key envName
-                , case ( Select.value model.tenant, envName == Tabs.active model.tabs ) of
+                , case ( Select.value model.tenant, envName == triedEnv model ) of
                     ( Just id, True ) ->
                         fetchTried context model.key envName id
 
@@ -340,6 +457,75 @@ applyEvent context envName event ( model, cmd ) =
 
         Editor.Tell _ ->
             ( model, cmd )
+
+
+{-| The environment the "Try it" panel asks about: the tab, or production while the History tab is open.
+-}
+triedEnv : Model -> String
+triedEnv model =
+    if Tabs.active model.tabs == "staging" then
+        "staging"
+
+    else
+        "production"
+
+
+{-| Makes the override and history models of a flag once, and asks for their data.
+-}
+ensureExtras : Context -> Detail -> Model -> ( Model, Cmd Msg )
+ensureExtras context detail model =
+    List.foldl
+        (\env ( m, cmd ) ->
+            let
+                name =
+                    scoped detail.key env
+
+                ( withOverrides, c1 ) =
+                    if Dict.member name m.overrides then
+                        ( m, Cmd.none )
+
+                    else
+                        let
+                            ( o, oc ) =
+                                Overrides.enter context (Overrides.init { flagKey = detail.key, env = env, variations = detail.variations, seed = context.keySeed })
+                        in
+                        ( { m | overrides = Dict.insert name o m.overrides }, Cmd.map (OverridesMsg env) oc )
+
+                ( withHistory, c2 ) =
+                    if Dict.member name withOverrides.histories then
+                        ( withOverrides, Cmd.none )
+
+                    else
+                        let
+                            ( h, hc ) =
+                                History.enter context (History.init { flagKey = detail.key, env = env, seed = context.keySeed })
+                        in
+                        ( { withOverrides | histories = Dict.insert name h withOverrides.histories }, Cmd.map (HistoryMsg env) hc )
+            in
+            ( withHistory, Cmd.batch [ cmd, c1, c2 ] )
+        )
+        ( model, Cmd.none )
+        [ "production", "staging" ]
+
+
+refreshHistory : Context -> String -> List Editor.Event -> Model -> Cmd Msg
+refreshHistory context env events model =
+    case ( List.any (\e -> isStored e) events, Dict.get (scoped model.key env) model.histories ) of
+        ( True, Just history ) ->
+            Cmd.map (HistoryMsg env) (Tuple.second (History.enter context history))
+
+        _ ->
+            Cmd.none
+
+
+isStored : Editor.Event -> Bool
+isStored event =
+    case event of
+        Editor.Stored _ ->
+            True
+
+        Editor.Tell _ ->
+            False
 
 
 {-| May this person change the environment? Staging needs `flag.write`, production `flag.publish` too.
@@ -396,6 +582,16 @@ overlays context model =
     model.editors
         |> Dict.toList
         |> List.concatMap (\( env, editor ) -> List.map (Overlay.map (EditorMsg env)) (RuleCard.overlays context editor))
+        |> (\editorOverlays ->
+                editorOverlays
+                    ++ List.concatMap
+                        (\env ->
+                            Dict.get (scoped model.key env) model.histories
+                                |> Maybe.map (History.overlays context >> List.map (Overlay.map (HistoryMsg env)))
+                                |> Maybe.withDefault []
+                        )
+                        [ "production", "staging" ]
+           )
 
 
 keepIf : Bool -> Remote a -> Remote a
@@ -409,101 +605,6 @@ keepIf keep remote =
 
 
 -- VIEW
-
-
-variationName : Detail -> String -> String
-variationName detail key =
-    detail.variations |> List.filter (\v -> v.key == key) |> List.head |> Maybe.map .name |> Maybe.withDefault key
-
-
-serveParts : Detail -> Serve -> List ( String, Int )
-serveParts detail serve =
-    case serve.variation of
-        Just key ->
-            [ ( variationName detail key, 100 ) ]
-
-        Nothing ->
-            List.map (\w -> ( variationName detail w.variation, w.weight )) serve.rollout
-
-
-serveText : Detail -> Serve -> String
-serveText detail serve =
-    case serve.variation of
-        Just key ->
-            variationName detail key
-
-        Nothing ->
-            serve.rollout
-                |> List.map (\w -> variationName detail w.variation ++ " " ++ String.fromInt w.weight ++ " %")
-                |> String.join ", "
-
-
-bars : Context -> Detail -> Serve -> Html msg
-bars context detail serve =
-    Layout.stack [ Layout.gap 2 ]
-        (List.indexedMap
-            (\i ( name, percent ) ->
-                Progress.view
-                    [ Progress.label name
-                    , Progress.value (toFloat percent)
-                    , Progress.showValue
-                    , Progress.tone
-                        (if i == 0 then
-                            Theme.Success
-
-                         else
-                            Theme.Neutral
-                        )
-                    , Progress.settings context.settings
-                    ]
-            )
-            (serveParts detail serve)
-        )
-
-
-onBadge : Context -> Env -> Html msg
-onBadge context env =
-    let
-        locale =
-            Settings.locale context.settings
-    in
-    if env.enabled then
-        Badge.view [ Badge.tone Theme.Success, Badge.settings context.settings ] (Texts.enabledOn locale env.percent)
-
-    else
-        Badge.view [ Badge.tone Theme.Neutral, Badge.settings context.settings ] (Texts.enabledOff locale)
-
-
-ruleCard : Context -> Detail -> Env -> Int -> Flags.RuleRow -> Html msg
-ruleCard context detail env index row =
-    let
-        locale =
-            Settings.locale context.settings
-    in
-    Card.view [ Card.title (Texts.ruleLine locale (index + 1) row.name) ]
-        [ Layout.stack [ Layout.gap 2 ]
-            [ Text.paragraph (Rule.describe locale (Fields.fields locale) row.rule)
-            , Text.paragraph (Texts.ruleMatches locale row.matchCount env.total)
-            , Text.paragraph (Texts.ruleServes locale (serveText detail row.serve))
-            ]
-        ]
-
-
-exposureCard : Context -> Remote ( Int, List Flags.ExposureRow ) -> Html msg
-exposureCard context remote =
-    let
-        locale =
-            Settings.locale context.settings
-    in
-    Card.view [ Card.title (Texts.exposureLabel locale) ]
-        (RemoteView.view [ RemoteView.settings context.settings ]
-            remote
-            (\( total, rows ) ->
-                [ Layout.stack [ Layout.gap 1 ]
-                    (List.map (\r -> Text.paragraph (Texts.exposureLine locale r.name r.count total)) rows)
-                ]
-            )
-        )
 
 
 envPanel : Context -> Model -> Detail -> String -> Html Msg
@@ -529,7 +630,20 @@ envPanel context model detail envName =
          ]
             ++ (case Dict.get envName model.editors of
                     Just editor ->
-                        [ Html.map (EditorMsg envName) (RuleCard.view context editor) ]
+                        (if envName == "production" && Dict.member "staging" model.editors then
+                            [ Button.view
+                                [ Button.secondary
+                                , Button.id "flag-copy-staging"
+                                , Button.onClick CopyStaging
+                                , Button.settings context.settings
+                                ]
+                                (Extra.copyFromStaging locale)
+                            ]
+
+                         else
+                            []
+                        )
+                            ++ [ Html.map (EditorMsg envName) (RuleCard.view context editor) ]
 
                     Nothing ->
                         [ Text.paragraph (Texts.offVariation locale (variationName detail env.offVariation))
@@ -543,86 +657,33 @@ envPanel context model detail envName =
                         , Card.view [ Card.title (Texts.fallthroughTitle locale) ] [ bars context detail env.fallthrough ]
                         ]
                )
-            ++ [ exposureCard context (Maybe.withDefault Remote.Loading (Dict.get envName model.exposure)) ]
+            ++ [ exposureCard context (Maybe.withDefault Remote.Loading (Dict.get envName model.exposure))
+               , case Dict.get (scoped model.key envName) model.overrides of
+                    Just overrides ->
+                        Html.map (OverridesMsg envName) (Overrides.view context (mayEdit context detail envName) overrides)
+
+                    Nothing ->
+                        Html.text ""
+               ]
         )
 
 
-ownerText : Locale -> Detail -> String
-ownerText locale detail =
-    if String.isEmpty detail.owner then
-        Texts.noOwner locale
-
-    else
-        detail.owner
-
-
-bucketText : Context -> Float -> String
-bucketText context bucket =
-    Format.decimal (Settings.locale context.settings) 2 bucket
-
-
-triedCard : Context -> Model -> Html Msg
-triedCard context model =
+historyPanel : Context -> Model -> Detail -> Html Msg
+historyPanel context model detail =
     let
-        locale =
-            Settings.locale context.settings
-
-        result detail tried =
-            let
-                e =
-                    tried.evaluation
-
-                first =
-                    detail.variations |> List.head |> Maybe.map .key |> Maybe.withDefault ""
-
-                reason =
-                    Texts.reasonLine locale { reason = e.reason, ruleIndex = e.ruleIndex, ruleName = e.ruleName, archived = e.archived }
-
-                bucketLine =
-                    case ( e.bucket, e.slotFrom, e.slotTo ) of
-                        ( Just bucket, Just from, Just to ) ->
-                            [ Text.paragraph
-                                (Texts.bucketLine locale
-                                    { bucket = bucketText context bucket
-                                    , from = Format.decimal locale 0 from
-                                    , to = Format.decimal locale 0 to
-                                    , inFirst = e.variation == first
-                                    , firstName = variationName detail first
-                                    }
-                                )
-                            ]
-
-                        ( Just bucket, _, _ ) ->
-                            [ Text.paragraph (Texts.bucketOnly locale (bucketText context bucket)) ]
-
-                        _ ->
-                            []
-            in
-            Layout.stack [ Layout.gap 2 ]
-                ([ Text.strong (tried.tenantName ++ ": " ++ e.name), Text.paragraph reason ] ++ bucketLine)
+        history env =
+            Dict.get (scoped model.key env) model.histories
     in
-    Card.view [ Card.title (Texts.tryItTitle locale) ]
-        [ Layout.stack [ Layout.gap 3 ]
-            [ Text.paragraph (Texts.tryItHint locale)
-            , Select.view TenantMsg
-                [ Select.serverSearch
-                , Select.remote model.options
-                , Select.label (Texts.tenantLabel locale)
-                , Select.settings context.settings
+    case ( history "production", history "staging" ) of
+        ( Just production, Just staging ) ->
+            Layout.stack [ Layout.gap 3 ]
+                [ History.compare context production staging
+                , Html.map (HistoryMsg "production") (History.view context (mayEdit context detail "production") production)
+                , Html.map (HistoryMsg "staging") (History.view context (mayEdit context detail "staging") staging)
                 ]
-                model.tenant
-            , case ( model.tried, Remote.toMaybe model.detail ) of
-                ( Remote.NotAsked, _ ) ->
-                    Html.text ""
 
-                ( _, Just detail ) ->
-                    Layout.stack [ Layout.gap 2 ]
-                        (RemoteView.view [ RemoteView.settings context.settings ] model.tried (\tried -> [ result detail tried ]))
-
-                ( _, Nothing ) ->
-                    Html.text ""
-            ]
-        ]
+        _ ->
+            Html.text ""
 
 
 view : Context -> Model -> { header : Html Msg, body : Html Msg }
@@ -672,10 +733,11 @@ view context model =
                                 (List.map
                                     (\env -> Tabs.tab env (Texts.envName locale env) |> Tabs.withPanel (\_ -> envPanel context model detail env))
                                     [ "production", "staging" ]
+                                    ++ [ Tabs.tab "history" (Extra.historyTab locale) |> Tabs.withPanel (\_ -> historyPanel context model detail) ]
                                 )
                             ]
                             model.tabs
-                        , triedCard context model
+                        , Panels.triedCard TenantMsg context model
                         ]
                     ]
                 )

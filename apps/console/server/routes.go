@@ -104,6 +104,14 @@ func routeTable(demo bool) []route {
 		{kind: "write", method: "PUT", pattern: "/api/flags/{key}/environments/{env}", scope: "platform", permission: "flag.write", handler: putFlagEnv},
 		{kind: "write", method: "POST", pattern: "/api/flags/{key}/environments/{env}/toggle", scope: "platform", permission: "flag.write", handler: toggleFlagEnv},
 		{kind: "query", method: "POST", pattern: "/api/flags/{key}/environments/{env}/exposure-diff", scope: "platform", permission: "flag.read", handler: flagExposureDiff},
+		{kind: "read", method: "GET", pattern: "/api/flags/evaluate-all", scope: "platform", permission: "flag.read", handler: evaluateAll},
+		{kind: "read", method: "GET", pattern: "/api/flags/{key}/environments/{env}/overrides", scope: "platform", permission: "flag.read", handler: listOverrides},
+		{kind: "write", method: "PUT", pattern: "/api/flags/{key}/environments/{env}/overrides/{tid}", scope: "platform", permission: "flag.write", handler: putOverride},
+		{kind: "write", method: "DELETE", pattern: "/api/flags/{key}/environments/{env}/overrides/{tid}", scope: "platform", permission: "flag.write", handler: deleteOverride},
+		{kind: "write", method: "POST", pattern: "/api/flags/{key}/environments/{env}/overrides/bulk", scope: "platform", permission: "flag.write", handler: bulkOverrides},
+		{kind: "read", method: "GET", pattern: "/api/flags/{key}/environments/{env}/versions", scope: "platform", permission: "flag.read", handler: listVersions},
+		{kind: "write", method: "POST", pattern: "/api/flags/{key}/environments/{env}/versions/{n}/revert", scope: "platform", permission: "flag.write", handler: revertVersion},
+		{kind: "read", method: "GET", pattern: "/api/tenants/{tenant}/features", scope: "tenant", permission: "entitlement.read", handler: listFeatures},
 	}
 	if demo {
 		rows = append(rows, route{kind: "read", method: "GET", pattern: "/api/demo-users", scope: "open", handler: demoUsersList},

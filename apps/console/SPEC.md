@@ -104,8 +104,8 @@ State per screen: `built`, `partial: what is missing`, `planned`. S1 built the s
 | 23 | `/tenants/{id}/api-keys/new` | New API key | S11 | planned |
 | 24 | `/tenants/{id}/api-requests` | API requests | S12 | built: ServerList with search and a response-class filter, Drawer with JsonViewer and the refusal explained; the list does not follow the changes poll (requests are not audited), it refreshes on reload |
 | 25 | `/flags` | Flags | S13 | planned |
-| 26 | `/flags/{key}` | Flag | S13-S15 | partial: editable targeting per environment (S14: switch, rule cards with RuleBuilder and live counts, Sortable order, default rule and off variation, exposure diff, comment, undo/redo, conflict view); overrides, history, compare and copy are S15 |
-| 27 | `/tenants/{id}/features` | Features | S15 | planned |
+| 26 | `/flags/{key}` | Flag | S13-S15 | partial: editable targeting per environment (S14: switch, rule cards with RuleBuilder and live counts, Sortable order, default rule and off variation, exposure diff, comment, undo/redo, conflict view); S15: overrides table with a tenant `Select` (server search), tab History (versions, `AuditLog` with `Diff.json`, Revert to this), Compare environments, Copy targeting from staging (one `History` step in the production editor); the bulk "Add flag override…" on Tenants is not built (server route is) |
+| 27 | `/tenants/{id}/features` | Features | S15 | built: a member sees the customer flags as Included / Not included (from `GET T/features`: no reason, no bucket); staff see every flag evaluated for the tenant in a chosen environment with the reason and bucket, and Add override (dialog) changes the row without a reload; no Change plan link yet (billing is S18) |
 | 28 | `/tenants/{id}/webhooks` | Webhook endpoints | S16 | planned |
 | 29 | `/tenants/{id}/webhooks/{eid}` | Endpoint | S17 | planned |
 | 30 | `/deliveries` | Delivery log | S17 | planned |

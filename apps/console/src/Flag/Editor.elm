@@ -5,10 +5,12 @@ module Flag.Editor exposing
     , Msg(..)
     , builderId
     , canSave
+    , draftOf
     , fieldsOf
     , init
     , isDirty
     , needsComment
+    , reload
     , update
     )
 
@@ -112,6 +114,7 @@ type Msg
     | GotTheirs (Result Api.Failure Env)
     | TakeTheirs
     | KeepMine
+    | CopyDraft Draft
 
 
 {-| What the page learns from the editor: a message for the shell, or the environment as stored now.
@@ -209,6 +212,20 @@ load env model =
         , failure = Nothing
         , conflict = Nothing
     }
+
+
+{-| The draft as it stands now.
+-}
+draftOf : Model -> Draft
+draftOf model =
+    History.present model.history
+
+
+{-| Shows an environment as stored now (after a revert elsewhere): the draft is replaced, the keys stay.
+-}
+reload : Env -> Model -> Model
+reload =
+    load
 
 
 isDirty : Model -> Bool
@@ -590,6 +607,21 @@ update context msg model =
 
                     else
                         ( { settled | failure = Just failure, showProblems = True }, Cmd.none, failed failure )
+
+        CopyDraft copied ->
+            -- one History step: the other environment's targeting becomes this draft; the builders follow
+            let
+                keyed =
+                    List.indexedMap (\i r -> { r | key = model.nextKey + i }) copied.rules
+            in
+            plain
+                (sync context
+                    { model
+                        | history = History.record [ History.label (Locale.pick locale { nb = "Kopiert fra staging", en = "Copied from staging" }) ] { copied | rules = keyed } model.history
+                        , nextKey = model.nextKey + List.length keyed
+                        , failure = Nothing
+                    }
+                )
 
         Discard ->
             plain (sync context { model | history = History.reset (History.saved model.history) model.history |> History.clear, comment = "", showProblems = False, failure = Nothing, conflict = Nothing })

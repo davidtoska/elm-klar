@@ -14,6 +14,7 @@ import Page.ApiRequests
 import Page.Appearance
 import Page.Audit
 import Page.Dashboard
+import Page.Features
 import Page.FlagsArea
 import Page.Impersonations
 import Page.Invitations
@@ -48,6 +49,7 @@ type alias Model =
     , invite : Page.InviteMembers.Model
     , apiKeys : Page.ApiKeys.Model
     , apiRequests : Page.ApiRequests.Model
+    , features : Page.Features.Model
     , apiKeyNew : Page.ApiKeyNew.Model
     , roles : Page.Roles.Model
     , role : Page.Role.Model
@@ -74,6 +76,7 @@ type Msg
     | InviteMsg Page.InviteMembers.Msg
     | ApiKeysMsg Page.ApiKeys.Msg
     | ApiRequestsMsg Page.ApiRequests.Msg
+    | FeaturesMsg Page.Features.Msg
     | ApiKeyNewMsg Page.ApiKeyNew.Msg
     | RolesMsg Page.Roles.Msg
     | RoleMsg Page.Role.Msg
@@ -99,6 +102,7 @@ init =
     , invite = Page.InviteMembers.init
     , apiKeys = Page.ApiKeys.init
     , apiRequests = Page.ApiRequests.init
+    , features = Page.Features.init
     , apiKeyNew = Page.ApiKeyNew.init
     , roles = Page.Roles.init
     , role = Page.Role.init
@@ -160,6 +164,7 @@ type Shown
     | Invitations Int
     | ApiKeysOf Int
     | ApiRequestsOf Int
+    | FeaturesOf Int
     | ApiKeyNewOf Int
     | InviteNew Int
     | RolesOf Int
@@ -250,6 +255,9 @@ shown context route =
 
         Route.TenantApiRequests id ->
             tenantPage context id "apikey.read" ApiRequestsOf
+
+        Route.TenantFeatures id ->
+            tenantPage context id "entitlement.read" FeaturesOf
 
         Route.TenantApiKeyNew id ->
             tenantPage context id "apikey.create" ApiKeyNewOf
@@ -385,6 +393,10 @@ enter context route query model =
                     Page.ApiKeys.enter context id model.apiKeys
             in
             ( { model | apiKeys = next }, Cmd.map ApiKeysMsg cmd, out )
+
+        FeaturesOf id ->
+            Page.Features.enter context (isStaff context) id model.features
+                |> (\( next, cmd, out ) -> ( { model | features = next }, Cmd.map FeaturesMsg cmd, out ))
 
         ApiRequestsOf id ->
             let
@@ -540,6 +552,10 @@ update context msg model =
             in
             ( { model | apiKeys = next }, Cmd.map ApiKeysMsg cmd, out )
 
+        FeaturesMsg inner ->
+            Page.Features.update context inner model.features
+                |> (\( next, cmd, out ) -> ( { model | features = next }, Cmd.map FeaturesMsg cmd, out ))
+
         ApiRequestsMsg inner ->
             let
                 ( next, cmd, out ) =
@@ -654,6 +670,9 @@ view context route model =
         ApiKeysOf _ ->
             wrap ApiKeysMsg (Page.ApiKeys.view context model.apiKeys)
 
+        FeaturesOf _ ->
+            wrap FeaturesMsg (Page.Features.view context model.features)
+
         ApiRequestsOf _ ->
             wrap ApiRequestsMsg (Page.ApiRequests.view context model.apiRequests)
 
@@ -713,6 +732,9 @@ overlays context route model =
 
         ApiKeysOf _ ->
             List.map (Overlay.map ApiKeysMsg) (Page.ApiKeys.overlays context model.apiKeys)
+
+        FeaturesOf _ ->
+            List.map (Overlay.map FeaturesMsg) (Page.Features.overlays context model.features)
 
         ApiRequestsOf _ ->
             List.map (Overlay.map ApiRequestsMsg) (Page.ApiRequests.overlays context model.apiRequests)
