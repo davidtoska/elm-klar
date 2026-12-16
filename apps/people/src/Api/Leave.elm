@@ -9,6 +9,7 @@ module Api.Leave exposing
     , LedgerRow
     , Preview
     , Request
+    , SelfCert
     , Step
     , Trail
     , YearUse
@@ -151,7 +152,14 @@ type alias Preview =
     , workDays : String
     , chain : String
     , status : String
+    , selfCert : Maybe SelfCert
     }
+
+
+{-| Spells in the last twelve months and the limits above which a certificate is needed.
+-}
+type alias SelfCert =
+    { spells : Int, maxSpells : Int, maxDays : Int }
 
 
 type alias YearUse =
@@ -384,3 +392,4 @@ previewDecoder =
         |> andMap (D.field "workDays" D.string)
         |> andMap (D.field "chain" D.string)
         |> andMap (D.field "status" D.string)
+        |> andMap (D.maybe (D.field "selfCert" (D.map3 SelfCert (D.field "spells" D.int) (D.field "maxSpells" D.int) (D.field "maxDays" D.int))))

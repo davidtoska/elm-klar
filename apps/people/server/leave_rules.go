@@ -190,7 +190,17 @@ type leaveCheck struct {
 	WorkDays         string            `json:"workDays"`
 	Chain            string            `json:"chain"`
 	Status           string            `json:"status"`
+	SelfCert         *selfCertCount    `json:"selfCert,omitempty"`
 	policy           *leavePolicy
+}
+
+// selfCertCount is the self-certification count of a sick request: the spells in the
+// last twelve months (not counting this one) against what the policy allows without a
+// certificate.
+type selfCertCount struct {
+	Spells    int `json:"spells"`
+	MaxSpells int `json:"maxSpells"`
+	MaxDays   int `json:"maxDays"`
 }
 
 // checkLeave applies every rule of plan 3.2 to an input. It is used by the
@@ -296,6 +306,7 @@ func (q *req) checkLeave(db DB, e *leaveEmployee, in leaveInput, today string, e
 		calendar := int(end.Sub(start).Hours()/24) + 1
 		spells := count(db, `SELECT COUNT(*) FROM leave_requests WHERE employee_id=? AND kind='sick' AND status IN ('pending','approved') AND start_date>=? AND id<>?`, e.ID, todayT.AddDate(-1, 0, 0).Format(dateLayout), exclude)
 		c.NeedsCertificate = (p.SelfcertMaxDays > 0 && calendar > p.SelfcertMaxDays) || (p.SelfcertMaxSpells > 0 && spells+1 > p.SelfcertMaxSpells)
+		c.SelfCert = &selfCertCount{Spells: spells, MaxSpells: p.SelfcertMaxSpells, MaxDays: p.SelfcertMaxDays}
 	}
 	if err := q.previewFacts(db, e, in, c); err != nil {
 		return nil, err

@@ -169,3 +169,9 @@ S9b (approvals, server). Nothing missing from klar-go for this slice. Two notes:
 
 Also seen: no after-commit hook (avoided by reading grants per request; wanted `Ctx.AfterCommit(func())`), and the
 audit action names `auth.login`/`auth.logout` changed what the Audit page shows (client labels added).
+
+S10 (time off, client). One library note:
+
+48. **`Radio` has no `settings` attribute**, so the type radio of the leave form cannot take the locale; its labels come from the form's
+    `Spec.label`. Wanted: `Radio.settings`. The earlier "no 2027 holiday" finding was the seed, not the library: the demo employee is
+    in DK and the seed had no Danish holidays; fixed in the seed.

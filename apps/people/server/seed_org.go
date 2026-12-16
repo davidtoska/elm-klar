@@ -20,7 +20,7 @@ func seedOrg(tx *sql.Tx, today time.Time, n int) error {
 		return err
 	}
 	defer insert.Close()
-	for year := today.Year() - 1; year <= today.Year()+1; year++ {
+	for year := today.Year() - 1; year <= today.Year()+3; year++ {
 		for _, h := range holidaysOf(year) {
 			if _, err := insert.Exec(h.country, h.day, h.en, h.nb); err != nil {
 				return err
@@ -57,7 +57,8 @@ func easterSunday(year int) time.Time {
 	return time.Date(year, time.Month(month), day, 0, 0, 0, 0, time.UTC)
 }
 
-// holidaysOf lists the public holidays of Norway, Sweden and the United Kingdom.
+// holidaysOf lists the public holidays of Norway, Sweden, Denmark and the United
+// Kingdom for any year, computed from Easter; the seed writes four years ahead.
 func holidaysOf(year int) []holiday {
 	e := easterSunday(year)
 	at := func(m time.Month, d int) time.Time { return time.Date(year, m, d, 0, 0, 0, 0, time.UTC) }
@@ -80,22 +81,26 @@ func holidaysOf(year int) []holiday {
 		}
 		return t
 	}
-	for _, c := range []string{"NO", "SE", "GB"} {
+	for _, c := range []string{"NO", "SE", "GB", "DK"} {
 		add(c, at(1, 1), "New Year's Day", "Nyttårsdag")
 		add(c, rel(-2), "Good Friday", "Langfredag")
 		add(c, rel(1), "Easter Monday", "2. påskedag")
 		add(c, at(12, 25), "Christmas Day", "1. juledag")
 		add(c, at(12, 26), "Boxing Day", "2. juledag")
 	}
-	for _, c := range []string{"NO", "SE"} {
+	for _, c := range []string{"NO", "SE", "DK"} {
 		add(c, rel(0), "Easter Sunday", "1. påskedag")
-		add(c, at(5, 1), "Labour Day", "Arbeidernes dag")
 		add(c, rel(39), "Ascension Day", "Kristi himmelfartsdag")
 		add(c, rel(49), "Whit Sunday", "1. pinsedag")
 	}
-	add("NO", rel(-3), "Maundy Thursday", "Skjærtorsdag")
+	for _, c := range []string{"NO", "SE"} {
+		add(c, at(5, 1), "Labour Day", "Arbeidernes dag")
+	}
+	for _, c := range []string{"NO", "DK"} {
+		add(c, rel(-3), "Maundy Thursday", "Skjærtorsdag")
+		add(c, rel(50), "Whit Monday", "2. pinsedag")
+	}
 	add("NO", at(5, 17), "Constitution Day", "Grunnlovsdagen")
-	add("NO", rel(50), "Whit Monday", "2. pinsedag")
 	add("SE", at(1, 6), "Epiphany", "Trettondedag jul")
 	add("SE", at(6, 6), "National Day", "Nasjonaldag")
 	midsummer := at(6, 19)

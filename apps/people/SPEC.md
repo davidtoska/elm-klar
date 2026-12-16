@@ -84,7 +84,8 @@ equality statement.
 | New employee (/people/new) | planned (S18a); the address is Not found until then |
 | Not found, No access | built (S4a: StatusPage; No access names the permission) |
 | Departments, department detail | built (replaced by Organisation in S8a) |
-| My leave, Leave approvals | removed in S9a (their routes `/leave` and `/approvals` went with the old leave API); My time off and Request time off return in S10, Leave requests and the Inbox in S11a |
+| My time off (/leave), Request time off (/leave/new, /leave/requests/:id/edit), Leave request (/leave/requests/:id) | built (S10: cards and ledger, form with live server preview, self-certification count for sick leave, ConflictResolver on a 409 edit, approval flow, cancel, comments, trail); partial: the year-end line (S9c), the certificate upload (S18b) |
+| Leave requests list, Inbox | planned (S11a) |
 | Reviews | built (replaced in S19) |
 | Audit log | built |
 | Settings | built (S4b: language, mode, density saved to the server and to `localStorage` through the `savePreferences` port; `boot.js` hands them to the sign-in page) |
@@ -306,3 +307,11 @@ too (C6). Every request, not only the sign-in, sends `Accept-Language` from the 
 take the `Locale` as their first argument and no page can forget it. Language, mode and density survive a reload and a
 new sign-in on a browser with nothing stored (the server's copy, C5). Known gap: `<html lang>` stays `en` after a
 change to Norwegian (the document language is set by `public/index.html`, no port may change it).
+
+## S10 decisions (16 Dec 2026)
+
+- Public holidays are computed from Easter for NO, SE, DK and GB (`holidaysOf`) and the seed writes the previous year and the three
+  next ones. The demo employee sits in Copenhagen, so 17 May 2027 is Whit Monday for her (a request for 17 to 21 May 2027 costs 4 days).
+- The preview answers `selfCert {spells, maxSpells, maxDays}` for sick leave only; "Register absence" shows it as a row.
+- An edit of a pending request that meets a newer `version` (409) fetches the current request and shows `ConflictResolver`
+  with base = the request the form loaded, yours = the form, theirs = the server now; applying saves on the current version.

@@ -262,6 +262,12 @@ func TestSickSelfCertificationLimits(t *testing.T) {
 		}
 	}
 	fifth := previewOf(r.employee, "sick", "2026-11-11", "2026-11-11")
+	if sc, _ := fifth.body["selfCert"].(map[string]any); sc == nil || sc["spells"] != float64(4) || sc["maxSpells"] != float64(4) || sc["maxDays"] != float64(3) {
+		t.Fatalf("the self-certification count: %s", fifth.raw)
+	}
+	if vac := previewOf(r.employee, "vacation", "2027-03-01", "2027-03-02"); vac.body["selfCert"] != nil {
+		t.Fatalf("only sick leave counts spells: %s", vac.raw)
+	}
 	if fifth.body["needsCertificate"] != true {
 		t.Fatalf("a fifth spell in twelve months needs a certificate: %s", fifth.raw)
 	}

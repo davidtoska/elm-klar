@@ -161,8 +161,7 @@ The files to copy from when a later slice builds a record page or an edit form:
 
 ## Open
 
-- Leave screens: My time off, Request time off, Leave request (S10), Inbox and Leave requests (S11a). Until then a person
-  can request leave only through the API (`POST /api/leave/requests`).
+- Leave screens: Inbox and Leave requests (S11a). My time off, Request time off and Leave request are built (S10).
 - Screens for decisions, the approval flow and the absence calendar (S10, S11a, S11b); accruals and year end (S9c).
 
 ## S5 status (server)
@@ -174,3 +173,10 @@ SPEC.md, "S5"). Routes added: `GET /employees/{id}/records|reports|change-previe
 Full seed (measured 15 Dec, one run): 3 650 employees, 46 departments, 8 locations, 7 578 job and 8 842 pay records,
 4 422 emergency contacts, 4 540 access-log rows, about 6 s to start, 11 MB database. Seed version 2: delete
 `data/people.sqlite` before the first demo.
+
+## S10 status (time off, client)
+
+My time off (`/leave`), Request time off (`/leave/new`, `/leave/requests/:id/edit`) and Leave request (`/leave/requests/:id`) are built on
+the S9a/S9b server. Holidays are computed per year for NO, SE, DK and GB (seed: previous year and three ahead). A 409 on an edit shows
+the conflict resolver; sick leave ("Register absence") shows the self-certification count. Browser J4 asserts the exact cost (4 working
+days for 17 to 21 May 2027 in Copenhagen) and J4b the conflict card. A database seeded before S10 lacks DK holidays: delete `data/people.sqlite*`.

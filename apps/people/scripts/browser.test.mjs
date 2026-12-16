@@ -559,8 +559,9 @@ test('J4 Request time off: the card equals the ledger, the preview names the hol
   await fillId('leave-period-to', '2027-05-21');
   await page.wait('document.querySelector("#leave-preview") && document.querySelector("#leave-preview").innerText.includes("working days")', 'the preview');
   const preview = await page.evaluate('document.querySelector("#leave-preview").innerText');
-  // FINDING: the seed has no 17 May 2027 holiday (GET /api/holidays?year=2027 has nothing in May), so the cost is 5 days, not 4.
-  assert.ok(/[0-9] working days/.test(preview), preview);
+  // The demo employee sits in Copenhagen: 17 May 2027 is Whit Monday there, so the week costs 4 days.
+  assert.ok(/(^|[^0-9.])4 working days/.test(preview), preview);
+  assert.ok(preview.includes('2027-05-17') && preview.includes('Whit Monday'), preview);
   assert.ok(/2027/.test(preview) && preview.includes('projected'), preview);
   await page.click('#send-leave');
   await page.wait('/^[/]leave[/]requests[/][0-9]+$/.test(location.pathname)', 'the request page');
@@ -577,3 +578,22 @@ async function fillId(id, value) {
   await page.evaluate('document.getElementById(' + JSON.stringify(id) + ').blur()');
   await frames(page);
 }
+
+test('J4b A save that meets a newer version of the request shows the conflict resolver', { timeout: 150000 }, async () => {
+  const cookie = await sessionCookie(server.url, employee.email, employee.password);
+  const made = await api(server.url, cookie, 'POST', '/api/leave/requests', { type: 'vacation', startDate: '2027-02-08', endDate: '2027-02-09', reason: 'First' });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  const id = made.body.id;
+  await signOutAndIn(employee);
+  await page.navigate(`${server.url}/leave/requests/${id}/edit`);
+  await page.wait('document.querySelector("#send-leave")', 'the edit form');
+  await page.wait('document.querySelector("#leave-preview") && document.querySelector("#leave-preview").innerText.includes("working day")', 'the preview');
+  await fillId('leave-period-to', '2027-02-10');
+  const theirs = await api(server.url, cookie, 'PUT', `/api/leave/requests/${id}`, { type: 'vacation', startDate: '2027-02-08', endDate: '2027-02-11', reason: 'Changed elsewhere', version: made.body.version });
+  assert.equal(theirs.status, 200, JSON.stringify(theirs.body));
+  await page.click('#send-leave');
+  await page.wait('document.querySelector("#leave-conflict-card")', 'the conflict resolver');
+  const text = await page.evaluate('document.querySelector("#leave-conflict-card").innerText');
+  assert.ok(text.includes('Someone else changed this request'), text);
+  assert.deepEqual(await checkPage(page), []);
+});

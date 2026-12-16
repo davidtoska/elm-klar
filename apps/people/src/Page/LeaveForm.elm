@@ -11,6 +11,9 @@ module Page.LeaveForm exposing (Model, Msg, init, isDirty, update, view)
     of the write, which lands on the field of the same name (both dates problems on the
     period field).
   - A type with no approval chain (sick leave) is "Register absence".
+  - 409 on an edit (someone changed the request meanwhile): the current request is fetched
+    and `ConflictResolver` shows what the form sent against what is there now; applying
+    the merge saves again on the current version.
 
 -}
 
@@ -24,12 +27,11 @@ import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
 import Klar.Alert as Alert
-import Klar.Avatar as Avatar
 import Klar.Button as Button
 import Klar.Card as Card
+import Klar.ConflictResolver as ConflictResolver
 import Klar.Date as Date exposing (Date)
 import Klar.DateRangePicker as DateRangePicker
-import Klar.DescriptionList as DescriptionList
 import Klar.Form as Form
 import Klar.Form.Layout as FormLayout
 import Klar.Form.Spec as Spec
@@ -38,7 +40,6 @@ import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
-import Klar.Locale exposing (Locale)
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
@@ -48,6 +49,8 @@ import Klar.Text as Text
 import Klar.TextArea as TextArea
 import Klar.Theme as Theme
 import Klar.Validate as Validate
+import Page.LeaveConflict as Conflict
+import Page.LeavePreview as Facts
 import Route
 import Ui
 
@@ -103,11 +106,25 @@ type alias Model =
     , asked : Maybe String
     , ticket : Int
     , writes : Api.Writes
+    , conflict : Maybe Conflict
+    , resolver : ConflictResolver.State
     }
+
+
+{-| A save that met a newer version: what the form sent (as text, by field) and what the
+server has now.
+-}
+type alias Conflict =
+    { yours : Conflict.Plain, theirs : Remote Detail }
 
 
 type Msg
     = FormMsg Form.Msg
+    | GotTheirs (Result Failure Detail)
+    | ResolverMsg ConflictResolver.Msg
+    | ApplyMerge (List ( String, Maybe String ))
+    | CancelMerge
+    | RetryTheirs
     | GotTypes (Result Failure (List LeaveType))
     | GotSource (Result Failure Detail)
     | GotPreview Int (Result Failure Preview)
@@ -132,6 +149,8 @@ init ctx editing =
       , asked = Nothing
       , ticket = 0
       , writes = Api.noWrites
+      , conflict = Nothing
+      , resolver = ConflictResolver.init "leave-conflict"
       }
     , loadAll ctx editing
     )
@@ -325,8 +344,116 @@ update ctx msg model =
                     , False
                     )
 
-                Err _ ->
-                    ( { model | form = state, writes = writes }, Cmd.map FormMsg cmd, Ui.expired result )
+                Err failure ->
+                    case ( failure.status == 409, model.editing, Remote.toMaybe model.source ) of
+                        ( True, Just id, Just _ ) ->
+                            ( { model
+                                | form = state
+                                , writes = writes
+                                , conflict = Just { yours = plainOf model.form, theirs = Remote.Loading }
+                                , resolver = ConflictResolver.reset model.resolver
+                              }
+                            , Cmd.batch
+                                [ Cmd.map FormMsg cmd
+                                , Api.get (Ui.lang ctx) ("/api/leave/requests/" ++ String.fromInt id) Leave.detailDecoder GotTheirs
+                                ]
+                            , False
+                            )
+
+                        _ ->
+                            ( { model | form = state, writes = writes }, Cmd.map FormMsg cmd, Ui.expired result )
+
+        GotTheirs result ->
+            case model.conflict of
+                Just conflict ->
+                    ( { model | conflict = Just { conflict | theirs = Ui.settle conflict.theirs result } }, Cmd.none, Ui.expired result )
+
+                Nothing ->
+                    ( model, Cmd.none, False )
+
+        ResolverMsg inner ->
+            let
+                ( resolver, cmd ) =
+                    ConflictResolver.update inner model.resolver
+            in
+            ( { model | resolver = resolver }, Cmd.map ResolverMsg cmd, False )
+
+        CancelMerge ->
+            ( { model | conflict = Nothing }, Cmd.none, False )
+
+        RetryTheirs ->
+            case ( model.conflict, model.editing ) of
+                ( Just conflict, Just id ) ->
+                    ( { model | conflict = Just { conflict | theirs = Remote.Loading } }
+                    , Api.get (Ui.lang ctx) ("/api/leave/requests/" ++ String.fromInt id) Leave.detailDecoder GotTheirs
+                    , False
+                    )
+
+                _ ->
+                    ( model, Cmd.none, False )
+
+        ApplyMerge merged ->
+            case model.conflict |> Maybe.andThen (.theirs >> Remote.toMaybe) of
+                Just theirs ->
+                    let
+                        value key =
+                            merged |> List.filter (\( k, _ ) -> k == key) |> List.head |> Maybe.andThen Tuple.second |> Maybe.withDefault ""
+
+                        yes =
+                            Conflict.yes ctx
+
+                        filled =
+                            model.form
+                                |> Form.set fields.kind (Just (value "type"))
+                                |> Form.set fields.dates (Maybe.map2 Tuple.pair (Date.fromIso (value "startDate")) (Date.fromIso (value "endDate")))
+                                |> Form.set fields.halfStart (value "halfStart" == yes)
+                                |> Form.set fields.halfEnd (value "halfEnd" == yes)
+                                |> Form.set fields.reason (value "reason")
+                    in
+                    save ctx { model | form = filled, source = Remote.Loaded theirs, conflict = Nothing }
+
+                Nothing ->
+                    ( model, Cmd.none, False )
+
+
+{-| The form's values, as the merge card reads them.
+-}
+plainOf : Form.State () -> Conflict.Plain
+plainOf state =
+    let
+        ( from, to ) =
+            Form.get fields.dates state
+                |> Maybe.map (\( a, b ) -> ( Date.toIso a, Date.toIso b ))
+                |> Maybe.withDefault ( "", "" )
+    in
+    { code = Form.get fields.kind state |> Maybe.withDefault ""
+    , startDate = from
+    , endDate = to
+    , halfStart = Form.get fields.halfStart state
+    , halfEnd = Form.get fields.halfEnd state
+    , reason = Form.get fields.reason state
+    }
+
+
+conflictView : Context -> Model -> Detail -> Html Msg
+conflictView ctx model base =
+    case model.conflict of
+        Nothing ->
+            Html.text ""
+
+        Just conflict ->
+            Conflict.view ctx
+                { resolver = ResolverMsg
+                , apply = ApplyMerge
+                , retry = RetryTheirs
+                , cancel = CancelMerge
+                , saving = Submission.status (Form.submission model.form) == FormLayout.Submitting
+                }
+                model.resolver
+                { base = Conflict.fromRequest base.request
+                , yours = conflict.yours
+                , theirs = Remote.map (\d -> Conflict.fromRequest d.request) conflict.theirs
+                }
 
 
 {-| Both date rules of the server land on the one period field.
@@ -446,7 +573,16 @@ view ctx model =
             ]
             :: RemoteView.view [ RemoteView.id "leave-form", RemoteView.onRetry Reload, RemoteView.settings ctx.settings ]
                 (Remote.map2 (\types _ -> types) model.types (sourceReady model))
-                (\types -> [ formView ctx model types registers backTo ])
+                (\types ->
+                    [ case Remote.toMaybe model.source of
+                        Just detail ->
+                            conflictView ctx model detail
+
+                        Nothing ->
+                            Html.text ""
+                    , formView ctx model types registers backTo
+                    ]
+                )
         )
 
 
@@ -530,129 +666,8 @@ previewCard ctx model =
             other ->
                 case Remote.toMaybe other of
                     Just p ->
-                        facts ctx p
+                        Facts.facts ctx p
 
                     Nothing ->
                         Html.text ""
         ]
-
-
-facts : Context -> Preview -> Html Msg
-facts ctx p =
-    let
-        lang =
-            Ui.lang ctx
-
-        problems =
-            Dict.toList p.fields |> List.filter (\( k, _ ) -> k /= "reason") |> List.map Tuple.second
-
-        daysText =
-            if p.amountC == 0 then
-                ""
-
-            else
-                Ui.pick ctx (daysWord lang p.amountC "arbeidsdag" "arbeidsdager") (daysWord lang p.amountC "working day" "working days")
-                    ++ (if p.workDays /= "" && p.workDays /= "12345" then
-                            " (" ++ Ui.pick ctx "du jobber " "you work " ++ C.weekdays lang p.workDays ++ ")"
-
-                        else
-                            ""
-                       )
-
-        row label value =
-            if value == "" then
-                []
-
-            else
-                [ DescriptionList.text label value ]
-    in
-    Layout.stack [ Layout.gap 3 ]
-        (List.map (\m -> Alert.view [ Alert.tone Theme.Danger, Alert.settings ctx.settings ] m) problems
-            ++ [ DescriptionList.view [ DescriptionList.columns 1, DescriptionList.settings ctx.settings ]
-                    (row (Ui.pick ctx "Kostnad" "Cost") daysText
-                        ++ row (Ui.pick ctx "Helligdager i perioden" "Public holidays in the period")
-                            (String.join "; " (List.map (\h -> h.day ++ " " ++ Ui.pick ctx h.nameNb h.nameEn) p.holidays))
-                        ++ List.concatMap (yearRow ctx) p.years
-                        ++ row (Ui.pick ctx "Godkjennes av" "Approved by")
-                            (if p.status == "approved" then
-                                Ui.pick ctx "Registreres med en gang, ingen godkjenning trengs." "Registered at once, no approval needed."
-
-                             else
-                                String.join ", " p.approvers
-                            )
-                    )
-               ]
-            ++ (if p.needsCertificate then
-                    [ Alert.view [ Alert.tone Theme.Warning, Alert.settings ctx.settings ] (Ui.pick ctx "Dette trenger sykmelding." "This needs a medical certificate.") ]
-
-                else
-                    []
-               )
-            ++ (if List.isEmpty p.coverageDays then
-                    []
-
-                else
-                    [ Alert.view [ Alert.tone Theme.Warning, Alert.settings ctx.settings ]
-                        (Ui.pick ctx "Avdelingen kommer under minstebemanningen disse dagene: " "The department falls under its minimum cover on: " ++ String.join ", " p.coverageDays)
-                    ]
-               )
-            ++ [ awayView ctx p ]
-        )
-
-
-daysWord : Locale -> Int -> String -> String -> String
-daysWord lang centidays one many =
-    let
-        text =
-            C.amount lang centidays
-                |> String.split " "
-                |> List.head
-                |> Maybe.withDefault ""
-    in
-    text
-        ++ " "
-        ++ (if centidays == 100 then
-                one
-
-            else
-                many
-           )
-
-
-yearRow : Context -> Leave.YearUse -> List (DescriptionList.Item msg)
-yearRow ctx u =
-    let
-        lang =
-            Ui.lang ctx
-
-        head =
-            String.fromInt u.year
-    in
-    [ DescriptionList.text (Ui.pick ctx ("Saldo " ++ head) ("Balance " ++ head))
-        (Ui.pick ctx "Teller mot din rett i " "Counts against your "
-            ++ head
-            ++ (if u.projected then
-                    Ui.pick ctx " (anslått). " " entitlement (projected). "
-
-                else
-                    Ui.pick ctx ". " " entitlement. "
-               )
-            ++ Ui.pick ctx "Igjen etterpå: " "Left afterwards: "
-            ++ C.amount lang u.afterC
-        )
-    ]
-
-
-awayView : Context -> Preview -> Html Msg
-awayView ctx p =
-    if List.isEmpty p.teammates then
-        Text.muted (Ui.pick ctx "Ingen i teamet er borte i perioden." "Nobody on your team is away in the period.")
-
-    else
-        Layout.row [ Layout.gap 3, Layout.alignCenter ]
-            [ Avatar.group [ Avatar.settings ctx.settings ] (List.map (\a -> Avatar.entry a.name) p.teammates)
-            , Text.muted
-                (Ui.pick ctx "Borte samtidig: " "Away at the same time: "
-                    ++ String.join ", " (List.map (\a -> a.name ++ " (" ++ a.startDate ++ " - " ++ a.endDate ++ ")") p.teammates)
-                )
-            ]

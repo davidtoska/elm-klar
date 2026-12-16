@@ -159,7 +159,7 @@ func TestSmallSeedHasEveryStatusAndEdgeCase(t *testing.T) {
 		case "settings":
 			want = 2
 		case "holidays of three countries":
-			want = 3
+			want = 4 // NO, SE, DK, GB
 		case "six or more locations":
 			if n < 6 {
 				t.Errorf("%s: %d", name, n)
