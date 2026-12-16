@@ -195,6 +195,17 @@ numeric keyboard, so an iPhone user cannot type a minus sign there.
 of the field with its unit, so a screen reader reads "1 234,5 kg" as the field
 shows it and not "1234.5".
 
+**In a browser test.** The field is an ordinary text input and takes no part in
+selecting: its key handler ignores every key pressed with Ctrl, Cmd or Alt, so the
+browser's own Select all works for a person. A test driven by the Chrome DevTools
+Protocol is different: `Input.dispatchKeyEvent` with the Ctrl modifier is only a
+key event, and Chrome does not run "select all" for it unless the event also
+carries `commands: ["selectAll"]`. The text is then not selected, and a following
+`Input.insertText` writes into the old text, not over it. Select the text yourself
+(`element.select()`, or a triple click) before inserting, then leave the field (Tab
+or a blur) so that it formats and commits the number. The same is true of
+`Klar.TextInput`.
+
 The built-in texts (the errors, the names of the + and - buttons) and the number
 format (the decimal and thousands separators, in what is shown and what is read)
 follow `settings`.

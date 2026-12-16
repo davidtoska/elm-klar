@@ -24,6 +24,7 @@ remoteColumn : columnId -> String -> Remote.Remote (List card) -> Column columnI
 cards : Column columnId card -> List card
 limit : Int -> Maybe Limit
 withLimit : Limit -> Column columnId card -> Column columnId card
+withTotalCount : Int -> Column columnId card -> Column columnId card
 
 -- State
 type State  -- opaque: no constructors are exposed
@@ -156,6 +157,9 @@ buttons and "Show more" are a view preference, not a move, so they stay enabled 
 board is `disabled`, stale or refreshing (only the open column of a card being moved
 cannot be collapsed). The card being moved and the last moved card are always drawn. Cards are never
 dropped from the data, only from the drawing: the count stays the whole column.
+When the server sent only the first cards of a column, give its count with
+`withTotalCount`: the header shows the true total and the column ends with
+"180 more cards not loaded (50 of 230 loaded)", so no `Alert` per cut column is needed.
 
     -- Start with the finished stage folded away:
     Kanban.init "orders-board" |> Kanban.setCollapsedIds stageIds [ Shipped ]
@@ -338,6 +342,37 @@ withLimit : Limit -> Column columnId card -> Column columnId card
 ```
 
 Attaches a capacity to a stage. Existing cards are never removed or hidden.
+
+### `withTotalCount`
+
+```elm
+withTotalCount : Int -> Column columnId card -> Column columnId card
+```
+
+The number of cards the server has in a stage when it sent only the first of them
+(a column cut at 50 by the API). The header count then shows this total (and a WIP
+limit counts it), and the end of the column says how many more there are:
+"180 more cards not loaded (50 of 230 loaded)". The cards you give are the ones
+drawn and moved; the unloaded ones take no place in a move. A total at or below the
+number of cards given says nothing. Without it the count is the cards given.
+
+The column keeps the number cut off (the total less the cards it holds when
+`withTotalCount` is applied), not the total: `applyMove` then changes only the given
+cards, so a card moved out lowers the count by one, a card moved in raises it, and
+the WIP limit sees both. Apply it to a column that holds its cards (`column`, or a
+`remoteColumn` once loaded); one without cards yet shows no count and cuts nothing.
+When the server sends a new page or a new total, build the column again and apply
+`withTotalCount` with the new total. If you build columns in your `view` from your
+own list and the server's total, change that total with each move you apply (one
+less in the source, one more in the target) or ask the server again.
+
+    -- model: packing : List Order, packingTotal : Int (both from one server page)
+    Kanban.column Packing "Packing" model.packing
+        |> Kanban.withTotalCount model.packingTotal
+
+To show more, load more and give the longer list; the board has no "load more"
+button of its own. This is not the board's own "Show 50 more", which reveals cards
+you already gave.
 
 ## State
 

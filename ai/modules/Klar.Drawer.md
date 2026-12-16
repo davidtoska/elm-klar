@@ -129,6 +129,12 @@ it is clicked or Enter is pressed, and focus returns to it (to the most recent
 element that had focus and still exists) when the drawer closes. Do not pass the
 table's own id; it would send focus to the table, not to the row.
 
+The same goes for a drawer with no opener at all (one opened by an answer, by a
+route, or from a card on a board): `""` is fine, and focus returns to the most
+recent element with an id that had focus, or else to the start of the page
+content. To be certain where focus lands, pass the id of the element that should
+get it back (the card's own id, with `tabindex="0"`, or the board's) instead.
+
 The details of a row usually load after the drawer opens. Give it the body of
 [Klar.RemoteView](Klar.RemoteView.md): a skeleton that screen readers hear, the
 failure with a retry, and old or refreshing data, with no `case` of your own.

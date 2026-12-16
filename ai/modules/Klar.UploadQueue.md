@@ -416,7 +416,11 @@ line:
     -- the body of a 422, kept with Remote.withBody: { ..., "fields": { "date": "The date is in a closed period" } }
     case Remote.extension "fields" (Decode.dict Decode.string) problem of
         Just fields ->
-            UploadQueue.failed (Remote.withDetail (String.join "\n" (Dict.values fields)) problem)
+            if Dict.isEmpty fields then
+                UploadQueue.failed problem
+
+            else
+                UploadQueue.failed (Remote.withDetail (String.join "\n" (Dict.values fields)) problem)
 
         Nothing ->
             UploadQueue.failed problem

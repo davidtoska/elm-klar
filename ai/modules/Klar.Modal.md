@@ -228,6 +228,16 @@ with `Button.id`). When the dialog closes, focus goes back to the opener, so
 that keyboard users continue where they were. A popover or a menu owns its
 button and returns focus to it without being told.
 
+**Nothing to name?** A dialog opened by an answer, a timer or a route has no
+opener, and `""` is the way to say so: it is not an error. Focus then goes back
+to the most recent element of the page that had focus (and an id) before the
+dialog opened, or else to the start of the page content. That is right when the
+user's last action was on a focusable element with an id. When the opener is a
+thing without a button of its own (a card on a board), pass the DOM id of the
+element that should get focus back, the card's own id (give the card
+`tabindex="0"` and an `id`) or the board's, and not `""`: the most recent
+element may be a different one by then.
+
 ### `open`
 
 ```elm

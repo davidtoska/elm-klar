@@ -473,6 +473,7 @@ is turned into HTML. Thousands of rows are fine, and tens of thousands are too o
 the rows are prepared (see "Many rows" below).
 
     import Klar.Button as Button
+    import Klar.Ids as Ids exposing (Ids)
     import Klar.Menu as Menu
     import Klar.Remote exposing (Remote)
     import Klar.Table as Table
@@ -482,7 +483,7 @@ the rows are prepared (see "Many rows" below).
     , table : Table.State OrderId -- Table.init "orders"
     }
 
-    orderIds : Ids OrderId -- import Klar.Ids as Ids exposing (Ids)
+    orderIds : Ids OrderId
     orderIds =
         Ids.make { toKey = OrderId.toString, fromKey = OrderId.fromString }
 
@@ -677,7 +678,10 @@ it once in `init`, keep it in the model, and route the messages of several table
 through one message of yours with one helper, so each table costs a field, not a branch:
 
     -- type Msg = HomeTable HomeTable Table.Msg
-    -- type HomeTable = Latest | Overdue
+    type HomeTable
+        = Latest
+        | Overdue
+
     -- init: { latest = Table.init "home-latest", overdue = Table.init "home-overdue" }
     -- update:
     HomeTable which m ->
@@ -2196,7 +2200,7 @@ groupBy : ColumnId -> Attribute id row msg
 
 Groups the rows by the text of a column (orders by status): each group gets a
 row of its own with its name and its number of rows, and a button that collapses
-and opens it. One level; the column may be hidden. The groups come in the order
+and opens it. One level. The groups come in the order
 of the user's sort when it is on that column, otherwise in the order of
 `groupOrder` when there is one, otherwise by name; the rows of a group keep the
 user's sort. Filters and the search apply first, so a group with
@@ -2221,8 +2225,18 @@ Client mode only (without `server`); a table in server mode ignores it, and so
 does a table that has no column with this id: either way the rows are shown
 ungrouped, with no error. Works with `virtual`.
 
+**Hide the group column.** The group row already names the value, so give the
+column you group by `hiddenByDefault` and it is not repeated on every row. It still
+groups, filters and is searched; the user can show it again in the column chooser
+(`columnChooser`); and the CSV export (`exportCsv`) puts it first while it is hidden,
+since a file has no group rows. The grouping does not hide the column by itself.
+
     Table.view TableMsg
-        [ Table.columns columns
+        [ Table.columns
+            [ Table.text (Table.columnId "status") "Status" .status [ Table.hiddenByDefault ]
+            , Table.text (Table.columnId "id") "Order" .id []
+            , Table.money (Table.columnId "total") "Total" .total [ Table.footerSum ]
+            ]
         , Table.remote model.orders
         , Table.rowId Ids.string .id
         , Table.groupBy (Table.columnId "status")
@@ -2470,7 +2484,6 @@ The application asks `blockRequests` at the start and after every `update` of
 the table and every answer, sends each request to its server and gives the
 answer to `gotBlock`:
 
-    init : ( Model, Cmd Msg )
     init =
         let
             table =
@@ -3088,7 +3101,8 @@ hiddenByDefault : ColumnAttribute row msg
 ```
 
 The column starts hidden. The user can show it in the column chooser (see
-`columnChooser`), and you can with `setColumnVisible`.
+`columnChooser`), and you can with `setColumnVisible`. Give it to the column of
+`groupBy`, whose value the group row already shows.
 
 ### `alwaysVisible`
 

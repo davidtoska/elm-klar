@@ -26,6 +26,7 @@ disabled : Bool -> Attribute msg
 inline : Attribute msg
 standalone : Attribute msg
 truncate : Attribute msg
+newTab : Attribute msg
 icon : Icon.Icon -> Attribute msg
 id : String -> Attribute msg
 onClick : msg -> Attribute msg
@@ -70,7 +71,10 @@ does not lose the page that they work on. It is marked with an arrow icon and
 with the text "(opens in a new tab)" for screen readers, and it has
 `target="_blank"` and `rel="noopener noreferrer"`. A link to a page of the
 application, a `mailto:` and a `tel:` link open in the same tab and are not
-marked, and have no `target`.
+marked, and have no `target`. **A page of the application in a new tab** (a print
+view, a report) is `Link.newTab`, which makes any page link open one:
+`Link.view [ Link.newTab ] (Link.internal "/print/sprint/4") "Print"`. For a button
+that is a link it is `Button.href target` with `Button.newTab`.
 
 **In a program made with `Browser.application`**, Elm reports every click on a
 link to `onUrlRequest`, with `Internal` for the pages of the application and
@@ -350,6 +354,24 @@ Keeps the text on one line and ends it with an ellipsis when the link is wider
 than the room it has, and makes the whole text its native tooltip. Give the
 link a container with a width (a table cell with a width, a column of a grid),
 because a link that may grow as wide as it likes has nothing to be cut by.
+
+### `newTab`
+
+```elm
+newTab : Attribute msg
+```
+
+Opens the link in a new tab (`target="_blank"` with `rel="noopener noreferrer"`),
+marked with the arrow icon and the text "(opens in a new tab)" for screen
+readers, as a link to another site always is. Use it for a page of your own
+application that the user should keep beside the one they work on, such as a
+print view. It changes only a page of the application and a page on the web: an
+email or telephone link (`mailto:`, `tel:`) and a file link (`download`,
+`serverFile`) never open a tab, a disabled link has nothing to open, and the link ignores `onClick` (taking the click over
+would keep the browser from opening the tab). For a button that is a link the
+same attribute is `Button.newTab`. The default is a link in the same tab.
+
+    Link.view [ Link.newTab ] (Link.internal "/print/sprint/4") "Print sprint 4"
 
 ### `icon`
 

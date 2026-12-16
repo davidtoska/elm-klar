@@ -542,7 +542,10 @@ button that goes there.
 that stays with it while it lives, so the DOM ids, the focus and the state of a
 select follow the row when another row is removed; "Contact 2" in the words is
 the position. A new row's fields start with the values declared with
-`Spec.initial` in the row's form, the same values as in `init`.
+`Spec.initial` in the row's form, the same values as in `init`. DOM ids count rows
+from 1 by that number (`customer-addresses-1-postal-code`), server paths from 0 by
+position now (`addresses.0.postalCode` is the row on top, whatever its number): see
+`Spec.rows`. A stored row's id is a field of the row the view does not draw.
 
 **A rule builder in a row.** `Spec.conditions` is the kind for the conditions of a
 rule, drawn with `ruleBuilder`. In a row of a group it sits next to the outcome of
@@ -753,7 +756,10 @@ control draws the field. With `Select.serverSearch` the options are only the
 latest hits, so the chosen one leaves them at the next search; the form keeps
 it, and this is the way to read its label (and its description, meta and the
 rest) without a list of your own. After `revert` or a switch to another control
-the form gives the value with the label it recorded (no description). It is
+the form gives the value with the label it recorded (no description). It
+recorded that only for a pick in a `select` and for `setOption`, so a value
+picked in an `autocomplete` and restored by `revert` has no option here: call
+`setOption` again if you need its label. It is
 `Nothing` when the field is empty and when the form never saw an option for
 the value: a value from `set` (load a saved value with `setOption`), or one
 picked in a `radio` or `segmented`, which draw all their options, so look the
@@ -807,7 +813,11 @@ field the text of its "Available" box after the same pause (draw it with
 records, give the select `Select.serverSearch` and fetch the options when the
 text changes: compare it before and after `update`. It follows the box after a
 pause of 300 ms in the typing, so write no debounce of your own, and send the
-text with the request so that a late answer to an old text can be dropped.
+text with the request so that a late answer to an old text can be dropped. There
+is no "query changed" message and no stored previous text: the comparison above
+is the pattern. `query` is `""` as soon as the list closes, also after the user
+chose an option, so an option that needs the typed text (a "Create bolt" row)
+must read it while the list is open and keep it in your model.
 
     FormMsg inner ->
         let

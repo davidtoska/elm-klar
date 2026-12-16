@@ -756,6 +756,18 @@ The ids of the checked leaves, in alphabetical order (see `checkboxes`). A
 parent is never in the list: its checkbox shows whether the leaves below it are
 checked. A `disabled` leaf is never checked by a click.
 
+Only leaves, so there is nothing to filter out by a prefix on the ids of your
+branches (`"group:"`): a click puts only leaves in the list, and checking a branch
+puts the leaves below it. The exceptions are a branch that has no children (an
+empty group, or a lazy branch that loaded none), which is a leaf as far as its
+checkbox goes and is listed itself, and an id that you gave to `setCheckedIds`
+yourself, which is kept as given. If such nodes must not count, keep the ids of
+your real leaves (the ones that carry data) in your own list and keep only those:
+
+    chosen =
+        Tree.checkedIds Ids.string model.tree
+            |> List.filter (\id -> List.member id eventKeys)
+
 ### `setCheckedIds`
 
 ```elm

@@ -75,7 +75,10 @@ Do not use when: people must search, sort and act on many rows of one kind (use 
         [ ListItem.ariaLabel "Tickets", ListItem.onRetry ReloadTickets ]
         (Remote.map (List.map (\ticket -> ( ticket.id, viewTicket model.selected ticket ))) model.tickets)
 
-    viewTicket : Maybe TicketId -> Ticket -> Html Msg
+    type alias Ticket =
+        { id : String, customer : String, subject : String, received : String }
+
+    viewTicket : Maybe String -> Ticket -> Html Msg
     viewTicket selectedId ticket =
         ListItem.view
             [ ListItem.avatar ticket.customer

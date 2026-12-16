@@ -66,6 +66,20 @@ gallery first used. If you built against a source checkout, change these before 
 
 ### Foundations and components
 
+- New in run 38: `Kanban.withTotalCount` (a column the server cut short shows the true
+  count, ends with how many cards were not loaded, and counts them against the WIP limit),
+  `Link.newTab` (a page of the app in a new tab, like `Button.newTab`; neither touches
+  `mailto:`, `tel:` or file links), `RuleBuilder.emptyText` (the text of an empty rule, in
+  place of "No conditions yet. Every row is included." and of "All rows" in the summary). A narrow RuleBuilder (a
+  condition under 340px) puts its move/copy/remove buttons under the editor, so a text value
+  is no longer squeezed to nothing. A CSV export of a table grouped by a hidden column puts
+  that column first. Docs: hiding the `groupBy` column with `Table.hiddenByDefault`; row DOM
+  ids (from 1) against server paths (from 0) and an undrawn stored row id in `Spec.rows`;
+  `ConflictResolver` with a Klar.Form with rows; opener-less Drawer and Modal; every
+  Pagination on a page needs its own id; `Tree.checkedIds` lists leaves; single-key
+  shortcuts off; `Form.query` before and after `update`; CommentThread Show more after a
+  resize. Test helper: `page.key("a", 2)` selects an input's text, and `browser()` passes
+  over a browser that will not start headless for the next one installed.
 - New in run 37: `Chart.showTable` (the chart's own data table drawn visibly below it, the
   same single table), `ListItem.highlight` (marks the search text in a row's title as
   `Search.highlight` does), `WorkQueue.assignee` (an initials avatar of the assignee),

@@ -4403,8 +4403,8 @@
         "cards",
         "limit",
         "withLimit",
-        "init",
-        "update"
+        "withTotalCount",
+        "init"
       ],
       "related": [
         "Klar.Remote"
