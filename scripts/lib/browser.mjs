@@ -222,7 +222,10 @@ export async function browser({ waitMs = 12000, commandMs = 15000, language = "e
     await send('Log.enable');
     await send('Page.enable');
     await send('Emulation.setFocusEmulationEnabled', { enabled: true });
-    await send('Emulation.setDeviceMetricsOverride', { width: 1024, height: 768, deviceScaleFactor: 1, mobile: false });
+    // The session's own viewport. Never Emulation.clearDeviceMetricsOverride: headless Chrome
+    // then falls back to its window, which is about 500 px wide, not this size.
+    const defaultViewport = { width: 1024, height: 768, deviceScaleFactor: 1, mobile: false };
+    await send('Emulation.setDeviceMetricsOverride', defaultViewport);
     const { userAgent } = await send('Browser.getVersion');
     await send('Network.setUserAgentOverride', { userAgent, acceptLanguage: language });
     return { close, send, evaluate, wait, click, key, errors,
@@ -251,6 +254,23 @@ export async function browser({ waitMs = 12000, commandMs = 15000, language = "e
       async setOffline(offline = true) {
         await send('Network.enable');
         await send('Network.emulateNetworkConditions', { offline, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+        await nextFrames();
+      },
+      /**
+       * Sizes the page's viewport (a phone: `setViewport(390, 844, { mobile: true })`);
+       * `mobile` also turns on touch-style viewport rules. Undo with `resetViewport()`.
+       */
+      async setViewport(width, height, { mobile = false } = {}) {
+        await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile });
+        await nextFrames();
+      },
+      /**
+       * Puts the viewport back to the session's 1024 x 768 after `setViewport`. Use this in
+       * a `finally`, not `Emulation.clearDeviceMetricsOverride`, which leaves headless Chrome
+       * at its own window of about 500 px.
+       */
+      async resetViewport() {
+        await send('Emulation.setDeviceMetricsOverride', defaultViewport);
         await nextFrames();
       },
       /**
