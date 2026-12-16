@@ -1162,8 +1162,9 @@ of the forgiveness of `matches`. What the server must do with it:
   - A group with no children matches every row.
 
 A server that takes one parameter per field (`?status=open,pending`) instead of the
-rule reads its values with `valuesOf`; one that takes parameters per field and operator
-(`?status_ne=closed&due_empty=1`) reads the conditions on a field with `conditionsOn`.
+rule reads the values of a choice field with `valuesOf`; one that takes parameters per
+field and operator (`?status_ne=closed&due_empty=1`), or the text typed in a text field
+(`?ip=10.0.`), reads the conditions on a field with `conditionsOn`.
 
 ### `settled`
 
@@ -1218,6 +1219,10 @@ two fields). Keep such a list to these conditions (`withOperators [ Is, IsAnyOf 
 choice fields, and presets and saved views made of `allOf`, `is` and `isAnyOf`), or
 send the whole rule: `encode (settled fields rule)`.
 
+A text, number or date field has no list of values to send (a text `Is` compares without
+case): read what the user typed in it with `conditionsOn`, which gives the conditions on
+any field with their operators, as an "IP address contains" filter below.
+
 ### `conditionsOn`
 
 ```elm
@@ -1255,6 +1260,16 @@ it the fields (as to `matches`) and the id of the field.
                         _ ->
                             ( "status", String.join "," condition.values )
                 )
+
+A text field works the same way: the operand is what the user typed, trimmed. For a
+filter bar field that only offers "contains", the parameter is its operand:
+
+    -- Rule.textField "ip" "IP address" .ip |> Rule.withOperators [ Contains ]
+    -- ?ip=10.0.  for the chip "IP address contains 10.0."
+    ipParameter : List (Rule.Field row) -> Rule -> List ( String, String )
+    ipParameter fields rule =
+        Rule.conditionsOn fields "ip" rule
+            |> List.concatMap (\condition -> List.map (Tuple.pair "ip") condition.values)
 
 The conditions are those of `settled fields rule` (complete, on a known field, with an
 operator of the field, operands in one form: `IsEmpty` with none, `Between` low first),

@@ -24,6 +24,7 @@ type Quorum  -- opaque: no constructors are exposed
 flow : List (Step approver) -> Flow approver
 step : String -> Quorum -> Approver approver -> List (Approver approver) -> Step approver
 withDue : Time.Posix -> Step approver -> Step approver
+overriddenBy : approver -> Decision -> Step approver -> Step approver
 all : Quorum
 any : Quorum
 atLeast : Int -> Quorum
@@ -229,6 +230,30 @@ her deputy gets the decide buttons, as Ada would.
     ApprovalFlow.approver ada (ApprovalFlow.approved { at = Just time, comment = Nothing })
         |> ApprovalFlow.decidedBy bo
 
+**Overrides.** When someone with the authority settles a step in place of its approvers
+(an HR override, an administrator), give the step that decision with `overriddenBy`: the
+step is approved, rejected or returned as the override says, whatever its rule, and the
+person shows on a line of their own with an "Override" mark and the reason. A deputy's
+decision counts as one approver's; an override decides the step.
+
+    ApprovalFlow.step "Team lead" ApprovalFlow.all (ApprovalFlow.approver ada ApprovalFlow.pending) []
+        |> ApprovalFlow.overriddenBy hanne (ApprovalFlow.rejected { at = Just time, comment = Just "Outside the policy." })
+
+**No named approver.** A step that any member of a role may decide ("Any HR manager"), or
+whose approver is not assigned yet, still has a seat: make your approver type able to name
+a role, and show the role's name in the function you give `view`.
+
+    type Seat
+        = Person UserId
+        | RoleSeat String -- "Any HR manager", "Not assigned yet"
+
+    ApprovalFlow.step "HR" ApprovalFlow.any (ApprovalFlow.approver (RoleSeat "Any HR manager") ApprovalFlow.pending) []
+
+On the step being decided the seat reads "Any HR manager" and "Pending" (on other steps
+"Not asked yet" or "Not reached", like any approver). Once someone has decided, give the
+step that person in place of the role (`approver (Person grace) (approved ...)`). See
+`approver` for who gets the buttons.
+
 **What is shown.** The steps form an ordered list, connected by a line. Each step
 shows its title as a heading (`headingLevel`, `h3` by default), its status as an icon
 and in words (never in colour alone), its rule ("All must approve", "Any one of 2 must
@@ -361,9 +386,10 @@ step : String -> Quorum -> Approver approver -> List (Approver approver) -> Step
 
 A step: the title, the rule, the first approver and the other approvers. A
 step needs at least one approver, which is why the first one is a separate
-argument: a step nobody can decide on cannot be written. If your data may hold a
-step without approvers, decide what that means (leave the step out, show an
-error) before you call this; the type does not let you guess.
+argument: a step nobody can decide on cannot be written. A step decided by whoever
+holds a role, or whose approver is not assigned yet, has a role as its seat (see
+`approver` and "No named approver" above), so it is drawn like any other step; leave a
+step out only when nobody will decide it.
 
     ApprovalFlow.step "Finance"
         ApprovalFlow.any
@@ -385,6 +411,43 @@ withDue : Time.Posix -> Step approver -> Step approver
 The time by which the step should be decided. It is shown on a step that is
 in progress or waiting, and marks the current step "Overdue" once the time now of
 the `settings` (`Settings.now`) is later. Without it a step has no deadline.
+
+### `overriddenBy`
+
+```elm
+overriddenBy : approver -> Decision -> Step approver -> Step approver
+```
+
+A decision that settles the step whatever its approvers decided: an override by
+someone with the authority to decide in place of the approvers (HR, an administrator).
+The step is approved, rejected or returned for changes as the override says, whatever
+its `Quorum` and the decisions of its approvers, so it can approve an `all` step where
+one approver is still pending, or reject a step that was approved. Give the person who
+overrode and their decision, with the time and the reason as the comment:
+
+    ApprovalFlow.step "Team lead" ApprovalFlow.all (ApprovalFlow.approver ada ApprovalFlow.pending) []
+        |> ApprovalFlow.overriddenBy hanne
+            (ApprovalFlow.approved { at = Just time, comment = Just "Ada is on leave; approved by HR." })
+
+The viewer shows the person who overrode as a line of its own below the approvers, with
+an "Override" mark next to the name and the decision, time and comment, and says
+"Decided by override" with the rule of the step. The approvers keep what they decided;
+those still pending read "Not needed" (or "Waiting for changes" when the override
+returned the item). A flow rejected or returned by an override says so in the line above
+the steps, which is announced: "Rejected at step 1 (Team lead), by override", and a flow
+whose last step was approved by override says "Approved, by override".
+
+**Override or deputy?** Use `decidedBy` when someone decides for one approver and the
+decision counts as that approver's, in the step's rule (a deputy, a substitute). Use
+`overriddenBy` when the decision settles the whole step on its own. Like any decision,
+an override on a step that waits or is not reached is shown, muted, and settles the step
+as soon as the flow reaches it, with no approver asked.
+
+The override is shown, not offered: the viewer never gets decide buttons because they
+could override (your server knows who may, the flow does not). The last `overriddenBy`
+wins, and `overriddenBy who pending` removes an override given before it. The person who overrode does not count as
+an approver of the step (`pendingApprovers` and the "1 of 2 approved" counts are about
+the approvers).
 
 ### `all`
 
@@ -449,9 +512,9 @@ give to `viewer`.
 
     ApprovalFlow.approver ada (ApprovalFlow.approved { at = Just time, comment = Nothing })
 
-`who` need not be a person. For a role pool ("any manager may approve") there is
-no named group: make one seat per required decision, with your own type such as
-`Seat = Person UserId | RoleSeat String`, show the role name for `RoleSeat` in the
+`who` need not be a person. For a role pool ("any manager may approve"), or a seat
+whose person is not assigned yet, there is no named group: make one seat per required
+decision, with your own type such as `Seat = Person UserId | RoleSeat String`, show the role name for `RoleSeat` in the
 function you give `view`, and let the step's `Quorum` count seats. While a seat is
 open, pass the eligible viewer as that seat (`viewer (Just (RoleSeat "Manager"))`)
 so the buttons appear for them; once someone has decided, show them as `Person`.

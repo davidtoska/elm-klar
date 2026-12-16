@@ -130,6 +130,11 @@ One row of a list. The text is the title. The row is an `li`, so put it in a
 
     ListItem.view [ ListItem.icon Icon.fileText, ListItem.meta "2 MB" ] "invoice-2041.pdf"
 
+A row has no built-in text (every word in it is yours, and an `avatar` is drawn
+without a name of its own), so a row takes no `settings`. The built-in text of a list
+(loading, empty, failed and old data in `viewRemote`) follows `settings`, which goes
+to the list.
+
 ### `content`
 
 ```elm

@@ -239,10 +239,11 @@ seededViews =
     , SavedViews.savedView "Urgent orders" urgent
         |> SavedViews.withNote "Checked every morning by the order desk"
         |> SavedViews.asShared
+        |> SavedViews.asLocked
     , SavedViews.savedView "Confirmed and urgent or large" preloaded
         |> SavedViews.withNote "The starting point of the workbench"
     , SavedViews.savedView "Not created in the last 90 days" notCreatedRecently
-    , SavedViews.savedView "Rotterdam and Hamburg" (condition 1 "city" IsAnyOf [ "Rotterdam", "Hamburg" ])
+    , SavedViews.savedView "Rotterdam and Hamburg" (condition 1 "city" IsAnyOf [ "Rotterdam", "Hamburg" ]) |> SavedViews.asLocked
     ]
 
 
@@ -955,6 +956,7 @@ viewBench playground options bench =
                     (Options.klarSavedViews playground
                         (List.concat
                             [ Config.keep playground "SavedViews" "currentRule" (SavedViews.currentRule bench.rule)
+                            , Config.keep playground "SavedViews" "shareable" SavedViews.shareable
                             , Config.keep playground "SavedViews" "size" (SavedViews.size Theme.Small)
                             , Config.keep playground "SavedViews" "settings" (SavedViews.settings (Settings.withLocale options.locale Settings.default))
                             ]

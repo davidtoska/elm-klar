@@ -131,6 +131,13 @@ action for the keys (Ctrl+K, `/`). With [Klar.AppShell](Klar.AppShell.md), give
 
     AppShell.shortcuts (Shortcut.listen ShortcutMsg shortcuts model.shortcuts)
 
+**Shortcuts of one page**: a key press reaches only the element that has focus and the
+elements around it, so `listen` on a page's own element hears nothing while focus is on an
+ancestor, and after a navigation the `AppShell` puts focus on its content area, which is an
+ancestor of the page. Do not put `listen` on the page: keep the page's shortcuts in the same root
+list, built from the route (`globalShortcuts ++ pageShortcuts`), and give that one list to
+`AppShell.shortcuts`, `subscription` and `update`. Recipe 27 in `website/RECIPES.md` shows it.
+
 With [Klar.Overlay](Klar.Overlay.md), put it in the `attributes` of `Overlay.host`,
 which already has `tabindex -1`: add none of your own. Keep `subscription` in either setup as well:
 `subscription` catches the key presses that happen while nothing has focus, so
@@ -550,6 +557,11 @@ text): there it has no use but the browser's quick find. Any other key that ends
 `enter`, `tab`, an arrow) is prevented only while the drawn view has the sequence
 under way: alone it keeps its browser action (Ctrl+S saves, `space` scrolls), and
 so can a second key typed before the page is drawn again.
+
+Put it on the root element of the application only (or give it to `AppShell.shortcuts`): on
+an element deeper in the page it hears only the key presses made while focus is inside that
+element, never while focus is on an ancestor such as the shell's content area. A shortcut that
+belongs to one page goes in the root list while that page is shown.
 
     Html.div
         [ Shortcut.listen ShortcutMsg shortcuts model.shortcuts

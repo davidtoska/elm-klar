@@ -219,6 +219,31 @@ that `Settings.today` gives for that settings.
     GotNow posix ->
         ( { model | settings = Settings.withNow posix model.settings }, Cmd.none )
 
+**A server with its own clock.** `Time.now` is the browser's clock. When the server's
+clock is the one that counts (a demo server started at a fixed time, a countdown to an
+expiry the server sets, a browser whose clock is wrong), keep the difference between the
+two in the model and give `withNow` the browser's time moved by it. Read the server's
+time from a response (a `serverNow` field, say) together with the browser's time, and
+compute the offset once per response; Klar adds no API for it.
+
+    -- model: { clockOffset : Int } -- server time minus browser time, in milliseconds
+    GotSession (Ok session) browserNow ->
+        ( { model | clockOffset = session.serverNowMs - Time.posixToMillis browserNow }, Cmd.none )
+
+    Tick browserNow ->
+        ( { model
+            | settings =
+                Settings.withNow
+                    (Time.millisToPosix (Time.posixToMillis browserNow + model.clockOffset))
+                    model.settings
+          }
+        , Cmd.none
+        )
+
+A countdown the server gives as time left (`leftMs`) is then an end time on the
+server's clock, `serverNowMs + leftMs`, and the time left at any tick is that end minus
+`Settings.now`, which stays right however far the browser's clock is off.
+
 ### `withPlatform`
 
 ```elm

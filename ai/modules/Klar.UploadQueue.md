@@ -51,6 +51,7 @@ accept : List String -> Attribute id msg
 maxSize : Int -> Attribute id msg
 maxFiles : Int -> Attribute id msg
 disabled : Bool -> Attribute id msg
+addImmediately : Attribute id msg
 onStart : (id -> msg) -> Attribute id msg
 onStartAll : (List id -> msg) -> Attribute id msg
 onRetryAll : msg -> Attribute id msg
@@ -96,7 +97,8 @@ Quick path: `init`, `update`, `view`, `upload`, `withStatus`
         model.uploadPicker
 
 **The application owns transmission.** `onAdd` receives the accepted browser
-`File` values only after the person clicks "Add files to queue". Give them your
+`File` values only after the person clicks "Add files to queue" (or at once, with
+`addImmediately`: see "One tap" below). Give them your
 own ids, keep the files in your model, add `upload` values and `clear` the staging
 state. No request starts until your application starts one. The component reads
 neither file contents nor HTTP, and performs no automatic retry. Metadata in the
@@ -133,6 +135,38 @@ after removing a row use `focusNext`, which goes to the neighbouring row. The vi
 "Clear selection" action restores focus to its file chooser; the pure `clear`
 function does not move focus.
 
+**One tap.** On a phone, choosing a photo is the decision; a second press of
+"Add files to queue" is one step too many. With `addImmediately`, files that are
+chosen, dropped or pasted go straight to `onAdd` when the whole batch is accepted,
+and the add button is hidden while staging is empty. Your `onAdd` handler is the
+same: keep the files, add `upload` values, `clear` the staging (required: it also
+ends the drop zone's drag highlight, because the drop went to `onAdd`, not to
+staging) and, if you like, start the transfers there. Also return
+`Klar.focus "<init id>-choose" NoOp`, the file chooser: after a press of "Add
+files to queue" that button goes away, and focus must not fall to the page. A
+batch with a rejected file stays in staging, shown with its reasons as without
+the attribute; once the person removes the rejected files (or clears the
+selection and chooses again) the "Add files to queue" button adds the rest; files
+chosen meanwhile join that staging and are added with it. `maxFiles` limits what
+is staged at once; files already in the queue are not counted. The queue's live
+region then also ends with how many files are in the queue ("3 files in the
+queue"), after any failure it says, so a screen reader hears every arrival.
+
+    UploadQueue.view UploadPickerMsg
+        [ UploadQueue.accept [ "image/*" ]
+        , UploadQueue.addImmediately
+        , UploadQueue.onRetry StartUpload
+        , UploadQueue.onCancel CancelUpload
+        , UploadQueue.onRemove RemoveUpload
+        , UploadQueue.settings model.settings
+        ]
+        { label = "Delivery photos"
+        , ids = uploadIds
+        , uploads = model.uploads
+        , onAdd = AddAndStart
+        }
+        model.uploadPicker
+
 **Image preview.** Give an upload a preview URL with `withPreview` and its row
 shows a small square thumbnail (40 px, cropped to fill). The application makes the URL
 (`File.toUrl` in a command, or a thumbnail link from the server); the library reads no file.
@@ -167,7 +201,8 @@ view :
 
 Draws validated staging and the controlled queue. `label` names the region;
 `ids` writes unique application ids; `onAdd` receives actual accepted files only
-after an explicit click. It does not also clear staging or start a request.
+after an explicit click, or as soon as they are chosen with `addImmediately`. It
+does not also clear staging or start a request.
 
 ## Staging
 
@@ -424,6 +459,44 @@ disabled : Bool -> Attribute id msg
 
 Disables file selection and every action while `True`. Statuses stay visible.
 Defaults to `False`.
+
+### `addImmediately`
+
+```elm
+addImmediately : Attribute id msg
+```
+
+Sends chosen, dropped or pasted files straight to `onAdd`, with no
+"Add files to queue" press: one tap for a photo on a phone. Off by default, so
+staging waits for the explicit add.
+
+Files go to `onAdd` only when the batch they make would be added by the button:
+every file accepted, real browser files, the rules unchanged, not `disabled`.
+Otherwise they stay in staging with their reasons, and the button (shown again
+while staging has files) adds them once the rejected ones are removed. Removing a
+staged file never adds by itself. The view does not keep the files: your `onAdd`
+handler does, as without the attribute. It must call `clear`, which also ends the
+drop zone's drag highlight (the drop went to `onAdd`, so staging never saw it end),
+and it should move focus to the file chooser, `<init id>-choose`, because after a
+press of "Add files to queue" that button is gone. While this is on, the queue's
+live region ends with how many files the queue holds ("3 files in the queue"),
+also after a failure it says, so the arrival of every file is heard.
+
+    UploadQueue.addImmediately
+
+    -- update:
+    AddAndStart chosen ->
+        let
+            added =
+                List.indexedMap (\i file -> { id = model.nextId + i, file = file, status = UploadQueue.pending }) chosen
+        in
+        ( { model
+            | uploads = model.uploads ++ added
+            , nextId = model.nextId + List.length chosen
+            , uploadPicker = UploadQueue.clear model.uploadPicker
+          }
+        , Cmd.batch (Klar.focus "delivery-photos-choose" NoOp :: List.map startRequest added)
+        )
 
 ### `onStart`
 

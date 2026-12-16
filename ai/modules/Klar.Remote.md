@@ -14,6 +14,7 @@ type Remote a = NotAsked | Loading | Loaded a | Failed Problem | Kept (Kept a)
 fromResult : Result Problem a -> Remote a
 map : (a -> b) -> Remote a -> Remote b
 map2 : (a -> b -> c) -> Remote a -> Remote b -> Remote c
+map3 : (a -> b -> c -> d) -> Remote a -> Remote b -> Remote c -> Remote d
 toMaybe : Remote a -> Maybe a
 withDefault : a -> Remote a -> a
 isLoading : Remote a -> Bool
@@ -37,6 +38,7 @@ problem : Kind -> Problem
 withTitle : String -> Problem -> Problem
 withDetail : String -> Problem -> Problem
 withCode : String -> Problem -> Problem
+withBody : Json.Decode.Value -> Problem -> Problem
 isRetryable : Problem -> Bool
 
 -- Reading a problem
@@ -44,6 +46,7 @@ title : Locale.Locale -> Problem -> String
 detail : Locale.Locale -> Problem -> Maybe String
 code : Problem -> Maybe String
 kind : Problem -> Kind
+extension : String -> Json.Decode.Decoder a -> Problem -> Maybe a
 
 -- Kinds of problems
 type Kind  -- opaque: no constructors are exposed
@@ -114,7 +117,7 @@ only the answer to the question that is shown, so that a late answer to an old
 question is dropped.
 
 Read the data with `toMaybe`, `withDefault` or `map`, which see refreshed data too,
-and combine two with `map2`. A `case` of your own on a `Remote` needs a branch for
+and combine two with `map2` (three with `map3`). A `case` of your own on a `Remote` needs a branch for
 `Kept` (or `toMaybe`): a `case` that only knows `Loaded` shows a skeleton while the
 data is refreshed.
 
@@ -146,6 +149,11 @@ already on the screen:
 
             _ ->
                 Remote.problem Remote.unknown
+
+When the backend answers with an RFC 9457 Problem (`application/problem+json`) that
+carries members of its own (a 409 with the `current` record, a bulk 422 with its
+`failures`), keep the body in the problem with `withBody` and read a member where it
+is drawn with `extension`, so a conflict can show what changed without asking again.
 
 ## Remote data
 
@@ -212,6 +220,29 @@ the problem of the first old side, and loaded at the earlier of the two times.
     Remote.map2 (\order customer -> { order = order, customer = customer })
         model.order
         model.customer
+
+### `map3`
+
+```elm
+map3 : (a -> b -> c -> d) -> Remote a -> Remote b -> Remote c -> Remote d
+```
+
+Combines three remotes, for a view that needs all three: an invoice, its customer
+and the company that sends it, in one `RemoteView`. The rules are those of `map2`,
+over all three: the data is there when all three are there; otherwise a failure wins
+(the first one, in the order of the arguments), then loading, then not asked. When any
+side is refreshed or old, so is the combination: refreshing while any is, old with
+the problem of the first old side, and loaded at the earliest of the times.
+
+    Remote.map3
+        (\invoice customer company ->
+            { invoice = invoice, customer = customer, company = company }
+        )
+        model.invoice
+        model.customer
+        model.company
+
+For more than three, combine into a record step by step with `map2`.
 
 ### `toMaybe`
 
@@ -396,10 +427,10 @@ type Problem  -- opaque: no constructors are exposed
 ```
 
 A failure, described for the user: a `Kind`, and optionally a title, an
-explanation and a technical code of your own. The type is opaque, so that fields
-can be added in a later version. Make one with `problem`, adjust it with
-`withTitle`, `withDetail` and `withCode`, and read it with `title`, `detail`,
-`code` and `kind`.
+explanation and a technical code of your own, and the JSON body of the answer. The
+type is opaque, so that fields can be added in a later version. Make one with
+`problem`, adjust it with `withTitle`, `withDetail`, `withCode` and `withBody`, and
+read it with `title`, `detail`, `code`, `kind` and `extension` (a member of the body).
 
 ### `problem`
 
@@ -438,6 +469,43 @@ withCode : String -> Problem -> Problem
 ```
 
 Adds a technical code to show next to the problem, like `503`.
+
+### `withBody`
+
+```elm
+withBody : Json.Decode.Value -> Problem -> Problem
+```
+
+Keeps the JSON body of the answer in the problem, so that members of an RFC 9457
+Problem beyond `title` and `detail` (`current` and `changedFields` of a 409, `failures`
+of a bulk 422) travel with it into the `Remote` or the form, and are read with
+`extension` where they are drawn. Without it a problem has no body and `extension`
+gives `Nothing`. The body changes nothing that components draw: set the title, the
+explanation and the code with `withTitle`, `withDetail` and `withCode` as before.
+
+Decode the body as a `Decode.value` next to your own Problem decoder, at the
+boundary where you build the problem. The problem keeps the body as its JSON text,
+so two problems compare equal with `==` exactly when their bodies are the same text:
+
+    toProblem : Int -> Decode.Value -> Remote.Problem
+    toProblem status body =
+        Remote.problem (kindOfStatus status)
+            |> Remote.withCode (String.fromInt status)
+            |> Remote.withBody body
+
+    kindOfStatus : Int -> Remote.Kind
+    kindOfStatus status =
+        if status == 409 then
+            Remote.conflict
+
+        else if status == 400 || status == 422 then
+            Remote.validation
+
+        else if status >= 500 then
+            Remote.server
+
+        else
+            Remote.unknown
 
 ### `isRetryable`
 
@@ -486,6 +554,29 @@ kind : Problem -> Kind
 ```
 
 What kind of problem it is.
+
+### `extension`
+
+```elm
+extension : String -> Json.Decode.Decoder a -> Problem -> Maybe a
+```
+
+Reads one member of the body kept with `withBody`: the top-level member `name`,
+decoded with the decoder. `Nothing` when no body was kept, when the body is not an
+object or has no such member, or when the member does not decode. It reads any
+top-level member, the standard ones (`status`, `type`, `instance`) too; it is meant
+for the members of an RFC 9457 Problem that are your backend's own (its extension
+members), such as the record as it is now after a 409. A member deeper down is read
+with a decoder for the member that holds it.
+
+    -- the body of a 409: { "type": ..., "title": ..., "current": { ...the order... } }
+    case Remote.extension "current" orderDecoder problem of
+        Just current ->
+            -- show what changed between the order that was sent and `current`
+            viewConflict sent current
+
+        Nothing ->
+            ErrorState.view [] problem
 
 ## Kinds of problems
 

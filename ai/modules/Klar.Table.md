@@ -1077,6 +1077,13 @@ selected, except the ids in `except` (the table cannot list rows it never
 received). A new search or filter drops it, because it would then mean other
 rows.
 
+A bulk action on a server-paged table sends the selection as it is, never a
+list of ids gathered page by page: `Selected ids` as the ids, `AllMatching
+{ except }` as the current `query` (`encodeQuery`) with `except`, and the server
+acts on every row its own filter for that query finds, minus `except`. In a
+[Klar.ServerList](Klar.ServerList.md), `ServerList.target` gives the same two
+cases with the filter bar's rule added.
+
 ### `selection`
 
 ```elm
@@ -1561,6 +1568,10 @@ prevented, so a dialog that closes only on an Escape nothing inside took stays
 open); an Escape in the empty box is left to the dialog. In server mode the table
 only records the text (see `query`).
 
+The box has the DOM id `<tableId>-search` (the `init` id plus `-search`), so a
+"press / to search" shortcut ([Klar.Shortcut](Klar.Shortcut.md)) focuses it with
+`Klar.focus (tableId ++ "-search") NoOp`.
+
 ### `searchPlaceholder`
 
 ```elm
@@ -1706,14 +1717,54 @@ you set more yourself with `setSelectedIds` or `select`.
 bulkActions : List (Html msg) -> Attribute id row msg
 ```
 
-Buttons for the bar that covers the toolbar while rows are selected, next to
-the count, the export menu and a Cancel button that clears the selection. Your
-buttons send plain messages: read `selection` in your update, which is
+Controls for the bar that covers the toolbar while rows are selected, next to
+the count, the export menu and a Cancel button that clears the selection. Any
+small control fits: a `Button.small`, a [Klar.Select](Klar.Select.md) with
+`Select.size Small` for an action that takes a value (a tag, a status), a
+[Klar.Menu](Klar.Menu.md) with `Menu.trigger [ Button.small ]`, or a
+[Klar.SplitButton](Klar.SplitButton.md) with `SplitButton.small`. Their lists open
+over the table, and Escape closes the list only: the selection and the bar stay.
+The controls send plain messages: read `selection` in your update, which is
 `AllMatching { except }` after "Select all N matching" in server mode (then
-`selectedIds` is `[]`). Use small buttons; it also turns on `selectable`, and like
-it needs `rowId`: without it the table draws no checkboxes and no bar.
+`selectedIds` is `[]`). It also turns on `selectable`, and like it needs `rowId`:
+without it the table draws no checkboxes and no bar. When the bar wraps in a
+narrow table, the actions go to a line of their own.
 
     Table.bulkActions [ Button.view [ Button.small, Button.onClick DeleteSelected ] "Delete" ]
+
+"Tag selected" as a Select (the `Small` of [Klar.Theme](Klar.Theme.md)): when its
+value changes, tag the selected rows and empty it again, ready for the next tag.
+Focus stays on the field.
+
+    -- view
+    Table.bulkActions
+        [ Select.view TagMsg
+            [ Select.label "Tag selected"
+            , Select.labelHidden
+            , Select.placeholder "Tag selected"
+            , Select.size Small
+            , Select.options (List.map (\tag -> Select.option tag tag) tags)
+            ]
+            model.tagPicker
+        ]
+
+    -- update
+    TagMsg inner ->
+        let
+            ( picker, cmd ) =
+                Select.update inner model.tagPicker
+        in
+        case Select.value picker of
+            Just tag ->
+                ( { model | tagPicker = Select.setValue Nothing picker }
+                , Cmd.batch
+                    [ Cmd.map TagMsg cmd
+                    , Api.tagOrders tag (Table.selection orderIds model.table)
+                    ]
+                )
+
+            Nothing ->
+                ( { model | tagPicker = picker }, Cmd.map TagMsg cmd )
 
 ### `rowActions`
 

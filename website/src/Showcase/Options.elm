@@ -354,6 +354,7 @@ forComponent component =
         "NotificationCenter" ->
             [ { name = "id", type_ = "String", description = "A DOM id unique on the page, also a stable focus target after removing an item or retrying. The unread switch uses this id too, so supply it for multiple inboxes on one page. Absent by default.", control = Text }
             , { name = "unreadOnly", type_ = "Bool -> (Bool -> msg)", description = "Controlled unread filter and its change handler. Without it all items appear.", control = Example }
+            , { name = "unreadCount", type_ = "Int", description = "How many notifications are unread on the server, for an inbox that loads a page at a time. The status then reads \"57 unread · 20 loaded\" instead of counting only the loaded unread items (\"3 unread of 20 loaded\"). It is like `WorkQueue.totalCount`, but it counts only unread notifications and does not change \"Load more\". Unknown by default. A count b", control = Number }
             , { name = "onOpen", type_ = "(id -> msg)", description = "Opens a notification by id. Opening does not also send `onRead`.", control = Example }
             , { name = "onRead", type_ = "(id -> msg)", description = "Adds a mark-as-read action to unread notifications.", control = Example }
             , { name = "onDismiss", type_ = "(id -> msg)", description = "Adds an explicit dismiss action. The application decides when to remove data.", control = Example }
@@ -1027,7 +1028,7 @@ forComponent component =
 
         "TimeGrid" ->
             [ { name = "remote", type_ = "Ids id -> { from : Date, to : Date } -> Remote (List (Event id))", description = "The events: the `Ids` of their ids, the range of dates they were fetched for (inclusive) and the data. Data for a range that covers `visibleRange` is drawn (the month for a week is fine); data for a range that does not cover it is drawn as loading, so last week's events are never drawn on this week. Without it the grid has no events and says nothin", control = Example }
-            , { name = "resources", type_ = "Ids r -> List { id : r, label : String }", description = "Splits each day into one column per resource, in the order given. Every event then needs a `resource` of these; the others are not drawn, with a warning.", control = Example }
+            , { name = "resources", type_ = "Ids r -> List { id : r, label : String }", description = "Splits each day into one column per resource, in the order given. Every event then needs a `resource` of these; the others are not drawn, with a warning. Without `resources` (or with an empty list) a `resource` on an event is ignored: the event is drawn in its day like any other, with no warning (see `resource`).", control = Example }
             , { name = "hours", type_ = "{ from : Int, to : Int }", description = "The hours shown, whole hours with `0 <= from < to <= 24`. Default 0 to 24; other values draw 0 to 24 with a visible warning.", control = Example }
             , { name = "workingHours", type_ = "List { days : List Time.Weekday, from : Int, to : Int }", description = "The working hours (business hours): the time outside them is shaded. Each entry names its weekdays and a stretch `from` to `to` in minutes of the day (0 to 1440, as `reveal`, so 08:30 can be said; `hours` takes whole hours). Entries add up, so a lunch break is two entries and a short Saturday a third:", control = Example }
             , { name = "resourceWorkingHours", type_ = "Ids r -> List { id : r, workingHours : List { days : List Time.Weekday, from : Int, to : Int } }", description = "Working hours of their own for some of the `resources`, with the `Ids` of the resources: each listed resource uses its own entries (of the same form as `workingHours`) instead of `workingHours`, on every day shown; the others keep `workingHours`. A resource listed with no entry for a weekday is shaded all that day, so `[]` is off all week (a person", control = Example }
@@ -1074,7 +1075,7 @@ forComponent component =
             , { name = "onResetFilters", type_ = "msg", description = "The message to send when the user clicks one of the table's reset buttons: the cross and \"Reset filters\" in the filter summary, which clear the column filters and keep the search text, and \"Clear search and filters\" in the \"No matches\" state, which clears both. When your message arrives the table has cleared its own filters (and maybe the search), ", control = Example }
             , { name = "selectable", type_ = "Flag", description = "Adds a checkbox column, a \"select all on this page\" checkbox in the header, and a bar that covers the toolbar while something is selected (see `bulkActions`). Needs `rowId`: without it there are no checkboxes at all, because a selection kept by position would point at other rows after a sort. Space selects the focused row, and rows that are `rowDis", control = Choice [ "Enabled", "omit" ] }
             , { name = "maxSelection", type_ = "Int", description = "The most rows the selection may hold (at least 1); it also turns on `selectable`. A tick that would take the selection past it is refused as a whole, whichever way it comes (a checkbox, Space, a Shift range, Ctrl+A, the header checkbox): nothing changes, and the live region says \"At most 4 rows can be selected.\" after the count. While the limit is ", control = Number }
-            , { name = "bulkActions", type_ = "List (Html msg)", description = "Buttons for the bar that covers the toolbar while rows are selected, next to the count, the export menu and a Cancel button that clears the selection. Your buttons send plain messages: read `selection` in your update, which is `AllMatching { except }` after \"Select all N matching\" in server mode (then `selectedIds` is `[]`). Use small buttons; it a", control = Choice [ "Configured content", "Badge", "Button", "Stack", "Empty" ] }
+            , { name = "bulkActions", type_ = "List (Html msg)", description = "Controls for the bar that covers the toolbar while rows are selected, next to the count, the export menu and a Cancel button that clears the selection. Any small control fits: a `Button.small`, a [Klar.Select](Klar-Select) with `Select.size Small` for an action that takes a value (a tag, a status), a [Klar.Menu](Klar-Menu) with `Menu.trigger [ Butt", control = Choice [ "Configured content", "Badge", "Button", "Stack", "Empty" ] }
             , { name = "rowActions", type_ = "(row -> List (Menu.Item msg))", description = "A \"more\" menu at the end of every row, made of [Klar.Menu](Klar-Menu) items. Return `[]` for rows without actions. The menu buttons are one tab stop for the whole table (the arrow keys move between rows), and Shift+F10 or the menu key on a row opens its menu. On a `rowDisabled` row the button is disabled and no key opens the menu. When an item open", control = Example }
             , { name = "onRowClick", type_ = "(row -> msg)", description = "The message to send for a row, when the user clicks it (outside its own controls) or presses Enter on it. The function gets the row. A row that is `rowDisabled` does not send it.", control = Example }
             , { name = "onKey", type_ = "List { keys : Shortcut.Keys, label : String, onPress : row -> msg }", description = "Keys of the application on the row that has the keyboard focus, each with a short label and the message for that row: `e` edits, Delete deletes. The same keys and record as `WorkQueue.onKey`; the message gets the row, as `onRowClick` does.", control = Example }
@@ -1764,6 +1765,7 @@ forComponent component =
             , { name = "onRetry", type_ = "msg", description = "The message of the \"Try again\" button, shown when loading the views failed (and the problem is worth retrying, see `Remote.isRetryable`). While the views load (the first time, or again after \"Try again\") the list says it is loading, with no button; focus moves from the button to that status, so it stays in the popup.", control = Example }
             , { name = "currentQuery", type_ = "Table.Query", description = "The query of the table next to the filters, `Table.query model.table`. A view that is saved holds it with the rule (the page is left out), and the active view is \"modified\" when its query differs from it. Without it views hold only the rule.", control = Example }
             , { name = "currentLayout", type_ = "Table.Layout", description = "The layout of the table next to the filters, `Table.layout model.table`. A view that is saved holds it, and \"Update view\" replaces it; it never marks the active view \"modified\". Without it views leave the columns alone.", control = Example }
+            , { name = "shareable", type_ = "Flag", description = "Lets the user share and unshare their own views from the list: every view that is not locked gets a \"Shared\" toggle (a button with `aria-pressed`, named \"Shared: \" and the name of the view, \"Delt: ...\" in Norwegian) next to the default star. It flips `isShared` of the view, so `views` changes and `changes` gives an `Updated` view: store it as after", control = Choice [ "Enabled", "omit" ] }
             , { name = "settings", type_ = "Settings", description = "The settings of the application (`Klar.Settings`), which give the language of the component's own text: the button, the list and its messages. English by default. The names and notes of the views come from the application.", control = Choice [ "Compact", "Normal", "Comfortable", "Mac keyboard" ] }
             , { name = "label", type_ = "String", description = "The button text when no view is active. The default is \"Views\". While a view is active the button shows its name instead.", control = Text }
             , { name = "alignEnd", type_ = "Flag", description = "Opens the list towards the left: its right edge lines up with the right edge of the button. Use it when the button sits at the right edge of the page.", control = Choice [ "Enabled", "omit" ] }
@@ -1806,6 +1808,7 @@ forComponent component =
             , { name = "maxSize", type_ = "Int", description = "Maximum staged file size in bytes, inclusive. No limit by default. A negative limit accepts no files; it is never silently converted into an unlimited value.", control = Number }
             , { name = "maxFiles", type_ = "Int", description = "Maximum accepted files in one staged batch, not the length of queue history. No limit by default. A limit of one uses FileDrop's replace-on-next-choice mode.", control = Number }
             , { name = "disabled", type_ = "Bool", description = "Disables file selection and every action while `True`. Statuses stay visible. Defaults to `False`.", control = Choice [ "True", "False" ] }
+            , { name = "addImmediately", type_ = "Flag", description = "Sends chosen, dropped or pasted files straight to `onAdd`, with no \"Add files to queue\" press: one tap for a photo on a phone. Off by default, so staging waits for the explicit add.", control = Choice [ "Enabled", "omit" ] }
             , { name = "onStart", type_ = "(id -> msg)", description = "Adds a start action to pending transfers. The callback receives the application id.", control = Example }
             , { name = "onStartAll", type_ = "(List id -> msg)", description = "Adds a bulk start action sending only pending ids in queue order. Disabled when none are pending; retries never join this action.", control = Example }
             , { name = "onRetryAll", type_ = "msg", description = "Adds a \"Try all again\" button to the summary bar, shown only while two or more transfers have failed with a problem that can be retried (`Remote.isRetryable`). It sends your message and no ids: your application retries its own failed files, as it does for `onRetry`.", control = Example }
@@ -2644,6 +2647,7 @@ klarNotificationCenter config original =
     original
         ++ List.filterMap identity
             [ Config.get config "NotificationCenter" "id" |> Maybe.andThen (\value -> Just value |> Maybe.map KlarNotificationCenter.id)
+            , Config.get config "NotificationCenter" "unreadCount" |> Maybe.andThen (\value -> String.toInt value |> Maybe.map KlarNotificationCenter.unreadCount)
             , Config.get config "NotificationCenter" "settings" |> Maybe.andThen (\value -> Config.choice [ ( "Compact", Settings.withDensity Theme.Compact Sample.settings ), ( "Normal", Sample.settings ), ( "Comfortable", Settings.withDensity Theme.Comfortable Sample.settings ), ( "Mac keyboard", Settings.withPlatform Settings.mac Sample.settings ) ] value |> Maybe.map KlarNotificationCenter.settings)
             ]
 
@@ -6466,7 +6470,16 @@ klarSavedViews : Config -> List (KlarSavedViews.Attribute msg) -> List (KlarSave
 klarSavedViews config original =
     original
         ++ List.filterMap identity
-            [ Config.get config "SavedViews" "settings" |> Maybe.andThen (\value -> Config.choice [ ( "Compact", Settings.withDensity Theme.Compact Sample.settings ), ( "Normal", Sample.settings ), ( "Comfortable", Settings.withDensity Theme.Comfortable Sample.settings ), ( "Mac keyboard", Settings.withPlatform Settings.mac Sample.settings ) ] value |> Maybe.map KlarSavedViews.settings)
+            [ Config.get config "SavedViews" "shareable"
+                |> Maybe.andThen
+                    (\value ->
+                        if value == "Enabled" then
+                            Just KlarSavedViews.shareable
+
+                        else
+                            Nothing
+                    )
+            , Config.get config "SavedViews" "settings" |> Maybe.andThen (\value -> Config.choice [ ( "Compact", Settings.withDensity Theme.Compact Sample.settings ), ( "Normal", Sample.settings ), ( "Comfortable", Settings.withDensity Theme.Comfortable Sample.settings ), ( "Mac keyboard", Settings.withPlatform Settings.mac Sample.settings ) ] value |> Maybe.map KlarSavedViews.settings)
             , Config.get config "SavedViews" "label" |> Maybe.andThen (\value -> Just value |> Maybe.map KlarSavedViews.label)
             , Config.get config "SavedViews" "alignEnd"
                 |> Maybe.andThen
@@ -6538,6 +6551,15 @@ klarUploadQueue config original =
             , Config.get config "UploadQueue" "maxSize" |> Maybe.andThen (\value -> String.toInt value |> Maybe.map KlarUploadQueue.maxSize)
             , Config.get config "UploadQueue" "maxFiles" |> Maybe.andThen (\value -> String.toInt value |> Maybe.map KlarUploadQueue.maxFiles)
             , Config.get config "UploadQueue" "disabled" |> Maybe.andThen (\value -> Just (value == "True") |> Maybe.map KlarUploadQueue.disabled)
+            , Config.get config "UploadQueue" "addImmediately"
+                |> Maybe.andThen
+                    (\value ->
+                        if value == "Enabled" then
+                            Just KlarUploadQueue.addImmediately
+
+                        else
+                            Nothing
+                    )
             , Config.get config "UploadQueue" "settings" |> Maybe.andThen (\value -> Config.choice [ ( "Compact", Settings.withDensity Theme.Compact Sample.settings ), ( "Normal", Sample.settings ), ( "Comfortable", Settings.withDensity Theme.Comfortable Sample.settings ), ( "Mac keyboard", Settings.withPlatform Settings.mac Sample.settings ) ] value |> Maybe.map KlarUploadQueue.settings)
             ]
 

@@ -481,7 +481,8 @@ type into options over a text key, or the other way round.
 optionValue : Option id -> id
 ```
 
-The value an option stands for: the first argument of `option`. With it the
+The value an option stands for (usually an id): the first argument of
+`option`. There is no separate id accessor; this is it. With it the
 list of options is the one place an application keeps its choices, with no
 list of `( key, name )` pairs on the side. It works on any `Select.Option`, so
 on the options of `MultiSelect`, `Autocomplete` and `Transfer` too.

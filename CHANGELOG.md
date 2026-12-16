@@ -144,6 +144,15 @@ gallery first used. If you built against a source checkout, change these before 
   digit or symbol that ends a sequence is always kept from the browser; Ctrl+S, space or
   Enter only while the drawn view has the sequence under way. `AppShell.shortcuts` says that
   `Shortcut.subscription` is still needed for keys pressed with focus on the page itself.
+- `Remote.withBody` keeps the JSON body of an answer in its `Problem`, and `Remote.extension`
+  reads one of its RFC 9457 members (a 409's `current`, a 422's `failures`). `Remote.map3`
+  joins three remotes with the rules of `map2`.
+- `ApprovalFlow.overriddenBy` settles a step with an override (HR, an administrator) whatever
+  its rule, drawn as its own line with an Override mark and announced ("..., by override").
+- `SavedViews.shareable`: people share and unshare their own views from the list.
+- `UploadQueue.addImmediately`: a fully accepted pick, drop or paste goes straight to `onAdd`
+  (one tap on a phone).
+- `NotificationCenter.unreadCount`: the server's unread count in the status of a paged inbox.
 
 ### Tables and data grid
 
@@ -317,6 +326,8 @@ gallery first used. If you built against a source checkout, change these before 
 - PermissionMatrix walks its cells once per render and, past 48 roles, draws only the
   role columns in view: first render at 500 x 100 about 4.5-5.3 s -> 1.4-2 s. The
   window moves in chunks of 16 columns, so sideways scrolling redraws a quarter as often.
+- The stylesheet text in every application's bundle is 138 KB smaller: its comments and blank
+  lines no longer ship (the rules are unchanged).
 
 ### Dependencies and tooling
 

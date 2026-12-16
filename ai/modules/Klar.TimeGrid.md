@@ -529,8 +529,15 @@ resource : Ids.Ids r -> r -> EventAttribute
 ```
 
 The resource (room, person, machine) the event belongs to, with the `Ids` of the
-resources. Only used with `resources`; there, an event with no resource or one that
-is not among them is not drawn, and the grid shows a warning with how many.
+resources. It places the event with `resources`: there, an event with no resource
+or one that is not among them is not drawn, and the grid shows a warning with how many.
+
+Without `resources` the grid does not use it and says nothing about it: the event is
+drawn in its day's column like one without a resource (and a `background` range over
+every column), its accessible name names no resource, and no warning is shown. It is
+only carried along: a move or a resize of the event (keyboard or pointer, also in a
+`month`) keeps it, so `changeResource` of that `Change` gives it back with the same
+`Ids`.
 
 ### `detail`
 
@@ -705,7 +712,9 @@ resources : Ids.Ids r -> List { id : r, label : String } -> Attribute id msg
 ```
 
 Splits each day into one column per resource, in the order given. Every event
-then needs a `resource` of these; the others are not drawn, with a warning.
+then needs a `resource` of these; the others are not drawn, with a warning. Without
+`resources` (or with an empty list) a `resource` on an event is ignored: the event is
+drawn in its day like any other, with no warning (see `resource`).
 
 With more than one day the header has two rows, each day over its resources. Columns
 keep a readable width, so a day of many resources (twelve at 1024 px) or a week of
@@ -966,6 +975,8 @@ The new time.
 changeResource : Ids.Ids r -> Change id -> Maybe r
 ```
 
-The resource of the new time, read with the `Ids` of the resources. `Nothing` in
-two cases: the grid has no `resources`, or it has them and the key is one these `Ids`
-do not know (pass the same `Ids` the `resources` were drawn with).
+The resource of the new time, read with the `Ids` of the resources (pass the same
+`Ids` the `resources` and `resource` were made with; a key these `Ids` do not know
+gives `Nothing`). With `resources`: the resource of the column it was dropped or made
+in. Without `resources`: a new event has none (`Nothing`), and a moved or resized
+event keeps the `resource` it was given, unchanged (`Nothing` when it had none).

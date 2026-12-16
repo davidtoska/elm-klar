@@ -65,6 +65,7 @@ currentQuery : Table.Query -> Attribute msg
 currentLayout : Table.Layout -> Attribute msg
 remote : Remote.Remote a -> Attribute msg
 onRetry : msg -> Attribute msg
+shareable : Attribute msg
 label : String -> Attribute msg
 settings : Settings.Settings -> Attribute msg
 size : Theme.Size -> Attribute msg
@@ -127,7 +128,7 @@ again (to throw away changes) also bumps `revision`.
 its backend, with `encode` (see "Keeping the views" below), and restores them with
 `setViews` and `setActive`. Compare `views` before and after `update` to know when to
 save: the list changes when the user saves, renames, deletes or updates a view or
-changes the default.
+changes the default (or, with `shareable`, shares a view).
 
 **Views from a backend** come later than the page: give `view` the `Remote` of that
 request with `remote` (and `onRetry`), so the list says it is loading instead of "No
@@ -173,10 +174,14 @@ the list just opens).
     -- ( { model | views = views }, Cmd.map ViewsMsg cmd )
 
 **Shared views**: a view is shared when the application says so (`asShared`, or
-`isShared = True` in stored data); the list shows a "Shared" badge. A view that someone
+`isShared = True` in stored data); the list shows a "Shared" badge. With `shareable`
+the user can also share and unshare their own views with a toggle in the list; the
+change comes back as an `Updated` view from `changes`. A view that someone
 else owns is also `asLocked`: it can be applied and made the default, not renamed,
-updated or deleted. Klar stores
-nothing, so who may see a view is the backend's business. A link to a view is a
+updated, shared or deleted: mark the views of other users `asLocked`, as the toggle
+is shown on every view that is not locked. Klar stores nothing, so who may see
+a view is the backend's business, and the backend still decides whether this user may
+share or unshare a view when it stores the `Updated` view. A link to a view is a
 route of your own that names it, and `apply` is what that route does:
 
     -- when the route says view=name: marks it active and bumps `revision`
@@ -189,6 +194,12 @@ text, and `Url.percentEncode` throws on half of an emoji) and
 `ServerList.fromQueryString` reads it. There is no clipboard in pure Elm, so a "Copy link" is the link in a read-only
 [Klar.TextInput](Klar.TextInput.md) that the user selects (`TextInput.readOnly True`), shown
 in a dialog or a toast of your own.
+
+**Pinned views**: there is no pin in the list. To keep a few views one click away,
+keep the pinned names in your own data and draw a button per pinned view beside the
+`SavedViews` button that calls `apply` with its name, then load the rule of `active`
+as after a link. The order of the list is yours too: it is the order given to
+`setViews`.
 
 **A dialog, not a menu**: the list holds forms (the name of a new view, a rename, the
 confirmation of a deletion), and a menu may not hold text fields. It is a non-modal
@@ -386,15 +397,15 @@ What to send to a backend that keeps each view by its key:
 
   - `Created view`: a view the user saved. It has no key yet: store it, and give the
     list back to `setViews` with the key the backend gave it (`withKey`).
-  - `Updated view`: a view whose name, note, rule, query, layout or default changed (a rename
+  - `Updated view`: a view whose name, note, rule, query, layout, default or sharing changed (a rename
     keeps the key, so it is an update, not a new view). A view that has no key yet is
     followed by its name, so a new view made the default before the backend answered
     is an update of that name, not a second view.
   - `Deleted key`: the key of a view that the user deleted.
 
 The default is the user's own choice: a locked view (`asLocked`) whose only change is
-that it became, or stopped being, the default gives nothing, so nothing is written to a
-view the user does not own. Store the name of `defaultView` per user when your views
+that it became, or stopped being, the default gives nothing, so nothing is written
+to a view the user does not own. Store the name of `defaultView` per user when your views
 are shared. Give a new view its key before it is renamed: a view without a key that is
 renamed reads as a new view.
 
@@ -464,7 +475,8 @@ views : State -> List SavedView
 
 Every saved view, in the order of the list. Compare it before and after
 `update` to know when to store the views: it changes when the user saves,
-renames, deletes or updates a view, or changes the default.
+renames, deletes or updates a view, changes the default, or shares or unshares
+a view (`shareable`).
 
 ### `active`
 
@@ -621,6 +633,26 @@ The message of the "Try again" button, shown when loading the views failed (and 
 problem is worth retrying, see `Remote.isRetryable`). While the views load (the first
 time, or again after "Try again") the list says it is loading, with no button; focus
 moves from the button to that status, so it stays in the popup.
+
+### `shareable`
+
+```elm
+shareable : Attribute msg
+```
+
+Lets the user share and unshare their own views from the list: every view that
+is not locked gets a "Shared" toggle (a button with `aria-pressed`, named "Shared:
+" and the name of the view, "Delt: ..." in Norwegian) next to the default star. It
+flips `isShared` of the view, so `views` changes and `changes` gives an
+`Updated` view: store it as after any other change. A locked view has no toggle (it is
+someone else's to share), so mark the views of other users `asLocked`; the backend
+still decides whether this user may share or unshare a view, and who sees a shared
+view. Without `shareable` the list only shows the "Shared" badge that the
+application set. Leave it out for users who may not share at all.
+
+    SavedViews.view ViewsMsg
+        [ SavedViews.currentRule model.rule, SavedViews.shareable ]
+        model.views
 
 ### `label`
 

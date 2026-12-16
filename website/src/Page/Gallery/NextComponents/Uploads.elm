@@ -27,12 +27,14 @@ type alias Entry =
 
 
 type alias Model =
-    { staging : Upload.State, entries : List Entry, nextId : Int }
+    { staging : Upload.State, entries : List Entry, nextId : Int, oneTap : Upload.State, oneTapEntries : List Entry }
 
 
 type Msg
     = Picker Upload.Msg
     | Add (List File)
+    | OneTapPicker Upload.Msg
+    | OneTapAdd (List File)
     | Preview Int String
     | Start Int
     | StartAll (List Int)
@@ -58,6 +60,8 @@ init =
             , { id = 5, file = { name = "customer-attachments.zip", size = 340000, mime = "application/zip" }, source = Nothing, status = Upload.cancelled, sent = 0, active = False, preview = Nothing }
             ]
       , nextId = 7
+      , oneTap = Upload.init "one-tap-uploads"
+      , oneTapEntries = []
       }
     , Cmd.none
     )
@@ -105,6 +109,26 @@ update msg model =
             in
             ( { model | entries = model.entries ++ new, nextId = model.nextId + List.length new, staging = Upload.clear model.staging }
             , Cmd.batch (Klar.focus "transfer-workbench" NoOp :: previews)
+            )
+
+        OneTapPicker inner ->
+            let
+                ( oneTap, cmd ) =
+                    Upload.update inner model.oneTap
+            in
+            ( { model | oneTap = oneTap }, Cmd.map OneTapPicker cmd )
+
+        OneTapAdd files ->
+            let
+                first =
+                    model.nextId
+
+                new =
+                    List.indexedMap (\index file -> { id = first + index, file = { name = File.name file, size = File.size file, mime = File.mime file }, source = Just file, status = Upload.completed, sent = File.size file, active = False, preview = Nothing }) files
+            in
+            -- The add button is gone once the files are added: focus the file chooser.
+            ( { model | oneTapEntries = model.oneTapEntries ++ new, nextId = first + List.length new, oneTap = Upload.clear model.oneTap }
+            , Klar.focus "one-tap-uploads-choose" NoOp
             )
 
         Preview id url ->
@@ -262,5 +286,25 @@ view playground _ locale model =
                     }
                     model.staging
                 ]
+            )
+        , Doc.configuredExample playground
+            [ "UploadQueue" ]
+            { title = "One tap"
+            , description = Just "With addImmediately, files that are chosen, dropped or pasted go straight to onAdd, and the add button is hidden while staging is empty. The handler adds the files, clears the staging and returns focus to the file chooser. A batch with a rejected file stays in staging with its reasons."
+            , code = Nothing
+            }
+            (Upload.view OneTapPicker
+                [ Upload.settings (Settings.withLocale locale Settings.default)
+                , Upload.accept [ ".pdf", ".csv", ".zip", "image/*" ]
+                , Upload.maxSize 10000000
+                , Upload.maxFiles 3
+                , Upload.addImmediately
+                ]
+                { label = "Photos and documents"
+                , ids = Ids.int
+                , uploads = toUploads model.oneTapEntries
+                , onAdd = OneTapAdd
+                }
+                model.oneTap
             )
         ]

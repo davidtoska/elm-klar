@@ -114,8 +114,8 @@ the user can also share and unshare their own views with a toggle in the list; t
 change comes back as an `Updated` view from `changes`. A view that someone
 else owns is also `asLocked`: it can be applied and made the default, not renamed,
 updated, shared or deleted: mark the views of other users `asLocked`, as the toggle
-is shown on every view that is not locked. Klar stores nothing, so who may see a
-view is the backend's business, and the backend still decides whether this user may
+is shown on every view that is not locked. Klar stores nothing, so who may see
+a view is the backend's business, and the backend still decides whether this user may
 share or unshare a view when it stores the `Updated` view. A link to a view is a
 route of your own that names it, and `apply` is what that route does:
 
@@ -420,8 +420,8 @@ withKey key saved =
   - `Deleted key`: the key of a view that the user deleted.
 
 The default is the user's own choice: a locked view (`asLocked`) whose only change is
-that it became, or stopped being, the default gives nothing, so nothing is written to a
-view the user does not own. Store the name of `defaultView` per user when your views
+that it became, or stopped being, the default gives nothing, so nothing is written
+to a view the user does not own. Store the name of `defaultView` per user when your views
 are shared. Give a new view its key before it is renamed: a view without a key that is
 renamed reads as a new view.
 
@@ -1129,8 +1129,8 @@ currentLayout layout =
 {-| Lets the user share and unshare their own views from the list: every view that
 is not locked gets a "Shared" toggle (a button with `aria-pressed`, named "Shared:
 " and the name of the view, "Delt: ..." in Norwegian) next to the default star. It
-flips `isShared` of the view, so `views` changes and `changes` gives an `Updated`
-view: store it as after any other change. A locked view has no toggle (it is
+flips `isShared` of the view, so `views` changes and `changes` gives an
+`Updated` view: store it as after any other change. A locked view has no toggle (it is
 someone else's to share), so mark the views of other users `asLocked`; the backend
 still decides whether this user may share or unshare a view, and who sees a shared
 view. Without `shareable` the list only shows the "Shared" badge that the

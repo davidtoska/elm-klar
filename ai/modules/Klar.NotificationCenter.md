@@ -24,6 +24,7 @@ notification :
 type Attribute id msg  -- opaque: no constructors are exposed
 id : String -> Attribute id msg
 unreadOnly : Bool -> (Bool -> msg) -> Attribute id msg
+unreadCount : Int -> Attribute id msg
 onOpen : (id -> msg) -> Attribute id msg
 onRead : (id -> msg) -> Attribute id msg
 onDismiss : (id -> msg) -> Attribute id msg
@@ -57,8 +58,10 @@ Do not use when: feedback should disappear after a few seconds; use `Klar.Toast`
             ]
         }
 
-Items remain in the supplied order. All counts and the read-all action refer only
-to loaded notifications; the application owns paging, persistence and mutations.
+Items remain in the supplied order. The status counts loaded notifications
+("3 unread of 20 loaded"); when the list is paged, give the server's unread count with
+`unreadCount` ("57 unread · 20 loaded"). The read-all action always refers only to
+loaded notifications; the application owns paging, persistence and mutations.
 Keep dismissed items in the list until the server confirms removal if a failure
 must be recoverable. `Remote.Kept` retains the inbox during refresh and failed
 refresh, with the shared old-data notice and retry.
@@ -122,6 +125,34 @@ unreadOnly : Bool -> (Bool -> msg) -> Attribute id msg
 ```
 
 Controlled unread filter and its change handler. Without it all items appear.
+
+### `unreadCount`
+
+```elm
+unreadCount : Int -> Attribute id msg
+```
+
+How many notifications are unread on the server, for an inbox that loads a page at a
+time. The status then reads "57 unread · 20 loaded" instead of counting only the loaded
+unread items ("3 unread of 20 loaded"). It is like `WorkQueue.totalCount`, but it counts
+only unread notifications and does not change "Load more". Unknown by default. A count
+below the number of loaded unread items cannot be true, so the loaded count is shown
+instead.
+
+It changes only the status text: the unread filter and `onReadAll` still work on the
+loaded items. When the unread filter finds no loaded unread item while the server has
+some, the empty text says "No unread notifications loaded", and "Load more" (with
+`onLoadMore`) fetches the next page.
+
+The status is a polite live region, so a new count is announced when it changes (the
+same text is not announced again): give it the count the server answered, not a value
+that changes on every tick. When you mark items read locally before the server answers
+(`onRead`, `onReadAll`), lower the count by the same number at once, and replace it
+with the server's count when the answer comes; otherwise the status lags behind the rows
+and announces twice. Give the same number to the bell's `Indicator.count`, so the two
+agree.
+
+    NotificationCenter.unreadCount model.unread
 
 ### `onOpen`
 

@@ -468,6 +468,17 @@ returnedRequest =
         ]
 
 
+{-| The team lead step settled by someone with the authority (an HR override).
+-}
+overriddenRequest : ApprovalFlow.Flow User
+overriddenRequest =
+    ApprovalFlow.flow
+        [ ApprovalFlow.step "Team lead" ApprovalFlow.all (ApprovalFlow.approver Ada ApprovalFlow.pending) []
+            |> ApprovalFlow.overriddenBy Barbara (ApprovalFlow.rejected { at = Just (daysBefore 1 Sample.now), comment = Just "Outside the travel policy." })
+        , ApprovalFlow.step "Finance" ApprovalFlow.all (ApprovalFlow.approver Grace ApprovalFlow.pending) []
+        ]
+
+
 {-| Two of three must approve: one approved and one rejected, so the third decides.
 -}
 boardRequest : ApprovalFlow.Flow User
@@ -1063,6 +1074,7 @@ approvalSection playground settings locale model =
             (Layout.grid (Options.klarLayout playground (List.concat [ Config.keep playground "Layout" "minColumn" (Layout.minColumn 340), Config.keep playground "Layout" "gap" (Layout.gap 4) ]))
                 [ labelled "Overdue" (ApprovalFlow.view personOf (ApprovalFlow.ariaLabel "Purchase request, overdue" :: staticAttributes playground settings locale) lateRequest)
                 , labelled "Rejected" (ApprovalFlow.view personOf (ApprovalFlow.ariaLabel "Purchase request, rejected" :: staticAttributes playground settings locale) rejectedRequest)
+                , labelled "Overridden" (ApprovalFlow.view personOf (ApprovalFlow.ariaLabel "Purchase request, overridden by HR" :: staticAttributes playground settings locale) overriddenRequest)
                 , labelled "Returned for changes, by a deputy" (ApprovalFlow.view personOf (ApprovalFlow.ariaLabel "Purchase request, returned for changes" :: staticAttributes playground settings locale) returnedRequest)
                 , labelled "Approved" (ApprovalFlow.view personOf (ApprovalFlow.ariaLabel "Purchase request, approved" :: staticAttributes playground settings locale) approvedRequest)
                 , labelled "Two of three" (ApprovalFlow.view personOf (ApprovalFlow.ariaLabel "Investment, two of three" :: staticAttributes playground settings locale) boardRequest)

@@ -379,6 +379,22 @@ others:
 
     Shortcut.listen ShortcutMsg (History.shortcuts [] { onUndo = UndoPressed, onRedo = RedoPressed } ++ others) model.shortcuts
 
+When only one page has a history (an editor among other pages), do not put a
+`Shortcut.listen` on that page's element: it hears nothing while focus is on an ancestor,
+which is where `AppShell` puts it after a navigation. Add the history's shortcuts to the
+one root list while that page is shown. Give `Shortcut.listen` of that list to
+`AppShell.shortcuts` (or put it in the attributes of `Overlay.host`), and give the list
+itself to `Shortcut.subscription` and `Shortcut.update` (see "Shortcuts of one page" in
+[Klar.Shortcut](Klar.Shortcut.md)):
+
+    rootShortcuts model =
+        if model.onEditorPage then
+            globalShortcuts ++ History.shortcuts [ History.settings model.settings ] { onUndo = UndoPressed, onRedo = RedoPressed }
+        else
+            globalShortcuts
+
+    AppShell.shortcuts (Shortcut.listen ShortcutMsg (rootShortcuts model) model.shortcuts)
+
 `Ctrl Z` in a text field is the field's own undo unless the shortcut is marked
 `Shortcut.inInputs`. If the history records every key typed in the fields, mark
 them (`List.map Shortcut.inInputs`), so that `Ctrl Z` undoes the history and not the
