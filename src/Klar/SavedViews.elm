@@ -177,8 +177,16 @@ The library keeps nothing. `encode` and `decoder` write and read one view as JSO
 the application can keep its list wherever it keeps user settings: its backend, the
 address, a cookie that it sets through a port of its own.
 
-    -- the list, as text
-    Encode.encode 0 (Encode.list SavedViews.encode (SavedViews.views model.views))
+Store only the user's own views: a locked view (`asLocked`) comes from your server and
+is left out of what the user stores ([Klar.ServerList](Klar-ServerList)'s `save` leaves
+it out for you). `encode` writes the lock (`"locked"`) and `decoder` reads it back, so
+a list your server sends keeps it.
+
+    -- the user's own views, as text
+    SavedViews.views model.views
+        |> List.filter (not << .isLocked)
+        |> Encode.list SavedViews.encode
+        |> Encode.encode 0
 
     -- and back (a text that does not read gives no views)
     Decode.decodeString (Decode.list SavedViews.decoder) text
@@ -254,7 +262,8 @@ type alias SavedView =
     }
 
 
-{-| One view as JSON: the name, the rule (`Rule.encode`), the note, the two flags, the
+{-| One view as JSON: the name, the rule (`Rule.encode`), the note, the flags (default,
+shared and locked, read back by `decoder`), the
 table query (`Table.encodeQuery`) and layout (`Table.encodeLayout`) when it has them, and
 the key when it has one. It carries
 a version, `"v": 1`.
@@ -417,7 +426,9 @@ withKey key saved =
     keeps the key, so it is an update, not a new view). A view that has no key yet is
     followed by its name, so a new view made the default before the backend answered
     is an update of that name, not a second view.
-  - `Deleted key`: the key of a view that the user deleted.
+  - `Deleted key`: the key of a view that the user deleted. A locked view is never
+    `Deleted`: the user cannot delete one, so a locked view missing from the list after
+    (left out of what is stored, as `ServerList`'s `save` leaves it out) gives nothing.
 
 The default is the user's own choice: a locked view (`asLocked`) whose only change is
 that it became, or stopped being, the default gives nothing, so nothing is written
@@ -487,9 +498,11 @@ changes before after =
                 )
                 after
 
+        -- a locked view cannot be deleted by the user: one missing from `after` was left
+        -- out of what is stored (`ServerList`'s `save`), not deleted
         deleted =
             keyed before
-                |> List.filter (\( key, _ ) -> not (List.member key later))
+                |> List.filter (\( key, saved ) -> not saved.isLocked && not (List.member key later))
                 |> List.map (\( key, _ ) -> Deleted key)
     in
     createdOrUpdated ++ deleted

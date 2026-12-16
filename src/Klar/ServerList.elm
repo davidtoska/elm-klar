@@ -570,11 +570,30 @@ the `requests` to send now (empty when nothing changed that the server must answ
 most one in a list with pages, a block each in a list that scrolls), and the saved
 `views` to store (`Nothing` while the list is as it was).
 
+`save` holds only the user's own views: a locked view (`SavedViews.asLocked`, a shared
+view someone else owns) is left out, since it comes from your server and is not the
+user's to write. It is `Just` when the user's own views changed or the default moved
+(also from one locked view to another, when the views in `save` are the same).
+
+**The default is stored apart from `save`** when you have locked views: a locked default
+is not in `save` (its own views all say `isDefault = False`). With every `Just` save,
+store the name of the default per user too, read from the list:
+
+    defaultName : Maybe String
+    defaultName =
+        ServerList.savedViews model.orders
+            |> List.filter .isDefault
+            |> List.head
+            |> Maybe.map .name
+
+and when the views come back, mark that view default (`SavedViews.asDefault`, and
+`isDefault = False` on the others) before `setViews`.
+
 An application has one place that turns a `Step` into a command. Send the requests even
 when the step came from `init`: they are the first page. A backend that keeps the list as
-one setting stores `save` as it is; one that keeps each view by its key sends
+one setting stores `save` as it is (with the default's name, as above); one that keeps each view by its key sends
 `SavedViews.changes (ServerList.savedViews model.orders) views` (the views before, and
-the ones to save).
+the ones to save; a locked view missing from `save` is not `Deleted`).
 
 -}
 type alias Step id row =
@@ -1231,8 +1250,16 @@ settle before after cmd =
                 -- a list that scrolls asks for the rows that scrolled into view
                 moreBlocks next cmd
     in
-    if SavedViews.views next.views /= SavedViews.views before.views then
-        { step | save = Just (SavedViews.views next.views) }
+    let
+        -- only the user's own views: a locked view comes from the server
+        own inner =
+            List.filter (not << .isLocked) (SavedViews.views inner.views)
+
+        defaultName inner =
+            SavedViews.defaultView inner.views |> Maybe.map .name
+    in
+    if own next /= own before || defaultName next /= defaultName before then
+        { step | save = Just (own next) }
 
     else
         step
@@ -1977,7 +2004,10 @@ The names, in the order they are written (a part that is empty or the default is
 except `size`, which is always there):
 
   - `view`: the name of the active saved view.
-  - `search`: the search text.
+  - `search`: the search text. It is the only name read for the search: a hand-written
+    `q=fjord` is not a search, it is ignored like any undeclared name (or kept as a page
+    parameter if you declare `q` with `setParamNames`, which never renames the list's own
+    names). Write links with `toQueryString`, or with `search=`.
   - `sort`: column ids joined by `,`, each with a leading `-` when descending; left out
     when the sort is the default sort (`setDefaultSort`), and empty (`sort=`) for no sort
     when there is a default sort.
@@ -2056,7 +2086,9 @@ none of these parameters is "Reset": the default view, or no filters (both with 
 default sort of `setDefaultSort`, when there is one). A parameter that
 cannot be read counts as missing. The names declared with `setParamNames` are the page's
 own parameters (`setParams`): a change of them goes back to page 1 and asks, like a new
-rule. Every other parameter is ignored.
+rule. Every other parameter is ignored, without an error: the list reads only the names
+`toQueryString` writes (`view`, `search`, `sort`, `rule`, `filters`, `page`, `size`), so a
+search written `q=` instead of `search=` is dropped.
 
 Give it every address that comes, with no comparison of your own: the address that
 `toQueryString` wrote after following a step of `fromQueryString` asks for nothing, also
