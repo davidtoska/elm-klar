@@ -18,27 +18,27 @@ var customerSegments = []string{"private", "public", "education", "health", "exp
 // customerFields are the fields of `create` and `edit`, in form order.
 func customerFields() []Field {
 	return []Field{
-		field("title", "Customer name", ""),
-		field("orgNumber", "Organisation number", "Nine digits, checked with modulus 11."),
-		optional("segment", "Segment", strings.Join(customerSegments, ", ")),
-		optional("email", "Contact email", "Synthetic addresses only."),
-		optional("priceList", "Price list", "A price list id; empty uses the standard list."),
-		optional("paymentTerms", "Payment terms (days)", "0-120"),
-		optional("creditLimit", "Credit limit (minor units)", "0 means no limit."),
-		optional("currency", "Currency", "NOK or EUR"),
-		optional("vatExempt", "VAT exempt", "true or false"),
-		optional("vatReason", "VAT exemption reason", "Required when exempt."),
-		optional("language", "Document language", "nb or en"),
-		optional("warehouse", "Default warehouse", ""),
-		optional("accountManager", "Account manager", ""),
+		field("title", "Customer name", "").is("text"),
+		field("orgNumber", "Organisation number", "Nine digits, checked with modulus 11.").is("text"),
+		optional("segment", "Segment", strings.Join(customerSegments, ", ")).is("text"),
+		optional("email", "Contact email", "Synthetic addresses only.").is("text"),
+		optional("priceList", "Price list", "A price list id; empty uses the standard list.").is("text"),
+		optional("paymentTerms", "Payment terms (days)", "0-120").is("integer"),
+		optional("creditLimit", "Credit limit (minor units)", "0 means no limit.").money(""),
+		optional("currency", "Currency", "NOK or EUR").is("choice"),
+		optional("vatExempt", "VAT exempt", "true or false").is("text"),
+		optional("vatReason", "VAT exemption reason", "Required when exempt.").is("text"),
+		optional("language", "Document language", "nb or en").is("text"),
+		optional("warehouse", "Default warehouse", "").lookup("warehouses"),
+		optional("accountManager", "Account manager", "").is("text"),
 	}
 }
 
 func customerActions() []Action {
 	return []Action{
 		action("edit", "Edit customer", "Change the account. The organisation number stays unique in the organisation.", "sales commercial", "active|on hold", customerFields()...),
-		action("set-sites", "Set delivery sites", "Replace the delivery sites. Access is a day range and hours, for example \"Weekdays 09:00-16:00\".", "sales commercial", "active|on hold", field("sites", "Sites (JSON)", "[{id,name,address,postcode,contact,access}]")),
-		action("edit-site", "Update site contact", "Repair the contact or access instructions before preparing the offer.", "sales commercial", "active|on hold", field("site", "Site", "Choose a delivery location."), field("contact", "Site contact", "Name of the receiving contact."), field("access", "Access instructions", "Permitted delivery window and restrictions.")),
+		action("set-sites", "Set delivery sites", "Replace the delivery sites. Access is a day range and hours, for example \"Weekdays 09:00-16:00\".", "sales commercial", "active|on hold", field("sites", "Sites (JSON)", "[{id,name,address,postcode,contact,access}]").is("json")),
+		action("edit-site", "Update site contact", "Repair the contact or access instructions before preparing the offer.", "sales commercial", "active|on hold", field("site", "Site", "Choose a delivery location.").is("choice"), field("contact", "Site contact", "Name of the receiving contact.").is("text"), field("access", "Access instructions", "Permitted delivery window and restrictions.").is("text")),
 		action("hold", "Put on hold", "New orders for this customer wait for finance until the hold is released.", "commercial finance manager", "active", reasonField),
 		action("release", "Release hold", "Orders for this customer may be confirmed again.", "commercial finance manager", "on hold", reasonField),
 	}

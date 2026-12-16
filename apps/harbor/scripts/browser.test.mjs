@@ -286,11 +286,13 @@ test('J13 Harbor: real sign-in, keyboard validation, drafts, persistence and res
   await page.wait('document.querySelector("#action-quote")');
   await page.click('#action-quote');
   await page.wait('document.querySelector("#field-discount")');
-  await page.text('#field-discount', 'invalid raw input');
+  // The discount is a percentage control; the command still carries basis points (5 % = 500).
+  assert.equal(await page.evaluate('parseFloat(document.querySelector("#field-discount").value)'), 5);
+  await page.text('#field-discount', 'abc');
   await page.click('button', 'Review and submit');
-  await page.wait('document.body.innerText.includes("Enter a whole number")');
-  assert.equal(await page.evaluate('document.querySelector("#field-discount").value'), 'invalid raw input');
-  await page.text('#field-discount', '500');
+  await page.wait('document.querySelector("#command-form")?.innerText.includes("Line discount (%) is required.")');
+  assert.equal(await page.evaluate('document.querySelector("#field-discount").value'), 'abc');
+  await page.text('#field-discount', '5');
   await page.click('button', 'Save draft');
   await page.wait('document.body.innerText.includes("Draft saved. The business action has not been submitted.")');
   await page.click('button', 'Cancel editing');
@@ -299,7 +301,7 @@ test('J13 Harbor: real sign-in, keyboard validation, drafts, persistence and res
   await page.wait('Array.from(document.querySelectorAll("button")).some(b=>b.textContent.includes("Recover saved draft"))');
   await page.click('button', 'Recover saved draft');
   await page.wait('!Array.from(document.querySelectorAll("button")).some(b=>b.textContent.includes("Recover saved draft"))');
-  assert.equal(await page.evaluate('document.querySelector("#field-discount").value'), '500');
+  assert.equal(await page.evaluate('parseFloat(document.querySelector("#field-discount").value)'), 5);
   await page.click('button', 'Review and submit');
   await page.wait('document.body.innerText.includes("NOK 228000.00") && document.querySelector("#action-submit")');
   await page.click('#action-submit');
@@ -359,6 +361,33 @@ test('J13 Harbor: real sign-in, keyboard validation, drafts, persistence and res
   const unexpected = page.errors.filter(error => !(error.source === 'network' && /status of (401|422)/.test(error.text)));
   assert.equal(unexpected.length, 0, JSON.stringify(unexpected));
 }, { waitMs: 12000 }));
+
+test('J13b Typed dialog: receive goods has a quantity input and a labelled warehouse select; two bad fields show both messages', { timeout: 90000 }, () => withPage(async page => {
+  const sam = { email: 'sam@harborsupply.example', password: 'harbor-warehouse-1', name: 'Sam' };
+  const session = await apiLogin(server.url, sam);
+  const list = await getApi(server.url, session, 'purchases?status=placed,acknowledged,delayed&pageSize=5');
+  assert.equal(list.status, 200, JSON.stringify(list.body));
+  assert.ok(list.body.items.length > 0, 'a purchase to receive');
+  const id = list.body.items[0].id;
+  await harborSignIn(page, server.url, sam, '/#/harbor/purchases/' + id);
+  await page.wait('document.querySelector("#action-receive")');
+  await page.click('#action-receive');
+  await page.wait('document.querySelector("#field-quantity")');
+  const labelOf = id => `(() => { const el = document.getElementById('${id}'); const by = el?.getAttribute('aria-labelledby'); return (el?.labels?.[0]?.textContent || (by && document.getElementById(by.split(' ')[0])?.textContent) || '').trim(); })()`;
+  assert.match(await page.evaluate(labelOf('field-quantity')), /Quantity/);
+  assert.equal(await page.evaluate('document.querySelector("#field-quantity").tagName'), 'INPUT');
+  assert.match(await page.evaluate(labelOf('field-warehouse')), /Warehouse/);
+  assert.notEqual(await page.evaluate('document.querySelector("#field-warehouse").getAttribute("type")'), 'text');
+  await page.click('#field-quantity');
+  await page.key('a', 2);
+  await page.key('Backspace');
+  await page.click('button', 'Review and submit');
+  // One answer of the server carries both problems; each lands on its control and in the summary.
+  await page.wait('document.querySelector("#command-form")?.innerText.includes("The form has 2 errors")');
+  // The summary draws first; the messages under the controls follow a frame later.
+  await page.wait('(() => { const t = document.querySelector("#command-form").innerText; return (t.match(/Quantity is required\\./g) || []).length === 2 && (t.match(/Reason and evidence is required\\./g) || []).length === 2; })()', 'both messages in the summary and under their controls');
+  assert.deepEqual(problems(page, /status of (401|422)/), []);
+}));
 
 test('J14 Harbor: lost acknowledgement reconciliation and retained-focus refresh failure', { timeout: 120000 }, () => withPage(async page => {
   await page.navigate(server.url + '/#/harbor/customers');

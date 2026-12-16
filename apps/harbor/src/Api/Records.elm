@@ -14,7 +14,7 @@ type alias Record =
 
 
 type alias Field =
-    { key : String, label : String, hint : String, value : String, required : Bool, multiline : Bool, options : List { value : String, label : String } }
+    { key : String, label : String, hint : String, value : String, required : Bool, multiline : Bool, options : List { value : String, label : String }, type_ : String, currency : String, lookupKind : String }
 
 
 type alias Action =
@@ -93,6 +93,13 @@ fieldDecoder =
         (D.field "required" D.bool)
         (D.field "multiline" D.bool)
         (D.field "options" (D.list (D.map2 (\value label -> { value = value, label = label }) (D.field "value" D.string) (D.field "label" D.string))))
+        |> D.andThen
+            (\make ->
+                D.map3 make
+                    (D.oneOf [ D.field "type" D.string, D.succeed "text" ])
+                    (D.oneOf [ D.field "currency" D.string, D.succeed "" ])
+                    (D.oneOf [ D.field "lookupKind" D.string, D.succeed "" ])
+            )
 
 
 actionDecoder : Decoder Action

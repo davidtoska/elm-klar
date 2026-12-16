@@ -31,7 +31,7 @@ func (s *Server) detail(r *http.Request, a Actor, kind, id string) (any, error) 
 	for _, action := range actionCatalog(kind) {
 		if contains(action.Roles, a.Role) && contains(action.States, record.Status) {
 			s.fillFields(a, record, &action)
-			actions = append(actions, action)
+			actions = append(actions, action.inLanguage(language(r)))
 		}
 	}
 	where, args := scopeSQL(a)
@@ -143,7 +143,7 @@ func (s *Server) fillFields(a Actor, r Record, action *Action) {
 						f.Options = append(f.Options, Option{option.ID, option.Title})
 					}
 				}
-				f.Hint += " First 100 choices; use an exact record ID for others."
+				f.Hint = strings.TrimSpace(f.Hint + " Type to search; the first 100 are listed.")
 			}
 		}
 		if f.Key == "quantity" && r.Kind == "orders" {
@@ -153,6 +153,12 @@ func (s *Server) fillFields(a Actor, r Record, action *Action) {
 		}
 		if f.Key == "amount" {
 			f.Value = describeInt(num(r.Data, "total") - num(r.Data, "paid"))
+		}
+		if f.Type == "money" && f.Currency == "" {
+			f.Currency = str(r.Data, "currency")
+			if f.Currency == "" {
+				f.Currency = "NOK"
+			}
 		}
 	}
 }

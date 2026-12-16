@@ -1,7 +1,11 @@
 module Ui.ActionForm exposing (view)
 
-{-| The form for a server-described business action: one text field, text area or select
-per action field, the workflow builder for process definitions, and the command buttons.
+{-| The form for a server-described business action, drawn from the server's field
+descriptions: per field the control of its declared type (money, date, date and time,
+number; `Ui.TypedField`), a select where the server gives choices, a text area or a text
+field, the workflow builder for process definitions, and the command buttons. The wire
+values are the ones the server has always read. The actions of the demo journeys get their
+own typed forms in their pages as those pages are built; this module draws the long tail.
 -}
 
 import Api.Records exposing (Field)
@@ -22,6 +26,7 @@ import Klar.TextArea as TextArea
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Page.Process as Process
+import Ui.TypedField as TypedField
 
 
 view : Settings -> Command.State -> Editor -> Html Msg
@@ -82,8 +87,20 @@ fieldView settings editor field =
 
     else if not (List.isEmpty field.options) then
         Select.view (Choice field.key)
-            [ Select.label field.label, Select.hint field.hint, Select.options (List.map (\option -> Select.option option.value option.label) field.options), Select.errorMaybe problem, Select.settings (Settings.withLocale locale Settings.default), Select.creatable identity, Select.valueText identity ]
+            ([ Select.label field.label, Select.hint field.hint, Select.options (List.map (\option -> Select.option option.value option.label) (Dict.get field.key editor.found |> Maybe.withDefault field.options)), Select.errorMaybe problem, Select.settings (Settings.withLocale locale Settings.default), Select.creatable identity, Select.valueText identity ]
+                ++ (if field.type_ == "lookup" then
+                        [ Select.serverSearch ]
+
+                    else
+                        []
+                   )
+            )
             (Dict.get field.key editor.selects |> Maybe.withDefault (Select.init ("field-" ++ field.key)))
+
+    else if Dict.member field.key editor.controls then
+        Dict.get field.key editor.controls
+            |> Maybe.map (TypedField.view (Settings.withLocale locale settings) field problem (Typed field.key))
+            |> Maybe.withDefault (Html.text "")
 
     else if field.multiline then
         FormLayout.fullRow (TextArea.view [ TextArea.id ("field-" ++ field.key), TextArea.label field.label, TextArea.hint field.hint, TextArea.value value, TextArea.onInput (Edit field.key), TextArea.errorMaybe problem, TextArea.rows 5, TextArea.settings (Settings.withLocale locale Settings.default) ])

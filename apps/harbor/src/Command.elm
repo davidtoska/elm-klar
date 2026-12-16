@@ -36,6 +36,8 @@ import Klar.Select as Select
 import Klar.Theme as Theme
 import Klar.Workflow as Workflow
 import Page.Process as Process
+import Time
+import Ui.TypedField as TypedField
 import Url.Builder
 
 
@@ -46,6 +48,8 @@ type alias Editor =
     , revision : Int
     , fields : Dict String String
     , selects : Dict String (Select.State String)
+    , controls : Dict String TypedField.Control
+    , found : Dict String (List { value : String, label : String })
     , dirty : Bool
     , version : Int
     , session : Int
@@ -84,6 +88,7 @@ type alias Env =
     , kind : String
     , record : String
     , revision : Int
+    , zone : Time.Zone
     }
 
 
@@ -91,6 +96,8 @@ type Msg
     = OpenAction Action
     | Edit String String
     | Choice String (Select.Msg String)
+    | Typed String TypedField.Msg
+    | Found String String (Result Failure (List { value : String, label : String }))
     | SubmissionMsg Submission.Msg
     | Submit
     | CommandReply Int (Result Failure Outcome)
@@ -198,6 +205,8 @@ update env msg state =
                             env.revision
                     , fields = fields
                     , selects = selectStates action fields
+                    , controls = controlStates env.zone action fields
+                    , found = Dict.empty
                     , dirty = False
                     , version = 0
                     , session = session
@@ -213,6 +222,28 @@ update env msg state =
 
         Edit key value ->
             editField key value state
+
+        Typed key inner ->
+            case state.editor |> Maybe.andThen (\editor -> Dict.get key editor.controls |> Maybe.map (Tuple.pair editor)) of
+                Nothing ->
+                    ( state, Cmd.none, [] )
+
+                Just ( editor, control ) ->
+                    let
+                        ( next, cmd, wire ) =
+                            TypedField.update env.zone inner control
+
+                        withControl =
+                            { state | editor = Just { editor | controls = Dict.insert key next editor.controls } }
+
+                        ( edited, _, outs ) =
+                            if wire /= (Dict.get key editor.fields |> Maybe.withDefault "") then
+                                editField key wire withControl
+
+                            else
+                                ( withControl, Cmd.none, [] )
+                    in
+                    ( edited, Cmd.map (Typed key) cmd, outs )
 
         Choice key inner ->
             case state.editor of
@@ -236,8 +267,35 @@ update env msg state =
 
                             else
                                 ( next, Cmd.none, [] )
+
+                        search =
+                            case lookupKind editor key of
+                                Just kind ->
+                                    if Select.query select /= Select.query previous then
+                                        lookup env key kind (Select.query select)
+
+                                    else
+                                        Cmd.none
+
+                                Nothing ->
+                                    Cmd.none
                     in
-                    ( edited, Cmd.map (Choice key) cmd, outs )
+                    ( edited, Cmd.batch [ Cmd.map (Choice key) cmd, search ], outs )
+
+        Found key query result ->
+            case ( state.editor, result ) of
+                ( Just editor, Ok options ) ->
+                    if Maybe.map Select.query (Dict.get key editor.selects) == Just query then
+                        ( { state | editor = Just { editor | found = Dict.insert key options editor.found } }, Cmd.none, [] )
+
+                    else
+                        ( state, Cmd.none, [] )
+
+                ( _, Err failure ) ->
+                    ( state, Cmd.none, [ AuthFailure failure ] )
+
+                _ ->
+                    ( state, Cmd.none, [] )
 
         SubmissionMsg inner ->
             case state.editor of
@@ -339,7 +397,7 @@ update env msg state =
                 Just editor ->
                     case editor.recovered of
                         Just saved ->
-                            ( { state | editor = Just { editor | fields = saved.fields, revision = saved.revision, selects = selectStates editor.action saved.fields, dirty = True, version = editor.version + 1, recovered = Nothing } }, Cmd.none, [ Dirty True ] )
+                            ( { state | editor = Just { editor | fields = saved.fields, revision = saved.revision, selects = selectStates editor.action saved.fields, controls = controlStates env.zone editor.action saved.fields, dirty = True, version = editor.version + 1, recovered = Nothing } }, Cmd.none, [ Dirty True ] )
 
                         Nothing ->
                             ( state, Cmd.none, [] )
@@ -419,6 +477,37 @@ selectStates action fields =
                 )
             )
         |> Dict.fromList
+
+
+{-| The typed controls of an action's fields, started from their wire values. A field the
+server gives options for stays a select.
+-}
+controlStates : Time.Zone -> Action -> Dict String String -> Dict String TypedField.Control
+controlStates zone action fields =
+    action.fields
+        |> List.filter (\field -> List.isEmpty field.options)
+        |> List.filterMap (\field -> TypedField.init zone field (Dict.get field.key fields |> Maybe.withDefault "") |> Maybe.map (Tuple.pair field.key))
+        |> Dict.fromList
+
+
+{-| The record kind a field looks up on the server, if it is a lookup.
+-}
+lookupKind : Editor -> String -> Maybe String
+lookupKind editor key =
+    editor.action.fields
+        |> List.filter (\field -> field.key == key && field.type_ == "lookup" && field.lookupKind /= "")
+        |> List.head
+        |> Maybe.map .lookupKind
+
+
+{-| `P/lookup/{kind}?q=`: up to 25 matches. The answer carries its query, so a late answer
+to an older text is dropped (Klar.Select waits for the pause in typing).
+-}
+lookup : Env -> String -> String -> String -> Cmd Msg
+lookup env key kind query =
+    Api.get (env.scope (Url.Builder.relative [ "lookup", kind ] [ Url.Builder.string "q" query ]))
+        (D.field "items" (D.list (D.map2 (\value label -> { value = value, label = label }) (D.field "id" D.string) (D.field "label" D.string))))
+        (Found key query)
 
 
 draftIdentity : Editor -> String

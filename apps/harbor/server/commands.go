@@ -105,6 +105,9 @@ func executeIn(tx DB, a Actor, kind, id string, c Command) (Outcome, error) {
 		if e = requireRole(a, definition.Roles...); e != nil {
 			return out, e
 		}
+		if e = checkFields(definition.Fields, c.Fields); e != nil {
+			return out, e
+		}
 		r, e = o.create(kind)
 	} else {
 		r, e = o.get(id)
@@ -135,12 +138,8 @@ func executeIn(tx DB, a Actor, kind, id string, c Command) (Outcome, error) {
 		if !contains(definition.States, r.Status) {
 			return out, fail(409, "transition", "This action is no longer available in the current state.")
 		}
-		for _, f := range definition.Fields {
-			if f.Required {
-				if _, e = required(c.Fields, f.Key); e != nil {
-					return out, e
-				}
-			}
+		if e = checkFields(definition.Fields, c.Fields); e != nil {
+			return out, e
 		}
 		r, e = o.change(r)
 	}

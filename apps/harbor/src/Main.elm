@@ -524,6 +524,7 @@ commandEnv model =
     , kind = Route.kind model.route
     , record = Route.record model.route
     , revision = Remote.toMaybe model.detail |> Maybe.map (.record >> .revision) |> Maybe.withDefault 0
+    , zone = Settings.zone model.settings
     }
 
 

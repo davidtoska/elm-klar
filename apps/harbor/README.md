@@ -11,6 +11,21 @@ substantial connected paths, not a claim that every requirement in
 [SPEC.md](SPEC.md) or its independent evaluation gates is complete. See the
 [coverage matrix](COVERAGE.md) and [consumer findings](FINDINGS.md).
 
+## Status (H11, typed action dialogs)
+
+Every field of the action catalogue declares its type in `server/catalog.go` (`.is("quantity")`,
+`.money("")`, `.lookup("warehouses")`; `TestEveryFieldHasADeclaredType`), and the action dialogs
+draw a control per type (`src/Ui/TypedField.elm`): `MoneyInput`, `DatePicker`, `DateTimePicker`,
+`NumberInput` for integers, quantities and percentages, a `Select` with server search on
+`P/lookup/{kind}` for lookups. The wire values did not change: money is integer minor units, a
+date `YYYY-MM-DD`, an instant RFC 3339, a discount basis points (`tests/TypedFieldTest.elm`). A
+command's fields are checked all at once (`checkFields`: required and type), so a dialog with two
+bad fields shows both messages. Catalogue entries from H11 on are built with
+`entry(id, text(en, nb), text(en, nb), ...)` and served in Norwegian when the browser asks for it;
+the 93 older entries are listed in `server/catalog_legacy_test.go` until H33 translates them.
+`Ui/ActionForm.elm` still draws every dialog from the server's descriptions; the typed
+`Form.Spec` forms per page (receive, hold, transfer, ...) come with those pages.
+
 ## Status (H10, customers)
 
 Customers have their own three screens, the pattern later kinds copy: the list
@@ -47,16 +62,16 @@ the messages and the session helpers, `View.elm` the shell and the screen switch
 - Browser: C4, C12, C5, C6, the tabs case and C8 in `scripts/browser.test.mjs`; form inputs are
   found by their label (`fieldId`), ids `customer-save`, `customer-edit`, `customer-conflict-card`.
 
-### Against the bar (COMMON 2.2), 16 Dec 2026, after H10
+### Against the bar (COMMON 2.2), 17 Dec 2026, after H11
 
 | | Now | Bar |
 |---|---|---|
-| Go lines / test lines | 12 816 / 3 100 | 6 000+ / 2 000+ |
-| Go test functions | 74 | 60+ |
-| Elm lines | 5 879 in 28 modules (largest `Page/CustomerForm.elm` 606, `Main.elm` 580) | 8 000+ |
-| Browser cases | 17 | 22+ |
-| elm-test cases | 23 | 15+ |
-| `go test ./server -short` | 12.6 s under load | 20 s |
+| Go lines / test lines | 13 172 / 3 334 | 6 000+ / 2 000+ |
+| Go test functions | 77 | 60+ |
+| Elm lines | 6 205 in 29 modules (largest `Command.elm` 669, `Main.elm` 581) | 8 000+ |
+| Browser cases | 18 | 22+ |
+| elm-test cases | 27 | 15+ |
+| `go test ./server -short` | 18.5 s under load | 20 s |
 
 ## Status (K1, server on klar-go)
 

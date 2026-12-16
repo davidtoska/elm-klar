@@ -18,6 +18,7 @@ Plan: `.autobuild/apps/harbor.md`. The client is split along COMMON 1.15 (H6) an
 | Customer | `#/{org}/customers/{id}` | built (H10): header with Edit and the role's other actions (edit-site, hold, release); tabs Account (account facts, credit with exposure against the limit), Delivery sites (table), History (`AuditLog`, each entry with a field `Diff`) |
 | Customer form | `#/{org}/customers/new`, `#/{org}/customers/{id}/edit` | built (H10): `Form.Spec` with masked organisation number and postcodes, money credit limit, sites as `rows`; save = `create`/`edit` then `set-sites`; 422 on its field; lost answer retried with the same command ids; 409 with `ConflictResolver` (account fields; the sites are not merged field by field); `LeaveGuard` while dirty |
 | Generic list and record page | `#/{org}/{kind}`, `#/{org}/{kind}/{id}` | partial: stays the fallback for every kind until its own screen exists |
+| Action dialogs | on any record page (`#action-<id>`) | built (H11): a typed control per declared field type (money, date, date and time, number, server-searched lookup select), all problems of a command at once; the wire values are unchanged. Per-page `Form.Spec` forms come with their pages |
 | Audit log | `#/{org}/audit` | planned (H25): the address needs `audit.read`; with it the page is Not found until then |
 | Screens 2-34, 36, 38-55 of the plan | | planned |
 
@@ -30,6 +31,10 @@ The experiment asks whether an external AI can build a large, coherent, attracti
 The intended result is a substantial working business simulation with persistent consequences. Every major screen participates in a business journey. A purchase affects availability; a late delivery changes a project; an approval applies to a particular revision; an AI suggestion can be wrong; a retry can arrive after the user has moved on.
 
 This document specifies future work. It introduces no implementation, no new public Klar API and no claim that the current library already meets the requirements. Numeric thresholds below are proposed acceptance targets, to be frozen before measured trials.
+
+### 0.00 Field types (H11, 17 Dec 2026)
+
+Every catalogue field declares `type`: text, multiline, markdown, integer, quantity, money (with `currency`; empty means the record's currency, NOK by default), percentBp, date, dateTime, choice, lookup (with `lookupKind`) or json. `min`/`max` are in the field shape, not yet used. The command body stays `{id, action, revision, fields: {key: string}}`. Validation before the action's own rules reports every empty required field and every value not of its type in one 422.
 
 ### 0.0 Customers (H10, 16 Dec 2026)
 
