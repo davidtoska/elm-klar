@@ -22,6 +22,34 @@ customers =
     ]
 
 
+type Language
+    = English
+    | Norwegian
+
+
+type Status
+    = Open
+    | Closed
+
+
+statuses : Language -> List (Select.Option Status)
+statuses lang =
+    case lang of
+        English ->
+            [ Select.option Open "Open", Select.option Closed "Closed" ]
+
+        Norwegian ->
+            [ Select.option Open "Åpen", Select.option Closed "Lukket" ]
+
+
+chosenName : List (Select.Option id) -> Select.State id -> Maybe String
+chosenName opts state =
+    opts
+        |> List.filter (\opt -> Just (Select.optionValue opt) == Select.value state)
+        |> List.head
+        |> Maybe.map Select.optionLabel
+
+
 suite : Test
 suite =
     describe "Select.optionValue and Select.optionLabel"
@@ -49,6 +77,19 @@ suite =
                     |> List.filter (\opt -> Just (Select.optionValue opt) == Select.value state)
                     |> List.map Select.optionLabel
                     |> Expect.equal [ "Contoso Ltd" ]
+        , test "follow the language when the options are built from it" <|
+            \_ ->
+                [ English, Norwegian ]
+                    |> List.map (\lang -> statuses lang |> List.filter (\opt -> Select.optionValue opt == Closed) |> List.map Select.optionLabel)
+                    |> Expect.equal [ [ "Closed" ], [ "Lukket" ] ]
+        , test "the doc example finds the chosen name, also of a grouped option" <|
+            \_ ->
+                [ Select.init "customer" |> Select.setValue (Just (CustomerId 7))
+                , Select.init "customer"
+                , Select.init "customer" |> Select.setValue (Just (CustomerId 1))
+                ]
+                    |> List.map (chosenName customers)
+                    |> Expect.equal [ Just "Contoso Ltd", Nothing, Nothing ]
         , test "read the options of a MultiSelect" <|
             \_ ->
                 let
