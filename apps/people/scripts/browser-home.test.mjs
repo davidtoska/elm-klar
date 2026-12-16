@@ -193,6 +193,7 @@ test('Search: the page finds people, departments and leave, and the palette offe
   await page.evaluate('Array.from(document.querySelectorAll("[role=option]")).find(o => o.innerText.includes("All results for")).click()');
   await page.wait('location.pathname === "/search" && location.search.includes("q=nyg")', 'the search page');
   assert.deepEqual(problems(page, /status of (401|403)/), []);
+  await page.wait('!!document.querySelector("input[type=search]")', 'the search input');
   await page.evaluate('document.querySelector("input[type=search]").focus()');
   await page.key('a', ctrl);
   await type(page, 'Ingrid');
