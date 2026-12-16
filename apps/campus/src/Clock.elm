@@ -1,4 +1,4 @@
-module Clock exposing (Clock, apply, fromSession, label, now, offset, zone)
+module Clock exposing (Clock, apply, fromSession, label, now, offset, startSettings, zone)
 
 {-| The server's clock and the school's zone (plan 3.3). The browser's own date is never used
 for "today": the offset between the server's time and the browser's is kept, and the zone is
@@ -6,6 +6,8 @@ built from the offset changes the server sends, so everyone sees school time.
 -}
 
 import Api.Session exposing (Session)
+import Json.Decode as Decode
+import Klar.Locale as Locale
 import Klar.Settings as Settings exposing (Settings)
 import Time
 
@@ -36,6 +38,20 @@ label settings session =
 
         Nothing ->
             session.zoneName
+
+
+{-| The settings a session starts with: the stored preferences, or, for a guardian who has stored none,
+the language the school has on record for them (`guardians.language`).
+-}
+startSettings : Session -> Settings -> Settings
+startSettings session settings =
+    case ( Decode.decodeValue (Decode.null ()) session.preferences, session.language |> Maybe.andThen Locale.fromCode ) of
+        ( Ok _, Just locale ) ->
+            Settings.withLocale locale settings
+
+        _ ->
+            Decode.decodeValue (Settings.preferencesDecoder settings) session.preferences
+                |> Result.withDefault settings
 
 
 {-| The first era is the offset before any change; the rest are the changes, oldest first.

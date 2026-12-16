@@ -33,6 +33,7 @@ type alias Session =
     , staffId : Maybe Int
     , guardianId : Maybe Int
     , homeroomGroupId : Maybe Int
+    , language : Maybe String
     }
 
 
@@ -64,6 +65,7 @@ sessionDecoder =
         |> req "staffId" (Decode.nullable Decode.int)
         |> req "guardianId" (Decode.nullable Decode.int)
         |> req "homeroomGroupId" (Decode.nullable Decode.int)
+        |> req "language" (Decode.nullable Decode.string)
 
 
 eraDecoder : Decoder ZoneEra

@@ -139,6 +139,8 @@ viewShell model session =
         , toShell = ShellMsg
         , toUserMenu = UserMenuMsg
         , signOut = SignOutClicked
+        , demoUsers = model.demoUsers
+        , switchTo = SwitchDemo
         , shortcuts = Html.Attributes.map ChromeMsg (Chrome.listen (Types.env model) model.chrome)
         , overlays =
             LeaveGuard.view GuardMsg [ LeaveGuard.settings model.settings ] model.guard

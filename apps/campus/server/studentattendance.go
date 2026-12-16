@@ -71,6 +71,11 @@ func (s *Server) studentAttendance(c *Ctx) (any, error) {
 	if !c.studentFull(group, c.fullGroups()) {
 		return nil, forbidden(c, "attendance.read")
 	}
+	return c.attendanceBody(id, year)
+}
+
+// attendanceBody is the answer for one student, once the caller has been allowed (a staff member or the guardian).
+func (c *Ctx) attendanceBody(id int64, year int) (any, error) {
 	today := schoolDate(c.Now())
 	todayT, _ := time.Parse("2006-01-02", today)
 	from, err := c.Date("from")

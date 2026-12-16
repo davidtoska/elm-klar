@@ -12,6 +12,7 @@ import Html exposing (Html)
 import Html.Attributes
 import Klar.AppShell as AppShell
 import Klar.Icon as Icon
+import Klar.Locale exposing (Locale)
 import Klar.Menu as Menu
 import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.Settings as Settings exposing (Settings)
@@ -30,9 +31,30 @@ type alias Config msg =
     , toShell : AppShell.Msg -> msg
     , toUserMenu : Menu.Msg -> msg
     , signOut : msg
+    , demoUsers : List Api.Session.DemoUser
+    , switchTo : String -> msg
     , shortcuts : Html.Attribute msg
     , overlays : List (Overlay msg)
     }
+
+
+{-| With the demo server: "Switch demo user" with the demo users, the signed-in one marked.
+-}
+switchItems : Locale -> Config msg -> List (Menu.Item msg)
+switchItems locale config =
+    if config.session.demo && not (List.isEmpty config.demoUsers) then
+        [ Menu.submenu (Shell.switchDemoUser locale)
+            (List.map
+                (\user ->
+                    Menu.radioItem (user.name ++ " (" ++ Copy.roleName locale user.role ++ ")") (user.email == config.session.user.email) (config.switchTo user.email)
+                )
+                config.demoUsers
+            )
+        , Menu.separator
+        ]
+
+    else
+        []
 
 
 view : Config msg -> Html msg -> Html msg
@@ -60,7 +82,7 @@ view config page =
                 [ Menu.kebab (Shell.userMenu locale)
                 , Menu.alignEnd
                 , Menu.settings config.settings
-                , Menu.items [ Menu.item (Shell.signOut locale) config.signOut |> Menu.withIcon Icon.logOut ]
+                , Menu.items (switchItems locale config ++ [ Menu.item (Shell.signOut locale) config.signOut |> Menu.withIcon Icon.logOut ])
                 ]
                 config.userMenu
             )

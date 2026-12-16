@@ -30,6 +30,7 @@ module Copy.Shell exposing
     , signOut
     , signedInAs
     , signingIn
+    , switchDemoUser
     , userMenu
     )
 
@@ -48,6 +49,11 @@ signIn locale =
 signingIn : Locale -> String
 signingIn locale =
     Locale.pick locale { nb = "Logger inn …", en = "Signing in …" }
+
+
+switchDemoUser : Locale -> String
+switchDemoUser locale =
+    Locale.pick locale { nb = "Bytt demobruker", en = "Switch demo user" }
 
 
 signOut : Locale -> String

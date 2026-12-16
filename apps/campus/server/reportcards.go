@@ -160,6 +160,11 @@ func (s *Server) reportCardGet(c *Ctx) (any, error) {
 	if err = c.cardAccess(h); err != nil {
 		return nil, err
 	}
+	return c.cardBody(id, h)
+}
+
+// cardBody is the card as the office, the homeroom teacher and the guardian read it.
+func (c *Ctx) cardBody(id int64, h cardHead) (any, error) {
 	var first, last, number, group, term, school string
 	var year int
 	_ = c.DB.QueryRow(`SELECT first_name,last_name,number,year_level FROM students WHERE id=?`, h.student).Scan(&first, &last, &number, &year)

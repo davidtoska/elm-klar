@@ -32,7 +32,17 @@ type Msg
 init : Context -> Int -> ( Model, Cmd Msg )
 init context id =
     ( { card = Remote.Loading }
-    , Ui.get context.settings ("/api/report-cards/" ++ String.fromInt id) Data.cardDecoder Got
+    , Ui.get context.settings
+        ((if Context.can context "portal.read" then
+            "/api/portal/report-cards/"
+
+          else
+            "/api/report-cards/"
+         )
+            ++ String.fromInt id
+        )
+        Data.cardDecoder
+        Got
     )
 
 

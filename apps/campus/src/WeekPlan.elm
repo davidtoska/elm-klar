@@ -145,7 +145,13 @@ load context ( query, from ) =
             Date.fromIso from |> Maybe.map (Date.addDays 4 >> Date.toIso) |> Maybe.withDefault from
     in
     Ui.get context.settings
-        ("/api/timetable?from=" ++ from ++ "&to=" ++ to ++ "&" ++ query)
+        (if String.startsWith "portal=" query then
+            -- the guardian's own child: "portal=<student id>"
+            "/api/portal/children/" ++ String.dropLeft 7 query ++ "/timetable?week=" ++ from
+
+         else
+            "/api/timetable?from=" ++ from ++ "&to=" ++ to ++ "&" ++ query
+        )
         Api.Timetable.lessonsDecoder
         (Got ( query, from ))
 

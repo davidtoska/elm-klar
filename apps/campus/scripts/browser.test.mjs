@@ -595,3 +595,119 @@ test('C15 print: Emma Haugen\'s published card of last year prints with the same
   await see(page, 'Emma Haugen');
   assert.deepEqual(problems(page, expectedRefusals), []);
 });
+
+// S20: the guardian portal.
+const kariApi = () => apiSignIn(server.url, people.kari);
+const emmaOf = async () => (await api(server.url, await adminApi(), 'GET', '/api/students?q=Haugen')).body.items.find((s) => s.firstName === 'Emma' && s.lastName === 'Haugen');
+
+test('J11 guardian: Kari sees two children, the child page has its four tabs, another child is Not found, and the report for tomorrow excuses the register', { timeout: 180000 }, async () => {
+  const emma = await emmaOf();
+  const omarKid = (await api(server.url, await apiSignIn(server.url, people.omar), 'GET', '/api/portal/children')).body.items[0];
+  await signIn(page, server.url, people.kari);
+  await see(page, 'Your children');
+  await see(page, 'Emma');
+  await see(page, 'Magnus');
+  await see(page, 'Absence this term');
+  await settled(page, '/portal');
+  assert.deepEqual(await checkPage(page), []);
+
+  // the child page and its tabs
+  await page.click(`#portal-open-${emma.id}`);
+  await see(page, 'Emma Haugen');
+  await page.wait('!!document.querySelector("[role=tab]")', 'the tabs');
+  await settled(page, 'the child page');
+  assert.deepEqual(await checkPage(page), []);
+  await page.click('[role=tab]', 'Grades');
+  await see(page, 'Final mark');
+  await page.click('[role=tab]', 'Attendance');
+  await see(page, 'The week');
+  await page.click('[role=tab]', 'Report cards');
+  await see(page, 'Open and print');
+
+  // the published card prints with the marks of the API, from the guardian's own route
+  const cards = (await api(server.url, await kariApi(), 'GET', `/api/portal/children/${emma.id}/report-cards`)).body.items;
+  assert.ok(cards.length >= 1, 'a published card for Emma');
+  const card = (await api(server.url, await kariApi(), 'GET', `/api/portal/report-cards/${cards[0].id}`)).body;
+  assert.equal(card.status, 'published');
+  await page.click(`#portal-card-${cards[0].id}`);
+  await page.wait('!!document.querySelector("#print-lines")', 'the printed card');
+  const rows = await page.evaluate('[...document.querySelectorAll("#print-lines tbody tr")].map((r) => [...r.querySelectorAll("td")].map((c) => c.innerText.trim()))');
+  assert.deepEqual(rows.map((r) => [r[0], r[3]]), card.lines.map((l) => [l.courseTitle, l.mark]));
+
+  // another child's address, a staff address, a staff write
+  await goto(page, server.url + `/portal/children/${omarKid.id}`);
+  await see(page, 'Page not found');
+  await goto(page, server.url + '/students');
+  await see(page, 'No access');
+  const kari = await kariApi();
+  assert.equal((await api(server.url, kari, 'GET', `/api/portal/children/${omarKid.id}/grades`)).status, 404);
+  assert.equal((await api(server.url, kari, 'PUT', '/api/students/1', { version: 1 })).status, 403);
+
+  // the report for tomorrow
+  await goto(page, server.url + '/portal/absence');
+  await page.wait('!!document.querySelector("#portal-absence-form")', 'the absence form');
+  await settled(page, 'the absence page');
+  assert.deepEqual(await checkPage(page), []);
+  await page.click('#portal-absence-child');
+  await page.click('[role=option]', 'Emma Haugen');
+  await page.text('#portal-absence-period-from', '2026-12-15');
+  await page.text('#portal-absence-period-to', '2026-12-15');
+  await page.click('#portal-absence-reason');
+  await page.click('[role=option]', 'Illness');
+  await page.click('#portal-absence-save');
+  await see(page, 'The school has your report');
+  const admin = await adminApi();
+  const notice = (await api(server.url, admin, 'GET', '/api/absence-notices?q=Haugen')).body.items.find((n) => n.source === 'guardian');
+  assert.ok(notice, 'a notice with source guardian');
+  assert.deepEqual([notice.student, notice.from, notice.to, notice.reason, notice.reportedBy], ['Emma Haugen', '2026-12-15', '2026-12-15', 'illness', 'Kari Haugen']);
+  const lessons = (await api(server.url, admin, 'GET', `/api/timetable?from=2026-12-15&to=2026-12-15&student=${emma.id}`)).body.lessons;
+  assert.ok(lessons.length > 0, 'Emma has lessons tomorrow');
+  const register = (await api(server.url, admin, 'GET', `/api/lessons/${lessons[0].id}/register`)).body;
+  assert.equal(register.rows.find((r) => r.name === 'Emma Haugen').status, 'excused');
+  assert.deepEqual(problems(page, expectedRefusals), []);
+});
+
+test('switch demo user: the user menu changes the session without typing, and a staff address goes to the home page of a guardian', { timeout: 120000 }, async () => {
+  await signIn(page, server.url, people.astrid, '/students');
+  await see(page, 'Students');
+  await page.click('button[aria-label="User menu"]');
+  await page.click('[role=menuitem]', 'Switch demo user');
+  await page.click('[role=menuitemradio]', 'Kari Haugen (Guardian)');
+  await page.wait('location.pathname === "/portal"', 'the portal after the switch');
+  await see(page, 'Your children');
+  await see(page, 'Kari Haugen');
+  assert.deepEqual(problems(page, expectedRefusals), []);
+});
+
+test('the portal in Norwegian: Omar Farah starts in the language on record for him', { timeout: 90000 }, async () => {
+  await signIn(page, server.url, people.omar);
+  await see(page, 'Barna dine');
+  await see(page, 'Fravær denne terminen');
+  assert.deepEqual(problems(page, expectedRefusals), []);
+});
+
+test('portal at 390 px: the home, the child page and Report absence do not scroll sideways', { timeout: 120000 }, async () => {
+  const emma = await emmaOf();
+  await signIn(page, server.url, people.kari, '/portal');
+  await see(page, 'Your children');
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: false });
+  try {
+    const wide = () => page.evaluate('document.documentElement.scrollWidth > window.innerWidth + 1');
+    await settled(page, '/portal');
+    assert.equal(await wide(), false, 'the portal home scrolls sideways');
+    await goto(page, server.url + `/portal/children/${emma.id}`);
+    await see(page, 'Emma Haugen');
+    await settled(page, 'the child page');
+    assert.equal(await wide(), false, 'the child page scrolls sideways');
+    await page.click('[role=tab]', 'Attendance');
+    await see(page, 'The week');
+    await settled(page, 'the attendance tab');
+    assert.equal(await wide(), false, 'the attendance tab scrolls sideways');
+    await goto(page, server.url + '/portal/absence');
+    await page.wait('!!document.querySelector("#portal-absence-form")', 'the absence form');
+    assert.equal(await wide(), false, 'Report absence scrolls sideways');
+  } finally {
+    await page.send('Emulation.setDeviceMetricsOverride', { width: 1024, height: 768, deviceScaleFactor: 1, mobile: false });
+  }
+  assert.deepEqual(problems(page, expectedRefusals), []);
+});

@@ -267,6 +267,8 @@ func (sd *seeder) studentsAndGuardians() {
 		n    int
 	}{{"Kari Haugen", 1}, {"Omar Farah", 2}} {
 		if gid, ok := shared[d.name]; ok {
+			// Kari's portal starts in English and Omar's in Norwegian, so both languages are one sign-in away
+			sd.exec(`UPDATE guardians SET language=? WHERE id=?`, map[int]string{1: "en", 2: "nb"}[d.n], gid)
 			sd.addUser(d.name, roleGuardian, 0, gid, true, demoSecret(roleGuardian, d.n))
 		}
 	}

@@ -58,7 +58,15 @@ func (s *Server) sessionBody(c *Ctx) (any, error) {
 	_ = c.DB.QueryRow(`SELECT name,register_lock_days,absence_limit_bp,absence_warn_bp,absence_limit_from_year,portal_shows_running_average FROM school_settings WHERE id=1`).
 		Scan(&sc.Name, &sc.RegisterLockDays, &sc.AbsenceLimitBp, &sc.AbsenceWarnBp, &sc.AbsenceLimitFromYear, &portal)
 	sc.PortalShowsRunningAverage = portal == 1
+	var language any
+	if u.GuardianID != 0 {
+		var l string
+		if c.DB.QueryRow(`SELECT language FROM guardians WHERE id=?`, u.GuardianID).Scan(&l) == nil {
+			language = l // the portal starts in the guardian's language until they choose another
+		}
+	}
 	body := map[string]any{
+		"language":        language,
 		"user":            map[string]any{"id": u.ID, "name": u.Name, "email": u.Email, "role": u.Role},
 		"role":            u.Role,
 		"permissions":     permissionsOf(u.Role),

@@ -100,6 +100,12 @@ func (s *Server) routes() {
 	a.Route("GET /api/my-day", klar.SignedIn, handle(s.myDay))
 	a.Route("GET /api/calendar", "calendar.read", handle(s.calendarList))
 	a.Route("GET /api/portal/children", "portal.read", handle(s.portalChildren))
+	a.Route("GET /api/portal/children/{id}/timetable", "portal.read", handle(s.portalTimetable))
+	a.Route("GET /api/portal/children/{id}/grades", "portal.read", handle(s.portalGrades))
+	a.Route("GET /api/portal/children/{id}/attendance", "portal.read", handle(s.portalAttendance))
+	a.Route("GET /api/portal/children/{id}/report-cards", "portal.read", handle(s.portalCards))
+	a.Route("GET /api/portal/report-cards/{id}", "portal.read", handle(s.portalCard))
+	a.Route("POST /api/portal/children/{id}/absence", "portal.reportAbsence", handle(s.portalAbsence))
 	if s.demo {
 		a.Route("GET /api/demo-users", klar.Public, handle(s.listDemoUsers))
 		a.Query("POST /api/demo-session", klar.SignedIn, handle(s.demoSession))

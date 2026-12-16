@@ -30,7 +30,7 @@ entries settings permissions =
     in
     [ SideNav.section (Shell.navigation locale)
         ((if portal then
-            [ item Route.Portal Icon.home ]
+            [ item Route.Portal Icon.home, item Route.PortalAbsence Icon.fileText ]
 
           else
             [ item Route.Start Icon.home ]

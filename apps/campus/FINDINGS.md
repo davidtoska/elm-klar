@@ -224,3 +224,10 @@ The plan puts Yusuf Farah (11B) in Physics 11-1, but the core enrolment by group
 - The report cards table is grouped by year level with `Table.groupBy` on a visible "Year" column; one row per group, not per student (the cards of a group are a list under it).
 - The print route is drawn by `View.viewPrint` instead of the frame; the light theme comes from `Settings.withMode Theme.Light` for that route only. The print table is plain `Html.table` with inline styles (COMMON 1.19 allows plain Html; `print.css` has no Klar class names).
 - The plan puts J10 in `browser-teaching`; it lives in `browser-grades` (own server, S17 note), so the third part is there too.
+
+## S20 notes (B25)
+
+- The portal reuses `WeekPlan` (query `portal=<id>` asks the portal route) and `Page.StudentAttendance` (`initAt` with the portal base path) instead of copies.
+- `Settings.preferencesDecoder` accepts a JSON null (no stored preferences) as the settings it is given, so the guardian's language is applied only when `preferences` is null (`Clock.startSettings`).
+- Kari Haugen's `guardians.language` is `en` and Omar Farah's `nb` (seed), so the earlier browser cases that read English for Kari are unchanged.
+- The print route stays one page for staff and guardians; it asks the portal route when the session has `portal.read`.

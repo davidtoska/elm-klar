@@ -1,4 +1,4 @@
-module Page.StudentAttendance exposing (Model, Msg, activate, init, update, view)
+module Page.StudentAttendance exposing (Model, Msg, activate, init, initAt, update, view)
 
 {-| The Attendance tab of a student (S13): a `Calendar` of three months with a dot per day that
 has an absence, the week table (one row per school day, one column per period, so a missed first
@@ -33,6 +33,7 @@ import Ui exposing (Effect(..))
 
 type alias Model =
     { id : Int
+    , base : String
     , data : Remote Attendance
     , week : String
     , calendar : Calendar.State
@@ -52,7 +53,15 @@ type Msg
 
 init : Context -> Int -> Model
 init context id =
+    initAt context "/api/students/" id
+
+
+{-| The same tab for a guardian's child: the portal route answers it.
+-}
+initAt : Context -> String -> Int -> Model
+initAt context base id =
     { id = id
+    , base = base
     , data = Remote.NotAsked
     , week = ""
     , calendar =
@@ -70,16 +79,16 @@ activate : Context -> Model -> ( Model, Cmd Msg )
 activate context model =
     case model.data of
         Remote.NotAsked ->
-            ( { model | data = Remote.Loading }, load context model.id model.week )
+            ( { model | data = Remote.Loading }, load context model.base model.id model.week )
 
         _ ->
             ( model, Cmd.none )
 
 
-load : Context -> Int -> String -> Cmd Msg
-load context id week =
+load : Context -> String -> Int -> String -> Cmd Msg
+load context base id week =
     Ui.get context.settings
-        ("/api/students/" ++ String.fromInt id ++ "/attendance" ++ weekQuery week)
+        (base ++ String.fromInt id ++ "/attendance" ++ weekQuery week)
         Data.decoder
         Got
 
@@ -104,7 +113,7 @@ update context msg model =
             ( { model | data = data, week = Remote.toMaybe data |> Maybe.map .weekFrom |> Maybe.withDefault model.week }, Cmd.none, effect )
 
         Retry ->
-            ( { model | data = Remote.refresh model.data }, load context model.id model.week, NoEffect )
+            ( { model | data = Remote.refresh model.data }, load context model.base model.id model.week, NoEffect )
 
         CalendarMsg inner ->
             let
@@ -118,7 +127,7 @@ update context msg model =
                 Just day ->
                     if Calendar.value model.calendar |> Maybe.map Date.toIso |> (/=) chosen then
                         ( { model | calendar = calendar, week = day, data = Remote.refresh model.data }
-                        , Cmd.batch [ Cmd.map CalendarMsg cmd, load context model.id day ]
+                        , Cmd.batch [ Cmd.map CalendarMsg cmd, load context model.base model.id day ]
                         , NoEffect
                         )
 
@@ -137,7 +146,7 @@ update context msg model =
                     else
                         Date.fromIso model.week |> Maybe.map (Date.addDays (7 * step) >> Date.toIso) |> Maybe.withDefault model.week
             in
-            ( { model | week = week, data = Remote.refresh model.data }, load context model.id week, NoEffect )
+            ( { model | week = week, data = Remote.refresh model.data }, load context model.base model.id week, NoEffect )
 
         WeekTableMsg inner ->
             let

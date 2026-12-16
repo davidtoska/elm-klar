@@ -49,6 +49,8 @@ type Route
     | GradesReport
     | Search
     | Portal
+    | PortalChild Int
+    | PortalAbsence
     | Settings
     | NotFound
 
@@ -57,7 +59,7 @@ type Route
 -}
 all : List Route
 all =
-    [ Start, Students, Guardians, Courses, Sections, StaffList, Rooms, Timetable, Registers, Notices, AbsenceLog, AttendanceReport, Gradebooks, Approvals, ReportCards, GradesReport, Search, Portal, Settings ]
+    [ Start, Students, Guardians, Courses, Sections, StaffList, Rooms, Timetable, Registers, Notices, AbsenceLog, AttendanceReport, Gradebooks, Approvals, ReportCards, GradesReport, Search, Portal, PortalAbsence, Settings ]
 
 
 {-| The first page of a person: the portal for a guardian, the start page for staff.
@@ -184,6 +186,12 @@ permission route =
         Portal ->
             Just "portal.read"
 
+        PortalChild _ ->
+            Just "portal.read"
+
+        PortalAbsence ->
+            Just "portal.reportAbsence"
+
         Settings ->
             Nothing
 
@@ -193,7 +201,17 @@ permission route =
 
 allowed : List String -> Route -> Bool
 allowed granted route =
-    permission route |> Maybe.map (\p -> List.member p granted) |> Maybe.withDefault True
+    let
+        needed =
+            permission route |> Maybe.map (\p -> List.member p granted) |> Maybe.withDefault True
+    in
+    case route of
+        -- a guardian prints the published card of a child: the server checks whose it is
+        PrintReportCard _ ->
+            needed || List.member "portal.read" granted
+
+        _ ->
+            needed
 
 
 {-| The entry of the side navigation a route belongs to.
@@ -254,6 +272,9 @@ section route =
 
         PrintReportCard id ->
             ReportCard id
+
+        PortalChild _ ->
+            Portal
 
         other ->
             other
@@ -372,6 +393,12 @@ toString route =
         Portal ->
             "portal"
 
+        PortalChild id ->
+            "portal/children/" ++ String.fromInt id
+
+        PortalAbsence ->
+            "portal/absence"
+
         Settings ->
             "settings"
 
@@ -437,6 +464,8 @@ parser =
         , Parser.map GradesReport (Parser.s "reports" </> Parser.s "grades")
         , Parser.map Search (Parser.s "search")
         , Parser.map Portal (Parser.s "portal")
+        , Parser.map PortalChild (Parser.s "portal" </> Parser.s "children" </> Parser.int)
+        , Parser.map PortalAbsence (Parser.s "portal" </> Parser.s "absence")
         , Parser.map Settings (Parser.s "settings")
         ]
 
@@ -577,6 +606,12 @@ title locale route =
 
         Portal ->
             Copy.portalHome locale
+
+        PortalChild _ ->
+            Locale.pick locale { nb = "Barn", en = "Child" }
+
+        PortalAbsence ->
+            Locale.pick locale { nb = "Meld fravær", en = "Report absence" }
 
         Settings ->
             Copy.settings locale

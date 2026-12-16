@@ -1,13 +1,16 @@
-module Enter exposing (apply, cleanGuard, enter, nextKey, signedOut)
+module Enter exposing (apply, cleanGuard, enter, nextKey, signedOut, switchDemo, switched)
 
 {-| What Main does around a page: opening the page of the current route, carrying out what a
 page asked of Main, and the reset when the session ends. Split out of Main (the page list grows
 with every slice); no behaviour of its own.
 -}
 
+import Api
+import Api.Session exposing (Session)
 import Browser.Navigation as Nav
 import Chrome
 import Context
+import Json.Encode as Encode
 import Klar
 import Klar.AppShell as AppShell
 import Klar.LeaveGuard as LeaveGuard
@@ -48,6 +51,8 @@ import Page.StudentForm
 import Page.Students
 import Page.Timetable
 import Route exposing (Route)
+import Task
+import Time
 import Types exposing (Auth(..), Model, Msg(..), Page(..))
 import Ui exposing (Effect(..))
 
@@ -126,6 +131,52 @@ signedOut model =
         , guard = cleanGuard model.guard
         , page = NoPage
     }
+
+
+{-| "Switch demo user" in the user menu: ask the server for a session as another demo user.
+-}
+switchDemo : String -> Model -> ( Model, Cmd Msg )
+switchDemo email model =
+    let
+        ( key, keyed ) =
+            nextKey model
+    in
+    ( keyed
+    , Api.request
+        { language = Context.language model.settings
+        , method = "POST"
+        , path = "/api/demo-session"
+        , key = key
+        , body = Just (Encode.object [ ( "email", Encode.string email ) ])
+        , decoder = Api.Session.sessionDecoder
+        , toMsg = GotSwitched
+        }
+    )
+
+
+{-| The server switched the session: start over as a sign-in does. The address stays when the new
+role may open it, else the person goes to their home page.
+-}
+switched : Session -> Model -> ( Model, Cmd Msg )
+switched session model =
+    let
+        route =
+            if Route.allowed session.permissions model.route then
+                model.route
+
+            else
+                Route.home (session.guardianId /= Nothing)
+    in
+    ( signedOut { model | route = route }
+    , Cmd.batch
+        [ Task.perform (SessionAt session) Time.now
+        , if route /= model.route then
+            Nav.replaceUrl model.navKey (Route.href route)
+
+          else
+            Cmd.none
+        ]
+    )
 
 
 {-| The guard forgets every form: the person gave the drafts up (or the session ended).
@@ -371,7 +422,13 @@ enter model =
                         Page.Search.enter context model.query kept |> openWith SearchPage SearchMsg open
 
                     Route.Portal ->
-                        Page.Portal.init context |> openWith PortalPage PortalMsg open
+                        Page.Portal.init context nonce model.route |> openWith PortalPage PortalMsg open
+
+                    Route.PortalChild _ ->
+                        Page.Portal.init context nonce model.route |> openWith PortalPage PortalMsg open
+
+                    Route.PortalAbsence ->
+                        Page.Portal.init context nonce model.route |> openWith PortalPage PortalMsg open
 
                     Route.Settings ->
                         ( shelled, Cmd.none )

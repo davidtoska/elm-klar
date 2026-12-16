@@ -129,6 +129,8 @@ type Msg
     | GotDemoUsers (Result Api.Failure (List DemoUser))
     | SignInMsg Page.SignIn.Msg
     | SignOutClicked
+    | SwitchDemo String
+    | GotSwitched (Result Api.Failure Session)
     | GotSignOut (Result Api.Failure ())
     | PreferencesSaved (Result Api.Failure ())
     | StartMsg Page.Start.Msg

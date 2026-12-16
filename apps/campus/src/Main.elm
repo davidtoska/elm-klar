@@ -247,6 +247,15 @@ update msg model =
                 Nothing ->
                     ( { model | signIn = form }, Cmd.map SignInMsg cmd )
 
+        ( SwitchDemo email, _ ) ->
+            Enter.switchDemo email model
+
+        ( GotSwitched (Ok session), _ ) ->
+            Enter.switched session model
+
+        ( GotSwitched (Err _), _ ) ->
+            ( model, Cmd.none )
+
         ( SignOutClicked, _ ) ->
             let
                 ( key, keyed ) =
@@ -538,8 +547,7 @@ startSession session now model =
             Clock.fromSession now session
 
         stored =
-            Decode.decodeValue (Settings.preferencesDecoder model.settings) session.preferences
-                |> Result.withDefault model.settings
+            Clock.startSettings session model.settings
 
         settings =
             Clock.apply (Just clock) now stored

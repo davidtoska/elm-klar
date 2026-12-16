@@ -40,7 +40,7 @@ Nygård (registrar), Ingrid Solberg and Jonas Berg (teachers), Kari Haugen and O
 | 2 | Start (`/`): three tiles, and for a teacher their sections | built (S2); the final form comes with S12 and S21 |
 | 3 | Students (`/students`): year, group, status filters and search in the address | built (S2, S4): primary guardian column, saved views per person, bulk (group, leave, active) with the server's count, CSV of all matching and of the page, empty states |
 | 4 | Student (`/students/:id`): Overview, guardians, medical marker | partial: Overview, Enrolment and History (S4, S7, S9); Attendance built (S13: three months in a Calendar with a dot per day away, the week table by period, counts, undocumented absence per course against the limit); Grades built (S15: a card per section with the running percent, mark and scores) |
-| 27 | Guardian portal home (`/portal`): a card per child | partial (S2 landing; S20 builds the rest) |
+| 27 | Guardian portal (`/portal`: a card per child with today, absence this term and what is new; `/portal/children/:id`: Timetable, Grades, Attendance, Report cards; `/portal/absence`) | built (S20) |
 | + | Settings (`/settings`), Not found, No access | built |
 | 5 | Student form (`/students/new`, `/students/:id/edit`): identity, school, contact, notes, guardian rows (pick by server search or add inline); client rules (age 11-21 on the enrolment day, exactly one primary and one billing guardian, number `S-nnnnn`); server field errors on fields and rows; 409 with `ConflictResolver`; `LeaveGuard`; Ctrl+S; `n` on the list (S3, 14 Dec) | built; the 409 merge covers the student's fields and the guardian rows (one compared field "Guardians"); the side menu asks like every link |
 | 6 | Guardians (`/guardians`, `/guardians/:id`): list with children count, detail, drawer edit | built (S4, 15 Dec): list with name, email and children count (search, sort by name or children, query in the address); detail with the children and History (audit with diffs); edit in a `Drawer` with a 409 `ConflictResolver`; a teacher reaches only the guardians of full-view students |
@@ -97,7 +97,9 @@ one transaction with an audit row and replay the stored answer for the same key.
 | GET | `/api/health`, `/api/demo-users` (demo), `/api/changes?since` | - / demo / signed in |
 | POST | `/api/demo-session` (demo switch) | signed in, demo |
 | GET | `/api/dashboard/{students,sections,sectionsFull}` | per tile |
-| GET | `/api/portal/children` (the guardian's own children with portal access) | portal.read |
+| GET | `/api/portal/children` (the guardian's own children with portal access, with today's lessons, absence counts of the term, new cards) | portal.read |
+| GET | `/api/portal/children/{id}/timetable?week`, `/grades`, `/attendance`, `/report-cards`, `/api/portal/report-cards/{id}` (S20; published assessments and published cards only; the running percent only with `portal_shows_running_average`; another child is 404) | portal.read |
+| POST | `/api/portal/children/{id}/absence` (S20; from today, the first day at most 5 days ahead, at most 5 days; becomes a notice with source `guardian`) | portal.reportAbsence |
 | GET | `/api/students` (sort name, number, yearLevel, group, status; filters yearLevel, group, status, from, to, q), `/api/students/{id}` | student.read |
 | POST, PUT | `/api/students`, `/api/students/{id}` (guardian rows, unique number, age 11-21 on the enrolment date, one primary and one billing guardian, `version`) | student.write |
 | GET | `/api/guardians` (sort name, children), `/api/guardians/{id}` | guardian.read |
@@ -141,6 +143,7 @@ one transaction with an audit row and replay the stored answer for the same key.
   of the server (`scripts/run.mjs --build`); `verify` has no `test:elm` or `test:browser`
   step yet (COMMON 1.20).
 
+- 17 Dec 2026 (S20): the session answer carries `language` (the guardian's `guardians.language`, null for staff); a guardian with no stored preferences starts in it. The seed gives Kari Haugen `en` and Omar Farah `nb`. The user menu has "Switch demo user" (COMMON 1.5) when the session says `demo`. A guardian may open `/print/report-card/:id` (the server serves the published card of the own child).
 - 14 Dec 2026 (S2): `GET /api/portal/children` (portal.read) was added to S1's routes so that the guardian's landing is real; S20 widens the portal. The three browser files of the plan start as one file, `scripts/browser.test.mjs`; `browser-office` and `browser-teaching` are made by the first slice that has a case for them.
 - 14 Dec 2026 (S2): `npm run build` is the Elm build again (COMMON 1.20); the server build (go vet and go build) is `npm run build:server` and part of `verify`.
 

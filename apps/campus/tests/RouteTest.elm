@@ -18,7 +18,7 @@ parse path =
 
 everyRoute : List Route
 everyRoute =
-    [ Start, Students, StudentNew, StudentDetail 12, StudentEdit 12, Guardians, GuardianDetail 4, Courses, CourseNew, CourseDetail 5, CourseEdit 5, StaffList, StaffDetail 2, Rooms, Timetable, TimetableClashes, Registers, Register 5, Notices, NoticeNew, AbsenceLog, AttendanceReport, Sections, SectionDetail 9, SectionRoster 9, Gradebooks, GradebookSetup 9, Gradebook 9, Approvals, CloseTerm 3, Search, Portal, Settings, NotFound ]
+    [ Start, Students, StudentNew, StudentDetail 12, StudentEdit 12, Guardians, GuardianDetail 4, Courses, CourseNew, CourseDetail 5, CourseEdit 5, StaffList, StaffDetail 2, Rooms, Timetable, TimetableClashes, Registers, Register 5, Notices, NoticeNew, AbsenceLog, AttendanceReport, Sections, SectionDetail 9, SectionRoster 9, Gradebooks, GradebookSetup 9, Gradebook 9, Approvals, CloseTerm 3, Search, Portal, PortalChild 4, PortalAbsence, Settings, NotFound ]
 
 
 suite : Test
@@ -63,6 +63,12 @@ suite =
                     ( List.map Route.permission [ AbsenceLog, AttendanceReport ], List.map parse [ "/attendance/log?from=2026-12-01&to=2026-12-14", "/reports/attendance" ] )
         , test "a notice address is not a register address" <|
             \_ -> Expect.equal [ Notices, Register 5, Registers ] (List.map parse [ "/attendance/notices", "/attendance/lessons/5", "/attendance" ])
+        , test "the portal pages need portal permissions; a child page belongs to the portal home" <|
+            \_ ->
+                Expect.equal ( [ Just "portal.read", Just "portal.read", Just "portal.reportAbsence" ], Portal )
+                    ( List.map Route.permission [ Portal, PortalChild 2, PortalAbsence ], Route.section (PortalChild 2) )
+        , test "a guardian may open the print page of a card, a teacher without reportcard.read may not" <|
+            \_ -> Expect.equal [ True, False ] [ Route.allowed [ "portal.read" ] (PrintReportCard 3), Route.allowed [ "student.read" ] (PrintReportCard 3) ]
         , test "the form routes belong to the Students entry" <|
             \_ -> Expect.equal [ Students, Students ] (List.map Route.section [ StudentNew, StudentEdit 3 ])
         ]
