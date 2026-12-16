@@ -65,6 +65,17 @@ read-only chips that can be removed, and the bar says how the chips combine when
 it is not "and" ("Any of:"). A new filter is always combined with "and" with
 what is there.
 
+Any kind of field can be a filter: a text field gives a text box in the editor
+("IP address contains 10.0."). A server that wants one parameter per field reads
+a choice field with `Rule.valuesOf` and any other field with `Rule.conditionsOn`,
+which gives each condition with its operator and what the user typed (trimmed):
+
+    -- one of logFields: Rule.textField "ip" "IP address" .ip |> Rule.withOperators [ Rule.Contains ]
+    ipParameters : List ( String, String )
+    ipParameters =
+        Rule.conditionsOn logFields "ip" (FilterBar.rule model.filters)
+            |> List.concatMap (\condition -> List.map (Tuple.pair "ip_contains") condition.values)
+
 Clicking a chip opens the editor for it, in a popover under the chip. The
 filter is only changed when the user applies it; a filter that is not complete
 is not added, and the editor says what is missing. A chip whose condition is not
