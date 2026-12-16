@@ -11,7 +11,7 @@ shell for what it cannot do through `Out`.
 -}
 
 import Api exposing (User)
-import App exposing (Auth(..), Model, Msg(..), anyContext, calendarShortcuts, contextOf, inviteCount, isSignedIn, working)
+import App exposing (Auth(..), Model, Msg(..), Source(..), anyContext, calendarShortcuts, contextOf, inviteCount, isSignedIn, working)
 import AppView
 import Browser
 import Browser.Navigation as Nav
@@ -20,6 +20,7 @@ import Context exposing (Context, Out(..))
 import Dialogs
 import Klar.AppShell as AppShell
 import Klar.Date as Date
+import Klar.LeaveGuard as LeaveGuard exposing (Answer(..))
 import Klar.Menu as Menu
 import Klar.Remote as Remote
 import Klar.Settings as Settings
@@ -71,7 +72,7 @@ main =
                     , Sub.map WorkMsg (Work.subscriptions (working model) model.work)
                     , Shortcut.subscription ShortcutMsg (calendarShortcuts model) model.shortcuts
                     ]
-        , onUrlRequest = AppShell.onUrlRequest ShellMsg
+        , onUrlRequest = LinkClicked
         , onUrlChange = AppShell.onUrlChange ShellMsg
         }
 
@@ -114,6 +115,7 @@ init flags url key =
       , eventsQuery = Route.eventsQuery url
       , eventPage = EventDetailPage.init
       , eventEdit = EventEditPage.init
+      , guard = LeaveGuard.initAt "leave-dialog" key Route.parse url
       }
     , Cmd.batch [ Cmd.map ClockMsg clockCmd, Api.me GotMe, Api.config GotConfig ]
     )
@@ -130,47 +132,51 @@ update msg model =
             case address of
                 Just url ->
                     let
-                        route =
-                            Route.parse url
-
-                        page =
-                            Route.page route
-
-                        calendar =
-                            case route of
-                                Dated mode date ->
-                                    Calendar.openRoute mode date model.calendar
-
-                                _ ->
-                                    model.calendar
+                        ( guard, guardCmd, _ ) =
+                            LeaveGuard.onUrlChange Route.parse url model.guard
                     in
-                    ( { model | calendar = calendar, page = page, route = route, eventsQuery = Route.eventsQuery url, shell = AppShell.setPage (Navigation.entries (inviteCount model)) (Route.navPage page) shell }
-                    , Cmd.batch
-                        [ Cmd.map ShellMsg cmd
-                        , if not (isSignedIn model) then
-                            Cmd.none
+                    if LeaveGuard.isOpen guard then
+                        -- Back or Forward with unsaved work: the page stays and the dialog asks.
+                        ( { model | guard = guard, shell = shell }, Cmd.batch [ Cmd.map ShellMsg cmd, Cmd.map GuardMsg guardCmd ] )
 
-                          else if page == CalendarPage then
-                            Cmd.map CalendarMsg Calendar.enter
-
-                          else if page == InvitationsPage then
-                            loadInvites model
-
-                          else
-                            Cmd.none
-                        ]
-                    )
-                        |> andThen
-                            (\next ->
-                                if isSignedIn next then
-                                    enterRoute (model.page == EventsPage) next
-
-                                else
-                                    ( next, Cmd.none )
-                            )
+                    else
+                        addressChanged url shell (Cmd.batch [ Cmd.map ShellMsg cmd, Cmd.map GuardMsg guardCmd ]) { model | guard = guard }
 
                 Nothing ->
                     ( { model | shell = shell }, Cmd.map ShellMsg cmd )
+
+        LinkClicked request ->
+            case request of
+                Browser.Internal url ->
+                    -- A link to an element of the page (the skip link) never leaves it.
+                    if String.startsWith "/" (Maybe.withDefault "" url.fragment) then
+                        case LeaveGuard.request (Route.parse url) model.guard of
+                            Proceed _ ->
+                                followLink request model
+
+                            Hold guard cmd ->
+                                ( { model | guard = guard }, Cmd.map GuardMsg cmd )
+
+                    else
+                        followLink request model
+
+                Browser.External _ ->
+                    followLink request model
+
+        GuardMsg inner ->
+            let
+                ( guard, cmd, decision ) =
+                    LeaveGuard.update inner model.guard
+            in
+            case decision of
+                Just answer ->
+                    -- "Leave": the draft is given up here.
+                    ( { model | guard = guard, eventEdit = EventEditPage.init }
+                    , Cmd.batch [ Cmd.map GuardMsg cmd, LeaveGuard.follow Route.href answer guard ]
+                    )
+
+                Nothing ->
+                    ( { model | guard = guard }, Cmd.map GuardMsg cmd )
 
         ToastMsg m ->
             Toast.update m model.toasts
@@ -313,7 +319,7 @@ update msg model =
                 (\ctx -> Events.update ctx model.key inner model.events |> lift (\s -> { model | events = s }) EventsMsg)
 
         EventEditMsg inner ->
-            withContext model (\ctx -> EventEditPage.update ctx inner model.eventEdit |> lift (\s -> { model | eventEdit = s }) EventEditMsg)
+            withContext model (\ctx -> EventEditPage.update ctx inner model.eventEdit |> lift (\s -> withEditor s model) EventEditMsg)
 
         EventMsg inner ->
             EventDetailPage.update inner model.eventPage
@@ -326,6 +332,51 @@ update msg model =
 
 
 -- UPDATE HELPERS
+
+
+{-| The address changed (and no question is open): show its page and enter it.
+-}
+addressChanged : Url -> AppShell.State Page -> Cmd Msg -> Model -> ( Model, Cmd Msg )
+addressChanged url shell shellCmd model =
+    let
+        route =
+            Route.parse url
+
+        page =
+            Route.page route
+
+        calendar =
+            case route of
+                Dated mode date ->
+                    Calendar.openRoute mode date model.calendar
+
+                _ ->
+                    model.calendar
+    in
+    ( { model | calendar = calendar, page = page, route = route, eventsQuery = Route.eventsQuery url, shell = AppShell.setPage (Navigation.entries (inviteCount model)) (Route.navPage page) shell }
+    , Cmd.batch
+        [ shellCmd
+        , if not (isSignedIn model) then
+            Cmd.none
+
+          else if page == CalendarPage then
+            Cmd.map CalendarMsg Calendar.enter
+
+          else if page == InvitationsPage then
+            loadInvites model
+
+          else
+            Cmd.none
+        ]
+    )
+        |> andThen
+            (\next ->
+                if isSignedIn next then
+                    enterRoute (model.page == EventsPage) next
+
+                else
+                    ( next, Cmd.none )
+            )
 
 
 andThen : (Model -> ( Model, Cmd Msg )) -> ( Model, Cmd Msg ) -> ( Model, Cmd Msg )
@@ -353,6 +404,19 @@ withContext model f =
 
         Nothing ->
             ( model, Cmd.none )
+
+
+followLink : Browser.UrlRequest -> Model -> ( Model, Cmd Msg )
+followLink request model =
+    AppShell.follow request model.shell
+        |> Tuple.mapBoth (\shell -> { model | shell = shell }) (Cmd.map ShellMsg)
+
+
+{-| The editor's state, and whether leaving the page must ask first.
+-}
+withEditor : EventEditPage.Model -> Model -> Model
+withEditor editor model =
+    { model | eventEdit = editor, guard = LeaveGuard.setDirty EditorSource (EventEditPage.isDirty editor) model.guard }
 
 
 toast : Theme.Tone -> String -> Model -> ( Model, Cmd Msg )
@@ -391,6 +455,10 @@ applyOut out model =
 
         Go address ->
             ( model, Nav.pushUrl model.key address )
+
+        SessionLost ->
+            -- The sign-in page replaces the view; the page, its address and the draft stay.
+            ( { model | auth = SignedOut, signIn = SignIn.idle model.signIn }, Cmd.none )
 
         EntryChanged entry ->
             ( { model | calendar = Calendar.replaceEntry entry model.calendar }, Cmd.none )
@@ -449,7 +517,12 @@ enterRoute alreadyThere model =
             enterEvents alreadyThere model
 
         ( EventEditPage, Route.EventEdit target ) ->
-            withContext model (\ctx -> EventEditPage.enter ctx model.eventsQuery target model.eventEdit |> Tuple.mapBoth (\s -> { model | eventEdit = s }) (Cmd.map EventEditMsg))
+            if EventEditPage.isDirty model.eventEdit then
+                -- A draft kept across a lost session (C13), or the editor again after "Stay".
+                ( model, Cmd.none )
+
+            else
+                withContext model (\ctx -> EventEditPage.enter ctx model.eventsQuery target model.eventEdit |> Tuple.mapBoth (\s -> withEditor s model) (Cmd.map EventEditMsg))
 
         ( EventPage, Route.EventDetail target ) ->
             EventDetailPage.enter target model.eventPage

@@ -46,6 +46,7 @@ type Out
     | ModalClosed
     | Deleted
     | Go String
+    | SessionLost
 
 
 {-| The language a page writes in.

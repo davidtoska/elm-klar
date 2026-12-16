@@ -678,8 +678,11 @@ test('C5 event editor: an empty form names its field, a server-only rule lands o
   await typeInto('End time', '11:00');
   const guests = await page.evaluate(`(${fieldOf('Guests')})?.id`);
   await page.click(`[id="${guests}"]`);
-  await page.send('Input.insertText', { text: 'bob@example.com' });
-  await page.key('Enter');
+  await page.send('Input.insertText', { text: 'bob@' });
+  await page.wait(`[...document.querySelectorAll('[role=option]')].some(o => o.textContent.includes('bob@example.com'))`, 'the picker finds Bob');
+  await page.evaluate(`[...document.querySelectorAll('[role=option]')].find(o => o.textContent.includes('bob@example.com')).click()`);
+  await page.key('Escape');
+  await page.wait(`document.querySelector('#event-form').innerText.includes('Bob')`, 'Bob is a chip');
   await saveForm();
   await page.wait(onEventPage('N9 Planning'), 'the event page after the save');
   assert.equal(await countTitled('N9 Planning'), 1, 'the API lists it once');
@@ -736,6 +739,37 @@ test('C6 and C7 event editor: a 409 shows both versions, resolving saves; two fa
   await page.wait(onEventPage('N9 Twice'), 'the event page after the double save');
   assert.equal(await countTitled('N9 Twice'), 1, 'one event');
   assert.deepEqual(problems(/./).filter(e => !/api\/events/.test(e.url || '')), []);
+  forgetEditorErrors();
+});
+
+// N9: the editor asks before it is left with unsaved work, and C13: the draft survives a lost session.
+test('C13 and the leave guard: an address change asks, and a draft survives a lost session and the sign-in', { timeout: 240000 }, async () => {
+  await beAda();
+  await openEditor('#/event/new');
+  await typeInto('Title', 'N9 Draft');
+  // A link of the shell asks first; Stay keeps the form.
+  await page.click('a[href="#/events"]');
+  await page.wait(`document.body.innerText.includes('Leave without saving')`, 'the question');
+  await page.click('button', 'Stay');
+  await page.wait(`!document.body.innerText.includes('Leave without saving') && (${fieldOf('Title')}).value === 'N9 Draft'`, 'the form is kept');
+  // Back asks too, and Leave goes there.
+  await page.evaluate(`location.hash = '#/events'`);
+  await page.wait(`document.body.innerText.includes('Leave without saving')`, 'the question after the address changed');
+  await page.click('button', 'Leave');
+  await page.wait(`location.hash.startsWith('#/events') && !document.querySelector('#event-form')`, 'the events list after Leave');
+  // C13: the session ends with a draft open; Save asks for a sign-in, and the same page comes back with the draft.
+  await openEditor('#/event/new');
+  await typeInto('Title', 'N9 After sign-in');
+  const out = await page.evaluate(`fetch('auth/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).then(r => r.status)`);
+  assert.equal(out, 200);
+  await saveForm();
+  await page.wait('!!document.querySelector("#auth-email")', 'the sign-in form after the lost session');
+  assert.equal(await page.evaluate('location.hash'), '#/event/new');
+  await page.click('button', 'Ada Lovelace (ada@example.com)');
+  await page.wait(`!!document.querySelector('#event-form') && (${fieldOf('Title')})?.value === 'N9 After sign-in'`, 'the draft after signing in');
+  await saveForm();
+  await page.wait(onEventPage('N9 After sign-in'), 'saved after signing in');
+  assert.equal(await countTitled('N9 After sign-in'), 1, 'one event');
   forgetEditorErrors();
 });
 

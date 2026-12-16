@@ -5,6 +5,7 @@ module Api.EventEdit exposing
     , editPath
     , encode
     , get
+    , people
     , save
     , zones
     )
@@ -18,6 +19,7 @@ shape, read again through `get`.
 import Api exposing (Failure)
 import Json.Decode as Decode exposing (Decoder)
 import Json.Encode as Encode
+import Klar.Select as Select
 import Url
 
 
@@ -158,3 +160,30 @@ zones : (Result Failure (List String) -> msg) -> Cmd msg
 zones =
     Api.call { method = "GET", path = "api/zones", key = Nothing, body = Nothing }
         (Decode.field "items" (Decode.list (Decode.field "name" Decode.string)))
+
+
+{-| The guest picker's hits for a search text: people by name or address, then the teams and
+departments that match (`team:<name>`, `department:<name>`), as options of the picker.
+-}
+people : String -> (Result Failure (List (Select.Option String)) -> msg) -> Cmd msg
+people text =
+    Api.call { method = "GET", path = "api/people?groups=1&q=" ++ Url.percentEncode text, key = Nothing, body = Nothing }
+        (Decode.map2 (++)
+            (Decode.field "groups" (Decode.list groupDecoder))
+            (Decode.field "items" (Decode.list personDecoder))
+        )
+
+
+personDecoder : Decoder (Select.Option String)
+personDecoder =
+    Decode.map2 (\email name -> Select.option email (name ++ " (" ++ email ++ ")"))
+        (Decode.field "email" Decode.string)
+        (Decode.field "name" Decode.string)
+
+
+groupDecoder : Decoder (Select.Option String)
+groupDecoder =
+    Decode.map3 (\id name members -> Select.option id (name ++ " (" ++ String.fromInt members ++ ")"))
+        (Decode.field "id" Decode.string)
+        (Decode.field "name" Decode.string)
+        (Decode.field "members" Decode.int)

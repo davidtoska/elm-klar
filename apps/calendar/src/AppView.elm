@@ -18,6 +18,7 @@ import Klar.AppShell as AppShell
 import Klar.Button as Button
 import Klar.Icon as Icon
 import Klar.Layout as Layout
+import Klar.LeaveGuard as LeaveGuard
 import Klar.Menu as Menu
 import Klar.Overlay as Overlay
 import Klar.Settings as Settings
@@ -94,7 +95,7 @@ viewShell user model =
             )
         , AppShell.actions [ Button.view [ Button.ghost, Button.small, Button.icon Icon.logOut, Button.onClick SignOut ] "Sign out" ]
         , AppShell.shortcuts (Shortcut.listen ShortcutMsg (calendarShortcuts model) model.shortcuts)
-        , AppShell.overlays (List.map (Overlay.map DialogsMsg) (Dialogs.overlays ctx model.dialogs) ++ [ Toast.view ToastMsg [] model.toasts ])
+        , AppShell.overlays (List.map (Overlay.map DialogsMsg) (Dialogs.overlays ctx model.dialogs) ++ [ LeaveGuard.view GuardMsg [ LeaveGuard.settings model.settings ] model.guard, Toast.view ToastMsg [] model.toasts ])
         ]
         [ case ( missingPermission model, model.page ) of
             ( Just permission, _ ) ->

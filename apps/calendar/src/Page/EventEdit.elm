@@ -1,6 +1,6 @@
 module Page.EventEdit exposing
     ( Model, Msg, Target, Fields, Values
-    , init, enter, update, view
+    , init, enter, update, view, isDirty
     , form, fields, fill, toBody
     )
 
@@ -10,7 +10,7 @@ on the fields through `Spec.serverKey`, a 409 opens `ConflictResolver` with the 
 version, and a save sent twice keeps its Idempotency-Key (`WriteKey`), so it makes one event.
 
 @docs Model, Msg, Target, Fields, Values
-@docs init, enter, update, view
+@docs init, enter, update, view, isDirty
 @docs form, fields, fill, toBody
 
 -}
@@ -30,7 +30,10 @@ import Klar.Form.Submission as Submission
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Locale as Locale exposing (Locale)
+import Klar.MultiSelect as MultiSelect
 import Klar.PageHeader as PageHeader
+import Klar.Recurrence as Recurrence
+import Klar.RecurrencePicker as RecurrencePicker
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Select as Select
@@ -43,6 +46,13 @@ import Route
 import Time
 import Url
 import WriteKey
+
+
+{-| Unsaved changes in the form: the leave guard and the sign-in after a lost session ask.
+-}
+isDirty : Model -> Bool
+isDirty model =
+    Form.isDirty model.form || model.repeatEdited
 
 
 {-| `Nothing` is a new event.
@@ -96,6 +106,9 @@ type alias Model =
     , conflict : ConflictResolver.State
     , keys : WriteKey.State
     , zones : Remote (List String)
+    , found : Remote (List (Select.Option String))
+    , repeat : RecurrencePicker.State
+    , repeatEdited : Bool
     , warnings : List String
     }
 
@@ -107,6 +120,9 @@ type Msg
     | GotBase (Result Failure Editor)
     | GotLatest (Result Failure Editor)
     | GotZones (Result Failure (List String))
+    | GotGuests String (Result Failure (List (Select.Option String)))
+    | RetryGuests
+    | RepeatMsg RecurrencePicker.Msg
     | ConflictMsg ConflictResolver.Msg
     | Merged (List ( FieldId, Maybe String ))
     | Retry
@@ -121,7 +137,7 @@ form =
         |> Spec.with (Spec.date "Ends on" |> Spec.required)
         |> Spec.with (Spec.time "End time" |> Spec.required |> Spec.serverKey "end")
         |> Spec.with (Spec.choice Ids.string "Time zone" |> Spec.required |> Spec.serverKey "zone")
-        |> Spec.with (Spec.tags "Guests" |> Spec.serverKey "guests" |> Spec.hint "An address, or team:<name> or department:<name> for a whole group. Press Enter after each.")
+        |> Spec.with (Spec.choices Ids.string "Guests" |> Spec.serverKey "guests" |> Spec.hint "Search a person by name or address, or a whole team or department.")
         |> Spec.with (Spec.text "Location" |> Spec.serverKey "location")
         |> Spec.with (Spec.choice Ids.string "Visibility" |> Spec.required |> Spec.serverKey "visibility" |> Spec.initial (Just "default"))
         |> Spec.with (Spec.text "Description" |> Spec.serverKey "description")
@@ -142,6 +158,9 @@ init =
     , conflict = ConflictResolver.init "event-conflict"
     , keys = WriteKey.init "event-editor"
     , zones = Remote.Loading
+    , found = Remote.NotAsked
+    , repeat = RecurrencePicker.init "event-repeat" (Date.fromEpochDay 0)
+    , repeatEdited = False
     , warnings = []
     }
 
@@ -164,7 +183,7 @@ enter ctx query target model =
     in
     case target of
         Nothing ->
-            ( { fresh | form = prefill query (newForm ctx), base = Remote.NotAsked }, zonesCmd )
+            ( synced (Settings.locale ctx.settings) { fresh | form = prefill query (newForm ctx), base = Remote.NotAsked }, zonesCmd )
 
         Just t ->
             ( { fresh | base = Remote.Loading }, Cmd.batch [ zonesCmd, EventEdit.get t.calendarId t.eventId GotBase ] )
@@ -239,7 +258,7 @@ fill e state =
         |> Form.set fields.endDate (dateOf e.end)
         |> Form.set fields.endTime (timeOf e.end)
         |> Form.set fields.zone (Just e.zone)
-        |> Form.set fields.guests e.guests
+        |> Form.setOptions fields.guests (List.map (\g -> Select.option g g) e.guests)
         |> Form.set fields.location e.location
         |> Form.set fields.visibility (Just e.visibility)
         |> Form.set fields.description e.description
@@ -310,8 +329,36 @@ update ctx msg model =
             let
                 ( state, cmd ) =
                     Form.update form inner model.form
+
+                text =
+                    Form.query fields.guests state
             in
-            ( { model | form = state }, Cmd.map FormMsg cmd, [] )
+            if text == Form.query fields.guests model.form then
+                ( synced (Settings.locale ctx.settings) { model | form = state }, Cmd.map FormMsg cmd, [] )
+
+            else
+                searchGuests text (synced (Settings.locale ctx.settings) { model | form = state })
+                    |> (\( m, c ) -> ( m, Cmd.batch [ Cmd.map FormMsg cmd, c ], [] ))
+
+        RepeatMsg inner ->
+            let
+                ( picker, cmd ) =
+                    RecurrencePicker.update inner model.repeat
+
+                changed =
+                    Maybe.map Recurrence.toRRule (RecurrencePicker.value picker) /= Maybe.map Recurrence.toRRule (RecurrencePicker.value model.repeat)
+            in
+            ( synced (Settings.locale ctx.settings) { model | repeat = picker, repeatEdited = model.repeatEdited || changed }, Cmd.map RepeatMsg cmd, [] )
+
+        RetryGuests ->
+            searchGuests (Form.query fields.guests model.form) model |> (\( m, c ) -> ( m, c, [] ))
+
+        GotGuests text result ->
+            if text /= Form.query fields.guests model.form then
+                ( model, Cmd.none, [] )
+
+            else
+                ( { model | found = Remote.settle model.found (Result.mapError Api.toProblem result) }, Cmd.none, [] )
 
         Save ->
             if saving model then
@@ -326,7 +373,7 @@ update ctx msg model =
                     Just r ->
                         let
                             body =
-                                EventEdit.encode (toBody (Remote.toMaybe model.base) ctx.user.email r.values)
+                                EventEdit.encode (withRule model (toBody (Remote.toMaybe model.base) ctx.user.email r.values))
 
                             ( keys, key ) =
                                 WriteKey.for (targetPath model.target) body model.keys
@@ -349,7 +396,7 @@ update ctx msg model =
             in
             case result of
                 Ok saved ->
-                    ( { model | form = Form.markClean state, keys = WriteKey.confirm model.keys, warnings = saved.warnings }
+                    ( { model | form = Form.markClean state, repeatEdited = False, keys = WriteKey.confirm model.keys, warnings = saved.warnings }
                     , Cmd.map FormMsg cmd
                     , Notify Theme.Success said
                         :: (if List.isEmpty saved.warnings then
@@ -361,7 +408,11 @@ update ctx msg model =
                     )
 
                 Err failure ->
-                    if failure.status == 409 then
+                    if failure.status == 401 then
+                        -- The session ended with the draft open: the shell asks for a sign-in and keeps this page.
+                        ( { model | form = state }, Cmd.map FormMsg cmd, [ SessionLost ] )
+
+                    else if failure.status == 409 then
                         case model.target of
                             Just t ->
                                 ( { model | form = state, latest = Remote.refresh model.latest }
@@ -378,7 +429,7 @@ update ctx msg model =
         GotBase result ->
             case result of
                 Ok stored ->
-                    ( { model | base = Remote.Loaded stored, form = fill stored (Form.init form) }, Cmd.none, [] )
+                    ( synced (Settings.locale ctx.settings) { model | base = Remote.Loaded stored, form = fill stored (Form.init form), repeat = repeatFor stored, repeatEdited = False }, Cmd.none, [] )
 
                 Err failure ->
                     ( { model | base = Remote.Failed (Api.toProblem failure) }, Cmd.none, [] )
@@ -414,6 +465,82 @@ update ctx msg model =
 
         Retry ->
             enter ctx "" model.target model |> (\( m, c ) -> ( m, c, [] ))
+
+
+{-| The picker follows the start date, and its problem is the form's (`Form.outside`), so a
+rule that cannot be saved stops Save and lands in the summary.
+-}
+synced : Locale -> Model -> Model
+synced locale model =
+    let
+        picker =
+            case Form.get fields.startDate model.form of
+                Just day ->
+                    RecurrencePicker.setStart day model.repeat
+
+                Nothing ->
+                    model.repeat
+
+        problems =
+            case RecurrencePicker.problem picker of
+                Just problem ->
+                    [ { field = "event-repeat", label = Locale.pick locale { en = "Repeats", nb = "Gjentas" }, message = RecurrencePicker.problemText locale problem, step = Nothing } ]
+
+                Nothing ->
+                    []
+    in
+    { model | repeat = picker, form = Form.outside form problems model.form }
+
+
+repeatFor : Editor -> RecurrencePicker.State
+repeatFor stored =
+    let
+        start =
+            dateOf stored.start |> Maybe.withDefault (Date.fromEpochDay 0)
+    in
+    RecurrencePicker.init "event-repeat" start
+        |> RecurrencePicker.setValue
+            (Recurrence.fromRRule { start = start } stored.rrule |> Result.toMaybe
+                |> Maybe.andThen
+                    (\r ->
+                        if stored.rrule == "" then
+                            Nothing
+
+                        else
+                            Just r
+                    )
+            )
+
+
+{-| The rule to save: the picker's, or the stored one the picker cannot read (kept as it was).
+-}
+withRule : Model -> EventEdit.Body -> EventEdit.Body
+withRule model body =
+    case RecurrencePicker.value model.repeat of
+        Just rule ->
+            { body | rrule = Recurrence.toRRule rule }
+
+        Nothing ->
+            case Remote.toMaybe model.base of
+                Just stored ->
+                    case Recurrence.fromRRule { start = RecurrencePicker.start model.repeat } stored.rrule of
+                        Ok _ ->
+                            { body | rrule = "" }
+
+                        Err _ ->
+                            { body | rrule = stored.rrule }
+
+                Nothing ->
+                    { body | rrule = "" }
+
+
+searchGuests : String -> Model -> ( Model, Cmd Msg )
+searchGuests text model =
+    if String.length text < 2 then
+        ( { model | found = Remote.NotAsked }, Cmd.none )
+
+    else
+        ( { model | found = Remote.refresh model.found }, EventEdit.people text (GotGuests text) )
 
 
 targetPath : Target -> String
@@ -572,8 +699,9 @@ editor ctx locale model =
                 , Form.timePicker bound fields.endTime []
                 ]
             , Form.select bound fields.zone zoneOptions []
-            , Form.tagInput bound fields.guests []
+            , Form.multiSelect bound fields.guests model.found [ MultiSelect.serverSearch, MultiSelect.onRetry RetryGuests ]
             , Form.textInput bound fields.location []
+            , RecurrencePicker.view RepeatMsg [ RecurrencePicker.label (Locale.pick locale { en = "Repeats", nb = "Gjentas" }), RecurrencePicker.settings ctx.settings ] model.repeat
             , Form.select bound fields.visibility visibilities []
             , Form.textArea bound fields.description [ TextArea.rows 4 ]
             , FormLayout.unsavedFlag [] (Form.isDirty model.form)

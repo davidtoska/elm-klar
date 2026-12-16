@@ -1,5 +1,5 @@
 module App exposing
-    ( Auth(..), Model, Msg(..)
+    ( Auth(..), Model, Msg(..), Source(..)
     , contextOf, contextFor, anyContext, isSignedIn, working
     , calendarShortcuts, missingPermission, inviteCount
     )
@@ -7,19 +7,21 @@ module App exposing
 {-| The shell's model and messages, and the questions the update and the view both ask of
 them. Moved out of `Main` (N9, B25) so `Main` stays under 600 lines.
 
-@docs Auth, Model, Msg
+@docs Auth, Model, Msg, Source
 @docs contextOf, contextFor, anyContext, isSignedIn, working
 @docs calendarShortcuts, missingPermission, inviteCount
 
 -}
 
 import Api exposing (User)
+import Browser
 import Browser.Navigation as Nav
 import Clock
 import Context exposing (Context)
 import Dialogs
 import Gcal exposing (Event)
 import Klar.AppShell as AppShell
+import Klar.LeaveGuard as LeaveGuard
 import Klar.Menu as Menu
 import Klar.Remote exposing (Problem, Remote)
 import Klar.Settings as Settings
@@ -74,7 +76,14 @@ type alias Model =
     , eventsQuery : String
     , eventPage : EventDetailPage.Model
     , eventEdit : EventEditPage.Model
+    , guard : LeaveGuard.Guard Source Route
     }
+
+
+{-| What can hold unsaved work: the event editor.
+-}
+type Source
+    = EditorSource
 
 
 
@@ -83,6 +92,8 @@ type alias Model =
 
 type Msg
     = ShellMsg AppShell.Msg
+    | LinkClicked Browser.UrlRequest
+    | GuardMsg LeaveGuard.Msg
     | ToastMsg Toast.Msg
     | ClockMsg Clock.Msg
     | GotConfig (Result Problem { googleClientId : String, demo : List User })
