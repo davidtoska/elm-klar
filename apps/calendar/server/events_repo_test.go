@@ -227,7 +227,7 @@ func TestMirrorCalendarUsesProjection(t *testing.T) {
 }
 
 func TestHorizonIsExtended(t *testing.T) {
-	h := host(t, filepath.Join(t.TempDir(), "horizon.sqlite"), "", false, "")
+	h := hostSized(t, filepath.Join(t.TempDir(), "horizon.sqlite"), "", false, "", "standard") // no demo data: only the 18-month horizon of the standard size
 	org := h.register("Hal Horizon", "hal@example.org")
 	ev, _ := h.call("POST", primaryEvents(), org, object{"summary": "Endless", "start": object{"dateTime": "2026-12-14T09:00:00", "timeZone": "Europe/Oslo"}, "end": object{"dateTime": "2026-12-14T09:30:00", "timeZone": "Europe/Oslo"}, "recurrence": []string{"RRULE:FREQ=WEEKLY"}}, 200)
 	id := str(ev["id"])

@@ -21,13 +21,21 @@ type testHost struct {
 	prefix string
 }
 
+// host opens a test server on the small seed (60 directory people, 400 tasks): the
+// suite stays under a minute. Tests that need the standard size call hostSized.
 func host(t *testing.T, file, prefix string, demo bool, legacy string) *testHost {
+	t.Helper()
+	return hostSized(t, file, prefix, demo, legacy, "small")
+}
+
+func hostSized(t *testing.T, file, prefix string, demo bool, legacy, size string) *testHost {
 	t.Helper()
 	s, err := openStore(file)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { s.db.Close() })
+	s.seedSize = size
 	if err = s.initialize(legacy, demo); err != nil {
 		t.Fatal(err)
 	}

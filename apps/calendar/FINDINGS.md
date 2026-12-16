@@ -192,3 +192,14 @@ page is `Page/Calendar.elm` (state, update) and `Page/Calendar/View.elm`; the ed
 `Work.elm` and `Navigation.elm` hold the rest of the shell state; `Workplace/View.elm` is the
 workplace view. Pages ask the shell for things through `Context.Out`. No library gap found.
 Left: `Api/Calendar.elm` (Api.elm is 740 lines, under the limit).
+
+## N7a: seed sizes, company, series (16 Dec 2026)
+
+Friction, no library gap. The Go suite took 262-451 s under load because every test called
+`host(..., demo=true)` and so seeded 5 006 people and 30 000 tasks. `host` now seeds the `small`
+size and `hostSized` takes a size; only `TestStandardSeedKeepsWorkplaceNumbers` uses `standard`
+(skipped by `-short`): `-short` now takes about 45 s. The workplace-number assertions of the
+contract test (5 006, 30 000, Engineering over 500) moved into that test. `TestHorizonIsExtended`
+needs the 18-month horizon of the standard size, so it opens `hostSized(..., "standard")` without
+demo data. Standard seed first start: 3.8 s; `full` not measured. Left for N7b: replies, edge
+cases, demo fixtures.

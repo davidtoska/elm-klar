@@ -147,6 +147,15 @@ the items below, so no slice changes them; `TestFrozenLaunchContract` and
 - Element ids and English texts the browser files click (plan section 0.1), the focus and Escape
   behaviour of `#create-event`, and no console error except the 401 of `auth/me`.
 
+### Seed sizes and tests (N7a)
+
+`--seed-size small|standard|full` (see the flag table). Migrations 8 `company` (sites, resources) and
+9 `employee columns` run before the seed; `GET api/sites` lists the sites. Go tests use the `small`
+seed (`host`), so `go test ./server -short` takes about 45 s (was 262-451 s under load). The
+standard size is seeded once, by `TestStandardSeedKeepsWorkplaceNumbers` (skipped with `-short`):
+first start 3.8 s, 5 006 people, 30 000 tasks, six entries in `demo`, Gro Aasen in `demoMore`.
+`TestSmallSeedBudget`: company and series of the small seed in 35 ms, 1 521 occurrences.
+
 ### Against the bar
 
 Numbers of COMMON 2.2 as they are after N0 (measured 14 Dec 2026):
@@ -155,7 +164,7 @@ Numbers of COMMON 2.2 as they are after N0 (measured 14 Dec 2026):
 | --- | --- | --- |
 | Routed screens | 24+ | 4 fragment pages |
 | Application code, Elm + Go | 18 000+ | about 12 400 (Go 4 530 + new, Elm 7 751) |
-| Seed | 50 000+ largest table | 30 000 tasks, 5 006 people, 2 400 meetings |
+| Seed | 50 000+ largest table | 30 000 tasks, 5 006 people, 2 400 department meetings plus company series (N7a); standard seed starts in 3.8 s on an idle machine (measured 16 Dec, `go test -v -run TestStandardSeed`); `full` not measured |
 | Roles / permissions | 4+ / 12+ | 4 organisation roles, legacy checks; 17 permissions planned (N4a) |
 | Demo users | 6+ | 6 |
 | Go tests | 60+ | 54 `func Test` (N6a added 5 in `events_repo_test.go`) |

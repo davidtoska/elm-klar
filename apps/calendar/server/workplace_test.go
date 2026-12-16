@@ -26,9 +26,21 @@ func workRecord(t *testing.T, h *testHost, id string) workTask {
 	}
 	return task
 }
-func TestWorkplaceScaleQueriesAndPersistence(t *testing.T) {
+
+// TestStandardSeedKeepsWorkplaceNumbers is the one test that seeds the standard size
+// (5 006 people, 30 000 tasks); the numbers are the ones the frozen browser files assert.
+func TestStandardSeedKeepsWorkplaceNumbers(t *testing.T) {
+	if testing.Short() {
+		t.Skip("standard seed size: run without -short")
+	}
 	file := filepath.Join(t.TempDir(), "enterprise.sqlite")
-	h := host(t, file, "/calendar-app", true, "")
+	began := time.Now()
+	h := hostSized(t, file, "/calendar-app", true, "", "standard")
+	t.Logf("standard seed, first start: %s", time.Since(began))
+	config, _ := h.call("GET", "/config.json", "", nil, 200)
+	check(t, len(objects(config["demo"])) == 6, "six entries in demo")
+	more := objects(config["demoMore"])
+	check(t, len(more) == 1 && str(more[0]["email"]) == "employee5000@example.test", "Gro Aasen in demoMore")
 	ada := h.login("ada@example.com")
 	h.call("GET", "/api/workplace", "", nil, 401)
 	start := time.Now()
@@ -66,7 +78,12 @@ func TestWorkplaceScaleQueriesAndPersistence(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(t, strings.Contains(plan, "work_task_assignee"), "assignee filter uses index")
-	reopened := host(t, file, "/calendar-app", true, "")
+	var engineering int
+	if err := h.app.store.db.QueryRow("SELECT COUNT(*) FROM work_employees WHERE department='Engineering'").Scan(&engineering); err != nil {
+		t.Fatal(err)
+	}
+	check(t, engineering > 500, "Engineering has more than 500 employees")
+	reopened := hostSized(t, file, "/calendar-app", true, "", "standard")
 	restored, _ := reopened.call("GET", "/api/workplace", ada, nil, 200)
 	check(t, number(restored["total"]) == 30000, "restart does not reseed")
 }

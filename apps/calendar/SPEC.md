@@ -108,8 +108,24 @@ roles, calendar ACL). `permissions.go` arrives in N4a.
   start at most 18 months ahead.
 - Migrations: the legacy `CREATE TABLE IF NOT EXISTS` functions are version 1; later migrations
   append to a Go list (N4a) and are never edited. Tables per slice are in plan section 3.
-- Seed: three sizes (`small`, `standard`, `full`); today the app has the `standard` data
-  (5 006 people, 30 000 tasks, 2 400 department meetings), seeded by `--demo`.
+- Seed (N7a, 16 Dec): `--seed-size small|standard|full`, default `standard`. `small`: 60 directory
+  people, 400 tasks, 3 sites, 10 rooms, 24 people with calendars; `standard`: 5 006 people,
+  30 000 tasks, 6 sites, 20 rooms, 60 people with calendars, 2 400 department meetings; `full`:
+  1 200 people with calendars, 80 rooms. Ids come from a PCG (20260101, 7); the same clock gives
+  the same seed. Migration 8 `company`: `sites`, `resources` (rooms; a room has no calendar row,
+  its bookings are the events it attends), holiday calendars (`kind='holiday'`, hidden from the
+  legacy calendar list). Migration 9 `employee columns`: `work_employees` + `site_id`, `zone`,
+  `title`, `manager_email`, `team`, `has_calendar`, `active`, `working_hours`, `version`. Gated by
+  `company-v1` and `meetings-v1`, so an older database is topped up at start. Series carry holiday
+  EXDATEs; rooms are never double-booked (`TestSeedRoomsNeverOverlap`). Company name
+  "Solvarden Group AS" in `api/session`; `config.json` `demoMore` holds Gro Aasen
+  (`employee5000@example.test`, role `facilities`).
+- `GET api/sites` (`room.read`): `{items, total}` of the company's sites (id, name, city, zone,
+  country, address, version); the session carries the site zones. `occurrences?holidays=1` adds
+  the holiday calendars of the user's country.
+- Go tests seed the `small` size by default (`host` in `server_test.go`); only
+  `TestStandardSeedKeepsWorkplaceNumbers` seeds `standard` (`hostSized`) and is skipped with
+  `-short`. The frozen browser files run on the standard seed.
 - Clock: `--clock` (demo only) takes an RFC 3339 instant or a date read as 00:00 Europe/Oslo and
   starts the server clock there (`resolveClock`, N0). `now()` for new code is `application.clock()`.
 

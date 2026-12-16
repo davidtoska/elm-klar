@@ -128,17 +128,6 @@ func TestFrozenLaunchContract(t *testing.T) {
 		h.app.store.db.Close()
 		restarted := host(t, file, prefix, true, "")
 		restarted.call("GET", "/auth/me", cookie, nil, 200)
-
-		// The workplace numbers the frozen browser files assert.
-		data, _ := restarted.call("GET", "/api/workplace", restarted.login("ada@example.com"), nil, 200)
-		check(t, number(obj(data["stats"])["employees"]) == 5006, "stats.employees is 5006")
-		check(t, number(obj(data["stats"])["tasks"]) == 30000, "stats.tasks is 30000")
-		check(t, len(objects(data["tasks"])) == 25, "25 tasks per page")
-		var engineering int
-		if err := restarted.app.store.db.QueryRow("SELECT COUNT(*) FROM work_employees WHERE department='Engineering'").Scan(&engineering); err != nil {
-			t.Fatal(err)
-		}
-		check(t, engineering > 500, "Engineering has more than 500 employees")
 	}
 }
 

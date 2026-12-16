@@ -173,6 +173,7 @@ func TestMigrationsAreIdempotent(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		s.seedSize = "small"
 		if err = s.initialize("", true); err != nil {
 			t.Fatal(err)
 		}
