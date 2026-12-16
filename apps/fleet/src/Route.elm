@@ -11,6 +11,7 @@ that own those screens (F23, F25 and later).
 -}
 
 import Copy
+import Copy.Customers as CustomerWords
 import Copy.Dispatch as Dispatch
 import Copy.Driver as Driver
 import Copy.Exceptions as ExceptionWords
@@ -69,6 +70,18 @@ title locale route =
         Dispatch _ _ ->
             Dispatch.word locale "title"
 
+        Customers ->
+            CustomerWords.word locale "title"
+
+        CustomerShow _ ->
+            CustomerWords.word locale "title"
+
+        CustomerNew ->
+            CustomerWords.word locale "title"
+
+        CustomerEdit _ ->
+            CustomerWords.word locale "title"
+
         Vehicles ->
             Copy.vehicles locale
 
@@ -106,6 +119,10 @@ type Route
     | Plan String (Maybe Int)
     | PlanSheets String Int
     | Dispatch String (Maybe Int)
+    | Customers
+    | CustomerShow Int
+    | CustomerNew
+    | CustomerEdit Int
     | Vehicles
     | Exceptions
     | ExceptionShow Int
@@ -144,6 +161,10 @@ parser =
         , Parser.map Plan (Parser.s "plan" </> Parser.string <?> Query.int "depot")
         , Parser.map Dispatch (Parser.s "dispatch" </> Parser.string <?> Query.int "depot")
         , Parser.map PlanSheets (Parser.s "print" </> Parser.s "run-sheets" </> Parser.string </> Parser.int)
+        , Parser.map Customers (Parser.s "customers")
+        , Parser.map CustomerNew (Parser.s "customers" </> Parser.s "new")
+        , Parser.map CustomerEdit (Parser.s "customers" </> Parser.int </> Parser.s "edit")
+        , Parser.map CustomerShow (Parser.s "customers" </> Parser.int)
         , Parser.map Vehicles (Parser.s "vehicles")
         , Parser.map Exceptions (Parser.s "exceptions")
         , Parser.map ExceptionShow (Parser.s "exceptions" </> Parser.int)
@@ -197,6 +218,18 @@ toPath route =
 
         PlanSheets day depot ->
             "/print/run-sheets/" ++ day ++ "/" ++ String.fromInt depot
+
+        Customers ->
+            "/customers"
+
+        CustomerShow id ->
+            "/customers/" ++ String.fromInt id
+
+        CustomerNew ->
+            "/customers/new"
+
+        CustomerEdit id ->
+            "/customers/" ++ String.fromInt id ++ "/edit"
 
         Vehicles ->
             "/vehicles"
@@ -266,6 +299,18 @@ key route =
 
         Dispatch _ _ ->
             "dispatch"
+
+        Customers ->
+            "customers"
+
+        CustomerShow _ ->
+            "customers"
+
+        CustomerNew ->
+            "customers"
+
+        CustomerEdit _ ->
+            "customers"
 
         Vehicles ->
             "vehicles"

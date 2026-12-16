@@ -35,6 +35,10 @@ var f2WriteRoutes = map[string]bool{
 	"POST /api/exceptions/{id}/assign":      true,
 	"POST /api/exceptions/{id}/resolve":     true,
 	"POST /api/exceptions/acknowledge":      true,
+	// the customer writes of F21 are hit by customers_test.go
+	"POST /api/customers":                 true,
+	"PUT /api/customers/{id}":             true,
+	"POST /api/customers/{id}/deactivate": true,
 	// the run sheet of F13 is hit by stops_test.go
 	"POST /api/stops/{id}/arrive":   true,
 	"POST /api/stops/{id}/complete": true,

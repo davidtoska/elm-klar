@@ -97,12 +97,16 @@ test('C3 route sweep: the app signs in and shows orders and vehicles', { timeout
   const firstOrder = orders.body.items[0].number;
   const firstPlate = vehicles.body.items[0].plate;
   const firstRoute = (await api(server.url, cookie, 'GET', '/api/routes?pageSize=1')).body.items[0];
+  const firstCustomer = (await api(server.url, cookie, 'GET', '/api/customers?pageSize=1')).body.items[0];
   const routes = [
     ['/', 'Dashboard', null],
     ['/orders', 'Orders', firstOrder],
     ['/routes', 'Routes', firstRoute.code],
     [`/routes/${firstRoute.id}`, firstRoute.code, 'Stops in sequence'],
     [`/routes/${firstRoute.id}/sequence`, `Stop sequence of ${firstRoute.code}`, 'Unplanned orders of the day'],
+    ['/customers', 'Customers', firstCustomer.number],
+    [`/customers/${firstCustomer.id}`, firstCustomer.name, 'Site addresses'],
+    ['/customers/new', 'New customer', null],
     ['/vehicles', 'Vehicles', firstPlate],
     ['/exceptions', 'Exceptions', null],
     ['/settings', 'Settings', null],

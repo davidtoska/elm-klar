@@ -8,6 +8,7 @@ button of the top bar.
 import Api exposing (DemoUser, User)
 import Context exposing (Context)
 import Copy
+import Copy.Customers as CustomerWords
 import Copy.Dispatch as Dispatch
 import Copy.Driver as Driver
 import Copy.Exceptions as ExceptionWords
@@ -163,6 +164,11 @@ entries ctx role openCount =
                     [ item Route.Exceptions (ExceptionWords.title locale) Icon.warning
                         |> (\entry -> Maybe.map (\n -> SideNav.withCount n entry) openCount |> Maybe.withDefault entry)
                     ]
+
+                  else
+                    []
+                , if List.member role [ "admin", "manager", "dispatcher", "viewer" ] then
+                    [ item Route.Customers (CustomerWords.word locale "title") Icon.users ]
 
                   else
                     []

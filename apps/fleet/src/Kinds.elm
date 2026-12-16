@@ -1,10 +1,11 @@
-module Kinds exposing (orders, routes, vehicles)
+module Kinds exposing (customers, orders, routes, vehicles)
 
 {-| What differs between the server lists of Fleet (`Lists.Kind`): the resource, the page's path,
 the parameters the list owns, the row decoder and what a quick filter does.
 -}
 
 import Api exposing (Order, Vehicle)
+import Api.Customers as Customers
 import Api.Routes as Routes
 import Klar.Date as Date
 import Lists
@@ -15,6 +16,25 @@ import Time
 orders : Time.Zone -> Time.Posix -> Lists.Kind Order
 orders zone now =
     { name = "orders", path = Route.toPath Route.Orders, params = [ "status", "window", "from", "to", "depot" ], decoder = Api.orderDecoder, quick = Lists.quick zone now }
+
+
+customers : Lists.Kind Customers.Row
+customers =
+    { name = "customers"
+    , path = Route.toPath Route.Customers
+    , params = [ "status", "segment" ]
+    , decoder = Customers.rowDecoder
+    , quick =
+        \name params ->
+            Api.withParam "segment"
+                (if name == "all" then
+                    Nothing
+
+                 else
+                    Just name
+                )
+                params
+    }
 
 
 vehicles : Lists.Kind Vehicle

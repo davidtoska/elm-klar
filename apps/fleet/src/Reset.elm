@@ -1,12 +1,15 @@
-module Reset exposing (expireFailure, expireOnMaybe, forgetLists)
+module Reset exposing (customersStep, expireFailure, expireOnMaybe, forgetLists, landList)
 
 {-| What Main does when the server ends a session or the person changes: nothing the last user
 loaded stays.
 -}
 
 import Api exposing (Failure)
+import Browser.Navigation as Nav
+import CustomerPages
 import DriverPages
 import Kinds
+import Klar.LeaveGuard as LeaveGuard
 import Klar.Remote as Remote
 import Lists
 import Live
@@ -15,7 +18,7 @@ import Page.Dashboard as PageDashboard
 import Page.Exceptions as PageExceptions
 import RoutePages
 import Time
-import Types exposing (Model)
+import Types exposing (Model, Msg(..))
 
 
 expireOnMaybe : Maybe Failure -> Model -> Model
@@ -40,6 +43,7 @@ forgetLists model =
         | dashboard = PageDashboard.init
         , orders = Lists.init (Kinds.orders Time.utc model.now)
         , vehicles = Lists.init Kinds.vehicles
+        , customers = CustomerPages.init
         , routes = RoutePages.init
         , exceptions = PageExceptions.init model.seed
         , exceptionCount = Nothing
@@ -50,3 +54,35 @@ forgetLists model =
         , live = Live.init
         , notices = Notices.init
     }
+
+
+{-| What a list asks of Main: remember the query, write the address, end a session that the
+server ended.
+-}
+landList : Lists.Out -> Model -> Cmd Msg -> ( Model, Cmd Msg )
+landList out model cmd =
+    ( { model | query = out.query } |> expireOnMaybe out.expired
+    , Cmd.batch [ cmd, Maybe.map (Nav.replaceUrl model.key) out.address |> Maybe.withDefault Cmd.none ]
+    )
+
+
+{-| A step of the customer screens: the list's own request, the leave guard follows the form, an address
+after a save, and a 401 ends the session.
+-}
+customersStep : Model -> CustomerPages.Step -> ( Model, Cmd Msg )
+customersStep model step =
+    let
+        ( landed, cmd ) =
+            landList step.out { model | customers = step.model } (Cmd.map CustomersMsg step.cmd)
+
+        guarded =
+            case step.dirty of
+                Just flag ->
+                    { landed | guard = LeaveGuard.setDirty () flag landed.guard }
+
+                Nothing ->
+                    landed
+    in
+    ( expireOnMaybe step.expired guarded
+    , Cmd.batch [ cmd, Maybe.map (Nav.pushUrl model.key) step.go |> Maybe.withDefault Cmd.none ]
+    )

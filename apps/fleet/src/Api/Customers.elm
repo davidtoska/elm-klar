@@ -1,4 +1,4 @@
-module Api.Customers exposing (AddressRow, Hit, addressesDecoder, addressesUrl, hitsDecoder, searchUrl)
+module Api.Customers exposing (AddressRow, Detail, Hit, Row, Site, Stats, TrailEntry, addressesDecoder, addressesUrl, detailDecoder, hitsDecoder, rowDecoder, searchUrl, statsDecoder)
 
 {-| What the order form asks for besides the order: the customers that match what the person
 types (`Select.serverSearch`, at most 25) and the addresses of one customer.
@@ -82,3 +82,124 @@ addressRow =
         (D.field "street" D.string)
         (D.field "postalCode" D.string)
         (D.field "city" D.string)
+
+
+
+-- THE CUSTOMER PAGES (F21)
+
+
+{-| A customer as the list and the detail show it.
+-}
+type alias Row =
+    { id : Int
+    , number : String
+    , name : String
+    , orgNo : String
+    , segment : String
+    , contact : String
+    , phone : String
+    , email : String
+    , serviceClass : String
+    , invoiceRef : String
+    , note : String
+    , active : Bool
+    , orders : Int
+    , version : Int
+    }
+
+
+{-| A site address of a customer; `uses` is how many orders go to it.
+-}
+type alias Site =
+    { id : Int
+    , label : String
+    , street : String
+    , postalCode : String
+    , city : String
+    , depotId : Int
+    , depotName : String
+    , accessNote : String
+    , uses : Int
+    }
+
+
+type alias TrailEntry =
+    { at : Int, userName : String, summary : String }
+
+
+type alias Detail =
+    { row : Row
+    , sites : List Site
+    , recipientCount : Int
+    , trail : List TrailEntry
+    }
+
+
+type alias Stats =
+    { orders90 : Int
+    , onTimeRate : Maybe Float
+    , failedRate : Maybe Float
+    , revenueMinor : Int
+    , weeks : List ( String, Int )
+    }
+
+
+required : String -> Decoder a -> Decoder (a -> b) -> Decoder b
+required name decoder =
+    D.map2 (|>) (D.field name decoder)
+
+
+rowDecoder : Decoder Row
+rowDecoder =
+    D.succeed Row
+        |> required "id" D.int
+        |> required "number" D.string
+        |> required "name" D.string
+        |> required "orgNo" D.string
+        |> required "segment" D.string
+        |> required "contact" D.string
+        |> required "phone" D.string
+        |> required "email" D.string
+        |> required "serviceClass" D.string
+        |> required "invoiceRef" D.string
+        |> required "note" D.string
+        |> required "active" D.bool
+        |> required "orders" D.int
+        |> required "version" D.int
+
+
+siteDecoder : Decoder Site
+siteDecoder =
+    D.succeed Site
+        |> required "id" D.int
+        |> required "label" D.string
+        |> required "street" D.string
+        |> required "postalCode" D.string
+        |> required "city" D.string
+        |> required "depotId" D.int
+        |> required "depotName" D.string
+        |> required "accessNote" D.string
+        |> required "uses" D.int
+
+
+detailDecoder : Decoder Detail
+detailDecoder =
+    D.map4 Detail
+        rowDecoder
+        (D.field "addresses" (D.list siteDecoder))
+        (D.field "recipientCount" D.int)
+        (D.field "trail"
+            (D.list
+                (D.map3 TrailEntry (D.field "at" D.int) (D.field "userName" D.string) (D.field "summary" D.string))
+            )
+        )
+
+
+statsDecoder : Decoder Stats
+statsDecoder =
+    D.succeed Stats
+        |> required "orders90" D.int
+        |> required "onTimeRate" (D.nullable D.float)
+        |> required "failedRate" (D.nullable D.float)
+        |> required "revenueMinor" D.int
+        |> required "weeks" (D.list (D.map2 Tuple.pair (D.field "weekStart" D.string) (D.field "orders" D.int)))

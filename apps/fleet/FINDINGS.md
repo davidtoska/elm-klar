@@ -218,3 +218,14 @@ where, workaround. Slice 1 and 2 only; extend as the app grows.
 - Notifications use the audit time of the `since` row to decide whether the feed names `notification` (no audit row per notification).
 - Main.elm is 577 lines: `expireFailure`, `expireOnMaybe` and `forgetLists` moved to `Reset.elm`.
 - Browser case: `scripts/browser-notices.test.mjs` (add to `browserTests` in apps.json).
+
+## F21 Customers (16 Dec 2026)
+
+- KLAR GAP: the customer form's 409 does not use `ConflictResolver` (same reason as finding 138: it compares text only, and the form has rows and a masked field). The page keeps the draft, says someone else changed the customer, and "Take the latest version" fetches theirs as the new base so the next save carries their version. A `Form.conflictField` would let it show both versions per field.
+- `Spec.rows` has no hidden field, so a stored address row carries its server id in an ordinary text field (`rowId`) that the form never draws; `Declaration.encode` sends it as `id`. A `Spec.hidden` would remove that.
+- The DOM id of a row's field counts from 1 (`customer-addresses-1-postal-code`) while the server's path for the same row counts from 0 (`addresses.0.postalCode`); `Spec.serverKey "addresses"` maps one to the other correctly, but a browser test must use the DOM id.
+- `ConfirmDialog.consequences` takes a list of lines, not a string.
+- The `Lists` glue has one `status` control; the customers list uses it for active/inactive and puts the segment in quick buttons (`Lists.Quick`), which is a second filter without a second control.
+- Main.elm is 582 lines: `landList` and the customers' step moved to `Reset.elm`; the customer screens live in `CustomerPages.elm` (the pattern of `DriverPages` and `RoutePages`).
+- Browser cases: `scripts/browser-customers.test.mjs` (add to `browserTests` in apps.json); C3 in `browser.test.mjs` now visits `/customers`, a customer and `/customers/new`.
+- `public/main.js` is 4.9 MB with `--optimize` (the bar is 3.5 MB).

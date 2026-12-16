@@ -4,6 +4,7 @@ import Api exposing (Failure, Order, User, Vehicle)
 import Browser
 import Browser.Navigation as Nav
 import Copy.OrderForm as FormWords
+import CustomerPages
 import DriverPages
 import Json.Decode as D
 import Json.Encode as E
@@ -24,12 +25,12 @@ import Page.Order as PageOrder
 import Page.OrderForm as PageOrderForm
 import Page.SignIn as PageSignIn
 import Preferences
-import Reset exposing (expireFailure, expireOnMaybe, forgetLists)
+import Reset exposing (customersStep, expireFailure, expireOnMaybe, forgetLists, landList)
 import Route exposing (Route)
 import RoutePages
 import Task
 import Time
-import Types exposing (Model, Msg(..), context, navigation, place, routesEnv)
+import Types exposing (Model, Msg(..), context, customersEnv, navigation, place, routesEnv)
 import Url exposing (Url)
 import View
 
@@ -77,6 +78,7 @@ init flags url key =
       , query = Maybe.withDefault "" url.query
       , orders = Lists.init (Kinds.orders Time.utc (Time.millisToPosix 0))
       , vehicles = Lists.init Kinds.vehicles
+      , customers = CustomerPages.init
       , routes = RoutePages.init
       , exceptions = PageExceptions.init (D.decodeValue (D.field "seed" D.string) flags |> Result.withDefault "page")
       , exceptionCount = Nothing
@@ -267,6 +269,9 @@ update msg model =
 
         VehiclesMsg inner ->
             vehiclesStep model (Lists.update Kinds.vehicles (place model Route.Vehicles) inner model.vehicles)
+
+        CustomersMsg inner ->
+            customersStep model (CustomerPages.update (customersEnv model) (context model) inner model.customers)
 
         ExceptionsMsg inner ->
             let
@@ -477,12 +482,22 @@ enter model =
                     enterDriver model
 
                 _ ->
-                    -- the routes list, a route and its run sheet, for a person who may read routes
-                    if List.member (Route.key model.route) [ "routes", "plan", "dispatch" ] && List.member "route.read" user.permissions then
-                        routesStep model (RoutePages.enter (routesEnv model) model.route model.routes)
+                    if Route.key model.route == "customers" && List.member "customer.read" user.permissions then
+                        customersStep model (CustomerPages.enter (customersEnv model) model.route model.customers)
 
                     else
-                        ( model, Cmd.none )
+                        enterOther user model
+
+
+{-| The routes list, a route and its run sheet, for a person who may read routes.
+-}
+enterOther : User -> Model -> ( Model, Cmd Msg )
+enterOther user model =
+    if List.member (Route.key model.route) [ "routes", "plan", "dispatch" ] && List.member "route.read" user.permissions then
+        routesStep model (RoutePages.enter (routesEnv model) model.route model.routes)
+
+    else
+        ( model, Cmd.none )
 
 
 
@@ -551,16 +566,6 @@ ordersStep model ( page, cmd, out ) =
 vehiclesStep : Model -> ( Lists.Page Vehicle, Cmd (Lists.Msg Vehicle), Lists.Out ) -> ( Model, Cmd Msg )
 vehiclesStep model ( page, cmd, out ) =
     landList out { model | vehicles = page } (Cmd.map VehiclesMsg cmd)
-
-
-{-| What a list asks of Main: remember the query, write the address, end a session that the
-server ended.
--}
-landList : Lists.Out -> Model -> Cmd Msg -> ( Model, Cmd Msg )
-landList out model cmd =
-    ( { model | query = out.query } |> expireOnMaybe out.expired
-    , Cmd.batch [ cmd, Maybe.map (Nav.replaceUrl model.key) out.address |> Maybe.withDefault Cmd.none ]
-    )
 
 
 

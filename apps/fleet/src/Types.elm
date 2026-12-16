@@ -1,4 +1,4 @@
-module Types exposing (Model, Msg(..), context, navigation, place, routesEnv)
+module Types exposing (Model, Msg(..), context, customersEnv, navigation, place, routesEnv)
 
 {-| The model and the messages of Main, in a module of their own so that `View` can read them.
 -}
@@ -8,6 +8,7 @@ import Api.Exceptions as ApiExceptions
 import Browser
 import Browser.Navigation as Nav
 import Context exposing (Context)
+import CustomerPages
 import DriverPages
 import Klar.AppShell as AppShell
 import Klar.LeaveGuard as LeaveGuard
@@ -47,6 +48,7 @@ type alias Model =
     , query : String
     , orders : Lists.Page Order
     , vehicles : Lists.Page Vehicle
+    , customers : CustomerPages.Model
     , routes : RoutePages.Model
     , exceptions : PageExceptions.Model
     , exceptionCount : Maybe Int
@@ -80,6 +82,7 @@ type Msg
     | DashboardMsg PageDashboard.Msg
     | OrdersMsg (Lists.Msg Order)
     | VehiclesMsg (Lists.Msg Vehicle)
+    | CustomersMsg CustomerPages.Msg
     | RoutesMsg RoutePages.Msg
     | ExceptionsMsg PageExceptions.Msg
     | GotCount (Result Failure ApiExceptions.Page)
@@ -111,6 +114,13 @@ navigation ctx session openCount =
 place : Model -> Route -> Lists.Place
 place model route =
     { onRoute = model.route == route, query = model.query }
+
+
+{-| What the customer pages need from Main: the seed of the keys and where the list's address stands.
+-}
+customersEnv : Model -> CustomerPages.Env
+customersEnv model =
+    { seed = model.seed ++ "-" ++ String.fromInt model.visits, place = place model Route.Customers }
 
 
 {-| What the route pages need from Main. A dispatcher with depots may change only those;

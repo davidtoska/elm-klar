@@ -8,6 +8,7 @@ import Api exposing (User)
 import Browser
 import Context exposing (Context)
 import Copy
+import CustomerPages
 import DriverPages
 import Html exposing (Html)
 import Html.Attributes
@@ -140,7 +141,10 @@ orderOverlays model ctx =
             List.map (Overlay.map OrderMsg) (PageOrder.overlays ctx page)
 
         _ ->
-            if Route.key model.route == "exceptions" then
+            if Route.key model.route == "customers" then
+                List.map (Overlay.map CustomersMsg) (CustomerPages.overlays ctx model.route model.customers)
+
+            else if Route.key model.route == "exceptions" then
                 List.map (Overlay.map ExceptionsMsg) (PageExceptions.overlays ctx model.exceptions)
 
             else
@@ -183,6 +187,9 @@ pageView model user =
                     model.exceptions
                     |> Html.map ExceptionsMsg
                 )
+
+        customerPage =
+            only (List.member "customer.read" user.permissions) (CustomerPages.view ctx user.permissions model.route model.customers |> Html.map CustomersMsg)
 
         routePage =
             only (List.member "route.read" user.permissions) (RoutePages.view ctx user.permissions model.route model.routes |> Html.map RoutesMsg)
@@ -231,6 +238,18 @@ pageView model user =
 
         Route.ExceptionShow _ ->
             exceptionPage
+
+        Route.Customers ->
+            customerPage
+
+        Route.CustomerShow _ ->
+            customerPage
+
+        Route.CustomerNew ->
+            only (List.member "customer.write" user.permissions) customerPage
+
+        Route.CustomerEdit _ ->
+            only (List.member "customer.write" user.permissions) customerPage
 
         Route.Vehicles ->
             only staff (PageVehicles.view { context = ctx, page = model.vehicles, toMsg = VehiclesMsg })
