@@ -10,6 +10,8 @@ what is built.
 
 All demo data is synthetic; no name, number or address belongs to a real person.
 
+- 17 Dec 2026 (S21): migration 9 `notifications`; `GET /api/notifications` (own rows, newest first, with `unread`), `POST /api/notifications/read` and `/dismiss` (`ids`, empty means all of the own rows), `POST /api/attendance/remind` (attendance.amend; `lessonIds`; answers `reminded` and `skipped`; a lesson reminded in the last 30 minutes, taken, not started or without a user is skipped), `GET /api/dashboard/charts/attendance|absences|grades` (report.read). Kinds in use: gradesSubmitted (registrars, on submit), gradesReturned (the section's teachers), registerMissing (from Remind teachers). The ticker (`--simulate`, needs `--demo`) takes registers of lessons that have started, never Mathematics 10-2, and audits as System. The bell (`Bell.elm`, in `Chrome`) polls notifications and `/api/changes` every 10 s; a changed audit id refreshes the start page only.
+
 ## State (14 Dec 2026, after S2, all parts)
 
 The server foundation is built (S1): clock, zone, migrations 1-2, auth, audit, idempotency, permissions, the seed of people and the academic structure, and the routes below. The client shell is built (S2): sign-in with demo users, the side navigation by permission, the user menu, the school zone and clock from the session, the start page, the students list, the student page (Overview), settings with preferences on the server and in localStorage, and the guardian portal home. The frame also has the command palette (Ctrl+K, navigation entries), the shortcut sheet (`?`), the global shortcuts `g h`, `g s`, `g i` and toasts (settings saved or not): `src/Chrome.elm`, `src/Copy/Chrome.elm`.
@@ -37,7 +39,7 @@ Nygård (registrar), Ingrid Solberg and Jonas Berg (teachers), Kari Haugen and O
 | # | Screen | State |
 |---|---|---|
 | 1 | Sign in (`/sign-in` is the shell state, not a route) | built |
-| 2 | Start (`/`): three tiles, and for a teacher their sections | built (S2); the final form comes with S12 and S21 |
+| 2 | Start (`/`): three tiles, and for a teacher their sections | partial (S21, 17 Dec): tiles by permission, three charts (attendance per day, absences by year level with a click to the absence log, grade status), My day, the live refresh by `/api/changes` every 10 s; left: the registrar tiles for waiting-list places and unexplained-absence drill-down, `to grade` and the homeroom card of My day, the Live mark and its pause |
 | 3 | Students (`/students`): year, group, status filters and search in the address | built (S2, S4): primary guardian column, saved views per person, bulk (group, leave, active) with the server's count, CSV of all matching and of the page, empty states |
 | 4 | Student (`/students/:id`): Overview, guardians, medical marker | partial: Overview, Enrolment and History (S4, S7, S9); Attendance built (S13: three months in a Calendar with a dot per day away, the week table by period, counts, undocumented absence per course against the limit); Grades built (S15: a card per section with the running percent, mark and scores) |
 | 27 | Guardian portal (`/portal`: a card per child with today, absence this term and what is new; `/portal/children/:id`: Timetable, Grades, Attendance, Report cards; `/portal/absence`) | built (S20) |

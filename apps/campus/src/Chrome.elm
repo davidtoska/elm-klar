@@ -1,4 +1,4 @@
-module Chrome exposing (Command(..), Env, Msg, State, announce, focusShell, forPerson, init, listen, notify, overlays, saved, subscription, update)
+module Chrome exposing (Command(..), Env, Msg, State, announce, bell, focusShell, forPerson, init, listen, notify, overlays, saved, start, subscription, update)
 
 {-| The parts of the frame that belong to no page: the command palette, the shortcut sheet, the
 toasts and the global shortcuts. Main owns one `State`, passes the settings and permissions in an
@@ -7,6 +7,7 @@ toasts and the global shortcuts. Main owns one `State`, passes the settings and 
 
 import Api
 import Api.Catalogue exposing (SearchGroup)
+import Bell
 import Copy.Chrome as Copy
 import Html
 import Klar
@@ -31,6 +32,7 @@ type alias State =
     , toasts : Toast.State Msg
     , keys : Shortcut.State
     , hits : Remote (List SearchGroup)
+    , bell : Bell.State
     }
 
 
@@ -50,6 +52,7 @@ type Command
     = Open Route
     | SaveForm
     | Step Int
+    | Changed
 
 
 {-| The settings and permissions of the person, and the page they are on.
@@ -72,6 +75,7 @@ type Msg
     | Focused
     | GotHits String (Result Api.Failure (List SearchGroup))
     | RetryHits
+    | BellMsg Bell.Msg
 
 
 init : State
@@ -81,6 +85,7 @@ init =
     , toasts = Toast.init "toasts"
     , keys = Shortcut.init
     , hits = Remote.NotAsked
+    , bell = Bell.init
     }
 
 
@@ -241,7 +246,41 @@ listen env state =
 -}
 subscription : Env -> State -> Sub Msg
 subscription e state =
-    Shortcut.subscription KeysMsg (shortcuts e) state.keys
+    Sub.batch
+        [ Shortcut.subscription KeysMsg (shortcuts e) state.keys
+        , if hasBell e then
+            Sub.map BellMsg (Bell.subscription state.bell)
+
+          else
+            Sub.none
+        ]
+
+
+hasBell : Env -> Bool
+hasBell e =
+    List.member "attendance.read" e.permissions
+
+
+{-| The first read of the bell, when a member of staff has signed in.
+-}
+start : Env -> Cmd Msg
+start e =
+    if hasBell e then
+        Cmd.map BellMsg (Bell.start e.settings)
+
+    else
+        Cmd.none
+
+
+{-| The bell for the header, empty for a guardian.
+-}
+bell : Env -> State -> Html.Html Msg
+bell e state =
+    if hasBell e then
+        Html.map BellMsg (Bell.view e.settings state.bell)
+
+    else
+        Html.text ""
 
 
 {-| Puts focus on the shell root (`app-shell`, focusable through `AppShell.shortcuts`) when a
@@ -336,6 +375,20 @@ update env msg state =
 
         Focused ->
             ( state, Cmd.none, Nothing )
+
+        BellMsg inner ->
+            let
+                ( next, cmd, moved ) =
+                    Bell.update env.settings inner state.bell
+            in
+            ( { state | bell = next }
+            , Cmd.map BellMsg cmd
+            , if moved then
+                Just Changed
+
+              else
+                Nothing
+            )
 
         PaletteMsg inner ->
             let

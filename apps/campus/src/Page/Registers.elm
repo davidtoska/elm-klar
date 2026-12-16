@@ -9,7 +9,11 @@ import Api
 import Api.Attendance as Attendance exposing (DayAnswer, DayLesson)
 import Context exposing (Context)
 import Html exposing (Html)
+import Json.Decode as Decode
+import Json.Encode as Encode
+import Klar.Alert as Alert
 import Klar.Badge as Badge
+import Klar.Button as Button
 import Klar.Calendar as Calendar
 import Klar.Date as Date
 import Klar.Ids as Ids
@@ -35,6 +39,9 @@ type alias Model =
     , missing : Remote (List String)
     , onlyMissing : Bool
     , table : Table.State Int
+    , keys : Api.Keys
+    , reminding : Bool
+    , note : Maybe String
     }
 
 
@@ -45,10 +52,12 @@ type Msg
     | TableMsg Table.Msg
     | OnlyMissing Bool
     | Retry
+    | Remind
+    | Reminded (Result Api.Failure ( Int, Int ))
 
 
-init : Context -> ( Model, Cmd Msg )
-init context =
+init : Context -> String -> ( Model, Cmd Msg )
+init context nonce =
     let
         today =
             Settings.today context.settings
@@ -70,6 +79,9 @@ init context =
       , missing = Remote.Loading
       , onlyMissing = False
       , table = Table.init "registers-table"
+      , keys = Api.initKeys nonce
+      , reminding = False
+      , note = Nothing
       }
     , Cmd.batch [ loadDay context date, today |> Maybe.map (loadMissing context) |> Maybe.withDefault Cmd.none ]
     )
@@ -132,6 +144,46 @@ update context msg model =
         OnlyMissing on ->
             ( { model | onlyMissing = on }, Cmd.none, NoEffect )
 
+        Remind ->
+            let
+                ( key, keys ) =
+                    Api.takeKey model.keys
+
+                due =
+                    Remote.toMaybe model.day |> Maybe.map (\d -> List.filter (\l -> l.state == "missing") d.items) |> Maybe.withDefault []
+            in
+            ( { model | keys = keys, reminding = True, note = Nothing }
+            , Api.request
+                { language = Context.language context.settings
+                , method = "POST"
+                , path = "/api/attendance/remind"
+                , key = key
+                , body = Just (Encode.object [ ( "lessonIds", Encode.list (.id >> Encode.int) due ) ])
+                , decoder = Decode.map2 Tuple.pair (Decode.field "reminded" Decode.int) (Decode.field "skipped" Decode.int)
+                , toMsg = Reminded
+                }
+            , NoEffect
+            )
+
+        Reminded result ->
+            let
+                locale =
+                    Settings.locale context.settings
+            in
+            case result of
+                Ok ( n, skipped ) ->
+                    ( { model | reminding = False, keys = Api.settleKey result model.keys, note = Just (text locale (String.fromInt n ++ " påminnet, " ++ String.fromInt skipped ++ " hoppet over (påminnet siste 30 minutter)") (String.fromInt n ++ " reminded, " ++ String.fromInt skipped ++ " skipped (reminded in the last 30 minutes)")) }, Cmd.none, NoEffect )
+
+                Err failure ->
+                    ( { model | reminding = False, keys = Api.settleKey result model.keys, note = Just (text locale "Kunne ikke sende påminnelser" "Could not send the reminders") }
+                    , Cmd.none
+                    , if failure.status == 401 then
+                        Unauthorized
+
+                      else
+                        NoEffect
+                    )
+
         Retry ->
             ( { model | day = Remote.refresh model.day, missing = Remote.refresh model.missing }
             , Cmd.batch [ loadDay context model.date, Settings.today context.settings |> Maybe.map (loadMissing context) |> Maybe.withDefault Cmd.none ]
@@ -173,9 +225,15 @@ view context model =
             { title = Route.title locale Route.Registers
             , subtitle = longDate locale model.date
             , back = Nothing
-            , actions = []
+            , actions = remindButton context model
             , badges = []
             }
+        , case model.note of
+            Just note ->
+                Alert.viewWith [ Alert.id "remind-result", Alert.tone Theme.Success, Alert.settings settings ] [ Html.text note ]
+
+            Nothing ->
+                Html.text ""
         , Layout.grid [ Layout.minColumn 220, Layout.gap 4 ]
             [ tile (tx "Førte lister" "Registers taken") "tile-taken" (\d -> [ Stat.int d.taken ])
             , tile (tx "Mangler" "Registers missing") "tile-missing" (\d -> [ Stat.int d.missing ])
@@ -289,3 +347,26 @@ stateTone state =
 
         _ ->
             Theme.Neutral
+
+
+remindButton : Context -> Model -> List (Html Msg)
+remindButton context model =
+    let
+        locale =
+            Settings.locale context.settings
+
+        missing =
+            Remote.toMaybe model.day |> Maybe.map (\d -> d.missing) |> Maybe.withDefault 0
+    in
+    if Context.can context "attendance.amend" && missing > 0 then
+        [ Button.view
+            [ Button.id "remind-teachers"
+            , Button.onClick Remind
+            , Button.loading model.reminding
+            , Button.settings context.settings
+            ]
+            (text locale "Påminn lærere" "Remind teachers")
+        ]
+
+    else
+        []

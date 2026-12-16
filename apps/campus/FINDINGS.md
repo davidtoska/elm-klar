@@ -231,3 +231,10 @@ The plan puts Yusuf Farah (11B) in Physics 11-1, but the core enrolment by group
 - `Settings.preferencesDecoder` accepts a JSON null (no stored preferences) as the settings it is given, so the guardian's language is applied only when `preferences` is null (`Clock.startSettings`).
 - Kari Haugen's `guardians.language` is `en` and Omar Farah's `nb` (seed), so the earlier browser cases that read English for Kari are unchanged.
 - The print route stays one page for staff and guardians; it asks the portal route when the session has `portal.read`.
+
+## S21 notes (B25)
+
+- Main.elm is at 596 of 600 lines: the bell lives in `Chrome` (new `Bell.elm`), the change poll reaches the start page through one `Chrome.Changed` command. A second page that refreshes on change needs Main to be split first.
+- The flaky browser-teaching case (the rate tile asserted `%` before the tile had its final text) now waits for the `%`.
+- `Api.request` needs an Idempotency-Key from the caller; the bell builds one from the last poll time and a counter instead of `Api.Keys` so that `Chrome` needs no nonce.
+- The browser case C16 starts its own server with `--simulate` because the shared server runs a stopped clock and other cases rely on untaken registers.

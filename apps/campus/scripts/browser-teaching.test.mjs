@@ -294,7 +294,7 @@ test('the start page shows the attendance rate and the unexplained absence of to
   const rate = (await api(server.url, marte, 'GET', '/api/dashboard/attendanceRate')).body.value;
   const unexplained = (await api(server.url, marte, 'GET', '/api/dashboard/unexplainedToday')).body.value;
   const text = (id) => page.evaluate(`document.querySelector('#${id}')?.innerText ?? ''`);
-  await page.wait(`/\\d/.test(document.querySelector('#tile-attendance-rate')?.innerText ?? '')`, 'the rate tile');
+  await page.wait(`(document.querySelector('#tile-attendance-rate')?.innerText ?? '').includes('%')`, 'the rate tile shows a percentage');
   assert.ok((await text('tile-attendance-rate')).includes('%'), 'the rate is a percentage');
   assert.ok(rate > 0 && rate <= 10000);
   assert.ok((await text('tile-unexplained-today')).includes(String(unexplained)), 'the tile shows the API number');

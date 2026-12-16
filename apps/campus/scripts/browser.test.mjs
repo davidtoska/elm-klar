@@ -711,3 +711,60 @@ test('portal at 390 px: the home, the child page and Report absence do not scrol
   }
   assert.deepEqual(problems(page, expectedRefusals), []);
 });
+
+test('C16 live: with the ticker running a start tile changes without reload while the palette keeps its text, and the bell follows the server', { timeout: 180000 }, async () => {
+  const sim = await startApp({ args: ['--simulate', '--simulate-interval', '1500ms'] });
+  try {
+    const marte = await apiSignIn(sim.url, people.marte);
+    const ingrid = await apiSignIn(sim.url, people.ingrid);
+    const tile = () => page.evaluate(`(document.querySelector('#tile-registers-missing')?.innerText ?? '')`);
+    await signIn(page, sim.url, people.marte, '/');
+    await page.wait(`/\\d/.test(document.querySelector('#tile-registers-missing')?.innerText ?? '')`, 'the missing tile');
+    const first = await tile();
+    // a search field with text in it keeps its text and its focus while the page below it changes
+    await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'k', code: 'KeyK', modifiers: 2, windowsVirtualKeyCode: 75 });
+    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'k', code: 'KeyK', modifiers: 2, windowsVirtualKeyCode: 75 });
+    await page.wait('!!document.querySelector("[role=dialog] [role=combobox], [role=dialog] input")', 'the palette');
+    await page.send('Input.insertText', { text: 'ab' });
+    const field = `document.querySelector("[role=dialog] [role=combobox], [role=dialog] input")`;
+    await page.wait(`${field}?.value === 'ab'`, 'the typed text');
+    await page.wait(`${field}?.value === 'ab' && document.activeElement === ${field}`, 'focus in the field');
+    let shown = first;
+    for (let i = 0; i < 60 && shown === first; i++) {
+      await new Promise(r => setTimeout(r, 500));
+      shown = await tile();
+    }
+    assert.notEqual(shown, first, 'the tile changed without a reload');
+    assert.equal(await page.evaluate(`${field}.value`), 'ab', 'the typed text is kept');
+    assert.equal(await page.evaluate(`document.activeElement === ${field}`), true, 'focus stays in the field');
+    await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+
+    // the bell: a teacher's unread count is the server's, the button names the indicator
+    await signIn(page, sim.url, people.ingrid, '/');
+    await page.wait('!!document.querySelector("#bell-unread")', 'the bell');
+    assert.equal(await page.evaluate('document.querySelector("#bell-button")?.getAttribute("aria-describedby")'), 'bell-unread');
+    const due = (await api(sim.url, ingrid, 'GET', '/api/my-day')).body.items.find(l => l.state === 'missing' && l.section === 'Mathematics 10-2');
+    assert.ok(due, 'Ingrid has a lesson without a register');
+    const sent = await api(sim.url, marte, 'POST', '/api/attendance/remind', { lessonIds: [due.id] });
+    assert.equal(sent.body.reminded, 1);
+    await page.wait(`document.querySelector('#bell-unread')?.innerText.includes('1')`, 'the bell to show 1');
+    const unread = (await api(sim.url, ingrid, 'GET', '/api/notifications')).body.unread;
+    assert.equal(unread, 1);
+    assert.equal(await page.evaluate('document.querySelector("#bell-unread").innerText.trim().replace(/\\D+/g, "")'), String(unread));
+  } finally {
+    await sim.close();
+  }
+});
+
+test('Tiles fail alone: one tile endpoint failing leaves the other tiles and shows one error with a retry', { timeout: 120000 }, async () => {
+  await signIn(page, server.url, people.marte, '/students');
+  await see(page, 'Students');
+  await page.evaluate(`(() => { const open = XMLHttpRequest.prototype.open; XMLHttpRequest.prototype.open = function (m, u, ...rest) { return open.call(this, m, String(u).includes('/api/dashboard/sectionsFull') ? 'http://127.0.0.1:1/failing' : u, ...rest); }; })()`);
+  await page.click('a', 'Start');
+  await page.wait(`/\\d/.test(document.querySelector('#tile-students')?.innerText ?? '')`, 'the students tile');
+  await page.wait(`!!document.querySelector('#tile-full') && !/\\d/.test(document.querySelector('#tile-full').innerText) && !!document.querySelector('#tile-full button')`, 'the failed tile with a retry');
+  assert.match(await page.evaluate(`document.querySelector('#tile-sections').innerText`), /\d/, 'another tile still shows its number');
+  await page.wait(`!!document.querySelector('#chart-attendance') && !!document.querySelector('#chart-absences') && !!document.querySelector('#chart-grades')`, 'the three charts of the office start page');
+  await page.evaluate(`location.reload()`);
+});

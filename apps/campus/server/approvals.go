@@ -144,6 +144,25 @@ func (c *Ctx) gradeStateChange(from, to, action string, note string) (map[string
 	if err = c.Audit("gradebook."+action, "section", id, fmt.Sprintf("Grades of %s: %s", g.name, action), map[string]any{"note": note}); err != nil {
 		return nil, err
 	}
+	if to == "returned" {
+		rows, qerr := c.DB.Query(`SELECT u.id FROM section_teachers x JOIN users u ON u.staff_id=x.staff_id WHERE x.section_id=? AND u.active=1`, id)
+		if qerr != nil {
+			return nil, qerr
+		}
+		var users []int64
+		for rows.Next() {
+			var u int64
+			if rows.Scan(&u) == nil {
+				users = append(users, u)
+			}
+		}
+		rows.Close()
+		for _, u := range users {
+			if err = notify(c.DB, c.Now(), u, "gradesReturned", "Grades returned: "+g.name, note, fmt.Sprintf("/gradebook/%d", id)); err != nil {
+				return nil, err
+			}
+		}
+	}
 	return map[string]any{"id": id, "name": g.name, "gradeStatus": to, "gradeNote": note, "version": g.version + 1}, nil
 }
 

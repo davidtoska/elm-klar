@@ -314,7 +314,7 @@ enter model =
                         Page.Rooms.init context nonce |> openWith RoomsPage RoomsMsg open
 
                     Route.Registers ->
-                        Page.Registers.init context |> openWith RegistersPage RegistersMsg open
+                        Page.Registers.init context nonce |> openWith RegistersPage RegistersMsg open
 
                     Route.Register id ->
                         Page.Register.init context nonce id |> openWith RegisterPage RegisterMsg open

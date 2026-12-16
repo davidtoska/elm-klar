@@ -296,5 +296,8 @@ func (s *Server) gradesSubmit(c *Ctx) (any, error) {
 	if err = c.Audit("gradebook.submit", "section", id, "Grades of "+g.name+" submitted to the office", nil); err != nil {
 		return nil, err
 	}
+	if err = notifyRole(c.DB, c.Now(), roleRegistrar, "gradesSubmitted", "Grades submitted: "+g.name, g.name+" is waiting for approval.", "/grades/approvals"); err != nil {
+		return nil, err
+	}
 	return c.buildFinalGrades(id)
 }

@@ -35,6 +35,7 @@ type alias Config msg =
     , switchTo : String -> msg
     , shortcuts : Html.Attribute msg
     , overlays : List (Overlay msg)
+    , bell : Html msg
     }
 
 
@@ -74,7 +75,7 @@ view config page =
                 }
             )
         , AppShell.sidebar (AppShell.sideNav config.toShell [ SideNav.entries (Navigation.entries config.settings config.session.permissions), SideNav.settings config.settings ] config.shell)
-        , AppShell.actions [ Text.caption (Clock.label config.settings config.session) ]
+        , AppShell.actions [ config.bell, Text.caption (Clock.label config.settings config.session) ]
         , AppShell.userName config.session.user.name
         , AppShell.userRole (Copy.roleName locale config.session.role)
         , AppShell.userMenu

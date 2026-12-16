@@ -1,11 +1,13 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"log"
 	"net"
 	"os"
+	"os/signal"
 	"strconv"
 	"time"
 )
@@ -17,8 +19,8 @@ func main() {
 	publicDir := flag.String("public", "", "Directory with the built client; empty means the embedded files")
 	demo := flag.Bool("demo", false, "Seed an empty database with the demo school and enable the demo users")
 	seedSize := flag.String("seed-size", "full", "small or full")
-	flag.Bool("simulate", false, "Simulated activity (arrives with slice S21)")
-	flag.Duration("simulate-interval", 8*time.Second, "Time between simulated events")
+	simulate := flag.Bool("simulate", false, "Simulated activity: registers are taken as the school day goes (needs --demo)")
+	every := flag.Duration("simulate-interval", 8*time.Second, "Time between simulated events")
 	clockFlag := flag.String("clock", "", "Start the server clock at this RFC 3339 time (needs --demo)")
 	stopped := flag.Bool("clock-stopped", false, "Keep the --clock instant fixed instead of letting it run (browser tests)")
 	flag.Parse()
@@ -54,6 +56,11 @@ func main() {
 		if err = seedDemo(server.store, schoolToday(now()), size); err != nil {
 			log.Fatal(err)
 		}
+	}
+	if *simulate && *demo {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+		defer stop()
+		go server.runTicker(ctx, *every, uint64(time.Now().UnixNano()))
 	}
 	listener, err := net.Listen("tcp", net.JoinHostPort(*host, strconv.Itoa(*port)))
 	if err != nil {

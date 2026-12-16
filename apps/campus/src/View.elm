@@ -142,6 +142,7 @@ viewShell model session =
         , demoUsers = model.demoUsers
         , switchTo = SwitchDemo
         , shortcuts = Html.Attributes.map ChromeMsg (Chrome.listen (Types.env model) model.chrome)
+        , bell = Html.map ChromeMsg (Chrome.bell (Types.env model) model.chrome)
         , overlays =
             LeaveGuard.view GuardMsg [ LeaveGuard.settings model.settings ] model.guard
                 :: (if model.route == Route.Students then

@@ -291,6 +291,10 @@ update msg model =
                     update (TimetableMsg (Page.Timetable.stepKey n)) next
                         |> Tuple.mapSecond (\stepping -> Cmd.batch [ Cmd.map ChromeMsg cmd, stepping ])
 
+                Just Chrome.Changed ->
+                    update (StartMsg Page.Start.refresh) next
+                        |> Tuple.mapSecond (\refreshing -> Cmd.batch [ Cmd.map ChromeMsg cmd, refreshing ])
+
                 Just Chrome.SaveForm ->
                     (case model.page of
                         RegisterPage _ ->
@@ -565,6 +569,7 @@ startSession session now model =
     , Cmd.batch
         [ cmd
         , Cmd.map ChromeMsg Chrome.focusShell
+        , Cmd.map ChromeMsg (Chrome.start (env entered))
         , if settings /= model.settings && Settings.locale settings /= Settings.locale model.settings then
             savePreferences (Encode.encode 0 (Settings.encodePreferences settings))
 

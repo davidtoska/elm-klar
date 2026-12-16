@@ -1,4 +1,4 @@
-module Page.Start exposing (Model, Msg, init, update, view)
+module Page.Start exposing (Model, Msg, init, refresh, update, view)
 
 {-| The start page: three tiles, each with its own request and its own retry, and for a
 teacher their sections of the current term. Made fresh every time the route is entered.
@@ -22,6 +22,7 @@ import Klar.Stat as Stat
 import Klar.Text as Text
 import Klar.Theme as Theme
 import Page.ListKit as ListKit
+import Page.StartCharts as Charts
 import Page.TimetableLesson exposing (longDate, text)
 import Route
 import Timetable
@@ -38,6 +39,7 @@ type alias Model =
     , unexplained : Remote Int
     , toApprove : Remote Int
     , myDay : Remote MyDay
+    , charts : Charts.Model
     }
 
 
@@ -58,11 +60,17 @@ type Msg
     | RetryMyDay
     | Retry Tile
     | RetryMine
+    | Refresh
+    | ChartsMsg Charts.Msg
     | Open Route.Route
 
 
 init : Context -> ( Model, Cmd Msg )
 init context =
+    let
+        ( charts, chartsCmd ) =
+            Charts.init context
+    in
     ( { students = Remote.Loading
       , sections = Remote.Loading
       , full = Remote.Loading
@@ -72,8 +80,15 @@ init context =
       , unexplained = tileStart context "attendance.amend"
       , toApprove = tileStart context "grades.approve"
       , myDay = teacherStart context
+      , charts = charts
       }
-    , Cmd.batch
+    , Cmd.batch [ loadAll context, Cmd.map ChartsMsg chartsCmd ]
+    )
+
+
+loadAll : Context -> Cmd Msg
+loadAll context =
+    Cmd.batch
         [ tileCmd context Students
         , tileCmd context Sections
         , tileCmd context Full
@@ -84,7 +99,23 @@ init context =
         , permittedTile context Unexplained
         , permittedTile context ToApprove
         ]
-    )
+
+
+{-| The server says something changed: ask again, keeping what is on screen until the answers come.
+-}
+refresh : Msg
+refresh =
+    Refresh
+
+
+again : Remote a -> Remote a
+again remote =
+    case remote of
+        Remote.NotAsked ->
+            remote
+
+        _ ->
+            Remote.refresh remote
 
 
 tileStart : Context -> String -> Remote Int
@@ -287,6 +318,34 @@ update context msg model =
                 ToApprove ->
                     ( { model | toApprove = Remote.refresh model.toApprove }, tileCmd context tile, NoEffect )
 
+        ChartsMsg inner ->
+            let
+                ( charts, cmd, effect ) =
+                    Charts.update context inner model.charts
+            in
+            ( { model | charts = charts }, Cmd.map ChartsMsg cmd, effect )
+
+        Refresh ->
+            let
+                ( charts, chartsCmd, _ ) =
+                    Charts.update context Charts.refresh model.charts
+            in
+            ( { model
+                | charts = charts
+                , students = again model.students
+                , sections = again model.sections
+                , full = again model.full
+                , mine = again model.mine
+                , missing = again model.missing
+                , rate = again model.rate
+                , unexplained = again model.unexplained
+                , toApprove = again model.toApprove
+                , myDay = again model.myDay
+              }
+            , Cmd.batch [ loadAll context, Cmd.map ChartsMsg chartsCmd ]
+            , NoEffect
+            )
+
         RetryMine ->
             ( { model | mine = Remote.refresh model.mine }, mineCmd context, NoEffect )
 
@@ -368,6 +427,7 @@ view context model =
 
           else
             Layout.grid [ Layout.minColumn 220, Layout.gap 4 ] attendanceTiles
+        , Html.map ChartsMsg (Charts.view context model.charts)
         , myDayCard context model
         , mineCard context model
         , Card.view [ Card.title (People.waitingForYou locale), Card.headingLevel 2 ]
