@@ -306,14 +306,13 @@ func (a *application) googleAction(ctx context.Context, email, action, method st
 		local := "google-" + newID()
 		name := first(str(metadata["summary"]), remote)
 		c := calendar{External: true, ID: local, Etag: etag(), Summary: "Google · " + name, TimeZone: first(str(metadata["timeZone"]), "UTC"), ACL: []object{{"id": "user:" + email, "role": "reader", "scope": object{"type": "user", "value": email}}}}
-		raw, _ := json.Marshal(c)
 		res, err := tx.Exec("INSERT INTO google_streams(email,remote_id,local_id,summary) VALUES(?,?,?,?) ON CONFLICT(email,remote_id) DO NOTHING", email, remote, local, name)
 		if err != nil {
 			return nil, err
 		}
 		n, _ := res.RowsAffected()
 		if n == 1 {
-			_, err = tx.Exec("INSERT INTO calendars VALUES(?,?)", local, string(raw))
+			err = putCalendarRow(tx, &c, "external")
 		}
 		if err != nil {
 			return nil, err

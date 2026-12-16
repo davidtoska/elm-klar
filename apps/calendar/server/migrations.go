@@ -116,6 +116,32 @@ CREATE TABLE occurrence_responses(
  response TEXT NOT NULL,
  comment TEXT NOT NULL DEFAULT '',
  PRIMARY KEY(calendar_id,event_id,original_start_utc,email));`},
+	{name: "aggregate tables", after: backfillAggregateTables, sql: `
+ALTER TABLE calendars ADD COLUMN kind TEXT NOT NULL DEFAULT 'team';
+ALTER TABLE calendars ADD COLUMN owner_email TEXT NOT NULL DEFAULT '';
+ALTER TABLE calendars ADD COLUMN summary TEXT NOT NULL DEFAULT '';
+ALTER TABLE calendars ADD COLUMN zone TEXT NOT NULL DEFAULT '';
+ALTER TABLE calendars ADD COLUMN country TEXT NOT NULL DEFAULT '';
+CREATE INDEX calendars_kind ON calendars(kind);
+CREATE TABLE calendar_acl(
+ calendar_id TEXT NOT NULL,
+ scope_type TEXT NOT NULL,
+ scope_value TEXT NOT NULL DEFAULT '',
+ role TEXT NOT NULL);
+CREATE INDEX calendar_acl_scope ON calendar_acl(scope_value,calendar_id);
+CREATE INDEX calendar_acl_calendar ON calendar_acl(calendar_id);
+CREATE TRIGGER calendars_acl_cleanup AFTER DELETE ON calendars BEGIN DELETE FROM calendar_acl WHERE calendar_id=old.id; END;
+ALTER TABLE sessions ADD COLUMN created_utc INTEGER NOT NULL DEFAULT 0;
+INSERT OR REPLACE INTO metadata(key,value) VALUES('state_version',lower(hex(randomblob(8))));
+CREATE TRIGGER state_users_insert AFTER INSERT ON users BEGIN UPDATE metadata SET value=lower(hex(randomblob(8))) WHERE key='state_version'; END;
+CREATE TRIGGER state_users_update AFTER UPDATE ON users BEGIN UPDATE metadata SET value=lower(hex(randomblob(8))) WHERE key='state_version'; END;
+CREATE TRIGGER state_users_delete AFTER DELETE ON users BEGIN UPDATE metadata SET value=lower(hex(randomblob(8))) WHERE key='state_version'; END;
+CREATE TRIGGER state_calendars_insert AFTER INSERT ON calendars BEGIN UPDATE metadata SET value=lower(hex(randomblob(8))) WHERE key='state_version'; END;
+CREATE TRIGGER state_calendars_update AFTER UPDATE ON calendars BEGIN UPDATE metadata SET value=lower(hex(randomblob(8))) WHERE key='state_version'; END;
+CREATE TRIGGER state_calendars_delete AFTER DELETE ON calendars BEGIN UPDATE metadata SET value=lower(hex(randomblob(8))) WHERE key='state_version'; END;
+CREATE TRIGGER state_preferences_insert AFTER INSERT ON preferences BEGIN UPDATE metadata SET value=lower(hex(randomblob(8))) WHERE key='state_version'; END;
+CREATE TRIGGER state_preferences_update AFTER UPDATE ON preferences BEGIN UPDATE metadata SET value=lower(hex(randomblob(8))) WHERE key='state_version'; END;
+CREATE TRIGGER state_preferences_delete AFTER DELETE ON preferences BEGIN UPDATE metadata SET value=lower(hex(randomblob(8))) WHERE key='state_version'; END;`},
 }
 
 // schemaVersion is the number of the last migration (health reports it).

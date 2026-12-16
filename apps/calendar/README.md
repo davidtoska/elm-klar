@@ -106,6 +106,14 @@ event columns, `event_attendees`, `occurrences` and `occurrence_responses` and b
 the stored records; occurrences are kept from 24 months back to 18 ahead. The legacy JSON is
 unchanged. Migrations now run before the seed (the seed writes through `putEvent`).
 
+N6c (16 Dec): the aggregate stops rewriting its tables. A legacy write upserts only the users,
+calendars and preference rows it changed and deletes only those it removed (`server/state.go`),
+so columns added to those tables survive; calendars carry `kind`, `owner_email`, `summary`,
+`zone`, `country` and a `calendar_acl` table (migration 7). Sessions are SQL rows looked up by
+token. `metadata.state_version` changes with every row change (triggers) and lets a process reuse
+its copy of the aggregate until another write, in any process, changes it. The legacy JSON and
+the cookie are unchanged.
+
 ### Demo personas
 
 | Persona | Address | Role |

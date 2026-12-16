@@ -93,7 +93,8 @@ The current task page includes the full detail of its 25 records. High-activity
 tasks would need a separate detail endpoint and paginated comments before their
 individual histories grow very large.
 
-The inherited calendar API still loads its calendar aggregate, expands recurrence
+The inherited calendar API still loads its calendar aggregate (since N6c from a per-process copy
+kept while `metadata.state_version` is unchanged, and written back as a row diff), expands recurrence
 in Elm, and has no resource/room capacity planning. Scaling the task register does
 not prove the calendar will handle thousands of simultaneously displayed calendars.
 That is a separate follow-up experiment rather than a hidden success claim.

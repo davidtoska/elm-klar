@@ -129,7 +129,7 @@ func (a *application) collaboration(tx *sql.Tx, email string, q *request) (any, 
 		return object{"ok": true}, err
 	}
 	if len(p) == 3 && p[2] == "share" && m == "POST" {
-		d, err := loadState(tx)
+		d, err := a.store.cachedState(tx)
 		if err != nil {
 			return nil, err
 		}
@@ -189,7 +189,7 @@ func (a *application) collaboration(tx *sql.Tx, email string, q *request) (any, 
 			return nil, apiError(409, "conflict", "This invitation has already been answered.")
 		}
 		if action == "accept" {
-			d, err := loadState(tx)
+			d, err := a.store.cachedState(tx)
 			if err != nil {
 				return nil, err
 			}

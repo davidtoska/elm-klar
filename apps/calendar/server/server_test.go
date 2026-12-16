@@ -331,7 +331,6 @@ func TestLegacyJSONImportedOnceWithoutChangingSource(t *testing.T) {
 	d := emptyState()
 	u := &user{Name: "Legacy user", Email: "legacy@example.com", Salt: "0123456789abcdef0123456789abcdef", Hash: "5f86b6ca3c5a502dc09c1cbb7bee3b1aa7b3d0b1b67c49f755a5ef1b5dd51961", TimeZone: "Europe/Oslo"}
 	d.Users = append(d.Users, u)
-	d.Sessions["legacy-session"] = u.Email
 	cal := d.createCalendar(u, object{"id": u.Email, "summary": "Migrated"})
 	body := eventBody("Legacy event")
 	body["iCalUID"] = "preserved-uid"
@@ -341,7 +340,7 @@ func TestLegacyJSONImportedOnceWithoutChangingSource(t *testing.T) {
 	}
 	cal.Events[str(ev["id"])] = ev
 	d.Prefs[u.Email] = map[string]object{u.Email: {"selected": false, "colorId": "3", "backgroundColor": "#f83a22"}}
-	raw, err := json.Marshal(d)
+	raw, err := json.Marshal(legacyStoreOf(d, map[string]string{"legacy-session": u.Email}))
 	if err != nil {
 		t.Fatal(err)
 	}

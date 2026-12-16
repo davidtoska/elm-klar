@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -32,22 +33,24 @@ type calendar struct {
 	Events      map[string]object `json:"events,omitempty"`
 }
 
-// The JSON shape also reads the former Node store. SQLite keeps independently
-// keyed resources; arbitrary Google event fields survive round trips unchanged.
+// state is the legacy aggregate the legacy handlers work on (state.go reads and writes
+// it row by row). SQLite keeps independently keyed resources; arbitrary Google event
+// fields survive round trips unchanged.
 type state struct {
-	Users     []*user                      `json:"users"`
-	Sessions  map[string]string            `json:"sessions"`
-	Calendars map[string]*calendar         `json:"calendars"`
-	Prefs     map[string]map[string]object `json:"prefs"`
+	Users     []*user
+	Calendars map[string]*calendar
+	Prefs     map[string]map[string]object
+	seen      *stateRows // the rows this state was read from; nil for a new state
 }
 
 func emptyState() *state {
-	return &state{Users: []*user{}, Sessions: map[string]string{}, Calendars: map[string]*calendar{}, Prefs: map[string]map[string]object{}}
+	return &state{Users: []*user{}, Calendars: map[string]*calendar{}, Prefs: map[string]map[string]object{}}
 }
 
 type store struct {
 	db    *sql.DB
 	clock func() time.Time // nil: the real clock
+	cache stateCache       // the aggregate's rows at one state_version (state.go)
 }
 
 func openStore(filename string) (*store, error) { return openStoreWith("sqlite", filename) }
@@ -100,127 +103,6 @@ type queryer interface {
 	Query(string, ...any) (*sql.Rows, error)
 }
 
-func loadState(connection queryer) (*state, error) {
-	d := emptyState()
-	read := func(query string, consume func(*sql.Rows) error) error {
-		rows, err := connection.Query(query)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			if err := consume(rows); err != nil {
-				return err
-			}
-		}
-		return rows.Err()
-	}
-	if err := read("SELECT record FROM users ORDER BY rowid", func(rows *sql.Rows) error {
-		var raw string
-		if err := rows.Scan(&raw); err != nil {
-			return err
-		}
-		var u user
-		if err := json.Unmarshal([]byte(raw), &u); err != nil {
-			return err
-		}
-		d.Users = append(d.Users, &u)
-		return nil
-	}); err != nil {
-		return nil, err
-	}
-	if err := read("SELECT record FROM calendars ORDER BY rowid", func(rows *sql.Rows) error {
-		var raw string
-		if err := rows.Scan(&raw); err != nil {
-			return err
-		}
-		var c calendar
-		if err := json.Unmarshal([]byte(raw), &c); err != nil {
-			return err
-		}
-		c.Events = map[string]object{}
-		d.Calendars[c.ID] = &c
-		return nil
-	}); err != nil {
-		return nil, err
-	}
-	if err := read("SELECT email,calendar_id,record FROM preferences", func(rows *sql.Rows) error {
-		var email, cal, raw string
-		if err := rows.Scan(&email, &cal, &raw); err != nil {
-			return err
-		}
-		var p object
-		if err := json.Unmarshal([]byte(raw), &p); err != nil {
-			return err
-		}
-		if d.Prefs[email] == nil {
-			d.Prefs[email] = map[string]object{}
-		}
-		d.Prefs[email][cal] = p
-		return nil
-	}); err != nil {
-		return nil, err
-	}
-	if err := read("SELECT token,email FROM sessions", func(rows *sql.Rows) error {
-		var token, email string
-		if err := rows.Scan(&token, &email); err != nil {
-			return err
-		}
-		d.Sessions[token] = email
-		return nil
-	}); err != nil {
-		return nil, err
-	}
-	return d, nil
-}
-
-// The caller holds one IMMEDIATE transaction from load through save. This also
-// serializes writes from distinct server processes sharing the same database.
-func saveState(tx *sql.Tx, d *state) error {
-	var err error
-	for _, table := range []string{"users", "calendars", "preferences", "sessions"} {
-		if _, err = tx.Exec("DELETE FROM " + table); err != nil {
-			return err
-		}
-	}
-	put := func(query string, value any, args ...any) error {
-		raw, err := json.Marshal(value)
-		if err != nil {
-			return err
-		}
-		_, err = tx.Exec(query, append(args, string(raw))...)
-		return err
-	}
-	for _, u := range d.Users {
-		if err = put("INSERT INTO users(email,record) VALUES(?,?)", u, u.Email); err != nil {
-			return err
-		}
-	}
-	for id, c := range d.Calendars {
-		resource := *c
-		resource.Events = nil
-		if err = put("INSERT INTO calendars(id,record) VALUES(?,?)", resource, id); err != nil {
-			return err
-		}
-	}
-	for email, prefs := range d.Prefs {
-		for cal, p := range prefs {
-			if err = put("INSERT INTO preferences(email,calendar_id,record) VALUES(?,?,?)", p, email, cal); err != nil {
-				return err
-			}
-		}
-	}
-	for token, email := range d.Sessions {
-		if _, err = tx.Exec("INSERT INTO sessions(token,email) VALUES(?,?)", token, email); err != nil {
-			return err
-		}
-	}
-	if _, err = tx.Exec("INSERT OR REPLACE INTO metadata(key,value) VALUES('initialized','1')"); err != nil {
-		return err
-	}
-	return nil
-}
-
 // initialize creates the legacy tables (version 1), runs the migrations, then seeds or
 // imports: from N6a seeding writes events through putEvent, which needs the migrated
 // columns. Last it extends the occurrence horizon when less than 12 months remain.
@@ -262,6 +144,7 @@ func (s *store) initializeCalendar(legacy string, demo bool) error {
 	if count > 0 {
 		return nil
 	}
+	sessions := map[string]string{}
 	finish := func(d *state) error {
 		if err := saveState(tx, d); err != nil {
 			return err
@@ -269,23 +152,38 @@ func (s *store) initializeCalendar(legacy string, demo bool) error {
 		if err := putStagedEvents(tx, d); err != nil {
 			return err
 		}
+		// sessions of an imported store, by SQL (they are not part of the aggregate)
+		tokens := make([]string, 0, len(sessions))
+		for token := range sessions {
+			tokens = append(tokens, token)
+		}
+		sort.Strings(tokens)
+		for _, token := range tokens {
+			if err := insertSession(tx, token, sessions[token], s.now().Unix()); err != nil {
+				return err
+			}
+		}
 		return tx.Commit()
 	}
 	d := emptyState()
 	if legacy != "" {
 		raw, readErr := os.ReadFile(legacy)
 		if readErr == nil {
-			if err = json.Unmarshal(raw, d); err != nil {
+			var file legacyStore
+			if err = json.Unmarshal(raw, &file); err != nil {
 				return fmt.Errorf("legacy calendar store %s: %w", legacy, err)
 			}
-			if d.Sessions == nil {
-				d.Sessions = map[string]string{}
+			if file.Users != nil {
+				d.Users = file.Users
 			}
-			if d.Calendars == nil {
-				d.Calendars = map[string]*calendar{}
+			if file.Sessions != nil {
+				sessions = file.Sessions
 			}
-			if d.Prefs == nil {
-				d.Prefs = map[string]map[string]object{}
+			if file.Calendars != nil {
+				d.Calendars = file.Calendars
+			}
+			if file.Prefs != nil {
+				d.Prefs = file.Prefs
 			}
 			for _, u := range d.Users {
 				if u == nil || u.Email == "" {
@@ -300,7 +198,7 @@ func (s *store) initializeCalendar(legacy string, demo bool) error {
 					c.Events = map[string]object{}
 				}
 			}
-			if demo && len(d.Users) == 0 && len(d.Calendars) == 0 && len(d.Sessions) == 0 && len(d.Prefs) == 0 {
+			if demo && len(d.Users) == 0 && len(d.Calendars) == 0 && len(sessions) == 0 && len(d.Prefs) == 0 {
 				if err = seedDemo(d); err != nil {
 					return err
 				}

@@ -144,14 +144,21 @@ func (a *application) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
-	d, err := loadState(tx)
+	d, err := a.store.cachedState(tx)
 	if err != nil {
 		sendError(w, err)
 		return
 	}
 	q.d, q.tx = d, tx
 	if cookie, err := r.Cookie("calendar_session"); err == nil {
-		q.u = d.findUser(d.Sessions[cookie.Value])
+		email, err := sessionUser(tx, cookie.Value)
+		if err != nil {
+			sendError(w, err)
+			return
+		}
+		if email != "" {
+			q.u = d.findUser(email)
+		}
 	}
 	public := path == "/config.json" || path == "/healthz" || path == "/auth/login" || path == "/auth/register" || path == "/auth/demo" || path == "/auth/logout"
 	if !public && q.u == nil {
@@ -204,11 +211,14 @@ func (a *application) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(result)
 }
 
-func (a *application) session(q *request, u *user) {
+func (a *application) session(q *request, u *user) error {
 	token := newID() + newID()
-	q.d.Sessions[token] = u.Email
+	if err := insertSession(q.tx, token, u.Email, a.clock().Unix()); err != nil {
+		return err
+	}
 	q.changed = true
 	q.cookie = &http.Cookie{Name: "calendar_session", Value: token, Path: a.prefix + "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: 2592000}
+	return nil
 }
 func requireRole(c *calendar, u *user, minimum string) (string, error) {
 	if c == nil {

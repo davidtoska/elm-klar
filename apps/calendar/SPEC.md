@@ -80,7 +80,7 @@ roles, calendar ACL). `permissions.go` arrives in N4a.
 - One event lives once in the organiser's calendar; people and rooms take part through
   `event_attendees` rows. `occurrences` is the read model for every range question (N6a).
 - Events storage (N6a, 15 Dec): events are no longer part of the in-memory aggregate. `loadState`
-  reads users, calendars, preferences and sessions only; `saveState` never touches `events`.
+  reads users, calendars and preferences only (sessions since N6c are SQL lookups); `saveState` never touches `events`.
   `server/events_repo.go` holds every statement on `events`: `putEvent` (record, columns
   `start_utc`..`version`, `event_attendees` rows with an owner row for personal calendars,
   occurrences inside the horizon, `eventHooks`), `deleteEvent`, `deleteCalendarEvents`,
@@ -91,6 +91,19 @@ roles, calendar ACL). `permissions.go` arrives in N4a.
   (`metadata.occurrence_horizon_start`, `occurrence_horizon`); startup extends it when less than
   12 months remain. `until_utc` is `9e12` for every series for now. Seeds and the legacy JSON
   import stage events in `calendar.Events` and write them with `putStagedEvents`.
+- Aggregate storage (N6c, 16 Dec): `server/state.go`. The legacy `state` (users, calendars,
+  per-calendar preferences) is still read whole by the legacy handlers but written as a diff:
+  `loadState` remembers the canonical JSON of each row, `saveState` upserts only changed rows
+  (`INSERT ... (cols) ON CONFLICT DO UPDATE`, so columns added later survive) and deletes only
+  removed ones. Migration 7 `aggregate tables`: `calendars` + `kind` (`personal`, `team`,
+  `holiday`, `external`; a holiday kind is never overwritten), `owner_email`, `summary`, `zone`,
+  `country`; `calendar_acl(calendar_id, scope_type, scope_value, role)` (rewritten with its
+  calendar, removed by a trigger when the calendar row goes); `sessions` + `created_utc`;
+  `metadata.state_version`, a random value that triggers on `users`, `calendars` and
+  `preferences` renew on every row change by any writer or process. `store.cachedState` reuses
+  the rows read before while the version is unchanged. Sessions are not in the aggregate:
+  `sessionUser`, `insertSession`, `deleteSession` by SQL; `--import-json` still reads the old
+  `sessions` field (`legacyStore`).
 - Limits: length 5 minutes to 31 days, title 300 characters, 500 attendees, `COUNT` at most 730,
   start at most 18 months ahead.
 - Migrations: the legacy `CREATE TABLE IF NOT EXISTS` functions are version 1; later migrations

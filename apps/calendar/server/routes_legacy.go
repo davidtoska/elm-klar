@@ -32,7 +32,9 @@ func (a *application) route(q *request) (any, error) {
 			if !a.demo || person == nil || demoWorkRoles[person.Email] == "" {
 				return nil, apiError(404, "notFound", "Not Found")
 			}
-			a.session(q, person)
+			if err := a.session(q, person); err != nil {
+				return nil, err
+			}
 			return publicUser(person), nil
 		case p[1] == "register" && m == "POST":
 			if a.demo && strings.HasSuffix(strings.ToLower(strings.TrimSpace(str(b["email"]))), "@example.test") {
@@ -54,7 +56,9 @@ func (a *application) route(q *request) (any, error) {
 			if err != nil {
 				return nil, err
 			}
-			a.session(q, person)
+			if err := a.session(q, person); err != nil {
+				return nil, err
+			}
 			return publicUser(person), nil
 		case p[1] == "login" && m == "POST":
 			email, ip := strings.ToLower(strings.TrimSpace(str(b["email"]))), clientIP(q.r)
@@ -67,11 +71,15 @@ func (a *application) route(q *request) (any, error) {
 				return nil, apiError(401, "authError", "The email address or the password is wrong.")
 			}
 			a.signIn.cleared(email)
-			a.session(q, person)
+			if err := a.session(q, person); err != nil {
+				return nil, err
+			}
 			return publicUser(person), nil
 		case p[1] == "logout" && m == "POST":
 			if cookie, err := q.r.Cookie("calendar_session"); err == nil {
-				delete(d.Sessions, cookie.Value)
+				if err := deleteSession(q.tx, cookie.Value); err != nil {
+					return nil, err
+				}
 			}
 			q.changed = true
 			q.cookie = &http.Cookie{Name: "calendar_session", Path: a.prefix + "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, MaxAge: -1}
