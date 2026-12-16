@@ -80,7 +80,7 @@ viewAllDayToggle frame =
         Just hidden ->
             Html.button
                 [ Attr.type_ "button"
-                , Attr.id (Core.allDayToggleId frame.model.id)
+                , Attr.attribute "id" (Core.allDayToggleId frame.model.id)
                 , Internal.cls [ "klar-time-grid__all-day-toggle" ]
                 , Internal.styleVars [ ( "grid-row", String.fromInt frame.lanes ) ]
                 , Attr.attribute "aria-expanded"
@@ -319,7 +319,7 @@ viewMore frame col m =
         ]
         [ Html.button
             [ Attr.type_ "button"
-            , Attr.id (Core.eventDomId model.id key)
+            , Attr.attribute "id" (Core.eventDomId model.id key)
             , Internal.cls [ "klar-time-grid__more-button" ]
             , Attr.tabindex
                 (if frame.eventStop == Just key then
@@ -350,7 +350,7 @@ viewMore frame col m =
                 ]
                 [ Html.div
                     [ Internal.cls [ "klar-popup", "klar-time-grid__more-list" ]
-                    , Attr.id (Core.moreListId model.id)
+                    , Attr.attribute "id" (Core.moreListId model.id)
                     , Attr.tabindex -1
                     , Attr.attribute "role" "dialog"
                     , Attr.attribute "aria-label" listLabel
@@ -633,7 +633,7 @@ eventButton frame p classes position continues endShown shownTime =
     in
     Html.button
         ([ Attr.type_ "button"
-         , Attr.id (Core.eventDomId model.id p.key)
+         , Attr.attribute "id" (Core.eventDomId model.id p.key)
          , Internal.cls classes
          , position
          , Attr.tabindex

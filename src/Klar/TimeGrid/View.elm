@@ -352,7 +352,7 @@ view toMsg config (State model) =
             , backdrops = placeBackdrops zone hours slot columns (config.resources /= []) backgrounds
             }
     in
-    Freshness.region (Core.rootId model.id)
+    Core.region (Core.rootId model.id)
         [ Internal.cls
             [ "klar-time-grid"
             , flag (dragging model) "klar-time-grid--dragging"
@@ -373,7 +373,7 @@ view toMsg config (State model) =
             )
         ]
         (spokenText frame stated)
-        (Html.p [ Attr.id (Core.helpId model.id), Internal.cls [ "klar-time-grid__help" ] ]
+        (Html.p [ Attr.attribute "id" (Core.helpId model.id), Internal.cls [ "klar-time-grid__help" ] ]
             [ Html.text
                 ((if config.readOnly then
                     frame.t.helpReadOnly
@@ -393,7 +393,7 @@ view toMsg config (State model) =
                     freshness
                     [ viewStatus frame stated
                     , Html.div
-                        (Attr.id (Core.bodyId model.id)
+                        (Attr.attribute "id" (Core.bodyId model.id)
                             :: Internal.cls [ "klar-time-grid__body" ]
                             -- not a Tab stop: it keeps the focus, and so Escape, while a
                             -- mouse drag held past the edge shows another period

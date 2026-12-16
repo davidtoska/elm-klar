@@ -32,7 +32,7 @@ viewGrid frame =
                 frame.config.ariaLabel
     in
     Html.div
-        [ Attr.id (Core.gridId model.id)
+        [ Attr.attribute "id" (Core.gridId model.id)
         , Attr.attribute "role" "grid"
         , Attr.attribute "aria-label" label
         , Attr.attribute "aria-rowcount"
@@ -102,12 +102,12 @@ viewSplitHead frame =
     in
     Html.div
         [ Attr.attribute "role" "rowgroup"
-        , Attr.id (Core.headId frame.model.id)
+        , Attr.attribute "id" (Core.headId frame.model.id)
         , Internal.cls [ "klar-time-grid__head", "klar-time-grid__head--split" ]
         ]
         [ Html.div [ Attr.attribute "role" "row", Internal.cls [ "klar-time-grid__head-row", "klar-time-grid__head-row--days" ] ]
             (Html.div
-                [ Attr.id (Core.cornerId frame.model.id)
+                [ Attr.attribute "id" (Core.cornerId frame.model.id)
                 , Attr.attribute "role" "columnheader"
                 , Attr.attribute "aria-colindex" "1"
                 , Attr.attribute "aria-rowspan" "2"
@@ -188,8 +188,8 @@ visibleDay frame date =
 
 viewOneRowHead : Frame id msg -> Html msg
 viewOneRowHead frame =
-    Html.div [ Attr.id (Core.headId frame.model.id), Attr.attribute "role" "row", Internal.cls [ "klar-time-grid__head" ] ]
-        (Html.div [ Attr.id (Core.cornerId frame.model.id), Attr.attribute "role" "columnheader", Internal.cls [ "klar-time-grid__corner" ] ]
+    Html.div [ Attr.attribute "id" (Core.headId frame.model.id), Attr.attribute "role" "row", Internal.cls [ "klar-time-grid__head" ] ]
+        (Html.div [ Attr.attribute "id" (Core.cornerId frame.model.id), Attr.attribute "role" "columnheader", Internal.cls [ "klar-time-grid__corner" ] ]
             [ Html.span [ Internal.cls [ "klar-sr-only" ] ] [ Html.text frame.t.time ] ]
             :: List.map
                 (\col ->
@@ -472,7 +472,7 @@ slotRow keys gridDomId columnsKey doesNotExist minute selectedColumn stopColumn 
     in
     Html.div
         [ Attr.attribute "role" "row"
-        , Attr.id (Core.rowId gridDomId minute)
+        , Attr.attribute "id" (Core.rowId gridDomId minute)
         , Internal.cls [ "klar-time-grid__row", flag hour "klar-time-grid__row--hour" ]
         ]
         (Html.div [ Attr.attribute "role" "rowheader", Internal.cls [ "klar-time-grid__time", flag (not hour) "klar-time-grid__time--minor" ] ]
@@ -509,7 +509,7 @@ slotRow keys gridDomId columnsKey doesNotExist minute selectedColumn stopColumn 
                     in
                     Html.div
                         ([ Attr.attribute "role" "gridcell"
-                         , Attr.id (Core.cellIdOf gridDomId (part 0) minute)
+                         , Attr.attribute "id" (Core.cellIdOf gridDomId (part 0) minute)
                          , Internal.cls
                             [ "klar-time-grid__cell"
                             , flag skipped "klar-time-grid__cell--skipped"

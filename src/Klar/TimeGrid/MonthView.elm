@@ -191,7 +191,7 @@ view toMsg config (State model) =
             , today = today
             }
     in
-    Freshness.region (Core.rootId model.id)
+    Core.region (Core.rootId model.id)
         [ Internal.cls [ "klar-time-grid", "klar-time-grid--month" ]
         , Internal.styleVars
             ([ ( "--klar-time-grid-weeks", String.fromInt (List.length layout.weeks) )
@@ -207,7 +207,7 @@ view toMsg config (State model) =
             )
         ]
         (Core.liveText locale settings model (remoteText frame settled))
-        (Html.p [ Attr.id (Core.helpId model.id), Internal.cls [ "klar-time-grid__help" ] ]
+        (Html.p [ Attr.attribute "id" (Core.helpId model.id), Internal.cls [ "klar-time-grid__help" ] ]
             [ Html.text
                 (frame.t.monthHelp
                     -- said only when an event of the month can be moved
@@ -238,7 +238,7 @@ view toMsg config (State model) =
                     [ Internal.cls [ "klar-time-grid__frame" ] ]
                     freshness
                     [ viewStatus frame settled
-                    , Html.div [ Attr.id (Core.bodyId model.id), Internal.cls [ "klar-time-grid__body" ] ]
+                    , Html.div [ Attr.attribute "id" (Core.bodyId model.id), Internal.cls [ "klar-time-grid__body" ] ]
                         [ Html.div [ Internal.cls [ "klar-time-grid__month" ] ]
                             [ viewEvents frame settled
                             , viewDays frame
@@ -451,7 +451,7 @@ viewPiece frame piece =
                     in
                     Html.button
                         ([ Attr.type_ "button"
-                         , Attr.id (Core.eventDomId model.id p.key)
+                         , Attr.attribute "id" (Core.eventDomId model.id p.key)
                          , Internal.cls classes
                          , position
                          , Attr.tabindex
@@ -737,7 +737,7 @@ viewMore frame d date count =
             Just n ->
                 Html.button
                     [ Attr.type_ "button"
-                    , Attr.id (Core.eventDomId model.id key)
+                    , Attr.attribute "id" (Core.eventDomId model.id key)
                     , Internal.cls [ "klar-time-grid__month-more-button" ]
                     , Attr.tabindex
                         (if frame.eventStop == Just key then
@@ -786,7 +786,7 @@ viewList frame listLabel keys =
         ]
         [ Html.div
             [ Internal.cls [ "klar-popup", "klar-time-grid__more-list" ]
-            , Attr.id (Core.moreListId model.id)
+            , Attr.attribute "id" (Core.moreListId model.id)
             , Attr.tabindex -1
             , Attr.attribute "role" "dialog"
             , Attr.attribute "aria-label" listLabel
@@ -870,7 +870,7 @@ viewDays frame =
             List.head frame.layout.weeks |> Maybe.withDefault frame.range.from
     in
     Html.div
-        [ Attr.id (Core.gridId model.id)
+        [ Attr.attribute "id" (Core.gridId model.id)
         , Attr.attribute "role" "grid"
         , Attr.attribute "aria-label" (name ++ ", " ++ Core.monthLabel frame.locale model.shown)
         , Attr.attribute "aria-describedby" (Core.helpId model.id)
@@ -931,7 +931,7 @@ viewDay frame date =
     in
     Html.div
         [ Attr.attribute "role" "gridcell"
-        , Attr.id (Core.dayId model.id date)
+        , Attr.attribute "id" (Core.dayId model.id date)
         , Internal.cls
             [ "klar-time-grid__month-day"
             , View.flag outside "klar-time-grid__month-day--outside"

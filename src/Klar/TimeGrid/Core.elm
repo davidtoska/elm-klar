@@ -58,6 +58,7 @@ module Klar.TimeGrid.Core exposing
     , moreKey
     , moreListId
     , noteText
+    , region
     , reveal
     , rootId
     , rowId
@@ -99,12 +100,15 @@ Invariants:
 -}
 
 import Browser.Dom as Dom
+import Html exposing (Html)
+import Html.Attributes as Attr
 import Klar.Color exposing (Color)
 import Klar.ContextMenu as ContextMenu
 import Klar.Date as Date exposing (Date)
 import Klar.Format as Format
 import Klar.Ids exposing (Ids)
 import Klar.Internal as Internal
+import Klar.Internal.Freshness as Freshness
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Menu as Menu
 import Klar.Remote exposing (Remote)
@@ -2262,6 +2266,21 @@ focusEventOf model key =
 rootId : String -> String
 rootId id =
     id
+
+
+{-| The root as `Freshness.region`, with no `id` attribute when the grid has no id
+(`init ""`): an empty `id` counts as a duplicate, and nothing names the root then.
+-}
+region : String -> List (Html.Attribute msg) -> String -> List (Html msg) -> Html msg
+region id attributes spoken children =
+    if id == "" then
+        Html.div (Attr.tabindex -1 :: Internal.cls [ "klar-region" ] :: attributes)
+            (Html.span [ Internal.cls [ "klar-sr-only" ], Attr.attribute "role" "status" ] [ Html.text spoken ]
+                :: children
+            )
+
+    else
+        Freshness.region id attributes spoken children
 
 
 {-| The help line every surface is described by.

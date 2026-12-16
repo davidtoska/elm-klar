@@ -267,10 +267,39 @@ layoutTests =
 -- MARKUP
 
 
+{-| A grid started with no id draws no `id` attribute at all (never `id=""`), in every span.
+-}
+emptyIdTests : Test
+emptyIdTests =
+    let
+        spans =
+            [ ( "month", TimeGrid.month Time.Mon )
+            , ( "day", TimeGrid.day )
+            , ( "work week", TimeGrid.workWeek )
+            , ( "week", TimeGrid.week Time.Mon )
+            ]
+
+        empty span =
+            TimeGrid.init "" |> TimeGrid.showDate wednesday |> TimeGrid.setSpan span
+    in
+    describe "no empty id"
+        (List.map
+            (\( name, span ) ->
+                test (name ++ ": no element has id=\"\"") <|
+                    \_ ->
+                        render [ loaded busy ] (empty span)
+                            |> Query.findAll [ S.id "" ]
+                            |> Query.count (Expect.equal 0)
+            )
+            spans
+        )
+
+
 markupTests : Test
 markupTests =
     describe "the markup"
-        [ test "a grid named with the month, seven weekday headers and a row per week" <|
+        [ emptyIdTests
+        , test "a grid named with the month, seven weekday headers and a row per week" <|
             \_ ->
                 render [ loaded busy ] state
                     |> Query.find [ role "grid" ]
