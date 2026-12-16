@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
 func (a *app) srv() *Server { return a.h.(*Server) }
@@ -110,7 +112,7 @@ func TestNorwegianMessages(t *testing.T) {
 			t.Errorf("%s: statuses %d and %d", c.area, en.Status, no.Status)
 			continue
 		}
-		var pe, pn Problem
+		var pe, pn problemBody
 		en.into(t, &pe)
 		no.into(t, &pn)
 		if pe.Code != pn.Code {
@@ -144,7 +146,7 @@ func TestSignInThrottle(t *testing.T) {
 	expect(t, b.call("", "POST", "/api/session", bad, nil), 401)
 	clock = clock.Add(61 * time.Second)
 	expect(t, a.call("", "POST", "/api/session", bad, nil), 401)
-	if n := a.count(`SELECT count(*) FROM audit_log WHERE action='sign_in_failed'`); n != 6 {
+	if n := a.count(`SELECT count(*) FROM klar_audit WHERE action='auth.failed'`); n != 6 {
 		t.Fatalf("%d failed sign-in rows, want 6", n)
 	}
 }
@@ -162,7 +164,7 @@ func TestDeactivatedUserSessionEnds(t *testing.T) {
 func TestSessionExpiresWithTheClock(t *testing.T) {
 	a := newApp(t, 50)
 	token := a.member()
-	later := realNow().Add(sessionLifetime + time.Minute)
+	later := realNow().Add(12*time.Hour + time.Minute)
 	a.srv().now = func() time.Time { return later }
 	expect(t, a.call(token, "GET", "/api/session", nil, nil), 401)
 }
@@ -178,30 +180,23 @@ func TestAuditRowPerWrite(t *testing.T) {
 		{"POST", "/api/issues/1/comments", map[string]any{"body": "Noted"}},
 		{"PUT", "/api/preferences", map[string]any{"mode": "dark"}},
 	} {
-		before := a.count(`SELECT count(*) FROM audit_log`)
+		before := a.count(`SELECT count(*) FROM klar_audit`)
 		key := "audit-key-" + string(rune('a'+i))
 		expect(t, a.sendKey(token, w.method, w.path, key, w.body), map[string]int{"POST": 201, "PUT": 200}[w.method])
-		if n := a.count(`SELECT count(*) FROM audit_log WHERE idempotency_key=?`, key); n < 1 {
+		if n := a.count(`SELECT count(*) FROM klar_audit WHERE idempotency_key=?`, key); n < 1 {
 			t.Fatalf("%s %s wrote no audit row", w.method, w.path)
 		}
-		if a.count(`SELECT count(*) FROM audit_log`) <= before {
+		if a.count(`SELECT count(*) FROM klar_audit`) <= before {
 			t.Fatalf("%s %s: the audit log did not grow", w.method, w.path)
 		}
 	}
-	// A handler that notes nothing still gets the generic row.
-	c := &Ctx{r: httptest.NewRequest("POST", "/api/x", nil), actor: &Actor{ID: 1, Name: "Ada"}}
-	tx, err := a.store.db.Begin()
-	if err != nil {
-		t.Fatal(err)
+	// The audit list shows the request of the last row (kept in its detail, see request).
+	var list struct {
+		Items []struct{ Method, Path, Action string } `json:"items"`
 	}
-	defer tx.Rollback()
-	c.db = tx
-	if err = c.writeAudit(stamp(realNow())); err != nil {
-		t.Fatal(err)
-	}
-	var action string
-	if err = tx.QueryRow(`SELECT action FROM audit_log ORDER BY id DESC LIMIT 1`).Scan(&action); err != nil || action != "post" {
-		t.Fatalf("generic row: %q %v", action, err)
+	a.get(token, "/api/audit?pageSize=1").into(t, &list)
+	if len(list.Items) != 1 || list.Items[0].Method != "PUT" || list.Items[0].Path != "/api/preferences" {
+		t.Fatalf("the newest audit row: %+v", list.Items)
 	}
 }
 
@@ -222,7 +217,7 @@ func TestPasswordFormatMigrates(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i := 0; i < 5; i++ {
-		if _, err = db.Exec(migrations[i]); err != nil {
+		if _, err = db.Exec(migrations[i].SQL); err != nil {
 			t.Fatalf("migration %d: %v", i+1, err)
 		}
 		if _, err = db.Exec(`INSERT INTO schema_migrations VALUES(?,?)`, i+1, "2026-01-01T00:00:00Z"); err != nil {
@@ -239,11 +234,12 @@ func TestPasswordFormatMigrates(t *testing.T) {
 		}
 	}
 	db.Close()
-	store, err := openStore(path)
+	srv, err := newServer(path, t.TempDir(), true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.db.Close()
+	defer srv.app.Close()
+	store := srv.store
 	var stored, empty string
 	if err = store.db.QueryRow(`SELECT password_hash FROM users WHERE email='ada@northwind.test'`).Scan(&stored); err != nil {
 		t.Fatal(err)
@@ -254,7 +250,6 @@ func TestPasswordFormatMigrates(t *testing.T) {
 	if err = store.db.QueryRow(`SELECT password_hash FROM users WHERE email='nopass@northwind.test'`).Scan(&empty); err != nil || empty != "" {
 		t.Fatalf("a user without a password keeps none: %q %v", empty, err)
 	}
-	srv := newServer(store, t.TempDir(), true)
 	post := func(password string) int {
 		b, _ := json.Marshal(map[string]string{"email": "ada@northwind.test", "password": password})
 		r := httptest.NewRequest("POST", "/api/session", bytes.NewReader(b))
@@ -269,7 +264,7 @@ func TestPasswordFormatMigrates(t *testing.T) {
 	if code := post("wrong"); code != 401 {
 		t.Fatalf("wrong password: %d", code)
 	}
-	if !checkPassword("pw", hashPassword("pw")) || checkPassword("pw", "") || checkPassword("pw", "1000$aa") {
+	if !klar.CheckPassword("pw", hashPassword("pw")) || klar.CheckPassword("pw", "") || klar.CheckPassword("pw", "1000$aa") {
 		t.Fatal("checkPassword on the new format")
 	}
 }
@@ -331,11 +326,19 @@ func TestDemoSessionSwitch(t *testing.T) {
 	}
 	expect(t, a.call(token, "GET", "/api/session", nil, nil), 401) // the old cookie stops working
 	expect(t, a.call(fresh, "GET", "/api/session", nil, nil), 200)
-	if n := a.count(`SELECT count(*) FROM audit_log WHERE action='auth.switch'`); n != 1 {
+	if n := a.count(`SELECT count(*) FROM klar_audit WHERE action='auth.switch'`); n != 1 {
 		t.Fatalf("%d auth.switch rows", n)
 	}
 	// Without --demo the route does not exist.
-	plain := newServer(a.store, t.TempDir(), false)
+	var file string
+	if err := a.store.db.QueryRow(`SELECT file FROM pragma_database_list WHERE name='main'`).Scan(&file); err != nil {
+		t.Fatal(err)
+	}
+	plain, err := newServer(file, t.TempDir(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer plain.app.Close()
 	r = httptest.NewRequest("POST", "/api/demo-session", bytes.NewReader(b))
 	r.Header.Set("Content-Type", "application/json")
 	r.AddCookie(&http.Cookie{Name: sessionCookie, Value: fresh})
@@ -352,7 +355,7 @@ func TestStoredLocaleSpeaksWithoutHeader(t *testing.T) {
 	expect(t, a.send(token, "PUT", "/api/preferences", map[string]any{"locale": "nb"}), 200)
 	r := a.send(token, "POST", "/api/issues", map[string]any{"projectId": 1})
 	expect(t, r, 422)
-	if m := r.obj(t)["message"]; m != "Noen felt trenger oppmerksomhet." {
+	if m := r.obj(t)["message"]; m != "Noen felt må rettes." {
 		t.Fatalf("the stored locale was not used: %v", m)
 	}
 }

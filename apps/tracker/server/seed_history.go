@@ -72,11 +72,11 @@ type sprintRow struct {
 }
 
 type auditRow struct {
-	at              time.Time
-	user            int64
-	action, entity  string
-	entityID        int64
-	summary, detail string
+	at             time.Time
+	user           int64
+	action, entity string
+	entityID       int64
+	summary        string
 }
 
 type notifRow struct {
@@ -652,10 +652,10 @@ func (s *seeder) writeHistory(h *history) {
 			return
 		}
 	}
-	insA, _ := s.tx.Prepare(`INSERT INTO audit_log(at,user,user_name,method,path,action,entity,entity_id,summary,detail) VALUES(?,?,?,'SEED','',?,?,?,?,?)`)
+	insA, _ := s.tx.Prepare(`INSERT INTO klar_audit(at,user_id,user_name,action,entity,entity_id,summary,detail) VALUES(?,?,?,?,?,?,?,'{"method":"SEED","path":""}')`)
 	defer insA.Close()
 	for _, a := range h.audit {
-		if _, s.err = insA.Exec(stamp(a.at), a.user, s.userName(a.user), a.action, a.entity, a.entityID, a.summary, a.detail); s.err != nil {
+		if _, s.err = insA.Exec(stamp(a.at), a.user, s.userName(a.user), a.action, a.entity, a.entityID, a.summary); s.err != nil {
 			return
 		}
 	}

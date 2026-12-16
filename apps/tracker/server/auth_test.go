@@ -37,10 +37,11 @@ func TestSignIn(t *testing.T) {
 	// Sign out ends the session.
 	r = httptest.NewRequest("DELETE", "/api/session", nil)
 	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set(idempotencyKey, "sign-out-1")
 	r.AddCookie(&http.Cookie{Name: sessionCookie, Value: token})
 	a.h.ServeHTTP(httptest.NewRecorder(), r)
 	expect(t, a.get(token, "/api/session"), 401)
-	if a.count(`SELECT count(*) FROM audit_log WHERE action IN ('sign_in','sign_out')`) < 2 {
+	if a.count(`SELECT count(*) FROM klar_audit WHERE action IN ('auth.login','auth.logout')`) < 2 {
 		t.Fatal("sign-in and sign-out should be audited")
 	}
 }

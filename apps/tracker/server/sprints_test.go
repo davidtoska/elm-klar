@@ -15,7 +15,7 @@ func TestSprintLifecycle(t *testing.T) {
 	expect(t, a.send(admin, "POST", fmt.Sprintf("/api/sprints/%d/start", planned), nil), 409) // one is active
 	r := a.send(admin, "POST", "/api/sprints", map[string]any{"projectId": 1, "name": "", "startDate": "2027-02-10", "endDate": "2027-02-01", "capacity": -4})
 	expect(t, r, 422)
-	var p Problem
+	var p problemBody
 	r.into(t, &p)
 	if p.Fields["name"] == "" || p.Fields["endDate"] == "" || p.Fields["capacity"] == "" {
 		t.Fatalf("sprint messages: %v", p.Fields)

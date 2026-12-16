@@ -178,3 +178,21 @@ S12 (16 Dec 2026):
   `Klar.Diff` 0.12, `Klar.Calendar` 0.10, `Klar.Kanban` 0.10 (the app's own `Page.*` is 0.33). The app imports
   only components the plan names, so the bar cannot be met from the app; it needs the library to shrink
   `Klar.Internal.Css.*` or to split the pieces dead-code elimination cannot drop. Library request.
+
+## K1: server onto klar-go (B19 L8)
+
+Non-test server Go: 7 649 lines before, 7 138 after (`http.go`, `messages.go` gone; `auth.go` 346 to 143, `list.go` 176 to 130, `store.go` 261 to 185; new `server.go` 78, `klar_gaps.go` 189).
+Tables: `klar_sessions`, `klar_idempotency`, `klar_audit` and `schema_migrations` belong to klar. Migration 11 `klar_tables` copies audit rows (request method and path go into `detail`), sessions and stored answers, then drops `audit_log`, `sessions`, `idempotency`. Migrations 1-10 keep their numbers.
+Audit actions are klar's now: `auth.login`, `auth.logout`, `auth.failed`, `request.write`; `auth.switch` stays. Sign-out needs an Idempotency-Key (klar's rule); `Main.elm` sends one.
+
+KLAR-GO GAP list (all in `server/klar_gaps.go` unless noted, marked `// KLAR-GO GAP:`):
+- `Problem` has no extension fields: `changedFields` (409 conflict) and `failures` (bulk 422) are added by a response writer around klar.
+- An old `schema_migrations(version, applied_at)` table (no `name`) is not adopted; renamed to `migrations` before Open (`prepareOldSchema`).
+- `klar_audit` has no method/path columns; the audit list reads them from `detail`.
+- `Ctx.Page` defaults to 25 rows, this app to 50 (`paged`).
+- A route takes one permission; PUT/PATCH issue need `issue.edit` or `issue.editOwn` (`requireAny`, route is `SignedIn`).
+- `Fields` cannot be built from finished messages (`invalid`); the language comes from `Accept-Language` only (stored locale added in `storedLocale`).
+- No unknown-parameter or filter-value check (`validateList`, `list.go`); no condition builder outside `List` (`where`, for summary, board, reports, search).
+- A handler cannot see whether a body was sent (close sprint reads `Content-Length`).
+- A `List` sort has one direction for all columns, so the sprint order negates the date (`-julianday`).
+Wording changes: the 422 message and the 403 text of `Require` are klar's.

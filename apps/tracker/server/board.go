@@ -12,21 +12,21 @@ type BoardColumn struct {
 // board returns the cards of one project grouped by status. A column carries at most 40 cards;
 // total says how many exist.
 func (s *Server) board(c *Ctx) (any, error) {
-	project, ok := projectID(c.db, c.q("project"))
+	project, ok := projectID(c.DB, c.Param("project"))
 	if !ok || project < 0 {
-		return nil, c.fieldError("project", c.say("Name the project.", "Oppgi prosjektet."))
+		return nil, c.Invalid("project", "Name the project.", "Oppgi prosjektet.")
 	}
-	if err := c.requireProjectVisible(project); err != nil {
+	if err := requireProjectVisible(c, project); err != nil {
 		return nil, err
 	}
-	flow, err := workflowOf(c.db, project)
+	flow, err := workflowOf(c.DB, project)
 	if err != nil {
 		return nil, err
 	}
 	w := &where{}
 	w.add("i.project=?", project)
 	w.scopeIssues(c, "i")
-	switch sp := c.q("sprint"); sp {
+	switch sp := c.Param("sprint"); sp {
 	case "":
 	case "none":
 		w.add("i.sprint IS NULL")
@@ -35,25 +35,25 @@ func (s *Server) board(c *Ctx) (any, error) {
 	default:
 		w.add("i.sprint=?", sp)
 	}
-	if a := c.q("assignee"); a != "" {
+	if a := c.Param("assignee"); a != "" {
 		if a == "me" {
-			w.add("i.assignee=?", c.actor.ID)
+			w.add("i.assignee=?", c.User.ID)
 		} else {
 			w.add("i.assignee=?", a)
 		}
 	}
-	w.in("i.type", c.csv("type"))
-	if q := c.q("q"); q != "" {
+	w.in("i.type", csv(c, "type"))
+	if q := c.Param("q"); q != "" {
 		w.add(`i.title LIKE ? ESCAPE '\'`, likePattern(q))
 	}
 	cols := []BoardColumn{}
 	for _, st := range flow {
 		col := BoardColumn{StatusInfo: st, Items: []IssueRow{}}
 		cw := &where{parts: append([]string{"i.status=?"}, w.parts...), args: append([]any{st.Key}, w.args...)}
-		if err = c.db.QueryRow(`SELECT count(*),COALESCE(sum(i.estimate),0) FROM issues i`+cw.sql(), cw.args...).Scan(&col.Total, &col.Points); err != nil {
+		if err = c.DB.QueryRow(`SELECT count(*),COALESCE(sum(i.estimate),0) FROM issues i`+cw.sql(), cw.args...).Scan(&col.Total, &col.Points); err != nil {
 			return nil, err
 		}
-		rows, err := c.db.Query(issueSelect+issueFrom+cw.sql()+` ORDER BY i.priority DESC, i.id LIMIT 40`, cw.args...)
+		rows, err := c.DB.Query(issueSelect+issueFrom+cw.sql()+` ORDER BY i.priority DESC, i.id LIMIT 40`, cw.args...)
 		if err != nil {
 			return nil, err
 		}

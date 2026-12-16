@@ -85,7 +85,7 @@ func TestPatchConflictsOnSameField(t *testing.T) {
 	expect(t, a.patch(ola, d.ID, 1, map[string]any{"description": "Ola's text"}), 200)
 	r := a.patch(mia, d.ID, 1, map[string]any{"description": "Mia's text"})
 	expect(t, r, 409)
-	var p Problem
+	var p problemBody
 	r.into(t, &p)
 	if p.Code != "conflict" || p.Current == nil || len(p.ChangedFields) != 1 || p.ChangedFields[0] != "description" {
 		t.Fatalf("conflict body: %s", r.Raw)
@@ -107,7 +107,7 @@ func TestStrictTransitionRefused(t *testing.T) {
 	}
 	r := a.patch(mia, d.ID, 1, map[string]any{"status": "done"})
 	expect(t, r, 409)
-	var p Problem
+	var p problemBody
 	r.into(t, &p)
 	if p.Code != "transitionNotAllowed" || p.Fields["status"] == "" {
 		t.Fatalf("body: %s", r.Raw)
@@ -225,7 +225,7 @@ func TestUndoExpires(t *testing.T) {
 	r := a.send(mia, "PATCH", path, map[string]any{"version": 3, "undo": newest})
 	srv.now = real
 	expect(t, r, 409)
-	var p Problem
+	var p problemBody
 	r.into(t, &p)
 	if p.Code != "undoExpired" {
 		t.Fatalf("code %q", p.Code)
@@ -284,7 +284,7 @@ func TestParentMustBeEpicOfSameProject(t *testing.T) {
 	for _, parent := range []int64{story.ID, elsewhere.ID} {
 		r := a.patch(mia, child.ID, 1, map[string]any{"parentId": parent})
 		expect(t, r, 422)
-		var p Problem
+		var p problemBody
 		r.into(t, &p)
 		if p.Fields["parentId"] == "" {
 			t.Fatalf("no message on parentId: %s", r.Raw)
@@ -342,7 +342,7 @@ func TestPutRefusesStrictTransition(t *testing.T) {
 	path := fmt.Sprintf("/api/issues/%d", d.ID)
 	r := a.send(mia, "PUT", path, map[string]any{"version": 1, "status": "done"})
 	expect(t, r, 409)
-	var p Problem
+	var p problemBody
 	r.into(t, &p)
 	if p.Code != "transitionNotAllowed" || p.Fields["status"] == "" {
 		t.Fatalf("body: %s", r.Raw)
@@ -359,7 +359,7 @@ func TestBulkRefusesStrictTransition(t *testing.T) {
 	d := a.newIssue(mia, a.projectID("WEB"), nil)
 	r := a.send(mia, "POST", "/api/issues/bulk", map[string]any{"ids": []int64{d.ID}, "patch": map[string]any{"status": "done"}})
 	expect(t, r, 422)
-	var p Problem
+	var p problemBody
 	r.into(t, &p)
 	if len(p.Failures) != 1 || p.Failures[0].ID != d.ID || p.Failures[0].Fields["status"] == "" {
 		t.Fatalf("failures: %s", r.Raw)

@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net/http"
 	"regexp"
 	"strings"
 	"unicode/utf8"
@@ -21,17 +22,17 @@ type UserRow struct {
 func (s *Server) listUsers(c *Ctx) (any, error) {
 	w := &where{}
 	w.add("active=1")
-	if c.actor.Role == roleGuest { // only the people on the guest's own issues
-		cond, args := c.issueScope("i")
-		w.add("(id=? OR id IN (SELECT i.reporter FROM issues i WHERE "+cond+") OR id IN (SELECT i.assignee FROM issues i WHERE "+cond+"))", append(append([]any{c.actor.ID}, args...), args...)...)
+	if c.User.Role == roleGuest { // only the people on the guest's own issues
+		cond, args := issueScope(c, "i")
+		w.add("(id=? OR id IN (SELECT i.reporter FROM issues i WHERE "+cond+") OR id IN (SELECT i.assignee FROM issues i WHERE "+cond+"))", append(append([]any{c.User.ID}, args...), args...)...)
 	}
-	if q := c.q("q"); q != "" {
+	if q := c.Param("q"); q != "" {
 		w.add(`(name LIKE ? ESCAPE '\' OR email LIKE ? ESCAPE '\')`, likePattern(q), likePattern(q))
 	}
-	if v, ok := projectID(c.db, c.q("project")); ok {
+	if v, ok := projectID(c.DB, c.Param("project")); ok {
 		w.add("id IN (SELECT user FROM project_members WHERE project=?)", v)
 	}
-	rows, err := c.db.Query(`SELECT id,name,email,role FROM users`+w.sql()+` ORDER BY name LIMIT 500`, w.args...)
+	rows, err := c.DB.Query(`SELECT id,name,email,role FROM users`+w.sql()+` ORDER BY name LIMIT 500`, w.args...)
 	if err != nil {
 		return nil, err
 	}
@@ -82,13 +83,13 @@ func scanProject(sc interface{ Scan(...any) error }) (ProjectRow, error) {
 func (s *Server) listProjects(c *Ctx) (any, error) {
 	w := &where{}
 	w.scopeProjects(c, "p")
-	if c.q("archived") != "1" {
+	if c.Param("archived") != "1" {
 		w.add("p.archived=0")
 	}
-	if q := c.q("q"); q != "" {
+	if q := c.Param("q"); q != "" {
 		w.add(`(p.name LIKE ? ESCAPE '\' OR p.key LIKE ? ESCAPE '\')`, likePattern(q), likePattern(q))
 	}
-	rows, err := c.db.Query(projectSelect+w.sql()+` ORDER BY p.name`, w.args...)
+	rows, err := c.DB.Query(projectSelect+w.sql()+` ORDER BY p.name`, w.args...)
 	if err != nil {
 		return nil, err
 	}
@@ -130,11 +131,11 @@ func labelsOf(db DB, project int64) ([]LabelRow, error) {
 }
 
 func (s *Server) listLabels(c *Ctx) (any, error) {
-	id, ok := projectID(c.db, c.q("project"))
+	id, ok := projectID(c.DB, c.Param("project"))
 	if !ok {
-		return nil, c.fieldError("project", c.say("Name the project.", "Oppgi prosjektet."))
+		return nil, c.Invalid("project", "Name the project.", "Oppgi prosjektet.")
 	}
-	items, err := labelsOf(c.db, id)
+	items, err := labelsOf(c.DB, id)
 	return map[string]any{"items": items, "total": len(items)}, err
 }
 
@@ -165,7 +166,7 @@ type ProjectDetail struct {
 func projectDetail(db DB, id int64) (*ProjectDetail, error) {
 	p, err := scanProject(db.QueryRow(projectSelect+`WHERE p.id=?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, errNotFound
+		return nil, errMissing
 	}
 	if err != nil {
 		return nil, err
@@ -182,81 +183,84 @@ func projectDetail(db DB, id int64) (*ProjectDetail, error) {
 }
 
 func (s *Server) getProject(c *Ctx) (any, error) {
-	id, err := c.pathID("id")
+	id, err := c.PathID("id")
 	if err != nil {
 		return nil, err
 	}
-	if err = c.requireProjectVisible(id); err != nil {
+	if err = requireProjectVisible(c, id); err != nil {
 		return nil, err
 	}
-	return projectDetail(c.db, id)
+	return projectDetail(c.DB, id)
 }
 
 var projectKeyPattern = regexp.MustCompile(`^[A-Z][A-Z0-9]{1,5}$`)
 
-func (s *Server) createProject(c *Ctx) (int, any, error) {
+func (s *Server) createProject(c *Ctx) (any, error) {
 	var in struct {
 		Key         string `json:"key"`
 		Name        string `json:"name"`
 		Description string `json:"description"`
 		LeadID      *int64 `json:"leadId"`
 	}
-	if err := c.decode(&in); err != nil {
-		return 0, nil, err
+	if err := c.Decode(&in); err != nil {
+		return nil, err
 	}
 	bad := map[string]string{}
 	key := strings.ToUpper(strings.TrimSpace(in.Key))
 	if !projectKeyPattern.MatchString(key) {
-		bad["key"] = c.say("Use 2 to 6 capital letters or digits, starting with a letter.", "Bruk 2 til 6 store bokstaver eller sifre, med en bokstav først.")
+		bad["key"] = c.Say("Use 2 to 6 capital letters or digits, starting with a letter.", "Bruk 2 til 6 store bokstaver eller sifre, med en bokstav først.")
 	} else {
 		var n int
-		_ = c.db.QueryRow(`SELECT count(*) FROM projects WHERE key=?`, key).Scan(&n)
+		_ = c.DB.QueryRow(`SELECT count(*) FROM projects WHERE key=?`, key).Scan(&n)
 		if n > 0 {
-			bad["key"] = c.say("That key is already used.", "Den nøkkelen er allerede i bruk.")
+			bad["key"] = c.Say("That key is already used.", "Den nøkkelen er allerede i bruk.")
 		}
 	}
 	name := strings.TrimSpace(in.Name)
 	if name == "" || utf8.RuneCountInString(name) > 80 {
-		bad["name"] = c.say("Enter a name of 1 to 80 characters.", "Skriv inn et navn på 1 til 80 tegn.")
+		bad["name"] = c.Say("Enter a name of 1 to 80 characters.", "Skriv inn et navn på 1 til 80 tegn.")
 	}
 	if utf8.RuneCountInString(in.Description) > 2000 {
-		bad["description"] = c.say("Use at most 2 000 characters.", "Bruk høyst 2 000 tegn.")
+		bad["description"] = c.Say("Use at most 2 000 characters.", "Bruk høyst 2 000 tegn.")
 	}
 	if in.LeadID != nil {
 		var n int
-		_ = c.db.QueryRow(`SELECT count(*) FROM users WHERE id=? AND active=1`, *in.LeadID).Scan(&n)
+		_ = c.DB.QueryRow(`SELECT count(*) FROM users WHERE id=? AND active=1`, *in.LeadID).Scan(&n)
 		if n == 0 {
-			bad["leadId"] = c.say("That person does not exist.", "Den personen finnes ikke.")
+			bad["leadId"] = c.Say("That person does not exist.", "Den personen finnes ikke.")
 		}
 	}
 	if len(bad) > 0 {
-		return 0, nil, c.invalid(bad)
+		return nil, invalid(c, bad)
 	}
-	res, err := c.db.Exec(`INSERT INTO projects(workspace,key,name,description,lead,created_at) VALUES(?,?,?,?,?,?)`, c.actor.Workspace, key, name, in.Description, in.LeadID, c.nowText())
+	res, err := c.DB.Exec(`INSERT INTO projects(workspace,key,name,description,lead,created_at) VALUES(?,?,?,?,?,?)`, c.User.Workspace, key, name, in.Description, in.LeadID, stamp(c.Now()))
 	if err != nil {
-		return 0, nil, err
+		return nil, err
 	}
 	id, _ := res.LastInsertId()
 	for _, st := range defaultWorkflow {
-		if _, err = c.db.Exec(`INSERT INTO workflow_statuses(project,key,name,category,position) VALUES(?,?,?,?,?)`, id, st.Key, st.Name, st.Category, st.Position); err != nil {
-			return 0, nil, err
+		if _, err = c.DB.Exec(`INSERT INTO workflow_statuses(project,key,name,category,position) VALUES(?,?,?,?,?)`, id, st.Key, st.Name, st.Category, st.Position); err != nil {
+			return nil, err
 		}
 	}
-	if err = finishProject(c.db); err != nil {
-		return 0, nil, err
+	if err = finishProject(c.DB); err != nil {
+		return nil, err
 	}
-	c.note("create", "project", id, "Created project "+key+" "+name)
-	d, err := projectDetail(c.db, id)
-	return 201, d, err
+	if err := c.Audit("create", "project", id, "Created project "+key+" "+name, request(c)); err != nil {
+		return nil, err
+	}
+	d, err := projectDetail(c.DB, id)
+	c.Status = http.StatusCreated
+	return d, err
 }
 
-func (s *Server) updateProject(c *Ctx) (int, any, error) {
-	id, err := c.pathID("id")
+func (s *Server) updateProject(c *Ctx) (any, error) {
+	id, err := c.PathID("id")
 	if err != nil {
-		return 0, nil, err
+		return nil, err
 	}
-	if err = c.requireProject("project.manage", id); err != nil {
-		return 0, nil, err
+	if err = requireProject(c, "project.manage", id); err != nil {
+		return nil, err
 	}
 	var in struct {
 		Name        Opt[string] `json:"name"`
@@ -264,12 +268,12 @@ func (s *Server) updateProject(c *Ctx) (int, any, error) {
 		LeadID      Opt[int64]  `json:"leadId"`
 		Archived    Opt[bool]   `json:"archived"`
 	}
-	if err = c.decode(&in); err != nil {
-		return 0, nil, err
+	if err = c.Decode(&in); err != nil {
+		return nil, err
 	}
-	cur, err := projectDetail(c.db, id)
+	cur, err := projectDetail(c.DB, id)
 	if err != nil {
-		return 0, nil, err
+		return nil, err
 	}
 	bad := map[string]string{}
 	name, desc, archived := cur.Name, cur.Description, cur.Archived
@@ -280,22 +284,22 @@ func (s *Server) updateProject(c *Ctx) (int, any, error) {
 	if in.Name.Set {
 		name = strings.TrimSpace(in.Name.Value)
 		if name == "" || utf8.RuneCountInString(name) > 80 {
-			bad["name"] = c.say("Enter a name of 1 to 80 characters.", "Skriv inn et navn på 1 til 80 tegn.")
+			bad["name"] = c.Say("Enter a name of 1 to 80 characters.", "Skriv inn et navn på 1 til 80 tegn.")
 		}
 	}
 	if in.Description.Set {
 		desc = in.Description.Value
 		if utf8.RuneCountInString(desc) > 2000 {
-			bad["description"] = c.say("Use at most 2 000 characters.", "Bruk høyst 2 000 tegn.")
+			bad["description"] = c.Say("Use at most 2 000 characters.", "Bruk høyst 2 000 tegn.")
 		}
 	}
 	if in.LeadID.Set {
 		lead = sql.NullInt64{}
 		if !in.LeadID.Null {
 			var n int
-			_ = c.db.QueryRow(`SELECT count(*) FROM users WHERE id=? AND active=1`, in.LeadID.Value).Scan(&n)
+			_ = c.DB.QueryRow(`SELECT count(*) FROM users WHERE id=? AND active=1`, in.LeadID.Value).Scan(&n)
 			if n == 0 {
-				bad["leadId"] = c.say("That person does not exist.", "Den personen finnes ikke.")
+				bad["leadId"] = c.Say("That person does not exist.", "Den personen finnes ikke.")
 			}
 			lead = sql.NullInt64{Int64: in.LeadID.Value, Valid: true}
 		}
@@ -304,126 +308,136 @@ func (s *Server) updateProject(c *Ctx) (int, any, error) {
 		archived = in.Archived.Value
 	}
 	if len(bad) > 0 {
-		return 0, nil, c.invalid(bad)
+		return nil, invalid(c, bad)
 	}
 	arch := 0
 	if archived {
 		arch = 1
 	}
-	if _, err = c.db.Exec(`UPDATE projects SET name=?,description=?,lead=?,archived=? WHERE id=?`, name, desc, nullInt(lead), arch, id); err != nil {
-		return 0, nil, err
+	if _, err = c.DB.Exec(`UPDATE projects SET name=?,description=?,lead=?,archived=? WHERE id=?`, name, desc, nullInt(lead), arch, id); err != nil {
+		return nil, err
 	}
-	c.note("update", "project", id, "Updated project "+cur.Key)
-	d, err := projectDetail(c.db, id)
-	return 200, d, err
+	if err := c.Audit("update", "project", id, "Updated project "+cur.Key, request(c)); err != nil {
+		return nil, err
+	}
+	d, err := projectDetail(c.DB, id)
+	return d, err
 }
 
-func (s *Server) putMembers(c *Ctx) (int, any, error) {
-	id, err := c.pathID("id")
+func (s *Server) putMembers(c *Ctx) (any, error) {
+	id, err := c.PathID("id")
 	if err != nil {
-		return 0, nil, err
+		return nil, err
 	}
-	if err = c.requireProject("project.manage", id); err != nil {
-		return 0, nil, err
+	if err = requireProject(c, "project.manage", id); err != nil {
+		return nil, err
 	}
 	var in struct {
 		UserIDs []int64 `json:"userIds"`
 	}
-	if err = c.decode(&in); err != nil {
-		return 0, nil, err
+	if err = c.Decode(&in); err != nil {
+		return nil, err
 	}
-	cur, err := projectDetail(c.db, id)
+	cur, err := projectDetail(c.DB, id)
 	if err != nil {
-		return 0, nil, err
+		return nil, err
 	}
 	for _, u := range in.UserIDs {
 		var n int
-		_ = c.db.QueryRow(`SELECT count(*) FROM users WHERE id=? AND active=1`, u).Scan(&n)
+		_ = c.DB.QueryRow(`SELECT count(*) FROM users WHERE id=? AND active=1`, u).Scan(&n)
 		if n == 0 {
-			return 0, nil, c.fieldError("userIds", fmt.Sprintf(c.say("User %d does not exist.", "Bruker %d finnes ikke."), u))
+			return nil, c.Invalid("userIds", fmt.Sprintf("User %d does not exist.", u), fmt.Sprintf("Bruker %d finnes ikke.", u))
 		}
 	}
-	if _, err = c.db.Exec(`DELETE FROM project_members WHERE project=?`, id); err != nil {
-		return 0, nil, err
+	if _, err = c.DB.Exec(`DELETE FROM project_members WHERE project=?`, id); err != nil {
+		return nil, err
 	}
 	for _, u := range in.UserIDs {
-		if _, err = c.db.Exec(`INSERT OR IGNORE INTO project_members(project,user) VALUES(?,?)`, id, u); err != nil {
-			return 0, nil, err
+		if _, err = c.DB.Exec(`INSERT OR IGNORE INTO project_members(project,user) VALUES(?,?)`, id, u); err != nil {
+			return nil, err
 		}
 	}
-	if err = finishProject(c.db); err != nil {
-		return 0, nil, err
+	if err = finishProject(c.DB); err != nil {
+		return nil, err
 	}
-	c.note("update", "members", id, fmt.Sprintf("Set %d members on %s", len(in.UserIDs), cur.Key))
-	d, err := projectDetail(c.db, id)
-	return 200, d, err
+	if err := c.Audit("update", "members", id, fmt.Sprintf("Set %d members on %s", len(in.UserIDs), cur.Key), request(c)); err != nil {
+		return nil, err
+	}
+	d, err := projectDetail(c.DB, id)
+	return d, err
 }
 
 var colorPattern = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
 
-func (s *Server) createLabel(c *Ctx) (int, any, error) {
-	id, err := c.pathID("id")
+func (s *Server) createLabel(c *Ctx) (any, error) {
+	id, err := c.PathID("id")
 	if err != nil {
-		return 0, nil, err
+		return nil, err
 	}
-	if err = c.requireProject("project.manage", id); err != nil {
-		return 0, nil, err
+	if err = requireProject(c, "project.manage", id); err != nil {
+		return nil, err
 	}
 	var in struct {
 		Name  string `json:"name"`
 		Color string `json:"color"`
 	}
-	if err = c.decode(&in); err != nil {
-		return 0, nil, err
+	if err = c.Decode(&in); err != nil {
+		return nil, err
 	}
-	if _, err = projectDetail(c.db, id); err != nil {
-		return 0, nil, err
+	if _, err = projectDetail(c.DB, id); err != nil {
+		return nil, err
 	}
 	bad := map[string]string{}
 	name := strings.TrimSpace(in.Name)
 	if name == "" || utf8.RuneCountInString(name) > 30 || strings.Contains(name, ",") {
-		bad["name"] = c.say("Enter 1 to 30 characters, without commas.", "Skriv inn 1 til 30 tegn, uten komma.")
+		bad["name"] = c.Say("Enter 1 to 30 characters, without commas.", "Skriv inn 1 til 30 tegn, uten komma.")
 	} else {
 		var n int
-		_ = c.db.QueryRow(`SELECT count(*) FROM labels WHERE project=? AND name=?`, id, name).Scan(&n)
+		_ = c.DB.QueryRow(`SELECT count(*) FROM labels WHERE project=? AND name=?`, id, name).Scan(&n)
 		if n > 0 {
-			bad["name"] = c.say("That label already exists.", "Den etiketten finnes allerede.")
+			bad["name"] = c.Say("That label already exists.", "Den etiketten finnes allerede.")
 		}
 	}
 	if !colorPattern.MatchString(in.Color) {
-		bad["color"] = c.say("Use a colour such as #3366cc.", "Bruk en farge som #3366cc.")
+		bad["color"] = c.Say("Use a colour such as #3366cc.", "Bruk en farge som #3366cc.")
 	}
 	if len(bad) > 0 {
-		return 0, nil, c.invalid(bad)
+		return nil, invalid(c, bad)
 	}
-	res, err := c.db.Exec(`INSERT INTO labels(project,name,color) VALUES(?,?,?)`, id, name, strings.ToLower(in.Color))
+	res, err := c.DB.Exec(`INSERT INTO labels(project,name,color) VALUES(?,?,?)`, id, name, strings.ToLower(in.Color))
 	if err != nil {
-		return 0, nil, err
+		return nil, err
 	}
 	lid, _ := res.LastInsertId()
-	c.note("create", "label", lid, "Created label "+name)
-	return 201, LabelRow{ID: lid, Project: id, Name: name, Color: strings.ToLower(in.Color)}, nil
+	if err := c.Audit("create", "label", lid, "Created label "+name, request(c)); err != nil {
+		return nil, err
+	}
+	c.Status = http.StatusCreated
+	return LabelRow{ID: lid, Project: id, Name: name, Color: strings.ToLower(in.Color)}, nil
 }
 
-func (s *Server) deleteLabel(c *Ctx) (int, any, error) {
-	id, err := c.pathID("id")
+func (s *Server) deleteLabel(c *Ctx) (any, error) {
+	id, err := c.PathID("id")
 	if err != nil {
-		return 0, nil, err
+		return nil, err
 	}
 	var name string
 	var project int64
-	if err = c.db.QueryRow(`SELECT name,project FROM labels WHERE id=?`, id).Scan(&name, &project); err != nil {
-		return 0, nil, errNotFound
+	if err = c.DB.QueryRow(`SELECT name,project FROM labels WHERE id=?`, id).Scan(&name, &project); err != nil {
+		return nil, errMissing
 	}
-	if err = c.requireProject("project.manage", project); err != nil {
-		return 0, nil, err
+	if err = requireProject(c, "project.manage", project); err != nil {
+		return nil, err
 	}
-	if _, err = c.db.Exec(`DELETE FROM issue_labels WHERE label=?`, id); err != nil {
-		return 0, nil, err
+	if _, err = c.DB.Exec(`DELETE FROM issue_labels WHERE label=?`, id); err != nil {
+		return nil, err
 	}
-	if _, err = c.db.Exec(`DELETE FROM labels WHERE id=?`, id); err != nil {
-		return 0, nil, err
+	if _, err = c.DB.Exec(`DELETE FROM labels WHERE id=?`, id); err != nil {
+		return nil, err
 	}
-	c.note("delete", "label", id, "Deleted label "+name)
-	return 204, nil, nil
+	if err := c.Audit("delete", "label", id, "Deleted label "+name, request(c)); err != nil {
+		return nil, err
+	}
+	c.Status = http.StatusNoContent
+	return nil, nil
 }

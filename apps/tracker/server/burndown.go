@@ -15,26 +15,26 @@ type BurnDay struct {
 // straight line from the planned points to zero. An issue counts as done from the day of its
 // last status change when its status is now in a done category.
 func (s *Server) burndown(c *Ctx) (any, error) {
-	id, err := c.pathID("id")
+	id, err := c.PathID("id")
 	if err != nil {
 		return nil, err
 	}
-	if err = c.requireSprintVisible(id); err != nil {
+	if err = requireSprintVisible(c, id); err != nil {
 		return nil, err
 	}
-	sp, err := sprintByID(c.db, id)
+	sp, err := sprintByID(c.DB, id)
 	if err != nil {
 		return nil, err
 	}
 	start, ok1 := parseDate(sp.StartDate)
 	end, ok2 := parseDate(sp.EndDate)
 	if !ok1 || !ok2 || end.Before(start) {
-		return nil, fail(422, "validation", c.say("The sprint has no valid dates.", "Sprinten har ingen gyldige datoer."))
+		return nil, c.Fail(422, "validation", "The sprint has no valid dates.", "Sprinten har ingen gyldige datoer.")
 	}
 	if end.Sub(start) > 90*24*time.Hour {
 		end = start.AddDate(0, 0, 90)
 	}
-	rows, err := c.db.Query(`SELECT i.estimate,COALESCE(ws.category,'todo'),substr(i.created_at,1,10),
+	rows, err := c.DB.Query(`SELECT i.estimate,COALESCE(ws.category,'todo'),substr(i.created_at,1,10),
  COALESCE((SELECT MAX(substr(a.at,1,10)) FROM activity a WHERE a.issue=i.id AND a.field='status'),'')
  FROM issues i LEFT JOIN workflow_statuses ws ON ws.project=i.project AND ws.key=i.status WHERE i.sprint=? AND i.deleted_at = ''`, id)
 	if err != nil {
@@ -66,7 +66,7 @@ func (s *Server) burndown(c *Ctx) (any, error) {
 	if err = rows.Err(); err != nil {
 		return nil, err
 	}
-	clock := c.asOf()
+	clock := asOf(c)
 	count := int(end.Sub(start).Hours()/24) + 1
 	days := make([]BurnDay, 0, count)
 	for i := 0; i < count; i++ {

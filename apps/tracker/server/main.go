@@ -1,18 +1,14 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"log"
 	"net"
-	"net/http"
 	"os"
-	"os/signal"
 	"strconv"
-	"syscall"
 	"time"
 	_ "time/tzdata" // Oslo dates work on a machine without a time zone database
 )
@@ -82,17 +78,18 @@ func main() {
 	if o.seedSize == "small" {
 		size = smallSeed
 	}
-	store, err := openStore(o.database)
+	app, err := newServer(o.database, o.public, o.demo)
 	if err != nil {
 		log.Fatal(err)
 	}
-	defer store.db.Close()
+	app.now = clockFor(o, started)
+	defer app.app.Close()
 	if o.demo {
-		if err = store.checkSeedVersion(); err != nil {
+		if err = app.store.checkSeedVersion(); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
-		if err = seedDemo(store, osloMidnight(clockFor(o, started)()), size); err != nil {
+		if err = seedDemo(app.store, osloMidnight(app.now()), size); err != nil {
 			log.Fatal(err)
 		}
 	}
@@ -100,22 +97,8 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	app := newServer(store, o.public, o.demo)
-	app.now = clockFor(o, started)
-	server := &http.Server{Handler: app, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}
 	fmt.Printf("Tracker ready at http://%s\n", listener.Addr())
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	drained := make(chan struct{})
-	go func() {
-		defer close(drained)
-		<-ctx.Done()
-		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		_ = server.Shutdown(shutdown)
-	}()
-	if err = server.Serve(listener); err != nil && err != http.ErrServerClosed {
+	if err = app.app.Serve(listener); err != nil {
 		log.Fatal(err)
 	}
-	<-drained
 }

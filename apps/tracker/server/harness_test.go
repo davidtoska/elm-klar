@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
 type app struct {
@@ -40,7 +42,23 @@ func (r reply) obj(t *testing.T) map[string]any {
 	return m
 }
 
-func init() { pbkdf2Rounds = 1000 }
+const (
+	sessionCookie  = "tracker_session"
+	idempotencyKey = "Idempotency-Key"
+)
+
+func init() { klar.PasswordRounds = 1000 }
+
+// problemBody is the error body as the client reads it, with the two fields beyond klar.Problem
+// that the application adds (see klar_gaps.go).
+type problemBody struct {
+	Code          string            `json:"code"`
+	Message       string            `json:"message"`
+	Fields        map[string]string `json:"fields"`
+	Current       any               `json:"current"`
+	ChangedFields []string          `json:"changedFields"`
+	Failures      []BulkFailure     `json:"failures"`
+}
 
 // The seed is built once per binary and size into a template file; each test gets a copy.
 var (
@@ -83,15 +101,15 @@ func seededTemplate(issues int) (string, error) {
 	templateMu.Unlock()
 	once.Do(func() {
 		path := filepath.Join(dir, fmt.Sprintf("seed-%d.sqlite", issues))
-		store, err := openStore(path)
+		srv, err := newServer(path, "", true)
 		if err == nil {
-			err = store.seed(seedConfig{Issues: issues})
+			err = srv.store.seed(seedConfig{Issues: issues})
 		}
 		if err == nil {
-			_, err = store.db.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`)
+			_, err = srv.store.db.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`)
 		}
-		if store != nil {
-			store.db.Close()
+		if srv != nil {
+			srv.app.Close()
 		}
 		templateMu.Lock()
 		templatePath[issues], templateErr[issues] = path, err
@@ -130,26 +148,26 @@ func newApp(t *testing.T, issues int) *app {
 	if err = copyFile(template, path); err != nil {
 		t.Fatal(err)
 	}
-	store, err := openStore(path)
+	srv, err := newServer(path, t.TempDir(), true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { store.db.Close() })
-	return &app{t: t, store: store, h: newServer(store, t.TempDir(), true)}
+	t.Cleanup(func() { srv.app.Close() })
+	return &app{t: t, store: srv.store, h: srv}
 }
 
 // newFreshApp seeds a database of its own, for a test about the seed itself.
 func newFreshApp(t *testing.T, issues int) *app {
 	t.Helper()
-	store, err := openStore(filepath.Join(t.TempDir(), "test.sqlite"))
+	srv, err := newServer(filepath.Join(t.TempDir(), "test.sqlite"), t.TempDir(), true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { store.db.Close() })
-	if err = store.seed(seedConfig{Issues: issues}); err != nil {
+	t.Cleanup(func() { srv.app.Close() })
+	if err = srv.store.seed(seedConfig{Issues: issues}); err != nil {
 		t.Fatal(err)
 	}
-	return &app{t: t, store: store, h: newServer(store, t.TempDir(), true)}
+	return &app{t: t, store: srv.store, h: srv}
 }
 
 func (a *app) login(email, password string) string {
@@ -230,4 +248,14 @@ type issueList struct {
 	Total int        `json:"total"`
 	Page  int        `json:"page"`
 	Size  int        `json:"pageSize"`
+}
+
+// openStore opens (and migrates) a database for a test and returns its Store. The server that
+// klar made stays behind it; the test closes the Store's database.
+func openStore(path string) (*Store, error) {
+	srv, err := newServer(path, "", false)
+	if err != nil {
+		return nil, err
+	}
+	return srv.store, nil
 }

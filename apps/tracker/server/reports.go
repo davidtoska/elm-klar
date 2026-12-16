@@ -45,15 +45,15 @@ func counts(db DB, query string, args ...any) ([]Count, error) {
 func (s *Server) dashboard(c *Ctx) (any, error) {
 	w := &where{}
 	w.scopeIssues(c, "i")
-	if v, ok := projectID(c.db, c.q("project")); ok {
+	if v, ok := projectID(c.DB, c.Param("project")); ok {
 		w.add("i.project=?", v)
 	}
 	scope := w.sql()
-	asOf := c.asOf()
+	asOf := asOf(c)
 	out := map[string]any{"asOf": asOf}
 
 	var total, open, unassigned, overdue, points int
-	err := c.db.QueryRow(`SELECT count(*),
+	err := c.DB.QueryRow(`SELECT count(*),
  COALESCE(sum(CASE WHEN COALESCE(ws.category,'todo')<>'done' THEN 1 ELSE 0 END),0),
  COALESCE(sum(CASE WHEN COALESCE(ws.category,'todo')<>'done' AND i.assignee IS NULL THEN 1 ELSE 0 END),0),
  COALESCE(sum(CASE WHEN COALESCE(ws.category,'todo')<>'done' AND i.due_date<>'' AND i.due_date<? THEN 1 ELSE 0 END),0),
@@ -65,13 +65,13 @@ func (s *Server) dashboard(c *Ctx) (any, error) {
 	}
 	out["totals"] = map[string]int{"issues": total, "open": open, "unassigned": unassigned, "overdue": overdue, "openPoints": points}
 
-	if out["byStatus"], err = counts(c.db, `SELECT i.status,COALESCE(MIN(ws.name),i.status),count(*),COALESCE(sum(i.estimate),0) FROM issues i LEFT JOIN workflow_statuses ws ON ws.project=i.project AND ws.key=i.status`+scope+` GROUP BY i.status ORDER BY COALESCE(MIN(ws.position),99)`, w.args...); err != nil {
+	if out["byStatus"], err = counts(c.DB, `SELECT i.status,COALESCE(MIN(ws.name),i.status),count(*),COALESCE(sum(i.estimate),0) FROM issues i LEFT JOIN workflow_statuses ws ON ws.project=i.project AND ws.key=i.status`+scope+` GROUP BY i.status ORDER BY COALESCE(MIN(ws.position),99)`, w.args...); err != nil {
 		return nil, err
 	}
-	if out["byType"], err = counts(c.db, `SELECT i.type,i.type,count(*),COALESCE(sum(i.estimate),0) FROM issues i`+scope+` GROUP BY i.type ORDER BY i.type`, w.args...); err != nil {
+	if out["byType"], err = counts(c.DB, `SELECT i.type,i.type,count(*),COALESCE(sum(i.estimate),0) FROM issues i`+scope+` GROUP BY i.type ORDER BY i.type`, w.args...); err != nil {
 		return nil, err
 	}
-	pr, err := counts(c.db, `SELECT i.priority,i.priority,count(*),COALESCE(sum(i.estimate),0) FROM issues i`+scope+` GROUP BY i.priority ORDER BY i.priority DESC`, w.args...)
+	pr, err := counts(c.DB, `SELECT i.priority,i.priority,count(*),COALESCE(sum(i.estimate),0) FROM issues i`+scope+` GROUP BY i.priority ORDER BY i.priority DESC`, w.args...)
 	if err != nil {
 		return nil, err
 	}
@@ -91,7 +91,7 @@ func (s *Server) dashboard(c *Ctx) (any, error) {
 	}
 	startText := start.Format("2006-01-02")
 	bucket := func(query string, set func(i, n int), args ...any) error {
-		rows, err := c.db.Query(query, args...)
+		rows, err := c.DB.Query(query, args...)
 		if err != nil {
 			return err
 		}
@@ -117,7 +117,7 @@ func (s *Server) dashboard(c *Ctx) (any, error) {
 	}
 	out["weekly"] = weeks
 
-	rows, err := c.db.Query(`SELECT u.id,u.name,count(*),COALESCE(sum(i.estimate),0) FROM issues i JOIN users u ON u.id=i.assignee LEFT JOIN workflow_statuses ws ON ws.project=i.project AND ws.key=i.status`+andWhere(scope, `COALESCE(ws.category,'todo')<>'done'`)+` GROUP BY u.id ORDER BY count(*) DESC, u.name LIMIT 10`, w.args...)
+	rows, err := c.DB.Query(`SELECT u.id,u.name,count(*),COALESCE(sum(i.estimate),0) FROM issues i JOIN users u ON u.id=i.assignee LEFT JOIN workflow_statuses ws ON ws.project=i.project AND ws.key=i.status`+andWhere(scope, `COALESCE(ws.category,'todo')<>'done'`)+` GROUP BY u.id ORDER BY count(*) DESC, u.name LIMIT 10`, w.args...)
 	if err != nil {
 		return nil, err
 	}
@@ -135,10 +135,10 @@ func (s *Server) dashboard(c *Ctx) (any, error) {
 	sw := &where{}
 	sw.add("s.state='active'")
 	sw.scopeProjects(c, "p")
-	if v, ok := projectID(c.db, c.q("project")); ok {
+	if v, ok := projectID(c.DB, c.Param("project")); ok {
 		sw.add("s.project=?", v)
 	}
-	srows, err := c.db.Query(sprintSelect+sw.sql()+` ORDER BY p.key`, sw.args...)
+	srows, err := c.DB.Query(sprintSelect+sw.sql()+` ORDER BY p.key`, sw.args...)
 	if err != nil {
 		return nil, err
 	}
@@ -169,13 +169,13 @@ func (s *Server) roadmap(c *Ctx) (any, error) {
 	w := &where{}
 	w.add("i.type='epic'")
 	w.scopeIssues(c, "i")
-	if v, ok := projectID(c.db, c.q("project")); ok {
+	if v, ok := projectID(c.DB, c.Param("project")); ok {
 		w.add("i.project=?", v)
 	}
-	if c.q("open") == "1" {
+	if c.Param("open") == "1" {
 		w.add("COALESCE(ws.category,'todo')<>'done'")
 	}
-	rows, err := c.db.Query(issueSelect+issueFrom+w.sql()+` ORDER BY COALESCE(NULLIF(i.start_date,''),substr(i.created_at,1,10)), i.id LIMIT 300`, w.args...)
+	rows, err := c.DB.Query(issueSelect+issueFrom+w.sql()+` ORDER BY COALESCE(NULLIF(i.start_date,''),substr(i.created_at,1,10)), i.id LIMIT 300`, w.args...)
 	if err != nil {
 		return nil, err
 	}
@@ -187,7 +187,7 @@ func (s *Server) roadmap(c *Ctx) (any, error) {
 	for _, e := range epics {
 		er := EpicRow{IssueRow: e}
 		var due, start sql.NullString
-		err = c.db.QueryRow(`SELECT count(*),
+		err = c.DB.QueryRow(`SELECT count(*),
  COALESCE(sum(CASE WHEN w.category='done' THEN 1 ELSE 0 END),0),COALESCE(sum(i.estimate),0),COALESCE(sum(CASE WHEN w.category='done' THEN i.estimate ELSE 0 END),0),
  MAX(NULLIF(i.due_date,'')),MIN(NULLIF(i.start_date,''))
  FROM issues i LEFT JOIN workflow_statuses w ON w.project=i.project AND w.key=i.status WHERE i.parent=? AND i.deleted_at = ''`, e.ID).
@@ -211,9 +211,9 @@ func (s *Server) roadmap(c *Ctx) (any, error) {
 
 // asOf is the data clock: the date of the newest issue change. Demo data is anchored in time,
 // so charts and "overdue" are measured from there and not from the wall clock.
-func (c *Ctx) asOf() string {
+func asOf(c *Ctx) string {
 	var v sql.NullString
-	_ = c.db.QueryRow(`SELECT MAX(substr(updated_at,1,10)) FROM issues WHERE deleted_at = ''`).Scan(&v)
+	_ = c.DB.QueryRow(`SELECT MAX(substr(updated_at,1,10)) FROM issues WHERE deleted_at = ''`).Scan(&v)
 	if v.Valid {
 		return v.String
 	}

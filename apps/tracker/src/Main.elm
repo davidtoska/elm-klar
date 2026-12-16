@@ -365,8 +365,8 @@ update msg model =
                     ( moved, Cmd.map SignInMsg cmd )
 
         SignOut ->
-            ( model
-            , Api.sendIn (languageOf model.settings) { method = "DELETE", path = "session", body = Nothing, key = Nothing } (D.succeed ()) SignedOutReply
+            ( { model | sequence = model.sequence + 1 }
+            , Api.sendIn (languageOf model.settings) { method = "DELETE", path = "session", body = Nothing, key = Just (model.seed ++ "-out" ++ String.fromInt model.sequence) } (D.succeed ()) SignedOutReply
             )
 
         SignedOutReply _ ->

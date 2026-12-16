@@ -59,7 +59,7 @@ into `Copy.elm`, `Copy/Project.elm` and `Copy/Sprint.elm`.
 
 ## Data model
 
-- `workspaces`, `users` (role of five, title, colour, version, deactivated_at, password hash), `sessions`, `preferences` (one JSON object), `meta` (migration 5)
+- `workspaces`, `users` (role of five, title, colour, version, deactivated_at, password hash), `preferences` (one JSON object), `meta` (migration 5)
 - `projects` (key such as `WEB`, lead, counter for issue numbers)
 - `workflow_statuses` per project (key, name, category todo/doing/done, position)
 - `sprints` (project, state planned/active/closed, start, end, capacity in points)
@@ -69,8 +69,8 @@ into `Copy.elm`, `Copy/Project.elm` and `Copy/Sprint.elm`.
   start and due date, version)
 - `comments`, `activity` (field-level history of each issue, the largest table with issues)
 - `saved_views` (a name and a stored filter, personal or shared)
-- `audit_log` (every write: who and their name then, what, when, request path, idempotency key; renamed from `audit` in migration 5)
-- `idempotency` (stored responses by key)
+- `klar_audit` (klar-go: every write, with the request method and path in `detail`; copied from `audit_log` by migration 11)
+- `klar_idempotency` and `klar_sessions` (klar-go; copied from `idempotency` and `sessions` by migration 11)
 
 Domain rules: an issue number is unique per project; a parent must be an epic of the same
 project; an epic has no parent and cannot be closed while a child is open; a sprint must be

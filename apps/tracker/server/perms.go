@@ -1,7 +1,6 @@
 package main
 
 import (
-	"net/http"
 	"sort"
 	"strings"
 )
@@ -16,9 +15,6 @@ const (
 
 // roles lists the five workspace roles, from the least to the most able.
 var roles = []string{roleGuest, roleViewer, roleMember, roleLead, roleAdmin}
-
-// signedIn is the permission of a route every signed-in user may use (session, preferences).
-const signedIn = "signedIn"
 
 var (
 	everyone   = []string{roleGuest, roleViewer, roleMember, roleLead, roleAdmin}
@@ -64,9 +60,6 @@ var ownProjectPermissions = map[string]bool{
 }
 
 func roleHolds(role, permission string) bool {
-	if permission == signedIn {
-		return true
-	}
 	for _, r := range permissions[permission] {
 		if r == role {
 			return true
@@ -75,20 +68,13 @@ func roleHolds(role, permission string) bool {
 	return false
 }
 
-// can reports whether the user's role holds the permission, anywhere. For a lead's own-project
+// Can reports whether the user's role holds the permission, anywhere. For a lead's own-project
 // permissions it means "in at least the projects the lead leads"; the handler narrows it with
-// requireProject.
-func (a *Actor) can(permission string) bool { return roleHolds(a.Role, permission) }
+// requireProject. It is klar's Account.Can.
+func (a *Actor) Can(permission string) bool { return roleHolds(a.Role, permission) }
 
-// canAny is the route check: one permission of a short list is enough.
-func (a *Actor) canAny(list []string) bool {
-	for _, p := range list {
-		if a.can(p) {
-			return true
-		}
-	}
-	return false
-}
+// AuditName is klar's Account.AuditName: the name the audit trail shows.
+func (a *Actor) AuditName() string { return a.Name }
 
 // permissionsOf lists the permissions of a role, sorted.
 func permissionsOf(role string) []string {
@@ -102,36 +88,35 @@ func permissionsOf(role string) []string {
 	return out
 }
 
-func forbiddenFor(r *http.Request, a *Actor, list []string) error {
-	return fail(403, "forbidden", sayFor(r, "Your role ("+a.Role+") lacks the permission "+strings.Join(list, " or ")+".", "Rollen din ("+a.Role+") mangler tillatelsen "+strings.Join(list, " eller ")+"."))
-}
-
-// require is the check inside a handler for a permission the route allowed more than one way.
-func (c *Ctx) require(permission string) error {
-	if !c.actor.can(permission) {
-		return forbiddenFor(c.r, c.actor, []string{permission})
+// requireAny is the check inside a handler for a route that allows more than one permission
+// (KLAR-GO GAP: App.Route takes one permission; such a route is registered with klar.SignedIn).
+func requireAny(c *Ctx, permissions ...string) error {
+	for _, p := range permissions {
+		if c.User.Can(p) {
+			return nil
+		}
 	}
-	return nil
+	return c.Fail(403, "forbidden", "Your role ("+c.User.Role+") lacks the permission "+strings.Join(permissions, " or ")+".", "Rollen din ("+c.User.Role+") mangler tillatelsen "+strings.Join(permissions, " eller ")+".")
 }
 
 // requireProject checks a permission against one project: an admin holds it everywhere, a lead
 // only where the lead leads the project, and nobody else. A project that does not exist is 404.
-func (c *Ctx) requireProject(permission string, project int64) error {
-	if err := c.require(permission); err != nil {
+func requireProject(c *Ctx, permission string, project int64) error {
+	if err := c.Require(permission); err != nil {
 		return err
 	}
 	var lead int64
-	if err := c.db.QueryRow(`SELECT COALESCE(lead,0) FROM projects WHERE id=?`, project).Scan(&lead); err != nil {
-		return errNotFound
+	if err := c.DB.QueryRow(`SELECT COALESCE(lead,0) FROM projects WHERE id=?`, project).Scan(&lead); err != nil {
+		return errMissing
 	}
-	if ownProjectPermissions[permission] && c.actor.Role == roleLead && lead != c.actor.ID {
-		return fail(403, "forbidden", c.say("Your role (lead) holds "+permission+" only in the projects you lead.", "Rollen din (lead) har "+permission+" bare i prosjektene du leder."))
+	if ownProjectPermissions[permission] && c.User.Role == roleLead && lead != c.User.ID {
+		return c.Fail(403, "forbidden", "Your role (lead) holds "+permission+" only in the projects you lead.", "Rollen din (lead) har "+permission+" bare i prosjektene du leder.")
 	}
 	return nil
 }
 
 // leadOf lists the projects the user leads.
-func (c *Ctx) leadOf(db DB, userID int64) ([]int64, error) {
+func leadOf(db DB, userID int64) ([]int64, error) {
 	rows, err := db.Query(`SELECT id FROM projects WHERE lead=? ORDER BY id`, userID)
 	if err != nil {
 		return nil, err

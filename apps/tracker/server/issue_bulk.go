@@ -19,20 +19,20 @@ type bulkRequest struct {
 
 // bulkUpdate applies one change to many issues, all or nothing: if any issue breaks a rule,
 // nothing changes and the failures name each issue and field.
-func (s *Server) bulkUpdate(c *Ctx) (int, any, error) {
+func (s *Server) bulkUpdate(c *Ctx) (any, error) {
 	var in bulkRequest
-	if err := c.decode(&in); err != nil {
-		return 0, nil, err
+	if err := c.Decode(&in); err != nil {
+		return nil, err
 	}
 	if len(in.IDs) == 0 {
-		return 0, nil, c.fieldError("ids", c.say("Select at least one issue.", "Velg minst én sak."))
+		return nil, c.Invalid("ids", "Select at least one issue.", "Velg minst én sak.")
 	}
 	if len(in.IDs) > 500 {
-		return 0, nil, c.fieldError("ids", c.say("Change at most 500 issues at a time.", "Endre høyst 500 saker om gangen."))
+		return nil, c.Invalid("ids", "Change at most 500 issues at a time.", "Endre høyst 500 saker om gangen.")
 	}
 	pt := in.Patch
 	if !pt.Status.Set && !pt.Priority.Set && !pt.Assignee.Set && !pt.Sprint.Set && len(pt.AddLabels) == 0 && len(pt.RemoveLabels) == 0 {
-		return 0, nil, c.fieldError("patch", c.say("Choose what to change.", "Velg hva som skal endres."))
+		return nil, c.Invalid("patch", "Choose what to change.", "Velg hva som skal endres.")
 	}
 	var failures []BulkFailure
 	updated := 0
@@ -42,9 +42,9 @@ func (s *Server) bulkUpdate(c *Ctx) (int, any, error) {
 			continue
 		}
 		seen[id] = true
-		before, err := loadIssue(c.db, id)
+		before, err := loadIssue(c.DB, id)
 		if err != nil {
-			failures = append(failures, BulkFailure{ID: id, Fields: map[string]string{"id": c.say("That issue does not exist.", "Den saken finnes ikke.")}})
+			failures = append(failures, BulkFailure{ID: id, Fields: map[string]string{"id": c.Say("That issue does not exist.", "Den saken finnes ikke.")}})
 			continue
 		}
 		rec := *before
@@ -77,19 +77,21 @@ func (s *Server) bulkUpdate(c *Ctx) (int, any, error) {
 				failures = append(failures, BulkFailure{ID: id, Key: before.key(), Fields: pr.Fields})
 				continue
 			}
-			return 0, nil, terr
+			return nil, terr
 		}
-		if len(changes(c.db, before, &rec)) == 0 {
+		if len(changes(c.DB, before, &rec)) == 0 {
 			continue
 		}
-		if err = writeIssueFields(c.db, c, before, &rec, "changed"); err != nil {
-			return 0, nil, err
+		if err = writeIssueFields(c.DB, c, before, &rec, "changed"); err != nil {
+			return nil, err
 		}
 		updated++
-		c.note("update", "issue", id, "Bulk updated "+rec.key())
+		if err := c.Audit("update", "issue", id, "Bulk updated "+rec.key(), request(c)); err != nil {
+			return nil, err
+		}
 	}
 	if len(failures) > 0 {
-		return 0, nil, &Problem{Status: 422, Code: "validation", Message: fmt.Sprintf(c.say("%d of %d issues cannot take this change. Nothing was changed.", "%d av %d saker kan ikke ta imot denne endringen. Ingenting ble endret."), len(failures), len(seen)), Fields: map[string]string{}, Failures: failures}
+		return nil, withFailures(c, c.Fail(422, "validation", fmt.Sprintf("%d of %d issues cannot take this change. Nothing was changed.", len(failures), len(seen)), fmt.Sprintf("%d av %d saker kan ikke ta imot denne endringen. Ingenting ble endret.", len(failures), len(seen))), failures)
 	}
-	return 200, map[string]any{"updated": updated, "requested": len(seen)}, nil
+	return map[string]any{"updated": updated, "requested": len(seen)}, nil
 }

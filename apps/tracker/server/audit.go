@@ -2,23 +2,12 @@ package main
 
 import (
 	"database/sql"
-	"strings"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
-// writeAudit stores the notes of a write in the audit table, in the write's own transaction.
-// A write that noted nothing still gets one generic row, so no change goes unaudited.
-func (c *Ctx) writeAudit(stamp string) error {
-	if len(c.notes) == 0 {
-		c.note(strings.ToLower(c.r.Method), "request", 0, c.r.Method+" "+c.r.URL.Path)
-	}
-	for _, n := range c.notes {
-		if _, err := c.db.Exec(`INSERT INTO audit_log(at,user,user_name,method,path,action,entity,entity_id,summary,idempotency_key) VALUES(?,?,?,?,?,?,?,?,?,?)`,
-			stamp, c.actor.ID, c.actor.Name, c.r.Method, c.r.URL.Path, n.action, n.entity, n.id, n.summary, c.key); err != nil {
-			return err
-		}
-	}
-	return nil
-}
+// The audit trail is klar's (klar_audit; Ctx.Audit writes it in the request's transaction).
+// The list reads it for the client.
 
 type AuditRow struct {
 	ID         int64  `json:"id"`
@@ -36,44 +25,38 @@ type AuditRow struct {
 
 var auditSorts = map[string]string{"at": "a.id", "action": "a.action", "entity": "a.entity", "user": "u.name COLLATE NOCASE"}
 
+// auditMethod and auditPath read the request from the row's detail (see request); the rows klar
+// writes for sign-in and sign-out have none and are known by their action.
+const auditMethod = `COALESCE(json_extract(a.detail,'$.method'),CASE a.action WHEN 'auth.logout' THEN 'DELETE' WHEN 'auth.switch' THEN 'POST' WHEN 'auth.login' THEN 'POST' WHEN 'auth.failed' THEN 'POST' ELSE '' END)`
+const auditPath = `COALESCE(json_extract(a.detail,'$.path'),CASE a.action WHEN 'auth.switch' THEN '/api/demo-session' WHEN 'auth.login' THEN '/api/session' WHEN 'auth.failed' THEN '/api/session' WHEN 'auth.logout' THEN '/api/session' ELSE '' END)`
+
 func (s *Server) listAudit(c *Ctx) (any, error) {
-	w := &where{}
-	w.in("a.entity", c.csv("entity"))
-	w.in("a.action", c.csv("action"))
-	if v := c.q("user"); v != "" {
-		w.add("a.user=?", v)
+	l := klar.List{
+		Columns: `a.id,a.at,a.user_id,COALESCE(u.name,a.user_name),` + auditMethod + `,` + auditPath + `,a.action,a.entity,a.entity_id,a.summary,a.idempotency_key`,
+		From:    `klar_audit a LEFT JOIN users u ON u.id=a.user_id`,
+		Sorts:   auditSorts, Sort: "at", Desc: true, Key: "a.id",
 	}
-	if q := c.q("q"); q != "" {
-		w.add(`a.summary LIKE ? ESCAPE '\'`, likePattern(q))
+	klar.In(&l, "a.entity", csv(c, "entity"))
+	klar.In(&l, "a.action", csv(c, "action"))
+	if v := c.Param("user"); v != "" {
+		l.Where("a.user_id=?", v)
 	}
-	if v := c.q("from"); v != "" {
-		w.add("a.at>=?", v)
+	l.Search(c.Param("q"), "a.summary")
+	if v := c.Param("from"); v != "" {
+		l.Where("a.at>=?", v)
 	}
-	if v := c.q("to"); v != "" {
-		w.add("a.at<=?", v+"T23:59:59Z")
+	if v := c.Param("to"); v != "" {
+		l.Where("a.at<=?", v+"T23:59:59Z")
 	}
-	pg := c.paging(50)
-	var total int
-	if err := c.db.QueryRow(`SELECT count(*) FROM audit_log a`+w.sql(), w.args...).Scan(&total); err != nil {
-		return nil, err
-	}
-	args := append(append([]any{}, w.args...), pg.Size, pg.Offset)
-	rows, err := c.db.Query(`SELECT a.id,a.at,a.user,COALESCE(u.name,a.user_name),a.method,a.path,a.action,a.entity,a.entity_id,a.summary,a.idempotency_key FROM audit_log a LEFT JOIN users u ON u.id=a.user`+w.sql()+` ORDER BY `+c.sortClause(auditSorts, "a.id DESC")+` LIMIT ? OFFSET ?`, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []AuditRow{}
-	for rows.Next() {
+	return paged(c, &l, func(rows *sql.Rows) (any, error) {
 		var r AuditRow
 		var user sql.NullInt64
-		if err = rows.Scan(&r.ID, &r.At, &user, &r.UserName, &r.Method, &r.Path, &r.Action, &r.Entity, &r.EntityID, &r.Summary, &r.Idempotent); err != nil {
+		if err := rows.Scan(&r.ID, &r.At, &user, &r.UserName, &r.Method, &r.Path, &r.Action, &r.Entity, &r.EntityID, &r.Summary, &r.Idempotent); err != nil {
 			return nil, err
 		}
 		if user.Valid {
 			r.UserID = &user.Int64
 		}
-		items = append(items, r)
-	}
-	return Page{Items: items, Total: total, Page: pg.Page, PageSize: pg.Size}, rows.Err()
+		return r, nil
+	})
 }

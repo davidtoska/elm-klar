@@ -9,7 +9,7 @@ var issueKeyPattern = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9]{1,5})-(\d+)$`)
 
 // search feeds the command palette: issues by key or title, and projects.
 func (s *Server) search(c *Ctx) (any, error) {
-	q := c.q("q")
+	q := c.Param("q")
 	issues := []IssueRow{}
 	projects := []ProjectRow{}
 	if q == "" {
@@ -19,7 +19,7 @@ func (s *Server) search(c *Ctx) (any, error) {
 		kw := &where{}
 		kw.scopeIssues(c, "i")
 		kw.add("p.key=? AND i.number=?", strings.ToUpper(m[1]), m[2])
-		rows, err := c.db.Query(issueSelect+issueFrom+kw.sql(), kw.args...)
+		rows, err := c.DB.Query(issueSelect+issueFrom+kw.sql(), kw.args...)
 		if err != nil {
 			return nil, err
 		}
@@ -30,7 +30,7 @@ func (s *Server) search(c *Ctx) (any, error) {
 	tw := &where{}
 	tw.scopeIssues(c, "i")
 	tw.add(`(i.title LIKE ? ESCAPE '\' OR (p.key||'-'||i.number) LIKE ? ESCAPE '\')`, likePattern(q), likePattern(q))
-	rows, err := c.db.Query(issueSelect+issueFrom+tw.sql()+` ORDER BY i.updated_at DESC LIMIT 8`, tw.args...)
+	rows, err := c.DB.Query(issueSelect+issueFrom+tw.sql()+` ORDER BY i.updated_at DESC LIMIT 8`, tw.args...)
 	if err != nil {
 		return nil, err
 	}
@@ -50,7 +50,7 @@ func (s *Server) search(c *Ctx) (any, error) {
 	pw := &where{}
 	pw.scopeProjects(c, "p")
 	pw.add(`p.archived=0 AND (p.name LIKE ? ESCAPE '\' OR p.key LIKE ? ESCAPE '\')`, likePattern(q), likePattern(q))
-	prows, err := c.db.Query(projectSelect+pw.sql()+` ORDER BY p.name LIMIT 5`, pw.args...)
+	prows, err := c.DB.Query(projectSelect+pw.sql()+` ORDER BY p.name LIMIT 5`, pw.args...)
 	if err != nil {
 		return nil, err
 	}

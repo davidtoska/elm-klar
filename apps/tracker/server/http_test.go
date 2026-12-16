@@ -49,7 +49,7 @@ func TestIdempotencyReplayReuseMissing(t *testing.T) {
 	if n := a.count(`SELECT count(*) FROM issues WHERE title='Only once'`); n != 1 {
 		t.Fatalf("%d issues created", n)
 	}
-	if n := a.count(`SELECT count(*) FROM audit_log WHERE idempotency_key='same-key'`); n != 1 {
+	if n := a.count(`SELECT count(*) FROM klar_audit WHERE idempotency_key='same-key'`); n != 1 {
 		t.Fatalf("%d audit rows for one write", n)
 	}
 	other := a.sendKey(token, "POST", "/api/issues", "same-key", map[string]any{"projectId": 2, "title": "Different"})

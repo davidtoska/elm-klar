@@ -5,6 +5,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
 var priorityNames = []string{"", "low", "medium", "high", "urgent"}
@@ -48,35 +50,46 @@ type IssueRow struct {
 	UpdatedAt      Moment   `json:"updatedAt"`
 }
 
-const issueSelect = `SELECT i.id,p.key||'-'||i.number,i.project,p.key,i.number,i.type,i.title,i.status,COALESCE(ws.name,i.status),COALESCE(ws.category,'todo'),i.priority,i.estimate,i.assignee,COALESCE(u.name,''),i.sprint,COALESCE(sp.name,''),i.parent,CASE WHEN pa.id IS NULL THEN '' ELSE p.key||'-'||pa.number END,COALESCE((SELECT group_concat(l.name,',') FROM issue_labels il JOIN labels l ON l.id=il.label WHERE il.issue=i.id),''),i.start_date,i.due_date,i.version,i.created_at,i.updated_at `
+const issueColumns = `i.id,p.key||'-'||i.number,i.project,p.key,i.number,i.type,i.title,i.status,COALESCE(ws.name,i.status),COALESCE(ws.category,'todo'),i.priority,i.estimate,i.assignee,COALESCE(u.name,''),i.sprint,COALESCE(sp.name,''),i.parent,CASE WHEN pa.id IS NULL THEN '' ELSE p.key||'-'||pa.number END,COALESCE((SELECT group_concat(l.name,',') FROM issue_labels il JOIN labels l ON l.id=il.label WHERE il.issue=i.id),''),i.start_date,i.due_date,i.version,i.created_at,i.updated_at`
 
-const issueFrom = `FROM issues i JOIN projects p ON p.id=i.project LEFT JOIN workflow_statuses ws ON ws.project=i.project AND ws.key=i.status LEFT JOIN users u ON u.id=i.assignee LEFT JOIN sprints sp ON sp.id=i.sprint LEFT JOIN issues pa ON pa.id=i.parent `
+const issueTables = `issues i JOIN projects p ON p.id=i.project LEFT JOIN workflow_statuses ws ON ws.project=i.project AND ws.key=i.status LEFT JOIN users u ON u.id=i.assignee LEFT JOIN sprints sp ON sp.id=i.sprint LEFT JOIN issues pa ON pa.id=i.parent`
+
+const issueSelect = `SELECT ` + issueColumns + ` `
+const issueFrom = `FROM ` + issueTables + ` `
+
+func scanIssue(rows *sql.Rows) (IssueRow, error) {
+	var r IssueRow
+	var assignee, sprint, parent sql.NullInt64
+	var priority int
+	var labels string
+	if err := rows.Scan(&r.ID, &r.Key, &r.ProjectID, &r.ProjectKey, &r.Number, &r.Type, &r.Title, &r.Status, &r.StatusName, &r.StatusCategory, &priority, &r.Estimate, &assignee, &r.AssigneeName, &sprint, &r.SprintName, &parent, &r.ParentKey, &labels, &r.StartDate, &r.DueDate, &r.Version, &r.CreatedAt, &r.UpdatedAt); err != nil {
+		return r, err
+	}
+	r.Priority = priorityNames[priority]
+	if assignee.Valid {
+		r.AssigneeID = &assignee.Int64
+	}
+	if sprint.Valid {
+		r.SprintID = &sprint.Int64
+	}
+	if parent.Valid {
+		r.ParentID = &parent.Int64
+	}
+	r.Labels = []string{}
+	if labels != "" {
+		r.Labels = strings.Split(labels, ",")
+		sort.Strings(r.Labels)
+	}
+	return r, nil
+}
 
 func scanIssues(rows *sql.Rows) ([]IssueRow, error) {
 	defer rows.Close()
 	out := []IssueRow{}
 	for rows.Next() {
-		var r IssueRow
-		var assignee, sprint, parent sql.NullInt64
-		var priority int
-		var labels string
-		if err := rows.Scan(&r.ID, &r.Key, &r.ProjectID, &r.ProjectKey, &r.Number, &r.Type, &r.Title, &r.Status, &r.StatusName, &r.StatusCategory, &priority, &r.Estimate, &assignee, &r.AssigneeName, &sprint, &r.SprintName, &parent, &r.ParentKey, &labels, &r.StartDate, &r.DueDate, &r.Version, &r.CreatedAt, &r.UpdatedAt); err != nil {
+		r, err := scanIssue(rows)
+		if err != nil {
 			return nil, err
-		}
-		r.Priority = priorityNames[priority]
-		if assignee.Valid {
-			r.AssigneeID = &assignee.Int64
-		}
-		if sprint.Valid {
-			r.SprintID = &sprint.Int64
-		}
-		if parent.Valid {
-			r.ParentID = &parent.Int64
-		}
-		r.Labels = []string{}
-		if labels != "" {
-			r.Labels = strings.Split(labels, ",")
-			sort.Strings(r.Labels)
 		}
 		out = append(out, r)
 	}
@@ -93,7 +106,7 @@ func issueByID(db DB, id int64) (*IssueRow, error) {
 		return nil, err
 	}
 	if len(list) == 0 {
-		return nil, errNotFound
+		return nil, errMissing
 	}
 	return &list[0], nil
 }
@@ -131,26 +144,13 @@ func projectID(db DB, v string) (int64, bool) {
 }
 
 func (s *Server) listIssues(c *Ctx) (any, error) {
-	w, err := c.issueFilters()
+	w, err := issueFilters(c)
 	if err != nil {
 		return nil, err
 	}
-	pg := c.paging(50)
-	var total int
-	if err := c.db.QueryRow(`SELECT count(*) `+issueFrom+w.sql(), w.args...).Scan(&total); err != nil {
-		return nil, err
-	}
-	order := c.sortClause(issueSorts, "i.updated_at DESC, i.id DESC")
-	args := append(append([]any{}, w.args...), pg.Size, pg.Offset)
-	rows, err := c.db.Query(issueSelect+issueFrom+w.sql()+" ORDER BY "+order+" LIMIT ? OFFSET ?", args...)
-	if err != nil {
-		return nil, err
-	}
-	items, err := scanIssues(rows)
-	if err != nil {
-		return nil, err
-	}
-	return Page{Items: items, Total: total, Page: pg.Page, PageSize: pg.Size}, nil
+	l := klar.List{Columns: issueColumns, From: issueTables, Sorts: issueSorts, Sort: "updated", Desc: true, Key: "i.id"}
+	w.into(&l)
+	return paged(c, &l, func(rows *sql.Rows) (any, error) { return scanIssue(rows) })
 }
 
 type IssueDetail struct {
@@ -199,26 +199,26 @@ func issueDetail(db DB, id int64) (*IssueDetail, error) {
 }
 
 func (s *Server) getIssue(c *Ctx) (any, error) {
-	id, err := c.pathID("id")
+	id, err := c.PathID("id")
 	if err != nil {
 		return nil, err
 	}
-	return c.visibleDetail(id)
+	return visibleDetail(c, id)
 }
 
 // visibleDetail answers the issue detail of an issue the caller may see; a guest sees only the
 // children that are in their own scope.
-func (c *Ctx) visibleDetail(id int64) (any, error) {
-	if err := c.requireIssueVisible(id); err != nil {
+func visibleDetail(c *Ctx, id int64) (any, error) {
+	if err := requireIssueVisible(c, id); err != nil {
 		return nil, err
 	}
-	d, err := issueDetail(c.db, id)
-	if err != nil || c.actor.Role != roleGuest {
+	d, err := issueDetail(c.DB, id)
+	if err != nil || c.User.Role != roleGuest {
 		return d, err
 	}
 	kept := []IssueRow{}
 	for _, ch := range d.Children {
-		if c.requireIssueVisible(ch.ID) == nil {
+		if requireIssueVisible(c, ch.ID) == nil {
 			kept = append(kept, ch)
 		}
 	}
@@ -228,15 +228,15 @@ func (c *Ctx) visibleDetail(id int64) (any, error) {
 
 // getIssueByKey resolves WEB-12.
 func (s *Server) getIssueByKey(c *Ctx) (any, error) {
-	k := strings.ToUpper(c.r.PathValue("key"))
+	k := strings.ToUpper(c.R.PathValue("key"))
 	dash := strings.LastIndex(k, "-")
 	if dash < 1 {
-		return nil, errNotFound
+		return nil, errMissing
 	}
 	var id int64
-	err := c.db.QueryRow(`SELECT i.id FROM issues i JOIN projects p ON p.id=i.project WHERE p.key=? AND i.number=?`, k[:dash], k[dash+1:]).Scan(&id)
+	err := c.DB.QueryRow(`SELECT i.id FROM issues i JOIN projects p ON p.id=i.project WHERE p.key=? AND i.number=?`, k[:dash], k[dash+1:]).Scan(&id)
 	if err != nil {
-		return nil, errNotFound
+		return nil, errMissing
 	}
-	return c.visibleDetail(id)
+	return visibleDetail(c, id)
 }

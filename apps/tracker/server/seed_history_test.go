@@ -220,7 +220,7 @@ func TestSeedRespectsWipToday(t *testing.T) {
  JOIN workflow_statuses w ON w.project=x.project AND w.key=x.status WHERE w.wip_limit IS NOT NULL AND x.c>w.wip_limit`); n != 0 {
 		t.Errorf("%d statuses are over their limit at today", n)
 	}
-	if a.count(`SELECT count(*) FROM audit_log WHERE summary LIKE 'WIP limit set:%'`) == 0 {
+	if a.count(`SELECT count(*) FROM klar_audit WHERE summary LIKE 'WIP limit set:%'`) == 0 {
 		t.Error("no audit row explains when the limits started to bind")
 	}
 }

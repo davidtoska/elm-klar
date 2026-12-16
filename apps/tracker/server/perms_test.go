@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
 var demoPasswords = map[string][2]string{
@@ -32,7 +34,7 @@ func fillPath(pattern string) string {
 }
 
 // tables whose row counts a refused request must leave alone.
-var watched = []string{"audit_log", "issues", "comments", "sprints", "projects", "labels", "saved_views", "idempotency", "project_members", "workflow_statuses", "activity"}
+var watched = []string{"klar_audit", "issues", "comments", "sprints", "projects", "labels", "saved_views", "klar_idempotency", "project_members", "workflow_statuses", "activity"}
 
 func (a *app) snapshot() map[string]int {
 	out := map[string]int{}
@@ -45,26 +47,16 @@ func (a *app) snapshot() map[string]int {
 func TestEveryWriteNeedsItsPermission(t *testing.T) {
 	a := newApp(t, 100)
 	checked := 0
-	for _, rt := range a.server().routeTable() {
-		if rt.kind == "raw" {
-			continue // sign-in, sign-out, health and demo users do their own checks
+	for _, rt := range a.server().app.Routes() {
+		if rt.Permission == klar.Public || rt.Permission == klar.SignedIn {
+			continue // sign-in, sign-out, health, demo users and the session routes do their own checks
 		}
-		if len(rt.permissions) == 0 {
-			t.Fatalf("%s %s is registered without a permission", rt.method, rt.pattern)
-		}
-		if rt.permissions[0] == signedIn {
-			continue
+		if _, known := permissions[rt.Permission]; !known {
+			t.Fatalf("%s %s names the unknown permission %s", rt.Method, rt.Pattern, rt.Permission)
 		}
 		denied := ""
 		for _, role := range roles {
-			held := false
-			for _, p := range rt.permissions {
-				if _, known := permissions[p]; !known {
-					t.Fatalf("%s %s names the unknown permission %s", rt.method, rt.pattern, p)
-				}
-				held = held || roleHolds(role, p)
-			}
-			if !held {
+			if !roleHolds(role, rt.Permission) {
 				denied = role
 				break
 			}
@@ -75,21 +67,37 @@ func TestEveryWriteNeedsItsPermission(t *testing.T) {
 		token := a.as(denied)
 		before := a.snapshot()
 		var r reply
-		if rt.kind == "read" {
-			r = a.get(token, fillPath(rt.pattern))
+		if rt.Kind == "read" {
+			r = a.get(token, fillPath(rt.Pattern))
 		} else {
-			r = a.send(token, rt.method, fillPath(rt.pattern), map[string]any{})
+			r = a.send(token, rt.Method, fillPath(rt.Pattern), map[string]any{})
 		}
 		if r.Status != 403 {
-			t.Errorf("%s %s as %s: status %d, want 403", rt.method, rt.pattern, denied, r.Status)
+			t.Errorf("%s %s as %s: status %d, want 403", rt.Method, rt.Pattern, denied, r.Status)
 		}
 		if r.Status == 403 && r.obj(t)["code"] != "forbidden" {
-			t.Errorf("%s %s: code %v", rt.method, rt.pattern, r.obj(t)["code"])
+			t.Errorf("%s %s: code %v", rt.Method, rt.Pattern, r.obj(t)["code"])
 		}
 		after := a.snapshot()
 		for table, n := range before {
 			if after[table] != n {
-				t.Errorf("%s %s as %s changed %s: %d to %d", rt.method, rt.pattern, denied, table, n, after[table])
+				t.Errorf("%s %s as %s changed %s: %d to %d", rt.Method, rt.Pattern, denied, table, n, after[table])
+			}
+		}
+		checked++
+	}
+	// PUT and PATCH of an issue take issue.edit or issue.editOwn: the route lets any signed-in
+	// person in and the handler asks (requireAny), so a viewer is refused there.
+	for _, method := range []string{"PUT", "PATCH"} {
+		token := a.as(roleViewer)
+		before := a.snapshot()
+		r := a.send(token, method, "/api/issues/1", map[string]any{})
+		if r.Status != 403 || r.obj(t)["code"] != "forbidden" {
+			t.Errorf("%s /api/issues/1 as viewer: status %d, want 403 forbidden", method, r.Status)
+		}
+		for table, n := range before {
+			if got := a.count(`SELECT count(*) FROM ` + table); got != n {
+				t.Errorf("%s /api/issues/1 as viewer changed %s", method, table)
 			}
 		}
 		checked++
@@ -165,7 +173,7 @@ func TestLeadManagesOnlyOwnProjects(t *testing.T) {
 	// Only an admin creates projects; a lead shares views and deletes issues.
 	expect(t, a.send(ivar, "POST", "/api/projects", map[string]any{}), 403)
 	expect(t, a.send(ivar, "DELETE", "/api/issues/1", nil), 204)
-	if a.count(`SELECT count(*) FROM audit_log WHERE user_name='Ivar Berg'`) == 0 {
+	if a.count(`SELECT count(*) FROM klar_audit WHERE user_name='Ivar Berg'`) == 0 {
 		t.Fatal("the audit row carries the name of the actor")
 	}
 }
@@ -265,7 +273,7 @@ func TestMigration5KeepsOldUsers(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i := 0; i < 4; i++ {
-		if _, err = db.Exec(migrations[i]); err != nil {
+		if _, err = db.Exec(migrations[i].SQL); err != nil {
 			t.Fatalf("migration %d: %v", i+1, err)
 		}
 		if _, err = db.Exec(`INSERT INTO schema_migrations VALUES(?,?)`, i+1, stamp(realNow())); err != nil {
@@ -287,11 +295,12 @@ func TestMigration5KeepsOldUsers(t *testing.T) {
 	}
 	db.Close()
 
-	store, err := openStore(path)
+	srv, err := newServer(path, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.db.Close()
+	defer srv.app.Close()
+	store := srv.store
 	if store.schemaVersion() != len(migrations) {
 		t.Fatalf("schema %d", store.schemaVersion())
 	}
@@ -319,11 +328,11 @@ func TestMigration5KeepsOldUsers(t *testing.T) {
 	if err = store.db.QueryRow(`SELECT json FROM preferences WHERE user=1`).Scan(&stored); err != nil || !strings.Contains(stored, `"mode":"dark"`) || !strings.Contains(stored, `"locale":"nb"`) {
 		t.Fatalf("preferences json %q (%v)", stored, err)
 	}
-	if err = store.db.QueryRow(`SELECT user_name FROM audit_log WHERE summary='Old row'`).Scan(&userName); err != nil || userName != "Alma" {
+	if err = store.db.QueryRow(`SELECT user_name FROM klar_audit WHERE summary='Old row'`).Scan(&userName); err != nil || userName != "Alma" {
 		t.Fatalf("audit_log user_name %q (%v)", userName, err)
 	}
 	var sessions int
-	_ = store.db.QueryRow(`SELECT count(*) FROM sessions`).Scan(&sessions)
+	_ = store.db.QueryRow(`SELECT count(*) FROM klar_sessions`).Scan(&sessions)
 	if sessions != 1 {
 		t.Fatal("the session was lost")
 	}
@@ -334,13 +343,13 @@ func TestMigration5KeepsOldUsers(t *testing.T) {
 	if _, err = store.db.Exec(`UPDATE users SET role='lead' WHERE id=2`); err != nil {
 		t.Fatal(err)
 	}
-	store.db.Close()
-	again, err := openStore(path) // opening it again changes nothing
+	srv.app.Close()
+	again, err := newServer(path, "", false) // opening it again changes nothing
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer again.db.Close()
-	if again.schemaVersion() != len(migrations) {
+	defer again.app.Close()
+	if again.store.schemaVersion() != len(migrations) {
 		t.Fatal("second open changed the schema")
 	}
 }

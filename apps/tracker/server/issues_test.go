@@ -85,7 +85,7 @@ func TestCreateIssueValidation(t *testing.T) {
 	token := a.member()
 	r := a.send(token, "POST", "/api/issues", map[string]any{"projectId": 1, "title": "  ", "type": "saga", "estimate": 500, "priority": "asap", "dueDate": "tomorrow"})
 	expect(t, r, 422)
-	var p Problem
+	var p problemBody
 	r.into(t, &p)
 	for _, f := range []string{"title", "type", "estimate", "priority", "dueDate"} {
 		if p.Fields[f] == "" {
@@ -128,7 +128,7 @@ func TestPutConflictReturnsCurrent(t *testing.T) {
 	}
 	r = a.send(token, "PUT", path, map[string]any{"version": 1, "title": "Stale"})
 	expect(t, r, 409)
-	var p Problem
+	var p problemBody
 	r.into(t, &p)
 	if p.Code != "conflict" || p.Current == nil {
 		t.Fatalf("conflict body: %s", r.Raw)
@@ -158,7 +158,7 @@ func TestEpicCannotCloseWithOpenChildren(t *testing.T) {
 	expect(t, a.send(token, "POST", "/api/issues", map[string]any{"projectId": 1, "title": "Child", "parentId": epic.ID}), 201)
 	r = a.send(token, "PUT", fmt.Sprintf("/api/issues/%d", epic.ID), map[string]any{"version": 1, "status": "done"})
 	expect(t, r, 422)
-	var p Problem
+	var p problemBody
 	r.into(t, &p)
 	if p.Fields["status"] == "" {
 		t.Fatalf("no status message: %s", r.Raw)

@@ -36,7 +36,7 @@ func TestBoardMoveIsIdempotentVersionCheckedAndAudited(t *testing.T) {
 	path := fmt.Sprintf("/api/issues/%d", card.ID)
 	body := map[string]any{"version": card.Version, "status": target}
 	expect(t, a.sendKey(a.viewer(), "PUT", path, "move-v", body), 403)
-	audits := a.count(`SELECT count(*) FROM audit_log`)
+	audits := a.count(`SELECT count(*) FROM klar_audit`)
 	first := a.sendKey(member, "PUT", path, "move-1", body)
 	expect(t, first, 200)
 	replay := a.sendKey(member, "PUT", path, "move-1", body)
@@ -44,13 +44,13 @@ func TestBoardMoveIsIdempotentVersionCheckedAndAudited(t *testing.T) {
 	if replay.Header.Get("Idempotent-Replay") != "true" {
 		t.Fatal("the repeat of a move must be a replay")
 	}
-	if a.count(`SELECT count(*) FROM audit_log`) != audits+1 {
+	if a.count(`SELECT count(*) FROM klar_audit`) != audits+1 {
 		t.Fatal("one move writes one audit row")
 	}
 	// The same version again, with a new key, is stale: 409 with the current record.
 	stale := a.sendKey(member, "PUT", path, "move-2", map[string]any{"version": card.Version, "status": from})
 	expect(t, stale, 409)
-	var p Problem
+	var p problemBody
 	stale.into(t, &p)
 	if p.Code != "conflict" || p.Current == nil {
 		t.Fatalf("conflict: %s", stale.Raw)
@@ -105,7 +105,7 @@ func TestBoardMoveRefusesStrictTransition(t *testing.T) {
 	// A drop on a column the workflow does not reach from here is a 409 and changes nothing.
 	r := a.sendKey(mia, "PUT", fmt.Sprintf("/api/issues/%d", d.ID), "refuse-1", map[string]any{"version": 1, "status": "done"})
 	expect(t, r, 409)
-	var p Problem
+	var p problemBody
 	r.into(t, &p)
 	if p.Code != "transitionNotAllowed" {
 		t.Fatalf("body: %s", r.Raw)

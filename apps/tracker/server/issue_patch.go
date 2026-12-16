@@ -60,20 +60,20 @@ func checkTransition(c *Ctx, project int64, from, to string) error {
 		return nil
 	}
 	var mode string
-	if err := c.db.QueryRow(`SELECT workflow_mode FROM projects WHERE id=?`, project).Scan(&mode); err != nil {
+	if err := c.DB.QueryRow(`SELECT workflow_mode FROM projects WHERE id=?`, project).Scan(&mode); err != nil {
 		return err
 	}
 	if mode != "strict" {
 		return nil
 	}
 	var n int
-	_ = c.db.QueryRow(`SELECT count(*) FROM workflow_transitions WHERE project=? AND from_status=? AND to_status=?`, project, from, to).Scan(&n)
+	_ = c.DB.QueryRow(`SELECT count(*) FROM workflow_transitions WHERE project=? AND from_status=? AND to_status=?`, project, from, to).Scan(&n)
 	if n > 0 {
 		return nil
 	}
-	return &Problem{Status: 409, Code: "transitionNotAllowed",
-		Message: c.say("The workflow of this project does not allow that move.", "Arbeidsflyten i dette prosjektet tillater ikke den flyttingen."),
-		Fields:  map[string]string{"status": c.say("There is no transition from this status to that one.", "Det finnes ingen overgang fra denne statusen til den andre.")}}
+	p := c.Fail(409, "transitionNotAllowed", "The workflow of this project does not allow that move.", "Arbeidsflyten i dette prosjektet tillater ikke den flyttingen.")
+	p.Fields["status"] = c.Say("There is no transition from this status to that one.", "Det finnes ingen overgang fra denne statusen til den andre.")
+	return p
 }
 
 // changedSince lists the fields changed by versions after v, and whether those versions are all
@@ -103,53 +103,56 @@ func changedSince(db DB, id int64, v, current int) ([]string, bool, error) {
 	return fields, len(versions) == current-v, rows.Err()
 }
 
-func (s *Server) patchIssue(c *Ctx) (int, any, error) {
-	id, err := c.pathID("id")
+func (s *Server) patchIssue(c *Ctx) (any, error) {
+	if err := requireAny(c, "issue.edit", "issue.editOwn"); err != nil {
+		return nil, err
+	}
+	id, err := c.PathID("id")
 	if err != nil {
-		return 0, nil, err
+		return nil, err
 	}
 	var in patchBody
-	if err = c.decode(&in); err != nil {
-		return 0, nil, err
+	if err = c.Decode(&in); err != nil {
+		return nil, err
 	}
-	if err = c.requireIssueVisible(id); err != nil {
-		return 0, nil, err
+	if err = requireIssueVisible(c, id); err != nil {
+		return nil, err
 	}
-	before, err := loadIssue(c.db, id)
+	before, err := loadIssue(c.DB, id)
 	if err != nil {
-		return 0, nil, err
+		return nil, err
 	}
 	if (in.Set == nil) == (in.Undo == nil) {
-		return 0, nil, c.fieldError("set", c.say("Send either set or undo.", "Send enten set eller undo."))
+		return nil, c.Invalid("set", "Send either set or undo.", "Send enten set eller undo.")
 	}
 	if in.Set != nil && in.Set.Version.Set {
-		return 0, nil, c.fieldError("set.version", c.say("The version belongs outside set.", "Versjonen hører utenfor set."))
+		return nil, c.Invalid("set.version", "The version belongs outside set.", "Versjonen hører utenfor set.")
 	}
 	// issue.editOwn: the reporter may change the title and the description, nothing else.
-	if !c.actor.can("issue.edit") {
-		if before.Reporter != c.actor.ID || in.Set == nil || in.Set.touchesMoreThanText() {
-			return 0, nil, forbiddenFor(c.r, c.actor, []string{"issue.edit"})
+	if !c.User.Can("issue.edit") {
+		if before.Reporter != c.User.ID || in.Set == nil || in.Set.touchesMoreThanText() {
+			return nil, c.Require("issue.edit")
 		}
 	}
 	var archived int
-	_ = c.db.QueryRow(`SELECT archived FROM projects WHERE id=?`, before.Project).Scan(&archived)
+	_ = c.DB.QueryRow(`SELECT archived FROM projects WHERE id=?`, before.Project).Scan(&archived)
 	if archived == 1 {
-		return 0, nil, fail(409, "projectArchived", c.say("The project is archived. Nothing in it can change.", "Prosjektet er arkivert. Ingenting i det kan endres."))
+		return nil, c.Fail(409, "projectArchived", "The project is archived. Nothing in it can change.", "Prosjektet er arkivert. Ingenting i det kan endres.")
 	}
 	if in.Undo != nil {
 		return s.undoChange(c, before, *in.Undo)
 	}
 	if !in.Version.Set || in.Version.Null {
-		return 0, nil, c.fieldError("version", c.say("Send the version you edited.", "Send versjonen du redigerte."))
+		return nil, c.Invalid("version", "Send the version you edited.", "Send versjonen du redigerte.")
 	}
 	var merged []string
 	if v := in.Version.Value; v != before.Version {
-		since, complete, e := changedSince(c.db, id, v, before.Version)
+		since, complete, e := changedSince(c.DB, id, v, before.Version)
 		if e != nil {
-			return 0, nil, e
+			return nil, e
 		}
 		if v > before.Version || !complete {
-			return 0, nil, conflict(c, id, since)
+			return nil, conflict(c, id, since)
 		}
 		mine := map[string]bool{}
 		for _, k := range in.Set.keys() {
@@ -162,7 +165,7 @@ func (s *Server) patchIssue(c *Ctx) (int, any, error) {
 			}
 		}
 		if len(clash) > 0 {
-			return 0, nil, conflict(c, id, clash)
+			return nil, conflict(c, id, clash)
 		}
 		merged = since
 	}
@@ -170,47 +173,49 @@ func (s *Server) patchIssue(c *Ctx) (int, any, error) {
 	rec.Labels = append([]string{}, before.Labels...)
 	if bad := applyPatch(c, &rec, *in.Set, false); len(bad) > 0 {
 		if merged != nil {
-			return 0, nil, conflict(c, id, merged) // the merged record no longer validates
+			return nil, conflict(c, id, merged) // the merged record no longer validates
 		}
-		return 0, nil, c.invalid(bad)
+		return nil, invalid(c, bad)
 	}
 	if err = checkTransition(c, before.Project, before.Status, rec.Status); err != nil {
-		return 0, nil, err
+		return nil, err
 	}
-	if err = writeIssueFields(c.db, c, before, &rec, "changed"); err != nil {
-		return 0, nil, err
+	if err = writeIssueFields(c.DB, c, before, &rec, "changed"); err != nil {
+		return nil, err
 	}
-	c.note("update", "issue", id, "Updated "+rec.key())
+	if err := c.Audit("update", "issue", id, "Updated "+rec.key(), request(c)); err != nil {
+		return nil, err
+	}
 	return answer(c, id, merged)
 }
 
-func answer(c *Ctx, id int64, merged []string) (int, any, error) {
-	d, err := issueDetail(c.db, id)
+func answer(c *Ctx, id int64, merged []string) (any, error) {
+	d, err := issueDetail(c.DB, id)
 	if err != nil {
-		return 0, nil, err
+		return nil, err
 	}
 	if merged == nil {
 		merged = []string{}
 	}
-	return 200, patchAnswer{d, merged}, nil
+	return patchAnswer{d, merged}, nil
 }
 
 // undoChange restores the old value of one activity row: the caller's own, under 60 seconds old,
 // and still the newest change of the issue. It skips the transition check, because the reverse of
 // a strict transition is usually not allowed.
-func (s *Server) undoChange(c *Ctx, before *issueRec, activityID int64) (int, any, error) {
-	expired := fail(409, "undoExpired", c.say("This change can no longer be undone.", "Denne endringen kan ikke lenger angres."))
+func (s *Server) undoChange(c *Ctx, before *issueRec, activityID int64) (any, error) {
+	expired := c.Fail(409, "undoExpired", "This change can no longer be undone.", "Denne endringen kan ikke lenger angres.")
 	var actor int64
 	var kind, field, old, newv, at string
 	var versionAfter int
-	err := c.db.QueryRow(`SELECT actor,kind,field,old_value,new_value,at,version_after FROM activity WHERE id=? AND issue=?`, activityID, before.ID).
+	err := c.DB.QueryRow(`SELECT actor,kind,field,old_value,new_value,at,version_after FROM activity WHERE id=? AND issue=?`, activityID, before.ID).
 		Scan(&actor, &kind, &field, &old, &newv, &at, &versionAfter)
-	if err != nil || actor != c.actor.ID || kind != "changed" || versionAfter != before.Version {
-		return 0, nil, expired
+	if err != nil || actor != c.User.ID || kind != "changed" || versionAfter != before.Version {
+		return nil, expired
 	}
 	t, perr := time.Parse(time.RFC3339, at)
-	if perr != nil || c.now().Sub(t) > 60*time.Second {
-		return 0, nil, expired
+	if perr != nil || c.Now().Sub(t) > 60*time.Second {
+		return nil, expired
 	}
 	var p issuePatch
 	switch field {
@@ -231,7 +236,7 @@ func (s *Server) undoChange(c *Ctx, before *issueRec, activityID int64) (int, an
 	case "estimate":
 		n, e := strconv.Atoi(old)
 		if e != nil {
-			return 0, nil, expired
+			return nil, expired
 		}
 		p.Estimate = Opt[int]{Set: true, Value: n}
 	case "labels":
@@ -242,61 +247,65 @@ func (s *Server) undoChange(c *Ctx, before *issueRec, activityID int64) (int, an
 		p.Labels = Opt[[]string]{Set: true, Value: names}
 	case "assignee":
 		p.Assignee = Opt[int64]{Set: true, Null: old == ""}
-		if old != "" && c.db.QueryRow(`SELECT id FROM users WHERE name=? AND active=1`, old).Scan(&p.Assignee.Value) != nil {
-			return 0, nil, expired
+		if old != "" && c.DB.QueryRow(`SELECT id FROM users WHERE name=? AND active=1`, old).Scan(&p.Assignee.Value) != nil {
+			return nil, expired
 		}
 	case "sprint":
 		p.Sprint = Opt[int64]{Set: true, Null: old == ""}
-		if old != "" && c.db.QueryRow(`SELECT id FROM sprints WHERE name=? AND project=?`, old, before.Project).Scan(&p.Sprint.Value) != nil {
-			return 0, nil, expired
+		if old != "" && c.DB.QueryRow(`SELECT id FROM sprints WHERE name=? AND project=?`, old, before.Project).Scan(&p.Sprint.Value) != nil {
+			return nil, expired
 		}
 	default:
-		return 0, nil, expired
+		return nil, expired
 	}
 	rec := *before
 	rec.Labels = append([]string{}, before.Labels...)
 	if bad := applyPatch(c, &rec, p, false); len(bad) > 0 {
-		return 0, nil, c.invalid(bad)
+		return nil, invalid(c, bad)
 	}
-	if err = writeIssueFields(c.db, c, before, &rec, "undone"); err != nil {
-		return 0, nil, err
+	if err = writeIssueFields(c.DB, c, before, &rec, "undone"); err != nil {
+		return nil, err
 	}
-	c.note("undo", "issue", before.ID, fmt.Sprintf("Undid the change of %s on %s", field, rec.key()))
+	if err := c.Audit("undo", "issue", before.ID, fmt.Sprintf("Undid the change of %s on %s", field, rec.key()), request(c)); err != nil {
+		return nil, err
+	}
 	return answer(c, before.ID, nil)
 }
 
 // ---- watching ---------------------------------------------------------------------------------
 
-func (s *Server) watchIssue(c *Ctx) (int, any, error) {
+func (s *Server) watchIssue(c *Ctx) (any, error) {
 	return s.setWatch(c, true)
 }
 
-func (s *Server) unwatchIssue(c *Ctx) (int, any, error) {
+func (s *Server) unwatchIssue(c *Ctx) (any, error) {
 	return s.setWatch(c, false)
 }
 
 // setWatch changes the caller's own watching, never anyone else's.
-func (s *Server) setWatch(c *Ctx, on bool) (int, any, error) {
-	id, err := c.pathID("id")
+func (s *Server) setWatch(c *Ctx, on bool) (any, error) {
+	id, err := c.PathID("id")
 	if err != nil {
-		return 0, nil, err
+		return nil, err
 	}
-	if err = c.requireIssueVisible(id); err != nil {
-		return 0, nil, err
+	if err = requireIssueVisible(c, id); err != nil {
+		return nil, err
 	}
 	if on {
-		_, err = c.db.Exec(`INSERT OR IGNORE INTO watchers(issue,user) VALUES(?,?)`, id, c.actor.ID)
+		_, err = c.DB.Exec(`INSERT OR IGNORE INTO watchers(issue,user) VALUES(?,?)`, id, c.User.ID)
 	} else {
-		_, err = c.db.Exec(`DELETE FROM watchers WHERE issue=? AND user=?`, id, c.actor.ID)
+		_, err = c.DB.Exec(`DELETE FROM watchers WHERE issue=? AND user=?`, id, c.User.ID)
 	}
 	if err != nil {
-		return 0, nil, err
+		return nil, err
 	}
 	verb := "watch"
 	if !on {
 		verb = "unwatch"
 	}
-	c.note(verb, "issue", id, verb+" issue")
+	if err := c.Audit(verb, "issue", id, verb+" issue", request(c)); err != nil {
+		return nil, err
+	}
 	return answer(c, id, nil)
 }
 

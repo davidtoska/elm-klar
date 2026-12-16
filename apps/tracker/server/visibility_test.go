@@ -21,7 +21,7 @@ func oldDatabase(t *testing.T) *Store {
 		t.Fatal(err)
 	}
 	for i := 0; i < 6; i++ {
-		if _, err = db.Exec(migrations[i]); err != nil {
+		if _, err = db.Exec(migrations[i].SQL); err != nil {
 			t.Fatalf("migration %d: %v", i+1, err)
 		}
 		if _, err = db.Exec(`INSERT INTO schema_migrations VALUES(?,?)`, i+1, "2026-01-01T00:00:00Z"); err != nil {
@@ -163,13 +163,13 @@ func TestPrivateProjectIsInvisible(t *testing.T) {
 		return strings.Contains(s, `"LAB"`) || strings.Contains(s, "LAB-") || strings.Contains(s, "Research Lab")
 	}
 	walked := 0
-	for _, rt := range a.srv().routeTable() {
-		if rt.kind != "read" {
+	for _, rt := range a.srv().app.Routes() {
+		if rt.Kind != "read" {
 			continue
 		}
-		path, byID := replace(rt.pattern)
+		path, byID := replace(rt.Pattern)
 		if strings.Contains(path, "{") {
-			t.Errorf("route %s has a parameter the test does not fill", rt.pattern)
+			t.Errorf("route %s has a parameter the test does not fill", rt.Pattern)
 			continue
 		}
 		for _, query := range []string{"", "?project=LAB", "?q=LAB"} {

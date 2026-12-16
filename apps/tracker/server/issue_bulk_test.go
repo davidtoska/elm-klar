@@ -29,7 +29,7 @@ func TestBulkUpdateIsAllOrNothing(t *testing.T) {
 	before := a.count(`SELECT count(*) FROM issues WHERE sprint=?`, sprint)
 	r = a.send(token, "POST", "/api/issues/bulk", map[string]any{"ids": []int64{ids[0], other}, "patch": map[string]any{"sprintId": sprint}})
 	expect(t, r, 422)
-	var p Problem
+	var p problemBody
 	r.into(t, &p)
 	if len(p.Failures) != 1 || p.Failures[0].ID != other || p.Failures[0].Fields["sprintId"] == "" {
 		t.Fatalf("failures: %s", r.Raw)

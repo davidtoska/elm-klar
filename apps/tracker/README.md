@@ -86,7 +86,7 @@ seeded on first start and never reset afterwards. The server flags are:
 | `--clock` | real time | RFC 3339 instant the server's clock starts at, for example `2026-12-16T10:00:00+01:00`. Demo only: refused without `--demo` or with a value that is not RFC 3339. It is for demos and tests, not for operation; use a fresh `--db` with it, because a database seeded under one clock is not adjusted when opened under an earlier one |
 | `--seed-size` | `full` | `small` (330 issues, 20 people, 4 projects, for tests) or `full` (30 000 issues, 90 people, 12 projects) |
 
-Passwords are stored as `pbkdf2$<rounds>$<salt hex>$<key hex>` (100 000 rounds). Server messages come in English and Norwegian by `Accept-Language` (without the header, the signed-in person's stored locale). `GET /api/session` also answers `today`, the Oslo date of the server clock, and `zone` (`{name, offsetMinutes, changes: [{at, offsetMinutes}]}`, the summer-time changes from one year back to two years ahead). Every moment in JSON (`createdAt`, `updatedAt`, `at`) is Unix milliseconds; dates (`dueDate`, `startDate`) stay `YYYY-MM-DD`.
+Passwords are stored as `pbkdf2$<rounds>$<salt hex>$<key hex>` (klar-go, 600 000 rounds). Server messages come in English and Norwegian by `Accept-Language` (without the header, the signed-in person's stored locale). `GET /api/session` also answers `today`, the Oslo date of the server clock, and `zone` (`{name, offsetMinutes, changes: [{at, offsetMinutes}]}`, the summer-time changes from one year back to two years ahead). Every moment in JSON (`createdAt`, `updatedAt`, `at`) is Unix milliseconds; dates (`dueDate`, `startDate`) stay `YYYY-MM-DD`.
 
 Go is found as in the other apps (`KLAR_GO`, the bundled toolchain or `go` on `PATH`).
 To run the server by hand: `go run ./server --demo --port 0 --db /tmp/tracker.sqlite`.
@@ -182,7 +182,7 @@ server print one line and exit: run `node scripts/run.mjs --reset-demo` (deletes
 Row counts of the small seed (S8, `TestSmallSeedSize` logs them): users 20, projects 4, project_members 54, labels 40,
 workflow_statuses 19, workflow_transitions 35, releases 6, sprints 21, sprint_capacity 30, issues 330, issue_labels 447,
 issue_links 29, watchers 859, comments 397, activity 1 740, sprint_issues 224, sprint_days 226, project_days 480,
-notifications 86, audit_log 369, saved_views 3, meta 2; seeded in 0.06-0.2 s. The full-seed numbers below are S7's;
+notifications 86, klar_audit 369, saved_views 3, meta 2; seeded in 0.06-0.2 s. The full-seed numbers below are S7's;
 the orchestrator re-times the full seed after S8.
 Comments (step 9, done) are written by situation: a question to the reporter, repro confirmed on an environment, review
 request, "fixed in <release>", reopened because, pointer to a duplicate; six situations, eight variants each, filled from

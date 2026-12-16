@@ -2,9 +2,12 @@ package main
 
 import (
 	"database/sql"
+	"net/http"
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
 // ---- comments and history ---------------------------------------------------------------------
@@ -19,67 +22,59 @@ type CommentRow struct {
 }
 
 func (s *Server) listComments(c *Ctx) (any, error) {
-	id, err := c.pathID("id")
+	id, err := c.PathID("id")
 	if err != nil {
 		return nil, err
 	}
-	if err = c.requireIssueVisible(id); err != nil {
+	if err = requireIssueVisible(c, id); err != nil {
 		return nil, err
 	}
-	pg := c.paging(50)
-	var total int
-	if err = c.db.QueryRow(`SELECT count(*) FROM comments WHERE issue=?`, id).Scan(&total); err != nil {
-		return nil, err
-	}
-	rows, err := c.db.Query(`SELECT c.id,c.issue,c.author,u.name,c.body,c.created_at FROM comments c JOIN users u ON u.id=c.author WHERE c.issue=? ORDER BY c.id LIMIT ? OFFSET ?`, id, pg.Size, pg.Offset)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []CommentRow{}
-	for rows.Next() {
+	l := klar.List{Columns: `c.id,c.issue,c.author,u.name,c.body,c.created_at`, From: `comments c JOIN users u ON u.id=c.author`,
+		Sorts: map[string]string{"created": "c.id"}, Sort: "created", Key: "c.id"}
+	l.Where("c.issue=?", id)
+	return paged(c, &l, func(rows *sql.Rows) (any, error) {
 		var r CommentRow
-		if err = rows.Scan(&r.ID, &r.IssueID, &r.AuthorID, &r.AuthorName, &r.Body, &r.CreatedAt); err != nil {
-			return nil, err
-		}
-		items = append(items, r)
-	}
-	return Page{Items: items, Total: total, Page: pg.Page, PageSize: pg.Size}, rows.Err()
+		err := rows.Scan(&r.ID, &r.IssueID, &r.AuthorID, &r.AuthorName, &r.Body, &r.CreatedAt)
+		return r, err
+	})
 }
 
-func (s *Server) addComment(c *Ctx) (int, any, error) {
-	id, err := c.pathID("id")
+func (s *Server) addComment(c *Ctx) (any, error) {
+	id, err := c.PathID("id")
 	if err != nil {
-		return 0, nil, err
+		return nil, err
 	}
 	var in struct {
 		Body string `json:"body"`
 	}
-	if err = c.decode(&in); err != nil {
-		return 0, nil, err
+	if err = c.Decode(&in); err != nil {
+		return nil, err
 	}
-	rec, err := loadIssue(c.db, id)
+	rec, err := loadIssue(c.DB, id)
 	if err != nil {
-		return 0, nil, err
+		return nil, err
 	}
 	body := strings.TrimSpace(in.Body)
 	switch {
 	case body == "":
-		return 0, nil, c.fieldError("body", c.say("Write a comment.", "Skriv en kommentar."))
+		return nil, c.Invalid("body", "Write a comment.", "Skriv en kommentar.")
 	case utf8.RuneCountInString(body) > 5000:
-		return 0, nil, c.fieldError("body", c.say("Use at most 5 000 characters.", "Bruk høyst 5 000 tegn."))
+		return nil, c.Invalid("body", "Use at most 5 000 characters.", "Bruk høyst 5 000 tegn.")
 	}
-	stamp := c.nowText()
-	res, err := c.db.Exec(`INSERT INTO comments(issue,author,body,created_at) VALUES(?,?,?,?)`, id, c.actor.ID, body, stamp)
+	stamp := stamp(c.Now())
+	res, err := c.DB.Exec(`INSERT INTO comments(issue,author,body,created_at) VALUES(?,?,?,?)`, id, c.User.ID, body, stamp)
 	if err != nil {
-		return 0, nil, err
+		return nil, err
 	}
 	cid, _ := res.LastInsertId()
-	if _, err = c.db.Exec(`INSERT INTO activity(issue,actor,kind,field,old_value,new_value,at) VALUES(?,?,'commented','','','',?)`, id, c.actor.ID, stamp); err != nil {
-		return 0, nil, err
+	if _, err = c.DB.Exec(`INSERT INTO activity(issue,actor,kind,field,old_value,new_value,at) VALUES(?,?,'commented','','','',?)`, id, c.User.ID, stamp); err != nil {
+		return nil, err
 	}
-	c.note("create", "comment", cid, "Commented on "+rec.key())
-	return 201, CommentRow{ID: cid, IssueID: id, AuthorID: c.actor.ID, AuthorName: c.actor.Name, Body: body, CreatedAt: Moment(stamp)}, nil
+	if err := c.Audit("create", "comment", cid, "Commented on "+rec.key(), request(c)); err != nil {
+		return nil, err
+	}
+	c.Status = http.StatusCreated
+	return CommentRow{ID: cid, IssueID: id, AuthorID: c.User.ID, AuthorName: c.User.Name, Body: body, CreatedAt: Moment(stamp)}, nil
 }
 
 type ActivityRow struct {
@@ -96,66 +91,48 @@ type ActivityRow struct {
 	At         Moment `json:"at"`
 }
 
-const activitySelect = `SELECT a.id,a.issue,p.key||'-'||i.number,i.title,a.actor,u.name,a.kind,a.field,a.old_value,a.new_value,a.at FROM activity a JOIN issues i ON i.id=a.issue JOIN projects p ON p.id=i.project JOIN users u ON u.id=a.actor `
+const activityColumns = `a.id,a.issue,p.key||'-'||i.number,i.title,a.actor,u.name,a.kind,a.field,a.old_value,a.new_value,a.at`
+const activityTables = `activity a JOIN issues i ON i.id=a.issue JOIN projects p ON p.id=i.project JOIN users u ON u.id=a.actor`
 
-func scanActivity(rows *sql.Rows) ([]ActivityRow, error) {
-	defer rows.Close()
-	out := []ActivityRow{}
-	for rows.Next() {
-		var r ActivityRow
-		if err := rows.Scan(&r.ID, &r.IssueID, &r.IssueKey, &r.IssueTitle, &r.ActorID, &r.ActorName, &r.Kind, &r.Field, &r.OldValue, &r.NewValue, &r.At); err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
+func scanActivity(rows *sql.Rows) (any, error) {
+	var r ActivityRow
+	err := rows.Scan(&r.ID, &r.IssueID, &r.IssueKey, &r.IssueTitle, &r.ActorID, &r.ActorName, &r.Kind, &r.Field, &r.OldValue, &r.NewValue, &r.At)
+	return r, err
+}
+
+// activityList is the activity of the issues a where lets through, newest first.
+func activityList() klar.List {
+	return klar.List{Columns: activityColumns, From: activityTables, Sorts: map[string]string{"at": "a.at"}, Sort: "at", Desc: true, Key: "a.id"}
 }
 
 func (s *Server) issueActivity(c *Ctx) (any, error) {
-	id, err := c.pathID("id")
+	id, err := c.PathID("id")
 	if err != nil {
 		return nil, err
 	}
-	if err = c.requireIssueVisible(id); err != nil {
+	if err = requireIssueVisible(c, id); err != nil {
 		return nil, err
 	}
-	pg := c.paging(50)
-	var total int
-	if err = c.db.QueryRow(`SELECT count(*) FROM activity WHERE issue=?`, id).Scan(&total); err != nil {
-		return nil, err
-	}
-	rows, err := c.db.Query(activitySelect+`WHERE a.issue=? ORDER BY a.id DESC LIMIT ? OFFSET ?`, id, pg.Size, pg.Offset)
-	if err != nil {
-		return nil, err
-	}
-	items, err := scanActivity(rows)
-	return Page{Items: items, Total: total, Page: pg.Page, PageSize: pg.Size}, err
+	l := activityList()
+	l.Where("a.issue=?", id)
+	return paged(c, &l, scanActivity)
 }
 
 // workspaceActivity is the feed of the whole workspace, newest first.
 func (s *Server) workspaceActivity(c *Ctx) (any, error) {
 	w := &where{}
 	w.scopeIssues(c, "i")
-	if v, ok := projectID(c.db, c.q("project")); ok {
+	if v, ok := projectID(c.DB, c.Param("project")); ok {
 		w.add("i.project=?", v)
 	}
-	if v := c.q("actor"); v != "" {
+	if v := c.Param("actor"); v != "" {
 		if v == "me" {
-			v = strconv.FormatInt(c.actor.ID, 10)
+			v = strconv.FormatInt(c.User.ID, 10)
 		}
 		w.add("a.actor=?", v)
 	}
-	w.in("a.kind", c.csv("kind"))
-	pg := c.paging(50)
-	var total int
-	if err := c.db.QueryRow(`SELECT count(*) FROM activity a JOIN issues i ON i.id=a.issue`+w.sql(), w.args...).Scan(&total); err != nil {
-		return nil, err
-	}
-	args := append(append([]any{}, w.args...), pg.Size, pg.Offset)
-	rows, err := c.db.Query(activitySelect+w.sql()+` ORDER BY a.id DESC LIMIT ? OFFSET ?`, args...)
-	if err != nil {
-		return nil, err
-	}
-	items, err := scanActivity(rows)
-	return Page{Items: items, Total: total, Page: pg.Page, PageSize: pg.Size}, err
+	w.in("a.kind", csv(c, "kind"))
+	l := activityList()
+	w.into(&l)
+	return paged(c, &l, scanActivity)
 }

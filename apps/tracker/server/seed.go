@@ -189,7 +189,7 @@ GROUP BY i.assignee HAVING sum(i.estimate)>1 ORDER BY sum(i.estimate) DESC, i.as
 	s.exec(`INSERT INTO saved_views(user,project,name,json,shared,created_at) VALUES(?,?,'My open WEB bugs','{"project":"WEB","assignee":"me","type":"bug","category":"open"}',0,?)`, mia, s.byKey["WEB"].id, created)
 	s.exec(`INSERT INTO saved_views(user,project,name,json,shared,created_at) VALUES(?,NULL,'Urgent and open','{"priority":"urgent","category":"open"}',1,?)`, ada, created)
 	s.exec(`INSERT INTO saved_views(user,project,name,json,shared,created_at) VALUES(?,NULL,'Unassigned backlog','{"assignee":"none","sprint":"none","category":"open"}',1,?)`, ada, created)
-	s.exec(`INSERT INTO audit_log(at,user,user_name,method,path,action,entity,entity_id,summary) VALUES(?,?,'Ada Nilsen','SEED','','seed','workspace',1,?)`, created, ada, fmt.Sprintf("Seeded %d issues", len(s.issues)))
+	s.exec(`INSERT INTO klar_audit(at,user_id,user_name,action,entity,entity_id,summary,detail) VALUES(?,?,'Ada Nilsen','seed','workspace',1,?,'{"method":"SEED","path":""}')`, created, ada, fmt.Sprintf("Seeded %d issues", len(s.issues)))
 	s.exec(`INSERT OR REPLACE INTO meta(key,value) VALUES('seed_version',?)`, seedVersion)
 	s.exec(`INSERT OR REPLACE INTO meta(key,value) VALUES('zone','Europe/Oslo')`)
 }
