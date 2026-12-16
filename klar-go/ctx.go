@@ -35,6 +35,7 @@ type Ctx[U Account] struct {
 	tenant   int64
 	tenanted bool // Config.Tenant answered this request
 	body     []byte
+	parts    []Part // an upload's; nil on any other route
 	key      string
 	lang     string
 	audited  bool
@@ -51,7 +52,13 @@ func (c *Ctx[U]) Say(en, nb string) string { return say(c.lang, en, nb) }
 
 // Decode reads the JSON body into v. A body that is not one JSON value of that shape, or
 // that has a field v does not know, is a 400.
+//
+// On an upload (App.Upload) there is no JSON body: Decode there is a mistake of the
+// program, answered as a 500; read Ctx.Parts.
 func (c *Ctx[U]) Decode(v any) error {
+	if c.parts != nil {
+		return errors.New("klar: Decode on an upload route; read Ctx.Parts")
+	}
 	d := json.NewDecoder(bytes.NewReader(c.body))
 	d.DisallowUnknownFields()
 	if err := d.Decode(v); err != nil {
@@ -213,8 +220,9 @@ type File struct {
 }
 
 // prepare does what every route does before its handler: session, permission, and for
-// anything but a GET the origin, the media type and the body.
-func (a *App[U]) prepare(w http.ResponseWriter, r *http.Request, permission string) (*Ctx[U], error) {
+// anything but a GET the origin, the media type and the body. upload is the limit of an
+// upload's multipart body (App.Upload), 0 for a JSON route.
+func (a *App[U]) prepare(w http.ResponseWriter, r *http.Request, permission string, upload int64) (*Ctx[U], error) {
 	c := &Ctx[U]{W: w, R: r, DB: a.db, Status: http.StatusOK, app: a, lang: langOf(r)}
 	if permission != Public {
 		if err := a.authenticate(c); err != nil {
@@ -246,6 +254,14 @@ func (a *App[U]) prepare(w http.ResponseWriter, r *http.Request, permission stri
 	// change made from another site.
 	if origin := r.Header.Get("Origin"); origin != "" && !strings.HasSuffix(origin, "//"+r.Host) {
 		return nil, c.Fail(403, "forbidden", "The request origin does not match.", "Opprinnelsen til forespørselen stemmer ikke.")
+	}
+	if upload > 0 {
+		// A multipart form needs no CORS preflight: readParts checks the Idempotency-Key
+		// before the body, and the key is never optional for an upload.
+		if err := c.readParts(w, upload); err != nil {
+			return nil, err
+		}
+		return c, nil
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
 	if err != nil {

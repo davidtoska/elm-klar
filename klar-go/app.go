@@ -104,7 +104,9 @@ type Route struct {
 	Method     string
 	Pattern    string // the path, such as /api/orders/{id}
 	Permission string
-	// Kind is "read" (a GET), "write" (a change) or "query" (a POST that only reads).
+	// Kind is "read" (a GET), "write" (a change: JSON body and Idempotency-Key), "upload"
+	// (a change too, with an Idempotency-Key, whose body is multipart/form-data, not JSON:
+	// App.Upload) or "query" (a POST that only reads).
 	Kind string
 }
 
@@ -145,7 +147,7 @@ func Open[U Account](cfg Config[U]) (*App[U], error) {
 		writeProblem(w, r, a.cfg.Name, fail(404, "notFound", say(langOf(r), "No such route.", "Ruten finnes ikke.")))
 	})
 	a.Route("GET /api/health", Public, a.health)
-	a.add("signIn", "POST /api/session", Public, a.signIn)
+	a.add("signIn", "POST /api/session", Public, 0, a.signIn)
 	a.Route("GET /api/session", SignedIn, func(c *Ctx[U]) (any, error) { return a.cfg.Session(c) })
 	a.Route("DELETE /api/session", SignedIn, a.signOut)
 	return a, nil
@@ -172,7 +174,7 @@ func (a *App[U]) Route(pattern, permission string, h Handler[U]) {
 	if strings.HasPrefix(pattern, "GET ") {
 		kind = "read"
 	}
-	a.add(kind, pattern, permission, h)
+	a.add(kind, pattern, permission, 0, h)
 }
 
 // Query adds a POST that only reads, such as a search whose criteria do not fit in a URL:
@@ -181,15 +183,16 @@ func (a *App[U]) Query(pattern, permission string, h Handler[U]) {
 	if !strings.HasPrefix(pattern, "POST ") {
 		panic("klar: Query takes a POST route, got " + pattern)
 	}
-	a.add("query", pattern, permission, h)
+	a.add("query", pattern, permission, 0, h)
 }
 
-func (a *App[U]) add(kind, pattern, permission string, h Handler[U]) {
+// add registers a route. maxBytes is the multipart limit of an upload, 0 for any other.
+func (a *App[U]) add(kind, pattern, permission string, maxBytes int64, h Handler[U]) {
 	method, route, ok := strings.Cut(pattern, " ")
 	if !ok || !strings.HasPrefix(route, "/api/") {
 		panic("klar: a route is a method and a path under /api/, got " + pattern)
 	}
-	if kind == "write" && permission == Public {
+	if (kind == "write" || kind == "upload") && permission == Public {
 		panic("klar: a change needs a session; " + pattern + " cannot be Public (use Query for a public POST that only reads)")
 	}
 	if permission == Public && strings.Contains(route, "{tenant}") {
@@ -204,19 +207,20 @@ func (a *App[U]) add(kind, pattern, permission string, h Handler[U]) {
 	}
 	a.routes = append(a.routes, Route{Method: method, Pattern: route, Permission: permission, Kind: public})
 	a.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
-		c, err := a.prepare(w, r, permission)
+		c, err := a.prepare(w, r, permission, maxBytes)
 		if err != nil {
 			writeProblem(w, r, a.cfg.Name, err)
 			return
 		}
+		change := kind == "write" || kind == "upload"
 		var out any
-		if kind == "write" {
+		if change {
 			out, err = a.change(c, h)
 		} else {
 			out, err = h(c)
 		}
 		if err != nil {
-			if kind == "write" {
+			if change {
 				c.keepRefusal()
 			}
 			writeProblem(w, r, a.cfg.Name, err)

@@ -30,9 +30,9 @@ type stored struct {
 // change runs a handler as one change: the Idempotency-Key, one transaction that holds the
 // handler's writes, its audit rows and the stored answer, and the replay of a repeat.
 func (a *App[U]) change(c *Ctx[U], h Handler[U]) (any, error) {
-	key := c.R.Header.Get("Idempotency-Key")
-	if key == "" || len(key) > 120 {
-		return nil, c.Fail(400, "idempotencyKeyRequired", "Writes need an Idempotency-Key header of 1 to 120 characters.", "Endringer trenger en Idempotency-Key på 1 til 120 tegn.")
+	key, err := c.idempotencyKey()
+	if err != nil {
+		return nil, err
 	}
 	c.key = key
 	// The tenant is part of the request: a key repeated in another tenant (one the session
@@ -41,8 +41,14 @@ func (a *App[U]) change(c *Ctx[U], h Handler[U]) (any, error) {
 	if c.tenant != 0 {
 		head = "tenant " + strconv.FormatInt(c.tenant, 10) + "\n" + head
 	}
-	sum := sha256.Sum256(append([]byte(head), c.body...))
-	hash := hex.EncodeToString(sum[:])
+	sum := sha256.New()
+	sum.Write([]byte(head))
+	if c.parts != nil {
+		hashParts(sum, c.parts) // an upload: over the parts, never the boundary
+	} else {
+		sum.Write(c.body)
+	}
+	hash := hex.EncodeToString(sum.Sum(nil))
 	a.pruneKeys(c.Now())
 
 	tx, err := a.db.Begin()
@@ -102,6 +108,15 @@ func (a *App[U]) change(c *Ctx[U], h Handler[U]) (any, error) {
 		return nil, err
 	}
 	return out, nil
+}
+
+// idempotencyKey is the Idempotency-Key of a change, or the 400 when it is missing.
+func (c *Ctx[U]) idempotencyKey() (string, error) {
+	key := c.R.Header.Get("Idempotency-Key")
+	if key == "" || len(key) > 120 {
+		return "", c.Fail(400, "idempotencyKeyRequired", "Writes need an Idempotency-Key header of 1 to 120 characters.", "Endringer trenger en Idempotency-Key på 1 til 120 tegn.")
+	}
+	return key, nil
 }
 
 // OnRefusal keeps a fact that must outlive a refused change, such as the event "a wrong

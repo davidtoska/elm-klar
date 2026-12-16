@@ -54,6 +54,16 @@
 // request gets the first answer back and changes nothing. [App.Query] is for a POST that
 // only reads.
 //
+// [App.Upload] is the one way to take a file: a change like any other (session,
+// permission, origin, Idempotency-Key, one transaction, audit, Problem), but its body is
+// multipart/form-data of at most the route's own limit and 100 parts, held in memory
+// whole, and the handler reads the [Part]s with [Ctx.Parts]. The key holds over the parts
+// (names, file names, types and decoded bytes, in order), so a retry with a new boundary replays and other parts with the same
+// key are a 422. The package stores no file; the handler does, where the application
+// keeps its files. Every other change keeps its 1 MiB of JSON.
+//
+//	app.Upload("POST /api/stops/{id}/files", "pod.upload", 6<<20, uploadProof)
+//
 // A refused change leaves nothing behind. A fact that must outlive the refusal (a wrong
 // code was entered) goes to [Ctx.OnRefusal], which runs after the rollback in a
 // transaction of its own, once per attempt.
