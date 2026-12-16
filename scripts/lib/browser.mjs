@@ -32,14 +32,29 @@ function sweepOldProfiles() {
 // purpose: on a machine whose Windows region is Norway, a fresh headless profile switched
 // navigator.language from en-GB to nb a few seconds after start in about 2 of 3 starts, so a
 // page that takes its language from the browser turned Norwegian in the middle of a test.
-export async function browser({ waitMs = 12000, commandMs = 15000, language = "en-GB" } = {}) {
+export async function browser(options = {}) {
   const candidates = [process.env.KLAR_BROWSER,
     'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
     'C:/Program Files/Google/Chrome/Application/chrome.exe',
     '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome',
     '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'];
-  const executable = candidates.find(candidate => candidate && fs.existsSync(candidate));
-  if (!executable) throw new Error('Install Chromium, Chrome or Edge, or set KLAR_BROWSER to its executable.');
+  const executables = candidates.filter(candidate => candidate && fs.existsSync(candidate));
+  if (executables.length === 0) throw new Error('Install Chromium, Chrome or Edge, or set KLAR_BROWSER to its executable.');
+  // A browser that will not start headless (seen with Edge in the middle of an update, which
+  // exits at once) is passed over for the next one installed.
+  let failure;
+  for (const executable of executables) {
+    try { return await launch(executable, options); }
+    catch (error) {
+      if (!/^Chromium did not start/.test(error.message)) throw error;
+      if (process.env.KLAR_BROWSER_DEBUG) console.warn(`${executable}: ${error.message}`);
+      failure = error;
+    }
+  }
+  throw failure;
+}
+
+async function launch(executable, { waitMs = 12000, commandMs = 15000, language = "en-GB" } = {}) {
   sweepOldProfiles();
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'klar-browser-'));
   if (path.dirname(profile) !== path.resolve(os.tmpdir()) || !path.basename(profile).startsWith('klar-browser-')) {
@@ -214,7 +229,10 @@ export async function browser({ waitMs = 12000, commandMs = 15000, language = "e
     async function key(key, modifiers = 0) {
       const codes = { Enter: 13, Tab: 9, Escape: 27, ArrowDown: 40, ArrowUp: 38, ArrowLeft: 37, ArrowRight: 39, Home: 36, End: 35, Backspace: 8, a: 65 };
       await send('Input.dispatchKeyEvent', { type: 'keyDown', key, modifiers, windowsVirtualKeyCode: codes[key] || 0,
-        ...(key === 'Enter' ? { text: '\r', unmodifiedText: '\r' } : {}) });
+        ...(key === 'Enter' ? { text: '\r', unmodifiedText: '\r' } : {}),
+        // A synthetic Ctrl/Cmd+A does not select the text of an input unless the event names
+        // the editing command (a person's Select all works without it).
+        ...(key === 'a' && (modifiers & 6) ? { commands: ['selectAll'] } : {}) });
       await send('Input.dispatchKeyEvent', { type: 'keyUp', key, modifiers, windowsVirtualKeyCode: codes[key] || 0 });
       await nextFrames();
     }
