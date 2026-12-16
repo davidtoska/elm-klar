@@ -143,3 +143,5 @@ K1 (B18, B19): the server runs on klar-go. Tables `klar_sessions`, `klar_idempot
 - S13 (B20): `Api.send` with no body sends no content type, and klar-go answers 415 "Send application/json" to `POST /silences/{id}/end`; the client sends `{}`. Not a library fault (Pulse helper), but a bodyless POST is a trap for the next slice. KLAR GAP: none new. The per-row switch inside a `Table.custom` cell worked without stopping row clicks.
 
 - S16 (B21): no new library gap. klar-go audit takes the incident number as an integer and text ids as strings, so the audit gap named in the brief did not appear. Two Pulse traps: a bodyless POST needs {} (415 otherwise); PATCH reads its body as a map to tell absent from null (clear the commander), which Ctx.Decode allows because it only rejects unknown struct fields.
+
+- S17 (17 Dec, seed): the derived incidents exist in the full seed only, because the small seed's tests count 12 incidents and 2 open. A test builds a small database with `incidentHistory` on (6 incidents) and checks the invariants; the full-seed count (about 27 expected) and time were not measured by the lane. No new library gap.

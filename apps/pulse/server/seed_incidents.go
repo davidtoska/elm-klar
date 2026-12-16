@@ -314,7 +314,14 @@ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		}
 	}
 	// The next number a declared incident gets.
-	_, err := tx.Exec(`INSERT OR REPLACE INTO sequences(name,next) VALUES('incident',?)`, 1000+len(seedIncidentList))
+	next := 1000 + len(seedIncidentList)
+	if size.incidentHistory {
+		var err error
+		if next, err = seedPagingIncidents(tx, rng, now, next); err != nil {
+			return err
+		}
+	}
+	_, err := tx.Exec(`INSERT OR REPLACE INTO sequences(name,next) VALUES('incident',?)`, next)
 	return err
 }
 

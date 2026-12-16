@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"strconv"
+	"time"
 )
 
 // Notifications (plan 6.1) and what the shell needs about pages: pagedFor in the session answer, and
@@ -182,5 +183,10 @@ func (s *Server) getOverviewMe(c *Ctx) (any, error) {
 	if err = c.DB.QueryRow(`SELECT COUNT(*) FROM notifications WHERE user_id=? AND read_at IS NULL AND dismissed_at IS NULL`, c.User.ID).Scan(&unread); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
-	return map[string]any{"pages": paged, "incidents": mine, "unreadNotifications": unread}, nil
+	now := c.Now().UTC().Truncate(time.Minute)
+	onCall, err := c.mineSpans(now, now.Add(time.Minute)) // the schedules this person is on call for right now
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"pages": paged, "incidents": mine, "unreadNotifications": unread, "onCallNow": onCall}, nil
 }

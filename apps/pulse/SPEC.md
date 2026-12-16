@@ -112,6 +112,8 @@ Decisions. A transition takes no version (rule V). Refusals are 409 `badTransiti
 
 Seed area 7: 12 incidents, INC-1000 to INC-1011, in both sizes (INC-1000 the oldest, 240 events; 1008 to 1011 follow the scripted faults; 1005 has the `=SUM` title). Exactly two are open (1010 mitigated, 1011 acknowledged by Mari Eide), so no seeded incident is `triggered`: the plan's "two of every status" conflicts with "exactly 2 open" of `TestSeedNowState`, and the second won.
 
+S17 (17 Dec 2026), seed: in the full seed only (`seedSize.incidentHistory`), `seed_incidents_history.go` derives one incident per group of paging alerts of the last 30 days that lie before the scripted last 26 hours: every firing `alert_events` row of a rule with action `page` goes through rule G in time order (join an open incident that has the service or a critical dependency of it, reopen one of the same rule and service resolved under 30 minutes before, else open a new one). Level 1 is paged from the schedule at the opening minute, ack 1-6 minutes later (a level 2 sms page when it took over 4), resolve 5-20 minutes after the last alert recovered, 2-6 notes by phase, titles from the 40 patterns by the rule's name (the newest 20 never repeat). Numbers continue from INC-1012, so the full seed has about 25-35 incidents; the small seed keeps its 12 so the tests of S16 hold. `GET /overview/me` also answers `onCallNow`: the schedules (id, name, span) this person is on call for at the clock's minute. A simulated person (a seeded user with no password) acknowledges the page they got with probability 0.85 by a stable roll (`TestSimulatedPersonAcksTheirIncident`); demo users never do.
+
 ## Screens
 
 | Screen | State |
