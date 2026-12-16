@@ -3,6 +3,7 @@ package main
 import (
 	"flag"
 	"fmt"
+	klar "github.com/davidtoska/elm-klar/klar-go"
 	"sort"
 	"strings"
 	"testing"
@@ -15,7 +16,7 @@ func fill(pattern string, tenant, id int64) string {
 
 // probe handlers for the walking tests: a write that always writes, and a query that reads.
 func probeWrite(c *Ctx) (any, error) {
-	if _, err := c.db.Exec(`INSERT INTO number_series(name,next) VALUES('probe',2) ON CONFLICT(name) DO UPDATE SET next=next+1`); err != nil {
+	if _, err := c.DB.Exec(`INSERT INTO number_series(name,next) VALUES('probe',2) ON CONFLICT(name) DO UPDATE SET next=next+1`); err != nil {
 		return nil, err
 	}
 	if err := c.audit("probe.write", "probe", 0, "probe", nil); err != nil {
@@ -89,8 +90,8 @@ func TestRouteTableShape(t *testing.T) {
 		default:
 			t.Errorf("%s: scope %q", key, rt.scope)
 		}
-		if rt.noKey && !(rt.scope == "open" && rt.kind == "write") {
-			t.Errorf("%s: only an open write may go without a key", key)
+		if rt.scope == "open" && rt.kind == "write" {
+			t.Errorf("%s: an open route cannot be a change", key)
 		}
 		if rt.handler == nil {
 			t.Errorf("%s has no handler", key)
@@ -147,7 +148,7 @@ func TestEveryWriteNeedsItsPermission(t *testing.T) {
 	if r := clients["ingrid@fjordbase.example"].send("POST", "/api/probe/platform", map[string]any{}); r.code != 200 {
 		t.Fatalf("probe write as support: %d %s", r.code, r.body)
 	}
-	if after := ts.snapshot(); after["audit_log"] != before["audit_log"]+1 || after["idempotency"] != before["idempotency"]+1 {
+	if after := ts.snapshot(); after["klar_audit"] != before["klar_audit"]+1 || after["klar_idempotency"] != before["klar_idempotency"]+1 {
 		t.Error("a permitted write left no audit row and answer")
 	}
 }
@@ -157,7 +158,7 @@ func TestQueryRoutesWriteNothing(t *testing.T) {
 	ts.srv.register(route{kind: "query", method: "POST", pattern: "/api/probe/query", scope: "platform", permission: "tenant.read", handler: probeQuery})
 	c := ts.as("sindre@fjordbase.example")
 	before := ts.snapshot()
-	last := ts.one(`SELECT MAX(id) FROM audit_log`)
+	last := ts.one(`SELECT MAX(id) FROM klar_audit`)
 	for i := 0; i < 3; i++ {
 		// a query takes no Idempotency-Key
 		if r := c.send("POST", "/api/probe/query", map[string]any{}, "Idempotency-Key", ""); r.code != 200 {
@@ -168,7 +169,7 @@ func TestQueryRoutesWriteNothing(t *testing.T) {
 		t.Errorf("query not JSON: %d", r.code)
 	}
 	sameSnapshot(t, before, ts.snapshot(), "query")
-	if ts.one(`SELECT MAX(id) FROM audit_log`) != last {
+	if ts.one(`SELECT MAX(id) FROM klar_audit`) != last {
 		t.Error("a query wrote an audit row")
 	}
 }
@@ -252,9 +253,9 @@ func TestOpenRoutesAreListed(t *testing.T) {
 	ts := newTestServer(t)
 	want := []string{"GET /api/demo-users", "GET /api/health", "GET /api/invitations/accept/{token}", "POST /api/invitations/accept/{token}", "POST /api/session", "POST /api/session/switch"}
 	got := []string{}
-	for _, rt := range ts.srv.routes {
-		if rt.scope == "open" {
-			got = append(got, rt.method+" "+rt.pattern)
+	for _, rt := range ts.srv.app.Routes() {
+		if rt.Permission == klar.Public {
+			got = append(got, rt.Method+" "+rt.Pattern)
 		}
 	}
 	sort.Strings(got)

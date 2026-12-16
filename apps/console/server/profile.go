@@ -11,38 +11,39 @@ func putProfile(c *Ctx) (any, error) {
 	var in struct {
 		Name string `json:"name"`
 	}
-	if err := c.decode(&in); err != nil {
+	if err := c.Decode(&in); err != nil {
 		return nil, err
 	}
 	name := strings.TrimSpace(in.Name)
-	v := fieldErrors{}
+	v := c.Fields()
 	if n := utf8.RuneCountInString(name); n < 1 || n > 120 {
-		v.add("name", c.say("Enter a name of 1 to 120 characters.", "Skriv inn et navn på 1 til 120 tegn."))
+		v.Add("name", "Enter a name of 1 to 120 characters.", "Skriv inn et navn på 1 til 120 tegn.")
 	}
-	if err := v.err(); err != nil {
+	if err := v.Err(); err != nil {
 		return nil, err
 	}
 	var old string
-	if err := c.db.QueryRow(`SELECT name FROM users WHERE id=?`, c.user.ID).Scan(&old); err != nil {
+	if err := c.DB.QueryRow(`SELECT name FROM users WHERE id=?`, c.User.ID).Scan(&old); err != nil {
 		return nil, err
 	}
 	if old != name {
-		if _, err := c.db.Exec(`UPDATE users SET name=?, version=version+1 WHERE id=?`, name, c.user.ID); err != nil {
+		if _, err := c.DB.Exec(`UPDATE users SET name=?, version=version+1 WHERE id=?`, name, c.User.ID); err != nil {
 			return nil, err
 		}
 	}
-	if err := c.audit("profile.update", "user", c.user.ID, old+" changed their name", changes(change{Field: "name", From: old, To: name})); err != nil {
+	if err := c.audit("profile.update", "user", c.User.ID, old+" changed their name", changes(change{Field: "name", From: old, To: name})); err != nil {
 		return nil, err
 	}
-	u := *c.user
+	u := *c.User
 	u.Name = name
-	return c.s.sessionAnswer(c.db, &u)
+	return c.s.sessionAnswer(c.DB, &u)
 }
 
 // listOwnSessions: GET /api/profile/sessions. The current session is marked.
 func listOwnSessions(c *Ctx) (any, error) {
-	rows, err := c.db.Query(`SELECT substr(token_hash,1,16),token_hash,created_at,last_seen_at,expires_at,ip,user_agent FROM sessions WHERE user_id=? AND expires_at > ? ORDER BY last_seen_at DESC, token_hash LIMIT 50`,
-		c.user.ID, stamp(c.now()))
+	rows, err := c.DB.Query(`SELECT substr(s.token_hash,1,16),s.token_hash,s.created_at,COALESCE(i.last_seen_at,s.created_at),s.expires_at,COALESCE(i.ip,''),COALESCE(i.user_agent,'')
+FROM klar_sessions s LEFT JOIN session_info i ON i.token_hash=s.token_hash WHERE s.user_id=? AND s.expires_at > ?
+ORDER BY COALESCE(i.last_seen_at,s.created_at) DESC, s.token_hash LIMIT 50`, c.User.ID, stamp(c.Now()))
 	if err != nil {
 		return nil, err
 	}
@@ -53,7 +54,7 @@ func listOwnSessions(c *Ctx) (any, error) {
 		if err := rows.Scan(&id, &full, &created, &seen, &expires, &ip, &ua); err != nil {
 			return nil, err
 		}
-		items = append(items, map[string]any{"id": id, "current": full == c.user.tokenHash, "createdAt": moment(created),
+		items = append(items, map[string]any{"id": id, "current": full == c.User.tokenHash, "createdAt": moment(created),
 			"lastSeenAt": moment(seen), "expiresAt": moment(expires), "ip": ip, "userAgent": ua})
 	}
 	return map[string]any{"items": items}, rows.Err()
@@ -62,22 +63,22 @@ func listOwnSessions(c *Ctx) (any, error) {
 // revokeOwnSession: DELETE /api/profile/sessions/{id}. Not the current session; another
 // person's session is 404.
 func revokeOwnSession(c *Ctx) (any, error) {
-	id := c.r.PathValue("id")
+	id := c.R.PathValue("id")
 	var full string
-	err := c.db.QueryRow(`SELECT token_hash FROM sessions WHERE user_id=? AND substr(token_hash,1,16)=?`, c.user.ID, id).Scan(&full)
+	err := c.DB.QueryRow(`SELECT token_hash FROM klar_sessions WHERE user_id=? AND substr(token_hash,1,16)=?`, c.User.ID, id).Scan(&full)
 	if err == sql.ErrNoRows || len(id) != 16 {
-		return nil, fail(404, "notFound", c.msgNotFound())
+		return nil, c.NotFound()
 	}
 	if err != nil {
 		return nil, err
 	}
-	if full == c.user.tokenHash {
-		return nil, fail(409, "currentSession", c.say("This is the session you are using. Sign out instead.", "Dette er økten du bruker. Logg ut i stedet."))
+	if full == c.User.tokenHash {
+		return nil, c.Fail(409, "currentSession", "This is the session you are using. Sign out instead.", "Dette er økten du bruker. Logg ut i stedet.")
 	}
-	if _, err := c.db.Exec(`DELETE FROM sessions WHERE token_hash=?`, full); err != nil {
+	if _, err := c.DB.Exec(`DELETE FROM klar_sessions WHERE token_hash=?`, full); err != nil {
 		return nil, err
 	}
-	if err := c.audit("profile.sessionRevoke", "user", c.user.ID, c.user.Name+" ended another session", nil); err != nil {
+	if err := c.audit("profile.sessionRevoke", "user", c.User.ID, c.User.Name+" ended another session", nil); err != nil {
 		return nil, err
 	}
 	return map[string]any{"ok": true}, nil
@@ -89,7 +90,7 @@ func switchDemo(c *Ctx) (any, error) {
 	var in struct {
 		Email string `json:"email"`
 	}
-	if err := c.decode(&in); err != nil {
+	if err := c.Decode(&in); err != nil {
 		return nil, err
 	}
 	email := strings.ToLower(strings.TrimSpace(in.Email))
@@ -98,28 +99,22 @@ func switchDemo(c *Ctx) (any, error) {
 		known = known || d.Email == email
 	}
 	if !known {
-		return nil, fail(422, "validation", c.say("Choose one of the demo users.", "Velg en av demobrukerne.")).(*Problem).withField("email", c.say("Not a demo user.", "Ikke en demobruker."))
+		return nil, c.Invalid("email", "Not a demo user.", "Ikke en demobruker.")
 	}
-	var u User
-	err := c.db.QueryRow(`SELECT id,kind,COALESCE(tenant_id,0),COALESCE(staff_role,''),COALESCE(role_id,0),email,name,mfa FROM users WHERE email=? AND active=1`, email).
-		Scan(&u.ID, &u.Kind, &u.TenantID, &u.StaffRole, &u.RoleID, &u.Email, &u.Name, &u.MFA)
+	var id int64
+	var name string
+	err := c.DB.QueryRow(`SELECT id,name FROM users WHERE email=? AND active=1`, email).Scan(&id, &name)
 	if err == sql.ErrNoRows {
-		return nil, fail(404, "notFound", c.msgNotFound())
+		return nil, c.NotFound()
 	}
 	if err != nil {
 		return nil, err
 	}
-	if c.r.Header.Get("Cookie") != "" {
-		if ck, e := c.r.Cookie(sessionCookie); e == nil && ck.Value != "" {
-			if _, err := c.db.Exec(`DELETE FROM sessions WHERE token_hash=?`, tokenHash(ck.Value)); err != nil {
-				return nil, err
-			}
-		}
+	if err := c.SignIn(id); err != nil {
+		return nil, err
 	}
-	return c.openSession(&u, "auth.switch", u.Name+" signed in through the demo switch")
-}
-
-func (p *Problem) withField(field, message string) *Problem {
-	p.Fields[field] = message
-	return p
+	if err := c.audit("auth.switch", "user", id, name+" signed in through the demo switch", nil); err != nil {
+		return nil, err
+	}
+	return c.s.sessionBody(c)
 }

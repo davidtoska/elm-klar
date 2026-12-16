@@ -131,8 +131,14 @@ func stepExpireImpersonations(db DB, now time.Time, _ *rand.Rand) error {
 		if err != nil {
 			return err
 		}
-		if err := endImpersonation(db, im, "expired", now, "", "", "", nil); err != nil {
+		row, closed, err := closeImpersonation(db, im, "expired", now, nil)
+		if err != nil {
 			return err
+		}
+		if closed {
+			if err := insertAudit(db, now, row, "", "", ""); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

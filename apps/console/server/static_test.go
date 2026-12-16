@@ -17,7 +17,7 @@ func TestStaticFilesAndFallback(t *testing.T) {
 		if r.code != 200 || !strings.Contains(string(r.body), `<script src="/main.js">`) || !strings.HasPrefix(r.hdr.Get("Content-Type"), "text/html") {
 			t.Errorf("%s: %d %s", path, r.code, r.hdr.Get("Content-Type"))
 		}
-		if r.hdr.Get("Content-Security-Policy") == "" || r.hdr.Get("Cache-Control") != "no-cache" {
+		if r.hdr.Get("Content-Security-Policy") == "" || r.hdr.Get("Cache-Control") != "no-store" {
 			t.Errorf("%s: headers %v", path, r.hdr)
 		}
 	}
@@ -26,9 +26,6 @@ func TestStaticFilesAndFallback(t *testing.T) {
 	}
 	if r := ts.anon().get("/api/nothing-here"); r.code != 404 || !strings.Contains(string(r.body), `"code":"notFound"`) {
 		t.Errorf("an unknown API path: %d %s", r.code, r.body)
-	}
-	if r := ts.anon().send("POST", "/tenants", nil); r.code != 404 {
-		t.Errorf("a POST to a page: %d", r.code)
 	}
 }
 

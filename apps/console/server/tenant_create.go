@@ -74,16 +74,16 @@ func slugSuggestion(db DB, name string) (string, error) {
 
 // slugAvailable: GET /api/tenants/slug-available?slug=&name= (tenant.create).
 func slugAvailable(c *Ctx) (any, error) {
-	slug := strings.ToLower(c.str("slug"))
+	slug := strings.ToLower(c.Param("slug"))
 	var taken int
-	if err := c.db.QueryRow(`SELECT COUNT(*) FROM tenants WHERE slug=?`, slug).Scan(&taken); err != nil {
+	if err := c.DB.QueryRow(`SELECT COUNT(*) FROM tenants WHERE slug=?`, slug).Scan(&taken); err != nil {
 		return nil, err
 	}
 	from := slug
 	if from == "" {
-		from = c.str("name")
+		from = c.Param("name")
 	}
-	suggestion, err := slugSuggestion(c.db, from)
+	suggestion, err := slugSuggestion(c.DB, from)
 	if err != nil {
 		return nil, err
 	}
@@ -94,7 +94,7 @@ func slugAvailable(c *Ctx) (any, error) {
 // written in the request's one transaction; any refusal leaves nothing behind.
 func createTenant(c *Ctx) (any, error) {
 	var in createInput
-	if err := c.decode(&in); err != nil {
+	if err := c.Decode(&in); err != nil {
 		return nil, err
 	}
 	in.Slug = strings.ToLower(strings.TrimSpace(in.Slug))
@@ -107,75 +107,75 @@ func createTenant(c *Ctx) (any, error) {
 		in.Timezone = "Europe/Oslo"
 	}
 	checked := in.tenantInput.check(c)
-	v := fieldErrors{}
+	v := c.Fields()
 	if p, ok := checked.(*Problem); ok {
 		for k, m := range p.Fields {
-			v[k] = m
+			v.Add(k, m, m)
 		}
 	}
 	if !slugPattern.MatchString(in.Slug) {
-		v.add("slug", c.say("Use 3 to 40 characters: a-z, 0-9 and dashes.", "Bruk 3 til 40 tegn: a-z, 0-9 og bindestrek."))
+		v.Add("slug", "Use 3 to 40 characters: a-z, 0-9 and dashes.", "Bruk 3 til 40 tegn: a-z, 0-9 og bindestrek.")
 	} else {
 		var taken int
-		if err := c.db.QueryRow(`SELECT COUNT(*) FROM tenants WHERE slug=?`, in.Slug).Scan(&taken); err != nil {
+		if err := c.DB.QueryRow(`SELECT COUNT(*) FROM tenants WHERE slug=?`, in.Slug).Scan(&taken); err != nil {
 			return nil, err
 		}
 		if taken > 0 {
-			v.add("slug", c.say("This short name is taken.", "Dette kortnavnet er opptatt."))
+			v.Add("slug", "This short name is taken.", "Dette kortnavnet er opptatt.")
 		}
 	}
 	if utf8.RuneCountInString(in.Industry) > 60 {
-		v.add("industry", c.say("At most 60 characters.", "Høyst 60 tegn."))
+		v.Add("industry", "At most 60 characters.", "Høyst 60 tegn.")
 	}
 	if in.Country == "NO" && in.Currency != "NOK" {
-		v.add("currency", c.say("A tenant in Norway is billed in NOK.", "En kunde i Norge faktureres i NOK."))
+		v.Add("currency", "A tenant in Norway is billed in NOK.", "En kunde i Norge faktureres i NOK.")
 	} else if !oneOf(in.Currency, currencyCodes) {
-		v.add("currency", c.say("Choose a currency from the list.", "Velg en valuta fra listen."))
+		v.Add("currency", "Choose a currency from the list.", "Velg en valuta fra listen.")
 	}
 	if in.Interval != "month" && in.Interval != "year" {
-		v.add("interval", c.say("Choose monthly or yearly billing.", "Velg månedlig eller årlig fakturering."))
+		v.Add("interval", "Choose monthly or yearly billing.", "Velg månedlig eller årlig fakturering.")
 	}
 	if in.Seats < 1 || in.Seats > 100000 {
-		v.add("seats", c.say("Seats must be 1 or more.", "Plasser må være 1 eller flere."))
+		v.Add("seats", "Seats must be 1 or more.", "Plasser må være 1 eller flere.")
 	}
 	if in.TrialDays < 0 || in.TrialDays > 60 {
-		v.add("trialDays", c.say("Trial days are 0 to 60.", "Prøvedager er 0 til 60."))
+		v.Add("trialDays", "Trial days are 0 to 60.", "Prøvedager er 0 til 60.")
 	}
 	var planID int64
 	var archived sql.NullString
-	err := c.db.QueryRow(`SELECT id, archived_at FROM plans WHERE key=?`, in.PlanKey).Scan(&planID, &archived)
+	err := c.DB.QueryRow(`SELECT id, archived_at FROM plans WHERE key=?`, in.PlanKey).Scan(&planID, &archived)
 	switch {
 	case err == sql.ErrNoRows || err == nil && archived.Valid:
-		v.add("planKey", c.say("Choose a plan from the list.", "Velg en plan fra listen."))
+		v.Add("planKey", "Choose a plan from the list.", "Velg en plan fra listen.")
 	case err != nil:
 		return nil, err
 	case oneOf(in.Currency, currencyCodes):
 		var n int
-		if err := c.db.QueryRow(`SELECT COUNT(*) FROM plan_prices WHERE plan_id=? AND currency=?`, planID, in.Currency).Scan(&n); err != nil {
+		if err := c.DB.QueryRow(`SELECT COUNT(*) FROM plan_prices WHERE plan_id=? AND currency=?`, planID, in.Currency).Scan(&n); err != nil {
 			return nil, err
 		}
 		if n == 0 {
-			v.add("planKey", c.say("This plan has no price in that currency.", "Denne planen har ingen pris i den valutaen."))
+			v.Add("planKey", "This plan has no price in that currency.", "Denne planen har ingen pris i den valutaen.")
 		}
 	}
 	if n := utf8.RuneCountInString(in.OwnerName); n < 1 || n > 120 {
-		v.add("ownerName", c.say("Enter the owner's name.", "Skriv inn eierens navn."))
+		v.Add("ownerName", "Enter the owner's name.", "Skriv inn eierens navn.")
 	}
 	if a, err := mail.ParseAddress(in.OwnerEmail); err != nil || a.Address != in.OwnerEmail || len(in.OwnerEmail) > 200 {
-		v.add("ownerEmail", c.say("Enter a valid email address.", "Skriv inn en gyldig e-postadresse."))
+		v.Add("ownerEmail", "Enter a valid email address.", "Skriv inn en gyldig e-postadresse.")
 	} else {
 		var used int
-		if err := c.db.QueryRow(`SELECT (SELECT COUNT(*) FROM users WHERE email=?) + (SELECT COUNT(*) FROM invitations WHERE email=? COLLATE NOCASE AND status='pending')`, in.OwnerEmail, in.OwnerEmail).Scan(&used); err != nil {
+		if err := c.DB.QueryRow(`SELECT (SELECT COUNT(*) FROM users WHERE email=?) + (SELECT COUNT(*) FROM invitations WHERE email=? COLLATE NOCASE AND status='pending')`, in.OwnerEmail, in.OwnerEmail).Scan(&used); err != nil {
 			return nil, err
 		}
 		if used > 0 {
-			v.add("ownerEmail", c.say("This address already has an account.", "Denne adressen har allerede en konto."))
+			v.Add("ownerEmail", "This address already has an account.", "Denne adressen har allerede en konto.")
 		}
 	}
-	if err := v.err(); err != nil {
+	if err := v.Err(); err != nil {
 		return nil, err
 	}
-	now := c.now()
+	now := c.Now()
 	region := "eu"
 	if in.Country == "US" {
 		region = "us"
@@ -188,7 +188,7 @@ func createTenant(c *Ctx) (any, error) {
 	if in.Theme != nil {
 		themeArg = *in.Theme
 	}
-	res, err := c.db.Exec(`INSERT INTO tenants(slug,name,org_number,vat_id,country,address_line,postal_code,city,region,industry,status,plan_key,currency,seats,tags,billing_email,timezone,theme,created_at,last_activity_at,trial_ends_at)
+	res, err := c.DB.Exec(`INSERT INTO tenants(slug,name,org_number,vat_id,country,address_line,postal_code,city,region,industry,status,plan_key,currency,seats,tags,billing_email,timezone,theme,created_at,last_activity_at,trial_ends_at)
 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		in.Slug, in.Name, in.OrgNumber, in.VatID, in.Country, in.AddressLine, in.PostalCode, in.City, region, in.Industry, status, in.PlanKey,
 		in.Currency, in.Seats, storedTags(in.Tags), in.BillingEmail, in.Timezone, themeArg, stamp(now), stamp(now), trialEnds)
@@ -199,20 +199,19 @@ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 	if err != nil {
 		return nil, err
 	}
-	if err := applySubscription(c.db, id, now); err != nil {
+	if err := applySubscription(c.DB, id, now); err != nil {
 		return nil, err
 	}
 	_, token, err := c.newInvitation(id, in.OwnerEmail, ownerRoleID, invitationDays)
 	if err != nil {
 		return nil, err
 	}
-	c.tenantID = id
-	if err := c.audit("tenant.create", "tenant", id, c.user.Name+" created "+in.Name,
+	if err := c.auditIn(id, "tenant.create", "tenant", id, c.User.Name+" created "+in.Name,
 		map[string]any{"slug": in.Slug, "planKey": in.PlanKey, "interval": in.Interval, "seats": in.Seats, "trialDays": in.TrialDays,
 			"currency": in.Currency, "ownerEmail": in.OwnerEmail}); err != nil {
 		return nil, err
 	}
-	c.status = 201
+	c.Status = 201
 	return map[string]any{"id": id, "slug": in.Slug, "name": in.Name, "status": status, "ownerEmail": in.OwnerEmail,
 		"acceptLink": "/invite/" + token}, nil
 }

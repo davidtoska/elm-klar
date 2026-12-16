@@ -28,14 +28,14 @@ func newTenantBody(t testing.TB, slug, email string) map[string]any {
 func TestCreateTenantWizardAtomic(t *testing.T) {
 	ts := newTestServer(t)
 	astrid := ts.as("astrid@fjordbase.example")
-	tenants, invites, audits := ts.count("tenants"), ts.count("invitations"), ts.count("audit_log")
+	tenants, invites, audits := ts.count("tenants"), ts.count("invitations"), ts.count("klar_audit")
 	// A taken owner email refuses the whole request: nothing is left behind.
 	bad := newTenantBody(t, "fjellvik", "kari@nordlys.example")
 	r := astrid.send("POST", "/api/tenants", bad)
 	if r.code != 422 || r.obj(t)["fields"].(map[string]any)["ownerEmail"] == nil {
 		t.Fatalf("taken email: %d %s", r.code, r.body)
 	}
-	if ts.count("tenants") != tenants || ts.count("invitations") != invites || ts.count("audit_log") != audits {
+	if ts.count("tenants") != tenants || ts.count("invitations") != invites || ts.count("klar_audit") != audits {
 		t.Fatal("a refused create left rows behind")
 	}
 	// A taken slug lands on the slug.
@@ -69,15 +69,15 @@ func TestCreateTenantWizardAtomic(t *testing.T) {
 	if n := ts.one(`SELECT COUNT(*) FROM invitations WHERE tenant_id=? AND status='pending' AND role_id=1`, id); n != 1 {
 		t.Errorf("owner invitations: %d", n)
 	}
-	if n := ts.one(`SELECT COUNT(*) FROM audit_log WHERE action='tenant.create' AND entity_id=?`, id); n != 1 {
+	if n := ts.one(`SELECT COUNT(*) FROM klar_audit WHERE action='tenant.create' AND entity_id=?`, id); n != 1 {
 		t.Errorf("audit rows: %d", n)
 	}
 	if ts.count("tenants") != tenants+1 {
 		t.Error("tenant count")
 	}
 	// The same key replayed writes nothing more.
-	if ts.count("audit_log") != audits+1 {
-		t.Errorf("audit total %d", ts.count("audit_log")-audits)
+	if ts.count("klar_audit") != audits+1 {
+		t.Errorf("audit total %d", ts.count("klar_audit")-audits)
 	}
 	// A member of a tenant cannot create one.
 	if r := ts.as("kari@nordlys.example").send("POST", "/api/tenants", good); r.code != 403 {
@@ -147,7 +147,7 @@ func TestLastOwnerKept(t *testing.T) {
 	if r := astrid.send("POST", fmt.Sprintf("%s%d/deactivate", base, kari), map[string]any{}); r.code != 200 {
 		t.Fatalf("deactivate with another owner: %d %s", r.code, r.body)
 	}
-	if n := ts.one(`SELECT COUNT(*) FROM sessions WHERE user_id=?`, kari); n != 0 {
+	if n := ts.one(`SELECT COUNT(*) FROM klar_sessions WHERE user_id=?`, kari); n != 0 {
 		t.Errorf("sessions left: %d", n)
 	}
 	kc := ts.anon()
@@ -190,7 +190,7 @@ func TestMemberRoleChangeAndUndo(t *testing.T) {
 	if r.code != 200 || r.obj(t)["member"].(map[string]any)["roleId"] != before {
 		t.Fatalf("undo: %d %s", r.code, r.body)
 	}
-	if n := ts.one(`SELECT COUNT(*) FROM audit_log WHERE action='member.role' AND entity_id=?`, emma); n != 2 {
+	if n := ts.one(`SELECT COUNT(*) FROM klar_audit WHERE action='member.role' AND entity_id=?`, emma); n != 2 {
 		t.Errorf("role audit rows: %d", n)
 	}
 	// A role of another tenant is refused.
@@ -240,7 +240,7 @@ func TestSameKeyTwiceAtOnce(t *testing.T) {
 	if codes[0] != 201 || codes[1] != 201 {
 		t.Fatalf("codes %v", codes)
 	}
-	if n := ts.one(`SELECT COUNT(*) FROM audit_log WHERE action='tenant.create' AND summary LIKE '%fjellvik-twice%'`); n != 1 {
+	if n := ts.one(`SELECT COUNT(*) FROM klar_audit WHERE action='tenant.create' AND summary LIKE '%fjellvik-twice%'`); n != 1 {
 		t.Errorf("audit rows %d", n)
 	}
 	if n := ts.one(`SELECT COUNT(*) FROM tenants WHERE slug='fjellvik-twice'`); n != 1 {

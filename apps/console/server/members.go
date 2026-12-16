@@ -35,55 +35,56 @@ func scanMember(rows interface{ Scan(...any) error }) (memberItem, error) {
 // memberList builds the members list from the request's query; the list, its CSV export and
 // the bulk target share it.
 func memberList(c *Ctx) *listSpec {
-	l := newList(memberColumns, memberFrom, `u.id`, map[string]string{
+	l := newList(c, memberColumns, memberFrom, `u.id`, map[string]string{
 		"name": `u.name COLLATE NOCASE`, "email": `u.email COLLATE NOCASE`, "role": `r.name COLLATE NOCASE`,
 		"status": `u.active`, "lastSeen": `COALESCE(u.last_seen_at,'')`, "created": `u.created_at`,
 	}, "name", "asc")
-	l.and(`u.tenant_id = ? AND u.kind = 'member'`, c.tenantID)
-	l.like(c.str("q"), "u.name", "u.email")
+	l.Tenant = "u.tenant_id"
+	l.Where(`u.kind = 'member'`)
+	l.Search(c.Param("q"), "u.name", "u.email")
 	roles := []string{}
-	for _, v := range c.values("role") {
+	for _, v := range l.values("role") {
 		if _, err := strconv.ParseInt(v, 10, 64); err != nil {
-			c.badValue(l, "role")
+			l.bad("role")
 			break
 		}
 		roles = append(roles, v)
 	}
 	l.in("u.role_id", roles)
-	switch c.str("status") {
+	switch c.Param("status") {
 	case "":
 	case "active":
-		l.and(`u.active = 1`)
+		l.Where(`u.active = 1`)
 	case "inactive":
-		l.and(`u.active = 0`)
+		l.Where(`u.active = 0`)
 	default:
-		c.badValue(l, "status")
+		l.bad("status")
 	}
-	c.enumFilter(l, "mfa", "u.mfa", []string{"none", "totp"})
-	c.dateFilter(l, "u.last_seen_at")
+	l.enum("mfa", "u.mfa", []string{"none", "totp"})
+	l.dateFilter("u.last_seen_at")
 	return l
 }
 
 // listMembers: GET /api/tenants/{tenant}/members.
 func listMembers(c *Ctx) (any, error) {
-	return c.paged(memberList(c), func(rows *sql.Rows) (any, error) { return scanMember(rows) })
+	return c.page(memberList(c), func(rows *sql.Rows) (any, error) { return scanMember(rows) })
 }
 
 // getMember: GET /api/tenants/{tenant}/members/{id}. A record of another tenant is 404.
 func getMember(c *Ctx) (any, error) {
-	id, err := c.pathID("id")
+	id, err := c.PathID("id")
 	if err != nil {
 		return nil, err
 	}
-	m, err := scanMember(c.db.QueryRow(`SELECT `+memberColumns+` FROM `+memberFrom+` WHERE u.id=? AND u.tenant_id=? AND u.kind='member'`, id, c.tenantID))
+	m, err := scanMember(c.DB.QueryRow(`SELECT `+memberColumns+` FROM `+memberFrom+` WHERE u.id=? AND u.tenant_id=? AND u.kind='member'`, id, c.Tenant()))
 	if err == sql.ErrNoRows {
-		return nil, fail(404, "notFound", c.msgNotFound())
+		return nil, c.NotFound()
 	}
 	if err != nil {
 		return nil, err
 	}
 	sessions := []map[string]any{}
-	rows, err := c.db.Query(`SELECT substr(token_hash,1,16),created_at,last_seen_at,expires_at,ip,user_agent FROM sessions WHERE user_id=? ORDER BY last_seen_at DESC, token_hash LIMIT 50`, id)
+	rows, err := c.DB.Query(`SELECT substr(s.token_hash,1,16),s.created_at,COALESCE(i.last_seen_at,s.created_at),s.expires_at,COALESCE(i.ip,''),COALESCE(i.user_agent,'') FROM klar_sessions s LEFT JOIN session_info i ON i.token_hash=s.token_hash WHERE s.user_id=? ORDER BY COALESCE(i.last_seen_at,s.created_at) DESC, s.token_hash LIMIT 50`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -100,12 +101,12 @@ func getMember(c *Ctx) (any, error) {
 		return nil, err
 	}
 	_ = rows.Close()
-	trail, err := trailOf(c.db, "user", id)
+	trail, err := trailOf(c.DB, "user", id)
 	if err != nil {
 		return nil, err
 	}
 	var version int
-	if err := c.db.QueryRow(`SELECT version FROM users WHERE id=?`, id).Scan(&version); err != nil {
+	if err := c.DB.QueryRow(`SELECT version FROM users WHERE id=?`, id).Scan(&version); err != nil {
 		return nil, err
 	}
 	effective, err := c.effectiveOf(m.RoleID)
@@ -117,7 +118,7 @@ func getMember(c *Ctx) (any, error) {
 
 // trailOf is the audit trail of one record, newest first, at most 100 rows.
 func trailOf(db DB, entity string, id int64) ([]map[string]any, error) {
-	rows, err := db.Query(`SELECT id,at,user_name,actor_kind,action,summary,on_behalf_of_name FROM audit_log WHERE entity=? AND entity_id=? ORDER BY at DESC, id DESC LIMIT 100`, entity, id)
+	rows, err := db.Query(`SELECT id,at,user_name,actor_kind,action,summary,on_behalf_of_name FROM audit_full WHERE entity=? AND entity_id=? ORDER BY at DESC, id DESC LIMIT 100`, entity, id)
 	if err != nil {
 		return nil, err
 	}

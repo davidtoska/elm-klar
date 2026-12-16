@@ -56,33 +56,33 @@ type tenantItem struct {
 // tenantList builds the tenants list from the request's query: the list, its CSV export and
 // the bulk target (bulkTarget) share it, so the three always match the same rows.
 func tenantList(c *Ctx) *listSpec {
-	l := newList(`t.id,t.slug,t.name,t.country,t.region,t.industry,t.status,t.plan_key,t.currency,t.seats,t.mrr_nok_minor,t.tags,t.created_at,t.last_activity_at,t.trial_ends_at`,
+	l := newList(c, `t.id,t.slug,t.name,t.country,t.region,t.industry,t.status,t.plan_key,t.currency,t.seats,t.mrr_nok_minor,t.tags,t.created_at,t.last_activity_at,t.trial_ends_at`,
 		`tenants t`, `t.id`, map[string]string{
 			"name": `t.name COLLATE NOCASE`, "status": `t.status`, "plan": planRankSQL, "seats": `t.seats`,
 			"mrr": `t.mrr_nok_minor`, "created": `t.created_at`, "lastActivity": `t.last_activity_at`,
 		}, "name", "asc")
-	l.like(c.str("q"), "t.name", "t.slug", "t.org_number")
-	c.enumFilter(l, "status", "t.status", tenantStatuses)
-	c.enumFilter(l, "plan", "t.plan_key", planKeys)
-	c.enumFilter(l, "country", "t.country", countryCodes)
-	c.enumFilter(l, "region", "t.region", []string{"eu", "us"})
-	l.in("t.industry", c.values("industry"))
-	for _, tag := range c.values("tag") {
+	l.Search(c.Param("q"), "t.name", "t.slug", "t.org_number")
+	l.enum("status", "t.status", tenantStatuses)
+	l.enum("plan", "t.plan_key", planKeys)
+	l.enum("country", "t.country", countryCodes)
+	l.enum("region", "t.region", []string{"eu", "us"})
+	l.in("t.industry", l.values("industry"))
+	for _, tag := range l.values("tag") {
 		if !tagPattern.MatchString(tag) {
-			c.badValue(l, "tag")
+			l.bad("tag")
 			break
 		}
-		l.and(`t.tags LIKE ?`, "%,"+tag+",%")
+		l.Where(`t.tags LIKE ?`, "%,"+tag+",%")
 	}
-	c.intFilter(l, "mrrMin", "t.mrr_nok_minor", ">=")
-	c.intFilter(l, "mrrMax", "t.mrr_nok_minor", "<=")
-	c.dateFilter(l, "t.created_at")
+	l.intFilter("mrrMin", "t.mrr_nok_minor", ">=")
+	l.intFilter("mrrMax", "t.mrr_nok_minor", "<=")
+	l.dateFilter("t.created_at")
 	return l
 }
 
 // listTenants: GET /api/tenants (platform, tenant.read).
 func listTenants(c *Ctx) (any, error) {
-	page, err := c.paged(tenantList(c), func(rows *sql.Rows) (any, error) {
+	page, err := c.page(tenantList(c), func(rows *sql.Rows) (any, error) {
 		var t tenantItem
 		var tags, created, active string
 		var trial sql.NullString
@@ -106,29 +106,29 @@ func getTenant(c *Ctx) (any, error) {
 	var reason, by, created, active string
 	var seats, extensions, version int
 	var mrr, credit int64
-	err := c.db.QueryRow(`SELECT name,slug,org_number,vat_id,country,address_line,postal_code,city,region,industry,status,plan_key,currency,seats,mrr_nok_minor,tags,billing_email,timezone,theme,support_access_until,credit_balance_minor,created_at,last_activity_at,trial_ends_at,trial_extensions,suspended_at,suspended_cause,suspended_reason,suspended_by_name,closed_at,delete_after,version FROM tenants WHERE id=?`, c.tenantID).
+	err := c.DB.QueryRow(`SELECT name,slug,org_number,vat_id,country,address_line,postal_code,city,region,industry,status,plan_key,currency,seats,mrr_nok_minor,tags,billing_email,timezone,theme,support_access_until,credit_balance_minor,created_at,last_activity_at,trial_ends_at,trial_extensions,suspended_at,suspended_cause,suspended_reason,suspended_by_name,closed_at,delete_after,version FROM tenants WHERE id=?`, c.Tenant()).
 		Scan(&name, &slug, &org, &vat, &country, &addr, &postal, &city, &region, &industry, &status, &plan, &currency, &seats, &mrr, &tags, &billing, &zone,
 			&theme, &support, &credit, &created, &active, &trial, &extensions, &suspendedAt, &cause, &reason, &by, &closedAt, &deleteAfter, &version)
 	if err != nil {
 		return nil, err
 	}
-	if c.user.Kind == "member" && c.tenant.closed() {
-		return map[string]any{"id": c.tenantID, "name": name, "status": status, "closedAt": nullMoment(closedAt), "deleteAfter": nullText(deleteAfter)}, nil
+	if c.User.Kind == "member" && c.User.closedTenant() {
+		return map[string]any{"id": c.Tenant(), "name": name, "status": status, "closedAt": nullMoment(closedAt), "deleteAfter": nullText(deleteAfter)}, nil
 	}
 	var members, activeMembers, pending int
-	if err := c.db.QueryRow(`SELECT COUNT(*), COALESCE(SUM(active),0) FROM users WHERE tenant_id=? AND kind='member'`, c.tenantID).Scan(&members, &activeMembers); err != nil {
+	if err := c.DB.QueryRow(`SELECT COUNT(*), COALESCE(SUM(active),0) FROM users WHERE tenant_id=? AND kind='member'`, c.Tenant()).Scan(&members, &activeMembers); err != nil {
 		return nil, err
 	}
-	if err := c.db.QueryRow(`SELECT COUNT(*) FROM invitations WHERE tenant_id=? AND status='pending'`, c.tenantID).Scan(&pending); err != nil {
+	if err := c.DB.QueryRow(`SELECT COUNT(*) FROM invitations WHERE tenant_id=? AND status='pending'`, c.Tenant()).Scan(&pending); err != nil {
 		return nil, err
 	}
-	trail, err := tenantTrail(c.db, c.tenantID)
+	trail, err := tenantTrail(c.DB, c.Tenant())
 	if err != nil {
 		return nil, err
 	}
 	perms := []string{}
 	for _, p := range allTenantPermissions() {
-		if c.tperms[p] {
+		if c.User.Can(p) {
 			perms = append(perms, p)
 		}
 	}
@@ -136,7 +136,7 @@ func getTenant(c *Ctx) (any, error) {
 	var owner any
 	var ownerID int64
 	var ownerName string
-	switch err := c.db.QueryRow(`SELECT id,name FROM users WHERE tenant_id=? AND kind='member' AND active=1 AND role_id=1 ORDER BY id LIMIT 1`, c.tenantID).Scan(&ownerID, &ownerName); err {
+	switch err := c.DB.QueryRow(`SELECT id,name FROM users WHERE tenant_id=? AND kind='member' AND active=1 AND role_id=1 ORDER BY id LIMIT 1`, c.Tenant()).Scan(&ownerID, &ownerName); err {
 	case nil:
 		owner = map[string]any{"id": ownerID, "name": ownerName}
 	case sql.ErrNoRows:
@@ -145,7 +145,7 @@ func getTenant(c *Ctx) (any, error) {
 	}
 	return map[string]any{
 		"owner": owner,
-		"id":    c.tenantID, "slug": slug, "name": name, "orgNumber": org, "vatId": vat, "country": country,
+		"id":    c.Tenant(), "slug": slug, "name": name, "orgNumber": org, "vatId": vat, "country": country,
 		"addressLine": addr, "postalCode": postal, "city": city, "region": region, "industry": industry,
 		"status": status, "planKey": plan, "currency": currency, "seats": seats, "mrrNokMinor": mrr,
 		"tags": tagList(tags), "billingEmail": billing, "timezone": zone, "theme": nullText(theme),

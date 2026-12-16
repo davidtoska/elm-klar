@@ -51,9 +51,9 @@ func scanPlan(row interface{ Scan(...any) error }) (*planItem, error) {
 // fillPlan adds the prices in effect today (the highest version whose effective_from has
 // passed, per currency) and the limits.
 func (c *Ctx) fillPlan(p *planItem) error {
-	rows, err := c.db.Query(`SELECT currency,monthly_minor,annual_minor,seat_minor,version FROM plan_prices pp
+	rows, err := c.DB.Query(`SELECT currency,monthly_minor,annual_minor,seat_minor,version FROM plan_prices pp
 WHERE plan_id=? AND version=(SELECT MAX(version) FROM plan_prices WHERE plan_id=pp.plan_id AND currency=pp.currency AND effective_from<=?)
-ORDER BY currency`, p.ID, c.now().UTC().Format("2006-01-02"))
+ORDER BY currency`, p.ID, c.Now().UTC().Format("2006-01-02"))
 	if err != nil {
 		return err
 	}
@@ -69,7 +69,7 @@ ORDER BY currency`, p.ID, c.now().UTC().Format("2006-01-02"))
 		return err
 	}
 	_ = rows.Close()
-	lim, err := c.db.Query(`SELECT metric,included,hard_cap FROM plan_limits WHERE plan_id=? ORDER BY metric`, p.ID)
+	lim, err := c.DB.Query(`SELECT metric,included,hard_cap FROM plan_limits WHERE plan_id=? ORDER BY metric`, p.ID)
 	if err != nil {
 		return err
 	}
@@ -88,9 +88,9 @@ ORDER BY currency`, p.ID, c.now().UTC().Format("2006-01-02"))
 
 // listPlans: GET /api/plans (any signed-in person).
 func listPlans(c *Ctx) (any, error) {
-	l := newList(planColumns, `plans p`, `p.id`, map[string]string{"rank": `p.rank`, "name": `p.name COLLATE NOCASE`, "key": `p.key`}, "rank", "asc")
-	l.like(c.str("q"), "p.name", "p.key")
-	page, err := c.paged(l, func(rows *sql.Rows) (any, error) { return scanPlan(rows) })
+	l := newList(c, planColumns, `plans p`, `p.id`, map[string]string{"rank": `p.rank`, "name": `p.name COLLATE NOCASE`, "key": `p.key`}, "rank", "asc")
+	l.Search(c.Param("q"), "p.name", "p.key")
+	page, err := c.page(l, func(rows *sql.Rows) (any, error) { return scanPlan(rows) })
 	if err != nil {
 		return nil, err
 	}
@@ -104,13 +104,13 @@ func listPlans(c *Ctx) (any, error) {
 
 // getPlan: GET /api/plans/{id}.
 func getPlan(c *Ctx) (any, error) {
-	id, err := c.pathID("id")
+	id, err := c.PathID("id")
 	if err != nil {
 		return nil, err
 	}
-	p, err := scanPlan(c.db.QueryRow(`SELECT `+planColumns+` FROM plans p WHERE p.id=?`, id))
+	p, err := scanPlan(c.DB.QueryRow(`SELECT `+planColumns+` FROM plans p WHERE p.id=?`, id))
 	if err == sql.ErrNoRows {
-		return nil, fail(404, "notFound", c.msgNotFound())
+		return nil, c.NotFound()
 	}
 	if err != nil {
 		return nil, err

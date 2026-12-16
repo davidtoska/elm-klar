@@ -1,28 +1,24 @@
 package main
 
 // route is one row of the route table. kind is read (GET), write (a change: key,
-// transaction, audit) or query (a POST that only reads). scope is platform, tenant,
-// signedIn or open (section 2). A tenant pattern contains {tenant}. noKey exempts a write
-// from the Idempotency-Key (sign-in only); closedOK lets a member reach a closed tenant.
+// transaction, audit) or query (a POST that only reads, or that makes its own session:
+// accepting an invitation, the demo switch). scope is platform, tenant, signedIn or open
+// (section 2). A tenant pattern contains {tenant}. closedOK lets a member reach a closed
+// tenant; impOK allows the route in every impersonation mode (Stop).
 type route struct {
 	kind       string
 	method     string
 	pattern    string
 	scope      string
 	permission string
-	noKey      bool
 	closedOK   bool
-	impOK      bool // allowed in every impersonation mode (Stop, sign out)
+	impOK      bool
 	handler    handler
 }
 
 // routeTable lists every route of this slice. Later slices add rows at the end of their area.
 func routeTable(demo bool) []route {
 	rows := []route{
-		{kind: "read", method: "GET", pattern: "/api/health", scope: "open", handler: health},
-		{kind: "write", method: "POST", pattern: "/api/session", scope: "open", noKey: true, handler: signIn},
-		{kind: "read", method: "GET", pattern: "/api/session", scope: "signedIn", handler: getSession},
-		{kind: "write", method: "DELETE", pattern: "/api/session", scope: "signedIn", impOK: true, handler: signOut},
 		{kind: "write", method: "PUT", pattern: "/api/preferences", scope: "signedIn", handler: putPreferences},
 		{kind: "write", method: "PUT", pattern: "/api/profile", scope: "signedIn", handler: putProfile},
 		{kind: "read", method: "GET", pattern: "/api/profile/sessions", scope: "signedIn", handler: listOwnSessions},
@@ -83,11 +79,11 @@ func routeTable(demo bool) []route {
 		{kind: "write", method: "POST", pattern: "/api/notifications/read", scope: "signedIn", handler: readNotifications},
 		{kind: "read", method: "GET", pattern: "/api/search", scope: "signedIn", handler: search},
 		{kind: "read", method: "GET", pattern: "/api/invitations/accept/{token}", scope: "open", handler: acceptInfo},
-		{kind: "write", method: "POST", pattern: "/api/invitations/accept/{token}", scope: "open", noKey: true, handler: acceptInvitation},
+		{kind: "query", method: "POST", pattern: "/api/invitations/accept/{token}", scope: "open", handler: acceptInvitation},
 	}
 	if demo {
 		rows = append(rows, route{kind: "read", method: "GET", pattern: "/api/demo-users", scope: "open", handler: demoUsersList},
-			route{kind: "write", method: "POST", pattern: "/api/session/switch", scope: "open", noKey: true, handler: switchDemo})
+			route{kind: "query", method: "POST", pattern: "/api/session/switch", scope: "open", handler: switchDemo})
 	}
 	return rows
 }

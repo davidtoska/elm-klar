@@ -24,7 +24,7 @@ func (ts *testServer) clockAt(at time.Time) { ts.srv.now = func() time.Time { re
 func TestInvitationRowsAllOrNothing(t *testing.T) {
 	ts := newTestServer(t)
 	kari := ts.as("kari@nordlys.example")
-	invites, audits := ts.count("invitations"), ts.count("audit_log")
+	invites, audits := ts.count("invitations"), ts.count("klar_audit")
 	// Row 2 (position 1) already has an account: the whole request is refused, with the error on its row.
 	r := kari.send("POST", invPath(ts, ""), inviteBody([2]any{"ny.en@nordlys.example", 3}, [2]any{"emma@nordlys.example", 3}, [2]any{"ny.tre@nordlys.example", 5}))
 	if r.code != 422 {
@@ -37,7 +37,7 @@ func TestInvitationRowsAllOrNothing(t *testing.T) {
 	if strings.Contains(string(r.body), "Nordlys") {
 		t.Error("the refusal names a tenant")
 	}
-	if ts.count("invitations") != invites || ts.count("audit_log") != audits {
+	if ts.count("invitations") != invites || ts.count("klar_audit") != audits {
 		t.Fatal("a refused request left rows behind")
 	}
 	// Every kind of row problem at once.
@@ -63,8 +63,8 @@ func TestInvitationRowsAllOrNothing(t *testing.T) {
 			t.Errorf("item: %v", it)
 		}
 	}
-	if ts.count("invitations") != invites+3 || ts.count("audit_log") != audits+3 {
-		t.Errorf("rows: %d invitations, %d audit", ts.count("invitations")-invites, ts.count("audit_log")-audits)
+	if ts.count("invitations") != invites+3 || ts.count("klar_audit") != audits+3 {
+		t.Errorf("rows: %d invitations, %d audit", ts.count("invitations")-invites, ts.count("klar_audit")-audits)
 	}
 	if got := ts.one(`SELECT COUNT(*) FROM invitations WHERE token_hash IN (?,?)`, items[0]["acceptLink"].(string)[8:], items[1]["acceptLink"].(string)[8:]); got != 0 {
 		t.Error("a token was stored in the clear")
@@ -236,13 +236,13 @@ func TestAcceptInvitationStates(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The accept: a member, a session, an audit row; the second try is 409 invitationUsed.
-	users, audits := ts.count("users"), ts.count("audit_log")
+	users, audits := ts.count("users"), ts.count("klar_audit")
 	r = anon.send("POST", "/api/invitations/accept/"+token, map[string]any{"name": "Nina Vik", "password": "0123456789"})
 	if r.code != 201 {
 		t.Fatalf("accept: %d %s", r.code, r.body)
 	}
 	got := r.obj(t)
-	if got["scope"] != "member" || got["user"].(map[string]any)["name"] != "Nina Vik" || ts.count("users") != users+1 || ts.count("audit_log") != audits+1 {
+	if got["scope"] != "member" || got["user"].(map[string]any)["name"] != "Nina Vik" || ts.count("users") != users+1 || ts.count("klar_audit") != audits+1 {
 		t.Errorf("accepted: %s", r.body)
 	}
 	if s := anon.get("/api/session"); s.code != 200 {

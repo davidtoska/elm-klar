@@ -1,0 +1,122 @@
+package main
+
+import klar "github.com/davidtoska/elm-klar/klar-go"
+
+// The list only grows at the end. A committed migration is never edited.
+// Indexes of the big tables are created by the seeder of their area, after the bulk
+// insert (see ensureIndexes); the migrations hold primary keys and unique constraints.
+var migrations = []klar.Migration{
+	{Version: 1, Name: "core schema", SQL: `
+CREATE TABLE tenants(
+  id INTEGER PRIMARY KEY, slug TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
+  org_number TEXT NOT NULL DEFAULT '', vat_id TEXT NOT NULL DEFAULT '', country TEXT NOT NULL,
+  address_line TEXT NOT NULL DEFAULT '', postal_code TEXT NOT NULL DEFAULT '', city TEXT NOT NULL DEFAULT '',
+  region TEXT NOT NULL CHECK(region IN ('eu','us')), industry TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL CHECK(status IN ('trial','active','suspended','cancelled','pendingDeletion')),
+  plan_key TEXT NOT NULL, currency TEXT NOT NULL, seats INTEGER NOT NULL DEFAULT 1,
+  mrr_nok_minor INTEGER NOT NULL DEFAULT 0, tags TEXT NOT NULL DEFAULT '',
+  billing_email TEXT NOT NULL DEFAULT '', timezone TEXT NOT NULL DEFAULT 'Europe/Oslo', theme TEXT,
+  support_access_until TEXT, credit_balance_minor INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL, last_activity_at TEXT NOT NULL, trial_ends_at TEXT, trial_extensions INTEGER NOT NULL DEFAULT 0,
+  suspended_at TEXT, suspended_cause TEXT CHECK(suspended_cause IN ('manual','dunning')),
+  suspended_reason TEXT NOT NULL DEFAULT '', suspended_by_name TEXT NOT NULL DEFAULT '',
+  closed_at TEXT, delete_after TEXT, version INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE roles(
+  id INTEGER PRIMARY KEY, tenant_id INTEGER REFERENCES tenants(id), key TEXT NOT NULL, name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '', base_role_id INTEGER REFERENCES roles(id), version INTEGER NOT NULL DEFAULT 1,
+  UNIQUE(tenant_id, key));
+CREATE TABLE role_permissions(
+  role_id INTEGER NOT NULL REFERENCES roles(id), permission TEXT NOT NULL,
+  access TEXT NOT NULL CHECK(access IN ('granted','denied')), PRIMARY KEY(role_id, permission));
+CREATE TABLE users(
+  id INTEGER PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('staff','member')),
+  tenant_id INTEGER REFERENCES tenants(id), staff_role TEXT, role_id INTEGER REFERENCES roles(id),
+  email TEXT NOT NULL UNIQUE COLLATE NOCASE, name TEXT NOT NULL, password_hash TEXT NOT NULL DEFAULT '',
+  active INTEGER NOT NULL DEFAULT 1, mfa TEXT NOT NULL DEFAULT 'none' CHECK(mfa IN ('none','totp')),
+  last_seen_at TEXT, created_at TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE sessions(
+  token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL, last_seen_at TEXT NOT NULL, ip TEXT NOT NULL DEFAULT '',
+  user_agent TEXT NOT NULL DEFAULT '', impersonation_id INTEGER);
+CREATE INDEX sessions_user ON sessions(user_id);
+CREATE TABLE preferences(user_id INTEGER PRIMARY KEY REFERENCES users(id), json TEXT NOT NULL);
+CREATE TABLE idempotency(
+  user_id INTEGER NOT NULL, key TEXT NOT NULL, method TEXT NOT NULL, path TEXT NOT NULL, body_hash TEXT NOT NULL,
+  status INTEGER NOT NULL, body TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY(user_id, key));
+CREATE TABLE saved_views(
+  user_id INTEGER NOT NULL, list TEXT NOT NULL, json TEXT NOT NULL, PRIMARY KEY(user_id, list));
+CREATE TABLE audit_log(
+  id INTEGER PRIMARY KEY, at TEXT NOT NULL, user_id INTEGER, user_name TEXT NOT NULL,
+  action TEXT NOT NULL, entity TEXT NOT NULL, entity_id INTEGER, summary TEXT NOT NULL DEFAULT '',
+  detail TEXT NOT NULL DEFAULT '', idempotency_key TEXT NOT NULL DEFAULT '', tenant_id INTEGER,
+  actor_kind TEXT NOT NULL DEFAULT 'user' CHECK(actor_kind IN ('user','staff','apiKey','system')),
+  ip TEXT NOT NULL DEFAULT '', user_agent TEXT NOT NULL DEFAULT '',
+  on_behalf_of_id INTEGER, on_behalf_of_name TEXT NOT NULL DEFAULT '');
+CREATE TABLE invitations(
+  id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL REFERENCES tenants(id), email TEXT NOT NULL,
+  role_id INTEGER NOT NULL REFERENCES roles(id),
+  status TEXT NOT NULL CHECK(status IN ('pending','accepted','expired','revoked')),
+  token_hash TEXT NOT NULL UNIQUE, invited_by INTEGER REFERENCES users(id), invited_by_name TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL, expires_at TEXT NOT NULL, accepted_at TEXT, revoked_at TEXT, revoked_by INTEGER,
+  sent_count INTEGER NOT NULL DEFAULT 1);
+CREATE UNIQUE INDEX invitations_pending ON invitations(tenant_id, email) WHERE status='pending';
+CREATE TABLE plans(
+  id INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE, name TEXT NOT NULL, rank INTEGER NOT NULL,
+  description TEXT NOT NULL DEFAULT '', public INTEGER NOT NULL DEFAULT 1, archived_at TEXT,
+  features TEXT NOT NULL DEFAULT '[]', version INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE plan_prices(
+  plan_id INTEGER NOT NULL REFERENCES plans(id), version INTEGER NOT NULL, currency TEXT NOT NULL,
+  monthly_minor INTEGER NOT NULL, annual_minor INTEGER NOT NULL, seat_minor INTEGER NOT NULL,
+  effective_from TEXT NOT NULL, PRIMARY KEY(plan_id, version, currency));
+CREATE TABLE plan_limits(
+  plan_id INTEGER NOT NULL REFERENCES plans(id), metric TEXT NOT NULL, included INTEGER NOT NULL,
+  hard_cap INTEGER NOT NULL DEFAULT 0 CHECK(hard_cap IN (0,1)), PRIMARY KEY(plan_id, metric));
+CREATE TABLE fx_rates(
+  month TEXT NOT NULL, currency TEXT NOT NULL, nok_num INTEGER NOT NULL, nok_den INTEGER NOT NULL,
+  PRIMARY KEY(month, currency));
+CREATE TABLE platform_settings(id INTEGER PRIMARY KEY CHECK(id = 1), json TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE number_series(name TEXT PRIMARY KEY, next INTEGER NOT NULL);
+`},
+	{Version: 2, Name: "impersonations", SQL: `
+CREATE TABLE impersonations(
+  id INTEGER PRIMARY KEY, staff_id INTEGER NOT NULL REFERENCES users(id), member_id INTEGER NOT NULL REFERENCES users(id),
+  tenant_id INTEGER NOT NULL REFERENCES tenants(id), reason TEXT NOT NULL,
+  mode TEXT NOT NULL CHECK(mode IN ('read','write')), started_at TEXT NOT NULL, ends_at TEXT NOT NULL, ended_at TEXT,
+  end_reason TEXT CHECK(end_reason IN ('stopped','expired','signedOut','accessRevoked')), writes INTEGER NOT NULL DEFAULT 0);
+`},
+	{Version: 3, Name: "notifications", SQL: `
+CREATE TABLE notifications(
+  id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), kind TEXT NOT NULL, params TEXT NOT NULL DEFAULT '{}',
+  entity TEXT NOT NULL DEFAULT '', entity_id INTEGER, tenant_id INTEGER, at TEXT NOT NULL, read_at TEXT);
+CREATE INDEX notifications_user ON notifications(user_id, at);
+`},
+	// Sessions, idempotency keys and the audit trail are kept by klar-go from here on. Console
+	// keeps what klar_sessions and klar_audit have no column for in two side tables.
+	// KLAR-GO GAP: a session last seen moment, address, device and the support view it carries
+	// (session_info); an audit row actor kind, address, device and on-behalf-of member
+	// (audit_context, read through the view audit_full).
+	{Version: 4, Name: "klar_tables", SQL: `
+INSERT INTO klar_audit(id,at,user_id,user_name,tenant_id,action,entity,entity_id,summary,detail,idempotency_key)
+  SELECT id,at,user_id,user_name,tenant_id,action,entity,COALESCE(entity_id,0),summary,COALESCE(NULLIF(detail,''),'{}'),idempotency_key FROM audit_log;
+CREATE TABLE audit_context(
+  audit_id INTEGER PRIMARY KEY, actor_kind TEXT NOT NULL CHECK(actor_kind IN ('user','staff','apiKey','system')),
+  ip TEXT NOT NULL DEFAULT '', user_agent TEXT NOT NULL DEFAULT '', on_behalf_of_id INTEGER, on_behalf_of_name TEXT NOT NULL DEFAULT '');
+INSERT INTO audit_context(audit_id,actor_kind,ip,user_agent,on_behalf_of_id,on_behalf_of_name)
+  SELECT id,actor_kind,ip,user_agent,on_behalf_of_id,on_behalf_of_name FROM audit_log;
+CREATE TABLE session_info(
+  token_hash TEXT PRIMARY KEY, last_seen_at TEXT NOT NULL, ip TEXT NOT NULL DEFAULT '', user_agent TEXT NOT NULL DEFAULT '',
+  impersonation_id INTEGER);
+INSERT INTO klar_sessions(token_hash,user_id,created_at,expires_at) SELECT token_hash,user_id,created_at,expires_at FROM sessions;
+INSERT INTO session_info(token_hash,last_seen_at,ip,user_agent,impersonation_id)
+  SELECT token_hash,last_seen_at,ip,user_agent,impersonation_id FROM sessions;
+DROP TABLE audit_log;
+DROP TABLE sessions;
+DROP TABLE idempotency;
+CREATE VIEW audit_full AS
+SELECT a.id, a.at, a.user_id, a.user_name, a.action, a.entity, a.entity_id, a.summary, a.detail, a.idempotency_key, a.tenant_id,
+  COALESCE(x.actor_kind, CASE WHEN a.user_id IS NULL THEN 'system' WHEN u.kind='staff' THEN 'staff' ELSE 'user' END) AS actor_kind,
+  COALESCE(x.ip,'') AS ip, COALESCE(x.user_agent,'') AS user_agent, x.on_behalf_of_id AS on_behalf_of_id,
+  COALESCE(x.on_behalf_of_name,'') AS on_behalf_of_name
+FROM klar_audit a LEFT JOIN audit_context x ON x.audit_id=a.id LEFT JOIN users u ON u.id=a.user_id;
+`},
+}

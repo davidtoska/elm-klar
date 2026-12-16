@@ -1,54 +1,21 @@
 package main
 
 import (
-	"crypto/pbkdf2"
-	"crypto/rand"
 	"crypto/sha256"
-	"crypto/subtle"
 	"database/sql"
 	"encoding/hex"
-	"fmt"
+	"errors"
 	"net"
 	"net/http"
-	"strconv"
-	"strings"
 	"time"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
-// pbkdf2Rounds is a variable so test files can lower it (COMMON 1.5).
-var pbkdf2Rounds = 100_000
+const sessionCookie = "console_session"
 
-// hashPassword writes `pbkdf2$<rounds>$<salt hex>$<key hex>`.
-func hashPassword(password string, salt []byte) string {
-	key, err := pbkdf2.Key(sha256.New, password, salt, pbkdf2Rounds, 32)
-	if err != nil {
-		panic(err)
-	}
-	return fmt.Sprintf("pbkdf2$%d$%s$%s", pbkdf2Rounds, hex.EncodeToString(salt), hex.EncodeToString(key))
-}
-
-// checkPassword compares in constant time. An empty or unreadable stored hash never matches,
-// but still costs one hash, so timing does not show whether the account can sign in.
-func checkPassword(stored, password string) bool {
-	parts := strings.Split(stored, "$")
-	if len(parts) != 4 || parts[0] != "pbkdf2" {
-		_ = hashPassword(password, make([]byte, 16))
-		return false
-	}
-	rounds, err := strconv.Atoi(parts[1])
-	salt, err2 := hex.DecodeString(parts[2])
-	if err != nil || err2 != nil || rounds < 1 {
-		return false
-	}
-	key, err := pbkdf2.Key(sha256.New, password, salt, rounds, 32)
-	if err != nil {
-		return false
-	}
-	return subtle.ConstantTimeCompare([]byte(hex.EncodeToString(key)), []byte(parts[3])) == 1
-}
-
-// User is the signed-in person. perms is the platform set for staff and the tenant set
-// for a member, resolved on every request.
+// User is the signed-in person. perms is the platform set for staff outside a tenant and the
+// tenant set for a member, or for staff inside a tenant (Config.Tenant swaps it per request).
 type User struct {
 	ID        int64
 	Kind      string
@@ -60,19 +27,22 @@ type User struct {
 	MFA       string
 	perms     map[string]bool
 	tokenHash string
+	// tenantStatus is the status of the tenant of the route, when there is one.
+	tenantStatus string
 	// While a staff user views as a member (S8) the User is the member; actor is the staff user
 	// and imp the running session.
 	actor *User
 	imp   *impersonation
 }
 
-// actorID is the user who really acts: the staff user during an impersonation (audit rows,
-// idempotency keys), else the user.
-func (u *User) actorID() int64 {
+func (u *User) Can(permission string) bool { return u.perms[permission] }
+
+// AuditName is the person who really acts: the staff user during an impersonation.
+func (u *User) AuditName() string {
 	if u.actor != nil {
-		return u.actor.ID
+		return u.actor.Name
 	}
-	return u.ID
+	return u.Name
 }
 
 func (u *User) scope() string {
@@ -82,10 +52,9 @@ func (u *User) scope() string {
 	return "member"
 }
 
-// tenantState is what the tenant wrapper knows about the tenant of a route.
-type tenantState struct{ Status string }
-
-func (t *tenantState) closed() bool { return t.Status == "cancelled" || t.Status == "pendingDeletion" }
+func (u *User) closedTenant() bool {
+	return u.tenantStatus == "cancelled" || u.tenantStatus == "pendingDeletion"
+}
 
 // memberPerms resolves a member's tenant permissions from role_permissions with the base role
 // (one indexed query, no cache). A custom role starts from its base role's grants, then its
@@ -145,115 +114,30 @@ func tokenHash(token string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func newToken() string {
-	b := make([]byte, 32)
-	_, _ = rand.Read(b)
-	return hex.EncodeToString(b)
-}
-
-// authenticate finds the session of the request: the cookie is the only credential. A
-// deactivated user's session stops working at once because the query joins users.active.
-func (s *Server) authenticate(r *http.Request) (*User, error) {
-	ck, err := r.Cookie(sessionCookie)
-	if err != nil || ck.Value == "" {
-		return nil, fail(401, "unauthenticated", "Sign in to continue.")
-	}
+// loadUser is Config.LoadUser: an active user with the platform permissions (staff) or the
+// tenant permissions of the role (member). A deactivated user's session stops at once.
+func loadUser(db klar.DB, id int64) (*User, error) {
 	var u User
-	var expires, seen string
-	var impID int64
-	hash := tokenHash(ck.Value)
-	err = s.store.db.QueryRow(`SELECT u.id,u.kind,COALESCE(u.tenant_id,0),COALESCE(u.staff_role,''),COALESCE(u.role_id,0),u.email,u.name,u.mfa,s.expires_at,s.last_seen_at,COALESCE(s.impersonation_id,0)
-FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND u.active=1`, hash).
-		Scan(&u.ID, &u.Kind, &u.TenantID, &u.StaffRole, &u.RoleID, &u.Email, &u.Name, &u.MFA, &expires, &seen, &impID)
-	if err == sql.ErrNoRows {
-		return nil, fail(401, "unauthenticated", "Your session has ended. Sign in again.")
-	}
+	err := db.QueryRow(`SELECT id,kind,COALESCE(tenant_id,0),COALESCE(staff_role,''),COALESCE(role_id,0),email,name,mfa FROM users WHERE id=? AND active=1`, id).
+		Scan(&u.ID, &u.Kind, &u.TenantID, &u.StaffRole, &u.RoleID, &u.Email, &u.Name, &u.MFA)
 	if err != nil {
 		return nil, err
 	}
-	now := s.now()
-	if t, e := time.Parse(time.RFC3339, expires); e != nil || !t.After(now) {
-		return nil, fail(401, "unauthenticated", "Your session has ended. Sign in again.")
-	}
-	u.tokenHash = hash
 	if u.Kind == "staff" {
 		u.perms = setOf(staffPlatform[u.StaffRole])
-	} else if u.perms, err = memberPerms(s.store.db, u.RoleID); err != nil {
+	} else if u.perms, err = memberPerms(db, u.RoleID); err != nil {
 		return nil, err
-	}
-	if t, e := time.Parse(time.RFC3339, seen); e != nil || now.Sub(t) >= time.Minute {
-		if _, err := s.store.db.Exec(`UPDATE sessions SET last_seen_at=? WHERE token_hash=?`, stamp(now), hash); err != nil {
-			return nil, err
-		}
-		if _, err := s.store.db.Exec(`UPDATE users SET last_seen_at=? WHERE id=?`, stamp(now), u.ID); err != nil {
-			return nil, err
-		}
-	}
-	if impID != 0 && u.Kind == "staff" {
-		return s.viewAs(r, &u, impID, now)
 	}
 	return &u, nil
 }
 
-// resolveTenant applies the tenant scope (section 2): another tenant is 404 for a member,
-// the permission is 403, and a closed tenant is 409 for a member except on routes marked closedOK.
-func (c *Ctx) resolveTenant() error {
-	id, err := c.pathID("tenant")
-	if err != nil {
-		return err
-	}
-	u := c.user
-	if u.Kind == "member" && u.TenantID != id {
-		return fail(404, "notFound", c.msgNotFound())
-	}
-	var st tenantState
-	err = c.s.store.db.QueryRow(`SELECT status FROM tenants WHERE id=?`, id).Scan(&st.Status)
-	if err == sql.ErrNoRows {
-		return fail(404, "notFound", c.msgNotFound())
-	}
-	if err != nil {
-		return err
-	}
-	c.tenantID, c.tenant = id, &st
-	if u.Kind == "member" {
-		c.tperms = u.perms
-	} else {
-		c.tperms = setOf(staffTenantPerms(u.StaffRole))
-	}
-	if !c.tperms[c.rt.permission] {
-		return fail(403, "forbidden", c.msgForbidden())
-	}
-	if u.Kind == "member" && st.closed() && !c.rt.closedOK {
-		return fail(409, "tenantClosed", c.say("This organisation is closed.", "Organisasjonen er stengt."))
-	}
-	return nil
+// credentials is Config.Credentials.
+func credentials(db klar.DB, email string) (int64, string, error) {
+	var id int64
+	var hash string
+	err := db.QueryRow(`SELECT id,password_hash FROM users WHERE email=? AND active=1`, email).Scan(&id, &hash)
+	return id, hash, err
 }
-
-// tenantWriteState: a suspended tenant refuses every write outside the Billing group.
-func (c *Ctx) tenantWriteState() error {
-	if c.tenant.Status == "suspended" && !strings.HasPrefix(c.rt.permission, "billing.") {
-		return fail(409, "tenantSuspended", c.say("This organisation is suspended.", "Organisasjonen er suspendert."))
-	}
-	return nil
-}
-
-// require checks a platform permission inside a handler (COMMON 1.6).
-func (c *Ctx) require(permission string) error {
-	if c.user == nil || c.user.Kind != "staff" || !c.user.perms[permission] {
-		return fail(403, "forbidden", c.msgForbidden())
-	}
-	return nil
-}
-
-// requireTenant checks a tenant permission inside a handler of a tenant route.
-func (c *Ctx) requireTenant(permission string) error {
-	if !c.tperms[permission] {
-		return fail(403, "forbidden", c.msgForbidden())
-	}
-	return nil
-}
-
-func (c *Ctx) ip() string { return ipOf(c.r) }
 
 func ipOf(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
@@ -263,142 +147,128 @@ func ipOf(r *http.Request) string {
 	return host
 }
 
-type loginBody struct {
-	Email    string `json:"email"`
-	Password string `json:"password"`
-}
-
-const (
-	throttleLimit  = 5
-	throttleWindow = time.Minute
-)
-
-// tooMany reports whether the address has used up its wrong passwords inside the window.
-func (s *Server) tooMany(email string, now time.Time) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	keep := s.failures[email][:0]
-	for _, t := range s.failures[email] {
-		if now.Sub(t) < throttleWindow {
-			keep = append(keep, t)
-		}
-	}
-	s.failures[email] = keep
-	return len(keep) >= throttleLimit
-}
-
-func (s *Server) noteFailure(email string, now time.Time) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.failures[email] = append(s.failures[email], now)
-}
-
-func (s *Server) clearFailures(email string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	delete(s.failures, email)
-}
-
-// signIn is the one write without an Idempotency-Key: a retry only opens another session.
-func signIn(c *Ctx) (any, error) {
-	var in loginBody
-	if err := c.decode(&in); err != nil {
-		return nil, err
-	}
-	in.Email = strings.ToLower(strings.TrimSpace(in.Email))
-	v := fieldErrors{}
-	if in.Email == "" {
-		v.add("email", c.say("Enter your email address.", "Skriv inn e-postadressen din."))
-	}
-	if in.Password == "" {
-		v.add("password", c.say("Enter your password.", "Skriv inn passordet ditt."))
-	}
-	if err := v.err(); err != nil {
-		return nil, err
-	}
-	now := c.now()
-	if c.s.tooMany(in.Email, now) {
-		return nil, fail(429, "tooManyAttempts", c.say("Too many attempts. Wait a minute and try again.", "For mange forsøk. Vent ett minutt og prøv igjen."))
-	}
-	var u User
-	var hash string
-	var active int
-	err := c.db.QueryRow(`SELECT id,kind,COALESCE(tenant_id,0),COALESCE(staff_role,''),COALESCE(role_id,0),email,name,mfa,password_hash,active FROM users WHERE email=?`, in.Email).
-		Scan(&u.ID, &u.Kind, &u.TenantID, &u.StaffRole, &u.RoleID, &u.Email, &u.Name, &u.MFA, &hash, &active)
-	found := err == nil
-	if err != nil && err != sql.ErrNoRows {
-		return nil, err
-	}
-	if !checkPassword(hash, in.Password) || !found || active != 1 {
-		c.s.noteFailure(in.Email, now)
-		row := auditRow{Action: "auth.failed", Entity: "user", Summary: "Failed sign-in for " + in.Email, ActorKind: "system", UserName: "System"}
-		if found {
-			row.UserID, row.UserName, row.EntityID = u.ID, u.Name, u.ID
-			row.ActorKind, row.TenantID = actorKindOf(&u), tenantOf(&u)
-		}
-		if err := c.writeRow(c.db, row); err != nil {
-			return nil, err
-		}
-		return nil, fail(401, "badCredentials", c.say("The email or password is not correct.", "E-postadressen eller passordet er feil."))
-	}
-	c.s.clearFailures(in.Email)
-	return c.openSession(&u, "auth.login", u.Name+" signed in")
-}
-
-// openSession stores a new session for u, audits it, sets the cookie and answers like GET
-// /api/session. Sign-in and the demo switch both end here.
-func (c *Ctx) openSession(up *User, action, summary string) (any, error) {
-	u := *up
-	tx, err := c.s.store.db.Begin()
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = tx.Rollback() }()
-	token, err := c.insertSession(tx, u.ID)
-	if err != nil {
-		return nil, err
-	}
-	if err := c.writeRow(tx, auditRow{UserID: u.ID, UserName: u.Name, Action: action, Entity: "user", EntityID: u.ID,
-		Summary: summary, ActorKind: actorKindOf(&u), TenantID: tenantOf(&u)}); err != nil {
-		return nil, err
-	}
-	if err := tx.Commit(); err != nil {
-		return nil, err
-	}
-	c.setSessionCookie(token)
-	if u.Kind == "staff" {
-		u.perms = setOf(staffPlatform[u.StaffRole])
-	} else if u.perms, err = memberPerms(c.db, u.RoleID); err != nil {
-		return nil, err
-	}
-	return c.s.sessionAnswer(c.db, &u)
-}
-
-// insertSession stores a new session of the user inside the caller's transaction and returns
-// the token (only its hash is stored). Sign-in and the invitation accept both use it.
-func (c *Ctx) insertSession(db DB, userID int64) (string, error) {
-	now := c.now()
-	token := newToken()
-	ua := c.r.UserAgent()
+func deviceOf(r *http.Request) string {
+	ua := r.UserAgent()
 	if len(ua) > 200 {
 		ua = ua[:200]
 	}
-	if _, err := db.Exec(`DELETE FROM sessions WHERE expires_at < ?`, stamp(now)); err != nil {
-		return "", err
-	}
-	if _, err := db.Exec(`INSERT INTO sessions(token_hash,user_id,created_at,expires_at,last_seen_at,ip,user_agent) VALUES(?,?,?,?,?,?,?)`,
-		tokenHash(token), userID, stamp(now), stamp(now.Add(sessionLifetime)), stamp(now), c.ip(), ua); err != nil {
-		return "", err
-	}
-	if _, err := db.Exec(`UPDATE users SET last_seen_at=? WHERE id=?`, stamp(now), userID); err != nil {
-		return "", err
-	}
-	return token, nil
+	return ua
 }
 
-// setSessionCookie sends the cookie after the transaction that stored the session committed.
-func (c *Ctx) setSessionCookie(token string) {
-	http.SetCookie(c.w, &http.Cookie{Name: sessionCookie, Value: token, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: int(sessionLifetime / time.Second)}) // relative: Expires from a --clock in the past makes the browser drop the cookie
+// KLAR-GO GAP: klar_sessions holds no last seen moment, address, device or support view.
+// session_info keeps them per token; touchSession keeps it up to date on every request.
+// It answers the impersonation the session carries (0 for none). A session the cookie does
+// not name for this user (a sign-in under another user's cookie) has none.
+func (s *Server) touchSession(c *klar.Ctx[*User], u *User, hash string) (int64, error) {
+	if hash == "" {
+		return 0, nil
+	}
+	var seen sql.NullString
+	var imp sql.NullInt64
+	err := c.DB.QueryRow(`SELECT i.last_seen_at, i.impersonation_id FROM klar_sessions s LEFT JOIN session_info i ON i.token_hash=s.token_hash
+WHERE s.token_hash=? AND s.user_id=?`, hash, u.ID).Scan(&seen, &imp)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	now := c.Now()
+	if !seen.Valid {
+		_, err = c.DB.Exec(`INSERT OR IGNORE INTO session_info(token_hash,last_seen_at,ip,user_agent) VALUES(?,?,?,?)`, hash, stamp(now), ipOf(c.R), deviceOf(c.R))
+		return imp.Int64, err
+	}
+	if t, e := time.Parse(time.RFC3339, seen.String); e != nil || now.Sub(t) >= time.Minute {
+		if _, err = c.DB.Exec(`UPDATE session_info SET last_seen_at=? WHERE token_hash=?`, stamp(now), hash); err != nil {
+			return 0, err
+		}
+		_, err = c.DB.Exec(`UPDATE users SET last_seen_at=? WHERE id=?`, stamp(now), u.ID)
+	}
+	return imp.Int64, err
+}
+
+// tenant is Config.Tenant: it settles the session's support view, then the tenant of the
+// route (section 2): another tenant is 404 for a member, a closed tenant is 409 for a member
+// except on routes marked closedOK, and the user is the one of that tenant's permissions.
+func (s *Server) tenant(c *klar.Ctx[*User], asked int64) (int64, *User, error) {
+	u := c.User
+	if ck, err := c.R.Cookie(sessionCookie); err == nil && ck.Value != "" {
+		u.tokenHash = tokenHash(ck.Value)
+	}
+	impID, err := s.touchSession(c, u, u.tokenHash)
+	if err != nil {
+		return 0, nil, err
+	}
+	switch {
+	case impID == 0 || u.Kind != "staff":
+	case c.R.Method == http.MethodDelete && c.R.URL.Path == "/api/session":
+		err = s.endViewOnSignOut(c, u, impID)
+	default:
+		u, err = s.viewAs(c, u, impID)
+	}
+	if err != nil {
+		return 0, nil, err
+	}
+	if rt, ok := s.byRoute[c.R.Pattern]; ok && u.imp != nil && rt.scope != "platform" && !rt.impOK {
+		if err := impersonationGate(c, rt, u.imp); err != nil {
+			return 0, nil, err
+		}
+	}
+	if asked == 0 {
+		return u.TenantID, u, nil
+	}
+	if u.Kind == "member" && u.TenantID != asked {
+		return 0, nil, sql.ErrNoRows
+	}
+	err = c.DB.QueryRow(`SELECT status FROM tenants WHERE id=?`, asked).Scan(&u.tenantStatus)
+	if err != nil {
+		return 0, nil, err
+	}
+	in := u
+	if u.Kind == "staff" {
+		copied := *u
+		copied.perms = setOf(staffTenantPerms(u.StaffRole))
+		in = &copied
+	}
+	if in.Kind == "member" && in.closedTenant() && !s.closedOK[c.R.Pattern] {
+		return 0, nil, &klar.Problem{Status: 409, Code: "tenantClosed", Fields: map[string]string{},
+			Message: say(c.R, "This organisation is closed.", "Organisasjonen er stengt.")}
+	}
+	return asked, in, nil
+}
+
+func say(r *http.Request, en, nb string) string {
+	if h := r.Header.Get("Accept-Language"); len(h) >= 2 && (h[:2] == "nb" || h[:2] == "no" || h[:2] == "nn") {
+		return nb
+	}
+	return en
+}
+
+// sessionBody is Config.Session. A request that opened a session (sign-in, the demo switch,
+// an accepted invitation) sets the cookie; its address and device are noted here.
+func (s *Server) sessionBody(c *Ctx) (any, error) {
+	for _, ck := range (&http.Response{Header: c.W.Header()}).Cookies() {
+		if ck.Name != sessionCookie || ck.Value == "" {
+			continue
+		}
+		now := c.Now()
+		if _, err := c.DB.Exec(`DELETE FROM session_info WHERE token_hash NOT IN (SELECT token_hash FROM klar_sessions)`); err != nil {
+			return nil, err
+		}
+		if _, err := c.DB.Exec(`INSERT OR REPLACE INTO session_info(token_hash,last_seen_at,ip,user_agent) VALUES(?,?,?,?)`,
+			tokenHash(ck.Value), stamp(now), ipOf(c.R), deviceOf(c.R)); err != nil {
+			return nil, err
+		}
+		if _, err := c.DB.Exec(`UPDATE users SET last_seen_at=? WHERE id=?`, stamp(now), c.User.ID); err != nil {
+			return nil, err
+		}
+		// The sign-in row klar wrote for this request gets its address and device.
+		if _, err := c.DB.Exec(`INSERT OR REPLACE INTO audit_context(audit_id,actor_kind,ip,user_agent)
+SELECT MAX(id), ?, ?, ? FROM klar_audit WHERE user_id=?`, actorKindOf(c.User), ipOf(c.R), deviceOf(c.R), c.User.ID); err != nil {
+			return nil, err
+		}
+	}
+	return s.sessionAnswer(c.DB, c.User)
 }
 
 func actorKindOf(u *User) string {
@@ -406,24 +276,6 @@ func actorKindOf(u *User) string {
 		return "staff"
 	}
 	return "user"
-}
-
-func tenantOf(u *User) int64 { return u.TenantID }
-
-func signOut(c *Ctx) (any, error) {
-	if c.user.imp != nil {
-		if err := c.endImpersonation(c.user.imp, "signedOut"); err != nil {
-			return nil, err
-		}
-	}
-	if _, err := c.db.Exec(`DELETE FROM sessions WHERE token_hash=?`, c.user.tokenHash); err != nil {
-		return nil, err
-	}
-	if err := c.audit("auth.logout", "user", c.user.ID, c.user.Name+" signed out", nil); err != nil {
-		return nil, err
-	}
-	http.SetCookie(c.w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", HttpOnly: true, MaxAge: -1})
-	return map[string]any{"ok": true}, nil
 }
 
 // permissionList is the user's permission names in catalogue order.
@@ -449,7 +301,7 @@ func (s *Server) sessionAnswer(db DB, u *User) (any, error) {
 			return nil, err
 		}
 	}
-	prefs, err := loadPreferences(db, u.actorID())
+	prefs, err := loadPreferences(db, preferenceOwner(u))
 	if err != nil {
 		return nil, err
 	}
@@ -488,11 +340,17 @@ func (s *Server) sessionAnswer(db DB, u *User) (any, error) {
 	return out, nil
 }
 
+// preferenceOwner is the user whose preferences apply: the staff user during an impersonation.
+func preferenceOwner(u *User) int64 {
+	if u.actor != nil {
+		return u.actor.ID
+	}
+	return u.ID
+}
+
 func nullable(id int64) any {
 	if id == 0 {
 		return nil
 	}
 	return id
 }
-
-func getSession(c *Ctx) (any, error) { return c.s.sessionAnswer(c.db, c.user) }

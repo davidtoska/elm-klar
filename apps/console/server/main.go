@@ -8,13 +8,12 @@ import (
 	"fmt"
 	"log"
 	"net"
-	"net/http"
 	"os"
-	"os/signal"
 	"strconv"
-	"syscall"
 	"time"
 	_ "time/tzdata"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
 // config is what the flags say (COMMON 1.2 plus --poll-ms and the test-only --fault).
@@ -105,16 +104,13 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
 	}
-	store, err := openStore(cfg.db)
+	klar.PasswordRounds = 100_000 // a demo: sign-in stays quick; a stored hash carries its own count
+	app, err := newServer(cfg.db, cfg)
 	if err != nil {
 		log.Fatal(err)
 	}
-	defer store.db.Close()
-	now := cfg.clock()
-	if err := ensureIndexes(store.db); err != nil {
-		log.Fatal(err)
-	}
-	if err := store.sweepIdempotency(now()); err != nil {
+	defer app.app.Close()
+	if err := ensureIndexes(app.store.db); err != nil {
 		log.Fatal(err)
 	}
 	if cfg.demo {
@@ -123,7 +119,7 @@ func main() {
 		if cfg.seedSize == "full" {
 			size = fullSeed
 		}
-		if err := seedDemo(store, osloDay(now()), size); err != nil {
+		if err := seedDemo(app.store, osloDay(app.now()), size); err != nil {
 			log.Fatal(err)
 		}
 		log.Printf("demo data ready (%s)", time.Since(started).Round(time.Millisecond))
@@ -132,25 +128,13 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	app := newServer(store, cfg)
-	server := &http.Server{Handler: app, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}
 	fmt.Printf("Console ready at http://%s\n", listener.Addr())
-
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	if cfg.simulate {
+		ctx, stop := context.WithCancel(context.Background())
+		defer stop()
 		go runTicker(ctx, app, cfg.simInterval)
 	}
-	drained := make(chan struct{})
-	go func() {
-		defer close(drained)
-		<-ctx.Done()
-		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		_ = server.Shutdown(shutdown)
-	}()
-	if err := server.Serve(listener); err != nil && err != http.ErrServerClosed {
+	if err := app.serve(listener); err != nil {
 		log.Fatal(err)
 	}
-	<-drained
 }

@@ -6,21 +6,6 @@ import (
 	"strings"
 )
 
-func health(c *Ctx) (any, error) {
-	var one int
-	if err := c.db.QueryRow(`SELECT 1`).Scan(&one); err != nil {
-		return nil, err
-	}
-	return healthAnswer{Status: "ok", App: "console", Schema: lastSchema()}, nil
-}
-
-// healthAnswer keeps the key order of COMMON 1.7.
-type healthAnswer struct {
-	Status string `json:"status"`
-	App    string `json:"app"`
-	Schema int    `json:"schema"`
-}
-
 // The ten theme keys of Klar.Theme, and the other values a preference may take.
 var themeKeys = []string{"klar", "ocean", "teal", "indigo", "violet", "plum", "slate", "graphite", "sand", "contrast"}
 
@@ -61,15 +46,15 @@ func loadPreferences(db DB, userID int64) (map[string]string, error) {
 // putPreferences takes any of the five keys; an unknown key or value is 422.
 func putPreferences(c *Ctx) (any, error) {
 	in := map[string]any{}
-	if err := c.decode(&in); err != nil {
+	if err := c.Decode(&in); err != nil {
 		return nil, err
 	}
-	v := fieldErrors{}
+	v := c.Fields()
 	for key, val := range in {
 		allowed, known := preferenceValues[key]
 		text, isText := val.(string)
 		if !known {
-			v.add(key, c.say("Unknown setting.", "Ukjent innstilling."))
+			v.Add(key, "Unknown setting.", "Ukjent innstilling.")
 			continue
 		}
 		ok := false
@@ -77,13 +62,13 @@ func putPreferences(c *Ctx) (any, error) {
 			ok = ok || (isText && a == text)
 		}
 		if !ok {
-			v.add(key, c.say("This value is not allowed.", "Denne verdien er ikke tillatt."))
+			v.Add(key, "This value is not allowed.", "Denne verdien er ikke tillatt.")
 		}
 	}
-	if err := v.err(); err != nil {
+	if err := v.Err(); err != nil {
 		return nil, err
 	}
-	prefs, err := loadPreferences(c.db, c.user.ID)
+	prefs, err := loadPreferences(c.DB, c.User.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -99,10 +84,10 @@ func putPreferences(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := c.db.Exec(`INSERT INTO preferences(user_id,json) VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET json=excluded.json`, c.user.ID, string(raw)); err != nil {
+	if _, err := c.DB.Exec(`INSERT INTO preferences(user_id,json) VALUES(?,?) ON CONFLICT(user_id) DO UPDATE SET json=excluded.json`, c.User.ID, string(raw)); err != nil {
 		return nil, err
 	}
-	if err := c.audit("preferences.update", "user", c.user.ID, c.user.Name+" changed their settings", changes(diff...)); err != nil {
+	if err := c.audit("preferences.update", "user", c.User.ID, c.User.Name+" changed their settings", changes(diff...)); err != nil {
 		return nil, err
 	}
 	return prefs, nil
@@ -140,7 +125,7 @@ func demoUsersList(c *Ctx) (any, error) {
 	for _, d := range demoAccounts {
 		var roleName, tenantName string
 		var tenantID int64
-		err := c.db.QueryRow(`SELECT COALESCE(r.name,''), COALESCE(t.name,''), COALESCE(t.id,0) FROM users u
+		err := c.DB.QueryRow(`SELECT COALESCE(r.name,''), COALESCE(t.name,''), COALESCE(t.id,0) FROM users u
 LEFT JOIN roles r ON r.id=u.role_id LEFT JOIN tenants t ON t.id=u.tenant_id WHERE u.email=?`, d.Email).Scan(&roleName, &tenantName, &tenantID)
 		if err != nil {
 			continue

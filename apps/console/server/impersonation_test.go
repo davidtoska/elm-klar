@@ -122,7 +122,7 @@ func TestImpersonationRules(t *testing.T) {
 	if r := ts.startAs(in, ola, nil); r.code != 201 {
 		t.Fatalf("second start: %d", r.code)
 	}
-	if r := in.send("DELETE", "/api/session", nil); r.code != 200 {
+	if r := in.send("DELETE", "/api/session", nil); r.code != 204 {
 		t.Errorf("sign out while viewing: %d", r.code)
 	}
 	if n := ts.one(`SELECT COUNT(*) FROM impersonations WHERE end_reason='signedOut' AND staff_id=? AND started_at >= '2026-12-13'`, ts.userID(ingrid)); n != 1 {
@@ -155,7 +155,7 @@ func TestImpersonationExpiresByTheClock(t *testing.T) {
 	if email, body := sessionEmail(t, in); email != ingrid || body["impersonation"] != nil {
 		t.Errorf("after 31 minutes the next request is %s", email)
 	}
-	if n := ts.one(`SELECT COUNT(*) FROM audit_log WHERE action='impersonation.expire' AND actor_kind='system' AND on_behalf_of_name='Ola Hansen' AND at >= '2026-12-13'`); n != 1 {
+	if n := ts.one(`SELECT COUNT(*) FROM audit_full WHERE action='impersonation.expire' AND actor_kind='system' AND on_behalf_of_name='Ola Hansen' AND at >= '2026-12-13'`); n != 1 {
 		t.Errorf("%d expire audit rows", n)
 	}
 	if n := ts.one(`SELECT COUNT(*) FROM impersonations WHERE end_reason='expired' AND started_at >= '2026-12-13'`); n != 1 {
@@ -163,7 +163,7 @@ func TestImpersonationExpiresByTheClock(t *testing.T) {
 	}
 	// A second request does not write a second row.
 	sessionEmail(t, in)
-	if n := ts.one(`SELECT COUNT(*) FROM audit_log WHERE action='impersonation.expire' AND at >= '2026-12-13'`); n != 1 {
+	if n := ts.one(`SELECT COUNT(*) FROM klar_audit WHERE action='impersonation.expire' AND at >= '2026-12-13'`); n != 1 {
 		t.Errorf("%d expire rows after a second request", n)
 	}
 }
@@ -181,14 +181,14 @@ func TestImpersonatedWritesAuditBothActors(t *testing.T) {
 	}
 	var user, kind, behalf string
 	var behalfID int64
-	if err := ts.store.db.QueryRow(`SELECT user_name,actor_kind,on_behalf_of_name,COALESCE(on_behalf_of_id,0) FROM audit_log WHERE action='invitation.create' ORDER BY id DESC LIMIT 1`).Scan(&user, &kind, &behalf, &behalfID); err != nil {
+	if err := ts.store.db.QueryRow(`SELECT user_name,actor_kind,on_behalf_of_name,COALESCE(on_behalf_of_id,0) FROM audit_full WHERE action='invitation.create' ORDER BY id DESC LIMIT 1`).Scan(&user, &kind, &behalf, &behalfID); err != nil {
 		t.Fatal(err)
 	}
 	if user != "Astrid Lund" || kind != "staff" || behalf != "Kari Nordmann" || behalfID != ts.userID(kari) {
 		t.Errorf("the audit row names %q (%s) on behalf of %q", user, kind, behalf)
 	}
 	var keyOwner int64
-	if err := ts.store.db.QueryRow(`SELECT user_id FROM idempotency ORDER BY rowid DESC LIMIT 1`).Scan(&keyOwner); err != nil || keyOwner != ts.userID(astrid) {
+	if err := ts.store.db.QueryRow(`SELECT user_id FROM klar_idempotency ORDER BY rowid DESC LIMIT 1`).Scan(&keyOwner); err != nil || keyOwner != ts.userID(astrid) {
 		t.Errorf("the idempotency row belongs to %d, want the staff user (%v)", keyOwner, err)
 	}
 	if n := ts.one(`SELECT writes FROM impersonations WHERE staff_id=? ORDER BY id DESC LIMIT 1`, ts.userID(astrid)); n != 1 {

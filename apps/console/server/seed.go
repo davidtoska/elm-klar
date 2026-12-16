@@ -1,7 +1,6 @@
 package main
 
 import (
-	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -82,11 +81,7 @@ func ensureIndexes(db DB) error {
 		`CREATE INDEX IF NOT EXISTS tenants_created ON tenants(created_at)`,
 		`CREATE INDEX IF NOT EXISTS tenants_mrr ON tenants(mrr_nok_minor)`,
 		`CREATE INDEX IF NOT EXISTS tenants_activity ON tenants(last_activity_at)`,
-		`CREATE INDEX IF NOT EXISTS audit_at ON audit_log(at, id)`,
-		`CREATE INDEX IF NOT EXISTS audit_entity ON audit_log(entity, entity_id)`,
-		`CREATE INDEX IF NOT EXISTS audit_user ON audit_log(user_id)`,
-		`CREATE INDEX IF NOT EXISTS audit_tenant ON audit_log(tenant_id, at, id)`,
-		`CREATE INDEX IF NOT EXISTS audit_behalf ON audit_log(at, id) WHERE on_behalf_of_id IS NOT NULL`,
+		`CREATE INDEX IF NOT EXISTS audit_behalf ON audit_context(audit_id) WHERE on_behalf_of_id IS NOT NULL`,
 		`CREATE INDEX IF NOT EXISTS invitations_tenant ON invitations(tenant_id, status, created_at)`,
 		`CREATE INDEX IF NOT EXISTS impersonations_tenant ON impersonations(tenant_id, started_at)`,
 		`CREATE INDEX IF NOT EXISTS impersonations_staff ON impersonations(staff_id, started_at)`,
@@ -213,12 +208,6 @@ func seedReference(store *Store, today time.Time) error {
 		}
 		return nil
 	})
-}
-
-// seedHash is a deterministic salt so two seeds of the same day give the same rows.
-func seedSalt(email string) []byte {
-	sum := sha256.Sum256([]byte("console-seed-salt:" + email))
-	return sum[:16]
 }
 
 func seedToken(label string, n int) string { return tokenHash(fmt.Sprintf("seed-%s-%d", label, n)) }

@@ -127,8 +127,8 @@ func TestTenantsListPaging(t *testing.T) {
 	if n := c.get("/api/tenants?tag=partner").obj(t)["total"].(float64); n < 1 {
 		t.Errorf("tag filter: %v", n)
 	}
-	if page := c.get("/api/tenants?pageSize=500").obj(t); page["pageSize"] != float64(200) {
-		t.Errorf("pageSize is not capped: %v", page["pageSize"])
+	if r := c.get("/api/tenants?pageSize=500"); r.code != 422 || r.obj(t)["fields"].(map[string]any)["pageSize"] == nil {
+		t.Errorf("pageSize is not refused: %d %s", r.code, r.body)
 	}
 	empty := c.get("/api/tenants?page=99").obj(t)
 	if len(empty["items"].([]any)) != 0 || empty["total"] != float64(80) {

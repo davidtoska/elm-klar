@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"fmt"
+	klar "github.com/davidtoska/elm-klar/klar-go"
 	"path/filepath"
 	"testing"
 	"time"
@@ -44,36 +45,72 @@ func (ts *testServer) checksum(query string) string {
 
 const (
 	tenantRows = `SELECT * FROM tenants ORDER BY slug`
-	userRows   = `SELECT kind,tenant_id,staff_role,role_id,email,name,password_hash,active,mfa,last_seen_at,created_at FROM users ORDER BY email`
+	userRows   = `SELECT kind,tenant_id,staff_role,role_id,email,name,active,mfa,last_seen_at,created_at FROM users ORDER BY email`
 )
 
 func TestMigrateFreshAndAgain(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "m.sqlite")
-	s1, err := openStore(path)
+	s1, err := newServer(path, testConfig(false))
 	if err != nil {
 		t.Fatal(err)
 	}
 	var last, rows int
-	if err := s1.db.QueryRow(`SELECT MAX(version), COUNT(*) FROM schema_migrations`).Scan(&last, &rows); err != nil {
+	if err := s1.store.db.QueryRow(`SELECT MAX(version), COUNT(*) FROM schema_migrations`).Scan(&last, &rows); err != nil {
 		t.Fatal(err)
 	}
-	if last != lastSchema() || rows != len(migrations) {
-		t.Fatalf("fresh database at version %d with %d rows, want %d and %d", last, rows, lastSchema(), len(migrations))
+	want := migrations[len(migrations)-1].Version
+	if last != want || rows != len(migrations) {
+		t.Fatalf("fresh database at version %d with %d rows, want %d and %d", last, rows, want, len(migrations))
 	}
 	var applied string
-	_ = s1.db.QueryRow(`SELECT applied_at FROM schema_migrations WHERE version=1`).Scan(&applied)
-	_ = s1.db.Close()
-	s2, err := openStore(path)
+	_ = s1.store.db.QueryRow(`SELECT applied_at FROM schema_migrations WHERE version=1`).Scan(&applied)
+	_ = s1.app.Close()
+	s2, err := newServer(path, testConfig(false))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer s2.db.Close()
+	defer s2.app.Close()
 	var again string
-	if err := s2.db.QueryRow(`SELECT applied_at FROM schema_migrations WHERE version=1`).Scan(&again); err != nil || again != applied {
+	if err := s2.store.db.QueryRow(`SELECT applied_at FROM schema_migrations WHERE version=1`).Scan(&again); err != nil || again != applied {
 		t.Fatalf("opening again changed the migration row: %v %q %q", err, applied, again)
 	}
-	if n := (&testServer{t: t, store: s2}).count("schema_migrations"); n != rows {
+	if n := (&testServer{t: t, store: s2.store}).count("schema_migrations"); n != rows {
 		t.Fatalf("opening again added migrations: %d", n)
+	}
+}
+
+// The migration that moves sessions, idempotency keys and the audit trail to klar-go loses no
+// audit row and keeps what klar has no column for.
+func TestKlarTablesMigrationKeepsRows(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "old.sqlite")
+	old, err := klar.Open(klar.Config[*User]{Name: "console", Database: path, Migrations: migrations[:3], LoadUser: loadUser, Credentials: credentials,
+		Session: func(*klar.Ctx[*User]) (any, error) { return nil, nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO users(id,kind,staff_role,email,name,created_at) VALUES(1,'staff','admin','a@x.example','A','2026-12-13T00:00:00Z')`,
+		`INSERT INTO audit_log(id,at,user_id,user_name,action,entity,entity_id,summary,detail,tenant_id,actor_kind,ip,user_agent,on_behalf_of_id,on_behalf_of_name)
+VALUES(7,'2026-12-13T09:00:00Z',1,'A','tenant.update','tenant',NULL,'s','',NULL,'staff','1.2.3.4','ua',NULL,'')`,
+		`INSERT INTO sessions(token_hash,user_id,created_at,expires_at,last_seen_at,ip,user_agent) VALUES('h',1,'2026-12-13T09:00:00Z','2026-12-14T09:00:00Z','2026-12-13T09:30:00Z','5.6.7.8','ua2')`,
+	} {
+		if _, err := old.DB().Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = old.Close()
+	ts := serverOn(t, path, testConfig(false))
+	var ip, kind, detail string
+	if err := ts.store.db.QueryRow(`SELECT ip,actor_kind,detail FROM audit_full WHERE id=7`).Scan(&ip, &kind, &detail); err != nil || ip != "1.2.3.4" || kind != "staff" || detail != "{}" {
+		t.Errorf("audit row 7: %v %q %q %q", err, ip, kind, detail)
+	}
+	if n := ts.one(`SELECT COUNT(*) FROM klar_sessions s JOIN session_info i ON i.token_hash=s.token_hash WHERE s.token_hash='h' AND i.ip='5.6.7.8'`); n != 1 {
+		t.Errorf("session kept: %d", n)
+	}
+	for _, gone := range []string{"audit_log", "sessions", "idempotency"} {
+		if n := ts.one(`SELECT COUNT(*) FROM sqlite_master WHERE name=?`, gone); n != 0 {
+			t.Errorf("%s still exists", gone)
+		}
 	}
 }
 
@@ -206,7 +243,7 @@ func TestSeedAnchors(t *testing.T) {
 		t.Errorf("%d members, want 500", n)
 	}
 	for _, d := range demoAccounts {
-		if n := ts.one(`SELECT COUNT(*) FROM sessions s JOIN users u ON u.id=s.user_id WHERE u.email=?`, d.Email); n < 3 {
+		if n := ts.one(`SELECT COUNT(*) FROM klar_sessions s JOIN users u ON u.id=s.user_id WHERE u.email=?`, d.Email); n < 3 {
 			t.Errorf("%s has %d seeded sessions", d.Email, n)
 		}
 		if ts.one(`SELECT LENGTH(password_hash) FROM users WHERE email=?`, d.Email) == 0 {

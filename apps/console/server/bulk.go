@@ -1,7 +1,9 @@
 package main
 
 import (
+	"database/sql"
 	"net/url"
+	"slices"
 	"strings"
 )
 
@@ -18,12 +20,11 @@ type bulkBody struct {
 // target selects exactly the rows the list shows; limit is the route's cap.
 func bulkTarget(c *Ctx, b bulkBody, list func(*Ctx) *listSpec, limit int) ([]int64, error) {
 	tooMany := func() error {
-		return fail(422, "validation", c.say("Too many rows for one bulk action.", "For mange rader for én massehandling.")).(*Problem).
-			withField("target", c.say("Choose at most 500 rows.", "Velg høyst 500 rader."))
+		return c.Invalid("target", "Choose at most 500 rows.", "Velg høyst 500 rader.")
 	}
 	if b.Matching == nil {
 		if len(b.Ids) == 0 {
-			return nil, fail(422, "validation", c.say("Choose at least one row.", "Velg minst én rad.")).(*Problem).withField("target", c.say("Nothing chosen.", "Ingenting valgt."))
+			return nil, c.Invalid("target", "Nothing chosen.", "Ingenting valgt.")
 		}
 		if len(b.Ids) > limit {
 			return nil, tooMany()
@@ -39,13 +40,15 @@ func bulkTarget(c *Ctx, b bulkBody, list func(*Ctx) *listSpec, limit int) ([]int
 			q.Set(k, v)
 		}
 	}
-	r := c.r.Clone(c.r.Context())
-	r.URL.RawQuery = q.Encode()
-	cc := *c
-	cc.r = r
-	l := list(&cc)
-	if err := l.errs.err(); err != nil {
-		return nil, err
+	// The list reads its filters from the request: run it on the target's own query.
+	orig := c.R
+	defer func() { c.R = orig }()
+	c.R = c.R.Clone(c.R.Context())
+	c.R.URL.RawQuery = q.Encode()
+	l := list(c)
+	l.Columns = l.Key
+	if l.err != nil {
+		return nil, l.err
 	}
 	if len(b.Except) > 0 {
 		marks := strings.TrimSuffix(strings.Repeat("?,", len(b.Except)), ",")
@@ -53,24 +56,20 @@ func bulkTarget(c *Ctx, b bulkBody, list func(*Ctx) *listSpec, limit int) ([]int
 		for i, id := range b.Except {
 			args[i] = id
 		}
-		l.and(l.pk+" NOT IN ("+marks+")", args...)
+		l.Where(l.Key+" NOT IN ("+marks+")", args...)
 	}
-	rows, err := c.db.Query("SELECT "+l.pk+" FROM "+l.from+l.clause()+" ORDER BY "+l.pk, l.args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	ids := []int64{}
-	for rows.Next() {
+	if _, err := c.All(&l.List, limit+1, func(rows *sql.Rows) error {
 		var id int64
 		if err := rows.Scan(&id); err != nil {
-			return nil, err
+			return err
 		}
 		ids = append(ids, id)
-	}
-	if err := rows.Err(); err != nil {
+		return nil
+	}); err != nil {
 		return nil, err
 	}
+	slices.Sort(ids)
 	if len(ids) > limit {
 		return nil, tooMany()
 	}
@@ -85,17 +84,17 @@ func bulkTenants(c *Ctx) (any, error) {
 		Action string `json:"action"`
 		Tag    string `json:"tag"`
 	}
-	if err := c.decode(&in); err != nil {
+	if err := c.Decode(&in); err != nil {
 		return nil, err
 	}
-	v := fieldErrors{}
+	v := c.Fields()
 	if in.Action != "addTag" && in.Action != "removeTag" {
-		v.add("action", c.say("Unknown action.", "Ukjent handling."))
+		v.Add("action", "Unknown action.", "Ukjent handling.")
 	}
 	if !tagPattern.MatchString(in.Tag) {
-		v.add("tag", c.say("Tags use a-z, 0-9 and dashes.", "Merker bruker a-z, 0-9 og bindestrek."))
+		v.Add("tag", "Tags use a-z, 0-9 and dashes.", "Merker bruker a-z, 0-9 og bindestrek.")
 	}
-	if err := v.err(); err != nil {
+	if err := v.Err(); err != nil {
 		return nil, err
 	}
 	ids, err := bulkTarget(c, in.bulkBody, tenantList, 500)
@@ -106,7 +105,7 @@ func bulkTenants(c *Ctx) (any, error) {
 	changed := 0
 	for _, id := range ids {
 		var tags string
-		if err := c.db.QueryRow(`SELECT tags FROM tenants WHERE id=?`, id).Scan(&tags); err != nil {
+		if err := c.DB.QueryRow(`SELECT tags FROM tenants WHERE id=?`, id).Scan(&tags); err != nil {
 			results = append(results, map[string]any{"id": id, "ok": false, "code": "notFound"})
 			continue
 		}
@@ -130,13 +129,13 @@ func bulkTenants(c *Ctx) (any, error) {
 			results = append(results, map[string]any{"id": id, "ok": true, "changed": false})
 			continue
 		}
-		if _, err := c.db.Exec(`UPDATE tenants SET tags=?, version=version+1 WHERE id=?`, storedTags(next), id); err != nil {
+		if _, err := c.DB.Exec(`UPDATE tenants SET tags=?, version=version+1 WHERE id=?`, storedTags(next), id); err != nil {
 			return nil, err
 		}
 		changed++
 		results = append(results, map[string]any{"id": id, "ok": true, "changed": true})
 	}
-	if err := c.audit("tenant.bulk."+in.Action, "tenant", 0, c.user.Name+": "+in.Action+" "+in.Tag,
+	if err := c.audit("tenant.bulk."+in.Action, "tenant", 0, c.User.Name+": "+in.Action+" "+in.Tag,
 		map[string]any{"tag": in.Tag, "ids": ids, "changed": changed}); err != nil {
 		return nil, err
 	}

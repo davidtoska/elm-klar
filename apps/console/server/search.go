@@ -41,17 +41,17 @@ func digitsOnly(text string) string {
 // searchScope says which tenants and members the caller may read: all (staff with tenant.read),
 // one tenant (a member), or nothing.
 func (c *Ctx) searchScope() (tenants bool, members bool, only int64) {
-	if c.user.Kind == "staff" {
-		ok := c.user.perms["tenant.read"]
+	if c.User.Kind == "staff" {
+		ok := c.User.perms["tenant.read"]
 		return ok, ok, 0
 	}
-	return c.user.perms["org.read"], c.user.perms["member.read"], c.user.TenantID
+	return c.User.perms["org.read"], c.User.perms["member.read"], c.User.TenantID
 }
 
 // search: GET /api/search?q=. Two characters at least (shorter answers an empty list). Exact
 // resolvers first, then at most eight per kind by prefix; only what the caller may read.
 func search(c *Ctx) (any, error) {
-	q := c.str("q")
+	q := c.Param("q")
 	hits := []searchHit{}
 	if utf8.RuneCountInString(q) < 2 {
 		return map[string]any{"items": hits}, nil
@@ -108,7 +108,7 @@ func search(c *Ctx) (any, error) {
 	const tenantCols = `SELECT t.id,t.name,t.slug,t.org_number FROM tenants t WHERE `
 	const memberCols = `SELECT u.id,u.tenant_id,u.name,u.email,t.name FROM users u JOIN tenants t ON t.id=u.tenant_id WHERE u.kind='member' AND `
 	if tenants {
-		rows, err := c.db.Query(tenantCols+`(lower(t.slug)=lower(?) OR (?<>'' AND t.org_number=?))`+tenantCond+` ORDER BY t.id LIMIT 3`,
+		rows, err := c.DB.Query(tenantCols+`(lower(t.slug)=lower(?) OR (?<>'' AND t.org_number=?))`+tenantCond+` ORDER BY t.id LIMIT 3`,
 			append([]any{q, digitsOnly(q), digitsOnly(q)}, tenantArgs...)...)
 		if err != nil {
 			return nil, err
@@ -118,7 +118,7 @@ func search(c *Ctx) (any, error) {
 		}
 	}
 	if members {
-		rows, err := c.db.Query(memberCols+`lower(u.email)=lower(?)`+memberCond+` ORDER BY u.id LIMIT 3`, append([]any{q}, memberArgs...)...)
+		rows, err := c.DB.Query(memberCols+`lower(u.email)=lower(?)`+memberCond+` ORDER BY u.id LIMIT 3`, append([]any{q}, memberArgs...)...)
 		if err != nil {
 			return nil, err
 		}
@@ -128,7 +128,7 @@ func search(c *Ctx) (any, error) {
 	}
 	pattern := likePrefix(q)
 	if tenants {
-		rows, err := c.db.Query(tenantCols+`(t.name LIKE ? ESCAPE '\' OR t.slug LIKE ? ESCAPE '\')`+tenantCond+` ORDER BY t.name LIMIT ?`,
+		rows, err := c.DB.Query(tenantCols+`(t.name LIKE ? ESCAPE '\' OR t.slug LIKE ? ESCAPE '\')`+tenantCond+` ORDER BY t.name LIMIT ?`,
 			append(append([]any{pattern, pattern}, tenantArgs...), searchPerKind)...)
 		if err != nil {
 			return nil, err
@@ -138,7 +138,7 @@ func search(c *Ctx) (any, error) {
 		}
 	}
 	if members {
-		rows, err := c.db.Query(memberCols+`(u.name LIKE ? ESCAPE '\' OR u.email LIKE ? ESCAPE '\')`+memberCond+` ORDER BY u.name LIMIT ?`,
+		rows, err := c.DB.Query(memberCols+`(u.name LIKE ? ESCAPE '\' OR u.email LIKE ? ESCAPE '\')`+memberCond+` ORDER BY u.name LIMIT ?`,
 			append(append([]any{pattern, pattern}, memberArgs...), searchPerKind)...)
 		if err != nil {
 			return nil, err

@@ -3,6 +3,8 @@ package main
 import (
 	"database/sql"
 	"time"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
 // roleSeed is a custom role of one tenant: its base role and its own grants and denials.
@@ -67,7 +69,7 @@ func buildPeople(g *gen, all []*tenantSeed) *peopleSet {
 	for _, d := range demoAccounts {
 		if d.Kind == "staff" {
 			seen := g.at(g.day(rng.IntN(3)))
-			add(person{kind: "staff", staffRole: d.Role, email: d.Email, name: d.Name, hash: hashPassword(d.Password, seedSalt(d.Email)),
+			add(person{kind: "staff", staffRole: d.Role, email: d.Email, name: d.Name, hash: klar.HashPassword(d.Password),
 				active: true, mfa: "totp", seen: &seen, created: g.at(g.day(500 + rng.IntN(200)))})
 		}
 	}
@@ -150,7 +152,7 @@ func buildMembers(g *gen, ps *peopleSet, t *tenantSeed, add func(person) int, de
 		}
 		for _, d := range demoAccounts {
 			if d.Tenant == "nordlys" {
-				member(d.Name, d.Email, role(d), true, hashPassword(d.Password, seedSalt(d.Email)))
+				member(d.Name, d.Email, role(d), true, klar.HashPassword(d.Password))
 				used[asciiLower(d.Name)]++
 			}
 		}

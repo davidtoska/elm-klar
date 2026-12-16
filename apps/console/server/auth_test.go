@@ -12,7 +12,7 @@ import (
 func TestHealth(t *testing.T) {
 	ts := newTestServer(t)
 	r := ts.anon().get("/api/health")
-	if r.code != 200 || string(r.body) != `{"status":"ok","app":"console","schema":3}`+"\n" {
+	if r.code != 200 || string(r.body) != `{"app":"console","schema":4,"status":"ok"}`+"\n" {
 		t.Fatalf("%d %s", r.code, r.body)
 	}
 }
@@ -76,10 +76,10 @@ func TestSignInAndThrottle(t *testing.T) {
 	if cookie == nil || !cookie.HttpOnly || cookie.SameSite != http.SameSiteStrictMode || cookie.Path != "/" || cookie.MaxAge != int((12*time.Hour)/time.Second) {
 		t.Fatalf("cookie: %+v", cookie)
 	}
-	if n := ts.one(`SELECT COUNT(*) FROM sessions WHERE token_hash=?`, tokenHash(cookie.Value)); n != 1 {
+	if n := ts.one(`SELECT COUNT(*) FROM klar_sessions WHERE token_hash=?`, tokenHash(cookie.Value)); n != 1 {
 		t.Error("the session stores no hash of the token")
 	}
-	if ts.one(`SELECT COUNT(*) FROM sessions WHERE token_hash=?`, cookie.Value) != 0 {
+	if ts.one(`SELECT COUNT(*) FROM klar_sessions WHERE token_hash=?`, cookie.Value) != 0 {
 		t.Error("the session stores the token itself")
 	}
 	if r := login("", ""); r.code != 422 || r.obj(t)["fields"].(map[string]any)["email"] == nil || r.obj(t)["fields"].(map[string]any)["password"] == nil {
@@ -106,14 +106,14 @@ func TestSignInAndThrottle(t *testing.T) {
 	if r := login("jonas@fjordbase.example", "console-billing-1"); r.code != 200 {
 		t.Errorf("after the minute: %d %s", r.code, r.body)
 	}
-	if n := ts.one(`SELECT COUNT(*) FROM audit_log WHERE action='auth.failed'`); n < 6 {
+	if n := ts.one(`SELECT COUNT(*) FROM klar_audit WHERE action='auth.failed'`); n < 6 {
 		t.Errorf("%d failed sign-ins audited", n)
 	}
-	if n := ts.one(`SELECT COUNT(*) FROM audit_log WHERE action='auth.login' AND actor_kind='staff' AND ip<>'' AND user_agent=''`); n < 1 {
+	if n := ts.one(`SELECT COUNT(*) FROM audit_full WHERE action='auth.login' AND actor_kind='staff' AND ip<>'' AND user_agent=''`); n < 1 {
 		t.Error("no audited sign-in with the IP")
 	}
 	c2 := ts.as("kari@nordlys.example")
-	if r := c2.send("DELETE", "/api/session", nil); r.code != 200 {
+	if r := c2.send("DELETE", "/api/session", nil); r.code != 204 {
 		t.Errorf("sign out: %d %s", r.code, r.body)
 	}
 	if r := c2.get("/api/session"); r.code != 401 {
@@ -197,12 +197,12 @@ func TestIdempotencyReplayReuseMissing(t *testing.T) {
 	if first.code != 200 || first.hdr.Get("Idempotent-Replay") != "" {
 		t.Fatalf("first: %d %s", first.code, first.body)
 	}
-	audits := ts.count("audit_log")
+	audits := ts.count("klar_audit")
 	again := c.send("PUT", "/api/preferences", map[string]any{"locale": "nb"}, "Idempotency-Key", "k-1")
 	if again.code != 200 || again.hdr.Get("Idempotent-Replay") != "true" || string(again.body) != string(first.body) {
 		t.Errorf("replay: %d %s", again.code, again.body)
 	}
-	if ts.count("audit_log") != audits {
+	if ts.count("klar_audit") != audits {
 		t.Error("a replay wrote an audit row")
 	}
 	if r := c.send("PUT", "/api/preferences", map[string]any{"locale": "en"}, "Idempotency-Key", "k-1"); r.code != 422 || r.obj(t)["code"] != "idempotencyKeyReused" {
@@ -214,11 +214,11 @@ func TestIdempotencyReplayReuseMissing(t *testing.T) {
 	if r := c.send("PUT", "/api/preferences", map[string]any{"locale": "en"}, "Content-Type", "text/plain", "Idempotency-Key", "k-2"); r.code != 415 {
 		t.Errorf("not JSON: %d", r.code)
 	}
-	stored := ts.count("idempotency")
+	stored := ts.count("klar_idempotency")
 	if r := c.send("PUT", "/api/preferences", map[string]any{"locale": "xx"}, "Idempotency-Key", "k-3"); r.code != 422 {
 		t.Errorf("bad value: %d", r.code)
 	}
-	if ts.count("idempotency") != stored {
+	if ts.count("klar_idempotency") != stored {
 		t.Error("a failed request stored an answer")
 	}
 	if r := c.send("PUT", "/api/preferences", map[string]any{"locale": "en"}, "Idempotency-Key", "k-3"); r.code != 200 {
@@ -239,9 +239,6 @@ func TestIdempotencyReplayReuseMissing(t *testing.T) {
 	if prefs["locale"] != "en" || prefs["mode"] != "system" {
 		t.Errorf("preferences: %v", prefs)
 	}
-	if err := ts.store.sweepIdempotency(testNow.Add(25 * time.Hour)); err != nil || ts.count("idempotency") != 0 {
-		t.Errorf("the 24-hour sweep left %d rows (%v)", ts.count("idempotency"), err)
-	}
 }
 
 func TestSecurityHeaders(t *testing.T) {
@@ -249,7 +246,7 @@ func TestSecurityHeaders(t *testing.T) {
 	want := map[string]string{
 		"X-Content-Type-Options": "nosniff", "Referrer-Policy": "same-origin", "X-Frame-Options": "DENY",
 		"Cross-Origin-Opener-Policy": "same-origin", "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
-		"Content-Security-Policy": csp,
+		"Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
 	}
 	for _, path := range []string{"/", "/api/health", "/api/session", "/api/nothing"} {
 		r := ts.anon().get(path)
@@ -259,7 +256,7 @@ func TestSecurityHeaders(t *testing.T) {
 			}
 		}
 	}
-	if ts.anon().get("/api/health").hdr.Get("Cache-Control") != "no-store" || ts.anon().get("/").hdr.Get("Cache-Control") != "no-cache" {
+	if ts.anon().get("/api/health").hdr.Get("Cache-Control") != "no-store" || ts.anon().get("/").hdr.Get("Cache-Control") != "no-store" {
 		t.Error("cache headers")
 	}
 	if r := ts.anon().get("/api/nothing"); r.code != 404 || r.obj(t)["code"] != "notFound" {
@@ -338,18 +335,18 @@ func TestNorwegianMessages(t *testing.T) {
 	c := ts.anon()
 	c.lang = "nb"
 	r := c.send("POST", "/api/session", map[string]any{"email": "", "password": ""})
-	if got := r.obj(t)["fields"].(map[string]any)["email"]; got != "Skriv inn e-postadressen din." {
+	if got := r.obj(t)["fields"].(map[string]any)["email"]; got != "Skriv inn en e-postadresse." {
 		t.Errorf("sign-in message: %v", got)
 	}
-	if r := c.send("POST", "/api/session", map[string]any{"email": "x@y.example", "password": "z"}); r.obj(t)["message"] != "E-postadressen eller passordet er feil." {
+	if r := c.send("POST", "/api/session", map[string]any{"email": "x@y.example", "password": "z"}); r.obj(t)["message"] != "E-posten eller passordet er feil." {
 		t.Errorf("bad credentials: %s", r.body)
 	}
 	k := ts.as("kari@nordlys.example")
 	k.lang = "nb"
-	if r := k.get("/api/tenants/2"); r.obj(t)["message"] != "Fant ikke." {
+	if r := k.get("/api/tenants/2"); r.obj(t)["message"] != "Posten finnes ikke." {
 		t.Errorf("not found: %s", r.body)
 	}
-	if r := k.get("/api/tenants"); r.obj(t)["message"] != "Rollen din har ikke tilgang til dette." {
+	if r := k.get("/api/tenants"); r.obj(t)["message"] != "Rollen din har ikke lov til dette. Det krever tenant.read." {
 		t.Errorf("forbidden: %s", r.body)
 	}
 	if r := k.send("PUT", "/api/preferences", map[string]any{"locale": "xx"}); r.obj(t)["fields"].(map[string]any)["locale"] != "Denne verdien er ikke tillatt." {

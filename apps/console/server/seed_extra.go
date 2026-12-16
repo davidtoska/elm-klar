@@ -132,14 +132,22 @@ func seedIP(g *gen) string {
 	return fmt.Sprintf("203.0.113.%d", 1+g.rng.IntN(254))
 }
 
+// sessionLifetime is klar's: a seeded session ends with it.
+const sessionLifetime = 12 * time.Hour
+
 // insertSessions writes the sessions: each demo user has three; the rest belong to active users.
 // Their tokens are not known, so none of them can be used to sign in.
 func insertSessions(tx *sql.Tx, g *gen, size seedSize, ps *peopleSet) error {
-	st, err := tx.Prepare(`INSERT INTO sessions(token_hash,user_id,created_at,expires_at,last_seen_at,ip,user_agent) VALUES(?,?,?,?,?,?,?)`)
+	st, err := tx.Prepare(`INSERT INTO klar_sessions(token_hash,user_id,created_at,expires_at) VALUES(?,?,?,?)`)
 	if err != nil {
 		return err
 	}
 	defer st.Close()
+	info, err := tx.Prepare(`INSERT INTO session_info(token_hash,last_seen_at,ip,user_agent) VALUES(?,?,?,?)`)
+	if err != nil {
+		return err
+	}
+	defer info.Close()
 	demo := map[string]bool{}
 	for _, d := range demoAccounts {
 		demo[d.Email] = true
@@ -169,8 +177,10 @@ func insertSessions(tx *sql.Tx, g *gen, size seedSize, ps *peopleSet) error {
 		if (i%5 != 4 || i < 24) && expires.Before(g.today.Add(13*time.Hour)) {
 			expires = g.today.Add(13 * time.Hour) // the recent sessions are still listed during the seed's day
 		}
-		if _, err := st.Exec(seedToken("session", i), p.id, stamp(created), stamp(expires), stamp(seen),
-			seedIP(g), userAgents[g.rng.IntN(len(userAgents))]); err != nil {
+		if _, err := st.Exec(seedToken("session", i), p.id, stamp(created), stamp(expires)); err != nil {
+			return err
+		}
+		if _, err := info.Exec(seedToken("session", i), stamp(seen), seedIP(g), userAgents[g.rng.IntN(len(userAgents))]); err != nil {
 			return err
 		}
 	}
@@ -266,15 +276,8 @@ func insertCoreAudit(tx *sql.Tx, g *gen, size seedSize, all []*tenantSeed, ps *p
 		push(at, r)
 	}
 	sort.SliceStable(rows, func(i, j int) bool { return rows[i].at.Before(rows[j].at) })
-	st, err := tx.Prepare(`INSERT INTO audit_log(at,user_id,user_name,action,entity,entity_id,summary,detail,idempotency_key,tenant_id,actor_kind,ip,user_agent,on_behalf_of_id,on_behalf_of_name)
-VALUES(?,?,?,?,?,?,?,'','',?,?,?,?,NULL,'')`)
-	if err != nil {
-		return err
-	}
-	defer st.Close()
 	for _, a := range rows {
-		r := a.row
-		if _, err := st.Exec(stamp(a.at), r.UserID, r.UserName, r.Action, r.Entity, nullID(r.EntityID), r.Summary, nullID(r.TenantID), r.ActorKind, a.ip, a.ua); err != nil {
+		if err := insertAudit(tx, a.at, a.row, a.ip, a.ua, ""); err != nil {
 			return err
 		}
 	}

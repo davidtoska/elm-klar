@@ -1,6 +1,7 @@
 package main
 
 import (
+	"database/sql"
 	"fmt"
 	"strings"
 	"unicode/utf8"
@@ -28,8 +29,8 @@ type roleSet struct {
 }
 
 func (c *Ctx) loadRoles() (*roleSet, error) {
-	t := c.tenantID
-	rows, err := c.db.Query(`SELECT r.id,r.key,r.name,r.description,r.tenant_id IS NULL,COALESCE(r.base_role_id,0),r.version,
+	t := c.Tenant()
+	rows, err := c.DB.Query(`SELECT r.id,r.key,r.name,r.description,r.tenant_id IS NULL,COALESCE(r.base_role_id,0),r.version,
 (SELECT COUNT(*) FROM users u WHERE u.role_id=r.id AND u.tenant_id=? AND u.kind='member'),
 (SELECT COUNT(*) FROM users u WHERE u.role_id=r.id AND u.tenant_id=? AND u.kind='member' AND u.active=1)
 FROM roles r WHERE r.tenant_id IS NULL OR r.tenant_id=? ORDER BY r.tenant_id IS NOT NULL, r.id`, t, t, t)
@@ -51,7 +52,7 @@ FROM roles r WHERE r.tenant_id IS NULL OR r.tenant_id=? ORDER BY r.tenant_id IS 
 		return nil, err
 	}
 	_ = rows.Close()
-	grants, err := c.db.Query(`SELECT rp.role_id,rp.permission,rp.access FROM role_permissions rp JOIN roles r ON r.id=rp.role_id WHERE r.tenant_id IS NULL OR r.tenant_id=?`, t)
+	grants, err := c.DB.Query(`SELECT rp.role_id,rp.permission,rp.access FROM role_permissions rp JOIN roles r ON r.id=rp.role_id WHERE r.tenant_id IS NULL OR r.tenant_id=?`, t)
 	if err != nil {
 		return nil, err
 	}
@@ -175,7 +176,7 @@ func getMatrix(c *Ctx) (any, error) { return c.matrixAnswer() }
 
 // getRole: GET T/roles/{id} (role.read). A role of another tenant is 404.
 func getRole(c *Ctx) (any, error) {
-	id, err := c.pathID("id")
+	id, err := c.PathID("id")
 	if err != nil {
 		return nil, err
 	}
@@ -185,7 +186,7 @@ func getRole(c *Ctx) (any, error) {
 	}
 	m := s.byID[id]
 	if m == nil {
-		return nil, fail(404, "notFound", c.msgNotFound())
+		return nil, c.NotFound()
 	}
 	return map[string]any{"role": c.roleItem(s, m)}, nil
 }
@@ -204,48 +205,48 @@ type matrixBody struct {
 // checkChanges validates the changes of a save or an impact question. A system role is
 // refused, an unknown permission is 422 on its row, and a role of another tenant is 404.
 func (c *Ctx) checkChanges(s *roleSet, in matrixBody) error {
-	v := fieldErrors{}
+	v := c.Fields()
 	if len(in.Changes) == 0 {
-		v.add("changes", c.say("Choose at least one change.", "Velg minst én endring."))
+		v.Add("changes", "Choose at least one change.", "Velg minst én endring.")
 	}
 	if len(in.Changes) > 2000 {
-		v.add("changes", c.say("Too many changes at once.", "For mange endringer på én gang."))
+		v.Add("changes", "Too many changes at once.", "For mange endringer på én gang.")
 	}
-	if err := v.err(); err != nil {
+	if err := v.Err(); err != nil {
 		return err
 	}
 	for i, ch := range in.Changes {
 		m := s.byID[ch.RoleID]
 		if m == nil {
-			return fail(404, "notFound", c.msgNotFound())
+			return c.NotFound()
 		}
 		if m.System {
-			return fail(422, "roleLocked", c.say("The role "+m.Name+" is a system role and cannot be changed.", "Rollen "+m.Name+" er en systemrolle og kan ikke endres."))
+			return c.Fail(422, "roleLocked", "The role "+m.Name+" is a system role and cannot be changed.", "Rollen "+m.Name+" er en systemrolle og kan ikke endres.")
 		}
 		field := fmt.Sprintf("changes.%d.", i)
 		if !isTenantPermission(ch.Permission) {
-			v.add(field+"permission", c.say("Unknown permission.", "Ukjent tilgang."))
+			v.Add(field+"permission", "Unknown permission.", "Ukjent tilgang.")
 		}
 		if ch.Access != "granted" && ch.Access != "denied" && ch.Access != "inherit" {
-			v.add(field+"access", c.say("Use granted, denied or inherit.", "Bruk granted, denied eller inherit."))
+			v.Add(field+"access", "Use granted, denied or inherit.", "Bruk granted, denied eller inherit.")
 		}
 	}
-	return v.err()
+	return v.Err()
 }
 
 // selfLockout refuses a change that takes Manage roles away from the caller's own role.
 func (c *Ctx) selfLockout(before, after *roleSet) error {
-	if c.user.Kind != "member" {
+	if c.User.Kind != "member" {
 		return nil
 	}
-	b, a := before.byID[c.user.RoleID], after.byID[c.user.RoleID]
+	b, a := before.byID[c.User.RoleID], after.byID[c.User.RoleID]
 	if b == nil || a == nil {
 		return nil
 	}
 	if before.effective(b)["role.manage"] && !after.effective(a)["role.manage"] {
-		return fail(422, "selfLockout", c.say(
+		return c.Fail(422, "selfLockout",
 			"You cannot remove role.manage from your own role ("+b.Name+").",
-			"Du kan ikke fjerne role.manage fra din egen rolle ("+b.Name+")."))
+			"Du kan ikke fjerne role.manage fra din egen rolle ("+b.Name+").")
 	}
 	return nil
 }
@@ -254,7 +255,7 @@ func (c *Ctx) selfLockout(before, after *roleSet) error {
 // version must be the one the page read.
 func putMatrix(c *Ctx) (any, error) {
 	var in matrixBody
-	if err := c.decode(&in); err != nil {
+	if err := c.Decode(&in); err != nil {
 		return nil, err
 	}
 	s, err := c.loadRoles()
@@ -271,7 +272,7 @@ func putMatrix(c *Ctx) (any, error) {
 				return nil, err
 			}
 			return nil, &Problem{Status: 409, Code: "conflict", Fields: map[string]string{}, Current: current,
-				Message: c.say("Someone else changed these roles. Reload the matrix and try again.", "Noen andre har endret disse rollene. Last matrisen på nytt og prøv igjen.")}
+				Message: c.Say("Someone else changed these roles. Reload the matrix and try again.", "Noen andre har endret disse rollene. Last matrisen på nytt og prøv igjen.")}
 		}
 	}
 	if err := c.selfLockout(s, s.with(in.Changes)); err != nil {
@@ -281,9 +282,9 @@ func putMatrix(c *Ctx) (any, error) {
 	var order []int64
 	for _, ch := range in.Changes {
 		if ch.Access == "inherit" {
-			_, err = c.db.Exec(`DELETE FROM role_permissions WHERE role_id=? AND permission=?`, ch.RoleID, ch.Permission)
+			_, err = c.DB.Exec(`DELETE FROM role_permissions WHERE role_id=? AND permission=?`, ch.RoleID, ch.Permission)
 		} else {
-			_, err = c.db.Exec(`INSERT INTO role_permissions(role_id,permission,access) VALUES(?,?,?) ON CONFLICT(role_id,permission) DO UPDATE SET access=excluded.access`,
+			_, err = c.DB.Exec(`INSERT INTO role_permissions(role_id,permission,access) VALUES(?,?,?) ON CONFLICT(role_id,permission) DO UPDATE SET access=excluded.access`,
 				ch.RoleID, ch.Permission, ch.Access)
 		}
 		if err != nil {
@@ -296,7 +297,7 @@ func putMatrix(c *Ctx) (any, error) {
 	}
 	names := []string{}
 	for _, id := range order {
-		if _, err := c.db.Exec(`UPDATE roles SET version=version+1 WHERE id=?`, id); err != nil {
+		if _, err := c.DB.Exec(`UPDATE roles SET version=version+1 WHERE id=?`, id); err != nil {
 			return nil, err
 		}
 		names = append(names, s.byID[id].Name)
@@ -305,7 +306,7 @@ func putMatrix(c *Ctx) (any, error) {
 	for _, ch := range in.Changes {
 		detail = append(detail, change{Field: s.byID[ch.RoleID].Name + ": " + ch.Permission, From: nil, To: ch.Access})
 	}
-	if err := c.audit("role.matrix", "role", 0, fmt.Sprintf("%s changed %d permissions of %s", c.user.Name, len(in.Changes), strings.Join(names, ", ")), changes(detail...)); err != nil {
+	if err := c.audit("role.matrix", "role", 0, fmt.Sprintf("%s changed %d permissions of %s", c.User.Name, len(in.Changes), strings.Join(names, ", ")), changes(detail...)); err != nil {
 		return nil, err
 	}
 	return c.matrixAnswer()
@@ -315,7 +316,7 @@ func putMatrix(c *Ctx) (any, error) {
 // would do: per change the members whose access really changes, and warnings.
 func matrixImpact(c *Ctx) (any, error) {
 	var in matrixBody
-	if err := c.decode(&in); err != nil {
+	if err := c.Decode(&in); err != nil {
 		return nil, err
 	}
 	s, err := c.loadRoles()
@@ -355,7 +356,7 @@ func matrixImpact(c *Ctx) (any, error) {
 			}
 		}
 		if !others {
-			warnings = append(warnings, c.say("Nobody but Owner would hold "+p+".", "Ingen andre enn eieren ville ha "+p+"."))
+			warnings = append(warnings, c.Say("Nobody but Owner would hold "+p+".", "Ingen andre enn eieren ville ha "+p+"."))
 		}
 	}
 	return map[string]any{"items": items, "membersAffected": total, "warnings": warnings}, nil
@@ -371,23 +372,23 @@ type roleBody struct {
 
 func (c *Ctx) checkRoleBody(s *roleSet, in *roleBody, self int64) error {
 	in.Name, in.Description = strings.TrimSpace(in.Name), strings.TrimSpace(in.Description)
-	v := fieldErrors{}
+	v := c.Fields()
 	if n := utf8.RuneCountInString(in.Name); n < 1 || n > 60 {
-		v.add("name", c.say("Enter a name of 1 to 60 characters.", "Skriv inn et navn på 1 til 60 tegn."))
+		v.Add("name", "Enter a name of 1 to 60 characters.", "Skriv inn et navn på 1 til 60 tegn.")
 	} else {
 		for _, m := range s.list {
 			if m.ID != self && strings.EqualFold(m.Name, in.Name) {
-				v.add("name", c.say("A role with this name exists.", "Det finnes en rolle med dette navnet."))
+				v.Add("name", "A role with this name exists.", "Det finnes en rolle med dette navnet.")
 			}
 		}
 	}
 	if utf8.RuneCountInString(in.Description) > 200 {
-		v.add("description", c.say("Use at most 200 characters.", "Bruk høyst 200 tegn."))
+		v.Add("description", "Use at most 200 characters.", "Bruk høyst 200 tegn.")
 	}
 	if b := s.byID[in.BaseRoleID]; b == nil || !b.System {
-		v.add("baseRoleId", c.say("Choose one of the system roles as the base.", "Velg en av systemrollene som grunnlag."))
+		v.Add("baseRoleId", "Choose one of the system roles as the base.", "Velg en av systemrollene som grunnlag.")
 	}
-	return v.err()
+	return v.Err()
 }
 
 func roleKeyOf(name string) string {
@@ -412,7 +413,7 @@ func roleKeyOf(name string) string {
 // createRole: POST T/roles (role.manage).
 func createRole(c *Ctx) (any, error) {
 	var in roleBody
-	if err := c.decode(&in); err != nil {
+	if err := c.Decode(&in); err != nil {
 		return nil, err
 	}
 	s, err := c.loadRoles()
@@ -430,7 +431,7 @@ func createRole(c *Ctx) (any, error) {
 	for i := 2; taken[key]; i++ {
 		key = fmt.Sprintf("%s-%d", roleKeyOf(in.Name), i)
 	}
-	res, err := c.db.Exec(`INSERT INTO roles(tenant_id,key,name,description,base_role_id) VALUES(?,?,?,?,?)`, c.tenantID, key, in.Name, in.Description, in.BaseRoleID)
+	res, err := c.DB.Exec(`INSERT INTO roles(tenant_id,key,name,description,base_role_id) VALUES(?,?,?,?,?)`, c.Tenant(), key, in.Name, in.Description, in.BaseRoleID)
 	if err != nil {
 		return nil, err
 	}
@@ -438,10 +439,10 @@ func createRole(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := c.audit("role.create", "role", id, c.user.Name+" created the role "+in.Name, changes(change{Field: "name", From: nil, To: in.Name})); err != nil {
+	if err := c.audit("role.create", "role", id, c.User.Name+" created the role "+in.Name, changes(change{Field: "name", From: nil, To: in.Name})); err != nil {
 		return nil, err
 	}
-	c.status = 201
+	c.Status = 201
 	return c.roleAnswer(id)
 }
 
@@ -452,19 +453,19 @@ func (c *Ctx) roleAnswer(id int64) (any, error) {
 	}
 	m := s.byID[id]
 	if m == nil {
-		return nil, fail(404, "notFound", c.msgNotFound())
+		return nil, c.NotFound()
 	}
 	return map[string]any{"role": c.roleItem(s, m)}, nil
 }
 
 // putRole: PUT T/roles/{id} (role.manage): name, description and base, with the version read.
 func putRole(c *Ctx) (any, error) {
-	id, err := c.pathID("id")
+	id, err := c.PathID("id")
 	if err != nil {
 		return nil, err
 	}
 	var in roleBody
-	if err := c.decode(&in); err != nil {
+	if err := c.Decode(&in); err != nil {
 		return nil, err
 	}
 	s, err := c.loadRoles()
@@ -473,10 +474,10 @@ func putRole(c *Ctx) (any, error) {
 	}
 	m := s.byID[id]
 	if m == nil {
-		return nil, fail(404, "notFound", c.msgNotFound())
+		return nil, c.NotFound()
 	}
 	if m.System {
-		return nil, fail(422, "roleLocked", c.say("The role "+m.Name+" is a system role and cannot be changed.", "Rollen "+m.Name+" er en systemrolle og kan ikke endres."))
+		return nil, c.Fail(422, "roleLocked", "The role "+m.Name+" is a system role and cannot be changed.", "Rollen "+m.Name+" er en systemrolle og kan ikke endres.")
 	}
 	if err := c.checkRoleBody(s, &in, id); err != nil {
 		return nil, err
@@ -487,7 +488,7 @@ func putRole(c *Ctx) (any, error) {
 			return nil, err
 		}
 		return nil, &Problem{Status: 409, Code: "conflict", Fields: map[string]string{}, Current: current,
-			Message: c.say("Someone else changed this role. Reload and try again.", "Noen andre har endret denne rollen. Last inn på nytt og prøv igjen.")}
+			Message: c.Say("Someone else changed this role. Reload and try again.", "Noen andre har endret denne rollen. Last inn på nytt og prøv igjen.")}
 	}
 	var cs []change
 	if in.Name != m.Name {
@@ -500,7 +501,7 @@ func putRole(c *Ctx) (any, error) {
 		cs = append(cs, change{Field: "base", From: s.byID[m.Base].Name, To: s.byID[in.BaseRoleID].Name})
 	}
 	if len(cs) > 0 {
-		if _, err := c.db.Exec(`UPDATE roles SET name=?,description=?,base_role_id=?,version=version+1 WHERE id=?`, in.Name, in.Description, in.BaseRoleID, id); err != nil {
+		if _, err := c.DB.Exec(`UPDATE roles SET name=?,description=?,base_role_id=?,version=version+1 WHERE id=?`, in.Name, in.Description, in.BaseRoleID, id); err != nil {
 			return nil, err
 		}
 		after := s.with(nil)
@@ -509,7 +510,7 @@ func putRole(c *Ctx) (any, error) {
 			return nil, err
 		}
 	}
-	if err := c.audit("role.update", "role", id, c.user.Name+" changed the role "+m.Name, changes(cs...)); err != nil {
+	if err := c.audit("role.update", "role", id, c.User.Name+" changed the role "+m.Name, changes(cs...)); err != nil {
 		return nil, err
 	}
 	return c.roleAnswer(id)
@@ -518,7 +519,7 @@ func putRole(c *Ctx) (any, error) {
 // deleteRole: DELETE T/roles/{id} (role.manage). A role that members or open invitations
 // still use is 409 roleInUse with the count; old invitations keep the base role.
 func deleteRole(c *Ctx) (any, error) {
-	id, err := c.pathID("id")
+	id, err := c.PathID("id")
 	if err != nil {
 		return nil, err
 	}
@@ -528,32 +529,32 @@ func deleteRole(c *Ctx) (any, error) {
 	}
 	m := s.byID[id]
 	if m == nil {
-		return nil, fail(404, "notFound", c.msgNotFound())
+		return nil, c.NotFound()
 	}
 	if m.System {
-		return nil, fail(422, "roleLocked", c.say("The role "+m.Name+" is a system role and cannot be deleted.", "Rollen "+m.Name+" er en systemrolle og kan ikke slettes."))
+		return nil, c.Fail(422, "roleLocked", "The role "+m.Name+" is a system role and cannot be deleted.", "Rollen "+m.Name+" er en systemrolle og kan ikke slettes.")
 	}
 	var pending int
-	if err := c.db.QueryRow(`SELECT COUNT(*) FROM invitations WHERE role_id=? AND status='pending'`, id).Scan(&pending); err != nil {
+	if err := c.DB.QueryRow(`SELECT COUNT(*) FROM invitations WHERE role_id=? AND status='pending'`, id).Scan(&pending); err != nil {
 		return nil, err
 	}
 	if n := m.Members + pending; n > 0 {
-		p := fail(409, "roleInUse", c.say(
+		p := c.Fail(409, "roleInUse",
 			fmt.Sprintf("%d members or open invitations still use this role. Give them another role first.", n),
-			fmt.Sprintf("%d medlemmer eller åpne invitasjoner bruker fortsatt denne rollen. Gi dem en annen rolle først.", n))).(*Problem)
+			fmt.Sprintf("%d medlemmer eller åpne invitasjoner bruker fortsatt denne rollen. Gi dem en annen rolle først.", n))
 		p.Current = map[string]any{"count": n, "members": m.Members, "invitations": pending}
 		return nil, p
 	}
-	if _, err := c.db.Exec(`UPDATE invitations SET role_id=? WHERE role_id=?`, m.Base, id); err != nil {
+	if _, err := c.DB.Exec(`UPDATE invitations SET role_id=? WHERE role_id=?`, m.Base, id); err != nil {
 		return nil, err
 	}
-	if _, err := c.db.Exec(`DELETE FROM role_permissions WHERE role_id=?`, id); err != nil {
+	if _, err := c.DB.Exec(`DELETE FROM role_permissions WHERE role_id=?`, id); err != nil {
 		return nil, err
 	}
-	if _, err := c.db.Exec(`DELETE FROM roles WHERE id=?`, id); err != nil {
+	if _, err := c.DB.Exec(`DELETE FROM roles WHERE id=?`, id); err != nil {
 		return nil, err
 	}
-	if err := c.audit("role.delete", "role", id, c.user.Name+" deleted the role "+m.Name, nil); err != nil {
+	if err := c.audit("role.delete", "role", id, c.User.Name+" deleted the role "+m.Name, nil); err != nil {
 		return nil, err
 	}
 	return map[string]any{"ok": true}, nil
@@ -562,31 +563,30 @@ func deleteRole(c *Ctx) (any, error) {
 // memberOptions: GET T/members/options?q= (member.read): at most 25 active members for a
 // picker, by name or email, optionally leaving out those who already hold a role.
 func memberOptions(c *Ctx) (any, error) {
-	l := newList(`u.id,u.name,u.email,COALESCE(r.name,'')`, memberFrom, `u.id`, map[string]string{"name": `u.name COLLATE NOCASE`}, "name", "asc")
-	l.and(`u.tenant_id = ? AND u.kind = 'member' AND u.active = 1`, c.tenantID)
-	l.like(c.str("q"), "u.name", "u.email")
-	if v := c.str("notRole"); v != "" {
+	l := newList(c, `u.id,u.name,u.email,COALESCE(r.name,'')`, memberFrom, `u.id`, map[string]string{"name": `u.name COLLATE NOCASE`}, "name", "asc")
+	l.Where(`u.tenant_id = ? AND u.kind = 'member' AND u.active = 1`, c.Tenant())
+	l.Search(c.Param("q"), "u.name", "u.email")
+	if v := c.Param("notRole"); v != "" {
 		var id int64
 		if _, err := fmt.Sscan(v, &id); err != nil {
-			return nil, fieldErrors{"notRole": c.say("Not a role.", "Ikke en rolle.")}.err()
+			return nil, c.Invalid("notRole", "Not a role.", "Ikke en rolle.")
 		}
-		l.and(`COALESCE(u.role_id,0) <> ?`, id)
+		l.Where(`COALESCE(u.role_id,0) <> ?`, id)
 	}
-	rows, err := c.db.Query(`SELECT `+l.columns+` FROM `+l.from+l.clause()+` ORDER BY u.name COLLATE NOCASE, u.id LIMIT 25`, l.args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	items := []map[string]any{}
-	for rows.Next() {
+	_, err := c.All(&l.List, 25, func(rows *sql.Rows) error {
 		var id int64
 		var name, email, role string
 		if err := rows.Scan(&id, &name, &email, &role); err != nil {
-			return nil, err
+			return err
 		}
 		items = append(items, map[string]any{"id": id, "name": name, "email": email, "roleName": role})
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
-	return map[string]any{"items": items}, rows.Err()
+	return map[string]any{"items": items}, nil
 }
 
 // effectiveOf lists a member's permissions with where each comes from: the role's name, or

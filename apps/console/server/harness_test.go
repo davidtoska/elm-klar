@@ -12,9 +12,11 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
-func init() { pbkdf2Rounds = 1000 }
+func init() { klar.PasswordRounds = 1000 }
 
 // testToday is the seed's date; testNow is the server clock of every test.
 var (
@@ -69,18 +71,18 @@ func smallSeedFile(t testing.TB) string {
 			return
 		}
 		seedDir, seedPath = dir, filepath.Join(dir, "seed.sqlite")
-		store, err := openStore(seedPath)
+		srv, err := newServer(seedPath, testConfig(true))
 		if err != nil {
 			seedErr = err
 			return
 		}
 		started := time.Now()
-		seedErr = seedDemo(store, testToday, smallSeed)
+		seedErr = seedDemo(srv.store, testToday, smallSeed)
 		seedElapsed = time.Since(started)
-		if _, err := store.db.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`); err != nil && seedErr == nil {
+		if _, err := srv.store.db.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`); err != nil && seedErr == nil {
 			seedErr = err
 		}
-		_ = store.db.Close()
+		_ = srv.app.Close()
 	})
 	if seedErr != nil {
 		t.Fatalf("seed: %v", seedErr)
@@ -99,15 +101,14 @@ func testConfig(demo bool) config {
 }
 
 func serverOn(t testing.TB, path string, cfg config) *testServer {
-	store, err := openStore(path)
+	srv, err := newServer(path, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = store.db.Close() })
-	srv := newServer(store, cfg)
+	t.Cleanup(func() { _ = srv.app.Close() })
 	srv.now = func() time.Time { return testNow }
 	srv.hit = hits.record
-	return &testServer{t: t, srv: srv, store: store}
+	return &testServer{t: t, srv: srv, store: srv.store}
 }
 
 // newTestServer copies the seeded file and opens it, with --demo.

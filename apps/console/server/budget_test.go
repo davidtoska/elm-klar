@@ -74,8 +74,8 @@ func TestFullSeedTimeAndSize(t *testing.T) {
 	if took > 60*time.Second {
 		t.Errorf("full seed took %s", took)
 	}
-	if n := ts.count("audit_log"); n < 20000 {
+	if n := ts.count("klar_audit"); n < 20000 {
 		t.Errorf("%d audit rows", n)
 	}
-	t.Logf("full seed %s, %d audit rows", took.Round(time.Millisecond), ts.count("audit_log"))
+	t.Logf("full seed %s, %d audit rows", took.Round(time.Millisecond), ts.count("klar_audit"))
 }

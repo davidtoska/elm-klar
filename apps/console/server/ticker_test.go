@@ -36,7 +36,7 @@ func TestSimulate300StepsKeepsInvariants(t *testing.T) {
 	rng := rand.New(rand.NewPCG(42, 9))
 	now := testNow
 	ts.checkInvariants(t, now, "before")
-	auditBefore := ts.count("audit_log")
+	auditBefore := ts.count("klar_audit")
 	acceptedBefore := ts.one(`SELECT COUNT(*) FROM invitations WHERE status='accepted'`)
 	// A session that ends inside the 150 hours.
 	nordlys := ts.tenantID("nordlys")
@@ -62,19 +62,19 @@ func TestSimulate300StepsKeepsInvariants(t *testing.T) {
 		}
 	}
 	ts.checkInvariants(t, now, "after")
-	if ts.count("audit_log") <= auditBefore+100 {
-		t.Errorf("300 steps wrote %d audit rows", ts.count("audit_log")-auditBefore)
+	if ts.count("klar_audit") <= auditBefore+100 {
+		t.Errorf("300 steps wrote %d audit rows", ts.count("klar_audit")-auditBefore)
 	}
-	if n := ts.one(`SELECT COUNT(*) FROM audit_log WHERE action='auth.login' AND ip LIKE '84.202.%'`); n < 50 {
+	if n := ts.one(`SELECT COUNT(*) FROM audit_full WHERE action='auth.login' AND ip LIKE '84.202.%'`); n < 50 {
 		t.Errorf("only %d simulated sign-ins", n)
 	}
 	if n := ts.one(`SELECT COUNT(*) FROM invitations WHERE status='accepted'`); n <= acceptedBefore {
 		t.Errorf("no invitation was accepted (%d)", n)
 	}
-	if n := ts.one(`SELECT COUNT(*) FROM audit_log WHERE action='invitation.expire' AND actor_kind='system'`); n == 0 {
+	if n := ts.one(`SELECT COUNT(*) FROM audit_full WHERE action='invitation.expire' AND actor_kind='system'`); n == 0 {
 		t.Errorf("no expiry sweep wrote a row")
 	}
-	if n := ts.one(`SELECT COUNT(*) FROM audit_log WHERE action='impersonation.expire' AND at > ?`, stamp(testNow)); n != 1 {
+	if n := ts.one(`SELECT COUNT(*) FROM klar_audit WHERE action='impersonation.expire' AND at > ?`, stamp(testNow)); n != 1 {
 		t.Errorf("%d impersonation expiries", n)
 	}
 	// The dashboard tile follows: no expired row is counted as pending.

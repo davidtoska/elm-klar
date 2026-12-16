@@ -3,8 +3,6 @@ package main
 import (
 	"database/sql"
 	"encoding/json"
-	"io"
-	"net/http"
 )
 
 // sharedView is a view every staff person sees, locked: the client marks it
@@ -27,9 +25,9 @@ var sharedViews = map[string][]sharedView{
 const savedViewsMax = 64 << 10
 
 func savedList(c *Ctx) (string, error) {
-	list := c.r.PathValue("list")
+	list := c.R.PathValue("list")
 	if _, ok := sharedViews[list]; !ok {
-		return "", fail(404, "notFound", c.msgNotFound())
+		return "", c.NotFound()
 	}
 	return list, nil
 }
@@ -43,7 +41,7 @@ func getSavedViews(c *Ctx) (any, error) {
 	}
 	own := json.RawMessage("[]")
 	var text string
-	err = c.db.QueryRow(`SELECT json FROM saved_views WHERE user_id=? AND list=?`, c.user.ID, list).Scan(&text)
+	err = c.DB.QueryRow(`SELECT json FROM saved_views WHERE user_id=? AND list=?`, c.User.ID, list).Scan(&text)
 	if err != nil && err != sql.ErrNoRows {
 		return nil, err
 	}
@@ -60,25 +58,21 @@ func putSavedViews(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(c.w, c.r.Body, maxBody))
-	if err != nil {
-		return nil, bodyError(err)
-	}
 	var in struct {
 		Own []json.RawMessage `json:"own"`
 	}
-	if err := json.Unmarshal(body, &in); err != nil || in.Own == nil {
-		return nil, fail(400, "badRequest", c.say("Send {\"own\": [...]}.", "Send {\"own\": [...]}."))
+	if err := c.Decode(&in); err != nil || in.Own == nil {
+		return nil, c.Fail(400, "badRequest", "Send {\"own\": [...]}.", "Send {\"own\": [...]}.")
 	}
 	raw, _ := json.Marshal(in.Own)
 	if len(raw) > savedViewsMax {
-		return nil, fail(422, "validation", c.say("Too many saved views.", "For mange lagrede visninger.")).(*Problem).withField("own", c.say("At most 64 KiB.", "Høyst 64 KiB."))
+		return nil, c.Invalid("own", "At most 64 KiB.", "Høyst 64 KiB.")
 	}
-	if _, err := c.db.Exec(`INSERT INTO saved_views(user_id,list,json) VALUES(?,?,?) ON CONFLICT(user_id,list) DO UPDATE SET json=excluded.json`,
-		c.user.ID, list, string(raw)); err != nil {
+	if _, err := c.DB.Exec(`INSERT INTO saved_views(user_id,list,json) VALUES(?,?,?) ON CONFLICT(user_id,list) DO UPDATE SET json=excluded.json`,
+		c.User.ID, list, string(raw)); err != nil {
 		return nil, err
 	}
-	if err := c.audit("savedViews.update", "savedViews", 0, c.user.Name+" saved views of "+list, map[string]any{"count": len(in.Own)}); err != nil {
+	if err := c.audit("savedViews.update", "savedViews", 0, c.User.Name+" saved views of "+list, map[string]any{"count": len(in.Own)}); err != nil {
 		return nil, err
 	}
 	return map[string]any{"own": json.RawMessage(raw), "shared": sharedViews[list]}, nil

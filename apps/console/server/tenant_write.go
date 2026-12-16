@@ -50,46 +50,46 @@ func (in *tenantInput) check(c *Ctx) error {
 	in.OrgNumber, in.VatID = strings.ReplaceAll(strings.TrimSpace(in.OrgNumber), " ", ""), strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(in.VatID), " ", ""))
 	in.AddressLine, in.PostalCode, in.City = strings.TrimSpace(in.AddressLine), strings.TrimSpace(in.PostalCode), strings.TrimSpace(in.City)
 	in.Timezone = strings.TrimSpace(in.Timezone)
-	v := fieldErrors{}
+	v := c.Fields()
 	if n := utf8.RuneCountInString(in.Name); n < 2 || n > 120 {
-		v.add("name", c.say("Enter a name of 2 to 120 characters.", "Skriv inn et navn på 2 til 120 tegn."))
+		v.Add("name", "Enter a name of 2 to 120 characters.", "Skriv inn et navn på 2 til 120 tegn.")
 	}
 	if a, err := mail.ParseAddress(in.BillingEmail); err != nil || a.Address != in.BillingEmail || len(in.BillingEmail) > 200 {
-		v.add("billingEmail", c.say("Enter a valid email address.", "Skriv inn en gyldig e-postadresse."))
+		v.Add("billingEmail", "Enter a valid email address.", "Skriv inn en gyldig e-postadresse.")
 	}
 	if !oneOf(in.Country, countryCodes) {
-		v.add("country", c.say("Choose a country from the list.", "Velg et land fra listen."))
+		v.Add("country", "Choose a country from the list.", "Velg et land fra listen.")
 	}
 	if in.Country == "NO" && !validOrgNumber(in.OrgNumber) {
-		v.add("orgNumber", c.say("A Norwegian organisation number has nine digits and a valid check digit.", "Et norsk organisasjonsnummer har ni sifre og gyldig kontrollsiffer."))
+		v.Add("orgNumber", "A Norwegian organisation number has nine digits and a valid check digit.", "Et norsk organisasjonsnummer har ni sifre og gyldig kontrollsiffer.")
 	}
 	if p, ok := vatPatterns[in.Country]; ok && in.VatID != "" && !p.MatchString(in.VatID) {
-		v.add("vatId", c.say("This VAT id does not match the country's format.", "Dette MVA-nummeret passer ikke landets format."))
+		v.Add("vatId", "This VAT id does not match the country's format.", "Dette MVA-nummeret passer ikke landets format.")
 	}
 	if in.AddressLine == "" || utf8.RuneCountInString(in.AddressLine) > 200 {
-		v.add("addressLine", c.say("Enter the street address.", "Skriv inn gateadressen."))
+		v.Add("addressLine", "Enter the street address.", "Skriv inn gateadressen.")
 	}
 	if in.PostalCode == "" || len(in.PostalCode) > 12 {
-		v.add("postalCode", c.say("Enter the postal code.", "Skriv inn postnummeret."))
+		v.Add("postalCode", "Enter the postal code.", "Skriv inn postnummeret.")
 	}
 	if in.City == "" || utf8.RuneCountInString(in.City) > 100 {
-		v.add("city", c.say("Enter the city.", "Skriv inn poststedet."))
+		v.Add("city", "Enter the city.", "Skriv inn poststedet.")
 	}
 	if in.Timezone != "Europe/Oslo" && in.Timezone != "UTC" && !strings.Contains(in.Timezone, "/") {
-		v.add("timezone", c.say("Choose a time zone.", "Velg en tidssone."))
+		v.Add("timezone", "Choose a time zone.", "Velg en tidssone.")
 	}
 	if len(in.Tags) > 12 {
-		v.add("tags", c.say("At most 12 tags.", "Høyst 12 merker."))
+		v.Add("tags", "At most 12 tags.", "Høyst 12 merker.")
 	}
 	for _, t := range in.Tags {
 		if !tagPattern.MatchString(t) {
-			v.add("tags", c.say("Tags use a-z, 0-9 and dashes.", "Merker bruker a-z, 0-9 og bindestrek."))
+			v.Add("tags", "Tags use a-z, 0-9 and dashes.", "Merker bruker a-z, 0-9 og bindestrek.")
 		}
 	}
 	if in.Theme != nil && !oneOf(*in.Theme, themeKeys) {
-		v.add("theme", c.say("Choose one of the themes.", "Velg et av temaene."))
+		v.Add("theme", "Choose one of the themes.", "Velg et av temaene.")
 	}
-	return v.err()
+	return v.Err()
 }
 
 func storedTags(tags []string) string {
@@ -111,7 +111,7 @@ func storedTags(tags []string) string {
 // row answers 409 conflict with the tenant as it is now.
 func putTenant(c *Ctx) (any, error) {
 	var in tenantInput
-	if err := c.decode(&in); err != nil {
+	if err := c.Decode(&in); err != nil {
 		return nil, err
 	}
 	if err := in.check(c); err != nil {
@@ -120,7 +120,7 @@ func putTenant(c *Ctx) (any, error) {
 	var old tenantInput
 	var tags string
 	var theme sql.NullString
-	err := c.db.QueryRow(`SELECT name,billing_email,country,org_number,vat_id,address_line,postal_code,city,timezone,tags,theme FROM tenants WHERE id=?`, c.tenantID).
+	err := c.DB.QueryRow(`SELECT name,billing_email,country,org_number,vat_id,address_line,postal_code,city,timezone,tags,theme FROM tenants WHERE id=?`, c.Tenant()).
 		Scan(&old.Name, &old.BillingEmail, &old.Country, &old.OrgNumber, &old.VatID, &old.AddressLine, &old.PostalCode, &old.City, &old.Timezone, &tags, &theme)
 	if err != nil {
 		return nil, err
@@ -133,8 +133,8 @@ func putTenant(c *Ctx) (any, error) {
 	if in.Theme != nil {
 		themeArg = *in.Theme
 	}
-	res, err := c.db.Exec(`UPDATE tenants SET name=?,billing_email=?,country=?,region=?,org_number=?,vat_id=?,address_line=?,postal_code=?,city=?,timezone=?,tags=?,theme=?,version=version+1 WHERE id=? AND version=?`,
-		in.Name, in.BillingEmail, in.Country, region, in.OrgNumber, in.VatID, in.AddressLine, in.PostalCode, in.City, in.Timezone, storedTags(in.Tags), themeArg, c.tenantID, in.Version)
+	res, err := c.DB.Exec(`UPDATE tenants SET name=?,billing_email=?,country=?,region=?,org_number=?,vat_id=?,address_line=?,postal_code=?,city=?,timezone=?,tags=?,theme=?,version=version+1 WHERE id=? AND version=?`,
+		in.Name, in.BillingEmail, in.Country, region, in.OrgNumber, in.VatID, in.AddressLine, in.PostalCode, in.City, in.Timezone, storedTags(in.Tags), themeArg, c.Tenant(), in.Version)
 	if err != nil {
 		return nil, err
 	}
@@ -144,7 +144,7 @@ func putTenant(c *Ctx) (any, error) {
 			return nil, err
 		}
 		return nil, &Problem{Status: 409, Code: "conflict", Fields: map[string]string{}, Current: current,
-			Message: c.say("Someone else changed this organisation. Compare and choose.", "Noen andre har endret organisasjonen. Sammenlign og velg.")}
+			Message: c.Say("Someone else changed this organisation. Compare and choose.", "Noen andre har endret organisasjonen. Sammenlign og velg.")}
 	}
 	diff := []change{}
 	pairs := []struct {
@@ -159,7 +159,7 @@ func putTenant(c *Ctx) (any, error) {
 			diff = append(diff, change{Field: p.field, From: p.from, To: p.to})
 		}
 	}
-	if err := c.audit("tenant.update", "tenant", c.tenantID, c.user.Name+" edited "+in.Name, changes(diff...)); err != nil {
+	if err := c.audit("tenant.update", "tenant", c.Tenant(), c.User.Name+" edited "+in.Name, changes(diff...)); err != nil {
 		return nil, err
 	}
 	return getTenant(c)
@@ -180,7 +180,7 @@ var transitions = map[string]struct {
 
 // transitionTenant: POST /api/tenants/{id}/transition (tenant.transition).
 func transitionTenant(c *Ctx) (any, error) {
-	id, err := c.pathID("id")
+	id, err := c.PathID("id")
 	if err != nil {
 		return nil, err
 	}
@@ -190,60 +190,59 @@ func transitionTenant(c *Ctx) (any, error) {
 		Confirm  string `json:"confirm"`
 		Override bool   `json:"override"`
 	}
-	if err := c.decode(&in); err != nil {
+	if err := c.Decode(&in); err != nil {
 		return nil, err
 	}
 	var status, slug, name string
-	err = c.db.QueryRow(`SELECT status,slug,name FROM tenants WHERE id=?`, id).Scan(&status, &slug, &name)
+	err = c.DB.QueryRow(`SELECT status,slug,name FROM tenants WHERE id=?`, id).Scan(&status, &slug, &name)
 	if err == sql.ErrNoRows {
-		return nil, fail(404, "notFound", c.msgNotFound())
+		return nil, c.NotFound()
 	}
 	if err != nil {
 		return nil, err
 	}
 	step, ok := transitions[in.Event]
 	if !ok {
-		return nil, fail(422, "validation", c.say("Unknown event.", "Ukjent hendelse.")).(*Problem).withField("event", c.say("Unknown event.", "Ukjent hendelse."))
+		return nil, c.Invalid("event", "Unknown event.", "Ukjent hendelse.")
 	}
 	if !oneOf(status, step.from) {
-		return nil, fail(409, "invalidTransition", c.say("This organisation cannot take that step from its current status.", "Organisasjonen kan ikke ta det steget fra statusen den har nå."))
+		return nil, c.Fail(409, "invalidTransition", "This organisation cannot take that step from its current status.", "Organisasjonen kan ikke ta det steget fra statusen den har nå.")
 	}
 	in.Reason = strings.TrimSpace(in.Reason)
-	v := fieldErrors{}
+	v := c.Fields()
 	if (in.Event == "suspend" || in.Event == "cancel") && utf8.RuneCountInString(in.Reason) < 10 {
-		v.add("reason", c.say("Give a reason of at least 10 characters.", "Oppgi en begrunnelse på minst 10 tegn."))
+		v.Add("reason", "Give a reason of at least 10 characters.", "Oppgi en begrunnelse på minst 10 tegn.")
 	}
 	if in.Event == "cancel" && in.Confirm != slug {
-		v.add("confirm", c.say("Type the slug exactly to confirm.", "Skriv inn kortnavnet nøyaktig for å bekrefte."))
+		v.Add("confirm", "Type the slug exactly to confirm.", "Skriv inn kortnavnet nøyaktig for å bekrefte.")
 	}
-	if err := v.err(); err != nil {
+	if err := v.Err(); err != nil {
 		return nil, err
 	}
-	now := c.now()
+	now := c.Now()
 	switch in.Event {
 	case "suspend":
-		_, err = c.db.Exec(`UPDATE tenants SET status='suspended',suspended_at=?,suspended_cause='manual',suspended_reason=?,suspended_by_name=?,version=version+1 WHERE id=?`,
-			stamp(now), in.Reason, c.user.Name, id)
+		_, err = c.DB.Exec(`UPDATE tenants SET status='suspended',suspended_at=?,suspended_cause='manual',suspended_reason=?,suspended_by_name=?,version=version+1 WHERE id=?`,
+			stamp(now), in.Reason, c.User.Name, id)
 	case "cancel":
-		_, err = c.db.Exec(`UPDATE tenants SET status='cancelled',closed_at=?,delete_after=?,version=version+1 WHERE id=?`,
+		_, err = c.DB.Exec(`UPDATE tenants SET status='cancelled',closed_at=?,delete_after=?,version=version+1 WHERE id=?`,
 			stamp(now), now.AddDate(0, 0, 60).UTC().Format("2006-01-02"), id)
 	default:
 		// activate, reactivate and restore. The uncollectible-invoice check of reactivate
 		// (and its override) arrives with invoices in S19.
-		_, err = c.db.Exec(`UPDATE tenants SET status='active',suspended_at=NULL,suspended_cause=NULL,suspended_reason='',suspended_by_name='',closed_at=NULL,delete_after=NULL,version=version+1 WHERE id=?`, id)
+		_, err = c.DB.Exec(`UPDATE tenants SET status='active',suspended_at=NULL,suspended_cause=NULL,suspended_reason='',suspended_by_name='',closed_at=NULL,delete_after=NULL,version=version+1 WHERE id=?`, id)
 	}
 	if err != nil {
 		return nil, err
 	}
-	if err := applySubscription(c.db, id, now); err != nil {
+	if err := applySubscription(c.DB, id, now); err != nil {
 		return nil, err
 	}
-	c.tenantID = id
-	summary := c.user.Name + ": " + in.Event + " " + name
+	summary := c.User.Name + ": " + in.Event + " " + name
 	if in.Reason != "" {
 		summary += " (" + in.Reason + ")"
 	}
-	if err := c.audit("tenant."+in.Event, "tenant", id, summary, changes(change{Field: "status", From: status, To: step.to})); err != nil {
+	if err := c.auditIn(id, "tenant."+in.Event, "tenant", id, summary, changes(change{Field: "status", From: status, To: step.to})); err != nil {
 		return nil, err
 	}
 	return map[string]any{"id": id, "status": step.to}, nil
@@ -251,7 +250,7 @@ func transitionTenant(c *Ctx) (any, error) {
 
 // tenantTags: GET /api/tenants/tags, the distinct tags in use.
 func tenantTags(c *Ctx) (any, error) {
-	rows, err := c.db.Query(`SELECT tags FROM tenants WHERE tags<>''`)
+	rows, err := c.DB.Query(`SELECT tags FROM tenants WHERE tags<>''`)
 	if err != nil {
 		return nil, err
 	}
@@ -276,7 +275,7 @@ func tenantTags(c *Ctx) (any, error) {
 
 // tenantTrail is the tenant's last ten audit rows, newest first, for "Recent activity".
 func tenantTrail(db DB, id int64) ([]map[string]any, error) {
-	rows, err := db.Query(`SELECT id,at,user_name,action,summary FROM audit_log WHERE entity='tenant' AND entity_id=? ORDER BY at DESC, id DESC LIMIT 10`, id)
+	rows, err := db.Query(`SELECT id,at,user_name,action,summary FROM klar_audit WHERE entity='tenant' AND entity_id=? ORDER BY at DESC, id DESC LIMIT 10`, id)
 	if err != nil {
 		return nil, err
 	}

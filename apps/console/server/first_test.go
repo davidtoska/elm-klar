@@ -57,7 +57,7 @@ func TestProfileAndOwnSessions(t *testing.T) {
 	if r.code != 200 || r.obj(t)["user"].(map[string]any)["name"] != "Ola H. Hansen" {
 		t.Fatalf("rename: %d %s", r.code, r.body)
 	}
-	if ts.one(`SELECT COUNT(*) FROM audit_log WHERE action='profile.update'`) != 1 {
+	if ts.one(`SELECT COUNT(*) FROM klar_audit WHERE action='profile.update'`) != 1 {
 		t.Error("no audit row for the rename")
 	}
 	// a second browser of the same person
@@ -110,7 +110,7 @@ func TestProfileAndOwnSessions(t *testing.T) {
 func TestDemoSwitchOnlyWithDemo(t *testing.T) {
 	ts := newTestServer(t)
 	c := ts.as("ingrid@fjordbase.example")
-	before := ts.one(`SELECT COUNT(*) FROM sessions s JOIN users u ON u.id=s.user_id WHERE u.email='ingrid@fjordbase.example'`)
+	before := ts.one(`SELECT COUNT(*) FROM klar_sessions s JOIN users u ON u.id=s.user_id WHERE u.email='ingrid@fjordbase.example'`)
 	r := c.send("POST", "/api/session/switch", map[string]any{"email": "kari@nordlys.example"})
 	if r.code != 200 {
 		t.Fatalf("switch: %d %s", r.code, r.body)
@@ -122,7 +122,7 @@ func TestDemoSwitchOnlyWithDemo(t *testing.T) {
 	if got := c.get("/api/session").obj(t)["user"].(map[string]any)["email"]; got != "kari@nordlys.example" {
 		t.Errorf("cookie not replaced: %v", got)
 	}
-	if ts.one(`SELECT COUNT(*) FROM sessions s JOIN users u ON u.id=s.user_id WHERE u.email='ingrid@fjordbase.example'`) != before-1 {
+	if ts.one(`SELECT COUNT(*) FROM klar_sessions s JOIN users u ON u.id=s.user_id WHERE u.email='ingrid@fjordbase.example'`) != before-1 {
 		t.Error("the old session was kept")
 	}
 	if r := c.send("POST", "/api/session/switch", map[string]any{"email": "nobody@example.com"}); r.code != 422 {

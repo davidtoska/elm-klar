@@ -9,7 +9,7 @@ import (
 func TestAuditListFiltersAndIndex(t *testing.T) {
 	ts := newTestServer(t)
 	in := ts.as(ingrid)
-	total := ts.count("audit_log")
+	total := ts.count("klar_audit")
 	r := in.get("/api/audit?pageSize=200")
 	if r.code != 200 || int(r.obj(t)["total"].(float64)) != total {
 		t.Fatalf("list: %d total %v, rows %d", r.code, r.obj(t)["total"], total)
@@ -142,7 +142,7 @@ func TestTenantAuditExportScoped(t *testing.T) {
 	if r := ts.as(ola).get(path); r.code != 403 {
 		t.Errorf("a member without org.audit: %d", r.code)
 	}
-	before := ts.one(`SELECT COUNT(*) FROM audit_log WHERE action='export.csv'`)
+	before := ts.one(`SELECT COUNT(*) FROM klar_audit WHERE action='export.csv'`)
 	e := k.get(path + "/export.csv")
 	if e.code != 200 || !strings.HasPrefix(e.hdr.Get("Content-Type"), "text/csv") || !strings.Contains(e.hdr.Get("Content-Disposition"), "attachment") {
 		t.Fatalf("export: %d %v", e.code, e.hdr)
@@ -175,10 +175,10 @@ func TestTenantAuditExportScoped(t *testing.T) {
 			t.Fatalf("a row of another organisation: %s", l)
 		}
 	}
-	if got := ts.one(`SELECT COUNT(*) FROM audit_log WHERE action='export.csv'`); got != before+1 {
+	if got := ts.one(`SELECT COUNT(*) FROM klar_audit WHERE action='export.csv'`); got != before+1 {
 		t.Errorf("export wrote %d audit rows", got-before)
 	}
-	if n := ts.one(`SELECT COUNT(*) FROM audit_log WHERE action='export.csv' AND tenant_id=? AND entity='tenant'`, nordlys); n != 1 {
+	if n := ts.one(`SELECT COUNT(*) FROM klar_audit WHERE action='export.csv' AND tenant_id=? AND entity='tenant'`, nordlys); n != 1 {
 		t.Errorf("the export row is not the organisation's own: %d", n)
 	}
 	// Platform export needs audit.export (admin has it) and writes a row too.
@@ -195,7 +195,7 @@ func TestChangesSince(t *testing.T) {
 		t.Fatalf("changes: %d %s", r.code, r.body)
 	}
 	latest := int64(r.obj(t)["latest"].(float64))
-	if latest != ts.one(`SELECT MAX(id) FROM audit_log`) {
+	if latest != ts.one(`SELECT MAX(id) FROM klar_audit`) {
 		t.Errorf("latest %d", latest)
 	}
 	if e := r.obj(t)["entities"].([]any); len(e) != 0 {
@@ -211,7 +211,7 @@ func TestChangesSince(t *testing.T) {
 		t.Fatal("jonas")
 	}
 	other := ts.one(`SELECT id FROM tenants WHERE slug<>'nordlys' ORDER BY id LIMIT 1`)
-	_, err := ts.store.db.Exec(`INSERT INTO audit_log(at,user_name,action,entity,summary,detail,tenant_id,actor_kind,ip,user_agent,on_behalf_of_name) VALUES('2026-12-13T11:00:00Z','X','flag.update','flag','x','{}',?,'user','','','')`, other)
+	_, err := ts.store.db.Exec(`INSERT INTO klar_audit(at,user_name,action,entity,summary,detail,tenant_id) VALUES('2026-12-13T11:00:00Z','X','flag.update','flag','x','{}',?)`, other)
 	if err != nil {
 		t.Fatal(err)
 	}

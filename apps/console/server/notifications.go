@@ -35,7 +35,7 @@ func notify(db DB, at time.Time, userID int64, kind string, params map[string]an
 
 // notifyOwners tells every active Owner of a tenant.
 func (c *Ctx) notifyOwners(tenantID int64, kind string, params map[string]any, entity string, entityID int64) error {
-	rows, err := c.db.Query(`SELECT id FROM users WHERE tenant_id=? AND kind='member' AND active=1 AND role_id=? ORDER BY id`, tenantID, ownerRoleID)
+	rows, err := c.DB.Query(`SELECT id FROM users WHERE tenant_id=? AND kind='member' AND active=1 AND role_id=? ORDER BY id`, tenantID, ownerRoleID)
 	if err != nil {
 		return err
 	}
@@ -54,7 +54,7 @@ func (c *Ctx) notifyOwners(tenantID int64, kind string, params map[string]any, e
 	}
 	_ = rows.Close()
 	for _, id := range ids {
-		if err := notify(c.db, c.now(), id, kind, params, entity, entityID, tenantID); err != nil {
+		if err := notify(c.DB, c.Now(), id, kind, params, entity, entityID, tenantID); err != nil {
 			return err
 		}
 	}
@@ -75,8 +75,8 @@ type notificationItem struct {
 // listNotifications: GET /api/notifications, the caller's own rows, newest first (at most 100),
 // with the unread count of all own rows.
 func listNotifications(c *Ctx) (any, error) {
-	rows, err := c.db.Query(`SELECT id,kind,params,entity,entity_id,tenant_id,at,read_at IS NULL FROM notifications
-WHERE user_id=? ORDER BY at DESC, id DESC LIMIT 100`, c.user.ID)
+	rows, err := c.DB.Query(`SELECT id,kind,params,entity,entity_id,tenant_id,at,read_at IS NULL FROM notifications
+WHERE user_id=? ORDER BY at DESC, id DESC LIMIT 100`, c.User.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -104,7 +104,7 @@ WHERE user_id=? ORDER BY at DESC, id DESC LIMIT 100`, c.user.ID)
 		return nil, err
 	}
 	var unread int
-	if err := c.db.QueryRow(`SELECT COUNT(*) FROM notifications WHERE user_id=? AND read_at IS NULL`, c.user.ID).Scan(&unread); err != nil {
+	if err := c.DB.QueryRow(`SELECT COUNT(*) FROM notifications WHERE user_id=? AND read_at IS NULL`, c.User.ID).Scan(&unread); err != nil {
 		return nil, err
 	}
 	return map[string]any{"items": items, "unread": unread}, nil
@@ -119,24 +119,23 @@ type readBody struct {
 // else's id changes nothing. Reading is the person's own bookkeeping and writes no audit row.
 func readNotifications(c *Ctx) (any, error) {
 	var in readBody
-	if err := c.decode(&in); err != nil {
+	if err := c.Decode(&in); err != nil {
 		return nil, err
 	}
 	if !in.All && len(in.IDs) == 0 {
-		return nil, fail(422, "validation", c.say("Give ids or all.", "Oppgi ids eller all."))
+		return nil, c.Fail(422, "validation", "Give ids or all.", "Oppgi ids eller all.")
 	}
-	c.audited = true
-	at := stamp(c.now())
+	at := stamp(c.Now())
 	changed := int64(0)
 	if in.All {
-		res, err := c.db.Exec(`UPDATE notifications SET read_at=? WHERE user_id=? AND read_at IS NULL`, at, c.user.ID)
+		res, err := c.DB.Exec(`UPDATE notifications SET read_at=? WHERE user_id=? AND read_at IS NULL`, at, c.User.ID)
 		if err != nil {
 			return nil, err
 		}
 		changed, _ = res.RowsAffected()
 	} else {
 		for _, id := range in.IDs {
-			res, err := c.db.Exec(`UPDATE notifications SET read_at=? WHERE id=? AND user_id=? AND read_at IS NULL`, at, id, c.user.ID)
+			res, err := c.DB.Exec(`UPDATE notifications SET read_at=? WHERE id=? AND user_id=? AND read_at IS NULL`, at, id, c.User.ID)
 			if err != nil {
 				return nil, err
 			}
@@ -145,7 +144,7 @@ func readNotifications(c *Ctx) (any, error) {
 		}
 	}
 	var unread int
-	if err := c.db.QueryRow(`SELECT COUNT(*) FROM notifications WHERE user_id=? AND read_at IS NULL`, c.user.ID).Scan(&unread); err != nil {
+	if err := c.DB.QueryRow(`SELECT COUNT(*) FROM notifications WHERE user_id=? AND read_at IS NULL`, c.User.ID).Scan(&unread); err != nil {
 		return nil, err
 	}
 	return map[string]any{"changed": changed, "unread": unread}, nil

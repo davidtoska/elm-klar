@@ -3,10 +3,11 @@ package main
 import (
 	"database/sql"
 	"encoding/json"
-	"net/http"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
 // impersonation is one running or finished "view as" session (section 3, S8).
@@ -60,13 +61,14 @@ func loadMember(db DB, id int64) (*User, error) {
 	return &u, nil
 }
 
-// viewAs is called by authenticate for a staff session that carries an impersonation. A session
+// viewAs is called by Config.Tenant for a staff session that carries an impersonation. A session
 // that ran out, whose member was deactivated or whose customer withdrew consent ends here, on the
 // request that notices it, and the request goes on as the staff user (F3).
-func (s *Server) viewAs(r *http.Request, staff *User, impID int64, now time.Time) (*User, error) {
-	im, ended, err := loadImpersonation(s.store.db, impID)
+func (s *Server) viewAs(c *klar.Ctx[*User], staff *User, impID int64) (*User, error) {
+	now := c.Now()
+	im, ended, err := loadImpersonation(c.DB, impID)
 	if err == sql.ErrNoRows || (err == nil && ended) {
-		_, e := s.store.db.Exec(`UPDATE sessions SET impersonation_id=NULL WHERE token_hash=?`, staff.tokenHash)
+		_, e := c.DB.Exec(`UPDATE session_info SET impersonation_id=NULL WHERE token_hash=?`, staff.tokenHash)
 		return staff, e
 	}
 	if err != nil {
@@ -77,11 +79,11 @@ func (s *Server) viewAs(r *http.Request, staff *User, impID int64, now time.Time
 	if !im.EndsAt.After(now) {
 		reason = "expired"
 	} else {
-		if member, err = loadMember(s.store.db, im.MemberID); err != nil {
+		if member, err = loadMember(c.DB, im.MemberID); err != nil {
 			return nil, err
 		}
 		var support sql.NullString
-		if err := s.store.db.QueryRow(`SELECT support_access_until FROM tenants WHERE id=?`, im.TenantID).Scan(&support); err != nil {
+		if err := c.DB.QueryRow(`SELECT support_access_until FROM tenants WHERE id=?`, im.TenantID).Scan(&support); err != nil {
 			return nil, err
 		}
 		if member == nil || !supportOpen(support, now) {
@@ -94,12 +96,14 @@ func (s *Server) viewAs(r *http.Request, staff *User, impID int64, now time.Time
 			return nil, err
 		}
 		defer func() { _ = tx.Rollback() }()
-		ua := r.UserAgent()
-		if len(ua) > 200 {
-			ua = ua[:200]
-		}
-		if err := endImpersonation(tx, im, reason, now, ipOf(r), ua, "", nil); err != nil {
+		row, closed, err := closeImpersonation(tx, im, reason, now, nil)
+		if err != nil {
 			return nil, err
+		}
+		if closed {
+			if err := insertAudit(tx, now, row, ipOf(c.R), deviceOf(c.R), ""); err != nil {
+				return nil, err
+			}
 		}
 		return staff, tx.Commit()
 	}
@@ -107,24 +111,25 @@ func (s *Server) viewAs(r *http.Request, staff *User, impID int64, now time.Time
 	return member, nil
 }
 
-// endImpersonation closes the session and writes its audit row: the staff user is the actor for
+// closeImpersonation closes the session and answers its audit row: the staff user is the actor for
 // a stop or a sign-out, System for an expiry or a withdrawn consent. Closing twice does nothing.
-func endImpersonation(db DB, im *impersonation, reason string, at time.Time, ip, ua, key string, by *User) error {
+func closeImpersonation(db DB, im *impersonation, reason string, at time.Time, by *User) (auditRow, bool, error) {
+	var row auditRow
 	res, err := db.Exec(`UPDATE impersonations SET ended_at=?, end_reason=? WHERE id=? AND ended_at IS NULL`, stamp(at), reason, im.ID)
 	if err != nil {
-		return err
+		return row, false, err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
-		return nil
+		return row, false, nil
 	}
-	if _, err := db.Exec(`UPDATE sessions SET impersonation_id=NULL WHERE impersonation_id=?`, im.ID); err != nil {
-		return err
+	if _, err := db.Exec(`UPDATE session_info SET impersonation_id=NULL WHERE impersonation_id=?`, im.ID); err != nil {
+		return row, false, err
 	}
 	var staff, member string
 	if err := db.QueryRow(`SELECT (SELECT name FROM users WHERE id=?), (SELECT name FROM users WHERE id=?)`, im.StaffID, im.MemberID).Scan(&staff, &member); err != nil {
-		return err
+		return row, false, err
 	}
-	row := auditRow{UserID: im.StaffID, UserName: staff, Entity: "impersonation", EntityID: im.ID, TenantID: im.TenantID,
+	row = auditRow{UserID: im.StaffID, UserName: staff, Entity: "impersonation", EntityID: im.ID, TenantID: im.TenantID,
 		ActorKind: "staff", OnBehalfID: im.MemberID, OnBehalfName: member}
 	switch reason {
 	case "expired":
@@ -141,20 +146,19 @@ func endImpersonation(db DB, im *impersonation, reason string, at time.Time, ip,
 			row.UserID, row.UserName, row.Summary = by.ID, by.Name, by.Name+" ended the session of "+staff+" as "+member
 		}
 	}
-	return insertAudit(db, at, row, ip, ua, key)
+	return row, true, nil
 }
 
 func (c *Ctx) endImpersonation(im *impersonation, reason string) error {
-	c.audited = true
-	ua := c.r.UserAgent()
-	if len(ua) > 200 {
-		ua = ua[:200]
-	}
-	by := c.user
+	by := c.User
 	if by.actor != nil {
 		by = by.actor
 	}
-	return endImpersonation(c.db, im, reason, c.now(), c.ip(), ua, c.key, by)
+	row, closed, err := closeImpersonation(c.DB, im, reason, c.Now(), by)
+	if err != nil || !closed {
+		return err
+	}
+	return c.auditAs(row)
 }
 
 // Routes and permissions that stay closed in every impersonation mode (section 2).
@@ -170,13 +174,12 @@ var blockedImpersonationRoutes = map[string]bool{
 
 // impersonationGate applies the rules of a running session before the route's own scope: the
 // blocked list in both modes, then read-only for a write in the read mode. A query always passes.
-func (c *Ctx) impersonationGate() error {
-	rt := c.rt
+func impersonationGate(c *klar.Ctx[*User], rt route, im *impersonation) error {
 	if blockedWhileImpersonating[rt.permission] || blockedImpersonationRoutes[rt.method+" "+rt.pattern] {
-		return fail(403, "blockedWhileImpersonating", c.say("This is not available while you view the product as a member.", "Dette er ikke tilgjengelig mens du ser produktet som et medlem."))
+		return c.Fail(403, "blockedWhileImpersonating", "This is not available while you view the product as a member.", "Dette er ikke tilgjengelig mens du ser produktet som et medlem.")
 	}
-	if rt.kind == "write" && c.user.imp.Mode != "write" {
-		return fail(403, "readOnlyImpersonation", c.say("This session is read-only: nothing can be changed while you view as a member.", "Denne økten er skrivebeskyttet: ingenting kan endres mens du ser som et medlem."))
+	if rt.kind == "write" && im.Mode != "write" {
+		return c.Fail(403, "readOnlyImpersonation", "This session is read-only: nothing can be changed while you view as a member.", "Denne økten er skrivebeskyttet: ingenting kan endres mens du ser som et medlem.")
 	}
 	return nil
 }
@@ -193,7 +196,7 @@ type startBody struct {
 // the member; the answer is the new session's id and end.
 func startImpersonation(c *Ctx) (any, error) {
 	var in startBody
-	if err := c.decode(&in); err != nil {
+	if err := c.Decode(&in); err != nil {
 		return nil, err
 	}
 	if in.Mode == "" {
@@ -203,102 +206,101 @@ func startImpersonation(c *Ctx) (any, error) {
 		in.Minutes = 30
 	}
 	in.Reason = strings.TrimSpace(in.Reason)
-	v := fieldErrors{}
+	v := c.Fields()
 	if utf8.RuneCountInString(in.Reason) < 10 {
-		v.add("reason", c.say("Give a reason of at least 10 characters, such as a ticket reference.", "Oppgi en grunn på minst 10 tegn, for eksempel en saksreferanse."))
+		v.Add("reason", "Give a reason of at least 10 characters, such as a ticket reference.", "Oppgi en grunn på minst 10 tegn, for eksempel en saksreferanse.")
 	}
 	if in.Minutes != 15 && in.Minutes != 30 && in.Minutes != 60 {
-		v.add("minutes", c.say("Choose 15, 30 or 60 minutes.", "Velg 15, 30 eller 60 minutter."))
+		v.Add("minutes", "Choose 15, 30 or 60 minutes.", "Velg 15, 30 eller 60 minutter.")
 	}
 	if in.Mode != "read" && in.Mode != "write" {
-		v.add("mode", c.say("Choose read-only or with changes.", "Velg skrivebeskyttet eller med endringer."))
+		v.Add("mode", "Choose read-only or with changes.", "Velg skrivebeskyttet eller med endringer.")
 	}
 	if in.TenantID <= 0 {
-		v.add("tenantId", c.say("Choose an organisation.", "Velg en organisasjon."))
+		v.Add("tenantId", "Choose an organisation.", "Velg en organisasjon.")
 	}
 	if in.MemberID <= 0 {
-		v.add("memberId", c.say("Choose a member.", "Velg et medlem."))
+		v.Add("memberId", "Choose a member.", "Velg et medlem.")
 	}
-	if err := v.err(); err != nil {
+	if err := v.Err(); err != nil {
 		return nil, err
 	}
 	if in.Mode == "write" {
-		if err := c.require("impersonate.write"); err != nil {
+		if err := c.Require("impersonate.write"); err != nil {
 			return nil, err
 		}
 	}
 	var member, tenantName, status string
 	var active int
 	var support sql.NullString
-	err := c.db.QueryRow(`SELECT u.name,u.active,t.name,t.status,t.support_access_until FROM users u JOIN tenants t ON t.id=u.tenant_id
+	err := c.DB.QueryRow(`SELECT u.name,u.active,t.name,t.status,t.support_access_until FROM users u JOIN tenants t ON t.id=u.tenant_id
 WHERE u.id=? AND u.tenant_id=? AND u.kind='member'`, in.MemberID, in.TenantID).Scan(&member, &active, &tenantName, &status, &support)
 	if err == sql.ErrNoRows {
-		return nil, fail(404, "notFound", c.msgNotFound())
+		return nil, c.NotFound()
 	}
 	if err != nil {
 		return nil, err
 	}
 	if status == "cancelled" || status == "pendingDeletion" {
-		return nil, fail(409, "tenantClosed", c.say("This organisation is closed.", "Organisasjonen er stengt."))
+		return nil, c.Fail(409, "tenantClosed", "This organisation is closed.", "Organisasjonen er stengt.")
 	}
-	if !supportOpen(support, c.now()) {
-		return nil, fail(409, "supportAccessDisabled", c.say("The customer has not granted support access.", "Kunden har ikke gitt støttetilgang."))
+	if !supportOpen(support, c.Now()) {
+		return nil, c.Fail(409, "supportAccessDisabled", "The customer has not granted support access.", "Kunden har ikke gitt støttetilgang.")
 	}
 	if active != 1 {
-		return nil, fail(409, "memberInactive", c.say("This member is deactivated and cannot be viewed.", "Dette medlemmet er deaktivert og kan ikke vises."))
+		return nil, c.Fail(409, "memberInactive", "This member is deactivated and cannot be viewed.", "Dette medlemmet er deaktivert og kan ikke vises.")
 	}
-	now := c.now()
+	now := c.Now()
 	ends := now.Add(time.Duration(in.Minutes) * time.Minute)
-	res, err := c.db.Exec(`INSERT INTO impersonations(staff_id,member_id,tenant_id,reason,mode,started_at,ends_at,writes) VALUES(?,?,?,?,?,?,?,0)`,
-		c.user.ID, in.MemberID, in.TenantID, in.Reason, in.Mode, stamp(now), stamp(ends))
+	res, err := c.DB.Exec(`INSERT INTO impersonations(staff_id,member_id,tenant_id,reason,mode,started_at,ends_at,writes) VALUES(?,?,?,?,?,?,?,0)`,
+		c.User.ID, in.MemberID, in.TenantID, in.Reason, in.Mode, stamp(now), stamp(ends))
 	if err != nil {
 		return nil, err
 	}
 	id, _ := res.LastInsertId()
-	if _, err := c.db.Exec(`UPDATE sessions SET impersonation_id=? WHERE token_hash=?`, id, c.user.tokenHash); err != nil {
+	if _, err := c.DB.Exec(`UPDATE session_info SET impersonation_id=? WHERE token_hash=?`, id, c.User.tokenHash); err != nil {
 		return nil, err
 	}
 	detail, _ := json.Marshal(map[string]any{"reason": in.Reason, "mode": in.Mode, "minutes": in.Minutes})
-	c.audited = true
-	if err := c.writeRow(c.db, auditRow{UserID: c.user.ID, UserName: c.user.Name, Action: "impersonation.start", Entity: "impersonation", EntityID: id,
-		Summary: c.user.Name + " started viewing " + tenantName + " as " + member + ": " + in.Reason, Detail: string(detail),
+	if err := c.auditAs(auditRow{UserID: c.User.ID, UserName: c.User.Name, Action: "impersonation.start", Entity: "impersonation", EntityID: id,
+		Summary: c.User.Name + " started viewing " + tenantName + " as " + member + ": " + in.Reason, Detail: string(detail),
 		TenantID: in.TenantID, ActorKind: "staff", OnBehalfID: in.MemberID, OnBehalfName: member}); err != nil {
 		return nil, err
 	}
-	if err := c.notifyOwners(in.TenantID, kindImpersonationStarted, map[string]any{"staff": c.user.Name, "reason": in.Reason, "mode": in.Mode, "minutes": in.Minutes}, "impersonation", id); err != nil {
+	if err := c.notifyOwners(in.TenantID, kindImpersonationStarted, map[string]any{"staff": c.User.Name, "reason": in.Reason, "mode": in.Mode, "minutes": in.Minutes}, "impersonation", id); err != nil {
 		return nil, err
 	}
-	c.status = 201
+	c.Status = 201
 	return map[string]any{"id": id, "endsAt": ends.UnixMilli(), "mode": in.Mode}, nil
 }
 
 // stopImpersonation: DELETE /api/impersonations/current ends the caller's own session; allowed in
 // every mode.
 func stopImpersonation(c *Ctx) (any, error) {
-	if c.user.imp == nil {
-		return nil, fail(409, "notImpersonating", c.say("You are not viewing as a member.", "Du ser ikke som et medlem."))
+	if c.User.imp == nil {
+		return nil, c.Fail(409, "notImpersonating", "You are not viewing as a member.", "Du ser ikke som et medlem.")
 	}
-	if err := c.endImpersonation(c.user.imp, "stopped"); err != nil {
+	if err := c.endImpersonation(c.User.imp, "stopped"); err != nil {
 		return nil, err
 	}
-	return map[string]any{"ok": true, "tenantId": c.user.imp.TenantID}, nil
+	return map[string]any{"ok": true, "tenantId": c.User.imp.TenantID}, nil
 }
 
 // endImpersonationByStaff: POST /api/impersonations/{id}/end closes any running session.
 func endImpersonationByStaff(c *Ctx) (any, error) {
-	id, err := c.pathID("id")
+	id, err := c.PathID("id")
 	if err != nil {
 		return nil, err
 	}
-	im, ended, err := loadImpersonation(c.db, id)
+	im, ended, err := loadImpersonation(c.DB, id)
 	if err == sql.ErrNoRows {
-		return nil, fail(404, "notFound", c.msgNotFound())
+		return nil, c.NotFound()
 	}
 	if err != nil {
 		return nil, err
 	}
-	if ended || !im.EndsAt.After(c.now()) {
-		return nil, fail(409, "notActive", c.say("This session has already ended.", "Denne økten er allerede avsluttet."))
+	if ended || !im.EndsAt.After(c.Now()) {
+		return nil, c.Fail(409, "notActive", "This session has already ended.", "Denne økten er allerede avsluttet.")
 	}
 	if err := c.endImpersonation(im, "stopped"); err != nil {
 		return nil, err
@@ -340,7 +342,7 @@ func (c *Ctx) scanImpersonation(rows interface{ Scan(...any) error }) (impersona
 	r.StartedAt, r.EndsAt, r.EndedAt = moment(started), moment(ends), nullMoment(ended)
 	endsAt, _ := time.Parse(time.RFC3339, ends)
 	switch {
-	case !ended.Valid && endsAt.After(c.now()):
+	case !ended.Valid && endsAt.After(c.Now()):
 		r.Status = "active"
 	case !ended.Valid:
 		r.Status, r.EndReason = "ended", "expired"
@@ -351,39 +353,39 @@ func (c *Ctx) scanImpersonation(rows interface{ Scan(...any) error }) (impersona
 }
 
 func (c *Ctx) impersonationItem(id int64) (any, error) {
-	r, err := c.scanImpersonation(c.db.QueryRow(`SELECT `+impersonationColumns+` FROM `+impersonationFrom+` WHERE i.id=?`, id))
+	r, err := c.scanImpersonation(c.DB.QueryRow(`SELECT `+impersonationColumns+` FROM `+impersonationFrom+` WHERE i.id=?`, id))
 	if err == sql.ErrNoRows {
-		return nil, fail(404, "notFound", c.msgNotFound())
+		return nil, c.NotFound()
 	}
 	return r, err
 }
 
 // listImpersonations: GET /api/impersonations with the filters staff, tenant, active, mode, date and q.
 func listImpersonations(c *Ctx) (any, error) {
-	l := newList(impersonationColumns, impersonationFrom, `i.id`, map[string]string{
+	l := newList(c, impersonationColumns, impersonationFrom, `i.id`, map[string]string{
 		"started": `i.started_at`, "staff": `s.name COLLATE NOCASE`, "member": `m.name COLLATE NOCASE`,
 		"tenant": `t.name COLLATE NOCASE`, "mode": `i.mode`, "writes": `i.writes`,
 	}, "started", "desc")
-	l.like(c.str("q"), "i.reason", "s.name", "m.name", "t.name")
-	c.intFilter(l, "staff", "i.staff_id", "=")
-	c.intFilter(l, "tenant", "i.tenant_id", "=")
-	c.enumFilter(l, "mode", "i.mode", []string{"read", "write"})
-	switch c.str("active") {
+	l.Search(c.Param("q"), "i.reason", "s.name", "m.name", "t.name")
+	l.intFilter("staff", "i.staff_id", "=")
+	l.intFilter("tenant", "i.tenant_id", "=")
+	l.enum("mode", "i.mode", []string{"read", "write"})
+	switch c.Param("active") {
 	case "":
 	case "true":
-		l.and(`i.ended_at IS NULL AND i.ends_at > ?`, stamp(c.now()))
+		l.Where(`i.ended_at IS NULL AND i.ends_at > ?`, stamp(c.Now()))
 	case "false":
-		l.and(`(i.ended_at IS NOT NULL OR i.ends_at <= ?)`, stamp(c.now()))
+		l.Where(`(i.ended_at IS NOT NULL OR i.ends_at <= ?)`, stamp(c.Now()))
 	default:
-		c.badValue(l, "active")
+		l.bad("active")
 	}
-	c.dateFilter(l, "i.started_at")
-	return c.paged(l, func(rows *sql.Rows) (any, error) { return c.scanImpersonation(rows) })
+	l.dateFilter("i.started_at")
+	return c.page(l, func(rows *sql.Rows) (any, error) { return c.scanImpersonation(rows) })
 }
 
 // getImpersonation: GET /api/impersonations/{id}: the row and the audit rows of the session.
 func getImpersonation(c *Ctx) (any, error) {
-	id, err := c.pathID("id")
+	id, err := c.PathID("id")
 	if err != nil {
 		return nil, err
 	}
@@ -392,11 +394,11 @@ func getImpersonation(c *Ctx) (any, error) {
 		return nil, err
 	}
 	row := item.(impersonationRow)
-	end := stamp(c.now())
+	end := stamp(c.Now())
 	if row.EndedAt != nil {
 		end = stamp(time.UnixMilli(*row.EndedAt))
 	}
-	rows, err := c.db.Query(`SELECT id,at,user_name,actor_kind,action,summary,on_behalf_of_name FROM audit_log
+	rows, err := c.DB.Query(`SELECT id,at,user_name,actor_kind,action,summary,on_behalf_of_name FROM audit_full
 WHERE (entity='impersonation' AND entity_id=?) OR (user_id=? AND on_behalf_of_id=? AND at >= ? AND at <= ?)
 ORDER BY at, id LIMIT 200`, id, row.StaffID, row.MemberID, stamp(time.UnixMilli(*row.StartedAt)), end)
 	if err != nil {
@@ -433,15 +435,15 @@ func supportChoice(until sql.NullString, now time.Time) string {
 
 func (c *Ctx) supportAnswer() (any, error) {
 	var until sql.NullString
-	if err := c.db.QueryRow(`SELECT support_access_until FROM tenants WHERE id=?`, c.tenantID).Scan(&until); err != nil {
+	if err := c.DB.QueryRow(`SELECT support_access_until FROM tenants WHERE id=?`, c.Tenant()).Scan(&until); err != nil {
 		return nil, err
 	}
-	choice := supportChoice(until, c.now())
+	choice := supportChoice(until, c.Now())
 	var untilAt *int64
 	if choice == "24h" || choice == "7d" {
 		untilAt = nullMoment(until)
 	}
-	rows, err := c.db.Query(`SELECT `+impersonationColumns+` FROM `+impersonationFrom+` WHERE i.tenant_id=? ORDER BY i.started_at DESC, i.id DESC LIMIT 50`, c.tenantID)
+	rows, err := c.DB.Query(`SELECT `+impersonationColumns+` FROM `+impersonationFrom+` WHERE i.tenant_id=? ORDER BY i.started_at DESC, i.id DESC LIMIT 50`, c.Tenant())
 	if err != nil {
 		return nil, err
 	}
@@ -463,16 +465,16 @@ func getSupportAccess(c *Ctx) (any, error) { return c.supportAnswer() }
 // putSupportAccess: PUT T/support-access is the customer's own decision. Staff never switch it
 // on (403 customerOnly); switching off ends every running session of the tenant.
 func putSupportAccess(c *Ctx) (any, error) {
-	if c.user.Kind == "staff" {
-		return nil, fail(403, "customerOnly", c.say("Only the customer can change support access.", "Bare kunden kan endre støttetilgangen."))
+	if c.User.Kind == "staff" {
+		return nil, c.Fail(403, "customerOnly", "Only the customer can change support access.", "Bare kunden kan endre støttetilgangen.")
 	}
 	var in struct {
 		Until string `json:"until"`
 	}
-	if err := c.decode(&in); err != nil {
+	if err := c.Decode(&in); err != nil {
 		return nil, err
 	}
-	now := c.now()
+	now := c.Now()
 	var value any
 	switch in.Until {
 	case "off":
@@ -483,17 +485,17 @@ func putSupportAccess(c *Ctx) (any, error) {
 	case "open":
 		value = supportForever
 	default:
-		return nil, fieldErrors{"until": c.say("Choose off, 24 hours, 7 days or until revoked.", "Velg av, 24 timer, 7 dager eller til den trekkes tilbake.")}.err()
+		return nil, c.Invalid("until", "Choose off, 24 hours, 7 days or until revoked.", "Velg av, 24 timer, 7 dager eller til den trekkes tilbake.")
 	}
 	var before sql.NullString
-	if err := c.db.QueryRow(`SELECT support_access_until FROM tenants WHERE id=?`, c.tenantID).Scan(&before); err != nil {
+	if err := c.DB.QueryRow(`SELECT support_access_until FROM tenants WHERE id=?`, c.Tenant()).Scan(&before); err != nil {
 		return nil, err
 	}
-	if _, err := c.db.Exec(`UPDATE tenants SET support_access_until=? WHERE id=?`, value, c.tenantID); err != nil {
+	if _, err := c.DB.Exec(`UPDATE tenants SET support_access_until=? WHERE id=?`, value, c.Tenant()); err != nil {
 		return nil, err
 	}
 	if value == nil {
-		rows, err := c.db.Query(`SELECT id FROM impersonations WHERE tenant_id=? AND ended_at IS NULL`, c.tenantID)
+		rows, err := c.DB.Query(`SELECT id FROM impersonations WHERE tenant_id=? AND ended_at IS NULL`, c.Tenant())
 		if err != nil {
 			return nil, err
 		}
@@ -508,7 +510,7 @@ func putSupportAccess(c *Ctx) (any, error) {
 		}
 		_ = rows.Close()
 		for _, id := range ids {
-			im, _, err := loadImpersonation(c.db, id)
+			im, _, err := loadImpersonation(c.DB, id)
 			if err != nil {
 				return nil, err
 			}
@@ -517,9 +519,37 @@ func putSupportAccess(c *Ctx) (any, error) {
 			}
 		}
 	}
-	if err := c.audit("support-access.update", "tenant", c.tenantID, c.user.Name+" set support access to "+in.Until,
+	if err := c.audit("support-access.update", "tenant", c.Tenant(), c.User.Name+" set support access to "+in.Until,
 		changes(change{Field: "supportAccess", From: supportChoice(before, now), To: in.Until})); err != nil {
 		return nil, err
 	}
 	return c.supportAnswer()
+}
+
+// endViewOnSignOut ends the support view of a session that signs out (the request then goes on
+// as the staff user).
+// KLAR-GO GAP: no hook before klar's DELETE /api/session; Config.Tenant is where it can run.
+func (s *Server) endViewOnSignOut(c *klar.Ctx[*User], staff *User, impID int64) error {
+	im, ended, err := loadImpersonation(c.DB, impID)
+	if err == sql.ErrNoRows || ended {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	tx, err := s.store.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	row, closed, err := closeImpersonation(tx, im, "signedOut", c.Now(), staff)
+	if err != nil {
+		return err
+	}
+	if closed {
+		if err := insertAudit(tx, c.Now(), row, ipOf(c.R), deviceOf(c.R), c.R.Header.Get("Idempotency-Key")); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }

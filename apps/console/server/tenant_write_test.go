@@ -26,7 +26,7 @@ func TestTenantConflictReturnsCurrent(t *testing.T) {
 	path := fmt.Sprintf("/api/tenants/%d", id)
 	astrid, kari := ts.as("astrid@fjordbase.example"), ts.as("kari@nordlys.example")
 	base := astrid.get(path).obj(t)
-	audits := ts.one(`SELECT COUNT(*) FROM audit_log WHERE action='tenant.update' AND entity_id=?`, id)
+	audits := ts.one(`SELECT COUNT(*) FROM klar_audit WHERE action='tenant.update' AND entity_id=?`, id)
 	first := editBody(t, base)
 	first["billingEmail"] = "billing@nordlys.example"
 	if r := kari.send("PUT", path, first); r.code != 200 {
@@ -47,7 +47,7 @@ func TestTenantConflictReturnsCurrent(t *testing.T) {
 	if r := astrid.send("PUT", path, second); r.code != 200 || r.obj(t)["name"] != "Nordlys Renamed AS" {
 		t.Fatalf("save on the current version: %d %s", r.code, r.body)
 	}
-	if n := ts.one(`SELECT COUNT(*) FROM audit_log WHERE action='tenant.update' AND entity_id=?`, id); n != audits+2 {
+	if n := ts.one(`SELECT COUNT(*) FROM klar_audit WHERE action='tenant.update' AND entity_id=?`, id); n != audits+2 {
 		t.Errorf("audit rows %d, want 2", n)
 	}
 	trail := astrid.get(path).obj(t)["trail"].([]any)
@@ -198,7 +198,7 @@ func TestCsvExportGuardAndCount(t *testing.T) {
 	if r := astrid.get("/api/tenants/export.csv?sort=nope"); r.code != 422 {
 		t.Errorf("bad sort: %d", r.code)
 	}
-	if n := ts.one(`SELECT COUNT(*) FROM audit_log WHERE action='export.csv'`); n != 2 {
+	if n := ts.one(`SELECT COUNT(*) FROM klar_audit WHERE action='export.csv'`); n != 2 {
 		t.Errorf("export audit rows %d", n)
 	}
 	if r := ts.as("kari@nordlys.example").get("/api/tenants/export.csv"); r.code != 403 {
@@ -246,11 +246,11 @@ func TestServerMessagesNorwegian(t *testing.T) {
 	}{
 		{"tenant edit", "PUT", fmt.Sprintf("/api/tenants/%d", id), map[string]any{"version": 1, "name": "x"}, "Skriv inn et navn"},
 		{"transition", "POST", fmt.Sprintf("/api/tenants/%d/transition", id), map[string]any{"event": "restore"}, "Organisasjonen kan ikke"},
-		{"bulk", "POST", "/api/tenants/bulk", map[string]any{"action": "addTag", "tag": "ok"}, "Velg minst én rad"},
+		{"bulk", "POST", "/api/tenants/bulk", map[string]any{"action": "addTag", "tag": "ok"}, "Ingenting valgt"},
 		{"export", "GET", "/api/tenants/export.csv?sort=nope", nil, "Ukjent sorteringsnøkkel"},
 		{"invitations", "POST", fmt.Sprintf("/api/tenants/%d/invitations", id), map[string]any{"invitations": []any{}}, "Inviter 1 til 50"},
 		{"impersonation", "POST", "/api/impersonations", map[string]any{"reason": "x"}, "Oppgi en grunn på minst 10 tegn"},
-		{"saved views", "PUT", "/api/saved-views/tenants", map[string]any{"own": []any{strings.Repeat("x", 70<<10)}}, "For mange lagrede"},
+		{"saved views", "PUT", "/api/saved-views/tenants", map[string]any{"own": []any{strings.Repeat("x", 70<<10)}}, "Høyst 64 KiB"},
 		{"notifications", "POST", "/api/notifications/read", map[string]any{}, "Oppgi ids eller all"},
 	}
 	for _, c := range cases {

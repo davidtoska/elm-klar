@@ -282,7 +282,7 @@ test('C9 Norwegian: a choice in Appearance changes the app, and it stays after a
     await fill(page, 'Passord', 'not-the-password');
     await page.key('Enter');
     await see(page, 'Innloggingen mislyktes');
-    await see(page, 'E-postadressen eller passordet er feil');
+    await see(page, 'E-posten eller passordet er feil');
     // a new sign-in: the server's preference wins over the empty browser
     await page.evaluate(`localStorage.clear()`);
     await page.send('Network.clearBrowserCookies');
