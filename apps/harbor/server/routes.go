@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -38,17 +37,14 @@ func write(method, permission, pattern string, h func(*Ctx)) route {
 	return route{"write", method, pattern, permission, h}
 }
 
-// routeTable is the one list of routes. The first route whose pattern and method match wins, so
+// routeTable is the list of the routes still on Harbor's own router (health, the session and
+// the demo switch are on klar-go: registerKlarRoutes). The first route whose pattern and method match wins, so
 // literal segments come before `{kind}`.
 func routeTable() []route {
 	return []route{
-		read("none", "/api/health", (*Ctx).health),
 		read("none", "/api/v1/contract", func(c *Ctx) { respond(c.w, 200, contract()) }),
 		read("none", "/api/v1/demo-users", (*Ctx).demoUsers),
-		read("signedIn", "/api/v1/session", func(c *Ctx) { c.s.sessionAnswer(c.w, c.a) }),
-		write("POST", "none", "/api/v1/session", (*Ctx).signIn),
 		write("DELETE", "none", "/api/v1/session", (*Ctx).signOut),
-		write("POST", "signedIn", "/api/v1/demo-session", (*Ctx).demoSwitch),
 		read("signedIn", "P/preferences", (*Ctx).getPreferences),
 		write("PUT", "signedIn", "P/preferences", (*Ctx).putPreferences),
 		read("signedIn", "P/commands/{id}", (*Ctx).commandOutcome),
@@ -67,23 +63,17 @@ func routeTable() []route {
 		read("export.csv", "P/{kind}/export.csv", (*Ctx).exportList),
 		read("read", "P/{kind}", (*Ctx).list),
 		read("read", "P/{kind}/{id}", (*Ctx).detail),
-		write("POST", "command", "P/{kind}", (*Ctx).command),
-		write("POST", "command", "P/{kind}/{id}/commands", (*Ctx).command),
 	}
 }
 
-func (c *Ctx) health() {
-	var schema int
-	if e := c.s.store.db.QueryRow(`SELECT coalesce(max(version),0) FROM migrations`).Scan(&schema); e != nil {
-		respondError(c.w, e)
-		return
-	}
-	respond(c.w, 200, Object{"status": "ok", "app": "harbor", "schema": schema})
-}
-
+// commandOutcome answers GET P/commands/{id}: the answer klar-go stored for the command's
+// Idempotency-Key, or the outcome of a command run outside a request (Store.execute).
 func (c *Ctx) commandOutcome() {
 	var result string
-	e := c.s.store.db.QueryRow(`SELECT outcome FROM commands WHERE org=? AND actor=? AND id=?`, c.a.Org, c.a.ID, c.params["id"]).Scan(&result)
+	e := c.s.store.db.QueryRow(`SELECT body FROM klar_idempotency WHERE user_id=? AND key=? AND method='POST' AND status=200`, c.a.UID, c.params["id"]).Scan(&result)
+	if errors.Is(e, sql.ErrNoRows) {
+		e = c.s.store.db.QueryRow(`SELECT outcome FROM commands WHERE org=? AND actor=? AND id=?`, c.a.Org, c.a.ID, c.params["id"]).Scan(&result)
+	}
 	if errors.Is(e, sql.ErrNoRows) {
 		respondError(c.w, fail(404, "notCommitted", "No committed outcome exists for this command. Retry the exact same command to reconcile an in-flight request safely."))
 		return
@@ -129,67 +119,6 @@ func (c *Ctx) detail() {
 	if c.knownKind() {
 		c.s.detail(c.w, c.r, c.a, c.params["kind"], c.params["id"])
 	}
-}
-
-// command runs `POST P/{kind}` (create) and `POST P/{kind}/{id}/commands`. The permission was
-// checked by the wrapper before this runs; Store.execute checks it again inside the transaction.
-func (c *Ctx) command() {
-	kind, id := c.params["kind"], c.params["id"]
-	var cmd Command
-	if e := readJSON(c.w, c.r, &cmd); e != nil {
-		respondError(c.w, e)
-		return
-	}
-	if id == "" && cmd.Action != "create" {
-		respondError(c.w, invalid("action", "A new record requires create."))
-		return
-	}
-	out, e := c.s.store.execute(c.a, kind, id, cmd)
-	if e != nil {
-		respondError(c.w, e)
-		return
-	}
-	if c.s.demo && c.r.Header.Get("X-Harbor-Fault") == "F03" {
-		if h, ok := c.w.(http.Hijacker); ok {
-			conn, _, e := h.Hijack()
-			if e == nil {
-				_ = conn.Close()
-				return
-			}
-		}
-	}
-	respond(c.w, 200, out)
-}
-
-// commandPermission names the permission a command route needs from the kind in the path and
-// the action in the body. The body is read here and put back for the handler. An unknown pair
-// returns "" and the handler reports it (404 for a kind, 422 for an action).
-func (c *Ctx) commandPermission() (string, error) {
-	kind := c.params["kind"]
-	if !contains(resourceKinds, kind) {
-		return "", fail(404, "notFound", "Unknown resource family.")
-	}
-	body, e := io.ReadAll(http.MaxBytesReader(c.w, c.r.Body, 25<<20))
-	if e != nil {
-		var tooLarge *http.MaxBytesError
-		if errors.As(e, &tooLarge) {
-			return "", fail(413, "payloadTooLarge", "The request is too large.")
-		}
-		return "", fail(400, "badRequest", "The request body could not be read.")
-	}
-	c.r.Body = io.NopCloser(bytes.NewReader(body))
-	var head struct {
-		Action string `json:"action"`
-	}
-	_ = json.Unmarshal(body, &head) // a body that is not JSON is reported by the handler
-	action := head.Action
-	if c.params["id"] == "" {
-		action = "create"
-	}
-	if _, known := permissions[kind+"."+action]; !known {
-		return "", nil
-	}
-	return kind + "." + action, nil
 }
 
 // match compares a pattern with path segments and returns the {name} captures.
@@ -270,12 +199,6 @@ func (s *Server) dispatch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		permission := chosen.permission
-		if permission == "command" {
-			if permission, e = c.commandPermission(); e != nil {
-				respondError(w, e)
-				return
-			}
-		}
 		if permission == "read" {
 			permission = readPermission(params["kind"])
 		}

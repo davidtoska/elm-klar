@@ -24,7 +24,7 @@ type Outcome struct {
 }
 
 type Operation struct {
-	db      *sql.Tx
+	db      DB // the change's transaction
 	actor   Actor
 	command Command
 	// touched collects the (product, warehouse) pairs whose stock_levels row must be rebuilt
@@ -68,7 +68,23 @@ func (o Operation) sameKind(id, kind string) (Record, error) {
 	return r, e
 }
 
+// execute runs a command in a transaction of its own: for tests and work outside a request.
+// Over HTTP the command runs in klar-go's change transaction (Store.command).
 func (s *Store) execute(a Actor, kind, id string, c Command) (Outcome, error) {
+	tx, e := s.db.Begin()
+	if e != nil {
+		return Outcome{}, e
+	}
+	defer tx.Rollback()
+	out, e := executeIn(tx, a, kind, id, c)
+	if e != nil {
+		return out, e
+	}
+	return out, tx.Commit()
+}
+
+// executeIn runs a command inside the caller's transaction, which it never commits.
+func executeIn(tx DB, a Actor, kind, id string, c Command) (Outcome, error) {
 	var out Outcome
 	if len(c.ID) < 8 || len(c.ID) > 160 {
 		return out, invalid("command", "A stable command ID of 8–160 characters is required.")
@@ -76,11 +92,7 @@ func (s *Store) execute(a Actor, kind, id string, c Command) (Outcome, error) {
 	if c.Fields == nil {
 		c.Fields = map[string]string{}
 	}
-	tx, e := s.db.Begin()
-	if e != nil {
-		return out, e
-	}
-	defer tx.Rollback()
+	var e error
 	// Recheck membership inside the write transaction, including a mid-flight revocation.
 	var role, scope string
 	e = tx.QueryRow(`SELECT role,scope FROM memberships WHERE org=? AND actor=? AND active=1`, a.Org, a.ID).Scan(&role, &scope)
@@ -172,7 +184,7 @@ func (s *Store) execute(a Actor, kind, id string, c Command) (Outcome, error) {
 	if _, e = tx.Exec(`DELETE FROM drafts WHERE org=? AND actor=? AND record=? AND action=? AND revision=? AND fields=?`, a.Org, a.ID, identity, c.Action, c.Revision, encoded(c.Fields)); e != nil {
 		return out, e
 	}
-	return out, tx.Commit()
+	return out, nil
 }
 
 func (o Operation) create(kind string) (Record, error) {

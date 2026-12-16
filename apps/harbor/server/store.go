@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	klar "github.com/davidtoska/elm-klar/klar-go"
@@ -33,6 +34,7 @@ type Record struct {
 }
 
 type Actor struct {
+	UID   int64  `json:"-"` // the membership's rowid: the klar-go session's user id
 	ID    string `json:"id"`
 	Name  string `json:"name"`
 	Role  string `json:"role"`
@@ -50,7 +52,13 @@ func invalid(field, message string) error {
 	return &Problem{Status: 422, Code: "validation", Message: message, Fields: map[string]string{field: message}}
 }
 
-type Store struct{ db *sql.DB }
+type Store struct {
+	db         *sql.DB
+	app        *klar.App[*Member]
+	demo       bool      // --demo: set by newServer
+	throttle   *throttle // failed sign-ins per organisation and address
+	routesOnce sync.Once
+}
 type DB interface {
 	Exec(string, ...any) (sql.Result, error)
 	Query(string, ...any) (*sql.Rows, error)
@@ -66,20 +74,32 @@ func openStore(path string) (*Store, error) {
 	if err := checkDatabaseFile(path); err != nil {
 		return nil, err
 	}
-	db, err := sql.Open("sqlite", path+"?_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_txlock=immediate")
+	store := &Store{throttle: &throttle{failed: map[string][]time.Time{}}}
+	// klar-go opens the file (WAL, _txlock=immediate, four connections), runs the migrations
+	// and keeps the sessions.
+	app, err := klar.Open(klar.Config[*Member]{
+		Name:       "harbor",
+		Database:   path,
+		Migrations: klarMigrations(),
+		Now:        func() time.Time { return clock() },
+		LoadUser:   loadMember,
+		// Sign-in needs the organisation besides the address, so it is Harbor's own route
+		// (POST /api/v1/session) calling Ctx.SignIn; the package's POST /api/session finds nobody.
+		Credentials: func(klar.DB, string) (int64, string, error) { return 0, "", sql.ErrNoRows },
+		Session: func(c *klar.Ctx[*Member]) (any, error) {
+			return store.sessionFor(c.User.Actor)
+		},
+		Tenant: memberTenant,
+	})
 	if err != nil {
 		return nil, err
 	}
-	db.SetMaxOpenConns(4)
-	if err = migrate(db); err != nil {
-		db.Close()
+	store.app, store.db = app, app.DB()
+	if err = backfillProjection(store.db); err != nil {
+		app.Close()
 		return nil, err
 	}
-	if err = backfillProjection(db); err != nil {
-		db.Close()
-		return nil, err
-	}
-	return &Store{db}, nil
+	return store, nil
 }
 
 func newID(prefix string) string {

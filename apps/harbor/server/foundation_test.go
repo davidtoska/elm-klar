@@ -154,7 +154,7 @@ func TestHTTPScopesCSRFExpiryAndRevocation(t *testing.T) {
 		t.Fatal("revoked session still usable")
 	}
 	response.Body.Close()
-	if _, e = s.db.Exec(`UPDATE sessions SET expires='2000-01-01T00:00:00Z'`); e != nil {
+	if _, e = s.db.Exec(`UPDATE klar_sessions SET expires_at='2000-01-01T00:00:00Z'`); e != nil {
 		t.Fatal(e)
 	}
 	response = httpCall(t, riley, "GET", server.URL+"/api/v1/session", nil)
@@ -172,6 +172,8 @@ func TestLostHTTPAcknowledgementReconciles(t *testing.T) {
 	c := Command{ID: "lost-response-create-customer", Action: "create", Fields: fields("title", "One customer", "email", "one@example.invalid")}
 	request, _ := http.NewRequest("POST", server.URL+"/api/v1/customers", bytes.NewBufferString(encoded(c)))
 	request.Header.Set("X-Harbor-Request", "1")
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Idempotency-Key", c.ID)
 	request.Header.Set("X-Harbor-Fault", "F03")
 	_, e := client.Do(request)
 	if e == nil {

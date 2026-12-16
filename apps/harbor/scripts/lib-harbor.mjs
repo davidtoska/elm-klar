@@ -62,10 +62,12 @@ export async function getApi(url, session, path) {
 export async function command(url, session, kind, id, action, fields = {}) {
   const base = `${url}/api/v1/scope/${session.org}/${session.actor}`;
   const read = await (await fetch(`${base}/${kind}/${id}`, { headers: { cookie: session.cookie } })).json();
+  const key = `browser-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const response = await fetch(`${base}/${kind}/${id}/commands`, {
     method: 'POST',
-    headers: { cookie: session.cookie, 'Content-Type': 'application/json', 'X-Harbor-Request': '1' },
-    body: JSON.stringify({ id: `browser-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, action, revision: read.record.revision, fields }),
+    // The command id is also the Idempotency-Key (klar-go).
+    headers: { cookie: session.cookie, 'Content-Type': 'application/json', 'X-Harbor-Request': '1', 'Idempotency-Key': key },
+    body: JSON.stringify({ id: key, action, revision: read.record.revision, fields }),
   });
   return { status: response.status, body: await response.json().catch(() => null) };
 }

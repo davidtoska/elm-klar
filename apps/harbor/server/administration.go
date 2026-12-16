@@ -94,7 +94,7 @@ func (o Operation) membership(r Record) (Record, error) {
 		if _, e := o.db.Exec(`UPDATE memberships SET active=0 WHERE org=? AND actor=?`, r.Org, id); e != nil {
 			return r, e
 		}
-		if _, e := o.db.Exec(`DELETE FROM sessions WHERE org=? AND actor=?`, r.Org, id); e != nil {
+		if _, e := o.db.Exec(`DELETE FROM klar_sessions WHERE user_id IN (SELECT rowid FROM memberships WHERE org=? AND actor=?)`, r.Org, id); e != nil {
 			return r, e
 		}
 		r.Status = "revoked"

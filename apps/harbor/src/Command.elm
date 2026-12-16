@@ -276,7 +276,7 @@ update env msg state =
         RetryCommand ->
             case state.pending of
                 Just pending ->
-                    ( { state | uncertain = False }, Api.post (env.scope pending.path) pending.body Api.Records.outcomeDecoder (CommandReply pending.editorSession), [] )
+                    ( { state | uncertain = False }, Api.command pending.id (env.scope pending.path) pending.body Api.Records.outcomeDecoder (CommandReply pending.editorSession), [] )
 
                 Nothing ->
                     ( state, Cmd.none, [] )
@@ -478,7 +478,7 @@ submit env state =
                         pending =
                             { ticket = request.ticket, id = id, editorSession = editor.session, version = editor.version, path = path, body = body, fields = request.values }
                     in
-                    ( { next | pending = Just pending }, Cmd.batch [ Cmd.map SubmissionMsg attempt.cmd, Api.post (env.scope path) body Api.Records.outcomeDecoder (CommandReply editor.session) ], [ Dirty True ] )
+                    ( { next | pending = Just pending }, Cmd.batch [ Cmd.map SubmissionMsg attempt.cmd, Api.command id (env.scope path) body Api.Records.outcomeDecoder (CommandReply editor.session) ], [ Dirty True ] )
 
         _ ->
             ( state, Cmd.none, [] )

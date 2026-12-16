@@ -1,4 +1,4 @@
-module Api exposing (Actor, DemoUser, Failure, User, actorDecoder, demoUsersDecoder, failureProblem, get, listUrl, post, request, scoped, scrollUrl, toSubmission, upload, userDecoder)
+module Api exposing (Actor, DemoUser, Failure, User, actorDecoder, command, demoUsersDecoder, failureProblem, get, listUrl, post, request, scoped, scrollUrl, toSubmission, upload, userDecoder)
 
 {-| Transport: the scoped paths, the write header, `Failure` and its problem. The record,
 action and detail types live in `Api.Records`.
@@ -154,16 +154,29 @@ request method path body decoder toMsg =
     send method path (Maybe.map Http.jsonBody body |> Maybe.withDefault Http.emptyBody) decoder toMsg
 
 
+{-| A business command: its id is also the Idempotency-Key, so a retry after a lost reply gets
+the first answer back and changes nothing.
+-}
+command : String -> String -> E.Value -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
+command key path body decoder toMsg =
+    sendWith [ Http.header "Idempotency-Key" key ] "POST" path (Http.jsonBody body) decoder toMsg
+
+
 upload : String -> String -> Int -> File -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
 upload path uploadID revision file decoder toMsg =
     send "POST" path (Http.multipartBody [ Http.stringPart "uploadID" uploadID, Http.stringPart "revision" (String.fromInt revision), Http.filePart "file" file ]) decoder toMsg
 
 
 send : String -> String -> Http.Body -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
-send method path body decoder toMsg =
+send =
+    sendWith []
+
+
+sendWith : List Http.Header -> String -> String -> Http.Body -> Decoder a -> (Result Failure a -> msg) -> Cmd msg
+sendWith headers method path body decoder toMsg =
     Http.request
         { method = method
-        , headers = [ Http.header "X-Harbor-Request" "1" ]
+        , headers = Http.header "X-Harbor-Request" "1" :: headers
         , url = "/api/v1/" ++ path
         , body = body
         , expect =

@@ -293,7 +293,7 @@ test('J16 Harbor: changed permissions remove open content and do not restore an 
     const cookie = session.headers.get('set-cookie').split(';')[0];
     const membership = await (await fetch(own.url + '/api/v1/memberships/harbor-membership-morgan', { headers: { cookie } })).json();
     const changed = await fetch(own.url + '/api/v1/memberships/harbor-membership-morgan/commands', {
-      method: 'POST', headers: { cookie, 'Content-Type': 'application/json', 'X-Harbor-Request': '1' },
+      method: 'POST', headers: { cookie, 'Content-Type': 'application/json', 'X-Harbor-Request': '1', 'Idempotency-Key': 'browser-narrow-permission' },
       body: JSON.stringify({ id: 'browser-narrow-permission', action: 'change-role', revision: membership.record.revision, fields: { role: 'supplier', scope: 'harbor-supplier-north', reason: 'Change to a scoped external membership' } })
     });
     assert.equal(changed.status, 200, await changed.text());

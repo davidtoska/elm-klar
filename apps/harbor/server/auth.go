@@ -1,12 +1,8 @@
 package main
 
 import (
-	"crypto/rand"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"sort"
 	"strings"
@@ -15,8 +11,6 @@ import (
 
 	klar "github.com/davidtoska/elm-klar/klar-go"
 )
-
-const sessionLifetime = 12 * time.Hour
 
 // hashPassword and verifyPassword are klar-go's (same pbkdf2 text format, so stored hashes
 // keep working); test files lower klar.PasswordRounds (COMMON 1.5).
@@ -60,157 +54,19 @@ func (t *throttle) clear(key string) {
 	delete(t.failed, key)
 }
 
-func tokenHash(token string) string {
-	h := sha256.Sum256([]byte(token))
-	return hex.EncodeToString(h[:])
-}
-
-func (s *Server) authenticate(r *http.Request) (Actor, error) {
-	var a Actor
-	cookie, e := r.Cookie("harbor_session")
-	if e != nil {
-		return a, fail(401, "unauthenticated", "Sign in to continue. Your recoverable drafts stay with your account.")
-	}
-	var expiry string
-	e = s.store.db.QueryRow(`SELECT m.actor,m.name,m.role,m.org,m.scope,s.expires FROM sessions s JOIN memberships m ON m.actor=s.actor AND m.org=s.org WHERE s.token=? AND m.active=1`, tokenHash(cookie.Value)).Scan(&a.ID, &a.Name, &a.Role, &a.Org, &a.Scope, &expiry)
-	if e != nil {
-		return a, fail(401, "unauthenticated", "Your session expired or workspace access was revoked.")
-	}
-	expires, e := time.Parse(time.RFC3339, expiry)
-	if e != nil || clock().After(expires) {
-		return a, fail(401, "unauthenticated", "Your session expired. Sign in again to recover your draft.")
-	}
-	return a, nil
-}
-
-// startSession stores the hash of a new random token and sets the cookie.
-func (s *Server) startSession(w http.ResponseWriter, a Actor) error {
-	var raw [32]byte
-	if _, e := rand.Read(raw[:]); e != nil {
-		return e
-	}
-	token := hex.EncodeToString(raw[:])
-	expiry := clock().Add(sessionLifetime)
-	if _, e := s.store.db.Exec(`DELETE FROM sessions WHERE expires<?`, clock().UTC().Format(time.RFC3339)); e != nil {
-		return e
-	}
-	if _, e := s.store.db.Exec(`INSERT INTO sessions VALUES(?,?,?,?)`, tokenHash(token), a.Org, a.ID, expiry.UTC().Format(time.RFC3339)); e != nil {
-		return e
-	}
-	http.SetCookie(w, &http.Cookie{Name: "harbor_session", Value: token, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: int(sessionLifetime.Seconds())})
-	return nil
-}
-
-func (s *Server) endSession(w http.ResponseWriter, r *http.Request) error {
-	if cookie, e := r.Cookie("harbor_session"); e == nil {
-		if _, e = s.store.db.Exec(`DELETE FROM sessions WHERE token=?`, tokenHash(cookie.Value)); e != nil {
-			return e
+// signOut answers DELETE /api/v1/session.
+// It ends every klar-go session of the membership (klar.EndSessions): the package ends one
+// session only on its own DELETE /api/session.
+// KLAR-GO GAP: no exported way to end just the request's session from an application route.
+func (c *Ctx) signOut() {
+	if a, e := c.s.authenticate(c.r); e == nil {
+		if e = klar.EndSessions(c.s.store.db, a.UID); e != nil {
+			respondError(c.w, e)
+			return
 		}
 	}
-	http.SetCookie(w, &http.Cookie{Name: "harbor_session", Value: "", Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: -1})
-	return nil
-}
-
-// signIn answers POST /api/v1/session: email, password and organisation.
-func (c *Ctx) signIn() {
-	var input struct {
-		Email    string `json:"email"`
-		Password string `json:"password"`
-		Org      string `json:"org"`
-	}
-	if e := readJSON(c.w, c.r, &input); e != nil {
-		respondError(c.w, e)
-		return
-	}
-	email := strings.ToLower(strings.TrimSpace(input.Email))
-	problems := map[string]string{}
-	if email == "" {
-		problems["email"] = "Enter your email address."
-	}
-	if input.Password == "" {
-		problems["password"] = "Enter your password."
-	}
-	if len(problems) > 0 {
-		respondError(c.w, &Problem{Status: 422, Code: "validation", Message: "Enter your email address and password.", Fields: problems})
-		return
-	}
-	key := input.Org + "|" + email
-	if c.s.throttle.blocked(key) {
-		respondError(c.w, fail(429, "tooManyAttempts", "Too many failed sign-ins for this address. Wait a minute and try again."))
-		return
-	}
-	var a Actor
-	var hash string
-	e := c.s.store.db.QueryRow(`SELECT actor,name,role,org,scope,password_hash FROM memberships WHERE org=? AND email=? AND active=1`, input.Org, email).Scan(&a.ID, &a.Name, &a.Role, &a.Org, &a.Scope, &hash)
-	if errors.Is(e, sql.ErrNoRows) {
-		hash = unknownAccountHash()
-		a = Actor{}
-	} else if e != nil {
-		respondError(c.w, e)
-		return
-	}
-	// The hash is always computed, so a wrong address and a wrong password take the same time.
-	if !verifyPassword(input.Password, hash) || a.ID == "" {
-		c.s.throttle.fail(key)
-		respondError(c.w, fail(401, "badCredentials", "The email address or the password is not correct."))
-		return
-	}
-	c.s.throttle.clear(key)
-	if e = c.s.startSession(c.w, a); e != nil {
-		respondError(c.w, e)
-		return
-	}
-	c.s.sessionAnswer(c.w, a)
-}
-
-// signOut answers DELETE /api/v1/session.
-func (c *Ctx) signOut() {
-	if e := c.s.endSession(c.w, c.r); e != nil {
-		respondError(c.w, e)
-		return
-	}
+	http.SetCookie(c.w, &http.Cookie{Name: "harbor_session", Value: "", Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: -1})
 	respond(c.w, 200, Object{"signedOut": true})
-}
-
-// demoSwitch answers POST /api/v1/demo-session: the "Switch demo user" menu. Only the address of
-// a demo user of the caller's organisation is accepted; anything else is 404 and the old session
-// stays. Without --demo the route does not exist.
-func (c *Ctx) demoSwitch() {
-	if !c.s.demo {
-		respondError(c.w, fail(404, "notFound", "No such API route."))
-		return
-	}
-	var input struct {
-		Email string `json:"email"`
-	}
-	if e := readJSON(c.w, c.r, &input); e != nil {
-		respondError(c.w, e)
-		return
-	}
-	email := strings.ToLower(strings.TrimSpace(input.Email))
-	var next Actor
-	e := c.s.store.db.QueryRow(`SELECT actor,name,role,org,scope FROM memberships WHERE org=? AND email=? AND active=1 AND password_hash!=''`, c.a.Org, email).Scan(&next.ID, &next.Name, &next.Role, &next.Org, &next.Scope)
-	if errors.Is(e, sql.ErrNoRows) || (e == nil && !isDemoUser(next.Org, next.ID)) {
-		respondError(c.w, fail(404, "notFound", "That is not a demo user of this organisation."))
-		return
-	}
-	if e != nil {
-		respondError(c.w, e)
-		return
-	}
-	if e = c.s.endSession(c.w, c.r); e != nil {
-		respondError(c.w, e)
-		return
-	}
-	if e = c.s.startSession(c.w, next); e != nil {
-		respondError(c.w, e)
-		return
-	}
-	if _, e = c.s.store.db.Exec(`INSERT INTO audit(org,actor,command,action,record,revision,at,origin,summary) VALUES(?,?,?,?,?,?,?,?,?)`, next.Org, c.a.ID, newID("auth"), "auth.switch", "", 0, now(), "human", c.a.Name+" switched to "+next.Name+" ("+next.Role+")"); e != nil {
-		respondError(c.w, e)
-		return
-	}
-	c.s.sessionAnswer(c.w, next)
 }
 
 // isDemoUser reports whether the person is listed by GET /api/v1/demo-users.
@@ -246,7 +102,7 @@ func demoUsers() []demoUser {
 }
 
 func (c *Ctx) demoUsers() {
-	if !c.s.demo {
+	if !c.s.store.demo {
 		respondError(c.w, fail(404, "notFound", "No such API route."))
 		return
 	}
@@ -269,7 +125,7 @@ type sessionView struct {
 }
 
 func (s *Server) sessionAnswer(w http.ResponseWriter, a Actor) {
-	view, e := s.sessionFor(a)
+	view, e := s.store.sessionFor(a)
 	if e != nil {
 		respondError(w, e)
 		return
@@ -277,11 +133,11 @@ func (s *Server) sessionAnswer(w http.ResponseWriter, a Actor) {
 	respond(w, 200, view)
 }
 
-func (s *Server) sessionFor(a Actor) (sessionView, error) {
+func (s *Store) sessionFor(a Actor) (sessionView, error) {
 	v := sessionView{Actor: a, Demo: s.demo, Warehouses: []string{}, Permissions: permissionsOf(a), Organizations: []Option{}}
 	var warehouses, zone string
 	var limit sql.NullInt64
-	if e := s.store.db.QueryRow(`SELECT m.email,m.title,m.warehouses,m.approval_limit,o.zone FROM memberships m JOIN organizations o ON o.id=m.org WHERE m.org=? AND m.actor=?`, a.Org, a.ID).Scan(&v.Email, &v.Title, &warehouses, &limit, &zone); e != nil {
+	if e := s.db.QueryRow(`SELECT m.email,m.title,m.warehouses,m.approval_limit,o.zone FROM memberships m JOIN organizations o ON o.id=m.org WHERE m.org=? AND m.actor=?`, a.Org, a.ID).Scan(&v.Email, &v.Title, &warehouses, &limit, &zone); e != nil {
 		return v, e
 	}
 	for _, w := range strings.Split(warehouses, ",") {
@@ -292,13 +148,13 @@ func (s *Server) sessionFor(a Actor) (sessionView, error) {
 	if limit.Valid {
 		v.ApprovalLimit = &limit.Int64
 	}
-	prefs, e := s.store.preferencesOf(a)
+	prefs, e := s.preferencesOf(a)
 	if e != nil {
 		return v, e
 	}
 	v.Preferences = prefs
 	v.Zone = zoneAnswer(zone, clock())
-	rows, e := s.store.db.Query(`SELECT o.id,o.name FROM memberships m JOIN organizations o ON o.id=m.org WHERE m.email=? AND m.active=1 ORDER BY o.name`, v.Email)
+	rows, e := s.db.Query(`SELECT o.id,o.name FROM memberships m JOIN organizations o ON o.id=m.org WHERE m.email=? AND m.active=1 ORDER BY o.name`, v.Email)
 	if e != nil {
 		return v, e
 	}

@@ -3,7 +3,6 @@ package main
 import (
 	"database/sql"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 )
@@ -147,36 +146,6 @@ func checkDatabaseFile(path string) error {
 	}
 	if records > 0 && meta == 0 {
 		return errLearningDatabase
-	}
-	return nil
-}
-
-func migrate(db *sql.DB) error {
-	if _, e := db.Exec(`CREATE TABLE IF NOT EXISTS migrations(version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)`); e != nil {
-		return e
-	}
-	for _, m := range migrationList {
-		var applied int
-		if e := db.QueryRow(`SELECT count(*) FROM migrations WHERE version=?`, m.version).Scan(&applied); e != nil {
-			return e
-		}
-		if applied > 0 {
-			continue
-		}
-		tx, e := db.Begin()
-		if e != nil {
-			return e
-		}
-		if _, e = tx.Exec(m.sql); e == nil {
-			_, e = tx.Exec(`INSERT INTO migrations VALUES(?,?,?)`, m.version, m.name, now())
-		}
-		if e != nil {
-			tx.Rollback()
-			return fmt.Errorf("migration %d %s: %w", m.version, m.name, e)
-		}
-		if e = tx.Commit(); e != nil {
-			return e
-		}
 	}
 	return nil
 }

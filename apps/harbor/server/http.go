@@ -11,21 +11,18 @@ import (
 	"os"
 	"strconv"
 	"strings"
-	"time"
 
 	"klar-harbor/public"
 )
 
-// K1 (klar-go) is partly done: passwords and Problem are klar-go's; this wrapper, the router,
-// sessions, commands' idempotency, audit, lists and migrations are still the app's own.
-// KLAR-GO GAP: a session can only be ended by the package's DELETE /api/session (endSession is
-// not exported), so Harbor's DELETE /api/v1/session cannot move as it is.
+// K1 (klar-go) is partly done: passwords, Problem, migrations, sessions, sign-in, health and the
+// session routes are klar-go's (klarapp.go); this wrapper, the router, commands' idempotency,
+// audit and lists are still the app's own.
 type Server struct {
-	store    *Store
-	files    fs.FS // the compiled client: a directory with --public, else the embedded files
-	demo     bool
-	routes   []route
-	throttle *throttle
+	store  *Store
+	files  fs.FS // the compiled client: a directory with --public, else the embedded files
+	demo   bool
+	routes []route
 }
 
 func newServer(store *Store, publicDir string, demo bool) http.Handler {
@@ -33,7 +30,9 @@ func newServer(store *Store, publicDir string, demo bool) http.Handler {
 	if publicDir != "" {
 		files = os.DirFS(publicDir)
 	}
-	return &Server{store: store, files: files, demo: demo, routes: routeTable(), throttle: &throttle{failed: map[string][]time.Time{}}}
+	store.demo = demo
+	store.registerKlarRoutes()
+	return &Server{store: store, files: files, demo: demo, routes: routeTable()}
 }
 
 func respond(w http.ResponseWriter, status int, v any) {
@@ -89,6 +88,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 			}
+		}
+		if klarPath(r) {
+			if s.demo && r.Header.Get("X-Harbor-Fault") == "F03" && commandPath(r) {
+				s.serveLostReply(w, r)
+				return
+			}
+			s.store.app.ServeHTTP(w, r)
+			return
 		}
 		s.dispatch(w, r)
 		return

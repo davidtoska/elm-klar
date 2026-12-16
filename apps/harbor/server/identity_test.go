@@ -20,7 +20,7 @@ func TestMigrateFreshAndAgain(t *testing.T) {
 	read := func(s *Store) (int, int, string) {
 		var n, last int
 		var applied string
-		if e := s.db.QueryRow(`SELECT count(*),max(version),min(applied_at) FROM migrations`).Scan(&n, &last, &applied); e != nil {
+		if e := s.db.QueryRow(`SELECT count(*),max(version),min(applied_at) FROM schema_migrations`).Scan(&n, &last, &applied); e != nil {
 			t.Fatal(e)
 		}
 		return n, last, applied
@@ -30,7 +30,7 @@ func TestMigrateFreshAndAgain(t *testing.T) {
 		t.Fatalf("a fresh file has %d migrations, last %d", n, last)
 	}
 	var name string
-	if e = s.db.QueryRow(`SELECT name FROM migrations WHERE version=2`).Scan(&name); e != nil || name != "identity" {
+	if e = s.db.QueryRow(`SELECT name FROM schema_migrations WHERE version=2`).Scan(&name); e != nil || name != "identity" {
 		t.Fatalf("migration 2 is %q (%v)", name, e)
 	}
 	for _, table := range []string{"meta", "memberships", "sessions", "preferences"} {

@@ -245,6 +245,14 @@ func httpCall(t *testing.T, c *http.Client, method, url string, body any) *http.
 	}
 	r.Header.Set("X-Harbor-Request", "1")
 	r.Header.Set("Content-Type", "application/json")
+	// A command's id is its Idempotency-Key (klar-go).
+	if command, ok := body.(Command); ok {
+		r.Header.Set("Idempotency-Key", command.ID)
+	} else if object, ok := body.(Object); ok {
+		if id, ok := object["id"].(string); ok {
+			r.Header.Set("Idempotency-Key", id)
+		}
+	}
 	response, e := c.Do(r)
 	if e != nil {
 		t.Fatal(e)
