@@ -30,6 +30,8 @@ type Change struct {
 // database would change it on the way in; so is any other type, and an unsigned value
 // above the int64 range.
 //
+// The row carries the request's tenant (Ctx.Tenant) in tenant_id, NULL when it is 0.
+//
 // A change whose handler never calls Audit still gets one row, "request.write".
 func (c *Ctx[U]) Audit(action, entity string, id any, summary string, detail any) error {
 	c.audited = true
@@ -38,10 +40,14 @@ func (c *Ctx[U]) Audit(action, entity string, id any, summary string, detail any
 	if c.signedIn {
 		userID, name = c.userID, c.User.AuditName()
 	}
-	return writeAudit(c.DB, c.Now(), userID, name, action, entity, id, summary, detail, c.key)
+	var tenant any
+	if c.tenant != 0 {
+		tenant = c.tenant
+	}
+	return writeAudit(c.DB, c.Now(), userID, name, tenant, action, entity, id, summary, detail, c.key)
 }
 
-func writeAudit(db DB, at time.Time, userID any, userName, action, entity string, id any, summary string, detail any, key string) error {
+func writeAudit(db DB, at time.Time, userID any, userName string, tenant any, action, entity string, id any, summary string, detail any, key string) error {
 	id, err := auditID(id)
 	if err != nil {
 		return err
@@ -61,8 +67,8 @@ func writeAudit(db DB, at time.Time, userID any, userName, action, entity string
 		}
 		raw = string(b)
 	}
-	_, err = db.Exec(`INSERT INTO klar_audit(at,user_id,user_name,action,entity,entity_id,summary,detail,idempotency_key) VALUES(?,?,?,?,?,?,?,?,?)`,
-		stamp(at), userID, userName, action, entity, id, summary, raw, key)
+	_, err = db.Exec(`INSERT INTO klar_audit(at,user_id,user_name,tenant_id,action,entity,entity_id,summary,detail,idempotency_key) VALUES(?,?,?,?,?,?,?,?,?,?)`,
+		stamp(at), userID, userName, tenant, action, entity, id, summary, raw, key)
 	return err
 }
 

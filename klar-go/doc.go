@@ -77,6 +77,42 @@
 //		return err
 //	})
 //
+// # Tenants
+//
+// An application whose data is split into tenants (organisations, warehouses) sets
+// [Config].Tenant. It runs on every signed-in request with the {tenant} of the route (the
+// wildcard is named exactly so), or 0 when the pattern has none, and answers the tenant
+// the request acts in and the user as they are inside it. From there the package does the
+// rest: the route's permission and [Ctx.Require] ask that user, so they are the tenant's
+// permissions; [Ctx.Tenant] gives the tenant to the handler; [Ctx.Audit] stores it in
+// klar_audit.tenant_id; a [List] that names its Tenant column keeps only that tenant's
+// rows (every row only when Config.Tenant answered 0); and an Idempotency-Key is the
+// user's own and holds for one tenant. A tenant the user may not know of is a 404, never a
+// 403. A Public route cannot name {tenant}.
+//
+//	Tenant: func(c *klar.Ctx[*User], tenant int64) (int64, *User, error) {
+//		u := c.User
+//		if tenant == 0 { // no {tenant} in the route: the session's own
+//			if tenant = u.TenantID; tenant == 0 {
+//				return 0, u, nil // staff outside every tenant: the platform permissions
+//			}
+//		} else if u.Kind == "member" && u.TenantID != tenant {
+//			return 0, nil, sql.ErrNoRows // 404: another tenant does not exist for them
+//		}
+//		in, err := u.inTenant(c.DB, tenant) // the same person, with the tenant's permissions
+//		return tenant, in, err
+//	},
+//
+//	app.Route("GET /api/tenants/{tenant}/members", "member.read", listMembers)
+//
+//	func listMembers(c *klar.Ctx[*User]) (any, error) {
+//		l := klar.List{Columns: "u.id, u.name", From: "users u", Tenant: "u.tenant_id", ...}
+//		return c.Page(&l, scanMember)
+//	}
+//
+// A record read by id inside a tenant is looked up with "AND tenant_id = ?" and
+// c.Tenant(), and is c.NotFound() when it belongs to another: the package cannot do that.
+//
 // # The client
 //
 // Everything outside /api/ is the built client (Config.Files). A page (.html, and
@@ -93,9 +129,10 @@
 //
 // The package keeps schema_migrations, klar_sessions, klar_idempotency and klar_audit in the
 // application's database. Only klar_audit is for the application to read: id, at (UTC
-// RFC 3339), user_id, user_name, action, entity, entity_id, summary, detail (JSON) and
-// idempotency_key. entity_id is the record id given to [Ctx.Audit]: a whole number, or a
-// text for an application whose records have text ids, which scans it into a string. A
+// RFC 3339), user_id, user_name, action, entity, entity_id, summary, detail (JSON),
+// idempotency_key and tenant_id (NULL outside a tenant; a seed of tenant data sets it).
+// entity_id is the record id given to [Ctx.Audit]: a whole number, or a text for an
+// application whose records have text ids, which scans it into a string. A
 // text that is the plain decimal form of an int64 ("12") is stored as that number, ""
 // as 0, and a text that reads as a number in any other form ("007", "1e3", " 12") is
 // refused, so what is stored is what was given.

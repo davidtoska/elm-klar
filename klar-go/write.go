@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"strconv"
 	"time"
 )
 
@@ -28,7 +29,13 @@ func (a *App[U]) change(c *Ctx[U], h Handler[U]) (any, error) {
 		return nil, c.Fail(400, "idempotencyKeyRequired", "Writes need an Idempotency-Key header of 1 to 120 characters.", "Endringer trenger en Idempotency-Key på 1 til 120 tegn.")
 	}
 	c.key = key
-	sum := sha256.Sum256(append([]byte(c.R.Method+" "+c.R.URL.Path+"\n"), c.body...))
+	// The tenant is part of the request: a key repeated in another tenant (one the session
+	// switched to, with the same path) is a different request, refused, never replayed.
+	head := c.R.Method + " " + c.R.URL.Path + "\n"
+	if c.tenant != 0 {
+		head = "tenant " + strconv.FormatInt(c.tenant, 10) + "\n" + head
+	}
+	sum := sha256.Sum256(append([]byte(head), c.body...))
 	hash := hex.EncodeToString(sum[:])
 	a.pruneKeys(c.Now())
 

@@ -2,6 +2,7 @@ package klar
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"io"
@@ -30,6 +31,8 @@ type Ctx[U Account] struct {
 	app      *App[U]
 	userID   int64
 	signedIn bool
+	tenant   int64
+	tenanted bool // Config.Tenant answered this request
 	body     []byte
 	key      string
 	lang     string
@@ -215,6 +218,19 @@ func (a *App[U]) prepare(w http.ResponseWriter, r *http.Request, permission stri
 	if permission != Public {
 		if err := a.authenticate(c); err != nil {
 			return nil, err
+		}
+		if err := c.resolveTenant(); err != nil {
+			// The package's own session routes go on outside any tenant, so a member of a
+			// closed or deleted tenant can still read the session and sign out.
+			// A real fault (the database, a wrong answer from Config.Tenant) still fails.
+			var p *Problem
+			refused := errors.Is(err, sql.ErrNoRows) || errors.As(err, &p)
+			if !refused || (r.Pattern != "GET /api/session" && r.Pattern != "DELETE /api/session") {
+				if errors.Is(err, sql.ErrNoRows) {
+					return nil, c.NotFound()
+				}
+				return nil, err
+			}
 		}
 		if permission != SignedIn {
 			if err := c.Require(permission); err != nil {

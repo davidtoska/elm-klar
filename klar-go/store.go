@@ -50,11 +50,17 @@ CREATE INDEX IF NOT EXISTS klar_idempotency_at ON klar_idempotency(at);
 CREATE TABLE IF NOT EXISTS klar_audit(
   id INTEGER PRIMARY KEY, at TEXT NOT NULL, user_id INTEGER, user_name TEXT NOT NULL DEFAULT '',
   action TEXT NOT NULL, entity TEXT NOT NULL DEFAULT '', entity_id INTEGER NOT NULL DEFAULT 0,
-  summary TEXT NOT NULL DEFAULT '', detail TEXT NOT NULL DEFAULT '{}', idempotency_key TEXT NOT NULL DEFAULT '');
+  summary TEXT NOT NULL DEFAULT '', detail TEXT NOT NULL DEFAULT '{}', idempotency_key TEXT NOT NULL DEFAULT '',
+  tenant_id INTEGER);
 CREATE INDEX IF NOT EXISTS klar_audit_at ON klar_audit(at, id);
 CREATE INDEX IF NOT EXISTS klar_audit_entity ON klar_audit(entity, entity_id);
 CREATE INDEX IF NOT EXISTS klar_audit_user ON klar_audit(user_id);
 `
+
+// tenantColumn adds klar_audit.tenant_id to a database made before the package had
+// tenants, with its index.
+const tenantColumn = `ALTER TABLE klar_audit ADD COLUMN tenant_id INTEGER`
+const tenantIndex = `CREATE INDEX IF NOT EXISTS klar_audit_tenant ON klar_audit(tenant_id, at, id) WHERE tenant_id IS NOT NULL`
 
 func openDB(path string) (*sql.DB, error) {
 	if path == "" {
@@ -74,6 +80,20 @@ func openDB(path string) (*sql.DB, error) {
 	}
 	db.SetMaxOpenConns(4)
 	if _, err = db.Exec(ownTables); err != nil {
+		db.Close()
+		return nil, err
+	}
+	var has int
+	if err = db.QueryRow(`SELECT count(*) FROM pragma_table_info('klar_audit') WHERE name='tenant_id'`).Scan(&has); err == nil && has == 0 {
+		// Another process may have added it between the check and here.
+		if _, err = db.Exec(tenantColumn); err != nil && strings.Contains(err.Error(), "duplicate column name") {
+			err = nil
+		}
+	}
+	if err == nil {
+		_, err = db.Exec(tenantIndex)
+	}
+	if err != nil {
 		db.Close()
 		return nil, err
 	}

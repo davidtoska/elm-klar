@@ -139,10 +139,20 @@ func (a *App[U]) authenticate(c *Ctx[U]) error {
 // SignIn makes the request, and the browser from now on, act as another user: the session
 // the request came with ends and a new one begins. It is for a route of the application
 // that switches user without a password, such as a demo switch; the password sign-in is
-// POST /api/session.
+// POST /api/session. With Config.Tenant the request then acts in the new user's tenant;
+// sql.ErrNoRows (from LoadUser or Config.Tenant) means the user may not sign in, and no
+// session is made.
 func (c *Ctx[U]) SignIn(userID int64) error {
 	u, err := c.app.cfg.LoadUser(c.DB, userID)
 	if err != nil {
+		return err
+	}
+	// The new user's tenant (Config.Tenant) holds for the rest of the request: its audit
+	// rows and the Session answer. It is settled first, so a refusal makes no session.
+	oldUser, oldID, oldIn, oldTenant, oldTenanted := c.User, c.userID, c.signedIn, c.tenant, c.tenanted
+	c.User, c.userID, c.signedIn, c.tenant, c.tenanted = u, userID, true, 0, false
+	if err = c.resolveTenant(); err != nil {
+		c.User, c.userID, c.signedIn, c.tenant, c.tenanted = oldUser, oldID, oldIn, oldTenant, oldTenanted
 		return err
 	}
 	if err = c.endSession(); err != nil {
@@ -158,7 +168,6 @@ func (c *Ctx[U]) SignIn(userID int64) error {
 		return err
 	}
 	c.setCookie(token, int(sessionLifetime.Seconds()))
-	c.User, c.userID, c.signedIn = u, userID, true
 	return nil
 }
 
@@ -206,11 +215,15 @@ func (a *App[U]) signIn(c *Ctx[U]) (any, error) {
 	}
 	if !CheckPassword(in.Password, hash) || !known {
 		a.recordFailure(email, c.Now())
-		_ = writeAudit(c.DB, c.Now(), nil, "", "auth.failed", "user", 0, "Failed sign-in for "+email, nil, "")
+		_ = writeAudit(c.DB, c.Now(), nil, "", nil, "auth.failed", "user", 0, "Failed sign-in for "+email, nil, "")
 		return nil, c.Fail(401, "badCredentials", "The email or password is wrong.", "E-posten eller passordet er feil.")
 	}
 	if err = c.SignIn(id); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
+			// The account or its tenant may not sign in: the same answer and row as a
+			// wrong password, so the answer does not tell that the password was right.
+			a.recordFailure(email, c.Now())
+			_ = writeAudit(c.DB, c.Now(), nil, "", nil, "auth.failed", "user", 0, "Failed sign-in for "+email, nil, "")
 			return nil, c.Fail(401, "badCredentials", "The email or password is wrong.", "E-posten eller passordet er feil.")
 		}
 		return nil, err

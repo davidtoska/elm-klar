@@ -52,6 +52,11 @@ type harness struct {
 	app    *App[*user]
 	now    time.Time
 	cookie *http.Cookie
+	// other is an application with another user type (the tenant tests); nil means app.
+	other interface {
+		http.Handler
+		DB() *sql.DB
+	}
 }
 
 func newHarness(t *testing.T) *harness {
@@ -203,7 +208,11 @@ func (h *harness) call(method, path, body string, headers ...string) answer {
 		r.Header.Set(headers[i], headers[i+1])
 	}
 	w := httptest.NewRecorder()
-	h.app.ServeHTTP(w, r)
+	if h.other != nil {
+		h.other.ServeHTTP(w, r)
+	} else {
+		h.app.ServeHTTP(w, r)
+	}
 	a := answer{status: w.Code, header: w.Header(), body: w.Body.String()}
 	_ = json.Unmarshal(w.Body.Bytes(), &a.json)
 	for _, c := range w.Result().Cookies() {
@@ -227,7 +236,11 @@ func (h *harness) signIn(email string) {
 func (h *harness) count(query string, args ...any) int {
 	h.t.Helper()
 	var n int
-	if err := h.app.DB().QueryRow(query, args...).Scan(&n); err != nil {
+	db := h.app.DB
+	if h.other != nil {
+		db = h.other.DB
+	}
+	if err := db().QueryRow(query, args...).Scan(&n); err != nil {
 		h.t.Fatal(err)
 	}
 	return n
@@ -871,7 +884,7 @@ func TestAuditIDRule(t *testing.T) {
 		if _, err = h.app.DB().Exec(`DELETE FROM klar_audit`); err != nil {
 			t.Fatal(err)
 		}
-		if err = writeAudit(h.app.DB(), h.now, nil, "", "x", "x", c.in, "", nil, ""); err != nil {
+		if err = writeAudit(h.app.DB(), h.now, nil, "", nil, "x", "x", c.in, "", nil, ""); err != nil {
 			t.Fatal(err)
 		}
 		var stored any

@@ -64,6 +64,27 @@ type Config[U Account] struct {
 	// Session builds what the client gets about the signed-in user: the answer of
 	// GET /api/session and of a sign-in.
 	Session func(c *Ctx[U]) (any, error)
+
+	// Tenant is for an application whose data is split into tenants (organisations,
+	// warehouses): nil means it has none. It runs on every signed-in request, after the
+	// session and before the route's permission, with the tenant of the route or 0 when
+	// the pattern has none. The route's tenant is its {tenant} wildcard, named exactly so
+	// ("/api/tenants/{tenant}/members"): a wildcard of any other name is not read.
+	//
+	// It returns the tenant the request acts in, which Ctx.Tenant then gives: the route's
+	// own; for 0 the one the session belongs to (a member's organisation), or 0 for none
+	// (staff outside every tenant, where a List with Tenant keeps every row). And it
+	// returns the user as they are inside that tenant, never nil with a nil error (that is
+	// a 500): their Can answers the tenant's permissions, so the route's permission and
+	// Ctx.Require are checked in the tenant. c.User is the user LoadUser gave; c.DB and
+	// c.R are the request's.
+	//
+	// sql.ErrNoRows says the user may not know of the tenant, or it does not exist: a 404,
+	// as for any record. Any Problem (a closed tenant: c.Fail(409, ...)) is answered as it
+	// is. Two exceptions: on GET and DELETE /api/session an error is set aside and the
+	// request goes on in no tenant, so a member of a closed tenant can still see why and
+	// sign out; at sign-in sql.ErrNoRows refuses the sign-in as a wrong password would.
+	Tenant func(c *Ctx[U], tenant int64) (int64, U, error)
 }
 
 // Handler answers one request. The value it returns is sent as JSON with Ctx.Status
@@ -163,6 +184,9 @@ func (a *App[U]) add(kind, pattern, permission string, h Handler[U]) {
 	}
 	if kind == "write" && permission == Public {
 		panic("klar: a change needs a session; " + pattern + " cannot be Public (use Query for a public POST that only reads)")
+	}
+	if permission == Public && strings.Contains(route, "{tenant}") {
+		panic("klar: " + pattern + " names {tenant} but is Public; a tenant needs a session")
 	}
 	if permission == "" {
 		panic("klar: " + pattern + " has no permission; use klar.Public or klar.SignedIn when it needs none of the application's")

@@ -41,6 +41,14 @@ type List struct {
 	// Key is the primary key. Every order ends with it, so paging is stable when the
 	// sorted values are equal.
 	Key string
+	// Tenant is the column that holds a row's tenant, "o.tenant_id", in an application
+	// with tenants (Config.Tenant). Page and All then keep only the rows of the request's
+	// tenant (Ctx.Tenant). They keep every row only when Config.Tenant itself answered 0
+	// for a signed-in request (a staff page over all tenants), so one handler serves the
+	// tenant route and the platform route. On any other request (a Public route, an
+	// application without Config.Tenant) a list with Tenant is a 500. It filters the list;
+	// a lookup by id still needs its own "AND tenant_id = ?".
+	Tenant string
 
 	where []string
 	args  []any
@@ -161,12 +169,26 @@ func (c *Ctx[U]) run(l *List, limit, offset int, each func(*sql.Rows) error) (in
 		defer tx.Rollback()
 		db = tx
 	}
+	// Each condition stands in parentheses, so an OR in one cannot reach past the AND.
+	var where []string
+	for _, w := range l.where {
+		where = append(where, "("+w+")")
+	}
+	largs := l.args
+	tenant, err := c.tenantRows(l)
+	if err != nil {
+		return 0, err
+	}
+	if tenant != "" {
+		where = append(where, tenant)
+		largs = append(largs[:len(largs):len(largs)], c.tenant)
+	}
 	cond := ""
-	if len(l.where) > 0 {
-		cond = " WHERE " + strings.Join(l.where, " AND ")
+	if len(where) > 0 {
+		cond = " WHERE " + strings.Join(where, " AND ")
 	}
 	// The ? of From come before those of the conditions, as they stand in the SQL.
-	args := append(append([]any{}, l.FromArgs...), l.args...)
+	args := append(append([]any{}, l.FromArgs...), largs...)
 	var total int
 	if err := db.QueryRow("SELECT count(*) FROM "+l.From+cond, args...).Scan(&total); err != nil {
 		return 0, err
