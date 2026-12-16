@@ -23,6 +23,14 @@ type bulkInput struct {
 	Preview    bool    `json:"preview"`
 }
 
+// bulkPrevious is what a changed ticket had before, so the client can offer Undo.
+type bulkPrevious struct {
+	ID         int64  `json:"id"`
+	AssigneeID *int64 `json:"assigneeId"`
+	Status     string `json:"status"`
+	Priority   string `json:"priority"`
+}
+
 type bulkSkip struct {
 	ID     int64  `json:"id"`
 	Reason string `json:"reason"`
@@ -115,7 +123,7 @@ func bulkTickets(c *Ctx) (any, error) {
 		if !contains(allPriorities, in.Priority) {
 			return nil, oneInvalid("priority", c.say("Choose a priority.", "Velg en prioritet."))
 		}
-	case "addTag":
+	case "addTag", "removeTag":
 		if !exists(c.db, `SELECT COUNT(*) FROM tags WHERE id=?`, in.TagID) {
 			return nil, oneInvalid("tagId", c.say("Unknown tag.", "Ukjent merke."))
 		}
@@ -139,9 +147,16 @@ func bulkTickets(c *Ctx) (any, error) {
 		return nil, err
 	}
 	changed, skipped, replies := []int64{}, []bulkSkip{}, 0
+	previous := []bulkPrevious{}
 	for _, id := range ids {
 		if _, err = c.db.Exec(`SAVEPOINT bulk_one`); err != nil {
 			return nil, err
+		}
+		var before *Ticket
+		if !in.Preview {
+			if t, terr := c.ticket(id); terr == nil {
+				before = &t
+			}
 		}
 		reason, err := c.bulkOne(&in, macro, id)
 		if err != nil {
@@ -154,6 +169,9 @@ func bulkTickets(c *Ctx) (any, error) {
 			skipped = append(skipped, bulkSkip{id, reason})
 		} else {
 			changed = append(changed, id)
+			if before != nil {
+				previous = append(previous, bulkPrevious{ID: id, AssigneeID: before.AssigneeID, Status: before.Status, Priority: before.Priority})
+			}
 			if in.Action == "macro" && !macro.Internal {
 				replies++
 			}
@@ -181,7 +199,7 @@ func bulkTickets(c *Ctx) (any, error) {
 	} else {
 		c.audited = true
 	}
-	return map[string]any{"changed": changed, "skipped": skipped, "sentReplies": replies}, nil
+	return map[string]any{"changed": changed, "skipped": skipped, "sentReplies": replies, "previous": previous}, nil
 }
 
 // bulkOne changes one ticket and returns "" or the reason it was left alone. A refusal
@@ -270,6 +288,21 @@ func (c *Ctx) bulkOne(in *bulkInput, macro Macro, id int64) (string, error) {
 			return "", err
 		}
 		if err = c.event(id, "tag.add", "", name); err != nil {
+			return "", err
+		}
+	case "removeTag":
+		res, err := c.db.Exec(`DELETE FROM ticket_tags WHERE ticket_id=? AND tag_id=?`, id, in.TagID)
+		if err != nil {
+			return "", err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return c.say("Does not have the tag.", "Har ikke merket."), nil
+		}
+		var name string
+		if err = c.db.QueryRow(`SELECT name FROM tags WHERE id=?`, in.TagID).Scan(&name); err != nil {
+			return "", err
+		}
+		if err = c.event(id, "tag.remove", name, ""); err != nil {
 			return "", err
 		}
 	case "macro":

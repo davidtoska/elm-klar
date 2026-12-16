@@ -337,3 +337,42 @@ func TestViewNotMine403(t *testing.T) {
 		t.Fatalf("unknown key: %d", status)
 	}
 }
+
+// A bulk answer carries what each changed ticket had before, and removeTag takes a tag
+// back: the client's Undo is built from these two.
+func TestBulkUndoPreviousAndRemoveTag(t *testing.T) {
+	e := newEnv(t)
+	lead := e.lead()
+	var list Page[Ticket]
+	lead.get("/api/tickets?pageSize=5&status=open", &list)
+	if len(list.Items) < 2 {
+		t.Skip("too few tickets in the small seed")
+	}
+	ids := []int64{list.Items[0].ID, list.Items[1].ID}
+	st, a, raw := bulk(t, lead, map[string]any{"ids": ids, "action": "priority", "priority": "urgent"})
+	var answer struct {
+		Previous []struct {
+			ID       int64  `json:"id"`
+			Priority string `json:"priority"`
+			Status   string `json:"status"`
+		} `json:"previous"`
+	}
+	decodeInto(t, raw, &answer)
+	if st != 200 || len(a.Changed) != 2 || len(answer.Previous) != 2 || answer.Previous[0].Priority == "" || answer.Previous[0].Status != "open" {
+		t.Fatalf("previous: %d %s", st, raw)
+	}
+	if st, a, raw = bulk(t, lead, map[string]any{"ids": ids, "action": "priority", "priority": "low"}); st != 200 || len(a.Changed) != 2 {
+		t.Fatalf("priority again: %d %s", st, raw)
+	}
+	var tag struct{ ID int64 }
+	_, raw = lead.write("POST", "/api/tags", map[string]any{"name": "undo-tag", "color": "info"})
+	decodeInto(t, raw, &tag)
+	bulk(t, lead, map[string]any{"ids": ids, "action": "addTag", "tagId": tag.ID})
+	st, a, raw = bulk(t, lead, map[string]any{"ids": ids, "action": "removeTag", "tagId": tag.ID})
+	if st != 200 || len(a.Changed) != 2 || count(t, e, `SELECT COUNT(*) FROM ticket_tags WHERE tag_id=?`, tag.ID) != 0 {
+		t.Fatalf("removeTag: %d %s", st, raw)
+	}
+	if st, a, _ = bulk(t, lead, map[string]any{"ids": ids, "action": "removeTag", "tagId": tag.ID}); st != 200 || len(a.Changed) != 0 || len(a.Skipped) != 2 {
+		t.Fatalf("removing twice skips: %d %+v", st, a)
+	}
+}

@@ -423,6 +423,8 @@ test('J4 Pause: pending on the customer pauses the SLA clock, back to open start
   await asLead();
   await open(`/tickets/${ticket.id}`);
   await page.wait(`document.querySelector("h1")?.textContent.includes("#${ticket.id}")`, 'the ticket heading');
+  // Under load the heading can be drawn before the ticket's SLA and actions are: act on an enabled button only.
+  await page.wait('(() => { const b = document.querySelector("#pending-customer"); return !!b && !b.disabled && b.getAttribute("aria-disabled") !== "true"; })()', 'an enabled pending button');
   await page.click('#pending-customer');
   await page.wait('/Paused: waiting on customer/.test(document.body.innerText)', 'the paused chip');
   let sla = (await api(server.url, cookie, 'GET', `/api/tickets/${ticket.id}`)).body.ticket.sla;
@@ -558,4 +560,98 @@ test('J9 Bulk with preview: the preview count equals the result and the API coun
   const three = (await api(server.url, lead, 'GET', '/api/tickets?pageSize=3&status=open&sort=id&dir=asc')).body.items.map(t => t.id);
   const replies = (await api(server.url, lead, 'POST', '/api/tickets/bulk', { ids: three, action: 'macro', macroId: macros[0].id, preview: true })).body;
   assert.equal(replies.wouldSendReplies, replies.wouldChange, 'every changed ticket gets a reply');
+});
+
+// Clicks through the bulk UI as a person does: pick rows, open the bulk menu, change them, read the
+// result dialog, press Undo on the toast. A tag marks the rows so that the list shows exactly them.
+async function markedRows(lead, tagName, count, extra = '') {
+  const tag = (await api(server.url, lead, 'POST', '/api/tags', { name: tagName, color: 'info' })).body;
+  const ids = (await api(server.url, lead, 'GET', `/api/tickets?pageSize=${count}&status=open&sort=id&dir=desc${extra}`)).body.items.map(t => t.id);
+  assert.equal(ids.length, count, 'enough open tickets');
+  const marked = await api(server.url, lead, 'POST', '/api/tickets/bulk', { ids, action: 'addTag', tagId: tag.id });
+  assert.equal(marked.body.changed.length, count, JSON.stringify(marked.body));
+  return { tag, ids };
+}
+
+// The menu opens with a short animation: click its item when it has stopped moving.
+async function menuItem(text) {
+  await page.wait(`Array.from(document.querySelectorAll('[role=menuitem]')).some(e => e.textContent.trim() === ${JSON.stringify(text)})`, `the menu item ${text}`);
+  await new Promise(r => setTimeout(r, 400));
+  await page.click('[role=menuitem]', text);
+}
+
+async function selectRows(count) {
+  for (let i = 1; i <= count; i++) await page.click(`tbody tr:nth-child(${i}) input[type=checkbox]`);
+  await page.wait(`document.body.innerText.includes("${count} selected")`, `${count} rows selected`);
+}
+
+test('J9b Bulk UI: select rows, bulk menu, result dialog, Undo; a macro asks for the typed count first', { timeout: 150000 }, async () => {
+  const lead = await sessionCookie(server.url, 'lead@helpdesk.test', 'helpdesk-lead-1');
+  const { tag, ids } = await markedRows(lead, 'j9b-undo', 2);
+  await api(server.url, lead, 'POST', '/api/tickets/bulk', { ids, action: 'priority', priority: 'normal' });
+  const priorities = async () => (await api(server.url, lead, 'GET', `/api/tickets?pageSize=25&tag=${tag.id}`)).body.items.map(t => t.priority);
+  assert.deepEqual(await priorities(), ['normal', 'normal']);
+  await asLead();
+  await open('/tickets?rule=' + encodeURIComponent(ruleOf('tag', String(tag.id))));
+  await page.wait('document.querySelectorAll("tbody tr").length === 2', 'the two marked rows');
+  await selectRows(2);
+  await page.click('#bulk-menu-trigger');
+  await menuItem('Set priority: Urgent');
+  // Two tickets and no replies: no typed count, the result dialog opens.
+  await page.wait('!!document.querySelector("#bulk-result-summary")', 'the result dialog');
+  assert.ok(await page.evaluate('document.querySelector("#bulk-result-summary").textContent.includes("2 changed, 0 skipped")'), 'the dialog counts the change');
+  assert.deepEqual(await priorities(), ['urgent', 'urgent']);
+  await page.click('#bulk-result-close');
+  await page.wait('!document.querySelector("#bulk-result-summary")', 'the dialog to close');
+  // The Undo toast stays 30 seconds; pressing it puts the priorities back.
+  await page.click('button', 'Undo');
+  const deadline = Date.now() + 15000;
+  while (Date.now() < deadline && (await priorities()).join() !== 'normal,normal') await new Promise(r => setTimeout(r, 200));
+  assert.deepEqual(await priorities(), ['normal', 'normal'], 'Undo restored the priorities');
+
+  // A macro sends replies: preview, then the typed count in the ConfirmDialog, then the result dialog.
+  const macro = (await api(server.url, lead, 'GET', '/api/macros')).body.items.find(m => !m.internal);
+  const marked = await markedRows(lead, 'j9b-macro', 3, '');
+  const preview = (await api(server.url, lead, 'POST', '/api/tickets/bulk', { ids: marked.ids, action: 'macro', macroId: macro.id, preview: true })).body;
+  assert.ok(preview.wouldChange >= 1 && preview.wouldSendReplies === preview.wouldChange, JSON.stringify(preview));
+  await open('/tickets?rule=' + encodeURIComponent(ruleOf('tag', String(marked.tag.id))));
+  await page.wait('document.querySelectorAll("tbody tr").length === 3', 'the three marked rows');
+  await selectRows(3);
+  await page.click('#bulk-menu-trigger');
+  await menuItem(macro.name);
+  await page.wait('!!document.querySelector("[role=alertdialog], [role=dialog]") && document.body.innerText.includes("Apply the bulk action?")', 'the confirm dialog');
+  assert.equal((await api(server.url, lead, 'GET', `/api/tickets/${marked.ids[0]}`)).body.messages.filter(m => m.macroId === macro.id).length, 0, 'nothing was sent before the confirmation');
+  const applyDisabled = () => page.evaluate('(() => { const b = Array.from(document.querySelectorAll("button")).find(x => x.textContent.trim() === "Apply"); return !b || b.disabled || b.getAttribute("aria-disabled") === "true"; })()');
+  assert.ok(await applyDisabled(), 'Apply waits for the typed count');
+  await page.text('[role=alertdialog] input, [role=dialog] input', String(preview.wouldChange));
+  assert.ok(!(await applyDisabled()), 'Apply is enabled by the right count');
+  await page.click('[role=alertdialog] button, [role=dialog] button', 'Apply');
+  await page.wait('!!document.querySelector("#bulk-result-summary")', 'the result dialog after the macro');
+  assert.ok(await page.evaluate(`document.querySelector("#bulk-result-summary").textContent.includes("${preview.wouldChange} changed")`), 'the dialog counts the macro');
+  assert.deepEqual(await checkPage(page), []);
+});
+
+test('J8b Saved view: a view saved with a hidden column draws without it when it is opened again', { timeout: 120000 }, async () => {
+  await asLead();
+  await open('/tickets?search=');
+  await page.wait('document.querySelectorAll("tbody tr").length >= 1', 'ticket rows');
+  const headers = () => page.evaluate('Array.from(document.querySelectorAll("thead th")).map(h => h.textContent.trim())');
+  assert.ok((await headers()).some(h => h.startsWith('Priority')), 'Priority is a default column');
+  await page.click('#tickets-trigger-columns');
+  await page.evaluate('(() => { const l = Array.from(document.querySelectorAll("label")).find(x => x.textContent.trim() === "Priority"); (l.control || document.getElementById(l.htmlFor)).click(); })()');
+  await page.click('button', 'Done');
+  await page.wait('!Array.from(document.querySelectorAll("thead th")).some(h => h.textContent.trim().startsWith("Priority"))', 'Priority hidden');
+  await page.click('#tickets-views-trigger');
+  await page.click('button', 'Save current view ...');
+  await fill(page, 'Name', 'J8b columns');
+  await page.click('[role=dialog] button', 'Save');
+  await page.wait('document.body.innerText.includes("J8b columns")', 'the view saved and active');
+  // Another visit: the plain list shows the column again, the saved view hides it.
+  await open('/tickets?search=');
+  await page.wait('document.querySelectorAll("tbody tr").length >= 1', 'rows');
+  await open('/tickets?view=' + encodeURIComponent('J8b columns'));
+  await page.wait('document.querySelectorAll("tbody tr").length >= 1 && document.body.innerText.includes("J8b columns")', 'the view opened');
+  const opened = await headers();
+  assert.ok(!opened.some(h => h.startsWith('Priority')), `the view hides Priority: ${opened}`);
+  assert.ok(opened.some(h => h.startsWith('Subject')), 'the other columns are there');
 });

@@ -16,13 +16,9 @@ import Api.Session as Session
 import Api.Tickets as Tickets exposing (QueueInfo, Ticket)
 import Context exposing (Context, Out(..))
 import Copy
-import Copy.Topic
-import Fmt
 import Html exposing (Html)
-import Html.Attributes as Attr
 import Json.Decode as D
 import Json.Encode as E
-import Klar.Alert as Alert
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.ConfirmDialog as ConfirmDialog
@@ -35,51 +31,35 @@ import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Menu as Menu
+import Klar.Modal as Modal
 import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Rule as Rule
 import Klar.SavedViews as SavedViews
 import Klar.ServerList as ServerList
-import Klar.Settings as Settings exposing (Settings)
+import Klar.Settings as Settings
 import Klar.Table as Table
 import Klar.Theme as Theme
+import Klar.Toast as Toast
+import Page.Tickets.Bulk as Bulk exposing (Action, Done, Preview)
+import Page.Tickets.Controls as Controls
+import Page.Tickets.Fields as Fields
+import Page.Tickets.Saved as Saved exposing (ViewRow)
 import Route
-import Ui
-import Url.Builder as Builder
 
 
-{-| A saved view as the server keeps it.
+{-| What the filters of the list choose from.
 -}
-type alias ViewRow =
-    { key : String
-    , name : String
-    , json : String
-    , params : String
-    , shared : Bool
-    , mine : Bool
-    , version : Int
-    }
+type alias Options =
+    Fields.Options
 
 
-{-| One bulk action: what the menu offered, and the fields the server needs for it.
+{-| The filter fields of the list, for the address and the tests.
 -}
-type alias BulkAction =
-    { label : String
-    , fields : List ( String, E.Value )
-    }
-
-
-type alias Preview =
-    { wouldChange : Int, wouldSendReplies : Int, skipped : List Skip }
-
-
-type alias Skip =
-    { id : Int, reason : String }
-
-
-type alias Done =
-    { label : String, changed : Int, skipped : List Skip }
+fields : Locale -> Options -> List (Rule.Field Ticket)
+fields =
+    Fields.fields
 
 
 type alias State =
@@ -95,8 +75,11 @@ type alias State =
     , lastUrl : String
     , bulkMenu : Menu.State
     , confirm : ConfirmDialog.State
-    , pending : Maybe ( BulkAction, List ( String, E.Value ), Preview )
+    , pending : Maybe ( Action, List ( String, E.Value ), Preview )
     , done : Maybe Done
+    , result : Modal.State
+    , toasts : Toast.State Msg
+    , undoing : Int
     , busy : Bool
     , writes : Int
     }
@@ -114,13 +97,17 @@ type Msg
     | ViewWritten (Result Api.Failure ())
     | ShareView String Bool
     | BulkMenuMsg Menu.Msg
-    | BulkPick BulkAction
+    | BulkPick Action
     | GotPreview (Result Api.Failure Preview)
     | ConfirmMsg ConfirmDialog.Msg
     | ConfirmBulk
     | CancelBulk
     | GotBulk (Result Api.Failure Done)
     | DismissDone
+    | ResultMsg Modal.Msg
+    | ToastMsg Toast.Msg
+    | UndoBulk (List Bulk.UndoStep)
+    | GotUndo (Result Api.Failure Done)
 
 
 init : State
@@ -139,6 +126,9 @@ init =
     , confirm = ConfirmDialog.init "bulk-confirm"
     , pending = Nothing
     , done = Nothing
+    , result = Modal.init "bulk-result-dialog"
+    , toasts = Toast.init "ticket-toasts"
+    , undoing = 0
     , busy = False
     , writes = 0
     }
@@ -179,7 +169,7 @@ open context address state =
                 , Api.get l "/api/users" Session.users GotUsers
                 , Api.get l "/api/tags" Tickets.tags GotTags
                 , Api.get l "/api/macros" Tickets.macro GotMacros
-                , Api.get l "/api/views" viewsDecoder GotViews
+                , Api.get l "/api/views" Saved.viewsDecoder GotViews
                 ]
     in
     if not state.ready then
@@ -229,7 +219,7 @@ start context address state =
             Context.locale context
 
         views =
-            Remote.withDefault [] state.viewRows |> List.filterMap (toSavedView (fields l (options state)))
+            Remote.withDefault [] state.viewRows |> List.filterMap (Saved.toSavedView (Fields.fields l (options state)))
 
         sorted =
             (ServerList.init "tickets" views).state
@@ -321,7 +311,7 @@ update context address msg state =
                     if state.ready then
                         let
                             views =
-                                List.filterMap (toSavedView (fields l (options state))) rows
+                                List.filterMap (Saved.toSavedView (Fields.fields l (options state))) rows
                         in
                         follow context address (ServerList.savedViews state.list) (ServerList.setViews views state.list) settledState
 
@@ -332,14 +322,14 @@ update context address msg state =
                     resource (Err error) (\r s -> { s | viewRows = Remote.settle s.viewRows r })
 
         ViewWritten (Ok ()) ->
-            ( state, Api.get l "/api/views" viewsDecoder GotViews, Nothing )
+            ( state, Api.get l "/api/views" Saved.viewsDecoder GotViews, Nothing )
 
         ViewWritten (Err error) ->
             if Api.expired error then
                 ( state, Cmd.none, Just SessionEnded )
 
             else
-                ( state, Api.get l "/api/views" viewsDecoder GotViews, Just (Notify Theme.Danger error.message) )
+                ( state, Api.get l "/api/views" Saved.viewsDecoder GotViews, Just (Notify Theme.Danger error.message) )
 
         ShareView key shared ->
             case List.filter (\row -> row.key == key) (Remote.withDefault [] state.viewRows) of
@@ -386,13 +376,13 @@ update context address msg state =
                                     [ ( "ids", E.list E.int ids ) ]
 
                                 ServerList.Matching { except } ->
-                                    [ ( "filter", E.string (filterOf state.lastUrl) ), ( "except", E.list E.int except ) ]
+                                    [ ( "filter", E.string (Fields.filterOf state.lastUrl) ), ( "except", E.list E.int except ) ]
 
                         body fields_ preview =
                             E.object (targetFields ++ action.fields ++ [ ( "preview", E.bool preview ) ] ++ fields_)
                     in
                     ( { state | busy = True, done = Nothing, pending = Just ( action, targetFields, { wouldChange = 0, wouldSendReplies = 0, skipped = [] } ) }
-                    , Api.write l "POST" (context.keySeed ++ "-bulk-p" ++ String.fromInt state.writes) "/api/tickets/bulk" (body [] True) previewDecoder GotPreview
+                    , Api.write l "POST" (context.keySeed ++ "-bulk-p" ++ String.fromInt state.writes) "/api/tickets/bulk" (body [] True) Bulk.previewDecoder GotPreview
                     , Nothing
                     )
 
@@ -414,7 +404,11 @@ update context address msg state =
                             { state | pending = Just ( action, targetFields, preview ), writes = state.writes + 1 }
                     in
                     if preview.wouldChange == 0 then
-                        ( { withPreview | busy = False, pending = Nothing, done = Just { label = action.label, changed = 0, skipped = preview.skipped } }, Cmd.none, Nothing )
+                        let
+                            ( next, cmd ) =
+                                showDone { label = action.label, kind = action.kind, changed = [], skipped = preview.skipped, previous = [] } { withPreview | busy = False, pending = Nothing }
+                        in
+                        ( next, cmd, Nothing )
 
                     else if preview.wouldSendReplies > 0 || preview.wouldChange > 100 then
                         let
@@ -469,21 +463,109 @@ update context address msg state =
                 cleared =
                     ServerList.mapTable Table.clearSelection state.list
 
-                ( next, cmd, out ) =
-                    follow context address (ServerList.savedViews state.list) (ServerList.refresh cleared.state) { state | busy = False, pending = Nothing, confirm = dialog, done = Just done }
+                ( refreshed, cmd, out ) =
+                    follow context address (ServerList.savedViews state.list) (ServerList.refresh cleared.state) { state | busy = False, pending = Nothing, confirm = dialog }
+
+                ( next, showCmd ) =
+                    showDone done refreshed
             in
             ( next
-            , Cmd.batch [ cmd, Cmd.map ConfirmMsg dialogCmd, Cmd.map ListMsg cleared.cmd ]
-            , case out of
-                Nothing ->
-                    Just (Notify Theme.Success (Copy.p l (String.fromInt done.changed ++ " saker endret.") (String.fromInt done.changed ++ " tickets changed.")))
-
-                other ->
-                    other
+            , Cmd.batch [ cmd, Cmd.map ConfirmMsg dialogCmd, Cmd.map ListMsg cleared.cmd, showCmd ]
+            , out
             )
 
         DismissDone ->
-            ( { state | done = Nothing }, Cmd.none, Nothing )
+            let
+                ( result, cmd ) =
+                    Modal.close state.result
+            in
+            ( { state | done = Nothing, result = result }, Cmd.map ResultMsg cmd, Nothing )
+
+        ResultMsg inner ->
+            let
+                ( result, cmd ) =
+                    Modal.update inner state.result
+            in
+            ( { state | result = result }, Cmd.map ResultMsg cmd, Nothing )
+
+        ToastMsg inner ->
+            let
+                ( toasts, cmd ) =
+                    Toast.update inner state.toasts
+            in
+            ( { state | toasts = toasts }, Cmd.map ToastMsg cmd, Nothing )
+
+        UndoBulk steps ->
+            ( { state | undoing = List.length steps, writes = state.writes + List.length steps }
+            , Cmd.batch
+                (List.indexedMap
+                    (\index step ->
+                        Api.write l
+                            "POST"
+                            (context.keySeed ++ "-bulk-u" ++ String.fromInt (state.writes + index))
+                            "/api/tickets/bulk"
+                            (Bulk.undoBody step)
+                            (Bulk.doneDecoder { label = "", kind = Bulk.ApplyMacro, fields = [] })
+                            GotUndo
+                    )
+                    steps
+                )
+            , Nothing
+            )
+
+        GotUndo (Err error) ->
+            if Api.expired error then
+                ( state, Cmd.none, Just SessionEnded )
+
+            else
+                ( { state | undoing = max 0 (state.undoing - 1) }, Cmd.none, Just (Notify Theme.Danger error.message) )
+
+        GotUndo (Ok _) ->
+            let
+                remaining =
+                    max 0 (state.undoing - 1)
+
+                ( next, cmd, out ) =
+                    follow context address (ServerList.savedViews state.list) (ServerList.refresh state.list) { state | undoing = remaining }
+            in
+            ( next
+            , cmd
+            , if remaining == 0 && out == Nothing then
+                Just (Notify Theme.Success (Copy.p l "Endringen er angret." "The change was undone."))
+
+              else
+                out
+            )
+
+
+{-| The result dialog, and the Undo toast (30 seconds) when the change can be taken back.
+-}
+showDone : Done -> State -> ( State, Cmd Msg )
+showDone done state =
+    let
+        ( result, resultCmd ) =
+            Modal.open (Menu.triggerId state.bulkMenu) state.result
+
+        steps =
+            Bulk.undoSteps done
+
+        ( toasts, toastCmd ) =
+            if List.isEmpty steps then
+                ( state.toasts, Cmd.none )
+
+            else
+                Toast.push
+                    [ Toast.tone Theme.Success
+                    , Toast.message (done.label ++ ": " ++ String.fromInt (List.length done.changed) ++ " " ++ "changed")
+                    , Toast.action "Undo" (UndoBulk steps)
+                    , Toast.duration 30000
+                    , Toast.key "bulk-undo"
+                    ]
+                    state.toasts
+    in
+    ( { state | done = Just done, result = result, toasts = toasts }
+    , Cmd.batch [ Cmd.map ResultMsg resultCmd, Cmd.map ToastMsg toastCmd ]
+    )
 
 
 applyBulk : Context -> State -> ( State, Cmd Msg, Maybe Out )
@@ -499,7 +581,7 @@ applyBulk context state =
                 (context.keySeed ++ "-bulk-a" ++ String.fromInt state.writes)
                 "/api/tickets/bulk"
                 (E.object (targetFields ++ action.fields ++ [ ( "preview", E.bool False ) ]))
-                (doneDecoder action.label)
+                (Bulk.doneDecoder action)
                 GotBulk
             , Nothing
             )
@@ -515,7 +597,7 @@ follow context address before plan state =
             Context.locale context
 
         fs =
-            fields l (options state)
+            Fields.fields l (options state)
 
         next =
             ServerList.toQueryString plan.state
@@ -526,7 +608,7 @@ follow context address before plan state =
         writes =
             case plan.save of
                 Just saved ->
-                    SavedViews.changes before saved |> List.indexedMap (writeView context state fs)
+                    SavedViews.changes before saved |> List.indexedMap (Saved.writeView context state.viewRows state.writes fs ViewWritten)
 
                 Nothing ->
                     []
@@ -549,56 +631,13 @@ follow context address before plan state =
     )
 
 
-writeView : Context -> State -> List (Rule.Field Ticket) -> Int -> SavedViews.Change -> Cmd Msg
-writeView context state fs index change =
-    let
-        l =
-            Context.locale context
-
-        key =
-            context.keySeed ++ "-view-" ++ String.fromInt (state.writes + index)
-
-        rows =
-            Remote.withDefault [] state.viewRows
-
-        body view_ row =
-            E.object
-                [ ( "name", E.string view_.name )
-                , ( "json", E.string (E.encode 0 (SavedViews.encode view_)) )
-                , ( "params", E.string (paramsOf fs view_.rule) )
-                , ( "shared", E.bool view_.isShared )
-                , ( "pinned", E.bool False )
-                , ( "version", E.int row.version )
-                ]
-    in
-    case change of
-        SavedViews.Created view_ ->
-            Api.write l "POST" key "/api/views" (body view_ { version = 1 }) (D.succeed ()) ViewWritten
-
-        SavedViews.Updated view_ ->
-            case view_.key |> Maybe.andThen (\k -> List.head (List.filter (\row -> row.key == k) rows)) of
-                Just row ->
-                    Api.write l "PUT" key ("/api/views/" ++ row.key) (body view_ row) (D.succeed ()) ViewWritten
-
-                Nothing ->
-                    Cmd.none
-
-        SavedViews.Deleted viewKey ->
-            Api.write l "DELETE" key ("/api/views/" ++ viewKey) E.null (D.succeed ()) ViewWritten
-
-
-filterIds : List String
-filterIds =
-    [ "status", "priority", "sla", "queue", "assignee", "topic", "type", "channel", "plan", "awaiting", "rating", "when", "tag" ]
-
-
 urlFor : Context -> State -> ServerList.Request -> String
 urlFor context state request =
     let
         l =
             Context.locale context
     in
-    Api.listUrl "tickets" (fields l (options state)) filterIds [] request
+    Api.listUrl "tickets" (Fields.fields l (options state)) Fields.filterIds [] request
 
 
 fetch : Locale -> ServerList.Request -> String -> Cmd Msg
@@ -609,151 +648,6 @@ fetch l request url =
         (GotList request)
 
 
-{-| The filters of a list address (what follows the `?`), without paging.
--}
-filterOf : String -> String
-filterOf url =
-    case String.split "?" url of
-        _ :: rest :: _ ->
-            rest
-
-        _ ->
-            ""
-
-
-{-| The filter parameters of a rule, as a query string without the `?`.
--}
-paramsOf : List (Rule.Field Ticket) -> Rule.Rule -> String
-paramsOf fs rule =
-    filterIds
-        |> List.filterMap
-            (\name ->
-                case Rule.valuesOf fs name rule of
-                    Just ((_ :: _) as values) ->
-                        Just (Builder.string name (String.join "," values))
-
-                    _ ->
-                        Nothing
-            )
-        |> Builder.toQuery
-        |> String.dropLeft 1
-
-
-{-| A rule from a list of parameters (`status=open&assignee=none`): the system views
-and the ones the older Views screen made keep their filters this way.
--}
-ruleOfParams : List (Rule.Field Ticket) -> String -> Rule.Rule
-ruleOfParams fs params =
-    let
-        known =
-            List.filter (\name -> List.any (\f -> Rule.fieldId f == name) fs) filterIds
-
-        pairs =
-            String.split "&" params
-                |> List.filterMap
-                    (\part ->
-                        case String.split "=" part of
-                            [ name, value ] ->
-                                if List.member name known && value /= "" then
-                                    Just (condition name (String.split "," value))
-
-                                else
-                                    Nothing
-
-                            _ ->
-                                Nothing
-                    )
-
-        condition name values =
-            case values of
-                [ one ] ->
-                    Rule.is name one
-
-                many ->
-                    Rule.isAnyOf name many
-    in
-    Rule.allOf pairs
-
-
-toSavedView : List (Rule.Field Ticket) -> ViewRow -> Maybe SavedViews.SavedView
-toSavedView fs row =
-    let
-        base =
-            if String.isEmpty row.json then
-                Just (SavedViews.savedView row.name (ruleOfParams fs row.params))
-
-            else
-                D.decodeString SavedViews.decoder row.json |> Result.toMaybe
-    in
-    base
-        |> Maybe.map (\v -> { v | name = row.name })
-        |> Maybe.map (SavedViews.withKey row.key)
-        |> Maybe.map
-            (\v ->
-                if row.shared then
-                    SavedViews.asShared v
-
-                else
-                    v
-            )
-        |> Maybe.map
-            (\v ->
-                if row.mine then
-                    v
-
-                else
-                    SavedViews.asLocked v
-            )
-
-
-viewsDecoder : D.Decoder (List ViewRow)
-viewsDecoder =
-    D.field "items"
-        (D.list
-            (D.map7 ViewRow
-                (D.field "key" D.string)
-                (D.field "name" D.string)
-                (D.field "json" D.string)
-                (D.field "params" D.string)
-                (D.field "shared" D.bool)
-                (D.field "mine" D.bool)
-                (D.field "version" D.int)
-            )
-        )
-
-
-skipDecoder : D.Decoder Skip
-skipDecoder =
-    D.map2 Skip (D.field "id" D.int) (D.field "reason" D.string)
-
-
-previewDecoder : D.Decoder Preview
-previewDecoder =
-    D.map3 Preview
-        (D.field "wouldChange" D.int)
-        (D.field "wouldSendReplies" D.int)
-        (D.field "skipped" (D.list skipDecoder))
-
-
-doneDecoder : String -> D.Decoder Done
-doneDecoder label =
-    D.map2 (\changed skipped -> { label = label, changed = List.length changed, skipped = skipped })
-        (D.field "changed" (D.list D.int))
-        (D.field "skipped" (D.list skipDecoder))
-
-
-
--- OPTIONS AND FIELDS
-
-
-type alias Options =
-    { queues : List QueueInfo
-    , topics : List Tickets.Topic
-    , users : List Session.User
-    , tags : List Tickets.Tag
-    }
-
-
 options : State -> Options
 options state =
     { queues = Remote.withDefault [] state.queues
@@ -761,49 +655,6 @@ options state =
     , users = Remote.withDefault [] state.users
     , tags = Remote.withDefault [] state.tags
     }
-
-
-choices : List ( String, String ) -> List Rule.Choice
-choices =
-    List.map (\( value, label ) -> { value = value, label = label })
-
-
-fields : Locale -> Options -> List (Rule.Field Ticket)
-fields l o =
-    let
-        pick label opts accessor id =
-            Rule.choiceField id label (choices opts) accessor
-                |> Rule.withOperators [ Rule.Is, Rule.IsAnyOf ]
-
-        named values =
-            List.map (\v -> ( v, Copy.statusName l v )) values
-    in
-    [ pick (Copy.filterStatus l) (named [ "new", "open", "pending", "solved", "closed" ]) .status "status"
-    , pick (Copy.filterPriority l) (List.map (\s -> ( s, Copy.priorityName l s )) [ "urgent", "high", "normal", "low" ]) .priority "priority"
-    , pick (Copy.filterSla l) (List.map (\s -> ( s, Copy.slaName l s )) [ "breached", "atRisk", "paused", "ok" ]) .sla "sla"
-    , pick (Copy.filterQueue l) (List.map (\q -> ( String.fromInt q.id, q.name )) o.queues) (.queueId >> String.fromInt) "queue"
-    , pick (Copy.filterAssignee l)
-        (( "me", Copy.mine l ) :: ( "none", Copy.unassigned l ) :: List.map (\u -> ( String.fromInt u.id, u.name )) o.users)
-        (\t -> Maybe.withDefault "" (Maybe.map String.fromInt t.assigneeId))
-        "assignee"
-    , pick (Copy.Topic.reason l)
-        (o.topics |> List.filter (\t -> t.parentId /= Nothing) |> List.map (\t -> ( String.fromInt t.id, Copy.Topic.name l t )))
-        (.topicId >> Maybe.map String.fromInt >> Maybe.withDefault "")
-        "topic"
-    , pick (Copy.p l "Type" "Type")
-        (List.map (\v -> ( v, v )) [ "question", "incident", "problem", "task" ])
-        (\_ -> "")
-        "type"
-    , pick (Copy.p l "Kanal" "Channel") (List.map (\v -> ( v, v )) [ "email", "web", "chat", "phone" ]) .channel "channel"
-    , pick (Copy.p l "Kundeplan" "Customer plan") (List.map (\v -> ( v, v )) [ "standard", "business", "enterprise" ]) (\_ -> "") "plan"
-    , pick (Copy.p l "Venter på" "Awaiting") [ ( "agent", Copy.p l "Oss" "Us" ), ( "customer", Copy.p l "Kunden" "The customer" ) ] .waitingOn "awaiting"
-    , pick (Copy.p l "Vurdering" "Rating") [ ( "bad", Copy.p l "Dårlig vurdering" "Bad rating" ) ] (\_ -> "") "rating"
-    , pick (Copy.p l "Tidsrom" "Period")
-        [ ( "pending3", Copy.p l "Venter over 3 dager" "Pending over 3 days" ), ( "solvedWeek", Copy.p l "Løst denne uken" "Solved this week" ) ]
-        (\_ -> "")
-        "when"
-    , pick (Copy.p l "Merke" "Tag") (List.map (\g -> ( String.fromInt g.id, g.name )) o.tags) (\_ -> "") "tag"
-    ]
 
 
 
@@ -857,19 +708,13 @@ view context state =
                 , SavedViews.label (Copy.p l "Lagrede visninger" "Saved views")
                 ]
                 tickets
-                :: shareControl context active
+                :: Controls.shareControl context ShareView active
             )
-        , case state.done of
-            Just done ->
-                doneView settings done
-
-            Nothing ->
-                Html.text ""
         , ServerList.viewFilterBar ListMsg
-            [ FilterBar.fields (fields l o), FilterBar.settings settings, FilterBar.ariaLabel (Copy.ticketList l) ]
+            [ FilterBar.fields (Fields.fields l o), FilterBar.settings settings, FilterBar.ariaLabel (Copy.ticketList l) ]
             tickets
         , ServerList.viewTable ListMsg
-            ([ Table.columns (columns settings)
+            ([ Table.columns (Fields.columns settings)
              , Table.rowId Ids.int .id
              , Table.rowLabel (\t -> "#" ++ String.fromInt t.id ++ " " ++ t.subject)
              , Table.searchable
@@ -879,8 +724,8 @@ view context state =
              , Table.columnChooser
              , Table.settings settings
              , Table.emptyState [ EmptyState.title (Locale.pick l { nb = "Ingen saker passer", en = "No tickets match" }), EmptyState.settings settings ]
-             , Table.rowActions (rowMenu l)
-             , Table.toolbarActions (exportLink context state)
+             , Table.rowActions (Controls.rowMenu l)
+             , Table.toolbarActions (Controls.exportLink context state.lastUrl)
              ]
                 ++ (if canBulk then
                         [ Table.maxSelection 5000, Table.bulkActions [ bulkMenu context state ] ]
@@ -893,200 +738,30 @@ view context state =
         ]
 
 
-shareControl : Context -> Maybe SavedViews.SavedView -> List (Html Msg)
-shareControl context active =
-    let
-        l =
-            Context.locale context
-    in
-    case active of
-        Just v ->
-            case ( v.key, v.isLocked, context.can "view.share" ) of
-                ( Just key, False, True ) ->
-                    [ Button.view
-                        [ Button.secondary
-                        , Button.small
-                        , Button.id "share-view"
-                        , Button.onClick (ShareView key (not v.isShared))
-                        , Button.settings context.settings
-                        ]
-                        (if v.isShared then
-                            Copy.p l "Slutt å dele visningen" "Stop sharing this view"
-
-                         else
-                            Copy.p l "Del visningen med teamet" "Share this view with the team"
-                        )
-                    ]
-
-                _ ->
-                    []
-
-        Nothing ->
-            []
-
-
-rowMenu : Locale -> Ticket -> List (Menu.Item Msg)
-rowMenu l t =
-    [ Menu.link (Copy.p l "Åpne saken" "Open ticket") (Link.internal (Route.href (Route.Ticket t.id)))
-    , Menu.link (Copy.p l "Åpne kunden" "Open customer") (Link.internal (Route.href (Route.Customer t.customerId)))
-    ]
-
-
-exportLink : Context -> State -> List (Html Msg)
-exportLink context state =
-    let
-        l =
-            Context.locale context
-    in
-    if context.can "ticket.export" && not (String.isEmpty state.lastUrl) then
-        [ Button.view
-            [ Button.secondary
-            , Button.small
-            , Button.id "export-tickets"
-            , Button.icon Icon.download
-            , Button.href (Link.serverFile { url = "/api/tickets/export.csv?" ++ filterOf state.lastUrl, fileName = "tickets.csv" })
-            , Button.settings context.settings
-            ]
-            (Copy.p l "Eksporter alle (CSV)" "Export all (CSV)")
-        ]
-
-    else
-        []
-
-
 bulkMenu : Context -> State -> Html Msg
 bulkMenu context state =
-    let
-        l =
-            Context.locale context
-
-        o =
-            options state
-
-        pick label fields_ =
-            Menu.item label (BulkPick { label = label, fields = fields_ })
-
-        statusItem status =
-            pick (Copy.p l "Sett status: " "Set status: " ++ Copy.statusName l status) [ ( "action", E.string "status" ), ( "status", E.string status ) ]
-
-        priorityItem priority =
-            pick (Copy.p l "Sett prioritet: " "Set priority: " ++ Copy.priorityName l priority) [ ( "action", E.string "priority" ), ( "priority", E.string priority ) ]
-    in
-    Menu.view BulkMenuMsg
-        [ Menu.label (Copy.p l "Massehandling" "Bulk action")
-        , Menu.items
-            ([ Menu.heading (Copy.p l "Tildel" "Assign")
-             , pick (Copy.p l "Tildel meg" "Assign to me") [ ( "action", E.string "assign" ), ( "assigneeId", E.int context.user.id ) ]
-             , pick (Copy.p l "Fjern ansvarlig" "Unassign") [ ( "action", E.string "assign" ), ( "assigneeId", E.null ) ]
-             , Menu.heading (Copy.p l "Status" "Status")
-             ]
-                ++ List.map statusItem [ "open", "pending", "solved" ]
-                ++ (Menu.heading (Copy.p l "Prioritet" "Priority") :: List.map priorityItem [ "urgent", "high", "normal", "low" ])
-                ++ (Menu.heading (Copy.p l "Legg til merke" "Add tag")
-                        :: List.map (\g -> pick g.name [ ( "action", E.string "addTag" ), ( "tagId", E.int g.id ) ]) o.tags
-                   )
-                ++ (Menu.heading (Copy.p l "Bruk makro (sender svar)" "Apply macro (sends a reply)")
-                        :: List.map (\m -> pick m.name [ ( "action", E.string "macro" ), ( "macroId", E.int m.id ) ]) (Remote.withDefault [] state.macros)
-                   )
-            )
-        , Menu.settings context.settings
-        ]
+    Bulk.menuView
+        { settings = context.settings
+        , userId = context.user.id
+        , tags = Remote.withDefault [] state.tags
+        , macros = Remote.withDefault [] state.macros
+        , toMsg = BulkMenuMsg
+        , pick = BulkPick
+        }
         state.bulkMenu
 
 
-doneView : Settings -> Done -> Html Msg
-doneView settings done =
-    let
-        l =
-            Settings.locale settings
-
-        tone =
-            if List.isEmpty done.skipped then
-                Theme.Success
-
-            else
-                Theme.Warning
-    in
-    Layout.stack [ Layout.gap 8, Layout.id "bulk-result" ]
-        [ Alert.view [ Alert.tone tone, Alert.onDismiss DismissDone, Alert.settings settings ]
-            (done.label
-                ++ ": "
-                ++ Copy.p l (String.fromInt done.changed ++ " endret, " ++ String.fromInt (List.length done.skipped) ++ " hoppet over.") (String.fromInt done.changed ++ " changed, " ++ String.fromInt (List.length done.skipped) ++ " skipped.")
-            )
-        , if List.isEmpty done.skipped then
-            Html.text ""
-
-          else
-            Html.ul [ Attr.id "bulk-skipped" ]
-                (List.map (\s -> Html.li [] [ Html.a [ Attr.href (Route.href (Route.Ticket s.id)) ] [ Html.text ("#" ++ String.fromInt s.id) ], Html.text (": " ++ s.reason) ]) done.skipped)
-        ]
-
-
-{-| The confirmation of a bulk action that sends replies or changes more than 100 tickets.
+{-| The confirmation of a bulk action that sends replies or changes more than 100
+tickets, the result dialog and the Undo toast.
 -}
-overlays : Settings -> State -> List (Overlay Msg)
+overlays : Settings.Settings -> State -> List (Overlay Msg)
 overlays settings state =
-    let
-        l =
-            Settings.locale settings
-    in
-    case state.pending of
-        Just ( action, _, preview ) ->
-            [ ConfirmDialog.view ConfirmMsg
-                [ ConfirmDialog.tone Theme.Warning
-                , ConfirmDialog.message (action.label ++ ": " ++ String.fromInt preview.wouldChange ++ " " ++ Copy.p l "saker" "tickets" ++ ".")
-                , ConfirmDialog.consequences
-                    (List.filterMap identity
-                        [ Just (String.fromInt preview.wouldChange ++ " " ++ Copy.p l "saker endres" "tickets change")
-                        , if preview.wouldSendReplies > 0 then
-                            Just (String.fromInt preview.wouldSendReplies ++ " " ++ Copy.p l "kunder får et svar" "customers get a reply")
-
-                          else
-                            Nothing
-                        , if List.isEmpty preview.skipped then
-                            Nothing
-
-                          else
-                            Just (String.fromInt (List.length preview.skipped) ++ " " ++ Copy.p l "hoppes over" "are skipped")
-                        ]
-                    )
-                , ConfirmDialog.confirmLabel (Copy.p l "Utfør" "Apply")
-                , ConfirmDialog.typeToConfirm (String.fromInt preview.wouldChange)
-                , ConfirmDialog.onConfirm ConfirmBulk
-                , ConfirmDialog.onCancel CancelBulk
-                , ConfirmDialog.settings settings
-                ]
-                state.confirm
-                (Copy.p l "Utføre massehandlingen?" "Apply the bulk action?")
-            ]
-
-        Nothing ->
-            []
-
-
-columns : Settings -> List (Table.Column Ticket msg)
-columns settings =
-    let
-        l =
-            Settings.locale settings
-
-        id name =
-            Table.columnId name
-    in
-    [ Table.custom (id "id")
-        "#"
-        (\t -> Html.a [ Attr.href (Route.href (Route.Ticket t.id)) ] [ Html.text ("#" ++ String.fromInt t.id) ])
-        [ Table.width 90, Table.sortNumber (.id >> toFloat) ]
-    , Table.text (id "subject") (Locale.pick l { nb = "Emne", en = "Subject" }) .subject [ Table.minWidth 260 ]
-    , Table.status (id "status") (Copy.filterStatus l) (\t -> ( Fmt.statusTone t.status, Copy.statusName l t.status )) [ Table.width 140 ]
-    , Table.badge (id "priority") (Copy.priority l) (\t -> ( Fmt.priorityTone t.priority, Copy.priorityName l t.priority )) [ Table.width 110 ]
-    , Table.badge (id "sla") (Copy.filterSla l) (Ui.slaCell settings) [ Table.width 200, Table.unsortable ]
-    , Table.text (id "due") (Locale.pick l { nb = "Frist", en = "Due" }) (\t -> t.slaInfo.dueAt |> Maybe.map (Fmt.due settings) |> Maybe.withDefault "—") [ Table.width 130 ]
-    , Table.text (id "queue") (Copy.queue l) .queue [ Table.width 120 ]
-    , Table.text (id "assignee") (Copy.filterAssignee l) (\t -> Maybe.withDefault "—" t.assignee) [ Table.width 150 ]
-    , Table.text (id "customer") (Copy.customer l) .customer [ Table.width 170 ]
-    , Table.text (id "created") (Copy.created l) (.createdAt >> Fmt.dateTime settings) [ Table.width 160 ]
-    , Table.text (id "org") (Locale.pick l { nb = "Organisasjon", en = "Organisation" }) .org [ Table.width 170, Table.hiddenByDefault ]
-    , Table.text (id "channel") (Locale.pick l { nb = "Kanal", en = "Channel" }) .channel [ Table.width 100, Table.hiddenByDefault, Table.unsortable ]
-    , Table.text (id "topic") (Copy.Topic.reason l) (\t -> Maybe.withDefault "—" (Copy.Topic.ofTicket l t)) [ Table.width 190, Table.hiddenByDefault ]
-    ]
+    List.filterMap identity
+        [ state.pending
+            |> Maybe.map
+                (\( action, _, preview ) ->
+                    Bulk.confirmView { settings = settings, toMsg = ConfirmMsg, onConfirm = ConfirmBulk, onCancel = CancelBulk } state.confirm ( action, preview )
+                )
+        , Just (Bulk.resultView { settings = settings, toMsg = ResultMsg, onClose = DismissDone } state.result state.done)
+        , Just (Toast.view ToastMsg [ Toast.settings settings ] state.toasts)
+        ]

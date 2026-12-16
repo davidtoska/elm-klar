@@ -43,7 +43,7 @@ intake), and customer satisfaction (CSAT) is entered on the ticket after it is s
 6. **My queue** (work queue): my tickets ordered by next SLA due, keyboard triage
    (j/k, Enter, r, a, s). (next)
 7. **Saved views**: stored filters, personal and shared, in the tickets list's Saved views button (16 Dec 2026, S13: built; the Views screen stays as a plain list of names and filters). Five locked system views; a lead shares a view with a button; pinned (at most 5) is stored, drawn from S40.
-   **Tickets list** (S13): partial: all filters (status, priority, type, queue, assignee, SLA, awaiting, reason, tag, plan, channel, rating, period), saved views, column chooser, bulk assign/status/priority/tag/macro with server preview and a typed-count confirmation, server CSV export. Missing: Undo toast, result dialog (an alert lists skipped tickets).
+   **Tickets list** (S13, 16 Dec 2026): built: all filters (status, priority, type, queue, assignee, SLA, awaiting, reason, tag, plan, channel, rating, period), saved views, column chooser, bulk assign/status/priority/tag/macro with server preview and a typed-count confirmation, server CSV export. Result dialog lists the skipped tickets; a 30 s Undo toast follows assign, priority, tag and (for tickets that were open) status changes. Missing: pins drawn (S40), row menu items that need S18.
 8. **Customers**: paged list with ticket counts. (built)
 9. **Customer detail** with its tickets. (built)
 10. **Organisations**: list and detail with plan and customers. (built; read-only, the API has no customer or organisation writes)

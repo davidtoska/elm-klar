@@ -86,7 +86,7 @@ Oslo `zone`. A scheduler goroutine sweeps the clocks every minute (also without 
 
     npm test          # go test ./server
     npm run test:elm      # elm-test --offline: routes, list addresses, form errors
-    npm run test:browser  # eleven headless-browser cases on a small-seed server (needs Chrome or Edge)
+    npm run test:browser  # nineteen headless-browser cases on a small-seed server (needs Chrome or Edge)
     npm run verify    # Elm build, the Go tests, then the browser cases
 
 The Go tests cover sign-in and roles, paging, sorting and filtering, validation errors per
