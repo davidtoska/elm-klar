@@ -134,6 +134,9 @@ func (s *store) initialize(legacy string, demo bool) error {
 		if err := s.seedMeetings(); err != nil {
 			return err
 		}
+		if err := s.seedMore(); err != nil {
+			return err
+		}
 	}
 	_, err := s.extendHorizon(s.now())
 	return err

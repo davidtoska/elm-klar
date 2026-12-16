@@ -89,7 +89,7 @@ func TestSessionAndPreferences(t *testing.T) {
 	h.call("GET", "/api/session", "", nil, 401)
 	cookie := h.login("cleo@example.com")
 	session, _ := h.call("GET", "/api/session", cookie, nil, 200)
-	if session["role"] != "employee" || session["demoWeek"] != "2026-12-21" {
+	if session["role"] != "employee" || session["demoWeek"] != "2027-01-04" {
 		t.Fatalf("session: %v", session)
 	}
 	if user := session["user"].(object); user["email"] != "cleo@example.com" {

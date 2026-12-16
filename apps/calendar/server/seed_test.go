@@ -78,13 +78,13 @@ func TestSeedTopsUpExistingDatabase(t *testing.T) {
 	old := smallStore(t, file, true)
 	check(t, countOf(t, old.db, "SELECT COUNT(*) FROM sites") == 0, "the old seed has no sites")
 	events := countOf(t, old.db, "SELECT COUNT(*) FROM events")
-	ada := countOf(t, old.db, "SELECT COUNT(*) FROM events WHERE calendar_id='ada@example.com'")
+	ada := countOf(t, old.db, "SELECT COUNT(*) FROM events WHERE calendar_id='ada@example.com' AND summary IN ('Stand-up','Lunch with Cleo','Quarterly planning','Conference')")
 	check(t, events > 0 && ada > 0, "the old seed has events")
 	old.db.Close()
 	topped := smallStore(t, file, false)
 	check(t, countOf(t, topped.db, "SELECT COUNT(*) FROM sites") == 3, "sites arrive")
 	check(t, countOf(t, topped.db, "SELECT COUNT(*) FROM resources") == 10, "rooms arrive")
-	check(t, countOf(t, topped.db, "SELECT COUNT(*) FROM events WHERE calendar_id='ada@example.com'") == ada, "the old events stay")
+	check(t, countOf(t, topped.db, "SELECT COUNT(*) FROM events WHERE calendar_id='ada@example.com' AND summary IN ('Stand-up','Lunch with Cleo','Quarterly planning','Conference')") == ada, "the old events stay")
 	check(t, countOf(t, topped.db, "SELECT COUNT(*) FROM events") > events, "series arrive")
 	again := seedChecksum(t, topped.db)
 	topped.db.Close()
@@ -152,6 +152,13 @@ func TestSmallSeedBudget(t *testing.T) {
 	took := time.Since(start)
 	t.Logf("company and series of the small seed: %s", took)
 	check(t, took < 1500*time.Millisecond, "the small company seed takes under 1.5 s")
+	startMore := time.Now()
+	if err = s.seedMore(); err != nil {
+		t.Fatal(err)
+	}
+	more := time.Since(startMore)
+	t.Logf("singles, edge cases and demo fixtures of the small seed: %s", more)
+	check(t, took+more < 3*time.Second, "the whole small seed takes under 3 s (plan: 1.5 s on an idle machine)")
 	n := countOf(t, s.db, "SELECT COUNT(*) FROM occurrences")
 	t.Logf("occurrences: %d", n)
 	check(t, n > 500 && n < 5000, "under 5 000 occurrences")
@@ -164,14 +171,14 @@ func TestSeedRoomsNeverOverlap(t *testing.T) {
 	clashes := countOf(t, s.db, `SELECT COUNT(*) FROM event_attendees a JOIN occurrences o ON o.calendar_id=a.calendar_id AND o.event_id=a.event_id
 JOIN event_attendees b ON b.email=a.email AND b.is_resource=1 AND (b.calendar_id<>a.calendar_id OR b.event_id<>a.event_id)
 JOIN occurrences p ON p.calendar_id=b.calendar_id AND p.event_id=b.event_id
-WHERE a.is_resource=1 AND o.busy=1 AND p.busy=1 AND p.start_utc<o.end_utc AND o.start_utc<p.end_utc`)
+WHERE a.is_resource=1 AND a.response NOT IN ('needsAction','declined') AND b.response NOT IN ('needsAction','declined') AND o.busy=1 AND p.busy=1 AND p.start_utc<o.end_utc AND o.start_utc<p.end_utc`)
 	check(t, clashes == 0, fmt.Sprintf("%d room clashes", clashes))
 }
 
 func TestSmallSeedSeriesKeepWallClockAcrossClockChanges(t *testing.T) {
 	s := smallStore(t, filepath.Join(t.TempDir(), "dst.sqlite"), false)
 	var calendarID, eventID string
-	if err := s.db.QueryRow("SELECT calendar_id,id FROM events WHERE summary LIKE '% stand-up' AND zone='Europe/Oslo' ORDER BY calendar_id LIMIT 1").Scan(&calendarID, &eventID); err != nil {
+	if err := s.db.QueryRow("SELECT calendar_id,id FROM events WHERE summary LIKE '% stand-up' AND zone='Europe/Oslo' AND calendar_id LIKE 'employee%' ORDER BY calendar_id LIMIT 1").Scan(&calendarID, &eventID); err != nil {
 		t.Fatal(err)
 	}
 	oslo := location("Europe/Oslo")

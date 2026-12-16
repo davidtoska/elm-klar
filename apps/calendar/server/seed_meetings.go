@@ -47,13 +47,20 @@ type seedTeam struct {
 type roomSlot struct{ weekday, from, to int }
 
 type meetingSeeder struct {
-	tx        *sql.Tx
-	rng       *pcg
-	now       time.Time
-	from, to  int64
-	rooms     map[string][]struct{ id, name string } // by site id
-	roomSlots map[string][]roomSlot
-	siteOf    map[string]string // member email -> site id
+	tx          *sql.Tx
+	rng         *pcg
+	now         time.Time
+	from, to    int64
+	rooms       map[string][]struct{ id, name string } // by site id
+	roomSlots   map[string][]roomSlot
+	siteOf      map[string]string // member email -> site id
+	busy        map[string]map[int64]bool
+	locs        map[string]*time.Location
+	holidayDays map[string]map[string]bool
+	teams       []seedTeam
+	maya        *seedMember
+	people      []seedMember
+	lastID      string
 }
 
 func (s *store) seedMeetings() error {
@@ -257,6 +264,7 @@ func (m *meetingSeeder) putSeries(sp seriesSpec) error {
 		}
 	}
 	id := m.rng.id()
+	m.lastID = id
 	attendees := []object{{"email": sp.organizer.email, "displayName": sp.organizer.name, "organizer": true, "responseStatus": "accepted"}}
 	for _, g := range sp.guests {
 		if g.email == sp.organizer.email {

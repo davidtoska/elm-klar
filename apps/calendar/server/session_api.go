@@ -180,20 +180,7 @@ func sessionRoute(c *Ctx) (any, error) {
 // demoWeekOf is the Monday of the week of today in Oslo; on a Saturday or Sunday it is
 // the next Monday. N7b refines it for holiday-thinned weeks.
 func demoWeekOf(now time.Time) string {
-	loc, err := time.LoadLocation("Europe/Oslo")
-	if err != nil {
-		loc = time.UTC
-	}
-	day := now.In(loc)
-	switch day.Weekday() {
-	case time.Sunday:
-		day = day.AddDate(0, 0, 1)
-	case time.Saturday:
-		day = day.AddDate(0, 0, 2)
-	default:
-		day = day.AddDate(0, 0, -(int(day.Weekday()) - 1))
-	}
-	return day.Format("2006-01-02")
+	return demoWeekStart(now).Format("2006-01-02")
 }
 
 func permissionsRoute(c *Ctx) (any, error) {

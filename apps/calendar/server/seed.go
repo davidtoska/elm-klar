@@ -68,20 +68,21 @@ func (s *store) rng() *pcg {
 
 // seedSpec is one column of the size table of the plan, section 3.
 type seedSpec struct {
-	synthetic          int // directory people besides the six personas
-	tasks              int
-	calendarPeople     int
-	sites, rooms       int
-	backMonths         int
-	aheadMonths        int
-	minMonths          int
-	departmentMeetings bool // the 2 400 meetings of the old seed
+	synthetic                                   int // directory people besides the six personas
+	tasks                                       int
+	calendarPeople                              int
+	sites, rooms                                int
+	backMonths                                  int
+	aheadMonths                                 int
+	minMonths                                   int
+	departmentMeetings                          bool // the 2 400 meetings of the old seed
+	singles, exceptions, auditRows, outOfOffice int
 }
 
 var seedSizes = map[string]seedSpec{
-	"small":    {synthetic: 54, tasks: 400, calendarPeople: 24, sites: 3, rooms: 10, backMonths: 6, aheadMonths: 7, minMonths: 6},
-	"standard": {synthetic: 5000, tasks: 30000, calendarPeople: 60, sites: 6, rooms: 20, backMonths: 24, aheadMonths: 18, minMonths: 12, departmentMeetings: true},
-	"full":     {synthetic: 5000, tasks: 30000, calendarPeople: 1200, sites: 6, rooms: 80, backMonths: 24, aheadMonths: 18, minMonths: 12, departmentMeetings: true},
+	"small":    {synthetic: 54, tasks: 400, calendarPeople: 24, sites: 3, rooms: 10, backMonths: 6, aheadMonths: 7, minMonths: 6, singles: 120, exceptions: 12, auditRows: 200, outOfOffice: 20},
+	"standard": {synthetic: 5000, tasks: 30000, calendarPeople: 60, sites: 6, rooms: 20, backMonths: 24, aheadMonths: 18, minMonths: 12, departmentMeetings: true, singles: 2900, exceptions: 30, auditRows: 1000, outOfOffice: 150},
+	"full":     {synthetic: 5000, tasks: 30000, calendarPeople: 1200, sites: 6, rooms: 80, backMonths: 24, aheadMonths: 18, minMonths: 12, departmentMeetings: true, singles: 12000, exceptions: 600, auditRows: 20000, outOfOffice: 3000},
 }
 
 func seedSpecOf(size string) seedSpec {

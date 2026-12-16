@@ -203,3 +203,21 @@ contract test (5 006, 30 000, Engineering over 500) moved into that test. `TestH
 needs the 18-month horizon of the standard size, so it opens `hostSized(..., "standard")` without
 demo data. Standard seed first start: 3.8 s; `full` not measured. Left for N7b: replies, edge
 cases, demo fixtures.
+
+## N7b: meetings, replies, edge cases, demo fixtures (16 Dec 2026)
+
+Friction, no library gap. (1) The plan's "full" size writes 24 000 single meetings: the first full run
+took 193 s on a busy machine with a 200 MB database, so `full` now holds 12 000 singles (the size
+rule of plan section 3). (2) Seeded events are not alone in a persona's calendar any more, so
+tests that counted the old seed's events (`TestSeedTopsUpExistingDatabase`) count them by title
+and `TestIdempotentReplayAndReuse` compares audit rows before and after instead of expecting 0.
+(3) `TestSeedRoomsNeverOverlap` counts accepted bookings only: a pending or declined room request
+is not a booking. (4) The demo week moved: on 19 Dec 2026 it is 4 Jan 2027, not 21 Dec, because
+the Christmas weeks are thinned.
+
+J8 and Bob's stand-up (N7b): Ada sees Bob's calendar (free/busy ACL). Two events at the same time on
+the same day lost one aria-label in the week grid (only the second Stand-up kept its label, so J8
+found 2 of 5). Bob's "Operations stand-up" therefore runs 60 weekday occurrences (about twelve
+weeks around the demo week), not forever, so the frozen J8 week (22 March 2027) stays clean. Library
+request for N8a: when events overlap exactly, `TimeGrid` should keep every event's `aria-label`
+and the app must not draw another person's free/busy block over the user's own event.

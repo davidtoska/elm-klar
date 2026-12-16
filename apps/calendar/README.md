@@ -156,6 +156,36 @@ standard size is seeded once, by `TestStandardSeedKeepsWorkplaceNumbers` (skippe
 first start 3.8 s, 5 006 people, 30 000 tasks, six entries in `demo`, Gro Aasen in `demoMore`.
 `TestSmallSeedBudget`: company and series of the small seed in 35 ms, 1 521 occurrences.
 
+### Meetings, replies, edge cases and demo fixtures (N7b)
+
+Steps `meetings-v2` (single meetings, out-of-office days, moved and cancelled occurrences, audit
+rows), `edge-v1` and `demo-v1` run after the series, each gated by its `metadata` key, in `seed_singles.go`,
+`seed_edge.go` and `seed_demo.go`. Single meetings (small 120, standard 2 900, full 12 000) have titles per
+department, lengths 15/25/30/50/60, starts clustered at 09:00, 10:00 and 13:00, nothing 11:00-11:30,
+light Friday afternoons, no meetings on the organiser's public holidays, thin weeks 28-30 and the Christmas
+weeks. Future meetings carry the reply shares 70 % accepted, 8 % declined, 7 % maybe, 15 % unanswered.
+Per size: exceptions (a moved and a cancelled occurrence for half as many series), out-of-office days,
+audit rows (200 / 1 000 / 20 000).
+
+Edge cases (tag `seedTag` = `edge:<name>` in the event's private extended properties): `longTitle` (120
+characters), `blaamann` (the room "Blåmann" booked), `apostrophe` ("O'Brien's onboarding"), `formula` (a title
+starting with `=`), `bare` (every optional field empty), `deactivated` (an inactive employee organising a
+future meeting), `allHands` (240 attendees), `midnight` (23:30-00:30), `offsite` (three-day all-day event),
+`byweekno` (imported series with the unsupported `BYWEEKNO` rule). From N7a: a stand-up across both clock
+changes, "Month-end close" (monthly on the 31st) and "Leap-day review" (yearly on 29 February). The
+unanswered invitation starting today is Cleo's (below).
+
+Demo week: the week of today; on a Saturday, a Sunday or in a thinned week the next normal week
+(`demoWeek` in `api/session`; 19 Dec 2026 gives 4 Jan 2027). Each of the seven personas (the six
+sign-ins and Maya Okafor, New York, working hours 09:00-17:00 local) has 18-25 events that week, 2 double
+bookings, 3 unanswered invitations (Cleo's first starts today), a moved occurrence of the weekly sync and a
+colleague out of office (tags `demo:*:<email>`). Bob has an "Operations stand-up" on weekdays 09:00 (60 occurrences, see FINDINGS J8) with
+9 guests. "Galdhøpiggen" is booked Wednesday 10:00-11:00 and free 15:00-15:45; 12 pending room requests
+(an attendee row with `needsAction` on an approval room; 3 older than two working days, 2 overlapping
+on the first approval room) and 6 declined ones. Tests: `TestSeedEdgeCasesExist`, `TestDemoScriptFixtures`
+(Wed 16 Dec, Sun 20 Dec, Wed 23 Dec 2026), `TestSeedReplySharesAndLunch`; `KLAR_SEED_FULL=1 go test
+./server -run TestSeedFullOnce -v` measures `full` once.
+
 ### Against the bar
 
 Numbers of COMMON 2.2 as they are after N0 (measured 14 Dec 2026):

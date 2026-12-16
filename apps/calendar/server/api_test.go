@@ -246,10 +246,11 @@ func TestIdempotentReplayAndReuse(t *testing.T) {
 	check(t, status == 415 && body["code"] == "unsupportedMedia", "a write that is not JSON is 415")
 	check(t, h.count("SELECT COUNT(*) FROM test_things") == 0, "nothing stored yet")
 	// a failed validation stores nothing, the key can be used again
+	auditBefore := h.count("SELECT COUNT(*) FROM audit_log")
 	status, body, _ = h.send("POST", "/api/test/things", ada, jsonKey("k1"), `{"name":""}`)
 	fields, _ := body["fields"].(map[string]any)
 	check(t, status == 422 && fields["name"] != nil, "validation lists the field")
-	check(t, h.count("SELECT COUNT(*) FROM api_idempotency") == 0 && h.count("SELECT COUNT(*) FROM audit_log") == 0, "a failed request stores nothing")
+	check(t, h.count("SELECT COUNT(*) FROM api_idempotency") == 0 && h.count("SELECT COUNT(*) FROM audit_log") == auditBefore, "a failed request stores nothing")
 	status, body, _ = h.send("POST", "/api/test/things", ada, jsonKey("k1"), `{"name":"a"}`)
 	check(t, status == 201 && body["name"] == "a", "same key after a failure runs")
 	// replay
@@ -257,7 +258,7 @@ func TestIdempotentReplayAndReuse(t *testing.T) {
 	check(t, status == 201 && response.Header.Get("Idempotent-Replay") == "true", "replay answers the stored status with the header")
 	check(t, fmt.Sprint(again) == fmt.Sprint(body), "replay returns the same body")
 	check(t, h.count("SELECT COUNT(*) FROM test_things") == 1 && testWrites.Load() == 1, "replay writes nothing")
-	check(t, h.count("SELECT COUNT(*) FROM audit_log") == 1, "one audit row for the change (the wrapper wrote the generic one)")
+	check(t, h.count("SELECT COUNT(*) FROM audit_log") == auditBefore+1, "one audit row for the change (the wrapper wrote the generic one)")
 	// reuse with another body
 	status, body, _ = h.send("POST", "/api/test/things", ada, jsonKey("k1"), `{"name":"b"}`)
 	check(t, status == 422 && body["code"] == "idempotencyKeyReused", "same key, other body is 422")

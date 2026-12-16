@@ -120,6 +120,11 @@ roles, calendar ACL). `permissions.go` arrives in N4a.
   EXDATEs; rooms are never double-booked (`TestSeedRoomsNeverOverlap`). Company name
   "Solvarden Group AS" in `api/session`; `config.json` `demoMore` holds Gro Aasen
   (`employee5000@example.test`, role `facilities`).
+- Seed (N7b, 16 Dec): single meetings, replies (70/8/7/15 for future meetings), edge cases and demo
+  fixtures, gated by `meetings-v2`, `edge-v1`, `demo-v1`; see README "Meetings, replies, edge cases
+  and demo fixtures". `demoWeek` skips Saturdays, Sundays and thinned weeks (summer weeks 28-30 and
+  every week touching 24 Dec-1 Jan). Room requests are attendee rows with `needsAction` on
+  `policy='approval'` rooms. The `full` size has 12 000 single meetings (size rule of the plan).
 - `GET api/sites` (`room.read`): `{items, total}` of the company's sites (id, name, city, zone,
   country, address, version); the session carries the site zones. `occurrences?holidays=1` adds
   the holiday calendars of the user's country.
