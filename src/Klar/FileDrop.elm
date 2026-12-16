@@ -1115,6 +1115,10 @@ viewZone toMsg config rules field inputId dragging =
                    , Attr.type_ "file"
                    , Attr.multiple (isMultiple config)
                    , Internal.attrIf (not (List.isEmpty config.accept)) (Attr.accept (String.join "," (List.map acceptValue config.accept)))
+
+                   -- Elm's virtual DOM applies `value` on every render (it is the one
+                   -- property it never skips), so each choice clears the input and
+                   -- the same file can be chosen again. Do not remove this line.
                    , Attr.value ""
                    ]
                 ++ (if config.disabled then
