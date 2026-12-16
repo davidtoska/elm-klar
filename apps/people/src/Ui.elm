@@ -1,5 +1,6 @@
 module Ui exposing
-    ( can
+    ( block
+    , can
     , centered
     , expired
     , formatAmount
@@ -27,6 +28,7 @@ import Klar.Icon as Icon
 import Klar.Layout as Layout
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Remote)
+import Klar.RemoteView as RemoteView
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Stat as Stat
 import Klar.Text as Text
@@ -60,6 +62,14 @@ can ctx permission =
 settle : Remote a -> Result Failure a -> Remote a
 settle old result =
     Remote.settle old (Result.mapError Api.toProblem result)
+
+
+{-| The body of a card from one remote answer: the skeleton, the failure with its own retry,
+and the data.
+-}
+block : Context -> msg -> String -> Remote a -> (a -> List (Html msg)) -> List (Html msg)
+block ctx retry id remote content =
+    RemoteView.view [ RemoteView.id id, RemoteView.onRetry retry, RemoteView.settings ctx.settings ] remote content
 
 
 {-| A 401 on any request means the session ended.

@@ -25,6 +25,7 @@ import Page.Org
 import Page.Org.State
 import Page.Reviews
 import Page.Roles
+import Page.Search
 import Page.Settings
 import Page.Users
 import Route exposing (Route)
@@ -46,6 +47,7 @@ type Page
     | Org Page.Org.State.Model
     | Reviews Page.Reviews.Model
     | Audit Page.Audit.Model
+    | Search Page.Search.Model
     | Users Page.Users.Model
     | Roles Page.Roles.Model
     | Settings Page.Settings.Model
@@ -66,6 +68,7 @@ type Msg
     | OrgMsg Page.Org.State.Msg
     | ReviewsMsg Page.Reviews.Msg
     | AuditMsg Page.Audit.Msg
+    | SearchMsg Page.Search.Msg
     | UsersMsg Page.Users.Msg
     | RolesMsg Page.Roles.Msg
     | SettingsMsg Page.Settings.Msg
@@ -188,6 +191,9 @@ init ctx route query current =
             Route.Audit ->
                 wrap Audit AuditMsg (Page.Audit.init ctx)
 
+            Route.Search ->
+                wrap Search SearchMsg (Page.Search.init ctx query)
+
             Route.AdminUsers ->
                 wrap Users UsersMsg (Page.Users.init ctx)
 
@@ -293,6 +299,13 @@ update ctx msg page =
         ( AuditMsg inner, Audit pm ) ->
             step Audit AuditMsg (Page.Audit.update ctx inner pm)
 
+        ( SearchMsg inner, Search pm ) ->
+            let
+                ( next, cmd, outs ) =
+                    Page.Search.update ctx inner pm
+            in
+            ( Search next, Cmd.map SearchMsg cmd, outs )
+
         ( SettingsMsg inner, Settings pm ) ->
             let
                 ( next, cmd, outs ) =
@@ -383,6 +396,9 @@ draw ctx page =
 
         Audit pm ->
             Html.map AuditMsg (Page.Audit.view ctx pm)
+
+        Search pm ->
+            Html.map SearchMsg (Page.Search.view ctx pm)
 
         Settings pm ->
             Html.map SettingsMsg (Page.Settings.view ctx pm)

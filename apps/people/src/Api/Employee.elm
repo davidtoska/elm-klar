@@ -1,9 +1,9 @@
-module Api.Employee exposing (Access, ChainLink, Contact, Detail, Employee, EmployeeOption, HistoryEntry, JobRecord, PayRecord, Records, Report, SearchResult, TrailEntry, Viewing, accessLogDecoder, canEdit, detailDecoder, employeeDecoder, employeeOptionsDecoder, employeePageDecoder, historyPageDecoder, recordsDecoder, reportsDecoder, searchDecoder, seesPersonal, trailPageDecoder)
+module Api.Employee exposing (Access, ChainLink, Contact, Detail, Employee, EmployeeOption, HistoryEntry, JobRecord, PayRecord, Records, Report, TrailEntry, Viewing, accessLogDecoder, canEdit, detailDecoder, employeeDecoder, employeeOptionsDecoder, employeePageDecoder, historyPageDecoder, recordsDecoder, reportsDecoder, seesPersonal, trailPageDecoder)
 
 {-| The employee types of the server and their decoders.
 -}
 
-import Api exposing (Department, Page, andMap, departmentDecoder, moment, optional, pageDecoder)
+import Api exposing (Page, andMap, moment, optional, pageDecoder)
 import Json.Decode as D exposing (Decoder)
 import Time
 
@@ -155,19 +155,6 @@ historyPageDecoder =
 employeeOptionsDecoder : Decoder (List EmployeeOption)
 employeeOptionsDecoder =
     D.field "items" (D.list (D.map4 EmployeeOption (D.field "id" D.int) (D.field "name" D.string) (D.field "number" D.string) (D.field "title" D.string)))
-
-
-type alias SearchResult =
-    { employees : List Employee, departments : List Department }
-
-
-{-| The answer of the search used by the command palette.
--}
-searchDecoder : Decoder SearchResult
-searchDecoder =
-    D.map2 SearchResult
-        (D.field "employees" (D.list employeeDecoder))
-        (D.field "departments" (D.list departmentDecoder))
 
 
 {-| A job or pay record of `/records`, as far as the record page shows it.

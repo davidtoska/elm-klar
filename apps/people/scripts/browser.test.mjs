@@ -38,7 +38,7 @@ test('C1 Sign in: a wrong password stays on the form, the right one opens the ho
 
   await fill(page, 'Password', hr.password);
   await page.click('#sign-in');
-  try { await page.wait('document.querySelector("h1")?.textContent.includes("Dashboard")', 'the home page'); } catch (error) { throw Error(error.message + '\nconsole: ' + JSON.stringify(page.errors).slice(0, 1500)); }
+  try { await page.wait('document.querySelector("h1")?.textContent.includes("Home")', 'the home page'); } catch (error) { throw Error(error.message + '\nconsole: ' + JSON.stringify(page.errors).slice(0, 1500)); }
   await see(page, 'Kari Moen');
   assert.deepEqual(await checkPage(page), []);
   assert.deepEqual(problems(page, signedOut), []);
@@ -47,7 +47,7 @@ test('C1 Sign in: a wrong password stays on the form, the right one opens the ho
 test('C3 Route sweep: every navigation entry has its heading, its data and a clean page', { timeout: 60000 }, async () => {
   const cookie = await sessionCookie(server.url, hr.email, hr.password);
   const total = (await api(server.url, cookie, 'GET', '/api/employees?pageSize=25')).body.total;
-  await signIn(page, server.url, hr, 'Dashboard');
+  await signIn(page, server.url, hr, 'Home');
   const entries = await page.evaluate(`Array.from(document.querySelectorAll('nav a[href^="/"]')).map(a => ({ href: a.getAttribute('href'), name: a.textContent.trim() }))`);
   const hrefs = entries.map(e => e.href);
   for (const wanted of ['/', '/people', '/org', '/leave', '/reviews', '/audit', '/settings']) assert.ok(hrefs.includes(wanted), `the navigation has ${wanted}: ${JSON.stringify(hrefs)}`);
@@ -73,7 +73,7 @@ test('C3 Route sweep: every navigation entry has its heading, its data and a cle
 });
 
 test('C2 Deep link and sign out: a filtered address survives sign-in, an expired session and sign-out', { timeout: 90000 }, async () => {
-  await signIn(page, server.url, hr, 'Dashboard');
+  await signIn(page, server.url, hr, 'Home');
   await page.click('#sign-out');
   await page.wait('document.querySelector("#sign-in")', 'the sign-in page after sign-out');
   const address = '/people?sort=-hireDate&page=2&size=25';
@@ -111,7 +111,7 @@ test('C4 List: search, sort and page are in the address, survive a reload, and t
   const everyone = (await api(server.url, cookie, 'GET', '/api/employees?pageSize=1')).body.total;
   const lastName = (await api(server.url, cookie, 'GET', '/api/employees?pageSize=1&sort=hireDate&dir=desc')).body.items[0].lastName;
   const matching = (await api(server.url, cookie, 'GET', '/api/employees?pageSize=1&q=' + encodeURIComponent(lastName))).body.total;
-  await signIn(page, server.url, hr, 'Dashboard');
+  await signIn(page, server.url, hr, 'Home');
   await page.navigate(server.url + '/people');
   await page.wait('document.querySelectorAll("tbody tr").length > 1', 'directory rows');
   await page.wait(`new RegExp('\\\\b${everyone}\\\\b').test(document.body.innerText)`, `the total ${everyone}`);
@@ -154,7 +154,7 @@ async function choose(page, id, index) {
 const shown = (page, id) => page.evaluate(`document.querySelector('#${id}').textContent.trim()`);
 
 test('C5 Preferences: language, mode and density survive a reload and a new sign-in, and every request carries the language', { timeout: 120000 }, async () => {
-  await signIn(page, server.url, hr, 'Dashboard');
+  await signIn(page, server.url, hr, 'Home');
   await page.navigate(server.url + '/settings');
   await page.wait('document.querySelector("#settings-language")', 'the settings page');
   await choose(page, 'settings-theme', 1); // dark
@@ -205,7 +205,7 @@ test('C5 Preferences: language, mode and density survive a reload and a new sign
 });
 
 test('C6 Directory: an avatar before each name, and an empty filter result offers to clear the filters', { timeout: 60000 }, async () => {
-  await signIn(page, server.url, hr, 'Dashboard');
+  await signIn(page, server.url, hr, 'Home');
   await page.navigate(server.url + '/people');
   await page.wait('document.querySelectorAll("tbody tr").length > 1 && !!document.querySelector("tbody tr a[href^=\\"/people/\\"]")', 'directory rows');
   const initials = await page.evaluate(`(() => { const a = document.querySelector('tbody tr a[href^="/people/"]'); const badge = a.previousElementSibling; return { name: a.textContent.trim(), badge: badge ? badge.textContent.trim() : null }; })()`);
@@ -227,7 +227,7 @@ test('C6 Directory: an avatar before each name, and an empty filter result offer
 const afterConflict = /status of (401|422)|[/]api[/]employees[/]30"/;
 
 async function openEdit(id) {
-  await signIn(page, server.url, hr, 'Dashboard');
+  await signIn(page, server.url, hr, 'Home');
   await page.navigate(`${server.url}/people/${id}/edit`);
   await page.wait('document.querySelector("#save-employee") && document.querySelector("#employee-address")', 'the edit form');
 }
@@ -298,7 +298,7 @@ async function signOutAndIn(user) {
     await page.click('#sign-out');
     await page.wait('document.querySelector("#sign-in")', 'the sign-in page');
   }
-  await signIn(page, server.url, user, 'Dashboard');
+  await signIn(page, server.url, user, 'Home');
 }
 
 test('C5 Edit form: a rule only the server knows (a duplicate work email) lands on its field', { timeout: 90000 }, async () => {
@@ -385,7 +385,7 @@ test('C13 Session ended: the next write shows sign-in with a message and the dra
 });
 
 test('S6 Record: three tabs are addresses and clean; a manager sees pay as Restricted', { timeout: 90000 }, async () => {
-  await signIn(page, server.url, hr, 'Dashboard');
+  await signIn(page, server.url, hr, 'Home');
   for (const [path, text] of [['/people/20', 'Direct reports'], ['/people/20/job', 'Job records'], ['/people/20/activity', 'Trail']]) {
     await page.navigate(server.url + path);
     await see(page, text);
@@ -393,7 +393,7 @@ test('S6 Record: three tabs are addresses and clean; a manager sees pay as Restr
     assert.deepEqual(await checkPage(page), [], path);
   }
   await page.click('#sign-out');
-  await signIn(page, server.url, { email: 'manager@people.example', password: 'people-manager-1' }, 'Dashboard');
+  await signIn(page, server.url, { email: 'manager@people.example', password: 'people-manager-1' }, 'Home');
   await page.navigate(server.url + '/people/20');
   await see(page, 'Restricted');
   await see(page, 'Pay: view all');

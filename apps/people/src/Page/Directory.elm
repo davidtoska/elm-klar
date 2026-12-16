@@ -1,4 +1,4 @@
-module Page.Directory exposing (Model, Msg, init, update, view)
+module Page.Directory exposing (Model, Msg, address, init, update, view)
 
 {-| The directory: a `ServerList` of the employees with search, sort, paging and a filter
 bar (state, department with sub-departments, location, employment type, level, hired
@@ -47,6 +47,18 @@ type Msg
     | GotManager String (Result Failure String)
     | RemoveManager
     | Open Employee
+
+
+{-| The address of the directory with these conditions in its filter bar: the link of a
+number or a chart segment on Home that proves it.
+-}
+address : List Rule.Rule -> String
+address rules =
+    let
+        start =
+            (ServerList.init "directory" []).state |> ServerList.setParamNames [ "managerId" ]
+    in
+    Route.href Route.Directory ++ Route.withQuery (ServerList.toQueryString (ServerList.setRule (Rule.allOf rules) start).state)
 
 
 {-| The page was opened at an address: the list is put where its query says, and asks.

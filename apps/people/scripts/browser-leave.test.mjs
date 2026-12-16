@@ -31,7 +31,7 @@ async function signOutAndIn(user) {
     await page.click('#sign-out');
     await page.wait('document.querySelector("#sign-in")', 'the sign-in page');
   }
-  await signIn(page, server.url, user, 'Dashboard');
+  await signIn(page, server.url, user, 'Home');
 }
 
 const selectedRow = '#inbox-queue [aria-selected="true"], #inbox-queue [aria-current="true"], #inbox-queue [data-selected="true"]';

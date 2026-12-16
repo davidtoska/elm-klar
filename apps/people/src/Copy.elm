@@ -20,7 +20,7 @@ appName locale =
 
 navDashboard : Locale -> String
 navDashboard locale =
-    pick locale "Oversikt" "Dashboard"
+    pick locale "Oversikt" "Home"
 
 
 navDirectory : Locale -> String

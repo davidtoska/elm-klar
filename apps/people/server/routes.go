@@ -120,7 +120,7 @@ func (s *Server) routes() {
 	a.Route("PUT /api/onboarding-tasks/{id}", "checklists.work", h(s.setTask))
 
 	a.Route("GET /api/audit", "audit.view", h(s.listAudit))
-	a.Route("GET /api/dashboard", "directory.view", h(s.dashboard))
+	a.Route("GET /api/me/home/{part}", "directory.view", h(s.homePart))
 	a.Route("GET /api/search", "directory.view", h(s.search))
 	if s.demo {
 		a.Route("GET /api/demo-users", klar.Public, h(s.demoUsers))

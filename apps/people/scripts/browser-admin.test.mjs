@@ -31,7 +31,7 @@ async function signOutAndIn(user) {
     await page.click('#sign-out');
     await page.wait('document.querySelector("#sign-in")', 'the sign-in page');
   }
-  await signIn(page, server.url, user, 'Dashboard');
+  await signIn(page, server.url, user, 'Home');
 }
 
 // The text of a cell of the preview: the row by its label, the column by the start of its header.

@@ -6,7 +6,7 @@ preferences in the browser, so the sign-in page already has the person's languag
 -}
 
 import Api exposing (Failure)
-import Api.Employee exposing (SearchResult)
+import Api.Home exposing (SearchResult)
 import Api.Session as Session exposing (Me)
 import Browser
 import Browser.Navigation as Nav
@@ -17,7 +17,6 @@ import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
 import Klar
-import Klar.Alert as Alert
 import Klar.AppShell as AppShell
 import Klar.Button as Button
 import Klar.CommandPalette as CommandPalette
@@ -30,6 +29,7 @@ import Klar.Overlay exposing (Overlay)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Settings as Settings
 import Klar.Shortcut as Shortcut
+import Klar.ShortcutHelp as ShortcutHelp
 import Klar.SideNav as SideNav
 import Klar.Text as Text
 import Klar.Theme as Theme
@@ -38,9 +38,9 @@ import Page.SignIn
 import Pages
 import Palette
 import Route exposing (Route)
+import Shell
 import Ui
 import Url exposing (Url)
-import Url.Builder
 
 
 type alias Model =
@@ -58,6 +58,8 @@ type alias Model =
     , shortcut : Shortcut.State
     , palette : CommandPalette.State
     , paletteHits : Remote SearchResult
+    , help : ShortcutHelp.State
+    , recent : List ( String, Route )
     , guard : LeaveGuard.Guard () Route
     , inbox : Maybe Int
     , userMenu : Menu.State
@@ -78,6 +80,12 @@ type Msg
     | PaletteMsg CommandPalette.Msg
     | GotHits String (Result Failure SearchResult)
     | RetryHits
+    | OpenHelp
+    | HelpMsg ShortcutHelp.Msg
+    | Visit String Route
+    | OpenSearch String
+    | ToggleLanguage
+    | ToggleMode
     | GoTo Route
     | DismissNotice
     | GuardMsg LeaveGuard.Msg
@@ -96,30 +104,10 @@ main =
         { init = init
         , update = update
         , view = view
-        , subscriptions = \model -> Shortcut.subscription ShortcutMsg shortcuts model.shortcut
+        , subscriptions = \model -> Shortcut.subscription ShortcutMsg (shortcuts model) model.shortcut
         , onUrlRequest = LinkClicked
         , onUrlChange = AppShell.onUrlChange ShellMsg
         }
-
-
-{-| What `boot.js` hands over: a seed for the Idempotency-Keys, the browser's language and
-the stored preferences. A missing or malformed part falls back to the defaults.
--}
-startSettings : D.Value -> ( String, Settings.Settings )
-startSettings raw =
-    let
-        field name decoder otherwise =
-            D.decodeValue (D.field name decoder) raw |> Result.withDefault otherwise
-
-        fallback =
-            Settings.default
-                |> Settings.withTheme Theme.violet
-                |> Settings.withLocale (Locale.fromCode (field "language" D.string "en") |> Maybe.withDefault Locale.en)
-    in
-    ( field "seed" D.string "seed"
-    , D.decodeValue (Settings.preferencesDecoder fallback) (field "preferences" D.value (E.object []))
-        |> Result.withDefault fallback
-    )
 
 
 init : D.Value -> Url -> Nav.Key -> ( Model, Cmd Msg )
@@ -129,7 +117,7 @@ init flags url key =
             Route.parse url
 
         ( seed, settings ) =
-            startSettings flags
+            Shell.startSettings flags
 
         ( signIn, signInCmd ) =
             Page.SignIn.init (Settings.locale settings)
@@ -148,6 +136,8 @@ init flags url key =
       , shortcut = Shortcut.init
       , palette = CommandPalette.init "palette"
       , paletteHits = Remote.NotAsked
+      , help = ShortcutHelp.init "shortcut-help"
+      , recent = []
       , guard = LeaveGuard.initAt "leave-guard" key Route.parse url
       , inbox = Nothing
       , userMenu = Menu.init "user-menu"
@@ -327,7 +317,7 @@ update msg model =
         ShortcutMsg inner ->
             let
                 ( state, fired ) =
-                    Shortcut.update shortcuts inner model.shortcut
+                    Shortcut.update (shortcuts model) inner model.shortcut
             in
             case fired of
                 Just next ->
@@ -373,7 +363,55 @@ update msg model =
             ( { model | paletteHits = Remote.Loading }, searchHits (Settings.locale model.settings) (String.trim (CommandPalette.query model.palette)) )
 
         GoTo route ->
-            ( model, Nav.pushUrl model.key (Route.href route) )
+            closePalette model |> go (Route.href route)
+
+        Visit label route ->
+            closePalette { model | recent = ( label, route ) :: List.filter (\( _, other ) -> other /= route) model.recent |> List.take 5 }
+                |> go (Route.href route)
+
+        OpenSearch text ->
+            closePalette model |> go (Route.href Route.Search ++ "?q=" ++ Url.percentEncode text)
+
+        OpenHelp ->
+            let
+                ( help, cmd ) =
+                    ShortcutHelp.open "" model.help
+            in
+            ( { model | help = help }, Cmd.map HelpMsg cmd )
+
+        HelpMsg inner ->
+            let
+                ( help, cmd ) =
+                    ShortcutHelp.update inner model.help
+            in
+            ( { model | help = help }, Cmd.map HelpMsg cmd )
+
+        ToggleLanguage ->
+            runOut
+                (ChooseLocale
+                    (if locale model == Locale.nb then
+                        "en"
+
+                     else
+                        "nb"
+                    )
+                )
+                ( model, Cmd.none )
+
+        ToggleMode ->
+            runOut
+                (SettingsChanged
+                    (Settings.withMode
+                        (if Settings.mode model.settings == Theme.Dark then
+                            Theme.Light
+
+                         else
+                            Theme.Dark
+                        )
+                        model.settings
+                    )
+                )
+                ( model, Cmd.none )
 
         DismissNotice ->
             ( { model | notice = Nothing }, Cmd.none )
@@ -403,6 +441,22 @@ update msg model =
 
         GotInbox (Err failure) ->
             ( model, Cmd.none ) |> endSession (failure.status == 401)
+
+
+{-| A picked item closes the palette, whichever way it was picked.
+-}
+closePalette : Model -> ( Model, Cmd Msg )
+closePalette model =
+    let
+        ( palette, cmd ) =
+            CommandPalette.close model.palette
+    in
+    ( { model | palette = palette }, Cmd.map PaletteMsg cmd )
+
+
+go : String -> ( Model, Cmd Msg ) -> ( Model, Cmd Msg )
+go address ( model, cmd ) =
+    ( model, Cmd.batch [ cmd, Nav.pushUrl model.key address ] )
 
 
 {-| What a page asked of the shell.
@@ -494,14 +548,12 @@ store settings =
 
 searchHits : Locale.Locale -> String -> Cmd Msg
 searchHits language text =
-    Api.get language (Url.Builder.absolute [ "api", "search" ] [ Url.Builder.string "q" text ]) Api.Employee.searchDecoder (GotHits text)
+    Api.Home.search language text GotHits
 
 
-shortcuts : List (Shortcut.Shortcut Msg)
-shortcuts =
-    [ Shortcut.shortcut (Shortcut.mod (Shortcut.char 'k')) "Navigation" "Command palette" OpenPalette
-        |> Shortcut.inInputs
-    ]
+shortcuts : Model -> List (Shortcut.Shortcut Msg)
+shortcuts model =
+    Palette.shortcuts (locale model) (permissionsOf model) { palette = OpenPalette, help = OpenHelp, go = GoTo }
 
 
 
@@ -525,28 +577,9 @@ view model =
             { title = Locale.pick (locale model) { nb = "Logg inn - People", en = "Sign in - People" }
             , body =
                 [ Klar.stylesheetFor model.settings
-                , Page.SignIn.view model.settings (signedOutNotice model problem) model.signIn |> Html.map SignInMsg
+                , Page.SignIn.view model.settings (Shell.signedOutNotice (locale model) problem) model.signIn |> Html.map SignInMsg
                 ]
             }
-
-
-{-| A failure other than "no session yet" is shown above the sign-in form.
--}
-signedOutNotice : Model -> Remote Me -> Maybe String
-signedOutNotice model session =
-    case session of
-        Remote.Failed p ->
-            if Remote.code p == Just "unauthenticated" then
-                Nothing
-
-            else if Remote.code p == Just "sessionExpired" then
-                Just (Copy.sessionExpired (locale model))
-
-            else
-                Remote.detail (locale model) p
-
-        _ ->
-            Nothing
 
 
 shellView : Model -> Me -> Html Msg
@@ -562,10 +595,10 @@ shellView model me =
          , AppShell.userName me.user.name
          , AppShell.userRole (Ui.roleLabel lang me.user.role)
          ]
-            ++ userMenuAttributes model me
+            ++ Shell.userMenu { settings = model.settings, toMsg = UserMenuMsg, switch = SwitchDemo, users = model.demoUsers, me = me } model.userMenu
             ++ [ AppShell.sidebar (AppShell.sideNav ShellMsg [ SideNav.entries (Navigation.entries lang me.permissions model.inbox), SideNav.current (Navigation.pageOf model.route), SideNav.settings model.settings ] model.shell)
                , AppShell.pageTitle "People"
-               , AppShell.shortcuts (Shortcut.listen ShortcutMsg shortcuts model.shortcut)
+               , AppShell.shortcuts (Shortcut.listen ShortcutMsg (shortcuts model) model.shortcut)
                , AppShell.overlays (overlays model me)
                , AppShell.contentMaxWidth 1500
                , AppShell.pageKey (Pages.key model.route)
@@ -576,41 +609,7 @@ shellView model me =
                     ]
                ]
         )
-        [ Layout.stack [ Layout.gap 6 ] [ noticeView model, routeView model ] ]
-
-
-{-| "Switch demo user" in the user menu, only when the server runs with --demo and
-answered with its demo users. It signs in as that user and stays on the same address.
--}
-userMenuAttributes : Model -> Me -> List (AppShell.Attribute Msg)
-userMenuAttributes model me =
-    if List.isEmpty model.demoUsers then
-        []
-
-    else
-        [ AppShell.userMenu
-            (Menu.view UserMenuMsg
-                [ Menu.label (Locale.pick (locale model) { nb = "Bytt demobruker", en = "Switch demo user" })
-                , Menu.alignEnd
-                , Menu.settings model.settings
-                , Menu.items
-                    (Menu.heading (Locale.pick (locale model) { nb = "Bytt demobruker", en = "Switch demo user" })
-                        :: List.map (\user -> Menu.radioItem (user.name ++ " (" ++ Ui.roleLabel (locale model) user.role ++ ")") (user.email == me.user.email) (SwitchDemo user.email)) model.demoUsers
-                    )
-                ]
-                model.userMenu
-            )
-        ]
-
-
-noticeView : Model -> Html Msg
-noticeView model =
-    case model.notice of
-        Nothing ->
-            Html.text ""
-
-        Just ( tone, message ) ->
-            Alert.view [ Alert.tone tone, Alert.polite, Alert.onDismiss DismissNotice, Alert.settings model.settings ] message
+        [ Layout.stack [ Layout.gap 6 ] [ Shell.notice model.settings DismissNotice model.notice, routeView model ] ]
 
 
 routeView : Model -> Html Msg
@@ -637,9 +636,15 @@ overlays model me =
                 { settings = model.settings
                 , permissions = me.permissions
                 , hits = model.paletteHits
+                , recent = model.recent
                 , toMsg = PaletteMsg
                 , go = GoTo
+                , visit = Visit
+                , search = OpenSearch
                 , retry = RetryHits
+                , toggleLanguage = ToggleLanguage
+                , toggleMode = ToggleMode
                 }
                 model.palette
+           , ShortcutHelp.view HelpMsg [ ShortcutHelp.settings model.settings, ShortcutHelp.title (Locale.pick (locale model) { nb = "Hurtigtaster", en = "Keyboard shortcuts" }) ] (shortcuts model) model.help
            ]

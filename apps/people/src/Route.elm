@@ -38,6 +38,7 @@ type Route
     | AdminUsers
     | AdminRoles (Maybe Int)
     | Settings
+    | Search
     | NotFound
 
 
@@ -68,6 +69,7 @@ parser =
         , Parser.map AdminUsers (s "admin" </> s "users")
         , Parser.map AdminRoles (s "admin" </> s "roles" <?> Query.int "employee")
         , Parser.map Settings (s "settings")
+        , Parser.map Search (s "search")
         ]
 
 
@@ -77,7 +79,7 @@ and the others of tier 1.
 -}
 declared : List String
 declared =
-    [ "/people/new", "/leave/calendar", "/checklists", "/pay", "/search" ]
+    [ "/people/new", "/leave/calendar", "/checklists", "/pay" ]
 
 
 parse : Url -> Route
@@ -156,6 +158,9 @@ href route =
 
         Settings ->
             "/settings"
+
+        Search ->
+            "/search"
 
         NotFound ->
             "/not-found"
@@ -259,6 +264,9 @@ title locale route =
 
                 Settings ->
                     pick "Innstillinger" "Settings"
+
+                Search ->
+                    pick "Søk" "Search"
 
                 NotFound ->
                     pick "Finnes ikke" "Not found"

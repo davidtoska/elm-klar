@@ -2,13 +2,10 @@ package main
 
 import "testing"
 
-func TestAuditDashboardSearchPreferences(t *testing.T) {
+func TestAuditSearchPreferences(t *testing.T) {
 	s, r := setup(t)
 	if got := r.employee.get("/api/audit"); got.status != 403 {
 		t.Fatalf("employee read the audit log: %d", got.status)
-	}
-	if got := r.employee.get("/api/dashboard"); got.status != 200 || got.body["scope"] != "team" || got.body["headcount"] != float64(0) {
-		t.Fatalf("an employee's dashboard is the empty team: %d %v", got.status, got.body)
 	}
 	prefs := r.employee.write("PUT", "/api/me/preferences", preferences{"nb", "dark", "compact"})
 	if prefs.status != 200 {
@@ -40,17 +37,9 @@ func TestAuditDashboardSearchPreferences(t *testing.T) {
 	if got := r.hr.get("/api/audit?q=signed+in"); int(got.body["total"].(float64)) < 3 {
 		t.Fatalf("audit text filter: %v", got.body["total"])
 	}
-	dash := r.manager.get("/api/dashboard")
-	if dash.status != 200 || dash.body["scope"] != "team" || len(dash.body["hiresPerMonth"].([]any)) != 12 {
-		t.Fatalf("manager dashboard: %v", dash.body)
-	}
-	company := r.hr.get("/api/dashboard")
-	if company.body["scope"] != "company" || int(company.body["headcount"].(float64)) < 50 {
-		t.Fatalf("company dashboard: %v", company.body)
-	}
 	name := items(r.hr.get("/api/employees?pageSize=1"))[0]["lastName"].(string)
 	found := r.employee.get("/api/search?q=" + name)
-	if found.status != 200 || len(found.body["employees"].([]any)) < 1 {
+	if found.status != 200 || len(found.body["people"].([]any)) < 1 {
 		t.Fatalf("search: %v", found.body)
 	}
 }

@@ -206,3 +206,10 @@ S8a rest (organisation). Notes:
     (`Splitter.stackedBelow 900`) or a container-width subscription. Marked `-- KLAR GAP` in `Page/Org/View.elm`. Browser case J8c checks it.
 55. **`Tree.lazy` count before the children are loaded**: a lazy node shows no count until its children arrive, so "everyone below" had to come from
     the server with the parent's answer (`belowCount` on each report) instead of from the loaded children. Fine; noted because the doc suggests the count follows the loaded list.
+
+S13a (Home, palette, search, shortcuts). Notes:
+
+56. **KLAR GAP: a `ListItem` title is plain text**, so `Search.highlight` (which returns `Html`) cannot mark the matching part of a row's title on the Search page. The page puts the match in a second text at the end of the row (`ListItem.trailing`, hidden from assistive technology). Wanted: `ListItem.titleHtml` or a `ListItem.highlight query`. Marked `-- KLAR GAP` in `Page/Search.elm`.
+57. **`CommandPalette` keeps itself open for a message that is sent from outside it**: an item picked with a synthetic click (and, to be safe, with Enter) left the palette open on the next page, so `Main` closes it in `GoTo`, `Visit` and `OpenSearch`. Wanted: the doc says the palette closes when an item is picked; say what `close` is for when the item's message navigates.
+58. **`Chart` data tables are hidden**: the chart writes its own visually hidden table, so the plan's "a table with the same numbers" needed a second, visible `Table` per chart (client mode, the same rows). Wanted: `Chart.showTable` that draws the built-in table visibly, so the numbers cannot differ from the picture.
+59. **`Table.view` needs a `State` per table and a message per table**: four tables on Home cost four fields and four messages for static rows. Wanted: a stateless `Table.simple` for a short list that needs no sorting or paging.

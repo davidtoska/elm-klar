@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"time"
 
 	klar "github.com/davidtoska/elm-klar/klar-go"
 )
@@ -193,110 +192,4 @@ func (s *Server) listAudit(q *req, db DB) (any, error) {
 		err := rows.Scan(&a.ID, &a.At, &a.ActorID, &a.Actor, &a.Action, &a.Entity, &a.EntityID, &a.Summary)
 		return a, err
 	})
-}
-
-// ---- dashboard ----
-
-type labelled struct {
-	Label string `json:"label"`
-	Value int    `json:"value"`
-}
-
-func queryLabelled(db DB, query string, args ...any) ([]labelled, error) {
-	rows, err := db.Query(query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []labelled{}
-	for rows.Next() {
-		var l labelled
-		if err := rows.Scan(&l.Label, &l.Value); err != nil {
-			return nil, err
-		}
-		out = append(out, l)
-	}
-	return out, rows.Err()
-}
-
-// dashboard answers the numbers for managers (their team) and HR (the company).
-func (s *Server) dashboard(q *req, db DB) (any, error) {
-	scope, args := ``, []any{}
-	if !q.user.can("reports.view") {
-		scope, args = ` AND e.manager_id=?`, []any{q.user.EmployeeID}
-	}
-	today := s.today()
-	headcount := count(db, `SELECT COUNT(*) FROM employees e WHERE e.status<>'terminated'`+scope, args...)
-	onLeave := count(db, `SELECT COUNT(DISTINCT l.employee_id) FROM leave_days l JOIN employees e ON e.id=l.employee_id WHERE l.day=?`+scope, append([]any{today}, args...)...)
-	pendingScope, pendingArgs := ``, []any{}
-	if !q.user.can("reports.view") {
-		pendingScope, pendingArgs = ` AND e.manager_id=?`, []any{q.user.EmployeeID}
-	}
-	pending := count(db, `SELECT COUNT(*) FROM leave_requests r JOIN employees e ON e.id=r.employee_id WHERE r.status='pending'`+pendingScope, pendingArgs...)
-	openReviews := count(db, `SELECT COUNT(*) FROM reviews v JOIN employees e ON e.id=v.employee_id WHERE v.status='draft'`+scope, args...)
-	onboarding := count(db, `SELECT COUNT(DISTINCT t.employee_id) FROM onboarding_tasks t JOIN employees e ON e.id=t.employee_id WHERE t.done=0`+scope, args...)
-	byDepartment, err := queryLabelled(db, `SELECT d.name,COUNT(*) FROM employees e JOIN departments d ON d.id=e.department_id WHERE e.status<>'terminated'`+scope+` GROUP BY d.id ORDER BY 2 DESC LIMIT 12`, args...)
-	if err != nil {
-		return nil, err
-	}
-	// Hires per month for the last 12 months, zero-filled.
-	first := s.now().UTC().AddDate(0, -11, 0).Format("2006-01")
-	hired, err := queryLabelled(db, `SELECT substr(e.hire_date,1,7),COUNT(*) FROM employees e WHERE substr(e.hire_date,1,7)>=?`+scope+` GROUP BY 1`, append([]any{first}, args...)...)
-	if err != nil {
-		return nil, err
-	}
-	byMonth := map[string]int{}
-	for _, h := range hired {
-		byMonth[h.Label] = h.Value
-	}
-	hires := []labelled{}
-	for i := 11; i >= 0; i-- {
-		m := time.Date(s.now().Year(), s.now().Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, -i, 0).Format("2006-01")
-		hires = append(hires, labelled{m, byMonth[m]})
-	}
-	leaveByKind, err := queryLabelled(db, `SELECT r.kind,COALESCE(SUM(r.days),0) FROM leave_requests r JOIN employees e ON e.id=r.employee_id WHERE r.status='approved' AND r.start_date>=?`+scope+` GROUP BY r.kind ORDER BY 2 DESC`,
-		append([]any{s.now().Format("2006") + "-01-01"}, args...)...)
-	if err != nil {
-		return nil, err
-	}
-	return map[string]any{
-		"scope": map[bool]string{true: "company", false: "team"}[q.user.can("reports.view")], "today": today,
-		"headcount": headcount, "onLeaveToday": onLeave, "pendingLeave": pending, "openReviews": openReviews, "onboarding": onboarding,
-		"headcountByDepartment": byDepartment, "hiresPerMonth": hires, "leaveDaysByKind": leaveByKind,
-	}, nil
-}
-
-// ---- search ----
-
-func (s *Server) search(q *req, db DB) (any, error) {
-	t := q.param("q")
-	if t == "" {
-		return map[string]any{"employees": []listedEmployee{}, "departments": []department{}}, nil
-	}
-	p := likePattern(t)
-	rows, err := db.Query(employeeSelect+` WHERE e.status<>'terminated' AND (lower(e.first_name||' '||e.last_name) LIKE ? ESCAPE '\' OR lower(e.number) LIKE ? ESCAPE '\' OR lower(e.email) LIKE ? ESCAPE '\')
-		ORDER BY e.last_name COLLATE NOCASE,e.first_name COLLATE NOCASE LIMIT 8`, p, p, p)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	emps := []listedEmployee{}
-	for rows.Next() {
-		var e employeeRecord
-		if err := e.scan(rows); err != nil {
-			return nil, err
-		}
-		emps = append(emps, e.listed())
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	deps, err := loadDepartments(db, ` WHERE lower(d.name) LIKE ? ESCAPE '\'`, p)
-	if err != nil {
-		return nil, err
-	}
-	if len(deps) > 5 {
-		deps = deps[:5]
-	}
-	return map[string]any{"employees": emps, "departments": deps}, nil
 }

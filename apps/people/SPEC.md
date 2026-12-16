@@ -74,7 +74,9 @@ equality statement.
 | Screen | State |
 | --- | --- |
 | Sign in | built (S4a: own page module, demo users as a list, language control) |
-| Dashboard (old shape, `/api/dashboard`) | built, replaced by Home in S13a |
+| Home (`/`) | built (S13a, 16 Dec 2026: `Page/Home.elm` with `Page/Home/Tiles.elm`; each block is its own `Remote` from `GET /api/me/home/{part}` with its own retry; "My time off", "My tasks" (a new hire gets the first-day facts and the onboarding `Progress`), "My scheduled changes" for `leave.request`; "My team" client-mode `Table` for `leave.viewTeam`; six company tiles that are links, three charts each with a visible table of the same numbers (headcount by month, hires against leavers, headcount by level-1 department as a donut whose segment opens the Directory filtered) for `reports.view`; "Latest activity" `Timeline` of the last 15 audit rows for `audit.view`. The old `/api/dashboard` is deleted) |
+| Search (`/search?q=`) | built (S13a: `Page/Search.elm`, `SearchInput`, people, departments and leave requests, at most ten each, the text in the address, the match marked with `Search.highlight` in a second text because a `ListItem` title is plain text) |
+| Shortcuts and palette | built (S13a: `Palette.elm` holds the shortcut list: Mod+K, `?` (`ShortcutHelp`), `g h`, `g i`, `g p`, `g o`, `g r`, `g l`, `n l`; palette sections Go to, Actions, People, Departments, Leave requests, All results, Recent (last five picked records). Not yet: `g c` (no absence calendar before S11b), "Register sick day" and "New hire" actions (S28, S18a), `/` for list search) |
 | Directory | built (S4b: `ServerList` with the filter bar - state, department with sub-departments, location, employment type, level, hired between - the query in the address, `?managerId=` as a removable tag) |
 | Employee record (/people/:id, /:id/job, /:id/activity) | partial (S6, 15 Dec 2026: Page/Employee.elm, tabs as addresses, manager chain as Breadcrumbs, Restricted rows naming the permission, scheduled changes, direct reports with the Directory link, records tables, trail on AuditLog, Who has seen my data; missing: band Progress and compa-ratio (no bands before S21), the Time off, Documents, Reviews and Checklists tabs) |
 | Edit personal details (/people/:id/edit) | built (S6: Page/EmployeeEdit.elm, sections, up to three emergency contacts as Spec.rows, bank account as MaskedInput, LeaveGuard, 409 with ConflictResolver, one write per press, the draft survives a new sign-in; job and pay edits return in S7) |
@@ -180,7 +182,8 @@ seed from an older version is left alone and the start says so: delete
 
 - `Main`: `GET /api/me` (user, permissions, preferences); `GET /api/demo-users`;
   `POST /api/session` (sign-in, no key); `DELETE /api/session`; `PUT /api/me/preferences`;
-  `GET /api/dashboard`; `GET /api/employees?...`; `GET /api/departments`; `GET /api/search?q=`.
+  `GET /api/employees?...`; `GET /api/departments`; `GET /api/search?q=` (answers `people`, `departments`, `leave`).
+- `Page.Home` (S13a): `GET /api/me/home/{part}` with `me` (`leave.request`), `team` (`leave.viewTeam`), `company`, `headcountByMonth`, `hiresAndLeavers`, `byDepartment` (`reports.view`), `activity` (`audit.view`); a part without its permission is 403 and the client does not ask. Headcount of a day: hired on or before it and no last day before it; for today it equals the Directory total of the states active, on leave and leaving.
 - `Page.Employee` (S6): `GET /api/employees/{id}` (with `chain`, the managers upward, nearest first);
   `/records`, `/reports`, `/onboarding`, `/trail`, `/access-log` of `/api/employees/{id}`; `PUT /api/onboarding-tasks/{id}`.
 - `Page.EmployeeEdit` (S6): `GET /api/employees/{id}`, `PUT /api/employees/{id}` (personal fields, `contacts.1-3.*`, `bankAccount`, `version`).

@@ -1,17 +1,14 @@
 module Api exposing
-    ( Dashboard
-    , Department
+    ( Department
     , DepartmentDetail
     , DepartmentInfo
     , Failure
-    , Labelled
     , OnboardingTask
     , Page
     , Review
     , Writes
     , andMap
     , choiceParams
-    , dashboardDecoder
     , departmentDecoder
     , departmentDetailDecoder
     , departmentsDecoder
@@ -68,23 +65,6 @@ type alias Page a =
 
 type alias Department =
     { id : Int, name : String, parentId : Int, headName : String, employeeCount : Int, depth : Int }
-
-
-type alias Labelled =
-    { label : String, value : Int }
-
-
-type alias Dashboard =
-    { scope : String
-    , headcount : Int
-    , onLeaveToday : Int
-    , pendingLeave : Int
-    , openReviews : Int
-    , onboarding : Int
-    , byDepartment : List Labelled
-    , hiresPerMonth : List Labelled
-    , leaveByKind : List Labelled
-    }
 
 
 type alias OnboardingTask =
@@ -149,25 +129,6 @@ departmentDecoder =
 departmentsDecoder : Decoder (List Department)
 departmentsDecoder =
     D.field "items" (D.list departmentDecoder)
-
-
-labelledDecoder : Decoder (List Labelled)
-labelledDecoder =
-    D.list (D.map2 Labelled (D.field "label" D.string) (D.field "value" D.int))
-
-
-dashboardDecoder : Decoder Dashboard
-dashboardDecoder =
-    D.succeed Dashboard
-        |> andMap (D.field "scope" D.string)
-        |> andMap (D.field "headcount" D.int)
-        |> andMap (D.field "onLeaveToday" D.int)
-        |> andMap (D.field "pendingLeave" D.int)
-        |> andMap (D.field "openReviews" D.int)
-        |> andMap (D.field "onboarding" D.int)
-        |> andMap (D.field "headcountByDepartment" labelledDecoder)
-        |> andMap (D.field "hiresPerMonth" labelledDecoder)
-        |> andMap (D.field "leaveDaysByKind" labelledDecoder)
 
 
 onboardingTaskDecoder : Decoder OnboardingTask
