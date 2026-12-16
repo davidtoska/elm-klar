@@ -115,9 +115,8 @@ that are a bare character (`char '?'`, `sequence [ char 'g', char 'o' ]`) in
 their own list, and give `listen`, `subscription` and `update` the same
 combined list each time, built from the setting:
 
-    withModifier : List (Shortcut.Shortcut Msg)
-
-    always =
+    modifierShortcuts : List (Shortcut.Shortcut Msg)
+    modifierShortcuts =
         [ Shortcut.shortcut (Shortcut.mod (Shortcut.char 'k')) "Navigation" "Open the command palette" OpenPalette
             |> Shortcut.inInputs
         ]
@@ -129,10 +128,10 @@ combined list each time, built from the setting:
     shortcutsFor : Model -> List (Shortcut.Shortcut Msg)
     shortcutsFor model =
         if model.singleKeyShortcuts then
-            withModifier ++ characterKeys
+            modifierShortcuts ++ characterKeys
 
         else
-            withModifier
+            modifierShortcuts
 
 [Klar.ShortcutHelp](Klar-ShortcutHelp) then lists only what is on. Do not tell the
 two apart with `firesInInputs`: it says that the shortcut is marked `inInputs`,

@@ -215,6 +215,7 @@ is turned into HTML. Thousands of rows are fine, and tens of thousands are too o
 the rows are prepared (see "Many rows" below).
 
     import Klar.Button as Button
+    import Klar.Ids as Ids exposing (Ids)
     import Klar.Menu as Menu
     import Klar.Remote exposing (Remote)
     import Klar.Table as Table
@@ -224,7 +225,7 @@ the rows are prepared (see "Many rows" below).
     , table : Table.State OrderId -- Table.init "orders"
     }
 
-    orderIds : Ids OrderId -- import Klar.Ids as Ids exposing (Ids)
+    orderIds : Ids OrderId
     orderIds =
         Ids.make { toKey = OrderId.toString, fromKey = OrderId.fromString }
 
@@ -419,7 +420,10 @@ it once in `init`, keep it in the model, and route the messages of several table
 through one message of yours with one helper, so each table costs a field, not a branch:
 
     -- type Msg = HomeTable HomeTable Table.Msg
-    -- type HomeTable = Latest | Overdue
+    type HomeTable
+        = Latest
+        | Overdue
+
     -- init: { latest = Table.init "home-latest", overdue = Table.init "home-overdue" }
     -- update:
     HomeTable which m ->
@@ -2066,7 +2070,6 @@ The application asks `blockRequests` at the start and after every `update` of
 the table and every answer, sends each request to its server and gives the
 answer to `gotBlock`:
 
-    init : ( Model, Cmd Msg )
     init =
         let
             table =
