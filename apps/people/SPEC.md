@@ -88,6 +88,7 @@ equality statement.
 | Organisation (`/org`, `/org/:id`) | built (S8a, 16 Dec 2026): `Page/Org.elm` (update) with `Page/Org/State.elm`, `Page/Org/View.elm`, `Page/Org/Nodes.elm`, `Page/Org/Form.elm`; one `Tree` in a `Splitter` over "By department" and "By reporting line" (lazy reports), "As of" with the planned-moves banner (`Diff.fields`), department dialog, move with `TreeSelect`, close with `ConfirmDialog`; each person shows everyone below as the count and a badge Starting, Leaving or No successor (`GET /employees/{id}/reports` answers `belowCount`, `status`, `noSuccessor`); under 900 px the panes stack (`Splitter.stacked`, set from the viewport width when the page opens and after each tree message: KLAR GAP, the Splitter has no responsive mode); partial: the top person of the reporting line has no badge (the tree answer has no status) |
 | Departments, department detail | built (`/departments/:id` opens `/org/:id`) |
 | My time off (/leave), Request time off (/leave/new, /leave/requests/:id/edit), Leave request (/leave/requests/:id) | built (S10: cards and ledger, form with live server preview, self-certification count for sick leave, ConflictResolver on a 409 edit, approval flow, cancel, comments, trail); year-end line from 1 November (S9c, 16 Dec 2026); partial: the certificate upload (S18b) |
+| Live mark and the bell (every screen, S16, 16 Dec 2026) | built: `Live.elm`, `Api/Notifications.elm`, `Copy/Live.elm`; polling of `/api/changes` every 10 s with a pause, `NotificationCenter` in a `Popover` on an `Indicator.count` bell; the roll-forward writes probation and anniversary notices; a `--simulate` ticker (`server/ticker.go`) |
 | Leave requests list, Inbox | built (S11a; S11b adds the CSV button: `GET /api/leave/requests/export.csv`, `export.csv`, the list's own filters and scope, UTF-8 BOM, one line per request so `total` + 1 lines, an audit row `export.csv`) |
 | Absence calendar (`/leave/calendar`, `?month=2027-02`) | built (S11b, 16 Dec 2026: `Page/AbsenceCalendar.elm`; "Matrix" is a client-mode `Table`, one pinned name column and one `custom` column per day (a `Badge` with the first letter, the full text in `title` and `aria-label`, outline when pending, a muted dash on weekends and public holidays of the person's country), a footer per day with the people away, page size 100 so no row is cut, a coverage `Alert` from the server; scope select My team / My department / (with `leave.viewAll`) each department; previous and next month refetch with the scope kept; "Month" (`TimeGrid.month`, read-only, all-day events, tentative when pending) for My team only. A row (or its menu item "Show absence") and an event open a `Drawer` with the request link, or only name and dates where the request is not the viewer's. Deviation: a row opens the drawer, not each cell) |
 | Reviews | built (replaced in S19) |
@@ -177,7 +178,7 @@ seed from an older version is left alone and the start says so: delete
   `/people/:id/edit`, `/departments`, `/departments/:id`,
   `/reviews`, `/audit`, settings.
 - Flags: `--host`, `--port`, `--db`, `--public`, `--demo`, `--seed-size` (`small`, `full`),
-  `--simulate` (accepted, no ticker yet), `--clock` (only with `--demo`).
+  `--simulate`, `--simulate-interval` (the ticker, S16), `--clock` (only with `--demo`).
 
 ### API paths the client reads today
 

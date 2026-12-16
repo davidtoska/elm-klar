@@ -1,16 +1,19 @@
-module Shell exposing (notice, signedOutNotice, startSettings, userMenu)
+module Shell exposing (actions, notice, otherLanguage, otherMode, signedOutNotice, startSettings, userMenu)
 
 {-| Parts of the shell that do not depend on its model: what `boot.js` hands over, the
 notice above a page, the failure shown on the sign-in page and the demo-user menu.
 -}
 
 import Api.Session exposing (DemoUser, Me)
+import Context exposing (Out(..))
 import Copy
 import Html exposing (Html)
 import Json.Decode as D
 import Json.Encode as E
 import Klar.Alert as Alert
 import Klar.AppShell as AppShell
+import Klar.Button as Button
+import Klar.Icon as Icon
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Menu as Menu
 import Klar.Remote as Remote exposing (Remote)
@@ -37,6 +40,49 @@ startSettings raw =
     , D.decodeValue (Settings.preferencesDecoder fallback) (field "preferences" D.value (E.object []))
         |> Result.withDefault fallback
     )
+
+
+{-| The search and sign-out buttons beside the page title.
+-}
+actions : Settings -> msg -> msg -> List (Html msg)
+actions settings search signOut =
+    let
+        lang =
+            Settings.locale settings
+    in
+    [ Button.view [ Button.ghost, Button.small, Button.id "open-palette", Button.settings settings, Button.icon Icon.search, Button.onClick search ]
+        (Locale.pick lang { nb = "Søk (Ctrl K)", en = "Search (Ctrl K)" })
+    , Button.view [ Button.ghost, Button.small, Button.id "sign-out", Button.settings settings, Button.icon Icon.logOut, Button.onClick signOut ] (Copy.signOutLabel lang)
+    ]
+
+
+{-| The other language, as the request a page makes: the palette's "Switch language".
+-}
+otherLanguage : Settings -> Out
+otherLanguage settings =
+    ChooseLocale
+        (if Settings.locale settings == Locale.nb then
+            "en"
+
+         else
+            "nb"
+        )
+
+
+{-| The other of light and dark, for the palette's "Dark mode".
+-}
+otherMode : Settings -> Out
+otherMode settings =
+    SettingsChanged
+        (Settings.withMode
+            (if Settings.mode settings == Theme.Dark then
+                Theme.Light
+
+             else
+                Theme.Dark
+            )
+            settings
+        )
 
 
 {-| A failure other than "no session yet" is shown above the sign-in form.

@@ -1,4 +1,4 @@
-module Page.Home exposing (Model, Msg, init, update, view)
+module Page.Home exposing (Model, Msg, init, refresh, update, view)
 
 {-| Home (screen 2). A block is built only when the person holds its permission, and each
 block is its own `Remote` from its own endpoint (`/api/me/home/{part}`) with its own retry,
@@ -199,6 +199,17 @@ setRefreshing part model =
 
         Activity ->
             { model | activity = Remote.refresh model.activity }
+
+
+{-| The ticker saw a change: every block asks again and keeps what it shows meanwhile.
+-}
+refresh : Context -> Model -> ( Model, Cmd Msg )
+refresh ctx model =
+    let
+        ( next, cmd, _ ) =
+            update ctx Refresh model
+    in
+    ( next, cmd )
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, Bool )

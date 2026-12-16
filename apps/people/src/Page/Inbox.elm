@@ -1,4 +1,4 @@
-module Page.Inbox exposing (Model, Msg, init, overlays, update, view)
+module Page.Inbox exposing (Model, Msg, init, overlays, refresh, update, view)
 
 {-| The Inbox (screen 3): what waits for the signed-in person, one request at a time in a
 `WorkQueue`. On the selected line `a` approves, `x` rejects (a reason is required), `u`
@@ -105,6 +105,13 @@ path id suffix =
 
 
 -- Update
+
+
+{-| The ticker saw a change: the queue asks again and keeps its lines while it waits.
+-}
+refresh : Context -> Model -> ( Model, Cmd Msg )
+refresh ctx model =
+    ( { model | items = Remote.refresh model.items }, load ctx )
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )

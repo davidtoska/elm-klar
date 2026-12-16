@@ -46,7 +46,8 @@ Open **http://127.0.0.1:8804**. Flags of the Go server (`go run ./server`):
 | `--public` | `public` | Compiled Elm files |
 | `--demo` | off | Seed the synthetic company when the database is empty; enables the demo flags |
 | `--seed-size` | `full` | `small` (60 employees) or `full` (3 000) |
-| `--simulate` | off | Accepted; the ticker comes later |
+| `--simulate` | off | One event a company would have every `--simulate-interval` (default 8 s): a vacation request, a decision, a sick day, an onboarding task |
+| `--simulate-interval` | `8s` | Time between simulated events |
 | `--clock` | real clock | RFC 3339 moment or `YYYY-MM-DD`; only with `--demo`, else the server exits naming `--demo`. Use a fresh `--db` with it |
 
 The seed is deterministic (`seedDemo(db, today, size)`, `rand.NewPCG(20260101, 7)`,
@@ -210,3 +211,24 @@ shared request view (`Ui/Leave`, with the approval flow and override rows); the 
 - Routes: `GET /api/leave/balances` (people first, 25 a page; sorts name, number, department), `POST /api/leave/adjustments` (note required, multiples of 50), `GET /api/leave/year-end-preview?year=&employee=me|id` (without employee: company totals for `leave.manage`).
 - Full seed measured (Windows, shared machine, one run): about 13 s, 21 000 requests, 110 000 leave days, 65 000 ledger rows, 40 MB. The plan's 51 000 requests did not fit 15 s; the cut of plan 3.4 was applied (leave history 18 months back instead of 24, vacation up to 7 months ahead, longer and fewer absences) and the seed asks for a 400 MB page cache in its one transaction. `TestFullSeedLeaveVolume` (not in -short) checks 100 000 days, 15 s and 80 MB.
 - "My time off" shows the year-end line from 1 November to 31 December (the server says `window`); browser case `browser-yearend.test.mjs` runs with `--clock 2026-12-14`.
+
+## Live updates and notifications (S16, 16 Dec 2026)
+
+- **Ticker** (`server/ticker.go`, only with `--simulate`): a step makes the request a person would make, in the
+  process and through the real routes, as the HR account's one-minute session, so every rule holds (leave rules, approval
+  chain, ledger, notifications). The audit rows of a step are renamed to the user "System". The kinds are weighted:
+  vacation request 40, a decision on a request that has waited a day and was not changed in the last 10 minutes 25 (nine in
+  ten approve), sick day 15, onboarding task done 12. Left for their slices: a review form submitted (S19), a hire (S18a), a
+  resignation, checklist runs (S17).
+- **`GET /api/changes?since=<audit id>`**: `{latest, entities, unread, newestNotification}`. Entities are `employee`,
+  `leave`, `checklist`, `review`, `notification`. The client asks every 10 s while the tab is visible and Live is on; the
+  Live mark in the header pauses it (no request while paused). Home, the Directory, Leave requests and the Inbox ask again
+  and keep their rows, scroll, drawers and selection; a form or a request page with a draft is never refreshed.
+- **Bell** (`src/Live.elm`): an icon `Button` in `Indicator.count` opening `NotificationCenter` in a `Popover`. Read and
+  dismissed state is on the server (`GET /api/notifications`, `POST /api/notifications/read`,
+  `POST /api/notifications/{id}/dismiss`), so it survives a reload; the count is in the bell's accessible description
+  and no mark is drawn at zero.
+- **Roll-forward notifications**: probation ends in 14 days (to the manager) and work anniversaries (to the person), for each
+  day the server moves over; a gap over 31 days tells only about the last 31.
+- **Seed** version 7: 30 notifications in the small seed, 3 000 in the full one, made from the newest decided and pending
+  requests. A database seeded under version 6 has none until it is re-seeded.

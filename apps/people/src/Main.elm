@@ -17,7 +17,6 @@ import Json.Decode as D
 import Json.Encode as E
 import Klar
 import Klar.AppShell as AppShell
-import Klar.Button as Button
 import Klar.Icon as Icon
 import Klar.Layout as Layout
 import Klar.LeaveGuard as LeaveGuard exposing (Answer(..), Change(..))
@@ -30,6 +29,7 @@ import Klar.Shortcut as Shortcut
 import Klar.SideNav as SideNav
 import Klar.Text as Text
 import Klar.Theme as Theme
+import Live
 import Navigation
 import Page.SignIn
 import Pages
@@ -58,6 +58,7 @@ type alias Model =
     , inbox : Maybe Int
     , userMenu : Menu.State
     , demoUsers : List Session.DemoUser
+    , live : Live.Model
     }
 
 
@@ -82,9 +83,22 @@ type Msg
     | UserMenuMsg Menu.Msg
     | GotDemoUsers (Result Failure (List Session.DemoUser))
     | SwitchDemo String
+    | LiveMsg Live.Msg
 
 
 port savePreferences : String -> Cmd msg
+
+
+subscriptions : Model -> Sub Msg
+subscriptions model =
+    Sub.batch
+        [ Shortcut.subscription ShortcutMsg (shortcuts model) model.shortcut
+        , if Remote.toMaybe model.session == Nothing then
+            Sub.none
+
+          else
+            Sub.map LiveMsg (Live.subscriptions model.live)
+        ]
 
 
 main : Program D.Value Model Msg
@@ -93,7 +107,7 @@ main =
         { init = init
         , update = update
         , view = view
-        , subscriptions = \model -> Shortcut.subscription ShortcutMsg (shortcuts model) model.shortcut
+        , subscriptions = subscriptions
         , onUrlRequest = LinkClicked
         , onUrlChange = AppShell.onUrlChange ShellMsg
         }
@@ -128,6 +142,7 @@ init flags url key =
       , inbox = Nothing
       , userMenu = Menu.init "user-menu"
       , demoUsers = []
+      , live = Live.init
       }
     , Cmd.batch [ Api.get (Settings.locale settings) "/api/me" Session.meDecoder GotSession, Cmd.map SignInMsg signInCmd ]
     )
@@ -252,11 +267,12 @@ update msg model =
         GotSession (Ok me) ->
             let
                 ( next, cmd ) =
-                    enter model.route (applyPreferences me.preferences { model | session = Remote.Loaded me })
+                    enter model.route (applyPreferences me.preferences { model | session = Remote.Loaded me, live = Live.init })
             in
             ( next
             , Cmd.batch
                 [ cmd
+                , Cmd.map LiveMsg (Live.start (context next))
                 , store next.settings
                 , if me.demo then
                     Api.get (locale model) "/api/demo-users" Session.demoUsersDecoder GotDemoUsers
@@ -330,37 +346,28 @@ update msg model =
             closePalette model |> go (Route.href Route.Search ++ "?q=" ++ Url.percentEncode text)
 
         ToggleLanguage ->
-            runOut
-                (ChooseLocale
-                    (if locale model == Locale.nb then
-                        "en"
-
-                     else
-                        "nb"
-                    )
-                )
-                ( model, Cmd.none )
+            runOut (Shell.otherLanguage model.settings) ( model, Cmd.none )
 
         ToggleMode ->
-            runOut
-                (SettingsChanged
-                    (Settings.withMode
-                        (if Settings.mode model.settings == Theme.Dark then
-                            Theme.Light
-
-                         else
-                            Theme.Dark
-                        )
-                        model.settings
-                    )
-                )
-                ( model, Cmd.none )
+            runOut (Shell.otherMode model.settings) ( model, Cmd.none )
 
         DismissNotice ->
             ( { model | notice = Nothing }, Cmd.none )
 
         GotInbox (Ok count) ->
             ( withInbox (Just count) model, Cmd.none )
+
+        LiveMsg inner ->
+            case context model of
+                Just ctx ->
+                    let
+                        ( live, cmd, effects ) =
+                            Live.update ctx inner model.live
+                    in
+                    runOuts effects ( { model | live = live }, Cmd.map LiveMsg cmd )
+
+                Nothing ->
+                    ( model, Cmd.none )
 
         UserMenuMsg inner ->
             let
@@ -446,12 +453,19 @@ runOut out ( model, cmd ) =
         InboxStale ->
             ( model, Cmd.batch [ cmd, fetchInbox (locale model) ] )
 
+        RefreshPages entities ->
+            case context model of
+                Just ctx ->
+                    Pages.refresh ctx entities model.page
+                        |> Tuple.mapBoth (\page -> { model | page = page }) (\pageCmd -> Cmd.batch [ cmd, Cmd.map PageMsg pageCmd, fetchInbox (locale model) ])
+
+                Nothing ->
+                    ( model, cmd )
+
         SignedIn ->
             ( { model | session = Remote.Loading }, Cmd.batch [ cmd, Api.get (Settings.locale model.settings) "/api/me" Session.meDecoder GotSession ] )
 
 
-{-| The Inbox count of the navigation.
--}
 withInbox : Maybe Int -> Model -> Model
 withInbox count model =
     let
@@ -541,10 +555,9 @@ shellView model me =
                , AppShell.contentMaxWidth 1500
                , AppShell.pageKey (Pages.key model.route)
                , AppShell.actions
-                    [ Button.view [ Button.ghost, Button.small, Button.id "open-palette", Button.settings model.settings, Button.icon Icon.search, Button.onClick (PaletteMsg Palette.Open) ]
-                        (Locale.pick lang { nb = "Søk (Ctrl K)", en = "Search (Ctrl K)" })
-                    , Button.view [ Button.ghost, Button.small, Button.id "sign-out", Button.settings model.settings, Button.icon Icon.logOut, Button.onClick SignOut ] (Copy.signOutLabel lang)
-                    ]
+                    (Live.view LiveMsg { key = model.key, settings = model.settings, me = me, user = me.user, can = \p -> List.member p me.permissions, keySeed = model.keySeed } model.live
+                        ++ Shell.actions model.settings (PaletteMsg Palette.Open) SignOut
+                    )
                ]
         )
         [ Layout.stack [ Layout.gap 6 ] [ Shell.notice model.settings DismissNotice model.notice, routeView model ] ]

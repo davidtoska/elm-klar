@@ -127,6 +127,10 @@ func (s *Server) routes() {
 	a.Route("GET /api/audit/export.csv", "audit.view", h(s.exportAudit))
 	a.Route("GET /api/me/home/{part}", "directory.view", h(s.homePart))
 	a.Route("GET /api/search", "directory.view", h(s.search))
+	a.Route("GET /api/changes", "directory.view", h(s.changesFeed))
+	a.Route("GET /api/notifications", "directory.view", h(s.listNotifications))
+	a.Route("POST /api/notifications/read", "directory.view", h(s.readNotifications))
+	a.Route("POST /api/notifications/{id}/dismiss", "directory.view", h(s.dismissNotification))
 	if s.demo {
 		a.Route("GET /api/demo-users", klar.Public, h(s.demoUsers))
 		a.Query("POST /api/demo-session", "directory.view", h(s.demoSession))

@@ -1,4 +1,4 @@
-module Page.LeaveRequests exposing (Model, Msg, init, update, view)
+module Page.LeaveRequests exposing (Model, Msg, init, refresh, update, view)
 
 {-| Leave requests (screen 13): a `ServerList` of the requests the person may see (their own,
 their reports', or everyone's), with a filter bar, saved views kept on the server (three are
@@ -70,6 +70,17 @@ init ctx query =
             follow ctx start (ServerList.fromQueryString query start.list)
     in
     ( model, Cmd.batch [ cmd, Api.get (Ui.lang ctx) "/api/saved-views?list=leave" Leave.viewsDecoder GotViews ], outs )
+
+
+{-| The ticker saw a change: the list asks again; its rows and selection stay.
+-}
+refresh : Context -> Model -> ( Model, Cmd Msg )
+refresh ctx model =
+    let
+        ( next, cmd, _ ) =
+            follow ctx model (ServerList.refresh model.list)
+    in
+    ( next, cmd )
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )

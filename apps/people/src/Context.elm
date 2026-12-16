@@ -23,7 +23,7 @@ type alias Context =
 
 {-| What a page asks of `Main`: a message in the toast area, a new address, the end of
 the session, a changed language, mode or density, a finished sign-in, or the query a list now shows (written to the address without a history entry).
-`InboxChanged` brings the Inbox count for the navigation; `InboxStale` says it changed and must be asked again.
+`InboxChanged` brings the Inbox count for the navigation; `InboxStale` says it changed and must be asked again. `RefreshPages` names the entities the ticker saw change: the open page asks again if it shows one.
 -}
 type Out
     = Notify Theme.Tone String
@@ -35,6 +35,7 @@ type Out
     | ReplaceQuery String
     | InboxChanged Int
     | InboxStale
+    | RefreshPages (List String)
 
 
 lang : Context -> Locale

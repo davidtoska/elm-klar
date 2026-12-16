@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"database/sql"
 	"flag"
 	"fmt"
@@ -50,8 +51,8 @@ func main() {
 	public := flag.String("public", "public", "Compiled Elm assets")
 	demo := flag.Bool("demo", false, "Seed a synthetic company when the database is empty; local evaluation only")
 	seedSize := flag.String("seed-size", "full", "Size of the demo seed: small or full")
-	_ = flag.Bool("simulate", false, "Simulated activity (accepted; the ticker arrives in a later slice)")
-	_ = flag.Duration("simulate-interval", 8*time.Second, "Time between simulated events")
+	simulate := flag.Bool("simulate", false, "Simulated activity: one event a company would have every --simulate-interval")
+	interval := flag.Duration("simulate-interval", 8*time.Second, "Time between simulated events")
 	clock := flag.String("clock", "", "Start the server clock at this RFC 3339 moment or YYYY-MM-DD; needs --demo")
 	flag.Parse()
 	ip := net.ParseIP(*host)
@@ -75,6 +76,11 @@ func main() {
 		log.Fatal(err)
 	}
 	defer server.app.Close()
+	if *simulate {
+		ctx, stop := context.WithCancel(context.Background())
+		defer stop()
+		server.startTicker(ctx, *interval)
+	}
 	listener, err := net.Listen("tcp", net.JoinHostPort(*host, strconv.Itoa(*port)))
 	if err != nil {
 		log.Fatal(err)

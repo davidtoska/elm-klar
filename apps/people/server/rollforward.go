@@ -46,6 +46,9 @@ func rollForward(db *sql.DB, today, now string) error {
 		if err := updateOnLeave(tx, from, today); err != nil {
 			return err
 		}
+		if err := rollNotify(tx, from, today, now); err != nil {
+			return err
+		}
 	}
 	if err := escalateOverdue(tx, today, now); err != nil {
 		return err

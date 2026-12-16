@@ -1,4 +1,4 @@
-module Page.Directory exposing (Model, Msg, address, init, update, view)
+module Page.Directory exposing (Model, Msg, address, init, refresh, update, view)
 
 {-| The directory: a `ServerList` of the employees with search, sort, paging and a filter
 bar (state, department with sub-departments, location, employment type, level, hired
@@ -76,6 +76,17 @@ init ctx query =
             follow ctx start (ServerList.fromQueryString query start.list)
     in
     ( model, Cmd.batch [ cmd, Api.get (Ui.lang ctx) "/api/departments" Api.departmentsDecoder GotDepartments ] )
+
+
+{-| The ticker saw a change: the list asks again; its rows stay until the answer comes.
+-}
+refresh : Context -> Model -> ( Model, Cmd Msg )
+refresh ctx model =
+    let
+        ( next, cmd, _ ) =
+            follow ctx model (ServerList.refresh model.list)
+    in
+    ( next, cmd )
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )

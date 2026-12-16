@@ -1,4 +1,4 @@
-module Pages exposing (Msg, Page, empty, init, isDirty, key, overlays, update, view)
+module Pages exposing (Msg, Page, empty, init, isDirty, key, overlays, refresh, update, view)
 
 {-| The open screen: which page module is running, its messages and the dispatch to it.
 `Main` holds one `Page` and one `Msg` wrapper and knows no page module.
@@ -417,6 +417,49 @@ draw ctx page =
 
         Settings pm ->
             Html.map SettingsMsg (Page.Settings.view ctx pm)
+
+
+{-| The ticker named the entities that changed on the server (`leave`, `employee`,
+`notification` ...): a page that shows them asks again and keeps what it shows meanwhile. A
+form, a request page with a draft and every page the entities do not touch stay as they are.
+-}
+refresh : Context -> List String -> Page -> ( Page, Cmd Msg )
+refresh ctx entities page =
+    let
+        has names =
+            List.any (\name -> List.member name entities) names
+    in
+    case page of
+        Home pm ->
+            if has [ "leave", "employee", "checklist" ] then
+                wrap Home HomeMsg (Page.Home.refresh ctx pm)
+
+            else
+                ( page, Cmd.none )
+
+        Directory pm ->
+            if has [ "employee" ] then
+                wrap Directory DirectoryMsg (Page.Directory.refresh ctx pm)
+
+            else
+                ( page, Cmd.none )
+
+        LeaveRequests pm ->
+            if has [ "leave" ] then
+                wrap LeaveRequests LeaveRequestsMsg (Page.LeaveRequests.refresh ctx pm)
+
+            else
+                ( page, Cmd.none )
+
+        Inbox pm ->
+            if has [ "leave" ] then
+                wrap Inbox InboxMsg (Page.Inbox.refresh ctx pm)
+
+            else
+                ( page, Cmd.none )
+
+        _ ->
+            ( page, Cmd.none )
 
 
 {-| Unsaved work on the open page, for the leave guard.
