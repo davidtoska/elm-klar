@@ -10,10 +10,11 @@ import (
 
 // Tenant is the tenant the request acts in, as Config.Tenant answered it: the {tenant} of
 // the route or the one the session belongs to. It is 0 when the application has no
-// tenants, on a Public route, and when Config.Tenant answered 0 (a route outside every
-// tenant, such as a staff page over all of them). A handler looks up every record it
-// reads or writes by id inside a tenant with "AND tenant_id = ?" and c.Tenant(), and
-// answers c.NotFound() for a record of another tenant; the package cannot do that for it.
+// tenants, on a Public route, on an Anyone route without a session, and when Config.Tenant
+// answered 0 (a route outside every tenant, such as a staff page over all of them).
+// A handler looks up every record it reads or writes by id inside a tenant with
+// "AND tenant_id = ?" and c.Tenant(), and answers c.NotFound() for a record of another
+// tenant; the package cannot do that for it.
 func (c *Ctx[U]) Tenant() int64 { return c.tenant }
 
 // resolveTenant runs Config.Tenant for a signed-in request: the {tenant} of the path (0

@@ -28,51 +28,62 @@ type stored struct {
 }
 
 // change runs a handler as one change: the Idempotency-Key, one transaction that holds the
-// handler's writes, its audit rows and the stored answer, and the replay of a repeat.
+// handler's writes, its audit rows and the stored answer, and the replay of a repeat. A
+// change with no key (no session, or a session by header that sent none) runs the same
+// way but is neither stored nor replayed.
 func (a *App[U]) change(c *Ctx[U], h Handler[U]) (any, error) {
-	key, err := c.idempotencyKey()
-	if err != nil {
-		return nil, err
+	c.changing = true
+	if c.signedIn {
+		key, err := c.idempotencyKey()
+		if err != nil {
+			return nil, err
+		}
+		c.key = key
 	}
-	c.key = key
-	// The tenant is part of the request: a key repeated in another tenant (one the session
-	// switched to, with the same path) is a different request, refused, never replayed.
-	head := c.R.Method + " " + c.R.URL.Path + "\n"
-	if c.tenant != 0 {
-		head = "tenant " + strconv.FormatInt(c.tenant, 10) + "\n" + head
+	var hash string
+	if c.key != "" {
+		// The tenant is part of the request: a key repeated in another tenant (one the
+		// session switched to, with the same path) is a different request, refused, never
+		// replayed.
+		head := c.R.Method + " " + c.R.URL.Path + "\n"
+		if c.tenant != 0 {
+			head = "tenant " + strconv.FormatInt(c.tenant, 10) + "\n" + head
+		}
+		sum := sha256.New()
+		sum.Write([]byte(head))
+		if c.parts != nil {
+			hashParts(sum, c.parts) // an upload: over the parts, never the boundary
+		} else {
+			sum.Write(c.body)
+		}
+		hash = hex.EncodeToString(sum.Sum(nil))
+		a.pruneKeys(c.Now())
 	}
-	sum := sha256.New()
-	sum.Write([]byte(head))
-	if c.parts != nil {
-		hashParts(sum, c.parts) // an upload: over the parts, never the boundary
-	} else {
-		sum.Write(c.body)
-	}
-	hash := hex.EncodeToString(sum.Sum(nil))
-	a.pruneKeys(c.Now())
 
 	tx, err := a.db.Begin()
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback()
-	var old stored
-	var oldHash string
-	err = tx.QueryRow(`SELECT body_hash,status,body FROM klar_idempotency WHERE user_id=? AND key=?`, c.userID, key).Scan(&oldHash, &old.status, &old.body)
-	if err == nil {
-		if oldHash != hash {
-			p := c.Fail(422, "idempotencyKeyReused", "This Idempotency-Key was used for a different request.", "Denne Idempotency-Key er brukt for en annen forespørsel.")
-			p.Fields["Idempotency-Key"] = c.Say("Use a new key.", "Bruk en ny nøkkel.")
-			return nil, p
+	if c.key != "" {
+		var old stored
+		var oldHash string
+		err = tx.QueryRow(`SELECT body_hash,status,body FROM klar_idempotency WHERE user_id=? AND key=?`, c.userID, c.key).Scan(&oldHash, &old.status, &old.body)
+		if err == nil {
+			if oldHash != hash {
+				p := c.Fail(422, "idempotencyKeyReused", "This Idempotency-Key was used for a different request.", "Denne Idempotency-Key er brukt for en annen forespørsel.")
+				p.Fields["Idempotency-Key"] = c.Say("Use a new key.", "Bruk en ny nøkkel.")
+				return nil, p
+			}
+			c.W.Header().Set("Idempotent-Replay", "true")
+			c.Status = old.status
+			// The stored answer holds a marker where the first request's session token was
+			// (SessionToken); a replay gets its own session's token there.
+			return json.RawMessage(strings.ReplaceAll(old.body, tokenMarker, c.token)), nil
 		}
-		c.W.Header().Set("Idempotent-Replay", "true")
-		c.Status = old.status
-		// The stored answer holds a marker where the first request's session token was
-		// (SessionToken); a replay gets its own session's token there.
-		return json.RawMessage(strings.ReplaceAll(old.body, tokenMarker, c.token)), nil
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return nil, err
+		if !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		}
 	}
 	c.DB = tx
 	out, err := h(c)
@@ -88,21 +99,23 @@ func (a *App[U]) change(c *Ctx[U], h Handler[U]) (any, error) {
 			return nil, err
 		}
 	}
-	raw := "null"
-	if c.Status != http.StatusNoContent {
-		b, err := json.Marshal(out)
-		if err != nil {
+	if c.key != "" {
+		raw := "null"
+		if c.Status != http.StatusNoContent {
+			b, err := json.Marshal(out)
+			if err != nil {
+				return nil, err
+			}
+			raw = string(b)
+			if c.token != "" {
+				// A session token is never stored: a copy of the database must not sign in.
+				raw = strings.ReplaceAll(raw, c.token, tokenMarker)
+			}
+		}
+		if _, err = tx.Exec(`INSERT INTO klar_idempotency(user_id,key,method,path,body_hash,status,body,at) VALUES(?,?,?,?,?,?,?,?)`,
+			c.userID, c.key, c.R.Method, c.R.URL.Path, hash, c.Status, raw, stamp(c.Now())); err != nil {
 			return nil, err
 		}
-		raw = string(b)
-		if c.token != "" {
-			// A session token is never stored: a copy of the database must not sign in.
-			raw = strings.ReplaceAll(raw, c.token, tokenMarker)
-		}
-	}
-	if _, err = tx.Exec(`INSERT INTO klar_idempotency(user_id,key,method,path,body_hash,status,body,at) VALUES(?,?,?,?,?,?,?,?)`,
-		c.userID, key, c.R.Method, c.R.URL.Path, hash, c.Status, raw, stamp(c.Now())); err != nil {
-		return nil, err
 	}
 	if err = tx.Commit(); err != nil {
 		return nil, err
@@ -110,9 +123,13 @@ func (a *App[U]) change(c *Ctx[U], h Handler[U]) (any, error) {
 	return out, nil
 }
 
-// idempotencyKey is the Idempotency-Key of a change, or the 400 when it is missing.
+// idempotencyKey is the Idempotency-Key of a change, or the 400 when it is missing. A
+// session that came by header (Config.SessionHeader) may leave it out: "" then.
 func (c *Ctx[U]) idempotencyKey() (string, error) {
 	key := c.R.Header.Get("Idempotency-Key")
+	if key == "" && c.byHeader {
+		return "", nil
+	}
 	if key == "" || len(key) > 120 {
 		return "", c.Fail(400, "idempotencyKeyRequired", "Writes need an Idempotency-Key header of 1 to 120 characters.", "Endringer trenger en Idempotency-Key på 1 til 120 tegn.")
 	}
@@ -141,7 +158,7 @@ func (c *Ctx[U]) OnRefusal(f func() error) {
 	switch {
 	case c.refusing:
 		panic("klar: OnRefusal was called from inside an OnRefusal function")
-	case c.key == "":
+	case !c.changing:
 		panic("klar: OnRefusal is only for a change; " + c.R.Method + " " + c.R.URL.Path + " is not one")
 	}
 	c.refused = append(c.refused, f)

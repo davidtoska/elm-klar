@@ -22,7 +22,8 @@ type Ctx[U Account] struct {
 	R *http.Request
 	// DB is the transaction of the request in a change, and the database otherwise.
 	DB DB
-	// User is the signed-in user. It is the zero value on a Public route.
+	// User is the signed-in user. It is the zero value on a Public route, and on an Anyone
+	// route that came without a good session.
 	User U
 	// Status is the HTTP status of the answer: 200 unless the handler sets it (201 for
 	// something created, 204 with a nil answer).
@@ -31,12 +32,15 @@ type Ctx[U Account] struct {
 	app      *App[U]
 	userID   int64
 	signedIn bool
+	anyone   bool   // the route's permission is Anyone
+	byHeader bool   // the session came in the Authorization header (Config.SessionHeader)
 	token    string // the session token, for SessionToken
 	tenant   int64
 	tenanted bool // Config.Tenant answered this request
 	body     []byte
 	parts    []Part // an upload's; nil on any other route
-	key      string
+	key      string // the change's Idempotency-Key; "" for a change that is not stored
+	changing bool   // the request is a change (Route other than GET, or Upload)
 	lang     string
 	audited  bool
 	refused  []func() error
@@ -295,7 +299,12 @@ type File struct {
 // upload's multipart body (App.Upload), 0 for a JSON route.
 func (a *App[U]) prepare(w http.ResponseWriter, r *http.Request, permission string, upload int64) (*Ctx[U], error) {
 	c := &Ctx[U]{W: w, R: r, DB: a.db, Status: http.StatusOK, app: a, lang: langOf(r)}
-	if permission != Public {
+	if permission == Anyone {
+		c.anyone = true
+		if err := a.authenticateIfAny(c); err != nil {
+			return nil, err
+		}
+	} else if permission != Public {
 		if err := a.authenticate(c); err != nil {
 			return nil, err
 		}
@@ -328,7 +337,8 @@ func (a *App[U]) prepare(w http.ResponseWriter, r *http.Request, permission stri
 	}
 	if upload > 0 {
 		// A multipart form needs no CORS preflight: readParts checks the Idempotency-Key
-		// before the body, and the key is never optional for an upload.
+		// before the body; only a session by header (Config.SessionHeader), which no other site
+		// can send, may leave it out.
 		if err := c.readParts(w, upload); err != nil {
 			return nil, err
 		}
@@ -370,18 +380,25 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 
 // writeProblem answers a Problem as it is and anything else as a 500 without its text,
-// which goes to the log.
-func writeProblem(w http.ResponseWriter, r *http.Request, app string, err error) {
+// which goes to the log. Config.ErrorBody, when set, shapes the body; the status stays.
+func (a *App[U]) writeProblem(w http.ResponseWriter, r *http.Request, err error) {
 	var p *Problem
-	if errors.As(err, &p) && p.Status >= 400 {
-		if p.Fields == nil {
-			p.Fields = map[string]string{}
-		}
-		writeJSON(w, p.Status, p)
-		return
+	if !errors.As(err, &p) || p.Status < 400 {
+		log.Printf("%s: %s %s: %v", a.cfg.Name, r.Method, r.URL.Path, err)
+		p = fail(500, "internal", say(langOf(r), "The server could not complete the request.", "Tjeneren klarte ikke å fullføre forespørselen."))
 	}
-	log.Printf("%s: %s %s: %v", app, r.Method, r.URL.Path, err)
-	writeJSON(w, 500, fail(500, "internal", say(langOf(r), "The server could not complete the request.", "Tjeneren klarte ikke å fullføre forespørselen.")))
+	// A copy: an application may keep a Problem in a variable, and ErrorBody may not change it.
+	q := *p
+	q.Fields = make(map[string]string, len(p.Fields))
+	for k, v := range p.Fields {
+		q.Fields[k] = v
+	}
+	status := q.Status // ErrorBody shapes the body, never the status
+	var body any = &q
+	if a.cfg.ErrorBody != nil {
+		body = a.cfg.ErrorBody(&q)
+	}
+	writeJSON(w, status, body)
 }
 
 func langOf(r *http.Request) string {

@@ -66,16 +66,27 @@ func TestSessionInTheAuthorizationHeader(t *testing.T) {
 	h.cookie = nil
 	h.call("GET", "/api/session", "", "Authorization", "Token\t"+cookie.Value).expect(t, 200, "")
 
-	// A change by header is a change as any other: permission, Idempotency-Key, audit.
+	// A change by header is a change as any other: permission, Idempotency-Key, audit. The
+	// key may be left out (a RealWorld client sends none): one transaction and its audit, no replay.
 	auth := "Token " + cookie.Value
-	h.call("POST", "/api/orders", `{"number":"O-9","customer":"Ny"}`, "Authorization", auth).expect(t, 400, "idempotencyKeyRequired")
+	h.call("POST", "/api/orders", `{"number":"O-8","customer":"Ny"}`, "Authorization", auth).expect(t, 201, "")
+	if a = h.call("POST", "/api/orders", `{"number":"O-8","customer":"Ny"}`, "Authorization", auth); a.status != 201 || a.header.Get("Idempotent-Replay") != "" {
+		t.Fatalf("a change without a key was replayed: %d %s", a.status, a.body)
+	}
+	if n := h.count(`SELECT count(*) FROM orders WHERE number='O-8'`); n != 2 {
+		t.Fatalf("%d orders O-8", n)
+	}
 	h.call("POST", "/api/orders", `{"number":"O-9","customer":"Ny"}`, "Authorization", auth, "Idempotency-Key", "t-1").expect(t, 201, "")
 	if a = h.call("POST", "/api/orders", `{"number":"O-9","customer":"Ny"}`, "Authorization", auth, "Idempotency-Key", "t-1"); a.header.Get("Idempotent-Replay") != "true" {
 		t.Fatalf("no replay: %d %s", a.status, a.body)
 	}
-	if n := h.count(`SELECT count(*) FROM klar_audit WHERE action='request.write' AND user_name='Ada'`); n != 1 {
-		t.Fatalf("%d audit rows for the change", n)
+	if n := h.count(`SELECT count(*) FROM klar_audit WHERE action='request.write' AND user_name='Ada'`); n != 3 {
+		t.Fatalf("%d audit rows for the changes", n)
 	}
+	// The cookie always needs the key.
+	h.cookie = cookie
+	h.call("POST", "/api/orders", `{"number":"O-7","customer":"Ny"}`).expect(t, 400, "idempotencyKeyRequired")
+	h.cookie = nil
 	h.call("POST", "/api/orders", `{"number":"O-9","customer":"Ny"}`, "Authorization", auth, "Idempotency-Key", "t-2", "Origin", "http://evil.test").expect(t, 403, "forbidden")
 
 	// The application's own sign-in answers the new token, which then works by header, and

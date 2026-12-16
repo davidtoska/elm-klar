@@ -54,13 +54,23 @@
 // request gets the first answer back and changes nothing. [App.Query] is for a POST that
 // only reads.
 //
+// A Public route never reads the session. An [Anyone] route reads it when one comes (and
+// is anonymous when none does, or it has ended), so one handler answers a stranger and a
+// signed-in user: an article with or without "favorited". A change is never Public; a
+// change anyone may call (a sign-up that ends in [Ctx.SignIn]) is Anyone. Without a
+// session it runs in one transaction with its audit like any other, but needs no
+// Idempotency-Key and is never replayed, since a key belongs to a user; every live session
+// it ends (SignIn, SignOut) gets the audit row auth.logout. An upload always needs a session.
+//
 // [App.Upload] is the one way to take a file: a change like any other (session,
 // permission, origin, Idempotency-Key, one transaction, audit, Problem), but its body is
 // multipart/form-data of at most the route's own limit and 100 parts, held in memory
 // whole, and the handler reads the [Part]s with [Ctx.Parts]. The key holds over the parts
-// (names, file names, types and decoded bytes, in order), so a retry with a new boundary replays and other parts with the same
-// key are a 422. The package stores no file; the handler does, where the application
-// keeps its files. Every other change keeps its 1 MiB of JSON.
+// (names, file names, types and decoded bytes, in order), so a retry with a new boundary
+// replays and other parts with the same key are a 422; a session by header
+// ([Config].SessionHeader) may leave the key out, as on any change. The package stores no
+// file; the handler does, where the application keeps its files. Every other change keeps
+// its 1 MiB of JSON.
 //
 //	app.Upload("POST /api/stops/{id}/files", "pod.upload", 6<<20, uploadProof)
 //
@@ -85,10 +95,12 @@
 // header instead: "Authorization: Token <token>" or
 // "Authorization: Bearer <token>". The package reads it there for every route as it reads
 // the cookie: the same twelve hours, the same permissions, Idempotency-Key and audit, and
-// DELETE /api/session ends it (and the cookie's session, when both came). A header with
-// either scheme decides alone (a wrong or empty token is a 401 beside a good cookie); any
-// other Authorization header is not the package's. A proxy in front of the server that adds
-// its own "Authorization: Bearer" must strip it, or every browser session is a 401. The
+// DELETE /api/session ends it (and the cookie's session, when both came). Such a client may
+// leave out the Idempotency-Key (it knows nothing of it): the change is then not replayed.
+// A header with either scheme decides alone (a wrong or empty token is a 401 beside a good
+// cookie; on an Anyone route the request is anonymous); any other Authorization header is
+// not the package's. A proxy in front of the server that adds its own
+// "Authorization: Bearer" must strip it, or every browser session is a 401. The
 // client gets the token only from an answer that holds [Ctx.SessionToken]: a sign-in
 // route of the application's own returns it after [Ctx.SignIn]. A change that answers it
 // stores a marker in its place, and a replay gets the replaying session's token.
@@ -173,6 +185,20 @@
 // Every failure is a [Problem]: {"code","message","fields","current"} with the HTTP status.
 // A handler returns one with [Ctx.Fail], [Ctx.NotFound], [Ctx.Require], [Ctx.Invalid] or
 // [Fields.Err]. Any other error is logged and answered as 500 without its text.
+//
+// An API whose public spec has an error body of its own sets [Config].ErrorBody, which
+// turns each Problem into that body; the status stays the Problem's (return a non-nil value):
+//
+//	ErrorBody: func(p *klar.Problem) any { // RealWorld: {"errors":{"title":["can't be blank"]}}
+//		errs := map[string][]string{"body": {p.Message}}
+//		if len(p.Fields) > 0 {
+//			errs = map[string][]string{}
+//			for field, message := range p.Fields {
+//				errs[field] = []string{message}
+//			}
+//		}
+//		return map[string]any{"errors": errs}
+//	},
 //
 // A 422 "validation" names every field that needs attention in one answer: the fields of
 // each such Problem in the error (several joined with errors.Join, the first's text kept

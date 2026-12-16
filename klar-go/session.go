@@ -134,11 +134,11 @@ func (a *App[U]) cookieToken(r *http.Request) string {
 
 // requestToken is the session token the request carries: with Config.SessionHeader the
 // Authorization header's when it has one of the package's schemes, else the cookie's.
-func (a *App[U]) requestToken(r *http.Request) string {
+func (a *App[U]) requestToken(r *http.Request) (token string, byHeader bool) {
 	if token, ok := headerToken(r); ok && a.cfg.SessionHeader {
-		return token
+		return token, true
 	}
-	return a.cookieToken(r)
+	return a.cookieToken(r), false
 }
 
 // SessionToken is the token of the request's session: the one it came with, or the one
@@ -151,7 +151,7 @@ func (c *Ctx[U]) SessionToken() string { return c.token }
 
 // authenticate resolves the session token (header or cookie) to the user, or answers 401.
 func (a *App[U]) authenticate(c *Ctx[U]) error {
-	token := a.requestToken(c.R)
+	token, byHeader := a.requestToken(c.R)
 	if token == "" {
 		return c.Fail(401, "unauthenticated", "Sign in to continue.", "Logg inn for å fortsette.")
 	}
@@ -172,7 +172,30 @@ func (a *App[U]) authenticate(c *Ctx[U]) error {
 	if err != nil {
 		return err
 	}
-	c.User, c.userID, c.signedIn, c.token = u, id, true, token
+	c.User, c.userID, c.signedIn, c.token, c.byHeader = u, id, true, token, byHeader
+	return nil
+}
+
+// authenticateIfAny is authenticate for an Anyone route: no session, an ended one, a wrong
+// token, or a tenant that Config.Tenant refuses leaves the request anonymous instead of
+// refusing it. Only a real fault (the database, LoadUser, a wrong answer from Config.Tenant)
+// fails.
+func (a *App[U]) authenticateIfAny(c *Ctx[U]) error {
+	if token, _ := a.requestToken(c.R); token == "" {
+		return nil
+	}
+	err := a.authenticate(c)
+	if err == nil {
+		if err = c.resolveTenant(); err == nil {
+			return nil
+		}
+	}
+	var p *Problem
+	if !errors.Is(err, sql.ErrNoRows) && !errors.As(err, &p) {
+		return err
+	}
+	var nobody U
+	c.User, c.userID, c.signedIn, c.token, c.byHeader, c.tenant, c.tenanted = nobody, 0, false, "", false, 0, false
 	return nil
 }
 
@@ -183,6 +206,7 @@ func (a *App[U]) authenticate(c *Ctx[U]) error {
 // POST /api/session. With Config.Tenant the request then acts in the new user's tenant;
 // sql.ErrNoRows (from LoadUser or Config.Tenant) means the user may not sign in, and no
 // session is made.
+// On an Anyone change, each live session it ends gets the audit row auth.logout.
 func (c *Ctx[U]) SignIn(userID int64) error {
 	u, err := c.app.cfg.LoadUser(c.DB, userID)
 	if err != nil {
@@ -196,7 +220,11 @@ func (c *Ctx[U]) SignIn(userID int64) error {
 		c.User, c.userID, c.signedIn, c.tenant, c.tenanted = oldUser, oldID, oldIn, oldTenant, oldTenanted
 		return err
 	}
-	if err = c.endSession(); err != nil {
+	ended, err := c.endSession()
+	if err != nil {
+		return err
+	}
+	if err = c.auditEnded(ended, oldTenant); err != nil {
 		return err
 	}
 	now := c.Now()
@@ -214,17 +242,58 @@ func (c *Ctx[U]) SignIn(userID int64) error {
 }
 
 // endSession ends every session the request carries: the header's and the cookie's, so
-// neither stays usable after a sign-out.
-func (c *Ctx[U]) endSession() error {
+// neither stays usable after a sign-out. It returns the users whose live sessions ended.
+func (c *Ctx[U]) endSession() ([]int64, error) {
 	header, _ := headerToken(c.R)
 	if !c.app.cfg.SessionHeader {
 		header = ""
 	}
+	var ended []int64
 	for _, token := range []string{header, c.app.cookieToken(c.R)} {
 		if token == "" {
 			continue
 		}
-		if _, err := c.DB.Exec(`DELETE FROM klar_sessions WHERE token_hash=?`, hashToken(token)); err != nil {
+		var id int64
+		var expires string
+		err := c.DB.QueryRow(`DELETE FROM klar_sessions WHERE token_hash=? RETURNING user_id,expires_at`, hashToken(token)).Scan(&id, &expires)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if expires > stamp(c.Now()) {
+			ended = append(ended, id)
+		}
+	}
+	return ended, nil
+}
+
+// auditEnded writes auth.logout for each user whose session an Anyone change ended
+// without reading it (no session was read, or SignIn replaced it), so no session ends
+// without a trace.
+func (c *Ctx[U]) auditEnded(ended []int64, tenant int64) error {
+	if !c.anyone || !c.changing {
+		return nil
+	}
+	var t any
+	if tenant != 0 {
+		t = tenant
+	}
+	seen := map[int64]bool{}
+	for _, id := range ended {
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		name := ""
+		if u, err := c.app.cfg.LoadUser(c.DB, id); err == nil {
+			name = u.AuditName()
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		c.audited = true
+		if err := writeAudit(c.DB, c.Now(), id, name, t, "auth.logout", "user", id, name+" signed out", nil, c.key); err != nil {
 			return err
 		}
 	}
@@ -286,9 +355,10 @@ func (a *App[U]) signIn(c *Ctx[U]) (any, error) {
 // SignOut ends the request's session, as DELETE /api/session does, for an application's
 // own sign-out route (one with another path or answer): the session the request came with
 // (by header, cookie or both) ends, the cookie is cleared, and the audit row auth.logout
-// is written. The user's other sessions go on; to end those too, call EndSessions. Only on
-// a change route (not a GET or a Query): the session ends with the change's transaction,
-// and a replay of the change answers 401, since its session has ended.
+// is written. The user's other sessions go on; to end those too, call EndSessions. On an
+// Anyone change that read no session, each live session it ends gets auth.logout too.
+// Only on a change route (not a GET or a Query): the session ends with the change's
+// transaction, and a replay of the change answers 401, since its session has ended.
 //
 // Call it last, after everything that may still refuse the change: the cookie is cleared
 // at once (as SignIn sets it at once), so a refusal after SignOut rolls the session back
@@ -301,14 +371,18 @@ func (a *App[U]) signIn(c *Ctx[U]) (any, error) {
 //		return map[string]bool{"signedOut": true}, c.SignOut()
 //	})
 func (c *Ctx[U]) SignOut() error {
-	if c.key == "" {
+	if !c.changing {
 		return errors.New("klar: SignOut is only for a change; " + c.R.Method + " " + c.R.URL.Path + " is not one")
 	}
-	if err := c.endSession(); err != nil {
+	ended, err := c.endSession()
+	if err != nil {
 		return err
 	}
 	c.setCookie("", -1)
 	c.token = ""
+	if !c.signedIn {
+		return c.auditEnded(ended, 0) // an Anyone change that read no session
+	}
 	return c.Audit("auth.logout", "user", c.userID, c.User.AuditName()+" signed out", nil)
 }
 

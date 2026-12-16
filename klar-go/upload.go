@@ -84,7 +84,8 @@ func (c *Ctx[U]) Parts() []Part { return c.parts }
 // A multipart form is a "simple" request a page of another site may send without asking,
 // so what stops a forged upload is the SameSite cookie, the Origin check and the
 // Idempotency-Key header no plain form can set: the key is checked here, before the body
-// is read, and is never optional for an upload.
+// is read, and is never optional for a cookie session (only a session by header, which no
+// other site can send, may leave it out; see Config.SessionHeader).
 func (c *Ctx[U]) readParts(w http.ResponseWriter, limit int64) error {
 	if _, err := c.idempotencyKey(); err != nil {
 		return err

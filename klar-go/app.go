@@ -19,8 +19,18 @@ import (
 
 // The permission of a route that is not one of the application's own.
 const (
-	// Public is the permission of a route that needs no session.
+	// Public is the permission of a route that needs no session and never reads one:
+	// Ctx.User is the zero value even for a signed-in caller. A Public route only reads (a
+	// GET or a Query); a change that anyone may call is Anyone.
 	Public = "public"
+	// Anyone is the permission of a route that anyone may call, signed in or not: the
+	// session is read when the request carries one, so the handler answers a signed-in
+	// user (Ctx.User, Ctx.Tenant) differently from a stranger (the zero User). No session,
+	// an ended one, a wrong token or a tenant Config.Tenant refuses all leave the request
+	// anonymous, never a 401. A change on it (a sign-up that ends in Ctx.SignIn) is, with a
+	// session, a SignedIn change; without one it needs no Idempotency-Key and is never
+	// replayed, since a key belongs to a user.
+	Anyone = "anyone"
 	// SignedIn is the permission of a route that any signed-in user may call.
 	SignedIn = "session"
 )
@@ -70,7 +80,19 @@ type Config[U Account] struct {
 	// session may then also come as "Authorization: Token <token>" or "Bearer <token>"
 	// (the token from Ctx.SessionToken). False, the default, is the rule of every other
 	// application: the cookie is the only credential and an Authorization header is ignored.
+	//
+	// A change whose session came in the header may leave out the Idempotency-Key, as such a
+	// client knows nothing of it: the change still runs in one transaction with its audit,
+	// but is neither stored nor replayed. A key it does send works as for the cookie, which
+	// always needs one (no page of another site can set the header).
 	SessionHeader bool
+
+	// ErrorBody shapes the body of every error answer of the API, for an API whose public
+	// spec has its own: RealWorld's {"errors":{"title":["can't be blank"]}}. It gets the
+	// Problem as the package would send it (an error that is no Problem is already the 500
+	// "internal") and returns the value sent as JSON with the Problem's Status, which it cannot
+	// change. Return a non-nil value. Nil, the default, sends the Problem itself.
+	ErrorBody func(p *Problem) any
 
 	// Tenant is for an application whose data is split into tenants (organisations,
 	// warehouses): nil means it has none. It runs on every signed-in request, after the
@@ -144,7 +166,7 @@ func Open[U Account](cfg Config[U]) (*App[U], error) {
 	}
 	a := &App[U]{cfg: cfg, db: db, mux: http.NewServeMux(), failures: map[string][]time.Time{}}
 	a.mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
-		writeProblem(w, r, a.cfg.Name, fail(404, "notFound", say(langOf(r), "No such route.", "Ruten finnes ikke.")))
+		a.writeProblem(w, r, fail(404, "notFound", say(langOf(r), "No such route.", "Ruten finnes ikke.")))
 	})
 	a.Route("GET /api/health", Public, a.health)
 	a.add("signIn", "POST /api/session", Public, 0, a.signIn)
@@ -163,12 +185,14 @@ func (a *App[U]) Close() error { return a.db.Close() }
 func (a *App[U]) Routes() []Route { return append([]Route(nil), a.routes...) }
 
 // Route adds a route. The pattern is a method and a path as http.ServeMux reads them
-// ("GET /api/orders/{id}"); the permission is Public, SignedIn or one of the
+// ("GET /api/orders/{id}"); the permission is Public, Anyone, SignedIn or one of the
 // application's own, asked of Account.Can.
 //
 // A GET runs the handler on the database. Any other method is a change: the request must
 // carry an Idempotency-Key, and the handler runs in one transaction with its audit rows.
-// A change needs a session, so its permission is never Public.
+// A change is never Public (that panics); on Anyone a change without
+// a session needs no key and is never replayed. With Config.SessionHeader a session by
+// header may leave the key out too.
 func (a *App[U]) Route(pattern, permission string, h Handler[U]) {
 	kind := "write"
 	if strings.HasPrefix(pattern, "GET ") {
@@ -192,14 +216,17 @@ func (a *App[U]) add(kind, pattern, permission string, maxBytes int64, h Handler
 	if !ok || !strings.HasPrefix(route, "/api/") {
 		panic("klar: a route is a method and a path under /api/, got " + pattern)
 	}
-	if (kind == "write" || kind == "upload") && permission == Public {
-		panic("klar: a change needs a session; " + pattern + " cannot be Public (use Query for a public POST that only reads)")
+	if kind == "write" && permission == Public {
+		panic("klar: a change cannot be Public; " + pattern + " is Anyone when anyone may call it (use Query for a public POST that only reads)")
 	}
-	if permission == Public && strings.Contains(route, "{tenant}") {
-		panic("klar: " + pattern + " names {tenant} but is Public; a tenant needs a session")
+	if kind == "upload" && (permission == Public || permission == Anyone) {
+		panic("klar: an upload needs a session; " + pattern + " cannot be " + permission)
+	}
+	if (permission == Public || permission == Anyone) && strings.Contains(route, "{tenant}") {
+		panic("klar: " + pattern + " names {tenant} but is " + permission + "; a tenant needs a session")
 	}
 	if permission == "" {
-		panic("klar: " + pattern + " has no permission; use klar.Public or klar.SignedIn when it needs none of the application's")
+		panic("klar: " + pattern + " has no permission; use klar.Public, klar.Anyone or klar.SignedIn when it needs none of the application's")
 	}
 	public := kind
 	if kind == "signIn" {
@@ -209,7 +236,7 @@ func (a *App[U]) add(kind, pattern, permission string, maxBytes int64, h Handler
 	a.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 		c, err := a.prepare(w, r, permission, maxBytes)
 		if err != nil {
-			writeProblem(w, r, a.cfg.Name, err)
+			a.writeProblem(w, r, err)
 			return
 		}
 		change := kind == "write" || kind == "upload"
@@ -223,7 +250,7 @@ func (a *App[U]) add(kind, pattern, permission string, maxBytes int64, h Handler
 			if change {
 				c.keepRefusal()
 			}
-			writeProblem(w, r, a.cfg.Name, c.withParams(err))
+			a.writeProblem(w, r, c.withParams(err))
 			return
 		}
 		c.send(out)
