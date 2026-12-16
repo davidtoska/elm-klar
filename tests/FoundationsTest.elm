@@ -94,11 +94,11 @@ textTests =
         , test "a figure has tabular digits, so that a number that changes does not move" <|
             \_ ->
                 Klar.css
-                    |> String.split ".klar-text--figure {"
+                    |> String.split ".klar-text--figure{"
                     |> List.drop 1
                     |> List.head
                     |> Maybe.andThen (String.split "}" >> List.head)
-                    |> Maybe.map (String.contains "font-variant-numeric: tabular-nums;")
+                    |> Maybe.map (String.contains "font-variant-numeric: tabular-nums")
                     |> Expect.equal (Just True)
         ]
 
@@ -177,13 +177,13 @@ layoutTests =
         , test "on paper a scroll area shows all of its content, and a card is not cut in two" <|
             \_ ->
                 Expect.all
-                    [ \css -> String.contains "@media print {\n  .klar-scroll { max-height: none; overflow: visible; }" css |> Expect.equal True
-                    , \css -> String.contains "  .klar-card { break-inside: avoid; }" css |> Expect.equal True
+                    [ \css -> String.contains "@media print{.klar-scroll{max-height: none;overflow: visible}" css |> Expect.equal True
+                    , \css -> String.contains ".klar-card{break-inside: avoid}" css |> Expect.equal True
                     ]
                     Klar.css
         , test "the stylesheet makes a container with fillRest a flex column" <|
             \_ ->
-                Expect.equal True (String.contains ".klar-container.klar-fill-rest { display: flex; flex-direction: column; }" Klar.css)
+                Expect.equal True (String.contains ".klar-container.klar-fill-rest{display: flex;flex-direction: column}" Klar.css)
         , test "columnSpan marks the element with its span, at least 1" <|
             \_ ->
                 Expect.all
@@ -204,9 +204,9 @@ layoutTests =
         , test "a span is never more than the columns of the grid; a responsive grid has one" <|
             \_ ->
                 Expect.all
-                    [ \_ -> String.contains ".klar-span { grid-column: span min(var(--klar-span, 1), var(--klar-span-max, 1));" Klar.css |> Expect.equal True
-                    , \_ -> String.contains ".klar-grid--cols-3 > * { --klar-span-max: 3; }" Klar.css |> Expect.equal True
-                    , \_ -> String.contains ".klar-grid--cols-24 > * { --klar-span-max: 24; }" Klar.css |> Expect.equal True
+                    [ \_ -> String.contains ".klar-span{grid-column: span min(var(--klar-span,1),var(--klar-span-max,1))" Klar.css |> Expect.equal True
+                    , \_ -> String.contains ".klar-grid--cols-3 > *{--klar-span-max: 3}" Klar.css |> Expect.equal True
+                    , \_ -> String.contains ".klar-grid--cols-24 > *{--klar-span-max: 24}" Klar.css |> Expect.equal True
                     , \_ ->
                         Layout.grid [ Layout.columns 3 ] []
                             |> Query.fromHtml
@@ -295,7 +295,7 @@ cardTests =
                     ()
         , test "the header follows the density: its height comes from the control token" <|
             \_ ->
-                Expect.equal True (String.contains "min-height: calc(var(--klar-control) + var(--klar-space-3));" Klar.css)
+                Expect.equal True (String.contains "min-height: calc(var(--klar-control) + var(--klar-space-3))" Klar.css)
         ]
 
 
@@ -349,5 +349,5 @@ iconTests =
                     |> Query.has [ Selector.classes [ "klar-icon--lg", "klar-icon--size-20" ] ]
         , test "an icon prints: its color is kept when the page is printed" <|
             \_ ->
-                Expect.equal True (String.contains "vertical-align: -0.2em;\n  -webkit-print-color-adjust: exact;\n  print-color-adjust: exact;" Klar.css)
+                Expect.equal True (String.contains "vertical-align: -0.2em;-webkit-print-color-adjust: exact;print-color-adjust: exact" Klar.css)
         ]

@@ -208,22 +208,22 @@ stickyTests =
         [ test "the hours of the gutter stick to the start" <|
             \_ ->
                 Css.css
-                    |> String.contains ".klar-time-grid__time {\n  position: sticky;\n  inset-inline-start: 0;\n  z-index: var(--klar-z-sticky);"
+                    |> String.contains ".klar-time-grid__time{position: sticky;inset-inline-start: 0;z-index: var(--klar-z-sticky)"
                     |> Expect.equal True
         , test "the corner sticks to the start" <|
             \_ ->
                 Css.css
-                    |> String.contains ".klar-time-grid__corner {\n  position: sticky;\n  inset-inline-start: 0;"
+                    |> String.contains ".klar-time-grid__corner{position: sticky;inset-inline-start: 0"
                     |> Expect.equal True
         , test "the header sticks to the top, over the hours" <|
             \_ ->
                 Css.css
-                    |> String.contains ".klar-time-grid__head {\n  position: sticky;\n  inset-block-start: 0;\n  z-index: calc(var(--klar-z-sticky) + 1);"
+                    |> String.contains ".klar-time-grid__head{position: sticky;inset-block-start: 0;z-index: calc(var(--klar-z-sticky) + 1)"
                     |> Expect.equal True
         , test "focus scrolls clear of the sticky parts" <|
             \_ ->
                 Css.css
-                    |> String.contains "scroll-padding-inline-start: var(--klar-time-grid-gutter-w);"
+                    |> String.contains "scroll-padding-inline-start: var(--klar-time-grid-gutter-w)"
                     |> Expect.equal True
         ]
 

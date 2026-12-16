@@ -72,7 +72,7 @@ pairs ps =
 
 // ---- tokens ----
 const baseTokens = {};
-for (const m of read('src/Klar/Internal/Css/Tokens.elm').matchAll(/(--klar-[\w-]+):\s*([^;]+);/g)) baseTokens[m[1]] = m[2].trim();
+for (const m of read('css/Tokens.css').matchAll(/(--klar-[\w-]+):\s*([^;]+);/g)) baseTokens[m[1]] = m[2].trim();
 
 function resolve(tokens, value, depth = 0) {
   if (depth > 12) throw new Error('token loop: ' + value);

@@ -60,10 +60,10 @@ for (const f of fs.readdirSync(iconDir)) {
   if (m !== 'Library' && !library.includes(`Klar.Icon.${m}.all`)) problems.push(`Klar.Icon.Library does not list Klar.Icon.${m}`);
 }
 
-const css = fs.readFileSync(path.join(root, 'src', 'Klar', 'Internal', 'Css', 'Icons.elm'), 'utf8');
+const css = fs.readFileSync(path.join(root, 'css', 'Icons.css'), 'utf8');
 const sizes = new Set(['size-12', 'size-14', 'size-20', 'size-24', 'size-32']);
 for (const m of css.matchAll(/^\.klar-icon--([a-z0-9-]+)\s*\{/gm)) {
-  if (!sizes.has(m[1])) problems.push(`Klar.Internal.Css.Icons has a rule for "${m[1]}": icon drawings belong in Elm (Icon.fromSvg)`);
+  if (!sizes.has(m[1])) problems.push(`css/Icons.css has a rule for "${m[1]}": icon drawings belong in Elm (Icon.fromSvg)`);
 }
 
 // Meaning index (scripts/icon-keywords.mjs): at least 2 keywords per icon, no stale entries,

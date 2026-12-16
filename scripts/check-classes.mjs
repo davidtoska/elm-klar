@@ -9,7 +9,7 @@
 // a prefix completed at run time, e.g. "klar-button--" ++ look). A prefix completed by
 // Internal.sizeSuffix, toneSuffix or densitySuffix stands for every member of the set
 // but its default (md, neutral, normal), and each of them needs a rule.
-// CSS: class selectors in the stylesheet modules, src/Klar/Internal/Css/*.elm.
+// CSS: class selectors in the stylesheet sources, css/*.css (comments left out).
 //
 // Some classes are only hooks: the markup has them but nothing is styled with them.
 // They are listed in scripts/class-hooks.txt and are not reported; so are the known
@@ -37,9 +37,9 @@ const cssClasses = new Set();
 // the later group silently restyles the earlier one (as `.klar-mark` once turned every
 // search highlight into a colour dot).
 const bareRules = new Map(); // class -> set of stylesheet files
-for (const file of walk(path.join(root, 'src', 'Klar', 'Internal', 'Css'), '.elm')) {
-  // The CSS is the text of the string literals; the Elm comments and code between them are not.
-  const text = fs.readFileSync(file, 'utf8').split('"""').filter((_, i) => i % 2 === 1).join('\n').replace(/\/\*[\s\S]*?\*\//g, '');
+for (const file of walk(path.join(root, 'css'), '.css')) {
+  // The comments are not CSS.
+  const text = fs.readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
   for (const m of text.matchAll(/\.(klar-[a-zA-Z0-9_-]+)/g)) cssClasses.add(m[1]);
   let depth = 0;
   let selector = '';

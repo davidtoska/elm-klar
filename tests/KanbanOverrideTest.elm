@@ -234,8 +234,8 @@ suite =
                         String.indices needle KanbanCss.css |> List.head |> Maybe.withDefault -1
                 in
                 Expect.all
-                    [ \_ -> Expect.greaterThan 0 (at ".klar-kanban__count--full {")
-                    , \_ -> Expect.greaterThan (at ".klar-kanban__count--full {") (at ".klar-kanban__count--over {")
+                    [ \_ -> Expect.greaterThan 0 (at ".klar-kanban__count--full{")
+                    , \_ -> Expect.greaterThan (at ".klar-kanban__count--full{") (at ".klar-kanban__count--over{")
                     ]
                     ()
         ]

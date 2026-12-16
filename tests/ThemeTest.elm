@@ -270,7 +270,10 @@ pageColors spec dark =
 tokenColors : List ( String, Color )
 tokenColors =
     Tokens.css
-        |> String.lines
+        |> String.replace "{" ";"
+        |> String.replace "}" ";"
+        |> String.replace "\n" ";"
+        |> String.split ";"
         |> List.filterMap
             (\line ->
                 case String.split ":" (String.trim line) of

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Contrast of the text in the new charts (heat map cells, tooltips and axis titles of
 // the combo, scatter and heat map charts), in the light theme and in every theme in
-// both modes. It reads the heat map rules from src/Klar/Internal/Css/ChartMore.elm,
+// both modes. It reads the heat map rules from css/ChartMore.css,
 // resolves the tokens (the stylesheet's own for the first theme in light, otherwise
 // the declarations that src/Klar/Internal/Palette.elm computes), applies the same
 // color-mix the CSS says (srgb or oklab) and prints the WCAG ratio of the text on
@@ -69,8 +69,8 @@ pairs ps =
 
 // ---- tokens ----
 const baseTokens = {};
-for (const m of read('src/Klar/Internal/Css/Tokens.elm').matchAll(/(--klar-[\w-]+):\s*([^;]+);/g)) baseTokens[m[1]] = m[2].trim();
-for (const m of read('src/Klar/Internal/Css/Display.elm').matchAll(/(--klar-chart-[\w-]+):\s*([^;]+);/g)) baseTokens[m[1]] = m[2].trim();
+for (const m of read('css/Tokens.css').matchAll(/(--klar-[\w-]+):\s*([^;]+);/g)) baseTokens[m[1]] = m[2].trim();
+for (const m of read('css/Display.css').matchAll(/(--klar-chart-[\w-]+):\s*([^;]+);/g)) baseTokens[m[1]] = m[2].trim();
 
 function resolve(tokens, value, depth = 0) {
   if (depth > 12) throw new Error('token loop: ' + value);
@@ -134,10 +134,10 @@ function mix(space, a, p, b) {
 }
 
 // ---- the rules to check ----
-const chartMore = read('src/Klar/Internal/Css/ChartMore.elm');
+const chartMore = read('css/ChartMore.css');
 const steps = [...chartMore.matchAll(/\.klar-chart-(h\d)\s*\{\s*background:\s*color-mix\(in (\w+),\s*(var\(--[\w-]+\))\s+([\d.]+)%,\s*(var\(--[\w-]+\))\);\s*color:\s*(var\(--[\w-]+\));/g)]
   .map((m) => ({ name: m[1], space: m[2], from: m[3], pct: +m[4], over: m[5], text: m[6] }));
-if (steps.length !== 7) { console.error('expected 7 heat map steps in ChartMore.elm, found ' + steps.length); process.exit(2); }
+if (steps.length !== 7) { console.error('expected 7 heat map steps in css/ChartMore.css, found ' + steps.length); process.exit(2); }
 
 const textPairs = [ // other text of the new charts: [what, foreground token, background token]
   ['tooltip (scatter/combo point label)', 'var(--klar-surface)', 'var(--klar-text)'],
@@ -152,7 +152,7 @@ const textPairs = [ // other text of the new charts: [what, foreground token, ba
 // slots 6-8 are the neutral "rest" colors and are only shown.
 const seriesRules = {};
 for (const file of ['Display', 'ChartMore', 'ChartScatter']) {
-  const src = read(`src/Klar/Internal/Css/${file}.elm`);
+  const src = read(`css/${file}.css`);
   for (const m of src.matchAll(/\.klar-chart-s(\d)\b[^{]*\{\s*--_c:\s*([^;]+);/g)) seriesRules[+m[1]] = m[2].trim();
 }
 if (Object.keys(seriesRules).length !== 8) { console.error('expected 8 series colors (.klar-chart-s0 ... s7), found ' + Object.keys(seriesRules).length); process.exit(2); }

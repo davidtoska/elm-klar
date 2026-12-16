@@ -1,8 +1,9 @@
 module Klar.Internal.Css exposing (css)
 
 {-| The stylesheet of the package: the parts in `Klar.Internal.Css.*`, in the order the
-rules must come (tokens first, density last). A new part is a new module here and a line
-in this list.
+rules must come (tokens first, density last). Each part is generated from `css/<Group>.css`
+by `npm run gen:css`; a new part is a new css file, then an import here and a line in this
+list.
 -}
 
 import Klar.Internal.Css.Access as Access

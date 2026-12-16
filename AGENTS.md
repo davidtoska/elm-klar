@@ -28,11 +28,13 @@ application with it; `README.md` is the front page of the package.
 - New applications under `apps/` use Elm clients, ordinary HTTP calls and Go servers
   backed by SQLite. Do not introduce Node.js application servers. Node remains the
   repository's build/check tooling; this rule does not change the library's dependencies.
-- The stylesheet is Elm: `src/Klar/Internal/Css/*.elm`, one module per group, each a CSS
-  string; `src/Klar/Internal/Css.elm` puts them together in order. `Klar.stylesheet` draws it.
-  Everything inside the string ships in every application's `main.js` (each line break as a
-  6-byte `\u000A`): write comments in Elm, as `--` lines between string pieces joined with
-  `++`, never as `/* */` in the string, and leave no blank lines inside it.
+- The stylesheet is written in `css/<Group>.css`, one file per group; `npm run gen:css`
+  (`scripts/gen-css.mjs`) turns each into the generated module `src/Klar/Internal/Css/<Group>.elm`
+  (one compact string: no comments, no line breaks), and `src/Klar/Internal/Css.elm` puts them
+  together in order. `Klar.stylesheet` draws it. Never edit the generated modules; comments,
+  indentation and blank lines are free in `css/`, since they never ship. `check:quick`
+  (`check:css`) fails when the two are out of sync. Quoted strings and `url(...)` are kept as
+  written. The only Elm spliced in is `/*@avatars*/` (`Palette.stylesheetAvatars`).
 - Icons are Elm values (`Icon.fromSvg`): `src/Klar/Icon.elm` (the everyday set, by hand) and
   `src/Klar/Icon/*.elm` (generated from Lucide, never edit them; see "Icons").
 - English everywhere: documentation, comments, README, example. The components' built-in
@@ -193,7 +195,7 @@ when to make the page inert and where focus goes back. A closed dialog stays in 
   button that goes away takes focus with it; `Klar.focus` is the application's way back.
 - Lost focus has no event: `Modal` keeps an invisible guard that the stylesheet animates
   while no overlay holds focus (`animationstart` is the message). A new surface that can
-  hold focus is added to that selector in `Klar.Internal.Css.Overlay`.
+  hold focus is added to that selector in `css/Overlay.css`.
 
 ## Tricks for plain Elm
 
@@ -247,7 +249,7 @@ made from, so they are written for an AI reader.
 
 1. `src/Klar/<Name>.elm`: module doc with an example, opaque `Attribute`, built-in text
    through `Locale.pick`, keyboard and ARIA from the start. Add it to `exposed-modules`.
-2. Its CSS in the matching `src/Klar/Internal/Css/<Group>.elm` (tokens only, `klar-<name>`).
+2. Its CSS in the matching `css/<Group>.css` (tokens only, `klar-<name>`), then `npm run gen:css`.
 3. A section on the showcase page of its group in `website/`, and tests for its pure logic.
 4. `npm run check`, then try it in a browser with the mouse and the keyboard, near the bottom
    edge and inside a scrolling container, at 1024 px, with no console errors.

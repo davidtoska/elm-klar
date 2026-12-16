@@ -821,12 +821,16 @@ stylesheetColorTests =
         ]
 
 
-{-| The avatar tokens of a stylesheet part, one per line.
+{-| The avatar tokens of a stylesheet part, one declaration per line (the generated
+stylesheet is compact, so declarations are split at `;`, `{` and `}`).
 -}
 avatarBlock : String -> String
 avatarBlock css =
     css
-        |> String.lines
+        |> String.replace "{" ";"
+        |> String.replace "}" ";"
+        |> String.replace "\n" ";"
+        |> String.split ";"
         |> List.filter (String.contains "--klar-avatar-")
         |> List.filter (String.contains "var(--klar-avatar-" >> not)
         |> String.join "\n"
@@ -841,7 +845,10 @@ literal name =
             "--klar-" ++ name ++ ":"
     in
     Tokens.css
-        |> String.lines
+        |> String.replace "{" ";"
+        |> String.replace "}" ";"
+        |> String.replace "\n" ";"
+        |> String.split ";"
         |> List.map String.trim
         |> List.filter (String.startsWith key)
         |> List.head

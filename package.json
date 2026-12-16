@@ -5,6 +5,8 @@
   "description": "Development tools for the Klar Elm package. The package itself has no npm dependencies; see elm.json.",
   "scripts": {
     "perf:large": "node scripts/perf-large-data.mjs",
+    "gen:css": "node scripts/gen-css.mjs",
+    "check:css": "node scripts/gen-css.mjs --check",
     "check:classes": "node scripts/check-classes.mjs",
     "check:docs": "node scripts/check-docs.mjs",
     "gen:ai-docs": "node scripts/gen-ai-docs.mjs",
@@ -21,7 +23,7 @@
     "check:consumer-imports": "node scripts/check-consumer-imports.mjs",
     "check:compat": "node scripts/check-compat.mjs",
     "check:documentation": "node scripts/check-documentation.mjs",
-    "check:quick": "npm run check:text && npm run check:classes && npm run check:icons && npm run check:documentation && npm run check:rules && npm run check:live-regions && npm run lint:apps && npm run check:format && npm run check:gallery && npm run check:blocks",
+    "check:quick": "npm run check:text && npm run check:css && npm run check:classes && npm run check:icons && npm run check:documentation && npm run check:rules && npm run check:live-regions && npm run lint:apps && npm run check:format && npm run check:gallery && npm run check:blocks",
     "check:contrast": "node scripts/token-contrast.mjs",
     "check": "npm run check:quick && npm run check:contrast && npm test -- --workers 2 && npm run test:gallery && npm run test:compiler && npm run test:calendar-server && npm run calendar:test -- --workers 2 && npm run build:website && npm run build:apps && npm run test:browser && npm run check:consumer-imports && npm run verify:apps",
     "format": "elm-format --yes src/ tests/ website/src/ website/tests/ && node scripts/apps/run.mjs format && node scripts/check-text.mjs --fix",
