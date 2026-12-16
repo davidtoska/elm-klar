@@ -3,7 +3,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { startApp, api, apiSignIn, people, see, goto, signIn, problems } from './server.mjs';
+import { startApp, api, apiSignIn, people, see, goto, signIn, problems, checkPage } from './server.mjs';
 
 let server;
 let page;
@@ -415,7 +415,7 @@ test('quick create: c opens the dialog from any page, Enter creates the issue an
 });
 
 async function press(key, code, modifiers = 0) {
-  await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key, ...(modifiers ? {} : key === 'Enter' ? { text: '\r' } : { text: key }), windowsVirtualKeyCode: code, modifiers });
+  await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key, ...(modifiers ? {} : key === 'Enter' ? { text: '\r' } : key.length === 1 ? { text: key } : {}), windowsVirtualKeyCode: code, modifiers });
   await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key, windowsVirtualKeyCode: code, modifiers });
 }
 
@@ -449,5 +449,134 @@ test('J11 palette and keys: Ctrl+K finds an issue by its key first, assign ola s
   await page.wait('location.pathname === "/board"', 'g b opens the board');
   await press('?', 191);
   await page.wait('document.body.innerText.includes("Tracker shortcuts")', 'the shortcut sheet');
+  assert.deepEqual(problems(page, refusals), []);
+});
+
+// ---- S15 rest: the `/` key on each list, the current project, the people link, keys only, narrow search
+
+test('the / key focuses the search box of each list (ids of Shortcuts.searchBoxOf)', { timeout: 150000 }, async () => {
+  await freshSession();
+  await signIn(page, server.url, people.ada);
+  const boxes = { '/issues': 'issues-search', '/projects': 'projects-search', '/audit': 'audit-search', '/search': 'search-text' };
+  for (const [path, id] of Object.entries(boxes)) {
+    await goto(page, server.url + path);
+    await page.wait(`!!document.getElementById(${JSON.stringify(id)})`, `the search box ${id} on ${path}`);
+    await page.evaluate('document.activeElement && document.activeElement.blur(); document.body.focus()');
+    await press('/', 191);
+    await page.wait(`document.activeElement && document.activeElement.id === ${JSON.stringify(id)}`, `/ focuses ${id}`);
+  }
+  assert.deepEqual(problems(page, refusals), []);
+});
+
+test('current project: opening an API issue makes API current, g b opens its board, g l its open issues, and the server remembers', { timeout: 150000 }, async () => {
+  await freshSession();
+  await signIn(page, server.url, people.mia);
+  const cookie = await apiSignIn(server.url, people.mia);
+  const apiIssue = (await api(server.url, cookie, 'GET', '/api/issues?project=API&pageSize=1')).body.items[0];
+  await goto(page, `${server.url}/issues/${apiIssue.key}`);
+  await page.wait('!!document.querySelector("#issue-status")', 'the issue page');
+  for (let i = 0; i < 40; i++) {
+    if ((await api(server.url, cookie, 'GET', '/api/session')).body.currentProject === 'API') break;
+    await new Promise(r => setTimeout(r, 250));
+  }
+  assert.equal((await api(server.url, cookie, 'GET', '/api/session')).body.currentProject, 'API', 'the server stores the current project');
+  await page.evaluate('document.activeElement && document.activeElement.blur(); document.body.focus()');
+  await press('g', 71);
+  await press('b', 66);
+  await page.wait('location.pathname === "/board"', 'g b opens the board');
+  await page.wait('document.body.innerText.includes("API")', 'the board of API');
+  await page.wait('!!document.querySelector("#board-project") && document.querySelector("#board-project").innerText.includes("API")', 'API chosen in the project filter');
+  await press('g', 71);
+  await press('l', 76);
+  await page.wait('location.pathname === "/issues" && decodeURIComponent(location.search).includes(\'"values":["API"]\')', 'g l lists the open issues of API');
+  await page.wait('!document.querySelector("[aria-busy=true]")', 'the list to finish loading');
+  const shown = await page.evaluate(`(() => { const m = document.body.innerText.match(/(\\d[\\d\\s]*) issues, (\\d+) points/); return m ? Number(m[1].replace(/\\s/g, '')) : null; })()`);
+  const total = (await api(server.url, cookie, 'GET', '/api/issues/summary?project=API&category=open')).body.total;
+  assert.equal(shown, total, 'the list totals equal the API');
+  // Back to WEB, so later cases start from the same current project.
+  const webIssue = (await api(server.url, cookie, 'GET', '/api/issues?project=WEB&pageSize=1')).body.items[0];
+  await goto(page, `${server.url}/issues/${webIssue.key}`);
+  await page.wait('!!document.querySelector("#issue-status")', 'a WEB issue');
+  assert.deepEqual(problems(page, refusals), []);
+});
+
+test('the people tab of search links to the open issues of that person, and the page stays narrow at 390 px', { timeout: 150000 }, async () => {
+  await freshSession();
+  await signIn(page, server.url, people.ada);
+  const cookie = await apiSignIn(server.url, people.ada);
+  const olaUser = (await api(server.url, cookie, 'GET', '/api/users')).body.items.find(u => u.email === 'ola@northwind.test');
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: false });
+  try {
+    await goto(page, `${server.url}/search?q=ola&kind=people`);
+    await page.wait('Array.from(document.querySelectorAll("a[href]")).some(a => a.textContent.includes("Ola Haugen"))', 'Ola in the people hits');
+    assert.equal(await page.evaluate('document.documentElement.scrollWidth <= window.innerWidth + 1'), true, 'no sideways scroll on /search at 390 px');
+    assert.deepEqual(await checkPage(page), []);
+    await page.evaluate(`Array.from(document.querySelectorAll("a[href]")).find(a => a.textContent.includes("Ola Haugen")).setAttribute("data-hit", "now")`);
+    await page.click('[data-hit="now"]');
+    await page.wait('location.pathname === "/issues" && location.search.includes("rule=")', 'All issues with a rule');
+    await page.wait('!document.querySelector("[aria-busy=true]")', 'the list to finish loading');
+    const shown = await page.evaluate(`(() => { const m = document.body.innerText.match(/(\\d[\\d\\s]*) issues, (\\d+) points/); return m ? Number(m[1].replace(/\\s/g, '')) : null; })()`);
+    const total = (await api(server.url, cookie, 'GET', `/api/issues/summary?assignee=${olaUser.id}&category=open`)).body.total;
+    assert.ok(total > 0);
+    assert.equal(shown, total, 'the list shows the open issues of Ola');
+  } finally {
+    await page.send('Emulation.setDeviceMetricsOverride', { width: 1024, height: 768, deviceScaleFactor: 1, mobile: false });
+  }
+  assert.deepEqual(problems(page, refusals), []);
+});
+
+test('C11 keys only: sign in, g l, /, the palette to a record, change the priority, Ctrl+Z at the root undoes it, ? opens the help and Escape closes it', { timeout: 150000 }, async () => {
+  await freshSession();
+  const cookie = await apiSignIn(server.url, people.mia);
+  const made = await api(server.url, cookie, 'POST', '/api/issues', { projectId: await webId(), title: 'C11 keys only target' });
+  assert.equal(made.status, 201);
+  const issue = made.body;
+  // Sign in with the keyboard alone.
+  await page.evaluate('document.querySelector("#login-email").focus()');
+  await page.send('Input.insertText', { text: people.mia.email });
+  await page.key('Tab');
+  await page.send('Input.insertText', { text: people.mia.password });
+  await page.key('Enter');
+  await page.wait('!document.querySelector("#login-email") && !!document.querySelector("h1")', 'the app after a keyboard sign-in');
+  await page.evaluate('document.activeElement && document.activeElement.blur(); document.body.focus()');
+  await press('g', 71);
+  await press('l', 76);
+  await page.wait('location.pathname === "/issues"', 'g l opens the list');
+  await page.wait('!document.querySelector("[aria-busy=true]")', 'the list to finish loading');
+  await press('/', 191);
+  await page.wait('document.activeElement && document.activeElement.id === "issues-search"', '/ focuses the search');
+  await page.key('Escape');
+  await press('k', 75, 2);
+  await page.wait('!!document.querySelector("#palette-input")', 'the palette');
+  await page.text('#palette-input', issue.key);
+  await page.wait(`(document.querySelector("[role=option]") || {}).textContent?.includes(${JSON.stringify(issue.key)})`, 'the key first');
+  await press('Enter', 13);
+  await page.wait(`location.pathname === "/issues/${issue.key}"`, 'the record');
+  await page.wait('!!document.querySelector("#issue-status")', 'the side controls');
+  await page.evaluate('document.activeElement && document.activeElement.blur(); document.body.focus()');
+  const before = (await api(server.url, cookie, 'GET', `/api/issues/${issue.id}`)).body.priority;
+  await press('p', 80);
+  await page.wait('!!document.querySelector("[role=option]")', 'the priority options');
+  await press('ArrowDown', 40);
+  await press('Enter', 13);
+  let after = before;
+  for (let i = 0; i < 40 && after === before; i++) {
+    await new Promise(r => setTimeout(r, 250));
+    after = (await api(server.url, cookie, 'GET', `/api/issues/${issue.id}`)).body.priority;
+  }
+  assert.notEqual(after, before, 'the priority was saved by keys');
+  await page.evaluate('document.activeElement && document.activeElement.blur(); document.body.focus()');
+  await press('z', 90, 2);
+  for (let i = 0; i < 40 && after !== before; i++) {
+    await new Promise(r => setTimeout(r, 250));
+    after = (await api(server.url, cookie, 'GET', `/api/issues/${issue.id}`)).body.priority;
+  }
+  assert.equal(after, before, 'Ctrl+Z undid the change');
+  await page.evaluate('document.activeElement && document.activeElement.blur(); document.body.focus()');
+  await press('?', 191);
+  await page.wait('document.body.innerText.includes("Tracker shortcuts")', 'the shortcut sheet');
+  await page.key('Escape');
+  await page.wait('!document.body.innerText.includes("Tracker shortcuts")', 'the sheet closed');
+  assert.equal(await page.evaluate('!!document.activeElement'), true);
   assert.deepEqual(problems(page, refusals), []);
 });

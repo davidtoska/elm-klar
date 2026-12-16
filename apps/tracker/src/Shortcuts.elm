@@ -29,6 +29,7 @@ type alias Actions msg =
     , help : msg
     , create : msg
     , search : msg
+    , undo : msg
     , go : Target -> msg
     }
 
@@ -38,6 +39,7 @@ all l a =
     [ Shortcut.shortcut (Shortcut.mod (Shortcut.char 'k')) (F.groupSearch l) (F.paletteLabel l) a.palette |> Shortcut.inInputs
     , Shortcut.shortcut (Shortcut.char '?') (F.groupHelp l) (F.helpLabel l) a.help
     , Shortcut.shortcut (Shortcut.char '/') (F.groupSearch l) (F.focusSearch l) a.search
+    , Shortcut.shortcut (Shortcut.mod (Shortcut.char 'z')) (F.groupHistory l) (F.undoLabel l) a.undo
     , Shortcut.shortcut (Shortcut.char 'c') (F.groupCreate l) (F.newIssue l) a.create
     , go l a Dashboard 'd' (F.goDashboard l)
     , go l a Backlog 'l' (F.goBacklog l)
@@ -65,14 +67,8 @@ searchBoxOf route =
         ProjectsRoute _ ->
             "projects-search"
 
-        SprintsRoute _ ->
-            "sprints-search"
-
         AuditRoute ->
             "audit-search"
-
-        ActivityRoute ->
-            "feed-search"
 
         SearchRoute ->
             "search-text"

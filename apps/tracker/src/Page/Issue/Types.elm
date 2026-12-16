@@ -176,7 +176,6 @@ pageShortcuts =
     , Shortcut.shortcut (Shortcut.char 'u') "Issue" "Back to the list" GoList
     , Shortcut.shortcut (Shortcut.char '[') "Issue" "Previous issue of the list" PrevIssue
     , Shortcut.shortcut (Shortcut.char ']') "Issue" "Next issue of the list" NextIssue
-    , Shortcut.shortcut (Shortcut.mod (Shortcut.char 'z')) "Issue" "Undo the last change" UndoLast
     ]
 
 

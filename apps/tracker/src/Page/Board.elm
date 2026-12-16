@@ -50,6 +50,7 @@ type alias Loaded =
 
 type alias Model =
     { projects : Remote (List Api.Project)
+    , preferred : Maybe String
     , projectFilter : Select.State Int
     , sprintFilter : Select.State String
     , sprints : List Api.Sprint
@@ -88,9 +89,10 @@ columnIds =
     Ids.string
 
 
-init : String -> ( Model, Cmd Msg )
-init prefix =
+init : String -> Maybe String -> ( Model, Cmd Msg )
+init prefix preferred =
     ( { projects = Remote.Loading
+      , preferred = preferred
       , projectFilter = Select.init "board-project"
       , sprintFilter = Select.init "board-sprint" |> Select.setValue (Just "active")
       , sprints = []
@@ -136,6 +138,23 @@ loadBoard model =
               }
             , Api.get ("board?project=" ++ String.fromInt project ++ sprint) Reports.boardDecoder (BoardReply generation)
             )
+
+
+{-| The first item that passes the test.
+-}
+firstOf : (a -> Bool) -> List a -> Maybe a
+firstOf test items =
+    List.filter test items |> List.head
+
+
+orElse : Maybe a -> Maybe a -> Maybe a
+orElse fallback first =
+    case first of
+        Just _ ->
+            first
+
+        Nothing ->
+            fallback
 
 
 settle : Remote a -> Result Failure a -> Remote a
@@ -223,7 +242,8 @@ update settings msg model =
 
                 firstProject =
                     Remote.toMaybe projects
-                        |> Maybe.andThen (List.filter (not << .archived) >> List.head)
+                        |> Maybe.map (List.filter (not << .archived))
+                        |> Maybe.andThen (\open -> firstOf (\p -> Just p.key == model.preferred) open |> orElse (List.head open))
                         |> Maybe.map .id
 
                 withProject =

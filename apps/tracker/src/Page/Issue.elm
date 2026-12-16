@@ -9,6 +9,7 @@ module Page.Issue exposing
     , overlays
     , shortcutHints
     , subscriptions
+    , undoMsg
     , update
     , view
     )
@@ -144,6 +145,13 @@ commands model =
 shortcutHints : List { group : String, label : String, keys : Shortcut.Keys }
 shortcutHints =
     List.map (\s -> { group = Shortcut.groupOf s, label = Shortcut.labelOf s, keys = Shortcut.keysOf s }) pageShortcuts
+
+
+{-| The newest change of this issue, undone (the root's Ctrl+Z).
+-}
+undoMsg : Msg
+undoMsg =
+    Types.UndoLast
 
 
 assignMsg : Int -> Msg

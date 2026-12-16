@@ -348,7 +348,7 @@ panel ctx model kind =
                             ( String.fromInt u.id
                             , ListItem.view
                                 [ ListItem.avatar u.name
-                                , ListItem.href ("/issues?assignee=" ++ String.fromInt u.id)
+                                , ListItem.href (Route.issuesWhere [ ( "assignee", String.fromInt u.id ), ( "category", "open" ) ])
                                 , ListItem.secondary u.role
                                 ]
                                 u.name

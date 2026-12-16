@@ -14,6 +14,7 @@ module Copy.Frame exposing
     , groupCreate
     , groupGoTo
     , groupHelp
+    , groupHistory
     , groupIssue
     , groupSearch
     , helpLabel
@@ -43,6 +44,7 @@ module Copy.Frame exposing
     , switchProject
     , switchWord
     , thisProject
+    , undoLabel
     , watchLabel
     )
 
@@ -61,6 +63,16 @@ groupGoTo l =
 groupCreate : Locale -> String
 groupCreate l =
     pick l "Create" "Opprett"
+
+
+groupHistory : Locale -> String
+groupHistory l =
+    pick l "History" "Historikk"
+
+
+undoLabel : Locale -> String
+undoLabel l =
+    pick l "Undo the last change" "Angre siste endring"
 
 
 groupHelp : Locale -> String

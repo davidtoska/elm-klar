@@ -3,6 +3,7 @@ module Route exposing
     , Route(..)
     , SprintsTarget(..)
     , href
+    , issuesWhere
     , parse
     , title
     )
@@ -15,6 +16,7 @@ projects and sprints screens live here so that the router does not import its pa
 import Copy
 import Copy.Frame as CopyFrame
 import CopyReports
+import Json.Encode as E
 import Klar.Locale exposing (Locale)
 import Url exposing (Url)
 import Url.Parser as Parser exposing ((</>), Parser)
@@ -139,6 +141,31 @@ href route =
 
         NotFoundRoute ->
             "/not-found"
+
+
+{-| The address of All issues with these conditions, each `field is value`, in the list's own
+`rule` parameter (so the list shows them as chips and keeps them in the address).
+-}
+issuesWhere : List ( String, String ) -> String
+issuesWhere conditions =
+    let
+        condition ( field, value ) =
+            E.object
+                [ ( "type", E.string "condition" )
+                , ( "field", E.string field )
+                , ( "operator", E.string "is" )
+                , ( "values", E.list E.string [ value ] )
+                ]
+
+        rule =
+            E.object
+                [ ( "type", E.string "group" )
+                , ( "combinator", E.string "all" )
+                , ( "not", E.bool False )
+                , ( "children", E.list condition conditions )
+                ]
+    in
+    "/issues?rule=" ++ Url.percentEncode (E.encode 0 rule)
 
 
 {-| The heading of the page and the start of the document title.

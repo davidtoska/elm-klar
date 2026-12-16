@@ -1,0 +1,153 @@
+module Types exposing
+    ( Model
+    , Msg(..)
+    , SessionState(..)
+    , context
+    , languageOf
+    , localeOf
+    , sessionOf
+    , shortcutsOf
+    )
+
+{-| The model and the messages of `Main`, with the small readers of them that both `Main` and
+`AppView` use. Nothing here updates anything.
+-}
+
+import Api exposing (Failure, Session)
+import Browser
+import Browser.Navigation as Nav
+import Context exposing (Context)
+import Json.Decode as D
+import Json.Encode as E
+import Klar.AppShell as AppShell
+import Klar.LeaveGuard as LeaveGuard
+import Klar.Locale as Locale exposing (Locale)
+import Klar.Menu as Menu
+import Klar.Settings as Settings exposing (Settings)
+import Klar.Shortcut as Shortcut
+import Klar.ShortcutHelp as ShortcutHelp
+import Navigation exposing (Entry)
+import Page.Board as Board
+import Page.Dashboard as Dashboard
+import Page.Issue as Issue
+import Page.IssueForm as IssueForm
+import Page.Issues as Issues
+import Page.Logs as Logs
+import Page.Projects as Projects
+import Page.QuickCreate as QuickCreate
+import Page.Search as Search
+import Page.Settings as PageSettings
+import Page.SignIn as SignIn
+import Page.Sprints as Sprints
+import Pages exposing (Pages)
+import Palette
+import Route exposing (Route)
+import Shortcuts exposing (Target)
+import Time
+
+
+type SessionState
+    = Checking
+    | SignedOut
+    | SignedIn Session
+
+
+type alias Model =
+    { key : Nav.Key
+    , seed : String
+    , route : Route
+    , query : String
+    , shell : AppShell.State Entry
+    , settings : Settings
+    , session : SessionState
+    , signIn : SignIn.Model
+    , userMenu : Menu.State
+    , sequence : Int
+    , pages : Pages
+    , listKeys : List String
+    , notice : Maybe String
+    , guard : LeaveGuard.Guard () Route
+    , draft : Maybe ( String, E.Value )
+    , quick : QuickCreate.Model
+    , shortcuts : Shortcut.State
+    , palette : Palette.Model
+    , help : ShortcutHelp.State
+    , recent : List String
+    }
+
+
+type Msg
+    = ShellMsg AppShell.Msg
+    | SessionReply (Result Failure Session)
+    | SignInMsg SignIn.Msg
+    | SignOut
+    | LinkClicked Browser.UrlRequest
+    | GuardMsg LeaveGuard.Msg
+    | SignedOutReply (Result Failure ())
+    | UserMenuMsg Menu.Msg
+    | SwitchDemoUser String
+    | SwitchedUser (Result Failure Session)
+    | IssuesMsg Issues.Msg
+    | IssueMsg Issue.Msg
+    | IssueFormMsg IssueForm.Msg
+    | QuickMsg QuickCreate.Msg
+    | ShortcutMsg Shortcut.Msg
+    | OpenQuick
+    | OpenPalette
+    | OpenHelp
+    | PaletteMsg Palette.Msg
+    | HelpMsg ShortcutHelp.Msg
+    | GoTarget Target
+    | FocusSearch
+    | UndoNewest
+    | SearchMsg Search.Msg
+    | ProjectStored (Result Failure ())
+    | NoOp
+    | ProjectsMsg Projects.Msg
+    | SprintsMsg Sprints.Msg
+    | BoardMsg Board.Msg
+    | DashboardMsg Dashboard.Msg
+    | LogsMsg Logs.Msg
+    | SettingsMsg PageSettings.Msg
+    | PreferencesSaved (Result Failure D.Value)
+    | DismissNotice
+    | Tick Time.Posix
+
+
+localeOf : Model -> Locale
+localeOf model =
+    Settings.locale model.settings
+
+
+languageOf : Settings -> String
+languageOf settings =
+    Locale.toCode (Settings.locale settings)
+
+
+sessionOf : Model -> Maybe Session
+sessionOf model =
+    case model.session of
+        SignedIn session ->
+            Just session
+
+        _ ->
+            Nothing
+
+
+{-| The keys of a page instance start with the key seed, so no two pages share a key.
+-}
+context : Model -> Context
+context model =
+    let
+        made =
+            Context.make model.settings (sessionOf model) (model.seed ++ "-p" ++ String.fromInt model.sequence ++ "-") model.query
+    in
+    { made | listKeys = model.listKeys }
+
+
+{-| The one list of the keys of the frame (`Shortcuts.all`); the issue page adds its own.
+-}
+shortcutsOf : Model -> List (Shortcut.Shortcut Msg)
+shortcutsOf model =
+    Shortcuts.all (localeOf model)
+        { palette = OpenPalette, help = OpenHelp, create = OpenQuick, search = FocusSearch, undo = UndoNewest, go = GoTarget }

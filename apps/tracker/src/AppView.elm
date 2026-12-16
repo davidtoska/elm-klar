@@ -1,0 +1,228 @@
+module AppView exposing (view)
+
+{-| The document of `Main`: the shell with its navigation, the page of the route and the overlays.
+-}
+
+import Api exposing (Session)
+import Browser
+import Context exposing (Context)
+import Copy
+import Copy.Frame as CopyFrame
+import Html exposing (Html)
+import Klar
+import Klar.Alert as Alert
+import Klar.AppShell as AppShell
+import Klar.Button as Button
+import Klar.Icon as Icon
+import Klar.LeaveGuard as LeaveGuard
+import Klar.Overlay as Overlay exposing (Overlay)
+import Klar.Shortcut as Shortcut
+import Klar.ShortcutHelp as ShortcutHelp
+import Klar.SideNav as SideNav
+import Klar.Spinner as Spinner
+import Klar.Theme as Theme
+import Navigation
+import Page.Board as Board
+import Page.Dashboard as Dashboard
+import Page.Issue as Issue
+import Page.IssueForm as IssueForm
+import Page.Issues as Issues
+import Page.Logs as Logs
+import Page.NotFound as NotFound
+import Page.Projects as Projects
+import Page.QuickCreate as QuickCreate
+import Page.Search as Search
+import Page.Settings as PageSettings
+import Page.SignIn as SignIn
+import Page.Sprints as Sprints
+import Palette
+import Route exposing (Route(..))
+import Types exposing (Model, Msg(..), SessionState(..), context, localeOf, sessionOf, shortcutsOf)
+import UserMenu
+
+
+view : Model -> Browser.Document Msg
+view model =
+    let
+        ctx =
+            context model
+
+        l =
+            localeOf model
+    in
+    case model.session of
+        SignedIn session ->
+            { title = Route.title l model.route ++ " - " ++ Copy.appName
+            , body = [ Klar.stylesheetFor model.settings, appView ctx model session ]
+            }
+
+        Checking ->
+            { title = Copy.appName
+            , body = [ Klar.stylesheetFor model.settings, Spinner.panel [] (Copy.loading l) ]
+            }
+
+        SignedOut ->
+            { title = Copy.signIn l ++ " - " ++ Copy.appName
+            , body = [ Klar.stylesheetFor model.settings, Html.map SignInMsg (SignIn.view ctx model.signIn) ]
+            }
+
+
+appView : Context -> Model -> Session -> Html Msg
+appView ctx model session =
+    let
+        l =
+            localeOf model
+    in
+    AppShell.view
+        [ AppShell.state ShellMsg model.shell
+        , AppShell.settings model.settings
+        , AppShell.brand (AppShell.brandLink { name = Copy.appName, href = "/issues", logo = Just (Icon.sized Icon.Large Icon.list) })
+        , AppShell.userName session.user.name
+        , AppShell.userRole session.user.role
+        , AppShell.sidebar (AppShell.sideNav ShellMsg [ SideNav.entries (Navigation.entries l session), SideNav.settings model.settings ] model.shell)
+        , AppShell.pageTitle (Route.title l model.route)
+        , AppShell.contentMaxWidth 1600
+        , AppShell.overlays (overlaysOf ctx model)
+        , AppShell.shortcuts (Shortcut.listen ShortcutMsg (shortcutsOf model) model.shortcuts)
+        , AppShell.actions
+            [ UserMenu.languageButton model.settings (PageSettings.SetLocale >> SettingsMsg)
+            , Button.view [ Button.ghost, Button.small, Button.onClick SignOut, Button.settings model.settings ] (Copy.signOut l)
+            ]
+        , AppShell.userMenu (userMenuView model session)
+        ]
+        [ case model.notice of
+            Just text ->
+                Alert.view [ Alert.tone Theme.Success, Alert.polite, Alert.onDismiss DismissNotice, Alert.settings model.settings ] text
+
+            Nothing ->
+                Html.text ""
+        , pageView ctx model
+        ]
+
+
+pageView : Context -> Model -> Html Msg
+pageView ctx model =
+    let
+        pages =
+            model.pages
+
+        logs =
+            pageOr pages.logs (Logs.view ctx.settings (ctx.can "audit.read") >> Html.map LogsMsg)
+    in
+    case model.route of
+        BacklogRoute ->
+            pageOr pages.issues (Issues.view ctx >> Html.map IssuesMsg)
+
+        IssueRoute _ ->
+            pageOr pages.issue (Issue.view ctx >> Html.map IssueMsg)
+
+        NewIssueRoute ->
+            pageOr pages.issueForm (IssueForm.view ctx >> Html.map IssueFormMsg)
+
+        EditIssueRoute _ ->
+            pageOr pages.issueForm (IssueForm.view ctx >> Html.map IssueFormMsg)
+
+        ProjectsRoute _ ->
+            pageOr pages.projects (Projects.view ctx >> Html.map ProjectsMsg)
+
+        SprintsRoute _ ->
+            pageOr pages.sprints (Sprints.view ctx >> Html.map SprintsMsg)
+
+        DashboardRoute ->
+            pageOr pages.dashboard (Dashboard.view ctx.settings >> Html.map DashboardMsg)
+
+        AuditRoute ->
+            logs
+
+        ActivityRoute ->
+            logs
+
+        BoardRoute ->
+            pageOr pages.board (Board.view ctx.settings (ctx.can "board.move") >> Html.map BoardMsg)
+
+        SearchRoute ->
+            pageOr pages.search (Search.view ctx >> Html.map SearchMsg)
+
+        SettingsRoute ->
+            Html.map SettingsMsg (PageSettings.view ctx)
+
+        NotFoundRoute ->
+            NotFound.view ctx
+
+
+pageOr : Maybe a -> (a -> Html Msg) -> Html Msg
+pageOr page toHtml =
+    case page of
+        Just value ->
+            toHtml value
+
+        Nothing ->
+            Html.text ""
+
+
+overlaysOf : Context -> Model -> List (Overlay Msg)
+overlaysOf ctx model =
+    LeaveGuard.view GuardMsg [ LeaveGuard.settings ctx.settings ] model.guard
+        :: Overlay.map QuickMsg (QuickCreate.overlay ctx model.quick)
+        :: Overlay.map PaletteMsg (Palette.overlay ctx (paletteInput model) model.palette)
+        :: ShortcutHelp.view HelpMsg [ ShortcutHelp.title (CopyFrame.commandsHelp (localeOf model)), ShortcutHelp.settings ctx.settings, ShortcutHelp.extra (issueKeys model) ] (shortcutsOf model) model.help
+        :: pageOverlays ctx model
+
+
+pageOverlays : Context -> Model -> List (Overlay Msg)
+pageOverlays ctx model =
+    case ( model.route, model.pages.issues, model.pages.sprints ) of
+        ( IssueRoute _, _, _ ) ->
+            case model.pages.issue of
+                Just page ->
+                    List.map (Overlay.map IssueMsg) (Issue.overlays ctx page)
+
+                Nothing ->
+                    []
+
+        ( BacklogRoute, Just page, _ ) ->
+            List.map (Overlay.map IssuesMsg) (Issues.overlays ctx page)
+
+        ( SprintsRoute _, _, Just page ) ->
+            List.map (Overlay.map SprintsMsg) (Sprints.overlays ctx page)
+
+        _ ->
+            []
+
+
+userMenuView : Model -> Session -> Html Msg
+userMenuView model session =
+    UserMenu.view { toMsg = UserMenuMsg, switch = SwitchDemoUser, signOut = SignOut }
+        model.settings
+        (localeOf model)
+        session
+        model.signIn.demoUsers
+        model.userMenu
+
+
+{-| What the palette needs of the page behind it.
+-}
+paletteInput : Model -> Palette.Input
+paletteInput model =
+    { allowed = \route -> Maybe.map (\session -> Navigation.routeAllowed session route) (sessionOf model) |> Maybe.withDefault False
+    , issue =
+        case ( model.route, model.pages.issue ) of
+            ( IssueRoute _, Just page ) ->
+                Issue.commands page
+
+            _ ->
+                Nothing
+    , recent = model.recent
+    }
+
+
+{-| The keys of the issue page, for the help sheet only while an issue is open.
+-}
+issueKeys : Model -> List { group : String, label : String, keys : Shortcut.Keys }
+issueKeys model =
+    case model.route of
+        IssueRoute _ ->
+            Issue.shortcutHints
+
+        _ ->
+            []
