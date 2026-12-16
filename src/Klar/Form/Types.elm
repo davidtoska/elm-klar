@@ -22,6 +22,7 @@ import Klar.Money exposing (Currency, Money)
 import Klar.MoneyInput as MoneyInput
 import Klar.MultiSelect as MultiSelect
 import Klar.NumberInput as NumberInput
+import Klar.PasswordInput as PasswordInput
 import Klar.Recurrence as Recurrence
 import Klar.RecurrencePicker as RecurrencePicker
 import Klar.Rule as Rule
@@ -59,6 +60,10 @@ type alias Data =
     , outside : List Outside
     , current : Int
     , attempted : Set Int
+
+    -- the tried steps whose problems the summary lists: a try adds a step, and it
+    -- leaves when its problems are all gone, so a later blur never brings the summary back
+    , listing : Set Int
     , submission : Submission.State
     , submitted : Maybe (Dict String Raw)
     , rowNotes : Dict String RowNote
@@ -143,6 +148,8 @@ counts as a change.
 -}
 type Raw
     = RText String
+      -- a password: never trimmed; blank when it is only spaces, as a text is
+    | RSecret String
     | RKey (Maybe String)
     | RKeys (List String)
     | RNumber (Maybe Float)
@@ -180,6 +187,7 @@ type Slot
     | SMoney MoneyInput.State
     | SMasked MaskedInput.State
     | SMarkdown MarkdownEditor.State
+    | SPassword PasswordInput.State
     | SQuantity QuantitySlot
     | SAutocomplete { key : String, state : Autocomplete.State String }
     | STree (TreeSelect.State TreeSelect.Single String)

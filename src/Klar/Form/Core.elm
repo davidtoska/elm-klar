@@ -39,6 +39,7 @@ import Klar.Money as Money exposing (Currency, Money)
 import Klar.MoneyInput as MoneyInput
 import Klar.MultiSelect as MultiSelect
 import Klar.NumberInput as NumberInput
+import Klar.PasswordInput as PasswordInput
 import Klar.Picking as Picking
 import Klar.QuantityInput as QuantityInput
 import Klar.Radio as Radio
@@ -108,6 +109,7 @@ type Msg
     | MaskedMsg String MaskedInput.Msg
     | QuantityMsg String Locale QuantityInput.Msg
     | MarkdownMsg String MarkdownEditor.Msg
+    | PasswordMsg String PasswordInput.Msg
       -- the label the view shows for the value, for a slot another control left
     | AutocompleteMsg String String (Autocomplete.Msg String)
     | TreeMsg String (TreeSelect.Msg String)
@@ -523,6 +525,28 @@ text label =
 
             else
                 Ok (Just (String.trim value))
+        )
+
+
+password : String -> Spec String (Maybe String)
+password label =
+    make label
+        ""
+        RSecret
+        (\raw ->
+            case raw of
+                RSecret value ->
+                    Just value
+
+                _ ->
+                    Nothing
+        )
+        (\_ value ->
+            if String.trim value == "" then
+                Ok Nothing
+
+            else
+                Ok (Just value)
         )
 
 
@@ -1564,6 +1588,7 @@ init (Form form) =
         , outside = []
         , current = 0
         , attempted = Set.empty
+        , listing = Set.empty
         , submission = Submission.init form.prefix
         , submitted = Nothing
         , rowNotes = Dict.empty
@@ -1919,7 +1944,11 @@ isDirty (State data) =
 -}
 markClean : State step -> State step
 markClean (State data) =
-    State { data | baseline = Dict.map (\_ slot -> stable (rawOf slot)) data.slots, unplaced = [] }
+    State
+        { data
+            | baseline = Dict.map (\_ slot -> stable (rawOf slot)) data.slots
+            , unplaced = []
+        }
 
 
 revert : Form step fields values -> State step -> State step
@@ -1932,6 +1961,7 @@ revert (Form form) (State data) =
             , unplaced = []
             , asked = Dict.empty
             , attempted = Set.empty
+            , listing = Set.empty
             , submission = Submission.reset data.submission
             , submitted = Nothing
             , rowNotes = Dict.empty
@@ -1993,7 +2023,32 @@ update declared msg ((State data) as current) =
         ( current, Cmd.none )
 
     else
-        updateReady declared msg current
+        updateReady declared msg current |> Tuple.mapFirst (settleListing declared)
+
+
+{-| Takes a step out of the summary's `listing` once it has no problems left, so
+the summary that went away when the last one was fixed does not come back on a
+later blur: it waits for the next try (submit, advance, reveal, rejected).
+-}
+settleListing : Form step fields values -> State step -> State step
+settleListing declared ((State data) as current) =
+    if Set.isEmpty data.listing then
+        current
+
+    else
+        let
+            defs =
+                expandedDefs declared data
+
+            -- the problems the summary would list (as `bind`'s `shown`): a quiet problem of a
+            -- row added after the try, or of a field shown since, does not keep the step listed
+            open =
+                diagnose Locale.default declared data defs
+                    |> List.filter (isShown data)
+                    |> List.map .step
+                    |> Set.fromList
+        in
+        State { data | listing = Set.intersect data.listing open }
 
 
 updateReady : Form step fields values -> Msg -> State step -> ( State step, Cmd Msg )
@@ -2030,6 +2085,19 @@ updateReady declared msg ((State data) as current) =
 
                 Just ((SMarkdown before) as old) ->
                     edit old before
+
+                _ ->
+                    ( current, Cmd.none )
+
+        PasswordMsg key inner ->
+            -- the slot keeps the password and whether it is shown
+            case Dict.get key data.slots of
+                Just ((SPassword before) as old) ->
+                    let
+                        ( after, cmd ) =
+                            PasswordInput.update inner before
+                    in
+                    ( moved key old (SPassword after) current, Cmd.map (PasswordMsg key) cmd )
 
                 _ ->
                     ( current, Cmd.none )
@@ -2433,6 +2501,9 @@ touchedBy slot key touched =
             touched
 
         SMarkdown _ ->
+            touched
+
+        SPassword _ ->
             touched
 
         SNumber _ ->
@@ -3097,7 +3168,8 @@ standing found defs =
 {-| A rule's problem shows once the field was left or edited, a server problem
 always (until its field is edited), and a problem from outside or a check that is
 still running once its step was tried (the field itself says "Checking ..." in its
-hint, never as an error).
+hint, never as an error). This is what the field shows; the summary lists only
+the shown problems of the steps in `listing` (see `bind`).
 -}
 isShown : Data -> Diagnosis -> Bool
 isShown data d =
@@ -3399,6 +3471,7 @@ revealSteps indexes defs data =
         | touched = List.foldl (\def all -> Set.insert def.key all) data.touched onSteps
         , slots = List.foldl (\def all -> Dict.update def.key (Maybe.map showIssues) all) data.slots onSteps
         , attempted = List.foldl Set.insert data.attempted indexes
+        , listing = List.foldl Set.insert data.listing indexes
     }
 
 
@@ -3553,7 +3626,7 @@ advance ((Form form) as declared) ((State data) as current) =
         -- Save is the next save: what the last `rejected` could not place goes, as on `submit`
         case ( found, toValues Locale.default declared current ) of
             ( [], Ok values ) ->
-                { state = State { data | unplaced = [] }, cmd = Cmd.none, submit = Just values }
+                { state = State { data | unplaced = [], slots = hidePasswords data.slots }, cmd = Cmd.none, submit = Just values }
 
             _ ->
                 let
@@ -3749,9 +3822,16 @@ bind locale toMsg ((Form form) as declared) (State data) =
         stepLabel index =
             form.steps |> List.drop index |> List.head |> Maybe.map .label |> Maybe.withDefault ""
 
+        -- The summary waits for a try of the step (submit, advance, reveal, rejected); until
+        -- then a field left with a problem shows it under the field only. A summary inserted
+        -- above the fields by a blur would move them between the press and the release of
+        -- the click that caused the blur, and the click would be lost (GOV.UK, Carbon).
+        summed =
+            List.filter (\p -> Set.member p.step data.listing) shown
+
         listed =
             if List.isEmpty form.steps then
-                shown ++ formLevel
+                summed ++ formLevel
 
             else if data.current == List.length form.steps - 1 && isEmptyStep data.current defs then
                 standing found defs
@@ -3772,7 +3852,7 @@ bind locale toMsg ((Form form) as declared) (State data) =
                     |> (\all -> all ++ formLevel)
 
             else
-                List.filter (\p -> p.step == data.current) shown ++ formLevel
+                List.filter (\p -> p.step == data.current) summed ++ formLevel
 
         -- what `rejected` could not place on a field: listed on every step, never a step's problem
         formLevel =
@@ -3886,6 +3966,9 @@ kindWords wanted =
 
             "text" ->
                 "tekst"
+
+            "a password" ->
+                "et passord"
 
             "a number" ->
                 "et tall"
@@ -4293,6 +4376,58 @@ markdownEditor ((View view) as bound) field attributes =
 
         _ ->
             mismatch bound field "text"
+
+
+{-| The slots with every shown password hidden, for the moment the values go
+out (`submit`, the save of `advance`), so a password is not left on screen.
+A fresh state (the slot's key is the input's id) hides it quietly:
+`PasswordInput.hide` would also say "Password hidden" in the middle of the save.
+-}
+hidePasswords : Dict String Slot -> Dict String Slot
+hidePasswords =
+    Dict.map
+        (\key slot ->
+            case slot of
+                SPassword secret ->
+                    if PasswordInput.isRevealed secret then
+                        SPassword (PasswordInput.setValue (PasswordInput.value secret) (PasswordInput.init key))
+
+                    else
+                        slot
+
+                _ ->
+                    slot
+        )
+
+
+{-| A password input for a `password` field. `newPassword` comes first, so the
+application's `PasswordInput.currentPassword` wins; the form's own attributes
+come last and win over the application's. `submit` and the save of `advance`
+hide a shown password when the values go out (`hidePasswords`).
+-}
+passwordInput : View msg -> Field String -> List (PasswordInput.Attribute msg) -> Html msg
+passwordInput ((View view) as bound) field attributes =
+    let
+        draw def secret =
+            PasswordInput.view (\inner -> view.toMsg (PasswordMsg def.key inner))
+                (PasswordInput.newPassword
+                    :: attributes
+                    ++ declaredAttributes def PasswordInput.hint PasswordInput.required
+                    ++ locking bound PasswordInput.readOnly
+                    ++ [ PasswordInput.settings (Settings.default |> Settings.withLocale view.locale)
+                       , PasswordInput.label def.label
+                       , PasswordInput.errorMaybe (problemOf bound def)
+                       , PasswordInput.onBlur (view.toMsg (Left def.key))
+                       ]
+                )
+                secret
+    in
+    case fieldDef bound field of
+        Just ( def, SPassword secret ) ->
+            draw def secret
+
+        _ ->
+            mismatch bound field "a password"
 
 
 tagInput : View msg -> Field (List String) -> List (TagInput.Attribute msg) -> Html msg
@@ -5041,6 +5176,14 @@ submit locale declared ((State data) as current) =
 
                         Nothing ->
                             data.submitted
+                , slots =
+                    case attempt.request of
+                        Just _ ->
+                            -- a shown password is hidden when it is sent, so it is not left on screen
+                            hidePasswords data.slots
+
+                        Nothing ->
+                            data.slots
             }
     in
     { state =
@@ -5086,7 +5229,12 @@ finishSubmission ticket result declared ((State data) as current) =
         ( State
             (case result of
                 Ok _ ->
-                    { next | baseline = Maybe.withDefault data.baseline data.submitted }
+                    -- a saved form starts over: no step is tried, the summary waits for the next try
+                    { next
+                        | baseline = Maybe.withDefault data.baseline data.submitted
+                        , attempted = Set.empty
+                        , listing = Set.empty
+                    }
 
                 Err (Submission.Rejected _) ->
                     let

@@ -26,6 +26,7 @@ import Klar.Money as Money exposing (Money)
 import Klar.MoneyInput as MoneyInput
 import Klar.MultiSelect as MultiSelect
 import Klar.NumberInput as NumberInput
+import Klar.PasswordInput as PasswordInput
 import Klar.RecurrencePicker as RecurrencePicker
 import Klar.RecurrencePicker.Internal as PickerState
 import Klar.Rule as Rule
@@ -47,6 +48,9 @@ newSlot def =
     case def.empty of
         RText value ->
             SText value
+
+        RSecret value ->
+            SPassword (PasswordInput.setValue value (PasswordInput.init def.key))
 
         RKey _ ->
             SSelect (Select.init def.key)
@@ -223,6 +227,9 @@ rawOf slot =
 
         SMarkdown state ->
             RText (MarkdownEditor.value state)
+
+        SPassword state ->
+            RSecret (PasswordInput.value state)
 
         SSelect state ->
             RKey (Select.value state)
@@ -527,6 +534,9 @@ putRaw raw slot =
         ( RText value, SMarkdown state ) ->
             SMarkdown (MarkdownEditor.setValue value state)
 
+        ( RSecret value, SPassword state ) ->
+            SPassword (PasswordInput.setValue value state)
+
         ( RKey key, SSelect state ) ->
             SSelect (Select.setValue key state)
 
@@ -780,6 +790,9 @@ isBlank : Raw -> Bool
 isBlank raw =
     case raw of
         RText value ->
+            String.trim value == ""
+
+        RSecret value ->
             String.trim value == ""
 
         RKey value ->

@@ -1,6 +1,6 @@
 module Klar.Form.Spec exposing
     ( Builder, define, with, step, check, checkFields, shownWhen, requiredWhen, build
-    , Spec, text, number, choice, choices, toggle, date, time, dateTime, dateRange, recurrence, money, masked, quantity, tags, files, conditions, rows
+    , Spec, text, password, number, choice, choices, toggle, date, time, dateTime, dateRange, recurrence, money, masked, quantity, tags, files, conditions, rows
     , required, atLeast, atMost, one, rule, rules, range, whole, minDate, maxDate, minMoney, maxMoney, hint, initial, serverKey, serverRowsFromOne, withMessage
     , label
     )
@@ -154,6 +154,7 @@ that makes it required.
 | Kind | Drawn with (`Form.`) | Handle (`Form.Field ...`) | In `Values` | After `required` (or `atLeast`) |
 |---|---|---|---|---|
 | `text` | `textInput`, `textArea`, `markdownEditor` | `String` | `Maybe String` | `String` |
+| `password` | `passwordInput` | `String` | `Maybe String` (not trimmed) | `String` |
 | `number` | `numberInput`, `slider` | `Maybe Float` | `Maybe Float` | `Float` |
 | `choice ids` | `select`, `radio`, `segmented` | `Maybe id` | `Maybe id` | `id` |
 | `choices ids` | `multiSelect` | `List id` | `List id` | `List id` (`atLeast`); `one` gives `Maybe id` |
@@ -276,7 +277,7 @@ label; it is the label of the control, the line in the summary and the base of
 the DOM id. Strictly it is the field's name: its key always, and its label when the
 field has no `label` (see "A form in two languages").
 
-@docs Spec, text, number, choice, choices, toggle, date, time, dateTime, dateRange, recurrence, money, masked, quantity, tags, files, conditions, rows
+@docs Spec, text, password, number, choice, choices, toggle, date, time, dateTime, dateRange, recurrence, money, masked, quantity, tags, files, conditions, rows
 
 
 # Rules
@@ -549,6 +550,25 @@ text =
     Core.text
 
 
+{-| A password or another secret, drawn only with `Form.passwordInput`. Unlike
+`text`, the output is exactly what was typed, never trimmed: a passphrase with a
+space at either end is saved as the user (and the password manager) typed it,
+and `Form.get` and `toValues` give the same text. A password that is empty or
+only spaces is blank, as a `text` is: `Nothing` in the output, and "Required"
+with `required` (nobody means a password of spaces, and saving one would lock
+the account behind something invisible). `required`, `rules`, `checkFields` and
+`label` work as on `text`; the rules of [Klar.Validate](Klar-Validate) measure
+as they always do (`minLength` counts the characters without the spaces around
+them), while the value saved keeps those spaces.
+
+    Spec.password "Password" |> Spec.required |> Spec.rules [ Validate.minLength 12 ]
+
+-}
+password : String -> Spec String (Maybe String)
+password =
+    Core.password
+
+
 {-| A number. Empty is `Nothing`. Add `required`, `range` or `whole`.
 -}
 number : String -> Spec (Maybe Float) (Maybe Float)
@@ -747,8 +767,8 @@ and the form never saves `Nothing` over it behind the user's back. The field
 follows its own timing, also for a loaded value: an error that more typing
 cannot fix (a wrong check digit, a character that does not belong, too many
 characters) shows at the field at once; a value that is only too short is quiet
-until the user leaves the field or presses Save, which shows it at the field and
-in the summary. To show every problem of a loaded record at once, reveal them
+until the user leaves the field (which shows it at the field) or presses Save
+(at the field and in the summary). To show every problem of a loaded record at once, reveal them
 after loading (the `Cmd`, a focus on the summary, can be dropped):
 
     loaded : Customer -> Form.State ()
