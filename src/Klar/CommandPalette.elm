@@ -96,7 +96,10 @@ Quick path: `init`, `open`, `update`, `view`, `close`, `isOpen`
 
 Picking an item closes the palette, gives focus back to its opener and sends the
 item's own message (a message that moves focus, such as one that opens a drawer,
-wins). `Escape` and a click outside close it without running anything. The palette is a modal
+wins). That holds however the item is picked: `Enter`, a click, or a script's
+`click()` on its `option` element, so the item's message (one that navigates
+included) need not call `close`. `Escape` and a click outside close it without running
+anything. The palette is a modal
 dialog: `view` returns an [`Overlay`](Klar-Overlay#Overlay), and while it is open
 the page behind it is inert.
 Pressing the shortcut again while the palette is open starts over with an empty
@@ -1354,26 +1357,19 @@ viewEntry toMsg config state words isActive placed =
     -- The click goes first to the inner element, which closes the palette
     -- and gives focus back, and then bubbles to the outer one, which sends
     -- the application's message: a message that moves focus (it opens a
-    -- drawer) comes last and wins.
+    -- drawer) comes last and wins. The inner element is the `option` (with
+    -- its id), so a click on the option itself, also a synthetic
+    -- `option.click()` from a script or a test, always closes the palette.
     let
         disabled =
             data.disabled /= Nothing
     in
     Html.div
         ([ Internal.cls [ "klar-palette__row" ]
-         , Attr.id (optionId state.id placed.index)
-         , Attr.attribute "role" "option"
-         , Attr.attribute "aria-selected"
-            (if isActive then
-                "true"
-
-             else
-                "false"
-            )
+         , Attr.attribute "role" "none"
          ]
             ++ (if disabled then
-                    -- seen and found, but it runs nothing and stays open
-                    [ Attr.attribute "aria-disabled" "true" ]
+                    []
 
                 else
                     [ Events.onClick data.onSelect ]
@@ -1393,9 +1389,19 @@ viewEntry toMsg config state words isActive placed =
                   else
                     ""
                 ]
+             , Attr.id (optionId state.id placed.index)
+             , Attr.attribute "role" "option"
+             , Attr.attribute "aria-selected"
+                (if isActive then
+                    "true"
+
+                 else
+                    "false"
+                )
              ]
                 ++ (if disabled then
-                        []
+                        -- seen and found, but it runs nothing and stays open
+                        [ Attr.attribute "aria-disabled" "true" ]
 
                     else
                         [ Events.onClick (toMsg Picked)
