@@ -864,11 +864,14 @@ chartAriaValueTests =
                 ]
             )
             scales
-            ++ [ test "a gauge value that is not a number counts as the start of the scale" <|
+            ++ [ test "a gauge value that is not a number is no value: an image named by the empty text, never a meter at 0" <|
                     \_ ->
                         inside (Chart.gauge [ Chart.range 0 10 ] (0 / 0))
-                            |> Query.find (valueAttributes { name = "", low = 0, high = 10, value = 0, min = "0", max = "10", now = "0" })
-                            |> Query.has []
+                            |> Expect.all
+                                [ Query.find [ Selector.attribute (Attr.attribute "role" "img"), Selector.attribute (Attr.attribute "aria-label" "Gauge. No value") ]
+                                    >> Query.has []
+                                , Query.findAll [ meterRole ] >> Query.count (Expect.equal 0)
+                                ]
                , test "a gauge still has the readable value as its text" <|
                     \_ ->
                         inside (Chart.gauge [ Chart.range 0 1000000, Chart.unit "kr" ] 500000)
