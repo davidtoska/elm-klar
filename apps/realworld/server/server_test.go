@@ -7,14 +7,18 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
 type fixture struct {
 	t       *testing.T
 	db      *sql.DB
+	app     *klar.App[*account]
 	handler http.Handler
 	path    string
 }
@@ -22,15 +26,15 @@ type fixture struct {
 func setup(t *testing.T) *fixture {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "test.sqlite")
-	db, err := openStore(path)
+	app, err := newApp(path, os.DirFS("../public"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { db.Close() })
-	if err = seed(db); err != nil {
+	t.Cleanup(func() { app.Close() })
+	if err = seed(app.DB()); err != nil {
 		t.Fatal(err)
 	}
-	return &fixture{t, db, newServer(db, "../public"), path}
+	return &fixture{t, app.DB(), app, app, path}
 }
 func (f *fixture) call(method, path, token string, body any, status int) map[string]json.RawMessage {
 	f.t.Helper()
@@ -264,17 +268,16 @@ func TestPersistenceAfterReopen(t *testing.T) {
 	f := setup(t)
 	token := f.login("alex")
 	a := readArticle(t, f.call("POST", "/api/articles", token, payload("Persistent article"), 201))
-	f.db.Close()
-	db, err := openStore(f.path)
+	f.app.Close()
+	app, err := newApp(f.path, os.DirFS("../public"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
-	if err = seed(db); err != nil {
+	defer app.Close()
+	if err = seed(app.DB()); err != nil {
 		t.Fatal(err)
 	}
-	f.db = db
-	f.handler = newServer(db, "../public")
+	f.db, f.app, f.handler = app.DB(), app, app
 	saved := readArticle(t, f.call("GET", "/api/articles/"+a.Slug, token, nil, 200))
 	if saved.Body != a.Body {
 		t.Fatal("lost saved body")

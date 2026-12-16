@@ -2,17 +2,12 @@
 package main
 
 import (
-	"context"
 	"flag"
 	"fmt"
 	"log"
 	"net"
-	"net/http"
 	"os"
-	"os/signal"
 	"path/filepath"
-	"syscall"
-	"time"
 )
 
 func main() {
@@ -27,34 +22,20 @@ func main() {
 	if err := os.MkdirAll(filepath.Dir(*dbPath), 0755); err != nil {
 		log.Fatal(err)
 	}
-	store, err := openStore(*dbPath)
+	app, err := newApp(*dbPath, os.DirFS(*public))
 	if err != nil {
 		log.Fatal(err)
 	}
-	defer store.Close()
-	if err := seed(store); err != nil {
+	defer app.Close()
+	if err := seed(app.DB()); err != nil {
 		log.Fatal(err)
 	}
 	listener, err := net.Listen("tcp", *addr)
 	if err != nil {
 		log.Fatal(err)
 	}
-	server := &http.Server{Handler: newServer(store, *public), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	drained := make(chan struct{})
-	go func() {
-		defer close(drained)
-		<-ctx.Done()
-		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		_ = server.Shutdown(shutdown)
-	}()
 	fmt.Printf("Klar RealWorld: http://%s\n", listener.Addr())
-	if err := server.Serve(listener); err != nil && err != http.ErrServerClosed {
+	if err := app.Serve(listener); err != nil {
 		log.Fatal(err)
 	}
-	// Serve returns when a shutdown starts; wait for the in-flight requests before the
-	// deferred database close.
-	<-drained
 }

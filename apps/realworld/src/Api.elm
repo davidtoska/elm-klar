@@ -5,6 +5,8 @@ import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
 import Klar.Form.Submission as Submission
 import Klar.Remote as Remote
+import Task
+import Time
 
 
 type alias Profile =
@@ -96,15 +98,33 @@ get path decoder receive =
 
 request : String -> String -> Maybe E.Value -> Decoder a -> (Result Error a -> msg) -> Cmd msg
 request method path body decoder receive =
-    Http.request
-        { method = method
-        , headers = []
-        , url = "/api" ++ path
-        , body = Maybe.map Http.jsonBody body |> Maybe.withDefault Http.emptyBody
-        , expect = Http.expectStringResponse receive (resolve decoder)
-        , timeout = Just 15000
-        , tracker = Nothing
-        }
+    if method == "GET" then
+        Http.request
+            { method = method
+            , headers = []
+            , url = "/api" ++ path
+            , body = Http.emptyBody
+            , expect = Http.expectStringResponse receive (resolve decoder)
+            , timeout = Just 15000
+            , tracker = Nothing
+            }
+
+    else
+        -- The server wants an Idempotency-Key on every change a browser makes. A change
+        -- the user cannot resend from a form gets one made from the method, path and moment.
+        Time.now
+            |> Task.andThen
+                (\now ->
+                    Http.task
+                        { method = method
+                        , headers = [ Http.header "Idempotency-Key" (method ++ path ++ "@" ++ String.fromInt (Time.posixToMillis now)) ]
+                        , url = "/api" ++ path
+                        , body = Maybe.map Http.jsonBody body |> Maybe.withDefault (Http.stringBody "application/json" "")
+                        , resolver = Http.stringResolver (resolve decoder)
+                        , timeout = Just 15000
+                        }
+                )
+            |> Task.attempt receive
 
 
 {-| A create (POST) the user may send again: it carries an `Idempotency-Key`, so the

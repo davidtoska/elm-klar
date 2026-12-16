@@ -10,27 +10,6 @@ import (
 	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
-// openStore opens the database and runs the migrations with klar-go. Only the database is
-// used: the rest of klar-go cannot serve this app's wire format yet (FINDINGS.md "klar-go").
-func openStore(path string) (*sql.DB, error) {
-	app, err := klar.Open(klar.Config[*account]{
-		Name: "conduit", Database: path, Migrations: migrations,
-		LoadUser:    func(klar.DB, int64) (*account, error) { return nil, sql.ErrNoRows },
-		Credentials: func(klar.DB, string) (int64, string, error) { return 0, "", sql.ErrNoRows },
-		Session:     func(*klar.Ctx[*account]) (any, error) { return nil, nil },
-	})
-	if err != nil {
-		return nil, err
-	}
-	return app.DB(), nil
-}
-
-// account satisfies klar.Account; it is never signed in, the app's own sessions are used.
-type account struct{}
-
-func (*account) Can(string) bool   { return false }
-func (*account) AuditName() string { return "" }
-
 type Profile struct {
 	Username  string `json:"username"`
 	Bio       string `json:"bio"`
@@ -64,16 +43,16 @@ type Comment struct {
 	Author    Profile `json:"author"`
 }
 
-func profile(db *sql.DB, id, viewer int64) (p Profile, err error) {
+func profile(db klar.DB, id, viewer int64) (p Profile, err error) {
 	err = db.QueryRow(`SELECT username,bio,image,EXISTS(SELECT 1 FROM follows WHERE follower_id=? AND author_id=users.id) FROM users WHERE id=?`, viewer, id).Scan(&p.Username, &p.Bio, &p.Image, &p.Following)
 	return
 }
-func user(db *sql.DB, id int64, token string) (u User, err error) {
+func user(db klar.DB, id int64, token string) (u User, err error) {
 	u.Token = token
 	err = db.QueryRow(`SELECT username,email,bio,image FROM users WHERE id=?`, id).Scan(&u.Username, &u.Email, &u.Bio, &u.Image)
 	return
 }
-func article(db *sql.DB, id, viewer int64) (a Article, err error) {
+func article(db klar.DB, id, viewer int64) (a Article, err error) {
 	var author int64
 	err = db.QueryRow(`SELECT slug,title,description,body,created,updated,author_id,(SELECT COUNT(*) FROM favorites WHERE article_id=articles.id),EXISTS(SELECT 1 FROM favorites WHERE article_id=articles.id AND user_id=?) FROM articles WHERE id=?`, viewer, id).Scan(&a.Slug, &a.Title, &a.Description, &a.Body, &a.CreatedAt, &a.UpdatedAt, &author, &a.FavoritesCount, &a.Favorited)
 	if err != nil {

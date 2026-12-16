@@ -84,7 +84,7 @@ Unsaved drafts survive failed HTTP requests and guarded in-app/history navigatio
 They are in memory: a browser reload, tab close or server/browser crash does not
 restore an unpublished draft. Updates use the last successful write; there is no
 multi-user conflict resolution. A failed connection after a successful create can
-leave an uncertain outcome; creates do not have idempotency keys. These are app
+leave an uncertain outcome; every change carries an Idempotency-Key, so a repeat is replayed. These are app
 boundaries, not claimed library guarantees.
 
 ## Verify
