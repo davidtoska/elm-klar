@@ -20,6 +20,7 @@ view : (Msg id -> msg) -> List (Attribute id msg) -> State id -> Html msg
 value : State id -> Maybe id
 setValue : Maybe id -> State id -> State id
 setOption : Option id -> State id -> State id
+chosenOption : State id -> Maybe (Option id)
 clear : State id -> State id
 query : State id -> String
 isOpen : State id -> Bool
@@ -274,6 +275,22 @@ current options do not contain it. Use it for a saved value with a server
 search, where the options are only the latest hits.
 
     Select.setOption (Select.option "c-42" "Contoso Ltd") model.customer
+
+### `chosenOption`
+
+```elm
+chosenOption : State id -> Maybe (Option id)
+```
+
+The option of the chosen value: the one the user picked (the "Create" row's
+option has the typed text as its label) or the one given with `setOption`.
+With `serverSearch` the options are only the latest hits, so the chosen one
+leaves them at the next search; this is the way to read its label without a list
+of your own. `Nothing` when nothing is chosen, or when the value came from
+`setValue` with no option for it.
+
+    Select.chosenOption model.customer
+        |> Maybe.map Select.optionLabel
 
 ### `clear`
 

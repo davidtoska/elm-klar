@@ -182,6 +182,14 @@ to `month`, with the same view call and the same fetch on a new `visibleRange`:
         in
         ( { model | grid = grid }, fetchBookings (TimeGrid.visibleRange grid) )
 
+The grid draws no toolbar, title or Previous and Next buttons in any span, the month
+included: the period shown is the application's, set from its own controls (a
+`Klar.Toolbar`, a `Klar.Calendar`) with `showPrevious`, `showNext`, `showDate` and
+`setSpan`, each followed by a fetch of the new `visibleRange`, as `NextWeek` above.
+The keyboard still goes past the edge of the period without them (PageUp and
+PageDown, and an arrow out of the shown days, show the period before or after), so
+compare `visibleRange` after every `update` as above, and fetch when it changes.
+
 A calendar that only shows a date per record (planned arrivals) is a read-only month of
 `AllDay` events, started with `TimeGrid.init "arrivals" |> TimeGrid.setSpan (TimeGrid.month Time.Mon)`:
 

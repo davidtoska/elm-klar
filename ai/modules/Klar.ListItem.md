@@ -23,6 +23,7 @@ avatar : String -> Attribute msg
 leading : Html msg -> Attribute msg
 trailing : List (Html msg) -> Attribute msg
 accent : Theme.Tone -> Attribute msg
+highlight : String -> Attribute msg
 
 -- Row behavior
 onClick : msg -> Attribute msg
@@ -238,6 +239,26 @@ and `Danger` have colors of their own. A color says nothing to a screen reader,
 so the status must also be in the text of the row (the `meta` or the
 `secondary` line); in the high-contrast mode of Windows the strip is drawn in
 the color of the text.
+
+### `highlight`
+
+```elm
+highlight : String -> Attribute msg
+```
+
+Marks where the search text matched in the title, for a list of search
+results: the same marks as [`Search.highlight`](Klar.Search.md#highlight) (case and
+diacritics ignored, every word of the query, a `<mark class="klar-highlight">` for
+each part). The title stays text: its tooltip, and the name a screen reader reads
+for the row, are the whole title as before. Only the title is marked, not the
+`secondary` or `meta` text. The default is `""`, which marks nothing.
+
+    ListItem.view
+        [ ListItem.avatar customer.name
+        , ListItem.href ("#/customers/" ++ customer.id)
+        , ListItem.highlight model.searchText
+        ]
+        customer.name
 
 ## Row behavior
 

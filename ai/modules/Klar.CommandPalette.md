@@ -147,7 +147,10 @@ Quick path: `init`, `open`, `update`, `view`, `close`, `isOpen`
 
 Picking an item closes the palette, gives focus back to its opener and sends the
 item's own message (a message that moves focus, such as one that opens a drawer,
-wins). `Escape` and a click outside close it without running anything. The palette is a modal
+wins). That holds however the item is picked: `Enter`, a click, or a script's
+`click()` on its `option` element, so the item's message (one that navigates
+included) need not call `close`. `Escape` and a click outside close it without running
+anything. The palette is a modal
 dialog: `view` returns an [`Overlay`](Klar.Overlay.md#overlay), and while it is open
 the page behind it is inert.
 Pressing the shortcut again while the palette is open starts over with an empty

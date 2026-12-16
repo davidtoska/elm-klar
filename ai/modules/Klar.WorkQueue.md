@@ -28,6 +28,7 @@ query : State -> String
 -- Attributes
 type Attribute record id msg  -- opaque: no constructors are exposed
 meta : (record -> List { text : String, tone : Maybe Theme.Tone }) -> Attribute record id msg
+assignee : (record -> Maybe String) -> Attribute record id msg
 onKey :
     List { keys : Shortcut.Keys, label : String, onPress : id -> msg }
     -> Attribute record id msg
@@ -73,7 +74,8 @@ retain the application's business rules and busy/error states. The queue never
 approves anything on a navigation key.
 
 Each row can end with the short facts the person scans the queue for (an SLA state,
-a severity, an amount, an age) with `meta`, and the selected row can take the
+a severity, an amount, an age) with `meta`, and who it is assigned to with `assignee`
+(a small avatar after the facts), and the selected row can take the
 application's own keys (Enter opens, `a` assigns) with `onKey`:
 
     import Klar.Shortcut as Shortcut
@@ -98,7 +100,8 @@ application's own keys (Enter opens, `a` assigns) with `onKey`:
         model.queue
 
 Arrow keys, j/k, Home and End move selection and focus inside the list. Tab leaves
-the list for the detail pane. Search matches loaded titles, summaries and `meta` texts,
+the list for the detail pane. Search matches loaded titles, summaries, `meta` texts and
+`assignee` names,
 preserves their order and does not erase the selection. A selected record missing
 after a refresh is reported, never silently replaced with another record. The detail
 pane is keyed by id, so native form state cannot leak between records. All remote
@@ -257,6 +260,25 @@ description (`aria-describedby`), so a screen reader says the title first and ea
 fact once. The colour is not announced, so put the meaning in the text ("Overdue").
 Search also matches the facts. An empty list draws nothing.
 
+### `assignee`
+
+```elm
+assignee : (record -> Maybe String) -> Attribute record id msg
+```
+
+The name of the person a record is assigned to, drawn as a small
+[`Klar.Avatar`](Klar.Avatar.md) with the initials after the `meta` facts at the end of
+the row (the same name-only avatar as [`ListItem.avatar`](Klar.ListItem.md#avatar)).
+`Nothing`, or a blank name, draws nothing: an unassigned record has no avatar. No
+assignee by default.
+
+    WorkQueue.assignee (\ticket -> Maybe.map .name ticket.assignee)
+
+The name is not written out in the row (the row stays one line of facts), so it is
+the avatar's tooltip, and a screen reader hears "Assigned to Ada Lovelace" once,
+with the facts, as part of the row's description. Search also matches the name.
+Like `meta` it is text, never a control: assigning belongs in `detail` or `onKey`.
+
 ### `onKey`
 
 ```elm
@@ -304,7 +326,8 @@ check them.
 searchable : Attribute record id msg
 ```
 
-Adds a search field for loaded titles, summaries and `meta` texts. Off by default.
+Adds a search field for loaded titles, summaries, `meta` texts and `assignee`
+names. Off by default.
 
 ### `onLoadMore`
 

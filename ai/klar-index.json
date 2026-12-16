@@ -1021,9 +1021,9 @@
         "set",
         "setOption",
         "setOptions",
+        "chosenOption",
         "get",
-        "query",
-        "rawFiles"
+        "query"
       ],
       "related": [
         "Klar.Form.Spec",
@@ -1704,8 +1704,10 @@
       "related": [
         "Klar.Table",
         "Klar.CheckboxGroup",
+        "Klar.Color",
         "Klar.Field",
         "Klar.Switch",
+        "Klar.Tag",
         "Klar.Theme"
       ],
       "keywords": [
@@ -2158,8 +2160,8 @@
         "value",
         "setValue",
         "setOption",
-        "clear",
-        "query"
+        "chosenOption",
+        "clear"
       ],
       "related": [
         "Klar.Locale",
@@ -3230,6 +3232,7 @@
         "Klar.ContextMenu",
         "Klar.ErrorState",
         "Klar.Locale",
+        "Klar.Search",
         "Klar.Table"
       ],
       "keywords": [
@@ -3359,12 +3362,13 @@
         "setSelected",
         "query",
         "meta",
-        "onKey"
+        "assignee"
       ],
       "related": [
-        "Klar.Shortcut",
-        "Klar.Badge",
         "Klar.ListItem",
+        "Klar.Shortcut",
+        "Klar.Avatar",
+        "Klar.Badge",
         "Klar.ShortcutHelp",
         "Klar.Table"
       ],
@@ -4881,7 +4885,7 @@
       "group": "Text and change",
       "purpose": "A reply thread with safe Markdown, exact timestamps and a draft that survives failed posting, refreshes and late acknowledgements.",
       "whenToUse": "people discuss a case, order or document and need replies in context.",
-      "whenNot": "the history is only immutable system changes with no discussion (use `Klar.AuditLog`; a few status changes between comments are `event` lines here), or the comments are a flat list with no replies, such as the comments under an article (compose Klar.RemoteView with Klar.Card).",
+      "whenNot": "the history is only immutable system changes with no discussion (use `Klar.AuditLog`; a few status changes between comments are `event` lines here), or the comments are a flat list with no replies, such as the comments under an article (compose Klar.RemoteView with Klar.Card). This component has no author link: for comments with profile links, render each comment yourself inside a `Card` with a Klar.Link on the author's name.",
       "state": [
         "State"
       ],
@@ -4910,6 +4914,7 @@
       "related": [
         "Klar.Menu",
         "Klar.Card",
+        "Klar.Link",
         "Klar.RemoteView",
         "Klar.ShowMore"
       ],
@@ -5099,13 +5104,13 @@
       ],
       "related": [
         "Klar.Stat",
+        "Klar.Table",
         "Klar.Theme",
         "Klar.Color",
         "Klar.Icon",
         "Klar.Locale",
         "Klar.Progress",
-        "Klar.Remote",
-        "Klar.Table"
+        "Klar.Remote"
       ],
       "keywords": [
         "chart",

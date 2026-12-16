@@ -113,6 +113,12 @@ Quick path: `column`, `init`, `update`, `move`, `applyMove`, `view`
         }
         model.board
 
+The stage titles are not kept in the `State`: the board reads them from the columns you
+pass to `view` on every render, so build the columns in your `view` from the current
+language (`Kanban.column Todo (Locale.pick locale { en = "To do", nb = "Å gjøre" }) cards`,
+with the locale of your `Settings`) and a language switch changes every heading, count,
+button name and status message at once, with no re-init. Only the ids are stored.
+
 Make columns with `column`; `limit` validates a non-negative capacity and `withLimit`
 attaches it. A full column refuses incoming cards, while cards already there may
 be reordered or moved out, even if a server update put the count over the limit.

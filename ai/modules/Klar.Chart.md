@@ -55,6 +55,7 @@ tone : Theme.Tone -> Attribute msg
 settings : Settings.Settings -> Attribute msg
 unit : String -> Attribute msg
 valueFormat : (Float -> String) -> Attribute msg
+showTable : Attribute msg
 
 -- Line and bar charts
 categories : List String -> Attribute msg
@@ -202,7 +203,7 @@ written as markup: Elm escapes it.
 
 A line, bar or donut chart is a `role="img"` with a text alternative ("Line
 chart. Orders per month. 2 series, 4 points"), followed by a visually hidden
-data table, so the numbers are never only in the picture. The table is one table
+data table (visible with `showTable`), so the numbers are never only in the picture. The table is one table
 with a row per category (a scatter: per point; a heat map: per row), up to 1,000 rows: a week of hourly
 points is 168 rows, and a screen reader's table keys reach every one and hear the
 real count. Past 1,000 rows (where a line is drawn from buckets, see `line`) the
@@ -813,6 +814,27 @@ percentages and other units. When it is set, `unit` is not added.
 
 The default writes numbers with the separators of the language of `settings`, with as many
 decimals as the number needs, and shortens large axis values ("2.5M").
+
+### `showTable`
+
+```elm
+showTable : Attribute msg
+```
+
+Shows the chart's data table below the plot, for a plan or a report that wants
+the numbers on the page next to the picture. It is the same single table that is
+otherwise visually hidden (same caption, headers, rows and the 1,000 row bound), now
+drawn with borders and a header row. It replaces the hidden table, it is not a
+second one, so a screen reader reads the numbers once. Applies to every chart that
+has a data table (line, bar, combo, donut, scatter, heat map). For rows to sort,
+page or export, use [Klar.Table](Klar.Table.md) instead.
+
+    Chart.line
+        [ Chart.title "Orders per month"
+        , Chart.categories [ "Jan", "Feb", "Mar" ]
+        , Chart.showTable
+        ]
+        [ Chart.series "Orders" [ 12, 18, 15 ] ]
 
 ## Line and bar charts
 

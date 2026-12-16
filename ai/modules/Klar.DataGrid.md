@@ -171,11 +171,11 @@ Quick path: `init`, `update`, `view` with `rowId` (required: without it the grid
         Grid.columnId "sku"
 
     -- price and stock likewise
-    gridAttributes model =
+    gridAttributes page =
         [ Grid.ariaLabel "Price list"
-        , Grid.settings model.settings
+        , Grid.settings page.settings
         , Grid.rowId Ids.string .sku
-        , Grid.remote model.products
+        , Grid.remote page.products
         , Grid.onRetry RetryProducts
         , Grid.columns
             [ Grid.text sku { header = "SKU", get = .sku, set = \v p -> { p | sku = v } } |> Grid.readOnly
@@ -1106,8 +1106,8 @@ whole save) is the application's to show, beside the save button.
         , Cmd.none
         )
 
-    Saved sent (Err (Refused found)) ->
-        -- found : List { field : String, message : String }, decoded from the 422
+    Saved sent (Err found) ->
+        -- found (the 422 the server refused with) : List { field : String, message : String }, decoded from the 422
         ( { model | grid = Grid.rejected (gridAttributes model) (List.filterMap (cellOf sent) found) model.grid }
         , Cmd.none
         )

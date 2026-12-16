@@ -767,6 +767,26 @@ look.
     AppShell.banner
         (Alert.view [ Alert.banner, Alert.tone Warning ] "Maintenance tonight at 22:00.")
 
+No banner by default. When there is nothing to say, leave the attribute out: the
+attributes are a list, so add the banner only when there is one.
+
+    AppShell.view
+        ([ AppShell.brand (Html.text "Orders") ]
+            ++ (case model.notice of
+                    Just notice ->
+                        [ AppShell.banner (Alert.view [ Alert.banner, Alert.tone Warning ] notice) ]
+
+                    Nothing ->
+                        []
+               )
+        )
+        [ viewPage model ]
+
+The banner's wrapper is a plain block, never a landmark or a live region, so
+`AppShell.banner (Html.text "")` adds nothing a screen reader hears and takes no
+room (the empty wrapper is hidden). A banner that appears is announced by what it
+holds: an `Alert` with a warning or error tone is `role="alert"`.
+
 ## Sidebar
 
 ### `sidebar`

@@ -72,6 +72,42 @@ such a box sends `True`, because that is what "select all" is expected to do.
         , Checkbox.onCheck AllOrdersToggled
         ]
 
+A checkbox has no colour of its own. For a list of layers or calendars, each with
+a colour of its own, use a bare checkbox with `ariaLabel` and put a
+[Klar.Tag](Klar.Tag.md) with `Tag.color` (a dot in a colour from your data, see
+[Klar.Color](Klar.Color.md)) beside it. The tag's label names the layer, so the
+colour is never the only information.
+
+    import Html
+    import Klar.Checkbox as Checkbox
+    import Klar.Color as Color
+    import Klar.Tag as Tag
+
+    type Msg
+        = LayerToggled Int Bool
+
+    type alias Layer =
+        { id : Int, name : String, color : String, visible : Bool }
+
+    layerRow : Layer -> Html.Html Msg
+    layerRow layer =
+        Html.div []
+            [ Checkbox.view
+                [ Checkbox.ariaLabel ("Show " ++ layer.name)
+                , Checkbox.checked layer.visible
+                , Checkbox.onCheck (LayerToggled layer.id)
+                ]
+            , Tag.view
+                (case Color.hex layer.color of
+                    Just color ->
+                        [ Tag.color color ]
+
+                    Nothing ->
+                        []
+                )
+                layer.name
+            ]
+
 The hint and the error message are drawn under the label, or beside the box when
 there is no label (then the checkbox needs `ariaLabel`). Both are joined to the
 checkbox with `aria-describedby`, so a screen reader reads the error with the checkbox (it is not announced on its own), and the

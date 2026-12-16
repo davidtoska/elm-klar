@@ -57,7 +57,26 @@ gallery first used. If you built against a source checkout, change these before 
 - A gauge or meter with no value (`0 / 0`) draws a neutral ring and is an image named by
   its text ("No value" or `Chart.emptyText`) instead of a meter at 0.
 
+- ServerList's `save` holds only the user's own views: locked (shared) views are left
+  out, and `SavedViews.changes` never deletes one. Store the default view's name per user
+  apart from `save`.
+- A `CommandPalette` option is the inner `.klar-palette__item` (its row is `role="none"`),
+  so a click on the option, also a script's `click()`, always closes the palette.
+- A `SegmentedControl` segment's label has the id `<id>-option-<index>`.
+
 ### Foundations and components
+
+- New in run 37: `Chart.showTable` (the chart's own data table drawn visibly below it, the
+  same single table), `ListItem.highlight` (marks the search text in a row's title as
+  `Search.highlight` does), `WorkQueue.assignee` (an initials avatar of the assignee),
+  `Form.chosenOption` and `Select.chosenOption` (the option of the chosen value, readable
+  after a server search replaced the hits). A failed upload's server messages show one per
+  line through `Remote.withDetail`; an empty `AppShell.banner` takes no room; the rule
+  match count is one line. Docs: `Table.unpaged` for short lists and a fixed-table recipe,
+  TimeGrid driven from the app's own controls, Kanban titles read at view time,
+  `Shortcut.subscription` vs `AppShell.shortcuts`, the address names ServerList reads.
+  Test helper: `page.setViewport` / `page.resetViewport` in `scripts/lib/browser.mjs`.
+  A table row's Shift+F10 menu opens without scrolling a wide table sideways.
 
 - New in run 36: `ListItem.contextMenu` (a list row opens a `ContextMenu` while the list
   stays `ul > li`), `Splitter.stackBelow` (below a width of the splitter itself the panes

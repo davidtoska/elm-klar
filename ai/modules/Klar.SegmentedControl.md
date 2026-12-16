@@ -280,6 +280,13 @@ control (when no segment can take the focus, the group gets it). It is also the
 without an id it is made from the label and the texts of the segments, and two
 controls with the same label and the same texts on one page need an id each.
 
+Every segment also has an id of its own that never changes with the selection:
+`<id>-option-<index>`, where the index counts the segments of `options` from 0
+(`period-option-0`, `period-option-1` ...). It is on the segment's `label`, so a test
+or a script clicks it to choose that segment. The radio input inside carries `<id>`
+itself while it is the chosen (or first choosable) segment and `<id>-<index>`
+otherwise; do not use those two for anything but focus.
+
 ## Look and behavior
 
 ### `size`

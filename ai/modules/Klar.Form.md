@@ -26,6 +26,7 @@ init : Form step fields values -> State step
 set : Field c -> c -> State step -> State step
 setOption : Field (Maybe id) -> Select.Option id -> State step -> State step
 setOptions : Field (List id) -> List (Select.Option id) -> State step -> State step
+chosenOption : Field (Maybe id) -> State step -> Maybe (Select.Option id)
 get : Field c -> State step -> c
 query : Field c -> State step -> String
 rawFiles : Field (List FileDrop.FileInfo) -> State step -> List File.File
@@ -514,7 +515,8 @@ runs at once ("the end date is after the start date"), on the step of its field;
 (or `autocomplete` the attribute `Autocomplete.serverSearch`, or `transfer` the
 attribute `Transfer.serverSearch`), fetch the options when `query` changes, and
 load a saved value with `setOption` (the saved values of a `multiSelect` or a
-`transfer` with `setOptions`), so its label shows before the first search. In
+`transfer` with `setOptions`), so its label shows before the first search. The option the user picked
+stays readable with `chosenOption` after the next search replaced the hits. In
 the rows of a group every row has its own search; keep the hits by the search
 text: see `query`.
 
@@ -738,6 +740,49 @@ always keeps these labels.
         |> Form.setOptions fields.dependsOn
             (List.map (\service -> Select.option service.id service.name) saved.dependsOn)
         |> Form.markClean
+
+### `chosenOption`
+
+```elm
+chosenOption : Field (Maybe id) -> State step -> Maybe (Select.Option id)
+```
+
+The option of the value of a `choice` field: the one the user picked in a
+`select` or an `autocomplete`, or the one given with `setOption`, whichever
+control draws the field. With `Select.serverSearch` the options are only the
+latest hits, so the chosen one leaves them at the next search; the form keeps
+it, and this is the way to read its label (and its description, meta and the
+rest) without a list of your own. After `revert` or a switch to another control
+the form gives the value with the label it recorded (no description). It is
+`Nothing` when the field is empty and when the form never saw an option for
+the value: a value from `set` (load a saved value with `setOption`), or one
+picked in a `radio` or `segmented`, which draw all their options, so look the
+value up in them. For an `autocomplete` it carries the value and the text the
+user picked.
+
+    -- the name of the chosen customer, also after a new search replaced the hits
+    Form.chosenOption fields.customer model.form
+        |> Maybe.map Select.optionLabel
+        |> Maybe.withDefault ""
+
+The "Create" row gives the typed text as the label of its option, so the text
+to start a new record with is read here too. A form's select makes a key, not
+your value: draw it with `Select.creatable (\_ -> "new")`, and let the field's
+`Ids` read the key `"new"` as a value of your own (`newCustomer` here). Compare
+`get` before and after `update` to see that the row was just chosen:
+
+    if Form.get fields.customer state == Just newCustomer then
+        Form.chosenOption fields.customer state
+            |> Maybe.map Select.optionLabel
+            |> Maybe.withDefault ""
+
+    else
+        ""
+
+It follows the value: once the field is emptied (the clear button, `set
+Nothing`, `revert` to an empty field) it is `Nothing`, and a new search does
+not change it. To fetch the hits when the user types, compare `query` before
+and after `update` (see `query`).
 
 ### `get`
 
