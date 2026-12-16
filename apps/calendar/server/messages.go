@@ -47,6 +47,18 @@ var catalog = map[string][2]string{
 	"csvRepeats":          {"Repeats", "Gjentas"},
 	"csvYes":              {"Yes", "Ja"},
 	"csvNo":               {"No", "Nei"},
+	"fieldRequired":       {"Fill in this field.", "Fyll ut dette feltet."},
+	"fieldTooLong":        {"Use at most %d characters.", "Bruk høyst %d tegn."},
+	"tooShort":            {"An event lasts at least %d minutes.", "En hendelse varer minst %d minutter."},
+	"tooLong":             {"An event lasts at most %d days.", "En hendelse varer høyst %d dager."},
+	"ruleUnreadable":      {"This repeat rule cannot be read.", "Gjentakelsesregelen kan ikke leses."},
+	"countTooHigh":        {"Repeat at most %d times.", "Gjenta høyst %d ganger."},
+	"groupEmpty":          {"This group has no members.", "Gruppen har ingen medlemmer."},
+	"emailInvalid":        {"Use an email address.", "Bruk en e-postadresse."},
+	"tooManyGuests":       {"Invite at most %d people.", "Inviter høyst %d personer."},
+	"attendeeBusy":        {"%d guests are busy then.", "%d gjester er opptatt da."},
+	"calendarNotWritable": {"You may not add events to this calendar.", "Du kan ikke legge til hendelser i denne kalenderen."},
+	"attendeeOnly":        {"You are a guest: you may only reply.", "Du er gjest: du kan bare svare."},
 	"rangeOrder":          {"The end date is before the start date.", "Sluttdatoen er før startdatoen."},
 }
 

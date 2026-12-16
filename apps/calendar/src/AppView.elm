@@ -1,0 +1,142 @@
+module AppView exposing (view)
+
+{-| The shell's view: the signed-out page, the app shell with its navigation and overlays, and
+the page of the route. Moved out of `Main` (N9, B25).
+
+@docs view
+
+-}
+
+import Api exposing (User)
+import App exposing (Auth(..), Model, Msg(..), calendarShortcuts, contextFor, inviteCount, missingPermission)
+import Browser
+import Dialogs
+import Html exposing (Html)
+import Klar
+import Klar.AppShell as AppShell
+import Klar.Button as Button
+import Klar.Icon as Icon
+import Klar.Layout as Layout
+import Klar.Menu as Menu
+import Klar.Overlay as Overlay
+import Klar.Settings as Settings
+import Klar.Shortcut as Shortcut
+import Klar.SideNav as SideNav
+import Klar.Spinner as Spinner
+import Klar.Toast as Toast
+import Navigation
+import Page.Calendar.View as CalendarView
+import Page.Event as EventDetailPage
+import Page.Events as Events
+import Page.Import as Import
+import Page.Invitations as Invitations
+import Page.SignIn as SignIn
+import Page.Status as Status
+import Preferences
+import Route exposing (Page(..))
+import Time
+import Work
+
+
+view : Model -> Browser.Document Msg
+view model =
+    { title =
+        case ( Time.posixToMillis model.clock.now == 0, model.page ) of
+            ( True, _ ) ->
+                Route.title (Settings.locale model.settings) Route.Home
+
+            ( _, CalendarPage ) ->
+                CalendarView.periodTitle model.calendar ++ " · " ++ Route.title (Settings.locale model.settings) Route.Home
+
+            _ ->
+                Route.title (Settings.locale model.settings) model.route
+    , body =
+        [ Klar.stylesheetFor model.settings
+        , case ( Time.posixToMillis model.clock.now == 0, model.auth ) of
+            ( True, _ ) ->
+                Layout.container [ Layout.padding 8 ] [ Spinner.view [ Spinner.label "Loading" ] ]
+
+            ( _, Checking ) ->
+                Layout.container [ Layout.padding 8 ] [ Spinner.view [ Spinner.label "Loading" ] ]
+
+            ( _, SignedOut ) ->
+                SignIn.view model.settings model.demoUsers model.signIn |> Html.map SignInMsg
+
+            ( _, SignedIn user ) ->
+                viewShell user model
+        ]
+    }
+
+
+viewShell : User -> Model -> Html Msg
+viewShell user model =
+    let
+        ctx =
+            contextFor user model
+    in
+    AppShell.view
+        [ AppShell.state ShellMsg model.shell
+        , AppShell.settings model.settings
+        , AppShell.brand (AppShell.brandLink { name = "Northstar", href = "#/workplace", logo = Nothing })
+        , AppShell.sidebar (viewSidebar model)
+        , AppShell.userName user.name
+        , AppShell.userRole user.email
+        , AppShell.userMenu
+            (Menu.view UserMenuMsg
+                [ Menu.kebab "Account menu"
+                , Menu.alignEnd
+                , Menu.settings model.settings
+                , Menu.items (Preferences.menuItems Choose model.settings)
+                ]
+                model.userMenu
+            )
+        , AppShell.actions [ Button.view [ Button.ghost, Button.small, Button.icon Icon.logOut, Button.onClick SignOut ] "Sign out" ]
+        , AppShell.shortcuts (Shortcut.listen ShortcutMsg (calendarShortcuts model) model.shortcuts)
+        , AppShell.overlays (List.map (Overlay.map DialogsMsg) (Dialogs.overlays ctx model.dialogs) ++ [ Toast.view ToastMsg [] model.toasts ])
+        ]
+        [ case ( missingPermission model, model.page ) of
+            ( Just permission, _ ) ->
+                Status.noAccess ctx permission
+
+            ( Nothing, NotFoundPage ) ->
+                Status.notFound ctx
+
+            ( Nothing, EventPage ) ->
+                EventDetailPage.view ctx model.eventPage |> Html.map EventMsg
+
+            ( Nothing, CalendarPage ) ->
+                CalendarView.view ctx model.calendar |> Html.map CalendarMsg
+
+            ( Nothing, WorkplacePage ) ->
+                Work.viewWorkplace model.work |> Html.map WorkMsg
+
+            ( Nothing, InvitationsPage ) ->
+                Invitations.view ctx
+                    { invites = model.invites
+                    , inbox = Work.viewInbox model.work |> Html.map WorkMsg
+                    , onAnswer = \event status -> DialogsMsg (Dialogs.respond event status)
+                    , onRetry = Reload
+                    }
+
+            ( Nothing, EventsPage ) ->
+                Events.view ctx model.events |> Html.map EventsMsg
+
+            ( Nothing, ImportPage ) ->
+                Import.viewPage ctx
+                    { google = Work.viewGoogle model.work |> Html.map WorkMsg
+                    , import_ = model.import_
+                    , toMsg = ImportMsg
+                    }
+        ]
+
+
+viewSidebar : Model -> Html Msg
+viewSidebar model =
+    Layout.stack [ Layout.gap 4, Layout.padding 3 ]
+        (AppShell.sideNav ShellMsg [ SideNav.entries (Navigation.entries (inviteCount model)), SideNav.ariaLabel "Pages" ] model.shell
+            :: CalendarView.viewSidebar
+                { toMsg = CalendarMsg, onNewCalendar = DialogsMsg Dialogs.newCalendar, onSettings = DialogsMsg << Dialogs.settingsOf }
+                model.clock.today
+                model.clock.zone
+                model.calendar
+        )

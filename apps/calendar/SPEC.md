@@ -153,7 +153,7 @@ satisfy before a slice sets it to `built` (plan section 4 adds screen-specific l
 | 3 | `#/agenda/<date>` | Agenda | partial: a mode of the calendar page (`Agenda.elm`, `ListItem` rows); reads `api/occurrences` like the grid (N8a); right-click or menu key on a row (Open, Reply, Delete), "Load 30 more days" in pieces of 30 days; day headers of the grid open the day; Undo toast after a move or resize (client side, N10 makes it server side); missing: own route | N1, N8a |
 | 4 | `#/events` | Events list (ServerList, saved views, CSV, bulk cancel) | partial: N8b (16 Dec 2026) `ServerList` over `GET api/events` (search, sort of start, title, calendar, organiser, filters reply, calendar, room, repeats, conflict, organiser, period, page, the list in the address), four locked saved views (Unanswered, Without a room, I organise, Conflicts this week) plus the person's own through `api/saved-views/events`, CSV through `api/events/export.csv` offered as a download link for roles with `export.csv`; missing: bulk cancel (N13b), opening an event (N8c), date-range filter (the period filter or `from`/`to` in the address) | N8b |
 | 5 | `#/event/<cal>/<id>[?at=<startMs>]` | Event detail | partial: N8c (16 Dec 2026) `Page/Event.elm` over `GET api/events/<cal>/<id>`: title as subtitle under a stable h1 "Event", breadcrumbs, when in my zone and where the event is, the rule in words (`Recurrence.describe`, English and Norwegian) or "Repeats by a rule this page cannot show", rooms or "No room", place, visibility, status, my reply, the description as `Markdown`, the guests with their reply, a note, and their own time of day and zone (a `VirtualList` from 50 guests), the tally, a History tab (`AuditLog` with `Diff` for the changes); a private event is its time and "Private" only; no role or no such event is the Not found page; links from the details dialog ("Open the event page"), the agenda menu ("Open event page") and the title of every row of the events list; Back returns to the same week or list query; missing: my reply as a `SplitButton` (N15a), room "No room on this date" for skipped dates (N11a), `Edit` and `Delete` actions (N9, N10), Norwegian in the details dialog (N20) | N8c |
-| 6 | `#/event/new`, `.../edit` | Event editor (Form, recurrence, guests, room) | planned (a modal today) | N9, N11a, N14a |
+| 6 | `#/event/new`, `.../edit` | Event editor (Form, recurrence, guests, room) | planned (a modal today); the server half of N9 is in (B25, 16 Dec 2026: `POST`/`PATCH`/`DELETE api/events`, `GET .../edit`, `GET api/people`), the `Form` page is not | N9, N11a, N14a |
 | 7 | `.../find` | Find a time | planned | N14b |
 | 8 | `#/rooms`, `#/rooms/board/<site>/<date>` | Rooms board | planned | N12 |
 | 9 | `#/room-requests` | Room requests (WorkQueue) | planned | N12 |
@@ -211,6 +211,29 @@ at most 64 KB). The user menu has Language, Mode and Density radio items that sa
 the port (localStorage `northstar.preferences`) and `PUT api/preferences`, one save in flight at
 a time. Files moved without change: `routes_legacy.go`, `workplace_seed.go`,
 `workplace_snapshot.go`, `google_sync.go`; no Go file is over 600 lines.
+
+Added in N9, server half (B25, 16 Dec 2026), `events_write.go` and `people_api.go`:
+`POST api/events` (`calendar.write`, plus `room.book` when `rooms` is not empty; 201
+`{event, warnings}`), `PATCH api/events/<cal>/<id>` (scope `all` only; `version` required),
+`DELETE api/events/<cal>/<id>[?version=]` (sets `cancelled`, the occurrences stop being busy) and
+`GET api/events/<cal>/<id>/edit` (the stored event in the editor's shape, writers only). The body
+is the editor's shape: `calendarId` (default the own calendar), `title`, `eventType`
+(`default|outOfOffice|focus`), `allDay`, wall clock `start`/`end` (`YYYY-MM-DDTHH:MM`, no offset)
+in `zone`, or inclusive dates `from`/`to`, `rrule` (without `RRULE:`), `guests: [{email} or
+{group: "team:<name>" | "department:<name>"}, optional]`, `location`, `visibility`,
+`reminderMinutes`, `description`; the record stays Google-shaped. Rules: R1 (title 1-300, 5
+minutes to 31 days, zone known, rule parses, `COUNT` at most 730, at most 500 guests after
+groups expand to active members; 422 with `fields` by body key, `guests.<i>` per bad guest), R5
+(warning `attendeeBusy` with the addresses), R6 (a non-writer attendee gets 403 `attendeeOnly`,
+anyone else 404), R7 (a change of time, dates or rule resets the other guests' replies and their
+`occurrence_responses`, notifies them `event.timeChanged`, and the audit detail keeps the reply
+snapshot under `replies`; guests who are new get `event.invited`), R11 (409 `conflict` with
+`current` in the editor's shape). An address that is no user is an external guest
+(`event_attendees.external`). Migration 10 "notification codes" adds `code`, `entity`,
+`entity_id`, `occurrence_start`, `data`, `cause` to `notifications`; `notifyCode` writes them
+(the legacy `notify` keeps its name). `GET api/people?q=&groups=1` (`directory.read`): at most
+20 people `{email, name, title}` and, with `groups=1`, teams and departments `{kind, name, id,
+members}` whose name matches.
 
 Added in N5 (pure functions, no handler calls them yet): `server/rrule.go` and `rrule_parse.go`
 (a Go port of `Klar.Recurrence` on day numbers; `tests/RecurrenceParityTest.elm` and

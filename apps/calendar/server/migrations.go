@@ -179,6 +179,14 @@ ALTER TABLE work_employees ADD COLUMN version INTEGER NOT NULL DEFAULT 1;
 CREATE INDEX work_employee_site ON work_employees(site_id,name);
 CREATE INDEX work_employee_manager ON work_employees(manager_email);
 CREATE INDEX work_employee_team ON work_employees(team);`},
+	{name: "notification codes", sql: `
+ALTER TABLE notifications ADD COLUMN code TEXT NOT NULL DEFAULT '';
+ALTER TABLE notifications ADD COLUMN entity TEXT NOT NULL DEFAULT '';
+ALTER TABLE notifications ADD COLUMN entity_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE notifications ADD COLUMN occurrence_start INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE notifications ADD COLUMN data TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE notifications ADD COLUMN cause TEXT NOT NULL DEFAULT '';
+CREATE INDEX notification_cause ON notifications(cause);`},
 }
 
 // schemaVersion is the number of the last migration (health reports it).

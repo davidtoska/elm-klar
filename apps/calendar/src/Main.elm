@@ -11,40 +11,29 @@ shell for what it cannot do through `Out`.
 -}
 
 import Api exposing (User)
+import App exposing (Auth(..), Model, Msg(..), anyContext, calendarShortcuts, contextOf, inviteCount, isSignedIn, working)
+import AppView
 import Browser
 import Browser.Navigation as Nav
 import Clock
 import Context exposing (Context, Out(..))
 import Dialogs
-import Gcal exposing (Event)
-import Html exposing (Html)
-import Klar
 import Klar.AppShell as AppShell
-import Klar.Button as Button
 import Klar.Date as Date
-import Klar.Icon as Icon
-import Klar.Layout as Layout
 import Klar.Menu as Menu
-import Klar.Overlay as Overlay
-import Klar.Remote as Remote exposing (Problem, Remote)
+import Klar.Remote as Remote
 import Klar.Settings as Settings
 import Klar.Shortcut as Shortcut
-import Klar.SideNav as SideNav
-import Klar.Spinner as Spinner
 import Klar.Theme as Theme
 import Klar.Toast as Toast
 import Navigation
 import Page.Calendar as Calendar
-import Page.Calendar.View as CalendarView
 import Page.Event as EventDetailPage
 import Page.Events as Events
 import Page.Import as Import
-import Page.Invitations as Invitations
 import Page.SignIn as SignIn
-import Page.Status as Status
 import Preferences
 import Route exposing (Page(..), Route(..))
-import Time
 import Url exposing (Url)
 import Work
 
@@ -73,7 +62,7 @@ main =
     Browser.application
         { init = init
         , update = update
-        , view = view
+        , view = AppView.view
         , subscriptions =
             \model ->
                 Sub.batch
@@ -84,45 +73,6 @@ main =
         , onUrlRequest = AppShell.onUrlRequest ShellMsg
         , onUrlChange = AppShell.onUrlChange ShellMsg
         }
-
-
-
--- MODEL
-
-
-type Auth
-    = Checking
-    | SignedOut
-    | SignedIn User
-
-
-type alias Model =
-    { shell : AppShell.State Page
-    , page : Page
-    , route : Route
-    , key : Nav.Key
-    , clock : Clock.Model
-    , settings : Settings.Settings
-    , userMenu : Menu.State
-    , preferences : Preferences.Model
-    , auth : Auth
-    , signIn : SignIn.Model
-    , signingOut : Bool
-    , demoUsers : List User
-    , role : String
-    , permissions : List String
-    , people : List User
-    , invites : Remote (List Event)
-    , toasts : Toast.State Msg
-    , work : Work.Model
-    , calendar : Calendar.Model
-    , dialogs : Dialogs.Model
-    , shortcuts : Shortcut.State
-    , import_ : Import.Model
-    , events : Events.Model
-    , eventsQuery : String
-    , eventPage : EventDetailPage.Model
-    }
 
 
 init : Flags -> Url -> Nav.Key -> ( Model, Cmd Msg )
@@ -165,37 +115,6 @@ init flags url key =
       }
     , Cmd.batch [ Cmd.map ClockMsg clockCmd, Api.me GotMe, Api.config GotConfig ]
     )
-
-
-
--- MESSAGES
-
-
-type Msg
-    = ShellMsg AppShell.Msg
-    | ToastMsg Toast.Msg
-    | ClockMsg Clock.Msg
-    | GotConfig (Result Problem { googleClientId : String, demo : List User })
-      -- signing in and out
-    | GotMe (Result Problem User)
-    | SignInMsg SignIn.Msg
-    | SignOut
-    | SignedOutDone (Result Problem ())
-      -- the session and the person's choices
-    | GotSession (Result Api.Failure Api.Session)
-    | UserMenuMsg Menu.Msg
-    | Choose (Settings.Settings -> Settings.Settings)
-    | SavedPreferences (Result Api.Failure ())
-    | GotPeople (Result Problem (List User))
-    | GotInvites (Result Problem (List Event))
-    | Reload
-    | WorkMsg Work.Msg
-    | CalendarMsg Calendar.Msg
-    | DialogsMsg Dialogs.Msg
-    | ImportMsg Import.Msg
-    | EventsMsg Events.Msg
-    | EventMsg EventDetailPage.Msg
-    | ShortcutMsg Shortcut.Msg
 
 
 update : Msg -> Model -> ( Model, Cmd Msg )
@@ -366,7 +285,7 @@ update msg model =
             in
             ( { next | shell = AppShell.setPage (Navigation.entries (inviteCount next)) (Route.navPage model.page) model.shell }, Cmd.none )
 
-        Reload ->
+        App.Reload ->
             reloadAll model
 
         CalendarMsg inner ->
@@ -404,34 +323,6 @@ update msg model =
 -- UPDATE HELPERS
 
 
-{-| The keys of the calendar page (plan section 7): only while it is shown and someone is
-signed in. `Shortcut` does not fire them in a field or while a dialog is open.
--}
-calendarShortcuts : Model -> List (Shortcut.Shortcut Msg)
-calendarShortcuts model =
-    if model.page == CalendarPage && isSignedIn model then
-        let
-            on key label msg =
-                Shortcut.shortcut (Shortcut.char key) "Calendar" label (CalendarMsg msg)
-        in
-        [ on 'c' "Create event" Calendar.OpenNew
-        , on 't' "Today" Calendar.GoToday
-        , on 'j' "Next period" Calendar.GoNext
-        , on 'n' "Next period" Calendar.GoNext
-        , on 'k' "Previous period" Calendar.GoPrevious
-        , on 'p' "Previous period" Calendar.GoPrevious
-        , on 'd' "Day" (Calendar.SetMode "day")
-        , on 'x' "Work week" (Calendar.SetMode "workweek")
-        , on 'w' "Week" (Calendar.SetMode "week")
-        , on 'm' "Month" (Calendar.SetMode "month")
-        , on 'a' "Agenda" (Calendar.SetMode "agenda")
-        , Shortcut.shortcut (Shortcut.char 'r') "Calendar" "Refresh" Reload
-        ]
-
-    else
-        []
-
-
 andThen : (Model -> ( Model, Cmd Msg )) -> ( Model, Cmd Msg ) -> ( Model, Cmd Msg )
 andThen f ( model, cmd ) =
     let
@@ -449,13 +340,6 @@ lift set wrap ( sub, cmd, outs ) =
         |> andThen (applyOuts outs)
 
 
-{-| Answers reach the calendar and the dialogs whoever is signed in, as before the split.
--}
-anyContext : Model -> Context
-anyContext model =
-    contextOf model |> Maybe.withDefault (contextFor { name = "", email = "" } model)
-
-
 withContext : Model -> (Context -> ( Model, Cmd Msg )) -> ( Model, Cmd Msg )
 withContext model f =
     case contextOf model of
@@ -470,32 +354,6 @@ toast : Theme.Tone -> String -> Model -> ( Model, Cmd Msg )
 toast tone text model =
     Toast.push [ Toast.tone tone, Toast.message text ] model.toasts
         |> Tuple.mapBoth (\t -> { model | toasts = t }) (Cmd.map ToastMsg)
-
-
-{-| What every page is given, once someone is signed in.
--}
-contextOf : Model -> Maybe Context
-contextOf model =
-    case model.auth of
-        SignedIn user ->
-            Just (contextFor user model)
-
-        _ ->
-            Nothing
-
-
-contextFor : User -> Model -> Context
-contextFor user model =
-    { settings = model.settings
-    , user = user
-    , zone = model.clock.zone
-    , zoneName = model.clock.zoneName
-    , now = model.clock.now
-    , today = model.clock.today
-    , calendars = Calendar.entries model.calendar
-    , people = model.people
-    , permissions = model.permissions
-    }
 
 
 {-| Does what the pages asked for, in the order they asked. The dialogs take their own
@@ -538,19 +396,6 @@ applyOut out model =
 
         _ ->
             ( model, Cmd.none )
-
-
-isSignedIn : Model -> Bool
-isSignedIn model =
-    Maybe.map (\_ -> True) (contextOf model) |> Maybe.withDefault False
-
-
-{-| Signed in and not signing out: a request sent while the sign-out is on its way
-would be refused (401).
--}
-working : Model -> Bool
-working model =
-    isSignedIn model && not model.signingOut
 
 
 signedIn : User -> Model -> ( Model, Cmd Msg )
@@ -606,30 +451,6 @@ enterRoute alreadyThere model =
             ( model, Cmd.none )
 
 
-{-| The permission a page needs that the person lacks, once the session has said what they have.
--}
-missingPermission : Model -> Maybe String
-missingPermission model =
-    case model.page of
-        EventsPage ->
-            lacking "calendar.read" model
-
-        EventPage ->
-            lacking "calendar.read" model
-
-        _ ->
-            Nothing
-
-
-lacking : String -> Model -> Maybe String
-lacking permission model =
-    if List.isEmpty model.permissions || List.member permission model.permissions then
-        Nothing
-
-    else
-        Just permission
-
-
 {-| The events list was opened by an address, or by signing in on it.
 -}
 enterEvents : Bool -> Model -> ( Model, Cmd Msg )
@@ -661,116 +482,3 @@ reloadAll model =
 loadInvites : Model -> Cmd Msg
 loadInvites model =
     Api.events { calendarId = "primary", from = model.clock.today, to = Date.addDays 366 model.clock.today, zone = model.clock.zoneName } GotInvites
-
-
-inviteCount : Model -> Int
-inviteCount model =
-    List.length (Invitations.pending model.invites) + Work.unread model.work
-
-
-
--- VIEW
-
-
-view : Model -> Browser.Document Msg
-view model =
-    { title =
-        case ( Time.posixToMillis model.clock.now == 0, model.page ) of
-            ( True, _ ) ->
-                Route.title (Settings.locale model.settings) Route.Home
-
-            ( _, CalendarPage ) ->
-                CalendarView.periodTitle model.calendar ++ " · " ++ Route.title (Settings.locale model.settings) Route.Home
-
-            _ ->
-                Route.title (Settings.locale model.settings) model.route
-    , body =
-        [ Klar.stylesheetFor model.settings
-        , case ( Time.posixToMillis model.clock.now == 0, model.auth ) of
-            ( True, _ ) ->
-                Layout.container [ Layout.padding 8 ] [ Spinner.view [ Spinner.label "Loading" ] ]
-
-            ( _, Checking ) ->
-                Layout.container [ Layout.padding 8 ] [ Spinner.view [ Spinner.label "Loading" ] ]
-
-            ( _, SignedOut ) ->
-                SignIn.view model.settings model.demoUsers model.signIn |> Html.map SignInMsg
-
-            ( _, SignedIn user ) ->
-                viewShell user model
-        ]
-    }
-
-
-viewShell : User -> Model -> Html Msg
-viewShell user model =
-    let
-        ctx =
-            contextFor user model
-    in
-    AppShell.view
-        [ AppShell.state ShellMsg model.shell
-        , AppShell.settings model.settings
-        , AppShell.brand (AppShell.brandLink { name = "Northstar", href = "#/workplace", logo = Nothing })
-        , AppShell.sidebar (viewSidebar model)
-        , AppShell.userName user.name
-        , AppShell.userRole user.email
-        , AppShell.userMenu
-            (Menu.view UserMenuMsg
-                [ Menu.kebab "Account menu"
-                , Menu.alignEnd
-                , Menu.settings model.settings
-                , Menu.items (Preferences.menuItems Choose model.settings)
-                ]
-                model.userMenu
-            )
-        , AppShell.actions [ Button.view [ Button.ghost, Button.small, Button.icon Icon.logOut, Button.onClick SignOut ] "Sign out" ]
-        , AppShell.shortcuts (Shortcut.listen ShortcutMsg (calendarShortcuts model) model.shortcuts)
-        , AppShell.overlays (List.map (Overlay.map DialogsMsg) (Dialogs.overlays ctx model.dialogs) ++ [ Toast.view ToastMsg [] model.toasts ])
-        ]
-        [ case ( missingPermission model, model.page ) of
-            ( Just permission, _ ) ->
-                Status.noAccess ctx permission
-
-            ( Nothing, NotFoundPage ) ->
-                Status.notFound ctx
-
-            ( Nothing, EventPage ) ->
-                EventDetailPage.view ctx model.eventPage |> Html.map EventMsg
-
-            ( Nothing, CalendarPage ) ->
-                CalendarView.view ctx model.calendar |> Html.map CalendarMsg
-
-            ( Nothing, WorkplacePage ) ->
-                Work.viewWorkplace model.work |> Html.map WorkMsg
-
-            ( Nothing, InvitationsPage ) ->
-                Invitations.view ctx
-                    { invites = model.invites
-                    , inbox = Work.viewInbox model.work |> Html.map WorkMsg
-                    , onAnswer = \event status -> DialogsMsg (Dialogs.respond event status)
-                    , onRetry = Reload
-                    }
-
-            ( Nothing, EventsPage ) ->
-                Events.view ctx model.events |> Html.map EventsMsg
-
-            ( Nothing, ImportPage ) ->
-                Import.viewPage ctx
-                    { google = Work.viewGoogle model.work |> Html.map WorkMsg
-                    , import_ = model.import_
-                    , toMsg = ImportMsg
-                    }
-        ]
-
-
-viewSidebar : Model -> Html Msg
-viewSidebar model =
-    Layout.stack [ Layout.gap 4, Layout.padding 3 ]
-        (AppShell.sideNav ShellMsg [ SideNav.entries (Navigation.entries (inviteCount model)), SideNav.ariaLabel "Pages" ] model.shell
-            :: CalendarView.viewSidebar
-                { toMsg = CalendarMsg, onNewCalendar = DialogsMsg Dialogs.newCalendar, onSettings = DialogsMsg << Dialogs.settingsOf }
-                model.clock.today
-                model.clock.zone
-                model.calendar
-        )
