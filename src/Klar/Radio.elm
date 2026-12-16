@@ -53,6 +53,11 @@ A group takes the attributes that all form controls share (`label`, `hint`,
 `error`, `required` ...; see [Klar.Field](Klar-Field)). Its `id` is also the
 `name` that its radio buttons share, so two groups on a page need different ids.
 
+A radio group has no built-in text, so it takes no `settings`: every word in it is
+yours (the label, the options and their descriptions, the hint, the error and
+`optionalText`), and `required` is said by `aria-required` on the group, which screen
+readers read in their own language.
+
 
 # View
 

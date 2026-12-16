@@ -291,6 +291,11 @@ rowAriaLabel text =
 
     ListItem.view [ ListItem.icon Icon.fileText, ListItem.meta "2 MB" ] "invoice-2041.pdf"
 
+A row has no built-in text (every word in it is yours, and an `avatar` is drawn
+without a name of its own), so a row takes no `settings`. The built-in text of a list
+(loading, empty, failed and old data in `viewRemote`) follows `settings`, which goes
+to the list.
+
 -}
 view : List (Attribute msg) -> String -> Html msg
 view attributes title =

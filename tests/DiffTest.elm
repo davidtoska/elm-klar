@@ -1135,4 +1135,25 @@ localeTests =
             \_ ->
                 query [ Diff.settings (Settings.withLocale Locale.nb Settings.default) ] (start (Diff.lines [] manyOld manyNew))
                     |> Query.has [ Selector.text "Viser 200 av 300 endringer" ]
+        , test "viewStatic takes the language from the same settings" <|
+            \_ ->
+                let
+                    nb =
+                        [ Diff.settings (Settings.withLocale Locale.nb Settings.default) ]
+                in
+                Expect.all
+                    [ \_ ->
+                        Diff.viewStatic nb (Diff.lines [] longOld longNew)
+                            |> Query.fromHtml
+                            |> Query.has [ Selector.text "16 uendrede linjer" ]
+                    , \_ ->
+                        Diff.viewStatic nb (Diff.fields [ { label = "Status", before = Just "Åpen", after = Just "Sendt" } ])
+                            |> Query.fromHtml
+                            |> Query.has [ Selector.text "endret fra" ]
+                    , \_ ->
+                        Diff.viewStatic nb (Diff.fields [])
+                            |> Query.fromHtml
+                            |> Query.has [ Selector.text "Ingen endringer" ]
+                    ]
+                    ()
         ]
