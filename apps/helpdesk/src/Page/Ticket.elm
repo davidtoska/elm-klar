@@ -24,6 +24,7 @@ import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Icon as Icon
 import Klar.Layout as Layout
+import Klar.Link as Link
 import Klar.Locale exposing (Locale)
 import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
@@ -671,7 +672,8 @@ actions context detail =
                 Nothing ->
                     []
     in
-    [ if mine || finished then
+    [ Link.view [ Link.id "print-link", Link.newTab, Link.settings settings ] (Link.internal (Route.href (Print ticket.id))) (Copy.p l "Skriv ut" "Print")
+    , if mine || finished then
         Html.text ""
 
       else

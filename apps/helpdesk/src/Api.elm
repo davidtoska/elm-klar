@@ -1,16 +1,12 @@
 module Api exposing
     ( Customer
     , CustomerDetail
-    , Dashboard
-    , DayCount
     , Failure
     , Organisation
     , Page
-    , QueueLoad
     , SlaPreview
     , customer
     , customerDetail
-    , dashboard
     , empty
     , error
     , expired
@@ -76,28 +72,6 @@ type alias Organisation =
 
 type alias Page a =
     { items : List a, total : Int, page : Int, pageSize : Int }
-
-
-type alias QueueLoad =
-    { id : Int, name : String, open : Int, breached : Int }
-
-
-type alias DayCount =
-    { day : String, created : Int, solved : Int }
-
-
-type alias Dashboard =
-    { open : Int
-    , unassigned : Int
-    , breached : Int
-    , atRisk : Int
-    , queues : List QueueLoad
-    , daily : List DayCount
-    , csatAverage : Float
-    , csatCount : Int
-    , firstResponseCompliance : Float
-    , resolutionCompliance : Float
-    }
 
 
 {-| What a failed request tells: the status, the stable code, a message and the
@@ -217,21 +191,6 @@ organisation =
 page : Decoder a -> Decoder (Page a)
 page item =
     D.map4 Page (D.field "items" (D.list item)) (D.field "total" D.int) (D.field "page" D.int) (D.field "pageSize" D.int)
-
-
-dashboard : Decoder Dashboard
-dashboard =
-    D.succeed Dashboard
-        |> field "open" D.int
-        |> field "unassigned" D.int
-        |> field "breached" D.int
-        |> field "atRisk" D.int
-        |> field "queues" (D.list (D.map4 QueueLoad (D.field "id" D.int) (D.field "name" D.string) (D.field "open" D.int) (D.field "breached" D.int)))
-        |> field "daily" (D.list (D.map3 DayCount (D.field "day" D.string) (D.field "created" D.int) (D.field "solved" D.int)))
-        |> field "csatAverage" D.float
-        |> field "csatCount" D.int
-        |> field "firstResponseCompliance" D.float
-        |> field "resolutionCompliance" D.float
 
 
 empty : Decoder ()

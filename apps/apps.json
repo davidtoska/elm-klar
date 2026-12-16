@@ -194,7 +194,7 @@
         "apps/helpdesk/scripts/browser-inbox.test.mjs",
         "apps/helpdesk/scripts/browser-keys.test.mjs",
         "apps/helpdesk/scripts/browser-lists.test.mjs",
-        "apps/helpdesk/scripts/browser-automations.test.mjs"
+        "apps/helpdesk/scripts/browser-automations.test.mjs", "apps/helpdesk/scripts/browser-dashboard.test.mjs", "apps/helpdesk/scripts/browser-audit.test.mjs"
       ]
     },
     {

@@ -12,6 +12,7 @@ module Answer exposing
     , fromMacros
     , fromNewTicket
     , fromOrganisations
+    , fromPrint
     , fromSla
     , fromTickets
     , fromViews
@@ -44,9 +45,11 @@ import Page.AutomationRuns
 import Page.Customer
 import Page.CustomerForm
 import Page.Customers
+import Page.Dashboard
 import Page.Inbox
 import Page.Macros
 import Page.Organisations
+import Page.Print
 import Page.Search
 import Page.SignIn
 import Page.Sla
@@ -279,7 +282,7 @@ resetSession notice model =
     { model
         | session = SignedOut notice
         , signIn = Page.SignIn.empty
-        , dashboard = Remote.NotAsked
+        , dashboard = Page.Dashboard.init
         , live = Live.init
         , tickets = Page.Tickets.init
         , ticket = Page.Ticket.init (locale model)
@@ -290,6 +293,7 @@ resetSession notice model =
         , sla = Page.Sla.init
         , views = Page.Views.init
         , audit = Page.Audit.init
+        , print = Page.Print.init
         , automationRuns = Page.AutomationRuns.init
         , search = Page.Search.init
         , palette = Palette.init
@@ -362,15 +366,20 @@ fromGuard inner model =
             ( next, Cmd.map GuardMsg cmd )
 
 
-fromDashboard : Result Api.Failure Api.Dashboard -> Model -> ( Model, Cmd Msg )
-fromDashboard result model =
-    let
-        settled =
-            ( { model | dashboard = Remote.settle model.dashboard (Result.mapError .problem result) }, Cmd.none )
-    in
-    case result of
-        Err error ->
-            unlessExpired error model settled
+{-| The print page answered; `printNow` is the port's command, sent when Print was pressed.
+-}
+fromPrint : Cmd Msg -> ( Page.Print.State, Maybe Out, Bool ) -> Model -> ( Model, Cmd Msg )
+fromPrint printNow ( state, out, pressed ) model =
+    following out
+        (if pressed then
+            printNow
 
-        Ok _ ->
-            settled
+         else
+            Cmd.none
+        )
+        { model | print = state }
+
+
+fromDashboard : ( Page.Dashboard.State, Cmd Page.Dashboard.Msg, Maybe Out ) -> Model -> ( Model, Cmd Msg )
+fromDashboard ( state, cmd, out ) model =
+    following out (Cmd.map DashboardMsg cmd) { model | dashboard = state }

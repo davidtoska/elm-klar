@@ -136,7 +136,7 @@ fields l o =
     , pick (Copy.p l "Venter på" "Awaiting") [ ( "agent", Copy.p l "Oss" "Us" ), ( "customer", Copy.p l "Kunden" "The customer" ) ] .waitingOn "awaiting"
     , pick (Copy.p l "Vurdering" "Rating") [ ( "bad", Copy.p l "Dårlig vurdering" "Bad rating" ) ] (\_ -> "") "rating"
     , pick (Copy.p l "Tidsrom" "Period")
-        [ ( "pending3", Copy.p l "Venter over 3 dager" "Pending over 3 days" ), ( "solvedWeek", Copy.p l "Løst denne uken" "Solved this week" ) ]
+        [ ( "pending3", Copy.p l "Venter over 3 dager" "Pending over 3 days" ), ( "solvedToday", Copy.p l "Løst i dag" "Solved today" ), ( "solvedWeek", Copy.p l "Løst denne uken" "Solved this week" ) ]
         (\_ -> "")
         "when"
     , pick (Copy.p l "Merke" "Tag") (List.map (\g -> ( String.fromInt g.id, g.name )) o.tags) (\_ -> "") "tag"

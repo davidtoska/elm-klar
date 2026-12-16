@@ -27,6 +27,7 @@ import Klar.Settings as Settings exposing (Settings)
 import Klar.Shortcut as Shortcut
 import Klar.SideNav as SideNav
 import Klar.Text as Text
+import Klar.Theme as Theme
 import Live
 import Page.Audit
 import Page.AutomationRuns
@@ -39,6 +40,7 @@ import Page.Macros
 import Page.NoAccess
 import Page.NotFound
 import Page.Organisations
+import Page.Print
 import Page.Search
 import Page.Settings
 import Page.SignIn
@@ -206,7 +208,13 @@ view model =
                 )
                     ++ " - "
                     ++ Copy.appName
-            , body = [ Klar.stylesheetFor model.settings, shellView model user ]
+            , body =
+                case model.route of
+                    Print _ ->
+                        [ Klar.stylesheetFor (Settings.withMode Theme.Light model.settings), page model user ]
+
+                    _ ->
+                        [ Klar.stylesheetFor model.settings, shellView model user ]
             }
 
         SignedOut notice ->
@@ -294,6 +302,9 @@ shellView model user =
                             (Page.Ticket.overlays model.settings model.ticket |> List.map (Overlay.map TicketMsg))
                                 ++ (Page.Inbox.overlays model.settings model.inbox |> List.map (Overlay.map InboxMsg))
 
+                        Audit ->
+                            Page.Audit.overlays model.settings model.audit |> List.map (Overlay.map AuditMsg)
+
                         AutomationRuns ->
                             Page.AutomationRuns.overlays model.settings model.automationRuns |> List.map (Overlay.map AutomationRunsMsg)
 
@@ -360,7 +371,7 @@ allowedPage : Model -> Api.User -> Html Msg
 allowedPage model user =
     case model.route of
         Dashboard ->
-            Page.Dashboard.view (context model user) model.dashboard RetryDashboard
+            Page.Dashboard.view (context model user) model.dashboard |> Html.map DashboardMsg
 
         Inbox _ _ ->
             Layout.stack [ Layout.gap 4 ]
@@ -376,6 +387,9 @@ allowedPage model user =
 
         Sla ->
             Page.Sla.view model.settings user model.sla |> Html.map SlaMsg
+
+        Print _ ->
+            Page.Print.view model.settings model.print |> Html.map PrintMsg
 
         Audit ->
             Page.Audit.view model.settings user model.audit |> Html.map AuditMsg
@@ -395,7 +409,7 @@ allowedPage model user =
                 { dismiss = DismissNotice, setLanguage = SetLanguage, setMode = SetMode, setDensity = SetDensity, setSingleKeys = SetSingleKeys, singleKeys = user.singleKeys }
 
         SignIn ->
-            Page.Dashboard.view (context model user) model.dashboard RetryDashboard
+            Page.Dashboard.view (context model user) model.dashboard |> Html.map DashboardMsg
 
         NewTicket ->
             Page.TicketNew.view model.settings model.newTicket |> Html.map NewTicketMsg

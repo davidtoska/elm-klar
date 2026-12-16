@@ -187,10 +187,13 @@ func (c *Ctx) ticketFilter(l *klar.List) error {
 	case "":
 	case "pending3":
 		l.Where("(t.status='pending' AND t.status_since<?)", stamp(c.Now().AddDate(0, 0, -3)))
+	case "solvedToday":
+		cond, args := solvedTodayWhere(c.Now())
+		l.Where(cond, args...)
 	case "solvedWeek":
 		l.Where("(t.resolved_at IS NOT NULL AND t.resolved_at>=?)", stamp(c.Now().AddDate(0, 0, -7)))
 	default:
-		return c.Invalid("when", "When must be pending3 or solvedWeek.", "Når må være pending3 eller solvedWeek.")
+		return c.Invalid("when", "When must be pending3, solvedToday or solvedWeek.", "Når må være pending3, solvedToday eller solvedWeek.")
 	}
 	if v := c.Param("sla"); v != "" {
 		var conds []string

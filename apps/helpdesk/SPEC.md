@@ -34,7 +34,7 @@ intake). Customer satisfaction (CSAT) is shown read-only on the ticket; agents d
 1. **Sign in**: email and password, one button per demo user (from `/api/demo-users`, demo mode only), server errors per field; in the language and mode kept in the browser. After a lost session or a deep link the person returns to the address asked for. (built, S6)
 2. **Dashboard**: open, breached, at-risk and unassigned counts, first-response and
    resolution compliance, CSAT, backlog and created/solved per day, load per queue and
-   per agent. (counts and queues built; charts next)
+   per agent. (built, S23, 16 Dec 2026: scope control Me / My queues / All, default by role; eleven tiles from `GET /api/dashboard/{tile}?scope=&days=`, each its own Remote; gauge, combo, stacked bars, donut, due-next and bad-rating lists, agent load, MRR tile for `organisation.write`; every tile and chart segment opens the ticket list with the tile's own filter as a `rule` in the address)
 3. **Ticket list**: server paging, sorting, filtering by status, priority, SLA, queue,
    assignee, tag and text; the filters live in the address. (built)
 4. **Ticket detail**: conversation (Markdown), internal notes, reply form, quick actions,
@@ -51,7 +51,8 @@ intake). Customer satisfaction (CSAT) is shown read-only on the ticket; agents d
 10. **Organisations**: list and detail with plan and customers. (built; read-only, the API has no customer or organisation writes)
 11. **Macros**: list, edit, create, delete (lead). (API done)
 12. **SLA policies**: first-response and resolution targets per priority (lead). (API done)
-13. **Audit log**: who did what, when, filterable (lead). (API done)
+13. **Audit log**: who did what, when, filterable (lead); a row opens a Drawer with a Diff of the fields it changed; CSV export `GET /api/audit/export.csv`. (built, S24 part, 17 Dec 2026)
+14. **Print ticket** `/print/ticket/:id`: the conversation without internal notes, no shell, light mode; the Print button calls the `printPage` port; the ticket page has a Print link that opens it in a new tab. `GET /api/print/ticket/{id}`. (built, S24 part, 17 Dec 2026). Settings: Profile tab (name, signature, availability) is still missing (partial).
 13b. **Automations and run log** (`/automations/runs`, screen 21, S22; `automation.read`): the eleven rules read-only with an active Switch for `automation.write`, and the runs (rule, ticket, outcome) with a drawer that shows field, from and to. The rule list and wizard are S29. (built, 16 Dec 2026)
 14. **Staff** (admin) and **Settings** (language, light/dark/system, density compact/normal/comfortable; kept per user on the server and in the browser; built, S6).
 

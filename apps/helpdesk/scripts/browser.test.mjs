@@ -455,7 +455,7 @@ test('C8 Roles: the observer has no administration entry, no write controls, a N
   await press('User menu');
   await page.wait(`!!Array.from(document.querySelectorAll('[role=menuitem]')).find(x => x.textContent.includes('Switch demo user: Oda Viken'))`, 'the switch entry for the observer');
   await press('Switch demo user: Oda Viken');
-  await page.wait('document.body.innerText.includes("Oda Viken") && !document.body.innerText.includes("Leon Berg")', 'the observer signed in');
+  await page.wait('(document.querySelector("header")?.innerText || "").includes("Oda Viken") && !(document.querySelector("header")?.innerText || "").includes("Leon Berg")', 'the observer signed in');
   const names = await page.evaluate(navigationText);
   assert.ok(/Tickets/.test(names), `the observer still reads tickets: ${names}`);
   for (const hidden of ['Audit log', 'Macros', 'SLA policies']) {

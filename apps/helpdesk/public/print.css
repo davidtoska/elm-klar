@@ -1,0 +1,6 @@
+/* The print document of COMMON 1.19: the page, and the app's own wrapper elements only. */
+@page { size: A4; margin: 15mm }
+@media print {
+  .print-hide { display: none }
+  .print-row { break-inside: avoid }
+}

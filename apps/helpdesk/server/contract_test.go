@@ -66,7 +66,7 @@ func (e *env) anon() *client {
 }
 
 func concretePath(pattern string) string {
-	return strings.NewReplacer("{id}", "1", "{macro}", "1", "{key}", "system-breached").Replace(pattern)
+	return strings.NewReplacer("{id}", "1", "{macro}", "1", "{tile}", "counts", "{key}", "system-breached").Replace(pattern)
 }
 
 // ---- 1.6: permissions and the route table ----
@@ -191,7 +191,9 @@ var routeTests = map[string]string{
 	"GET /api/automations/{id}":             "TestAutomationRoutes",
 	"PUT /api/automations/{id}":             "TestAutomationRoutes",
 	"GET /api/automation-runs":              "TestTriggerRunsInTransaction",
-	"GET /api/dashboard":                    "TestDashboard",
+	"GET /api/dashboard/{tile}":             "TestDashboardTilesAgreeWithList",
+	"GET /api/audit/export.csv":             "TestAuditExportCsv",
+	"GET /api/print/ticket/{id}":            "TestPrintHidesNotes",
 	"GET /api/audit":                        "TestEveryWriteIsAudited",
 	"GET /api/search":                       "TestSearchKinds",
 }
@@ -332,7 +334,7 @@ func TestNorwegianMessages(t *testing.T) {
 		{lead, "POST", "/api/tags", map[string]any{"name": ""}, 422},
 		{lead, "PUT", "/api/sla", map[string]any{"items": []Policy{}}, 422},
 		{admin, "POST", "/api/users", map[string]any{"email": "x", "name": "", "role": "king", "password": "s"}, 422},
-		{agent, "GET", "/api/dashboard?days=1", nil, 422},
+		{agent, "GET", "/api/dashboard/flow?days=1", nil, 422},
 	}
 	for i, s := range steps {
 		var en, nb klar.Problem
@@ -402,7 +404,7 @@ func TestMomentsAreMillis(t *testing.T) {
 	lead.get("/api/customers?pageSize=1", &customers)
 	for _, path := range []string{
 		"/api/session", "/api/tickets?pageSize=10", fmt.Sprintf("/api/tickets/%d", id), fmt.Sprintf("/api/customers/%d", customers.Items[0].ID),
-		"/api/customers?pageSize=5", "/api/macros", "/api/audit?pageSize=10", "/api/dashboard", "/api/views",
+		"/api/customers?pageSize=5", "/api/macros", "/api/audit?pageSize=10", "/api/dashboard/counts", "/api/dashboard/flow", "/api/views",
 	} {
 		_, raw := lead.do("GET", path, nil, "")
 		var v any

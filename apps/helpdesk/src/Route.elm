@@ -17,6 +17,7 @@ type Route
     | Views
     | Sla
     | Audit
+    | Print Int
     | AutomationRuns
     | Tickets String
     | Ticket Int
@@ -73,6 +74,9 @@ fromUrl url =
         [ "audit" ] ->
             Audit
 
+        [ "print", "ticket", id ] ->
+            String.toInt id |> Maybe.map Print |> Maybe.withDefault NotFound
+
         [ "automations", "runs" ] ->
             AutomationRuns
 
@@ -128,6 +132,9 @@ permission route =
         Audit ->
             Just "audit.read"
 
+        Print _ ->
+            Just "ticket.read"
+
         AutomationRuns ->
             Just "automation.read"
 
@@ -179,6 +186,9 @@ href route =
 
         Audit ->
             "/audit"
+
+        Print id ->
+            "/print/ticket/" ++ String.fromInt id
 
         AutomationRuns ->
             "/automations/runs"
@@ -354,6 +364,9 @@ title locale route =
 
         Audit ->
             Locale.pick locale { nb = "Revisjonslogg", en = "Audit log" }
+
+        Print id ->
+            Locale.pick locale { nb = "Utskrift av sak ", en = "Print ticket " } ++ String.fromInt id
 
         AutomationRuns ->
             Locale.pick locale { nb = "Automatiseringer", en = "Automations" }

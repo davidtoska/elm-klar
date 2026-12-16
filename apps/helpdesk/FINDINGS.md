@@ -311,3 +311,14 @@ where, and the application workaround.
 - The Drawer's overlay is returned from the page's `overlays` and Main's `View` picks it per route, as for the ticket pages.
 - Seeded rules fire on every test ticket, so Go tests that count assignees or tags use `newAutoEnv` (rules off).
 - J11 makes its ticket through the API, not the form: the form needs a requester search, which F3 covers.
+
+## S23 (B25)
+- No new library gap. The ticket list reads its filters from `rule=<JSON>` in the address, not from plain parameters, so the dashboard builds a `Rule` from the tile's query (`Rule.is`, `Rule.isAnyOf`, `Rule.encode`) and navigates to `Tickets ("rule=" ++ ...)`.
+- `SegmentedControl` puts its id on the first radio input, so a browser case reads `input[name=dashboard-scope]`.
+- Agent load lists staff names on the dashboard, so C8 can no longer wait for "Leon Berg" to leave the page; it looks at the header instead.
+- The old `GET /api/dashboard` (one answer) is gone; the ticker's poll refreshes all eleven tiles.
+
+## S24 part (B25)
+- No new library gap. The audit drawer copies the AutomationRuns one (`Table.onRowClick`, `Drawer.open ""`, `Diff.fields` with `viewStatic`); the stored detail is a JSON string, decoded in the page.
+- `Main.elm` is at 599 lines: the print answer lives in `Answer.fromPrint`; the next Main change must move something out first.
+- Left: the Settings Profile tab (name, signature, availability through `PUT /api/me`), Settings as Tabs, the audit filters in the UI (user, action, dates), and D1's last step (Norwegian, dark, print).

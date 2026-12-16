@@ -1,4 +1,4 @@
-module Page.Audit exposing (Msg, Out(..), State, init, open, update, view)
+module Page.Audit exposing (Msg, Out(..), State, init, open, overlays, update, view)
 
 {-| The audit log (team lead): who did what and when. Server paging, search and sorting
 through `ServerList`; the log is not kept in the address.
@@ -10,17 +10,26 @@ import Copy
 import Fmt
 import Html exposing (Html)
 import Json.Decode as D exposing (Decoder)
+import Json.Encode as E
 import Klar.Alert as Alert
 import Klar.Badge as Badge
+import Klar.Button as Button
+import Klar.DescriptionList as DescriptionList
+import Klar.Diff as Diff
+import Klar.Drawer as Drawer
 import Klar.EmptyState as EmptyState
+import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
+import Klar.Link as Link
 import Klar.Locale exposing (Locale)
+import Klar.Overlay as Overlay
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote
 import Klar.ServerList as ServerList
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Table as Table
+import Klar.Text as Text
 import Klar.Theme as Theme
 import Time
 
@@ -38,27 +47,33 @@ type alias Entry =
     , entity : String
     , entityId : Int
     , detail : String
+    , changes : List ( String, Maybe String, Maybe String )
     }
 
 
 type alias State =
     { list : ServerList.State Int Entry
+    , drawer : Drawer.State
+    , selected : Maybe Entry
     }
 
 
 type Msg
     = ListMsg (ServerList.Msg Entry)
+    | OpenEntry Entry
+    | DrawerMsg Drawer.Msg
+    | CloseDrawer
     | GotList ServerList.Request (Result Api.Failure (ServerList.Answer Entry))
 
 
 init : State
 init =
-    { list = (ServerList.init "audit" []).state }
+    { list = (ServerList.init "audit" []).state, drawer = Drawer.init "audit-drawer", selected = Nothing }
 
 
 entry : Decoder Entry
 entry =
-    D.map7 Entry
+    D.map8 Entry
         (D.field "id" D.int)
         (D.field "at" Api.moment)
         (D.field "user" D.string)
@@ -66,6 +81,23 @@ entry =
         (D.field "entity" D.string)
         (D.field "entityId" D.int)
         (D.field "summary" D.string)
+        (D.field "detail" D.string |> D.map (D.decodeString changesDecoder >> Result.withDefault []))
+
+
+{-| The `{"changes":[{field, from, to}]}` the server stored with an edit.
+-}
+changesDecoder : Decoder (List ( String, Maybe String, Maybe String ))
+changesDecoder =
+    let
+        text value =
+            case D.decodeValue (D.nullable D.string) value of
+                Ok shown ->
+                    shown
+
+                Err _ ->
+                    Just (E.encode 0 value)
+    in
+    D.field "changes" (D.list (D.map3 (\field from to -> ( field, text from, text to )) (D.field "field" D.string) (D.field "from" D.value) (D.field "to" D.value)))
 
 
 open : Locale -> State -> ( State, Cmd Msg, Out )
@@ -94,6 +126,27 @@ update l msg state =
     case msg of
         ListMsg inner ->
             follow l (ServerList.update inner state.list) state
+
+        OpenEntry target ->
+            let
+                ( drawer, cmd ) =
+                    Drawer.open "" state.drawer
+            in
+            ( { state | drawer = drawer, selected = Just target }, Cmd.map DrawerMsg cmd, Stay )
+
+        DrawerMsg inner ->
+            let
+                ( drawer, cmd ) =
+                    Drawer.update inner state.drawer
+            in
+            ( { state | drawer = drawer }, Cmd.map DrawerMsg cmd, Stay )
+
+        CloseDrawer ->
+            let
+                ( drawer, cmd ) =
+                    Drawer.close state.drawer
+            in
+            ( { state | drawer = drawer }, Cmd.map DrawerMsg cmd, Stay )
 
         GotList request (Ok answer) ->
             follow l (ServerList.update (ServerList.got request (Ok answer)) state.list) state
@@ -128,12 +181,24 @@ view settings user state =
                         |> Maybe.map (\total -> [ Badge.status Theme.Neutral (String.fromInt total) ])
                         |> Maybe.withDefault []
                     )
+                , PageHeader.actions
+                    [ Button.view
+                        [ Button.secondary
+                        , Button.small
+                        , Button.id "export-audit"
+                        , Button.icon Icon.download
+                        , Button.href (Link.serverFile { url = "/api/audit/export.csv", fileName = "audit.csv" })
+                        , Button.settings settings
+                        ]
+                        (Copy.p l "Eksporter (CSV)" "Export (CSV)")
+                    ]
                 ]
             , ServerList.viewTable ListMsg
                 [ Table.columns (columns settings)
                 , Table.rowId Ids.int .id
                 , Table.rowLabel (\e -> e.action ++ " " ++ e.entity ++ " " ++ String.fromInt e.entityId)
                 , Table.searchable
+                , Table.onRowClick OpenEntry
                 , Table.searchPlaceholder (Copy.p l "Søk i loggen" "Search the log")
                 , Table.ariaLabel (Copy.p l "Revisjonslogg" "Audit log")
                 , Table.pageSizes [ 25, 50, 100 ]
@@ -159,3 +224,37 @@ columns settings =
     , Table.text (id "entity") (Copy.p l "Objekt" "Entity") (\e -> e.entity ++ " #" ++ String.fromInt e.entityId) [ Table.width 150 ]
     , Table.text (id "detail") (Copy.p l "Detaljer" "Detail") .detail [ Table.minWidth 240, Table.unsortable ]
     ]
+
+
+overlays : Settings -> State -> List (Overlay.Overlay Msg)
+overlays settings state =
+    case state.selected of
+        Nothing ->
+            []
+
+        Just e ->
+            let
+                l =
+                    Settings.locale settings
+            in
+            [ Drawer.view DrawerMsg
+                [ Drawer.subtitle (Fmt.dateTime settings e.at)
+                , Drawer.onRequestClose CloseDrawer
+                , Drawer.footer [ Button.view [ Button.onClick CloseDrawer, Button.settings settings ] (Copy.p l "Lukk" "Close") ]
+                , Drawer.settings settings
+                ]
+                state.drawer
+                e.action
+                [ DescriptionList.view [ DescriptionList.settings settings ]
+                    [ DescriptionList.text (Copy.p l "Hvem" "Actor") e.actor
+                    , DescriptionList.text (Copy.p l "Objekt" "Entity") (e.entity ++ " #" ++ String.fromInt e.entityId)
+                    , DescriptionList.text (Copy.p l "Sammendrag" "Summary") e.detail
+                    ]
+                , if List.isEmpty e.changes then
+                    Text.paragraph (Copy.p l "Oppføringen har ingen feltendringer." "This entry has no field changes.")
+
+                  else
+                    Diff.viewStatic [ Diff.ariaLabel (Copy.p l "Endringer" "Changes"), Diff.showUnchangedFields, Diff.settings settings ]
+                        (Diff.fields (List.map (\( field, from, to ) -> { label = field, before = from, after = to }) e.changes))
+                ]
+            ]

@@ -22,9 +22,11 @@ import Page.AutomationRuns
 import Page.Customer
 import Page.CustomerForm
 import Page.Customers
+import Page.Dashboard
 import Page.Inbox
 import Page.Macros
 import Page.Organisations
+import Page.Print
 import Page.Search
 import Page.SignIn
 import Page.Sla
@@ -74,7 +76,7 @@ type alias Model =
     , userMenu : Menu.State
     , demoMenu : Menu.State
     , demoUsers : List Api.DemoUser
-    , dashboard : Remote Api.Dashboard
+    , dashboard : Page.Dashboard.State
     , tickets : Page.Tickets.State
     , ticket : Page.Ticket.State
     , customers : Page.Customers.State
@@ -85,6 +87,7 @@ type alias Model =
     , sla : Page.Sla.State
     , views : Page.Views.State
     , audit : Page.Audit.State
+    , print : Page.Print.State
     , automationRuns : Page.AutomationRuns.State
     , search : Page.Search.State
     , palette : Palette.State
@@ -127,6 +130,7 @@ type Msg
     | SlaMsg Page.Sla.Msg
     | ViewsMsg Page.Views.Msg
     | AuditMsg Page.Audit.Msg
+    | PrintMsg Page.Print.Msg
     | AutomationRunsMsg Page.AutomationRuns.Msg
     | SearchMsg Page.Search.Msg
     | PaletteMsg Palette.Msg
@@ -135,8 +139,7 @@ type Msg
     | FocusSearch
     | SetSingleKeys Bool
     | ShortcutMsg Shortcut.Msg
-    | GotDashboard (Result Api.Failure Api.Dashboard)
-    | RetryDashboard
+    | DashboardMsg Page.Dashboard.Msg
     | SetLanguage String
     | SetMode String
     | SetDensity String

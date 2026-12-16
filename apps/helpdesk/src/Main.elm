@@ -1,14 +1,9 @@
 port module Main exposing (main)
 
-{-| Helpdesk: customer support tickets with Klar, Elm, Go and SQLite.
-
-Main holds the session, the shell and one state per page. A page answers with what it
-wants Main to do (`Context.Out`, or its own `Out`). Every 401 ends in `withExpiry`. The
-one port keeps the preferences in `localStorage` (`public/boot.js`).
-
+{-| Helpdesk: Main holds the session, the shell and one state per page; a page answers with `Context.Out` or its own `Out`. Ports: `savePreferences`, `printPage` (`public/boot.js`).
 -}
 
-import Answer exposing (followLink, following, fromAudit, fromAutomationRuns, fromCustomer, fromCustomerForm, fromCustomers, fromDashboard, fromGuard, fromInbox, fromMacros, fromNewTicket, fromOrganisations, fromSla, fromTickets, fromViews, inboxFollows, resetSession, staying, syncGuard, unlessExpired, withExpiry)
+import Answer exposing (followLink, following, fromAudit, fromAutomationRuns, fromCustomer, fromCustomerForm, fromCustomers, fromDashboard, fromGuard, fromInbox, fromMacros, fromNewTicket, fromOrganisations, fromPrint, fromSla, fromTickets, fromViews, inboxFollows, resetSession, staying, syncGuard, unlessExpired, withExpiry)
 import Api
 import Api.Session as Session
 import Browser
@@ -33,9 +28,11 @@ import Page.AutomationRuns
 import Page.Customer
 import Page.CustomerForm
 import Page.Customers
+import Page.Dashboard
 import Page.Inbox
 import Page.Macros
 import Page.Organisations
+import Page.Print
 import Page.Search
 import Page.SignIn
 import Page.Sla
@@ -53,6 +50,9 @@ import View exposing (canDo, context, currentUser, locale, navigation, paletteEn
 
 
 port savePreferences : String -> Cmd msg
+
+
+port printPage : () -> Cmd msg
 
 
 main : Program Flags Model Msg
@@ -94,7 +94,7 @@ init flags url key =
       , userMenu = Menu.init "user-menu"
       , demoMenu = Menu.init "demo-menu"
       , demoUsers = []
-      , dashboard = Remote.NotAsked
+      , dashboard = Page.Dashboard.init
       , tickets = Page.Tickets.init
       , ticket = Page.Ticket.init Locale.en
       , customers = Page.Customers.init
@@ -105,6 +105,7 @@ init flags url key =
       , sla = Page.Sla.init
       , views = Page.Views.init
       , audit = Page.Audit.init
+      , print = Page.Print.init
       , automationRuns = Page.AutomationRuns.init
       , search = Page.Search.init
       , palette = Palette.init
@@ -388,6 +389,9 @@ update msg model =
         SlaMsg inner ->
             fromSla (Page.Sla.update model.settings (seed model) inner model.sla) model
 
+        PrintMsg inner ->
+            fromPrint (printPage ()) (Page.Print.update inner model.print) model
+
         AuditMsg inner ->
             fromAudit (Page.Audit.update l inner model.audit) model
 
@@ -491,11 +495,13 @@ update msg model =
         CustomerFormMsg inner ->
             fromCustomerForm (Page.CustomerForm.update l (seed model) inner model.customerForm) model
 
-        GotDashboard result ->
-            fromDashboard result model
+        DashboardMsg inner ->
+            case model.session of
+                SignedIn user ->
+                    fromDashboard (Page.Dashboard.update (context model user) inner model.dashboard) model
 
-        RetryDashboard ->
-            enter model.route model
+                _ ->
+                    ( model, Cmd.none )
 
         SetLanguage code ->
             saveSettings { model | settings = Settings.withLocale (Locale.fromCode code |> Maybe.withDefault Locale.en) model.settings }

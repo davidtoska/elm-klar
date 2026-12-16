@@ -15,9 +15,11 @@ import Page.AutomationRuns
 import Page.Customer
 import Page.CustomerForm
 import Page.Customers
+import Page.Dashboard
 import Page.Inbox
 import Page.Macros
 import Page.Organisations
+import Page.Print
 import Page.Search
 import Page.Sla
 import Page.Ticket
@@ -75,7 +77,11 @@ loadAllowed user model =
     in
     case model.route of
         Dashboard ->
-            ( { model | dashboard = Remote.refresh model.dashboard }, Api.get l "/api/dashboard" Api.dashboard GotDashboard )
+            let
+                ( dashboard, cmd ) =
+                    Page.Dashboard.open ctx model.dashboard
+            in
+            ( { model | dashboard = dashboard }, Cmd.map DashboardMsg cmd )
 
         Inbox view selected ->
             let
@@ -111,6 +117,13 @@ loadAllowed user model =
                     Page.Search.open l text model.search
             in
             ( { model | search = search }, Cmd.map SearchMsg cmd )
+
+        Print id ->
+            let
+                ( print, cmd ) =
+                    Page.Print.open ctx id model.print
+            in
+            ( { model | print = print }, Cmd.map PrintMsg cmd )
 
         Audit ->
             fromAudit (Page.Audit.open l model.audit) model
