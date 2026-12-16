@@ -602,5 +602,8 @@ overlays ctx page =
         Org pm ->
             List.map (Overlay.map OrgMsg) (Page.Org.overlays ctx pm)
 
+        Directory pm ->
+            List.map (Overlay.map DirectoryMsg) (Page.Directory.overlays ctx pm)
+
         _ ->
             []

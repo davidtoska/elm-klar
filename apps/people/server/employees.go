@@ -178,12 +178,14 @@ func (q *req) idList(name string) ([]int64, error) {
 	return ids, nil
 }
 
-func (s *Server) listEmployees(q *req, db DB) (any, error) {
+// employeeFilter is the list of the directory with every filter of the query applied: the
+// list, the CSV and the bulk routes ("everyone the list shows") read it the same way.
+func (s *Server) employeeFilter(q *req) (klar.List, error) {
 	l := employeeList()
 	today := q.today()
 	l.Search(q.param("q"), `e.first_name||' '||e.last_name`, "e.email", "e.number", "e.title")
 	if ids, err := q.idList("department"); err != nil {
-		return nil, err
+		return l, err
 	} else if len(ids) > 0 {
 		marks := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
 		args := make([]any, len(ids))
@@ -200,7 +202,7 @@ func (s *Server) listEmployees(q *req, db DB) (any, error) {
 	if values := q.listParam("state"); len(values) > 0 {
 		for _, v := range values {
 			if !oneOf(v, directoryStates) {
-				return nil, fieldErrors(map[string]string{"state": q.say("Unknown state "+v, "Ukjent tilstand "+v)})
+				return l, fieldErrors(map[string]string{"state": q.say("Unknown state "+v, "Ukjent tilstand "+v)})
 			}
 		}
 		marks := strings.TrimSuffix(strings.Repeat("?,", len(values)), ",")
@@ -212,14 +214,14 @@ func (s *Server) listEmployees(q *req, db DB) (any, error) {
 	}
 	if v := q.param("status"); v != "" {
 		if !oneOf(v, statuses) {
-			return nil, fieldErrors(map[string]string{"status": "Unknown status " + v})
+			return l, fieldErrors(map[string]string{"status": "Unknown status " + v})
 		}
 		l.Where(`e.status=?`, v)
 	}
 	if values := q.listParam("location"); len(values) > 0 {
 		for _, v := range values {
 			if !oneOf(v, locations) {
-				return nil, fieldErrors(map[string]string{"location": q.say("Unknown location "+v, "Ukjent sted "+v)})
+				return l, fieldErrors(map[string]string{"location": q.say("Unknown location "+v, "Ukjent sted "+v)})
 			}
 		}
 		klar.In(&l, `e.location`, values)
@@ -227,7 +229,7 @@ func (s *Server) listEmployees(q *req, db DB) (any, error) {
 	if values := q.listParam("employmentType"); len(values) > 0 {
 		for _, v := range values {
 			if !oneOf(v, employmentTypes) {
-				return nil, fieldErrors(map[string]string{"employmentType": q.say("Unknown employment type "+v, "Ukjent ansettelsestype "+v)})
+				return l, fieldErrors(map[string]string{"employmentType": q.say("Unknown employment type "+v, "Ukjent ansettelsestype "+v)})
 			}
 		}
 		klar.In(&l, `e.employment_type`, values)
@@ -235,7 +237,7 @@ func (s *Server) listEmployees(q *req, db DB) (any, error) {
 	if values := q.listParam("level"); len(values) > 0 {
 		for _, v := range values {
 			if n, err := strconv.Atoi(v); err != nil || n < 1 || n > 20 {
-				return nil, fieldErrors(map[string]string{"level": q.say("level must be a number from 1 to 20", "level må være et tall fra 1 til 20")})
+				return l, fieldErrors(map[string]string{"level": q.say("level must be a number from 1 to 20", "level må være et tall fra 1 til 20")})
 			}
 		}
 		klar.In(&l, `e.level`, values)
@@ -243,11 +245,16 @@ func (s *Server) listEmployees(q *req, db DB) (any, error) {
 	for _, bound := range []struct{ name, op string }{{"from", ">="}, {"to", "<="}} {
 		v, err := q.dateParam(bound.name)
 		if err != nil {
-			return nil, err
+			return l, err
 		}
 		if v != "" {
 			l.Where(`e.hire_date `+bound.op+` ?`, v)
 		}
+	}
+	if v := q.param("probation"); v == "on" {
+		l.Where(`e.probation_end != '' AND e.probation_end >= ? AND e.hire_date <= ?`, today, today)
+	} else if v != "" {
+		return l, fieldErrors(map[string]string{"probation": q.say("probation must be on", "probation må være on")})
 	}
 	managerParam := "managerId"
 	if q.param(managerParam) == "" {
@@ -257,11 +264,20 @@ func (s *Server) listEmployees(q *req, db DB) (any, error) {
 		id := q.user.EmployeeID
 		if v != "me" {
 			if _, err := fmt.Sscan(v, &id); err != nil {
-				return nil, fieldErrors(map[string]string{managerParam: q.say("managerId must be an employee id or me", "managerId må være en ansatt-id eller me")})
+				return l, fieldErrors(map[string]string{managerParam: q.say("managerId must be an employee id or me", "managerId må være en ansatt-id eller me")})
 			}
 		}
 		l.Where(`e.manager_id=?`, id)
 	}
+	return l, nil
+}
+
+func (s *Server) listEmployees(q *req, db DB) (any, error) {
+	l, err := s.employeeFilter(q)
+	if err != nil {
+		return nil, err
+	}
+	today := q.today()
 	return q.Page(&l, func(rows *sql.Rows) (any, error) {
 		var e employeeRecord
 		if err := e.scan(rows); err != nil {

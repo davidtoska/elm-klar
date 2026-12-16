@@ -13,7 +13,7 @@ import (
 // reaches everyone locked; a person's own views are replaced as a whole by a PUT.
 
 // savedLists are the lists that keep views.
-var savedLists = []string{"leave"}
+var savedLists = []string{"leave", "directory"}
 
 func sharedView(name, note, rule string) string {
 	b, _ := json.Marshal(name)
@@ -38,6 +38,18 @@ func seedSharedViews(tx *sql.Tx) error {
 	}
 	for i, v := range seeds {
 		if _, err := tx.Exec("INSERT INTO saved_views(user_id,list,name,json,is_shared,is_default,position) VALUES(?,?,?,?,1,0,?)", owner, "leave", v.name, sharedView(v.name, v.note, v.rule), i); err != nil {
+			return err
+		}
+	}
+	// The Directory's four (S8b): the condition fields are the ones of its filter bar.
+	people := []struct{ name, note, rule string }{
+		{"Starting soon", "People whose first day has not come", conditionRule("state", "is", "starting")},
+		{"On probation", "People still in their probation period", conditionRule("probation", "is", "on")},
+		{"Leaving", "People with a last day ahead", conditionRule("state", "is", "leaving")},
+		{"My reports", "The people who report to me", conditionRule("manager", "is", "me")},
+	}
+	for i, v := range people {
+		if _, err := tx.Exec("INSERT INTO saved_views(user_id,list,name,json,is_shared,is_default,position) VALUES(?,?,?,?,1,0,?)", owner, "directory", v.name, sharedView(v.name, v.note, v.rule), i); err != nil {
 			return err
 		}
 	}
