@@ -192,6 +192,8 @@ var routeTests = map[string]string{
 	"PUT /api/automations/{id}":             "TestAutomationRoutes",
 	"GET /api/automation-runs":              "TestTriggerRunsInTransaction",
 	"GET /api/dashboard/{tile}":             "TestDashboardTilesAgreeWithList",
+	"GET /api/reports/sla":                  "TestSlaReportAgreesWithList",
+	"GET /api/reports/volume":               "TestVolumeBacklogIdentity",
 	"GET /api/audit/export.csv":             "TestAuditExportCsv",
 	"GET /api/print/ticket/{id}":            "TestPrintHidesNotes",
 	"GET /api/audit":                        "TestEveryWriteIsAudited",

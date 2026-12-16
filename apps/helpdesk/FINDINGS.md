@@ -322,3 +322,10 @@ where, and the application workaround.
 - No new library gap. The audit drawer copies the AutomationRuns one (`Table.onRowClick`, `Drawer.open ""`, `Diff.fields` with `viewStatic`); the stored detail is a JSON string, decoded in the page.
 - `Main.elm` is at 599 lines: the print answer lives in `Answer.fromPrint`; the next Main change must move something out first.
 - Left: the Settings Profile tab (name, signature, availability through `PUT /api/me`), Settings as Tabs, the audit filters in the UI (user, action, dates), and D1's last step (Norwegian, dark, print).
+
+## S25 (B25)
+- No new library gap. The ticket list's filter bar gained a "Created" date field (operator Between only; `Fields.createdParams` sends it as `from` and `to`) and the SLA choices `met` and `missed`, so a report's drill-down link opens the list with the same period and states. The date field's row accessor is `\_ -> Nothing`: the server filters, the table never matches it locally.
+- `Page.Dashboard.ticketsRoute` now turns `from`/`to` into that Between condition and is exported for the reports.
+- Report numbers count tickets created in the period (the list's `from`/`to` on `created_at`, UTC day bounds like the list), not Oslo days: the totals of a chart bar and its list agree to the ticket. Buckets use the same UTC day; only the heat map uses the Oslo weekday and hour columns.
+- `Main.elm` is at 583 lines after moving the Search answer to `Answer.fromSearch`.
+- Left for S38/S34: the "reasons with no linked article" table; reports CSAT and agents on `Page/Reports.elm`'s frame.

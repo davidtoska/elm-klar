@@ -13,6 +13,8 @@ module Answer exposing
     , fromNewTicket
     , fromOrganisations
     , fromPrint
+    , fromReports
+    , fromSearch
     , fromSettings
     , fromSla
     , fromTickets
@@ -55,6 +57,7 @@ import Page.Inbox
 import Page.Macros
 import Page.Organisations
 import Page.Print
+import Page.Reports
 import Page.Search
 import Page.Settings
 import Page.SignIn
@@ -324,6 +327,7 @@ resetSession notice model =
         | session = SignedOut notice
         , signIn = Page.SignIn.empty
         , dashboard = Page.Dashboard.init
+        , reports = Page.Reports.init
         , live = Live.init
         , tickets = Page.Tickets.init
         , ticket = Page.Ticket.init (locale model)
@@ -419,6 +423,28 @@ fromPrint printNow ( state, out, pressed ) model =
             Cmd.none
         )
         { model | print = state }
+
+
+fromReports : ( Page.Reports.State, Cmd Page.Reports.Msg, Maybe Out ) -> Model -> ( Model, Cmd Msg )
+fromReports ( state, cmd, out ) model =
+    following out (Cmd.map ReportsMsg cmd) { model | reports = state }
+
+
+fromSearch : ( Page.Search.State, Cmd Page.Search.Msg, Page.Search.Out ) -> Model -> ( Model, Cmd Msg )
+fromSearch ( search, cmd, out ) model0 =
+    let
+        model =
+            { model0 | search = search }
+    in
+    case out of
+        Page.Search.Stay ->
+            ( model, Cmd.map SearchMsg cmd )
+
+        Page.Search.Expired ->
+            withExpiry (Cmd.map SearchMsg cmd) model
+
+        Page.Search.Replace route ->
+            ( model, Cmd.batch [ Cmd.map SearchMsg cmd, Nav.replaceUrl model.key (Route.href route) ] )
 
 
 fromDashboard : ( Page.Dashboard.State, Cmd Page.Dashboard.Msg, Maybe Out ) -> Model -> ( Model, Cmd Msg )

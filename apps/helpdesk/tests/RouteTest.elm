@@ -35,6 +35,10 @@ routes =
     , Organisations "page=2"
     , Organisation 4
     , Settings
+    , ReportSla ""
+    , ReportSla "from=2026-11-01&to=2026-11-30&queue=2"
+    , ReportVolume ""
+    , ReportVolume "from=2025-01-01&to=2026-12-31"
     ]
 
 
@@ -57,6 +61,10 @@ suite =
             \_ -> parse "/nope" |> Expect.equal NotFound
         , test "a ticket id that is no number is Not found" <|
             \_ -> parse "/tickets/abc" |> Expect.equal NotFound
+        , test "a report keeps its period and queue in the address, and shares one menu entry" <|
+            \_ ->
+                Expect.equal ( parse "/reports/sla?from=2026-11-01&to=2026-11-30", Route.key (ReportVolume "queue=3") )
+                    ( ReportSla "from=2026-11-01&to=2026-11-30", ReportVolume "" )
         , test "a ticket and the list share one menu entry" <|
             \_ -> Route.key (Ticket 5) |> Expect.equal (Tickets "")
         , test "the administration pages and the new-ticket form name the permission they need" <|

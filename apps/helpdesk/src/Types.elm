@@ -27,6 +27,7 @@ import Page.Inbox
 import Page.Macros
 import Page.Organisations
 import Page.Print
+import Page.Reports
 import Page.Search
 import Page.Settings
 import Page.SignIn
@@ -78,6 +79,7 @@ type alias Model =
     , demoMenu : Menu.State
     , demoUsers : List Api.DemoUser
     , dashboard : Page.Dashboard.State
+    , reports : Page.Reports.State
     , tickets : Page.Tickets.State
     , ticket : Page.Ticket.State
     , customers : Page.Customers.State
@@ -143,6 +145,7 @@ type Msg
     | SetSingleKeys Bool
     | ShortcutMsg Shortcut.Msg
     | DashboardMsg Page.Dashboard.Msg
+    | ReportsMsg Page.Reports.Msg
     | SetLanguage String
     | SetMode String
     | SetDensity String

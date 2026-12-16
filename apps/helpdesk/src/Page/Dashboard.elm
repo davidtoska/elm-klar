@@ -1,4 +1,4 @@
-module Page.Dashboard exposing (Msg, State, init, open, update, view)
+module Page.Dashboard exposing (Msg, State, init, open, ticketsRoute, update, view)
 
 {-| The dashboard (screen 2): a scope control, eleven tiles that each load and fail on
 their own, charts and two lists. A tile or a chart segment opens the ticket list with the
@@ -265,8 +265,28 @@ ticketsRoute params =
                 _ ->
                     Nothing
 
+        pairs =
+            String.split "&" params
+                |> List.filterMap
+                    (\part ->
+                        case String.split "=" part of
+                            [ name, value ] ->
+                                Just ( name, value )
+
+                            _ ->
+                                Nothing
+                    )
+
+        period =
+            case ( List.filter (\( n, _ ) -> n == "from") pairs, List.filter (\( n, _ ) -> n == "to") pairs ) of
+                ( ( _, from ) :: _, ( _, to ) :: _ ) ->
+                    [ Rule.when "created" Rule.Between [ from, to ] ]
+
+                _ ->
+                    []
+
         rule =
-            String.split "&" params |> List.filterMap condition |> Rule.allOf
+            String.split "&" params |> List.filter (\part -> not (String.startsWith "from=" part || String.startsWith "to=" part)) |> List.filterMap condition |> (\conditions -> conditions ++ period) |> Rule.allOf
     in
     Route.Tickets ("rule=" ++ Url.percentEncode (Encode.encode 0 (Rule.encode rule)))
 

@@ -41,6 +41,7 @@ import Page.NoAccess
 import Page.NotFound
 import Page.Organisations
 import Page.Print
+import Page.Reports
 import Page.Search
 import Page.Settings
 import Page.SignIn
@@ -120,6 +121,10 @@ navigation settings can inboxCount =
             |> SideNav.withIcon Icon.users
         , SideNav.item routeIds { key = Organisations "", label = Copy.organisationsTitle l, href = Route.href (Organisations "") }
             |> SideNav.withIcon Icon.building
+        , SideNav.item routeIds { key = ReportSla "", label = Route.title l (ReportSla ""), href = Route.href (ReportSla "") }
+            |> SideNav.withIcon Icon.shieldCheck
+        , SideNav.item routeIds { key = ReportVolume "", label = Route.title l (ReportVolume ""), href = Route.href (ReportVolume "") }
+            |> SideNav.withIcon Icon.barChart
         , SideNav.item routeIds { key = Settings, label = Copy.settingsTitle l, href = Route.href Settings }
             |> SideNav.withIcon Icon.settings
         ]
@@ -160,7 +165,7 @@ canDo model permission =
 
 routeIds : Ids Route
 routeIds =
-    Ids.list Route.href [ Dashboard, Inbox "needsReply" Nothing, Tickets "", Customers "", Organisations "", Settings, Macros, Sla, AutomationRuns, Audit, Views ]
+    Ids.list Route.href [ Dashboard, Inbox "needsReply" Nothing, Tickets "", Customers "", Organisations "", ReportSla "", ReportVolume "", Settings, Macros, Sla, AutomationRuns, Audit, Views ]
 
 
 {-| What the palette needs to know: the settings, the page, the permissions, the keys.
@@ -372,6 +377,12 @@ allowedPage model user =
     case model.route of
         Dashboard ->
             Page.Dashboard.view (context model user) model.dashboard |> Html.map DashboardMsg
+
+        ReportSla _ ->
+            Page.Reports.view model.settings Page.Reports.SlaReport model.reports |> Html.map ReportsMsg
+
+        ReportVolume _ ->
+            Page.Reports.view model.settings Page.Reports.VolumeReport model.reports |> Html.map ReportsMsg
 
         Inbox _ _ ->
             Layout.stack [ Layout.gap 4 ]

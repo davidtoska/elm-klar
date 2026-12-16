@@ -1,4 +1,4 @@
-module Page.Tickets.Fields exposing (Options, columns, fields, filterIds, filterOf, paramsOf, ruleOfParams)
+module Page.Tickets.Fields exposing (Options, columns, createdParams, fields, filterIds, filterOf, paramsOf, ruleOfParams)
 
 {-| What the ticket list filters and shows: the filter fields (their choices come from
 what the server lists), the columns, and the translation between a rule and the list
@@ -92,6 +92,18 @@ ruleOfParams fs params =
     Rule.allOf pairs
 
 
+{-| The period of the "created" condition as the server reads it: `from` and `to`, both days included.
+-}
+createdParams : List (Rule.Field Ticket) -> Rule.Rule -> List Builder.QueryParameter
+createdParams fs rule =
+    case List.map .values (Rule.conditionsOn fs "created" rule) of
+        [ from, to ] :: _ ->
+            [ Builder.string "from" from, Builder.string "to" to ]
+
+        _ ->
+            []
+
+
 type alias Options =
     { queues : List QueueInfo
     , topics : List Tickets.Topic
@@ -117,7 +129,7 @@ fields l o =
     in
     [ pick (Copy.filterStatus l) (named [ "new", "open", "pending", "solved", "closed" ]) .status "status"
     , pick (Copy.filterPriority l) (List.map (\s -> ( s, Copy.priorityName l s )) [ "urgent", "high", "normal", "low" ]) .priority "priority"
-    , pick (Copy.filterSla l) (List.map (\s -> ( s, Copy.slaName l s )) [ "breached", "atRisk", "paused", "ok" ]) .sla "sla"
+    , pick (Copy.filterSla l) (List.map (\s -> ( s, Copy.slaName l s )) [ "breached", "atRisk", "paused", "ok", "met", "missed" ]) .sla "sla"
     , pick (Copy.filterQueue l) (List.map (\q -> ( String.fromInt q.id, q.name )) o.queues) (.queueId >> String.fromInt) "queue"
     , pick (Copy.filterAssignee l)
         (( "me", Copy.mine l ) :: ( "none", Copy.unassigned l ) :: List.map (\u -> ( String.fromInt u.id, u.name )) o.users)
@@ -139,6 +151,7 @@ fields l o =
         [ ( "pending3", Copy.p l "Venter over 3 dager" "Pending over 3 days" ), ( "solvedToday", Copy.p l "Løst i dag" "Solved today" ), ( "solvedWeek", Copy.p l "Løst denne uken" "Solved this week" ) ]
         (\_ -> "")
         "when"
+    , Rule.dateField "created" (Copy.created l) (\_ -> Nothing) |> Rule.withOperators [ Rule.Between ]
     , pick (Copy.p l "Merke" "Tag") (List.map (\g -> ( String.fromInt g.id, g.name )) o.tags) (\_ -> "") "tag"
     ]
 

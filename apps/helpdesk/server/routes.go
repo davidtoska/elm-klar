@@ -77,6 +77,8 @@ func (s *Server) routes() {
 	a.Route("DELETE /api/views/{key}", "view.save", handle(deleteView))
 
 	a.Route("GET /api/dashboard/{tile}", "ticket.read", handle(s.dashboardTile))
+	a.Route("GET /api/reports/sla", "report.read", handle(slaReport))
+	a.Route("GET /api/reports/volume", "report.read", handle(volumeReport))
 	a.Route("GET /api/audit/export.csv", "audit.read", handle(exportAudit))
 	a.Route("GET /api/print/ticket/{id}", "ticket.read", handle(printTicket))
 	a.Route("GET /api/audit", "audit.read", handle(listAudit))

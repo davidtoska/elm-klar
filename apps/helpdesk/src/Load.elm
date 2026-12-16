@@ -7,6 +7,7 @@ that show tickets. A page the role may not open asks for nothing.
 import Answer exposing (fromAudit, fromAutomationRuns, fromCustomer, fromCustomers, fromMacros, fromOrganisations, fromSla, fromTickets, fromViews)
 import Api
 import Api.Session as Session
+import Context
 import Klar.AppShell as AppShell
 import Klar.Remote as Remote
 import Klar.Settings as Settings
@@ -20,6 +21,7 @@ import Page.Inbox
 import Page.Macros
 import Page.Organisations
 import Page.Print
+import Page.Reports
 import Page.Search
 import Page.Settings
 import Page.Sla
@@ -83,6 +85,12 @@ loadAllowed user model =
                     Page.Dashboard.open ctx model.dashboard
             in
             ( { model | dashboard = dashboard }, Cmd.map DashboardMsg cmd )
+
+        ReportSla address ->
+            openReport Page.Reports.SlaReport address ctx model
+
+        ReportVolume address ->
+            openReport Page.Reports.VolumeReport address ctx model
 
         Inbox view selected ->
             let
@@ -172,6 +180,15 @@ loadAllowed user model =
 
         _ ->
             ( model, Cmd.none )
+
+
+openReport : Page.Reports.Kind -> String -> Context.Context -> Model -> ( Model, Cmd Msg )
+openReport kind address ctx model =
+    let
+        ( reports, cmd ) =
+            Page.Reports.open ctx kind address model.reports
+    in
+    ( { model | reports = reports }, Cmd.map ReportsMsg cmd )
 
 
 openCustomerForm : Page.CustomerForm.Target -> Model -> ( Model, Cmd Msg )

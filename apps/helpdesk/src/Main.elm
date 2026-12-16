@@ -3,7 +3,7 @@ port module Main exposing (main)
 {-| Helpdesk: Main holds the session, the shell and one state per page; a page answers with `Context.Out` or its own `Out`. Ports: `savePreferences`, `printPage` (`public/boot.js`).
 -}
 
-import Answer exposing (followLink, following, fromAudit, fromAutomationRuns, fromCustomer, fromCustomerForm, fromCustomers, fromDashboard, fromGuard, fromInbox, fromMacros, fromNewTicket, fromOrganisations, fromPrint, fromSettings, fromSla, fromTickets, fromViews, inboxFollows, resetSession, setSingleKeys, staying, syncGuard, unlessExpired, withExpiry)
+import Answer exposing (followLink, following, fromAudit, fromAutomationRuns, fromCustomer, fromCustomerForm, fromCustomers, fromDashboard, fromGuard, fromInbox, fromMacros, fromNewTicket, fromOrganisations, fromPrint, fromReports, fromSearch, fromSettings, fromSla, fromTickets, fromViews, inboxFollows, resetSession, setSingleKeys, staying, syncGuard, unlessExpired, withExpiry)
 import Api
 import Api.Session as Session
 import Browser
@@ -33,6 +33,7 @@ import Page.Inbox
 import Page.Macros
 import Page.Organisations
 import Page.Print
+import Page.Reports
 import Page.Search
 import Page.Settings
 import Page.SignIn
@@ -96,6 +97,7 @@ init flags url key =
       , demoMenu = Menu.init "demo-menu"
       , demoUsers = []
       , dashboard = Page.Dashboard.init
+      , reports = Page.Reports.init
       , tickets = Page.Tickets.init
       , ticket = Page.Ticket.init Locale.en
       , customers = Page.Customers.init
@@ -401,22 +403,10 @@ update msg model =
             fromAutomationRuns (Page.AutomationRuns.update l (seed model) inner model.automationRuns) model
 
         SearchMsg inner ->
-            let
-                ( search, cmd, out ) =
-                    Page.Search.update l inner model.search
+            fromSearch (Page.Search.update l inner model.search) model
 
-                next =
-                    { model | search = search }
-            in
-            case out of
-                Page.Search.Stay ->
-                    ( next, Cmd.map SearchMsg cmd )
-
-                Page.Search.Expired ->
-                    withExpiry (Cmd.map SearchMsg cmd) next
-
-                Page.Search.Replace route ->
-                    ( next, Cmd.batch [ Cmd.map SearchMsg cmd, Nav.replaceUrl model.key (Route.href route) ] )
+        ReportsMsg inner ->
+            withContext model (\ctx -> fromReports (Page.Reports.update ctx (Page.Reports.kindOf model.route) inner model.reports) model)
 
         PaletteMsg inner ->
             let

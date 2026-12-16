@@ -30,6 +30,8 @@ type Route
     | Organisation Int
     | Settings
     | Search String
+    | ReportSla String
+    | ReportVolume String
     | NotFound
 
 
@@ -112,6 +114,12 @@ fromUrl url =
 
         [ "search" ] ->
             Search (queryText query)
+
+        [ "reports", "sla" ] ->
+            ReportSla query
+
+        [ "reports", "volume" ] ->
+            ReportVolume query
 
         _ ->
             NotFound
@@ -238,6 +246,18 @@ href route =
         Search text ->
             "/search?q=" ++ Url.percentEncode text
 
+        ReportSla "" ->
+            "/reports/sla"
+
+        ReportSla query ->
+            "/reports/sla?" ++ query
+
+        ReportVolume "" ->
+            "/reports/volume"
+
+        ReportVolume query ->
+            "/reports/volume?" ++ query
+
         NotFound ->
             "/"
 
@@ -337,6 +357,12 @@ key route =
         Inbox _ _ ->
             Inbox "needsReply" Nothing
 
+        ReportSla _ ->
+            ReportSla ""
+
+        ReportVolume _ ->
+            ReportVolume ""
+
         other ->
             other
 
@@ -403,6 +429,12 @@ title locale route =
 
         Search _ ->
             Locale.pick locale { nb = "Søk", en = "Search" }
+
+        ReportSla _ ->
+            Locale.pick locale { nb = "SLA-rapport", en = "SLA report" }
+
+        ReportVolume _ ->
+            Locale.pick locale { nb = "Volumrapport", en = "Volume report" }
 
         NotFound ->
             Locale.pick locale { nb = "Fant ikke siden", en = "Page not found" }

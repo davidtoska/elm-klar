@@ -649,7 +649,7 @@ urlFor context state request =
         l =
             Context.locale context
     in
-    Api.listUrl "tickets" (Fields.fields l (options state)) Fields.filterIds [] request
+    Api.listUrl "tickets" (Fields.fields l (options state)) Fields.filterIds (Fields.createdParams (Fields.fields l (options state)) request.rule) request
 
 
 fetch : Locale -> ServerList.Request -> String -> Cmd Msg
