@@ -20,6 +20,7 @@ module Api exposing
     , User
     , activityPageDecoder
     , andMap
+    , basePath
     , can
     , commentDecoder
     , commentPageDecoder
@@ -136,6 +137,7 @@ type alias IssueDetail =
     , reporterId : Int
     , links : List Link
     , untriaged : Bool
+    , deleted : Bool
     }
 
 
@@ -355,6 +357,7 @@ issueDetailDecoder =
         |> andMap (D.field "reporterId" D.int)
         |> andMap (D.field "links" (D.list linkDecoder))
         |> andMap (D.field "untriaged" D.bool)
+        |> andMap (D.oneOf [ D.field "deleted" D.bool, D.succeed False ])
 
 
 transitionDecoder : Decoder Transition

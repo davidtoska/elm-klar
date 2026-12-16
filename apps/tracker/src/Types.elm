@@ -36,6 +36,7 @@ import Page.Dashboard as Dashboard
 import Page.Issue as Issue
 import Page.IssueForm as IssueForm
 import Page.Issues as Issues
+import Page.Issues.Types as IssuesT
 import Page.Logs as Logs
 import Page.Projects as Projects
 import Page.QuickCreate as QuickCreate
@@ -93,8 +94,8 @@ type Msg
     | UserMenuMsg Menu.Msg
     | SwitchDemoUser String
     | SwitchedUser (Result Failure Session)
-    | IssuesMsg Issues.Msg
-    | MyMsg Issues.Msg
+    | IssuesMsg IssuesT.Msg
+    | MyMsg IssuesT.Msg
     | ViewsMsg Views.Msg
     | ViewsLoaded (Result Failure (List Api.Views.Record))
     | IssueMsg Issue.Msg

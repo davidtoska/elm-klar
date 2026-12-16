@@ -13,9 +13,11 @@ and triage requests are whole issues, so the page takes them as its new detail.
 -}
 
 import Api exposing (IssueDetail, Link)
+import Api.Bulk
 import Api.Issues
 import Context exposing (Context, Out)
 import Copy
+import Copy.Bulk as Bulk
 import Copy.Discussion as D
 import Dict
 import Html exposing (Html)
@@ -187,6 +189,29 @@ update ctx msg model =
                 Nothing ->
                     ( model, Cmd.none, [] )
 
+        RestoreIssue ->
+            case Remote.toMaybe model.detail of
+                Just d ->
+                    let
+                        ( key, keyed ) =
+                            nextKey ctx model
+                    in
+                    ( keyed, Api.Bulk.restoreIssue d.issue.id key (Restored model.generation), [] )
+
+                Nothing ->
+                    ( model, Cmd.none, [] )
+
+        Restored generation (Ok detail) ->
+            if generation /= model.generation then
+                ( model, Cmd.none, [] )
+
+            else
+                loadActivity (syncControls detail { model | detail = Remote.settle model.detail (Ok detail) })
+                    |> (\( m, c ) -> ( m, c, [] ))
+
+        Restored _ (Err failure) ->
+            ( model, Cmd.none, [ Context.Notify failure.message ] )
+
         TriageDone generation (Ok detail) ->
             if generation /= model.generation then
                 ( model, Cmd.none, [] )
@@ -296,7 +321,13 @@ banner ctx model detail =
                 Nothing ->
                     Nothing
     in
-    if detail.untriaged && canEdit ctx detail then
+    if detail.deleted then
+        Layout.stack [ Layout.gap 2 ]
+            [ Alert.view [ Alert.tone Theme.Danger, Alert.id "deleted-banner", Alert.settings ctx.settings ] (Bulk.restoreBanner l)
+            , Button.view [ Button.id "restore-issue", Button.primary, Button.onClick RestoreIssue, Button.settings ctx.settings ] (Bulk.restoreIssue l)
+            ]
+
+    else if detail.untriaged && canEdit ctx detail then
         Layout.stack [ Layout.gap 2 ]
             [ Alert.view [ Alert.tone Theme.Info, Alert.id "triage-banner", Alert.settings ctx.settings ] (D.triageBanner l)
             , Layout.row [ Layout.gap 2 ]

@@ -13,8 +13,10 @@ backlog to pick from, start and close) and the create and edit form.
 -}
 
 import Api exposing (Failure, Issue, Page, Sprint)
+import Api.Bulk as Bulk
 import Context exposing (Context)
 import Copy
+import Copy.Bulk as TextBulk
 import Copy.Project as Copy
 import Copy.Sprint as Copy
 import Dict
@@ -374,12 +376,20 @@ update { settings } msg model =
 
             else
                 case result of
-                    Ok _ ->
+                    Ok value ->
                         let
+                            skipped =
+                                D.decodeValue (D.field "skipped" (D.list (D.field "reason" D.string))) value |> Result.withDefault []
+
                             ( loaded, cmd ) =
                                 load
                                     { model
-                                        | actionProblem = Nothing
+                                        | actionProblem =
+                                            if List.isEmpty skipped then
+                                                Nothing
+
+                                            else
+                                                Just (String.join "; " (List.map (TextBulk.reasonText (Settings.locale settings)) (List.take 3 skipped)))
                                         , keys = Api.keyDone model.keys
                                         , sprintTable = Table.clearSelection model.sprintTable
                                         , candidateTable = Table.clearSelection model.candidateTable
@@ -539,20 +549,16 @@ move _ ids into model =
         ( _ :: _, SprintsDetail sprintId ) ->
             let
                 body =
-                    E.object
-                        [ ( "ids", E.list E.int ids )
-                        , ( "patch"
-                          , E.object
-                                [ ( "sprintId"
-                                  , if into then
-                                        E.int sprintId
+                    Bulk.body (Bulk.Ids ids)
+                        [ ( "sprintId"
+                          , if into then
+                                E.int sprintId
 
-                                    else
-                                        E.null
-                                  )
-                                ]
+                            else
+                                E.null
                           )
                         ]
+                        False
 
                 ( key, keys ) =
                     Api.keyFor body model.keys

@@ -356,6 +356,12 @@ update ctx msg model =
         TriageDone _ _ ->
             Relations.update ctx msg model
 
+        RestoreIssue ->
+            Relations.update ctx msg model
+
+        Restored _ _ ->
+            Relations.update ctx msg model
+
         ChildTableMsg _ ->
             Relations.update ctx msg model
 

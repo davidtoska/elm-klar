@@ -1,11 +1,11 @@
 module Page.Issues exposing
-    ( Kind(..)
-    , Model
-    , Msg
-    , addressChanged
+    ( addressChanged
     , init
     , initFor
     , overlays
+    , shortcutHints
+    , subscriptions
+    , undoMsg
     , update
     , view
     , viewWith
@@ -18,10 +18,12 @@ one-parameter-per-field filters (`Api.Issues.ruleParams`).
 -}
 
 import Api exposing (Failure, Issue, Page, Project, ProjectDetail, Sprint, User)
+import Api.Bulk as Bulk
 import Api.Issues exposing (Summary)
 import Api.Views as Views
 import Context exposing (Context, Out(..))
 import Copy
+import Copy.Bulk as TextB
 import Copy.IssueForm as CopyForm
 import Copy.Issues as Text
 import Copy.Views as CopyViews
@@ -44,59 +46,18 @@ import Klar.Rule as Rule exposing (Operator(..))
 import Klar.SavedViews as SavedViews
 import Klar.ServerList as ServerList
 import Klar.Settings as Settings
+import Klar.Shortcut as Shortcut
 import Klar.Table as Table
 import Klar.Tag as Tag
 import Klar.Text as KText
 import Klar.Theme as Theme
+import Klar.Toast as Toast
 import Page.BulkEdit as BulkEdit
 import Page.IssueFields as Fields
+import Page.Issues.Types as Types exposing (Kind(..), Model, Msg(..), Undo(..), fieldsFor, hiddenFields, listId, listParams, openingOf, pageShortcuts, presetOf, scopeOf, toastWith, today)
 import Route exposing (MyTab(..), Route(..))
 import Ui
-
-
-{-| All issues, or one tab of My issues: the same list with a fixed part of the filter that
-stays out of the address and the person's views of their own scope.
--}
-type Kind
-    = AllIssues
-    | MineIssues MyTab
-
-
-type alias Model =
-    { kind : Kind
-    , viewRecords : List Views.Record
-    , views : Remote (List Views.Record)
-    , viewSeq : Int
-    , list : ServerList.State Int Issue
-    , projects : Remote (List Project)
-    , users : List User
-    , details : Dict String ProjectDetail
-    , sprints : Dict String (List Sprint)
-    , asked : List String
-    , summary : Remote Summary
-    , summaryGeneration : Int
-    , bulk : BulkEdit.Model
-    }
-
-
-type Msg
-    = ListMsg (ServerList.Msg Issue)
-    | Got ServerList.Request (Result Failure (Page Issue))
-    | SummaryReply Int (Result Failure Summary)
-    | ProjectsReply (Result Failure (List Project))
-    | UsersReply (Result Failure (List User))
-    | DetailReply String (Result Failure ProjectDetail)
-    | SprintsReply String (Result Failure (Page Sprint))
-    | AddressChanged String
-    | OpenBulk
-    | BulkMsg BulkEdit.Msg
-    | OpenIssue Issue
-    | AssignMe Issue
-    | Assigned (Result Failure Api.IssueDetail)
-    | ClearParent
-    | ViewsReply (Result Failure (List Views.Record))
-    | ViewSaved (Result Failure ())
-    | ReloadViews
+import Url.Builder
 
 
 addressChanged : String -> Msg
@@ -114,44 +75,6 @@ visibleKeys model =
 init : Context -> ( Model, Cmd Msg, List Out )
 init =
     initFor AllIssues
-
-
-listId : Kind -> String
-listId kind =
-    case kind of
-        AllIssues ->
-            "issues"
-
-        MineIssues tab ->
-            "my-" ++ Route.myCode tab
-
-
-scopeOf : Kind -> Views.Scope
-scopeOf kind =
-    case kind of
-        AllIssues ->
-            Views.Issues
-
-        MineIssues _ ->
-            Views.Mine
-
-
-{-| The part of the filter a tab of My issues fixes.
--}
-presetOf : Kind -> List ( String, String )
-presetOf kind =
-    case kind of
-        AllIssues ->
-            []
-
-        MineIssues MyAssigned ->
-            [ ( "assignee", "me" ) ]
-
-        MineIssues MyReported ->
-            [ ( "reporter", "me" ) ]
-
-        MineIssues MyWatching ->
-            [ ( "watching", "1" ) ]
 
 
 initFor : Kind -> Context -> ( Model, Cmd Msg, List Out )
@@ -180,6 +103,10 @@ initFor kind ctx =
             , summary = Remote.NotAsked
             , summaryGeneration = 0
             , bulk = BulkEdit.init (ctx.keySeed ++ "-bulk-")
+            , toasts = Toast.init (listId kind ++ "-toasts")
+            , undo = Nothing
+            , shortcuts = Shortcut.init
+            , seq = 0
             }
 
         ( next, cmd, outs ) =
@@ -194,40 +121,6 @@ initFor kind ctx =
         ]
     , outs
     )
-
-
-today : Context -> Date
-today ctx =
-    Date.fromIso ctx.today
-        |> Maybe.withDefault (Settings.today ctx.settings |> Maybe.withDefault (Date.fromParts 2026 12 15 |> Maybe.withDefault (Date.fromEpochDay 0)))
-
-
-
--- FIELDS
-
-
-fieldsFor : Context -> Model -> List (Rule.Field Issue)
-fieldsFor ctx model =
-    Fields.fieldsFor ctx
-        { projects = Remote.toMaybe model.projects |> Maybe.withDefault []
-        , users = model.users
-        , details = model.details
-        , sprints = model.sprints
-        , hidden = hiddenFields model.kind
-        , rule = ServerList.rule model.list
-        }
-
-
-{-| The field a tab already fixes needs no chip.
--}
-hiddenFields : Kind -> List String
-hiddenFields kind =
-    case kind of
-        MineIssues MyAssigned ->
-            [ "assignee" ]
-
-        _ ->
-            []
 
 
 
@@ -404,22 +297,14 @@ update ctx msg model =
                 Err failure ->
                     ( model, Cmd.none, endedBy (Err failure) )
 
-        OpenBulk ->
-            case ServerList.target Ids.int model.list of
-                Just (ServerList.Picked ids) ->
-                    if List.isEmpty ids then
-                        ( model, Cmd.none, [] )
-
-                    else
-                        let
-                            ( bulk, cmd ) =
-                                BulkEdit.open "bulk-open" ids model.bulk
-                        in
-                        ( { model | bulk = bulk }, Cmd.map BulkMsg cmd, [] )
-
-                Just (ServerList.Matching _) ->
-                    -- Edits across pages belong on the backend (S17); here only the ticked rows change.
-                    ( model, Cmd.none, [ Notify (Copy.bulkSelectSelected (Settings.locale ctx.settings)) ] )
+        OpenBulk field ->
+            case ServerList.target Ids.int model.list |> Maybe.andThen (openingOf ctx model field) of
+                Just opening ->
+                    let
+                        ( bulk, cmd ) =
+                            BulkEdit.open "bulk-open" opening model.bulk
+                    in
+                    ( { model | bulk = bulk }, Cmd.map BulkMsg cmd, [] )
 
                 Nothing ->
                     ( model, Cmd.none, [] )
@@ -433,14 +318,39 @@ update ctx msg model =
                     { model | bulk = bulk }
             in
             case event of
-                Just (BulkEdit.Applied count) ->
+                Just (BulkEdit.Done applied) ->
                     let
                         ( reloaded, request, outs ) =
                             refreshed ctx moved
+
+                        l =
+                            Settings.locale ctx.settings
+
+                        ( toasts, toastCmd ) =
+                            Toast.push
+                                (toastWith ctx
+                                    "undo"
+                                    (TextB.changedAndSkipped l applied.changed applied.skipped)
+                                    (if applied.operation > 0 then
+                                        Just (TextB.undo l)
+
+                                     else
+                                        Nothing
+                                    )
+                                )
+                                reloaded.toasts
                     in
-                    ( reloaded
-                    , Cmd.batch [ Cmd.map BulkMsg cmd, request ]
-                    , Notify (Copy.bulkDone (Settings.locale ctx.settings) count) :: outs
+                    ( { reloaded
+                        | toasts = toasts
+                        , undo =
+                            if applied.operation > 0 then
+                                Just (UndoBulk applied.operation)
+
+                            else
+                                reloaded.undo
+                      }
+                    , Cmd.batch [ Cmd.map BulkMsg cmd, request, Cmd.map ToastMsg toastCmd ]
+                    , outs
                     )
 
                 Just BulkEdit.Expired ->
@@ -448,6 +358,100 @@ update ctx msg model =
 
                 Nothing ->
                     ( moved, Cmd.map BulkMsg cmd, [] )
+
+        ToastMsg inner ->
+            let
+                ( toasts, cmd ) =
+                    Toast.update inner model.toasts
+            in
+            ( { model | toasts = toasts }, Cmd.map ToastMsg cmd, [] )
+
+        ShortcutMsg inner ->
+            let
+                ( shortcuts, fired ) =
+                    Shortcut.update (pageShortcuts (Settings.locale ctx.settings)) inner model.shortcuts
+
+                moved =
+                    { model | shortcuts = shortcuts }
+            in
+            case ( fired, ctx.can "issue.bulk" ) of
+                ( Just next, True ) ->
+                    update ctx next moved
+
+                _ ->
+                    ( moved, Cmd.none, [] )
+
+        UndoNow ->
+            case model.undo of
+                Just (UndoBulk operation) ->
+                    ( { model | undo = Nothing, seq = model.seq + 1, toasts = Toast.dismiss "undo" model.toasts }
+                    , Bulk.undo (ctx.keySeed ++ "undo-" ++ String.fromInt model.seq) operation UndoneBulk
+                    , []
+                    )
+
+                Just (UndoDelete id _) ->
+                    ( { model | undo = Nothing, seq = model.seq + 1, toasts = Toast.dismiss "undo" model.toasts }
+                    , Bulk.restoreIssue id (ctx.keySeed ++ "restore-" ++ String.fromInt model.seq) Restored
+                    , []
+                    )
+
+                Nothing ->
+                    ( model, Cmd.none, [] )
+
+        UndoneBulk (Ok undone) ->
+            let
+                l =
+                    Settings.locale ctx.settings
+
+                ( reloaded, request, outs ) =
+                    refreshed ctx model
+
+                ( toasts, toastCmd ) =
+                    Toast.push (toastWith ctx "undone" (TextB.undone l undone.undone (List.sum (List.map .count undone.skipped))) Nothing) reloaded.toasts
+            in
+            ( { reloaded | toasts = toasts }, Cmd.batch [ request, Cmd.map ToastMsg toastCmd ], outs )
+
+        UndoneBulk (Err failure) ->
+            undoFailed ctx model failure
+
+        Restored (Ok _) ->
+            let
+                ( reloaded, request, outs ) =
+                    refreshed ctx model
+            in
+            ( reloaded, request, outs )
+
+        Restored (Err failure) ->
+            undoFailed ctx model failure
+
+        DeleteIssue issue ->
+            ( { model | seq = model.seq + 1 }
+            , Bulk.deleteIssue issue.id (ctx.keySeed ++ "delete-" ++ issue.key ++ String.fromInt model.seq) (Deleted issue)
+            , []
+            )
+
+        Deleted issue (Ok ()) ->
+            let
+                l =
+                    Settings.locale ctx.settings
+
+                ( reloaded, request, outs ) =
+                    refreshed ctx model
+
+                ( toasts, toastCmd ) =
+                    Toast.push (toastWith ctx "undo" (TextB.deletedToast l issue.key) (Just (TextB.undo l))) reloaded.toasts
+            in
+            ( { reloaded | toasts = toasts, undo = Just (UndoDelete issue.id issue.key) }
+            , Cmd.batch [ request, Cmd.map ToastMsg toastCmd ]
+            , outs
+            )
+
+        Deleted _ (Err failure) ->
+            if failure.status == 401 then
+                ( model, Cmd.none, [ SessionEnded ] )
+
+            else
+                ( model, Cmd.none, [ Notify failure.message ] )
 
         OpenIssue issue ->
             ( model, Cmd.none, [ Go (IssueRoute issue.key) ] )
@@ -562,7 +566,35 @@ endedBy result =
 
 overlays : Context -> Model -> List (Overlay Msg)
 overlays ctx model =
-    [ BulkEdit.overlay ctx model.bulk |> Overlay.map BulkMsg ]
+    [ BulkEdit.overlay ctx model.bulk |> Overlay.map BulkMsg
+    , Toast.view ToastMsg [ Toast.settings ctx.settings ] model.toasts
+    ]
+
+
+undoFailed : Context -> Model -> Failure -> ( Model, Cmd Msg, List Out )
+undoFailed ctx model failure =
+    if failure.status == 401 then
+        ( model, Cmd.none, [ SessionEnded ] )
+
+    else
+        ( model, Cmd.none, [ Notify failure.message ] )
+
+
+subscriptions : Context -> Model -> Sub Msg
+subscriptions =
+    Types.subscriptions
+
+
+shortcutHints : Locale -> List { group : String, label : String, keys : Shortcut.Keys }
+shortcutHints =
+    Types.shortcutHints
+
+
+{-| Ctrl+Z: the newest change a toast still offers to undo.
+-}
+undoMsg : Msg
+undoMsg =
+    Types.undoMsg
 
 
 
@@ -604,11 +636,24 @@ viewWith heading ctx model =
             [ PageHeader.title heading.title
             , PageHeader.subtitle heading.subtitle
             , PageHeader.actions
-                (if ctx.can "issue.create" then
-                    [ Button.view [ Button.primary, Button.id "new-issue", Button.href (Link.internal "/issues/new"), Button.settings ctx.settings ] (guestOr ctx (CopyForm.newRequest l) (Copy.newIssue l)) ]
+                ((if ctx.can "issue.export" then
+                    [ Button.view
+                        [ Button.id "export-csv"
+                        , Button.href (Link.serverFile { url = Api.Issues.exportPath (listParams ctx model), fileName = "tracker-issues.csv" })
+                        , Button.settings ctx.settings
+                        ]
+                        (TextB.downloadCsv l)
+                    ]
 
-                 else
+                  else
                     []
+                 )
+                    ++ (if ctx.can "issue.create" then
+                            [ Button.view [ Button.primary, Button.id "new-issue", Button.href (Link.internal "/issues/new"), Button.settings ctx.settings ] (guestOr ctx (CopyForm.newRequest l) (Copy.newIssue l)) ]
+
+                        else
+                            []
+                       )
                 )
             ]
         , heading.above
@@ -695,12 +740,18 @@ issueTable ctx model =
                         else
                             []
                        )
+                    ++ (if ctx.can "issue.delete" then
+                            [ Menu.item (TextB.rowDelete l) (DeleteIssue issue) ]
+
+                        else
+                            []
+                       )
             )
          , Table.emptyState [ EmptyState.title (emptyTitle l model.kind), EmptyState.settings ctx.settings ]
          ]
             ++ (if ctx.can "issue.bulk" then
                     [ Table.selectable
-                    , Table.bulkActions [ Button.view [ Button.small, Button.id "bulk-open", Button.onClick OpenBulk, Button.settings ctx.settings ] (Copy.editSelected l) ]
+                    , Table.bulkActions [ Button.view [ Button.small, Button.id "bulk-open", Button.onClick (OpenBulk "status"), Button.settings ctx.settings ] (Copy.editSelected l) ]
                     ]
 
                 else

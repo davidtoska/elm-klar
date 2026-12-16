@@ -14,6 +14,7 @@ import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.Settings as Settings
 import Page.Issues as Issues
+import Page.Issues.Types as Types
 import Route exposing (MyTab(..))
 
 
@@ -22,12 +23,12 @@ tabs =
     [ MyAssigned, MyReported, MyWatching ]
 
 
-init : MyTab -> Context -> ( Issues.Model, Cmd Issues.Msg, List Out )
+init : MyTab -> Context -> ( Types.Model, Cmd Types.Msg, List Out )
 init tab =
-    Issues.initFor (Issues.MineIssues tab)
+    Issues.initFor (Types.MineIssues tab)
 
 
-view : MyTab -> Context -> Issues.Model -> Html Issues.Msg
+view : MyTab -> Context -> Types.Model -> Html Types.Msg
 view current ctx model =
     let
         l =

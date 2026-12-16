@@ -338,10 +338,12 @@ test('C4c bulk edit: two ticked rows change through the dialog, checked through 
     await page.click(`input[data-pick="${issue.key}"]`);
   }
   await page.click('#bulk-open');
-  await page.wait('!!document.querySelector("#bulk-apply")', 'the bulk dialog');
+  await page.wait('!!document.querySelector("#bulk-preview")', 'the bulk dialog');
   await see(page, 'Edit 2 issues');
   await page.click('#bulk-priority');
   await page.click('[role=option]', 'Low');
+  await page.click('#bulk-preview');
+  await page.wait('!!document.querySelector("#bulk-apply") && !document.querySelector("#bulk-apply").disabled', 'the preview, then Apply');
   await page.click('#bulk-apply');
   await page.wait('!document.querySelector("#bulk-apply")', 'the dialog to close');
   for (const issue of urgent) {

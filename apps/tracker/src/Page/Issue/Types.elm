@@ -123,6 +123,8 @@ type Msg
     | TriageModalMsg Modal.Msg
     | TriageSubmit
     | TriageDone Int (Result Failure IssueDetail)
+    | RestoreIssue
+    | Restored Int (Result Failure IssueDetail)
     | ChildTableMsg Table.Msg
     | PeopleReply (Result Failure (List User))
     | TitleMsg InlineEdit.Msg

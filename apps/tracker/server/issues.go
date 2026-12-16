@@ -173,6 +173,7 @@ type IssueDetail struct {
 	ClosedAt          Moment           `json:"closedAt"`
 	Links             []LinkInfo       `json:"links"`
 	Untriaged         bool             `json:"untriaged"`
+	Deleted           bool             `json:"deleted"`
 }
 
 func issueDetail(db DB, id int64) (*IssueDetail, error) {
@@ -204,6 +205,9 @@ func (s *Server) getIssue(c *Ctx) (any, error) {
 	id, err := c.PathID("id")
 	if err != nil {
 		return nil, err
+	}
+	if requireIssueVisible(c, id) != nil {
+		return trashedDetail(c, id)
 	}
 	return visibleDetail(c, id)
 }
@@ -246,6 +250,9 @@ func (s *Server) getIssueByKey(c *Ctx) (any, error) {
 	err := c.DB.QueryRow(`SELECT i.id FROM issues i JOIN projects p ON p.id=i.project WHERE p.key=? AND i.number=?`, k[:dash], k[dash+1:]).Scan(&id)
 	if err != nil {
 		return nil, errMissing
+	}
+	if requireIssueVisible(c, id) != nil {
+		return trashedDetail(c, id)
 	}
 	return visibleDetail(c, id)
 }

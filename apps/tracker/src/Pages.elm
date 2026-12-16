@@ -9,7 +9,7 @@ import Page.Board as Board
 import Page.Dashboard as Dashboard
 import Page.Issue as Issue
 import Page.IssueForm as IssueForm
-import Page.Issues as Issues
+import Page.Issues.Types as IssuesT
 import Page.Logs as Logs
 import Page.Projects as Projects
 import Page.Search as Search
@@ -18,8 +18,8 @@ import Page.Views as Views
 
 
 type alias Pages =
-    { issues : Maybe Issues.Model
-    , my : Maybe Issues.Model
+    { issues : Maybe IssuesT.Model
+    , my : Maybe IssuesT.Model
     , views : Maybe Views.Model
     , issue : Maybe Issue.Model
     , issueForm : Maybe IssueForm.Model

@@ -265,7 +265,7 @@ func applyPatch(c *Ctx, rec *issueRec, p issuePatch, creating bool) map[string]s
 	if _, has := bad["status"]; !has && rec.Type == "epic" {
 		if cat, _ := statusCategory(db, rec.Project, rec.Status); cat == "done" && !creating {
 			var open int
-			_ = db.QueryRow(`SELECT count(*) FROM issues c JOIN workflow_statuses w ON w.project=c.project AND w.key=c.status WHERE c.parent=? AND w.category<>'done'`, rec.ID).Scan(&open)
+			_ = db.QueryRow(`SELECT count(*) FROM issues c JOIN workflow_statuses w ON w.project=c.project AND w.key=c.status WHERE c.parent=? AND c.deleted_at='' AND w.category<>'done'`, rec.ID).Scan(&open)
 			if open > 0 {
 				bad["status"] = fmt.Sprintf(c.Say("%d issue(s) in this epic are still open.", "%d sak(er) i denne epicen er fortsatt åpne."), open)
 			}
@@ -273,7 +273,7 @@ func applyPatch(c *Ctx, rec *issueRec, p issuePatch, creating bool) map[string]s
 	}
 	if p.Type.Set && !creating && p.Type.Value != "epic" {
 		var children int
-		_ = db.QueryRow(`SELECT count(*) FROM issues WHERE parent=?`, rec.ID).Scan(&children)
+		_ = db.QueryRow(`SELECT count(*) FROM issues WHERE parent=? AND deleted_at=''`, rec.ID).Scan(&children)
 		if children > 0 {
 			bad["type"] = c.Say("An epic with children cannot change type.", "En epic med underordnede saker kan ikke bytte type.")
 		}
@@ -499,30 +499,6 @@ func (s *Server) updateIssue(c *Ctx) (any, error) {
 	}
 	d, err := issueDetail(c.DB, id)
 	return d, err
-}
-
-func (s *Server) deleteIssue(c *Ctx) (any, error) {
-	id, err := c.PathID("id")
-	if err != nil {
-		return nil, err
-	}
-	rec, err := loadIssue(c.DB, id)
-	if err != nil {
-		return nil, err
-	}
-	var children int
-	_ = c.DB.QueryRow(`SELECT count(*) FROM issues WHERE parent=?`, id).Scan(&children)
-	if children > 0 {
-		return nil, c.Invalid("id", fmt.Sprintf("%s still has %d child issue(s). Move or delete them first.", rec.key(), children), fmt.Sprintf("%s har fortsatt %d underordnede sak(er). Flytt eller slett dem først.", rec.key(), children))
-	}
-	if _, err = c.DB.Exec(`DELETE FROM issues WHERE id=?`, id); err != nil {
-		return nil, err
-	}
-	if err := c.Audit("delete", "issue", id, "Deleted "+rec.key()+" "+rec.Title, request(c)); err != nil {
-		return nil, err
-	}
-	c.Status = http.StatusNoContent
-	return nil, nil
 }
 
 // ---- the only other statements that update issue columns ---------------------------------

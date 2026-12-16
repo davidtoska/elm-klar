@@ -163,5 +163,5 @@ func TestEpicCannotCloseWithOpenChildren(t *testing.T) {
 	if p.Fields["status"] == "" {
 		t.Fatalf("no status message: %s", r.Raw)
 	}
-	expect(t, a.send(token, "DELETE", fmt.Sprintf("/api/issues/%d", epic.ID), nil), 422)
+	expect(t, a.send(token, "DELETE", fmt.Sprintf("/api/issues/%d", epic.ID), nil), 409)
 }

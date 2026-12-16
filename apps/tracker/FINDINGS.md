@@ -78,8 +78,13 @@ not yet been driven in a browser (S3 forms, projects and sprints included).
     `Settings.dateTime` (the sort is on the server anyway). `Table.progress` (0..100) works for
     done percent of projects and sprints.
 11. **Table selection in a server table needs `Table.selection`, and "Select all N matching"
-    cannot be sent to a bulk endpoint** that takes ids. The bulk edit works on the ticked rows
-    of the page only (the other case shows a notice).
+    cannot be sent to a bulk endpoint** that takes ids. ~~The bulk edit works on the ticked rows
+    of the page only.~~ Fixed in S17 (16 Dec 2026): `ServerList.target` gives `Matching`, and
+    the bulk body is `{ target: { matching, except }, set, dryRun }`.
+13. **Single keys on a list selection** (`s a p l`): `Table` does not tell the application which
+    row has focus, so the keys act on the selection. `l` opens the dialog on the sprint field
+    (the dialog has no label field yet). Rows are tab stops: a test focuses `tbody tr[tabindex]`
+    and presses Space.
 12. **Overlays of a page module.** A page that owns a `ConfirmDialog` (start or close a
     sprint) must hand its overlays to the shell: `Sprints.overlays` is mapped with
     `Overlay.map` and given to `AppShell.overlays` in `Main`. Easy to forget; klar-lint

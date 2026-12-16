@@ -8,6 +8,7 @@ module Api.Issues exposing
     , deleteLink
     , detailByKey
     , editComment
+    , exportPath
     , patch
     , postComment
     , requestPath
@@ -50,6 +51,14 @@ requestPath ruleParts request =
         , search = request.query.search
         }
         (List.map (\( name, value ) -> Url.Builder.string name value) (ruleParts ++ request.params))
+
+
+{-| The address of the CSV of everything the list matches: the same parameters, no paging (the cookie
+authenticates a plain link).
+-}
+exportPath : List ( String, String ) -> String
+exportPath params =
+    Api.basePath ++ "issues/export.csv" ++ Url.Builder.toQuery (List.map (\( name, value ) -> Url.Builder.string name value) params)
 
 
 {-| The filters of a request without paging or sorting: what `/api/issues/summary` takes.

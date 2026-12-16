@@ -141,7 +141,7 @@ unknown sort key, parameter or filter value is 422 with the name in `fields`. Er
 | `GET /issues/{id}`, `GET /issue-keys/WEB-12` | Detail with children, workflow, `workflowMode`, `transitions`, `watchers`, `blocked`, `resolution`, `descriptionLinked` (a plain copy until S13) |
 | `PATCH /issues/{id}` | `{version, set:{field:value}}` or `{version, undo: activityId}` (S12). An older version is merged when the fields others changed since are not among the fields set (answer carries `merged`); else 409 `conflict` with `current` and `changedFields`. Strict workflows answer 409 `transitionNotAllowed`; `issue.editOwn` may set only `title` and `description` of an issue one reported. Undo: own change, under 60 s, still the newest (else 409 `undoExpired`); it skips the transition check |
 | `PUT/DELETE /issues/{id}/watch` | Watch or stop watching, for oneself only |
-| `POST /issues`, `PUT /issues/{id}` (with `version`), `DELETE`, `POST /issues/bulk` | 422 per field, 409 `conflict` |
+| `POST /issues`, `PUT /issues/{id}` (with `version`), `DELETE` (soft, 409 `hasChildren`), `POST /issues/{id}/restore`, `POST /issues/bulk` (`{target,set,dryRun}`, skipped issues reported), `POST /issues/bulk/preview`, `POST /bulk/{id}/undo`, `GET /issues/export.csv` | 422 per field, 409 `conflict` |
 | `GET/POST /issues/{id}/comments`, `GET /issues/{id}/activity`, `GET /activity` | |
 | `GET/POST/PUT /sprints`, `POST /sprints/{id}/start`, `/close` | `sprint.manage` (a lead: own projects) |
 | `GET/POST/PUT /projects`, `PUT /projects/{id}/workflow`, `/members`, `POST /projects/{id}/labels` | `project.create` (admin), `project.manage`, `workflow.manage` |

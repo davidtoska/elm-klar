@@ -248,5 +248,11 @@ issueKeys model =
         IssueRoute _ ->
             Issue.shortcutHints
 
+        BacklogRoute ->
+            Issues.shortcutHints (localeOf model)
+
+        MyRoute _ ->
+            Issues.shortcutHints (localeOf model)
+
         _ ->
             []

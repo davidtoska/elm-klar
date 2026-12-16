@@ -31,8 +31,16 @@ Demo sign-in: eight people, see README. Other seeded users cannot sign in. Seed 
    status category, due date, blocked, overdue; status, sprint and label for one project), pills
    Open / Assigned to me / Overdue, totals line from `/api/issues/summary`, `?parent=` tag, row
    actions Open (a link) and Assign to me, default sort Updated descending, the whole query in the
-   address, bulk edit of ticked rows  [built, S11 (15 Dec 2026); saved views are S16, the
-   bulk dialog with preview and "all matching" is S17]
+   address, bulk edit of ticked rows or all matching (a preview step says how many change and which
+   are skipped and why, then Apply; Undo toast and Ctrl+Z; `s a p l` on a selection), row action
+   Delete with Undo, CSV download link  [built, S11 (15 Dec 2026), S17 (16 Dec 2026)]
+
+   Bulk rule (S17, 16 Dec 2026): bulk is no longer all or nothing. An issue that cannot take the
+   change is skipped and reported (`skipped: [{reason, count, sampleKeys}]`); the rest change in
+   one transaction. Body `{ target: { ids } | { matching, except }, set, dryRun }`; a top-level
+   `ids` or `patch` is 422. At most 5 000 issues (422 `tooMany`). `POST /api/issues/bulk/preview`
+   is the query form (writes nothing); `POST /api/bulk/{id}/undo` restores the issues whose changed
+   fields nobody touched since. Delete is soft (`deleted_at`); `POST /api/issues/{id}/restore`.
 4. Issue detail: fields, parent epic and children, comments (Markdown), activity history  [built, S12
    (16 Dec 2026): title, due date, status (machine and control), priority, assignee, estimate, sprint, epic
    and labels save at once through PATCH with merge, failed/Retry per field and the permission named when

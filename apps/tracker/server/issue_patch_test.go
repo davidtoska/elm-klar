@@ -353,19 +353,18 @@ func TestPutRefusesStrictTransition(t *testing.T) {
 	expect(t, a.send(mia, "PUT", path, map[string]any{"version": 1, "status": "todo"}), 200)
 }
 
-func TestBulkRefusesStrictTransition(t *testing.T) {
+func TestBulkSkipsStrictTransition(t *testing.T) {
 	a := newApp(t, 100)
 	mia := a.member()
 	d := a.newIssue(mia, a.projectID("WEB"), nil)
-	r := a.send(mia, "POST", "/api/issues/bulk", map[string]any{"ids": []int64{d.ID}, "patch": map[string]any{"status": "done"}})
-	expect(t, r, 422)
-	var p problemBody
-	r.into(t, &p)
-	if len(p.Failures) != 1 || p.Failures[0].ID != d.ID || p.Failures[0].Fields["status"] == "" {
-		t.Fatalf("failures: %s", r.Raw)
+	got := a.bulkOf(a.bulk(mia, "/api/issues/bulk", []int64{d.ID}, map[string]any{"status": "done"}))
+	if got.WillChange != 0 || len(got.Skipped) != 1 || got.Skipped[0].Reason != "noTransition" {
+		t.Fatalf("answer: %+v", got)
 	}
 	if a.count(`SELECT count(*) FROM issues WHERE id=? AND status='backlog' AND version=1`, d.ID) != 1 {
-		t.Fatal("a refused bulk move changed the issue")
+		t.Fatal("a skipped bulk move changed the issue")
 	}
-	expect(t, a.send(mia, "POST", "/api/issues/bulk", map[string]any{"ids": []int64{d.ID}, "patch": map[string]any{"status": "todo"}}), 200)
+	if got = a.bulkOf(a.bulk(mia, "/api/issues/bulk", []int64{d.ID}, map[string]any{"status": "todo"})); got.WillChange != 1 {
+		t.Fatalf("answer: %+v", got)
+	}
 }

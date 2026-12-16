@@ -72,7 +72,23 @@ subscriptions model =
 
             _ ->
                 Sub.none
+        , listKeysSub model
         ]
+
+
+{-| The keys of a selection in a list (s, a, p, l open the bulk edit).
+-}
+listKeysSub : Model -> Sub Msg
+listKeysSub model =
+    case ( model.route, model.pages.issues, model.pages.my ) of
+        ( BacklogRoute, Just page, _ ) ->
+            Sub.map IssuesMsg (Issues.subscriptions (context model) page)
+
+        ( MyRoute _, _, Just page ) ->
+            Sub.map MyMsg (Issues.subscriptions (context model) page)
+
+        _ ->
+            Sub.none
 
 
 seedOf : D.Value -> String
@@ -459,6 +475,12 @@ update msg model =
             case ( model.route, model.pages.issue ) of
                 ( IssueRoute _, Just _ ) ->
                     update (IssueMsg Issue.undoMsg) model
+
+                ( BacklogRoute, _ ) ->
+                    update (IssuesMsg Issues.undoMsg) model
+
+                ( MyRoute _, _ ) ->
+                    update (MyMsg Issues.undoMsg) model
 
                 _ ->
                     ( model, Cmd.none )

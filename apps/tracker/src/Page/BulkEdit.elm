@@ -1,50 +1,90 @@
 module Page.BulkEdit exposing
-    ( Event(..)
+    ( Applied
+    , Event(..)
     , Model
     , Msg
+    , Opening
     , init
     , open
     , overlay
     , update
     )
 
-{-| Bulk edit of the issues selected in the backlog: one dialog, one write
-(`POST /issues/bulk`), all or nothing, with the server's per-issue refusals shown.
+{-| Bulk edit of the issues a list has selected: the ticked rows, or "all N matching" the filters.
+One dialog in two steps: choose the fields, then a preview that writes nothing says how many issues
+change and which cannot and why; only then does Apply write (`POST /api/issues/bulk`). What the
+selection allows is limited: a status is one project's, so for issues of several projects the
+field offers the category moves and says why.
 -}
 
 import Api exposing (Failure)
+import Api.Bulk as Bulk
 import Context exposing (Context)
 import Copy
+import Copy.Bulk as Text
+import Dict exposing (Dict)
 import Html
-import Json.Decode as D
 import Json.Encode as E
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Layout as Layout
+import Klar.Locale exposing (Locale)
 import Klar.Modal as Modal
-import Klar.Overlay as Overlay exposing (Overlay)
+import Klar.Overlay exposing (Overlay)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Select as Select
-import Klar.Settings as Settings exposing (Settings)
-import Klar.Text as Text
+import Klar.Settings as Settings
+import Klar.Text as Text_
 import Klar.Theme as Theme
 
 
+{-| What the page tells Main's list about the change that was written.
+-}
+type alias Applied =
+    { operation : Int, changed : Int, skipped : Int }
+
+
 type Event
-    = Applied Int
+    = Done Applied
     | Expired
+
+
+{-| What the dialog opens on: the target, how many issues it names, whether it is "all matching",
+and the one project the issues come from, when they come from one (its id and key).
+-}
+type alias Opening =
+    { target : Bulk.Target
+    , count : Int
+    , allMatching : Bool
+    , single : Maybe ( Int, String )
+    , field : String
+    }
+
+
+type Stage
+    = Choose
+    | Checking
+    | Review Bulk.Answer
+    | Writing
+
+
+type alias Project =
+    { statuses : List Api.Status, sprints : List Api.Sprint }
 
 
 type alias Model =
     { dialog : Modal.State
-    , ids : List Int
+    , target : Bulk.Target
+    , count : Int
+    , allMatching : Bool
+    , single : Maybe ( Int, String )
+    , stage : Stage
     , status : Select.State String
     , priority : Select.State String
     , assignee : Select.State Int
-    , sprint : Select.State Int
+    , sprint : Select.State String
     , users : Remote (List Api.User)
-    , sprints : Remote (List Api.Sprint)
-    , busy : Bool
+    , projects : Dict String Project
     , problem : List String
     , keys : Api.KeyBook
     }
@@ -55,37 +95,45 @@ type Msg
     | StatusMsg (Select.Msg String)
     | PriorityMsg (Select.Msg String)
     | AssigneeMsg (Select.Msg Int)
-    | SprintMsg (Select.Msg Int)
+    | SprintMsg (Select.Msg String)
     | UsersReply (Result Failure (List Api.User))
-    | SprintsReply (Result Failure (Api.Page Api.Sprint))
+    | DetailReply String (Result Failure Api.ProjectDetail)
+    | SprintsReply String (Result Failure (Api.Page Api.Sprint))
+    | Preview
+    | Previewed (Result Failure Bulk.Answer)
+    | Back
     | Apply
+    | Applied_ (Result Failure Bulk.Answer)
     | Cancel
-    | Reply (Result Failure D.Value)
 
 
 init : String -> Model
 init prefix =
     { dialog = Modal.init "bulk-edit-dialog" |> Modal.setInitialFocus [ "bulk-status" ]
-    , ids = []
+    , target = Bulk.Ids []
+    , count = 0
+    , allMatching = False
+    , single = Nothing
+    , stage = Choose
     , status = Select.init "bulk-status"
     , priority = Select.init "bulk-priority"
     , assignee = Select.init "bulk-assignee"
     , sprint = Select.init "bulk-sprint"
     , users = Remote.NotAsked
-    , sprints = Remote.NotAsked
-    , busy = False
+    , projects = Dict.empty
     , problem = []
     , keys = Api.newKeyBook prefix
     }
 
 
-{-| Open the dialog for the selected issue ids; the options load on the first opening.
+{-| Open the dialog; the people load on the first opening and a project's statuses and sprints the first
+time it is the one the issues come from.
 -}
-open : String -> List Int -> Model -> ( Model, Cmd Msg )
-open opener ids model =
+open : String -> Opening -> Model -> ( Model, Cmd Msg )
+open opener opening model =
     let
         ( dialog, cmd ) =
-            Modal.open opener model.dialog
+            Modal.open opener (Modal.setInitialFocus [ "bulk-" ++ opening.field ] model.dialog)
 
         loads =
             [ if Remote.isLoaded model.users then
@@ -93,23 +141,85 @@ open opener ids model =
 
               else
                 Api.get "users" Api.usersDecoder UsersReply
-            , if Remote.isLoaded model.sprints then
-                Cmd.none
+            , case opening.single of
+                Just ( id, key ) ->
+                    if Dict.member key model.projects then
+                        Cmd.none
 
-              else
-                Api.get "sprints?state=planned,active&pageSize=100" Api.sprintPageDecoder SprintsReply
+                    else
+                        Cmd.batch
+                            [ Api.get ("projects/" ++ String.fromInt id) Api.projectDetailDecoder (DetailReply key)
+                            , Api.get ("sprints?project=" ++ key ++ "&state=planned,active&pageSize=100") Api.sprintPageDecoder (SprintsReply key)
+                            ]
+
+                Nothing ->
+                    Cmd.none
             ]
+
+        fresh =
+            init ""
     in
     ( { model
         | dialog = dialog
-        , ids = ids
+        , target = opening.target
+        , count = opening.count
+        , allMatching = opening.allMatching
+        , single = opening.single
+        , stage = Choose
         , problem = []
-        , busy = False
+        , status = fresh.status
+        , priority = fresh.priority
+        , assignee = fresh.assignee
+        , sprint = fresh.sprint
         , users = Remote.refresh model.users
-        , sprints = Remote.refresh model.sprints
       }
     , Cmd.batch (Cmd.map DialogMsg cmd :: loads)
     )
+
+
+{-| The fields the person chose, as the server's `set`.
+-}
+setOf : Model -> List ( String, E.Value )
+setOf model =
+    List.filterMap identity
+        [ Select.value model.status
+            |> Maybe.map
+                (\v ->
+                    if String.startsWith "category:" v then
+                        ( "category", E.string (String.dropLeft 9 v) )
+
+                    else
+                        ( "status", E.string v )
+                )
+        , Maybe.map (\v -> ( "priority", E.string v )) (Select.value model.priority)
+        , Maybe.map (\v -> ( "assigneeId", E.int v )) (Select.value model.assignee)
+        , Select.value model.sprint
+            |> Maybe.map
+                (\v ->
+                    case String.toInt (String.dropLeft 3 v) of
+                        Just id ->
+                            if String.startsWith "id:" v then
+                                ( "sprintId", E.int id )
+
+                            else
+                                ( "sprint", E.string v )
+
+                        Nothing ->
+                            ( "sprint", E.string v )
+                )
+        ]
+
+
+{-| A change of a field sends the person back to choosing: a preview of other fields is stale.
+-}
+chosen : Model -> Model
+chosen model =
+    case model.stage of
+        Review _ ->
+            { model | stage = Choose }
+
+        _ ->
+            model
 
 
 update : Msg -> Model -> ( Model, Cmd Msg, Maybe Event )
@@ -127,37 +237,50 @@ update msg model =
                 ( select, cmd ) =
                     Select.update inner model.status
             in
-            ( { model | status = select }, Cmd.map StatusMsg cmd, Nothing )
+            ( chosen { model | status = select }, Cmd.map StatusMsg cmd, Nothing )
 
         PriorityMsg inner ->
             let
                 ( select, cmd ) =
                     Select.update inner model.priority
             in
-            ( { model | priority = select }, Cmd.map PriorityMsg cmd, Nothing )
+            ( chosen { model | priority = select }, Cmd.map PriorityMsg cmd, Nothing )
 
         AssigneeMsg inner ->
             let
                 ( select, cmd ) =
                     Select.update inner model.assignee
             in
-            ( { model | assignee = select }, Cmd.map AssigneeMsg cmd, Nothing )
+            ( chosen { model | assignee = select }, Cmd.map AssigneeMsg cmd, Nothing )
 
         SprintMsg inner ->
             let
                 ( select, cmd ) =
                     Select.update inner model.sprint
             in
-            ( { model | sprint = select }, Cmd.map SprintMsg cmd, Nothing )
+            ( chosen { model | sprint = select }, Cmd.map SprintMsg cmd, Nothing )
 
         UsersReply result ->
             ( { model | users = Remote.settle model.users (Result.mapError Api.failureProblem result) }, Cmd.none, Nothing )
 
-        SprintsReply result ->
-            ( { model | sprints = Remote.settle model.sprints (result |> Result.map .items |> Result.mapError Api.failureProblem) }, Cmd.none, Nothing )
+        DetailReply key result ->
+            case result of
+                Ok detail ->
+                    ( withProject key (\p -> { p | statuses = detail.workflow }) model, Cmd.none, Nothing )
+
+                Err _ ->
+                    ( model, Cmd.none, Nothing )
+
+        SprintsReply key result ->
+            case result of
+                Ok page ->
+                    ( withProject key (\p -> { p | sprints = page.items }) model, Cmd.none, Nothing )
+
+                Err _ ->
+                    ( model, Cmd.none, Nothing )
 
         Cancel ->
-            if model.busy then
+            if model.stage == Checking || model.stage == Writing then
                 ( model, Cmd.none, Nothing )
 
             else
@@ -167,59 +290,74 @@ update msg model =
                 in
                 ( { model | dialog = dialog }, Cmd.map DialogMsg cmd, Nothing )
 
-        Apply ->
-            let
-                patch =
-                    List.filterMap identity
-                        [ Maybe.map (\v -> ( "status", E.string v )) (Select.value model.status)
-                        , Maybe.map (\v -> ( "priority", E.string v )) (Select.value model.priority)
-                        , Maybe.map (\v -> ( "assigneeId", E.int v )) (Select.value model.assignee)
-                        , Maybe.map (\v -> ( "sprintId", E.int v )) (Select.value model.sprint)
-                        ]
-            in
-            if List.isEmpty patch || model.busy then
+        Back ->
+            ( { model | stage = Choose, problem = [] }, Cmd.none, Nothing )
+
+        Preview ->
+            if List.isEmpty (setOf model) || model.stage == Checking then
                 ( model, Cmd.none, Nothing )
 
             else
-                let
-                    body =
-                        E.object [ ( "ids", E.list E.int model.ids ), ( "patch", E.object patch ) ]
+                ( { model | stage = Checking, problem = [] }, Bulk.preview model.target (setOf model) Previewed, Nothing )
 
-                    ( key, keys ) =
-                        Api.keyFor body model.keys
-                in
-                ( { model | busy = True, problem = [], keys = keys }
-                , Api.send { method = "POST", path = "issues/bulk", body = Just body, key = Just key } D.value Reply
-                , Nothing
-                )
+        Previewed (Ok answer) ->
+            ( { model | stage = Review answer }, Cmd.none, Nothing )
 
-        Reply (Ok _) ->
+        Previewed (Err failure) ->
+            failed failure { model | stage = Choose }
+
+        Apply ->
+            case model.stage of
+                Review answer ->
+                    if answer.willChange == 0 then
+                        ( model, Cmd.none, Nothing )
+
+                    else
+                        let
+                            set =
+                                setOf model
+
+                            ( key, keys ) =
+                                Api.keyFor (Bulk.body model.target set False) model.keys
+                        in
+                        ( { model | stage = Writing, keys = keys }, Bulk.apply key model.target set Applied_, Nothing )
+
+                _ ->
+                    ( model, Cmd.none, Nothing )
+
+        Applied_ (Ok answer) ->
             let
                 ( dialog, cmd ) =
                     Modal.close model.dialog
             in
-            ( { model
-                | dialog = dialog
-                , busy = False
-                , keys = Api.keyDone model.keys
-                , status = Select.init "bulk-status"
-                , priority = Select.init "bulk-priority"
-                , assignee = Select.init "bulk-assignee"
-                , sprint = Select.init "bulk-sprint"
-              }
+            ( { model | dialog = dialog, stage = Choose, keys = Api.keyDone model.keys }
             , Cmd.map DialogMsg cmd
-            , Just (Applied (List.length model.ids))
+            , Just (Done { operation = answer.operationId, changed = answer.willChange, skipped = List.sum (List.map .count answer.skipped) })
             )
 
-        Reply (Err failure) ->
-            ( { model | busy = False, problem = failure.message :: List.take 8 failure.details }
-            , Cmd.none
-            , if failure.status == 401 then
-                Just Expired
+        Applied_ (Err failure) ->
+            failed failure { model | stage = Choose }
 
-              else
-                Nothing
-            )
+
+failed : Failure -> Model -> ( Model, Cmd Msg, Maybe Event )
+failed failure model =
+    ( { model | problem = failure.message :: List.take 8 failure.details }
+    , Cmd.none
+    , if failure.status == 401 then
+        Just Expired
+
+      else
+        Nothing
+    )
+
+
+withProject : String -> (Project -> Project) -> Model -> Model
+withProject key change model =
+    { model | projects = Dict.insert key (change (Dict.get key model.projects |> Maybe.withDefault { statuses = [], sprints = [] })) model.projects }
+
+
+
+-- VIEW
 
 
 overlay : Context -> Model -> Overlay Msg
@@ -228,76 +366,168 @@ overlay { settings } model =
         l =
             Settings.locale settings
 
-        users =
-            Remote.toMaybe model.users |> Maybe.withDefault []
+        busy =
+            model.stage == Checking || model.stage == Writing
 
-        sprints =
-            Remote.toMaybe model.sprints |> Maybe.withDefault []
+        nothingChosen =
+            List.isEmpty (setOf model)
+
+        footer =
+            case model.stage of
+                Review answer ->
+                    [ Button.view [ Button.id "bulk-back", Button.onClick Back, Button.settings settings ] (Text.back l)
+                    , Button.view
+                        [ Button.id "bulk-apply"
+                        , Button.primary
+                        , Button.onClick Apply
+                        , Button.disabled (answer.willChange == 0)
+                        , Button.settings settings
+                        ]
+                        (Copy.apply l)
+                    ]
+
+                Writing ->
+                    [ Button.view [ Button.id "bulk-apply", Button.primary, Button.loading True, Button.settings settings ] (Copy.apply l) ]
+
+                _ ->
+                    [ Button.view [ Button.onClick Cancel, Button.settings settings ] (Copy.cancel l)
+                    , Button.view
+                        [ Button.id "bulk-preview"
+                        , Button.primary
+                        , Button.onClick Preview
+                        , Button.loading (model.stage == Checking)
+                        , Button.disabled nothingChosen
+                        , Button.settings settings
+                        ]
+                        (Text.preview l)
+                    ]
     in
     Modal.view DialogMsg
-        [ Modal.subtitle (Copy.bulkHint l)
-        , Modal.footer
-            [ Button.view [ Button.onClick Cancel, Button.disabled model.busy, Button.settings settings ] (Copy.cancel l)
-            , Button.view
-                [ Button.id "bulk-apply"
-                , Button.primary
-                , Button.onClick Apply
-                , Button.loading model.busy
-                , Button.disabled (List.all identity [ Select.value model.status == Nothing, Select.value model.priority == Nothing, Select.value model.assignee == Nothing, Select.value model.sprint == Nothing ])
-                , Button.settings settings
-                ]
-                (Copy.apply l)
-            ]
+        [ Modal.subtitle (Text.hint l)
+        , Modal.footer footer
         , Modal.settings settings
         ]
         model.dialog
-        (Copy.bulkTitle l (List.length model.ids))
+        (Text.title l model.allMatching model.count)
         [ Layout.stack [ Layout.gap 4 ]
-            [ if List.isEmpty model.problem then
+            ((if List.isEmpty model.problem then
                 Html.text ""
 
               else
-                Alert.view [ Alert.tone Theme.Danger, Alert.polite, Alert.settings settings ]
-                    (String.join " " model.problem)
-            , Select.view StatusMsg
-                [ Select.label (Copy.status l)
-                , Select.options (List.map (\( k, n ) -> Select.option k n) statuses)
-                , Select.clearable
-                , Select.placeholder (Copy.keepAsIs l)
-                , Select.settings settings
-                ]
-                model.status
-            , Select.view PriorityMsg
-                [ Select.label (Copy.priority l)
-                , Select.options (List.map (\p -> Select.option p (Copy.priorityName l p)) [ "urgent", "high", "medium", "low" ])
-                , Select.clearable
-                , Select.placeholder (Copy.keepAsIs l)
-                , Select.settings settings
-                ]
-                model.priority
-            , Select.view AssigneeMsg
-                [ Select.label (Copy.assignee l)
-                , Select.options (List.map (\u -> Select.option u.id u.name) users)
-                , Select.clearable
-                , Select.placeholder (Copy.keepAsIs l)
-                , Select.settings settings
-                ]
-                model.assignee
-            , Select.view SprintMsg
-                [ Select.label (Copy.sprint l)
-                , Select.options (List.map (\s -> Select.option s.id (s.projectKey ++ " · " ++ s.name)) sprints)
-                , Select.clearable
-                , Select.placeholder (Copy.keepAsIs l)
-                , Select.settings settings
-                ]
-                model.sprint
-            , Text.caption (Copy.bulkNeedsChoice l)
-            ]
+                Alert.view [ Alert.tone Theme.Danger, Alert.polite, Alert.id "bulk-problem", Alert.settings settings ] (String.join " " model.problem)
+             )
+                :: (case model.stage of
+                        Review answer ->
+                            [ reviewView l settings answer ]
+
+                        Writing ->
+                            [ Text_.caption (Text.previewing l) ]
+
+                        _ ->
+                            fieldViews l settings busy model
+                   )
+            )
         ]
 
 
-{-| The keys of the default workflow; a project with another workflow answers 422 per issue.
--}
-statuses : List ( String, String )
-statuses =
-    [ ( "backlog", "Backlog" ), ( "todo", "To do" ), ( "in_progress", "In progress" ), ( "review", "In review" ), ( "done", "Done" ) ]
+reviewView : Locale -> Settings.Settings -> Bulk.Answer -> Html.Html Msg
+reviewView l settings answer =
+    let
+        skipped =
+            List.sum (List.map .count answer.skipped)
+    in
+    Layout.stack [ Layout.gap 3 ]
+        (Alert.view
+            [ Alert.tone
+                (if answer.willChange == 0 then
+                    Theme.Warning
+
+                 else
+                    Theme.Info
+                )
+            , Alert.id "bulk-preview-line"
+            , Alert.settings settings
+            ]
+            (Text.previewLine l answer.willChange answer.unchanged skipped)
+            :: List.map
+                (\s ->
+                    Text_.caption (Text.reasonText l s.reason ++ ": " ++ Text.sampleKeys l s.sampleKeys s.count)
+                )
+                answer.skipped
+        )
+
+
+fieldViews : Locale -> Settings.Settings -> Bool -> Model -> List (Html.Html Msg)
+fieldViews l settings busy model =
+    let
+        users =
+            Remote.toMaybe model.users |> Maybe.withDefault []
+
+        project =
+            model.single |> Maybe.andThen (\( _, key ) -> Dict.get key model.projects)
+
+        statusField =
+            case project of
+                Just p ->
+                    ( Copy.status l, List.map (\s -> Select.option s.key s.name) p.statuses, [] )
+
+                Nothing ->
+                    ( Text.categoryLabel l
+                    , [ Select.option "category:start" (Text.categoryStart l), Select.option "category:done" (Text.categoryDone l) ]
+                    , [ Text_.caption (Text.mixedStatusWhy l) ]
+                    )
+
+        ( statusLabel, statusOptions, statusNote ) =
+            statusField
+
+        sprintOptions =
+            [ Select.option "active" (Text.sprintActive l), Select.option "next" (Text.sprintNext l), Select.option "none" (Text.sprintNone l) ]
+                ++ (case project of
+                        Just p ->
+                            List.map (\s -> Select.option ("id:" ++ String.fromInt s.id) s.name) p.sprints
+
+                        Nothing ->
+                            []
+                   )
+    in
+    [ Select.view StatusMsg
+        [ Select.label statusLabel
+        , Select.options statusOptions
+        , Select.clearable
+        , Select.placeholder (Copy.keepAsIs l)
+        , Select.settings settings
+        ]
+        model.status
+    , Layout.stack [ Layout.gap 1 ] statusNote
+    , Select.view PriorityMsg
+        [ Select.label (Copy.priority l)
+        , Select.options (List.map (\p -> Select.option p (Copy.priorityName l p)) [ "urgent", "high", "medium", "low" ])
+        , Select.clearable
+        , Select.placeholder (Copy.keepAsIs l)
+        , Select.settings settings
+        ]
+        model.priority
+    , Select.view AssigneeMsg
+        [ Select.label (Copy.assignee l)
+        , Select.options (List.map (\u -> Select.option u.id u.name) users)
+        , Select.clearable
+        , Select.placeholder (Copy.keepAsIs l)
+        , Select.settings settings
+        ]
+        model.assignee
+    , Select.view SprintMsg
+        [ Select.label (Copy.sprint l)
+        , Select.options sprintOptions
+        , Select.clearable
+        , Select.placeholder (Copy.keepAsIs l)
+        , Select.settings settings
+        ]
+        model.sprint
+    , Text_.caption
+        (if busy then
+            Text.previewing l
+
+         else
+            Text.noPreview l
+        )
+    ]

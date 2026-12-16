@@ -43,6 +43,7 @@ func (s *Server) routes() {
 
 	list("GET /api/issues", readIssues, issueRule, s.listIssues)
 	list("GET /api/issues/summary", readIssues, issueRule, s.issueSummary)
+	list("GET /api/issues/export.csv", "issue.export", issueRule, s.exportIssues)
 	route("GET /api/issues/{id}", readIssues, s.getIssue)
 	route("GET /api/issue-keys/{key}", readIssues, s.getIssueByKey)
 	list("GET /api/issues/{id}/comments", readIssues, plainRule, s.listComments)
@@ -55,6 +56,9 @@ func (s *Server) routes() {
 	route("DELETE /api/issues/{id}/watch", readIssues, s.unwatchIssue)
 	route("DELETE /api/issues/{id}", "issue.delete", s.deleteIssue)
 	route("POST /api/issues/bulk", "issue.bulk", s.bulkUpdate)
+	a.Query("POST /api/issues/bulk/preview", "issue.bulk", missing(s.bulkPreview))
+	route("POST /api/bulk/{id}/undo", "issue.bulk", s.undoBulk)
+	route("POST /api/issues/{id}/restore", "issue.delete", s.restoreIssue)
 	route("POST /api/issues/{id}/comments", "issue.comment", s.addComment)
 	route("PUT /api/comments/{id}", "issue.comment", s.editComment)
 	route("DELETE /api/comments/{id}", "issue.comment", s.deleteComment)
