@@ -146,3 +146,31 @@ func TestDepartmentNeedsHrPartner(t *testing.T) {
 		t.Fatalf("members: %d", members.status)
 	}
 }
+
+func TestReportsCarryStatusBelowCountAndNoSuccessor(t *testing.T) {
+	s, r := setup(t)
+	var boss int64
+	if err := s.db.QueryRow(`SELECT manager_id FROM employees WHERE id=21`).Scan(&boss); err != nil || boss == 0 {
+		t.Fatalf("the leader has a manager: %d %v", boss, err)
+	}
+	entry := func() map[string]any {
+		got := r.hr.get(jobPath(boss, "/reports"))
+		for _, it := range items(got) {
+			if int64(it["id"].(float64)) == 21 {
+				return it
+			}
+		}
+		t.Fatalf("21 is a report of %d: %v", boss, got.body)
+		return nil
+	}
+	e := entry()
+	if e["status"] != "active" || e["noSuccessor"] != false || e["belowCount"].(float64) < e["reportCount"].(float64) || e["reportCount"].(float64) != 8 {
+		t.Fatalf("an ordinary leader: %v", e)
+	}
+	if _, err := s.db.Exec(`UPDATE employees SET termination_date='2026-12-05' WHERE id=21`); err != nil {
+		t.Fatal(err)
+	}
+	if e := entry(); e["status"] != "leaving" || e["noSuccessor"] != true {
+		t.Fatalf("a leaver whose reports get no new manager: %v", e)
+	}
+}

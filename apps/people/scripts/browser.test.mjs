@@ -662,3 +662,43 @@ test('J8 Organisation: the tree opens to a person by keys, a department moves, c
   assert.deepEqual(await checkPage(page), []);
   assert.deepEqual(problems(page, afterS8), []);
 });
+
+test('J8b Organisation by reporting line: each person counts everyone below, and a starting or leaving person has a badge', { timeout: 120000 }, async () => {
+  const cookie = await sessionCookie(server.url, hr.email, hr.password);
+  const tree = (await api(server.url, cookie, 'GET', '/api/departments/tree')).body;
+  const reports = (await api(server.url, cookie, 'GET', `/api/employees/${tree.rootId}/reports`)).body.items;
+  const withBelow = reports.filter(r => r.belowCount > 0);
+  assert.ok(withBelow.length > 0, 'the top person has reports with people below them');
+  await signOutAndIn(hr);
+  await page.navigate(`${server.url}/org`);
+  await page.wait('document.querySelectorAll("[role=treeitem]").length > 2', 'the tree');
+  await page.evaluate('Array.from(document.querySelectorAll("label, button, [role=radio]")).find(e => e.textContent.trim() === "By reporting line").click()');
+  await page.wait('document.querySelectorAll("[role=treeitem]").length > 1', 'the first reports');
+  for (const r of withBelow.slice(0, 3)) {
+    await page.wait(`Array.from(document.querySelectorAll("[role=treeitem]")).some(i => i.innerText.includes(${JSON.stringify(r.name)}) && i.innerText.includes(${JSON.stringify(String(r.belowCount))}))`, `${r.name} counts ${r.belowCount} below`);
+  }
+  for (const r of reports.filter(x => x.status === 'starting' || x.status === 'leaving')) {
+    await page.wait(`Array.from(document.querySelectorAll("[role=treeitem]")).some(i => i.innerText.includes(${JSON.stringify(r.name)}) && /Starting|Leaving|No successor/.test(i.innerText))`, `${r.name} has a badge`);
+  }
+  assert.deepEqual(await checkPage(page), []);
+  assert.deepEqual(problems(page, afterS8), []);
+});
+
+test('J8c Organisation at 390 px: the tree and the details stack and nothing scrolls sideways', { timeout: 120000 }, async () => {
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: false });
+  try {
+    await page.navigate(`${server.url}/org/2`);
+    await page.wait('!!document.querySelector("#org-edit")', 'the department card');
+    const layout = await page.evaluate(`(() => {
+      const tree = document.querySelector("[role=tree]").getBoundingClientRect();
+      const edit = document.querySelector("#org-edit").getBoundingClientRect();
+      const doc = document.documentElement;
+      return { treeBottom: tree.bottom + window.scrollY, editTop: edit.top + window.scrollY, treeRight: tree.right, wide: doc.scrollWidth - doc.clientWidth };
+    })()`);
+    assert.ok(layout.editTop >= layout.treeBottom - 1, 'the details sit under the tree: ' + JSON.stringify(layout));
+    assert.ok(layout.wide <= 1, 'no sideways scroll: ' + JSON.stringify(layout));
+    assert.deepEqual(await checkPage(page), []);
+  } finally {
+    await page.send('Emulation.setDeviceMetricsOverride', { width: 1024, height: 768, deviceScaleFactor: 1, mobile: false });
+  }
+});

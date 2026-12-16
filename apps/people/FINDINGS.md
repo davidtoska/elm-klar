@@ -197,3 +197,12 @@ S14a (roles, access preview, users). Notes:
     a key with a label like roles and permissions have. Not worked around.
 53. **`Compare` cells are text**: the "Restricted: <permission>" cell is a plain string; a Badge there would need `Compare.html` with a second text.
     Used text; fine.
+
+S8a rest (organisation). Notes:
+
+54. **KLAR GAP: `Splitter` has no responsive mode.** Two panes side by side stay side by side at 390 px. The page reads the viewport width
+    (`Browser.Dom.getViewport`) when it opens and after every tree message, and passes `Splitter.stacked` with a taller height below 900 px. A
+    window that is resized with nothing else happening keeps its layout until the next message. Wanted: a breakpoint attribute
+    (`Splitter.stackedBelow 900`) or a container-width subscription. Marked `-- KLAR GAP` in `Page/Org/View.elm`. Browser case J8c checks it.
+55. **`Tree.lazy` count before the children are loaded**: a lazy node shows no count until its children arrive, so "everyone below" had to come from
+    the server with the parent's answer (`belowCount` on each report) instead of from the loaded children. Fine; noted because the doc suggests the count follows the loaded list.

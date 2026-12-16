@@ -12,7 +12,7 @@ directory, dashboard figures, settings and, as page modules in `src/Page/`:
 employee detail (sections, onboarding checklist, change history), the employee
 create/edit form (server field errors, version conflict), department detail with
 members and performance
-reviews (list, create, submit). Slice S4 adds: the org chart (`/departments`, Klar.Tree),
+reviews (list, create, submit). Slice S4 adds: the organisation (`/org`: a Klar.Tree in a Splitter, by department or by reporting line, with "As of" and its planned moves; the page is split into `Page/Org.elm`, `Page/Org/State.elm`, `View.elm`, `Nodes.elm` and `Form.elm`),
 dashboard charts (headcount by department, hires per month, leave days by kind), the audit log
 (`/audit`, HR: server paging, sorting, search, entity and action filters) and a command palette
 (Ctrl K or the Search button: screens, employees and departments from `/api/search`).

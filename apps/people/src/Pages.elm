@@ -22,6 +22,7 @@ import Page.MyLeave
 import Page.NoAccess
 import Page.NotFound
 import Page.Org
+import Page.Org.State
 import Page.Reviews
 import Page.Roles
 import Page.Settings
@@ -42,7 +43,7 @@ type Page
     | LeaveRequest Page.LeaveRequest.Model
     | LeaveRequests Page.LeaveRequests.Model
     | Inbox Page.Inbox.Model
-    | Org Page.Org.Model
+    | Org Page.Org.State.Model
     | Reviews Page.Reviews.Model
     | Audit Page.Audit.Model
     | Users Page.Users.Model
@@ -62,7 +63,7 @@ type Msg
     | LeaveRequestMsg Page.LeaveRequest.Msg
     | LeaveRequestsMsg Page.LeaveRequests.Msg
     | InboxMsg Page.Inbox.Msg
-    | OrgMsg Page.Org.Msg
+    | OrgMsg Page.Org.State.Msg
     | ReviewsMsg Page.Reviews.Msg
     | AuditMsg Page.Audit.Msg
     | UsersMsg Page.Users.Msg

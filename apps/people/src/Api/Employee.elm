@@ -219,12 +219,32 @@ recordsDecoder =
 
 
 type alias Report =
-    { id : Int, name : String, title : String, departmentName : String, reportCount : Int }
+    { id : Int
+    , name : String
+    , title : String
+    , departmentName : String
+    , reportCount : Int
+    , belowCount : Int
+    , status : String
+    , noSuccessor : Bool
+    }
 
 
 reportsDecoder : Decoder (List Report)
 reportsDecoder =
-    D.field "items" (D.list (D.map5 Report (D.field "id" D.int) (D.field "name" D.string) (D.field "title" D.string) (D.field "departmentName" D.string) (D.field "reportCount" D.int)))
+    D.field "items"
+        (D.list
+            (D.succeed Report
+                |> andMap (D.field "id" D.int)
+                |> andMap (D.field "name" D.string)
+                |> andMap (D.field "title" D.string)
+                |> andMap (D.field "departmentName" D.string)
+                |> andMap (D.field "reportCount" D.int)
+                |> andMap (D.field "belowCount" D.int)
+                |> andMap (D.field "status" D.string)
+                |> andMap (D.field "noSuccessor" D.bool)
+            )
+        )
 
 
 {-| A line of the trail: an audit row or the creation of a job or pay record.

@@ -83,7 +83,8 @@ equality statement.
 | End employment (dialog on the record) | built (S7: Page/EmployeeTerminate.elm, last day, reason, successor with server search, the scheduled changes that will be cancelled; the record's Actions menu and the cancel of a scheduled change are on Page/Employee.elm) |
 | New employee (/people/new) | planned (S18a); the address is Not found until then |
 | Not found, No access | built (S4a: StatusPage; No access names the permission) |
-| Departments, department detail | built (replaced by Organisation in S8a) |
+| Organisation (`/org`, `/org/:id`) | built (S8a, 16 Dec 2026): `Page/Org.elm` (update) with `Page/Org/State.elm`, `Page/Org/View.elm`, `Page/Org/Nodes.elm`, `Page/Org/Form.elm`; one `Tree` in a `Splitter` over "By department" and "By reporting line" (lazy reports), "As of" with the planned-moves banner (`Diff.fields`), department dialog, move with `TreeSelect`, close with `ConfirmDialog`; each person shows everyone below as the count and a badge Starting, Leaving or No successor (`GET /employees/{id}/reports` answers `belowCount`, `status`, `noSuccessor`); under 900 px the panes stack (`Splitter.stacked`, set from the viewport width when the page opens and after each tree message: KLAR GAP, the Splitter has no responsive mode); partial: the top person of the reporting line has no badge (the tree answer has no status) |
+| Departments, department detail | built (`/departments/:id` opens `/org/:id`) |
 | My time off (/leave), Request time off (/leave/new, /leave/requests/:id/edit), Leave request (/leave/requests/:id) | built (S10: cards and ledger, form with live server preview, self-certification count for sick leave, ConflictResolver on a 409 edit, approval flow, cancel, comments, trail); partial: the year-end line (S9c), the certificate upload (S18b) |
 | Leave requests list, Inbox | planned (S11a) |
 | Reviews | built (replaced in S19) |
