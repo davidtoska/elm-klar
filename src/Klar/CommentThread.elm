@@ -74,8 +74,12 @@ reach it, and the body opens when they do). Which comments are open is kept in
 this `State`, so it needs no wiring beyond `update`; `acknowledge` keeps them
 open, `reset` closes them. Only bodies over 280 characters or with six line
 breaks are candidates, and a candidate gets the button only when the page
-measures it taller than the cut (when it is drawn and after each press). The
-cut is not configurable.
+measures it taller than the cut (when it is drawn, when its text changes in
+place, and after each press). The button names the author ("Show more of the
+comment by Kari"), so a list of buttons is not N times the same. A comment is
+not measured again when only its width changes (a window resize or a side panel
+that opens): until it is pressed, a body that now fits keeps its button and fade,
+and nothing is hidden. The cut is not configurable.
 
 **Kinds of entry.** A `comment` is a public reply. `internal True` marks an
 internal note (a helpdesk note only staff see): it gets a tinted box, an
@@ -1002,10 +1006,37 @@ view toMsg attributes data ((State state) as original) =
                                                     bodyId =
                                                         bodyIdOf state.id placed.key placed.suffix
                                                 in
-                                                ShowMore.view (Body bodyId >> toMsg)
-                                                    [ ShowMore.lines bodyLines, ShowMore.settings c.settings ]
-                                                    (bodyState state.bodies bodyId)
-                                                    [ body ]
+                                                -- The key is the text: an edit that arrives in place puts a new
+                                                -- block in the page, which measures itself again.
+                                                Keyed.node "div"
+                                                    []
+                                                    [ ( item.body
+                                                      , ShowMore.view (Body bodyId >> toMsg)
+                                                            [ ShowMore.lines bodyLines
+                                                            , ShowMore.settings c.settings
+                                                            , ShowMore.moreLabel
+                                                                ((if isNote then
+                                                                    pick "Show more of the internal note by " "Vis mer av den interne merknaden fra "
+
+                                                                  else
+                                                                    pick "Show more of the comment by " "Vis mer av kommentaren fra "
+                                                                 )
+                                                                    ++ item.author
+                                                                )
+                                                            , ShowMore.lessLabel
+                                                                ((if isNote then
+                                                                    pick "Show less of the internal note by " "Vis mindre av den interne merknaden fra "
+
+                                                                  else
+                                                                    pick "Show less of the comment by " "Vis mindre av kommentaren fra "
+                                                                 )
+                                                                    ++ item.author
+                                                                )
+                                                            ]
+                                                            (bodyState state.bodies bodyId)
+                                                            [ body ]
+                                                      )
+                                                    ]
 
                                             else
                                                 body

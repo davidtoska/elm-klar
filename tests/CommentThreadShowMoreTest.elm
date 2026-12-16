@@ -124,6 +124,30 @@ suite =
                     |> Query.fromHtml
                     |> Query.find toggle
                     |> Query.has [ S.text "Vis mer" ]
+        , test "the button names the author of the comment" <|
+            \_ ->
+                widget [] comments fresh
+                    |> Query.fromHtml
+                    |> Query.find toggle
+                    |> Query.has [ S.text "Show more of the comment by Grace" ]
+        , test "the open button names the author too, in Norwegian with a Norwegian locale" <|
+            \_ ->
+                widget [ Thread.settings (Settings.withLocale Locale.nb Settings.default) ] comments fresh
+                    |> Query.fromHtml
+                    |> Query.find toggle
+                    |> Query.has [ S.text "Vis mer av kommentaren fra Grace" ]
+        , test "two long comments have different button names" <|
+            \_ ->
+                widget []
+                    [ Thread.comment { id = CommentId 2, author = "Grace", body = longText, at = Time.millisToPosix 1000 }
+                    , Thread.comment { id = CommentId 3, author = "Ada", body = longText, at = Time.millisToPosix 2000 }
+                    ]
+                    fresh
+                    |> Query.fromHtml
+                    |> Expect.all
+                        [ Query.find [ S.tag "button", attr "aria-controls" "discussion-body-2" ] >> Query.has [ S.text "by Grace" ]
+                        , Query.find [ S.tag "button", attr "aria-controls" "discussion-body-3" ] >> Query.has [ S.text "by Ada" ]
+                        ]
         , test "many line breaks make a body a candidate too" <|
             \_ ->
                 widget [] [ Thread.comment { id = CommentId 7, author = "Ada", body = String.repeat 8 "- item\n", at = Time.millisToPosix 0 } ] fresh
