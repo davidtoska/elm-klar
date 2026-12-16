@@ -24,7 +24,7 @@ demoUsersDecoder =
 
 
 type alias Me =
-    { user : User, preferences : D.Value, permissions : List String }
+    { user : User, preferences : D.Value, permissions : List String, demo : Bool }
 
 
 userDecoder : Decoder User
@@ -34,7 +34,11 @@ userDecoder =
 
 meDecoder : Decoder Me
 meDecoder =
-    D.map3 Me (D.field "user" userDecoder) (D.field "preferences" D.value) (D.field "permissions" (D.list D.string))
+    D.map4 Me
+        (D.field "user" userDecoder)
+        (D.field "preferences" D.value)
+        (D.field "permissions" (D.list D.string))
+        (D.oneOf [ D.field "demo" D.bool, D.succeed False ])
 
 
 sessionBody : String -> String -> E.Value

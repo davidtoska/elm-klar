@@ -25,6 +25,7 @@ import Klar.Icon as Icon
 import Klar.Layout as Layout
 import Klar.LeaveGuard as LeaveGuard exposing (Answer(..), Change(..))
 import Klar.Locale as Locale
+import Klar.Menu as Menu
 import Klar.Overlay exposing (Overlay)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Settings as Settings
@@ -59,6 +60,8 @@ type alias Model =
     , paletteHits : Remote SearchResult
     , guard : LeaveGuard.Guard () Route
     , inbox : Maybe Int
+    , userMenu : Menu.State
+    , demoUsers : List Session.DemoUser
     }
 
 
@@ -79,6 +82,9 @@ type Msg
     | DismissNotice
     | GuardMsg LeaveGuard.Msg
     | GotInbox (Result Failure Int)
+    | UserMenuMsg Menu.Msg
+    | GotDemoUsers (Result Failure (List Session.DemoUser))
+    | SwitchDemo String
 
 
 port savePreferences : String -> Cmd msg
@@ -144,6 +150,8 @@ init flags url key =
       , paletteHits = Remote.NotAsked
       , guard = LeaveGuard.initAt "leave-guard" key Route.parse url
       , inbox = Nothing
+      , userMenu = Menu.init "user-menu"
+      , demoUsers = []
       }
     , Cmd.batch [ Api.get (Settings.locale settings) "/api/me" Session.meDecoder GotSession, Cmd.map SignInMsg signInCmd ]
     )
@@ -270,7 +278,17 @@ update msg model =
                 ( next, cmd ) =
                     enter model.route (applyPreferences me.preferences { model | session = Remote.Loaded me })
             in
-            ( next, Cmd.batch [ cmd, store next.settings ] )
+            ( next
+            , Cmd.batch
+                [ cmd
+                , store next.settings
+                , if me.demo then
+                    Api.get (locale model) "/api/demo-users" Session.demoUsersDecoder GotDemoUsers
+
+                  else
+                    Cmd.none
+                ]
+            )
 
         GotSession (Err failure) ->
             ( { model | session = Remote.Failed (Api.toProblem failure) }, Cmd.none )
@@ -362,6 +380,26 @@ update msg model =
 
         GotInbox (Ok count) ->
             ( withInbox (Just count) model, Cmd.none )
+
+        UserMenuMsg inner ->
+            let
+                ( menu, cmd ) =
+                    Menu.update inner model.userMenu
+            in
+            ( { model | userMenu = menu }, Cmd.map UserMenuMsg cmd )
+
+        GotDemoUsers result ->
+            -- only a server started with --demo answers; any failure leaves the menu out
+            ( { model | demoUsers = Result.withDefault [] result }, Cmd.none )
+
+        SwitchDemo email ->
+            let
+                key =
+                    model.keySeed ++ "-" ++ String.fromInt model.writes
+            in
+            ( { model | writes = model.writes + 1 }
+            , Api.send (locale model) "POST" "/api/demo-session" key (E.object [ ( "email", E.string email ) ]) Session.meDecoder GotSession
+            )
 
         GotInbox (Err failure) ->
             ( model, Cmd.none ) |> endSession (failure.status == 401)
@@ -518,24 +556,51 @@ shellView model me =
             locale model
     in
     AppShell.view
-        [ AppShell.state ShellMsg model.shell
-        , AppShell.settings model.settings
-        , AppShell.brand (AppShell.brandLink { name = "People", href = Route.href Route.Dashboard, logo = Just (Icon.sized Icon.Large Icon.users) })
-        , AppShell.userName me.user.name
-        , AppShell.userRole (Ui.roleLabel lang me.user.role)
-        , AppShell.sidebar (AppShell.sideNav ShellMsg [ SideNav.entries (Navigation.entries lang me.permissions model.inbox), SideNav.current (Navigation.pageOf model.route), SideNav.settings model.settings ] model.shell)
-        , AppShell.pageTitle "People"
-        , AppShell.shortcuts (Shortcut.listen ShortcutMsg shortcuts model.shortcut)
-        , AppShell.overlays (overlays model me)
-        , AppShell.contentMaxWidth 1500
-        , AppShell.pageKey (Pages.key model.route)
-        , AppShell.actions
-            [ Button.view [ Button.ghost, Button.small, Button.id "open-palette", Button.settings model.settings, Button.icon Icon.search, Button.onClick OpenPalette ]
-                (Locale.pick lang { nb = "Søk (Ctrl K)", en = "Search (Ctrl K)" })
-            , Button.view [ Button.ghost, Button.small, Button.id "sign-out", Button.settings model.settings, Button.icon Icon.logOut, Button.onClick SignOut ] (Copy.signOutLabel lang)
-            ]
-        ]
+        ([ AppShell.state ShellMsg model.shell
+         , AppShell.settings model.settings
+         , AppShell.brand (AppShell.brandLink { name = "People", href = Route.href Route.Dashboard, logo = Just (Icon.sized Icon.Large Icon.users) })
+         , AppShell.userName me.user.name
+         , AppShell.userRole (Ui.roleLabel lang me.user.role)
+         ]
+            ++ userMenuAttributes model me
+            ++ [ AppShell.sidebar (AppShell.sideNav ShellMsg [ SideNav.entries (Navigation.entries lang me.permissions model.inbox), SideNav.current (Navigation.pageOf model.route), SideNav.settings model.settings ] model.shell)
+               , AppShell.pageTitle "People"
+               , AppShell.shortcuts (Shortcut.listen ShortcutMsg shortcuts model.shortcut)
+               , AppShell.overlays (overlays model me)
+               , AppShell.contentMaxWidth 1500
+               , AppShell.pageKey (Pages.key model.route)
+               , AppShell.actions
+                    [ Button.view [ Button.ghost, Button.small, Button.id "open-palette", Button.settings model.settings, Button.icon Icon.search, Button.onClick OpenPalette ]
+                        (Locale.pick lang { nb = "Søk (Ctrl K)", en = "Search (Ctrl K)" })
+                    , Button.view [ Button.ghost, Button.small, Button.id "sign-out", Button.settings model.settings, Button.icon Icon.logOut, Button.onClick SignOut ] (Copy.signOutLabel lang)
+                    ]
+               ]
+        )
         [ Layout.stack [ Layout.gap 6 ] [ noticeView model, routeView model ] ]
+
+
+{-| "Switch demo user" in the user menu, only when the server runs with --demo and
+answered with its demo users. It signs in as that user and stays on the same address.
+-}
+userMenuAttributes : Model -> Me -> List (AppShell.Attribute Msg)
+userMenuAttributes model me =
+    if List.isEmpty model.demoUsers then
+        []
+
+    else
+        [ AppShell.userMenu
+            (Menu.view UserMenuMsg
+                [ Menu.label (Locale.pick (locale model) { nb = "Bytt demobruker", en = "Switch demo user" })
+                , Menu.alignEnd
+                , Menu.settings model.settings
+                , Menu.items
+                    (Menu.heading (Locale.pick (locale model) { nb = "Bytt demobruker", en = "Switch demo user" })
+                        :: List.map (\user -> Menu.radioItem (user.name ++ " (" ++ Ui.roleLabel (locale model) user.role ++ ")") (user.email == me.user.email) (SwitchDemo user.email)) model.demoUsers
+                    )
+                ]
+                model.userMenu
+            )
+        ]
 
 
 noticeView : Model -> Html Msg

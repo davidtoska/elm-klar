@@ -27,6 +27,9 @@ func (s *Server) employeeOptions(q *req, db DB) (any, error) {
 	}
 	l.Where(`e.status<>'terminated'`)
 	l.Search(q.param("q"), `e.first_name||' '||e.last_name`, "e.number")
+	if q.param("withoutAccount") == "1" {
+		l.Where(`NOT EXISTS (SELECT 1 FROM users u WHERE u.employee_id=e.id)`)
+	}
 	if q.param("reports") == "1" {
 		l.Where(`e.manager_id=?`, q.user.EmployeeID)
 	}

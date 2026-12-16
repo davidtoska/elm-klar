@@ -9,6 +9,7 @@ terminate dialog (focus returns to it) both use.
 import Api.Employee exposing (Detail)
 import Context exposing (Context)
 import Copy
+import Copy.Admin as A
 import Copy.Employee as C
 import Html exposing (Html)
 import Klar.Breadcrumbs as Breadcrumbs
@@ -55,6 +56,13 @@ view ctx { toMsg, go, terminate } menu detail =
             else
                 []
 
+        preview =
+            if ctx.can "roles.manage" then
+                [ Menu.item (t A.previewTitle) (go (Route.AdminRoles (Just e.id))) |> Menu.withIcon Icon.lock ]
+
+            else
+                []
+
         end =
             if ctx.can "employment.change" && e.status /= "terminated" then
                 [ Menu.separator
@@ -66,7 +74,7 @@ view ctx { toMsg, go, terminate } menu detail =
     in
     Menu.view toMsg
         [ Menu.label (t C.actions)
-        , Menu.items (change ++ [ Menu.item (t C.historyCompare) (go (Route.EmployeeHistory e.id)) ] ++ end)
+        , Menu.items (change ++ [ Menu.item (t C.historyCompare) (go (Route.EmployeeHistory e.id)) ] ++ preview ++ end)
         , Menu.alignEnd
         , Menu.settings ctx.settings
         ]

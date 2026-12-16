@@ -24,7 +24,9 @@ import Page.MyLeave
 import Page.NoAccess
 import Page.NotFound
 import Page.Reviews
+import Page.Roles
 import Page.Settings
+import Page.Users
 import Route exposing (Route)
 
 
@@ -45,6 +47,8 @@ type Page
     | Departments Page.Departments.Model
     | Reviews Page.Reviews.Model
     | Audit Page.Audit.Model
+    | Users Page.Users.Model
+    | Roles Page.Roles.Model
     | Settings Page.Settings.Model
 
 
@@ -64,6 +68,8 @@ type Msg
     | DepartmentsMsg Page.Departments.Msg
     | ReviewsMsg Page.Reviews.Msg
     | AuditMsg Page.Audit.Msg
+    | UsersMsg Page.Users.Msg
+    | RolesMsg Page.Roles.Msg
     | SettingsMsg Page.Settings.Msg
 
 
@@ -74,6 +80,12 @@ requires route =
     case route of
         Route.Audit ->
             Just "audit.view"
+
+        Route.AdminUsers ->
+            Just "users.manage"
+
+        Route.AdminRoles _ ->
+            Just "roles.manage"
 
         Route.EmployeeChange _ ->
             Just "employment.change"
@@ -178,6 +190,12 @@ init ctx route query current =
             Route.Audit ->
                 wrap Audit AuditMsg (Page.Audit.init ctx)
 
+            Route.AdminUsers ->
+                wrap Users UsersMsg (Page.Users.init ctx)
+
+            Route.AdminRoles employeeId ->
+                wrap Roles RolesMsg (Page.Roles.init ctx employeeId)
+
             Route.Reviews ->
                 wrap Reviews ReviewsMsg (Page.Reviews.init ctx)
 
@@ -268,6 +286,12 @@ update ctx msg page =
         ( DepartmentsMsg inner, Departments pm ) ->
             step Departments DepartmentsMsg (Page.Departments.update ctx inner pm)
 
+        ( UsersMsg inner, Users pm ) ->
+            step Users UsersMsg (Page.Users.update ctx inner pm)
+
+        ( RolesMsg inner, Roles pm ) ->
+            step Roles RolesMsg (Page.Roles.update ctx inner pm)
+
         ( ReviewsMsg inner, Reviews pm ) ->
             step Reviews ReviewsMsg (Page.Reviews.update ctx inner pm)
 
@@ -356,6 +380,12 @@ draw ctx page =
         Departments pm ->
             Html.map DepartmentsMsg (Page.Departments.view ctx pm)
 
+        Users pm ->
+            Html.map UsersMsg (Page.Users.view ctx pm)
+
+        Roles pm ->
+            Html.map RolesMsg (Page.Roles.view ctx pm)
+
         Reviews pm ->
             Html.map ReviewsMsg (Page.Reviews.view ctx pm)
 
@@ -424,6 +454,9 @@ overlays ctx page =
 
         Inbox pm ->
             List.map (Overlay.map InboxMsg) (Page.Inbox.overlays ctx pm)
+
+        Users pm ->
+            List.map (Overlay.map UsersMsg) (Page.Users.overlays ctx pm)
 
         _ ->
             []

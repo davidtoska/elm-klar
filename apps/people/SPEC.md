@@ -89,7 +89,8 @@ equality statement.
 | Reviews | built (replaced in S19) |
 | Audit log | built |
 | Settings | built (S4b: language, mode, density saved to the server and to `localStorage` through the `savePreferences` port; `boot.js` hands them to the sign-in page) |
-| Roles and permissions | partial: server `GET /api/roles`, `PUT /api/roles/grants` built; screen planned (S14a) |
+| Roles and permissions (`/admin/roles`) | built (S14a, 16 Dec 2026): `PermissionMatrix` with the admin column locked, unsaved cells marked, Save and Discard, and "Preview access" (`Compare`, one column per demo user, unsaved cells included; `?employee=<id>` from the Actions menu of the record) |
+| Users (`/admin/users`) | built (S14a): server table with search, role and status filters; a dialog creates an account for an employee without one (a one-time password is shown once) and changes the role or the active flag |
 | All others | planned |
 
 ## Data model (SQLite, migrations 1 to 4)
@@ -140,6 +141,7 @@ answer with `Idempotent-Replay: true`; rows older than 24 hours are removed at s
 `PUT /api/preferences` takes `{locale, mode, density}`.
 New in S3b: `GET /api/roles`, `PUT /api/roles/grants` (`{changes:[{role, permission,
 granted}]}`), `GET /api/demo-users` (only with `--demo`). `GET /api/permissions` is gone.
+New in S14a: `GET /api/users` (`role`, `active`, `q`), `POST /api/users` (`{employeeId, role, email?}`; answers `{user, temporaryPassword}`), `PUT /api/users/{id}` (`{version, role?, active?}`; 422 `ownAccount`, 422 `lastAdmin`, 409 `conflict`; deactivating ends the sessions), `POST /api/demo-session` (`{email}`, only with `--demo`, else 404), `GET /api/employees/{id}?viewAs=<userId>&grants=role:permission:1|0,...` (`roles.manage`; writes no access_log), `GET /api/employee-options?withoutAccount=1`.
 
 The routes the old client still reads are listed below.
 

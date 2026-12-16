@@ -187,3 +187,13 @@ S11a (inbox and leave requests). One library note:
 50. **A per-user default of a shared view** needs the application to keep it: the library marks a locked view as default, but a shared row has
     one owner. People stores the choice per user in `meta` (no migration); a rewrite of a shared view by its owner gives it a new id, which drops
     other people's default of it (they fall back to no default).
+
+S14a (roles, access preview, users). Notes:
+
+51. **`Form` has no password field**: the account dialog cannot ask for an initial password (`Form.textInput` shows the text; `PasswordInput` is not a
+    form field). Workaround: the server makes a one-time password and the page shows it once in an Alert. Wanted: `Form.passwordInput`.
+52. **`PermissionMatrix` group names are plain text**: `inGroup` takes the text of the group, so a list from the server in English shows English group
+    names on a Norwegian page (roles and permissions are localised by the page, groups are not). Wanted: the group as a function of the locale, or
+    a key with a label like roles and permissions have. Not worked around.
+53. **`Compare` cells are text**: the "Restricted: <permission>" cell is a plain string; a Badge there would need `Compare.html` with a second text.
+    Used text; fine.

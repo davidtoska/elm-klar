@@ -11,7 +11,8 @@ its path into `parser` and out of `declared`.
 
 import Klar.Locale as Locale exposing (Locale)
 import Url exposing (Url)
-import Url.Parser as Parser exposing ((</>), Parser, s)
+import Url.Parser as Parser exposing ((</>), (<?>), Parser, s)
+import Url.Parser.Query as Query
 
 
 type Route
@@ -34,6 +35,8 @@ type Route
     | Department Int
     | Reviews
     | Audit
+    | AdminUsers
+    | AdminRoles (Maybe Int)
     | Settings
     | NotFound
 
@@ -60,6 +63,8 @@ parser =
         , Parser.map Department (s "departments" </> Parser.int)
         , Parser.map Reviews (s "reviews")
         , Parser.map Audit (s "audit")
+        , Parser.map AdminUsers (s "admin" </> s "users")
+        , Parser.map AdminRoles (s "admin" </> s "roles" <?> Query.int "employee")
         , Parser.map Settings (s "settings")
         ]
 
@@ -70,7 +75,7 @@ and the others of tier 1.
 -}
 declared : List String
 declared =
-    [ "/people/new", "/org", "/leave/calendar", "/checklists", "/pay", "/admin/users", "/admin/roles", "/search" ]
+    [ "/people/new", "/org", "/leave/calendar", "/checklists", "/pay", "/search" ]
 
 
 parse : Url -> Route
@@ -137,6 +142,15 @@ href route =
 
         Audit ->
             "/audit"
+
+        AdminUsers ->
+            "/admin/users"
+
+        AdminRoles Nothing ->
+            "/admin/roles"
+
+        AdminRoles (Just id) ->
+            "/admin/roles?employee=" ++ String.fromInt id
 
         Settings ->
             "/settings"
@@ -234,6 +248,12 @@ title locale route =
 
                 Audit ->
                     pick "Revisjonslogg" "Audit log"
+
+                AdminUsers ->
+                    pick "Brukere" "Users"
+
+                AdminRoles _ ->
+                    pick "Roller og tillatelser" "Roles and permissions"
 
                 Settings ->
                     pick "Innstillinger" "Settings"

@@ -210,3 +210,56 @@ func TestDetailCarriesManagerChain(t *testing.T) {
 		t.Errorf("chain has %d links, want %d", len(chain), want)
 	}
 }
+
+func TestViewAsEqualsRealSession(t *testing.T) {
+	s, ts := newTestServer(t, 60)
+	admin := signIn(t, ts.URL, "admin@people.example", "people-admin-1")
+	for _, key := range []string{"employee", "manager", "director", "hr", "payroll", "auditor"} {
+		real := signIn(t, ts.URL, key+"@people.example", "people-"+key+"-1")
+		id := userID(t, admin, key+"@people.example")
+		for _, emp := range []int{1, 20, 21} {
+			want := real.get(fmt.Sprintf("/api/employees/%d", emp))
+			got := admin.get(fmt.Sprintf("/api/employees/%d?viewAs=%d", emp, id))
+			if want.status != 200 || got.status != 200 || string(want.raw) != string(got.raw) {
+				t.Fatalf("%s sees employee %d: %d %s, the preview: %d %s", key, emp, want.status, want.raw, got.status, got.raw)
+			}
+		}
+	}
+	// Only roles.manage may preview, and a preview writes no access row.
+	hr := signIn(t, ts.URL, "hr@people.example", "people-hr-1")
+	if got := hr.get("/api/employees/20?viewAs=1"); got.status != 403 {
+		t.Fatalf("hr previews: %d", got.status)
+	}
+	payroll := userID(t, admin, "payroll@people.example")
+	if got := admin.get(fmt.Sprintf("/api/employees/1?viewAs=%d", payroll)); got.status != 200 || got.body["salaryMinor"] == nil {
+		t.Fatalf("payroll preview: %d", got.status)
+	}
+	if count(s.db, `SELECT COUNT(*) FROM access_log WHERE viewer_id=26`) != 0 {
+		t.Fatal("a preview wrote the access log")
+	}
+}
+
+func TestViewAsWithUnsavedGrants(t *testing.T) {
+	_, ts := newTestServer(t, 60)
+	admin := signIn(t, ts.URL, "admin@people.example", "people-admin-1")
+	manager := userID(t, admin, "manager@people.example")
+	base := fmt.Sprintf("/api/employees/20?viewAs=%d", manager)
+	if got := admin.get(base); got.status != 200 || got.body["salaryMinor"] != nil || got.body["access"].(map[string]any)["compensation"] != "none" {
+		t.Fatalf("manager before: %d %v", got.status, got.body["access"])
+	}
+	got := admin.get(base + "&grants=manager:compensation.viewTeam:1")
+	if got.status != 200 || got.body["salaryMinor"] == nil || got.body["access"].(map[string]any)["compensation"] != "view" {
+		t.Fatalf("manager with the unsaved cell: %d %v", got.status, got.body["access"])
+	}
+	// Nothing was saved: the real manager still sees no pay, and a cell for another role changes nothing.
+	real := signIn(t, ts.URL, "manager@people.example", "people-manager-1")
+	if r := real.get("/api/employees/20"); r.body["salaryMinor"] != nil {
+		t.Fatal("the unsaved cell reached the real session")
+	}
+	if got := admin.get(base + "&grants=hr:compensation.viewAll:0"); got.body["salaryMinor"] != nil {
+		t.Fatal("a cell of another role changed the preview")
+	}
+	if got := admin.get(base + "&grants=manager:nope:1"); got.status != 422 {
+		t.Fatalf("a bad cell: %d", got.status)
+	}
+}

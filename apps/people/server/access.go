@@ -232,15 +232,59 @@ func (s *Server) getEmployee(q *req, db DB) (any, error) {
 			return nil, err
 		}
 	}
-	g := s.groupsFor(db, q.user, e)
+	viewer, preview, err := s.viewerOf(q, db)
+	if err != nil {
+		return nil, err
+	}
+	g := s.groupsFor(db, viewer, e)
 	d, err := s.detailFor(db, e, g)
 	if err != nil {
 		return nil, err
 	}
-	if g.Compensation != accNone {
+	if g.Compensation != accNone && !preview {
 		writeAccessLog(db, q.user.EmployeeID, e.ID, "compensation", q.today())
 	}
 	return d, nil
+}
+
+// viewerOf is the user whose access a read answers: the caller, or with ?viewAs=<userId>
+// (permission roles.manage) another account, so an administrator sees what that person
+// would get. ?grants= lists unsaved matrix cells as role:permission:1|0, comma separated;
+// they replace the saved grants of that role in the preview only. A preview writes no
+// access_log row.
+func (s *Server) viewerOf(q *req, db DB) (*User, bool, error) {
+	raw := q.param("viewAs")
+	if raw == "" {
+		return q.user, false, nil
+	}
+	if !q.user.can("roles.manage") {
+		return nil, false, forbidden()
+	}
+	id, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil {
+		return nil, false, fieldErrors(map[string]string{"viewAs": q.say("viewAs must be a user id.", "viewAs må være en bruker-id.")})
+	}
+	u, err := s.loadUser(db, id)
+	if err != nil {
+		return nil, false, notFound("The user")
+	}
+	if cells := q.param("grants"); cells != "" {
+		grants := map[string]bool{}
+		for k, v := range u.grants {
+			grants[k] = v
+		}
+		for _, cell := range strings.Split(cells, ",") {
+			parts := strings.Split(cell, ":")
+			if len(parts) != 3 || !knownRole(parts[0]) || !knownPermission(parts[1]) || (parts[2] != "0" && parts[2] != "1") {
+				return nil, false, fieldErrors(map[string]string{"grants": q.say("grants is a list of role:permission:1 or :0.", "grants er en liste av rolle:tillatelse:1 eller :0.")})
+			}
+			if parts[0] == u.Role {
+				grants[parts[1]] = parts[2] == "1"
+			}
+		}
+		u.grants = grants
+	}
+	return u, true, nil
 }
 
 // fieldGroup names the group a history field belongs to.

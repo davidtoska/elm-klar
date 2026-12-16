@@ -21,6 +21,8 @@ type NavPage
     | LeaveRequests
     | Reviews
     | Audit
+    | Users
+    | Roles
     | Settings
 
 
@@ -44,6 +46,12 @@ pageOf route =
 
         Route.Audit ->
             Audit
+
+        Route.AdminUsers ->
+            Users
+
+        Route.AdminRoles _ ->
+            Roles
 
         Route.Leave ->
             TimeOff
@@ -94,6 +102,12 @@ keyOf page =
         Audit ->
             "audit"
 
+        Users ->
+            "users"
+
+        Roles ->
+            "roles"
+
         Settings ->
             "settings"
 
@@ -104,7 +118,7 @@ ids =
         { toKey = keyOf
         , fromKey =
             \key ->
-                List.filter (\page -> keyOf page == key) [ Home, Inbox, People, Organization, TimeOff, LeaveRequests, Reviews, Audit, Settings ] |> List.head
+                List.filter (\page -> keyOf page == key) [ Home, Inbox, People, Organization, TimeOff, LeaveRequests, Reviews, Audit, Users, Roles, Settings ] |> List.head
         }
 
 
@@ -138,6 +152,8 @@ entries lang permissions inbox =
            )
         ++ [ item Reviews (Copy.navReviews lang) Route.Reviews Icon.layers ]
         ++ only "audit.view" [ item Audit (pick "Revisjonslogg" "Audit log") Route.Audit Icon.list ]
+        ++ only "users.manage" [ item Users (pick "Brukere" "Users") Route.AdminUsers Icon.users ]
+        ++ only "roles.manage" [ item Roles (pick "Roller og tillatelser" "Roles and permissions") (Route.AdminRoles Nothing) Icon.lock ]
         ++ [ item Settings (Copy.navSettings lang) Route.Settings Icon.settings ]
 
 
