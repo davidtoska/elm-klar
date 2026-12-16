@@ -280,7 +280,7 @@ emptyIdTests =
             ]
 
         empty span =
-            TimeGrid.init "" |> TimeGrid.showDate wednesday |> TimeGrid.setSpan span
+            TimeGrid.init "grid" |> TimeGrid.showDate wednesday |> TimeGrid.setSpan span
     in
     describe "no empty id"
         (List.map

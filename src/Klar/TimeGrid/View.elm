@@ -352,7 +352,7 @@ view toMsg config (State model) =
             , backdrops = placeBackdrops zone hours slot columns (config.resources /= []) backgrounds
             }
     in
-    Core.region (Core.rootId model.id)
+    Freshness.region (Core.rootId model.id)
         [ Internal.cls
             [ "klar-time-grid"
             , flag (dragging model) "klar-time-grid--dragging"

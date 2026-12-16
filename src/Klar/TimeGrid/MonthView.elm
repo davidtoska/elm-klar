@@ -191,7 +191,7 @@ view toMsg config (State model) =
             , today = today
             }
     in
-    Core.region (Core.rootId model.id)
+    Freshness.region (Core.rootId model.id)
         [ Internal.cls [ "klar-time-grid", "klar-time-grid--month" ]
         , Internal.styleVars
             ([ ( "--klar-time-grid-weeks", String.fromInt (List.length layout.weeks) )
