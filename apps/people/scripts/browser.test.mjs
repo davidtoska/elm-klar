@@ -50,7 +50,7 @@ test('C3 Route sweep: every navigation entry has its heading, its data and a cle
   await signIn(page, server.url, hr, 'Dashboard');
   const entries = await page.evaluate(`Array.from(document.querySelectorAll('nav a[href^="/"]')).map(a => ({ href: a.getAttribute('href'), name: a.textContent.trim() }))`);
   const hrefs = entries.map(e => e.href);
-  for (const wanted of ['/', '/people', '/departments', '/leave', '/reviews', '/audit', '/settings']) assert.ok(hrefs.includes(wanted), `the navigation has ${wanted}: ${JSON.stringify(hrefs)}`);
+  for (const wanted of ['/', '/people', '/org', '/leave', '/reviews', '/audit', '/settings']) assert.ok(hrefs.includes(wanted), `the navigation has ${wanted}: ${JSON.stringify(hrefs)}`);
   for (const entry of entries) {
     await page.click(`nav a[href="${entry.href}"]`);
     await page.wait(`location.pathname === ${JSON.stringify(entry.href)} && document.querySelector("h1")`, `the heading of ${entry.href}`);
@@ -185,7 +185,7 @@ test('C5 Preferences: language, mode and density survive a reload and a new sign
 
   // Every request that follows says the chosen language, not only the sign-in.
   await page.evaluate(`window.__langs = []; const set = XMLHttpRequest.prototype.setRequestHeader; XMLHttpRequest.prototype.setRequestHeader = function (k, v) { if (k.toLowerCase() === 'accept-language') window.__langs.push(v); return set.apply(this, arguments); }; true`);
-  for (const href of ['/departments', '/reviews', '/people']) {
+  for (const href of ['/org', '/reviews', '/people']) {
     await page.click(`nav a[href="${href}"]`);
     await page.wait(`location.pathname === ${JSON.stringify(href)} && document.querySelector("h1")`, `the heading of ${href}`);
     await page.wait('document.querySelectorAll("tbody tr, li").length > 1', `data on ${href}`);
@@ -596,4 +596,69 @@ test('J4b A save that meets a newer version of the request shows the conflict re
   const text = await page.evaluate('document.querySelector("#leave-conflict-card").innerText');
   assert.ok(text.includes('Someone else changed this request'), text);
   assert.deepEqual(await checkPage(page), []);
+});
+
+// ---- S8a: organisation ----
+
+const afterS8 = /status of (401|409|422)|[/]api[/](departments|org|employees)/;
+
+test('J8 Organisation: the tree opens to a person by keys, a department moves, closing one with people is refused, "As of" lists the planned moves', { timeout: 180000 }, async () => {
+  const cookie = await sessionCookie(server.url, hr.email, hr.password);
+  const empty = await api(server.url, cookie, 'POST', '/api/departments', { name: 'J8 Pod', parentId: 2, hrPartnerId: 23 });
+  assert.equal(empty.status, 201, JSON.stringify(empty.body));
+  await signOutAndIn(hr);
+  // By department, by keys alone: focus the tree, move down, select with Space.
+  await page.navigate(`${server.url}/org`);
+  await page.wait('document.querySelectorAll("[role=treeitem]").length > 2', 'the department tree');
+  await page.evaluate('document.querySelector("[role=treeitem]").focus()');
+  await page.key('ArrowDown');
+  await page.key(' ');
+  await page.wait('!!document.querySelector("#org-edit")', 'the department card with its actions');
+  assert.deepEqual(await checkPage(page), []);
+  // By reporting line: the same, down to a person's card.
+  await page.evaluate('Array.from(document.querySelectorAll("label, button, [role=radio]")).find(e => e.textContent.trim() === "By reporting line").click()');
+  await page.wait('!!document.querySelector("[role=treeitem][aria-level=\\"1\\"]")', 'the top of the reporting line');
+  await page.wait('document.querySelectorAll("[role=treeitem]").length > 1', 'the first reports');
+  await page.evaluate('document.querySelector("[role=treeitem]").focus()');
+  await page.key('ArrowDown');
+  await page.key(' ');
+  await see(page, 'Open the record');
+  // The department with people cannot be closed: the server's reason is on the page.
+  await page.navigate(`${server.url}/org/2`);
+  await page.wait('!!document.querySelector("#org-close")', 'the close button');
+  await page.click('#org-close');
+  await page.wait('Array.from(document.querySelectorAll("button")).some(b => b.textContent.includes("Close department"))', 'the confirm button');
+  await page.evaluate('Array.from(document.querySelectorAll("button")).find(b => b.textContent.includes("Close department")).click()');
+  await page.wait('document.querySelector("#org-notice") && /still has/.test(document.querySelector("#org-notice").innerText)', 'the reason of the server');
+  assert.equal((await api(server.url, cookie, 'GET', '/api/departments/2')).status, 200, 'the department is still there');
+  // Move the empty pod under another department: the tree and the API agree.
+  await page.navigate(`${server.url}/org/${empty.body.id}`);
+  await page.wait('!!document.querySelector("#org-move")', 'the move button');
+  await page.click('#org-move');
+  await page.wait('!!document.querySelector("#move-save")', 'the move dialog');
+  await page.click('#org-move-parent');
+  await page.wait('document.querySelectorAll("[role=listbox] [role=treeitem], [role=dialog] [role=tree] [role=treeitem]").length > 1', 'the parent options');
+  const target = await page.evaluate('(() => { const t = Array.from(document.querySelectorAll("[role=dialog] [role=treeitem]")).find(i => !/Engineering|J8 Pod/.test(i.textContent)); const label = t.textContent; t.click(); return label; })()');
+  await frames(page);
+  await page.click('#move-save');
+  await page.wait('document.querySelector("#org-notice") && document.querySelector("#org-notice").innerText.includes("Moved")', 'the move to be saved');
+  const moved = (await api(server.url, cookie, 'GET', `/api/departments/${empty.body.id}`)).body.department;
+  assert.notEqual(moved.parentId, 2, 'the pod left its first parent: ' + target);
+  const afterTree = (await api(server.url, cookie, 'GET', '/api/departments/tree')).body.items;
+  assert.equal(afterTree.find(d => d.id === empty.body.id).parentId, moved.parentId, 'the tree and the department agree');
+  assert.ok(target.includes(afterTree.find(d => d.id === moved.parentId).name), 'the chosen parent is the new one: ' + target);
+  // As of next month: the banner names 10010, and the tree counts are the API's.
+  const today = '2026-06-10';
+  const next = '2026-07-02';
+  const planned = (await api(server.url, cookie, 'GET', `/api/org/planned?asOf=${next}`)).body.items;
+  assert.ok(planned.some(p => p.number === '10010'), 'the API plans 10010: ' + today);
+  const tree = (await api(server.url, cookie, 'GET', `/api/departments/tree?asOf=${next}`)).body;
+  await page.navigate(`${server.url}/org`);
+  await page.wait('document.querySelectorAll("[role=treeitem]").length > 2', 'the tree');
+  await fill(page, 'As of', next);
+  await page.wait('document.querySelector("#org-banner") && document.querySelector("#org-banner").innerText.includes("10010")', 'the banner with 10010');
+  const root = tree.items.find(d => d.parentId === 0);
+  await page.wait(`document.querySelector("[role=treeitem]").innerText.includes(${JSON.stringify(String(root.people))})`, 'the tree counts of the day');
+  assert.deepEqual(await checkPage(page), []);
+  assert.deepEqual(problems(page, afterS8), []);
 });

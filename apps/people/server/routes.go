@@ -79,7 +79,11 @@ func (s *Server) routes() {
 	a.Route("DELETE /api/employees/{id}/termination", "employment.change", h(s.undoTermination))
 
 	a.Route("GET /api/departments", "directory.view", h(s.listDepartments))
+	a.Route("GET /api/departments/tree", "directory.view", h(s.departmentTree))
+	a.Route("GET /api/org/planned", "directory.view", h(s.plannedMoves))
 	a.Route("GET /api/departments/{id}", "directory.view", h(s.getDepartment))
+	a.Route("GET /api/departments/{id}/members", "directory.view", h(s.departmentMembers))
+	a.Route("POST /api/departments/{id}/move", "org.manage", h(s.moveDepartment))
 	a.Route("POST /api/departments", "org.manage", h(s.createDepartment))
 	a.Route("PUT /api/departments/{id}", "org.manage", h(s.updateDepartment))
 	a.Route("DELETE /api/departments/{id}", "org.manage", h(s.deleteDepartment))

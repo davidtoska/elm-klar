@@ -38,7 +38,7 @@ pageOf route =
         Route.Reviews ->
             Reviews
 
-        Route.Departments ->
+        Route.Org ->
             Organization
 
         Route.Department _ ->
@@ -141,7 +141,7 @@ entries lang permissions inbox =
     [ item Home (Copy.navDashboard lang) Route.Dashboard Icon.home
     , counted inbox (item Inbox (pick "Innboks" "Inbox") Route.Inbox Icon.inbox)
     , item People (Copy.navDirectory lang) Route.Directory Icon.users
-    , item Organization (pick "Organisasjon" "Organization") Route.Departments Icon.building
+    , item Organization (pick "Organisasjon" "Organization") Route.Org Icon.building
     ]
         ++ only "leave.request" [ item TimeOff (pick "Mitt fravær" "My time off") Route.Leave Icon.calendar ]
         ++ (if List.member "leave.viewTeam" permissions || List.member "leave.viewAll" permissions then

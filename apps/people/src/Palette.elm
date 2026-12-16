@@ -47,7 +47,7 @@ view config state =
         screens =
             [ go (Copy.navDashboard lang) Icon.home Route.Dashboard |> CommandPalette.withKeywords [ "home", "dashboard" ]
             , go (Copy.navDirectory lang) Icon.users Route.Directory |> CommandPalette.withKeywords [ "employees", "people", "ansatte" ]
-            , go (pick "Organisasjon" "Organization") Icon.building Route.Departments |> CommandPalette.withKeywords [ "departments", "avdelinger", "org chart" ]
+            , go (pick "Organisasjon" "Organization") Icon.building Route.Org |> CommandPalette.withKeywords [ "departments", "avdelinger", "org chart" ]
             , go (Copy.navReviews lang) Icon.layers Route.Reviews
             , go (Copy.navSettings lang) Icon.settings Route.Settings
             ]

@@ -20,7 +20,7 @@ func TestDepartmentsOnboardingAndPermissions(t *testing.T) {
 	if got := r.hr.write("POST", "/api/departments", map[string]any{"name": "platform"}); got.status != 422 || fieldOf(got, "name") == "" {
 		t.Fatalf("duplicate department name: %d %v", got.status, got.body)
 	}
-	made := r.hr.write("POST", "/api/departments", map[string]any{"name": "Skunkworks", "parentId": 2, "costCenter": "CC999"})
+	made := r.hr.write("POST", "/api/departments", map[string]any{"name": "Skunkworks", "parentId": 2, "costCenter": "CC999", "hrPartnerId": 23})
 	if made.status != 201 {
 		t.Fatalf("create department: %d %v", made.status, made.body)
 	}

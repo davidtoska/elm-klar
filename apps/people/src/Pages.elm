@@ -8,8 +8,6 @@ import Context exposing (Context, Out(..))
 import Html exposing (Html)
 import Klar.Overlay as Overlay exposing (Overlay)
 import Page.Audit
-import Page.Department
-import Page.Departments
 import Page.Directory
 import Page.Employee
 import Page.EmployeeChange
@@ -23,6 +21,7 @@ import Page.LeaveRequests
 import Page.MyLeave
 import Page.NoAccess
 import Page.NotFound
+import Page.Org
 import Page.Reviews
 import Page.Roles
 import Page.Settings
@@ -43,8 +42,7 @@ type Page
     | LeaveRequest Page.LeaveRequest.Model
     | LeaveRequests Page.LeaveRequests.Model
     | Inbox Page.Inbox.Model
-    | Department Page.Department.Model
-    | Departments Page.Departments.Model
+    | Org Page.Org.Model
     | Reviews Page.Reviews.Model
     | Audit Page.Audit.Model
     | Users Page.Users.Model
@@ -64,8 +62,7 @@ type Msg
     | LeaveRequestMsg Page.LeaveRequest.Msg
     | LeaveRequestsMsg Page.LeaveRequests.Msg
     | InboxMsg Page.Inbox.Msg
-    | DepartmentMsg Page.Department.Msg
-    | DepartmentsMsg Page.Departments.Msg
+    | OrgMsg Page.Org.Msg
     | ReviewsMsg Page.Reviews.Msg
     | AuditMsg Page.Audit.Msg
     | UsersMsg Page.Users.Msg
@@ -181,11 +178,11 @@ init ctx route query current =
             Route.EmployeeHistory id ->
                 wrap History HistoryMsg (Page.EmployeeHistory.init ctx id query)
 
-            Route.Departments ->
-                wrap Departments DepartmentsMsg (Page.Departments.init ctx)
+            Route.Org ->
+                wrap Org OrgMsg (Page.Org.init ctx Nothing)
 
             Route.Department id ->
-                wrap Department DepartmentMsg (Page.Department.init ctx id)
+                wrap Org OrgMsg (Page.Org.init ctx (Just id))
 
             Route.Audit ->
                 wrap Audit AuditMsg (Page.Audit.init ctx)
@@ -280,11 +277,8 @@ update ctx msg page =
             in
             ( Inbox next, Cmd.map InboxMsg cmd, outs )
 
-        ( DepartmentMsg inner, Department pm ) ->
-            step Department DepartmentMsg (Page.Department.update ctx inner pm)
-
-        ( DepartmentsMsg inner, Departments pm ) ->
-            step Departments DepartmentsMsg (Page.Departments.update ctx inner pm)
+        ( OrgMsg inner, Org pm ) ->
+            step Org OrgMsg (Page.Org.update ctx inner pm)
 
         ( UsersMsg inner, Users pm ) ->
             step Users UsersMsg (Page.Users.update ctx inner pm)
@@ -374,11 +368,8 @@ draw ctx page =
         Inbox pm ->
             Html.map InboxMsg (Page.Inbox.view ctx pm)
 
-        Department pm ->
-            Html.map DepartmentMsg (Page.Department.view ctx pm)
-
-        Departments pm ->
-            Html.map DepartmentsMsg (Page.Departments.view ctx pm)
+        Org pm ->
+            Html.map OrgMsg (Page.Org.view ctx pm)
 
         Users pm ->
             Html.map UsersMsg (Page.Users.view ctx pm)
@@ -457,6 +448,9 @@ overlays ctx page =
 
         Users pm ->
             List.map (Overlay.map UsersMsg) (Page.Users.overlays ctx pm)
+
+        Org pm ->
+            List.map (Overlay.map OrgMsg) (Page.Org.overlays ctx pm)
 
         _ ->
             []

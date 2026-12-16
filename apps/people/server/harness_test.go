@@ -241,7 +241,7 @@ func myEmployeeID(t *testing.T, c *client) int64 {
 }
 
 func validDept(name string) map[string]any {
-	return map[string]any{"name": name, "costCenter": "CC900"}
+	return map[string]any{"name": name, "costCenter": "CC900", "hrPartnerId": 23}
 }
 
 // atDate moves the server's clock to 10:00 UTC on a day, without a restart.
