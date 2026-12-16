@@ -6,16 +6,20 @@ takes back what a list asks of it (`Lists.Out`): the query to remember, an addre
 failure that ends the session.
 -}
 
+import Api
 import Api.Routes as Routes
 import Context exposing (Context)
 import Html exposing (Html)
+import Json.Decode as D
 import Kinds
 import Klar.Overlay as Overlay
-import Klar.Remote as Remote
+import Klar.Remote as Remote exposing (Remote)
 import Lists
 import Page.NoAccess as PageNoAccess
 import Page.NotFound as PageNotFound
+import Page.Plan as PagePlan
 import Page.Print.RunSheet as RunSheet
+import Page.Print.RunSheets as RunSheets
 import Page.Route as PageRoute
 import Page.Routes as PageRoutes
 import Page.Sequence as PageSequence
@@ -28,6 +32,8 @@ type alias Model =
     { list : Lists.Page Routes.Row
     , page : Maybe PageRoute.Model
     , sequence : Maybe PageSequence.Model
+    , plan : Maybe PagePlan.Model
+    , sheets : Remote (List Routes.Detail)
     , visits : Int
     }
 
@@ -36,6 +42,8 @@ type Msg
     = ListMsg (Lists.Msg Routes.Row)
     | PageMsg PageRoute.Msg
     | SequenceMsg PageSequence.Msg
+    | PlanMsg PagePlan.Msg
+    | SheetsGot (Result Api.Failure (List Routes.Detail))
 
 
 {-| What the screens need from Main: the zone and clock, a seed for idempotency keys and where the
@@ -47,7 +55,7 @@ type alias Env =
 
 init : Model
 init =
-    { list = Lists.init (Kinds.routes Time.utc (Time.millisToPosix 0)), page = Nothing, sequence = Nothing, visits = 0 }
+    { list = Lists.init (Kinds.routes Time.utc (Time.millisToPosix 0)), page = Nothing, sequence = Nothing, plan = Nothing, sheets = Remote.NotAsked, visits = 0 }
 
 
 {-| The message of the page's own Refresh button, for the address now shown.
@@ -60,6 +68,9 @@ reload route =
 
         Route.RouteSequence _ ->
             SequenceMsg PageSequence.reload
+
+        Route.Plan _ _ ->
+            PlanMsg PagePlan.reload
 
         _ ->
             PageMsg PageRoute.reload
@@ -87,6 +98,19 @@ enter env route model =
 
         Route.RunSheet id ->
             open env id model
+
+        Route.Plan date depot ->
+            let
+                ( plan, cmd ) =
+                    PagePlan.init (env.seed ++ "-" ++ String.fromInt model.visits) date depot
+            in
+            ( { model | plan = Just plan, visits = model.visits + 1 }, Cmd.map PlanMsg cmd, unchanged env )
+
+        Route.PlanSheets date depot ->
+            ( { model | sheets = Remote.Loading }
+            , Cmd.map SheetsGot (Api.get ("/api/plan/" ++ date ++ "/run-sheets?depot=" ++ String.fromInt depot) (D.field "routes" (D.list Routes.decoder)) identity)
+            , unchanged env
+            )
 
         Route.RouteSequence id ->
             let
@@ -133,6 +157,31 @@ update env ctx msg model =
                 Nothing ->
                     ( model, Cmd.none, unchanged env )
 
+        PlanMsg inner ->
+            case model.plan of
+                Just plan ->
+                    let
+                        ( next, cmd ) =
+                            PagePlan.update ctx inner plan
+
+                        out =
+                            unchanged env
+                    in
+                    ( { model | plan = Just next }, Cmd.map PlanMsg cmd, { out | expired = PagePlan.failure inner } )
+
+                Nothing ->
+                    ( model, Cmd.none, unchanged env )
+
+        SheetsGot result ->
+            let
+                out =
+                    unchanged env
+            in
+            ( { model | sheets = Remote.settle model.sheets (Result.mapError Api.failureProblem result) }
+            , Cmd.none
+            , { out | expired = failureOf result }
+            )
+
         SequenceMsg inner ->
             case model.sequence of
                 Just sequence ->
@@ -175,6 +224,14 @@ view ctx permissions route model =
         ( Route.RouteShow _, Just page ) ->
             PageRoute.view ctx permissions page |> Html.map PageMsg
 
+        ( Route.Plan _ _, _ ) ->
+            case model.plan of
+                Just plan ->
+                    PagePlan.view ctx permissions plan |> Html.map PlanMsg
+
+                Nothing ->
+                    PageNotFound.view ctx
+
         ( Route.RouteSequence _, _ ) ->
             case ( List.member "route.plan" permissions, model.sequence ) of
                 ( False, _ ) ->
@@ -196,6 +253,9 @@ overlays ctx route model =
         ( Route.RouteShow _, Just page ) ->
             List.map (Overlay.map PageMsg) (PageRoute.overlays ctx page)
 
+        ( Route.Plan _ _, _ ) ->
+            model.plan |> Maybe.map (PagePlan.overlays ctx >> List.map (Overlay.map PlanMsg)) |> Maybe.withDefault []
+
         ( Route.RouteSequence _, _ ) ->
             model.sequence |> Maybe.map (PageSequence.overlays ctx >> List.map (Overlay.map SequenceMsg)) |> Maybe.withDefault []
 
@@ -203,10 +263,30 @@ overlays ctx route model =
             []
 
 
-{-| The run sheet document: no shell. Main gives it the print and retry messages.
+{-| The run sheet documents: no shell. Main gives them the print and retry messages.
 -}
-print : Context -> { onPrint : msg, onRetry : msg } -> Model -> Html msg
-print ctx config model =
+print : Context -> Route -> { onPrint : msg, onRetry : msg } -> Model -> Html msg
+print ctx route config model =
+    case route of
+        Route.PlanSheets _ _ ->
+            RunSheets.view ctx { sheets = model.sheets, onPrint = config.onPrint, onRetry = config.onRetry }
+
+        _ ->
+            printOne ctx config model
+
+
+failureOf : Result Api.Failure a -> Maybe Api.Failure
+failureOf result =
+    case result of
+        Err f ->
+            Just f
+
+        Ok _ ->
+            Nothing
+
+
+printOne : Context -> { onPrint : msg, onRetry : msg } -> Model -> Html msg
+printOne ctx config model =
     RunSheet.view ctx
         { detail = Maybe.map PageRoute.loaded model.page |> Maybe.withDefault Remote.Loading
         , onPrint = config.onPrint

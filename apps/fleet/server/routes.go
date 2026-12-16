@@ -70,6 +70,10 @@ func (s *Server) registerTable() {
 	// The permission depends on the target state (dispatch, or execute for out and completed),
 	// so routeStatus checks it itself.
 	s.write("POST /api/routes/{id}/status", anySignedIn, s.routeStatus)
+	s.read("GET /api/plan/counts", "route.read", s.planCounts)
+	s.read("GET /api/plan/{date}/run-sheets", "route.read", s.planRunSheets)
+	s.write("POST /api/plan/{date}/suggest", "route.plan", s.planSuggest)
+	s.write("POST /api/plan/{date}/publish", "route.plan", s.planPublish)
 	s.read("GET /api/plan/{date}", "route.read", s.planDay)
 	s.read("GET /api/customers/search", "customer.read", s.customerSearch)
 	s.read("GET /api/addresses", "customer.read", s.addressList)
@@ -184,27 +188,38 @@ func (s *Server) routeCreate(c *Ctx) (any, error) {
 			return nil, err
 		}
 	}
-	prefix := fmt.Sprintf("%s-%s-", code, routeTag(in.PlannedOn))
-	var n int
-	if err := c.db.QueryRow("SELECT COALESCE(MAX(CAST(SUBSTR(code,?) AS INTEGER)),0)+1 FROM routes WHERE code LIKE ?", len(prefix)+1, prefix+"%").Scan(&n); err != nil {
-		return nil, err
-	}
-	now := stamp(c.now())
-	res, err := c.db.Exec(`INSERT INTO routes(code,depot_id,planned_on,driver_id,vehicle_id,status,departs_at,created_at,updated_at) VALUES(?,?,?,?,?,'draft',?,?,?)`,
-		fmt.Sprintf("%s%02d", prefix, n), in.DepotID, in.PlannedOn, in.DriverID, in.VehicleID, departs, now, now)
+	id, routeCode, err := c.newDraft(in.DepotID, code, in.PlannedOn, in.DriverID, in.VehicleID, departs)
 	if err != nil {
 		return nil, err
 	}
-	id, _ := res.LastInsertId()
-	if err := linkShift(c.db, id, in.DriverID, in.PlannedOn); err != nil {
-		return nil, err
-	}
-	if _, err := recomputeRoute(c.db, id, c.now()); err != nil {
-		return nil, err
-	}
-	c.audit("route.create", "route", id, fmt.Sprintf("Created route %s%02d", prefix, n), nil)
+	c.audit("route.create", "route", id, "Created route "+routeCode, nil)
 	c.Status = 201
 	return c.routeDetailOf(id)
+}
+
+// newDraft inserts an empty draft route with the next code of the depot and day, links the
+// driver's shift and computes it.
+func (c *Ctx) newDraft(depotID int64, depotCode, day string, driver, vehicle *int64, departs string) (int64, string, error) {
+	prefix := fmt.Sprintf("%s-%s-", depotCode, routeTag(day))
+	var n int
+	if err := c.db.QueryRow("SELECT COALESCE(MAX(CAST(SUBSTR(code,?) AS INTEGER)),0)+1 FROM routes WHERE code LIKE ?", len(prefix)+1, prefix+"%").Scan(&n); err != nil {
+		return 0, "", err
+	}
+	now := stamp(c.now())
+	routeCode := fmt.Sprintf("%s%02d", prefix, n)
+	res, err := c.db.Exec(`INSERT INTO routes(code,depot_id,planned_on,driver_id,vehicle_id,status,departs_at,created_at,updated_at) VALUES(?,?,?,?,?,'draft',?,?,?)`,
+		routeCode, depotID, day, driver, vehicle, departs, now, now)
+	if err != nil {
+		return 0, "", err
+	}
+	id, _ := res.LastInsertId()
+	if err := linkShift(c.db, id, driver, day); err != nil {
+		return 0, "", err
+	}
+	if _, err := recomputeRoute(c.db, id, c.now()); err != nil {
+		return 0, "", err
+	}
+	return id, routeCode, nil
 }
 
 // routeUpdate is PUT /api/routes/{id}: driver, vehicle, departure, note. Beyond published the

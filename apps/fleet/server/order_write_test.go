@@ -12,6 +12,8 @@ var f2WriteRoutes = map[string]bool{
 	"PUT /api/preferences/ui":   true,
 	"PUT /api/session/password": true,
 	// the route writes of F7 are hit by routes_test.go
+	"POST /api/plan/{date}/suggest":      true, // plan_day_test.go
+	"POST /api/plan/{date}/publish":      true,
 	"POST /api/routes":                   true,
 	"PUT /api/routes/{id}":               true,
 	"DELETE /api/routes/{id}":            true,

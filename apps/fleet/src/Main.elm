@@ -402,7 +402,7 @@ update msg model =
                     update (VehiclesMsg Lists.Refresh) model
 
                 _ ->
-                    if Route.key model.route == "routes" then
+                    if List.member (Route.key model.route) [ "routes", "plan" ] then
                         update (RoutesMsg (RoutePages.reload model.route)) model
 
                     else
@@ -565,7 +565,7 @@ enter model =
 
                 _ ->
                     -- the routes list, a route and its run sheet, for a person who may read routes
-                    if Route.key model.route == "routes" && List.member "route.read" user.permissions then
+                    if List.member (Route.key model.route) [ "routes", "plan" ] && List.member "route.read" user.permissions then
                         routesStep model (RoutePages.enter (routesEnv model) model.route model.routes)
 
                     else
@@ -693,12 +693,19 @@ view model =
                 , PageDeliveryNote.view (Context.make light model.now) { detail = PageOrder.loaded page, onPrint = PrintNote, onRetry = Reload }
                 ]
 
+            ( Remote.Loaded _, Route.PlanSheets _ _, _ ) ->
+                let
+                    light =
+                        Settings.withMode Theme.Light model.settings
+                in
+                [ Klar.stylesheetFor light, RoutePages.print (Context.make light model.now) model.route { onPrint = PrintNote, onRetry = Reload } model.routes ]
+
             ( Remote.Loaded _, Route.RunSheet _, _ ) ->
                 let
                     light =
                         Settings.withMode Theme.Light model.settings
                 in
-                [ Klar.stylesheetFor light, RoutePages.print (Context.make light model.now) { onPrint = PrintNote, onRetry = Reload } model.routes ]
+                [ Klar.stylesheetFor light, RoutePages.print (Context.make light model.now) model.route { onPrint = PrintNote, onRetry = Reload } model.routes ]
 
             ( Remote.Loaded user, _, _ ) ->
                 [ Klar.stylesheetFor model.settings, appFrame model user ]
@@ -842,6 +849,9 @@ pageView model user =
             routePage
 
         Route.RouteSequence _ ->
+            routePage
+
+        Route.Plan _ _ ->
             routePage
 
         Route.Exceptions ->

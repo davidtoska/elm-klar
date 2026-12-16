@@ -10,15 +10,19 @@ import Context exposing (Context)
 import Copy
 import Copy.Driver as Driver
 import Copy.Exceptions as ExceptionWords
+import Copy.Plan as Plan
 import Copy.Routes as Words
 import Html exposing (Html)
 import Klar.AppShell as AppShell
 import Klar.Button as Button
+import Klar.Date as Date
 import Klar.Icon as Icon
+import Klar.Icon.Calendar as Calendar
 import Klar.Icon.Logistics as Logistics
 import Klar.Ids as Ids
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Menu as Menu
+import Klar.Settings as Settings
 import Klar.SideNav as SideNav
 import Klar.Text as Text
 import Route
@@ -134,7 +138,9 @@ entries ctx role openCount =
                     []
 
                   else
-                    [ item Route.Routes (Words.routes locale) Logistics.route ]
+                    [ item Route.Routes (Words.routes locale) Logistics.route
+                    , item (Route.Plan (Date.fromPosix (Settings.zone ctx.settings) ctx.now |> Date.toIso) Nothing) (Plan.word locale "title") Calendar.calendarDays
+                    ]
                 , if List.member role [ "admin", "manager", "dispatcher", "viewer" ] then
                     [ item Route.Exceptions (ExceptionWords.title locale) Icon.warning
                         |> (\entry -> Maybe.map (\n -> SideNav.withCount n entry) openCount |> Maybe.withDefault entry)

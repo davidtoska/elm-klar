@@ -1,4 +1,4 @@
-module Page.Print.RunSheet exposing (view)
+module Page.Print.RunSheet exposing (sheet, view)
 
 {-| The run sheet of one route, drawn alone (COMMON 1.19): no shell, light mode, the route's
 numbers and its stops in loading order, the last stop first, each with the recipient and the phone.
@@ -27,11 +27,11 @@ view ctx config =
     Html.div [ Attr.class "print-page", Attr.id "run-sheet" ]
         (RemoteView.view [ RemoteView.id "run-sheet-load", RemoteView.onRetry config.onRetry, RemoteView.settings ctx.settings ]
             config.detail
-            (\detail -> sheet ctx config.onPrint detail)
+            (\detail -> sheet ctx (Just config.onPrint) detail)
         )
 
 
-sheet : Context -> msg -> Detail -> List (Html msg)
+sheet : Context -> Maybe msg -> Detail -> List (Html msg)
 sheet ctx onPrint detail =
     let
         word key =
@@ -46,8 +46,13 @@ sheet ctx onPrint detail =
     [ Layout.stack [ Layout.gap 4 ]
         [ Layout.row [ Layout.gap 3, Layout.justifyBetween, Layout.alignCenter ]
             [ Text.title (word "runSheet" ++ " " ++ route.code)
-            , Html.div [ Attr.class "print-hide" ]
-                [ Button.view [ Button.primary, Button.id "print-now", Button.icon Icon.print, Button.onClick onPrint, Button.settings settings ] (word "printNow") ]
+            , case onPrint of
+                Just print ->
+                    Html.div [ Attr.class "print-hide" ]
+                        [ Button.view [ Button.primary, Button.id "print-now", Button.icon Icon.print, Button.onClick print, Button.settings settings ] (word "printNow") ]
+
+                Nothing ->
+                    Html.text ""
             ]
         , Html.div [ Attr.class "print-row" ]
             [ DescriptionList.view [ DescriptionList.columns 2, DescriptionList.settings settings ]

@@ -13,10 +13,12 @@ that own those screens (F23, F25 and later).
 import Copy
 import Copy.Driver as Driver
 import Copy.Exceptions as ExceptionWords
+import Copy.Plan as Plan
 import Copy.Routes as Words
 import Klar.Locale exposing (Locale)
 import Url exposing (Url)
-import Url.Parser as Parser exposing ((</>), Parser)
+import Url.Parser as Parser exposing ((</>), (<?>), Parser)
+import Url.Parser.Query as Query
 
 
 {-| The page's name, in the shell's title and the document title.
@@ -57,6 +59,12 @@ title locale route =
         RunSheet _ ->
             Words.routes locale
 
+        Plan _ _ ->
+            Plan.word locale "title"
+
+        PlanSheets _ _ ->
+            Plan.word locale "title"
+
         Vehicles ->
             Copy.vehicles locale
 
@@ -91,6 +99,8 @@ type Route
     | RouteShow Int
     | RouteSequence Int
     | RunSheet Int
+    | Plan String (Maybe Int)
+    | PlanSheets String Int
     | Vehicles
     | Exceptions
     | ExceptionShow Int
@@ -126,6 +136,8 @@ parser =
         , Parser.map RouteShow (Parser.s "routes" </> Parser.int)
         , Parser.map RouteSequence (Parser.s "routes" </> Parser.int </> Parser.s "sequence")
         , Parser.map RunSheet (Parser.s "print" </> Parser.s "run-sheet" </> Parser.int)
+        , Parser.map Plan (Parser.s "plan" </> Parser.string <?> Query.int "depot")
+        , Parser.map PlanSheets (Parser.s "print" </> Parser.s "run-sheets" </> Parser.string </> Parser.int)
         , Parser.map Vehicles (Parser.s "vehicles")
         , Parser.map Exceptions (Parser.s "exceptions")
         , Parser.map ExceptionShow (Parser.s "exceptions" </> Parser.int)
@@ -170,6 +182,12 @@ toPath route =
 
         RunSheet id ->
             "/print/run-sheet/" ++ String.fromInt id
+
+        Plan day depot ->
+            "/plan/" ++ day ++ (Maybe.map (\d -> "?depot=" ++ String.fromInt d) depot |> Maybe.withDefault "")
+
+        PlanSheets day depot ->
+            "/print/run-sheets/" ++ day ++ "/" ++ String.fromInt depot
 
         Vehicles ->
             "/vehicles"
@@ -230,6 +248,12 @@ key route =
 
         RunSheet _ ->
             "routes"
+
+        Plan _ _ ->
+            "plan"
+
+        PlanSheets _ _ ->
+            "plan"
 
         Vehicles ->
             "vehicles"
