@@ -147,12 +147,8 @@ test('Form rows and the form summary in the wizard', { timeout: 300000 }, async 
     await b.click(`${form} [aria-label="Remove contact 1"]`); await frames(b);
     await b.click(`${form} [aria-label="Remove contact 1"]`); await frames(b);
     await clickText(b, `${form} button`, 'Add contact');
-    // The new row's name field has the focus. Leave it first. Without this, the press on Next
-    // (blur and click in one frame) gives only "Name: Required" in the summary, but only since the
-    // Spec.initial order lines joined the page (run 33). The layout shift is fixed in Css Core;
-    // this is another cause, open in PLAN.md for run 34.
-    await b.evaluate('document.activeElement.blur()');
-    await frames(b);
+    // The new row's name field has the focus: the press on Next blurs it and clicks in one frame.
+    // The Name problem shown on blur must not move the button before the release (Css Core).
     await clickText(b, `${form} button`, 'Next');
     let s = await state(b);
     assert.deepEqual(s.lines, ['Contact 1, Name: Required', 'Contact 1, Email: Required', 'Contact 1, Role: Required'], JSON.stringify(s));
