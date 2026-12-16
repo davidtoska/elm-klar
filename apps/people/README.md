@@ -129,7 +129,7 @@ and Leave approvals pages read the old routes and were deleted). Seed version 4 
 Leave requests have an approval chain (manager, then HR over the policy's limit, with deputies, escalation of overdue steps
 and a leave.override decision), decisions, revoke, bulk decision, comments, delegations and the absence calendar
 (`/api/leave/calendar`), all on the server with no screen yet (the Inbox and request pages are S10 and S11a). Schema 8,
-seed version 5: delete `data/people.sqlite*` before the first demo.
+seed version 6 (S9c): delete `data/people.sqlite*` before the first demo.
 
 ## S11b status (absence calendar, deputy, CSV)
 
@@ -178,7 +178,7 @@ The files to copy from when a later slice builds a record page or an edit form:
 ## Open
 
 - Leave screens: Inbox and Leave requests (S11a). My time off, Request time off and Leave request are built (S10).
-- Screens for decisions, the approval flow and the absence calendar (S10, S11a, S11b); accruals and year end (S9c).
+- Screens for decisions, the approval flow and the absence calendar (S10, S11a, S11b).
 
 ## S5 status (server)
 
@@ -203,3 +203,10 @@ days for 17 to 21 May 2027 in Copenhagen) and J4b the conflict card. A database 
 `GET /api/inbox` and `/api/saved-views`. Browser file `scripts/browser-leave.test.mjs` covers J3, J6, J17, J19 and the bulk approve with one
 refused row and "Select all N matching" over 30 waiting requests (the server applies the filter). The Inbox and the request page draw one
 shared request view (`Ui/Leave`, with the approval flow and override rows); the default of a shared view is stored per user. Left: CSV (S11b).
+
+## Leave: the year and the volume (S9c)
+
+- Postings through `postDay` (server/ledger_year.go), called one day at a time by roll-forward, the seed and the backfill: grants on 1 January or the hire date, monthly accruals, the year end on 1 January (`carry_over` to the cap, `expired` for the rest, also for types with no cap), carry expiry on the policy's day (`carry_expired`, counted from `leave_days`). `on_leave` follows an approved leave of 30+ days.
+- Routes: `GET /api/leave/balances` (people first, 25 a page; sorts name, number, department), `POST /api/leave/adjustments` (note required, multiples of 50), `GET /api/leave/year-end-preview?year=&employee=me|id` (without employee: company totals for `leave.manage`).
+- Full seed measured (Windows, shared machine, one run): about 13 s, 21 000 requests, 110 000 leave days, 65 000 ledger rows, 40 MB. The plan's 51 000 requests did not fit 15 s; the cut of plan 3.4 was applied (leave history 18 months back instead of 24, vacation up to 7 months ahead, longer and fewer absences) and the seed asks for a 400 MB page cache in its one transaction. `TestFullSeedLeaveVolume` (not in -short) checks 100 000 days, 15 s and 80 MB.
+- "My time off" shows the year-end line from 1 November to 31 December (the server says `window`); browser case `browser-yearend.test.mjs` runs with `--clock 2026-12-14`.

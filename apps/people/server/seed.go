@@ -11,7 +11,7 @@ import (
 
 // seedVersion rises when the shape of the demo company changes. A database
 // seeded with another version is left alone and the start says so.
-const seedVersion = "5"
+const seedVersion = "6"
 
 // seedSize is the number of rows a seed makes. smallSeed is for tests and browser
 // files; fullSeed is the demo company.
@@ -127,6 +127,10 @@ func seedDemo(db *sql.DB, today time.Time, size seedSize) error {
 		return err
 	}
 	defer tx.Rollback()
+	// One big transaction: a page cache of 400 MB spares the seed its reads of pages it just wrote.
+	if _, err := tx.Exec(`PRAGMA cache_size=-400000`); err != nil {
+		return err
+	}
 	r := newRng()
 	anchor := seedDate(0)
 

@@ -8,6 +8,7 @@ holidays marked, and my requests.
 
 import Api exposing (Failure)
 import Api.Leave as Leave exposing (Card, Holiday, LeaveType, LedgerRow, Request)
+import Api.YearEnd as YearEnd
 import Context exposing (Context)
 import Copy.Leave as C
 import Html exposing (Html)
@@ -29,6 +30,7 @@ import Klar.Theme as Theme
 import Route
 import Ui
 import Ui.Leave
+import Ui.YearEnd
 
 
 type alias Model =
@@ -36,6 +38,7 @@ type alias Model =
     , balances : Remote ( Int, List Card )
     , ledger : Remote (List LedgerRow)
     , holidays : Remote (List Holiday)
+    , yearEnd : Remote YearEnd.Preview
     , requests : Remote (List Request)
     , calendar : Calendar.State
     , ledgerTable : Table.State Int
@@ -48,6 +51,7 @@ type Msg
     | GotBalances (Result Failure ( Int, List Card ))
     | GotLedger (Result Failure (List LedgerRow))
     | GotHolidays (Result Failure (List Holiday))
+    | GotYearEnd (Result Failure YearEnd.Preview)
     | GotRequests (Result Failure (List Request))
     | CalendarMsg Calendar.Msg
     | LedgerTableMsg Table.Msg
@@ -62,6 +66,7 @@ init ctx =
       , balances = Remote.Loading
       , ledger = Remote.Loading
       , holidays = Remote.Loading
+      , yearEnd = Remote.Loading
       , requests = Remote.Loading
       , calendar = Calendar.init "my-leave-calendar"
       , ledgerTable = Table.init "my-leave-ledger"
@@ -88,6 +93,7 @@ loadYear ctx year =
     Cmd.batch
         [ Api.get (Ui.lang ctx) ("/api/leave/ledger?year=" ++ String.fromInt year) Leave.ledgerDecoder GotLedger
         , Api.get (Ui.lang ctx) ("/api/holidays?year=" ++ String.fromInt year) Leave.holidaysDecoder GotHolidays
+        , Api.get (Ui.lang ctx) (YearEnd.path (Just year)) YearEnd.decoder GotYearEnd
         ]
 
 
@@ -110,6 +116,9 @@ update ctx msg model =
 
         GotHolidays result ->
             ( { model | holidays = Ui.settle model.holidays result }, Cmd.none, Ui.expired result )
+
+        GotYearEnd result ->
+            ( { model | yearEnd = Ui.settle model.yearEnd result }, Cmd.none, Ui.expired result )
 
         GotRequests result ->
             ( { model | requests = Ui.settle model.requests result }, Cmd.none, Ui.expired result )
@@ -136,13 +145,13 @@ update ctx msg model =
             ( { model | requestsTable = table }, Cmd.map RequestsTableMsg cmd, False )
 
         SetYear year ->
-            ( { model | balances = Remote.Loading, ledger = Remote.Loading, holidays = Remote.Loading }
+            ( { model | balances = Remote.Loading, ledger = Remote.Loading, holidays = Remote.Loading, yearEnd = Remote.Loading }
             , Api.get (Ui.lang ctx) (Leave.balancesPath Nothing (Just year)) Leave.balancesDecoder GotBalances
             , False
             )
 
         Reload ->
-            ( { model | types = Remote.Loading, balances = Remote.Loading, ledger = Remote.Loading, holidays = Remote.Loading, requests = Remote.Loading }
+            ( { model | types = Remote.Loading, balances = Remote.Loading, ledger = Remote.Loading, holidays = Remote.Loading, yearEnd = Remote.Loading, requests = Remote.Loading }
             , loadAll ctx (Remote.toMaybe model.balances |> Maybe.map Tuple.first)
             , False
             )
@@ -171,6 +180,7 @@ view ctx model =
                 ]
             ]
         , yearBar ctx year
+        , yearEndLine ctx types model
         , Layout.stack [ Layout.gap 4 ]
             (RemoteView.view [ RemoteView.id "leave-balances", RemoteView.onRetry Reload, RemoteView.settings ctx.settings ]
                 (Remote.map2 Tuple.pair model.types model.balances)
@@ -198,6 +208,19 @@ yearBar ctx year =
                 , Text.strong (Ui.pick ctx "Permisjonsår " "Leave year " ++ String.fromInt y)
                 , Button.view [ Button.secondary, Button.small, Button.id "year-next", Button.icon Icon.chevronRight, Button.onClick (SetYear (y + 1)), Button.settings ctx.settings ] (String.fromInt (y + 1))
                 ]
+
+
+{-| From 1 November to 31 December the year-end line: what carries over and what is lost.
+A failed or empty preview shows nothing; the balances above carry their own retry.
+-}
+yearEndLine : Context -> List LeaveType -> Model -> Html Msg
+yearEndLine ctx types model =
+    case model.yearEnd of
+        Remote.Loaded preview ->
+            Ui.YearEnd.alert ctx types preview
+
+        _ ->
+            Html.text ""
 
 
 type alias LedgerLine =

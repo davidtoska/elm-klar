@@ -43,6 +43,7 @@ func seedLeave(rawTx *sql.Tx, today time.Time) error {
 		}
 		return entitlementC(e, policies[key], year)
 	}
+	full := len(people) > 1000
 	used := map[string]int{} // employee/type/year -> centidays of balance types already seeded
 
 	if err := seedDelegations(rawTx, todayS); err != nil {
@@ -120,17 +121,25 @@ func seedLeave(rawTx *sql.Tx, today time.Time) error {
 		if hire.After(today) {
 			continue
 		}
-		cursor := time.Date(today.Year()-1, 1, 6, 0, 0, 0, 0, time.UTC)
+		// The small seed covers 14 months and a few weeks ahead; the full one 18 months back (the cut of plan 3.4: 24 months do not seed in 15 seconds)
+		// and vacation up to 7 months ahead, with many short absences (plan 3.4).
+		cursor, rounds, gap, gapMin, ahead := time.Date(today.Year()-1, 1, 6, 0, 0, 0, 0, time.UTC), 5, 110, 20, 3
+		if full {
+			cursor, rounds, gap, gapMin, ahead = today.AddDate(0, -18, 0), 19, 40, 5, 7
+		}
 		if cursor.Before(hire) {
 			cursor = hire
 		}
-		for k, n := 0, r.intn(5); k < n; k++ {
-			start := cursor.AddDate(0, 0, 20+r.intn(110))
-			if start.After(today.AddDate(0, 3, 0)) {
+		for k, n := 0, r.intn(rounds); k < n; k++ {
+			start := cursor.AddDate(0, 0, gapMin+r.intn(gap))
+			if start.After(today.AddDate(0, ahead, 0)) {
 				break
 			}
 			typ := r.pick(kinds)
 			length := 1 + r.intn(9)
+			if full {
+				length = 4 + r.intn(12) // fewer, longer absences: the seed's time is spent per request
+			}
 			switch typ {
 			case "sick":
 				length = 1 + r.intn(3)
@@ -156,7 +165,7 @@ func seedLeave(rawTx *sql.Tx, today time.Time) error {
 			status := "approved"
 			switch roll := r.intn(100); {
 			case start.After(today):
-				if roll < 70 {
+				if roll < 70 && (!full || start.Before(today.AddDate(0, 0, 56))) {
 					status = "pending"
 				}
 			case roll < 8:

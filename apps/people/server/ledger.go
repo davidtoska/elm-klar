@@ -84,88 +84,16 @@ func reverseDays(db DB, req int64, emp int64, typ, from, today, note string, by 
 	return sumParts(days), nil
 }
 
-// backfillLedger gives a database the ledger of its leave: the grants (and
-// monthly accruals) of last year and this year, a carry-over between them, and
-// the taken rows of every approved request. It runs once, when the ledger is empty
-// (a seeded company, or a database from before migration 6).
+// backfillLedger gives a database the ledger of its leave: the taken rows of every
+// approved request, then two years back the days through the same posting functions
+// roll-forward uses (grants, accruals, year ends, carry expiry). It runs once, when
+// the ledger is empty (a seeded company, or a database from before migration 6).
 func backfillLedger(db DB, today, now string) error {
 	if count(db, `SELECT COUNT(*) FROM leave_ledger`) > 0 {
 		return nil
 	}
 	cur := 0
 	fmt.Sscanf(today[:4], "%d", &cur)
-	pol := map[string]*leavePolicy{}
-	prows, err := db.Query(policySelect)
-	if err != nil {
-		return err
-	}
-	for prows.Next() {
-		p, err := scanPolicy(prows)
-		if err != nil {
-			prows.Close()
-			return err
-		}
-		pol[p.TypeCode+"/"+p.Country] = p
-	}
-	prows.Close()
-	types, err := loadTypes(db)
-	if err != nil {
-		return err
-	}
-	rows, err := db.Query(`SELECT id,status,country,birth_date,hire_date,work_days,termination_date FROM employees WHERE status<>'terminated' ORDER BY id`)
-	if err != nil {
-		return err
-	}
-	var people []*leaveEmployee
-	for rows.Next() {
-		e := &leaveEmployee{}
-		if err := rows.Scan(&e.ID, &e.Status, &e.Country, &e.BirthDate, &e.HireDate, &e.WorkDays, &e.TerminationDate); err != nil {
-			rows.Close()
-			return err
-		}
-		people = append(people, e)
-	}
-	rows.Close()
-	for _, e := range people {
-		for _, y := range []int{cur - 1, cur} {
-			for _, t := range types {
-				if !t.HasBalance {
-					continue
-				}
-				p := pol[t.Code+"/"+e.Country]
-				if p == nil {
-					p = pol[t.Code+"/NO"]
-				}
-				if p == nil || p.Method == "none" {
-					continue
-				}
-				total := entitlementC(e, p, y)
-				if total == 0 {
-					continue
-				}
-				jan := fmt.Sprintf("%04d-01-01", y)
-				if p.Method == "grant" {
-					if err := postLedger(db, e.ID, t.Code, y, jan, "grant", total, 0, "", 0, now); err != nil {
-						return err
-					}
-					continue
-				}
-				first := 1
-				if hire, ok := parseDate(e.HireDate); ok && hire.Year() == y {
-					first = int(hire.Month())
-				}
-				last := 12
-				if y == cur {
-					fmt.Sscanf(today[5:7], "%d", &last)
-				}
-				for m := first; m <= last; m++ {
-					if err := postLedger(db, e.ID, t.Code, y, fmt.Sprintf("%04d-%02d-01", y, m), "accrual", accrualC(total, m), 0, "", 0, now); err != nil {
-						return err
-					}
-				}
-			}
-		}
-	}
 	// Taken rows: one per request and leave year, dated the first day in it.
 	trows, err := db.Query(`SELECT request_id,employee_id,type_code,substr(day,1,4),SUM(part_c),MIN(day) FROM leave_days GROUP BY request_id,substr(day,1,4) ORDER BY request_id,substr(day,1,4)`)
 	if err != nil {
@@ -192,17 +120,7 @@ func backfillLedger(db DB, today, now string) error {
 			return err
 		}
 	}
-	// Last year's unused days carry over (up to the cap); the rest expire.
-	prev := cur - 1
-	janCur, decPrev := fmt.Sprintf("%04d-01-01", cur), fmt.Sprintf("%04d-12-31", prev)
-	const group = ` FROM leave_ledger l JOIN employees e ON e.id=l.employee_id JOIN leave_policies p ON p.type_code=l.type_code AND p.country=e.country
-		WHERE l.leave_year=? AND p.carry_cap_c>0 AND e.status<>'terminated' GROUP BY l.employee_id,l.type_code HAVING SUM(l.amount_c)>0`
-	if _, err := db.Exec(`INSERT INTO leave_ledger(employee_id,type_code,leave_year,effective,kind,amount_c,note,created_by,created_at)
-		SELECT l.employee_id,l.type_code,?,?,'carry_over',MIN(SUM(l.amount_c),p.carry_cap_c),'Carried over from the previous year',0,?`+group, cur, janCur, now, prev); err != nil {
-		return err
-	}
-	if _, err := db.Exec(`INSERT INTO leave_ledger(employee_id,type_code,leave_year,effective,kind,amount_c,note,created_by,created_at)
-		SELECT l.employee_id,l.type_code,?,?,'expired',-(SUM(l.amount_c)-MIN(SUM(l.amount_c),p.carry_cap_c)),'Over the carry-over cap',0,?`+group+` AND SUM(l.amount_c)>p.carry_cap_c`, prev, decPrev, now, prev); err != nil {
+	if err := postDays(db, fmt.Sprintf("%04d-12-31", cur-3), today, now); err != nil {
 		return err
 	}
 	_, err = db.Exec(`INSERT INTO meta(key,value) VALUES('ledger_built',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, today)

@@ -37,6 +37,15 @@ func rollForward(db *sql.DB, today, now string) error {
 				return err
 			}
 		}
+		// A database without a ledger yet gets it all at once from ensureLedger.
+		if count(tx, `SELECT COUNT(*) FROM leave_ledger`) > 0 {
+			if err := postDays(tx, from, today, now); err != nil {
+				return err
+			}
+		}
+		if err := updateOnLeave(tx, from, today); err != nil {
+			return err
+		}
 	}
 	if err := escalateOverdue(tx, today, now); err != nil {
 		return err
