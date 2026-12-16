@@ -266,9 +266,10 @@ onCheck toMsg =
 
 {-| The DOM id of the switch, for moving focus to it with `Klar.focus`. No id is
 set by default. The label, the hint and the error message get the ids
-`<id>-label`, `<id>-description` and `<id>-error`. Without an id they are made
-from the label (or the `ariaLabel`), so give switches that share a text and show
-a hint or an error (the rows of a table) an id each.
+`<id>-label`, `<id>-description` and `<id>-error`. Without an id the label has
+no id (it names the switch as an `aria-label`), and the hint and the error get an
+id made from the label, hint and error texts together, so two switches only share
+an id when all their texts are equal: give those (the rows of a table) an id each.
 -}
 id : String -> Attribute msg
 id value =
@@ -318,7 +319,10 @@ view attributes =
         config =
             configure attributes
 
-        -- The ids of the parts: from the id of the switch, else from the label.
+        -- The ids of the parts: from the id of the switch. Without one the label
+        -- needs no id (the name is an aria-label), and the hint and the error get
+        -- an id made from all three texts, so two switches only share one when
+        -- they say the same thing.
         partId =
             case config.id of
                 Just given ->
@@ -327,7 +331,14 @@ view attributes =
                 Nothing ->
                     "klar-switch-"
                         ++ Internal.sanitizeId
-                            (String.toLower (Maybe.withDefault (Maybe.withDefault "switch" config.ariaLabel) config.label))
+                            (String.toLower
+                                (String.join "-"
+                                    [ Maybe.withDefault (Maybe.withDefault "switch" config.ariaLabel) config.label
+                                    , Maybe.withDefault "" config.hint
+                                    , Maybe.withDefault "" config.error
+                                    ]
+                                )
+                            )
 
         labelId =
             partId ++ "-label"
@@ -351,6 +362,14 @@ view attributes =
                 [ Maybe.map (\_ -> descriptionId) shownHint
                 , Maybe.map (\_ -> errorId) shownError
                 ]
+
+        labelIdAttr =
+            case config.id of
+                Just _ ->
+                    [ Attr.id labelId ]
+
+                Nothing ->
+                    []
 
         hasText =
             config.label /= Nothing || shownHint /= Nothing || shownError /= Nothing
@@ -380,8 +399,8 @@ view attributes =
         -- ..." that sit inside the label element too).
         ariaAttributes =
             [ Internal.attrMaybe Attr.id config.id
-            , Internal.attrMaybe (Attr.attribute "aria-label") config.ariaLabel
-            , Internal.attrIf (config.label /= Nothing) (Attr.attribute "aria-labelledby" labelId)
+            , Internal.attrMaybe (Attr.attribute "aria-label") accessibleName
+            , Internal.attrIf (config.label /= Nothing && config.id /= Nothing) (Attr.attribute "aria-labelledby" labelId)
             , if List.isEmpty described then
                 Internal.noAttr
 
@@ -389,6 +408,21 @@ view attributes =
                 Attr.attribute "aria-describedby" (String.join " " described)
             , Internal.attrIf (shownError /= Nothing) (Attr.attribute "aria-invalid" "true")
             ]
+
+        -- With an id the visible label names the switch (aria-labelledby); without
+        -- one the label text itself does, so no id is shared between switches.
+        accessibleName =
+            case config.id of
+                Just _ ->
+                    config.ariaLabel
+
+                Nothing ->
+                    case config.ariaLabel of
+                        Just text ->
+                            Just text
+
+                        Nothing ->
+                            config.label
 
         thumb =
             [ Html.span [ Internal.cls [ "klar-switch__thumb" ] ] [] ]
@@ -485,7 +519,7 @@ view attributes =
         , if hasText then
             Html.span [ Internal.cls [ "klar-switch__text" ] ]
                 [ Internal.viewMaybe
-                    (\text -> Html.span [ Internal.cls [ "klar-switch__label" ], Attr.id labelId ] [ Html.text text ])
+                    (\text -> Html.span ([ Internal.cls [ "klar-switch__label" ] ] ++ labelIdAttr) [ Html.text text ])
                     config.label
                 , Internal.viewMaybe
                     (\text -> Html.span [ Internal.cls [ "klar-switch__description" ], Attr.id descriptionId ] [ Html.text text ])

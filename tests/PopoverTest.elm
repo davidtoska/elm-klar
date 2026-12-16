@@ -9,6 +9,7 @@ import Expect
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Json.Encode as Encode
+import Klar.Button as Button
 import Klar.Icon as Icon
 import Klar.Popover as Popover
 import Support.Css as Css
@@ -219,4 +220,10 @@ suite =
                         |> String.contains ",.klar-modal__dialog .klar-popover__popup:not(:has(.klar-popover__popup))) > .klar-modal__guard"
                         |> Expect.equal True
             ]
+        , test "the button id is always <id>-trigger; a Button.id is replaced" <|
+            \_ ->
+                draw [ Popover.trigger [ Button.id "mine" ] ] closed
+                    |> Query.fromHtml
+                    |> Query.find [ Selector.tag "button" ]
+                    |> Query.has [ Selector.id "filter-trigger" ]
         ]
