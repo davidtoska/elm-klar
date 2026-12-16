@@ -65,7 +65,11 @@ failedWithFields : Remote.Problem -> Upload.Status
 failedWithFields problem =
     case Remote.extension "fields" (Decode.dict Decode.string) problem of
         Just fields ->
-            Upload.failed (Remote.withDetail (String.join "\n" (Dict.values fields)) problem)
+            if Dict.isEmpty fields then
+                Upload.failed problem
+
+            else
+                Upload.failed (Remote.withDetail (String.join "\n" (Dict.values fields)) problem)
 
         Nothing ->
             Upload.failed problem

@@ -413,18 +413,23 @@ dataTable config headers rows =
     -- readers only when the chart already shows its title.
     Html.div
         (if config.showTable then
-            [ Internal.cls [ "klar-chart__table" ]
-            , Attr.tabindex 0
-            , Attr.attribute "role" "region"
-            , Attr.attribute "aria-label" name
-            ]
+            if String.trim name == "" then
+                -- no name to give: a plain scrollable box, not an unnamed landmark
+                [ Internal.cls [ "klar-chart__table" ], Attr.tabindex 0 ]
+
+            else
+                [ Internal.cls [ "klar-chart__table" ]
+                , Attr.tabindex 0
+                , Attr.attribute "role" "region"
+                , Attr.attribute "aria-label" name
+                ]
 
          else
             [ Internal.cls [ "klar-sr-only" ] ]
         )
         [ Html.table []
             [ Html.caption
-                (if config.showTable && config.title /= Nothing then
+                (if config.showTable && config.title /= Nothing || String.trim name == "" then
                     [ Internal.cls [ "klar-sr-only" ] ]
 
                  else

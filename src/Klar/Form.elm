@@ -686,7 +686,10 @@ control draws the field. With `Select.serverSearch` the options are only the
 latest hits, so the chosen one leaves them at the next search; the form keeps
 it, and this is the way to read its label (and its description, meta and the
 rest) without a list of your own. After `revert` or a switch to another control
-the form gives the value with the label it recorded (no description). It is
+the form gives the value with the label it recorded (no description). It
+recorded that only for a pick in a `select` and for `setOption`, so a value
+picked in an `autocomplete` and restored by `revert` has no option here: call
+`setOption` again if you need its label. It is
 `Nothing` when the field is empty and when the form never saw an option for
 the value: a value from `set` (load a saved value with `setOption`), or one
 picked in a `radio` or `segmented`, which draw all their options, so look the

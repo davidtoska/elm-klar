@@ -193,6 +193,10 @@ a list your server sends keeps it.
         |> Result.withDefault []
         |> (\stored -> SavedViews.setViews stored model.views)
 
+A locked view can be the user's default, and it is not in what you store above. Store
+the default's name apart (`SavedViews.defaultView model.views |> Maybe.map .name`) and
+make that view the default again after the load, or the choice is lost on reload.
+
 @docs encode, decoder
 
 

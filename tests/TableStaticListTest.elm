@@ -98,13 +98,21 @@ suite =
                     |> Query.fromHtml
                     |> Query.findAll [ Selector.class "klar-table__row" ]
                     |> Query.count (Expect.equal 25)
-        , test "a row with onRowClick is focusable and has an id, so Drawer.open \"\" can give focus back to it" <|
+        , test "only onRowClick makes a row clickable and focusable (so Drawer.open \"\" can give focus back to it)" <|
             \_ ->
-                draw Latest [ Table.onRowClick Opened ] (Table.init "home-latest")
-                    |> Query.fromHtml
-                    |> Query.findAll [ Selector.class "klar-table__row" ]
-                    |> Query.index 1
-                    |> Query.has [ Selector.id "home-latest-row-1", Selector.attribute (Attr.tabindex -1) ]
+                let
+                    row attrs =
+                        draw Latest attrs (Table.init "home-latest")
+                            |> Query.fromHtml
+                            |> Query.findAll [ Selector.class "klar-table__row" ]
+                            |> Query.index 1
+                in
+                Expect.all
+                    [ \_ -> row [ Table.onRowClick Opened ] |> Query.has [ Selector.class "klar-table__row--clickable", Selector.attribute (Attr.tabindex -1) ]
+                    , \_ -> row [] |> Query.hasNot [ Selector.class "klar-table__row--clickable" ]
+                    , \_ -> row [] |> Query.hasNot [ Selector.attribute (Attr.tabindex -1) ]
+                    ]
+                    ()
         , test "two tables routed through one message keep their own state" <|
             \_ ->
                 let

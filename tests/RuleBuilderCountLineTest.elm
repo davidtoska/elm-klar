@@ -1,7 +1,9 @@
 module RuleBuilderCountLineTest exposing (suite)
 
-{-| The match count is one line: the number and "of N matches" are siblings in one
-inline text element (`klar-rule-count__text`), with no block or row wrapper between them.
+{-| A markup guard for the match count: the number and "of N matches" are in one text
+element (`klar-rule-count__text`) with a single `<strong>` and no `<br>`. It does not
+measure layout (that the number and the sentence share one line is CSS, `inline`, and
+needs a browser to check).
 -}
 
 import Expect
@@ -34,7 +36,7 @@ oneLine name locale total =
 
 suite : Test
 suite =
-    describe "RuleBuilder match count on one line"
+    describe "RuleBuilder match count markup (one text element, no line break)"
         [ oneLine "English with a total" Locale.en (Just 3000)
         , oneLine "Norwegian with a total" Locale.nb (Just 3000)
         , oneLine "English without a total" Locale.en Nothing
