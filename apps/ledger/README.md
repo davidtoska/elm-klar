@@ -1,5 +1,7 @@
 # Ledger
 
+Statements (S19): `GET /api/reports/trial-balance|profit-loss|balance-sheet` (each with `/export.csv`) read journal lines in base currency over a range (`from`, `to`; `at` and `compare=none|previous|lastYear|lastMonth`), the pages are `/reports/trial-balance`, `/reports/profit-loss`, `/reports/balance-sheet` and the print view `/print/report/trial-balance`; every amount links to the account ledger of the same range. Go: `statements.go`, `TestTrialBalanceBalances`, `TestProfitLossCompare`, `TestBalanceSheetEquation`, `TestDrillDownSumsAgree`; `scripts/browser-statements.test.mjs` 4 cases (J10, same period last year, Balanced in each seeded year and the print view, navigation by role). The journal entry page now links its source to the invoice.
+
 Dashboard (S18): `/` shows six tiles, four charts and a "For you" card, each from its own endpoint `GET /api/reports/dashboard/:tile` (cash, receivables, vat, result, bank, invoiced, revenue-costs, aged, cash-forecast, cost-classes, for-you); `GET /api/invoices?dueFrom=&dueTo=` lists the open invoices of one bar of the aged chart. Go: `dashboard.go`, `TestDashboardTiles`, `TestCashForecast`, `TestDashboardOnEmptyCompany`; `scripts/browser-dashboard.test.mjs` 4 cases (tiles and a bar click, one tile failing alone, Sara, J13 empty company).
 
 A demo application for a small company's accounting and invoicing, built with Elm, Klar,

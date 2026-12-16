@@ -1,0 +1,35 @@
+module StatementKitTest exposing (suite)
+
+import Expect
+import Klar.Locale as Locale
+import Klar.Money as Money
+import Page.StatementKit as Kit
+import Route
+import Test exposing (Test, describe, test)
+import Url
+
+
+suite : Test
+suite =
+    describe "the statements' address and drill-down links"
+        [ test "the address is read, a malformed date is dropped" <|
+            \_ ->
+                Kit.fromQuery "from=2026-01-01&to=nope&compare=lastYear&at=2026-06-30"
+                    |> Expect.equal { from = "2026-01-01", to = "", at = "2026-06-30", compare = "lastYear" }
+        , test "an amount links to the ledger of the same range" <|
+            \_ ->
+                Kit.ledgerHref 12 "2026-01-01" "2026-12-13"
+                    |> Expect.equal "/accounts/12?from=2026-01-01&to=2026-12-13"
+        , test "a balance sheet amount links to the ledger up to the date" <|
+            \_ ->
+                Kit.ledgerHref 12 "" "2026-06-30" |> Expect.equal "/accounts/12?to=2026-06-30"
+        , test "the report routes are read from their paths" <|
+            \_ ->
+                [ "/reports/trial-balance", "/reports/profit-loss?compare=previous", "/reports/balance-sheet", "/print/report/trial-balance" ]
+                    |> List.filterMap (\path -> Url.fromString ("http://localhost" ++ path))
+                    |> List.map Route.parse
+                    |> Expect.equal [ Route.TrialBalance, Route.ProfitLoss, Route.BalanceSheet, Route.PrintTrialBalance ]
+        , test "no change in percent without a comparison" <|
+            \_ ->
+                Kit.compareText Locale.en (Money.zero Money.nok) (Money.zero Money.nok) |> Expect.equal "-"
+        ]

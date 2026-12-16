@@ -186,42 +186,6 @@ WHERE a.code='2710' AND e.entry_date>=? AND e.entry_date<=?`, from, to).Scan(&in
 	return map[string]any{"from": from, "to": to, "rows": out, "outputVat": output, "inputVat": input, "payable": output - input}, nil
 }
 
-// TrialRow is one account's activity in the trial balance (base currency).
-type TrialRow struct {
-	AccountID int64  `json:"accountId"`
-	Code      string `json:"code"`
-	Name      string `json:"name"`
-	Kind      string `json:"kind"`
-	Debit     int64  `json:"debit"`
-	Credit    int64  `json:"credit"`
-}
-
-func trialBalance(c *Ctx) (any, error) {
-	to := c.str("to")
-	if !validDate(to) {
-		to = "9999-12-31"
-	}
-	rows, err := c.db.Query(`SELECT a.id,a.code,a.name,a.kind,SUM(l.base_debit),SUM(l.base_credit)
-FROM journal_lines l JOIN journal_entries e ON e.id=l.entry_id JOIN accounts a ON a.id=l.account_id
-WHERE e.entry_date<=? GROUP BY a.id ORDER BY a.code`, to)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []TrialRow{}
-	var debit, credit int64
-	for rows.Next() {
-		var r TrialRow
-		if err := rows.Scan(&r.AccountID, &r.Code, &r.Name, &r.Kind, &r.Debit, &r.Credit); err != nil {
-			return nil, err
-		}
-		debit += r.Debit
-		credit += r.Credit
-		out = append(out, r)
-	}
-	return map[string]any{"to": to, "rows": out, "debit": debit, "credit": credit}, rows.Err()
-}
-
 // SearchHit is one result of the global search.
 type SearchHit struct {
 	Kind     string `json:"kind"`

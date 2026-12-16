@@ -408,7 +408,7 @@ details settings e =
             ++ [ DescriptionList.text (Lists.total locale ++ " (" ++ e.currency ++ ")") (Ui.money settings e.total)
                , DescriptionList.text (Words.baseTotal locale) (Ui.money settings e.baseTotal)
                , DescriptionList.text (Words.period locale) e.period
-               , DescriptionList.text (Words.source locale) (Words.sourceName locale e.source)
+               , sourceItem settings locale e
                , DescriptionList.text (Lists.createdBy locale) e.createdBy
                ]
             ++ (case ( e.reversesId, e.reversedById ) of
@@ -498,3 +498,18 @@ overlays settings model =
         model.confirm
         (Words.reverseConfirmTitle locale (Remote.toMaybe model.entry |> Maybe.map .number |> Maybe.withDefault ""))
     ]
+
+
+{-| The source of an entry; an invoice or credit note posting links to the document.
+-}
+sourceItem : Settings -> Locale -> Api.Journal.Entry -> DescriptionList.Item msg
+sourceItem settings locale e =
+    case ( e.source, e.sourceId ) of
+        ( "invoice", Just id ) ->
+            DescriptionList.html (Words.source locale) (Link.view [ Link.settings settings ] (Link.internal (Route.href (Route.InvoiceDetail id))) (Words.sourceName locale e.source))
+
+        ( "credit_note", Just id ) ->
+            DescriptionList.html (Words.source locale) (Link.view [ Link.settings settings ] (Link.internal (Route.href (Route.InvoiceDetail id))) (Words.sourceName locale e.source))
+
+        _ ->
+            DescriptionList.text (Words.source locale) (Words.sourceName locale e.source)

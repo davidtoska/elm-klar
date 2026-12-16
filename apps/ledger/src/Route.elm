@@ -9,6 +9,7 @@ arrive with their slices.
 import Copy
 import Copy.Bank as Bank
 import Copy.Reconcile as Reconcile
+import Copy.Statements as Statements
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Locale exposing (Locale)
 import Url exposing (Url)
@@ -33,6 +34,10 @@ type Route
     | InvoiceDetail Int
     | InvoiceEdit Int
     | PrintInvoice Int
+    | TrialBalance
+    | ProfitLoss
+    | BalanceSheet
+    | PrintTrialBalance
     | Bank
     | BankImport
     | Reconcile Int
@@ -46,7 +51,7 @@ type Route
 -}
 all : List Route
 all =
-    [ Dashboard, Accounts, Journal, Customers, Invoices, Bank, Periods, Audit, Settings ]
+    [ Dashboard, Accounts, Journal, Customers, Invoices, Bank, Periods, TrialBalance, ProfitLoss, BalanceSheet, Audit, Settings ]
 
 
 {-| The entry of the side navigation a route belongs to.
@@ -92,6 +97,9 @@ section route =
 
         BankImport ->
             Bank
+
+        PrintTrialBalance ->
+            TrialBalance
 
         Reconcile _ ->
             Bank
@@ -156,6 +164,18 @@ toString route =
         PrintInvoice id ->
             "print/invoice/" ++ String.fromInt id
 
+        TrialBalance ->
+            "reports/trial-balance"
+
+        ProfitLoss ->
+            "reports/profit-loss"
+
+        BalanceSheet ->
+            "reports/balance-sheet"
+
+        PrintTrialBalance ->
+            "print/report/trial-balance"
+
         Bank ->
             "bank"
 
@@ -217,6 +237,10 @@ parser =
         , Parser.map InvoiceDetail (Parser.s "invoices" </> Parser.int)
         , Parser.map InvoiceEdit (Parser.s "invoices" </> Parser.int </> Parser.s "edit")
         , Parser.map PrintInvoice (Parser.s "print" </> Parser.s "invoice" </> Parser.int)
+        , Parser.map TrialBalance (Parser.s "reports" </> Parser.s "trial-balance")
+        , Parser.map ProfitLoss (Parser.s "reports" </> Parser.s "profit-loss")
+        , Parser.map BalanceSheet (Parser.s "reports" </> Parser.s "balance-sheet")
+        , Parser.map PrintTrialBalance (Parser.s "print" </> Parser.s "report" </> Parser.s "trial-balance")
         , Parser.map Bank (Parser.s "bank")
         , Parser.map BankImport (Parser.s "bank" </> Parser.s "import")
         , Parser.map Reconcile (Parser.s "bank" </> Parser.s "reconcile" </> Parser.int)
@@ -286,6 +310,18 @@ title locale route =
 
         PrintInvoice _ ->
             Copy.invoice locale
+
+        TrialBalance ->
+            Statements.trialBalance locale
+
+        PrintTrialBalance ->
+            Statements.trialBalance locale
+
+        ProfitLoss ->
+            Statements.profitLoss locale
+
+        BalanceSheet ->
+            Statements.balanceSheet locale
 
         Bank ->
             Bank.bank locale

@@ -517,6 +517,9 @@ isPrint route =
         Route.PrintInvoice _ ->
             True
 
+        Route.PrintTrialBalance ->
+            True
+
         _ ->
             False
 

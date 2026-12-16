@@ -4,6 +4,7 @@ module Navigation exposing (entries, mayOpen, requires)
 -}
 
 import Copy
+import Copy.Statements as Statements
 import Klar.Icon as Icon
 import Klar.Icon.Business as Business
 import Klar.Locale as Locale
@@ -37,6 +38,15 @@ requiresSection section =
             Just "bank.read"
 
         Route.Periods ->
+            Just "ledger.read"
+
+        Route.TrialBalance ->
+            Just "ledger.read"
+
+        Route.ProfitLoss ->
+            Just "ledger.read"
+
+        Route.BalanceSheet ->
             Just "ledger.read"
 
         Route.Dashboard ->
@@ -81,6 +91,7 @@ entries settings permissions =
     List.concat
         [ section (Copy.navOverview locale) [ ( Route.Dashboard, Icon.barChart ) ]
         , section (Copy.navAccounting locale) [ ( Route.Accounts, Icon.listTree ), ( Route.Journal, Icon.fileText ), ( Route.Bank, Business.landmark ), ( Route.Periods, Icon.calendar ) ]
+        , section (Statements.navReports locale) [ ( Route.TrialBalance, Icon.table ), ( Route.ProfitLoss, Icon.pieChart ), ( Route.BalanceSheet, Icon.barChart ) ]
         , section (Copy.navSales locale) [ ( Route.Customers, Icon.users ), ( Route.Invoices, Icon.receipt ) ]
         , section (Copy.navSystem locale) [ ( Route.Audit, Icon.shield ), ( Route.Settings, Icon.settings ) ]
         ]

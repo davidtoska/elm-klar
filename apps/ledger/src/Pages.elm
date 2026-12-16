@@ -16,6 +16,7 @@ import Page.AccountForm
 import Page.AccountLedger
 import Page.Accounts
 import Page.Audit
+import Page.BalanceSheet
 import Page.Bank
 import Page.BankImport
 import Page.Customer
@@ -30,7 +31,9 @@ import Page.Journal
 import Page.JournalEntry
 import Page.JournalNew
 import Page.Periods
+import Page.ProfitLoss
 import Page.Reconcile
+import Page.TrialBalance
 import Route exposing (Route)
 import Ui exposing (Effect(..))
 
@@ -54,6 +57,9 @@ type Page
     | BankPage Page.Bank.Model
     | BankImportPage Page.BankImport.Model
     | ReconcilePage Page.Reconcile.Model
+    | TrialBalancePage Page.TrialBalance.Model
+    | ProfitLossPage Page.ProfitLoss.Model
+    | BalanceSheetPage Page.BalanceSheet.Model
 
 
 type alias Model =
@@ -85,6 +91,9 @@ type Msg
     | BankMsg Page.Bank.Msg
     | BankImportMsg Page.BankImport.Msg
     | ReconcileMsg Page.Reconcile.Msg
+    | TrialBalanceMsg Page.TrialBalance.Msg
+    | ProfitLossMsg Page.ProfitLoss.Msg
+    | BalanceSheetMsg Page.BalanceSheet.Msg
 
 
 init : Model
@@ -218,6 +227,15 @@ update settings msg model =
         ( BankImportMsg inner, BankImportPage page ) ->
             embed BankImportPage BankImportMsg (Page.BankImport.update settings inner page) model
 
+        ( TrialBalanceMsg inner, TrialBalancePage page ) ->
+            embed TrialBalancePage TrialBalanceMsg (Page.TrialBalance.update inner page) model
+
+        ( ProfitLossMsg inner, ProfitLossPage page ) ->
+            embed ProfitLossPage ProfitLossMsg (Page.ProfitLoss.update inner page) model
+
+        ( BalanceSheetMsg inner, BalanceSheetPage page ) ->
+            embed BalanceSheetPage BalanceSheetMsg (Page.BalanceSheet.update inner page) model
+
         ( AuditMsg inner, AuditPage page ) ->
             embed AuditPage AuditMsg (Page.Audit.update inner page) model
 
@@ -321,6 +339,18 @@ enter permissions seed settings query route model =
         Route.Dashboard ->
             Page.Dashboard.init permissions |> open DashboardPage DashboardMsg
 
+        Route.TrialBalance ->
+            Page.TrialBalance.init False query |> open TrialBalancePage TrialBalanceMsg
+
+        Route.PrintTrialBalance ->
+            Page.TrialBalance.init True query |> open TrialBalancePage TrialBalanceMsg
+
+        Route.ProfitLoss ->
+            Page.ProfitLoss.init query |> open ProfitLossPage ProfitLossMsg
+
+        Route.BalanceSheet ->
+            Page.BalanceSheet.init query |> open BalanceSheetPage BalanceSheetMsg
+
         Route.Audit ->
             Page.Audit.init |> open AuditPage AuditMsg
 
@@ -405,6 +435,15 @@ view context allowed userName route model =
 
         ( Route.Audit, AuditPage page ) ->
             Html.map AuditMsg (Page.Audit.view settings page)
+
+        ( _, TrialBalancePage page ) ->
+            Html.map TrialBalanceMsg (Page.TrialBalance.view settings page)
+
+        ( _, ProfitLossPage page ) ->
+            Html.map ProfitLossMsg (Page.ProfitLoss.view settings page)
+
+        ( _, BalanceSheetPage page ) ->
+            Html.map BalanceSheetMsg (Page.BalanceSheet.view settings page)
 
         ( _, BankPage page ) ->
             Html.map BankMsg (Page.Bank.view context page)

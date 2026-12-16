@@ -220,3 +220,5 @@ Format: what, where, workaround. Nothing in the library was changed.
     `foreignPart` (rate within 2 %), so the exchange difference is booked by the core. Left for later slices: the seeded invoices are
     not yet tied to supplier bills (S26), an invoice of zero, an invoice due yesterday and `JE-000240` with 240 lines are not seeded,
     and VAT terms are not filed (S20). No library gap found.
+
+- S19 (17 Dec): no library gap. Notes: `Table.groupBy` with `hiddenByDefault` on the group column and `footerSum` gave group and total sums without `groupSubtotals`; `Table.cell` on a `Table.money` column keeps money sorting and footers while drawing a `Link`. The small seed shows a negative revenue month (2026-05) because the full credit note CN-000003 (INV-000031, issued 2026-04-27, USD 1 455.00 = NOK 15 526.03) is dated 14 May, a larger amount than May's own invoice (NOK 9 695.00): a correct credit-note month, not a seed fault.

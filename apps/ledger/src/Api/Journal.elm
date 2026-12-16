@@ -61,6 +61,7 @@ type alias Entry =
     , baseTotal : Money
     , status : String
     , source : String
+    , sourceId : Maybe Int
     , createdBy : String
     , period : String
     , ratePpm : Int
@@ -136,6 +137,7 @@ entryDecoder =
                     |> andMap (nokMoney "baseTotal")
                     |> req "status" Decode.string
                     |> req "source" Decode.string
+                    |> req "sourceId" (Decode.nullable Decode.int)
                     |> req "createdBy" Decode.string
                     |> req "period" Decode.string
                     |> req "ratePpm" Decode.int

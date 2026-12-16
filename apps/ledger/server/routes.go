@@ -81,6 +81,11 @@ func (s *Server) routes() {
 	a.Route("GET /api/reports/vat", "ledger.read", h(vatReport))
 	a.Route("GET /api/reports/aged-receivables", "ledger.read", h(agedReceivables))
 	a.Route("GET /api/reports/trial-balance", "ledger.read", h(trialBalance))
+	a.Route("GET /api/reports/trial-balance/export.csv", "ledger.read", h(exportTrialBalance))
+	a.Route("GET /api/reports/profit-loss", "ledger.read", h(profitLoss))
+	a.Route("GET /api/reports/profit-loss/export.csv", "ledger.read", h(exportProfitLoss))
+	a.Route("GET /api/reports/balance-sheet", "ledger.read", h(balanceSheet))
+	a.Route("GET /api/reports/balance-sheet/export.csv", "ledger.read", h(exportBalanceSheet))
 	a.Route("GET /api/audit", "audit.read", h(listAudit))
 	a.Route("GET /api/search", "ledger.read", h(search))
 }

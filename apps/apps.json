@@ -171,7 +171,7 @@
         "apps/ledger/scripts/browser-narrow.test.mjs",
         "apps/ledger/scripts/browser-bank.test.mjs",
         "apps/ledger/scripts/browser-reconcile.test.mjs",
-        "apps/ledger/scripts/browser-parts.test.mjs", "apps/ledger/scripts/browser-dashboard.test.mjs"
+        "apps/ledger/scripts/browser-parts.test.mjs", "apps/ledger/scripts/browser-dashboard.test.mjs", "apps/ledger/scripts/browser-statements.test.mjs"
       ]
     },
     {
