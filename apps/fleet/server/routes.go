@@ -79,6 +79,13 @@ func (s *Server) registerTable() {
 	s.read("GET /api/dashboard", "report.read", s.dashboard)
 	s.read("GET /api/search", "report.read", s.search)
 	s.read("GET /api/audit", "audit.read", s.auditList)
+	s.read("GET /api/exceptions", "exception.read", s.exceptionList)
+	s.read("GET /api/exceptions/export.csv", "export.csv", s.exceptionExport)
+	s.read("GET /api/exceptions/{id}", "exception.read", s.exceptionDetail)
+	s.write("POST /api/exceptions/{id}/acknowledge", "exception.resolve", s.exceptionAcknowledge)
+	s.write("POST /api/exceptions/{id}/assign", "exception.resolve", s.exceptionAssign)
+	s.write("POST /api/exceptions/{id}/resolve", "exception.resolve", s.exceptionResolve)
+	s.write("POST /api/exceptions/acknowledge", "exception.resolve", s.exceptionAcknowledgeMany)
 }
 
 func routeTag(day string) string { return day[2:4] + day[5:7] + day[8:10] }

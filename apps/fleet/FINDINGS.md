@@ -180,3 +180,9 @@ where, workaround. Slice 1 and 2 only; extend as the app grows.
 
 - Transfer (fixed in 758f4fbf): Move stops moved all three stops because the app passed its choosable stops to `Transfer.setOptions`, which chooses every option it is given. Fleet's own bug: it now opens with `Transfer.clear` and the items reach the field through `Transfer.options`. J16 asserts exactly one stop moved.
 - Proposal: nearest neighbour alone is worse than the seeded order on `OSL-<tomorrow>-09` (windows make the late minutes dominate), so `proposal` starts 2-opt from the better of the stored order and nearest neighbour. Still never worse on the objective.
+
+## F14 (B20)
+
+- WorkQueue: no library shortfall found. The detail is drawn per record from the app's own `Remote Detail`.
+- Seed and browser: `NF-100003` is the demo order for step 2, but the F8 browser case gives it a new attempt first, so the F14 browser case takes another failed order. An open `failedDelivery` exception whose order was re-attempted from the order page stays open: New attempt is then disabled with "Order is new, not failed". Closing the exception from the order page is not built.
+- Seed: BGO today route `-03` computes a hard `coldChain` or `licence` violation after a change of driver (the new driver's shift moves the departure); reassign refuses it with the rule. The effect of a successful reassign is therefore only covered when the small seed has a free driver the engine accepts (the Go test skips otherwise).

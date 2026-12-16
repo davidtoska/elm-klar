@@ -12,6 +12,7 @@ that own those screens (F23, F25 and later).
 
 import Copy
 import Copy.Driver as Driver
+import Copy.Exceptions as ExceptionWords
 import Copy.Routes as Words
 import Klar.Locale exposing (Locale)
 import Url exposing (Url)
@@ -59,6 +60,12 @@ title locale route =
         Vehicles ->
             Copy.vehicles locale
 
+        Exceptions ->
+            ExceptionWords.title locale
+
+        ExceptionShow _ ->
+            ExceptionWords.title locale
+
         MyRoute ->
             Driver.myRoute locale
 
@@ -85,6 +92,8 @@ type Route
     | RouteSequence Int
     | RunSheet Int
     | Vehicles
+    | Exceptions
+    | ExceptionShow Int
     | MyRoute
     | MyStop Int
     | Settings
@@ -118,6 +127,8 @@ parser =
         , Parser.map RouteSequence (Parser.s "routes" </> Parser.int </> Parser.s "sequence")
         , Parser.map RunSheet (Parser.s "print" </> Parser.s "run-sheet" </> Parser.int)
         , Parser.map Vehicles (Parser.s "vehicles")
+        , Parser.map Exceptions (Parser.s "exceptions")
+        , Parser.map ExceptionShow (Parser.s "exceptions" </> Parser.int)
         , Parser.map MyRoute (Parser.s "my-route")
         , Parser.map MyStop (Parser.s "my-route" </> Parser.s "stops" </> Parser.int)
         , Parser.map Settings (Parser.s "settings")
@@ -162,6 +173,12 @@ toPath route =
 
         Vehicles ->
             "/vehicles"
+
+        Exceptions ->
+            "/exceptions"
+
+        ExceptionShow id ->
+            "/exceptions/" ++ String.fromInt id
 
         MyRoute ->
             "/my-route"
@@ -216,6 +233,12 @@ key route =
 
         Vehicles ->
             "vehicles"
+
+        Exceptions ->
+            "exceptions"
+
+        ExceptionShow _ ->
+            "exceptions"
 
         MyRoute ->
             "my-route"

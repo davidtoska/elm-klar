@@ -104,6 +104,7 @@ test('C3 route sweep: the app signs in and shows orders and vehicles', { timeout
     [`/routes/${firstRoute.id}`, firstRoute.code, 'Stops in sequence'],
     [`/routes/${firstRoute.id}/sequence`, `Stop sequence of ${firstRoute.code}`, 'Unplanned orders of the day'],
     ['/vehicles', 'Vehicles', firstPlate],
+    ['/exceptions', 'Exceptions', null],
     ['/settings', 'Settings', null],
     ['/no-such-page', 'Page not found', null],
   ];
@@ -783,5 +784,49 @@ test('F12 J16 move stops: the dialog shows both routes before and after, Move pu
   assert.equal(b.stops.length, 1, 'exactly the one picked stop moved');
   assert.equal(a.stops.length, 2);
   await page.wait(`!document.body.innerText.includes(${JSON.stringify(b.stops[0].orderNumber)})`, 'the page shows no moved stop');
+  assert.deepEqual(problems(page, expectedRefusals), []);
+});
+
+// F14 J8, the exception queue: a failed delivery is resolved with a new attempt, the count in the
+// navigation falls without a reload, and the third failure has no new attempt (with the reason).
+test('F14 J8 exception queue: New attempt resolves the failed delivery, the navigation count falls, NF-100006 offers no new attempt', { timeout: 240000 }, async () => {
+  const cookie = await apiSignIn(server.url, people.dana);
+  const list = async (query) => (await api(server.url, cookie, 'GET', `/api/exceptions?${query}`)).body;
+  const idOf = async (order) => (await list(`status=open,acknowledged&q=${order}`)).items.find(e => e.orderNumber === order).id;
+  // NF-100003 is the demo order, but the F8 case above already gave it a new attempt: take another failed order with its exception.
+  let failed = 0;
+  let orderId = 0;
+  let orderNumber = '';
+  for (const e of (await list('status=open,acknowledged&depot=mine&pageSize=50')).items) {
+    if (!e.orderNumber || e.orderNumber === 'NF-100006' || !/failedDelivery|refused|damaged|addressProblem/.test(e.kind)) continue;
+    const o = (await api(server.url, cookie, 'GET', `/api/orders?window=all&pageSize=1&q=${e.orderNumber}`)).body.items[0];
+    if (o.status === 'failed') { failed = e.id; orderId = o.id; orderNumber = o.number; break; }
+  }
+  assert.ok(failed, 'an open exception of a failed order');
+  const attempts = (await api(server.url, cookie, 'GET', `/api/orders/${orderId}`)).body.attempts;
+  const before = (await list('status=open,acknowledged&depot=mine&pageSize=1')).total;
+
+  await goto(page, server.url + '/');
+  await page.wait('!!document.querySelector("#sign-in-email, h1")', 'the app or the form');
+  if (await page.evaluate('!document.querySelector("#sign-in-email")')) await signOut();
+  await signIn(page, server.url, people.dana, `/exceptions/${failed}`);
+  await page.wait(`Array.from(document.querySelectorAll("h1")).some(h => h.textContent.includes("Exceptions"))`, 'the heading');
+  await page.wait(`!!document.querySelector('#exception-resolve') && document.body.innerText.includes('${orderNumber}')`, 'the detail pane of the failed order');
+  await page.wait(`Array.from(document.querySelectorAll('nav a, nav [href]')).some(a => a.getAttribute('href') === '/exceptions' && a.textContent.includes('${before}'))`, 'the count in the navigation');
+  assert.deepEqual(await checkPage(page), []);
+  await page.click('#exception-resolve');
+  await page.wait(`Array.from(document.querySelectorAll('nav a, nav [href]')).some(a => a.getAttribute('href') === '/exceptions' && a.textContent.includes('${before - 1}'))`, 'the count one lower, no reload');
+  const after_ = (await api(server.url, cookie, 'GET', `/api/orders/${orderId}`)).body;
+  assert.equal(after_.status, 'new');
+  assert.equal(after_.attempts, attempts + 1);
+  assert.equal((await list(`status=resolved&q=${orderNumber}`)).items.some(e => e.id === failed), true);
+
+  // The third failure: New attempt is unavailable and says why; Return to sender is chosen.
+  const third = await idOf('NF-100006');
+  await goto(page, server.url + `/exceptions/${third}`);
+  await page.wait(`!!document.querySelector('#exception-resolve') && document.body.innerText.includes('NF-100006')`, 'the detail pane of NF-100006');
+  await page.wait(`Array.from(document.querySelectorAll('input[type=radio][name="exception-resolution"]')).some(r => r.disabled)`, 'a disabled resolution');
+  await see(page, 'has failed 3 times');
+  assert.equal(await page.evaluate(`Array.from(document.querySelectorAll('input[type=radio][name="exception-resolution"]')).filter(r => r.checked).length`), 1, 'one resolution is chosen');
   assert.deepEqual(problems(page, expectedRefusals), []);
 });

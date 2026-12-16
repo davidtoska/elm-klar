@@ -1,6 +1,7 @@
 port module Main exposing (main)
 
 import Api exposing (DemoUser, Failure, Order, Tiles, User, Vehicle)
+import Api.Exceptions as ApiExceptions
 import Browser
 import Browser.Navigation as Nav
 import Context exposing (Context)
@@ -26,6 +27,7 @@ import Klar.Theme as Theme
 import Lists
 import Navigation
 import Page.Dashboard as PageDashboard
+import Page.Exceptions as PageExceptions
 import Page.NoAccess as PageNoAccess
 import Page.NotFound as PageNotFound
 import Page.Order as PageOrder
@@ -70,6 +72,9 @@ type alias Model =
     , orders : Lists.Page Order
     , vehicles : Lists.Page Vehicle
     , routes : RoutePages.Model
+    , exceptions : PageExceptions.Model
+    , exceptionCount : Maybe Int
+    , from : Route
     , driver : DriverPages.Model
     , seed : String
     , visits : Int
@@ -98,6 +103,8 @@ type Msg
     | OrdersMsg (Lists.Msg Order)
     | VehiclesMsg (Lists.Msg Vehicle)
     | RoutesMsg RoutePages.Msg
+    | ExceptionsMsg PageExceptions.Msg
+    | GotCount (Result Failure ApiExceptions.Page)
     | DriverMsg DriverPages.Msg
     | OrderMsg PageOrder.Msg
     | PrintNote
@@ -143,6 +150,9 @@ init flags url key =
       , orders = Lists.init (Kinds.orders Time.utc (Time.millisToPosix 0))
       , vehicles = Lists.init Kinds.vehicles
       , routes = RoutePages.init
+      , exceptions = PageExceptions.init (D.decodeValue (D.field "seed" D.string) flags |> Result.withDefault "page")
+      , exceptionCount = Nothing
+      , from = Route.NotFound
       , driver = DriverPages.init
       , seed = D.decodeValue (D.field "seed" D.string) flags |> Result.withDefault "page"
       , visits = 0
@@ -169,9 +179,9 @@ context model =
     Context.make model.settings model.now
 
 
-navigation : Context -> Remote User -> List (SideNav.Entry String Msg)
-navigation ctx session =
-    Navigation.entries ctx (Remote.toMaybe session |> Maybe.map .role |> Maybe.withDefault "")
+navigation : Context -> Remote User -> Maybe Int -> List (SideNav.Entry String Msg)
+navigation ctx session openCount =
+    Navigation.entries ctx (Remote.toMaybe session |> Maybe.map .role |> Maybe.withDefault "") openCount
 
 
 
@@ -199,7 +209,7 @@ update msg model =
                             Route.fromUrl url
 
                         ( entered, load ) =
-                            enter { model | route = route, guard = guard, query = Maybe.withDefault "" url.query, shell = AppShell.setPage (navigation (context model) model.session) (Route.key route) shell }
+                            enter { model | route = route, guard = guard, query = Maybe.withDefault "" url.query, shell = AppShell.setPage (navigation (context model) model.session model.exceptionCount) (Route.key route) shell, from = model.route }
                     in
                     if LeaveGuard.isOpen guard then
                         -- the question is open: the page stays as it is until the person answers
@@ -325,6 +335,29 @@ update msg model =
         VehiclesMsg inner ->
             vehiclesStep model (Lists.update Kinds.vehicles (place model Route.Vehicles) inner model.vehicles)
 
+        ExceptionsMsg inner ->
+            let
+                ( page, cmd, out ) =
+                    PageExceptions.update (context model) inner model.exceptions
+            in
+            ( expireOnMaybe (PageExceptions.failure inner) { model | exceptions = page }
+            , Cmd.batch
+                [ Cmd.map ExceptionsMsg cmd
+                , Maybe.map (Nav.replaceUrl model.key) out.address |> Maybe.withDefault Cmd.none
+                , if out.countChanged then
+                    loadCount
+
+                  else
+                    Cmd.none
+                ]
+            )
+
+        GotCount (Ok page) ->
+            ( { model | exceptionCount = Just page.total, shell = AppShell.setPage (navigation (context model) model.session (Just page.total)) (Route.key model.route) model.shell }, Cmd.none )
+
+        GotCount (Err failure) ->
+            ( expireFailure failure model, Cmd.none )
+
         RoutesMsg inner ->
             routesStep model (RoutePages.update (routesEnv model) (context model) inner model.routes)
 
@@ -428,6 +461,8 @@ forgetLists model =
         , orders = Lists.init (Kinds.orders Time.utc model.now)
         , vehicles = Lists.init Kinds.vehicles
         , routes = RoutePages.init
+        , exceptions = PageExceptions.init model.seed
+        , exceptionCount = Nothing
         , driver = DriverPages.init
         , order = Nothing
         , orderForm = Nothing
@@ -446,14 +481,19 @@ signedIn user model =
                 model.route
 
         next =
-            { model | session = Remote.Loaded user, signInFailure = Nothing, route = home, now = user.now, settings = Preferences.withSession user model.settings }
+            { model | session = Remote.Loaded user, signInFailure = Nothing, route = home, from = Route.NotFound, now = user.now, settings = Preferences.withSession user model.settings }
 
         ( entered, load ) =
-            enter { next | shell = AppShell.setPage (navigation (context next) next.session) (Route.key home) next.shell }
+            enter { next | shell = AppShell.setPage (navigation (context next) next.session next.exceptionCount) (Route.key home) next.shell }
     in
     ( entered
     , Cmd.batch
         [ load
+        , if canSeeExceptions user then
+            loadCount
+
+          else
+            Cmd.none
         , if home /= model.route then
             Nav.replaceUrl model.key (Route.toPath home)
 
@@ -511,6 +551,12 @@ enter model =
                     else
                         ( model, Cmd.none )
 
+                Route.Exceptions ->
+                    exceptionsEnter user model Nothing
+
+                Route.ExceptionShow id ->
+                    exceptionsEnter user model (Just id)
+
                 Route.MyRoute ->
                     enterDriver model
 
@@ -524,6 +570,30 @@ enter model =
 
                     else
                         ( model, Cmd.none )
+
+
+
+-- EXCEPTIONS
+
+
+canSeeExceptions : User -> Bool
+canSeeExceptions user =
+    user.role /= "driver" && List.member "exception.read" user.permissions
+
+
+loadCount : Cmd Msg
+loadCount =
+    Api.get "/api/exceptions?status=open,acknowledged&depot=mine&pageSize=1" ApiExceptions.pageDecoder GotCount
+
+
+exceptionsEnter : User -> Model -> Maybe Int -> ( Model, Cmd Msg )
+exceptionsEnter user model chosen =
+    if canSeeExceptions user then
+        PageExceptions.enter (Route.key model.from == "exceptions") chosen model.exceptions
+            |> Tuple.mapBoth (\page -> { model | exceptions = page }) (Cmd.map ExceptionsMsg)
+
+    else
+        ( model, Cmd.none )
 
 
 
@@ -675,7 +745,7 @@ appFrame model user =
          , AppShell.settings model.settings
          , AppShell.userName user.name
          , AppShell.userRole (Copy.role ctx.locale user.role)
-         , AppShell.sidebar (AppShell.sideNav ShellMsg [ SideNav.entries (navigation ctx model.session), SideNav.settings model.settings ] model.shell)
+         , AppShell.sidebar (AppShell.sideNav ShellMsg [ SideNav.entries (navigation ctx model.session model.exceptionCount), SideNav.settings model.settings ] model.shell)
          , AppShell.pageTitle (pageName model)
          , AppShell.overlays (orderOverlays model ctx ++ [ LeaveGuard.view GuardMsg [ LeaveGuard.settings model.settings ] model.guard ])
          ]
@@ -694,7 +764,11 @@ orderOverlays model ctx =
             List.map (Overlay.map OrderMsg) (PageOrder.overlays ctx page)
 
         _ ->
-            List.map (Overlay.map RoutesMsg) (RoutePages.overlays ctx model.route model.routes)
+            if Route.key model.route == "exceptions" then
+                List.map (Overlay.map ExceptionsMsg) (PageExceptions.overlays ctx model.exceptions)
+
+            else
+                List.map (Overlay.map RoutesMsg) (RoutePages.overlays ctx model.route model.routes)
 
 
 pageView : Model -> User -> Html Msg
@@ -725,6 +799,14 @@ pageView model user =
 
         driverPage =
             only (List.member "route.execute" user.permissions) (DriverPages.view ctx model.route model.driver |> Html.map DriverMsg)
+
+        exceptionPage =
+            only (staff && List.member "exception.read" user.permissions)
+                (PageExceptions.view
+                    { context = ctx, canResolve = List.member "exception.resolve" user.permissions, canExport = List.member "export.csv" user.permissions }
+                    model.exceptions
+                    |> Html.map ExceptionsMsg
+                )
 
         routePage =
             only (List.member "route.read" user.permissions) (RoutePages.view ctx user.permissions model.route model.routes |> Html.map RoutesMsg)
@@ -761,6 +843,12 @@ pageView model user =
 
         Route.RouteSequence _ ->
             routePage
+
+        Route.Exceptions ->
+            exceptionPage
+
+        Route.ExceptionShow _ ->
+            exceptionPage
 
         Route.Vehicles ->
             only staff (PageVehicles.view { context = ctx, page = model.vehicles, toMsg = VehiclesMsg })

@@ -9,6 +9,7 @@ import Api exposing (DemoUser, User)
 import Context exposing (Context)
 import Copy
 import Copy.Driver as Driver
+import Copy.Exceptions as ExceptionWords
 import Copy.Routes as Words
 import Html exposing (Html)
 import Klar.AppShell as AppShell
@@ -105,8 +106,8 @@ afterSwitch role route =
         Route.Dashboard
 
 
-entries : Context -> String -> List (SideNav.Entry String msg)
-entries ctx role =
+entries : Context -> String -> Maybe Int -> List (SideNav.Entry String msg)
+entries ctx role openCount =
     let
         locale =
             ctx.locale
@@ -134,6 +135,13 @@ entries ctx role =
 
                   else
                     [ item Route.Routes (Words.routes locale) Logistics.route ]
+                , if List.member role [ "admin", "manager", "dispatcher", "viewer" ] then
+                    [ item Route.Exceptions (ExceptionWords.title locale) Icon.warning
+                        |> (\entry -> Maybe.map (\n -> SideNav.withCount n entry) openCount |> Maybe.withDefault entry)
+                    ]
+
+                  else
+                    []
                 , [ item Route.Vehicles (Copy.vehicles locale) Icon.truck ]
                 ]
             )

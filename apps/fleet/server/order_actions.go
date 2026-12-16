@@ -153,18 +153,26 @@ func (s *Server) orderReattempt(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := c.reattemptOrder(o, in); err != nil {
+		return nil, err
+	}
+	return c.orderDetailOf(o.ID)
+}
+
+// reattemptOrder is the move of a new attempt, also made by the resolution of the same name.
+func (c *Ctx) reattemptOrder(o order, in orderActionIn) error {
 	if o.Status != "failed" {
-		return nil, orderWrongState(o, "given a new attempt")
+		return orderWrongState(o, "given a new attempt")
 	}
 	var max, failed int
 	if err := c.db.QueryRow("SELECT max_attempts FROM planning_rules WHERE id=1").Scan(&max); err != nil {
-		return nil, err
+		return err
 	}
 	if err := c.db.QueryRow("SELECT COUNT(*) FROM stops WHERE order_id=? AND status='failed'", o.ID).Scan(&failed); err != nil {
-		return nil, err
+		return err
 	}
 	if failed >= max {
-		return nil, apiError(409, "maxAttempts", fmt.Sprintf("Order %s has failed %d times. Return it to the sender.", o.Number, failed),
+		return apiError(409, "maxAttempts", fmt.Sprintf("Order %s has failed %d times. Return it to the sender.", o.Number, failed),
 			fmt.Sprintf("Ordre %s har feilet %d ganger. Send den i retur.", o.Number, failed))
 	}
 	var problems []fieldError
@@ -173,7 +181,7 @@ func (s *Server) orderReattempt(c *Ctx) (any, error) {
 	}
 	var opens, closes int
 	if err := c.db.QueryRow("SELECT opens_min,closes_min FROM depots WHERE id=?", o.DepotID).Scan(&opens, &closes); err != nil {
-		return nil, err
+		return err
 	}
 	switch {
 	case in.WindowToMin-in.WindowFromMin < 30:
@@ -183,11 +191,11 @@ func (s *Server) orderReattempt(c *Ctx) (any, error) {
 			fmt.Sprintf("Vinduet må ligge innenfor depotets åpningstid, %s-%s.", clock(opens), clock(closes))})
 	}
 	if len(problems) > 0 {
-		return nil, validation(problems...)
+		return validation(problems...)
 	}
 	if err := c.moveOrder(o, "new", "reattempt", fmt.Sprintf("New attempt %d on %s, %s-%s", o.Attempts+1, in.DueOn, clock(in.WindowFromMin), clock(in.WindowToMin)),
 		",attempts=attempts+1,route_id=NULL,due_on=?,window_from_min=?,window_to_min=?", in.DueOn, in.WindowFromMin, in.WindowToMin); err != nil {
-		return nil, err
+		return err
 	}
-	return c.orderDetailOf(o.ID)
+	return nil
 }

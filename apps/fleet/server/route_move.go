@@ -115,6 +115,33 @@ func (s *Server) movePreview(c *Ctx, id int64, to string, moved string) (any, er
 	return map[string]any{"from": from, "to": into, "fromCode": m.src.Code, "toCode": m.tgt.Code}, nil
 }
 
+// moveStops moves pending stops of r to t, each at its best position, and refuses a target
+// that would get a hard violation it did not have. The resolution "move the stop" uses it too.
+func (c *Ctx) moveStops(r, t routeRow, orderIDs []int64) error {
+	m, err := movePlan(c, r.ID, t.ID, orderIDs)
+	if err != nil {
+		return err
+	}
+	if err := c.setSequence(r, m.srcOrders); err != nil {
+		return err
+	}
+	if _, err := c.saveRoute(r); err != nil {
+		return err
+	}
+	if err := c.setSequence(t, m.tgtNext); err != nil {
+		return err
+	}
+	p, err := c.saveRoute(t)
+	if err != nil {
+		return err
+	}
+	if before := computeSchedule(m.tgtBefore); p.Hard > before.Hard {
+		return notFeasible(t.Code, p)
+	}
+	c.audit("route.split", "route", r.ID, "Moved stops from route "+r.Code+" to route "+t.Code, map[string]any{"orderIds": orderIDs, "toRouteId": t.ID})
+	return nil
+}
+
 // routeSplit is POST /api/routes/{id}/split: pending stops go to another route of the same depot
 // and day, each at its best position, in one transaction. A target that would get a hard
 // violation it did not have refuses the whole move with the rule.
@@ -142,27 +169,9 @@ func (s *Server) routeSplit(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, fieldProblem("toRouteId", "There is no such route.", "Ruten finnes ikke.")
 	}
-	m, err := movePlan(c, id, in.ToRouteID, in.OrderIDs)
-	if err != nil {
+	if err := c.moveStops(r, t, in.OrderIDs); err != nil {
 		return nil, err
 	}
-	if err := c.setSequence(r, m.srcOrders); err != nil {
-		return nil, err
-	}
-	if _, err := c.saveRoute(r); err != nil {
-		return nil, err
-	}
-	if err := c.setSequence(t, m.tgtNext); err != nil {
-		return nil, err
-	}
-	p, err := c.saveRoute(t)
-	if err != nil {
-		return nil, err
-	}
-	if before := computeSchedule(m.tgtBefore); p.Hard > before.Hard {
-		return nil, notFeasible(t.Code, p)
-	}
-	c.audit("route.split", "route", id, "Moved stops from route "+r.Code+" to route "+t.Code, map[string]any{"orderIds": in.OrderIDs, "toRouteId": in.ToRouteID})
 	from, err := c.routeDetailOf(id)
 	if err != nil {
 		return nil, err

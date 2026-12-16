@@ -397,6 +397,9 @@ func reproject(db querier, routeID int64, now time.Time) error {
 			if _, _, err := openException(db, "lateRisk", excRefs{OrderID: r.order, StopID: r.stop}, now); err != nil {
 				return err
 			}
+		} else if err := resolveLateRisk(db, r.stop, now); err != nil {
+			// the estimate is back inside the window: the exception resolves itself (plan 5.4)
+			return err
 		}
 		if r.planned >= 0 && arrive-r.planned > 15 {
 			if err := tellDelay(db, r.order, arrive-r.planned, now); err != nil {
