@@ -1,0 +1,27 @@
+/* The print page of the sprint report (COMMON 1.19): the app's own wrappers only. */
+@page {
+  size: A4;
+  margin: 15mm;
+}
+
+.print-page {
+  box-sizing: border-box;
+  max-width: 1000px;
+  margin: 0 auto;
+  padding: 16px;
+}
+
+@media print {
+  .print-hide {
+    display: none;
+  }
+
+  .print-row {
+    break-inside: avoid;
+  }
+
+  .print-page {
+    max-width: none;
+    padding: 0;
+  }
+}

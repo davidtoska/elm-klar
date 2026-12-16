@@ -149,7 +149,7 @@ func TestPrivateProjectIsInvisible(t *testing.T) {
 		switch {
 		case strings.Contains(pattern, "/projects/{id}"):
 			return id("id", lab), true
-		case strings.Contains(pattern, "/sprints/{id}"):
+		case strings.Contains(pattern, "/sprints/{id}"), strings.Contains(pattern, "/print/sprint/{id}"):
 			return id("id", sprint), true
 		case strings.Contains(pattern, "/issues/{id}"):
 			return id("id", issue), true

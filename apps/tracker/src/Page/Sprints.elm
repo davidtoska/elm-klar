@@ -31,6 +31,8 @@ import Klar.Select as Select
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Table as Table
 import Klar.Theme as Theme
+import Page.Sprints.Print as Print
+import Page.Sprints.Report as Report
 import Page.Sprints.Types exposing (Event(..), Model, Msg(..), fields, form)
 import Page.Sprints.View as View
 import Route exposing (SprintsTarget(..))
@@ -41,6 +43,17 @@ init ctx target =
     let
         prefix =
             ctx.keySeed
+
+        ( report, reportCmd ) =
+            case target of
+                SprintsDetail id ->
+                    Report.init ctx id
+
+                SprintsPrint id ->
+                    Report.initPrint ctx id
+
+                _ ->
+                    Report.init ctx 0
 
         model =
             { target = target
@@ -59,12 +72,36 @@ init ctx target =
             , form = Form.init form
             , keys = Api.newKeyBook prefix
             , generation = 0
+            , report = report
             }
 
         ( loaded, cmd ) =
             load model
     in
-    ( loaded, Cmd.batch [ Api.get "projects" Api.projectsDecoder ProjectsReply, cmd ] )
+    ( loaded
+    , Cmd.batch
+        [ Api.get "projects" Api.projectsDecoder ProjectsReply
+        , cmd
+        , if hasReport target then
+            Cmd.map ReportMsg reportCmd
+
+          else
+            Cmd.none
+        ]
+    )
+
+
+hasReport : SprintsTarget -> Bool
+hasReport target =
+    case target of
+        SprintsDetail _ ->
+            True
+
+        SprintsPrint _ ->
+            True
+
+        _ ->
+            False
 
 
 load : Model -> ( Model, Cmd Msg )
@@ -80,7 +117,13 @@ load model =
         SprintsListing ->
             ( { next | list = Remote.refresh model.list }, Api.get (listPath model) Api.sprintPageDecoder (ListReply generation) )
 
-        SprintsDetail id ->
+        SprintsDetail _ ->
+            ( next, Cmd.none )
+
+        SprintsPrint _ ->
+            ( next, Cmd.none )
+
+        SprintsPlan id ->
             ( { next | sprint = Remote.refresh model.sprint, inSprint = Remote.refresh model.inSprint }
             , Cmd.batch
                 [ Api.get ("sprints/" ++ String.fromInt id) Api.sprintDecoder (SprintReply generation)
@@ -200,6 +243,20 @@ update { settings } msg model =
             in
             ( { model | candidateTable = table }, Cmd.map CandidateTableMsg cmd, Nothing )
 
+        ReportMsg inner ->
+            let
+                ( report, cmd, ended ) =
+                    Report.update inner model.report
+            in
+            ( { model | report = report }
+            , Cmd.map ReportMsg cmd
+            , if ended then
+                Just Expired
+
+              else
+                Nothing
+            )
+
         Reload ->
             let
                 ( loaded, cmd ) =
@@ -231,7 +288,7 @@ update { settings } msg model =
                                 else
                                     Remote.refresh model.candidates
                           }
-                        , if model.target == SprintsDetail sprint.id then
+                        , if model.target == SprintsPlan sprint.id then
                             loadCandidates sprint generation
 
                           else
@@ -438,7 +495,7 @@ failureText failure =
 move : Settings -> List Int -> Bool -> Model -> ( Model, Cmd Msg, Maybe Event )
 move _ ids into model =
     case ( ids, model.target ) of
-        ( _ :: _, SprintsDetail sprintId ) ->
+        ( _ :: _, SprintsPlan sprintId ) ->
             let
                 body =
                     Bulk.body (Bulk.Ids ids)
@@ -467,7 +524,7 @@ move _ ids into model =
 lifecycle : String -> Model -> ( Model, Cmd Msg, Maybe Event )
 lifecycle action model =
     case model.target of
-        SprintsDetail id ->
+        SprintsPlan id ->
             let
                 path =
                     "sprints/" ++ String.fromInt id ++ "/" ++ action
@@ -489,7 +546,16 @@ lifecycle action model =
 
 
 overlays : Context -> Model -> List (Overlay Msg)
-overlays { settings } model =
+overlays ctx model =
+    if hasReport model.target then
+        List.map (Overlay.map ReportMsg) (Report.overlays ctx model.report)
+
+    else
+        planOverlays ctx model
+
+
+planOverlays : Context -> Model -> List (Overlay Msg)
+planOverlays { settings } model =
     let
         l =
             Settings.locale settings
@@ -520,5 +586,13 @@ overlays { settings } model =
 
 
 view : Context -> Model -> Html Msg
-view =
-    View.view
+view ctx model =
+    case model.target of
+        SprintsDetail _ ->
+            Html.map ReportMsg (Report.view ctx model.report)
+
+        SprintsPrint _ ->
+            Html.map ReportMsg (Print.view ctx model.report)
+
+        _ ->
+            View.view ctx model

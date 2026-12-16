@@ -8,6 +8,7 @@ import Context exposing (Context)
 import Copy
 import Copy.Project as Copy
 import Copy.Sprint as Copy
+import Copy.SprintReport as T
 import Html exposing (Html)
 import Klar.Alert as Alert
 import Klar.Badge as Badge
@@ -51,8 +52,14 @@ view ctx model =
         SprintsListing ->
             listView settings isAdmin model
 
-        SprintsDetail _ ->
+        SprintsPlan _ ->
             detailView settings isAdmin model
+
+        SprintsDetail _ ->
+            Html.text ""
+
+        SprintsPrint _ ->
+            Html.text ""
 
         SprintsCreate ->
             Layout.stack [ Layout.gap 4 ]
@@ -82,6 +89,15 @@ stateBadge settings sprint =
 
         _ ->
             Badge.status Theme.Info (Copy.sprintState l "planned")
+
+
+sprintProgress : Sprint -> Float
+sprintProgress s =
+    if s.state == "closed" then
+        percent s.completedPoints s.committedPoints
+
+    else
+        percent s.donePoints s.points
 
 
 percent : Int -> Int -> Float
@@ -131,8 +147,10 @@ listView settings isAdmin model =
                 , Table.text (Table.columnId "start") (Copy.startDate l) .startDate [ Table.width 120 ]
                 , Table.text (Table.columnId "end") (Copy.endDate l) .endDate [ Table.width 120 ]
                 , Table.int (Table.columnId "points") (Copy.plannedPoints l) .points [ Table.width 110, Table.alignRight ]
+                , Table.int (Table.columnId "committed") (T.committedTile l) .committedPoints [ Table.width 110, Table.alignRight ]
+                , Table.trend (Table.columnId "burndown") (T.burndownTitle l) (\sp -> List.map toFloat sp.spark) []
                 , Table.int (Table.columnId "capacity") (Copy.capacity l) .capacity [ Table.width 100, Table.alignRight ]
-                , Table.progress (Table.columnId "done") (Copy.done l) (\s -> percent s.donePoints s.points) [ Table.width 160 ]
+                , Table.progress (Table.columnId "done") (Copy.done l) (\s -> sprintProgress s) [ Table.width 160 ]
                 ]
             , Table.settings settings
             , Table.onRetry Reload

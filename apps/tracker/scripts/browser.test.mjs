@@ -124,7 +124,7 @@ test('C3 route sweep: every route that exists draws data and passes checkPage', 
 
   await signIn(page, server.url, people.ada);
   await see(page, people.ada.name);
-  const fill = path => path.replace('/KEY', `/${issueKey}`).replace('/projects/ID', `/projects/${projectId}`).replace('/sprints/ID', `/sprints/${sprintId}`);
+  const fill = path => path.replace('/KEY', `/${issueKey}`).replace('/projects/ID', `/projects/${projectId}`).replace('/sprints/ID', `/sprints/${sprintId}`).replace('/print/sprint/ID', `/print/sprint/${sprintId}`);
   const routes = routePaths.map(path => [fill(path), path === '/issues' ? 'Backlog' : path === '/issues/KEY' ? issueKey : null, formsUntilPorted.has(path)]);
   assert.ok(routes.length >= 15, 'the route list of tests/RouteTest.elm was read');
   const failures = [];
@@ -138,7 +138,7 @@ test('C3 route sweep: every route that exists draws data and passes checkPage', 
       if (text.includes(bad)) failures.push(`${route}: the page says "${bad}"`);
     }
     if (!formUntilPorted) for (const problem of await checkPage(page)) failures.push(`${route}: ${problem}`);
-    if (route === `/sprints/${sprintId}`) {
+    if (route === `/sprints/${sprintId}/plan`) {
       const listed = await page.evaluate(`(() => {
         const t = document.querySelector('[aria-label="Open backlog issues of the project"]');
         return t ? [...t.querySelectorAll('a[href^="/issues/"]')].map(a => a.textContent.trim()) : null;

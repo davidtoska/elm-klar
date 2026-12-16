@@ -143,7 +143,8 @@
         "apps/tracker/scripts/browser-journeys.test.mjs",
         "apps/tracker/scripts/browser-views.test.mjs",
         "apps/tracker/scripts/browser-bulk.test.mjs",
-        "apps/tracker/scripts/browser-board.test.mjs"
+        "apps/tracker/scripts/browser-board.test.mjs",
+        "apps/tracker/scripts/browser-sprints.test.mjs"
       ]
     },
     {

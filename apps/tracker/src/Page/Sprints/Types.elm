@@ -24,6 +24,7 @@ import Klar.Remote exposing (Remote)
 import Klar.Select as Select
 import Klar.Table as Table
 import Klar.Validate as Validate
+import Page.Sprints.Report as Report
 import Route exposing (SprintsTarget(..))
 
 
@@ -86,6 +87,7 @@ type alias Model =
     , form : Form.State ()
     , keys : Api.KeyBook
     , generation : Int
+    , report : Report.Model
     }
 
 
@@ -113,3 +115,4 @@ type Msg
     | Save
     | Replied Submission.Ticket (Result Failure Sprint)
     | Reload
+    | ReportMsg Report.Msg

@@ -373,6 +373,9 @@ func writeIssueFields(db DB, c *Ctx, before, rec *issueRec, kind string) error {
 	if err = writeLabels(db, rec); err != nil {
 		return err
 	}
+	if err = syncSprintMembership(db, c, rec.ID, before.Sprint, rec.Sprint); err != nil {
+		return err
+	}
 	for _, ch := range list {
 		if _, err = db.Exec(`INSERT INTO activity(issue,actor,kind,field,old_value,new_value,at,version_after) VALUES(?,?,?,?,?,?,?,?)`, rec.ID, c.User.ID, kind, ch[0], ch[1], ch[2], stamp, rec.Version); err != nil {
 			return err
@@ -433,6 +436,9 @@ func (s *Server) createIssue(c *Ctx) (any, error) {
 		return nil, err
 	}
 	if err = writeLabels(c.DB, rec); err != nil {
+		return nil, err
+	}
+	if err = syncSprintMembership(c.DB, c, rec.ID, sql.NullInt64{}, rec.Sprint); err != nil {
 		return nil, err
 	}
 	if _, err = c.DB.Exec(`INSERT INTO activity(issue,actor,kind,field,old_value,new_value,at) VALUES(?,?,'created','','',?,?)`, rec.ID, c.User.ID, rec.Title, stamp); err != nil {

@@ -1,0 +1,85 @@
+module Page.Sprints.Print exposing (view)
+
+{-| The sprint report as a document (screen 26): header, the numbers as a description list, the
+burndown with its data table, the grouped table. No shell; light mode; `public/print.css` hides the
+button and keeps rows whole.
+-}
+
+import Api.Sprint exposing (Report)
+import Context exposing (Context)
+import Copy
+import Copy.Sprint as CopySprint
+import Copy.SprintReport as T
+import Html exposing (Html)
+import Html.Attributes as Attr
+import Klar.Alert as Alert
+import Klar.Button as Button
+import Klar.DescriptionList as DescriptionList
+import Klar.Layout as Layout
+import Klar.Remote as Remote
+import Klar.RemoteView as RemoteView
+import Klar.Settings as Settings
+import Klar.Text as Text
+import Klar.Theme as Theme
+import Page.Sprints.Report as Report exposing (Model, Msg(..))
+
+
+view : Context -> Model -> Html Msg
+view ctx model =
+    let
+        settings =
+            ctx.settings
+
+        l =
+            Settings.locale settings
+    in
+    Html.main_ [ Attr.id "print-sprint", Attr.class "print-page" ]
+        [ Layout.stack [ Layout.gap 4 ]
+            (Html.div [ Attr.class "print-hide" ]
+                [ Button.view [ Button.id "print-now", Button.primary, Button.onClick PrintNow, Button.settings settings ] (T.printNow l) ]
+                :: RemoteView.view [ RemoteView.id "sprint-print-remote", RemoteView.onRetry Retry, RemoteView.settings settings ] model.report (document ctx model)
+            )
+        ]
+
+
+document : Context -> Model -> Report -> List (Html Msg)
+document ctx model report =
+    let
+        settings =
+            ctx.settings
+
+        l =
+            Settings.locale settings
+
+        sprint =
+            report.sprint
+
+        line label value =
+            DescriptionList.text label value
+    in
+    [ Html.h1 [] [ Html.text (sprint.name ++ " - " ++ T.printDocument l) ]
+    , Text.text (report.projectName ++ " (" ++ sprint.projectKey ++ ") · " ++ sprint.startDate ++ " – " ++ sprint.endDate ++ " · " ++ CopySprint.sprintState l sprint.state)
+    , if sprint.goal == "" then
+        Html.text ""
+
+      else
+        Text.paragraph sprint.goal
+    , DescriptionList.view [ DescriptionList.columns 3, DescriptionList.settings settings ]
+        [ line (T.committedTile l) (T.points l report.committedPoints ++ ", " ++ String.fromInt report.committedIssues)
+        , line (T.completedTile l) (T.points l report.completedPoints ++ ", " ++ String.fromInt report.completedIssues)
+        , line (T.addedAfterStart l) (T.points l report.addedPoints ++ ", " ++ String.fromInt report.addedIssues)
+        , line (T.removedTile l) (T.points l report.removedPoints ++ ", " ++ String.fromInt report.removedIssues)
+        , line (T.remainingTile l) (T.points l report.remainingPoints)
+        , line (T.daysLeftTile l) (String.fromInt report.daysLeft)
+        , line (T.capacityTitle l) (T.capacityOf l report.committedPoints report.capacityTotal)
+        , line (Copy.sprints l) (T.velocityHint l report.velocity)
+        ]
+    , Html.div [ Attr.class "print-row" ] [ Report.burndown settings True (Remote.Loaded report) ]
+    , Report.groupedTable settings TableMsg model.table False report
+    , Text.text (T.generatedOn l report.today)
+    , if report.sprint.state == "planned" then
+        Alert.view [ Alert.tone Theme.Info, Alert.settings settings ] (T.noCommitment l)
+
+      else
+        Html.text ""
+    ]

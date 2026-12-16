@@ -28,9 +28,13 @@ type SprintRow struct {
 	DoneIssues int    `json:"doneCount"`
 	CreatedAt  Moment `json:"createdAt"`
 	Overcommit bool   `json:"overcommitted"`
+	Committed  int    `json:"committedPoints"`
+	CommittedN int    `json:"committedIssues"`
+	Completed  int    `json:"completedPoints"`
+	Spark      []int  `json:"spark"`
 }
 
-const sprintColumns = `s.id,s.project,p.key,s.name,s.goal,s.state,s.start_date,s.end_date,s.capacity,s.created_at,
+const sprintColumns = `s.id,s.project,p.key,s.name,s.goal,s.state,s.start_date,s.end_date,s.capacity,s.created_at,s.committed_points,s.committed_issues,s.completed_points,
  (SELECT count(*) FROM issues i WHERE i.sprint=s.id AND i.deleted_at = ''),
  (SELECT COALESCE(sum(i.estimate),0) FROM issues i WHERE i.sprint=s.id AND i.deleted_at = ''),
  (SELECT COALESCE(sum(i.estimate),0) FROM issues i JOIN workflow_statuses w ON w.project=i.project AND w.key=i.status WHERE i.sprint=s.id AND i.deleted_at = '' AND w.category='done'),
@@ -42,8 +46,9 @@ const sprintSelect = `SELECT ` + sprintColumns + ` FROM ` + sprintTables + ` `
 
 func scanSprint(sc interface{ Scan(...any) error }) (SprintRow, error) {
 	var r SprintRow
-	err := sc.Scan(&r.ID, &r.ProjectID, &r.ProjectKey, &r.Name, &r.Goal, &r.State, &r.StartDate, &r.EndDate, &r.Capacity, &r.CreatedAt, &r.Issues, &r.Points, &r.DonePoints, &r.DoneIssues)
+	err := sc.Scan(&r.ID, &r.ProjectID, &r.ProjectKey, &r.Name, &r.Goal, &r.State, &r.StartDate, &r.EndDate, &r.Capacity, &r.CreatedAt, &r.Committed, &r.CommittedN, &r.Completed, &r.Issues, &r.Points, &r.DonePoints, &r.DoneIssues)
 	r.Overcommit = r.Capacity > 0 && r.Points > r.Capacity
+	r.Spark = []int{}
 	return r, err
 }
 
@@ -59,7 +64,30 @@ func (s *Server) listSprints(c *Ctx) (any, error) {
 	l := klar.List{Columns: sprintColumns, From: sprintTables, Sort: "state", Key: "-s.id",
 		Sorts: map[string]string{"state": "CASE s.state WHEN 'active' THEN 0 WHEN 'planned' THEN 1 ELSE 2 END, -julianday(s.start_date)"}}
 	w.into(&l)
-	return paged(c, &l, func(rows *sql.Rows) (any, error) { return scanSprint(rows) })
+	page, err := paged(c, &l, func(rows *sql.Rows) (any, error) {
+		r, err := scanSprint(rows)
+		return &r, err
+	})
+	if err != nil {
+		return nil, err
+	}
+	// The sparkline of each row: the remaining points of its stored days.
+	for _, it := range page.Items.([]any) {
+		r := it.(*SprintRow)
+		r.Spark = []int{}
+		d, e := c.DB.Query(`SELECT remaining FROM sprint_days WHERE sprint=? ORDER BY day`, r.ID)
+		if e != nil {
+			return nil, e
+		}
+		for d.Next() {
+			var v int
+			if e = d.Scan(&v); e == nil {
+				r.Spark = append(r.Spark, v)
+			}
+		}
+		d.Close()
+	}
+	return page, nil
 }
 
 func sprintByID(db DB, id int64) (*SprintRow, error) {
@@ -223,14 +251,27 @@ func (s *Server) startSprint(c *Ctx) (any, error) {
 		p.Fields["state"] = c.Say("Another sprint is active.", "En annen sprint er aktiv.")
 		return nil, p
 	}
-	if _, err = c.DB.Exec(`UPDATE sprints SET state='active' WHERE id=?`, id); err != nil {
+	pts, n, err := freezeCommitment(c.DB, c, id)
+	if err != nil {
+		return nil, err
+	}
+	if n == 0 {
+		return nil, c.Fail(409, "sprintEmpty", "A sprint needs at least one issue to start.", "En sprint trenger minst én sak for å starte.")
+	}
+	if _, err = c.DB.Exec(`UPDATE sprints SET state='active',started_at=?,committed_points=?,committed_issues=?,version=version+1 WHERE id=?`, stamp(c.Now()), pts, n, id); err != nil {
+		return nil, err
+	}
+	if err = writeSprintDay(c.DB, id, today(c)); err != nil {
 		return nil, err
 	}
 	if err := c.Audit("start", "sprint", id, "Started sprint "+cur.Name, request(c)); err != nil {
 		return nil, err
 	}
 	out, err := sprintByID(c.DB, id)
-	return out, err
+	if err != nil {
+		return nil, err
+	}
+	return out, notifySprint(c.DB, c, "sprint", out)
 }
 
 // closeSprint closes an active sprint. Issues that are not done move to the sprint named in
@@ -270,6 +311,19 @@ func (s *Server) closeSprint(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err = ensureSprintRows(c.DB, c, id); err != nil {
+		return nil, err
+	}
+	if err = writeSprintDay(c.DB, id, today(c)); err != nil {
+		return nil, err
+	}
+	done, err := freezeOutcome(c.DB, id)
+	if err != nil {
+		return nil, err
+	}
+	if _, err = c.DB.Exec(`UPDATE sprints SET state='closed',closed_at=?,completed_points=?,version=version+1 WHERE id=?`, stamp(c.Now()), done, id); err != nil {
+		return nil, err
+	}
 	for _, issueID := range open {
 		before, e := loadIssue(c.DB, issueID)
 		if e != nil {
@@ -285,14 +339,14 @@ func (s *Server) closeSprint(c *Ctx) (any, error) {
 			return nil, err
 		}
 	}
-	if _, err = c.DB.Exec(`UPDATE sprints SET state='closed' WHERE id=?`, id); err != nil {
-		return nil, err
-	}
 	if err := c.Audit("close", "sprint", id, "Closed sprint "+cur.Name, request(c)); err != nil {
 		return nil, err
 	}
 	out, err := sprintByID(c.DB, id)
-	return out, err
+	if err != nil {
+		return nil, err
+	}
+	return out, notifySprint(c.DB, c, "sprint", out)
 }
 
 // openIssueIDs lists the issues of a sprint that are not in a done status.

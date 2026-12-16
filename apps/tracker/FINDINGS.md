@@ -244,6 +244,15 @@ Wording changes: the 422 message and the 403 text of `Require` are klar's.
   in (C5 expects one error, not two).
 - S16: `Table` has no row reorder, so the Views page moves a view with up and down buttons instead of `Sortable` (plan screen 20). `Switch.label` makes a DOM id from its text, so a list of switches must use `ariaLabel` only (duplicate id otherwise). `SavedViews.changes` reports a rename as `Updated` with the same key; the app matches records by `key` = the view id.
 
+## S19 sprints and print
+
+- `Link` and `Button.href` have no way to open a page in a new tab; the Print button of the report goes to `/print/sprint/<id>` in the same tab (COMMON 1.19 says new tab). LIBRARY, low: `Link.newTab`.
+- `Table.groupBy` takes the text of a column, so the group column shows "1 Completed" etc. as a visible column; there is no hidden group column that still groups. Works, costs a column.
+- `Select.init` takes the id, `Select.id` does not exist; a `Select` in a `Modal` with `clearable` and a placeholder reads well as "the backlog" for no value.
+- `Chart.byDate` needs a `Date` per point, so a day that is not valid ISO is dropped from both series; the server sends every day of the sprint (remaining null after today), the ideal line is computed in the client (`Sprint.idealLine`, weekends flat).
+- The sprint list adds `spark` per row (remaining points of the stored days) with one query per row (50 at most); a decoder that insists on a list broke the dashboard when a route without it answered `null`, so the decoder defaults to `[]`.
+- Server: `writeIssueFields` and issue creation call `syncSprintMembership`, so `sprint_issues` follows every sprint change (join inserts or reopens a row, leaving sets `removed_at` and, in an active sprint, `outcome = removed`, a closed sprint is never written). Start freezes `committed`, `points_at_start` and `committed_points/issues` (409 `sprintEmpty` for none); close freezes `outcome`, `points_at_end`, `completed_points`.
+
 ## S18 board
 
 - `Kanban` answered two plan gaps: `allowOverLimit` lets a lead's move into a full column through to the server (the label still reads "5 / 5"), and `replaceCard` puts the server's copy of a card in place with its limit kept. The override path is therefore `Kanban.withLimit` for everyone plus `allowOverLimit` for leads, not a column without a limit.

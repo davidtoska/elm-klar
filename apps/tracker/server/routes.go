@@ -69,6 +69,8 @@ func (s *Server) routes() {
 
 	list("GET /api/sprints", readIssues, sprintRule, s.listSprints)
 	route("GET /api/sprints/{id}", readIssues, s.getSprint)
+	route("GET /api/sprints/{id}/report", readIssues, s.sprintReport)
+	route("GET /api/print/sprint/{id}", readIssues, s.sprintReport)
 	route("POST /api/sprints", "sprint.manage", s.createSprint)
 	route("PUT /api/sprints/{id}", "sprint.manage", s.updateSprint)
 	route("POST /api/sprints/{id}/start", "sprint.manage", s.startSprint)

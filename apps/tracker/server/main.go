@@ -93,6 +93,9 @@ func main() {
 			log.Fatal(err)
 		}
 	}
+	if err = catchUpSnapshots(app.store.db, app.now()); err != nil {
+		log.Fatal(err)
+	}
 	listener, err := net.Listen("tcp", net.JoinHostPort(o.host, strconv.Itoa(o.port)))
 	if err != nil {
 		log.Fatal(err)

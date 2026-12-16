@@ -217,6 +217,10 @@ type alias Sprint =
     , points : Int
     , donePoints : Int
     , doneCount : Int
+    , committedPoints : Int
+    , committedIssues : Int
+    , completedPoints : Int
+    , spark : List Int
     }
 
 
@@ -472,6 +476,10 @@ sprintDecoder =
         |> andMap (D.field "points" D.int)
         |> andMap (D.field "donePoints" D.int)
         |> andMap (D.field "doneCount" D.int)
+        |> andMap (D.field "committedPoints" D.int)
+        |> andMap (D.field "committedIssues" D.int)
+        |> andMap (D.field "completedPoints" D.int)
+        |> andMap (D.maybe (D.field "spark" (D.list D.int)) |> D.map (Maybe.withDefault []))
 
 
 sprintPageDecoder : Decoder (Page Sprint)

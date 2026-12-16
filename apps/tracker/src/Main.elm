@@ -33,6 +33,8 @@ import Page.Search as Search
 import Page.Settings as PageSettings
 import Page.SignIn as SignIn
 import Page.Sprints as Sprints
+import Page.Sprints.Report as SprintReport
+import Page.Sprints.Types as SprintsT
 import Page.Views as PageViews
 import Pages
 import Palette
@@ -45,6 +47,9 @@ import Url exposing (Url)
 
 
 port savePreferences : String -> Cmd msg
+
+
+port printPage : () -> Cmd msg
 
 
 main : Program D.Value Model Msg
@@ -388,6 +393,9 @@ update msg model =
 
         ProjectsMsg inner ->
             step .projects (\p s -> { s | projects = Just p }) ProjectsMsg (\ctx i p -> Events.outs Projects.update ctx i p Events.projectsOuts) inner model
+
+        SprintsMsg (SprintsT.ReportMsg SprintReport.PrintNow) ->
+            ( model, printPage () )
 
         SprintsMsg inner ->
             step .sprints (\p s -> { s | sprints = Just p }) SprintsMsg (\ctx i p -> Events.outs Sprints.update ctx i p Events.sprintsOuts) inner model

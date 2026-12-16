@@ -32,6 +32,8 @@ routes =
     , ( "/sprints/new", SprintsRoute SprintsCreate )
     , ( "/sprints/ID", SprintsRoute (SprintsDetail 3) )
     , ( "/sprints/ID/edit", SprintsRoute (SprintsEdit 3) )
+    , ( "/sprints/ID/plan", SprintsRoute (SprintsPlan 3) )
+    , ( "/print/sprint/ID", SprintsRoute (SprintsPrint 3) )
     , ( "/settings", SettingsRoute )
     , ( "/search", SearchRoute )
     ]
@@ -58,6 +60,7 @@ concrete path =
     path
         |> String.replace "/projects/ID" "/projects/7"
         |> String.replace "/sprints/ID" "/sprints/3"
+        |> String.replace "/print/sprint/ID" "/print/sprint/3"
 
 
 suite : Test

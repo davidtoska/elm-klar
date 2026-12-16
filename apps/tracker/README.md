@@ -55,9 +55,9 @@ shows sign-in on the same address so signing in returns there.
 | Go lines, with tests and seed | 6 000+ | 11 447 |
 | Go test functions | 60+ | 88 |
 | elm-test cases | 15+ | 93 |
-| Browser cases | 22+ | 26 (14 in `browser.test.mjs`, 12 in `browser-journeys.test.mjs`) |
+| Browser cases | 22+ | 38 in six files (`browser.test.mjs` 14, `browser-journeys.test.mjs` 12 or more, `browser-board.test.mjs`, `browser-bulk.test.mjs`, `browser-views.test.mjs`, `browser-sprints.test.mjs`: J8 and the print half of C15) |
 | Screens | 24+ | partial: backlog, issue, issue form, projects, sprints, board, dashboard, audit and activity, settings, sign-in |
-| Largest Elm module | 800 | `Page/Sprints.elm` 940 (not touched since S12); `Page/IssueForm.elm` 787, `Page/Issue.elm` 791 |
+| Largest Elm module | 800 | `Page/Issue.elm` 752, `Page/IssueForm.elm` 787, `Page/Board.elm` 751; `Page/Sprints/Report.elm` about 560 |
 | Largest Go file | 600 | 712 (`seed_issues.go`) |
 | klar-lint | 0 and 0 | 0 errors, 0 warnings |
 | `main.js` (`--optimize`) | 3.5 MB or less | 4.39 MB, over the bar (library code, see FINDINGS) |
@@ -150,6 +150,7 @@ unknown sort key, parameter or filter value is 422 with the name in `fields`. Er
 | `GET /dashboard`, `/board?project=&scope=sprint|all&assignee=`, `/roadmap`, `/search`, `/audit` (admin) | the board answers columns with `limit`, `count`, `more`, at most 50 cards by rank, `people`, blocked cards |
 | `POST /board/move` | `board.move`; `override` with a reason needs `board.override` (a lead: own projects); 409 `wipLimitReached` |
 | `POST /issues/{id}/rank` | `issue.rank`; `{ before }` or `{ after }` an issue of the same project |
+| `GET /sprints/{id}/report`, `GET /print/sprint/{id}` | The report: tiles (committed, completed, added after start, removed, remaining, days left), every day of the sprint with `remaining` (null after today) and `weekend`, the issues with their group 1-4 and frozen points, capacity per person, velocity (mean of the last three closed sprints), `canManage`. The print route answers the same body |
 | `GET /sprints/{id}/burndown` | Points left per day against the ideal line; `remaining` is null after the data clock |
 
 The data clock of the dashboard is the newest issue change, because the seed is anchored in

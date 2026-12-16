@@ -35,6 +35,8 @@ type ProjectsTarget
 type SprintsTarget
     = SprintsListing
     | SprintsDetail Int
+    | SprintsPlan Int
+    | SprintsPrint Int
     | SprintsCreate
     | SprintsEdit Int
 
@@ -101,6 +103,8 @@ parser =
         , Parser.map (SprintsRoute SprintsListing) (Parser.s "sprints")
         , Parser.map (SprintsRoute SprintsCreate) (Parser.s "sprints" </> Parser.s "new")
         , Parser.map (\id -> SprintsRoute (SprintsEdit id)) (Parser.s "sprints" </> Parser.int </> Parser.s "edit")
+        , Parser.map (\id -> SprintsRoute (SprintsPlan id)) (Parser.s "sprints" </> Parser.int </> Parser.s "plan")
+        , Parser.map (\id -> SprintsRoute (SprintsPrint id)) (Parser.s "print" </> Parser.s "sprint" </> Parser.int)
         , Parser.map (\id -> SprintsRoute (SprintsDetail id)) (Parser.s "sprints" </> Parser.int)
         , Parser.map SettingsRoute (Parser.s "settings")
         , Parser.map SearchRoute (Parser.s "search")
@@ -171,6 +175,12 @@ href route =
 
         SprintsRoute (SprintsEdit id) ->
             "/sprints/" ++ String.fromInt id ++ "/edit"
+
+        SprintsRoute (SprintsPlan id) ->
+            "/sprints/" ++ String.fromInt id ++ "/plan"
+
+        SprintsRoute (SprintsPrint id) ->
+            "/print/sprint/" ++ String.fromInt id
 
         SprintsRoute (SprintsDetail id) ->
             "/sprints/" ++ String.fromInt id

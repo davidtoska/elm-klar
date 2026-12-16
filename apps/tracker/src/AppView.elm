@@ -16,6 +16,7 @@ import Klar.Button as Button
 import Klar.Icon as Icon
 import Klar.LeaveGuard as LeaveGuard
 import Klar.Overlay as Overlay exposing (Overlay)
+import Klar.Settings as Settings
 import Klar.Shortcut as Shortcut
 import Klar.ShortcutHelp as ShortcutHelp
 import Klar.SideNav as SideNav
@@ -54,9 +55,17 @@ view model =
     in
     case model.session of
         SignedIn session ->
-            { title = Route.title l model.route ++ " - " ++ Copy.appName
-            , body = [ Klar.stylesheetFor model.settings, appView ctx model session ]
-            }
+            case model.route of
+                SprintsRoute (Route.SprintsPrint _) ->
+                    -- The print document has no shell and is always light (COMMON 1.19).
+                    { title = Route.title l model.route ++ " - " ++ Copy.appName
+                    , body = [ Klar.stylesheetFor (Settings.withMode Theme.Light model.settings), pageView { ctx | settings = Settings.withMode Theme.Light ctx.settings } model ]
+                    }
+
+                _ ->
+                    { title = Route.title l model.route ++ " - " ++ Copy.appName
+                    , body = [ Klar.stylesheetFor model.settings, appView ctx model session ]
+                    }
 
         Checking ->
             { title = Copy.appName
