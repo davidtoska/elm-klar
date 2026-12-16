@@ -599,6 +599,11 @@ html:has(.klar-modal-lock) {
 .klar-context-area--active,
 .klar-context-area--active:hover {
   background: var(--klar-primary-subtle);
+}
+/* A selected list row already uses the subtle tint: its open menu shows one step darker. */
+.klar-list-item--selected.klar-context-area--active,
+.klar-list-item--selected.klar-context-area--active:hover {
+  background: var(--klar-primary-subtle-hover);
 }/* Windows high contrast drops the backgrounds: the area whose menu is open keeps an outline in the system colors. */
 @media (forced-colors: active) {
   .klar-context-area--active,

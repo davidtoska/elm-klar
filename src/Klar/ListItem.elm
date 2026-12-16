@@ -1,7 +1,7 @@
 module Klar.ListItem exposing
     ( view, content, heading, Attribute
     , secondary, meta, icon, avatar, leading, trailing, accent
-    , onClick, href, selected, disabled, id, rowAriaLabel
+    , onClick, href, selected, disabled, id, rowAriaLabel, contextMenu
     , list, keyedList, ListAttribute, ariaLabel, undivided, density, bordered, maxHeight
     , viewRemote, listId, skeleton, skeletonRows, onRetry, emptyState, settings
     )
@@ -76,7 +76,7 @@ goes into it is `content`, the row without the `li` and without anything to clic
 
 # Row behavior
 
-@docs onClick, href, selected, disabled, id, rowAriaLabel
+@docs onClick, href, selected, disabled, id, rowAriaLabel, contextMenu
 
 
 # Lists
@@ -96,6 +96,7 @@ import Html.Events as Events
 import Html.Keyed as Keyed
 import Json.Decode as Decode
 import Klar.Avatar as Avatar
+import Klar.ContextMenu as ContextMenu
 import Klar.EmptyState as EmptyState
 import Klar.ErrorState as ErrorState
 import Klar.ErrorState.Setup as ErrorStateSetup
@@ -140,6 +141,7 @@ type alias RowConfig msg =
     , accent : Maybe Tone
     , id : Maybe String
     , ariaLabel : Maybe String
+    , contextMenu : List (Html.Attribute msg)
     }
 
 
@@ -157,6 +159,7 @@ configureRow attributes =
         , accent = Nothing
         , id = Nothing
         , ariaLabel = Nothing
+        , contextMenu = []
         }
         attributes
 
@@ -279,11 +282,42 @@ id value =
 only screen readers hear. It replaces the text of the row when a screen reader
 reads it, so use it only when the title and the secondary text would not make
 sense out of context. A row that is neither a button nor a link (it has no
-`onClick` or `href`) is plain content and ignores it.
+`onClick` or `href`) is plain content and ignores it, unless it has a
+`contextMenu`: then its `li` takes the focus and this is its name.
 -}
 rowAriaLabel : String -> Attribute msg
 rowAriaLabel text =
     Attribute (\config -> { config | ariaLabel = Just text })
+
+
+{-| Makes the row open a [Klar.ContextMenu](Klar-ContextMenu) for `what`: on a
+right-click, on the context menu key or `Shift+F10` while the row has the focus,
+and on a long press of a finger. It is `ContextMenu.attrs` on the row's `li`, so
+the whole row opens the menu (the `trailing` slot too, unless a control there
+has a menu of its own) and is tinted while it is open; a long press opens only
+the menu, not the row. The `li` stays a direct child of the list, so the markup
+is a valid list. For the keyboard: a row with `onClick` or `href` keeps the
+focus on its button or link, which carries `aria-keyshortcuts` for a screen
+reader; any other row's `li` takes the focus with `Tab` and is named by its
+`rowAriaLabel`, or else by its title (`aria-labelledby` when the row has an `id`,
+`aria-label` otherwise). Give the row an `id`, so that focus comes back to it when
+the menu closes. Each plain row is one more tab stop: a long list whose rows
+need not be tab stops is a [Klar.VirtualList](Klar-VirtualList) with its own
+arrow-key focus and `ContextMenu.attrs` on its rows. The menu opens on a
+`disabled` row too; its items decide what can be done. There is no menu by
+default; `content` ignores it.
+
+    ListItem.view
+        [ ListItem.id ("order-" ++ order.id)
+        , ListItem.onClick (OpenOrder order)
+        , ListItem.contextMenu ContextMsg model.context order
+        ]
+        order.number
+
+-}
+contextMenu : (ContextMenu.Msg a -> msg) -> ContextMenu.State a -> a -> Attribute msg
+contextMenu toMsg state what =
+    Attribute (\config -> { config | contextMenu = ContextMenu.attrs toMsg state what })
 
 
 {-| One row of a list. The text is the title. The row is an `li`, so put it in a
@@ -317,7 +351,7 @@ content attributes title =
         config =
             configureRow attributes
     in
-    row Html.div { config | onClick = Nothing, href = Nothing, trailing = [] } title
+    row Html.div { config | onClick = Nothing, href = Nothing, trailing = [], contextMenu = [] } title
 
 
 row : (List (Html.Attribute msg) -> List (Html msg) -> Html msg) -> RowConfig msg -> String -> Html msg
@@ -331,10 +365,38 @@ row root config title =
         interactive =
             clickable && not config.disabled
 
+        hasMenu =
+            not (List.isEmpty config.contextMenu)
+
+        -- A plain row with a context menu is an `li` that takes the focus, and a
+        -- `listitem` gets no name from its content: it is named after its title
+        -- (or the `rowAriaLabel`), so a screen reader says more than "list item".
+        titleId =
+            if hasMenu && not clickable && config.ariaLabel == Nothing then
+                Maybe.map (\rowId -> rowId ++ "-title") config.id
+
+            else
+                Nothing
+
+        focusableLiName =
+            if hasMenu && not clickable then
+                case ( config.ariaLabel, titleId ) of
+                    ( Just text, _ ) ->
+                        Attr.attribute "aria-label" text
+
+                    ( Nothing, Just labelId ) ->
+                        Attr.attribute "aria-labelledby" labelId
+
+                    ( Nothing, Nothing ) ->
+                        Attr.attribute "aria-label" title
+
+            else
+                Internal.noAttr
+
         mainContent =
             [ viewLeading config.leading
             , Html.span [ Internal.cls [ "klar-list-item__body" ] ]
-                [ Html.span [ Internal.cls [ "klar-list-item__title" ], Attr.title title ] [ Html.text title ]
+                [ Html.span [ Internal.cls [ "klar-list-item__title" ], Attr.title title, Internal.attrMaybe Attr.id titleId ] [ Html.text title ]
                 , Internal.viewMaybe
                     (\text -> Html.span [ Internal.cls [ "klar-list-item__secondary" ], Attr.title text ] [ Html.text text ])
                     config.secondary
@@ -358,6 +420,9 @@ row root config title =
 
             -- out of the Tab order, but still able to hold the focus it has
             , Internal.attrIf config.disabled (Attr.attribute "tabindex" "-1")
+
+            -- the key is said where the focus is; the handlers are on the `li`
+            , Internal.attrIf hasMenu (Attr.attribute "aria-keyshortcuts" "Shift+F10")
             ]
 
         main_ =
@@ -397,7 +462,7 @@ row root config title =
                 Html.div commonAttributes mainContent
     in
     root
-        [ Internal.cls
+        ([ Internal.cls
             [ "klar-list-item"
             , if interactive then
                 "klar-list-item--interactive"
@@ -421,12 +486,22 @@ row root config title =
                 Nothing ->
                     ""
             ]
-        , if clickable then
+         , if clickable then
             Internal.noAttr
 
-          else
+           else
             Internal.attrMaybe Attr.id config.id
-        ]
+
+         -- a plain row with a context menu takes the focus itself, for the keyboard
+         , Internal.attrIf (not clickable && hasMenu) (Attr.tabindex 0)
+         , Internal.attrIf (not clickable && hasMenu) (Attr.attribute "aria-keyshortcuts" "Shift+F10")
+         , focusableLiName
+         ]
+            -- The whole row opens the menu, the trailing slot too, and is tinted while
+            -- it is open; the context menu key on the button or link bubbles up here,
+            -- and a long press cancels the click of whatever it lifts from.
+            ++ config.contextMenu
+        )
         [ main_
         , if List.isEmpty config.trailing then
             Html.text ""

@@ -21,8 +21,11 @@ Quick path: `init`, `area`, `view`, `update`, `close`
     -- every card (right click, or the context menu key, opens the menu)
     ContextMenu.area ContextMsg model.context { id = "order-" ++ order.id, target = order } [ cardContent ]
 
+    -- or, on a row of a Klar.ListItem list (the li stays a child of the ul)
+    ListItem.view [ ListItem.id ("order-" ++ order.id), ListItem.onClick (OpenOrder order), ListItem.contextMenu ContextMsg model.context order ] order.number
+
     -- or, on an element you build yourself
-    Html.li (Attr.id ("order-" ++ order.id) :: Attr.tabindex 0 :: ContextMenu.attrs ContextMsg order) (orderLine order)
+    Html.li (Attr.id ("order-" ++ order.id) :: Attr.tabindex 0 :: Attr.attribute "aria-keyshortcuts" "Shift+F10" :: ContextMenu.attrs ContextMsg model.context order) (orderLine order)
 
     -- once, anywhere: the menu. The items come from the order that was clicked.
     ContextMenu.view ContextMsg
@@ -59,10 +62,11 @@ popups share.
 **On a touch screen** a finger held still for half a second (550 ms, moving less
 than 10px) marks the element and opens the menu when it lifts, as Windows does:
 iOS sends no `contextmenu` for a long press, and opening on the lift keeps the
-click that follows from closing the menu at once. An `area` also cancels that
-click; an element with `attrs` gets it, so give an element that acts on a click
-an `area` or a visible "⋯" button (`openFor`). A context menu is never the only
-way to an action: touch users find it late, if at all.
+click that follows from closing the menu at once. The element (an `area`, a
+`ListItem.contextMenu` row or one with `attrs`) also cancels that click, so a long
+press on a row that opens on a click opens only the menu. A context menu is never
+the only way to an action: touch users find it late, if at all; a visible "⋯"
+button (`openFor`) is the way for them.
 
 **The browser's own menu** stays where it is needed: a right-click in a text
 field, a text area or an editable element inside an area opens the browser's
@@ -74,7 +78,10 @@ functions.
 
 For the keyboard, an `area` can take focus (`Tab`, so each one is one more tab
 stop); the context menu key or `Shift+F10` opens the menu for it and focus
-returns to it when the menu closes. In a long list that has its own arrow-key
+returns to it when the menu closes. An `area` is a `div`, so it never goes
+between a `ul` and its `li`: the rows of a [Klar.ListItem](Klar-ListItem) list
+take `ListItem.contextMenu`, which puts `attrs` on the row's `li` (and the key
+on the element of the row that takes the focus). In a long list that has its own arrow-key
 focus, put `attrs` on the items instead and give them `tabindex` yourself. A
 "⋯" button or a keyboard shortcut opens the same menu with `openFor`.
 
@@ -389,12 +396,54 @@ the browser's own context menu is suppressed, except in a text field and with
 `Shift` held. When the menu closes, focus goes back to the element that had
 focus when it opened, or else to the element that carries these attributes,
 provided that element has an `id`. For the keyboard the element must be able to
-take focus (add `tabindex` yourself; an `area` has it already), and with nested
-elements only the innermost one opens its menu. A long press of a finger opens it
-too, when the finger lifts (see "On a touch screen" above).
+take focus (add `tabindex` yourself; an `area` and a `ListItem.contextMenu` row
+have it already), and the element that has the focus should say
+`aria-keyshortcuts="Shift+F10"`, which a screen reader reads out in its own
+language (an `area` and a `ListItem.contextMenu` row do). With nested elements only the innermost one
+opens its menu. A long press of a finger opens it too, when the finger lifts, and
+the click that follows is cancelled (see "On a touch screen" above). While the
+menu is open for `what`, or a long press on it is armed, the element has the
+class `klar-context-area--active` (tinted, outlined in Windows high contrast).
+
+    Html.li
+        (Attr.id ("order-" ++ order.id)
+            :: Attr.tabindex 0
+            :: Attr.attribute "aria-keyshortcuts" "Shift+F10"
+            :: ContextMenu.attrs ContextMsg model.context order
+        )
+        (orderLine order)
+
+The rows of a [Klar.ListItem](Klar-ListItem) list take them through
+`ListItem.contextMenu`.
+
 -}
-attrs : (Msg a -> msg) -> a -> List (Html.Attribute msg)
-attrs toMsg what =
+attrs : (Msg a -> msg) -> State a -> a -> List (Html.Attribute msg)
+attrs toMsg (State state) what =
+    let
+        pressOnThis =
+            state.press
+                |> Maybe.andThen
+                    (\press ->
+                        if press.what == what then
+                            Just press
+
+                        else
+                            Nothing
+                    )
+
+        armed =
+            Maybe.map .armed pressOnThis == Just True
+    in
+    Internal.attrIf ((Menu.isOpen state.menu && state.target == Just what) || armed) (Internal.cls [ "klar-context-area--active" ])
+        -- the finger that lifts from a long press opens the menu, not a click; told
+        -- by the time of the press, since the armed state may not be drawn yet
+        :: Internal.attrMaybe (\press -> Event.preventDefaultOn "touchend" (heldSince press.stamp (toMsg Noop))) pressOnThis
+        :: openOnContextMenu toMsg what
+        :: pressAttrs toMsg what
+
+
+openOnContextMenu : (Msg a -> msg) -> a -> Html.Attribute msg
+openOnContextMenu toMsg what =
     Event.custom "contextmenu"
         (keepsBrowserMenu
             |> Decode.andThen
@@ -413,7 +462,6 @@ attrs toMsg what =
                     }
                 )
         )
-        :: pressAttrs toMsg what
 
 
 {-| A box that opens the menu for `target` when it, or anything inside it, is
@@ -423,34 +471,13 @@ highlighted while the menu is open for it. The `id` must be unique on the page:
 it lets the box take focus back when the menu closes.
 -}
 area : (Msg a -> msg) -> State a -> { id : String, target : a } -> List (Html msg) -> Html msg
-area toMsg (State state) options children =
-    let
-        pressOnThis =
-            state.press
-                |> Maybe.andThen
-                    (\press ->
-                        if press.what == options.target then
-                            Just press
-
-                        else
-                            Nothing
-                    )
-
-        armed =
-            Maybe.map .armed pressOnThis == Just True
-    in
+area toMsg state options children =
     Html.div
-        (Internal.classes
-            [ ( "klar-context-area", True )
-            , ( "klar-context-area--active", (Menu.isOpen state.menu && state.target == Just options.target) || armed )
-            ]
+        (Internal.cls [ "klar-context-area" ]
             :: Attr.id options.id
             :: Attr.tabindex 0
             :: Attr.attribute "aria-keyshortcuts" "Shift+F10"
-            -- the finger that lifts from a long press opens the menu, not a click; told
-            -- by the time of the press, since the armed state may not be drawn yet
-            :: Internal.attrMaybe (\press -> Event.preventDefaultOn "touchend" (heldSince press.stamp (toMsg Noop))) pressOnThis
-            :: attrs toMsg options.target
+            :: attrs toMsg state options.target
         )
         children
 
