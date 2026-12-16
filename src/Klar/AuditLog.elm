@@ -40,6 +40,10 @@ diff does not request or mutate data. Unique ids keep an expanded entry attached
 the same event when more entries are added. Exact timestamps use the application's
 zone, or explicitly UTC until one is supplied. All `Remote` states are handled.
 
+Paging is yours: `onLoadMore` sends one message and the application appends the next page,
+asked for with the server's cursor, to the rows it holds (the log keeps an open diff by
+entry id). Recipe 25 in `website/RECIPES.md` shows the model, the update and the traps.
+
 @docs view
 
 

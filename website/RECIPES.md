@@ -1443,6 +1443,36 @@ Traps:
 - Verify in the browser's print preview; the print rules above are the only ones Klar ships, so
   anything else you see (margins, header and footer text) is the browser's.
 
+### A table on paper
+
+There are two ways, and the choice is how much the paper has to look like the screen.
+
+- **A report of rows, same columns as on screen**: a `Table` on the print route, with every row
+  on one page and nothing interactive: `Table.unpaged`, `Table.columns`, `Table.remote`
+  (all rows, loaded first), a `Table.rowId`, and none of the toolbar attributes (no search,
+  column chooser, selection or row actions: they print as dead controls). Do not give it
+  `Table.maxHeight`, which makes the rows scroll inside a box that prints cut off. The table's
+  scroll area is `overflow: auto`, so a table wider than the paper loses its right-hand columns
+  on paper: keep to the columns that fit (fewer, or `Table.hiddenByDefault` on the rest), or
+  set the page to landscape in your own `@media print { @page { size: landscape } }`.
+- **A document with a fixed layout** (an invoice, a delivery note): a plain `Html.table` with
+  your own print classes, as [ledger InvoicePrint.elm](../apps/ledger/src/Page/InvoicePrint.elm)
+  does. Klar has no stateless printable table view; the interactive `Table` is for the screen.
+
+```elm
+Table.view TableMsg
+    [ Table.columns columns
+    , Table.remote model.allRows
+    , Table.rowId Ids.int .id
+    , Table.unpaged
+    ]
+    model.table
+```
+
+Repeating the header on every page and keeping a row whole across a page break are the
+browser's: Klar ships no rule for them, so add your own `@media print` rule for the table's
+`thead` and rows, and check the result in the print preview before you promise either.
+
 ## 16. Dialogs owned by a page module (Overlay.map)
 
 Modules: `Overlay`, `AppShell`, `ConfirmDialog` (or `Modal`, `Drawer`), `Toast`.
@@ -2280,3 +2310,256 @@ Traps:
 Seen in: [people EmployeeActions.elm](../apps/people/src/Page/EmployeeActions.elm) takes a
 record of message constructors (`{ toMsg, go, terminate }`), the workaround this recipe
 replaces; it works for one small view, but each new button widens the record.
+
+## 25. An audit log paged by cursor (AuditLog.onLoadMore)
+
+Modules: `AuditLog`, `Remote`, `Ids`. `AuditLog.view` takes the entries you have
+(`Remote (List (Entry id))`), keeps no page of its own and sends one message, the one you give
+`AuditLog.onLoadMore`, when its "Load more" button is pressed. The paging is yours: keep the
+rows and the server's cursor in the model, and on that message ask for the page after the
+cursor and append it. Do not ask again for the first N + 25 rows; the log keeps an open diff
+by entry id, so rows that are added at the end change nothing above them.
+
+```elm
+-- model: events : Remote (List Event), cursor : Maybe String   (the server's token for the next page; Nothing on the last page)
+type Msg = LoadMore | GotPage (Maybe String) (Result Remote.Problem Page)
+type alias Page = { events : List Event, next : Maybe String }
+
+update msg model =
+    case msg of
+        LoadMore ->
+            if Remote.isRefreshing model.events then ( model, Cmd.none )        -- one request at a time
+            else ( { model | events = Remote.refresh model.events }, fetchEvents model.cursor (GotPage model.cursor) )
+
+        GotPage asked result ->
+            if asked /= model.cursor then ( model, Cmd.none )                    -- an answer to an old question: drop it
+            else
+                case result of
+                    Ok page ->
+                        ( { model | events = Remote.settle model.events (Ok (Remote.withDefault [] model.events ++ page.events)), cursor = page.next }, Cmd.none )
+
+                    Err problem ->
+                        ( { model | events = Remote.settle model.events (Err problem) }, Cmd.none )
+```
+
+```elm
+view model =
+    AuditLog.view
+        (AuditLog.onRetry LoadMore :: Maybe.withDefault [] (Maybe.map (\_ -> [ AuditLog.onLoadMore LoadMore ]) model.cursor))
+        { label = "Order history", ids = Ids.int, entries = Remote.map (List.map toEntry) model.events }
+```
+
+`toEntry : Event -> AuditLog.Entry Int` is yours (`AuditLog.entry { id, actor, action, at }`
+with `withDiff` and so on). Start with `fetchEvents Nothing`; the first page is `Loading`
+(`Remote.refresh NotAsked` is `Loading`).
+
+Traps:
+
+- Give `onLoadMore` only while there is a next cursor (as above): with it, the button also
+  shows under "no matches" for a search, which is what you want while rows remain, and
+  nowhere once the history is complete. The search filters the rows you have loaded and says
+  how many remain; it does not ask the server.
+- `Remote.settle` with an `Err` keeps the loaded rows and marks them old; the same
+  `onRetry` message asks for the same page again, because the cursor did not move.
+- A new filter or period is a new question: set `events = Remote.Loading` and `cursor = Nothing`
+  (then the answers to the old cursor are dropped by the `asked /= model.cursor` check).
+- New rows at the top (a poll) go in front of the list, `fresh ++ old`, without touching the
+  cursor, which belongs to the end of the list. Drop a fresh row whose id is already there.
+
+Real: [console TenantAudit.elm](../apps/console/src/Page/TenantAudit.elm) (it re-requests a growing first page; the
+cursor above replaces that).
+
+## 26. Live polling: pause when hidden, Live / Paused, announce new rows
+
+Modules: `Remote`, `Button`, `Toast`, `Alert`. Klar has no visibility helper and no live mark;
+they are the browser's `Browser.Events.onVisibilityChange`, a toggle `Button.pressed`, and
+a `Toast` for the announcement. For a list made with `ServerList` use recipe 19
+(`rowsAdded`, `viewNewRows`: its "N new rows" live region is built in) instead of this one.
+
+```elm
+-- model: live : Bool (the user's choice), visible : Bool (the page is shown), loading : Bool, newest : Int
+type Msg = LiveToggled | VisibilityChanged Browser.Events.Visibility | PollTick Time.Posix | GotNewer (Result Remote.Problem (List Event)) | ToastMsg Toast.Msg
+
+running model = model.live && model.visible
+
+subscriptions model =
+    Sub.batch
+        [ Browser.Events.onVisibilityChange VisibilityChanged
+        , if running model then Time.every 5000 PollTick else Sub.none          -- no subscription, no timer: this is the pause
+        ]
+
+update msg model =
+    case msg of
+        LiveToggled ->
+            ( { model | live = not model.live }, Cmd.none )
+
+        VisibilityChanged visibility ->
+            let visible = visibility == Browser.Events.Visible in
+            if visible && model.live then poll { model | visible = True }       -- catch up at once on return
+            else ( { model | visible = visible }, Cmd.none )
+
+        PollTick _ ->
+            poll model
+
+        GotNewer (Ok fresh) ->
+            announce fresh { model | loading = False, events = Remote.settle model.events (Ok (fresh ++ Remote.withDefault [] model.events)) }
+
+        GotNewer (Err problem) ->
+            ( { model | loading = False, events = Remote.settle model.events (Err problem) }, Cmd.none )
+
+        ToastMsg m ->
+            let ( toasts, cmd ) = Toast.update m model.toasts in ( { model | toasts = toasts }, Cmd.map ToastMsg cmd )
+
+poll model =
+    if model.loading then ( model, Cmd.none )                                   -- never two requests at once
+    else ( { model | loading = True }, fetchNewerThan model.newest GotNewer )
+
+announce fresh model =
+    if List.isEmpty fresh then ( model, Cmd.none )
+    else
+        let ( toasts, cmd ) =
+                Toast.push [ Toast.key "new-events", Toast.message (String.fromInt (List.length fresh) ++ " new events") ] model.toasts
+        in ( { model | toasts = toasts }, Cmd.map ToastMsg cmd )
+```
+
+```elm
+liveButton model =
+    Button.view [ Button.pressed model.live, Button.onClick LiveToggled ]
+        (if running model then "Live" else "Paused")
+```
+
+The button reads "Live" while polling and "Paused" when the user paused or the page is hidden
+(it is `aria-pressed`, so the pressed state is also spoken; do not rely on the word alone).
+
+Traps:
+
+- The `Toast` stack (`Toast.view ToastMsg [] model.toasts` in the list of `AppShell.overlays`) is a
+  polite live region that stays on the page, so a screen reader says "3 new events" without
+  moving focus. A `Toast.key` replaces the toast still on screen, so a busy log does not queue
+  one toast per poll. An `Alert` that appears already holding its text is missed by some screen
+  readers (see `Alert.polite`), so it is not the announcement.
+- Do not call `Remote.refresh` on a background poll: it dims the list on every tick. Use
+  `settle` on the answer (as above); a failed poll turns the rows "old" with the problem, which
+  the log and `Alert.stale [] LoadMore (Remote.staleIn "events" model.events)` already draw.
+  Use `Remote.refresh` for the user's own reload, where the dimming is the feedback.
+- A poll that returns while the page is hidden is fine; just do not start the next one
+  (`running`). Do not scroll or move focus when rows arrive.
+- Fetch "newer than" the newest id you hold, never page 1 again, and drop rows whose id you
+  already have.
+
+Real: [console Live.elm](../apps/console/src/Live.elm) (the Live / Paused button and the visibility).
+
+## 27. A shortcut that belongs to one page
+
+Modules: `Shortcut`, `AppShell`. `Shortcut.listen` is a `keydown` listener on one element,
+and a key press reaches an element only when focus is on it or inside it. After a navigation the
+`AppShell` moves focus to its content area, which is an **ancestor** of your page: a
+`Shortcut.listen` on the page's own `div` hears nothing until something inside it has focus
+(that is why such shortcuts seem dead). Do not fix it with `tabindex` and a focus call on
+the page. The shortcuts of a page go in the application's one root list, the one given to
+`AppShell.shortcuts`, `Shortcut.subscription` and `Shortcut.update`, and the list depends on the route:
+
+```elm
+-- Page.Issue
+shortcuts : (Msg -> msg) -> List (Shortcut.Shortcut msg)
+shortcuts toMsg =
+    [ Shortcut.shortcut (Shortcut.char 'e') "Issue" "Edit the issue" (toMsg StartEdit)
+    , Shortcut.shortcut (Shortcut.char 'a') "Issue" "Assign the issue" (toMsg OpenAssign)
+    ]
+```
+
+```elm
+-- Main
+shortcutsFor : Model -> List (Shortcut.Shortcut Msg)
+shortcutsFor model =
+    globalShortcuts
+        ++ (case model.page of
+                IssuePage _ -> Issue.shortcuts IssueMsg
+                _ -> []
+           )
+
+view model =
+    AppShell.view [ AppShell.shortcuts (Shortcut.listen ShortcutMsg (shortcutsFor model) model.shortcuts) ] content
+
+subscriptions model =
+    Shortcut.subscription ShortcutMsg (shortcutsFor model) model.shortcuts
+```
+
+`ShortcutMsg` goes through `Shortcut.update (shortcutsFor model) m model.shortcuts` as in the
+`Klar.Shortcut` module documentation; use the same function in all three places. The shell
+root listens for everything in it (the content area, the page, its dialogs), and the
+subscription catches presses while nothing has focus.
+
+Traps:
+
+- A page module cannot export a `Shortcut Issue.Msg` list to Main (there is no `Shortcut.map`):
+  give the page `shortcuts : (Msg -> msg) -> List (Shortcut msg)` as above, so the page
+  owns its keys and Main wraps its messages.
+- The list changes with the route, so a page's keys are gone when you leave it, and
+  `Shortcut.conflicts (shortcutsFor model)` should be empty for every route (a page key that
+  equals a global one never fires).
+- Plain keys (`e`, `a`) do not fire while the user types in a field or inside a dialog (see
+  "When shortcuts fire" in `Klar.Shortcut`); that is the point of putting them in the list.
+- `ShortcutHelp` lists what you give it: give it `shortcutsFor model` and the page's
+  keys appear while that page is open.
+
+## 28. Narrow screens: what Klar does by itself and when you track the width
+
+Modules: `Layout`, `AppShell`, `Table`, `TimeGrid`. Most of a phone layout needs no Elm.
+Klar's CSS answers the width with container and media queries, so the application never
+learns the window width:
+
+- `AppShell`: below 900px the sidebar is an off-canvas drawer, below 900px the search shrinks
+  to an icon, at 640px the user's name goes, below 430px the brand name too.
+- `Layout.grid [ Layout.minColumn 240 ]` gives as many columns as fit and one column on a
+  narrow screen; use it for card and tile grids (`Layout.columns n` is fixed, use it only
+  where a fixed count is the point). `Layout.row [ Layout.wrap ]` wraps; `Layout.width`
+  shrinks to the screen.
+- `Table` in a narrow place scrolls sideways and its pinned columns scroll with the rest
+  (under 480px of the table's own width); a dialog fills the screen at 640px;
+  `DataGrid`, `Transfer` and `RuleBuilder` have their own container breakpoints.
+
+What CSS cannot do is change *what the page contains*: fewer columns, a list of cards where
+there was a table, one day of a `TimeGrid` instead of a week, no side panel, a shorter label.
+That choice is Elm, so the application tracks one `narrow : Bool`, not the width:
+
+```elm
+-- model: narrow : Bool, in the Context every page gets
+type Msg = Resized Int
+
+init =
+    ( start, Task.perform (\viewport -> Resized (round viewport.viewport.width)) Browser.Dom.getViewport )
+
+subscriptions _ =
+    Browser.Events.onResize (\width _ -> Resized width)
+
+update msg model =
+    case msg of
+        Resized width ->
+            ( { model | narrow = width < 700 }, Cmd.none )
+```
+
+```elm
+-- in a page: another set of columns, another span
+columns narrow =
+    if narrow then [ nameColumn, statusColumn ] else [ nameColumn, statusColumn, ownerColumn, dueColumn ]
+
+gridSpan narrow =
+    if narrow then TimeGrid.day else TimeGrid.workWeek
+```
+
+Traps:
+
+- Ask `Browser.Dom.getViewport` once at start: `onResize` fires only when the window changes,
+  so without it the first frame is drawn "wide" on a phone.
+- The window is wider than the content area (a sidebar takes about 240px at 900px and up),
+  so choose the threshold for the content; one number (700 in Campus) is enough. Keep `narrow`
+  a `Bool` in the model, not the width, so that a window drag changes the model only when it
+  crosses the number.
+- Do not use it for what CSS already does (the grid, the shell, the table's scroll): a
+  second mechanism for the same width disagrees with the first at the breakpoint.
+- Test at 390px and at 700px, the two sides of the number.
+
+Real: [campus Main.elm](../apps/campus/src/Main.elm) (`Resized`, `narrow`) and
+[campus TimetableDay.elm](../apps/campus/src/Page/TimetableDay.elm) (rooms as columns only when wide);
+[pulse Logs.elm](../apps/pulse/src/Page/Logs.elm) switches the columns of its table.
