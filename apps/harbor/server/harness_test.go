@@ -11,6 +11,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
 // seedToday is the day the test seed is dated by: 13 Dec 2026.
@@ -34,7 +36,7 @@ var (
 	templateErr  error
 )
 
-func init() { pbkdf2Rounds = 1000 }
+func init() { klar.PasswordRounds = 1000 }
 
 func TestMain(m *testing.M) {
 	code := m.Run()

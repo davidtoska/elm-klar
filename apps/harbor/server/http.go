@@ -16,6 +16,10 @@ import (
 	"klar-harbor/public"
 )
 
+// K1 (klar-go) is partly done: passwords and Problem are klar-go's; this wrapper, the router,
+// sessions, commands' idempotency, audit, lists and migrations are still the app's own.
+// KLAR-GO GAP: a session can only be ended by the package's DELETE /api/session (endSession is
+// not exported), so Harbor's DELETE /api/v1/session cannot move as it is.
 type Server struct {
 	store    *Store
 	files    fs.FS // the compiled client: a directory with --public, else the embedded files

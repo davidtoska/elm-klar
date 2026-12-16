@@ -1,63 +1,32 @@
 package main
 
 import (
-	"crypto/pbkdf2"
 	"crypto/rand"
 	"crypto/sha256"
-	"crypto/subtle"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
-)
 
-// pbkdf2Rounds is the cost; test files set it to 1000 (COMMON 1.5).
-var pbkdf2Rounds = 100_000
+	klar "github.com/davidtoska/elm-klar/klar-go"
+)
 
 const sessionLifetime = 12 * time.Hour
 
-func hashPassword(password string) string {
-	salt := make([]byte, 16)
-	if _, err := rand.Read(salt); err != nil {
-		panic(err)
-	}
-	return hashWithSalt(password, salt, pbkdf2Rounds)
-}
+// hashPassword and verifyPassword are klar-go's (same pbkdf2 text format, so stored hashes
+// keep working); test files lower klar.PasswordRounds (COMMON 1.5).
+func hashPassword(password string) string { return klar.HashPassword(password) }
 
-func hashWithSalt(password string, salt []byte, rounds int) string {
-	key, err := pbkdf2.Key(sha256.New, password, salt, rounds, 32)
-	if err != nil {
-		panic(err)
-	}
-	return fmt.Sprintf("pbkdf2$%d$%s$%s", rounds, hex.EncodeToString(salt), hex.EncodeToString(key))
-}
+func verifyPassword(password, stored string) bool { return klar.CheckPassword(password, stored) }
 
-// verifyPassword compares in constant time. An empty or malformed stored hash never matches.
-func verifyPassword(password, stored string) bool {
-	parts := strings.Split(stored, "$")
-	if len(parts) != 4 || parts[0] != "pbkdf2" {
-		return false
-	}
-	rounds, e := strconv.Atoi(parts[1])
-	if e != nil || rounds < 1 {
-		return false
-	}
-	salt, e := hex.DecodeString(parts[2])
-	if e != nil {
-		return false
-	}
-	return subtle.ConstantTimeCompare([]byte(hashWithSalt(password, salt, rounds)), []byte(stored)) == 1
-}
-
-// A sign-in for an unknown address costs one hash too, so timing does not show which accounts exist.
-var unknownAccountHash = hashPassword("no such account")
+// A sign-in for an unknown address costs one hash too, so timing does not show which accounts
+// exist. Made on first use, after a test has lowered the rounds.
+var unknownAccountHash = sync.OnceValue(func() string { return hashPassword("no such account") })
 
 // throttle allows five failed sign-ins per address inside a minute. It lives on the Server, so
 // each test has its own.
@@ -174,7 +143,7 @@ func (c *Ctx) signIn() {
 	var hash string
 	e := c.s.store.db.QueryRow(`SELECT actor,name,role,org,scope,password_hash FROM memberships WHERE org=? AND email=? AND active=1`, input.Org, email).Scan(&a.ID, &a.Name, &a.Role, &a.Org, &a.Scope, &hash)
 	if errors.Is(e, sql.ErrNoRows) {
-		hash = unknownAccountHash
+		hash = unknownAccountHash()
 		a = Actor{}
 	} else if e != nil {
 		respondError(c.w, e)

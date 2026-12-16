@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	klar "github.com/davidtoska/elm-klar/klar-go"
 	_ "modernc.org/sqlite"
 )
 
@@ -39,15 +40,9 @@ type Actor struct {
 	Scope string `json:"scope"`
 }
 
-type Problem struct {
-	Status  int               `json:"-"`
-	Code    string            `json:"code"`
-	Message string            `json:"message"`
-	Fields  map[string]string `json:"fields"`
-	Current *Record           `json:"current,omitempty"`
-}
+// Problem is klar-go's error body: {code, message, fields, current} with the HTTP status.
+type Problem = klar.Problem
 
-func (p *Problem) Error() string { return p.Message }
 func fail(status int, code, message string) error {
 	return &Problem{Status: status, Code: code, Message: message, Fields: map[string]string{}}
 }
