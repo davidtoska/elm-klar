@@ -3,7 +3,7 @@ module Klar.RuleBuilder exposing
     , State, init, Msg, update
     , rule, setRule, clear
     , showIssues, hideIssues, issues, focusId, focusNode, focusIssue
-    , Attribute, fields, settings, maxDepth, ariaLabel
+    , Attribute, fields, settings, maxDepth, ariaLabel, emptyText
     , label, hint, error, errorMaybe, required, optionalText
     , matchCount, totalCount, onRetry
     , json, importJson, actions
@@ -134,7 +134,8 @@ that appears. Groups can be collapsed to a one-line summary.
 it (collapsed groups, open pickers and menus, the JSON and import panels, the
 last change that can be undone). The built-in text (buttons, issue messages,
 the summary sentence) follows the language of `settings`, which is English by default; the labels
-of fields and choices come from the application.
+of fields and choices come from the application. An empty rule reads "Every row is included."
+and "All rows"; `emptyText` names what it lets through when it picks something other than rows.
 
 **Ids and names** (for browser tests; `id` is the string given to `init`,
 `<node>` a node's id in the `Rule`, `Rule.idOf`; the root group is 0):
@@ -199,7 +200,7 @@ the id of the control a node needs next.
 
 # Attributes
 
-@docs Attribute, fields, settings, maxDepth, ariaLabel
+@docs Attribute, fields, settings, maxDepth, ariaLabel, emptyText
 
 
 # In a form
@@ -238,7 +239,7 @@ import Klar.Rule as Rule exposing (Combinator(..), Condition, Field, FieldKind, 
 import Klar.RuleBuilder.DomIds exposing (addRuleDomId, anchorDomId, clearDomId, importButtonDomId, importDomId, menuDomId, nodeDomId, undoDomId)
 import Klar.RuleBuilder.Editor as Editor
 import Klar.RuleBuilder.Support as Support
-import Klar.RuleBuilder.Texts exposing (texts)
+import Klar.RuleBuilder.Texts exposing (Texts, texts)
 import Klar.RuleBuilder.Tree exposing (childrenOf, findNode, indexOf, parentOf, rootGroup)
 import Klar.RuleBuilder.Types exposing (Action(..), Config, ImportProblem(..), Inner, Panel(..), Undo, UndoReason(..))
 import Klar.RuleBuilder.ViewFooter exposing (viewFooter)
@@ -826,6 +827,7 @@ configure attributes =
         , ariaLabel = Nothing
         , field = Field.empty
         , actions = []
+        , emptyText = Nothing
         }
         attributes
 
@@ -939,6 +941,25 @@ ariaLabel value =
     Attribute (\config -> { config | ariaLabel = Just value })
 
 
+{-| The text of the empty state: what a rule with no complete condition lets
+through, in the words of your domain. It replaces the whole line of an empty
+builder, and the summary sentence shows the same text until a condition is
+complete (in place of "All rows"), so choose words that read well in both
+places, in the language of your `settings`. The default is "No conditions yet.
+Every row is included." in the builder and "All rows" in the summary.
+
+    RuleBuilder.view RulesMsg
+        [ RuleBuilder.fields serviceFields
+        , RuleBuilder.emptyText "Every service is watched"
+        ]
+        model.scope
+
+-}
+emptyText : String -> Attribute row msg
+emptyText value =
+    Attribute (\config -> { config | emptyText = Just value })
+
+
 updateField : (Field.Config -> Field.Config) -> Attribute row msg
 updateField change =
     Attribute (\config -> { config | field = change config.field })
@@ -1022,7 +1043,7 @@ view toMsg attributes (State s) =
             configure attributes
 
         t =
-            texts config.locale
+            withEmptyText config.emptyText (texts config.locale)
 
         ctx =
             { toMsg = toMsg << Msg
@@ -1081,6 +1102,16 @@ view toMsg attributes (State s) =
             Nothing ->
                 builder
         )
+
+
+withEmptyText : Maybe String -> Texts -> Texts
+withEmptyText given t =
+    case given of
+        Just text ->
+            { t | rootEmpty = text }
+
+        Nothing ->
+            t
 
 
 visibleIssues : Config row msg -> Inner -> Dict Int String

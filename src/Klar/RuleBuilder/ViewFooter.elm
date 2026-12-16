@@ -14,8 +14,25 @@ import Klar.Rule as Rule exposing (Rule(..))
 import Klar.RuleBuilder.Count as Count
 import Klar.RuleBuilder.DomIds exposing (clearDomId, importButtonDomId, importDomId, importPanelDomId, jsonDomId, undoDomId)
 import Klar.RuleBuilder.Texts exposing (Texts)
-import Klar.RuleBuilder.Tree exposing (childrenOf)
-import Klar.RuleBuilder.Types exposing (Action(..), Ctx, ImportProblem(..), Panel(..), UndoReason(..))
+import Klar.RuleBuilder.Tree exposing (childrenOf, hasComplete)
+import Klar.RuleBuilder.Types exposing (Action(..), Config, Ctx, ImportProblem(..), Panel(..), UndoReason(..))
+
+
+{-| The summary sentence; a rule with no complete condition reads the
+application's `emptyText` in place of "All rows" when it gave one.
+-}
+sentence : Config row msg -> Rule -> String
+sentence config rule =
+    case config.emptyText of
+        Just text ->
+            if hasComplete config.fields rule then
+                Rule.describe config.locale config.fields rule
+
+            else
+                text
+
+        Nothing ->
+            Rule.describe config.locale config.fields rule
 
 
 viewFooter : Ctx row msg -> Html msg
@@ -38,7 +55,7 @@ viewFooter ctx =
             [ Html.span [ Internal.cls [ "klar-rules__summary-icon" ] ] [ Icon.view Icon.filter ]
             , Html.p [ Internal.cls [ "klar-rules__sentence" ] ]
                 [ Html.span [ Internal.cls [ "klar-sr-only" ] ] [ Html.text (t.summary ++ ": ") ]
-                , Html.text (Rule.describe config.locale config.fields s.rule)
+                , Html.text (sentence config s.rule)
                 ]
             , viewCount ctx
             ]

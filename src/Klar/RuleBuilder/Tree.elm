@@ -1,9 +1,9 @@
-module Klar.RuleBuilder.Tree exposing (childrenOf, findNode, indexOf, parentOf, rootGroup, subtreeIds)
+module Klar.RuleBuilder.Tree exposing (childrenOf, findNode, hasComplete, indexOf, parentOf, rootGroup, subtreeIds)
 
 {-| Looking things up in a rule tree.
 -}
 
-import Klar.Rule as Rule exposing (Combinator(..), Group, Rule(..))
+import Klar.Rule as Rule exposing (Combinator(..), Field, Group, Rule(..))
 
 
 findNode : Int -> Rule -> Maybe Rule
@@ -94,3 +94,17 @@ subtreeIds node =
 
         GroupRule group ->
             group.id :: List.concatMap subtreeIds group.children
+
+
+{-| Whether the rule has at least one complete condition (what `Rule.describe` puts into words).
+-}
+hasComplete : List (Field row) -> Rule -> Bool
+hasComplete fieldList node =
+    case node of
+        ConditionRule condition ->
+            Rule.fieldById fieldList condition.field
+                |> Maybe.map (\field -> Rule.isComplete field condition)
+                |> Maybe.withDefault False
+
+        GroupRule group ->
+            List.any (hasComplete fieldList) group.children

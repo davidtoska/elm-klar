@@ -91,6 +91,7 @@ type alias Config row msg =
     , ariaLabel : Maybe String
     , field : Field.Config
     , actions : List (Html msg)
+    , emptyText : Maybe String
     }
 
 

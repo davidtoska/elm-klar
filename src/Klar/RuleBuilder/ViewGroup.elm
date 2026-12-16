@@ -18,7 +18,7 @@ import Klar.RuleBuilder.DomIds exposing (addGroupDomId, addRuleDomId, bodyDomId,
 import Klar.RuleBuilder.Editor as Editor
 import Klar.RuleBuilder.Support as Support
 import Klar.RuleBuilder.Texts exposing (Texts)
-import Klar.RuleBuilder.Tree exposing (subtreeIds)
+import Klar.RuleBuilder.Tree exposing (hasComplete, subtreeIds)
 import Klar.RuleBuilder.Types exposing (Action(..), Ctx, Position)
 import Klar.SegmentedControl as SegmentedControl
 import Klar.Theme exposing (Size(..), Tone(..))
@@ -199,18 +199,6 @@ viewHead ctx depth position group collapsed =
                     Html.text ""
             ]
         ]
-
-
-hasComplete : List (Field row) -> Rule -> Bool
-hasComplete fieldList node =
-    case node of
-        ConditionRule condition ->
-            Rule.fieldById fieldList condition.field
-                |> Maybe.map (\field -> Rule.isComplete field condition)
-                |> Maybe.withDefault False
-
-        GroupRule group ->
-            List.any (hasComplete fieldList) group.children
 
 
 viewCombinator : Ctx row msg -> Group -> Html msg
