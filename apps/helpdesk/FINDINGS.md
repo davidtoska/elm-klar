@@ -265,7 +265,7 @@ where, and the application workaround.
 ## Slice S19, client half (run B22, 16 Dec 2026)
 
 - Indicator.count around Button.iconOnly worked as documented: the bell stays the same element at zero and keeps the keyboard focus when the count changes (asserted in L1). It lives inside Popover.customTrigger, whose `<id>-trigger` id is the bell's (`bell-trigger`).
-- AppShell's search is a button (the palette is S20), so C16's "focus stays in a search field" is asserted on the ticket list's search input; the dashboard half has no focus to keep.
+- (S20: the top-bar search is now the palette button; C16 looks for its text field inside the shell content.) AppShell's search is a button (the palette is S20), so C16's "focus stays in a search field" is asserted on the ticket list's search input; the dashboard half has no focus to keep.
 - A live refresh must not run a page's `open`: Tickets.open re-asks six lookups and resets the views, Ticket.open sends presence "viewing" and would drop "replying". The pages got `Tickets.refresh` (rows only) and `Ticket.refresh` (detail only; `Composer.load` leaves a draft alone). Doing it with `open` made J8b (save a view) fail when a poll landed mid-dialog.
 - Main.elm: the page-opening code moved to `Load.elm`, the guard and dashboard answers to `Answer.elm`; Main is 471 lines.
 - `AppShell.banner` has no "none": the app passes an empty text when there is no banner.
@@ -291,3 +291,12 @@ where, and the application workaround.
   demo customer-reply route and Take next. The charged-twice fixture is first in Ada's Mine in the screenshot;
   D1 asserts that the first row is the API's most urgent ticket, not which fixture it is.
 
+
+## S20 (16 Dec 2026): palette, search, help, keys
+
+- Fallbacks kept: none. `ListItem.highlight` is used for the hits on the search page.
+- `CommandPalette` items are `Item msg` of the palette module's own message, so `Palette.elm` does not import `Types`; Main maps a picked `Palette.Command` to the existing messages.
+- Single-key shortcuts off is `List.filter Shortcut.firesInInputs`: it relies on every Mod/Escape shortcut being marked `inInputs`, which is true for the list today. A shortcut that is not a character key but does not fire in inputs would be dropped too. A `Shortcut.isCharacter` (or `Shortcut.keysOf` with a readable shape) would say it directly. Request, small.
+- The `Pagination` ids (`klar-pagination`, `klar-pagination-page-N`) collide when two paginations are on one page unless each gets `Pagination.id`; the checkPage duplicate-id test caught it on the search page. Docs could say so.
+- `/` focuses the search field only on the search page; elsewhere it opens the search page (a list's own search field has no stable id to focus).
+- FTS5 external-content table with three triggers; the seed drops the triggers for the bulk load and rebuilds once at the end (`deferFts`).

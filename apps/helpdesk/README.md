@@ -11,7 +11,7 @@ session (401) that returns to the asked address, demo users on the sign-in page 
 browser cases C2, C2b, C3, C9, C10). The Go server is complete for the specified API; the Elm client has
 sign-in, the shell, dashboard counts, the ticket list, the ticket detail with its properties column (S15), the new ticket form, customers and organisations (list and detail), settings, and (S18) the inbox with keyboard triage, Take next, Undo and snooze
 (`j`/`k`, `a` take, `s` next status, `o` open, `g q` go to the queue), saved views, macros, SLA policies
-and the audit log (the last three for team leads). Dashboard charts and the command palette (`Ctrl+K`) are next.
+and the audit log (the last three for team leads). Dashboard charts are next. S20: the command palette (`Ctrl+K`), the search page (`/search?q=`, FTS5 over messages), the shortcut help (`?`), `g` sequences and a Settings switch for single-key shortcuts; `GET /api/search`, `PUT /api/me`; browser cases C11 and K1 in `scripts/browser-keys.test.mjs`; Go tests `TestSearchKinds`, `TestSearchFtsFollowsNewMessages`, `TestSearchInjection`, `TestSearchBudget`, `TestProfile`.
 
 S15 (properties): the ticket page has a properties column where status, priority, type, queue, assignee, tags and followers are each saved as they change, with Undo in a toast and, on a version conflict, an inline choice between keeping mine and taking the current value; customer and organisation cards; History (the audit trail) and Related (same customer, same organisation) tabs; the rating is shown read-only.
 

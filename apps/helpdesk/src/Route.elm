@@ -27,6 +27,7 @@ type Route
     | Organisations String
     | Organisation Int
     | Settings
+    | Search String
     | NotFound
 
 
@@ -100,6 +101,9 @@ fromUrl url =
 
         [ "settings" ] ->
             Settings
+
+        [ "search" ] ->
+            Search (queryText query)
 
         _ ->
             NotFound
@@ -208,6 +212,12 @@ href route =
         Settings ->
             "/settings"
 
+        Search "" ->
+            "/search"
+
+        Search text ->
+            "/search?q=" ++ Url.percentEncode text
+
         NotFound ->
             "/"
 
@@ -217,6 +227,24 @@ href route =
 inboxViews : List String
 inboxViews =
     [ "needsReply", "mine", "unassigned", "breaching", "snoozed" ]
+
+
+{-| The text of `?q=` in a query, decoded.
+-}
+queryText : String -> String
+queryText query =
+    String.split "&" query
+        |> List.filterMap
+            (\part ->
+                case String.split "=" part of
+                    [ "q", text ] ->
+                        Url.percentDecode (String.replace "+" " " text)
+
+                    _ ->
+                        Nothing
+            )
+        |> List.head
+        |> Maybe.withDefault ""
 
 
 {-| The selected ticket of the inbox, `?t=<id>`.
@@ -346,6 +374,9 @@ title locale route =
 
         Settings ->
             Locale.pick locale { nb = "Innstillinger", en = "Settings" }
+
+        Search _ ->
+            Locale.pick locale { nb = "Søk", en = "Search" }
 
         NotFound ->
             Locale.pick locale { nb = "Fant ikke siden", en = "Page not found" }

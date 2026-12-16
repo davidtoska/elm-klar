@@ -16,6 +16,7 @@ import Page.Customers
 import Page.Inbox
 import Page.Macros
 import Page.Organisations
+import Page.Search
 import Page.Sla
 import Page.Ticket
 import Page.TicketNew
@@ -101,6 +102,13 @@ loadAllowed user model =
 
         Sla ->
             fromSla (Page.Sla.open model.settings model.sla) model
+
+        Search text ->
+            let
+                ( search, cmd ) =
+                    Page.Search.open l text model.search
+            in
+            ( { model | search = search }, Cmd.map SearchMsg cmd )
 
         Audit ->
             fromAudit (Page.Audit.open l model.audit) model

@@ -9,6 +9,7 @@ import klar "github.com/davidtoska/elm-klar/klar-go"
 func (s *Server) routes() {
 	a := s.app
 	a.Route("PUT /api/preferences", klar.SignedIn, handle(savePreferences))
+	a.Route("PUT /api/me", klar.SignedIn, handle(saveProfile))
 	if s.demo {
 		a.Route("GET /api/demo-users", klar.Public, handle(demoUserList))
 		a.Query("POST /api/demo-session", klar.SignedIn, handle(s.demoSwitch))

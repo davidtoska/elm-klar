@@ -1,4 +1,4 @@
-module View exposing (canDo, context, currentUser, locale, navigation, shortcuts, view)
+module View exposing (canDo, context, currentUser, locale, navigation, paletteEnv, shortcuts, view)
 
 {-| What the person sees: the document, the sign-in page, the shell with its menu and
 shortcuts, and the dispatch to the screen of the route.
@@ -37,6 +37,7 @@ import Page.Macros
 import Page.NoAccess
 import Page.NotFound
 import Page.Organisations
+import Page.Search
 import Page.Settings
 import Page.SignIn
 import Page.Sla
@@ -44,6 +45,7 @@ import Page.Ticket
 import Page.TicketNew
 import Page.Tickets
 import Page.Views
+import Palette
 import Route exposing (Route(..))
 import Types exposing (Model, Msg(..), Session(..), seed)
 
@@ -156,6 +158,26 @@ routeIds =
     Ids.list Route.href [ Dashboard, Inbox "needsReply" Nothing, Tickets "", Customers "", Organisations "", Settings, Macros, Sla, Audit, Views ]
 
 
+{-| What the palette needs to know: the settings, the page, the permissions, the keys.
+-}
+paletteEnv : Model -> Palette.Env
+paletteEnv model =
+    { settings = model.settings
+    , route = model.route
+    , can = canDo model
+    , singleKeys =
+        model.session
+            |> (\session ->
+                    case session of
+                        SignedIn user ->
+                            user.singleKeys
+
+                        _ ->
+                            True
+               )
+    }
+
+
 {-| All keyboard shortcuts of the application: the one list is in `Keys`.
 -}
 shortcuts : Model -> List (Shortcut.Shortcut Msg)
@@ -212,7 +234,9 @@ shellView model user =
         , AppShell.brand
             (AppShell.brandLink { name = Copy.appName, href = Route.href Dashboard, logo = Just (Icon.sized Icon.Large Icon.inbox) })
         , AppShell.sidebar (AppShell.sideNav ShellMsg [ SideNav.entries (navigation model.settings (canDo model) (Page.Inbox.needsReply model.inbox)) ] model.shell)
-        , AppShell.searchPlaceholder (Copy.searchTickets l)
+        , AppShell.searchPlaceholder (Copy.p l "Søk eller skriv en kommando" "Search or type a command")
+        , AppShell.onSearch OpenPalette
+        , AppShell.searchShortcut (Shortcut.mod (Shortcut.char 'k'))
         , AppShell.actions (Html.map LiveMsg (Live.mark model.settings model.live) :: Html.map LiveMsg (Live.bell model.settings model.live) :: demoMenu model user)
         , AppShell.userName user.name
         , case Live.offlineBanner model.settings model.live of
@@ -227,7 +251,9 @@ shellView model user =
                 [ Menu.kebab (Locale.pick l { nb = "Brukermeny", en = "User menu" })
                 , Menu.alignEnd
                 , Menu.items
-                    ([ Menu.item (Copy.settingsTitle l) (Go Settings) ]
+                    ([ Menu.item (Copy.settingsTitle l) (Go Settings)
+                     , Menu.item (Copy.p l "Hurtigtaster" "Keyboard shortcuts") OpenHelp
+                     ]
                         ++ (if user.demo then
                                 List.map (\d -> Menu.item (Copy.switchDemo l d.name d.role) (SwitchDemo d.email) |> Menu.withIcon Icon.user) (List.filter (\d -> d.email /= user.email) model.demoUsers)
 
@@ -253,6 +279,7 @@ shellView model user =
         , AppShell.overlays
             (LeaveGuard.view GuardMsg [ LeaveGuard.settings model.settings ] model.guard
                 :: List.map (Overlay.map LiveMsg) (Live.overlays model.settings model.live)
+                ++ List.map (Overlay.map PaletteMsg) (Palette.overlays (paletteEnv model) (shortcuts model) model.palette)
                 ++ (case model.route of
                         Tickets _ ->
                             Page.Tickets.overlays model.settings model.tickets |> List.map (Overlay.map TicketsMsg)
@@ -356,7 +383,7 @@ allowedPage model user =
         Settings ->
             Page.Settings.view model.settings
                 model.notice
-                { dismiss = DismissNotice, setLanguage = SetLanguage, setMode = SetMode, setDensity = SetDensity }
+                { dismiss = DismissNotice, setLanguage = SetLanguage, setMode = SetMode, setDensity = SetDensity, setSingleKeys = SetSingleKeys, singleKeys = user.singleKeys }
 
         SignIn ->
             Page.Dashboard.view (context model user) model.dashboard RetryDashboard
@@ -381,6 +408,9 @@ allowedPage model user =
 
         Organisation _ ->
             Page.Organisations.viewDetail model.settings model.organisations |> Html.map OrganisationsMsg
+
+        Search _ ->
+            Page.Search.view model.settings model.search |> Html.map SearchMsg
 
         NotFound ->
             Page.NotFound.view model.settings

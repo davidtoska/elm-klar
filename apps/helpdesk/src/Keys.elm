@@ -7,6 +7,7 @@ fires while typing (`Shortcut` skips text fields unless a shortcut is marked
 `inInputs`), and `g` only starts sequences.
 -}
 
+import Api.Session as Session
 import Copy
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Settings as Settings
@@ -16,23 +17,46 @@ import Page.Ticket
 import Page.Ticket.Composer as Composer
 import Page.Ticket.Properties as Properties
 import Route exposing (Route(..))
-import Types exposing (Model, Msg(..))
+import Types exposing (Model, Msg(..), Session(..))
 
 
 forModel : Model -> List (Shortcut Msg)
 forModel model =
-    forRoute (Settings.locale model.settings) model.route (Composer.hasText model.ticket.composer)
+    forRoute (Settings.locale model.settings)
+        model.route
+        (Composer.hasText model.ticket.composer)
+        (case model.session of
+            SignedIn user ->
+                user.singleKeys
+
+            _ ->
+                True
+        )
 
 
 {-| The keys of every page at once, for `ShortcutTest`: the inbox has them all.
 -}
 all : List (Shortcut Msg)
 all =
-    forRoute Locale.en (Inbox "needsReply" Nothing) True
+    forRoute Locale.en (Inbox "needsReply" Nothing) True True
 
 
-forRoute : Locale -> Route -> Bool -> List (Shortcut Msg)
-forRoute l route composing =
+{-| With single-key shortcuts off (WCAG 2.1.4) only the shortcuts that work inside text
+fields stay: `Mod+K`, `Mod+Enter` and Escape. Sequences and letters go.
+-}
+forRoute : Locale -> Route -> Bool -> Bool -> List (Shortcut Msg)
+forRoute l route composing single =
+    (if single then
+        identity
+
+     else
+        List.filter Shortcut.firesInInputs
+    )
+        (routeKeys l route composing)
+
+
+routeKeys : Locale -> Route -> Bool -> List (Shortcut Msg)
+routeKeys l route composing =
     let
         key c =
             Shortcut.char c
@@ -45,8 +69,16 @@ forRoute l route composing =
             , go 'i' (Copy.p l "Gå til innboksen" "Go to the inbox") (Inbox "needsReply" Nothing)
             , go 't' (Copy.p l "Gå til sakene" "Go to the tickets") (Tickets "")
             , go 'c' (Copy.p l "Gå til kundene" "Go to the customers") (Customers "")
+            , go 'o' (Copy.p l "Gå til organisasjonene" "Go to the organisations") (Organisations "")
+            , go 's' (Copy.p l "Gå til søket" "Go to the search") (Search "")
             , Shortcut.shortcut (key 'c') (Copy.p l "Navigasjon" "Navigation") (Copy.p l "Ny sak" "New ticket") (Go NewTicket)
+            , Shortcut.shortcut (key '/') (Copy.p l "Navigasjon" "Navigation") (Copy.p l "Søk" "Search") FocusSearch
+            , Shortcut.shortcut (key '?') (Copy.p l "Hjelp" "Help") (Copy.p l "Vis hurtigtastene" "Show the keyboard shortcuts") OpenHelp
+            , palette
             ]
+
+        palette =
+            Shortcut.shortcut (Shortcut.mod (key 'k')) (Copy.p l "Navigasjon" "Navigation") (Copy.p l "Åpne kommandopaletten" "Open the command palette") OpenPalette |> Shortcut.inInputs
 
         ticketGroup =
             Copy.p l "Svar" "Reply"

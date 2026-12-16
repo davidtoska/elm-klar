@@ -133,6 +133,7 @@ var routeTests = map[string]string{
 	"GET /api/session":                      "TestSignInAndSession",
 	"DELETE /api/session":                   "TestSignInAndSession",
 	"PUT /api/preferences":                  "TestEveryWriteIsAudited",
+	"PUT /api/me":                           "TestProfile",
 	"GET /api/roles":                        "TestRolesAndPermissionTable",
 	"GET /api/counts":                       "TestCounts",
 	"GET /api/inbox":                        "TestInboxOrder",
@@ -186,7 +187,7 @@ var routeTests = map[string]string{
 	"POST /api/tickets/bulk":                "TestBulkByFilter",
 	"GET /api/dashboard":                    "TestDashboard",
 	"GET /api/audit":                        "TestEveryWriteIsAudited",
-	"GET /api/search":                       "TestSettingsViewsAndSearch",
+	"GET /api/search":                       "TestSearchKinds",
 }
 
 func TestEveryRouteHasATest(t *testing.T) {

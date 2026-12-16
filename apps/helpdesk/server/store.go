@@ -219,6 +219,43 @@ var migrations = []klar.Migration{
 	-- scheduler clears it.
 	ALTER TABLE tickets ADD COLUMN snoozed_until TEXT NOT NULL DEFAULT '';
 	CREATE INDEX tickets_snoozed ON tickets(snoozed_until) WHERE snoozed_until<>'';`},
+	{Version: 13, Name: "search and profile", SQL: `
+	-- messages_fts is an external-content FTS5 table over messages.body, kept current by
+	-- triggers; the rebuild fills it for rows that exist already.
+	CREATE VIRTUAL TABLE messages_fts USING fts5(body, content='messages', content_rowid='id');
+	` + ftsTriggers + `
+	INSERT INTO messages_fts(messages_fts) VALUES('rebuild');
+	ALTER TABLE users ADD COLUMN single_key_shortcuts INTEGER NOT NULL DEFAULT 1;`},
+}
+
+// ftsTriggers keep messages_fts in step with messages.
+const ftsTriggers = `
+	CREATE TRIGGER messages_fts_ai AFTER INSERT ON messages BEGIN
+	  INSERT INTO messages_fts(rowid, body) VALUES (new.id, new.body);
+	END;
+	CREATE TRIGGER messages_fts_ad AFTER DELETE ON messages BEGIN
+	  INSERT INTO messages_fts(messages_fts, rowid, body) VALUES ('delete', old.id, old.body);
+	END;
+	CREATE TRIGGER messages_fts_au AFTER UPDATE OF body ON messages BEGIN
+	  INSERT INTO messages_fts(messages_fts, rowid, body) VALUES ('delete', old.id, old.body);
+	  INSERT INTO messages_fts(rowid, body) VALUES (new.id, new.body);
+	END;`
+
+// deferFts drops the triggers for a bulk load and returns the function that creates them
+// again and rebuilds the index once over the finished rows.
+func deferFts(db DB) (func() error, error) {
+	for _, t := range []string{"ai", "ad", "au"} {
+		if _, err := db.Exec(`DROP TRIGGER messages_fts_` + t); err != nil {
+			return nil, err
+		}
+	}
+	return func() error {
+		if _, err := db.Exec(ftsTriggers); err != nil {
+			return err
+		}
+		_, err := db.Exec(`INSERT INTO messages_fts(messages_fts) VALUES('rebuild')`)
+		return err
+	}, nil
 }
 
 func (s *Store) empty() (bool, error) {

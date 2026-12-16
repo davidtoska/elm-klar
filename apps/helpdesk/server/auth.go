@@ -52,7 +52,11 @@ func (s *Server) sessionBody(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"user": c.User, "permissions": c.User.permissionList(), "preferences": raw, "demo": s.demo, "zone": zoneAnswer(c.Now()), "queues": queues}, nil
+	prof, err := loadProfile(c.DB, c.User.ID)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"user": c.User, "permissions": c.User.permissionList(), "preferences": raw, "demo": s.demo, "zone": zoneAnswer(c.Now()), "queues": queues, "profile": prof}, nil
 }
 
 // ---- demo facilities (registered only with --demo) ----

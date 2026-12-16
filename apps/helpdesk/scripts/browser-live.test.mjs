@@ -61,7 +61,7 @@ test('C16 Live: the dashboard changes without a reload, and a search field with 
 
   await page.click('a[href="/tickets"]');
   await page.wait('location.pathname === "/tickets" && document.querySelectorAll("tbody tr").length > 0', 'the ticket list');
-  await page.evaluate('(() => { const s = document.querySelector("input[type=search], input[type=text]"); s.focus(); })()');
+  await page.evaluate('(() => { const s = document.querySelector("#helpdesk-shell-content input[type=search], #helpdesk-shell-content input[type=text]"); s.focus(); })()');
   await page.send('Input.insertText', { text: 'kasse' });
   const search = 'document.activeElement && document.activeElement.value === "kasse"';
   assert.ok(await page.evaluate(search), 'the search field holds the text and the focus');

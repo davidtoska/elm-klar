@@ -34,18 +34,20 @@ import Page.Customers
 import Page.Inbox
 import Page.Macros
 import Page.Organisations
+import Page.Search
 import Page.SignIn
 import Page.Sla
 import Page.Ticket
 import Page.TicketNew
 import Page.Tickets
 import Page.Views
+import Palette
 import Route exposing (Route(..))
 import Task
 import Time
 import Types exposing (Flags, Model, Msg(..), Session(..), Source(..), densityFromKey, freshKey, modeFromKey, seed, withUser)
 import Url exposing (Url)
-import View exposing (canDo, context, currentUser, locale, navigation, shortcuts)
+import View exposing (canDo, context, currentUser, locale, navigation, paletteEnv, shortcuts)
 
 
 port savePreferences : String -> Cmd msg
@@ -100,6 +102,8 @@ init flags url key =
       , sla = Page.Sla.init
       , views = Page.Views.init
       , audit = Page.Audit.init
+      , search = Page.Search.init
+      , palette = Palette.init
       , shortcuts = Shortcut.init
       , newTicket = Page.TicketNew.init Locale.en
       , customerForm = Page.CustomerForm.init Locale.en
@@ -181,7 +185,11 @@ update msg model =
             ( model, Cmd.none )
 
         Go route ->
-            goGuarded route model
+            let
+                ( next, cmd ) =
+                    goGuarded route model
+            in
+            ( next, Cmd.batch [ cmd, Cmd.map ShellMsg (AppShell.goToContent model.shell) ] )
 
         LinkClicked (Browser.Internal url) ->
             case LeaveGuard.request (Route.fromUrl url) model.guard of
@@ -376,6 +384,82 @@ update msg model =
         AuditMsg inner ->
             fromAudit (Page.Audit.update l inner model.audit) model
 
+        SearchMsg inner ->
+            let
+                ( search, cmd, out ) =
+                    Page.Search.update l inner model.search
+
+                next =
+                    { model | search = search }
+            in
+            case out of
+                Page.Search.Stay ->
+                    ( next, Cmd.map SearchMsg cmd )
+
+                Page.Search.Expired ->
+                    withExpiry (Cmd.map SearchMsg cmd) next
+
+                Page.Search.Replace route ->
+                    ( next, Cmd.batch [ Cmd.map SearchMsg cmd, Nav.replaceUrl model.key (Route.href route) ] )
+
+        PaletteMsg inner ->
+            let
+                ( palette, cmd, out ) =
+                    Palette.update l (paletteEnv model) inner model.palette
+
+                next =
+                    { model | palette = palette }
+            in
+            case out of
+                Palette.Stay ->
+                    ( next, Cmd.map PaletteMsg cmd )
+
+                Palette.Expired ->
+                    withExpiry (Cmd.map PaletteMsg cmd) next
+
+                Palette.Run command ->
+                    let
+                        ( ran, more ) =
+                            runCommand command next
+                    in
+                    ( ran, Cmd.batch [ Cmd.map PaletteMsg cmd, more ] )
+
+        OpenPalette ->
+            let
+                ( palette, cmd ) =
+                    Palette.open model.palette
+            in
+            ( { model | palette = palette }, Cmd.map PaletteMsg cmd )
+
+        OpenHelp ->
+            let
+                ( palette, cmd ) =
+                    Palette.openHelp model.palette
+            in
+            ( { model | palette = palette }, Cmd.map PaletteMsg cmd )
+
+        FocusSearch ->
+            case model.route of
+                Search _ ->
+                    ( model, Cmd.map SearchMsg Page.Search.focusInput )
+
+                _ ->
+                    update (Go (Search "")) model
+
+        SetSingleKeys on ->
+            case model.session of
+                SignedIn user ->
+                    let
+                        ( key, keyed ) =
+                            freshKey model
+                    in
+                    ( { keyed | session = SignedIn { user | singleKeys = on } }
+                    , Api.write l "PUT" key "/api/me" (E.object [ ( "singleKeyShortcuts", E.bool on ) ]) (D.succeed ()) SettingsSaved
+                    )
+
+                _ ->
+                    ( model, Cmd.none )
+
         ShortcutMsg inner ->
             let
                 ( state, fired ) =
@@ -420,6 +504,30 @@ update msg model =
 
         DismissNotice ->
             ( { model | notice = Nothing }, Cmd.none )
+
+
+{-| What a palette item does, in the terms of the keys and menus that already do it.
+-}
+runCommand : Palette.Command -> Model -> ( Model, Cmd Msg )
+runCommand command model =
+    case command of
+        Palette.GoTo route ->
+            update (Go route) model
+
+        Palette.TakeNext ->
+            update (InboxMsg Page.Inbox.TakeNext) model
+
+        Palette.SetLanguage code ->
+            update (SetLanguage code) model
+
+        Palette.SetMode key ->
+            update (SetMode key) model
+
+        Palette.TicketStatus status ->
+            update (TicketMsg (Page.Ticket.SetStatus status)) model
+
+        Palette.AssignMe ->
+            update (TicketMsg Page.Ticket.AssignToMe) model
 
 
 {-| A change of language, mode or density: kept in `localStorage` at once and sent to the

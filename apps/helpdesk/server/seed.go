@@ -98,6 +98,10 @@ func seedDemo(store *Store, today time.Time, cfg seedSize) error {
 	if err != nil {
 		return err
 	}
+	restoreFts, err := deferFts(tx)
+	if err != nil {
+		return err
+	}
 	ts := func(t time.Time) string { return t.UTC().Format(timeLayout) }
 	must := func(res sql.Result, err error) { // res is unused: it keeps the call sites short
 		if err != nil {
@@ -459,6 +463,9 @@ func seedDemo(store *Store, today time.Time, cfg seedSize) error {
 				ts(at), actor, staffName(actor), "ticket.update", "ticket", tid, "Ticket updated"))
 		}
 		if err := restoreIndexes(); err != nil {
+			panic(err)
+		}
+		if err := restoreFts(); err != nil {
 			panic(err)
 		}
 	}()

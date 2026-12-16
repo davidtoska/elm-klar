@@ -43,12 +43,14 @@ import Page.Customers
 import Page.Inbox
 import Page.Macros
 import Page.Organisations
+import Page.Search
 import Page.SignIn
 import Page.Sla
 import Page.Ticket
 import Page.TicketNew
 import Page.Tickets
 import Page.Views
+import Palette
 import Route exposing (Route(..))
 import Types exposing (Model, Msg(..), Session(..), Source(..))
 import View exposing (locale)
@@ -273,6 +275,8 @@ resetSession notice model =
         , sla = Page.Sla.init
         , views = Page.Views.init
         , audit = Page.Audit.init
+        , search = Page.Search.init
+        , palette = Palette.init
         , organisations = Page.Organisations.init
         , writes = model.writes + 1
         , newTicket = Page.TicketNew.init (locale model)

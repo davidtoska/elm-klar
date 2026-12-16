@@ -23,12 +23,14 @@ import Page.Customers
 import Page.Inbox
 import Page.Macros
 import Page.Organisations
+import Page.Search
 import Page.SignIn
 import Page.Sla
 import Page.Ticket
 import Page.TicketNew
 import Page.Tickets
 import Page.Views
+import Palette
 import Route exposing (Route)
 import Time
 
@@ -80,6 +82,8 @@ type alias Model =
     , sla : Page.Sla.State
     , views : Page.Views.State
     , audit : Page.Audit.State
+    , search : Page.Search.State
+    , palette : Palette.State
     , shortcuts : Shortcut.State
     , newTicket : Page.TicketNew.State
     , customerForm : Page.CustomerForm.State
@@ -118,6 +122,12 @@ type Msg
     | SlaMsg Page.Sla.Msg
     | ViewsMsg Page.Views.Msg
     | AuditMsg Page.Audit.Msg
+    | SearchMsg Page.Search.Msg
+    | PaletteMsg Palette.Msg
+    | OpenPalette
+    | OpenHelp
+    | FocusSearch
+    | SetSingleKeys Bool
     | ShortcutMsg Shortcut.Msg
     | GotDashboard (Result Api.Failure Api.Dashboard)
     | RetryDashboard

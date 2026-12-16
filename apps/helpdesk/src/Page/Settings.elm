@@ -12,13 +12,14 @@ import Klar.Locale as Locale
 import Klar.PageHeader as PageHeader
 import Klar.SegmentedControl as SegmentedControl
 import Klar.Settings as Settings exposing (Settings)
+import Klar.Switch as Switch
 import Klar.Theme as Theme
 
 
 view :
     Settings
     -> Maybe ( Theme.Tone, String )
-    -> { dismiss : msg, setLanguage : String -> msg, setMode : String -> msg, setDensity : String -> msg }
+    -> { dismiss : msg, setLanguage : String -> msg, setMode : String -> msg, setDensity : String -> msg, setSingleKeys : Bool -> msg, singleKeys : Bool }
     -> Html msg
 view settings notice msgs =
     let
@@ -69,6 +70,16 @@ view settings notice msgs =
                     ]
                 , SegmentedControl.selected (densityKey (Settings.density settings))
                 , SegmentedControl.onChange msgs.setDensity
+                ]
+            ]
+        , Card.view [ Card.title (Copy.p l "Hurtigtaster" "Keyboard") ]
+            [ Switch.view
+                [ Switch.id "setting-single-keys"
+                , Switch.label (Copy.p l "Enkelttaster" "Single-key shortcuts")
+                , Switch.hint (Copy.p l "Slått av virker bare Ctrl-kombinasjoner og paletten. Rekkefølger som g d er også av." "When off, only Ctrl combinations and the palette work. Sequences such as g d are off too.")
+                , Switch.checked msgs.singleKeys
+                , Switch.onCheck msgs.setSingleKeys
+                , Switch.settings settings
                 ]
             ]
         ]

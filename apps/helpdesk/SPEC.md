@@ -54,8 +54,17 @@ intake). Customer satisfaction (CSAT) is shown read-only on the ticket; agents d
 13. **Audit log**: who did what, when, filterable (lead). (API done)
 14. **Staff** (admin) and **Settings** (language, light/dark/system, density compact/normal/comfortable; kept per user on the server and in the browser; built, S6).
 
-Also: a search and command palette (`Ctrl+K`, API `/api/search`), and the Norwegian and
+Also: a search and command palette (`Ctrl+K`, API `/api/search`; built, S20), and the Norwegian and
 English copy for every text.
+
+### Search, palette and keys (S20, 16 Dec 2026: built)
+
+35. **Search results** (`/search?q=`, `Page/Search.elm`): four sections (tickets by subject or `#id`, messages through FTS5, customers, organisations), each paged by 20 with its own total (`GET /api/search?q=&kind=&page=`); the matching words are marked with `ListItem.highlight`. The text is kept in the address. Articles join in S33. A text under two characters finds nothing; the FTS text is passed as one quoted string with `"` doubled, so operators are only words. Every kind goes through `visibleTickets` where it reaches a ticket (customers and organisations are not ticket-scoped, as before).
+- **Palette** (`Palette.elm`, `Mod+K` or the top-bar search field): Go to, Actions (new ticket, take next, language, dark/light, keyboard shortcuts), "This ticket" on a ticket (assign to me, set status), command words with an argument (`ticket 120` or `sak 120` opens ticket 120), "Search everywhere for ...", a section per kind from `/api/search` (up to ten each), and the last five picked hits as recent. It never imports `Types`: an item is a `Palette.Command` that Main carries out, so the same code path runs as for keys and menus.
+- **Shortcut help** (`?`, or User menu, Keyboard shortcuts): `ShortcutHelp` over the one list in `Keys.elm`.
+- Keys added: `g o` organisations, `g s` search, `/` search, `?` help, `Mod+K` palette. `g k` and `g r` wait for their screens (S33, S25).
+- **Single-key shortcuts** (`users.single_key_shortcuts`, `PUT /api/me` with name, signature, availability, `singleKeyShortcuts`; `profile` in the session answer; switch on Settings): off leaves only the shortcuts that work inside text fields (`Mod+K`, `Mod+Enter`, Escape); letters and `g` sequences go, the palette stays, and the help says so in its title.
+- After a route change by key or palette the focus goes to the content (`AppShell.goToContent`).
 
 ### Live updates (S19, 16 Dec 2026: built)
 

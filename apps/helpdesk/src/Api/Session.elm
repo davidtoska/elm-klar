@@ -21,6 +21,7 @@ type alias User =
     , preferences : Maybe D.Value
     , zone : Time.Zone
     , queues : List Member
+    , singleKeys : Bool
     }
 
 
@@ -42,7 +43,7 @@ type alias DemoUser =
 -}
 user : Decoder User
 user =
-    D.map4 (\id email name role -> { id = id, email = email, name = name, role = role, language = "en", theme = "system", demo = False, permissions = [], preferences = Nothing, zone = Time.utc, queues = [] })
+    D.map4 (\id email name role -> { id = id, email = email, name = name, role = role, language = "en", theme = "system", demo = False, permissions = [], preferences = Nothing, zone = Time.utc, queues = [], singleKeys = True })
         (D.field "id" D.int)
         (D.field "email" D.string)
         (D.field "name" D.string)
@@ -65,9 +66,9 @@ preferences (the object `Settings.encodePreferences` writes, kept as it came and
 -}
 session : Decoder User
 session =
-    D.map6
-        (\u permissions preferences demo zone queues ->
-            { u | permissions = permissions, demo = demo, preferences = preferences, zone = zone, queues = queues }
+    D.map7
+        (\u permissions preferences demo zone queues singleKeys ->
+            { u | permissions = permissions, demo = demo, preferences = preferences, zone = zone, queues = queues, singleKeys = singleKeys }
         )
         (D.field "user" user)
         (D.field "permissions" (D.list D.string))
@@ -75,3 +76,4 @@ session =
         (D.field "demo" D.bool)
         (D.field "zone" Zone.decoder)
         (D.field "queues" (D.list (D.map2 Member (D.field "id" D.int) (D.field "name" D.string))))
+        (D.oneOf [ D.at [ "profile", "singleKeyShortcuts" ] D.bool, D.succeed True ])
