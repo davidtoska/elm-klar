@@ -163,3 +163,15 @@ dark-mode defect.
 
 The experiment leaves all Klar component implementations unchanged and creates
 no commit, tag, push or published package.
+
+## klar-go (K1, partly)
+
+Done: database open and migration runner are klar-go's (`server/migrations.go`, version 1 is the old schema, IF NOT EXISTS).
+Not done, because each would change the RealWorld wire format or the app's own client:
+- Error body: the spec and `Api.elm` read `{"errors":{field:[msg]}}`; klar-go answers a Problem `{code,message,fields}`.
+- GET routes that answer anonymous and signed-in users differently (profile, article, articles, feed, comments): a Public klar route never reads the session.
+- Idempotency-Key is optional here (only creates send it); klar-go requires it on every PUT, DELETE and POST change.
+- A public register route that writes (POST /api/users): klar-go refuses Public changes.
+- klar's CSP is `script-src 'self'`; index.html boots Elm with an inline script (a built client without it would do), and static serving falls back to index.html for any path where the app answers 404.
+- Cookie name `conduit_session` becomes `conduit_session` only if Config.Name is "conduit" (it is); unchanged.
+So sessions, passwords-free sign-in, idempotency, request wrapper, headers and static files stay the app's own (marked `KLAR-GO GAP`).

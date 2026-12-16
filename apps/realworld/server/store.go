@@ -7,33 +7,29 @@ import (
 	"strings"
 	"time"
 
-	_ "modernc.org/sqlite"
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
+// openStore opens the database and runs the migrations with klar-go. Only the database is
+// used: the rest of klar-go cannot serve this app's wire format yet (FINDINGS.md "klar-go").
 func openStore(path string) (*sql.DB, error) {
-	db, err := sql.Open("sqlite", path+"?_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)")
+	app, err := klar.Open(klar.Config[*account]{
+		Name: "conduit", Database: path, Migrations: migrations,
+		LoadUser:    func(klar.DB, int64) (*account, error) { return nil, sql.ErrNoRows },
+		Credentials: func(klar.DB, string) (int64, string, error) { return 0, "", sql.ErrNoRows },
+		Session:     func(*klar.Ctx[*account]) (any, error) { return nil, nil },
+	})
 	if err != nil {
 		return nil, err
 	}
-	db.SetMaxOpenConns(1)
-	_, err = db.Exec(`PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL;
-CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE COLLATE NOCASE, email TEXT NOT NULL UNIQUE COLLATE NOCASE, bio TEXT NOT NULL DEFAULT '', image TEXT NOT NULL DEFAULT '');
-CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS articles(id INTEGER PRIMARY KEY, slug TEXT NOT NULL UNIQUE, author_id INTEGER NOT NULL REFERENCES users(id), title TEXT NOT NULL, description TEXT NOT NULL, body TEXT NOT NULL, created TEXT NOT NULL, updated TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS tags(article_id INTEGER NOT NULL REFERENCES articles(id) ON DELETE CASCADE, tag TEXT NOT NULL, PRIMARY KEY(article_id,tag));
-CREATE TABLE IF NOT EXISTS favorites(user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, article_id INTEGER NOT NULL REFERENCES articles(id) ON DELETE CASCADE, PRIMARY KEY(user_id,article_id));
-CREATE TABLE IF NOT EXISTS follows(follower_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, author_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, PRIMARY KEY(follower_id,author_id), CHECK(follower_id<>author_id));
-CREATE TABLE IF NOT EXISTS comments(id INTEGER PRIMARY KEY, article_id INTEGER NOT NULL REFERENCES articles(id) ON DELETE CASCADE, author_id INTEGER NOT NULL REFERENCES users(id), body TEXT NOT NULL, created TEXT NOT NULL, updated TEXT NOT NULL);
-CREATE INDEX IF NOT EXISTS articles_recent ON articles(created DESC, id DESC);
-CREATE TABLE IF NOT EXISTS idempotency(key TEXT PRIMARY KEY, scope TEXT NOT NULL, status INTEGER NOT NULL, body TEXT NOT NULL, at TEXT NOT NULL);
-CREATE INDEX IF NOT EXISTS tags_name ON tags(tag);
-CREATE INDEX IF NOT EXISTS comments_article ON comments(article_id);`)
-	if err != nil {
-		db.Close()
-		return nil, err
-	}
-	return db, nil
+	return app.DB(), nil
 }
+
+// account satisfies klar.Account; it is never signed in, the app's own sessions are used.
+type account struct{}
+
+func (*account) Can(string) bool   { return false }
+func (*account) AuditName() string { return "" }
 
 type Profile struct {
 	Username  string `json:"username"`

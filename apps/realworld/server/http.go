@@ -18,6 +18,8 @@ import (
 	"time"
 )
 
+// KLAR-GO GAP: this whole file (own error body {"errors":...}, optional Idempotency-Key, session-aware
+// public GETs, public register, inline-script CSP) waits for klar-go; see FINDINGS.md "klar-go".
 type server struct {
 	db     *sql.DB
 	public string
