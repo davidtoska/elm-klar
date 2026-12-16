@@ -132,6 +132,12 @@ func routeTable(demo bool) []route {
 		{kind: "write", method: "POST", pattern: "/api/tenants/{tenant}/deliveries/{id}/resend", scope: "tenant", permission: "webhook.resend", handler: resendDelivery},
 		{kind: "write", method: "POST", pattern: "/api/tenants/{tenant}/deliveries/bulk-resend", scope: "tenant", permission: "webhook.resend", handler: bulkResend},
 		{kind: "read", method: "GET", pattern: "/api/event-types", scope: "signedIn", handler: listEventTypes},
+		{kind: "query", method: "POST", pattern: "/api/plans/price-preview", scope: "signedIn", handler: previewPrice},
+		{kind: "read", method: "GET", pattern: "/api/tenants/{tenant}/usage/summary", scope: "tenant", permission: "usage.read", handler: getUsageSummary},
+		{kind: "read", method: "GET", pattern: "/api/tenants/{tenant}/usage/series", scope: "tenant", permission: "usage.read", handler: getUsageSeries},
+		{kind: "read", method: "GET", pattern: "/api/tenants/{tenant}/usage/heatmap", scope: "tenant", permission: "usage.read", handler: getUsageHeatmap},
+		{kind: "read", method: "GET", pattern: "/api/tenants/{tenant}/usage/by-key", scope: "tenant", permission: "usage.read", handler: getUsageByKey},
+		{kind: "read", method: "GET", pattern: "/api/tenants/{tenant}/usage/export.csv", scope: "tenant", permission: "usage.export", handler: exportUsage},
 	}
 	if demo {
 		rows = append(rows, route{kind: "read", method: "GET", pattern: "/api/demo-users", scope: "open", handler: demoUsersList},

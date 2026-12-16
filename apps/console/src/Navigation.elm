@@ -39,6 +39,9 @@ current maybeSession route =
         ( Just session, Route.TenantFeatures id ) ->
             staffOr session Route.Tenants (Route.TenantFeatures id)
 
+        ( Just session, Route.TenantUsage id ) ->
+            staffOr session Route.Tenants (Route.TenantUsage id)
+
         ( Just session, Route.TenantApiRequests id ) ->
             staffOr session Route.Tenants (Route.TenantApiRequests id)
 
@@ -145,6 +148,7 @@ entries settings maybeSession =
                                         else
                                             []
                                        )
+                                    ++ [ item Route.Plans Icon.creditCard ]
                                     ++ (if allowed "audit.read" session then
                                             [ item Route.Impersonations Icon.eye, item Route.Audit Icon.history ]
 
@@ -175,6 +179,12 @@ entries settings maybeSession =
 
                                         else
                                             []
+                                       )
+                                    ++ (if allowed "usage.read" session then
+                                            [ item (Route.TenantUsage tenantId) Icon.barChart, item Route.Plans Icon.creditCard ]
+
+                                        else
+                                            [ item Route.Plans Icon.creditCard ]
                                        )
                                     ++ (if allowed "entitlement.read" session || allowed "flag.read" session then
                                             [ item (Route.TenantFeatures tenantId) Icon.flag ]

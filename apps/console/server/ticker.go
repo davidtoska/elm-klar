@@ -28,6 +28,7 @@ var steps = []step{
 	{name: "webhook.deliver", always: true, fn: stepDeliverDue},
 	{name: "webhook.oldSecrets", always: true, fn: stepOldSecrets},
 	{name: "apirequest", weight: 8, fn: stepAPIRequest},
+	{name: "usage.sample", weight: 6, fn: stepUsageSample},
 	{name: "webhook.event", weight: 2, fn: stepNewEvent},
 	{name: "member.signIn", weight: 6, fn: stepMemberSignIn},
 	{name: "invitation.accept", weight: 2, fn: stepAcceptInvitation},

@@ -45,6 +45,7 @@ page. One function per text (COMMON 1.13); a notification is a kind and its para
 server, the sentence is made here.
 -}
 
+import Copy.Billing as Billing
 import Klar.Locale as Locale exposing (Locale)
 
 
@@ -90,6 +91,9 @@ notificationTitle locale kind staff =
         "endpointDisabled" ->
             Locale.pick locale { nb = "Webhook-endepunkt slått av", en = "A webhook endpoint was disabled" }
 
+        "quotaReached" ->
+            Billing.quotaReachedTitle locale
+
         _ ->
             if String.isEmpty staff then
                 kind
@@ -115,6 +119,9 @@ notificationBody locale kind staff reason name =
                 { nb = "Nøkkelen " ++ name ++ " utløper om " ++ reason ++ " dager."
                 , en = "The key " ++ name ++ " expires in " ++ reason ++ " days."
                 }
+
+        "quotaReached" ->
+            Billing.quotaReachedBody locale name reason
 
         "endpointDisabled" ->
             Locale.pick locale

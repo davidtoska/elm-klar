@@ -191,4 +191,19 @@ BEGIN
   WHERE user_id=NEW.user_id AND key=NEW.key;
 END;
 `},
+	{Version: 9, Name: "usage", SQL: `
+CREATE TABLE plan_tiers(
+  plan_id INTEGER NOT NULL REFERENCES plans(id), version INTEGER NOT NULL, metric TEXT NOT NULL, currency TEXT NOT NULL,
+  up_to INTEGER, unit_price_micro INTEGER NOT NULL);
+CREATE INDEX plan_tiers_plan ON plan_tiers(plan_id, version, metric, currency, up_to);
+CREATE TABLE usage_daily(
+  tenant_id INTEGER NOT NULL REFERENCES tenants(id), metric TEXT NOT NULL, day TEXT NOT NULL, quantity INTEGER NOT NULL,
+  PRIMARY KEY(tenant_id, metric, day)) WITHOUT ROWID;
+CREATE TABLE usage_monthly(
+  tenant_id INTEGER NOT NULL REFERENCES tenants(id), metric TEXT NOT NULL, month TEXT NOT NULL, quantity INTEGER NOT NULL,
+  PRIMARY KEY(tenant_id, metric, month)) WITHOUT ROWID;
+CREATE TABLE usage_alerts(
+  tenant_id INTEGER NOT NULL REFERENCES tenants(id), metric TEXT NOT NULL, month TEXT NOT NULL, threshold INTEGER NOT NULL CHECK(threshold IN (80,100)),
+  at TEXT NOT NULL, PRIMARY KEY(tenant_id, metric, month, threshold)) WITHOUT ROWID;
+`},
 }

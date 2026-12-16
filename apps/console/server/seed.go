@@ -60,6 +60,9 @@ func seedDemo(store *Store, today time.Time, size seedSize) error {
 	if err := seedWebhooks(store, today, size); err != nil {
 		return err
 	}
+	if err := seedUsage(store, today, size); err != nil {
+		return err
+	}
 	return ensureIndexes(store.db)
 }
 

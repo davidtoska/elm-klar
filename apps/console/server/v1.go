@@ -98,7 +98,7 @@ func ipAllowed(list []string, ip string) bool {
 
 // v1Verdict is the outcome of F4's checks after the key is known: "" for allowed, else a refusal code.
 // The order is the one of F4: revoked or expired, address, tenant, quota (S18), scope.
-func v1Verdict(k *keyRow, route string, ip string, now time.Time) string {
+func v1Verdict(db DB, k *keyRow, route string, ip string, now time.Time) string {
 	at := stamp(now)
 	switch {
 	case k.Status == "revoked", k.Status == "rotating" && k.GraceEnds != "" && k.GraceEnds <= at:
@@ -109,6 +109,9 @@ func v1Verdict(k *keyRow, route string, ip string, now time.Time) string {
 		return "ipNotAllowed"
 	case k.TenantStatus == "suspended", k.TenantStatus == "cancelled", k.TenantStatus == "pendingDeletion":
 		return "tenantSuspended"
+	}
+	if over, _ := overHardCap(db, now, k.TenantID); over {
+		return "quotaExceeded"
 	}
 	if need := v1Routes[route]; need != "" {
 		for _, sc := range k.Scopes {
@@ -136,6 +139,12 @@ func logRequest(db DB, now time.Time, k *keyRow, method, path string, status int
 				return err
 			}
 			break
+		}
+	}
+	if status < 400 {
+		// a served call is one api_call, in the day and the month (S18)
+		if err := addUsage(db, now, k.TenantID, "api_calls", 1); err != nil {
+			return err
 		}
 	}
 	if status < 400 && (k.LastUsedAt == "" || k.LastUsedAt <= stamp(now.Add(-time.Minute))) {
@@ -214,13 +223,15 @@ func (s *Server) serveV1(w http.ResponseWriter, r *http.Request) {
 	case r.Method != http.MethodGet:
 		code = "methodNotAllowed"
 	default:
-		code = v1Verdict(k, route, ip, now)
+		code = v1Verdict(s.store.db, k, route, ip, now)
 	}
 	status := 200
 	if code != "" {
 		status = v1Refusals[code].status
 	}
-	if err := logRequest(s.store.db, now, k, r.Method, r.URL.Path, status, code, ip, time.Since(began)); err != nil {
+	if err := inTx(s.store, func(tx *sql.Tx) error {
+		return logRequest(tx, now, k, r.Method, r.URL.Path, status, code, ip, time.Since(began))
+	}); err != nil {
 		writeV1(w, 500, map[string]any{"code": "internal", "message": "Something went wrong on the server.", "fields": map[string]string{}})
 		return
 	}
@@ -253,7 +264,7 @@ func stepAPIRequest(db DB, now time.Time, rng *rand.Rand) error {
 	if rng.Int64N(2) == 0 && len(k.IPs) > 0 {
 		ip, _, _ = strings.Cut(k.IPs[0], "/")
 	}
-	code := v1Verdict(k, route, ip, now)
+	code := v1Verdict(db, k, route, ip, now)
 	status := 200
 	if code != "" {
 		status = v1Refusals[code].status

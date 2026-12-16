@@ -6,6 +6,7 @@ module Route exposing (Route(..), href, ids, parse, queryOf, title, toString)
 -}
 
 import Copy
+import Copy.Billing as BillingTexts
 import Copy.Deliveries as DeliveryTexts
 import Copy.FlagExtras as FlagExtra
 import Copy.Flags as FlagTexts
@@ -36,6 +37,8 @@ type Route
     | TenantEndpoint Int Int
     | TenantDelivery Int String
     | Deliveries
+    | Plans
+    | TenantUsage Int
     | Delivery String
     | TenantFeatures Int
     | TenantRoles Int
@@ -105,6 +108,12 @@ toString route =
 
         Deliveries ->
             "deliveries"
+
+        Plans ->
+            "plans"
+
+        TenantUsage id ->
+            "tenants/" ++ String.fromInt id ++ "/usage"
 
         Delivery did ->
             "deliveries/" ++ did
@@ -196,6 +205,8 @@ parser =
         , Parser.map TenantEndpoint (Parser.s "tenants" </> Parser.int </> Parser.s "webhooks" </> Parser.int)
         , Parser.map TenantDelivery (Parser.s "tenants" </> Parser.int </> Parser.s "deliveries" </> Parser.string)
         , Parser.map Deliveries (Parser.s "deliveries")
+        , Parser.map Plans (Parser.s "plans")
+        , Parser.map TenantUsage (Parser.s "tenants" </> Parser.int </> Parser.s "usage")
         , Parser.map Delivery (Parser.s "deliveries" </> Parser.string)
         , Parser.map TenantFeatures (Parser.s "tenants" </> Parser.int </> Parser.s "features")
         , Parser.map TenantInviteNew (Parser.s "tenants" </> Parser.int </> Parser.s "invitations" </> Parser.s "new")
@@ -271,6 +282,12 @@ title locale route =
 
         Deliveries ->
             DeliveryTexts.logTitle locale
+
+        Plans ->
+            BillingTexts.plansTitle locale
+
+        TenantUsage _ ->
+            BillingTexts.usageTitle locale
 
         Delivery _ ->
             DeliveryTexts.deliveryTitle locale

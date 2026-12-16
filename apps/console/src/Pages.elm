@@ -24,6 +24,7 @@ import Page.Member
 import Page.Members
 import Page.NoAccess
 import Page.NotFound
+import Page.PlansArea
 import Page.Profile
 import Page.Role
 import Page.Roles
@@ -63,6 +64,7 @@ type alias Model =
     , search : Page.Search.Model
     , flags : Page.FlagsArea.Model
     , deliveries : Page.DeliveriesArea.Model
+    , plans : Page.PlansArea.Model
     }
 
 
@@ -92,6 +94,7 @@ type Msg
     | SearchMsg Page.Search.Msg
     | FlagsMsg Page.FlagsArea.Msg
     | DeliveriesMsg Page.DeliveriesArea.Msg
+    | PlansMsg Page.PlansArea.Msg
 
 
 init : Model
@@ -120,6 +123,7 @@ init =
     , search = Page.Search.init
     , flags = Page.FlagsArea.init
     , deliveries = Page.DeliveriesArea.init
+    , plans = Page.PlansArea.init
     }
 
 
@@ -187,6 +191,7 @@ type Shown
     | SearchOf
     | FlagsOf
     | DeliveriesOf
+    | PlansOf
     | Missing
     | Denied String
 
@@ -345,6 +350,12 @@ shown context route =
         Route.TenantEndpoint id _ ->
             tenantPage context id "webhook.read" (\_ -> DeliveriesOf)
 
+        Route.Plans ->
+            PlansOf
+
+        Route.TenantUsage id ->
+            tenantPage context id "usage.read" (\_ -> PlansOf)
+
         Route.Flags ->
             staffOnly context "flag.read" FlagsOf
 
@@ -456,6 +467,10 @@ enter context route query model =
             Page.DeliveriesArea.enter context route query model.deliveries
                 |> (\( next, cmd, out ) -> ( { model | deliveries = next }, Cmd.map DeliveriesMsg cmd, out ))
 
+        PlansOf ->
+            Page.PlansArea.enter context route model.plans
+                |> (\( next, cmd, out ) -> ( { model | plans = next }, Cmd.map PlansMsg cmd, out ))
+
         _ ->
             ( model, Cmd.none, [] )
 
@@ -555,6 +570,10 @@ update context msg model =
             Page.DeliveriesArea.update context inner model.deliveries
                 |> (\( next, cmd, out ) -> ( { model | deliveries = next }, Cmd.map DeliveriesMsg cmd, out ))
 
+        PlansMsg inner ->
+            Page.PlansArea.update context inner model.plans
+                |> (\( next, cmd, out ) -> ( { model | plans = next }, Cmd.map PlansMsg cmd, out ))
+
         AppearanceMsg inner ->
             ( model, Cmd.none, Page.Appearance.update inner )
 
@@ -640,6 +659,9 @@ view context route model =
 
         DeliveriesOf ->
             wrap DeliveriesMsg (Page.DeliveriesArea.view context route model.deliveries)
+
+        PlansOf ->
+            wrap PlansMsg (Page.PlansArea.view context route model.plans)
 
         Denied permission ->
             { header = Html.text "", body = Page.NoAccess.view context permission }

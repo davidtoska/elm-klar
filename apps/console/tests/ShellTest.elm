@@ -27,5 +27,7 @@ suite =
                     )
                     ( "Support accessed your organisation", "Support har åpnet organisasjonen din" )
         , test "an unknown kind still shows something" <|
-            \_ -> Texts.notificationTitle Locale.en "quotaReached" "" |> Expect.equal "quotaReached"
+            \_ -> Texts.notificationTitle Locale.en "somethingNew" "" |> Expect.equal "somethingNew"
+        , test "quota reached is a known kind" <|
+            \_ -> Texts.notificationBody Locale.en "quotaReached" "" "80" "API calls" |> Expect.equal "API calls reached 80 percent of the plan."
         ]

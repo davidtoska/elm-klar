@@ -31,6 +31,10 @@ type planItem struct {
 	Version     int             `json:"version"`
 	Prices      []planPrice     `json:"prices"`
 	Limits      []planLimit     `json:"limits"`
+	Tiers       []planTier      `json:"tiers"`
+	FeatureList []featureName   `json:"featureNames"`
+	History     []planVersion   `json:"history"`
+	Tenants     int             `json:"tenants"`
 }
 
 const planColumns = `p.id,p.key,p.name,p.rank,p.description,p.public,p.archived_at,p.features,p.version`
@@ -83,7 +87,10 @@ ORDER BY currency`, p.ID, c.Now().UTC().Format("2006-01-02"))
 		x.HardCap = cap == 1
 		p.Limits = append(p.Limits, x)
 	}
-	return lim.Err()
+	if err := lim.Err(); err != nil {
+		return err
+	}
+	return c.fillPlanMore(p)
 }
 
 // listPlans: GET /api/plans (any signed-in person).
