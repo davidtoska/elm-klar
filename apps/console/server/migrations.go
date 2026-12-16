@@ -162,4 +162,33 @@ CREATE TABLE flag_versions(
   id INTEGER PRIMARY KEY, flag_id INTEGER NOT NULL REFERENCES flags(id), env TEXT NOT NULL, n INTEGER NOT NULL, at TEXT NOT NULL,
   user_id INTEGER, user_name TEXT NOT NULL DEFAULT '', comment TEXT NOT NULL DEFAULT '', snapshot TEXT NOT NULL, UNIQUE(flag_id, env, n));
 `},
+	{Version: 8, Name: "webhooks", SQL: `
+CREATE TABLE event_types(key TEXT PRIMARY KEY, grp TEXT NOT NULL, description TEXT NOT NULL, example TEXT NOT NULL);
+CREATE TABLE events(
+  id INTEGER PRIMARY KEY, public_id TEXT NOT NULL UNIQUE, tenant_id INTEGER NOT NULL REFERENCES tenants(id),
+  type TEXT NOT NULL, created_at TEXT NOT NULL, payload TEXT NOT NULL);
+CREATE TABLE webhook_endpoints(
+  id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL REFERENCES tenants(id), url TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+  event_types TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('enabled','disabled')), disabled_reason TEXT NOT NULL DEFAULT '',
+  secret TEXT NOT NULL, secret_last4 TEXT NOT NULL, old_secret TEXT NOT NULL DEFAULT '', old_secret_until TEXT,
+  sim_behaviour TEXT NOT NULL CHECK(sim_behaviour IN ('healthy','flaky','slow','down','gone')),
+  created_at TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE deliveries(
+  id INTEGER PRIMARY KEY, public_id TEXT NOT NULL UNIQUE, event_id INTEGER NOT NULL REFERENCES events(id), event_type TEXT NOT NULL,
+  endpoint_id INTEGER NOT NULL REFERENCES webhook_endpoints(id), tenant_id INTEGER NOT NULL REFERENCES tenants(id),
+  status TEXT NOT NULL CHECK(status IN ('pending','retrying','delivered','failed')), attempts INTEGER NOT NULL DEFAULT 0,
+  next_attempt_at TEXT, last_status_code INTEGER, last_duration_ms INTEGER, created_at TEXT NOT NULL, delivered_at TEXT);
+CREATE TABLE delivery_attempts(
+  id INTEGER PRIMARY KEY, delivery_id INTEGER NOT NULL REFERENCES deliveries(id), n INTEGER NOT NULL,
+  kind TEXT NOT NULL CHECK(kind IN ('auto','manual')), at TEXT NOT NULL, signed_at INTEGER NOT NULL, signature TEXT NOT NULL,
+  status_code INTEGER NOT NULL DEFAULT 0, duration_ms INTEGER NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT '',
+  response_body TEXT NOT NULL DEFAULT '', UNIQUE(delivery_id, n));
+-- A signing secret is shown once (see api_key_secret_once).
+-- KLAR-GO GAP: no way to keep an answer out of the idempotency store (a Ctx.NoReplay).
+CREATE TRIGGER webhook_secret_once AFTER INSERT ON klar_idempotency WHEN NEW.body LIKE '%"secret":"whsec\_%' ESCAPE '\'
+BEGIN
+  UPDATE klar_idempotency SET status=409, body=json_object('code','secretAlreadyShown','message','This secret was created by this request. It is shown only once.','fields',json('{}'))
+  WHERE user_id=NEW.user_id AND key=NEW.key;
+END;
+`},
 }

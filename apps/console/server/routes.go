@@ -112,6 +112,17 @@ func routeTable(demo bool) []route {
 		{kind: "read", method: "GET", pattern: "/api/flags/{key}/environments/{env}/versions", scope: "platform", permission: "flag.read", handler: listVersions},
 		{kind: "write", method: "POST", pattern: "/api/flags/{key}/environments/{env}/versions/{n}/revert", scope: "platform", permission: "flag.write", handler: revertVersion},
 		{kind: "read", method: "GET", pattern: "/api/tenants/{tenant}/features", scope: "tenant", permission: "entitlement.read", handler: listFeatures},
+		{kind: "read", method: "GET", pattern: "/api/tenants/{tenant}/webhooks", scope: "tenant", permission: "webhook.read", handler: listEndpoints},
+		{kind: "read", method: "GET", pattern: "/api/tenants/{tenant}/webhooks/{id}", scope: "tenant", permission: "webhook.read", handler: getEndpoint},
+		{kind: "read", method: "GET", pattern: "/api/tenants/{tenant}/webhooks/{id}/health", scope: "tenant", permission: "webhook.read", handler: endpointHealth},
+		{kind: "write", method: "POST", pattern: "/api/tenants/{tenant}/webhooks", scope: "tenant", permission: "webhook.manage", handler: createEndpoint},
+		{kind: "write", method: "PUT", pattern: "/api/tenants/{tenant}/webhooks/{id}", scope: "tenant", permission: "webhook.manage", handler: putEndpoint},
+		{kind: "write", method: "DELETE", pattern: "/api/tenants/{tenant}/webhooks/{id}", scope: "tenant", permission: "webhook.manage", handler: deleteEndpoint},
+		{kind: "write", method: "POST", pattern: "/api/tenants/{tenant}/webhooks/{id}/enable", scope: "tenant", permission: "webhook.manage", handler: enableEndpoint},
+		{kind: "write", method: "POST", pattern: "/api/tenants/{tenant}/webhooks/{id}/disable", scope: "tenant", permission: "webhook.manage", handler: disableEndpointRoute},
+		{kind: "write", method: "POST", pattern: "/api/tenants/{tenant}/webhooks/{id}/roll-secret", scope: "tenant", permission: "webhook.secret", handler: rollSecret},
+		{kind: "write", method: "POST", pattern: "/api/tenants/{tenant}/webhooks/{id}/test", scope: "tenant", permission: "webhook.manage", handler: testEndpoint},
+		{kind: "read", method: "GET", pattern: "/api/event-types", scope: "signedIn", handler: listEventTypes},
 	}
 	if demo {
 		rows = append(rows, route{kind: "read", method: "GET", pattern: "/api/demo-users", scope: "open", handler: demoUsersList},

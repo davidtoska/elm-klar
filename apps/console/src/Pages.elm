@@ -33,6 +33,7 @@ import Page.TenantEdit
 import Page.TenantNew
 import Page.TenantOverview
 import Page.Tenants
+import Page.Webhooks
 import Route exposing (Route)
 
 
@@ -51,6 +52,7 @@ type alias Model =
     , apiRequests : Page.ApiRequests.Model
     , features : Page.Features.Model
     , apiKeyNew : Page.ApiKeyNew.Model
+    , webhooks : Page.Webhooks.Model
     , roles : Page.Roles.Model
     , role : Page.Role.Model
     , support : Page.SupportAccess.Model
@@ -78,6 +80,7 @@ type Msg
     | ApiRequestsMsg Page.ApiRequests.Msg
     | FeaturesMsg Page.Features.Msg
     | ApiKeyNewMsg Page.ApiKeyNew.Msg
+    | WebhooksMsg Page.Webhooks.Msg
     | RolesMsg Page.Roles.Msg
     | RoleMsg Page.Role.Msg
     | SupportMsg Page.SupportAccess.Msg
@@ -104,6 +107,7 @@ init =
     , apiRequests = Page.ApiRequests.init
     , features = Page.Features.init
     , apiKeyNew = Page.ApiKeyNew.init
+    , webhooks = Page.Webhooks.init
     , roles = Page.Roles.init
     , role = Page.Role.init
     , support = Page.SupportAccess.init
@@ -133,7 +137,7 @@ undoInvitation undo =
 -}
 isDirty : Model -> Bool
 isDirty model =
-    Page.TenantEdit.isDirty model.edit || Page.TenantNew.isDirty model.new || Page.Roles.isDirty model.roles || Page.Role.isDirty model.role || Page.ApiKeyNew.isDirty model.apiKeyNew || Page.FlagsArea.isDirty model.flags
+    Page.TenantEdit.isDirty model.edit || Page.TenantNew.isDirty model.new || Page.Roles.isDirty model.roles || Page.Role.isDirty model.role || Page.ApiKeyNew.isDirty model.apiKeyNew || Page.Webhooks.isDirty model.webhooks || Page.FlagsArea.isDirty model.flags
 
 
 {-| "Leave" gave the unsaved work up: the edit page starts from the server next time.
@@ -166,6 +170,7 @@ type Shown
     | ApiRequestsOf Int
     | FeaturesOf Int
     | ApiKeyNewOf Int
+    | WebhooksOf Int
     | InviteNew Int
     | RolesOf Int
     | RoleOf Int Int
@@ -262,6 +267,9 @@ shown context route =
         Route.TenantApiKeyNew id ->
             tenantPage context id "apikey.create" ApiKeyNewOf
 
+        Route.TenantWebhooks id ->
+            tenantPage context id "webhook.read" WebhooksOf
+
         Route.TenantInviteNew id ->
             tenantPage context
                 id
@@ -325,155 +333,96 @@ enter : Context -> Route -> String -> Model -> ( Model, Cmd Msg, List Out )
 enter context route query model =
     case shown context route of
         Dashboard ->
-            let
-                ( next, cmd, out ) =
-                    Page.Dashboard.enter context model.dashboard
-            in
-            ( { model | dashboard = next }, Cmd.map DashboardMsg cmd, out )
+            Page.Dashboard.enter context model.dashboard
+                |> (\( next, cmd, out ) -> ( { model | dashboard = next }, Cmd.map DashboardMsg cmd, out ))
 
         Tenants ->
-            let
-                ( next, cmd, out ) =
-                    Page.Tenants.enter context query model.tenants
-            in
-            ( { model | tenants = next }, Cmd.map TenantsMsg cmd, out )
+            Page.Tenants.enter context query model.tenants
+                |> (\( next, cmd, out ) -> ( { model | tenants = next }, Cmd.map TenantsMsg cmd, out ))
 
         Overview id ->
-            let
-                ( next, cmd, out ) =
-                    Page.TenantOverview.enter context id model.overview
-            in
-            ( { model | overview = next }, Cmd.map OverviewMsg cmd, out )
+            Page.TenantOverview.enter context id model.overview
+                |> (\( next, cmd, out ) -> ( { model | overview = next }, Cmd.map OverviewMsg cmd, out ))
 
         Members id ->
-            let
-                ( next, cmd, out ) =
-                    Page.Members.enter context id query model.members
-            in
-            ( { model | members = next }, Cmd.map MembersMsg cmd, out )
+            Page.Members.enter context id query model.members
+                |> (\( next, cmd, out ) -> ( { model | members = next }, Cmd.map MembersMsg cmd, out ))
 
         Edit id ->
-            let
-                ( next, cmd, out ) =
-                    Page.TenantEdit.enter context id model.edit
-            in
-            ( { model | edit = next }, Cmd.map EditMsg cmd, out )
+            Page.TenantEdit.enter context id model.edit
+                |> (\( next, cmd, out ) -> ( { model | edit = next }, Cmd.map EditMsg cmd, out ))
 
         Member id uid ->
-            let
-                ( next, cmd, out ) =
-                    Page.Member.enter context id uid model.member
-            in
-            ( { model | member = next }, Cmd.map MemberMsg cmd, out )
+            Page.Member.enter context id uid model.member
+                |> (\( next, cmd, out ) -> ( { model | member = next }, Cmd.map MemberMsg cmd, out ))
 
         New ->
-            let
-                ( next, cmd, out ) =
-                    Page.TenantNew.enter context model.new
-            in
-            ( { model | new = next }, Cmd.map NewMsg cmd, out )
+            Page.TenantNew.enter context model.new
+                |> (\( next, cmd, out ) -> ( { model | new = next }, Cmd.map NewMsg cmd, out ))
 
         Invitations id ->
-            let
-                ( next, cmd, out ) =
-                    Page.Invitations.enter context id query model.invitations
-            in
-            ( { model | invitations = next }, Cmd.map InvitationsMsg cmd, out )
+            Page.Invitations.enter context id query model.invitations
+                |> (\( next, cmd, out ) -> ( { model | invitations = next }, Cmd.map InvitationsMsg cmd, out ))
 
         InviteNew id ->
-            let
-                ( next, cmd, out ) =
-                    Page.InviteMembers.enter context id model.invite
-            in
-            ( { model | invite = next }, Cmd.map InviteMsg cmd, out )
+            Page.InviteMembers.enter context id model.invite
+                |> (\( next, cmd, out ) -> ( { model | invite = next }, Cmd.map InviteMsg cmd, out ))
 
         ApiKeysOf id ->
-            let
-                ( next, cmd, out ) =
-                    Page.ApiKeys.enter context id model.apiKeys
-            in
-            ( { model | apiKeys = next }, Cmd.map ApiKeysMsg cmd, out )
+            Page.ApiKeys.enter context id model.apiKeys
+                |> (\( next, cmd, out ) -> ( { model | apiKeys = next }, Cmd.map ApiKeysMsg cmd, out ))
 
         FeaturesOf id ->
             Page.Features.enter context (isStaff context) id model.features
                 |> (\( next, cmd, out ) -> ( { model | features = next }, Cmd.map FeaturesMsg cmd, out ))
 
         ApiRequestsOf id ->
-            let
-                ( next, cmd, out ) =
-                    Page.ApiRequests.enter context id query model.apiRequests
-            in
-            ( { model | apiRequests = next }, Cmd.map ApiRequestsMsg cmd, out )
+            Page.ApiRequests.enter context id query model.apiRequests
+                |> (\( next, cmd, out ) -> ( { model | apiRequests = next }, Cmd.map ApiRequestsMsg cmd, out ))
 
         ApiKeyNewOf id ->
-            let
-                ( next, cmd, out ) =
-                    Page.ApiKeyNew.enter context id model.apiKeyNew
-            in
-            ( { model | apiKeyNew = next }, Cmd.map ApiKeyNewMsg cmd, out )
+            Page.ApiKeyNew.enter context id model.apiKeyNew
+                |> (\( next, cmd, out ) -> ( { model | apiKeyNew = next }, Cmd.map ApiKeyNewMsg cmd, out ))
+
+        WebhooksOf id ->
+            Page.Webhooks.enter context id model.webhooks
+                |> (\( next, cmd, out ) -> ( { model | webhooks = next }, Cmd.map WebhooksMsg cmd, out ))
 
         RolesOf id ->
-            let
-                ( next, cmd, out ) =
-                    Page.Roles.enter context id model.roles
-            in
-            ( { model | roles = next }, Cmd.map RolesMsg cmd, out )
+            Page.Roles.enter context id model.roles
+                |> (\( next, cmd, out ) -> ( { model | roles = next }, Cmd.map RolesMsg cmd, out ))
 
         RoleOf id rid ->
-            let
-                ( next, cmd, out ) =
-                    Page.Role.enter context id rid model.role
-            in
-            ( { model | role = next }, Cmd.map RoleMsg cmd, out )
+            Page.Role.enter context id rid model.role
+                |> (\( next, cmd, out ) -> ( { model | role = next }, Cmd.map RoleMsg cmd, out ))
 
         SupportOf id ->
-            let
-                ( next, cmd, out ) =
-                    Page.SupportAccess.enter context id model.support
-            in
-            ( { model | support = next }, Cmd.map SupportMsg cmd, out )
+            Page.SupportAccess.enter context id model.support
+                |> (\( next, cmd, out ) -> ( { model | support = next }, Cmd.map SupportMsg cmd, out ))
 
         Sessions ->
-            let
-                ( next, cmd, out ) =
-                    Page.Impersonations.enter context query model.sessions
-            in
-            ( { model | sessions = next }, Cmd.map SessionsMsg cmd, out )
+            Page.Impersonations.enter context query model.sessions
+                |> (\( next, cmd, out ) -> ( { model | sessions = next }, Cmd.map SessionsMsg cmd, out ))
 
         AuditOf ->
-            let
-                ( next, cmd, out ) =
-                    Page.Audit.enter context query model.audit
-            in
-            ( { model | audit = next }, Cmd.map AuditMsg cmd, out )
+            Page.Audit.enter context query model.audit
+                |> (\( next, cmd, out ) -> ( { model | audit = next }, Cmd.map AuditMsg cmd, out ))
 
         TenantAuditOf id ->
-            let
-                ( next, cmd, out ) =
-                    Page.TenantAudit.enter context id model.tenantAudit
-            in
-            ( { model | tenantAudit = next }, Cmd.map TenantAuditMsg cmd, out )
+            Page.TenantAudit.enter context id model.tenantAudit
+                |> (\( next, cmd, out ) -> ( { model | tenantAudit = next }, Cmd.map TenantAuditMsg cmd, out ))
 
         Profile ->
-            let
-                ( next, cmd, out ) =
-                    Page.Profile.enter context model.profile
-            in
-            ( { model | profile = next }, Cmd.map ProfileMsg cmd, out )
+            Page.Profile.enter context model.profile
+                |> (\( next, cmd, out ) -> ( { model | profile = next }, Cmd.map ProfileMsg cmd, out ))
 
         SearchOf ->
-            let
-                ( next, cmd, out ) =
-                    Page.Search.enter context query model.search
-            in
-            ( { model | search = next }, Cmd.map SearchMsg cmd, out )
+            Page.Search.enter context query model.search
+                |> (\( next, cmd, out ) -> ( { model | search = next }, Cmd.map SearchMsg cmd, out ))
 
         FlagsOf ->
-            let
-                ( next, cmd, out ) =
-                    Page.FlagsArea.enter context route query model.flags
-            in
-            ( { model | flags = next }, Cmd.map FlagsMsg cmd, out )
+            Page.FlagsArea.enter context route query model.flags
+                |> (\( next, cmd, out ) -> ( { model | flags = next }, Cmd.map FlagsMsg cmd, out ))
 
         _ ->
             ( model, Cmd.none, [] )
@@ -483,158 +432,99 @@ update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
 update context msg model =
     case msg of
         DashboardMsg inner ->
-            let
-                ( next, cmd, out ) =
-                    Page.Dashboard.update context inner model.dashboard
-            in
-            ( { model | dashboard = next }, Cmd.map DashboardMsg cmd, out )
+            Page.Dashboard.update context inner model.dashboard
+                |> (\( next, cmd, out ) -> ( { model | dashboard = next }, Cmd.map DashboardMsg cmd, out ))
 
         TenantsMsg inner ->
-            let
-                ( next, cmd, out ) =
-                    Page.Tenants.update context inner model.tenants
-            in
-            ( { model | tenants = next }, Cmd.map TenantsMsg cmd, out )
+            Page.Tenants.update context inner model.tenants
+                |> (\( next, cmd, out ) -> ( { model | tenants = next }, Cmd.map TenantsMsg cmd, out ))
 
         OverviewMsg inner ->
-            let
-                ( next, cmd, out ) =
-                    Page.TenantOverview.update context inner model.overview
-            in
-            ( { model | overview = next }, Cmd.map OverviewMsg cmd, out )
+            Page.TenantOverview.update context inner model.overview
+                |> (\( next, cmd, out ) -> ( { model | overview = next }, Cmd.map OverviewMsg cmd, out ))
 
         MembersMsg inner ->
-            let
-                ( next, cmd, out ) =
-                    Page.Members.update context inner model.members
-            in
-            ( { model | members = next }, Cmd.map MembersMsg cmd, out )
+            Page.Members.update context inner model.members
+                |> (\( next, cmd, out ) -> ( { model | members = next }, Cmd.map MembersMsg cmd, out ))
 
         ProfileMsg inner ->
-            let
-                ( next, cmd, out ) =
-                    Page.Profile.update context inner model.profile
-            in
-            ( { model | profile = next }, Cmd.map ProfileMsg cmd, out )
+            Page.Profile.update context inner model.profile
+                |> (\( next, cmd, out ) -> ( { model | profile = next }, Cmd.map ProfileMsg cmd, out ))
 
         MemberMsg inner ->
-            let
-                ( next, cmd, out ) =
-                    Page.Member.update context inner model.member
-            in
-            ( { model | member = next }, Cmd.map MemberMsg cmd, out )
+            Page.Member.update context inner model.member
+                |> (\( next, cmd, out ) -> ( { model | member = next }, Cmd.map MemberMsg cmd, out ))
 
         NewMsg inner ->
-            let
-                ( next, cmd, out ) =
-                    Page.TenantNew.update context inner model.new
-            in
-            ( { model | new = next }, Cmd.map NewMsg cmd, out )
+            Page.TenantNew.update context inner model.new
+                |> (\( next, cmd, out ) -> ( { model | new = next }, Cmd.map NewMsg cmd, out ))
 
         InvitationsMsg inner ->
-            let
-                ( next, cmd, out ) =
-                    Page.Invitations.update context inner model.invitations
-            in
-            ( { model | invitations = next }, Cmd.map InvitationsMsg cmd, out )
+            Page.Invitations.update context inner model.invitations
+                |> (\( next, cmd, out ) -> ( { model | invitations = next }, Cmd.map InvitationsMsg cmd, out ))
 
         InviteMsg inner ->
-            let
-                ( next, cmd, out ) =
-                    Page.InviteMembers.update context inner model.invite
-            in
-            ( { model | invite = next }, Cmd.map InviteMsg cmd, out )
+            Page.InviteMembers.update context inner model.invite
+                |> (\( next, cmd, out ) -> ( { model | invite = next }, Cmd.map InviteMsg cmd, out ))
 
         ApiKeysMsg inner ->
-            let
-                ( next, cmd, out ) =
-                    Page.ApiKeys.update context inner model.apiKeys
-            in
-            ( { model | apiKeys = next }, Cmd.map ApiKeysMsg cmd, out )
+            Page.ApiKeys.update context inner model.apiKeys
+                |> (\( next, cmd, out ) -> ( { model | apiKeys = next }, Cmd.map ApiKeysMsg cmd, out ))
 
         FeaturesMsg inner ->
             Page.Features.update context inner model.features
                 |> (\( next, cmd, out ) -> ( { model | features = next }, Cmd.map FeaturesMsg cmd, out ))
 
         ApiRequestsMsg inner ->
-            let
-                ( next, cmd, out ) =
-                    Page.ApiRequests.update context inner model.apiRequests
-            in
-            ( { model | apiRequests = next }, Cmd.map ApiRequestsMsg cmd, out )
+            Page.ApiRequests.update context inner model.apiRequests
+                |> (\( next, cmd, out ) -> ( { model | apiRequests = next }, Cmd.map ApiRequestsMsg cmd, out ))
 
         ApiKeyNewMsg inner ->
-            let
-                ( next, cmd, out ) =
-                    Page.ApiKeyNew.update context inner model.apiKeyNew
-            in
-            ( { model | apiKeyNew = next }, Cmd.map ApiKeyNewMsg cmd, out )
+            Page.ApiKeyNew.update context inner model.apiKeyNew
+                |> (\( next, cmd, out ) -> ( { model | apiKeyNew = next }, Cmd.map ApiKeyNewMsg cmd, out ))
+
+        WebhooksMsg inner ->
+            Page.Webhooks.update context inner model.webhooks
+                |> (\( next, cmd, out ) -> ( { model | webhooks = next }, Cmd.map WebhooksMsg cmd, out ))
 
         RolesMsg inner ->
-            let
-                ( next, cmd, out ) =
-                    Page.Roles.update context inner model.roles
-            in
-            ( { model | roles = next }, Cmd.map RolesMsg cmd, out )
+            Page.Roles.update context inner model.roles
+                |> (\( next, cmd, out ) -> ( { model | roles = next }, Cmd.map RolesMsg cmd, out ))
 
         RoleMsg inner ->
-            let
-                ( next, cmd, out ) =
-                    Page.Role.update context inner model.role
-            in
-            ( { model | role = next }, Cmd.map RoleMsg cmd, out )
+            Page.Role.update context inner model.role
+                |> (\( next, cmd, out ) -> ( { model | role = next }, Cmd.map RoleMsg cmd, out ))
 
         SupportMsg inner ->
-            let
-                ( next, cmd, out ) =
-                    Page.SupportAccess.update context inner model.support
-            in
-            ( { model | support = next }, Cmd.map SupportMsg cmd, out )
+            Page.SupportAccess.update context inner model.support
+                |> (\( next, cmd, out ) -> ( { model | support = next }, Cmd.map SupportMsg cmd, out ))
 
         SessionsMsg inner ->
-            let
-                ( next, cmd, out ) =
-                    Page.Impersonations.update context inner model.sessions
-            in
-            ( { model | sessions = next }, Cmd.map SessionsMsg cmd, out )
+            Page.Impersonations.update context inner model.sessions
+                |> (\( next, cmd, out ) -> ( { model | sessions = next }, Cmd.map SessionsMsg cmd, out ))
 
         AuditMsg inner ->
-            let
-                ( next, cmd, out ) =
-                    Page.Audit.update context inner model.audit
-            in
-            ( { model | audit = next }, Cmd.map AuditMsg cmd, out )
+            Page.Audit.update context inner model.audit
+                |> (\( next, cmd, out ) -> ( { model | audit = next }, Cmd.map AuditMsg cmd, out ))
 
         TenantAuditMsg inner ->
-            let
-                ( next, cmd, out ) =
-                    Page.TenantAudit.update context inner model.tenantAudit
-            in
-            ( { model | tenantAudit = next }, Cmd.map TenantAuditMsg cmd, out )
+            Page.TenantAudit.update context inner model.tenantAudit
+                |> (\( next, cmd, out ) -> ( { model | tenantAudit = next }, Cmd.map TenantAuditMsg cmd, out ))
 
         SearchMsg inner ->
-            let
-                ( next, cmd, out ) =
-                    Page.Search.update context inner model.search
-            in
-            ( { model | search = next }, Cmd.map SearchMsg cmd, out )
+            Page.Search.update context inner model.search
+                |> (\( next, cmd, out ) -> ( { model | search = next }, Cmd.map SearchMsg cmd, out ))
 
         FlagsMsg inner ->
-            let
-                ( next, cmd, out ) =
-                    Page.FlagsArea.update context inner model.flags
-            in
-            ( { model | flags = next }, Cmd.map FlagsMsg cmd, out )
+            Page.FlagsArea.update context inner model.flags
+                |> (\( next, cmd, out ) -> ( { model | flags = next }, Cmd.map FlagsMsg cmd, out ))
 
         AppearanceMsg inner ->
             ( model, Cmd.none, Page.Appearance.update inner )
 
         EditMsg inner ->
-            let
-                ( next, cmd, out ) =
-                    Page.TenantEdit.update context inner model.edit
-            in
-            ( { model | edit = next }, Cmd.map EditMsg cmd, out )
+            Page.TenantEdit.update context inner model.edit
+                |> (\( next, cmd, out ) -> ( { model | edit = next }, Cmd.map EditMsg cmd, out ))
 
 
 view : Context -> Route -> Model -> { header : Html Msg, body : Html Msg }
@@ -678,6 +568,9 @@ view context route model =
 
         ApiKeyNewOf _ ->
             wrap ApiKeyNewMsg (Page.ApiKeyNew.view context model.apiKeyNew)
+
+        WebhooksOf _ ->
+            wrap WebhooksMsg (Page.Webhooks.view context model.webhooks)
 
         RolesOf _ ->
             wrap RolesMsg (Page.Roles.view context model.roles)
@@ -733,6 +626,9 @@ overlays context route model =
         ApiKeysOf _ ->
             List.map (Overlay.map ApiKeysMsg) (Page.ApiKeys.overlays context model.apiKeys)
 
+        WebhooksOf _ ->
+            List.map (Overlay.map WebhooksMsg) (Page.Webhooks.overlays context model.webhooks)
+
         FeaturesOf _ ->
             List.map (Overlay.map FeaturesMsg) (Page.Features.overlays context model.features)
 
@@ -774,25 +670,16 @@ refresh : Context -> Route -> List String -> Model -> ( Model, Cmd Msg, List Out
 refresh context route entities model =
     case shown context route of
         Dashboard ->
-            let
-                ( next, cmd, out ) =
-                    Page.Dashboard.enter context model.dashboard
-            in
-            ( { model | dashboard = next }, Cmd.map DashboardMsg cmd, out )
+            Page.Dashboard.enter context model.dashboard
+                |> (\( next, cmd, out ) -> ( { model | dashboard = next }, Cmd.map DashboardMsg cmd, out ))
 
         AuditOf ->
-            let
-                ( next, cmd, out ) =
-                    Page.Audit.refresh context model.audit
-            in
-            ( { model | audit = next }, Cmd.map AuditMsg cmd, out )
+            Page.Audit.refresh context model.audit
+                |> (\( next, cmd, out ) -> ( { model | audit = next }, Cmd.map AuditMsg cmd, out ))
 
         TenantAuditOf _ ->
-            let
-                ( next, cmd, out ) =
-                    Page.TenantAudit.refresh context model.tenantAudit
-            in
-            ( { model | tenantAudit = next }, Cmd.map TenantAuditMsg cmd, out )
+            Page.TenantAudit.refresh context model.tenantAudit
+                |> (\( next, cmd, out ) -> ( { model | tenantAudit = next }, Cmd.map TenantAuditMsg cmd, out ))
 
         _ ->
             ( model, Cmd.none, [] )

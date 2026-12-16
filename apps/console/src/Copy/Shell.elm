@@ -87,6 +87,9 @@ notificationTitle locale kind staff =
         "keyExpiring" ->
             Locale.pick locale { nb = "API-nøkkel utløper snart", en = "An API key is expiring" }
 
+        "endpointDisabled" ->
+            Locale.pick locale { nb = "Webhook-endepunkt slått av", en = "A webhook endpoint was disabled" }
+
         _ ->
             if String.isEmpty staff then
                 kind
@@ -111,6 +114,12 @@ notificationBody locale kind staff reason name =
             Locale.pick locale
                 { nb = "Nøkkelen " ++ name ++ " utløper om " ++ reason ++ " dager."
                 , en = "The key " ++ name ++ " expires in " ++ reason ++ " days."
+                }
+
+        "endpointDisabled" ->
+            Locale.pick locale
+                { nb = "Endepunktet " ++ name ++ " ble slått av automatisk (" ++ reason ++ ")."
+                , en = "The endpoint " ++ name ++ " was disabled automatically (" ++ reason ++ ")."
                 }
 
         _ ->

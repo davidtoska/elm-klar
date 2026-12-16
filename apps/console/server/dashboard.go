@@ -69,6 +69,16 @@ func computeTile(c *Ctx) (any, error) {
 			return nil, err
 		}
 		return map[string]any{"last24h": day, "errors24h": errs, "last7Days": week}, nil
+	case "webhooks":
+		var total, failed, waiting, off int
+		if err := c.DB.QueryRow(`SELECT COUNT(*), COALESCE(SUM(status='failed'),0), COALESCE(SUM(status IN ('pending','retrying')),0) FROM deliveries WHERE created_at>=?`,
+			stamp(now.Add(-24*time.Hour))).Scan(&total, &failed, &waiting); err != nil {
+			return nil, err
+		}
+		if err := c.DB.QueryRow(`SELECT COUNT(*) FROM webhook_endpoints WHERE status='disabled'`).Scan(&off); err != nil {
+			return nil, err
+		}
+		return map[string]any{"deliveries24h": total, "failed24h": failed, "waiting": waiting, "disabledEndpoints": off}, nil
 	}
 	return nil, c.NotFound()
 }

@@ -10,6 +10,7 @@ import Copy.FlagExtras as FlagExtra
 import Copy.Flags as FlagTexts
 import Copy.Requests as RequestTexts
 import Copy.Shell as Shell
+import Copy.Webhooks as WebhookTexts
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Locale exposing (Locale)
 import Url exposing (Url)
@@ -30,6 +31,7 @@ type Route
     | TenantApiKeys Int
     | TenantApiKeyNew Int
     | TenantApiRequests Int
+    | TenantWebhooks Int
     | TenantFeatures Int
     | TenantRoles Int
     | TenantRole Int Int
@@ -86,6 +88,9 @@ toString route =
 
         TenantApiKeyNew id ->
             "tenants/" ++ String.fromInt id ++ "/api-keys/new"
+
+        TenantWebhooks id ->
+            "tenants/" ++ String.fromInt id ++ "/webhooks"
 
         TenantFeatures id ->
             "tenants/" ++ String.fromInt id ++ "/features"
@@ -170,6 +175,7 @@ parser =
         , Parser.map TenantApiKeys (Parser.s "tenants" </> Parser.int </> Parser.s "api-keys")
         , Parser.map TenantApiKeyNew (Parser.s "tenants" </> Parser.int </> Parser.s "api-keys" </> Parser.s "new")
         , Parser.map TenantApiRequests (Parser.s "tenants" </> Parser.int </> Parser.s "api-requests")
+        , Parser.map TenantWebhooks (Parser.s "tenants" </> Parser.int </> Parser.s "webhooks")
         , Parser.map TenantFeatures (Parser.s "tenants" </> Parser.int </> Parser.s "features")
         , Parser.map TenantInviteNew (Parser.s "tenants" </> Parser.int </> Parser.s "invitations" </> Parser.s "new")
         , Parser.map TenantRoles (Parser.s "tenants" </> Parser.int </> Parser.s "roles")
@@ -232,6 +238,9 @@ title locale route =
 
         TenantApiKeyNew _ ->
             Copy.apiKeyNew locale
+
+        TenantWebhooks _ ->
+            WebhookTexts.title locale
 
         TenantFeatures _ ->
             FlagExtra.featuresTitle locale

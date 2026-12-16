@@ -168,6 +168,7 @@ entries context =
                 , whenTrue (allowed "member.read") (entry (Route.TenantInvitations id) Icon.mail Nothing)
                 , whenTrue (allowed "apikey.read") (entry (Route.TenantApiKeys id) Icon.key Nothing)
                 , whenTrue (allowed "apikey.read") (entry (Route.TenantApiRequests id) Icon.activity Nothing)
+                , whenTrue (allowed "webhook.read") (entry (Route.TenantWebhooks id) Icon.send Nothing)
                 , whenTrue (allowed "entitlement.read" || allowed "flag.read") (entry (Route.TenantFeatures id) Icon.flag Nothing)
                 , whenTrue (allowed "role.read") (entry (Route.TenantRoles id) Icon.shield Nothing)
                 , whenTrue (allowed "security.read") (entry (Route.TenantSupport id) Icon.lock Nothing)

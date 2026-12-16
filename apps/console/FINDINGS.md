@@ -125,3 +125,11 @@ Behaviour that moved with klar: sign-out answers 204; pages are `no-store`; a PO
   the keys in another order than the seeder: the hash is taken over the rule as a value now.
 - `Table.custom` with a `Button` per row (Remove, Revert to this, Add override) worked; no row menu was needed.
 - No KLAR GAP marker was needed for S15.
+
+## S16 (webhooks I)
+
+- A Go test file that sorts after `walk_test.go` cannot make `TestEveryRouteIsHit` see its routes (the files run in name order): the webhook tests are in `endpoints_test.go`.
+- `Tree` with `checkboxes` inside a `Drawer`, groups as branches and event types as leaves, worked; `checkedIds` also returns the branch ids, so the page drops the ones with the `group:` prefix.
+- `Table.progress` takes 0-100 and a NaN for no value (an endpoint with no finished delivery shows a dash).
+- The signing secret is kept out of the idempotency store by a second trigger (`webhook_secret_once`), the same workaround as for API keys (KLAR-GO GAP in the migration: no Ctx.NoReplay).
+- No KLAR GAP marker was needed in the Elm code for S16.

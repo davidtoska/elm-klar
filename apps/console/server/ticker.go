@@ -25,7 +25,10 @@ var steps = []step{
 	{name: "apikeys.expire", always: true, fn: stepExpireKeys},
 	{name: "apirequests.sweep", always: true, fn: stepSweepRequests},
 	{name: "apikeys.expiring", always: true, fn: stepKeyExpiring},
+	{name: "webhook.deliver", always: true, fn: stepDeliverDue},
+	{name: "webhook.oldSecrets", always: true, fn: stepOldSecrets},
 	{name: "apirequest", weight: 8, fn: stepAPIRequest},
+	{name: "webhook.event", weight: 2, fn: stepNewEvent},
 	{name: "member.signIn", weight: 6, fn: stepMemberSignIn},
 	{name: "invitation.accept", weight: 2, fn: stepAcceptInvitation},
 }

@@ -29,6 +29,7 @@ WHERE t.status IN ('trial','active','suspended') AND u.kind='member' AND u.activ
 	if n := ts.one(`SELECT COUNT(*) FROM users WHERE kind='member' AND tenant_id IS NULL`); n != 0 {
 		t.Errorf("%s: %d members without an organisation", label, n)
 	}
+	ts.checkWebhookInvariants(t)
 }
 
 func TestSimulate300StepsKeepsInvariants(t *testing.T) {

@@ -42,6 +42,9 @@ current maybeSession route =
         ( Just session, Route.TenantApiRequests id ) ->
             staffOr session Route.Tenants (Route.TenantApiRequests id)
 
+        ( Just session, Route.TenantWebhooks id ) ->
+            staffOr session Route.Tenants (Route.TenantWebhooks id)
+
         ( Just session, Route.TenantRoles id ) ->
             staffOr session Route.Tenants (Route.TenantRoles id)
 
@@ -148,6 +151,12 @@ entries settings maybeSession =
                                        )
                                     ++ (if allowed "apikey.read" session then
                                             [ item (Route.TenantApiKeys tenantId) Icon.key, item (Route.TenantApiRequests tenantId) Icon.activity ]
+
+                                        else
+                                            []
+                                       )
+                                    ++ (if allowed "webhook.read" session then
+                                            [ item (Route.TenantWebhooks tenantId) Icon.send ]
 
                                         else
                                             []
