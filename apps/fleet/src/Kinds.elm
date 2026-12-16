@@ -15,7 +15,7 @@ import Time
 
 orders : Time.Zone -> Time.Posix -> Lists.Kind Order
 orders zone now =
-    { name = "orders", path = Route.toPath Route.Orders, params = [ "status", "window", "from", "to", "depot" ], decoder = Api.orderDecoder, quick = Lists.quick zone now }
+    { name = "orders", path = Route.toPath Route.Orders, params = [ "status", "window", "from", "to", "depot", "customer" ], decoder = Api.orderDecoder, quick = Lists.quick zone now }
 
 
 customers : Lists.Kind Customers.Row

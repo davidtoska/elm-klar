@@ -1,4 +1,4 @@
-module Page.Customer exposing (Model, Msg, failure, open, overlays, update, view)
+module Page.Customer exposing (Model, Msg, failure, goTo, open, overlays, reload, update, view)
 
 {-| One customer (plan screen 8): four tiles for the last 90 days, orders per week for 26 weeks,
 the site addresses with how many orders use each, the recipient addresses, the customer's orders
@@ -31,11 +31,10 @@ import Klar.Money as Money
 import Klar.Overlay as Overlay
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
-import Klar.Settings as Settings
 import Klar.Stat as Stat
 import Klar.Table as Table
 import Klar.Theme as Theme
-import Time
+import Page.Customer.History as History
 import Ui
 import Ui.Detail as Detail
 
@@ -50,7 +49,6 @@ type alias Model =
     , sites : Table.State Int
     , recipientTable : Table.State Int
     , orderTable : Table.State Int
-    , trailTable : Table.State Int
     , dialog : ConfirmDialog.State
     , attempt : Ui.Attempt
     , seed : String
@@ -75,13 +73,14 @@ type Msg
     | Confirm
     | Deactivated (Result Failure Detail)
     | TableMsg Which Table.Msg
+    | WeekSelected Int
+    | Reload
 
 
 type Which
     = Sites
     | Recipients
     | OrdersTable
-    | Trail
 
 
 open : String -> Maybe String -> Int -> ( Model, Cmd Msg )
@@ -95,7 +94,6 @@ open seed flash id =
       , sites = Table.init "customer-sites"
       , recipientTable = Table.init "customer-recipients"
       , orderTable = Table.init "customer-orders"
-      , trailTable = Table.init "customer-trail"
       , dialog = ConfirmDialog.init "customer-dialog"
       , attempt = Nothing
       , seed = seed
@@ -131,6 +129,33 @@ loadOrders id page =
 loadRecipients : Int -> Cmd Msg
 loadRecipients id =
     Api.get ("/api/addresses?kind=recipient&customer=" ++ String.fromInt id) Customers.addressesDecoder GotRecipients
+
+
+{-| What Main sends when the live feed names this customer or its orders: every part is asked again
+and keeps its old rows on screen until the answer arrives.
+-}
+reload : Msg
+reload =
+    Reload
+
+
+{-| A week of the bars was chosen: the address of that customer's orders of those seven days (the
+orders list takes `customer`, `from` and `to` from its address).
+-}
+goTo : Msg -> Model -> Maybe String
+goTo msg model =
+    case msg of
+        WeekSelected index ->
+            Remote.toMaybe model.stats
+                |> Maybe.andThen (\stats -> List.head (List.drop index stats.weeks))
+                |> Maybe.andThen (\( day, _ ) -> Date.fromIso day)
+                |> Maybe.map
+                    (\monday ->
+                        "/orders?customer=" ++ String.fromInt model.id ++ "&from=" ++ Date.toIso monday ++ "&to=" ++ Date.toIso (Date.addDays 6 monday)
+                    )
+
+        _ ->
+            Nothing
 
 
 failure : Msg -> Maybe Failure
@@ -243,6 +268,14 @@ update ctx msg model =
                 Err f ->
                     ( { answered | dialog = ConfirmDialog.setFailed (Api.failureProblem f) answered.dialog }, Cmd.none )
 
+        WeekSelected _ ->
+            ( model, Cmd.none )
+
+        Reload ->
+            ( { model | detail = Remote.refresh model.detail, stats = Remote.refresh model.stats, orders = Remote.refresh model.orders, recipients = Remote.refresh model.recipients }
+            , Cmd.batch [ loadDetail model.id, loadStats model.id, loadOrders model.id model.ordersPage, loadRecipients model.id ]
+            )
+
         TableMsg which inner ->
             case which of
                 Sites ->
@@ -253,9 +286,6 @@ update ctx msg model =
 
                 OrdersTable ->
                     Table.update inner model.orderTable |> Tuple.mapBoth (\s -> { model | orderTable = s }) (Cmd.map (TableMsg OrdersTable))
-
-                Trail ->
-                    Table.update inner model.trailTable |> Tuple.mapBoth (\s -> { model | trailTable = s }) (Cmd.map (TableMsg Trail))
 
 
 swap : Result a b -> Result b a
@@ -417,6 +447,7 @@ weeklyChart ctx model =
         [ Chart.ariaLabel (Words.word ctx.locale "weekly")
         , Chart.id "chart-customer-weeks"
         , Chart.emptyText (Words.word ctx.locale "noData")
+        , Chart.onSelect WeekSelected
         , Chart.onRetry RetryStats
         , Chart.settings ctx.settings
         ]
@@ -458,7 +489,7 @@ detailBody ctx model detail =
     , Detail.card ctx (word "sites") [ sitesTable ctx model detail.sites ]
     , Detail.card ctx (word "recipients" ++ " (" ++ String.fromInt detail.recipientCount ++ ")") [ recipientsTable ctx model ]
     , Detail.card ctx (word "ordersSection") (ordersPart ctx model)
-    , Detail.card ctx (word "trail") [ trailTable ctx model detail ]
+    , Detail.card ctx (word "trail") [ History.view ctx detail.trail ]
     ]
 
 
@@ -548,25 +579,3 @@ ordersPart ctx model =
         Nothing ->
             Html.text ""
     ]
-
-
-trailTable : Context -> Model -> Detail -> Html Msg
-trailTable ctx model detail =
-    let
-        word =
-            Words.word ctx.locale
-    in
-    Table.view (TableMsg Trail)
-        [ Table.remote (Remote.Loaded (List.indexedMap Tuple.pair detail.trail))
-        , Table.rowId Ids.int Tuple.first
-        , Table.rowLabel (\( _, e ) -> e.summary)
-        , Table.columns
-            [ Table.text (Table.columnId "at") (word "edited") (\( _, e ) -> Settings.dateTime ctx.settings (Time.millisToPosix e.at)) []
-            , Table.text (Table.columnId "user") (word "name") (\( _, e ) -> e.userName) []
-            , Table.text (Table.columnId "summary") (word "trail") (\( _, e ) -> e.summary) [ Table.minWidth 220 ]
-            ]
-        , Table.ariaLabel (word "trail")
-        , Table.emptyState [ EmptyState.title (word "trail") ]
-        , Table.settings ctx.settings
-        ]
-        model.trailTable

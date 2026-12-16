@@ -8,6 +8,7 @@ a draft (the sequence editor, the order form) and the driver's run sheet are not
 
 import Api
 import Api.Exceptions as ApiExceptions
+import CustomerPages
 import Klar.Remote as Remote
 import Lists
 import Live
@@ -71,6 +72,12 @@ refresh route entities =
 
         Route.Orders ->
             only (named [ "order", "stop" ]) (OrdersMsg Lists.Refresh)
+
+        Route.Customers ->
+            only (named [ "customer" ]) (CustomersMsg CustomerPages.refreshList)
+
+        Route.CustomerShow _ ->
+            only (named [ "customer", "order" ]) (CustomersMsg CustomerPages.reloadDetail)
 
         Route.OrderShow _ ->
             only (named [ "order", "stop", "exception" ]) (OrderMsg PageOrder.reload)

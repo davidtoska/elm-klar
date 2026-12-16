@@ -1,4 +1,4 @@
-module Api.Customers exposing (AddressRow, Detail, Hit, Row, Site, Stats, TrailEntry, addressesDecoder, addressesUrl, detailDecoder, hitsDecoder, rowDecoder, searchUrl, statsDecoder)
+module Api.Customers exposing (AddressRow, Change, Detail, Hit, Row, Site, Stats, TrailEntry, addressesDecoder, addressesUrl, detailDecoder, hitsDecoder, rowDecoder, searchUrl, statsDecoder)
 
 {-| What the order form asks for besides the order: the customers that match what the person
 types (`Select.serverSearch`, at most 25) and the addresses of one customer.
@@ -124,7 +124,13 @@ type alias Site =
 
 
 type alias TrailEntry =
-    { at : Int, userName : String, summary : String }
+    { id : Int, at : Int, userName : String, action : String, summary : String, changes : List Change }
+
+
+{-| One field an edit changed, as the server wrote it in the audit detail (`from` and `to` as text).
+-}
+type alias Change =
+    { field : String, from : String, to : String }
 
 
 type alias Detail =
@@ -188,11 +194,27 @@ detailDecoder =
         rowDecoder
         (D.field "addresses" (D.list siteDecoder))
         (D.field "recipientCount" D.int)
-        (D.field "trail"
-            (D.list
-                (D.map3 TrailEntry (D.field "at" D.int) (D.field "userName" D.string) (D.field "summary" D.string))
-            )
-        )
+        (D.field "trail" (D.list trailEntryDecoder))
+
+
+trailEntryDecoder : Decoder TrailEntry
+trailEntryDecoder =
+    D.succeed TrailEntry
+        |> required "id" D.int
+        |> required "at" D.int
+        |> required "userName" D.string
+        |> required "action" D.string
+        |> required "summary" D.string
+        |> required "detail" (D.oneOf [ D.field "changes" (D.list changeDecoder), D.succeed [] ])
+
+
+changeDecoder : Decoder Change
+changeDecoder =
+    let
+        text =
+            D.oneOf [ D.string, D.map String.fromInt D.int ]
+    in
+    D.map3 Change (D.field "field" D.string) (D.field "from" text) (D.field "to" text)
 
 
 statsDecoder : Decoder Stats

@@ -1,4 +1,4 @@
-module CustomerPages exposing (Env, Model, Msg, Step, dirty, enter, init, overlays, update, view)
+module CustomerPages exposing (Env, Model, Msg, Step, dirty, enter, init, overlays, refreshList, reloadDetail, update, view)
 
 {-| The customer screens as Main sees them (plan screens 7-9): the list, one customer and the
 form. Main holds one `Model`, hands it an `Env` and takes back a `Step`: the new model, what a
@@ -32,6 +32,20 @@ type Msg
     = ListMsg (Lists.Msg Customers.Row)
     | DetailMsg Customer.Msg
     | FormMsg CustomerForm.Msg
+
+
+{-| The live feed named customers: the list asks again and keeps its rows on screen.
+-}
+refreshList : Msg
+refreshList =
+    ListMsg Lists.Refresh
+
+
+{-| The live feed named this customer or its orders.
+-}
+reloadDetail : Msg
+reloadDetail =
+    DetailMsg Customer.reload
 
 
 {-| The seed of the idempotency keys and where the list's address stands.
@@ -120,7 +134,7 @@ update env ctx msg model =
                         step =
                             idle env { model | detail = Just next } (Cmd.map DetailMsg cmd)
                     in
-                    { step | expired = Customer.failure inner }
+                    { step | expired = Customer.failure inner, go = Customer.goTo inner page }
 
                 Nothing ->
                     idle env model Cmd.none

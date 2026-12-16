@@ -7,6 +7,7 @@ module Page.CustomerForm.Declaration exposing
     , encode
     , fields
     , fill
+    , fillSite
     , form
     , valuesOf
     )

@@ -221,7 +221,9 @@ where, workaround. Slice 1 and 2 only; extend as the app grows.
 
 ## F21 Customers (16 Dec 2026)
 
-- KLAR GAP: the customer form's 409 does not use `ConflictResolver` (same reason as finding 138: it compares text only, and the form has rows and a masked field). The page keeps the draft, says someone else changed the customer, and "Take the latest version" fetches theirs as the new base so the next save carries their version. A `Form.conflictField` would let it show both versions per field.
+- Fixed 17 Dec 2026: the customer form's 409 uses `ConflictResolver.fieldWith` per scalar and per stored row, with `resolvedValue` and `Form.fillRows` (the library recipe "A Klar.Form with rows after a 409"). The order form (`Page.OrderForm.Conflict`) still has its text workaround (finding 138); its next slice can use `fieldWith` too.
+- The Fleet pages asked for `/favicon.ico` and the 404 reached the console of a browser case at random: `public/index.html` now has an empty data-URL icon.
+- The orders list takes `customer` as a list parameter (`Kinds.orders`), but the screen does not say that the list is narrowed to a customer; a chip for it belongs to the saved-views slice (F22).
 - `Spec.rows` has no hidden field, so a stored address row carries its server id in an ordinary text field (`rowId`) that the form never draws; `Declaration.encode` sends it as `id`. A `Spec.hidden` would remove that.
 - The DOM id of a row's field counts from 1 (`customer-addresses-1-postal-code`) while the server's path for the same row counts from 0 (`addresses.0.postalCode`); `Spec.serverKey "addresses"` maps one to the other correctly, but a browser test must use the DOM id.
 - `ConfirmDialog.consequences` takes a list of lines, not a string.

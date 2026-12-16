@@ -21,10 +21,12 @@ import Api.Customers as Customers exposing (Detail)
 import Context exposing (Context)
 import Copy.Customers as Words
 import Html exposing (Html)
+import Html.Attributes
 import Json.Encode as E
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Card as Card
+import Klar.ConflictResolver as ConflictResolver
 import Klar.Form as Form
 import Klar.Form.Layout as FormLayout
 import Klar.Form.Submission as Submission
@@ -36,6 +38,7 @@ import Klar.Select as Select
 import Klar.TextArea as TextArea
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
+import Page.CustomerForm.Conflict as Conflict
 import Page.CustomerForm.Declaration as Declaration exposing (SiteFields, fields, form)
 import Ui
 import Ui.FormFrame as FormFrame
@@ -51,8 +54,9 @@ type alias Model =
     , form : Form.State ()
     , base : Remote Detail
     , depots : Remote (List Api.Depot)
-    , conflicted : Bool
-    , taken : Bool
+    , latest : Remote Detail
+    , conflict : ConflictResolver.State
+    , merged : Bool
     , attempt : Ui.Attempt
     , seed : String
     , counter : Int
@@ -67,8 +71,10 @@ type Msg
     | RetryDepots
     | Save
     | Saved Submission.Ticket (Result Failure Detail)
-    | TakeLatest
     | GotLatest (Result Failure Detail)
+    | RetryLatest
+    | ConflictMsg ConflictResolver.Msg
+    | Merged (List ( String, Maybe String ))
 
 
 init : String -> Mode -> ( Model, Cmd Msg )
@@ -83,8 +89,9 @@ init seed mode =
                 Edit _ ->
                     Remote.Loading
       , depots = Remote.Loading
-      , conflicted = False
-      , taken = False
+      , latest = Remote.NotAsked
+      , conflict = ConflictResolver.init "customer-conflict"
+      , merged = False
       , attempt = Nothing
       , seed = seed
       , counter = 0
@@ -212,25 +219,60 @@ update ctx msg model =
             in
             case result of
                 Ok detail ->
-                    ( { answered | form = Form.markClean state, base = Remote.Loaded detail, attempt = Nothing, conflicted = False }, Cmd.map FormMsg cmd )
+                    ( { answered | form = Form.markClean state, base = Remote.Loaded detail, attempt = Nothing, latest = Remote.NotAsked, merged = False }, Cmd.map FormMsg cmd )
 
                 Err f ->
-                    ( { answered | conflicted = f.status == 409 && f.code == "conflict", taken = False }, Cmd.map FormMsg cmd )
+                    case ( f.status == 409 && f.code == "conflict", model.mode ) of
+                        ( True, Edit id ) ->
+                            ( { answered | latest = Remote.refresh model.latest, merged = False }, Cmd.batch [ Cmd.map FormMsg cmd, loadDetail id GotLatest ] )
 
-        TakeLatest ->
+                        _ ->
+                            ( answered, Cmd.map FormMsg cmd )
+
+        GotLatest result ->
+            case ( result, Remote.toMaybe model.base ) of
+                ( Ok theirs, Just loaded ) ->
+                    let
+                        clashes =
+                            Conflict.conflictFields ctx.locale loaded model.form theirs
+                                |> List.filter (\f -> Result.toMaybe (ConflictResolver.resolved Conflict.ids [ f ] model.conflict) == Nothing)
+                    in
+                    if List.isEmpty clashes then
+                        -- nothing clashes: take in what the other person changed and keep the draft's own changes
+                        ( { model | form = Conflict.merge ctx.locale loaded theirs model.conflict model.form, base = Remote.Loaded theirs, latest = Remote.NotAsked, merged = True }, Cmd.none )
+
+                    else
+                        ( { model | latest = Remote.settle model.latest (Ok theirs) }, Cmd.none )
+
+                _ ->
+                    ( { model | latest = Remote.settle model.latest (problem result) }, Cmd.none )
+
+        RetryLatest ->
             case model.mode of
                 Edit id ->
-                    ( model, loadDetail id GotLatest )
+                    ( { model | latest = Remote.refresh model.latest }, loadDetail id GotLatest )
 
                 Create ->
                     ( model, Cmd.none )
 
-        GotLatest result ->
-            case result of
-                Ok theirs ->
-                    ( { model | base = Remote.Loaded theirs, conflicted = False, taken = True }, Cmd.none )
+        ConflictMsg inner ->
+            ConflictResolver.update inner model.conflict
+                |> Tuple.mapBoth (\conflict -> { model | conflict = conflict }) (Cmd.map ConflictMsg)
 
-                Err _ ->
+        Merged _ ->
+            case ( Remote.toMaybe model.latest, Remote.toMaybe model.base ) of
+                ( Just theirs, Just loaded ) ->
+                    ( { model
+                        | form = Conflict.merge ctx.locale loaded theirs model.conflict model.form
+                        , base = Remote.Loaded theirs
+                        , latest = Remote.NotAsked
+                        , conflict = ConflictResolver.reset model.conflict
+                        , merged = True
+                      }
+                    , Cmd.none
+                    )
+
+                _ ->
                     ( model, Cmd.none )
 
 
@@ -251,7 +293,7 @@ save ctx model =
             Form.submit ctx.locale form model.form
 
         next =
-            { model | form = attempt.state, taken = False }
+            { model | form = attempt.state, merged = False }
     in
     case attempt.request of
         Nothing ->
@@ -341,6 +383,41 @@ siteCard ctx model bound i row =
         ]
 
 
+conflictView : Context -> Model -> Html Msg
+conflictView ctx model =
+    let
+        locale =
+            ctx.locale
+
+        s =
+            ctx.settings
+
+        draft =
+            model.form
+    in
+    case ( model.latest, Remote.toMaybe model.base ) of
+        ( Remote.NotAsked, _ ) ->
+            Html.text ""
+
+        ( latest, loaded ) ->
+            Html.div [ Html.Attributes.id "customer-conflict-view" ]
+                [ Alert.view [ Alert.tone Theme.Warning, Alert.polite, Alert.id "customer-conflict-alert", Alert.title (Words.word locale "conflictTitle"), Alert.settings s ] (Words.word locale "conflictBody")
+                , ConflictResolver.view ConflictMsg
+                    [ ConflictResolver.onApply Merged, ConflictResolver.onRetry RetryLatest, ConflictResolver.settings s ]
+                    { label = Words.word locale "conflictTitle"
+                    , ids = Conflict.ids
+                    , fields =
+                        case loaded of
+                            Just base ->
+                                Remote.map (Conflict.conflictFields locale base draft) latest
+
+                            Nothing ->
+                                Remote.map (\_ -> []) latest
+                    }
+                    model.conflict
+                ]
+
+
 formView : Context -> Model -> String -> Html Msg
 formView ctx model back =
     let
@@ -363,19 +440,9 @@ formView ctx model back =
             Remote.Loaded (List.map (\code -> Select.option code (Words.word locale code)) [ "standard", "priority" ])
     in
     Html.div []
-        [ if model.conflicted then
-            Alert.view [ Alert.tone Theme.Warning, Alert.polite, Alert.id "customer-conflict", Alert.title (Words.word locale "conflictTitle"), Alert.settings s ]
-                (Words.word locale "conflictBody")
-
-          else
-            Html.text ""
-        , if model.conflicted then
-            Button.view [ Button.secondary, Button.id "customer-take-latest", Button.onClick TakeLatest, Button.settings s ] (Words.word locale "takeLatest")
-
-          else
-            Html.text ""
-        , if model.taken then
-            Alert.view [ Alert.tone Theme.Info, Alert.polite, Alert.settings s ] (Words.word locale "latestTaken")
+        [ conflictView ctx model
+        , if model.merged then
+            Alert.view [ Alert.tone Theme.Info, Alert.polite, Alert.id "customer-merged", Alert.settings s ] (Words.word locale "latestTaken")
 
           else
             Html.text ""
