@@ -20,6 +20,7 @@ import Page.Clashes
 import Page.Course
 import Page.CourseForm
 import Page.Courses
+import Page.Gradebook
 import Page.GradebookSetup
 import Page.Gradebooks
 import Page.Guardian
@@ -74,6 +75,7 @@ type Page
     | AttendanceReportPage Page.AttendanceReport.Model
     | GradebooksPage Page.Gradebooks.Model
     | GradebookSetupPage Page.GradebookSetup.Model
+    | GradebookPage Page.Gradebook.Model
     | RegisterPage Page.Register.Model
     | SectionsPage Page.Sections.Model
     | SectionPage Page.Section.Model
@@ -137,6 +139,7 @@ type Msg
     | AttendanceReportMsg Page.AttendanceReport.Msg
     | GradebooksMsg Page.Gradebooks.Msg
     | GradebookSetupMsg Page.GradebookSetup.Msg
+    | GradebookMsg Page.Gradebook.Msg
     | RegisterMsg Page.Register.Msg
     | SectionsMsg Page.Sections.Msg
     | SectionMsg Page.Section.Msg

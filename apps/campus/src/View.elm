@@ -24,6 +24,7 @@ import Page.Clashes
 import Page.Course
 import Page.CourseForm
 import Page.Courses
+import Page.Gradebook
 import Page.GradebookSetup
 import Page.Gradebooks
 import Page.Guardian
@@ -213,6 +214,9 @@ viewOpen model context =
 
         ( _, GradebooksPage page ) ->
             Html.map GradebooksMsg (Page.Gradebooks.view context page)
+
+        ( _, GradebookPage page ) ->
+            Html.map GradebookMsg (Page.Gradebook.view context page)
 
         ( _, GradebookSetupPage page ) ->
             Html.map GradebookSetupMsg (Page.GradebookSetup.view context page)

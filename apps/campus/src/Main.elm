@@ -28,6 +28,7 @@ import Page.Clashes
 import Page.Course
 import Page.CourseForm
 import Page.Courses
+import Page.Gradebook
 import Page.GradebookSetup
 import Page.Gradebooks
 import Page.Guardian
@@ -280,6 +281,9 @@ update msg model =
                         CourseFormPage _ ->
                             update (CourseFormMsg Page.CourseForm.save) next
 
+                        GradebookPage _ ->
+                            update (GradebookMsg Page.Gradebook.save) next
+
                         GradebookSetupPage _ ->
                             update (GradebookSetupMsg Page.GradebookSetup.save) next
 
@@ -365,6 +369,16 @@ update msg model =
 
         ( GradebooksMsg inner, GradebooksPage page ) ->
             withContext model (\context -> embed GradebooksPage GradebooksMsg (Page.Gradebooks.update context inner page) model)
+
+        ( GradebookMsg inner, GradebookPage page ) ->
+            withContext model
+                (\context ->
+                    let
+                        ( next, cmd, effect ) =
+                            Page.Gradebook.update context inner page
+                    in
+                    embed GradebookPage GradebookMsg ( next, cmd, effect ) { model | guard = LeaveGuard.setDirty "gradebook" (Page.Gradebook.isDirty next) model.guard }
+                )
 
         ( GradebookSetupMsg inner, GradebookSetupPage page ) ->
             withContext model

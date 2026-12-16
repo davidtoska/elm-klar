@@ -19,6 +19,7 @@ import Page.Clashes
 import Page.Course
 import Page.CourseForm
 import Page.Courses
+import Page.Gradebook
 import Page.GradebookSetup
 import Page.Gradebooks
 import Page.Guardian
@@ -284,6 +285,9 @@ enter model =
 
                     Route.Gradebooks ->
                         Page.Gradebooks.init context |> openWith GradebooksPage GradebooksMsg open
+
+                    Route.Gradebook id ->
+                        Page.Gradebook.init context nonce id |> openWith GradebookPage GradebookMsg open
 
                     Route.GradebookSetup id ->
                         Page.GradebookSetup.init context nonce id |> openWith GradebookSetupPage GradebookSetupMsg open

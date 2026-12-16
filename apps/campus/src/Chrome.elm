@@ -189,6 +189,9 @@ formShortcuts env =
         Route.Register _ ->
             [ saveShortcut locale ]
 
+        Route.Gradebook _ ->
+            [ saveShortcut locale ]
+
         Route.StudentNew ->
             [ saveShortcut locale ]
 

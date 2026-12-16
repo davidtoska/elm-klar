@@ -189,4 +189,12 @@ The plan puts Yusuf Farah (11B) in Physics 11-1, but the core enrolment by group
 - The setup PUT names an assessment's category by the position of the category row. Moving or removing a category row in the form changes the positions, so a person who reorders categories must check the assessments' category selects; a stable key per row would need a hidden id the form cannot give a new row. Categories have no move buttons for this reason.
 - The row ids and versions travel as unrendered number fields of the rows (`Spec.number` with no control), because a row's handle is the only thing that moves with it.
 - Deviation: removing an assessment with scores is answered 409 `hasScores`; the page shows an alert and a button that saves again with `confirmDelete`, not `ConfirmDialog.typeToConfirm`.
-- `Page.Student` is at 800 lines; the next tab needs a split.
+- `Page.Student` was at 800 lines; split in S16 (`Page.StudentParts` holds the identity rows, the address and the dash; 771 lines now).
+
+## S16 notes (B23)
+
+- `PUT /api/sections/{id}/scores` reads `pointsX10` as a float so that a typed 52.5 is a field problem (`cells.0.pointsX10`, 422), not unreadable JSON (400). An empty cell that never existed is not written.
+- The grid's columns follow the category filter, and `Grid.changes` knows only the columns in the attributes: a typed cell of a column that left the grid would be forgotten. The page therefore disables the category control while cells are unsaved ("Save first to change category").
+- Average, Mark and Flags are `Grid.computed` columns: they read the row with the typed values written in, so Average and Mark follow the typing (the plan said they show the saved row until the save; the figure is `Grading`'s, the same as the server's, and the browser case compares them to the API after a save).
+- A 409 `conflict` keeps the typed text, reloads the saved figures (new versions) and shows "Changed on the server" with "Discard my changes"; pressing Save again keeps the person's values. The per-cell resolver is S17.
+- Scoring.elm holds the preview arithmetic that is not in Grading (class average, flags text, the one-decimal rule); ScoringTest has 10 cases.

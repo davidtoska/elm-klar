@@ -41,6 +41,7 @@ import Klar.Theme as Theme
 import Page.GuardianColumns as GuardianColumns
 import Page.StudentAttendance as Attendance
 import Page.StudentGrades as Grades
+import Page.StudentParts exposing (address, dash, identityItems)
 import Route
 import Ui exposing (Effect(..))
 import WeekPlan
@@ -763,36 +764,6 @@ overview context model student =
                     )
                 ]
             ]
-
-
-identityItems : Settings.Settings -> Student -> List (DescriptionList.Item msg)
-identityItems settings student =
-    let
-        locale =
-            Settings.locale settings
-    in
-    [ DescriptionList.text (People.number locale) student.number
-    , DescriptionList.text (People.name locale) (student.firstName ++ " " ++ student.lastName)
-    , DescriptionList.text (People.yearLabel locale) (String.fromInt student.yearLevel)
-    , DescriptionList.text (People.groupLabel locale) (dash student.group)
-    ]
-
-
-dash : String -> String
-dash text =
-    if String.isEmpty text then
-        "–"
-
-    else
-        text
-
-
-address : Api.People.Detail -> String
-address detail =
-    [ detail.address, String.join " " (List.filter (not << String.isEmpty) [ detail.postalCode, detail.city ]) ]
-        |> List.filter (not << String.isEmpty)
-        |> String.join ", "
-        |> dash
 
 
 guardianIds : Ids.Ids Int

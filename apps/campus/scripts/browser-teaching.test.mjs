@@ -323,7 +323,9 @@ test('gradebooks: the list has Mathematics 10-2, the setup shows the weight sum 
   await signIn(page, server.url, people.ingrid, '/gradebook');
   await see(page, 'Mathematics 10-2');
   await see(page, 'Open');
-  await page.click(`a[href="/gradebook/${row.id}/setup"]`);
+  await page.click(`a[href="/gradebook/${row.id}"]`);
+  await see(page, 'Scores: Mathematics 10-2');
+  await page.click('#gradebook-setup');
   await see(page, 'Sum of weights');
   await page.wait(`document.body.innerText.includes('100 %')`, 'the weight sum of 100');
   const before = (await api(server.url, ingrid, 'GET', `/api/sections/${row.id}/gradebook`)).body;
@@ -337,5 +339,75 @@ test('gradebooks: the list has Mathematics 10-2, the setup shows the weight sum 
   await page.evaluate(`[...document.querySelectorAll('[role=tab]')].find((t) => t.innerText.trim() === 'Grades').click()`);
   await see(page, 'Running percent');
   await see(page, 'Mathematics 10-2');
+  assert.deepEqual(problems(page, expected), []);
+});
+
+// ---- J3 the gradebook grid (S16)
+
+const gridCell = (row, column) => `document.querySelectorAll('#gradebook-grid [role=row]')[${row}].querySelectorAll('[role=gridcell]')[${column}]`;
+const columnOfHeader = (title) => page.evaluate(`[...document.querySelectorAll('#gradebook-grid [role=columnheader]')].findIndex((h) => h.innerText.includes(${JSON.stringify(title)}))`);
+
+const clickGradeCell = async (row, column) => {
+  const spot = await page.evaluate(`(() => { ${gridCell(row, column)}.scrollIntoView({ block: 'center', inline: 'center' }); const r = ${gridCell(row, column)}.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+  await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...spot, button: 'left', clickCount: 1 });
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...spot, button: 'left', clickCount: 1 });
+  await page.evaluate('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))');
+};
+
+test('J3 gradebook: type three scores, paste five whole numbers into Test 4, 8 unsaved, Save; Average and Mark equal the API; a score over the maximum disables Save', { timeout: 150000 }, async () => {
+  const ingrid = await apiSignIn(server.url, people.ingrid);
+  const row = (await api(server.url, ingrid, 'GET', '/api/gradebooks')).body.items.find((r) => r.name === 'Mathematics 10-2');
+  await signIn(page, server.url, people.ingrid, `/gradebook/${row.id}`);
+  await see(page, 'Scores: Mathematics 10-2');
+  await page.wait('document.querySelectorAll("#gradebook-grid [role=gridcell]").length > 20', 'the grid rows');
+  assert.equal(await page.evaluate('document.querySelector("#gradebook-save").disabled'), true, 'Save is disabled with nothing typed');
+  const test3 = await columnOfHeader('Test 3');
+  const test4 = await columnOfHeader('Test 4');
+  assert.ok(test3 > 0 && test4 > 0, 'columns for Test 3 and Test 4');
+
+  // three typed scores in Test 3, rows 1 to 3
+  await clickGradeCell(1, test3);
+  for (const digit of ['1', '2', '3']) {
+    await typeKey(digit);
+    await page.key('Enter');
+  }
+  await page.wait(`document.querySelector('#gradebook-status').innerText.includes('3 unsaved cells')`, 'three unsaved cells');
+
+  // the paste of five whole numbers into Test 4 from its first cell
+  await clickGradeCell(1, test4);
+  await page.evaluate(`(() => { const t = document.activeElement; t.value = '12\\n14\\n16\\n18\\n20'; t.dispatchEvent(new InputEvent('input', { inputType: 'insertFromPaste', bubbles: true })); })()`);
+  await see(page, 'Pasted 5 cells');
+  await page.wait(`document.querySelector('#gradebook-status').innerText.includes('8 unsaved cells')`, 'eight unsaved cells');
+  assert.ok((await page.evaluate(`document.querySelector('#gradebook-status').innerText`)).includes('Class average after save'), 'the status line carries the class preview');
+
+  // a score over the maximum: the grid's own problem, Save disabled
+  await clickGradeCell(6, test4);
+  await typeKey('9');
+  await typeKey('9');
+  await typeKey('9');
+  await page.key('Enter');
+  await page.wait('document.querySelector("#gradebook-save").disabled === true', 'Save disabled for 999');
+  await page.key('z', ctrl);
+  await page.wait('document.querySelector("#gradebook-save").disabled === false', 'Save enabled after undo');
+
+  await page.key('s', ctrl);
+  await see(page, 'Scores saved');
+  await page.wait(`document.querySelector('#gradebook-status').innerText.includes('No unsaved cells')`, 'nothing unsaved after the save');
+  const gb = (await api(server.url, ingrid, 'GET', `/api/sections/${row.id}/gradebook`)).body;
+  const test4id = gb.assessments.find((a) => a.title === 'Test 4').id;
+  const scored = gb.students.filter((s) => s.scores.some((c) => c.assessmentId === test4id && c.pointsX10 !== null));
+  assert.equal(scored.length, 5, 'five Test 4 scores on the server');
+  assert.equal(scored[0].scores.find((c) => c.assessmentId === test4id).pointsX10, 120);
+
+  // Average and Mark on screen equal the server's values for every row
+  const average = await columnOfHeader('Average');
+  const mark = await columnOfHeader('Mark');
+  const shown = await page.evaluate(`[...document.querySelectorAll('#gradebook-grid [role=row]')].slice(1).map((r) => { const c = r.querySelectorAll('[role=gridcell]'); return [c[${average}].innerText.trim(), c[${mark}].innerText.trim()]; })`);
+  assert.equal(shown.length, gb.students.length);
+  gb.students.forEach((s, i) => {
+    const percent = s.percentBp === null ? '' : `${(s.shownTenths / 10).toFixed(1)} %`;
+    assert.deepEqual(shown[i], [percent, s.mark], `row ${i}: ${s.firstName} ${s.lastName}`);
+  });
+  assert.deepEqual(await checkPage(page), []);
   assert.deepEqual(problems(page, expected), []);
 });

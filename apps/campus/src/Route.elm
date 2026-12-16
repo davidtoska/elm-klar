@@ -40,6 +40,7 @@ type Route
     | SectionRoster Int
     | Gradebooks
     | GradebookSetup Int
+    | Gradebook Int
     | Search
     | Portal
     | Settings
@@ -150,6 +151,9 @@ permission route =
         GradebookSetup _ ->
             Just "gradebook.write"
 
+        Gradebook _ ->
+            Just "gradebook.read"
+
         Search ->
             Just "student.read"
 
@@ -212,7 +216,10 @@ section route =
         SectionRoster _ ->
             Sections
 
-        GradebookSetup _ ->
+        GradebookSetup id ->
+            Gradebook id
+
+        Gradebook _ ->
             Gradebooks
 
         other ->
@@ -305,6 +312,9 @@ toString route =
         GradebookSetup id ->
             "gradebook/" ++ String.fromInt id ++ "/setup"
 
+        Gradebook id ->
+            "gradebook/" ++ String.fromInt id
+
         Search ->
             "search"
 
@@ -367,6 +377,7 @@ parser =
         , Parser.map SectionRoster (Parser.s "sections" </> Parser.int </> Parser.s "roster")
         , Parser.map Gradebooks (Parser.s "gradebook")
         , Parser.map GradebookSetup (Parser.s "gradebook" </> Parser.int </> Parser.s "setup")
+        , Parser.map Gradebook (Parser.s "gradebook" </> Parser.int)
         , Parser.map Search (Parser.s "search")
         , Parser.map Portal (Parser.s "portal")
         , Parser.map Settings (Parser.s "settings")
@@ -482,6 +493,9 @@ title locale route =
 
         GradebookSetup _ ->
             Locale.pick locale { nb = "Kategorier og vurderinger", en = "Categories and assessments" }
+
+        Gradebook _ ->
+            Locale.pick locale { nb = "Poeng", en = "Scores" }
 
         Search ->
             Locale.pick locale { nb = "Søk", en = "Search" }

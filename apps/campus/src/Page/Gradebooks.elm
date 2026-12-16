@@ -123,7 +123,7 @@ columns context =
         (tx "Seksjon" "Section")
         .name
         [ Table.minWidth 170
-        , Table.cell (\r -> ListKit.link settings (Route.GradebookSetup r.id) r.name)
+        , Table.cell (\r -> ListKit.link settings (Route.Gradebook r.id) r.name)
         ]
     , Table.text (Table.columnId "teachers") (tx "Lærere" "Teachers") .teachers [ Table.minWidth 160 ]
     , Table.text (Table.columnId "students") (tx "Elever" "Students") (.students >> String.fromInt) [ Table.width 90 ]

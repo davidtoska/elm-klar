@@ -6,6 +6,8 @@ module Api.Gradebook exposing
     , StudentAssessment
     , StudentGrades
     , StudentSection
+    , assessmentDecoder
+    , categoryDecoder
     , decoder
     , rowDecoder
     , studentGradesDecoder
