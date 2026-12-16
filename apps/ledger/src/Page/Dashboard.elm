@@ -1,17 +1,19 @@
 module Page.Dashboard exposing (Model, Msg, init, update, view)
 
-{-| The dashboard: key figures, revenue against expenses by month (a chart on a time axis),
-receivables by age (a bar chart) and the periods that are still open. Each part loads on its
-own, so one failure does not hide the rest, and each has its own retry.
+{-| The dashboard (S18, screen 2): six tiles, four charts and the "For you" card. Every tile and
+every chart is its own request with its own retry, so one failure hides nothing else. A user who
+may not read the ledger (sales) asks for the receivables and "For you" only. An empty company
+gets an empty state with two actions in place of the charts.
 -}
 
 import Api
-import Api.Json
-import Api.Reports
+import Api.Dashboard as D
 import Copy
+import Copy.Dashboard as T
 import Copy.Reports as Reports
 import Html exposing (Html)
-import Klar
+import Json.Decode exposing (Decoder)
+import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Chart as Chart
 import Klar.Date as Date
@@ -19,7 +21,8 @@ import Klar.EmptyState as EmptyState
 import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.ListItem as ListItem
-import Klar.Money as Money
+import Klar.Locale as Locale
+import Klar.Money as Money exposing (Money)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Settings as Settings exposing (Settings)
@@ -27,80 +30,294 @@ import Klar.Stat as Stat
 import Klar.Theme as Theme
 import Route
 import Ui exposing (Effect(..))
+import Url.Builder
 
 
 type alias Model =
-    { figures : Remote Api.Reports.Dashboard
-    , periods : Remote ( List Api.Reports.Period, Int )
+    { ledger : Bool
+    , cash : Remote D.Cash
+    , receivables : Remote D.Receivables
+    , vat : Remote D.Vat
+    , result : Remote D.ResultTile
+    , bank : Remote D.Bank
+    , invoiced : Remote D.Invoiced
+    , months : Remote D.Months
+    , aged : Remote D.Aged
+    , forecast : Remote D.Forecast
+    , classes : Remote D.Classes
+    , forYou : Remote D.ForYou
     }
 
 
+type Tile
+    = TCash
+    | TReceivables
+    | TVat
+    | TResult
+    | TBank
+    | TInvoiced
+    | TMonths
+    | TAged
+    | TForecast
+    | TClasses
+    | TForYou
+
+
 type Msg
-    = GotFigures (Result Api.Failure Api.Reports.Dashboard)
-    | GotPeriods (Result Api.Failure ( List Api.Reports.Period, Int ))
-    | ReloadFigures
-    | ReloadPeriods
-    | NoOp
+    = GotCash (Result Api.Failure D.Cash)
+    | GotReceivables (Result Api.Failure D.Receivables)
+    | GotVat (Result Api.Failure D.Vat)
+    | GotResult (Result Api.Failure D.ResultTile)
+    | GotBank (Result Api.Failure D.Bank)
+    | GotInvoiced (Result Api.Failure D.Invoiced)
+    | GotMonths (Result Api.Failure D.Months)
+    | GotAged (Result Api.Failure D.Aged)
+    | GotForecast (Result Api.Failure D.Forecast)
+    | GotClasses (Result Api.Failure D.Classes)
+    | GotForYou (Result Api.Failure D.ForYou)
+    | Reload Tile
+    | SelectMonth Int
+    | SelectAged Int
 
 
-init : ( Model, Cmd Msg )
-init =
-    ( { figures = Remote.NotAsked |> Remote.refresh
-      , periods = Remote.NotAsked |> Remote.refresh
+ledgerTiles : List Tile
+ledgerTiles =
+    [ TCash, TVat, TResult, TBank, TInvoiced, TMonths, TAged, TForecast, TClasses ]
+
+
+{-| `permissions` decide what is asked: without `ledger.read` only the receivables and "For you".
+-}
+init : List String -> ( Model, Cmd Msg )
+init permissions =
+    let
+        ledger =
+            List.member "ledger.read" permissions
+
+        asked =
+            TReceivables
+                :: TForYou
+                :: (if ledger then
+                        ledgerTiles
+
+                    else
+                        []
+                   )
+
+        start tile remote =
+            if List.member tile asked then
+                Remote.refresh remote
+
+            else
+                remote
+    in
+    ( { ledger = ledger
+      , cash = start TCash Remote.NotAsked
+      , receivables = start TReceivables Remote.NotAsked
+      , vat = start TVat Remote.NotAsked
+      , result = start TResult Remote.NotAsked
+      , bank = start TBank Remote.NotAsked
+      , invoiced = start TInvoiced Remote.NotAsked
+      , months = start TMonths Remote.NotAsked
+      , aged = start TAged Remote.NotAsked
+      , forecast = start TForecast Remote.NotAsked
+      , classes = start TClasses Remote.NotAsked
+      , forYou = start TForYou Remote.NotAsked
       }
-    , Cmd.batch [ loadFigures, loadPeriods ]
+    , Cmd.batch (List.map load asked)
     )
 
 
-loadFigures : Cmd Msg
-loadFigures =
-    Ui.get "/api/reports/dashboard" Api.Reports.dashboardDecoder GotFigures
+get : String -> Decoder a -> (Result Api.Failure a -> Msg) -> Cmd Msg
+get name decoder toMsg =
+    Ui.get ("/api/reports/dashboard/" ++ name) decoder toMsg
 
 
-loadPeriods : Cmd Msg
-loadPeriods =
-    Ui.get "/api/periods?status=open&sort=label&dir=asc&pageSize=4" (Api.Json.itemsDecoder Api.Reports.periodDecoder) GotPeriods
+load : Tile -> Cmd Msg
+load tile =
+    case tile of
+        TCash ->
+            get "cash" D.cashDecoder GotCash
+
+        TReceivables ->
+            get "receivables" D.receivablesDecoder GotReceivables
+
+        TVat ->
+            get "vat" D.vatDecoder GotVat
+
+        TResult ->
+            get "result" D.resultDecoder GotResult
+
+        TBank ->
+            get "bank" D.bankDecoder GotBank
+
+        TInvoiced ->
+            get "invoiced" D.invoicedDecoder GotInvoiced
+
+        TMonths ->
+            get "revenue-costs" D.monthsDecoder GotMonths
+
+        TAged ->
+            get "aged" D.agedDecoder GotAged
+
+        TForecast ->
+            get "cash-forecast" D.forecastDecoder GotForecast
+
+        TClasses ->
+            get "cost-classes" D.classesDecoder GotClasses
+
+        TForYou ->
+            get "for-you" D.forYouDecoder GotForYou
 
 
 update : Msg -> Model -> ( Model, Cmd Msg, Effect )
 update msg model =
     case msg of
-        NoOp ->
-            ( model, Cmd.none, NoEffect )
+        GotCash result ->
+            settle model.cash result (\r -> { model | cash = r })
 
-        GotFigures result ->
+        GotReceivables result ->
+            settle model.receivables result (\r -> { model | receivables = r })
+
+        GotVat result ->
+            settle model.vat result (\r -> { model | vat = r })
+
+        GotResult result ->
+            settle model.result result (\r -> { model | result = r })
+
+        GotBank result ->
+            settle model.bank result (\r -> { model | bank = r })
+
+        GotInvoiced result ->
+            settle model.invoiced result (\r -> { model | invoiced = r })
+
+        GotMonths result ->
+            settle model.months result (\r -> { model | months = r })
+
+        GotAged result ->
+            settle model.aged result (\r -> { model | aged = r })
+
+        GotForecast result ->
+            settle model.forecast result (\r -> { model | forecast = r })
+
+        GotClasses result ->
+            settle model.classes result (\r -> { model | classes = r })
+
+        GotForYou result ->
+            settle model.forYou result (\r -> { model | forYou = r })
+
+        Reload tile ->
+            ( refreshed tile model, load tile, NoEffect )
+
+        SelectMonth index ->
+            case model.months |> Remote.toMaybe |> Maybe.andThen (List.drop index >> List.head) of
+                Just m ->
+                    ( model, Cmd.none, GoTo (Route.href Route.Journal ++ Url.Builder.toQuery [ Url.Builder.string "from" (m.month ++ "-01"), Url.Builder.string "to" (monthEnd m.month) ]) )
+
+                Nothing ->
+                    ( model, Cmd.none, NoEffect )
+
+        SelectAged index ->
+            case model.aged |> Remote.toMaybe |> Maybe.andThen (List.drop index >> List.head) of
+                Just b ->
+                    ( model
+                    , Cmd.none
+                    , GoTo
+                        (Route.href Route.Invoices
+                            ++ Url.Builder.toQuery
+                                ([ ( "dueFrom", b.dueFrom ), ( "dueTo", b.dueTo ) ]
+                                    |> List.filter (\( _, v ) -> v /= "")
+                                    |> List.map (\( n, v ) -> Url.Builder.string n v)
+                                )
+                        )
+                    )
+
+                Nothing ->
+                    ( model, Cmd.none, NoEffect )
+
+
+settle : Remote a -> Result Api.Failure a -> (Remote a -> Model) -> ( Model, Cmd Msg, Effect )
+settle old result set =
+    let
+        ( next, effect ) =
+            Ui.settle old result
+    in
+    ( set next, Cmd.none, effect )
+
+
+refreshed : Tile -> Model -> Model
+refreshed tile model =
+    case tile of
+        TCash ->
+            { model | cash = Remote.refresh model.cash }
+
+        TReceivables ->
+            { model | receivables = Remote.refresh model.receivables }
+
+        TVat ->
+            { model | vat = Remote.refresh model.vat }
+
+        TResult ->
+            { model | result = Remote.refresh model.result }
+
+        TBank ->
+            { model | bank = Remote.refresh model.bank }
+
+        TInvoiced ->
+            { model | invoiced = Remote.refresh model.invoiced }
+
+        TMonths ->
+            { model | months = Remote.refresh model.months }
+
+        TAged ->
+            { model | aged = Remote.refresh model.aged }
+
+        TForecast ->
+            { model | forecast = Remote.refresh model.forecast }
+
+        TClasses ->
+            { model | classes = Remote.refresh model.classes }
+
+        TForYou ->
+            { model | forYou = Remote.refresh model.forYou }
+
+
+monthEnd : String -> String
+monthEnd month =
+    case String.split "-" month |> List.filterMap String.toInt of
+        [ year, m ] ->
             let
-                ( loaded, effect ) =
-                    Ui.settle model.figures result
+                leap =
+                    (modBy 4 year == 0 && modBy 100 year /= 0) || modBy 400 year == 0
+
+                days =
+                    if m == 2 then
+                        if leap then
+                            29
+
+                        else
+                            28
+
+                    else if List.member m [ 4, 6, 9, 11 ] then
+                        30
+
+                    else
+                        31
             in
-            ( { model | figures = loaded }, Cmd.none, effect )
+            month ++ "-" ++ String.fromInt days
 
-        GotPeriods result ->
-            let
-                ( periods, effect ) =
-                    Ui.settle model.periods result
-            in
-            ( { model | periods = periods }, Cmd.none, effect )
-
-        ReloadFigures ->
-            ( { model | figures = Remote.refresh model.figures }
-            , Cmd.batch [ loadFigures, Klar.focus "dashboard-figures" NoOp ]
-            , NoEffect
-            )
-
-        ReloadPeriods ->
-            ( { model | periods = Remote.refresh model.periods }
-            , Cmd.batch [ loadPeriods, Klar.focus "dashboard-periods" NoOp ]
-            , NoEffect
-            )
+        _ ->
+            month ++ "-28"
 
 
 
 -- VIEW
 
 
-{-| Whole kroner for a chart axis and its tooltip.
--}
+major : Money -> Float
+major money =
+    toFloat (Money.toMinor money) / 100
+
+
 kroner : Settings -> Float -> String
 kroner settings value =
     Money.fromMinor Money.nok (round (value * 100))
@@ -108,135 +325,311 @@ kroner settings value =
         |> Maybe.withDefault (String.fromFloat value)
 
 
+link : String -> Attribute
+link path =
+    Stat.href (Link.internal path)
+
+
+type alias Attribute =
+    Stat.Attribute Msg
+
+
 view : Settings -> Model -> Html Msg
 view settings model =
+    let
+        locale =
+            Settings.locale settings
+
+        empty =
+            model.forYou |> Remote.toMaybe |> Maybe.map .empty |> Maybe.withDefault False
+    in
     Layout.stack [ Layout.gap 4 ]
-        [ Ui.pageHeader settings
-            { title = Copy.dashboard (Settings.locale settings)
-            , subtitle =
-                model.figures
-                    |> Remote.toMaybe
-                    |> Maybe.map (\d -> Reports.dashAsOf (Settings.locale settings) ++ " " ++ Ui.date settings d.asOf)
-                    |> Maybe.withDefault ""
+        ([ Ui.pageHeader settings
+            { title = Copy.dashboard locale
+            , subtitle = ""
             , back = Nothing
             , actions = []
             , badges = []
             }
-        , Card.view [ Card.title (Reports.dashFigures (Settings.locale settings)), Card.headingLevel 2, Card.id "dashboard-figures" ]
-            (RemoteView.view
-                [ RemoteView.onRetry ReloadFigures, RemoteView.loadingLabel (Copy.loading (Settings.locale settings)), RemoteView.settings settings ]
-                model.figures
-                (\d -> [ figures settings d ])
-            )
-        , Layout.grid [ Layout.columns 2, Layout.gap 4 ]
-            [ Card.view [ Card.title (Reports.dashRevenueExpenses (Settings.locale settings)), Card.headingLevel 2 ]
-                [ revenueChart settings model.figures ]
-            , Card.view [ Card.title (Reports.dashAged (Settings.locale settings)), Card.headingLevel 2 ]
-                [ agedChart settings model.figures ]
-            ]
-        , Card.view [ Card.title (Reports.dashOpenPeriods (Settings.locale settings)), Card.headingLevel 2, Card.id "dashboard-periods" ]
-            (RemoteView.view
-                [ RemoteView.onRetry ReloadPeriods
-                , RemoteView.loadingLabel (Copy.loading (Settings.locale settings))
-                , RemoteView.emptyState [ EmptyState.title (Reports.dashNoPeriods (Settings.locale settings)) ]
-                , RemoteView.settings settings
-                ]
-                model.periods
-                (\( rows, _ ) ->
-                    if List.isEmpty rows then
-                        []
+         , tiles settings model
+         ]
+            ++ (if not model.ledger then
+                    [ forYouCard settings model ]
 
-                    else
-                        [ ListItem.list [ ListItem.ariaLabel (Reports.dashOpenPeriods (Settings.locale settings)) ]
-                            (List.map (periodItem settings) rows)
-                        , Link.view [ Link.settings settings ] (Link.internal (Route.href Route.Periods)) (Reports.dashAllPeriods (Settings.locale settings))
+                else if empty then
+                    [ emptyCompany settings ]
+
+                else
+                    [ Layout.grid [ Layout.columns 2, Layout.gap 4 ]
+                        [ card (Reports.dashRevenueExpenses locale) (revenueChart settings model)
+                        , card (Reports.dashAged locale) (agedChart settings model)
+                        , card (T.forecastTitle locale) (forecastChart settings model)
+                        , card (T.costClassesTitle locale) (classesChart settings model)
                         ]
-                )
-            )
-        ]
-
-
-figures : Settings -> Api.Reports.Dashboard -> Html Msg
-figures settings d =
-    Stat.row
-        [ Stat.view [ Stat.label (Reports.dashCash (Settings.locale settings)), Stat.money d.cash, Stat.settings settings ]
-        , Stat.view [ Stat.label (Reports.dashReceivables (Settings.locale settings)), Stat.money d.receivables, Stat.settings settings ]
-        , Stat.view
-            [ Stat.label (Reports.dashOverdue (Settings.locale settings))
-            , Stat.money d.overdueTotal
-            , Stat.caption (String.fromInt d.overdueCount ++ " " ++ Reports.dashInvoicesWord (Settings.locale settings))
-            , Stat.settings settings
-            ]
-        , Stat.view [ Stat.label (Reports.dashClosingPeriods (Settings.locale settings)), Stat.int d.closingPeriods, Stat.settings settings ]
-        , Stat.view [ Stat.label (Reports.dashDrafts (Settings.locale settings)), Stat.int d.draftInvoices, Stat.settings settings ]
-        , Stat.view [ Stat.label (Reports.dashUnmatched (Settings.locale settings)), Stat.int d.unmatchedBank, Stat.settings settings ]
-        ]
-
-
-revenueChart : Settings -> Remote Api.Reports.Dashboard -> Html Msg
-revenueChart settings remote =
-    Chart.lineRemote
-        [ Chart.id "dashboard-revenue"
-        , Chart.ariaLabel (Reports.dashRevenueExpenses (Settings.locale settings))
-        , Chart.valueFormat (kroner settings)
-        , Chart.legend
-        , Chart.onRetry ReloadFigures
-        , Chart.emptyText (Reports.chartEmpty (Settings.locale settings))
-        , Chart.settings settings
-        ]
-        (Remote.map
-            (\d ->
-                let
-                    months =
-                        d.months |> List.filterMap (\m -> Date.fromIso (m.month ++ "-01") |> Maybe.map (\day -> ( day, m )))
-
-                    major money =
-                        toFloat (Money.toMinor money) / 100
-                in
-                Chart.byDate (List.map Tuple.first months)
-                    [ Chart.series (Reports.dashRevenue (Settings.locale settings)) (List.map (\( _, m ) -> major m.revenue) months)
-                        |> Chart.withTone Theme.Success
-                    , Chart.series (Reports.dashExpenses (Settings.locale settings)) (List.map (\( _, m ) -> major m.expenses) months)
-                        |> Chart.withTone Theme.Danger
-                        |> Chart.dashed
+                    , forYouCard settings model
                     ]
-            )
-            remote
+               )
         )
 
 
-agedChart : Settings -> Remote Api.Reports.Dashboard -> Html Msg
-agedChart settings remote =
+card : String -> Html Msg -> Html Msg
+card title body =
+    Card.view [ Card.title title, Card.headingLevel 2 ] [ body ]
+
+
+tiles : Settings -> Model -> Html Msg
+tiles settings model =
+    let
+        locale =
+            Settings.locale settings
+
+        receivables =
+            Stat.view
+                [ Stat.label (Reports.dashReceivables locale)
+                , Stat.id "tile-receivables"
+                , Stat.onRetry (Reload TReceivables)
+                , Stat.remote model.receivables
+                    (\r ->
+                        [ Stat.money r.total
+                        , Stat.caption (T.overdueCaption locale r.overdueCount (Ui.amount settings r.overdue))
+                        , link (Route.href Route.Invoices ++ "?status=issued")
+                        ]
+                    )
+                , Stat.settings settings
+                ]
+    in
+    if model.ledger then
+        Stat.row
+            [ Stat.view
+                [ Stat.label (Reports.dashCash locale)
+                , Stat.id "tile-cash"
+                , Stat.onRetry (Reload TCash)
+                , Stat.remote model.cash (\c -> [ Stat.money c.balance, link (Route.href Route.Bank) ])
+                , Stat.settings settings
+                ]
+            , receivables
+            , Stat.view
+                [ Stat.label (T.vatLabel locale)
+                , Stat.id "tile-vat"
+                , Stat.onRetry (Reload TVat)
+                , Stat.remote model.vat (\v -> [ Stat.money v.payable, Stat.caption (T.vatCaption locale (Ui.date settings v.dueDate)), link (Route.href Route.Accounts) ])
+                , Stat.settings settings
+                ]
+            , Stat.view
+                [ Stat.label (T.resultLabel locale)
+                , Stat.id "tile-result"
+                , Stat.onRetry (Reload TResult)
+                , Stat.remote model.result
+                    (\r -> [ Stat.moneyChange { current = r.result, previous = r.previous }, Stat.caption (T.margin locale (percent locale r.marginBp)), link (Route.href Route.Journal) ])
+                , Stat.settings settings
+                ]
+            , Stat.view
+                [ Stat.label (T.bankLabel locale)
+                , Stat.id "tile-bank"
+                , Stat.onRetry (Reload TBank)
+                , Stat.remote model.bank (\b -> [ Stat.int b.open, link (Route.href Route.Bank) ])
+                , Stat.settings settings
+                ]
+            , Stat.view
+                [ Stat.label (T.invoicedLabel locale)
+                , Stat.id "tile-invoiced"
+                , Stat.onRetry (Reload TInvoiced)
+                , Stat.remote model.invoiced
+                    (\i ->
+                        [ Stat.moneyChange { current = i.amount, previous = i.previous }
+                        , Stat.caption (T.invoicedCaption locale i.count)
+                        , link (Route.href Route.Invoices ++ Url.Builder.toQuery [ Url.Builder.string "from" i.from, Url.Builder.string "to" i.to ])
+                        ]
+                    )
+                , Stat.settings settings
+                ]
+            ]
+
+    else
+        Stat.row
+            [ receivables
+            , Stat.view
+                [ Stat.label (T.myDrafts locale)
+                , Stat.id "tile-drafts"
+                , Stat.onRetry (Reload TForYou)
+                , Stat.remote model.forYou (\f -> [ Stat.int f.drafts, link (Route.href Route.Invoices ++ "?status=draft") ])
+                , Stat.settings settings
+                ]
+            , Stat.view
+                [ Stat.label (T.myOverdue locale)
+                , Stat.id "tile-overdue-customers"
+                , Stat.onRetry (Reload TForYou)
+                , Stat.remote model.forYou (\f -> [ Stat.int f.overdueCustomers, link (Route.href Route.Invoices ++ "?overdue=true") ])
+                , Stat.settings settings
+                ]
+            ]
+
+
+percent : Locale.Locale -> Int -> String
+percent locale basisPoints =
+    let
+        tenths =
+            (basisPoints + 5) // 10
+
+        text =
+            String.fromInt (tenths // 10) ++ "." ++ String.fromInt (abs (modBy 10 tenths))
+    in
+    Locale.pick locale { nb = String.replace "." "," text, en = text }
+
+
+revenueChart : Settings -> Model -> Html Msg
+revenueChart settings model =
+    let
+        locale =
+            Settings.locale settings
+    in
+    Chart.comboRemote
+        [ Chart.id "dashboard-revenue"
+        , Chart.ariaLabel (Reports.dashRevenueExpenses locale)
+        , Chart.valueFormat (kroner settings)
+        , Chart.onSelect SelectMonth
+        , Chart.onRetry (Reload TMonths)
+        , Chart.emptyText (Reports.chartEmpty locale)
+        , Chart.settings settings
+        ]
+        (Remote.map
+            (\months ->
+                let
+                    days =
+                        List.filterMap (\m -> Date.fromIso (m.month ++ "-01")) months
+                in
+                Chart.byDate days
+                    [ Chart.series (Reports.dashRevenue locale) (List.map (.revenue >> major) months) |> Chart.asBars |> Chart.withTone Theme.Success
+                    , Chart.series (Reports.dashExpenses locale) (List.map (.expenses >> major) months) |> Chart.asBars |> Chart.withTone Theme.Danger
+                    ]
+            )
+            model.months
+        )
+
+
+agedChart : Settings -> Model -> Html Msg
+agedChart settings model =
+    let
+        locale =
+            Settings.locale settings
+    in
     Chart.barRemote
         [ Chart.id "dashboard-aged"
-        , Chart.ariaLabel (Reports.dashAged (Settings.locale settings))
+        , Chart.ariaLabel (Reports.dashAged locale)
         , Chart.valueFormat (kroner settings)
         , Chart.valueLabels
         , Chart.hideLegend
-        , Chart.onRetry ReloadFigures
-        , Chart.emptyText (Reports.chartEmpty (Settings.locale settings))
+        , Chart.onSelect SelectAged
+        , Chart.onRetry (Reload TAged)
+        , Chart.emptyText (Reports.chartEmpty locale)
         , Chart.settings settings
         ]
         (Remote.map
-            (\d ->
-                Chart.byCategory (List.map (\b -> ageName settings b.label) d.aged)
-                    [ Chart.series (Reports.dashReceivables (Settings.locale settings)) (List.map (\b -> toFloat (Money.toMinor b.amount) / 100) d.aged)
-                        |> Chart.withTone Theme.Info
-                    ]
+            (\buckets ->
+                Chart.byCategory (List.map (.key >> Reports.ageBucket locale) buckets)
+                    [ Chart.series (Reports.dashReceivables locale) (List.map (.amount >> major) buckets) |> Chart.withTone Theme.Info ]
             )
-            remote
+            model.aged
         )
 
 
-ageName : Settings -> String -> String
-ageName settings label =
-    Reports.ageBucket (Settings.locale settings) label
-
-
-periodItem : Settings -> Api.Reports.Period -> Html Msg
-periodItem settings p =
-    ListItem.view
-        [ ListItem.href (Route.href Route.Periods)
-        , ListItem.secondary (Ui.date settings p.start ++ " - " ++ Ui.date settings p.end)
+forecastChart : Settings -> Model -> Html Msg
+forecastChart settings model =
+    let
+        locale =
+            Settings.locale settings
+    in
+    Chart.comboRemote
+        [ Chart.id "dashboard-forecast"
+        , Chart.ariaLabel (T.forecastTitle locale)
+        , Chart.valueFormat (kroner settings)
+        , Chart.onRetry (Reload TForecast)
+        , Chart.emptyText (Reports.chartEmpty locale)
+        , Chart.settings settings
         ]
-        p.label
+        (Remote.map
+            (\weeks ->
+                Chart.byDate (List.filterMap (.start >> Date.fromIso) weeks)
+                    [ Chart.series (T.forecastReceipts locale) (List.map (.receipts >> major) weeks) |> Chart.asBars |> Chart.withTone Theme.Success
+                    , Chart.series (T.forecastPayments locale) (List.map (.payments >> major) weeks) |> Chart.asBars |> Chart.withTone Theme.Danger
+                    , Chart.series (T.forecastBalance locale) (List.map (.balance >> major) weeks) |> Chart.withTone Theme.Info
+                    ]
+            )
+            model.forecast
+        )
+
+
+classesChart : Settings -> Model -> Html Msg
+classesChart settings model =
+    let
+        locale =
+            Settings.locale settings
+    in
+    Chart.donutRemote
+        [ Chart.id "dashboard-classes"
+        , Chart.ariaLabel (T.costClassesTitle locale)
+        , Chart.valueFormat (kroner settings)
+        , Chart.onRetry (Reload TClasses)
+        , Chart.emptyText (Reports.chartEmpty locale)
+        , Chart.settings settings
+        ]
+        (Remote.map (List.map (\k -> Chart.segment (T.className locale k.class) (major k.amount))) model.classes)
+
+
+forYouCard : Settings -> Model -> Html Msg
+forYouCard settings model =
+    let
+        locale =
+            Settings.locale settings
+
+        item text path =
+            ListItem.view [ ListItem.href path ] text
+
+        rows f =
+            List.filterMap identity
+                [ if f.drafts > 0 then
+                    Just (item (T.forYouDrafts locale f.drafts) (Route.href Route.Invoices ++ "?status=draft"))
+
+                  else
+                    Nothing
+                , if f.overdueCustomers > 0 then
+                    Just (item (T.forYouOverdue locale f.overdueCustomers) (Route.href Route.Invoices ++ "?overdue=true"))
+
+                  else
+                    Nothing
+                , if f.approvals > 0 then
+                    Just (item (T.forYouApprovals locale f.approvals) (Route.href Route.Periods))
+
+                  else
+                    Nothing
+                ]
+    in
+    Card.view [ Card.title (T.forYou locale), Card.headingLevel 2, Card.id "dashboard-for-you" ]
+        (RemoteView.view
+            [ RemoteView.onRetry (Reload TForYou), RemoteView.loadingLabel (Copy.loading locale), RemoteView.settings settings ]
+            model.forYou
+            (\f ->
+                if List.isEmpty (rows f) then
+                    [ Html.p [] [ Html.text (T.forYouNothing locale) ] ]
+
+                else
+                    [ ListItem.list [ ListItem.ariaLabel (T.forYou locale) ] (rows f) ]
+            )
+        )
+
+
+emptyCompany : Settings -> Html Msg
+emptyCompany settings =
+    let
+        locale =
+            Settings.locale settings
+    in
+    EmptyState.view
+        [ EmptyState.title (T.emptyTitle locale)
+        , EmptyState.description (T.emptyDescription locale)
+        , EmptyState.settings settings
+        , EmptyState.actions
+            [ Button.view [ Button.settings settings, Button.href (Link.internal (Route.href Route.BankImport)) ] (T.importBank locale)
+            , Button.view [ Button.settings settings, Button.href (Link.internal (Route.href Route.InvoiceNew)) ] (T.createInvoice locale)
+            ]
+        ]

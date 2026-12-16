@@ -77,6 +77,7 @@ func (s *Server) routes() {
 	a.Route("POST /api/periods/{id}/reject-close", "period.approve", h(rejectClose))
 
 	a.Route("GET /api/reports/dashboard", "ledger.read", h(dashboard))
+	s.dashboardRoutes()
 	a.Route("GET /api/reports/vat", "ledger.read", h(vatReport))
 	a.Route("GET /api/reports/aged-receivables", "ledger.read", h(agedReceivables))
 	a.Route("GET /api/reports/trial-balance", "ledger.read", h(trialBalance))

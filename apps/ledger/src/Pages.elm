@@ -249,8 +249,8 @@ embedIn toPage toMsg fresh ( next, cmd, effect ) =
 {-| The screen of a route is opened: a list page keeps its state and reads the address's query,
 every other page starts fresh with `seed` for its idempotency keys.
 -}
-enter : String -> Settings -> String -> Route -> Model -> ( Model, Cmd Msg, Effect )
-enter seed settings query route model =
+enter : List String -> String -> Settings -> String -> Route -> Model -> ( Model, Cmd Msg, Effect )
+enter permissions seed settings query route model =
     let
         fresh =
             { model | page = NoPage }
@@ -319,7 +319,7 @@ enter seed settings query route model =
             Page.Periods.init seed |> open PeriodsPage PeriodsMsg
 
         Route.Dashboard ->
-            Page.Dashboard.init |> open DashboardPage DashboardMsg
+            Page.Dashboard.init permissions |> open DashboardPage DashboardMsg
 
         Route.Audit ->
             Page.Audit.init |> open AuditPage AuditMsg

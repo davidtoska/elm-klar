@@ -1,6 +1,6 @@
-module Api.Reports exposing (AuditRow, Dashboard, Period, auditRowDecoder, dashboardDecoder, periodDecoder)
+module Api.Reports exposing (AuditRow, Period, auditRowDecoder, periodDecoder)
 
-{-| What the dashboard, the periods page and the audit log read (written in run B4; S18, S21
+{-| What the periods page and the audit log read (written in run B4; S18, S21
 and S22 replace them).
 -}
 
@@ -37,23 +37,6 @@ type alias AuditRow =
     }
 
 
-{-| The dashboard figures, in NOK minor units; `aged` is the receivables by age.
--}
-type alias Dashboard =
-    { asOf : String
-    , months : List { month : String, revenue : Money, expenses : Money }
-    , aged : List { label : String, amount : Money }
-    , cash : Money
-    , receivables : Money
-    , overdueCount : Int
-    , overdueTotal : Money
-    , openPeriods : Int
-    , closingPeriods : Int
-    , draftInvoices : Int
-    , unmatchedBank : Int
-    }
-
-
 periodDecoder : Decoder Period
 periodDecoder =
     Decode.succeed Period
@@ -81,39 +64,3 @@ auditRowDecoder =
         |> req "entity" Decode.string
         |> req "entityId" (Decode.nullable Decode.int)
         |> req "detail" Decode.string
-
-
-dashboardDecoder : Decoder Dashboard
-dashboardDecoder =
-    let
-        month =
-            Decode.map3 (\m r e -> { month = m, revenue = r, expenses = e })
-                (Decode.field "month" Decode.string)
-                (nokMoney "revenue")
-                (nokMoney "expenses")
-
-        bucket name key =
-            Decode.map (\amount -> { label = key, amount = amount }) (Decode.at [ "aged", "totals", name ] (Money.minorDecoder Money.nok))
-
-        count name =
-            Decode.at [ "counts", name ] Decode.int
-    in
-    Decode.succeed Dashboard
-        |> req "asOf" Decode.string
-        |> req "months" (Decode.list month)
-        |> andMap
-            (Decode.map5 (\a b c d e -> [ a, b, c, d, e ])
-                (bucket "current" "current")
-                (bucket "days1to30" "1-30")
-                (bucket "days31to60" "31-60")
-                (bucket "days61to90" "61-90")
-                (bucket "over90" "90+")
-            )
-        |> andMap (nokMoney "cash")
-        |> andMap (nokMoney "receivables")
-        |> req "overdueCount" Decode.int
-        |> andMap (nokMoney "overdueTotal")
-        |> andMap (count "openPeriods")
-        |> andMap (count "closingPeriods")
-        |> andMap (count "draftInvoices")
-        |> andMap (count "unmatchedBank")

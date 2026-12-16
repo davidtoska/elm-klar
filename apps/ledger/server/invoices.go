@@ -100,6 +100,16 @@ func invoiceList(c *Ctx) *klar.List {
 	if c.oneOf("overdue", "true", "false") && c.str("overdue") == "true" {
 		l.Where("i.kind='invoice' AND i.status='issued' AND i.due_date < ?", c.today)
 	}
+	// dueFrom and dueTo: the open invoices due in that range (a bar of the dashboard's aged chart).
+	if validDate(c.str("dueFrom")) || validDate(c.str("dueTo")) {
+		l.Where("i.kind='invoice' AND i.status='issued'")
+		if validDate(c.str("dueFrom")) {
+			l.Where("i.due_date >= ?", c.str("dueFrom"))
+		}
+		if validDate(c.str("dueTo")) {
+			l.Where("i.due_date <= ?", c.str("dueTo"))
+		}
+	}
 	if c.oneOf("author", "me") {
 		l.Where("i.created_by = ?", c.user.ID)
 	}

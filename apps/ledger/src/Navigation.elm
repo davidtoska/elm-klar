@@ -40,7 +40,7 @@ requiresSection section =
             Just "ledger.read"
 
         Route.Dashboard ->
-            Just "ledger.read"
+            Just "invoice.read"
 
         Route.Customers ->
             Just "customer.read"

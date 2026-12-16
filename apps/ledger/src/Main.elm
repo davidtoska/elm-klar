@@ -457,7 +457,7 @@ start session model =
             }
 
         ( pages, cmd, effect ) =
-            Pages.enter (model.seed ++ "-" ++ String.fromInt model.counter) model.settings model.query model.route model.pages
+            Pages.enter session.permissions (model.seed ++ "-" ++ String.fromInt model.counter) model.settings model.query model.route model.pages
     in
     apply effect ( { shelled | pages = pages }, Cmd.map PagesMsg cmd )
 

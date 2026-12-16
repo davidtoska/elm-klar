@@ -66,12 +66,14 @@ type alias Filters =
     , from : String
     , to : String
     , overdue : Bool
+    , dueFrom : String
+    , dueTo : String
     }
 
 
 noFilters : Filters
 noFilters =
-    { status = "", kind = "", customerId = "", from = "", to = "", overdue = False }
+    { status = "", kind = "", customerId = "", from = "", to = "", overdue = False, dueFrom = "", dueTo = "" }
 
 
 type Msg
@@ -370,6 +372,8 @@ params f =
         , ( "customerId", f.customerId )
         , ( "from", f.from )
         , ( "to", f.to )
+        , ( "dueFrom", f.dueFrom )
+        , ( "dueTo", f.dueTo )
         , ( "overdue"
           , if f.overdue then
                 "true"
@@ -419,6 +423,8 @@ filtersFromQuery query =
     , from = day "from"
     , to = day "to"
     , overdue = get "overdue" == "true"
+    , dueFrom = day "dueFrom"
+    , dueTo = day "dueTo"
     }
 
 

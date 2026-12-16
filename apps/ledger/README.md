@@ -1,5 +1,7 @@
 # Ledger
 
+Dashboard (S18): `/` shows six tiles, four charts and a "For you" card, each from its own endpoint `GET /api/reports/dashboard/:tile` (cash, receivables, vat, result, bank, invoiced, revenue-costs, aged, cash-forecast, cost-classes, for-you); `GET /api/invoices?dueFrom=&dueTo=` lists the open invoices of one bar of the aged chart. Go: `dashboard.go`, `TestDashboardTiles`, `TestCashForecast`, `TestDashboardOnEmptyCompany`; `scripts/browser-dashboard.test.mjs` 4 cases (tiles and a bar click, one tile failing alone, Sara, J13 empty company).
+
 A demo application for a small company's accounting and invoicing, built with Elm, Klar,
 Go (`net/http`) and SQLite (`modernc.org/sqlite`). It is a consumer of Klar: the Elm
 client imports only public `Klar.*` modules. The product description is in
