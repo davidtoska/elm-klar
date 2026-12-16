@@ -1,4 +1,4 @@
-module Ui.MoveStops exposing (Model, Msg(..), close, failure, init, open, overlay, update)
+module Ui.MoveStops exposing (Model, Msg(..), close, failure, init, open, overlay, previewPath, splitBody, update)
 
 {-| "Move stops" (plan 5.1, F12): a `Modal` that moves pending stops of one route to another route
 of the same depot and day. A target `Select` (free weight and stops in `withMeta`), a `Transfer`
@@ -124,7 +124,7 @@ open opener detail model =
         , modal = modal
         , routes = Remote.Loading
         , target = Select.setValue Nothing model.target
-        , transfer = Transfer.setOptions Ids.int options (Transfer.clear model.transfer)
+        , transfer = Transfer.clear model.transfer
         , options = options
         , preview = Remote.NotAsked
         , refused = Nothing
@@ -163,6 +163,29 @@ targets model =
         |> List.filter (\r -> r.id /= model.routeId && List.member r.status [ "draft", "published", "loading", "out" ])
 
 
+{-| The two-route preview of moving `moved` (order ids) from route `routeId` to route `target`.
+-}
+previewPath : Int -> Int -> List Int -> String
+previewPath routeId target moved =
+    "/api/routes/"
+        ++ String.fromInt routeId
+        ++ "/preview?moveTo="
+        ++ String.fromInt target
+        ++ "&moved="
+        ++ String.join "," (List.map String.fromInt moved)
+
+
+{-| The body of the split: the loaded version, the moved orders and the target route.
+-}
+splitBody : Int -> Int -> List Int -> E.Value
+splitBody version target moved =
+    E.object
+        [ ( "version", E.int version )
+        , ( "orderIds", E.list E.int moved )
+        , ( "toRouteId", E.int target )
+        ]
+
+
 askPreview : Model -> ( Model, Cmd Msg )
 askPreview model =
     case ( Select.value model.target, Transfer.values model.transfer ) of
@@ -172,12 +195,7 @@ askPreview model =
                     model.generation + 1
 
                 url =
-                    "/api/routes/"
-                        ++ String.fromInt model.routeId
-                        ++ "/preview?moveTo="
-                        ++ String.fromInt target
-                        ++ "&moved="
-                        ++ String.join "," (List.map String.fromInt moved)
+                    previewPath model.routeId target moved
             in
             ( { model | generation = generation, preview = Remote.refresh model.preview, refused = Nothing }
             , Api.get url previewDecoder (GotPreview generation)
@@ -253,12 +271,7 @@ update msg model =
                             ("/api/routes/" ++ String.fromInt model.routeId ++ "/split")
                             (Just (model.seed ++ "-split-" ++ String.fromInt model.counter))
                             (Just
-                                (E.object
-                                    [ ( "version", E.int model.version )
-                                    , ( "orderIds", E.list E.int moved )
-                                    , ( "toRouteId", E.int target )
-                                    ]
-                                )
+                                (splitBody model.version target moved)
                             )
                             (D.field "from" Routes.decoder)
                             Done

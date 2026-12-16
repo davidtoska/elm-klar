@@ -60,11 +60,10 @@ test('J7 run sheet: arrive, photo, cash and the code, a wrong code is refused on
   await page.wait('!!document.querySelector("#record-stop")', 'the result form');
   assert.equal((await mySheet(cookie)).stops.find(s => s.id === next.id).status, 'arrived');
 
-  // The photo: the queue's file input, then its explicit add.
+  // The photo: the queue's file input; addImmediately sends it on without an add press.
   const picture = path.join(work, 'door.png');
   fs.writeFileSync(picture, Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('a door in the morning')]));
   await page.setFileInputFiles('input[type=file]', [picture]);
-  await pressMatching('button', /Add files to queue/);
   await page.wait(`!!document.querySelector('[id^="remove-file-"]')`, 'the file to be added as proof');
   assert.equal((await mySheet(cookie)).stops.find(s => s.id === next.id).files.length, 1, 'the server holds the file');
 

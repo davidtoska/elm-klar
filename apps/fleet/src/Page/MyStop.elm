@@ -234,7 +234,7 @@ update ctx msg model =
                     { model | uploads = model.uploads ++ entries, nextId = model.nextId + List.length files, queue = UploadQueue.clear model.queue }
             in
             List.foldl (\entry ( m, cmds ) -> startUpload entry.id m |> Tuple.mapSecond (\c -> c :: cmds)) ( added, [] ) entries
-                |> Tuple.mapSecond Cmd.batch
+                |> Tuple.mapSecond (\cmds -> Cmd.batch (Klar.focus "stop-files-choose" NoOp :: cmds))
 
         Start id ->
             startUpload id model
@@ -529,6 +529,7 @@ proofCard ctx model =
                     [ UploadQueue.accept [ ".jpg", ".jpeg", ".png", ".pdf" ]
                     , UploadQueue.maxSize 5242880
                     , UploadQueue.maxFiles 4
+                    , UploadQueue.addImmediately
                     , UploadQueue.onStart Start
                     , UploadQueue.onRetry Start
                     , UploadQueue.onCancel Cancel

@@ -178,5 +178,5 @@ where, workaround. Slice 1 and 2 only; extend as the app grows.
 
 ## F12 (B19 L17)
 
-- Transfer: in the browser case for Move stops, marking one `option` with `click()` and pressing "Move selected" moved all three stops, not one. Cause not found (a synthetic `click()` without mouse events may not mark; or the button moves everything when nothing is marked). The case moves all shown. Check with real pointer events before relying on a partial pick.
+- Transfer (fixed in 758f4fbf): Move stops moved all three stops because the app passed its choosable stops to `Transfer.setOptions`, which chooses every option it is given. Fleet's own bug: it now opens with `Transfer.clear` and the items reach the field through `Transfer.options`. J16 asserts exactly one stop moved.
 - Proposal: nearest neighbour alone is worse than the seeded order on `OSL-<tomorrow>-09` (windows make the late minutes dominate), so `proposal` starts 2-opt from the better of the stored order and nearest neighbour. Still never worse on the objective.

@@ -753,7 +753,7 @@ test('F12 J4 proposal: the comparison shows fewer kilometres, Accept reorders th
 });
 
 // F12 J16 (from the route page): move two stops of one draft to another with the dialog.
-test('F12 J16 move stops: the dialog shows both routes before and after, Move puts the stops on the other route (a part picked; the exact part is a Klar gap)', { timeout: 240000 }, async () => {
+test('F12 J16 move stops: the dialog shows both routes before and after, Move puts the stops on the other route (one stop picked, exactly one moves)', { timeout: 240000 }, async () => {
   const cookie = await apiSignIn(server.url, people.dana);
   const day = (await api(server.url, cookie, 'GET', `/api/plan/${tomorrowDay}?depot=1`)).body;
   const orders = day.unplanned.filter(o => o.service === 'delivery' && !o.cooled).slice(0, 3).map(o => o.id);
@@ -772,7 +772,7 @@ test('F12 J16 move stops: the dialog shows both routes before and after, Move pu
   await page.wait(`Array.from(document.querySelectorAll('[role=dialog] [role=option]')).length >= 3`, 'the stops to choose from');
   await pressMatching('[role=dialog] [role=option]', /./);
   await page.wait(`document.querySelectorAll('[role=dialog] [role=option][aria-selected=true]').length === 1`, 'one stop marked');
-  await page.key('Enter');
+  await pressMatching('[role=dialog] button', /Move selected/);
   await page.wait(`!!document.querySelector('#move-compare')`, 'the comparison of both routes');
   assert.notEqual(await page.evaluate(`document.querySelector('#move-confirm').getAttribute('aria-disabled')`), 'true');
   await page.click('#move-confirm');
@@ -780,7 +780,8 @@ test('F12 J16 move stops: the dialog shows both routes before and after, Move pu
   const a = (await api(server.url, cookie, 'GET', `/api/routes/${from.id}`)).body;
   const b = (await api(server.url, cookie, 'GET', `/api/routes/${to.id}`)).body;
   assert.equal(a.stops.length + b.stops.length, 3, 'no stop lost');
-  assert.ok(a.stops.length >= 1 && b.stops.length >= 1, 'only a part moved, not all three (-- KLAR GAP: one click then Move selected moved all three, one click then Enter moved two; see FINDINGS)');
+  assert.equal(b.stops.length, 1, 'exactly the one picked stop moved');
+  assert.equal(a.stops.length, 2);
   await page.wait(`!document.body.innerText.includes(${JSON.stringify(b.stops[0].orderNumber)})`, 'the page shows no moved stop');
   assert.deepEqual(problems(page, expectedRefusals), []);
 });

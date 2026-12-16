@@ -1,4 +1,4 @@
-module Ui.Proposal exposing (Model, Msg(..), Proposal, close, failure, init, open, orderIds, update, view)
+module Ui.Proposal exposing (Model, Msg(..), Proposal, close, failure, init, open, orderIds, stopText, update, view)
 
 {-| The order proposal of the sequence editor (plan 5.1, F12): `GET /api/routes/{id}/proposal`
 answers the stored plan and a better one (recorded stops stay, the rest are re-ordered by the
@@ -91,6 +91,13 @@ close model =
     ( { model | modal = modal }, Cmd.map ModalMsg cmd )
 
 
+{-| One order number per line: the text the two stop orders are compared by with `Diff.lines`.
+-}
+stopText : List Routes.PlanStop -> String
+stopText stops =
+    stops |> List.map .orderNumber |> String.join "\n"
+
+
 {-| The proposed order, when the dialog holds one that differs from the stored one.
 -}
 orderIds : Model -> Maybe (List Int)
@@ -181,7 +188,7 @@ body ctx toMsg model proposal =
             Words.word ctx.locale
 
         numbers plan =
-            plan.stops |> List.map .orderNumber |> String.join "\n"
+            stopText plan.stops
 
         plain plan =
             Words.kilometres plan.kmX10
