@@ -101,6 +101,9 @@ func routeTable(demo bool) []route {
 		{kind: "read", method: "GET", pattern: "/api/flags/{key}/environments/{env}", scope: "platform", permission: "flag.read", handler: getFlagEnv},
 		{kind: "read", method: "GET", pattern: "/api/flags/{key}/environments/{env}/evaluate", scope: "platform", permission: "flag.read", handler: flagEvaluate},
 		{kind: "read", method: "GET", pattern: "/api/flags/{key}/environments/{env}/exposure", scope: "platform", permission: "flag.read", handler: flagExposure},
+		{kind: "write", method: "PUT", pattern: "/api/flags/{key}/environments/{env}", scope: "platform", permission: "flag.write", handler: putFlagEnv},
+		{kind: "write", method: "POST", pattern: "/api/flags/{key}/environments/{env}/toggle", scope: "platform", permission: "flag.write", handler: toggleFlagEnv},
+		{kind: "query", method: "POST", pattern: "/api/flags/{key}/environments/{env}/exposure-diff", scope: "platform", permission: "flag.read", handler: flagExposureDiff},
 	}
 	if demo {
 		rows = append(rows, route{kind: "read", method: "GET", pattern: "/api/demo-users", scope: "open", handler: demoUsersList},

@@ -1,9 +1,10 @@
-module Page.Flag exposing (Model, Msg, enter, init, update, view)
+module Page.Flag exposing (Model, Msg, discard, enter, init, isDirty, overlays, update, view)
 
 {-| One flag, read only (screen 26, S13): an environment tab each for production and staging, with the
 switch, the rules in words and how many tenants each matches, the fallthrough as one bar per
 variation, who gets what, and the "Try it" panel that evaluates the flag for one tenant and says why.
-The editor is S14.
+S14 makes an environment editable for a person who may change it (`flag.write`, and `flag.publish`
+in production): `Flag.Editor` holds the draft, `Flag.RuleCard` draws it.
 -}
 
 import Api
@@ -11,9 +12,11 @@ import Api.Flags as Flags exposing (Detail, Env, Serve)
 import Context exposing (Context, Out(..))
 import Copy.Flags as Texts
 import Dict exposing (Dict)
+import Flag.Editor as Editor
 import Flag.Fields as Fields
+import Flag.RuleCard as RuleCard
 import Html exposing (Html)
-import Json.Decode exposing (Decoder)
+import Json.Decode as Decode exposing (Decoder)
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
@@ -22,6 +25,7 @@ import Klar.Format as Format
 import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.Locale exposing (Locale)
+import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.Progress as Progress
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
@@ -44,6 +48,8 @@ type alias Model =
     , tenant : Select.State Int
     , options : Remote (List (Select.Option Int))
     , tried : Remote Flags.TriedFor
+    , editors : Dict String Editor.Model
+    , tags : List String
     }
 
 
@@ -55,6 +61,8 @@ type Msg
     | GotOptions String (Result Api.Failure (List Flags.TenantOption))
     | GotTried Int String (Result Api.Failure Flags.TriedFor)
     | Retry
+    | EditorMsg String Editor.Msg
+    | GotTags (Result Api.Failure (List String))
 
 
 init : Model
@@ -66,6 +74,8 @@ init =
     , tenant = Select.init "flag-try-tenant"
     , options = Remote.NotAsked
     , tried = Remote.NotAsked
+    , editors = Dict.empty
+    , tags = []
     }
 
 
@@ -79,7 +89,7 @@ enter context key model =
             else
                 { init | key = key, detail = Remote.Loading }
     in
-    ( base, Cmd.batch [ fetchAll context key, fetchOptions context "" ], [] )
+    ( base, Cmd.batch [ fetchAll context key, fetchOptions context "", get context "/api/tenants/tags" (Decode.field "items" (Decode.list Decode.string)) GotTags ], [] )
 
 
 fetchAll : Context -> String -> Cmd Msg
@@ -131,7 +141,7 @@ update context msg model =
             else
                 case result of
                     Ok detail ->
-                        ( { model | detail = Remote.Loaded detail }, Cmd.none, [] )
+                        ( { model | detail = Remote.Loaded detail, editors = editorsFor context model detail }, Cmd.none, [] )
 
                     Err failure ->
                         if failure.status == 401 then
@@ -255,8 +265,137 @@ update context msg model =
                         else
                             ( { model | tried = Remote.settle model.tried (Err (Api.toProblem failure)) }, Cmd.none, [] )
 
+        EditorMsg env inner ->
+            case Dict.get env model.editors of
+                Just editor ->
+                    let
+                        ( next, cmd, events ) =
+                            Editor.update context inner editor
+
+                        withEditor =
+                            { model | editors = Dict.insert env next model.editors }
+
+                        ( stored, storeCmd ) =
+                            List.foldl (applyEvent context env) ( withEditor, Cmd.none ) events
+                    in
+                    ( stored
+                    , Cmd.batch [ Cmd.map (EditorMsg env) cmd, storeCmd ]
+                    , List.filterMap
+                        (\e ->
+                            case e of
+                                Editor.Tell out ->
+                                    Just out
+
+                                Editor.Stored _ ->
+                                    Nothing
+                        )
+                        events
+                    )
+
+                Nothing ->
+                    ( model, Cmd.none, [] )
+
+        GotTags result ->
+            case result of
+                Ok tags ->
+                    ( { model | tags = tags, editors = Dict.map (\_ e -> { e | tags = tags }) model.editors }, Cmd.none, [] )
+
+                Err _ ->
+                    ( model, Cmd.none, [] )
+
         Retry ->
             ( { model | detail = Remote.refresh model.detail }, fetchAll context model.key, [] )
+
+
+{-| The environment was stored (a save, the switch, a conflict resolved): the page shows it, and the
+exposure and the open "Try it" are asked again.
+-}
+applyEvent : Context -> String -> Editor.Event -> ( Model, Cmd Msg ) -> ( Model, Cmd Msg )
+applyEvent context envName event ( model, cmd ) =
+    case event of
+        Editor.Stored env ->
+            ( { model
+                | detail =
+                    Remote.map
+                        (\d ->
+                            if envName == "staging" then
+                                { d | staging = env }
+
+                            else
+                                { d | production = env }
+                        )
+                        model.detail
+              }
+            , Cmd.batch
+                [ cmd
+                , fetchExposure context model.key envName
+                , case ( Select.value model.tenant, envName == Tabs.active model.tabs ) of
+                    ( Just id, True ) ->
+                        fetchTried context model.key envName id
+
+                    _ ->
+                        Cmd.none
+                ]
+            )
+
+        Editor.Tell _ ->
+            ( model, cmd )
+
+
+{-| May this person change the environment? Staging needs `flag.write`, production `flag.publish` too.
+-}
+mayEdit : Context -> Detail -> String -> Bool
+mayEdit context detail env =
+    not detail.archived && Context.can context "flag.write" && (env /= "production" || Context.can context "flag.publish")
+
+
+{-| An editor per environment the person may change; an editor with a draft keeps it (the answer
+of a refresh does not overwrite unsaved work).
+-}
+editorsFor : Context -> Model -> Detail -> Dict String Editor.Model
+editorsFor context model detail =
+    let
+        config name =
+            { flagKey = detail.key, env = name, variations = detail.variations, tags = model.tags, seed = context.keySeed }
+    in
+    [ ( "production", detail.production ), ( "staging", detail.staging ) ]
+        |> List.filter (\( name, _ ) -> mayEdit context detail name)
+        |> List.map
+            (\( name, env ) ->
+                case Dict.get name model.editors of
+                    Just editor ->
+                        if Editor.isDirty editor && editor.flagKey == detail.key then
+                            ( name, editor )
+
+                        else
+                            -- a fresh draft keeps the keys of the old editor, so no Idempotency-Key is used twice
+                            ( name, Editor.init (config name) env |> (\fresh -> { fresh | keys = editor.keys, ticket = editor.ticket }) )
+
+                    Nothing ->
+                        ( name, Editor.init (config name) env )
+            )
+        |> Dict.fromList
+
+
+{-| Unsaved targeting in either environment: Main's `LeaveGuard` asks before leaving.
+-}
+isDirty : Model -> Bool
+isDirty model =
+    List.any Editor.isDirty (Dict.values model.editors)
+
+
+{-| "Leave" gave the drafts up.
+-}
+discard : Model -> Model
+discard model =
+    { model | editors = Dict.empty, detail = Remote.NotAsked, key = "" }
+
+
+overlays : Context -> Model -> List (Overlay Msg)
+overlays context model =
+    model.editors
+        |> Dict.toList
+        |> List.concatMap (\( env, editor ) -> List.map (Overlay.map (EditorMsg env)) (RuleCard.overlays context editor))
 
 
 keepIf : Bool -> Remote a -> Remote a
@@ -381,23 +520,31 @@ envPanel context model detail envName =
                 detail.production
     in
     Layout.stack [ Layout.gap 3 ]
-        [ DescriptionList.view [ DescriptionList.columns 2, DescriptionList.settings context.settings ]
+        ([ DescriptionList.view [ DescriptionList.columns 2, DescriptionList.settings context.settings ]
             [ DescriptionList.html (Texts.envName locale envName) (onBadge context env)
             , DescriptionList.text (Texts.versionLine locale env.version) (Settings.dateTime context.settings env.updatedAt)
             , DescriptionList.text (Texts.colOwner locale) (ownerText locale detail)
             ]
-        , Text.paragraph (Texts.offVariation locale (variationName detail env.offVariation))
-        , Text.paragraph (Texts.overridesLine locale env.overrides)
-        , Card.view [ Card.title (Texts.rulesTitle locale) ]
-            (if List.isEmpty env.rules then
-                [ Text.paragraph (Texts.noRules locale) ]
+         , Text.paragraph (Texts.overridesLine locale env.overrides)
+         ]
+            ++ (case Dict.get envName model.editors of
+                    Just editor ->
+                        [ Html.map (EditorMsg envName) (RuleCard.view context editor) ]
 
-             else
-                [ Layout.stack [ Layout.gap 3 ] (List.indexedMap (ruleCard context detail env) env.rules) ]
-            )
-        , Card.view [ Card.title (Texts.fallthroughTitle locale) ] [ bars context detail env.fallthrough ]
-        , exposureCard context (Maybe.withDefault Remote.Loading (Dict.get envName model.exposure))
-        ]
+                    Nothing ->
+                        [ Text.paragraph (Texts.offVariation locale (variationName detail env.offVariation))
+                        , Card.view [ Card.title (Texts.rulesTitle locale) ]
+                            (if List.isEmpty env.rules then
+                                [ Text.paragraph (Texts.noRules locale) ]
+
+                             else
+                                [ Layout.stack [ Layout.gap 3 ] (List.indexedMap (ruleCard context detail env) env.rules) ]
+                            )
+                        , Card.view [ Card.title (Texts.fallthroughTitle locale) ] [ bars context detail env.fallthrough ]
+                        ]
+               )
+            ++ [ exposureCard context (Maybe.withDefault Remote.Loading (Dict.get envName model.exposure)) ]
+        )
 
 
 ownerText : Locale -> Detail -> String

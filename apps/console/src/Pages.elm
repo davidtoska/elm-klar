@@ -129,14 +129,14 @@ undoInvitation undo =
 -}
 isDirty : Model -> Bool
 isDirty model =
-    Page.TenantEdit.isDirty model.edit || Page.TenantNew.isDirty model.new || Page.Roles.isDirty model.roles || Page.Role.isDirty model.role || Page.ApiKeyNew.isDirty model.apiKeyNew
+    Page.TenantEdit.isDirty model.edit || Page.TenantNew.isDirty model.new || Page.Roles.isDirty model.roles || Page.Role.isDirty model.role || Page.ApiKeyNew.isDirty model.apiKeyNew || Page.FlagsArea.isDirty model.flags
 
 
 {-| "Leave" gave the unsaved work up: the edit page starts from the server next time.
 -}
 discard : Model -> Model
 discard model =
-    { model | edit = Page.TenantEdit.init, new = Page.TenantNew.init, roles = Page.Roles.init, role = Page.Role.init }
+    { model | edit = Page.TenantEdit.init, new = Page.TenantNew.init, roles = Page.Roles.init, role = Page.Role.init, flags = Page.FlagsArea.discard model.flags }
 
 
 {-| The session ended (a 401): nothing is kept but an open draft, which is there again after

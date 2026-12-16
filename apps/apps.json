@@ -174,7 +174,8 @@
       ],
       "verify": "verify",
       "browserTests": [
-        "apps/helpdesk/scripts/browser.test.mjs"
+        "apps/helpdesk/scripts/browser.test.mjs",
+        "apps/helpdesk/scripts/browser-live.test.mjs"
       ]
     },
     {
@@ -243,7 +244,8 @@
         "apps/console/scripts/browser-audit.test.mjs",
         "apps/console/scripts/browser-shell.test.mjs",
         "apps/console/scripts/browser-keys.test.mjs",
-        "apps/console/scripts/browser-flags.test.mjs"
+        "apps/console/scripts/browser-flags.test.mjs",
+        "apps/console/scripts/browser-flag-editor.test.mjs"
       ]
     }
   ]

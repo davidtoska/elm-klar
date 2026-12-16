@@ -1,4 +1,4 @@
-module Page.FlagsArea exposing (Model, Msg, enter, init, overlays, update, view)
+module Page.FlagsArea exposing (Model, Msg, discard, enter, init, isDirty, overlays, update, view)
 
 {-| The two flag screens behind one door, so that `Pages` stays small: the list (`/flags`) and one
 flag (`/flags/{key}`), each with its own model.
@@ -64,6 +64,18 @@ update context msg model =
             ( { model | one = next }, Cmd.map OneMsg cmd, out )
 
 
+{-| Unsaved targeting on the flag page.
+-}
+isDirty : Model -> Bool
+isDirty model =
+    Page.Flag.isDirty model.one
+
+
+discard : Model -> Model
+discard model =
+    { model | one = Page.Flag.discard model.one }
+
+
 view : Context -> Route -> Model -> { header : Html Msg, body : Html Msg }
 view context route model =
     let
@@ -82,7 +94,7 @@ overlays : Context -> Route -> Model -> List (Overlay Msg)
 overlays context route model =
     case route of
         Route.Flag _ ->
-            []
+            List.map (Overlay.map OneMsg) (Page.Flag.overlays context model.one)
 
         _ ->
             List.map (Overlay.map ListMsg) (Page.Flags.overlays context model.list)

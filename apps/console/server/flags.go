@@ -224,6 +224,15 @@ type envAnswer struct {
 	Percent   int          `json:"percent"`
 	Total     int          `json:"total"`
 	Overrides int          `json:"overrides"`
+	Last      lastChange   `json:"last"`
+}
+
+// lastChange is the newest flag_versions row of an environment: who saved it, when, and why.
+type lastChange struct {
+	N       int64  `json:"n"`
+	By      string `json:"by"`
+	At      *int64 `json:"at"`
+	Comment string `json:"comment"`
 }
 
 func (c *Ctx) envAnswer(f *flagRow, env string) (*envAnswer, error) {
@@ -241,6 +250,11 @@ func (c *Ctx) envAnswer(f *flagRow, env string) (*envAnswer, error) {
 	if err := c.DB.QueryRow(`SELECT COUNT(*) FROM flag_overrides WHERE flag_id=? AND env=?`, f.ID, env).Scan(&out.Overrides); err != nil {
 		return nil, err
 	}
+	var at string
+	if err := c.DB.QueryRow(`SELECT n,user_name,at,comment FROM flag_versions WHERE flag_id=? AND env=? ORDER BY n DESC LIMIT 1`, f.ID, env).Scan(&out.Last.N, &out.Last.By, &at, &out.Last.Comment); err != nil && err != sql.ErrNoRows {
+		return nil, err
+	}
+	out.Last.At = moment(at)
 	for _, r := range e.Rules {
 		sqlText, args, err := translateRule(r.Rule, c.Now())
 		if err != nil {

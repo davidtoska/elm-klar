@@ -104,3 +104,14 @@ Behaviour that moved with klar: sign-out answers 204; pages are `no-store`; a PO
 - KLAR-GO GAP: no way to mount a route outside /api/ or to authenticate by a bearer key. Workaround: Server.ServeHTTP
   answers /v1 before klar and serve() runs its own http.Server (graceful shutdown copied from App.Serve).
 - The request log is not audited, so /api/changes never names it: the page refreshes on reload, not by the poll.
+
+## S14
+
+- Klar.Api failure body: the 409 of a stale save carries `current`, but the app's `Api.Failure` keeps only code, message and
+  fields, so the conflict view asks the environment again (one GET) to show the other person's comment and the diff.
+- RuleBuilder draws the match count as "7" and "of 80 matches" on two lines; a browser test that reads innerText has to
+  join the whitespace (J7 now does).
+- History needs plain data: the RuleBuilder states stay beside the draft, keyed by a local rule key, and are given the
+  draft's rules again after undo and redo (`setRule` keeps open pickers when the rule says the same). Works well.
+- The Slider sends onInput and onCommit per arrow key; the editor asks the exposure diff on commit only, ticketed.
+- No KLAR GAP marker was needed for S14. The nested-group fallback of the plan was not taken: the builder allows depth 3.

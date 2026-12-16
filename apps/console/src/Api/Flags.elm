@@ -2,8 +2,10 @@ module Api.Flags exposing
     ( Detail
     , Env
     , Evaluation
+    , ExposureDiff
     , ExposureRow
     , KeyCheck
+    , Last
     , Row
     , RuleRow
     , Serve
@@ -15,6 +17,7 @@ module Api.Flags exposing
     , envDecoder
     , evaluationDecoder
     , exposureDecoder
+    , exposureDiffDecoder
     , keyCheckDecoder
     , listParams
     , newFlagBody
@@ -68,7 +71,21 @@ type alias Env =
     , percent : Int
     , total : Int
     , overrides : Int
+    , last : Last
     }
+
+
+{-| The newest saved version of an environment: its number, who saved it, when, and why.
+-}
+type alias Last =
+    { n : Int, by : String, at : Time.Posix, comment : String }
+
+
+{-| What a draft does to exposure: tenants that get a variation other than the off one, before and
+after, and how many it adds and removes (F2).
+-}
+type alias ExposureDiff =
+    { total : Int, before : Int, after : Int, added : Int, removed : Int, changed : Int }
 
 
 type alias Detail =
@@ -178,7 +195,27 @@ envDecoder =
         (Decode.field "updatedAt" Json.momentOr)
         (Decode.field "percent" Decode.int)
         (Decode.field "total" Decode.int)
-        |> Decode.andThen (\partial -> Decode.map partial (Decode.field "overrides" Decode.int))
+        |> Decode.andThen (\partial -> Decode.map2 partial (Decode.field "overrides" Decode.int) (Decode.field "last" lastDecoder))
+
+
+lastDecoder : Decoder Last
+lastDecoder =
+    Decode.map4 Last
+        (Decode.field "n" Decode.int)
+        (Decode.field "by" Decode.string)
+        (Decode.field "at" Json.momentOr)
+        (Decode.field "comment" Decode.string)
+
+
+exposureDiffDecoder : Decoder ExposureDiff
+exposureDiffDecoder =
+    Decode.map6 ExposureDiff
+        (Decode.field "total" Decode.int)
+        (Decode.field "before" Decode.int)
+        (Decode.field "after" Decode.int)
+        (Decode.field "added" Decode.int)
+        (Decode.field "removed" Decode.int)
+        (Decode.field "changed" Decode.int)
 
 
 detailDecoder : Decoder Detail

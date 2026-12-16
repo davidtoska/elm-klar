@@ -1,4 +1,4 @@
-module Flag.Fields exposing (fields)
+module Flag.Fields exposing (fields, fieldsWith)
 
 {-| The ten fields a flag rule may talk about, each restricted to the operators the server's
 translator handles (section 5 F1). They have no rows: the tenants are on the server, so the fields only
@@ -31,6 +31,14 @@ choices =
 
 fields : Locale -> List (Rule.Field ())
 fields locale =
+    fieldsWith locale []
+
+
+{-| The fields with the tenant tags the server knows (`GET /api/tenants/tags`) as the choices of "Tag".
+The industries are the twelve of the seed.
+-}
+fieldsWith : Locale -> List String -> List (Rule.Field ())
+fieldsWith locale tags =
     [ Rule.bareField "plan"
         (pick locale "Plan" "Plan")
         (Rule.choiceKind (choices [ ( "free", "Free" ), ( "starter", "Starter" ), ( "growth", "Growth" ), ( "scale", "Scale" ), ( "enterprise", "Enterprise" ) ]))
@@ -66,9 +74,9 @@ fields locale =
             )
         )
         |> Rule.withOperators choiceOps
-    , Rule.bareField "industry" (pick locale "Bransje" "Industry") (Rule.choiceKind [])
+    , Rule.bareField "industry" (pick locale "Bransje" "Industry") (Rule.choiceKind (List.map (\i -> { value = i, label = i }) industries))
         |> Rule.withOperators choiceOps
-    , Rule.bareField "tag" (pick locale "Merke" "Tag") (Rule.choiceKind [])
+    , Rule.bareField "tag" (pick locale "Merke" "Tag") (Rule.choiceKind (List.map (\t -> { value = t, label = t }) tags))
         |> Rule.withOperators choiceOps
     , Rule.bareField "seats" (pick locale "Plasser" "Seats") Rule.numberKind
         |> Rule.withOperators numberOps
@@ -79,3 +87,8 @@ fields locale =
     , Rule.bareField "slug" (pick locale "Kortnavn" "Short name") Rule.textKind
         |> Rule.withOperators [ Is, StartsWith, Contains ]
     ]
+
+
+industries : List String
+industries =
+    [ "Education", "Energy", "Finance", "Healthcare", "Logistics", "Manufacturing", "Media", "Public sector", "Retail", "Seafood", "Software", "Travel" ]

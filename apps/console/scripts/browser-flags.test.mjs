@@ -94,7 +94,8 @@ test('J7 Try it: Vestkyst and a Starter tenant show the variation and reason the
   const vest = options.find(o => o.slug === 'vestkyst');
   assert.ok(vest, 'Vestkyst is a tenant');
   const rule = (await api(app.url, cookie, 'GET', '/api/flags/new-export-pipeline/environments/staging')).body.rules[0];
-  await see(page, `${rule.matchCount} of`);
+  // the editor (S14) draws the count as the RuleBuilder does, on two lines: compare without the line break
+  await page.wait(`document.body.innerText.replace(/\\s+/g, ' ').includes(${JSON.stringify(`${rule.matchCount} of `)})`, 'the match count');
   await chooseTenant('Vestkyst', 'Vestkyst Logistikk AS');
   const expected = (await api(app.url, cookie, 'GET', `/api/flags/new-export-pipeline/environments/staging/evaluate?tenant=${vest.id}`)).body.evaluation;
   assert.equal(expected.reason, 'rule');
