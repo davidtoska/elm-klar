@@ -1,4 +1,4 @@
-module Pages exposing (Model, Msg, discard, enter, init, isDirty, keepDraft, overlays, undoInvitation, undoRole, update, view)
+module Pages exposing (Model, Msg, discard, enter, init, isDirty, keepDraft, overlays, refresh, undoInvitation, undoRole, update, view)
 
 {-| The pages behind one union, so that Main stays small: each page has its model, message,
 `enter`, `update` and `view`. A page model survives moving between pages and is dropped when
@@ -9,6 +9,7 @@ import Context exposing (Context, Out)
 import Html exposing (Html)
 import Klar.Overlay as Overlay exposing (Overlay)
 import Page.Appearance
+import Page.Audit
 import Page.Dashboard
 import Page.Impersonations
 import Page.Invitations
@@ -21,6 +22,7 @@ import Page.Profile
 import Page.Role
 import Page.Roles
 import Page.SupportAccess
+import Page.TenantAudit
 import Page.TenantEdit
 import Page.TenantNew
 import Page.TenantOverview
@@ -43,6 +45,8 @@ type alias Model =
     , role : Page.Role.Model
     , support : Page.SupportAccess.Model
     , sessions : Page.Impersonations.Model
+    , audit : Page.Audit.Model
+    , tenantAudit : Page.TenantAudit.Model
     }
 
 
@@ -62,6 +66,8 @@ type Msg
     | RoleMsg Page.Role.Msg
     | SupportMsg Page.SupportAccess.Msg
     | SessionsMsg Page.Impersonations.Msg
+    | AuditMsg Page.Audit.Msg
+    | TenantAuditMsg Page.TenantAudit.Msg
 
 
 init : Model
@@ -80,6 +86,8 @@ init =
     , role = Page.Role.init
     , support = Page.SupportAccess.init
     , sessions = Page.Impersonations.init
+    , audit = Page.Audit.init
+    , tenantAudit = Page.TenantAudit.init
     }
 
 
@@ -135,6 +143,8 @@ type Shown
     | RoleOf Int Int
     | SupportOf Int
     | Sessions
+    | AuditOf
+    | TenantAuditOf Int
     | Profile
     | Appearance
     | Missing
@@ -226,6 +236,20 @@ shown context route =
 
         Route.TenantSupport id ->
             tenantPage context id "security.read" SupportOf
+
+        Route.Audit ->
+            if isStaff context then
+                if Context.can context "audit.read" then
+                    AuditOf
+
+                else
+                    Denied "audit.read"
+
+            else
+                Missing
+
+        Route.TenantAudit id ->
+            tenantPage context id "org.audit" TenantAuditOf
 
         Route.Impersonations ->
             if isStaff context then
@@ -360,6 +384,20 @@ enter context route query model =
             in
             ( { model | sessions = next }, Cmd.map SessionsMsg cmd, out )
 
+        AuditOf ->
+            let
+                ( next, cmd, out ) =
+                    Page.Audit.enter context query model.audit
+            in
+            ( { model | audit = next }, Cmd.map AuditMsg cmd, out )
+
+        TenantAuditOf id ->
+            let
+                ( next, cmd, out ) =
+                    Page.TenantAudit.enter context id model.tenantAudit
+            in
+            ( { model | tenantAudit = next }, Cmd.map TenantAuditMsg cmd, out )
+
         Profile ->
             let
                 ( next, cmd, out ) =
@@ -465,6 +503,20 @@ update context msg model =
             in
             ( { model | sessions = next }, Cmd.map SessionsMsg cmd, out )
 
+        AuditMsg inner ->
+            let
+                ( next, cmd, out ) =
+                    Page.Audit.update context inner model.audit
+            in
+            ( { model | audit = next }, Cmd.map AuditMsg cmd, out )
+
+        TenantAuditMsg inner ->
+            let
+                ( next, cmd, out ) =
+                    Page.TenantAudit.update context inner model.tenantAudit
+            in
+            ( { model | tenantAudit = next }, Cmd.map TenantAuditMsg cmd, out )
+
         AppearanceMsg inner ->
             ( model, Cmd.none, Page.Appearance.update inner )
 
@@ -518,6 +570,12 @@ view context route model =
         Sessions ->
             wrap SessionsMsg (Page.Impersonations.view context model.sessions)
 
+        AuditOf ->
+            wrap AuditMsg (Page.Audit.view context model.audit)
+
+        TenantAuditOf _ ->
+            wrap TenantAuditMsg (Page.TenantAudit.view context model.tenantAudit)
+
         Profile ->
             wrap ProfileMsg (Page.Profile.view context model.profile)
 
@@ -557,6 +615,9 @@ overlays context route model =
         Sessions ->
             List.map (Overlay.map SessionsMsg) (Page.Impersonations.overlays context model.sessions)
 
+        AuditOf ->
+            List.map (Overlay.map AuditMsg) (Page.Audit.overlays context model.audit)
+
         _ ->
             []
 
@@ -564,3 +625,35 @@ overlays context route model =
 wrap : (a -> Msg) -> { header : Html a, body : Html a } -> { header : Html Msg, body : Html Msg }
 wrap toMsg page =
     { header = Html.map toMsg page.header, body = Html.map toMsg page.body }
+
+
+{-| The changes poll named entities that were written: the page that shows them asks again, and
+keeps what is on screen (its rows, its open drawer, its draft) until the answer arrives. The
+dashboard's tiles count members, organisations and invitations; the audit lists show every entity.
+-}
+refresh : Context -> Route -> List String -> Model -> ( Model, Cmd Msg, List Out )
+refresh context route entities model =
+    case shown context route of
+        Dashboard ->
+            let
+                ( next, cmd, out ) =
+                    Page.Dashboard.enter context model.dashboard
+            in
+            ( { model | dashboard = next }, Cmd.map DashboardMsg cmd, out )
+
+        AuditOf ->
+            let
+                ( next, cmd, out ) =
+                    Page.Audit.refresh context model.audit
+            in
+            ( { model | audit = next }, Cmd.map AuditMsg cmd, out )
+
+        TenantAuditOf _ ->
+            let
+                ( next, cmd, out ) =
+                    Page.TenantAudit.refresh context model.tenantAudit
+            in
+            ( { model | tenantAudit = next }, Cmd.map TenantAuditMsg cmd, out )
+
+        _ ->
+            ( model, Cmd.none, [] )

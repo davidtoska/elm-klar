@@ -37,7 +37,6 @@ import Klar.Stat as Stat
 import Klar.StateMachine as Machine
 import Klar.TextArea as TextArea
 import Klar.Theme as Theme
-import Klar.Timeline as Timeline
 import Route
 import Ui
 import ViewAs
@@ -374,20 +373,15 @@ activityView context tenant =
         locale =
             Settings.locale context.settings
     in
-    Card.view [ Card.title (Texts.recentActivity locale) ]
-        [ if List.isEmpty tenant.trail then
-            Html.text (Texts.noActivity locale)
+    Layout.stack [ Layout.gap 2 ]
+        (Ui.trail context.settings { id = "tenant-activity", title = Texts.recentActivity locale, empty = Texts.noActivity locale, rows = tenant.trail }
+            :: (if Context.canInTenant context "org.audit" then
+                    [ Link.view [ Link.id "tenant-audit-link", Link.settings context.settings ] (Link.internal (Route.href (Route.TenantAudit tenant.id))) (Copy.auditLog locale) ]
 
-          else
-            Timeline.view [ Timeline.ariaLabel (Texts.recentActivity locale), Timeline.compact, Timeline.id "tenant-activity", Timeline.settings context.settings ]
-                (List.map
-                    (\row ->
-                        Timeline.event ("trail-" ++ String.fromInt row.id) row.at row.summary
-                            |> Timeline.withAuthor row.userName
-                    )
-                    tenant.trail
-                )
-        ]
+                else
+                    []
+               )
+        )
 
 
 body : Context -> Model -> Overview -> List (Html Msg)

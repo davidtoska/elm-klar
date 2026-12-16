@@ -120,6 +120,7 @@ type Server struct {
 	pollMs   int
 	failures map[string][]time.Time
 	hit      func(pattern string)
+	tiles    sync.Map // dashboard tile answers keyed by tile and latest audit id (dashboard.go)
 	mu       sync.Mutex
 }
 

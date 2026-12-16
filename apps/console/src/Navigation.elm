@@ -39,6 +39,9 @@ current maybeSession route =
         ( Just session, Route.TenantSupport id ) ->
             staffOr session Route.Tenants (Route.TenantSupport id)
 
+        ( Just session, Route.TenantAudit id ) ->
+            staffOr session Route.Tenants (Route.TenantAudit id)
+
         ( Just session, Route.TenantNew ) ->
             staffOr session Route.Tenants route
 
@@ -104,7 +107,7 @@ entries settings maybeSession =
                                             []
                                        )
                                     ++ (if allowed "audit.read" session then
-                                            [ item Route.Impersonations Icon.eye ]
+                                            [ item Route.Impersonations Icon.eye, item Route.Audit Icon.history ]
 
                                         else
                                             []
@@ -130,6 +133,12 @@ entries settings maybeSession =
                                        )
                                     ++ (if allowed "security.read" session then
                                             [ item (Route.TenantSupport tenantId) Icon.lock ]
+
+                                        else
+                                            []
+                                       )
+                                    ++ (if allowed "org.audit" session then
+                                            [ item (Route.TenantAudit tenantId) Icon.history ]
 
                                         else
                                             []

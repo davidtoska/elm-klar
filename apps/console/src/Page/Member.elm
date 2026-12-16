@@ -34,7 +34,6 @@ import Klar.Select as Select
 import Klar.Settings as Settings
 import Klar.Text as Text
 import Klar.Theme as Theme
-import Klar.Timeline as Timeline
 import Route
 import Ui
 import ViewAs
@@ -583,20 +582,7 @@ body context model detail =
                     detail.sessions
                 )
         ]
-    , Card.view [ Card.title (Texts.trail locale) ]
-        [ if List.isEmpty detail.trail then
-            Text.paragraph (Overview.noActivity locale)
-
-          else
-            Timeline.view [ Timeline.ariaLabel (Texts.trail locale), Timeline.compact, Timeline.id "member-activity", Timeline.settings context.settings ]
-                (List.map
-                    (\row ->
-                        Timeline.event ("trail-" ++ String.fromInt row.id) row.at row.summary
-                            |> Timeline.withAuthor row.userName
-                    )
-                    detail.trail
-                )
-        ]
+    , Ui.trail context.settings { id = "member-activity", title = Texts.trail locale, empty = Overview.noActivity locale, rows = detail.trail }
     ]
 
 

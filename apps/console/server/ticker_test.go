@@ -1,0 +1,90 @@
+package main
+
+import (
+	"math/rand/v2"
+	"testing"
+	"time"
+)
+
+// invariants of the areas that exist (grows with each area).
+// ownerBaseline is the number of live organisations the seed gives more than one Owner (the
+// seed has a few on purpose); the ticker must never add one.
+var ownerBaseline = -1
+
+func (ts *testServer) checkInvariants(t *testing.T, now time.Time, label string) {
+	t.Helper()
+	n0 := int(ts.one(`SELECT COUNT(*) FROM (SELECT t.id FROM tenants t JOIN users u ON u.tenant_id=t.id
+WHERE t.status IN ('trial','active','suspended') AND u.kind='member' AND u.active=1 AND u.role_id=? GROUP BY t.id HAVING COUNT(*) > 1)`, ownerRoleID))
+	if label == "before" {
+		ownerBaseline = n0
+	} else if n0 > ownerBaseline {
+		t.Errorf("%s: %d organisations with several Owners, was %d", label, n0, ownerBaseline)
+	}
+	if n := ts.one(`SELECT COUNT(*) FROM invitations WHERE status='pending' AND expires_at <= ?`, stamp(now)); n != 0 {
+		t.Errorf("%s: %d pending invitations past their expiry", label, n)
+	}
+	if n := ts.one(`SELECT COUNT(*) FROM impersonations WHERE ended_at IS NULL AND ends_at <= ?`, stamp(now)); n != 0 {
+		t.Errorf("%s: %d running impersonations past their end", label, n)
+	}
+	if n := ts.one(`SELECT COUNT(*) FROM users WHERE kind='member' AND tenant_id IS NULL`); n != 0 {
+		t.Errorf("%s: %d members without an organisation", label, n)
+	}
+}
+
+func TestSimulate300StepsKeepsInvariants(t *testing.T) {
+	ts := newTestServer(t)
+	rng := rand.New(rand.NewPCG(42, 9))
+	now := testNow
+	ts.checkInvariants(t, now, "before")
+	auditBefore := ts.count("audit_log")
+	acceptedBefore := ts.one(`SELECT COUNT(*) FROM invitations WHERE status='accepted'`)
+	// A session that ends inside the 150 hours.
+	nordlys := ts.tenantID("nordlys")
+	if r := ts.startAs(ts.as(astrid), ola, nil); r.code != 201 {
+		t.Fatalf("start: %d %s", r.code, r.body)
+	}
+	_ = nordlys
+	for i := 0; i < 300; i++ {
+		now = now.Add(30 * time.Minute)
+		tx, err := ts.store.db.Begin()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := simulateStep(tx, now, rng); err != nil {
+			_ = tx.Rollback()
+			t.Fatalf("step %d: %v", i, err)
+		}
+		if err := tx.Commit(); err != nil {
+			t.Fatal(err)
+		}
+		if i%50 == 49 {
+			ts.checkInvariants(t, now, "step "+itoa(int64(i+1)))
+		}
+	}
+	ts.checkInvariants(t, now, "after")
+	if ts.count("audit_log") <= auditBefore+100 {
+		t.Errorf("300 steps wrote %d audit rows", ts.count("audit_log")-auditBefore)
+	}
+	if n := ts.one(`SELECT COUNT(*) FROM audit_log WHERE action='auth.login' AND ip LIKE '84.202.%'`); n < 50 {
+		t.Errorf("only %d simulated sign-ins", n)
+	}
+	if n := ts.one(`SELECT COUNT(*) FROM invitations WHERE status='accepted'`); n <= acceptedBefore {
+		t.Errorf("no invitation was accepted (%d)", n)
+	}
+	if n := ts.one(`SELECT COUNT(*) FROM audit_log WHERE action='invitation.expire' AND actor_kind='system'`); n == 0 {
+		t.Errorf("no expiry sweep wrote a row")
+	}
+	if n := ts.one(`SELECT COUNT(*) FROM audit_log WHERE action='impersonation.expire' AND at > ?`, stamp(testNow)); n != 1 {
+		t.Errorf("%d impersonation expiries", n)
+	}
+	// The dashboard tile follows: no expired row is counted as pending.
+	ts.clockAt(now)
+	var pending int64
+	if err := ts.store.db.QueryRow(`SELECT COUNT(*) FROM invitations WHERE status='pending' AND expires_at > ?`, stamp(now)).Scan(&pending); err != nil {
+		t.Fatal(err)
+	}
+	r := ts.as(ingrid).get("/api/dashboard/invitations")
+	if r.code != 200 || int64(r.obj(t)["pending"].(float64)) != pending {
+		t.Errorf("tile: %d %s, want %d pending", r.code, r.body, pending)
+	}
+}

@@ -1,6 +1,7 @@
 module Copy exposing
     ( appName
     , appearance
+    , auditLog
     , checkingSession
     , country
     , dashboard
@@ -322,6 +323,11 @@ supportAccess locale =
 supportSessions : Locale -> String
 supportSessions locale =
     Locale.pick locale { nb = "Støttesesjoner", en = "Support sessions" }
+
+
+auditLog : Locale -> String
+auditLog locale =
+    Locale.pick locale { nb = "Revisjonslogg", en = "Audit log" }
 
 
 roles : Locale -> String

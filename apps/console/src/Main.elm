@@ -9,6 +9,7 @@ import Api
 import Api.Session exposing (DemoUser, Session)
 import Banner
 import Browser
+import Browser.Events
 import Browser.Navigation as Nav
 import Context exposing (Context, Out(..))
 import Copy
@@ -31,6 +32,7 @@ import Klar.SideNav as SideNav
 import Klar.Text as Text
 import Klar.Theme as Theme
 import Klar.Toast as Toast
+import Live
 import Navigation
 import Page.AcceptInvitation
 import Page.SignIn
@@ -74,6 +76,7 @@ type alias Model =
     , toasts : Toast.State Msg
     , pages : Pages.Model
     , guard : LeaveGuard.Guard () Route
+    , live : Live.State
     }
 
 
@@ -98,6 +101,10 @@ type Msg
     | GotStop (Result Api.Failure Int)
     | Reloaded Route (Result Api.Failure Session)
     | Tick Time.Posix
+    | LiveToggled
+    | VisibilityChanged Browser.Events.Visibility
+    | PollTick Time.Posix
+    | GotChanges (Result Api.Failure Live.Answer)
 
 
 main : Program Decode.Value Model Msg
@@ -117,12 +124,25 @@ and the end of the session is noticed.
 -}
 subscriptions : Model -> Sub Msg
 subscriptions model =
-    case session model |> Maybe.andThen .impersonation of
-        Just _ ->
-            Time.every (toFloat Banner.tickMs) Tick
+    Sub.batch
+        [ case session model |> Maybe.andThen .impersonation of
+            Just _ ->
+                Time.every (toFloat Banner.tickMs) Tick
 
-        Nothing ->
-            Sub.none
+            Nothing ->
+                Sub.none
+        , Browser.Events.onVisibilityChange VisibilityChanged
+        , case session model of
+            Just signedIn ->
+                if Live.isRunning model.live then
+                    Time.every (toFloat signedIn.pollMs) PollTick
+
+                else
+                    Sub.none
+
+            Nothing ->
+                Sub.none
+        ]
 
 
 init : Decode.Value -> Url -> Nav.Key -> ( Model, Cmd Msg )
@@ -152,6 +172,7 @@ init raw url key =
       , toasts = Toast.init "toasts"
       , pages = Pages.init
       , guard = LeaveGuard.initAt "leave-dialog" key Route.parse url
+      , live = Live.init
       }
     , Cmd.batch
         [ Api.request
@@ -376,6 +397,49 @@ update msg model =
 
                 _ ->
                     ( { model | settings = Settings.withNow now model.settings }, Cmd.none )
+
+        LiveToggled ->
+            ( { model | live = Live.toggle model.live }, Cmd.none )
+
+        VisibilityChanged visibility ->
+            ( { model | live = Live.setVisible (visibility == Browser.Events.Visible) model.live }, Cmd.none )
+
+        PollTick _ ->
+            case model.auth of
+                SignedIn _ ->
+                    ( model, Live.request model.settings model.live GotChanges )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        GotChanges (Err failure) ->
+            if failure.status == 401 then
+                signedOut True model
+
+            else
+                ( model, Cmd.none )
+
+        GotChanges (Ok answer) ->
+            case session model of
+                Just signedIn ->
+                    let
+                        first =
+                            model.live.latest == 0
+
+                        live =
+                            Live.withLatest answer.latest model.live
+
+                        ( pages, cmd, outs ) =
+                            if first || List.isEmpty answer.entities then
+                                ( model.pages, Cmd.none, [] )
+
+                            else
+                                Pages.refresh (contextOf model signedIn) model.route answer.entities model.pages
+                    in
+                    applyAll outs ( { model | live = live, pages = pages }, Cmd.map PagesMsg cmd )
+
+                Nothing ->
+                    ( model, Cmd.none )
 
         GotSession (Ok signedIn) ->
             signedInAs signedIn model
@@ -761,6 +825,7 @@ viewShell model signedIn =
                 [ SideNav.entries (Navigation.entries model.settings (Just signedIn)), SideNav.settings model.settings ]
                 model.shell
             )
+         , AppShell.actions [ Live.button model.settings LiveToggled model.live ]
          , AppShell.userName signedIn.user.name
          , AppShell.userRole
             (if signedIn.user.kind == "staff" then

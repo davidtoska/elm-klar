@@ -73,6 +73,12 @@ func routeTable(demo bool) []route {
 		{kind: "read", method: "GET", pattern: "/api/impersonations", scope: "platform", permission: "audit.read", handler: listImpersonations},
 		{kind: "read", method: "GET", pattern: "/api/impersonations/{id}", scope: "platform", permission: "audit.read", handler: getImpersonation},
 		{kind: "write", method: "POST", pattern: "/api/impersonations/{id}/end", scope: "platform", permission: "impersonate.start", handler: endImpersonationByStaff},
+		{kind: "read", method: "GET", pattern: "/api/audit", scope: "platform", permission: "audit.read", handler: listAudit},
+		{kind: "read", method: "GET", pattern: "/api/audit/export.csv", scope: "platform", permission: "audit.export", handler: exportAudit},
+		{kind: "read", method: "GET", pattern: "/api/audit/{id}", scope: "platform", permission: "audit.read", handler: getAudit},
+		{kind: "read", method: "GET", pattern: "/api/tenants/{tenant}/audit", scope: "tenant", permission: "org.audit", handler: listTenantAudit},
+		{kind: "read", method: "GET", pattern: "/api/tenants/{tenant}/audit/export.csv", scope: "tenant", permission: "org.audit", handler: exportTenantAudit},
+		{kind: "read", method: "GET", pattern: "/api/changes", scope: "signedIn", handler: getChanges},
 		{kind: "read", method: "GET", pattern: "/api/invitations/accept/{token}", scope: "open", handler: acceptInfo},
 		{kind: "write", method: "POST", pattern: "/api/invitations/accept/{token}", scope: "open", noKey: true, handler: acceptInvitation},
 	}
