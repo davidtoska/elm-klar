@@ -29,6 +29,8 @@ import Page.Courses
 import Page.Guardian
 import Page.Guardians
 import Page.Portal
+import Page.Register
+import Page.Registers
 import Page.Rooms
 import Page.Roster
 import Page.Search
@@ -272,6 +274,9 @@ update msg model =
 
                 Just Chrome.SaveForm ->
                     (case model.page of
+                        RegisterPage _ ->
+                            update (RegisterMsg Page.Register.save) next
+
                         CourseFormPage _ ->
                             update (CourseFormMsg Page.CourseForm.save) next
 
@@ -345,6 +350,19 @@ update msg model =
 
         ( RoomsMsg inner, RoomsPage page ) ->
             withContext model (\context -> embed RoomsPage RoomsMsg (Page.Rooms.update context inner page) model)
+
+        ( RegistersMsg inner, RegistersPage page ) ->
+            withContext model (\context -> embed RegistersPage RegistersMsg (Page.Registers.update context inner page) model)
+
+        ( RegisterMsg inner, RegisterPage page ) ->
+            withContext model
+                (\context ->
+                    let
+                        ( next, cmd, effect ) =
+                            Page.Register.update context inner page
+                    in
+                    embed RegisterPage RegisterMsg ( next, cmd, effect ) { model | guard = LeaveGuard.setDirty "register" (Page.Register.isDirty next) model.guard }
+                )
 
         ( ClashesMsg inner, ClashesPage page ) ->
             withContext model (\context -> embed ClashesPage ClashesMsg (Page.Clashes.update context inner page) model)
@@ -560,7 +578,7 @@ signedOut model =
 -}
 cleanGuard : LeaveGuard.Guard String Route -> LeaveGuard.Guard String Route
 cleanGuard guard =
-    guard |> LeaveGuard.setDirty "student-form" False |> LeaveGuard.setDirty "course-form" False |> LeaveGuard.setDirty "roster-editor" False
+    guard |> LeaveGuard.setDirty "student-form" False |> LeaveGuard.setDirty "course-form" False |> LeaveGuard.setDirty "roster-editor" False |> LeaveGuard.setDirty "register" False
 
 
 {-| Start what the current page needs, when the user is signed in and may open it.
@@ -689,6 +707,12 @@ enter model =
 
                     Route.Rooms ->
                         Page.Rooms.init context nonce |> openWith RoomsPage RoomsMsg open
+
+                    Route.Registers ->
+                        Page.Registers.init context |> openWith RegistersPage RegistersMsg open
+
+                    Route.Register id ->
+                        Page.Register.init context nonce id |> openWith RegisterPage RegisterMsg open
 
                     Route.TimetableClashes ->
                         Page.Clashes.init context |> openWith ClashesPage ClashesMsg open

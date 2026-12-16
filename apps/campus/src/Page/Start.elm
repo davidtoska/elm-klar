@@ -5,6 +5,7 @@ teacher their sections of the current term. Made fresh every time the route is e
 -}
 
 import Api
+import Api.Attendance exposing (DayLesson, MyDay)
 import Api.Json
 import Api.People exposing (SectionRow)
 import Context exposing (Context)
@@ -18,7 +19,9 @@ import Klar.Remote as Remote exposing (Remote)
 import Klar.Settings as Settings
 import Klar.Stat as Stat
 import Klar.Text as Text
+import Page.TimetableLesson exposing (longDate, text)
 import Route
+import Timetable
 import Ui exposing (Effect(..))
 
 
@@ -27,6 +30,8 @@ type alias Model =
     , sections : Remote Int
     , full : Remote Int
     , mine : Remote (List SectionRow)
+    , missing : Remote Int
+    , myDay : Remote MyDay
     }
 
 
@@ -34,11 +39,14 @@ type Tile
     = Students
     | Sections
     | Full
+    | Missing
 
 
 type Msg
     = GotTile Tile (Result Api.Failure Int)
     | GotMine (Result Api.Failure (List SectionRow))
+    | GotMyDay (Result Api.Failure MyDay)
+    | RetryMyDay
     | Retry Tile
     | RetryMine
     | Open Route.Route
@@ -50,14 +58,36 @@ init context =
       , sections = Remote.Loading
       , full = Remote.Loading
       , mine = mineStart context
+      , missing = Remote.Loading
+      , myDay = teacherStart context
       }
     , Cmd.batch
         [ tileCmd context Students
         , tileCmd context Sections
         , tileCmd context Full
         , mineCmd context
+        , myDayCmd context
+        , tileCmd context Missing
         ]
     )
+
+
+teacherStart : Context -> Remote MyDay
+teacherStart context =
+    if context.role == "teacher" then
+        Remote.Loading
+
+    else
+        Remote.NotAsked
+
+
+myDayCmd : Context -> Cmd Msg
+myDayCmd context =
+    if context.role == "teacher" then
+        Ui.get context.settings "/api/my-day" Api.Attendance.myDayDecoder GotMyDay
+
+    else
+        Cmd.none
 
 
 mineStart : Context -> Remote (List SectionRow)
@@ -85,6 +115,9 @@ tileName tile =
 
         Full ->
             "sectionsFull"
+
+        Missing ->
+            "registersMissing"
 
 
 tileCmd : Context -> Tile -> Cmd Msg
@@ -131,6 +164,23 @@ update context msg model =
                     in
                     ( { model | full = remote }, Cmd.none, effect )
 
+                Missing ->
+                    let
+                        ( remote, effect ) =
+                            Ui.settle model.missing result
+                    in
+                    ( { model | missing = remote }, Cmd.none, effect )
+
+        GotMyDay result ->
+            let
+                ( remote, effect ) =
+                    Ui.settle model.myDay result
+            in
+            ( { model | myDay = remote }, Cmd.none, effect )
+
+        RetryMyDay ->
+            ( { model | myDay = Remote.refresh model.myDay }, myDayCmd context, NoEffect )
+
         GotMine result ->
             let
                 ( remote, effect ) =
@@ -148,6 +198,9 @@ update context msg model =
 
                 Full ->
                     ( { model | full = Remote.refresh model.full }, tileCmd context tile, NoEffect )
+
+                Missing ->
+                    ( { model | missing = Remote.refresh model.missing }, tileCmd context tile, NoEffect )
 
         RetryMine ->
             ( { model | mine = Remote.refresh model.mine }, mineCmd context, NoEffect )
@@ -195,6 +248,13 @@ view context model =
             , tile (People.tileSections locale) Sections model.sections "tile-sections" Nothing
             , tile (People.tileSectionsFull locale) Full model.full "tile-full" Nothing
             ]
+        , if Context.can context "attendance.read" && context.role /= "teacher" then
+            Layout.grid [ Layout.minColumn 220, Layout.gap 4 ]
+                [ tile (text locale "Lister som mangler nå" "Registers missing now") Missing model.missing "tile-registers-missing" (Just Route.Registers) ]
+
+          else
+            Html.text ""
+        , myDayCard context model
         , mineCard context model
         , Card.view [ Card.title (People.waitingForYou locale), Card.headingLevel 2 ]
             [ Text.secondary (People.waitingNothing locale) ]
@@ -233,3 +293,55 @@ mineCard context model =
                     model.mine
                 )
             ]
+
+
+myDayCard : Context -> Model -> Html Msg
+myDayCard context model =
+    let
+        locale =
+            Settings.locale context.settings
+    in
+    if context.role /= "teacher" then
+        Html.text ""
+
+    else
+        Card.view [ Card.title (text locale "Min dag" "My day"), Card.headingLevel 2 ]
+            [ ListItem.viewRemote
+                [ ListItem.ariaLabel (text locale "Min dag" "My day")
+                , ListItem.listId "my-day"
+                , ListItem.onRetry RetryMyDay
+                , ListItem.settings context.settings
+                ]
+                (Remote.map (\d -> List.map (lessonItem context d) d.items) model.myDay)
+            ]
+
+
+lessonItem : Context -> MyDay -> DayLesson -> ( String, Html Msg )
+lessonItem context day l =
+    let
+        locale =
+            Settings.locale context.settings
+
+        status =
+            case l.state of
+                "taken" ->
+                    text locale "Ført" "Register taken"
+
+                "missing" ->
+                    if day.today then
+                        text locale "Ikke ført" "Register not taken"
+
+                    else
+                        text locale "Mangler ført" "Register outstanding"
+
+                _ ->
+                    text locale "Senere" "Later"
+    in
+    ( String.fromInt l.id
+    , ListItem.view
+        [ ListItem.secondary (longDate locale l.date ++ " · " ++ l.room ++ " · " ++ status)
+        , ListItem.href (Route.href (Route.Register l.id))
+        , ListItem.meta (Timetable.clock l.startsMin)
+        ]
+        l.section
+    )

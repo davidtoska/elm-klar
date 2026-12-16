@@ -157,3 +157,9 @@
   lesson of a term cannot be changed "from" its own date; soft clashes of a series need `timetable.override` and one reason for all dates.
 - Doubles: a length of 2 is only allowed on P1+P2, P3+P4 and P5+P6 (`allowedPeriod`), in the lesson PATCH, in meetings, in added lessons and in
   the suggestions. `DELETE /api/meetings/{id}?from=&version=` is built and has no button (nothing in S11 asks for one).
+
+- Register on `DataGrid` (B20, S12): worked as 5.1 says, no fallback. The status cell is the second cell of a row and the pinned name cell takes the first focus, so a person presses ArrowRight (or clicks the Status cell) before typing `A`; the page does not move the focus there because the grid has no "focus this cell" command a page can call before the cell has been focused once. KLAR GAP (request): `Grid.focusCell id column` as a Cmd, or an `initialFocus` column, so a register opens with the Status of row 1 ready for the first key.
+- A key sent through the DevTools protocol must carry `text` to start an edit in the grid (the browser helper's `key()` does not); `browser-teaching` has its own `typeKey`.
+- A synthetic `element.click()` on a grid cell did not give it the focus; a real mouse press at the cell's centre did.
+- `Table.Column row msg` (not `Column id row`): the module doc's signature list does not make the order obvious; an annotation with the arguments swapped compiles only after a round trip.
+- The `absence_notices` table is created by the S12 migration because a register defaults covered students to excused; S13 builds the routes. Fixture F6's notice and F7's planted absences (Yusuf: 2 in Physics 11-1, 1 in English 11-2, over the shown share only by the numbers the 10-day window gives) are seeded here; the exact 12.5 % and 8 % need the full window and are left to S13/S14, which read the shares.

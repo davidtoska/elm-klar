@@ -27,6 +27,8 @@ import Page.Guardians
 import Page.NoAccess
 import Page.NotFound
 import Page.Portal
+import Page.Register
+import Page.Registers
 import Page.Rooms
 import Page.Roster
 import Page.Search
@@ -191,6 +193,12 @@ viewOpen model context =
 
         ( _, ClashesPage page ) ->
             Html.map ClashesMsg (Page.Clashes.view context page)
+
+        ( _, RegistersPage page ) ->
+            Html.map RegistersMsg (Page.Registers.view context page)
+
+        ( _, RegisterPage page ) ->
+            Html.map RegisterMsg (Page.Register.view context page)
 
         ( _, TimetablePage page ) ->
             Html.map TimetableMsg (Page.Timetable.view context page)

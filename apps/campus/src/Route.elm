@@ -29,6 +29,8 @@ type Route
     | Rooms
     | Timetable
     | TimetableClashes
+    | Registers
+    | Register Int
     | Sections
     | SectionDetail Int
     | SectionRoster Int
@@ -42,7 +44,7 @@ type Route
 -}
 all : List Route
 all =
-    [ Start, Students, Guardians, Courses, Sections, StaffList, Rooms, Timetable, Search, Portal, Settings ]
+    [ Start, Students, Guardians, Courses, Sections, StaffList, Rooms, Timetable, Registers, Search, Portal, Settings ]
 
 
 {-| The first page of a person: the portal for a guardian, the start page for staff.
@@ -109,6 +111,12 @@ permission route =
         TimetableClashes ->
             Just "timetable.read"
 
+        Registers ->
+            Just "attendance.read"
+
+        Register _ ->
+            Just "attendance.read"
+
         Sections ->
             Just "section.read"
 
@@ -167,6 +175,9 @@ section route =
 
         TimetableClashes ->
             Timetable
+
+        Register _ ->
+            Registers
 
         SectionDetail _ ->
             Sections
@@ -231,6 +242,12 @@ toString route =
         TimetableClashes ->
             "timetable/clashes"
 
+        Registers ->
+            "attendance"
+
+        Register id ->
+            "attendance/lessons/" ++ String.fromInt id
+
         Sections ->
             "sections"
 
@@ -291,6 +308,8 @@ parser =
         , Parser.map Rooms (Parser.s "rooms")
         , Parser.map Timetable (Parser.s "timetable")
         , Parser.map TimetableClashes (Parser.s "timetable" </> Parser.s "clashes")
+        , Parser.map Registers (Parser.s "attendance")
+        , Parser.map Register (Parser.s "attendance" </> Parser.s "lessons" </> Parser.int)
         , Parser.map Sections (Parser.s "sections")
         , Parser.map SectionDetail (Parser.s "sections" </> Parser.int)
         , Parser.map SectionRoster (Parser.s "sections" </> Parser.int </> Parser.s "roster")
@@ -376,6 +395,12 @@ title locale route =
 
         TimetableClashes ->
             Locale.pick locale { nb = "Konfliktrapport", en = "Clash report" }
+
+        Registers ->
+            Locale.pick locale { nb = "Fraværslister", en = "Registers" }
+
+        Register _ ->
+            Locale.pick locale { nb = "Fravær", en = "Register" }
 
         Sections ->
             Locale.pick locale { nb = "Undervisningsgrupper", en = "Sections" }

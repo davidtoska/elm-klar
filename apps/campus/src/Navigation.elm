@@ -59,6 +59,12 @@ entries settings permissions =
                 else
                     []
                )
+            ++ (if List.member "attendance.read" permissions then
+                    [ item Route.Registers Icon.check ]
+
+                else
+                    []
+               )
             ++ (if List.member "staff.read" permissions then
                     [ item Route.StaffList PeopleIcons.userCog ]
 

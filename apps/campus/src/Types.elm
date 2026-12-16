@@ -21,6 +21,8 @@ import Page.Courses
 import Page.Guardian
 import Page.Guardians
 import Page.Portal
+import Page.Register
+import Page.Registers
 import Page.Rooms
 import Page.Roster
 import Page.Search
@@ -61,6 +63,8 @@ type Page
     | RoomsPage Page.Rooms.Model
     | TimetablePage Page.Timetable.Model
     | ClashesPage Page.Clashes.Model
+    | RegistersPage Page.Registers.Model
+    | RegisterPage Page.Register.Model
     | SectionsPage Page.Sections.Model
     | SectionPage Page.Section.Model
     | RosterPage Page.Roster.Model
@@ -117,6 +121,8 @@ type Msg
     | RoomsMsg Page.Rooms.Msg
     | TimetableMsg Page.Timetable.Msg
     | ClashesMsg Page.Clashes.Msg
+    | RegistersMsg Page.Registers.Msg
+    | RegisterMsg Page.Register.Msg
     | SectionsMsg Page.Sections.Msg
     | SectionMsg Page.Section.Msg
     | RosterMsg Page.Roster.Msg

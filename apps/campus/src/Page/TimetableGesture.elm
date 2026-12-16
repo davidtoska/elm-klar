@@ -28,98 +28,31 @@ import Context exposing (Context)
 import Html exposing (Html)
 import Json.Decode as Decode
 import Json.Encode as Encode
-import Klar.Alert as Alert
-import Klar.Button as Button
 import Klar.Date as Date
 import Klar.DatePicker as DatePicker
-import Klar.Layout as Layout
 import Klar.Modal as Modal
 import Klar.Overlay exposing (Overlay)
-import Klar.Radio as Radio
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Select as Select
 import Klar.Settings as Settings
-import Klar.TextInput as TextInput
-import Klar.Theme as Theme
 import Klar.TimeGrid as TimeGrid
 import Page.TimetableChange as Change
+import Page.TimetableGestureState as State exposing (Adding, Asked, Draft, Msg(..), Scope(..))
+import Page.TimetableGestureView as View
 import Page.TimetableLesson exposing (text)
 import Timetable
 import Ui
 import Url.Builder
 
 
-type Scope
-    = ThisLesson
-    | Series
-
-
-type alias Draft =
-    { lesson : Lesson
-    , when : TimeGrid.When
-    , room : String
-    , date : String
-    , startsMin : Int
-    , endsMin : Int
-    , opener : String
-    }
-
-
-{-| What was asked of the server, kept so a suggestion or an override reason can ask again.
--}
-type alias Asked =
-    { method : String
-    , path : String
-    , fields : List ( String, Encode.Value )
-    , series : Bool
-    , lessonId : Int
-    }
-
-
-type alias Adding =
-    { date : String, startsMin : Int, endsMin : Int, room : String, opener : String }
-
-
 type alias Model =
-    { dialog : Modal.State
-    , draft : Maybe Draft
-    , scope : Scope
-    , from : DatePicker.State
-    , busy : Bool
-    , error : Maybe String
-    , refusal : Maybe ( Asked, Verdict )
-    , asking : Maybe Asked
-    , adding : Maybe Adding
-    , sections : Select.State Int
-    , found : Remote (List (Select.Option Int))
-    , reason : String
-    , notice : Maybe SeriesAnswer
-    , periods : List Period
-    , periodsAsked : Bool
-    , keys : Api.Keys
-    }
+    State.Model
 
 
-type Msg
-    = DialogMsg Modal.Msg
-    | ChooseScope Scope
-    | FromMsg DatePicker.Msg
-    | Save
-    | Cancel
-    | Use Suggestion
-    | SetReason String
-    | SaveAnyway
-    | Dismiss
-    | GotLesson (Result Api.Failure Lesson)
-    | GotSeries (Result Api.Failure SeriesAnswer)
-    | GotPeriods (Result Api.Failure (List Period))
-    | SectionMsg (Select.Msg Int)
-    | GotFound String (Result Api.Failure (List (Select.Option Int)))
+type alias Msg =
+    State.Msg
 
 
-{-| `saved` is the lesson a single save changed; `series` says that many lessons did; `settled`
-is the lesson whose event gets the focus back (after a save, a refusal or a cancel).
--}
 type alias Outcome =
     { model : Model, cmd : Cmd Msg, saved : Maybe Lesson, series : Bool, settled : Maybe Int }
 
@@ -629,225 +562,10 @@ refused model failure =
 
 
 modal : Context -> Model -> Overlay Msg
-modal context model =
-    let
-        settings =
-            context.settings
-
-        locale =
-            Settings.locale settings
-
-        tx nb en =
-            text locale nb en
-
-        title =
-            case ( model.draft, model.adding ) of
-                ( Just d, _ ) ->
-                    tx "Flytt " "Move " ++ d.lesson.section
-
-                ( Nothing, Just _ ) ->
-                    tx "Legg til en time" "Add a lesson"
-
-                _ ->
-                    tx "Flytt time" "Move lesson"
-
-        slotText date from to room =
-            date
-                ++ " "
-                ++ Timetable.clock from
-                ++ "–"
-                ++ Timetable.clock to
-                ++ (if String.isEmpty room then
-                        ""
-
-                    else
-                        ", " ++ room
-                   )
-
-        summary =
-            case ( model.draft, model.adding ) of
-                ( Just d, _ ) ->
-                    slotText d.date d.startsMin d.endsMin d.room
-
-                ( Nothing, Just a ) ->
-                    slotText a.date a.startsMin a.endsMin a.room
-
-                _ ->
-                    ""
-
-        adding =
-            model.adding /= Nothing
-
-        hasMeeting =
-            adding || (model.draft |> Maybe.andThen (.lesson >> .meetingId) |> (/=) Nothing)
-
-        scopeOptions =
-            [ Radio.option ThisLesson
-                (if adding then
-                    tx "Én time" "One lesson"
-
-                 else
-                    tx "Bare denne timen" "This lesson only"
-                )
-            , Radio.option Series (tx "Hver uke fra" "Every week from")
-                |> (if hasMeeting then
-                        identity
-
-                    else
-                        Radio.disabledOption
-                   )
-            ]
-    in
-    Modal.view DialogMsg
-        [ Modal.small
-        , Modal.settings settings
-        , Modal.busy model.busy
-        , Modal.onRequestClose Cancel
-        , Modal.footer
-            [ Button.view [ Button.id "gesture-cancel", Button.ghost, Button.onClick Cancel, Button.settings settings ] (tx "Avbryt" "Cancel")
-            , Button.view [ Button.id "gesture-save", Button.primary, Button.loading model.busy, Button.onClick Save, Button.settings settings ] (tx "Lagre" "Save")
-            ]
-        ]
-        model.dialog
-        title
-        [ Layout.stack [ Layout.gap 3 ]
-            [ Html.p [] [ Html.text summary ]
-            , if adding then
-                Select.view SectionMsg
-                    [ Select.label (tx "Gruppe" "Section")
-                    , Select.serverSearch
-                    , Select.remote model.found
-                    , Select.settings settings
-                    ]
-                    model.sections
-
-              else
-                Html.text ""
-            , Radio.view
-                [ Radio.id "gesture-scope"
-                , Radio.label (tx "Gjelder for" "Applies to")
-                , Radio.options scopeOptions
-                , Radio.selected (Just model.scope)
-                , Radio.onChange ChooseScope
-                ]
-            , if model.scope == Series then
-                DatePicker.view FromMsg
-                    [ DatePicker.settings settings, DatePicker.label (tx "Fra dato" "From date") ]
-                    model.from
-
-              else
-                Html.text ""
-            , case model.error of
-                Just message ->
-                    Alert.view [ Alert.id "gesture-modal-error", Alert.tone Theme.Danger, Alert.settings settings ] message
-
-                Nothing ->
-                    Html.text ""
-            ]
-        ]
+modal =
+    View.modal
 
 
-{-| The refusal, the error or the answer of a series change, above the grid.
--}
 alerts : Context -> Model -> Html Msg
-alerts context model =
-    let
-        settings =
-            context.settings
-
-        tx nb en =
-            text (Settings.locale settings) nb en
-    in
-    Layout.stack [ Layout.gap 2 ]
-        [ case model.error of
-            Just message ->
-                Alert.view [ Alert.id "gesture-error", Alert.tone Theme.Danger, Alert.onDismiss Dismiss, Alert.settings settings ] message
-
-            Nothing ->
-                Html.text ""
-        , case model.refusal of
-            Just ( _, verdict ) ->
-                refusalView settings model verdict
-
-            Nothing ->
-                Html.text ""
-        , case model.notice of
-            Just answer ->
-                Alert.view
-                    [ Alert.id "gesture-notice"
-                    , Alert.tone Theme.Success
-                    , Alert.onDismiss Dismiss
-                    , Alert.title (tx "Serien er endret" "The series is changed")
-                    , Alert.settings settings
-                    ]
-                    (String.fromInt answer.generated
-                        ++ tx " timer er laget, " " lessons made, "
-                        ++ String.fromInt answer.removed
-                        ++ tx " fjernet." " removed."
-                        ++ (if List.isEmpty answer.kept then
-                                ""
-
-                            else
-                                tx " Beholdt uendret: " " Kept as they were: "
-                                    ++ String.join ", " (List.map (\k -> k.date ++ " (" ++ k.reason ++ ")") answer.kept)
-                           )
-                    )
-
-            Nothing ->
-                Html.text ""
-        ]
-
-
-refusalView : Settings.Settings -> Model -> Verdict -> Html Msg
-refusalView settings model verdict =
-    let
-        tx nb en =
-            text (Settings.locale settings) nb en
-
-        softOnly =
-            verdict.overridable && List.all .soft verdict.clashes
-    in
-    Layout.stack [ Layout.gap 2 ]
-        [ Alert.view
-            [ Alert.id "gesture-clashes"
-            , Alert.tone Theme.Danger
-            , Alert.onDismiss Dismiss
-            , Alert.title (tx "Dette kolliderer med timeplanen" "This clashes with the timetable")
-            , Alert.settings settings
-            ]
-            (verdict.clashes |> List.map .message |> String.join " ")
-        , if softOnly then
-            Layout.row [ Layout.gap 2, Layout.wrap, Layout.alignEnd ]
-                [ TextInput.view
-                    [ TextInput.id "gesture-override-reason"
-                    , TextInput.label (tx "Begrunnelse for å gå videre" "Reason to go on anyway")
-                    , TextInput.value model.reason
-                    , TextInput.onInput SetReason
-                    , TextInput.settings settings
-                    ]
-                , Button.view
-                    [ Button.id "gesture-override-save"
-                    , Button.primary
-                    , Button.disabled (String.isEmpty (String.trim model.reason))
-                    , Button.onClick SaveAnyway
-                    , Button.settings settings
-                    ]
-                    (tx "Lagre likevel" "Save anyway")
-                ]
-
-          else
-            Html.text ""
-        , if List.isEmpty verdict.suggestions then
-            Html.text ""
-
-          else
-            Layout.row [ Layout.gap 2, Layout.wrap ]
-                (verdict.suggestions
-                    |> List.indexedMap
-                        (\i s ->
-                            Button.view
-                                [ Button.id ("gesture-suggestion-" ++ String.fromInt i), Button.secondary, Button.small, Button.onClick (Use s), Button.settings settings ]
-                                (s.date ++ " " ++ Timetable.clock s.startsMin ++ ", " ++ s.room)
-                        )
-                )
-        ]
+alerts =
+    View.alerts

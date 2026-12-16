@@ -7,6 +7,8 @@ report cards and a guardian portal. See `SPEC.md` for what is built and
 
 ## Status
 
+Slice S12 (16 Dec, B20): registers. Migration 6 (`attendance_marks`, `student_days`, `absence_notices`), `server/attendance.go` (`GET /api/attendance/day`, `/api/attendance/missing-days`, `GET`, `PUT /api/lessons/{id}/register`, `GET /api/my-day`, the tile `registersMissing`), `server/seed_attendance.go` (full seed time: not measured by the lane). Client: `Page.Registers` (`/attendance`), `Page.Register` (`/attendance/lessons/:id`, a `DataGrid` with one-letter status codes, Ctrl+S through `Chrome`, `LeaveGuard` key `register`), "My day" and the missing-registers tile on `Page.Start`. Also this run: `Page.TimetableGesture` split into `TimetableGestureState` and `TimetableGestureView` (S11 repair). Tests: 10 Go in `attendance_test.go`, browser file `scripts/browser-teaching.test.mjs` (J1, J13, a series change keeps a lesson with a register).
+
 Slice S11 (16 Dec, B20): timetable gestures, series changes, added lessons. Server `server/meetings.go`: `PATCH /api/meetings/{id}` (series from `effectiveFrom`, answers `kept`, `generated`, `removed`), `POST /api/meetings`, `DELETE /api/meetings/{id}?from&version`, `POST /api/lessons`; a double lesson is only P1+P2, P3+P4, P5+P6; lessons carry `meetingId` and `meetingVersion`. Client: `Page.TimetableGesture` (the finished `TimeGrid.change`, the pending draft, a `Modal` with a `Radio` "This lesson only / Every week from" and a `DatePicker`, spring-back with the clash `Alert` and suggestion buttons, "Add a lesson" from an empty slot with `Select.serverSearch`); the day and week grids are no longer read-only for `timetable.write`. Tests: 4 Go in `meetings_test.go`, 1 elm-test, browser J6, J14, a refused gesture and Add a lesson in `browser-timetable.test.mjs`; J7-J9 moved to `browser-enrolment.test.mjs`.
 Slice S10 (16 Dec, B20): timetable changes by form. `PATCH /api/lessons/{id}` (date, period, length, room, substitute, status, note; `version`; a clash is a 409 `clash` whose `current` holds `clashes`, `suggestions` and `overridable`), `POST /api/timetable/check`, `GET /api/timetable/suggest`, `GET /api/timetable/free-teachers`; `server/findclashes.go` is the one place a clash is decided on write, `server/clashes.go` the read side, and `locateClashes` gives each row of the report a date, building and room page. Client: `Page.TimetableChange` (the drawer's actions, check then save, suggestions as buttons, the override reason), the week grid reloads after a save (`WeekPlan.reload`), `Api.Failure` keeps the body of an error and `Api.toProblem` hands it to `Remote.withBody` so a 409 is read with `Remote.extension`. Tests: 9 Go in `timetable_write_test.go`/`timetable_test.go` for S10, 2 elm-test, browser file `scripts/browser-timetable.test.mjs` (J5, the week grid after a save, the clash links).
 
@@ -47,7 +49,7 @@ A form (copy these): the declaration `src/Page/StudentSpec.elm` (fields, labels 
     npm run build:server # go vet ./server and go build
     npm test             # go test ./server (the full seed included)
     npm run test:elm     # elm-test --offline: RouteTest, ApiTest, FormTest
-    npm run test:browser # scripts/browser.test.mjs (C1, C2, C3, C8-C11) and scripts/browser-office.test.mjs (C5, C6, C7, C13, guardian edit)
+    npm run test:browser # scripts/browser.test.mjs (C1, C2, C3, C8-C11) and scripts/browser-office.test.mjs (C5, C6, C7, C13, guardian edit), browser-enrolment, browser-timetable and browser-teaching (J1, J13)
     go test ./server -short -timeout 600s
 
 The tests run on the small seed with the clock fixed at Monday 14 December 2026 10:20
@@ -92,8 +94,8 @@ in `SPEC.md` and `server/routes.go`.
 | Measure | Now |
 |---|---|
 | Screens | screens 2-10 of 24 built or partial (start, students, student, student form, guardians and guardian, staff, courses, rooms, sections), plus Search, the portal home, settings, not found / no access |
-| Go test functions | 101 (`grep -c "^func Test"` on 16 Dec, all files) |
-| Browser cases | 43 in three files (main 22; office 18: C5, C6 three times, C7, C13, guard keys, leave dialog, guardian edit, Search, courses, staff and rooms, course form, staff, rooms, sections F3, J7-J9; timetable 3: J5, week grid after a save, clash links) |
-| elm-test cases | 57 |
-| Lines | Go 10 017 (with tests), Elm 17 963 (largest Elm module `Page/Student.elm` 795, `Page/Timetable.elm` 775; largest Go file `roster.go` 515) |
+| Go test functions | 115 (`grep -c "^func Test"` on 16 Dec, all files) |
+| Browser cases | 46 in five files (teaching 3: J1, J13, a series change keeps a lesson with a register); before S12: 43 in three files (main 22; office 18: C5, C6 three times, C7, C13, guard keys, leave dialog, guardian edit, Search, courses, staff and rooms, course form, staff, rooms, sections F3, J7-J9; timetable 3: J5, week grid after a save, clash links) |
+| elm-test cases | 58 |
+| Lines | Go 11 714 (with tests), Elm 20 328 (largest Elm module `Page/Timetable.elm` 898, over the 800 limit: to split next; `Page/Student.elm` 795; largest Go file `attendance.go` and `roster.go` about 515) |
 | Full seed (S1 tables) | 1 285 students, 70 staff, 84 courses, 58 rooms, 240 sections this term; ready in 0.6 s (B8, binary run with `--seed-size full`) |

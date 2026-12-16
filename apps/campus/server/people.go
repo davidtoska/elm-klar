@@ -246,6 +246,11 @@ func (s *Server) dashboardTile(c *Ctx) (any, error) {
 			return nil, err
 		}
 		err = c.DB.QueryRow(`SELECT count(*) FROM sections WHERE term_id=? AND status<>'cancelled' AND enrolled_count>=capacity`, currentTermID(c.DB, today)).Scan(&n)
+	case "registersMissing":
+		if err = c.Require("attendance.read"); err != nil {
+			return nil, err
+		}
+		n, err = c.registersMissing()
 	default:
 		return nil, c.NotFound()
 	}

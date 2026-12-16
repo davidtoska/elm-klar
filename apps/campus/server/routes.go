@@ -61,6 +61,11 @@ func (s *Server) routes() {
 	a.Route("POST /api/meetings", "timetable.write", handle(s.meetingCreate))
 	a.Route("DELETE /api/meetings/{id}", "timetable.write", handle(s.meetingEnd))
 	a.Route("POST /api/lessons", "timetable.write", handle(s.lessonAdd))
+	a.Route("GET /api/attendance/day", "attendance.read", handle(s.attendanceDay))
+	a.Route("GET /api/attendance/missing-days", "attendance.read", handle(s.missingDays))
+	a.Route("GET /api/lessons/{id}/register", "attendance.read", handle(s.registerGet))
+	a.Route("PUT /api/lessons/{id}/register", "attendance.take", handle(s.registerPut))
+	a.Route("GET /api/my-day", klar.SignedIn, handle(s.myDay))
 	a.Route("GET /api/calendar", "calendar.read", handle(s.calendarList))
 	a.Route("GET /api/portal/children", "portal.read", handle(s.portalChildren))
 	if s.demo {

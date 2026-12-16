@@ -186,6 +186,9 @@ formShortcuts env =
             , Shortcut.shortcut (Shortcut.char ']') (Copy.groupTimetable locale) (Copy.keyNext locale) (StepDate 1)
             ]
 
+        Route.Register _ ->
+            [ saveShortcut locale ]
+
         Route.StudentNew ->
             [ saveShortcut locale ]
 
