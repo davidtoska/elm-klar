@@ -138,4 +138,10 @@ BEGIN
   WHERE user_id=NEW.user_id AND key=NEW.key;
 END;
 `},
+	{Version: 6, Name: "api_requests", SQL: `
+CREATE TABLE api_requests(
+  id INTEGER PRIMARY KEY, public_id TEXT NOT NULL UNIQUE, tenant_id INTEGER NOT NULL REFERENCES tenants(id), key_id INTEGER NOT NULL REFERENCES api_keys(id),
+  at TEXT NOT NULL, method TEXT NOT NULL, path TEXT NOT NULL, status INTEGER NOT NULL, duration_ms INTEGER NOT NULL DEFAULT 0,
+  error_code TEXT NOT NULL DEFAULT '', ip TEXT NOT NULL DEFAULT '');
+`},
 }

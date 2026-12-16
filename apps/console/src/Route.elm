@@ -6,6 +6,7 @@ module Route exposing (Route(..), href, ids, parse, queryOf, title, toString)
 -}
 
 import Copy
+import Copy.Requests as RequestTexts
 import Copy.Shell as Shell
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Locale exposing (Locale)
@@ -26,6 +27,7 @@ type Route
     | TenantInviteNew Int
     | TenantApiKeys Int
     | TenantApiKeyNew Int
+    | TenantApiRequests Int
     | TenantRoles Int
     | TenantRole Int Int
     | TenantSupport Int
@@ -79,6 +81,9 @@ toString route =
 
         TenantApiKeyNew id ->
             "tenants/" ++ String.fromInt id ++ "/api-keys/new"
+
+        TenantApiRequests id ->
+            "tenants/" ++ String.fromInt id ++ "/api-requests"
 
         TenantRoles id ->
             "tenants/" ++ String.fromInt id ++ "/roles"
@@ -150,6 +155,7 @@ parser =
         , Parser.map TenantInvitations (Parser.s "tenants" </> Parser.int </> Parser.s "invitations")
         , Parser.map TenantApiKeys (Parser.s "tenants" </> Parser.int </> Parser.s "api-keys")
         , Parser.map TenantApiKeyNew (Parser.s "tenants" </> Parser.int </> Parser.s "api-keys" </> Parser.s "new")
+        , Parser.map TenantApiRequests (Parser.s "tenants" </> Parser.int </> Parser.s "api-requests")
         , Parser.map TenantInviteNew (Parser.s "tenants" </> Parser.int </> Parser.s "invitations" </> Parser.s "new")
         , Parser.map TenantRoles (Parser.s "tenants" </> Parser.int </> Parser.s "roles")
         , Parser.map TenantRole (Parser.s "tenants" </> Parser.int </> Parser.s "roles" </> Parser.int)
@@ -209,6 +215,9 @@ title locale route =
 
         TenantApiKeyNew _ ->
             Copy.apiKeyNew locale
+
+        TenantApiRequests _ ->
+            RequestTexts.title locale
 
         TenantRoles _ ->
             Copy.roles locale

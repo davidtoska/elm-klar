@@ -120,7 +120,7 @@ an unknown sort key or filter value is 422 with the parameter's name.
 | `GET /api/demo-users` | open, `--demo` only | the eight demo users without passwords |
 | `POST /api/session/switch` | open, `--demo` only | sign in as one of the eight demo users without a password (the old session ends) |
 | `PUT /api/profile`, `GET /api/profile/sessions`, `DELETE /api/profile/sessions/{id}` | signed in | name 1-120; own sessions (the current one marked); end another session (the current one is 409) |
-| `GET /api/dashboard/{tile}` | staff, `report.read` | tiles `tenants`, `trials`, `members`, `invitations` (counts); other tiles arrive in S12-S22; unknown tile 404 |
+| `GET /api/dashboard/{tile}` | staff, `report.read` | tiles `tenants`, `trials`, `members`, `invitations`, `requests` (counts; S12); other tiles arrive in S16-S22; unknown tile 404 |
 | `PUT /api/preferences` | signed in | keys `locale`, `mode`, `density`, `theme`, `zone` |
 | `GET /api/permissions` | signed in | the 31 tenant permissions in nine groups and the five system roles |
 | `GET /api/plans`, `GET /api/plans/{id}` | signed in | plans with current prices and limits |
@@ -158,3 +158,14 @@ Numbers as they are after S10 (16 Dec 2026; the Go and Elm line counts and test 
 ## Deploy
 
 `npm run build`, then `go build -o <dir>/console ./server`: the client files are embedded (`public/embed.go`); a database is created beside it. `--public public` serves the files from disk instead.
+
+## The /v1 API (S12)
+
+`GET /v1/whoami` (any scope) and `GET /v1/documents` (scope `documents.read`; three fixed documents) answer
+to `Authorization: Bearer <secret>` only; the session cookie opens nothing there and a bearer opens nothing under
+`/api/`. Refusals, in order: no or unknown key 401 `invalidKey` (not logged), 401 `keyRevoked` / `keyExpired`
+(a rotating key works until its grace ends), 403 `ipNotAllowed`, 403 `tenantSuspended`, 403 `insufficientScope`
+(429 `quotaExceeded` comes with S18). Every call with a known key is a row of `api_requests` (kept 7 days; the
+ticker sweeps older rows); `last_used_at` is set by served calls, at most once a minute. The server answers /v1 in
+its own `ServeHTTP` in front of klar-go (KLAR-GO GAP in server/v1.go). `node scripts/perf.mjs [--small]` measures
+the budgets of COMMON 2.6 (the orchestrator runs it at the full seed).

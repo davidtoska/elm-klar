@@ -84,6 +84,9 @@ notificationTitle locale kind staff =
         "invitationAccepted" ->
             Locale.pick locale { nb = "Invitasjon akseptert", en = "Invitation accepted" }
 
+        "keyExpiring" ->
+            Locale.pick locale { nb = "API-nøkkel utløper snart", en = "An API key is expiring" }
+
         _ ->
             if String.isEmpty staff then
                 kind
@@ -103,6 +106,12 @@ notificationBody locale kind staff reason name =
 
         "invitationAccepted" ->
             Locale.pick locale { nb = name ++ " har blitt med.", en = name ++ " joined." }
+
+        "keyExpiring" ->
+            Locale.pick locale
+                { nb = "Nøkkelen " ++ name ++ " utløper om " ++ reason ++ " dager."
+                , en = "The key " ++ name ++ " expires in " ++ reason ++ " days."
+                }
 
         _ ->
             reason

@@ -98,3 +98,9 @@ Behaviour that moved with klar: sign-out answers 204; pages are `no-store`; a PO
 - Left out of S11: the key `Drawer` (facts, trail; the `GET T/api-keys/{id}` answer already carries the trail),
   the date choice for the expiry (never, 30, 90, 365 days), rotate hours chosen from the row menu (four items)
   instead of one dialog.
+
+## S12
+
+- KLAR-GO GAP: no way to mount a route outside /api/ or to authenticate by a bearer key. Workaround: Server.ServeHTTP
+  answers /v1 before klar and serve() runs its own http.Server (graceful shutdown copied from App.Serve).
+- The request log is not audited, so /api/changes never names it: the page refreshes on reload, not by the poll.

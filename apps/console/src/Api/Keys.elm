@@ -111,14 +111,16 @@ madeDecoder =
 type alias Trail =
     { key : ApiKey
     , events : List String
+    , perDay : List Int
     }
 
 
 trailDecoder : Decoder Trail
 trailDecoder =
-    Decode.map2 Trail
+    Decode.map3 Trail
         (Decode.field "key" decoder)
         (Decode.field "trail" (Decode.list (Decode.field "summary" Decode.string)))
+        (Decode.oneOf [ Decode.field "requestsPerDay" (Decode.list (Decode.field "count" Decode.int)), Decode.succeed [] ])
 
 
 type alias Check =

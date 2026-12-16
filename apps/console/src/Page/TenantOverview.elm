@@ -13,6 +13,7 @@ import Api.Tenants as Tenants exposing (Overview)
 import Context exposing (Context, Out(..))
 import Copy
 import Copy.Overview as Texts
+import Copy.Requests as RequestTexts
 import Copy.Support as SupportTexts
 import Html exposing (Html)
 import Json.Decode as Decode
@@ -412,10 +413,17 @@ body context model tenant =
     in
     suspended
         ++ [ Stat.row
-                [ Stat.view [ Stat.label (Texts.statActiveMembers locale), Stat.int tenant.activeMembers, Stat.caption (String.fromInt tenant.members ++ " " ++ String.toLower (Copy.members locale)), Stat.settings context.settings ]
-                , Stat.view [ Stat.label (Texts.statMrr locale), Stat.money tenant.mrr, Stat.settings context.settings ]
-                , Stat.view [ Stat.label (Texts.statPending locale), Stat.int tenant.pendingInvitations, Stat.settings context.settings ]
-                ]
+                ([ Stat.view [ Stat.label (Texts.statActiveMembers locale), Stat.int tenant.activeMembers, Stat.caption (String.fromInt tenant.members ++ " " ++ String.toLower (Copy.members locale)), Stat.settings context.settings ]
+                 , Stat.view [ Stat.label (Texts.statMrr locale), Stat.money tenant.mrr, Stat.settings context.settings ]
+                 , Stat.view [ Stat.label (Texts.statPending locale), Stat.int tenant.pendingInvitations, Stat.settings context.settings ]
+                 ]
+                    ++ (if Context.can context "apikey.read" then
+                            [ Stat.view [ Stat.label (RequestTexts.lastSevenDays locale), Stat.int tenant.requests7d, Stat.settings context.settings ] ]
+
+                        else
+                            []
+                       )
+                )
            , Card.view [ Card.title (Texts.facts locale) ]
                 [ DescriptionList.view [ DescriptionList.columns 2, DescriptionList.settings context.settings ]
                     [ DescriptionList.text (Texts.factSlug locale) tenant.slug

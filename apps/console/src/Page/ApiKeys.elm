@@ -10,11 +10,13 @@ import Api
 import Api.Keys as Keys exposing (ApiKey)
 import Context exposing (Context, Out(..))
 import Copy.Keys as Texts
+import Copy.Requests as RequestTexts
 import Html exposing (Html)
 import Json.Decode as Json
 import Json.Encode as Encode
 import Klar.Alert as Alert
 import Klar.Button as Button
+import Klar.Chart as Chart
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.DescriptionList as DescriptionList
 import Klar.Drawer as Drawer
@@ -39,6 +41,7 @@ import Klar.Theme as Theme
 import Route
 import Time
 import Ui
+import Url
 
 
 type alias Model =
@@ -714,11 +717,11 @@ detailDrawer context model =
         ]
         model.drawer
         (Texts.drawerTitle locale)
-        [ RemoteView.view [ RemoteView.settings context.settings ] model.detail (detailBody context) |> Layout.stack [ Layout.gap 4 ] ]
+        [ RemoteView.view [ RemoteView.settings context.settings ] model.detail (detailBody context model.tenantId) |> Layout.stack [ Layout.gap 4 ] ]
 
 
-detailBody : Context -> Keys.Trail -> List (Html Msg)
-detailBody context { key, events } =
+detailBody : Context -> Int -> Keys.Trail -> List (Html Msg)
+detailBody context tenantId { key, events, perDay } =
     let
         locale =
             Settings.locale context.settings
@@ -757,6 +760,13 @@ detailBody context { key, events } =
             )
         , DescriptionList.text (Texts.graceLabel locale) (when key.graceEndsAt)
         ]
+    , Text.strong (RequestTexts.perDayLabel locale)
+    , Chart.sparkline
+        [ Chart.ariaLabel (RequestTexts.perDayLabel locale), Chart.area, Chart.height 40 ]
+        (List.map toFloat perDay)
+    , Link.view [ Link.settings context.settings ]
+        (Link.internal (Route.href (Route.TenantApiRequests tenantId) ++ "?q=" ++ Url.percentEncode key.prefix))
+        (RequestTexts.keyLink locale)
     , Text.strong (Texts.trailTitle locale)
     , if List.isEmpty events then
         Text.caption (Texts.noTrail locale)

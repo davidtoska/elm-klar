@@ -23,6 +23,9 @@ var steps = []step{
 	{name: "invitations.expire", always: true, fn: stepExpireInvitations},
 	{name: "impersonations.expire", always: true, fn: stepExpireImpersonations},
 	{name: "apikeys.expire", always: true, fn: stepExpireKeys},
+	{name: "apirequests.sweep", always: true, fn: stepSweepRequests},
+	{name: "apikeys.expiring", always: true, fn: stepKeyExpiring},
+	{name: "apirequest", weight: 8, fn: stepAPIRequest},
 	{name: "member.signIn", weight: 6, fn: stepMemberSignIn},
 	{name: "invitation.accept", weight: 2, fn: stepAcceptInvitation},
 }

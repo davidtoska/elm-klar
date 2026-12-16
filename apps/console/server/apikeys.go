@@ -179,7 +179,15 @@ func getKey(c *Ctx) (any, error) {
 		e.At = moment(at)
 		trail = append(trail, e)
 	}
-	return map[string]any{"key": it, "trail": trail}, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	_ = rows.Close()
+	perDay, err := c.requestsPerDay(id)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"key": it, "trail": trail, "requestsPerDay": perDay}, nil
 }
 
 type keyInput struct {

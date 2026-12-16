@@ -62,6 +62,13 @@ func computeTile(c *Ctx) (any, error) {
 			return nil, err
 		}
 		return map[string]any{"pending": pending, "pendingOverThreeDays": old}, nil
+	case "requests":
+		var day, errs, week int
+		if err := c.DB.QueryRow(`SELECT COALESCE(SUM(at>=?),0), COALESCE(SUM(at>=? AND status>=400),0), COUNT(*) FROM api_requests WHERE at>=?`,
+			stamp(now.Add(-24*time.Hour)), stamp(now.Add(-24*time.Hour)), stamp(now.Add(-requestRetention))).Scan(&day, &errs, &week); err != nil {
+			return nil, err
+		}
+		return map[string]any{"last24h": day, "errors24h": errs, "last7Days": week}, nil
 	}
 	return nil, c.NotFound()
 }

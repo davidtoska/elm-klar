@@ -13,6 +13,7 @@ import (
 const (
 	kindImpersonationStarted = "impersonationStarted"
 	kindInvitationAccepted   = "invitationAccepted"
+	kindKeyExpiring          = "keyExpiring" // params name (the key) and reason (days left, as text)
 )
 
 // notify writes one notification for one user inside the caller's transaction.

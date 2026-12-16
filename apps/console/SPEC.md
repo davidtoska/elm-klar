@@ -102,7 +102,7 @@ State per screen: `built`, `partial: what is missing`, `planned`. S1 built the s
 | 21 | `/settings/appearance` | Appearance | S3 | built (language, mode, density, theme, UTC switch; the preview card is one alert) |
 | 22 | `/tenants/{id}/api-keys` | API keys | S11 | planned |
 | 23 | `/tenants/{id}/api-keys/new` | New API key | S11 | planned |
-| 24 | `/tenants/{id}/api-requests` | API requests | S12 | planned |
+| 24 | `/tenants/{id}/api-requests` | API requests | S12 | built: ServerList with search and a response-class filter, Drawer with JsonViewer and the refusal explained; the list does not follow the changes poll (requests are not audited), it refreshes on reload |
 | 25 | `/flags` | Flags | S13 | planned |
 | 26 | `/flags/{key}` | Flag | S13-S15 | planned |
 | 27 | `/tenants/{id}/features` | Features | S15 | planned |

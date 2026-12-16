@@ -128,6 +128,25 @@ func search(c *Ctx) (any, error) {
 		}
 		_ = rows.Close()
 	}
+	// A request id (req_ and twelve characters) is an exact hit for whoever may read the keys of its organisation.
+	if strings.HasPrefix(strings.ToLower(q), "req_") && len(q) == 16 && (c.User.Kind == "staff" && members || c.User.Kind == "member" && c.User.perms["apikey.read"]) {
+		cond, args := "", []any{q}
+		if only != 0 {
+			cond, args = " AND r.tenant_id=?", []any{q, only}
+		}
+		var h searchHit
+		var path, tenant string
+		var status int
+		err := c.DB.QueryRow(`SELECT r.id,r.tenant_id,r.public_id,r.path,r.status,t.name FROM api_requests r JOIN tenants t ON t.id=r.tenant_id WHERE r.public_id=?`+cond, args...).
+			Scan(&h.ID, &h.TenantID, &h.Label, &path, &status, &tenant)
+		if err != nil && err != sql.ErrNoRows {
+			return nil, err
+		}
+		if err == nil {
+			h.Kind, h.Exact, h.Description = "apiRequest", true, path+" "+itoa(int64(status))+", "+tenant
+			add(h)
+		}
+	}
 	const tenantCols = `SELECT t.id,t.name,t.slug,t.org_number FROM tenants t WHERE `
 	const memberCols = `SELECT u.id,u.tenant_id,u.name,u.email,t.name FROM users u JOIN tenants t ON t.id=u.tenant_id WHERE u.kind='member' AND `
 	if tenants {

@@ -10,6 +10,7 @@ import Html exposing (Html)
 import Klar.Overlay as Overlay exposing (Overlay)
 import Page.ApiKeyNew
 import Page.ApiKeys
+import Page.ApiRequests
 import Page.Appearance
 import Page.Audit
 import Page.Dashboard
@@ -45,6 +46,7 @@ type alias Model =
     , invitations : Page.Invitations.Model
     , invite : Page.InviteMembers.Model
     , apiKeys : Page.ApiKeys.Model
+    , apiRequests : Page.ApiRequests.Model
     , apiKeyNew : Page.ApiKeyNew.Model
     , roles : Page.Roles.Model
     , role : Page.Role.Model
@@ -69,6 +71,7 @@ type Msg
     | InvitationsMsg Page.Invitations.Msg
     | InviteMsg Page.InviteMembers.Msg
     | ApiKeysMsg Page.ApiKeys.Msg
+    | ApiRequestsMsg Page.ApiRequests.Msg
     | ApiKeyNewMsg Page.ApiKeyNew.Msg
     | RolesMsg Page.Roles.Msg
     | RoleMsg Page.Role.Msg
@@ -92,6 +95,7 @@ init =
     , invitations = Page.Invitations.init
     , invite = Page.InviteMembers.init
     , apiKeys = Page.ApiKeys.init
+    , apiRequests = Page.ApiRequests.init
     , apiKeyNew = Page.ApiKeyNew.init
     , roles = Page.Roles.init
     , role = Page.Role.init
@@ -151,6 +155,7 @@ type Shown
     | New
     | Invitations Int
     | ApiKeysOf Int
+    | ApiRequestsOf Int
     | ApiKeyNewOf Int
     | InviteNew Int
     | RolesOf Int
@@ -233,6 +238,9 @@ shown context route =
 
         Route.TenantApiKeys id ->
             tenantPage context id "apikey.read" ApiKeysOf
+
+        Route.TenantApiRequests id ->
+            tenantPage context id "apikey.read" ApiRequestsOf
 
         Route.TenantApiKeyNew id ->
             tenantPage context id "apikey.create" ApiKeyNewOf
@@ -387,6 +395,13 @@ enter context route query model =
             in
             ( { model | apiKeys = next }, Cmd.map ApiKeysMsg cmd, out )
 
+        ApiRequestsOf id ->
+            let
+                ( next, cmd, out ) =
+                    Page.ApiRequests.enter context id query model.apiRequests
+            in
+            ( { model | apiRequests = next }, Cmd.map ApiRequestsMsg cmd, out )
+
         ApiKeyNewOf id ->
             let
                 ( next, cmd, out ) =
@@ -527,6 +542,13 @@ update context msg model =
             in
             ( { model | apiKeys = next }, Cmd.map ApiKeysMsg cmd, out )
 
+        ApiRequestsMsg inner ->
+            let
+                ( next, cmd, out ) =
+                    Page.ApiRequests.update context inner model.apiRequests
+            in
+            ( { model | apiRequests = next }, Cmd.map ApiRequestsMsg cmd, out )
+
         ApiKeyNewMsg inner ->
             let
                 ( next, cmd, out ) =
@@ -627,6 +649,9 @@ view context route model =
         ApiKeysOf _ ->
             wrap ApiKeysMsg (Page.ApiKeys.view context model.apiKeys)
 
+        ApiRequestsOf _ ->
+            wrap ApiRequestsMsg (Page.ApiRequests.view context model.apiRequests)
+
         ApiKeyNewOf _ ->
             wrap ApiKeyNewMsg (Page.ApiKeyNew.view context model.apiKeyNew)
 
@@ -680,6 +705,9 @@ overlays context route model =
 
         ApiKeysOf _ ->
             List.map (Overlay.map ApiKeysMsg) (Page.ApiKeys.overlays context model.apiKeys)
+
+        ApiRequestsOf _ ->
+            List.map (Overlay.map ApiRequestsMsg) (Page.ApiRequests.overlays context model.apiRequests)
 
         RolesOf _ ->
             List.map (Overlay.map RolesMsg) (Page.Roles.overlays context model.roles)

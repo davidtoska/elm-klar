@@ -87,6 +87,8 @@ func routeTable(demo bool) []route {
 		{kind: "write", method: "PUT", pattern: "/api/tenants/{tenant}/api-keys/{id}", scope: "tenant", permission: "apikey.create", handler: putKey},
 		{kind: "write", method: "POST", pattern: "/api/tenants/{tenant}/api-keys/{id}/rotate", scope: "tenant", permission: "apikey.rotate", handler: rotateKey},
 		{kind: "write", method: "POST", pattern: "/api/tenants/{tenant}/api-keys/{id}/revoke", scope: "tenant", permission: "apikey.revoke", handler: revokeKey},
+		{kind: "read", method: "GET", pattern: "/api/tenants/{tenant}/api-requests", scope: "tenant", permission: "apikey.read", handler: listRequests},
+		{kind: "read", method: "GET", pattern: "/api/tenants/{tenant}/api-requests/{id}", scope: "tenant", permission: "apikey.read", handler: getRequest},
 	}
 	if demo {
 		rows = append(rows, route{kind: "read", method: "GET", pattern: "/api/demo-users", scope: "open", handler: demoUsersList},

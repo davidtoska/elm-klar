@@ -150,4 +150,36 @@ test('the key drawer shows facts, scopes and trail', { timeout: 240000 }, async 
   await see(page, 'documents.read');
   await see(page, 'Trail');
   await see(page, 'Created by');
+  await see(page, 'Requests per day');
+  await see(page, 'See this key');
+});
+
+test('J4 used and J5 revoked (S12): a call with the secret answers 200 and is in API requests; the revoked key is logged 401', { timeout: 240000 }, async () => {
+  await signedInAsKari();
+  const made = await api(app.url, cookie, 'POST', keysUrl(), { name: 'S12 key', env: 'live', scopes: ['documents.read'], ipAllowlist: [] });
+  assert.equal(made.status, 201);
+  const secret = made.body.secret;
+  const call = (path, token = secret, cookieHeader) => fetch(app.url + path, { headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(cookieHeader ? { Cookie: cookieHeader } : {}) } });
+  const who = await call('/v1/whoami');
+  assert.equal(who.status, 200);
+  assert.equal((await who.json()).key.name, 'S12 key');
+  assert.equal((await call('/v1/documents')).status, 200);
+  assert.equal((await call('/v1/whoami', '', cookie)).status, 401, 'the session cookie opens nothing on /v1');
+  assert.equal((await fetch(app.url + `/api/tenants`, { headers: { Authorization: `Bearer ${secret}` } })).status, 401, 'a bearer opens nothing on /api');
+  const revoked = await api(app.url, cookie, 'POST', `${keysUrl()}/${made.body.key.id}/revoke`, { confirm: 'S12 key', version: made.body.key.version });
+  assert.equal(revoked.status, 200);
+  const refused = await call('/v1/whoami');
+  assert.equal(refused.status, 401);
+  assert.equal((await refused.json()).code, 'keyRevoked');
+  await open(`/tenants/${tenantId}/api-requests`);
+  await settled('API requests');
+  assert.deepEqual(await checkPage(page), [], 'the request log passes the page checks');
+  await see(page, 'S12 key');
+  await see(page, '401 keyRevoked');
+  const row = `Array.from(document.querySelectorAll('td')).find(e => e.textContent.includes('401 keyRevoked'))`;
+  await page.wait(`!!${row}`, 'the refused row');
+  await page.evaluate(`${row}.click()`);
+  await frames(page);
+  await see(page, 'The key was revoked');
+  await see(page, 'Request and response');
 });

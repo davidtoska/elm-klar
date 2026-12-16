@@ -1,14 +1,17 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"io"
 	"io/fs"
 	"net"
 	"net/http"
 	"os"
+	"os/signal"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"klar-console/public"
@@ -113,6 +116,10 @@ func (s *Server) wrap(rt route) klar.Handler[*User] {
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if isV1(r.URL.Path) {
+		s.serveV1(w, r)
+		return
+	}
 	if s.fault != "" && r.URL.Path == s.fault {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.WriteHeader(500)
@@ -140,12 +147,25 @@ func moment(text string) *int64 {
 	return &ms
 }
 
-// serve answers on the listener until an interrupt. The test-only --fault needs this server's
-// own ServeHTTP in front of klar's.
+// serve answers on the listener until an interrupt. The server's own ServeHTTP is in front of
+// klar's: it answers /v1 (bearer keys) and the test-only --fault.
 // KLAR-GO GAP: App.Serve takes no wrapping handler.
 func (s *Server) serve(l net.Listener) error {
-	if s.fault == "" {
-		return s.app.Serve(l)
+	server := &http.Server{Handler: s, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	drained := make(chan struct{})
+	go func() {
+		defer close(drained)
+		<-ctx.Done()
+		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = server.Shutdown(shutdown)
+	}()
+	if err := server.Serve(l); err != nil && err != http.ErrServerClosed {
+		return err
 	}
-	return (&http.Server{Handler: s, ReadHeaderTimeout: 5 * time.Second}).Serve(l)
+	stop()
+	<-drained
+	return nil
 }

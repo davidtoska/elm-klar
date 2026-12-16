@@ -122,6 +122,13 @@ func getTenant(c *Ctx) (any, error) {
 	if err := c.DB.QueryRow(`SELECT COUNT(*) FROM invitations WHERE tenant_id=? AND status='pending'`, c.Tenant()).Scan(&pending); err != nil {
 		return nil, err
 	}
+	var requests7d int
+	if c.User.Can("apikey.read") {
+		var err error
+		if requests7d, err = c.requestsLast7Days(c.Tenant()); err != nil {
+			return nil, err
+		}
+	}
 	trail, err := tenantTrail(c.DB, c.Tenant())
 	if err != nil {
 		return nil, err
@@ -154,7 +161,7 @@ func getTenant(c *Ctx) (any, error) {
 		"trialExtensions": extensions, "suspendedAt": nullMoment(suspendedAt), "suspendedCause": nullText(cause),
 		"suspendedReason": reason, "suspendedByName": by, "closedAt": nullMoment(closedAt), "deleteAfter": nullText(deleteAfter),
 		"version":     version,
-		"counts":      map[string]int{"members": members, "activeMembers": activeMembers, "pendingInvitations": pending},
+		"counts":      map[string]int{"members": members, "activeMembers": activeMembers, "pendingInvitations": pending, "requests7d": requests7d},
 		"permissions": perms,
 		"trail":       trail,
 	}, nil
