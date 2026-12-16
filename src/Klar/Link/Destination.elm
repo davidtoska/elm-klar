@@ -1,5 +1,6 @@
 module Klar.Link.Destination exposing
     ( Target
+    , canOpenInNewTab
     , download
     , external
     , fileName
@@ -132,6 +133,23 @@ hrefAttribute (Target target) =
 opensInNewTab : Target -> Bool
 opensInNewTab (Target target) =
     target.kind == Outside Address.Web
+
+
+{-| Can the link be asked to open in a new tab (`newTab`)? A page of the
+application and a page on the web can; an email address, a telephone number and
+a file cannot.
+-}
+canOpenInNewTab : Target -> Bool
+canOpenInNewTab (Target target) =
+    case target.kind of
+        Inside ->
+            True
+
+        Outside Address.Web ->
+            True
+
+        _ ->
+            False
 
 
 {-| The text screen readers hear after a link that opens in a new tab, in both

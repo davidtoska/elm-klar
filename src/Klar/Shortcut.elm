@@ -108,6 +108,37 @@ marked `inInputs`: a sequence like `g o` must not take the user away behind an
 open dialog. `Escape` in a popup is the popup's own and never fires a shortcut.
 Everywhere else every shortcut fires.
 
+**Turning single-key shortcuts off** (a setting for people who trigger them by
+accident, or use speech input; WCAG 2.1.4): there is no question to ask a
+`Shortcut` whether its key is a character, and none is needed. Keep the shortcuts
+that are a bare character (`char '?'`, `sequence [ char 'g', char 'o' ]`) in
+their own list, and give `listen`, `subscription` and `update` the same
+combined list each time, built from the setting:
+
+    withModifier : List (Shortcut.Shortcut Msg)
+
+    always =
+        [ Shortcut.shortcut (Shortcut.mod (Shortcut.char 'k')) "Navigation" "Open the command palette" OpenPalette
+            |> Shortcut.inInputs
+        ]
+
+    characterKeys : List (Shortcut.Shortcut Msg)
+    characterKeys =
+        [ Shortcut.shortcut (Shortcut.char '?') "Help" "Show the keyboard shortcuts" OpenHelp ]
+
+    shortcutsFor : Model -> List (Shortcut.Shortcut Msg)
+    shortcutsFor model =
+        if model.singleKeyShortcuts then
+            withModifier ++ characterKeys
+
+        else
+            withModifier
+
+[Klar.ShortcutHelp](Klar-ShortcutHelp) then lists only what is on. Do not tell the
+two apart with `firesInInputs`: it says that the shortcut is marked `inInputs`,
+which is a different question, and holds for a character key marked `inInputs`
+as well.
+
 **Data grid cells**: on an editable cell of a [Klar.DataGrid](Klar-DataGrid),
 typing a letter starts editing the cell, so a plain printable key (a letter, a
 digit, a symbol or the space bar, with Shift at most) pressed there is text, as in

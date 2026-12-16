@@ -559,6 +559,13 @@ buttonTests =
                 \_ ->
                     Button.view [ Button.href (Link.download { fileName = "orders.csv", mimeType = "text/csv", content = "id" }) ] "Export"
                         |> rootHas [ Selector.attribute (Attr.href "data:text/csv;charset=utf-8,id"), attr "download" "orders.csv" ]
+            , test "newTab does not change a mailto link" <|
+                \_ ->
+                    Button.view [ Button.href (Link.external "mailto:ada@example.com" |> Maybe.withDefault orders), Button.newTab ] "Mail"
+                        |> Expect.all
+                            [ rootLacks [ Selector.attribute (Attr.target "_blank") ]
+                            , rootLacks [ Selector.class "klar-sr-only" ]
+                            ]
             , test "a button without href and a file to save never say they open a tab" <|
                 \_ ->
                     Expect.all

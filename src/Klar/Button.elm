@@ -31,6 +31,10 @@ in a new tab, but it keeps the look of the other buttons. Its destination is a
 [Klar.Link](Klar-Link): a page of the application, another site, or a file to
 save (`Link.download`, `Link.serverFile`).
 
+**A page of the application in a new tab** (a print view) is `href` with `newTab`:
+
+    Button.view [ Button.href (Link.internal "/print/sprint/4"), Button.newTab ] "Print"
+
 `danger` marks a destructive action. On its own (or with `primary`) it is the
 solid red button. Combined with `secondary`, `ghost` or `link` it keeps that
 look and only changes the tone: red text and, for `secondary`, a red border. The
@@ -318,7 +322,8 @@ href target =
 {-| Opens a link made with `href` in a new tab (`target="_blank"`, with
 `rel="noopener noreferrer"`), with the text "(opens in a new tab)" for screen
 readers in the language of `settings`. A link to another site (`Link.external`)
-does this without it.
+does this without it. It changes only a page of the application and a page on
+the web: a `mailto:` or `tel:` link and a file never open a tab.
 -}
 newTab : Attribute msg
 newTab =
@@ -477,7 +482,7 @@ render isIconOnly config label =
         opensTab =
             case config.href of
                 Just target ->
-                    not inactive && Destination.fileName target == Nothing && (config.newTab || Destination.opensInNewTab target)
+                    not inactive && Destination.canOpenInNewTab target && (config.newTab || Destination.opensInNewTab target)
 
                 Nothing ->
                     False

@@ -574,6 +574,25 @@ attributeTests =
                 Link.view [ Link.truncate ] ordersLink "Order 10001 for a customer with a very long name"
                     |> Query.fromHtml
                     |> Query.has [ Selector.class "klar-link--truncate", Selector.attribute (Attr.title "Order 10001 for a customer with a very long name") ]
+        , test "newTab opens a page of the application in a new tab, but not a file or a disabled link" <|
+            \_ ->
+                Expect.all
+                    [ \_ -> link [ Link.newTab ] ordersLink |> Query.fromHtml |> Query.has [ attribute "target" "_blank", attribute "rel" "noopener noreferrer" ]
+                    , \_ -> link [] ordersLink |> Query.fromHtml |> Query.hasNot [ attribute "target" "_blank" ]
+                    , \_ -> link [ Link.newTab, Link.disabled True ] ordersLink |> Query.fromHtml |> Query.hasNot [ attribute "target" "_blank" ]
+                    , \_ ->
+                        link [ Link.newTab ] (Link.external "mailto:ada@example.com" |> Maybe.withDefault ordersLink)
+                            |> Query.fromHtml
+                            |> Expect.all
+                                [ Query.hasNot [ attribute "target" "_blank" ]
+                                , Query.hasNot [ Selector.class "klar-link__external" ]
+                                ]
+                    , \_ ->
+                        link [ Link.newTab ] (Link.serverFile { url = "/x.csv", fileName = "x.csv" })
+                            |> Query.fromHtml
+                            |> Query.hasNot [ attribute "target" "_blank" ]
+                    ]
+                    ()
         , test "an icon before the text is decoration" <|
             \_ ->
                 link [ Link.icon Icon.fileText ] ordersLink

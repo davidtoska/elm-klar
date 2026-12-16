@@ -1,7 +1,7 @@
 module Klar.Link exposing
     ( view
     , Target, internal, external, download, serverFile
-    , Attribute, current, disabled, inline, standalone, truncate, icon, id, onClick, settings
+    , Attribute, current, disabled, inline, standalone, truncate, newTab, icon, id, onClick, settings
     )
 
 {-| A real link (`<a href>`) that cannot be built wrong: for a page of the
@@ -40,7 +40,10 @@ does not lose the page that they work on. It is marked with an arrow icon and
 with the text "(opens in a new tab)" for screen readers, and it has
 `target="_blank"` and `rel="noopener noreferrer"`. A link to a page of the
 application, a `mailto:` and a `tel:` link open in the same tab and are not
-marked, and have no `target`.
+marked, and have no `target`. **A page of the application in a new tab** (a print
+view, a report) is `Link.newTab`, which makes any page link open one:
+`Link.view [ Link.newTab ] (Link.internal "/print/sprint/4") "Print"`. For a button
+that is a link it is `Button.href target` with `Button.newTab`.
 
 **In a program made with `Browser.application`**, Elm reports every click on a
 link to `onUrlRequest`, with `Internal` for the pages of the application and
@@ -95,7 +98,7 @@ The built-in text ("opens in a new tab") follows `settings` (English by default)
 
 # Attributes
 
-@docs Attribute, current, disabled, inline, standalone, truncate, icon, id, onClick, settings
+@docs Attribute, current, disabled, inline, standalone, truncate, newTab, icon, id, onClick, settings
 
 -}
 
@@ -290,6 +293,7 @@ type alias Config msg =
     , disabled : Bool
     , look : Look
     , truncate : Bool
+    , newTab : Bool
     , icon : Maybe Icon
     , id : Maybe String
     , onClick : Maybe msg
@@ -304,6 +308,7 @@ configure attributes =
         , disabled = False
         , look = Inline
         , truncate = False
+        , newTab = False
         , icon = Nothing
         , id = Nothing
         , onClick = Nothing
@@ -364,6 +369,24 @@ because a link that may grow as wide as it likes has nothing to be cut by.
 truncate : Attribute msg
 truncate =
     Attribute (\config -> { config | truncate = True })
+
+
+{-| Opens the link in a new tab (`target="_blank"` with `rel="noopener noreferrer"`),
+marked with the arrow icon and the text "(opens in a new tab)" for screen
+readers, as a link to another site always is. Use it for a page of your own
+application that the user should keep beside the one they work on, such as a
+print view. It changes only a page of the application and a page on the web: an
+email or telephone link (`mailto:`, `tel:`) and a file link (`download`,
+`serverFile`) never open a tab, a disabled link has nothing to open, and the link ignores `onClick` (taking the click over
+would keep the browser from opening the tab). For a button that is a link the
+same attribute is `Button.newTab`. The default is a link in the same tab.
+
+    Link.view [ Link.newTab ] (Link.internal "/print/sprint/4") "Print sprint 4"
+
+-}
+newTab : Attribute msg
+newTab =
+    Attribute (\config -> { config | newTab = True })
 
 
 {-| An icon before the text. It is decoration: the text names the link. See
@@ -431,11 +454,11 @@ view attributes destination label =
         config =
             configure attributes
 
-        newTab =
-            Destination.opensInNewTab destination && not config.disabled
-
         file =
             Destination.fileName destination
+
+        opensTab =
+            (config.newTab || Destination.opensInNewTab destination) && Destination.canOpenInNewTab destination && not config.disabled
 
         classNames =
             Internal.cls
@@ -467,12 +490,12 @@ view attributes destination label =
             [ Internal.viewMaybe (\leading -> Html.span [ Internal.cls [ "klar-link__icon" ] ] [ Icon.view leading ]) config.icon
             , Html.span [ Internal.cls [ "klar-link__text" ] ]
                 [ Html.text label
-                , Internal.viewIf newTab
+                , Internal.viewIf opensTab
                     (Html.span [ Internal.cls [ "klar-sr-only" ] ]
                         [ Html.text (" " ++ Locale.pick config.locale Destination.opensInNewTabText) ]
                     )
                 ]
-            , Internal.viewIf newTab
+            , Internal.viewIf opensTab
                 (Html.span [ Internal.cls [ "klar-link__external" ] ] [ Icon.sized Icon.Small Icon.externalLink ])
             ]
     in
@@ -497,8 +520,8 @@ view attributes destination label =
             -- link to this page, which the target of the disabled link would let the
             -- browser reload), an attribute is removed.
             , Destination.hrefAttribute destination
-            , Internal.attrIf newTab (Attr.attribute "target" "_blank")
-            , Internal.attrIf newTab (Attr.attribute "rel" "noopener noreferrer")
+            , Internal.attrIf opensTab (Attr.attribute "target" "_blank")
+            , Internal.attrIf opensTab (Attr.attribute "rel" "noopener noreferrer")
             , Internal.attrMaybe (Attr.attribute "download") file
             , Internal.attrIf config.current (Attr.attribute "aria-current" "page")
             , Internal.attrIf config.truncate (Attr.title label)
@@ -508,7 +531,7 @@ view attributes destination label =
             -- stopping the click would stop the tab or the file.
             , Internal.attrMaybe
                 (\msg -> Event.preventDefaultOn "click" (Decode.map (\_ -> ( msg, True )) Click.plain))
-                (if newTab || file /= Nothing then
+                (if opensTab || file /= Nothing then
                     Nothing
 
                  else
