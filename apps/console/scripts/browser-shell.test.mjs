@@ -149,7 +149,7 @@ test('the bell counts unread, shows a support session after the next poll, and m
   await clickId('bell');
   await page.wait(`!!${DIALOG} && ${DIALOG}.innerText.includes('Support accessed your organisation') && ${DIALOG}.innerText.includes('ticket 4900')`, 'the new notification in the inbox');
   await press('Mark loaded as read');
-  await see(page, '0 unread of 13 loaded');
+  await see(page, '0 unread · 13 loaded');
   assert.equal((await api(app.url, kari, 'GET', '/api/notifications')).body.unread, 0, 'the server holds the read state');
   await page.key('Escape');
   await frames(page);

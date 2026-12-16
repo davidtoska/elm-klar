@@ -147,7 +147,7 @@ checkDecoder =
             )
 
 
-createBody : { name : String, env : String, scopes : List String, expiresInDays : Int, ips : List String } -> Encode.Value
+createBody : { name : String, env : String, scopes : List String, expiresOn : Maybe String, ips : List String } -> Encode.Value
 createBody v =
     Encode.object
         ([ ( "name", Encode.string v.name )
@@ -155,10 +155,11 @@ createBody v =
          , ( "scopes", Encode.list Encode.string v.scopes )
          , ( "ipAllowlist", Encode.list Encode.string v.ips )
          ]
-            ++ (if v.expiresInDays > 0 then
-                    [ ( "expiresInDays", Encode.int v.expiresInDays ) ]
+            ++ (case v.expiresOn of
+                    Just day ->
+                        [ ( "expiresOn", Encode.string day ) ]
 
-                else
-                    []
+                    Nothing ->
+                        []
                )
         )

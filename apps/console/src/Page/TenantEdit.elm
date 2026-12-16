@@ -1,4 +1,4 @@
-module Page.TenantEdit exposing (Model, Msg, enter, init, isDirty, update, view)
+module Page.TenantEdit exposing (Model, Msg, Values, enter, fillValues, init, isDirty, tenantForm, update, view)
 
 {-| Edit tenant: the model for every form of the application (PATTERNS.md). The form is a
 `Form.Spec`; Save goes through `Form.submit` / `Form.finish` with `Api.toSubmission`, so a 422
@@ -179,6 +179,28 @@ fill locale e state =
         |> Form.set f.timezone e.timezone
         |> Form.set f.tags e.tags
         |> Form.set f.theme e.theme
+
+
+{-| A record written into a form, for the round-trip test of `tests/FormsTest.elm`.
+-}
+fillValues : Locale -> Values -> Form.State () -> Form.State ()
+fillValues locale v state =
+    let
+        f =
+            fieldsOf locale
+    in
+    state
+        |> Form.set f.name v.name
+        |> Form.set f.billingEmail v.billingEmail
+        |> Form.set f.country (Just v.country)
+        |> Form.set f.orgNumber (Maybe.withDefault "" v.orgNumber)
+        |> Form.set f.vatId (Maybe.withDefault "" v.vatId)
+        |> Form.set f.addressLine v.addressLine
+        |> Form.set f.postalCode v.postalCode
+        |> Form.set f.city v.city
+        |> Form.set f.timezone v.timezone
+        |> Form.set f.tags v.tags
+        |> Form.set f.theme v.theme
 
 
 {-| One choice of the conflict view, written into the draft.

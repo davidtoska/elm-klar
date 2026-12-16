@@ -100,6 +100,14 @@ test('J2 roles bite: a cell by keys, the impact dialog, the save, and Ola loses 
   await page.wait(`!document.querySelector('[role=alertdialog],[role=dialog]') && document.getElementById('roles-save').disabled`, 'the dialog to close and the marks to go');
   assert.doesNotMatch(await page.evaluate(cellLabel(id)), /unsaved/);
   assert.ok(!(await api(app.url, olaCookie, 'GET', '/api/session')).body.permissions.includes('apikey.create'), 'Ola lost the permission at his next request');
+  // The button is gone for Ola on the keys page, and a direct POST is refused.
+  assert.equal((await api(app.url, olaCookie, 'POST', `/api/tenants/${tenantId}/api-keys`, { name: 'x', env: 'live', scopes: ['documents.read'] })).status, 403);
+  await signedInAs(OLA, 'Ola Hansen');
+  await open(`/tenants/${tenantId}/api-keys`);
+  await page.wait(`!!document.getElementById('api-keys-check') && !document.querySelector('[aria-busy="true"]')`, 'the keys page for Ola');
+  assert.equal(await page.evaluate(`!!document.getElementById('api-keys-new')`), false, 'Ola has no New key button');
+  await signedInAs(KARI, 'Kari Nordmann');
+  await matrixPage();
   // Back to inheriting with Delete on the cell, saved with the button.
   await page.evaluate(`document.getElementById(${JSON.stringify(id)}).focus()`);
   await page.key('Backspace');

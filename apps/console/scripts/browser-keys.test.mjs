@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { api, checkPage, frames, see, sessionCookie, signIn, startApp } from './server.mjs';
+import { api, checkPage, click, fill, frames, see, sessionCookie, signIn, startApp } from './server.mjs';
 
 const KARI = { email: 'kari@nordlys.example', password: 'console-owner-1' };
 
@@ -95,4 +95,59 @@ test('J5 rotate and revoke: the old key rotates, the name is typed to revoke, Em
   await page.send('Network.clearBrowserCookies');
   const emma = await sessionCookie(app.url, { email: 'emma@nordlys.example', password: 'console-member-1' });
   assert.equal((await api(app.url, emma, 'POST', keysUrl(), { name: 'x' })).status, 403);
+});
+
+test('J4 typing the form: create a key, the secret is shown once, Done waits for the box, a reload shows no secret', { timeout: 240000 }, async () => {
+  await signedInAsKari();
+  await open(`/tenants/${tenantId}/api-keys/new`);
+  await page.wait(`!!document.querySelector('#api-key-name')`, 'the form');
+  assert.deepEqual(await checkPage(page), [], 'the form passes the page checks');
+  // the expiry is a date field that starts 90 days ahead and can be cleared
+  const expiry = await page.evaluate(`(() => { const e = Array.from(document.querySelectorAll('input')).find(i => /Expires/.test((i.labels && i.labels[0] && i.labels[0].textContent) || '')); return e ? e.value : null; })()`);
+  assert.match(expiry, /^\d{4}-\d{2}-\d{2}$/, 'the expiry field holds a date');
+  await fill(page, 'Name', 'Typed key');
+  await press('Create key');
+  await see(page, 'The form has 1 error');
+  const scope = `Array.from(document.querySelectorAll('[role=combobox],input')).find(e => /Scopes/.test((e.labels && e.labels[0] && e.labels[0].textContent) || e.getAttribute('aria-label') || ''))`;
+  await page.wait(`!!${scope}`, 'the scopes field');
+  await click(page, 'combobox', 'Scopes').catch(() => {});
+  await page.evaluate(`${scope}.focus()`);
+  await page.key('ArrowDown');
+  await frames(page);
+  const option = `Array.from(document.querySelectorAll('[role=option]')).find(o => o.textContent.includes('documents.read'))`;
+  await page.wait(`!!${option}`, 'the documents.read option');
+  await page.evaluate(`${option}.click()`);
+  await frames(page);
+  await page.key('Escape');
+  await press('Create key');
+  await page.wait(`!!document.querySelector('#api-key-created')`, 'the secret page');
+  const secret = await page.evaluate(`(() => { const e = document.querySelector('#api-key-secret-code'); return (e && e.textContent) || ''; })()`);
+  assert.match(secret, /^ck_/, 'the secret is shown');
+  assert.equal(await page.evaluate(`document.querySelector('#api-key-done').hasAttribute('disabled') || document.querySelector('#api-key-done').getAttribute('aria-disabled') === 'true'`), true, 'Done waits for the box');
+  await page.evaluate(`document.querySelector('#api-key-stored').click()`);
+  await frames(page);
+  assert.equal(await page.evaluate(`document.querySelector('#api-key-done').hasAttribute('disabled')`), false);
+  await open(`/tenants/${tenantId}/api-keys`);
+  await settled('API keys');
+  await see(page, 'Typed key');
+  assert.ok(!(await page.evaluate('document.documentElement.outerHTML')).includes(secret), 'after a reload the secret is nowhere in the page');
+  await press('Check a key');
+  await page.wait(`!!document.querySelector('#api-key-check-value')`, 'the check field');
+  await page.evaluate(`document.querySelector('#api-key-check-value').focus()`);
+  await page.send('Input.insertText', { text: secret });
+  await page.evaluate("document.querySelector('#api-key-check-run').click()");
+  await frames(page);
+  await see(page, 'This is Typed key');
+});
+
+test('the key drawer shows facts, scopes and trail', { timeout: 240000 }, async () => {
+  await signedInAsKari();
+  await open(`/tenants/${tenantId}/api-keys`);
+  await settled('API keys');
+  await page.wait(`!!Array.from(document.querySelectorAll('td')).find(e => e.textContent.trim() === 'J4 key')`, 'the J4 key row');
+  await page.evaluate(`Array.from(document.querySelectorAll('td')).find(e => e.textContent.trim() === 'J4 key').click()`);
+  await frames(page);
+  await see(page, 'documents.read');
+  await see(page, 'Trail');
+  await see(page, 'Created by');
 });

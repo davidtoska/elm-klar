@@ -1,5 +1,6 @@
 module Copy.Keys exposing
     ( ackLabel
+    , anyAddress
     , back
     , checkAction
     , checkFound
@@ -7,6 +8,7 @@ module Copy.Keys exposing
     , checkLabel
     , checkNone
     , checkTitle
+    , closeLabel
     , colCreated
     , colEnv
     , colExpires
@@ -16,15 +18,19 @@ module Copy.Keys exposing
     , colScopes
     , colStatus
     , created
+    , createdByLabel
     , curlLine
     , doneLabel
+    , drawerTitle
     , emptyAction
     , emptyText
     , emptyTitle
     , envLabel
     , envName
+    , expiryHint
     , expiryLabel
     , expiryName
+    , graceLabel
     , ipsHint
     , ipsLabel
     , limitLine
@@ -34,6 +40,7 @@ module Copy.Keys exposing
     , newIntro
     , newTitle
     , noExpiry
+    , noTrail
     , pillName
     , pills
     , revokeLabel
@@ -49,6 +56,7 @@ module Copy.Keys exposing
     , secretTitle
     , statusName
     , tableLabel
+    , trailTitle
     )
 
 {-| The texts of the API keys pages.
@@ -289,6 +297,11 @@ expiryLabel locale =
     pick locale "Utløper" "Expires"
 
 
+expiryHint : Locale -> String
+expiryHint locale =
+    pick locale "Tom betyr at nøkkelen aldri utløper." "Empty means the key never expires."
+
+
 expiryName : Locale -> Int -> String
 expiryName locale days =
     case days of
@@ -352,3 +365,38 @@ doneLabel locale =
 curlLine : String -> String -> String
 curlLine origin secret =
     "curl -H \"Authorization: Bearer " ++ secret ++ "\" " ++ origin ++ "/v1/whoami"
+
+
+anyAddress : Locale -> String
+anyAddress locale =
+    pick locale "Alle adresser" "Any address"
+
+
+closeLabel : Locale -> String
+closeLabel locale =
+    pick locale "Lukk" "Close"
+
+
+createdByLabel : Locale -> String
+createdByLabel locale =
+    pick locale "Opprettet av" "Created by"
+
+
+drawerTitle : Locale -> String
+drawerTitle locale =
+    pick locale "Nøkkel" "API key"
+
+
+graceLabel : Locale -> String
+graceLabel locale =
+    pick locale "Gammel nøkkel virker til" "Old key works until"
+
+
+trailTitle : Locale -> String
+trailTitle locale =
+    pick locale "Historikk" "Trail"
+
+
+noTrail : Locale -> String
+noTrail locale =
+    pick locale "Ingen hendelser ennå." "No events yet."

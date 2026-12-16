@@ -10,4 +10,9 @@
   app.ports.savePreferences.subscribe(function (value) {
     try { localStorage.setItem('console.preferences', JSON.stringify(value)); } catch (e) { /* private mode */ }
   });
+  if (app.ports.copyToClipboard) {
+    app.ports.copyToClipboard.subscribe(function (text) {
+      try { navigator.clipboard.writeText(text); } catch (e) { /* not a secure page */ }
+    });
+  }
 })();

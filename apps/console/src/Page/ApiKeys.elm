@@ -16,6 +16,8 @@ import Json.Encode as Encode
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.ConfirmDialog as ConfirmDialog
+import Klar.DescriptionList as DescriptionList
+import Klar.Drawer as Drawer
 import Klar.EmptyState as EmptyState
 import Klar.Format as Format
 import Klar.Icon as Icon
@@ -30,6 +32,7 @@ import Klar.RemoteView as RemoteView
 import Klar.SegmentedControl as SegmentedControl
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Table as Table
+import Klar.Tag as Tag
 import Klar.Text as Text
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
@@ -52,6 +55,9 @@ type alias Model =
     , checkValue : String
     , checkResult : Maybe Keys.Check
     , keys : Api.Keys
+    , drawer : Drawer.State
+    , openId : Maybe Int
+    , detail : Remote Keys.Trail
     }
 
 
@@ -75,6 +81,10 @@ type Msg
     | RunCheck
     | Checked (Result Api.Failure Keys.Check)
     | CloseCheck
+    | Open ApiKey
+    | GotDetail Int (Result Api.Failure Keys.Trail)
+    | DrawerMsg Drawer.Msg
+    | CloseDrawer
 
 
 init : Model
@@ -92,6 +102,9 @@ init =
     , checkValue = ""
     , checkResult = Nothing
     , keys = Api.initKeys "api-keys"
+    , drawer = Drawer.init "api-key-drawer"
+    , openId = Nothing
+    , detail = Remote.NotAsked
     }
 
 
@@ -351,6 +364,57 @@ update context msg model =
                 Err failure ->
                     ( settled, Cmd.none, failed failure )
 
+        Open key ->
+            let
+                ( drawer, cmd ) =
+                    Drawer.open "" model.drawer
+            in
+            ( { model | drawer = drawer, openId = Just key.id, detail = Remote.Loading }
+            , Cmd.batch
+                [ Cmd.map DrawerMsg cmd
+                , Api.request
+                    { locale = locale
+                    , method = "GET"
+                    , path = path model.tenantId ++ "/" ++ String.fromInt key.id
+                    , key = ""
+                    , body = Nothing
+                    , decoder = Keys.trailDecoder
+                    , toMsg = GotDetail key.id
+                    }
+                ]
+            , []
+            )
+
+        GotDetail id result ->
+            if Just id /= model.openId then
+                ( model, Cmd.none, [] )
+
+            else
+                case result of
+                    Ok trail ->
+                        ( { model | detail = Remote.Loaded trail }, Cmd.none, [] )
+
+                    Err failure ->
+                        if failure.status == 401 then
+                            ( model, Cmd.none, [ SessionEnded ] )
+
+                        else
+                            ( { model | detail = Remote.settle model.detail (Err (Api.toProblem failure)) }, Cmd.none, [] )
+
+        DrawerMsg inner ->
+            let
+                ( drawer, cmd ) =
+                    Drawer.update inner model.drawer
+            in
+            ( { model | drawer = drawer }, Cmd.map DrawerMsg cmd, [] )
+
+        CloseDrawer ->
+            let
+                ( drawer, cmd ) =
+                    Drawer.close model.drawer
+            in
+            ( { model | drawer = drawer, openId = Nothing, detail = Remote.NotAsked }, Cmd.map DrawerMsg cmd, [] )
+
         CloseCheck ->
             let
                 ( dialog, cmd ) =
@@ -571,7 +635,7 @@ overlays context model =
             else
                 []
     in
-    revoke ++ secret ++ check
+    revoke ++ secret ++ check ++ [ detailDrawer context model ]
 
 
 view : Context -> Model -> { header : Html Msg, body : Html Msg }
@@ -629,7 +693,74 @@ body context model listing =
         , Table.remote (Remote.Loaded shown)
         , Table.rowId Ids.int .id
         , Table.rowActions (rowMenu context)
+        , Table.onRowClick Open
+        , Table.currentRow (\row -> Just row.id == model.openId)
         , Table.emptyState [ EmptyState.title (Texts.emptyTitle locale), EmptyState.description (Texts.emptyText locale) ]
         ]
         model.table
+    ]
+
+
+detailDrawer : Context -> Model -> Overlay Msg
+detailDrawer context model =
+    let
+        locale =
+            Settings.locale context.settings
+    in
+    Drawer.view DrawerMsg
+        [ Drawer.onRequestClose CloseDrawer
+        , Drawer.footer [ Button.view [ Button.secondary, Button.id "api-key-drawer-close", Button.onClick CloseDrawer, Button.settings context.settings ] (Texts.closeLabel locale) ]
+        , Drawer.settings context.settings
+        ]
+        model.drawer
+        (Texts.drawerTitle locale)
+        [ RemoteView.view [ RemoteView.settings context.settings ] model.detail (detailBody context) |> Layout.stack [ Layout.gap 4 ] ]
+
+
+detailBody : Context -> Keys.Trail -> List (Html Msg)
+detailBody context { key, events } =
+    let
+        locale =
+            Settings.locale context.settings
+
+        when moment =
+            Maybe.map (Settings.dateTime context.settings) moment |> Maybe.withDefault "-"
+    in
+    [ DescriptionList.view [ DescriptionList.columns 1, DescriptionList.settings context.settings ]
+        [ DescriptionList.text (Texts.colName locale) key.name
+        , DescriptionList.text (Texts.colPrefix locale) (key.prefix ++ "..." ++ key.last4)
+        , DescriptionList.text (Texts.colEnv locale) (Texts.envName locale key.env)
+        , DescriptionList.text (Texts.colStatus locale) (Texts.statusName locale key.status)
+        , DescriptionList.values (Texts.colScopes locale) (List.map (\scope -> Tag.view [ Tag.settings context.settings ] scope) key.scopes)
+        , DescriptionList.text (Texts.ipsLabel locale)
+            (if List.isEmpty key.ipAllowlist then
+                Texts.anyAddress locale
+
+             else
+                String.join ", " key.ipAllowlist
+            )
+        , DescriptionList.text (Texts.createdByLabel locale) key.createdBy
+        , DescriptionList.text (Texts.colCreated locale) (Settings.dateTime context.settings key.createdAt)
+        , DescriptionList.text (Texts.colExpires locale) (Maybe.map (Settings.dateTime context.settings) key.expiresAt |> Maybe.withDefault (Texts.noExpiry locale))
+        , DescriptionList.text (Texts.colLastUsed locale)
+            (if key.lastUsedAt == Nothing then
+                Texts.neverUsed locale
+
+             else
+                when key.lastUsedAt
+                    ++ (if String.isEmpty key.lastUsedIp then
+                            ""
+
+                        else
+                            " (" ++ key.lastUsedIp ++ ")"
+                       )
+            )
+        , DescriptionList.text (Texts.graceLabel locale) (when key.graceEndsAt)
+        ]
+    , Text.strong (Texts.trailTitle locale)
+    , if List.isEmpty events then
+        Text.caption (Texts.noTrail locale)
+
+      else
+        Layout.stack [ Layout.gap 2 ] (List.map (\line -> Html.div [] [ Text.caption line ]) events)
     ]

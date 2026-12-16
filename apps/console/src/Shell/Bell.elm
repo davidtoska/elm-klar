@@ -238,6 +238,7 @@ overlay settings model =
         [ NotificationCenter.view
             [ NotificationCenter.id "inbox"
             , NotificationCenter.unreadOnly model.unreadOnly UnreadOnly
+            , NotificationCenter.unreadCount model.unread
             , NotificationCenter.onOpen OpenItem
             , NotificationCenter.onRead Read
             , NotificationCenter.onReadAll ReadAll

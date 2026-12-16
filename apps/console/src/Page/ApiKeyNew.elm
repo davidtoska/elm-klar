@@ -1,4 +1,4 @@
-module Page.ApiKeyNew exposing (Model, Msg, enter, init, isDirty, update, view)
+module Page.ApiKeyNew exposing (Model, Msg, Values, enter, fillValues, init, isDirty, keyForm, update, view)
 
 {-| New API key: name, environment, scopes, expiry and allowed addresses. After the save the page
 becomes "Copy your key now": the secret in a `CodeBlock` and a read-only field, a `curl` line, and
@@ -15,6 +15,9 @@ import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Checkbox as Checkbox
 import Klar.CodeBlock as CodeBlock
+import Klar.CopyField as CopyField
+import Klar.Date as Date exposing (Date)
+import Klar.DatePicker as DatePicker
 import Klar.Form as Form
 import Klar.Form.Layout as FormLayout
 import Klar.Form.Spec as Spec
@@ -29,6 +32,7 @@ import Klar.Settings as Settings
 import Klar.Text as Text
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
+import Ports
 import Route
 import Ui
 
@@ -37,7 +41,7 @@ type alias Fields =
     { name : Form.Field String
     , env : Form.Field (Maybe String)
     , scopes : Form.Field (List String)
-    , expiry : Form.Field (Maybe Int)
+    , expiry : Form.Field (Maybe Date)
     , ips : Form.Field (List String)
     }
 
@@ -46,7 +50,7 @@ type alias Values =
     { name : String
     , env : String
     , scopes : List String
-    , expiry : Int
+    , expiry : Maybe Date
     , ips : List String
     }
 
@@ -57,7 +61,7 @@ keyForm locale =
         |> Spec.with (Spec.text (Texts.nameLabel locale) |> Spec.required |> Spec.serverKey "name")
         |> Spec.with (Spec.choice Ids.string (Texts.envLabel locale) |> Spec.required |> Spec.initial (Just "live") |> Spec.serverKey "env")
         |> Spec.with (Spec.choices Ids.string (Texts.scopesLabel locale) |> Spec.atLeast 1 |> Spec.serverKey "scopes")
-        |> Spec.with (Spec.choice Ids.int (Texts.expiryLabel locale) |> Spec.required |> Spec.initial (Just 90) |> Spec.serverKey "expiresInDays")
+        |> Spec.with (Spec.date (Texts.expiryLabel locale) |> Spec.hint (Texts.expiryHint locale) |> Spec.serverKey "expiresOn")
         |> Spec.with (Spec.tags (Texts.ipsLabel locale) |> Spec.atMost 20 |> Spec.hint (Texts.ipsHint locale) |> Spec.serverKey "ipAllowlist")
         |> Spec.build
 
@@ -67,6 +71,7 @@ type alias Model =
     , form : Form.State ()
     , made : Maybe Made
     , stored : Bool
+    , secretField : CopyField.State
     , keys : Api.Keys
     }
 
@@ -76,6 +81,7 @@ type Msg
     | Send
     | Sent Submission.Ticket (Result Api.Failure Made)
     | Stored Bool
+    | SecretMsg CopyField.Msg
 
 
 init : Model
@@ -84,6 +90,7 @@ init =
     , form = Form.init (keyForm Klar.Locale.default)
     , made = Nothing
     , stored = False
+    , secretField = CopyField.init "api-key-secret"
     , keys = Api.initKeys "api-key-new"
     }
 
@@ -115,7 +122,36 @@ enter context tenantId model =
             else
                 Api.initKeys (context.keySeed ++ "-api-key-new-" ++ String.fromInt tenantId)
     in
-    ( { init | tenantId = tenantId, keys = keys, form = Form.init (keyForm (Settings.locale context.settings)) }, Cmd.none, [] )
+    ( { init | tenantId = tenantId, keys = keys, form = Form.init (keyForm (Settings.locale context.settings)) |> defaultExpiry context.settings }, Cmd.none, [] )
+
+
+{-| A new key expires in 90 days unless the person clears the date. The day is known only at run
+time, so it is set after `Form.init` (Klar.Form.Spec.initial).
+-}
+defaultExpiry : Settings.Settings -> Form.State () -> Form.State ()
+defaultExpiry settings state =
+    case Settings.today settings of
+        Just today ->
+            state |> Form.set (Form.fields (keyForm (Settings.locale settings))).expiry (Just (Date.addDays 90 today)) |> Form.markClean
+
+        Nothing ->
+            state
+
+
+{-| A record written into the form, for the round-trip test of `tests/FormsTest.elm`.
+-}
+fillValues : Locale -> Values -> Form.State () -> Form.State ()
+fillValues locale v state =
+    let
+        f =
+            Form.fields (keyForm locale)
+    in
+    state
+        |> Form.set f.name v.name
+        |> Form.set f.env (Just v.env)
+        |> Form.set f.scopes v.scopes
+        |> Form.set f.expiry v.expiry
+        |> Form.set f.ips v.ips
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
@@ -153,7 +189,7 @@ update context msg model =
                             , method = "POST"
                             , path = path model.tenantId
                             , key = key
-                            , body = Just (Keys.createBody { name = String.trim r.values.name, env = r.values.env, scopes = r.values.scopes, expiresInDays = r.values.expiry, ips = r.values.ips })
+                            , body = Just (Keys.createBody { name = String.trim r.values.name, env = r.values.env, scopes = r.values.scopes, expiresOn = Maybe.map Date.toIso r.values.expiry, ips = r.values.ips })
                             , decoder = Keys.madeDecoder
                             , toMsg = Sent r.ticket
                             }
@@ -188,6 +224,13 @@ update context msg model =
 
         Stored value ->
             ( { model | stored = value }, Cmd.none, [] )
+
+        SecretMsg inner ->
+            let
+                ( field, cmd ) =
+                    CopyField.update Ports.copyToClipboard inner model.secretField
+            in
+            ( { model | secretField = field }, Cmd.map SecretMsg cmd, [] )
 
 
 view : Context -> Model -> { header : Html Msg, body : Html Msg }
@@ -235,7 +278,7 @@ formView context model =
         , Form.textInput v f.name [ TextInput.id "api-key-name" ]
         , Form.radio v f.env (List.map (\env -> Select.option env (Texts.envName locale env)) [ "live", "test" ]) []
         , Form.multiSelect v f.scopes (Remote.Loaded (List.map (\s -> Select.option s s) Keys.scopeCatalogue)) []
-        , Form.radio v f.expiry (List.map (\d -> Select.option d (Texts.expiryName locale d)) [ 0, 30, 90, 365 ]) []
+        , Form.datePicker v f.expiry (List.filterMap identity [ Just (DatePicker.settings context.settings), Maybe.map DatePicker.min (Settings.today context.settings), Just DatePicker.clearable, Just (DatePicker.name "expiresOn") ])
         , Form.tagInput v f.ips []
         , FormLayout.actions
             [ Submission.view [ FormLayout.onRetry Send, FormLayout.settings context.settings ] (Form.submission model.form)
@@ -255,13 +298,7 @@ secretView context model made =
         [ Alert.view [ Alert.tone Theme.Warning, Alert.title (Texts.secretTitle locale), Alert.id "api-key-created", Alert.settings context.settings ] (Texts.secretIntro locale)
         , Text.strong made.key.name
         , CodeBlock.view [ CodeBlock.language CodeBlock.plain, CodeBlock.settings context.settings ] { id = "api-key-secret-code", label = Texts.secretLabel locale, source = made.secret }
-        , TextInput.view
-            [ TextInput.id "api-key-secret"
-            , TextInput.label (Texts.secretLabel locale)
-            , TextInput.readOnly True
-            , TextInput.value made.secret
-            , TextInput.settings context.settings
-            ]
+        , CopyField.view SecretMsg [ CopyField.label (Texts.secretLabel locale), CopyField.settings context.settings ] made.secret model.secretField
         , CodeBlock.view [ CodeBlock.language CodeBlock.plain, CodeBlock.settings context.settings ] { id = "api-key-curl", label = "curl", source = Texts.curlLine context.origin made.secret }
         , Checkbox.view [ Checkbox.id "api-key-stored", Checkbox.label (Texts.ackLabel locale), Checkbox.checked model.stored, Checkbox.onCheck Stored ]
         , Button.view
