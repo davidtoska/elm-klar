@@ -30,16 +30,12 @@ import Page.TimetableChange as Change
 import Page.TimetableDay as Day
 import Page.TimetableGesture as Gesture
 import Page.TimetableLesson as Lesson exposing (text)
+import Page.TimetableRooms as Rooms exposing (buildingsOf, effectiveBuilding, nonEmpty)
 import Page.TimetableWeek as Week
 import Route
 import Timetable
 import Ui exposing (Effect(..))
 import Url.Builder
-
-
-roomsPerPage : Int
-roomsPerPage =
-    10
 
 
 type alias Model =
@@ -219,15 +215,6 @@ enter context query model =
     )
 
 
-nonEmpty : String -> Maybe String
-nonEmpty value =
-    if String.isEmpty value then
-        Nothing
-
-    else
-        Just value
-
-
 loadRooms : Context -> Cmd Msg
 loadRooms context =
     Ui.get context.settings "/api/rooms" Api.Catalogue.roomsDecoder GotRooms
@@ -243,72 +230,14 @@ loadMarks context ( from, to ) =
     Ui.get context.settings ("/api/calendar?from=" ++ from ++ "&to=" ++ to) Api.Timetable.calendarDecoder (GotMarks ( from, to ))
 
 
-{-| The buildings of the active rooms, in order.
--}
-buildingsOf : Remote (List Room) -> List String
-buildingsOf rooms =
-    rooms
-        |> Remote.toMaybe
-        |> Maybe.withDefault []
-        |> List.filter .active
-        |> List.map .building
-        |> List.foldr
-            (\b acc ->
-                if List.member b acc then
-                    acc
-
-                else
-                    b :: acc
-            )
-            []
-
-
-{-| The building asked for, else B (the demo's), else the first one.
--}
-effectiveBuilding : Remote (List Room) -> String -> String
-effectiveBuilding rooms wanted =
-    let
-        all =
-            buildingsOf rooms
-    in
-    if List.member wanted all then
-        wanted
-
-    else if List.member "B" all then
-        "B"
-
-    else
-        List.head all |> Maybe.withDefault ""
-
-
 roomsOfBuilding : Model -> List Room
 roomsOfBuilding model =
-    let
-        building =
-            effectiveBuilding model.rooms model.building
-    in
-    model.rooms
-        |> Remote.toMaybe
-        |> Maybe.withDefault []
-        |> List.filter (\r -> r.active && r.building == building)
-        |> List.sortBy .code
-
-
-lastPage : List Room -> Int
-lastPage rooms =
-    max 1 (ceiling (toFloat (List.length rooms) / toFloat roomsPerPage))
+    Rooms.ofBuilding model.rooms model.building
 
 
 shownRooms : Model -> List Room
 shownRooms model =
-    let
-        all =
-            roomsOfBuilding model
-
-        page =
-            min model.roomPage (lastPage all)
-    in
-    all |> List.drop ((page - 1) * roomsPerPage) |> List.take roomsPerPage
+    Rooms.shown model.rooms model.building model.roomPage
 
 
 address : Model -> String
@@ -815,7 +744,7 @@ dayItems context model =
         , building = effectiveBuilding model.rooms model.building
         , roomsLoaded = Remote.toMaybe model.rooms /= Nothing
         , shownRooms = shownRooms model
-        , pager = roomPager context model (List.length (roomsOfBuilding model))
+        , pager = Rooms.pager context.settings (Settings.locale context.settings) (\page -> address { model | roomPage = page }) model.roomPage (List.length (roomsOfBuilding model))
         , lessons = model.lessons
         , date = model.date
         , writable = Context.can context "timetable.write"
@@ -825,50 +754,6 @@ dayItems context model =
         , onOpen = OpenLesson
         , onRetry = RetryLessons
         }
-
-
-roomPager : Context -> Model -> Int -> List (Html Msg)
-roomPager context model roomCount =
-    let
-        settings =
-            context.settings
-
-        locale =
-            Settings.locale settings
-
-        pages =
-            lastPage (roomsOfBuilding model)
-
-        page =
-            min model.roomPage pages
-
-        go id label target icon enabled =
-            Button.view
-                ([ Button.secondary, Button.icon icon, Button.id id, Button.settings settings ]
-                    ++ (if enabled then
-                            [ Button.href (Link.internal (address { model | roomPage = target })) ]
-
-                        else
-                            [ Button.disabled True ]
-                       )
-                )
-                label
-    in
-    if roomCount <= roomsPerPage then
-        []
-
-    else
-        [ go "timetable-rooms-previous" (text locale "Forrige rom" "Previous rooms") (page - 1) Icon.chevronLeft (page > 1)
-        , go "timetable-rooms-next" (text locale "Neste rom" "Next rooms") (page + 1) Icon.chevronRight (page < pages)
-        , Html.text
-            (text locale "Rom " "Rooms "
-                ++ String.fromInt ((page - 1) * roomsPerPage + 1)
-                ++ "–"
-                ++ String.fromInt (min roomCount (page * roomsPerPage))
-                ++ text locale " av " " of "
-                ++ String.fromInt roomCount
-            )
-        ]
 
 
 overlays : Context -> Model -> List (Overlay Msg)

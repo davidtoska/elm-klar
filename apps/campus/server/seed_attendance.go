@@ -60,6 +60,15 @@ func (sd *seeder) attendance() {
 	}
 }
 
+func hasID(list []int64, v int64) bool {
+	for _, x := range list {
+		if x == v {
+			return true
+		}
+	}
+	return false
+}
+
 // enrolledStudents lists the enrolled students of the sections in the name order a register uses.
 func (sd *seeder) enrolledStudents(sections map[int64]bool) map[int64][]int64 {
 	out := map[int64][]int64{}
@@ -109,7 +118,26 @@ func (sd *seeder) markLessons(lessons []seedLesson, skipSome bool) {
 		names[id] = n
 	}
 	nr.Close()
-	planted := map[string]int{}
+	// F7: Yusuf's undocumented absence is 12.5 % of his Physics lessons and 8 % of his English
+	// lessons, as near as whole lessons allow (exact when the count divides: 8, 25). Yusuf is in 11B,
+	// whose physics section is Physics 11-2. The small seed has few lessons: Physics gets at least
+	// one absence (over the 10 % limit), English none (under it).
+	total := map[string]int{}
+	for _, l := range lessons {
+		if hasID(students[l.section], yusuf) {
+			total[names[l.section]]++
+		}
+	}
+	targets := map[string]int{}
+	for name, n := range total {
+		switch {
+		case strings.HasPrefix(name, "Physics 11"):
+			targets[name] = max(1, (n+4)/8)
+		case strings.HasPrefix(name, "English 11"):
+			targets[name] = (n*2 + 12) / 25
+		}
+	}
+	seen := map[string]int{}
 	var pending []any
 	flush := func() {
 		if len(pending) == 0 || sd.err != nil {
@@ -124,7 +152,7 @@ func (sd *seeder) markLessons(lessons []seedLesson, skipSome bool) {
 		if len(students[l.section]) == 0 {
 			continue
 		}
-		if skipSome && !fixtureSection(names[l.section]) && sd.chance(2) {
+		if skipSome && !fixtureSection(names[l.section]) && !(targets[names[l.section]] > 0 || (total[names[l.section]] > 0 && strings.HasPrefix(names[l.section], "English 11"))) && sd.chance(2) {
 			continue
 		}
 		date, _ := time.Parse("2006-01-02", l.date)
@@ -147,9 +175,10 @@ func (sd *seeder) markLessons(lessons []seedLesson, skipSome bool) {
 			}
 			if stu == yusuf {
 				status, minutes = "present", nil
-				limit := map[string]int{"Physics 11-1": 2, "English 11-2": 1}[names[l.section]]
-				if planted[names[l.section]] < limit {
-					planted[names[l.section]]++
+				name := names[l.section]
+				i, n, k := seen[name], total[name], targets[name]
+				seen[name]++
+				if n > 0 && (i+1)*k/n > i*k/n {
 					status = "absent"
 				}
 			}

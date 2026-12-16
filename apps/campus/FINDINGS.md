@@ -163,3 +163,7 @@
 - A synthetic `element.click()` on a grid cell did not give it the focus; a real mouse press at the cell's centre did.
 - `Table.Column row msg` (not `Column id row`): the module doc's signature list does not make the order obvious; an annotation with the arguments swapped compiles only after a round trip.
 - The `absence_notices` table is created by the S12 migration because a register defaults covered students to excused; S13 builds the routes. Fixture F6's notice and F7's planted absences (Yusuf: 2 in Physics 11-1, 1 in English 11-2, over the shown share only by the numbers the 10-day window gives) are seeded here; the exact 12.5 % and 8 % need the full window and are left to S13/S14, which read the shares.
+
+## F7 and the physics section (S12, B21)
+
+The plan puts Yusuf Farah (11B) in Physics 11-1, but the core enrolment by group gives 11B Physics 11-2 (11-1 belongs to 11A, Ingrid's). The seed plants the F7 shares on whichever Physics 11 and English 11 section he is in: 12.5 % and 8 % of the lessons, rounded to whole lessons (exact when the count divides by 8 and 25); at the small seed Physics gets at least one absence (over 10 %) and English none (under). `TestYusufShares` checks it. Moving him to Physics 11-1 needs a block check in `seed_enrolment.go`; left to the orchestrator.

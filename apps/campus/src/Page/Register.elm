@@ -25,6 +25,7 @@ import Klar.Settings as Settings
 import Klar.Text as Text
 import Klar.Theme as Theme
 import Page.TimetableLesson exposing (longDate, text)
+import Register
 import Route
 import Timetable
 import Ui exposing (Effect(..))
@@ -180,12 +181,12 @@ merged settings model =
                 |> List.map (\c -> ( c.id, c.after ))
                 |> Dict.fromList
     in
-    List.map (\r -> Dict.get r.studentId edited |> Maybe.withDefault r) model.rows
+    Register.mergeEdits edited model.rows
 
 
 minutesProblem : List RegisterRow -> Bool
 minutesProblem =
-    List.any (\r -> r.minutes /= Nothing && r.status /= Late)
+    Register.minutesProblem
 
 
 canSave : Settings.Settings -> Model -> Bool
@@ -268,15 +269,7 @@ step context msg model =
             ( { model | failure = Nothing }, Cmd.none, NoEffect )
 
         AllPresent ->
-            let
-                everyonePresent r =
-                    if r.noticeId /= Nothing then
-                        { r | status = Excused, minutes = Nothing }
-
-                    else
-                        { r | status = Present, minutes = Nothing, note = "" }
-            in
-            ( { model | rows = List.map everyonePresent (merged settings model), grid = Grid.revertAll model.grid, dirty = True }
+            ( { model | rows = Register.allPresent (merged settings model), grid = Grid.revertAll model.grid, dirty = True }
             , Cmd.none
             , NoEffect
             )
@@ -296,7 +289,7 @@ step context msg model =
                     , method = "PUT"
                     , path = "/api/lessons/" ++ String.fromInt model.id ++ "/register"
                     , key = key
-                    , body = Just (Encode.object [ ( "version", Encode.int model.version ), ( "marks", Encode.list encodeRow rows ) ])
+                    , body = Just (Encode.object [ ( "version", Encode.int model.version ), ( "marks", Encode.list Register.encodeRow rows ) ])
                     , decoder = Attendance.savedDecoder
                     , toMsg = Saved
                     }
@@ -345,22 +338,6 @@ step context msg model =
               else
                 NoEffect
             )
-
-
-encodeRow : RegisterRow -> Encode.Value
-encodeRow r =
-    Encode.object
-        [ ( "studentId", Encode.int r.studentId )
-        , ( "status", Encode.string (Attendance.statusToString r.status) )
-        , ( "minutesLate"
-          , if r.status == Late then
-                Maybe.map Encode.int r.minutes |> Maybe.withDefault Encode.null
-
-            else
-                Encode.null
-          )
-        , ( "note", Encode.string r.note )
-        ]
 
 
 
