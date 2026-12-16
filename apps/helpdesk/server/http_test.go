@@ -111,7 +111,7 @@ func TestIdempotentWrites(t *testing.T) {
 		t.Fatal("a repeated key audited twice")
 	}
 	// The same key for another path is a conflict; another user has a key space of their own.
-	if status, _ := c.do("POST", "/api/views", map[string]any{"name": "x1", "query": ""}, "key-1"); status != 422 {
+	if status, _ := c.do("POST", "/api/views", map[string]any{"name": "x1", "params": ""}, "key-1"); status != 422 {
 		t.Fatalf("key reuse on another path: %d", status)
 	}
 	if status, _ := e.lead().do("POST", "/api/tickets", payload, "key-1"); status != 201 {

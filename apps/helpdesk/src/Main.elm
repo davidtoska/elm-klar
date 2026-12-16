@@ -268,7 +268,29 @@ fromAudit ( state, cmd, out ) model =
 
 fromTickets : ( Page.Tickets.State, Cmd Page.Tickets.Msg, Maybe Out ) -> Model -> ( Model, Cmd Msg )
 fromTickets ( state, cmd, out ) model =
-    following out (Cmd.map TicketsMsg cmd) { model | tickets = state }
+    let
+        -- the list may answer after the person has left it: it must not pull them back
+        onTheList =
+            case model.route of
+                Tickets _ ->
+                    True
+
+                _ ->
+                    False
+
+        safe =
+            case out of
+                Just (Context.Address _) ->
+                    if onTheList then
+                        out
+
+                    else
+                        Nothing
+
+                _ ->
+                    out
+    in
+    following safe (Cmd.map TicketsMsg cmd) { model | tickets = state }
 
 
 fromQueue : ( Page.MyQueue.State, Cmd Page.MyQueue.Msg, Page.MyQueue.Out ) -> Model -> ( Model, Cmd Msg )

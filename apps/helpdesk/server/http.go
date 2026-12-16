@@ -167,7 +167,20 @@ func encodeResult(res any) ([]byte, int) {
 	return append(raw, '\n'), status
 }
 
+// fileResult is the answer of a route that sends a file (the CSV exports).
+type fileResult struct {
+	contentType, name string
+	body              []byte
+}
+
 func writeResult(w http.ResponseWriter, res any) {
+	if f, ok := res.(fileResult); ok {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Type", f.contentType)
+		w.Header().Set("Content-Disposition", `attachment; filename="`+f.name+`"`)
+		_, _ = w.Write(f.body)
+		return
+	}
 	raw, status := encodeResult(res)
 	w.Header().Set("Cache-Control", "no-store")
 	if status == http.StatusNoContent {

@@ -29,51 +29,65 @@ func applyMacro(c *Ctx) (any, error) {
 		return nil, err
 	}
 	c.cause = "macro:" + strconv.FormatInt(mid, 10)
+	if err = c.applyMacroTo(t, m); err != nil {
+		return nil, err
+	}
+	if err = c.audit("ticket.macro", "ticket", id, m.Name, ""); err != nil {
+		return nil, err
+	}
+	return getDetail(c, id)
+}
+
+// applyMacroTo writes the macro's reply and its changes on one ticket; the caller has
+// checked membership and set the cause. The single route and the bulk route share it.
+func (c *Ctx) applyMacroTo(t Ticket, m Macro) error {
+	id := t.ID
 	body := strings.NewReplacer("{{customer.name}}", t.Customer, "{{agent.name}}", c.user.Name, "{{ticket.id}}", strconv.FormatInt(t.ID, 10)).Replace(m.Body)
 	waitingOn := ""
 	if m.SetStatus == "pending" {
 		waitingOn = "customer" // a macro answers the customer, so "pending" means waiting on them
 	}
-	if err = c.addMessage(t, body, m.Internal, m.SetStatus, waitingOn, nil); err != nil {
-		return nil, err
+	if err := c.addMessage(t, body, m.Internal, m.SetStatus, waitingOn, nil); err != nil {
+		return err
 	}
+	var err error
 	if m.SetPriority != "" && m.SetPriority != t.Priority {
 		if _, err = c.db.Exec(`UPDATE tickets SET priority=? WHERE id=?`, m.SetPriority, id); err != nil {
-			return nil, err
+			return err
 		}
 		env, err := loadSlaEnv(c.db)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if err = applySLA(c.db, env, id, c.now, slaChange{who: userActor(c.user), cause: c.cause}); err != nil {
-			return nil, err
+			return err
 		}
 		if err = c.event(id, "priority", t.Priority, m.SetPriority); err != nil {
-			return nil, err
+			return err
 		}
 	}
 	if m.AddTagID != nil {
 		res, err := c.db.Exec(`INSERT OR IGNORE INTO ticket_tags(ticket_id,tag_id) VALUES(?,?)`, id, *m.AddTagID)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if n, _ := res.RowsAffected(); n == 1 {
 			var name string
 			if err = c.db.QueryRow(`SELECT name FROM tags WHERE id=?`, *m.AddTagID).Scan(&name); err != nil {
-				return nil, err
+				return err
 			}
 			if err = c.event(id, "tag.add", "", name); err != nil {
-				return nil, err
+				return err
 			}
 		}
 	}
 	if m.AssignToMe && c.canAssign(t.AssigneeID, &c.user.ID) {
 		var now int64
 		if err = c.db.QueryRow(`SELECT COALESCE(assignee_id,0) FROM tickets WHERE id=?`, id).Scan(&now); err != nil {
-			return nil, err
+			return err
 		}
 		if _, err = c.db.Exec(`UPDATE tickets SET assignee_id=? WHERE id=?`, c.user.ID, id); err != nil {
-			return nil, err
+			return err
 		}
 		if now != c.user.ID {
 			from := "none"
@@ -81,14 +95,11 @@ func applyMacro(c *Ctx) (any, error) {
 				from = strconv.FormatInt(now, 10)
 			}
 			if err = c.event(id, "assignee", from, idText(&c.user.ID)); err != nil {
-				return nil, err
+				return err
 			}
 		}
 	}
-	if err = c.audit("ticket.macro", "ticket", id, m.Name, ""); err != nil {
-		return nil, err
-	}
-	return getDetail(c, id)
+	return nil
 }
 
 type Macro struct {

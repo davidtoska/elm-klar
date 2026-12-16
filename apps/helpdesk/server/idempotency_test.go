@@ -14,7 +14,7 @@ import (
 func TestIdempotencyReplay(t *testing.T) {
 	e := newEnv(t)
 	c := e.agent()
-	body, _ := json.Marshal(map[string]any{"name": "Replay", "query": "status=open"})
+	body, _ := json.Marshal(map[string]any{"name": "Replay", "params": "status=open"})
 	before := count(t, e, `SELECT COUNT(*) FROM saved_views`)
 	r1, b1 := c.raw("POST", "/api/views", body, jsonHeaders("replay-1"))
 	r2, b2 := c.raw("POST", "/api/views", body, jsonHeaders("replay-1"))
@@ -32,8 +32,8 @@ func TestIdempotencyReplay(t *testing.T) {
 func TestIdempotencyReuse(t *testing.T) {
 	e := newEnv(t)
 	c := e.agent()
-	one, _ := json.Marshal(map[string]any{"name": "First", "query": ""})
-	two, _ := json.Marshal(map[string]any{"name": "Second", "query": ""})
+	one, _ := json.Marshal(map[string]any{"name": "First", "params": ""})
+	two, _ := json.Marshal(map[string]any{"name": "Second", "params": ""})
 	c.raw("POST", "/api/views", one, jsonHeaders("reuse-1"))
 	res, out := c.raw("POST", "/api/views", two, jsonHeaders("reuse-1"))
 	var p Problem
@@ -50,7 +50,7 @@ func TestIdempotencyReuse(t *testing.T) {
 func TestIdempotencyKeyAndMediaRules(t *testing.T) {
 	e := newEnv(t)
 	c := e.agent()
-	body, _ := json.Marshal(map[string]any{"name": "Rules", "query": ""})
+	body, _ := json.Marshal(map[string]any{"name": "Rules", "params": ""})
 	check := func(label string, res *http.Response, out []byte, status int, code string) {
 		t.Helper()
 		var p Problem
@@ -65,7 +65,7 @@ func TestIdempotencyKeyAndMediaRules(t *testing.T) {
 	check("key of 121 characters", res, out, 400, "idempotencyKeyRequired")
 	res, out = c.raw("POST", "/api/views", body, map[string]string{"Content-Type": "text/plain", idempotencyKey: "media-1"})
 	check("not JSON", res, out, 415, "unsupportedMedia")
-	res, out = c.raw("POST", "/api/views", []byte(`{"name":"Rules","query":"","surprise":1}`), jsonHeaders("media-2"))
+	res, out = c.raw("POST", "/api/views", []byte(`{"name":"Rules","params":"","surprise":1}`), jsonHeaders("media-2"))
 	check("unknown field", res, out, 400, "badRequest")
 	res, out = c.raw("POST", "/api/views", []byte(`{"name":"`+strings.Repeat("x", 1<<20)+`"}`), jsonHeaders("media-3"))
 	check("body over 1 MiB", res, out, 413, "payloadTooLarge")
@@ -83,14 +83,14 @@ func TestIdempotencyFailedStoresNothing(t *testing.T) {
 	e := newEnv(t)
 	c := e.agent()
 	before := count(t, e, `SELECT COUNT(*) FROM idempotency`)
-	bad, _ := json.Marshal(map[string]any{"name": "", "query": ""})
+	bad, _ := json.Marshal(map[string]any{"name": "", "params": ""})
 	if res, _ := c.raw("POST", "/api/views", bad, jsonHeaders("fail-1")); res.StatusCode != 422 {
 		t.Fatalf("invalid view: %d", res.StatusCode)
 	}
 	if count(t, e, `SELECT COUNT(*) FROM idempotency`) != before {
 		t.Fatal("a failed request stored its key")
 	}
-	good, _ := json.Marshal(map[string]any{"name": "Corrected", "query": ""})
+	good, _ := json.Marshal(map[string]any{"name": "Corrected", "params": ""})
 	if res, _ := c.raw("POST", "/api/views", good, jsonHeaders("fail-1")); res.StatusCode != 201 {
 		t.Fatalf("the corrected retry with the same key: %d", res.StatusCode)
 	}

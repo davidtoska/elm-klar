@@ -90,6 +90,12 @@ test('T0 Ticket list: rows are drawn and the count equals the API total', { time
 async function asLead() {
   await open('/');
   await page.wait('document.querySelector("#sign-in-submit") || document.querySelector("h1")', 'the sign-in page or a page');
+  if (await page.evaluate('!document.querySelector("#sign-in-submit") && document.body.innerText.includes("Oda Viken")')) {
+    // The observer of C8 is still signed in: end that session first.
+    await page.evaluate('fetch("/api/session", { method: "DELETE", headers: { "Idempotency-Key": "end-" + Math.random() } }).then(r => r.status)');
+    await open('/');
+    await page.wait('document.querySelector("#sign-in-submit")', 'the sign-in page');
+  }
   if (await page.evaluate('!!document.querySelector("#sign-in-submit")')) {
     await fill(page, 'Email', 'lead@helpdesk.test');
     await fill(page, 'Password', 'helpdesk-lead-1');
@@ -473,4 +479,83 @@ test('C8 Roles: the observer has no administration entry, no write controls, a N
   assert.equal(write.status, 403, 'the API refuses the observer');
   assert.equal(write.body.code, 'forbidden');
   assert.deepEqual(problems(page, PROBE_401), []);
+});
+
+// ---- S13: the ticket list, done completely ----
+
+const ruleOf = (field, ...values) => JSON.stringify({ type: 'group', combinator: 'all', not: false, children: [{ type: 'condition', field, operator: values.length > 1 ? 'isAnyOf' : 'is', values }] });
+
+test('C4/C12 A pasted address with queue=: the first drawn total is the filtered one; a search with no hits shows the empty state', { timeout: 120000 }, async () => {
+  const cookie = await sessionCookie(server.url, 'lead@helpdesk.test', 'helpdesk-lead-1');
+  const queue = (await api(server.url, cookie, 'GET', '/api/queues')).body.items[1];
+  const expected = (await api(server.url, cookie, 'GET', `/api/tickets?pageSize=25&queue=${queue.id}`)).body.total;
+  const all = (await api(server.url, cookie, 'GET', '/api/tickets?pageSize=25')).body.total;
+  assert.ok(expected > 0 && expected < all, `queue ${queue.name} has ${expected} of ${all}`);
+  await asLead();
+  await open(`/tickets?rule=${encodeURIComponent(ruleOf('queue', String(queue.id)))}`);
+  await page.wait('document.querySelectorAll("tbody tr").length >= 1', 'ticket rows');
+  await page.wait(`/\\bof\\s+${expected}\\b/.test(document.body.innerText)`, `the footer to say of ${expected}, the queue's total`);
+  assert.ok(!new RegExp(`\\bof\\s+${all}\\b`).test(await page.evaluate('document.body.innerText')), 'the unfiltered total was never what the first request drew');
+  // The on-screen count equals the API's total for two more filters.
+  for (const [param, rule] of [['priority=urgent', ruleOf('priority', 'urgent')], ['assignee=none', ruleOf('assignee', 'none')]]) {
+    const total = (await api(server.url, cookie, 'GET', `/api/tickets?pageSize=25&${param}`)).body.total;
+    await open(`/tickets?rule=${encodeURIComponent(rule)}`);
+    await page.wait(total === 0 ? 'document.body.innerText.includes("No tickets match")' : `/\\bof\\s+${total}\\b/.test(document.body.innerText) || (${total} <= 25 && document.querySelectorAll("tbody tr").length === ${total})`, `${param}: ${total} on screen`);
+  }
+  // A search with no hits: the empty state.
+  await open('/tickets?search=zzqqxxnothing');
+  await page.wait('document.body.innerText.includes("No matches") && document.body.innerText.includes("Clear search and filters")', 'the empty state and its clear action');
+  await page.evaluate('Array.from(document.querySelectorAll("button")).find(b => b.textContent.includes("Clear search and filters")).click()');
+  await page.wait('document.querySelectorAll("tbody tr").length > 1', 'the rows after clearing');
+});
+
+test('C15 Export: the CSV link answers text/csv with total + 1 lines, and the observer has no export', { timeout: 90000 }, async () => {
+  const cookie = await sessionCookie(server.url, 'lead@helpdesk.test', 'helpdesk-lead-1');
+  const total = (await api(server.url, cookie, 'GET', '/api/tickets?pageSize=25&status=open')).body.total;
+  const response = await fetch(server.url + '/api/tickets/export.csv?status=open', { headers: { Cookie: cookie } });
+  assert.equal(response.status, 200);
+  assert.ok((response.headers.get('content-type') || '').startsWith('text/csv'), response.headers.get('content-type'));
+  const lines = (await response.text()).trim().split('\n').length;
+  assert.equal(lines, total + 1, 'the header and one line per open ticket (no ticket subject holds a line break)');
+  const observer = await sessionCookie(server.url, 'observer@helpdesk.test', 'helpdesk-observer-1');
+  assert.equal((await fetch(server.url + '/api/tickets/export.csv', { headers: { Cookie: observer } })).status, 403);
+  await asLead();
+  await open('/tickets?search=');
+  await page.wait('document.querySelectorAll("tbody tr").length >= 1', 'ticket rows');
+  await page.wait('!!document.querySelector("#export-tickets")', 'the export link');
+  const href = await page.evaluate('document.querySelector("#export-tickets").getAttribute("href")');
+  assert.ok(/\/api\/tickets\/export\.csv/.test(href), `the link goes to the CSV route: ${href}`);
+});
+
+test('J8 Saved view: a view made through the API opens by name with its rows; a shared view is visible to a colleague and locked', { timeout: 120000 }, async () => {
+  const lead = await sessionCookie(server.url, 'lead@helpdesk.test', 'helpdesk-lead-1');
+  const agent = await sessionCookie(server.url, 'agent@helpdesk.test', 'helpdesk-agent-1');
+  const made = await api(server.url, lead, 'POST', '/api/views', { name: 'J8 view', json: '', params: 'priority=urgent&status=new,open', shared: true });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  const expected = (await api(server.url, lead, 'GET', '/api/tickets?pageSize=25&priority=urgent&status=new,open')).body.total;
+  const seen = (await api(server.url, agent, 'GET', '/api/views')).body.items.find(v => v.name === 'J8 view');
+  assert.ok(seen && seen.shared && !seen.mine, 'the colleague sees the shared view as someone else\'s');
+  assert.equal((await api(server.url, agent, 'PUT', `/api/views/${seen.key}`, { name: 'x', json: '', params: '', version: 1 })).status, 403, 'it is locked for them');
+  await asLead();
+  await open('/tickets?view=' + encodeURIComponent('J8 view'));
+  await page.wait('document.querySelectorAll("tbody tr").length >= 1 || document.body.innerText.includes("No tickets match")', 'rows of the view');
+  if (expected > 0) await page.wait(`/\\bof\\s+${expected}\\b/.test(document.body.innerText) || document.querySelectorAll("tbody tr").length === ${expected}`, `the view's ${expected} rows`);
+  assert.ok(await page.evaluate('document.body.innerText.includes("J8 view")'), 'the saved views button names the active view');
+});
+
+test('J9 Bulk with preview: the preview count equals the result and the API count; a macro over 3 tickets is previewed and sends replies', { timeout: 120000 }, async () => {
+  const lead = await sessionCookie(server.url, 'lead@helpdesk.test', 'helpdesk-lead-1');
+  const tag = (await api(server.url, lead, 'POST', '/api/tags', { name: 'j9-tag', color: 'info' })).body;
+  const filter = 'status=pending';
+  const total = (await api(server.url, lead, 'GET', `/api/tickets?pageSize=25&${filter}`)).body.total;
+  const preview = (await api(server.url, lead, 'POST', '/api/tickets/bulk', { filter, except: [], action: 'addTag', tagId: tag.id, preview: true })).body;
+  assert.equal(preview.wouldChange, total, 'the preview count equals the list total');
+  assert.equal((await api(server.url, lead, 'GET', `/api/tickets?pageSize=25&tag=${tag.id}`)).body.total, 0, 'the preview wrote nothing');
+  const done = (await api(server.url, lead, 'POST', '/api/tickets/bulk', { filter, except: [], action: 'addTag', tagId: tag.id })).body;
+  assert.equal(done.changed.length, total);
+  assert.equal((await api(server.url, lead, 'GET', `/api/tickets?pageSize=25&tag=${tag.id}`)).body.total, total, 'the API count after equals the preview');
+  const macros = (await api(server.url, lead, 'GET', '/api/macros')).body.items.filter(m => !m.internal);
+  const three = (await api(server.url, lead, 'GET', '/api/tickets?pageSize=3&status=open&sort=id&dir=asc')).body.items.map(t => t.id);
+  const replies = (await api(server.url, lead, 'POST', '/api/tickets/bulk', { ids: three, action: 'macro', macroId: macros[0].id, preview: true })).body;
+  assert.equal(replies.wouldSendReplies, replies.wouldChange, 'every changed ticket gets a reply');
 });

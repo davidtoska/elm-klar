@@ -29,6 +29,7 @@ import Klar.Text as Text
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Route
+import Url.Builder as Builder
 
 
 type Out
@@ -37,7 +38,7 @@ type Out
 
 
 type alias View =
-    { id : Int, ownerId : Int, name : String, query : String, shared : Bool }
+    { key : String, mine : Bool, system : Bool, name : String, query : String, shared : Bool }
 
 
 type alias State =
@@ -48,7 +49,7 @@ type alias State =
     , errors : Dict String String
     , message : Maybe String
     , pending : Bool
-    , confirming : Maybe Int
+    , confirming : Maybe String
     , notice : Maybe ( Theme.Tone, String )
     , key : Maybe String
     , writes : Int
@@ -63,9 +64,9 @@ type Msg
     | Shared Bool
     | Create
     | Created (Result Api.Failure ())
-    | AskDelete Int
+    | AskDelete String
     | CancelDelete
-    | Delete Int
+    | Delete String
     | Deleted (Result Api.Failure ())
     | DismissNotice
 
@@ -90,11 +91,12 @@ decoder : D.Decoder (List View)
 decoder =
     D.field "items"
         (D.list
-            (D.map5 View
-                (D.field "id" D.int)
-                (D.field "ownerId" D.int)
+            (D.map6 View
+                (D.field "key" D.string)
+                (D.field "mine" D.bool)
+                (D.field "system" D.bool)
                 (D.field "name" D.string)
-                (D.field "query" D.string)
+                (D.field "params" D.string)
                 (D.field "shared" D.bool)
             )
         )
@@ -174,7 +176,7 @@ update settings seed msg state =
                         state.key |> Maybe.withDefault (seed ++ "-v" ++ String.fromInt writes)
 
                     body =
-                        E.object [ ( "name", E.string state.name ), ( "query", E.string state.query ), ( "shared", E.bool state.shared ) ]
+                        E.object [ ( "name", E.string state.name ), ( "params", E.string state.query ), ( "json", E.string "" ), ( "shared", E.bool state.shared ) ]
                 in
                 ( { state | pending = True, key = Just key, writes = writes, errors = Dict.empty, message = Nothing }
                 , Api.write (Settings.locale settings) "POST" key "/api/views" body Api.empty Created
@@ -213,7 +215,7 @@ update settings seed msg state =
                     seed ++ "-v" ++ String.fromInt (state.writes + 1)
             in
             ( { state | writes = state.writes + 1, pending = True }
-            , Api.write (Settings.locale settings) "DELETE" key ("/api/views/" ++ String.fromInt id) E.null Api.empty Deleted
+            , Api.write (Settings.locale settings) "DELETE" key ("/api/views/" ++ id) E.null Api.empty Deleted
             , Stay
             )
 
@@ -303,10 +305,10 @@ card settings user state view_ =
             Settings.locale settings
 
         id =
-            String.fromInt view_.id
+            view_.key
 
         mayDelete =
-            view_.ownerId == user.id || user.role /= "agent"
+            view_.mine && not view_.system && user.id > 0
     in
     Card.view
         ([ Card.title view_.name, Card.headingLevel 2 ]
@@ -326,17 +328,17 @@ card settings user state view_ =
                     view_.query
                 )
             , Layout.row [ Layout.gap 8, Layout.wrap, Layout.alignBaseline ]
-                (Html.a [ Attr.href (Route.href (Route.Tickets view_.query)), Attr.id ("view-open-" ++ id) ] [ Html.text (Copy.p l "Åpne i saksliste" "Open in the ticket list") ]
+                (Html.a [ Attr.href (Route.href (Route.Tickets (String.dropLeft 1 (Builder.toQuery [ Builder.string "view" view_.name ])))), Attr.id ("view-open-" ++ id) ] [ Html.text (Copy.p l "Åpne i saksliste" "Open in the ticket list") ]
                     :: (if not mayDelete then
                             []
 
-                        else if state.confirming == Just view_.id then
-                            [ Button.view [ Button.danger, Button.small, Button.id ("view-confirm-" ++ id), Button.onClick (Delete view_.id), Button.loading state.pending, Button.settings settings ] (Copy.p l "Bekreft sletting" "Confirm delete")
+                        else if state.confirming == Just view_.key then
+                            [ Button.view [ Button.danger, Button.small, Button.id ("view-confirm-" ++ id), Button.onClick (Delete view_.key), Button.loading state.pending, Button.settings settings ] (Copy.p l "Bekreft sletting" "Confirm delete")
                             , Button.view [ Button.secondary, Button.small, Button.id ("view-keep-" ++ id), Button.onClick CancelDelete, Button.settings settings ] (Copy.p l "Behold" "Keep")
                             ]
 
                         else
-                            [ Button.view [ Button.secondary, Button.small, Button.id ("view-delete-" ++ id), Button.icon Icon.trash, Button.onClick (AskDelete view_.id), Button.settings settings ] (Copy.p l "Slett" "Delete") ]
+                            [ Button.view [ Button.secondary, Button.small, Button.id ("view-delete-" ++ id), Button.icon Icon.trash, Button.onClick (AskDelete view_.key), Button.settings settings ] (Copy.p l "Slett" "Delete") ]
                        )
                 )
             ]

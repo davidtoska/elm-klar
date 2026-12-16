@@ -65,7 +65,7 @@ func (e *env) anon() *client {
 }
 
 func concretePath(pattern string) string {
-	return strings.NewReplacer("{id}", "1", "{macro}", "1").Replace(pattern)
+	return strings.NewReplacer("{id}", "1", "{macro}", "1", "{key}", "system-breached").Replace(pattern)
 }
 
 // ---- 1.6: permissions and the route table ----
@@ -165,7 +165,10 @@ var routeTests = map[string]string{
 	"GET /api/sla/preview":                  "TestSlaPreview",
 	"GET /api/views":                        "TestSettingsViewsAndSearch",
 	"POST /api/views":                       "TestEveryWriteIsAudited",
-	"DELETE /api/views/{id}":                "TestSettingsViewsAndSearch",
+	"DELETE /api/views/{key}":               "TestViewsPerViewWrites",
+	"PUT /api/views/{key}":                  "TestViewsPerViewWrites",
+	"GET /api/tickets/export.csv":           "TestTicketExportCsv",
+	"POST /api/tickets/bulk":                "TestBulkByFilter",
 	"GET /api/dashboard":                    "TestDashboard",
 	"GET /api/audit":                        "TestEveryWriteIsAudited",
 	"GET /api/search":                       "TestSettingsViewsAndSearch",

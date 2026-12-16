@@ -203,6 +203,24 @@ var migrations = []migration{
 	ALTER TABLE customers ADD COLUMN blocked INTEGER NOT NULL DEFAULT 0;
 	ALTER TABLE customers ADD COLUMN version INTEGER NOT NULL DEFAULT 1;
 	CREATE TABLE seed_areas(name TEXT PRIMARY KEY, version INTEGER NOT NULL, at TEXT NOT NULL);`},
+	{7, "saved views: key, json, params, pin, system views", `
+	CREATE TABLE saved_views_new(
+	  id INTEGER PRIMARY KEY, owner_id INTEGER REFERENCES users(id), name TEXT NOT NULL, query TEXT NOT NULL DEFAULT '',
+	  shared INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL,
+	  key TEXT NOT NULL DEFAULT '', json TEXT NOT NULL DEFAULT '', params TEXT NOT NULL DEFAULT '',
+	  pinned INTEGER NOT NULL DEFAULT 0, system INTEGER NOT NULL DEFAULT 0, position INTEGER NOT NULL DEFAULT 0,
+	  version INTEGER NOT NULL DEFAULT 1);
+	INSERT INTO saved_views_new(id,owner_id,name,query,shared,created_at,key,params) SELECT id,owner_id,name,query,shared,created_at,'v'||id,query FROM saved_views;
+	DROP TABLE saved_views;
+	ALTER TABLE saved_views_new RENAME TO saved_views;
+	CREATE UNIQUE INDEX saved_views_key ON saved_views(key);
+	CREATE INDEX saved_views_owner ON saved_views(owner_id);
+	INSERT INTO saved_views(owner_id,name,shared,created_at,key,params,system,position) VALUES
+	  (NULL,'Breached',1,'2026-01-01T00:00:00Z','system-breached','sla=breached&status=new,open,pending',1,1),
+	  (NULL,'Unassigned',1,'2026-01-01T00:00:00Z','system-unassigned','assignee=none&status=new,open,pending',1,2),
+	  (NULL,'Breached and unassigned',1,'2026-01-01T00:00:00Z','system-breached-unassigned','sla=breached&assignee=none&status=new,open,pending',1,3),
+	  (NULL,'Pending over 3 days',1,'2026-01-01T00:00:00Z','system-pending-3','status=pending&when=pending3',1,4),
+	  (NULL,'My solved this week',1,'2026-01-01T00:00:00Z','system-my-solved','assignee=me&status=solved&when=solvedWeek',1,5);`},
 }
 
 func (s *Store) migrate() error {

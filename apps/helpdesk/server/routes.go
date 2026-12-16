@@ -18,6 +18,8 @@ func (s *Server) routes() {
 
 	s.read("/api/tickets", "ticket.read", listTickets)
 	s.write("POST", "/api/tickets", "ticket.create", createTicket)
+	s.read("/api/tickets/export.csv", "ticket.export", exportTickets)
+	s.write("POST", "/api/tickets/bulk", "ticket.bulk", bulkTickets)
 	s.read("/api/tickets/{id}", "ticket.read", showTicket)
 	s.write("PUT", "/api/tickets/{id}", "ticket.update", updateTicket)
 	s.write("POST", "/api/tickets/{id}/messages", "ticket.reply", postMessage)
@@ -49,7 +51,8 @@ func (s *Server) routes() {
 
 	s.read("/api/views", "ticket.read", listViews)
 	s.write("POST", "/api/views", "view.save", createView)
-	s.write("DELETE", "/api/views/{id}", "view.save", deleteView)
+	s.write("PUT", "/api/views/{key}", "view.save", updateView)
+	s.write("DELETE", "/api/views/{key}", "view.save", deleteView)
 
 	s.read("/api/dashboard", "report.read", dashboard)
 	s.read("/api/audit", "audit.read", listAudit)

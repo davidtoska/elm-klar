@@ -416,7 +416,7 @@ func seedDemo(store *Store, today time.Time, cfg seedSize) error {
 				m.name, m.body, m.status, m.prio, m.tag, m.me, m.internal, ts(now)))
 		}
 		// Saved views.
-		for _, v := range []struct {
+		for i, v := range []struct {
 			owner  int
 			name   string
 			query  string
@@ -428,7 +428,7 @@ func seedDemo(store *Store, today time.Time, cfg seedSize) error {
 			{1, "My queue", "assignee=me&status=new,open,pending&sort=due&dir=asc", 0},
 			{1, "Waiting on customer", "assignee=me&status=pending&sort=updated&dir=desc", 0},
 		} {
-			must(tx.Exec(`INSERT INTO saved_views(owner_id,name,query,shared,created_at) VALUES(?,?,?,?,?)`, v.owner, v.name, v.query, v.shared, ts(now)))
+			must(tx.Exec(`INSERT INTO saved_views(owner_id,name,query,shared,created_at,key,params) VALUES(?,?,?,?,?,?,?)`, v.owner, v.name, v.query, v.shared, ts(now), fmt.Sprintf("seed-%d", i+1), v.query))
 		}
 		must(tx.Exec(`UPDATE tickets SET org_id=(SELECT org_id FROM customers WHERE customers.id=tickets.customer_id)`))
 		breached := cfg.Tickets / 120

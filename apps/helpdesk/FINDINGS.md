@@ -202,3 +202,14 @@ where, and the application workaround.
 - Subject patterns that have no invoice number, error code or amount get a reference suffix (` ({err})`, ` - ref {inv}`): with only a month or plan slot, 50 newest tickets of a queue repeated subjects three to seven times.
 - "First in Ada's Needs reply" for the charged-twice fixture is not asserted: the inbox order is S18's. The fixture is breached with no agent reply; another breached ticket of Ada's with an earlier due time could still sort above it.
 - The link between the problem and its incidents (the 23 incidents "Webhooks arrive late: <organisation>") is by subject only; `problem_id` arrives with S32 (its seed area).
+
+## Slice S13 (the ticket list, done completely; run B18, 16 Dec 2026)
+
+- The first-request problem is fixed: `Page.Tickets` loads queues, reasons, people, tags, macros and the saved views and starts its `ServerList` (`ServerList.init` with the views, `setDefaultSort`, `fromQueryString`) when all six have answered; a pasted `queue=` address draws the filtered total first (browser case C4/C12). Marked fixed here; the FINDINGS lines of S2b and S11 about the dropped queue and topic filter are answered by it.
+- Saved views now go through `SavedViews.changes`; the server keeps `key`, the client's `SavedViews.encode` text in `json`, and the list's own filters in `params`. System views (seeded by migration 7) and views made by the older Views screen have no `json`: the client builds their rule from `params`.
+- KLAR GAP: `SavedViews` has no control for "share" and no field for it in its dialog, so a lead shares the active view with a button of the page (`#share-view`). Request: a share toggle in the save and rename forms.
+- KLAR GAP: the saved views dialog has no pin; the server stores `pinned` (at most 5) but the client does not draw pins until the inbox (S40).
+- KLAR GAP: `Table.bulkActions` takes buttons, so a bulk action that needs a value (a tag, a macro) is a long `Menu` of "Add tag: X" items; there is no select-in-the-bar. Request: a bulk bar that can hold a `Select`.
+- Library question: a bulk preview that must equal the result is done with SQL savepoints on the server (apply, count, roll back), not with a second code path.
+- Not done: Undo toast for assign, status, priority and tag (30 s); the result of a bulk action is an alert with the skipped list, not a dialog; the row menu has Open ticket and Open customer only (no "open in inbox" before S18, no "assign to me" without a route for agents).
+- `GET /views` stays `ticket.read` (the observer sees the system views); the plan table says `view.save`.

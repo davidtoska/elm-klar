@@ -66,6 +66,8 @@ per demo user (demo mode only). Seed text is English.
 
 ## API contract (COMMON 1.5 to 1.13)
 
+S13 (ticket list): `GET /api/tickets` filters `status, priority, type, queue, assignee (me, none, ids), sla, awaiting, topic, tag, plan, channel, customer, organisation, rating=bad, when (pending3, solvedWeek), ids, from, to, q`; `GET /api/tickets/export.csv` (same filters, `ticket.export`, formula-safe cells, at most 50 000 rows); `POST /api/tickets/bulk` (`ticket.bulk`; `ids` or `filter` plus `except`; action `assign`, `status`, `priority`, `addTag`, `macro`; `preview: true` does the work in a savepoint and rolls it back; at most 5 000 tickets); `GET/POST /api/views`, `PUT/DELETE /api/views/{key}` (system views are locked, a view that is not yours is 403).
+
 Cookie `helpdesk_session` (HttpOnly, SameSite=Strict, 12 hours; the table holds its SHA-256).
 Every write needs `Content-Type: application/json` and an `Idempotency-Key` (1 to 120 characters,
 per user; same key and request replays with `Idempotent-Replay: true`, another request is 422

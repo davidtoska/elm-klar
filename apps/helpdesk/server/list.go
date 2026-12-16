@@ -239,18 +239,26 @@ func (c *Ctx) ticketFilter(l *listSpec) error {
 		ph := placeholders(len(ids))
 		l.and("(t.topic_id IN ("+ph+") OR t.topic_id IN (SELECT id FROM topics WHERE parent_id IN ("+ph+")))", append(append([]any{}, ids...), ids...)...)
 	}
-	switch v := c.query("assignee"); v {
-	case "":
-	case "me":
-		l.and("t.assignee_id=?", c.user.ID)
-	case "none":
-		l.and("t.assignee_id IS NULL")
-	default:
-		n, err := parseID(v)
-		if err != nil {
-			return oneInvalid("assignee", c.say("Assignee must be me, none or a user id.", "Ansvarlig må være me, none eller en bruker-id."))
+	if v := c.query("assignee"); v != "" {
+		var conds []string
+		var args []any
+		for _, part := range csv(v) {
+			switch part {
+			case "me":
+				conds, args = append(conds, "t.assignee_id=?"), append(args, c.user.ID)
+			case "none":
+				conds = append(conds, "t.assignee_id IS NULL")
+			default:
+				n, err := parseID(part)
+				if err != nil {
+					return oneInvalid("assignee", c.say("Assignee must be me, none or a user id.", "Ansvarlig må være me, none eller en bruker-id."))
+				}
+				conds, args = append(conds, "t.assignee_id=?"), append(args, n)
+			}
 		}
-		l.and("t.assignee_id=?", n)
+		if len(conds) > 0 {
+			l.and("("+strings.Join(conds, " OR ")+")", args...)
+		}
 	}
 	if v := c.query("tag"); v != "" {
 		ids, ok := intList(v)
@@ -258,6 +266,52 @@ func (c *Ctx) ticketFilter(l *listSpec) error {
 			return oneInvalid("tag", c.say("Use a list of numbers.", "Bruk en liste med tall."))
 		}
 		l.and("EXISTS(SELECT 1 FROM ticket_tags tt WHERE tt.ticket_id=t.id AND tt.tag_id IN ("+placeholders(len(ids))+"))", ids...)
+	}
+	if err = numbers("organisation", "cu.org_id"); err != nil {
+		return err
+	}
+	if err = numbers("ids", "t.id"); err != nil {
+		return err
+	}
+	types, err := c.oneOf("type", []string{"question", "incident", "problem", "task"})
+	if err != nil {
+		return err
+	}
+	l.in("t.type", types)
+	channels, err := c.oneOf("channel", allChannels)
+	if err != nil {
+		return err
+	}
+	l.in("t.channel", channels)
+	plans, err := c.oneOf("plan", []string{"standard", "business", "enterprise"})
+	if err != nil {
+		return err
+	}
+	l.in("o.plan", plans)
+	switch v := c.query("awaiting"); v {
+	case "":
+	case "agent":
+		l.and("(t.status='new' OR t.last_customer_message_at>t.last_agent_message_at)")
+	case "customer":
+		l.and("NOT (t.status='new' OR t.last_customer_message_at>t.last_agent_message_at)")
+	default:
+		return oneInvalid("awaiting", c.say("Awaiting must be agent or customer.", "Venter på må være agent eller customer."))
+	}
+	switch v := c.query("rating"); v {
+	case "":
+	case "bad":
+		l.and("(t.csat IS NOT NULL AND t.csat<=2)")
+	default:
+		return oneInvalid("rating", c.say("Rating must be bad.", "Vurdering må være bad."))
+	}
+	switch v := c.query("when"); v {
+	case "":
+	case "pending3":
+		l.and("(t.status='pending' AND t.status_since<?)", stamp(c.now.AddDate(0, 0, -3)))
+	case "solvedWeek":
+		l.and("(t.resolved_at IS NOT NULL AND t.resolved_at>=?)", stamp(c.now.AddDate(0, 0, -7)))
+	default:
+		return oneInvalid("when", c.say("When must be pending3 or solvedWeek.", "Når må være pending3 eller solvedWeek."))
 	}
 	if v := c.query("sla"); v != "" {
 		var conds []string

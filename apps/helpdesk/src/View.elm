@@ -18,6 +18,7 @@ import Klar.Ids as Ids exposing (Ids)
 import Klar.Layout as Layout
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Menu as Menu
+import Klar.Overlay as Overlay
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Shortcut as Shortcut
 import Klar.SideNav as SideNav
@@ -244,6 +245,14 @@ shellView model user =
             )
         , AppShell.shortcuts (Shortcut.listen ShortcutMsg (shortcuts model) model.shortcuts)
         , AppShell.contentMaxWidth 1400
+        , AppShell.overlays
+            (case model.route of
+                Tickets _ ->
+                    Page.Tickets.overlays model.settings model.tickets |> List.map (Overlay.map TicketsMsg)
+
+                _ ->
+                    []
+            )
         ]
         [ page model user ]
 
@@ -280,7 +289,7 @@ allowedPage model user =
             Page.Audit.view model.settings user model.audit |> Html.map AuditMsg
 
         Tickets _ ->
-            Page.Tickets.view model.settings (canDo model "ticket.create") model.tickets |> Html.map TicketsMsg
+            Page.Tickets.view (context model user) model.tickets |> Html.map TicketsMsg
 
         Ticket _ ->
             Page.Ticket.view (context model user) model.route (Page.Tickets.query model.tickets) model.ticket |> Html.map TicketMsg

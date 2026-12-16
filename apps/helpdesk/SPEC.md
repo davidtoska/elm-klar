@@ -42,7 +42,8 @@ intake), and customer satisfaction (CSAT) is entered on the ticket after it is s
 5. **New ticket**: create form with server field errors and an Idempotency-Key. (built)
 6. **My queue** (work queue): my tickets ordered by next SLA due, keyboard triage
    (j/k, Enter, r, a, s). (next)
-7. **Saved views**: stored filters, personal and shared. (API done; client next)
+7. **Saved views**: stored filters, personal and shared, in the tickets list's Saved views button (16 Dec 2026, S13: built; the Views screen stays as a plain list of names and filters). Five locked system views; a lead shares a view with a button; pinned (at most 5) is stored, drawn from S40.
+   **Tickets list** (S13): partial: all filters (status, priority, type, queue, assignee, SLA, awaiting, reason, tag, plan, channel, rating, period), saved views, column chooser, bulk assign/status/priority/tag/macro with server preview and a typed-count confirmation, server CSV export. Missing: Undo toast, result dialog (an alert lists skipped tickets).
 8. **Customers**: paged list with ticket counts. (built)
 9. **Customer detail** with its tickets. (built)
 10. **Organisations**: list and detail with plan and customers. (built; read-only, the API has no customer or organisation writes)
@@ -66,7 +67,7 @@ English copy for every text.
 - `ticket_tags`, `messages` (author kind customer/agent/system, `internal`, Markdown body)
 - `macros` (reply body with `{{customer.name}}`, `{{agent.name}}`, `{{ticket.id}}` and
   actions: status, priority, tag, assign to me, internal)
-- `saved_views` (owner, name, filter query, shared)
+- `saved_views` (owner or none for a system view, name, `key`, `json` from `SavedViews.encode`, `params` (the list's filters), shared, pinned, system, position, version; migration 7)
 - `sla_policies` (per priority: minutes to first response, minutes to resolution)
 - `audit_log` (at, user, action, entity, summary, detail JSON, idempotency key), `idempotency` (per user: key, method, path, body hash, reply), `preferences` (per user JSON) and `sessions` (SHA-256 of the token)
 - `schema_migrations` (versioned, applied in order at start)

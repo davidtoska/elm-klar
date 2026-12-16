@@ -11,7 +11,7 @@ func TestSettingsViewsAndSearch(t *testing.T) {
 	if status, body := c.write("PUT", "/api/preferences", map[string]any{"locale": "xx", "mode": "pink", "density": "tiny"}); status != 422 || len(fieldsOf(t, body)) != 3 {
 		t.Fatalf("settings validation: %d %s", status, body)
 	}
-	if status, body := c.write("POST", "/api/views", map[string]any{"name": "Shared try", "query": "", "shared": true}); status != 422 || fieldsOf(t, body)["shared"] == "" {
+	if status, body := c.write("POST", "/api/views", map[string]any{"name": "Shared try", "json": "", "shared": true}); status != 422 || fieldsOf(t, body)["shared"] == "" {
 		t.Fatalf("agent shares: %d %s", status, body)
 	}
 	var views struct{ Items []View }
@@ -21,11 +21,11 @@ func TestSettingsViewsAndSearch(t *testing.T) {
 	}
 	var someoneElses View
 	for _, v := range views.Items {
-		if v.OwnerID != 1 {
+		if !v.Mine {
 			someoneElses = v
 		}
 	}
-	if status, _ := c.write("DELETE", fmt.Sprintf("/api/views/%d", someoneElses.ID), nil); status != 403 {
+	if status, _ := c.write("DELETE", fmt.Sprintf("/api/views/%s", someoneElses.Key), nil); status != 403 {
 		t.Fatalf("delete a shared view of another: %d", status)
 	}
 	var hits struct{ Items []searchHit }
