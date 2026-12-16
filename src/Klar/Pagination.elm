@@ -36,6 +36,13 @@ the last page.
     PageSizeChanged size ->
         ( { model | pageSize = size, page = 1 }, loadOrders 1 size )
 
+**Two paginations on one page need an `id` each** (`Pagination.id "order-pages"`,
+`Pagination.id "customer-pages"`). Without it both are `klar-pagination`, and the
+ids of their parts repeat too (`klar-pagination-page-2`, `klar-pagination-size`,
+`klar-pagination-jump`): an id may exist only once, and a label or a focus that
+points at it finds the wrong one. This holds for a list above and below the same
+table as well.
+
 [Klar.Table](Klar-Table) uses this component in its footer and keeps the page in
 its own state.
 
@@ -180,8 +187,8 @@ disabled value =
 
 {-| The DOM id of the navigation. The default is `"klar-pagination"`. The
 "Rows per page" select and the "Go to page" input get ids derived from it
-(`order-pages-size` and `order-pages-jump`), so give every pagination on a page
-its own id.
+(`order-pages-size` and `order-pages-jump`) and every page button
+(`order-pages-page-2`), so give every pagination on a page its own id.
 
     Pagination.id "order-pages"
 
