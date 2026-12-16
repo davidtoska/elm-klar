@@ -53,6 +53,10 @@ func (s *Server) routes() {
 	a.Route("GET /api/timetable", "timetable.read", handle(s.timetableList))
 	a.Route("GET /api/timetable/teachers", "timetable.read", handle(s.timetableTeachers))
 	a.Route("GET /api/timetable/clashes", "timetable.read", handle(s.clashReport))
+	a.Query("POST /api/timetable/check", "timetable.write", handle(s.timetableCheck))
+	a.Route("GET /api/timetable/suggest", "timetable.write", handle(s.timetableSuggest))
+	a.Route("GET /api/timetable/free-teachers", "timetable.write", handle(s.freeTeachers))
+	a.Route("PATCH /api/lessons/{id}", "timetable.write", handle(s.lessonPatch))
 	a.Route("GET /api/calendar", "calendar.read", handle(s.calendarList))
 	a.Route("GET /api/portal/children", "portal.read", handle(s.portalChildren))
 	if s.demo {

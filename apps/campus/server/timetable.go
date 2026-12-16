@@ -124,32 +124,40 @@ func (s *Server) timetableList(c *Ctx) (any, error) {
 		where += ` AND r.building=?`
 		args = append(args, b)
 	}
-	rows, err := c.DB.Query(`SELECT l.id,l.meeting_id,l.section_id,s.name,co.code,co.title,l.date,l.period_id,p.number,l.length,p.starts_min,pe.ends_min,
-		l.room_id,COALESCE(r.code,''),COALESCE(r.building,''),l.teacher_id,COALESCE(t.first_name||' '||t.last_name,''),
-		l.substitute_id,COALESCE(sb.first_name||' '||sb.last_name,''),l.status,l.cancel_reason,l.note,l.register_status,s.enrolled_count,l.version
-		FROM lessons l JOIN sections s ON s.id=l.section_id JOIN courses co ON co.id=s.course_id
-		JOIN periods p ON p.id=l.period_id JOIN periods pe ON pe.number=p.number+l.length-1
-		LEFT JOIN rooms r ON r.id=l.room_id LEFT JOIN staff t ON t.id=l.teacher_id LEFT JOIN staff sb ON sb.id=l.substitute_id`+where+
-		` ORDER BY l.date,p.number,r.code,l.id`, args...)
+	rows, err := c.DB.Query(lessonSelect+where+` ORDER BY l.date,p.number,r.code,l.id`, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := []lessonRow{}
 	for rows.Next() {
-		var l lessonRow
-		if err = rows.Scan(&l.ID, &l.nullM, &l.SectionID, &l.Section, &l.CourseCode, &l.CourseTitle, &l.Date, &l.PeriodID, &l.Period, &l.Length,
-			&l.StartsMin, &l.EndsMin, &l.nullRoom, &l.Room, &l.Building, &l.nullT, &l.Teacher, &l.nullS, &l.Substitute,
-			&l.Status, &l.CancelReason, &l.Note, &l.RegisterStatus, &l.Enrolled, &l.Version); err != nil {
+		l, err := scanLesson(rows)
+		if err != nil {
 			return nil, err
 		}
-		l.MeetingID, l.RoomID, l.TeacherID, l.SubstituteID = ptr(l.nullM), ptr(l.nullRoom), ptr(l.nullT), ptr(l.nullS)
 		out = append(out, l)
 	}
 	if err = rows.Err(); err != nil {
 		return nil, err
 	}
 	return map[string]any{"from": from, "to": to, "lessons": out}, nil
+}
+
+// lessonSelect is the one query of a dated lesson as the timetable draws it; a WHERE follows.
+const lessonSelect = `SELECT l.id,l.meeting_id,l.section_id,s.name,co.code,co.title,l.date,l.period_id,p.number,l.length,p.starts_min,pe.ends_min,
+		l.room_id,COALESCE(r.code,''),COALESCE(r.building,''),l.teacher_id,COALESCE(t.first_name||' '||t.last_name,''),
+		l.substitute_id,COALESCE(sb.first_name||' '||sb.last_name,''),l.status,l.cancel_reason,l.note,l.register_status,s.enrolled_count,l.version
+		FROM lessons l JOIN sections s ON s.id=l.section_id JOIN courses co ON co.id=s.course_id
+		JOIN periods p ON p.id=l.period_id JOIN periods pe ON pe.number=p.number+l.length-1
+		LEFT JOIN rooms r ON r.id=l.room_id LEFT JOIN staff t ON t.id=l.teacher_id LEFT JOIN staff sb ON sb.id=l.substitute_id`
+
+func scanLesson(row interface{ Scan(...any) error }) (lessonRow, error) {
+	var l lessonRow
+	err := row.Scan(&l.ID, &l.nullM, &l.SectionID, &l.Section, &l.CourseCode, &l.CourseTitle, &l.Date, &l.PeriodID, &l.Period, &l.Length,
+		&l.StartsMin, &l.EndsMin, &l.nullRoom, &l.Room, &l.Building, &l.nullT, &l.Teacher, &l.nullS, &l.Substitute,
+		&l.Status, &l.CancelReason, &l.Note, &l.RegisterStatus, &l.Enrolled, &l.Version)
+	l.MeetingID, l.RoomID, l.TeacherID, l.SubstituteID = ptr(l.nullM), ptr(l.nullRoom), ptr(l.nullT), ptr(l.nullS)
+	return l, err
 }
 
 func ptr(v sql.NullInt64) *int64 {

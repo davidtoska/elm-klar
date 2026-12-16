@@ -7,14 +7,19 @@ module Api.Timetable exposing
     , Meeting
     , Period
     , Person
+    , Suggestion
     , TeacherLoad
     , Unscheduled
+    , Verdict
+    , VerdictClash
     , calendarDecoder
     , clashReportDecoder
+    , lessonDecoder
     , lessonsDecoder
     , meetingDecoder
     , peopleDecoder
     , periodsDecoder
+    , verdictDecoder
     )
 
 {-| The types and decoders of the timetable (S8): dated lessons, the term calendar and the
@@ -47,6 +52,7 @@ type alias Lesson =
     , note : String
     , registerStatus : String
     , enrolled : Int
+    , version : Int
     }
 
 
@@ -98,6 +104,7 @@ lessonDecoder =
         |> req "note" Decode.string
         |> req "registerStatus" Decode.string
         |> req "enrolled" Decode.int
+        |> req "version" Decode.int
 
 
 lessonsDecoder : Decoder (List Lesson)
@@ -228,3 +235,47 @@ clashReportDecoder =
             )
         )
         (Decode.field "overloaded" Decode.int)
+
+
+{-| One clash of a change that has not been made; soft ones need an override reason.
+-}
+type alias VerdictClash =
+    { kind : String, message : String, soft : Bool }
+
+
+{-| A slot the lesson could take, with no hard clash.
+-}
+type alias Suggestion =
+    { date : String, period : Int, startsMin : Int, roomId : Int, room : String }
+
+
+{-| The answer of the check.
+-}
+type alias Verdict =
+    { clashes : List VerdictClash, suggestions : List Suggestion, overridable : Bool }
+
+
+verdictDecoder : Decoder Verdict
+verdictDecoder =
+    Decode.map3 Verdict
+        (Decode.field "clashes"
+            (Decode.list
+                (Decode.map3 VerdictClash
+                    (Decode.field "kind" Decode.string)
+                    (Decode.field "message" Decode.string)
+                    (Decode.oneOf [ Decode.field "soft" Decode.bool, Decode.succeed False ])
+                )
+            )
+        )
+        (Decode.field "suggestions"
+            (Decode.list
+                (Decode.succeed Suggestion
+                    |> req "date" Decode.string
+                    |> req "period" Decode.int
+                    |> req "startsMin" Decode.int
+                    |> req "roomId" Decode.int
+                    |> req "room" Decode.string
+                )
+            )
+        )
+        (Decode.field "overridable" Decode.bool)

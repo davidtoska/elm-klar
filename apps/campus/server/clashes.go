@@ -14,6 +14,7 @@ type clash struct {
 	RoomID     int64   `json:"roomId,omitempty"`
 	StaffID    int64   `json:"staffId,omitempty"`
 	Count      int     `json:"count,omitempty"`
+	Soft       bool    `json:"soft,omitempty"`
 }
 
 // overlapping is the join of two different sections' meetings of one term in the same slot;

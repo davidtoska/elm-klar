@@ -26,13 +26,13 @@ import Klar.Select as Select
 import Klar.Settings as Settings
 import Klar.TimeGrid as TimeGrid
 import Page.ListKit as ListKit
+import Page.TimetableChange as Change
 import Page.TimetableDay as Day
 import Page.TimetableLesson as Lesson exposing (text)
 import Page.TimetableWeek as Week
 import Route
 import Timetable
 import Ui exposing (Effect(..))
-import Url
 import Url.Builder
 
 
@@ -60,6 +60,7 @@ type alias Model =
     , kind : String
     , who : String
     , week : Week.Model
+    , change : Change.Model
     }
 
 
@@ -79,6 +80,7 @@ type Msg
     | WeekMsg Week.Msg
     | ModeChosen String
     | Step Int
+    | ChangeMsg Change.Msg
 
 
 {-| `t` (0), `[` (-1) and `]` (1): today, and the day or week before and after.
@@ -88,8 +90,8 @@ stepKey =
     Step
 
 
-init : Model
-init =
+init : String -> Model
+init seed =
     { grid = TimeGrid.init "timetable" |> TimeGrid.setSpan TimeGrid.day
     , calendar = Calendar.init "timetable-date"
     , buildings = Select.init "timetable-building"
@@ -108,49 +110,7 @@ init =
     , kind = "teacher"
     , who = ""
     , week = Week.init
-    }
-
-
-type alias Wanted =
-    { date : String, building : String, page : Int, mode : String, kind : String, who : String }
-
-
-fromQuery : String -> String -> Wanted
-fromQuery today query =
-    let
-        pairs =
-            query
-                |> String.split "&"
-                |> List.filterMap
-                    (\part ->
-                        case String.split "=" part of
-                            [ name, value ] ->
-                                Url.percentDecode value |> Maybe.map (Tuple.pair name)
-
-                            _ ->
-                                Nothing
-                    )
-
-        get name =
-            pairs |> List.filter (\( n, _ ) -> n == name) |> List.head |> Maybe.map Tuple.second |> Maybe.withDefault ""
-    in
-    { date =
-        case Date.fromIso (get "date") of
-            Just d ->
-                Date.toIso d
-
-            Nothing ->
-                today
-    , building = get "building"
-    , page = String.toInt (get "rooms") |> Maybe.withDefault 1 |> max 1
-    , mode =
-        if get "view" == "week" then
-            "week"
-
-        else
-            "day"
-    , kind = get "kind"
-    , who = get "who"
+    , change = Change.init seed
     }
 
 
@@ -165,7 +125,7 @@ enter : Context -> String -> Model -> ( Model, Cmd Msg, Effect )
 enter context query model =
     let
         wanted =
-            fromQuery (todayIso context) query
+            Lesson.fromQuery (todayIso context) query
 
         date =
             Date.fromIso wanted.date |> Maybe.withDefault (Date.fromEpochDay 0)
@@ -510,8 +470,11 @@ update context msg model =
             let
                 ( drawer, cmd ) =
                     Drawer.open ("timetable-event-" ++ String.fromInt id) model.drawer
+
+                shownLesson =
+                    model.lessons |> Remote.toMaybe |> Maybe.andThen (List.filter (\l -> l.id == id) >> List.head)
             in
-            ( { model | opened = Just id, shown = model.lessons |> Remote.toMaybe |> Maybe.andThen (List.filter (\l -> l.id == id) >> List.head), drawer = drawer }
+            ( { model | opened = Just id, shown = shownLesson, change = Change.show shownLesson model.change, drawer = drawer }
             , Cmd.map DrawerMsg cmd
             , NoEffect
             )
@@ -527,7 +490,7 @@ update context msg model =
                         ( drawer, cmd ) =
                             Drawer.open ("timetable-week-event-" ++ String.fromInt lesson.id) model.drawer
                     in
-                    ( { model | week = out.model, opened = Just lesson.id, shown = Just lesson, drawer = drawer }
+                    ( { model | week = out.model, opened = Just lesson.id, shown = Just lesson, change = Change.show (Just lesson) model.change, drawer = drawer }
                     , Cmd.batch [ Cmd.map WeekMsg out.cmd, Cmd.map DrawerMsg cmd ]
                     , out.effect
                     )
@@ -543,6 +506,16 @@ update context msg model =
 
         Step direction ->
             ( model, Cmd.none, GoTo (withDate (Lesson.schoolDayFrom (direction * dayStep model) model.date) model) )
+
+        ChangeMsg inner ->
+            let
+                ( change, cmd, saved ) =
+                    Change.update context inner model.change
+            in
+            ( { model | change = change, shown = Maybe.map Just saved |> Maybe.withDefault model.shown }
+            , Cmd.batch [ Cmd.map ChangeMsg cmd, saved |> Maybe.map (\_ -> loadLessons context model.date) |> Maybe.withDefault Cmd.none ]
+            , NoEffect
+            )
 
         CloseLesson ->
             let
@@ -783,7 +756,7 @@ overlays context model =
         (lesson |> Maybe.map .section |> Maybe.withDefault (text locale "Time" "Lesson"))
         (case lesson of
             Just l ->
-                [ Lesson.lessonDetails settings l ]
+                [ Lesson.lessonDetails settings l, Html.map ChangeMsg (Change.view context (model.rooms |> Remote.toMaybe |> Maybe.withDefault []) model.change) ]
 
             Nothing ->
                 []

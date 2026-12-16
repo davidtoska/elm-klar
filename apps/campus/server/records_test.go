@@ -227,6 +227,12 @@ func TestEveryReadRouteAnswers(t *testing.T) {
 		if path == "/api/timetable" || path == "/api/calendar" {
 			path += "?from=2026-12-14&to=2026-12-18"
 		}
+		switch path { // routes that need their own parameters
+		case "/api/timetable/suggest":
+			path += "?lesson=1&scope=week"
+		case "/api/timetable/free-teachers":
+			path += "?date=2026-12-16&period=3"
+		}
 		if strings.HasPrefix(r.permission, "portal.") {
 			continue // a guardian's route: TestPortalChildren walks it
 		}

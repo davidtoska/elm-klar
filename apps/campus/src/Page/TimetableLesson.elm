@@ -1,4 +1,4 @@
-module Page.TimetableLesson exposing (lessonDetails, lessonList, longDate, markers, noSchoolAlert, schoolDayFrom, text)
+module Page.TimetableLesson exposing (Wanted, fromQuery, lessonDetails, lessonList, longDate, markers, noSchoolAlert, schoolDayFrom, text)
 
 {-| The parts of the timetable screen that read one lesson or one date and know nothing of its
 model: the long date, the lesson drawer's details, the phone's list of the day, the calendar's
@@ -22,6 +22,7 @@ import Page.ListKit as ListKit
 import Route
 import Timetable
 import Ui
+import Url
 
 
 {-| "Monday 14 December" (nb: "mandag 14. desember") for an ISO date.
@@ -193,3 +194,46 @@ stepOverWeekend step d =
 
     else
         d
+
+
+type alias Wanted =
+    { date : String, building : String, page : Int, mode : String, kind : String, who : String }
+
+
+fromQuery : String -> String -> Wanted
+fromQuery today query =
+    let
+        pairs =
+            query
+                |> String.split "&"
+                |> List.filterMap
+                    (\part ->
+                        case String.split "=" part of
+                            [ name, value ] ->
+                                Url.percentDecode value |> Maybe.map (Tuple.pair name)
+
+                            _ ->
+                                Nothing
+                    )
+
+        get name =
+            pairs |> List.filter (\( n, _ ) -> n == name) |> List.head |> Maybe.map Tuple.second |> Maybe.withDefault ""
+    in
+    { date =
+        case Date.fromIso (get "date") of
+            Just d ->
+                Date.toIso d
+
+            Nothing ->
+                today
+    , building = get "building"
+    , page = String.toInt (get "rooms") |> Maybe.withDefault 1 |> max 1
+    , mode =
+        if get "view" == "week" then
+            "week"
+
+        else
+            "day"
+    , kind = get "kind"
+    , who = get "who"
+    }

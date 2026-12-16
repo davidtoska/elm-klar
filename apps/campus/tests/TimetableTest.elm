@@ -41,6 +41,7 @@ lesson date =
     , note = ""
     , registerStatus = "none"
     , enrolled = 6
+    , version = 1
     }
 
 

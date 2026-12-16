@@ -611,3 +611,35 @@ test('J9 prerequisite: the registrar sees Selma Aas disabled with the reason; th
   assert.equal(selma.overrideReason, 'Took the course abroad');
   assert.deepEqual(problems(page, expected), []);
 });
+
+test('J5 timetable clash: moving a lesson into a taken room and period lists the room clash and leaves the API alone; the first suggestion saves', { timeout: 150000 }, async () => {
+  const marte = await apiSignIn(server.url, people.marte);
+  const day = '2026-12-16';
+  const lessons = (await api(server.url, marte, 'GET', `/api/timetable?from=${day}&to=${day}`)).body.lessons.filter((l) => l.status === 'scheduled' && l.roomId && l.registerStatus === 'none' && l.length === 1);
+  const a = lessons[0];
+  const b = lessons.find((l) => l.period !== a.period && l.room !== a.room && l.building === a.building);
+  const lessonOf = async (id) => (await api(server.url, marte, 'GET', `/api/timetable?from=${day}&to=${day}`)).body.lessons.find((l) => l.id === id);
+  await signIn(page, server.url, people.marte, `/timetable?date=${day}&building=${a.building}`);
+  await page.wait(`!!document.querySelector("#timetable-event-${a.id}")`, 'the lesson in the grid');
+  await clickBox(`#timetable-event-${a.id}`);
+  await page.wait('!!document.querySelector("#lesson-action-move")', 'the Move action');
+  await page.click('#lesson-action-move');
+  await page.wait('!!document.querySelector("#lesson-period")', 'the Move form');
+  await choose('#lesson-period', `Period ${b.period}`);
+  const roomList = (await api(server.url, marte, 'GET', '/api/rooms')).body;
+  const cap = (roomList.items ?? roomList).find((r) => r.code === b.room).capacity;
+  await choose('#lesson-room', `${b.room} (${cap})`);
+  await page.click('#lesson-save');
+  await see(page, 'The room is taken then by');
+  const same = await lessonOf(a.id);
+  assert.deepEqual([same.date, same.period, same.room], [a.date, a.period, a.room], 'a refused change leaves the lesson as it was');
+  await page.wait('!!document.querySelector("#lesson-suggestion-0")', 'a suggestion');
+  await page.click('#lesson-suggestion-0');
+  await page.wait('!document.querySelector("#lesson-suggestion-0")', 'the suggestion to be used');
+  const moved = await lessonOf(a.id);
+  assert.ok(moved.date !== a.date || moved.period !== a.period || moved.room !== a.room, 'the suggestion was saved');
+  assert.equal(moved.status, 'moved');
+  const ingrid = await apiSignIn(server.url, people.ingrid);
+  assert.equal((await api(server.url, ingrid, 'PATCH', `/api/lessons/${a.id}`, { version: moved.version, note: 'x' })).status, 403);
+  assert.deepEqual(problems(page, expected), []);
+});

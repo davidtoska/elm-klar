@@ -701,7 +701,7 @@ enter model =
                                         page
 
                                     _ ->
-                                        Page.Timetable.init
+                                        Page.Timetable.init context.keySeed
 
                             ( next, cmd, effect ) =
                                 Page.Timetable.enter context model.query kept
