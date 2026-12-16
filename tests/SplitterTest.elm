@@ -23,6 +23,7 @@ suite =
         , pointerTests
         , sizesTests
         , foldTests
+        , stackBelowTests
         ]
 
 
@@ -690,4 +691,57 @@ foldTests =
                     |> rendered
                     |> Query.find [ Selector.id (Splitter.separatorId 0 twoPanes.split) ]
                     |> Query.has [ Selector.attribute (Attr.attribute "role" "separator") ]
+        ]
+
+
+
+-- STACK BELOW A WIDTH
+
+
+stackBelowTests : Test
+stackBelowTests =
+    describe "stackBelow"
+        [ test "the frame is the sized size container; the splitter inside keeps its id and its panes" <|
+            \_ ->
+                rendered { twoPanes | attributes = [ Splitter.height 640, Splitter.stackBelow 900 ] }
+                    |> Expect.all
+                        [ Query.has
+                            [ Selector.classes [ "klar-splitter__frame", "klar-splitter__frame--below-900" ]
+                            , Selector.attribute (Attr.attribute "style" "--klar-split-h:640px")
+                            ]
+                        , Query.children [ Selector.class "klar-splitter" ]
+                            >> Query.first
+                            >> Query.has [ Selector.id "split" ]
+                        , Query.find [ Selector.id "split" ]
+                            >> Query.hasNot [ Selector.attribute (Attr.attribute "style" "--klar-split-h:640px") ]
+                        , Query.findAll [ Selector.attribute (Attr.attribute "role" "separator") ] >> Query.count (Expect.equal 1)
+                        ]
+        , test "below the width the separators are not drawn, so they are no tab stop and are not read" <|
+            \_ ->
+                rendered { twoPanes | attributes = [ Splitter.stackBelow 900 ] }
+                    |> Query.find [ Selector.tag "style" ]
+                    |> Query.has
+                        [ Selector.text "@container klar-splitter (width < 900px){"
+                        , Selector.text ".klar-splitter__frame--below-900 > .klar-splitter{flex-direction:column;"
+                        , Selector.text ".klar-splitter__frame--below-900 > .klar-splitter > .klar-splitter__separator{display:none}"
+                        , Selector.text ".klar-splitter__frame--below-900 > .klar-splitter > .klar-splitter__pane{flex:none;height:100%;"
+                        ]
+        , test "fillRest goes to the frame" <|
+            \_ ->
+                rendered { twoPanes | attributes = [ Splitter.fillRest, Splitter.stackBelow 600 ] }
+                    |> Expect.all
+                        [ Query.has [ Selector.classes [ "klar-splitter__frame", "klar-fill-rest" ] ]
+                        , Query.find [ Selector.id "split" ] >> Query.hasNot [ Selector.class "klar-fill-rest" ]
+                        ]
+        , test "a stacked splitter, and a width of 0 or less, draw no frame" <|
+            \_ ->
+                Expect.all
+                    [ \m -> rendered { m | attributes = [ Splitter.stacked, Splitter.stackBelow 900 ] } |> Query.has [ Selector.id "split" ]
+                    , \m -> rendered { m | attributes = [ Splitter.stackBelow 0 ] } |> Query.has [ Selector.id "split" ]
+                    , \m -> rendered { m | attributes = [ Splitter.stackBelow 0 ] } |> Query.findAll [ Selector.tag "style" ] |> Query.count (Expect.equal 0)
+                    ]
+                    twoPanes
+        , test "the stylesheet makes the frame a size container named klar-splitter" <|
+            \_ ->
+                Expect.equal True (String.contains ".klar-splitter__frame{container: klar-splitter / inline-size;" Css.rules)
         ]

@@ -3,7 +3,7 @@ module Klar.Splitter exposing
     , State, Msg, init, update, sizes, setSizes, isDragging
     , fold, unfold, isFolded, separatorId
     , Share, percent, toPercent
-    , Attribute, stacked, height, fillRest, settings
+    , Attribute, stacked, stackBelow, height, fillRest, settings
     )
 
 {-| Two or more panes side by side (or one above the other) that the user can make
@@ -83,6 +83,12 @@ container has (a phone), the splitter scrolls sideways, or downwards when it is
 moves, and the content of every pane is drawn all the time, also in a pane that is
 folded away. Right-to-left languages are not mirrored yet.
 
+Narrow screens: give a side-by-side splitter `stackBelow 900` and it lays its panes
+one above the other, each as high as the splitter and with no separators, whenever
+the splitter itself is narrower than 900 pixels (a phone, a narrow column, a window
+made smaller). The stylesheet decides it from the width of the splitter, so the
+page needs no resize message and no `model.narrow` of its own.
+
 
 # View
 
@@ -126,7 +132,7 @@ the focus to the separator in the same `update`, with
 
 # Attributes
 
-@docs Attribute, stacked, height, fillRest, settings
+@docs Attribute, stacked, stackBelow, height, fillRest, settings
 
 -}
 
@@ -274,6 +280,7 @@ type Attribute msg
 
 type alias Config =
     { stacked : Bool
+    , stackBelow : Maybe Int
     , height : Maybe Int
     , fillRest : Bool
     , locale : Locale
@@ -283,7 +290,7 @@ type alias Config =
 configure : List (Attribute msg) -> Config
 configure attributes =
     List.foldl (\(Attribute change) config -> change config)
-        { stacked = False, height = Nothing, fillRest = False, locale = Locale.default }
+        { stacked = False, stackBelow = Nothing, height = Nothing, fillRest = False, locale = Locale.default }
         attributes
 
 
@@ -294,6 +301,48 @@ side by side.
 stacked : Attribute msg
 stacked =
     Attribute (\config -> { config | stacked = True })
+
+
+{-| Below this width in pixels, the width of the splitter itself and not of the
+window, the panes lie one above the other in their order and the separators are
+gone: not drawn, not a tab stop and not read by screen readers. The splitter keeps
+its height (`height`, `fillRest` or its parent's), each pane is as high as the
+splitter and scrolls inside itself, and the splitter scrolls downwards from one pane
+to the next. So content that fills its pane (a `Klar.VirtualList`, a table with a
+sticky header, a `Layout.fillRest` stack) works the same narrow and wide. The sizes in
+the state are kept and come back when the splitter is wide again; a folded pane
+stays folded, so a page that folds a pane gives the user its own button to open it.
+A focused separator that goes away takes the focus with it, to the page.
+
+The default is never: the panes stay side by side however narrow the splitter is,
+and scroll sideways when their `minPixels` do not fit. A `stacked` splitter, and a
+number of 0 or less, ignore it. Decide it once in the view, not from the model:
+adding or removing it (or `stacked`) draws the splitter anew, and the panes lose
+their scroll positions and the focus. The parent must give the splitter a width (a
+block, a flex or grid cell): inside a box that is as wide as its content (an inline
+block, a dialog sized to its content) the splitter has no width of its own. The
+rules come in a `style` element beside the splitter, so a Content Security Policy
+must allow inline styles, as for `Klar.css`.
+
+    Splitter.view SplitterMsg
+        [ Splitter.height 640, Splitter.stackBelow 900 ]
+        model.split
+        panes
+
+-}
+stackBelow : Int -> Attribute msg
+stackBelow pixels =
+    Attribute
+        (\config ->
+            { config
+                | stackBelow =
+                    if pixels > 0 then
+                        Just pixels
+
+                    else
+                        Nothing
+            }
+        )
 
 
 {-| The height of the splitter in pixels. Without it the splitter is as high as its
@@ -450,7 +499,8 @@ isFolded index (State s) =
 
 {-| The DOM id of the separator after the pane at this place (`0` is the separator
 between the first and the second pane), for `Klar.focus`: the place for the focus
-when a button inside a pane folds that pane away.
+when a button inside a pane folds that pane away. Below the width of `stackBelow`
+the separators are not drawn and cannot take the focus.
 
     Klar.focus (Splitter.separatorId 0 model.split) NoOp
 
@@ -589,91 +639,154 @@ view toMsg attributes (State s) panes =
 
         viewSeparator index =
             viewSeparatorAt send config t s layout panes sizeList limits index
-    in
-    Html.div
-        ([ Internal.cls
-            [ "klar-splitter"
-            , if config.stacked then
-                "klar-splitter--stacked"
 
-              else
-                ""
-            , if isDragging (State s) then
-                "klar-splitter--dragging"
+        -- With stackBelow the box that the page sizes is a frame around the
+        -- splitter: a container query can change what is inside a container,
+        -- never the container itself, and the splitter turns into a column.
+        responsive =
+            if config.stacked then
+                Nothing
 
-              else
-                ""
-            , if config.fillRest then
-                "klar-fill-rest"
+            else
+                config.stackBelow
 
-              else
-                ""
-            , if config.fillRest then
-                "klar-splitter--fill-rest"
+        sizing =
+            Internal.cls
+                [ if config.fillRest then
+                    "klar-fill-rest"
 
-              else
-                ""
-            ]
-         , Attr.id s.domId
-         ]
-            ++ (case ( config.fillRest, config.height ) of
-                    ( True, _ ) ->
-                        []
+                  else
+                    ""
+                , if config.fillRest && responsive == Nothing then
+                    "klar-splitter--fill-rest"
 
-                    ( False, Just pixels ) ->
-                        [ Internal.styleVars [ ( "--klar-split-h", String.fromInt pixels ++ "px" ) ] ]
+                  else
+                    ""
+                ]
+                :: (case ( config.fillRest, config.height ) of
+                        ( False, Just pixels ) ->
+                            [ Internal.styleVars [ ( "--klar-split-h", String.fromInt pixels ++ "px" ) ] ]
 
-                    ( False, Nothing ) ->
-                        []
-               )
-            ++ (case activeSeparator of
-                    Just drag ->
-                        -- the whole box follows the pointer, and the click that
-                        -- follows a drag lands on it: it is ours
-                        (if drag.moved then
-                            [ Event.stopPropagationOn "click" (Decode.succeed ( send Machine.Noop, True )) ]
-
-                         else
+                        _ ->
                             []
-                        )
-                            ++ (case drag.device of
-                                    Mouse ->
-                                        mouseTracking send
+                   )
 
-                                    Touch ->
-                                        [ Event.on "pointermove" (Decode.map (send << Machine.PointerMoved) sampleDecoder)
-                                        , Event.on "pointerup" (Decode.succeed (send Machine.Release))
-                                        , Event.on "pointercancel" (Decode.succeed (send Machine.Cancel))
-                                        ]
-                               )
+        viewBox rootAttributes =
+            Html.div
+                (rootAttributes
+                    ++ (case activeSeparator of
+                            Just drag ->
+                                -- the whole box follows the pointer, and the click that
+                                -- follows a drag lands on it: it is ours
+                                (if drag.moved then
+                                    [ Event.stopPropagationOn "click" (Decode.succeed ( send Machine.Noop, True )) ]
 
-                    Nothing ->
-                        []
-               )
-        )
-        (List.concat
-            (List.indexedMap
-                (\index paneAt ->
-                    if index < count - 1 then
-                        [ viewPane index paneAt, viewSeparator index ]
+                                 else
+                                    []
+                                )
+                                    ++ (case drag.device of
+                                            Mouse ->
+                                                mouseTracking send
 
-                    else
-                        [ viewPane index paneAt ]
+                                            Touch ->
+                                                [ Event.on "pointermove" (Decode.map (send << Machine.PointerMoved) sampleDecoder)
+                                                , Event.on "pointerup" (Decode.succeed (send Machine.Release))
+                                                , Event.on "pointercancel" (Decode.succeed (send Machine.Cancel))
+                                                ]
+                                       )
+
+                            Nothing ->
+                                []
+                       )
                 )
-                panes
-            )
-            ++ (case activeSeparator of
-                    Just drag ->
-                        if drag.moved && drag.device == Mouse then
-                            [ Html.div [ Internal.cls [ "klar-splitter__layer" ] ] [] ]
+                (List.concat
+                    (List.indexedMap
+                        (\index paneAt ->
+                            if index < count - 1 then
+                                [ viewPane index paneAt, viewSeparator index ]
 
-                        else
-                            []
+                            else
+                                [ viewPane index paneAt ]
+                        )
+                        panes
+                    )
+                    ++ (case activeSeparator of
+                            Just drag ->
+                                if drag.moved && drag.device == Mouse then
+                                    [ Html.div [ Internal.cls [ "klar-splitter__layer" ] ] [] ]
 
-                    Nothing ->
-                        []
-               )
-        )
+                                else
+                                    []
+
+                            Nothing ->
+                                []
+                       )
+                )
+
+        box =
+            viewBox
+                (Internal.cls
+                    [ "klar-splitter"
+                    , if config.stacked then
+                        "klar-splitter--stacked"
+
+                      else
+                        ""
+                    , if isDragging (State s) then
+                        "klar-splitter--dragging"
+
+                      else
+                        ""
+                    ]
+                    :: Attr.id s.domId
+                    :: (case responsive of
+                            Just _ ->
+                                []
+
+                            Nothing ->
+                                sizing
+                       )
+                )
+    in
+    case responsive of
+        Just breakpoint ->
+            Html.div
+                (Internal.cls
+                    [ "klar-splitter__frame"
+                    , "klar-splitter__frame--below-" ++ String.fromInt breakpoint
+                    ]
+                    :: sizing
+                )
+                [ Html.node "style" [] [ Html.text (narrowRules breakpoint) ]
+                , box
+                ]
+
+        Nothing ->
+            box
+
+
+{-| The rules of a splitter with `stackBelow`. A container query takes no custom
+property, so the width is written into the rule; the class of the frame carries the
+same number, so two splitters with different widths, one inside the other, each
+follow their own. The rest of the frame is in the stylesheet (css/Arranging.css).
+-}
+narrowRules : Int -> String
+narrowRules breakpoint =
+    let
+        frame =
+            ".klar-splitter__frame--below-" ++ String.fromInt breakpoint ++ " > .klar-splitter"
+    in
+    "@container klar-splitter (width < "
+        ++ String.fromInt breakpoint
+        ++ "px){"
+        ++ frame
+        ++ "{flex-direction:column;overflow-x:hidden;overflow-y:auto}"
+        ++ frame
+        ++ " > .klar-splitter__pane{flex:none;height:100%;min-width:0;max-width:none;min-height:0;max-height:none}"
+        ++ frame
+        ++ " > .klar-splitter__pane--folded{height:0}"
+        ++ frame
+        ++ " > .klar-splitter__separator{display:none}}"
 
 
 viewSeparatorAt :

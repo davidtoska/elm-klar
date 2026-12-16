@@ -41,6 +41,8 @@ klar-show-more-inserted
 klar-slider--marks
 klar-slider--range
 klar-slider__value--range
+klar-splitter__frame--below-
+klar-stat__external
 klar-state--empty
 klar-table__bulk-note
 klar-table__detail-row
