@@ -14,6 +14,8 @@ import Klar.AppShell as AppShell
 import Klar.LeaveGuard as LeaveGuard
 import Klar.Menu as Menu
 import Klar.Settings as Settings exposing (Settings)
+import Page.AbsenceLog
+import Page.AttendanceReport
 import Page.Clashes
 import Page.Course
 import Page.CourseForm
@@ -66,6 +68,8 @@ type Page
     | ClashesPage Page.Clashes.Model
     | RegistersPage Page.Registers.Model
     | NoticesPage Page.Notices.Model
+    | AbsenceLogPage Page.AbsenceLog.Model
+    | AttendanceReportPage Page.AttendanceReport.Model
     | RegisterPage Page.Register.Model
     | SectionsPage Page.Sections.Model
     | SectionPage Page.Section.Model
@@ -125,6 +129,8 @@ type Msg
     | ClashesMsg Page.Clashes.Msg
     | RegistersMsg Page.Registers.Msg
     | NoticesMsg Page.Notices.Msg
+    | AbsenceLogMsg Page.AbsenceLog.Msg
+    | AttendanceReportMsg Page.AttendanceReport.Msg
     | RegisterMsg Page.Register.Msg
     | SectionsMsg Page.Sections.Msg
     | SectionMsg Page.Section.Msg

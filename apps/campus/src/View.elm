@@ -17,6 +17,8 @@ import Klar
 import Klar.LeaveGuard as LeaveGuard
 import Klar.Overlay as Overlay
 import Klar.Settings as Settings
+import Page.AbsenceLog
+import Page.AttendanceReport
 import Page.Checking
 import Page.Clashes
 import Page.Course
@@ -118,6 +120,9 @@ viewShell model session =
                         StudentPage page ->
                             List.map (Overlay.map StudentMsg) (Page.Student.overlays (Context.fromSession model.settings model.seed session) page)
 
+                        AbsenceLogPage page ->
+                            List.map (Overlay.map AbsenceLogMsg) (Page.AbsenceLog.overlays model.settings page)
+
                         NoticesPage page ->
                             List.map (Overlay.map NoticesMsg) (Page.Notices.overlays (Context.fromSession model.settings model.seed session) page)
 
@@ -197,6 +202,12 @@ viewOpen model context =
 
         ( _, ClashesPage page ) ->
             Html.map ClashesMsg (Page.Clashes.view context page)
+
+        ( _, AbsenceLogPage page ) ->
+            Html.map AbsenceLogMsg (Page.AbsenceLog.view context page)
+
+        ( _, AttendanceReportPage page ) ->
+            Html.map AttendanceReportMsg (Page.AttendanceReport.view context page)
 
         ( _, NoticesPage page ) ->
             Html.map NoticesMsg (Page.Notices.view context page)

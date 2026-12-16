@@ -22,6 +22,8 @@ import Klar.LeaveGuard as LeaveGuard
 import Klar.Menu as Menu
 import Klar.Settings as Settings
 import Navigation
+import Page.AbsenceLog
+import Page.AttendanceReport
 import Page.Clashes
 import Page.Course
 import Page.CourseForm
@@ -354,6 +356,12 @@ update msg model =
 
         ( RegistersMsg inner, RegistersPage page ) ->
             withContext model (\context -> embed RegistersPage RegistersMsg (Page.Registers.update context inner page) model)
+
+        ( AbsenceLogMsg inner, AbsenceLogPage page ) ->
+            withContext model (\context -> embed AbsenceLogPage AbsenceLogMsg (Page.AbsenceLog.update context inner page) model)
+
+        ( AttendanceReportMsg inner, AttendanceReportPage page ) ->
+            withContext model (\context -> embed AttendanceReportPage AttendanceReportMsg (Page.AttendanceReport.update context inner page) model)
 
         ( NoticesMsg inner, NoticesPage page ) ->
             withContext model (\context -> embed NoticesPage NoticesMsg (Page.Notices.update context inner page) model)
@@ -720,6 +728,24 @@ enter model =
 
                     Route.Notices ->
                         Page.Notices.init context nonce model.query False |> openWith NoticesPage NoticesMsg open
+
+                    Route.AbsenceLog ->
+                        let
+                            kept =
+                                case model.page of
+                                    AbsenceLogPage previous ->
+                                        previous
+
+                                    _ ->
+                                        Page.AbsenceLog.init
+
+                            ( next, cmd, effect ) =
+                                Page.AbsenceLog.enter context model.query kept
+                        in
+                        apply effect ( { shelled | page = AbsenceLogPage next }, Cmd.map AbsenceLogMsg cmd )
+
+                    Route.AttendanceReport ->
+                        Page.AttendanceReport.init context |> openWith AttendanceReportPage AttendanceReportMsg open
 
                     Route.NoticeNew ->
                         Page.Notices.init context nonce model.query True |> openWith NoticesPage NoticesMsg open

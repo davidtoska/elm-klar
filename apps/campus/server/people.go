@@ -87,7 +87,8 @@ func (c *Ctx) studentsSpec() (*klar.List, error) {
 	if chronic != nil && *chronic {
 		l.Where(chronicCondition(since, today, currentTermID(c.DB, today)))
 	}
-	l.Search(c.Param("q"), "s.sort_name", "s.number")
+	// "haugen emma" (sort name) and "Emma Haugen" (as written) both find the student.
+	l.Search(c.Param("q"), "s.sort_name", "s.number", "s.first_name||' '||s.last_name")
 	return l, nil
 }
 
@@ -269,6 +270,21 @@ func (s *Server) dashboardTile(c *Ctx) (any, error) {
 			return nil, err
 		}
 		n, err = c.registersMissing()
+	case "attendanceRate":
+		if err = c.Require("report.read"); err != nil {
+			return nil, err
+		}
+		t, _ := time.Parse("2006-01-02", today)
+		var marks, lost sql.NullInt64
+		err = c.DB.QueryRow(`SELECT sum(marks),sum(absent)+sum(excused) FROM student_days WHERE date>? AND date<=?`, t.AddDate(0, 0, -30).Format("2006-01-02"), today).Scan(&marks, &lost)
+		if marks.Int64 > 0 {
+			n = int((marks.Int64 - lost.Int64) * 10000 / marks.Int64) // basis points
+		}
+	case "unexplainedToday":
+		if err = c.Require("attendance.amend"); err != nil {
+			return nil, err
+		}
+		err = c.DB.QueryRow(`SELECT count(*) FROM attendance_marks WHERE date=? AND status='absent' AND excused_by_notice_id IS NULL`, today).Scan(&n)
 	default:
 		return nil, c.NotFound()
 	}

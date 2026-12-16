@@ -1,0 +1,168 @@
+module Page.LogFilters exposing
+    ( Filters
+    , defaults
+    , describe
+    , fromQuery
+    , fromRule
+    , params
+    , ruleOf
+    , seededViews
+    , statuses
+    , years
+    )
+
+{-| The filters of the absence log: the required range, what the address carries, the `Rule` a
+saved view holds (everything but the range) and the two views a person starts with.
+-}
+
+import Api.AbsenceLog exposing (LogRow)
+import Api.People exposing (Group)
+import Klar.Locale as Locale exposing (Locale)
+import Klar.Rule as Rule exposing (Rule)
+import Klar.SavedViews as SavedViews exposing (SavedView)
+import Url
+
+
+type alias Filters =
+    { from : String
+    , to : String
+    , status : String
+    , year : String
+    , group : String
+    , noNotice : String
+    }
+
+
+defaults : String -> String -> Filters
+defaults from to =
+    { from = from, to = to, status = "", year = "", group = "", noNotice = "" }
+
+
+statuses : List String
+statuses =
+    [ "absent", "late", "excused" ]
+
+
+years : List String
+years =
+    [ "8", "9", "10", "11", "12", "13" ]
+
+
+params : Filters -> List ( String, String )
+params f =
+    List.filter (\( _, value ) -> value /= "")
+        [ ( "from", f.from )
+        , ( "to", f.to )
+        , ( "status", f.status )
+        , ( "yearLevel", f.year )
+        , ( "group", f.group )
+        , ( "noNotice", f.noNotice )
+        ]
+
+
+{-| The filters an address says, with the given range where it has none.
+-}
+fromQuery : Filters -> String -> Filters
+fromQuery fallback query =
+    let
+        pairs =
+            query
+                |> String.split "&"
+                |> List.filterMap
+                    (\part ->
+                        case String.split "=" part of
+                            [ name, value ] ->
+                                Url.percentDecode value |> Maybe.map (Tuple.pair name)
+
+                            _ ->
+                                Nothing
+                    )
+
+        get name =
+            pairs |> List.filter (\( n, _ ) -> n == name) |> List.head |> Maybe.map Tuple.second |> Maybe.withDefault ""
+
+        known allowed value =
+            if List.member value allowed then
+                value
+
+            else
+                ""
+
+        whole value =
+            String.toInt value |> Maybe.map String.fromInt |> Maybe.withDefault ""
+
+        day name other =
+            if String.length (get name) == 10 then
+                get name
+
+            else
+                other
+    in
+    { from = day "from" fallback.from
+    , to = day "to" fallback.to
+    , status = known statuses (get "status")
+    , year = known years (get "yearLevel")
+    , group = whole (get "group")
+    , noNotice = known [ "true" ] (get "noNotice")
+    }
+
+
+fields : Locale -> List Group -> List (Rule.Field LogRow)
+fields locale groups =
+    [ Rule.choiceField "status" (Locale.pick locale { nb = "Status", en = "Status" }) (List.map (\s -> { value = s, label = statusName locale s }) statuses) .status
+    , Rule.choiceField "yearLevel" (Locale.pick locale { nb = "Trinn", en = "Year" }) (List.map (\y -> { value = y, label = y }) years) (\_ -> "")
+    , Rule.choiceField "group"
+        (Locale.pick locale { nb = "Klasse", en = "Group" })
+        (List.map (\g -> { value = String.fromInt g.id, label = g.name }) groups)
+        .group
+    , Rule.choiceField "noNotice" (Locale.pick locale { nb = "Uten melding", en = "No notice" }) [ { value = "true", label = Locale.pick locale { nb = "Ja", en = "Yes" } } ] (\_ -> "")
+    ]
+
+
+statusName : Locale -> String -> String
+statusName locale status =
+    case status of
+        "absent" ->
+            Locale.pick locale { nb = "Fravær", en = "Absent" }
+
+        "late" ->
+            Locale.pick locale { nb = "Forsent", en = "Late" }
+
+        _ ->
+            Locale.pick locale { nb = "Gyldig fravær", en = "Excused" }
+
+
+{-| The filters except the range, as the rule a saved view keeps.
+-}
+ruleOf : Filters -> Rule
+ruleOf f =
+    Rule.allOf (params f |> List.filter (\( n, _ ) -> n /= "from" && n /= "to") |> List.map (\( name, value ) -> Rule.is name value))
+
+
+fromRule : Locale -> List Group -> Rule -> Filters -> Filters
+fromRule locale groups rule current =
+    let
+        one name =
+            Rule.valuesOf (fields locale groups) name rule |> Maybe.andThen List.head |> Maybe.withDefault ""
+    in
+    { current | status = one "status", year = one "yearLevel", group = one "group", noNotice = one "noNotice" }
+
+
+{-| The filters in words, for the confirmation of a bulk action: the range and the rule.
+-}
+describe : Locale -> List Group -> Filters -> String
+describe locale groups f =
+    f.from ++ " – " ++ f.to ++ "; " ++ Rule.describe locale (fields locale groups) (ruleOf f)
+
+
+seededViews : Locale -> List SavedView
+seededViews locale =
+    let
+        base =
+            defaults "" ""
+    in
+    [ SavedViews.savedView (Locale.pick locale { nb = "Fravær uten melding", en = "Absence without notice" }) (ruleOf { base | status = "absent", noNotice = "true" })
+        |> SavedViews.withKey "no-notice"
+    , SavedViews.savedView (Locale.pick locale { nb = "Forsentkomminger", en = "Late arrivals" }) (ruleOf { base | status = "late" })
+        |> SavedViews.withKey "late"
+    ]

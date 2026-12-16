@@ -239,3 +239,49 @@ test('a register older than 7 days is locked for the teacher, with the reason on
   assert.equal(await page.evaluate('document.querySelector("#register-save")?.disabled ?? true'), true);
   assert.deepEqual(problems(page, expected), []);
 });
+
+test('J12 absence log: the rows on screen equal the API total; "Mark excused" on the whole page shows the same count, and afterwards no absent row is left in the filter and the counters agree', { timeout: 150000 }, async () => {
+  const marte = await apiSignIn(server.url, people.marte);
+  const filter = 'from=2026-12-01&to=2026-12-14&status=absent';
+  const total = (await api(server.url, marte, 'GET', `/api/attendance/log?${filter}`)).body.total;
+  assert.ok(total > 0 && total <= 25, `the small seed has ${total} absent marks in the range`);
+  assert.equal((await api(server.url, marte, 'GET', '/api/attendance/log')).status, 422, 'a request without from answers 422');
+  await signIn(page, server.url, people.marte, `/attendance/log?${filter}`);
+  await see(page, 'Absence log');
+  const rows = () => page.evaluate(`document.querySelectorAll('input[type=checkbox][aria-label^="Select S-"], input[type=checkbox][aria-label^="Select "]:not([aria-label*="all" i])').length`);
+  await page.wait(`document.querySelectorAll('input[type=checkbox][aria-label^="Select "]').length > 1`, 'the rows');
+  assert.equal((await rows()), total, 'one selectable row per absent mark');
+  assert.deepEqual(await checkPage(page), []);
+
+  // without a reason nothing is asked
+  await page.evaluate(`document.querySelector('input[type=checkbox][aria-label*="all" i]').click()`);
+  await page.click('#log-excuse');
+  await see(page, 'Write a reason');
+  await page.text('#log-reason', 'Office decision');
+  await page.click('#log-excuse');
+  await see(page, `Mark ${total} as excused?`);
+  await page.click('[role=alertdialog] button, [role=dialog] button', 'Mark excused');
+  await see(page, 'marked as excused');
+  assert.equal((await api(server.url, marte, 'GET', `/api/attendance/log?${filter}`)).body.total, 0, 'no absent row is left in the filter');
+  const excused = (await api(server.url, marte, 'GET', '/api/attendance/log?from=2026-12-01&to=2026-12-14&status=excused')).body.items;
+  assert.ok(excused.length >= total && excused.some((r) => r.note === 'Office decision'));
+  const day = (await api(server.url, marte, 'GET', `/api/attendance/day?date=${today}`)).body.items.find((l) => l.excused > 0);
+  const register = (await api(server.url, marte, 'GET', `/api/lessons/${day.id}/register`)).body.rows;
+  assert.equal(day.excused, register.filter((r) => r.status === 'excused').length, 'the lesson counters agree with its marks');
+  assert.equal(day.absent, 0);
+  assert.deepEqual(problems(page, expected), []);
+});
+
+test('the attendance report draws three charts and a table from one request', { timeout: 90000 }, async () => {
+  const marte = await apiSignIn(server.url, people.marte);
+  await signIn(page, server.url, people.marte, '/reports/attendance');
+  await see(page, 'Attendance report');
+  await see(page, 'Attendance by week');
+  await see(page, 'Attendance by year level');
+  await see(page, 'Year level');
+  const report = (await api(server.url, marte, 'GET', '/api/reports/attendance?from=2026-10-19&to=2026-12-14')).body;
+  assert.ok(report.weeks.length > 0);
+  assert.equal(await page.evaluate('document.querySelector("#report-export").hasAttribute("download")'), true);
+  assert.deepEqual(await checkPage(page), []);
+  assert.deepEqual(problems(page, expected), []);
+});

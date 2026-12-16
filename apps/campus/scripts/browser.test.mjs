@@ -114,6 +114,8 @@ test('C3 route sweep: every route that exists draws data and passes checkPage', 
     ['/timetable?date=2026-12-14&building=B', 'Mathematics 10-2'],
     [`/courses/${course.id}/edit`, 'Add prerequisite'],
     ['/search?q=sol', 'Students'],
+    ['/attendance/log?from=2026-11-30&to=2026-12-14', 'Haugen, Emma'],
+    ['/reports/attendance', 'Attendance by week'],
     ['/settings', 'Appearance'],
   ];
   const failures = [];

@@ -224,7 +224,8 @@ func TestEveryReadRouteAnswers(t *testing.T) {
 			continue
 		}
 		path := strings.NewReplacer("{id}", "1", "{tile}", "students", "{list}", "students").Replace(r.pattern)
-		if path == "/api/timetable" || path == "/api/calendar" || path == "/api/attendance/missing-days" {
+		if path == "/api/timetable" || path == "/api/calendar" || path == "/api/attendance/missing-days" ||
+			strings.HasPrefix(path, "/api/attendance/log") || strings.HasPrefix(path, "/api/reports/attendance") {
 			path += "?from=2026-12-14&to=2026-12-18"
 		}
 		switch path { // routes that need their own parameters

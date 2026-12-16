@@ -18,7 +18,7 @@ parse path =
 
 everyRoute : List Route
 everyRoute =
-    [ Start, Students, StudentNew, StudentDetail 12, StudentEdit 12, Guardians, GuardianDetail 4, Courses, CourseNew, CourseDetail 5, CourseEdit 5, StaffList, StaffDetail 2, Rooms, Timetable, TimetableClashes, Registers, Register 5, Notices, NoticeNew, Sections, SectionDetail 9, SectionRoster 9, Search, Portal, Settings, NotFound ]
+    [ Start, Students, StudentNew, StudentDetail 12, StudentEdit 12, Guardians, GuardianDetail 4, Courses, CourseNew, CourseDetail 5, CourseEdit 5, StaffList, StaffDetail 2, Rooms, Timetable, TimetableClashes, Registers, Register 5, Notices, NoticeNew, AbsenceLog, AttendanceReport, Sections, SectionDetail 9, SectionRoster 9, Search, Portal, Settings, NotFound ]
 
 
 suite : Test
@@ -57,6 +57,10 @@ suite =
             \_ ->
                 Expect.equal ( [ Just "attendance.read", Just "attendance.amend" ], [ Notices, Notices ], NoticeNew )
                     ( List.map Route.permission [ Notices, NoticeNew ], List.map Route.section [ Notices, NoticeNew ], parse "/attendance/notices/new" )
+        , test "the log needs attendance.read, the report report.read; they are their own entries and parse apart from the registers" <|
+            \_ ->
+                Expect.equal ( [ Just "attendance.read", Just "report.read" ], [ AbsenceLog, AttendanceReport ] )
+                    ( List.map Route.permission [ AbsenceLog, AttendanceReport ], List.map parse [ "/attendance/log?from=2026-12-01&to=2026-12-14", "/reports/attendance" ] )
         , test "a notice address is not a register address" <|
             \_ -> Expect.equal [ Notices, Register 5, Registers ] (List.map parse [ "/attendance/notices", "/attendance/lessons/5", "/attendance" ])
         , test "the form routes belong to the Students entry" <|
