@@ -10,7 +10,7 @@ module Klar.CommentThread exposing
 failed posting, refreshes and late acknowledgements.
 
 Use when: people discuss a case, order or document and need replies in context.
-Do not use when: the history is only immutable system changes with no discussion (use `Klar.AuditLog`; a few status changes between comments are `event` lines here), or the comments are a flat list with no replies, such as the comments under an article (compose [Klar.RemoteView](Klar-RemoteView) with [Klar.Card](Klar-Card)).
+Do not use when: the history is only immutable system changes with no discussion (use `Klar.AuditLog`; a few status changes between comments are `event` lines here), or the comments are a flat list with no replies, such as the comments under an article (compose [Klar.RemoteView](Klar-RemoteView) with [Klar.Card](Klar-Card)). This component has no author link: for comments with profile links, render each comment yourself inside a `Card` with a [Klar.Link](Klar-Link) on the author's name.
 Quick path: `comment`, `init`, `update`, `view`, `acknowledge`
 
     import Klar.CommentThread as Thread
@@ -79,7 +79,8 @@ place, and after each press). The button names the author ("Show more of the
 comment by Kari"), so a list of buttons is not N times the same. A comment is
 not measured again when only its width changes (a window resize or a side panel
 that opens): until it is pressed, a body that now fits keeps its button and fade,
-and nothing is hidden. The cut is not configurable.
+and nothing is hidden. There is no function to measure again after a resize;
+the thread measures again when the comments change. The cut is not configurable.
 
 **Kinds of entry.** A `comment` is a public reply. `internal True` marks an
 internal note (a helpdesk note only staff see): it gets a tinted box, an
