@@ -125,3 +125,73 @@ test('F22 an orders list narrowed to one customer says so, and the chip takes th
   await page.wait(`!document.body.innerText.includes('Customer: ${four.name}')`, 'the chip gone');
   assert.deepEqual(await checkPage(page), []);
 });
+
+// Saves the list as a view named `name` through the views button of `prefix`, waits until the server holds it.
+const saveView = async (cookie, list, prefix, name) => {
+  await page.click(`#${prefix}-views-trigger`);
+  assert.ok(await clickText('Save current view', '[role=dialog] button'), 'the save form');
+  await page.wait(`document.activeElement && document.activeElement.id === '${prefix}-views-name'`, 'the focused name field');
+  await page.send('Input.insertText', { text: name });
+  await page.wait(`document.getElementById('${prefix}-views-name').value === ${JSON.stringify(name)}`, 'the typed name');
+  assert.ok(await page.evaluate(`(() => { const b = Array.from(document.querySelectorAll('[role=dialog] button')).find(e => e.innerText.trim() === 'Save'); if (b) b.click(); return !!b; })()`), 'the Save button');
+  for (let i = 0; i < 20; i++) {
+    const v = (await api(server.url, cookie, 'GET', `/api/views/${list}`)).body;
+    if (v.some(x => x.name === name)) return v;
+    await new Promise(r => setTimeout(r, 250));
+  }
+  assert.fail(`the server never held the view ${name}`);
+};
+
+test('F22 routes: the seeded view narrows the list to its status, a new view is saved, and both are there after sign-out and sign-in', { timeout: 150000 }, async () => {
+  const cookie = await apiSignIn(server.url, people.dana);
+  assert.equal((await api(server.url, cookie, 'GET', '/api/views/routes')).body[0].name, 'Drafts', 'the seeded view is stored for the dispatcher');
+  await signOut();
+  await signIn(page, server.url, people.dana, '/routes?window=all');
+  await see(page, 'Routes');
+  await page.wait(`!!document.querySelector('#routes-views-trigger')`, 'the views button');
+  await page.click('#routes-views-trigger');
+  await see(page, 'Drafts');
+  await page.click('#routes-views-item-0');
+  await page.wait(`location.search.includes('rule=')`, 'the view in the address');
+  const drafts = (await api(server.url, cookie, 'GET', '/api/routes?status=draft&window=all&pageSize=1')).body.total;
+  await see(page, String(drafts));
+  await page.evaluate(`document.querySelector('#quick-out')?.click()`);
+  await page.wait(`location.search.includes('rule=') && !location.search.includes('draft')`, 'the out filter');
+  const saved = await saveView(cookie, 'routes', 'routes', 'F22 Routes out');
+  assert.ok(saved.some(v => v.name === 'Drafts'), 'the seeded view is kept');
+  await page.click('button', 'Sign out');
+  await page.wait('!!document.querySelector("#sign-in-email")', 'the sign-in form');
+  await signIn(page, server.url, people.dana, '/routes?window=all');
+  await see(page, 'Routes');
+  await page.click('#routes-views-trigger');
+  await see(page, 'F22 Routes out');
+  await see(page, 'Drafts');
+  await page.key('Escape');
+  assert.deepEqual(await checkPage(page), []);
+});
+
+test('F22 exceptions: the seeded view asks the queue for open ones only, a new view is saved, and both are there after sign-out and sign-in', { timeout: 150000 }, async () => {
+  const cookie = await apiSignIn(server.url, people.dana);
+  assert.equal((await api(server.url, cookie, 'GET', '/api/views/exceptions')).body[0].name, 'Open exceptions', 'the seeded view is stored for the dispatcher');
+  await signOut();
+  await signIn(page, server.url, people.dana, '/exceptions');
+  await see(page, 'Exceptions');
+  await page.wait(`!!document.querySelector('#exceptions-views-trigger')`, 'the views button');
+  const exportHref = `(document.querySelector('a[href*="export.csv"]') || {}).href || ''`;
+  await page.wait(`${exportHref}.includes('status=open%2Cacknowledged')`, 'the default queue');
+  await page.click('#exceptions-views-trigger');
+  await see(page, 'Open exceptions');
+  await page.click('#exceptions-views-item-0');
+  await page.wait(`/status=open(&|$)/.test(${exportHref})`, 'the queue asks for open only');
+  const saved = await saveView(cookie, 'exceptions', 'exceptions', 'F22 Open ones again');
+  assert.ok(saved.some(v => v.name === 'Open exceptions'), 'the seeded view is kept');
+  await page.click('button', 'Sign out');
+  await page.wait('!!document.querySelector("#sign-in-email")', 'the sign-in form');
+  await signIn(page, server.url, people.dana, '/exceptions');
+  await see(page, 'Exceptions');
+  await page.click('#exceptions-views-trigger');
+  await see(page, 'F22 Open ones again');
+  await see(page, 'Open exceptions');
+  await page.key('Escape');
+  assert.deepEqual(await checkPage(page), []);
+});

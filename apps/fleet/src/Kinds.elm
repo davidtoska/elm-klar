@@ -51,9 +51,9 @@ routes zone now =
     , path = Route.toPath Route.Routes
     , params = [ "status", "window", "from", "to", "violations" ]
     , decoder = Routes.rowDecoder
-    , ruled = False
-    , views = Nothing
-    , keyBase = "routes"
+    , ruled = True
+    , views = Just "routes"
+    , keyBase = "routes-" ++ String.fromInt (Time.posixToMillis now)
     , quick = routesQuick zone now
     }
 

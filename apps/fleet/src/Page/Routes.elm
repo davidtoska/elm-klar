@@ -9,6 +9,7 @@ import Api
 import Api.Routes exposing (Row)
 import Context exposing (Context)
 import Copy
+import Copy.Bulk as BulkWords
 import Copy.Orders as OrderWords
 import Copy.Routes as Words
 import Html exposing (Html)
@@ -21,6 +22,8 @@ import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.PageHeader as PageHeader
+import Klar.Remote as Remote
+import Klar.SavedViews as SavedViews
 import Klar.Select as Select
 import Klar.ServerList as ServerList
 import Klar.Table as Table
@@ -28,6 +31,7 @@ import Klar.Text as Text
 import Klar.Theme as Theme
 import Lists
 import RouteState
+import StatusRule
 import Ui
 
 
@@ -54,6 +58,13 @@ view config =
             , PageHeader.actions
                 [ Button.view [ Button.secondary, Button.icon Icon.refresh, Button.onClick (config.toMsg Lists.Refresh), Button.settings settings ] (Copy.refresh locale) ]
             ]
+        , ServerList.viewSavedViews (config.toMsg << Lists.Table)
+            [ SavedViews.label (BulkWords.viewsLabel locale)
+            , SavedViews.remote (Remote.map (\_ -> []) config.page.views)
+            , SavedViews.onRetry (config.toMsg Lists.RetryViews)
+            , SavedViews.settings settings
+            ]
+            config.page.list
         , Select.view (config.toMsg << Lists.Status)
             [ Select.label (OrderWords.statusFilter locale)
             , Select.placeholder (OrderWords.allStatuses locale)
@@ -78,7 +89,7 @@ view config =
             )
         , windowLine config
         , if config.canExport then
-            Ui.exportLink config.context (Api.exportUrl "routes" (ServerList.query config.page.list) (ServerList.params config.page.list))
+            Ui.exportLink config.context (Api.exportUrl "routes" (ServerList.query config.page.list) (ServerList.params config.page.list ++ StatusRule.params (ServerList.rule config.page.list)))
 
           else
             Layout.stack [] []

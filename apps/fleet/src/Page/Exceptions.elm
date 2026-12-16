@@ -40,6 +40,7 @@ import Klar.Toast as Toast
 import Klar.WorkQueue as WorkQueue
 import Page.Exceptions.Facts as Facts exposing (minutesLeft, rowMeta, rowSummary, rowTitle, severityTone)
 import Page.Exceptions.Forms as Forms
+import Page.Exceptions.Views as Views
 import Ui
 import Url.Builder
 
@@ -72,6 +73,7 @@ type alias Model =
     , seed : String
     , counter : Int
     , attempt : Ui.Attempt
+    , views : Views.Model
     }
 
 
@@ -89,6 +91,7 @@ type Msg
     | Finished Done (Result Failure Detail)
     | Reload
     | ToastMsg Toast.Msg
+    | ViewsMsg Views.Msg
 
 
 {-| The message of the page's Refresh button, for the live feed.
@@ -131,6 +134,7 @@ init seed =
     , seed = seed
     , counter = 0
     , attempt = Nothing
+    , views = Views.init
     }
 
 
@@ -138,6 +142,18 @@ init seed =
 -}
 enter : Bool -> Maybe Int -> Model -> ( Model, Cmd Msg )
 enter internal chosen model =
+    let
+        ( views, load ) =
+            Views.load model.views
+
+        ( next, cmd ) =
+            enterQueue internal chosen { model | views = views }
+    in
+    ( next, Cmd.batch [ cmd, Cmd.map ViewsMsg load ] )
+
+
+enterQueue : Bool -> Maybe Int -> Model -> ( Model, Cmd Msg )
+enterQueue internal chosen model =
     if internal then
         -- the address was written by the page itself (a choice, the next item): nothing is read again
         if chosen == model.selected then
@@ -185,6 +201,9 @@ failure msg =
         Finished _ (Err f) ->
             Just f
 
+        ViewsMsg inner ->
+            Views.failure inner
+
         _ ->
             Nothing
 
@@ -206,16 +225,16 @@ scopeParams scope =
             []
 
 
-queueParams : Scope -> List Url.Builder.QueryParameter
-queueParams scope =
-    Url.Builder.string "status" "open,acknowledged" :: scopeParams scope
+queueParams : Model -> List Url.Builder.QueryParameter
+queueParams model =
+    Url.Builder.string "status" (Views.statusParam model.views) :: scopeParams model.scope
 
 
 loadRows : Model -> Int -> Cmd Msg
 loadRows model page =
     Api.get
         (Url.Builder.absolute [ "api", "exceptions" ]
-            (queueParams model.scope ++ [ Url.Builder.string "sort" "due", Url.Builder.int "page" page, Url.Builder.int "pageSize" 50 ])
+            (queueParams model ++ [ Url.Builder.string "sort" "due", Url.Builder.int "page" page, Url.Builder.int "pageSize" 50 ])
         )
         Exceptions.pageDecoder
         (GotRows model.generation)
@@ -230,7 +249,7 @@ loadDetail id =
 -}
 exportUrl : Model -> String
 exportUrl model =
-    Url.Builder.absolute [ "api", "exceptions", "export.csv" ] (queueParams model.scope)
+    Url.Builder.absolute [ "api", "exceptions", "export.csv" ] (queueParams model)
 
 
 {-| The unresolved exceptions as the current scope cuts them, for the count in the navigation.
@@ -290,6 +309,24 @@ update ctx msg model =
                     { model | scope = scope, rows = Remote.refresh model.rows, page = 1, generation = model.generation + 1 }
             in
             quiet next (loadRows next 1)
+
+        ViewsMsg inner ->
+            let
+                ( views, cmd, changed ) =
+                    Views.update ctx inner model.views
+
+                base =
+                    { model | views = views }
+            in
+            if changed then
+                let
+                    next =
+                        { base | rows = Remote.refresh base.rows, page = 1, generation = base.generation + 1 }
+                in
+                quiet next (Cmd.batch [ Cmd.map ViewsMsg cmd, loadRows next 1 ])
+
+            else
+                quiet base (Cmd.map ViewsMsg cmd)
 
         QueueMsg inner ->
             let
@@ -597,6 +634,7 @@ view config model =
             , SegmentedControl.onChange ScopeChanged
             , SegmentedControl.settings settings
             ]
+        , Html.map ViewsMsg (Views.view ctx model.views)
         , if config.canExport then
             Ui.exportLink ctx (exportUrl model)
 

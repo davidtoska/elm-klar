@@ -10,10 +10,10 @@ import Klar.Rule as Rule exposing (Rule)
 
 statuses : List String
 statuses =
-    [ "new", "planned", "dispatched", "out", "delivered", "failed", "returned", "on_hold", "cancelled" ]
+    [ "new", "planned", "dispatched", "out", "delivered", "failed", "returned", "on_hold", "cancelled", "draft", "published", "loading", "completed", "open", "acknowledged", "resolved" ]
 
 
-{-| The only field of the rule. Its label is not drawn: the page has no filter bar.
+{-| The only field of the rule (the statuses of orders, routes and exceptions in one list). Its label is not drawn: the page has no filter bar.
 -}
 field : Rule.Field a
 field =

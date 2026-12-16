@@ -183,6 +183,12 @@ word locale name =
         "all" ->
             pick locale "Alle" "All"
 
+        "statusFilter" ->
+            pick locale "Status" "Status"
+
+        "unresolved" ->
+            pick locale "Åpne og kvitterte" "Open and acknowledged"
+
         "scope" ->
             pick locale "Vis" "Show"
 
