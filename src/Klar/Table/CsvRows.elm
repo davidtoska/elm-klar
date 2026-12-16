@@ -4,9 +4,32 @@ module Klar.Table.CsvRows exposing (..)
 -}
 
 import Klar.Locale as Locale exposing (Locale)
-import Klar.Table.ColumnLogic exposing (exportValue)
+import Klar.Table.ColumnLogic exposing (exportValue, findColumn)
 import Klar.Table.Csv as Csv
 import Klar.Table.Types exposing (ColumnConfig)
+
+
+{-| The columns of the CSV file: the visible exported columns, in their order. When
+the rows are grouped (`groupColumn`, the id of `groupBy` in client mode) by a column
+that is hidden, that column comes first: on screen its value is on the group row,
+and a flat file has no group rows, so it would otherwise be lost.
+-}
+exportedColumns : Maybe String -> List (ColumnConfig row msg) -> List (ColumnConfig row msg) -> List (ColumnConfig row msg)
+exportedColumns groupColumn allColumns visible =
+    let
+        shown =
+            List.filter .exported visible
+    in
+    case groupColumn |> Maybe.andThen (\colId -> findColumn colId allColumns) of
+        Just col ->
+            if col.exported && not (List.any (\c -> c.id == col.id) visible) then
+                col :: shown
+
+            else
+                shown
+
+        Nothing ->
+            shown
 
 
 {-| The CSV text of some rows: a line of titles, then a line per row with the

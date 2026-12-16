@@ -13,7 +13,7 @@ import Klar.Internal as Internal
 import Klar.Internal.Event as Event
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Remote)
-import Klar.Table.CsvRows exposing (csvText, withSuffix)
+import Klar.Table.CsvRows exposing (csvText, exportedColumns, withSuffix)
 import Klar.Table.DomIds exposing (popupDomId, triggerDomId)
 import Klar.Table.Popup exposing (viewPopup)
 import Klar.Table.Processing exposing (sortRows)
@@ -69,7 +69,15 @@ exportOptions ctx popup filename =
             csvSeparatorOf ctx
 
         exported =
-            List.filter .exported ctx.visible
+            exportedColumns
+                (if ctx.config.server == Nothing then
+                    ctx.config.groupBy
+
+                 else
+                    Nothing
+                )
+                ctx.allColumns
+                ctx.visible
 
         -- the whole page in server mode, also when `virtual` draws only part of it
         pageRows =

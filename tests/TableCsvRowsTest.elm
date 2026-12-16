@@ -18,6 +18,32 @@ suite =
                         Columns.text (ColumnId "value") "Value" identity [ Columns.exportAs (always "=1+1") ]
                 in
                 Expect.equal (String.join "\u{000D}\n" [ "Value", "'=1+1" ]) (CsvRows.csvText ';' [ column ] Locale.en [ "Displayed" ])
+        , test "a hidden groupBy column is exported first; a visible one keeps its place" <|
+            \_ ->
+                let
+                    (Column status) =
+                        Columns.text (ColumnId "status") "Status" identity [ Columns.hiddenByDefault ]
+
+                    (Column order) =
+                        Columns.text (ColumnId "id") "Order" identity []
+
+                    (Column total) =
+                        Columns.text (ColumnId "total") "Total" identity []
+
+                    ids =
+                        List.map .id
+                in
+                Expect.equal
+                    [ [ "status", "id", "total" ]
+                    , [ "id", "status", "total" ]
+                    , [ "id", "total" ]
+                    , [ "id", "total" ]
+                    ]
+                    [ ids (CsvRows.exportedColumns (Just "status") [ status, order, total ] [ order, total ])
+                    , ids (CsvRows.exportedColumns (Just "status") [ status, order, total ] [ order, status, total ])
+                    , ids (CsvRows.exportedColumns Nothing [ status, order, total ] [ order, total ])
+                    , ids (CsvRows.exportedColumns (Just "missing") [ status, order, total ] [ order, total ])
+                    ]
         , test "selection suffixes preserve multi-part extensions and extensionless names" <|
             \_ ->
                 Expect.equal [ "orders.archive-selected.csv", "orders-selected" ] (List.map (CsvRows.withSuffix "-selected") [ "orders.archive.csv", "orders" ])
