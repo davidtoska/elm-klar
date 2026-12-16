@@ -298,11 +298,24 @@ function fromResultDropsKept(files) {
   return out;
 }
 
+// The call's own arguments: stops at a comma outside any bracket, so a sibling list item
+// after the call (a header beside the remote) is not part of it.
+function ownArguments(region) {
+  let depth = 0;
+  for (let i = 0; i < region.length; i++) {
+    const ch = region[i];
+    if ('([{'.includes(ch)) depth++;
+    else if (')]}'.includes(ch)) depth--;
+    else if (ch === ',' && depth === 0) return region.slice(0, i);
+  }
+  return region;
+}
+
 function h1InsideRemote(files) {
   const out = [];
   for (const src of files) {
     for (const site of uses(src, 'Klar.RemoteView', ['view'])) {
-      const region = callRegion(src.text, site.end);
+      const region = ownArguments(callRegion(src.text, site.end));
       const base = site.end;
       for (const m of region.matchAll(/(?<![\w.])(?:[A-Z]\w*(?:\.[A-Z]\w*)*\.)?h1\s*\[/g)) {
         out.push({

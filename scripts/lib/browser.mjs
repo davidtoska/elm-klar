@@ -156,23 +156,36 @@ export async function browser({ waitMs = 12000, commandMs = 15000, language = "e
         else item.resolve(message.result);
       }
     });
-    function send(method, params = {}) {
+    function send(method, params = {}, timeoutMs = commandMs) {
       return new Promise((resolve, reject) => {
         const id = ++serial;
-        const timer = setTimeout(() => { pending.delete(id); reject(new Error(`Timed out: ${method}`)); }, commandMs);
+        const timer = setTimeout(() => { pending.delete(id); reject(new Error(`Timed out: ${method}`)); }, timeoutMs);
         pending.set(id, { resolve, reject, timer });
         socket.send(JSON.stringify({ id, method, params }));
       });
     }
-    async function evaluate(expression) {
-      const result = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+    async function evaluate(expression, timeoutMs = commandMs) {
+      const result = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }, timeoutMs);
       if (result.exceptionDetails) throw new Error(JSON.stringify(result.exceptionDetails));
       return result.result.value;
     }
+    // A poll whose reply was lost to a navigation (context destroyed, or no reply at all)
+    // is not a failed wait: the next poll runs in the new document.
+    const lostToNavigation = error => /Timed out: Runtime\.evaluate|Execution context was destroyed|Cannot find context|Inspected target navigated|Target closed/i.test(error.message);
     async function wait(expression, description = expression) {
       const deadline = Date.now() + waitMs;
+      const pollMs = Math.min(commandMs, Math.max(1500, Math.floor(waitMs / 4)));
+      let lost = 0;
       while (Date.now() < deadline) {
-        if (await evaluate(expression)) return;
+        let done;
+        try {
+          done = await evaluate(expression, Math.max(500, Math.min(pollMs, deadline - Date.now())));
+        } catch (error) {
+          if (!lostToNavigation(error) || ++lost > 3) throw error;
+          await delay(100);
+          continue;
+        }
+        if (done) return;
         await delay(30);
       }
       const state = await evaluate('({ focus: document.activeElement?.tagName + "#" + document.activeElement?.id, text: document.body.innerText.slice(-2500) })');
