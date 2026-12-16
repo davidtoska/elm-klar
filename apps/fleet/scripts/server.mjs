@@ -80,6 +80,7 @@ export const people = {
   dana: { email: 'dana@fleet.test', password: 'fleet-dispatcher-1', name: 'Dana Dispatcher' },
   mona: { email: 'mechanic@fleet.test', password: 'fleet-mechanic-1', name: 'Mona Mechanic' },
   ola: { email: 'ola@fleet.test', password: 'fleet-driver-1', name: 'Ola Hansen' },
+  bjorn: { email: 'bjorn@fleet.test', password: 'fleet-dispatcher-2', name: 'Bjørn Berg' },
   vera: { email: 'viewer@fleet.test', password: 'fleet-viewer-1', name: 'Vera Viewer' },
 };
 

@@ -1,0 +1,99 @@
+module Types exposing (Model, Msg(..), context, navigation)
+
+{-| The model and the messages of Main, in a module of their own so that `View` can read them.
+-}
+
+import Api exposing (DemoUser, Failure, Order, Tiles, User, Vehicle)
+import Api.Exceptions as ApiExceptions
+import Browser
+import Browser.Navigation as Nav
+import Context exposing (Context)
+import DriverPages
+import Klar.AppShell as AppShell
+import Klar.LeaveGuard as LeaveGuard
+import Klar.Locale as Locale
+import Klar.Menu as Menu
+import Klar.Remote as Remote exposing (Remote)
+import Klar.Settings as Settings
+import Klar.SideNav as SideNav
+import Klar.Theme as Theme
+import Lists
+import Navigation
+import Page.Exceptions as PageExceptions
+import Page.Order as PageOrder
+import Page.OrderForm as PageOrderForm
+import Page.SignIn as PageSignIn
+import Route exposing (Route)
+import RoutePages
+import Time
+
+
+type alias Model =
+    { key : Nav.Key
+    , route : Route
+    , shell : AppShell.State String
+    , settings : Settings.Settings
+    , now : Time.Posix
+    , userMenu : Menu.State
+    , session : Remote User
+    , checking : Bool
+    , signIn : PageSignIn.Model
+    , signInFailure : Maybe Failure
+    , demoUsers : Remote (List DemoUser)
+    , tiles : Remote Tiles
+    , query : String
+    , orders : Lists.Page Order
+    , vehicles : Lists.Page Vehicle
+    , routes : RoutePages.Model
+    , exceptions : PageExceptions.Model
+    , exceptionCount : Maybe Int
+    , from : Route
+    , driver : DriverPages.Model
+    , seed : String
+    , visits : Int
+    , order : Maybe PageOrder.Model
+    , orderForm : Maybe PageOrderForm.Model
+    , guard : LeaveGuard.Guard () String
+    , flash : Maybe String
+    }
+
+
+type Msg
+    = ShellMsg AppShell.Msg
+    | LinkClicked Browser.UrlRequest
+    | GuardMsg LeaveGuard.Msg
+    | OrderFormMsg PageOrderForm.Msg
+    | GotSession (Result Failure User)
+    | GotDemoUsers (Result Failure (List DemoUser))
+    | SignInMsg PageSignIn.Msg
+    | SignedIn (Result Failure User)
+    | RequestSignOut
+    | UserMenuMsg Menu.Msg
+    | SwitchDemo String
+    | Switched (Result Failure User)
+    | SignedOut (Result Failure ())
+    | GotTiles (Result Failure Tiles)
+    | OrdersMsg (Lists.Msg Order)
+    | VehiclesMsg (Lists.Msg Vehicle)
+    | RoutesMsg RoutePages.Msg
+    | ExceptionsMsg PageExceptions.Msg
+    | GotCount (Result Failure ApiExceptions.Page)
+    | DriverMsg DriverPages.Msg
+    | OrderMsg PageOrder.Msg
+    | PrintNote
+    | Go String
+    | Reload
+    | SetLocale Locale.Locale
+    | SetMode Theme.Mode
+    | SetDensity Theme.Density
+    | Tick Time.Posix
+
+
+context : Model -> Context
+context model =
+    Context.make model.settings model.now
+
+
+navigation : Context -> Remote User -> Maybe Int -> List (SideNav.Entry String Msg)
+navigation ctx session openCount =
+    Navigation.entries ctx (Remote.toMaybe session |> Maybe.map .role |> Maybe.withDefault "") openCount

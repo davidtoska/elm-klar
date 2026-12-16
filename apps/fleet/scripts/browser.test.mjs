@@ -830,3 +830,135 @@ test('F14 J8 exception queue: New attempt resolves the failed delivery, the navi
   assert.equal(await page.evaluate(`Array.from(document.querySelectorAll('input[type=radio][name="exception-resolution"]')).filter(r => r.checked).length`), 1, 'one resolution is chosen');
   assert.deepEqual(problems(page, expectedRefusals), []);
 });
+
+// F15 J1 plan and publish: a new order for tomorrow, a new route from the day plan's modal, the order added with the
+// "Add selected to" bar, "Publish all feasible"; the API says the route is published and the order planned.
+const dayPlan = (day = tomorrowDay, depot = 1) => `/plan/${day}?depot=${depot}`;
+
+test('F15 J1 day plan: New route, add the new order, Publish all feasible; the API says published and planned', { timeout: 300000 }, async () => {
+  const cookie = await apiSignIn(server.url, people.dana);
+  const day = (await api(server.url, cookie, 'GET', `/api/plan/${tomorrowDay}?depot=1`)).body;
+  const seedOrder = day.unplanned.find(o => o.service === 'delivery' && !o.cooled && !o.needsTailLift && o.weightG < 200000);
+  const detail = (await api(server.url, cookie, 'GET', `/api/orders/${seedOrder.id}`)).body;
+  const made = await api(server.url, cookie, 'POST', '/api/orders', bodyOf(detail, { reference: 'J1-plan', dueOn: tomorrowDay }));
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  const number = made.body.number;
+  const van = day.vehicles.find(v => v.free && v.capacityG >= 800000 && !v.regulated && !v.cooled);
+  assert.ok(van, 'a free van');
+  const driver = day.drivers.find(d => d.free);
+  assert.ok(driver, 'a free driver');
+  const routesBefore = (await api(server.url, cookie, 'GET', `/api/plan/${tomorrowDay}?depot=1`)).body.routes.length;
+
+  await signIn(page, server.url, people.dana, dayPlan());
+  await goto(page, server.url + dayPlan());
+  await page.wait('!!document.querySelector("#plan-new-route") && !!document.querySelector("#plan-minutes")', 'the day plan with its chart and New route');
+  await page.click('#plan-new-route');
+  await see(page, 'Creates an empty draft');
+  await chooseIn('plan-new-route-vehicle', van.name);
+  await chooseIn('plan-new-route-driver', driver.name);
+  await page.click('#plan-new-route-create');
+  await page.wait(`!document.querySelector('[role=dialog]') && Array.from(document.querySelectorAll('[id^=plan-card-]')).filter(e => /^plan-card-[A-Z]+-\\d+-\\d+$/.test(e.id)).length === ${routesBefore + 1}`, 'the new card');
+  const code = (await api(server.url, cookie, 'GET', `/api/plan/${tomorrowDay}?depot=1`)).body.routes.find(r => r.vehicleId === van.id && r.driverId === driver.id).code;
+
+  // The new order is in the pool: mark its row, choose the route, add.
+  await page.wait(`Array.from(document.querySelectorAll('tbody tr')).some(r => r.textContent.includes(${JSON.stringify(number)}))`, 'the new order in the pool');
+  await page.evaluate(`(() => { const row = Array.from(document.querySelectorAll('tbody tr')).find(r => r.textContent.includes(${JSON.stringify(number)})); row.querySelector('input[type=checkbox], [role=checkbox]').setAttribute('data-pick', '1'); })()`);
+  await page.click('[data-pick="1"]');
+  await chooseIn('plan-target', code);
+  await page.wait(`document.querySelector('#plan-add-selected').getAttribute('aria-disabled') !== 'true'`, 'Add selected enabled');
+  await page.click('#plan-add-selected');
+  await page.wait(`/added to/.test(document.body.innerText) || !!document.querySelector('.klar-alert')`, 'a result of adding');
+  assert.equal(await page.evaluate(`(document.querySelector('.klar-alert') || {}).textContent || ''`), '', 'no failure shown');
+  await see(page, `${number} added to ${code}`);
+  await page.click('#plan-publish');
+  await page.click("#plan-publish-dialog-confirm");
+  await page.wait('!!document.querySelector("#plan-result")', 'the result of publishing');
+  const published = (await api(server.url, cookie, 'GET', `/api/plan/${tomorrowDay}?depot=1`)).body.routes.find(r => r.code === code);
+  const route = (await api(server.url, cookie, 'GET', `/api/routes/${published.id}`)).body;
+  const order = (await api(server.url, cookie, 'GET', `/api/orders/${made.body.id}`)).body;
+  assert.equal(route.status, 'published', JSON.stringify(route.hardViolations));
+  assert.equal(order.status, 'planned');
+  assert.deepEqual(problems(page, expectedRefusals), []);
+});
+
+// F15: the keys, the calendar with counts, the remembered depot, the empty pool, Bjørn read-only, J16 from the day plan.
+test('F15 day plan: [ and ] move the day, the calendar popover shows counts and picks a day, the depot is remembered, an empty day shows the empty pool', { timeout: 240000 }, async () => {
+  await goto(page, server.url + '/');
+  await page.wait('!!document.querySelector("#sign-in-email, h1")', 'the app or the form');
+  if (await page.evaluate('!document.querySelector("#sign-in-email")')) await signOut();
+  await signIn(page, server.url, people.dana, dayPlan());
+  await goto(page, server.url + dayPlan());
+  await page.wait('!!document.querySelector("#plan-calendar-popover-trigger")', 'the day plan');
+  await page.evaluate('document.querySelector("main, [role=main]").focus && document.querySelector("#plan-build").focus()');
+  await page.key('[');
+  await page.wait(`location.pathname === '/plan/2026-12-13'`, 'the day before');
+  await page.key(']');
+  await page.wait(`location.pathname === '/plan/${tomorrowDay}'`, 'the day after');
+  await page.wait('!!document.querySelector("#plan-calendar-popover-trigger")', 'the page again');
+  await page.click('#plan-calendar-popover-trigger');
+  await page.wait(`!!document.querySelector('[role=dialog] [role=grid], [role=grid]')`, 'the calendar');
+  await page.wait(`!!document.querySelector('[role=grid] button[aria-label*="unplanned orders"]')`, 'a count of unplanned orders on a day');
+  await page.click('#plan-calendar-d-2026-12-15');
+  await page.wait(`location.pathname === '/plan/2026-12-15'`, 'the chosen day');
+  // The depot is remembered: choose another one, leave, come back without ?depot.
+  const cookie = await apiSignIn(server.url, people.dana);
+  const depots = (await api(server.url, cookie, 'GET', '/api/depots')).body.items;
+  const other = depots.find(d => d.id !== 1);
+  await page.wait('!!document.querySelector("#plan-depot")', 'the depot select');
+  await chooseIn('plan-depot', other.name);
+  await page.wait(`location.search === '?depot=${other.id}'`, 'the depot in the address');
+  await page.wait(`(async () => { const r = await fetch('/api/session'); return JSON.parse((await r.json()).ui || '{}').depot === ${other.id}; })()`, 'the depot saved');
+  await goto(page, server.url + '/plan/2026-12-15');
+  await page.wait(`document.querySelector('#plan-depot') && document.querySelector('#plan-depot').textContent.includes(${JSON.stringify(other.name)})`, 'the remembered depot chosen');
+  // A day with nothing due: the empty pool.
+  await goto(page, server.url + dayPlan('2027-03-01', 1));
+  await see(page, 'Everything due this day is planned.');
+  assert.deepEqual(problems(page, expectedRefusals), []);
+});
+
+test('F15 Bjørn sees Oslo\'s day plan read-only: the cards stay, Build, New route and Move stops are not offered', { timeout: 180000 }, async () => {
+  await goto(page, server.url + '/');
+  await page.wait('!!document.querySelector("#sign-in-email, h1")', 'the app or the form');
+  if (await page.evaluate('!document.querySelector("#sign-in-email")')) await signOut();
+  await signIn(page, server.url, people.bjorn, dayPlan());
+  await goto(page, server.url + dayPlan());
+  await page.wait('!!document.querySelector("[id^=plan-card-]")', 'the cards of Oslo');
+  await see(page, 'This route belongs to another depot');
+  for (const id of ['plan-build', 'plan-publish', 'plan-new-route', 'plan-add-selected']) assert.equal(await page.evaluate(`!!document.querySelector('#${id}')`), false, `${id} is not offered`);
+  assert.equal(await page.evaluate(`document.querySelectorAll('[id^=plan-move-]').length`), 0, 'no Move stops');
+  assert.deepEqual(problems(page, expectedRefusals), []);
+});
+
+// F15 J16 from the day plan: "Move stops" on a card opens the dialog of F12; one picked stop moves.
+test('F15 J16 move stops from the day plan: the card\'s button opens the dialog, exactly the one picked stop moves', { timeout: 240000 }, async () => {
+  const cookie = await apiSignIn(server.url, people.dana);
+  const day = (await api(server.url, cookie, 'GET', `/api/plan/${tomorrowDay}?depot=1`)).body;
+  const orders = day.unplanned.filter(o => o.service === 'delivery' && !o.cooled).slice(0, 3).map(o => o.id);
+  assert.equal(orders.length, 3);
+  const make = async () => (await api(server.url, cookie, 'POST', '/api/routes', { depotId: 1, plannedOn: tomorrowDay })).body;
+  const from = await make();
+  const to = await make();
+  assert.equal((await api(server.url, cookie, 'PUT', `/api/routes/${from.id}/stops`, { version: from.version, orderIds: orders })).status, 200);
+
+  await goto(page, server.url + '/');
+  await page.wait('!!document.querySelector("#sign-in-email, h1")', 'the app or the form');
+  if (await page.evaluate('!document.querySelector("#sign-in-email")')) await signOut();
+  await signIn(page, server.url, people.dana, dayPlan());
+  await goto(page, server.url + dayPlan());
+  await page.wait(`!!document.querySelector('#plan-move-${from.id}')`, 'Move stops on the card');
+  await page.click(`#plan-move-${from.id}`);
+  await see(page, 'Move stops to another route');
+  await chooseIn('plan-move-target', to.code);
+  await page.wait(`Array.from(document.querySelectorAll('[role=dialog] [role=option]')).length >= 3`, 'the stops to choose from');
+  await pressMatching('[role=dialog] [role=option]', /./);
+  await page.wait(`document.querySelectorAll('[role=dialog] [role=option][aria-selected=true]').length === 1`, 'one stop marked');
+  await pressMatching('[role=dialog] button', /Move selected/);
+  await page.wait(`!!document.querySelector('#move-compare')`, 'the comparison of both routes');
+  await page.click('#move-confirm');
+  await page.wait(`!document.querySelector('[role=dialog]')`, 'the dialog closed');
+  const a = (await api(server.url, cookie, 'GET', `/api/routes/${from.id}`)).body;
+  const b = (await api(server.url, cookie, 'GET', `/api/routes/${to.id}`)).body;
+  assert.equal(a.stops.length + b.stops.length, 3, 'no stop lost');
+  assert.equal(b.stops.length, 1, 'exactly the one picked stop moved');
+  assert.deepEqual(problems(page, expectedRefusals), []);
+});

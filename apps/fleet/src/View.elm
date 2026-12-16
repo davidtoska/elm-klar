@@ -1,0 +1,244 @@
+module View exposing (view)
+
+{-| The document of the app: the sign-in form, the print documents without a shell, and the
+shell with the page of the address.
+-}
+
+import Api exposing (User)
+import Browser
+import Context exposing (Context)
+import Copy
+import DriverPages
+import Html exposing (Html)
+import Html.Attributes
+import Html.Keyed as Keyed
+import Klar
+import Klar.AppShell as AppShell
+import Klar.LeaveGuard as LeaveGuard
+import Klar.Overlay as Overlay
+import Klar.Remote as Remote
+import Klar.Settings as Settings
+import Klar.SideNav as SideNav
+import Klar.Spinner as Spinner
+import Klar.Theme as Theme
+import Navigation
+import Page.Dashboard as PageDashboard
+import Page.Exceptions as PageExceptions
+import Page.NoAccess as PageNoAccess
+import Page.NotFound as PageNotFound
+import Page.Order as PageOrder
+import Page.OrderForm as PageOrderForm
+import Page.Orders as PageOrders
+import Page.Print.DeliveryNote as PageDeliveryNote
+import Page.Settings as PageSettings
+import Page.SignIn as PageSignIn
+import Page.Vehicles as PageVehicles
+import Route
+import RoutePages
+import Types exposing (Model, Msg(..), context, navigation)
+
+
+view : Model -> Browser.Document Msg
+view model =
+    { title = pageName model ++ " · Fleet"
+    , body =
+        case ( model.session, model.route, model.order ) of
+            ( Remote.Loaded _, Route.DeliveryNote _, Just page ) ->
+                -- The print document: no shell, light mode whatever the person's mode (COMMON 1.19).
+                let
+                    light =
+                        Settings.withMode Theme.Light model.settings
+                in
+                [ Klar.stylesheetFor light
+                , PageDeliveryNote.view (Context.make light model.now) { detail = PageOrder.loaded page, onPrint = PrintNote, onRetry = Reload }
+                ]
+
+            ( Remote.Loaded _, Route.PlanSheets _ _, _ ) ->
+                let
+                    light =
+                        Settings.withMode Theme.Light model.settings
+                in
+                [ Klar.stylesheetFor light, RoutePages.print (Context.make light model.now) model.route { onPrint = PrintNote, onRetry = Reload } model.routes ]
+
+            ( Remote.Loaded _, Route.RunSheet _, _ ) ->
+                let
+                    light =
+                        Settings.withMode Theme.Light model.settings
+                in
+                [ Klar.stylesheetFor light, RoutePages.print (Context.make light model.now) model.route { onPrint = PrintNote, onRetry = Reload } model.routes ]
+
+            ( Remote.Loaded user, _, _ ) ->
+                [ Klar.stylesheetFor model.settings, appFrame model user ]
+
+            _ ->
+                if model.checking then
+                    -- The first session check: neither the form nor the app yet, so a person
+                    -- who is signed in never sees the form flash (and a test never types into it).
+                    [ Klar.stylesheetFor model.settings, Spinner.panel [ Spinner.size Theme.Large ] (Copy.checkingSession (Settings.locale model.settings)) ]
+
+                else
+                    [ Klar.stylesheetFor model.settings, signInView model ]
+    }
+
+
+signInView : Model -> Html Msg
+signInView model =
+    PageSignIn.view
+        { context = context model
+        , model = model.signIn
+        , failure = model.signInFailure
+        , busy = Remote.isLoading model.session
+        , demoUsers = model.demoUsers
+        , toMsg = SignInMsg
+        }
+
+
+pageName : Model -> String
+pageName model =
+    Route.title (Settings.locale model.settings) model.route
+
+
+appFrame : Model -> User -> Html Msg
+appFrame model user =
+    let
+        ctx =
+            context model
+
+        menu =
+            Navigation.userMenu ctx { toMsg = UserMenuMsg, onSwitch = SwitchDemo, state = model.userMenu, users = Remote.toMaybe model.demoUsers, user = user }
+    in
+    AppShell.view
+        ([ AppShell.state ShellMsg model.shell
+         , AppShell.settings model.settings
+         , AppShell.userName user.name
+         , AppShell.userRole (Copy.role ctx.locale user.role)
+         , AppShell.sidebar (AppShell.sideNav ShellMsg [ SideNav.entries (navigation ctx model.session model.exceptionCount), SideNav.settings model.settings ] model.shell)
+         , AppShell.pageTitle (pageName model)
+         , AppShell.overlays (orderOverlays model ctx ++ [ LeaveGuard.view GuardMsg [ LeaveGuard.settings model.settings ] model.guard ])
+         ]
+            ++ (case RoutePages.shortcutAttribute model.route model.routes of
+                    Just keys ->
+                        [ AppShell.shortcuts (Html.Attributes.map RoutesMsg keys) ]
+
+                    Nothing ->
+                        []
+               )
+            ++ Navigation.chrome ctx { onLocale = SetLocale, onSignOut = RequestSignOut }
+            ++ menu
+        )
+        -- Keyed by the page's address: a page never reuses the DOM of another, so an event of the
+        -- page that was left (a blur of a form field) cannot reach the page that replaced it.
+        [ Keyed.node "div" [] [ ( Route.toPath model.route, pageView model user ) ] ]
+
+
+orderOverlays : Model -> Context -> List (Overlay.Overlay Msg)
+orderOverlays model ctx =
+    case ( model.route, model.order ) of
+        ( Route.OrderShow _, Just page ) ->
+            List.map (Overlay.map OrderMsg) (PageOrder.overlays ctx page)
+
+        _ ->
+            if Route.key model.route == "exceptions" then
+                List.map (Overlay.map ExceptionsMsg) (PageExceptions.overlays ctx model.exceptions)
+
+            else
+                List.map (Overlay.map RoutesMsg) (RoutePages.overlays ctx model.route model.routes)
+
+
+pageView : Model -> User -> Html Msg
+pageView model user =
+    let
+        staff =
+            user.role /= "driver"
+
+        only allowed body =
+            if allowed then
+                body
+
+            else
+                PageNoAccess.view ctx (pageName model)
+
+        ctx =
+            context model
+
+        formPage =
+            only (List.member "order.write" user.permissions)
+                (case model.orderForm of
+                    Just page ->
+                        PageOrderForm.view ctx page |> Html.map OrderFormMsg
+
+                    Nothing ->
+                        PageNotFound.view ctx
+                )
+
+        driverPage =
+            only (List.member "route.execute" user.permissions) (DriverPages.view ctx model.route model.driver |> Html.map DriverMsg)
+
+        exceptionPage =
+            only (staff && List.member "exception.read" user.permissions)
+                (PageExceptions.view
+                    { context = ctx, canResolve = List.member "exception.resolve" user.permissions, canExport = List.member "export.csv" user.permissions }
+                    model.exceptions
+                    |> Html.map ExceptionsMsg
+                )
+
+        routePage =
+            only (List.member "route.read" user.permissions) (RoutePages.view ctx user.permissions model.route model.routes |> Html.map RoutesMsg)
+    in
+    case model.route of
+        Route.Dashboard ->
+            only staff (PageDashboard.view { context = ctx, userName = user.name, tiles = model.tiles, onReload = Reload })
+
+        Route.Orders ->
+            PageOrders.view { context = ctx, page = model.orders, toMsg = OrdersMsg, onOpen = Go, canWrite = List.member "order.write" user.permissions }
+
+        Route.OrderNew ->
+            formPage
+
+        Route.OrderEdit _ ->
+            formPage
+
+        Route.OrderDuplicate _ ->
+            formPage
+
+        Route.OrderShow _ ->
+            case model.order of
+                Just page ->
+                    PageOrder.view ctx user.permissions page |> Html.map OrderMsg
+
+                Nothing ->
+                    PageNotFound.view ctx
+
+        Route.Routes ->
+            routePage
+
+        Route.RouteShow _ ->
+            routePage
+
+        Route.RouteSequence _ ->
+            routePage
+
+        Route.Plan _ _ ->
+            routePage
+
+        Route.Exceptions ->
+            exceptionPage
+
+        Route.ExceptionShow _ ->
+            exceptionPage
+
+        Route.Vehicles ->
+            only staff (PageVehicles.view { context = ctx, page = model.vehicles, toMsg = VehiclesMsg })
+
+        Route.MyRoute ->
+            driverPage
+
+        Route.MyStop _ ->
+            driverPage
+
+        Route.Settings ->
+            PageSettings.view { context = ctx, setLocale = SetLocale, setMode = SetMode, setDensity = SetDensity }
+
+        _ ->
+            -- the print documents have no shell, and an unknown address is not found
+            PageNotFound.view ctx

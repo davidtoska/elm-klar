@@ -1,4 +1,4 @@
-module RoutePages exposing (Env, Model, Msg, dirty, enter, init, overlays, print, reload, update, view)
+module RoutePages exposing (Env, Model, Msg, dirty, enter, init, overlays, print, reload, shortcutAttribute, subscriptions, update, view)
 
 {-| The route screens as Main sees them (plan screens 12 and 13 and the run sheet): the routes
 list, the route page and the sequence editor (screen 11), with the state they keep. Main holds one `Model`, hands it an `Env` and
@@ -10,6 +10,7 @@ import Api
 import Api.Routes as Routes
 import Context exposing (Context)
 import Html exposing (Html)
+import Html.Attributes
 import Json.Decode as D
 import Kinds
 import Klar.Overlay as Overlay
@@ -18,6 +19,7 @@ import Lists
 import Page.NoAccess as PageNoAccess
 import Page.NotFound as PageNotFound
 import Page.Plan as PagePlan
+import Page.Plan.Types as PlanTypes
 import Page.Print.RunSheet as RunSheet
 import Page.Print.RunSheets as RunSheets
 import Page.Route as PageRoute
@@ -32,9 +34,10 @@ type alias Model =
     { list : Lists.Page Routes.Row
     , page : Maybe PageRoute.Model
     , sequence : Maybe PageSequence.Model
-    , plan : Maybe PagePlan.Model
+    , plan : Maybe PlanTypes.Model
     , sheets : Remote (List Routes.Detail)
     , visits : Int
+    , ui : Maybe String
     }
 
 
@@ -42,7 +45,7 @@ type Msg
     = ListMsg (Lists.Msg Routes.Row)
     | PageMsg PageRoute.Msg
     | SequenceMsg PageSequence.Msg
-    | PlanMsg PagePlan.Msg
+    | PlanMsg PlanTypes.Msg
     | SheetsGot (Result Api.Failure (List Routes.Detail))
 
 
@@ -50,12 +53,12 @@ type Msg
 list's address stands.
 -}
 type alias Env =
-    { zone : Time.Zone, now : Time.Posix, seed : String, place : Lists.Place }
+    { zone : Time.Zone, now : Time.Posix, seed : String, place : Lists.Place, depotIds : List Int, ui : String }
 
 
 init : Model
 init =
-    { list = Lists.init (Kinds.routes Time.utc (Time.millisToPosix 0)), page = Nothing, sequence = Nothing, plan = Nothing, sheets = Remote.NotAsked, visits = 0 }
+    { list = Lists.init (Kinds.routes Time.utc (Time.millisToPosix 0)), page = Nothing, sequence = Nothing, plan = Nothing, sheets = Remote.NotAsked, visits = 0, ui = Nothing }
 
 
 {-| The message of the page's own Refresh button, for the address now shown.
@@ -102,7 +105,7 @@ enter env route model =
         Route.Plan date depot ->
             let
                 ( plan, cmd ) =
-                    PagePlan.init (env.seed ++ "-" ++ String.fromInt model.visits) date depot
+                    PagePlan.init { seed = env.seed ++ "-" ++ String.fromInt model.visits, zone = env.zone, now = env.now, depotIds = env.depotIds, ui = Maybe.withDefault env.ui model.ui } date depot
             in
             ( { model | plan = Just plan, visits = model.visits + 1 }, Cmd.map PlanMsg cmd, unchanged env )
 
@@ -161,13 +164,13 @@ update env ctx msg model =
             case model.plan of
                 Just plan ->
                     let
-                        ( next, cmd ) =
+                        ( next, cmd, address ) =
                             PagePlan.update ctx inner plan
 
                         out =
                             unchanged env
                     in
-                    ( { model | plan = Just next }, Cmd.map PlanMsg cmd, { out | expired = PagePlan.failure inner } )
+                    ( { model | plan = Just next, ui = Just (PagePlan.savedUi next) }, Cmd.map PlanMsg cmd, { out | expired = PagePlan.failure inner, address = address } )
 
                 Nothing ->
                     ( model, Cmd.none, unchanged env )
@@ -292,3 +295,25 @@ printOne ctx config model =
         , onPrint = config.onPrint
         , onRetry = config.onRetry
         }
+
+
+{-| The keys of the page shown, for the shell.
+-}
+shortcutAttribute : Route -> Model -> Maybe (Html.Attribute Msg)
+shortcutAttribute route model =
+    case ( route, model.plan ) of
+        ( Route.Plan _ _, Just plan ) ->
+            Just (Html.Attributes.map PlanMsg (PagePlan.shortcutAttribute plan))
+
+        _ ->
+            Nothing
+
+
+subscriptions : Route -> Model -> Sub Msg
+subscriptions route model =
+    case ( route, model.plan ) of
+        ( Route.Plan _ _, Just plan ) ->
+            Sub.map PlanMsg (PagePlan.subscription plan)
+
+        _ ->
+            Sub.none

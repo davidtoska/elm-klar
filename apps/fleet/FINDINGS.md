@@ -186,3 +186,11 @@ where, workaround. Slice 1 and 2 only; extend as the app grows.
 - WorkQueue: no library shortfall found. The detail is drawn per record from the app's own `Remote Detail`.
 - Seed and browser: `NF-100003` is the demo order for step 2, but the F8 browser case gives it a new attempt first, so the F14 browser case takes another failed order. An open `failedDelivery` exception whose order was re-attempted from the order page stays open: New attempt is then disabled with "Order is new, not failed". Closing the exception from the order page is not built.
 - Seed: BGO today route `-03` computes a hard `coldChain` or `licence` violation after a change of driver (the new driver's shift moves the departure); reassign refuses it with the rule. The effect of a successful reassign is therefore only covered when the small seed has a free driver the engine accepts (the Go test skips otherwise).
+
+## F15 rest (B21)
+
+- Calendar: the day buttons carry the text of their marks in `aria-label` and `title` only (`"13 unplanned orders"`), the count itself is `aria-hidden` and shows `9+` above nine. The browser case reads the label. No shortfall.
+- Popover: the trigger button gets the id `<popover id>-trigger`; a `Button.id` given in `Popover.trigger` is not used. Documented nowhere; worked around by using the generated id. Library request (docs): say so in Klar.Popover.md.
+- Shortcut: a page-level key (`[`, `]`) reaches the shell only through `AppShell.shortcuts`; Fleet gives the shell the current page's attribute from `RoutePages.shortcutAttribute` and the page's `Shortcut.subscription` from Main. Works with focus on a button or on nothing.
+- Latent bug fixed: `Page.Plan` decoded the answer of `stops/insert` at `route.route.version`; it is `route.version`. "Add selected to route" therefore always showed "The server reply could not be read" until the J1 browser case ran.
+- Remembered depot: the address wins; without `?depot=` the key `depot` of the person's `ui` text is used. Changing the depot select writes the address (the page starts afresh) and saves the merged `ui` object.

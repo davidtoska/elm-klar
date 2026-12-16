@@ -1,4 +1,4 @@
-module Copy.Plan exposing (addedMessage, buildConsequences, buildMessage, publishedMessage, reason, word)
+module Copy.Plan exposing (addedMessage, buildConsequences, buildMessage, publishedMessage, reason, routesMark, unplannedMark, word)
 
 {-| The texts of the day plan (screen 10), in Norwegian and English.
 -}
@@ -127,6 +127,57 @@ word locale key =
         "close" ->
             pick locale "Lukk" "Close"
 
+        "chooseDay" ->
+            pick locale "Velg dag" "Choose a day"
+
+        "newRoute" ->
+            pick locale "Ny rute" "New route"
+
+        "newRouteHint" ->
+            pick locale "Lager en tom ruteutkast for dagen og depotet. Bil og sjåfør kan velges nå eller senere." "Creates an empty draft for this day and depot. Vehicle and driver can be chosen now or later."
+
+        "vehicle" ->
+            pick locale "Bil" "Vehicle"
+
+        "driver" ->
+            pick locale "Sjåfør" "Driver"
+
+        "anyOne" ->
+            pick locale "Velg senere" "Choose later"
+
+        "create" ->
+            pick locale "Lag rute" "Create route"
+
+        "cancel" ->
+            pick locale "Avbryt" "Cancel"
+
+        "minutesTitle" ->
+            pick locale "Minutter per rute" "Minutes per route"
+
+        "minutesLabel" ->
+            pick locale "Planlagte minutter per rute: kjøring, pause og stopp med ventetid" "Planned minutes per route: driving, break, and stops with waiting"
+
+        "minDrive" ->
+            pick locale "Kjøring" "Driving"
+
+        "minBreak" ->
+            pick locale "Pause" "Break"
+
+        "minService" ->
+            pick locale "Stopp og venting" "Stops and waiting"
+
+        "keysHint" ->
+            pick locale "[ forrige dag, ] neste dag" "[ previous day, ] next day"
+
+        "previousKey" ->
+            pick locale "Forrige dag" "Previous day"
+
+        "nextKey" ->
+            pick locale "Neste dag" "Next day"
+
+        "keyGroup" ->
+            pick locale "Dagsplan" "Day plan"
+
         "working" ->
             pick locale "Jobber ..." "Working ..."
 
@@ -192,3 +243,13 @@ addedMessage locale number code position =
     pick locale
         (number ++ " lagt til " ++ code ++ " som stopp " ++ String.fromInt position ++ ".")
         (number ++ " added to " ++ code ++ " as stop " ++ String.fromInt position ++ ".")
+
+
+unplannedMark : Locale -> Int -> String
+unplannedMark locale n =
+    pick locale (String.fromInt n ++ " uplanlagte ordrer") (String.fromInt n ++ " unplanned orders")
+
+
+routesMark : Locale -> Int -> String
+routesMark locale n =
+    pick locale (String.fromInt n ++ " ruter") (String.fromInt n ++ " routes")

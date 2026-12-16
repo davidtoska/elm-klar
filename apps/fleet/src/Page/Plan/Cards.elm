@@ -1,4 +1,4 @@
-module Page.Plan.Cards exposing (Left, Made, Outcome(..), Skipped, card, outcomeBuilt, outcomePublished, outcomeView)
+module Page.Plan.Cards exposing (Left, Made, Outcome(..), Skipped, card, minutesChart, outcomeBuilt, outcomePublished, outcomeView)
 
 {-| The route card and the result panel of the day plan (screen 10).
 -}
@@ -12,10 +12,12 @@ import Json.Decode as D
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
+import Klar.Chart as Chart
 import Klar.Layout as Layout
 import Klar.Progress as Progress
 import Klar.Text as Text
 import Klar.Theme as Theme
+import Time
 import Ui
 
 
@@ -199,3 +201,34 @@ outcomeView ctx onDismiss outcome =
                 , Text.strong (word "skippedList" ++ ": " ++ String.fromInt (List.length skipped))
                 , items (List.map (\s -> s.code ++ ": " ++ Words.reason ctx.locale s.reason) skipped)
                 ]
+
+
+{-| Planned minutes per route as one stacked horizontal bar each: driving, the legal break, and the
+rest of the working time (stops and waiting).
+-}
+minutesChart : Context -> List Routes.Row -> Html msg
+minutesChart ctx routes =
+    let
+        word =
+            Words.word ctx.locale
+
+        total route =
+            (Time.posixToMillis route.plannedEndAt - Time.posixToMillis route.departsAt) // 60000
+
+        service route =
+            max 0 (total route - route.plannedDriveMin - route.plannedBreakMin)
+    in
+    Html.div [ Attr.id "plan-minutes" ]
+        [ Chart.bar
+            [ Chart.categories (List.map .code routes)
+            , Chart.horizontal
+            , Chart.stacked
+            , Chart.unit "min"
+            , Chart.ariaLabel (word "minutesLabel")
+            , Chart.settings ctx.settings
+            ]
+            [ Chart.series (word "minDrive") (List.map (.plannedDriveMin >> toFloat) routes)
+            , Chart.series (word "minBreak") (List.map (.plannedBreakMin >> toFloat) routes)
+            , Chart.series (word "minService") (List.map (service >> toFloat) routes)
+            ]
+        ]

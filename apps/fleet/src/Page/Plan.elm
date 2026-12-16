@@ -1,9 +1,11 @@
-module Page.Plan exposing (Model, Msg, failure, init, overlays, reload, update, view)
+module Page.Plan exposing (Env, failure, init, overlays, reload, savedUi, shortcutAttribute, subscription, update, view)
 
-{-| The day plan (screen 10): the routes of a day as cards with their two load bars, the unplanned
-pool as a table with selection, "Build draft routes" and "Publish all feasible" for the whole day,
-"Add selected to" a route (best position, one call per order) and "Move stops" on a card (the
-dialog of F12). The date is in the address (the links), the depot a select.
+{-| The day plan (screen 10): the routes of a day as cards with their two load bars and a stacked
+chart of their minutes, the unplanned pool as a table with selection, "Build draft routes" and
+"Publish all feasible" for the whole day, "New route", "Add selected to" a route (best position,
+one call per order) and "Move stops" on a card (the dialog of F12). The date is in the address
+(the links, the `[` and `]` keys, a `Calendar` popover with counts), the depot a select that is
+remembered in the person's interface settings. A depot that is not the person's own is read-only.
 -}
 
 import Api exposing (Failure)
@@ -11,98 +13,62 @@ import Api.Routes as Routes
 import Context exposing (Context)
 import Copy.Plan as Words
 import Html exposing (Html)
-import Html.Attributes as Attr
 import Json.Decode as D
 import Json.Encode as E
-import Klar.Alert as Alert
-import Klar.Badge as Badge
-import Klar.Button as Button
-import Klar.Card as Card
 import Klar.ConfirmDialog as ConfirmDialog
-import Klar.Date as Date
-import Klar.EmptyState as EmptyState
-import Klar.Icon as Icon
 import Klar.Ids as Ids
-import Klar.Layout as Layout
+import Klar.Locale as Locale
 import Klar.Overlay as Overlay
-import Klar.Progress as Progress
-import Klar.Remote as Remote exposing (Remote)
-import Klar.RemoteView as RemoteView
+import Klar.Remote as Remote
 import Klar.Select as Select
-import Klar.Settings as Settings
+import Klar.Shortcut as Shortcut
 import Klar.Table as Table
-import Klar.Text as Text
 import Klar.Theme as Theme
 import Klar.Toast as Toast
-import Page.Plan.Cards as Cards exposing (Outcome(..))
+import Page.Plan.Cards as Cards
+import Page.Plan.Types exposing (Day, Model, Msg(..), currentDepot, planPath, shiftDay)
+import Page.Plan.View as View
+import Time
 import Ui
+import Ui.DayControls as DayControls
 import Ui.MoveStops as MoveStops
+import Ui.NewRoute as NewRoute
 
 
-type alias Day =
-    { depotId : Int
-    , routes : List Routes.Row
-    , unplanned : List Api.Order
-    , total : Int
-    }
+{-| What Main knows: a seed for idempotency keys, the zone and clock, the depots the person may
+change (none listed: all) and the interface text the server keeps for the person.
+-}
+type alias Env =
+    { seed : String, zone : Time.Zone, now : Time.Posix, depotIds : List Int, ui : String }
 
 
-type alias Model =
-    { seed : String
-    , counter : Int
-    , attempt : Ui.Attempt
-    , date : String
-    , wanted : Maybe Int
-    , depots : Remote (List Api.Depot)
-    , depot : Select.State Int
-    , day : Remote Day
-    , pool : Table.State Int
-    , target : Select.State Int
-    , build : ConfirmDialog.State
-    , publish : ConfirmDialog.State
-    , outcome : Maybe Outcome
-    , failed : Maybe Failure
-    , toasts : Toast.State Msg
-    , move : MoveStops.Model
-    , queue : List Int
-    , version : Int
-    , busy : Bool
-    }
+init : Env -> String -> Maybe Int -> ( Model, Cmd Msg )
+init env date depot =
+    let
+        seed =
+            env.seed
 
+        wanted =
+            case depot of
+                Just d ->
+                    Just d
 
-type Msg
-    = GotDepots (Result Failure (List Api.Depot))
-    | GotDay Int (Result Failure Day)
-    | Reload
-    | DepotMsg (Select.Msg Int)
-    | PoolMsg Table.Msg
-    | TargetMsg (Select.Msg Int)
-    | AskBuild
-    | BuildMsg ConfirmDialog.Msg
-    | RunBuild
-    | GotBuild (Result Failure Outcome)
-    | AskPublish
-    | PublishMsg ConfirmDialog.Msg
-    | RunPublish
-    | GotPublish (Result Failure Outcome)
-    | CancelDialogs
-    | AddSelected
-    | GotInsert Int String (Result Failure ( Int, Int ))
-    | MoveClick Int
-    | GotMoveDetail Int (Result Failure Routes.Detail)
-    | MoveMsg MoveStops.Msg
-    | MoveCancel
-    | ToastMsg Toast.Msg
-    | Dismiss
+                Nothing ->
+                    rememberedDepot env.ui
 
-
-init : String -> String -> Maybe Int -> ( Model, Cmd Msg )
-init seed date depot =
+        ( controls, controlsCmd ) =
+            DayControls.init env date wanted
+    in
     ( { seed = seed
       , counter = 0
       , attempt = Nothing
       , date = date
-      , wanted = depot
+      , wanted = wanted
+      , depotIds = env.depotIds
+      , ui = env.ui
+      , controls = controls
+      , newRoute = NewRoute.init seed
+      , shortcuts = Shortcut.init
       , depots = Remote.Loading
       , depot = Select.init "plan-depot"
       , day = Remote.Loading
@@ -118,7 +84,7 @@ init seed date depot =
       , version = 0
       , busy = False
       }
-    , Cmd.batch [ Api.get "/api/depots" Api.depotsDecoder GotDepots, loadDay date depot ]
+    , Cmd.batch [ Api.get "/api/depots" Api.depotsDecoder GotDepots, loadDay date wanted, Cmd.map ControlsMsg controlsCmd ]
     )
 
 
@@ -131,11 +97,13 @@ loadDay date depot =
 
 dayDecoder : D.Decoder Day
 dayDecoder =
-    D.map4 Day
+    D.map6 Day
         (D.field "depotId" D.int)
         (D.field "routes" (D.list Routes.rowDecoder))
         (D.field "unplanned" (D.list Api.orderDecoder))
         (D.field "unplannedTotal" D.int)
+        (D.field "vehicles" (D.list NewRoute.crewDecoder))
+        (D.field "drivers" (D.list NewRoute.crewDecoder))
 
 
 reload : Msg
@@ -157,16 +125,6 @@ failure msg =
 
         _ ->
             Nothing
-
-
-currentDepot : Model -> Maybe Int
-currentDepot model =
-    case Select.value model.depot of
-        Just d ->
-            Just d
-
-        Nothing ->
-            model.wanted
 
 
 refreshDay : Model -> ( Model, Cmd Msg )
@@ -191,8 +149,159 @@ depotBody model =
     E.object [ ( "depotId", E.int (currentDepot model |> Maybe.withDefault 0) ) ]
 
 
-update : Context -> Msg -> Model -> ( Model, Cmd Msg )
+{-| The answer carries the address to go to, when a choice of the person changes the day or the depot.
+-}
+update : Context -> Msg -> Model -> ( Model, Cmd Msg, Maybe String )
 update ctx msg model =
+    case msg of
+        ControlsMsg inner ->
+            let
+                ( controls, cmd, chosen ) =
+                    DayControls.update inner model.controls
+            in
+            ( { model | controls = controls }, Cmd.map ControlsMsg cmd, Maybe.map (\day -> planPath day (currentDepot model)) chosen )
+
+        Shift days ->
+            ( model, Cmd.none, Just (planPath (shiftDay days model.date) (currentDepot model)) )
+
+        ShortcutMsg inner ->
+            let
+                ( state, fired ) =
+                    Shortcut.update shortcuts inner model.shortcuts
+            in
+            case fired of
+                Just next ->
+                    update ctx next { model | shortcuts = state }
+
+                Nothing ->
+                    ( { model | shortcuts = state }, Cmd.none, Nothing )
+
+        OpenNewRoute ->
+            let
+                ( newRoute, cmd ) =
+                    NewRoute.open "plan-new-route" model.newRoute
+            in
+            ( { model | newRoute = newRoute }, Cmd.map NewRouteMsg cmd, Nothing )
+
+        NewRouteCancel ->
+            let
+                ( newRoute, cmd ) =
+                    NewRoute.close model.newRoute
+            in
+            ( { model | newRoute = newRoute }, Cmd.map NewRouteMsg cmd, Nothing )
+
+        NewRouteMsg inner ->
+            let
+                ( newRoute, cmd, created ) =
+                    NewRoute.update { depot = currentDepot model |> Maybe.withDefault 0, date = model.date } inner model.newRoute
+
+                next =
+                    { model | newRoute = newRoute }
+            in
+            if created then
+                let
+                    ( refreshed, load ) =
+                        refreshDay next
+                in
+                ( refreshed, Cmd.batch [ Cmd.map NewRouteMsg cmd, load ], Nothing )
+
+            else
+                ( next, Cmd.map NewRouteMsg cmd, Nothing )
+
+        SavedUi (Ok text) ->
+            ( { model | ui = text }, Cmd.none, Nothing )
+
+        SavedUi (Err _) ->
+            ( model, Cmd.none, Nothing )
+
+        DepotMsg _ ->
+            let
+                ( next, cmd ) =
+                    step ctx msg model
+            in
+            case ( Select.value next.depot, Select.value model.depot /= Select.value next.depot ) of
+                ( Just depot, True ) ->
+                    let
+                        ( saved, saveCmd ) =
+                            saveDepot depot next
+                    in
+                    ( saved, Cmd.batch [ cmd, saveCmd ], Just (planPath model.date (Just depot)) )
+
+                _ ->
+                    ( next, cmd, Nothing )
+
+        _ ->
+            let
+                ( next, cmd ) =
+                    step ctx msg model
+            in
+            ( next, cmd, Nothing )
+
+
+{-| The two keys of the page: `[` the day before, `]` the day after.
+-}
+shortcuts : List (Shortcut.Shortcut Msg)
+shortcuts =
+    [ Shortcut.shortcut (Shortcut.char '[') (Words.word Locale.en "keyGroup") (Words.word Locale.en "previousKey") (Shift -1)
+    , Shortcut.shortcut (Shortcut.char ']') (Words.word Locale.en "keyGroup") (Words.word Locale.en "nextKey") (Shift 1)
+    ]
+
+
+shortcutAttribute : Model -> Html.Attribute Msg
+shortcutAttribute model =
+    Shortcut.listen ShortcutMsg shortcuts model.shortcuts
+
+
+subscription : Model -> Sub Msg
+subscription model =
+    Shortcut.subscription ShortcutMsg shortcuts model.shortcuts
+
+
+{-| The interface text as the page last wrote it, for the next visit.
+-}
+savedUi : Model -> String
+savedUi model =
+    model.ui
+
+
+rememberedDepot : String -> Maybe Int
+rememberedDepot ui =
+    D.decodeString (D.field "depot" D.int) ui
+        |> Result.toMaybe
+        |> Maybe.andThen
+            (\d ->
+                if d > 0 then
+                    Just d
+
+                else
+                    Nothing
+            )
+
+
+saveDepot : Int -> Model -> ( Model, Cmd Msg )
+saveDepot depot model =
+    let
+        others =
+            D.decodeString (D.keyValuePairs D.value) model.ui
+                |> Result.withDefault []
+                |> List.filter (\( name, _ ) -> name /= "depot")
+
+        text =
+            E.encode 0 (E.object (( "depot", E.int depot ) :: others))
+
+        body =
+            E.object [ ( "ui", E.string text ) ]
+
+        ( key, next ) =
+            writeKey model "ui" body
+    in
+    ( { next | ui = text }
+    , Api.send "PUT" "/api/preferences/ui" (Just key) (Just body) (D.field "ui" D.string) SavedUi
+    )
+
+
+step : Context -> Msg -> Model -> ( Model, Cmd Msg )
+step ctx msg model =
     case msg of
         GotDepots result ->
             ( { model | depots = Remote.settle model.depots (Result.mapError Api.failureProblem result) }, Cmd.none )
@@ -447,6 +556,9 @@ update ctx msg model =
             in
             ( { model | toasts = toasts }, Cmd.map ToastMsg cmd )
 
+        _ ->
+            ( model, Cmd.none )
+
 
 insertNext : Context -> Model -> Int -> Int -> ( Model, Cmd Msg )
 insertNext _ model routeId orderId =
@@ -464,7 +576,7 @@ insertNext _ model routeId orderId =
             writeKey model "insert" body
 
         decoder =
-            D.map2 Tuple.pair (D.at [ "route", "route", "version" ] D.int) (D.field "position" D.int)
+            D.map2 Tuple.pair (D.at [ "route", "version" ] D.int) (D.field "position" D.int)
     in
     ( next
     , Api.send "POST" ("/api/routes/" ++ String.fromInt routeId ++ "/stops/insert") (Just key) (Just body) decoder (GotInsert routeId number)
@@ -481,195 +593,11 @@ swap result =
             Ok b
 
 
-
--- VIEW
-
-
 overlays : Context -> Model -> List (Overlay.Overlay Msg)
-overlays ctx model =
-    let
-        orders =
-            Remote.toMaybe model.day |> Maybe.map .total |> Maybe.withDefault 0
-
-        word =
-            Words.word ctx.locale
-    in
-    [ ConfirmDialog.view BuildMsg
-        [ ConfirmDialog.message (Words.buildMessage ctx.locale model.date orders)
-        , ConfirmDialog.consequences (Words.buildConsequences ctx.locale)
-        , ConfirmDialog.confirmLabel (word "buildConfirm")
-        , ConfirmDialog.onConfirm RunBuild
-        , ConfirmDialog.onCancel CancelDialogs
-        , ConfirmDialog.settings ctx.settings
-        ]
-        model.build
-        (word "build")
-    , ConfirmDialog.view PublishMsg
-        [ ConfirmDialog.message (word "publish")
-        , ConfirmDialog.confirmLabel (word "publishConfirm")
-        , ConfirmDialog.onConfirm RunPublish
-        , ConfirmDialog.onCancel CancelDialogs
-        , ConfirmDialog.settings ctx.settings
-        ]
-        model.publish
-        (word "publish")
-    , Toast.view ToastMsg [ Toast.settings ctx.settings ] model.toasts
-    , MoveStops.overlay ctx { toMsg = MoveMsg, onCancel = MoveCancel } model.move
-    ]
+overlays =
+    View.overlays
 
 
 view : Context -> List String -> Model -> Html Msg
-view ctx permissions model =
-    let
-        word =
-            Words.word ctx.locale
-
-        canPlan =
-            List.member "route.plan" permissions
-
-        depot =
-            currentDepot model
-
-        link day label =
-            Ui.link ctx.settings (planPath day depot) label
-
-        today =
-            Date.fromPosix (Settings.zone ctx.settings) ctx.now
-
-        shift n =
-            Date.fromIso model.date |> Maybe.map (Date.addDays n >> Date.toIso) |> Maybe.withDefault model.date
-    in
-    Layout.stack [ Layout.gap 4 ]
-        [ Layout.row [ Layout.gap 3, Layout.justifyBetween, Layout.alignCenter, Layout.wrap ]
-            [ Text.title (word "title" ++ " · " ++ Ui.dateText ctx.settings model.date)
-            , Layout.row [ Layout.gap 3, Layout.alignCenter ]
-                [ link (shift -1) (word "previous")
-                , link (Date.toIso today) (word "today")
-                , link (shift 1) (word "next")
-                ]
-            ]
-        , Layout.row [ Layout.gap 3, Layout.alignEnd, Layout.wrap ]
-            (List.concat
-                [ [ depotSelect ctx model ]
-                , if canPlan then
-                    [ Button.view [ Button.primary, Button.id "plan-build", Button.icon Icon.plus, Button.onClick AskBuild, Button.settings ctx.settings ] (word "build")
-                    , Button.view [ Button.secondary, Button.id "plan-publish", Button.onClick AskPublish, Button.settings ctx.settings ] (word "publish")
-                    ]
-
-                  else
-                    []
-                , [ Ui.link ctx.settings ("/print/run-sheets/" ++ model.date ++ "/" ++ String.fromInt (Maybe.withDefault 0 depot)) (word "printAll") ]
-                ]
-            )
-        , case model.failed of
-            Just f ->
-                Ui.failureAlert ctx.settings f
-
-            Nothing ->
-                Html.text ""
-        , Cards.outcomeView ctx Dismiss model.outcome
-        , Html.div [] (RemoteView.view [ RemoteView.id "plan-load", RemoteView.onRetry Reload, RemoteView.settings ctx.settings ] model.day (\day -> dayBody ctx canPlan model day))
-        ]
-
-
-planPath : String -> Maybe Int -> String
-planPath day depot =
-    "/plan/" ++ day ++ (Maybe.map (\d -> "?depot=" ++ String.fromInt d) depot |> Maybe.withDefault "")
-
-
-depotSelect : Context -> Model -> Html Msg
-depotSelect ctx model =
-    Select.view DepotMsg
-        [ Select.label (Words.word ctx.locale "depot")
-        , Select.options (Remote.toMaybe model.depots |> Maybe.withDefault [] |> List.map (\d -> Select.option d.id d.name))
-        , Select.settings ctx.settings
-        ]
-        model.depot
-
-
-dayBody : Context -> Bool -> Model -> Day -> List (Html Msg)
-dayBody ctx canPlan model day =
-    let
-        word =
-            Words.word ctx.locale
-
-        mine =
-            canPlan && not (List.any (\r -> r.status == "x") day.routes)
-    in
-    [ Layout.grid [ Layout.columns 2, Layout.gap 4 ]
-        [ Layout.stack [ Layout.gap 3 ]
-            (Text.heading (word "routes")
-                :: (if List.isEmpty day.routes then
-                        [ Text.muted (word "noRoutes") ]
-
-                    else
-                        List.map (Cards.card ctx mine MoveClick) day.routes
-                   )
-            )
-        , Layout.stack [ Layout.gap 3 ]
-            [ Text.heading (word "pool" ++ " (" ++ String.fromInt day.total ++ ")")
-            , addBar ctx model day
-            , poolTable ctx model day
-            ]
-        ]
-    ]
-
-
-addBar : Context -> Model -> Day -> Html Msg
-addBar ctx model day =
-    let
-        word =
-            Words.word ctx.locale
-
-        drafts =
-            List.filter (\r -> r.status == "draft" || r.status == "published") day.routes
-
-        selected =
-            List.length (Table.selectedIds Ids.int model.pool)
-    in
-    if List.isEmpty drafts then
-        Html.text ""
-
-    else
-        Layout.row [ Layout.gap 3, Layout.alignEnd, Layout.wrap ]
-            [ Select.view TargetMsg
-                [ Select.label (word "addTo")
-                , Select.options (List.map (\r -> Select.option r.id r.code) drafts)
-                , Select.placeholder (word "chooseRoute")
-                , Select.settings ctx.settings
-                ]
-                model.target
-            , Button.view
-                [ Button.primary
-                , Button.id "plan-add-selected"
-                , Button.onClick AddSelected
-                , Button.ariaDisabled (selected == 0 || Select.value model.target == Nothing || model.busy)
-                , Button.settings ctx.settings
-                ]
-                (word "addSelected" ++ " (" ++ String.fromInt selected ++ ")")
-            ]
-
-
-poolTable : Context -> Model -> Day -> Html Msg
-poolTable ctx model day =
-    let
-        word =
-            Words.word ctx.locale
-    in
-    Table.view PoolMsg
-        [ Table.remote (Remote.Loaded day.unplanned)
-        , Table.rowId Ids.int .id
-        , Table.rowLabel .number
-        , Table.columns
-            [ Table.text (Table.columnId "order") (word "colOrder") .number [ Table.minWidth 110 ]
-            , Table.text (Table.columnId "customer") (word "colCustomer") .customer [ Table.minWidth 150 ]
-            , Table.text (Table.columnId "city") (word "colCity") .city []
-            , Table.text (Table.columnId "window") (word "colWindow") (\o -> Ui.windowMinutes o.windowFromMin o.windowToMin) [ Table.minWidth 110 ]
-            , Table.int (Table.columnId "weight") (word "colWeight") (\o -> o.weightG // 1000) [ Table.alignRight, Table.footerSum ]
-            ]
-        , Table.selectable
-        , Table.ariaLabel (word "pool")
-        , Table.emptyState [ EmptyState.title (word "poolEmpty") ]
-        , Table.settings ctx.settings
-        ]
-        model.pool
+view =
+    View.view

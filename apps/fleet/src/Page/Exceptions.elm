@@ -38,8 +38,8 @@ import Klar.Text as Text
 import Klar.Theme as Theme
 import Klar.Toast as Toast
 import Klar.WorkQueue as WorkQueue
+import Page.Exceptions.Facts as Facts exposing (minutesLeft, rowMeta, rowSummary, rowTitle, severityTone)
 import Page.Exceptions.Forms as Forms
-import Time
 import Ui
 import Url.Builder
 
@@ -625,55 +625,6 @@ view config model =
         ]
 
 
-rowTitle : Locale -> Row -> String
-rowTitle locale row =
-    Words.severity locale row.severity ++ " - " ++ Words.kind locale row.kind ++ " - " ++ subject row
-
-
-subject : Row -> String
-subject row =
-    case ( row.orderNumber, row.routeCode ) of
-        ( Just order, _ ) ->
-            order
-
-        ( Nothing, Just route ) ->
-            route
-
-        _ ->
-            row.number
-
-
-rowSummary : Locale -> Row -> String
-rowSummary _ row =
-    String.join " · " (List.filterMap identity [ row.customer, row.routeCode, Just row.depotName ])
-
-
-minutesLeft : Context -> Row -> Int
-minutesLeft ctx row =
-    (Time.posixToMillis row.dueAt - Time.posixToMillis ctx.now) // 60000
-
-
-rowMeta : Context -> Row -> List { text : String, tone : Maybe Theme.Tone }
-rowMeta ctx row =
-    let
-        left =
-            minutesLeft ctx row
-
-        tone =
-            if left < 0 then
-                Just Theme.Danger
-
-            else if left < 30 then
-                Just Theme.Warning
-
-            else
-                Nothing
-    in
-    [ { text = Words.clock ctx.locale left, tone = tone }
-    , { text = Words.status ctx.locale row.status, tone = Nothing }
-    ]
-
-
 detailView : Config -> Model -> Row -> Html Msg
 detailView config model row =
     let
@@ -693,7 +644,7 @@ detailView config model row =
                             , Badge.status (Ui.exceptionTone row.status) (Words.status locale row.status)
                             ]
                       , Text.strong (Words.clock locale (minutesLeft ctx detail.row))
-                      , facts ctx detail
+                      , Facts.facts ctx detail
                       ]
                     , case model.problem of
                         Just f ->
@@ -712,67 +663,6 @@ detailView config model row =
 
                 _ ->
                     Text.muted (Words.word locale "pickOne")
-
-
-severityTone : String -> Theme.Tone
-severityTone severity =
-    case severity of
-        "high" ->
-            Theme.Danger
-
-        "medium" ->
-            Theme.Warning
-
-        _ ->
-            Theme.Neutral
-
-
-facts : Context -> Detail -> Html Msg
-facts ctx detail =
-    let
-        locale =
-            ctx.locale
-
-        row =
-            detail.row
-
-        orderItems =
-            case detail.order of
-                Just order ->
-                    [ DescriptionList.html (Words.word locale "order")
-                        (Link.view [ Link.id "exception-order", Link.settings ctx.settings ] (Link.internal ("/orders/" ++ orderId detail)) (order.number ++ " (" ++ Copy.status locale order.status ++ ")"))
-                    , DescriptionList.text (Words.word locale "recipient") (order.customer ++ ", " ++ order.street ++ ", " ++ order.city)
-                    , DescriptionList.text "" (order.recipientName ++ " " ++ order.recipientPhone ++ " · " ++ Ui.windowMinutes order.windowFromMin order.windowToMin)
-                    , DescriptionList.text (Words.word locale "attempts") (String.fromInt order.failedStops ++ " / " ++ String.fromInt order.maxAttempts)
-                    ]
-
-                Nothing ->
-                    []
-    in
-    DescriptionList.view [ DescriptionList.columns 1, DescriptionList.settings ctx.settings ]
-        (orderItems
-            ++ [ DescriptionList.maybe (Words.word locale "route") row.routeCode
-               , DescriptionList.text (Words.word locale "depot") row.depotName
-               , DescriptionList.text (Words.word locale "assigned") (Maybe.withDefault (Words.word locale "nobody") row.assignedName)
-               ]
-            ++ (if row.status == "resolved" then
-                    [ DescriptionList.text (Words.word locale "resolution") (Words.resolutionName locale row.resolution) ]
-
-                else
-                    []
-               )
-            ++ (if String.isEmpty row.note then
-                    []
-
-                else
-                    [ DescriptionList.text (Words.word locale "note") row.note ]
-               )
-        )
-
-
-orderId : Detail -> String
-orderId detail =
-    Maybe.map (.id >> String.fromInt) detail.order |> Maybe.withDefault ""
 
 
 actions : Config -> Model -> Detail -> List (Html Msg)
