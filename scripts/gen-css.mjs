@@ -88,13 +88,17 @@ export function compact(text, file = 'css') {
 }
 
 // Splits one compact string into pieces of about CHUNK characters, after a `}` or `;` when
-// there is one in the second half of the piece, never inside an escape.
+// there is one in the second half of the piece, and never between the two halves of a
+// surrogate pair (a character outside the BMP, such as an emoji in a `content` value).
+// Escaping for the Elm string happens after the split, in `literal`.
 function chunks(s) {
   const res = [];
   while (s.length > CHUNK) {
     let cut = -1;
     for (let k = CHUNK; k > CHUNK / 2; k--) if (s[k - 1] === '}' || s[k - 1] === ';') { cut = k; break; }
     if (cut < 0) cut = CHUNK;
+    const before = s.charCodeAt(cut - 1);
+    if (before >= 0xd800 && before <= 0xdbff) cut--;
     res.push(s.slice(0, cut));
     s = s.slice(cut);
   }
