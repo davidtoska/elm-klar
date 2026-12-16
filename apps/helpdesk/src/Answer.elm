@@ -1,8 +1,11 @@
 module Answer exposing
-    ( following
+    ( followLink
+    , following
     , fromAudit
     , fromCustomerForm
     , fromCustomers
+    , fromDashboard
+    , fromGuard
     , fromMacros
     , fromNewTicket
     , fromOrganisations
@@ -24,12 +27,15 @@ Split out of Main to keep it small; no behaviour of its own.
 -}
 
 import Api
+import Browser
 import Browser.Navigation as Nav
 import Context exposing (Out)
 import Copy.Session as Copy
+import Klar.AppShell as AppShell
 import Klar.LeaveGuard as LeaveGuard
 import Klar.Remote as Remote
 import Klar.Theme as Theme
+import Live
 import Page.Audit
 import Page.CustomerForm
 import Page.Customers
@@ -218,6 +224,7 @@ resetSession notice model =
         | session = SignedOut notice
         , signIn = Page.SignIn.empty
         , dashboard = Remote.NotAsked
+        , live = Live.init
         , tickets = Page.Tickets.init
         , ticket = Page.Ticket.init (locale model)
         , customers = Page.Customers.init
@@ -243,3 +250,67 @@ unlessExpired error model otherwise =
 
         _ ->
             otherwise
+
+
+followLink : Browser.UrlRequest -> Model -> ( Model, Cmd Msg )
+followLink request model =
+    let
+        ( shell, cmd ) =
+            AppShell.follow request model.shell
+    in
+    ( { model | shell = shell }, Cmd.map ShellMsg cmd )
+
+
+{-| The leave guard answered: when the person gives the work up ("Leave"), the form that held it
+is emptied and the page they chose is shown.
+-}
+fromGuard : LeaveGuard.Msg -> Model -> ( Model, Cmd Msg )
+fromGuard inner model =
+    let
+        l =
+            locale model
+
+        givenUp =
+            LeaveGuard.dirtySources model.guard
+
+        ( guard, cmd, decision ) =
+            LeaveGuard.update inner model.guard
+
+        next =
+            { model | guard = guard }
+    in
+    case decision of
+        Just answer ->
+            ( { next
+                | newTicket =
+                    if List.member TicketFormSource givenUp then
+                        Page.TicketNew.init l
+
+                    else
+                        next.newTicket
+                , customerForm =
+                    if List.member CustomerFormSource givenUp then
+                        Page.CustomerForm.init l
+
+                    else
+                        next.customerForm
+              }
+            , Cmd.batch [ Cmd.map GuardMsg cmd, LeaveGuard.follow Route.href answer guard ]
+            )
+
+        Nothing ->
+            ( next, Cmd.map GuardMsg cmd )
+
+
+fromDashboard : Result Api.Failure Api.Dashboard -> Model -> ( Model, Cmd Msg )
+fromDashboard result model =
+    let
+        settled =
+            ( { model | dashboard = Remote.settle model.dashboard (Result.mapError .problem result) }, Cmd.none )
+    in
+    case result of
+        Err error ->
+            unlessExpired error model settled
+
+        Ok _ ->
+            settled

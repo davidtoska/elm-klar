@@ -1,0 +1,177 @@
+module Load exposing (enter, loadPage, refreshed)
+
+{-| Opening a page: what each route asks the server for, and the live refresh of the pages
+that show tickets. A page the role may not open asks for nothing.
+-}
+
+import Answer exposing (fromAudit, fromCustomers, fromMacros, fromOrganisations, fromQueue, fromSla, fromTickets, fromViews)
+import Api
+import Api.Session as Session
+import Klar.AppShell as AppShell
+import Klar.Remote as Remote
+import Klar.Settings as Settings
+import Page.Audit
+import Page.CustomerForm
+import Page.Customers
+import Page.Macros
+import Page.MyQueue
+import Page.Organisations
+import Page.Sla
+import Page.Ticket
+import Page.TicketNew
+import Page.Tickets
+import Page.Views
+import Route exposing (Route(..))
+import Types exposing (Model, Msg(..), Session(..))
+import View exposing (canDo, context, locale, navigation)
+
+
+enter : Route -> Model -> ( Model, Cmd Msg )
+enter route model0 =
+    let
+        model =
+            { model0
+                | route = route
+                , shell = AppShell.setPage (navigation model0.settings (canDo model0)) (Route.key route) model0.shell
+                , notice = Nothing
+            }
+    in
+    case model.session of
+        SignedIn user ->
+            loadPage user model
+
+        _ ->
+            ( model, Cmd.none )
+
+
+{-| A page the role may not open is not loaded: it shows No access and asks for nothing.
+-}
+loadPage : Session.User -> Model -> ( Model, Cmd Msg )
+loadPage user model =
+    let
+        lacking =
+            Route.permission model.route
+                |> Maybe.map (\permission -> not (List.member permission user.permissions))
+                |> Maybe.withDefault False
+    in
+    if lacking then
+        ( model, Cmd.none )
+
+    else
+        loadAllowed user model
+
+
+loadAllowed : Session.User -> Model -> ( Model, Cmd Msg )
+loadAllowed user model =
+    let
+        l =
+            locale model
+
+        ctx =
+            context model user
+    in
+    case model.route of
+        Dashboard ->
+            ( { model | dashboard = Remote.refresh model.dashboard }, Api.get l "/api/dashboard" Api.dashboard GotDashboard )
+
+        MyQueue ->
+            fromQueue (Page.MyQueue.open l model.myQueue) model
+
+        Macros ->
+            fromMacros (Page.Macros.open model.settings model.macroPage) model
+
+        Views ->
+            fromViews (Page.Views.open model.settings (Page.Tickets.query model.tickets) model.views) model
+
+        Sla ->
+            fromSla (Page.Sla.open model.settings model.sla) model
+
+        Audit ->
+            fromAudit (Page.Audit.open l model.audit) model
+
+        Tickets query ->
+            fromTickets (Page.Tickets.open ctx query model.tickets) model
+
+        Ticket id ->
+            let
+                ( ticket, cmd ) =
+                    Page.Ticket.open ctx id model.ticket
+            in
+            ( { model | ticket = ticket }, Cmd.map TicketMsg cmd )
+
+        NewTicket ->
+            let
+                ( newTicket, cmd ) =
+                    Page.TicketNew.open l model.newTicket
+            in
+            ( { model | newTicket = newTicket }, Cmd.map NewTicketMsg cmd )
+
+        CustomerNew ->
+            openCustomerForm Page.CustomerForm.New model
+
+        CustomerEdit id ->
+            openCustomerForm (Page.CustomerForm.Edit id) model
+
+        Customers query ->
+            fromCustomers (Page.Customers.openList l query model.customers) model
+
+        Customer id ->
+            fromCustomers (Page.Customers.openDetail l id model.customers) model
+
+        Organisations query ->
+            fromOrganisations (Page.Organisations.openList l query model.organisations) model
+
+        Organisation id ->
+            fromOrganisations (Page.Organisations.openDetail l id model.organisations) model
+
+        _ ->
+            ( model, Cmd.none )
+
+
+openCustomerForm : Page.CustomerForm.Target -> Model -> ( Model, Cmd Msg )
+openCustomerForm target model =
+    let
+        ( customerForm, cmd ) =
+            Page.CustomerForm.open (locale model) target model.customerForm
+    in
+    ( { model | customerForm = customerForm }, Cmd.map CustomerFormMsg cmd )
+
+
+{-| The server says these kinds of record changed: the page that shows tickets asks again
+(its rows stay until the answer comes; a ticket page keeps the reply box and its draft).
+-}
+refreshed : List String -> Cmd Msg -> Model -> ( Model, Cmd Msg )
+refreshed entities cmd model =
+    case ( model.session, List.member "ticket" entities ) of
+        ( SignedIn user, True ) ->
+            case model.route of
+                Ticket _ ->
+                    ( model, Cmd.batch [ cmd, Cmd.map TicketMsg (Page.Ticket.refresh (context model user) model.ticket) ] )
+
+                Dashboard ->
+                    reload user cmd model
+
+                MyQueue ->
+                    reload user cmd model
+
+                Tickets address ->
+                    let
+                        ( next, more ) =
+                            fromTickets (Page.Tickets.refresh (context model user) address model.tickets) model
+                    in
+                    ( next, Cmd.batch [ cmd, more ] )
+
+                _ ->
+                    ( model, cmd )
+
+        _ ->
+            ( model, cmd )
+
+
+reload : Session.User -> Cmd Msg -> Model -> ( Model, Cmd Msg )
+reload user cmd model =
+    let
+        ( next, more ) =
+            loadPage user model
+    in
+    ( next, Cmd.batch [ cmd, more ] )

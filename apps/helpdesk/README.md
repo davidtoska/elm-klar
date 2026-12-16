@@ -19,6 +19,8 @@ S16 (collision): a banner names who else is on the ticket and who has a draft; a
 
 S14 (conversation and composer): the ticket page reads like a support tool: Conversation and SLA tabs, message cards by kind with day dividers, the last 50 messages with paging to earlier ones, long forwarded customer mails cut with Show more, and a reply box with Public reply / Internal note, macros (`m`, previewed by the server in the customer's first name), a split Send with the status to set, `Ctrl+Enter`, and a server draft ("Draft saved 10:42") that survives a reload.
 
+S19 (live updates): the page asks `GET /api/changes?since=` every 10 s while the tab is visible; when tickets changed, the dashboard, My queue, the ticket list (rows only) and the open ticket (detail only, the reply box and its draft stay) ask again and keep their old rows until the answer arrives. The header has a Live mark that pauses the polls, a bell (unread count from `GET /api/notifications`, the newest ten in a popover, each linking to its ticket) and, after two failed polls, an offline banner with Try again. With `--demo` the Demo menu has Simulate new ticket and, on a ticket, Simulate a customer rating (`POST /api/demo/new-ticket`, `/api/demo/csat`). `--simulate --simulate-interval 300ms` makes the desk move; the browser file `scripts/browser-live.test.mjs` (C16, L1 to L4) starts its own server that way. The ticker and the handlers share `insertTicket` and `recordRating` (`server/ticket_make.go`).
+
 ## Run
 
 From the repository root, install the root tools once (`npm install`), then:

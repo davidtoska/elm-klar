@@ -8,7 +8,7 @@ one port keeps the preferences in `localStorage` (`public/boot.js`).
 
 -}
 
-import Answer exposing (following, fromAudit, fromCustomerForm, fromCustomers, fromMacros, fromNewTicket, fromOrganisations, fromQueue, fromSla, fromTickets, fromViews, resetSession, staying, syncGuard, unlessExpired, withExpiry)
+import Answer exposing (followLink, following, fromAudit, fromCustomerForm, fromCustomers, fromDashboard, fromGuard, fromMacros, fromNewTicket, fromOrganisations, fromQueue, fromSla, fromTickets, fromViews, resetSession, staying, syncGuard, unlessExpired, withExpiry)
 import Api
 import Api.Session as Session
 import Browser
@@ -26,6 +26,8 @@ import Klar.Remote as Remote
 import Klar.Settings as Settings
 import Klar.Shortcut as Shortcut
 import Klar.Theme as Theme
+import Live
+import Load exposing (enter, refreshed)
 import Page.Audit
 import Page.CustomerForm
 import Page.Customers
@@ -103,6 +105,7 @@ init flags url key =
       , customerForm = Page.CustomerForm.init Locale.en
       , guard = LeaveGuard.initAt "leave-dialog" key Route.fromUrl url
       , notice = Nothing
+      , live = Live.init
       , pageSeed = flags.seed
       , writes = 0
       }
@@ -112,121 +115,6 @@ init flags url key =
         , Task.map2 Clock Time.here Time.now |> Task.perform identity
         ]
     )
-
-
-enter : Route -> Model -> ( Model, Cmd Msg )
-enter route model0 =
-    let
-        model =
-            { model0
-                | route = route
-                , shell = AppShell.setPage (navigation model0.settings (canDo model0)) (Route.key route) model0.shell
-                , notice = Nothing
-            }
-    in
-    case model.session of
-        SignedIn user ->
-            loadPage user model
-
-        _ ->
-            ( model, Cmd.none )
-
-
-{-| A page the role may not open is not loaded: it shows No access and asks for nothing.
--}
-loadPage : Session.User -> Model -> ( Model, Cmd Msg )
-loadPage user model =
-    let
-        lacking =
-            Route.permission model.route
-                |> Maybe.map (\permission -> not (List.member permission user.permissions))
-                |> Maybe.withDefault False
-    in
-    if lacking then
-        ( model, Cmd.none )
-
-    else
-        loadAllowed user model
-
-
-loadAllowed : Session.User -> Model -> ( Model, Cmd Msg )
-loadAllowed user model =
-    let
-        l =
-            locale model
-
-        ctx =
-            context model user
-    in
-    case model.route of
-        Dashboard ->
-            ( { model | dashboard = Remote.refresh model.dashboard }, Api.get l "/api/dashboard" Api.dashboard GotDashboard )
-
-        MyQueue ->
-            fromQueue (Page.MyQueue.open l model.myQueue) model
-
-        Macros ->
-            fromMacros (Page.Macros.open model.settings model.macroPage) model
-
-        Views ->
-            fromViews (Page.Views.open model.settings (Page.Tickets.query model.tickets) model.views) model
-
-        Sla ->
-            fromSla (Page.Sla.open model.settings model.sla) model
-
-        Audit ->
-            fromAudit (Page.Audit.open l model.audit) model
-
-        Tickets query ->
-            fromTickets (Page.Tickets.open ctx query model.tickets) model
-
-        Ticket id ->
-            let
-                ( ticket, cmd ) =
-                    Page.Ticket.open ctx id model.ticket
-            in
-            ( { model | ticket = ticket }, Cmd.map TicketMsg cmd )
-
-        NewTicket ->
-            let
-                ( newTicket, cmd ) =
-                    Page.TicketNew.open l model.newTicket
-            in
-            ( { model | newTicket = newTicket }, Cmd.map NewTicketMsg cmd )
-
-        CustomerNew ->
-            openCustomerForm Page.CustomerForm.New model
-
-        CustomerEdit id ->
-            openCustomerForm (Page.CustomerForm.Edit id) model
-
-        Customers query ->
-            fromCustomers (Page.Customers.openList l query model.customers) model
-
-        Customer id ->
-            fromCustomers (Page.Customers.openDetail l id model.customers) model
-
-        Organisations query ->
-            fromOrganisations (Page.Organisations.openList l query model.organisations) model
-
-        Organisation id ->
-            fromOrganisations (Page.Organisations.openDetail l id model.organisations) model
-
-        _ ->
-            ( model, Cmd.none )
-
-
-
--- WHAT A PAGE ANSWERS
-
-
-openCustomerForm : Page.CustomerForm.Target -> Model -> ( Model, Cmd Msg )
-openCustomerForm target model =
-    let
-        ( customerForm, cmd ) =
-            Page.CustomerForm.open (locale model) target model.customerForm
-    in
-    ( { model | customerForm = customerForm }, Cmd.map CustomerFormMsg cmd )
 
 
 {-| Go to a page of the application, asking first when a form holds unsaved work.
@@ -260,7 +148,7 @@ signedIn user model =
             else
                 enter model.route next
     in
-    ( entered, Cmd.batch [ cmd, keepLocally entered.settings ] )
+    ( entered, Cmd.batch [ cmd, keepLocally entered.settings, Cmd.map LiveMsg (Live.start (locale entered)) ] )
 
 
 {-| The preferences in `localStorage`: the sign-in page reads them before anyone is known.
@@ -307,38 +195,7 @@ update msg model =
             followLink request model
 
         GuardMsg inner ->
-            let
-                givenUp =
-                    LeaveGuard.dirtySources model.guard
-
-                ( guard, cmd, decision ) =
-                    LeaveGuard.update inner model.guard
-
-                next =
-                    { model | guard = guard }
-            in
-            case decision of
-                Just answer ->
-                    -- "Leave": the work is given up here, then the page the person chose is shown.
-                    ( { next
-                        | newTicket =
-                            if List.member TicketFormSource givenUp then
-                                Page.TicketNew.init l
-
-                            else
-                                next.newTicket
-                        , customerForm =
-                            if List.member CustomerFormSource givenUp then
-                                Page.CustomerForm.init l
-
-                            else
-                                next.customerForm
-                      }
-                    , Cmd.batch [ Cmd.map GuardMsg cmd, LeaveGuard.follow Route.href answer guard ]
-                    )
-
-                Nothing ->
-                    ( next, Cmd.map GuardMsg cmd )
+            fromGuard inner model
 
         ShellMsg inner ->
             let
@@ -454,6 +311,24 @@ update msg model =
             in
             ( { model | demoMenu = menu }, Cmd.map DemoMenuMsg cmd )
 
+        LiveMsg inner ->
+            let
+                ( live, cmd, out ) =
+                    Live.update l model.pageSeed inner model.live
+
+                next =
+                    { model | live = live }
+            in
+            case out of
+                Live.Quiet ->
+                    ( next, Cmd.map LiveMsg cmd )
+
+                Live.Expired ->
+                    withExpiry (Cmd.map LiveMsg cmd) next
+
+                Live.Refresh entities ->
+                    refreshed entities (Cmd.map LiveMsg cmd) next
+
         TicketsMsg inner ->
             withContext model
                 (\ctx ->
@@ -527,16 +402,7 @@ update msg model =
             fromCustomerForm (Page.CustomerForm.update l (seed model) inner model.customerForm) model
 
         GotDashboard result ->
-            let
-                settled =
-                    ( { model | dashboard = Remote.settle model.dashboard (Result.mapError .problem result) }, Cmd.none )
-            in
-            case result of
-                Err error ->
-                    unlessExpired error model settled
-
-                Ok _ ->
-                    settled
+            fromDashboard result model
 
         RetryDashboard ->
             enter model.route model
@@ -558,15 +424,6 @@ update msg model =
 
         DismissNotice ->
             ( { model | notice = Nothing }, Cmd.none )
-
-
-followLink : Browser.UrlRequest -> Model -> ( Model, Cmd Msg )
-followLink request model =
-    let
-        ( shell, cmd ) =
-            AppShell.follow request model.shell
-    in
-    ( { model | shell = shell }, Cmd.map ShellMsg cmd )
 
 
 {-| A change of language, mode or density: kept in `localStorage` at once and sent to the
@@ -595,6 +452,12 @@ subscriptions : Model -> Sub Msg
 subscriptions model =
     Sub.batch
         [ Time.every 60000 Tick
+        , case model.session of
+            SignedIn _ ->
+                Sub.map LiveMsg (Live.subscriptions model.live)
+
+            _ ->
+                Sub.none
         , Shortcut.subscription ShortcutMsg (shortcuts model) model.shortcuts
         , case model.route of
             Ticket _ ->

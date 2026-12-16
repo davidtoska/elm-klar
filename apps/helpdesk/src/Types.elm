@@ -16,6 +16,7 @@ import Klar.Remote exposing (Remote)
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Shortcut as Shortcut
 import Klar.Theme as Theme
+import Live
 import Page.Audit
 import Page.CustomerForm
 import Page.Customers
@@ -84,6 +85,7 @@ type alias Model =
     , customerForm : Page.CustomerForm.State
     , guard : LeaveGuard.Guard Source Route
     , notice : Maybe ( Theme.Tone, String )
+    , live : Live.State
     , pageSeed : String
     , writes : Int
     }
@@ -102,6 +104,7 @@ type Msg
     | SignedOutDone (Result Api.Failure ())
     | UserMenuMsg Menu.Msg
     | DemoMenuMsg Menu.Msg
+    | LiveMsg Live.Msg
     | TicketsMsg Page.Tickets.Msg
     | TicketMsg Page.Ticket.Msg
     | CustomersMsg Page.Customers.Msg

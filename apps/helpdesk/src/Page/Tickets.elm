@@ -1,4 +1,4 @@
-module Page.Tickets exposing (Msg, Options, State, fields, init, open, overlays, query, update, view)
+module Page.Tickets exposing (Msg, Options, State, fields, init, open, overlays, query, refresh, update, view)
 
 {-| The ticket list: filter bar, saved views, table, bulk actions and export over one
 `ServerList`, its query in the address. The list waits for the options of its filters
@@ -196,6 +196,18 @@ open context address state =
                 follow context address (ServerList.savedViews state.list) plan loading
         in
         ( next, Cmd.batch [ cmd, loads ], out )
+
+
+{-| A live update: the rows of the list are asked for again at the same query. The filters,
+the views and any open dialog are left alone.
+-}
+refresh : Context -> String -> State -> ( State, Cmd Msg, Maybe Out )
+refresh context address state =
+    if state.ready then
+        follow context address (ServerList.savedViews state.list) (ServerList.refresh state.list) state
+
+    else
+        ( state, Cmd.none, Nothing )
 
 
 {-| Everything the filters need has answered (or failed): the first request can go.

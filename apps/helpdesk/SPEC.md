@@ -58,6 +58,13 @@ intake). Customer satisfaction (CSAT) is shown read-only on the ticket; agents d
 Also: a search and command palette (`Ctrl+K`, API `/api/search`), and the Norwegian and
 English copy for every text.
 
+### Live updates (S19, 16 Dec 2026: built)
+
+- Poll: `GET /api/changes?since=<audit id>` every 10 s while the tab is visible and Live is not paused; the first answer only sets the position. Entity `ticket` refreshes the dashboard, My queue, the ticket list and the open ticket; `notification` refreshes the bell. A page with a form or dialog (customers, macros, SLA, views) is not refreshed.
+- Live mark (`#live-mark`): pauses and resumes the polls. Bell (`#bell-trigger`, unread count in `#bell-unread`, list `#bell-list`, newest ten, kinds assigned, customerReply, slaBreached, badRating). Offline banner (`#offline-banner`) after two failed polls; Try again polls at once.
+- Demo menu (only with `--demo`, permission `demo.simulate`): Simulate new ticket (anywhere), and on a ticket Simulate a customer reply, Simulate a customer rating (cycles 5, 4, 2, 3, 1; only a solved ticket takes it) and Simulate Jonas replying here.
+- Reading a notification does not mark it read yet: that is S27.
+
 ## Data model (SQLite)
 
 - `users` (role, role_name, hash, active, availability, capacity, signature, last_assigned_at), `klar_sessions` (token hash, expiry; kept by klar-go)

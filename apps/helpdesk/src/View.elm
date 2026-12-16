@@ -10,6 +10,7 @@ import Context exposing (Context)
 import Copy
 import Copy.Collision
 import Copy.Customers as Copy
+import Copy.Live
 import Copy.Session as Copy
 import Html exposing (Html)
 import Klar
@@ -25,6 +26,7 @@ import Klar.Settings as Settings exposing (Settings)
 import Klar.Shortcut as Shortcut
 import Klar.SideNav as SideNav
 import Klar.Text as Text
+import Live
 import Page.Audit
 import Page.CustomerForm
 import Page.Customers
@@ -232,8 +234,14 @@ shellView model user =
             (AppShell.brandLink { name = Copy.appName, href = Route.href Dashboard, logo = Just (Icon.sized Icon.Large Icon.inbox) })
         , AppShell.sidebar (AppShell.sideNav ShellMsg [ SideNav.entries (navigation model.settings (canDo model)) ] model.shell)
         , AppShell.searchPlaceholder (Copy.searchTickets l)
-        , AppShell.actions (demoMenu model user)
+        , AppShell.actions (Html.map LiveMsg (Live.mark model.settings model.live) :: Html.map LiveMsg (Live.bell model.settings model.live) :: demoMenu model user)
         , AppShell.userName user.name
+        , case Live.offlineBanner model.settings model.live of
+            Just banner ->
+                AppShell.banner (Html.map LiveMsg banner)
+
+            Nothing ->
+                AppShell.banner (Html.text "")
         , AppShell.userRole (Copy.roleName l user.role)
         , AppShell.userMenu
             (Menu.view UserMenuMsg
@@ -265,7 +273,8 @@ shellView model user =
         , AppShell.contentMaxWidth 1400
         , AppShell.overlays
             (LeaveGuard.view GuardMsg [ LeaveGuard.settings model.settings ] model.guard
-                :: (case model.route of
+                :: List.map (Overlay.map LiveMsg) (Live.overlays model.settings model.live)
+                ++ (case model.route of
                         Tickets _ ->
                             Page.Tickets.overlays model.settings model.tickets |> List.map (Overlay.map TicketsMsg)
 
@@ -283,9 +292,9 @@ shellView model user =
         [ page model user ]
 
 
-{-| The demo menu (only with --demo, for someone who may simulate, on a ticket): the
-customer writes, or Jonas starts replying. Without `GET /api/demo-users` answering there is
-no menu at all.
+{-| The demo menu (only with --demo, for someone who may simulate): a customer writes in; on a
+ticket the customer replies or rates it, or Jonas starts replying. Without
+`GET /api/demo-users` answering there is no menu at all.
 -}
 demoMenu : Model -> Api.User -> List (Html Msg)
 demoMenu model user =
@@ -295,27 +304,30 @@ demoMenu model user =
 
         jonas =
             List.filter (\d -> d.email == "agent2@helpdesk.test" && d.email /= user.email) model.demoUsers
-    in
-    case model.route of
-        Ticket _ ->
-            if List.isEmpty model.demoUsers || not (canDo model "demo.simulate") then
-                []
 
-            else
-                [ Menu.view DemoMenuMsg
-                    [ Menu.label (Copy.Collision.demoMenu l)
-                    , Menu.alignEnd
-                    , Menu.items
-                        (Menu.item (Copy.Collision.demoCustomerReply l) (TicketMsg Page.Ticket.demoCustomerReply)
-                            :: List.map (\d -> Menu.item (Copy.Collision.demoPresence l d.name) (TicketMsg (Page.Ticket.demoPresence d.id))) jonas
-                        )
-                    , Menu.settings model.settings
+        onTicket =
+            case model.route of
+                Ticket id ->
+                    [ Menu.item (Copy.Collision.demoCustomerReply l) (TicketMsg Page.Ticket.demoCustomerReply)
+                    , Menu.item (Copy.Live.demoCsat l) (LiveMsg (Live.demoCsat id))
                     ]
-                    model.demoMenu
-                ]
+                        ++ List.map (\d -> Menu.item (Copy.Collision.demoPresence l d.name) (TicketMsg (Page.Ticket.demoPresence d.id))) jonas
 
-        _ ->
-            []
+                _ ->
+                    []
+    in
+    if List.isEmpty model.demoUsers || not (canDo model "demo.simulate") then
+        []
+
+    else
+        [ Menu.view DemoMenuMsg
+            [ Menu.label (Copy.Collision.demoMenu l)
+            , Menu.alignEnd
+            , Menu.items (Menu.item (Copy.Live.demoNewTicket l) (LiveMsg Live.demoNewTicket) :: onTicket)
+            , Menu.settings model.settings
+            ]
+            model.demoMenu
+        ]
 
 
 page : Model -> Api.User -> Html Msg

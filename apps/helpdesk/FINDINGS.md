@@ -261,3 +261,13 @@ where, and the application workaround.
 - `Select.Option` has no accessor for its id or label, so a page that needs the label of a chosen option keeps its own list (`knownOrgs`, `known` customers).
 - `klar-lint` h1-inside-remote is a text heuristic: a function that contains both `RemoteView.view` and `PageHeader.view` is flagged even when the header is outside; the remote part was moved into its own function.
 - A form kept across a lost session needs the app to keep the page state through `resetSession`; no library help.
+
+## Slice S19, client half (run B22, 16 Dec 2026)
+
+- Indicator.count around Button.iconOnly worked as documented: the bell stays the same element at zero and keeps the keyboard focus when the count changes (asserted in L1). It lives inside Popover.customTrigger, whose `<id>-trigger` id is the bell's (`bell-trigger`).
+- AppShell's search is a button (the palette is S20), so C16's "focus stays in a search field" is asserted on the ticket list's search input; the dashboard half has no focus to keep.
+- A live refresh must not run a page's `open`: Tickets.open re-asks six lookups and resets the views, Ticket.open sends presence "viewing" and would drop "replying". The pages got `Tickets.refresh` (rows only) and `Ticket.refresh` (detail only; `Composer.load` leaves a draft alone). Doing it with `open` made J8b (save a view) fail when a poll landed mid-dialog.
+- Main.elm: the page-opening code moved to `Load.elm`, the guard and dashboard answers to `Answer.elm`; Main is 471 lines.
+- `AppShell.banner` has no "none": the app passes an empty text when there is no banner.
+- The poll period is fixed at 10 s (COMMON 1.17), so the live browser cases wait 10 to 30 s each; there is no way to shorten it for a test short of a flag, which the rules do not allow.
+

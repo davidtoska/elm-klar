@@ -376,48 +376,13 @@ func createTicket(c *Ctx) (any, error) {
 	if err := c.requireMember(in.QueueID); err != nil {
 		return nil, err
 	}
-	env, err := loadSlaEnv(c.DB)
+	id, err := insertTicket(c.DB, c.Now(), newTicketRow{
+		subject: in.Subject, priority: in.Priority, channel: in.Channel, body: strings.TrimSpace(in.Body),
+		queue: in.QueueID, customer: in.CustomerID, assignee: in.AssigneeID,
+		answered: in.Channel == "phone" || in.Channel == "chat", // answered live: first response met
+		who:      userActor(c.User), cause: c.cause,
+	})
 	if err != nil {
-		return nil, err
-	}
-	now := c.Now()
-	var cname string
-	var orgID int64
-	if err = c.DB.QueryRow(`SELECT name,org_id FROM customers WHERE id=?`, in.CustomerID).Scan(&cname, &orgID); err != nil {
-		return nil, err
-	}
-	// A phone or chat ticket made by staff was answered live: its first response is met.
-	var answered any
-	if in.Channel == "phone" || in.Channel == "chat" {
-		answered = stamp(now)
-	}
-	day, hour, weekday := deriveDays(now)
-	res, err := c.DB.Exec(`INSERT INTO tickets(subject,status,priority,queue_id,assignee_id,customer_id,channel,created_at,updated_at,first_response_due,resolution_due,first_responded_at,
-	  org_id,status_since,last_customer_message_at,created_day,created_hour,created_weekday) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		in.Subject, "new", in.Priority, in.QueueID, in.AssigneeID, in.CustomerID, in.Channel,
-		stamp(now), stamp(now), stamp(now), stamp(now), answered, orgID, stamp(now), stamp(now), day, hour, weekday)
-	if err != nil {
-		return nil, err
-	}
-	id, _ := res.LastInsertId()
-	if err = applySLA(c.DB, env, id, now, slaChange{replan: true, who: userActor(c.User), cause: c.cause}); err != nil {
-		return nil, err
-	}
-	if err = c.event(id, "created", "", "new"); err != nil {
-		return nil, err
-	}
-	if in.AssigneeID != nil {
-		if err = c.event(id, "assignee", "none", idText(in.AssigneeID)); err != nil {
-			return nil, err
-		}
-	}
-	if answered != nil {
-		if err = c.event(id, "sla.met", "", "firstResponse"); err != nil {
-			return nil, err
-		}
-	}
-	if _, err = c.DB.Exec(`INSERT INTO messages(ticket_id,author_kind,author_id,author_name,internal,body,created_at) VALUES(?,?,?,?,?,?,?)`,
-		id, "customer", in.CustomerID, cname, 0, strings.TrimSpace(in.Body), stamp(now)); err != nil {
 		return nil, err
 	}
 	if err = c.setTagsLogged(id, in.Tags); err != nil {

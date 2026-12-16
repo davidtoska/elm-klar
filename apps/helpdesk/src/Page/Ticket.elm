@@ -1,4 +1,4 @@
-module Page.Ticket exposing (Msg, State, blurComposer, demoCustomerReply, demoPresence, init, open, openMacros, overlays, resized, sendShortcut, subscriptions, update, view)
+module Page.Ticket exposing (Msg, State, blurComposer, demoCustomerReply, demoPresence, init, open, openMacros, overlays, refresh, resized, sendShortcut, subscriptions, update, view)
 
 {-| The ticket screen: the header with its actions, tabs (Conversation, SLA, History,
 Related) on the left and the side column on the right. The conversation lives in
@@ -186,6 +186,18 @@ demoCustomerReply =
 demoPresence : Int -> Msg
 demoPresence =
     DemoPresence
+
+
+{-| A live update: the ticket is fetched again and the page follows it; the reply box, its
+draft and the properties being edited stay as they are (`Composer.load`).
+-}
+refresh : Context -> State -> Cmd Msg
+refresh context state =
+    if state.id == 0 then
+        Cmd.none
+
+    else
+        fetch (Context.locale context) state.id
 
 
 fetch : Locale -> Int -> Cmd Msg

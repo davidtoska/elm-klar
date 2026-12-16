@@ -178,32 +178,8 @@ func stepNewTicket(db DB, now time.Time, rng *rand.Rand, anyone bool) error {
 // newCustomerTicket is a ticket that arrives from a customer: the demo route and the
 // ticker make it the same way. It answers the new ticket's id.
 func newCustomerTicket(db DB, now time.Time, customer, queue int64, priority, channel, subject, body string) (int64, error) {
-	env, err := loadSlaEnv(db)
+	id, err := insertTicket(db, now, newTicketRow{subject: subject, priority: priority, channel: channel, body: body, queue: queue, customer: customer})
 	if err != nil {
-		return 0, err
-	}
-	var cname string
-	var orgID int64
-	if err = db.QueryRow(`SELECT name,org_id FROM customers WHERE id=?`, customer).Scan(&cname, &orgID); err != nil {
-		return 0, err
-	}
-	n := stamp(now)
-	day, hour, weekday := deriveDays(now)
-	res, err := db.Exec(`INSERT INTO tickets(subject,status,priority,queue_id,assignee_id,customer_id,channel,created_at,updated_at,first_response_due,resolution_due,
-	  org_id,status_since,last_customer_message_at,created_day,created_hour,created_weekday) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		subject, "new", priority, queue, nil, customer, channel, n, n, n, n, orgID, n, n, day, hour, weekday)
-	if err != nil {
-		return 0, err
-	}
-	id, _ := res.LastInsertId()
-	if err = applySLA(db, env, id, now, slaChange{replan: true, who: actor{name: cname}}); err != nil {
-		return 0, err
-	}
-	if err = addEvent(db, id, now, actor{name: cname}, "created", "", "new", ""); err != nil {
-		return 0, err
-	}
-	if _, err = db.Exec(`INSERT INTO messages(ticket_id,author_kind,author_id,author_name,internal,body,created_at) VALUES(?,?,?,?,?,?,?)`,
-		id, "customer", customer, cname, 0, body, n); err != nil {
 		return 0, err
 	}
 	return id, systemAudit(db, now, "ticket.create", id, subject)
@@ -336,16 +312,10 @@ func stepCsat(db DB, now time.Time, rng *rand.Rand, anyone bool) error {
 	return rateTicket(db, now, id, score, "")
 }
 
-// rateTicket records the customer's rating (the demo route and the ticker share it) and
-// tells the assignee about a bad one.
+// rateTicket records the customer's rating for the ticker.
 func rateTicket(db DB, now time.Time, id int64, score int, comment string) error {
-	if _, err := db.Exec(`UPDATE tickets SET csat=?,csat_comment=?,updated_at=?,version=version+1 WHERE id=?`, score, comment, stamp(now), id); err != nil {
+	if err := recordRating(db, now, id, score, comment); err != nil {
 		return err
-	}
-	if score <= 2 {
-		if err := notifyTicket(db, now, id, 0, "badRating", fmt.Sprint(score)); err != nil {
-			return err
-		}
 	}
 	return systemAudit(db, now, "ticket.rated", id, fmt.Sprintf("Customer rated %d of 5", score))
 }
@@ -462,13 +432,8 @@ func demoCsat(c *Ctx) (any, error) {
 }
 
 func rateTicketAs(c *Ctx, id int64, score int, comment string) error {
-	if _, err := c.DB.Exec(`UPDATE tickets SET csat=?,csat_comment=?,updated_at=?,version=version+1 WHERE id=?`, score, comment, stamp(c.Now()), id); err != nil {
+	if err := recordRating(c.DB, c.Now(), id, score, comment); err != nil {
 		return err
-	}
-	if score <= 2 {
-		if err := notifyTicket(c.DB, c.Now(), id, 0, "badRating", fmt.Sprint(score)); err != nil {
-			return err
-		}
 	}
 	return c.Audit("demo.csat", "ticket", id, fmt.Sprintf("Simulated rating %d of 5", score), nil)
 }
