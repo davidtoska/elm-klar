@@ -207,7 +207,8 @@
         "apps/pulse/scripts/browser-observe.test.mjs",
         "apps/pulse/scripts/browser-logs.test.mjs",
         "apps/pulse/scripts/browser-alerts.test.mjs",
-        "apps/pulse/scripts/browser-incidents.test.mjs"
+        "apps/pulse/scripts/browser-incidents.test.mjs",
+        "apps/pulse/scripts/browser-rules.test.mjs"
       ]
     },
     {

@@ -13,6 +13,7 @@ import Klar.Settings as Settings exposing (Settings)
 import Klar.Shortcut as Shortcut
 import Klar.Theme as Theme
 import Page.AlertRule as AlertRule
+import Page.AlertRuleForm as AlertRuleForm
 import Page.AlertRules as AlertRules
 import Page.Incident as Incident
 import Page.Incidents as Incidents
@@ -39,6 +40,7 @@ type Page
     | LogsPage Logs.Model
     | AlertRulesPage AlertRules.Model
     | AlertRulePage AlertRule.Model
+    | RuleFormPage AlertRuleForm.Model
     | SilencesPage Silences.Model
     | IncidentsPage Incidents.Model
     | IncidentPage Incident.Model
@@ -54,6 +56,7 @@ type Msg
     | LogsMsg Logs.Msg
     | AlertRulesMsg AlertRules.Msg
     | AlertRuleMsg AlertRule.Msg
+    | RuleFormMsg AlertRuleForm.Msg
     | SilencesMsg Silences.Msg
     | IncidentsMsg Incidents.Msg
     | IncidentMsg Incident.Msg
@@ -93,6 +96,12 @@ open ctx route query =
 
         Route.AlertRule id ->
             AlertRule.init ctx id |> step AlertRulePage AlertRuleMsg
+
+        Route.AlertRuleNew ->
+            AlertRuleForm.init ctx Nothing query |> step RuleFormPage RuleFormMsg
+
+        Route.AlertRuleEdit id ->
+            AlertRuleForm.init ctx (Just id) query |> step RuleFormPage RuleFormMsg
 
         Route.Silences ->
             Silences.init ctx query |> step SilencesPage SilencesMsg
@@ -181,6 +190,9 @@ update ctx msg page =
         ( AlertRuleMsg inner, AlertRulePage model ) ->
             AlertRule.update ctx inner model |> step AlertRulePage AlertRuleMsg
 
+        ( RuleFormMsg inner, RuleFormPage model ) ->
+            AlertRuleForm.update ctx inner model |> step RuleFormPage RuleFormMsg
+
         ( SilencesMsg inner, SilencesPage model ) ->
             Silences.update ctx inner model |> step SilencesPage SilencesMsg
 
@@ -213,6 +225,9 @@ isDirty page =
     case page of
         FormPage model ->
             Form.isDirty model.form
+
+        RuleFormPage model ->
+            AlertRuleForm.isDirty model
 
         _ ->
             False
@@ -261,6 +276,9 @@ view ctx page =
 
         AlertRulePage model ->
             Just (mapParts AlertRuleMsg (AlertRule.view ctx model))
+
+        RuleFormPage model ->
+            Just (mapParts RuleFormMsg (AlertRuleForm.view ctx model))
 
         SilencesPage model ->
             Just (mapParts SilencesMsg (Silences.view ctx model))

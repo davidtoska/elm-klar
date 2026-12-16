@@ -22,6 +22,8 @@ type Route
     | Logs
     | AlertRules
     | AlertRule Int
+    | AlertRuleNew
+    | AlertRuleEdit Int
     | Silences
     | Incidents
     | Incident Int
@@ -48,6 +50,8 @@ parser =
         , Parser.map Simulator (Parser.s "simulator")
         , Parser.map Logs (Parser.s "logs")
         , Parser.map AlertRules (Parser.s "alert-rules")
+        , Parser.map AlertRuleNew (Parser.s "alert-rules" </> Parser.s "new")
+        , Parser.map AlertRuleEdit (Parser.s "alert-rules" </> Parser.int </> Parser.s "edit")
         , Parser.map AlertRule (Parser.s "alert-rules" </> Parser.int)
         , Parser.map Silences (Parser.s "silences")
         , Parser.map Incidents (Parser.s "incidents")
@@ -100,6 +104,12 @@ href route =
         AlertRule id ->
             "/alert-rules/" ++ String.fromInt id
 
+        AlertRuleNew ->
+            "/alert-rules/new"
+
+        AlertRuleEdit id ->
+            "/alert-rules/" ++ String.fromInt id ++ "/edit"
+
         Silences ->
             "/silences"
 
@@ -138,6 +148,12 @@ permission route =
 
         AlertRule _ ->
             Just "alert.read"
+
+        AlertRuleNew ->
+            Just "alert.edit"
+
+        AlertRuleEdit _ ->
+            Just "alert.edit"
 
         Silences ->
             Just "alert.read"
@@ -205,6 +221,12 @@ key route =
         AlertRule _ ->
             "alert-rules"
 
+        AlertRuleNew ->
+            "alert-rules"
+
+        AlertRuleEdit _ ->
+            "alert-rules"
+
         Silences ->
             "silences"
 
@@ -239,6 +261,12 @@ title locale route =
 
         AlertRule _ ->
             pick "Alert rule" "Varselregel"
+
+        AlertRuleNew ->
+            pick "New alert rule" "Ny varselregel"
+
+        AlertRuleEdit _ ->
+            pick "Edit alert rule" "Endre varselregel"
 
         Silences ->
             pick "Silences" "Stanser"

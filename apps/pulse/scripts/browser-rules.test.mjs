@@ -1,0 +1,158 @@
+// Pulse browser file, slice S14: the rule editor (screen 13). J3 (create a rule, the preview is asked
+// once after typing stops, save, run Error burst, the rule fires), the operator whitelist of both
+// builders, a server refusal shown at the scope builder, the saved numbers read back, Duplicate.
+import test, { after, before } from 'node:test';
+import assert from 'node:assert/strict';
+import { browser } from '../../../scripts/lib/browser.mjs';
+import { removeBuild, startPulse } from './server.mjs';
+
+let app;
+let page;
+
+before(async () => {
+  app = await startPulse();
+  page = await browser({ waitMs: 20000 });
+});
+
+after(async () => {
+  await page?.close();
+  await app?.close();
+  removeBuild();
+});
+
+const see = (words) => page.wait(`(document.body ? document.body.innerText : "").includes(${JSON.stringify(words)})`, `text "${words}"`);
+const where = () => page.evaluate('location.pathname + location.search');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Types into a field with key events, after selecting what it holds (a NumberInput ignores Ctrl+A).
+async function typeInto(selector, value) {
+  await page.click(selector);
+  await page.evaluate(`document.querySelector(${JSON.stringify(selector)}).select()`);
+  for (const ch of String(value)) {
+    await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: ch, text: ch, unmodifiedText: ch });
+    await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: ch });
+  }
+  await page.wait(`document.querySelector(${JSON.stringify(selector)}).value === ${JSON.stringify(String(value))}`, `${selector} to hold ${value}`);
+}
+
+async function open(path) {
+  await page.evaluate('window.__old = true').catch(() => {});
+  await page.send('Page.navigate', { url: app.url + path });
+  await page.send('Page.bringToFront');
+  await page.wait('!window.__old && document.readyState === "complete"', `the page at ${path} to load`);
+}
+
+const call = (method, path, body) => page.evaluate(`fetch(${JSON.stringify('/api' + path)}, { method: ${JSON.stringify(method)}, headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 's14-' + Math.random() }, body: ${body === undefined ? 'undefined' : JSON.stringify(JSON.stringify(body))} }).then(async r => ({ status: r.status, body: await r.json().catch(() => ({})) }))`);
+
+async function engineer() {
+  await open('/sign-in');
+  assert.equal((await call('POST', '/session', { email: 'aisha.rahman@brygga.example', password: 'pulse-engineer-1' })).status, 200);
+}
+
+const ruleNamed = async (name) => (await call('GET', '/alert-rules?pageSize=100')).body.items.find((r) => r.name === name);
+const previews = () => page.evaluate('performance.getEntriesByType("resource").filter(e => e.name.includes("/api/alert-rules/preview")).length');
+const options = () => page.evaluate('Array.from(document.querySelectorAll("[role=option]")).map(o => o.textContent.trim())');
+const noise = () => page.errors.filter((e) => !/favicon|api\/session|status of 422/.test(JSON.stringify(e)));
+
+// Chooses the option with this text in the select whose trigger has this id.
+async function choose(id, text) {
+  await page.click('#' + id);
+  await page.wait('document.querySelectorAll("[role=option]").length > 0', `the options of ${id}`);
+  await page.click('[role=option]', text);
+  await page.wait(`document.querySelector("#${id}").textContent.trim() === ${JSON.stringify(text)}`, `${id} to say ${text}`);
+}
+
+// A new rule: its name, the scope "service is <service>", and the condition "error rate is above <n>"
+// typed last, character by character.
+async function fillRule(name, service, value) {
+  await open('/alert-rules/new');
+  await page.wait('!!document.querySelector("#rule-form")', 'the rule form');
+  await page.text('#alert-rule-name', name);
+  await page.click('#alert-rule-scope-n0-add-rule');
+  await typeInto('#alert-rule-scope-n1-v0', service);
+  await choose('alert-rule-window', '1 minute');
+  await typeInto('#alert-rule-for', '0');
+  await page.click('#alert-rule-condition-n0-add-rule');
+  await page.wait('!!document.querySelector("#alert-rule-condition-n1-op")', 'the condition row');
+  await page.click('#alert-rule-condition-n1-op');
+  await page.wait('document.querySelectorAll("[role=option]").length > 0', 'the operators');
+  await page.click('[role=option]', '>');
+  await page.click('#alert-rule-condition-n1-v0');
+  for (const ch of String(value)) await page.send('Input.insertText', { text: ch });
+}
+
+test('J3 rule: create a rule on payments error rate over 2 %, the preview is asked once, it fires after Error burst', { timeout: 150000 }, async () => {
+  await engineer();
+  await fillRule('J3 payments errors', 'payments', '2');
+  await page.wait('/would (not )?have fired/.test(document.querySelector("#rule-preview").innerText)', 'the preview total');
+  await page.wait('document.querySelector("#rule-preview").innerText.includes("In scope: 1 of")', 'one service in scope');
+  await sleep(1200);
+  assert.equal(await previews(), 1, 'the preview is asked once, after typing stopped');
+  await page.click('#rule-save');
+  await page.wait('/^\\/alert-rules\\/\\d+$/.test(location.pathname)', 'the rule page');
+  await see('J3 payments errors');
+  const rule = await ruleNamed('J3 payments errors');
+  // read back through the API: the numbers the form sent
+  assert.deepEqual([rule.agg, rule.windowMinutes, rule.forMinutes, rule.recoverMinutes], ['avg', 1, 0, 5]);
+  assert.equal((await call('POST', '/simulator/scenarios', { scenario: 'errorBurst', service: 'payments' })).status, 201);
+  for (let i = 0; i < 2; i++) assert.equal((await call('POST', '/simulator/step', { steps: 1, seconds: 60 })).status, 200);
+  const detail = (await call('GET', `/alert-rules/${rule.id}`)).body;
+  assert.equal(detail.states.find((s) => s.serviceKey === 'payments')?.state, 'firing', JSON.stringify(detail.states));
+  const events = (await call('GET', `/alert-rules/${rule.id}/events`)).body;
+  assert.equal((events.items || events).length, 1, JSON.stringify(events));
+  await open(`/alert-rules/${rule.id}`);
+  await see('Firing');
+  assert.deepEqual(noise(), []);
+});
+
+test('S14 whitelist: neither builder offers an operator the server refuses', { timeout: 90000 }, async () => {
+  await engineer();
+  await open('/alert-rules/new');
+  await page.click('#alert-rule-scope-n0-add-rule');
+  await page.click('#alert-rule-scope-n1-op');
+  await page.wait('document.querySelectorAll("[role=option]").length > 0', 'the scope operators');
+  assert.equal((await options()).length, 2, JSON.stringify(await options()));
+  await page.click('[role=option]', 'is');
+  await page.click('#alert-rule-condition-n0-add-rule');
+  await page.click('#alert-rule-condition-n1-op');
+  await page.wait('document.querySelectorAll("[role=option]").length > 0', 'the condition operators');
+  const ops = await options();
+  assert.equal(ops.length, 5, JSON.stringify(ops));
+  assert.deepEqual(ops, ['<', '≤', '>', '≥', 'between']);
+  await page.click('[role=option]', '>');
+  await page.click('#alert-rule-condition-n1-field');
+  await page.wait('document.querySelectorAll("[role=option]").length > 0', 'the metrics');
+  assert.equal((await options()).length, 7, JSON.stringify(await options()));
+  await page.click('[role=option]', 'Error rate');
+});
+
+test('S14 refusal: a scope that matches no service is refused by the server and shown at the scope builder', { timeout: 90000 }, async () => {
+  await engineer();
+  await fillRule('S14 nowhere', 'no-such-service', '5');
+  await page.wait('/would (not )?have fired/.test(document.querySelector("#rule-preview").innerText)', 'the preview');
+  await page.click('#rule-save');
+  await page.wait('(document.querySelector("#alert-rule-scope")?.closest(".klar-field")?.innerText || "").includes("The scope matches no service.")', 'the refusal at the scope builder');
+  assert.equal(await ruleNamed('S14 nowhere'), undefined);
+  assert.ok((await where()).startsWith('/alert-rules/new'));
+});
+
+test('S14 duplicate and edit: the rule page opens a copy and the editor; an edit saves with the version', { timeout: 90000 }, async () => {
+  await engineer();
+  const rule = await ruleNamed('Payments error rate');
+  await open(`/alert-rules/${rule.id}`);
+  await page.click('#duplicate-rule');
+  await page.wait(`location.pathname + location.search === "/alert-rules/new?from=${rule.id}"`, 'the duplicate address');
+  await page.wait('document.querySelector("#alert-rule-name")?.value === "Copy of Payments error rate"', 'the copied name');
+  await page.wait('/would (not )?have fired/.test(document.querySelector("#rule-preview").innerText)', 'the preview of the copy');
+  await open(`/alert-rules/${rule.id}/edit`);
+  await page.wait('document.querySelector("#alert-rule-name")?.value === "Payments error rate"', 'the loaded rule');
+  await typeInto('#alert-rule-recovers-after', '7');
+  await page.key('Tab');
+  assert.equal(await page.evaluate('document.querySelector("#alert-rule-recovers-after").value'), '7');
+  await page.click('#rule-save');
+  await page.wait(`location.pathname === "/alert-rules/${rule.id}"`, 'back on the rule page');
+  const saved = await ruleNamed('Payments error rate');
+  assert.equal(saved.recoverMinutes, 7);
+  assert.equal(saved.version, rule.version + 1);
+  assert.deepEqual([saved.agg, saved.windowMinutes, saved.forMinutes], [rule.agg, rule.windowMinutes, rule.forMinutes]);
+});

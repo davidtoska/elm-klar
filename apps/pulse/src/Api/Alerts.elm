@@ -1,5 +1,8 @@
 module Api.Alerts exposing
     ( Event
+    , Preview
+    , PreviewQuery
+    , RuleBody
     , RuleDetail
     , RuleRow
     , RuleState
@@ -7,8 +10,12 @@ module Api.Alerts exposing
     , SilenceDraft
     , endSilence
     , eventDecoder
+    , preview
+    , previewBody
+    , previewDecoder
     , ruleDetailDecoder
     , ruleRowDecoder
+    , saveRule
     , saveSilence
     , setEnabled
     , silenceDecoder
@@ -267,6 +274,126 @@ silenceBody draft extra =
          ]
             ++ extra
         )
+
+
+
+-- THE RULE EDITOR
+
+
+{-| What the rule editor sends: `POST /alert-rules` (no version) or `PUT /alert-rules/:id` with one.
+-}
+type alias RuleBody =
+    { name : String
+    , description : String
+    , teamKey : String
+    , level : String
+    , scope : Rule
+    , condition : Rule
+    , agg : String
+    , windowMinutes : Int
+    , forMinutes : Int
+    , recoverMinutes : Int
+    , action : String
+    , incidentSeverity : Maybe String
+    , runbookMd : String
+    }
+
+
+saveRule : Locale -> String -> Maybe ( Int, Int ) -> RuleBody -> (Result Api.Failure RuleDetail -> msg) -> Cmd msg
+saveRule locale key editing b toMsg =
+    let
+        ( method, path, extra ) =
+            case editing of
+                Just ( id, version ) ->
+                    ( "PUT", "/alert-rules/" ++ String.fromInt id, [ ( "version", E.int version ) ] )
+
+                Nothing ->
+                    ( "POST", "/alert-rules", [] )
+
+        body =
+            E.object
+                ([ ( "name", E.string b.name )
+                 , ( "description", E.string b.description )
+                 , ( "teamKey", E.string b.teamKey )
+                 , ( "level", E.string b.level )
+                 , ( "scope", Rule.encode b.scope )
+                 , ( "condition", Rule.encode b.condition )
+                 , ( "agg", E.string b.agg )
+                 , ( "windowMinutes", E.int b.windowMinutes )
+                 , ( "forMinutes", E.int b.forMinutes )
+                 , ( "recoverMinutes", E.int b.recoverMinutes )
+                 , ( "action", E.string b.action )
+                 , ( "incidentSeverity", E.string (Maybe.withDefault "" b.incidentSeverity) )
+                 , ( "runbookMd", E.string b.runbookMd )
+                 ]
+                    ++ extra
+                )
+    in
+    Api.send locale method path key (Just body) ruleDetailDecoder toMsg
+
+
+{-| The part of a rule the preview reads (plan 5.3). Two equal queries give the same answer, so the
+editor compares them to know whether to ask again.
+-}
+type alias PreviewQuery =
+    { scope : Rule
+    , condition : Rule
+    , agg : String
+    , windowMinutes : Int
+    , forMinutes : Int
+    , recoverMinutes : Int
+    }
+
+
+type alias Preview =
+    { services : Int
+    , matchingNow : List { serviceKey : String, serviceName : String }
+    , firings : List { serviceKey : String, serviceName : String, from : Time.Posix, to : Maybe Time.Posix }
+    , perHour : List Int
+    , total : Int
+    , since : Time.Posix
+    }
+
+
+previewBody : PreviewQuery -> E.Value
+previewBody q =
+    E.object
+        [ ( "scope", Rule.encode q.scope )
+        , ( "condition", Rule.encode q.condition )
+        , ( "agg", E.string q.agg )
+        , ( "windowMinutes", E.int q.windowMinutes )
+        , ( "forMinutes", E.int q.forMinutes )
+        , ( "recoverMinutes", E.int q.recoverMinutes )
+        ]
+
+
+previewDecoder : D.Decoder Preview
+previewDecoder =
+    let
+        service =
+            D.map2 (\k n -> { serviceKey = k, serviceName = n }) (D.field "serviceKey" D.string) (D.field "serviceName" D.string)
+
+        firing =
+            D.map4 (\k n f t -> { serviceKey = k, serviceName = n, from = f, to = t })
+                (D.field "serviceKey" D.string)
+                (D.field "serviceName" D.string)
+                (D.field "from" Api.moment)
+                (D.field "to" (D.nullable Api.moment))
+    in
+    D.map6 Preview
+        (D.field "services" D.int)
+        (D.field "matchingNow" (D.list service))
+        (D.field "firings" (D.list firing))
+        (D.field "perHour" (D.list D.int))
+        (D.field "total" D.int)
+        (D.field "since" Api.moment)
+
+
+{-| `POST /alert-rules/preview`: a read (the server registers it as a query), so a key of its own each time.
+-}
+preview : Locale -> String -> PreviewQuery -> (Result Api.Failure Preview -> msg) -> Cmd msg
+preview locale key q toMsg =
+    Api.send locale "POST" "/alert-rules/preview" key (Just (previewBody q)) previewDecoder toMsg
 
 
 endSilence : Locale -> String -> Int -> (Result Api.Failure Silence -> msg) -> Cmd msg

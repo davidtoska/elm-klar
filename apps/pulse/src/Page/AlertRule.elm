@@ -15,6 +15,7 @@ import Json.Decode as D
 import Json.Encode as E
 import Klar.AuditLog as AuditLog
 import Klar.Badge as Badge
+import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Chart as Chart
 import Klar.CodeBlock as CodeBlock
@@ -201,6 +202,16 @@ view ctx model =
                                     )
                                 ]
                             ]
+                                ++ (if ctx.can "alert.edit" then
+                                        [ PageHeader.actions
+                                            [ Button.view [ Button.id "duplicate-rule", Button.href (Link.internal (Route.href Route.AlertRuleNew ++ "?from=" ++ String.fromInt d.row.id)), Button.settings ctx.settings ] (Copy.duplicateRule l)
+                                            , Button.view [ Button.primary, Button.id "edit-rule", Button.href (Link.internal (Route.href (Route.AlertRuleEdit d.row.id))), Button.settings ctx.settings ] (Copy.editRule l)
+                                            ]
+                                        ]
+
+                                    else
+                                        []
+                                   )
 
                         Nothing ->
                             []

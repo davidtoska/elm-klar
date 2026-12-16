@@ -33,6 +33,8 @@ suite =
                 , ServiceEdit "payments"
                 , AlertRules
                 , AlertRule 12
+                , AlertRuleNew
+                , AlertRuleEdit 12
                 , Silences
                 , Incidents
                 , Incident 1000
@@ -54,6 +56,8 @@ suite =
         , test "the incident pages need incident.read, and /incidents/new is the planned declare form" <|
             \_ ->
                 Expect.equal [ Just "incident.read", Just "incident.read", Just "incident.declare" ] [ Route.permission Incidents, Route.permission (Incident 7), Route.permission (parse "/incidents/new") ]
+        , test "the rule editor needs alert.edit, new and edited" <|
+            \_ -> Expect.equal [ Just "alert.edit", Just "alert.edit" ] [ Route.permission (parse "/alert-rules/new?from=3"), Route.permission (parse "/alert-rules/3/edit") ]
         , test "settings need no permission" <|
             \_ -> Expect.equal Nothing (Route.permission Settings)
         , test "a service belongs to the Services entry" <|

@@ -8,6 +8,8 @@ module Copy.Alerts exposing
     , cancel
     , conflictToggled
     , createSilence
+    , duplicateRule
+    , editRule
     , editSilence
     , editSilenceButton
     , enabledColumn
@@ -31,6 +33,7 @@ module Copy.Alerts exposing
     , nameColumn
     , navRules
     , navSilences
+    , newRule
     , newSilence
     , noRunbook
     , nowhere
@@ -89,6 +92,21 @@ import Klar.Locale as Locale exposing (Locale)
 pick : Locale -> String -> String -> String
 pick locale en nb =
     Locale.pick locale { en = en, nb = nb }
+
+
+newRule : Locale -> String
+newRule l =
+    pick l "New rule" "Ny regel"
+
+
+editRule : Locale -> String
+editRule l =
+    pick l "Edit" "Endre"
+
+
+duplicateRule : Locale -> String
+duplicateRule l =
+    pick l "Duplicate" "Dupliser"
 
 
 offBadge : Locale -> String

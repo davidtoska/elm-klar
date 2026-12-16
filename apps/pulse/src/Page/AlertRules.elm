@@ -11,6 +11,7 @@ import Context exposing (Context, Out(..))
 import Copy.Alerts as Copy
 import Html exposing (Html)
 import Klar.Badge as Badge
+import Klar.Button as Button
 import Klar.FilterBar as FilterBar
 import Klar.Ids as Ids
 import Klar.Layout as Layout
@@ -247,6 +248,13 @@ view ctx model =
         PageHeader.view
             [ PageHeader.title (Copy.rulesTitle l)
             , PageHeader.subtitle (Copy.rulesLead l)
+            , PageHeader.actions
+                (if ctx.can "alert.edit" then
+                    [ Button.view [ Button.primary, Button.id "new-rule", Button.href (Link.internal (Route.href Route.AlertRuleNew)), Button.settings ctx.settings ] (Copy.newRule l) ]
+
+                 else
+                    []
+                )
             ]
     , body =
         Layout.stack [ Layout.gap 3 ]

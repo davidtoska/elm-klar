@@ -421,6 +421,7 @@ const sweepRoutes = (orders) => [
   ['/services/orders-db?tab=deploys', orders, orders],
   ['/services/new', 'New service', 'Ny tjeneste'],
   ['/services/orders-db/edit', 'Edit orders-db', 'Endre orders-db'],
+  ['/alert-rules/new', 'New alert rule', 'Ny varselregel'],
   ['/settings', 'Settings', 'Innstillinger'],
 ];
 
