@@ -2,6 +2,7 @@ module Answer exposing
     ( followLink
     , following
     , fromAudit
+    , fromCustomer
     , fromCustomerForm
     , fromCustomers
     , fromDashboard
@@ -38,6 +39,7 @@ import Klar.Remote as Remote
 import Klar.Theme as Theme
 import Live
 import Page.Audit
+import Page.Customer
 import Page.CustomerForm
 import Page.Customers
 import Page.Inbox
@@ -219,6 +221,11 @@ fromCustomers ( state, cmd, out ) model =
             staying (out == Page.Customers.Expired) (Cmd.map CustomersMsg cmd) { model | customers = state }
 
 
+fromCustomer : ( Page.Customer.State, Cmd Page.Customer.Msg, Page.Customer.Out ) -> Model -> ( Model, Cmd Msg )
+fromCustomer ( state, cmd, out ) model =
+    staying (out == Page.Customer.Expired) (Cmd.map CustomerMsg cmd) { model | customer = state }
+
+
 fromOrganisations : ( Page.Organisations.State, Cmd Page.Organisations.Msg, Page.Organisations.Out ) -> Model -> ( Model, Cmd Msg )
 fromOrganisations ( state, cmd, out ) model =
     case out of
@@ -270,6 +277,7 @@ resetSession notice model =
         , tickets = Page.Tickets.init
         , ticket = Page.Ticket.init (locale model)
         , customers = Page.Customers.init
+        , customer = Page.Customer.init
         , inbox = Page.Inbox.init
         , macroPage = Page.Macros.init
         , sla = Page.Sla.init

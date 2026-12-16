@@ -3,8 +3,8 @@ package main
 import (
 	"database/sql"
 	"errors"
+
 	klar "github.com/davidtoska/elm-klar/klar-go"
-	"strings"
 )
 
 type Organisation struct {
@@ -15,32 +15,78 @@ type Organisation struct {
 	Customers int    `json:"customers"`
 	Tickets   int    `json:"tickets"`
 	Open      int    `json:"open"`
+	// MrrMinor is the monthly recurring revenue in minor units of Currency.
+	MrrMinor int64  `json:"mrrMinor"`
+	Currency string `json:"currency"`
+	// Breached counts tickets that broke an SLA target in the last 30 days (or are breached now).
+	Breached int `json:"breached"`
+	// Csat is the average rating of the last 90 days, null when nothing was rated.
+	Csat             *float64 `json:"csat"`
+	AccountManagerID *int64   `json:"accountManagerId"`
+	AccountManager   *string  `json:"accountManager"`
 }
 
-// orgColumns counts only the tickets the user may see (vis, over the alias t).
-func orgColumns(vis string) string {
-	return `SELECT o.id,o.name,o.plan,o.domain,
+const orgFrom = "organisations o LEFT JOIN users am ON am.id=o.account_manager_id"
+
+// orgColumnList counts only the tickets the user may see (vis, over the alias t). The two
+// moments are literals made by the server, never user input.
+func (c *Ctx) orgColumnList(vis string) string {
+	now := stamp(c.Now())
+	cut30 := stamp(c.Now().AddDate(0, 0, -30))
+	cut90 := stamp(c.Now().AddDate(0, 0, -90))
+	return `o.id,o.name,o.plan,o.domain,
  (SELECT COUNT(*) FROM customers cu WHERE cu.org_id=o.id),
  (SELECT COUNT(*) FROM tickets t JOIN customers cu ON cu.id=t.customer_id WHERE cu.org_id=o.id AND ` + vis + `),
- (SELECT COUNT(*) FROM tickets t JOIN customers cu ON cu.id=t.customer_id WHERE cu.org_id=o.id AND t.status IN ('new','open','pending') AND ` + vis + `) FROM organisations o `
+ (SELECT COUNT(*) FROM tickets t JOIN customers cu ON cu.id=t.customer_id WHERE cu.org_id=o.id AND t.status IN ('new','open','pending') AND ` + vis + `),
+ o.mrr_minor,o.currency,
+ (SELECT COUNT(*) FROM tickets t JOIN customers cu ON cu.id=t.customer_id WHERE cu.org_id=o.id AND ` + vis +
+		` AND ((` + activeSQL + ` AND (t.next_due_at<='` + now + `' OR t.resolution_breached_at<>'')) OR t.first_response_breached_at>='` + cut30 + `' OR t.resolution_breached_at>='` + cut30 + `')),
+ (SELECT AVG(t.csat) FROM tickets t JOIN customers cu ON cu.id=t.customer_id WHERE cu.org_id=o.id AND t.csat IS NOT NULL AND t.csat_at>='` + cut90 + `' AND ` + vis + `),
+ o.account_manager_id,am.name`
 }
 
-var orgSorts = map[string]string{"id": "o.id", "name": "o.name COLLATE NOCASE", "plan": "o.plan", "customers": "(SELECT COUNT(*) FROM customers cu WHERE cu.org_id=o.id)"}
+func (c *Ctx) orgSorts(vis string) map[string]string {
+	cols := map[string]string{"id": "o.id", "name": "o.name COLLATE NOCASE", "plan": "o.plan", "domain": "o.domain", "mrr": "o.mrr_minor",
+		"customers": "(SELECT COUNT(*) FROM customers cu WHERE cu.org_id=o.id)",
+		"manager":   "am.name COLLATE NOCASE",
+		"open":      "(SELECT COUNT(*) FROM tickets t JOIN customers cu ON cu.id=t.customer_id WHERE cu.org_id=o.id AND t.status IN ('new','open','pending') AND " + vis + ")"}
+	return cols
+}
 
 func scanOrg(row scanner) (Organisation, error) {
 	var o Organisation
-	err := row.Scan(&o.ID, &o.Name, &o.Plan, &o.Domain, &o.Customers, &o.Tickets, &o.Open)
+	var csat sql.NullFloat64
+	err := row.Scan(&o.ID, &o.Name, &o.Plan, &o.Domain, &o.Customers, &o.Tickets, &o.Open, &o.MrrMinor, &o.Currency, &o.Breached, &csat, &o.AccountManagerID, &o.AccountManager)
+	if csat.Valid {
+		o.Csat = &csat.Float64
+	}
 	return o, err
 }
 
 func listOrganisations(c *Ctx) (any, error) {
-	l := &klar.List{Columns: strings.TrimPrefix(strings.TrimSuffix(strings.TrimSpace(orgColumns(c.visibleTickets())), "FROM organisations o"), "SELECT "), From: "organisations o", Sorts: orgSorts, Sort: "name", Key: "o.id"}
+	vis := c.visibleTickets()
+	l := &klar.List{Columns: c.orgColumnList(vis), From: orgFrom, Sorts: c.orgSorts(vis), Sort: "name", Key: "o.id"}
 	plans, err := c.Values("plan", "standard", "business", "enterprise")
 	if err != nil {
 		return nil, err
 	}
 	l.Search(c.Param("q"), "o.name", "o.domain")
 	klar.In(l, "o.plan", plans)
+	switch v := c.Param("breached"); v {
+	case "":
+	case "true":
+		cond, args, _ := slaWhere("breached", c.Now())
+		l.Where("EXISTS(SELECT 1 FROM tickets t JOIN customers cu ON cu.id=t.customer_id WHERE cu.org_id=o.id AND "+cond+" AND "+vis+")", args...)
+	default:
+		return nil, c.Invalid("breached", "Breached must be true.", "Brutt må være true.")
+	}
+	if v := c.Param("manager"); v != "" {
+		ids, ok := intList(v)
+		if !ok {
+			return nil, c.Invalid("manager", "Use a list of numbers.", "Bruk en liste med tall.")
+		}
+		l.Where("o.account_manager_id IN ("+placeholders(len(ids))+")", ids...)
+	}
 	return c.Page(l, func(rows *sql.Rows) (any, error) { return scanOrg(rows) })
 }
 
@@ -49,7 +95,7 @@ func showOrganisation(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	o, err := scanOrg(c.DB.QueryRow(orgColumns(c.visibleTickets())+`WHERE o.id=?`, id))
+	o, err := scanOrg(c.DB.QueryRow("SELECT "+c.orgColumnList(c.visibleTickets())+" FROM "+orgFrom+` WHERE o.id=?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, c.Fail(404, "notFound", "That organisation does not exist.", "Organisasjonen finnes ikke.")
 	}

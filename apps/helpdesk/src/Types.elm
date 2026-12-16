@@ -18,6 +18,7 @@ import Klar.Shortcut as Shortcut
 import Klar.Theme as Theme
 import Live
 import Page.Audit
+import Page.Customer
 import Page.CustomerForm
 import Page.Customers
 import Page.Inbox
@@ -76,6 +77,7 @@ type alias Model =
     , tickets : Page.Tickets.State
     , ticket : Page.Ticket.State
     , customers : Page.Customers.State
+    , customer : Page.Customer.State
     , organisations : Page.Organisations.State
     , inbox : Page.Inbox.State
     , macroPage : Page.Macros.State
@@ -112,6 +114,7 @@ type Msg
     | TicketsMsg Page.Tickets.Msg
     | TicketMsg Page.Ticket.Msg
     | CustomersMsg Page.Customers.Msg
+    | CustomerMsg Page.Customer.Msg
     | OrganisationsMsg Page.Organisations.Msg
     | NewTicketMsg Page.TicketNew.Msg
     | CustomerFormMsg Page.CustomerForm.Msg

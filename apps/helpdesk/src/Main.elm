@@ -8,7 +8,7 @@ one port keeps the preferences in `localStorage` (`public/boot.js`).
 
 -}
 
-import Answer exposing (followLink, following, fromAudit, fromCustomerForm, fromCustomers, fromDashboard, fromGuard, fromInbox, fromMacros, fromNewTicket, fromOrganisations, fromSla, fromTickets, fromViews, inboxFollows, resetSession, staying, syncGuard, unlessExpired, withExpiry)
+import Answer exposing (followLink, following, fromAudit, fromCustomer, fromCustomerForm, fromCustomers, fromDashboard, fromGuard, fromInbox, fromMacros, fromNewTicket, fromOrganisations, fromSla, fromTickets, fromViews, inboxFollows, resetSession, staying, syncGuard, unlessExpired, withExpiry)
 import Api
 import Api.Session as Session
 import Browser
@@ -29,6 +29,7 @@ import Klar.Theme as Theme
 import Live
 import Load exposing (enter, refreshed)
 import Page.Audit
+import Page.Customer
 import Page.CustomerForm
 import Page.Customers
 import Page.Inbox
@@ -96,6 +97,7 @@ init flags url key =
       , tickets = Page.Tickets.init
       , ticket = Page.Ticket.init Locale.en
       , customers = Page.Customers.init
+      , customer = Page.Customer.init
       , organisations = Page.Organisations.init
       , inbox = Page.Inbox.init
       , macroPage = Page.Macros.init
@@ -365,6 +367,9 @@ update msg model =
 
         CustomersMsg inner ->
             fromCustomers (Page.Customers.update l (Route.listQuery model.route) inner model.customers) model
+
+        CustomerMsg inner ->
+            fromCustomer (Page.Customer.update l (seed model) inner model.customer) model
 
         OrganisationsMsg inner ->
             fromOrganisations (Page.Organisations.update l (Route.listQuery model.route) inner model.organisations) model

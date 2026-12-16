@@ -184,6 +184,7 @@ var routeTests = map[string]string{
 	"DELETE /api/views/{key}":               "TestViewsPerViewWrites",
 	"PUT /api/views/{key}":                  "TestViewsPerViewWrites",
 	"GET /api/tickets/export.csv":           "TestTicketExportCsv",
+	"GET /api/customers/export.csv":         "TestCustomerExportCsv",
 	"POST /api/tickets/bulk":                "TestBulkByFilter",
 	"GET /api/dashboard":                    "TestDashboard",
 	"GET /api/audit":                        "TestEveryWriteIsAudited",

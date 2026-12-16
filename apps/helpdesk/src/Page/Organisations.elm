@@ -5,6 +5,7 @@ its plan and customers.
 -}
 
 import Api
+import Api.Session as Session
 import Copy
 import Copy.Customers as Copy
 import Copy.Session as Copy
@@ -44,6 +45,9 @@ type alias State =
     , organisation : Remote Api.Organisation
     , customers : Remote (List Api.Customer)
     , table : Table.State Int
+    , managers : Remote (List Session.User)
+    , waiting : Maybe String
+    , lastUrl : String
     }
 
 
@@ -53,6 +57,7 @@ type Msg
     | GotOrganisation Int (Result Api.Failure Api.Organisation)
     | GotCustomers Int (Result Api.Failure (Api.Page Api.Customer))
     | TableMsg Table.Msg
+    | GotManagers (Result Api.Failure (List Session.User))
     | Retry
 
 
@@ -63,6 +68,9 @@ init =
     , organisation = Remote.NotAsked
     , customers = Remote.NotAsked
     , table = Table.init "organisation-customers"
+    , managers = Remote.NotAsked
+    , waiting = Nothing
+    , lastUrl = ""
     }
 
 
@@ -71,9 +79,30 @@ plans =
     [ "standard", "business", "enterprise" ]
 
 
-fields : Locale -> List (Rule.Field Api.Organisation)
-fields l =
+filterIds : List String
+filterIds =
+    [ "plan", "breached", "manager" ]
+
+
+fields : Locale -> Remote (List Session.User) -> List (Rule.Field Api.Organisation)
+fields l managers =
     [ Rule.choiceField "plan" (Copy.plan l) (List.map (\value -> { value = value, label = Copy.planName l value }) plans) .plan
+        |> Rule.withOperators [ Rule.Is, Rule.IsAnyOf ]
+    , Rule.choiceField "breached"
+        (Copy.p l "Brutt SLA nå" "Has breached tickets")
+        [ { value = "true", label = Copy.p l "Ja" "Yes" } ]
+        (\o ->
+            if o.breached > 0 then
+                "true"
+
+            else
+                ""
+        )
+        |> Rule.withOperators [ Rule.Is ]
+    , Rule.choiceField "manager"
+        (Copy.p l "Kundeansvarlig" "Account manager")
+        (Remote.toMaybe managers |> Maybe.withDefault [] |> List.map (\u -> { value = String.fromInt u.id, label = u.name }))
+        (\o -> o.accountManagerId |> Maybe.map String.fromInt |> Maybe.withDefault "")
         |> Rule.withOperators [ Rule.Is, Rule.IsAnyOf ]
     ]
 
@@ -84,6 +113,20 @@ fields l =
 
 openList : Locale -> String -> State -> ( State, Cmd Msg, Out )
 openList l query state =
+    case state.managers of
+        Remote.Loaded _ ->
+            openNow l query state
+
+        _ ->
+            -- the manager filter's choices come first, so a pasted address keeps its filter
+            ( { state | waiting = Just query, managers = Remote.Loading }
+            , Api.get l "/api/users" Session.users GotManagers
+            , Stay
+            )
+
+
+openNow : Locale -> String -> State -> ( State, Cmd Msg, Out )
+openNow l query state =
     let
         plan =
             if ServerList.toQueryString state.list == query && Remote.toMaybe (ServerList.rows state.list) /= Nothing && not (Remote.isFailed (ServerList.rows state.list)) then
@@ -122,9 +165,12 @@ follow l current plan state =
     let
         query =
             ServerList.toQueryString plan.state
+
+        urls =
+            List.map (url l state) plan.requests
     in
-    ( { state | list = plan.state }
-    , Cmd.batch (Cmd.map ListMsg plan.cmd :: List.map (fetch l) plan.requests)
+    ( { state | list = plan.state, lastUrl = List.reverse urls |> List.head |> Maybe.withDefault state.lastUrl }
+    , Cmd.batch (Cmd.map ListMsg plan.cmd :: List.map2 (fetch l) plan.requests urls)
     , if query /= current then
         Address query
 
@@ -133,10 +179,15 @@ follow l current plan state =
     )
 
 
-fetch : Locale -> ServerList.Request -> Cmd Msg
-fetch l request =
+url : Locale -> State -> ServerList.Request -> String
+url l state request =
+    Api.listUrl "organisations" (fields l state.managers) filterIds [] request
+
+
+fetch : Locale -> ServerList.Request -> String -> Cmd Msg
+fetch l request address =
     Api.get l
-        (Api.listUrl "organisations" (fields l) [ "plan" ] [] request)
+        address
         (D.map2 ServerList.Answer (D.field "items" (D.list Api.organisation)) (D.map Just (D.field "total" D.int)))
         (GotList request)
 
@@ -184,6 +235,18 @@ update l current msg state =
 
                     Ok page ->
                         ( { state | customers = Remote.settle state.customers (Ok page.items) }, Cmd.none, Stay )
+
+        GotManagers result ->
+            let
+                loaded =
+                    { state | managers = Remote.Loaded (Result.withDefault [] result), waiting = Nothing }
+            in
+            case state.waiting of
+                Just query ->
+                    openNow l query loaded
+
+                Nothing ->
+                    ( loaded, Cmd.none, Stay )
 
         TableMsg inner ->
             let
@@ -237,7 +300,7 @@ viewList settings state =
                 )
             ]
         , ServerList.viewFilterBar ListMsg
-            [ FilterBar.fields (fields l), FilterBar.settings settings, FilterBar.ariaLabel (Copy.organisationList l) ]
+            [ FilterBar.fields (fields l state.managers), FilterBar.settings settings, FilterBar.ariaLabel (Copy.organisationList l) ]
             state.list
         , ServerList.viewTable ListMsg
             [ Table.columns (columns settings)
@@ -269,7 +332,12 @@ columns settings =
         [ Table.minWidth 220, Table.sortText .name ]
     , Table.badge (id "plan") (Copy.plan l) (\o -> ( planTone o.plan, Copy.planName l o.plan )) [ Table.width 140 ]
     , Table.text (id "domain") (Copy.domain l) .domain [ Table.minWidth 200, Table.unsortable ]
+    , Table.money (id "mrr") (Copy.p l "MRR" "MRR") .mrr [ Table.width 150 ]
     , Table.int (id "customers") (Copy.customerCount l) .customers [ Table.width 110 ]
+    , Table.int (id "open") (Copy.openCount l) .open [ Table.width 100 ]
+    , Table.int (id "breached") (Copy.p l "Brutt (30 d)" "Breached (30 d)") .breached [ Table.width 130, Table.unsortable ]
+    , Table.text (id "csat") (Copy.p l "CSAT (90 d)" "CSAT (90 d)") (\o -> o.csat |> Maybe.map (\v -> String.fromFloat (toFloat (round (v * 10)) / 10)) |> Maybe.withDefault "-") [ Table.width 120, Table.unsortable ]
+    , Table.text (id "manager") (Copy.p l "Kundeansvarlig" "Account manager") (\o -> Maybe.withDefault "-" o.accountManager) [ Table.minWidth 160 ]
     ]
 
 

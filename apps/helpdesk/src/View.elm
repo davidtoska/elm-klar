@@ -29,6 +29,7 @@ import Klar.SideNav as SideNav
 import Klar.Text as Text
 import Live
 import Page.Audit
+import Page.Customer
 import Page.CustomerForm
 import Page.Customers
 import Page.Dashboard
@@ -398,10 +399,10 @@ allowedPage model user =
             Page.CustomerForm.view model.settings { canBlock = canDo model "customer.block", dialog = False } model.customerForm |> Html.map CustomerFormMsg
 
         Customers _ ->
-            Page.Customers.viewList model.settings (canDo model "customer.write") model.customers |> Html.map CustomersMsg
+            Page.Customers.viewList model.settings { canWrite = canDo model "customer.write", canExport = canDo model "customer.export" } model.customers |> Html.map CustomersMsg
 
         Customer _ ->
-            Page.Customers.viewDetail model.settings (canDo model "customer.write") model.customers |> Html.map CustomersMsg
+            Page.Customer.view model.settings (canDo model "customer.write") model.customer |> Html.map CustomerMsg
 
         Organisations _ ->
             Page.Organisations.viewList model.settings model.organisations |> Html.map OrganisationsMsg

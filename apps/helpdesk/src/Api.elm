@@ -1,5 +1,6 @@
 module Api exposing
     ( Customer
+    , CustomerDetail
     , Dashboard
     , DayCount
     , Failure
@@ -8,6 +9,7 @@ module Api exposing
     , QueueLoad
     , SlaPreview
     , customer
+    , customerDetail
     , dashboard
     , empty
     , error
@@ -37,6 +39,7 @@ import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
 import Klar.Form.Submission as Submission
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Money as Money exposing (Money)
 import Klar.Remote as Remote
 import Klar.Rule as Rule
 import Klar.ServerList as ServerList
@@ -46,11 +49,29 @@ import Url.Builder as Builder
 
 
 type alias Customer =
-    { id : Int, orgId : Int, org : String, name : String, email : String, phone : String, language : String, tickets : Int, open : Int, notes : String, blocked : Bool, version : Int }
+    { id : Int, orgId : Int, org : String, name : String, email : String, phone : String, language : String, tickets : Int, open : Int, notes : String, blocked : Bool, version : Int, createdAt : Time.Posix, lastContactAt : Maybe Time.Posix }
+
+
+{-| The customer page: the row and the numbers of its tiles (average rating, how many ratings, the share of tickets reopened).
+-}
+type alias CustomerDetail =
+    { customer : Customer, csatAverage : Maybe Float, csatCount : Int, reopenRate : Float }
 
 
 type alias Organisation =
-    { id : Int, name : String, plan : String, domain : String, customers : Int, tickets : Int, open : Int }
+    { id : Int
+    , name : String
+    , plan : String
+    , domain : String
+    , customers : Int
+    , tickets : Int
+    , open : Int
+    , mrr : Money
+    , breached : Int
+    , csat : Maybe Float
+    , accountManagerId : Maybe Int
+    , accountManager : Maybe String
+    }
 
 
 type alias Page a =
@@ -127,6 +148,27 @@ customer =
         |> field "notes" D.string
         |> field "blocked" D.bool
         |> field "version" D.int
+        |> field "createdAt" moment
+        |> field "lastContactAt"
+            (moment
+                |> D.map
+                    (\t ->
+                        if Time.posixToMillis t == 0 then
+                            Nothing
+
+                        else
+                            Just t
+                    )
+            )
+
+
+customerDetail : Decoder CustomerDetail
+customerDetail =
+    D.map4 CustomerDetail
+        customer
+        (D.field "csatAverage" (D.nullable D.float))
+        (D.field "csatCount" D.int)
+        (D.field "reopenRate" D.float)
 
 
 {-| What `GET /api/sla/preview` says: the plan that would apply and the first response due time
@@ -153,14 +195,23 @@ slaPreview =
 
 organisation : Decoder Organisation
 organisation =
-    D.succeed Organisation
-        |> field "id" D.int
-        |> field "name" D.string
-        |> field "plan" D.string
-        |> field "domain" D.string
-        |> field "customers" D.int
-        |> field "tickets" D.int
-        |> field "open" D.int
+    D.field "currency" D.string
+        |> D.andThen
+            (\code ->
+                D.succeed Organisation
+                    |> field "id" D.int
+                    |> field "name" D.string
+                    |> field "plan" D.string
+                    |> field "domain" D.string
+                    |> field "customers" D.int
+                    |> field "tickets" D.int
+                    |> field "open" D.int
+                    |> field "mrrMinor" (Money.minorDecoder (Money.currency code |> Maybe.withDefault Money.nok))
+                    |> field "breached" D.int
+                    |> field "csat" (D.nullable D.float)
+                    |> field "accountManagerId" (D.nullable D.int)
+                    |> field "accountManager" (D.nullable D.string)
+            )
 
 
 page : Decoder a -> Decoder (Page a)

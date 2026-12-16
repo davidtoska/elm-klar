@@ -300,3 +300,8 @@ where, and the application workaround.
 - The `Pagination` ids (`klar-pagination`, `klar-pagination-page-N`) collide when two paginations are on one page unless each gets `Pagination.id`; the checkPage duplicate-id test caught it on the search page. Docs could say so.
 - `/` focuses the search field only on the search page; elsewhere it opens the search page (a list's own search field has no stable id to focus).
 - FTS5 external-content table with three triggers; the seed drops the triggers for the bulk load and rebuilds once at the end (`deferFts`).
+
+## S21 (B23)
+- Customer page moved to `Page/Customer.elm`; lists carry FilterBar, CSV export (customers) and MRR/breached/CSAT/manager (organisations). The organisation list waits for `/api/users` before its first request so a pasted manager filter is kept.
+- Customer filter "organisation plan" has no value on the row (`always ""` getter); matching is on the server only.
+- "See all tickets" link on the customer page uses the ticket search by email (the ticket list has no customer filter in its bar).
