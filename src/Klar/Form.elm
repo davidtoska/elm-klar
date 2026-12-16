@@ -958,13 +958,20 @@ outside =
 {-| A message from the server tied to a field. Map the backend's own field type
 to a handle once, in the application:
 
-    fromBackend : Backend.Problem -> Form.Problem step
-    fromBackend p =
+    type BackendField
+        = Name
+        | Country
+
+    type alias BackendProblem =
+        { field : BackendField, message : String }
+
+    fromBackend : { f | name : Form.Field String, country : Form.Field String } -> BackendProblem -> Form.Problem step
+    fromBackend f p =
         case p.field of
-            Backend.Name ->
+            Name ->
                 Form.problem f.name p.message
 
-            Backend.Country ->
+            Country ->
                 Form.problem f.country p.message
 
 The label and the step are filled in from the declaration. A field in a row has
@@ -983,13 +990,24 @@ row is found for you, so the mapping needs no `List.drop`. `Nothing` when the
 group has no row at that position, for example because the user has removed it
 since.
 
-    fromBackend : Backend.Problem -> Form.State Step -> Maybe (Form.Problem Step)
-    fromBackend p state =
+    type BackendField
+        = ContactEmail Int
+        | Name
+
+    type alias BackendProblem =
+        { field : BackendField, message : String }
+
+    fromBackend :
+        { f | name : Form.Field String, contacts : Form.Field (Form.Rows { row | email : Form.Field String }) }
+        -> BackendProblem
+        -> Form.State step
+        -> Maybe (Form.Problem step)
+    fromBackend f p state =
         case p.field of
-            Backend.ContactEmail position ->
+            ContactEmail position ->
                 Form.problemInRow f.contacts position .email p.message state
 
-            Backend.Name ->
+            Name ->
                 Just (Form.problem f.name p.message)
 
 Hand the list to `rejected` (`List.filterMap` drops the `Nothing`s).
@@ -1210,6 +1228,10 @@ goToProblem =
 
 {-| The step the form is on, or `Nothing` in a form that was declared without
 steps.
+
+    type Step
+        = Company
+        | Contacts
 
     case Form.currentStep form model.form of
         Just Company ->

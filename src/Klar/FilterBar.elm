@@ -70,9 +70,18 @@ Any kind of field can be a filter: a text field gives a text box in the editor
 a choice field with `Rule.valuesOf` and any other field with `Rule.conditionsOn`,
 which gives each condition with its operator and what the user typed (trimmed):
 
-    -- one of logFields: Rule.textField "ip" "IP address" .ip |> Rule.withOperators [ Rule.Contains ]
-    ipParameters : List ( String, String )
-    ipParameters =
+    import Klar.FilterBar as FilterBar
+    import Klar.Rule as Rule
+
+    type alias Entry =
+        { ip : String }
+
+    logFields : List (Rule.Field Entry)
+    logFields =
+        [ Rule.textField "ip" "IP address" .ip |> Rule.withOperators [ Rule.Contains ] ]
+
+    ipParameters : { a | filters : FilterBar.State } -> List ( String, String )
+    ipParameters model =
         Rule.conditionsOn logFields "ip" (FilterBar.rule model.filters)
             |> List.concatMap (\condition -> List.map (Tuple.pair "ip_contains") condition.values)
 

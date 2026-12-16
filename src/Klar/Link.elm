@@ -227,6 +227,15 @@ own parameters; there is nothing to fetch first and no second click.
 `ServerList.toQueryString` is the address of the page, not the request to your
 API: do not send it to the server.
 
+    import Html exposing (Html)
+    import Json.Encode as Encode
+    import Klar.Icon as Icon
+    import Klar.Link as Link
+    import Klar.Rule as Rule
+    import Klar.ServerList as ServerList
+    import Klar.Table as Table
+    import Url.Builder
+
     -- one function for the list endpoint and the file: a ServerList.Request fits it too
     ordersQuery : { a | query : Table.Query, rule : Rule.Rule, params : List ( String, String ) } -> String
     ordersQuery request =

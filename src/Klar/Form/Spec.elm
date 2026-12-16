@@ -771,10 +771,13 @@ until the user leaves the field (which shows it at the field) or presses Save
 (at the field and in the summary). To show every problem of a loaded record at once, reveal them
 after loading (the `Cmd`, a focus on the summary, can be dropped):
 
-    loaded : Customer -> Form.State ()
-    loaded customer =
+    type alias Customer =
+        { bankAccount : String }
+
+    loaded : Form.Form () fields values -> Form.Field (Maybe String) -> Customer -> Form.State ()
+    loaded form bankAccount customer =
         Form.init form
-            |> Form.set f.bankAccount (Just customer.bankAccount)
+            |> Form.set bankAccount (Just customer.bankAccount)
             |> Form.markClean
             |> Form.reveal form
             |> Tuple.first

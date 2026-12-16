@@ -85,18 +85,30 @@ system ("Ada changed status to Closed"): plain text with its time, no Markdown,
 no reply, resolve, menu or edit. Which entries a person may see is decided by
 the application before it builds the list.
 
-    -- entry.kind : Kind, with type Kind = Public | Note | StatusChange
-    entries
-        |> List.map
-            (\entry ->
-                case entry.kind of
-                    StatusChange ->
-                        Thread.event { id = entry.id, text = entry.body, at = entry.at }
+    import Klar.CommentThread as Thread
+    import Time
 
-                    _ ->
-                        Thread.comment { id = entry.id, author = entry.author, body = entry.body, at = entry.at }
-                            |> Thread.internal (entry.kind == Note)
-            )
+    type Kind
+        = Public
+        | Note
+        | StatusChange
+
+    type alias Entry =
+        { id : String, kind : Kind, author : String, body : String, at : Time.Posix }
+
+    threadComments : List Entry -> List (Thread.Comment String)
+    threadComments entries =
+        entries
+            |> List.map
+                (\entry ->
+                    case entry.kind of
+                        StatusChange ->
+                            Thread.event { id = entry.id, text = entry.body, at = entry.at }
+
+                        _ ->
+                            Thread.comment { id = entry.id, author = entry.author, body = entry.body, at = entry.at }
+                                |> Thread.internal (entry.kind == Note)
+                )
 
 **Per-comment menu and editing.** `menu` adds a "more" button to each comment
 that opens a [Klar.Menu](Klar-Menu) with your items; its state lives in this
