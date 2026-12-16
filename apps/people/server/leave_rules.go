@@ -1,7 +1,6 @@
 package main
 
 import (
-	"database/sql"
 	"fmt"
 	"strings"
 )
@@ -372,32 +371,11 @@ func (q *req) previewFacts(db DB, e *leaveEmployee, in leaveInput, c *leaveCheck
 	name := func(id int64) string {
 		return lookupName(db, `SELECT first_name||' '||last_name FROM employees WHERE id=?`, id)
 	}
-	manager := e.ManagerID
-	if manager == e.ID {
-		manager = 0
-	}
-	hr := func() {
-		var partner sql.NullInt64
-		_ = db.QueryRow(`SELECT hr_partner_id FROM departments WHERE id=?`, e.DepartmentID).Scan(&partner)
-		id := partner.Int64
-		if id == 0 {
-			_, _ = fmt.Sscanf(metaSetting(db, "hr_fallback_id"), "%d", &id)
+	// The same chain the request will get (buildChain), so the preview never lies.
+	for _, st := range buildChain(db, e, c.policy, c.AmountC, in.StartDate, q.today()) {
+		for _, a := range st.approvers {
+			c.Approvers = append(c.Approvers, name(a.id))
 		}
-		if id != 0 && id != e.ID {
-			c.Approvers = append(c.Approvers, name(id))
-		}
-	}
-	p := c.policy
-	switch p.Chain {
-	case "manager", "manager_hr":
-		if manager != 0 {
-			c.Approvers = append(c.Approvers, name(manager))
-		}
-		if p.Chain == "manager_hr" || (p.HrStepOverDays > 0 && c.AmountC > p.HrStepOverDays*100) {
-			hr()
-		}
-	case "hr":
-		hr()
 	}
 	return nil
 }

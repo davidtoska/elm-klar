@@ -38,6 +38,9 @@ func rollForward(db *sql.DB, today, now string) error {
 			}
 		}
 	}
+	if err := escalateOverdue(tx, today, now); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(`UPDATE employees SET status='terminated',updated_at=?,version=version+1 WHERE termination_date<>'' AND termination_date<? AND status<>'terminated'`, now, today); err != nil {
 		return err
 	}
@@ -45,6 +48,86 @@ func rollForward(db *sql.DB, today, now string) error {
 		return err
 	}
 	return tx.Commit()
+}
+
+// escalateOverdue adds an approver to the step being decided when its due day has
+// passed (plan 3.2): the manager of the first approver still pending, or, with none
+// above, the HR fallback. It does so once per step and notifies the new approver.
+func escalateOverdue(db DB, today, now string) error {
+	rows, err := db.Query(`SELECT s.id,s.subject_id FROM approval_steps s JOIN leave_requests r ON r.id=s.subject_id
+		WHERE s.subject='leave' AND r.status='pending' AND s.due<>'' AND s.due<?
+		AND NOT EXISTS (SELECT 1 FROM approval_approvers a WHERE a.step_id=s.id AND a.escalated=1) ORDER BY s.id`, today)
+	if err != nil {
+		return err
+	}
+	type due struct{ step, request int64 }
+	var list []due
+	for rows.Next() {
+		var d due
+		if err := rows.Scan(&d.step, &d.request); err != nil {
+			rows.Close()
+			return err
+		}
+		list = append(list, d)
+	}
+	rows.Close()
+	for _, d := range list {
+		steps, err := loadSteps(db, d.request)
+		if err != nil {
+			return err
+		}
+		_, cur := flowStatus(steps)
+		if cur < 0 || steps[cur].ID != d.step {
+			continue
+		}
+		step := steps[cur]
+		var requester int64
+		var typ, start string
+		if err := db.QueryRow(`SELECT employee_id,kind,start_date FROM leave_requests WHERE id=?`, d.request).Scan(&requester, &typ, &start); err != nil {
+			return err
+		}
+		inStep := func(id int64) bool {
+			for _, a := range step.Approvers {
+				if a.EmployeeID == id {
+					return true
+				}
+			}
+			return false
+		}
+		var boss int64
+		for _, a := range step.Approvers {
+			if a.Decision != "pending" {
+				continue
+			}
+			boss = managerOf(db, a.EmployeeID)
+			for i := 0; i < 12 && boss != 0 && (inStep(boss) || !canAct(db, boss, requester)); i++ {
+				boss = managerOf(db, boss)
+			}
+			break
+		}
+		if boss == 0 || inStep(boss) || !canAct(db, boss, requester) {
+			boss = 0
+			if v := metaSetting(db, "hr_fallback_id"); v != "" {
+				var id int64
+				for _, c := range v {
+					id = id*10 + int64(c-'0')
+				}
+				if !inStep(id) && canAct(db, id, requester) {
+					boss = id
+				}
+			}
+		}
+		if boss == 0 {
+			continue
+		}
+		if _, err := db.Exec(`INSERT INTO approval_approvers(step_id,employee_id,escalated) VALUES(?,?,1)`, d.step, boss); err != nil {
+			return err
+		}
+		if err := notify(db, boss, "leave.escalated", map[string]any{"type": typ, "startDate": start}, "leave", d.request, now); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // dueEmployees are the people with a record that starts after from, up to today.

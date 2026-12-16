@@ -43,8 +43,25 @@ func seedLeave(tx *sql.Tx, today time.Time) error {
 	}
 	used := map[string]int{} // employee/type/year -> centidays of balance types already seeded
 
+	if err := seedDelegations(tx, todayS); err != nil {
+		return err
+	}
+
 	insert := func(e *leaveEmployee, typ, start, end string, hs, he bool, status, reason string, days []workDay, cert bool) error {
 		amount := sumParts(days)
+		key := typ + "/" + e.Country
+		if policies[key] == nil {
+			p, err := policyFor(tx, typ, e.Country)
+			if err != nil {
+				return err
+			}
+			policies[key] = p
+		}
+		// Delegations hold today, so a manager's deputy is on the manager step of every request.
+		plan := buildChain(tx, e, policies[key], amount, start, todayS)
+		if status == "pending" && len(plan) == 0 {
+			status = "approved" // nobody to ask: the request is approved when made
+		}
 		var decidedBy any
 		decidedAt, comment := "", ""
 		if status != "pending" && e.ManagerID != 0 {
@@ -69,8 +86,27 @@ func seedLeave(tx *sql.Tx, today time.Time) error {
 		if err != nil {
 			return err
 		}
+		id, _ := res.LastInsertId()
+		if len(plan) > 0 {
+			if _, err := insertChain(tx, id, plan, created[:10]); err != nil {
+				return err
+			}
+			when := decidedAt
+			if when == "" {
+				when = created
+			}
+			// The first approver of each step decided, or the first of the first step rejected.
+			switch status {
+			case "approved", "cancelled":
+				_, err = tx.Exec(`UPDATE approval_approvers SET decision='approved',decided_at=? WHERE rowid IN (SELECT MIN(a.rowid) FROM approval_approvers a JOIN approval_steps s ON s.id=a.step_id WHERE s.subject='leave' AND s.subject_id=? GROUP BY s.id)`, when, id)
+			case "rejected":
+				_, err = tx.Exec(`UPDATE approval_approvers SET decision='rejected',decided_at=?,comment=? WHERE rowid=(SELECT MIN(a.rowid) FROM approval_approvers a JOIN approval_steps s ON s.id=a.step_id WHERE s.subject='leave' AND s.subject_id=? AND s.position=1)`, when, comment, id)
+			}
+			if err != nil {
+				return err
+			}
+		}
 		if status == "approved" {
-			id, _ := res.LastInsertId()
 			return insertLeaveDays(tx, id, e, typ, days)
 		}
 		return nil
@@ -168,7 +204,8 @@ func seedLeave(tx *sql.Tx, today time.Time) error {
 		start, end time.Time
 		reason     string
 	}{
-		{20, monday, monday.AddDate(0, 0, 4), ""},
+		{20, monday, monday.AddDate(0, 0, 15), ""},                             // 12 working days: over the HR limit, so two steps
+		{22, monday.AddDate(0, 0, 7), monday.AddDate(0, 0, 11), "Skiing week"}, // the CEO's deputy sits on the manager step
 		{30, today, today.AddDate(0, 0, 1), "Family event"},
 		{31, today.AddDate(0, 0, 10), today.AddDate(0, 0, 11), "=SUM(1+1)"},
 	}
@@ -194,5 +231,107 @@ func seedLeave(tx *sql.Tx, today time.Time) error {
 			return err
 		}
 	}
+	if err := seedComments(tx); err != nil {
+		return err
+	}
 	return backfillLedger(tx, todayS, todayS+"T07:00:00Z")
+}
+
+// seedDelegations writes the deputies of the demo company: three hold today (the CEO's
+// deputy is the HR partner, so a request of the director shows a deputy; the `manager`
+// demo user has none, the journey that sets one starts clean), and in the full seed
+// some more that have ended.
+func seedDelegations(tx *sql.Tx, today string) error {
+	t, _ := parseDate(today)
+	day := func(n int) string { return t.AddDate(0, 0, n).Format(dateLayout) }
+	add := func(manager, delegate int64, from, to string) error {
+		if count(tx, `SELECT COUNT(*) FROM employees WHERE id IN (?,?)`, manager, delegate) < 2 {
+			return nil
+		}
+		_, err := tx.Exec(`INSERT INTO delegations(manager_id,delegate_id,from_date,to_date,created_at) VALUES(?,?,?,?,?)`, manager, delegate, from, to, from+"T08:00:00Z")
+		return err
+	}
+	if err := add(1, 23, day(-3), day(10)); err != nil {
+		return err
+	}
+	rows, err := tx.Query(`SELECT DISTINCT m.id FROM employees m JOIN employees r ON r.manager_id=m.id WHERE m.id NOT IN (1,21,22,23) AND m.status='active' ORDER BY m.id`)
+	if err != nil {
+		return err
+	}
+	var managers []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return err
+		}
+		managers = append(managers, id)
+	}
+	rows.Close()
+	if len(managers) >= 2 {
+		if err := add(managers[0], managers[1], day(-1), day(7)); err != nil {
+			return err
+		}
+		if err := add(managers[1], managers[0], day(0), day(14)); err != nil {
+			return err
+		}
+	}
+	if count(tx, `SELECT COUNT(*) FROM employees`) > 1000 {
+		for k := 2; k < len(managers) && k < 24; k++ {
+			if err := add(managers[k], managers[k-1], day(-300+k*9), day(-290+k*9)); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// seedComments puts questions and answers on pending requests: the first approver asks,
+// and every second request also has the requester's answer.
+func seedComments(tx *sql.Tx) error {
+	want := 6
+	if count(tx, `SELECT COUNT(*) FROM employees`) > 1000 {
+		want = 600
+	}
+	rows, err := tx.Query(`SELECT r.id,r.employee_id,a.employee_id,substr(r.created_at,1,10) FROM leave_requests r
+		JOIN approval_steps s ON s.subject='leave' AND s.subject_id=r.id AND s.position=1
+		JOIN approval_approvers a ON a.step_id=s.id AND a.rowid=(SELECT MIN(rowid) FROM approval_approvers WHERE step_id=s.id)
+		WHERE r.status='pending' ORDER BY r.id LIMIT ?`, want)
+	if err != nil {
+		return err
+	}
+	type pending struct {
+		id, requester, approver int64
+		day                     string
+	}
+	var list []pending
+	for rows.Next() {
+		var p pending
+		if err := rows.Scan(&p.id, &p.requester, &p.approver, &p.day); err != nil {
+			rows.Close()
+			return err
+		}
+		list = append(list, p)
+	}
+	rows.Close()
+	written := 0
+	post := func(p pending, author int64, body, hour string) error {
+		written++
+		_, err := tx.Exec(`INSERT INTO leave_comments(request_id,author_id,body,created_at) VALUES(?,?,?,?)`, p.id, author, body, p.day+"T"+hour+":00:00Z")
+		return err
+	}
+	for k, p := range list {
+		if written >= want {
+			break
+		}
+		if err := post(p, p.approver, "Can we move this by a week? The team is thin in this period.", "13"); err != nil {
+			return err
+		}
+		if k%2 == 1 && written < want {
+			if err := post(p, p.requester, "I can move it by a few days; I will look at the dates.", "15"); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }

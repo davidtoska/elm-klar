@@ -189,13 +189,33 @@ func (s *Server) getLeave(q *req, db DB) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	return s.leaveDetail(q, db, id)
+}
+
+// leaveDetail is the answer of the request page: the request, its steps with their
+// approvers, the comments and the trail, and what the viewer may do now.
+func (s *Server) leaveDetail(q *req, db DB, id int64) (any, error) {
 	l, err := s.loadLeave(db, id, q.user)
 	if err != nil {
 		return nil, err
 	}
-	if !canSeeLeaveOf(db, q.user, l.EmployeeID) {
+	if !canSeeLeaveOf(db, q.user, l.EmployeeID) && !isApprover(db, id, q.user.EmployeeID) && !q.user.can("leave.override") {
 		return nil, notFound("The leave request")
 	}
+	steps, err := loadSteps(db, id)
+	if err != nil {
+		return nil, err
+	}
+	flow, cur := flowStatus(steps)
+	canDecide := false
+	if l.Status == "pending" && cur >= 0 && l.EmployeeID != q.user.EmployeeID {
+		canDecide = myPendingSeat(&steps[cur], q.user.EmployeeID) != nil || q.user.can("leave.override")
+	}
+	comments, err := loadComments(db, id)
+	if err != nil {
+		return nil, err
+	}
+	question := l.Status == "pending" && len(comments) > 0 && comments[len(comments)-1].AuthorID != l.EmployeeID
 	trail := []trailRow{}
 	rows, err := db.Query(`SELECT at,user_name,action,summary FROM klar_audit WHERE entity='leave' AND entity_id=? ORDER BY id DESC LIMIT 100`, id)
 	if err != nil {
@@ -209,7 +229,8 @@ func (s *Server) getLeave(q *req, db DB) (any, error) {
 		}
 		trail = append(trail, t)
 	}
-	return map[string]any{"request": l, "steps": []any{}, "comments": []any{}, "trail": trail}, rows.Err()
+	return map[string]any{"request": l, "steps": steps, "flow": flow, "comments": comments, "trail": trail,
+		"canDecide": canDecide, "canRevoke": canRevoke(steps, q.user.EmployeeID, l, s.today()), "questionAsked": question}, rows.Err()
 }
 
 func (q *req) actingFor(db DB, id int64) (*leaveEmployee, error) {
@@ -271,6 +292,8 @@ func (s *Server) createLeave(q *req, db DB) (any, error) {
 	verb := "Requested"
 	if c.Status == "approved" {
 		verb = "Registered"
+	} else if err := s.startChain(q, db, id, e, c, in, now); err != nil {
+		return nil, err
 	}
 	if err := q.audit(db, "create", "leave", id, fmt.Sprintf("%s %s of %s leave for %s from %s", verb, fmtDays(c.AmountC), in.Type, e.Name, in.StartDate)); err != nil {
 		return nil, err
@@ -334,11 +357,11 @@ func (s *Server) updateLeave(q *req, db DB) (any, error) {
 		in.Type, in.StartDate, in.EndDate, c.Days, strings.TrimSpace(in.Reason), boolInt(in.HalfStart), boolInt(in.HalfEnd), c.AmountC, boolInt(c.NeedsCertificate), s.stamp(), id); err != nil {
 		return nil, err
 	}
-	// Editing resets the approvals: the chain is built again by S9b.
-	if _, err := db.Exec(`DELETE FROM approval_approvers WHERE step_id IN (SELECT id FROM approval_steps WHERE subject='leave' AND subject_id=?)`, id); err != nil {
+	// Editing resets the approvals: the chain is built again for the new dates.
+	if err := clearChain(db, id); err != nil {
 		return nil, err
 	}
-	if _, err := db.Exec(`DELETE FROM approval_steps WHERE subject='leave' AND subject_id=?`, id); err != nil {
+	if err := s.startChain(q, db, id, e, c, in, s.stamp()); err != nil {
 		return nil, err
 	}
 	if err := q.audit(db, "update", "leave", id, fmt.Sprintf("Changed the leave of %s to %s to %s", e.Name, in.StartDate, in.EndDate)); err != nil {

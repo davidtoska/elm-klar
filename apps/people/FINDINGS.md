@@ -157,5 +157,15 @@ K1 (server onto klar-go). Five KLAR-GO GAPS, each marked `// KLAR-GO GAP` in the
     Wanted: `Ctx.HasBody() bool` and `Ctx.Raw() []byte`.
 45. **`List.From` cannot take bound arguments**, so the trail query embeds the numeric path id as a literal.
     Wanted: `List.FromArgs ...any`.
+S9b (approvals, server). Nothing missing from klar-go for this slice. Two notes:
+
+46. **A bulk write with per-row refusals fits `Ctx.Fail` badly**: `POST /leave/requests/bulk/decision` must answer 200
+    with a result per row while the transaction keeps the rows that worked, so each row's checks run before its first
+    write and a refusal is turned into a result by hand. Wanted: a documented `Ctx.Try(func() error) error` that
+    rolls back one row (a savepoint) and keeps the rest.
+47. **Override rows need a column**: the `ApprovalFlow` doc has `decidedBy` for a deputy but nothing for "a holder of a
+    stronger permission decided this step"; migration 8 adds `override` and the server treats that row as final for
+    the step. The client will show it as a deputy line ("for <approver>").
+
 Also seen: no after-commit hook (avoided by reading grants per request; wanted `Ctx.AfterCommit(func())`), and the
 audit action names `auth.login`/`auth.logout` changed what the Audit page shows (client labels added).

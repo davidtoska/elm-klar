@@ -18,6 +18,9 @@ func resetEmployee(t *testing.T, s *Server, id int64, country, workDays, birth s
 		{`UPDATE employment_records SET work_days=? WHERE employee_id=?`, []any{workDays, id}},
 		{`DELETE FROM leave_ledger WHERE employee_id=?`, []any{id}},
 		{`DELETE FROM leave_days WHERE employee_id=?`, []any{id}},
+		{`DELETE FROM leave_comments WHERE request_id IN (SELECT id FROM leave_requests WHERE employee_id=?)`, []any{id}},
+		{`DELETE FROM approval_approvers WHERE step_id IN (SELECT s.id FROM approval_steps s JOIN leave_requests r ON r.id=s.subject_id WHERE s.subject='leave' AND r.employee_id=?)`, []any{id}},
+		{`DELETE FROM approval_steps WHERE subject='leave' AND subject_id IN (SELECT id FROM leave_requests WHERE employee_id=?)`, []any{id}},
 		{`DELETE FROM leave_requests WHERE employee_id=?`, []any{id}},
 	}
 	for _, st := range steps {

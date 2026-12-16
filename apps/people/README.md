@@ -113,6 +113,13 @@ projected balances for a later leave year, half days, work patterns and public h
 rows, and a seed whose ledger equals its approved requests. The client has no leave screen until S10 and S11a (B3's My leave
 and Leave approvals pages read the old routes and were deleted). Seed version 4 since S6 (valid bank account check digits): delete `data/people.sqlite*` before the first demo.
 
+## S9b status (leave approvals, server)
+
+Leave requests have an approval chain (manager, then HR over the policy's limit, with deputies, escalation of overdue steps
+and a leave.override decision), decisions, revoke, bulk decision, comments, delegations and the absence calendar
+(`/api/leave/calendar`), all on the server with no screen yet (the Inbox and request pages are S10 and S11a). Schema 8,
+seed version 5: delete `data/people.sqlite*` before the first demo.
+
 ## Patterns (S6)
 
 The files to copy from when a later slice builds a record page or an edit form:
@@ -156,7 +163,7 @@ The files to copy from when a later slice builds a record page or an edit form:
 
 - Leave screens: My time off, Request time off, Leave request (S10), Inbox and Leave requests (S11a). Until then a person
   can request leave only through the API (`POST /api/leave/requests`).
-- Decisions, the approval chain and the absence calendar (S9b); accruals and year end (S9c).
+- Screens for decisions, the approval flow and the absence calendar (S10, S11a, S11b); accruals and year end (S9c).
 
 ## S5 status (server)
 

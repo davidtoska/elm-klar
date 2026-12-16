@@ -245,6 +245,50 @@ seed from an older version is left alone and the start says so: delete
 - Not in S9a: decisions and the chain (S9b), the absence calendar (S9b), accruals and year end by roll-forward (S9c), carry
   expiry (S9c), the leave screens (S10, S11a).
 
+## S9b: leave approvals (server, 16 Dec 2026)
+
+- Migration 8 adds `approval_approvers.override` (a decision by a holder of `leave.override`, final for its step) and
+  `.escalated` (the approver roll-forward added to an overdue step). Health says `"schema":8`. Seed version 5.
+- Chain (`approvals.go`, `buildChain`, the one function behind create, edit, the preview's "who will approve" and the seed):
+  step "Manager" (chain `manager`, `manager_hr`): the manager on the first day (the job record that covers it), and the
+  deputy of a delegation that holds on the day of creation as a second approver (`acting_for` = the manager); a manager
+  who is terminated, on leave of 30+ days or the requester is skipped and the next one up takes the step; none above
+  omits the step. Step "HR" (chain `hr`, `manager_hr`, or over `hr_step_over_days`): the department's HR partner, else
+  `settings.hr_fallback_id`; when that person is the requester the step names nobody and any holder of `leave.override`
+  except the requester may decide it. The requester is never an approver. No step at all: approved when made. Both steps
+  have quorum `any`; due five working days after creation.
+- Rules of a step and of the flow follow `Klar.ApprovalFlow` (`approvalStep.outcome`, `flowStatus`; the doc lines are in
+  `TestQuorumMatchesApprovalFlowDoc`): `any` one approval wins, fails when every approver rejected; `all` one rejection
+  wins; steps after a failed one are skipped; a step is decided only when the one before is met.
+- `POST /leave/requests/{id}/decision {approve, comment}` (`leave.approve`): 403 `ownRequest`, 409 `notPending`,
+  409 `alreadyDecided`, 409 `notYourTurn`, 422 `comment` (required to reject, at most 2 000 characters), 404 for a request
+  the user may not know. A holder of `leave.override` decides the current step as a new row (`override`, `acting_for` the
+  first pending approver). Approving the last step posts the `taken` rows; rejecting makes the request `rejected`. The
+  requester gets a notification (`leave.approved`, `leave.rejected`), the next step's approvers `leave.waiting`.
+- `POST .../decision/revoke`: the user's own decision, while no later step has a decision and the first day has not
+  passed (else 409 `tooLateToRevoke`; none to take back 409 `nothingToRevoke`). An approved request is pending again and
+  its days are reversed in the ledger.
+- `POST /leave/requests/bulk/decision {ids, approve, comment}` (1 to 200): 200 with `results [{id, ok, code}]`, `decided`,
+  `failed`; each row is refused or done on its own.
+- `POST /leave/requests/{id}/comments {body}` (1 to 2 000 characters; requester, an approver, `leave.override`; others 404):
+  the other side gets `leave.comment`; the request stays pending. The detail's `questionAsked` is true while the last
+  comment is not the requester's.
+- `GET /leave/requests/{id}` now answers `steps` (with approvers and status per step), `flow`, `comments`, `canDecide`,
+  `canRevoke`, `questionAsked`. An approver who may not otherwise see the request can open it.
+- Delegations: `GET /delegations` (those the user named and those naming the user), `POST` (`delegateId`, `fromDate`,
+  `toDate`; the deputy must have reports or hold `leave.override`, not oneself, dates in order), `DELETE /delegations/{id}`
+  (own only, else 404).
+- `GET /leave/calendar?from&to&scope=team|department|all&department=<id>` (`calendar.view`): at most 62 days (422 on `to`)
+  and 60 people (422 on `scope`); `people`, `absences` (pending and approved; the type is empty where it is private and
+  the viewer may not see that person's leave, and then `requestId` is 0), `holidays` of the people's countries and
+  `coverage` (days under the department's minimum). `all` and `department` need `leave.viewAll`.
+- Roll-forward (`escalateOverdue`): a step being decided whose due day has passed gets the manager of its first pending
+  approver (climbing past people already on the step and people who cannot act), else the HR fallback, once; the new
+  approver is told (`leave.escalated`).
+- Seed: steps and decisions for every seeded request with a chain, three delegations that hold today (the CEO's deputy is
+  Kari Moen, so a request of Astrid Haugen shows a deputy; `manager` has none), six comments, Maja's pending request is
+  12 working days (two steps), requests that started their wait long ago are escalated by the first roll-forward.
+
 ## Directory list (S4b, 15 Dec 2026)
 
 `GET /api/employees` takes `page`, `pageSize`, `sort` (`name`, `number`, `title`, `department`, `location`,

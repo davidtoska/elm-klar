@@ -170,6 +170,12 @@ func TestSmallSeedHasEveryStatusAndEdgeCase(t *testing.T) {
 			t.Errorf("%s: %d, want %d", name, n, want)
 		}
 	}
+	if n := count(s.db, `SELECT COUNT(*) FROM delegations WHERE from_date<=? AND to_date>=?`, today, today); n < 3 {
+		t.Errorf("%d delegations hold today, want 3", n)
+	}
+	if count(s.db, `SELECT COUNT(*) FROM approval_approvers WHERE escalated=1`) == 0 {
+		t.Error("no escalated approval step")
+	}
 	if n := count(s.db, `SELECT COUNT(*) FROM emergency_contacts`); n < 30 || n > 120 {
 		t.Errorf("emergency contacts: %d", n)
 	}

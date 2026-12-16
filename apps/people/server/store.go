@@ -151,6 +151,12 @@ DROP TABLE audit_log;
 DROP TABLE sessions;
 DROP TABLE idempotency;
 `},
+	// S9b: a decision by a holder of leave.override is final for its step (override), and
+	// roll-forward marks the approver it added to an overdue step (escalated).
+	{Version: 8, Name: "approvals_override_escalated", SQL: `
+ALTER TABLE approval_approvers ADD COLUMN override INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE approval_approvers ADD COLUMN escalated INTEGER NOT NULL DEFAULT 0;
+`},
 }
 
 // adoptOldMigrations moves the versions the owner's database recorded in its own
