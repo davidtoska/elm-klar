@@ -23,15 +23,15 @@ Do not use when: people must search, sort and act on many rows of one kind (use 
     -- records from the backend: every row keyed by the id of its record
     ListItem.viewRemote
         [ ListItem.ariaLabel "Tickets", ListItem.onRetry ReloadTickets ]
-        (Remote.map (List.map (\ticket -> ( ticket.id, viewTicket model ticket ))) model.tickets)
+        (Remote.map (List.map (\ticket -> ( ticket.id, viewTicket model.selected ticket ))) model.tickets)
 
-    viewTicket : Model -> Ticket -> Html Msg
-    viewTicket model ticket =
+    viewTicket : Maybe TicketId -> Ticket -> Html Msg
+    viewTicket selectedId ticket =
         ListItem.view
             [ ListItem.avatar ticket.customer
             , ListItem.secondary ticket.subject
             , ListItem.meta ticket.received
-            , ListItem.selected (model.selected == Just ticket.id)
+            , ListItem.selected (selectedId == Just ticket.id)
             , ListItem.onClick (TicketSelected ticket.id)
             , ListItem.trailing [ ticketMenu ticket ]
             ]

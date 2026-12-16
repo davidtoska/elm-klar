@@ -2263,9 +2263,9 @@ it the fields (as to `matches`) and the id of the field.
     -- [ { id = 1, field = "status", operator = IsNoneOf, values = [ "closed" ] } ]
 
     -- one parameter per condition: the operator's key, then its operands
-    statusParams : List (Rule.Field row) -> Rule -> List ( String, String )
-    statusParams fields rule =
-        Rule.conditionsOn fields "status" rule
+    statusParams : List (Rule.Field row) -> Rule.Rule -> List ( String, String )
+    statusParams available rule =
+        Rule.conditionsOn available "status" rule
             |> List.map
                 (\condition ->
                     case condition.operator of
@@ -2290,9 +2290,9 @@ filter bar field that only offers "contains", the parameter is its operand:
 
     -- Rule.textField "ip" "IP address" .ip |> Rule.withOperators [ Contains ]
     -- ?ip=10.0.  for the chip "IP address contains 10.0."
-    ipParameter : List (Rule.Field row) -> Rule -> List ( String, String )
-    ipParameter fields rule =
-        Rule.conditionsOn fields "ip" rule
+    ipParameter : List (Rule.Field row) -> Rule.Rule -> List ( String, String )
+    ipParameter available rule =
+        Rule.conditionsOn available "ip" rule
             |> List.concatMap (\condition -> List.map (Tuple.pair "ip") condition.values)
 
 The conditions are those of `settled fields rule` (complete, on a known field, with an

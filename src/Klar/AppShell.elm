@@ -222,13 +222,13 @@ may go on. `onUrlChange` stays the shell's, and the address that `update` report
     LinkClicked request ->
         followLink request model
 
-    followLink : Browser.UrlRequest -> Model -> ( Model, Cmd Msg )
-    followLink request model =
+    followLink : Browser.UrlRequest -> { app | shell : AppShell.State Page } -> ( { app | shell : AppShell.State Page }, Cmd Msg )
+    followLink request app =
         let
             ( shell, cmd ) =
-                AppShell.follow request model.shell
+                AppShell.follow request app.shell
         in
-        ( { model | shell = shell }, Cmd.map ShellMsg cmd )
+        ( { app | shell = shell }, Cmd.map ShellMsg cmd )
 
 **The sidebar is any `Html`.** `AppShell.sideNav` draws a `SideNav`, but `sidebar` takes any
 `Html msg`: a `Tree` of regions, a list of saved views, a filter form.
