@@ -39,7 +39,7 @@ Format: what, where, workaround. Nothing in the library was changed.
 
 ## Library friction, slice S3 (detail screens and forms)
 
-7. **Field labels of a `Form.Spec` are constants, so a Norwegian form needs an override on every control.**
+7. **(answered in the library at c7f17302 or before: Spec.label with a function of the locale, ebb7e220; the app's own workaround is replaced only where a later line says so) Field labels of a `Form.Spec` are constants, so a Norwegian form needs an override on every control.**
    Where: every `Spec.text "Name"` etc. in `src/Page/*.elm`. The label is a plain `String` in the
    declaration (a constant, "never in a model"), but the application's language is a runtime setting.
    Workaround: pass `TextInput.label (t settings ...)` (last attribute wins) on each bound control, and
@@ -58,13 +58,13 @@ Format: what, where, workaround. Nothing in the library was changed.
    The compiler messages explain it, but "optional text is a `Maybe`" is easy to get wrong in `Values`
    (an empty optional text is `Nothing`, and a server that wants `""` needs `Maybe.withDefault ""`).
 
-9. **A 422 for a row field (`lines.2.debit`) needs hand mapping.** `Form.finish` with `Submission.Rejected`
+9. **(answered in the library at c7f17302 or before: Form.rejected takes "lines.2.debit", c19a3ac; the app's own workaround is replaced only where a later line says so) A 422 for a row field (`lines.2.debit`) needs hand mapping.** `Form.finish` with `Submission.Rejected`
    keeps unknown keys in the summary only. Workaround: split the keys, `Form.finish` the plain ones and
    `Form.rejected` (with `Form.problemInRow`) the row ones; `problemInRow` takes one accessor per call,
    so a `case` on the field name needs one call per branch (the accessors have different types).
    A `Submission.Rejected` that understood `group.N.field` keys (from `Spec.rows` and `serverKey`) would remove it.
 
-10. **`Form.select` over a `Remote` option list needs a retry message the form does not own.**
+10. **(answered in the library at c7f17302 or before: RECIPES 13, b327e80; the app's own workaround is replaced only where a later line says so) `Form.select` over a `Remote` option list needs a retry message the form does not own.**
     `Select.onRetry` takes an application message while the form's messages are `Form.Msg`; the account picker
     in `Page.EntryForm` has its own `ReloadAccounts`. Fine, but there is no hint in `Form.select` docs.
 
@@ -73,18 +73,18 @@ Format: what, where, workaround. Nothing in the library was changed.
 
 ## Library friction, slice S4 (dashboard, filters in the address, periods, audit)
 
-12. **A filter outside the table has no place in `ServerList`.** Where: `Page.Lists` (invoices), `Page.Audit`.
+12. **(answered in the library at c7f17302 or before: ServerList.setParamNames, c0add34, RECIPES 17; the app's own workaround is replaced only where a later line says so) A filter outside the table has no place in `ServerList`.** Where: `Page.Lists` (invoices), `Page.Audit`.
     `ServerList.setRule` takes a `Rule.Rule`, but status, kind, date range and overdue are plain query parameters
     of this server. Workaround: the page keeps its own filter record, adds it in `Api.listUrlWith` when it sends
     each `ServerList.Request`, and restarts with `ServerList.mapTable (Table.setPage 1)` (which asks again).
     `ServerList.toQueryString` only covers the table and the rule, so the filters in the address are written
     and read by hand (`filtersFromQuery`, `queryOfFilters`), and `Route.queryOf` had to be added.
-13. **`AppShell.overlays` needs the page's overlays mapped by `Main`.** `Page.Periods.overlays` returns
+13. **(answered in the library at c7f17302 or before: RECIPES 16 (page overlays); the app's own workaround is replaced only where a later line says so) `AppShell.overlays` needs the page's overlays mapped by `Main`.** `Page.Periods.overlays` returns
     `Overlay Msg` and `Main.pageOverlays` maps it with `Overlay.map`; easy but a forgotten line is only found by klar-lint.
-14. **`ConfirmDialog` has no "no longer busy, field error" state.** A 422 on the reason field is shown on the
+14. **(answered in the library at c7f17302 or before: close/setFailed, 065624c; the app's own workaround is replaced only where a later line says so) `ConfirmDialog` has no "no longer busy, field error" state.** A 422 on the reason field is shown on the
     `TextInput` in the dialog body, but the only way back from busy is `setFailed`, so the dialog also shows the
     problem banner. A `ConfirmDialog.setIdle` would let the field carry the message alone.
-15. **`Chart.byDate` needs a `Date.Date`, the server sends `YYYY-MM`.** `Date.fromIso (month ++ "-01")` in
+15. **(answered in the library at c7f17302 or before: Chart.categories, fd234be; the app's own workaround is replaced only where a later line says so) `Chart.byDate` needs a `Date.Date`, the server sends `YYYY-MM`.** `Date.fromIso (month ++ "-01")` in
     `Page.Dashboard`; a month-granular axis (`byMonth`) would remove the suffix trick.
 16. **A client `Table` with `Table.remote` still needs its `State` in the model** for sorting; the table cannot be
     a pure view. Fine, but easy to miss (the first draft used a constant state and sorting did nothing).
@@ -142,15 +142,15 @@ Format: what, where, workaround. Nothing in the library was changed.
 
 ## Slice S9, run B16
 
-22. **A label given to `Form.textInput` with `TextInput.label` did not replace the label the `Spec` field was declared with.**
+22. **(answered in the library at c7f17302 or before: Spec.label, 27428e6; the app's own workaround is replaced only where a later line says so) A label given to `Form.textInput` with `TextInput.label` did not replace the label the `Spec` field was declared with.**
     The page showed "Name*" for a field declared `Spec.text "Name"` although `TextInput.label "Name (English)"` was given
     (and listed in `FormLayout.labels`). Workaround: the `Spec` label is the English text; a Norwegian label for such a field
     needs the label of the field to follow the locale. Request: the label of the attribute should win, or the docs should say it does not.
-23. **`TreeSelect` is not a `Form` field, so a server error on it has no place to land except `Form.outside`.**
+23. **(answered in the library at c7f17302 or before: Form.treeSelect, run 31; the app's own workaround is replaced only where a later line says so) `TreeSelect` is not a `Form` field, so a server error on it has no place to land except `Form.outside`.**
     The account form keeps the parent in a `TreeSelect.State` and gives the server's `parentId` message to `Form.outside` as a
     hand-written `Problem` whose `field` is the select's DOM id. It works, but `Form.isDirty` does not know the tree select either,
     so `isDirty` compares the chosen value with the loaded one by hand. Wanted: a `Spec.treeChoice` field.
-24. **Disabled or read-only controls need a reason text that the component does not draw.** A system account's locked fields show
+24. **(answered in the library at c7f17302 or before: readOnly + hint, 3e7a710; the app's own workaround is replaced only where a later line says so) Disabled or read-only controls need a reason text that the component does not draw.** A system account's locked fields show
     their reason as the field `hint`; there is no "locked" state in `TextInput` or `Select` with a tooltip slot.
 
 ## Slice S10, run B16
@@ -163,18 +163,18 @@ Format: what, where, workaround. Nothing in the library was changed.
 
 ## Slice S11, run B17
 
-27. **The grid prevents Mod+Enter and Mod+Shift+Enter on a focused cell that is not being edited, so `Shortcut` never sees them.**
+27. **(answered in the library at c7f17302 or before: Mod+Enter no longer prevented, 7a444c59; the app's own workaround is replaced only where a later line says so) The grid prevents Mod+Enter and Mod+Shift+Enter on a focused cell that is not being edited, so `Shortcut` never sees them.**
     Where: `Page.JournalNew.swallowedSave`. `Klar.DataGrid` treats "Mod+Enter" like an unbound Enter (a key that goes nowhere) and
     prevents its default, and `Klar.Shortcut` ignores a key whose default was prevented, even for a shortcut marked `inInputs`.
     While a cell is being edited the key reaches the shortcut. Workaround: a `keydown` handler on the element around the grid that
     acts only when `defaultPrevented` is already true (so a key the shortcut handled is not handled twice). Wanted: the grid leaves
     keys with Mod and Enter alone (or `Shortcut` fires for a key the grid only swallowed).
-28. **A synthetic `ClipboardEvent` does not paste into the grid (the plan's recipe for J2).** The grid reads a paste from the `input`
+28. **(answered in the library at c7f17302 or before: docs, 7a444c59; the app's own workaround is replaced only where a later line says so) A synthetic `ClipboardEvent` does not paste into the grid (the plan's recipe for J2).** The grid reads a paste from the `input`
     event (`inputType: insertFromPaste`) of its hidden box, not from `paste`; `page.paste` therefore only types the text, which
     starts editing the cell with the whole text. J2 sets the box's value and dispatches `new InputEvent('input', { inputType:
     'insertFromPaste' })`, which is what Chromium sends for Ctrl+V. Wanted: the module doc says so (Clipboard section), or the grid
     also takes a `paste` event's `clipboardData`.
-29. **A cell being edited holds text the application cannot read, so a save shortcut has to commit it first.** `Mod+Enter` while
+29. **(answered in the library at c7f17302 or before: changes/problems/canSave include the open edit, 7a444c59; the app's own workaround is replaced only where a later line says so) A cell being edited holds text the application cannot read, so a save shortcut has to commit it first.** `Mod+Enter` while
     typing: the page moves the focus to the Post button (leaving the text box commits) and saves when that message arrives.
     Wanted: `Grid.commit : State id -> State id` (or the text of the edit in `changes`).
 30. **`Grid.choice` for the VAT code works with bare codes** ("3" is one label and the start of "31"; the exact label wins), so a pasted
@@ -185,13 +185,13 @@ Format: what, where, workaround. Nothing in the library was changed.
     row by dropping it from the rows, `Grid.revertRow` and `Grid.focusAfterRemoval`. Works; a `Grid.addRows` or a paste that grows the grid
     would remove the page's own bookkeeping (a paste skips cells beyond the last row; the example's 6 lines fit the 8 rows, and the
     read-only name column makes the status line say "Pasted 30 of 36 cells").
-32. **A foreign currency rebuilds the money columns.** `Grid.money` takes the currency when the column is made, so changing the
+32. **(answered in the library at c7f17302 or before: columns read at view time, 7a444c59; the app's own workaround is replaced only where a later line says so) A foreign currency rebuilds the money columns.** `Grid.money` takes the currency when the column is made, so changing the
     currency writes the typed text into the rows, reads it again in the new currency and calls `Grid.revertAll` (which also ends the
     undo history). Wanted: a column whose currency follows the row or the page without losing typed text.
-33. **No `Remote.map3`, and no tuple of four** (S12). The print page needs three loads (invoice, customer, company) before it can
+33. **(answered in the library at c7f17302 or before: Remote.map3, 4ffba0c9 (used in InvoicePrint); the app's own workaround is replaced only where a later line says so) No `Remote.map3`, and no tuple of four** (S12). The print page needs three loads (invoice, customer, company) before it can
     draw; `Remote.map2` twice with a pair works. Wanted: `Remote.map3` (or `Remote.combine`), since a document built from several
     answers is common.
-34. **`print.css` cannot style Klar parts, and nothing says which parts print well.** The print page uses `Text`, `DescriptionList`
+34. **(answered in the library at c7f17302 or before: RECIPES 15 "A table on paper", 6ca29885; the app's own workaround is replaced only where a later line says so) `print.css` cannot style Klar parts, and nothing says which parts print well.** The print page uses `Text`, `DescriptionList`
     and `Layout` and plain `table` elements for the lines and the VAT summary (the app's own wrapper classes only). `Klar.Table` needs a
     state and draws a toolbar that the page would have to hide by a Klar class name; a `Table.printable` view (no state, no controls)
     would let the app keep to `Klar.Table`. Also: `Button.href` with `Button.newTab` worked for the Print button.

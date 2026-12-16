@@ -11,6 +11,7 @@ module Ui exposing
     , roleOf
     , settle
     , trail
+    , unauthorized
     )
 
 {-| Small helpers the page modules share: copy, formatting, the form frame and the answer of
@@ -90,13 +91,18 @@ settle old result =
             ( Remote.settle old (Ok value), NoEffect )
 
         Err failure ->
-            ( Remote.settle old (Err (Api.toProblem failure))
-            , if failure.status == 401 then
-                Unauthorized
+            ( Remote.settle old (Err (Api.toProblem failure)), unauthorized failure )
 
-              else
-                NoEffect
-            )
+
+{-| A 401 ends the session; any other failure is the page's to show.
+-}
+unauthorized : Api.Failure -> Effect
+unauthorized failure =
+    if failure.status == 401 then
+        Unauthorized
+
+    else
+        NoEffect
 
 
 pageHeader : Settings -> { title : String, subtitle : String, back : Maybe ( String, String ), actions : List (Html msg), badges : List (Html msg) } -> Html msg
@@ -213,6 +219,7 @@ formFrame settings config =
                     , Button.view
                         [ Button.primary
                         , Button.submit
+                        , Button.id (config.id ++ "-save")
                         , Button.loading saving
                         , Button.settings settings
                         ]

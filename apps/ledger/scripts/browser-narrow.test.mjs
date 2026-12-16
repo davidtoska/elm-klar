@@ -1,0 +1,94 @@
+// Route sweep at 390 x 844 (COMMON C14) and in Norwegian (C9) for the screens built so far: nothing
+// scrolls sideways except a table inside its own container, every page passes checkPage, and in
+// Norwegian the heading of a screen is not the English one. One server and one browser for the file.
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { browser } from '../../../scripts/lib/browser.mjs';
+import { api, checkPage, frames, problems, signIn, sessionCookie, startApp } from './server.mjs';
+
+const KARI = { email: 'kari.controller@ledger.example', password: 'ledger-controller-1' };
+
+let app;
+let page;
+let cookie;
+
+before(async () => {
+  app = await startApp({ name: 'ledger' });
+  page = await browser({ waitMs: 40000 });
+  await page.send('Emulation.setLocaleOverride', { locale: 'en-US' });
+  await page.send('Emulation.setUserAgentOverride', { userAgent: await page.evaluate('navigator.userAgent'), acceptLanguage: 'en-US,en' });
+  cookie = await sessionCookie(app.url, KARI);
+});
+
+after(async () => {
+  await page?.close();
+  await app?.close();
+});
+
+async function visit(path) {
+  const pathname = new URL(app.url + path).pathname;
+  await page.send('Page.navigate', { url: app.url + path });
+  await page.wait(`location.pathname === ${JSON.stringify(pathname)} && document.readyState === 'complete'`, `the address ${path}`);
+  await page.wait(`document.querySelector('h1')`, `a heading at ${path}`);
+  await page.wait(`!document.querySelector('[aria-busy="true"]') && !document.body.innerText.includes('Loading') && !document.body.innerText.includes('Laster')`, 'loading to end');
+  await frames(page);
+}
+
+async function routes() {
+  const first = async path => (await api(app.url, cookie, 'GET', path)).body.items[0].id;
+  const invoice = await first('/api/invoices');
+  return ['/', '/accounts', '/journal', '/journal/new', '/customers', '/customers/new', '/invoices', '/invoices/new', `/invoices/${invoice}`,
+    `/journal/${await first('/api/journal')}`, `/customers/${await first('/api/customers')}`, '/periods', '/audit', '/settings'];
+}
+
+async function signedIn() {
+  await page.navigate(app.url + '/');
+  await page.wait(`!!document.querySelector('#sign-in') || document.body.innerText.includes('Kari Hansen')`, 'the sign-in card or the shell');
+  if (await page.evaluate(`!document.querySelector('#sign-in')`)) return;
+  await signIn(page, app.url, KARI);
+  await page.wait(`document.body.innerText.includes('Kari Hansen') && !document.querySelector('#sign-in')`, 'the signed-in shell');
+}
+
+test('C14 narrow: 390 px, no route scrolls sideways outside a table and every page is clean', { timeout: 60000 * 5 }, async () => {
+  await signedIn();
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+  const wide = [];
+  const bad = [];
+  for (const path of await routes()) {
+    await visit(path);
+    const over = await page.evaluate(`document.documentElement.scrollWidth - window.innerWidth`);
+    if (over > 1) wide.push(`${path} +${over}px`);
+    const found = await checkPage(page);
+    if (found.length) bad.push(`${path}: ${found.join('; ')}`);
+  }
+  await page.send('Emulation.clearDeviceMetricsOverride');
+  assert.deepEqual(wide, [], 'nothing scrolls sideways');
+  assert.deepEqual(bad, [], 'every route passes the page checks');
+  assert.deepEqual(problems(page, /401|Failed to load resource/), []);
+});
+
+test('C9 Norwegian sweep: the same routes in Norwegian have their own headings and are clean', { timeout: 60000 * 5 }, async () => {
+  await signedIn();
+  const list = await routes();
+  const english = {};
+  for (const path of list) {
+    await visit(path);
+    english[path] = await page.evaluate(`document.querySelector('h1').textContent.trim()`);
+  }
+  const put = await page.evaluate(`fetch('/api/preferences', { method: 'PUT', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'narrow-nb-1' }, body: JSON.stringify({ locale: 'nb', mode: 'light', density: 'normal' }) }).then(r => r.status)`);
+  assert.ok(put === 200 || put === 204, `preferences saved: ${put}`);
+  await page.send('Page.reload');
+  await page.wait(`document.documentElement.lang === 'nb' || document.body.innerText.includes('Kari Hansen')`, 'the shell in Norwegian');
+  const same = [];
+  const bad = [];
+  for (const path of list) {
+    await visit(path);
+    const heading = await page.evaluate(`document.querySelector('h1').textContent.trim()`);
+    if (heading === english[path] && !/\d/.test(heading)) same.push(`${path}: ${heading}`);
+    const found = await checkPage(page);
+    if (found.length) bad.push(`${path}: ${found.join('; ')}`);
+  }
+  assert.deepEqual(bad, [], 'every route passes the page checks in Norwegian');
+  assert.deepEqual(same, [], 'headings that are still English');
+  assert.deepEqual(problems(page, /401|Failed to load resource/), []);
+});

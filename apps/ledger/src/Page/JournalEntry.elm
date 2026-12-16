@@ -1,4 +1,4 @@
-module Page.JournalEntry exposing (Model, Msg, init, update, view)
+module Page.JournalEntry exposing (Model, Msg, init, overlays, update, view)
 
 {-| A journal entry (screen 7): the facts, the lines with the amounts in the entry's currency and
 in NOK beside them, the lines the server generated marked, the link to the reversal, the audit
@@ -18,6 +18,7 @@ import Klar.Alert as Alert
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
+import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Date as Date
 import Klar.DatePicker as DatePicker
 import Klar.DescriptionList as DescriptionList
@@ -29,6 +30,7 @@ import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.Locale exposing (Locale)
+import Klar.Overlay exposing (Overlay)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Settings as Settings exposing (Settings)
@@ -70,6 +72,7 @@ type alias Model =
     , entry : Remote Api.Journal.Entry
     , table : Table.State Int
     , form : Form.State ()
+    , confirm : ConfirmDialog.State
     , keys : Api.Keys
     }
 
@@ -79,6 +82,9 @@ type Msg
     | Reload
     | TableMsg Table.Msg
     | FormMsg Form.Msg
+    | Ask
+    | Cancel
+    | DialogMsg ConfirmDialog.Msg
     | Reverse
     | Reversed Submission.Ticket (Result Api.Failure Api.Journal.Entry)
     | NoOp
@@ -99,6 +105,7 @@ init seed settings id =
                             identity
                    )
                 |> Form.markClean
+      , confirm = ConfirmDialog.init "entry-reverse-dialog"
       , keys = Api.initKeys seed
       }
     , load id
@@ -143,8 +150,34 @@ update settings msg model =
             in
             ( { model | form = state }, Cmd.map FormMsg cmd, NoEffect )
 
+        Ask ->
+            -- klar-lint: verified Ui.formFrame gives its save button the id "<form id>-save"
+            let
+                ( dialog, cmd ) =
+                    ConfirmDialog.open "reverse-form-save" (ConfirmDialog.clearFailure model.confirm)
+            in
+            ( { model | confirm = dialog }, Cmd.map DialogMsg cmd, NoEffect )
+
+        Cancel ->
+            if ConfirmDialog.isBusy model.confirm then
+                ( model, Cmd.none, NoEffect )
+
+            else
+                let
+                    ( dialog, cmd ) =
+                        ConfirmDialog.close model.confirm
+                in
+                ( { model | confirm = dialog }, Cmd.map DialogMsg cmd, NoEffect )
+
+        DialogMsg inner ->
+            let
+                ( dialog, cmd ) =
+                    ConfirmDialog.update inner model.confirm
+            in
+            ( { model | confirm = dialog }, Cmd.map DialogMsg cmd, NoEffect )
+
         Reverse ->
-            if Submission.status (Form.submission model.form) == FormLayout.Submitting then
+            if ConfirmDialog.isBusy model.confirm || Submission.status (Form.submission model.form) == FormLayout.Submitting then
                 -- a second confirm while the first is in flight changes nothing
                 ( model, Cmd.none, NoEffect )
 
@@ -172,10 +205,23 @@ update settings msg model =
                             , toMsg = Reversed r.ticket
                             }
                 in
-                ( { model | form = attempt.state, keys = keys }
-                , Cmd.batch [ Cmd.map FormMsg attempt.cmd, Maybe.map send attempt.request |> Maybe.withDefault Cmd.none ]
-                , NoEffect
-                )
+                case attempt.request of
+                    Just _ ->
+                        ( { model | form = attempt.state, keys = keys, confirm = ConfirmDialog.setBusy model.confirm }
+                        , Cmd.batch [ Cmd.map FormMsg attempt.cmd, Maybe.map send attempt.request |> Maybe.withDefault Cmd.none ]
+                        , NoEffect
+                        )
+
+                    Nothing ->
+                        -- the form is not valid: its messages show once the dialog is gone
+                        let
+                            ( dialog, dialogCmd ) =
+                                ConfirmDialog.close model.confirm
+                        in
+                        ( { model | form = attempt.state, confirm = dialog }
+                        , Cmd.batch [ Cmd.map FormMsg attempt.cmd, Cmd.map DialogMsg dialogCmd ]
+                        , NoEffect
+                        )
 
         Reversed ticket result ->
             let
@@ -187,22 +233,22 @@ update settings msg model =
 
                 keys =
                     Api.settleKey result model.keys
+
+                ( dialog, dialogCmd ) =
+                    ConfirmDialog.close model.confirm
             in
             case result of
                 Ok reversal ->
-                    ( { model | form = Form.markClean state, keys = keys }
-                    , Cmd.map FormMsg cmd
+                    ( { model | form = Form.markClean state, keys = keys, confirm = dialog }
+                    , Cmd.batch [ Cmd.map FormMsg cmd, Cmd.map DialogMsg dialogCmd ]
                     , GoTo (Route.href (Route.JournalDetail reversal.id))
                     )
 
                 Err failure ->
-                    ( { model | form = state, keys = keys }
-                    , Cmd.map FormMsg cmd
-                    , if failure.status == 401 then
-                        Unauthorized
-
-                      else
-                        NoEffect
+                    -- the dialog goes away so the form shows the server's reason beside the field
+                    ( { model | form = state, keys = keys, confirm = dialog }
+                    , Cmd.batch [ Cmd.map FormMsg cmd, Cmd.map DialogMsg dialogCmd ]
+                    , Ui.unauthorized failure
                     )
 
 
@@ -407,7 +453,7 @@ viewReverse settings model =
                 , form = form
                 , state = model.form
                 , toMsg = FormMsg
-                , onSave = Reverse
+                , onSave = Ask
                 , saveLabel = Words.reverseEntry locale
                 , cancel = Nothing
                 , labels =
@@ -424,3 +470,23 @@ viewReverse settings model =
                 }
             ]
         ]
+
+
+overlays : Settings -> Model -> List (Overlay Msg)
+overlays settings model =
+    let
+        locale =
+            Settings.locale settings
+    in
+    [ ConfirmDialog.view DialogMsg
+        [ ConfirmDialog.tone Theme.Warning
+        , ConfirmDialog.message (Words.reverseConfirmBody locale)
+        , ConfirmDialog.confirmLabel (Words.reverseConfirmLabel locale)
+        , ConfirmDialog.cancelLabel (Copy.cancel locale)
+        , ConfirmDialog.onConfirm Reverse
+        , ConfirmDialog.onCancel Cancel
+        , ConfirmDialog.settings settings
+        ]
+        model.confirm
+        (Words.reverseConfirmTitle locale (Remote.toMaybe model.entry |> Maybe.map .number |> Maybe.withDefault ""))
+    ]

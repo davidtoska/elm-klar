@@ -230,7 +230,28 @@ update settings msg model =
         GotViews result ->
             case result of
                 Ok views ->
-                    ( { model | viewsLoad = Remote.settle model.viewsLoad (Ok views), views = SavedViews.setViews views model.views }, Cmd.none, NoEffect )
+                    let
+                        first =
+                            Remote.toMaybe model.viewsLoad == Nothing
+
+                        loaded =
+                            { model | viewsLoad = Remote.settle model.viewsLoad (Ok views), views = SavedViews.setViews views model.views }
+                    in
+                    case SavedViews.defaultView loaded.views of
+                        Just preferred ->
+                            -- arriving at a bare list opens the person's default view; an address with filters wins
+                            if first && loaded.filters == noFilters then
+                                toAddress
+                                    { loaded
+                                        | views = SavedViews.apply preferred.name loaded.views
+                                        , filters = filtersOf (Settings.locale settings) preferred.rule
+                                    }
+
+                            else
+                                ( loaded, Cmd.none, NoEffect )
+
+                        Nothing ->
+                            ( loaded, Cmd.none, NoEffect )
 
                 Err failure ->
                     if failure.status == 401 then

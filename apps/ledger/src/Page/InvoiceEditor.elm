@@ -77,6 +77,7 @@ type alias Model =
     , dueEdited : Bool
     , warnings : List String
     , conflict : Bool
+    , current : Maybe Api.Invoices.Invoice
     , newCustomer : InvoiceCustomer.Model
     , typed : String
     , keys : Api.Keys
@@ -152,6 +153,7 @@ init seed settings mode id query =
       , dueEdited = mode == Edit
       , warnings = []
       , conflict = False
+      , current = Nothing
       , newCustomer = InvoiceCustomer.init seed
       , typed = ""
       , keys = Api.initKeys seed
@@ -235,12 +237,7 @@ update settings msg model =
             in
             case result of
                 Ok i ->
-                    ( { model
-                        | loaded = loaded
-                        , base = Just i
-                        , conflict = False
-                        , form = F.fillInvoice (model.mode == Edit) settings i model.form |> Form.markClean
-                      }
+                    ( adopt settings i { model | loaded = loaded }
                     , loadCustomer i.row.customerId
                     , effect
                     )
@@ -254,7 +251,7 @@ update settings msg model =
                     ( chooseCustomer settings False detail.customer model, Cmd.none, NoEffect )
 
                 Err failure ->
-                    ( model, Cmd.none, unauthorized failure )
+                    ( model, Cmd.none, Ui.unauthorized failure )
 
         GotEditor result ->
             let
@@ -292,7 +289,7 @@ update settings msg model =
                         ( model, Cmd.none, NoEffect )
 
                 Err failure ->
-                    ( model, Cmd.none, unauthorized failure )
+                    ( model, Cmd.none, Ui.unauthorized failure )
 
         NewCustomerMsg inner ->
             let
@@ -318,8 +315,12 @@ update settings msg model =
             )
 
         Reload ->
-            case ( model.id, model.base ) of
-                ( Just id, _ ) ->
+            case ( model.current, model.id ) of
+                ( Just i, _ ) ->
+                    -- the 409 carried the draft as it is now: no second request
+                    ( adopt settings i model, Cmd.none, NoEffect )
+
+                ( Nothing, Just id ) ->
                     ( { model | loaded = Remote.refresh model.loaded, conflict = False }
                     , Ui.get ("/api/invoices/" ++ String.fromInt id) Api.Invoices.invoiceDecoder GotInvoice
                     , NoEffect
@@ -407,19 +408,27 @@ update settings msg model =
                         )
 
                 Err failure ->
-                    ( { model | form = state, keys = keys, conflict = failure.status == 409 }
+                    ( { model
+                        | form = state
+                        , keys = keys
+                        , conflict = failure.status == 409
+                        , current = Api.current Api.Invoices.invoiceDecoder failure
+                      }
                     , Cmd.map FormMsg cmd
-                    , unauthorized failure
+                    , Ui.unauthorized failure
                     )
 
 
-unauthorized : Api.Failure -> Effect
-unauthorized failure =
-    if failure.status == 401 then
-        Unauthorized
-
-    else
-        NoEffect
+{-| The draft as the server has it becomes the form's base and fills the form; the conflict is over.
+-}
+adopt : Settings -> Api.Invoices.Invoice -> Model -> Model
+adopt settings i model =
+    { model
+        | base = Just i
+        , conflict = False
+        , current = Nothing
+        , form = F.fillInvoice (model.mode == Edit) settings i model.form |> Form.markClean
+    }
 
 
 {-| What follows every step of the form: a product picked in a row fills the row, a customer

@@ -473,6 +473,19 @@ test('S7 customer page: tabs, tiles, notes in place, leave guard, CSV and a save
   await click(page, 'button', 'Saved views');
   await click(page, 'button', 'S7 forfalt');
   await page.wait(`location.search.includes('overdue=true')`, 'the view applied to the address');
+
+  // The person's default view opens on a bare /customers; an address with its own filters wins.
+  // (the page's own session: an earlier case may have left someone else signed in beside `cookie`)
+  const mine = (await page.send('Network.getCookies', { urls: [app.url] })).cookies.map(c => `${c.name}=${c.value}`).join('; ');
+  const stored = (await api(app.url, mine, 'GET', '/api/views/customers')).body.views;
+  const flag = Object.keys(stored[0]).find(k => /default/i.test(k));
+  assert.ok(flag, `a stored view has a default flag: ${Object.keys(stored[0])}`);
+  await api(app.url, mine, 'PUT', '/api/views/customers', { views: stored.map(v => ({ ...v, [flag]: v.name === 'S7 forfalt' })) });
+  await visit('/customers');
+  await page.wait(`location.search.includes('overdue=true')`, 'the default view applied on entry');
+  await visit('/customers?active=true');
+  await settled('Customers');
+  assert.doesNotMatch(await page.evaluate('location.search'), /overdue/, 'an address with filters is left alone');
   assert.deepEqual(problems(page, /401|Failed to load resource/), []);
 });
 
@@ -580,6 +593,8 @@ test('S10 journal: filter survives reload, generated line marked, own reversal r
   await see(page, 'Debit NOK');
   await fill(page, 'Reason', 'Feil leverandør');
   await click(page, 'button', 'Reverse the entry');
+  await see(page, 'This cannot be undone');
+  await click(page, 'button', 'Confirm reversal');
   await see(page, 'someone other than its author');
   assert.equal((await api(app.url, cookie, 'GET', `/api/journal/${own.id}`)).body.status, 'posted', 'the refused reversal changed nothing');
 
@@ -587,7 +602,9 @@ test('S10 journal: filter survives reload, generated line marked, own reversal r
   await visit(`/journal/${theirs.id}`);
   await settled(theirs.number);
   await fill(page, 'Reason', 'Dobbelttrykk');
-  const target = byRole('button', 'Reverse the entry');
+  await click(page, 'button', 'Reverse the entry');
+  await see(page, 'This cannot be undone');
+  const target = byRole('button', 'Confirm reversal');
   const position = await page.evaluate(`(() => { const e = ${target}; e.scrollIntoView({block: 'center'}); const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
   for (let i = 0; i < 2; i++) {
     await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...position, button: 'left', clickCount: 1 });

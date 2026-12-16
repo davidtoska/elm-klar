@@ -19,6 +19,9 @@ module Copy.Journal exposing
     , period
     , rate
     , reason
+    , reverseConfirmBody
+    , reverseConfirmLabel
+    , reverseConfirmTitle
     , reverseEntry
     , reverseHint
     , reversedBy
@@ -146,6 +149,24 @@ reversedBy locale =
 reverseEntry : Locale -> String
 reverseEntry locale =
     Locale.pick locale { nb = "Reverser bilaget", en = "Reverse the entry" }
+
+
+reverseConfirmTitle : Locale -> String -> String
+reverseConfirmTitle locale number =
+    Locale.pick locale { nb = "Reversere bilag " ++ number ++ "?", en = "Reverse entry " ++ number ++ "?" }
+
+
+reverseConfirmBody : Locale -> String
+reverseConfirmBody locale =
+    Locale.pick locale
+        { nb = "Et speilvendt bilag bokføres på datoen du valgte, og dette bilaget merkes som reversert. Det kan ikke angres."
+        , en = "A mirror entry is posted on the date you chose and this entry is marked reversed. This cannot be undone."
+        }
+
+
+reverseConfirmLabel : Locale -> String
+reverseConfirmLabel locale =
+    Locale.pick locale { nb = "Bekreft reversering", en = "Confirm reversal" }
 
 
 reverseHint : Locale -> String
