@@ -19,6 +19,8 @@ type Screen
     | ShowHome
     | ShowRecords
     | ShowCustomers
+    | ShowCustomer
+    | ShowCustomerForm
 
 
 screenOf : User -> Route -> Screen
@@ -57,8 +59,17 @@ allowedScreen route =
         Route.Kind _ ->
             ShowRecords
 
+        Route.Item "customers" "new" ->
+            ShowCustomerForm
+
+        Route.Item "customers" _ ->
+            ShowCustomer
+
         Route.Item _ _ ->
             ShowRecords
+
+        Route.Edit _ _ ->
+            ShowCustomerForm
 
         Route.NotFound path ->
             ShowNotFound path

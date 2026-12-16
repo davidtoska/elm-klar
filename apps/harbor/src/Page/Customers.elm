@@ -243,7 +243,7 @@ segmentOf row =
     row.flags |> List.filter (String.startsWith "segment:") |> List.head |> Maybe.map (String.dropLeft 8) |> Maybe.withDefault ""
 
 
-view : Context -> { openCreate : Action -> msg, toMsg : Msg -> msg, editor : Html msg, scope : String -> String } -> Model -> Html msg
+view : Context -> { toMsg : Msg -> msg, editor : Html msg, scope : String -> String } -> Model -> Html msg
 view ctx config model =
     let
         locale =
@@ -260,8 +260,8 @@ view ctx config model =
 
         createButton =
             case model.create of
-                Just action ->
-                    [ Button.view [ Button.primary, Button.icon Icon.plus, Button.id "customer-new", Button.onClick (config.openCreate action), Button.settings settings ] (T.newCustomer locale) ]
+                Just _ ->
+                    [ Button.view [ Button.primary, Button.icon Icon.plus, Button.id "customer-new", Button.href (Link.internal (Route.href (Route.Route org (Route.Item "customers" "new")))), Button.settings settings ] (T.newCustomer locale) ]
 
                 Nothing ->
                     []

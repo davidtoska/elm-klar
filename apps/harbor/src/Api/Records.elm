@@ -1,4 +1,4 @@
-module Api.Records exposing (Action, Credit, Detail, Field, Outcome, Page, Record, Section, Workspace, actionDecoder, detailDecoder, outcomeDecoder, pageDecoder, stringData, workspaceDecoder)
+module Api.Records exposing (Action, Change, Credit, Detail, Event, Field, Outcome, Page, Record, Section, Workspace, actionDecoder, detailDecoder, outcomeDecoder, pageDecoder, stringData, workspaceDecoder)
 
 {-| Today's generic record, action and detail types with their decoders.
 -}
@@ -6,6 +6,7 @@ module Api.Records exposing (Action, Credit, Detail, Field, Outcome, Page, Recor
 import Api exposing (Actor)
 import Dict exposing (Dict)
 import Json.Decode as D exposing (Decoder)
+import Json.Encode as E
 
 
 type alias Record =
@@ -36,7 +37,7 @@ type alias Detail =
     { record : Record
     , actions : List Action
     , related : List Record
-    , history : List { actor : String, action : String, at : String, summary : String, revision : Int, command : String }
+    , history : List Event
     , facts : List { label : String, value : String }
     , sections : List Section
     , credit : Maybe Credit
@@ -115,21 +116,43 @@ detailDecoder =
         (D.field "record" recordDecoder)
         (D.field "actions" (D.list actionDecoder))
         (D.field "related" (D.list recordDecoder))
-        (D.field "history"
-            (D.list
-                (D.map6 (\actor action at summary revision command -> { actor = actor, action = action, at = at, summary = summary, revision = revision, command = command })
-                    (D.field "actor" D.string)
-                    (D.field "action" D.string)
-                    (D.field "at" D.string)
-                    (D.field "summary" D.string)
-                    (D.field "revision" D.int)
-                    (D.field "command" D.string)
-                )
-            )
-        )
+        (D.field "history" (D.list eventDecoder))
         (D.field "facts" (D.list (D.map2 (\label value -> { label = label, value = value }) (D.field "label" D.string) (D.field "value" D.string))))
         (D.field "sections" (D.list (D.map3 Section (D.field "title" D.string) (D.field "columns" (D.list D.string)) (D.field "rows" (D.list (D.list D.string))))))
         (D.maybe (D.field "view" creditDecoder))
+
+
+{-| One audit row of a record's history, with the field changes of its `detail` (H4).
+-}
+type alias Event =
+    { actor : String, actorName : String, action : String, at : String, summary : String, revision : Int, command : String, changes : List Change }
+
+
+type alias Change =
+    { field : String, from : Maybe String, to : Maybe String }
+
+
+eventDecoder : Decoder Event
+eventDecoder =
+    let
+        optional name decoder fallback =
+            D.oneOf [ D.field name decoder, D.succeed fallback ]
+
+        shown =
+            D.oneOf [ D.map Just D.string, D.null Nothing, D.map (E.encode 0 >> Just) D.value ]
+
+        change =
+            D.map3 Change (D.field "field" D.string) (optional "from" shown Nothing) (optional "to" shown Nothing)
+    in
+    D.map8 Event
+        (D.field "actor" D.string)
+        (optional "actorName" D.string "")
+        (D.field "action" D.string)
+        (D.field "at" D.string)
+        (D.field "summary" D.string)
+        (D.field "revision" D.int)
+        (D.field "command" D.string)
+        (optional "detail" (optional "changes" (D.list change) []) [])
 
 
 creditDecoder : Decoder Credit

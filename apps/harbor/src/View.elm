@@ -1,0 +1,166 @@
+module View exposing (navigation, view)
+
+{-| Main's view: the sign-in page, or the shell with the screen the route shows for the person.
+Split out of Main in H10.
+-}
+
+import Api exposing (User)
+import App exposing (Model, Msg(..), context, currentUser, scoped)
+import Browser
+import Command
+import Context exposing (Context)
+import Copy
+import Copy.Shell as Shell
+import Html
+import Klar
+import Klar.AppShell as AppShell
+import Klar.Icon as Icon
+import Klar.Layout as Layout
+import Klar.LeaveGuard as LeaveGuard
+import Klar.Remote as Remote
+import Klar.Settings as Settings
+import Klar.SideNav as SideNav
+import Klar.Text as Text
+import Page.Customer
+import Page.CustomerForm
+import Page.Customers as Customers
+import Page.Home
+import Page.NoAccess
+import Page.NotFound
+import Page.Record
+import Page.Settings
+import Page.SignIn as SignIn
+import Route
+import Screen exposing (Screen(..), screenOf)
+import Ui
+import Ui.ActionForm as ActionForm
+
+
+navigation : Model -> List (SideNav.Entry String Msg)
+navigation model =
+    case currentUser model of
+        Just user ->
+            Ui.navigation (context model user)
+
+        Nothing ->
+            []
+
+
+pageTitle : Model -> User -> String
+pageTitle model user =
+    Screen.title (Settings.locale model.settings) (screenOf user model.route) model.route (Remote.toMaybe model.detail |> Maybe.map (.record >> .title))
+
+
+view : Model -> Browser.Document Msg
+view model =
+    case currentUser model of
+        Nothing ->
+            { title = Copy.signIn (Settings.locale model.settings) ++ " - " ++ Shell.appName
+            , body = [ Klar.stylesheetFor model.settings, SignIn.view model.settings model.session model.signIn |> Html.map SignInMsg ]
+            }
+
+        Just user ->
+            { title = pageTitle model user ++ " - " ++ Shell.appName
+            , body = [ Klar.stylesheetFor model.settings, shellView model user ]
+            }
+
+
+shellView : Model -> User -> Html.Html Msg
+shellView model user =
+    let
+        ctx =
+            context model user
+
+        actor =
+            user.actor
+
+        organisation =
+            Ui.organisationName actor
+    in
+    AppShell.view
+        [ AppShell.state ShellMsg model.shell
+        , AppShell.settings model.settings
+        , AppShell.brand (AppShell.brandLink { name = Shell.appName, href = Route.href (Route.work actor.org), logo = Just (Icon.sized Icon.Large Icon.layers) })
+        , AppShell.userName (actor.name ++ " · " ++ actor.role)
+        , AppShell.userRole organisation
+        , AppShell.userMenu (Ui.userMenu ctx UserMenuMsg model.userMenu { switchTo = SwitchDemoUser, users = SignIn.demoUsersOf model.signIn })
+        , AppShell.sidebar (AppShell.sideNav ShellMsg [ SideNav.entries (navigation model), SideNav.settings model.settings ] model.shell)
+        , AppShell.pageTitle (pageTitle model user)
+        , AppShell.banner (Text.caption (Shell.signedInAs ctx.locale organisation actor.name actor.role))
+        , AppShell.contentMaxWidth 1600
+        , AppShell.actions (Ui.shellActions model.settings { toggleLocale = ToggleLocale, logout = Logout, canLogout = not (LeaveGuard.isDirty model.guard || Command.isBusy model.command) })
+        , AppShell.overlays [ LeaveGuard.view GuardMsg [ LeaveGuard.settings model.settings ] model.guard ]
+        , AppShell.onStrayDrop NoOp
+        ]
+        [ Layout.stack [ Layout.gap 6 ]
+            [ Ui.notice model.settings DismissNotice model.notice
+            , screenView model ctx
+            ]
+        ]
+
+
+editor : Model -> Html.Html Msg
+editor model =
+    model.command.editor
+        |> Maybe.map (ActionForm.view model.settings model.command >> Html.map CommandMsg)
+        |> Maybe.withDefault (Html.text "")
+
+
+screenView : Model -> Context -> Html.Html Msg
+screenView model ctx =
+    case screenOf ctx.user model.route of
+        ShowNotFound path ->
+            Page.NotFound.view ctx model.route.org path
+
+        ShowNoAccess permission ->
+            Page.NoAccess.view ctx permission
+
+        ShowSettings ->
+            Page.Settings.view ctx { setLocale = SetLocale, setMode = SetMode, setDensity = SetDensity }
+
+        ShowHome ->
+            Page.Home.view ctx { refresh = Refresh } model.route model.workspace
+
+        ShowCustomers ->
+            Customers.view ctx
+                { toMsg = CustomersMsg
+                , editor = editor model
+                , scope = scoped model
+                }
+                model.customers
+
+        ShowCustomer ->
+            Page.Customer.view ctx
+                { toMsg = CustomerMsg
+                , command = CommandMsg
+                , refresh = Refresh
+                , editor = editor model
+                , blocked = Command.isOpen model.command || Command.isBusy model.command
+                }
+                model.customer
+                model.detail
+
+        ShowCustomerForm ->
+            case model.customerForm of
+                Just form ->
+                    Page.CustomerForm.view ctx CustomerFormMsg form
+
+                Nothing ->
+                    Html.text ""
+
+        ShowRecords ->
+            Page.Record.view ctx
+                { refresh = Refresh
+                , chooseFile = ChooseFile
+                , command = CommandMsg
+                , table = TableMsg
+                , noOp = NoOp
+                , scope = scoped model
+                , canUpload = not (List.member ctx.user.actor.role [ "auditor", "admin" ])
+                , uploading = model.uploading
+                }
+                model.route
+                model.command
+                model.page
+                model.detail
+                model.table

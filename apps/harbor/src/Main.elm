@@ -1,47 +1,36 @@
 port module Main exposing (main)
 
-import Api exposing (Actor, DemoUser, Failure, User)
-import Api.Records exposing (Detail, Outcome, Page, Workspace)
+import Api exposing (User)
+import Api.Records
+import App exposing (Model, Msg(..), authenticationFailure, currentActor, currentUser, customersDid, get, scoped, settleReply)
 import Browser
 import Browser.Navigation as Nav
 import Command
-import Context exposing (Context)
-import Copy
-import Copy.Shell as Shell
 import Dict
-import File exposing (File)
 import File.Select
-import Html
 import Json.Decode as D
 import Json.Encode as E
 import Klar
 import Klar.AppShell as AppShell
-import Klar.Icon as Icon
-import Klar.Layout as Layout
 import Klar.LeaveGuard as LeaveGuard
 import Klar.Locale as Locale
 import Klar.Menu as Menu
-import Klar.Remote as Remote exposing (Remote)
+import Klar.Remote as Remote
 import Klar.Settings as Settings
-import Klar.SideNav as SideNav
 import Klar.Table as Table
-import Klar.Text as Text
 import Klar.Theme as Theme
+import Page.Customer
+import Page.CustomerForm
 import Page.Customers as Customers
-import Page.Home
-import Page.NoAccess
-import Page.NotFound
 import Page.Record
-import Page.Settings
 import Page.SignIn as SignIn
 import Preferences
-import Route exposing (Route)
+import Route
 import Screen exposing (Screen(..), isNoAccess, screenOf)
 import Task
 import Time
-import Ui
-import Ui.ActionForm as ActionForm
 import Url exposing (Url)
+import View
 
 
 {-| The one port besides printing (COMMON 1.14): the text `Settings.encodePreferences` wrote,
@@ -51,66 +40,12 @@ language and mode.
 port savePreferences : String -> Cmd msg
 
 
-type alias Model =
-    { key : Nav.Key
-    , nonce : String
-    , route : Route
-    , shell : AppShell.State String
-    , guard : LeaveGuard.Guard String Route
-    , settings : Settings.Settings
-    , session : Remote User
-    , previousActor : Maybe Actor
-    , signIn : SignIn.Model
-    , userMenu : Menu.State
-    , workspace : Remote Workspace
-    , page : Remote Page
-    , detail : Remote Detail
-    , table : Table.State String
-    , command : Command.State
-    , generation : Int
-    , notice : Maybe ( Theme.Tone, String )
-    , uploading : Bool
-    , customers : Customers.Model
-    , query : String
-    }
-
-
-type Msg
-    = ShellMsg AppShell.Msg
-    | GuardMsg LeaveGuard.Msg
-    | LinkClicked Browser.UrlRequest
-    | SessionReply Int (Result Failure User)
-    | WorkspaceReply Int (Result Failure Workspace)
-    | PageReply Int (Result Failure Page)
-    | DetailReply Int (Result Failure Detail)
-    | SignInMsg SignIn.Msg
-    | UserMenuMsg Menu.Msg
-    | SwitchDemoUser DemoUser
-    | DemoSwitched (Result Failure User)
-    | Logout
-    | LoggedOut (Result Failure Bool)
-    | TableMsg Table.Msg
-    | CommandMsg Command.Msg
-    | Refresh
-    | Tick Time.Posix
-    | ToggleLocale
-    | SetLocale Locale.Locale
-    | SetMode Theme.Mode
-    | SetDensity Theme.Density
-    | DismissNotice
-    | ChooseFile
-    | FileChosen File
-    | FileUploaded Int (Result Failure Outcome)
-    | CustomersMsg Customers.Msg
-    | NoOp
-
-
 main : Program D.Value Model Msg
 main =
     Browser.application
         { init = init
         , update = update
-        , view = view
+        , view = View.view
         , subscriptions = \_ -> Time.every 5000 Tick
         , onUrlRequest = LinkClicked
         , onUrlChange = AppShell.onUrlChange ShellMsg
@@ -143,34 +78,11 @@ init flags url key =
       , uploading = False
       , customers = Customers.init
       , query = Route.query url
+      , customer = Page.Customer.init
+      , customerForm = Nothing
       }
     , Cmd.batch [ Api.get "session" Api.userDecoder (SessionReply 0), Cmd.map SignInMsg signInCmd, Task.perform Tick Time.now ]
     )
-
-
-currentUser : Model -> Maybe User
-currentUser model =
-    Remote.toMaybe model.session
-
-
-currentActor : Model -> Maybe Actor
-currentActor model =
-    currentUser model |> Maybe.map .actor
-
-
-context : Model -> User -> Context
-context model user =
-    Context.init model.settings user model.nonce
-
-
-scoped : Model -> String -> String
-scoped model =
-    Api.scoped (currentActor model)
-
-
-get : Model -> String -> D.Decoder a -> (Result Failure a -> Msg) -> Cmd Msg
-get model path decoder toMsg =
-    Api.get (scoped model path) decoder toMsg
 
 
 refresh : Model -> ( Model, Cmd Msg )
@@ -204,77 +116,27 @@ refresh model =
                     ( ShowRecords, Route.Item kind id ) ->
                         ( { base | detail = Remote.refresh model.detail }, Cmd.batch [ workspaceCmd, get model (kind ++ "/" ++ id) Api.Records.detailDecoder (DetailReply generation) ] )
 
+                    ( ShowCustomer, Route.Item kind id ) ->
+                        ( { base | detail = Remote.refresh model.detail }, Cmd.batch [ workspaceCmd, get model (kind ++ "/" ++ id) Api.Records.detailDecoder (DetailReply generation) ] )
+
+                    ( ShowCustomerForm, page ) ->
+                        -- The form is made once per visit of its address; the timer refreshes only the workspace.
+                        case model.customerForm of
+                            Nothing ->
+                                Page.CustomerForm.init (scoped model)
+                                    (if page == Route.Item "customers" "new" then
+                                        ""
+
+                                     else
+                                        Route.record model.route
+                                    )
+                                    |> Tuple.mapBoth (\form -> { base | customerForm = Just form }) (\cmd -> Cmd.batch [ workspaceCmd, Cmd.map CustomerFormMsg cmd ])
+
+                            Just _ ->
+                                ( base, workspaceCmd )
+
                     _ ->
                         ( base, workspaceCmd )
-
-
-{-| A step of the customer list: its commands, and the address it says the list is at now.
--}
-customersDid : Model -> ( Customers.Model, Cmd Customers.Msg, Customers.Out ) -> ( Model, Cmd Msg )
-customersDid model ( customers, cmd, out ) =
-    let
-        next =
-            { model | customers = customers }
-    in
-    case out of
-        Err () ->
-            ( authenticationFailure (Failure 401 "unauthenticated" "" Dict.empty) next, Cmd.map CustomersMsg cmd )
-
-        Ok (Just query) ->
-            ( { next | query = query }
-            , Cmd.batch
-                [ Cmd.map CustomersMsg cmd
-                , if query == model.query then
-                    Cmd.none
-
-                  else
-                    Nav.replaceUrl model.key (Route.href model.route ++ Route.withQuery query)
-                ]
-            )
-
-        Ok Nothing ->
-            ( next, Cmd.map CustomersMsg cmd )
-
-
-authenticationFailure : Failure -> Model -> Model
-authenticationFailure failure model =
-    if failure.status == 401 || failure.status == 403 then
-        { model
-            | session = Remote.Failed (Api.failureProblem failure)
-            , previousActor = currentActor model |> Maybe.map Just |> Maybe.withDefault model.previousActor
-            , workspace = Remote.NotAsked
-            , page = Remote.NotAsked
-            , detail = Remote.NotAsked
-            , generation = model.generation + 1
-        }
-
-    else
-        model
-
-
-{-| A reply for the current generation: a 401 or 403 ends the session, and the data is
-settled unless the session ended.
--}
-settleReply : Int -> Result Failure a -> Model -> (Remote a -> Model -> Model) -> (Result Failure a -> Remote a) -> ( Model, Cmd Msg )
-settleReply generation result model set settled =
-    if generation /= model.generation then
-        ( model, Cmd.none )
-
-    else
-        let
-            next =
-                case result of
-                    Err failure ->
-                        authenticationFailure failure model
-
-                    Ok _ ->
-                        model
-        in
-        if currentActor next == Nothing then
-            ( set Remote.NotAsked next, Cmd.none )
-
-        else
-            ( set (settled result) next, Cmd.none )
 
 
 update : Msg -> Model -> ( Model, Cmd Msg )
@@ -321,13 +183,21 @@ update msg model =
                                                 , command = Command.closeEditor next.command
                                                 , page = Remote.NotAsked
                                                 , detail = Remote.NotAsked
+                                                , customerForm = Nothing
+                                                , guard = LeaveGuard.setDirty "customer-form" False next.guard
+                                                , customer =
+                                                    if route == model.route then
+                                                        model.customer
+
+                                                    else
+                                                        Page.Customer.init
                                                 , table =
                                                     if Route.kind route == Route.kind model.route then
                                                         model.table
 
                                                     else
                                                         Table.init "records"
-                                                , shell = AppShell.setPage (navigation next) (Route.kind route) shell
+                                                , shell = AppShell.setPage (View.navigation next) (Route.kind route) shell
                                             }
                                 in
                                 ( loaded, Cmd.batch [ Cmd.map ShellMsg cmd, Cmd.map GuardMsg guardCmd, loadCmd ] )
@@ -566,6 +436,32 @@ update msg model =
         CustomersMsg inner ->
             Customers.update (scoped model) inner model.customers |> customersDid model
 
+        CustomerMsg inner ->
+            Page.Customer.update inner model.customer |> Tuple.mapBoth (\customer -> { model | customer = customer }) (Cmd.map CustomerMsg)
+
+        CustomerFormMsg inner ->
+            case ( model.customerForm, currentUser model ) of
+                ( Just form, Just user ) ->
+                    let
+                        ( next, cmd, exit ) =
+                            Page.CustomerForm.update (App.context model user) (scoped model) inner form
+
+                        stepped =
+                            { model | customerForm = Just next, guard = LeaveGuard.setDirty "customer-form" (Page.CustomerForm.isDirty next) model.guard }
+                    in
+                    case exit of
+                        Just (Page.CustomerForm.SavedCustomer id) ->
+                            ( { stepped | guard = LeaveGuard.setDirty "customer-form" False model.guard }, Cmd.batch [ Cmd.map CustomerFormMsg cmd, Nav.pushUrl model.key (Route.href (Route.forRecord model.route.org "customers" id)) ] )
+
+                        Just (Page.CustomerForm.Unauthenticated failure) ->
+                            ( authenticationFailure failure stepped, Cmd.map CustomerFormMsg cmd )
+
+                        Nothing ->
+                            ( stepped, Cmd.map CustomerFormMsg cmd )
+
+                _ ->
+                    ( model, Cmd.none )
+
         NoOp ->
             ( model, Cmd.none )
 
@@ -682,111 +578,3 @@ persistPreferences model =
                 Cmd.none
         ]
     )
-
-
-navigation : Model -> List (SideNav.Entry String Msg)
-navigation model =
-    case currentUser model of
-        Just user ->
-            Ui.navigation (context model user)
-
-        Nothing ->
-            []
-
-
-pageTitle : Model -> User -> String
-pageTitle model user =
-    Screen.title (Settings.locale model.settings) (screenOf user model.route) model.route (Remote.toMaybe model.detail |> Maybe.map (.record >> .title))
-
-
-view : Model -> Browser.Document Msg
-view model =
-    case currentUser model of
-        Nothing ->
-            { title = Copy.signIn (Settings.locale model.settings) ++ " - " ++ Shell.appName
-            , body = [ Klar.stylesheetFor model.settings, SignIn.view model.settings model.session model.signIn |> Html.map SignInMsg ]
-            }
-
-        Just user ->
-            { title = pageTitle model user ++ " - " ++ Shell.appName
-            , body = [ Klar.stylesheetFor model.settings, shellView model user ]
-            }
-
-
-shellView : Model -> User -> Html.Html Msg
-shellView model user =
-    let
-        ctx =
-            context model user
-
-        actor =
-            user.actor
-
-        organisation =
-            Ui.organisationName actor
-    in
-    AppShell.view
-        [ AppShell.state ShellMsg model.shell
-        , AppShell.settings model.settings
-        , AppShell.brand (AppShell.brandLink { name = Shell.appName, href = Route.href (Route.work actor.org), logo = Just (Icon.sized Icon.Large Icon.layers) })
-        , AppShell.userName (actor.name ++ " · " ++ actor.role)
-        , AppShell.userRole organisation
-        , AppShell.userMenu (Ui.userMenu ctx UserMenuMsg model.userMenu { switchTo = SwitchDemoUser, users = SignIn.demoUsersOf model.signIn })
-        , AppShell.sidebar (AppShell.sideNav ShellMsg [ SideNav.entries (navigation model), SideNav.settings model.settings ] model.shell)
-        , AppShell.pageTitle (pageTitle model user)
-        , AppShell.banner (Text.caption (Shell.signedInAs ctx.locale organisation actor.name actor.role))
-        , AppShell.contentMaxWidth 1600
-        , AppShell.actions (Ui.shellActions model.settings { toggleLocale = ToggleLocale, logout = Logout, canLogout = not (LeaveGuard.isDirty model.guard || Command.isBusy model.command) })
-        , AppShell.overlays [ LeaveGuard.view GuardMsg [ LeaveGuard.settings model.settings ] model.guard ]
-        , AppShell.onStrayDrop NoOp
-        ]
-        [ Layout.stack [ Layout.gap 6 ]
-            [ Ui.notice model.settings DismissNotice model.notice
-            , screenView model ctx
-            ]
-        ]
-
-
-screenView : Model -> Context -> Html.Html Msg
-screenView model ctx =
-    case screenOf ctx.user model.route of
-        ShowNotFound path ->
-            Page.NotFound.view ctx model.route.org path
-
-        ShowNoAccess permission ->
-            Page.NoAccess.view ctx permission
-
-        ShowSettings ->
-            Page.Settings.view ctx { setLocale = SetLocale, setMode = SetMode, setDensity = SetDensity }
-
-        ShowHome ->
-            Page.Home.view ctx { refresh = Refresh } model.route model.workspace
-
-        ShowCustomers ->
-            Customers.view ctx
-                { openCreate = Command.OpenAction >> CommandMsg
-                , toMsg = CustomersMsg
-                , editor =
-                    model.command.editor
-                        |> Maybe.map (ActionForm.view model.settings model.command >> Html.map CommandMsg)
-                        |> Maybe.withDefault (Html.text "")
-                , scope = scoped model
-                }
-                model.customers
-
-        ShowRecords ->
-            Page.Record.view ctx
-                { refresh = Refresh
-                , chooseFile = ChooseFile
-                , command = CommandMsg
-                , table = TableMsg
-                , noOp = NoOp
-                , scope = scoped model
-                , canUpload = not (List.member ctx.user.actor.role [ "auditor", "admin" ])
-                , uploading = model.uploading
-                }
-                model.route
-                model.command
-                model.page
-                model.detail
-                model.table

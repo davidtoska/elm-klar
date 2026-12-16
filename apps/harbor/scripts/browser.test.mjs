@@ -146,17 +146,65 @@ test('C5 Customers: a duplicate organisation number lands on its field; a valid 
   const session = await apiLogin(server.url, users.morgan);
   const beacon = await getApi(server.url, session, 'customers/harbor-customer-beacon');
   await page.click('#customer-new');
-  await page.wait('document.querySelector("#field-orgNumber")');
-  await page.text('#field-title', 'Browser Fjell AS');
-  await page.text('#field-orgNumber', beacon.body.view.orgNumber);
-  await page.click('button', 'Review and submit');
+  await page.wait('location.hash === "#/harbor/customers/new" && !!document.querySelector("#customer-save")', 'the customer form');
+  const name = await fieldId(page, 'Name');
+  const orgNumber = await fieldId(page, 'Organisation number');
+  // empty: the summary and the field messages, nothing sent
+  await page.click('#customer-save');
+  await page.wait(`document.querySelector('#${name}')?.getAttribute('aria-invalid') === 'true'`, 'the name marked');
+  await page.text(`#${name}`, 'Browser Fjell AS');
+  await page.text(`#${orgNumber}`, beacon.body.view.orgNumber);
+  // A masked field checks itself when it loses focus; its message going away moves Save (FINDINGS).
+  await page.evaluate('document.activeElement.blur()');
+  await page.wait(`document.querySelector('#${orgNumber}')?.getAttribute('aria-invalid') !== 'true'`, 'the number accepted');
+  await page.evaluate('document.querySelector("#customer-save").click()');
   await see(page, 'Another customer already has this organisation number');
-  assert.equal(await page.evaluate('document.querySelector("#field-title").value'), 'Browser Fjell AS');
-  await page.text('#field-orgNumber', '987654023');
-  await page.click('button', 'Review and submit');
-  await page.wait('document.querySelector("h1")?.textContent === "Browser Fjell AS" && document.querySelector("#customer-credit")?.innerText.includes("No limit")');
+  assert.equal(await page.evaluate(`document.querySelector('#${name}').value`), 'Browser Fjell AS');
+  await page.text(`#${orgNumber}`, '987654023');
+  await page.evaluate('document.activeElement.blur()');
+  await page.wait(`document.querySelector('#${orgNumber}')?.getAttribute('aria-invalid') !== 'true'`, 'the number accepted');
+  await page.evaluate('document.querySelector("#customer-save").click()');
+  await page.wait('document.querySelector("h1")?.textContent === "Browser Fjell AS" && document.querySelector("#customer-credit")?.innerText.includes("No limit")', 'the new customer page');
   const list = await getApi(server.url, session, 'customers?q=Browser%20Fjell');
   assert.equal(list.body.total, 1);
+}));
+
+const clickTab = (page, label) => page.evaluate(`[...document.querySelectorAll('[role=tab]')].find(t => t.textContent.trim().startsWith(${JSON.stringify(label)}))?.click()`);
+
+// The id of the form input whose label reads `label` (the ids come from Form.Spec labels).
+const fieldId = (page, label) => page.evaluate(`[...document.querySelectorAll('label')].find(l => l.textContent.trim().replace(/\\s*\\*$/, '').startsWith(${JSON.stringify(label)}))?.htmlFor || ''`);
+
+test('C6 Conflict: Noor renames the customer while Morgan edits; the 409 shows both versions; the merge saves both changes', { timeout: 120000 }, () => withPage(async page => {
+  await harborSignIn(page, server.url, users.morgan, '/#/harbor/customers/harbor-customer-nordlys/edit');
+  await page.wait('!!document.querySelector("#customer-save") && !document.querySelector("[aria-busy=true]")', 'the edit form');
+  const email = await fieldId(page, 'Contact email');
+  assert.ok(email, 'the email field');
+  await page.text(`#${email}`, 'morgan-merge@example.test');
+  // Noor changes the name through the API meanwhile.
+  const noor = await apiLogin(server.url, users.noor);
+  const nordlys = await getApi(server.url, noor, 'customers/harbor-customer-nordlys');
+  const renamed = await command(server.url, noor, 'customers', 'harbor-customer-nordlys', 'edit', { title: 'Nordlys Renamed by Noor', orgNumber: nordlys.body.view.orgNumber });
+  assert.equal(renamed.status, 200, JSON.stringify(renamed.body));
+  await page.click('#customer-save');
+  await page.wait('!!document.querySelector("#customer-conflict-card") && document.body.innerText.includes("Nordlys Renamed by Noor")', 'the conflict with both versions');
+  await page.click('button', 'Apply resolved values');
+  await page.wait('!document.querySelector("#customer-conflict-card")', 'the merge applied');
+  await page.click('#customer-save');
+  await page.wait('location.hash === "#/harbor/customers/harbor-customer-nordlys" && document.querySelector("h1")?.textContent === "Nordlys Renamed by Noor"', 'the saved customer');
+  const saved = await getApi(server.url, noor, 'customers/harbor-customer-nordlys');
+  assert.equal(saved.body.record.title, 'Nordlys Renamed by Noor');
+  assert.equal(saved.body.record.data.email, 'morgan-merge@example.test');
+  assert.deepEqual(problems(page, /status of (401|409|422)/), []);
+}));
+
+test('Customer page: tabs for account, sites and history; the history opens a field diff', { timeout: 90000 }, () => withPage(async page => {
+  await harborSignIn(page, server.url, users.morgan, '/#/harbor/customers/harbor-customer-beacon');
+  await page.wait('document.querySelector("h1")?.textContent === "Beacon Offices" && !!document.querySelector("#customer-credit")', 'the account tab');
+  await clickTab(page, 'Delivery sites');
+  await page.wait('!!document.querySelector(\'table[aria-label="Delivery sites"]\')', 'the sites tab');
+  await clickTab(page, 'History');
+  await page.wait('!!document.querySelector("#customer-history")', 'the history tab');
+  assert.deepEqual(problems(page, /status of (401|422)/), []);
 }));
 
 test('C8 Customers as Ellis (auditor): the list reads, no create button, the API refuses a direct write', { timeout: 90000 }, () => withPage(async page => {
@@ -317,18 +365,21 @@ test('J14 Harbor: lost acknowledgement reconciliation and retained-focus refresh
   await page.wait('document.querySelector("#sign-in")?.getAttribute("aria-busy") === null');
   await fillSignIn(page, 'morgan@harborsupply.example', 'harbor-sales-1');
   await page.wait('document.querySelector("table[aria-label=\\\"Customer list\\\"]")?.innerText.includes("Beacon Offices")');
-  await page.click('button', 'New customer');
-  await page.wait('document.querySelector("#field-title")');
-  await page.text('#field-title', 'One persisted customer');
-  await page.text('#field-orgNumber', '987654015');
-  await page.text('#field-email', 'one@example.invalid');
+  // H10: the customer form. A lost answer keeps the draft and the command ids, so Try again
+  // gets the first outcome back from the server instead of creating a second customer.
+  await page.click('#customer-new');
+  await page.wait('!!document.querySelector("#customer-save")');
+  const name = await fieldId(page, 'Name');
+  await page.text(`#${name}`, 'One persisted customer');
+  await page.text(`#${await fieldId(page, 'Organisation number')}`, '987654015');
+  await page.text(`#${await fieldId(page, 'Contact email')}`, 'one@example.invalid');
   await page.send('Network.enable');
   await page.send('Network.setExtraHTTPHeaders', { headers: { 'X-Harbor-Fault': 'F03' } });
-  await page.click('button', 'Review and submit');
-  await page.wait('document.body.innerText.includes("Outcome unknown")');
-  assert.equal(await page.evaluate('document.querySelector("#field-title").value'), 'One persisted customer');
+  await page.click('#customer-save');
+  await page.wait('document.body.innerText.includes("connection was interrupted")');
+  assert.equal(await page.evaluate(`document.querySelector('#${name}').value`), 'One persisted customer');
   await page.send('Network.setExtraHTTPHeaders', { headers: {} });
-  await page.click('button', 'Check command outcome');
+  await page.click('button', 'Try again');
   await page.wait('document.querySelector("#action-edit-site") && document.querySelector("h1")?.textContent === "One persisted customer"');
   await page.click('#action-edit-site');
   await page.wait('document.querySelector("#field-contact")');

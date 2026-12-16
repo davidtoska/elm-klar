@@ -11,35 +11,52 @@ substantial connected paths, not a claim that every requirement in
 [SPEC.md](SPEC.md) or its independent evaluation gates is complete. See the
 [coverage matrix](COVERAGE.md) and [consumer findings](FINDINGS.md).
 
-## Status (H10, customers: partly)
+## Status (H10, customers)
 
-The customer list is its own screen (`#/harbor/customers`), the pattern later lists copy; the
-customer page and form are still the generic record page, now with the full customer actions
-(SPEC 0.0). Creating a customer now needs a valid, unused organisation number.
+Customers have their own three screens, the pattern later kinds copy: the list
+(`#/harbor/customers`), the customer page (`#/harbor/customers/{id}`: tabs Account, Delivery
+sites, History) and the form (`#/harbor/customers/new`, `#/harbor/customers/{id}/edit`). Creating a
+customer needs a valid, unused organisation number. Main was split (B25): `App.elm` holds the model,
+the messages and the session helpers, `View.elm` the shell and the screen switch.
 
 ### How a list, detail and form are built here
 
 - Server: one file per area (`server/customers.go`): the actions and their fields
-  (`customerActions`, `customerFields`, used by the catalogue), the rules as
-  `invalid(field, text)` so a problem lands on its field (`sites.<n>.<field>` for a row), the
-  computed columns of a page (`customerRows`, called from `typedList` for its kind), extra
-  list filters in `timeFilters`, the typed detail block (`customerView`, put into `view` by
-  `detail`). Tests: `server/customers_test.go`.
-- List page: `src/Page/Customers.elm`. A `ServerList` with `setParamNames` for the page's own
-  filters and `setDefaultSort`; `enter` gives every address to `fromQueryString` (the
-  library's loop guard, no comparison of our own); `follow` turns a step into requests
-  (`requestPath`: `Api.listUrl` plus the server's names of the page filters) and into the
-  query the address should carry. The CSV link is `P/customers/export.csv` with the same filters.
-- Main: a `Screen` constructor (`src/Screen.elm`), a model field, one Msg, `customersDid`
-  (writes the query into the fragment with `Nav.replaceUrl`), and the same-route branch of the
-  URL change, which only re-enters the list. `Route.parse` ignores the fragment's `?query`;
-  `Route.query` reads it, `Route.withQuery` writes it.
+  (`customerActions`, `customerFields`), the rules as `invalid(field, text)` so a problem lands on
+  its field (`sites.<n>.<field>` for a row), the list's computed columns (`customerRows`), the
+  typed detail block (`customerView`, in `view`). Tests: `server/customers_test.go`.
+- Api: `src/Api/Sales.elm`: the typed `Customer` read from the detail answer (`customerOf`),
+  `getCustomer`, and `send` for one command (`create`, `edit`, `set-sites`; the command id is the
+  Idempotency-Key). History rows carry their field changes (`Api.Records.Event`).
+- List: `src/Page/Customers.elm`. `ServerList` with `setParamNames` and `setDefaultSort`; `enter`
+  gives every address to `fromQueryString` (the library's loop guard); `follow` turns a step
+  into requests and the query the address carries. CSV: `P/customers/export.csv`.
+- Detail: `src/Page/Customer.elm`. Its model is the open tab; the record is Main's `detail`.
+  Edit links to the form; the other actions of the role open the action editor (`Command`).
+  History is an `AuditLog`, each entry with a `Diff.fields` of its changes.
+- Form: `src/Page/CustomerForm.elm`. One `Form.Spec` (masks for the organisation number and the
+  postcodes, money for the limit, sites as `rows` with a hidden `id`), `fill` (tested with
+  `Form.Check.roundTrip` in `tests/CustomerFormTest.elm`), save = the account command then
+  `set-sites`; a 422 lands on its field; a lost answer keeps the command ids, so Try again gets
+  the first outcome back; a 409 fetches the record and shows a `ConflictResolver`
+  (`fieldWith` for the numbers) whose choices go into the draft.
+- Main: a `Screen` constructor (`src/Screen.elm`), a field in `App.Model`, one Msg; the form is
+  made once per visit (`customerForm = Nothing` on entering a route) and its `isDirty` feeds the
+  `LeaveGuard` key `customer-form`. Routes: `Route.Edit` for `/edit`, `Item "customers" "new"`.
 - Texts: `src/Copy/Sales.elm`, one function per text, English and Norwegian.
-- Browser cases C4, C12, C5 in `scripts/browser.test.mjs` (table `aria-label` "Customer list";
-  ids `customers-search`, `customers-sort-number`, `customers-overdue`, `customer-new`).
-- Left for the detail and form: `Page/Customer.elm` (tabs, `AuditLog` + `Diff`),
-  `Page/CustomerForm.elm` (`Form.Spec` with `rows` and masks, `LeaveGuard`,
-  `ConflictResolver`), `Api/Sales.elm`, `Form.Check.roundTrip`, browser C6 and C8.
+- Browser: C4, C12, C5, C6, the tabs case and C8 in `scripts/browser.test.mjs`; form inputs are
+  found by their label (`fieldId`), ids `customer-save`, `customer-edit`, `customer-conflict-card`.
+
+### Against the bar (COMMON 2.2), 16 Dec 2026, after H10
+
+| | Now | Bar |
+|---|---|---|
+| Go lines / test lines | 12 816 / 3 100 | 6 000+ / 2 000+ |
+| Go test functions | 74 | 60+ |
+| Elm lines | 5 879 in 28 modules (largest `Page/CustomerForm.elm` 606, `Main.elm` 580) | 8 000+ |
+| Browser cases | 17 | 22+ |
+| elm-test cases | 23 | 15+ |
+| `go test ./server -short` | 12.6 s under load | 20 s |
 
 ## Status (K1, server on klar-go)
 

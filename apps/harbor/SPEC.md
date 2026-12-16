@@ -15,7 +15,8 @@ Plan: `.autobuild/apps/harbor.md`. The client is split along COMMON 1.15 (H6) an
 | Settings | `#/{org}/settings` | built: language, mode, density, profile; saved to the server and `localStorage` |
 | Not found, No access | any unknown or forbidden address | built (`StatusPage`, names the permission) |
 | Customers | `#/{org}/customers?search=&sort=&page=&size=&segment=&hold=&overdue=` | built (H10): `ServerList` with search, sort, pages, segment / on hold / has overdue, the query in the address, CSV, empty state with Clear filters; open orders, balance due and last order computed for the page; city from the address |
-| Customer, Customer form | `#/{org}/customers/{id}` | partial (H10): the generic record page with the new actions (create and edit with every field, set-sites, edit-site, hold, release); the API has `view` (exposure against the credit limit); the tabbed page and the `Form.Spec` form with rows, masks, `LeaveGuard`, `ConflictResolver` are left |
+| Customer | `#/{org}/customers/{id}` | built (H10): header with Edit and the role's other actions (edit-site, hold, release); tabs Account (account facts, credit with exposure against the limit), Delivery sites (table), History (`AuditLog`, each entry with a field `Diff`) |
+| Customer form | `#/{org}/customers/new`, `#/{org}/customers/{id}/edit` | built (H10): `Form.Spec` with masked organisation number and postcodes, money credit limit, sites as `rows`; save = `create`/`edit` then `set-sites`; 422 on its field; lost answer retried with the same command ids; 409 with `ConflictResolver` (account fields; the sites are not merged field by field); `LeaveGuard` while dirty |
 | Generic list and record page | `#/{org}/{kind}`, `#/{org}/{kind}/{id}` | partial: stays the fallback for every kind until its own screen exists |
 | Audit log | `#/{org}/audit` | planned (H25): the address needs `audit.read`; with it the page is Not found until then |
 | Screens 2-34, 36, 38-55 of the plan | | planned |

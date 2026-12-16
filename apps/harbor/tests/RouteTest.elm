@@ -18,6 +18,7 @@ routes =
         [ [ Route "harbor" Work, Route "cove" Reports, Route "harbor" Settings, Route "harbor" Audit ]
         , List.map (\kind -> Route "harbor" (Kind kind)) Route.kinds
         , List.map (\kind -> Route "cove" (Item kind (kind ++ "-1"))) Route.kinds
+        , [ Route "harbor" (Item "customers" "new"), Route "harbor" (Edit "customers" "harbor-customer-beacon") ]
         , [ Route "harbor" (NotFound "nowhere"), Route "harbor" (NotFound "orders/a/b"), Route "harbor" (NotFound "work/extra") ]
         ]
 

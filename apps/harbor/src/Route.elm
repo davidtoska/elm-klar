@@ -24,6 +24,8 @@ module Route exposing
     #/harbor/audit                 Audit        (needs audit.read; the screen is built in H25)
     #/harbor/orders                Kind "orders"
     #/harbor/orders/harbor-O1      Item "orders" "harbor-O1"
+    #/harbor/customers/new         Item "customers" "new"     (the customer form, H10)
+    #/harbor/customers/c-1/edit    Edit "customers" "c-1"     (the customer form, H10)
     #/harbor/anything/else         NotFound "anything/else"
 
 -}
@@ -40,6 +42,7 @@ type Page
     | Audit
     | Kind String
     | Item String String
+    | Edit String String
     | NotFound String
 
 
@@ -149,6 +152,9 @@ pageOf segments =
             else
                 NotFound (name ++ "/" ++ id)
 
+        [ "customers", id, "edit" ] ->
+            Edit "customers" id
+
         _ ->
             NotFound (String.join "/" segments)
 
@@ -175,6 +181,9 @@ href route =
 
                 Item name id ->
                     "/" ++ name ++ "/" ++ id
+
+                Edit name id ->
+                    "/" ++ name ++ "/" ++ id ++ "/edit"
 
                 NotFound path ->
                     "/" ++ path
@@ -205,6 +214,9 @@ kind route =
         Item name _ ->
             name
 
+        Edit name _ ->
+            name
+
         NotFound _ ->
             ""
 
@@ -215,6 +227,9 @@ record : Route -> String
 record route =
     case route.page of
         Item _ id ->
+            id
+
+        Edit _ id ->
             id
 
         _ ->
@@ -244,6 +259,9 @@ title locale route =
         Item name _ ->
             Copy.kind locale name
 
+        Edit name _ ->
+            Copy.kind locale name
+
         NotFound _ ->
             Copy.notFound locale
 
@@ -264,6 +282,9 @@ permission route =
             areaPermission name
 
         Item name _ ->
+            areaPermission name
+
+        Edit name _ ->
             areaPermission name
 
         _ ->
