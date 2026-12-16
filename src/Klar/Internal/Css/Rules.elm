@@ -192,6 +192,7 @@ css =
         , ".klar-rule-count__text > .klar-spinner{vertical-align: middle;margin-inline: var(--klar-space-1h)}"
         , ".klar-rule-count__text > .klar-spinner:first-child{margin-inline-start: 0}"
         , ".klar-rule-count__text > .klar-rule-count__old{margin-inline-start: var(--klar-space-1h)}"
+        , ".klar-rule-count__text > .klar-spinner + .klar-rule-count__old{margin-inline-start: 0}"
         , ".klar-rule-count--refreshing .klar-rule-count__text > strong{opacity: 0.6}"
         , ".klar-rule-count__problem{display: inline-flex;align-items: center;gap: var(--klar-space-1);color: var(--klar-danger)}"
         , ".klar-rule-count__problem .klar-icon{--klar-icon-size: 13px}.klar-rule-count__old{color: var(--klar-text-muted);"
