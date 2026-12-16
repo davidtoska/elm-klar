@@ -112,10 +112,10 @@ State per screen: `built`, `partial: what is missing`, `planned`. S1 built the s
 | 31 | `/deliveries/{id}`, `/tenants/{id}/deliveries/{did}` | Delivery | S17 | built (16 Dec 2026): `Splitter`; left the facts and the attempts as a `Timeline` (click an attempt), right tabs Request (headers in a `CodeBlock` with the `Console-Signature` line highlighted, body in a `JsonViewer`, a Raw view with download), Response, Event; Resend adds a manual attempt. A member sees No access on `/deliveries` |
 | 32 | `/plans` | Plans | S18 | planned (list API built in S1) |
 | 33 | `/tenants/{id}/usage` | Usage | S18 | planned |
-| 34 | `/invoices` | Invoices | S19 | planned |
-| 35 | `/invoices/{id}` | Invoice | S19, S21 | planned |
-| 36 | `/print/tenants/{id}/invoices/{iid}` | Print invoice | S19 | planned |
-| 37 | `/tenants/{id}/billing` | Billing | S19, S20 | planned |
+| 34 | `/invoices` | Invoices | S19 | built (17 Dec): `ServerList` with `Table.money`, filters status, currency, overdue, dates and tenant, a totals line per currency from the server's `totals`, CSV; no saved views, no Run billing (S21) |
+| 35 | `/invoices/{id}`, `/tenants/{id}/invoices/{iid}` | Invoice | S19, S21 | partial: read-only (lines, VAT note, balance applied, payments, credit notes, dunning `StateMachine`, attempts `Timeline`); the actions are S21 |
+| 36 | `/print/tenants/{id}/invoices/{iid}` | Print invoice | S19 | built: in the invoice's own language (nb for Norway, en otherwise), seller and buyer blocks, MVA or the VAT note, `printPage` port |
+| 37 | `/tenants/{id}/billing` | Billing | S19, S20 | partial: read form (subscription, upcoming invoice, the organisation's invoices, change history); plan change, cancel and resume are S20 |
 | 38 | any | Not found, No access, Organisation closed | S2, S20 | partial: Not found and No access built (S2); Organisation closed in S20 |
 | 39 | `/reports/revenue` | Revenue report | E1 | planned |
 | 40 | `/reports/usage` | Usage report | E1 | planned |
@@ -154,3 +154,7 @@ Decisions taken in S2 (15 Dec 2026):
   deliberately carries no password, TestDemoUsersOnlyWithDemo).
 - `--public <dir>` serves the client from disk; without it the embedded `public/` files are served. Any path
   that is no file, outside `/api/` and `/v1/`, answers `index.html`.
+
+## Billing data (S19, 17 Dec 2026)
+
+Migration 10: subscriptions, invoices, invoice_lines, payments, subscription_changes, credit_entries, mrr_monthly. No outside payment service exists: payments are rows the simulator and the seed write. A subscription is anchored on the day its organisation was created; the invoice of a period is issued on its first day, due 14 days later, and carries the plan, the seats and last month's usage priced by `priceUsage`. `priceInvoice` (billing_calc.go) is the one function the seed, the upcoming invoice and the wizard's estimate call. A subscription pins the price version in effect on its current period's first day; `applySubscription` now reads the subscription (a yearly one counts a twelfth of its year in MRR). Credit notes are positive amounts; the list totals subtract them. Numbers are gapless per series (INV, CN) in the order of issue; search resolves them. `POST /api/tenants/estimate` and the answer of `POST /api/tenants` carry `firstInvoice`.

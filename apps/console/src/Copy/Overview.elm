@@ -35,6 +35,7 @@ module Copy.Overview exposing
     , searchMembers
     , statActiveMembers
     , statMrr
+    , statOpenInvoices
     , statPending
     , suspendedBy
     , tileActiveCaption
@@ -164,6 +165,11 @@ statActiveMembers locale =
 statMrr : Locale -> String
 statMrr locale =
     Locale.pick locale { nb = "Månedlig inntekt (MRR)", en = "Monthly revenue (MRR)" }
+
+
+statOpenInvoices : Locale -> String
+statOpenInvoices locale =
+    Locale.pick locale { nb = "Åpne fakturaer", en = "Open invoices" }
 
 
 statPending : Locale -> String

@@ -8,13 +8,16 @@ belongs to one create, and once the answer is in a second press does nothing (B1
 -}
 
 import Api
+import Api.Billing as Billing
 import Api.TenantNew as New exposing (Created, NewTenant, Plan)
 import Api.Tenants as Tenants
 import Context exposing (Context, Out(..))
 import Copy
+import Copy.Invoices as InvoiceTexts
 import Copy.TenantNew as Texts
 import Dict
 import Html exposing (Html)
+import Json.Encode as Encode
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.DescriptionList as DescriptionList
@@ -156,6 +159,7 @@ type alias Model =
     , plans : Remote (List Plan)
     , submitting : Bool
     , created : Maybe Created
+    , estimate : Remote Billing.FirstInvoice
     , keys : Api.Keys
     }
 
@@ -168,6 +172,7 @@ type Msg
     | SlugAnswered String (Result Api.Failure { available : Bool, suggestion : String })
     | Submitted (Result Api.Failure Created)
     | RetryPlans
+    | GotEstimate (Result Api.Failure Billing.FirstInvoice)
 
 
 init : Model
@@ -176,6 +181,7 @@ init =
     , plans = Remote.NotAsked
     , submitting = False
     , created = Nothing
+    , estimate = Remote.NotAsked
     , keys = Api.initKeys "tenant-new"
     }
 
@@ -229,6 +235,31 @@ askSlug context slug =
         , body = Nothing
         , decoder = New.slugDecoder
         , toMsg = SlugAnswered slug
+        }
+
+
+{-| The first invoice of the organisation as it will be made: the server prices it with the same
+function as the bill run, from the plan, the seats, the currency and the country.
+-}
+askEstimate : Context -> Fields -> Form.State Step -> Cmd Msg
+askEstimate context f state =
+    Api.request
+        { locale = Settings.locale context.settings
+        , method = "POST"
+        , path = "/api/tenants/estimate"
+        , key = ""
+        , body =
+            Just
+                (Encode.object
+                    [ ( "planKey", Encode.string (Maybe.withDefault "" (Form.get f.planKey state)) )
+                    , ( "seats", Encode.int (round (Maybe.withDefault 1 (Form.get f.seats state))) )
+                    , ( "currency", Encode.string (currencyOf f state) )
+                    , ( "country", Encode.string (Maybe.withDefault "NO" (Form.get f.country state)) )
+                    , ( "vatId", Encode.string (Form.get f.vatId state) )
+                    ]
+                )
+        , decoder = Billing.estimateDecoder
+        , toMsg = GotEstimate
         }
 
 
@@ -337,7 +368,24 @@ update context msg model =
                         )
 
                     Nothing ->
-                        ( { model | form = next.state }, Cmd.map FormMsg next.cmd, [] )
+                        if Form.currentStep form next.state == Just Review && Form.currentStep form model.form /= Just Review then
+                            ( { model | form = next.state, estimate = Remote.Loading }
+                            , Cmd.batch [ Cmd.map FormMsg next.cmd, askEstimate context f next.state ]
+                            , []
+                            )
+
+                        else
+                            ( { model | form = next.state }, Cmd.map FormMsg next.cmd, [] )
+
+        GotEstimate (Ok estimate) ->
+            ( { model | estimate = Remote.Loaded estimate }, Cmd.none, [] )
+
+        GotEstimate (Err failure) ->
+            if failure.status == 401 then
+                ( model, Cmd.none, [ SessionEnded ] )
+
+            else
+                ( { model | estimate = Remote.settle model.estimate (Err (Api.toProblem failure)) }, Cmd.none, [] )
 
         Submitted result ->
             let
@@ -651,4 +699,34 @@ reviewView context model =
 
       else
         Text.paragraph (Texts.planPriceNote locale price)
+    , estimateView context model
     ]
+
+
+estimateView : Context -> Model -> Html Msg
+estimateView context model =
+    let
+        locale =
+            Settings.locale context.settings
+
+        money =
+            Money.toString locale
+    in
+    case model.estimate of
+        Remote.Loaded invoice ->
+            Layout.stack [ Layout.gap 1 ]
+                ([ Text.strong (InvoiceTexts.estimateTitle locale) ]
+                    ++ List.map (\line -> Text.paragraph (line.description ++ ": " ++ money line.amount)) invoice.lines
+                    ++ [ Text.paragraph (InvoiceTexts.vatLine locale invoice.vatRateBp (money invoice.vat))
+                       , Text.strong (InvoiceTexts.totalLine locale (money invoice.total))
+                       ]
+                    ++ (if invoice.vatNote /= "" then
+                            [ Text.caption invoice.vatNote ]
+
+                        else
+                            []
+                       )
+                )
+
+        _ ->
+            Html.text ""

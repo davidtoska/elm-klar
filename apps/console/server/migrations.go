@@ -206,4 +206,51 @@ CREATE TABLE usage_alerts(
   tenant_id INTEGER NOT NULL REFERENCES tenants(id), metric TEXT NOT NULL, month TEXT NOT NULL, threshold INTEGER NOT NULL CHECK(threshold IN (80,100)),
   at TEXT NOT NULL, PRIMARY KEY(tenant_id, metric, month, threshold)) WITHOUT ROWID;
 `},
+	{Version: 10, Name: "billing", SQL: `
+CREATE TABLE subscriptions(
+  id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL UNIQUE REFERENCES tenants(id), plan_id INTEGER NOT NULL REFERENCES plans(id),
+  price_version INTEGER NOT NULL, interval TEXT NOT NULL CHECK(interval IN ('month','year')), currency TEXT NOT NULL, seats INTEGER NOT NULL,
+  status TEXT NOT NULL CHECK(status IN ('trialing','active','pastDue','suspended','cancelled')),
+  period_start TEXT NOT NULL, period_end TEXT NOT NULL, cancel_at_period_end INTEGER NOT NULL DEFAULT 0,
+  pending_plan_id INTEGER, pending_seats INTEGER, pending_interval TEXT, pending_from TEXT, custom_price_minor INTEGER,
+  payment_method TEXT NOT NULL CHECK(payment_method IN ('card','invoice','none')), card_last4 TEXT NOT NULL DEFAULT '',
+  payment_sim TEXT NOT NULL DEFAULT 'ok' CHECK(payment_sim IN ('ok','declined','insufficientFunds','expiredCard')),
+  version INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE invoices(
+  id INTEGER PRIMARY KEY, number TEXT NOT NULL UNIQUE, tenant_id INTEGER NOT NULL REFERENCES tenants(id),
+  subscription_id INTEGER NOT NULL REFERENCES subscriptions(id), kind TEXT NOT NULL CHECK(kind IN ('invoice','creditNote')),
+  reason TEXT NOT NULL CHECK(reason IN ('period','change','manual')), credits_invoice_id INTEGER REFERENCES invoices(id),
+  status TEXT NOT NULL CHECK(status IN ('draft','open','paid','void','uncollectible')), currency TEXT NOT NULL,
+  net_minor INTEGER NOT NULL, vat_rate_bp INTEGER NOT NULL, vat_minor INTEGER NOT NULL, total_minor INTEGER NOT NULL,
+  balance_applied_minor INTEGER NOT NULL DEFAULT 0, paid_minor INTEGER NOT NULL DEFAULT 0, credited_minor INTEGER NOT NULL DEFAULT 0,
+  vat_note TEXT NOT NULL DEFAULT '', language TEXT NOT NULL CHECK(language IN ('nb','en')),
+  issued_on TEXT NOT NULL, due_on TEXT NOT NULL, period_start TEXT NOT NULL, period_end TEXT NOT NULL, paid_at TEXT,
+  dunning_step INTEGER NOT NULL DEFAULT 0, next_retry_on TEXT, version INTEGER NOT NULL DEFAULT 1);
+CREATE INDEX invoices_issued ON invoices(issued_on, id);
+CREATE INDEX invoices_tenant ON invoices(tenant_id, issued_on);
+CREATE INDEX invoices_status ON invoices(status, due_on);
+CREATE UNIQUE INDEX invoices_period ON invoices(subscription_id, period_start) WHERE kind='invoice' AND reason='period';
+CREATE TABLE invoice_lines(
+  id INTEGER PRIMARY KEY, invoice_id INTEGER NOT NULL REFERENCES invoices(id),
+  kind TEXT NOT NULL CHECK(kind IN ('plan','seats','usage','proration','credit')), metric TEXT NOT NULL DEFAULT '',
+  description TEXT NOT NULL, quantity INTEGER NOT NULL, unit_price_micro INTEGER NOT NULL, amount_minor INTEGER NOT NULL,
+  period_start TEXT NOT NULL, period_end TEXT NOT NULL);
+CREATE INDEX invoice_lines_invoice ON invoice_lines(invoice_id);
+CREATE TABLE payments(
+  id INTEGER PRIMARY KEY, invoice_id INTEGER NOT NULL REFERENCES invoices(id), at TEXT NOT NULL, amount_minor INTEGER NOT NULL,
+  status TEXT NOT NULL CHECK(status IN ('succeeded','failed')), method TEXT NOT NULL, failure_code TEXT NOT NULL DEFAULT '');
+CREATE INDEX payments_invoice ON payments(invoice_id, at);
+CREATE TABLE subscription_changes(
+  id INTEGER PRIMARY KEY, subscription_id INTEGER NOT NULL REFERENCES subscriptions(id), at TEXT NOT NULL, kind TEXT NOT NULL,
+  from_plan TEXT NOT NULL DEFAULT '', to_plan TEXT NOT NULL DEFAULT '', from_seats INTEGER NOT NULL DEFAULT 0, to_seats INTEGER NOT NULL DEFAULT 0,
+  user_name TEXT NOT NULL DEFAULT '');
+CREATE INDEX subscription_changes_sub ON subscription_changes(subscription_id, at);
+CREATE TABLE credit_entries(
+  id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL REFERENCES tenants(id), at TEXT NOT NULL, amount_minor INTEGER NOT NULL,
+  invoice_id INTEGER REFERENCES invoices(id), note TEXT NOT NULL DEFAULT '');
+CREATE INDEX credit_entries_tenant ON credit_entries(tenant_id, at);
+CREATE TABLE mrr_monthly(
+  month TEXT NOT NULL, tenant_id INTEGER NOT NULL REFERENCES tenants(id), currency TEXT NOT NULL, plan_key TEXT NOT NULL,
+  mrr_minor INTEGER NOT NULL, PRIMARY KEY(month, tenant_id)) WITHOUT ROWID;
+`},
 }

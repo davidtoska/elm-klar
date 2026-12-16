@@ -69,6 +69,15 @@ current maybeSession route =
         ( Just _, Route.Delivery _ ) ->
             Route.Deliveries
 
+        ( Just _, Route.Invoice _ ) ->
+            Route.Invoices
+
+        ( Just session, Route.TenantInvoice id _ ) ->
+            staffOr session Route.Invoices (Route.TenantBilling id)
+
+        ( Just session, Route.TenantBilling id ) ->
+            staffOr session Route.Tenants (Route.TenantBilling id)
+
         ( Just _, Route.Flag _ ) ->
             Route.Flags
 
@@ -148,6 +157,12 @@ entries settings maybeSession =
                                         else
                                             []
                                        )
+                                    ++ (if allowed "invoice.read" session then
+                                            [ item Route.Invoices Icon.fileText ]
+
+                                        else
+                                            []
+                                       )
                                     ++ [ item Route.Plans Icon.creditCard ]
                                     ++ (if allowed "audit.read" session then
                                             [ item Route.Impersonations Icon.eye, item Route.Audit Icon.history ]
@@ -185,6 +200,12 @@ entries settings maybeSession =
 
                                         else
                                             [ item Route.Plans Icon.creditCard ]
+                                       )
+                                    ++ (if allowed "billing.read" session then
+                                            [ item (Route.TenantBilling tenantId) Icon.creditCard ]
+
+                                        else
+                                            []
                                        )
                                     ++ (if allowed "entitlement.read" session || allowed "flag.read" session then
                                             [ item (Route.TenantFeatures tenantId) Icon.flag ]

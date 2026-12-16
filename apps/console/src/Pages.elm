@@ -13,6 +13,7 @@ import Page.ApiKeys
 import Page.ApiRequests
 import Page.Appearance
 import Page.Audit
+import Page.BillingArea
 import Page.Dashboard
 import Page.DeliveriesArea
 import Page.Features
@@ -65,6 +66,7 @@ type alias Model =
     , flags : Page.FlagsArea.Model
     , deliveries : Page.DeliveriesArea.Model
     , plans : Page.PlansArea.Model
+    , billing : Page.BillingArea.Model
     }
 
 
@@ -95,6 +97,7 @@ type Msg
     | FlagsMsg Page.FlagsArea.Msg
     | DeliveriesMsg Page.DeliveriesArea.Msg
     | PlansMsg Page.PlansArea.Msg
+    | BillingMsg Page.BillingArea.Msg
 
 
 init : Model
@@ -124,6 +127,7 @@ init =
     , flags = Page.FlagsArea.init
     , deliveries = Page.DeliveriesArea.init
     , plans = Page.PlansArea.init
+    , billing = Page.BillingArea.init
     }
 
 
@@ -192,6 +196,7 @@ type Shown
     | FlagsOf
     | DeliveriesOf
     | PlansOf
+    | BillingOf
     | Missing
     | Denied String
 
@@ -353,6 +358,21 @@ shown context route =
         Route.Plans ->
             PlansOf
 
+        Route.Invoices ->
+            staffOnly context "invoice.read" BillingOf
+
+        Route.Invoice _ ->
+            staffOnly context "invoice.read" BillingOf
+
+        Route.TenantInvoice id _ ->
+            tenantPage context id "billing.invoices" (\_ -> BillingOf)
+
+        Route.PrintInvoice id _ ->
+            tenantPage context id "billing.invoices" (\_ -> BillingOf)
+
+        Route.TenantBilling id ->
+            tenantPage context id "billing.read" (\_ -> BillingOf)
+
         Route.TenantUsage id ->
             tenantPage context id "usage.read" (\_ -> PlansOf)
 
@@ -471,6 +491,10 @@ enter context route query model =
             Page.PlansArea.enter context route model.plans
                 |> (\( next, cmd, out ) -> ( { model | plans = next }, Cmd.map PlansMsg cmd, out ))
 
+        BillingOf ->
+            Page.BillingArea.enter context route query model.billing
+                |> (\( next, cmd, out ) -> ( { model | billing = next }, Cmd.map BillingMsg cmd, out ))
+
         _ ->
             ( model, Cmd.none, [] )
 
@@ -570,6 +594,10 @@ update context msg model =
             Page.DeliveriesArea.update context inner model.deliveries
                 |> (\( next, cmd, out ) -> ( { model | deliveries = next }, Cmd.map DeliveriesMsg cmd, out ))
 
+        BillingMsg inner ->
+            Page.BillingArea.update context inner model.billing
+                |> (\( next, cmd, out ) -> ( { model | billing = next }, Cmd.map BillingMsg cmd, out ))
+
         PlansMsg inner ->
             Page.PlansArea.update context inner model.plans
                 |> (\( next, cmd, out ) -> ( { model | plans = next }, Cmd.map PlansMsg cmd, out ))
@@ -662,6 +690,9 @@ view context route model =
 
         PlansOf ->
             wrap PlansMsg (Page.PlansArea.view context route model.plans)
+
+        BillingOf ->
+            wrap BillingMsg (Page.BillingArea.view context route model.billing)
 
         Denied permission ->
             { header = Html.text "", body = Page.NoAccess.view context permission }

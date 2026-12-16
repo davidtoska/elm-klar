@@ -128,6 +128,9 @@ func search(c *Ctx) (any, error) {
 		}
 		_ = rows.Close()
 	}
+	if err := c.invoiceNumberHits(q, add); err != nil {
+		return nil, err
+	}
 	// A request id (req_ and twelve characters) is an exact hit for whoever may read the keys of its organisation.
 	if strings.HasPrefix(strings.ToLower(q), "req_") && len(q) == 16 && (c.User.Kind == "staff" && members || c.User.Kind == "member" && c.User.perms["apikey.read"]) {
 		cond, args := "", []any{q}

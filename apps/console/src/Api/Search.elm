@@ -53,6 +53,12 @@ hitHref hit =
         "webhookEndpoint" ->
             Route.href (Route.TenantEndpoint hit.tenantId hit.id)
 
+        "invoice" ->
+            Route.href (Route.Invoice hit.id)
+
+        "tenantInvoice" ->
+            Route.href (Route.TenantInvoice hit.tenantId hit.id)
+
         "apiRequest" ->
             Route.href (Route.TenantApiRequests hit.tenantId) ++ "?q=" ++ Url.percentEncode hit.label
 

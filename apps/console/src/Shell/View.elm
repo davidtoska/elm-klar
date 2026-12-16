@@ -75,6 +75,11 @@ view model =
             ( _, SignedOut ) ->
                 Html.map SignInMsg (Page.SignIn.view model.settings model.signIn)
 
+            ( Route.PrintInvoice _ _, SignedIn signedIn ) ->
+                -- the printed invoice is a document: no shell around it
+                Layout.container [ Layout.maxWidth 960, Layout.padding 6 ]
+                    [ Html.map PagesMsg (Pages.view (contextOf model signedIn) model.route model.pages).body ]
+
             ( _, SignedIn signedIn ) ->
                 viewShell model signedIn
         ]

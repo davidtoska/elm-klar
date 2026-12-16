@@ -199,9 +199,31 @@ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 	if err != nil {
 		return nil, err
 	}
+	subStart, subEnd := today(now), addMonths(today(now), 1)
+	if in.Interval == "year" {
+		subEnd = addMonths(today(now), 12)
+	}
+	if trialEnds != nil {
+		subEnd = today(now.AddDate(0, 0, in.TrialDays))
+	}
+	subStatus, method := "active", "none"
+	if in.TrialDays > 0 {
+		subStatus = "trialing"
+	}
+	bk, err := loadBooks(c.DB)
+	if err != nil {
+		return nil, err
+	}
+	version := bk.versionAt(planID, in.Currency, dayOf(subStart))
+	if _, err := c.DB.Exec(`INSERT INTO subscriptions(tenant_id,plan_id,price_version,interval,currency,seats,status,period_start,period_end,payment_method) VALUES(?,?,?,?,?,?,?,?,?,?)`,
+		id, planID, version, in.Interval, in.Currency, in.Seats, subStatus, dayOf(subStart), dayOf(subEnd), method); err != nil {
+		return nil, err
+	}
 	if err := applySubscription(c.DB, id, now); err != nil {
 		return nil, err
 	}
+	estimate := priceInvoice(bk, subTerms{PlanKey: in.PlanKey, PlanID: planID, Version: version, Interval: in.Interval, Currency: in.Currency, Seats: in.Seats, Country: in.Country, VatID: in.VatID},
+		subStart, addMonths(subStart, 1), subStart.Format("2006-01"), nil, 0)
 	_, token, err := c.newInvitation(id, in.OwnerEmail, ownerRoleID, invitationDays)
 	if err != nil {
 		return nil, err
@@ -213,5 +235,5 @@ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 	}
 	c.Status = 201
 	return map[string]any{"id": id, "slug": in.Slug, "name": in.Name, "status": status, "ownerEmail": in.OwnerEmail,
-		"acceptLink": "/invite/" + token}, nil
+		"acceptLink": "/invite/" + token, "firstInvoice": invoiceBody(estimate, in.Currency, dayOf(subStart), dayOf(addMonths(subStart, 1)), dayOf(subStart))}, nil
 }

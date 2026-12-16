@@ -122,6 +122,10 @@ func getTenant(c *Ctx) (any, error) {
 	if err := c.DB.QueryRow(`SELECT COUNT(*) FROM invitations WHERE tenant_id=? AND status='pending'`, c.Tenant()).Scan(&pending); err != nil {
 		return nil, err
 	}
+	var openInvoices int
+	if err := c.DB.QueryRow(`SELECT COUNT(*) FROM invoices WHERE tenant_id=? AND kind='invoice' AND status IN ('open','uncollectible')`, c.Tenant()).Scan(&openInvoices); err != nil {
+		return nil, err
+	}
 	var requests7d int
 	if c.User.Can("apikey.read") {
 		var err error
@@ -161,7 +165,7 @@ func getTenant(c *Ctx) (any, error) {
 		"trialExtensions": extensions, "suspendedAt": nullMoment(suspendedAt), "suspendedCause": nullText(cause),
 		"suspendedReason": reason, "suspendedByName": by, "closedAt": nullMoment(closedAt), "deleteAfter": nullText(deleteAfter),
 		"version":     version,
-		"counts":      map[string]int{"members": members, "activeMembers": activeMembers, "pendingInvitations": pending, "requests7d": requests7d},
+		"counts":      map[string]int{"members": members, "activeMembers": activeMembers, "pendingInvitations": pending, "requests7d": requests7d, "openInvoices": openInvoices},
 		"permissions": perms,
 		"trail":       trail,
 	}, nil
@@ -194,8 +198,20 @@ func applySubscription(db DB, tenantID int64, now time.Time) error {
 	if err := db.QueryRow(`SELECT status,plan_key,currency,seats FROM tenants WHERE id=?`, tenantID).Scan(&status, &plan, &currency, &seats); err != nil {
 		return err
 	}
+	var subPlan, interval string
+	var subSeats, version int
+	var custom sql.NullInt64
+	var planID int64
+	err := db.QueryRow(`SELECT p.key,p.id,s.interval,s.seats,s.price_version,s.custom_price_minor FROM subscriptions s JOIN plans p ON p.id=s.plan_id WHERE s.tenant_id=?`, tenantID).
+		Scan(&subPlan, &planID, &interval, &subSeats, &version, &custom)
+	if err == nil {
+		return applyFromSubscription(db, tenantID, status, subPlan, planID, interval, subSeats, version, custom, currency, now)
+	}
+	if err != sql.ErrNoRows {
+		return err
+	}
 	var monthly, seat int64
-	err := db.QueryRow(`SELECT pp.monthly_minor, pp.seat_minor FROM plan_prices pp JOIN plans p ON p.id=pp.plan_id
+	err = db.QueryRow(`SELECT pp.monthly_minor, pp.seat_minor FROM plan_prices pp JOIN plans p ON p.id=pp.plan_id
 WHERE p.key=? AND pp.currency=? AND pp.effective_from<=? ORDER BY pp.version DESC LIMIT 1`, plan, currency, now.UTC().Format("2006-01-02")).Scan(&monthly, &seat)
 	if err != nil {
 		return err

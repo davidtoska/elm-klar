@@ -10,6 +10,7 @@ import Copy.Billing as BillingTexts
 import Copy.Deliveries as DeliveryTexts
 import Copy.FlagExtras as FlagExtra
 import Copy.Flags as FlagTexts
+import Copy.Invoices as InvoiceTexts
 import Copy.Requests as RequestTexts
 import Copy.Shell as Shell
 import Copy.Webhooks as WebhookTexts
@@ -38,6 +39,11 @@ type Route
     | TenantDelivery Int String
     | Deliveries
     | Plans
+    | Invoices
+    | Invoice Int
+    | TenantInvoice Int Int
+    | TenantBilling Int
+    | PrintInvoice Int Int
     | TenantUsage Int
     | Delivery String
     | TenantFeatures Int
@@ -111,6 +117,21 @@ toString route =
 
         Plans ->
             "plans"
+
+        Invoices ->
+            "invoices"
+
+        Invoice id ->
+            "invoices/" ++ String.fromInt id
+
+        TenantInvoice id iid ->
+            "tenants/" ++ String.fromInt id ++ "/invoices/" ++ String.fromInt iid
+
+        TenantBilling id ->
+            "tenants/" ++ String.fromInt id ++ "/billing"
+
+        PrintInvoice id iid ->
+            "print/tenants/" ++ String.fromInt id ++ "/invoices/" ++ String.fromInt iid
 
         TenantUsage id ->
             "tenants/" ++ String.fromInt id ++ "/usage"
@@ -206,6 +227,11 @@ parser =
         , Parser.map TenantDelivery (Parser.s "tenants" </> Parser.int </> Parser.s "deliveries" </> Parser.string)
         , Parser.map Deliveries (Parser.s "deliveries")
         , Parser.map Plans (Parser.s "plans")
+        , Parser.map Invoices (Parser.s "invoices")
+        , Parser.map Invoice (Parser.s "invoices" </> Parser.int)
+        , Parser.map TenantInvoice (Parser.s "tenants" </> Parser.int </> Parser.s "invoices" </> Parser.int)
+        , Parser.map TenantBilling (Parser.s "tenants" </> Parser.int </> Parser.s "billing")
+        , Parser.map PrintInvoice (Parser.s "print" </> Parser.s "tenants" </> Parser.int </> Parser.s "invoices" </> Parser.int)
         , Parser.map TenantUsage (Parser.s "tenants" </> Parser.int </> Parser.s "usage")
         , Parser.map Delivery (Parser.s "deliveries" </> Parser.string)
         , Parser.map TenantFeatures (Parser.s "tenants" </> Parser.int </> Parser.s "features")
@@ -285,6 +311,21 @@ title locale route =
 
         Plans ->
             BillingTexts.plansTitle locale
+
+        Invoices ->
+            InvoiceTexts.title locale
+
+        Invoice _ ->
+            InvoiceTexts.invoiceTitle locale
+
+        TenantInvoice _ _ ->
+            InvoiceTexts.invoiceTitle locale
+
+        TenantBilling _ ->
+            InvoiceTexts.billingTitle locale
+
+        PrintInvoice _ _ ->
+            InvoiceTexts.invoiceTitle locale
 
         TenantUsage _ ->
             BillingTexts.usageTitle locale

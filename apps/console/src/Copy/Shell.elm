@@ -212,6 +212,12 @@ hitKind locale kind =
         "webhookEndpoint" ->
             Locale.pick locale { nb = "Endepunkt", en = "Endpoint" }
 
+        "invoice" ->
+            Locale.pick locale { nb = "Faktura", en = "Invoice" }
+
+        "tenantInvoice" ->
+            Locale.pick locale { nb = "Faktura", en = "Invoice" }
+
         _ ->
             Locale.pick locale { nb = "Organisasjon", en = "Organisation" }
 

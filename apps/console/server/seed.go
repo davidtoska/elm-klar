@@ -63,6 +63,9 @@ func seedDemo(store *Store, today time.Time, size seedSize) error {
 	if err := seedUsage(store, today, size); err != nil {
 		return err
 	}
+	if err := seedBilling(store, today, size); err != nil {
+		return err
+	}
 	return ensureIndexes(store.db)
 }
 
@@ -155,15 +158,7 @@ func priceIn(currency string, nokMinor int64) int64 {
 }
 
 // addMonths moves a date by whole months and clamps to the month's last day.
-func addMonths(t time.Time, n int) time.Time {
-	first := time.Date(t.Year(), t.Month()+time.Month(n), 1, 0, 0, 0, 0, time.UTC)
-	last := first.AddDate(0, 1, -1).Day()
-	day := t.Day()
-	if day > last {
-		day = last
-	}
-	return time.Date(first.Year(), first.Month(), day, 0, 0, 0, 0, time.UTC)
-}
+func addMonths(t time.Time, n int) time.Time { return addMonthsClamped(t, n) }
 
 // seedReference writes plans, prices, limits, exchange rates, platform settings and the five
 // system roles with their permissions. Anchor: plans.

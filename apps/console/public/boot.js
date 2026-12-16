@@ -15,4 +15,9 @@
       try { navigator.clipboard.writeText(text); } catch (e) { /* not a secure page */ }
     });
   }
+  if (app.ports.printPage) {
+    app.ports.printPage.subscribe(function () {
+      try { window.print(); } catch (e) { /* no printer */ }
+    });
+  }
 })();

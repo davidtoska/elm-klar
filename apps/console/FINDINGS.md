@@ -142,3 +142,10 @@ Behaviour that moved with klar: sign-out answers 204; pages are `no-store`; a PO
 - Resend uses the ticker's `runAttempt` with kind "manual": one code path for the simulated receiver.
 - The cap message of `bulkTarget` named 500 for every route; it names the route's own cap now.
 - No KLAR GAP marker was needed in the Elm code. Left out: a date-range picker (the filter bar's created on or after / before do the work) and a tenant-wide log route for Owners (the Endpoint page's Deliveries tab is the member's list).
+
+## S19 (billing I)
+
+- `ServerList.Answer` carries only rows and total: the per-currency totals of the invoice list are decoded next to it in `Api.Billing.answerDecoder` and kept in the page model. A request for the library: an `extra` value in the answer. (No marker in the code.)
+- A list answer with more than the Page fields needs an embedded struct in Go (`invoicePage{*Page, Totals}`); `c.Filter(&l.List)` gives the same conditions to the totals query, so the list and its totals cannot disagree.
+- `Icon.wallet` does not exist; `Icon.fileText` and `Icon.creditCard` stand for Invoices and Billing.
+- The seller's organisation number in the platform settings ends in "MVA", so an English invoice still shows the word MVA once; the browser case checks for "Faktura" and "MVA 25" instead.

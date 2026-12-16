@@ -271,7 +271,7 @@
         "apps/console/scripts/browser-flag-overrides.test.mjs",
         "apps/console/scripts/browser-webhooks.test.mjs",
         "apps/console/scripts/browser-deliveries.test.mjs",
-        "apps/console/scripts/browser-plans.test.mjs"
+        "apps/console/scripts/browser-plans.test.mjs", "apps/console/scripts/browser-billing.test.mjs"
       ]
     }
   ]

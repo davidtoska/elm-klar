@@ -40,6 +40,7 @@ import Klar.TextArea as TextArea
 import Klar.Theme as Theme
 import Route
 import Ui
+import Url
 import ViewAs
 
 
@@ -417,6 +418,7 @@ body context model tenant =
                  , Stat.view [ Stat.label (Texts.statMrr locale), Stat.money tenant.mrr, Stat.settings context.settings ]
                  , Stat.view [ Stat.label (Texts.statPending locale), Stat.int tenant.pendingInvitations, Stat.settings context.settings ]
                  ]
+                    ++ openInvoicesStat context tenant
                     ++ (if Context.can context "apikey.read" then
                             [ Stat.view [ Stat.label (RequestTexts.lastSevenDays locale), Stat.int tenant.requests7d, Stat.settings context.settings ] ]
 
@@ -552,3 +554,37 @@ view context model =
         Layout.stack [ Layout.gap 4 ]
             (RemoteView.view [ RemoteView.onRetry Retry, RemoteView.settings context.settings ] model.tenant (body context model))
     }
+
+
+{-| "Open invoices": a tile for those who may read invoices, linking to the invoices of this
+organisation (the platform list for staff, the billing screen for a member).
+-}
+openInvoicesStat : Context -> Overview -> List (Html Msg)
+openInvoicesStat context tenant =
+    let
+        locale =
+            Settings.locale context.settings
+
+        target =
+            if context.user.kind == "staff" && Context.can context "invoice.read" then
+                Just (Route.href Route.Invoices ++ "?tenant=" ++ String.fromInt tenant.id ++ "&rule=" ++ Url.percentEncode openRule)
+
+            else if context.user.kind /= "staff" && Context.can context "billing.read" then
+                Just (Route.href (Route.TenantBilling tenant.id))
+
+            else
+                Nothing
+    in
+    case target of
+        Just url ->
+            [ Stat.view [ Stat.label (Texts.statOpenInvoices locale), Stat.int tenant.openInvoices, Stat.href (Link.internal url), Stat.settings context.settings ] ]
+
+        Nothing ->
+            []
+
+
+{-| The list address of the Invoices screen keeps its filter as a rule: status is open.
+-}
+openRule : String
+openRule =
+    "{\"type\":\"group\",\"combinator\":\"all\",\"not\":false,\"children\":[{\"type\":\"condition\",\"field\":\"status\",\"operator\":\"is\",\"values\":[\"open\"]}]}"

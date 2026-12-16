@@ -154,7 +154,7 @@ view context model =
                 []
 
             else
-                group "tenant" hits ++ group "member" hits ++ group "delivery" hits ++ group "tenantDelivery" hits ++ group "webhookEndpoint" hits
+                group "tenant" hits ++ group "member" hits ++ group "delivery" hits ++ group "tenantDelivery" hits ++ group "webhookEndpoint" hits ++ group "invoice" hits ++ group "tenantInvoice" hits
     in
     { header = Ui.pageHeader { title = Texts.searchTitle locale, subtitle = Texts.searchIntro locale, actions = [] }
     , body =

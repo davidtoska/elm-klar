@@ -138,6 +138,14 @@ func routeTable(demo bool) []route {
 		{kind: "read", method: "GET", pattern: "/api/tenants/{tenant}/usage/heatmap", scope: "tenant", permission: "usage.read", handler: getUsageHeatmap},
 		{kind: "read", method: "GET", pattern: "/api/tenants/{tenant}/usage/by-key", scope: "tenant", permission: "usage.read", handler: getUsageByKey},
 		{kind: "read", method: "GET", pattern: "/api/tenants/{tenant}/usage/export.csv", scope: "tenant", permission: "usage.export", handler: exportUsage},
+		{kind: "read", method: "GET", pattern: "/api/invoices", scope: "platform", permission: "invoice.read", handler: listInvoices},
+		{kind: "read", method: "GET", pattern: "/api/invoices/export.csv", scope: "platform", permission: "invoice.read", handler: exportInvoices},
+		{kind: "read", method: "GET", pattern: "/api/invoices/{id}", scope: "platform", permission: "invoice.read", handler: getInvoice},
+		{kind: "read", method: "GET", pattern: "/api/tenants/{tenant}/invoices", scope: "tenant", permission: "billing.invoices", handler: listInvoices},
+		{kind: "read", method: "GET", pattern: "/api/tenants/{tenant}/invoices/{id}", scope: "tenant", permission: "billing.invoices", handler: getInvoice},
+		{kind: "read", method: "GET", pattern: "/api/tenants/{tenant}/subscription", scope: "tenant", permission: "billing.read", handler: getSubscription},
+		{kind: "read", method: "GET", pattern: "/api/tenants/{tenant}/billing/upcoming", scope: "tenant", permission: "billing.read", handler: getUpcoming},
+		{kind: "query", method: "POST", pattern: "/api/tenants/estimate", scope: "platform", permission: "tenant.create", handler: estimateTenant},
 	}
 	if demo {
 		rows = append(rows, route{kind: "read", method: "GET", pattern: "/api/demo-users", scope: "open", handler: demoUsersList},
