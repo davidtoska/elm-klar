@@ -643,11 +643,16 @@
   min-width: 0;
 }
 .klar-rule-count__text {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--klar-space-1h);
+  /* Inline flow, not a flex row: the number, "of N matches", the spinner and the old marker are one line of text. */
+  display: inline;
   white-space: nowrap;
-}/* the old count stays while the new one is worked out, dimmed */
+}
+.klar-rule-count__text > .klar-spinner {
+  vertical-align: middle;
+  margin-inline: var(--klar-space-1h);
+}
+.klar-rule-count__text > .klar-spinner:first-child { margin-inline-start: 0; }
+.klar-rule-count__text > .klar-rule-count__old { margin-inline-start: var(--klar-space-1h); }/* the old count stays while the new one is worked out, dimmed */
 .klar-rule-count--refreshing .klar-rule-count__text > strong { opacity: 0.6; }
 .klar-rule-count__problem {
   display: inline-flex;
