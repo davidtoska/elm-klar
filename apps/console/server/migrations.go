@@ -144,4 +144,22 @@ CREATE TABLE api_requests(
   at TEXT NOT NULL, method TEXT NOT NULL, path TEXT NOT NULL, status INTEGER NOT NULL, duration_ms INTEGER NOT NULL DEFAULT 0,
   error_code TEXT NOT NULL DEFAULT '', ip TEXT NOT NULL DEFAULT '');
 `},
+	{Version: 7, Name: "flags", SQL: `
+CREATE TABLE flags(
+  id INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+  audience TEXT NOT NULL CHECK(audience IN ('internal','customer')), kind TEXT NOT NULL CHECK(kind IN ('boolean','string')),
+  variations TEXT NOT NULL, tags TEXT NOT NULL DEFAULT '', owner_id INTEGER REFERENCES users(id), salt TEXT NOT NULL,
+  archived_at TEXT, created_at TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE flag_envs(
+  flag_id INTEGER NOT NULL REFERENCES flags(id), env TEXT NOT NULL CHECK(env IN ('production','staging')),
+  enabled INTEGER NOT NULL DEFAULT 0, off_variation TEXT NOT NULL, fallthrough TEXT NOT NULL, rules TEXT NOT NULL DEFAULT '[]',
+  snapshot_hash TEXT NOT NULL, updated_at TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1, PRIMARY KEY(flag_id, env));
+CREATE TABLE flag_overrides(
+  flag_id INTEGER NOT NULL REFERENCES flags(id), env TEXT NOT NULL, tenant_id INTEGER NOT NULL REFERENCES tenants(id),
+  variation TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', by_name TEXT NOT NULL DEFAULT '', at TEXT NOT NULL, PRIMARY KEY(flag_id, env, tenant_id));
+CREATE INDEX flag_overrides_tenant ON flag_overrides(tenant_id);
+CREATE TABLE flag_versions(
+  id INTEGER PRIMARY KEY, flag_id INTEGER NOT NULL REFERENCES flags(id), env TEXT NOT NULL, n INTEGER NOT NULL, at TEXT NOT NULL,
+  user_id INTEGER, user_name TEXT NOT NULL DEFAULT '', comment TEXT NOT NULL DEFAULT '', snapshot TEXT NOT NULL, UNIQUE(flag_id, env, n));
+`},
 }

@@ -14,6 +14,7 @@ import Page.ApiRequests
 import Page.Appearance
 import Page.Audit
 import Page.Dashboard
+import Page.FlagsArea
 import Page.Impersonations
 import Page.Invitations
 import Page.InviteMembers
@@ -55,6 +56,7 @@ type alias Model =
     , audit : Page.Audit.Model
     , tenantAudit : Page.TenantAudit.Model
     , search : Page.Search.Model
+    , flags : Page.FlagsArea.Model
     }
 
 
@@ -80,6 +82,7 @@ type Msg
     | AuditMsg Page.Audit.Msg
     | TenantAuditMsg Page.TenantAudit.Msg
     | SearchMsg Page.Search.Msg
+    | FlagsMsg Page.FlagsArea.Msg
 
 
 init : Model
@@ -104,6 +107,7 @@ init =
     , audit = Page.Audit.init
     , tenantAudit = Page.TenantAudit.init
     , search = Page.Search.init
+    , flags = Page.FlagsArea.init
     }
 
 
@@ -167,6 +171,7 @@ type Shown
     | Profile
     | Appearance
     | SearchOf
+    | FlagsOf
     | Missing
     | Denied String
 
@@ -197,19 +202,23 @@ tenantPage context id permission page =
         Denied permission
 
 
+staffOnly : Context -> String -> Shown -> Shown
+staffOnly context permission page =
+    if not (isStaff context) then
+        Missing
+
+    else if Context.can context permission then
+        page
+
+    else
+        Denied permission
+
+
 shown : Context -> Route -> Shown
 shown context route =
     case route of
         Route.Home ->
-            if isStaff context then
-                if Context.can context "report.read" then
-                    Dashboard
-
-                else
-                    Denied "report.read"
-
-            else
-                Missing
+            staffOnly context "report.read" Dashboard
 
         Route.Tenants ->
             if Context.can context "tenant.read" then
@@ -267,40 +276,16 @@ shown context route =
             tenantPage context id "security.read" SupportOf
 
         Route.Audit ->
-            if isStaff context then
-                if Context.can context "audit.read" then
-                    AuditOf
-
-                else
-                    Denied "audit.read"
-
-            else
-                Missing
+            staffOnly context "audit.read" AuditOf
 
         Route.TenantAudit id ->
             tenantPage context id "org.audit" TenantAuditOf
 
         Route.Impersonations ->
-            if isStaff context then
-                if Context.can context "audit.read" then
-                    Sessions
-
-                else
-                    Denied "audit.read"
-
-            else
-                Missing
+            staffOnly context "audit.read" Sessions
 
         Route.TenantNew ->
-            if isStaff context then
-                if Context.can context "tenant.create" then
-                    New
-
-                else
-                    Denied "tenant.create"
-
-            else
-                Missing
+            staffOnly context "tenant.create" New
 
         Route.Profile ->
             -- the own-session routes are closed while viewing as a member (section 2)
@@ -315,6 +300,12 @@ shown context route =
 
         Route.Search ->
             SearchOf
+
+        Route.Flags ->
+            staffOnly context "flag.read" FlagsOf
+
+        Route.Flag _ ->
+            staffOnly context "flag.read" FlagsOf
 
         _ ->
             Missing
@@ -465,6 +456,13 @@ enter context route query model =
             in
             ( { model | search = next }, Cmd.map SearchMsg cmd, out )
 
+        FlagsOf ->
+            let
+                ( next, cmd, out ) =
+                    Page.FlagsArea.enter context route query model.flags
+            in
+            ( { model | flags = next }, Cmd.map FlagsMsg cmd, out )
+
         _ ->
             ( model, Cmd.none, [] )
 
@@ -605,6 +603,13 @@ update context msg model =
             in
             ( { model | search = next }, Cmd.map SearchMsg cmd, out )
 
+        FlagsMsg inner ->
+            let
+                ( next, cmd, out ) =
+                    Page.FlagsArea.update context inner model.flags
+            in
+            ( { model | flags = next }, Cmd.map FlagsMsg cmd, out )
+
         AppearanceMsg inner ->
             ( model, Cmd.none, Page.Appearance.update inner )
 
@@ -682,6 +687,9 @@ view context route model =
         SearchOf ->
             wrap SearchMsg (Page.Search.view context model.search)
 
+        FlagsOf ->
+            wrap FlagsMsg (Page.FlagsArea.view context route model.flags)
+
         Denied permission ->
             { header = Html.text "", body = Page.NoAccess.view context permission }
 
@@ -723,6 +731,9 @@ overlays context route model =
 
         AuditOf ->
             List.map (Overlay.map AuditMsg) (Page.Audit.overlays context model.audit)
+
+        FlagsOf ->
+            List.map (Overlay.map FlagsMsg) (Page.FlagsArea.overlays context route model.flags)
 
         _ ->
             []

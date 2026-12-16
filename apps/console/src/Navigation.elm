@@ -51,6 +51,9 @@ current maybeSession route =
         ( Just session, Route.TenantAudit id ) ->
             staffOr session Route.Tenants (Route.TenantAudit id)
 
+        ( Just _, Route.Flag _ ) ->
+            Route.Flags
+
         ( Just session, Route.TenantNew ) ->
             staffOr session Route.Tenants route
 
@@ -111,6 +114,12 @@ entries settings maybeSession =
                                  )
                                     ++ (if allowed "tenant.read" session then
                                             [ item Route.Tenants Icon.building ]
+
+                                        else
+                                            []
+                                       )
+                                    ++ (if allowed "flag.read" session then
+                                            [ item Route.Flags Icon.flag ]
 
                                         else
                                             []

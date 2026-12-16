@@ -52,6 +52,9 @@ func seedDemo(store *Store, today time.Time, size seedSize) error {
 	if err := seedRequests(store, today, size); err != nil {
 		return err
 	}
+	if err := seedFlags(store, today, size); err != nil {
+		return err
+	}
 	return ensureIndexes(store.db)
 }
 

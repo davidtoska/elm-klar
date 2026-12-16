@@ -89,6 +89,18 @@ func routeTable(demo bool) []route {
 		{kind: "write", method: "POST", pattern: "/api/tenants/{tenant}/api-keys/{id}/revoke", scope: "tenant", permission: "apikey.revoke", handler: revokeKey},
 		{kind: "read", method: "GET", pattern: "/api/tenants/{tenant}/api-requests", scope: "tenant", permission: "apikey.read", handler: listRequests},
 		{kind: "read", method: "GET", pattern: "/api/tenants/{tenant}/api-requests/{id}", scope: "tenant", permission: "apikey.read", handler: getRequest},
+		{kind: "read", method: "GET", pattern: "/api/tenants/options", scope: "platform", permission: "tenant.read", handler: tenantOptions},
+		{kind: "read", method: "GET", pattern: "/api/flags", scope: "platform", permission: "flag.read", handler: listFlags},
+		{kind: "read", method: "GET", pattern: "/api/flags/key-available", scope: "platform", permission: "flag.read", handler: flagKeyAvailable},
+		{kind: "query", method: "POST", pattern: "/api/flags/match-count", scope: "platform", permission: "flag.read", handler: flagMatchCount},
+		{kind: "read", method: "GET", pattern: "/api/flags/{key}", scope: "platform", permission: "flag.read", handler: getFlag},
+		{kind: "write", method: "POST", pattern: "/api/flags", scope: "platform", permission: "flag.write", handler: createFlag},
+		{kind: "write", method: "PUT", pattern: "/api/flags/{key}", scope: "platform", permission: "flag.write", handler: putFlag},
+		{kind: "write", method: "POST", pattern: "/api/flags/{key}/archive", scope: "platform", permission: "flag.write", handler: archiveFlag},
+		{kind: "write", method: "POST", pattern: "/api/flags/{key}/restore", scope: "platform", permission: "flag.write", handler: restoreFlag},
+		{kind: "read", method: "GET", pattern: "/api/flags/{key}/environments/{env}", scope: "platform", permission: "flag.read", handler: getFlagEnv},
+		{kind: "read", method: "GET", pattern: "/api/flags/{key}/environments/{env}/evaluate", scope: "platform", permission: "flag.read", handler: flagEvaluate},
+		{kind: "read", method: "GET", pattern: "/api/flags/{key}/environments/{env}/exposure", scope: "platform", permission: "flag.read", handler: flagExposure},
 	}
 	if demo {
 		rows = append(rows, route{kind: "read", method: "GET", pattern: "/api/demo-users", scope: "open", handler: demoUsersList},
