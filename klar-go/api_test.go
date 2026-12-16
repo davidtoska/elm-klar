@@ -238,3 +238,20 @@ func TestPublicAndAnyoneRegistration(t *testing.T) {
 		}()
 	}
 }
+
+// A handler that streams its answer itself gets no second header or body after it returns.
+func TestStreamedAnswerIsLeftAlone(t *testing.T) {
+	h := newHarness(t)
+	h.app.Route("GET /api/stream", Public, func(c *Ctx[*user]) (any, error) {
+		c.W.Header().Set("Content-Type", "application/x-ndjson")
+		c.W.WriteHeader(http.StatusAccepted)
+		_, _ = c.W.Write([]byte("{\"n\":1}\n"))
+		c.W.(http.Flusher).Flush()
+		_, _ = c.W.Write([]byte("{\"n\":2}\n"))
+		return map[string]int{"ignored": 1}, nil
+	})
+	a := h.call("GET", "/api/stream", "")
+	if a.status != http.StatusAccepted || a.body != "{\"n\":1}\n{\"n\":2}\n" {
+		t.Fatalf("stream: %d %q", a.status, a.body)
+	}
+}

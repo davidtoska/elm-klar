@@ -18,6 +18,8 @@ const maxBody = 1 << 20
 
 // Ctx is one request.
 type Ctx[U Account] struct {
+	// W is the response. A handler that writes it itself (a streamed answer) gets nothing
+	// more written after it returns: its answer and Status are then ignored.
 	W http.ResponseWriter
 	R *http.Request
 	// DB is the transaction of the request in a change, and the database otherwise.
@@ -298,7 +300,7 @@ type File struct {
 // anything but a GET the origin, the media type and the body. upload is the limit of an
 // upload's multipart body (App.Upload), 0 for a JSON route.
 func (a *App[U]) prepare(w http.ResponseWriter, r *http.Request, permission string, upload int64) (*Ctx[U], error) {
-	c := &Ctx[U]{W: w, R: r, DB: a.db, Status: http.StatusOK, app: a, lang: langOf(r)}
+	c := &Ctx[U]{W: &watched{ResponseWriter: w}, R: r, DB: a.db, Status: http.StatusOK, app: a, lang: langOf(r)}
 	if permission == Anyone {
 		c.anyone = true
 		if err := a.authenticateIfAny(c); err != nil {
@@ -358,6 +360,9 @@ func (a *App[U]) prepare(w http.ResponseWriter, r *http.Request, permission stri
 }
 
 func (c *Ctx[U]) send(out any) {
+	if w, ok := c.W.(*watched); ok && w.wrote {
+		return
+	}
 	if f, ok := out.(File); ok {
 		h := c.W.Header()
 		h.Set("Content-Type", f.Type)
@@ -424,3 +429,31 @@ func contains(list []string, v string) bool {
 	}
 	return false
 }
+
+// watched notes whether a handler wrote the response itself, so the package does not
+// write a second header after a streamed answer.
+type watched struct {
+	http.ResponseWriter
+	wrote bool
+}
+
+func (w *watched) WriteHeader(status int) {
+	w.wrote = true
+	w.ResponseWriter.WriteHeader(status)
+}
+
+func (w *watched) Write(b []byte) (int, error) {
+	w.wrote = true
+	return w.ResponseWriter.Write(b)
+}
+
+// Flush lets a streaming handler flush through the wrapper.
+func (w *watched) Flush() {
+	w.wrote = true
+	if f, ok := w.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+// Unwrap gives http.ResponseController the writer underneath.
+func (w *watched) Unwrap() http.ResponseWriter { return w.ResponseWriter }
