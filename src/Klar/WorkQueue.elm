@@ -1,7 +1,7 @@
 module Klar.WorkQueue exposing
     ( view
     , State, init, Msg, update, selected, setSelected, query
-    , Attribute, meta, onKey, searchable, onLoadMore, loadingMore, totalCount, onRetry, settings
+    , Attribute, meta, assignee, onKey, searchable, onLoadMore, loadingMore, totalCount, onRetry, settings
     )
 
 {-| A keyboard-driven work list beside a detail pane, for processing one record
@@ -36,7 +36,8 @@ retain the application's business rules and busy/error states. The queue never
 approves anything on a navigation key.
 
 Each row can end with the short facts the person scans the queue for (an SLA state,
-a severity, an amount, an age) with `meta`, and the selected row can take the
+a severity, an amount, an age) with `meta`, and who it is assigned to with `assignee`
+(a small avatar after the facts), and the selected row can take the
 application's own keys (Enter opens, `a` assigns) with `onKey`:
 
     import Klar.Shortcut as Shortcut
@@ -61,7 +62,8 @@ application's own keys (Enter opens, `a` assigns) with `onKey`:
         model.queue
 
 Arrow keys, j/k, Home and End move selection and focus inside the list. Tab leaves
-the list for the detail pane. Search matches loaded titles, summaries and `meta` texts,
+the list for the detail pane. Search matches loaded titles, summaries, `meta` texts and
+`assignee` names,
 preserves their order and does not erase the selection. A selected record missing
 after a refresh is reported, never silently replaced with another record. The detail
 pane is keyed by id, so native form state cannot leak between records. All remote
@@ -121,7 +123,7 @@ of tens of thousands of rows that people scan rather than work through, use
 
 # Attributes
 
-@docs Attribute, meta, onKey, searchable, onLoadMore, loadingMore, totalCount, onRetry, settings
+@docs Attribute, meta, assignee, onKey, searchable, onLoadMore, loadingMore, totalCount, onRetry, settings
 
 -}
 
@@ -131,6 +133,7 @@ import Html.Attributes as Attr
 import Html.Events as Events
 import Html.Keyed as Keyed
 import Json.Decode as Decode exposing (Decoder)
+import Klar.Avatar as Avatar
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Format as Format
@@ -146,7 +149,7 @@ import Klar.Search as Search
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Shortcut as Shortcut
 import Klar.TextInput as TextInput
-import Klar.Theme exposing (Tone)
+import Klar.Theme exposing (Size(..), Tone)
 
 
 {-| Queue-local selection and search text; no application records are kept here.
@@ -224,6 +227,7 @@ type alias Config record id msg =
     , locale : Locale
     , settings : Settings
     , meta : Maybe (record -> List { text : String, tone : Maybe Tone })
+    , assignee : Maybe (record -> Maybe String)
     , keys : List { keys : Shortcut.Keys, label : String, onPress : id -> msg }
     }
 
@@ -250,6 +254,25 @@ Search also matches the facts. An empty list draws nothing.
 meta : (record -> List { text : String, tone : Maybe Tone }) -> Attribute record id msg
 meta facts =
     Attribute (\c -> { c | meta = Just facts })
+
+
+{-| The name of the person a record is assigned to, drawn as a small
+[`Klar.Avatar`](Klar-Avatar) with the initials after the `meta` facts at the end of
+the row (the same name-only avatar as [`ListItem.avatar`](Klar-ListItem#avatar)).
+`Nothing`, or a blank name, draws nothing: an unassigned record has no avatar. No
+assignee by default.
+
+    WorkQueue.assignee (\ticket -> Maybe.map .name ticket.assignee)
+
+The name is not written out in the row (the row stays one line of facts), so it is
+the avatar's tooltip, and a screen reader hears "Assigned to Ada Lovelace" once,
+with the facts, as part of the row's description. Search also matches the name.
+Like `meta` it is text, never a control: assigning belongs in `detail` or `onKey`.
+
+-}
+assignee : (record -> Maybe String) -> Attribute record id msg
+assignee person =
+    Attribute (\c -> { c | assignee = Just person })
 
 
 {-| Keys of the application on the selected row, each with a short label and the
@@ -291,7 +314,8 @@ onKey bindings =
     Attribute (\c -> { c | keys = bindings })
 
 
-{-| Adds a search field for loaded titles, summaries and `meta` texts. Off by default.
+{-| Adds a search field for loaded titles, summaries, `meta` texts and `assignee`
+names. Off by default.
 -}
 searchable : Attribute record id msg
 searchable =
@@ -389,7 +413,7 @@ view toMsg attributes data (State state) =
     let
         c =
             List.foldl (\(Attribute change) acc -> change acc)
-                { searchable = False, onLoadMore = Nothing, loadingMore = False, total = Nothing, onRetry = Nothing, locale = Locale.default, settings = Settings.default, meta = Nothing, keys = [] }
+                { searchable = False, onLoadMore = Nothing, loadingMore = False, total = Nothing, onRetry = Nothing, locale = Locale.default, settings = Settings.default, meta = Nothing, assignee = Nothing, keys = [] }
                 attributes
 
         appKeys =
@@ -459,6 +483,30 @@ view toMsg attributes data (State state) =
                 Nothing ->
                     []
 
+        -- a blank name is no assignee
+        assigneeOf record =
+            c.assignee
+                |> Maybe.andThen (\person -> person record)
+                |> Maybe.andThen Internal.nonEmpty
+
+        searchText record =
+            String.join " "
+                (data.title record
+                    :: data.summary record
+                    :: List.map .text (factsOf record)
+                    ++ (assigneeOf record |> Maybe.map List.singleton |> Maybe.withDefault [])
+                )
+
+        viewAssignee name =
+            let
+                assignedTo =
+                    pick "Assigned to " "Tildelt " ++ name
+            in
+            Html.span [ Internal.cls [ "klar-work-queue__assignee" ], Attr.title assignedTo ]
+                [ Avatar.view [ Avatar.size Small, Avatar.decorative ] name
+                , Html.span [ Internal.cls [ "klar-sr-only" ] ] [ Html.text assignedTo ]
+                ]
+
         choose record =
             toMsg (Choose (key record) (itemId record))
 
@@ -466,7 +514,7 @@ view toMsg attributes data (State state) =
             let
                 visible =
                     if c.searchable then
-                        List.filter (\record -> Search.matches state.query (String.join " " (data.title record :: data.summary record :: List.map .text (factsOf record)))) records
+                        List.filter (\record -> Search.matches state.query (searchText record)) records
 
                     else
                         records
@@ -501,6 +549,12 @@ view toMsg attributes data (State state) =
                         facts =
                             factsOf record
 
+                        person =
+                            assigneeOf record
+
+                        hasMeta =
+                            not (List.isEmpty facts) || person /= Nothing
+
                         ownKeys =
                             if isSelected then
                                 List.map (\{ step, binding } -> ( step, binding.onPress (data.id record) )) appKeys
@@ -526,7 +580,7 @@ view toMsg attributes data (State state) =
                             , Internal.classes
                                 [ ( "klar-work-queue__item", True )
                                 , ( "klar-work-queue__item--selected", isSelected )
-                                , ( "klar-work-queue__item--meta", not (List.isEmpty facts) )
+                                , ( "klar-work-queue__item--meta", hasMeta )
                                 ]
                             , Attr.tabindex
                                 (if tabKey == Just (key record) then
@@ -539,11 +593,11 @@ view toMsg attributes data (State state) =
                             , Attr.attribute "aria-controls" (state.id ++ "-detail")
                             , Attr.attribute "aria-labelledby" (partId "title" record)
                             , Attr.attribute "aria-describedby"
-                                (if List.isEmpty facts then
-                                    partId "summary" record
+                                (if hasMeta then
+                                    partId "summary" record ++ " " ++ partId "meta" record
 
                                  else
-                                    partId "summary" record ++ " " ++ partId "meta" record
+                                    partId "summary" record
                                 )
                             , Internal.attrIf (isSelected && keyShortcuts /= "") (Attr.attribute "aria-keyshortcuts" keyShortcuts)
                             , Events.onClick (choose record)
@@ -551,12 +605,12 @@ view toMsg attributes data (State state) =
                             ]
                             [ Html.strong [ Attr.id (partId "title" record), Internal.cls [ "klar-work-queue__title" ] ] [ Html.text (data.title record) ]
                             , Html.span [ Attr.id (partId "summary" record), Internal.cls [ "klar-work-queue__summary" ] ] [ Html.text (data.summary record) ]
-                            , if List.isEmpty facts then
-                                Html.text ""
+                            , if hasMeta then
+                                Html.span [ Attr.id (partId "meta" record), Internal.cls [ "klar-work-queue__meta" ] ]
+                                    (List.map viewFact facts ++ [ Internal.viewMaybe viewAssignee person ])
 
                               else
-                                Html.span [ Attr.id (partId "meta" record), Internal.cls [ "klar-work-queue__meta" ] ]
-                                    (List.map viewFact facts)
+                                Html.text ""
                             ]
                         ]
                     )

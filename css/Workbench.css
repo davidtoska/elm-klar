@@ -122,6 +122,7 @@
   overflow-wrap: break-word;
 }
 .klar-work-queue__fact { color: var(--klar-text-secondary); font-variant-numeric: tabular-nums; }
+.klar-work-queue__assignee { display: inline-flex; flex: none; }
 @container (max-width: 22rem) {
   .klar-work-queue__item--meta { grid-template-columns: minmax(0, 1fr); }
   .klar-work-queue__meta { grid-column: 1; grid-row: auto; justify-content: flex-start; }
