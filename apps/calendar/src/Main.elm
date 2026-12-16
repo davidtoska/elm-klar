@@ -486,6 +486,10 @@ applyOut out model =
         Notify tone text ->
             toast tone text model
 
+        OfferUndo text id ->
+            Toast.push [ Toast.tone Theme.Success, Toast.message text, Toast.action "Undo" (CalendarMsg (Calendar.UndoMove id)) ] model.toasts
+                |> Tuple.mapBoth (\t -> { model | toasts = t }) (Cmd.map ToastMsg)
+
         Context.Reload ->
             reloadAll model
 

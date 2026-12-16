@@ -32,6 +32,7 @@ type alias Context =
 
 type Out
     = Notify Theme.Tone String
+    | OfferUndo String Int
     | Reload
     | SignedInAs User
     | EntryChanged CalendarEntry

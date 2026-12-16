@@ -330,6 +330,84 @@ test('J19 a failing Google mirror: the Alert names the calendar, the other event
   assert.deepEqual(problems(/./), []);
 });
 
+// N8a rest: a day header opens the day, the agenda has a context menu and loads 30 more days,
+// and a move on the grid can be undone.
+const postEvent = (summary, day, from, to, calendar = 'primary') => post(`calendar/v3/calendars/${calendar}/events`,
+  { summary, start: { dateTime: `${day}T${from}:00`, timeZone: 'Europe/Oslo' }, end: { dateTime: `${day}T${to}:00`, timeZone: 'Europe/Oslo' } });
+
+test('a day header of the week opens that day', { timeout: 120000 }, async () => {
+  await open(`${app.url}/?day#/week/2026-12-14`);
+  await page.wait(signedInSelector + ' && document.querySelector("h1")?.textContent.startsWith("14 – 20 December 2026")', 'the week');
+  await page.wait('!!document.querySelector(\'#calendar-grid [role="columnheader"][aria-label="Wednesday 16 December"] button\')', 'the header of Wednesday as a button');
+  await page.click('#calendar-grid [role="columnheader"][aria-label="Wednesday 16 December"] button');
+  await page.wait('document.querySelector("h1")?.textContent.startsWith("16 December 2026")', 'the day of Wednesday 16 December');
+  assert.equal(await page.evaluate('document.querySelector("#calendar-grid [role=columnheader]:not(#calendar-grid-corner)")?.getAttribute("aria-label")'), 'Wednesday 16 December', 'the grid shows the one day');
+  assert.deepEqual(await checkPage(), []);
+  assert.deepEqual(problems(/./), []);
+});
+
+const agendaRow = title => `[...document.querySelectorAll('[id^="agenda-row-"]')].find(e => e.textContent.includes(${JSON.stringify(title)}))`;
+async function rightClick(elementExpression) {
+  const at = await page.evaluate(`(() => { const e = ${elementExpression}; e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+  await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...at, button: 'right', buttons: 2, clickCount: 1 });
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at, button: 'right', buttons: 0, clickCount: 1 });
+}
+
+test('agenda: a right-click on a row opens Open and Delete; Delete asks and removes the event; Load 30 more days adds the next month', { timeout: 240000 }, async () => {
+  assert.equal(await postEvent('N8 Agenda row', '2026-12-15', '15:00', '15:30'), 200);
+  assert.equal(await postEvent('N8 Far away', '2027-01-20', '10:00', '10:30'), 200);
+  await open(`${app.url}/?agenda#/agenda/2026-12-14`);
+  await page.wait(signedInSelector + ' && !!(' + agendaRow('N8 Agenda row') + ')', 'the row in the agenda');
+  assert.equal(await page.evaluate('document.body.innerText.includes("N8 Far away")'), false, 'the event after 30 days is not listed yet');
+  assert.deepEqual(await checkPage(), [], 'agenda page checks');
+
+  await rightClick(agendaRow('N8 Agenda row'));
+  await page.wait('!!document.querySelector("[role=menu]")', 'the context menu');
+  const labels = await page.evaluate('[...document.querySelectorAll("[role=menu] [role=menuitem]")].map(e => e.textContent.trim())');
+  assert.deepEqual(labels, ['Open', 'Delete']);
+  await page.click('[role=menu] [role=menuitem]', 'Open');
+  await page.wait('!!document.querySelector("[role=dialog]") && document.querySelector("[role=dialog]").textContent.includes("N8 Agenda row")', 'the details');
+  await page.key('Escape');
+  await page.wait('!document.querySelector("[role=dialog]")', 'the details close');
+
+  await rightClick(agendaRow('N8 Agenda row'));
+  await page.wait('!!document.querySelector("[role=menu]")', 'the context menu again');
+  await page.click('[role=menu] [role=menuitem]', 'Delete');
+  await page.wait('!!document.querySelector("[role=alertdialog]")', 'the confirmation');
+  await page.click('[role=alertdialog] button', 'Delete');
+  await page.wait('!' + agendaRow('N8 Agenda row'), 'the row is gone');
+  const found = await page.evaluate(`fetch('calendar/v3/calendars/primary/events?q=N8%20Agenda').then(r => r.json())`);
+  assert.equal(found.items.filter(e => e.status !== 'cancelled').length, 0, 'the server no longer holds it');
+
+  await page.click('#agenda-more');
+  await page.wait(`!!(${agendaRow('N8 Far away')})`, 'the event of 20 January after Load 30 more days');
+  assert.deepEqual(await checkPage(), [], 'agenda page checks after loading more');
+  assert.deepEqual(problems(/./), []);
+});
+
+test('Undo after a move: the toast offers it and the server has the old time again', { timeout: 240000 }, async () => {
+  const day = await dayOfShownWeek(2);
+  assert.equal(await postEvent('N8 Undo me', day, '13:00', '14:00'), 200);
+  await showGridWith('N8 Undo me');
+  const { from, to } = await page.evaluate(`(() => {
+    const e = ${gridEvent('N8 Undo me')};
+    e.scrollIntoView({ block: 'center' });
+    const r = e.getBoundingClientRect();
+    const column = e.closest('.klar-time-grid__column').getBoundingClientRect();
+    const slot = column.height / 48;
+    return { from: { x: r.x + r.width / 2, y: r.y + 6 }, to: { x: r.x + r.width / 2, y: r.y + 6 + 2 * slot } };
+  })()`);
+  await drag(page, from, to);
+  await page.wait(`(${gridEvent('N8 Undo me')})?.getAttribute('aria-label').includes('14:00 to 15:00')`, 'the event drawn an hour later');
+  await page.wait('[...document.querySelectorAll("button")].some(b => b.textContent.trim() === "Undo")', 'the Undo toast');
+  await page.click('button', 'Undo');
+  await page.wait(`(${gridEvent('N8 Undo me')})?.getAttribute('aria-label').includes('13:00 to 14:00')`, 'the event back at 13:00');
+  const saved = await eventByTitle('N8 Undo me');
+  assert.match(saved.start.dateTime, new RegExp(`^${day}T13:00`), 'the server has the old start');
+  assert.match(saved.end.dateTime, new RegExp(`^${day}T14:00`), 'and the old end');
+  assert.deepEqual(problems(/./), []);
+});
+
 // First parts of C9 and C10: the language and the mode chosen in the user menu are kept on
 // the server and in localStorage, so a reload and a new sign-in have them.
 async function chooseFromUserMenu(name) {

@@ -7,6 +7,8 @@ days is not a grid, so it is `Klar.ListItem` rows.
 
 import Gcal exposing (AccessRole(..))
 import Html exposing (Html)
+import Klar.Button as Button
+import Klar.ContextMenu as ContextMenu
 import Klar.Date as Date exposing (Date)
 import Klar.EmptyState as EmptyState
 import Klar.Format as Format
@@ -38,7 +40,20 @@ rowId day o =
         openerId o ++ "-" ++ Date.toIso day
 
 
-view : { today : Date, onOpen : Occurrence -> msg } -> Date -> Int -> List Occurrence -> Html msg
+{-| `onMore` asks for the next 30 days; `context` is the state of the one context menu of the page
+(its target is the key of the occurrence).
+-}
+view :
+    { today : Date
+    , onOpen : Occurrence -> msg
+    , onMore : msg
+    , toContext : ContextMenu.Msg String -> msg
+    , context : ContextMenu.State String
+    }
+    -> Date
+    -> Int
+    -> List Occurrence
+    -> Html msg
 view config from days occurrences =
     let
         dates =
@@ -62,7 +77,14 @@ view config from days occurrences =
                         ""
                    )
 
+        -- KLAR GAP: a ListItem row takes no context menu, so each row is its own list inside a ContextMenu.area.
         row day o =
+            ContextMenu.area config.toContext
+                config.context
+                { id = "agenda-row-" ++ rowId day o, target = o.key }
+                [ ListItem.list [ ListItem.bordered, ListItem.ariaLabel (Occurrence.title o ++ ", " ++ Occurrence.timeRange o) ] [ rowView day o ] ]
+
+        rowView day o =
             ListItem.view
                 [ ListItem.icon
                     (if o.allDay then
@@ -100,19 +122,21 @@ view config from days occurrences =
                             Just
                                 (Layout.stack [ Layout.gap 2 ]
                                     [ Text.heading (heading day)
-                                    , ListItem.list [ ListItem.bordered, ListItem.ariaLabel (Format.dateLong Locale.en day) ]
-                                        (List.map (row day) occs)
+                                    , Layout.stack [ Layout.gap 1 ] (List.map (row day) occs)
                                     ]
                                 )
                 )
                 dates
     in
-    if List.isEmpty sections then
-        EmptyState.view
-            [ EmptyState.icon Icon.calendar
-            , EmptyState.title "Nothing planned"
-            , EmptyState.description ("Nothing planned in the " ++ String.fromInt days ++ " days from " ++ Format.dateLong Locale.en from ++ ".")
-            ]
+    Layout.stack [ Layout.gap 4 ]
+        [ if List.isEmpty sections then
+            EmptyState.view
+                [ EmptyState.icon Icon.calendar
+                , EmptyState.title "Nothing planned"
+                , EmptyState.description ("Nothing planned in the " ++ String.fromInt days ++ " days from " ++ Format.dateLong Locale.en from ++ ".")
+                ]
 
-    else
-        Layout.stack [ Layout.gap 4 ] sections
+          else
+            Layout.stack [ Layout.gap 4 ] sections
+        , Button.view [ Button.onClick config.onMore, Button.id "agenda-more" ] "Load 30 more days"
+        ]

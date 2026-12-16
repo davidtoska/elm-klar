@@ -17,6 +17,7 @@ import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Calendar as Calendar
 import Klar.Checkbox as Checkbox
+import Klar.ContextMenu as ContextMenu
 import Klar.Date as Date exposing (Date)
 import Klar.Format as Format
 import Klar.Icon as Icon
@@ -31,6 +32,7 @@ import Klar.Theme as Theme
 import Klar.TimeGrid as TimeGrid
 import Occurrence exposing (Occurrence)
 import Page.Calendar as Page exposing (Model, Msg(..))
+import Page.Calendar.Menu as RowMenu
 import Page.Calendar.Range as Range
 import Route exposing (Mode(..), modeKey)
 import Time
@@ -361,6 +363,17 @@ view ctx model =
 
             Nothing ->
                 Html.text ""
+        , ContextMenu.view ContextMsg
+            [ ContextMenu.ariaLabel "Event actions", ContextMenu.settings ctx.settings ]
+            (\key ->
+                case List.filter (\o -> o.key == key) occurrences of
+                    occ :: _ ->
+                        RowMenu.items { open = OpenOccurrence, reply = Reply, delete = DeleteOccurrence } occ
+
+                    [] ->
+                        []
+            )
+            model.context
         , case model.calendars of
             Failed problem ->
                 Alert.view [ Alert.tone Theme.Danger, Alert.title "Your calendars could not be loaded", Alert.actions [ Button.view [ Button.small, Button.onClick Retry ] "Try again" ] ] (Api.message problem)
@@ -368,15 +381,13 @@ view ctx model =
             _ ->
                 case model.mode of
                     AgendaMode ->
-                        Agenda.view { today = ctx.today, onOpen = OpenOccurrence } from 30 occurrences
+                        Agenda.view { today = ctx.today, onOpen = OpenOccurrence, onMore = LoadMore, toContext = ContextMsg, context = model.context } from (30 * (1 + model.more)) occurrences
 
                     _ ->
                         let
                             ( fetchFrom, fetchTo ) =
                                 Range.fetchRange model
                         in
-                        -- KLAR GAP: TimeGrid has no onDayOpen (a day header or a month day that opens
-                        -- the day, or creates on it); the mini month beside the grid is the day chooser.
                         TimeGrid.view GridMsg
                             [ TimeGrid.ariaLabel ("Calendar, " ++ periodTitle model)
                             , TimeGrid.settings ctx.settings
@@ -385,6 +396,7 @@ view ctx model =
                             , TimeGrid.maxHeight 640
                             , TimeGrid.workingHours [ { days = [ Time.Mon, Time.Tue, Time.Wed, Time.Thu, Time.Fri ], from = 8 * 60, to = 17 * 60 } ]
                             , TimeGrid.onOpen OpenGridEvent
+                            , TimeGrid.onOpenDay GoDay
                             , TimeGrid.onRetry Retry
                             ]
                             model.grid
