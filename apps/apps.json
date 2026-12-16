@@ -191,7 +191,8 @@
         "apps/pulse/scripts/browser.test.mjs",
         "apps/pulse/scripts/browser-telemetry.test.mjs",
         "apps/pulse/scripts/browser-observe.test.mjs",
-        "apps/pulse/scripts/browser-logs.test.mjs"
+        "apps/pulse/scripts/browser-logs.test.mjs",
+        "apps/pulse/scripts/browser-alerts.test.mjs"
       ]
     },
     {

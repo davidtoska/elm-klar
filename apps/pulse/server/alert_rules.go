@@ -87,6 +87,13 @@ const alertRuleFrom = `alert_rules r JOIN teams t ON t.id=r.team_id JOIN users u
 const alertRuleColumns = `r.id,r.name,r.description,t.id,t.key,t.name,t.color_hex,r.level,r.scope_json,r.condition_json,r.agg,r.window_minutes,r.for_minutes,r.recover_minutes,r.no_data,r.action,r.incident_severity,r.runbook_md,r.enabled,r.version,u.name,r.created_at,r.updated_at,
 (SELECT COUNT(*) FROM alert_states a WHERE a.rule_id=r.id AND a.state='firing'),(SELECT COUNT(*) FROM alert_states a WHERE a.rule_id=r.id AND a.state='pending')`
 
+// alertRuleFields is the whitelist of the rule list's filter bar (the rule= parameter).
+var alertRuleFields = map[string]ruleField{
+	"level":  {kind: kindChoice, column: "r.level", choices: alertLevels},
+	"action": {kind: kindChoice, column: "r.action", choices: alertActions},
+	"team":   {kind: kindText, column: "t.key"},
+}
+
 func scanAlertRule(rows interface{ Scan(...any) error }) (alertRuleRow, error) {
 	var r alertRuleRow
 	var scope, cond, created, updated string
@@ -188,6 +195,9 @@ func (s *Server) listAlertRules(c *Ctx) (any, error) {
 		return nil, c.Invalid("enabled", "Use 1 or 0.", "Bruk 1 eller 0.")
 	}
 	l.Search(c.Param("q"), "r.name", "r.description")
+	if err = c.ruleList(l, alertRuleFields); err != nil {
+		return nil, err
+	}
 	if key := c.Param("service"); key != "" {
 		ids, err := c.rulesHolding(key)
 		if err != nil {

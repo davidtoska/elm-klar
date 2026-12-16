@@ -5,10 +5,12 @@ range), Dependencies, Deploys and History. The tab and the range are in the addr
 -}
 
 import Api
+import Api.Alerts as Alerts exposing (RuleRow)
 import Api.Catalogue as Catalogue exposing (Dependency, Deploy, ServiceDetail)
 import Api.Telemetry as Telemetry exposing (Query)
 import Context exposing (Context, Out(..))
 import Copy
+import Copy.Alerts as AlertCopy
 import Copy.Catalogue as Copy
 import Copy.Observe as Copy
 import Dict exposing (Dict)
@@ -38,6 +40,7 @@ import Time
 import TimeRange exposing (Range)
 import Ui
 import Ui.RangeBar as RangeBar
+import Ui.Rules as Rules
 import Ui.Signals as Signals
 
 
@@ -45,6 +48,7 @@ type Tab
     = Overview
     | Dependencies
     | Deploys
+    | Alerts
     | History
 
 
@@ -59,6 +63,7 @@ type alias Model =
     , gen : Int
     , signals : Dict String (Remote Query)
     , recent : List Deploy
+    , rules : Remote (List RuleRow)
     }
 
 
@@ -76,6 +81,8 @@ type Msg
     | GotSignal Int String (Result Api.Failure Query)
     | GotRecent Int (Result Api.Failure (List Deploy))
     | RetrySignals
+    | GotRules String (Result Api.Failure (List RuleRow))
+    | RetryRules
 
 
 tabName : Tab -> String
@@ -90,6 +97,9 @@ tabName tab =
         Deploys ->
             "deploys"
 
+        Alerts ->
+            "alerts"
+
         History ->
             "history"
 
@@ -101,6 +111,9 @@ tabFromQuery query =
 
     else if String.contains "tab=history" query then
         History
+
+    else if String.contains "tab=alerts" query then
+        Alerts
 
     else if String.contains "tab=dependencies" query then
         Dependencies
@@ -131,12 +144,21 @@ init ctx key query =
             , gen = 0
             , signals = Dict.fromList (List.map (\m -> ( m, Remote.Loading )) signalMetrics)
             , recent = []
+            , rules = Remote.Loading
             }
     in
     ( model
-    , Cmd.batch (loadService ctx key :: fetchSignals ctx model :: Cmd.map DeploysMsg step.cmd :: List.map (fetchDeploys ctx key) step.requests)
+    , Cmd.batch (loadService ctx key :: loadRules ctx key :: fetchSignals ctx model :: Cmd.map DeploysMsg step.cmd :: List.map (fetchDeploys ctx key) step.requests)
     , []
     )
+
+
+loadRules : Context -> String -> Cmd Msg
+loadRules ctx key =
+    Api.get (Settings.locale ctx.settings)
+        ("/alert-rules?pageSize=100&sort=name&dir=asc&service=" ++ key)
+        (D.field "items" (D.list Alerts.ruleRowDecoder))
+        (GotRules key)
 
 
 fetchSignals : Context -> Model -> Cmd Msg
@@ -274,6 +296,21 @@ update ctx msg model =
 
             else
                 ( { model | signals = Dict.map (\_ r -> Remote.refresh r) model.signals }, fetchSignals ctx model, [] )
+
+        GotRules key result ->
+            if key /= model.key then
+                ( model, Cmd.none, [] )
+
+            else
+                case Api.settle model.rules result of
+                    ( remote, True ) ->
+                        ( { model | rules = remote }, Cmd.none, [ SessionEnded ] )
+
+                    ( remote, False ) ->
+                        ( { model | rules = remote }, Cmd.none, [] )
+
+        RetryRules ->
+            ( { model | rules = Remote.refresh model.rules }, loadRules ctx model.key, [] )
 
         RetrySignals ->
             ( { model | signals = Dict.map (\_ r -> Remote.refresh r) model.signals }, fetchSignals ctx model, [] )
@@ -478,6 +515,8 @@ tabsView ctx model d =
             , Tabs.tab Deploys (Copy.deploysTab l)
                 |> Tabs.withCount d.counts.deploys
                 |> Tabs.withPanel (\() -> deploys ctx model)
+            , Tabs.tab Alerts (AlertCopy.alertsTab l)
+                |> Tabs.withPanel (\() -> alerts ctx model)
             , Tabs.tab History (Copy.historyTab l)
                 |> Tabs.withPanel (\() -> history ctx d)
             ]
@@ -618,3 +657,63 @@ history ctx d =
             )
             d.trail
         )
+
+
+{-| The rules whose scope holds this service (the server answers `?service=`), with a link to silence it.
+-}
+alerts : Context -> Model -> Html Msg
+alerts ctx model =
+    let
+        l =
+            Settings.locale ctx.settings
+
+        row r =
+            Layout.row [ Layout.gap 3, Layout.alignCenter, Layout.wrap ]
+                [ Link.view [ Link.settings ctx.settings ] (Link.internal (Route.href (Route.AlertRule r.id))) r.name
+                , Badge.view [ Badge.tone (levelTone r.level), Badge.settings ctx.settings ] (AlertCopy.levelName l r.level)
+                , Text.caption (Rules.describeCondition l r)
+                , Badge.view [ Badge.tone (stateTone r), Badge.outline, Badge.settings ctx.settings ] (AlertCopy.firingText l r.firing r.pending)
+                ]
+    in
+    Layout.stack [ Layout.gap 3 ]
+        ((if ctx.can "alert.silence" then
+            [ Button.view [ Button.id "silence-service", Button.href (Link.internal ("/silences?service=" ++ model.key)), Button.settings ctx.settings ] (AlertCopy.newSilence l) ]
+
+          else
+            []
+         )
+            ++ RemoteView.view [ RemoteView.id "service-rules", RemoteView.onRetry RetryRules, RemoteView.settings ctx.settings ]
+                model.rules
+                (\rules ->
+                    if List.isEmpty rules then
+                        [ Text.muted (AlertCopy.serviceAlertsEmpty l) ]
+
+                    else
+                        List.map row rules
+                )
+        )
+
+
+levelTone : String -> Theme.Tone
+levelTone level =
+    case level of
+        "critical" ->
+            Theme.Danger
+
+        "warning" ->
+            Theme.Warning
+
+        _ ->
+            Theme.Info
+
+
+stateTone : RuleRow -> Theme.Tone
+stateTone r =
+    if r.firing > 0 then
+        Theme.Danger
+
+    else if r.pending > 0 then
+        Theme.Warning
+
+    else
+        Theme.Success

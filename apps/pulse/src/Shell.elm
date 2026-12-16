@@ -7,6 +7,7 @@ Main gives the messages, so this module holds no state.
 import Api.Catalogue exposing (ServiceRow)
 import Context exposing (Context)
 import Copy
+import Copy.Alerts as Alerts
 import Copy.Logs as Logs
 import Copy.Observe as Observe
 import Html exposing (Html)
@@ -78,6 +79,11 @@ navigation ctx =
                 []
             , if ctx.can "logs.read" then
                 [ item Route.Logs (Logs.navLogs l) Icon.fileText ]
+
+              else
+                []
+            , if ctx.can "alert.read" then
+                [ item Route.AlertRules (Alerts.navRules l) Icon.bell, item Route.Silences (Alerts.navSilences l) Icon.pause ]
 
               else
                 []

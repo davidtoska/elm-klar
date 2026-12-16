@@ -9,11 +9,14 @@ import Context exposing (Context, Out)
 import Html exposing (Html)
 import Klar.Form as Form
 import Klar.Overlay as Overlay exposing (Overlay)
+import Page.AlertRule as AlertRule
+import Page.AlertRules as AlertRules
 import Page.Logs as Logs
 import Page.Overview as Overview
 import Page.Service as Service
 import Page.ServiceForm as ServiceForm
 import Page.Services as Services
+import Page.Silences as Silences
 import Page.Simulator as Simulator
 import Route exposing (Route)
 
@@ -26,6 +29,9 @@ type Page
     | FormPage ServiceForm.Model
     | SimulatorPage Simulator.Model
     | LogsPage Logs.Model
+    | AlertRulesPage AlertRules.Model
+    | AlertRulePage AlertRule.Model
+    | SilencesPage Silences.Model
 
 
 type Msg
@@ -35,6 +41,9 @@ type Msg
     | FormMsg ServiceForm.Msg
     | SimulatorMsg Simulator.Msg
     | LogsMsg Logs.Msg
+    | AlertRulesMsg AlertRules.Msg
+    | AlertRuleMsg AlertRule.Msg
+    | SilencesMsg Silences.Msg
 
 
 type alias Step =
@@ -65,6 +74,15 @@ open ctx route query =
         Route.Logs ->
             Logs.init ctx query |> step LogsPage LogsMsg
 
+        Route.AlertRules ->
+            AlertRules.init ctx query |> step AlertRulesPage AlertRulesMsg
+
+        Route.AlertRule id ->
+            AlertRule.init ctx id |> step AlertRulePage AlertRuleMsg
+
+        Route.Silences ->
+            Silences.init ctx query |> step SilencesPage SilencesMsg
+
         Route.Services ->
             Services.init ctx query |> step ServicesPage ServicesMsg
 
@@ -92,6 +110,12 @@ urlChanged ctx route query page =
         ( LogsPage model, Route.Logs ) ->
             Just (Logs.urlChanged ctx query model |> step LogsPage LogsMsg)
 
+        ( AlertRulesPage model, Route.AlertRules ) ->
+            Just (AlertRules.urlChanged ctx query model |> step AlertRulesPage AlertRulesMsg)
+
+        ( SilencesPage model, Route.Silences ) ->
+            Just (Silences.urlChanged ctx query model |> step SilencesPage SilencesMsg)
+
         ( ServicesPage model, Route.Services ) ->
             Just (Services.urlChanged ctx query model |> step ServicesPage ServicesMsg)
 
@@ -117,6 +141,15 @@ update ctx msg page =
 
         ( LogsMsg inner, LogsPage model ) ->
             Logs.update ctx inner model |> step LogsPage LogsMsg
+
+        ( AlertRulesMsg inner, AlertRulesPage model ) ->
+            AlertRules.update ctx inner model |> step AlertRulesPage AlertRulesMsg
+
+        ( AlertRuleMsg inner, AlertRulePage model ) ->
+            AlertRule.update ctx inner model |> step AlertRulePage AlertRuleMsg
+
+        ( SilencesMsg inner, SilencesPage model ) ->
+            Silences.update ctx inner model |> step SilencesPage SilencesMsg
 
         ( ServicesMsg inner, ServicesPage model ) ->
             Services.update ctx inner model |> step ServicesPage ServicesMsg
@@ -180,6 +213,15 @@ view ctx page =
 
         LogsPage model ->
             Just (mapParts LogsMsg (Logs.view ctx model))
+
+        AlertRulesPage model ->
+            Just (mapParts AlertRulesMsg (AlertRules.view ctx model))
+
+        AlertRulePage model ->
+            Just (mapParts AlertRuleMsg (AlertRule.view ctx model))
+
+        SilencesPage model ->
+            Just (mapParts SilencesMsg (Silences.view ctx model))
 
         ServicesPage model ->
             Just (mapParts ServicesMsg (Services.view ctx model))

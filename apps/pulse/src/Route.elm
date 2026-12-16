@@ -20,6 +20,9 @@ type Route
     | Settings
     | Simulator
     | Logs
+    | AlertRules
+    | AlertRule Int
+    | Silences
     | Planned { path : String, permission : String }
     | NotFound
 
@@ -41,6 +44,9 @@ parser =
         , Parser.map Settings (Parser.s "settings")
         , Parser.map Simulator (Parser.s "simulator")
         , Parser.map Logs (Parser.s "logs")
+        , Parser.map AlertRules (Parser.s "alert-rules")
+        , Parser.map AlertRule (Parser.s "alert-rules" </> Parser.int)
+        , Parser.map Silences (Parser.s "silences")
         , Parser.map (planned "/audit" "audit.read") (Parser.s "audit")
         , Parser.map (planned "/admin/users" "user.admin") (Parser.s "admin" </> Parser.s "users")
         ]
@@ -81,6 +87,15 @@ href route =
         Logs ->
             "/logs"
 
+        AlertRules ->
+            "/alert-rules"
+
+        AlertRule id ->
+            "/alert-rules/" ++ String.fromInt id
+
+        Silences ->
+            "/silences"
+
         Planned p ->
             p.path
 
@@ -101,6 +116,15 @@ permission route =
 
         Logs ->
             Just "logs.read"
+
+        AlertRules ->
+            Just "alert.read"
+
+        AlertRule _ ->
+            Just "alert.read"
+
+        Silences ->
+            Just "alert.read"
 
         Services ->
             Just "service.read"
@@ -150,6 +174,15 @@ key route =
         Logs ->
             "logs"
 
+        AlertRules ->
+            "alert-rules"
+
+        AlertRule _ ->
+            "alert-rules"
+
+        Silences ->
+            "silences"
+
         _ ->
             ""
 
@@ -169,6 +202,15 @@ title locale route =
 
         Logs ->
             pick "Logs" "Logger"
+
+        AlertRules ->
+            pick "Alert rules" "Varselregler"
+
+        AlertRule _ ->
+            pick "Alert rule" "Varselregel"
+
+        Silences ->
+            pick "Silences" "Stanser"
 
         SignIn ->
             pick "Sign in" "Logg inn"

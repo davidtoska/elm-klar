@@ -31,6 +31,9 @@ suite =
                 , Planned { path = "/audit", permission = "audit.read" }
                 , ServiceNew
                 , ServiceEdit "payments"
+                , AlertRules
+                , AlertRule 12
+                , Silences
                 ]
             )
         , test "a query does not change the route" <|

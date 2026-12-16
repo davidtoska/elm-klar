@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"math"
+	"net/url"
 	"testing"
 	"time"
 )
@@ -495,6 +496,25 @@ func TestAlertRulesByService(t *testing.T) {
 	if ev["total"].(float64) < 1 {
 		t.Fatalf("events: %v", ev)
 	}
+}
+
+// TestAlertRulesRuleFilter: the filter bar of the rule list travels as rule= (level, action, team).
+func TestAlertRulesRuleFilter(t *testing.T) {
+	x := newTestServer(t)
+	filter := `{"type":"group","combinator":"all","not":false,"children":[{"type":"condition","field":"level","operator":"is","values":["critical"]}]}`
+	w := x.get("comms", "/api/alert-rules?pageSize=100&rule="+url.QueryEscape(filter))
+	expect(t, w, 200)
+	items := asMap(t, w)["items"].([]any)
+	if len(items) == 0 {
+		t.Fatal("no critical rule")
+	}
+	for _, it := range items {
+		if it.(map[string]any)["level"] != "critical" {
+			t.Fatalf("rule filter let through %v", it)
+		}
+	}
+	bad := `{"type":"group","combinator":"all","not":false,"children":[{"type":"condition","field":"nope","operator":"is","values":["x"]}]}`
+	expect(t, x.get("comms", "/api/alert-rules?rule="+url.QueryEscape(bad)), 422)
 }
 
 // TestSeedRuleCatalogue checks the full catalogue of plan 3.4 without seeding a million lines: 46 rules,
