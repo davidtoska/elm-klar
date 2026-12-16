@@ -1,4 +1,4 @@
-module Klar.DataGrid.Selection exposing (columnAt, cycleIn, editableFrom, farCorner, lookup, positionOf, rangeSize, rangeStart, selectedRange, shownAt, stopCell, target, targetCells)
+module Klar.DataGrid.Selection exposing (columnAt, cycleIn, editableFrom, farCorner, lookup, positionOf, rangeSize, rangeStart, selectedRange, shownAt, stopCell, target, targetAt, targetCells)
 
 {-| The range of cells, the cell positions and the moves inside a range.
 -}
@@ -133,40 +133,67 @@ stopCell env key column =
 {-| The cell at row `r` and column `c` (from 0), if there is one.
 -}
 target : Env msg -> Int -> Int -> Maybe Target
-target env r c =
+target env =
+    targetAt
+        { gridId = env.state.id
+        , scroll = env.state.scroll
+        , keys = env.keys
+        , columnIds = env.columnIds
+        , pins = env.pins
+        , geometry = env.geometry
+        , footed = env.footed
+        }
+
+
+{-| The cell at row `r` and column `c` (from 0) of a grid as the view draws it: the one
+way a `Target` is made, for the keys (`target`) and for `Klar.DataGrid.focusCell`.
+-}
+targetAt :
+    { gridId : String
+    , scroll : Float
+    , keys : Array.Array String
+    , columnIds : Array.Array String
+    , pins : Int
+    , geometry : Maybe Window.Geometry
+    , footed : Bool
+    }
+    -> Int
+    -> Int
+    -> Maybe Target
+targetAt grid r c =
     Maybe.map2
         (\key column ->
             { row = key
             , column = column
 
             -- the focus goes to the clipboard box, which the view draws in the target cell
-            , domId = proxyDomId env.state.id
+            , domId = proxyDomId grid.gridId
             , top =
                 Maybe.map
                     (\g ->
                         { index = r
-                        , offset = Window.scrollToRow g env.state.scroll r
+                        , offset = Window.scrollToRow g grid.scroll r
                         , pinned =
-                            if env.footed then
+                            if grid.footed then
                                 2
 
                             else
                                 1
                         }
                     )
-                    env.geometry
+                    grid.geometry
             , pin =
-                if env.pins > 0 && c >= env.pins then
+                if grid.pins > 0 && c >= grid.pins then
                     Maybe.map2 (\first last -> { first = first, last = last })
-                        (Array.get 0 env.columnIds)
-                        (Array.get (env.pins - 1) env.columnIds)
+                        (Array.get 0 grid.columnIds)
+                        (Array.get (grid.pins - 1) grid.columnIds)
 
                 else
                     Nothing
             }
         )
-        (Array.get r env.keys)
-        (Array.get c env.columnIds)
+        (Array.get r grid.keys)
+        (Array.get c grid.columnIds)
 
 
 {-| The next cell inside the range from the cell at row `ri` and column `ci`, as Excel

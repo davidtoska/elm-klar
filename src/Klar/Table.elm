@@ -75,6 +75,13 @@ The view of the whole table is one function:
             ]
             state
 
+The type variables are always in this order and mean the same everywhere: `id` is the type of
+a row's id (`String` with `Ids.string`, see `rowId`), `row` is your record and `msg` is your
+application's message; so `Column row msg` (and `ColumnAttribute row msg`) is a column of `row`
+records whose cells may send your `msg` (`Table.Column Order Msg`; only `custom`, `actions`
+and `cell` draw HTML that sends it, the other columns fit any message type), `Attribute id row msg`
+adds the row's id, and `State id` needs only the id.
+
 **Quick path: a server table.** The rows live on the server; you give the table one page
 of them and the number of matches, and it only records what the user asked for. A server list
 with a filter bar or saved views is [Klar.ServerList](Klar-ServerList), which does every step

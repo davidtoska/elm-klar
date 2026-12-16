@@ -11,7 +11,7 @@ module Klar.DataGrid exposing
     , setCells
     , rejected
     , saves, onRetrySave
-    , cellId, inputId, focus, focusAfterRemoval
+    , cellId, inputId, focus, focusCell, focusAfterRemoval
     )
 
 {-| An editable grid of typed cells: rows of text, numbers, amounts, dates and choices
@@ -70,6 +70,11 @@ Quick path: `init`, `update`, `view` with `rowId` (required: without it the grid
             , Grid.number stock { header = "In stock", get = .stock, set = \v p -> { p | stock = v } } |> Grid.whole |> Grid.range 0 100000
             ]
         ]
+
+The type variables are in the order of [Klar.Table](Klar-Table): `id` is the type of a
+row's id (`String` with `Ids.string`, see `rowId`), `row` is your record and `msg` your
+application's message; a `Column row` (`Grid.Column Product`) sends no message of yours,
+`Attribute id row msg` (for `onRetry`, `onRetrySave`) and `State id` add what they need.
 
 Give `changes`, `problems`, `canSave`, `accept` and `rejected` the same attributes as `view`. Draw the
 save button disabled while `canSave` is `False`.
@@ -320,7 +325,7 @@ focus is not lost when the line goes away after the save succeeds.
 
 # Focus
 
-@docs cellId, inputId, focus, focusAfterRemoval
+@docs cellId, inputId, focus, focusCell, focusAfterRemoval
 
 
 # Keys
@@ -464,8 +469,8 @@ import Klar.DataGrid.Clipboard exposing (rangeTsv)
 import Klar.DataGrid.DomIds exposing (cellDomId, inputDomId, proxyDomId)
 import Klar.DataGrid.Fill exposing (fillPlan)
 import Klar.DataGrid.Focus exposing (edgeScroll, holdFocus, moveFocus)
-import Klar.DataGrid.Layout exposing (bodyLayout, boxPx, chunkRows, first, pageSize, rowPx)
-import Klar.DataGrid.Selection exposing (farCorner, selectedRange)
+import Klar.DataGrid.Layout exposing (bodyLayout, boxPx, chunkRows, first, indexOf, pageSize, rowPx)
+import Klar.DataGrid.Selection exposing (farCorner, selectedRange, targetAt)
 import Klar.DataGrid.Series as Series
 import Klar.DataGrid.Types exposing (Action(..), ColumnData, Config, Editing, Env, Hop, Kind(..), Known, Outcome(..), RowSave(..), Saying(..), Scope(..), Search, Start(..), StateData, Target, Total(..), Write(..), Writes)
 import Klar.DataGrid.Values exposing (answered, cellEditable, dataRows, draftOf, editedCells, isErr, isSearched, keyed, pinCount, rowProblems, seriesOf, setTyped, shownOf, shownSave, typedText, verdict, verdictAt)
@@ -2653,6 +2658,159 @@ focusAfterRemoval ids state rowIds removed =
     Internal.focusFirst [ idAfterRemoval ids state rowIds removed, proxyDomId (stateId state), stateId state ] (Msg NoOp)
 
 
+{-| Makes a cell the focused one and moves keyboard focus to it, also before the user
+has been in the grid: the row by its id (as in `rowId`), the column by its `ColumnId`.
+Use it to start the user on another cell than the first one (the code column, past a
+`pinned` name column) when the rows first come, or to bring them to a row the
+application just added. Give it the same attributes as `view`.
+
+It always moves the keyboard focus, wherever it is on the page: call it on a step
+the user took (the first load, "Add row"), never on a refresh or a late answer, which
+would pull the keyboard out of a search box mid-word. It changes the state, so it
+returns one, as `update` does: keep the state and map the command with the grid's
+message.
+
+    ProductsLoaded result ->
+        let
+            next =
+                { model | products = Remote.settle model.products result }
+
+            -- only when the rows come for the first time, not on a refresh
+            firstLoad =
+                Remote.toMaybe model.products == Nothing
+
+            ( grid, cmd ) =
+                case ( firstLoad, Remote.toMaybe next.products |> Maybe.andThen List.head ) of
+                    ( True, Just product ) ->
+                        Grid.focusCell (gridAttributes next) product.sku price next.grid
+
+                    _ ->
+                        ( next.grid, Cmd.none )
+        in
+        ( { next | grid = grid }, Cmd.map GridMsg cmd )
+
+The cell takes the grid's Tab stop, the range ends, and the focus moves there as Tab
+moves it: an edit still open on another cell ends as Tab ends it (its text kept, one
+undo step, a `serverChoice` cell keeping the option its text names), and the grid and
+the page scroll the cell into view, clear of the `pinned` columns. In a `virtual` grid
+the rows are scrolled to it first, so a row far below what is drawn is drawn and
+focused. On the cell being edited the edit stays open and the focus goes to its text
+box. A row that is not in the rows (or no rows yet, as while `Loading`), a column that
+is not in the grid and a grid without `rowId` change nothing and move no focus. To
+focus the cell the grid already has, use `focus`.
+
+-}
+focusCell : List (Attribute id row msg) -> id -> ColumnId -> State id -> ( State id, Cmd Msg )
+focusCell attributes rowValue (ColumnId column) (State s) =
+    let
+        config =
+            configureFor s attributes
+
+        rows =
+            keyed config
+
+        keys =
+            List.map Tuple.first rows
+
+        targetFor key =
+            targetAt
+                { gridId = s.id
+                , scroll = s.scroll
+                , keys = Array.fromList keys
+                , columnIds = Array.fromList (List.map .id config.columns)
+                , pins = pinCount config
+                , geometry = geometryOf config (List.length keys)
+                , footed = hasFooter config
+                }
+                (indexOf key keys)
+                (indexOf column (List.map .id config.columns))
+    in
+    case config.idKey |> Maybe.andThen (\idKey -> targetFor (idKey rowValue)) of
+        Just t ->
+            case s.editing of
+                Just e ->
+                    if e.row == t.row && e.column == t.column then
+                        ( State s, Internal.focus (inputDomId s.id e.row e.column) (Msg NoOp) )
+
+                    else
+                        -- as Tab ends it: with the outcome of a searched cell, so its option is kept
+                        update (Msg (Committed (Just t) (outcomeOf config s (List.map Tuple.second rows)))) (State s)
+
+                Nothing ->
+                    update (Msg (Moved t)) (State s)
+
+        Nothing ->
+            ( State s, Cmd.none )
+
+
+{-| The searched cell (being edited, or committed with no option and still holding
+its text), when its column is a `serverChoice` column, with its text.
+-}
+searchedCellOf : Config id row msg -> StateData -> Maybe { row : String, column : String, text : String, search : Search row, editing : Bool }
+searchedCellOf config s =
+    s.searched
+        |> Maybe.andThen
+            (\q ->
+                let
+                    editingIt =
+                        Maybe.map (\e -> e.row == q.row && e.column == q.column) s.editing == Just True
+
+                    now =
+                        typedText q.row q.column s.typed
+                in
+                if editingIt || now == Just q.text then
+                    List.filter (\c -> c.id == q.column) config.columns
+                        |> List.head
+                        |> Maybe.andThen .search
+                        |> Maybe.map (\search -> { row = q.row, column = q.column, text = Maybe.withDefault q.text now, search = search, editing = editingIt })
+
+                else
+                    Nothing
+            )
+
+
+{-| How the searched cell stands when its edit ends or the next edit starts: the one
+reading for the keys (worked out by the view) and for `focusCell`.
+-}
+outcomeOf : Config id row msg -> StateData -> List row -> Outcome
+outcomeOf config s rowList =
+    case searchedCellOf config s of
+        Just q ->
+            case pinFor config s rowList q.row q.column q.text of
+                Just k ->
+                    Picked k
+
+                Nothing ->
+                    Unpicked
+
+        Nothing ->
+            Plain
+
+
+{-| The rows of a `virtual` grid as the window of rows sees them: the header row, and
+a footer row of totals, stay in view in the box. `Nothing` for a grid that is not virtual.
+-}
+geometryOf : Config id row msg -> Int -> Maybe Window.Geometry
+geometryOf config rowCount =
+    if config.virtual then
+        Just
+            { rowHeight = rowPx
+            , viewport =
+                boxPx
+                    - rowPx
+                    - (if hasFooter config then
+                        rowPx
+
+                       else
+                        0
+                      )
+            , count = rowCount
+            }
+
+    else
+        Nothing
+
+
 stateId : State id -> String
 stateId (State s) =
     s.id
@@ -2722,24 +2880,7 @@ view toMsg_ attributes (State s) =
                     first keys columnIds
 
         geometry =
-            if config.virtual then
-                -- the header row, and a footer row of totals, stay in view in the box
-                Just
-                    { rowHeight = rowPx
-                    , viewport =
-                        boxPx
-                            - rowPx
-                            - (if hasFooter config then
-                                rowPx
-
-                               else
-                                0
-                              )
-                    , count = rowCount
-                    }
-
-            else
-                Nothing
+            geometryOf config rowCount
 
         drawn =
             case geometry of
@@ -2807,42 +2948,14 @@ view toMsg_ attributes (State s) =
         -- the searched cell (being edited, or committed with no option and still holding
         -- its text), when its column is a `serverChoice` column, with its text
         searchedCell =
-            s.searched
-                |> Maybe.andThen
-                    (\q ->
-                        let
-                            editingIt =
-                                Maybe.map (\e -> e.row == q.row && e.column == q.column) s.editing == Just True
-
-                            now =
-                                typedText q.row q.column s.typed
-                        in
-                        if editingIt || now == Just q.text then
-                            List.filter (\c -> c.id == q.column) config.columns
-                                |> List.head
-                                |> Maybe.andThen .search
-                                |> Maybe.map (\search -> { row = q.row, column = q.column, text = Maybe.withDefault q.text now, search = search, editing = editingIt })
-
-                        else
-                            Nothing
-                    )
+            searchedCellOf config s
 
         editingSearched =
             Maybe.map .editing searchedCell == Just True
 
         -- how the searched cell stands when its edit ends or the next edit starts
         outcome =
-            case searchedCell of
-                Just q ->
-                    case pinFor config s rowList q.row q.column q.text of
-                        Just k ->
-                            Picked k
-
-                        Nothing ->
-                            Unpicked
-
-                Nothing ->
-                    Plain
+            outcomeOf config s rowList
 
         searchStanding =
             case searchedCell of
