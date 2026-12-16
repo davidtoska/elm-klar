@@ -1,6 +1,6 @@
 module Klar.Kanban exposing
     ( view
-    , Column, column, remoteColumn, cards, Limit, limit, withLimit
+    , Column, column, remoteColumn, cards, Limit, limit, withLimit, withTotalCount
     , State, init, Msg, update, focusCard, collapsedIds, setCollapsedIds
     , Move, move, cardId, source, target, position, applyMove, replaceCard, Problem, problemText
     , Attribute, onOpen, disabled, headingLevel, onRetry, onRetryColumn, saves, onRetrySave, validateMove, allowOverLimit, settings
@@ -89,6 +89,9 @@ buttons and "Show more" are a view preference, not a move, so they stay enabled 
 board is `disabled`, stale or refreshing (only the open column of a card being moved
 cannot be collapsed). The card being moved and the last moved card are always drawn. Cards are never
 dropped from the data, only from the drawing: the count stays the whole column.
+When the server sent only the first cards of a column, give its count with
+`withTotalCount`: the header shows the true total and the column ends with
+"180 more cards not loaded (50 of 230 loaded)", so no `Alert` per cut column is needed.
 
     -- Start with the finished stage folded away:
     Kanban.init "orders-board" |> Kanban.setCollapsedIds stageIds [ Shipped ]
@@ -196,7 +199,7 @@ needs wiring for focus. A collapsed failed column shows "Try again" on its strip
 
 # Columns
 
-@docs Column, column, remoteColumn, cards, Limit, limit, withLimit
+@docs Column, column, remoteColumn, cards, Limit, limit, withLimit, withTotalCount
 
 
 # State
@@ -252,7 +255,7 @@ type Column columnId card
 -}
 column : columnId -> String -> List card -> Column columnId card
 column columnId_ title items =
-    Column { id = columnId_, title = title, cards = Remote.Loaded items, limit = Nothing, soft = False }
+    Column { id = columnId_, title = title, cards = Remote.Loaded items, limit = Nothing, soft = False, cut = 0 }
 
 
 {-| Creates a stage whose cards load on their own, as `column` with a `Remote` of the
@@ -267,7 +270,7 @@ column without cards is never "full".
 -}
 remoteColumn : columnId -> String -> Remote (List card) -> Column columnId card
 remoteColumn columnId_ title items =
-    Column { id = columnId_, title = title, cards = items, limit = Nothing, soft = False }
+    Column { id = columnId_, title = title, cards = items, limit = Nothing, soft = False, cut = 0 }
 
 
 {-| Records in a stage, in order. The application owns these values. A `remoteColumn`
@@ -300,6 +303,46 @@ limit count =
 withLimit : Limit -> Column columnId card -> Column columnId card
 withLimit (Limit maximum) (Column data) =
     Column { data | limit = Just maximum }
+
+
+{-| The number of cards the server has in a stage when it sent only the first of them
+(a column cut at 50 by the API). The header count then shows this total (and a WIP
+limit counts it), and the end of the column says how many more there are:
+"180 more cards not loaded (50 of 230 loaded)". The cards you give are the ones
+drawn and moved; the unloaded ones take no place in a move. A total at or below the
+number of cards given says nothing. Without it the count is the cards given.
+
+The column keeps the number cut off (the total less the cards it holds when
+`withTotalCount` is applied), not the total: `applyMove` then changes only the given
+cards, so a card moved out lowers the count by one, a card moved in raises it, and
+the WIP limit sees both. Apply it to a column that holds its cards (`column`, or a
+`remoteColumn` once loaded); one without cards yet shows no count and cuts nothing.
+When the server sends a new page or a new total, build the column again and apply
+`withTotalCount` with the new total. If you build columns in your `view` from your
+own list and the server's total, change that total with each move you apply (one
+less in the source, one more in the target) or ask the server again.
+
+    -- model: packing : List Order, packingTotal : Int (both from one server page)
+    Kanban.column Packing "Packing" model.packing
+        |> Kanban.withTotalCount model.packingTotal
+
+To show more, load more and give the longer list; the board has no "load more"
+button of its own. This is not the board's own "Show 50 more", which reveals cards
+you already gave.
+
+-}
+withTotalCount : Int -> Column columnId card -> Column columnId card
+withTotalCount total (Column data) =
+    Column
+        { data
+            | cut =
+                case Remote.toMaybe data.cards of
+                    Just items ->
+                        max 0 (total - List.length items)
+
+                    Nothing ->
+                        0
+        }
 
 
 {-| Interaction state only: the current move proposal, which columns are collapsed and

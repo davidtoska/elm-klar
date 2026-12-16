@@ -91,12 +91,12 @@ draw { toMsg, c, data, state, current, good, available, sessionIntact, refusal }
                                     -- A column without cards gets no invented count: its limit and its state.
                                     facts =
                                         if hasData stage.ready then
-                                            number (List.length stage.cards)
+                                            number (List.length stage.cards + stage.unloaded)
                                                 ++ capText
                                                 ++ (if stage.ready /= Ready then
                                                         ", " ++ Say.readinessWord c.locale stage.ready
 
-                                                    else if stage.soft && stage.key /= session.source && (stage.limit |> Maybe.map (\cap -> List.length stage.cards >= cap) |> Maybe.withDefault False) then
+                                                    else if stage.soft && stage.key /= session.source && (stage.limit |> Maybe.map (\cap -> List.length stage.cards + stage.unloaded >= cap) |> Maybe.withDefault False) then
                                                         pick ", full, over limit if chosen" ", full, over grensen hvis valgt"
                                                             ++ (if refusedHere then
                                                                     pick ", not allowed here" ", ikke tillatt her"

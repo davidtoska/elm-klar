@@ -1,4 +1,4 @@
-module Klar.Kanban.Board exposing (accepts, cardFocusIds, cardList, cardSaveOf, commit, findStage, fits, handleId, hasData, holdsSave, intact, moreId, pageSize, readiness, refusalId, refusalOf, regionId, retryId, sameBoard, saveId, saveOfCard, saveRetryId, sizeWithout, snapshot, sourceHasData, stageOf, toggleId, valid)
+module Klar.Kanban.Board exposing (accepts, cardFocusIds, cardList, cardSaveOf, commit, findStage, fits, handleId, hasData, holdsSave, intact, moreId, pageSize, readiness, refusalId, refusalOf, regionId, retryId, sameBoard, saveId, saveOfCard, saveRetryId, sizeWithout, snapshot, sourceHasData, stageOf, toggleId, unloadedOf, valid)
 
 {-| The facts about a board that do not draw anything: the stages of a snapshot,
 whether a move still fits it, the DOM ids and where the focus goes.
@@ -14,6 +14,20 @@ import Set
 cardList : { a | cards : Remote (List card) } -> List card
 cardList data =
     Remote.toMaybe data.cards |> Maybe.withDefault []
+
+
+{-| The cards the server has in a column beyond those given (`withTotalCount`). It is
+the number cut off when the total was given, kept as it is through moves (which change
+only the given cards), and none while the column has no cards to count from.
+-}
+unloadedOf : ColumnData columnId card -> Int
+unloadedOf data =
+    case Remote.toMaybe data.cards of
+        Just _ ->
+            data.cut
+
+        Nothing ->
+            0
 
 
 readiness : Remote a -> Readiness
@@ -102,7 +116,7 @@ limits be exceeded (`soft`). Readiness aside.
 -}
 fits : Session -> Stage -> Bool
 fits session stage =
-    stage.key == session.source || stage.soft || (stage.limit |> Maybe.map (\maximum -> List.length stage.cards < maximum) |> Maybe.withDefault True)
+    stage.key == session.source || stage.soft || (stage.limit |> Maybe.map (\maximum -> List.length stage.cards + stage.unloaded < maximum) |> Maybe.withDefault True)
 
 
 {-| A stage the card may be proposed into now: loaded, fresh and with room.
@@ -248,7 +262,7 @@ snapshot cardIds columnIds toId columns =
 
 stageOf : Ids cardId -> Ids columnId -> (card -> cardId) -> ColumnData columnId card -> Stage
 stageOf cardIds columnIds toId data =
-    { key = Ids.toKey columnIds data.id, cards = List.map (toId >> Ids.toKey cardIds) (cardList data), limit = data.limit, soft = data.soft, ready = readiness data.cards }
+    { key = Ids.toKey columnIds data.id, cards = List.map (toId >> Ids.toKey cardIds) (cardList data), unloaded = unloadedOf data, limit = data.limit, soft = data.soft, ready = readiness data.cards }
 
 
 valid : Snapshot -> Bool

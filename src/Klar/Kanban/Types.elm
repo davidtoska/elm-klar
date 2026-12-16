@@ -14,7 +14,7 @@ import Set
 
 
 type alias ColumnData columnId card =
-    { id : columnId, title : String, cards : Remote (List card), limit : Maybe Int, soft : Bool }
+    { id : columnId, title : String, cards : Remote (List card), limit : Maybe Int, soft : Bool, cut : Int }
 
 
 {-| Whether a stage can take part in a move now: `Ready` is loaded and fresh. The others
@@ -28,8 +28,11 @@ type Readiness
     | Old
 
 
+{-| `unloaded` counts the cards the server has in the stage beyond those given
+(`withTotalCount`); they count against its limit but take no place in a move.
+-}
 type alias Stage =
-    { key : String, cards : List String, limit : Maybe Int, soft : Bool, ready : Readiness }
+    { key : String, cards : List String, unloaded : Int, limit : Maybe Int, soft : Bool, ready : Readiness }
 
 
 type alias Snapshot =

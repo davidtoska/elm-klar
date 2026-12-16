@@ -22,7 +22,7 @@ update msg state =
         overBy next stage =
             case stage.limit of
                 Just cap ->
-                    if stage.soft && next.target /= next.source && List.length stage.cards >= cap then
+                    if stage.soft && next.target /= next.source && List.length stage.cards + stage.unloaded >= cap then
                         Just cap
 
                     else

@@ -58,12 +58,42 @@ draw env columnIndex col =
         count =
             List.length items
 
+        -- The server's count (`withTotalCount`): the cards given and those it cut.
+        unloaded =
+            Board.unloadedOf col
+
+        known =
+            count + unloaded
+
+        -- The end of a column the server cut: how many cards it has that the board was not given.
+        unloadedLine =
+            if unloaded > 0 then
+                Html.p [ Internal.cls [ "klar-kanban__unloaded" ] ]
+                    [ Html.text
+                        (number unloaded
+                            ++ (if unloaded == 1 then
+                                    pick " more card not loaded" " kort til er ikke lastet"
+
+                                else
+                                    pick " more cards not loaded" " kort til er ikke lastet"
+                               )
+                            ++ " ("
+                            ++ number count
+                            ++ pick " of " " av "
+                            ++ number known
+                            ++ pick " loaded)" " lastet)"
+                        )
+                    ]
+
+            else
+                Html.text ""
+
         -- A column without cards is never full: its count is not known.
         full =
-            hasData ready && (col.limit |> Maybe.map (\maximum -> count >= maximum) |> Maybe.withDefault False)
+            hasData ready && (col.limit |> Maybe.map (\maximum -> known >= maximum) |> Maybe.withDefault False)
 
         over =
-            hasData ready && (col.limit |> Maybe.map (\maximum -> count > maximum) |> Maybe.withDefault False)
+            hasData ready && (col.limit |> Maybe.map (\maximum -> known > maximum) |> Maybe.withDefault False)
 
         movable =
             available && ready == Ready
@@ -86,7 +116,7 @@ draw env columnIndex col =
             in
             if hasData ready then
                 Html.span [ Internal.classes [ ( "klar-kanban__count", True ), ( "klar-kanban__count--full", full ), ( "klar-kanban__count--over", over ) ] ]
-                    ([ Html.text (number count ++ (col.limit |> Maybe.map (\cap -> " / " ++ number cap) |> Maybe.withDefault ""))
+                    ([ Html.text (number known ++ (col.limit |> Maybe.map (\cap -> " / " ++ number cap) |> Maybe.withDefault ""))
                      , Html.span [ Internal.cls [ "klar-sr-only" ] ] [ Html.text (pick " cards" " kort") ]
                      ]
                         ++ state_
@@ -282,11 +312,16 @@ draw env columnIndex col =
                               else
                                 Html.text ""
                             , if List.isEmpty items then
-                                Html.p [ Internal.cls [ "klar-kanban__empty" ] ] [ Html.text (pick "No cards" "Ingen kort") ]
+                                if unloaded > 0 then
+                                    Html.text ""
+
+                                else
+                                    Html.p [ Internal.cls [ "klar-kanban__empty" ] ] [ Html.text (pick "No cards" "Ingen kort") ]
 
                               else
                                 Keyed.ol [ Internal.cls [ "klar-kanban__cards" ] ] (List.indexedMap drawCard (List.take drawn items))
                             , showMore
+                            , unloadedLine
                             ]
                         ]
 
