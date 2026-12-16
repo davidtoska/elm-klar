@@ -34,6 +34,13 @@ func newClock(value string, demo bool) (func() time.Time, error) {
 	return func() time.Time { return start.Add(time.Since(began)) }, nil
 }
 
+// stoppedClock freezes a clock at the instant it shows now, so a browser case that reads the time
+// cannot be moved by how long the run has lasted.
+func stoppedClock(now func() time.Time) func() time.Time {
+	at := now()
+	return func() time.Time { return at }
+}
+
 // schoolDate is the calendar date in school time (YYYY-MM-DD).
 func schoolDate(t time.Time) string { return t.In(schoolZone).Format("2006-01-02") }
 

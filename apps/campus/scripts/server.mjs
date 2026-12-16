@@ -35,7 +35,7 @@ function removeTemporary(dir) {
 export async function startApp({ args = [] } = {}) {
   const { binary } = build();
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'klar-campus-'));
-  const child = spawn(binary, ['--demo', '--port', '0', '--seed-size', 'small', '--clock', clock,
+  const child = spawn(binary, ['--demo', '--port', '0', '--seed-size', 'small', '--clock', clock, '--clock-stopped',
     '--db', path.join(work, 'campus.sqlite'), '--public', path.join(appDir, 'public'), ...args],
   { cwd: appDir, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   let output = '';

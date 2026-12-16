@@ -29,7 +29,8 @@ Slice S4 (students list complete, guardians) is built in part: the server side i
 The server prints `Campus ready at http://127.0.0.1:8807`. Flags: `--port` (0 picks a free
 port), `--db` (default `data/campus.sqlite`, never reset by startup), `--demo` (seed an empty
 database and show the demo users), `--seed-size small|full`, `--clock <RFC 3339>` (the server
-clock starts there and runs on; needs `--demo`).
+clock starts there and runs on; needs `--demo`), `--clock-stopped` (with `--clock`: the clock stays
+at that instant; the browser tests use it, so a case that reads "now" does not drift during a long run).
 
 Slice S3 (student form) is built: `/students/new` and `/students/:id/edit` (`src/Page/StudentForm.elm`, declaration in `src/Page/StudentSpec.elm`), with guardian rows, the server's field messages on fields and rows, the 409 path with `ConflictResolver`, `LeaveGuard` (`Main` holds the guard), Ctrl+S, `n` on the students list, a New student button and an Edit button. `Main.elm` is split: `Types.elm` (model, messages), `View.elm`, `Frame.elm`.
 

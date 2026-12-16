@@ -6,7 +6,7 @@ full section's capacity enrols the first students who wait (the server promotes)
 -}
 
 import Api
-import Api.Sections exposing (Event, Roster, RosterRow, Section)
+import Api.Sections exposing (Roster, RosterRow, Section)
 import Context exposing (Context)
 import Copy
 import Html exposing (Html)
@@ -30,7 +30,6 @@ import Klar.Link as Link
 import Klar.Locale as Locale exposing (Locale)
 import Klar.NumberInput as NumberInput
 import Klar.Overlay exposing (Overlay)
-import Klar.Progress as Progress
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Settings as Settings
@@ -39,9 +38,9 @@ import Klar.StateMachine as Machine
 import Klar.Table as Table
 import Klar.Tabs as Tabs
 import Klar.Theme as Theme
-import Klar.Timeline as Timeline
 import Page.ListKit as ListKit
 import Page.SectionMeetings
+import Page.SectionParts as SectionParts exposing (fillBar, machine, orDash, say, statusName, targetOf)
 import Route
 import Ui exposing (Effect(..))
 
@@ -97,11 +96,6 @@ type Msg
     | Dropped (Result Api.Failure (List Api.Sections.Promotion))
     | SortMsg Sortable.Msg
     | OrderSaved (Result Api.Failure Roster)
-
-
-say : String -> String -> Locale -> String
-say nb en locale =
-    Locale.pick locale { nb = nb, en = en }
 
 
 capacityForm : Form.Form () CapacityFields Int
@@ -485,68 +479,6 @@ update context msg model =
                     )
 
 
-{-| The section statuses as a machine; the event names are the buttons.
--}
-statusEvents : Locale -> List ( String, String, String )
-statusEvents locale =
-    let
-        cancel =
-            say "Avlys gruppen" "Cancel section" locale
-    in
-    [ ( "planned", "open", say "Åpne gruppen" "Open section" locale )
-    , ( "open", "closed", say "Avslutt gruppen" "Close section" locale )
-    , ( "planned", "cancelled", cancel )
-    , ( "open", "cancelled", cancel )
-    ]
-
-
-targetOf : Locale -> String -> String -> Maybe String
-targetOf locale current event =
-    statusEvents locale |> List.filter (\( from, _, e ) -> e == event && from == current) |> List.head |> Maybe.map (\( _, to, _ ) -> to)
-
-
-statusName : Locale -> String -> String
-statusName locale status =
-    case status of
-        "planned" ->
-            say "Planlagt" "Planned" locale
-
-        "open" ->
-            say "Åpen" "Open" locale
-
-        "closed" ->
-            say "Avsluttet" "Closed" locale
-
-        _ ->
-            say "Avlyst" "Cancelled" locale
-
-
-machine : Locale -> Section -> Machine.Machine String String
-machine locale s =
-    { states = List.map (\st -> { id = st, label = statusName locale st, terminal = st == "closed" || st == "cancelled" }) [ "planned", "open", "closed", "cancelled" ]
-    , transitions = List.map (\( from, to, event ) -> { from = from, to = to, event = event, label = event }) (statusEvents locale)
-    , current = s.status
-    }
-
-
-fillBar : Settings.Settings -> Locale -> Section -> Html msg
-fillBar settings locale s =
-    Progress.view
-        [ Progress.outOf s.enrolled s.capacity
-        , Progress.valueText (String.fromInt s.enrolled ++ " / " ++ String.fromInt s.capacity)
-        , Progress.showValue
-        , Progress.label (say "Fylt" "Filled" locale)
-        , Progress.tone
-            (if s.enrolled >= s.capacity then
-                Theme.Warning
-
-             else
-                Theme.Primary
-            )
-        , Progress.settings settings
-        ]
-
-
 view : Context -> Model -> Html Msg
 view context model =
     let
@@ -655,72 +587,11 @@ overview context model s =
             [ Tabs.tab RosterTab (say "Elever" "Roster" locale) |> Tabs.withCount (count .enrolled) |> Tabs.withPanel (\() -> rosterPanel context model)
             , Tabs.tab WaitingTab (say "Venteliste" "Waiting list" locale) |> Tabs.withCount (count .waiting) |> Tabs.withPanel (\() -> waitingPanel context model)
             , Tabs.tab MeetingsTab (say "Timer" "Meetings" locale) |> Tabs.withCount (List.length s.meetings) |> Tabs.withPanel (\() -> Page.SectionMeetings.view settings s.meetings)
-            , Tabs.tab HistoryTab (say "Historikk" "History" locale) |> Tabs.withPanel (\() -> historyPanel context model)
+            , Tabs.tab HistoryTab (say "Historikk" "History" locale) |> Tabs.withPanel (\() -> SectionParts.historyPanel context Reload model.roster)
             ]
         ]
         model.tabs
     ]
-
-
-orDash : String -> String
-orDash value =
-    if String.isEmpty value then
-        "–"
-
-    else
-        value
-
-
-studentColumns : Settings.Settings -> Locale -> Bool -> List (Table.Column RosterRow Msg)
-studentColumns settings locale canDrop =
-    [ Table.text (Table.columnId "name")
-        (say "Navn" "Name" locale)
-        .name
-        [ Table.minWidth 200
-        , Table.cell
-            (\r ->
-                Layout.row [ Layout.gap 2 ]
-                    [ ListKit.link settings (Route.StudentDetail r.studentId) r.name
-                    , if r.medical then
-                        Badge.view [ Badge.tone Theme.Danger, Badge.settings settings ] (say "Medisinsk" "Medical" locale)
-
-                      else
-                        Html.text ""
-                    ]
-            )
-        ]
-    , Table.text (Table.columnId "number") (say "Nummer" "Number" locale) .number [ Table.width 120 ]
-    , Table.text (Table.columnId "group") (say "Klasse" "Group" locale) .group [ Table.width 100 ]
-    , Table.text (Table.columnId "override") (say "Overstyrt" "Override" locale) (.overrideReason >> orDash) [ Table.minWidth 160, Table.unsortable ]
-    ]
-        ++ (if canDrop then
-                [ Table.text (Table.columnId "drop")
-                    (say "Handling" "Action" locale)
-                    (\_ -> "")
-                    [ Table.width 130
-                    , Table.unsortable
-                    , Table.cell
-                        (\r ->
-                            let
-                                opener =
-                                    "section-drop-" ++ String.fromInt r.id
-                            in
-                            Button.view
-                                [ Button.small
-                                , Button.secondary
-                                , Button.id opener
-                                , Button.onClick (AskDrop opener r)
-                                , Button.title (say "Meld av " "Drop " locale ++ r.name)
-                                , Button.settings settings
-                                ]
-                                (say "Meld av" "Drop" locale)
-                        )
-                    ]
-                ]
-
-            else
-                []
-           )
 
 
 rosterPanel : Context -> Model -> Html Msg
@@ -732,7 +603,7 @@ rosterPanel context model =
     Table.view EnrolledMsg
         [ Table.ariaLabel (say "Påmeldte elever" "Enrolled students" locale)
         , Table.settings context.settings
-        , Table.columns (studentColumns context.settings locale (Context.can context "enrolment.write"))
+        , Table.columns (SectionParts.studentColumns AskDrop context.settings locale (Context.can context "enrolment.write"))
         , Table.rowId Ids.int .id
         , Table.remote (Remote.map .enrolled model.roster)
         , Table.emptyState [ EmptyState.title (say "Ingen påmeldte" "Nobody is enrolled" locale) ]
@@ -753,7 +624,7 @@ waitingPanel context model =
             , Table.settings context.settings
             , Table.columns
                 (Table.int (Table.columnId "position") (say "Plass" "Position" locale) (.position >> Maybe.withDefault 0) [ Table.alignRight, Table.width 100 ]
-                    :: studentColumns context.settings locale (Context.can context "enrolment.write")
+                    :: SectionParts.studentColumns AskDrop context.settings locale (Context.can context "enrolment.write")
                 )
             , Table.rowId Ids.int .id
             , Table.remote (Remote.map .waiting model.roster)
@@ -806,66 +677,6 @@ orderEditor context model =
 
         _ ->
             Html.text ""
-
-
-eventText : Locale -> Event -> String
-eventText locale e =
-    let
-        what =
-            case e.kind of
-                "enrolled" ->
-                    say "meldt på" "enrolled" locale
-
-                "waitlisted" ->
-                    say "satt på venteliste" "put on the waiting list" locale
-
-                "promoted" ->
-                    say "flyttet opp fra ventelisten" "promoted from the waiting list" locale
-
-                "skipped" ->
-                    say "hoppet over på ventelisten" "skipped on the waiting list" locale
-
-                "dropped" ->
-                    say "meldt av" "dropped" locale
-
-                "override" ->
-                    say "regel overstyrt" "rule overridden" locale
-
-                other ->
-                    other
-    in
-    e.student ++ ": " ++ what
-
-
-historyPanel : Context -> Model -> Html Msg
-historyPanel context model =
-    let
-        locale =
-            Settings.locale context.settings
-
-        toEvent e =
-            Timeline.event (String.fromInt e.id) e.at (eventText locale e)
-                |> (if String.isEmpty e.note then
-                        identity
-
-                    else
-                        Timeline.withDescription e.note
-                   )
-                |> (if String.isEmpty e.actor then
-                        identity
-
-                    else
-                        Timeline.withAuthor e.actor
-                   )
-    in
-    Timeline.viewRemote
-        [ Timeline.settings context.settings
-        , Timeline.onRetry Reload
-        , Timeline.id "section-history"
-        , Timeline.ariaLabel (say "Historikk" "History" locale)
-        , Timeline.emptyTitle (say "Ingen hendelser" "No events" locale)
-        ]
-        (Remote.map (.events >> List.map toEvent) model.roster)
 
 
 {-| "Dropping Ada frees a place. Next on the waiting list: Jonas Lie."

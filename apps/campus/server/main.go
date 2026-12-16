@@ -20,6 +20,7 @@ func main() {
 	flag.Bool("simulate", false, "Simulated activity (arrives with slice S21)")
 	flag.Duration("simulate-interval", 8*time.Second, "Time between simulated events")
 	clockFlag := flag.String("clock", "", "Start the server clock at this RFC 3339 time (needs --demo)")
+	stopped := flag.Bool("clock-stopped", false, "Keep the --clock instant fixed instead of letting it run (browser tests)")
 	flag.Parse()
 
 	ip := net.ParseIP(*host)
@@ -31,6 +32,9 @@ func main() {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
+	}
+	if *stopped && *clockFlag != "" {
+		now = stoppedClock(now)
 	}
 	size := fullSeed
 	switch *seedSize {
