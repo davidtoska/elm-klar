@@ -209,7 +209,8 @@
       "verify": "verify",
       "browserTests": [
         "apps/campus/scripts/browser.test.mjs",
-        "apps/campus/scripts/browser-office.test.mjs"
+        "apps/campus/scripts/browser-office.test.mjs",
+        "apps/campus/scripts/browser-timetable.test.mjs"
       ]
     },
     {

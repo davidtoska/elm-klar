@@ -136,3 +136,10 @@
   No `-- KLAR GAP` marker: a plain workaround.
 - `TimeGrid` without `resources` still takes `TimeGrid.resource` on events and ignores it, which is what the week view
   relies on (the room is put in the `detail` instead). Fine, but the doc does not say it.
+
+- Problem body (B20, S10): the 409 `clash` of a save carries `clashes` and `suggestions` in the body's `current`.
+  `Remote.withBody` and `Remote.extension` (answered request 4ffba0c9) read it: `Api.Failure` keeps the raw body, `Api.toProblem`
+  adds it, `Page.TimetableChange.clashOf` reads `current`. The earlier workaround is gone; no `-- KLAR GAP` marker is left for it.
+  Tested in `tests/ApiTest.elm`. Note: a problem with a body is not `==` to one without, so the plain-409 test names `withBody Encode.null`.
+- Browser case waits (B20, S10): the week grid case waits for the new room code on the event, which the page did not show before
+  the save (checked first), not for words already on screen.

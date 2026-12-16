@@ -1,4 +1,4 @@
-module Page.TimetableChange exposing (Model, Msg, init, show, update, view)
+module Page.TimetableChange exposing (Model, Msg, clashOf, init, show, update, view)
 
 {-| The actions of the lesson drawer (S10): Move, Change room, Substitute, Cancel and Restore.
 A change is first checked (`POST /api/timetable/check`); with no clash it is saved
@@ -16,6 +16,7 @@ import Json.Encode as Encode
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Layout as Layout
+import Klar.Remote as Remote
 import Klar.Select as Select
 import Klar.Settings as Settings
 import Klar.TextInput as TextInput
@@ -279,7 +280,24 @@ update context msg model =
             )
 
         ( GotSaved (Err failure), _ ) ->
-            ( { model | busy = False, error = Just (failureText failure), keys = Api.settleKey (Err failure) model.keys }, Cmd.none, Nothing )
+            -- The 409 of a clash carries the clashes and the suggestions in its body (member "current").
+            case clashOf failure of
+                Just verdict ->
+                    ( { model | busy = False, verdict = Just verdict, keys = Api.settleKey (Err failure) model.keys }, Cmd.none, Nothing )
+
+                Nothing ->
+                    ( { model | busy = False, error = Just (failureText failure), keys = Api.settleKey (Err failure) model.keys }, Cmd.none, Nothing )
+
+
+{-| The clashes and suggestions of a 409 `clash`, read from the member `current` of its body.
+-}
+clashOf : Api.Failure -> Maybe Verdict
+clashOf failure =
+    if failure.status == 409 && failure.code == "clash" then
+        Api.toProblem failure |> Remote.extension "current" Api.Timetable.verdictDecoder
+
+    else
+        Nothing
 
 
 failureText : Api.Failure -> String

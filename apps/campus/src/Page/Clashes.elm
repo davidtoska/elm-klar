@@ -26,6 +26,7 @@ import Klar.Theme as Theme
 import Page.ListKit as ListKit
 import Route
 import Ui exposing (Effect(..))
+import Url.Builder
 
 
 type Tab
@@ -146,16 +147,29 @@ rowsOf report =
     List.indexedMap Row report.clashes
 
 
-{-| Where to look at a clash: the week of the room or the teacher, else the first section.
+{-| Where to look at a clash: the day view at the slot where it happens (the date, the building
+and the page of rooms that holds the room), else the first section.
 -}
 target : Clash -> String
 target clash =
-    case ( clash.kind, clash.roomId, clash.staffId ) of
-        ( "room", Just room, _ ) ->
-            Route.href Route.Timetable ++ "?view=week&kind=room&who=" ++ String.fromInt room
+    case ( clash.date, clash.building ) of
+        ( Just date, Just building ) ->
+            Route.href Route.Timetable
+                ++ Url.Builder.toQuery
+                    (List.filterMap identity
+                        [ Just (Url.Builder.string "date" date)
+                        , Just (Url.Builder.string "building" building)
+                        , clash.roomPage
+                            |> Maybe.andThen
+                                (\p ->
+                                    if p > 1 then
+                                        Just (Url.Builder.int "rooms" p)
 
-        ( "teacher", _, Just staff ) ->
-            Route.href Route.Timetable ++ "?view=week&kind=teacher&who=" ++ String.fromInt staff
+                                    else
+                                        Nothing
+                                )
+                        ]
+                    )
 
         _ ->
             case clash.sectionIds of

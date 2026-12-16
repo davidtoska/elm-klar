@@ -69,6 +69,7 @@ ended locale =
                 , code = "sessionEnded"
                 , message = Klar.Locale.pick locale { nb = "Økten din er avsluttet. Logg inn igjen.", en = "Your session has ended. Sign in again." }
                 , fields = Dict.empty
+                , body = Encode.null
                 }
     }
 

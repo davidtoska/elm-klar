@@ -272,3 +272,13 @@ func TestRoomsCountLessonsOfTheWeek(t *testing.T) {
 		t.Errorf("lessons this week on rooms: %d, want %d", total, want)
 	}
 }
+
+// Every clash of the report says where to look: a date, a period, and for a room the building.
+func TestClashReportLocatesEachClash(t *testing.T) {
+	a := newApp(t, true)
+	for _, x := range a.clashes().clashes {
+		if x["date"] == nil || x["period"] == nil || x["building"] == nil || x["roomPage"] == nil {
+			t.Errorf("clash without a slot: %v", x)
+		}
+	}
+}

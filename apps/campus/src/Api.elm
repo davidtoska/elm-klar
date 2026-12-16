@@ -39,6 +39,7 @@ type alias Failure =
     , code : String
     , message : String
     , fields : Dict String String
+    , body : Encode.Value
     }
 
 
@@ -239,32 +240,33 @@ resolve : Decoder a -> Http.Response String -> Result Failure a
 resolve decoder response =
     case response of
         Http.BadUrl_ url ->
-            Err { status = 0, code = "badUrl", message = url, fields = Dict.empty }
+            Err { status = 0, code = "badUrl", message = url, fields = Dict.empty, body = Encode.null }
 
         Http.Timeout_ ->
-            Err { status = -1, code = "timeout", message = "", fields = Dict.empty }
+            Err { status = -1, code = "timeout", message = "", fields = Dict.empty, body = Encode.null }
 
         Http.NetworkError_ ->
-            Err { status = 0, code = "network", message = "", fields = Dict.empty }
+            Err { status = 0, code = "network", message = "", fields = Dict.empty, body = Encode.null }
 
         Http.BadStatus_ metadata body ->
             Err (failureFrom metadata.statusCode body)
 
         Http.GoodStatus_ _ body ->
             Decode.decodeString decoder body
-                |> Result.mapError (\e -> { status = 200, code = "decode", message = Decode.errorToString e, fields = Dict.empty })
+                |> Result.mapError (\e -> { status = 200, code = "decode", message = Decode.errorToString e, fields = Dict.empty, body = Encode.null })
 
 
 failureFrom : Int -> String -> Failure
 failureFrom status body =
     Decode.decodeString
-        (Decode.map3 (\code message fields -> { status = status, code = code, message = message, fields = fields })
+        (Decode.map4 (\code message fields raw -> { status = status, code = code, message = message, fields = fields, body = raw })
             (Decode.field "code" Decode.string)
             (Decode.field "message" Decode.string)
             (Decode.oneOf [ Decode.field "fields" (Decode.dict Decode.string), Decode.succeed Dict.empty ])
+            Decode.value
         )
         body
-        |> Result.withDefault { status = status, code = "http", message = "", fields = Dict.empty }
+        |> Result.withDefault { status = status, code = "http", message = "", fields = Dict.empty, body = Encode.null }
 
 
 {-| The Klar problem for a failure, once, at the boundary.
@@ -304,7 +306,7 @@ toProblem failure =
                 Remote.unknown
 
         problem =
-            Remote.problem kind |> Remote.withCode failure.code
+            Remote.problem kind |> Remote.withCode failure.code |> Remote.withBody failure.body
     in
     if String.isEmpty failure.message then
         problem

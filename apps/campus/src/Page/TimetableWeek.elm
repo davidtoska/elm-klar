@@ -1,4 +1,4 @@
-module Page.TimetableWeek exposing (Model, Msg, Outcome, init, sync, update, view)
+module Page.TimetableWeek exposing (Model, Msg, Outcome, init, reload, sync, update, view)
 
 {-| The "Week" view of the timetable (S9): the school week of one teacher, one room or one
 homeroom group on a read-only `TimeGrid.workWeek`. A kind `Select` and a subject `Select` choose
@@ -85,6 +85,17 @@ normalKind kind =
 
     else
         "teacher"
+
+
+{-| The week held, asked for again after a lesson was changed.
+-}
+reload : Context -> Model -> ( Model, Cmd Msg )
+reload context model =
+    let
+        ( plan, cmd ) =
+            WeekPlan.reload context model.plan
+    in
+    ( { model | plan = plan }, Cmd.map PlanMsg cmd )
 
 
 {-| The week of the address: asks for the options once, and shows the week as soon as the

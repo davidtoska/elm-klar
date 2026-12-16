@@ -5,14 +5,16 @@ import Api.People
 import Dict
 import Expect
 import Json.Decode as Decode
+import Json.Encode as Encode
 import Klar.Form.Submission as Submission
 import Klar.Remote as Remote
+import Page.TimetableChange as Change
 import Test exposing (Test, describe, test)
 
 
 failure : Int -> Api.Failure
 failure status =
-    { status = status, code = "x", message = "", fields = Dict.fromList [ ( "guardians.1.email", "Another guardian has this email." ) ] }
+    { status = status, code = "x", message = "", fields = Dict.fromList [ ( "guardians.1.email", "Another guardian has this email." ) ], body = Encode.null }
 
 
 studentJson : String
@@ -40,7 +42,22 @@ suite =
                     _ ->
                         Expect.fail "expected Failed"
         , test "a 409 is the conflict kind" <|
-            \_ -> Expect.equal (Remote.problem Remote.conflict |> Remote.withCode "x") (Api.toProblem (failure 409))
+            \_ -> Expect.equal (Remote.problem Remote.conflict |> Remote.withCode "x" |> Remote.withBody Encode.null) (Api.toProblem (failure 409))
+        , test "the body of a 409 clash gives its clashes and suggestions back" <|
+            \_ ->
+                let
+                    body =
+                        Decode.decodeString Decode.value """{"code":"clash","message":"m","current":{"clashes":[{"kind":"room","message":"B204 is taken","soft":false}],"suggestions":[{"date":"2026-12-16","period":3,"startsMin":600,"room":"B205","roomId":7}],"overridable":false}}"""
+                            |> Result.withDefault Encode.null
+                in
+                case Change.clashOf { status = 409, code = "clash", message = "m", fields = Dict.empty, body = body } of
+                    Just verdict ->
+                        Expect.equal ( [ "B204 is taken" ], 1, False ) ( List.map .message verdict.clashes, List.length verdict.suggestions, verdict.overridable )
+
+                    Nothing ->
+                        Expect.fail "the clash was not read from the body"
+        , test "a 409 with no clash in it is not a clash" <|
+            \_ -> Expect.equal Nothing (Change.clashOf (failure 409))
         , test "a key is kept while the answer is lost and renewed after any answer" <|
             \_ ->
                 let

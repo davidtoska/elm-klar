@@ -15,6 +15,12 @@ type clash struct {
 	StaffID    int64   `json:"staffId,omitempty"`
 	Count      int     `json:"count,omitempty"`
 	Soft       bool    `json:"soft,omitempty"`
+	// Where to look at it (the report only): the first lesson at or after today in which the
+	// clash happens, as a date and period, with the building and the page of rooms holding the room.
+	Date     string `json:"date,omitempty"`
+	Period   int    `json:"period,omitempty"`
+	Building string `json:"building,omitempty"`
+	RoomPage int    `json:"roomPage,omitempty"`
 }
 
 // overlapping is the join of two different sections' meetings of one term in the same slot;
@@ -169,6 +175,9 @@ func (s *Server) clashReport(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err = locateClashes(c, list); err != nil {
+		return nil, err
+	}
 	unscheduled, err := rowsToList(c.DB, `SELECT s.id,s.name,s.block,s.enrolled_count FROM sections s
 		WHERE s.term_id=? AND s.status<>'cancelled' AND NOT EXISTS (SELECT 1 FROM meetings m WHERE m.section_id=s.id) ORDER BY s.name`,
 		[]string{"id", "name", "block", "enrolled"}, term)
@@ -190,4 +199,51 @@ func (s *Server) clashReport(c *Ctx) (any, error) {
 		}
 	}
 	return map[string]any{"termId": term, "clashes": list, "unscheduled": unscheduled, "load": load, "overloaded": over}, nil
+}
+
+// locateClashes gives each clash of the report the first concrete slot at or after today in
+// which it happens (else the first of the term): the overlapping lessons of its two sections, or
+// the first lesson of its one section. The report's rows link to the day view at that slot.
+func locateClashes(c *Ctx, list []clash) error {
+	today := schoolDate(c.Now())
+	for i := range list {
+		k := &list[i]
+		if len(k.SectionIDs) == 0 {
+			continue
+		}
+		var date string
+		var period int
+		var room *int64
+		var err error
+		if len(k.SectionIDs) == 2 {
+			err = c.DB.QueryRow(`SELECT l1.date, MAX(p1.number,p2.number), l1.room_id FROM lessons l1 JOIN periods p1 ON p1.id=l1.period_id
+				JOIN lessons l2 ON l2.date=l1.date AND l2.section_id=? JOIN periods p2 ON p2.id=l2.period_id
+				WHERE l1.section_id=? AND l1.status<>'cancelled' AND l2.status<>'cancelled' AND p1.number<p2.number+l2.length AND p2.number<p1.number+l1.length
+				ORDER BY l1.date<?, l1.date LIMIT 1`, k.SectionIDs[1], k.SectionIDs[0], today).Scan(&date, &period, &room)
+		} else {
+			err = c.DB.QueryRow(`SELECT l.date, p.number, l.room_id FROM lessons l JOIN periods p ON p.id=l.period_id
+				WHERE l.section_id=? AND l.status<>'cancelled' ORDER BY l.date<?, l.date LIMIT 1`, k.SectionIDs[0], today).Scan(&date, &period, &room)
+		}
+		if err != nil {
+			continue // no lesson to point at: the row links to the section
+		}
+		k.Date, k.Period = date, period
+		roomID := k.RoomID
+		if roomID == 0 && room != nil {
+			roomID = *room
+		}
+		if roomID == 0 {
+			continue
+		}
+		var building string
+		if err = c.DB.QueryRow(`SELECT building FROM rooms WHERE id=?`, roomID).Scan(&building); err != nil {
+			continue
+		}
+		var before int
+		if err = c.DB.QueryRow(`SELECT count(*) FROM rooms WHERE active=1 AND building=? AND code<(SELECT code FROM rooms WHERE id=?)`, building, roomID).Scan(&before); err != nil {
+			continue
+		}
+		k.Building, k.RoomPage = building, before/10+1
+	}
+	return nil
 }

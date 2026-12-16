@@ -511,9 +511,20 @@ update context msg model =
             let
                 ( change, cmd, saved ) =
                     Change.update context inner model.change
+
+                ( week, weekCmd ) =
+                    if saved /= Nothing && model.mode == "week" then
+                        Week.reload context model.week
+
+                    else
+                        ( model.week, Cmd.none )
             in
-            ( { model | change = change, shown = Maybe.map Just saved |> Maybe.withDefault model.shown }
-            , Cmd.batch [ Cmd.map ChangeMsg cmd, saved |> Maybe.map (\_ -> loadLessons context model.date) |> Maybe.withDefault Cmd.none ]
+            ( { model | change = change, week = week, shown = Maybe.map Just saved |> Maybe.withDefault model.shown }
+            , Cmd.batch
+                [ Cmd.map ChangeMsg cmd
+                , Cmd.map WeekMsg weekCmd
+                , saved |> Maybe.map (\_ -> loadLessons context model.date) |> Maybe.withDefault Cmd.none
+                ]
             , NoEffect
             )
 

@@ -27,7 +27,7 @@ bell schedule. Dates are `YYYY-MM-DD` and times of day are minutes from midnight
 time; `Timetable` turns them into moments. No transport here.
 -}
 
-import Api.Json exposing (maybeInt, req)
+import Api.Json exposing (maybeInt, maybeString, req)
 import Json.Decode as Decode exposing (Decoder)
 
 
@@ -171,7 +171,8 @@ peopleDecoder =
 
 
 {-| One thing the term's timetable breaks (5.2): `kind` is room, teacher, students, capacity or
-roomType; `roomId`, `staffId` and `count` are given for the kinds they belong to.
+roomType; `roomId`, `staffId` and `count` are given for the kinds they belong to; `date`, `building` and
+`roomPage` say where to look at it (the first lesson of the clash from today on).
 -}
 type alias Clash =
     { kind : String
@@ -180,6 +181,9 @@ type alias Clash =
     , roomId : Maybe Int
     , staffId : Maybe Int
     , count : Maybe Int
+    , date : Maybe String
+    , building : Maybe String
+    , roomPage : Maybe Int
     }
 
 
@@ -211,6 +215,9 @@ clashReportDecoder =
                     |> Decode.andThen (\partial -> Decode.map partial (maybeInt "roomId"))
                     |> Decode.andThen (\partial -> Decode.map partial (maybeInt "staffId"))
                     |> Decode.andThen (\partial -> Decode.map partial (maybeInt "count"))
+                    |> Decode.andThen (\partial -> Decode.map partial (maybeString "date"))
+                    |> Decode.andThen (\partial -> Decode.map partial (maybeString "building"))
+                    |> Decode.andThen (\partial -> Decode.map partial (maybeInt "roomPage"))
                 )
             )
         )

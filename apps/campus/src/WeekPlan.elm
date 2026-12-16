@@ -1,4 +1,4 @@
-module WeekPlan exposing (Model, Msg, Outcome, init, lessonOf, set, setToday, update, view)
+module WeekPlan exposing (Model, Msg, Outcome, init, lessonOf, reload, set, setToday, update, view)
 
 {-| A read-only school week on a `TimeGrid.workWeek`: the lessons of one teacher, room,
 homeroom group or student (S9). The timetable's "Week" view, the staff page and the student
@@ -74,6 +74,19 @@ set context query date model =
 
             else
                 ( { shown | asked = Just key, lessons = Remote.Loading }, load context key )
+
+        Nothing ->
+            ( model, Cmd.none )
+
+
+{-| Ask again for the week held (after a lesson was changed); the old lessons stay on screen
+until the new ones arrive.
+-}
+reload : Context -> Model -> ( Model, Cmd Msg )
+reload context model =
+    case model.asked of
+        Just key ->
+            ( { model | lessons = Remote.refresh model.lessons }, load context key )
 
         Nothing ->
             ( model, Cmd.none )
