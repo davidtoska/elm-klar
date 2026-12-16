@@ -26,13 +26,17 @@ keys =
 
                 ImportPage ->
                     "import"
+
+                EventsPage ->
+                    "events"
         )
-        [ CalendarPage, WorkplacePage, InvitationsPage, ImportPage ]
+        [ CalendarPage, EventsPage, WorkplacePage, InvitationsPage, ImportPage ]
 
 
 entries : Int -> List (SideNav.Entry Page msg)
 entries invitations =
     [ SideNav.item keys { key = CalendarPage, label = "Calendar", href = "#/" } |> SideNav.withIcon Icon.calendar
+    , SideNav.item keys { key = EventsPage, label = "Events", href = "#/events" } |> SideNav.withIcon Icon.list
     , SideNav.item keys { key = WorkplacePage, label = "Company workspace", href = "#/workplace" }
     , SideNav.item keys { key = InvitationsPage, label = "Invitations", href = "#/invitations" }
         |> SideNav.withIcon Icon.mail

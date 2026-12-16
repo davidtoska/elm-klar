@@ -27,6 +27,7 @@ type alias Context =
     , today : Date
     , calendars : List CalendarEntry
     , people : List User
+    , permissions : List String
     }
 
 

@@ -36,6 +36,17 @@ var catalog = map[string][2]string{
 	"busy":                {"Busy", "Opptatt"},
 	"rangeTooLarge":       {"Ask for at most %d days at a time.", "Be om høyst %d dager om gangen."},
 	"dateRequired":        {"Use a date as YYYY-MM-DD.", "Bruk en dato som ÅÅÅÅ-MM-DD."},
+	"csvStart":            {"Start", "Start"},
+	"csvEnd":              {"End", "Slutt"},
+	"csvTitle":            {"Title", "Tittel"},
+	"csvCalendar":         {"Calendar", "Kalender"},
+	"csvOrganizer":        {"Organiser", "Arrangør"},
+	"csvRoom":             {"Room", "Rom"},
+	"csvAttendees":        {"Attendees", "Deltakere"},
+	"csvReply":            {"My reply", "Mitt svar"},
+	"csvRepeats":          {"Repeats", "Gjentas"},
+	"csvYes":              {"Yes", "Ja"},
+	"csvNo":               {"No", "Nei"},
 	"rangeOrder":          {"The end date is before the start date.", "Sluttdatoen er før startdatoen."},
 }
 

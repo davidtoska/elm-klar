@@ -105,7 +105,9 @@ func (h *testHost) send(method, path, cookie string, headers map[string]string, 
 	defer response.Body.Close()
 	raw, _ := io.ReadAll(response.Body)
 	result := object{}
-	if len(raw) > 0 {
+	if strings.HasPrefix(response.Header.Get("Content-Type"), "text/csv") {
+		result["csv"] = string(raw)
+	} else if len(raw) > 0 {
 		if err = json.Unmarshal(raw, &result); err != nil {
 			h.t.Fatalf("invalid JSON %s: %v", raw, err)
 		}

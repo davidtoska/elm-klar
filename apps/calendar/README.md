@@ -199,6 +199,10 @@ events, 70 778 attendee rows, 20 000 audit rows). Every table and index is 96-10
 data: events 24.2 MB, tasks 21.3 MB, occurrences with their four indexes 50.8 MB, attendees with their
 three 22.2 MB. Reaching the plan's 130 MB takes fewer rows, not tighter packing.
 
+### How a list page is built (N8b, the pattern for lists)
+
+`#/events` is the first `ServerList` page; copy it for people, rooms, users and the audit trail. Server: `events_api.go` answers `GET api/events` in the list contract (`items`, `total`, `page`, `pageSize`; `q`, `sort` of `start|title|calendar|organizer`, `dir`, the filters `response`, `calendar`, `hasRoom`, `repeats`, `organizer` (`me` or an address), `conflict` and `period` of `upcoming|today|week|month|past`, or `from` and `to`; a bad value is a 422 that names the parameter). The rows are the masked occurrences of `occurrencesFor`, so the inclusion rule and R10 are the calendar's own and a search never finds a private title; `GET api/events/export.csv` runs the same filters on all matching rows, needs `export.csv` and guards a cell that starts with `=`, `+`, `-`, `@`. Client: `Page/Events.elm` holds the whole list in one `ServerList.State String Row`. The functions to copy: `follow` (the one place that turns a `ServerList.Step` into the request, the address and the stored views), `enter` and `addressChanged` (the page opened, or its address changed; only `enter` may ask again, or the list loops through its own `replaceUrl`), `fieldsOf` (the filters: the same fields draw the filter bar and `Api.Events.parameters` reads the rule back with `Rule.valuesOf`), `builtinViews` (four locked saved views; the person's own are stored whole through `api/saved-views/events` with a `WriteKey`) and `tableAttributes` (aria label, search, the sortable columns, empty and no-match states, `Table.onRetry`). `Api/Events.elm` is the one place that maps the list's request to an address (`Api.listUrl`) and the answer to rows. The CSV is fetched when the person asks and offered as a `Link.download`.
+
 ### Against the bar
 
 Numbers of COMMON 2.2 as they are after N0 (measured 14 Dec 2026):

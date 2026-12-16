@@ -36,6 +36,7 @@ import Klar.Toast as Toast
 import Navigation
 import Page.Calendar as Calendar
 import Page.Calendar.View as CalendarView
+import Page.Events as Events
 import Page.Import as Import
 import Page.Invitations as Invitations
 import Page.SignIn as SignIn
@@ -116,6 +117,8 @@ type alias Model =
     , dialogs : Dialogs.Model
     , shortcuts : Shortcut.State
     , import_ : Import.Model
+    , events : Events.Model
+    , eventsQuery : String
     }
 
 
@@ -153,6 +156,8 @@ init flags url key =
       , dialogs = Dialogs.init
       , shortcuts = Shortcut.init
       , import_ = Import.init
+      , events = Events.init
+      , eventsQuery = Route.eventsQuery url
       }
     , Cmd.batch [ Cmd.map ClockMsg clockCmd, Api.me GotMe, Api.config GotConfig ]
     )
@@ -184,6 +189,7 @@ type Msg
     | CalendarMsg Calendar.Msg
     | DialogsMsg Dialogs.Msg
     | ImportMsg Import.Msg
+    | EventsMsg Events.Msg
     | ShortcutMsg Shortcut.Msg
 
 
@@ -212,7 +218,7 @@ update msg model =
                                 _ ->
                                     model.calendar
                     in
-                    ( { model | calendar = calendar, page = page, route = route, shell = AppShell.setPage (Navigation.entries (inviteCount model)) page shell }
+                    ( { model | calendar = calendar, page = page, route = route, eventsQuery = Route.eventsQuery url, shell = AppShell.setPage (Navigation.entries (inviteCount model)) page shell }
                     , Cmd.batch
                         [ Cmd.map ShellMsg cmd
                         , if not (isSignedIn model) then
@@ -224,10 +230,21 @@ update msg model =
                           else if page == InvitationsPage then
                             loadInvites model
 
+                          else if page == EventsPage then
+                            Cmd.none
+
                           else
                             Cmd.none
                         ]
                     )
+                        |> andThen
+                            (\next ->
+                                if page == EventsPage && isSignedIn next then
+                                    enterEvents (model.page == EventsPage) next
+
+                                else
+                                    ( next, Cmd.none )
+                            )
 
                 Nothing ->
                     ( { model | shell = shell }, Cmd.map ShellMsg cmd )
@@ -296,6 +313,7 @@ update msg model =
                 , invites = Remote.Loading
                 , people = []
                 , work = Work.init (Work.session model.work + 1)
+                , events = Events.init
               }
             , Cmd.none
             )
@@ -365,6 +383,10 @@ update msg model =
 
                 Nothing ->
                     ( { model | shortcuts = shortcuts }, Cmd.none )
+
+        EventsMsg inner ->
+            withContext model
+                (\ctx -> Events.update ctx model.key inner model.events |> lift (\s -> { model | events = s }) EventsMsg)
 
         ImportMsg inner ->
             withContext model
@@ -465,6 +487,7 @@ contextFor user model =
     , today = model.clock.today
     , calendars = Calendar.entries model.calendar
     , people = model.people
+    , permissions = model.permissions
     }
 
 
@@ -539,6 +562,14 @@ signedIn user model =
         , Cmd.map WorkMsg workCmd
         ]
     )
+        |> andThen
+            (\next ->
+                if next.page == EventsPage then
+                    enterEvents False next
+
+                else
+                    ( next, Cmd.none )
+            )
 
 
 prefConfig : Model -> Preferences.Config Msg
@@ -550,6 +581,28 @@ choosePreference : Settings.Settings -> Model -> ( Model, Cmd Msg )
 choosePreference settings model =
     Preferences.choose (prefConfig model) settings model.preferences
         |> Tuple.mapFirst (\p -> { model | settings = settings, preferences = p })
+
+
+{-| The events list was opened by an address, or by signing in on it.
+-}
+enterEvents : Bool -> Model -> ( Model, Cmd Msg )
+enterEvents alreadyThere model =
+    case contextOf model of
+        Just ctx ->
+            (if alreadyThere then
+                Events.addressChanged
+
+             else
+                Events.enter
+            )
+                ctx
+                model.key
+                model.eventsQuery
+                model.events
+                |> Tuple.mapBoth (\events -> { model | events = events }) (Cmd.map EventsMsg)
+
+        Nothing ->
+            ( model, Cmd.none )
 
 
 reloadAll : Model -> ( Model, Cmd Msg )
@@ -642,6 +695,9 @@ viewShell user model =
                     , onAnswer = \event status -> DialogsMsg (Dialogs.respond event status)
                     , onRetry = Reload
                     }
+
+            EventsPage ->
+                Events.view ctx model.events |> Html.map EventsMsg
 
             ImportPage ->
                 Import.viewPage ctx

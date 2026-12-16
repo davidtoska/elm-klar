@@ -408,6 +408,98 @@ test('Undo after a move: the toast offers it and the server has the old time aga
   assert.deepEqual(problems(/./), []);
 });
 
+// N8b: the events list, the pattern for lists (C4 search, sort, filter, page 2, reload and the
+// count; C12 no hits and offline; C15's CSV part).
+// The page stays loaded between cases: a new address is a change of the hash.
+const goEvents = async hash => {
+  await page.evaluate(`location.hash = ${JSON.stringify(hash)}`);
+  await page.wait(`location.hash.startsWith(${JSON.stringify(hash.split('?')[0])}) && !!document.querySelector('table[aria-label="Events"]')`, `the events list at ${hash}`);
+};
+const eventRows = 'table[aria-label="Events"] tbody tr';
+const eventsApi = query => page.evaluate(`fetch('api/events?${query}').then(r => r.json())`);
+const firstCells = () => page.evaluate(`[...document.querySelectorAll('${eventRows} td')].slice(0, 12).map(c => c.textContent.trim()).join('|')`);
+
+test('C4 events list: search, sort, filter, page 2, reload; the count equals the API total', { timeout: 240000 }, async () => {
+  const day = await dayOfShownWeek(2);
+  for (const [title, from, to] of [['=N8b First', '10:00', '11:00'], ['N8b Second', '10:30', '11:30'], ['N8b Zebra', '15:00', '16:00']]) {
+    await page.evaluate(`fetch('calendar/v3/calendars/primary/events', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ summary: ${JSON.stringify(title)}, start: { dateTime: '${day}T${from}:00', timeZone: 'Europe/Oslo' }, end: { dateTime: '${day}T${to}:00', timeZone: 'Europe/Oslo' } }) }).then(r => r.status)`);
+  }
+  await goEvents('#/events');
+  await page.wait(`document.querySelectorAll('${eventRows}').length > 0`, 'rows in the events list');
+  const total = (await eventsApi('pageSize=25')).total;
+  assert.ok(total > 25, `more than one page of upcoming events (${total})`);
+  await page.wait(`document.body.innerText.replace(/,/g, '').includes(' of ${total}')`, `the count ${total} on the screen`);
+  assert.equal(await page.evaluate(`document.querySelector('h1')?.textContent`), 'Events');
+  assert.deepEqual(await checkPage(), []);
+
+  // search
+  await page.text('#events-search', 'N8b');
+  await page.wait(`location.hash.includes('search=N8b') && document.querySelectorAll('${eventRows}').length === 3`, 'three rows for N8b');
+  assert.equal((await eventsApi('q=N8b')).total, 3);
+
+  // sort by title, both ways
+  await page.click('#events-sort-title');
+  await page.wait(`location.hash.includes('sort=title')`, 'the sort in the address');
+  const sorted = (await eventsApi('q=N8b&sort=title')).items.map(i => i.title);
+  await page.wait(`document.querySelector('${eventRows} td:nth-child(3)')?.textContent.trim() === ${JSON.stringify(sorted[0])}`, 'the first row by title');
+  await page.text('#events-search', '');
+  await page.wait(`!location.hash.includes('search=')`, 'the search cleared');
+
+  await page.wait(`document.querySelectorAll('${eventRows}').length === 25 && (document.querySelector('${eventRows} td')?.textContent.trim() || '') !== ''`, 'a full page again');
+  // page 2 and a reload keep the page, the sort and the rows
+  // A toast of an earlier case may cover the pager: press the button without a pointer.
+  await page.evaluate('document.querySelector(\'button[aria-label="Next page"]\').click()');
+  await page.wait(`location.hash.includes('page=2')`, 'page 2 in the address');
+  await page.wait(`document.querySelectorAll('${eventRows}').length > 0`, 'rows on page 2');
+  const second = (await eventsApi('sort=title&page=2')).items.map(i => i.title);
+  await page.wait(`document.querySelector('${eventRows} td:nth-child(3)')?.textContent.trim() === ${JSON.stringify(second[0])}`, 'the first row of page 2');
+  const before = await firstCells();
+  await page.evaluate('location.reload()');
+  await page.wait(`(document.querySelector('${eventRows} td')?.textContent.trim() || '') !== ''`, 'rows after the reload');
+  assert.equal(await firstCells(), before, 'the same rows after a reload');
+
+  // a saved view: "Conflicts this week" shows what the server counts
+  await goEvents('#/events?view=Conflicts%20this%20week');
+  const conflicts = (await eventsApi('conflict=yes&period=week')).total;
+  assert.ok(conflicts >= 2, `the seeded double bookings (${conflicts})`);
+  await page.wait(`document.body.innerText.replace(/,/g, '').includes(' of ${conflicts}') || document.querySelectorAll('${eventRows}').length === ${conflicts}`, `${conflicts} conflicts on the screen`);
+  assert.deepEqual(problems(), []);
+});
+
+test('C12 events list: no hits shows the empty state with its clear action; offline keeps the old rows with a retry', { timeout: 240000 }, async () => {
+  await goEvents('#/events');
+  await page.wait(`document.querySelectorAll('${eventRows}').length > 0`, 'rows');
+  await page.text('#events-search', 'zzzz no such event');
+  await page.wait(`document.body.innerText.includes('No event matches') && [...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'Clear search and filters')`, 'the no-hits state');
+  await page.click('button', 'Clear search and filters');
+  await page.wait(`document.querySelectorAll('${eventRows}').length > 0 && !document.body.innerText.includes('No event matches')`, 'the rows back after Clear');
+
+  await page.setOffline(true);
+  await page.text('#events-search', 'N8b');
+  await page.wait(`[...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'Try again')`, 'the failure with Try again');
+  assert.ok(await page.evaluate(`document.querySelectorAll('${eventRows}').length`) > 0, 'the old rows stay');
+  await page.setOffline(false);
+  await page.click('button', 'Try again');
+  await page.wait(`document.querySelectorAll('${eventRows}').length === 3 && ![...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'Try again')`, 'the rows after Try again');
+  // The request that went offline on purpose is not an error of the page.
+  page.errors.splice(0, page.errors.length);
+});
+
+test('C15 events CSV: the file follows the filters and a title that starts with = is guarded', { timeout: 120000 }, async () => {
+  await goEvents('#/events');
+  await page.wait(`document.querySelectorAll('${eventRows}').length > 0`, 'rows');
+  await page.text('#events-search', 'N8b');
+  await page.wait(`location.hash.includes('search=N8b') && document.querySelectorAll('${eventRows}').length === 3`, 'three rows');
+  await page.click('#events-export');
+  await page.wait(`!!document.querySelector('a[download="events.csv"]')`, 'the download link');
+  const text = await page.evaluate(`decodeURIComponent(document.querySelector('a[download="events.csv"]').getAttribute('href').replace(/^data:[^,]*,/, ''))`);
+  assert.match(text, /Start,End,Title,Calendar,Organiser,Room,Attendees,My reply,Repeats/);
+  assert.equal(text.trim().split('\n').length, 4, 'a header and the three rows');
+  assert.ok(text.includes("'=N8b First"), 'the formula is guarded');
+  assert.ok(!/(^|,)=/m.test(text), 'no cell starts with =');
+});
+
 // First parts of C9 and C10: the language and the mode chosen in the user menu are kept on
 // the server and in localStorage, so a reload and a new sign-in have them.
 async function chooseFromUserMenu(name) {

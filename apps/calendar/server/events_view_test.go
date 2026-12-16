@@ -151,7 +151,7 @@ func TestNoRouteLeaksPrivateTitle(t *testing.T) {
 			continue
 		}
 		path := rt.pattern
-		if strings.Contains(path, "/occurrences") {
+		if strings.Contains(path, "/occurrences") || strings.Contains(path, "/api/events") {
 			path += "?from=2027-03-08&to=2027-03-14&zone=Europe/Oslo"
 		}
 		status, body, _ := p.h.send("GET", path, p.rita, nil, "")

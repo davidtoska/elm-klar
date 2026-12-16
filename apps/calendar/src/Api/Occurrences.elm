@@ -9,6 +9,7 @@ module Api.Occurrences exposing
     , decoder
     , key
     , keyInRoom
+    , occurrenceDecoder
     , parseKey
     , range
     , rangeUrl

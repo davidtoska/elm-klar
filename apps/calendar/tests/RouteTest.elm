@@ -30,7 +30,7 @@ allModes =
 
 routes : List Route
 routes =
-    [ Home, Workplace, Invitations, Import ] ++ List.map (\mode -> Dated mode day) allModes
+    [ Home, Workplace, Invitations, Import, Events ] ++ List.map (\mode -> Dated mode day) allModes
 
 
 fragmentOf : Route -> String
@@ -62,6 +62,6 @@ suite =
         , test "every route belongs to a page" <|
             \_ ->
                 List.map Route.page routes
-                    |> List.all (\page -> List.member page [ Route.CalendarPage, Route.WorkplacePage, Route.InvitationsPage, Route.ImportPage ])
+                    |> List.all (\page -> List.member page [ Route.CalendarPage, Route.WorkplacePage, Route.InvitationsPage, Route.ImportPage, Route.EventsPage ])
                     |> Expect.equal True
         ]

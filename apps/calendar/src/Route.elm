@@ -1,4 +1,4 @@
-module Route exposing (Mode(..), Page(..), Route(..), href, modeFromKey, modeKey, page, parse, title)
+module Route exposing (Mode(..), Page(..), Route(..), eventsQuery, href, modeFromKey, modeKey, page, parse, title)
 
 {-| The fragment routes of Northstar (the app is mounted under a prefix, so the
 address is a fragment): the calendar, the same calendar on a date in a view, the
@@ -20,6 +20,7 @@ type Page
     | WorkplacePage
     | InvitationsPage
     | ImportPage
+    | EventsPage
 
 
 {-| How the calendar page shows a period.
@@ -38,11 +39,15 @@ type Route
     | Workplace
     | Invitations
     | Import
+    | Events
 
 
 parse : Url -> Route
 parse url =
-    case String.split "/" (Maybe.withDefault "" url.fragment) of
+    case String.split "/" (fragmentPath url) of
+        [ "", "events" ] ->
+            Events
+
         [ "", "workplace" ] ->
             Workplace
 
@@ -82,6 +87,9 @@ href route =
         Import ->
             "#/import"
 
+        Events ->
+            "#/events"
+
 
 page : Route -> Page
 page route =
@@ -100,6 +108,9 @@ page route =
 
         Import ->
             ImportPage
+
+        Events ->
+            EventsPage
 
 
 {-| The title of the document for a route. The calendar adds the period it shows.
@@ -129,6 +140,30 @@ title locale route =
 
         Import ->
             pick "Import · Calendar" "Import · Kalender"
+
+        Events ->
+            pick "Events · Calendar" "Hendelser · Kalender"
+
+
+{-| The fragment without its query: `/events?q=a` is `/events`.
+-}
+fragmentPath : Url -> String
+fragmentPath url =
+    Maybe.withDefault "" url.fragment
+        |> String.split "?"
+        |> List.head
+        |> Maybe.withDefault ""
+
+
+{-| The query of the events list as the address holds it (`#/events?q=a&sort=title`),
+without the question mark.
+-}
+eventsQuery : Url -> String
+eventsQuery url =
+    Maybe.withDefault "" url.fragment
+        |> String.split "?"
+        |> List.drop 1
+        |> String.join "?"
 
 
 modeOf : String -> Maybe Mode

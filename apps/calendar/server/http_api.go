@@ -295,6 +295,8 @@ func (a *application) execute(c *Ctx, rt route) *Problem {
 	var encoded []byte
 	if result == nil {
 		status = http.StatusNoContent
+	} else if raw, ok := result.(*rawBody); ok {
+		encoded = raw.data
 	} else if encoded, err = json.Marshal(result); err != nil {
 		return fail(err)
 	} else {
@@ -325,7 +327,9 @@ func (c *Ctx) respond(status int, body []byte) {
 		c.w.WriteHeader(status)
 		return
 	}
-	c.w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	if c.w.Header().Get("Content-Type") == "" {
+		c.w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	}
 	c.w.WriteHeader(status)
 	_, _ = c.w.Write(body)
 }
