@@ -15,6 +15,18 @@ before(async () => {
   page = await browser({ waitMs: 20000 });
   // The seed and the cases read times in Oslo; the page takes its zone from the browser.
   await page.send('Emulation.setTimezoneOverride', { timezoneId: 'Europe/Oslo' });
+  // A DevTools command sent while the page is being replaced (a reload, a sign-out that
+  // navigates) can go unanswered until the command timeout: the case then failed on a race
+  // between the poll and the navigation, not on the app. A poll that lost its answer is
+  // asked again; only a condition that stays false for the whole wait fails.
+  const pollOnce = page.wait;
+  page.wait = async (expression, description = expression) => {
+    for (let attempt = 0; ; attempt++) {
+      try { return await pollOnce(expression, description); } catch (error) {
+        if (attempt >= 3 || !/^Timed out: |Execution context|Cannot find context|navigated|Target closed/.test(error.message || '')) throw error;
+      }
+    }
+  };
 });
 
 after(async () => {

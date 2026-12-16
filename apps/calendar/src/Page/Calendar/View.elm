@@ -31,6 +31,7 @@ import Klar.Theme as Theme
 import Klar.TimeGrid as TimeGrid
 import Occurrence exposing (Occurrence)
 import Page.Calendar as Page exposing (Model, Msg(..))
+import Page.Calendar.Range as Range
 import Route exposing (Mode(..), modeKey)
 import Time
 import Ui exposing (domId)
@@ -230,7 +231,7 @@ periodTitle : Model -> String
 periodTitle model =
     let
         ( from, to ) =
-            Page.visibleRange model
+            Range.visibleRange model
 
         last =
             Date.addDays -1 to
@@ -289,7 +290,7 @@ view : Context -> Model -> Html Msg
 view ctx model =
     let
         ( from, to ) =
-            Page.visibleRange model
+            Range.visibleRange model
 
         occurrences =
             Page.occurrences ctx.zone model
@@ -372,7 +373,7 @@ view ctx model =
                     _ ->
                         let
                             ( fetchFrom, fetchTo ) =
-                                Page.fetchRange model
+                                Range.fetchRange model
                         in
                         -- KLAR GAP: TimeGrid has no onDayOpen (a day header or a month day that opens
                         -- the day, or creates on it); the mini month beside the grid is the day chooser.
