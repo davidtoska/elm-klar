@@ -193,3 +193,12 @@ where, and the application workaround.
 - Solve rule: a ticket moves to `solved` only with a contact reason (`topicId` on the ticket or in the same request, on the edit form and on a message); otherwise 422 on field `topic`. An area id is refused on the same field. The ticket page draws "Solve" disabled with the reason; in My queue the 422 text is shown in the notice. A macro that solves a ticket without a reason is refused the same way (no new macro field).
 - A client that omits `topicId` on `PUT /tickets/{id}` keeps the ticket's reason (null is "keep", the form cannot clear a reason).
 - A pasted address with a `topic` filter is dropped by the first request until `/api/topics` has loaded, the same limit as the queue filter (S13 fixes both).
+
+## Slice S12 (seed content and demo fixtures; run B18, 16 Dec 2026)
+
+- Library: nothing missing; the slice is server-only.
+- Fixtures overwrite seeded tickets in place (candidates are active tickets of other staff, never the edge-case ids, never the restricted queue, and Ada's and Jonas's own active tickets for their fixtures), so ticket totals, Ada's 18 and Jonas's 14 and every distribution of `TestMidSeedShape` hold. Counts scale with the seed: duplicate pairs 40 at full, 4 at mid, 2 at small (the mid seed has about 116 active tickets, 80 pair rows would be most of them); linked incidents 23 at mid and full, 6 at small (the small seed has 20 organisations and about 6 active tickets). The plan's 40 pairs and 23 incidents are the full-seed numbers.
+- The words of a ticket come from a per-ticket random stream, and the main stream still makes its old draws (discarded), so the shape the S11 tests assert did not move.
+- Subject patterns that have no invoice number, error code or amount get a reference suffix (` ({err})`, ` - ref {inv}`): with only a month or plan slot, 50 newest tickets of a queue repeated subjects three to seven times.
+- "First in Ada's Needs reply" for the charged-twice fixture is not asserted: the inbox order is S18's. The fixture is breached with no agent reply; another breached ticket of Ada's with an earlier due time could still sort above it.
+- The link between the problem and its incidents (the 23 incidents "Webhooks arrive late: <organisation>") is by subject only; `problem_id` arrives with S32 (its seed area).

@@ -149,10 +149,13 @@ func seedFinish(db DB, rng *rand.Rand, now time.Time, cfg seedSize, forced int) 
 		return err
 	}
 	at := parseStamp(created)
+	tc := newThreadCtx(int(long), &topicDefs[topicIndex("Scheduled export missing")], false, customerName) // "Scheduled export missing"
+	tc.agent = firstWord(demoUsers[0].name)
 	for i := 0; i < 210; i++ {
-		kind, author, name, body := "customer", any(customerID), customerName, fmt.Sprintf("Update %d: %s", i+1, customerFollowups[i%len(customerFollowups)])
-		if i%2 == 1 {
-			kind, author, name, body = "agent", any(1), demoUsers[0].name, fmt.Sprintf("Reply %d: %s", i+1, agentReplies[i%len(agentReplies)])
+		isCustomer, body := longThreadLine(tc, i)
+		kind, author, name := "customer", any(customerID), customerName
+		if !isCustomer {
+			kind, author, name = "agent", any(1), demoUsers[0].name
 		}
 		if err := run(`INSERT INTO messages(ticket_id,author_kind,author_id,author_name,internal,body,created_at) VALUES(?,?,?,?,0,?,?)`,
 			long, kind, author, name, body, ts(at.Add(time.Duration(i)*time.Minute))); err != nil {
@@ -223,7 +226,7 @@ func seedMissingAreas(store *Store, now time.Time, cfg seedSize) error {
 }
 
 // ticketsSeedVersion is raised when the ticket generator changes.
-const ticketsSeedVersion = 2
+const ticketsSeedVersion = 3
 
 // olderSeedNotice answers the line printed at start-up when the database holds an older
 // ticket seed than the code, or "".

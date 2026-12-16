@@ -69,26 +69,6 @@ var queueNames = []string{"Billing", "Technical", "Onboarding", "Accounts and ac
 var queueNotes = []string{"Invoices, refunds and payment problems", "Bugs, outages and performance", "New customers getting started", "Logins, users and permissions", "Webhooks, the API and single sign-on", "Incidents and data requests: members only"}
 var tagNames = []string{"bug", "feature-request", "vip", "refund", "outage", "how-to", "security", "billing-error", "onboarding", "churn-risk", "integration", "data-request"}
 var tagColors = []string{"danger", "info", "warning", "neutral", "danger", "neutral", "warning", "warning", "success", "danger", "info", "neutral"}
-var agentReplies = []string{
-	"Hi,\n\nThanks for getting in touch. I am looking into this now and will come back to you shortly.\n\nBest regards",
-	"Hello,\n\nCould you tell us **which account** this concerns and when it started?\n\n- account name\n- time of the first error\n\nBest regards",
-	"Hi,\n\nWe found the cause and have applied a fix. Please try again and tell us if it still fails.\n\nBest regards",
-	"Hello,\n\nThis is explained in our [guide](https://docs.example.test/guide). I have also attached the steps below.\n\n1. Open settings\n2. Choose *Integrations*\n3. Save\n\nBest regards",
-	"Hi,\n\nThe refund has been issued and should show on your statement within **3-5 days**.\n\nBest regards",
-}
-var customerFollowups = []string{
-	"Thanks, that did not help. It still fails.",
-	"Works now, thank you for the quick answer!",
-	"Here is the information you asked for. Let me know if you need more.",
-	"Any news? This is blocking our team.",
-	"Can you also check the other account we have?",
-}
-var internalNotes = []string{
-	"Checked the logs: the failing calls all come from one region.",
-	"Customer is on the *Enterprise* plan. Handle with care.",
-	"Waiting for engineering, see the incident channel.",
-	"Duplicate of an earlier ticket from the same organisation.",
-}
 
 var slaDefaults = []struct {
 	priority        string
@@ -298,19 +278,12 @@ func seedDemo(store *Store, today time.Time, cfg seedSize) error {
 			if forced && queueID == 6 {
 				queueID = 1
 			}
-			subject := td.Subjects[rng.IntN(len(td.Subjects))]
-			opening := td.Opening
-			if cu.lang == "nb" {
-				opening = td.OpeningNb
-			}
-			slot := fmt.Sprintf("INV-%d", 2000+rng.IntN(900))
-			if strings.Contains(subject, "%s") {
-				subject = fmt.Sprintf(subject, slot)
-			}
-			if strings.Contains(opening, "%s") {
-				opening = fmt.Sprintf(opening, slot)
-			}
-			tp := topic{subject: subject, queue: queueID - 1, detail: opening}
+			// The words come from the ticket's own stream (seed_content.go); these two draws
+			// stay so the main stream, and every distribution built on it, does not move.
+			_, _ = rng.IntN(3), rng.IntN(900)
+			tc := newThreadCtx(n, &topicDefs[topicIdx], cu.lang == "nb", cu.name)
+			subject := tc.subject()
+			tp := topic{subject: subject, queue: queueID - 1, detail: tc.opening()}
 			for _, g := range td.Tags {
 				tp.tags = append(tp.tags, g-1)
 			}
@@ -352,8 +325,7 @@ func seedDemo(store *Store, today time.Time, cfg seedSize) error {
 				body     string
 				at       time.Time
 			}
-			intro := fmt.Sprintf("Hello,\n\n%s\n\nThanks,\n%s", tp.detail, cu.name)
-			msgs := []msg{{"customer", cu.id, cu.name, 0, intro, created}}
+			msgs := []msg{{"customer", cu.id, cu.name, 0, tp.detail, created}}
 			end := now
 			if resolved != nil {
 				end = *resolved
@@ -364,7 +336,9 @@ func seedDemo(store *Store, today time.Time, cfg seedSize) error {
 					ag = agentIDs[rng.IntN(len(agentIDs))]
 				}
 				agID := ag.(int64)
-				msgs = append(msgs, msg{"agent", agID, staffName(agID), 0, agentReplies[rng.IntN(len(agentReplies))], *firstResp})
+				tc.agent = firstWord(staffName(agID))
+				_ = rng.IntN(5)
+				msgs = append(msgs, msg{"agent", agID, staffName(agID), 0, tc.line(1, false, false), *firstResp})
 				extra := rng.IntN(5)
 				if cfg.Tickets < 500 {
 					extra = rng.IntN(2) // the small seed keeps every table under 600 rows
@@ -377,11 +351,14 @@ func seedDemo(store *Store, today time.Time, cfg seedSize) error {
 					at := firstResp.Add(span * time.Duration(i) / time.Duration(extra+1))
 					switch {
 					case i%3 == 0:
-						msgs = append(msgs, msg{"agent", agID, staffName(agID), 1, internalNotes[rng.IntN(len(internalNotes))], at})
+						_ = rng.IntN(4)
+						msgs = append(msgs, msg{"agent", agID, staffName(agID), 1, tc.line(len(msgs), false, true), at})
 					case i%2 == 1:
-						msgs = append(msgs, msg{"customer", cu.id, cu.name, 0, customerFollowups[rng.IntN(len(customerFollowups))], at})
+						_ = rng.IntN(5)
+						msgs = append(msgs, msg{"customer", cu.id, cu.name, 0, tc.line(len(msgs), true, false), at})
 					default:
-						msgs = append(msgs, msg{"agent", agID, staffName(agID), 0, agentReplies[rng.IntN(len(agentReplies))], at})
+						_ = rng.IntN(5)
+						msgs = append(msgs, msg{"agent", agID, staffName(agID), 0, tc.line(len(msgs), false, false), at})
 					}
 				}
 			}
@@ -462,6 +439,9 @@ func seedDemo(store *Store, today time.Time, cfg seedSize) error {
 			panic(err)
 		}
 		if err := seedSla(tx, now); err != nil {
+			panic(err)
+		}
+		if err := seedDemoFixtures(tx, now, cfg, breached); err != nil {
 			panic(err)
 		}
 		// Plan, due times, states and day buckets come from the same functions the
