@@ -198,3 +198,4 @@ Format: what, where, workaround. Nothing in the library was changed.
 35. **Seed and cores (S12 left).** `issueCore` and `payCore` exist; the seed still posts all VAT of an invoice to 2700 and each payment's
     base amount on its own, so `backfillInvoiceBases` computes `base_claim` and `base_settled` from the posted lines after the seed.
     S17 should make the seed call the cores.
+36. **Invoice editor (S13).** No library gap found. `Page.InvoiceEditor` is 1001 lines after `elm-format` (bar 800): the view and update want one module because they share the model; the totals and the line view could move out once `Select` hits are a small type of their own. The totals are computed in the client with the server's rule (VAT per rate group on the group net) and `Ledger.Vat` is not used; a test that the client and the server agree on a mixed-rate draft is left.

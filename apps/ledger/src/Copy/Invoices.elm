@@ -9,7 +9,9 @@ module Copy.Invoices exposing
     , bulkResultTitle
     , bulkRow
     , bulkTitle
+    , copyToDraft
     , diagramLabel
+    , edit
     , eventCredit
     , eventIssue
     , eventPay
@@ -192,3 +194,13 @@ issueConsequences locale amounts =
     , Locale.pick locale { nb = "Kredit utgående MVA " ++ amounts.vat, en = "Credit output VAT " ++ amounts.vat }
     , Locale.pick locale { nb = "Nummer og KID tildeles når du utsteder.", en = "The number and the KID are assigned when you issue." }
     ]
+
+
+edit : Locale -> String
+edit locale =
+    Locale.pick locale { nb = "Rediger", en = "Edit" }
+
+
+copyToDraft : Locale -> String
+copyToDraft locale =
+    Locale.pick locale { nb = "Kopier til nytt utkast", en = "Copy to new draft" }

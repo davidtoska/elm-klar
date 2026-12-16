@@ -150,7 +150,8 @@
       "verify": "verify",
       "browserTests": [
         "apps/ledger/scripts/browser.test.mjs",
-        "apps/ledger/scripts/browser-invoices.test.mjs"
+        "apps/ledger/scripts/browser-invoices.test.mjs",
+        "apps/ledger/scripts/browser-editor.test.mjs"
       ]
     },
     {

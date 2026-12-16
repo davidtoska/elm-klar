@@ -241,6 +241,18 @@ UPDATE payments SET rate_ppm=(SELECT rate_ppm FROM invoices i WHERE i.id=payment
 CREATE INDEX invoices_kid ON invoices(kid) WHERE kid<>'';
 CREATE INDEX invoices_gross ON invoices(gross);
 ` + invoiceBasesSQL},
+	{Version: 11, Name: "products and invoice line detail", SQL: `
+CREATE TABLE products(
+  id INTEGER PRIMARY KEY, sku TEXT NOT NULL UNIQUE, name TEXT NOT NULL, name_nb TEXT NOT NULL DEFAULT '',
+  unit TEXT NOT NULL DEFAULT 'pcs', unit_price INTEGER NOT NULL DEFAULT 0 CHECK(unit_price>=0),
+  account_id INTEGER NOT NULL REFERENCES accounts(id), vat_code TEXT NOT NULL DEFAULT '3',
+  kind TEXT NOT NULL DEFAULT 'service' CHECK(kind IN ('goods','service')),
+  active INTEGER NOT NULL DEFAULT 1, version INTEGER NOT NULL DEFAULT 1);
+CREATE INDEX products_name ON products(name COLLATE NOCASE);
+ALTER TABLE invoice_lines ADD COLUMN unit TEXT NOT NULL DEFAULT '';
+ALTER TABLE invoice_lines ADD COLUMN discount_bp INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE invoice_lines ADD COLUMN product_id INTEGER REFERENCES products(id);
+`},
 }
 
 // invoiceBasesSQL fills base_claim and base_settled from what the invoice documents posted to

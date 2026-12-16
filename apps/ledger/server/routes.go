@@ -43,6 +43,7 @@ func (s *Server) routes() {
 	a.Route("GET /api/invoices/export.csv", "invoice.read", h(exportInvoices))
 	a.Route("POST /api/invoices/bulk/issue", "invoice.issue", h(bulkIssue))
 	a.Route("GET /api/company", klar.SignedIn, h(getCompany))
+	a.Route("GET /api/products", "invoice.read", h(listProducts))
 	a.Route("POST /api/invoices", "invoice.draft", h(createInvoice))
 	a.Route("GET /api/invoices/{id}", "invoice.read", h(getInvoice))
 	a.Route("PUT /api/invoices/{id}", "invoice.draft", h(updateInvoice))

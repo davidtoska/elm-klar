@@ -9,6 +9,7 @@ module Copy exposing
     , dashboard
     , editAccount
     , editCustomer
+    , editInvoice
     , entry
     , invoice
     , invoices
@@ -21,6 +22,7 @@ module Copy exposing
     , newAccount
     , newCustomer
     , newEntry
+    , newInvoice
     , noAccess
     , notFound
     , periods
@@ -121,6 +123,16 @@ customer locale =
 editCustomer : Locale -> String
 editCustomer locale =
     Locale.pick locale { nb = "Rediger kunde", en = "Edit customer" }
+
+
+newInvoice : Locale -> String
+newInvoice locale =
+    Locale.pick locale { nb = "Ny faktura", en = "New invoice" }
+
+
+editInvoice : Locale -> String
+editInvoice locale =
+    Locale.pick locale { nb = "Rediger faktura", en = "Edit invoice" }
 
 
 invoices : Locale -> String

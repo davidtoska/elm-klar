@@ -27,7 +27,9 @@ type Route
     | CustomerDetail Int
     | CustomerEdit Int
     | Invoices
+    | InvoiceNew
     | InvoiceDetail Int
+    | InvoiceEdit Int
     | PrintInvoice Int
     | Periods
     | Audit
@@ -71,7 +73,13 @@ section route =
         CustomerEdit _ ->
             Customers
 
+        InvoiceNew ->
+            Invoices
+
         InvoiceDetail _ ->
+            Invoices
+
+        InvoiceEdit _ ->
             Invoices
 
         PrintInvoice _ ->
@@ -125,8 +133,14 @@ toString route =
         Invoices ->
             "invoices"
 
+        InvoiceNew ->
+            "invoices/new"
+
         InvoiceDetail id ->
             "invoices/" ++ String.fromInt id
+
+        InvoiceEdit id ->
+            "invoices/" ++ String.fromInt id ++ "/edit"
 
         PrintInvoice id ->
             "print/invoice/" ++ String.fromInt id
@@ -179,7 +193,9 @@ parser =
         , Parser.map CustomerDetail (Parser.s "customers" </> Parser.int)
         , Parser.map CustomerEdit (Parser.s "customers" </> Parser.int </> Parser.s "edit")
         , Parser.map Invoices (Parser.s "invoices")
+        , Parser.map InvoiceNew (Parser.s "invoices" </> Parser.s "new")
         , Parser.map InvoiceDetail (Parser.s "invoices" </> Parser.int)
+        , Parser.map InvoiceEdit (Parser.s "invoices" </> Parser.int </> Parser.s "edit")
         , Parser.map PrintInvoice (Parser.s "print" </> Parser.s "invoice" </> Parser.int)
         , Parser.map Periods (Parser.s "periods")
         , Parser.map Audit (Parser.s "audit")
@@ -236,8 +252,14 @@ title locale route =
         Invoices ->
             Copy.invoices locale
 
+        InvoiceNew ->
+            Copy.newInvoice locale
+
         InvoiceDetail _ ->
             Copy.invoice locale
+
+        InvoiceEdit _ ->
+            Copy.editInvoice locale
 
         PrintInvoice _ ->
             Copy.invoice locale

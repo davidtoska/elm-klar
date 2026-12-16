@@ -120,6 +120,12 @@ var nbMessages = map[string]string{
 	"Use a whole quantity from 1 to 1000000.":                                                     "Bruk et helt antall fra 1 til 1000000.",
 	"Enter a price that is not negative.":                                                         "Skriv inn en pris som ikke er negativ.",
 	"Use 0, 12, 15 or 25 percent.":                                                                "Bruk 0, 12, 15 eller 25 prosent.",
+	"Choose an active product.":                                                                   "Velg et aktivt produkt.",
+	"Use a discount from 0 to 100 percent.":                                                       "Bruk en rabatt fra 0 til 100 prosent.",
+	"Choose an active revenue account.":                                                           "Velg en aktiv inntektskonto.",
+	"Use an output VAT code or one without tax.":                                                  "Bruk en utgående mva-kode eller en uten avgift.",
+	"A sales user edits only their own drafts.":                                                   "En selger kan bare endre sine egne utkast.",
+	"A sales user deletes only their own drafts.":                                                 "En selger kan bare slette sine egne utkast.",
 	"The payment cannot be dated before the invoice.":                                             "Innbetalingen kan ikke dateres før fakturaen.",
 	"Choose an active bank account (19xx).":                                                       "Velg en aktiv bankkonto (19xx).",
 }

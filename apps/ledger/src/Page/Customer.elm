@@ -382,6 +382,14 @@ view settings permissions model =
                         , Button.settings settings
                         ]
                         (Words.edit locale)
+                    , Button.view
+                        [ Button.secondary
+                        , Button.icon Icon.plus
+                        , Button.id "customer-new-invoice"
+                        , Button.href (Link.internal (Route.href Route.InvoiceNew ++ "?customer=" ++ String.fromInt model.id))
+                        , Button.settings settings
+                        ]
+                        (Copy.newInvoice locale)
                     ]
 
                 else

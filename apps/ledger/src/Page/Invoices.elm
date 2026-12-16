@@ -518,7 +518,7 @@ view context model =
             model.filters
     in
     ListKit.frame context
-        { title = Copy.invoices locale, intro = Lists.invoicesIntro locale, actions = [] }
+        { title = Copy.invoices locale, intro = Lists.invoicesIntro locale, actions = ListKit.newButton context "invoice.draft" Route.InvoiceNew (Copy.newInvoice locale) }
         (Layout.stack [ Layout.gap 3 ]
             [ tiles settings locale model.summary
             , viewOutcome settings locale model.outcome

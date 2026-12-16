@@ -14,12 +14,11 @@ import Html exposing (Html)
 import Json.Encode as Encode
 import Klar
 import Klar.Alert as Alert
-import Klar.Badge as Badge
+import Klar.Button as Button
 import Klar.Card as Card
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Date as Date
 import Klar.DatePicker as DatePicker
-import Klar.DescriptionList as DescriptionList
 import Klar.EmptyState as EmptyState
 import Klar.Form as Form
 import Klar.Form.Spec as Spec
@@ -28,7 +27,6 @@ import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
-import Klar.Locale exposing (Locale)
 import Klar.Modal as Modal
 import Klar.Money as Money
 import Klar.NumberInput as NumberInput
@@ -42,65 +40,10 @@ import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Klar.Validate as Validate
 import Ledger.Actions as Actions
+import Page.InvoiceForms as Forms exposing (CreditFields, PayFields, creditFields, creditForm, payFields, payForm)
+import Page.InvoiceParts as Parts
 import Route
 import Ui exposing (Effect(..))
-
-
-
--- FORMS
-
-
-type alias PayFields =
-    { date : Form.Field (Maybe Date.Date)
-    , amount : Form.Field (Maybe Float)
-    , account : Form.Field (Maybe String)
-    }
-
-
-type alias PayValues =
-    { date : Date.Date
-    , amount : Float
-    , account : String
-    }
-
-
-payForm : Form.Form () PayFields PayValues
-payForm =
-    Spec.define "payment" PayFields PayValues
-        |> Spec.with (Spec.date "Payment date" |> Spec.required |> Spec.serverKey "date")
-        |> Spec.with (Spec.number "Amount" |> Spec.required |> Spec.range 0.01 100000000)
-        |> Spec.with (Spec.choice Ids.string "Bank account" |> Spec.required |> Spec.serverKey "bankAccountId")
-        |> Spec.build
-
-
-payFields : PayFields
-payFields =
-    Form.fields payForm
-
-
-type alias CreditFields =
-    { date : Form.Field (Maybe Date.Date)
-    , reason : Form.Field String
-    }
-
-
-type alias CreditValues =
-    { date : Date.Date
-    , reason : String
-    }
-
-
-creditForm : Form.Form () CreditFields CreditValues
-creditForm =
-    Spec.define "credit" CreditFields CreditValues
-        |> Spec.with (Spec.date "Credit note date" |> Spec.required |> Spec.serverKey "date")
-        |> Spec.with (Spec.text "Reason" |> Spec.required |> Spec.rules [ Validate.maxLength 200 ])
-        |> Spec.build
-
-
-creditFields : CreditFields
-creditFields =
-    Form.fields creditForm
 
 
 
@@ -534,63 +477,6 @@ keepAmountFor invoice state =
 -- VIEW
 
 
-lineColumns : Locale -> List (Table.Column ( Int, Api.Invoices.InvoiceLine ) Msg)
-lineColumns locale =
-    [ Table.text (Table.columnId "description") (C.description locale) (\( _, l ) -> l.description) [ Table.minWidth 240, Table.unsortable ]
-    , Table.int (Table.columnId "quantity") (C.quantity locale) (\( _, l ) -> l.quantity) [ Table.unsortable ]
-    , Table.money (Table.columnId "unitPrice") (C.unitPrice locale) (\( _, l ) -> l.unitPrice) [ Table.unsortable ]
-    , Table.text (Table.columnId "vatCode") (C.vatCode locale) (\( _, l ) -> l.vatCode ++ " (" ++ vatText l.vatBp ++ ")") [ Table.unsortable, Table.alignRight ]
-    , Table.money (Table.columnId "net") (C.net locale) (\( _, l ) -> l.net) [ Table.unsortable, Table.footerSum ]
-    , Table.money (Table.columnId "vat") (C.vat locale) (\( _, l ) -> l.vat) [ Table.unsortable, Table.footerSum ]
-    ]
-
-
-vatText : Int -> String
-vatText bp =
-    String.fromInt (bp // 100) ++ " %"
-
-
-paymentColumns : Settings -> List (Table.Column Api.Invoices.Payment Msg)
-paymentColumns settings =
-    let
-        locale =
-            Settings.locale settings
-    in
-    [ Table.text (Table.columnId "date") (C.date locale) (\p -> Ui.date settings p.date) [ Table.unsortable ]
-    , Table.money (Table.columnId "amount") (C.amount locale) .amount [ Table.unsortable, Table.footerSum ]
-    , Table.text (Table.columnId "by") (C.createdBy locale) .by [ Table.unsortable ]
-    ]
-
-
-statusBadge : Settings -> String -> Html msg
-statusBadge settings code =
-    let
-        locale =
-            Settings.locale settings
-
-        ( tone, label ) =
-            case code of
-                "credit_note" ->
-                    ( Theme.Warning, C.kindName locale code )
-
-                "invoice" ->
-                    ( Theme.Neutral, C.kindName locale code )
-
-                "issued" ->
-                    ( Theme.Info, C.statusName locale code )
-
-                "paid" ->
-                    ( Theme.Success, C.statusName locale code )
-
-                "credited" ->
-                    ( Theme.Warning, C.statusName locale code )
-
-                _ ->
-                    ( Theme.Neutral, C.statusName locale code )
-    in
-    Badge.view [ Badge.tone tone, Badge.settings settings ] label
-
-
 view : Settings -> List String -> Model -> Html Msg
 view settings permissions model =
     let
@@ -627,6 +513,41 @@ view settings permissions model =
                 { id = "invoice-print", label = C.print locale, icon = Icon.receipt, primary = False, loading = False, onClick = Nothing, href = Just (Route.href (Route.PrintInvoice i.row.id)) }
                 (can i Actions.Print)
             ]
+                ++ draftLinks i
+
+        draftLinks i =
+            if List.member "invoice.draft" permissions then
+                (if i.row.status == "draft" then
+                    [ Button.view
+                        [ Button.secondary
+                        , Button.icon Icon.edit
+                        , Button.id "invoice-edit"
+                        , Button.href (Link.internal (Route.href (Route.InvoiceEdit i.row.id)))
+                        , Button.settings settings
+                        ]
+                        (T.edit locale)
+                    ]
+
+                 else
+                    []
+                )
+                    ++ (if i.row.kind == "invoice" then
+                            [ Button.view
+                                [ Button.secondary
+                                , Button.icon Icon.copy
+                                , Button.id "invoice-copy"
+                                , Button.href (Link.internal (Route.href Route.InvoiceNew ++ "?copy=" ++ String.fromInt i.row.id))
+                                , Button.settings settings
+                                ]
+                                (T.copyToDraft locale)
+                            ]
+
+                        else
+                            []
+                       )
+
+            else
+                []
     in
     Layout.stack [ Layout.gap 4 ]
         [ Ui.pageHeader settings
@@ -643,7 +564,7 @@ view settings permissions model =
             , badges =
                 case invoice of
                     Just i ->
-                        [ statusBadge settings i.row.kind, statusBadge settings i.row.status ]
+                        [ Parts.statusBadge settings i.row.kind, Parts.statusBadge settings i.row.status ]
 
                     Nothing ->
                         []
@@ -658,13 +579,13 @@ view settings permissions model =
         , Card.view [ Card.title (C.details locale), Card.headingLevel 2, Card.id "invoice-body" ]
             (RemoteView.view [ RemoteView.onRetry Reload, RemoteView.loadingLabel (C.loading locale), RemoteView.settings settings ]
                 model.invoice
-                (\i -> [ details settings i ])
+                (\i -> [ Parts.details settings i ])
             )
         , Card.view [ Card.title (C.lines locale), Card.headingLevel 2 ]
             [ Table.view LinesMsg
                 [ Table.ariaLabel (C.lines locale)
                 , Table.settings settings
-                , Table.columns (lineColumns locale)
+                , Table.columns (Parts.lineColumns locale)
                 , Table.rowId Ids.int Tuple.first
                 , Table.remote (Remote.map (\i -> List.indexedMap Tuple.pair i.lines) model.invoice)
                 , Table.onRetry Reload
@@ -676,7 +597,7 @@ view settings permissions model =
             [ Table.view PaymentsMsg
                 [ Table.ariaLabel (C.payments locale)
                 , Table.settings settings
-                , Table.columns (paymentColumns settings)
+                , Table.columns (Parts.paymentColumns settings)
                 , Table.rowId Ids.int .id
                 , Table.remote (Remote.map .payments model.invoice)
                 , Table.onRetry Reload
@@ -749,84 +670,6 @@ overlays settings model =
                 []
         )
     ]
-
-
-details : Settings -> Api.Invoices.Invoice -> Html Msg
-details settings i =
-    let
-        locale =
-            Settings.locale settings
-
-        row =
-            i.row
-
-        invoiceLink id label =
-            Link.view [ Link.settings settings ] (Link.internal (Route.href (Route.InvoiceDetail id))) label
-
-        optional label value =
-            DescriptionList.maybe label
-                (if String.isEmpty value then
-                    Nothing
-
-                 else
-                    Just value
-                )
-    in
-    DescriptionList.view [ DescriptionList.columns 2, DescriptionList.settings settings ]
-        ([ DescriptionList.html (C.customer locale)
-            (Link.view [ Link.settings settings ] (Link.internal (Route.href (Route.CustomerDetail row.customerId))) row.customerName)
-         , DescriptionList.text (C.status locale) (C.statusName locale row.status ++ overdueText locale row.overdue)
-         , DescriptionList.text (C.issueDate locale) (Ui.date settings row.issueDate)
-         , DescriptionList.text (C.due locale) (Ui.date settings row.dueDate)
-         , DescriptionList.text (C.currency locale)
-            (if row.currency == "NOK" then
-                row.currency
-
-             else
-                row.currency ++ " (" ++ String.fromFloat (toFloat i.ratePpm / 1000000) ++ " NOK)"
-            )
-         , optional (C.kid locale) i.kid
-         , DescriptionList.text (C.net locale) (Ui.money settings row.net)
-         , DescriptionList.text (C.vat locale) (Ui.money settings row.vat)
-         , DescriptionList.text (C.gross locale) (Ui.money settings row.gross)
-         , DescriptionList.text (C.paid locale) (Ui.money settings row.paid)
-         , DescriptionList.text (C.outstanding locale) (Ui.money settings row.outstanding)
-         , optional (C.note locale) i.note
-         , DescriptionList.text (C.createdBy locale) i.createdBy
-         ]
-            ++ (case i.creditOf of
-                    Just id ->
-                        [ DescriptionList.html (C.creditOf locale) (invoiceLink id (C.originalInvoice locale)) ]
-
-                    Nothing ->
-                        []
-               )
-            ++ (case i.creditedBy of
-                    Just id ->
-                        [ DescriptionList.html (C.creditedBy locale) (invoiceLink id (C.creditNoteLink locale)) ]
-
-                    Nothing ->
-                        []
-               )
-            ++ (case i.entryId of
-                    Just id ->
-                        [ DescriptionList.html (C.journalEntry locale)
-                            (Link.view [ Link.settings settings ] (Link.internal (Route.href (Route.JournalDetail id))) (C.openEntry locale))
-                        ]
-
-                    Nothing ->
-                        []
-               )
-        )
-
-
-overdueText : Locale -> Bool -> String
-overdueText locale overdue =
-    if overdue then
-        " - " ++ C.overdue locale
-
-    else
-        ""
 
 
 viewPay : Settings -> Api.Invoices.Invoice -> Model -> Html Msg

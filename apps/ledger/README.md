@@ -6,6 +6,7 @@ client imports only public `Klar.*` modules. The product description is in
 [SPEC.md](SPEC.md); friction found in Klar is in [FINDINGS.md](FINDINGS.md).
 
 Status (slice S3, run B5): the client follows COMMON 1.13 and 1.15 for its frame. Addresses are
+Invoice editor (S13, run B19): `/invoices/new` and `/invoices/:id/edit` (`Page.InvoiceEditor`, form in `Page.InvoiceForm`), products (`GET /api/products`, migration 11, 30 seeded at small and 320 at full), line discount, unit, product, account and VAT code on draft lines, the VAT default (the product's code for Norway, 52 outside), `warnings`, sales users edit only their own drafts (403 `notYours`) and cannot set account or VAT code. `scripts/browser-editor.test.mjs` 3 cases (J3, sales view, C6 on a draft). `Page.Invoice` split (`InvoiceParts`, `InvoiceForms`).
 real paths (`/journal/12`, `/invoices?status=issued`), the four lists (accounts, journal,
 customers, invoices) keep their query in the address and survive a reload, an unknown address shows
 Not found inside the shell, and a route the role may not open shows No access. Built screens:

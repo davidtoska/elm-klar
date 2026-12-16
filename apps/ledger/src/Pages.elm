@@ -21,6 +21,7 @@ import Page.CustomerForm
 import Page.Customers
 import Page.Dashboard
 import Page.Invoice
+import Page.InvoiceEditor
 import Page.InvoicePrint
 import Page.Invoices
 import Page.Journal
@@ -42,6 +43,7 @@ type Page
     | EntryPage Page.JournalEntry.Model
     | EntryNewPage Page.JournalNew.Model
     | InvoicePage Page.Invoice.Model
+    | InvoiceEditorPage Page.InvoiceEditor.Model
     | InvoicePrintPage Page.InvoicePrint.Model
     | DashboardPage Page.Dashboard.Model
     | PeriodsPage Page.Periods.Model
@@ -69,6 +71,7 @@ type Msg
     | EntryMsg Page.JournalEntry.Msg
     | EntryNewMsg Page.JournalNew.Msg
     | InvoiceMsg Page.Invoice.Msg
+    | InvoiceEditorMsg Page.InvoiceEditor.Msg
     | InvoicePrintMsg Page.InvoicePrint.Msg
     | DashboardMsg Page.Dashboard.Msg
     | PeriodsMsg Page.Periods.Msg
@@ -98,6 +101,9 @@ isDirty model =
 
         EntryNewPage page ->
             Page.JournalNew.isDirty page
+
+        InvoiceEditorPage page ->
+            Page.InvoiceEditor.isDirty page
 
         _ ->
             False
@@ -169,6 +175,9 @@ update settings msg model =
 
         ( EntryNewMsg inner, EntryNewPage page ) ->
             embed EntryNewPage EntryNewMsg (Page.JournalNew.update settings inner page) model
+
+        ( InvoiceEditorMsg inner, InvoiceEditorPage page ) ->
+            embed InvoiceEditorPage InvoiceEditorMsg (Page.InvoiceEditor.update settings inner page) model
 
         ( InvoiceMsg inner, InvoicePage page ) ->
             embed InvoicePage InvoiceMsg (Page.Invoice.update settings inner page) model
@@ -266,6 +275,12 @@ enter seed settings query route model =
 
         Route.JournalNew ->
             Page.JournalNew.init seed settings query |> open EntryNewPage EntryNewMsg
+
+        Route.InvoiceNew ->
+            Page.InvoiceEditor.init seed settings Page.InvoiceEditor.New Nothing query |> open InvoiceEditorPage InvoiceEditorMsg
+
+        Route.InvoiceEdit id ->
+            Page.InvoiceEditor.init seed settings Page.InvoiceEditor.Edit (Just id) query |> open InvoiceEditorPage InvoiceEditorMsg
 
         Route.InvoiceDetail id ->
             Page.Invoice.init seed settings id |> open InvoicePage InvoiceMsg
@@ -369,6 +384,9 @@ view context allowed userName route model =
 
         ( _, DashboardPage page ) ->
             Html.map DashboardMsg (Page.Dashboard.view settings page)
+
+        ( _, InvoiceEditorPage page ) ->
+            Html.map InvoiceEditorMsg (Page.InvoiceEditor.view settings allowed page)
 
         ( _, InvoicePage page ) ->
             Html.map InvoiceMsg (Page.Invoice.view settings allowed page)

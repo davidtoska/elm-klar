@@ -141,6 +141,10 @@ type alias InvoiceLine =
     , net : Money
     , vat : Money
     , vatCode : String
+    , unit : String
+    , discountBp : Int
+    , productId : Maybe Int
+    , accountId : Maybe Int
     }
 
 
@@ -196,6 +200,7 @@ type alias Invoice =
     , lines : List InvoiceLine
     , payments : List Payment
     , trail : List Audit
+    , warnings : List String
     }
 
 
@@ -240,6 +245,10 @@ invoiceDecoder =
                             |> andMap (amount "net")
                             |> andMap (amount "vat")
                             |> req "vatCode" Decode.string
+                            |> req "unit" Decode.string
+                            |> req "discountBp" Decode.int
+                            |> req "productId" (Decode.nullable Decode.int)
+                            |> req "accountId" (Decode.nullable Decode.int)
 
                     paymentDecoder =
                         Decode.succeed Payment
@@ -263,4 +272,5 @@ invoiceDecoder =
                     |> req "lines" (Decode.list lineDecoder)
                     |> req "payments" (Decode.list paymentDecoder)
                     |> req "trail" (Decode.list auditDecoder)
+                    |> andMap (Decode.oneOf [ Decode.field "warnings" (Decode.list Decode.string), Decode.succeed [] ])
             )

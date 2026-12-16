@@ -115,6 +115,10 @@ type InvoiceLine struct {
 	Net         int64  `json:"net"`
 	Vat         int64  `json:"vat"`
 	VatCode     string `json:"vatCode"`
+	Unit        string `json:"unit"`
+	DiscountBp  int    `json:"discountBp"`
+	ProductID   *int64 `json:"productId"`
+	AccountID   *int64 `json:"accountId"`
 }
 
 // Payment is money received against an invoice.
@@ -145,6 +149,7 @@ type Invoice struct {
 	Lines      []InvoiceLine `json:"lines"`
 	Payments   []Payment     `json:"payments"`
 	Trail      []AuditRow    `json:"trail"`
+	Warnings   []string      `json:"warnings,omitempty"`
 }
 
 func loadInvoice(db DB, id int64, today string) (*Invoice, error) {
@@ -168,14 +173,14 @@ FROM `+invoiceFrom+` JOIN users u ON u.id=i.created_by WHERE i.id=?`, id)
 	if inv.Kid == "" && x.Kind == "invoice" && x.Number != "" {
 		inv.Kid = kidFor(inv.Reference, x.Number)
 	}
-	rows, err := db.Query(`SELECT description,quantity,unit_price,vat_bp,net,vat,vat_code FROM invoice_lines WHERE invoice_id=? ORDER BY line_no`, id)
+	rows, err := db.Query(`SELECT description,quantity,unit_price,vat_bp,net,vat,vat_code,unit,discount_bp,product_id,account_id FROM invoice_lines WHERE invoice_id=? ORDER BY line_no`, id)
 	if err != nil {
 		return nil, err
 	}
 	inv.Lines = []InvoiceLine{}
 	for rows.Next() {
 		var l InvoiceLine
-		if err := rows.Scan(&l.Description, &l.Quantity, &l.UnitPrice, &l.VatBp, &l.Net, &l.Vat, &l.VatCode); err != nil {
+		if err := rows.Scan(&l.Description, &l.Quantity, &l.UnitPrice, &l.VatBp, &l.Net, &l.Vat, &l.VatCode, &l.Unit, &l.DiscountBp, &l.ProductID, &l.AccountID); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -216,14 +221,14 @@ type invoiceLineInput struct {
 }
 
 type invoiceInput struct {
-	CustomerID int64              `json:"customerId"`
-	IssueDate  string             `json:"issueDate"`
-	DueDate    string             `json:"dueDate"`
-	Currency   string             `json:"currency"`
-	RatePpm    int64              `json:"ratePpm"`
-	Note       string             `json:"note"`
-	Lines      []invoiceLineInput `json:"lines"`
-	Revision   int                `json:"version"`
+	CustomerID int64    `json:"customerId"`
+	IssueDate  string   `json:"issueDate"`
+	DueDate    string   `json:"dueDate"`
+	Currency   string   `json:"currency"`
+	RatePpm    int64    `json:"ratePpm"`
+	Note       string   `json:"note"`
+	Lines      []lineIn `json:"lines"`
+	Revision   int      `json:"version"`
 }
 
 func validVatBp(bp int) bool {
@@ -249,16 +254,32 @@ func vatCodeForBp(bp int) string {
 	return "5"
 }
 
-// priced computes line and invoice totals. VAT is computed per rate group on the sum of the
-// line nets and spread over the lines of the group by largest remainder (plan 3.4), so the
-// invoice total is what the customer recomputes.
+// priced computes the totals of lines that only carry a rate in basis points (the seed and
+// the tests): no product, no discount.
 func priced(lines []invoiceLineInput) ([]InvoiceLine, int64, int64) {
+	rs := make([]resolvedLine, len(lines))
+	for i, l := range lines {
+		rs[i] = resolvedLine{Description: l.Description, Quantity: l.Quantity, UnitPrice: l.UnitPrice, VatBp: l.VatBp, VatCode: vatCodeForBp(l.VatBp)}
+	}
+	return priceLines(rs)
+}
+
+// priceLines computes line and invoice totals. A line's net is quantity times price less the
+// discount, rounded half up. VAT is computed per rate group on the sum of the line nets and
+// spread over the lines of the group by largest remainder (plan 3.4), so the invoice total is
+// what the customer recomputes.
+func priceLines(lines []resolvedLine) ([]InvoiceLine, int64, int64) {
 	out := make([]InvoiceLine, len(lines))
 	var net, vat int64
 	groupNet := map[int]int64{}
 	for i, l := range lines {
-		n := l.Quantity * l.UnitPrice
-		out[i] = InvoiceLine{Description: strings.TrimSpace(l.Description), Quantity: l.Quantity, UnitPrice: l.UnitPrice, VatBp: l.VatBp, Net: n, VatCode: vatCodeForBp(l.VatBp)}
+		n := (l.Quantity*l.UnitPrice*int64(10000-l.DiscountBp) + 5000) / 10000
+		out[i] = InvoiceLine{Description: strings.TrimSpace(l.Description), Quantity: l.Quantity, UnitPrice: l.UnitPrice, VatBp: l.VatBp, Net: n, VatCode: l.VatCode,
+			Unit: l.Unit, DiscountBp: l.DiscountBp, ProductID: l.ProductID}
+		if l.AccountID != 0 {
+			acc := l.AccountID
+			out[i].AccountID = &acc
+		}
 		net += n
 		groupNet[l.VatBp] += n
 	}
@@ -333,21 +354,6 @@ func (in *invoiceInput) validate(db DB) (fieldErrors, *Customer, error) {
 	if len(in.Lines) > 100 {
 		v.add("lines", "An invoice may have at most 100 lines.")
 	}
-	for i, l := range in.Lines {
-		key := func(f string) string { return "lines." + strconv.Itoa(i) + "." + f }
-		if strings.TrimSpace(l.Description) == "" {
-			v.add(key("description"), "Describe the line.")
-		}
-		if l.Quantity <= 0 || l.Quantity > 1_000_000 {
-			v.add(key("quantity"), "Use a whole quantity from 1 to 1000000.")
-		}
-		if l.UnitPrice < 0 || l.UnitPrice > maxAmount {
-			v.add(key("unitPrice"), "Enter a price that is not negative.")
-		}
-		if !validVatBp(l.VatBp) {
-			v.add(key("vatBp"), "Use 0, 12, 15 or 25 percent.")
-		}
-	}
 	return v, cust, nil
 }
 
@@ -360,9 +366,9 @@ func saveLines(db DB, id int64, lines []InvoiceLine) error {
 		if code == "" {
 			code = vatCodeForBp(l.VatBp)
 		}
-		if _, err := db.Exec(`INSERT INTO invoice_lines(invoice_id,line_no,description,quantity,unit_price,vat_bp,net,vat,vat_code,account_id)
-VALUES(?,?,?,?,?,?,?,?,?,(SELECT id FROM accounts WHERE code=?))`,
-			id, i+1, l.Description, l.Quantity, l.UnitPrice, l.VatBp, l.Net, l.Vat, code, codeRevenue); err != nil {
+		if _, err := db.Exec(`INSERT INTO invoice_lines(invoice_id,line_no,description,quantity,unit_price,vat_bp,net,vat,vat_code,unit,discount_bp,product_id,account_id)
+VALUES(?,?,?,?,?,?,?,?,?,?,?,?,COALESCE(?,(SELECT id FROM accounts WHERE code=?)))`,
+			id, i+1, l.Description, l.Quantity, l.UnitPrice, l.VatBp, l.Net, l.Vat, code, l.Unit, l.DiscountBp, l.ProductID, l.AccountID, codeRevenue); err != nil {
 			return err
 		}
 	}
@@ -374,14 +380,18 @@ func createInvoice(c *Ctx) (any, error) {
 	if err := c.decode(&in); err != nil {
 		return nil, err
 	}
-	v, _, err := in.validate(c.db)
+	v, cust, err := in.validate(c.db)
+	if err != nil {
+		return nil, err
+	}
+	resolved, warnings, err := resolveLines(c, in.Lines, cust, v)
 	if err != nil {
 		return nil, err
 	}
 	if e := v.err(); e != nil {
 		return nil, e
 	}
-	lines, net, vat := priced(in.Lines)
+	lines, net, vat := priceLines(resolved)
 	res, err := c.db.Exec(`INSERT INTO invoices(kind,customer_id,issue_date,due_date,currency,rate_ppm,status,net,vat,gross,note,created_by,created_at,updated_at)
 VALUES('invoice',?,?,?,?,?,'draft',?,?,?,?,?,?,?)`, in.CustomerID, in.IssueDate, in.DueDate, in.Currency, in.RatePpm, net, vat, net+vat, in.Note, c.user.ID, c.stamp(), c.stamp())
 	if err != nil {
@@ -395,7 +405,7 @@ VALUES('invoice',?,?,?,?,?,'draft',?,?,?,?,?,?,?)`, in.CustomerID, in.IssueDate,
 		return nil, err
 	}
 	c.status = 201
-	return loadInvoice(c.db, id, c.today)
+	return withWarnings(loadInvoice(c.db, id, c.today))(warnings)
 }
 
 func updateInvoice(c *Ctx) (any, error) {
@@ -414,19 +424,26 @@ func updateInvoice(c *Ctx) (any, error) {
 	if cur.Status != "draft" {
 		return nil, fail(409, "notDraft", "Only a draft invoice can be edited.")
 	}
+	if c.user.Role == "sales" && !ownDraft(c.db, id, c.user.ID) {
+		return nil, fail(403, "notYours", "A sales user edits only their own drafts.")
+	}
 	if in.Revision != cur.Revision {
 		p := fail(409, "conflict", "Someone else changed this draft. Review their version before saving.").(*Problem)
 		p.Current = cur
 		return nil, p
 	}
-	v, _, err := in.validate(c.db)
+	v, cust, err := in.validate(c.db)
+	if err != nil {
+		return nil, err
+	}
+	resolved, warnings, err := resolveLines(c, in.Lines, cust, v)
 	if err != nil {
 		return nil, err
 	}
 	if e := v.err(); e != nil {
 		return nil, e
 	}
-	lines, net, vat := priced(in.Lines)
+	lines, net, vat := priceLines(resolved)
 	if _, err := c.db.Exec(`UPDATE invoices SET customer_id=?,issue_date=?,due_date=?,currency=?,rate_ppm=?,net=?,vat=?,gross=?,note=?,version=version+1,updated_at=? WHERE id=?`,
 		in.CustomerID, in.IssueDate, in.DueDate, in.Currency, in.RatePpm, net, vat, net+vat, in.Note, c.stamp(), id); err != nil {
 		return nil, err
@@ -437,7 +454,7 @@ func updateInvoice(c *Ctx) (any, error) {
 	if err := c.audit("invoice.update", "invoice", id, "draft edited"); err != nil {
 		return nil, err
 	}
-	return loadInvoice(c.db, id, c.today)
+	return withWarnings(loadInvoice(c.db, id, c.today))(warnings)
 }
 
 func deleteInvoice(c *Ctx) (any, error) {
@@ -451,6 +468,9 @@ func deleteInvoice(c *Ctx) (any, error) {
 	}
 	if cur.Status != "draft" {
 		return nil, fail(409, "notDraft", "Only a draft invoice can be deleted. Issued invoices are credited instead.")
+	}
+	if c.user.Role == "sales" && !ownDraft(c.db, id, c.user.ID) {
+		return nil, fail(403, "notYours", "A sales user deletes only their own drafts.")
 	}
 	if _, err := c.db.Exec(`DELETE FROM invoice_lines WHERE invoice_id=?`, id); err != nil {
 		return nil, err
@@ -552,7 +572,8 @@ VALUES(?,'credit_note',?,?,?,?,?,'issued',?,?,?,?,?,?,?,?)`, number, inv.Custome
 	cid, _ := res.LastInsertId()
 	neg := make([]InvoiceLine, len(inv.Lines))
 	for i, l := range inv.Lines {
-		neg[i] = InvoiceLine{Description: l.Description, Quantity: -l.Quantity, UnitPrice: l.UnitPrice, VatBp: l.VatBp, Net: -l.Net, Vat: -l.Vat}
+		neg[i] = InvoiceLine{Description: l.Description, Quantity: -l.Quantity, UnitPrice: l.UnitPrice, VatBp: l.VatBp, Net: -l.Net, Vat: -l.Vat, VatCode: l.VatCode,
+			Unit: l.Unit, DiscountBp: l.DiscountBp, ProductID: l.ProductID, AccountID: l.AccountID}
 	}
 	if err := saveLines(c.db, cid, neg); err != nil {
 		return nil, err

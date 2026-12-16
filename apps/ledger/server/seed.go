@@ -157,6 +157,9 @@ func seedAll(db DB, today time.Time, size seedSize) error {
 	if size.empty {
 		return nil
 	}
+	if err := seedProducts(db, ids, scale, rand.New(rand.NewSource(20260213))); err != nil {
+		return err
+	}
 	span := int(today.Sub(first).Hours() / 24)
 	randomDay := func() time.Time { return first.AddDate(0, 0, rng.Intn(span+1)) }
 
