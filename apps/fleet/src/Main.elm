@@ -17,12 +17,14 @@ import Lists
 import Live
 import LiveRefresh exposing (loadCount)
 import Navigation
+import Notices
 import Page.Dashboard as PageDashboard
 import Page.Exceptions as PageExceptions
 import Page.Order as PageOrder
 import Page.OrderForm as PageOrderForm
 import Page.SignIn as PageSignIn
 import Preferences
+import Reset exposing (expireFailure, expireOnMaybe, forgetLists)
 import Route exposing (Route)
 import RoutePages
 import Task
@@ -87,6 +89,7 @@ init flags url key =
       , guard = LeaveGuard.initAt "leave-dialog" key Route.target url
       , flash = Nothing
       , live = Live.init
+      , notices = Notices.init
       }
     , Cmd.batch
         [ Api.get "/api/session" Api.userDecoder GotSession
@@ -354,6 +357,15 @@ update msg model =
         Tick now ->
             ( { model | now = now, settings = Settings.withNow now model.settings }, Cmd.none )
 
+        NoticesMsg inner ->
+            let
+                ( notices, cmd, go ) =
+                    Notices.update inner model.notices
+            in
+            ( { model | notices = notices }
+            , Cmd.batch [ Cmd.map NoticesMsg cmd, Maybe.map (Nav.pushUrl model.key) go |> Maybe.withDefault Cmd.none ]
+            )
+
         LiveMsg inner ->
             let
                 ( next, cmd, refresh ) =
@@ -366,39 +378,6 @@ update msg model =
 follow : Browser.UrlRequest -> Model -> ( Model, Cmd Msg )
 follow request model =
     AppShell.follow request model.shell |> Tuple.mapBoth (\shell -> { model | shell = shell }) (Cmd.map ShellMsg)
-
-
-expireOnMaybe : Maybe Failure -> Model -> Model
-expireOnMaybe failure model =
-    Maybe.map (\f -> expireFailure f model) failure |> Maybe.withDefault model
-
-
-expireFailure : Failure -> Model -> Model
-expireFailure failure model =
-    if failure.status == 401 then
-        { model | session = Remote.Failed (Api.failureProblem failure), signInFailure = Just failure }
-
-    else
-        model
-
-
-{-| Nothing the last user loaded stays: sign-out and the demo switch start from empty lists.
--}
-forgetLists : Model -> Model
-forgetLists model =
-    { model
-        | dashboard = PageDashboard.init
-        , orders = Lists.init (Kinds.orders Time.utc model.now)
-        , vehicles = Lists.init Kinds.vehicles
-        , routes = RoutePages.init
-        , exceptions = PageExceptions.init model.seed
-        , exceptionCount = Nothing
-        , driver = DriverPages.init
-        , order = Nothing
-        , orderForm = Nothing
-        , flash = Nothing
-        , live = Live.init
-    }
 
 
 signedIn : User -> Model -> ( Model, Cmd Msg )
@@ -423,6 +402,7 @@ signedIn user model =
     ( entered
     , Cmd.batch
         [ load
+        , Cmd.map NoticesMsg (Tuple.second (Notices.load model.notices))
         , if canSeeExceptions user then
             loadCount
 

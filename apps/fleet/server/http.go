@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -27,7 +28,17 @@ type Server struct {
 	store  *Store
 	public string
 	demo   bool
-	now    func() time.Time
+	clock  func() time.Time
+	// pinned is set only while the day roll catches up a day that has passed (dayroll.go).
+	pinned atomic.Pointer[time.Time]
+}
+
+// now is the server clock; the day roll pins it to the morning of a day it is rebuilding.
+func (s *Server) now() time.Time {
+	if p := s.pinned.Load(); p != nil {
+		return *p
+	}
+	return s.clock()
 }
 
 type user struct {
@@ -171,7 +182,7 @@ func (s *Server) newApp(database string, files fs.FS) error {
 
 // openServer opens the database (never reset) and registers the routes.
 func openServer(database, public string, now func() time.Time, demo bool) (*Server, error) {
-	s := &Server{public: public, demo: demo, now: now}
+	s := &Server{public: public, demo: demo, clock: now}
 	if err := s.newApp(database, os.DirFS(public)); err != nil {
 		return nil, err
 	}

@@ -20,6 +20,7 @@ import Klar.Theme as Theme
 import Lists
 import Live
 import Navigation
+import Notices
 import Page.Dashboard as PageDashboard
 import Page.Exceptions as PageExceptions
 import Page.Order as PageOrder
@@ -58,6 +59,7 @@ type alias Model =
     , guard : LeaveGuard.Guard () String
     , flash : Maybe String
     , live : Live.Model
+    , notices : Notices.Model
     }
 
 
@@ -91,6 +93,7 @@ type Msg
     | SetDensity Theme.Density
     | Tick Time.Posix
     | LiveMsg Live.Msg
+    | NoticesMsg Notices.Msg
 
 
 context : Model -> Context

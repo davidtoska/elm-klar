@@ -130,6 +130,9 @@ func (c *Ctx) publish(r routeRow) error {
 	if _, err := c.db.Exec("UPDATE routes SET published_at=? WHERE id=?", stamp(c.now()), r.ID); err != nil {
 		return err
 	}
+	if err := notifyRoutePublished(c.db, r.ID, c.now()); err != nil {
+		return err
+	}
 	for _, s := range p.Stops {
 		if err := recordMessage(c.db, s.OrderID, "planned", c.now(), "routePublished", msgArgs{EstimateMin: -1}); err != nil {
 			return err

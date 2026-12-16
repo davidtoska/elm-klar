@@ -45,6 +45,8 @@ func (s *Server) registerTable() {
 	s.write("PUT /api/session/password", anySignedIn, s.changePassword)
 	s.read("GET /api/rules", anySignedIn, s.rules)
 	s.read("GET /api/changes", anySignedIn, s.changes)
+	s.read("GET /api/notifications", anySignedIn, s.notificationList)
+	s.write("POST /api/notifications/read", anySignedIn, s.notificationRead)
 	s.read("GET /api/orders", "order.read", s.orderList)
 	s.read("GET /api/orders/export.csv", "export.csv", s.orderExport)
 	s.read("GET /api/vehicles/export.csv", "export.csv", s.vehicleExport)

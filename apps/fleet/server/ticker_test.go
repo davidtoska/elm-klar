@@ -13,7 +13,7 @@ import (
 func TestSimulate300StepsKeepsInvariants(t *testing.T) {
 	app := newServer(t)
 	clock := testNow
-	app.srv.now = func() time.Time { return clock }
+	app.srv.clock = func() time.Time { return clock }
 	rng := rand.New(rand.NewPCG(7, 19))
 	before := app.one("SELECT COALESCE(MAX(id),0) FROM klar_audit")
 	stopsBefore := app.one("SELECT COUNT(*) FROM stops WHERE status IN ('delivered','failed')")
@@ -47,7 +47,7 @@ func TestSimulate300StepsKeepsInvariants(t *testing.T) {
 func TestSimulateLeavesRecentlyTouchedAlone(t *testing.T) {
 	app := newServer(t)
 	clock := testNow
-	app.srv.now = func() time.Time { return clock }
+	app.srv.clock = func() time.Time { return clock }
 	if _, err := app.store.db.Exec(`INSERT INTO klar_audit(at,user_id,user_name,action,entity,entity_id,summary,detail)
 		SELECT ?,1,'Dana','route.update','route',id,'touched','{}' FROM routes`, stamp(clock.Add(-time.Minute))); err != nil {
 		t.Fatal(err)

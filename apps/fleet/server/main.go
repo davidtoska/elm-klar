@@ -85,6 +85,14 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	if o.demo && o.simulate {
+		began := time.Now()
+		if err := srv.rollForward(now()); err != nil {
+			log.Printf("day roll: %v", err)
+		} else if took := time.Since(began); took > time.Second {
+			fmt.Printf("Rolled the database to today in %s\n", took.Round(time.Millisecond))
+		}
+	}
 	fmt.Printf("Fleet ready at http://%s\n", listener.Addr())
 	if o.demo && o.simulate {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

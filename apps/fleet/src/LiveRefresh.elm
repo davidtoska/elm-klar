@@ -11,6 +11,7 @@ import Api.Exceptions as ApiExceptions
 import Klar.Remote as Remote
 import Lists
 import Live
+import Notices
 import Page.Dashboard as PageDashboard
 import Page.Exceptions as PageExceptions
 import Page.Order as PageOrder
@@ -43,6 +44,11 @@ step inner model =
     ( next
     , Cmd.batch
         [ Cmd.map LiveMsg cmd
+        , if List.member "notification" out.entities then
+            Cmd.map NoticesMsg (Tuple.second (Notices.load model.notices))
+
+          else
+            Cmd.none
         , if List.member "exception" out.entities then
             loadCount
 

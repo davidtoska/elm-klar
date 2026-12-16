@@ -100,7 +100,7 @@ func TestSignInThrottle(t *testing.T) {
 	expect(t, c.send("POST", "/api/session", map[string]string{"email": "mona@fleet.test", "password": "fleet-mechanic-1"}, ""), 429)
 	expect(t, c.send("POST", "/api/session", map[string]string{"email": "viewer@fleet.test", "password": "fleet-viewer-1"}, ""), 200)
 	// A minute later the lock is gone.
-	app.srv.now = func() time.Time { return testNow.Add(61 * time.Second) }
+	app.srv.clock = func() time.Time { return testNow.Add(61 * time.Second) }
 	expect(t, c.send("POST", "/api/session", map[string]string{"email": "mona@fleet.test", "password": "fleet-mechanic-1"}, ""), 200)
 }
 

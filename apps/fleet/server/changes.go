@@ -36,6 +36,14 @@ func (s *Server) changes(c *Ctx) (any, error) {
 		}
 		entities = append(entities, e)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if fresh, err := newNotifications(c.db, c.u.ID, since); err != nil {
+		return nil, err
+	} else if fresh {
+		entities = append(entities, "notification")
+	}
 	out["entities"] = entities
-	return out, rows.Err()
+	return out, nil
 }

@@ -207,3 +207,14 @@ where, workaround. Slice 1 and 2 only; extend as the app grows.
 - `GET /api/changes?since=` answers `{latest, now, entities}` where entities are the distinct `klar_audit.entity` values after `since`. Notifications are not written yet (F20).
 - Client: `Live.elm` (poll every 10 s while visible and not paused, Live/Paused button in the top bar, stale banner after 3 failures), `LiveRefresh.elm` (entity to page refresh). Not refreshed: the sequence editor, the order form, the driver's run sheet (they hold drafts or state).
 - Form.query: the KLAR GAP comment in `Page.OrderForm.react` is removed; the page already used it, and it is the documented hook.
+
+## F20 (B23)
+
+- The server clock is now a method (`Server.now()`) over `Server.clock`; the day roll pins it to the morning of a day it rebuilds. Tests set `app.srv.clock`, not `now`.
+- A day that has passed cannot go through the handlers (they stamp the time of now, every stop would be late), so the runs of past days and the stops of today due before now are written by SQL in `dayroll_runs.go`; planning, publishing and creating orders still go through the handlers as System.
+- The seed's shifts are as long as the route (3 to 4 hours), so a shift can end before the demo clock's 10:30. The fixture "published route with a planned shift" therefore sets the shift of the chosen route to planned even if it has ended (it prefers one that has not).
+- Planned routes on the small seed have few stops (1 to 6), so `late_stops` is mostly 0; the fixture "a draft tomorrow" prefers a route with late stops and otherwise reverts the biggest published route to draft. On a Sunday the roll plans nothing (no shifts), so the Oslo fixtures cannot hold then.
+- Failed stops of rolled days open an exception; `resolveStale` keeps at most 6 open per depot (resolution `returnToSender` and the order `returned` for failed deliveries).
+- Notifications use the audit time of the `since` row to decide whether the feed names `notification` (no audit row per notification).
+- Main.elm is 577 lines: `expireFailure`, `expireOnMaybe` and `forgetLists` moved to `Reset.elm`.
+- Browser case: `scripts/browser-notices.test.mjs` (add to `browserTests` in apps.json).

@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log"
 	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
@@ -34,6 +35,8 @@ type simulator struct {
 	s      *Server
 	userID int64
 	token  string
+	// reserved is the route the day roll keeps published for the demo (dayroll_keep.go).
+	reserved int64
 }
 
 func (s *Server) newSimulator() (*simulator, error) {
@@ -89,6 +92,9 @@ func (s *Server) runTicker(ctx context.Context, every time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
+			if err := s.rollForward(s.now()); err != nil {
+				log.Printf("day roll: %v", err)
+			}
 			_ = sim.step(s.now(), rng)
 		}
 	}

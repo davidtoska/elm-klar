@@ -129,8 +129,10 @@ func openException(db querier, kind string, refs excRefs, now time.Time) (id int
 	if err != nil {
 		return 0, false, err
 	}
-	id, err = res.LastInsertId()
-	return id, true, err
+	if id, err = res.LastInsertId(); err != nil {
+		return 0, false, err
+	}
+	return id, true, notifyExceptionOpened(db, id, now)
 }
 
 func mustDate(day string) time.Time {

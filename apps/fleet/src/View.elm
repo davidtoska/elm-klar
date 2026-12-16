@@ -23,6 +23,7 @@ import Klar.Spinner as Spinner
 import Klar.Theme as Theme
 import Live
 import Navigation
+import Notices
 import Page.Dashboard as PageDashboard
 import Page.Exceptions as PageExceptions
 import Page.NoAccess as PageNoAccess
@@ -115,7 +116,7 @@ appFrame model user =
          , AppShell.userRole (Copy.role ctx.locale user.role)
          , AppShell.sidebar (AppShell.sideNav ShellMsg [ SideNav.entries (navigation ctx model.session model.exceptionCount), SideNav.settings model.settings ] model.shell)
          , AppShell.pageTitle (pageName model)
-         , AppShell.overlays (orderOverlays model ctx ++ [ LeaveGuard.view GuardMsg [ LeaveGuard.settings model.settings ] model.guard ])
+         , AppShell.overlays (orderOverlays model ctx ++ [ LeaveGuard.view GuardMsg [ LeaveGuard.settings model.settings ] model.guard, Overlay.map NoticesMsg (Notices.overlay ctx model.notices) ])
          ]
             ++ (case RoutePages.shortcutAttribute model.route model.routes of
                     Just keys ->
@@ -124,7 +125,7 @@ appFrame model user =
                     Nothing ->
                         []
                )
-            ++ Navigation.chrome ctx { onLocale = SetLocale, onSignOut = RequestSignOut, live = Live.mark ctx LiveMsg model.live, stale = Live.staleNotice ctx model.live }
+            ++ Navigation.chrome ctx { onLocale = SetLocale, onSignOut = RequestSignOut, live = Html.div [ Html.Attributes.style "display" "flex", Html.Attributes.style "gap" "0.5rem", Html.Attributes.style "align-items" "center" ] [ Notices.bell ctx NoticesMsg model.notices, Live.mark ctx LiveMsg model.live ], stale = Live.staleNotice ctx model.live }
             ++ menu
         )
         -- Keyed by the page's address: a page never reuses the DOM of another, so an event of the
