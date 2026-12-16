@@ -421,6 +421,14 @@ details settings e =
                     _ ->
                         []
                )
+            ++ (if e.bankAccountId > 0 then
+                    [ DescriptionList.html (Words.bankLine locale)
+                        (Link.view [ Link.settings settings ] (Link.internal (Route.href (Route.Reconcile e.bankAccountId))) e.bankLine)
+                    ]
+
+                else
+                    []
+               )
         )
 
 

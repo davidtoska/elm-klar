@@ -10,6 +10,7 @@ import Context exposing (Context)
 import Copy
 import Copy.Bank as Bank
 import Copy.Reconcile as T
+import Copy.ReconcileParts as P
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Json.Encode as Encode
@@ -25,7 +26,7 @@ import Klar.Link as Link
 import Klar.ListItem as ListItem
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Money as Money
-import Klar.Overlay exposing (Overlay)
+import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.Progress as Progress
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
@@ -38,6 +39,7 @@ import Klar.Text as Text
 import Klar.Theme as Theme
 import Klar.Toast as Toast
 import Ledger.Suggest as Suggest
+import Page.ReconcileDialog as Dialog
 import Page.ReconcileTypes exposing (Model, Msg(..), lineOf, rowId)
 import Route
 import Ui exposing (Effect(..))
@@ -58,6 +60,7 @@ overlays settings model =
                     ( 0, "" )
     in
     [ Toast.view ToastMsg [ Toast.settings settings ] model.toasts
+    , Overlay.map DialogMsg (Dialog.overlay settings model.dialog)
     , ConfirmDialog.view ConfirmMsg
         [ ConfirmDialog.message (T.acceptExactMessage locale count sum)
         , ConfirmDialog.confirmLabel (T.confirmLabel locale)
@@ -355,8 +358,17 @@ suggestionsView context model line =
                         List.indexedMap (suggestionCard settings canWrite model.busy line) suggestions
                 )
             ++ (if canWrite then
-                    [ Layout.row [ Layout.gap 3 ]
+                    [ Layout.row [ Layout.gap 3, Layout.wrap ]
                         [ Button.view
+                            [ Button.secondary, Button.id "reconcile-create", Button.ariaDisabled model.busy, Button.onClick (OpenDialog Dialog.Creating), Button.settings settings ]
+                            (P.create locale ++ " (c)")
+                        , Button.view
+                            [ Button.secondary, Button.id "reconcile-split", Button.ariaDisabled model.busy, Button.onClick (OpenDialog Dialog.Splitting), Button.settings settings ]
+                            (P.split locale ++ " (s)")
+                        , Button.view
+                            [ Button.secondary, Button.id "reconcile-find", Button.ariaDisabled model.busy, Button.onClick (OpenDialog Dialog.Finding), Button.settings settings ]
+                            (P.find locale ++ " (f)")
+                        , Button.view
                             [ Button.secondary, Button.id "reconcile-ignore", Button.ariaDisabled model.busy, Button.onClick IgnoreSelected, Button.settings settings ]
                             (T.ignore locale ++ " (i)")
                         ]
@@ -380,6 +392,11 @@ suggestionCard settings canWrite busy line index s =
                 , Text.caption (T.postsLink locale)
                 ]
 
+            else if s.kind == "transfer" then
+                [ Text.paragraph (P.transferNote locale s.otherAccount (Ui.date settings s.otherDate) s.otherText)
+                , Text.caption (P.postsTransfer locale)
+                ]
+
             else
                 List.map
                     (\inv ->
@@ -392,9 +409,21 @@ suggestionCard settings canWrite busy line index s =
                     s.invoices
                     ++ [ Text.caption (T.postsPayment locale "1920") ]
                     ++ differenceNote settings s
+                    ++ (if s.impliedRatePpm > 0 then
+                            [ Text.caption (P.foreignNote locale (impliedRate s.impliedRatePpm)) ]
+
+                        else
+                            []
+                       )
     in
     Card.view
-        [ Card.title (T.badge locale s.badge (List.length s.invoices))
+        [ Card.title
+            (if s.kind == "transfer" then
+                P.badgeTransfer locale
+
+             else
+                T.badge locale s.badge (List.length s.invoices)
+            )
         , Card.headingLevel 3
         , Card.id ("reconcile-suggestion-" ++ String.fromInt (index + 1))
         , Card.subtitle (T.scoreText locale s.score)
@@ -423,11 +452,31 @@ suggestionCard settings canWrite busy line index s =
                             ]
                         ]
 
+                    else if Money.toMinor s.difference > 0 && canWrite then
+                        [ Button.view
+                            [ Button.secondary
+                            , Button.id ("reconcile-accept-advance-" ++ String.fromInt (index + 1))
+                            , Button.loading busy
+                            , Button.onClick (AcceptAdvance (index + 1))
+                            , Button.settings settings
+                            ]
+                            (P.settleAdvance locale)
+                        ]
+
                     else
                         []
                    )
             )
         ]
+
+
+impliedRate : Int -> String
+impliedRate ppm =
+    let
+        thousandths =
+            round (toFloat ppm / 1000)
+    in
+    String.fromInt (thousandths // 1000) ++ "." ++ String.padLeft 3 '0' (String.fromInt (modBy 1000 thousandths))
 
 
 differenceNote : Settings -> Suggestion -> List (Html Msg)

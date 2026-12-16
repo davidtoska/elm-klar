@@ -16,8 +16,7 @@ import Copy.JournalNew as Text_
 import Dict
 import Html exposing (Html)
 import Html.Attributes as Attr
-import Html.Events
-import Json.Decode as Decode exposing (Decoder)
+import Json.Decode as Decode
 import Klar
 import Klar.Button as Button
 import Klar.Card as Card
@@ -677,30 +676,6 @@ subscriptions settings model =
     Shortcut.subscription ShortcutMsg (shortcuts settings) model.shortcuts
 
 
-{-| KLAR GAP: on a focused cell that is not being edited the grid answers Mod+Enter and
-Mod+Shift+Enter with "a key that goes nowhere" and prevents the default, so `Shortcut` (which
-ignores a key whose default was prevented) never sees them. This handler takes exactly those
-keys, and only when the default was prevented, so a key the shortcut already handled (a cell
-being edited) is not handled twice.
--}
-swallowedSave : Decoder Msg
-swallowedSave =
-    Decode.map5
-        (\prevented key ctrl meta shift ->
-            if prevented && key == "Enter" && (ctrl || meta) then
-                Decode.succeed (Save shift)
-
-            else
-                Decode.fail "not a swallowed save key"
-        )
-        (Decode.field "defaultPrevented" Decode.bool)
-        (Decode.field "key" Decode.string)
-        (Decode.field "ctrlKey" Decode.bool)
-        (Decode.field "metaKey" Decode.bool)
-        (Decode.field "shiftKey" Decode.bool)
-        |> Decode.andThen identity
-
-
 
 -- VIEW
 
@@ -744,8 +719,7 @@ view settings model =
                     , exampleText = Sums.exampleText settings (currencyOf model) meta
                     }
                 , Sums.viewProblems settings FocusCell (problemsOf settings model)
-                , Html.div [ Html.Events.on "keydown" swallowedSave ]
-                    [ Grid.view GridMsg (gridAttributes settings model) model.grid ]
+                , Grid.view GridMsg (gridAttributes settings model) model.grid
                 , Sums.viewTotals settings (currencyOf model) (ratePpm model) (Lines.used rows |> List.map Tuple.second)
                 , Sums.viewPreview settings (currencyOf model) meta rows
                 , viewActions settings model

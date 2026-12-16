@@ -71,6 +71,7 @@ type alias SugInvoice =
     , dueDate : String
     , outstanding : Money
     , apply : Money
+    , invoiceCurrency : String
     }
 
 
@@ -85,6 +86,11 @@ type alias Suggestion =
     , entryMemo : String
     , difference : Money
     , acceptable : Bool
+    , otherLineId : Int
+    , otherDate : String
+    , otherText : String
+    , otherAccount : String
+    , impliedRatePpm : Int
     }
 
 
@@ -101,6 +107,10 @@ type alias Accepted =
 type Part
     = Pay Int Int
     | Link Int Int
+    | Transfer Int Int
+    | ToAccount { code : String, vat : String, memo : String } Int
+    | ToInvoice String Int
+    | Advance Int Int
 
 
 lineDecoder : Decoder Line
@@ -173,18 +183,36 @@ suggestionDecoder =
                     |> req "entryMemo" Decode.string
                     |> andMap (moneyIn "currency" "difference")
                     |> req "acceptable" Decode.bool
+                    |> optional "otherLineId" Decode.int 0
+                    |> optional "otherDate" Decode.string ""
+                    |> optional "otherText" Decode.string ""
+                    |> optional "otherAccount" Decode.string ""
+                    |> optional "impliedRatePpm" Decode.int 0
             )
 
 
 sugInvoiceDecoder : String -> Decoder SugInvoice
 sugInvoiceDecoder currency =
-    Decode.succeed SugInvoice
-        |> req "id" Decode.int
-        |> req "number" Decode.string
-        |> req "customerName" Decode.string
-        |> req "dueDate" Decode.string
-        |> andMap (amountIn currency "outstanding")
-        |> andMap (amountIn currency "apply")
+    Decode.oneOf [ Decode.field "invoiceCurrency" Decode.string, Decode.succeed "" ]
+        |> Decode.andThen
+            (\own ->
+                let
+                    c =
+                        if String.isEmpty own then
+                            currency
+
+                        else
+                            own
+                in
+                Decode.succeed SugInvoice
+                    |> req "id" Decode.int
+                    |> req "number" Decode.string
+                    |> req "customerName" Decode.string
+                    |> req "dueDate" Decode.string
+                    |> andMap (amountIn c "outstanding")
+                    |> andMap (amountIn c "apply")
+                    |> andMap (Decode.succeed own)
+            )
 
 
 amountIn : String -> String -> Decoder Money
@@ -229,6 +257,24 @@ encodePart part =
 
         Link entryId amount ->
             Encode.object [ ( "kind", Encode.string "existing" ), ( "entryId", Encode.int entryId ), ( "amount", Encode.int amount ) ]
+
+        Transfer other amount ->
+            Encode.object [ ( "kind", Encode.string "transfer" ), ( "otherLineId", Encode.int other ), ( "amount", Encode.int amount ) ]
+
+        ToAccount target amount ->
+            Encode.object
+                [ ( "kind", Encode.string "entry" )
+                , ( "accountCode", Encode.string target.code )
+                , ( "vatCode", Encode.string target.vat )
+                , ( "memo", Encode.string target.memo )
+                , ( "amount", Encode.int amount )
+                ]
+
+        ToInvoice number amount ->
+            Encode.object [ ( "kind", Encode.string "payment" ), ( "invoiceNumber", Encode.string number ), ( "amount", Encode.int amount ) ]
+
+        Advance customer amount ->
+            Encode.object [ ( "kind", Encode.string "advance" ), ( "customerId", Encode.int customer ), ( "amount", Encode.int amount ) ]
 
 
 encodeVersion : Int -> Encode.Value

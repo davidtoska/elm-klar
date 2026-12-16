@@ -14,27 +14,33 @@ import (
 
 // SugInvoice is one invoice a suggestion would settle, and by how much.
 type SugInvoice struct {
-	ID           int64  `json:"id"`
-	Number       string `json:"number"`
-	CustomerName string `json:"customerName"`
-	DueDate      string `json:"dueDate"`
-	Outstanding  int64  `json:"outstanding"`
-	Apply        int64  `json:"apply"`
+	ID              int64  `json:"id"`
+	Number          string `json:"number"`
+	CustomerName    string `json:"customerName"`
+	DueDate         string `json:"dueDate"`
+	Outstanding     int64  `json:"outstanding"`
+	Apply           int64  `json:"apply"`
+	InvoiceCurrency string `json:"invoiceCurrency"`
 }
 
 // Suggestion is one scored candidate for a bank line.
 type Suggestion struct {
-	Score       int          `json:"score"`
-	Kind        string       `json:"kind"`  // invoices | existing
-	Badge       string       `json:"badge"` // kid | number | invoices | name | ledger
-	Invoices    []SugInvoice `json:"invoices"`
-	EntryID     int64        `json:"entryId"`
-	EntryNumber string       `json:"entryNumber"`
-	EntryDate   string       `json:"entryDate"`
-	EntryMemo   string       `json:"entryMemo"`
-	Difference  int64        `json:"difference"`
-	Acceptable  bool         `json:"acceptable"`
-	Currency    string       `json:"currency"`
+	Score          int          `json:"score"`
+	Kind           string       `json:"kind"`  // invoices | existing
+	Badge          string       `json:"badge"` // kid | number | invoices | name | ledger
+	Invoices       []SugInvoice `json:"invoices"`
+	EntryID        int64        `json:"entryId"`
+	EntryNumber    string       `json:"entryNumber"`
+	EntryDate      string       `json:"entryDate"`
+	EntryMemo      string       `json:"entryMemo"`
+	Difference     int64        `json:"difference"`
+	Acceptable     bool         `json:"acceptable"`
+	Currency       string       `json:"currency"`
+	OtherLineID    int64        `json:"otherLineId"`
+	OtherDate      string       `json:"otherDate"`
+	OtherText      string       `json:"otherText"`
+	OtherAccount   string       `json:"otherAccount"`
+	ImpliedRatePpm int64        `json:"impliedRatePpm"`
 }
 
 // lineCtx is the bank line a suggestion is made for.
@@ -134,6 +140,11 @@ func suggest(db DB, ln *lineCtx) ([]Suggestion, error) {
 			add(Suggestion{Score: 90, Kind: "invoices", Badge: "number", Invoices: []SugInvoice{inv}, Acceptable: true})
 		}
 	}
+	foreign, err := suggestForeign(db, ln)
+	if err != nil {
+		return nil, err
+	}
+	out = append(out, foreign...)
 	existing, err := suggestExisting(db, ln)
 	if err != nil {
 		return nil, err
@@ -169,6 +180,11 @@ func suggest(db DB, ln *lineCtx) ([]Suggestion, error) {
 			}
 		}
 	}
+	transfers, err := suggestTransfer(db, ln)
+	if err != nil {
+		return nil, err
+	}
+	out = append(out, transfers...)
 	if out == nil {
 		out = []Suggestion{}
 	}

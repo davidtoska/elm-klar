@@ -37,7 +37,7 @@ func listBank(c *Ctx) (any, error) {
 		Sorts: map[string]string{"date": "b.txn_date", "amount": "b.amount", "description": "b.description COLLATE NOCASE"},
 		Sort:  "date", Desc: true, Key: "b.id",
 	}
-	l.Search(c.str("q"), "b.description", "b.reference", "b.kid", "b.counterparty")
+	searchWithAmount(l, c.str("q"), "b.amount", "b.description", "b.reference", "b.kid", "b.counterparty")
 	c.dateFilter(l, "b.txn_date")
 	if c.oneOf("status", "open", "matched", "ignored") {
 		l.Where("b.status = ?", c.str("status"))

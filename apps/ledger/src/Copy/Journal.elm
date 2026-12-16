@@ -1,6 +1,7 @@
 module Copy.Journal exposing
     ( account
     , auditTrail
+    , bankLine
     , baseTotal
     , copyToNew
     , credit
@@ -241,3 +242,8 @@ sourceName locale key =
 
         other ->
             other
+
+
+bankLine : Locale -> String
+bankLine locale =
+    Locale.pick locale { nb = "Banklinje", en = "Bank line" }

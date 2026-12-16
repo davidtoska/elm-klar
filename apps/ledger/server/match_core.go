@@ -8,10 +8,18 @@ import (
 // matchPart is one thing a bank line settles: a payment on an invoice (kind payment) or a
 // ledger entry that is already there (kind existing, which posts nothing).
 type matchPart struct {
-	Kind      string `json:"kind"`
-	InvoiceID int64  `json:"invoiceId"`
-	EntryID   int64  `json:"entryId"`
-	Amount    int64  `json:"amount"`
+	Kind       string `json:"kind"`
+	InvoiceID  int64  `json:"invoiceId"`
+	EntryID    int64  `json:"entryId"`
+	Amount     int64  `json:"amount"`
+	AccountID  int64  `json:"accountId"` // kind entry: the other side of the bank line
+	VatCode    string `json:"vatCode"`   // kind entry: the amount is gross, the code splits it
+	Memo       string `json:"memo"`
+	CustomerID int64  `json:"customerId"`  // kind advance: whose money it is, optional
+	OtherLine  int64  `json:"otherLineId"` // kind transfer: the opposite line on the other bank account
+	// The split modal types codes: an invoice number or an account code stands in for the id.
+	InvoiceNumber string `json:"invoiceNumber"`
+	AccountCode   string `json:"accountCode"`
 }
 
 // partFail collects the validation of one part under the key `parts.N`.
@@ -38,7 +46,11 @@ func matchCore(db DB, userID int64, at string, ln *lineCtx, parts []matchPart, b
 		return fieldErrors{"parts": "The parts add up to " + minor(sum) + ", the line is " + minor(ln.Amount) + "."}.err()
 	}
 	var firstPayment int64
-	for i, p := range parts {
+	for i := range parts {
+		if err := resolveTyped(db, i, &parts[i]); err != nil {
+			return err
+		}
+		p := parts[i]
 		var batchID any
 		if batch != 0 {
 			batchID = batch
@@ -52,13 +64,19 @@ func matchCore(db DB, userID int64, at string, ln *lineCtx, parts []matchPart, b
 				}
 				return err
 			}
-			if inv.Currency != ln.Currency {
-				return partFail(i, "The invoice currency ("+inv.Currency+") differs from the bank line ("+ln.Currency+").")
-			}
 			if p.Amount <= 0 {
 				return partFail(i, "Only incoming money settles an invoice.")
 			}
-			pid, err := payCore(db, userID, at, inv, ln.Date, p.Amount, nil, "date", ln.LedgerAccountID)
+			payAmount, bankBase := p.Amount, int64(0)
+			if inv.Currency != ln.Currency {
+				var msg string
+				if payAmount, bankBase, msg, err = foreignPart(db, ln, inv.Currency, inv.Outstanding, p.Amount); err != nil {
+					return err
+				} else if msg != "" {
+					return partFail(i, msg)
+				}
+			}
+			pid, err := payCoreFx(db, userID, at, inv, ln.Date, payAmount, nil, "date", ln.LedgerAccountID, bankBase)
 			if err != nil {
 				if pr, ok := err.(*Problem); ok && pr.Code == "validation" {
 					msg := "The payment does not fit."
@@ -105,6 +123,10 @@ func matchCore(db DB, userID int64, at string, ln *lineCtx, parts []matchPart, b
 				ln.ID, batchID, "existing", payment, p.EntryID, p.Amount, userID, at); err != nil {
 				return err
 			}
+		case "entry", "advance", "transfer":
+			if err := matchOtherPart(db, userID, at, ln, i, p, batchID); err != nil {
+				return err
+			}
 		default:
 			return partFail(i, "Unknown kind of part.")
 		}
@@ -124,18 +146,19 @@ func unmatchCore(db DB, userID int64, at string, ln *lineCtx) error {
 	if ln.Status != "matched" {
 		return fail(409, "notMatched", "This line is not matched.")
 	}
-	rows, err := db.Query(`SELECT kind,payment_id FROM bank_matches WHERE bank_txn_id=? ORDER BY id`, ln.ID)
+	rows, err := db.Query(`SELECT kind,payment_id,entry_id FROM bank_matches WHERE bank_txn_id=? ORDER BY id`, ln.ID)
 	if err != nil {
 		return err
 	}
 	type link struct {
 		kind    string
 		payment sql.NullInt64
+		entry   sql.NullInt64
 	}
 	var links []link
 	for rows.Next() {
 		var l link
-		if err := rows.Scan(&l.kind, &l.payment); err != nil {
+		if err := rows.Scan(&l.kind, &l.payment, &l.entry); err != nil {
 			rows.Close()
 			return err
 		}
@@ -143,11 +166,15 @@ func unmatchCore(db DB, userID int64, at string, ln *lineCtx) error {
 	}
 	rows.Close()
 	for _, l := range links {
-		if l.kind != "payment" || !l.payment.Valid {
-			continue
-		}
-		if err := reversePayment(db, userID, at, l.payment.Int64); err != nil {
-			return err
+		switch {
+		case l.kind == "payment" && l.payment.Valid:
+			if err := reversePayment(db, userID, at, l.payment.Int64); err != nil {
+				return err
+			}
+		case (l.kind == "entry" || l.kind == "transfer") && l.entry.Valid:
+			if err := reverseBankEntry(db, userID, at, l.entry.Int64, ln.ID, l.kind == "transfer"); err != nil {
+				return err
+			}
 		}
 	}
 	if _, err := db.Exec(`DELETE FROM bank_matches WHERE bank_txn_id=?`, ln.ID); err != nil {

@@ -1,4 +1,4 @@
-module Ledger.Suggest exposing (afterRemoval, move, nth, parts, retarget)
+module Ledger.Suggest exposing (afterRemoval, move, nth, parts, partsWithAdvance, retarget)
 
 {-| The pure parts of the reconciliation workbench: which line is selected after a key or an
 action, and which parts a suggestion sends. Nothing here knows a request or a view.
@@ -86,8 +86,16 @@ parts lineMinor suggestion =
         "existing" ->
             [ Link suggestion.entryId lineMinor ]
 
+        "transfer" ->
+            [ Transfer suggestion.otherLineId lineMinor ]
+
         _ ->
-            List.map (\inv -> Pay inv.id (Money.toMinor inv.apply)) suggestion.invoices
+            if suggestion.impliedRatePpm > 0 then
+                -- A foreign invoice paid in NOK: the part is what arrived, the server settles the invoice.
+                List.map (\inv -> Pay inv.id lineMinor) suggestion.invoices
+
+            else
+                List.map (\inv -> Pay inv.id (Money.toMinor inv.apply)) suggestion.invoices
 
 
 {-| Keep the selection when its line is still in the list, else take the first.
@@ -104,3 +112,10 @@ retarget ids selected =
 
         Nothing ->
             List.head ids
+
+
+{-| An overpayment: the invoices are settled and the rest of the line is a customer advance.
+-}
+partsWithAdvance : Int -> Suggestion -> List Part
+partsWithAdvance lineMinor suggestion =
+    parts lineMinor suggestion ++ [ Advance 0 (Money.toMinor suggestion.difference) ]

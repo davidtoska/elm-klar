@@ -20,13 +20,18 @@ suggestion kind acceptable invoiceIds =
     { score = 100
     , kind = kind
     , badge = "kid"
-    , invoices = List.map (\id -> { id = id, number = "INV-" ++ String.fromInt id, customerName = "A", dueDate = "2026-12-01", outstanding = nok 500, apply = nok 400 }) invoiceIds
+    , invoices = List.map (\id -> { id = id, number = "INV-" ++ String.fromInt id, customerName = "A", dueDate = "2026-12-01", outstanding = nok 500, apply = nok 400, invoiceCurrency = "" }) invoiceIds
     , entryId = 77
     , entryNumber = "JE-000077"
     , entryDate = "2026-12-01"
     , entryMemo = ""
     , difference = nok 0
     , acceptable = acceptable
+    , otherLineId = 0
+    , otherDate = ""
+    , otherText = ""
+    , otherAccount = ""
+    , impliedRatePpm = 0
     }
 
 

@@ -26,6 +26,13 @@ func registerPaymentTo(c *Ctx, inv *Invoice, date string, amount int64, bankTxn 
 // paid in parts. The bank arrives at the payment's rate; the difference is a base-only line on
 // fx_gain or fx_loss.
 func payCore(db DB, userID int64, at string, inv *Invoice, date string, amount int64, bankTxn *int64, errField string, bankAccount int64) (int64, error) {
+	return payCoreFx(db, userID, at, inv, date, amount, bankTxn, errField, bankAccount, 0)
+}
+
+// payCoreFx is payCore for money that arrived in NOK against a foreign-currency invoice: the bank
+// side is bankBase (NOK) instead of the amount at the invoice rate, and the difference to what
+// leaves the receivables is the exchange gain or loss. bankBase 0 means the invoice rate.
+func payCoreFx(db DB, userID int64, at string, inv *Invoice, date string, amount int64, bankTxn *int64, errField string, bankAccount, bankBaseOverride int64) (int64, error) {
 	v := fieldErrors{}
 	if inv.Kind != "invoice" || inv.Status != "issued" {
 		return 0, fail(409, "notPayable", "Only an issued, unpaid invoice can take a payment.")
@@ -74,6 +81,9 @@ func payCore(db DB, userID int64, at string, inv *Invoice, date string, amount i
 		release = inv.BaseClaim - inv.BaseSettle
 	}
 	bankBase := toBase(amount, inv.RatePpm)
+	if bankBaseOverride != 0 {
+		bankBase = bankBaseOverride
+	}
 	lines := []postLine{
 		{Account: bank, Debit: amount, BaseDebit: bankBase},
 		{Account: ar, Credit: amount, BaseCredit: release},

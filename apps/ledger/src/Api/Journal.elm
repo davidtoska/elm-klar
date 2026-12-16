@@ -70,6 +70,8 @@ type alias Entry =
     , reversedByNumber : String
     , lines : List EntryLine
     , trail : List Audit
+    , bankAccountId : Int
+    , bankLine : String
     }
 
 
@@ -143,4 +145,6 @@ entryDecoder =
                     |> req "reversedByNumber" Decode.string
                     |> req "lineItems" (Decode.list (entryLineDecoder code))
                     |> req "trail" (Decode.list auditDecoder)
+                    |> req "bankAccountId" Decode.int
+                    |> req "bankLine" Decode.string
             )

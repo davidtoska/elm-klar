@@ -83,7 +83,7 @@ func invoiceList(c *Ctx) *klar.List {
 			"gross": "i.gross*i.rate_ppm", "customer": "c.name COLLATE NOCASE", "status": "i.status"},
 		Sort: "issueDate", Desc: true, Key: "i.id",
 	}
-	l.Search(c.str("q"), "i.number", "c.name", "i.note")
+	searchWithAmount(l, c.str("q"), "i.gross", "i.number", "c.name", "i.note")
 	c.dateFilter(l, "i.issue_date")
 	if c.oneOf("status", "draft", "issued", "paid", "credited") {
 		l.Where("i.status = ?", c.str("status"))

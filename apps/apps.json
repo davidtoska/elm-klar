@@ -162,7 +162,8 @@
         "apps/ledger/scripts/browser-editor.test.mjs",
         "apps/ledger/scripts/browser-narrow.test.mjs",
         "apps/ledger/scripts/browser-bank.test.mjs",
-        "apps/ledger/scripts/browser-reconcile.test.mjs"
+        "apps/ledger/scripts/browser-reconcile.test.mjs",
+        "apps/ledger/scripts/browser-parts.test.mjs"
       ]
     },
     {

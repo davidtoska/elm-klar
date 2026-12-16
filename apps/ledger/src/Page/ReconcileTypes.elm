@@ -38,6 +38,7 @@ import Klar.Text as Text
 import Klar.Theme as Theme
 import Klar.Toast as Toast
 import Ledger.Suggest as Suggest
+import Page.ReconcileDialog as Dialog
 import Route
 import Ui exposing (Effect(..))
 
@@ -61,6 +62,7 @@ type alias Model =
     , busy : Bool
     , failure : Maybe Api.Failure
     , lastMatched : Maybe Int
+    , dialog : Dialog.Model
     }
 
 
@@ -84,6 +86,9 @@ type Msg
     | Reload
     | Move Int
     | AcceptNth Int
+    | AcceptAdvance Int
+    | OpenDialog Dialog.Mode
+    | DialogMsg Dialog.Msg
     | IgnoreSelected
     | RestoreSelected
     | UnmatchSelected

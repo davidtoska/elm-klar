@@ -13,6 +13,7 @@ import Context exposing (Context)
 import Copy
 import Copy.Bank as Bank
 import Copy.Reconcile as T
+import Copy.ReconcileParts as P
 import Html exposing (Html)
 import Html.Attributes as Attr
 import Json.Encode as Encode
@@ -41,6 +42,7 @@ import Klar.Text as Text
 import Klar.Theme as Theme
 import Klar.Toast as Toast
 import Ledger.Suggest as Suggest
+import Page.ReconcileDialog as Dialog
 import Page.ReconcileTypes as Types exposing (Kind(..), Msg(..), ids, lineOf, rowId)
 import Page.ReconcileView as View
 import Route
@@ -92,6 +94,7 @@ init seed account =
             , busy = False
             , failure = Nothing
             , lastMatched = Nothing
+            , dialog = Dialog.init seed
             }
     in
     ( model, Cmd.batch [ loadAccounts, loadExact account, loadLines model 1 ] )
@@ -269,6 +272,48 @@ update settings msg model =
 
                 _ ->
                     ( model, Cmd.none, NoEffect )
+
+        AcceptAdvance n ->
+            case ( model.status, lineOf model, Remote.toMaybe model.suggestions |> Maybe.andThen (\list -> List.drop (n - 1) list |> List.head) ) of
+                ( "open", Just line, Just suggestion ) ->
+                    act locale Matching line.id "match" (R.encodeMatch line.version (Suggest.partsWithAdvance (Money.toMinor line.amount) suggestion)) model
+
+                _ ->
+                    ( model, Cmd.none, NoEffect )
+
+        OpenDialog mode ->
+            case ( model.status, lineOf model ) of
+                ( "open", Just line ) ->
+                    let
+                        ( dialog, cmd ) =
+                            Dialog.open (openerOf mode) mode line model.dialog
+                    in
+                    ( { model | dialog = dialog }, Cmd.map DialogMsg cmd, NoEffect )
+
+                _ ->
+                    ( model, Cmd.none, NoEffect )
+
+        DialogMsg inner ->
+            let
+                ( dialog, cmd, outcome ) =
+                    Dialog.update settings inner model.dialog
+
+                next =
+                    { model | dialog = dialog }
+            in
+            case outcome of
+                Dialog.Stay ->
+                    ( next, Cmd.map DialogMsg cmd, NoEffect )
+
+                Dialog.SignedOut ->
+                    ( next, Cmd.map DialogMsg cmd, Unauthorized )
+
+                Dialog.Matched id detail ->
+                    let
+                        ( done, doneCmd, effect ) =
+                            acted locale Matching id (Ok detail) next
+                    in
+                    ( done, Cmd.batch [ Cmd.map DialogMsg cmd, doneCmd ], effect )
 
         IgnoreSelected ->
             case lineOf model of
@@ -469,6 +514,19 @@ update settings msg model =
             ( model, Cmd.none, NoEffect )
 
 
+openerOf : Dialog.Mode -> String
+openerOf mode =
+    case mode of
+        Dialog.Creating ->
+            "reconcile-create"
+
+        Dialog.Splitting ->
+            "reconcile-split"
+
+        Dialog.Finding ->
+            "reconcile-find"
+
+
 focusRow : Maybe Int -> Cmd Msg
 focusRow selected =
     case selected of
@@ -643,6 +701,9 @@ shortcuts settings =
     , key '3' (T.shortcutOther locale) (AcceptNth 3)
     , key '4' (T.shortcutOther locale) (AcceptNth 4)
     , key '5' (T.shortcutOther locale) (AcceptNth 5)
+    , key 'c' (P.shortcutCreate locale) (OpenDialog Dialog.Creating)
+    , key 's' (P.shortcutSplit locale) (OpenDialog Dialog.Splitting)
+    , key 'f' (P.shortcutFind locale) (OpenDialog Dialog.Finding)
     , key 'i' (T.shortcutIgnore locale) IgnoreSelected
     , key 'u' (T.shortcutUndo locale) UndoLast
     ]

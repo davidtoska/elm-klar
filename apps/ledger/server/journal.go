@@ -325,7 +325,7 @@ VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, number, h.Date, h.PeriodID, h.Memo, h.Curr
 			customer = h.CustomerID
 		}
 		if _, err := db.Exec(`INSERT INTO journal_lines(entry_id,line_no,account_id,debit,credit,base_debit,base_credit,memo,entry_date,customer_id,vat_code,vat_base,generated)
-VALUES(?,?,?,?,?,?,?,?,?,(SELECT ? FROM accounts WHERE id=? AND system_key='ar'),?,?,?)`,
+VALUES(?,?,?,?,?,?,?,?,?,(SELECT ? FROM accounts WHERE id=? AND system_key IN ('ar','customer_advance')),?,?,?)`,
 			id, i+1, l.Account, l.Debit, l.Credit, l.BaseDebit, l.BaseCredit, l.Memo, h.Date, customer, l.Account,
 			l.VatCode, l.VatBase, boolInt(l.Generated)); err != nil {
 			return 0, "", err
@@ -392,6 +392,9 @@ type Entry struct {
 	CreatedByID  int64       `json:"createdById"`
 	Rows         []EntryLine `json:"lineItems"`
 	Trail        []AuditRow  `json:"trail"`
+	// The bank line a reconciliation matched this entry to, when one did (plan S16).
+	BankAccountID int64  `json:"bankAccountId"`
+	BankLine      string `json:"bankLine"`
 }
 
 func loadEntry(db DB, id int64) (*Entry, error) {
@@ -424,6 +427,10 @@ FROM journal_lines l JOIN accounts a ON a.id=l.account_id WHERE l.entry_id=? ORD
 		e.Rows = append(e.Rows, l)
 	}
 	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	err = db.QueryRow(`SELECT b.bank_account_id,b.description FROM bank_matches m JOIN bank_transactions b ON b.id=m.bank_txn_id WHERE m.entry_id=? ORDER BY m.id LIMIT 1`, id).Scan(&e.BankAccountID, &e.BankLine)
+	if err != nil && err != sql.ErrNoRows {
 		return nil, err
 	}
 	e.Trail, err = trailOf(db, "journal", id)

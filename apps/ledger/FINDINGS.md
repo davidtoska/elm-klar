@@ -163,8 +163,8 @@ Format: what, where, workaround. Nothing in the library was changed.
 
 ## Slice S11, run B17
 
-27. **(answered in the library at c7f17302 or before: Mod+Enter no longer prevented, 7a444c59; the app's own workaround is replaced only where a later line says so) The grid prevents Mod+Enter and Mod+Shift+Enter on a focused cell that is not being edited, so `Shortcut` never sees them.**
-    Where: `Page.JournalNew.swallowedSave`. `Klar.DataGrid` treats "Mod+Enter" like an unbound Enter (a key that goes nowhere) and
+27. **(fixed in S16: the library answered at 7a444c59, `swallowedSave` is deleted and J1/J2 pass with Mod+Enter through `Shortcut` alone) The grid prevents Mod+Enter and Mod+Shift+Enter on a focused cell that is not being edited, so `Shortcut` never sees them.**
+    Where: `Page.JournalNew.swallowedSave` (removed). `Klar.DataGrid` treats "Mod+Enter" like an unbound Enter (a key that goes nowhere) and
     prevents its default, and `Klar.Shortcut` ignores a key whose default was prevented, even for a shortcut marked `inInputs`.
     While a cell is being edited the key reaches the shortcut. Workaround: a `keydown` handler on the element around the grid that
     acts only when `defaultPrevented` is already true (so a key the shortcut handled is not handled twice). Wanted: the grid leaves
@@ -211,3 +211,5 @@ Format: what, where, workaround. Nothing in the library was changed.
     the load and rate helpers sit in `Page.InvoiceForm`.
 40. **Clearing the device override leaves a 500 px window** (S14, test). `Emulation.clearDeviceMetricsOverride` after the 390 px sweep of `browser-narrow` leaves a 500 px headless window, where the shell shows initials and not the name, so the Norwegian case timed out waiting for "Kari Hansen" (a likely cause of the red run 36). The case now sets 1024 x 768 again. Wanted in `scripts/lib/browser.mjs`: a `page.resetViewport()` that restores what `browser()` started with.
 41. **UploadQueue (S14).** No gap found: `addImmediately` with the transfer started in `onAdd`, `Http.track` per ticket and a retry with the key of the first attempt worked as RECIPES 9 shows. An `UploadQueue.failed` row shows only the problem text, not the server field message, so the page draws the 422 fields in its own `Alert`.
+42. **Split rows are plain inputs, not a DataGrid (S16).** The plan wants a small `DataGrid` (amount, invoice number or account code, VAT code) in the split modal. The rows are three `TextInput`s per row with an add and a remove button, because a grid in a `Modal` needs its own focus and paste handling and the modal has three rows at most in practice; the logic (`Ledger.SplitParts`: `parseMinor`, `difference`, `toParts`) is pure and shared, so a grid can replace the inputs later. No library gap found.
+43. **The server resolves typed targets (S16).** A part may name an invoice by `invoiceNumber` or an account by `accountCode` instead of its id (`resolveTyped` in `match_parts.go`), so the split modal needs no list of accounts or invoices.
