@@ -1,8 +1,8 @@
 module Klar.Remote exposing
-    ( Remote(..), fromResult, map, map2, toMaybe, withDefault, isLoading, isLoaded, isFailed
+    ( Remote(..), fromResult, map, map2, map3, toMaybe, withDefault, isLoading, isLoaded, isFailed
     , Kept, refresh, settle, refreshWith, isRefreshing, isStale, staleProblem, loadedAt, staleIn
-    , Problem, problem, withTitle, withDetail, withCode, isRetryable
-    , title, detail, code, kind
+    , Problem, problem, withTitle, withDetail, withCode, withBody, isRetryable
+    , title, detail, code, kind, extension
     , Kind, network, timeout, server, notFound, forbidden, unauthorized, validation, conflict, tooManyRequests, unknown
     )
 
@@ -59,7 +59,7 @@ only the answer to the question that is shown, so that a late answer to an old
 question is dropped.
 
 Read the data with `toMaybe`, `withDefault` or `map`, which see refreshed data too,
-and combine two with `map2`. A `case` of your own on a `Remote` needs a branch for
+and combine two with `map2` (three with `map3`). A `case` of your own on a `Remote` needs a branch for
 `Kept` (or `toMaybe`): a `case` that only knows `Loaded` shows a skeleton while the
 data is refreshed.
 
@@ -92,10 +92,15 @@ already on the screen:
             _ ->
                 Remote.problem Remote.unknown
 
+When the backend answers with an RFC 9457 Problem (`application/problem+json`) that
+carries members of its own (a 409 with the `current` record, a bulk 422 with its
+`failures`), keep the body in the problem with `withBody` and read a member where it
+is drawn with `extension`, so a conflict can show what changed without asking again.
+
 
 # Remote data
 
-@docs Remote, fromResult, map, map2, toMaybe, withDefault, isLoading, isLoaded, isFailed
+@docs Remote, fromResult, map, map2, map3, toMaybe, withDefault, isLoading, isLoaded, isFailed
 
 
 # Refreshing and old data
@@ -105,12 +110,12 @@ already on the screen:
 
 # Problems
 
-@docs Problem, problem, withTitle, withDetail, withCode, isRetryable
+@docs Problem, problem, withTitle, withDetail, withCode, withBody, isRetryable
 
 
 # Reading a problem
 
-@docs title, detail, code, kind
+@docs title, detail, code, kind, extension
 
 
 # Kinds of problems
@@ -119,6 +124,8 @@ already on the screen:
 
 -}
 
+import Json.Decode as Decode exposing (Decoder)
+import Json.Encode as Encode
 import Klar.Locale as Locale exposing (Locale)
 import Time
 
@@ -268,10 +275,10 @@ unknown =
 
 
 {-| A failure, described for the user: a `Kind`, and optionally a title, an
-explanation and a technical code of your own. The type is opaque, so that fields
-can be added in a later version. Make one with `problem`, adjust it with
-`withTitle`, `withDetail` and `withCode`, and read it with `title`, `detail`,
-`code` and `kind`.
+explanation and a technical code of your own, and the JSON body of the answer. The
+type is opaque, so that fields can be added in a later version. Make one with
+`problem`, adjust it with `withTitle`, `withDetail`, `withCode` and `withBody`, and
+read it with `title`, `detail`, `code`, `kind` and `extension` (a member of the body).
 -}
 type Problem
     = Problem
@@ -279,6 +286,7 @@ type Problem
         , title : Maybe String
         , detail : Maybe String
         , code : Maybe String
+        , body : Maybe String
         , retrying : Bool
         }
 
@@ -291,7 +299,7 @@ the kind, in the language of the component that draws it.
 -}
 problem : Kind -> Problem
 problem k =
-    Problem { kind = k, title = Nothing, detail = Nothing, code = Nothing, retrying = False }
+    Problem { kind = k, title = Nothing, detail = Nothing, code = Nothing, body = Nothing, retrying = False }
 
 
 {-| What kind of problem it is.
@@ -337,6 +345,30 @@ detail locale (Problem value) =
 code : Problem -> Maybe String
 code (Problem value) =
     value.code
+
+
+{-| Reads one member of the body kept with `withBody`: the top-level member `name`,
+decoded with the decoder. `Nothing` when no body was kept, when the body is not an
+object or has no such member, or when the member does not decode. It reads any
+top-level member, the standard ones (`status`, `type`, `instance`) too; it is meant
+for the members of an RFC 9457 Problem that are your backend's own (its extension
+members), such as the record as it is now after a 409. A member deeper down is read
+with a decoder for the member that holds it.
+
+    -- the body of a 409: { "type": ..., "title": ..., "current": { ...the order... } }
+    case Remote.extension "current" orderDecoder problem of
+        Just current ->
+            -- show what changed between the order that was sent and `current`
+            viewConflict sent current
+
+        Nothing ->
+            ErrorState.view [] problem
+
+-}
+extension : String -> Decoder a -> Problem -> Maybe a
+extension name decoder (Problem value) =
+    value.body
+        |> Maybe.andThen (Decode.decodeString (Decode.field name decoder) >> Result.toMaybe)
 
 
 texts : Locale -> Kind -> ( String, String )
@@ -420,6 +452,43 @@ withDetail own (Problem value) =
 withCode : String -> Problem -> Problem
 withCode own (Problem value) =
     Problem { value | code = Just own }
+
+
+{-| Keeps the JSON body of the answer in the problem, so that members of an RFC 9457
+Problem beyond `title` and `detail` (`current` and `changedFields` of a 409, `failures`
+of a bulk 422) travel with it into the `Remote` or the form, and are read with
+`extension` where they are drawn. Without it a problem has no body and `extension`
+gives `Nothing`. The body changes nothing that components draw: set the title, the
+explanation and the code with `withTitle`, `withDetail` and `withCode` as before.
+
+Decode the body as a `Decode.value` next to your own Problem decoder, at the
+boundary where you build the problem. The problem keeps the body as its JSON text,
+so two problems compare equal with `==` exactly when their bodies are the same text:
+
+    toProblem : Int -> Decode.Value -> Remote.Problem
+    toProblem status body =
+        Remote.problem (kindOfStatus status)
+            |> Remote.withCode (String.fromInt status)
+            |> Remote.withBody body
+
+    kindOfStatus : Int -> Remote.Kind
+    kindOfStatus status =
+        if status == 409 then
+            Remote.conflict
+
+        else if status == 400 || status == 422 then
+            Remote.validation
+
+        else if status >= 500 then
+            Remote.server
+
+        else
+            Remote.unknown
+
+-}
+withBody : Decode.Value -> Problem -> Problem
+withBody body (Problem value) =
+    Problem { value | body = Just (Encode.encode 0 body) }
 
 
 {-| Whether trying again could help: network trouble, timeouts, server errors,
@@ -524,6 +593,31 @@ map2 combine left right =
 
                 _ ->
                     NotAsked
+
+
+{-| Combines three remotes, for a view that needs all three: an invoice, its customer
+and the company that sends it, in one `RemoteView`. The rules are those of `map2`,
+over all three: the data is there when all three are there; otherwise a failure wins
+(the first one, in the order of the arguments), then loading, then not asked. When any
+side is refreshed or old, so is the combination: refreshing while any is, old with
+the problem of the first old side, and loaded at the earliest of the times.
+
+    Remote.map3
+        (\invoice customer company ->
+            { invoice = invoice, customer = customer, company = company }
+        )
+        model.invoice
+        model.customer
+        model.company
+
+For more than three, combine into a record step by step with `map2`.
+
+-}
+map3 : (a -> b -> c -> d) -> Remote a -> Remote b -> Remote c -> Remote d
+map3 combine first second third =
+    -- map2 is associative in all its rules (first failure, loading over not asked,
+    -- refreshing and old joined with or, the first old side's problem, the earlier time)
+    map2 (<|) (map2 combine first second) third
 
 
 {-| The data and how fresh it is, when there is data. `fresh` is plain `Loaded`.

@@ -1,14 +1,17 @@
 module RemoteSettleTest exposing (suite)
 
 {-| `Remote.settle` takes an answer into the state without a time, `Remote.map2`
-combines two remotes, and the texts of a problem fit any request.
+and `Remote.map3` combine remotes, the texts
+of a problem fit any request, and a problem keeps the members of its body.
 -}
 
 import Expect
 import Fuzz exposing (Fuzzer)
+import Json.Decode as Decode
+import Json.Encode as Encode
 import Klar.Locale as Locale
 import Klar.Remote as Remote exposing (Remote(..))
-import Test exposing (Test, describe, fuzz, fuzz2, test)
+import Test exposing (Test, describe, fuzz, fuzz2, fuzz3, test)
 import Time
 
 
@@ -49,7 +52,9 @@ suite =
     describe "Remote"
         [ settle
         , map2
+        , map3
         , texts
+        , body
         ]
 
 
@@ -215,4 +220,164 @@ texts =
                     |> List.concatMap (\k -> [ Remote.problem k |> Remote.title Locale.en, Remote.problem k |> Remote.detail Locale.en |> Maybe.withDefault "" ])
                     |> List.filter (\text -> String.contains "form" (String.toLower text) || String.contains "field" (String.toLower text))
                     |> Expect.equal []
+        ]
+
+
+map3 : Test
+map3 =
+    describe "map3"
+        [ test "all three there: the combination" <|
+            \_ -> Remote.map3 (\a b c -> a + b + c) (Loaded 1) (Loaded 2) (Loaded 3) |> Expect.equal (Loaded 6)
+        , test "a failure wins over loading, which wins over not asked, wherever it is" <|
+            \_ ->
+                Expect.equal
+                    [ Failed failure, Failed failure, Loading, Loading, NotAsked ]
+                    [ Remote.map3 sum3 Loading (Loaded 1) (Failed failure)
+                    , Remote.map3 sum3 NotAsked (Failed failure) Loading
+                    , Remote.map3 sum3 NotAsked (Loaded 1) Loading
+                    , Remote.map3 sum3 (Remote.refresh (Loaded 1)) Loading NotAsked
+                    , Remote.map3 sum3 (Loaded 1) NotAsked (Loaded 2)
+                    ]
+        , test "the first failure wins" <|
+            \_ ->
+                Expect.equal [ Failed other, Failed failure ]
+                    [ Remote.map3 sum3 (Loaded 1) (Failed other) (Failed failure)
+                    , Remote.map3 sum3 (Failed failure) Loading (Failed other)
+                    ]
+        , test "old with the problem of the first old side, loaded at the earliest time" <|
+            \_ ->
+                Remote.map3 sum3
+                    (Remote.refreshWith Loading (Ok 1) (at 9000))
+                    (Remote.settle (Remote.refreshWith Loading (Ok 2) (at 7000)) (Err other))
+                    (Remote.settle (Remote.refreshWith Loading (Ok 3) (at 4000)) (Err failure))
+                    |> Expect.all
+                        [ Remote.staleProblem >> Expect.equal (Just other)
+                        , Remote.loadedAt >> Expect.equal (Just (at 4000))
+                        , Remote.toMaybe >> Expect.equal (Just 6)
+                        , Remote.isRefreshing >> Expect.equal False
+                        ]
+        , fuzz3 remoteFuzzer remoteFuzzer remoteFuzzer "the same as map2 nested, from either side" <|
+            \a b c ->
+                Expect.equal
+                    ( Remote.map3 triple a b c, Remote.map3 triple a b c )
+                    ( Remote.map2 (\( x, y ) z -> triple x y z) (Remote.map2 Tuple.pair a b) c
+                    , Remote.map2 (\x ( y, z ) -> triple x y z) a (Remote.map2 Tuple.pair b c)
+                    )
+        , fuzz3 remoteFuzzer remoteFuzzer remoteFuzzer "the data is there exactly when it is there on all sides" <|
+            \a b c ->
+                Remote.map3 triple a b c
+                    |> Remote.toMaybe
+                    |> Expect.equal (Maybe.map3 triple (Remote.toMaybe a) (Remote.toMaybe b) (Remote.toMaybe c))
+        , fuzz3 remoteFuzzer remoteFuzzer remoteFuzzer "refreshing and old are joined with or" <|
+            \a b c ->
+                let
+                    all3 =
+                        Remote.isLoaded a && Remote.isLoaded b && Remote.isLoaded c
+                in
+                Remote.map3 triple a b c
+                    |> Expect.all
+                        [ Remote.isRefreshing >> Expect.equal (all3 && (Remote.isRefreshing a || Remote.isRefreshing b || Remote.isRefreshing c))
+                        , Remote.isStale >> Expect.equal (all3 && (Remote.isStale a || Remote.isStale b || Remote.isStale c))
+                        ]
+        ]
+
+
+sum3 : Int -> Int -> Int -> Int
+sum3 a b c =
+    a + b + c
+
+
+triple : Int -> Int -> Int -> { a : Int, b : Int, c : Int }
+triple a b c =
+    { a = a, b = b, c = c }
+
+
+conflictBody : Encode.Value
+conflictBody =
+    Encode.object
+        [ ( "type", Encode.string "about:blank" )
+        , ( "title", Encode.string "Conflict" )
+        , ( "status", Encode.int 409 )
+        , ( "current", Encode.object [ ( "id", Encode.int 1042 ), ( "status", Encode.string "shipped" ) ] )
+        , ( "changedFields", Encode.list Encode.string [ "status" ] )
+        ]
+
+
+body : Test
+body =
+    describe "the body of a problem"
+        [ test "a member of the body is read with its decoder" <|
+            \_ ->
+                let
+                    p =
+                        Remote.problem Remote.conflict |> Remote.withBody conflictBody
+                in
+                Expect.equal
+                    [ Just [ "status" ], Just [ "shipped" ] ]
+                    [ Remote.extension "changedFields" (Decode.list Decode.string) p
+                    , Remote.extension "current" (Decode.field "status" Decode.string) p |> Maybe.map List.singleton
+                    ]
+        , test "no body, no such member, or a member that does not decode: Nothing" <|
+            \_ ->
+                Expect.equal [ Nothing, Nothing, Nothing, Nothing ]
+                    [ Remote.extension "current" Decode.value (Remote.problem Remote.conflict) |> Maybe.map (\_ -> ())
+                    , Remote.extension "failures" Decode.value (Remote.problem Remote.conflict |> Remote.withBody conflictBody) |> Maybe.map (\_ -> ())
+                    , Remote.extension "status" Decode.string (Remote.problem Remote.conflict |> Remote.withBody conflictBody) |> Maybe.map (\_ -> ())
+                    , Remote.extension "current" Decode.value (Remote.problem Remote.conflict |> Remote.withBody (Encode.string "not an object")) |> Maybe.map (\_ -> ())
+                    ]
+        , test "the body travels with the problem through a failed refresh and is kept by the other setters" <|
+            \_ ->
+                Remote.settle (Remote.refresh (Loaded 1)) (Err (Remote.problem Remote.conflict |> Remote.withBody conflictBody |> Remote.withCode "409"))
+                    |> Remote.staleProblem
+                    |> Maybe.map (Remote.withDetail "Someone else shipped it.")
+                    |> Maybe.andThen (Remote.extension "status" Decode.int)
+                    |> Expect.equal (Just 409)
+        , test "problems with different bodies are unequal, in both directions" <|
+            \_ ->
+                let
+                    empty =
+                        Remote.problem Remote.conflict |> Remote.withBody (Encode.object [])
+
+                    full =
+                        Remote.problem Remote.conflict |> Remote.withBody conflictBody
+
+                    short =
+                        Remote.problem Remote.conflict |> Remote.withBody (Encode.list Encode.int [ 1 ])
+
+                    long =
+                        Remote.problem Remote.conflict |> Remote.withBody (Encode.list Encode.int [ 1, 2 ])
+
+                    none =
+                        Remote.problem Remote.conflict
+                in
+                Expect.equal
+                    [ False, False, False, False, False, False, True ]
+                    [ empty == full
+                    , full == empty
+                    , short == long
+                    , long == short
+                    , none == empty
+                    , Failed empty == Failed full
+                    , Failed full == Failed (Remote.problem Remote.conflict |> Remote.withBody conflictBody)
+                    ]
+        , test "a body with a \"$\" member compares as any other" <|
+            \_ ->
+                let
+                    dollar n =
+                        Remote.problem Remote.conflict |> Remote.withBody (Encode.object [ ( "$", Encode.int n ) ])
+                in
+                Expect.equal [ True, False, False ]
+                    [ dollar -1 == dollar -1, dollar -1 == dollar -2, dollar -2 == dollar -1 ]
+        , test "the body changes nothing that is drawn" <|
+            \_ ->
+                let
+                    plain =
+                        Remote.problem Remote.conflict
+
+                    withBody =
+                        Remote.withBody conflictBody plain
+                in
+                Expect.equal
+                    ( Remote.title Locale.en withBody, Remote.detail Locale.en withBody, Remote.isRetryable withBody )
+                    ( Remote.title Locale.en plain, Remote.detail Locale.en plain, Remote.isRetryable plain )
         ]
