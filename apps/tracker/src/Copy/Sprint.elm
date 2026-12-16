@@ -9,6 +9,7 @@ module Copy.Sprint exposing
     , inSprint
     , newSprint
     , noSprints
+    , openReport
     , overcommitted
     , plannedPoints
     , removeFromSprint
@@ -32,6 +33,11 @@ import Klar.Locale exposing (Locale)
 sprintsHint : Locale -> String
 sprintsHint l =
     pick l "Planned, active and closed sprints with capacity against planned points." "Planlagte, aktive og avsluttede sprinter med kapasitet mot planlagte poeng."
+
+
+openReport : Locale -> String
+openReport l =
+    pick l "Open report" "Åpne rapport"
 
 
 newSprint : Locale -> String

@@ -25,9 +25,11 @@ import Klar.Date as Date exposing (Date)
 import Klar.Form as Form
 import Klar.Form.Submission as Submission
 import Klar.Ids as Ids
+import Klar.Modal as Modal
 import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Select as Select
+import Klar.ServerList as ServerList
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Table as Table
 import Klar.Theme as Theme
@@ -36,6 +38,7 @@ import Page.Sprints.Report as Report
 import Page.Sprints.Types exposing (Event(..), Model, Msg(..), fields, form)
 import Page.Sprints.View as View
 import Route exposing (SprintsTarget(..))
+import Url.Builder
 
 
 init : Context -> SprintsTarget -> ( Model, Cmd Msg )
@@ -43,6 +46,14 @@ init ctx target =
     let
         prefix =
             ctx.keySeed
+
+        projectKey =
+            ctx.currentProject
+
+        list =
+            (ServerList.init "sprints" []).state
+                |> ServerList.setParams (projectParams projectKey)
+                |> .state
 
         ( report, reportCmd ) =
             case target of
@@ -58,9 +69,10 @@ init ctx target =
         model =
             { target = target
             , projects = Remote.Loading
-            , projectFilter = Select.init "sprint-project-filter"
-            , list = Remote.NotAsked
-            , listTable = Table.init "sprints"
+            , projectFilter = Select.init "sprint-project-filter" |> Select.setValue projectKey
+            , list = list
+            , formModal = Modal.init "sprint-form-modal"
+            , editing = Nothing
             , sprint = Remote.NotAsked
             , inSprint = Remote.NotAsked
             , candidates = Remote.NotAsked
@@ -115,7 +127,7 @@ load model =
     in
     case model.target of
         SprintsListing ->
-            ( { next | list = Remote.refresh model.list }, Api.get (listPath model) Api.sprintPageDecoder (ListReply generation) )
+            follow next (ServerList.refresh model.list)
 
         SprintsDetail _ ->
             ( next, Cmd.none )
@@ -131,23 +143,37 @@ load model =
                 ]
             )
 
-        SprintsCreate ->
-            ( next, Cmd.none )
 
-        SprintsEdit id ->
-            ( { next | sprint = Remote.refresh model.sprint }, Api.get ("sprints/" ++ String.fromInt id) Api.sprintDecoder (SprintReply generation) )
+projectParams : Maybe String -> List ( String, String )
+projectParams project =
+    case project of
+        Just key ->
+            [ ( "project", key ) ]
+
+        Nothing ->
+            []
 
 
-listPath : Model -> String
-listPath model =
-    "sprints?pageSize=100"
-        ++ (case Select.value model.projectFilter of
-                Just project ->
-                    "&project=" ++ String.fromInt project
+{-| What the list asks for becomes requests: the one place that knows the address of the sprint list.
+-}
+follow : Model -> ServerList.Step Int Sprint -> ( Model, Cmd Msg )
+follow model step =
+    ( { model | list = step.state }
+    , Cmd.batch (Cmd.map ListMsg step.cmd :: List.map (\request -> Api.get (listPath request) Api.sprintPageDecoder (ListGot request)) step.requests)
+    )
 
-                Nothing ->
-                    ""
-           )
+
+listPath : ServerList.Request -> String
+listPath request =
+    Api.listUrl "sprints"
+        { sort =
+            List.head request.query.sort
+                |> Maybe.map (\( column, direction ) -> ( Table.columnName column, direction == Table.Ascending ))
+        , page = request.offset // max 1 request.limit + 1
+        , pageSize = request.limit
+        , search = request.query.search
+        }
+        (List.map (\( name, value ) -> Url.Builder.string name value) request.params)
 
 
 loadCandidates : Sprint -> Int -> Cmd Msg
@@ -199,7 +225,11 @@ fresh generation model =
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, Maybe Event )
-update { settings } msg model =
+update ctx msg model =
+    let
+        settings =
+            ctx.settings
+    in
     case msg of
         ProjectsReply result ->
             ( { model | projects = settle model.projects result }, Cmd.none, expiredOf result )
@@ -215,19 +245,34 @@ update { settings } msg model =
             if Select.value select /= Select.value model.projectFilter then
                 let
                     ( loaded, request ) =
-                        load moved
+                        follow moved (ServerList.setParams (projectParams (Select.value select)) model.list)
                 in
                 ( loaded, Cmd.batch [ Cmd.map FilterMsg cmd, request ], Nothing )
 
             else
                 ( moved, Cmd.map FilterMsg cmd, Nothing )
 
-        ListTableMsg inner ->
+        ListMsg inner ->
             let
-                ( table, cmd ) =
-                    Table.update inner model.listTable
+                ( loaded, cmd ) =
+                    follow model (ServerList.update inner model.list)
             in
-            ( { model | listTable = table }, Cmd.map ListTableMsg cmd, Nothing )
+            ( loaded, cmd, Nothing )
+
+        ListGot request result ->
+            let
+                answer =
+                    case result of
+                        Ok page ->
+                            Ok { rows = page.items, total = Just page.total }
+
+                        Err failure ->
+                            Err (Api.toProblem failure)
+
+                ( loaded, cmd ) =
+                    follow model (ServerList.update (ServerList.got request answer) model.list)
+            in
+            ( loaded, cmd, expiredOf result )
 
         SprintTableMsg inner ->
             let
@@ -264,13 +309,6 @@ update { settings } msg model =
             in
             ( loaded, cmd, Nothing )
 
-        ListReply generation result ->
-            if fresh generation model then
-                ( { model | list = settle model.list result }, Cmd.none, expiredOf result )
-
-            else
-                ( model, Cmd.none, Nothing )
-
         SprintReply generation result ->
             if not (fresh generation model) then
                 ( model, Cmd.none, Nothing )
@@ -280,7 +318,6 @@ update { settings } msg model =
                     Ok sprint ->
                         ( { model
                             | sprint = settle model.sprint result
-                            , form = fill sprint model.form
                             , candidates =
                                 if sprint.state == "closed" then
                                     Remote.NotAsked
@@ -415,6 +452,43 @@ update { settings } msg model =
                         , expiredOf result
                         )
 
+        OpenForm record ->
+            let
+                fresh_ =
+                    Form.init form
+
+                projectId =
+                    ctx.currentProject
+                        |> Maybe.andThen (\key -> Remote.toMaybe model.projects |> Maybe.andThen (List.filter (\p -> p.key == key) >> List.head))
+                        |> Maybe.map .id
+
+                state =
+                    case record of
+                        Just sprint ->
+                            fill sprint fresh_
+
+                        Nothing ->
+                            Form.set fields.project projectId fresh_
+
+                ( modal, cmd ) =
+                    Modal.open
+                        (if record == Nothing then
+                            "sprint-new"
+
+                         else
+                            "sprint-edit"
+                        )
+                        model.formModal
+            in
+            ( { model | form = state, editing = record, formModal = modal }, Cmd.map FormModalMsg cmd, Nothing )
+
+        FormModalMsg inner ->
+            let
+                ( modal, cmd ) =
+                    Modal.update inner model.formModal
+            in
+            ( { model | formModal = modal }, Cmd.map FormModalMsg cmd, Nothing )
+
         FormMsg inner ->
             let
                 ( state, cmd ) =
@@ -445,11 +519,11 @@ update { settings } msg model =
                             ]
 
                         ( method, path, body ) =
-                            case model.target of
-                                SprintsEdit id ->
-                                    ( "PUT", "sprints/" ++ String.fromInt id, E.object common )
+                            case model.editing of
+                                Just sprint ->
+                                    ( "PUT", "sprints/" ++ String.fromInt sprint.id, E.object (( "version", E.int sprint.version ) :: common) )
 
-                                _ ->
+                                Nothing ->
                                     ( "POST", "sprints", E.object (( "projectId", E.int v.project ) :: common) )
 
                         ( key, keys ) =
@@ -468,7 +542,24 @@ update { settings } msg model =
                 ( state, cmd ) =
                     Form.finish ticket (Ok "saved") form model.form
             in
-            ( { model | form = state, keys = Api.keyDone model.keys }, Cmd.map FormMsg cmd, Just (Saved sprint) )
+            let
+                ( modal, close ) =
+                    Modal.close model.formModal
+
+                saved =
+                    { model | form = state, keys = Api.keyDone model.keys, formModal = modal, editing = Nothing }
+
+                ( loaded, reload ) =
+                    load saved
+            in
+            ( loaded
+            , Cmd.batch [ Cmd.map FormMsg cmd, Cmd.map FormModalMsg close, reload ]
+            , if model.editing == Nothing then
+                Just (Saved sprint)
+
+              else
+                Nothing
+            )
 
         Replied ticket (Err failure) ->
             let
@@ -482,7 +573,16 @@ update { settings } msg model =
                 ( state, cmd ) =
                     Form.finish ticket (Err error) form model.form
             in
-            ( { model | form = state }, Cmd.map FormMsg cmd, expiredOf (Err failure) )
+            if failure.status == 409 then
+                -- Someone saved first: read the current copy, so that opening the form again edits it.
+                let
+                    ( loaded, reload ) =
+                        load { model | form = state }
+                in
+                ( loaded, Cmd.batch [ Cmd.map FormMsg cmd, reload ], Nothing )
+
+            else
+                ( { model | form = state }, Cmd.map FormMsg cmd, expiredOf (Err failure) )
 
 
 failureText : Failure -> String
@@ -551,7 +651,7 @@ overlays ctx model =
         List.map (Overlay.map ReportMsg) (Report.overlays ctx model.report)
 
     else
-        planOverlays ctx model
+        View.formOverlay ctx.settings model :: planOverlays ctx model
 
 
 planOverlays : Context -> Model -> List (Overlay Msg)

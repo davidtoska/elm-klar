@@ -20,8 +20,10 @@ import Klar.Form as Form
 import Klar.Form.Spec as Spec
 import Klar.Form.Submission as Submission
 import Klar.Ids as Ids
+import Klar.Modal as Modal
 import Klar.Remote exposing (Remote)
 import Klar.Select as Select
+import Klar.ServerList as ServerList
 import Klar.Table as Table
 import Klar.Validate as Validate
 import Page.Sprints.Report as Report
@@ -73,9 +75,10 @@ fields =
 type alias Model =
     { target : SprintsTarget
     , projects : Remote (List Api.Project)
-    , projectFilter : Select.State Int
-    , list : Remote (Page Sprint)
-    , listTable : Table.State Int
+    , projectFilter : Select.State String
+    , list : ServerList.State Int Sprint
+    , formModal : Modal.State
+    , editing : Maybe Sprint
     , sprint : Remote Sprint
     , inSprint : Remote (Page Issue)
     , candidates : Remote (Page Issue)
@@ -93,9 +96,11 @@ type alias Model =
 
 type Msg
     = ProjectsReply (Result Failure (List Api.Project))
-    | FilterMsg (Select.Msg Int)
-    | ListTableMsg Table.Msg
-    | ListReply Int (Result Failure (Page Sprint))
+    | FilterMsg (Select.Msg String)
+    | ListMsg (ServerList.Msg Sprint)
+    | ListGot ServerList.Request (Result Failure (Page Sprint))
+    | OpenForm (Maybe Sprint)
+    | FormModalMsg Modal.Msg
     | SprintReply Int (Result Failure Sprint)
     | InSprintReply Int (Result Failure (Page Issue))
     | CandidatesReply Int (Result Failure (Page Issue))

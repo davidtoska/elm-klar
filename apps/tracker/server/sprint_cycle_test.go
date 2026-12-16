@@ -253,3 +253,48 @@ func TestSprintNotifiesMembers(t *testing.T) {
 		t.Fatal("the actor is not notified")
 	}
 }
+
+func TestSnapshotTickerCatchesUp(t *testing.T) {
+	a := newApp(t, 600)
+	id := a.sprintOf("WEB", "active", false)
+	var start string
+	_ = a.store.db.QueryRow(`SELECT start_date FROM sprints WHERE id=?`, id).Scan(&start)
+	d, _ := parseDate(start)
+	if _, err := a.store.db.Exec(`DELETE FROM sprint_days WHERE sprint=?`, id); err != nil {
+		t.Fatal(err)
+	}
+	clock := d.AddDate(0, 0, 4).Add(12 * time.Hour)
+	stop := make(chan struct{})
+	done := make(chan error, 1)
+	go runSnapshotTicker(a.store.db, func() time.Time { return clock }, time.Hour, stop, done)
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the ticker did not run")
+	}
+	close(stop)
+	if n := a.count(`SELECT count(*) FROM sprint_days WHERE sprint=?`, id); n != 4 {
+		t.Fatalf("the ticker wrote %d days, want the 4 days that have ended", n)
+	}
+}
+
+func TestSprintWriteChecksVersion(t *testing.T) {
+	a := newApp(t, 600)
+	admin := a.admin()
+	id := a.sprintOf("WEB", "planned", false)
+	path := fmt.Sprintf("/api/sprints/%d", id)
+	v := a.count(`SELECT version FROM sprints WHERE id=?`, id)
+	expect(t, a.send(admin, "PUT", path, map[string]any{"name": "No version"}), 422)
+	expect(t, a.send(admin, "PUT", path, map[string]any{"name": "Old", "version": v + 5}), 409)
+	r := a.send(admin, "PUT", path, map[string]any{"name": "Renamed", "version": v})
+	expect(t, r, 200)
+	var got SprintRow
+	r.into(t, &got)
+	if got.Name != "Renamed" || got.Version != v+1 {
+		t.Fatalf("after the write: %+v", got)
+	}
+	expect(t, a.send(admin, "PUT", path, map[string]any{"name": "Again", "version": v}), 409)
+}

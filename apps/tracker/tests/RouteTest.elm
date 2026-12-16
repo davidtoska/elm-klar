@@ -29,9 +29,7 @@ routes =
     , ( "/projects/ID", ProjectsRoute (ProjectsDetail 7) )
     , ( "/projects/ID/edit", ProjectsRoute (ProjectsEdit 7) )
     , ( "/sprints", SprintsRoute SprintsListing )
-    , ( "/sprints/new", SprintsRoute SprintsCreate )
     , ( "/sprints/ID", SprintsRoute (SprintsDetail 3) )
-    , ( "/sprints/ID/edit", SprintsRoute (SprintsEdit 3) )
     , ( "/sprints/ID/plan", SprintsRoute (SprintsPlan 3) )
     , ( "/print/sprint/ID", SprintsRoute (SprintsPrint 3) )
     , ( "/settings", SettingsRoute )
@@ -82,6 +80,7 @@ suite =
             )
         , test "the root is the backlog" <| \_ -> Expect.equal BacklogRoute (parse "/")
         , test "an unknown address is not found" <| \_ -> Expect.equal NotFoundRoute (parse "/nowhere")
+        , test "the sprint form is a modal, not a route" <| \_ -> Expect.equal [ NotFoundRoute, NotFoundRoute ] [ parse "/sprints/new", parse "/sprints/3/edit" ]
         , test "a project address needs a number" <| \_ -> Expect.equal NotFoundRoute (parse "/projects/web")
         , test "not found has an address that parses to not found" <| \_ -> Expect.equal NotFoundRoute (parse (Route.href NotFoundRoute))
         ]

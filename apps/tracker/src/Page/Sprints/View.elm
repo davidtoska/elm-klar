@@ -1,4 +1,4 @@
-module Page.Sprints.View exposing (view)
+module Page.Sprints.View exposing (formOverlay, view)
 
 {-| The sprint list, the plan of one sprint and the create and edit form.
 -}
@@ -23,12 +23,16 @@ import Klar.Form.Submission as Submission
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
+import Klar.Menu as Menu
+import Klar.Modal as Modal
 import Klar.NumberInput as NumberInput
+import Klar.Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
 import Klar.Progress as Progress
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Select as Select
+import Klar.ServerList as ServerList
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Table as Table
 import Klar.Text as Text
@@ -60,18 +64,6 @@ view ctx model =
 
         SprintsPrint _ ->
             Html.text ""
-
-        SprintsCreate ->
-            Layout.stack [ Layout.gap 4 ]
-                [ PageHeader.view [ PageHeader.title (Copy.newSprint (Settings.locale settings)), PageHeader.backLink { href = "/sprints", label = Copy.cancel (Settings.locale settings) } ]
-                , formView settings model
-                ]
-
-        SprintsEdit id ->
-            Layout.stack [ Layout.gap 4 ]
-                (PageHeader.view [ PageHeader.title (Copy.editSprint (Settings.locale settings)), PageHeader.backLink { href = "/sprints/" ++ String.fromInt id, label = Copy.cancel (Settings.locale settings) } ]
-                    :: RemoteView.view [ RemoteView.id "sprint-form-record", RemoteView.onRetry Reload, RemoteView.settings settings ] model.sprint (\_ -> [ formView settings model ])
-                )
 
 
 stateBadge : Settings -> Sprint -> Html msg
@@ -121,7 +113,7 @@ listView settings isAdmin model =
             , PageHeader.subtitle (Copy.sprintsHint l)
             , PageHeader.actions
                 (if isAdmin then
-                    [ Button.view [ Button.primary, Button.href (Link.internal "/sprints/new"), Button.settings settings ] (Copy.newSprint l) ]
+                    [ Button.view [ Button.id "sprint-new", Button.primary, Button.onClick (OpenForm Nothing), Button.settings settings ] (Copy.newSprint l) ]
 
                  else
                     []
@@ -129,35 +121,45 @@ listView settings isAdmin model =
             ]
         , Select.view FilterMsg
             [ Select.label (Copy.project l)
-            , Select.options (Remote.toMaybe model.projects |> Maybe.withDefault [] |> List.map (\p -> Select.option p.id (p.key ++ " · " ++ p.name)))
+            , Select.options (Remote.toMaybe model.projects |> Maybe.withDefault [] |> List.map (\p -> Select.option p.key (p.key ++ " · " ++ p.name)))
             , Select.clearable
             , Select.placeholder (Copy.projectAll l)
             , Select.settings settings
             ]
             model.projectFilter
-        , Table.view ListTableMsg
+        , ServerList.viewTable ListMsg
             [ Table.rowId Ids.int .id
             , Table.rowLabel .name
             , Table.ariaLabel (Copy.sprints l)
-            , Table.remote (Remote.map .items model.list)
             , Table.columns
-                [ Table.text (Table.columnId "name") (Copy.name l) .name [ Table.minWidth 200, Table.cell (\s -> Link.view [ Link.settings settings ] (Link.internal ("/sprints/" ++ String.fromInt s.id)) s.name) ]
-                , Table.text (Table.columnId "project") (Copy.project l) .projectKey [ Table.width 100 ]
-                , Table.custom (Table.columnId "state") (Copy.status l) (stateBadge settings) [ Table.width 120 ]
-                , Table.text (Table.columnId "start") (Copy.startDate l) .startDate [ Table.width 120 ]
-                , Table.text (Table.columnId "end") (Copy.endDate l) .endDate [ Table.width 120 ]
-                , Table.int (Table.columnId "points") (Copy.plannedPoints l) .points [ Table.width 110, Table.alignRight ]
-                , Table.int (Table.columnId "committed") (T.committedTile l) .committedPoints [ Table.width 110, Table.alignRight ]
-                , Table.trend (Table.columnId "burndown") (T.burndownTitle l) (\sp -> List.map toFloat sp.spark) []
-                , Table.int (Table.columnId "capacity") (Copy.capacity l) .capacity [ Table.width 100, Table.alignRight ]
-                , Table.progress (Table.columnId "done") (Copy.done l) (\s -> sprintProgress s) [ Table.width 160 ]
+                [ Table.text (Table.columnId "name") (Copy.name l) .name [ Table.unsortable, Table.minWidth 200, Table.cell (\s -> Link.view [ Link.settings settings ] (Link.internal ("/sprints/" ++ String.fromInt s.id)) s.name) ]
+                , Table.text (Table.columnId "project") (Copy.project l) .projectKey [ Table.width 100, Table.unsortable ]
+                , Table.custom (Table.columnId "state") (Copy.status l) (stateBadge settings) [ Table.width 120, Table.unsortable ]
+                , Table.text (Table.columnId "start") (Copy.startDate l) .startDate [ Table.width 120, Table.unsortable ]
+                , Table.text (Table.columnId "end") (Copy.endDate l) .endDate [ Table.width 120, Table.unsortable ]
+                , Table.int (Table.columnId "points") (Copy.plannedPoints l) .points [ Table.width 110, Table.unsortable, Table.alignRight ]
+                , Table.int (Table.columnId "committed") (T.committedTile l) .committedPoints [ Table.width 110, Table.unsortable, Table.alignRight ]
+                , Table.trend (Table.columnId "burndown") (T.burndownTitle l) (\sp -> List.map toFloat sp.spark) [ Table.unsortable ]
+                , Table.int (Table.columnId "capacity") (Copy.capacity l) .capacity [ Table.width 100, Table.unsortable, Table.alignRight ]
+                , Table.progress (Table.columnId "done") (Copy.done l) (\s -> sprintProgress s) [ Table.width 160, Table.unsortable ]
                 ]
             , Table.settings settings
+            , Table.pageSizes [ 25, 50, 100 ]
+            , Table.rowActions
+                (\s ->
+                    Menu.link (Copy.openReport l) (Link.internal ("/sprints/" ++ String.fromInt s.id))
+                        :: (if isAdmin && s.state /= "closed" then
+                                [ Menu.item (Copy.edit l) (OpenForm (Just s)) ]
+
+                            else
+                                []
+                           )
+                )
             , Table.onRetry Reload
             , Table.onRefresh Reload
             , Table.emptyState [ EmptyState.title (Copy.noSprints l), EmptyState.settings settings ]
             ]
-            model.listTable
+            model.list
         ]
 
 
@@ -178,7 +180,7 @@ detailView settings isAdmin model =
                             Nothing
 
                           else
-                            Just (Button.view [ Button.href (Link.internal ("/sprints/" ++ String.fromInt sprint.id ++ "/edit")), Button.settings settings ] (Copy.edit l))
+                            Just (Button.view [ Button.id "sprint-edit", Button.onClick (OpenForm (Just sprint)), Button.settings settings ] (Copy.edit l))
                         , if sprint.state == "planned" then
                             Just (Button.view [ Button.id "sprint-start", Button.primary, Button.onClick AskStart, Button.settings settings ] (Copy.startSprint l))
 
@@ -339,12 +341,7 @@ formView settings model =
             Submission.status (Form.submission model.form) == FormLayout.Submitting
 
         editing =
-            case model.target of
-                SprintsEdit _ ->
-                    True
-
-                _ ->
-                    False
+            model.editing /= Nothing
 
         projectOptions =
             Remote.map (List.filter (not << .archived) >> List.map (\p -> Select.option p.id (p.key ++ " · " ++ p.name))) model.projects
@@ -369,3 +366,23 @@ formView settings model =
             , Button.view [ Button.id "sprint-save", Button.primary, Button.submit, Button.loading saving, Button.settings settings ] (Copy.save l)
             ]
         ]
+
+
+{-| The sprint form in a modal, for a new sprint (from the list) and an edit (from the list and the plan page).
+-}
+formOverlay : Settings -> Model -> Overlay Msg
+formOverlay settings model =
+    let
+        l =
+            Settings.locale settings
+    in
+    Modal.view FormModalMsg
+        [ Modal.settings settings ]
+        model.formModal
+        (if model.editing == Nothing then
+            Copy.newSprint l
+
+         else
+            Copy.editSprint l
+        )
+        [ formView settings model ]

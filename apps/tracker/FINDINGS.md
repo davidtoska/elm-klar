@@ -253,6 +253,8 @@ Wording changes: the 422 message and the 403 text of `Require` are klar's.
 - The sprint list adds `spark` per row (remaining points of the stored days) with one query per row (50 at most); a decoder that insists on a list broke the dashboard when a route without it answered `null`, so the decoder defaults to `[]`.
 - Server: `writeIssueFields` and issue creation call `syncSprintMembership`, so `sprint_issues` follows every sprint change (join inserts or reopens a row, leaving sets `removed_at` and, in an active sprint, `outcome = removed`, a closed sprint is never written). Start freezes `committed`, `points_at_start` and `committed_points/issues` (409 `sprintEmpty` for none); close freezes `outcome`, `points_at_end`, `completed_points`.
 
+- S19 list and modal: the sprint list is a `ServerList` with no filter bar (a project `Select` feeds `setParams`); every column is `Table.unsortable` because the server sorts sprints by state only. The Edit item of a row menu has no element to give back focus to, so it opens the modal with the id "sprint-edit", which only exists on the plan page. `PUT /api/sprints/{id}` now needs `version` (409 `conflict`).
+
 ## S18 board
 
 - `Kanban` answered two plan gaps: `allowOverLimit` lets a lead's move into a full column through to the server (the label still reads "5 / 5"), and `replaceCard` puts the server's copy of a card in place with its limit kept. The override path is therefore `Kanban.withLimit` for everyone plus `allowOverLimit` for leads, not a column without a limit.

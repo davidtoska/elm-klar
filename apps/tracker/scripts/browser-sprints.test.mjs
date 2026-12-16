@@ -119,3 +119,38 @@ test('C15 print: the report as a document has no shell and carries the numbers o
   await page.send('Emulation.setEmulatedMedia', { media: '' });
   assert.deepEqual(problems(page, refusals), []);
 });
+
+test('S19 list: sprints of the current project in a server list, the form in a modal, a stale write refused', { timeout: 200000 }, async () => {
+  const ada = await apiSignIn(server.url, people.ada);
+  await page.send('Network.clearBrowserCookies');
+  await signIn(page, server.url, people.ada);
+  await goto(page, `${server.url}/sprints`);
+  await page.wait('document.querySelectorAll("table tbody tr, [role=row]").length > 2', 'the rows of the list');
+  const listed = (await api(server.url, ada, 'GET', '/api/sprints?pageSize=100')).body;
+  assert.ok(listed.items.every(s => typeof s.version === 'number'), 'the sprints carry a version');
+  assert.equal(await page.evaluate('!!document.querySelector("[role=progressbar], [role=img], svg")'), true, 'a sparkline or progress is drawn');
+  // The form is a modal on the list, not a route.
+  await page.click('#sprint-new');
+  await page.wait('!!document.querySelector("[role=dialog] form, [role=dialog] #sprint-form")', 'the form in a dialog');
+  assert.ok(new URL(await page.evaluate('location.href')).pathname === '/sprints', 'the address stays /sprints');
+  await page.key('Escape');
+  await page.wait('!document.querySelector("[role=dialog]")', 'the dialog to close');
+  await goto(page, `${server.url}/sprints/new`);
+  await see(page, 'This page does not exist');
+  // Edit a planned sprint from its plan page in the modal; the version moves on, and an old version is refused.
+  const planned = listed.items.filter(s => s.state === 'planned').sort((a, b) => a.id - b.id)[0];
+  await goto(page, `${server.url}/sprints/${planned.id}/plan`);
+  await page.wait('!!document.querySelector("#sprint-edit")', 'the edit button');
+  await page.click('#sprint-edit');
+  await page.wait('!!document.querySelector("[role=dialog] #sprint-save")', 'the form');
+  const nameId = await page.evaluate(`Array.from(document.querySelectorAll('[role=dialog] label')).find(l => l.innerText.trim().startsWith('Name')).htmlFor`);
+  await page.text(`[id="${nameId}"]`, 'Renamed in the modal');
+  await page.click('#sprint-save');
+  await page.wait(`(async () => (await (await fetch('/api/sprints/${planned.id}')).json()).name === 'Renamed in the modal')()`, 'the new name');
+  const after = (await api(server.url, ada, 'GET', `/api/sprints/${planned.id}`)).body;
+  assert.equal(after.version, planned.version + 1);
+  const stale = await api(server.url, ada, 'PUT', `/api/sprints/${planned.id}`, { name: 'Late', version: planned.version });
+  assert.equal(stale.status, 409);
+  await page.wait('!document.querySelector("[role=dialog]")', 'the dialog to close after saving');
+  assert.deepEqual(problems(page, refusals), []);
+});

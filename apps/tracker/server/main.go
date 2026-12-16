@@ -96,6 +96,9 @@ func main() {
 	if err = catchUpSnapshots(app.store.db, app.now()); err != nil {
 		log.Fatal(err)
 	}
+	stop := make(chan struct{})
+	defer close(stop)
+	go runSnapshotTicker(app.store.db, app.now, 10*time.Minute, stop, nil)
 	listener, err := net.Listen("tcp", net.JoinHostPort(o.host, strconv.Itoa(o.port)))
 	if err != nil {
 		log.Fatal(err)

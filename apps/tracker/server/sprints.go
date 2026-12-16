@@ -32,13 +32,15 @@ type SprintRow struct {
 	CommittedN int    `json:"committedIssues"`
 	Completed  int    `json:"completedPoints"`
 	Spark      []int  `json:"spark"`
+	Version    int    `json:"version"`
 }
 
 const sprintColumns = `s.id,s.project,p.key,s.name,s.goal,s.state,s.start_date,s.end_date,s.capacity,s.created_at,s.committed_points,s.committed_issues,s.completed_points,
  (SELECT count(*) FROM issues i WHERE i.sprint=s.id AND i.deleted_at = ''),
  (SELECT COALESCE(sum(i.estimate),0) FROM issues i WHERE i.sprint=s.id AND i.deleted_at = ''),
  (SELECT COALESCE(sum(i.estimate),0) FROM issues i JOIN workflow_statuses w ON w.project=i.project AND w.key=i.status WHERE i.sprint=s.id AND i.deleted_at = '' AND w.category='done'),
- (SELECT count(*) FROM issues i JOIN workflow_statuses w ON w.project=i.project AND w.key=i.status WHERE i.sprint=s.id AND i.deleted_at = '' AND w.category='done')
+ (SELECT count(*) FROM issues i JOIN workflow_statuses w ON w.project=i.project AND w.key=i.status WHERE i.sprint=s.id AND i.deleted_at = '' AND w.category='done'),
+ s.version
 `
 
 const sprintTables = `sprints s JOIN projects p ON p.id=s.project`
@@ -46,7 +48,7 @@ const sprintSelect = `SELECT ` + sprintColumns + ` FROM ` + sprintTables + ` `
 
 func scanSprint(sc interface{ Scan(...any) error }) (SprintRow, error) {
 	var r SprintRow
-	err := sc.Scan(&r.ID, &r.ProjectID, &r.ProjectKey, &r.Name, &r.Goal, &r.State, &r.StartDate, &r.EndDate, &r.Capacity, &r.CreatedAt, &r.Committed, &r.CommittedN, &r.Completed, &r.Issues, &r.Points, &r.DonePoints, &r.DoneIssues)
+	err := sc.Scan(&r.ID, &r.ProjectID, &r.ProjectKey, &r.Name, &r.Goal, &r.State, &r.StartDate, &r.EndDate, &r.Capacity, &r.CreatedAt, &r.Committed, &r.CommittedN, &r.Completed, &r.Issues, &r.Points, &r.DonePoints, &r.DoneIssues, &r.Version)
 	r.Overcommit = r.Capacity > 0 && r.Points > r.Capacity
 	r.Spark = []int{}
 	return r, err
@@ -116,6 +118,7 @@ type sprintInput struct {
 	StartDate Opt[string] `json:"startDate"`
 	EndDate   Opt[string] `json:"endDate"`
 	Capacity  Opt[int]    `json:"capacity"`
+	Version   Opt[int]    `json:"version"`
 }
 
 func checkSprint(c *Ctx, in sprintInput, r *SprintRow, creating bool) map[string]string {
@@ -216,11 +219,19 @@ func (s *Server) updateSprint(c *Ctx) (any, error) {
 	if in.ProjectID.Set {
 		return nil, c.Invalid("projectId", "A sprint cannot move to another project.", "En sprint kan ikke flyttes til et annet prosjekt.")
 	}
+	if !in.Version.Set || in.Version.Null {
+		return nil, c.Invalid("version", "Send the version you edited.", "Send versjonen du redigerte.")
+	}
+	if in.Version.Value != cur.Version {
+		p := c.Fail(409, "conflict", "Someone else changed this sprint. Reload it and apply your change again.", "Noen andre har endret denne sprinten. Last den på nytt og gjør endringen på nytt.")
+		p.Fields["version"] = c.Say("The sprint changed after you opened it.", "Sprinten ble endret etter at du åpnet den.")
+		return nil, p
+	}
 	r := *cur
 	if bad := checkSprint(c, in, &r, false); len(bad) > 0 {
 		return nil, invalid(c, bad)
 	}
-	if _, err = c.DB.Exec(`UPDATE sprints SET name=?,goal=?,start_date=?,end_date=?,capacity=? WHERE id=?`, r.Name, r.Goal, r.StartDate, r.EndDate, r.Capacity, id); err != nil {
+	if _, err = c.DB.Exec(`UPDATE sprints SET name=?,goal=?,start_date=?,end_date=?,capacity=?,version=version+1 WHERE id=? AND version=?`, r.Name, r.Goal, r.StartDate, r.EndDate, r.Capacity, id, cur.Version); err != nil {
 		return nil, err
 	}
 	if err := c.Audit("update", "sprint", id, "Updated sprint "+r.Name, request(c)); err != nil {

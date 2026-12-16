@@ -1,5 +1,7 @@
 package main
 
+import "time"
+
 // Pure functions of the daily counters. The seed's replay writes sprint_days and project_days with
 // them; the test that recomputes both from the activity history uses them too, and so will the
 // live snapshotDay of a later slice.
@@ -47,4 +49,26 @@ func (d *projectDay) count(category string, n int) {
 // nextDay keeps the counts by category and starts the day's created and closed at zero.
 func (d projectDay) nextDay() projectDay {
 	return projectDay{todo: d.todo, doing: d.doing, done: d.done}
+}
+
+// runSnapshotTicker writes the days that have ended since the last stored day, once now and then
+// every `every` until stop is closed. A server that stays up over midnight gets yesterday's row
+// without a restart; the live "today" of the report needs no row.
+func runSnapshotTicker(db DB, now func() time.Time, every time.Duration, stop <-chan struct{}, done chan<- error) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		err := catchUpSnapshots(db, now())
+		if done != nil {
+			select {
+			case done <- err:
+			default:
+			}
+		}
+		select {
+		case <-stop:
+			return
+		case <-t.C:
+		}
+	}
 }
