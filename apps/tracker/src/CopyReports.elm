@@ -9,7 +9,6 @@ module CopyReports exposing
     , auditTitle
     , boardHint
     , boardTitle
-    , boardTruncated
     , boardViewerHint
     , burndownTitle
     , byPriorityTitle
@@ -77,13 +76,6 @@ boardHint l =
 boardViewerHint : Locale -> String
 boardViewerHint l =
     pick l "Your role can read the board but not move cards." "Rollen din kan lese tavlen, men ikke flytte kort."
-
-
-boardTruncated : Locale -> String -> Int -> Int -> String
-boardTruncated l name shown total =
-    pick l
-        (name ++ " shows " ++ String.fromInt shown ++ " of " ++ String.fromInt total ++ " cards. Pick a sprint to see fewer.")
-        (name ++ " viser " ++ String.fromInt shown ++ " av " ++ String.fromInt total ++ " kort. Velg en sprint for å se færre.")
 
 
 chooseProject : Locale -> String

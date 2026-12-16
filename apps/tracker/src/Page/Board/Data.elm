@@ -69,7 +69,7 @@ toLoaded board =
     , columns =
         List.map
             (\c ->
-                withLimit (Kanban.column c.key c.name c.items)
+                withLimit (Kanban.column c.key c.name c.items |> Kanban.withTotalCount c.count)
                     (if limitsOn board then
                         c.limit
 

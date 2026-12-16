@@ -609,11 +609,6 @@ view ctx model =
         moving =
             Remote.isLoading model.moveSave
 
-        truncated =
-            loaded
-                |> Maybe.map (\d -> List.filter (\m -> m.count > m.shown) d.metas)
-                |> Maybe.withDefault []
-
         blocked =
             Maybe.map .blocked loaded |> Maybe.withDefault []
 
@@ -676,11 +671,6 @@ view ctx model =
 
           else
             Html.text ""
-        , Layout.stack [ Layout.gap 2 ]
-            (List.map
-                (\m -> Alert.view [ Alert.tone Theme.Info, Alert.settings settings ] (Text.boardTruncated l m.name m.shown m.count))
-                truncated
-            )
         , Kanban.view KanbanMsg
             [ Kanban.onOpen OpenCard
             , Kanban.disabled (not canMove || moving)

@@ -326,7 +326,7 @@ view ctx model =
 
                           else
                             Nothing
-                        , Just (Button.view [ Button.id "sprint-print", Button.href (Link.internal ("/print/sprint/" ++ String.fromInt model.id)), Button.settings settings ] (T.printButton l))
+                        , Just (Button.view [ Button.id "sprint-print", Button.href (Link.internal ("/print/sprint/" ++ String.fromInt model.id)), Button.newTab, Button.settings settings ] (T.printButton l))
                         ]
 
                 Nothing ->
@@ -463,7 +463,7 @@ groupedTable settings toMsg state interactive report =
          , Table.remote (Remote.Loaded report.items)
          , Table.groupBy (Table.columnId "outcome")
          , Table.columns
-            [ Table.text (Table.columnId "outcome") (Copy.status l) (\i -> T.groupName l i.group) [ Table.width 170 ]
+            [ Table.text (Table.columnId "outcome") (Copy.status l) (\i -> T.groupName l i.group) [ Table.width 170, Table.hiddenByDefault ]
             , Table.text (Table.columnId "key") (Copy.key l) .key [ Table.width 100, Table.cell (\i -> Link.view [ Link.settings settings ] (Link.internal ("/issues/" ++ i.key)) i.key) ]
             , Table.text (Table.columnId "title") (Copy.title l) .title [ Table.minWidth 220, Table.wrap ]
             , Table.text (Table.columnId "assignee") (Copy.assignee l) (\i -> nonEmptyOr (Copy.unassigned l) i.assignee) [ Table.width 150 ]

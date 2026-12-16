@@ -53,7 +53,7 @@ shows sign-in on the same address so signing in returns there.
 |---|---|---|
 | Elm lines (src) | 8 000+ | 13 618 |
 | Go lines, with tests and seed | 6 000+ | 11 447 |
-| Go test functions | 60+ | 88 |
+| Go test functions | 60+ | 122 |
 | elm-test cases | 15+ | 93 |
 | Browser cases | 22+ | 38 in six files (`browser.test.mjs` 14, `browser-journeys.test.mjs` 12 or more, `browser-board.test.mjs`, `browser-bulk.test.mjs`, `browser-views.test.mjs`, `browser-sprints.test.mjs`: J8 and the print half of C15) |
 | Screens | 24+ | partial: backlog, issue, issue form, projects, sprints, board, dashboard, audit and activity, settings, sign-in |
@@ -150,6 +150,8 @@ unknown sort key, parameter or filter value is 422 with the name in `fields`. Er
 | `GET /dashboard`, `/board?project=&scope=sprint|all&assignee=`, `/roadmap`, `/search`, `/audit` (admin) | the board answers columns with `limit`, `count`, `more`, at most 50 cards by rank, `people`, blocked cards |
 | `POST /board/move` | `board.move`; `override` with a reason needs `board.override` (a lead: own projects); 409 `wipLimitReached` |
 | `POST /issues/{id}/rank` | `issue.rank`; `{ before }` or `{ after }` an issue of the same project |
+| `GET /projects/{id}/backlog` (S20, server half) | `issue.read`. Triaged open issues of the project by rank, at most 2 000, with `total`, `points`, `truncated` and `velocity`. Numeric project id, like the other project routes |
+| `PUT /sprints/{id}/capacity` (S20, server half) | `sprint.manage` (a lead: own projects). `{members:[{user, points 0-200}]}`; members of the project only; closed sprint 409; answers the report |
 | `GET /sprints/{id}/report`, `GET /print/sprint/{id}` | The report: tiles (committed, completed, added after start, removed, remaining, days left), every day of the sprint with `remaining` (null after today) and `weekend`, the issues with their group 1-4 and frozen points, capacity per person, velocity (mean of the last three closed sprints), `canManage`. The print route answers the same body |
 | `GET /sprints/{id}/burndown` | Points left per day against the ideal line; `remaining` is null after the data clock |
 

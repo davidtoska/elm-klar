@@ -33,6 +33,7 @@ func (s *Server) routes() {
 	route("GET /api/users", readIssues, s.listUsers)
 	route("GET /api/projects", readIssues, s.listProjects)
 	route("GET /api/projects/{id}", readIssues, s.getProject)
+	route("GET /api/projects/{id}/backlog", readIssues, s.backlog)
 	route("POST /api/projects", "project.create", s.createProject)
 	route("PUT /api/projects/{id}", "project.manage", s.updateProject)
 	route("PUT /api/projects/{id}/workflow", "workflow.manage", s.putWorkflow)
@@ -73,6 +74,7 @@ func (s *Server) routes() {
 	route("GET /api/print/sprint/{id}", readIssues, s.sprintReport)
 	route("POST /api/sprints", "sprint.manage", s.createSprint)
 	route("PUT /api/sprints/{id}", "sprint.manage", s.updateSprint)
+	route("PUT /api/sprints/{id}/capacity", "sprint.manage", s.putCapacity)
 	route("POST /api/sprints/{id}/start", "sprint.manage", s.startSprint)
 	route("POST /api/sprints/{id}/close", "sprint.manage", s.closeSprint)
 
