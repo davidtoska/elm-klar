@@ -46,7 +46,7 @@ type Page = klar.Page
 // toKlar is the list as klar-go runs it (Ctx.Page, Ctx.All): Harbor's filters, dates and search
 // are already conditions of the list (apply, Search).
 func (l *List) toKlar() *klar.List {
-	k := &klar.List{Columns: l.Columns, From: l.From, FromArgs: l.FromArgs, Sorts: l.Sorts, Sort: l.Sort, Desc: l.Desc, Key: l.Key}
+	k := &klar.List{Columns: l.Columns, From: l.From, FromArgs: l.FromArgs, Sorts: l.Sorts, Sort: l.Sort, Desc: l.Desc, Key: l.Key, PageSize: 50, MaxPageSize: 100}
 	if len(l.where) > 0 {
 		k.Where(strings.Join(l.where, " AND "), l.args...)
 	}
@@ -253,19 +253,6 @@ func (l *List) whereSQL() string {
 	return " WHERE " + strings.Join(l.where, " AND ")
 }
 
-func (l *List) count(db DB) (int, error) {
-	var n int
-	e := db.QueryRow(`SELECT count(*) FROM `+l.From+l.whereSQL(), append(append([]any{}, l.FromArgs...), l.args...)...).Scan(&n)
-	return n, e
-}
-
-// sum adds an expression over the rows the list matches.
-func (l *List) sum(db DB, expression string) (int64, error) {
-	var n sql.NullInt64
-	e := db.QueryRow(`SELECT sum(`+expression+`) FROM `+l.From+l.whereSQL(), append(append([]any{}, l.FromArgs...), l.args...)...).Scan(&n)
-	return n.Int64, e
-}
-
 func (l *List) query(db DB, order string, limit, offset int) (*sql.Rows, error) {
 	text := `SELECT ` + l.Columns + ` FROM ` + l.From + l.whereSQL() + ` ORDER BY ` + order
 	args := append(append([]any{}, l.FromArgs...), l.args...)
@@ -301,8 +288,8 @@ func intParam(v url.Values, name string, def, min, max int) (int, error) {
 	return n, nil
 }
 
-// paged runs a list for the request through klar-go's Ctx.Page (page, pageSize from 1 to 200,
-// 25 when absent, sort, dir), with Harbor's q, from, to and the list's own filters.
+// paged runs a list for the request through klar-go's Ctx.Page (page, pageSize from 1 to 100,
+// 50 when absent, sort, dir), with Harbor's q, from, to and the list's own filters.
 func (s *Server) paged(kc *klar.Ctx[*Member], l *List, search []string, scan func(*sql.Rows) (any, error)) (*Page, error) {
 	v := kc.R.URL.Query()
 	for _, name := range []string{"offset", "limit"} {
@@ -320,7 +307,8 @@ func (s *Server) paged(kc *klar.Ctx[*Member], l *List, search []string, scan fun
 // KLAR-GO GAP: klar.List pages only; a scrolling block (offset, limit) with the sum of a column
 // over the rows it matches is Harbor's own query below.
 // scrolled runs a list as blocks: offset (from 0) and limit (1 to 200, 100 when absent).
-func (s *Server) scrolled(l *List, v url.Values, search []string, sumOf string, scan func(*sql.Rows) (any, error)) (Object, error) {
+func (s *Server) scrolled(kc *klar.Ctx[*Member], l *List, search []string, sumOf string, scan func(*sql.Rows) (any, error)) (Object, error) {
+	v := kc.R.URL.Query()
 	for _, name := range []string{"page", "pageSize"} {
 		if v.Get(name) != "" {
 			return nil, invalid(name, "This list scrolls with "+scrollParams.Offset+" and "+scrollParams.Limit+".")
@@ -342,16 +330,25 @@ func (s *Server) scrolled(l *List, v url.Values, search []string, sumOf string, 
 	if e != nil {
 		return nil, e
 	}
+	// The conditions are klar-go's (Ctx.Filter); the block and the sum are Harbor's query.
+	cond, args, e := kc.Filter(l.toKlar())
+	if e != nil {
+		return nil, e
+	}
+	if sumOf == "" {
+		sumOf = "0"
+	}
 	tx, e := s.store.db.Begin()
 	if e != nil {
 		return nil, e
 	}
 	defer tx.Rollback()
-	total, e := l.count(tx)
-	if e != nil {
+	var total int
+	var sum sql.NullInt64
+	if e = tx.QueryRow(`SELECT count(*), sum(`+sumOf+`) FROM `+l.From+cond, args...).Scan(&total, &sum); e != nil {
 		return nil, e
 	}
-	rows, e := l.query(tx, order, limit, offset)
+	rows, e := tx.Query(`SELECT `+l.Columns+` FROM `+l.From+cond+` ORDER BY `+order+` LIMIT ? OFFSET ?`, append(args, limit, offset)...)
 	if e != nil {
 		return nil, e
 	}
@@ -359,13 +356,7 @@ func (s *Server) scrolled(l *List, v url.Values, search []string, sumOf string, 
 	if e != nil {
 		return nil, e
 	}
-	out := Object{"items": items, "total": total, "offset": offset, "limit": limit}
-	if sumOf != "" {
-		if out["sum"], e = l.sum(tx, sumOf); e != nil {
-			return nil, e
-		}
-	}
-	return out, nil
+	return Object{"items": items, "total": total, "offset": offset, "limit": limit, "sum": sum.Int64}, nil
 }
 
 // eachRow streams every row the list matches, in the request's order, at most max rows
@@ -649,12 +640,12 @@ func (s *Server) auditPage(kc *klar.Ctx[*Member], a Actor) (any, error) {
 
 // movements is the scrolling list (the stock ledger): blocks as offset and limit, and the sum of
 // the quantities it matches.
-func (s *Server) movements(r *http.Request, a Actor) (any, error) {
+func (s *Server) movements(kc *klar.Ctx[*Member], a Actor) (any, error) {
 	l := movementsList(a)
 	e := s.scopeWarehouses(l, a, "m.warehouse")
 	var block Object
 	if e == nil {
-		block, e = s.scrolled(l, r.URL.Query(), movementSearch, "m.quantity", scanMovement)
+		block, e = s.scrolled(kc, l, movementSearch, "m.quantity", scanMovement)
 	}
 	if e != nil {
 		return nil, e

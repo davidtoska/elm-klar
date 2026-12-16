@@ -75,17 +75,17 @@ func TestListContractOrders(t *testing.T) {
 	// A filter and the state flag narrow the total to what SQL counts.
 	var late int
 	_ = s.db.QueryRow(`SELECT count(*) FROM records WHERE org='harbor' AND kind='orders' AND instr(flags,' exc:shortage ')>0`).Scan(&late)
-	_, flagged := getList(t, base, "morgan", "orders?flag=exc:shortage&pageSize=200")
+	_, flagged := getList(t, base, "morgan", "orders?flag=exc:shortage&pageSize=100")
 	if flagged.Total != late || len(flagged.Items) != late {
 		t.Fatalf("shortage flag: %d rows, %d total, SQL %d", len(flagged.Items), flagged.Total, late)
 	}
-	_, byDate := getList(t, base, "morgan", "orders?from=2026-10-01&to=2026-10-31&pageSize=200")
+	_, byDate := getList(t, base, "morgan", "orders?from=2026-10-01&to=2026-10-31&pageSize=100")
 	for _, i := range byDate.Items {
 		if d := i["date"].(string); d < "2026-10-01" || d > "2026-10-31" {
 			t.Fatalf("date %s outside the range", d)
 		}
 	}
-	// Every typed list answers page 1 with the contract.
+	// Every typed list answers page 1 with the contract (50 rows when the request names no pageSize).
 	taylor := actor("taylor")
 	paths := []string{"stock-levels", "batches", "audit"}
 	for _, kind := range resourceKinds {
@@ -95,7 +95,7 @@ func TestListContractOrders(t *testing.T) {
 	}
 	for _, path := range paths {
 		status, page := getList(t, base, "taylor", path)
-		if status != 200 || page.Items == nil || page.Page != 1 || page.PageSize != 25 || len(page.Items) > 25 || page.Total < len(page.Items) {
+		if status != 200 || page.Items == nil || page.Page != 1 || page.PageSize != 50 || len(page.Items) > 50 || page.Total < len(page.Items) {
 			t.Errorf("%s: %d items %d total %d page %d/%d", path, status, len(page.Items), page.Total, page.Page, page.PageSize)
 		}
 	}
@@ -159,7 +159,7 @@ func TestListInjection(t *testing.T) {
 
 func TestListScopeCustomerSeesOwnOnly(t *testing.T) {
 	s, base := listServer(t)
-	status, out := getList(t, base, "riley", "requests?pageSize=200")
+	status, out := getList(t, base, "riley", "requests?pageSize=100")
 	if status != 200 || out.Total != 1 {
 		t.Fatalf("requests: %d total %d", status, out.Total)
 	}
@@ -282,7 +282,7 @@ func TestExportMatchesTotalAndGuardsFormulas(t *testing.T) {
 		return body, rows
 	}
 	query := "status=" + url.QueryEscape("closed,confirmed")
-	_, list := getList(t, base, "morgan", "orders?pageSize=200&"+query)
+	_, list := getList(t, base, "morgan", "orders?pageSize=100&"+query)
 	_, rows := fetch("orders/export.csv?" + query)
 	if len(rows)-1 != list.Total || list.Total == 0 {
 		t.Fatalf("export has %d rows, list total %d", len(rows)-1, list.Total)

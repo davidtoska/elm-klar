@@ -51,7 +51,7 @@ func (s *Store) registerRoutes() {
 		app.Upload("POST "+p+"files/{id}/stage", klar.SignedIn, (25<<20)+(1<<20), s.stageFile)
 		app.Route("GET "+p+"stock-levels", "stock.read", s.h(func(c *Ctx) (any, error) { return c.s.levels(c.kc, c.a) }))
 		app.Route("GET "+p+"batches", "stock.read", s.h(func(c *Ctx) (any, error) { return c.s.batches(c.kc, c.a) }))
-		app.Route("GET "+p+"movements", "stock.read", s.h(func(c *Ctx) (any, error) { return c.s.movements(c.r, c.a) }))
+		app.Route("GET "+p+"movements", "stock.read", s.h(func(c *Ctx) (any, error) { return c.s.movements(c.kc, c.a) }))
 		app.Route("GET "+p+"audit", "audit.read", s.h(func(c *Ctx) (any, error) { return c.s.auditPage(c.kc, c.a) }))
 		app.Route("GET "+p+"lookup/{kind}", klar.SignedIn, s.h(readable((*Ctx).lookup)))
 		app.Route("GET "+p+"{kind}", klar.SignedIn, s.h(readable((*Ctx).list)))
@@ -102,15 +102,9 @@ func (s *Store) h(h handler) klar.Handler[*Member] {
 // decode reads the JSON body of a change through klar-go.
 func (c *Ctx) decode(v any) error { return c.kc.Decode(v) }
 
-// signOut answers DELETE /api/v1/session. It ends every session of the membership
-// (klar.EndSessions) and clears the cookie.
-// KLAR-GO GAP: no exported way to end only the request's session from an application route.
+// signOut answers DELETE /api/v1/session: it ends the request's own session (klar-go).
 func signOut(c *klar.Ctx[*Member]) (any, error) {
-	if e := klar.EndSessions(c.DB, c.User.UID); e != nil {
-		return nil, e
-	}
-	http.SetCookie(c.W, &http.Cookie{Name: "harbor_session", Value: "", Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: -1})
-	return Object{"signedOut": true}, nil
+	return Object{"signedOut": true}, c.SignOut()
 }
 
 // commandOutcome answers GET P/commands/{id}: the answer klar-go stored for the command's

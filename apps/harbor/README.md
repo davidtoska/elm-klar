@@ -27,15 +27,16 @@ API shape now:
   from another origin is a 403.
 - Sign-in stays Harbor's own route, `POST /api/v1/session` with `{email, password, org}`, which
   calls `Ctx.SignIn`; the package's `POST /api/session` signs nobody in. Sign-out
-  (`DELETE /api/v1/session`) ends every session of the membership.
+  (`DELETE /api/v1/session`) ends the request's own session (`Ctx.SignOut`).
 - The scoped prefix `/api/v1/scope/{org}/{actor}/` is checked in `Config.Tenant` (401
   `sessionChanged`); the tenant is the organisation's rowid.
 - The audit trail is `klar_audit` (migration 5 copied every old row; migration 6 dropped the
   bridge view): organisation in `tenant_id`, person in `user_id` and `user_name`, record in
   `entity`/`entity_id`, Harbor's own fields (org, actor, command, revision, origin, number) in
   `detail` beside `changes`. The tables `audit`, `sessions` and `commands` are gone.
-- Paged lists run through `Ctx.Page` and exports through `Ctx.All`. The scrolling ledger
-  (`P/movements`, offset/limit with a sum) is still Harbor's own query (`// KLAR-GO GAP`).
+- Paged lists run through `Ctx.Page` (`pageSize` 50 when absent, at most 100) and exports
+  through `Ctx.All`. The scrolling ledger (`P/movements`, offset/limit with a sum) takes its
+  conditions from `Ctx.Filter` and runs its own block query (`// KLAR-GO GAP`).
 
 ## Status (H9, lists, lookup, export)
 

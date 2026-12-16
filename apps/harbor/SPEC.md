@@ -28,19 +28,28 @@ The intended result is a substantial working business simulation with persistent
 
 This document specifies future work. It introduces no implementation, no new public Klar API and no claim that the current library already meets the requirements. Numeric thresholds below are proposed acceptance targets, to be frozen before measured trials.
 
-### 0.1 List contract (H9)
+### 0.1 List contract (H9; on klar-go since K1)
 
-Every list answers the query contract of COMMON 1.12; the code is `server/list.go` (`List`, `paged`, `scrolled`).
+Every list answers the query contract of COMMON 1.12; the code is `server/list.go` (`List`, `paged`, `scrolled`). Since K1 (16 Dec 2026) a paged list runs through klar-go's `Ctx.Page` (`pageSize` 50 when absent, at most 100) and an export through `Ctx.All`; the stock ledger takes its conditions from `Ctx.Filter` and keeps its own block and sum query.
 
 | Route | Answer |
 | --- | --- |
-| `P/{kind}` (customers, orders, products, purchases, shipments, invoices and the other record kinds) | `{items, total, page, pageSize, snapshot, create}`; `items` are typed rows |
+| `P/{kind}` (customers, orders, products, purchases, shipments, invoices and the other record kinds) | `{items, total, page, pageSize, snapshot, create}`; `items` are typed rows; `pageSize` 1-100, 50 when absent |
 | `P/stock-levels`, `P/batches`, `P/audit` | the same shape, paged |
 | `P/movements` | the scrolling stock ledger: `{items, total, offset, limit, sum}`, asked with the blocks `offset` (0-based) and `limit` (default 100, at most 200); `sum` is the quantity total of the match; a block answer never carries `page` and a paged list never takes `offset` or `limit` (422) |
 | `P/lookup/{kind}?q=&ids=` | at most 25 options `{id, label, description}`; `ids` resolves labels for stored values |
 | `P/{list}/export.csv` | the same filters as the list, UTF-8 with BOM, formula-safe cells, cut at a row limit with a note row, one `export.csv` audit row; lists: orders, customers, invoices, stock-levels, movements, audit |
 
 An unknown `sort` key, filter or malformed date is 422 `validation` naming the parameter. The order always ends with the primary key.
+
+### 0.2 Server on klar-go (K1, 16 Dec 2026)
+
+The server runs on `klar-go` (`klar.Open`): migrations (`schema_migrations`; the old `migrations` table is kept as `migrations_before_klar`), sessions (`klar_sessions`, cookie `harbor_session`), the built client and its security headers, permissions per route (`server/routes.go`). Changed decisions:
+
+- Every change needs an `Idempotency-Key`; a business command's key is its command `id` (replaces "`id` is the idempotency key, there is no `Idempotency-Key` header"); `GET P/commands/{id}` reads the stored answer in `klar_idempotency`. The `X-Harbor-Request` header is gone: `SameSite=Strict` plus the origin check.
+- Sign-in stays `POST /api/v1/session` with `{email, password, org}` (`Ctx.SignIn`); sign-out `DELETE /api/v1/session` ends the request's own session (`Ctx.SignOut`).
+- The scoped prefix `/api/v1/scope/{org}/{actor}/` is checked in `Config.Tenant` (401 `sessionChanged`); the tenant is the organisation's rowid and the session's user the membership's rowid.
+- The audit trail is `klar_audit` (migration 5 copied every row; migration 6 dropped the bridge view): organisation `tenant_id`, person `user_id`/`user_name`, record `entity`/`entity_id`, and Harbor's org, actor, command, revision, origin and number in `detail` beside `changes`. The tables `audit`, `sessions` and `commands` are gone.
 
 Warehouse scope: a `warehouse` member with a non-empty `warehouses` list (Sam: Oslo and Drammen, Ingrid: Bergen) sees only rows of those warehouses in `P/stock-levels`, `P/batches` and `P/movements` (including `total` and `sum`) and in the exports of stock-levels and movements. An empty list and every other role see all. Test: `TestStockListsScopedToWarehouses`.
 
