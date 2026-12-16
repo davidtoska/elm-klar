@@ -112,7 +112,8 @@
       ],
       "verify": "verify",
       "browserTests": [
-        "apps/people/scripts/browser.test.mjs"
+        "apps/people/scripts/browser.test.mjs",
+        "apps/people/scripts/browser-leave.test.mjs"
       ]
     },
     {

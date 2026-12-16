@@ -23,6 +23,7 @@ type alias Context =
 
 {-| What a page asks of `Main`: a message in the toast area, a new address, the end of
 the session, a changed language, mode or density, a finished sign-in, or the query a list now shows (written to the address without a history entry).
+`InboxChanged` brings the Inbox count for the navigation; `InboxStale` says it changed and must be asked again.
 -}
 type Out
     = Notify Theme.Tone String
@@ -32,6 +33,8 @@ type Out
     | ChooseLocale String
     | SignedIn
     | ReplaceQuery String
+    | InboxChanged Int
+    | InboxStale
 
 
 lang : Context -> Locale

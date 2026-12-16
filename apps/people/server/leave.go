@@ -148,7 +148,7 @@ func (s *Server) listLeave(q *req, db DB) (any, error) {
 		if v != "me" {
 			return nil, fieldErrors(map[string]string{"waitingFor": q.say("waitingFor must be me", "waitingFor må være me")})
 		}
-		l.Where(`r.status='pending' AND EXISTS (SELECT 1 FROM approval_steps s JOIN approval_approvers a ON a.step_id=s.id WHERE s.subject='leave' AND s.subject_id=r.id AND a.employee_id=? AND a.decision='pending')`, q.user.EmployeeID)
+		l.Where(waitingForMe, q.user.EmployeeID)
 	}
 	if v := q.param("certificate"); v != "" {
 		if v != "missing" {

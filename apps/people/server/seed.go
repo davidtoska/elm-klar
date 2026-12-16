@@ -416,6 +416,10 @@ func seedDemo(db *sql.DB, today time.Time, size seedSize) error {
 		}
 	}
 
+	if err := seedSharedViews(tx); err != nil {
+		return err
+	}
+
 	// Reviews: a closed 2025-H2 round and some open 2026-H2 drafts.
 	insertReview, err := tx.Prepare(`INSERT INTO reviews(employee_id,reviewer_id,period,rating,status,summary,updated_at) VALUES(?,?,?,?,?,?,?)`)
 	if err != nil {

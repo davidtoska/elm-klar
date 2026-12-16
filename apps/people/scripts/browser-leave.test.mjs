@@ -1,0 +1,139 @@
+import test, { before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { browser } from '../../../scripts/lib/browser.mjs';
+import { startApp, cleanBuild, see, api, sessionCookie, signIn, checkPage, problems } from './server.mjs';
+
+// The Inbox and the leave list (S11a): J3 approve from the Inbox with `a`, J6 reject and
+// undo, J19 a question on a pending request, J17 a saved view. One server, small seed.
+let server;
+let page;
+const employee = { email: 'employee@people.example', password: 'people-employee-1' };
+const manager = { email: 'manager@people.example', password: 'people-manager-1' };
+const allowed = /status of (401|409|422)|[/]api[/](leave|inbox|saved-views)[/]?/;
+
+before(async () => {
+  server = await startApp();
+  page = await browser({ waitMs: 20000 });
+  await page.navigate(server.url + '/');
+  await page.evaluate(`localStorage.setItem('people.preferences', JSON.stringify({ locale: 'en' }))`);
+});
+
+after(async () => {
+  await page?.close();
+  await server?.close();
+  cleanBuild();
+});
+
+async function signOutAndIn(user) {
+  await page.navigate(server.url + '/');
+  await page.wait('document.querySelector("#sign-out") || document.querySelector("#sign-in")', 'the shell or the sign-in page');
+  if (await page.evaluate('!!document.querySelector("#sign-out")')) {
+    await page.click('#sign-out');
+    await page.wait('document.querySelector("#sign-in")', 'the sign-in page');
+  }
+  await signIn(page, server.url, user, 'Dashboard');
+}
+
+const selectedRow = '#inbox-queue [aria-selected="true"], #inbox-queue [aria-current="true"], #inbox-queue [data-selected="true"]';
+
+async function focusSelected() {
+  await page.wait(`!!document.querySelector(${JSON.stringify(selectedRow)})`, 'a selected line');
+  await page.evaluate(`document.querySelector(${JSON.stringify(selectedRow)}).focus()`);
+}
+
+async function request(cookie, from, to) {
+  const made = await api(server.url, cookie, 'POST', '/api/leave/requests', { type: 'vacation', startDate: from, endDate: to, reason: 'S11a' });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  return made.body.id;
+}
+
+test('J3 and J6: the manager approves with a, takes it back with u, rejects only with a reason', { timeout: 180000 }, async () => {
+  const mine = await sessionCookie(server.url, employee.email, employee.password);
+  const theirs = await sessionCookie(server.url, manager.email, manager.password);
+  const first = await request(mine, '2027-02-01', '2027-02-03');
+  const second = await request(mine, '2027-02-08', '2027-02-09');
+  const queued = (await api(server.url, theirs, 'GET', '/api/inbox')).body;
+  assert.ok(queued.items.some(i => i.id === first) && queued.items.some(i => i.id === second), 'both requests are in the inbox');
+  await signOutAndIn(manager);
+  await page.click('nav a[href="/inbox"]');
+  await page.wait('location.pathname === "/inbox" && document.querySelector("h1")', 'the Inbox');
+  await page.wait(`document.querySelector('nav a[href="/inbox"]').innerText.includes(${JSON.stringify(String(queued.total))})`, 'the count in the navigation');
+  await page.wait('document.querySelector("#inbox-approve")', 'the detail of the first line');
+
+  // The line that is selected is the oldest one; approve it with a.
+  const head = queued.items[0].id;
+  await focusSelected();
+  await page.key('a');
+  await see(page, 'Approved.');
+  const approved = (await api(server.url, theirs, 'GET', `/api/leave/requests/${head}`)).body.request;
+  assert.equal(approved.status, 'approved', 'the key approved the selected request');
+  const after = (await api(server.url, theirs, 'GET', '/api/inbox')).body;
+  assert.equal(after.total, queued.total - 1);
+  await page.wait(`document.querySelector('nav a[href="/inbox"]').innerText.includes(${JSON.stringify(String(after.total))})`, 'the count follows');
+
+  // Undo from the toast: pending again, and the ledger has a reversal row.
+  await page.click('[role="status"] button, [aria-live] button', 'Undo');
+  await see(page, 'Decision undone.');
+  const back = (await api(server.url, theirs, 'GET', `/api/leave/requests/${head}`)).body.request;
+  assert.equal(back.status, 'pending');
+  const ledger = JSON.stringify((await api(server.url, mine, 'GET', '/api/leave/ledger?year=2027')).body);
+  const owner = (await api(server.url, theirs, 'GET', `/api/leave/requests/${head}`)).body.request.employeeId;
+  if (owner === 20) assert.ok(ledger.includes('reversal'), 'the ledger has a reversal row: ' + ledger.slice(0, 400));
+
+  // Reject needs a reason: the dialog's button stays disabled until there is one.
+  await page.wait('document.querySelector("#inbox-reject")', 'the reject button');
+  await page.click('#inbox-reject');
+  await page.wait('document.querySelector("#inbox-reject-reason")', 'the reject dialog');
+  const confirms = `Array.from(document.querySelectorAll('button')).filter(b => b.textContent.trim() === 'Reject' && b.id !== 'inbox-reject')`;
+  const disabled = await page.evaluate(`${confirms}.length > 0 && ${confirms}.every(b => b.disabled || b.getAttribute('aria-disabled') === 'true')`);
+  assert.ok(disabled, 'Reject is disabled without a reason');
+  await page.evaluate('document.querySelector("#inbox-reject-reason").focus()');
+  await page.send('Input.insertText', { text: 'Not that week' });
+  await page.wait(`${confirms}.some(b => !b.disabled && b.getAttribute('aria-disabled') !== 'true')`, 'Reject enabled');
+  await page.click('button:not(#inbox-reject)', 'Reject');
+  await see(page, 'Rejected.');
+  const rejected = (await api(server.url, theirs, 'GET', `/api/leave/requests/${head}`)).body.request;
+  assert.equal(rejected.status, 'rejected');
+  assert.equal(rejected.decisionComment, 'Not that week');
+  assert.deepEqual(await checkPage(page), []);
+  assert.deepEqual(problems(page, allowed), []);
+});
+
+test('J19 A question leaves the request pending and starts its line with "Question asked"', { timeout: 120000 }, async () => {
+  const mine = await sessionCookie(server.url, employee.email, employee.password);
+  const theirs = await sessionCookie(server.url, manager.email, manager.password);
+  const id = await request(mine, '2027-03-01', '2027-03-02');
+  const comment = await api(server.url, theirs, 'POST', `/api/leave/requests/${id}/comments`, { body: 'Can you move it a week?' });
+  assert.equal(comment.status, 201, JSON.stringify(comment.body));
+  assert.equal((await api(server.url, theirs, 'GET', `/api/leave/requests/${id}`)).body.request.status, 'pending');
+  await signOutAndIn(manager);
+  await page.navigate(server.url + '/inbox');
+  await page.wait('document.querySelector("#inbox-queue")', 'the queue');
+  await page.wait(`Array.from(document.querySelectorAll('#inbox-queue li, #inbox-queue [role="option"]')).some(l => l.innerText.includes('Question asked'))`, 'a line that starts with Question asked');
+});
+
+test('J17 A saved view: save, reload, apply; the address carries the view and the filter', { timeout: 150000 }, async () => {
+  const theirs = await sessionCookie(server.url, manager.email, manager.password);
+  await signOutAndIn(manager);
+  await page.navigate(server.url + '/leave/requests?view=Rejected');
+  await page.wait('document.querySelector("h1")?.textContent.includes("Leave requests")', 'the list');
+  await page.wait('document.querySelectorAll("tbody tr").length >= 1', 'rows');
+  const rejected = (await api(server.url, theirs, 'GET', '/api/leave/requests?status=rejected&pageSize=1')).body.total;
+  await page.wait(`document.body.innerText.includes(${JSON.stringify(String(rejected))})`, 'the rejected count');
+  assert.ok((await page.evaluate('location.search')).includes('view=Rejected'), 'the view is in the address');
+  const statuses = await page.evaluate(`Array.from(document.querySelectorAll('tbody tr')).map(r => r.innerText)`);
+  assert.ok(statuses.every(s => s.includes('Rejected')), 'only rejected rows: ' + JSON.stringify(statuses).slice(0, 300));
+
+  // Save the current filter under a new name, reload, apply it again.
+  await page.click('#leave-requests-views button');
+  await page.click('button', 'Save current view ...');
+  await page.wait('document.querySelector("input[type=text]:focus, [role=dialog] input")', 'the name field');
+  await page.send('Input.insertText', { text: 'My rejected' });
+  await page.key('Enter');
+  await page.wait(`(async () => (await (await fetch('/api/saved-views?list=leave')).json()).items.some(v => v.name === 'My rejected'))()`, 'the view on the server');
+  await page.navigate(server.url + '/leave/requests?view=My%20rejected');
+  await page.wait('document.querySelectorAll("tbody tr").length >= 1', 'rows after a reload');
+  assert.ok((await page.evaluate('location.search')).includes('view=My'), 'the saved view is in the address after a reload');
+  assert.deepEqual(await checkPage(page), []);
+  assert.deepEqual(problems(page, allowed), []);
+});

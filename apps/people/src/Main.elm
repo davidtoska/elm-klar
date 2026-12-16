@@ -58,6 +58,7 @@ type alias Model =
     , palette : CommandPalette.State
     , paletteHits : Remote SearchResult
     , guard : LeaveGuard.Guard () Route
+    , inbox : Maybe Int
     }
 
 
@@ -77,6 +78,7 @@ type Msg
     | GoTo Route
     | DismissNotice
     | GuardMsg LeaveGuard.Msg
+    | GotInbox (Result Failure Int)
 
 
 port savePreferences : String -> Cmd msg
@@ -131,7 +133,7 @@ init flags url key =
       , writes = 0
       , route = route
       , query = Route.queryOf url
-      , shell = AppShell.init { id = "people", key = key, url = url } |> AppShell.setPage (Navigation.entries (Settings.locale settings) []) (Navigation.pageOf route)
+      , shell = AppShell.init { id = "people", key = key, url = url } |> AppShell.setPage (Navigation.entries (Settings.locale settings) [] Nothing) (Navigation.pageOf route)
       , settings = settings
       , session = Remote.Loading
       , notice = Nothing
@@ -141,6 +143,7 @@ init flags url key =
       , palette = CommandPalette.init "palette"
       , paletteHits = Remote.NotAsked
       , guard = LeaveGuard.initAt "leave-guard" key Route.parse url
+      , inbox = Nothing
       }
     , Cmd.batch [ Api.get (Settings.locale settings) "/api/me" Session.meDecoder GotSession, Cmd.map SignInMsg signInCmd ]
     )
@@ -179,14 +182,15 @@ enter : Route -> Model -> ( Model, Cmd Msg )
 enter route model =
     let
         base =
-            { model | route = route, shell = AppShell.setPage (Navigation.entries (locale model) (permissionsOf model)) (Navigation.pageOf route) model.shell }
+            { model | route = route, shell = AppShell.setPage (Navigation.entries (locale model) (permissionsOf model) model.inbox) (Navigation.pageOf route) model.shell }
     in
     case context base of
         Nothing ->
             ( { base | page = Pages.empty }, Cmd.none )
 
         Just ctx ->
-            Pages.init ctx route model.query model.page |> Tuple.mapBoth (\page -> { base | page = page }) (Cmd.map PageMsg)
+            Pages.init ctx route model.query model.page
+                |> Tuple.mapBoth (\page -> { base | page = page }) (\cmd -> Cmd.batch [ Cmd.map PageMsg cmd, fetchInbox (locale model) ])
 
 
 endSession : Bool -> ( Model, Cmd Msg ) -> ( Model, Cmd Msg )
@@ -356,6 +360,12 @@ update msg model =
         DismissNotice ->
             ( { model | notice = Nothing }, Cmd.none )
 
+        GotInbox (Ok count) ->
+            ( withInbox (Just count) model, Cmd.none )
+
+        GotInbox (Err failure) ->
+            ( model, Cmd.none ) |> endSession (failure.status == 401)
+
 
 {-| What a page asked of the shell.
 -}
@@ -395,8 +405,30 @@ runOut out ( model, cmd ) =
                 , Cmd.batch [ cmd, Nav.replaceUrl model.key (Route.href model.route ++ Route.withQuery query) ]
                 )
 
+        InboxChanged count ->
+            ( withInbox (Just count) model, cmd )
+
+        InboxStale ->
+            ( model, Cmd.batch [ cmd, fetchInbox (locale model) ] )
+
         SignedIn ->
             ( { model | session = Remote.Loading }, Cmd.batch [ cmd, Api.get (Settings.locale model.settings) "/api/me" Session.meDecoder GotSession ] )
+
+
+{-| The Inbox count of the navigation.
+-}
+withInbox : Maybe Int -> Model -> Model
+withInbox count model =
+    let
+        next =
+            { model | inbox = count }
+    in
+    { next | shell = AppShell.setPage (Navigation.entries (locale next) (permissionsOf next) count) (Navigation.pageOf next.route) next.shell }
+
+
+fetchInbox : Locale.Locale -> Cmd Msg
+fetchInbox language =
+    Api.get language "/api/inbox?pageSize=1" (D.field "total" D.int) GotInbox
 
 
 {-| The stored choices come back as Klar's own preferences object; the settings read
@@ -411,7 +443,7 @@ applySettings : Settings.Settings -> Model -> Model
 applySettings settings model =
     { model
         | settings = settings
-        , shell = AppShell.setPage (Navigation.entries (Settings.locale settings) (permissionsOf model)) (Navigation.pageOf model.route) model.shell
+        , shell = AppShell.setPage (Navigation.entries (Settings.locale settings) (permissionsOf model) model.inbox) (Navigation.pageOf model.route) model.shell
     }
 
 
@@ -491,7 +523,7 @@ shellView model me =
         , AppShell.brand (AppShell.brandLink { name = "People", href = Route.href Route.Dashboard, logo = Just (Icon.sized Icon.Large Icon.users) })
         , AppShell.userName me.user.name
         , AppShell.userRole (Ui.roleLabel lang me.user.role)
-        , AppShell.sidebar (AppShell.sideNav ShellMsg [ SideNav.entries (Navigation.entries lang me.permissions), SideNav.current (Navigation.pageOf model.route), SideNav.settings model.settings ] model.shell)
+        , AppShell.sidebar (AppShell.sideNav ShellMsg [ SideNav.entries (Navigation.entries lang me.permissions model.inbox), SideNav.current (Navigation.pageOf model.route), SideNav.settings model.settings ] model.shell)
         , AppShell.pageTitle "People"
         , AppShell.shortcuts (Shortcut.listen ShortcutMsg shortcuts model.shortcut)
         , AppShell.overlays (overlays model me)

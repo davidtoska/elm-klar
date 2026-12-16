@@ -1,10 +1,12 @@
 module Api.Leave exposing
     ( Approver
     , Away
+    , BulkRow
     , Card
     , Comment
     , Detail
     , Holiday
+    , InboxItem
     , LeaveType
     , LedgerRow
     , Preview
@@ -15,14 +17,17 @@ module Api.Leave exposing
     , YearUse
     , balancesDecoder
     , balancesPath
+    , bulkDecoder
     , detailDecoder
     , holidaysDecoder
+    , inboxDecoder
     , ledgerDecoder
     , previewDecoder
     , previewPath
     , requestDecoder
     , requestsDecoder
     , typesDecoder
+    , viewsDecoder
     )
 
 {-| The leave endpoints and what the client reads of them. Amounts are centidays
@@ -32,6 +37,7 @@ module Api.Leave exposing
 import Api exposing (andMap)
 import Dict exposing (Dict)
 import Json.Decode as D exposing (Decoder)
+import Klar.SavedViews as SavedViews
 import Time
 import Url.Builder
 
@@ -393,3 +399,36 @@ previewDecoder =
         |> andMap (D.field "chain" D.string)
         |> andMap (D.field "status" D.string)
         |> andMap (D.maybe (D.field "selfCert" (D.map3 SelfCert (D.field "spells" D.int) (D.field "maxSpells" D.int) (D.field "maxDays" D.int))))
+
+
+
+-- Inbox, bulk decisions and saved views
+
+
+{-| One line of the Inbox: a leave request that waits for the signed-in person.
+-}
+type alias InboxItem =
+    { id : Int, questionAsked : Bool, request : Request }
+
+
+{-| The answer of a bulk decision for one request: `code` is empty when it was decided.
+-}
+type alias BulkRow =
+    { id : Int, ok : Bool, code : String }
+
+
+inboxDecoder : Decoder ( List InboxItem, Int )
+inboxDecoder =
+    D.map2 Tuple.pair
+        (D.field "items" (list (D.map3 InboxItem (D.field "id" D.int) (D.field "questionAsked" D.bool) (D.field "request" requestDecoder))))
+        (D.field "total" D.int)
+
+
+bulkDecoder : Decoder (List BulkRow)
+bulkDecoder =
+    D.field "results" (list (D.map3 BulkRow (D.field "id" D.int) (D.field "ok" D.bool) (D.field "code" D.string)))
+
+
+viewsDecoder : Decoder (List SavedViews.SavedView)
+viewsDecoder =
+    D.field "items" (list SavedViews.decoder)

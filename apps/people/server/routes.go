@@ -99,6 +99,9 @@ func (s *Server) routes() {
 	a.Route("POST /api/delegations", "directory.view", h(s.createDelegation))
 	a.Route("DELETE /api/delegations/{id}", "directory.view", h(s.deleteDelegation))
 	a.Route("GET /api/leave/calendar", "calendar.view", h(s.leaveCalendar))
+	a.Route("GET /api/inbox", "directory.view", h(s.inbox))
+	a.Route("GET /api/saved-views", "directory.view", h(s.listViews))
+	a.Route("PUT /api/saved-views", "directory.view", h(s.saveViews))
 	a.Route("GET /api/holidays", "calendar.view", h(s.holidayList))
 
 	a.Route("GET /api/reviews", "reviews.participate", h(s.listReviews))

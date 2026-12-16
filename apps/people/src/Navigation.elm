@@ -16,7 +16,9 @@ type NavPage
     = Home
     | People
     | Organization
+    | Inbox
     | TimeOff
+    | LeaveRequests
     | Reviews
     | Audit
     | Settings
@@ -55,6 +57,12 @@ pageOf route =
         Route.LeaveRequest _ ->
             TimeOff
 
+        Route.LeaveRequests ->
+            LeaveRequests
+
+        Route.Inbox ->
+            Inbox
+
         _ ->
             People
 
@@ -74,6 +82,12 @@ keyOf page =
         TimeOff ->
             "leave"
 
+        Inbox ->
+            "inbox"
+
+        LeaveRequests ->
+            "leave-requests"
+
         Reviews ->
             "reviews"
 
@@ -90,12 +104,12 @@ ids =
         { toKey = keyOf
         , fromKey =
             \key ->
-                List.filter (\page -> keyOf page == key) [ Home, People, Organization, TimeOff, Reviews, Audit, Settings ] |> List.head
+                List.filter (\page -> keyOf page == key) [ Home, Inbox, People, Organization, TimeOff, LeaveRequests, Reviews, Audit, Settings ] |> List.head
         }
 
 
-entries : Locale -> List String -> List (SideNav.Entry NavPage msg)
-entries lang permissions =
+entries : Locale -> List String -> Maybe Int -> List (SideNav.Entry NavPage msg)
+entries lang permissions inbox =
     let
         pick nb en =
             Locale.pick lang { nb = nb, en = en }
@@ -111,10 +125,27 @@ entries lang permissions =
                 []
     in
     [ item Home (Copy.navDashboard lang) Route.Dashboard Icon.home
+    , counted inbox (item Inbox (pick "Innboks" "Inbox") Route.Inbox Icon.inbox)
     , item People (Copy.navDirectory lang) Route.Directory Icon.users
     , item Organization (pick "Organisasjon" "Organization") Route.Departments Icon.building
     ]
         ++ only "leave.request" [ item TimeOff (pick "Mitt fravær" "My time off") Route.Leave Icon.calendar ]
+        ++ (if List.member "leave.viewTeam" permissions || List.member "leave.viewAll" permissions then
+                [ item LeaveRequests (pick "Fraværssøknader" "Leave requests") Route.LeaveRequests Icon.list ]
+
+            else
+                []
+           )
         ++ [ item Reviews (Copy.navReviews lang) Route.Reviews Icon.layers ]
         ++ only "audit.view" [ item Audit (pick "Revisjonslogg" "Audit log") Route.Audit Icon.list ]
         ++ [ item Settings (Copy.navSettings lang) Route.Settings Icon.settings ]
+
+
+counted : Maybe Int -> SideNav.Entry NavPage msg -> SideNav.Entry NavPage msg
+counted count entry =
+    case count of
+        Just n ->
+            SideNav.withCount n entry
+
+        Nothing ->
+            entry

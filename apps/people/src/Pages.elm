@@ -16,8 +16,10 @@ import Page.EmployeeChange
 import Page.EmployeeEdit
 import Page.EmployeeHistory
 import Page.Home
+import Page.Inbox
 import Page.LeaveForm
 import Page.LeaveRequest
+import Page.LeaveRequests
 import Page.MyLeave
 import Page.NoAccess
 import Page.NotFound
@@ -37,6 +39,8 @@ type Page
     | MyLeave Page.MyLeave.Model
     | LeaveForm Page.LeaveForm.Model
     | LeaveRequest Page.LeaveRequest.Model
+    | LeaveRequests Page.LeaveRequests.Model
+    | Inbox Page.Inbox.Model
     | Department Page.Department.Model
     | Departments Page.Departments.Model
     | Reviews Page.Reviews.Model
@@ -54,6 +58,8 @@ type Msg
     | MyLeaveMsg Page.MyLeave.Msg
     | LeaveFormMsg Page.LeaveForm.Msg
     | LeaveRequestMsg Page.LeaveRequest.Msg
+    | LeaveRequestsMsg Page.LeaveRequests.Msg
+    | InboxMsg Page.Inbox.Msg
     | DepartmentMsg Page.Department.Msg
     | DepartmentsMsg Page.Departments.Msg
     | ReviewsMsg Page.Reviews.Msg
@@ -133,6 +139,16 @@ init ctx route query current =
 
             Route.LeaveRequest id ->
                 wrap LeaveRequest LeaveRequestMsg (Page.LeaveRequest.init ctx id)
+
+            Route.LeaveRequests ->
+                let
+                    ( pm, cmd, _ ) =
+                        Page.LeaveRequests.init ctx query
+                in
+                ( LeaveRequests pm, Cmd.map LeaveRequestsMsg cmd )
+
+            Route.Inbox ->
+                wrap Inbox InboxMsg (Page.Inbox.init ctx)
 
             Route.EmployeeEdit id ->
                 case current of
@@ -232,6 +248,20 @@ update ctx msg page =
         ( LeaveRequestMsg inner, LeaveRequest pm ) ->
             step LeaveRequest LeaveRequestMsg (Page.LeaveRequest.update ctx inner pm)
 
+        ( LeaveRequestsMsg inner, LeaveRequests pm ) ->
+            let
+                ( next, cmd, outs ) =
+                    Page.LeaveRequests.update ctx inner pm
+            in
+            ( LeaveRequests next, Cmd.map LeaveRequestsMsg cmd, outs )
+
+        ( InboxMsg inner, Inbox pm ) ->
+            let
+                ( next, cmd, outs ) =
+                    Page.Inbox.update ctx inner pm
+            in
+            ( Inbox next, Cmd.map InboxMsg cmd, outs )
+
         ( DepartmentMsg inner, Department pm ) ->
             step Department DepartmentMsg (Page.Department.update ctx inner pm)
 
@@ -314,6 +344,12 @@ draw ctx page =
         LeaveRequest pm ->
             Html.map LeaveRequestMsg (Page.LeaveRequest.view ctx pm)
 
+        LeaveRequests pm ->
+            Html.map LeaveRequestsMsg (Page.LeaveRequests.view ctx pm)
+
+        Inbox pm ->
+            Html.map InboxMsg (Page.Inbox.view ctx pm)
+
         Department pm ->
             Html.map DepartmentMsg (Page.Department.view ctx pm)
 
@@ -385,6 +421,9 @@ overlays ctx page =
 
         LeaveRequest pm ->
             List.map (Overlay.map LeaveRequestMsg) (Page.LeaveRequest.overlays ctx pm)
+
+        Inbox pm ->
+            List.map (Overlay.map InboxMsg) (Page.Inbox.overlays ctx pm)
 
         _ ->
             []
