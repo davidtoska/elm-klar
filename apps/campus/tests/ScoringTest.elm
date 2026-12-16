@@ -103,4 +103,18 @@ suite =
             \_ ->
                 List.map Scoring.hasExtraDecimals [ 7.5, 7, 7.25, 0.1 ]
                     |> Expect.equal [ False, False, True, False ]
+        , test "category averages use the category alone: Tests 30/40 and 20/40 is 62.5 %, Homework 5/10 is 50 %" <|
+            \_ ->
+                Scoring.categoryAverages frame (row [ ( 10, Just 30, "none" ), ( 11, Just 20, "none" ), ( 12, Just 5, "none" ) ])
+                    |> Expect.equal [ ( 1, Just 6250 ), ( 2, Just 5000 ) ]
+        , test "a category with nothing counted has no average" <|
+            \_ ->
+                Scoring.categoryAverages frame (row [ ( 12, Just 5, "none" ) ])
+                    |> Expect.equal [ ( 1, Nothing ), ( 2, Just 5000 ) ]
+        , test "a pending flag changes the projected result: missing counts as zero" <|
+            \_ ->
+                ( Scoring.percentOfRow frame (row [ ( 10, Just 40, "none" ) ])
+                , Scoring.percentOfRow frame (row [ ( 10, Just 40, "none" ), ( 11, Nothing, "missing" ) ])
+                )
+                    |> Expect.equal ( Just 10000, Just 5000 )
         ]

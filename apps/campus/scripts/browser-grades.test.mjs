@@ -1,0 +1,147 @@
+// Campus browser cases for the gradebook's side panel, cell conflict and final grades (S17): J4 and the first part of J10.
+// Its own server and browser, so the register and absence-log cases of browser-teaching.test.mjs have not changed Yusuf Farah's absence.
+import test, { before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { browser } from '../../../scripts/lib/browser.mjs';
+import { startApp, api, apiSignIn, people, see, signIn, problems, englishBrowser } from './server.mjs';
+
+let server;
+let page;
+
+before(async () => {
+  server = await startApp({ args: ['--clock-stopped'] });
+  page = await browser({ waitMs: 20000 });
+  await englishBrowser(page);
+});
+
+after(async () => {
+  await page?.close();
+  await server?.close();
+});
+
+const expected = /status of 40[139]|status of 422|Failed to load resource/;
+const ctrl = process.platform === 'darwin' ? 4 : 2;
+
+const typeKey = async (character) => {
+  await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: character, text: character, unmodifiedText: character, windowsVirtualKeyCode: character.toUpperCase().charCodeAt(0) });
+  await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: character, windowsVirtualKeyCode: character.toUpperCase().charCodeAt(0) });
+  await page.evaluate('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))');
+};
+
+const gridCell = (row, column) => `document.querySelectorAll('#gradebook-grid [role=row]')[${row}].querySelectorAll('[role=gridcell]')[${column}]`;
+const columnOfHeader = (title) => page.evaluate(`[...document.querySelectorAll('#gradebook-grid [role=columnheader]')].findIndex((h) => h.innerText.includes(${JSON.stringify(title)}))`);
+
+const clickGradeCell = async (row, column) => {
+  const spot = await page.evaluate(`(() => { ${gridCell(row, column)}.scrollIntoView({ block: 'center', inline: 'center' }); const r = ${gridCell(row, column)}.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+  await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...spot, button: 'left', clickCount: 1 });
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...spot, button: 'left', clickCount: 1 });
+  await page.evaluate('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))');
+};
+
+
+// ---- J4 cell conflict and the side panel (S17)
+
+const clickByText = async (selector, text) => {
+  await page.wait(`[...document.querySelectorAll(${JSON.stringify(selector)})].some((e) => e.innerText.includes(${JSON.stringify(text)}))`, `"${text}" in ${selector}`);
+  await page.evaluate(`[...document.querySelectorAll(${JSON.stringify(selector)})].find((e) => e.innerText.includes(${JSON.stringify(text)})).click()`);
+};
+
+test('J4 gradebook conflict: a cell saved through the API meanwhile; the resolver lists it; keep mine saves; a flag-only edit in the side panel is saved', { timeout: 180000 }, async () => {
+  const ingrid = await apiSignIn(server.url, people.ingrid);
+  const astrid = await apiSignIn(server.url, people.astrid);
+  const row = (await api(server.url, ingrid, 'GET', '/api/gradebooks')).body.items.find((r) => r.name === 'Mathematics 10-2');
+  await signIn(page, server.url, people.ingrid, `/gradebook/${row.id}`);
+  await see(page, 'Scores: Mathematics 10-2');
+  await page.wait('document.querySelectorAll("#gradebook-grid [role=gridcell]").length > 20', 'the grid rows');
+  const gb = (await api(server.url, ingrid, 'GET', `/api/sections/${row.id}/gradebook`)).body;
+  const test4 = gb.assessments.find((a) => a.title === 'Test 4');
+  const empty = gb.students.findIndex((s) => !s.scores.some((c) => c.assessmentId === test4.id && c.pointsX10 !== null));
+  assert.ok(empty >= 0, 'a student without a Test 4 score');
+  const column = await columnOfHeader('Test 4');
+
+  // Ingrid types 15 in the empty cell (not saved yet); someone else saves 11 there through the API
+  await clickGradeCell(empty + 1, column);
+  await typeKey('1');
+  await typeKey('5');
+  await page.key('Enter');
+  await page.wait(`document.querySelector('#gradebook-status').innerText.includes('1 unsaved cells')`, 'one unsaved cell');
+  const other = await api(server.url, astrid, 'PUT', `/api/sections/${row.id}/scores`, { cells: [{ studentId: gb.students[empty].studentId, assessmentId: test4.id, pointsX10: 110, flag: 'none', version: 0 }] });
+  assert.equal(other.status, 200);
+
+  await page.key('s', ctrl);
+  await page.wait('!!document.querySelector("#gradebook-conflict")', 'the resolver');
+  const resolver = await page.evaluate('document.querySelector("#gradebook-conflict").innerText');
+  assert.ok(resolver.includes('Test 4'), 'the resolver names the cell: ' + resolver);
+  await clickByText('#gradebook-conflict label', 'Yours');
+  await page.wait('document.querySelector("#gradebook-conflict").innerText.includes("0 unresolved")', 'the choice');
+  await page.wait('[...document.querySelectorAll("#gradebook-conflict button")].some((b) => b.innerText.includes("Apply") && !b.disabled)', 'Apply enabled');
+  await clickByText('#gradebook-conflict button', 'Apply');
+  await see(page, 'Scores saved');
+  const after = (await api(server.url, ingrid, 'GET', `/api/sections/${row.id}/gradebook`)).body;
+  const cell = after.students[empty].scores.find((c) => c.assessmentId === test4.id);
+  assert.equal(cell.pointsX10, 150, 'the API holds hers');
+
+  // a flag-only edit: focus a Test 4 cell with no score, choose "Excused" in the panel
+  const free = after.students.findIndex((s) => !s.scores.some((c) => c.assessmentId === test4.id && (c.pointsX10 !== null || c.flag !== 'none')));
+  await clickGradeCell(free + 1, column);
+  await page.wait('!!document.querySelector("#gradebook-panel-title")', 'the side panel');
+  await clickByText('#gradebook-panel label', 'Excused');
+  await page.wait(`document.querySelector('#gradebook-status').innerText.includes('1 unsaved cells')`, 'the flag makes the page dirty');
+  await page.wait('document.querySelector("#gradebook-save").disabled === false', 'Save enabled');
+  await page.evaluate('document.querySelector("#gradebook-save").click()');
+  await see(page, 'Scores saved');
+  const flagged = (await api(server.url, ingrid, 'GET', `/api/sections/${row.id}/gradebook`)).body;
+  assert.equal(flagged.students[free].scores.find((c) => c.assessmentId === test4.id).flag, 'excused');
+  assert.deepEqual(problems(page, expected), []);
+});
+
+// ---- J10 first part: final grades and Submit (S17)
+
+test('J10 final grades: Yusuf Farah\'s suggestion is IV with his absence share; a mark that differs without a reason disables Submit and names the row; Submit makes the Scores tab read-only', { timeout: 180000 }, async () => {
+  const astrid = await apiSignIn(server.url, people.astrid);
+  const sections = (await api(server.url, astrid, 'GET', '/api/gradebooks')).body.items.filter((r) => r.name.startsWith('Physics 11'));
+  let target;
+  for (const s of sections) {
+    const book = (await api(server.url, astrid, 'GET', `/api/sections/${s.id}/final-grades`)).body;
+    if (book.rows.some((r) => r.lastName === 'Farah')) target = { s, book };
+  }
+  assert.ok(target, 'a Physics section with Yusuf Farah');
+  const yusuf = target.book.rows.find((r) => r.lastName === 'Farah');
+  assert.equal(yusuf.suggestion, 'IV');
+  await signIn(page, server.url, people.astrid, `/gradebook/${target.s.id}`);
+  await see(page, 'Scores: ' + target.s.name);
+  await clickByText('[role=tab]', 'Final grades');
+  await page.wait('document.querySelectorAll("#final-grid [role=gridcell]").length > 6', 'the final grades grid');
+  const text = await page.evaluate('document.querySelector("#final-grid").innerText');
+  const line = text.split('\n').join(' ');
+  assert.ok(/Yusuf Farah/.test(line) && /IV/.test(line), 'Yusuf Farah with IV: ' + line.slice(0, 300));
+  assert.ok(line.includes(`${(yusuf.absenceBp / 100).toFixed(1)} %`), 'his absence share is shown');
+
+  // change his mark to 3 with no reason: the alert names the row and Submit is disabled
+  const header = await page.evaluate(`[...document.querySelectorAll('#final-grid [role=columnheader]')].findIndex((h) => h.innerText.includes('Final mark'))`);
+  const rowIndex = target.book.rows.findIndex((r) => r.lastName === 'Farah') + 1;
+  const spot = await page.evaluate(`(() => { const c = document.querySelectorAll('#final-grid [role=row]')[${rowIndex}].querySelectorAll('[role=gridcell]')[${header}]; c.scrollIntoView({ block: 'center', inline: 'center' }); const r = c.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+  await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...spot, button: 'left', clickCount: 1 });
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...spot, button: 'left', clickCount: 1 });
+  await typeKey('3');
+  await page.key('Enter');
+  await page.wait('!!document.querySelector("#final-reasons")', 'the reason alert');
+  assert.ok((await page.evaluate('document.querySelector("#final-reasons").innerText')).includes('Yusuf Farah'), 'the alert names Yusuf Farah');
+  assert.equal(await page.evaluate('document.querySelector("#final-submit").disabled'), true, 'Submit is disabled');
+
+  // back to the suggestion: Submit saves the marks first, then submits
+  await clickByText('#final-grid [role=gridcell]', 'IV').catch(() => {});
+  await page.key('z', ctrl);
+  await page.wait('!document.querySelector("#final-reasons")', 'the alert gone after undo');
+  await page.wait('document.querySelector("#final-submit").disabled === false', 'Submit enabled');
+  await page.evaluate('document.querySelector("#final-submit").click()');
+  await see(page, 'Submitted to the office');
+  const stored = (await api(server.url, astrid, 'GET', `/api/sections/${target.s.id}/final-grades`)).body;
+  assert.equal(stored.gradeStatus, 'submitted');
+  assert.equal(stored.rows.find((r) => r.lastName === 'Farah').finalMark, 'IV');
+  await clickByText('[role=tab]', 'Scores');
+  await page.wait('!!document.querySelector("#gradebook-readonly")', 'the read-only note on Scores');
+  assert.ok((await page.evaluate('document.querySelector("#gradebook-readonly").innerText')).includes('with the office'), 'the reason is shown');
+  assert.equal(await page.evaluate('document.querySelector("#gradebook-save")?.disabled ?? true'), true);
+  assert.deepEqual(problems(page, expected), []);
+});

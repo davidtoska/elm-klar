@@ -1,4 +1,4 @@
-module Api.Scores exposing (Book, Cell, Row, bookDecoder, emptyCell, encodeCell)
+module Api.Scores exposing (Book, Cell, Row, bookDecoder, conflictCells, emptyCell, encodeCell)
 
 {-| The gradebook as the grid reads it (`GET /api/sections/{id}/gradebook`: students with their score
 cells and the grade scale) and the cell of `PUT /api/sections/{id}/scores` (S16). No transport here.
@@ -89,6 +89,21 @@ scoreDecoder =
             (Decode.field "comment" Decode.string)
             (Decode.field "version" Decode.int)
         )
+
+
+{-| The cells of a 409 `conflict` body (`current.cells`): what the server holds now, by (student, assessment).
+-}
+conflictCells : Encode.Value -> List ( ( Int, Int ), Cell )
+conflictCells body =
+    let
+        one =
+            Decode.map3 (\s a c -> ( ( s, a ), c ))
+                (Decode.field "studentId" Decode.int)
+                (Decode.field "assessmentId" Decode.int)
+                (scoreDecoder |> Decode.map Tuple.second)
+    in
+    Decode.decodeValue (Decode.at [ "current", "cells" ] (Decode.list one)) body
+        |> Result.withDefault []
 
 
 {-| A cell of the save body. The points are tenths, rounded from what was typed.

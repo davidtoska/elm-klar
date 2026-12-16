@@ -1,4 +1,4 @@
-module Scoring exposing (Frame, classAverage, flagSummary, frame, hasExtraDecimals, markOfRow, percentOfRow, percentText, scoresOf)
+module Scoring exposing (Frame, categoryAverages, classAverage, flagSummary, frame, hasExtraDecimals, markOfRow, percentOfRow, percentText, scoresOf)
 
 {-| The pure part of the gradebook grid (S16): the preview of a row from its typed values, the class
 average after a save, the flags column and the one-decimal rule. All arithmetic is `Grading`'s.
@@ -105,3 +105,17 @@ flagSummary locale row =
 hasExtraDecimals : Float -> Bool
 hasExtraDecimals value =
     abs (value * 10 - toFloat (round (value * 10))) > 0.001
+
+
+{-| The average of each category for one row, in basis points: the same arithmetic as the course result with
+that category alone at full weight. `Nothing` when nothing in the category counts yet.
+-}
+categoryAverages : Frame -> Row -> List ( Int, Maybe Int )
+categoryAverages f row =
+    List.map
+        (\c ->
+            ( c.id
+            , Grading.courseBp [ { c | weight = 100 } ] f.assessments (scoresOf row)
+            )
+        )
+        f.categories

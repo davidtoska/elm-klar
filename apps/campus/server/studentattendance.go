@@ -31,7 +31,7 @@ type weekMark struct {
 	Note        string `json:"note"`
 }
 
-type courseAbsence struct {
+type courseAbsenceRow struct {
 	SectionID int64  `json:"sectionId"`
 	Section   string `json:"section"`
 	Course    string `json:"course"`
@@ -169,7 +169,7 @@ func (s *Server) studentAttendance(c *Ctx) (any, error) {
 
 	var limit, warn, fromYear int
 	_ = c.DB.QueryRow(`SELECT absence_limit_bp,absence_warn_bp,absence_limit_from_year FROM school_settings WHERE id=1`).Scan(&limit, &warn, &fromYear)
-	courses := []courseAbsence{}
+	courses := []courseAbsenceRow{}
 	rows, err = c.DB.Query(`SELECT sec.id,sec.name,co.title,count(*),sum(m.status='absent')
 		FROM attendance_marks m JOIN lessons l ON l.id=m.lesson_id JOIN sections sec ON sec.id=l.section_id JOIN courses co ON co.id=sec.course_id
 		WHERE m.student_id=? AND sec.term_id=? GROUP BY sec.id ORDER BY sec.name`, id, currentTermID(c.DB, today))
@@ -177,7 +177,7 @@ func (s *Server) studentAttendance(c *Ctx) (any, error) {
 		return nil, err
 	}
 	for rows.Next() {
-		var k courseAbsence
+		var k courseAbsenceRow
 		if err = rows.Scan(&k.SectionID, &k.Section, &k.Course, &k.Marks, &k.Absent); err != nil {
 			rows.Close()
 			return nil, err

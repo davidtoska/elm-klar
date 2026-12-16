@@ -198,3 +198,13 @@ The plan puts Yusuf Farah (11B) in Physics 11-1, but the core enrolment by group
 - Average, Mark and Flags are `Grid.computed` columns: they read the row with the typed values written in, so Average and Mark follow the typing (the plan said they show the saved row until the save; the figure is `Grading`'s, the same as the server's, and the browser case compares them to the API after a save).
 - A 409 `conflict` keeps the typed text, reloads the saved figures (new versions) and shows "Changed on the server" with "Discard my changes"; pressing Save again keeps the person's values. The per-cell resolver is S17.
 - Scoring.elm holds the preview arithmetic that is not in Grading (class average, flags text, the one-decimal rule); ScoringTest has 10 cases.
+
+## S17 notes (B23)
+
+- Yusuf Farah is in Physics 11-2 in the seed (his group 11B), not in Physics 11-1 as the plan's wording has it. The Go and browser tests find his Physics section through his enrolment. His suggestion there is IV (12.5 % absent of the lessons with a mark, limit 10 %, year 11).
+- `courseAbsence(db, student, section, today)` counts the lessons of the section with a taken register up to today that hold a mark for the student; the share is absent over those marks, as the student's Attendance tab does. The older struct of that name in `studentattendance.go` is now `courseAbsenceRow`.
+- Pending edits of the panel (flag, comment) are merged with the grid's typed cells by (student, assessment); one unsaved count, one PUT. A flag of missing or excused clears the typed points of that cell (the server refuses points with those flags).
+- Cell conflict: on a 409 the page keeps the loaded rows as the base, shows one ConflictResolver field per conflicting cell (yours, theirs, base as text such as "15, late"), and Apply keeps the chosen cells, writes the server's points into the grid for "theirs", and saves again at once with the new versions.
+- Final grades: a row without a stored mark starts with the suggestion and the page is dirty (the grid cannot be written to, as the plan says). Submit saves first when something is unsaved. The `StateMachine` is read-only on this page (approve and return are S18).
+- The leave guard counts the Final grades tab only after it has been opened, so the default marks alone do not warn.
+- The plan's "J4 and J10 first part" live in `browser-grades.test.mjs`, with their own server: the absence-log case of `browser-teaching` excuses Yusuf's absences and would change his suggestion.
