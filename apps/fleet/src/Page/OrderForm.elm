@@ -484,8 +484,7 @@ on delivery above zero switches the delivery code on (free to change back).
 -}
 react : Model -> Model -> ( Model, Cmd Msg )
 react before after =
-    -- KLAR GAP: Form.select + Select.serverSearch has no "query changed" hook and Form.Msg says nothing about which
-    -- field changed, so the page compares the state before and after (FINDINGS.md, F9).
+    -- Form.query is the "search text changed" hook: the page compares it before and after the update.
     let
         customerNow =
             Form.get fields.customer after.form

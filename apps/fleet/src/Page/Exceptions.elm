@@ -1,4 +1,4 @@
-module Page.Exceptions exposing (Config, Model, Msg, Out, enter, failure, init, overlays, update, view)
+module Page.Exceptions exposing (Config, Model, Msg, Out, enter, failure, init, overlays, reload, update, view)
 
 {-| The exception queue (plan screen 15): a `WorkQueue` of the unresolved exceptions, most urgent
 first, beside the detail of the chosen one with its clock and its resolutions. The address
@@ -89,6 +89,13 @@ type Msg
     | Finished Done (Result Failure Detail)
     | Reload
     | ToastMsg Toast.Msg
+
+
+{-| The message of the page's Refresh button, for the live feed.
+-}
+reload : Msg
+reload =
+    Reload
 
 
 {-| What the page asks of Main: an address to write and whether the open count should be read again.

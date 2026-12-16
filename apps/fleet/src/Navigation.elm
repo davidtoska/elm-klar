@@ -14,6 +14,7 @@ import Copy.Exceptions as ExceptionWords
 import Copy.Plan as Plan
 import Copy.Routes as Words
 import Html exposing (Html)
+import Klar.Alert as Alert
 import Klar.AppShell as AppShell
 import Klar.Button as Button
 import Klar.Date as Date
@@ -26,6 +27,7 @@ import Klar.Menu as Menu
 import Klar.Settings as Settings
 import Klar.SideNav as SideNav
 import Klar.Text as Text
+import Klar.Theme as Theme
 import Route
 
 
@@ -88,13 +90,21 @@ userMenu ctx config =
 
 {-| The brand, the demo banner, the width of the content and the buttons of the top bar.
 -}
-chrome : Context -> { onLocale : Locale -> msg, onSignOut : msg } -> List (AppShell.Attribute msg)
+chrome : Context -> { onLocale : Locale -> msg, onSignOut : msg, live : Html msg, stale : Maybe String } -> List (AppShell.Attribute msg)
 chrome ctx config =
     [ AppShell.brand (AppShell.brandLink { name = Copy.appName ctx.locale, href = Route.toPath Route.Dashboard, logo = Just (Icon.sized Icon.Large Icon.truck) })
-    , AppShell.banner (Text.caption (Copy.demoSynthetic ctx.locale))
+    , AppShell.banner
+        (case config.stale of
+            Just notice ->
+                Alert.view [ Alert.banner, Alert.tone Theme.Warning, Alert.id "live-stale", Alert.settings ctx.settings ] notice
+
+            Nothing ->
+                Text.caption (Copy.demoSynthetic ctx.locale)
+        )
     , AppShell.contentMaxWidth 1600
     , AppShell.actions
-        [ languageToggle ctx config.onLocale
+        [ config.live
+        , languageToggle ctx config.onLocale
         , Button.view [ Button.ghost, Button.small, Button.icon Icon.logOut, Button.onClick config.onSignOut, Button.settings ctx.settings ] (Copy.signOut ctx.locale)
         ]
     ]

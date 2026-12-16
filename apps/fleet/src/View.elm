@@ -21,6 +21,7 @@ import Klar.Settings as Settings
 import Klar.SideNav as SideNav
 import Klar.Spinner as Spinner
 import Klar.Theme as Theme
+import Live
 import Navigation
 import Page.Dashboard as PageDashboard
 import Page.Exceptions as PageExceptions
@@ -123,7 +124,7 @@ appFrame model user =
                     Nothing ->
                         []
                )
-            ++ Navigation.chrome ctx { onLocale = SetLocale, onSignOut = RequestSignOut }
+            ++ Navigation.chrome ctx { onLocale = SetLocale, onSignOut = RequestSignOut, live = Live.mark ctx LiveMsg model.live, stale = Live.staleNotice ctx model.live }
             ++ menu
         )
         -- Keyed by the page's address: a page never reuses the DOM of another, so an event of the

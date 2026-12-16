@@ -60,7 +60,7 @@ Flags of the server (`go run ./server ...`): `--host 127.0.0.1` (a non-loopback 
 refused), `--port 8803` (0 picks a free port), `--db data/fleet.sqlite` (never reset by startup),
 `--public public` (compiled client), `--demo` (seed an empty database, list and switch demo
 users), `--seed-size small|full` (small: 2 depots, 12 drivers, 10 vehicles, about 550 orders, 21 days back and 7 ahead, under 0.2 s; full: 6 depots, 84 drivers, 64 vehicles, 24 months), `--simulate` and
-`--simulate-interval 8s` (accepted; the ticker arrives in F19), `--clock <RFC 3339>` (needs
+`--simulate-interval 8s` (the ticker of F19: records stops, sends routes, creates orders), `--clock <RFC 3339>` (needs
 `--demo`; without `--demo`, or with a bad value, the server prints one line and exits with 2).
 The server prints `Fleet ready at http://127.0.0.1:PORT`.
 

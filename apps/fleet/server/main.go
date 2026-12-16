@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -8,6 +9,8 @@ import (
 	"log"
 	"net"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 )
 
@@ -32,7 +35,7 @@ func parseOptions(args []string, out io.Writer) (options, error) {
 	fs.StringVar(&o.public, "public", "public", "Directory of the compiled client")
 	fs.BoolVar(&o.demo, "demo", false, "Seed an empty database with synthetic data and list demo users")
 	fs.StringVar(&o.seedSize, "seed-size", "full", "Size of the demo seed: small or full")
-	fs.BoolVar(&o.simulate, "simulate", false, "Simulate activity (the ticker arrives in a later slice)")
+	fs.BoolVar(&o.simulate, "simulate", false, "Simulate activity as System: stops, routes, new orders (needs --demo)")
 	fs.DurationVar(&o.simulateInterval, "simulate-interval", 8*time.Second, "Time between simulated events")
 	fs.StringVar(&o.clock, "clock", "", "Start the server clock at this RFC 3339 time (needs --demo)")
 	if err := fs.Parse(args); err != nil {
@@ -83,6 +86,11 @@ func main() {
 		log.Fatal(err)
 	}
 	fmt.Printf("Fleet ready at http://%s\n", listener.Addr())
+	if o.demo && o.simulate {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		go srv.runTicker(ctx, o.simulateInterval)
+	}
 	if err = srv.serve(listener); err != nil {
 		log.Fatal(err)
 	}

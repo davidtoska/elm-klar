@@ -96,7 +96,8 @@
         "apps/fleet/scripts/browser.test.mjs",
         "apps/fleet/scripts/browser-driver.test.mjs",
         "apps/fleet/scripts/browser-dashboard.test.mjs",
-        "apps/fleet/scripts/browser-dispatch.test.mjs"
+        "apps/fleet/scripts/browser-dispatch.test.mjs",
+        "apps/fleet/scripts/browser-live.test.mjs"
       ]
     },
     {

@@ -1,4 +1,4 @@
-module Page.Dashboard exposing (Config, Model, Msg, enter, failure, init, update, view)
+module Page.Dashboard exposing (Config, Model, Msg, enter, failure, init, refresh, update, view)
 
 {-| Operations today (screen 2): six tiles, a second row, four charts and the routes most at risk.
 Every part has its own `Remote` and its own endpoint (`Api.Dashboard`), so one that fails shows its
@@ -86,6 +86,13 @@ init =
 depotOf : Model -> Int
 depotOf model =
     Select.value model.depot |> Maybe.withDefault 0
+
+
+{-| The message of the Refresh button, for the live feed.
+-}
+refresh : Msg
+refresh =
+    Refresh
 
 
 {-| Opening the page asks for everything again; what is on screen stays until the answers come.

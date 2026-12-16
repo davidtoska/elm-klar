@@ -18,6 +18,7 @@ import Klar.Settings as Settings
 import Klar.SideNav as SideNav
 import Klar.Theme as Theme
 import Lists
+import Live
 import Navigation
 import Page.Dashboard as PageDashboard
 import Page.Exceptions as PageExceptions
@@ -56,6 +57,7 @@ type alias Model =
     , orderForm : Maybe PageOrderForm.Model
     , guard : LeaveGuard.Guard () String
     , flash : Maybe String
+    , live : Live.Model
     }
 
 
@@ -88,6 +90,7 @@ type Msg
     | SetMode Theme.Mode
     | SetDensity Theme.Density
     | Tick Time.Posix
+    | LiveMsg Live.Msg
 
 
 context : Model -> Context

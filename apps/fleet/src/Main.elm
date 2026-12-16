@@ -1,7 +1,6 @@
 port module Main exposing (main)
 
 import Api exposing (Failure, Order, User, Vehicle)
-import Api.Exceptions as ApiExceptions
 import Browser
 import Browser.Navigation as Nav
 import Copy.OrderForm as FormWords
@@ -15,6 +14,8 @@ import Klar.Menu as Menu
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Settings as Settings
 import Lists
+import Live
+import LiveRefresh exposing (loadCount)
 import Navigation
 import Page.Dashboard as PageDashboard
 import Page.Exceptions as PageExceptions
@@ -85,6 +86,7 @@ init flags url key =
       , orderForm = Nothing
       , guard = LeaveGuard.initAt "leave-dialog" key Route.target url
       , flash = Nothing
+      , live = Live.init
       }
     , Cmd.batch
         [ Api.get "/api/session" Api.userDecoder GotSession
@@ -352,6 +354,14 @@ update msg model =
         Tick now ->
             ( { model | now = now, settings = Settings.withNow now model.settings }, Cmd.none )
 
+        LiveMsg inner ->
+            let
+                ( next, cmd, refresh ) =
+                    LiveRefresh.step inner model
+            in
+            Maybe.map (\page -> update page next |> Tuple.mapSecond (\more -> Cmd.batch [ cmd, more ])) refresh
+                |> Maybe.withDefault ( next, cmd )
+
 
 follow : Browser.UrlRequest -> Model -> ( Model, Cmd Msg )
 follow request model =
@@ -387,6 +397,7 @@ forgetLists model =
         , order = Nothing
         , orderForm = Nothing
         , flash = Nothing
+        , live = Live.init
     }
 
 
@@ -503,11 +514,6 @@ canSeeExceptions user =
     user.role /= "driver" && List.member "exception.read" user.permissions
 
 
-loadCount : Cmd Msg
-loadCount =
-    Api.get "/api/exceptions?status=open,acknowledged&depot=mine&pageSize=1" ApiExceptions.pageDecoder GotCount
-
-
 exceptionsEnter : User -> Model -> Maybe Int -> ( Model, Cmd Msg )
 exceptionsEnter user model chosen =
     if canSeeExceptions user then
@@ -585,6 +591,7 @@ subscriptions : Model -> Sub Msg
 subscriptions model =
     Sub.batch
         [ Time.every 30000 Tick
+        , Sub.map LiveMsg (Live.subscriptions (Remote.toMaybe model.session /= Nothing) model.live)
         , Sub.map DriverMsg (DriverPages.subscriptions model.driver)
         , Sub.map RoutesMsg (RoutePages.subscriptions model.route model.routes)
         ]
