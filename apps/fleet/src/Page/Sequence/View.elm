@@ -8,6 +8,7 @@ the day's unplanned orders with "Add". The state and its messages are `Page.Sequ
 
 import Api.Routes exposing (Crew, Day, Detail, Plan, PlanStop)
 import Context exposing (Context)
+import Copy.Proposal as ProposalWords
 import Copy.Routes as RouteWords
 import Copy.Sequence as Words
 import Html exposing (Html)
@@ -110,6 +111,21 @@ publishReason ctx permissions model detail =
         }
 
 
+proposeReason : Context -> Model -> Detail -> Maybe String
+proposeReason ctx model detail =
+    if not (editable detail) then
+        Just (Words.word ctx.locale "readOnly")
+
+    else if Page.dirty model then
+        Just (ProposalWords.word ctx.locale "proposeSave")
+
+    else if List.length (List.filter (not << .recorded) (Page.draft model).items) < 2 then
+        Just (ProposalWords.word ctx.locale "proposeFew")
+
+    else
+        Nothing
+
+
 actions : Context -> List String -> Model -> Detail -> List (Html Msg)
 actions ctx permissions model detail =
     let
@@ -117,6 +133,15 @@ actions ctx permissions model detail =
             publishReason ctx permissions model detail
     in
     [ History.controls [ History.settings ctx.settings, History.showShortcuts ] { onUndo = Undo, onRedo = Redo } model.history
+    , Button.view
+        [ Button.secondary
+        , Button.id "sequence-propose"
+        , Button.onClick Propose
+        , Button.ariaDisabled (proposeReason ctx model detail /= Nothing)
+        , Button.title (Maybe.withDefault "" (proposeReason ctx model detail))
+        , Button.settings ctx.settings
+        ]
+        (ProposalWords.word ctx.locale "propose")
     , Button.view
         [ Button.primary
         , Button.id "sequence-save"

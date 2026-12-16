@@ -414,6 +414,19 @@ func (s *Server) stopInsert(c *Ctx) (any, error) {
 	pos := len(ids) + 1
 	if in.Position != nil {
 		pos = *in.Position
+	} else {
+		add, err := loadPlanStop(c.db, id, in.OrderID)
+		if err == sql.ErrNoRows {
+			return nil, fieldProblem("orderId", "There is no such order.", "Ordren finnes ikke.")
+		}
+		if err != nil {
+			return nil, err
+		}
+		cur, err := loadPlanInput(c.db, id)
+		if err != nil {
+			return nil, err
+		}
+		pos = insertBest(cur, add)
 	}
 	if pos < recorded+1 || pos > len(ids)+1 {
 		return nil, fieldProblem("position", fmt.Sprintf("Use a position from %d to %d.", recorded+1, len(ids)+1), fmt.Sprintf("Bruk en plass fra %d til %d.", recorded+1, len(ids)+1))
@@ -500,6 +513,9 @@ func (s *Server) routePreview(c *Ctx) (any, error) {
 		return nil, err
 	}
 	q := c.r.URL.Query()
+	if q.Has("moveTo") {
+		return s.movePreview(c, id, q.Get("moveTo"), q.Get("moved"))
+	}
 	var orderIDs []int64
 	if q.Has("orders") {
 		for _, part := range splitList(q.Get("orders")) {

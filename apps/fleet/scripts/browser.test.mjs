@@ -720,3 +720,64 @@ test('F11 save conflict and leave guard: unsaved changes ask before leaving, a s
   assert.deepEqual(stored.stops.filter(s => s.status !== 'skipped').map(s => s.orderNumber), (await arrivals()).map(a => a.split(' ')[0]));
   assert.deepEqual(problems(page, expectedRefusals), []);
 });
+
+// F12 J4: the proposal on tomorrow's -09 (38 stops in order-number order): the comparison shows
+// fewer kilometres, accepting puts the order into the draft, saving makes the API's totals the proposal's.
+test('F12 J4 proposal: the comparison shows fewer kilometres, Accept reorders the draft, the saved route has the proposal\'s totals', { timeout: 240000 }, async () => {
+  const code = `OSL-${tomorrowTag}-09`;
+  const { cookie, route } = await openSequence(code);
+  const proposal = (await api(server.url, cookie, 'GET', `/api/routes/${route.id}/proposal`)).body;
+  assert.equal(proposal.better, true);
+  assert.ok(proposal.proposed.kmX10 < proposal.current.kmX10, 'the proposal has fewer kilometres');
+  const before = (await arrivals()).map(a => a.split(' ')[0]);
+
+  await page.click('#sequence-propose');
+  await see(page, 'Proposed stop order');
+  await page.wait(`!!document.querySelector('#proposal-compare') && document.querySelector('#proposal-compare').closest('[role=dialog]') !== null`, 'the comparison in the dialog');
+  const text = await page.evaluate(`document.querySelector('[role=dialog]').innerText`);
+  assert.match(text, /Kilometres/);
+  assert.match(text, new RegExp(`${(proposal.proposed.kmX10 / 10).toFixed(1).replace('.', '\\.')} km`), 'the proposed kilometres are shown');
+  await page.click('#proposal-accept');
+  await page.wait(`!document.querySelector('[role=dialog]')`, 'the dialog closed');
+  await page.wait(`Array.from(document.querySelectorAll('[data-arrival]')).map(e => e.getAttribute('data-arrival')).join() !== ${JSON.stringify(before.join())}`, 'the draft in the proposed order');
+  await settled();
+  await see(page, 'Unsaved changes');
+  await page.evaluate('document.querySelector("#sequence-save").focus()');
+  await page.key('Enter');
+  await see(page, `Route ${code} is saved.`);
+  const stored = (await api(server.url, cookie, 'GET', `/api/routes/${route.id}`)).body;
+  assert.deepEqual(stored.stops.filter(s => s.status !== 'skipped').map(s => s.orderId), proposal.orderIds, 'the saved order is the proposal');
+  assert.equal(stored.plan.kmX10, proposal.proposed.kmX10, 'the API\'s kilometres equal the proposal\'s');
+  assert.equal(stored.plan.driveMin, proposal.proposed.driveMin, 'the API\'s driving time equals the proposal\'s');
+  assert.deepEqual(problems(page, expectedRefusals), []);
+});
+
+// F12 J16 (from the route page): move two stops of one draft to another with the dialog.
+test('F12 J16 move stops: the dialog shows both routes before and after, Move puts the stops on the other route (all shown; picking a part is untested)', { timeout: 240000 }, async () => {
+  const cookie = await apiSignIn(server.url, people.dana);
+  const day = (await api(server.url, cookie, 'GET', `/api/plan/${tomorrowDay}?depot=1`)).body;
+  const orders = day.unplanned.filter(o => o.service === 'delivery' && !o.cooled).slice(0, 3).map(o => o.id);
+  assert.equal(orders.length, 3);
+  const make = async () => (await api(server.url, cookie, 'POST', '/api/routes', { depotId: 1, plannedOn: tomorrowDay })).body;
+  const from = await make();
+  const to = await make();
+  assert.equal((await api(server.url, cookie, 'PUT', `/api/routes/${from.id}/stops`, { version: from.version, orderIds: orders })).status, 200);
+
+  await signIn(page, server.url, people.dana, `/routes/${from.id}`);
+  await goto(page, server.url + `/routes/${from.id}`);
+  await page.wait(`Array.from(document.querySelectorAll("h1")).some(h => h.textContent.includes(${JSON.stringify(from.code)}))`, 'the route heading');
+  await page.click('#route-move-open');
+  await see(page, 'Move stops to another route');
+  await chooseIn('route-move-target', to.code);
+  await page.wait(`Array.from(document.querySelectorAll('[role=dialog] [role=option]')).length >= 3`, 'the stops to choose from');
+  await pressMatching('[role=dialog] button', /Move all/i);
+  await page.wait(`!!document.querySelector('#move-compare')`, 'the comparison of both routes');
+  assert.notEqual(await page.evaluate(`document.querySelector('#move-confirm').getAttribute('aria-disabled')`), 'true');
+  await page.click('#move-confirm');
+  await page.wait(`!document.querySelector('[role=dialog]')`, 'the dialog closed');
+  const a = (await api(server.url, cookie, 'GET', `/api/routes/${from.id}`)).body;
+  const b = (await api(server.url, cookie, 'GET', `/api/routes/${to.id}`)).body;
+  assert.deepEqual([a.stops.length, b.stops.length], [0, 3], 'all three move');
+  await page.wait(`!document.body.innerText.includes(${JSON.stringify(b.stops[0].orderNumber)})`, 'the page shows no moved stop');
+  assert.deepEqual(problems(page, expectedRefusals), []);
+});

@@ -175,3 +175,8 @@ where, workaround. Slice 1 and 2 only; extend as the app grows.
 - A change of a `Select` is found by comparing `Select.value` before and after `Select.update` (as `Lists.elm` does for the status filter); there is no `onChange`. Not a gap for this screen, but every crew select repeats it.
 - The table's search box is not `type=search`: the browser case finds it by its accessible name ("Search the table"). The Sortable handle carries `aria-roledescription`, which the J3 case uses to focus the handle of a stop before driving it with keys only.
 - The fixture `OSL-<tomorrow>-03` has no driver, so the server's first refusal of Publish is "needs a driver", before the capacity rule: the editor's Publish reason names a missing crew before the hard rules, and J2 picks Fredrik Ledig first. The small seed books both cooled OSL vehicles tomorrow (one on a published route), so the cold-chain case runs on `-04` (cooled truck, cold-chain driver) and switches to `EL 10002` and back.
+
+## F12 (B19 L17)
+
+- Transfer: in the browser case for Move stops, marking one `option` with `click()` and pressing "Move selected" moved all three stops, not one. Cause not found (a synthetic `click()` without mouse events may not mark; or the button moves everything when nothing is marked). The case moves all shown. Check with real pointer events before relying on a partial pick.
+- Proposal: nearest neighbour alone is worse than the seeded order on `OSL-<tomorrow>-09` (windows make the late minutes dominate), so `proposal` starts 2-opt from the better of the stored order and nearest neighbour. Still never worse on the objective.

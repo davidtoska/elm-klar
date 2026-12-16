@@ -11,6 +11,7 @@ import Api exposing (Failure)
 import Api.Routes as Routes exposing (Detail, Stop)
 import Context exposing (Context)
 import Copy
+import Copy.Proposal as ProposalWords
 import Copy.Routes as Words
 import Html exposing (Html)
 import Json.Encode as E
@@ -38,6 +39,7 @@ import Klar.Toast as Toast
 import RouteState
 import Ui
 import Ui.Detail as Detail
+import Ui.MoveStops as MoveStops
 import Ui.Schematic as Schematic
 
 
@@ -51,6 +53,7 @@ type alias Model =
     , seed : String
     , counter : Int
     , attempt : Ui.Attempt
+    , move : MoveStops.Model
     }
 
 
@@ -64,6 +67,9 @@ type Msg
     | CancelDialog
     | DialogMsg ConfirmDialog.Msg
     | ToastMsg Toast.Msg
+    | MoveOpen
+    | MoveMsg MoveStops.Msg
+    | MoveCancel
 
 
 init : String -> Int -> ( Model, Cmd Msg )
@@ -77,6 +83,7 @@ init seed id =
       , seed = seed
       , counter = 0
       , attempt = Nothing
+      , move = MoveStops.init seed "route-move"
       }
     , load id
     )
@@ -112,6 +119,9 @@ failure msg =
 
         Done _ (Err f) ->
             Just f
+
+        MoveMsg inner ->
+            MoveStops.failure inner
 
         _ ->
             Nothing
@@ -208,6 +218,40 @@ update ctx msg model =
             in
             ( { model | toasts = toasts }, Cmd.map ToastMsg cmd )
 
+        MoveOpen ->
+            case Remote.toMaybe model.detail of
+                Just detail ->
+                    let
+                        ( move, cmd ) =
+                            MoveStops.open "route-move-open" detail model.move
+                    in
+                    ( { model | move = move }, Cmd.map MoveMsg cmd )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        MoveCancel ->
+            let
+                ( move, cmd ) =
+                    MoveStops.close model.move
+            in
+            ( { model | move = move }, Cmd.map MoveMsg cmd )
+
+        MoveMsg inner ->
+            let
+                ( move, cmd ) =
+                    MoveStops.update inner model.move
+
+                reloaded =
+                    case inner of
+                        MoveStops.Done (Ok _) ->
+                            ( { model | move = move, detail = Remote.refresh model.detail }, Cmd.batch [ Cmd.map MoveMsg cmd, load model.id ] )
+
+                        _ ->
+                            ( { model | move = move }, Cmd.map MoveMsg cmd )
+            in
+            reloaded
+
 
 swap : Result a b -> Result b a
 swap result =
@@ -283,6 +327,7 @@ overlays ctx model =
     in
     [ ConfirmDialog.view DialogMsg dialog model.dialog (Words.moveTitle ctx.locale to)
     , Toast.view ToastMsg [ Toast.settings ctx.settings ] model.toasts
+    , MoveStops.overlay ctx { toMsg = MoveMsg, onCancel = MoveCancel } model.move
     ]
 
 
@@ -331,6 +376,14 @@ actions ctx permissions detail =
             , Button.settings ctx.settings
             ]
             (Words.word ctx.locale "sequence")
+        , Button.view
+            [ Button.secondary
+            , Button.id "route-move-open"
+            , Button.onClick MoveOpen
+            , Button.ariaDisabled (not (List.member detail.route.status [ "draft", "published", "loading", "out" ]))
+            , Button.settings ctx.settings
+            ]
+            (ProposalWords.word ctx.locale "move")
         ]
 
      else

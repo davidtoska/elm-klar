@@ -30,6 +30,7 @@ import Klar.Theme as Theme
 import Klar.Toast as Toast
 import Sequence exposing (Draft, Item)
 import Ui
+import Ui.Proposal as Proposal
 
 
 type Status
@@ -60,6 +61,7 @@ type alias Model =
     , seed : String
     , counter : Int
     , attempt : Ui.Attempt
+    , proposal : Proposal.Model
     }
 
 
@@ -86,6 +88,10 @@ type Msg
     | Publish
     | Published (Result Failure Detail)
     | ToastMsg Toast.Msg
+    | Propose
+    | ProposalMsg Proposal.Msg
+    | AcceptProposal
+    | CancelProposal
 
 
 init : String -> Int -> ( Model, Cmd Msg )
@@ -108,6 +114,7 @@ init seed id =
       , seed = seed
       , counter = 0
       , attempt = Nothing
+      , proposal = Proposal.init "sequence-proposal"
       }
     , loadRoute id
     )
@@ -161,6 +168,9 @@ failure msg =
 
         SavedCrew (Err f) ->
             Just f
+
+        ProposalMsg inner ->
+            Proposal.failure inner
 
         _ ->
             Nothing
@@ -425,6 +435,57 @@ update ctx msg model =
             in
             ( { model | toasts = toasts }, Cmd.map ToastMsg cmd )
 
+        Propose ->
+            let
+                ( proposal, cmd ) =
+                    Proposal.open "sequence-propose" model.id model.proposal
+            in
+            ( { model | proposal = proposal }, Cmd.map ProposalMsg cmd )
+
+        ProposalMsg inner ->
+            let
+                ( proposal, cmd ) =
+                    Proposal.update inner model.proposal
+            in
+            ( { model | proposal = proposal }, Cmd.map ProposalMsg cmd )
+
+        CancelProposal ->
+            closeProposal model
+
+        AcceptProposal ->
+            case Proposal.orderIds model.proposal of
+                Just wanted ->
+                    let
+                        before =
+                            draft model
+
+                        items =
+                            List.filterMap (\id -> List.filter (\i -> i.orderId == id) before.items |> List.head) wanted
+
+                        ( closed, closeCmd ) =
+                            closeProposal model
+
+                        ( next, previewCmd ) =
+                            if List.length items == List.length before.items && items /= before.items then
+                                change ctx (Words.stepLabel ctx.locale "propose" "") { before | items = items } closed
+
+                            else
+                                ( closed, Cmd.none )
+                    in
+                    ( next, Cmd.batch [ closeCmd, previewCmd ] )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+
+closeProposal : Model -> ( Model, Cmd Msg )
+closeProposal model =
+    let
+        ( proposal, cmd ) =
+            Proposal.close model.proposal
+    in
+    ( { model | proposal = proposal }, Cmd.map ProposalMsg cmd )
+
 
 {-| A route was loaded (first time, or "Load theirs"): the draft starts from it.
 -}
@@ -559,4 +620,6 @@ push ctx tone text toasts =
 
 overlays : Context -> Model -> List (Overlay.Overlay Msg)
 overlays ctx model =
-    [ Toast.view ToastMsg [ Toast.settings ctx.settings ] model.toasts ]
+    [ Toast.view ToastMsg [ Toast.settings ctx.settings ] model.toasts
+    , Proposal.view ctx { toMsg = ProposalMsg, onAccept = AcceptProposal, onCancel = CancelProposal } model.proposal
+    ]

@@ -65,6 +65,8 @@ func (s *Server) registerTable() {
 	s.write("POST /api/routes/{id}/stops/insert", "route.plan", s.stopInsert)
 	s.write("POST /api/routes/{id}/stops/remove", "route.plan", s.stopRemove)
 	s.read("GET /api/routes/{id}/preview", "route.plan", s.routePreview)
+	s.read("GET /api/routes/{id}/proposal", "route.plan", s.routeProposal)
+	s.write("POST /api/routes/{id}/split", "route.plan", s.routeSplit)
 	// The permission depends on the target state (dispatch, or execute for out and completed),
 	// so routeStatus checks it itself.
 	s.write("POST /api/routes/{id}/status", anySignedIn, s.routeStatus)

@@ -18,6 +18,7 @@ var f2WriteRoutes = map[string]bool{
 	"PUT /api/routes/{id}/stops":         true,
 	"POST /api/routes/{id}/stops/insert": true,
 	"POST /api/routes/{id}/stops/remove": true,
+	"POST /api/routes/{id}/split":        true,
 	"POST /api/routes/{id}/status":       true,
 	// the order actions of F8 are hit by order_actions_test.go, the order form (F9) by this file
 	"POST /api/orders":                true,

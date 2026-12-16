@@ -35,6 +35,9 @@ stepLabel locale step number =
         "driver" ->
             pick locale "Byttet sjåfør" "Changed the driver"
 
+        "propose" ->
+            pick locale "Brukte forslaget" "Accepted the proposal"
+
         _ ->
             pick locale "Byttet kjøretøy" "Changed the vehicle"
 
