@@ -33,6 +33,7 @@ type alias Model =
     { shown : Int
     , morePages : Remote Bool
     , retrying : Bool
+    , chosen : String
     }
 
 
@@ -42,6 +43,7 @@ type Msg
     | Retry
     | RetryDone
     | Focused
+    | Pick String
 
 
 init : Model
@@ -49,6 +51,7 @@ init =
     { shown = 12
     , morePages = Remote.Loaded True
     , retrying = False
+    , chosen = "event-1"
     }
 
 
@@ -78,6 +81,9 @@ update playground failing msg model =
 
         Focused ->
             ( model, Cmd.none )
+
+        Pick key ->
+            ( { model | chosen = key }, Cmd.none )
 
         RetryDone ->
             ( { model | retrying = False }, Cmd.none )
@@ -148,6 +154,24 @@ GotPage (Err problem) ->
             (Timeline.view
                 (Timeline.compact :: Timeline.maxHeight 230 :: Timeline.ariaLabel "Order log, compact" :: common)
                 (List.take 14 (orderEvents playground))
+            )
+        , Doc.configuredExample playground
+            [ "Timeline" ]
+            { title = "Selected event"
+            , description = Just "The title opens the change (withOnClick) and the model keeps which one is chosen: selected marks it with a tint and an accent bar, and aria-current=\"true\" for screen readers. Nothing is selected by the timeline itself."
+            , code = Just """Timeline.view
+    [ Timeline.settings model.settings
+    , Timeline.selected model.chosen
+    ]
+    [ Timeline.event "ev-1" shippedAt "Order shipped"
+        |> Timeline.withOnClick (Pick "ev-1")
+    ]"""
+            }
+            (Timeline.view
+                (Timeline.selected model.chosen :: Timeline.ariaLabel "Order log, with a chosen event" :: common)
+                (List.take 4 (orderEvents playground)
+                    |> List.indexedMap (\i ev -> Timeline.withOnClick (Pick ("event-" ++ String.fromInt i)) ev)
+                )
             )
         , Doc.configuredExample playground
             [ "Timeline" ]

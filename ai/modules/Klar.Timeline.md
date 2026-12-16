@@ -35,6 +35,7 @@ ariaLabel : String -> Attribute msg
 maxHeight : Int -> Attribute msg
 headingLevel : Int -> Attribute msg
 id : String -> Attribute msg
+selected : String -> Attribute msg
 
 -- Loading more
 loadMore : msg -> Remote.Remote Bool -> Attribute msg
@@ -115,6 +116,9 @@ no clock time. Once the settings have the time now (`Settings.withNow`) the head
 "Today", "Yesterday" and "Tomorrow". A thin gray line connects the markers of a day; a
 marker is an icon in the tone of the event, or a dot. The marker is decoration only
 (hidden from screen readers), so the title of an event must say what its color means.
+
+An event that opens something (`withOnClick`) can be marked as the chosen one with
+`selected`, which gives it a tint and `aria-current="true"`.
 
 Details are folded away in a native `details` element, so they work with the
 keyboard and need no state. The footer loads more: a button and a status text
@@ -396,6 +400,29 @@ The DOM id of the timeline, which then takes focus from a command in every state
 request starts again, and focus would fall back to the page; call
 [`Klar.focus`](Klar.md#focus) with this id in the same `update`
 branch. The id must be unique on the page.
+
+### `selected`
+
+```elm
+selected : String -> Attribute msg
+```
+
+Marks the event with this id (the first argument of `event` or `dayEvent`) as the
+chosen one: the row is drawn with a tinted background and an accent bar, and its
+list item has `aria-current="true"`, so a screen reader says "current". The
+timeline keeps no selection of its own: the id comes from your model, and the
+chosen event is the one your `withOnClick` message put there (or the one the URL
+names). An id that matches no event marks nothing, and `selected` never moves
+focus or scrolls. The default is no event.
+
+    -- model.chosen : Maybe String, set by the update branch of Pick
+    Timeline.view
+        [ Timeline.settings model.settings
+        , Timeline.selected (Maybe.withDefault "" model.chosen)
+        ]
+        [ Timeline.event "ev-1042" shippedAt "Order shipped"
+            |> Timeline.withOnClick (Pick "ev-1042")
+        ]
 
 ## Loading more
 

@@ -423,7 +423,7 @@ view attributes destination label =
                 [ Html.text label
                 , Internal.viewIf newTab
                     (Html.span [ Internal.cls [ "klar-sr-only" ] ]
-                        [ Html.text (" " ++ Locale.pick config.locale { nb = "(åpnes i en ny fane)", en = "(opens in a new tab)" }) ]
+                        [ Html.text (" " ++ Locale.pick config.locale Destination.opensInNewTabText) ]
                     )
                 ]
             , Internal.viewIf newTab

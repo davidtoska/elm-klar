@@ -22,6 +22,9 @@ application with it; `README.md` is the front page of the package.
   Applications and examples may use ports and JavaScript adapters for persistence
   and external data, including IndexedDB and localStorage. Keep these adapters at
   the application boundary; library components remain transport neutral and port-free.
+  A component that needs a browser API Elm lacks (the clipboard: `Klar.CopyField`) takes
+  the application's port as the first argument of its `update` (`String -> Cmd msg`),
+  never stores it in `State` or `Msg`, and still works without it.
 - New applications under `apps/` use Elm clients, ordinary HTTP calls and Go servers
   backed by SQLite. Do not introduce Node.js application servers. Node remains the
   repository's build/check tooling; this rule does not change the library's dependencies.
@@ -105,7 +108,7 @@ file, not a heredoc; Elm reports compile errors one module at a time.
    major release. Values an application keeps and compares are of its own type, with one
    `Klar.Ids` per id type. The same word means the same role: `Option` is a choosable value
    (`Select.Option`, `Radio.option`), `Node` an element of a hierarchy (`Tree.Node`,
-   `Picking.Node`), `Item` a row that runs an action (`Menu.Item`, `CommandPalette.Item`) and
+   `Picking.Node`), `Item` a row that runs an action or follows a link (`Menu.Item`, `CommandPalette.Item`) and
    `Entry` a mixed navigation row (`SideNav.Entry`). Callbacks: `onChange` carries the new
    value, `onSelect` makes an item the current one, `onOpen` opens its detail and `onClick`
    is a raw click on a plain element.
@@ -155,10 +158,22 @@ when to make the page inert and where focus goes back. A closed dialog stays in 
   click-away layer) > `klar-popup` (`position: fixed`, CSS anchor positioning, flips when there
   is no room, an absolute fallback). Never percentage widths on a popup; never `transform`,
   `filter` or `will-change` on an ancestor of one.
-- Closing needs no subscription: a click on the layer closes. Popup content that must stay
+- Closing needs no subscription: a click on the (modal) layer closes. Popup content that must stay
   open decides on the layer whether the click started inside. Escape and Tab are handled on
   the layer (`Internal.onKeysPassive`); the popup is focused on open (`Internal.focus`) and
   focus returns to the trigger.
+- A combobox list that must not be modal (`Klar.MultiSelect`) uses the pass-through
+  variant `klar-layer klar-layer--through`: the layer takes no pointer events (only the
+  popup does) and no click, so a press outside reaches its target. The list closes when
+  focus leaves the wrapper `<id>-anchor` (`focusout`): `Dismiss`, with no refocus, for
+  focus that went outside or to nothing; nothing when the focused element is still inside
+  (the window lost focus); back to the search box when a button of the list lost focus to
+  nothing (it was removed or disabled). `Close`, with refocus, on Escape and on a click on
+  the field; `mousedown` on the field is prevented while open so focus stays in the search
+  box. A dialog's backdrop press with such a list open only moves focus to the dialog
+  (closing the list). Known gaps: a press on something that prevents `mousedown` (a
+  slider, a splitter) and a tap on a bare area on iOS do not move focus, so the list stays
+  open. Select, TreeSelect and Cascader still use the modal layer.
 - Lists in popups have a fixed row height (`--klar-option-h`) for `Internal.ensureVisible`;
   thousands of rows go through `Klar.VirtualList`.
 - Focus must survive a re-render: an element with focus that is replaced or moved drops

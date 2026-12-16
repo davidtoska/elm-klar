@@ -10,6 +10,11 @@ Quick path: `hex`, `rgb`
     import Klar.Color as Color
     import Klar.Select as Select
 
+    type StatusId
+        = StatusId Int
+
+    type alias Status =
+        { id : StatusId, name : String, color : String }
 
     -- a traffic light, from a record with a color code
     statusOption : Status -> Select.Option StatusId

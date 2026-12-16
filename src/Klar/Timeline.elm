@@ -1,7 +1,7 @@
 module Klar.Timeline exposing
     ( view, viewRemote
     , Event, event, dayEvent, withDescription, withTone, withIcon, withAuthor, withAuthorImage, withDetails, withHref, withOnClick
-    , Attribute, settings, compact, ungrouped, ariaLabel, maxHeight, headingLevel, id
+    , Attribute, settings, compact, ungrouped, ariaLabel, maxHeight, headingLevel, id, selected
     , loadMore, total
     , onRetry, skeletonRows, emptyTitle, emptyDescription
     )
@@ -73,6 +73,9 @@ no clock time. Once the settings have the time now (`Settings.withNow`) the head
 marker is an icon in the tone of the event, or a dot. The marker is decoration only
 (hidden from screen readers), so the title of an event must say what its color means.
 
+An event that opens something (`withOnClick`) can be marked as the chosen one with
+`selected`, which gives it a tint and `aria-current="true"`.
+
 Details are folded away in a native `details` element, so they work with the
 keyboard and need no state. The footer loads more: a button and a status text
 next to it, shown when you set `loadMore`. The button is the same element in every
@@ -99,7 +102,7 @@ text is English unless the language of `settings` says otherwise.
 
 # Look and time
 
-@docs Attribute, settings, compact, ungrouped, ariaLabel, maxHeight, headingLevel, id
+@docs Attribute, settings, compact, ungrouped, ariaLabel, maxHeight, headingLevel, id, selected
 
 
 # Loading more
@@ -366,6 +369,7 @@ type alias Config msg =
     , maxHeight : Maybe Int
     , headingLevel : Int
     , id : Maybe String
+    , selected : Maybe String
     }
 
 
@@ -389,6 +393,7 @@ configure attributes =
         , maxHeight = Nothing
         , headingLevel = 3
         , id = Nothing
+        , selected = Nothing
         }
         attributes
 
@@ -435,6 +440,29 @@ the timeline a labelled region, so give each timeline on a page its own name.
 ariaLabel : String -> Attribute msg
 ariaLabel text =
     Attribute (\config -> { config | label = Just text })
+
+
+{-| Marks the event with this id (the first argument of `event` or `dayEvent`) as the
+chosen one: the row is drawn with a tinted background and an accent bar, and its
+list item has `aria-current="true"`, so a screen reader says "current". The
+timeline keeps no selection of its own: the id comes from your model, and the
+chosen event is the one your `withOnClick` message put there (or the one the URL
+names). An id that matches no event marks nothing, and `selected` never moves
+focus or scrolls. The default is no event.
+
+    -- model.chosen : Maybe String, set by the update branch of Pick
+    Timeline.view
+        [ Timeline.settings model.settings
+        , Timeline.selected (Maybe.withDefault "" model.chosen)
+        ]
+        [ Timeline.event "ev-1042" shippedAt "Order shipped"
+            |> Timeline.withOnClick (Pick "ev-1042")
+        ]
+
+-}
+selected : String -> Attribute msg
+selected key =
+    Attribute (\config -> { config | selected = Just key })
 
 
 {-| The level, 1 to 6, of the heading of each day (`h3` by default; other numbers
@@ -955,6 +983,9 @@ viewEvent config (Event data) =
                 Nothing ->
                     Html.text ""
 
+        isSelected =
+            config.selected == Just data.id
+
         details =
             case data.details of
                 Just html ->
@@ -971,7 +1002,22 @@ viewEvent config (Event data) =
                     Html.text ""
     in
     Html.li
-        [ Internal.cls [ "klar-timeline__item", "klar-timeline__item--" ++ Internal.toneSuffix data.tone ] ]
+        (Internal.cls
+            ([ "klar-timeline__item", "klar-timeline__item--" ++ Internal.toneSuffix data.tone ]
+                ++ (if isSelected then
+                        [ "klar-timeline__item--selected" ]
+
+                    else
+                        []
+                   )
+            )
+            :: (if isSelected then
+                    [ Attr.attribute "aria-current" "true" ]
+
+                else
+                    []
+               )
+        )
         (if config.compact then
             [ Html.span [ Internal.cls [ "klar-timeline__rail" ], Attr.attribute "aria-hidden" "true" ] [ marker ]
             , Html.div [ Internal.cls [ "klar-timeline__content" ] ]

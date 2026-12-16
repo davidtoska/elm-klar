@@ -44,6 +44,9 @@ application. [Klar.Validate](Klar-Validate) turns values into a list of
 problems, each the `id` of a control and a message, and `Validate.errorFor` picks
 the message of one control, as above:
 
+    type alias Model =
+        { customer : String, email : String }
+
     validate : Model -> List Validate.Problem
     validate model =
         Validate.collect Locale.default
@@ -90,6 +93,12 @@ element that takes the keyboard focus, and wrap it:
     import Html.Attributes as Attr
     import Html.Events as Events
     import Klar.Field as Field
+
+    type alias Model =
+        { quantity : String, quantityError : Maybe String }
+
+    type Msg
+        = QuantityChanged String
 
     quantityField : Model -> Html Msg
     quantityField model =

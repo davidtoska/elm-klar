@@ -8,6 +8,7 @@ module Klar.Link.Destination exposing
     , inactiveAttributes
     , internal
     , opensInNewTab
+    , opensInNewTabText
     , serverFile
     )
 
@@ -131,6 +132,14 @@ hrefAttribute (Target target) =
 opensInNewTab : Target -> Bool
 opensInNewTab (Target target) =
     target.kind == Outside Address.Web
+
+
+{-| The text screen readers hear after a link that opens in a new tab, in both
+languages (for `Locale.pick`). One value for `Klar.Link` and `Klar.Menu`.
+-}
+opensInNewTabText : { nb : String, en : String }
+opensInNewTabText =
+    { nb = "(åpnes i en ny fane)", en = "(opens in a new tab)" }
 
 
 {-| The name to save a file under, for a target made with `download`.

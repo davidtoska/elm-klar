@@ -76,9 +76,11 @@ use this type, and so does `Klar.Format` when it writes dates.
 A server timestamp (when an order was placed, an entry in an audit log) is a
 moment, not a date: read it with `posixFromIso` into a `Time.Posix`, and write
 one back with `posixToIso`. Show it with `Klar.Format` in the zone of the user.
-`posixFromIso` reads every RFC 3339 timestamp a server sends (Go's
+`posixFromIso` reads the RFC 3339 timestamps a server sends (Go's
 `time.RFC3339` and `time.RFC3339Nano` among them), so an application needs no
-timestamp parser of its own.
+timestamp parser of its own. It returns `Nothing` for what it refuses on purpose: a time with no offset,
+`24:00`, a leap second (`:60`), an offset outside -12:00 to +14:00 and a
+malformed or impossible date; see `posixFromIso` for the list.
 
 @docs posixFromIso, posixToIso
 

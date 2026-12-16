@@ -95,8 +95,9 @@ the pointer opens it with nothing highlighted. Focus moves into the menu: the
 arrow keys move the highlight (and wrap around), `Home` and `End` jump to the
 first and last item, typing a letter jumps to the next item whose label starts
 with the letters typed (a space typed right after letters is part of the text),
-`Enter` or `Space` pick the highlighted item (`Enter` follows a `link`; `Space`
-does nothing on one), and `Escape` or `Tab` close the
+`Enter` or `Space` pick the highlighted item (`Enter` follows a `link` that has
+focus; after the pointer highlighted a link, the first `Enter` moves focus to it and
+the second follows it; `Space` does nothing on one), and `Escape` or `Tab` close the
 menu. The menu prevents the default of the `Escape` it handles, so a drawer
 around it or an `Escape` shortcut can ignore that key. A click anywhere outside the menu closes it
 too. When the menu closes, it gives focus back to its button, except after `Tab`

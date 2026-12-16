@@ -250,6 +250,40 @@ css =
 }
 .klar-password__toggle:disabled { cursor: not-allowed; color: var(--klar-text-disabled); }
 
+/* ---- Copy field ------------------------------------------------------ */
+
+.klar-copy-field {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.klar-copy-field__text { text-overflow: ellipsis; }
+
+.klar-copy-field__button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--klar-space-1);
+  flex: none;
+  height: 24px;
+  margin-inline-end: calc(var(--klar-space-1) * -1);
+  padding: 0 var(--klar-space-2);
+  border: 0;
+  border-radius: var(--klar-radius);
+  background: transparent;
+  color: var(--klar-text-muted);
+  font: inherit;
+  font-weight: var(--klar-weight-medium);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .klar-copy-field__button:hover { background: var(--klar-gray-100); color: var(--klar-text); }
+}
+.klar-copy-field__button--copied,
+.klar-copy-field__button--copied:hover { color: var(--klar-success); }
+
 .klar-password__meter {
   display: flex;
   align-items: center;

@@ -53,6 +53,7 @@
             "Klar.TextArea",
             "Klar.NumberInput",
             "Klar.PasswordInput",
+            "Klar.CopyField",
             "Klar.SearchInput",
             "Klar.TagInput",
             "Klar.FileDrop",

@@ -19,6 +19,11 @@ shortcuts in one list and give that list to `listen`, `subscription` and
 
     import Klar.Shortcut as Shortcut
 
+    type Msg
+        = OpenPalette
+        | GoToOrders
+        | OpenHelp
+
     shortcuts : List (Shortcut.Shortcut Msg)
     shortcuts =
         [ Shortcut.shortcut (Shortcut.mod (Shortcut.char 'k')) "Navigation" "Open the command palette" OpenPalette

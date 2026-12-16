@@ -118,11 +118,36 @@ as text, once, as a [Klar.Ids](Klar-Ids); the menu is then typed by it
 (`SideNav.State Page`). The text is used for the DOM ids of the links, so give every key
 its own text.
 
-    pageIds : Ids Page
+    import Klar.Ids as Ids exposing (Ids)
 
-    -- import Klar.Ids as Ids exposing (Ids)
+    type Page
+        = Orders
+        | Customers
+
+    pageIds : Ids Page
     pageIds =
         Ids.make { toKey = pageToString, fromKey = pageFromString }
+
+    pageToString : Page -> String
+    pageToString page =
+        case page of
+            Orders ->
+                "orders"
+
+            Customers ->
+                "customers"
+
+    pageFromString : String -> Maybe Page
+    pageFromString key =
+        case key of
+            "orders" ->
+                Just Orders
+
+            "customers" ->
+                Just Customers
+
+            _ ->
+                Nothing
 
 
 # Entries

@@ -123,6 +123,7 @@ isEmpty : Rule -> Bool
 -- JSON and servers
 settled : List (Field row) -> Rule -> Rule
 valuesOf : List (Field row) -> String -> Rule -> Maybe (List String)
+conditionsOn : List (Field row) -> String -> Rule -> List Condition
 encode : Rule -> Json.Encode.Value
 decoder : Json.Decode.Decoder Rule
 ```
@@ -1161,7 +1162,8 @@ of the forgiveness of `matches`. What the server must do with it:
   - A group with no children matches every row.
 
 A server that takes one parameter per field (`?status=open,pending`) instead of the
-rule reads its values with `valuesOf`.
+rule reads its values with `valuesOf`; one that takes parameters per field and operator
+(`?status_ne=closed&due_empty=1`) reads the conditions on a field with `conditionsOn`.
 
 ### `settled`
 
@@ -1215,6 +1217,55 @@ when the rule says something else (another operator, a negated group, "any of" a
 two fields). Keep such a list to these conditions (`withOperators [ Is, IsAnyOf ]` on its
 choice fields, and presets and saved views made of `allOf`, `is` and `isAnyOf`), or
 send the whole rule: `encode (settled fields rule)`.
+
+### `conditionsOn`
+
+```elm
+conditionsOn : List (Field row) -> String -> Rule -> List Condition
+```
+
+The conditions on one field that every matching row satisfies, with any operator,
+as the `settled` rule has them: for a server that takes parameters per field and
+operator (`?status_ne=closed&due_empty=1&total_gte=100`) instead of the whole rule. Give
+it the fields (as to `matches`) and the id of the field.
+
+    Rule.conditionsOn fields "status"
+        (Rule.allOf [ Rule.when "status" IsNoneOf [ "closed" ], Rule.when "due" IsEmpty [] ])
+    -- [ { id = 1, field = "status", operator = IsNoneOf, values = [ "closed" ] } ]
+
+    -- one parameter per condition: the operator's key, then its operands
+    statusParams : List (Rule.Field row) -> Rule -> List ( String, String )
+    statusParams fields rule =
+        Rule.conditionsOn fields "status" rule
+            |> List.map
+                (\condition ->
+                    case condition.operator of
+                        IsNot ->
+                            ( "status_ne", String.join "," condition.values )
+
+                        IsNoneOf ->
+                            ( "status_ne", String.join "," condition.values )
+
+                        IsEmpty ->
+                            ( "status_empty", "1" )
+
+                        IsNotEmpty ->
+                            ( "status_empty", "0" )
+
+                        _ ->
+                            ( "status", String.join "," condition.values )
+                )
+
+The conditions are those of `settled fields rule` (complete, on a known field, with an
+operator of the field, operands in one form: `IsEmpty` with none, `Between` low first),
+in the order of the rule, ids of the settled rule. A condition counts when every group
+above it is "all of" and not negated (a group with one part counts as that part); a
+condition inside an "any of" group of several parts, or under a negated group, is left
+out, since a row can match without it. So a server that filters with these alone gets
+every row the rule matches, and more when the rule says something else: keep such a
+list to "all of" (the filter bar's own rule is one), or send the whole rule,
+`encode (settled fields rule)`. For a choice field limited to values across "any of",
+`valuesOf` reads that too.
 
 ### `encode`
 

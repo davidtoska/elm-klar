@@ -109,8 +109,10 @@ sortableColumns : List ColumnId -> Attribute id row msg
 
 -- Selection and rows
 selectable : Attribute id row msg
+maxSelection : Int -> Attribute id row msg
 bulkActions : List (Html msg) -> Attribute id row msg
 rowActions : (row -> List (Menu.Item msg)) -> Attribute id row msg
+rowActionsId : Ids.Ids id -> id -> State id -> String
 onRowClick : (row -> msg) -> Attribute id row msg
 onKey : List { keys : Shortcut.Keys, label : String, onPress : row -> msg } -> Attribute id row msg
 currentRow : (row -> Bool) -> Attribute id row msg
@@ -1678,6 +1680,26 @@ matching rows in a `virtual` client table). When a whole page is selected and mo
 rows match, the bar offers "Select all N matching". Screen readers hear the number
 of selected rows when it changes.
 
+### `maxSelection`
+
+```elm
+maxSelection : Int -> Attribute id row msg
+```
+
+The most rows the selection may hold (at least 1); it also turns on
+`selectable`. A tick that would take the selection past it is refused as a whole,
+whichever way it comes (a checkbox, Space, a Shift range, Ctrl+A, the header
+checkbox): nothing changes, and the live region says "At most 4 rows can be
+selected." after the count. While the limit is reached, the checkboxes of the
+other rows (and the header checkbox, when ticking it would go past the limit) are
+read only, not disabled: they keep the focus and Tab, a click on one changes
+nothing and says the same sentence, and the bar shows it as a note. There is no
+"Select all N matching" with a limit. Deselecting always works. Your update needs
+no check of its own: `selectedIds` never holds more than this many rows, unless
+you set more yourself with `setSelectedIds` or `select`.
+
+    Table.maxSelection 4
+
 ### `bulkActions`
 
 ```elm
@@ -1703,7 +1725,9 @@ A "more" menu at the end of every row, made of [Klar.Menu](Klar.Menu.md) items.
 Return `[]` for rows without actions. The menu buttons are one tab stop for the
 whole table (the arrow keys move between rows), and Shift+F10 or the menu key
 on a row opens its menu. On a `rowDisabled` row the button is disabled and no
-key opens the menu.
+key opens the menu. When an item opens a dialog, its opener is the row's button:
+`rowActionsId`. The language of the "(opens in a new tab)" text of a `Menu.link`
+comes from the table's `settings`.
 
     Table.rowActions
         (\order ->
@@ -1711,6 +1735,26 @@ key opens the menu.
             , Menu.item "Cancel order" (CancelOrder order.id) |> Menu.danger
             ]
         )
+
+### `rowActionsId`
+
+```elm
+rowActionsId : Ids.Ids id -> id -> State id -> String
+```
+
+The DOM id of the "more" button of the row with this id (needs `rowId`). Give
+it to `Modal.open` (or `Drawer.open`, `ConfirmDialog.open`) when a `rowActions`
+item opens a dialog: focus goes back to that row's button when the dialog closes.
+The id follows the row, not its place, so it still names the same button after a
+sort or a refresh; when the row is gone by then (the action deleted it), the
+dialog gives focus to the element that had it before, as with `""`.
+
+    CancelOrderClicked orderId ->
+        let
+            ( dialog, cmd ) =
+                Modal.open (Table.rowActionsId Ids.string orderId model.orders) model.cancelDialog
+        in
+        ( { model | cancelDialog = dialog }, Cmd.map CancelDialogMsg cmd )
 
 ### `onRowClick`
 
@@ -1852,11 +1896,16 @@ load.
 emptyState : List (EmptyState.Attribute msg) -> Attribute id row msg
 ```
 
-Changes the empty state shown when there are no rows at all (titled "No data"
-by default). It is shown only while no search or filter is active: when one hides
-every row the table shows its "No matches" state instead, which you word with
-`noMatchState`. The attributes are those of [Klar.EmptyState](Klar.EmptyState.md),
-applied after the built-in ones, so yours win.
+Changes the empty state shown when there are no rows and no search or filter
+is active (titled "No data" by default). The attributes are those of
+[Klar.EmptyState](Klar.EmptyState.md), applied after the built-in ones, so yours win.
+
+Which state is drawn, the same in client and server mode: with a search or
+filter active (the search box, a column filter, `rowFilter`, or
+`activeExternalFilters` above 0) a table with no rows draws its no-match state,
+worded by `noMatchState` or else the built-in "No matches", never by this
+`emptyState`; only with nothing filtered is this one drawn. Word what a search
+that finds nothing says with `noMatchState`.
 
     Table.emptyState [ EmptyState.title "No orders yet", EmptyState.actions [ addButton ] ]
 
@@ -1868,7 +1917,9 @@ noMatchState : List (EmptyState.Attribute msg) -> Attribute id row msg
 
 Changes the state shown when the search, a column filter or an outside filter
 (`rowFilter` in client mode, or any counted by `activeExternalFilters`) hides
-every row (titled "No matches" by default). The attributes are those of
+every row (titled "No matches" by default; `emptyState` never words it). It is
+drawn whenever a search or filter is active and there are no rows, in client and
+server mode. The attributes are those of
 [Klar.EmptyState](Klar.EmptyState.md), applied after the built-in ones, so your
 title, description and icon win. The action is
 always the table's "Clear search and filters" button, which clears the search

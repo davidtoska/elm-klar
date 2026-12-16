@@ -592,11 +592,14 @@ RegionId`). Say once how it is written as a key, as a [Klar.Ids](Klar.Ids.md), a
 to the node constructors and the functions that speak ids; the open, selected and checked
 nodes come back in your own type:
 
-    regions : Ids RegionId
+    import Klar.Ids as Ids exposing (Ids)
 
-    -- import Klar.Ids as Ids exposing (Ids)
+    type RegionId
+        = RegionId String
+
+    regions : Ids RegionId
     regions =
-        Ids.make { toKey = RegionId.toString, fromKey = RegionId.fromString }
+        Ids.make { toKey = \(RegionId key) -> key, fromKey = Just << RegionId }
 
 A key `fromKey` rejects (it can come from a saved view that holds an old id) is left out
 of the lists you get. The lists are ordered by key, as text.

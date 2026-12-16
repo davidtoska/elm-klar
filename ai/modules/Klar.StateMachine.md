@@ -23,6 +23,7 @@ settings : Settings.Settings -> Attribute event msg
 onTransition : (event -> msg) -> Attribute event msg
 notAllowed : event -> String -> Attribute event msg
 id : String -> Attribute event msg
+eventId : String -> event -> Machine id event -> String
 ```
 
 ## Documentation
@@ -32,38 +33,47 @@ A small state machine diagram with enabled event buttons and explicit returns.
 Use when: inspecting a step's lifecycle or letting a person trigger valid state events.
 Do not use when: modelling a multi-step process; use `Klar.Workflow`.
 
+Events are values of the application's own type, kept apart from the text on
+their buttons: `onTransition` sends the `event` of a transition, never its
+`label`, so the labels (like the state labels) are built in the person's
+language while the events stay the same. Events are compared with `==`: use a
+custom type of your own (it need not be `comparable`, but must not hold
+functions). The model keeps only the current state id; build the machine from
+it with the labels in the language of the settings:
+
+    import Klar.Locale as Locale exposing (Locale)
     import Klar.StateMachine as Machine
 
     type Event
         = Approve
 
-    lifecycle : Machine String Event
-    lifecycle =
-        { states = [ { id = "draft", label = "Draft", terminal = False }, { id = "ready", label = "Ready", terminal = True } ]
-        , transitions = [ { from = "draft", to = "ready", event = Approve, label = "Approve" } ]
-        , current = "draft"
-        }
-
-    Machine.view [ Machine.onTransition SendEvent ] lifecycle
-
-The host owns state and persistence. `transition` only accepts events from the
-current nonterminal state with exactly one matching transition to a known state.
-
-Events are values of the application's own type (`event`), kept apart from the
-text on their buttons: `onTransition` sends the event, never its label, so the
-labels (like the state labels) can be built in the person's language while the
-events stay the same. Build the machine in `view` when its labels are translated:
-
-    translated : Locale -> Machine String Event
-    translated locale =
+    lifecycle : Locale -> String -> Machine.Machine String Event
+    lifecycle locale current =
         let
             tr en nb =
                 Locale.pick locale { en = en, nb = nb }
         in
         { states = [ { id = "draft", label = tr "Draft" "Utkast", terminal = False }, { id = "ready", label = tr "Ready" "Klar", terminal = True } ]
         , transitions = [ { from = "draft", to = "ready", event = Approve, label = tr "Approve" "Godkjenn" } ]
-        , current = "draft"
+        , current = current
         }
+
+    -- update: apply the event, then store and save the new state id
+    SendEvent event ->
+        case Machine.transition event (lifecycle (Settings.locale model.settings) model.status) of
+            Just next ->
+                ( { model | status = next.current }, saveStatus next.current )
+
+            Nothing ->
+                ( model, Cmd.none )
+
+    -- view
+    Machine.view [ Machine.settings model.settings, Machine.onTransition SendEvent ]
+        (lifecycle (Settings.locale model.settings) model.status)
+
+The host owns state and persistence. `transition` only accepts events from the
+current nonterminal state with exactly one matching transition to a known state;
+it ignores the labels.
 
 `Machine`, `State` and `Transition` are a closed vocabulary that the application reads
 and writes, for example to store the machine with your own encoder. Adding a field is a
@@ -74,14 +84,18 @@ nothing is sent. To block single events with a reason while the rest stay usable
 add `notAllowed event reason` (the event is the one in the `Transition`).
 
     -- the whole machine read-only
-    Machine.view [] lifecycle
+    Machine.view [ Machine.settings model.settings ] (lifecycle (Settings.locale model.settings) model.status)
 
     -- one event blocked, with the reason shown and announced
     Machine.view
-        [ Machine.onTransition SendEvent
+        [ Machine.settings model.settings
+        , Machine.onTransition SendEvent
         , Machine.notAllowed Approve "Needs an approver"
         ]
-        lifecycle
+        (lifecycle (Settings.locale model.settings) model.status)
+
+An event that asks first opens a [Klar.ConfirmDialog](Klar.ConfirmDialog.md) with the
+pressed button as its opener: give the machine an `id` and pass `eventId` (see there).
 
 ### `Machine`
 
@@ -103,7 +117,8 @@ application's own.
 type alias State id = { id : id, label : String, terminal : Bool }
 ```
 
-A named state. Terminal states do not offer events.
+A named state. Terminal states do not offer events. Each state id is listed
+once; a repeated one draws its events only under its first entry.
 
 ### `Transition`
 
@@ -111,8 +126,15 @@ A named state. Terminal states do not offer events.
 type alias Transition id event = { from : id, to : id, event : event, label : String }
 ```
 
-An arrow between states. `event` is what `onTransition` sends and `transition`
-matches; `label` is the visible text of its button.
+An arrow between states. `event` is what `onTransition` sends and what
+`transition` and `notAllowed` match (with `==`, so a value of your own type
+without functions); `label` is the text of its button, in the person's language.
+The button shows `<label> → <label of the target state>`; its accessible name
+spells the arrow as a word in the language of the settings (`<label> to <target>`,
+`<label> til <target>`), so a screen reader does not say "right arrow".
+
+States are told apart with `==`, so a state id (and an event) must be a value of
+your own type without functions; two ids that compare equal are the same state.
 
 ### `Attribute`
 
@@ -174,10 +196,11 @@ unchanged. An event that matches no transition of the current state is
 ignored. With two machines on one page, give each its own `id`.
 
     Machine.view
-        [ Machine.onTransition SendEvent
+        [ Machine.settings model.settings
+        , Machine.onTransition SendEvent
         , Machine.notAllowed Approve "Needs an approver"
         ]
-        lifecycle
+        (lifecycle (Settings.locale model.settings) model.status)
 
 ### `id`
 
@@ -185,8 +208,69 @@ ignored. With two machines on one page, give each its own `id`.
 id : String -> Attribute event msg
 ```
 
-The DOM id of the machine, unique on the page. The reasons of `notAllowed`
-build their ids from it (`<id>-reason-<n>`, which `aria-describedby` points at).
-Without it the machine has no id and the reason ids are built from the label of
+The DOM id of the machine, unique on the page. With it the machine can take
+focus (`tabindex` -1, for `Klar.focus`) and every event button has an id of its
+own (`eventId`). The reasons of `notAllowed` build their ids from it
+(`<id>-reason-<n>`, which `aria-describedby` points at); `n` is the place of the
+transition in `transitions`, as in `<id>-event-<n>`.
+Without it the machine and its event buttons have no id and the reason ids are built from the label of
 the current state, which is unique unless two machines on one page are in the
 same state: give each machine its own `id` when a page shows the same machine twice.
+
+### `eventId`
+
+```elm
+eventId : String -> event -> Machine id event -> String
+```
+
+The DOM id of the button of this event in the current state, for the machine
+with this `id` (the same `String` as `Machine.id`; without that attribute the
+buttons have no id). It is `""` when the event is not enabled in the current state
+(no transition with it, a terminal state, or two transitions with it: the rules of
+`transition`), which `Modal.open` and `ConfirmDialog.open` read as "no opener". The
+id follows the place of the transition in `transitions` (`<id>-event-<n>`), not its
+label, so it stays the same when the language changes. Build `transitions` in a
+fixed order: to block an event for now, use `notAllowed`, not a list that leaves the
+transition out, or the ids move to other buttons.
+
+Give it to `ConfirmDialog.open` when an event asks first: when the person cancels,
+focus goes back to the button they pressed. After a confirmed event the machine is
+in the next state, where that button is disabled (unless the event leads back to
+the same state) and cannot take focus back: send focus to the machine itself with
+`Klar.focus`, which is a sound place in both cases.
+
+    import Klar
+    import Klar.ConfirmDialog as ConfirmDialog
+    import Klar.Settings as Settings
+    import Klar.StateMachine as Machine
+
+    -- model:   confirm : ConfirmDialog.State   (ConfirmDialog.init "cancel-dialog")
+    --          pending : Maybe Event
+
+    SendEvent Cancel ->
+        let
+            ( dialog, cmd ) =
+                ConfirmDialog.open
+                    (Machine.eventId "order-lifecycle" Cancel (lifecycle (Settings.locale model.settings) model.status))
+                    model.confirm
+        in
+        ( { model | confirm = dialog, pending = Just Cancel }, Cmd.map ConfirmMsg cmd )
+
+    -- onConfirm: setBusy and save the pending event; the answer is Saved
+
+    Saved (Ok next) ->
+        let
+            ( dialog, cmd ) =
+                ConfirmDialog.close model.confirm
+        in
+        ( { model | confirm = dialog, pending = Nothing, status = next }
+        , Cmd.batch [ Cmd.map ConfirmMsg cmd, Klar.focus "order-lifecycle" NoOp ]
+        )
+
+    -- view
+    Machine.view
+        [ Machine.id "order-lifecycle"
+        , Machine.settings model.settings
+        , Machine.onTransition SendEvent
+        ]
+        (lifecycle (Settings.locale model.settings) model.status)

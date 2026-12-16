@@ -24,6 +24,12 @@ field :
     -> String
     -> { base : Maybe String, yours : Maybe String, theirs : Maybe String }
     -> Field id
+fieldWith :
+    (value -> String)
+    -> id
+    -> String
+    -> { base : Maybe value, yours : Maybe value, theirs : Maybe value }
+    -> Field id
 
 -- State
 type State  -- opaque: no constructors are exposed
@@ -31,6 +37,13 @@ type Msg  -- opaque: no constructors are exposed
 init : String -> State
 update : Msg -> State -> ( State, Cmd Msg )
 resolved : Ids.Ids id -> List (Field id) -> State -> Result (List id) (List ( id, Maybe String ))
+resolvedValue :
+    Ids.Ids id
+    -> (value -> String)
+    -> id
+    -> { base : Maybe value, yours : Maybe value, theirs : Maybe value }
+    -> State
+    -> Maybe (Maybe value)
 reset : State -> State
 
 -- Attributes
@@ -49,7 +62,7 @@ a decision for every conflicting value before the result can be applied.
 
 Use when: saving a record failed because someone else edited the same version.
 Do not use when: a person only needs to inspect changes; use `Klar.Diff` or `Klar.Compare`.
-Quick path: `field`, `init`, `update`, `view`, `resolved`
+Quick path: `field` (or `fieldWith`), `init`, `update`, `view`, `resolved`
 
     import Klar.ConflictResolver as ConflictResolver
 
@@ -72,12 +85,59 @@ agree automatically. If only one side changed from the base, that change is kept
 When both changed differently, neither wins until the person chooses. Values are
 compared exactly, including spaces; `Nothing` and `Just ""` are distinct.
 
-Field values are text (`Maybe String`). For a number, convert it when you build
-the `field` (`String.fromInt` or `String.fromFloat`) and back when you apply the
-resolved values (`String.toInt` or `String.toFloat`). The same applies to
-`resolved` and `onApply`, which give each field id with its `Maybe String`. For a whole
-edit form with a 409 that includes number fields, see recipe 2 in `website/RECIPES.md`
-(the 409 path alone, without the full form, is recipe 14).
+`field` compares text (`Maybe String`). A field of any other type (a `Select`
+choice, a time, a `Money`, a switch's `Bool`, a number, a `Date`) is built with
+`fieldWith`, which compares the values with `==` and shows them through your own
+function. Its value is read back with `resolvedValue` from the same versions, so
+nothing is parsed from text. For a `fieldWith` field the `Maybe String` that
+`resolved` and `onApply` give is only the shown text: never parse it. Build each
+field's versions in one function of the model, used both for the field list and
+when reading back, and read every typed field on apply:
+
+    priceVersions : Model -> { base : Maybe Money, yours : Maybe Money, theirs : Maybe Money }
+    priceVersions model =
+        { base = model.loaded.price, yours = Form.get formFields.price model.form, theirs = model.latest.price }
+
+    cooledVersions : Model -> { base : Maybe Bool, yours : Maybe Bool, theirs : Maybe Bool }
+    cooledVersions model =
+        { base = Just model.loaded.cooled, yours = Just (Form.get formFields.cooled model.form), theirs = Just model.latest.cooled }
+
+    conflictFields : Locale -> Model -> List (ConflictResolver.Field OrderField)
+    conflictFields locale model =
+        [ ConflictResolver.field Note "Dispatch note" (noteVersions model)
+        , ConflictResolver.fieldWith (Money.toString locale) Price "Price" (priceVersions model)
+        , ConflictResolver.fieldWith yesNo Cooled "Cooled" (cooledVersions model)
+        ]
+
+    -- update, after the apply click (the payload's text is not used):
+    ApplyMergedFields _ ->
+        let
+            locale =
+                Settings.locale model.settings
+
+            take toText id versions set form =
+                case ConflictResolver.resolvedValue fieldIds toText id versions model.conflict of
+                    Just winner ->
+                        -- Just (Just value), or Just Nothing: the winning version is absent
+                        set winner form
+
+                    Nothing ->
+                        -- unresolved, or the versions changed since the choice
+                        form
+        in
+        ( { model
+            | form =
+                model.form
+                    |> take identity Note (noteVersions model) (Maybe.withDefault "" >> Form.set formFields.note)
+                    |> take (Money.toString locale) Price (priceVersions model) (Form.set formFields.price)
+                    -- absent (Nothing) cannot happen here: every version is Just
+                    |> take yesNo Cooled (cooledVersions model) (Maybe.withDefault False >> Form.set formFields.cooled)
+          }
+        , Cmd.none
+        )
+
+For a whole edit form with a 409, see recipe 2 in `website/RECIPES.md` (the 409
+path alone, without the full form, is recipe 14).
 
 Decisions remember all three versions they were made against. If refreshed data
 changes any version, the decision no longer resolves that field. Reset the state
@@ -98,7 +158,7 @@ every field.
 
 ### Repeating rows
 
-A `Field` is one exact text value; the resolver does not merge lists of rows
+A `Field` is one exact value; the resolver does not merge lists of rows
 (contacts, order lines, addresses). It never matches, reorders or merges rows
 itself. Two sound ways to resolve them with this API:
 
@@ -142,7 +202,9 @@ The root is a stable focus target for retry handlers.
 type Field id  -- opaque: no constructors are exposed
 ```
 
-One field with an application id, label and three exact optional text values.
+One field with an application id, a label, the three versions as the text
+people see, and how the versions compare. Build it with `field` (text values) or
+`fieldWith` (values of any type, shown as text).
 
 ### `field`
 
@@ -154,7 +216,37 @@ field :
     -> Field id
 ```
 
-Creates a three-way comparison. `Nothing` means absent, `Just ""` means empty.
+Creates a three-way comparison of text. `Nothing` means absent, `Just ""` means empty.
+
+### `fieldWith`
+
+```elm
+fieldWith :
+    (value -> String)
+    -> id
+    -> String
+    -> { base : Maybe value, yours : Maybe value, theirs : Maybe value }
+    -> Field id
+```
+
+Creates a three-way comparison of values of the application's own type (a
+`Select` choice, a time, a `Money`, a `Bool`, a `Date`), so nothing is turned
+into text and parsed back. The function shows a value to people (format it in
+the language of your `Settings`; `Nothing` is shown as "Not provided"). The
+versions are compared with `==`, never by their text, so values must not hold
+functions or JSON values (`Json.Encode.Value`, which `==` cannot compare either).
+
+The text must not lose detail (round an amount, drop the time of a date): a
+choice is tied to the shown text of the three versions, so two values with the
+same text look alike to the person, and a choice survives a refresh that changes
+a value but not its text. For the same reason a choice is asked again after a
+language switch changes the text.
+
+The `Maybe String` of this field in `resolved` and `onApply` is the shown text,
+never to be parsed; read the typed value with `resolvedValue` (the module
+documentation shows the wiring for several typed fields):
+
+    ConflictResolver.fieldWith (Money.toString locale) Price "Price" (priceVersions model)
 
 ## State
 
@@ -198,7 +290,33 @@ resolved : Ids.Ids id -> List (Field id) -> State -> Result (List id) (List ( id
 
 Returns all field ids and resolved values in input order, or every unresolved
 id. Choices against old versions are rejected. This pure function does not inspect
-remote freshness; save only from current, authoritative server data.
+remote freshness; save only from current, authoritative server data. For a
+`fieldWith` field the value is only its shown text, never to be parsed: read the
+typed value with `resolvedValue`.
+
+### `resolvedValue`
+
+```elm
+resolvedValue :
+    Ids.Ids id
+    -> (value -> String)
+    -> id
+    -> { base : Maybe value, yours : Maybe value, theirs : Maybe value }
+    -> State
+    -> Maybe (Maybe value)
+```
+
+The resolved value of one field, in its own type. Takes what `fieldWith`
+took (the display function, the field id and the three versions; for a `field`
+of text, `identity`) and merges those versions again: `Just` the winning version
+(`Just Nothing` when the winner is absent), `Nothing` while the field is
+unresolved. A choice counts only for the same id and the same shown text it was
+made against, so a wrong id, other versions or another display function give
+`Nothing` rather than a wrong value. Like `resolved`, it does not look at remote
+freshness.
+
+    ConflictResolver.resolvedValue fieldIds yesNo Cooled (cooledVersions model) model.conflict
+    -- Just (Just True): the field resolves to "cooled"
 
 ### `reset`
 
@@ -225,7 +343,9 @@ onApply : (List ( id, Maybe String ) -> msg) -> Attribute id msg
 ```
 
 Adds an apply button. Receives the complete resolved field list only after
-an explicit click. Disabled for stale, refreshing, empty or unresolved data.
+an explicit click. Disabled for stale, refreshing, empty or unresolved data. For a
+`fieldWith` field the value is only its shown text, never to be parsed: on this
+message read each typed value with `resolvedValue` (see the module documentation).
 
 ### `saving`
 

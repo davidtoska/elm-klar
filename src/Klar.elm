@@ -23,6 +23,12 @@ Install the package, then render the stylesheet once, anywhere in your view:
     import Klar
     import Klar.Button as Button
 
+    type alias Model =
+        {}
+
+    type Msg
+        = Save
+
     view : Model -> Html Msg
     view model =
         Html.div []
@@ -179,11 +185,25 @@ import Klar.Theme as Theme
 view (`Browser.document` and `Browser.application` put it in the body). It is a
 constant, so Elm skips it when it compares two renderings of the view.
 
+    import Browser
+    import Html exposing (Html)
+    import Klar
+
+    type alias Model =
+        {}
+
+    type Msg
+        = NoOp
+
     view : Model -> Browser.Document Msg
     view model =
         { title = "Orders"
         , body = [ Klar.stylesheet, viewPage model ]
         }
+
+    viewPage : Model -> Html Msg
+    viewPage _ =
+        Html.text "Orders"
 
 -}
 stylesheet : Html msg
@@ -233,9 +253,12 @@ It waits one frame, so it also works on an element that the same `update` create
 where an element that had focus goes away and the component cannot know where focus
 should go next: after "Try again" of a region (`RemoteView.id`, `Stat.id`, `Chart.id`,
 `Timeline.id`), on a status page that replaced the content (`StatusPage.id`), when a bulk
-bar goes away (`BulkBar.id`), after an approval decision (`ApprovalFlow.id`), after a save that replaced
+bar goes away (`BulkBar.id`), after an approval decision (`ApprovalFlow.id`), after a confirmed state-machine
+event whose button went away or was disabled (`StateMachine.id`), after a save that replaced
 a switch or a checkbox, or on the next tag after one was removed. Dialogs, drawers, the
-palette, the shell and the table move focus themselves; never call it for them.
+palette, the shell and the table move focus themselves; never call it to focus the dialog
+itself. When a dialog's opener is gone after a confirmed change, batch the dialog's `close`
+with `Klar.focus` on the region that replaced it.
 
 -}
 focus : String -> msg -> Cmd msg

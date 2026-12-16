@@ -1165,7 +1165,7 @@ chart: dates that are not evenly spaced and all moments sit at their place, with
 ticks of the time axis, each bar as wide as the smallest step between two dates (so
 bars never overlap), and a line is bridged by a dashed line over a hole in the dates.
 The arrow keys walk the days in time order, and the hidden table lists them in the order
-given. Daily revenue with its 7-day average:
+given. Daily revenue with the average of its last 7 points:
 
     import Klar.Chart as Chart
     import Klar.Date exposing (Date)
@@ -1176,7 +1176,7 @@ given. Daily revenue with its 7-day average:
             amounts =
                 List.map .amount days
 
-            -- the mean of a day's value and the six values before it
+            -- the mean of a point and the six points before it, whatever the days between them
             average i =
                 let
                     week =
@@ -1186,7 +1186,7 @@ given. Daily revenue with its 7-day average:
         in
         Chart.combo [ Chart.title "Daily revenue", Chart.dates (List.map .day days) ]
             [ Chart.series "Revenue" amounts |> Chart.asBars
-            , Chart.series "7-day average" (List.indexedMap (\i _ -> average i) amounts)
+            , Chart.series "Average of the last 7 points" (List.indexedMap (\i _ -> average i) amounts)
             ]
 
 ### `comboRemote`

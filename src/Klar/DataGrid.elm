@@ -389,7 +389,10 @@ the grid. It works with a finger or a pen too (the handle does not scroll the pa
 technology and is no Tab stop: Mod+D and Mod+R are the way from the keyboard. Read-only cells do not edit: Enter, F2, a printable key,
 Backspace or Delete on one leaves it as it is and the status line says "SKU is read-only"
 (the column's header). A key that goes nowhere does nothing. Keys with Alt alone are left
-to the browser (Alt+ArrowLeft goes back). Text that comes without a plain key (a dead key
+to the browser (Alt+ArrowLeft goes back). Mod+Enter and Mod+Shift+Enter (and Enter with
+Alt) are never the grid's, on a cell or while editing: they are not prevented and reach
+the page, so a [Klar.Shortcut](Klar-Shortcut) on them (a save) fires from inside the grid;
+see `changes` for a save while a cell is being edited. Text that comes without a plain key (a dead key
 such as ´ then e, Option+key on a Mac, an input method for Japanese, Chinese or Korean)
 starts editing with the finished text; to see a composition as it is typed, start with
 Enter or F2.
@@ -424,6 +427,26 @@ Nothing needs wiring.
     cell edits on one line. Read-only cells and cells beyond the last row or column are
     skipped (the grid never adds rows), and the status line says "Pasted 4 of 6 cells",
     or "Nothing changed: the cells are read-only." A paste is one undo step.
+
+**Rows for a longer paste**: the rows of a paste below the last row are dropped, and the
+grid does not tell the application how many (the status line tells the user). A grid
+that grows, such as the lines of an order, keeps rows to paste into: an empty row last
+(the application adds the next one as soon as the last is used), or a button that adds
+rows. After rows are added, the user pastes again on the same cell: the cells the first
+paste wrote are written again with the same text, the rest go into the new rows.
+
+**Pasting in a browser test**: the grid reads a paste from the `input` event of the
+hidden text box (`inputType` `"insertFromPaste"`, the box's `value` then being the
+pasted text), never from the `paste` event, whose `clipboardData` Elm cannot read. A
+`ClipboardEvent` made by a script does not paste (the browser runs no default action
+for it). Paste either with a real key press that the browser runs as a paste (Mod+V
+through the DevTools protocol, with the `paste` command and the clipboard holding the
+text), or by doing what the browser does, on the focused cell's box:
+
+    // tabs between cells, line breaks between rows
+    const box = document.activeElement // the box: class klar-data-grid__clipboard
+    box.value = "12.50\tabc\n4\tdef"
+    box.dispatchEvent(new InputEvent("input", { inputType: "insertFromPaste", bubbles: true }))
 
 A paste while a cell is being edited goes into its text box as plain text. The
 clipboard works on the focused cell's hidden text box, which a screen reader announces
@@ -1690,6 +1713,19 @@ currency has refused. An empty cell is `Nothing`; add `required`.
 
     Grid.money Money.nok price { header = "Price (NOK)", get = .price, set = \value product -> { product | price = value } }
 
+The currency can follow the model: the columns are read on every call of `view`,
+`changes` and the rest (the state keeps no column), so build them from the model and a
+change of currency needs nothing else. The typed text, the edit going on and the undo
+history stay; each typed text is read again in the new currency (`12,50` typed for
+NOK is 12.50 EUR once the column is EUR; for JPY, which has no decimals, it becomes a
+problem on the cell, never rounded). A row's own
+amount in another currency shows with its currency (as `Money.toString` writes it) and is no change until
+the user edits it, so map the application's rows to the new currency when the amounts
+are to move with it.
+
+    -- model.currency : Currency, picked on the page
+    Grid.money model.currency amount { header = "Amount (" ++ Money.currencyCode model.currency ++ ")", get = .amount, set = \value line -> { line | amount = value } }
+
 -}
 money : Currency -> ColumnId -> { header : String, get : row -> Maybe Money, set : Maybe Money -> row -> row } -> Column row
 money currency id spec =
@@ -2071,6 +2107,24 @@ type alias Change id row =
 of the rows. Give it the same attributes as `view` (it needs `rowId`, `remote` and
 `columns`; it reads the rows of `Loaded` and `Kept`, and is empty with no rows). A cell whose typed text is what the row shows is no change; an invalid
 cell is left out of `after` and listed by `problems`.
+
+The cell being edited counts with its text as typed so far (every keystroke is in the
+state), read by the column's rules exactly as Enter would leave it: `changes`,
+`problems` and `canSave` need no commit first. So a save shortcut pressed while a cell
+is being edited (Mod+S or Mod+Enter, which the grid leaves to the page) saves what is
+in the text box, and the edit stays open for the user:
+
+    -- Klar.Shortcut fires SaveClicked from anywhere on the page, inside the grid too
+    SaveClicked ->
+        if Grid.canSave (gridAttributes model) model.grid then
+            ( model, saveProducts (List.map .after (Grid.changes (gridAttributes model) model.grid)) )
+
+        else
+            ( model, Cmd.none )
+
+When the answer comes, `accept` takes the saved text of the cell being edited as the
+row's: the edit stays open, and Enter or Escape on it then changes nothing.
+
 -}
 changes : List (Attribute id row msg) -> State id -> List (Change id row)
 changes attributes (State s) =
@@ -2148,7 +2202,9 @@ canSave attributes state =
 server has answered and your rows carry the saved values, with the same attributes as
 `view`. A cell typed after the save started (its text differs from the row), an
 invalid cell and the cell being edited keep their text, so nothing the user typed
-while the request was on its way is lost. The text of rows that are no longer in
+while the request was on its way is lost. A cell being edited whose text the save
+took (a save made mid-edit, see `changes`) stays open, and its text is the row's own
+from then on: Enter or Escape on it leaves nothing typed and no undo step. The text of rows that are no longer in
 the rows is forgotten. Use `revertAll` to throw edits away.
 -}
 accept : List (Attribute id row msg) -> State id -> State id
@@ -2236,6 +2292,7 @@ acceptRows config s =
     State
         { s
             | typed = stillTyped
+            , editing = Maybe.map (savedEdit config held s.typed) s.editing
             , server = server
             , past = []
             , future = []
@@ -2245,6 +2302,32 @@ acceptRows config s =
                     |> Dict.map (\key cells -> Dict.filter (\column _ -> typedText key column stillTyped /= Nothing) cells)
                     |> Dict.filter (\_ cells -> not (Dict.isEmpty cells))
         }
+
+
+{-| The cell being edited after `accept`: when the saved row holds its text (a save
+made while it was being edited), that text is the row's own now. Enter with it leaves
+nothing typed and no undo step (`settle`), and Escape empties the cell's typed text
+(the row shows the saved value) instead of putting back a text from before the save.
+-}
+savedEdit : Config id row msg -> (String -> row -> ColumnData row -> String -> Bool) -> Dict String (Dict String String) -> Editing -> Editing
+savedEdit config held typed e =
+    let
+        found =
+            Maybe.map3 (\row c value -> { row = row, c = c, value = value })
+                (List.filter (\( key, _ ) -> key == e.row) (keyed config) |> List.head |> Maybe.map Tuple.second)
+                (List.filter (\c -> c.id == e.column) config.columns |> List.head)
+                (typedText e.row e.column typed)
+    in
+    case found of
+        Just f ->
+            if held e.row f.row f.c f.value then
+                { e | before = Nothing, own = f.value }
+
+            else
+                e
+
+        Nothing ->
+            e
 
 
 {-| The problems the server found in cells when it refused a save (a 422 that says

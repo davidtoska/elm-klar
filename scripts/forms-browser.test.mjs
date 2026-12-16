@@ -12,9 +12,10 @@
 //      and a line moves the focus to that field;
 //   5. a server-style refusal (the disposable address grace@mailinator.com): Save customer on
 //      the review step lists it in the summary; its line goes to the Contacts step and focuses
-//      the email field, and editing the address removes the refusal.
-// Gap: no gallery example shows Spec.initial on a rows form, so "the declared initial values"
-// cannot be seen in the browser there; case 1 pins the defaults that exist instead.
+//      the email field, and editing the address removes the refusal;
+//   6. on the "Order lines" example of the same page, Spec.initial on a rows form: a new line
+//      starts with quantity 1 and "Ship now" on, and a second line starts from the declaration
+//      again while the first keeps its edit. (The wizard's contact form declares no initial.)
 // KLAR_WEBSITE_MAIN (a path) serves another main.js than website/main.js.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -146,6 +147,11 @@ test('Form rows and the form summary in the wizard', { timeout: 300000 }, async 
     await b.click(`${form} [aria-label="Remove contact 1"]`); await frames(b);
     await b.click(`${form} [aria-label="Remove contact 1"]`); await frames(b);
     await clickText(b, `${form} button`, 'Add contact');
+    // The new row's name field has the focus. Leave it first: a press on Next would blur it between
+    // the mouse down and the mouse up, the field's problem would then move Next (the redraw is a
+    // frame away), and on a slower page the up lands on another element (a flaky click, not a form).
+    await b.evaluate('document.activeElement.blur()');
+    await frames(b);
     await clickText(b, `${form} button`, 'Next');
     let s = await state(b);
     assert.deepEqual(s.lines, ['Contact 1, Name: Required', 'Contact 1, Email: Required', 'Contact 1, Role: Required'], JSON.stringify(s));
@@ -158,7 +164,7 @@ test('Form rows and the form summary in the wizard', { timeout: 300000 }, async 
 
   await t.test('5. a server refusal in the summary links to the field and goes when it is edited', async () => {
     await openContacts(b, base);
-    await b.text(`${form} input[id$="-email"]:not([id*="-2-"])`, 'grace@mailinator.com');
+    await b.text(`${form} input[id$="-contacts-2-email"]`, 'grace@mailinator.com'); // the second contact (fillRows keeps row 1's id)
     await frames(b);
     await clickText(b, '.klar-stepper li:nth-child(4) button');
     // The terms are the one thing the review step still wants.
@@ -179,6 +185,39 @@ test('Form rows and the form summary in the wizard', { timeout: 300000 }, async 
     await frames(b);
     s = await state(b);
     assert.ok(!/Disposable/.test(await b.evaluate('document.querySelector("#wizard-form").innerText')), 'the refusal is gone once the address is edited');
+    assert.deepEqual(b.errors, []);
+  });
+
+  await t.test('6. Spec.initial: a new order line starts with quantity 1 and "Ship now" on', async () => {
+    await open(b, base);
+    const lines = '#order-lines-form';
+    await b.wait(`!!document.querySelector(${q(lines)})`, 'the order lines form');
+    const read = () => b.evaluate(`(() => {
+      const f = document.querySelector(${q(lines)});
+      return {
+        cards: f.querySelectorAll('h3').length,
+        products: [...f.querySelectorAll('input[id$="-product"]')].map(i => i.value),
+        quantities: [...f.querySelectorAll('input[id$="-quantity"]')].map(i => i.value),
+        ship: [...f.querySelectorAll('input[id$="-ship-now"]')].map(i => i.checked)
+      };
+    })()`);
+    // Spec.atLeast 1 starts the form with one line, made from the declaration.
+    let s = await read();
+    assert.equal(s.cards, 1, JSON.stringify(s));
+    assert.deepEqual(s.products, [''], 'a text field has no initial: empty');
+    assert.deepEqual(s.quantities, ['1'], 'the declared initial quantity on the first line');
+    assert.deepEqual(s.ship, [true], 'the declared initial switch on the first line');
+    await b.text(`${lines} input[id$="-quantity"]`, '5');
+    await b.click(`${lines} input[id$="-ship-now"]`);
+    await frames(b);
+    s = await read();
+    assert.deepEqual([s.quantities, s.ship], [['5'], [false]], 'the first line was edited');
+    await clickText(b, `${lines} button`, 'Add line');
+    s = await read();
+    assert.equal(s.cards, 2, JSON.stringify(s));
+    assert.deepEqual(s.products, ['', '']);
+    assert.deepEqual(s.quantities, ['5', '1'], 'the first line keeps its edit and the added one starts from the declaration');
+    assert.deepEqual(s.ship, [false, true], 'the added line has Ship now on again');
     assert.deepEqual(b.errors, []);
   });
 });

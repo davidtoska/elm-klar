@@ -512,6 +512,12 @@ cellKey env ri ci key editable texts event =
                     -- status line says why the cell does not edit
                     Decode.succeed ( env.toMsg (Refused (columnAt ci env)), True )
 
+            else if event.key == "Enter" && (event.ctrl || event.meta) then
+                -- Mod+Enter and Mod+Shift+Enter are no key of the grid: they are left to the
+                -- page (a save shortcut of `Klar.Shortcut`, which skips a prevented key); in
+                -- the clipboard box (a textarea) they type nothing
+                Decode.fail "a modified Enter the grid leaves to the page"
+
             else if pressed /= Nothing && pressed /= Just "Shift+Delete" && List.member event.key [ "Enter", "Backspace", "Delete", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown" ] then
                 -- a key that goes nowhere, or does nothing on a read-only cell: in the clipboard
                 -- box it would type or move the caret (and lose the selection a copy takes)

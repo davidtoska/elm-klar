@@ -15,6 +15,28 @@ css =
    keyboard navigation can scroll by arithmetic.
    ========================================================================== */
 
+/* ---- A layer that lets the pointer through ----------------------------
+   MultiSelect closes its list when focus leaves the field, not on a click on
+   its layer: a press outside goes to what is under it, so one click on a
+   button (Save in the footer of a drawer) closes the list and presses it. */
+
+.klar-layer--through {
+  pointer-events: none;
+}
+
+.klar-layer--through > .klar-popup {
+  pointer-events: auto;
+}
+
+/* The wheel now scrolls what is under the list (the body of a drawer): when the
+   field scrolls out of view, the fixed popup hides with it instead of floating
+   over the header or the footer (the absolute fallback is clipped anyway). */
+@supports (position-visibility: anchors-visible) {
+  .klar-layer--through > .klar-popup {
+    position-visibility: anchors-visible;
+  }
+}
+
 /* ---- Virtual list ---------------------------------------------------- */
 
 .klar-vlist {

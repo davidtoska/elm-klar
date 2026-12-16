@@ -6,6 +6,7 @@ import Html.Attributes as Attr
 import Klar.ConflictResolver as Conflict
 import Klar.Ids as Ids
 import Klar.Locale as Locale
+import Klar.Money as Money exposing (Money)
 import Klar.Remote as Remote
 import Klar.Settings as Settings
 import Test exposing (Test, describe, test)
@@ -73,10 +74,205 @@ chooseYours fields state =
             )
 
 
+chooseAll : String -> List (Conflict.Field String) -> Result String Conflict.State
+chooseAll buttonText fields =
+    resolver [] fields (Conflict.init "c")
+        |> Query.fromHtml
+        |> Query.find [ S.tag "button", S.containing [ S.text buttonText ] ]
+        |> Event.simulate Event.click
+        |> Event.toResult
+        |> Result.andThen
+            (\msg ->
+                case msg of
+                    ConflictMsg inner ->
+                        Ok (Tuple.first (Conflict.update inner (Conflict.init "c")))
+
+                    Apply _ ->
+                        Err "expected a choice"
+            )
+
+
+type Service
+    = Delivery
+    | Pickup
+
+
+serviceName : Service -> String
+serviceName service =
+    case service of
+        Delivery ->
+            "Delivery"
+
+        Pickup ->
+            "Pickup"
+
+
+serviceVersions : { base : Maybe Service, yours : Maybe Service, theirs : Maybe Service }
+serviceVersions =
+    { base = Just Delivery, yours = Just Pickup, theirs = Nothing }
+
+
+serviceField : Conflict.Field String
+serviceField =
+    Conflict.fieldWith serviceName "service" "Service" serviceVersions
+
+
+cooledVersions : { base : Maybe Bool, yours : Maybe Bool, theirs : Maybe Bool }
+cooledVersions =
+    { base = Just False, yours = Just False, theirs = Just True }
+
+
+cooledField : Conflict.Field String
+cooledField =
+    Conflict.fieldWith yesNo "cooled" "Cooled" cooledVersions
+
+
+yesNo : Bool -> String
+yesNo flag =
+    if flag then
+        "Yes"
+
+    else
+        "No"
+
+
+priceVersions : { base : Maybe Money, yours : Maybe Money, theirs : Maybe Money }
+priceVersions =
+    { base = Money.fromMinor Money.nok 10000, yours = Money.fromMinor Money.nok 12550, theirs = Money.fromMinor Money.nok 9900 }
+
+
+priceField : Conflict.Field String
+priceField =
+    Conflict.fieldWith (Money.toString Locale.en) "price" "Price" priceVersions
+
+
+priceText : Int -> String
+priceText minor =
+    Money.fromMinor Money.nok minor |> Maybe.map (Money.toString Locale.en) |> Maybe.withDefault ""
+
+
+podVersions : { base : Maybe Bool, yours : Maybe Bool, theirs : Maybe Bool }
+podVersions =
+    { base = Just False, yours = Just True, theirs = Nothing }
+
+
+tailVersions : { base : Maybe Bool, yours : Maybe Bool, theirs : Maybe Bool }
+tailVersions =
+    { base = Nothing, yours = Just False, theirs = Just True }
+
+
+flagFields : List (Conflict.Field String)
+flagFields =
+    [ Conflict.fieldWith yesNo "pod" "Proof of delivery" podVersions, Conflict.fieldWith yesNo "tail" "Tail lift" tailVersions ]
+
+
+typedFields : List (Conflict.Field String)
+typedFields =
+    [ conflicting, serviceField, cooledField, priceField ]
+
+
 suite : Test
 suite =
     describe "ConflictResolver"
-        [ describe "Only differing fields by default"
+        [ describe "Typed fields"
+            [ test "a field resolved automatically gives the winning typed value" <|
+                \_ ->
+                    Conflict.resolvedValue Ids.string yesNo "cooled" cooledVersions (Conflict.init "c")
+                        |> Expect.equal (Just (Just True))
+            , test "an unresolved typed field gives Nothing" <|
+                \_ ->
+                    Conflict.resolvedValue Ids.string (Money.toString Locale.en) "price" priceVersions (Conflict.init "c")
+                        |> Expect.equal Nothing
+            , test "the shown text comes from the display function" <|
+                \_ ->
+                    resolver [] typedFields (Conflict.init "c")
+                        |> Query.fromHtml
+                        |> Expect.all
+                            [ Query.has [ S.text (priceText 12550) ]
+                            , Query.has [ S.text "Pickup" ]
+                            , Query.has [ S.text "Yes" ]
+                            , Query.has [ S.text "Not provided" ]
+                            ]
+            , test "choosing yours gives the typed values of every field" <|
+                \_ ->
+                    chooseAll "Use all yours" typedFields
+                        |> Result.map
+                            (\state ->
+                                ( Conflict.resolvedValue Ids.string serviceName "service" serviceVersions state
+                                , Conflict.resolvedValue Ids.string (Money.toString Locale.en) "price" priceVersions state
+                                , Conflict.resolvedValue Ids.string yesNo "cooled" cooledVersions state
+                                )
+                            )
+                        |> Expect.equal (Ok ( Just (Just Pickup), Just (Money.fromMinor Money.nok 12550), Just (Just True) ))
+            , test "choosing theirs can resolve to absent" <|
+                \_ ->
+                    chooseAll "Use all theirs" typedFields
+                        |> Result.map (Conflict.resolvedValue Ids.string serviceName "service" serviceVersions)
+                        |> Expect.equal (Ok (Just Nothing))
+            , test "resolved gives the shown text of typed fields" <|
+                \_ ->
+                    chooseAll "Use all yours" typedFields
+                        |> Result.map (Conflict.resolved Ids.string typedFields)
+                        |> Expect.equal (Ok (Ok [ ( "name", Just "Aurora AS" ), ( "service", Just "Pickup" ), ( "cooled", Just "Yes" ), ( "price", Just (priceText 12550) ) ]))
+            , test "a choice made against other versions no longer resolves the field" <|
+                \_ ->
+                    let
+                        newer =
+                            { priceVersions | theirs = Money.fromMinor Money.nok 9500 }
+                    in
+                    chooseAll "Use all yours" typedFields
+                        |> Result.map (Conflict.resolvedValue Ids.string (Money.toString Locale.en) "price" newer)
+                        |> Expect.equal (Ok Nothing)
+            , test "values are compared with ==, not by their text" <|
+                \_ ->
+                    let
+                        versions =
+                            { base = Just 1.0, yours = Just 1.0, theirs = Just 1.004 }
+                    in
+                    Conflict.resolvedValue Ids.string (\n -> String.fromInt (round n)) "weight" versions (Conflict.init "c")
+                        |> Expect.equal (Just (Just 1.004))
+            , test "typed values equal in all three versions are hidden" <|
+                \_ ->
+                    resolver [] [ Conflict.fieldWith yesNo "pod" "Proof of delivery" { base = Just True, yours = Just True, theirs = Just True }, priceField ] (Conflict.init "c")
+                        |> Query.fromHtml
+                        |> legends
+                        |> Query.count (Expect.equal 1)
+            , test "the versions of another field under this id give Nothing, not a wrong value" <|
+                \_ ->
+                    chooseAll "Use all yours" flagFields
+                        |> Result.map (\state -> ( Conflict.resolvedValue Ids.string yesNo "pod" tailVersions state, Conflict.resolvedValue Ids.string yesNo "tail" podVersions state ))
+                        |> Expect.equal (Ok ( Nothing, Nothing ))
+            , test "the right id and versions after the same choice give the chosen values" <|
+                \_ ->
+                    chooseAll "Use all yours" flagFields
+                        |> Result.map (\state -> ( Conflict.resolvedValue Ids.string yesNo "pod" podVersions state, Conflict.resolvedValue Ids.string yesNo "tail" tailVersions state ))
+                        |> Expect.equal (Ok ( Just (Just True), Just (Just False) ))
+            , test "another display function gives Nothing" <|
+                \_ ->
+                    chooseAll "Use all yours" flagFields
+                        |> Result.map
+                            (Conflict.resolvedValue Ids.string
+                                (\flag ->
+                                    if flag then
+                                        "On"
+
+                                    else
+                                        "Off"
+                                )
+                                "pod"
+                                podVersions
+                            )
+                        |> Expect.equal (Ok Nothing)
+            , test "an id that was never shown still merges its own versions automatically" <|
+                \_ ->
+                    Conflict.resolvedValue Ids.string yesNo "other" { base = Just False, yours = Just False, theirs = Just True } (Conflict.init "c")
+                        |> Expect.equal (Just (Just True))
+            , test "resolvedValue reads a text field from its own versions" <|
+                \_ ->
+                    Conflict.resolvedValue Ids.string identity "city" { base = Just "Oslo", yours = Just "Oslo", theirs = Just "Bergen" } (Conflict.init "c")
+                        |> Expect.equal (Just (Just "Bergen"))
+            ]
+        , describe "Only differing fields by default"
             [ test "a field equal in all three versions is not shown" <|
                 \_ ->
                     resolver [] mixed (Conflict.init "c")

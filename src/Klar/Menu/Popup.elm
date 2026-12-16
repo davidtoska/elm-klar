@@ -656,32 +656,9 @@ viewPopup toMsg config (MenuState state) =
             else
                 NoItem
 
-        -- the items of the deepest open level: the keys act on them
-        entries =
-            List.indexedMap Tuple.pair (itemsAt config.items openPath)
-
+        -- the rows of the deepest open level that can be picked: the keys act on them
         enabled =
-            entries
-                |> List.filterMap
-                    (\( index, entry ) ->
-                        case entry of
-                            Action action ->
-                                if action.disabled then
-                                    Nothing
-
-                                else
-                                    Just ( index, PickAction action )
-
-                            Submenu sub ->
-                                if canOpen sub then
-                                    Just ( index, PickSubmenu sub )
-
-                                else
-                                    Nothing
-
-                            _ ->
-                                Nothing
-                    )
+            pickable (itemsAt config.items openPath)
 
         enabledIndices =
             List.map Tuple.first enabled
@@ -975,6 +952,36 @@ isLink action =
             False
 
 
+{-| The rows of a level that can be picked, with their index: an action that is
+not disabled and a submenu that can open. A separator, a heading and a disabled
+row are skipped. The one filter for the keys, the highlight and `firstPickable`.
+-}
+pickable : List (Item msg) -> List ( Int, Pick msg )
+pickable items =
+    items
+        |> List.indexedMap Tuple.pair
+        |> List.filterMap
+            (\( index, entry ) ->
+                case entry of
+                    Action action ->
+                        if action.disabled then
+                            Nothing
+
+                        else
+                            Just ( index, PickAction action )
+
+                    Submenu sub ->
+                        if canOpen sub then
+                            Just ( index, PickSubmenu sub )
+
+                        else
+                            Nothing
+
+                    _ ->
+                        Nothing
+            )
+
+
 {-| The first row of a level that can be picked: where a submenu opened with the
 keyboard puts its highlight. An index and not `FirstItem`, so that focus can
 follow it onto a link at once. If the items of the open submenu change so that
@@ -983,20 +990,7 @@ highlight (as for any `Index`).
 -}
 firstPickable : List (Item msg) -> Highlight
 firstPickable entries =
-    entries
-        |> List.indexedMap Tuple.pair
-        |> List.filter
-            (\( _, entry ) ->
-                case entry of
-                    Action action ->
-                        not action.disabled
-
-                    Submenu sub ->
-                        canOpen sub
-
-                    _ ->
-                        False
-            )
+    pickable entries
         |> List.head
         |> Maybe.map (\( index, _ ) -> Index index)
         |> Maybe.withDefault FirstItem
@@ -1324,7 +1318,7 @@ viewEntry context ( index, entry ) =
                     [ Html.text action.label
                     , Internal.viewIf newTab
                         (Html.span [ Internal.cls [ "klar-sr-only" ] ]
-                            [ Html.text (" " ++ Locale.pick (Settings.locale context.settings) { nb = "(åpnes i en ny fane)", en = "(opens in a new tab)" }) ]
+                            [ Html.text (" " ++ Locale.pick (Settings.locale context.settings) Destination.opensInNewTabText) ]
                         )
                     ]
                 , Internal.viewMaybe

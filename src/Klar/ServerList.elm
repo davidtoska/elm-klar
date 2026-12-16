@@ -214,6 +214,18 @@ matching rows". A server that cannot count sends `total = Nothing`; the list lea
 first block that comes back shorter than its `limit`. Until then the filter bar shows
 no count (the table says "at least" in its range).
 
+**When blocks are asked.** Scrolling itself asks for nothing: a new block is asked when
+scrolling comes to rest (120 ms after the last scroll event), and only the blocks that
+hold the rows drawn at that offset (the rows in view and a few around them), at most
+three at a time. Blocks still waiting for the previous resting place go out as answers
+come in, also while the user scrolls on. Blocks are also asked at the start (the first
+rows), after a new search, sort, rule or parameter (from the top), and on `refresh` (the
+blocks in view). A jump, such as dragging the thumb to the bottom or a
+browser test that sets `scrollTop`, therefore skips the blocks in between: they are never
+asked unless the user scrolls back to them. A browser test that jumps waits for the
+requests of the blocks at the offset it jumped to (or for their rows), not for the
+blocks on the way.
+
 **Starting over when something outside the list changes** (a time range, a host, a
 tab): keep it as a parameter of the page (its name declared once with `setParamNames`)
 and set it with `setParams` (or put it in the
@@ -426,8 +438,8 @@ older query never shows; read them with `totals`.
                 (Decode.maybe (Decode.field "total" Decode.int))
             )
             (Decode.map2
-                (\capped scanned ->
-                    Dict.fromList [ ( "capped", boolText capped ), ( "scanned", String.fromInt scanned ) ]
+                (\isCapped rowsScanned ->
+                    Dict.fromList [ ( "capped", boolText isCapped ), ( "scanned", String.fromInt rowsScanned ) ]
                 )
                 (Decode.oneOf [ Decode.field "capped" Decode.bool, Decode.succeed False ])
                 (Decode.oneOf [ Decode.field "scanned" Decode.int, Decode.succeed 0 ])

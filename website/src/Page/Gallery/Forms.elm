@@ -9,6 +9,7 @@ import Html exposing (Html)
 import Klar.Locale exposing (Locale)
 import Page.Gallery.Forms.Choices as Choices
 import Page.Gallery.Forms.Content as Content
+import Page.Gallery.Forms.Copy as Copy
 import Page.Gallery.Forms.NewOrder as NewOrder
 import Page.Gallery.Forms.Structure as Structure
 import Page.Gallery.Forms.Typing as Typing
@@ -22,6 +23,7 @@ type alias Model =
     { typing : Typing.Model
     , choices : Choices.Model
     , content : Content.Model
+    , copy : Copy.Model
     , validation : Validation.Model
     , structure : Structure.Model
     , newOrder : NewOrder.Model
@@ -32,6 +34,7 @@ type Msg
     = TypingMsg Typing.Msg
     | ChoicesMsg Choices.Msg
     | ContentMsg Content.Msg
+    | CopyMsg Copy.Msg
     | ValidationMsg Validation.Msg
     | StructureMsg Structure.Msg
     | NewOrderMsg NewOrder.Msg
@@ -42,6 +45,7 @@ init =
     ( { typing = Typing.init
       , choices = Choices.init
       , content = Content.init
+      , copy = Copy.init
       , validation = Validation.init
       , structure = Structure.init
       , newOrder = NewOrder.init
@@ -73,6 +77,13 @@ update msg model =
                     Content.update inner model.content
             in
             ( { model | content = content }, Cmd.map ContentMsg cmd )
+
+        CopyMsg inner ->
+            let
+                ( copy, cmd ) =
+                    Copy.update inner model.copy
+            in
+            ( { model | copy = copy }, Cmd.map CopyMsg cmd )
 
         ValidationMsg inner ->
             let
@@ -110,6 +121,7 @@ view playground locale model =
         (List.map (Html.map TypingMsg) (Typing.sections playground locale model.typing)
             ++ List.map (Html.map ChoicesMsg) (Choices.sections playground locale model.choices)
             ++ List.map (Html.map ContentMsg) (Content.sections playground locale model.content)
+            ++ List.map (Html.map CopyMsg) (Copy.sections playground locale model.copy)
             ++ List.map (Html.map ValidationMsg) (Validation.sections playground locale model.validation)
             ++ List.map (Html.map StructureMsg) (Structure.sections playground locale model.structure)
             ++ List.map (Html.map NewOrderMsg) (NewOrder.sections playground locale model.newOrder)

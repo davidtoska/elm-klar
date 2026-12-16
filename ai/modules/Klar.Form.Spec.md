@@ -100,6 +100,22 @@ Two languages: give each field a `label` (see "A form in two languages"); never 
 
     import Klar.Form as Form
     import Klar.Form.Spec as Spec
+    import Klar.Ids as Ids exposing (Ids)
+    import Klar.Validate as Validate
+
+    type CountryId
+        = CountryId String
+
+    type CategoryId
+        = CategoryId String
+
+    countryIds : Ids CountryId
+    countryIds =
+        Ids.make { toKey = \(CountryId code) -> code, fromKey = Just << CountryId }
+
+    categoryIds : Ids CategoryId
+    categoryIds =
+        Ids.make { toKey = \(CategoryId code) -> code, fromKey = Just << CategoryId }
 
     type alias Fields =
         { name : Form.Field String
@@ -244,6 +260,12 @@ naming the field shows in its place.
 
 ## A form in two languages
 
+A translated label is given in the declaration, with `label` and a function of
+the locale: `Spec.text "Name" |> Spec.label (\locale -> Locale.pick locale { en = "Name", nb = "Navn" })`.
+The declaration stays one constant; never declare a `Locale -> Form` (a new
+declaration is a new form, and its state would not match the one the user is
+filling in).
+
 The text given to a kind is the field's name: its key (its DOM id, its server
 key, the key of its value in the state) and its label when it has no `label`.
 `label` gives the text people see in each language, so one declaration serves
@@ -251,6 +273,52 @@ both, and the language can change while the form is open: the values, the
 problems and the focus stay, only the texts change. The language is the one
 given to `Form.bind` (and `Form.problems`, `Form.toValues`), so it comes from
 `Settings` like every other text.
+
+The form's controls draw the declared label: a `TextInput.label` (or the `label`
+of any other control) passed to `Form.textInput` and the other `Form` controls
+at view time is ignored, because the label must be the same on the control, in
+the summary and in every problem.
+
+    import Html exposing (Html)
+    import Klar.Form as Form
+    import Klar.Form.Spec as Spec
+    import Klar.Locale as Locale
+    import Klar.Settings as Settings exposing (Settings)
+
+    type alias Fields =
+        { name : Form.Field String, email : Form.Field String }
+
+    type alias Values =
+        { name : String, email : Maybe String }
+
+    type Msg
+        = FormMsg Form.Msg
+
+    form : Form.Form () Fields Values
+    form =
+        Spec.define "customer" Fields Values
+            |> Spec.with
+                (Spec.text "Name"
+                    |> Spec.label (\locale -> Locale.pick locale { en = "Name", nb = "Navn" })
+                    |> Spec.required
+                )
+            |> Spec.with
+                (Spec.text "Email"
+                    |> Spec.label (\locale -> Locale.pick locale { en = "Email", nb = "E-post" })
+                )
+            |> Spec.build
+
+    view : Settings -> Form.State () -> Html Msg
+    view settings state =
+        let
+            v =
+                Form.bind (Settings.locale settings) FormMsg form state
+        in
+        Html.div []
+            [ Form.summary v
+            , Form.textInput v (Form.fields form).name []
+            , Form.textInput v (Form.fields form).email []
+            ]
 
 What follows the language:
 
@@ -268,42 +336,11 @@ What does not, because it is a plain `String` in the declaration:
   - `hint`: give a hint in two languages in the view instead, as the
     control's own attribute (`TextInput.hint (Locale.pick locale { ... })`),
     and leave `hint` out of the declaration;
-
   - the step labels of `step` (the stepper and the "(step)" on the review
     page);
-
   - the `item` of `rows` ("Line" in "Line 2, Debet", "Remove line 2", "Line 2
     added.");
-
   - the messages of `check`, written in your own code.
-
-    form : Form.Form () Fields Values
-    form =
-    Spec.define "customer" Fields Values
-    |> Spec.with
-    (Spec.text "Name"
-    |> Spec.label (\\locale -> Locale.pick locale { en = "Name", nb = "Navn" })
-    |> Spec.required
-    )
-    |> Spec.with
-    (Spec.text "Email"
-    |> Spec.label (\\locale -> Locale.pick locale { en = "Email", nb = "E-post" })
-    )
-    |> Spec.build
-
-    view : Settings -> Form.State () -> Html Msg
-    view settings state =
-    let
-    v =
-    Form.bind (Settings.locale settings) FormMsg form state
-    in
-    Html.div [][ Form.summary v
-    , Form.textInput v (Form.fields form).name []
-    , Form.textInput v (Form.fields form).email []
-    ]
-
-Never declare the form as `Locale -> Form`: a new declaration is a new form, and
-its state would not match the one the user is filling in.
 
 ## Declaring a form
 
@@ -1022,15 +1059,35 @@ one). It is part of the baseline, so a new form is not dirty. A field hidden by
 
 A constant default is `initial`. A default known only at run time (today's
 date, the user's warehouse) is `Form.set` after `Form.init`, then
-`Form.markClean`; a new row cannot get a run-time default, because the form is a
-constant and a row added with `Form.addRow` starts from its declaration. It does
-nothing on a `rows` field (start rows with `atLeast`, load them with
+`Form.markClean`. A row added with `Form.addRow` starts from its declaration (the
+form is a constant); to give it a run-time default, `Form.set` the new last row
+in the update that added it, when the group has one row more than before.
+`initial` does nothing on a `rows` field (start rows with `atLeast`, load them with
 `Form.fillRows`).
 
     -- every new line starts with one item, every new contact as active
     Spec.number "Quantity" |> Spec.required |> Spec.initial (Just 1)
 
     Spec.toggle "Active" |> Spec.initial True
+
+    -- a run-time default for a new line: the user's own warehouse
+    FormMsg inner ->
+        let
+            ( state, cmd ) =
+                Form.update form inner model.form
+
+            lines =
+                Form.rowFields fields.lines state
+
+            added =
+                List.length lines > List.length (Form.rowFields fields.lines model.form)
+        in
+        case ( added, List.reverse lines ) of
+            ( True, newest :: _ ) ->
+                ( { model | form = Form.set newest.warehouse (Just model.warehouse) state }, Cmd.map FormMsg cmd )
+
+            _ ->
+                ( { model | form = state }, Cmd.map FormMsg cmd )
 
 ### `serverKey`
 

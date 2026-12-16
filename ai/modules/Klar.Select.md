@@ -757,7 +757,8 @@ read with it (`aria-describedby`). There is no separate "locked" attribute.
         model.warehouse
 
 In a `Klar.Form`, put both in the control's attributes
-(`Form.select v fields.warehouse options [ Select.readOnly True, Select.hint reason ]`);
+(`Form.select v fields.warehouse (Remote.Loaded warehouses) [ Select.readOnly True, Select.hint reason ]`,
+where `warehouses` is a `List (Select.Option id)`; `Form.select` takes a `Remote`);
 a hint declared with `Spec.hint` wins over yours, so leave it undeclared there.
 
 ### `size`
