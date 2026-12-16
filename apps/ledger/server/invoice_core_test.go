@@ -117,6 +117,23 @@ func TestPaymentPartialThenFull(t *testing.T) {
 	}
 }
 
+func TestPaymentToChosenBankAccount(t *testing.T) {
+	h := newHarness(t, 20)
+	id := h.invoiceDraft(h.firstCustomer(), "2026-12-05", "NOK", 0, line("A", 1, 100000, 2500))
+	path := fmt.Sprintf("/api/invoices/%d", id)
+	h.send("accountant", "POST", path+"/issue", map[string]any{})
+	if r := h.send("accountant", "POST", path+"/payments", map[string]any{"date": "2026-12-06", "amount": 10000, "bankAccountId": h.accountID("1500")}); r.status != 422 {
+		t.Fatalf("a receivables account as bank = %d %v", r.status, r.body)
+	}
+	savings := h.accountID("1930")
+	if r := h.send("accountant", "POST", path+"/payments", map[string]any{"date": "2026-12-06", "amount": 10000, "bankAccountId": savings}); r.status != 201 {
+		t.Fatalf("savings payment = %d %v", r.status, r.body)
+	}
+	if h.count(`SELECT COUNT(*) FROM journal_lines WHERE account_id=? AND debit=10000`, savings) != 1 {
+		t.Fatal("the money did not arrive on the chosen account")
+	}
+}
+
 func TestForeignPaymentInPartsLeavesNoResidue(t *testing.T) {
 	h := newHarness(t, 20)
 	cust := h.firstCustomer()

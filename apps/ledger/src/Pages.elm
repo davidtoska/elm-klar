@@ -150,7 +150,7 @@ update settings msg model =
             Page.Customers.update settings inner model.customers |> listed (\next -> { model | customers = next }) CustomersMsg
 
         ( InvoicesMsg inner, _ ) ->
-            Page.Invoices.update inner model.invoices |> listed (\next -> { model | invoices = next }) InvoicesMsg
+            Page.Invoices.update settings inner model.invoices |> listed (\next -> { model | invoices = next }) InvoicesMsg
 
         ( AccountLedgerMsg inner, AccountLedgerPage page ) ->
             embed AccountLedgerPage AccountLedgerMsg (Page.AccountLedger.update inner page) model
@@ -292,7 +292,7 @@ enter seed settings query route model =
             Page.Customers.enter seed query model.customers |> listed (\next -> { fresh | customers = next }) CustomersMsg
 
         Route.Invoices ->
-            Page.Invoices.enter query model.invoices |> listed (\next -> { fresh | invoices = next }) InvoicesMsg
+            Page.Invoices.enter seed query model.invoices |> listed (\next -> { fresh | invoices = next }) InvoicesMsg
 
         Route.Settings ->
             ( fresh, Cmd.none, NoEffect )
@@ -307,12 +307,18 @@ enter seed settings query route model =
 
 overlays : Settings -> Model -> List (Overlay.Overlay Msg)
 overlays settings model =
-    case model.page of
-        PeriodsPage page ->
-            List.map (Overlay.map PeriodsMsg) (Page.Periods.overlays settings page)
+    -- the invoice list keeps its state, so its dialog (closed: nothing drawn) is always given
+    List.map (Overlay.map InvoicesMsg) (Page.Invoices.overlays settings model.invoices)
+        ++ (case model.page of
+                PeriodsPage page ->
+                    List.map (Overlay.map PeriodsMsg) (Page.Periods.overlays settings page)
 
-        _ ->
-            []
+                InvoicePage page ->
+                    List.map (Overlay.map InvoiceMsg) (Page.Invoice.overlays settings page)
+
+                _ ->
+                    []
+           )
 
 
 {-| The screen of a route, for a person who may open it. `allowed` is the permission list and

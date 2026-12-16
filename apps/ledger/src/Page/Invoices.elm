@@ -1,25 +1,33 @@
-module Page.Invoices exposing (Model, Msg, enter, init, update, view)
+module Page.Invoices exposing (Model, Msg, enter, init, overlays, update, view)
 
-{-| The invoice list: a `ServerList` and five filters, all kept in the address
-(`/invoices?status=issued&overdue=true&page=2`). `S12` replaces this page; until then it keeps
-the filters of run B4.
+{-| The invoice list: four tiles from `/api/invoices/summary`, a `ServerList` and five filters, all
+kept in the address (`/invoices?status=issued&overdue=true&page=2`), and the bulk action "issue
+drafts" over the chosen rows or over every row the list matches.
 -}
 
 import Api
 import Api.Invoices
 import Context exposing (Context)
 import Copy
+import Copy.Invoices as T
 import Copy.Lists as Lists
 import Html exposing (Html)
+import Json.Encode as Encode
+import Klar.Alert as Alert
 import Klar.Button as Button
+import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Date as Date
 import Klar.DateRangePicker as DateRangePicker
+import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Locale exposing (Locale)
+import Klar.Overlay exposing (Overlay)
+import Klar.Remote as Remote exposing (Remote)
 import Klar.SegmentedControl as SegmentedControl
 import Klar.ServerList as ServerList
 import Klar.Settings as Settings
+import Klar.Stat as Stat
 import Klar.Switch as Switch
 import Klar.Table as Table
 import Klar.Theme as Theme
@@ -34,6 +42,20 @@ type alias Model =
     { list : ServerList.State Int Api.Invoices.InvoiceRow
     , filters : Filters
     , range : DateRangePicker.State
+    , summary : Remote Api.Invoices.Summary
+    , confirm : ConfirmDialog.State
+    , pending : Maybe Pending
+    , outcome : Maybe Api.Invoices.BulkSummary
+    , keys : Api.Keys
+    }
+
+
+{-| What "issue drafts" acts on: the request body, and how many rows that is when the page knows (the
+rows chosen one by one; for "all matching" it does not).
+-}
+type alias Pending =
+    { body : Encode.Value
+    , count : Maybe Int
     }
 
 
@@ -60,6 +82,14 @@ type Msg
     | OverdueChosen Bool
     | RangeMsg DateRangePicker.Msg
     | ClearFilters
+    | GotSummary (Result Api.Failure Api.Invoices.Summary)
+    | ReloadSummary
+    | AskBulk
+    | ConfirmBulk
+    | CancelBulk
+    | ConfirmMsg ConfirmDialog.Msg
+    | Bulked (Result Api.Failure Api.Invoices.BulkSummary)
+    | DismissOutcome
 
 
 {-| Nothing is asked until `enter`: the page is made before sign-in.
@@ -69,15 +99,33 @@ init =
     { list = (ServerList.init "invoices" []).state
     , filters = noFilters
     , range = DateRangePicker.init "invoice-range"
+    , summary = Remote.NotAsked |> Remote.refresh
+    , confirm = ConfirmDialog.init "invoice-bulk-dialog"
+    , pending = Nothing
+    , outcome = Nothing
+    , keys = Api.initKeys ""
     }
 
 
+loadSummary : Cmd Msg
+loadSummary =
+    Ui.get "/api/invoices/summary" Api.Invoices.summaryDecoder GotSummary
+
+
 {-| The route was entered, or its address changed: put the filters and the list where the
-address says. A changed filter asks again even when the list's own query is the same.
+address says. A changed filter asks again even when the list's own query is the same. The tiles
+are asked every time.
 -}
-enter : String -> Model -> ( Model, Cmd Msg, Effect )
-enter query model =
+enter : String -> String -> Model -> ( Model, Cmd Msg, Effect )
+enter seed query start =
     let
+        model =
+            if start.keys.seed == "" then
+                { start | keys = Api.initKeys seed }
+
+            else
+                start
+
         wanted =
             filtersFromQuery query
 
@@ -86,20 +134,120 @@ enter query model =
 
         step =
             ServerList.fromQueryString query model.list
+
+        ( next, cmd, effect ) =
+            if wanted == model.filters && ListKit.written (params wanted) query model.list then
+                ( model, Cmd.none, NoEffect )
+
+            else if List.isEmpty step.requests && wanted /= model.filters then
+                follow synced (ServerList.refresh model.list)
+
+            else
+                follow synced step
     in
-    if wanted == model.filters && ListKit.written (params wanted) query model.list then
-        ( model, Cmd.none, NoEffect )
-
-    else if List.isEmpty step.requests && wanted /= model.filters then
-        follow synced (ServerList.refresh model.list)
-
-    else
-        follow synced step
+    ( { next | summary = Remote.refresh next.summary }, Cmd.batch [ cmd, loadSummary ], effect )
 
 
-update : Msg -> Model -> ( Model, Cmd Msg, Effect )
-update msg model =
+update : Settings.Settings -> Msg -> Model -> ( Model, Cmd Msg, Effect )
+update settings msg model =
     case msg of
+        GotSummary result ->
+            let
+                ( summary, effect ) =
+                    Ui.settle model.summary result
+            in
+            ( { model | summary = summary }, Cmd.none, effect )
+
+        ReloadSummary ->
+            ( { model | summary = Remote.refresh model.summary }, loadSummary, NoEffect )
+
+        AskBulk ->
+            case bulkTarget model of
+                Just pending ->
+                    let
+                        ( dialog, cmd ) =
+                            ConfirmDialog.open "invoice-bulk-issue" (ConfirmDialog.clearFailure model.confirm)
+                    in
+                    ( { model | confirm = dialog, pending = Just pending }, Cmd.map ConfirmMsg cmd, NoEffect )
+
+                Nothing ->
+                    ( model, Cmd.none, NoEffect )
+
+        CancelBulk ->
+            if ConfirmDialog.isBusy model.confirm then
+                ( model, Cmd.none, NoEffect )
+
+            else
+                closeDialog model
+
+        ConfirmMsg inner ->
+            let
+                ( dialog, cmd ) =
+                    ConfirmDialog.update inner model.confirm
+            in
+            ( { model | confirm = dialog }, Cmd.map ConfirmMsg cmd, NoEffect )
+
+        ConfirmBulk ->
+            case model.pending of
+                Just pending ->
+                    if ConfirmDialog.isBusy model.confirm then
+                        ( model, Cmd.none, NoEffect )
+
+                    else
+                        let
+                            ( key, keys ) =
+                                Api.takeKey model.keys
+                        in
+                        ( { model | confirm = ConfirmDialog.setBusy model.confirm, keys = keys }
+                        , Api.requestIn (Settings.locale settings)
+                            { method = "POST"
+                            , path = "/api/invoices/bulk/issue"
+                            , key = key
+                            , body = Just pending.body
+                            , decoder = Api.Invoices.bulkDecoder
+                            , toMsg = Bulked
+                            }
+                        , NoEffect
+                        )
+
+                Nothing ->
+                    ( model, Cmd.none, NoEffect )
+
+        Bulked result ->
+            let
+                keys =
+                    Api.settleKey result model.keys
+            in
+            case result of
+                Ok outcome ->
+                    let
+                        ( closed, closeCmd, _ ) =
+                            closeDialog { model | keys = keys, outcome = Just outcome }
+
+                        cleared =
+                            ServerList.mapTable Table.clearSelection closed.list
+
+                        ( refreshed, listCmd, effect ) =
+                            follow closed (ServerList.refresh cleared.state)
+                    in
+                    ( { refreshed | summary = Remote.refresh refreshed.summary }
+                    , Cmd.batch [ closeCmd, Cmd.map ListMsg cleared.cmd, listCmd, loadSummary ]
+                    , effect
+                    )
+
+                Err failure ->
+                    ( { model | confirm = ConfirmDialog.setFailed (Api.toProblem failure) model.confirm, keys = keys }
+                    , Cmd.none
+                    , if failure.status == 401 then
+                        Unauthorized
+
+                      else
+                        NoEffect
+                    )
+
+        DismissOutcome ->
+            ( { model | outcome = Nothing }, Cmd.none, NoEffect )
+
         ListMsg inner ->
             follow model (ServerList.update inner model.list)
 
@@ -140,6 +288,48 @@ update msg model =
 
         ClearFilters ->
             toAddress { model | filters = noFilters }
+
+
+closeDialog : Model -> ( Model, Cmd Msg, Effect )
+closeDialog model =
+    let
+        ( dialog, cmd ) =
+            ConfirmDialog.close model.confirm
+    in
+    ( { model | confirm = dialog, pending = Nothing }, Cmd.map ConfirmMsg cmd, NoEffect )
+
+
+{-| What the bulk action acts on: the rows ticked, or the list's own query (its filters and search,
+no page) and the rows taken out again after "Select all N matching".
+-}
+bulkTarget : Model -> Maybe Pending
+bulkTarget model =
+    case ServerList.target Ids.int model.list of
+        Just (ServerList.Picked ids) ->
+            Just { body = Encode.object [ ( "ids", Encode.list Encode.int ids ) ], count = Just (List.length ids) }
+
+        Just (ServerList.Matching { query, except }) ->
+            let
+                search =
+                    if String.isEmpty (String.trim query.search) then
+                        []
+
+                    else
+                        [ ( "q", String.trim query.search ) ]
+
+                text =
+                    (params model.filters ++ search)
+                        |> List.map (\( n, v ) -> Url.Builder.string n v)
+                        |> Url.Builder.toQuery
+                        |> String.dropLeft 1
+            in
+            Just
+                { body = Encode.object [ ( "query", Encode.string text ), ( "except", Encode.list Encode.int except ) ]
+                , count = Nothing
+                }
+
+        Nothing ->
+            Nothing
 
 
 setStatus : String -> Filters -> Filters
@@ -330,7 +520,9 @@ view context model =
     ListKit.frame context
         { title = Copy.invoices locale, intro = Lists.invoicesIntro locale, actions = [] }
         (Layout.stack [ Layout.gap 3 ]
-            [ Layout.row [ Layout.gap 4, Layout.wrap, Layout.alignEnd ]
+            [ tiles settings locale model.summary
+            , viewOutcome settings locale model.outcome
+            , Layout.row [ Layout.gap 4, Layout.wrap, Layout.alignEnd ]
                 [ SegmentedControl.view
                     [ SegmentedControl.settings settings
                     , SegmentedControl.label (Lists.filterStatus locale)
@@ -383,7 +575,97 @@ view context model =
                 , Table.searchable
                 , Table.searchPlaceholder (Lists.search locale)
                 , Table.pageSizes [ 25, 50, 100 ]
+                , Table.selectable
+                , Table.bulkActions
+                    [ Button.view
+                        [ Button.small
+                        , Button.icon Icon.send
+                        , Button.id "invoice-bulk-issue"
+                        , Button.onClick AskBulk
+                        , Button.settings settings
+                        ]
+                        (T.bulkIssue locale)
+                    ]
                 ]
                 model.list
             ]
         )
+
+
+tiles : Settings.Settings -> Locale -> Remote Api.Invoices.Summary -> Html Msg
+tiles settings locale summary =
+    let
+        tile id label attrs =
+            Stat.view ([ Stat.label label, Stat.id id, Stat.onRetry ReloadSummary, Stat.settings settings ] ++ attrs)
+    in
+    Stat.row
+        [ tile "invoice-tile-outstanding"
+            (T.tileOutstanding locale)
+            [ Stat.remote summary (\s -> [ Stat.money s.outstanding, Stat.caption (T.tileInvoices locale s.outstandingCount) ]) ]
+        , tile "invoice-tile-overdue"
+            (T.tileOverdue locale)
+            [ Stat.remote summary (\s -> [ Stat.money s.overdue, Stat.caption (T.tileInvoices locale s.overdueCount) ]) ]
+        , tile "invoice-tile-drafts"
+            (T.tileDrafts locale)
+            [ Stat.remote summary (\s -> [ Stat.int s.drafts ]) ]
+        , tile "invoice-tile-issued"
+            (T.tileIssued locale)
+            [ Stat.remote summary (\s -> [ Stat.money s.issuedThisMonthAmount, Stat.caption (T.tileInvoices locale s.issuedThisMonth) ]) ]
+        ]
+
+
+{-| What the last bulk issue did, per refused invoice.
+-}
+viewOutcome : Settings.Settings -> Locale -> Maybe Api.Invoices.BulkSummary -> Html Msg
+viewOutcome settings locale outcome =
+    case outcome of
+        Nothing ->
+            Html.text ""
+
+        Just o ->
+            Alert.view
+                [ Alert.tone
+                    (if o.refused == 0 then
+                        Theme.Success
+
+                     else
+                        Theme.Warning
+                    )
+                , Alert.title (T.bulkResultTitle locale o.issued o.refused)
+                , Alert.id "invoice-bulk-result"
+                , Alert.onDismiss DismissOutcome
+                , Alert.settings settings
+                ]
+                (o.results
+                    |> List.filter (not << .ok)
+                    |> List.take 5
+                    |> List.map (\r -> T.bulkRow locale r.id r.message)
+                    |> String.join " "
+                )
+
+
+overlays : Settings.Settings -> Model -> List (Overlay Msg)
+overlays settings model =
+    let
+        locale =
+            Settings.locale settings
+
+        ( title, text ) =
+            case Maybe.andThen .count model.pending of
+                Just n ->
+                    ( T.bulkTitle locale n, T.bulkCount locale (Just n) )
+
+                Nothing ->
+                    ( T.bulkAll locale, T.bulkCount locale Nothing )
+    in
+    [ ConfirmDialog.view ConfirmMsg
+        [ ConfirmDialog.message text
+        , ConfirmDialog.confirmLabel (T.bulkConfirm locale)
+        , ConfirmDialog.cancelLabel (Copy.cancel locale)
+        , ConfirmDialog.onConfirm ConfirmBulk
+        , ConfirmDialog.onCancel CancelBulk
+        , ConfirmDialog.settings settings
+        ]
+        model.confirm
+        title
+    ]

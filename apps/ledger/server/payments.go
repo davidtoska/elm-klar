@@ -1,9 +1,17 @@
 package main
 
+import "strings"
+
 // registerPayment records money against an issued invoice and posts bank against receivables.
 // Problems come back as validation errors on the field named by errField.
 func registerPayment(c *Ctx, inv *Invoice, date string, amount int64, bankTxn *int64, errField string) (int64, error) {
-	pid, err := payCore(c.db, c.user.ID, c.stamp(), inv, date, amount, bankTxn, errField)
+	return registerPaymentTo(c, inv, date, amount, bankTxn, errField, 0)
+}
+
+// registerPaymentTo is registerPayment with the account the money arrives on (0: the system
+// bank account).
+func registerPaymentTo(c *Ctx, inv *Invoice, date string, amount int64, bankTxn *int64, errField string, bankAccount int64) (int64, error) {
+	pid, err := payCore(c.db, c.user.ID, c.stamp(), inv, date, amount, bankTxn, errField, bankAccount)
 	if err != nil {
 		return 0, err
 	}
@@ -17,7 +25,7 @@ func registerPayment(c *Ctx, inv *Invoice, date string, amount int64, bankTxn *i
 // account equals the sum of base_claim - base_settled to the ore, also for a foreign invoice
 // paid in parts. The bank arrives at the payment's rate; the difference is a base-only line on
 // fx_gain or fx_loss.
-func payCore(db DB, userID int64, at string, inv *Invoice, date string, amount int64, bankTxn *int64, errField string) (int64, error) {
+func payCore(db DB, userID int64, at string, inv *Invoice, date string, amount int64, bankTxn *int64, errField string, bankAccount int64) (int64, error) {
 	v := fieldErrors{}
 	if inv.Kind != "invoice" || inv.Status != "issued" {
 		return 0, fail(409, "notPayable", "Only an issued, unpaid invoice can take a payment.")
@@ -37,12 +45,23 @@ func payCore(db DB, userID int64, at string, inv *Invoice, date string, amount i
 	} else if date < inv.IssueDate {
 		v.add(errField, "The payment cannot be dated before the invoice.")
 	}
+	bank := bankAccount
+	if bank != 0 {
+		var kind, code string
+		var postable, active int
+		err := db.QueryRow(`SELECT kind,code,postable,active FROM accounts WHERE id=?`, bank).Scan(&kind, &code, &postable, &active)
+		if err != nil || kind != "asset" || postable != 1 || active != 1 || !strings.HasPrefix(code, "19") {
+			v.add("bankAccountId", "Choose an active bank account (19xx).")
+		}
+	}
 	if e := v.err(); e != nil {
 		return 0, e
 	}
-	bank, err := accountIDByKey(db, "bank")
-	if err != nil {
-		return 0, err
+	if bank == 0 {
+		var err error
+		if bank, err = accountIDByKey(db, "bank"); err != nil {
+			return 0, err
+		}
 	}
 	ar, err := accountIDByKey(db, "ar")
 	if err != nil {
@@ -108,8 +127,9 @@ func payInvoice(c *Ctx) (any, error) {
 		return nil, err
 	}
 	var in struct {
-		Date   string `json:"date"`
-		Amount int64  `json:"amount"`
+		Date          string `json:"date"`
+		Amount        int64  `json:"amount"`
+		BankAccountID int64  `json:"bankAccountId"`
 	}
 	if err := c.decode(&in); err != nil {
 		return nil, err
@@ -118,7 +138,7 @@ func payInvoice(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := registerPayment(c, inv, in.Date, in.Amount, nil, "date"); err != nil {
+	if _, err := registerPaymentTo(c, inv, in.Date, in.Amount, nil, "date", in.BankAccountID); err != nil {
 		return nil, err
 	}
 	c.status = 201

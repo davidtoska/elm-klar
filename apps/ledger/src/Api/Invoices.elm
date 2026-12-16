@@ -1,4 +1,20 @@
-module Api.Invoices exposing (Company, Invoice, InvoiceLine, InvoiceRow, Payment, companyDecoder, invoiceDecoder, invoiceRowDecoder)
+module Api.Invoices exposing
+    ( BankAccount
+    , BulkResult
+    , BulkSummary
+    , Company
+    , Invoice
+    , InvoiceLine
+    , InvoiceRow
+    , Payment
+    , Summary
+    , bankAccountsDecoder
+    , bulkDecoder
+    , companyDecoder
+    , invoiceDecoder
+    , invoiceRowDecoder
+    , summaryDecoder
+    )
 
 {-| Invoices and credit notes as the server sends them: the row of the list, and the invoice
 with its lines, payments and trail.
@@ -27,6 +43,94 @@ type alias InvoiceRow =
     , outstanding : Money
     , overdue : Bool
     }
+
+
+{-| The four tiles above the list (`GET /api/invoices/summary`); every amount is in NOK.
+-}
+type alias Summary =
+    { outstanding : Money
+    , outstandingCount : Int
+    , overdue : Money
+    , overdueCount : Int
+    , drafts : Int
+    , issuedThisMonth : Int
+    , issuedThisMonthAmount : Money
+    }
+
+
+summaryDecoder : Decoder Summary
+summaryDecoder =
+    Decode.succeed Summary
+        |> andMap (Api.Json.nokMoney "outstandingBase")
+        |> req "outstandingCount" Decode.int
+        |> andMap (Api.Json.nokMoney "overdueBase")
+        |> req "overdueCount" Decode.int
+        |> req "drafts" Decode.int
+        |> req "issuedThisMonth" Decode.int
+        |> andMap (Api.Json.nokMoney "issuedThisMonthBase")
+
+
+type alias BulkResult =
+    { id : Int
+    , ok : Bool
+    , number : String
+    , code : String
+    , message : String
+    }
+
+
+type alias BulkSummary =
+    { results : List BulkResult
+    , issued : Int
+    , refused : Int
+    }
+
+
+bulkDecoder : Decoder BulkSummary
+bulkDecoder =
+    Decode.succeed BulkSummary
+        |> req "results"
+            (Decode.list
+                (Decode.succeed BulkResult
+                    |> req "id" Decode.int
+                    |> req "ok" Decode.bool
+                    |> req "number" Decode.string
+                    |> req "code" Decode.string
+                    |> req "message" Decode.string
+                )
+            )
+        |> req "issued" Decode.int
+        |> req "refused" Decode.int
+
+
+{-| An account the money of a payment can arrive on: an active, postable asset account in the 19xx
+group of the chart (`GET /api/meta`).
+-}
+type alias BankAccount =
+    { id : Int
+    , code : String
+    , name : String
+    , nameNb : String
+    }
+
+
+bankAccountsDecoder : Decoder (List BankAccount)
+bankAccountsDecoder =
+    Decode.field "chart"
+        (Decode.list
+            (Decode.map4 (\kind postable active account -> ( kind == "asset" && postable && active && String.startsWith "19" account.code, account ))
+                (Decode.field "kind" Decode.string)
+                (Decode.field "postable" Decode.bool)
+                (Decode.field "active" Decode.bool)
+                (Decode.map4 BankAccount
+                    (Decode.field "id" Decode.int)
+                    (Decode.field "code" Decode.string)
+                    (Decode.field "name" Decode.string)
+                    (Decode.field "nameNb" Decode.string)
+                )
+            )
+        )
+        |> Decode.map (List.filter Tuple.first >> List.map Tuple.second)
 
 
 type alias InvoiceLine =

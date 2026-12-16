@@ -42,9 +42,13 @@ async function signInAt(path) {
   await frames(page);
 }
 
-async function newDraft(note, price = 100000) {
+async function firstCustomer() {
   const customers = (await api(app.url, cookie, 'GET', '/api/customers?pageSize=5&country=NO')).body.items;
-  const customer = customers.find(c => c.currency === 'NOK') || customers[0];
+  return customers.find(c => c.currency === 'NOK') || customers[0];
+}
+
+async function newDraft(note, price = 100000, customerOf) {
+  const customer = customerOf || await firstCustomer();
   const draft = await api(app.url, cookie, 'POST', '/api/invoices', {
     customerId: customer.id, issueDate: '2026-12-10', currency: 'NOK', note,
     lines: [{ description: `${note} vare`, quantity: 1, unitPrice: price, vatBp: 2500 }],
@@ -57,11 +61,87 @@ test('S12 issue: a draft gets a number and a KID, and its page shows both', { ti
   const draft = await newDraft('S12 utsted');
   await signInAt(`/invoices/${draft.id}`);
   await click(page, 'button', 'Issue invoice');
+  await page.wait(`document.body.innerText.includes('Issue the invoice?')`, 'the confirmation');
+  await see(page, 'Debit 1500 Accounts receivable');
+  await click(page, 'button', 'Post and issue');
   await page.wait(`/^INV-\\d{6}$/.test(document.querySelector('h1').textContent.trim())`, 'the invoice number as heading');
   const issued = (await api(app.url, cookie, 'GET', `/api/invoices/${draft.id}`)).body;
   assert.equal(issued.status, 'issued');
   assert.equal(issued.kid.length, 14);
   await see(page, issued.kid);
+  assert.deepEqual(problems(page, /401|Failed to load resource/), []);
+});
+
+test('S12 actions: a disabled action stays focusable and says why; the status diagram has no enabled button', { timeout: 60000 * 4 }, async () => {
+  const draft = await newDraft('S12 handlinger');
+  await signInAt(`/invoices/${draft.id}`);
+  await page.wait(`!!document.querySelector('#invoice-print')`, 'the print action');
+  assert.equal(await page.evaluate(`document.querySelector('#invoice-print').getAttribute('aria-disabled')`), 'true');
+  const tip = await page.evaluate(`(() => { const d = document.querySelector('#invoice-print').getAttribute('aria-describedby');
+    return d ? (document.getElementById(d)?.textContent || '') : ''; })()`);
+  assert.match(tip, /Issue it first/);
+  await see(page, 'Life cycle');
+  const enabled = await page.evaluate(`Array.from(document.querySelectorAll('#invoice-status button')).filter(b => !b.disabled && b.getAttribute('aria-disabled') !== 'true').length`);
+  assert.equal(enabled, 0, 'the diagram draws no enabled button');
+  assert.deepEqual(problems(page, /401|Failed to load resource/), []);
+});
+
+test('S12 payment: the modal names the bank account and the payment lands on it', { timeout: 60000 * 4 }, async () => {
+  const draft = await newDraft('S12 betaling', 40000);
+  const issued = (await api(app.url, cookie, 'POST', `/api/invoices/${draft.id}/issue`, {})).body;
+  await signInAt(`/invoices/${issued.id}`);
+  await click(page, 'button', 'Register payment');
+  await page.wait(`!!document.querySelector('#payment-form')`, 'the payment modal');
+  await see(page, '1920');
+  await page.evaluate(`document.querySelector('#payment-form button[type=submit]').click()`);
+  await page.wait(`!document.querySelector('#payment-form')`, 'the modal closes');
+  const after = (await api(app.url, cookie, 'GET', `/api/invoices/${issued.id}`)).body;
+  assert.equal(after.status, 'paid');
+  assert.equal(after.payments.length, 1);
+  assert.deepEqual(problems(page, /401|Failed to load resource/), []);
+});
+
+test('C4 list: page, search and sort live in the address and survive a reload', { timeout: 60000 * 4 }, async () => {
+  const second = await api(app.url, cookie, 'GET', '/api/invoices?page=2&pageSize=25');
+  assert.equal(second.status, 200);
+  const wanted = second.body.items.find(i => i.number).number;
+  await signInAt('/invoices?page=2');
+  await page.wait(`document.body.innerText.includes(${JSON.stringify(wanted)})`, `row ${wanted} of page 2`);
+  assert.match(await page.evaluate('location.search'), /page=2/, 'the address says page 2');
+  await page.send('Page.reload');
+  await page.wait(`document.body.innerText.includes(${JSON.stringify(wanted)})`, `row ${wanted} after a reload`);
+  assert.match(await page.evaluate('location.search'), /page=2/, 'a reload keeps page 2');
+  const word = second.body.items[0].customerName.split(/\s+/)[0];
+  const found = await api(app.url, cookie, 'GET', `/api/invoices?page=1&pageSize=25&q=${encodeURIComponent(word)}`);
+  const hit = found.body.items.find(i => i.number).number;
+  await page.evaluate(`document.querySelector('input[type=search], input[placeholder="Search the books"]').focus()`);
+  await page.send('Input.insertText', { text: word });
+  await page.wait(`location.search.includes('search=')`, 'the search in the address');
+  await page.wait(`document.body.innerText.includes(${JSON.stringify(hit)})`, 'a hit');
+  assert.deepEqual(problems(page, /401|Failed to load resource/), []);
+});
+
+test('S12 tiles and bulk: "issue drafts" over all matching, one row taken out', { timeout: 60000 * 5 }, async () => {
+  const customer = await firstCustomer();
+  const before = (await api(app.url, cookie, 'GET', `/api/invoices?status=draft&customerId=${customer.id}&pageSize=100`)).body.total;
+  for (let i = 0; i < 27; i++) await newDraft(`S12 bulk ${i}`, 10000, customer);
+  const total = before + 27;
+  await signInAt(`/invoices?status=draft&customerId=${customer.id}`);
+  for (const id of ['invoice-tile-outstanding', 'invoice-tile-overdue', 'invoice-tile-drafts', 'invoice-tile-issued'])
+    await page.wait(`!!document.getElementById('${id}') && !/loading/i.test(document.getElementById('${id}').innerText)`, `the tile ${id}`);
+  await page.wait(`!!document.querySelector('[role=checkbox], input[type=checkbox]')`, 'row checkboxes');
+  await page.evaluate(`(document.querySelector('thead input[type=checkbox], [role=columnheader] input[type=checkbox]')).click()`);
+  await click(page, 'button', `Select all ${total}`);
+  await see(page, 'Issue drafts');
+  // take one row out again
+  await page.evaluate(`(document.querySelector('tbody input[type=checkbox], [role=row] input[type=checkbox]:not([aria-label*="all" i])')).click()`);
+  await frames(page);
+  await click(page, 'button', 'Issue drafts');
+  await see(page, 'Issue every draft that matches the list?');
+  await click(page, 'button', 'Issue now');
+  await page.wait(`!!document.getElementById('invoice-bulk-result')`, 'the result');
+  const left = (await api(app.url, cookie, 'GET', `/api/invoices?status=draft&customerId=${customer.id}&pageSize=100`)).body.total;
+  assert.equal(left, 1, 'only the row that was taken out is still a draft');
   assert.deepEqual(problems(page, /401|Failed to load resource/), []);
 });
 

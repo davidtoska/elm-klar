@@ -121,6 +121,7 @@ var nbMessages = map[string]string{
 	"Enter a price that is not negative.":                                                         "Skriv inn en pris som ikke er negativ.",
 	"Use 0, 12, 15 or 25 percent.":                                                                "Bruk 0, 12, 15 eller 25 prosent.",
 	"The payment cannot be dated before the invoice.":                                             "Innbetalingen kan ikke dateres før fakturaen.",
+	"Choose an active bank account (19xx).":                                                       "Velg en aktiv bankkonto (19xx).",
 }
 
 // nbPatterns are the messages with a value in them: the English pattern and the

@@ -1,20 +1,22 @@
-module Page.Invoice exposing (Model, Msg, init, update, view)
+module Page.Invoice exposing (Model, Msg, init, overlays, update, view)
 
-{-| An invoice or a credit note: lines with their VAT codes, the KID, payments, the audit trail, and the
-actions the status allows: issue a draft, register a payment, credit an unpaid invoice in full, print.
+{-| An invoice or a credit note: the status diagram, lines with their VAT codes, the KID, payments,
+the audit trail, and the actions the status allows (`Ledger.Actions`): issue a draft (after a
+confirmation), register a payment (a modal with the bank account), credit an unpaid invoice in
+full, print.
 -}
 
 import Api
 import Api.Invoices
 import Copy.Invoice as C
-import Dict
+import Copy.Invoices as T
 import Html exposing (Html)
 import Json.Encode as Encode
 import Klar
 import Klar.Alert as Alert
 import Klar.Badge as Badge
-import Klar.Button as Button
 import Klar.Card as Card
+import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Date as Date
 import Klar.DatePicker as DatePicker
 import Klar.DescriptionList as DescriptionList
@@ -27,15 +29,19 @@ import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.Locale exposing (Locale)
+import Klar.Modal as Modal
 import Klar.Money as Money
 import Klar.NumberInput as NumberInput
+import Klar.Overlay exposing (Overlay)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
+import Klar.Select as Select
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Table as Table
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Klar.Validate as Validate
+import Ledger.Actions as Actions
 import Route
 import Ui exposing (Effect(..))
 
@@ -47,12 +53,14 @@ import Ui exposing (Effect(..))
 type alias PayFields =
     { date : Form.Field (Maybe Date.Date)
     , amount : Form.Field (Maybe Float)
+    , account : Form.Field (Maybe String)
     }
 
 
 type alias PayValues =
     { date : Date.Date
     , amount : Float
+    , account : String
     }
 
 
@@ -61,6 +69,7 @@ payForm =
     Spec.define "payment" PayFields PayValues
         |> Spec.with (Spec.date "Payment date" |> Spec.required |> Spec.serverKey "date")
         |> Spec.with (Spec.number "Amount" |> Spec.required |> Spec.range 0.01 100000000)
+        |> Spec.with (Spec.choice Ids.string "Bank account" |> Spec.required |> Spec.serverKey "bankAccountId")
         |> Spec.build
 
 
@@ -105,8 +114,9 @@ type alias Model =
     , payments : Table.State Int
     , pay : Form.State ()
     , credit : Form.State ()
-    , issuing : Bool
-    , issueFailure : Maybe Api.Failure
+    , confirm : ConfirmDialog.State
+    , payDialog : Modal.State
+    , accounts : Remote (List Api.Invoices.BankAccount)
     , today : Maybe Date.Date
     , keys : Api.Keys
     }
@@ -114,11 +124,19 @@ type alias Model =
 
 type Msg
     = GotInvoice (Result Api.Failure Api.Invoices.Invoice)
+    | GotAccounts (Result Api.Failure (List Api.Invoices.BankAccount))
     | Reload
     | LinesMsg Table.Msg
     | PaymentsMsg Table.Msg
+    | AskIssue
     | Issue
+    | CancelIssue
+    | ConfirmMsg ConfirmDialog.Msg
     | Issued (Result Api.Failure Api.Invoices.Invoice)
+    | OpenPay
+    | PayDialogMsg Modal.Msg
+    | ClosePay
+    | FocusCredit
     | PayMsg Form.Msg
     | Pay
     | Paid Submission.Ticket (Result Api.Failure Api.Invoices.Invoice)
@@ -140,12 +158,13 @@ init seed settings id =
       , payments = Table.init "invoice-payments"
       , pay = freshPay today Nothing
       , credit = freshCredit today
-      , issuing = False
-      , issueFailure = Nothing
+      , confirm = ConfirmDialog.init "invoice-issue-dialog"
+      , payDialog = Modal.init "invoice-pay-dialog"
+      , accounts = Remote.NotAsked |> Remote.refresh
       , today = today
       , keys = Api.initKeys seed
       }
-    , load id
+    , Cmd.batch [ load id, Ui.get "/api/meta" Api.Invoices.bankAccountsDecoder GotAccounts ]
     )
 
 
@@ -223,11 +242,18 @@ update settings msg model =
                         model.pay
 
                     else
-                        freshPay model.today (Result.toMaybe result)
+                        freshPay model.today (Result.toMaybe result) |> defaultAccount model.accounts
               }
             , Cmd.none
             , effect
             )
+
+        GotAccounts result ->
+            let
+                ( accounts, effect ) =
+                    Ui.settle model.accounts result
+            in
+            ( { model | accounts = accounts, pay = defaultAccount accounts model.pay }, Cmd.none, effect )
 
         Reload ->
             ( { model | invoice = Remote.refresh model.invoice }
@@ -249,8 +275,33 @@ update settings msg model =
             in
             ( { model | payments = table }, Cmd.map PaymentsMsg cmd, NoEffect )
 
+        AskIssue ->
+            let
+                ( dialog, cmd ) =
+                    ConfirmDialog.open "invoice-issue" (ConfirmDialog.clearFailure model.confirm)
+            in
+            ( { model | confirm = dialog }, Cmd.map ConfirmMsg cmd, NoEffect )
+
+        CancelIssue ->
+            if ConfirmDialog.isBusy model.confirm then
+                ( model, Cmd.none, NoEffect )
+
+            else
+                let
+                    ( dialog, cmd ) =
+                        ConfirmDialog.close model.confirm
+                in
+                ( { model | confirm = dialog }, Cmd.map ConfirmMsg cmd, NoEffect )
+
+        ConfirmMsg inner ->
+            let
+                ( dialog, cmd ) =
+                    ConfirmDialog.update inner model.confirm
+            in
+            ( { model | confirm = dialog }, Cmd.map ConfirmMsg cmd, NoEffect )
+
         Issue ->
-            if model.issuing then
+            if ConfirmDialog.isBusy model.confirm then
                 ( model, Cmd.none, NoEffect )
 
             else
@@ -258,7 +309,7 @@ update settings msg model =
                     ( cmd, keys ) =
                         post settings (base ++ "/issue") model.keys (Encode.object []) Issued
                 in
-                ( { model | issuing = True, issueFailure = Nothing, keys = keys }, cmd, NoEffect )
+                ( { model | confirm = ConfirmDialog.setBusy model.confirm, keys = keys }, cmd, NoEffect )
 
         Issued result ->
             let
@@ -267,21 +318,49 @@ update settings msg model =
             in
             case result of
                 Ok invoice ->
+                    let
+                        ( dialog, cmd ) =
+                            ConfirmDialog.close model.confirm
+                    in
                     ( { model
-                        | issuing = False
+                        | confirm = dialog
                         , keys = keys
                         , invoice = Remote.settle model.invoice (Ok invoice)
-                        , pay = freshPay model.today (Just invoice)
+                        , pay = freshPay model.today (Just invoice) |> defaultAccount model.accounts
                       }
-                    , Klar.focus "invoice-status" NoOp
+                    , Cmd.batch [ Cmd.map ConfirmMsg cmd, Klar.focus "invoice-status" NoOp ]
                     , NoEffect
                     )
 
                 Err failure ->
-                    ( { model | issuing = False, issueFailure = Just failure, keys = keys }
-                    , Klar.focus "invoice-issue-error" NoOp
+                    ( { model | confirm = ConfirmDialog.setFailed (Api.toProblem failure) model.confirm, keys = keys }
+                    , Cmd.none
                     , failed failure
                     )
+
+        OpenPay ->
+            let
+                ( dialog, cmd ) =
+                    Modal.open "invoice-pay" model.payDialog
+            in
+            ( { model | payDialog = dialog }, Cmd.map PayDialogMsg cmd, NoEffect )
+
+        ClosePay ->
+            let
+                ( dialog, cmd ) =
+                    Modal.close model.payDialog
+            in
+            ( { model | payDialog = dialog }, Cmd.map PayDialogMsg cmd, NoEffect )
+
+        PayDialogMsg inner ->
+            let
+                ( dialog, cmd ) =
+                    Modal.update inner model.payDialog
+            in
+            ( { model | payDialog = dialog }, Cmd.map PayDialogMsg cmd, NoEffect )
+
+        FocusCredit ->
+            ( model, Klar.focus (Form.domId creditFields.reason) NoOp, NoEffect )
 
         PayMsg inner ->
             let
@@ -308,6 +387,7 @@ update settings msg model =
                                 (Encode.object
                                     [ ( "date", Encode.string (Date.toIso r.values.date) )
                                     , ( "amount", Encode.int (round (r.values.amount * 100)) )
+                                    , ( "bankAccountId", Encode.int (String.toInt r.values.account |> Maybe.withDefault 0) )
                                     ]
                                 )
                         , decoder = Api.Invoices.invoiceDecoder
@@ -332,12 +412,17 @@ update settings msg model =
             in
             case result of
                 Ok invoice ->
+                    let
+                        ( dialog, closeCmd ) =
+                            Modal.close model.payDialog
+                    in
                     ( { model
                         | pay = Form.markClean state |> keepAmountFor invoice
+                        , payDialog = dialog
                         , keys = keys
                         , invoice = Remote.settle model.invoice (Ok invoice)
                       }
-                    , Cmd.map PayMsg cmd
+                    , Cmd.batch [ Cmd.map PayMsg cmd, Cmd.map PayDialogMsg closeCmd ]
                     , NoEffect
                     )
 
@@ -409,6 +494,31 @@ failed failure =
 
     else
         NoEffect
+
+
+{-| The bank account of a payment starts as the operating account (1920), or the first one of the chart.
+-}
+defaultAccount : Remote (List Api.Invoices.BankAccount) -> Form.State () -> Form.State ()
+defaultAccount accounts state =
+    case ( Form.get payFields.account state, Remote.toMaybe accounts ) of
+        ( Nothing, Just list ) ->
+            case List.filter (\a -> a.code == "1920") list ++ list |> List.head of
+                Just a ->
+                    let
+                        set =
+                            Form.set payFields.account (Just (String.fromInt a.id)) state
+                    in
+                    if Form.isDirty state then
+                        set
+
+                    else
+                        Form.markClean set
+
+                Nothing ->
+                    state
+
+        _ ->
+            state
 
 
 {-| After a payment the next one defaults to what is still owed.
@@ -490,15 +600,6 @@ view settings permissions model =
         invoice =
             Remote.toMaybe model.invoice
 
-        canIssue =
-            Ui.roleOf permissions "invoice.issue"
-
-        canPay =
-            Ui.roleOf permissions "payment.register"
-
-        canCredit =
-            Ui.roleOf permissions "invoice.credit"
-
         titleOf i =
             if String.isEmpty i.row.number then
                 C.statusName locale "draft"
@@ -506,15 +607,26 @@ view settings permissions model =
             else
                 i.row.number
 
-        printButton i =
-            Button.view
-                [ Button.icon Icon.receipt
-                , Button.id "invoice-print"
-                , Button.href (Link.internal (Route.href (Route.PrintInvoice i.row.id)))
-                , Button.newTab
-                , Button.settings settings
-                ]
-                (C.print locale)
+        can i action =
+            Actions.availability locale permissions i.row action
+
+        issuing =
+            ConfirmDialog.isBusy model.confirm
+
+        actionButtons i =
+            [ Actions.button settings
+                { id = "invoice-issue", label = C.actionIssue locale, icon = Icon.send, primary = True, loading = issuing, onClick = Just AskIssue, href = Nothing }
+                (can i Actions.Issue)
+            , Actions.button settings
+                { id = "invoice-pay", label = C.registerPayment locale, icon = Icon.creditCard, primary = False, loading = False, onClick = Just OpenPay, href = Nothing }
+                (can i Actions.Pay)
+            , Actions.button settings
+                { id = "invoice-credit-action", label = C.creditInFull locale, icon = Icon.undo, primary = False, loading = False, onClick = Just FocusCredit, href = Nothing }
+                (can i Actions.Credit)
+            , Actions.button settings
+                { id = "invoice-print", label = C.print locale, icon = Icon.receipt, primary = False, loading = False, onClick = Nothing, href = Just (Route.href (Route.PrintInvoice i.row.id)) }
+                (can i Actions.Print)
+            ]
     in
     Layout.stack [ Layout.gap 4 ]
         [ Ui.pageHeader settings
@@ -524,27 +636,7 @@ view settings permissions model =
             , actions =
                 case invoice of
                     Just i ->
-                        (if canIssue && i.row.status == "draft" then
-                            [ Button.view
-                                [ Button.primary
-                                , Button.icon Icon.send
-                                , Button.loading model.issuing
-                                , Button.id "invoice-issue"
-                                , Button.onClick Issue
-                                , Button.settings settings
-                                ]
-                                (C.actionIssue locale)
-                            ]
-
-                         else
-                            []
-                        )
-                            ++ (if i.row.status == "draft" then
-                                    []
-
-                                else
-                                    [ printButton i ]
-                               )
+                        actionButtons i
 
                     Nothing ->
                         []
@@ -556,7 +648,13 @@ view settings permissions model =
                     Nothing ->
                         []
             }
-        , viewIssueFailure settings model
+        , case invoice of
+            Just i ->
+                Card.view [ Card.title (C.statusDiagram locale), Card.headingLevel 2, Card.id "invoice-lifecycle" ]
+                    [ Actions.lifecycle settings i.row.status ]
+
+            Nothing ->
+                Html.text ""
         , Card.view [ Card.title (C.details locale), Card.headingLevel 2, Card.id "invoice-body" ]
             (RemoteView.view [ RemoteView.onRetry Reload, RemoteView.loadingLabel (C.loading locale), RemoteView.settings settings ]
                 model.invoice
@@ -588,18 +686,11 @@ view settings permissions model =
             ]
         , case invoice of
             Just i ->
-                Layout.stack [ Layout.gap 4 ]
-                    [ if canPay && i.row.kind == "invoice" && i.row.status == "issued" && Money.toMinor i.row.outstanding > 0 then
-                        viewPay settings i model
+                if can i Actions.Credit == Actions.Available then
+                    viewCredit settings model
 
-                      else
-                        Html.text ""
-                    , if canCredit && i.row.kind == "invoice" && i.row.status == "issued" && Money.toMinor i.row.paid == 0 then
-                        viewCredit settings model
-
-                      else
-                        Html.text ""
-                    ]
+                else
+                    Html.text ""
 
             Nothing ->
                 Html.text ""
@@ -611,20 +702,53 @@ view settings permissions model =
         ]
 
 
-viewIssueFailure : Settings -> Model -> Html Msg
-viewIssueFailure settings model =
-    case model.issueFailure of
-        Nothing ->
-            Html.text ""
+{-| The issue confirmation and the payment modal. The confirmation says what the posting will be, from
+the draft's own figures; the number and the KID are assigned by the server when it is confirmed.
+-}
+overlays : Settings -> Model -> List (Overlay Msg)
+overlays settings model =
+    let
+        locale =
+            Settings.locale settings
 
-        Just failure ->
-            Alert.view
-                [ Alert.tone Theme.Danger
-                , Alert.title (C.issueFailed (Settings.locale settings))
-                , Alert.id "invoice-issue-error"
-                , Alert.settings settings
-                ]
-                (String.join " " (failure.message :: Dict.values failure.fields))
+        invoice =
+            Remote.toMaybe model.invoice
+
+        consequences =
+            case invoice of
+                Just i ->
+                    T.issueConsequences locale
+                        { gross = Ui.money settings i.row.gross
+                        , net = Ui.money settings i.row.net
+                        , vat = Ui.money settings i.row.vat
+                        }
+
+                Nothing ->
+                    []
+    in
+    [ ConfirmDialog.view ConfirmMsg
+        [ ConfirmDialog.message (C.confirmIssueBody locale (invoice |> Maybe.map (\i -> Ui.money settings i.row.gross) |> Maybe.withDefault ""))
+        , ConfirmDialog.consequences consequences
+        , ConfirmDialog.confirmLabel (C.confirmIssueButton locale)
+        , ConfirmDialog.cancelLabel (C.cancelIssue locale)
+        , ConfirmDialog.onConfirm Issue
+        , ConfirmDialog.onCancel CancelIssue
+        , ConfirmDialog.settings settings
+        ]
+        model.confirm
+        (C.confirmIssueTitle locale)
+    , Modal.view PayDialogMsg
+        [ Modal.medium, Modal.onRequestClose ClosePay, Modal.settings settings ]
+        model.payDialog
+        (C.registerPayment locale)
+        (case invoice of
+            Just i ->
+                [ viewPay settings i model ]
+
+            Nothing ->
+                []
+        )
+    ]
 
 
 details : Settings -> Api.Invoices.Invoice -> Html Msg
@@ -711,35 +835,41 @@ viewPay settings invoice model =
         locale =
             Settings.locale settings
     in
-    Card.view [ Card.title (C.registerPayment locale), Card.headingLevel 2, Card.id "invoice-pay" ]
-        [ Ui.formFrame settings
-            { id = "payment-form"
-            , form = payForm
-            , state = model.pay
-            , toMsg = PayMsg
-            , onSave = Pay
-            , saveLabel = C.registerPayment locale
-            , cancel = Nothing
-            , labels =
-                [ ( Form.domId payFields.date, C.date locale )
-                , ( Form.domId payFields.amount, C.amount locale )
-                ]
-            , body =
-                \bound f ->
-                    [ Layout.grid [ Layout.columns 2, Layout.gap 4 ]
-                        [ Form.datePicker bound f.date [ DatePicker.label (C.date locale), DatePicker.settings settings ]
-                        , Form.numberInput bound
-                            f.amount
-                            [ NumberInput.label (C.amount locale ++ " (" ++ invoice.row.currency ++ ")")
-                            , NumberInput.hint (C.outstanding locale ++ ": " ++ Ui.money settings invoice.row.outstanding)
-                            , NumberInput.decimals 2
-                            , NumberInput.alignRight
-                            , NumberInput.settings settings
-                            ]
+    Ui.formFrame settings
+        { id = "payment-form"
+        , form = payForm
+        , state = model.pay
+        , toMsg = PayMsg
+        , onSave = Pay
+        , saveLabel = C.registerPayment locale
+        , cancel = Nothing
+        , labels =
+            [ ( Form.domId payFields.date, C.date locale )
+            , ( Form.domId payFields.amount, C.amount locale )
+            , ( Form.domId payFields.account, T.bankAccount locale )
+            ]
+        , body =
+            \bound f ->
+                [ Layout.grid [ Layout.columns 2, Layout.gap 4 ]
+                    [ Form.datePicker bound f.date [ DatePicker.label (C.date locale), DatePicker.settings settings ]
+                    , Form.numberInput bound
+                        f.amount
+                        [ NumberInput.label (C.amount locale ++ " (" ++ invoice.row.currency ++ ")")
+                        , NumberInput.hint (C.outstanding locale ++ ": " ++ Ui.money settings invoice.row.outstanding)
+                        , NumberInput.decimals 2
+                        , NumberInput.alignRight
+                        , NumberInput.settings settings
                         ]
+                    , Form.select bound
+                        f.account
+                        (Remote.map
+                            (List.map (\a -> Select.option (String.fromInt a.id) (T.bankAccountName locale a.code a.name a.nameNb)))
+                            model.accounts
+                        )
+                        [ Select.label (T.bankAccount locale), Select.settings settings ]
                     ]
-            }
-        ]
+                ]
+        }
 
 
 viewCredit : Settings -> Model -> Html Msg

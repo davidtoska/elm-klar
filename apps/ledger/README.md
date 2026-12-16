@@ -10,9 +10,17 @@ real paths (`/journal/12`, `/invoices?status=issued`), the four lists (accounts,
 customers, invoices) keep their query in the address and survive a reload, an unknown address shows
 Not found inside the shell, and a route the role may not open shows No access. Built screens:
 sign-in, dashboard, accounts, journal, customers, invoices (five filters), periods (close
-workflow), audit log (controllers), settings, and the five pages of run B3 (account, customer,
-journal entry, new entry, invoice), of which invoice keeps its texts in `Copy.Legacy`
-until its slice replaces it (the journal entry page is `Page.JournalEntry` since S10; the new entry is the `DataGrid` page `Page.JournalNew` since S11, with `Ledger.Vat` and `Ledger.Balance`). Customers (S7) are the reference: list with saved views and the server CSV, detail page
+workflow), audit log (controllers), settings, and the pages of run B3 (account, customer,
+journal entry, new entry, invoice). Invoices (S12, run B18): the list has four tiles from
+`/api/invoices/summary`, five filters in the address and the bulk "Issue drafts" over the rows
+ticked or over "Select all N matching" (a confirmation, then a per-invoice result); the invoice
+page draws its actions from `Ledger.Actions` (a disabled action stays focusable and a tooltip says
+why), a read-only status diagram (`StateMachine`), a confirmation before issue that lists the
+posting, and a payment modal with the bank account (`bankAccountId`, an active 19xx account; the
+operating account 1920 by default); the print document is `/print/invoice/:id`. Browser cases for
+invoices (issue, actions, payment, C4 on the list, tiles and bulk, print, J4 credit) are in
+`scripts/browser-invoices.test.mjs`. Left of S12: the seed still posts all VAT to 2700 (S17), the
+invoice editor (S13). The journal entry page is `Page.JournalEntry` since S10; the new entry is the `DataGrid` page `Page.JournalNew` since S11, with `Ledger.Vat` and `Ledger.Balance`. Customers (S7) are the reference: list with saved views and the server CSV, detail page
 with tabs, tiles, chart, statement, history and notes in place, form with the leave guard. Reconciliation and reports have no page yet and no navigation entry. Browser cases
 C1, C2, C3, C4, C6, C7, C9, C10 and C12 and the two S7 customer cases run in `scripts/browser.test.mjs`. The product plan is
 `.autobuild/apps/ledger.md`; SPEC.md says what is built.

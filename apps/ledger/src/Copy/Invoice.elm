@@ -7,10 +7,12 @@ module Copy.Invoice exposing
     , billTo
     , cancelIssue
     , confirmIssueBody
+    , confirmIssueButton
     , confirmIssueTitle
     , createCreditNote
     , createdBy
     , creditHint
+    , creditInFull
     , creditNoteDoc
     , creditNoteLink
     , creditNoteOf
@@ -59,6 +61,7 @@ module Copy.Invoice exposing
     , registerPayment
     , saved
     , status
+    , statusDiagram
     , statusName
     , total
     , unitPrice
@@ -93,6 +96,11 @@ confirmIssueBody locale gross_ =
         }
 
 
+confirmIssueButton : Locale -> String
+confirmIssueButton locale =
+    Locale.pick locale { nb = "Bokfør og utsted", en = "Post and issue" }
+
+
 cancelIssue : Locale -> String
 cancelIssue locale =
     Locale.pick locale { nb = "Avbryt", en = "Cancel" }
@@ -121,6 +129,16 @@ saved locale =
 createCreditNote : Locale -> String
 createCreditNote locale =
     Locale.pick locale { nb = "Lag kreditnota", en = "Create credit note" }
+
+
+creditInFull : Locale -> String
+creditInFull locale =
+    Locale.pick locale { nb = "Krediter hele", en = "Credit in full" }
+
+
+statusDiagram : Locale -> String
+statusDiagram locale =
+    Locale.pick locale { nb = "Livsløp", en = "Life cycle" }
 
 
 creditHint : Locale -> String
