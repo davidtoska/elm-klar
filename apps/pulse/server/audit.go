@@ -86,7 +86,7 @@ func (s *Server) listAudit(c *Ctx) (any, error) {
 		return nil, err
 	}
 	klar.In(l, "CAST(user_id AS TEXT)", users)
-	l.Search(c.q("q"), "summary", "user_name", "action", "entity_id")
+	l.Search(c.Param("q"), "summary", "user_name", "action", "entity_id")
 	from, err := c.Date("from")
 	if err != nil {
 		return nil, err

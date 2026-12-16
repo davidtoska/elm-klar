@@ -40,32 +40,13 @@ type Server struct {
 	rng         *rand.Rand
 }
 
-// Ctx is one request: klar's, with the short names the handlers were written with.
-type Ctx struct {
-	*klar.Ctx[*User]
-	db   DB // the transaction of a change, the pool of a read
-	user *User
-	r    *http.Request
-	w    http.ResponseWriter
-}
+// Ctx is one request: klar's own, with the helpers of this application's handlers.
+type Ctx struct{ *klar.Ctx[*User] }
 
 type handler func(*Ctx) (any, error)
 
 func handle(h handler) klar.Handler[*User] {
-	return func(c *klar.Ctx[*User]) (any, error) {
-		return h(&Ctx{Ctx: c, db: c.DB, user: c.User, r: c.R, w: c.W})
-	}
-}
-
-func (c *Ctx) now() time.Time                  { return c.Now() }
-func (c *Ctx) say(en, nb string) string        { return c.Say(en, nb) }
-func (c *Ctx) q(name string) string            { return c.Param(name) }
-func (c *Ctx) notFound() error                 { return c.NotFound() }
-func (c *Ctx) decode(v any) error              { return c.Decode(v) }
-func (c *Ctx) require(permission string) error { return c.Require(permission) }
-func (c *Ctx) can(permission string) bool      { return c.user != nil && c.user.Can(permission) }
-func (c *Ctx) fail(status int, code, en, nb string) error {
-	return c.Fail(status, code, en, nb)
+	return func(c *klar.Ctx[*User]) (any, error) { return h(&Ctx{c}) }
 }
 
 // invalid answers 422 with one message per field, already in the request's language.
@@ -73,11 +54,6 @@ func (c *Ctx) invalid(fields map[string]string) error {
 	p := c.Fail(422, "validation", "Some fields need attention.", "Noen felt trenger oppmerksomhet.")
 	p.Fields = fields
 	return p
-}
-
-// audit writes one row in the transaction of the change; id is the record's number or key as text.
-func (c *Ctx) audit(action, entity, id, summary string, detail any) error {
-	return c.Audit(action, entity, id, summary, detail)
 }
 
 // serverOption changes a Server before it opens.

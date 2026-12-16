@@ -56,7 +56,7 @@ func allTeams(db DB) ([]teamRow, error) {
 }
 
 func (s *Server) listTeams(c *Ctx) (any, error) {
-	teams, err := allTeams(c.db)
+	teams, err := allTeams(c.DB)
 	return map[string]any{"items": teams}, err
 }
 
@@ -74,9 +74,9 @@ type userRow struct {
 // listUsers is GET /users. With active=1 it is the picker everyone who reads services may ask for
 // (no email). Without it, every user with email, which needs user.admin.
 func (s *Server) listUsers(c *Ctx) (any, error) {
-	activeOnly := c.q("active") == "1"
+	activeOnly := c.Param("active") == "1"
 	if !activeOnly {
-		if err := c.require("user.admin"); err != nil {
+		if err := c.Require("user.admin"); err != nil {
 			return nil, err
 		}
 	}
@@ -93,7 +93,7 @@ func (s *Server) listUsers(c *Ctx) (any, error) {
 		return nil, err
 	}
 	klar.In(l, "role", roles)
-	l.Search(c.q("q"), "name", "title")
+	l.Search(c.Param("q"), "name", "title")
 	page, err := c.Page(l, func(rows *sql.Rows) (any, error) {
 		var u userRow
 		if err := rows.Scan(&u.ID, &u.Name, &u.Email, &u.Role, &u.Title, &u.TimeZone, &u.Active); err != nil {
@@ -110,7 +110,7 @@ func (s *Server) listUsers(c *Ctx) (any, error) {
 	items := page.Items.([]any)
 	for i, it := range items {
 		u := it.(userRow)
-		if u.Teams, err = teamsOf(c.db, u.ID); err != nil {
+		if u.Teams, err = teamsOf(c.DB, u.ID); err != nil {
 			return nil, err
 		}
 		items[i] = u

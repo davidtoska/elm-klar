@@ -175,7 +175,7 @@ type scopedService struct {
 }
 
 func (c *Ctx) scopedServices(l *filter) ([]scopedService, error) {
-	rows, err := c.db.Query(`SELECT s.id,s.key,s.name,t.key,t.name,s.tier,s.kind FROM `+l.from+l.condition()+` ORDER BY s.tier, s.name COLLATE NOCASE, s.id`, l.args...)
+	rows, err := c.DB.Query(`SELECT s.id,s.key,s.name,t.key,t.name,s.tier,s.kind FROM `+l.from+l.condition()+` ORDER BY s.tier, s.name COLLATE NOCASE, s.id`, l.args...)
 	if err != nil {
 		return nil, err
 	}
@@ -193,19 +193,19 @@ func (c *Ctx) scopedServices(l *filter) ([]scopedService, error) {
 
 func (s *Server) queryMetrics(c *Ctx) (any, error) {
 	fields := map[string]string{}
-	metric := c.q("metric")
+	metric := c.Param("metric")
 	if metric != "error_rate" && metricIndex(metric) < 0 {
-		fields["metric"] = c.say("Unknown metric: "+metric, "Ukjent måling: "+metric)
+		fields["metric"] = c.Say("Unknown metric: "+metric, "Ukjent måling: "+metric)
 	}
-	groupBy := c.q("groupBy")
+	groupBy := c.Param("groupBy")
 	switch groupBy {
 	case "":
 		groupBy = "service"
 	case "service", "team", "tier", "kind", "none":
 	default:
-		fields["groupBy"] = c.say("Use service, team, tier, kind or none.", "Bruk service, team, tier, kind eller none.")
+		fields["groupBy"] = c.Say("Use service, team, tier, kind or none.", "Bruk service, team, tier, kind eller none.")
 	}
-	agg := c.q("agg")
+	agg := c.Param("agg")
 	switch agg {
 	case "":
 		agg = "avg"
@@ -214,9 +214,9 @@ func (s *Server) queryMetrics(c *Ctx) (any, error) {
 		}
 	case "sum", "avg", "max", "min":
 	default:
-		fields["agg"] = c.say("Use sum, avg, max or min.", "Bruk sum, avg, max eller min.")
+		fields["agg"] = c.Say("Use sum, avg, max or min.", "Bruk sum, avg, max eller min.")
 	}
-	compare := c.q("compare")
+	compare := c.Param("compare")
 	var shift int64
 	switch compare {
 	case "", "off":
@@ -226,35 +226,35 @@ func (s *Server) queryMetrics(c *Ctx) (any, error) {
 	case "week":
 		shift = 7 * 86400
 	default:
-		fields["compare"] = c.say("Use off, day or week.", "Bruk off, day eller week.")
+		fields["compare"] = c.Say("Use off, day or week.", "Bruk off, day eller week.")
 	}
-	until := c.now()
-	if v := c.q("until"); v != "" {
+	until := c.Now()
+	if v := c.Param("until"); v != "" {
 		ms, err := strconv.ParseInt(v, 10, 64)
 		if err != nil {
-			fields["until"] = c.say("Use Unix milliseconds.", "Bruk Unix-millisekunder.")
+			fields["until"] = c.Say("Use Unix milliseconds.", "Bruk Unix-millisekunder.")
 		} else {
 			until = time.UnixMilli(ms).UTC()
 		}
 	}
 	since := until.Add(-time.Hour)
-	if v := c.q("since"); v != "" {
+	if v := c.Param("since"); v != "" {
 		ms, err := strconv.ParseInt(v, 10, 64)
 		if err != nil {
-			fields["since"] = c.say("Use Unix milliseconds.", "Bruk Unix-millisekunder.")
+			fields["since"] = c.Say("Use Unix milliseconds.", "Bruk Unix-millisekunder.")
 		} else {
 			since = time.UnixMilli(ms).UTC()
 		}
 	}
 	if _, bad := fields["since"]; !bad && !since.Before(until) {
-		fields["since"] = c.say("The start must be before the end.", "Starten må være før slutten.")
+		fields["since"] = c.Say("The start must be before the end.", "Starten må være før slutten.")
 	} else if until.Sub(since) > 91*24*time.Hour {
-		fields["since"] = c.say("The range is at most 90 days.", "Perioden er høyst 90 dager.")
+		fields["since"] = c.Say("The range is at most 90 days.", "Perioden er høyst 90 dager.")
 	}
 
 	l := &filter{from: serviceFrom}
 	l.and("s.archived_at IS NULL")
-	if raw := c.q("services"); raw != "" {
+	if raw := c.Param("services"); raw != "" {
 		keys := []string{}
 		for _, k := range strings.Split(raw, ",") {
 			if k = strings.TrimSpace(k); k != "" {
@@ -262,7 +262,7 @@ func (s *Server) queryMetrics(c *Ctx) (any, error) {
 			}
 		}
 		if len(keys) > maxQuerySeries {
-			fields["services"] = c.say("At most 60 services.", "Høyst 60 tjenester.")
+			fields["services"] = c.Say("At most 60 services.", "Høyst 60 tjenester.")
 		}
 		l.in("s.key", keys)
 	}
@@ -277,14 +277,14 @@ func (s *Server) queryMetrics(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if raw := c.q("services"); raw != "" {
+	if raw := c.Param("services"); raw != "" {
 		have := map[string]bool{}
 		for _, sv := range services {
 			have[sv.key] = true
 		}
 		for _, k := range strings.Split(raw, ",") {
 			if k = strings.TrimSpace(k); k != "" && !have[k] {
-				return nil, c.invalid(map[string]string{"services": c.say("Unknown service: "+k, "Ukjent tjeneste: "+k)})
+				return nil, c.invalid(map[string]string{"services": c.Say("Unknown service: "+k, "Ukjent tjeneste: "+k)})
 			}
 		}
 	}
@@ -297,11 +297,11 @@ func (s *Server) queryMetrics(c *Ctx) (any, error) {
 			key, name = sv.teamKey, sv.teamNme
 		case "tier":
 			key = strconv.Itoa(sv.tier)
-			name = c.say("Tier "+key, "Nivå "+key)
+			name = c.Say("Tier "+key, "Nivå "+key)
 		case "kind":
 			key, name = sv.kind, sv.kind
 		case "none":
-			key, name = "all", c.say("All services", "Alle tjenester")
+			key, name = "all", c.Say("All services", "Alle tjenester")
 		}
 		g := index[key]
 		if g == nil {
@@ -312,7 +312,7 @@ func (s *Server) queryMetrics(c *Ctx) (any, error) {
 		g.services = append(g.services, sv.id)
 	}
 	if len(groups) > maxQuerySeries {
-		return nil, c.invalid(map[string]string{"services": c.say("At most 60 series. Group the answer.", "Høyst 60 serier. Grupper svaret.")})
+		return nil, c.invalid(map[string]string{"services": c.Say("At most 60 series. Group the answer.", "Høyst 60 serier. Grupper svaret.")})
 	}
 
 	step, tier := stepFor(until.Sub(since))
@@ -323,7 +323,7 @@ func (s *Server) queryMetrics(c *Ctx) (any, error) {
 	last := until.Unix() / step * step
 	first := last - int64(n-1)*step
 	per := int(step / tier)
-	reader := &metricReader{db: c.db, now: c.now()}
+	reader := &metricReader{db: c.DB, now: c.Now()}
 	out := queryOut{Metric: metric, Unit: metricUnits[metric], Step: step, Compare: compare, Since: first * 1000, Until: (last + step) * 1000}
 	for i := 0; i < n; i++ {
 		out.Times = append(out.Times, (first+int64(i)*step)*1000)
@@ -431,10 +431,10 @@ type matrixRow struct {
 // last hours, the running hour last.
 func (s *Server) getMatrix(c *Ctx) (any, error) {
 	hours := 24
-	if v := c.q("hours"); v != "" {
+	if v := c.Param("hours"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 || n > 48 {
-			return nil, c.invalid(map[string]string{"hours": c.say("Use a whole number from 1 to 48.", "Bruk et helt tall fra 1 til 48.")})
+			return nil, c.invalid(map[string]string{"hours": c.Say("Use a whole number from 1 to 48.", "Bruk et helt tall fra 1 til 48.")})
 		}
 		hours = n
 	}
@@ -444,8 +444,8 @@ func (s *Server) getMatrix(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	reader := &metricReader{db: c.db, now: c.now()}
-	current := c.now().Unix() / 3600
+	reader := &metricReader{db: c.DB, now: c.Now()}
+	current := c.Now().Unix() / 3600
 	first := (current - int64(hours) + 1) * 3600
 	times := make([]int64, hours)
 	for i := range times {

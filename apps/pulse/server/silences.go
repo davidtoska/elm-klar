@@ -56,7 +56,7 @@ func (c *Ctx) scanSilence(rows interface{ Scan(...any) error }) (silenceRow, err
 		s.RuleID = &rule.Int64
 	}
 	s.StartsAt, s.EndsAt = stampMillis(starts), stampMillis(ends)
-	now := c.now().UnixMilli()
+	now := c.Now().UnixMilli()
 	switch {
 	case s.EndsAt <= now:
 		s.State = "ended"
@@ -66,16 +66,16 @@ func (c *Ctx) scanSilence(rows interface{ Scan(...any) error }) (silenceRow, err
 		s.State = "active"
 	}
 	if n, e := parseRule(scope); e == nil {
-		ids, _ := scopeServices(c.db, n, "")
+		ids, _ := scopeServices(c.DB, n, "")
 		s.Services = len(ids)
 	}
 	return s, err
 }
 
 func (c *Ctx) loadSilence(id int64) (silenceRow, error) {
-	s, err := c.scanSilence(c.db.QueryRow(`SELECT `+silenceColumns+` FROM `+silenceFrom+` WHERE x.id=?`, id))
+	s, err := c.scanSilence(c.DB.QueryRow(`SELECT `+silenceColumns+` FROM `+silenceFrom+` WHERE x.id=?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
-		return s, c.notFound()
+		return s, c.NotFound()
 	}
 	return s, err
 }
@@ -86,7 +86,7 @@ func (s *Server) listSilences(c *Ctx) (any, error) {
 		Sorts: map[string]string{"name": "x.name COLLATE NOCASE", "startsAt": "x.starts_at", "endsAt": "x.ends_at"},
 		Sort:  "startsAt", Desc: true,
 	}
-	now := stamp(c.now())
+	now := stamp(c.Now())
 	var parts []string
 	var args []any
 	states, err := c.Values("state", "active", "scheduled", "ended")
@@ -113,7 +113,7 @@ func (s *Server) listSilences(c *Ctx) (any, error) {
 		}
 		l.Where("("+cond+")", args...)
 	}
-	l.Search(c.q("q"), "x.name", "x.reason")
+	l.Search(c.Param("q"), "x.name", "x.reason")
 	return c.Page(l, func(rows *sql.Rows) (any, error) { return c.scanSilence(rows) })
 }
 
@@ -128,10 +128,10 @@ func (c *Ctx) checkSilence(b *silenceBody) (*silenceChecked, error) {
 	out := &silenceChecked{}
 	b.Name = trimSpace(b.Name)
 	if n := utf8.RuneCountInString(b.Name); n < 1 || n > 120 {
-		f["name"] = c.say("Enter a name of 1 to 120 characters.", "Skriv et navn på 1 til 120 tegn.")
+		f["name"] = c.Say("Enter a name of 1 to 120 characters.", "Skriv et navn på 1 til 120 tegn.")
 	}
 	if utf8.RuneCountInString(b.Reason) > 1000 {
-		f["reason"] = c.say("Use at most 1000 characters.", "Bruk høyst 1000 tegn.")
+		f["reason"] = c.Say("Use at most 1000 characters.", "Bruk høyst 1000 tegn.")
 	}
 	if problem := c.checkRuleJSON(b.Scope, scopeFields, true); problem != "" {
 		f["scope"] = problem
@@ -140,25 +140,25 @@ func (c *Ctx) checkSilence(b *silenceBody) (*silenceChecked, error) {
 	}
 	if b.RuleID != nil {
 		var one int
-		if err := c.db.QueryRow(`SELECT 1 FROM alert_rules WHERE id=?`, *b.RuleID).Scan(&one); err != nil {
-			f["ruleId"] = c.say("No such rule.", "Ingen slik regel.")
+		if err := c.DB.QueryRow(`SELECT 1 FROM alert_rules WHERE id=?`, *b.RuleID).Scan(&one); err != nil {
+			f["ruleId"] = c.Say("No such rule.", "Ingen slik regel.")
 		} else {
 			out.rule = *b.RuleID
 		}
 	}
 	if b.StartsAt <= 0 {
-		f["startsAt"] = c.say("Choose when it starts.", "Velg når den starter.")
+		f["startsAt"] = c.Say("Choose when it starts.", "Velg når den starter.")
 	}
 	if b.EndsAt <= 0 {
-		f["endsAt"] = c.say("Choose when it ends.", "Velg når den slutter.")
+		f["endsAt"] = c.Say("Choose when it ends.", "Velg når den slutter.")
 	}
 	if b.StartsAt > 0 && b.EndsAt > 0 {
 		out.start, out.end = time.UnixMilli(b.StartsAt).UTC().Truncate(time.Second), time.UnixMilli(b.EndsAt).UTC().Truncate(time.Second)
 		switch {
 		case !out.end.After(out.start):
-			f["endsAt"] = c.say("It must end after it starts.", "Den må slutte etter at den starter.")
+			f["endsAt"] = c.Say("It must end after it starts.", "Den må slutte etter at den starter.")
 		case out.end.Sub(out.start) > maxSilence:
-			f["endsAt"] = c.say("A silence lasts 14 days at most.", "En stans varer høyst 14 dager.")
+			f["endsAt"] = c.Say("A silence lasts 14 days at most.", "En stans varer høyst 14 dager.")
 		}
 	}
 	if len(f) > 0 {
@@ -169,20 +169,20 @@ func (c *Ctx) checkSilence(b *silenceBody) (*silenceChecked, error) {
 
 func (s *Server) createSilence(c *Ctx) (any, error) {
 	var b silenceBody
-	if err := c.decode(&b); err != nil {
+	if err := c.Decode(&b); err != nil {
 		return nil, err
 	}
 	ck, err := c.checkSilence(&b)
 	if err != nil {
 		return nil, err
 	}
-	res, err := c.db.Exec(`INSERT INTO silences(name,scope_json,rule_id,starts_at,ends_at,reason,on_status_page,created_by) VALUES(?,?,?,?,?,?,?,?)`,
-		b.Name, ck.scope, ck.rule, stamp(ck.start), stamp(ck.end), b.Reason, b.OnStatusPage, c.user.ID)
+	res, err := c.DB.Exec(`INSERT INTO silences(name,scope_json,rule_id,starts_at,ends_at,reason,on_status_page,created_by) VALUES(?,?,?,?,?,?,?,?)`,
+		b.Name, ck.scope, ck.rule, stamp(ck.start), stamp(ck.end), b.Reason, b.OnStatusPage, c.User.ID)
 	if err != nil {
 		return nil, err
 	}
 	id, _ := res.LastInsertId()
-	if err = c.audit("silence.create", "silence", fmtID(id), "Silenced alerts: "+b.Name, nil); err != nil {
+	if err = c.Audit("silence.create", "silence", fmtID(id), "Silenced alerts: "+b.Name, nil); err != nil {
 		return nil, err
 	}
 	c.Status = 201
@@ -194,7 +194,7 @@ func (c *Ctx) silenceConflict(id int64) error {
 	if e != nil {
 		return e
 	}
-	return &Problem{Status: 409, Code: "conflict", Message: c.say("Someone else saved this silence first.", "Noen andre lagret denne stansen først."), Fields: map[string]string{}, Current: cur}
+	return &Problem{Status: 409, Code: "conflict", Message: c.Say("Someone else saved this silence first.", "Noen andre lagret denne stansen først."), Fields: map[string]string{}, Current: cur}
 }
 
 // updateSilence is PUT /silences/:id: a silence that has not ended can change.
@@ -208,11 +208,11 @@ func (s *Server) updateSilence(c *Ctx) (any, error) {
 		return nil, err
 	}
 	var b silenceBody
-	if err = c.decode(&b); err != nil {
+	if err = c.Decode(&b); err != nil {
 		return nil, err
 	}
 	if old.State == "ended" {
-		return nil, c.fail(409, "alreadyEnded", "That silence has ended and cannot change.", "Den stansen er avsluttet og kan ikke endres.")
+		return nil, c.Fail(409, "alreadyEnded", "That silence has ended and cannot change.", "Den stansen er avsluttet og kan ikke endres.")
 	}
 	if b.Version != old.Version {
 		return nil, c.silenceConflict(id)
@@ -221,7 +221,7 @@ func (s *Server) updateSilence(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	res, err := c.db.Exec(`UPDATE silences SET name=?,scope_json=?,rule_id=?,starts_at=?,ends_at=?,reason=?,on_status_page=?,version=version+1 WHERE id=? AND version=?`,
+	res, err := c.DB.Exec(`UPDATE silences SET name=?,scope_json=?,rule_id=?,starts_at=?,ends_at=?,reason=?,on_status_page=?,version=version+1 WHERE id=? AND version=?`,
 		b.Name, ck.scope, ck.rule, stamp(ck.start), stamp(ck.end), b.Reason, b.OnStatusPage, id, b.Version)
 	if err != nil {
 		return nil, err
@@ -229,7 +229,7 @@ func (s *Server) updateSilence(c *Ctx) (any, error) {
 	if n, _ := res.RowsAffected(); n == 0 {
 		return nil, c.silenceConflict(id)
 	}
-	if err = c.audit("silence.update", "silence", fmtID(id), "Changed silence "+b.Name, nil); err != nil {
+	if err = c.Audit("silence.update", "silence", fmtID(id), "Changed silence "+b.Name, nil); err != nil {
 		return nil, err
 	}
 	return c.loadSilence(id)
@@ -246,13 +246,13 @@ func (s *Server) endSilence(c *Ctx) (any, error) {
 		return nil, err
 	}
 	if old.State == "ended" {
-		return nil, c.fail(409, "alreadyEnded", "That silence has already ended.", "Den stansen er allerede avsluttet.")
+		return nil, c.Fail(409, "alreadyEnded", "That silence has already ended.", "Den stansen er allerede avsluttet.")
 	}
-	now := c.now().UTC().Truncate(time.Second)
-	if _, err = c.db.Exec(`UPDATE silences SET ends_at=?,starts_at=MIN(starts_at,?),version=version+1 WHERE id=?`, stamp(now), stamp(now), id); err != nil {
+	now := c.Now().UTC().Truncate(time.Second)
+	if _, err = c.DB.Exec(`UPDATE silences SET ends_at=?,starts_at=MIN(starts_at,?),version=version+1 WHERE id=?`, stamp(now), stamp(now), id); err != nil {
 		return nil, err
 	}
-	if err = c.audit("silence.end", "silence", fmtID(id), "Ended silence "+old.Name, nil); err != nil {
+	if err = c.Audit("silence.end", "silence", fmtID(id), "Ended silence "+old.Name, nil); err != nil {
 		return nil, err
 	}
 	return c.loadSilence(id)

@@ -66,16 +66,16 @@ func (s *Server) exportServices(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err = c.audit("export.csv", "service", "", "Exported the services list", map[string]any{"rows": min(len(lines), maxExportRows)}); err != nil {
+	if err = c.Audit("export.csv", "service", "", "Exported the services list", map[string]any{"rows": min(len(lines), maxExportRows)}); err != nil {
 		return nil, err
 	}
-	name := "pulse-services-" + c.now().UTC().Format("2006-01-02") + ".csv"
-	w := c.csvWriter(name, []string{c.say("Key", "Nøkkel"), c.say("Name", "Navn"), c.say("Kind", "Type"), c.say("Tier", "Nivå"), c.say("Team", "Team"), c.say("Status", "Status"), c.say("Language", "Språk"), c.say("Tags", "Etiketter")})
+	name := "pulse-services-" + c.Now().UTC().Format("2006-01-02") + ".csv"
+	w := c.csvWriter(name, []string{c.Say("Key", "Nøkkel"), c.Say("Name", "Navn"), c.Say("Kind", "Type"), c.Say("Tier", "Nivå"), c.Say("Team", "Team"), c.Say("Status", "Status"), c.Say("Language", "Språk"), c.Say("Tags", "Etiketter")})
 	for _, ln := range lines {
 		_ = w.Write([]string{csvCell(ln.r.Key), csvCell(ln.r.Name), ln.r.Kind, strconv.Itoa(ln.r.Tier), csvCell(ln.r.Team.Name), ln.r.Status, csvCell(ln.r.Language), csvCell(ln.tags)})
 	}
 	if total > maxExportRows {
-		_ = w.Write([]string{c.say("Cut at "+strconv.Itoa(maxExportRows)+" rows.", "Kuttet ved "+strconv.Itoa(maxExportRows)+" rader.")})
+		_ = w.Write([]string{c.Say("Cut at "+strconv.Itoa(maxExportRows)+" rows.", "Kuttet ved "+strconv.Itoa(maxExportRows)+" rader.")})
 	}
 	return w.file(), nil
 }

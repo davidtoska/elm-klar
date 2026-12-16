@@ -502,21 +502,21 @@ func (b *sqlBuilder) existsCondition(f ruleField, n *ruleNode) string {
 // text for the parameter "rule". A draft with incomplete conditions is allowed: the filter bar
 // sends what it has, and an incomplete condition is left out.
 func (c *Ctx) ruleCondition(fields map[string]ruleField) (cond string, args []any, problem string) {
-	raw := c.q("rule")
+	raw := c.Param("rule")
 	if raw == "" {
 		return "", nil, ""
 	}
 	if len(raw) > 8192 {
-		return "", nil, c.say("The rule is too long.", "Regelen er for lang.")
+		return "", nil, c.Say("The rule is too long.", "Regelen er for lang.")
 	}
 	n, err := parseRule(raw)
 	if err != nil {
-		return "", nil, c.say("The rule is not a valid rule.", "Regelen er ikke en gyldig regel.")
+		return "", nil, c.Say("The rule is not a valid rule.", "Regelen er ikke en gyldig regel.")
 	}
 	if p := n.validate(fields, true); p != nil {
-		return "", nil, c.say(p.en, p.nb)
+		return "", nil, c.Say(p.en, p.nb)
 	}
-	cond, args = n.toSQL(fields, c.now())
+	cond, args = n.toSQL(fields, c.Now())
 	return cond, args, ""
 }
 

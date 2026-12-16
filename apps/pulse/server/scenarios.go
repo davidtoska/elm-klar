@@ -69,8 +69,8 @@ type chainStep struct {
 // getSimulator is GET /simulator: the ticker, the active faults and the chain of the newest
 // injected fault. The alert, incident and page steps stay empty until their slices exist.
 func (s *Server) getSimulator(c *Ctx) (any, error) {
-	now := c.now()
-	rows, err := c.db.Query(faultSelect+`WHERE e.ended_at IS NULL AND e.planned_end>? ORDER BY e.started_at DESC, e.id DESC`, stamp(now))
+	now := c.Now()
+	rows, err := c.DB.Query(faultSelect+`WHERE e.ended_at IS NULL AND e.planned_end>? ORDER BY e.started_at DESC, e.id DESC`, stamp(now))
 	if err != nil {
 		return nil, err
 	}
@@ -79,7 +79,7 @@ func (s *Server) getSimulator(c *Ctx) (any, error) {
 		return nil, err
 	}
 	chain := []chainStep{}
-	rows, err = c.db.Query(faultSelect + `WHERE e.injected_by IS NOT NULL ORDER BY e.id DESC LIMIT 1`)
+	rows, err = c.DB.Query(faultSelect + `WHERE e.injected_by IS NOT NULL ORDER BY e.id DESC LIMIT 1`)
 	if err != nil {
 		return nil, err
 	}
@@ -92,7 +92,7 @@ func (s *Server) getSimulator(c *Ctx) (any, error) {
 		var deployAt *int64
 		if f.DeployID != nil {
 			var at string
-			if err = c.db.QueryRow(`SELECT at FROM deploys WHERE id=?`, *f.DeployID).Scan(&at); err == nil {
+			if err = c.DB.QueryRow(`SELECT at FROM deploys WHERE id=?`, *f.DeployID).Scan(&at); err == nil {
 				ms := stampMillis(at)
 				deployAt = &ms
 			}
@@ -105,7 +105,7 @@ func (s *Server) getSimulator(c *Ctx) (any, error) {
 	}
 	names := []map[string]string{}
 	for _, n := range scenarioNames {
-		names = append(names, map[string]string{"key": n.key, "name": c.say(n.en, n.nb)})
+		names = append(names, map[string]string{"key": n.key, "name": c.Say(n.en, n.nb)})
 	}
 	return map[string]any{
 		"mode": s.simMode, "running": s.simRunning, "intervalMs": s.simInterval.Milliseconds(),
@@ -121,7 +121,7 @@ type scenarioIn struct {
 // runScenario is POST /simulator/scenarios.
 func (s *Server) runScenario(c *Ctx) (any, error) {
 	var in scenarioIn
-	if err := c.decode(&in); err != nil {
+	if err := c.Decode(&in); err != nil {
 		return nil, err
 	}
 	fields := map[string]string{}
@@ -130,22 +130,22 @@ func (s *Server) runScenario(c *Ctx) (any, error) {
 		known = known || n.key == in.Scenario
 	}
 	if !known {
-		fields["scenario"] = c.say("Pick one of the four scenarios.", "Velg ett av de fire scenarioene.")
+		fields["scenario"] = c.Say("Pick one of the four scenarios.", "Velg ett av de fire scenarioene.")
 	}
 	var serviceID int64
-	if err := c.db.QueryRow(`SELECT id FROM services WHERE key=? AND archived_at IS NULL`, in.Service).Scan(&serviceID); err != nil {
-		fields["service"] = c.say("Pick a service that exists.", "Velg en tjeneste som finnes.")
+	if err := c.DB.QueryRow(`SELECT id FROM services WHERE key=? AND archived_at IS NULL`, in.Service).Scan(&serviceID); err != nil {
+		fields["service"] = c.Say("Pick a service that exists.", "Velg en tjeneste som finnes.")
 	}
 	if len(fields) > 0 {
 		return nil, c.invalid(fields)
 	}
-	now := c.now()
+	now := c.Now()
 	var active int
-	if err := c.db.QueryRow(`SELECT COUNT(*) FROM fault_episodes WHERE injected_by IS NOT NULL AND ended_at IS NULL AND planned_end>?`, stamp(now)).Scan(&active); err != nil {
+	if err := c.DB.QueryRow(`SELECT COUNT(*) FROM fault_episodes WHERE injected_by IS NOT NULL AND ended_at IS NULL AND planned_end>?`, stamp(now)).Scan(&active); err != nil {
 		return nil, err
 	}
 	if active >= maxInjectedFaults {
-		return nil, c.fail(409, "tooManyFaults", "Two injected faults are active. End one first.", "To injiserte feil er aktive. Avslutt én først.")
+		return nil, c.Fail(409, "tooManyFaults", "Two injected faults are active. End one first.", "To injiserte feil er aktive. Avslutt én først.")
 	}
 	minute := now.Truncate(time.Minute)
 	var kind, cause string
@@ -162,24 +162,24 @@ func (s *Server) runScenario(c *Ctx) (any, error) {
 	case "badDeploy":
 		// The deploy is recorded now; the fault starts at the second minute boundary after it (60 to
 		// 120 s later), so the first one-minute step still shows the old error rate.
-		id, err := recordDeploy(c.db, serviceID, c.user.ID, now, "Injected by the simulator", rand.New(rand.NewPCG(uint64(now.Unix()), uint64(serviceID))))
+		id, err := recordDeploy(c.DB, serviceID, c.User.ID, now, "Injected by the simulator", rand.New(rand.NewPCG(uint64(now.Unix()), uint64(serviceID))))
 		if err != nil {
 			return nil, err
 		}
 		kind, cause, magnitude, deployID = "errors", "deploy", 20, id
 		start, length = minute.Add(2*time.Minute), 20*time.Minute
 	}
-	id, err := insertEpisode(c.db, serviceID, kind, cause, magnitude, start, start.Add(length), deployID, c.user.ID, in.Scenario)
+	id, err := insertEpisode(c.DB, serviceID, kind, cause, magnitude, start, start.Add(length), deployID, c.User.ID, in.Scenario)
 	if err != nil {
 		return nil, err
 	}
-	if err = writePoints(c.db, now, minuteOf(now), minuteOf(now)/60); err != nil {
+	if err = writePoints(c.DB, now, minuteOf(now), minuteOf(now)/60); err != nil {
 		return nil, err
 	}
-	if err = c.audit("simulator.scenario", "episode", fmtID(id), c.user.Name+" ran the scenario "+in.Scenario+" on "+in.Service, map[string]any{"scenario": in.Scenario, "service": in.Service}); err != nil {
+	if err = c.Audit("simulator.scenario", "episode", fmtID(id), c.User.Name+" ran the scenario "+in.Scenario+" on "+in.Service, map[string]any{"scenario": in.Scenario, "service": in.Service}); err != nil {
 		return nil, err
 	}
-	rows, err := c.db.Query(faultSelect+`WHERE e.id=?`, id)
+	rows, err := c.DB.Query(faultSelect+`WHERE e.id=?`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -194,32 +194,32 @@ func (s *Server) runScenario(c *Ctx) (any, error) {
 // endFault is POST /simulator/faults/:id/end.
 func (s *Server) endFault(c *Ctx) (any, error) {
 	var id int64
-	if err := c.db.QueryRow(`SELECT id FROM fault_episodes WHERE id=?`, c.r.PathValue("id")).Scan(&id); err != nil {
-		return nil, c.notFound()
+	if err := c.DB.QueryRow(`SELECT id FROM fault_episodes WHERE id=?`, c.R.PathValue("id")).Scan(&id); err != nil {
+		return nil, c.NotFound()
 	}
 	var started string
 	var ended sql.NullString
-	if err := c.db.QueryRow(`SELECT started_at,ended_at FROM fault_episodes WHERE id=?`, id).Scan(&started, &ended); err != nil {
+	if err := c.DB.QueryRow(`SELECT started_at,ended_at FROM fault_episodes WHERE id=?`, id).Scan(&started, &ended); err != nil {
 		return nil, err
 	}
-	now := c.now()
+	now := c.Now()
 	if ended.Valid {
-		return nil, c.fail(409, "alreadyEnded", "That fault has already ended.", "Den feilen er allerede avsluttet.")
+		return nil, c.Fail(409, "alreadyEnded", "That fault has already ended.", "Den feilen er allerede avsluttet.")
 	}
 	end := now.Truncate(time.Second)
 	if st := parseStamp(started); st.After(end) {
 		end = st // a waiting fault ends before it starts: it never happens
 	}
-	if _, err := c.db.Exec(`UPDATE fault_episodes SET ended_at=? WHERE id=?`, stamp(end), id); err != nil {
+	if _, err := c.DB.Exec(`UPDATE fault_episodes SET ended_at=? WHERE id=?`, stamp(end), id); err != nil {
 		return nil, err
 	}
-	if err := writePoints(c.db, now, minuteOf(now), minuteOf(now)/60); err != nil {
+	if err := writePoints(c.DB, now, minuteOf(now), minuteOf(now)/60); err != nil {
 		return nil, err
 	}
-	if err := c.audit("simulator.end", "episode", fmtID(id), c.user.Name+" ended fault "+fmtID(id), nil); err != nil {
+	if err := c.Audit("simulator.end", "episode", fmtID(id), c.User.Name+" ended fault "+fmtID(id), nil); err != nil {
 		return nil, err
 	}
-	rows, err := c.db.Query(faultSelect+`WHERE e.id=?`, id)
+	rows, err := c.DB.Query(faultSelect+`WHERE e.id=?`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -238,17 +238,17 @@ type stepIn struct {
 // simulatorStep is POST /simulator/step (only with --clock): advance the frozen clock and run steps.
 func (s *Server) simulatorStep(c *Ctx) (any, error) {
 	in := stepIn{Steps: 1, Seconds: 60}
-	if c.r.ContentLength != 0 {
-		if err := c.decode(&in); err != nil {
+	if c.R.ContentLength != 0 {
+		if err := c.Decode(&in); err != nil {
 			return nil, err
 		}
 	}
 	fields := map[string]string{}
 	if in.Steps < 1 || in.Steps > 60 {
-		fields["steps"] = c.say("Use 1 to 60 steps.", "Bruk 1 til 60 steg.")
+		fields["steps"] = c.Say("Use 1 to 60 steps.", "Bruk 1 til 60 steg.")
 	}
 	if in.Seconds < 1 || in.Seconds > 3600 {
-		fields["seconds"] = c.say("Use 1 to 3600 seconds.", "Bruk 1 til 3600 sekunder.")
+		fields["seconds"] = c.Say("Use 1 to 3600 seconds.", "Bruk 1 til 3600 sekunder.")
 	}
 	if len(fields) > 0 {
 		return nil, c.invalid(fields)
@@ -258,12 +258,12 @@ func (s *Server) simulatorStep(c *Ctx) (any, error) {
 	before := s.clk.now()
 	for i := 0; i < in.Steps; i++ {
 		s.clk.advance(time.Duration(in.Seconds) * time.Second)
-		if err := simulateStep(c.db, s.clk.now(), s.rng); err != nil {
+		if err := simulateStep(c.DB, s.clk.now(), s.rng); err != nil {
 			s.clk.set(before)
 			return nil, err
 		}
 	}
-	if err := c.audit("simulator.step", "simulator", "", c.user.Name+" advanced the clock", map[string]any{"steps": in.Steps, "seconds": in.Seconds}); err != nil {
+	if err := c.Audit("simulator.step", "simulator", "", c.User.Name+" advanced the clock", map[string]any{"steps": in.Steps, "seconds": in.Seconds}); err != nil {
 		s.clk.set(before)
 		return nil, err
 	}

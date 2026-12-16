@@ -113,26 +113,26 @@ func fillRuleServices(db DB, r *alertRuleRow) error {
 }
 
 func (c *Ctx) idParam(name string) (int64, error) {
-	id, err := strconv.ParseInt(c.r.PathValue(name), 10, 64)
+	id, err := strconv.ParseInt(c.R.PathValue(name), 10, 64)
 	if err != nil || id < 1 {
-		return 0, c.notFound()
+		return 0, c.NotFound()
 	}
 	return id, nil
 }
 
 func (c *Ctx) loadAlertRule(id int64) (*alertRuleDetail, error) {
-	row, err := scanAlertRule(c.db.QueryRow(`SELECT `+alertRuleColumns+` FROM `+alertRuleFrom+` WHERE r.id=?`, id))
+	row, err := scanAlertRule(c.DB.QueryRow(`SELECT `+alertRuleColumns+` FROM `+alertRuleFrom+` WHERE r.id=?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, c.notFound()
+		return nil, c.NotFound()
 	}
 	if err != nil {
 		return nil, err
 	}
-	if err = fillRuleServices(c.db, &row); err != nil {
+	if err = fillRuleServices(c.DB, &row); err != nil {
 		return nil, err
 	}
 	d := &alertRuleDetail{alertRuleRow: row, States: []ruleStateRow{}}
-	rows, err := c.db.Query(`SELECT s.key,s.name,a.state,a.since,a.values_json FROM alert_states a JOIN services s ON s.id=a.service_id WHERE a.rule_id=? ORDER BY s.name`, id)
+	rows, err := c.DB.Query(`SELECT s.key,s.name,a.state,a.since,a.values_json FROM alert_states a JOIN services s ON s.id=a.service_id WHERE a.rule_id=? ORDER BY s.name`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -147,7 +147,7 @@ func (c *Ctx) loadAlertRule(id int64) (*alertRuleDetail, error) {
 		d.States = append(d.States, st)
 	}
 	rows.Close()
-	if d.Trail, err = trailOf(c.db, "alertRule", fmtID(id)); err != nil {
+	if d.Trail, err = trailOf(c.DB, "alertRule", fmtID(id)); err != nil {
 		return nil, err
 	}
 	return d, nil
@@ -178,7 +178,7 @@ func (s *Server) listAlertRules(c *Ctx) (any, error) {
 		return nil, err
 	}
 	klar.In(l, "t.key", teams)
-	switch c.q("enabled") {
+	switch c.Param("enabled") {
 	case "1":
 		l.Where("r.enabled=1")
 	case "0":
@@ -187,8 +187,8 @@ func (s *Server) listAlertRules(c *Ctx) (any, error) {
 	default:
 		return nil, c.Invalid("enabled", "Use 1 or 0.", "Bruk 1 eller 0.")
 	}
-	l.Search(c.q("q"), "r.name", "r.description")
-	if key := c.q("service"); key != "" {
+	l.Search(c.Param("q"), "r.name", "r.description")
+	if key := c.Param("service"); key != "" {
 		ids, err := c.rulesHolding(key)
 		if err != nil {
 			return nil, err
@@ -209,7 +209,7 @@ func (s *Server) listAlertRules(c *Ctx) (any, error) {
 	items := page.Items.([]any)
 	for i, it := range items {
 		row := it.(alertRuleRow)
-		if err = fillRuleServices(c.db, &row); err != nil {
+		if err = fillRuleServices(c.DB, &row); err != nil {
 			return nil, err
 		}
 		items[i] = row
@@ -220,10 +220,10 @@ func (s *Server) listAlertRules(c *Ctx) (any, error) {
 // rulesHolding returns the ids of the rules whose scope holds the service; nil for an unknown service.
 func (c *Ctx) rulesHolding(key string) ([]int64, error) {
 	var sid int64
-	if err := c.db.QueryRow(`SELECT id FROM services WHERE key=?`, key).Scan(&sid); err != nil {
+	if err := c.DB.QueryRow(`SELECT id FROM services WHERE key=?`, key).Scan(&sid); err != nil {
 		return nil, nil
 	}
-	rows, err := c.db.Query(`SELECT id,scope_json FROM alert_rules ORDER BY id`)
+	rows, err := c.DB.Query(`SELECT id,scope_json FROM alert_rules ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
@@ -247,7 +247,7 @@ func (c *Ctx) rulesHolding(key string) ([]int64, error) {
 		if err != nil {
 			continue
 		}
-		ids, err := scopeServices(c.db, n, "s.id=?", sid)
+		ids, err := scopeServices(c.DB, n, "s.id=?", sid)
 		if err != nil {
 			return nil, err
 		}
@@ -290,38 +290,38 @@ func (c *Ctx) checkAlertRule(b *alertRuleBody) (*alertChecked, error) {
 	out := &alertChecked{recover: 5, noData: "ok", enabled: b.Enabled}
 	b.Name = trimSpace(b.Name)
 	if n := utf8.RuneCountInString(b.Name); n < 1 || n > 200 {
-		f["name"] = c.say("Enter a name of 1 to 200 characters.", "Skriv et navn på 1 til 200 tegn.")
+		f["name"] = c.Say("Enter a name of 1 to 200 characters.", "Skriv et navn på 1 til 200 tegn.")
 	}
 	if utf8.RuneCountInString(b.Description) > 2000 {
-		f["description"] = c.say("Use at most 2000 characters.", "Bruk høyst 2000 tegn.")
+		f["description"] = c.Say("Use at most 2000 characters.", "Bruk høyst 2000 tegn.")
 	}
 	if utf8.RuneCountInString(b.RunbookMd) > 20000 {
-		f["runbookMd"] = c.say("Use at most 20 000 characters.", "Bruk høyst 20 000 tegn.")
+		f["runbookMd"] = c.Say("Use at most 20 000 characters.", "Bruk høyst 20 000 tegn.")
 	}
-	if err := c.db.QueryRow(`SELECT id FROM teams WHERE key=?`, b.TeamKey).Scan(&out.teamID); errors.Is(err, sql.ErrNoRows) {
-		f["teamKey"] = c.say("Choose a team.", "Velg et team.")
+	if err := c.DB.QueryRow(`SELECT id FROM teams WHERE key=?`, b.TeamKey).Scan(&out.teamID); errors.Is(err, sql.ErrNoRows) {
+		f["teamKey"] = c.Say("Choose a team.", "Velg et team.")
 	} else if err != nil {
 		return nil, err
 	}
 	if !contains(alertLevels, b.Level) {
-		f["level"] = c.say("Choose critical, warning or info.", "Velg critical, warning eller info.")
+		f["level"] = c.Say("Choose critical, warning or info.", "Velg critical, warning eller info.")
 	}
 	if !contains(alertAggs, b.Agg) {
-		f["agg"] = c.say("Choose avg, max, min or last.", "Velg avg, max, min eller last.")
+		f["agg"] = c.Say("Choose avg, max, min or last.", "Velg avg, max, min eller last.")
 	}
 	okWindow := false
 	for _, w := range alertWindows {
 		okWindow = okWindow || w == b.WindowMinutes
 	}
 	if !okWindow {
-		f["windowMinutes"] = c.say("Choose 1, 5, 15 or 60 minutes.", "Velg 1, 5, 15 eller 60 minutter.")
+		f["windowMinutes"] = c.Say("Choose 1, 5, 15 or 60 minutes.", "Velg 1, 5, 15 eller 60 minutter.")
 	}
 	if b.ForMinutes < 0 || b.ForMinutes > 60 {
-		f["forMinutes"] = c.say("Use 0 to 60 minutes.", "Bruk 0 til 60 minutter.")
+		f["forMinutes"] = c.Say("Use 0 to 60 minutes.", "Bruk 0 til 60 minutter.")
 	}
 	if b.RecoverMinutes != nil {
 		if *b.RecoverMinutes < 0 || *b.RecoverMinutes > 30 {
-			f["recoverMinutes"] = c.say("Use 0 to 30 minutes.", "Bruk 0 til 30 minutter.")
+			f["recoverMinutes"] = c.Say("Use 0 to 30 minutes.", "Bruk 0 til 30 minutter.")
 		}
 		out.recover = *b.RecoverMinutes
 	}
@@ -329,14 +329,14 @@ func (c *Ctx) checkAlertRule(b *alertRuleBody) (*alertChecked, error) {
 		out.noData = b.NoData
 	}
 	if out.noData != "ok" && out.noData != "alert" {
-		f["noData"] = c.say("Choose ok or alert.", "Velg ok eller alert.")
+		f["noData"] = c.Say("Choose ok or alert.", "Velg ok eller alert.")
 	}
 	if !contains(alertActions, b.Action) {
-		f["action"] = c.say("Choose none, notify or page.", "Velg none, notify eller page.")
+		f["action"] = c.Say("Choose none, notify or page.", "Velg none, notify eller page.")
 	}
 	if b.Action == "page" {
 		if !contains(alertSeverity, b.IncidentSeverity) {
-			f["incidentSeverity"] = c.say("A rule that pages needs a severity from sev1 to sev4.", "En regel som varsler på vakt trenger en alvorlighet fra sev1 til sev4.")
+			f["incidentSeverity"] = c.Say("A rule that pages needs a severity from sev1 to sev4.", "En regel som varsler på vakt trenger en alvorlighet fra sev1 til sev4.")
 		} else {
 			out.severity = b.IncidentSeverity
 		}
@@ -361,27 +361,27 @@ func (c *Ctx) checkAlertRule(b *alertRuleBody) (*alertChecked, error) {
 func (c *Ctx) checkRuleJSON(raw json.RawMessage, fields map[string]ruleField, scope bool) string {
 	if len(bytes.TrimSpace(raw)) == 0 || string(bytes.TrimSpace(raw)) == "null" {
 		if scope {
-			return c.say("Choose which services the rule covers.", "Velg hvilke tjenester regelen gjelder.")
+			return c.Say("Choose which services the rule covers.", "Velg hvilke tjenester regelen gjelder.")
 		}
-		return c.say("Add a condition.", "Legg til et vilkår.")
+		return c.Say("Add a condition.", "Legg til et vilkår.")
 	}
 	n, err := parseRule(string(raw))
 	if err != nil {
-		return c.say("The rule is not a valid rule.", "Regelen er ikke en gyldig regel.")
+		return c.Say("The rule is not a valid rule.", "Regelen er ikke en gyldig regel.")
 	}
 	if p := n.validate(fields, false); p != nil {
-		return c.say(p.en, p.nb)
+		return c.Say(p.en, p.nb)
 	}
 	if n.completeConditions() == 0 {
 		if scope {
-			return c.say("Choose which services the rule covers: a scope with no condition would cover nothing.", "Velg hvilke tjenester regelen gjelder: et omfang uten vilkår dekker ingenting.")
+			return c.Say("Choose which services the rule covers: a scope with no condition would cover nothing.", "Velg hvilke tjenester regelen gjelder: et omfang uten vilkår dekker ingenting.")
 		}
-		return c.say("Add a condition.", "Legg til et vilkår.")
+		return c.Say("Add a condition.", "Legg til et vilkår.")
 	}
 	if scope {
-		ids, err := scopeServices(c.db, n, "")
+		ids, err := scopeServices(c.DB, n, "")
 		if err == nil && len(ids) == 0 {
-			return c.say("The scope matches no service.", "Omfanget treffer ingen tjeneste.")
+			return c.Say("The scope matches no service.", "Omfanget treffer ingen tjeneste.")
 		}
 	}
 	return ""
@@ -396,12 +396,12 @@ func (c *Ctx) ruleConflict(id int64) error {
 	if e != nil {
 		return e
 	}
-	return &Problem{Status: 409, Code: "conflict", Message: c.say("Someone else saved this rule first.", "Noen andre lagret denne regelen først."), Fields: map[string]string{}, Current: cur}
+	return &Problem{Status: 409, Code: "conflict", Message: c.Say("Someone else saved this rule first.", "Noen andre lagret denne regelen først."), Fields: map[string]string{}, Current: cur}
 }
 
 func (s *Server) createAlertRule(c *Ctx) (any, error) {
 	var b alertRuleBody
-	if err := c.decode(&b); err != nil {
+	if err := c.Decode(&b); err != nil {
 		return nil, err
 	}
 	ck, err := c.checkAlertRule(&b)
@@ -415,15 +415,15 @@ func (s *Server) createAlertRule(c *Ctx) (any, error) {
 	if ck.enabled != nil {
 		enabled = *ck.enabled
 	}
-	now := stamp(c.now())
-	res, err := c.db.Exec(`INSERT INTO alert_rules(name,description,team_id,level,scope_json,condition_json,agg,window_minutes,for_minutes,recover_minutes,no_data,action,incident_severity,runbook_md,enabled,created_by,created_at,updated_at)
+	now := stamp(c.Now())
+	res, err := c.DB.Exec(`INSERT INTO alert_rules(name,description,team_id,level,scope_json,condition_json,agg,window_minutes,for_minutes,recover_minutes,no_data,action,incident_severity,runbook_md,enabled,created_by,created_at,updated_at)
 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		b.Name, b.Description, ck.teamID, b.Level, ck.scope, ck.cond, b.Agg, b.WindowMinutes, b.ForMinutes, ck.recover, ck.noData, b.Action, ck.severity, b.RunbookMd, enabled, c.user.ID, now, now)
+		b.Name, b.Description, ck.teamID, b.Level, ck.scope, ck.cond, b.Agg, b.WindowMinutes, b.ForMinutes, ck.recover, ck.noData, b.Action, ck.severity, b.RunbookMd, enabled, c.User.ID, now, now)
 	if err != nil {
 		return nil, err
 	}
 	id, _ := res.LastInsertId()
-	if err = c.audit("alertRule.create", "alertRule", fmtID(id), "Created alert rule "+b.Name, nil); err != nil {
+	if err = c.Audit("alertRule.create", "alertRule", fmtID(id), "Created alert rule "+b.Name, nil); err != nil {
 		return nil, err
 	}
 	c.Status = 201
@@ -440,7 +440,7 @@ func (s *Server) updateAlertRule(c *Ctx) (any, error) {
 		return nil, err
 	}
 	var b alertRuleBody
-	if err = c.decode(&b); err != nil {
+	if err = c.Decode(&b); err != nil {
 		return nil, err
 	}
 	if err = c.ownsTeam(old.Team.ID); err != nil {
@@ -462,8 +462,8 @@ func (s *Server) updateAlertRule(c *Ctx) (any, error) {
 	if ck.enabled != nil {
 		enabled = *ck.enabled
 	}
-	res, err := c.db.Exec(`UPDATE alert_rules SET name=?,description=?,team_id=?,level=?,scope_json=?,condition_json=?,agg=?,window_minutes=?,for_minutes=?,recover_minutes=?,no_data=?,action=?,incident_severity=?,runbook_md=?,enabled=?,updated_at=?,version=version+1 WHERE id=? AND version=?`,
-		b.Name, b.Description, ck.teamID, b.Level, ck.scope, ck.cond, b.Agg, b.WindowMinutes, b.ForMinutes, ck.recover, ck.noData, b.Action, ck.severity, b.RunbookMd, enabled, stamp(c.now()), id, b.Version)
+	res, err := c.DB.Exec(`UPDATE alert_rules SET name=?,description=?,team_id=?,level=?,scope_json=?,condition_json=?,agg=?,window_minutes=?,for_minutes=?,recover_minutes=?,no_data=?,action=?,incident_severity=?,runbook_md=?,enabled=?,updated_at=?,version=version+1 WHERE id=? AND version=?`,
+		b.Name, b.Description, ck.teamID, b.Level, ck.scope, ck.cond, b.Agg, b.WindowMinutes, b.ForMinutes, ck.recover, ck.noData, b.Action, ck.severity, b.RunbookMd, enabled, stamp(c.Now()), id, b.Version)
 	if err != nil {
 		return nil, err
 	}
@@ -493,7 +493,7 @@ func (s *Server) updateAlertRule(c *Ctx) (any, error) {
 	if changes == nil {
 		changes = []change{}
 	}
-	if err = c.audit("alertRule.update", "alertRule", fmtID(id), "Updated alert rule "+b.Name, map[string]any{"changes": changes}); err != nil {
+	if err = c.Audit("alertRule.update", "alertRule", fmtID(id), "Updated alert rule "+b.Name, map[string]any{"changes": changes}); err != nil {
 		return nil, err
 	}
 	return c.loadAlertRule(id)
@@ -515,11 +515,11 @@ func (s *Server) setAlertRuleEnabled(c *Ctx) (any, error) {
 		return nil, err
 	}
 	var b enabledBody
-	if err = c.decode(&b); err != nil {
+	if err = c.Decode(&b); err != nil {
 		return nil, err
 	}
 	if b.Enabled == nil {
-		return nil, c.invalid(map[string]string{"enabled": c.say("Say true or false.", "Si true eller false.")})
+		return nil, c.invalid(map[string]string{"enabled": c.Say("Say true or false.", "Si true eller false.")})
 	}
 	if err = c.ownsTeam(old.Team.ID); err != nil {
 		return nil, err
@@ -527,7 +527,7 @@ func (s *Server) setAlertRuleEnabled(c *Ctx) (any, error) {
 	if b.Version != old.Version {
 		return nil, c.ruleConflict(id)
 	}
-	res, err := c.db.Exec(`UPDATE alert_rules SET enabled=?,updated_at=?,version=version+1 WHERE id=? AND version=?`, *b.Enabled, stamp(c.now()), id, b.Version)
+	res, err := c.DB.Exec(`UPDATE alert_rules SET enabled=?,updated_at=?,version=version+1 WHERE id=? AND version=?`, *b.Enabled, stamp(c.Now()), id, b.Version)
 	if err != nil {
 		return nil, err
 	}
@@ -538,7 +538,7 @@ func (s *Server) setAlertRuleEnabled(c *Ctx) (any, error) {
 	if *b.Enabled {
 		word = "Turned on"
 	}
-	if err = c.audit("alertRule.enabled", "alertRule", fmtID(id), word+" alert rule "+old.Name, map[string]any{"changes": []change{{"enabled", old.Enabled, *b.Enabled}}}); err != nil {
+	if err = c.Audit("alertRule.enabled", "alertRule", fmtID(id), word+" alert rule "+old.Name, map[string]any{"changes": []change{{"enabled", old.Enabled, *b.Enabled}}}); err != nil {
 		return nil, err
 	}
 	return c.loadAlertRule(id)
@@ -557,18 +557,18 @@ func (s *Server) deleteAlertRule(c *Ctx) (any, error) {
 		return nil, err
 	}
 	var live int
-	if err = c.db.QueryRow(`SELECT COUNT(*) FROM silences WHERE rule_id=? AND ends_at>?`, id, stamp(c.now())).Scan(&live); err != nil {
+	if err = c.DB.QueryRow(`SELECT COUNT(*) FROM silences WHERE rule_id=? AND ends_at>?`, id, stamp(c.Now())).Scan(&live); err != nil {
 		return nil, err
 	}
 	if live > 0 {
-		return nil, c.fail(409, "inUse", "A silence that has not ended names this rule. End it first.", "En stans som ikke er avsluttet nevner denne regelen. Avslutt den først.")
+		return nil, c.Fail(409, "inUse", "A silence that has not ended names this rule. End it first.", "En stans som ikke er avsluttet nevner denne regelen. Avslutt den først.")
 	}
 	for _, q := range []string{`DELETE FROM silences WHERE rule_id=?`, `DELETE FROM alert_events WHERE rule_id=?`, `DELETE FROM alert_states WHERE rule_id=?`, `DELETE FROM alert_rules WHERE id=?`} {
-		if _, err = c.db.Exec(q, id); err != nil {
+		if _, err = c.DB.Exec(q, id); err != nil {
 			return nil, err
 		}
 	}
-	if err = c.audit("alertRule.delete", "alertRule", fmtID(id), "Deleted alert rule "+old.Name, nil); err != nil {
+	if err = c.Audit("alertRule.delete", "alertRule", fmtID(id), "Deleted alert rule "+old.Name, nil); err != nil {
 		return nil, err
 	}
 	c.Status = 204
@@ -581,8 +581,8 @@ func (s *Server) listRuleEvents(c *Ctx) (any, error) {
 		return nil, err
 	}
 	var one int
-	if err = c.db.QueryRow(`SELECT 1 FROM alert_rules WHERE id=?`, id).Scan(&one); err != nil {
-		return nil, c.notFound()
+	if err = c.DB.QueryRow(`SELECT 1 FROM alert_rules WHERE id=?`, id).Scan(&one); err != nil {
+		return nil, c.NotFound()
 	}
 	return c.listEvents(fmt.Sprintf("e.rule_id=%d", id))
 }

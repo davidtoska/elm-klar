@@ -151,7 +151,7 @@ key or value is 422.
 | | Bar | Now |
 | --- | --- | --- |
 | Routed screens | 24+ | 5 (sign-in, services, service, settings, and the not found / no access frame) |
-| Elm + Go code with tests | 18 000+ | about 19 000 after S11: Go 9 245 (non-test) and Go tests 3 432 counted with `wc -l`; Elm as after S10 (6 683 after S9) |
+| Elm + Go code with tests | 18 000+ | about 19 000 after S11: Go 8 634 (non-test, on klar-go; 9 251 before K1, 8 659 after the B18 lane, 8 634 after the B19 Ctx rename) and Go tests 3 432 counted with `wc -l`; Elm as after S10 (6 683 after S9) |
 | Largest table, full seed | 50 000+ | `logs` 1 000 000; `metric_points` about 806 000; database 130 MB (B16, `PULSE_FULL=1 go test ./server -run TestFullSeedBudget`) |
 | Full seed time | 15 s | `TestFullSeedBudget` 17.7 s with the log queries (each under 131 ms, week histogram 112 ms), inside the plan's 75 s / 300 MB risk line; catch-up with logs 12.6 s and 8.6 s (`TestCatchUpBudget`), B16 on a quiet machine |
 | Small seed, largest table | 600 or fewer, under 1 s | `logs` 600 |

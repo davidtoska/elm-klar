@@ -58,8 +58,7 @@ Migration 5 (S11): `alert_rules(id, name, description, team_id, level, scope_jso
 Migration 3: `metric_series(id, service_id, metric, unit)`, `metric_points(series_id, tier 60|3600, ts, value, peak)` WITHOUT ROWID, `fault_episodes(id, service_id, kind, cause, magnitude, started_at, planned_end, ended_at, deploy_id, injected_by, scenario)`.
 
 `users(id, email, name, role, title, time_zone, active, password_hash, version, created_at)`;
-`sessions`; `preferences(user_id, json)`; `idempotency`; `audit_log(id, at, user_id, user_name,
-action, entity, entity_id, summary, detail, idempotency_key)`; `teams(id, key, name, color_hex,
+`klar_sessions`, `klar_idempotency` and `klar_audit(id, at, user_id, user_name, action, entity, entity_id, summary, detail, idempotency_key)` (owned by klar-go; a K1 migration moves the old `sessions`, `idempotency` and `audit_log` rows over and drops those tables, B18); `preferences(user_id, json)`; `teams(id, key, name, color_hex,
 version)`; `team_members(team_id, user_id, is_lead)`; `saved_views(user_id NULL, list, json,
 updated_at)` (NULL user = locked shared views, two per list `incidents`, `logs`, `deploys`);
 `notifications` (from S17); `sequences` (`nextNumber`, incident numbers from 1000).

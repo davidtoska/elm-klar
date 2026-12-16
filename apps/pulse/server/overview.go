@@ -10,20 +10,20 @@ import (
 
 func (s *Server) getChanges(c *Ctx) (any, error) {
 	since := int64(0)
-	if v := c.q("since"); v != "" {
+	if v := c.Param("since"); v != "" {
 		n, err := strconv.ParseInt(v, 10, 64)
 		if err != nil || n < 0 {
-			return nil, c.invalid(map[string]string{"since": c.say("Use an audit id.", "Bruk en revisjons-id.")})
+			return nil, c.invalid(map[string]string{"since": c.Say("Use an audit id.", "Bruk en revisjons-id.")})
 		}
 		since = n
 	}
 	var latest int64
-	if err := c.db.QueryRow(`SELECT COALESCE(MAX(id),0) FROM klar_audit`).Scan(&latest); err != nil {
+	if err := c.DB.QueryRow(`SELECT COALESCE(MAX(id),0) FROM klar_audit`).Scan(&latest); err != nil {
 		return nil, err
 	}
 	entities := []string{}
 	if latest > since {
-		rows, err := c.db.Query(`SELECT DISTINCT entity FROM klar_audit WHERE id>? ORDER BY entity`, since)
+		rows, err := c.DB.Query(`SELECT DISTINCT entity FROM klar_audit WHERE id>? ORDER BY entity`, since)
 		if err != nil {
 			return nil, err
 		}
@@ -37,20 +37,20 @@ func (s *Server) getChanges(c *Ctx) (any, error) {
 		}
 		rows.Close()
 	}
-	newest, err := newestMinute(c.db)
+	newest, err := newestMinute(c.DB)
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"latest": latest, "entities": entities, "now": c.now().UnixMilli(), "telemetry": newest * 60}, nil
+	return map[string]any{"latest": latest, "entities": entities, "now": c.Now().UnixMilli(), "telemetry": newest * 60}, nil
 }
 
 // tilePoints returns, per minute of the last 120, the platform sum or mean of a metric.
 func tilePoints(c *Ctx, metrics string, tierOne bool, mean bool) (map[string]map[int64]float64, error) {
-	nowMin := minuteOf(c.now())
+	nowMin := minuteOf(c.Now())
 	q := `SELECT m.metric,p.ts,` + map[bool]string{true: "AVG", false: "SUM"}[mean] + `(p.value) FROM metric_series m JOIN services sv ON sv.id=m.service_id AND sv.archived_at IS NULL` +
 		map[bool]string{true: " AND sv.tier=1", false: ""}[tierOne] +
 		` JOIN metric_points p ON p.series_id=m.id AND p.tier=60 AND p.ts>? AND p.ts<=? WHERE m.metric IN (` + metrics + `) GROUP BY m.metric,p.ts`
-	rows, err := c.db.Query(q, (nowMin-120)*60, nowMin*60)
+	rows, err := c.DB.Query(q, (nowMin-120)*60, nowMin*60)
 	if err != nil {
 		return nil, err
 	}
@@ -112,13 +112,13 @@ func tileOut(name, unit string, value, previous float64, trend []float64, places
 
 // getTile is GET /overview/tiles/:name. The incidents and alerts tiles answer zero until their slices.
 func (s *Server) getTile(c *Ctx) (any, error) {
-	name := c.r.PathValue("name")
-	nowMin := minuteOf(c.now())
+	name := c.R.PathValue("name")
+	nowMin := minuteOf(c.Now())
 	switch name {
 	case "incidents":
 		return map[string]any{"name": name, "value": 0, "bySeverity": map[string]int{"sev1": 0, "sev2": 0, "sev3": 0}}, nil
 	case "alerts":
-		return alertTile(c.db)
+		return alertTile(c.DB)
 	case "errorRate":
 		d, err := tilePoints(c, `'errors','requests'`, false, false)
 		if err != nil {
@@ -141,7 +141,7 @@ func (s *Server) getTile(c *Ctx) (any, error) {
 		}
 		return tileOut(name, "ms", meanOver(p, nowMin-59, nowMin), meanOver(p, nowMin-119, nowMin-60), trend, 0), nil
 	}
-	return nil, c.notFound()
+	return nil, c.NotFound()
 }
 
 // getOverviewDeploys is GET /overview/deploys: the last 8 deploys, each marked when a fault
@@ -151,8 +151,8 @@ func (s *Server) getOverviewDeploys(c *Ctx) (any, error) {
 		deployRow
 		FollowedByFault bool `json:"followedByFault"`
 	}
-	rows, err := c.db.Query(`SELECT `+deployColumns+`, EXISTS(SELECT 1 FROM fault_episodes e WHERE e.service_id=d.service_id AND e.started_at>=d.at AND e.started_at<=strftime('%Y-%m-%dT%H:%M:%SZ', d.at, '+15 minutes'))
-FROM `+deployFrom+` WHERE d.at<=? ORDER BY d.at DESC, d.id DESC LIMIT 8`, stamp(c.now().Add(time.Second)))
+	rows, err := c.DB.Query(`SELECT `+deployColumns+`, EXISTS(SELECT 1 FROM fault_episodes e WHERE e.service_id=d.service_id AND e.started_at>=d.at AND e.started_at<=strftime('%Y-%m-%dT%H:%M:%SZ', d.at, '+15 minutes'))
+FROM `+deployFrom+` WHERE d.at<=? ORDER BY d.at DESC, d.id DESC LIMIT 8`, stamp(c.Now().Add(time.Second)))
 	if err != nil {
 		return nil, err
 	}

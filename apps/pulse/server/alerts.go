@@ -98,7 +98,7 @@ JOIN alert_rules r ON r.id=a.rule_id JOIN services s ON s.id=a.service_id LEFT J
 		return nil, err
 	}
 	klar.In(l, "s.key", services)
-	switch c.q("acked") {
+	switch c.Param("acked") {
 	case "1":
 		l.Where("e.acked_by IS NOT NULL")
 	case "0":
@@ -107,14 +107,14 @@ JOIN alert_rules r ON r.id=a.rule_id JOIN services s ON s.id=a.service_id LEFT J
 	default:
 		return nil, c.Invalid("acked", "Use 1 or 0.", "Bruk 1 eller 0.")
 	}
-	l.Search(c.q("q"), "r.name", "s.name", "s.key")
+	l.Search(c.Param("q"), "r.name", "s.name", "s.key")
 	return c.Page(l, func(rows *sql.Rows) (any, error) { return scanAlertEvent(rows) })
 }
 
 func (c *Ctx) loadAlertEvent(id int64) (alertEventRow, error) {
-	e, err := scanAlertEvent(c.db.QueryRow(`SELECT `+alertEventColumns+` FROM `+alertEventFrom+` WHERE e.id=?`, id))
+	e, err := scanAlertEvent(c.DB.QueryRow(`SELECT `+alertEventColumns+` FROM `+alertEventFrom+` WHERE e.id=?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
-		return e, c.notFound()
+		return e, c.NotFound()
 	}
 	return e, err
 }
@@ -133,10 +133,10 @@ func (s *Server) ackAlert(c *Ctx) (any, error) {
 		return nil, c.alreadyAcked(ev)
 	}
 	var state string
-	if err = c.db.QueryRow(`SELECT state FROM alert_states a JOIN alert_events e ON e.rule_id=a.rule_id AND e.service_id=a.service_id WHERE e.id=?`, id).Scan(&state); err != nil || state != "firing" || ev.To != "firing" {
-		return nil, c.fail(409, "notFiring", "That alert is no longer firing.", "Den varslingen utløses ikke lenger.")
+	if err = c.DB.QueryRow(`SELECT state FROM alert_states a JOIN alert_events e ON e.rule_id=a.rule_id AND e.service_id=a.service_id WHERE e.id=?`, id).Scan(&state); err != nil || state != "firing" || ev.To != "firing" {
+		return nil, c.Fail(409, "notFiring", "That alert is no longer firing.", "Den varslingen utløses ikke lenger.")
 	}
-	res, err := c.db.Exec(`UPDATE alert_events SET acked_by=?,acked_at=? WHERE id=? AND acked_by IS NULL`, c.user.ID, stamp(c.now()), id)
+	res, err := c.DB.Exec(`UPDATE alert_events SET acked_by=?,acked_at=? WHERE id=? AND acked_by IS NULL`, c.User.ID, stamp(c.Now()), id)
 	if err != nil {
 		return nil, err
 	}
@@ -147,7 +147,7 @@ func (s *Server) ackAlert(c *Ctx) (any, error) {
 		}
 		return nil, c.alreadyAcked(cur)
 	}
-	if err = c.audit("alert.ack", "alert", fmtID(id), c.user.Name+" acknowledged "+ev.RuleName+" on "+ev.ServiceKey, nil); err != nil {
+	if err = c.Audit("alert.ack", "alert", fmtID(id), c.User.Name+" acknowledged "+ev.RuleName+" on "+ev.ServiceKey, nil); err != nil {
 		return nil, err
 	}
 	return c.loadAlertEvent(id)
@@ -158,7 +158,7 @@ func (c *Ctx) alreadyAcked(ev alertEventRow) error {
 	if ev.AckedBy != nil {
 		who = *ev.AckedBy
 	}
-	return &Problem{Status: 409, Code: "alreadyAcknowledged", Message: c.say("Already acknowledged by "+who+".", "Allerede bekreftet av "+who+"."),
+	return &Problem{Status: 409, Code: "alreadyAcknowledged", Message: c.Say("Already acknowledged by "+who+".", "Allerede bekreftet av "+who+"."),
 		Fields: map[string]string{}, Current: ev}
 }
 
@@ -172,33 +172,33 @@ type unackBody struct {
 // unackAlert is POST /alerts/unack: the person who acknowledged takes it back within 10 seconds.
 func (s *Server) unackAlert(c *Ctx) (any, error) {
 	var b unackBody
-	if err := c.decode(&b); err != nil {
+	if err := c.Decode(&b); err != nil {
 		return nil, err
 	}
 	if b.EventID < 1 {
-		return nil, c.invalid(map[string]string{"eventId": c.say("Name the alert.", "Si hvilken varsling.")})
+		return nil, c.invalid(map[string]string{"eventId": c.Say("Name the alert.", "Si hvilken varsling.")})
 	}
 	ev, err := c.loadAlertEvent(b.EventID)
 	if err != nil {
 		return nil, err
 	}
 	if ev.AckedBy == nil || ev.AckedAt == nil {
-		return nil, c.fail(409, "notAcknowledged", "That alert is not acknowledged.", "Den varslingen er ikke bekreftet.")
+		return nil, c.Fail(409, "notAcknowledged", "That alert is not acknowledged.", "Den varslingen er ikke bekreftet.")
 	}
 	var by int64
-	if err = c.db.QueryRow(`SELECT acked_by FROM alert_events WHERE id=?`, b.EventID).Scan(&by); err != nil {
+	if err = c.DB.QueryRow(`SELECT acked_by FROM alert_events WHERE id=?`, b.EventID).Scan(&by); err != nil {
 		return nil, err
 	}
-	if by != c.user.ID {
-		return nil, c.fail(403, "notYourAck", "Only the person who acknowledged can undo it.", "Bare den som bekreftet kan angre.")
+	if by != c.User.ID {
+		return nil, c.Fail(403, "notYourAck", "Only the person who acknowledged can undo it.", "Bare den som bekreftet kan angre.")
 	}
-	if c.now().Sub(time.UnixMilli(*ev.AckedAt)) > unackWindow {
-		return nil, c.fail(409, "tooLate", "It is more than 10 seconds since you acknowledged.", "Det er mer enn 10 sekunder siden du bekreftet.")
+	if c.Now().Sub(time.UnixMilli(*ev.AckedAt)) > unackWindow {
+		return nil, c.Fail(409, "tooLate", "It is more than 10 seconds since you acknowledged.", "Det er mer enn 10 sekunder siden du bekreftet.")
 	}
-	if _, err = c.db.Exec(`UPDATE alert_events SET acked_by=NULL,acked_at=NULL WHERE id=?`, b.EventID); err != nil {
+	if _, err = c.DB.Exec(`UPDATE alert_events SET acked_by=NULL,acked_at=NULL WHERE id=?`, b.EventID); err != nil {
 		return nil, err
 	}
-	if err = c.audit("alert.unack", "alert", fmtID(b.EventID), c.user.Name+" undid the acknowledge of "+ev.RuleName+" on "+ev.ServiceKey, nil); err != nil {
+	if err = c.Audit("alert.unack", "alert", fmtID(b.EventID), c.User.Name+" undid the acknowledge of "+ev.RuleName+" on "+ev.ServiceKey, nil); err != nil {
 		return nil, err
 	}
 	return c.loadAlertEvent(b.EventID)

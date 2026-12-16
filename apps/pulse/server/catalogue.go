@@ -120,7 +120,7 @@ func scanServiceRow(rows interface{ Scan(...any) error }) (serviceRow, error) {
 // servicesList reads the request of the list and of its CSV export, which share every parameter.
 func (c *Ctx) servicesList() (*klar.List, error) {
 	l := &klar.List{
-		Columns: serviceColumns, From: serviceFrom + telemetryJoin(c.now()), Key: "s.id",
+		Columns: serviceColumns, From: serviceFrom + telemetryJoin(c.Now()), Key: "s.id",
 		Sorts: map[string]string{
 			"name": "s.name COLLATE NOCASE", "key": "s.key", "tier": "s.tier", "kind": "s.kind", "team": "t.name COLLATE NOCASE",
 			"status":    "CASE COALESCE(st.status,'operational') WHEN 'outage' THEN 0 WHEN 'degraded' THEN 1 WHEN 'maintenance' THEN 2 ELSE 3 END",
@@ -129,7 +129,7 @@ func (c *Ctx) servicesList() (*klar.List, error) {
 		Sort: "name",
 	}
 	l.Where("s.archived_at IS NULL")
-	l.Search(c.q("q"), "s.name", "s.key", "s.description")
+	l.Search(c.Param("q"), "s.name", "s.key", "s.description")
 	return l, c.ruleList(l, serviceFields)
 }
 
@@ -143,10 +143,10 @@ func (s *Server) listServices(c *Ctx) (any, error) {
 		return nil, err
 	}
 	items := page.Items.([]any)
-	if err = fillTags(c.db, items); err != nil {
+	if err = fillTags(c.DB, items); err != nil {
 		return nil, err
 	}
-	reader := &metricReader{db: c.db, now: c.now()}
+	reader := &metricReader{db: c.DB, now: c.Now()}
 	for i, it := range items {
 		row := it.(serviceRow)
 		if err = reader.summary(&row); err != nil {
@@ -221,7 +221,7 @@ const edgeColumns = `s.key,s.name,s.kind,s.tier,COALESCE(st.status,'operational'
 // loadService reads one service by key with everything the detail page shows. It returns notFound
 // for an unknown key; an archived service is still readable.
 func (c *Ctx) loadService(key string) (*serviceDetail, error) {
-	row := c.db.QueryRow(`SELECT `+serviceColumns+`,s.description,s.runbook_url,s.repo,s.policy_id,s.archived_at FROM `+serviceFrom+` WHERE s.key=?`, key)
+	row := c.DB.QueryRow(`SELECT `+serviceColumns+`,s.description,s.runbook_url,s.repo,s.policy_id,s.archived_at FROM `+serviceFrom+` WHERE s.key=?`, key)
 	var d serviceDetail
 	var since, archived sql.NullString
 	var policy sql.NullInt64
@@ -229,7 +229,7 @@ func (c *Ctx) loadService(key string) (*serviceDetail, error) {
 	err := row.Scan(&d.id, &d.Key, &d.Name, &d.Kind, &d.Tier, &d.Language, &d.Version, &d.Team.ID, &d.Team.Key, &d.Team.Name, &d.Team.ColorHex, &stat, &since,
 		&d.Description, &d.RunbookURL, &d.Repo, &policy, &archived)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, c.notFound()
+		return nil, c.NotFound()
 	}
 	if err != nil {
 		return nil, err
@@ -246,7 +246,7 @@ func (c *Ctx) loadService(key string) (*serviceDetail, error) {
 		ms := stampMillis(archived.String)
 		d.ArchivedAt = &ms
 	}
-	tags, err := c.db.Query(`SELECT tag FROM service_tags WHERE service_id=? ORDER BY tag`, d.id)
+	tags, err := c.DB.Query(`SELECT tag FROM service_tags WHERE service_id=? ORDER BY tag`, d.id)
 	if err != nil {
 		return nil, err
 	}
@@ -260,13 +260,13 @@ func (c *Ctx) loadService(key string) (*serviceDetail, error) {
 		d.Tags = append(d.Tags, t)
 	}
 	tags.Close()
-	if d.DependsOn, err = edgesOf(c.db, `SELECT `+edgeColumns+` FROM service_dependencies d JOIN services s ON s.id=d.depends_on_id LEFT JOIN service_status st ON st.service_id=s.id WHERE d.service_id=? ORDER BY d.critical DESC, s.name`, d.id); err != nil {
+	if d.DependsOn, err = edgesOf(c.DB, `SELECT `+edgeColumns+` FROM service_dependencies d JOIN services s ON s.id=d.depends_on_id LEFT JOIN service_status st ON st.service_id=s.id WHERE d.service_id=? ORDER BY d.critical DESC, s.name`, d.id); err != nil {
 		return nil, err
 	}
-	if d.Dependents, err = edgesOf(c.db, `SELECT `+edgeColumns+` FROM service_dependencies d JOIN services s ON s.id=d.service_id LEFT JOIN service_status st ON st.service_id=s.id WHERE d.depends_on_id=? AND s.archived_at IS NULL ORDER BY d.critical DESC, s.name`, d.id); err != nil {
+	if d.Dependents, err = edgesOf(c.DB, `SELECT `+edgeColumns+` FROM service_dependencies d JOIN services s ON s.id=d.service_id LEFT JOIN service_status st ON st.service_id=s.id WHERE d.depends_on_id=? AND s.archived_at IS NULL ORDER BY d.critical DESC, s.name`, d.id); err != nil {
 		return nil, err
 	}
-	hosts, err := c.db.Query(`SELECT id,name,region,zone FROM hosts WHERE service_id=? ORDER BY id`, d.id)
+	hosts, err := c.DB.Query(`SELECT id,name,region,zone FROM hosts WHERE service_id=? ORDER BY id`, d.id)
 	if err != nil {
 		return nil, err
 	}
@@ -281,22 +281,22 @@ func (c *Ctx) loadService(key string) (*serviceDetail, error) {
 	}
 	hosts.Close()
 	d.Counts = serviceCounts{Hosts: len(d.Hosts), Dependencies: len(d.DependsOn), Dependents: len(d.Dependents)}
-	if err = c.db.QueryRow(`SELECT COUNT(*) FROM deploys WHERE service_id=?`, d.id).Scan(&d.Counts.Deploys); err != nil {
+	if err = c.DB.QueryRow(`SELECT COUNT(*) FROM deploys WHERE service_id=?`, d.id).Scan(&d.Counts.Deploys); err != nil {
 		return nil, err
 	}
-	if d.Counts.OpenIncidents, err = openIncidentsOf(c.db, d.id); err != nil {
+	if d.Counts.OpenIncidents, err = openIncidentsOf(c.DB, d.id); err != nil {
 		return nil, err
 	}
 	d.OpenIncidents = d.Counts.OpenIncidents
-	if err = (&metricReader{db: c.db, now: c.now()}).summary(&d.serviceRow); err != nil {
+	if err = (&metricReader{db: c.DB, now: c.Now()}).summary(&d.serviceRow); err != nil {
 		return nil, err
 	}
-	if d.Trail, err = trailOf(c.db, "service", key); err != nil {
+	if d.Trail, err = trailOf(c.DB, "service", key); err != nil {
 		return nil, err
 	}
 	return &d, nil
 }
 
 func (s *Server) getService(c *Ctx) (any, error) {
-	return c.loadService(c.r.PathValue("key"))
+	return c.loadService(c.R.PathValue("key"))
 }

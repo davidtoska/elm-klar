@@ -68,15 +68,15 @@ func (r *logRequest) empty() bool { return r.hi == 0 || r.lo > r.hi }
 // readLogFilter reads q and rule into conditions, and records problems in l.
 func (c *Ctx) readLogFilter(l *filter, src *logSource) (conds []string, args []any, indexed, rollupOK bool) {
 	indexed, rollupOK = true, true
-	if raw := c.q("q"); raw != "" {
+	if raw := c.Param("q"); raw != "" {
 		f, problem := compileLogQuery(raw, src)
 		if problem != nil {
-			l.bad("q", c.say(problem.en, problem.nb))
+			l.bad("q", c.Say(problem.en, problem.nb))
 		} else {
 			conds, args, indexed, rollupOK = f.conds, f.args, f.indexed, f.rollupOK
 		}
 	}
-	if c.q("rule") != "" {
+	if c.Param("rule") != "" {
 		indexed, rollupOK = false, false
 		c.ruleFilter(l, logFields(src))
 	}
@@ -86,13 +86,13 @@ func (c *Ctx) readLogFilter(l *filter, src *logSource) (conds []string, args []a
 }
 
 func (c *Ctx) millisParam(l *filter, name string, fallback int64) int64 {
-	v := c.q(name)
+	v := c.Param(name)
 	if v == "" {
 		return fallback
 	}
 	ms, err := strconv.ParseInt(v, 10, 64)
 	if err != nil || ms < 0 {
-		l.bad(name, c.say("Use Unix milliseconds.", "Bruk Unix-millisekunder."))
+		l.bad(name, c.Say("Use Unix milliseconds.", "Bruk Unix-millisekunder."))
 		return fallback
 	}
 	return ms
@@ -100,29 +100,29 @@ func (c *Ctx) millisParam(l *filter, name string, fallback int64) int64 {
 
 // readLogRequest reads the range and the filters; a problem is a 422 with the parameter names.
 func (c *Ctx) readLogRequest(l *filter) (*logRequest, error) {
-	src, err := loadLogSource(c.db)
+	src, err := loadLogSource(c.DB)
 	if err != nil {
 		return nil, err
 	}
 	r := &logRequest{src: src}
-	r.until = c.millisParam(l, "until", c.now().UnixMilli())
+	r.until = c.millisParam(l, "until", c.Now().UnixMilli())
 	r.since = c.millisParam(l, "since", r.until-3600_000)
 	if r.since >= r.until {
-		l.bad("since", c.say("The start must be before the end.", "Starten må være før slutten."))
+		l.bad("since", c.Say("The start must be before the end.", "Starten må være før slutten."))
 	} else if r.until-r.since > 91*24*3600_000 {
-		l.bad("since", c.say("The range is at most 90 days.", "Perioden er høyst 90 dager."))
+		l.bad("since", c.Say("The range is at most 90 days.", "Perioden er høyst 90 dager."))
 	}
 	var hasRule bool
 	r.conds, r.args, r.indexed, r.rollupOK = c.readLogFilter(l, src)
-	hasRule = c.q("rule") != ""
+	hasRule = c.Param("rule") != ""
 	if len(l.fields) > 0 {
 		return nil, c.invalid(l.fields)
 	}
 	var lo, hi sql.NullInt64
-	if err = c.db.QueryRow(`SELECT MIN(id) FROM logs WHERE ts>=?`, r.since).Scan(&lo); err != nil {
+	if err = c.DB.QueryRow(`SELECT MIN(id) FROM logs WHERE ts>=?`, r.since).Scan(&lo); err != nil {
 		return nil, err
 	}
-	if err = c.db.QueryRow(`SELECT MAX(id) FROM logs WHERE ts<?`, r.until).Scan(&hi); err != nil {
+	if err = c.DB.QueryRow(`SELECT MAX(id) FROM logs WHERE ts<?`, r.until).Scan(&hi); err != nil {
 		return nil, err
 	}
 	if lo.Valid && hi.Valid {
@@ -236,10 +236,10 @@ func (s *Server) listLogs(c *Ctx) (any, error) {
 	l := &filter{}
 	offset, limit := 0, 100
 	intParam := func(name string, min, max int, into *int) {
-		if v := c.q(name); v != "" {
+		if v := c.Param(name); v != "" {
 			n, err := strconv.Atoi(v)
 			if err != nil || n < min || n > max {
-				l.bad(name, c.say("Use a whole number from "+strconv.Itoa(min)+" to "+strconv.Itoa(max)+".", "Bruk et helt tall fra "+strconv.Itoa(min)+" til "+strconv.Itoa(max)+"."))
+				l.bad(name, c.Say("Use a whole number from "+strconv.Itoa(min)+" to "+strconv.Itoa(max)+".", "Bruk et helt tall fra "+strconv.Itoa(min)+" til "+strconv.Itoa(max)+"."))
 				return
 			}
 			*into = n
@@ -248,15 +248,15 @@ func (s *Server) listLogs(c *Ctx) (any, error) {
 	intParam("offset", 0, 100_000_000, &offset)
 	intParam("limit", 1, 200, &limit)
 	dir := "DESC"
-	if v := c.q("sort"); v != "" && v != "time" {
-		l.bad("sort", c.say("Unknown sort key: "+v, "Ukjent sorteringsnøkkel: "+v))
+	if v := c.Param("sort"); v != "" && v != "time" {
+		l.bad("sort", c.Say("Unknown sort key: "+v, "Ukjent sorteringsnøkkel: "+v))
 	}
-	switch strings.ToLower(c.q("dir")) {
+	switch strings.ToLower(c.Param("dir")) {
 	case "", "desc":
 	case "asc":
 		dir = "ASC"
 	default:
-		l.bad("dir", c.say("Use asc or desc.", "Bruk asc eller desc."))
+		l.bad("dir", c.Say("Use asc or desc.", "Bruk asc eller desc."))
 	}
 	r, err := c.readLogRequest(l)
 	if err != nil {
@@ -264,14 +264,14 @@ func (s *Server) listLogs(c *Ctx) (any, error) {
 	}
 	items := []LogLine{}
 	var total any
-	if n, exact, err := r.total(c.db); err != nil {
+	if n, exact, err := r.total(c.DB); err != nil {
 		return nil, err
 	} else if exact {
 		total = n
 	}
 	if !r.empty() {
 		cond, args := r.where()
-		items, err = queryLogLines(c.db, `SELECT `+logColumns+` FROM `+logFrom+` WHERE `+cond+` ORDER BY l.id `+dir+` LIMIT ? OFFSET ?`, append(args, limit, offset)...)
+		items, err = queryLogLines(c.DB, `SELECT `+logColumns+` FROM `+logFrom+` WHERE `+cond+` ORDER BY l.id `+dir+` LIMIT ? OFFSET ?`, append(args, limit, offset)...)
 		if err != nil {
 			return nil, err
 		}
@@ -320,17 +320,17 @@ func (s *Server) logHistogram(c *Ctx) (any, error) {
 		return rows.Err()
 	}
 	edges := since%300_000 == 0 && until%300_000 == 0
-	if r.rollupOK && edges && c.q("rule") == "" && step < 300 {
+	if r.rollupOK && edges && c.Param("rule") == "" && step < 300 {
 		step = 300 // the rollup's own bucket is the narrowest it can draw
 	}
-	if r.rollupOK && edges && c.q("rule") == "" {
+	if r.rollupOK && edges && c.Param("rule") == "" {
 		source = "rollup"
 		where := "l.bucket >= ? AND l.bucket < ?"
 		args := []any{since / 1000, until / 1000}
 		for _, cond := range r.conds {
 			where += " AND " + cond
 		}
-		rows, err := c.db.Query(`SELECT l.bucket/?, SUM(l.n), SUM(CASE WHEN l.level>=4 THEN l.n ELSE 0 END) FROM log_rollup l WHERE `+where+` GROUP BY 1`, append(append([]any{step}, args...), r.args...)...)
+		rows, err := c.DB.Query(`SELECT l.bucket/?, SUM(l.n), SUM(CASE WHEN l.level>=4 THEN l.n ELSE 0 END) FROM log_rollup l WHERE `+where+` GROUP BY 1`, append(append([]any{step}, args...), r.args...)...)
 		if err != nil {
 			return nil, err
 		}
@@ -339,12 +339,12 @@ func (s *Server) logHistogram(c *Ctx) (any, error) {
 		}
 	} else if !r.empty() {
 		if r.capped {
-			if err = c.db.QueryRow(`SELECT ts FROM logs WHERE id=?`, r.lo).Scan(&since); err != nil {
+			if err = c.DB.QueryRow(`SELECT ts FROM logs WHERE id=?`, r.lo).Scan(&since); err != nil {
 				return nil, err
 			}
 		}
 		cond, args := r.where()
-		rows, err := c.db.Query(`SELECT l.ts/?, COUNT(*), COALESCE(SUM(l.level>=4),0) FROM logs l WHERE `+cond+` GROUP BY 1`, append([]any{step * 1000}, args...)...)
+		rows, err := c.DB.Query(`SELECT l.ts/?, COUNT(*), COALESCE(SUM(l.level>=4),0) FROM logs l WHERE `+cond+` GROUP BY 1`, append([]any{step * 1000}, args...)...)
 		if err != nil {
 			return nil, err
 		}
@@ -366,9 +366,9 @@ func (s *Server) logHistogram(c *Ctx) (any, error) {
 }
 
 func (c *Ctx) logID() (int64, error) {
-	id, err := strconv.ParseInt(c.r.PathValue("id"), 10, 64)
+	id, err := strconv.ParseInt(c.R.PathValue("id"), 10, 64)
 	if err != nil || id < 1 {
-		return 0, c.notFound()
+		return 0, c.NotFound()
 	}
 	return id, nil
 }
@@ -379,16 +379,16 @@ func (s *Server) getLog(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	lines, err := queryLogLines(c.db, `SELECT `+logColumns+` FROM `+logFrom+` WHERE l.id=?`, id)
+	lines, err := queryLogLines(c.DB, `SELECT `+logColumns+` FROM `+logFrom+` WHERE l.id=?`, id)
 	if err != nil {
 		return nil, err
 	}
 	if len(lines) == 0 {
-		return nil, c.notFound()
+		return nil, c.NotFound()
 	}
 	ln := lines[0]
 	var d logDeploy
-	err = c.db.QueryRow(`SELECT d.id,d.version_tag,d.at FROM deploys d JOIN services s ON s.id=d.service_id WHERE s.key=? AND d.at<=? ORDER BY d.at DESC,d.id DESC LIMIT 1`,
+	err = c.DB.QueryRow(`SELECT d.id,d.version_tag,d.at FROM deploys d JOIN services s ON s.id=d.service_id WHERE s.key=? AND d.at<=? ORDER BY d.at DESC,d.id DESC LIMIT 1`,
 		ln.Service.Key, stamp(time.UnixMilli(ln.Ts))).Scan(&d.ID, &d.VersionTag, &d.At)
 	if err == nil {
 		ln.Deploy = &d
@@ -405,16 +405,16 @@ func (s *Server) logContext(c *Ctx) (any, error) {
 		return nil, err
 	}
 	var host int64
-	if err = c.db.QueryRow(`SELECT host_id FROM logs WHERE id=?`, id).Scan(&host); err == sql.ErrNoRows {
-		return nil, c.notFound()
+	if err = c.DB.QueryRow(`SELECT host_id FROM logs WHERE id=?`, id).Scan(&host); err == sql.ErrNoRows {
+		return nil, c.NotFound()
 	} else if err != nil {
 		return nil, err
 	}
-	before, err := queryLogLines(c.db, `SELECT `+logColumns+` FROM `+logFrom+` WHERE l.host_id=? AND l.id<=? ORDER BY l.id DESC LIMIT 21`, host, id)
+	before, err := queryLogLines(c.DB, `SELECT `+logColumns+` FROM `+logFrom+` WHERE l.host_id=? AND l.id<=? ORDER BY l.id DESC LIMIT 21`, host, id)
 	if err != nil {
 		return nil, err
 	}
-	after, err := queryLogLines(c.db, `SELECT `+logColumns+` FROM `+logFrom+` WHERE l.host_id=? AND l.id>? ORDER BY l.id ASC LIMIT 20`, host, id)
+	after, err := queryLogLines(c.DB, `SELECT `+logColumns+` FROM `+logFrom+` WHERE l.host_id=? AND l.id>? ORDER BY l.id ASC LIMIT 20`, host, id)
 	if err != nil {
 		return nil, err
 	}
@@ -432,7 +432,7 @@ func (s *Server) traceLines(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	items, err := queryLogLines(c.db, `SELECT `+logColumns+` FROM `+logFrom+` WHERE l.trace_id=? ORDER BY l.id ASC LIMIT 500`, id)
+	items, err := queryLogLines(c.DB, `SELECT `+logColumns+` FROM `+logFrom+` WHERE l.trace_id=? ORDER BY l.id ASC LIMIT 500`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -444,7 +444,7 @@ func (s *Server) traceLines(c *Ctx) (any, error) {
 func (s *Server) tailLogs(c *Ctx) (any, error) {
 	l := &filter{}
 	after := c.millisParam(l, "after", -1)
-	src, err := loadLogSource(c.db)
+	src, err := loadLogSource(c.DB)
 	if err != nil {
 		return nil, err
 	}
@@ -453,7 +453,7 @@ func (s *Server) tailLogs(c *Ctx) (any, error) {
 		return nil, c.invalid(l.fields)
 	}
 	var newest sql.NullInt64
-	if err = c.db.QueryRow(`SELECT MAX(id) FROM logs`).Scan(&newest); err != nil {
+	if err = c.DB.QueryRow(`SELECT MAX(id) FROM logs`).Scan(&newest); err != nil {
 		return nil, err
 	}
 	if after < 0 {
@@ -466,7 +466,7 @@ func (s *Server) tailLogs(c *Ctx) (any, error) {
 	for _, cond := range conds {
 		where += " AND " + cond
 	}
-	items, err := queryLogLines(c.db, `SELECT `+logColumns+` FROM `+logFrom+` WHERE `+where+` ORDER BY l.id ASC LIMIT 200`, append([]any{after}, args...)...)
+	items, err := queryLogLines(c.DB, `SELECT `+logColumns+` FROM `+logFrom+` WHERE `+where+` ORDER BY l.id ASC LIMIT 200`, append([]any{after}, args...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -489,19 +489,19 @@ func (s *Server) exportLogs(c *Ctx) (any, error) {
 	var lines []LogLine
 	if !r.empty() {
 		cond, args := r.where()
-		lines, err = queryLogLines(c.db, `SELECT `+logColumns+` FROM `+logFrom+` WHERE `+cond+` ORDER BY l.id DESC LIMIT ?`, append(args, maxExportRows+1)...)
+		lines, err = queryLogLines(c.DB, `SELECT `+logColumns+` FROM `+logFrom+` WHERE `+cond+` ORDER BY l.id DESC LIMIT ?`, append(args, maxExportRows+1)...)
 		if err != nil {
 			return nil, err
 		}
 	}
-	if err = c.audit("export.csv", "log", "", "Exported log lines", map[string]any{"rows": min(len(lines), maxExportRows)}); err != nil {
+	if err = c.Audit("export.csv", "log", "", "Exported log lines", map[string]any{"rows": min(len(lines), maxExportRows)}); err != nil {
 		return nil, err
 	}
-	w := c.csvWriter("pulse-logs-"+c.now().UTC().Format("2006-01-02")+".csv",
-		[]string{c.say("Time", "Tid"), c.say("Level", "Nivå"), c.say("Service", "Tjeneste"), c.say("Host", "Vert"), c.say("Message", "Melding"), "Status", c.say("Duration (ms)", "Varighet (ms)"), c.say("Trace", "Sporing")})
+	w := c.csvWriter("pulse-logs-"+c.Now().UTC().Format("2006-01-02")+".csv",
+		[]string{c.Say("Time", "Tid"), c.Say("Level", "Nivå"), c.Say("Service", "Tjeneste"), c.Say("Host", "Vert"), c.Say("Message", "Melding"), "Status", c.Say("Duration (ms)", "Varighet (ms)"), c.Say("Trace", "Sporing")})
 	for i, ln := range lines {
 		if i == maxExportRows {
-			_ = w.Write([]string{c.say("Cut at "+strconv.Itoa(maxExportRows)+" rows.", "Kuttet ved "+strconv.Itoa(maxExportRows)+" rader.")})
+			_ = w.Write([]string{c.Say("Cut at "+strconv.Itoa(maxExportRows)+" rows.", "Kuttet ved "+strconv.Itoa(maxExportRows)+" rader.")})
 			break
 		}
 		status, duration, trace := "", "", ""

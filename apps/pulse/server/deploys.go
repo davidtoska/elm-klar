@@ -48,7 +48,7 @@ func scanDeploy(rows *sql.Rows) (any, error) {
 
 // listServiceDeploys is GET /services/:key/deploys, newest first by default.
 func (s *Server) listServiceDeploys(c *Ctx) (any, error) {
-	id, _, err := c.serviceID(c.r.PathValue("key"))
+	id, _, err := c.serviceID(c.R.PathValue("key"))
 	if err != nil {
 		return nil, err
 	}
@@ -58,7 +58,7 @@ func (s *Server) listServiceDeploys(c *Ctx) (any, error) {
 		Sort:  "at", Desc: true,
 	}
 	l.Where("d.service_id=?", id)
-	l.Search(c.q("q"), "d.version_tag", "d.commit_sha", "d.note", "u.name")
+	l.Search(c.Param("q"), "d.version_tag", "d.commit_sha", "d.note", "u.name")
 	if err = c.ruleList(l, deployFields); err != nil {
 		return nil, err
 	}

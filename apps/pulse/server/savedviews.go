@@ -17,9 +17,9 @@ var savedViewLists = []string{"incidents", "logs", "deploys"}
 const maxSavedViewsBody = 64 << 10
 
 func (c *Ctx) viewList() (string, error) {
-	list := c.r.PathValue("list")
+	list := c.R.PathValue("list")
 	if !slices.Contains(savedViewLists, list) {
-		return "", c.notFound()
+		return "", c.NotFound()
 	}
 	return list, nil
 }
@@ -46,14 +46,14 @@ func readViews(db DB, userID any, list string) ([]map[string]any, error) {
 }
 
 func (c *Ctx) allViews(list string) ([]map[string]any, error) {
-	shared, err := readViews(c.db, nil, list)
+	shared, err := readViews(c.DB, nil, list)
 	if err != nil {
 		return nil, err
 	}
 	for _, v := range shared {
 		v["isLocked"] = true
 	}
-	own, err := readViews(c.db, c.user.ID, list)
+	own, err := readViews(c.DB, c.User.ID, list)
 	if err != nil {
 		return nil, err
 	}
@@ -77,7 +77,7 @@ func (s *Server) putSavedViews(c *Ctx) (any, error) {
 		return nil, err
 	}
 	var in []map[string]any
-	if err = c.decode(&in); err != nil {
+	if err = c.Decode(&in); err != nil {
 		return nil, err
 	}
 	fields := map[string]string{}
@@ -87,7 +87,7 @@ func (s *Server) putSavedViews(c *Ctx) (any, error) {
 			continue
 		}
 		if name, _ := v["name"].(string); strings.TrimSpace(name) == "" {
-			fields["views."+strconv.Itoa(i)+".name"] = c.say("Enter a name.", "Skriv inn et navn.")
+			fields["views."+strconv.Itoa(i)+".name"] = c.Say("Enter a name.", "Skriv inn et navn.")
 		}
 		own = append(own, v)
 	}
@@ -99,13 +99,13 @@ func (s *Server) putSavedViews(c *Ctx) (any, error) {
 		return nil, err
 	}
 	if len(raw) > maxSavedViewsBody {
-		return nil, c.fail(413, "payloadTooLarge", "Saved views may take 64 KiB at most.", "Lagrede visninger kan være høyst 64 KiB.")
+		return nil, c.Fail(413, "payloadTooLarge", "Saved views may take 64 KiB at most.", "Lagrede visninger kan være høyst 64 KiB.")
 	}
-	if _, err = c.db.Exec(`INSERT INTO saved_views(user_id,list,json,updated_at) VALUES(?,?,?,?) ON CONFLICT(user_id,list) DO UPDATE SET json=excluded.json,updated_at=excluded.updated_at`,
-		c.user.ID, list, string(raw), stamp(c.now())); err != nil {
+	if _, err = c.DB.Exec(`INSERT INTO saved_views(user_id,list,json,updated_at) VALUES(?,?,?,?) ON CONFLICT(user_id,list) DO UPDATE SET json=excluded.json,updated_at=excluded.updated_at`,
+		c.User.ID, list, string(raw), stamp(c.Now())); err != nil {
 		return nil, err
 	}
-	if err = c.audit("savedView.update", "savedView", list, "Saved the views of "+list, nil); err != nil {
+	if err = c.Audit("savedView.update", "savedView", list, "Saved the views of "+list, nil); err != nil {
 		return nil, err
 	}
 	return c.allViews(list)

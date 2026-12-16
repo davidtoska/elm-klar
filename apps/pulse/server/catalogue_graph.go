@@ -93,9 +93,9 @@ func expand(db DB, id int64, down bool, depth int, budget *int) ([]*depNode, boo
 
 // serviceID finds a live service by key.
 func (c *Ctx) serviceID(key string) (id int64, name string, err error) {
-	err = c.db.QueryRow(`SELECT id,name FROM services WHERE key=?`, key).Scan(&id, &name)
+	err = c.DB.QueryRow(`SELECT id,name FROM services WHERE key=?`, key).Scan(&id, &name)
 	if errors.Is(err, sql.ErrNoRows) {
-		err = c.notFound()
+		err = c.NotFound()
 	}
 	return
 }
@@ -103,23 +103,23 @@ func (c *Ctx) serviceID(key string) (id int64, name string, err error) {
 // getDependencies is GET /services/:key/dependencies?direction=down|up&depth=1-5: the children of
 // the service in the dependency tree, a level at a time unless asked for more.
 func (s *Server) getDependencies(c *Ctx) (any, error) {
-	id, name, err := c.serviceID(c.r.PathValue("key"))
+	id, name, err := c.serviceID(c.R.PathValue("key"))
 	if err != nil {
 		return nil, err
 	}
 	f := map[string]string{}
-	direction := c.q("direction")
+	direction := c.Param("direction")
 	if direction == "" {
 		direction = "down"
 	}
 	if direction != "down" && direction != "up" {
-		f["direction"] = c.say("Use down (what it depends on) or up (what depends on it).", "Bruk down (det den avhenger av) eller up (det som avhenger av den).")
+		f["direction"] = c.Say("Use down (what it depends on) or up (what depends on it).", "Bruk down (det den avhenger av) eller up (det som avhenger av den).")
 	}
 	depth := 1
-	if v := c.q("depth"); v != "" {
+	if v := c.Param("depth"); v != "" {
 		n, e := strconv.Atoi(v)
 		if e != nil || n < 1 || n > 5 {
-			f["depth"] = c.say("Use a whole number from 1 to 5.", "Bruk et helt tall fra 1 til 5.")
+			f["depth"] = c.Say("Use a whole number from 1 to 5.", "Bruk et helt tall fra 1 til 5.")
 		} else {
 			depth = n
 		}
@@ -128,11 +128,11 @@ func (s *Server) getDependencies(c *Ctx) (any, error) {
 		return nil, c.invalid(f)
 	}
 	budget := maxTreeNodes
-	kids, truncated, err := expand(c.db, id, direction == "down", depth, &budget)
+	kids, truncated, err := expand(c.DB, id, direction == "down", depth, &budget)
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"key": c.r.PathValue("key"), "name": name, "direction": direction, "depth": depth, "children": kids, "truncated": truncated}, nil
+	return map[string]any{"key": c.R.PathValue("key"), "name": name, "direction": direction, "depth": depth, "children": kids, "truncated": truncated}, nil
 }
 
 type impactRow struct {
@@ -147,11 +147,11 @@ type impactRow struct {
 // getImpact is GET /services/:key/impact: every service that depends on this one, directly or
 // through others, with the fewest hops to it.
 func (s *Server) getImpact(c *Ctx) (any, error) {
-	id, name, err := c.serviceID(c.r.PathValue("key"))
+	id, name, err := c.serviceID(c.R.PathValue("key"))
 	if err != nil {
 		return nil, err
 	}
-	rows, err := c.db.Query(`WITH RECURSIVE up(id, hops) AS (
+	rows, err := c.DB.Query(`WITH RECURSIVE up(id, hops) AS (
   SELECT service_id,1 FROM service_dependencies WHERE depends_on_id=?
   UNION
   SELECT d.service_id, up.hops+1 FROM service_dependencies d JOIN up ON d.depends_on_id=up.id WHERE up.hops<12)
@@ -170,5 +170,5 @@ WHERE s.archived_at IS NULL GROUP BY s.id ORDER BY hops, s.tier, s.name`, id)
 		}
 		items = append(items, r)
 	}
-	return map[string]any{"key": c.r.PathValue("key"), "name": name, "total": len(items), "items": items}, rows.Err()
+	return map[string]any{"key": c.R.PathValue("key"), "name": name, "total": len(items), "items": items}, rows.Err()
 }
