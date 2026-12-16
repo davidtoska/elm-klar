@@ -102,7 +102,7 @@ Format: what, where, workaround. Nothing in the library was changed.
     `/periods` and `/audit` draw elements with `id=""`. The app passes no id or label to these, so the
     parts draw them. The first run's markup is printed by the test; the entries below say which part
     once the test names it. Workaround: the sweep skips `id=""` and reports the nameless buttons.
-14. **`ServerList.fromQueryString` on a state that has never asked is the only way to start a list at
+14. **(Closed in RA, B20: the library answers the address it wrote with no request; `ListKit.written` and its guards are gone, browser 20/20 twice.)** `ServerList.fromQueryString` on a state that has never asked is the only way to start a list at
     an address.** It works (the state asks once and `toQueryString` writes the address back), but the
     page must call it on every address change and write the address only when the step asks, or the
     address and the list loop. Workaround: `Page.ListKit.follow` writes the address only for a step

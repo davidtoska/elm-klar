@@ -16,7 +16,7 @@ import Test exposing (Test, describe, test)
 
 failure : Int -> Api.Failure
 failure status =
-    { status = status, code = "x", message = "", fields = Dict.fromList [ ( "name", "Name is required" ) ] }
+    { status = status, code = "x", message = "", fields = Dict.fromList [ ( "name", "Name is required" ) ], body = Encode.null }
 
 
 sessionText : String

@@ -118,8 +118,9 @@ view settings model =
             Settings.locale doc
 
         combined =
-            Remote.map2 (\( i, c ) co -> ( i, c.customer, co ))
-                (Remote.map2 Tuple.pair model.invoice model.customer)
+            Remote.map3 (\i c co -> ( i, c.customer, co ))
+                model.invoice
+                model.customer
                 model.company
     in
     Html.div [ Attributes.class "print-page" ]

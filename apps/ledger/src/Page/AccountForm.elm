@@ -472,10 +472,18 @@ update settings msg model =
                         ( model, Cmd.none, Unauthorized )
 
                     else if failure.status == 409 then
-                        ( { model | form = state, keys = keys, latest = Remote.refresh model.latest }
-                        , Cmd.batch [ Cmd.map FormMsg cmd, latestCmd model.id ]
-                        , NoEffect
-                        )
+                        case Api.current Api.Accounts.accountDecoder failure of
+                            Just theirs ->
+                                ( { model | form = state, keys = keys, latest = Remote.settle (Remote.refresh model.latest) (Ok theirs) }
+                                , Cmd.map FormMsg cmd
+                                , NoEffect
+                                )
+
+                            Nothing ->
+                                ( { model | form = state, keys = keys, latest = Remote.refresh model.latest }
+                                , Cmd.batch [ Cmd.map FormMsg cmd, latestCmd model.id ]
+                                , NoEffect
+                                )
 
                     else
                         ( withOutside settings { model | form = state, keys = keys, parentProblem = Dict.get "parentId" failure.fields }

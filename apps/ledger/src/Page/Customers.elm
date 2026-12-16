@@ -109,10 +109,7 @@ enter seed query start =
                 _ ->
                     ( synced, Cmd.none )
     in
-    if wanted == model.filters && ListKit.written (params wanted) query model.list then
-        ( withViews, viewsCmd, NoEffect )
-
-    else if List.isEmpty step.requests && wanted /= model.filters then
+    if List.isEmpty step.requests && wanted /= model.filters then
         follow withViews (ServerList.refresh model.list) |> withCmd viewsCmd
 
     else

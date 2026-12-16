@@ -149,23 +149,19 @@ enterAgain query model =
         changed =
             wanted /= model.filters || (Remote.toMaybe model.stats |> Maybe.map (\_ -> False) |> Maybe.withDefault True)
     in
-    if wanted == model.filters && ListKit.written (params wanted) query model.list then
-        ( model, Cmd.none, NoEffect )
+    let
+        ( next, cmd, effect ) =
+            if List.isEmpty step.requests && wanted /= model.filters then
+                follow synced (ServerList.refresh model.list)
+
+            else
+                follow synced step
+    in
+    if changed then
+        ( { next | stats = Remote.refresh next.stats }, Cmd.batch [ cmd, statsCmd next ], effect )
 
     else
-        let
-            ( next, cmd, effect ) =
-                if List.isEmpty step.requests && wanted /= model.filters then
-                    follow synced (ServerList.refresh model.list)
-
-                else
-                    follow synced step
-        in
-        if changed then
-            ( { next | stats = Remote.refresh next.stats }, Cmd.batch [ cmd, statsCmd next ], effect )
-
-        else
-            ( next, cmd, effect )
+        ( next, cmd, effect )
 
 
 statsCmd : Model -> Cmd Msg
