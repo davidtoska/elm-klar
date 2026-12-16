@@ -9,10 +9,11 @@ Status: slices S1 to S6 (S5: path routes, pages with their own state behind a `C
 user on the server and in `localStorage` so the sign-in page already speaks the person's language, one exit for a lost
 session (401) that returns to the asked address, demo users on the sign-in page from `/api/demo-users`, theme plum,
 browser cases C2, C2b, C3, C9, C10). The Go server is complete for the specified API; the Elm client has
-sign-in, the shell, dashboard counts, the ticket list, the ticket detail with its edit form and
-CSAT, the new ticket form, customers and organisations (list and detail), settings, and (S4) My queue with keyboard triage
+sign-in, the shell, dashboard counts, the ticket list, the ticket detail with its properties column (S15), the new ticket form, customers and organisations (list and detail), settings, and (S4) My queue with keyboard triage
 (`j`/`k`, `a` take, `s` next status, `o` open, `g q` go to the queue), saved views, macros, SLA policies
 and the audit log (the last three for team leads). Dashboard charts and the command palette (`Ctrl+K`) are next.
+
+S15 (properties): the ticket page has a properties column where status, priority, type, queue, assignee, tags and followers are each saved as they change, with Undo in a toast and, on a version conflict, an inline choice between keeping mine and taking the current value; customer and organisation cards; History (the audit trail) and Related (same customer, same organisation) tabs; the rating is shown read-only.
 
 S16 (collision): a banner names who else is on the ticket and who has a draft; a reply sent after new activity opens a review state with the new messages above the kept draft (Review, Send anyway); the demo menu can put Jonas on a ticket or make the customer reply.
 
@@ -70,6 +71,8 @@ per demo user (demo mode only). Seed text is English.
 
 ## API contract (COMMON 1.5 to 1.13)
 
+S15 (properties): `GET /api/tickets/{id}` also carries `followers` (`id`, `name`) and `orgRelated` (the newest five tickets of the organisation from other customers, as far as I may see them); `POST /api/tickets/{id}/followers` `{userIds}` (`ticket.update`, queue membership; active colleagues only, else 422 on `userIds`) replaces the followers and writes one audit row. Each property is saved on change through `PUT /api/tickets/{id}` with `version`; a stale save is 409 `conflict` with `current`. The agent-entered rating route (`POST /api/tickets/{id}/csat`) is gone: the rating is read-only on the ticket.
+
 S16 (collision): `GET /api/tickets/{id}/presence?mode=viewing|replying` (`ticket.read`) records me for 30 s in memory and lists the others (`userId`, `name`, `mode`, `draftAt`); `POST /api/tickets/{id}/messages` takes `lastMessageId` and `force` and answers 409 `newActivity` with `current: { messages, lastMessageId }`; with `--demo`: `POST /api/demo/customer-reply` `{ticketId}` and `POST /api/demo/presence` `{ticketId,userId,mode,seconds}` (`demo.simulate`), and `GET /api/demo-users` carries `id`. Without `--demo` these answer 404.
 S14 (conversation): `GET /api/tickets/{id}` holds the last 50 messages (`via`, `macroId`), `earlier` (how many before them), `allowed` (`reply`, `note`, `macro`, `update`: `ok` and the `reason` when not) and my `draft`; `GET /api/tickets/{id}/messages?before=<id>` the 50 before; `POST /api/tickets/{id}/messages` takes `status`, `waitingOn`, `topicId`, `macroId` (the macro's status, priority, tag and assignment apply with the reply) and deletes my draft; `PUT /api/tickets/{id}/draft` (`ticket.reply`, body up to 20 000, empty deletes); `POST /api/tickets/{id}/macros/{macro}` with `{"preview": true}` answers the rendered body, its language, the customer's language and the changes, and writes nothing.
 
@@ -114,7 +117,7 @@ One test seeds the full 10 500 tickets twice and takes about half a minute on a 
               Api/Tickets.elm Api/Session.elm (decoders)
               Copy.elm Copy/Session.elm Copy/Customers.elm Copy/NewTicket.elm (English and Norwegian) Fmt.elm Options.elm
     src/Page/ SignIn Tickets Ticket (own state, update and Out) Dashboard Settings NotFound Customers Organisations
-              NewTicket TicketEdit MyQueue Views Macros Sla Audit
+              NewTicket Ticket/Properties Ticket/Facts MyQueue Views Macros Sla Audit
     routes    /, /tickets, /tickets/12, /tickets?status=..., /customers, /organisations, /queue, /settings ...
               the server answers index.html for every path that is neither /api/ nor a file
     public/   index.html boot.js (flags: seed, language, preferences from localStorage `helpdesk.preferences`; the
