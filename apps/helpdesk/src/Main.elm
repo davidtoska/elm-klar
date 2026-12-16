@@ -18,6 +18,7 @@ import Copy.Session as Copy
 import Json.Decode as D
 import Json.Encode as E
 import Klar.AppShell as AppShell
+import Klar.LeaveGuard as LeaveGuard exposing (Answer(..), Change(..))
 import Klar.Locale as Locale
 import Klar.Menu as Menu
 import Klar.Remote as Remote
@@ -25,20 +26,21 @@ import Klar.Settings as Settings
 import Klar.Shortcut as Shortcut
 import Klar.Theme as Theme
 import Page.Audit
+import Page.CustomerForm
 import Page.Customers
 import Page.Macros
 import Page.MyQueue
-import Page.NewTicket
 import Page.Organisations
 import Page.SignIn
 import Page.Sla
 import Page.Ticket
+import Page.TicketNew
 import Page.Tickets
 import Page.Views
 import Route exposing (Route(..))
 import Task
 import Time
-import Types exposing (Flags, Model, Msg(..), Session(..), densityFromKey, freshKey, modeFromKey, seed, withUser)
+import Types exposing (Flags, Model, Msg(..), Session(..), Source(..), densityFromKey, freshKey, modeFromKey, seed, withUser)
 import Url exposing (Url)
 import View exposing (canDo, context, currentUser, locale, navigation, shortcuts)
 
@@ -53,7 +55,7 @@ main =
         , update = update
         , view = View.view
         , subscriptions = subscriptions
-        , onUrlRequest = AppShell.onUrlRequest ShellMsg
+        , onUrlRequest = LinkClicked
         , onUrlChange = AppShell.onUrlChange ShellMsg
         }
 
@@ -96,7 +98,9 @@ init flags url key =
       , views = Page.Views.init
       , audit = Page.Audit.init
       , shortcuts = Shortcut.init
-      , newTicket = Page.NewTicket.init Locale.en
+      , newTicket = Page.TicketNew.init Locale.en
+      , customerForm = Page.CustomerForm.init Locale.en
+      , guard = LeaveGuard.initAt "leave-dialog" key Route.fromUrl url
       , notice = Nothing
       , pageSeed = flags.seed
       , writes = 0
@@ -185,9 +189,15 @@ loadAllowed user model =
         NewTicket ->
             let
                 ( newTicket, cmd ) =
-                    Page.NewTicket.open l model.newTicket
+                    Page.TicketNew.open l model.newTicket
             in
             ( { model | newTicket = newTicket }, Cmd.map NewTicketMsg cmd )
+
+        CustomerNew ->
+            openCustomerForm Page.CustomerForm.New model
+
+        CustomerEdit id ->
+            openCustomerForm (Page.CustomerForm.Edit id) model
 
         Customers query ->
             fromCustomers (Page.Customers.openList l query model.customers) model
@@ -209,11 +219,50 @@ loadAllowed user model =
 -- WHAT A PAGE ANSWERS
 
 
+openCustomerForm : Page.CustomerForm.Target -> Model -> ( Model, Cmd Msg )
+openCustomerForm target model =
+    let
+        ( customerForm, cmd ) =
+            Page.CustomerForm.open (locale model) target model.customerForm
+    in
+    ( { model | customerForm = customerForm }, Cmd.map CustomerFormMsg cmd )
+
+
+{-| The guard knows which forms hold unsaved work: asked after every message of a form page,
+and reset to clean when the person gave the work up (see the "Leave" branch).
+-}
+syncGuard : Model -> Model
+syncGuard model =
+    { model
+        | guard =
+            model.guard
+                |> LeaveGuard.setDirty TicketFormSource (Page.TicketNew.isDirty model.newTicket)
+                |> LeaveGuard.setDirty CustomerFormSource (Page.CustomerForm.isDirty model.customerForm)
+    }
+
+
+{-| Go to a page of the application, asking first when a form holds unsaved work.
+-}
+goGuarded : Route -> Model -> ( Model, Cmd Msg )
+goGuarded route model =
+    case LeaveGuard.request route model.guard of
+        Proceed target ->
+            ( model, Nav.pushUrl model.key (Route.href target) )
+
+        Hold guard cmd ->
+            ( { model | guard = guard }, Cmd.map GuardMsg cmd )
+
+
 {-| The session is gone: sign-in screen, and the page's own command still runs.
 -}
 withExpiry : Cmd Msg -> Model -> ( Model, Cmd Msg )
 withExpiry cmd model =
-    ( resetSession (Just (Copy.signedOutNotice (locale model))) model, cmd )
+    let
+        reset =
+            resetSession (Just (Copy.signedOutNotice (locale model))) model
+    in
+    -- A form someone was filling in is kept: after signing in again the draft is still there.
+    ( { reset | newTicket = model.newTicket, customerForm = model.customerForm }, cmd )
 
 
 {-| A page of the older kind answers `Stay` or `Expired`.
@@ -325,14 +374,35 @@ fromOrganisations ( state, cmd, out ) model =
             staying (out == Page.Organisations.Expired) (Cmd.map OrganisationsMsg cmd) { model | organisations = state }
 
 
-fromNewTicket : ( Page.NewTicket.State, Cmd Page.NewTicket.Msg, Page.NewTicket.Out ) -> Model -> ( Model, Cmd Msg )
-fromNewTicket ( state, cmd, out ) model =
+fromNewTicket : ( Page.TicketNew.State, Cmd Page.TicketNew.Msg, Page.TicketNew.Out ) -> Model -> ( Model, Cmd Msg )
+fromNewTicket ( state, cmd, out ) model0 =
+    let
+        model =
+            syncGuard { model0 | newTicket = state }
+    in
     case out of
-        Page.NewTicket.Created id ->
-            following (Just (Context.Go (Ticket id))) (Cmd.map NewTicketMsg cmd) { model | newTicket = state }
+        Page.TicketNew.Created id ->
+            following (Just (Context.Go (Ticket id))) (Cmd.map NewTicketMsg cmd) model
 
         _ ->
-            staying (out == Page.NewTicket.Expired) (Cmd.map NewTicketMsg cmd) { model | newTicket = state }
+            staying (out == Page.TicketNew.Expired) (Cmd.map NewTicketMsg cmd) model
+
+
+fromCustomerForm : ( Page.CustomerForm.State, Cmd Page.CustomerForm.Msg, Page.CustomerForm.Out ) -> Model -> ( Model, Cmd Msg )
+fromCustomerForm ( state, cmd, out ) model0 =
+    let
+        model =
+            syncGuard { model0 | customerForm = state }
+    in
+    case out of
+        Page.CustomerForm.Done customer ->
+            following (Just (Context.Go (Customer customer.id))) (Cmd.map CustomerFormMsg cmd) model
+
+        Page.CustomerForm.Expired ->
+            staying True (Cmd.map CustomerFormMsg cmd) model
+
+        _ ->
+            ( model, Cmd.map CustomerFormMsg cmd )
 
 
 
@@ -355,7 +425,8 @@ resetSession notice model =
         , audit = Page.Audit.init
         , organisations = Page.Organisations.init
         , writes = model.writes + 1
-        , newTicket = Page.NewTicket.init (locale model)
+        , newTicket = Page.TicketNew.init (locale model)
+        , customerForm = Page.CustomerForm.init (locale model)
     }
 
 
@@ -419,7 +490,52 @@ update msg model =
             ( model, Cmd.none )
 
         Go route ->
-            ( model, Nav.pushUrl model.key (Route.href route) )
+            goGuarded route model
+
+        LinkClicked (Browser.Internal url) ->
+            case LeaveGuard.request (Route.fromUrl url) model.guard of
+                Proceed _ ->
+                    followLink (Browser.Internal url) model
+
+                Hold guard cmd ->
+                    ( { model | guard = guard }, Cmd.map GuardMsg cmd )
+
+        LinkClicked request ->
+            followLink request model
+
+        GuardMsg inner ->
+            let
+                givenUp =
+                    LeaveGuard.dirtySources model.guard
+
+                ( guard, cmd, decision ) =
+                    LeaveGuard.update inner model.guard
+
+                next =
+                    { model | guard = guard }
+            in
+            case decision of
+                Just answer ->
+                    -- "Leave": the work is given up here, then the page the person chose is shown.
+                    ( { next
+                        | newTicket =
+                            if List.member TicketFormSource givenUp then
+                                Page.TicketNew.init l
+
+                            else
+                                next.newTicket
+                        , customerForm =
+                            if List.member CustomerFormSource givenUp then
+                                Page.CustomerForm.init l
+
+                            else
+                                next.customerForm
+                      }
+                    , Cmd.batch [ Cmd.map GuardMsg cmd, LeaveGuard.follow Route.href answer guard ]
+                    )
+
+                Nothing ->
+                    ( next, Cmd.map GuardMsg cmd )
 
         ShellMsg inner ->
             let
@@ -432,10 +548,25 @@ update msg model =
             case address of
                 Just url ->
                     let
-                        ( entered, more ) =
-                            enter (Route.fromUrl url) next
+                        ( guard, guardCmd, change ) =
+                            LeaveGuard.onUrlChange Route.fromUrl url model.guard
+
+                        held =
+                            { next | guard = guard }
+
+                        shellCmds more =
+                            Cmd.batch [ Cmd.map ShellMsg cmd, Cmd.map GuardMsg guardCmd, more ]
                     in
-                    ( entered, Cmd.batch [ Cmd.map ShellMsg cmd, more ] )
+                    case change of
+                        Unchanged ->
+                            ( held, shellCmds Cmd.none )
+
+                        _ ->
+                            let
+                                ( entered, more ) =
+                                    enter (Route.fromUrl url) held
+                            in
+                            ( entered, shellCmds more )
 
                 Nothing ->
                     ( next, Cmd.map ShellMsg cmd )
@@ -587,7 +718,10 @@ update msg model =
                     ( next, Cmd.none )
 
         NewTicketMsg inner ->
-            fromNewTicket (Page.NewTicket.update l (seed model) inner model.newTicket) model
+            fromNewTicket (Page.TicketNew.update l (seed model) inner model.newTicket) model
+
+        CustomerFormMsg inner ->
+            fromCustomerForm (Page.CustomerForm.update l (seed model) inner model.customerForm) model
 
         GotDashboard result ->
             let
@@ -621,6 +755,15 @@ update msg model =
 
         DismissNotice ->
             ( { model | notice = Nothing }, Cmd.none )
+
+
+followLink : Browser.UrlRequest -> Model -> ( Model, Cmd Msg )
+followLink request model =
+    let
+        ( shell, cmd ) =
+            AppShell.follow request model.shell
+    in
+    ( { model | shell = shell }, Cmd.map ShellMsg cmd )
 
 
 {-| A change of language, mode or density: kept in `localStorage` at once and sent to the

@@ -18,18 +18,22 @@ type Customer struct {
 	CreatedAt moment `json:"createdAt"`
 	Tickets   int    `json:"tickets"`
 	Open      int    `json:"open"`
+	Notes     string `json:"notes"`
+	Blocked   bool   `json:"blocked"`
+	Version   int    `json:"version"`
 }
 
 // customerColumns counts only the tickets the user may see (vis, over the alias t).
 func customerColumns(vis string) string {
 	return `SELECT cu.id,cu.org_id,o.name,cu.name,cu.email,cu.phone,cu.language,cu.created_at,
  (SELECT COUNT(*) FROM tickets t WHERE t.customer_id=cu.id AND ` + vis + `),
- (SELECT COUNT(*) FROM tickets t WHERE t.customer_id=cu.id AND t.status IN ('new','open','pending') AND ` + vis + `) FROM customers cu JOIN organisations o ON o.id=cu.org_id `
+ (SELECT COUNT(*) FROM tickets t WHERE t.customer_id=cu.id AND t.status IN ('new','open','pending') AND ` + vis + `),
+ cu.notes,cu.blocked,cu.version FROM customers cu JOIN organisations o ON o.id=cu.org_id `
 }
 
 func scanCustomer(row scanner) (Customer, error) {
 	var cu Customer
-	err := row.Scan(&cu.ID, &cu.OrgID, &cu.Org, &cu.Name, &cu.Email, &cu.Phone, &cu.Language, &cu.CreatedAt, &cu.Tickets, &cu.Open)
+	err := row.Scan(&cu.ID, &cu.OrgID, &cu.Org, &cu.Name, &cu.Email, &cu.Phone, &cu.Language, &cu.CreatedAt, &cu.Tickets, &cu.Open, &cu.Notes, &cu.Blocked, &cu.Version)
 	return cu, err
 }
 

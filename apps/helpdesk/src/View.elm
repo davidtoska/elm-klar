@@ -17,6 +17,7 @@ import Klar.AppShell as AppShell
 import Klar.Icon as Icon
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Layout as Layout
+import Klar.LeaveGuard as LeaveGuard
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Menu as Menu
 import Klar.Overlay as Overlay
@@ -25,11 +26,11 @@ import Klar.Shortcut as Shortcut
 import Klar.SideNav as SideNav
 import Klar.Text as Text
 import Page.Audit
+import Page.CustomerForm
 import Page.Customers
 import Page.Dashboard
 import Page.Macros
 import Page.MyQueue
-import Page.NewTicket
 import Page.NoAccess
 import Page.NotFound
 import Page.Organisations
@@ -37,6 +38,7 @@ import Page.Settings
 import Page.SignIn
 import Page.Sla
 import Page.Ticket
+import Page.TicketNew
 import Page.Tickets
 import Page.Views
 import Route exposing (Route(..))
@@ -262,15 +264,20 @@ shellView model user =
         , AppShell.shortcuts (Shortcut.listen ShortcutMsg (shortcuts model) model.shortcuts)
         , AppShell.contentMaxWidth 1400
         , AppShell.overlays
-            (case model.route of
-                Tickets _ ->
-                    Page.Tickets.overlays model.settings model.tickets |> List.map (Overlay.map TicketsMsg)
+            (LeaveGuard.view GuardMsg [ LeaveGuard.settings model.settings ] model.guard
+                :: (case model.route of
+                        Tickets _ ->
+                            Page.Tickets.overlays model.settings model.tickets |> List.map (Overlay.map TicketsMsg)
 
-                Ticket _ ->
-                    Page.Ticket.overlays model.settings model.ticket |> List.map (Overlay.map TicketMsg)
+                        Ticket _ ->
+                            Page.Ticket.overlays model.settings model.ticket |> List.map (Overlay.map TicketMsg)
 
-                _ ->
-                    []
+                        NewTicket ->
+                            Page.TicketNew.overlays model.settings { canBlock = canDo model "customer.block" } model.newTicket |> List.map (Overlay.map NewTicketMsg)
+
+                        _ ->
+                            []
+                   )
             )
         ]
         [ page model user ]
@@ -357,13 +364,19 @@ allowedPage model user =
             Page.Dashboard.view (context model user) model.dashboard RetryDashboard
 
         NewTicket ->
-            Page.NewTicket.view model.settings model.newTicket |> Html.map NewTicketMsg
+            Page.TicketNew.view model.settings model.newTicket |> Html.map NewTicketMsg
+
+        CustomerNew ->
+            Page.CustomerForm.view model.settings { canBlock = canDo model "customer.block", dialog = False } model.customerForm |> Html.map CustomerFormMsg
+
+        CustomerEdit _ ->
+            Page.CustomerForm.view model.settings { canBlock = canDo model "customer.block", dialog = False } model.customerForm |> Html.map CustomerFormMsg
 
         Customers _ ->
-            Page.Customers.viewList model.settings model.customers |> Html.map CustomersMsg
+            Page.Customers.viewList model.settings (canDo model "customer.write") model.customers |> Html.map CustomersMsg
 
         Customer _ ->
-            Page.Customers.viewDetail model.settings model.customers |> Html.map CustomersMsg
+            Page.Customers.viewDetail model.settings (canDo model "customer.write") model.customers |> Html.map CustomersMsg
 
         Organisations _ ->
             Page.Organisations.viewList model.settings model.organisations |> Html.map OrganisationsMsg

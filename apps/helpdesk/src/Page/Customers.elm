@@ -7,6 +7,7 @@ customer detail with its tickets.
 import Api
 import Api.Tickets as Api
 import Copy
+import Copy.CustomerForm as Text
 import Copy.Customers as Copy
 import Copy.Session as Copy
 import Fmt
@@ -197,8 +198,8 @@ unauthorized error =
 -- VIEW
 
 
-viewList : Settings -> State -> Html Msg
-viewList settings state =
+viewList : Settings -> Bool -> State -> Html Msg
+viewList settings canWrite state =
     let
         l =
             Settings.locale settings
@@ -210,6 +211,13 @@ viewList settings state =
                 (ServerList.total state.list
                     |> Maybe.map (\total -> [ Badge.status Theme.Neutral (String.fromInt total) ])
                     |> Maybe.withDefault []
+                )
+            , PageHeader.actions
+                (if canWrite then
+                    [ Html.a [ Attr.id "customer-new", Attr.href (Route.href Route.CustomerNew) ] [ Html.text (Text.newCustomerTitle l) ] ]
+
+                 else
+                    []
                 )
             ]
         , ServerList.viewTable ListMsg
@@ -250,8 +258,8 @@ columns settings =
     ]
 
 
-viewDetail : Settings -> State -> Html Msg
-viewDetail settings state =
+viewDetail : Settings -> Bool -> State -> Html Msg
+viewDetail settings canWrite state =
     let
         l =
             Settings.locale settings
@@ -260,7 +268,17 @@ viewDetail settings state =
             Remote.toMaybe state.customer |> Maybe.map .name |> Maybe.withDefault (Route.title l (Route.Customer state.id))
     in
     Layout.stack [ Layout.gap 16 ]
-        [ PageHeader.view [ PageHeader.title title, PageHeader.backLink { href = Route.href (Route.Customers ""), label = Copy.backToCustomers l } ]
+        [ PageHeader.view
+            [ PageHeader.title title
+            , PageHeader.backLink { href = Route.href (Route.Customers ""), label = Copy.backToCustomers l }
+            , PageHeader.actions
+                (if canWrite then
+                    [ Html.a [ Attr.id "customer-edit", Attr.href (Route.href (Route.CustomerEdit state.id)) ] [ Html.text (Text.editCustomer l) ] ]
+
+                 else
+                    []
+                )
+            ]
         , Layout.stack [ Layout.gap 16, Layout.id "customer-body" ]
             (RemoteView.view
                 [ RemoteView.onRetry Retry, RemoteView.id "customer-region", RemoteView.loadingLabel (Copy.loadingCustomer l), RemoteView.settings settings ]

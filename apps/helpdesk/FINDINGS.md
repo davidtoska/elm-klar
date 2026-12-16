@@ -254,3 +254,10 @@ where, and the application workaround.
 - Select (and Cascader) send more than one message for one choice; a second save from the same choice 409'd itself. The page ignores changes while a save is on its way.
 - Not done: the subject is no longer editable (no field in the plan's list); History shows the audit trail only (no `ticket_events` merge); the status machine's pending move always waits on the customer (the header has the vendor button); followers' Undo is a second POST.
 - KLAR GAP (small, existing): a Select in a `Form.Spec` form still gives wrapper and combobox the same id (`ticket-props-priority`); the browser file's KNOWN regex covers `ticket-props-`.
+
+## Slice S17 (new ticket and customer forms, 16 Dec 2026)
+
+- LeaveGuard with AppShell works as documented; `onUrlChange` answering `Unchanged` means the app must not re-enter the page (a Back press held by the question). Cost: a click on the nav entry of the page already shown no longer re-enters it.
+- `Select.Option` has no accessor for its id or label, so a page that needs the label of a chosen option keeps its own list (`knownOrgs`, `known` customers).
+- `klar-lint` h1-inside-remote is a text heuristic: a function that contains both `RemoteView.view` and `PageHeader.view` is flagged even when the header is outside; the remote part was moved into its own function.
+- A form kept across a lost session needs the app to keep the page state through `resetSession`; no library help.

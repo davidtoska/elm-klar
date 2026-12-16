@@ -945,3 +945,125 @@ test('P2 Conflict: a change made through the API shows the alert with both choic
   assert.equal(now.priority, 'high', 'my change was saved on the new version');
   assert.deepEqual(problems(page, /status of 409.*\/api\/tickets\/\d+|status of 401/), []);
 });
+
+// ---- S17: the customer form and the new ticket form ----
+
+// Opens the select labelled `label` and clicks the option that starts with `text`.
+async function pick(label, text) {
+  await page.evaluate(`(() => { const l = Array.from(document.querySelectorAll('label')).find(x => x.textContent.trim().startsWith(${JSON.stringify(label)})); const c = l.control || document.getElementById(l.htmlFor); c.click(); })()`);
+  await page.wait(`Array.from(document.querySelectorAll('[role=option]')).some(e => e.textContent.trim().startsWith(${JSON.stringify(text)}))`, `the option ${text} of ${label}`);
+  await page.evaluate(`Array.from(document.querySelectorAll('[role=option]')).find(e => e.textContent.trim().startsWith(${JSON.stringify(text)})).click()`);
+}
+
+async function adminCookie() {
+  return sessionCookie(server.url, ADMIN.email, ADMIN.password);
+}
+
+test('C5 Create customer: empty form shows messages, a duplicate email lands on its field, success is in the list and the API', { timeout: 90000 }, async () => {
+  page.errors.length = 0;
+  const cookie = await adminCookie();
+  const before = (await api(server.url, cookie, 'GET', '/api/customers?pageSize=1')).body;
+  const existing = before.items[0];
+  await signInAt('/customers/new', ADMIN, 'New customer');
+  await page.wait('!!document.querySelector("#customer-submit")', 'the form');
+  await page.click('#customer-submit');
+  await page.wait('document.querySelectorAll("#customer-form [aria-invalid=true]").length >= 2', 'field messages after an empty submit');
+  await fill(page, 'Name', 'C5 Nordlys AS');
+  await fill(page, 'Email', existing.email);
+  await pick('Organisation', '');
+  await page.click('#customer-submit');
+  await page.wait('document.body.innerText.includes("Another customer has this email address.")', 'the duplicate message on the email field');
+  assert.equal(await page.evaluate('location.pathname'), '/customers/new', 'still on the form');
+  await fill(page, 'Email', 'c5.nordlys@example.test');
+  await page.click('#customer-submit');
+  await page.wait('/^\\/customers\\/\\d+$/.test(location.pathname)', 'the customer page after saving');
+  const after = (await api(server.url, cookie, 'GET', '/api/customers?pageSize=1')).body;
+  assert.equal(after.total, before.total + 1, 'the API holds one more customer');
+  const found = (await api(server.url, cookie, 'GET', '/api/customers?q=c5.nordlys')).body;
+  assert.equal(found.total, 1);
+  assert.deepEqual(problems(page, /status of (422|401)/), []);
+});
+
+test('C6 Conflict: another save changes the name; the 409 view shows both, choosing mine saves the merge', { timeout: 90000 }, async () => {
+  page.errors.length = 0;
+  const cookie = await adminCookie();
+  const made = (await api(server.url, cookie, 'POST', '/api/customers', { name: 'C6 Conflict Co', email: 'c6.conflict@example.test', phone: '', orgId: 1, language: 'en', notes: '', blocked: false })).body;
+  await signInAt(`/customers/${made.id}/edit`, ADMIN, 'Edit customer');
+  await page.wait('document.getElementById("customer-submit") && document.querySelector("#customer-form input").value.includes("C6 Conflict")', 'the loaded customer');
+  const theirs = await api(server.url, cookie, 'PUT', `/api/customers/${made.id}`, { name: 'C6 Theirs', email: made.email, phone: '', orgId: 1, language: 'en', notes: '', blocked: false, version: made.version });
+  assert.equal(theirs.status, 200);
+  await fill(page, 'Name', 'C6 Mine');
+  await page.click('#customer-submit');
+  await page.wait('!!document.querySelector("#customer-conflict")', 'the conflict view');
+  const text = await page.evaluate('document.querySelector("#customer-conflict").innerText');
+  assert.ok(text.includes('C6 Mine') && text.includes('C6 Theirs'), 'both versions are shown: ' + text);
+  await page.evaluate(`Array.from(document.querySelectorAll('#customer-conflict input[type=radio]')).find(r => r.closest('label')?.innerText.includes('C6 Mine')).click()`);
+  await page.wait('Array.from(document.querySelectorAll("#customer-conflict button")).some(b => !b.disabled && /apply/i.test(b.innerText))', 'Apply enabled');
+  await page.evaluate(`Array.from(document.querySelectorAll('#customer-conflict button')).find(b => /apply/i.test(b.innerText)).click()`);
+  await page.wait('/^\\/customers\\/\\d+$/.test(location.pathname)', 'saved with the merged value');
+  const now = (await api(server.url, cookie, 'GET', `/api/customers/${made.id}`)).body;
+  assert.equal(now.name, 'C6 Mine');
+  assert.equal(now.version, made.version + 2);
+  assert.deepEqual(problems(page, /status of (409|401)/), []);
+});
+
+test('C13 Session ended: a dirty customer form is still there after signing in again', { timeout: 90000 }, async () => {
+  page.errors.length = 0;
+  const cookie = await adminCookie();
+  const made = (await api(server.url, cookie, 'POST', '/api/customers', { name: 'C13 Draft Co', email: 'c13.draft@example.test', phone: '', orgId: 1, language: 'en', notes: '', blocked: false })).body;
+  await signInAt(`/customers/${made.id}/edit`, ADMIN, 'Edit customer');
+  await page.wait('document.getElementById("customer-submit") && document.querySelector("#customer-form input").value.includes("C13")', 'the loaded customer');
+  await fill(page, 'Notes', 'C13 a draft note');
+  await page.evaluate(`fetch('/api/session', { method: 'DELETE', headers: { 'Idempotency-Key': 'c13-' + Math.random() } }).then(r => r.status)`);
+  await page.click('#customer-submit');
+  await page.wait('document.querySelector("#sign-in-submit")', 'sign-in after the lost session');
+  assert.ok(await page.evaluate('document.body.innerText.includes("You are signed out")'), 'the page says why');
+  await fillSignIn(ADMIN);
+  await page.click('#sign-in-submit');
+  await page.wait('document.querySelector("#customer-form")', 'the form again');
+  assert.equal(await page.evaluate('location.pathname'), `/customers/${made.id}/edit`);
+  assert.equal(await page.evaluate(`Array.from(document.querySelectorAll('#customer-form textarea')).map(t => t.value).join('')`), 'C13 a draft note', 'the draft is kept');
+  assert.deepEqual(problems(page, /status of 401/), []);
+});
+
+test('F3 New ticket: phone shows "met at creation", a dirty form asks before leaving, New customer fills the requester, Create and open another keeps the form', { timeout: 120000 }, async () => {
+  page.errors.length = 0;
+  const cookie = await adminCookie();
+  await signInAt('/tickets/new', ADMIN, 'New ticket');
+  await page.wait('!!document.querySelector("#new-ticket-form")', 'the form');
+  await fill(page, 'Subject', 'F3 phone call');
+  await pick('Customer', '');
+  await pick('Queue', '');
+  await pick('Priority', 'High');
+  await pick('Channel', 'Email');
+  await page.wait('!!document.querySelector("#sla-preview-body")', 'the SLA preview');
+  assert.ok(!(await page.evaluate('document.querySelector("#sla-preview").innerText')).includes('met at creation'));
+  await pick('Channel', 'Phone');
+  await page.wait('document.querySelector("#sla-preview").innerText.includes("First response: met at creation")', 'met at creation for phone');
+  // Leaving a dirty form asks first.
+  await page.evaluate(`Array.from(document.querySelectorAll('nav a')).find(a => a.getAttribute('href') === '/customers').click()`);
+  await page.wait('!!document.querySelector("[role=dialog]") && document.body.innerText.includes("Leave without saving")', 'the question');
+  await page.evaluate(`Array.from(document.querySelectorAll('[role=dialog] button')).find(b => b.innerText.trim() === 'Stay').click()`);
+  await page.wait('!document.querySelector("[role=dialog]")', 'the dialog closed');
+  assert.equal(await page.evaluate('location.pathname'), '/tickets/new', 'Stay keeps the form');
+  // The New customer dialog fills the requester.
+  await page.click('#new-ticket-customer-add');
+  await page.wait('!!document.querySelector("[role=dialog] #customer-form")', 'the customer dialog');
+  await fill(page, 'Name', 'F3 Dialog Customer');
+  await fill(page, 'Email', 'f3.dialog@example.test');
+  await pick('Organisation', '');
+  await page.click('#customer-submit');
+  await page.wait('!document.querySelector("[role=dialog]")', 'the dialog closed after saving');
+  assert.equal((await api(server.url, cookie, 'GET', '/api/customers?q=f3.dialog')).body.total, 1, 'the customer exists');
+  assert.ok(await page.evaluate('document.body.innerText.includes("F3 Dialog Customer")'), 'the requester is the new customer');
+  await fill(page, 'Description', 'F3 the description');
+  const before = (await api(server.url, cookie, 'GET', '/api/tickets?pageSize=1')).body.total;
+  await page.click('#new-ticket-another');
+  await page.wait('document.body.innerText.includes("created.") && location.pathname === "/tickets/new"', 'created, still on the form');
+  assert.equal((await api(server.url, cookie, 'GET', '/api/tickets?pageSize=1')).body.total, before + 1);
+  assert.equal(await page.evaluate('document.querySelector("#new-ticket-form input").value'), '', 'an empty form');
+  // Now clean: leaving asks nothing.
+  await page.evaluate(`Array.from(document.querySelectorAll('nav a')).find(a => a.getAttribute('href') === '/customers').click()`);
+  await page.wait('location.pathname === "/customers"', 'the list without a question');
+  assert.deepEqual(problems(page, PROBE_401), []);
+});

@@ -22,6 +22,8 @@ type Route
     | NewTicket
     | Customers String
     | Customer Int
+    | CustomerNew
+    | CustomerEdit Int
     | Organisations String
     | Organisation Int
     | Settings
@@ -71,6 +73,12 @@ fromUrl url =
         [ "customers" ] ->
             Customers query
 
+        [ "customers", "new" ] ->
+            CustomerNew
+
+        [ "customers", id, "edit" ] ->
+            String.toInt id |> Maybe.map CustomerEdit |> Maybe.withDefault NotFound
+
         [ "customers", id ] ->
             String.toInt id |> Maybe.map Customer |> Maybe.withDefault NotFound
 
@@ -104,6 +112,12 @@ permission route =
 
         NewTicket ->
             Just "ticket.create"
+
+        CustomerNew ->
+            Just "customer.write"
+
+        CustomerEdit _ ->
+            Just "customer.write"
 
         _ ->
             Nothing
@@ -153,6 +167,12 @@ href route =
 
         Customer id ->
             "/customers/" ++ String.fromInt id
+
+        CustomerNew ->
+            "/customers/new"
+
+        CustomerEdit id ->
+            "/customers/" ++ String.fromInt id ++ "/edit"
 
         Organisations "" ->
             "/organisations"
@@ -208,6 +228,12 @@ key route =
         Customer _ ->
             Customers ""
 
+        CustomerNew ->
+            Customers ""
+
+        CustomerEdit _ ->
+            Customers ""
+
         Organisations _ ->
             Organisations ""
 
@@ -256,6 +282,12 @@ title locale route =
 
         Customer id ->
             Locale.pick locale { nb = "Kunde #", en = "Customer #" } ++ String.fromInt id
+
+        CustomerNew ->
+            Locale.pick locale { nb = "Ny kunde", en = "New customer" }
+
+        CustomerEdit _ ->
+            Locale.pick locale { nb = "Rediger kunde", en = "Edit customer" }
 
         Organisations _ ->
             Locale.pick locale { nb = "Organisasjoner", en = "Organisations" }

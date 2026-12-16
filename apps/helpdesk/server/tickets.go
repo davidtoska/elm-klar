@@ -316,6 +316,8 @@ func (c *Ctx) validateTicket(in *ticketInput, creating bool) error {
 		}
 		if !exists(c.DB, `SELECT COUNT(*) FROM customers WHERE id=?`, in.CustomerID) {
 			f.Add("customerId", "Choose a customer.", "Velg en kunde.")
+		} else if exists(c.DB, `SELECT COUNT(*) FROM customers WHERE id=? AND blocked=1`, in.CustomerID) {
+			f.Add("customerId", "This customer is blocked.", "Denne kunden er blokkert.")
 		}
 		if !contains(allChannels, in.Channel) {
 			f.Add("channel", "Choose email, web, chat or phone.", "Velg email, web, chat eller phone.")

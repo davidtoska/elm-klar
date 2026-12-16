@@ -33,6 +33,8 @@ func (s *Server) routes() {
 
 	a.Route("GET /api/customers", "customer.read", handle(listCustomers))
 	a.Route("GET /api/customers/{id}", "customer.read", handle(showCustomer))
+	a.Route("POST /api/customers", "customer.write", handle(createCustomer))
+	a.Route("PUT /api/customers/{id}", "customer.write", handle(updateCustomer))
 	a.Route("GET /api/organisations", "customer.read", handle(listOrganisations))
 	a.Route("GET /api/organisations/{id}", "customer.read", handle(showOrganisation))
 

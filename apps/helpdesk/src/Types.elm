@@ -1,4 +1,4 @@
-module Types exposing (Flags, Model, Msg(..), Session(..), densityFromKey, freshKey, modeFromKey, seed, withUser)
+module Types exposing (Flags, Model, Msg(..), Session(..), Source(..), densityFromKey, freshKey, modeFromKey, seed, withUser)
 
 {-| The model and the messages of the application, shared by `Main` (update) and `View`.
 The pages own their state; Main holds one field per page and the session.
@@ -6,23 +6,26 @@ The pages own their state; Main holds one field per page and the session.
 
 import Api
 import Api.Session as Api
+import Browser
 import Browser.Navigation as Nav
 import Json.Decode as D
 import Klar.AppShell as AppShell
+import Klar.LeaveGuard as LeaveGuard
 import Klar.Menu as Menu
 import Klar.Remote exposing (Remote)
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Shortcut as Shortcut
 import Klar.Theme as Theme
 import Page.Audit
+import Page.CustomerForm
 import Page.Customers
 import Page.Macros
 import Page.MyQueue
-import Page.NewTicket
 import Page.Organisations
 import Page.SignIn
 import Page.Sla
 import Page.Ticket
+import Page.TicketNew
 import Page.Tickets
 import Page.Views
 import Route exposing (Route)
@@ -49,6 +52,13 @@ type Session
     | SignedIn Api.User
 
 
+{-| The places that can hold unsaved work: the leave guard asks before the person goes.
+-}
+type Source
+    = TicketFormSource
+    | CustomerFormSource
+
+
 type alias Model =
     { key : Nav.Key
     , route : Route
@@ -70,7 +80,9 @@ type alias Model =
     , views : Page.Views.State
     , audit : Page.Audit.State
     , shortcuts : Shortcut.State
-    , newTicket : Page.NewTicket.State
+    , newTicket : Page.TicketNew.State
+    , customerForm : Page.CustomerForm.State
+    , guard : LeaveGuard.Guard Source Route
     , notice : Maybe ( Theme.Tone, String )
     , pageSeed : String
     , writes : Int
@@ -94,7 +106,10 @@ type Msg
     | TicketMsg Page.Ticket.Msg
     | CustomersMsg Page.Customers.Msg
     | OrganisationsMsg Page.Organisations.Msg
-    | NewTicketMsg Page.NewTicket.Msg
+    | NewTicketMsg Page.TicketNew.Msg
+    | CustomerFormMsg Page.CustomerForm.Msg
+    | LinkClicked Browser.UrlRequest
+    | GuardMsg LeaveGuard.Msg
     | QueueMsg Page.MyQueue.Msg
     | MacrosMsg Page.Macros.Msg
     | SlaMsg Page.Sla.Msg

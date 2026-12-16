@@ -6,6 +6,7 @@ module Api exposing
     , Organisation
     , Page
     , QueueLoad
+    , SlaPreview
     , customer
     , dashboard
     , empty
@@ -17,6 +18,7 @@ module Api exposing
     , moment
     , organisation
     , page
+    , slaPreview
     , toProblem
     , toSubmission
     , write
@@ -44,7 +46,7 @@ import Url.Builder as Builder
 
 
 type alias Customer =
-    { id : Int, orgId : Int, org : String, name : String, email : String, phone : String, language : String, tickets : Int, open : Int }
+    { id : Int, orgId : Int, org : String, name : String, email : String, phone : String, language : String, tickets : Int, open : Int, notes : String, blocked : Bool, version : Int }
 
 
 type alias Organisation =
@@ -122,6 +124,31 @@ customer =
         |> field "language" D.string
         |> field "tickets" D.int
         |> field "open" D.int
+        |> field "notes" D.string
+        |> field "blocked" D.bool
+        |> field "version" D.int
+
+
+{-| What `GET /api/sla/preview` says: the plan that would apply and the first response due time
+(or that it is met at creation, for phone and chat).
+-}
+type alias SlaPreview =
+    { planName : String
+    , calendar : String
+    , firstResponseDueAt : Maybe Time.Posix
+    , firstResponseMet : Bool
+    , resolutionDueAt : Time.Posix
+    }
+
+
+slaPreview : Decoder SlaPreview
+slaPreview =
+    D.succeed SlaPreview
+        |> field "planName" D.string
+        |> field "calendar" D.string
+        |> field "firstResponseDueAt" maybeMoment
+        |> field "firstResponseMet" D.bool
+        |> field "resolutionDueAt" moment
 
 
 organisation : Decoder Organisation
