@@ -406,8 +406,44 @@ collection. If the rows change (an order is edited), prepare them again.
 sort to find a few rows, and when a row can hold anything: details that expand, text
 that wraps, a menu. Use `virtual` when people read a long table by scrolling, jump to
 its end or go through it with the keyboard: only the rows in view are drawn, every
-row is the height of the density, and the header and the totals stay in view. Do not
-use `unpaged` for many rows: it turns every row into HTML.
+row is the height of the density, and the header and the totals stay in view. A
+table pages 25 rows by default; a table that must show every row at once (a matrix of
+60 people by day, a dozen warehouses) takes `unpaged`: no pages, no pagination footer,
+whatever `pageSize` says. Not a large `setPageSize`, which still draws the footer. Do
+not use `unpaged` for many rows (hundreds and up): it turns every row into HTML.
+
+**A short, fixed table.** A table always has a `State` and a `Msg`, also for a handful
+of rows that never change: the state holds the sort, which row and header have the tab
+stop, and the column widths, so a state made in `view` would forget every click. Make
+it once in `init`, keep it in the model, and route the messages of several tables
+through one message of yours with one helper, so each table costs a field, not a branch:
+
+    -- type Msg = HomeTable HomeTable Table.Msg
+    -- type HomeTable = Latest | Overdue
+    -- init: { latest = Table.init "home-latest", overdue = Table.init "home-overdue" }
+    -- update:
+    HomeTable which m ->
+        case which of
+            Latest ->
+                stepTable (HomeTable Latest) m model.latest (\t -> { model | latest = t })
+
+            Overdue ->
+                stepTable (HomeTable Overdue) m model.overdue (\t -> { model | overdue = t })
+
+    stepTable : (Table.Msg -> msg) -> Table.Msg -> Table.State id -> (Table.State id -> model) -> ( model, Cmd msg )
+    stepTable toMsg m state put =
+        let
+            ( next, cmd ) =
+                Table.update m state
+        in
+        ( put next, Cmd.map toMsg cmd )
+
+    -- view: unpaged, and unsortable columns when order does not matter
+    Table.view (HomeTable Latest) [ Table.columns latestColumns, Table.remote model.orders, Table.rowId Ids.string .id, Table.ariaLabel "Latest orders", Table.unpaged ] model.latest
+
+A few things to open, with no columns to compare, are a list of
+[Klar.ListItem](Klar-ListItem); the facts of one record are a
+[Klar.DescriptionList](Klar-DescriptionList).
 
 **Narrow places.** A table in a narrow card scrolls sideways, and a shadow at the
 edge shows that columns are cut off. Put the columns that matter first (they can
@@ -845,7 +881,8 @@ setPage arg1 arg2 =
 
 
 {-| How many rows are on a page: 25 until the user picks another size in the
-footer (see `pageSizes`) or you call `setPageSize`.
+footer (see `pageSizes`) or you call `setPageSize`. An `unpaged` table shows every
+row whatever this says.
 -}
 pageSize : State id -> Int
 pageSize arg1 =
@@ -853,7 +890,8 @@ pageSize arg1 =
 
 
 {-| Sets how many rows are on a page (at least 1) and goes back to page 1. A size
-that is not in `pageSizes` is still used and shown in the footer.
+that is not in `pageSizes` is still used and shown in the footer. To show every row
+with no pages and no footer, give the view `unpaged` instead of a large size.
 -}
 setPageSize : Int -> State id -> State id
 setPageSize arg1 arg2 =
@@ -2507,7 +2545,8 @@ it to `Modal.open` (or `Drawer.open`, `ConfirmDialog.open`) when a `rowActions`
 item opens a dialog: focus goes back to that row's button when the dialog closes.
 The id follows the row, not its place, so it still names the same button after a
 sort or a refresh; when the row is gone by then (the action deleted it), the
-dialog gives focus to the element that had it before, as with `""`.
+dialog gives focus to the element that had it before, as with `""`. A drawer
+opened only by a row click (`onRowClick`) needs no id: it opens with `""`.
 
     CancelOrderClicked orderId ->
         let
@@ -2527,12 +2566,24 @@ controls) or presses Enter on it. The function gets the row. A row that is
 `rowDisabled` does not send it.
 
 A row that opens a [Klar.Drawer](Klar-Drawer) or a dialog opens it with
-`Drawer.open ""`: the row has the focus (a click and Enter both give it), and the
-drawer gives it back to the row when it closes. Do not pass the table's id or a
-row key as the opener; the DOM id of a row is positional and not part of the API.
-Mark the row whose details are open with `currentRow`.
+`Drawer.open ""`: the row has the focus (a click and Enter both give it, since a row
+with `onRowClick` is focusable and has an id), and the drawer gives it back to the
+row when it closes. That `""` is the opener a row needs, and there is no function
+for a row's id: the DOM id of a row is positional and not part of the API, so do not
+pass the table's id or a row key. `klar-lint` accepts `""` in the branch of a message
+given to `onRowClick`. When the same message is also sent by a `rowActions` item,
+give `rowActionsId` instead: focus then goes back to that row's "more" button, which
+keeps its id after a sort. Mark the row whose details are open with `currentRow`.
 
     Table.onRowClick (\order -> OpenOrder order.id)
+
+    -- update
+    OpenOrder orderId ->
+        let
+            ( drawer, cmd ) =
+                Drawer.open "" model.orderDrawer
+        in
+        ( { model | orderDrawer = drawer, openOrder = Just orderId }, Cmd.map OrderDrawerMsg cmd )
 
 A row that opens a page of its own (a new URL) is not an `onRowClick` that pushes
 the URL: give the table a `link` column, a real link that the keyboard reaches and
@@ -2714,7 +2765,8 @@ densityToggle =
 {-| The choices of the "Rows per page" selector in the footer. The default is
 `[ 10, 25, 50, 100 ]`. The page size itself is part of the state (25 from
 `init`, whatever the first or last choice is: `pageSizes [ 10, 25 ]` still opens with
-25; start with 10 by `Table.setPageSize 10` on the state; see `pageSize`).
+25; start with 10 by `Table.setPageSize 10` on the state; see `pageSize`). For no
+pages at all, see `unpaged`.
 -}
 pageSizes : List Int -> Attribute id row msg
 pageSizes arg1 =
@@ -2739,8 +2791,22 @@ rangeText arg1 =
     fromCoreAttribute (Config.rangeText arg1)
 
 
-{-| All rows on one page and no pagination footer. Every matching row is turned
-into HTML, so keep it for short tables.
+{-| Turns paging off: every matching row on one page, no pagination footer and no
+range, whatever `pageSize` and `pageSizes` say. A table pages 25 rows without it.
+Use it for a table that must show all its rows at once, such as a matrix of 60
+people by day or a short fixed list; search, filters and sorting still work. Every
+matching row is turned into HTML, so keep it for tens of rows, not thousands (those
+are `virtual`). In server mode the table shows the rows you give it.
+
+    Table.view AbsenceMsg
+        [ Table.columns columns
+        , Table.remote model.people
+        , Table.rowId Ids.int .id
+        , Table.ariaLabel "Absence"
+        , Table.unpaged
+        ]
+        model.absenceTable
+
 -}
 unpaged : Attribute id row msg
 unpaged =
