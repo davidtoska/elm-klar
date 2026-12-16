@@ -4,22 +4,31 @@ module Page.InvoiceForm exposing
     , LineValues
     , Values
     , body
+    , currentRate
     , fields
     , fill
+    , fillInvoice
     , form
     , sample
+    , setDue
+    , unique
     )
 
 {-| The form of the invoice editor: its fields and values, a record that loads into it, and the body
 of the save request. Split out of `Page.InvoiceEditor` to keep that module under the size bar.
 -}
 
+import Api.Customers
+import Api.Invoices
 import Copy.InvoiceEditor as W
 import Json.Encode as Encode
 import Klar.Date as Date
 import Klar.Form as Form
 import Klar.Form.Spec as Spec
 import Klar.Ids as Ids
+import Klar.Money as Money
+import Klar.Select as Select
+import Klar.Settings as Settings exposing (Settings)
 import Klar.Validate as Validate
 
 
@@ -204,3 +213,100 @@ body revision v =
         , ( "version", Encode.int revision )
         , ( "lines", Encode.list line v.lines )
         ]
+
+
+
+-- LOADING AND SMALL RULES OF THE EDITOR
+
+
+{-| Put a saved invoice into the form. A copy (`keepDates` false) takes today's dates.
+-}
+fillInvoice : Bool -> Settings -> Api.Invoices.Invoice -> Form.State () -> Form.State ()
+fillInvoice keepDates settings i state =
+    let
+        today =
+            Settings.today settings
+
+        issue =
+            if keepDates then
+                Date.fromIso i.row.issueDate
+
+            else
+                today
+
+        due =
+            if keepDates then
+                Date.fromIso i.row.dueDate
+
+            else
+                today |> Maybe.map (Date.addDays 30)
+
+        fillLine l row =
+            Form.set row.description l.description
+                >> Form.set row.quantity (Just (toFloat l.quantity))
+                >> Form.set row.unit l.unit
+                >> Form.set row.unitPrice (Just (toFloat (Money.toMinor l.unitPrice) / 100))
+                >> Form.set row.discount (Just (toFloat l.discountBp / 100))
+                >> Form.set row.vatCode (Just l.vatCode)
+                >> Form.set row.account l.accountId
+                >> Form.set row.product l.productId
+    in
+    state
+        |> Form.setOption fields.customer (Select.option i.row.customerId i.row.customerName)
+        |> Form.set fields.issueDate issue
+        |> Form.set fields.dueDate due
+        |> Form.set fields.currency (Just i.row.currency)
+        |> Form.set fields.rate
+            (if i.row.currency == "NOK" then
+                Nothing
+
+             else
+                Just (toFloat i.ratePpm / 1000000)
+            )
+        |> Form.set fields.note i.note
+        |> Form.fillRows fields.lines fillLine i.lines
+
+
+{-| The exchange rate in the form, 1 for NOK or while it is empty.
+-}
+currentRate : Form.State () -> Float
+currentRate state =
+    case ( Form.get fields.currency state, Form.get fields.rate state ) of
+        ( Just "NOK", _ ) ->
+            1
+
+        ( _, Just r ) ->
+            if r > 0 then
+                r
+
+            else
+                1
+
+        _ ->
+            1
+
+
+{-| The due date at the customer's payment terms from the issue date.
+-}
+setDue : Maybe Api.Customers.Customer -> Form.State () -> Form.State ()
+setDue customer state =
+    case ( customer, Form.get fields.issueDate state ) of
+        ( Just c, Just issue ) ->
+            Form.set fields.dueDate (Just (Date.addDays c.paymentDays issue)) state
+
+        _ ->
+            state
+
+
+unique : List String -> List String
+unique items =
+    List.foldr
+        (\x acc ->
+            if List.member x acc then
+                acc
+
+            else
+                x :: acc
+        )
+        []
+        items

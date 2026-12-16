@@ -331,6 +331,9 @@ overlays settings model =
                 InvoicePage page ->
                     List.map (Overlay.map InvoiceMsg) (Page.Invoice.overlays settings page)
 
+                InvoiceEditorPage page ->
+                    List.map (Overlay.map InvoiceEditorMsg) (Page.InvoiceEditor.overlays settings page)
+
                 _ ->
                     []
            )

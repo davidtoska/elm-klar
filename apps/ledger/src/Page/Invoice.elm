@@ -30,7 +30,7 @@ import Klar.Link as Link
 import Klar.Modal as Modal
 import Klar.Money as Money
 import Klar.NumberInput as NumberInput
-import Klar.Overlay exposing (Overlay)
+import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Select as Select
@@ -40,6 +40,7 @@ import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Klar.Validate as Validate
 import Ledger.Actions as Actions
+import Page.InvoiceDelete
 import Page.InvoiceForms as Forms exposing (CreditFields, PayFields, creditFields, creditForm, payFields, payForm)
 import Page.InvoiceParts as Parts
 import Route
@@ -58,6 +59,7 @@ type alias Model =
     , pay : Form.State ()
     , credit : Form.State ()
     , confirm : ConfirmDialog.State
+    , delete : Page.InvoiceDelete.Model
     , payDialog : Modal.State
     , accounts : Remote (List Api.Invoices.BankAccount)
     , today : Maybe Date.Date
@@ -76,6 +78,7 @@ type Msg
     | CancelIssue
     | ConfirmMsg ConfirmDialog.Msg
     | Issued (Result Api.Failure Api.Invoices.Invoice)
+    | DeleteMsg Page.InvoiceDelete.Msg
     | OpenPay
     | PayDialogMsg Modal.Msg
     | ClosePay
@@ -102,6 +105,7 @@ init seed settings id =
       , pay = freshPay today Nothing
       , credit = freshCredit today
       , confirm = ConfirmDialog.init "invoice-issue-dialog"
+      , delete = Page.InvoiceDelete.init seed
       , payDialog = Modal.init "invoice-pay-dialog"
       , accounts = Remote.NotAsked |> Remote.refresh
       , today = today
@@ -280,6 +284,13 @@ update settings msg model =
                     , Cmd.none
                     , failed failure
                     )
+
+        DeleteMsg inner ->
+            let
+                ( state, cmd, effect ) =
+                    Page.InvoiceDelete.update settings model.id inner model.delete
+            in
+            ( { model | delete = state }, Cmd.map DeleteMsg cmd, effect )
 
         OpenPay ->
             let
@@ -526,6 +537,7 @@ view settings permissions model =
                         , Button.settings settings
                         ]
                         (T.edit locale)
+                    , Html.map DeleteMsg (Page.InvoiceDelete.button settings model.delete)
                     ]
 
                  else
@@ -658,6 +670,7 @@ overlays settings model =
         ]
         model.confirm
         (C.confirmIssueTitle locale)
+    , Overlay.map DeleteMsg (Page.InvoiceDelete.overlay settings model.delete)
     , Modal.view PayDialogMsg
         [ Modal.medium, Modal.onRequestClose ClosePay, Modal.settings settings ]
         model.payDialog

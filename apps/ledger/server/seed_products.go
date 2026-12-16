@@ -41,3 +41,48 @@ func seedProducts(db DB, ids map[string]int64, scale int, rng *rand.Rand) error 
 	}
 	return nil
 }
+
+type catalogueProduct struct {
+	id           int64
+	name, nameNb string
+	unit         string
+}
+
+// loadCatalogue reads the active products the seeded invoice lines may name.
+func loadCatalogue(db DB) ([]catalogueProduct, error) {
+	rows, err := db.Query(`SELECT id,name,name_nb,unit FROM products WHERE active=1 ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []catalogueProduct
+	for rows.Next() {
+		var p catalogueProduct
+		if err := rows.Scan(&p.id, &p.name, &p.nameNb, &p.unit); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// useProducts names a product on most seeded lines (line k of invoice n, so the choice needs no
+// random numbers of the main seed): the line keeps its price, VAT and account and takes the
+// product's description (the customer's language is not known here: English) and unit. A few
+// lines stay free text, as they do in real invoicing.
+func useProducts(lines []InvoiceLine, catalogue []catalogueProduct, n int) {
+	if len(catalogue) == 0 {
+		return
+	}
+	for k := range lines {
+		h := (n*7919 + k*104729) % 1000003
+		if h%5 == 0 {
+			continue
+		}
+		p := catalogue[h%len(catalogue)]
+		id := p.id
+		lines[k].ProductID = &id
+		lines[k].Description = p.name
+		lines[k].Unit = p.unit
+	}
+}

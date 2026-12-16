@@ -199,3 +199,13 @@ Format: what, where, workaround. Nothing in the library was changed.
     base amount on its own, so `backfillInvoiceBases` computes `base_claim` and `base_settled` from the posted lines after the seed.
     S17 should make the seed call the cores.
 36. **Invoice editor (S13).** No library gap found. `Page.InvoiceEditor` is 1001 lines after `elm-format` (bar 800): the view and update want one module because they share the model; the totals and the line view could move out once `Select` hits are a small type of their own. The totals are computed in the client with the server's rule (VAT per rate group on the group net) and `Ledger.Vat` is not used; a test that the client and the server agree on a mixed-rate draft is left.
+37. **The Create row gives the form no text** (S13, B19 L21). `Select.creatable` on a form select writes only the value the function
+    makes of the text (`"-1"` here); `Form.query` follows the box after a 300 ms pause and is empty once the row is chosen. The
+    editor keeps the last non-empty `Form.query` as the name for the new-customer dialog (`-- KLAR GAP` in `Page.InvoiceEditor`), so a
+    click inside 300 ms of the last key opens the dialog with an empty name. Wanted: `Form.select` that hands the typed text to the
+    app (a message on create), or `Form.query` that keeps the text for the create step.
+38. **Row labels are not translated** (S13). `Spec.rows { item = "Line" }` gives "Line 1, Produkt" in Norwegian: the row prefix stays English.
+    Wanted: a localized item label on `Spec.rows`.
+39. **Editor split (S13, B19 L21).** `Page.InvoiceEditor` 1001 -> 792 lines: totals are a pure module (`Ledger.InvoiceTotals`, held to the
+    server's rounding by six shared vectors), the card, warnings and conflict notice are `Page.InvoiceSide`, one line is `Page.InvoiceLines`,
+    the load and rate helpers sit in `Page.InvoiceForm`.

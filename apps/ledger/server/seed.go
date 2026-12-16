@@ -160,6 +160,10 @@ func seedAll(db DB, today time.Time, size seedSize) error {
 	if err := seedProducts(db, ids, scale, rand.New(rand.NewSource(20260213))); err != nil {
 		return err
 	}
+	catalogue, err := loadCatalogue(db)
+	if err != nil {
+		return err
+	}
 	span := int(today.Sub(first).Hours() / 24)
 	randomDay := func() time.Time { return first.AddDate(0, 0, rng.Intn(span+1)) }
 
@@ -312,6 +316,7 @@ func seedAll(db DB, today time.Time, size seedSize) error {
 		actor := actors[i%2]
 		rate := rateOn(c.currency, sp.date, rng)
 		lines, net, vat := priced(sp.lines)
+		useProducts(lines, catalogue, i)
 		due := sp.date.AddDate(0, 0, c.days)
 		recent := sp.date.After(monthStart(today).AddDate(0, -1, -1))
 		if recent && drafts < 8+4/scale && rng.Intn(25) == 0 {

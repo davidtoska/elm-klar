@@ -4,6 +4,7 @@ module Page.InvoiceEditor exposing
     , Msg
     , init
     , isDirty
+    , overlays
     , update
     , view
     )
@@ -26,31 +27,29 @@ import Copy.Lists as Lists
 import Dict exposing (Dict)
 import Html exposing (Html)
 import Json.Decode as Decode
-import Json.Encode as Encode
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.Date as Date
 import Klar.DatePicker as DatePicker
-import Klar.DescriptionList as DescriptionList
 import Klar.Form as Form
 import Klar.Form.Layout as FormLayout
-import Klar.Form.Spec as Spec
 import Klar.Form.Submission as Submission
-import Klar.Ids as Ids
 import Klar.Layout as Layout
-import Klar.Link as Link
 import Klar.Locale as Locale
-import Klar.Money as Money
 import Klar.NumberInput as NumberInput
+import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Select as Select
 import Klar.Settings as Settings exposing (Settings)
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
-import Klar.Validate as Validate
+import Ledger.InvoiceTotals as InvoiceTotals
+import Page.InvoiceCustomer as InvoiceCustomer
 import Page.InvoiceForm as F exposing (Fields, LineFields, fields, form)
+import Page.InvoiceLines as InvoiceLines
+import Page.InvoiceSide as InvoiceSide
 import Route
 import Ui exposing (Effect(..))
 import Url
@@ -78,6 +77,8 @@ type alias Model =
     , dueEdited : Bool
     , warnings : List String
     , conflict : Bool
+    , newCustomer : InvoiceCustomer.Model
+    , typed : String
     , keys : Api.Keys
     }
 
@@ -95,6 +96,7 @@ type Msg
     | Save
     | Saved Submission.Ticket (Result Api.Failure Api.Invoices.Invoice)
     | Reload
+    | NewCustomerMsg InvoiceCustomer.Msg
 
 
 {-| `id` is the draft being edited. `query` is the address's query: `customer=<id>` starts a new
@@ -150,6 +152,8 @@ init seed settings mode id query =
       , dueEdited = mode == Edit
       , warnings = []
       , conflict = False
+      , newCustomer = InvoiceCustomer.init seed
+      , typed = ""
       , keys = Api.initKeys seed
       }
     , Cmd.batch
@@ -213,57 +217,6 @@ customerLabel c =
     c.number ++ " " ++ c.name
 
 
-productLabel : Locale.Locale -> Api.Products.Product -> String
-productLabel locale p =
-    p.sku ++ " " ++ Locale.pick locale { nb = p.nameNb, en = p.name }
-
-
-fillInvoice : Bool -> Settings -> Api.Invoices.Invoice -> Form.State () -> Form.State ()
-fillInvoice keepDates settings i state =
-    let
-        today =
-            Settings.today settings
-
-        issue =
-            if keepDates then
-                Date.fromIso i.row.issueDate
-
-            else
-                today
-
-        due =
-            if keepDates then
-                Date.fromIso i.row.dueDate
-
-            else
-                today |> Maybe.map (Date.addDays 30)
-
-        fillLine l row =
-            Form.set row.description l.description
-                >> Form.set row.quantity (Just (toFloat l.quantity))
-                >> Form.set row.unit l.unit
-                >> Form.set row.unitPrice (Just (toFloat (Money.toMinor l.unitPrice) / 100))
-                >> Form.set row.discount (Just (toFloat l.discountBp / 100))
-                >> Form.set row.vatCode (Just l.vatCode)
-                >> Form.set row.account l.accountId
-                >> Form.set row.product l.productId
-    in
-    state
-        |> Form.setOption fields.customer (Select.option i.row.customerId i.row.customerName)
-        |> Form.set fields.issueDate issue
-        |> Form.set fields.dueDate due
-        |> Form.set fields.currency (Just i.row.currency)
-        |> Form.set fields.rate
-            (if i.row.currency == "NOK" then
-                Nothing
-
-             else
-                Just (toFloat i.ratePpm / 1000000)
-            )
-        |> Form.set fields.note i.note
-        |> Form.fillRows fields.lines fillLine i.lines
-
-
 
 -- UPDATE
 
@@ -286,7 +239,7 @@ update settings msg model =
                         | loaded = loaded
                         , base = Just i
                         , conflict = False
-                        , form = fillInvoice (model.mode == Edit) settings i model.form |> Form.markClean
+                        , form = F.fillInvoice (model.mode == Edit) settings i model.form |> Form.markClean
                       }
                     , loadCustomer i.row.customerId
                     , effect
@@ -340,6 +293,29 @@ update settings msg model =
 
                 Err failure ->
                     ( model, Cmd.none, unauthorized failure )
+
+        NewCustomerMsg inner ->
+            let
+                ( dialog, cmd, outcome ) =
+                    InvoiceCustomer.update settings inner model.newCustomer
+
+                withDialog =
+                    { model | newCustomer = dialog }
+            in
+            ( case outcome of
+                InvoiceCustomer.Created c ->
+                    { withDialog | customers = Dict.map (\_ hits -> Remote.map (\cs -> c :: cs) hits) withDialog.customers }
+                        |> chooseCustomer settings (model.mode == New) c
+
+                _ ->
+                    withDialog
+            , Cmd.map NewCustomerMsg cmd
+            , if outcome == InvoiceCustomer.SignedOut then
+                Unauthorized
+
+              else
+                NoEffect
+            )
 
         Reload ->
             case ( model.id, model.base ) of
@@ -466,7 +442,7 @@ afterForm settings state formCmd model =
             Form.get fields.customer state
 
         customerChanged =
-            customerNow /= Form.get fields.customer old
+            customerNow /= Form.get fields.customer old && not creating
 
         issueChanged =
             Form.get fields.issueDate state /= Form.get fields.issueDate old
@@ -478,7 +454,7 @@ afterForm settings state formCmd model =
             Form.get fields.currency state /= Form.get fields.currency old
 
         rate =
-            currentRate state
+            F.currentRate state
 
         picked =
             rows
@@ -500,8 +476,39 @@ afterForm settings state formCmd model =
         afterProducts =
             List.foldl fillPicked state picked
 
+        -- the Create row of the customer select: its value is -1; the dialog makes the customer
+        creating =
+            Form.get fields.customer state == Just -1
+
+        -- KLAR GAP: the Create row gives the form only the value, and Form.query follows the box after a
+        -- 300 ms pause and is empty once the row is chosen: the last text it held is the name
+        typedName =
+            case String.trim (Form.query fields.customer state) of
+                "" ->
+                    model.typed
+
+                text ->
+                    text
+
+        ( opened, openCmd ) =
+            if creating then
+                InvoiceCustomer.open (Form.domId fields.customer) typedName model.newCustomer
+
+            else
+                ( model.newCustomer, Cmd.none )
+
         withCustomer =
-            { model | form = afterProducts, dueEdited = model.dueEdited || (dueChanged && not customerChanged && not issueChanged) }
+            { model
+                | newCustomer = opened
+                , typed = typedName
+                , form =
+                    if creating then
+                        Form.set fields.customer (Form.get fields.customer old) afterProducts
+
+                    else
+                        afterProducts
+                , dueEdited = model.dueEdited || (dueChanged && not customerChanged && not issueChanged)
+            }
 
         chosen =
             customerNow
@@ -514,7 +521,7 @@ afterForm settings state formCmd model =
 
                 _ ->
                     if issueChanged && not withCustomer.dueEdited then
-                        { withCustomer | form = setDue withCustomer.customer withCustomer.form }
+                        { withCustomer | form = F.setDue withCustomer.customer withCustomer.form }
 
                     else
                         withCustomer
@@ -533,7 +540,7 @@ afterForm settings state formCmd model =
             rows
                 |> List.map (\r -> Form.query r.product state)
                 |> List.filter (\text -> not (Dict.member text stepped.products))
-                |> unique
+                |> F.unique
 
         rateCmd =
             if currencyChanged || issueChanged || (customerChanged && chosen /= Nothing) then
@@ -548,43 +555,13 @@ afterForm settings state formCmd model =
       }
     , Cmd.batch
         [ formCmd
+        , Cmd.map NewCustomerMsg openCmd
         , Cmd.batch (List.map searchCustomers wantedCustomers)
         , Cmd.batch (List.map searchProducts wantedProducts)
         , rateCmd
         ]
     , NoEffect
     )
-
-
-unique : List String -> List String
-unique items =
-    List.foldr
-        (\x acc ->
-            if List.member x acc then
-                acc
-
-            else
-                x :: acc
-        )
-        []
-        items
-
-
-currentRate : Form.State () -> Float
-currentRate state =
-    case ( Form.get fields.currency state, Form.get fields.rate state ) of
-        ( Just "NOK", _ ) ->
-            1
-
-        ( _, Just r ) ->
-            if r > 0 then
-                r
-
-            else
-                1
-
-        _ ->
-            1
 
 
 fetchRate : Form.State () -> Cmd Msg
@@ -621,16 +598,6 @@ findCustomer model id =
         |> List.head
 
 
-setDue : Maybe Api.Customers.Customer -> Form.State () -> Form.State ()
-setDue customer state =
-    case ( customer, Form.get fields.issueDate state ) of
-        ( Just c, Just issue ) ->
-            Form.set fields.dueDate (Just (Date.addDays c.paymentDays issue)) state
-
-        _ ->
-            state
-
-
 {-| A customer is chosen: keep it for the VAT default and the totals, take its currency on a
 new invoice, and move the due date to its terms until the user has typed one.
 -}
@@ -655,96 +622,17 @@ chooseCustomer _ takeCurrency c model =
                 withCustomer
 
             else
-                setDue (Just c) withCustomer
+                F.setDue (Just c) withCustomer
     }
-
-
-
--- TOTALS
-
-
-type alias Totals =
-    { net : Int
-    , groups : List ( Int, Int, Int )
-    , vat : Int
-    }
-
-
-{-| Net per line, VAT per rate group on the group's net (the server's rule), all in minor units
-of the invoice currency. A line's rate is its VAT code's when the user may choose one, 0 for a
-customer outside Norway, else the product's.
--}
-totalsOf : Bool -> Model -> Totals
-totalsOf mayCode model =
-    let
-        state =
-            model.form
-
-        foreign =
-            model.customer |> Maybe.map (\c -> c.country /= "NO" && c.country /= "") |> Maybe.withDefault False
-
-        codeRate code =
-            Remote.toMaybe model.editor
-                |> Maybe.andThen (\e -> e.vatCodes |> List.filter (\v -> v.code == code) |> List.head)
-                |> Maybe.map .rateBp
-
-        rateOf r =
-            case ( mayCode, Form.get r.vatCode state |> Maybe.andThen codeRate ) of
-                ( True, Just bp ) ->
-                    bp
-
-                _ ->
-                    if foreign then
-                        0
-
-                    else
-                        Form.get r.product state
-                            |> Maybe.andThen (findProduct model)
-                            |> Maybe.map .vatBp
-                            |> Maybe.withDefault 2500
-
-        netOf r =
-            let
-                q =
-                    Form.get r.quantity state |> Maybe.withDefault 0
-
-                p =
-                    Form.get r.unitPrice state |> Maybe.withDefault 0
-
-                d =
-                    Form.get r.discount state |> Maybe.withDefault 0
-            in
-            round (q * p * 100 * (100 - d) / 100)
-
-        perLine =
-            Form.rowFields fields.lines state |> List.map (\r -> ( rateOf r, netOf r ))
-
-        groups =
-            List.foldl (\( bp, n ) -> Dict.update bp (\cur -> Just (Maybe.withDefault 0 cur + n))) Dict.empty perLine
-                |> Dict.toList
-                |> List.map (\( bp, n ) -> ( bp, n, (n * bp + 5000) // 10000 ))
-    in
-    { net = List.sum (List.map Tuple.second perLine)
-    , groups = groups
-    , vat = List.sum (List.map (\( _, _, v ) -> v) groups)
-    }
-
-
-amountText : Settings -> String -> Int -> String
-amountText settings currency minor =
-    Money.currency currency
-        |> Maybe.andThen (\c -> Money.fromMinor c minor)
-        |> Maybe.map (Ui.money settings)
-        |> Maybe.withDefault (String.fromInt minor)
-
-
-percentText : Int -> String
-percentText bp =
-    String.fromFloat (toFloat bp / 100) ++ " %"
 
 
 
 -- VIEW
+
+
+isForeign : Model -> Bool
+isForeign model =
+    model.customer |> Maybe.map (\c -> c.country /= "NO" && c.country /= "") |> Maybe.withDefault False
 
 
 view : Settings -> List String -> Model -> Html Msg
@@ -788,14 +676,14 @@ view settings allowed model =
                     , ( Form.domId fields.rate, W.rate locale )
                     , ( Form.domId fields.note, W.note locale )
                     ]
-                , body = sections settings mayCode model
+                , body = sections settings mayCode (List.member "customer.manage" allowed) model
                 }
             ]
     in
     Layout.stack [ Layout.gap 4 ]
         [ Ui.pageHeader settings { title = title, subtitle = "", back = Just ( cancel, Copy.invoices locale ), actions = [], badges = [] }
-        , viewWarnings settings model
-        , viewConflict settings model
+        , InvoiceSide.warnings settings model.id model.warnings
+        , InvoiceSide.conflict settings Reload model.conflict
         , Layout.row [ Layout.gap 4, Layout.wrap, Layout.alignStart ]
             [ Card.view [ Card.title title, Card.headingLevel 2, Card.id "invoice-editor-body" ]
                 (if model.loaded == Remote.NotAsked then
@@ -806,51 +694,13 @@ view settings allowed model =
                         model.loaded
                         frame
                 )
-            , viewTotals settings mayCode model
+            , InvoiceSide.view settings (Form.get fields.currency model.form |> Maybe.withDefault "NOK") (F.currentRate model.form) (InvoiceTotals.totals (InvoiceSide.totalLines { mayCode = mayCode, foreign = isForeign model, vatCodes = Remote.toMaybe model.editor |> Maybe.map .vatCodes |> Maybe.withDefault [], productBp = \id -> findProduct model id |> Maybe.map .vatBp } (Form.rowFields fields.lines model.form) model.form))
             ]
         ]
 
 
-viewWarnings : Settings -> Model -> Html Msg
-viewWarnings settings model =
-    let
-        locale =
-            Settings.locale settings
-    in
-    if List.isEmpty model.warnings then
-        Html.text ""
-
-    else
-        Alert.view [ Alert.tone Theme.Warning, Alert.title (W.warningsTitle locale), Alert.settings settings ]
-            (String.join " " model.warnings
-                ++ (case model.id of
-                        Just id ->
-                            " " ++ (Route.href (Route.InvoiceDetail id) |> (\_ -> W.openDraft locale))
-
-                        Nothing ->
-                            ""
-                   )
-            )
-
-
-viewConflict : Settings -> Model -> Html Msg
-viewConflict settings model =
-    let
-        locale =
-            Settings.locale settings
-    in
-    if model.conflict then
-        Layout.stack [ Layout.gap 2 ]
-            [ Alert.view [ Alert.tone Theme.Warning, Alert.title (W.conflictTitle locale), Alert.settings settings ] (W.conflictText locale)
-            , Button.view [ Button.secondary, Button.onClick Reload, Button.id "invoice-reload", Button.settings settings ] (W.reloadLatest locale)
-            ]
-
-    else
-        Html.text ""
-
-
-sections : Settings -> Bool -> Model -> Form.View Msg -> Fields -> List (Html Msg)
-sections settings mayCode model bound f =
+sections : Settings -> Bool -> Bool -> Model -> Form.View Msg -> Fields -> List (Html Msg)
+sections settings mayCode mayCreate model bound f =
     let
         locale =
             Settings.locale settings
@@ -865,7 +715,7 @@ sections settings mayCode model bound f =
             Remote.Loaded (List.map (\c -> Select.option c c) Api.currencies)
 
         foreign =
-            model.customer |> Maybe.map (\c -> c.country /= "NO" && c.country /= "") |> Maybe.withDefault False
+            isForeign model
 
         rows =
             Form.rowFields f.lines model.form
@@ -876,12 +726,19 @@ sections settings mayCode model bound f =
             [ Form.select bound
                 f.customer
                 (Remote.map (List.map (\c -> Select.option c.id (customerLabel c))) customerHits)
-                [ Select.serverSearch
-                , Select.onRetry (RetryCustomers customerText)
-                , Select.label (W.customer locale)
-                , Select.searchPlaceholder (W.customerSearch locale)
-                , Select.settings settings
-                ]
+                ([ Select.serverSearch
+                 , Select.onRetry (RetryCustomers customerText)
+                 , Select.label (W.customer locale)
+                 , Select.searchPlaceholder (W.customerSearch locale)
+                 , Select.settings settings
+                 ]
+                    ++ (if mayCreate then
+                            [ Select.creatable (\_ -> "-1") ]
+
+                        else
+                            []
+                       )
+                )
             , Form.select bound f.currency currencyOptions [ Select.label (Lists.currency locale), Select.settings settings ]
             , Form.datePicker bound f.issueDate [ DatePicker.label (W.issueDate locale), DatePicker.settings settings ]
             , Form.datePicker bound f.dueDate [ DatePicker.label (W.dueDate locale), DatePicker.settings settings ]
@@ -912,90 +769,24 @@ sections settings mayCode model bound f =
 viewLine : Settings -> Bool -> Model -> Form.View Msg -> Fields -> Int -> LineFields -> Html Msg
 viewLine settings mayCode model bound f index r =
     let
-        locale =
-            Settings.locale settings
-
         text =
             Form.query r.product model.form
-
-        hits =
-            Dict.get text model.products |> Maybe.withDefault Remote.Loading
-
-        editor =
-            Remote.toMaybe model.editor
-
-        accountOptions =
-            editor
-                |> Maybe.map (\e -> List.map (\a -> Select.option a.id (a.code ++ " " ++ Locale.pick locale { nb = a.nameNb, en = a.name })) e.accounts)
-                |> Maybe.withDefault []
-
-        vatOptions =
-            editor
-                |> Maybe.map (\e -> List.map (\v -> Select.option v.code (v.code ++ " " ++ Locale.pick locale { nb = v.nameNb, en = v.name })) e.vatCodes)
-                |> Maybe.withDefault []
     in
-    Layout.stack [ Layout.gap 2 ]
-        [ FormLayout.grid 4
-            ([ Form.select bound
-                r.product
-                (Remote.map (List.map (\p -> Select.option p.id (productLabel locale p))) hits)
-                [ Select.serverSearch
-                , Select.onRetry (RetryProducts text)
-                , Select.clearable
-                , Select.label (W.product locale)
-                , Select.searchPlaceholder (W.productSearch locale)
-                , Select.settings settings
-                ]
-             , Form.textInput bound r.description [ TextInput.label (W.description locale), TextInput.settings settings ]
-             , Form.numberInput bound r.quantity [ NumberInput.label (W.quantity locale), NumberInput.decimals 0, NumberInput.min 1, NumberInput.settings settings ]
-             , Form.textInput bound r.unit [ TextInput.label (W.unit locale), TextInput.settings settings ]
-             , Form.numberInput bound r.unitPrice [ NumberInput.label (W.unitPrice locale), NumberInput.decimals 2, NumberInput.min 0, NumberInput.settings settings ]
-             , Form.numberInput bound r.discount [ NumberInput.label (W.discount locale), NumberInput.decimals 2, NumberInput.min 0, NumberInput.settings settings ]
-             ]
-                ++ (if mayCode then
-                        [ Form.select bound r.vatCode (Remote.Loaded vatOptions) [ Select.label (W.vatCode locale), Select.clearable, Select.settings settings ]
-                        , Form.select bound r.account (Remote.Loaded accountOptions) [ Select.label (W.account locale), Select.clearable, Select.settings settings ]
-                        ]
-
-                    else
-                        []
-                   )
-            )
-        , Form.removeRow bound f.lines index []
-        ]
+    InvoiceLines.view settings
+        mayCode
+        { text = text
+        , hits = Dict.get text model.products |> Maybe.withDefault Remote.Loading
+        , editor = Remote.toMaybe model.editor
+        , retry = RetryProducts text
+        }
+        bound
+        f
+        index
+        r
 
 
-viewTotals : Settings -> Bool -> Model -> Html Msg
-viewTotals settings mayCode model =
-    let
-        locale =
-            Settings.locale settings
-
-        currency =
-            Form.get fields.currency model.form |> Maybe.withDefault "NOK"
-
-        t =
-            totalsOf mayCode model
-
-        rate =
-            currentRate model.form
-
-        gross =
-            t.net + t.vat
-
-        money =
-            amountText settings currency
-    in
-    Card.view [ Card.title (W.totals locale), Card.headingLevel 2, Card.id "invoice-totals" ]
-        [ DescriptionList.view [ DescriptionList.columns 1, DescriptionList.settings settings ]
-            ([ DescriptionList.text (W.net locale) (money t.net) ]
-                ++ List.map (\( bp, _, vat ) -> DescriptionList.text (W.vatAt locale (percentText bp)) (money vat)) t.groups
-                ++ [ DescriptionList.text (W.grandTotal locale) (money gross) ]
-                ++ (if currency /= "NOK" then
-                        [ DescriptionList.text (W.totalNok locale) (amountText settings "NOK" (round (toFloat gross * rate))) ]
-
-                    else
-                        []
-                   )
-            )
-        ]
+{-| The new-customer dialog.
+-}
+overlays : Settings -> Model -> List (Overlay Msg)
+overlays settings model =
+    [ Overlay.map NewCustomerMsg (InvoiceCustomer.overlay settings model.newCustomer) ]

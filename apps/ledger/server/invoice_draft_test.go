@@ -1,7 +1,9 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
+	"os"
 	"testing"
 )
 
@@ -119,5 +121,41 @@ func TestSalesUserCannotSetAccount(t *testing.T) {
 	_ = h.store.db.QueryRow(`SELECT account_id FROM invoice_lines WHERE invoice_id=?`, int64(a.num("id"))).Scan(&gotAcc)
 	if a.status != 201 || gotAcc != other {
 		t.Fatalf("accountant account %d, want %d", gotAcc, other)
+	}
+}
+
+// TestInvoiceVatPerRateGroupVectors holds the server to the vectors that tests/InvoiceTotalsTest.elm
+// copies by hand: the editor's totals card and the saved invoice must agree to the ore.
+func TestInvoiceVatPerRateGroupVectors(t *testing.T) {
+	raw, err := os.ReadFile("testdata/invoice_totals_vectors.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var vectors []struct {
+		Name  string `json:"name"`
+		Lines []struct {
+			Q     int64 `json:"q"`
+			Price int64 `json:"price"`
+			Disc  int   `json:"disc"`
+			Bp    int   `json:"bp"`
+		} `json:"lines"`
+		Net int64 `json:"net"`
+		Vat int64 `json:"vat"`
+	}
+	if err := json.Unmarshal(raw, &vectors); err != nil {
+		t.Fatal(err)
+	}
+	if len(vectors) != 6 {
+		t.Fatalf("%d vectors, want 6", len(vectors))
+	}
+	for _, v := range vectors {
+		rs := make([]resolvedLine, len(v.Lines))
+		for i, l := range v.Lines {
+			rs[i] = resolvedLine{Description: "x", Quantity: l.Q, UnitPrice: l.Price, DiscountBp: l.Disc, VatBp: l.Bp}
+		}
+		_, net, vat := priceLines(rs)
+		if net != v.Net || vat != v.Vat {
+			t.Errorf("%s: net %d vat %d, want %d %d", v.Name, net, vat, v.Net, v.Vat)
+		}
 	}
 }

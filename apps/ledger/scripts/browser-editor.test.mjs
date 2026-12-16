@@ -128,3 +128,98 @@ test('C6 draft conflict: a change made meanwhile is reported and nothing is over
   await page.wait(`Array.from(document.querySelectorAll('input')).some(i => i.value === 'C6 theirs')`, 'their note after the reload');
   assert.deepEqual(problems(page, /401|409|Failed to load resource/), []);
 });
+
+// Click the visible button whose whole text is `text` inside an open dialog.
+async function clickInDialog(text) {
+  const target = `Array.from(document.querySelectorAll('[role=dialog] button,[role=alertdialog] button,dialog button')).find(b => b.textContent.trim() === ${JSON.stringify(text)} && b.getBoundingClientRect().width > 0)`;
+  await page.wait(`!!(${target})`, `the dialog button ${text}`);
+  const at = await page.evaluate(`(() => { const e = ${target}; const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+  await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...at, button: 'left', clickCount: 1 });
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at, button: 'left', clickCount: 1 });
+  await frames(page);
+}
+
+test('S13 delete draft: a button and a dialog; the draft is gone, and Sara cannot delete Anna\'s draft', { timeout: 60000 * 4 }, async () => {
+  const customer = await norwegianCustomer();
+  const draft = async () => (await api(app.url, cookie, 'POST', '/api/invoices', {
+    customerId: customer.id, issueDate: '2026-12-10', currency: 'NOK', note: 'delete me',
+    lines: [{ description: 'Delete vare', quantity: 1, unitPrice: 100000, vatBp: 2500 }],
+  })).body;
+  const mine = await draft();
+  await signInAt(`/invoices/${mine.id}`);
+  await click(page, 'button', 'Delete draft');
+  await see(page, 'Delete the draft?');
+  await clickInDialog('Delete');
+  await page.wait(`location.pathname === '/invoices'`, 'the list after the delete');
+  assert.equal((await api(app.url, cookie, 'GET', `/api/invoices/${mine.id}`)).status, 404, 'the draft is gone');
+  // Sara may see Anna's draft but the server refuses her delete, and the dialog says so.
+  const annas = await draft();
+  await signInAt(`/invoices/${annas.id}`, SARA);
+  await click(page, 'button', 'Delete draft');
+  await clickInDialog('Delete');
+  await page.wait(`document.querySelector('[role=dialog],[role=alertdialog],dialog')?.innerText.length > 40 && !document.body.innerText.includes('The draft is saved')`, 'the dialog stays open');
+  assert.equal((await api(app.url, cookie, 'GET', `/api/invoices/${annas.id}`)).status, 200, 'the draft is still there');
+});
+
+test('S13 new customer: Create in the customer select opens a dialog; the customer made is chosen', { timeout: 60000 * 4 }, async () => {
+  await signInAt('/invoices/new');
+  await page.wait(`!!document.querySelector('#invoice-form')`, 'the editor');
+  await click(page, 'combobox', 'Customer');
+  await page.send('Input.insertText', { text: 'Brand New Customer AS' });
+  await new Promise(r => setTimeout(r, 600)); // Form.query follows the box after a 300 ms pause
+  await frames(page);
+  const option = `Array.from(document.querySelectorAll('[role=option]')).find(e => e.textContent.includes('Create'))`;
+  await page.wait(`!!(${option})`, 'the Create row');
+  const at = await page.evaluate(`(() => { const e = ${option}; const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+  await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...at, button: 'left', clickCount: 1 });
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at, button: 'left', clickCount: 1 });
+  await frames(page);
+  await see(page, 'New customer');
+  await page.wait(`Array.from(document.querySelectorAll('input')).some(i => i.value === 'Brand New Customer AS')`, 'the typed name in the dialog');
+  await clickInDialog('Create customer');
+
+  await page.wait(`!document.body.innerText.includes('Create customer')`, 'the dialog closed');
+  await page.wait(`document.body.innerText.includes('Brand New Customer AS')`, 'the customer chosen');
+  const made = (await api(app.url, cookie, 'GET', '/api/customers?pageSize=5&q=Brand%20New%20Customer')).body.items;
+  assert.equal(made.length, 1, 'one customer was made');
+  assert.deepEqual(problems(page, /401|Failed to load resource/), []);
+});
+
+// J11: the editor in Norwegian and dark mode. The totals card is checked against the saved invoice.
+test('J11 Norwegian and dark: the editor and its totals card agree with the saved invoice', { timeout: 60000 * 5 }, async () => {
+  const customer = await norwegianCustomer();
+  const product = (await api(app.url, cookie, 'GET', '/api/products?pageSize=5&active=true&kind=service')).body.items[0];
+  const set = await api(app.url, cookie, 'PUT', '/api/preferences', { locale: 'nb', mode: 'dark', density: 'comfortable' });
+  assert.equal(set.status, 200, set.text);
+  try {
+    await signInAt('/invoices/new');
+    await page.wait(`!!document.querySelector('#invoice-form')`, 'the editor');
+    await see(page, 'Legg til linje');
+    const dark = `(() => { const m = getComputedStyle(document.body).backgroundColor.match(/\\d+/g).map(Number); return (m[0] + m[1] + m[2]) / 3 < 100; })()`;
+    assert.ok(await page.evaluate(dark), 'the editor is dark');
+    await pick('Kunde', customer.name.slice(0, 12), customer.name);
+    await pick('Line 1, Produkt', product.sku, product.sku);
+    await fill(page, 'Line 1, Antall', '3');
+    await fill(page, 'Line 1, Rabatt %', '10');
+    await click(page, 'button', 'Legg til linje');
+    await fill(page, 'Line 2, Beskrivelse', 'Reise');
+    await fill(page, 'Line 2, Enhetspris', '333,33');
+    await see(page, 'Totalt');
+    const card = await page.evaluate(`document.querySelector('#invoice-totals').innerText`);
+    assert.match(card, /\d[\d\s ]*,\d\d/, 'amounts with a comma: ' + card);
+    assert.doesNotMatch(card, /\d\.\d\d\b/, 'no decimal point');
+    await click(page, 'button', 'Lagre utkast');
+    await page.wait(`/^\\/invoices\\/\\d+$/.test(location.pathname)`, 'the draft page');
+    const id = Number(await page.evaluate('location.pathname.split("/").pop()'));
+    const saved = (await api(app.url, cookie, 'GET', `/api/invoices/${id}`)).body;
+    // The card's grand total is the saved gross: the same figure, in minor units, in the card's own text.
+    const digits = s => s.replace(/[^\d]/g, '');
+    const total = card.split('\n').map(l => l.trim()).filter(Boolean);
+    const grandLine = total[total.indexOf('Totalt') + 1];
+    assert.equal(digits(grandLine), String(saved.net + saved.vat), `the card says ${grandLine}, the invoice has ${saved.net + saved.vat}`);
+    assert.ok(await page.evaluate(dark), 'the invoice page is dark');
+    assert.deepEqual(problems(page, /401|Failed to load resource/), []);
+  } finally {
+    await api(app.url, cookie, 'PUT', '/api/preferences', { locale: 'en', mode: 'light', density: 'comfortable' });
+  }
+});
