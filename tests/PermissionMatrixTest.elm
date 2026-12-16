@@ -1049,6 +1049,37 @@ groupTests =
                     |> Event.toResult
                     |> Result.map fromMsg
                     |> Expect.equal (Ok [ the CancelOrders Supervisor, the AdjustStock Supervisor, the ExportReports Supervisor ])
+        , test "names are read from the matrix of each render, so the same state shows them in another language" <|
+            \_ ->
+                let
+                    norwegian =
+                        PermissionMatrix.matrix
+                            { roles = [ PermissionMatrix.role Picker "Plukker" ]
+                            , roleKey = roleKey
+                            , permissions =
+                                [ PermissionMatrix.permission ViewOrders "Se ordrer" |> PermissionMatrix.inGroup "Ordrer"
+                                , PermissionMatrix.permission ViewStock "Se lager" |> PermissionMatrix.inGroup "Lager"
+                                ]
+                            , permissionKey = permissionKey
+                            , cell = cellOf grants
+                            }
+
+                    folded =
+                        -- the folded groups are remembered by name: the application folds the same
+                        -- groups under their new names when it switches language
+                        PermissionMatrix.setCollapsedGroups [ "Lager" ] state
+                in
+                PermissionMatrix.view MatrixMsg editable folded norwegian
+                    |> Query.fromHtml
+                    |> Expect.all
+                        [ Query.has [ Selector.text "Ordrer" ]
+                        , Query.has [ Selector.text "Plukker" ]
+                        , Query.has [ Selector.text "Se ordrer" ]
+                        , Query.hasNot [ Selector.text "Se lager" ]
+                        , Query.findAll [ Selector.class "klar-permissions__th--group", H.attr "aria-expanded" "false" ]
+                            >> Query.first
+                            >> Query.has [ Selector.text "Lager" ]
+                        ]
         ]
 
 

@@ -128,6 +128,14 @@ seen before is left out, and a note above the grid says how many were ignored, s
 screen that decides access never hides that. The `State` only holds text and numbers
 (the filter, the folded groups, where the focus is), never your types.
 
+**Names are your text, in your language.** The names of roles, permissions and groups
+(and the reasons of `locked` and `refused`) are the application's own text, not the
+matrix's built-in text, so `settings` does not translate them. Build the `Matrix` in
+`view` (as `toMatrix` above), never in `init` or the model, and pick each name there in
+the language the page shows: a switch of language then renames everything on the next
+render, with no message. Names that come from a server (a group key such as `"orders"`)
+are looked up in your own translations by that key; the matrix shows what you give it.
+
 **You hold the values.** `cell` gives the cell of every role and permission on every
 render, and `onChange` reports what the user asked for as a list of `Change`: one for a
 cell, many for a row or a column. One click or key press makes one message. What you
@@ -403,6 +411,15 @@ the first of them appeared, with no group row. A blank name means no group. A gr
 no id of its own: its name is what the user reads and what the state remembers as folded,
 so the names of two groups must differ, and a group that is renamed (for example by a change
 of language) opens again.
+
+The name is your text: pick it in the page's language where you build the matrix, in
+`view`. To keep folded groups folded across a change of language, map
+`collapsedGroups` to the new names and give them to `setCollapsedGroups` when the
+language changes.
+
+    PermissionMatrix.permission CancelOrders (Locale.pick locale { en = "Cancel orders", nb = "Kanseller ordrer" })
+        |> PermissionMatrix.inGroup (Locale.pick locale { en = "Orders", nb = "Ordrer" })
+
 -}
 inGroup : String -> Permission permission -> Permission permission
 inGroup name (Permission data) =
