@@ -64,6 +64,8 @@ func (s *Server) routes() {
 
 	a.Route("GET /api/employees", "directory.view", h(s.listEmployees))
 	a.Route("GET /api/employee-options", "directory.view", h(s.employeeOptions))
+	a.Route("POST /api/employees", "employee.create", h(s.hire))
+	a.Route("GET /api/locations", "directory.view", h(s.listLocations))
 	a.Route("GET /api/employees/{id}", "directory.view", h(s.getEmployee))
 	a.Route("GET /api/employees/{id}/history", "directory.view", h(s.employeeHistory))
 	a.Route("GET /api/employees/{id}/onboarding", "checklists.work", h(s.employeeOnboarding))

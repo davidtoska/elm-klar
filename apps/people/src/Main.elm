@@ -189,16 +189,18 @@ enter route model =
 
         Just ctx ->
             Pages.init ctx route model.query model.page
-                |> Tuple.mapBoth (\page -> { base | page = page }) (\cmd -> Cmd.batch [ Cmd.map PageMsg cmd, fetchInbox (locale model) ])
+                |> Tuple.mapBoth (\page -> { base | page = page }) (\cmd -> Cmd.batch [ Cmd.map PageMsg cmd, Shell.inboxCount (locale model) GotInbox ])
 
 
 endSession : Bool -> ( Model, Cmd Msg ) -> ( Model, Cmd Msg )
 endSession ended ( model, cmd ) =
-    if ended then
-        ( { model | session = Remote.Failed (Api.toProblem { status = 401, code = "sessionExpired", message = "", fields = Dict.empty }) }, cmd )
+    ( if ended then
+        { model | session = Remote.Failed (Api.toProblem { status = 401, code = "sessionExpired", message = "", fields = Dict.empty }) }
 
-    else
-        ( model, cmd )
+      else
+        model
+    , cmd
+    )
 
 
 
@@ -451,13 +453,13 @@ runOut out ( model, cmd ) =
             ( withInbox (Just count) model, cmd )
 
         InboxStale ->
-            ( model, Cmd.batch [ cmd, fetchInbox (locale model) ] )
+            ( model, Cmd.batch [ cmd, Shell.inboxCount (locale model) GotInbox ] )
 
         RefreshPages entities ->
             case context model of
                 Just ctx ->
                     Pages.refresh ctx entities model.page
-                        |> Tuple.mapBoth (\page -> { model | page = page }) (\pageCmd -> Cmd.batch [ cmd, Cmd.map PageMsg pageCmd, fetchInbox (locale model) ])
+                        |> Tuple.mapBoth (\page -> { model | page = page }) (\pageCmd -> Cmd.batch [ cmd, Cmd.map PageMsg pageCmd, Shell.inboxCount (locale model) GotInbox ])
 
                 Nothing ->
                     ( model, cmd )
@@ -468,16 +470,12 @@ runOut out ( model, cmd ) =
 
 withInbox : Maybe Int -> Model -> Model
 withInbox count model =
-    let
-        next =
-            { model | inbox = count }
-    in
-    { next | shell = AppShell.setPage (Navigation.entries (locale next) (permissionsOf next) count) (Navigation.pageOf next.route) next.shell }
+    navigationOf { model | inbox = count }
 
 
-fetchInbox : Locale.Locale -> Cmd Msg
-fetchInbox language =
-    Api.get language "/api/inbox?pageSize=1" (D.field "total" D.int) GotInbox
+navigationOf : Model -> Model
+navigationOf model =
+    { model | shell = AppShell.setPage (Navigation.entries (locale model) (permissionsOf model) model.inbox) (Navigation.pageOf model.route) model.shell }
 
 
 {-| The stored choices come back as Klar's own preferences object; the settings read
@@ -490,10 +488,7 @@ applyPreferences stored model =
 
 applySettings : Settings.Settings -> Model -> Model
 applySettings settings model =
-    { model
-        | settings = settings
-        , shell = AppShell.setPage (Navigation.entries (Settings.locale settings) (permissionsOf model) model.inbox) (Navigation.pageOf model.route) model.shell
-    }
+    navigationOf { model | settings = settings }
 
 
 {-| The preferences in the browser, for the next visit and the sign-in page.
@@ -517,7 +512,14 @@ view model =
     case model.session of
         Remote.Loaded me ->
             { title = Route.title (locale model) model.route
-            , body = [ Klar.stylesheetFor model.settings, shellView model me ]
+            , body =
+                [ Klar.stylesheetFor (Shell.printLight model.route model.settings)
+                , if Route.isPrint model.route then
+                    routeView model
+
+                  else
+                    shellView model me
+                ]
             }
 
         Remote.Loading ->
@@ -567,7 +569,7 @@ routeView : Model -> Html Msg
 routeView model =
     case context model of
         Just ctx ->
-            Html.map PageMsg (Pages.view ctx model.route model.page)
+            Html.map PageMsg (Pages.view { ctx | settings = Shell.printLight model.route ctx.settings } model.route model.page)
 
         Nothing ->
             Text.muted (Copy.loading (locale model))

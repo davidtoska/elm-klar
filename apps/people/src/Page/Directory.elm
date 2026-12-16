@@ -16,8 +16,10 @@ import Copy.Labels as Labels
 import Html exposing (Html)
 import Json.Decode as D
 import Klar.Avatar as Avatar
+import Klar.Button as Button
 import Klar.EmptyState as EmptyState
 import Klar.FilterBar as FilterBar
+import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
@@ -274,6 +276,15 @@ view ctx model =
         [ PageHeader.view
             [ PageHeader.title (t Copy.navDirectory)
             , PageHeader.subtitle (ServerList.total model.list |> Maybe.map String.fromInt |> Maybe.withDefault "")
+            , PageHeader.actions
+                (if ctx.can "employee.create" then
+                    [ Button.view [ Button.primary, Button.icon Icon.userPlus, Button.id "new-hire", Button.href (Link.internal (Route.toPath Route.NewHire)), Button.settings ctx.settings ]
+                        (Ui.pick ctx "Ny ansatt" "New hire")
+                    ]
+
+                 else
+                    []
+                )
             ]
         , managerTag ctx model
         , ServerList.viewFilterBar ListMsg

@@ -20,10 +20,12 @@ import Page.LeaveForm
 import Page.LeaveRequest
 import Page.LeaveRequests
 import Page.MyLeave
+import Page.NewHire
 import Page.NoAccess
 import Page.NotFound
 import Page.Org
 import Page.Org.State
+import Page.PrintConfirmation
 import Page.Reviews
 import Page.Roles
 import Page.Search
@@ -36,6 +38,8 @@ type Page
     = None
     | Home Page.Home.Model
     | Directory Page.Directory.Model
+    | NewHire Page.NewHire.Model
+    | Print Page.PrintConfirmation.Model
     | Detail Page.Employee.Model
     | Form Page.EmployeeEdit.Model
     | Change Page.EmployeeChange.Model
@@ -58,6 +62,8 @@ type Page
 type Msg
     = HomeMsg Page.Home.Msg
     | DirectoryMsg Page.Directory.Msg
+    | NewHireMsg Page.NewHire.Msg
+    | PrintMsg Page.PrintConfirmation.Msg
     | DetailMsg Page.Employee.Msg
     | FormMsg Page.EmployeeEdit.Msg
     | ChangeMsg Page.EmployeeChange.Msg
@@ -93,6 +99,9 @@ requires route =
 
         Route.EmployeeChange _ ->
             Just "employment.change"
+
+        Route.NewHire ->
+            Just "employee.create"
 
         Route.Leave ->
             Just "leave.request"
@@ -134,6 +143,17 @@ init ctx route query current =
 
             Route.Directory ->
                 wrap Directory DirectoryMsg (Page.Directory.init ctx query)
+
+            Route.NewHire ->
+                case current of
+                    NewHire _ ->
+                        ( current, Cmd.none )
+
+                    _ ->
+                        wrap NewHire NewHireMsg (Page.NewHire.init ctx)
+
+            Route.PrintConfirmation id ->
+                wrap Print PrintMsg (Page.PrintConfirmation.init ctx id)
 
             Route.Employee id ->
                 employee ctx id Page.Employee.Overview current
@@ -254,6 +274,16 @@ update ctx msg page =
             in
             ( Directory next, Cmd.map DirectoryMsg cmd, outs )
 
+        ( NewHireMsg inner, NewHire pm ) ->
+            step NewHire NewHireMsg (Page.NewHire.update ctx inner pm)
+
+        ( PrintMsg inner, Print pm ) ->
+            let
+                ( next, cmd, outs ) =
+                    Page.PrintConfirmation.update ctx inner pm
+            in
+            ( Print next, Cmd.map PrintMsg cmd, outs )
+
         ( DetailMsg inner, Detail pm ) ->
             step Detail DetailMsg (Page.Employee.update ctx inner pm)
 
@@ -367,6 +397,12 @@ draw ctx page =
         Directory pm ->
             Html.map DirectoryMsg (Page.Directory.view ctx pm)
 
+        NewHire pm ->
+            Html.map NewHireMsg (Page.NewHire.view ctx pm)
+
+        Print pm ->
+            Html.map PrintMsg (Page.PrintConfirmation.view ctx pm)
+
         Detail pm ->
             Html.map DetailMsg (Page.Employee.view ctx pm)
 
@@ -472,6 +508,9 @@ isDirty page =
 
         Change pm ->
             Page.EmployeeChange.isDirty pm
+
+        NewHire pm ->
+            Page.NewHire.isDirty pm
 
         LeaveForm pm ->
             Page.LeaveForm.isDirty pm

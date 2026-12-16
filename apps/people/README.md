@@ -25,7 +25,7 @@ Directory (S4b): `Page/Directory.elm` on `ServerList`, `Api.listUrl` maps the li
 `Settings`, `NotFound`, `NoAccess` and the older ones). Beside them: `Context`, `Ui`, `Route`,
 `Navigation`, `Palette`, `Api` (transport, `Failure`, `toProblem`, `toSubmission`, `keyFor`,
 `download`), `Api/Employee`, `Api/Session`, `Copy` (one function per text) and `Copy/Labels`.
-The edit form changes personal details only; `/people/new` is Not found until S18a.
+The edit form changes personal details only; `/people/new` is the hire wizard (S18a) and `/print/confirmation/:id` the printed employment confirmation.
 
 ## Run
 
@@ -186,7 +186,7 @@ The files to copy from when a later slice builds a record page or an edit form:
 Effective-dated job and pay records, field access by group, termination and roll-forward are built on the server (see
 SPEC.md, "S5"). Routes added: `GET /employees/{id}/records|reports|change-preview|trail|access-log`,
 `POST /employees/{id}/changes`, `DELETE /employees/{id}/changes/{recordId}?kind=job|pay`,
-`POST|DELETE /employees/{id}/termination`; `POST /employees` is gone (S18a writes the hire wizard's route).
+`POST|DELETE /employees/{id}/termination`; `POST /employees` is the hire wizard's route (S18a, `employee.create`) and `GET /locations` feeds its pick list.
 Full seed (measured 15 Dec, one run): 3 650 employees, 46 departments, 8 locations, 7 578 job and 8 842 pay records,
 4 422 emergency contacts, 4 540 access-log rows, about 6 s to start, 11 MB database. Seed version 2: delete
 `data/people.sqlite` before the first demo.

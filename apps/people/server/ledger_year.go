@@ -99,32 +99,45 @@ func postGrants(db DB, pc *policyCache, day string, year int, now string) error 
 	month := 0
 	fmt.Sscanf(day[5:7], "%d", &month)
 	for _, e := range people {
-		hired := e.HireDate == day
-		for _, typ := range pc.types {
-			p := pc.of(typ, e.Country)
-			if p == nil {
+		if err := postGrantsFor(db, pc, e, day, year, month, jan, first, now); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// postGrantsFor posts what one person is due on a day. A grant or accrual already
+// posted on the hire date (the hire wizard posts them when it creates the person)
+// is not posted again.
+func postGrantsFor(db DB, pc *policyCache, e *leaveEmployee, day string, year, month int, jan, first bool, now string) error {
+	hired := e.HireDate == day
+	for _, typ := range pc.types {
+		p := pc.of(typ, e.Country)
+		if p == nil {
+			continue
+		}
+		if hired && count(db, `SELECT COUNT(*) FROM leave_ledger WHERE employee_id=? AND type_code=? AND leave_year=? AND effective=? AND kind IN ('grant','accrual')`, e.ID, typ, year, day) > 0 {
+			continue
+		}
+		switch p.Method {
+		case "grant":
+			if !(hired || jan) {
 				continue
 			}
-			switch p.Method {
-			case "grant":
-				if !(hired || jan) {
-					continue
+			if c := entitlementC(e, p, year); c > 0 {
+				if err := postLedger(db, e.ID, typ, year, day, "grant", c, 0, "", 0, now); err != nil {
+					return err
 				}
-				if c := entitlementC(e, p, year); c > 0 {
-					if err := postLedger(db, e.ID, typ, year, day, "grant", c, 0, "", 0, now); err != nil {
-						return err
-					}
-				}
-			case "monthly":
-				if !(hired || first) {
-					continue
-				}
-				whole := *e
-				whole.HireDate = "2000-01-01"
-				if c := accrualC(entitlementC(&whole, p, year), month); c > 0 && entitlementC(e, p, year) > 0 {
-					if err := postLedger(db, e.ID, typ, year, day, "accrual", c, 0, "", 0, now); err != nil {
-						return err
-					}
+			}
+		case "monthly":
+			if !(hired || first) {
+				continue
+			}
+			whole := *e
+			whole.HireDate = "2000-01-01"
+			if c := accrualC(entitlementC(&whole, p, year), month); c > 0 && entitlementC(e, p, year) > 0 {
+				if err := postLedger(db, e.ID, typ, year, day, "accrual", c, 0, "", 0, now); err != nil {
+					return err
 				}
 			}
 		}

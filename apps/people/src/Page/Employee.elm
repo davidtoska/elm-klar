@@ -474,7 +474,9 @@ header ctx model =
                       else
                         []
                      )
-                        ++ [ Actions.view ctx { toMsg = MenuMsg, go = Go, terminate = AskTerminate } model.menu detail ]
+                        ++ [ Button.view [ Button.secondary, Button.icon Icon.print, Button.id "print-confirmation-link", Button.href (Link.internal (Route.toPath (Route.PrintConfirmation e.id))), Button.newTab, Button.settings ctx.settings ] (Ui.pick ctx "Skriv ut bekreftelse" "Print confirmation")
+                           , Actions.view ctx { toMsg = MenuMsg, go = Go, terminate = AskTerminate } model.menu detail
+                           ]
                     )
                 , tabStrip
                 ]

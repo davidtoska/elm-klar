@@ -124,7 +124,7 @@
         "apps/people/scripts/browser-calendar.test.mjs",
         "apps/people/scripts/browser-lang.test.mjs",
         "apps/people/scripts/browser-yearend.test.mjs",
-        "apps/people/scripts/browser-live.test.mjs"
+        "apps/people/scripts/browser-live.test.mjs", "apps/people/scripts/browser-hire.test.mjs"
       ]
     },
     {

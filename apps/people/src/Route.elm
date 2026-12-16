@@ -1,4 +1,4 @@
-module Route exposing (Route(..), declared, href, parse, queryOf, title, toPath, withQuery)
+module Route exposing (Route(..), declared, href, isPrint, parse, queryOf, title, toPath, withQuery)
 
 {-| The addresses of the application. They are real paths: the Go server answers
 every path that is not `/api/...` with the application page.
@@ -18,6 +18,8 @@ import Url.Parser.Query as Query
 type Route
     = Dashboard
     | Directory
+    | NewHire
+    | PrintConfirmation Int
     | Employee Int
     | EmployeeJob Int
     | EmployeeActivity Int
@@ -48,6 +50,8 @@ parser =
     Parser.oneOf
         [ Parser.map Dashboard Parser.top
         , Parser.map Directory (s "people")
+        , Parser.map NewHire (s "people" </> s "new")
+        , Parser.map PrintConfirmation (s "print" </> s "confirmation" </> Parser.int)
         , Parser.map EmployeeEdit (s "people" </> Parser.int </> s "edit")
         , Parser.map EmployeeChange (s "people" </> Parser.int </> s "change")
         , Parser.map EmployeeHistory (s "people" </> Parser.int </> s "history")
@@ -81,7 +85,19 @@ and the others of tier 1.
 -}
 declared : List String
 declared =
-    [ "/people/new", "/checklists", "/pay" ]
+    [ "/checklists", "/pay" ]
+
+
+{-| The print documents are drawn without the shell.
+-}
+isPrint : Route -> Bool
+isPrint route =
+    case route of
+        PrintConfirmation _ ->
+            True
+
+        _ ->
+            False
 
 
 parse : Url -> Route
@@ -97,6 +113,12 @@ href route =
 
         Directory ->
             "/people"
+
+        NewHire ->
+            "/people/new"
+
+        PrintConfirmation id ->
+            "/print/confirmation/" ++ String.fromInt id
 
         Employee id ->
             "/people/" ++ String.fromInt id
@@ -209,6 +231,12 @@ title locale route =
 
                 Directory ->
                     pick "Ansatte" "Directory"
+
+                NewHire ->
+                    pick "Ny ansatt" "New hire"
+
+                PrintConfirmation _ ->
+                    pick "Ansettelsesbekreftelse" "Employment confirmation"
 
                 Employee _ ->
                     pick "Ansatt" "Employee"

@@ -83,7 +83,8 @@ equality statement.
 | Change job or pay (/people/:id/change) | built (S7: Page/EmployeeChange.elm, kind and date, `Diff.fields` of what will change, the scheduled-change alert with "Cancel it and continue") |
 | History and compare (/people/:id/history) | built (S7: Page/EmployeeHistory.elm, "As of" with a banner and "Back to today", `Timeline` of field changes with the change as a `Diff`, `Compare` of two to four ticked job records with "only differences"; `?record=` in the address is not done) |
 | End employment (dialog on the record) | built (S7: Page/EmployeeTerminate.elm, last day, reason, successor with server search, the scheduled changes that will be cancelled; the record's Actions menu and the cancel of a scheduled change are on Page/Employee.elm) |
-| New employee (/people/new) | planned (S18a); the address is Not found until then |
+| New hire (/people/new) | built (S18a, 16 Dec 2026): `Page/NewHire.elm`, a `Form` of four steps (Person, Job, Pay, Review) with `Form.stepper` and `Form.stepBody`; `POST /employees` (`employee.create`) creates the person, the first job and pay records (reason `hire`, from the start date), a history row, an audit row and the vacation grant in one transaction; all field problems come back at once and the form goes to the first step that has one (a duplicate email returns to step 1); one `Idempotency-Key` per body and a second press is ignored while one runs. Not built: the Onboarding step (no checklist templates until S17), `TreeSelect` for the department, `MaskedInput` for the bank account, the band shown beside the salary (the server refuses outside the band until the box is ticked) |
+| Employment confirmation (/print/confirmation/:id) | built (S18a): `Page/PrintConfirmation.elm`, drawn by `Main` without `AppShell` and in light mode (`Shell.printLight`), `public/print.css`, the Print button calls the `printPage` port of `Ports.elm`; "Print confirmation" opens it in a new tab from the record |
 | Not found, No access | built (S4a: StatusPage; No access names the permission) |
 | Organisation (`/org`, `/org/:id`) | built (S8a, 16 Dec 2026): `Page/Org.elm` (update) with `Page/Org/State.elm`, `Page/Org/View.elm`, `Page/Org/Nodes.elm`, `Page/Org/Form.elm`; one `Tree` in a `Splitter` over "By department" and "By reporting line" (lazy reports), "As of" with the planned-moves banner (`Diff.fields`), department dialog, move with `TreeSelect`, close with `ConfirmDialog`; each person shows everyone below as the count and a badge Starting, Leaving or No successor (`GET /employees/{id}/reports` answers `belowCount`, `status`, `noSuccessor`); under 900 px the panes stack (`Splitter.stacked`, set from the viewport width when the page opens and after each tree message: KLAR GAP, the Splitter has no responsive mode); partial: the top person of the reporting line has no badge (the tree answer has no status) |
 | Departments, department detail | built (`/departments/:id` opens `/org/:id`) |
@@ -174,7 +175,7 @@ seed from an older version is left alone and the start says so: delete
 - Go `server/`: no file over 600 lines. Go test functions: 33 after S3a, 43 after S3b.
 - Elm `src/`: `Main.elm` 1 560 lines (over the 800 limit, split in S4a), `Copy.elm` 740,
   `Api.elm` about 520, `Route.elm` 90, `Shared.elm` 219, eight `Page/*.elm` modules.
-- Client routes (`Route.elm`): dashboard, directory, `/people/new`, `/people/:id`,
+- Client routes (`Route.elm`): dashboard, directory, `/people/new`, `/print/confirmation/:id`, `/people/:id`,
   `/people/:id/edit`, `/departments`, `/departments/:id`,
   `/reviews`, `/audit`, settings.
 - Flags: `--host`, `--port`, `--db`, `--public`, `--demo`, `--seed-size` (`small`, `full`),

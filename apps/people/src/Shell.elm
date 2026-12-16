@@ -1,9 +1,10 @@
-module Shell exposing (actions, notice, otherLanguage, otherMode, signedOutNotice, startSettings, userMenu)
+module Shell exposing (actions, inboxCount, notice, otherLanguage, otherMode, printLight, signedOutNotice, startSettings, userMenu)
 
 {-| Parts of the shell that do not depend on its model: what `boot.js` hands over, the
 notice above a page, the failure shown on the sign-in page and the demo-user menu.
 -}
 
+import Api
 import Api.Session exposing (DemoUser, Me)
 import Context exposing (Out(..))
 import Copy
@@ -19,7 +20,26 @@ import Klar.Menu as Menu
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Theme as Theme
+import Route exposing (Route)
 import Ui
+
+
+{-| How many requests wait in the Inbox, for the count in the navigation.
+-}
+inboxCount : Locale -> (Result Api.Failure Int -> msg) -> Cmd msg
+inboxCount language toMsg =
+    Api.get language "/api/inbox?pageSize=1" (D.field "total" D.int) toMsg
+
+
+{-| The print documents are drawn in light mode whatever the person's mode is (COMMON 1.19).
+-}
+printLight : Route -> Settings -> Settings
+printLight route settings =
+    if Route.isPrint route then
+        Settings.withMode Theme.Light settings
+
+    else
+        settings
 
 
 {-| What `boot.js` hands over: a seed for the Idempotency-Keys, the browser's language and
