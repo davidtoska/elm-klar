@@ -178,7 +178,7 @@ func TestVersionConflictAndPermissions(t *testing.T) {
 	}
 }
 
-func TestTicketEditFormAndCsat(t *testing.T) {
+func TestTicketUpdate(t *testing.T) {
 	e := newEnv(t)
 	c := e.lead()
 	_, body := c.write("POST", "/api/tickets", map[string]any{"subject": "Edit me", "body": "Hello", "priority": "normal", "channel": "web", "customerId": 1, "queueId": 1})
@@ -217,25 +217,67 @@ func TestTicketEditFormAndCsat(t *testing.T) {
 		t.Fatalf("stale revision: %d %s", status, out)
 	}
 
-	// CSAT: not before the ticket is solved, 1 to 5, once.
-	if status, _ = c.write("POST", path+"/csat", map[string]any{"score": 4}); status != 409 {
-		t.Fatalf("rating an open ticket: %d", status)
-	}
 	// A solved ticket needs an assignee (slice S8), so the solving save names one.
 	solve := map[string]any{"subject": "Edited", "status": "solved", "priority": "high", "queueId": 2, "assigneeId": 2, "tags": []int{1, 2}, "version": saved.Ticket.Version, "topicId": 7}
 	if status, out = c.write("PUT", path, solve); status != 200 {
 		t.Fatalf("solve: %d %s", status, out)
 	}
-	if status, out = c.write("POST", path+"/csat", map[string]any{"score": 9}); status != 422 || fieldsOf(t, out)["score"] == "" {
-		t.Fatalf("score 9: %d %s", status, out)
+}
+
+func TestTicketVersionConflict(t *testing.T) {
+	e := newEnv(t)
+	c := e.lead()
+	_, body := c.write("POST", "/api/tickets", map[string]any{"subject": "Race me", "body": "Hello", "priority": "normal", "channel": "web", "customerId": 1, "queueId": 1})
+	var made Detail
+	decodeInto(t, body, &made)
+	path := "/api/tickets/" + itoa(made.Ticket.ID)
+	change := func(priority string, version int) (int, []byte) {
+		return c.write("PUT", path, map[string]any{"subject": "Race me", "status": "open", "priority": priority, "queueId": 1, "assigneeId": nil, "tags": []int{}, "version": version})
 	}
-	status, out = c.write("POST", path+"/csat", map[string]any{"score": 5, "comment": "Quick"})
-	var rated Detail
-	decodeInto(t, out, &rated)
-	if status != 200 || rated.Ticket.Csat == nil || *rated.Ticket.Csat != 5 {
-		t.Fatalf("rate: %d %s", status, out)
+	if status, out := change("high", made.Ticket.Version); status != 200 {
+		t.Fatalf("first change: %d %s", status, out)
 	}
-	if status, _ = c.write("POST", path+"/csat", map[string]any{"score": 3}); status != 409 {
-		t.Fatalf("second rating: %d", status)
+	status, out := change("urgent", made.Ticket.Version)
+	var p klar.Problem
+	decodeInto(t, out, &p)
+	if status != 409 || p.Code != "conflict" || p.Current == nil {
+		t.Fatalf("stale change: %d %s", status, out)
+	}
+	if !strings.Contains(string(out), "\"priority\":\"high\"") || !strings.Contains(string(out), "\"version\":"+itoa(int64(made.Ticket.Version+1))) {
+		t.Fatalf("the 409 must carry the current ticket: %s", out)
+	}
+}
+
+func TestFollowers(t *testing.T) {
+	e := newEnv(t)
+	c := e.agent()
+	_, body := c.write("POST", "/api/tickets", map[string]any{"subject": "Follow me", "body": "Hello", "priority": "normal", "channel": "web", "customerId": 1, "queueId": 1})
+	var made Detail
+	decodeInto(t, body, &made)
+	path := "/api/tickets/" + itoa(made.Ticket.ID) + "/followers"
+	status, out := c.write("POST", path, map[string]any{"userIds": []int{2, 3}})
+	var d Detail
+	decodeInto(t, out, &d)
+	if status != 200 || len(d.Followers) != 2 || d.Ticket.Version != made.Ticket.Version {
+		t.Fatalf("follow: %d %s", status, out)
+	}
+	if status, out = c.write("POST", path, map[string]any{"userIds": []int{3}}); status != 200 {
+		t.Fatalf("shrink: %d %s", status, out)
+	}
+	decodeInto(t, out, &d)
+	if len(d.Followers) != 1 || d.Followers[0].ID != 3 {
+		t.Fatalf("the set is replaced: %+v", d.Followers)
+	}
+	if status, _ = c.write("POST", path, map[string]any{"userIds": []int{99999}}); status != 422 {
+		t.Fatalf("unknown user: %d", status)
+	}
+	if _, err := e.store.db.Exec(`UPDATE users SET active=0 WHERE id=4`); err != nil {
+		t.Fatal(err)
+	}
+	if status, _ = c.write("POST", path, map[string]any{"userIds": []int{4}}); status != 422 {
+		t.Fatalf("inactive user: %d", status)
+	}
+	if status, _ = c.write("POST", "/api/tickets/9999999/followers", map[string]any{"userIds": []int{}}); status != 404 {
+		t.Fatalf("unknown ticket: %d", status)
 	}
 }

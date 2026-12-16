@@ -266,6 +266,9 @@ shellView model user =
                 Tickets _ ->
                     Page.Tickets.overlays model.settings model.tickets |> List.map (Overlay.map TicketsMsg)
 
+                Ticket _ ->
+                    Page.Ticket.overlays model.settings model.ticket |> List.map (Overlay.map TicketMsg)
+
                 _ ->
                     []
             )

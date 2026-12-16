@@ -508,32 +508,7 @@ newTicketAction l =
 
 
 
--- Ticket edit form and CSAT
-
-
-editTicket : Locale -> String
-editTicket l =
-    p l "Rediger sak" "Edit ticket"
-
-
-saveChanges : Locale -> String
-saveChanges l =
-    p l "Lagre endringer" "Save changes"
-
-
-saving : Locale -> String
-saving l =
-    p l "Lagrer ..." "Saving ..."
-
-
-ticketSaved : Locale -> String
-ticketSaved l =
-    p l "Saken er lagret." "Ticket saved."
-
-
-conflictKept : Locale -> String
-conflictKept l =
-    p l "Noen andre endret saken. Siste versjon er lastet; dine endringer står i skjemaet. Se over og lagre på nytt." "Someone else changed the ticket. The latest version is loaded; your edits are still in the form. Review them and save again."
+-- Ticket properties
 
 
 assigneeLabel : Locale -> String
@@ -554,38 +529,3 @@ loadingChoices l =
 loadingFailed : Locale -> String
 loadingFailed l =
     p l "Kunne ikke laste valgene." "Could not load the choices."
-
-
-csatTitle : Locale -> String
-csatTitle l =
-    p l "Kundetilfredshet" "Customer satisfaction"
-
-
-csatScore : Locale -> String
-csatScore l =
-    p l "Vurdering (1 til 5)" "Score (1 to 5)"
-
-
-csatComment : Locale -> String
-csatComment l =
-    p l "Kommentar" "Comment"
-
-
-csatSend : Locale -> String
-csatSend l =
-    p l "Registrer vurdering" "Record rating"
-
-
-csatSaved : Locale -> String
-csatSaved l =
-    p l "Vurderingen er registrert." "Rating recorded."
-
-
-csatGiven : Locale -> Int -> String
-csatGiven l score =
-    p l ("Vurdering: " ++ String.fromInt score ++ " av 5") ("Rating: " ++ String.fromInt score ++ " of 5")
-
-
-csatWhenSolved : Locale -> String
-csatWhenSolved l =
-    p l "Saken kan vurderes når den er løst." "The ticket can be rated once it is solved."

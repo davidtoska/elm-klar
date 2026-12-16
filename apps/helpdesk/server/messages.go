@@ -190,55 +190,6 @@ func postMessage(c *Ctx) (any, error) {
 	return d, nil
 }
 
-type csatInput struct {
-	Score   int    `json:"score"`
-	Comment string `json:"comment"`
-}
-
-func rateTicket(c *Ctx) (any, error) {
-	id, err := c.PathID("id")
-	if err != nil {
-		return nil, err
-	}
-	var in csatInput
-	if err = c.Decode(&in); err != nil {
-		return nil, err
-	}
-	f := c.Fields()
-	if in.Score < 1 || in.Score > 5 {
-		f.Add("score", "The score is 1 to 5.", "Karakteren er 1 til 5.")
-	}
-	if length(in.Comment) > 500 {
-		f.Add("comment", "At most 500 characters.", "Høyst 500 tegn.")
-	}
-	if err := f.Err(); err != nil {
-		return nil, err
-	}
-	t, err := c.ticket(id)
-	if err != nil {
-		return nil, err
-	}
-	if err = c.requireMember(t.QueueID); err != nil {
-		return nil, err
-	}
-	if activeStatuses[t.Status] {
-		return nil, c.Fail(409, "notResolved", "Only a solved ticket can be rated.", "Bare en løst sak kan vurderes.")
-	}
-	if t.Csat != nil {
-		return nil, c.Fail(409, "alreadyRated", "This ticket has already been rated.", "Denne saken er allerede vurdert.")
-	}
-	if _, err = c.DB.Exec(`UPDATE tickets SET csat=?,csat_comment=?,version=version+1 WHERE id=?`, in.Score, strings.TrimSpace(in.Comment), id); err != nil {
-		return nil, err
-	}
-	if err = c.event(id, "csat", "", strconv.Itoa(in.Score)); err != nil {
-		return nil, err
-	}
-	if err = c.Audit("ticket.csat", "ticket", id, strconv.Itoa(in.Score), nil); err != nil {
-		return nil, err
-	}
-	return getDetail(c, id)
-}
-
 // sortedKeys is a small helper for stable output in tests and messages.
 func sortedKeys(m map[string]string) []string {
 	out := make([]string, 0, len(m))

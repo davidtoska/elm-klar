@@ -245,3 +245,12 @@ where, and the application workaround.
 - Presence is an in-memory map on Server, 30 s per poll. POST /demo/presence is a Query route (no audit row, no key). POST /demo/customer-reply uses customerMessage, as the ticker will.
 - The demo menu draws only on a ticket and only when /api/demo-users answered; Jonas is the demo user agent2@helpdesk.test (GET /demo-users now has id).
 - Not done: the ticker's colleague step leaving 60 s of viewing presence (S19).
+
+## Slice S15 (ticket properties, history, related; run B20, 16 Dec 2026)
+
+- `Page/Ticket.elm` 839 -> 756 lines: the side column moved to `Page/Ticket/Properties.elm` (772) and `Page/Ticket/Facts.elm` (129: details, customer and organisation cards, History and Related tabs). `Page/TicketEdit.elm` is deleted; `POST /tickets/{id}/csat` and the agent rating form are gone. The rating is read-only (`ShowMore.lines 3`).
+- Properties save on change: one `PUT /tickets/{id}` per change with the ticket's `version`, then an Undo toast. A 409 keeps the person's choice and shows `#ticket-conflict` with "Keep my change" and "Use theirs". Followers are `POST /tickets/{id}/followers` with `{userIds}` (the whole set; does not bump the version); migration 10 adds `ticket_followers`. The answer has `followers` and `orgRelated`.
+- Undo and "Keep my change" send the ticket's own status unless the person moved it (an empty `status` in the client's `Wanted`): the server opens a `new` ticket on its first change and refuses a return to `new`.
+- Select (and Cascader) send more than one message for one choice; a second save from the same choice 409'd itself. The page ignores changes while a save is on its way.
+- Not done: the subject is no longer editable (no field in the plan's list); History shows the audit trail only (no `ticket_events` merge); the status machine's pending move always waits on the customer (the header has the vendor button); followers' Undo is a second POST.
+- KLAR GAP (small, existing): a Select in a `Form.Spec` form still gives wrapper and combobox the same id (`ticket-props-priority`); the browser file's KNOWN regex covers `ticket-props-`.

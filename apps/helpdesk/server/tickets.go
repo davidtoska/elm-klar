@@ -208,11 +208,14 @@ type HistoryEntry struct {
 }
 
 type Detail struct {
-	Ticket   Ticket         `json:"ticket"`
-	Messages []Message      `json:"messages"`
-	Customer Customer       `json:"customer"`
-	Related  []Brief        `json:"related"`
-	History  []HistoryEntry `json:"history"`
+	Ticket   Ticket    `json:"ticket"`
+	Messages []Message `json:"messages"`
+	Customer Customer  `json:"customer"`
+	Related  []Brief   `json:"related"`
+	// OrgRelated is the organisation's tickets from other customers (newest five).
+	OrgRelated []Brief        `json:"orgRelated"`
+	Followers  []Follower     `json:"followers"`
+	History    []HistoryEntry `json:"history"`
 	// Earlier is how many messages come before the first one in Messages (the last 50).
 	Earlier int              `json:"earlier"`
 	Allowed map[string]Allow `json:"allowed"`
@@ -252,6 +255,12 @@ func getDetail(c *Ctx, id int64) (Detail, error) {
 		d.Related = append(d.Related, b)
 	}
 	rel.Close()
+	if d.OrgRelated, err = orgRelated(c, t); err != nil {
+		return d, err
+	}
+	if d.Followers, err = followersOf(c.DB, id); err != nil {
+		return d, err
+	}
 	d.History, err = trailOf(c.DB, "ticket", id)
 	return d, err
 }

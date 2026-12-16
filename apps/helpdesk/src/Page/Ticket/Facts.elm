@@ -1,0 +1,129 @@
+module Page.Ticket.Facts exposing (customer, details, history, organisation, related)
+
+{-| The read-only parts of the ticket page: the plain facts, the customer and organisation
+cards, and the content of the History and Related tabs.
+-}
+
+import Api
+import Api.Session as Api
+import Api.Tickets as Api
+import Copy
+import Copy.Properties as Props
+import Copy.Session as Copy
+import Fmt
+import Html exposing (Html)
+import Html.Attributes as Attr
+import Klar.AuditLog as AuditLog
+import Klar.Badge as Badge
+import Klar.Card as Card
+import Klar.DescriptionList as DescriptionList
+import Klar.Ids as Ids
+import Klar.Layout as Layout
+import Klar.Locale as Locale
+import Klar.Remote as Remote
+import Klar.Settings as Settings exposing (Settings)
+import Klar.Text as Text
+import Route exposing (Route(..))
+
+
+details : Settings -> Api.Ticket -> Html msg
+details settings ticket =
+    let
+        l =
+            Settings.locale settings
+    in
+    Card.view [ Card.title (Copy.details l), Card.headingLevel 2 ]
+        [ DescriptionList.view [ DescriptionList.settings settings ]
+            [ DescriptionList.text (Copy.channel l) ticket.channel
+            , DescriptionList.text (Copy.firstResponse l)
+                (case ticket.firstRespondedAt of
+                    Just at ->
+                        Fmt.dateTime settings at
+
+                    Nothing ->
+                        Fmt.due settings ticket.firstResponseDueAt
+                )
+            , DescriptionList.text (Copy.resolution l) (Fmt.dateTime settings ticket.resolutionDueAt)
+            , DescriptionList.text (Copy.createdAt l) (Fmt.dateTime settings ticket.createdAt)
+            , DescriptionList.text (Copy.updatedAt l) (Fmt.dateTime settings ticket.updatedAt)
+            ]
+        ]
+
+
+customer : Settings -> Api.Customer -> Html msg
+customer settings who =
+    let
+        l =
+            Settings.locale settings
+    in
+    Card.view [ Card.title (Copy.customer l), Card.headingLevel 2, Card.subtitle (Copy.customerTickets l who.tickets who.open) ]
+        [ DescriptionList.view [ DescriptionList.settings settings ]
+            [ DescriptionList.values (Locale.pick l { nb = "Navn", en = "Name" })
+                [ Html.a [ Attr.href (Route.href (Customer who.id)), Attr.id "customer-link" ] [ Html.text who.name ] ]
+            , DescriptionList.text (Copy.email l) who.email
+            , DescriptionList.text (Copy.phone l) who.phone
+            ]
+        ]
+
+
+organisation : Settings -> Api.Customer -> Html msg
+organisation settings who =
+    Card.view [ Card.title (Props.organisation (Settings.locale settings)), Card.headingLevel 2 ]
+        [ Html.a [ Attr.href (Route.href (Organisation who.orgId)), Attr.id "organisation-link" ] [ Html.text who.org ] ]
+
+
+{-| The History tab: the ticket's audit trail, newest first.
+-}
+history : Settings -> Api.Detail -> Html msg
+history settings detail =
+    let
+        l =
+            Settings.locale settings
+
+        entry index h =
+            AuditLog.entry { id = index, actor = h.actor, action = h.action, at = h.at }
+                |> (if String.isEmpty h.detail then
+                        identity
+
+                    else
+                        AuditLog.withDetail h.detail
+                   )
+    in
+    AuditLog.view [ AuditLog.id "ticket-history", AuditLog.settings settings ]
+        { label = Props.historyLabel l
+        , ids = Ids.int
+        , entries = Remote.Loaded (List.indexedMap entry detail.history)
+        }
+
+
+{-| The Related tab: other tickets of the customer and of the organisation.
+-}
+related : Settings -> Api.Detail -> Html msg
+related settings detail =
+    let
+        l =
+            Settings.locale settings
+
+        group title briefs =
+            Card.view [ Card.title title, Card.headingLevel 2 ]
+                (if List.isEmpty briefs then
+                    [ Text.muted (Props.noneYet l) ]
+
+                 else
+                    [ Layout.stack [ Layout.gap 2 ]
+                        (List.map
+                            (\b ->
+                                Layout.row [ Layout.gap 2, Layout.alignBaseline ]
+                                    [ Html.a [ Attr.href (Route.href (Ticket b.id)) ] [ Html.text ("#" ++ String.fromInt b.id ++ " " ++ b.subject) ]
+                                    , Badge.status (Fmt.statusTone b.status) (Copy.statusName l b.status)
+                                    ]
+                            )
+                            briefs
+                        )
+                    ]
+                )
+    in
+    Layout.stack [ Layout.gap 4, Layout.id "ticket-related" ]
+        [ group (Props.customerTickets l) detail.related
+        , group (Props.organisationTickets l) detail.orgRelated
+        ]

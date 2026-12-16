@@ -54,17 +54,6 @@ func TestMessagesMacrosAndSLA(t *testing.T) {
 	if status, body := c.write("POST", fmt.Sprintf("/api/tickets/%d/macros/9999", id), map[string]any{}); status != 404 {
 		t.Fatalf("unknown macro: %d %s", status, body)
 	}
-	// CSAT: once, only when solved.
-	rate := fmt.Sprintf("/api/tickets/%d/csat", id)
-	if status, body := c.write("POST", rate, map[string]any{"score": 9}); status != 422 || fieldsOf(t, body)["score"] == "" {
-		t.Fatalf("bad score: %d %s", status, body)
-	}
-	if status, body := c.write("POST", rate, map[string]any{"score": 5, "comment": "Fast"}); status != 200 {
-		t.Fatalf("rate: %d %s", status, body)
-	}
-	if status, _ := c.write("POST", rate, map[string]any{"score": 1}); status != 409 {
-		t.Fatalf("rate twice: %d", status)
-	}
 	// A closed ticket takes no message; only a lead reopens it.
 	var tk Detail
 	c.get(fmt.Sprintf("/api/tickets/%d", id), &tk)

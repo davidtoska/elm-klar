@@ -29,7 +29,7 @@ func (s *Server) routes() {
 	a.Route("GET /api/tickets/{id}/presence", "ticket.read", handle(s.ticketPresence))
 	a.Route("PUT /api/tickets/{id}/draft", "ticket.reply", handle(putDraft))
 	a.Route("POST /api/tickets/{id}/macros/{macro}", "macro.use", handle(applyMacro))
-	a.Route("POST /api/tickets/{id}/csat", "ticket.update", handle(rateTicket))
+	a.Route("POST /api/tickets/{id}/followers", "ticket.update", handle(setFollowers))
 
 	a.Route("GET /api/customers", "customer.read", handle(listCustomers))
 	a.Route("GET /api/customers/{id}", "customer.read", handle(showCustomer))

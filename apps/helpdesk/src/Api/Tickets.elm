@@ -3,6 +3,7 @@ module Api.Tickets exposing
     , Brief
     , Detail
     , Draft
+    , Follower
     , History
     , Macro
     , MacroPreview
@@ -65,6 +66,7 @@ type alias Ticket =
     , resolvedAt : Maybe Time.Posix
     , version : Int
     , csat : Maybe Int
+    , csatComment : String
     , sla : String
     , slaInfo : Sla
     , waitingOn : String
@@ -88,6 +90,17 @@ type alias Brief =
     { id : Int, subject : String, status : String, createdAt : Time.Posix }
 
 
+{-| A colleague who follows the ticket.
+-}
+type alias Follower =
+    { id : Int, name : String }
+
+
+brief : Decoder Brief
+brief =
+    D.map4 Brief (D.field "id" D.int) (D.field "subject" D.string) (D.field "status" D.string) (D.field "createdAt" moment)
+
+
 type alias History =
     { at : Time.Posix, actor : String, action : String, detail : String }
 
@@ -97,6 +110,8 @@ type alias Detail =
     , messages : List Message
     , customer : Customer
     , related : List Brief
+    , orgRelated : List Brief
+    , followers : List Follower
     , history : List History
     , earlier : Int
     , allowed : Dict String Allow
@@ -174,6 +189,7 @@ ticket =
         |> field "resolvedAt" maybeMoment
         |> field "version" D.int
         |> field "csat" (D.nullable D.int)
+        |> field "csatComment" D.string
         |> field "sla" (D.field "state" D.string)
         |> field "sla" Sla.decoder
         |> field "waitingOn" D.string
@@ -208,7 +224,9 @@ detail =
         |> field "ticket" ticket
         |> field "messages" (D.list message)
         |> field "customer" Api.customer
-        |> field "related" (D.list (D.map4 Brief (D.field "id" D.int) (D.field "subject" D.string) (D.field "status" D.string) (D.field "createdAt" moment)))
+        |> field "related" (D.list brief)
+        |> field "orgRelated" (D.list brief)
+        |> field "followers" (D.list (D.map2 Follower (D.field "id" D.int) (D.field "name" D.string)))
         |> field "history" (D.list (D.map4 History (D.field "at" moment) (D.field "user" D.string) (D.field "action" D.string) (D.field "summary" D.string)))
         |> field "earlier" D.int
         |> field "allowed" (D.dict (D.map2 Allow (D.field "ok" D.bool) (D.field "reason" D.string)))

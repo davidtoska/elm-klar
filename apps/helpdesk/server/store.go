@@ -205,6 +205,8 @@ var migrations = []klar.Migration{
 	ALTER TABLE messages ADD COLUMN macro_id INTEGER;
 	CREATE TABLE drafts(user_id INTEGER NOT NULL REFERENCES users(id), ticket_id INTEGER NOT NULL REFERENCES tickets(id),
 	  body TEXT NOT NULL, internal INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL, PRIMARY KEY(user_id, ticket_id));`},
+	{Version: 10, Name: "ticket followers", SQL: `
+	CREATE TABLE ticket_followers(ticket_id INTEGER NOT NULL REFERENCES tickets(id), user_id INTEGER NOT NULL REFERENCES users(id), PRIMARY KEY(ticket_id, user_id));`},
 }
 
 func (s *Store) empty() (bool, error) {

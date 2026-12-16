@@ -187,8 +187,8 @@ test('D0 Switch demo user: the user menu switches to another demo user without t
 // ---- S6: session end, preferences, the route sweep ----
 
 const ADMIN = { email: 'admin@helpdesk.test', password: 'helpdesk-admin-1' };
-// KLAR GAP: a Select inside a Form.Spec form gives its field wrapper and its combobox the same id (ticket-edit-status).
-const KNOWN = /duplicate id: ticket-edit-/;
+// KLAR GAP: a Select inside a Form.Spec form gives its field wrapper and its combobox the same id (ticket-props-priority).
+const KNOWN = /duplicate id: ticket-(edit|props)-/;
 // The main part of the reply box's split Send button (S14).
 const SEND = '#composer button[id^="send-reply"]';
 const PROBE_401 = /status of 401/; // the cases end the session on purpose, so a request may meet it
@@ -876,4 +876,72 @@ test('J6b Review: Review shows the new messages in the conversation and the next
   const detail = (await api(server.url, cookie, 'GET', `/api/tickets/${id}`)).body;
   assert.equal(detail.messages.filter(m => m.body === text).length, 1);
   assert.deepEqual(problems(page, PROBE_409), []);
+});
+
+// ---- S15: properties, history, related ----
+
+// Chooses an option of a Select by the label of its field (the popup is a listbox of options).
+async function choose(fieldLabel, optionText) {
+  // The selects of the properties come in this order; the status machine has none.
+  const index = { Priority: 0, Queue: 1, Assignee: 2 }[fieldLabel];
+  await page.evaluate(`document.querySelectorAll('#ticket-properties [role=combobox]')[${index}].click()`);
+  await page.wait(`Array.from(document.querySelectorAll('[role=option]')).some(e => e.textContent.trim().startsWith(${JSON.stringify(optionText)}))`, `the option ${optionText}`);
+  await page.evaluate(`Array.from(document.querySelectorAll('[role=option]')).find(e => e.textContent.trim().startsWith(${JSON.stringify(optionText)})).click()`);
+}
+
+test('J19 Non-member: Eirin opens a Technical ticket: Reply is disabled with the reason and the API answers 403', { timeout: 120000 }, async () => {
+  page.errors.length = 0;
+  const lead = await sessionCookie(server.url, 'lead@helpdesk.test', 'helpdesk-lead-1');
+  const ticket = (await api(server.url, lead, 'GET', '/api/tickets?pageSize=1&queue=2&status=open')).body.items[0];
+  assert.ok(ticket, 'a Technical ticket exists');
+  const eirin = await sessionCookie(server.url, 'editor@helpdesk.test', 'helpdesk-editor-1');
+  const refused = await api(server.url, eirin, 'PUT', `/api/tickets/${ticket.id}`, { subject: ticket.subject, status: ticket.status, priority: 'low', queueId: ticket.queueId, assigneeId: null, tags: [], version: ticket.version });
+  assert.equal(refused.status, 403, 'the write is refused');
+  await signInAt(`/tickets/${ticket.id}`, { email: 'editor@helpdesk.test', password: 'helpdesk-editor-1' }, `#${ticket.id}`);
+  await page.wait('!!document.querySelector("#ticket-blocked")', 'the reason on the properties');
+  assert.ok(await page.evaluate('document.querySelector("#ticket-blocked").innerText.includes("not a member of Technical")'), 'the reason names the queue');
+  assert.ok(await page.evaluate('(() => { const b = document.querySelector("#composer button[id^=send-reply]"); return !b || b.disabled || b.getAttribute("aria-disabled") === "true"; })()'), 'Reply is disabled');
+  assert.deepEqual(problems(page, PROBE_401), []);
+  await endSession(); // the next case signs the lead in
+});
+
+test('P1 Properties: a priority change saves at once, moves the SLA due time, and Undo restores it in the API', { timeout: 120000 }, async () => {
+  page.errors.length = 0;
+  const { cookie, id } = await freshTicket('P1');
+  const before = (await api(server.url, cookie, 'GET', `/api/tickets/${id}`)).body.ticket;
+  await openTicket(id);
+  await page.wait('!!document.querySelector("#ticket-properties [role=combobox]")', 'the property selects');
+  await choose('Priority', 'Urgent');
+  await page.wait(`Array.from(document.querySelectorAll('[role=status],[role=alert],button')).some(e => e.textContent.trim() === 'Undo')`, 'the Undo toast');
+  let now = (await api(server.url, cookie, 'GET', `/api/tickets/${id}`)).body.ticket;
+  assert.equal(now.priority, 'urgent', 'the API has the new priority');
+  assert.notEqual(now.sla.dueAt, before.sla.dueAt, 'the SLA due time moved');
+  await page.evaluate(`Array.from(document.querySelectorAll('button')).find(e => e.textContent.trim() === 'Undo').click()`);
+  for (let i = 0; i < 50 && now.priority !== before.priority; i++) {
+    await new Promise(r => setTimeout(r, 200));
+    now = (await api(server.url, cookie, 'GET', `/api/tickets/${id}`)).body.ticket;
+  }
+  assert.equal(now.priority, before.priority, 'Undo restores the old priority');
+  assert.deepEqual(problems(page, PROBE_401), []);
+});
+
+test('P2 Conflict: a change made through the API shows the alert with both choices; Keep my change saves mine', { timeout: 120000 }, async () => {
+  page.errors.length = 0;
+  const { cookie, id } = await freshTicket('P2');
+  await openTicket(id);
+  await page.wait('!!document.querySelector("#ticket-properties [role=combobox]")', 'the property selects');
+  const t = (await api(server.url, cookie, 'GET', `/api/tickets/${id}`)).body.ticket;
+  const theirs = await api(server.url, cookie, 'PUT', `/api/tickets/${id}`, { subject: t.subject, status: 'open', priority: 'low', queueId: t.queueId, assigneeId: null, tags: [], version: t.version });
+  assert.equal(theirs.status, 200);
+  await choose('Priority', 'High');
+  await page.wait('!!document.querySelector("#ticket-conflict") && !!document.querySelector("#conflict-keep") && !!document.querySelector("#conflict-theirs")', 'the conflict alert with both choices');
+  await page.click('#conflict-keep');
+  await page.wait('!document.querySelector("#ticket-conflict")', 'the alert gone');
+  let now = (await api(server.url, cookie, 'GET', `/api/tickets/${id}`)).body.ticket;
+  for (let i = 0; i < 50 && now.priority !== 'high'; i++) {
+    await new Promise(r => setTimeout(r, 200));
+    now = (await api(server.url, cookie, 'GET', `/api/tickets/${id}`)).body.ticket;
+  }
+  assert.equal(now.priority, 'high', 'my change was saved on the new version');
+  assert.deepEqual(problems(page, /status of 409.*\/api\/tickets\/\d+|status of 401/), []);
 });

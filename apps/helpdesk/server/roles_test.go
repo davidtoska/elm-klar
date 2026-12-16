@@ -113,7 +113,7 @@ func TestRestrictedQueueNeverLeaks(t *testing.T) {
 		}{
 			{"GET", "/api/tickets/7731", nil}, {"PUT", "/api/tickets/7731", map[string]any{"subject": "x", "version": 1}},
 			{"POST", "/api/tickets/7731/messages", map[string]any{"body": "x"}},
-			{"POST", "/api/tickets/7731/macros/1", map[string]any{}}, {"POST", "/api/tickets/7731/csat", map[string]any{"score": 3}},
+			{"POST", "/api/tickets/7731/macros/1", map[string]any{}}, {"POST", "/api/tickets/7731/followers", map[string]any{"userIds": []int{}}},
 		} {
 			var status int
 			if w.method == "GET" {

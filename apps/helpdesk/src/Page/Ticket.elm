@@ -1,9 +1,9 @@
-module Page.Ticket exposing (Msg, State, blurComposer, demoCustomerReply, demoPresence, init, open, openMacros, resized, sendShortcut, subscriptions, update, view)
+module Page.Ticket exposing (Msg, State, blurComposer, demoCustomerReply, demoPresence, init, open, openMacros, overlays, resized, sendShortcut, subscriptions, update, view)
 
-{-| The ticket screen: the header with its actions, tabs (Conversation, SLA) on the left
-and the side cards on the right. The conversation lives in `Page.Ticket.Conversation`, the
-reply box in `Page.Ticket.Composer`; S2b's edit and rating forms of `Page.TicketEdit` stay
-under the conversation until S15 replaces them with the properties column.
+{-| The ticket screen: the header with its actions, tabs (Conversation, SLA, History,
+Related) on the left and the side column on the right. The conversation lives in
+`Page.Ticket.Conversation`, the reply box in `Page.Ticket.Composer`, the properties column
+and the History and Related tabs in `Page.Ticket.Properties`.
 -}
 
 import Api
@@ -13,24 +13,23 @@ import Context exposing (Context, Out(..))
 import Copy
 import Copy.Collision
 import Copy.Conversation
+import Copy.Properties
 import Copy.Session as Copy
 import Copy.Sla
 import Copy.Topic
 import Dict
 import Fmt
 import Html exposing (Html)
-import Html.Attributes as Attr
 import Json.Encode as E
 import Klar.Alert as Alert
 import Klar.Avatar as Avatar
 import Klar.Badge as Badge
 import Klar.Button as Button
-import Klar.Card as Card
-import Klar.DescriptionList as DescriptionList
 import Klar.Format as Format
 import Klar.Icon as Icon
 import Klar.Layout as Layout
-import Klar.Locale as Locale exposing (Locale)
+import Klar.Locale exposing (Locale)
+import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
@@ -40,7 +39,8 @@ import Klar.Text as Text
 import Klar.Theme as Theme
 import Page.Ticket.Composer as Composer
 import Page.Ticket.Conversation as Conversation
-import Page.TicketEdit
+import Page.Ticket.Facts as Facts
+import Page.Ticket.Properties as Properties
 import Page.TicketSla
 import Route exposing (Route(..))
 import Time
@@ -50,6 +50,8 @@ import Ui
 type Tab
     = ConversationTab
     | SlaTab
+    | HistoryTab
+    | RelatedTab
 
 
 type alias State =
@@ -59,7 +61,7 @@ type alias State =
     , conversation : Conversation.State
     , composer : Composer.State
     , tabs : Tabs.State Tab
-    , edit : Page.TicketEdit.State
+    , properties : Properties.State
     , notice : Maybe ( Theme.Tone, String )
     , writes : Int
     , presence : List Api.Presence
@@ -79,7 +81,7 @@ type Msg
     | ComposerMsg Composer.Msg
     | TabsMsg (Tabs.Msg Tab)
     | Resized
-    | EditMsg Page.TicketEdit.Msg
+    | PropertiesMsg Properties.Msg
     | PollPresence
     | GotPresence Int (Result Api.Failure (List Api.Presence))
     | DemoReply
@@ -95,7 +97,7 @@ init l =
     , conversation = Conversation.init
     , composer = Composer.init 0
     , tabs = Tabs.init "ticket-tabs" ConversationTab
-    , edit = Page.TicketEdit.init l
+    , properties = Properties.init l
     , notice = Nothing
     , writes = 0
     , presence = []
@@ -108,8 +110,8 @@ open context id state =
         l =
             Context.locale context
 
-        ( edit, editCmd ) =
-            Page.TicketEdit.open l state.edit
+        ( properties, propertiesCmd ) =
+            Properties.open l state.properties
 
         same =
             id == state.id
@@ -135,7 +137,7 @@ open context id state =
 
             else
                 Conversation.init
-        , edit = edit
+        , properties = properties
         , notice = Nothing
         , presence =
             if same then
@@ -144,7 +146,7 @@ open context id state =
             else
                 []
       }
-    , Cmd.batch [ fetch l id, pollPresence l id "viewing", Api.get l "/api/macros" Api.macro GotMacros, Cmd.map EditMsg editCmd ]
+    , Cmd.batch [ fetch l id, pollPresence l id "viewing", Api.get l "/api/macros" Api.macro GotMacros, Cmd.map PropertiesMsg propertiesCmd ]
     )
 
 
@@ -259,21 +261,24 @@ failureOf msg =
             Nothing
 
 
-{-| A ticket answer arrived: the conversation, the reply box and the edit form follow it.
+{-| A ticket answer arrived: the conversation, the reply box and the properties follow it.
 -}
 loaded : Locale -> Api.Detail -> State -> ( State, Cmd Msg )
 loaded l detail state =
     let
         ( conversation, cmd ) =
             Conversation.load detail state.conversation
+
+        ( properties, propertiesCmd ) =
+            Properties.load l detail state.properties
     in
     ( { state
         | detail = Remote.Loaded detail
         , conversation = conversation
         , composer = Composer.load detail state.composer
-        , edit = Page.TicketEdit.load l detail state.edit
+        , properties = properties
       }
-    , Cmd.map ConversationMsg cmd
+    , Cmd.batch [ Cmd.map ConversationMsg cmd, Cmd.map PropertiesMsg propertiesCmd ]
     )
 
 
@@ -444,33 +449,40 @@ step context msg state =
         Demoed _ (Err error) ->
             stay { state | notice = Just ( Theme.Danger, error.message ) }
 
-        EditMsg inner ->
+        PropertiesMsg inner ->
             let
-                ( edit, cmd, out ) =
-                    Page.TicketEdit.update l (context.keySeed ++ "-e" ++ String.fromInt state.writes) inner state.edit
+                ( properties, cmd, out ) =
+                    Properties.update l (context.keySeed ++ "-w" ++ String.fromInt state.writes) inner state.properties
 
                 next =
-                    { state | edit = edit }
+                    { state | properties = properties }
 
                 mapped =
-                    Cmd.map EditMsg cmd
+                    Cmd.map PropertiesMsg cmd
             in
             case out of
-                Page.TicketEdit.Stay ->
+                Properties.Stay ->
                     ( next, mapped, Nothing )
 
-                Page.TicketEdit.Expired ->
+                Properties.Expired ->
                     ( next, mapped, Just SessionEnded )
 
-                Page.TicketEdit.Updated detail ->
+                Properties.Updated detail ->
                     let
                         ( after, cmd2 ) =
                             loaded l detail next
                     in
                     ( after, Cmd.batch [ mapped, cmd2 ], Nothing )
 
-                Page.TicketEdit.Conflict ->
-                    ( { next | notice = Just ( Theme.Warning, Copy.conflictKept l ) }, Cmd.batch [ mapped, fetch l state.id ], Nothing )
+                Properties.Refetch ->
+                    ( next, Cmd.batch [ mapped, fetch l state.id ], Nothing )
+
+
+{-| The Undo toast of a property change.
+-}
+overlays : Settings -> State -> List (Overlay Msg)
+overlays settings state =
+    Properties.overlays settings state.properties |> List.map (Overlay.map PropertiesMsg)
 
 
 {-| A demo menu entry: one POST, then (for presence) an immediate poll.
@@ -716,11 +728,9 @@ content context state detail =
 
         conversationPanel () =
             Layout.stack [ Layout.gap 4 ]
-                ([ Conversation.view settings ConversationMsg state.conversation
-                 , Composer.view { settings = settings, toMsg = ComposerMsg, detail = detail, macros = Remote.toMaybe state.macros |> Maybe.withDefault [] } state.composer
-                 ]
-                    ++ extras context state detail
-                )
+                [ Conversation.view settings ConversationMsg state.conversation
+                , Composer.view { settings = settings, toMsg = ComposerMsg, detail = detail, macros = Remote.toMaybe state.macros |> Maybe.withDefault [] } state.composer
+                ]
     in
     [ Layout.row [ Layout.gap 6, Layout.alignStart, Layout.wrap ]
         [ Layout.stack [ Layout.gap 4, Layout.grow, Layout.maxWidth 860 ]
@@ -732,108 +742,15 @@ content context state detail =
                         |> Tabs.withPanel conversationPanel
                     , Tabs.tab SlaTab (Copy.Conversation.slaTab l)
                         |> Tabs.withPanel (\() -> Page.TicketSla.view settings detail.ticket)
+                    , Tabs.tab HistoryTab (Copy.Properties.historyTab l)
+                        |> Tabs.withPanel (\() -> Facts.history settings detail)
+                    , Tabs.tab RelatedTab (Copy.Properties.relatedTab l)
+                        |> Tabs.withPanel (\() -> Facts.related settings detail)
                     ]
                 , Tabs.settings settings
                 ]
                 state.tabs
             ]
-        , Layout.stack [ Layout.gap 4, Layout.width 340 ] (sidebar settings detail)
+        , Layout.stack [ Layout.gap 4, Layout.width 340 ] [ Properties.sidebar settings (blockedReason detail) state.properties detail |> Html.map PropertiesMsg ]
         ]
-    ]
-
-
-{-| The edit and rating forms are drawn only for someone who may change the ticket.
--}
-extras : Context -> State -> Api.Detail -> List (Html Msg)
-extras context state detail =
-    if blockedReason detail /= Nothing then
-        []
-
-    else
-        [ Page.TicketEdit.viewEdit context.settings state.edit |> Html.map EditMsg
-        , Page.TicketEdit.viewCsat context.settings state.edit detail.ticket |> Html.map EditMsg
-        ]
-
-
-sidebar : Settings -> Api.Detail -> List (Html msg)
-sidebar settings detail =
-    let
-        l =
-            Settings.locale settings
-
-        ticket =
-            detail.ticket
-
-        customer =
-            detail.customer
-    in
-    [ Card.view [ Card.title (Copy.details l), Card.headingLevel 2 ]
-        [ DescriptionList.view [ DescriptionList.settings settings ]
-            [ DescriptionList.text (Copy.queue l) ticket.queue
-            , DescriptionList.maybe (Copy.filterAssignee l) ticket.assignee
-            , DescriptionList.text (Copy.channel l) ticket.channel
-            , DescriptionList.text (Copy.firstResponse l)
-                (case ticket.firstRespondedAt of
-                    Just at ->
-                        Fmt.dateTime settings at
-
-                    Nothing ->
-                        Fmt.due settings ticket.firstResponseDueAt
-                )
-            , DescriptionList.text (Copy.resolution l) (Fmt.dateTime settings ticket.resolutionDueAt)
-            , DescriptionList.text (Copy.createdAt l) (Fmt.dateTime settings ticket.createdAt)
-            , DescriptionList.text (Copy.updatedAt l) (Fmt.dateTime settings ticket.updatedAt)
-            , DescriptionList.values (Copy.tags l) (List.map (\tag -> Badge.view [ Badge.settings settings ] tag.name) ticket.tags)
-            ]
-        ]
-    , Card.view [ Card.title (Copy.customer l), Card.headingLevel 2, Card.subtitle (Copy.customerTickets l customer.tickets customer.open) ]
-        [ DescriptionList.view [ DescriptionList.settings settings ]
-            [ DescriptionList.text (Locale.pick l { nb = "Navn", en = "Name" }) customer.name
-            , DescriptionList.text (Copy.email l) customer.email
-            , DescriptionList.text (Copy.phone l) customer.phone
-            , DescriptionList.text (Copy.org l) customer.org
-            ]
-        ]
-    , Card.view [ Card.title (Copy.related l), Card.headingLevel 2 ]
-        (if List.isEmpty detail.related then
-            [ Text.muted (Copy.noRelated l) ]
-
-         else
-            [ Layout.stack [ Layout.gap 2 ]
-                (List.map
-                    (\b ->
-                        Layout.row [ Layout.gap 2, Layout.alignBaseline ]
-                            [ Html.a [ Attr.href (Route.href (Ticket b.id)) ] [ Html.text ("#" ++ String.fromInt b.id ++ " " ++ b.subject) ]
-                            , Badge.status (Fmt.statusTone b.status) (Copy.statusName l b.status)
-                            ]
-                    )
-                    detail.related
-                )
-            ]
-        )
-    , Card.view [ Card.title (Copy.history l), Card.headingLevel 2 ]
-        (if List.isEmpty detail.history then
-            [ Text.muted "—" ]
-
-         else
-            [ Layout.stack [ Layout.gap 2 ]
-                (List.map
-                    (\h ->
-                        Layout.stack [ Layout.gap 0 ]
-                            [ Text.strong (h.actor ++ " · " ++ h.action)
-                            , Text.caption
-                                (Fmt.dateTime settings h.at
-                                    ++ (if String.isEmpty h.detail then
-                                            ""
-
-                                        else
-                                            " · " ++ h.detail
-                                       )
-                                )
-                            ]
-                    )
-                    detail.history
-                )
-            ]
-        )
     ]
