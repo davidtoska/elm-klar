@@ -60,6 +60,21 @@ recordDecoder =
         |> D.andThen (\r -> D.map (\data -> { r | data = data }) (D.field "data" (D.dict D.value)))
 
 
+{-| A row of a list answer (items): the projection columns, no document.
+-}
+rowDecoder : Decoder Record
+rowDecoder =
+    D.map8 (\id kind title status revision parent customer updated -> Record id kind title status revision parent customer updated Dict.empty)
+        (D.field "id" D.string)
+        (D.field "kind" D.string)
+        (D.field "title" D.string)
+        (D.field "status" D.string)
+        (D.field "revision" D.int)
+        (D.field "parent" D.string)
+        (D.field "customer" D.string)
+        (D.field "updated" D.string)
+
+
 fieldDecoder : Decoder Field
 fieldDecoder =
     D.map7 Field
@@ -79,7 +94,7 @@ actionDecoder =
 
 pageDecoder : Decoder Page
 pageDecoder =
-    D.map4 Page (D.field "rows" (D.list recordDecoder)) (D.field "total" D.int) (D.field "snapshot" D.string) (D.field "create" (D.nullable actionDecoder))
+    D.map4 Page (D.field "items" (D.list rowDecoder)) (D.field "total" D.int) (D.field "snapshot" D.string) (D.field "create" (D.nullable actionDecoder))
 
 
 workspaceDecoder : Decoder Workspace

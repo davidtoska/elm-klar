@@ -59,6 +59,12 @@ func routeTable() []route {
 		read("export.csv", "P/exports", func(c *Ctx) { c.s.export(c.w, c.r, c.a) }),
 		read("signedIn", "P/files/{id}", func(c *Ctx) { c.s.file(c.w, c.r, c.a, []string{"files", c.params["id"]}) }),
 		write("POST", "signedIn", "P/files/{id}/stage", func(c *Ctx) { c.s.file(c.w, c.r, c.a, []string{"files", c.params["id"], "stage"}) }),
+		read("stock.read", "P/stock-levels", func(c *Ctx) { c.s.levels(c.w, c.r, c.a) }),
+		read("stock.read", "P/batches", func(c *Ctx) { c.s.batches(c.w, c.r, c.a) }),
+		read("stock.read", "P/movements", func(c *Ctx) { c.s.movements(c.w, c.r, c.a) }),
+		read("audit.read", "P/audit", func(c *Ctx) { c.s.auditPage(c.w, c.r, c.a) }),
+		read("read", "P/lookup/{kind}", (*Ctx).lookup),
+		read("export.csv", "P/{kind}/export.csv", (*Ctx).exportList),
 		read("read", "P/{kind}", (*Ctx).list),
 		read("read", "P/{kind}/{id}", (*Ctx).detail),
 		write("POST", "command", "P/{kind}", (*Ctx).command),
@@ -109,7 +115,13 @@ func (c *Ctx) knownKind() bool {
 
 func (c *Ctx) list() {
 	if c.knownKind() {
-		c.s.list(c.w, c.r, c.a, c.params["kind"])
+		c.s.typedList(c.w, c.r, c.a, c.params["kind"])
+	}
+}
+
+func (c *Ctx) lookup() {
+	if c.knownKind() {
+		c.s.lookup(c.w, c.r, c.a, c.params["kind"])
 	}
 }
 

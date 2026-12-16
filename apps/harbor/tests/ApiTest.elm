@@ -69,10 +69,10 @@ suite =
         , describe "listUrl"
             [ test "the first page of a kind with the default sort" <|
                 \_ ->
-                    Api.listUrl "orders" query |> Expect.equal "orders?search=&sort=title&direction=asc&page=1&pageSize=25"
+                    Api.listUrl "orders" query |> Expect.equal "orders?q=&sort=title&dir=asc&page=1&pageSize=25"
             , test "the search is escaped and the page size is the server's pageSize" <|
                 \_ ->
                     Api.listUrl "customers" { query | search = "a & b", page = 2, pageSize = 50 }
-                        |> Expect.equal "customers?search=a%20%26%20b&sort=title&direction=asc&page=2&pageSize=50"
+                        |> Expect.equal "customers?q=a%20%26%20b&sort=title&dir=asc&page=2&pageSize=50"
             ]
         ]

@@ -196,32 +196,3 @@ func queryWhere(a Actor, kind string, q ListQuery) (string, []any) {
 	}
 	return where, args
 }
-
-func (s *Server) list(w http.ResponseWriter, r *http.Request, a Actor, kind string) {
-	q, e := parseQuery(r)
-	if e != nil {
-		respondError(w, e)
-		return
-	}
-	where, args := queryWhere(a, kind, q)
-	var total int
-	e = s.store.db.QueryRow(`SELECT count(*) FROM records WHERE `+where, args...).Scan(&total)
-	if e != nil {
-		respondError(w, e)
-		return
-	}
-	data, e := recordsWhere(s.store.db, where+` ORDER BY `+q.Sort+` `+q.Direction+`,id LIMIT ? OFFSET ?`, append(args, q.Size, (q.Page-1)*q.Size)...)
-	if e != nil {
-		respondError(w, e)
-		return
-	}
-	for i := range data {
-		data[i] = projected(a, data[i])
-	}
-	var create *Action
-	if action, ok := createAction(kind); ok && contains(action.Roles, a.Role) {
-		s.fillFields(a, Record{Org: a.Org, Kind: kind, Data: Object{}}, &action)
-		create = &action
-	}
-	respond(w, 200, Object{"rows": data, "total": total, "snapshot": now(), "query": q, "create": create})
-}

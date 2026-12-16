@@ -1,4 +1,4 @@
-module Api exposing (Actor, DemoUser, Failure, User, actorDecoder, demoUsersDecoder, failureProblem, get, listUrl, post, request, scoped, toSubmission, upload, userDecoder)
+module Api exposing (Actor, DemoUser, Failure, User, actorDecoder, demoUsersDecoder, failureProblem, get, listUrl, post, request, scoped, scrollUrl, toSubmission, upload, userDecoder)
 
 {-| Transport: the scoped paths, the write header, `Failure` and its problem. The record,
 action and detail types live in `Api.Records`.
@@ -58,7 +58,7 @@ toSubmission failure =
         Submission.Rejected (Dict.toList failure.fields |> List.map (\( field, message ) -> { field = field, message = message }))
 
 
-{-| The request address of a kind's list for the table's query: search, sort, direction, page
+{-| The request address of a kind's list for the table's query: q, sort, dir, page
 and page size. The server's `pageSize` is the table's `pageSize`; this is the one place of the
 mapping.
 -}
@@ -69,9 +69,9 @@ listUrl kind query =
             List.head query.sort |> Maybe.withDefault ( Table.columnId "title", Table.Ascending )
     in
     Url.Builder.relative [ kind ]
-        [ Url.Builder.string "search" query.search
+        [ Url.Builder.string "q" query.search
         , Url.Builder.string "sort" (Table.columnName sort)
-        , Url.Builder.string "direction"
+        , Url.Builder.string "dir"
             (if direction == Table.Ascending then
                 "asc"
 
@@ -80,6 +80,18 @@ listUrl kind query =
             )
         , Url.Builder.int "page" query.page
         , Url.Builder.int "pageSize" query.pageSize
+        ]
+
+
+{-| The address of a scrolling list (the stock ledger): a block as "offset" and "limit", the names
+of scrollParams in server/list.go. This and that are the only two places they are written.
+-}
+scrollUrl : String -> { offset : Int, limit : Int, search : String } -> String
+scrollUrl path block =
+    Url.Builder.relative [ path ]
+        [ Url.Builder.int "offset" block.offset
+        , Url.Builder.int "limit" block.limit
+        , Url.Builder.string "q" block.search
         ]
 
 

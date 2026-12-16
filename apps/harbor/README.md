@@ -11,6 +11,21 @@ substantial connected paths, not a claim that every requirement in
 [SPEC.md](SPEC.md) or its independent evaluation gates is complete. See the
 [coverage matrix](COVERAGE.md) and [consumer findings](FINDINGS.md).
 
+## Status (H9, lists, lookup, export)
+
+Every list answers COMMON 1.12: `{items,total,page,pageSize}` for `P/{kind}`, `P/stock-levels`,
+`P/batches`, `P/audit`; `P/movements` scrolls with `offset` and `limit` (`scrollParams` in
+`server/list.go`, `Api.scrollUrl`) and answers `{items,total,offset,limit,sum}`. Parameters: `q`,
+`sort`, `dir`, `from`, `to` and the list's filters (`status`, `owner`, `customer`, `supplier`,
+`warehouse`, `product`, `category`, `parent`, `currency`, `flag`, and the time switches `late`,
+`overdue`, `expiring` for the kinds that have them); an unknown name or value is 422 with the
+parameter in `fields`. `server/list.go` has `List` and `Page` with klar-go's field and method names, so
+the move to klar-go (K1) swaps the type. `P/lookup/{kind}?q=&ids=` answers 25 options.
+`P/{list}/export.csv` (orders, customers, invoices, requests, quotations, purchases, stock-levels,
+movements, audit) streams every matching row, audited as `export.csv`. Tests:
+`-run 'TestList|TestSearch|TestLookup|TestExport|TestLedger'`. The client reads `items`; the old
+`P/exports` route stays for the generic list's button until H10.
+
 ## Status (H7, client foundation)
 
 H7 gives the client its foundation: `Route.elm` (typed fragment routes, `parse`/`href`/`title`,

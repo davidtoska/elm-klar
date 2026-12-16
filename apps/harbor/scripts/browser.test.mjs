@@ -254,7 +254,7 @@ test('J14 Harbor: lost acknowledgement reconciliation and retained-focus refresh
   assert.deepEqual(missingReferences, []);
   assert.equal(await page.evaluate('document.querySelectorAll("h1").length'), 1);
   const session = await apiLogin(server.url, users.morgan);
-  const list = await getApi(server.url, session, 'customers?search=One%20persisted%20customer');
+  const list = await getApi(server.url, session, 'customers?q=One%20persisted%20customer');
   assert.equal(list.body.total, 1);
   const unexpected = page.errors.filter(error => !(error.source === 'network' && /401|ERR_EMPTY_RESPONSE|ERR_INTERNET_DISCONNECTED|ERR_NETWORK_CHANGED|ERR_CONNECTION_CLOSED|ERR_FAILED/.test(error.text)));
   assert.deepEqual(unexpected, []);
