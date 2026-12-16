@@ -177,6 +177,8 @@ test('Norwegian and a phone width: the board reads in Norwegian and does not scr
   await openBoard(people.dana);
   await page.click('button', 'Norsk');
   await see(page, 'Ruter etter status');
+  // the column titles are rebuilt on the switch, not at the next load
+  await page.wait('document.getElementById("dispatch-routes-stage-loading").parentElement.innerText.includes("Lasting")', 'the Loading column titled in Norwegian');
   await page.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: false });
   try {
     await page.wait('!!document.querySelector("[id^=dispatch-routes-move-]")', 'the cards at 390 px');
@@ -185,5 +187,6 @@ test('Norwegian and a phone width: the board reads in Norwegian and does not scr
   } finally {
     await page.send('Emulation.setDeviceMetricsOverride', { width: 1024, height: 768, deviceScaleFactor: 1, mobile: false });
     await page.click('button', 'English');
+    await page.wait('document.getElementById("dispatch-routes-stage-loading").parentElement.innerText.includes("Loading")', 'the Loading column titled in English again');
   }
 });

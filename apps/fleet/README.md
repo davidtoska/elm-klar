@@ -213,14 +213,14 @@ The server's frame (open and migrate, sign-in and sessions, permissions per rout
 
 KLAR-GO GAP: `Content-Language` on API answers, `App.Serve` for a wrapping handler and a fact that outlives a refusal (see SPEC.md "Server on klar-go").
 
-## Against the bar (COMMON 2.2), after F11
+## Against the bar (COMMON 2.2), after F18
 
 | Measure | Now |
 | --- | --- |
-| Screens built | 12 (the sequence editor, F11; the run sheet and a stop of it, F13) and the two print pages, delivery note and run sheet (target 24) |
-| Go test functions | 125 (`server/*_test.go`; harness in `harness_test.go`) |
-| Browser cases | 20: 3 in `scripts/browser-driver.test.mjs` (F13: J7 the run sheet at 390 x 844 with photo, cash and the code, J7b a failed stop, C8 driver half) and 17 in `scripts/browser.test.mjs`: F11 J3 (reorder with keys, Ctrl+Z, save), F11 cold chain, F11 J2 (capacity, Publish reason, 409 `notFeasible`), F11 save conflict and leave guard, F10 (routes: violations filter, a refused move, the run sheet in reverse), C1, C1b (switch demo user), C2 (on an order address), C3, C4, C5 (create), C6 (conflict), C7 (one write), C12, C13a, F8 (order page, new attempt with pickers, row menu), F9 (language switch with a draft, postal code on its field, edit and duplicate, leave guard, another depot is refused) (small seed, fixed clock) |
-| elm-test cases | 50 (`tests/SequenceTest.elm`, `tests/DriverTest.elm`, `tests/RouteTest.elm`, `ApiTest.elm`, `ClockTest.elm`, `OrderFormTest.elm`, `RouteStateTest.elm`, `SchematicTest.elm`) |
+| Screens built | 16 (sign-in, dashboard, orders, order page and form, routes list and page, sequence editor, day plan, dispatch board, exception queue, run sheet and a stop, vehicles list, settings) and the two print pages, delivery note and run sheet (target 24) |
+| Go test functions | 154 (`server/*_test.go`; harness in `harness_test.go`) |
+| Browser cases | 38 in four files, each run alone: `browser.test.mjs` 24, `browser-dashboard.test.mjs` 5, `browser-dispatch.test.mjs` 6 (J5, J6, drawer and menu, cooled order, read-only, Norwegian and 390 px with the column titles rebuilt on a language switch), `browser-driver.test.mjs` 3 (small seed, fixed clock) |
+| elm-test cases | 60 (`tests/`) |
 
 F5 client structure: `Main` (model, update, view), `Route`, `Context` (a record of settings, language and
 clock that every page takes), `Copy` and `Copy.Orders` (texts as functions of the language, no `Key` union),

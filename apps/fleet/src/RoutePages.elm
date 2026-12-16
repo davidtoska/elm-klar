@@ -1,4 +1,4 @@
-module RoutePages exposing (Env, Model, Msg, dirty, enter, init, overlays, print, reload, shortcutAttribute, subscriptions, update, view)
+module RoutePages exposing (Env, Model, Msg, dirty, enter, init, overlays, print, reload, relocalise, shortcutAttribute, subscriptions, update, view)
 
 {-| The route screens as Main sees them (plan screens 12 and 13 and the run sheet): the routes
 list, the route page and the sequence editor (screen 11), with the state they keep. Main holds one `Model`, hands it an `Env` and
@@ -63,6 +63,13 @@ type alias Env =
 init : Model
 init =
     { list = Lists.init (Kinds.routes Time.utc (Time.millisToPosix 0)), page = Nothing, sequence = Nothing, plan = Nothing, dispatch = Nothing, sheets = Remote.NotAsked, visits = 0, ui = Nothing }
+
+
+{-| A language switch: the pages that hold fixed-string titles build them again.
+-}
+relocalise : Context -> Model -> Model
+relocalise ctx model =
+    { model | dispatch = Maybe.map (PageDispatch.relocalise ctx) model.dispatch }
 
 
 {-| The message of the page's own Refresh button, for the address now shown.

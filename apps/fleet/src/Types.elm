@@ -1,4 +1,4 @@
-module Types exposing (Model, Msg(..), context, navigation)
+module Types exposing (Model, Msg(..), context, navigation, place, routesEnv)
 
 {-| The model and the messages of Main, in a module of their own so that `View` can read them.
 -}
@@ -98,3 +98,40 @@ context model =
 navigation : Context -> Remote User -> Maybe Int -> List (SideNav.Entry String Msg)
 navigation ctx session openCount =
     Navigation.entries ctx (Remote.toMaybe session |> Maybe.map .role |> Maybe.withDefault "") openCount
+
+
+{-| Where a list stands: is its route the open one, and the address query.
+-}
+place : Model -> Route -> Lists.Place
+place model route =
+    { onRoute = model.route == route, query = model.query }
+
+
+{-| What the route pages need from Main. A dispatcher with depots may change only those;
+everyone else sees all (the server's rule).
+-}
+routesEnv : Model -> RoutePages.Env
+routesEnv model =
+    let
+        user =
+            Remote.toMaybe model.session
+
+        depotIds =
+            case user of
+                Just u ->
+                    if u.role == "dispatcher" then
+                        u.depotIds
+
+                    else
+                        []
+
+                Nothing ->
+                    []
+    in
+    { zone = Settings.zone model.settings
+    , now = model.now
+    , seed = model.seed ++ "-" ++ String.fromInt model.visits
+    , place = place model Route.Routes
+    , depotIds = depotIds
+    , ui = Maybe.map .ui user |> Maybe.withDefault ""
+    }

@@ -26,7 +26,7 @@ import Route exposing (Route)
 import RoutePages
 import Task
 import Time
-import Types exposing (Model, Msg(..), context, navigation)
+import Types exposing (Model, Msg(..), context, navigation, place, routesEnv)
 import Url exposing (Url)
 import View
 
@@ -337,7 +337,11 @@ update msg model =
                         enter model
 
         SetLocale locale ->
-            remember { model | settings = Settings.withLocale locale model.settings }
+            let
+                next =
+                    { model | settings = Settings.withLocale locale model.settings }
+            in
+            remember { next | routes = RoutePages.relocalise (context next) next.routes }
 
         SetMode mode ->
             remember { model | settings = Settings.withMode mode model.settings }
@@ -352,18 +356,6 @@ update msg model =
 follow : Browser.UrlRequest -> Model -> ( Model, Cmd Msg )
 follow request model =
     AppShell.follow request model.shell |> Tuple.mapBoth (\shell -> { model | shell = shell }) (Cmd.map ShellMsg)
-
-
-{-| A 401 from any request ends the session in the client too.
--}
-expireOn : Result Failure a -> Model -> Model
-expireOn result model =
-    case result of
-        Err failure ->
-            expireFailure failure model
-
-        Ok _ ->
-            model
 
 
 expireOnMaybe : Maybe Failure -> Model -> Model
@@ -559,43 +551,10 @@ openForm mode model =
 -- LISTS
 
 
-routesEnv : Model -> RoutePages.Env
-routesEnv model =
-    let
-        user =
-            Remote.toMaybe model.session
-
-        -- a dispatcher with depots may change only those; everyone else sees all (the server's rule)
-        depotIds =
-            case user of
-                Just u ->
-                    if u.role == "dispatcher" then
-                        u.depotIds
-
-                    else
-                        []
-
-                Nothing ->
-                    []
-    in
-    { zone = Settings.zone model.settings
-    , now = model.now
-    , seed = model.seed ++ "-" ++ String.fromInt model.visits
-    , place = place model Route.Routes
-    , depotIds = depotIds
-    , ui = Maybe.map .ui user |> Maybe.withDefault ""
-    }
-
-
 routesStep : Model -> ( RoutePages.Model, Cmd RoutePages.Msg, Lists.Out ) -> ( Model, Cmd Msg )
 routesStep model ( page, cmd, out ) =
     -- the sequence editor's unsaved draft is guarded like the order form's
     landList out { model | routes = page, guard = LeaveGuard.setDirty () (RoutePages.dirty model.route page) model.guard } (Cmd.map RoutesMsg cmd)
-
-
-place : Model -> Route -> Lists.Place
-place model route =
-    { onRoute = model.route == route, query = model.query }
 
 
 ordersStep : Model -> ( Lists.Page Order, Cmd (Lists.Msg Order), Lists.Out ) -> ( Model, Cmd Msg )

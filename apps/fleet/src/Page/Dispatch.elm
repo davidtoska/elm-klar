@@ -1,4 +1,4 @@
-module Page.Dispatch exposing (Env, failure, init, overlays, reload, update, view)
+module Page.Dispatch exposing (Env, failure, init, overlays, reload, relocalise, update, view)
 
 {-| The dispatch board (screen 14). Board A moves a day's routes between statuses (a move is a status
 change the server may refuse); board B places the day's unassigned orders on routes that can still
@@ -74,6 +74,30 @@ loadBoard date depot =
     Api.get ("/api/board/" ++ date ++ (Maybe.map (\d -> "?depot=" ++ String.fromInt d) depot |> Maybe.withDefault ""))
         Board.decoder
         (GotBoard False)
+
+
+{-| Kanban titles are fixed strings: on a language switch the columns are built again from the
+board in the new language. A lane with a move in flight keeps its columns (the answer lands on them).
+-}
+relocalise : Context -> Model -> Model
+relocalise ctx model =
+    case Remote.toMaybe model.data of
+        Nothing ->
+            model
+
+        Just board ->
+            let
+                rebuilt lane columns =
+                    if lane.save == Remote.Loading || lane.pending /= Nothing then
+                        lane
+
+                    else
+                        { lane | columns = columns, before = columns }
+            in
+            { model
+                | routes = rebuilt model.routes (Columns.routeColumns ctx.locale board)
+                , orders = rebuilt model.orders (Columns.orderColumns ctx.locale board)
+            }
 
 
 reload : Msg
