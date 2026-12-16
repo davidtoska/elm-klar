@@ -47,6 +47,7 @@ type alias Session =
     , demo : Bool
     , actor : Maybe Actor
     , impersonation : Maybe Impersonation
+    , tenantClosed : Bool
     }
 
 
@@ -71,6 +72,7 @@ sessionDecoder =
         (Decode.field "demo" Decode.bool)
         (Decode.maybe (Decode.field "actor" actorDecoder))
         (Decode.maybe (Decode.field "impersonation" impersonationDecoder))
+        |> Decode.andThen (\make -> Decode.map make (Decode.oneOf [ Decode.field "tenantClosed" Decode.bool, Decode.succeed False ]))
 
 
 actorDecoder : Decoder Actor

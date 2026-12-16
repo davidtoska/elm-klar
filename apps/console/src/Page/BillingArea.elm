@@ -1,4 +1,4 @@
-module Page.BillingArea exposing (Model, Msg, enter, init, update, view)
+module Page.BillingArea exposing (Model, Msg, enter, init, overlays, update, view)
 
 {-| The four billing screens behind one door, so that `Pages` stays small: all invoices
 (`/invoices`), one invoice (`/invoices/{id}` and `/tenants/{id}/invoices/{iid}`), the billing of an
@@ -7,9 +7,11 @@ organisation (`/tenants/{id}/billing`) and the printed invoice, each with its ow
 
 import Context exposing (Context, Out)
 import Html exposing (Html)
+import Klar.Overlay as Overlay exposing (Overlay)
 import Page.Billing
 import Page.Invoice
 import Page.Invoices
+import Page.OrgClosed
 import Page.PrintInvoice
 import Route exposing (Route)
 
@@ -19,6 +21,7 @@ type alias Model =
     , one : Page.Invoice.Model
     , billing : Page.Billing.Model
     , print : Page.PrintInvoice.Model
+    , closed : Page.OrgClosed.Model
     }
 
 
@@ -27,15 +30,26 @@ type Msg
     | OneMsg Page.Invoice.Msg
     | BillingMsg Page.Billing.Msg
     | PrintMsg Page.PrintInvoice.Msg
+    | ClosedMsg Page.OrgClosed.Msg
 
 
 init : Model
 init =
-    { list = Page.Invoices.init, one = Page.Invoice.init, billing = Page.Billing.init, print = Page.PrintInvoice.init }
+    { list = Page.Invoices.init, one = Page.Invoice.init, billing = Page.Billing.init, print = Page.PrintInvoice.init, closed = Page.OrgClosed.init }
 
 
 enter : Context -> Route -> String -> Model -> ( Model, Cmd Msg, List Out )
 enter context route query model =
+    if context.closed then
+        Page.OrgClosed.enter context model.closed
+            |> (\( next, cmd, out ) -> ( { model | closed = next }, Cmd.map ClosedMsg cmd, out ))
+
+    else
+        enterOpen context route query model
+
+
+enterOpen : Context -> Route -> String -> Model -> ( Model, Cmd Msg, List Out )
+enterOpen context route query model =
     case route of
         Route.Invoice id ->
             let
@@ -97,6 +111,10 @@ update context msg model =
             in
             ( { model | billing = next }, Cmd.map BillingMsg cmd, out )
 
+        ClosedMsg inner ->
+            Page.OrgClosed.update context inner model.closed
+                |> (\( next, cmd, out ) -> ( { model | closed = next }, Cmd.map ClosedMsg cmd, out ))
+
         PrintMsg inner ->
             let
                 ( next, cmd, out ) =
@@ -111,18 +129,34 @@ view context route model =
         wrap toMsg page =
             { header = Html.map toMsg page.header, body = Html.map toMsg page.body }
     in
+    if context.closed then
+        wrap ClosedMsg (Page.OrgClosed.view context model.closed)
+
+    else
+        case route of
+            Route.Invoice _ ->
+                wrap OneMsg (Page.Invoice.view context model.one)
+
+            Route.TenantInvoice _ _ ->
+                wrap OneMsg (Page.Invoice.view context model.one)
+
+            Route.TenantBilling _ ->
+                wrap BillingMsg (Page.Billing.view context model.billing)
+
+            Route.PrintInvoice _ _ ->
+                wrap PrintMsg (Page.PrintInvoice.view context model.print)
+
+            _ ->
+                wrap ListMsg (Page.Invoices.view context model.list)
+
+
+{-| The dialogs of the billing page, for `AppShell.overlays`.
+-}
+overlays : Context -> Route -> Model -> List (Overlay Msg)
+overlays context route model =
     case route of
-        Route.Invoice _ ->
-            wrap OneMsg (Page.Invoice.view context model.one)
-
-        Route.TenantInvoice _ _ ->
-            wrap OneMsg (Page.Invoice.view context model.one)
-
         Route.TenantBilling _ ->
-            wrap BillingMsg (Page.Billing.view context model.billing)
-
-        Route.PrintInvoice _ _ ->
-            wrap PrintMsg (Page.PrintInvoice.view context model.print)
+            List.map (Overlay.map BillingMsg) (Page.Billing.overlays context model.billing)
 
         _ ->
-            wrap ListMsg (Page.Invoices.view context model.list)
+            []

@@ -149,3 +149,11 @@ Behaviour that moved with klar: sign-out answers 204; pages are `no-store`; a PO
 - A list answer with more than the Page fields needs an embedded struct in Go (`invoicePage{*Page, Totals}`); `c.Filter(&l.List)` gives the same conditions to the totals query, so the list and its totals cannot disagree.
 - `Icon.wallet` does not exist; `Icon.fileText` and `Icon.creditCard` stand for Invoices and Billing.
 - The seller's organisation number in the platform settings ends in "MVA", so an English invoice still shows the word MVA once; the browser case checks for "Faktura" and "MVA 25" instead.
+
+## S20 (billing II)
+
+- A 4-tuple does not compile in Elm: the dialog modules (`Billing/ChangePlan`, `Billing/Trial`, `Page/ExtendTrials`) return a three-tuple and say that the subscription changed with a `done` flag in the model, which the parent reads and clears. No library request.
+- `Api.Failure` carries no body, so the 409 `previewChanged` answer cannot give the dialog the new preview that the server sends in `current`: the dialog asks for the preview again. A request for the app's own `Api`, not for Klar. (No marker in the code.)
+- A POST with `Http.emptyBody` has no `Content-Type: application/json` and the write route refuses it: every empty write sends `{}` (`Page.Billing`, `Page.OrgClosed`).
+- `Compare` with two records is enough for "now against after"; its `Field.text` compares the text, so the price is compared as formatted money.
+- `Pages.elm` is at 797 lines, three under the limit. The closed-organisation page and the Tenants dialog were put behind `Page.BillingArea` and `Page.Tenants` so that it grew by 17 lines only; the next slice that needs a new route should first move the `overlays` and `refresh` functions out.

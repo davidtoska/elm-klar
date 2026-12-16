@@ -146,6 +146,17 @@ func routeTable(demo bool) []route {
 		{kind: "read", method: "GET", pattern: "/api/tenants/{tenant}/subscription", scope: "tenant", permission: "billing.read", handler: getSubscription},
 		{kind: "read", method: "GET", pattern: "/api/tenants/{tenant}/billing/upcoming", scope: "tenant", permission: "billing.read", handler: getUpcoming},
 		{kind: "query", method: "POST", pattern: "/api/tenants/estimate", scope: "platform", permission: "tenant.create", handler: estimateTenant},
+		{kind: "query", method: "POST", pattern: "/api/tenants/{tenant}/subscription/preview-change", scope: "tenant", permission: "billing.changePlan", handler: previewSubscriptionChange},
+		{kind: "write", method: "POST", pattern: "/api/tenants/{tenant}/subscription/change", scope: "tenant", permission: "billing.changePlan", handler: changeSubscription},
+		{kind: "write", method: "POST", pattern: "/api/tenants/{tenant}/subscription/cancel-change", scope: "tenant", permission: "billing.changePlan", handler: cancelPendingChange},
+		{kind: "write", method: "POST", pattern: "/api/tenants/{tenant}/subscription/cancel", scope: "tenant", permission: "billing.cancel", handler: cancelSubscription},
+		{kind: "write", method: "POST", pattern: "/api/tenants/{tenant}/subscription/resume", scope: "tenant", permission: "billing.cancel", handler: resumeSubscription},
+		{kind: "write", method: "POST", pattern: "/api/tenants/{tenant}/restore", scope: "tenant", permission: "billing.cancel", closedOK: true, handler: restoreTenant},
+		{kind: "read", method: "GET", pattern: "/api/tenants/{tenant}/closure/members.csv", scope: "tenant", permission: "org.update", closedOK: true, handler: closureMembers},
+		{kind: "read", method: "GET", pattern: "/api/tenants/{tenant}/closure/invoices.csv", scope: "tenant", permission: "org.update", closedOK: true, handler: closureInvoices},
+		{kind: "read", method: "GET", pattern: "/api/tenants/{tenant}/closure/audit.csv", scope: "tenant", permission: "org.update", closedOK: true, handler: closureAudit},
+		{kind: "write", method: "POST", pattern: "/api/tenants/{id}/subscription/extend-trial", scope: "platform", permission: "subscription.manage", handler: extendTrial},
+		{kind: "write", method: "POST", pattern: "/api/tenants/extend-trials", scope: "platform", permission: "subscription.manage", handler: extendTrials},
 	}
 	if demo {
 		rows = append(rows, route{kind: "read", method: "GET", pattern: "/api/demo-users", scope: "open", handler: demoUsersList},

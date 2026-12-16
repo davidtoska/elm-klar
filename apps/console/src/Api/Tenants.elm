@@ -1,4 +1,4 @@
-module Api.Tenants exposing (BulkTarget(..), Overview, Tenant, TrailRow, bulkBody, bulkDecoder, countries, encodeViews, listParams, overviewDecoder, plans, regions, savedViewsDecoder, sharedView, statuses, tenantDecoder)
+module Api.Tenants exposing (BulkTarget(..), Overview, Tenant, TrailRow, bulkBody, bulkDecoder, countries, encodeViews, extendBody, extendDecoder, listParams, overviewDecoder, plans, regions, savedViewsDecoder, sharedView, statuses, tenantDecoder)
 
 {-| The Tenants list: the row, its decoder, the closed sets the filters offer, and the mapping
 from the filter bar's rule to the server's one-parameter-per-filter query (COMMON 1.12); the
@@ -127,6 +127,32 @@ bulkBody { action, tag } target =
                         ]
                )
         )
+
+
+{-| The body of `POST /api/tenants/extend-trials`: the target, the days and the reason.
+-}
+extendBody : { days : Int, reason : String } -> BulkTarget -> Encode.Value
+extendBody { days, reason } target =
+    Encode.object
+        (( "days", Encode.int days )
+            :: ( "reason", Encode.string reason )
+            :: (case target of
+                    Ids ids ->
+                        [ ( "ids", Encode.list Encode.int ids ) ]
+
+                    Matching params except ->
+                        [ ( "matching", Encode.object (List.map (Tuple.mapSecond Encode.string) params) )
+                        , ( "except", Encode.list Encode.int except )
+                        ]
+               )
+        )
+
+
+extendDecoder : Decoder { extended : Int, skipped : Int }
+extendDecoder =
+    Decode.map2 (\extended skipped -> { extended = extended, skipped = skipped })
+        (Decode.field "extended" Decode.int)
+        (Decode.field "skipped" Decode.int)
 
 
 {-| How many tenants changed, of how many targeted.

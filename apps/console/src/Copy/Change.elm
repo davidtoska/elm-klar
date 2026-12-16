@@ -1,0 +1,289 @@
+module Copy.Change exposing
+    ( appliesNow
+    , appliesOn
+    , bulkExtend
+    , bulkExtended
+    , cancelAtEnd
+    , cancelChange
+    , cancelChangeDone
+    , changeApplied
+    , changePlan
+    , changeScheduled
+    , closeLabel
+    , closedBody
+    , closedDelete
+    , closedDownloads
+    , closedTitle
+    , compareLabel
+    , confirmChange
+    , currentColumn
+    , dayCount
+    , downloadAudit
+    , downloadInvoices
+    , downloadMembers
+    , endingText
+    , extendDone
+    , extendTitle
+    , fieldInterval
+    , fieldPeriodPrice
+    , fieldPlan
+    , fieldSeats
+    , noRestoreRight
+    , pendingTitle
+    , previewFailed
+    , previewHint
+    , previewMoved
+    , previewTitle
+    , reasonLabel
+    , restore
+    , restored
+    , resume
+    , resumeDone
+    , seatsHint
+    , sendExtend
+    , targetColumn
+    , totalLine
+    , trialLimit
+    )
+
+{-| The words of S20: the Change plan dialog, the scheduled-change alert, cancel and resume, the
+extended trial and the page of a closed organisation. Norwegian first, as in `Copy.Invoices`.
+-}
+
+import Klar.Locale as Locale exposing (Locale)
+
+
+pick : Locale -> String -> String -> String
+pick locale nb en =
+    Locale.pick locale { nb = nb, en = en }
+
+
+changePlan : Locale -> String
+changePlan locale =
+    pick locale "Endre plan" "Change plan"
+
+
+compareLabel : Locale -> String
+compareLabel locale =
+    pick locale "Nåværende plan og ny plan" "Current plan and new plan"
+
+
+currentColumn : Locale -> String
+currentColumn locale =
+    pick locale "Nå" "Now"
+
+
+targetColumn : Locale -> String
+targetColumn locale =
+    pick locale "Etter endringen" "After the change"
+
+
+fieldPlan : Locale -> String
+fieldPlan locale =
+    pick locale "Plan" "Plan"
+
+
+fieldInterval : Locale -> String
+fieldInterval locale =
+    pick locale "Betalingsperiode" "Billing interval"
+
+
+fieldSeats : Locale -> String
+fieldSeats locale =
+    pick locale "Seter" "Seats"
+
+
+fieldPeriodPrice : Locale -> String
+fieldPeriodPrice locale =
+    pick locale "Pris per periode" "Price per period"
+
+
+seatsHint : Locale -> String
+seatsHint locale =
+    pick locale "Ikke færre enn aktive medlemmer." "Not fewer than the active members."
+
+
+appliesNow : Locale -> String
+appliesNow locale =
+    pick locale "Gjelder nå" "Applies now"
+
+
+appliesOn : Locale -> String -> String
+appliesOn locale date =
+    pick locale ("Gjelder fra " ++ date) ("Applies on " ++ date)
+
+
+previewTitle : Locale -> String
+previewTitle locale =
+    pick locale "Slik blir fakturaen" "What you will be invoiced"
+
+
+previewHint : Locale -> String
+previewHint locale =
+    pick locale "Velg plan, periode og antall seter for å se prisen." "Choose a plan, interval and seats to see the price."
+
+
+previewFailed : Locale -> String
+previewFailed locale =
+    pick locale "Prisen kunne ikke beregnes." "The price could not be worked out."
+
+
+previewMoved : Locale -> String
+previewMoved locale =
+    pick locale "Prisen har endret seg. Sjekk den nye summen og bekreft på nytt." "The price changed. Check the new total and confirm again."
+
+
+totalLine : Locale -> String -> String
+totalLine locale amount =
+    pick locale ("Å betale nå: " ++ amount) ("To pay now: " ++ amount)
+
+
+confirmChange : Locale -> String
+confirmChange locale =
+    pick locale "Bekreft endring" "Confirm change"
+
+
+closeLabel : Locale -> String
+closeLabel locale =
+    pick locale "Lukk" "Close"
+
+
+changeApplied : Locale -> String
+changeApplied locale =
+    pick locale "Planen er endret." "The plan has been changed."
+
+
+changeScheduled : Locale -> String -> String
+changeScheduled locale date =
+    pick locale ("Endringen er planlagt til " ++ date ++ ".") ("The change is scheduled for " ++ date ++ ".")
+
+
+pendingTitle : Locale -> String
+pendingTitle locale =
+    pick locale "Planlagt endring" "Scheduled change"
+
+
+cancelChange : Locale -> String
+cancelChange locale =
+    pick locale "Avbryt endringen" "Cancel change"
+
+
+cancelChangeDone : Locale -> String
+cancelChangeDone locale =
+    pick locale "Den planlagte endringen er avbrutt." "The scheduled change was cancelled."
+
+
+cancelAtEnd : Locale -> String
+cancelAtEnd locale =
+    pick locale "Avslutt ved periodens slutt" "Cancel at period end"
+
+
+endingText : Locale -> String -> String
+endingText locale date =
+    pick locale ("Abonnementet avsluttes " ++ date ++ ". Alt fungerer til da.") ("The subscription ends on " ++ date ++ ". Everything works until then.")
+
+
+resume : Locale -> String
+resume locale =
+    pick locale "Gjenoppta abonnementet" "Resume subscription"
+
+
+resumeDone : Locale -> String
+resumeDone locale =
+    pick locale "Abonnementet fortsetter." "The subscription continues."
+
+
+extendTitle : Locale -> String
+extendTitle locale =
+    pick locale "Forleng prøveperioden" "Extend trial"
+
+
+dayCount : Locale -> String
+dayCount locale =
+    pick locale "Antall dager (1-30)" "Days (1-30)"
+
+
+reasonLabel : Locale -> String
+reasonLabel locale =
+    pick locale "Begrunnelse" "Reason"
+
+
+sendExtend : Locale -> String
+sendExtend locale =
+    pick locale "Forleng" "Extend"
+
+
+extendDone : Locale -> String
+extendDone locale =
+    pick locale "Prøveperioden er forlenget." "The trial was extended."
+
+
+trialLimit : Locale -> String
+trialLimit locale =
+    pick locale "En prøveperiode kan forlenges høyst to ganger." "A trial can be extended twice at most."
+
+
+
+-- THE CLOSED ORGANISATION
+
+
+closedTitle : Locale -> String
+closedTitle locale =
+    pick locale "Organisasjonen er stengt" "Organisation closed"
+
+
+closedBody : Locale -> String -> String -> String
+closedBody locale name date =
+    pick locale (name ++ " ble stengt " ++ date ++ ". Du kan laste ned dataene dine eller gjenopprette organisasjonen.") (name ++ " was closed on " ++ date ++ ". You can download your data or restore the organisation.")
+
+
+closedDelete : Locale -> String -> String
+closedDelete locale date =
+    pick locale ("Dataene fjernes " ++ date ++ ".") ("The data is removed on " ++ date ++ ".")
+
+
+closedDownloads : Locale -> String
+closedDownloads locale =
+    pick locale "Last ned" "Downloads"
+
+
+downloadMembers : Locale -> String
+downloadMembers locale =
+    pick locale "Medlemmer (CSV)" "Members (CSV)"
+
+
+downloadInvoices : Locale -> String
+downloadInvoices locale =
+    pick locale "Fakturaer (CSV)" "Invoices (CSV)"
+
+
+downloadAudit : Locale -> String
+downloadAudit locale =
+    pick locale "Revisjonslogg (CSV)" "Audit log (CSV)"
+
+
+restore : Locale -> String
+restore locale =
+    pick locale "Gjenopprett organisasjonen" "Restore organisation"
+
+
+restored : Locale -> String
+restored locale =
+    pick locale "Organisasjonen er gjenopprettet. En ny periode starter i dag." "The organisation is restored. A new period starts today."
+
+
+noRestoreRight : Locale -> String
+noRestoreRight locale =
+    pick locale "Be en eier om å gjenopprette organisasjonen." "Ask an owner to restore the organisation."
+
+
+bulkExtend : Locale -> String
+bulkExtend locale =
+    pick locale "Forleng prøve…" "Extend trial…"
+
+
+bulkExtended : Locale -> Int -> Int -> String
+bulkExtended locale extended skipped =
+    pick locale
+        (String.fromInt extended ++ " prøveperioder forlenget, " ++ String.fromInt skipped ++ " hoppet over (ikke i prøve eller ved grensen).")
+        (String.fromInt extended ++ " trials extended, " ++ String.fromInt skipped ++ " skipped (not in trial, or at the limit).")

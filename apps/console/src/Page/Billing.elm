@@ -1,16 +1,22 @@
-module Page.Billing exposing (Model, Msg, enter, init, update, view)
+module Page.Billing exposing (Model, Msg, enter, init, overlays, update, view)
 
 {-| Billing of one organisation, read form (screen 37, S19): the subscription (plan, interval,
 seats, price, period, a scheduled change, the payment method, the credit balance), the upcoming
-invoice, the organisation's latest invoices and the change history. Changes to the plan are S20.
+invoice, the organisation's latest invoices and the change history. S20 adds Change plan, Cancel
+at period end and Resume, the scheduled-change alert and, for staff, Extend trial.
 -}
 
 import Api
 import Api.Billing as Billing exposing (EstimateLine, Invoice, Subscription, SubscriptionChange, Upcoming)
+import Billing.ChangePlan as ChangePlan
+import Billing.Trial as Trial
 import Context exposing (Context, Out(..))
+import Copy.Change as ChangeTexts
 import Copy.Invoices as Texts
 import Html exposing (Html)
 import Json.Decode as Decode
+import Json.Encode as Encode
+import Klar.Alert as Alert
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
@@ -22,11 +28,13 @@ import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.Locale exposing (Locale)
 import Klar.Money as Money
+import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Settings as Settings
 import Klar.Table as Table
 import Klar.Text as Text
+import Klar.Theme as Theme
 import Page.Invoices as Invoices
 import Route
 import Time
@@ -41,6 +49,10 @@ type alias Model =
     , upcomingTable : Table.State String
     , invoicesTable : Table.State Int
     , changesTable : Table.State Int
+    , change : ChangePlan.Model
+    , trial : Trial.Model
+    , keys : Api.Keys
+    , busy : Bool
     }
 
 
@@ -53,6 +65,12 @@ type Msg
     | InvoicesMsg Table.Msg
     | ChangesMsg Table.Msg
     | Open Invoice
+    | ChangeMsg ChangePlan.Msg
+    | TrialMsg Trial.Msg
+    | OpenChange Subscription
+    | OpenTrial
+    | Send String String
+    | Wrote String (Result Api.Failure ())
 
 
 init : Model
@@ -64,6 +82,10 @@ init =
     , upcomingTable = Table.init "billing-upcoming"
     , invoicesTable = Table.init "billing-invoices"
     , changesTable = Table.init "billing-changes"
+    , change = ChangePlan.init
+    , trial = Trial.init
+    , keys = Api.initKeys "billing"
+    , busy = False
     }
 
 
@@ -75,7 +97,7 @@ enter context tenant model =
                 { model | subscription = Remote.refresh model.subscription, upcoming = Remote.refresh model.upcoming, invoices = Remote.refresh model.invoices }
 
             else
-                { init | tenant = tenant, subscription = Remote.Loading, upcoming = Remote.Loading, invoices = Remote.Loading }
+                { init | tenant = tenant, subscription = Remote.Loading, upcoming = Remote.Loading, invoices = Remote.Loading, keys = Api.initKeys (context.keySeed ++ "-billing-" ++ String.fromInt tenant) }
     in
     ( base, fetch context tenant, [] )
 
@@ -157,6 +179,108 @@ update context msg model =
         Open invoice ->
             ( model, Cmd.none, [ Go (Route.href (Route.TenantInvoice model.tenant invoice.id)) ] )
 
+        OpenChange subscription ->
+            ChangePlan.open context model.tenant subscription model.change
+                |> (\( next, cmd ) -> ( { model | change = next }, Cmd.map ChangeMsg cmd, [] ))
+
+        OpenTrial ->
+            Trial.open context model.tenant model.trial
+                |> (\( next, cmd ) -> ( { model | trial = next }, Cmd.map TrialMsg cmd, [] ))
+
+        ChangeMsg inner ->
+            let
+                ( next, cmd, out ) =
+                    ChangePlan.update context inner model.change
+            in
+            reloaded context next.done { model | change = { next | done = False } } (Cmd.map ChangeMsg cmd) out
+
+        TrialMsg inner ->
+            let
+                ( next, cmd, out ) =
+                    Trial.update context inner model.trial
+            in
+            reloaded context next.done { model | trial = { next | done = False } } (Cmd.map TrialMsg cmd) out
+
+        Send suffix said ->
+            if model.busy then
+                ( model, Cmd.none, [] )
+
+            else
+                let
+                    ( key, keys ) =
+                        Api.takeKey model.keys
+                in
+                ( { model | busy = True, keys = keys }
+                , Api.request
+                    { locale = Settings.locale context.settings
+                    , method = "POST"
+                    , path = "/api/tenants/" ++ String.fromInt model.tenant ++ suffix
+                    , key = key
+                    , body = Just (Encode.object [])
+                    , decoder = Decode.succeed ()
+                    , toMsg = Wrote said
+                    }
+                , []
+                )
+
+        Wrote said result ->
+            let
+                settled =
+                    { model | busy = False, keys = Api.settleKey result model.keys }
+            in
+            case result of
+                Ok () ->
+                    reloaded context True settled Cmd.none [ Notify Theme.Success said ]
+
+                Err failure ->
+                    if failure.status == 401 then
+                        ( settled, Cmd.none, [ SessionEnded ] )
+
+                    else
+                        ( settled, Cmd.none, [ Notify Theme.Danger failure.message ] )
+
+
+{-| After a change of the subscription every answer of the page is read again, and the old one stays
+on the screen until it comes.
+-}
+reloaded : Context -> Bool -> Model -> Cmd Msg -> List Out -> ( Model, Cmd Msg, List Out )
+reloaded context changed model cmd out =
+    if changed then
+        ( { model | subscription = Remote.refresh model.subscription, upcoming = Remote.refresh model.upcoming, invoices = Remote.refresh model.invoices }
+        , Cmd.batch [ cmd, fetch context model.tenant ]
+        , out
+        )
+
+    else
+        ( model, cmd, out )
+
+
+{-| The dialogs, for `AppShell.overlays`.
+-}
+overlays : Context -> Model -> List (Overlay Msg)
+overlays context model =
+    [ Overlay.map ChangeMsg (ChangePlan.overlay context model.change)
+    , Overlay.map TrialMsg (Trial.overlay context model.trial)
+    ]
+
+
+{-| May the person change the plan or seats (cancel = False) or cancel and resume (cancel = True)?
+Staff hold `subscription.manage` for both; a member holds the tenant permission.
+-}
+may : Context -> Bool -> Bool
+may context cancel =
+    if context.user.kind == "staff" then
+        Context.can context "subscription.manage"
+
+    else
+        Context.can context
+            (if cancel then
+                "billing.cancel"
+
+             else
+                "billing.changePlan"
+            )
+
 
 view : Context -> Model -> { header : Html Msg, body : Html Msg }
 view context model =
@@ -179,12 +303,12 @@ view context model =
             else
                 []
     in
-    { header = Ui.pageHeader { title = Texts.billingTitle locale, subtitle = Texts.billingIntro locale, actions = allInvoices }
+    { header = Ui.pageHeader { title = Texts.billingTitle locale, subtitle = Texts.billingIntro locale, actions = subscriptionActions context model ++ allInvoices }
     , body =
         Layout.stack [ Layout.gap 3 ]
             (RemoteView.view [ RemoteView.settings context.settings, RemoteView.onRetry Retry ]
                 model.subscription
-                (\subscription -> [ subscriptionCard context subscription ])
+                (\subscription -> alerts context subscription ++ [ subscriptionCard context subscription ])
                 ++ RemoteView.view [ RemoteView.settings context.settings, RemoteView.onRetry Retry ]
                     model.upcoming
                     (\upcoming -> [ upcomingCard context model upcoming ])
@@ -198,6 +322,84 @@ view context model =
                    ]
             )
     }
+
+
+subscriptionActions : Context -> Model -> List (Html Msg)
+subscriptionActions context model =
+    case model.subscription of
+        Remote.Loaded subscription ->
+            let
+                locale =
+                    Settings.locale context.settings
+
+                button id label attrs msg =
+                    Button.view ([ Button.secondary, Button.id id, Button.disabled model.busy, Button.onClick msg, Button.settings context.settings ] ++ attrs) label
+
+                open =
+                    subscription.status /= "cancelled"
+            in
+            List.concat
+                [ if open && may context False then
+                    [ button "billing-change-plan" (ChangeTexts.changePlan locale) [ Button.primary ] (OpenChange subscription) ]
+
+                  else
+                    []
+                , if open && may context True && subscription.cancelAtPeriodEnd then
+                    [ button "billing-resume" (ChangeTexts.resume locale) [] (Send "/subscription/resume" (ChangeTexts.resumeDone locale)) ]
+
+                  else if open && may context True then
+                    [ button "billing-cancel" (ChangeTexts.cancelAtEnd locale) [ Button.danger ] (Send "/subscription/cancel" (ChangeTexts.endingText locale (Format.date locale subscription.periodEnd))) ]
+
+                  else
+                    []
+                , if subscription.status == "trialing" && context.user.kind == "staff" && Context.can context "subscription.manage" then
+                    [ button "billing-extend-trial" (ChangeTexts.extendTitle locale) [] OpenTrial ]
+
+                  else
+                    []
+                ]
+
+        _ ->
+            []
+
+
+alerts : Context -> Subscription -> List (Html Msg)
+alerts context subscription =
+    let
+        locale =
+            Settings.locale context.settings
+    in
+    List.filterMap identity
+        [ subscription.pending
+            |> Maybe.map
+                (\p ->
+                    Alert.view
+                        [ Alert.tone Theme.Info
+                        , Alert.title (ChangeTexts.pendingTitle locale)
+                        , Alert.id "billing-pending"
+                        , Alert.actions
+                            [ if may context False then
+                                Button.view
+                                    [ Button.secondary
+                                    , Button.id "billing-cancel-change"
+                                    , Button.onClick (Send "/subscription/cancel-change" (ChangeTexts.cancelChangeDone locale))
+                                    , Button.settings context.settings
+                                    ]
+                                    (ChangeTexts.cancelChange locale)
+
+                              else
+                                Html.text ""
+                            ]
+                        , Alert.settings context.settings
+                        ]
+                        (Texts.pendingText locale { plan = p.planName, seats = p.seats, interval = p.interval, from = Format.date locale p.from })
+                )
+        , if subscription.cancelAtPeriodEnd then
+            Just (Alert.view [ Alert.tone Theme.Warning, Alert.id "billing-ending", Alert.settings context.settings ] (ChangeTexts.endingText locale (Format.date locale subscription.periodEnd)))
+
+          else
+            Nothing
+        ]
 
 
 subscriptionCard : Context -> Subscription -> Html Msg

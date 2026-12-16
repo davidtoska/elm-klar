@@ -1,9 +1,9 @@
-module Page.Tenants exposing (Model, Msg, enter, init, update, view)
+module Page.Tenants exposing (Model, Msg, enter, init, overlays, update, view)
 
 {-| The Tenants list: a `ServerList` whose query lives in the address
 (`/tenants?sort=mrr&page=2`), with a filter bar on the server's filters, quick pills, saved
 views (the person's own on the server, the shared ones locked) and a bulk add or remove tag
-through `ServerList.target`.
+through `ServerList.target`, and for staff who manage subscriptions a bulk Extend trial (S20).
 -}
 
 import Api
@@ -11,6 +11,7 @@ import Api.Json as Json
 import Api.Tenants as Tenants exposing (Tenant)
 import Context exposing (Context, Out(..))
 import Copy
+import Copy.Change as ChangeTexts
 import Copy.Tenants as Texts
 import Html exposing (Html)
 import Klar.Button as Button
@@ -20,6 +21,7 @@ import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.Locale as Locale exposing (Locale)
+import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Rule as Rule
 import Klar.SavedViews as SavedViews exposing (SavedView)
@@ -29,6 +31,7 @@ import Klar.Table as Table
 import Klar.Text as Text
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
+import Page.ExtendTrials as ExtendTrials
 import Route
 import Ui
 
@@ -41,6 +44,7 @@ type alias Model =
     , tag : String
     , bulkBusy : Bool
     , bulks : Int
+    , extend : ExtendTrials.Model
     }
 
 
@@ -54,6 +58,8 @@ type Msg
     | BulkTag String
     | OpenTenant Int
     | BulkDone (Result Api.Failure { changed : Int, total : Int })
+    | OpenExtend
+    | ExtendMsg ExtendTrials.Msg
 
 
 {-| Nothing is asked until `enter`: the model is made before anyone is signed in.
@@ -67,6 +73,7 @@ init =
     , tag = ""
     , bulkBusy = False
     , bulks = 0
+    , extend = ExtendTrials.init
     }
 
 
@@ -157,6 +164,27 @@ update context msg model =
         BulkTag action ->
             bulk context action model
 
+        OpenExtend ->
+            ExtendTrials.open model.extend |> (\( next, cmd ) -> ( { model | extend = next }, Cmd.map ExtendMsg cmd, [] ))
+
+        ExtendMsg inner ->
+            let
+                ( next, cmd, out ) =
+                    ExtendTrials.update context (targetOf locale model) inner model.extend
+            in
+            if next.done then
+                let
+                    cleared =
+                        (ServerList.mapTable Table.clearSelection model.list).state
+
+                    ( listed, more, outMore ) =
+                        follow context { model | extend = { next | done = False } } (ServerList.refresh cleared)
+                in
+                ( listed, Cmd.batch [ Cmd.map ExtendMsg cmd, more ], out ++ outMore )
+
+            else
+                ( { model | extend = next }, Cmd.map ExtendMsg cmd, out )
+
         OpenTenant id ->
             ( model, Cmd.none, [ Go (Route.href (Route.Tenant id)) ] )
 
@@ -191,15 +219,7 @@ bulk context action model =
             String.trim model.tag
 
         target =
-            case ( ServerList.target Ids.int model.list, model.asked ) of
-                ( Just (ServerList.Picked ids), _ ) ->
-                    Just (Tenants.Ids ids)
-
-                ( Just (ServerList.Matching m), Just request ) ->
-                    Just (Tenants.Matching (matching locale { request | query = m.query, rule = m.rule }) m.except)
-
-                _ ->
-                    Nothing
+            targetOf locale model
     in
     case target of
         Just chosen ->
@@ -225,6 +245,28 @@ bulk context action model =
 
         Nothing ->
             ( model, Cmd.none, [] )
+
+
+{-| The rows a bulk action is for: the ids picked, or what the list's query matches but the unticked.
+-}
+targetOf : Locale -> Model -> Maybe Tenants.BulkTarget
+targetOf locale model =
+    case ( ServerList.target Ids.int model.list, model.asked ) of
+        ( Just (ServerList.Picked ids), _ ) ->
+            Just (Tenants.Ids ids)
+
+        ( Just (ServerList.Matching m), Just request ) ->
+            Just (Tenants.Matching (matching locale { request | query = m.query, rule = m.rule }) m.except)
+
+        _ ->
+            Nothing
+
+
+{-| The dialogs, for `AppShell.overlays`.
+-}
+overlays : Context -> Model -> List (Overlay Msg)
+overlays context model =
+    [ Overlay.map ExtendMsg (ExtendTrials.overlay context model.extend) ]
 
 
 {-| The list's filters and search as the server's query parameters, without page and sort.
@@ -443,9 +485,10 @@ bulkActions context model =
             ]
             (Texts.removeTag locale)
         ]
+            ++ extendButton context
 
     else
-        []
+        extendButton context
 
 
 view : Context -> Model -> { header : Html Msg, body : Html Msg }
@@ -493,3 +536,20 @@ view context model =
                 model.list
             ]
     }
+
+
+extendButton : Context -> List (Html Msg)
+extendButton context =
+    if Context.can context "subscription.manage" then
+        [ Button.view
+            [ Button.small
+            , Button.secondary
+            , Button.id "tenants-bulk-extend"
+            , Button.onClick OpenExtend
+            , Button.settings context.settings
+            ]
+            (ChangeTexts.bulkExtend (Settings.locale context.settings))
+        ]
+
+    else
+        []

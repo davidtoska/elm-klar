@@ -61,4 +61,16 @@ suite =
             \_ ->
                 ( Billing.detailPath Nothing 9, Billing.detailPath (Just 4) 9 )
                     |> Expect.equal ( "/api/invoices/9", "/api/tenants/4/invoices/9" )
+        , test "the preview of an upgrade that applies now" <|
+            \_ ->
+                Decode.decodeString Billing.previewDecoder
+                    """{"effect":"now","effectiveOn":"2026-12-13","currency":"NOK","planKey":"scale","planName":"Scale","interval":"month","seats":90,"oldPriceMinor":100000,"newPriceMinor":300000,"lines":[{"kind":"credit","metric":"","description":"Credit","quantity":1,"unitPriceMicro":-10000000,"amountMinor":-1000},{"kind":"proration","metric":"","description":"Scale","quantity":1,"unitPriceMicro":30000000,"amountMinor":3000}],"netMinor":2000,"vatRateBp":2500,"vatMinor":500,"totalMinor":2500,"vatNote":""}"""
+                    |> Result.map (\p -> { effect = p.effect, total = Money.toMinor p.total, price = Money.toMinor p.newPrice, lines = List.length p.lines })
+                    |> Expect.equal (Ok { effect = "now", total = 2500, price = 300000, lines = 2 })
+        , test "a preview with a day that is not a day is refused" <|
+            \_ ->
+                Decode.decodeString Billing.previewDecoder
+                    """{"effect":"scheduled","effectiveOn":"soon","currency":"NOK","planKey":"starter","planName":"Starter","interval":"month","seats":9,"oldPriceMinor":1,"newPriceMinor":1,"lines":[],"netMinor":0,"vatRateBp":2500,"vatMinor":0,"totalMinor":0,"vatNote":""}"""
+                    |> Result.toMaybe
+                    |> Expect.equal Nothing
         ]

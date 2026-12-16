@@ -19,6 +19,7 @@ type alias Context =
     , zoneKey : String
     , tenantId : Maybe Int
     , viewing : Bool
+    , closed : Bool
     }
 
 
@@ -84,6 +85,7 @@ fromSession settings origin keySeed zoneKey session =
     , permissions = viewedPermissions session
     , keySeed = keySeed
     , viewing = session.impersonation /= Nothing
+    , closed = session.tenantClosed
     }
 
 

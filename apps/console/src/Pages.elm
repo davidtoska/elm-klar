@@ -250,8 +250,19 @@ staffOnly context permission page =
         Denied permission
 
 
+{-| A member of a closed organisation reaches one page, shown whatever the address says.
+-}
 shown : Context -> Route -> Shown
 shown context route =
+    if context.closed then
+        BillingOf
+
+    else
+        shownOpen context route
+
+
+shownOpen : Context -> Route -> Shown
+shownOpen context route =
     case route of
         Route.Home ->
             staffOnly context "report.read" Dashboard
@@ -747,6 +758,12 @@ overlays context route model =
 
         DeliveriesOf ->
             List.map (Overlay.map DeliveriesMsg) (Page.DeliveriesArea.overlays context route model.deliveries)
+
+        Tenants ->
+            List.map (Overlay.map TenantsMsg) (Page.Tenants.overlays context model.tenants)
+
+        BillingOf ->
+            List.map (Overlay.map BillingMsg) (Page.BillingArea.overlays context route model.billing)
 
         _ ->
             []

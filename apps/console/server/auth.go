@@ -323,8 +323,14 @@ func (s *Server) sessionAnswer(db DB, u *User) (any, error) {
 	}
 	var tenantID any
 	var staffRole any
+	closed := false
 	if u.Kind == "member" {
 		tenantID = u.TenantID
+		var status string
+		if err := db.QueryRow(`SELECT status FROM tenants WHERE id=?`, u.TenantID).Scan(&status); err != nil {
+			return nil, err
+		}
+		closed = status == "cancelled" || status == "pendingDeletion"
 	} else {
 		staffRole = u.StaffRole
 	}
@@ -332,7 +338,7 @@ func (s *Server) sessionAnswer(db DB, u *User) (any, error) {
 		"user": map[string]any{"id": u.ID, "name": u.Name, "email": u.Email, "kind": u.Kind, "staffRole": staffRole,
 			"tenantId": tenantID, "roleId": nullable(u.RoleID), "roleName": roleName, "mfa": u.MFA},
 		"scope": u.scope(), "tenantId": tenantID, "permissions": u.permissionList(),
-		"preferences": prefs, "pollMs": s.pollMs, "demo": s.demo,
+		"preferences": prefs, "pollMs": s.pollMs, "demo": s.demo, "tenantClosed": closed,
 	}
 	for k, v := range extra {
 		out[k] = v

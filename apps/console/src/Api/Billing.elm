@@ -8,6 +8,7 @@ module Api.Billing exposing
     , Line
     , Payment
     , Pending
+    , Preview
     , Seller
     , Subscription
     , SubscriptionChange
@@ -20,6 +21,7 @@ module Api.Billing exposing
     , estimateDecoder
     , invoiceDecoder
     , listParams
+    , previewDecoder
     , statuses
     , subscriptionDecoder
     , totalDecoder
@@ -521,6 +523,52 @@ estimateDecoder =
                         |> andMap (Decode.field "vatNote" Decode.string)
                 )
         )
+
+
+{-| What a plan change would cost and when it applies (`POST T/subscription/preview-change`): the
+server prices it with the same function that books it, and the write must confirm `effect` and
+`total`.
+-}
+type alias Preview =
+    { effect : String
+    , effectiveOn : Date
+    , currency : Money.Currency
+    , planKey : String
+    , planName : String
+    , interval : String
+    , seats : Int
+    , oldPrice : Money
+    , newPrice : Money
+    , lines : List EstimateLine
+    , net : Money
+    , vatRateBp : Int
+    , vat : Money
+    , total : Money
+    , vatNote : String
+    }
+
+
+previewDecoder : Decoder Preview
+previewDecoder =
+    Decode.field "currency" currencyDecoder
+        |> Decode.andThen
+            (\currency ->
+                Decode.succeed (Preview |> (\make effect effectiveOn -> make effect effectiveOn currency))
+                    |> andMap (Decode.field "effect" Decode.string)
+                    |> andMap (Decode.field "effectiveOn" day)
+                    |> andMap (Decode.field "planKey" Decode.string)
+                    |> andMap (Decode.field "planName" Decode.string)
+                    |> andMap (Decode.field "interval" Decode.string)
+                    |> andMap (Decode.field "seats" Decode.int)
+                    |> andMap (amount currency "oldPriceMinor")
+                    |> andMap (amount currency "newPriceMinor")
+                    |> andMap (Decode.field "lines" (Decode.list (estimateLineDecoder currency)))
+                    |> andMap (amount currency "netMinor")
+                    |> andMap (Decode.field "vatRateBp" Decode.int)
+                    |> andMap (amount currency "vatMinor")
+                    |> andMap (amount currency "totalMinor")
+                    |> andMap (Decode.field "vatNote" Decode.string)
+            )
 
 
 
