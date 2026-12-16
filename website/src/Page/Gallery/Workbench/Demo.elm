@@ -353,6 +353,19 @@ remote model items =
             Remote.refreshWith (Remote.Loaded items) (Err (Remote.problem Remote.network)) model.now
 
 
+{-| Who a case is assigned to: every other case, the rest are unassigned.
+-}
+assigneeOf : Case -> Maybe String
+assigneeOf item =
+    case item.id of
+        CaseId n ->
+            if modBy 2 n == 0 then
+                Just "Ingrid Solberg"
+
+            else
+                Nothing
+
+
 view : Config.Config -> Locale -> Model -> Html Msg
 view playground locale model =
     let
@@ -399,7 +412,7 @@ view playground locale model =
             )
         , panel "Work queue"
             (WorkQueue.view QueueMsg
-                (Options.klarWorkQueue playground (List.concat [ Config.keep playground "WorkQueue" "searchable" WorkQueue.searchable, Config.keep playground "WorkQueue" "settings" (WorkQueue.settings (Settings.withLocale locale model.settings)), Config.keep playground "WorkQueue" "onRetry" (WorkQueue.onRetry (Retry "review-queue")), Config.keep playground "WorkQueue" "onLoadMore" (WorkQueue.onLoadMore LoadMoreCases), Config.keep playground "WorkQueue" "totalCount" (WorkQueue.totalCount (List.length model.cases)) ]))
+                (Options.klarWorkQueue playground (List.concat [ Config.keep playground "WorkQueue" "searchable" WorkQueue.searchable, Config.keep playground "WorkQueue" "assignee" (WorkQueue.assignee assigneeOf), Config.keep playground "WorkQueue" "settings" (WorkQueue.settings (Settings.withLocale locale model.settings)), Config.keep playground "WorkQueue" "onRetry" (WorkQueue.onRetry (Retry "review-queue")), Config.keep playground "WorkQueue" "onLoadMore" (WorkQueue.onLoadMore LoadMoreCases), Config.keep playground "WorkQueue" "totalCount" (WorkQueue.totalCount (List.length model.cases)) ]))
                 { label = "Orders awaiting review", items = remote model (List.take model.loaded model.cases), ids = caseIds, id = .id, title = .number, summary = .customer, detail = detail }
                 model.queue
             )

@@ -489,6 +489,26 @@ barExamples playground locale model =
         )
     , Doc.configuredExample playground
         [ "Chart" ]
+        { title = "Bars with their data table"
+        , description = Just "Chart.showTable draws the chart's own data table below the plot, for a plan or report that wants the numbers on the page. It is the same single table that is otherwise visually hidden, so a screen reader reads the numbers once."
+        , code = Just """Chart.bar
+    [ Chart.title "Orders per warehouse"
+    , Chart.categories warehouses
+    , Chart.showTable
+    ]
+    [ Chart.series "Waiting" [ 120, 140, 110 ] ]"""
+        }
+        (Chart.bar
+            [ Chart.title "Orders per warehouse"
+            , Chart.categories (List.map .name warehouseRows)
+            , Chart.height 160
+            , Chart.showTable
+            , Chart.settings (Settings.withLocale locale Settings.default)
+            ]
+            [ Chart.series "Waiting" (List.map (.waiting >> toFloat) warehouseRows) ]
+        )
+    , Doc.configuredExample playground
+        [ "Chart" ]
         { title = "Stacked, with totals"
         , description = Just "The parts are separated by a two pixel gap, not by a border. The number above a bar is the total."
         , code = Just """Chart.bar [ Chart.stacked, Chart.valueLabels, Chart.categories quarters ]

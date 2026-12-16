@@ -311,7 +311,17 @@ viewPromotion locale model =
     FormLayout.view [ FormLayout.id "promotion-pickers", FormLayout.onSubmit Save ]
         [ Form.summary v
         , FormLayout.grid 2
-            [ Form.autocomplete v f.customer (Remote.Loaded customers) [ Autocomplete.clearable ]
+            [ Layout.stack []
+                [ Form.autocomplete v f.customer (Remote.Loaded customers) [ Autocomplete.clearable ]
+                , Text.caption
+                    (case Form.chosenOption f.customer model.form of
+                        Just option ->
+                            "Chosen: " ++ Select.optionLabel option
+
+                        Nothing ->
+                            "No customer chosen"
+                    )
+                ]
             , -- a region is a heading here: goods ship from a hall
               Form.treeSelect v f.warehouse (Remote.Loaded (List.map Picking.disabled sites)) [ TreeSelect.clearable ]
             , FormLayout.fullRow (Form.multiTreeSelect v f.regions (Remote.Loaded sites) [])

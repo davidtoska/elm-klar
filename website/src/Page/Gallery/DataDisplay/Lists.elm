@@ -181,6 +181,22 @@ view playground locale model =
         "Dense rows for records, as a menu of things to open or as the main list next to a detail view. The whole row is one click target (a button, or a link with href), and the actions on the right are buttons of their own that do not trigger the row. Tab moves between the rows, Enter or Space opens a row."
         [ Doc.configuredExample playground
             [ "ListItem" ]
+            { title = "Search results, with the query marked"
+            , description = Just "ListItem.highlight marks where the search text matched in the title, the same way Search.highlight does (case and accents ignored, every word). Only the title is marked; its tooltip and the name a screen reader reads are the whole title. Here the query is \"ar\"; an empty query marks nothing."
+            , code = Just """ListItem.view
+    [ ListItem.secondary "Rotterdam"
+    , ListItem.highlight model.searchText
+    ]
+    order.customer"""
+            }
+            (ListItem.list [ ListItem.ariaLabel "Matching orders", ListItem.bordered ]
+                (listOrders
+                    |> List.filter (\order -> String.contains "ar" (String.toLower order.customer))
+                    |> List.map (\order -> ListItem.view [ ListItem.secondary order.city, ListItem.highlight "ar" ] order.customer)
+                )
+            )
+        , Doc.configuredExample playground
+            [ "ListItem" ]
             { title = "List with a selected row"
             , description = Just "The selected row is tinted and has a bar on the left. The bar on the left of the other rows shows the priority: amber for High, red for Urgent. A disabled row is visible but cannot be selected."
             , code = Just """ListItem.list [ ListItem.ariaLabel "Orders", ListItem.bordered ]
