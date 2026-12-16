@@ -26,6 +26,8 @@ import Page.NotFound
 import Page.Org
 import Page.Org.State
 import Page.PrintConfirmation
+import Page.ReportAbsence
+import Page.ReportWorkforce
 import Page.Reviews
 import Page.Roles
 import Page.Search
@@ -53,6 +55,8 @@ type Page
     | Org Page.Org.State.Model
     | Reviews Page.Reviews.Model
     | Audit Page.Audit.Model
+    | ReportWorkforce Page.ReportWorkforce.Model
+    | ReportAbsence Page.ReportAbsence.Model
     | Search Page.Search.Model
     | Users Page.Users.Model
     | Roles Page.Roles.Model
@@ -77,6 +81,8 @@ type Msg
     | OrgMsg Page.Org.State.Msg
     | ReviewsMsg Page.Reviews.Msg
     | AuditMsg Page.Audit.Msg
+    | ReportWorkforceMsg Page.ReportWorkforce.Msg
+    | ReportAbsenceMsg Page.ReportAbsence.Msg
     | SearchMsg Page.Search.Msg
     | UsersMsg Page.Users.Msg
     | RolesMsg Page.Roles.Msg
@@ -90,6 +96,12 @@ requires route =
     case route of
         Route.Audit ->
             Just "audit.view"
+
+        Route.ReportWorkforce ->
+            Just "reports.view"
+
+        Route.ReportAbsence ->
+            Just "reports.view"
 
         Route.AdminUsers ->
             Just "users.manage"
@@ -220,6 +232,12 @@ init ctx route query current =
             Route.Audit ->
                 wrap Audit AuditMsg (Page.Audit.init ctx)
 
+            Route.ReportWorkforce ->
+                wrap ReportWorkforce ReportWorkforceMsg (Page.ReportWorkforce.init ctx)
+
+            Route.ReportAbsence ->
+                wrap ReportAbsence ReportAbsenceMsg (Page.ReportAbsence.init ctx)
+
             Route.Search ->
                 wrap Search SearchMsg (Page.Search.init ctx query)
 
@@ -341,6 +359,12 @@ update ctx msg page =
         ( AuditMsg inner, Audit pm ) ->
             step Audit AuditMsg (Page.Audit.update ctx inner pm)
 
+        ( ReportWorkforceMsg inner, ReportWorkforce pm ) ->
+            step ReportWorkforce ReportWorkforceMsg (Page.ReportWorkforce.update ctx inner pm)
+
+        ( ReportAbsenceMsg inner, ReportAbsence pm ) ->
+            step ReportAbsence ReportAbsenceMsg (Page.ReportAbsence.update ctx inner pm)
+
         ( SearchMsg inner, Search pm ) ->
             let
                 ( next, cmd, outs ) =
@@ -447,6 +471,12 @@ draw ctx page =
 
         Audit pm ->
             Html.map AuditMsg (Page.Audit.view ctx pm)
+
+        ReportWorkforce pm ->
+            Html.map ReportWorkforceMsg (Page.ReportWorkforce.view ctx pm)
+
+        ReportAbsence pm ->
+            Html.map ReportAbsenceMsg (Page.ReportAbsence.view ctx pm)
 
         Search pm ->
             Html.map SearchMsg (Page.Search.view ctx pm)

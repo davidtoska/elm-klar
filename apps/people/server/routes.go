@@ -128,6 +128,8 @@ func (s *Server) routes() {
 	a.Route("GET /api/audit", "audit.view", h(s.listAudit))
 	a.Route("GET /api/audit/export.csv", "audit.view", h(s.exportAudit))
 	a.Route("GET /api/me/home/{part}", "directory.view", h(s.homePart))
+	a.Route("GET /api/reports/workforce", "reports.view", h(s.workforceReport))
+	a.Route("GET /api/reports/absence", "reports.view", h(s.absenceReport))
 	a.Route("GET /api/search", "directory.view", h(s.search))
 	a.Route("GET /api/changes", "directory.view", h(s.changesFeed))
 	a.Route("GET /api/notifications", "directory.view", h(s.listNotifications))

@@ -38,6 +38,8 @@ type Route
     | Department Int
     | Reviews
     | Audit
+    | ReportWorkforce
+    | ReportAbsence
     | AdminUsers
     | AdminRoles (Maybe Int)
     | Settings
@@ -72,6 +74,8 @@ parser =
         , Parser.map Department (s "departments" </> Parser.int)
         , Parser.map Reviews (s "reviews")
         , Parser.map Audit (s "audit")
+        , Parser.map ReportWorkforce (s "reports" </> s "workforce")
+        , Parser.map ReportAbsence (s "reports" </> s "absence")
         , Parser.map AdminUsers (s "admin" </> s "users")
         , Parser.map AdminRoles (s "admin" </> s "roles" <?> Query.int "employee")
         , Parser.map Settings (s "settings")
@@ -173,6 +177,12 @@ href route =
 
         Audit ->
             "/audit"
+
+        ReportWorkforce ->
+            "/reports/workforce"
+
+        ReportAbsence ->
+            "/reports/absence"
 
         AdminUsers ->
             "/admin/users"
@@ -291,6 +301,12 @@ title locale route =
 
                 Audit ->
                     pick "Revisjonslogg" "Audit log"
+
+                ReportWorkforce ->
+                    pick "Ansatte og turnover" "Headcount and turnover"
+
+                ReportAbsence ->
+                    pick "Fravær" "Absence"
 
                 AdminUsers ->
                     pick "Brukere" "Users"

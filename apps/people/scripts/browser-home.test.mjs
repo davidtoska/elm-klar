@@ -199,3 +199,52 @@ test('Search: the page finds people, departments and leave, and the palette offe
   await type(page, 'Ingrid');
   await page.wait('location.search.includes("Ingrid")', 'the text in the address');
 });
+
+test('J16 Reports agree (S13b): the workforce report ends on the Home headcount, every chart has a table, definitions and CSV', { timeout: 120000 }, async () => {
+  await signOutAndIn(hr);
+  const cookie = await sessionCookie(server.url, hr.email, hr.password);
+  const total = (await api(server.url, cookie, 'GET', '/api/employees?state=active,on_leave,leaving&pageSize=1')).body.total;
+  const report = (await api(server.url, cookie, 'GET', '/api/reports/workforce')).body;
+  assert.equal(report.months.length, 24);
+  assert.equal(report.months.at(-1).headcount, total, 'the last point of the report is the Directory total');
+  await page.navigate(server.url + '/reports/workforce');
+  await page.wait('document.getElementById("report-headcount") && document.querySelector("#report-card-months table tbody tr")', 'the report');
+  assert.equal(await tileNumber('report-headcount'), total, 'the headcount tile is the Directory total');
+  const turnover = await page.evaluate('document.getElementById("report-turnover").innerText');
+  assert.ok(turnover.includes(String(report.months.at(-1).turnover)), `the turnover tile has ${report.months.at(-1).turnover}: ${turnover}`);
+  assert.equal(await tileNumber('report-first-year'), report.firstYear.leavers, 'the first-year tile');
+  const rows = await page.evaluate('Array.from(document.querySelectorAll("#report-card-months table tbody tr")).map(r => r.innerText.replace(/\\s+/g, " ").trim())');
+  assert.ok(rows.some(row => row.includes(report.months.at(-1).month) && row.includes(String(total))), `the table has the last month and ${total}: ${JSON.stringify(rows.slice(-2))}`);
+  for (const card of ['flow', 'turnover', 'voluntary', 'reasons']) {
+    assert.ok(await page.evaluate(`!!document.querySelector("#report-card-${card} table")`), `the ${card} chart has a table`);
+  }
+  assert.ok(await page.evaluate('/Export/i.test(document.getElementById("report-card-months").innerText)'), 'the table can be exported');
+  await see(page, 'Turnover: leavers in the last 12 months');
+  assert.deepEqual(await checkPage(page), []);
+  assert.deepEqual(problems(page, /status of (401|403)/), []);
+});
+
+test('The absence report: the rate tile, the heat map table and the table grouped by type', { timeout: 120000 }, async () => {
+  await signOutAndIn(hr);
+  const cookie = await sessionCookie(server.url, hr.email, hr.password);
+  const report = (await api(server.url, cookie, 'GET', '/api/reports/absence')).body;
+  await page.navigate(server.url + '/reports/absence');
+  await page.wait('document.getElementById("absence-rate") && document.querySelector("#absence-card-table table")', 'the report');
+  const rate = await page.evaluate('document.getElementById("absence-rate").innerText');
+  assert.ok(rate.includes(String(report.tiles.rate)), `the rate tile has ${report.tiles.rate}: ${rate}`);
+  assert.ok(await page.evaluate('!!document.querySelector("#absence-card-rate table") && !!document.querySelector("#absence-card-heat table")'), 'both charts have a table');
+  await see(page, 'Possible working days follow');
+  assert.deepEqual(await checkPage(page), []);
+  assert.deepEqual(problems(page, /status of (401|403)/), []);
+});
+
+test('As manager both report routes show No access and the navigation has no report entry', { timeout: 120000 }, async () => {
+  await signOutAndIn(manager);
+  assert.ok(await page.evaluate('!document.querySelector("nav a[href=\\"/reports/workforce\\"]")'), 'no report entry');
+  for (const path of ['/reports/workforce', '/reports/absence']) {
+    await page.navigate(server.url + path);
+    await page.wait('!!document.getElementById("no-access")', 'No access');
+    await see(page, 'reports.view');
+  }
+  assert.deepEqual(problems(page, /status of (401|403)/), []);
+});
