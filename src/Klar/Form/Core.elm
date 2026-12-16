@@ -2024,12 +2024,23 @@ update declared msg ((State data) as current) =
         ( current, Cmd.none )
 
     else
-        updateReady declared msg current |> Tuple.mapFirst (settleListing declared)
+        -- settled before the message too: `set`, `fillRows`, `answered` and the like change values
+        -- and problems without the form, so a step they fixed leaves before this message can
+        -- add a new problem to it
+        settleListing declared current
+            |> updateReady declared msg
+            |> Tuple.mapFirst (settleListing declared)
 
 
 {-| Takes a step out of the summary's `listing` once it has no problems left, so
 the summary that went away when the last one was fixed does not come back on a
 later blur: it waits for the next try (submit, advance, reveal, rejected).
+
+Every path that changes values or problems settles through this one helper: `update`
+(before and after its message) and `outside` at once; the paths that have no form
+(`set`, `setOption`, `setOptions`, `fillRows`, `awaiting`, `answered`) are settled by the
+next `update`, before its message, so a problem that message brings is not listed.
+
 -}
 settleListing : Form step fields values -> State step -> State step
 settleListing declared ((State data) as current) =
@@ -2849,8 +2860,11 @@ hasProblems declared current =
 {-| Gives the form the problems of something it does not hold itself, such as
 the rule builder of a price rule. They count like the form's own: they are in
 `problems`, `toValues` fails while they stand, the stepper marks their step, and
-`summary` lists them once their step has been tried (`advance`, `reveal`,
-`rejected`). Each is a `Problem` you write by hand; its `field` is the DOM id of
+`summary` lists them as it lists the form's own: after a try (`submit`,
+`advance`, `reveal`, `rejected`) until their step has no problems left, then
+not again before the next try. A step whose last problem goes with this call
+leaves the summary at once, so a field the user leaves later with a problem
+shows it under the field only. Each is a `Problem` you write by hand; its `field` is the DOM id of
 the element the summary moves the focus to, and its `step` the step it belongs
 to.
 
@@ -2863,19 +2877,20 @@ messages of the rule builder:
 -}
 outside : Form step fields values -> List (Problem step) -> State step -> State step
 outside declared found (State data) =
-    State
-        { data
-            | outside =
-                List.map
-                    (\p ->
-                        { field = p.field
-                        , label = p.label
-                        , message = p.message
-                        , step = p.step |> Maybe.andThen (stepIndex declared)
-                        }
-                    )
-                    found
-        }
+    settleListing declared <|
+        State
+            { data
+                | outside =
+                    List.map
+                        (\p ->
+                            { field = p.field
+                            , label = p.label
+                            , message = p.message
+                            , step = p.step |> Maybe.andThen (stepIndex declared)
+                            }
+                        )
+                        found
+            }
 
 
 {-| A message from the server tied to a field. Map the backend's own field type

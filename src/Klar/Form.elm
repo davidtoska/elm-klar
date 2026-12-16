@@ -938,8 +938,11 @@ hasProblems =
 {-| Gives the form the problems of something it does not hold itself, such as
 the rule builder of a price rule. They count like the form's own: they are in
 `problems`, `toValues` fails while they stand, the stepper marks their step, and
-`summary` lists them once their step has been tried (`advance`, `reveal`,
-`rejected`). Each is a `Problem` you write by hand; its `field` is the DOM id of
+`summary` lists them as it lists the form's own: after a try (`submit`,
+`advance`, `reveal`, `rejected`) until their step has no problems left, then
+not again before the next try. A step whose last problem goes with this call
+leaves the summary at once, so a field the user leaves later with a problem
+shows it under the field only. Each is a `Problem` you write by hand; its `field` is the DOM id of
 the element the summary moves the focus to, and its `step` the step it belongs
 to.
 
