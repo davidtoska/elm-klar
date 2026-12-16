@@ -5,7 +5,7 @@ import Expect
 import Json.Decode as D
 import Klar.Locale as Locale
 import Klar.Settings as Settings
-import Page.Inbox
+import Page.Inbox.Row
 import Test exposing (Test, describe, test)
 
 
@@ -35,7 +35,7 @@ summary : Locale.Locale -> { awaiting : String, hasDraft : Bool, state : String 
 summary l r =
     case D.decodeString Inbox.item (row r) of
         Ok item ->
-            Page.Inbox.summary (Settings.withLocale l Settings.default) item
+            Page.Inbox.Row.summary (Settings.withLocale l Settings.default) item
 
         Err error ->
             D.errorToString error

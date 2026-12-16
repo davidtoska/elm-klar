@@ -14,6 +14,7 @@ import Klar.Shortcut as Shortcut exposing (Shortcut)
 import Page.Inbox as Inbox
 import Page.Ticket
 import Page.Ticket.Composer as Composer
+import Page.Ticket.Properties as Properties
 import Route exposing (Route(..))
 import Types exposing (Model, Msg(..))
 
@@ -56,6 +57,9 @@ forRoute l route composing =
         macro =
             Shortcut.shortcut (key 'm') ticketGroup (Copy.p l "Velg en makro" "Pick a macro") (TicketMsg Page.Ticket.openMacros)
 
+        tags =
+            Shortcut.shortcut (key 'l') inboxGroup (Copy.p l "Gå til etikettene" "Go to the tags") (TicketMsg (Page.Ticket.PropertiesMsg Properties.focusTags))
+
         inboxGroup =
             Copy.p l "Innboks" "Inbox"
 
@@ -66,6 +70,13 @@ forRoute l route composing =
         ++ (case route of
                 Ticket _ ->
                     [ send
+                    , Shortcut.shortcut (key 'a') inboxGroup (Copy.p l "Tildel meg" "Assign to me") (TicketMsg Page.Ticket.AssignToMe)
+                    , Shortcut.shortcut (key 'u') inboxGroup (Copy.p l "Fjern tildeling" "Unassign") (TicketMsg Page.Ticket.Unassign)
+                    , Shortcut.shortcut (key 'p') inboxGroup (Copy.p l "Sett på vent" "Set pending") (TicketMsg (Page.Ticket.SetPending "customer"))
+                    , Shortcut.shortcut (key 's') inboxGroup (Copy.p l "Løs" "Solve") (TicketMsg (Page.Ticket.SetStatus "solved"))
+                    , Shortcut.shortcut (key 'z') inboxGroup (Copy.p l "Utsett ett døgn" "Snooze for a day") (TicketMsg Page.Ticket.SnoozeDay)
+                    , triage 'x' (Copy.p l "Ta neste" "Take next") Inbox.TakeNext
+                    , tags
                     , Shortcut.shortcut Shortcut.escape ticketGroup (Copy.p l "Gå ut av svarfeltet" "Leave the reply box") (TicketMsg Page.Ticket.blurComposer) |> Shortcut.inInputs
                     , macro
                     ]
@@ -78,6 +89,7 @@ forRoute l route composing =
                     , Shortcut.shortcut (key 'r') inboxGroup (Copy.p l "Svar" "Reply") (TicketMsg Page.Ticket.writeReply)
                     , Shortcut.shortcut (key 'n') inboxGroup (Copy.p l "Internt notat" "Internal note") (TicketMsg Page.Ticket.writeNote)
                     , macro
+                    , tags
                     , triage 'p' (Copy.p l "Sett på vent" "Set pending") Inbox.Pending
                     , triage 's' (Copy.p l "Løs" "Solve") Inbox.Solve
                     , triage 'z' (Copy.p l "Utsett ett døgn" "Snooze for a day") Inbox.Snooze

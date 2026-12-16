@@ -1,4 +1,4 @@
-module Page.Ticket.Properties exposing (Msg, Out(..), State, init, load, open, overlays, sidebar, update)
+module Page.Ticket.Properties exposing (Msg, Out(..), State, focusTags, init, load, open, overlays, sidebar, update)
 
 {-| The right column of the ticket page (S15): the properties, each saved the moment it
 changes (with an Undo toast), the inline conflict alert, the customer, organisation and
@@ -133,6 +133,7 @@ type Msg
     | GotTags (Result Api.Failure (List Api.Tag))
     | GotTopics (Result Api.Failure (List Api.Topic))
     | Retry
+    | FocusTags
 
 
 init : Locale -> State
@@ -344,6 +345,9 @@ update l seed msg state =
 
                 _ ->
                     ( changed, mapped, Stay )
+
+        FocusTags ->
+            ( state, Form.focus (fields l).tags |> Cmd.map FormMsg, Stay )
 
         StatusEvent target ->
             case state.ticket of
@@ -770,3 +774,10 @@ topicNodes l all =
                         |> List.map (\t -> Picking.leaf Ids.int t.id (Copy.Topic.name l t))
                     )
             )
+
+
+{-| `l`: the focus goes to the tags field.
+-}
+focusTags : Msg
+focusTags =
+    FocusTags

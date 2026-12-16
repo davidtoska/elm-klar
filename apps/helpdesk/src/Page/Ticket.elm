@@ -1,4 +1,4 @@
-module Page.Ticket exposing (Msg, State, blurComposer, demoCustomerReply, demoPresence, init, open, openMacros, overlays, pane, refresh, resized, sendShortcut, subscriptions, update, view, writeNote, writeReply)
+module Page.Ticket exposing (Msg(..), State, blurComposer, demoCustomerReply, demoPresence, init, open, openMacros, overlays, pane, refresh, resized, sendShortcut, subscriptions, update, view, writeNote, writeReply)
 
 {-| The ticket screen: the header with its actions, tabs (Conversation, SLA, History,
 Related) on the left and the side column on the right. The conversation lives in
@@ -71,6 +71,8 @@ type Msg
     | Retry
     | Dismiss
     | AssignToMe
+    | Unassign
+    | SnoozeDay
     | SetStatus String
     | SetPending String
     | Changed Int (Result Api.Failure Api.Detail)
@@ -356,6 +358,22 @@ step context msg state =
 
         AssignToMe ->
             current (\detail -> changeTicket context state detail.ticket { assignee = Just context.user.id, status = nextStatus detail.ticket, waitingOn = Nothing })
+
+        Unassign ->
+            current (\detail -> changeTicket context state detail.ticket { assignee = Nothing, status = detail.ticket.status, waitingOn = Nothing })
+
+        SnoozeDay ->
+            current
+                (\detail ->
+                    let
+                        until =
+                            Time.posixToMillis (Maybe.withDefault (Time.millisToPosix 0) (Settings.now context.settings)) + 24 * 3600 * 1000
+
+                        ( key, keyed ) =
+                            freshKey context state
+                    in
+                    ( keyed, Api.write l "POST" key ("/api/tickets/" ++ String.fromInt detail.ticket.id ++ "/snooze") (E.object [ ( "snoozedUntilAt", E.int until ) ]) Api.detail (Changed detail.ticket.id), Nothing )
+                )
 
         SetStatus status ->
             current (\detail -> changeTicket context state detail.ticket { assignee = detail.ticket.assigneeId, status = status, waitingOn = Nothing })

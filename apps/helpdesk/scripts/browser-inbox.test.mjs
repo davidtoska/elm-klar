@@ -142,6 +142,29 @@ test('J1 Triage by keys: j moves one row, r and typing fire no single key, Ctrl+
   assert.deepEqual(problems(page, PROBE_401), []);
 });
 
+test('J3 Keys l and u: l in the inbox puts the focus in the tags field; u on the ticket page unassigns', { timeout: 120000 }, async () => {
+  page.errors.length = 0;
+  const cookie = await sessionCookie(server.url, ADA.email, ADA.password);
+  const list = await inbox(cookie, 'mine');
+  assert.ok(list.items.length >= 1, 'Ada has a ticket');
+  const mine = list.items[0];
+  await asAda('/inbox/mine?t=' + mine.id);
+  await page.wait('!!document.getElementById("reply-body")', 'the pane');
+  await blur();
+  await type('l');
+  await page.wait('/tags/i.test(document.activeElement?.id || "") || /tags/i.test(document.activeElement?.closest("[id]")?.id || "")', 'the focus in the tags field');
+  await blur();
+  await open('/tickets/' + mine.id);
+  await page.wait('!!document.getElementById("reply-body")', 'the ticket page');
+  await blur();
+  await type('u');
+  await until(async () => (await ticket(cookie, mine.id)).ticket.assigneeId, v => v === null, 'u unassigns on the ticket page');
+  await blur();
+  await type('a');
+  await until(async () => (await ticket(cookie, mine.id)).ticket.assigneeId, v => v !== null, 'a assigns on the ticket page');
+  assert.deepEqual(await checkPage(page, KNOWN), []);
+});
+
 test('J2 Take next: the page and another session press Take next at once; they get different tickets', { timeout: 90000 }, async () => {
   page.errors.length = 0;
   const other = await sessionCookie(server.url, ADA.email, ADA.password);

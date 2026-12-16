@@ -1,4 +1,4 @@
-module Page.Inbox exposing (Before, Msg(..), State, beforeOf, changed, init, needsReply, open, overlays, refresh, summary, update, view, viewName, views)
+module Page.Inbox exposing (Before, Msg(..), State, beforeOf, changed, init, needsReply, open, overlays, refresh, update, view, viewName, views)
 
 {-| The inbox (screen 3, F2): five views as tabs with counts, a `WorkQueue` ordered by
 the next due time, and the selected ticket in the detail pane (the ticket page's
@@ -15,7 +15,6 @@ import Browser.Dom as Dom
 import Context exposing (Context, Out(..))
 import Copy
 import Dict exposing (Dict)
-import Fmt
 import Html exposing (Html)
 import Json.Encode as E
 import Klar.Button as Button
@@ -30,10 +29,10 @@ import Klar.Tabs as Tabs
 import Klar.Theme as Theme
 import Klar.Toast as Toast
 import Klar.WorkQueue as WorkQueue
+import Page.Inbox.Row as Row
 import Route exposing (Route(..))
 import Task
 import Time
-import Ui
 import Url.Builder as Builder
 
 
@@ -52,10 +51,8 @@ type alias State =
     }
 
 
-{-| What Undo puts back: the fields a triage key changes.
--}
 type alias Before =
-    { status : String, assigneeId : Maybe Int, waitingOn : String, snoozing : Bool }
+    Row.Before
 
 
 type Msg
@@ -624,7 +621,7 @@ changed context before detail state =
             }
 
         what =
-            describe l before ticket
+            Row.describe l before ticket
 
         ( toasted, toastCmd, _ ) =
             toast Theme.Success
@@ -656,60 +653,6 @@ orElse other first =
 
         Nothing ->
             other
-
-
-describe : Locale -> Before -> Api.Ticket -> String
-describe l before ticket =
-    let
-        name =
-            Copy.p l "Sak #" "Ticket #" ++ String.fromInt ticket.id
-    in
-    if ticket.status /= before.status then
-        name ++ ": " ++ Copy.statusName l ticket.status ++ "."
-
-    else if ticket.assigneeId /= before.assigneeId then
-        case ticket.assignee of
-            Just who ->
-                name ++ Copy.p l (" er tildelt " ++ who ++ ".") (" assigned to " ++ who ++ ".")
-
-            Nothing ->
-                name ++ Copy.p l " er ikke tildelt lenger." " is unassigned."
-
-    else if not before.snoozing then
-        name ++ Copy.p l ": svaret er sendt." ": reply sent."
-
-    else
-        name ++ Copy.p l " er utsatt i ett døgn. Utsettelse stopper ikke SLA-klokken." " is snoozed for a day. Snoozing does not pause the SLA."
-
-
-{-| The row's summary, a plain string in a fixed order with the state word first:
-SLA, whose turn it is, customer, organisation, priority, and Draft when I have one.
--}
-summary : Settings -> Inbox.Item -> String
-summary settings item =
-    let
-        l =
-            Settings.locale settings
-
-        ticket =
-            item.ticket
-
-        turn =
-            if item.awaiting == "agent" then
-                Copy.p l "Kunden venter" "Customer waiting"
-
-            else
-                Copy.p l "Venter på kunden" "Waiting on customer"
-    in
-    String.join " · "
-        ([ Tuple.second (Ui.slaCell settings ticket), turn, ticket.customer, ticket.org, Copy.priorityName l ticket.priority ]
-            ++ (if item.hasDraft then
-                    [ Copy.p l "Utkast" "Draft" ]
-
-                else
-                    []
-               )
-        )
 
 
 
@@ -748,7 +691,7 @@ view toMsg settings state pane =
                     , WorkQueue.onLoadMore (toMsg LoadMore)
                     , WorkQueue.loadingMore state.loadingMore
                     , WorkQueue.totalCount state.total
-                    , WorkQueue.meta (\i -> [ meta settings i.ticket ])
+                    , WorkQueue.meta (\i -> [ Row.meta settings i.ticket ])
                     , WorkQueue.settings settings
                     ]
                     { label = viewName l state.view
@@ -756,7 +699,7 @@ view toMsg settings state pane =
                     , ids = Ids.int
                     , id = .ticket >> .id
                     , title = \i -> "#" ++ String.fromInt i.ticket.id ++ " " ++ i.ticket.subject
-                    , summary = summary settings
+                    , summary = Row.summary settings
                     , detail = pane
                     }
                     state.queue
@@ -771,11 +714,3 @@ view toMsg settings state pane =
             ]
             state.tabs
         ]
-
-
-{-| The fact at the end of the row: the priority, by its colour and its word (the SLA leads
-the summary).
--}
-meta : Settings -> Api.Ticket -> { text : String, tone : Maybe Theme.Tone }
-meta settings ticket =
-    { text = Copy.priorityName (Settings.locale settings) ticket.priority, tone = Just (Fmt.priorityTone ticket.priority) }
