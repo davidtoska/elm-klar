@@ -1,4 +1,4 @@
-module Klar.Menu.Core exposing (Highlight(..), MenuMsg(..), MenuState(..), Pointed(..), openWith, popupId, triggerIdOf)
+module Klar.Menu.Core exposing (Highlight(..), MenuMsg(..), MenuState(..), Pointed(..), openRevealing, openWith, popupId, triggerIdOf)
 
 {-| The state and the messages of `Klar.Menu`, kept here so that
 `Klar.ContextMenu` can open a menu with nothing highlighted after a right-click
@@ -10,8 +10,10 @@ types.
 
 -}
 
+import Browser.Dom as Dom
 import Klar.Internal as Internal
 import Klar.Menu.Scroll as Scroll
+import Task
 
 
 {-| The state of one menu (see `Klar.Menu.State`).
@@ -95,6 +97,36 @@ openWith target (MenuState state) =
           else
             Cmd.none
         ]
+    )
+
+
+{-| `openWith FirstItem` for a menu opened from the application's code
+(`Klar.Menu.open`), whose button may be out of view: a shortcut can open a menu
+whose button is below the window or scrolled away inside a scrolling box (an
+`AppShell` main area, a table). The menu is `position: fixed` and anchored to the
+button, so focusing it scrolls nothing and it would be drawn beside the hidden
+button, out of sight. Focusing the button first makes the browser scroll it into
+view (in every scrolling ancestor, and only when it is out of view); the menu is
+focused once that is done, and is drawn beside the visible button.
+
+The two focus moves are one chained task, not a `Cmd.batch` (whose order Elm does
+not promise: measured, the menu was focused first and the button took focus
+back). Each `Browser.Dom.focus` waits for an animation frame, so the button holds
+focus for one frame. A button that is hidden (`Klar.ContextMenu` draws one) or
+missing takes no focus and scrolls nothing; the menu is focused all the same.
+
+-}
+openRevealing : MenuState -> ( MenuState, Cmd MenuMsg )
+openRevealing ((MenuState state) as current) =
+    let
+        ( opened, _ ) =
+            openWith FirstItem current
+    in
+    ( opened
+    , Dom.focus (triggerIdOf state.id)
+        |> Task.onError (\_ -> Task.succeed ())
+        |> Task.andThen (\_ -> Dom.focus (popupId state.id))
+        |> Task.attempt (\_ -> Noop)
     )
 
 

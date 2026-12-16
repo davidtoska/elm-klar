@@ -137,7 +137,7 @@ import Klar.Icon as Icon exposing (Icon)
 import Klar.Internal as Internal
 import Klar.Internal.Event as Event
 import Klar.Link as Link
-import Klar.Menu.Core exposing (Highlight(..), MenuMsg(..), MenuState(..), openWith, popupId, triggerIdOf)
+import Klar.Menu.Core exposing (Highlight(..), MenuMsg(..), MenuState(..), openRevealing, popupId, triggerIdOf)
 import Klar.Menu.Popup as Popup
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Shortcut exposing (Keys)
@@ -206,10 +206,19 @@ update =
 {-| Opens the menu with the first item that can be picked highlighted, as the
 keyboard opens it, and moves keyboard focus into it. Use it to open the menu from
 your own code, from a keyboard shortcut for example.
+
+The menu opens beside its button, so the command first brings the button into view
+when it is not: it scrolls the page and every scrolling box around the button (an
+`AppShell` main area, a table, a drawer) as the browser does for an element that
+takes focus, and then puts focus in the menu, which is drawn next to the visible
+button. A button already in view scrolls nothing. A mouse user therefore sees the
+menu that the shortcut opened even when its button was scrolled away. Run the
+command (`Cmd.map`) for this; the state alone only marks the menu open.
+
 -}
 open : State -> ( State, Cmd Msg )
 open =
-    openWith FirstItem
+    openRevealing
 
 
 {-| Closes the menu and gives focus back to its button. The menu closes by itself
