@@ -235,3 +235,13 @@ where, and the application workaround.
 - App-wide layout bug found: `Layout.gap` is on the 4 px scale (`gap 4` is 16 px), but the app writes pixel numbers (`gap 16` = 64 px) in about 30 places. Fixed in the ticket page only; the others are for the slice that next touches each screen (no library change needed: the doc says it).
 - Macros have an English body only until S28; the preview answers `language: "en"` and the customer's language separately, and the composer shows "Customer writes Norwegian" for a Norwegian customer. The seeded "Refund issued" macro now greets with `{{customer.firstName}}`.
 - The reply no longer sends the ticket's `version`: a colleague's priority change must not refuse a reply. S16 adds `lastMessageId` for the case that matters (new customer activity).
+
+## Slice S16 (collision; run B20, 16 Dec 2026)
+
+- Library: nothing missing. `Remote.withBody` and `Remote.extension "current"` read the 409 body as the docs say; `klar.Problem.Current` carries the new messages, so no extra member was needed.
+- klar-go keeps the refusal of a write under its Idempotency-Key, so a resend after a 409 needs a new key: the composer drops its key when the review state opens.
+- A 409 is an error line in the browser console: J6 and J6b allow "status of 409 ... /messages" on purpose.
+- New activity means a message with a higher id than lastMessageId that is not a system line and not the caller's own (a second tab of the same person does not collide with itself). A colleague's internal note counts. The 409 lists up to 20 messages and lastMessageId is the newest id of the thread.
+- Presence is an in-memory map on Server, 30 s per poll. POST /demo/presence is a Query route (no audit row, no key). POST /demo/customer-reply uses customerMessage, as the ticker will.
+- The demo menu draws only on a ticket and only when /api/demo-users answered; Jonas is the demo user agent2@helpdesk.test (GET /demo-users now has id).
+- Not done: the ticker's colleague step leaving 60 s of viewing presence (S19).

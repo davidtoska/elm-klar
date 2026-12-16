@@ -135,7 +135,7 @@ func TestSessionDemoSwitch(t *testing.T) {
 	defer plainApp.app.Close()
 	plain := httptest.NewServer(plainApp)
 	defer plain.Close()
-	for _, path := range []string{"/api/demo-users", "/api/demo-session"} {
+	for _, path := range []string{"/api/demo-users", "/api/demo-session", "/api/demo/presence", "/api/demo/customer-reply"} {
 		res, err := http.Post(plain.URL+path, "application/json", strings.NewReader(`{}`))
 		if err != nil || res.StatusCode != 404 {
 			t.Fatalf("%s without --demo: %v %v", path, err, res)

@@ -58,12 +58,13 @@ func (s *Server) sessionBody(c *Ctx) (any, error) {
 // ---- demo facilities (registered only with --demo) ----
 
 func demoUserList(c *Ctx) (any, error) {
-	rows, err := c.DB.Query(`SELECT name,email,role_name FROM users WHERE active=1 AND password_hash<>'' ORDER BY id`)
+	rows, err := c.DB.Query(`SELECT id,name,email,role_name FROM users WHERE active=1 AND password_hash<>'' ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	type demoUser struct {
+		ID       int64  `json:"id"`
 		Name     string `json:"name"`
 		Email    string `json:"email"`
 		Role     string `json:"role"`
@@ -72,7 +73,7 @@ func demoUserList(c *Ctx) (any, error) {
 	items := []demoUser{}
 	for rows.Next() {
 		var d demoUser
-		if err = rows.Scan(&d.Name, &d.Email, &d.Role); err != nil {
+		if err = rows.Scan(&d.ID, &d.Name, &d.Email, &d.Role); err != nil {
 			return nil, err
 		}
 		// Demo mode only: the passwords are the synthetic ones of seed.go, shown on the sign-in page.

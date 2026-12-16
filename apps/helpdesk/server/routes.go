@@ -12,6 +12,8 @@ func (s *Server) routes() {
 	if s.demo {
 		a.Route("GET /api/demo-users", klar.Public, handle(demoUserList))
 		a.Query("POST /api/demo-session", klar.SignedIn, handle(s.demoSwitch))
+		a.Route("POST /api/demo/customer-reply", "demo.simulate", handle(demoCustomerReply))
+		a.Query("POST /api/demo/presence", "demo.simulate", handle(s.demoPresence))
 	}
 	a.Route("GET /api/roles", "ticket.read", handle(rolesAnswer))
 	a.Route("GET /api/counts", klar.SignedIn, handle(counts))
@@ -24,6 +26,7 @@ func (s *Server) routes() {
 	a.Route("PUT /api/tickets/{id}", "ticket.update", handle(updateTicket))
 	a.Route("GET /api/tickets/{id}/messages", "ticket.read", handle(listMessages))
 	a.Route("POST /api/tickets/{id}/messages", "ticket.reply", handle(postMessage))
+	a.Route("GET /api/tickets/{id}/presence", "ticket.read", handle(s.ticketPresence))
 	a.Route("PUT /api/tickets/{id}/draft", "ticket.reply", handle(putDraft))
 	a.Route("POST /api/tickets/{id}/macros/{macro}", "macro.use", handle(applyMacro))
 	a.Route("POST /api/tickets/{id}/csat", "ticket.update", handle(rateTicket))

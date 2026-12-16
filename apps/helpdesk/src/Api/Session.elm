@@ -35,7 +35,7 @@ type alias Member =
 The password is the synthetic one of the demo seed (the route exists only with `--demo`).
 -}
 type alias DemoUser =
-    { name : String, email : String, role : String, password : String }
+    { id : Int, name : String, email : String, role : String, password : String }
 
 
 {-| A user as the staff list shows one: no session facts.
@@ -51,7 +51,7 @@ user =
 
 demoUsers : Decoder (List DemoUser)
 demoUsers =
-    D.field "items" (D.list (D.map4 DemoUser (D.field "name" D.string) (D.field "email" D.string) (D.field "role" D.string) (D.field "password" D.string)))
+    D.field "items" (D.list (D.map5 DemoUser (D.field "id" D.int) (D.field "name" D.string) (D.field "email" D.string) (D.field "role" D.string) (D.field "password" D.string)))
 
 
 users : Decoder (List User)

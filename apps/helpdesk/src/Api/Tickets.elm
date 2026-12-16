@@ -8,6 +8,8 @@ module Api.Tickets exposing
     , MacroPreview
     , Message
     , MessagePage
+    , NewActivity
+    , Presence
     , QueueInfo
     , Tag
     , Ticket
@@ -17,6 +19,8 @@ module Api.Tickets exposing
     , macro
     , macroPreview
     , messagePage
+    , newActivity
+    , presence
     , queue
     , tags
     , ticket
@@ -251,3 +255,35 @@ macro =
 queue : Decoder (List QueueInfo)
 queue =
     D.field "items" (D.list (D.map3 QueueInfo (D.field "id" D.int) (D.field "name" D.string) (D.field "open" D.int)))
+
+
+{-| Someone else on the ticket: what they are doing, and when their draft was saved.
+-}
+type alias Presence =
+    { userId : Int, name : String, mode : String, draftAt : Maybe Time.Posix }
+
+
+{-| The answer of GET /tickets/{id}/presence: the others.
+-}
+presence : Decoder (List Presence)
+presence =
+    D.field "items"
+        (D.list
+            (D.map4 Presence
+                (D.field "userId" D.int)
+                (D.field "name" D.string)
+                (D.field "mode" D.string)
+                (D.field "draftAt" maybeMoment)
+            )
+        )
+
+
+{-| The `current` of a 409 `newActivity`: what others wrote since, and the message id to send next.
+-}
+type alias NewActivity =
+    { messages : List Message, lastMessageId : Int }
+
+
+newActivity : Decoder NewActivity
+newActivity =
+    D.map2 NewActivity (D.field "messages" (D.list message)) (D.field "lastMessageId" D.int)

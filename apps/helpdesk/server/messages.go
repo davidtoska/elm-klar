@@ -21,6 +21,10 @@ type messageInput struct {
 	// MacroID names the macro whose preview the reply started from: its other actions
 	// (priority, tag, assign to me) apply with the reply, and its status unless Status is set.
 	MacroID *int64 `json:"macroId"`
+	// LastMessageID is the newest message the person has seen; a newer one from someone
+	// else is a 409 newActivity, unless Force says to send anyway (S16).
+	LastMessageID int64 `json:"lastMessageId"`
+	Force         bool  `json:"force"`
 }
 
 // addMessage appends an agent message and applies its effect on the ticket: the
@@ -126,6 +130,15 @@ func postMessage(c *Ctx) (any, error) {
 	}
 	if err = c.requireMember(t.QueueID); err != nil {
 		return nil, err
+	}
+	if in.LastMessageID > 0 && !in.Force {
+		problem, err := c.newActivity(id, in.LastMessageID)
+		if err != nil {
+			return nil, err
+		}
+		if problem != nil {
+			return nil, problem
+		}
 	}
 	if in.Version != 0 && in.Version != t.Version {
 		return nil, &klar.Problem{Status: 409, Code: "conflict", Message: c.Say("Someone else changed this ticket. Review the current version.", "Noen andre har endret saken. Se gjennom den nåværende versjonen."), Fields: map[string]string{}, Current: t}

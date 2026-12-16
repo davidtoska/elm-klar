@@ -57,6 +57,7 @@ type alias Model =
     , session : Session
     , signIn : Page.SignIn.Form
     , userMenu : Menu.State
+    , demoMenu : Menu.State
     , demoUsers : List Api.DemoUser
     , dashboard : Remote Api.Dashboard
     , tickets : Page.Tickets.State
@@ -88,6 +89,7 @@ type Msg
     | Switched (Result Api.Failure Api.User)
     | SignedOutDone (Result Api.Failure ())
     | UserMenuMsg Menu.Msg
+    | DemoMenuMsg Menu.Msg
     | TicketsMsg Page.Tickets.Msg
     | TicketMsg Page.Ticket.Msg
     | CustomersMsg Page.Customers.Msg

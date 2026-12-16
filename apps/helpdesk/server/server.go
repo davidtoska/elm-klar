@@ -32,6 +32,8 @@ type Server struct {
 	store *Store
 	now   func() time.Time
 	demo  bool
+	// presence is who has which ticket open (collision.go); memory only.
+	presence presenceBook
 }
 
 // realClock is the server's default clock: the real time, whole seconds, UTC. It is the

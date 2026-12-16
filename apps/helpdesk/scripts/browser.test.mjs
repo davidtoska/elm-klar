@@ -798,3 +798,82 @@ test('K2 Long thread: the 210-message ticket opens with 50 messages and loads th
   assert.deepEqual(await checkPage(page, KNOWN), []);
   assert.deepEqual(problems(page, PROBE_401), []);
 });
+
+// ---- S16: collision ----
+
+// The refused reply of the review state is a 409 on purpose.
+const PROBE_409 = /status of 409.*\/messages/;
+
+// A fresh ticket for the lead, opened in the page.
+async function freshTicket(label) {
+  const cookie = await sessionCookie(server.url, 'lead@helpdesk.test', 'helpdesk-lead-1');
+  const created = await api(server.url, cookie, 'POST', '/api/tickets', { subject: `${label} ${Date.now()}`, body: 'The export fails.', priority: 'normal', channel: 'email', customerId: 5, queueId: 1 });
+  assert.equal(created.status, 201);
+  return { cookie, id: created.body.ticket.id };
+}
+
+// Waits (in Node, on the API) until the ticket has this many messages.
+async function messagesOn(cookie, id, count) {
+  for (let i = 0; i < 50; i++) {
+    if ((await api(server.url, cookie, 'GET', `/api/tickets/${id}`)).body.messages.length === count) return;
+    await new Promise(r => setTimeout(r, 200));
+  }
+  assert.fail(`the ticket never had ${count} messages`);
+}
+
+test('J5 Collision notice: the demo menu puts Jonas on the ticket and the banner names him', { timeout: 120000 }, async () => {
+  page.errors.length = 0;
+  const { id } = await freshTicket("J5");
+  await openTicket(id);
+  assert.equal(await page.evaluate('!!document.getElementById("collision-banner")'), false, 'nobody else is here');
+  await press('Demo');
+  await menuItem('Simulate Jonas Moen replying here');
+  await page.wait('document.getElementById("collision-banner")?.innerText.includes("Jonas Moen is replying")', 'the banner naming Jonas');
+  assert.equal(await page.evaluate('document.getElementById("collision-banner").getAttribute("role")'), 'status', 'a polite live region');
+  assert.ok(await page.evaluate('!!document.querySelector("#collision-banner [aria-label*=avatar], #collision-banner [role=img]")'), 'avatars are drawn');
+  assert.deepEqual(problems(page, PROBE_409), []);
+});
+
+test('J6 New activity: a customer reply while a draft is open makes Send show the review state, the draft stays, Send anyway stores it', { timeout: 120000 }, async () => {
+  page.errors.length = 0;
+  const { cookie, id } = await freshTicket('J6');
+  await openTicket(id);
+  const text = `J6 answer ${Date.now()}`;
+  await fill(page, 'Message', text);
+  await page.wait('/Draft saved \\d/.test(document.body.innerText)', 'the draft is saved');
+  await press('Demo');
+  await menuItem('Simulate customer reply');
+  await messagesOn(cookie, id, 2);
+  await page.click(SEND);
+  await page.wait('!!document.getElementById("activity-review")', 'the review state');
+  assert.ok(await page.evaluate('document.getElementById("activity-review").innerText.includes("Thanks, but I still see the same problem")'), 'it shows what the customer wrote');
+  assert.equal(await page.evaluate('document.getElementById("reply-body").value'), text, 'the draft is kept');
+  let detail = (await api(server.url, cookie, 'GET', `/api/tickets/${id}`)).body;
+  assert.equal(detail.messages.length, 2, 'nothing was stored');
+  await page.click('#send-anyway');
+  await page.wait('!document.getElementById("activity-review") && document.getElementById("reply-body").value === ""', 'the review state gone and the box empty');
+  detail = (await api(server.url, cookie, 'GET', `/api/tickets/${id}`)).body;
+  assert.equal(detail.messages.filter(m => m.body === text).length, 1, 'Send anyway stores the reply once');
+  assert.deepEqual(problems(page, PROBE_409), []);
+});
+
+test('J6b Review: Review shows the new messages in the conversation and the next Send goes through', { timeout: 120000 }, async () => {
+  page.errors.length = 0;
+  const { cookie, id } = await freshTicket('J6b');
+  await openTicket(id);
+  const text = `J6b answer ${Date.now()}`;
+  await fill(page, 'Message', text);
+  await press('Demo');
+  await menuItem('Simulate customer reply');
+  await messagesOn(cookie, id, 2);
+  await page.click(SEND);
+  await page.wait('!!document.getElementById("review-activity")', 'the review state');
+  await page.click('#review-activity');
+  await page.wait('!document.getElementById("activity-review") && document.querySelector("#conversation").innerText.includes("Thanks, but I still see")', 'the new message in the conversation');
+  assert.equal(await page.evaluate('document.getElementById("reply-body").value'), text, 'the draft is kept');
+  await page.click(SEND);
+  await page.wait('document.getElementById("reply-body").value === ""', 'the reply sent');
+  const detail = (await api(server.url, cookie, 'GET', `/api/tickets/${id}`)).body;
+  assert.equal(detail.messages.filter(m => m.body === text).length, 1);
+  assert.deepEqual(problems(page, PROBE_409), []);
+});

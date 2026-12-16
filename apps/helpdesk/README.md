@@ -14,6 +14,8 @@ CSAT, the new ticket form, customers and organisations (list and detail), settin
 (`j`/`k`, `a` take, `s` next status, `o` open, `g q` go to the queue), saved views, macros, SLA policies
 and the audit log (the last three for team leads). Dashboard charts and the command palette (`Ctrl+K`) are next.
 
+S16 (collision): a banner names who else is on the ticket and who has a draft; a reply sent after new activity opens a review state with the new messages above the kept draft (Review, Send anyway); the demo menu can put Jonas on a ticket or make the customer reply.
+
 S14 (conversation and composer): the ticket page reads like a support tool: Conversation and SLA tabs, message cards by kind with day dividers, the last 50 messages with paging to earlier ones, long forwarded customer mails cut with Show more, and a reply box with Public reply / Internal note, macros (`m`, previewed by the server in the customer's first name), a split Send with the status to set, `Ctrl+Enter`, and a server draft ("Draft saved 10:42") that survives a reload.
 
 ## Run
@@ -68,6 +70,7 @@ per demo user (demo mode only). Seed text is English.
 
 ## API contract (COMMON 1.5 to 1.13)
 
+S16 (collision): `GET /api/tickets/{id}/presence?mode=viewing|replying` (`ticket.read`) records me for 30 s in memory and lists the others (`userId`, `name`, `mode`, `draftAt`); `POST /api/tickets/{id}/messages` takes `lastMessageId` and `force` and answers 409 `newActivity` with `current: { messages, lastMessageId }`; with `--demo`: `POST /api/demo/customer-reply` `{ticketId}` and `POST /api/demo/presence` `{ticketId,userId,mode,seconds}` (`demo.simulate`), and `GET /api/demo-users` carries `id`. Without `--demo` these answer 404.
 S14 (conversation): `GET /api/tickets/{id}` holds the last 50 messages (`via`, `macroId`), `earlier` (how many before them), `allowed` (`reply`, `note`, `macro`, `update`: `ok` and the `reason` when not) and my `draft`; `GET /api/tickets/{id}/messages?before=<id>` the 50 before; `POST /api/tickets/{id}/messages` takes `status`, `waitingOn`, `topicId`, `macroId` (the macro's status, priority, tag and assignment apply with the reply) and deletes my draft; `PUT /api/tickets/{id}/draft` (`ticket.reply`, body up to 20 000, empty deletes); `POST /api/tickets/{id}/macros/{macro}` with `{"preview": true}` answers the rendered body, its language, the customer's language and the changes, and writes nothing.
 
 S13 (ticket list): `GET /api/tickets` filters `status, priority, type, queue, assignee (me, none, ids), sla, awaiting, topic, tag, plan, channel, customer, organisation, rating=bad, when (pending3, solvedWeek), ids, from, to, q`; `GET /api/tickets/export.csv` (same filters, `ticket.export`, formula-safe cells, at most 50 000 rows); `POST /api/tickets/bulk` (`ticket.bulk`; `ids` or `filter` plus `except`; action `assign`, `status`, `priority`, `addTag`, `macro`; `preview: true` does the work in a savepoint and rolls it back; at most 5 000 tickets); `GET/POST /api/views`, `PUT/DELETE /api/views/{key}` (system views are locked, a view that is not yours is 403).

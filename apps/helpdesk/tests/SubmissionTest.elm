@@ -3,6 +3,7 @@ module SubmissionTest exposing (suite)
 import Api
 import Dict
 import Expect
+import Json.Decode as D
 import Klar.Form.Submission as Submission
 import Klar.MarkdownEditor as MarkdownEditor
 import Klar.Remote as Remote
@@ -74,4 +75,27 @@ suite =
                 Composer.afterFailure (failure 500 []) (Composer.init 7)
                     |> .error
                     |> Expect.equal (Just "The server said no.")
+        , test "a 409 newActivity opens the review state with the new messages and a free key" <|
+            \_ ->
+                let
+                    body =
+                        """{"code":"newActivity","message":"New.","fields":{},"current":{"lastMessageId":9,"messages":[{"id":9,"authorKind":"customer","authorName":"Kari","internal":false,"body":"Still broken","createdAt":1000,"via":"email"}]}}"""
+
+                    base =
+                        failure 409 []
+
+                    withBody =
+                        { base
+                            | code = "newActivity"
+                            , problem = D.decodeString D.value body |> Result.toMaybe |> Maybe.map (\v -> Remote.withBody v base.problem) |> Maybe.withDefault base.problem
+                        }
+
+                    start =
+                        Composer.init 7
+
+                    after =
+                        Composer.afterFailure withBody { start | pending = True, key = Just "k" }
+                in
+                Expect.equal ( False, Nothing, Just ( 9, [ "Still broken" ] ) )
+                    ( after.pending, after.key, Maybe.map (\r -> ( r.activity.lastMessageId, List.map .body r.activity.messages )) after.review )
         ]

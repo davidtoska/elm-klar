@@ -1,4 +1,4 @@
-module Page.Ticket.Composer exposing (Msg(..), Out(..), Send(..), State, afterFailure, init, load, update, view)
+module Page.Ticket.Composer exposing (Msg(..), Out(..), Review, Send(..), State, afterFailure, hasText, init, load, update, view)
 
 {-| The reply box of a ticket: public reply or internal note, a Markdown editor, the macro
 picker with the server's preview, a split "Send" button with the status to set after
@@ -17,6 +17,7 @@ import Api.Tickets as Api
 import Browser.Dom as Dom
 import Context exposing (Context)
 import Copy
+import Copy.Collision
 import Copy.Conversation as Copy
 import Dict exposing (Dict)
 import Html exposing (Html)
@@ -30,6 +31,7 @@ import Klar.Icon as Icon
 import Klar.Layout as Layout
 import Klar.MarkdownEditor as MarkdownEditor
 import Klar.Menu as Menu
+import Klar.Remote as Remote
 import Klar.SegmentedControl as SegmentedControl
 import Klar.Settings as Settings exposing (Settings)
 import Klar.SplitButton as SplitButton
@@ -54,7 +56,17 @@ type alias State =
     , draft : DraftState
     , draftSeq : Int
     , writes : Int
+    , lastMessageId : Int
+    , sending : Send
+    , review : Maybe Review
     }
+
+
+{-| A reply that met new activity (409 `newActivity`): what the others wrote, and which button
+sent it, so "Send anyway" sends the same way.
+-}
+type alias Review =
+    { activity : Api.NewActivity, send : Send }
 
 
 type DraftState
@@ -90,6 +102,8 @@ type Msg
     | Blur
     | Blurred
     | OpenMacros
+    | ReviewActivity
+    | SendAnyway
 
 
 {-| What the page does after an update: nothing, the session ended, or the reply was
@@ -99,6 +113,7 @@ type Out
     = Stay
     | Expired
     | Posted Api.Detail
+    | Refetch
 
 
 editorId : String
@@ -121,14 +136,28 @@ init ticketId =
     , draft = NoDraft
     , draftSeq = 0
     , writes = 0
+    , lastMessageId = 0
+    , sending = Default
+    , review = Nothing
     }
+
+
+{-| Whether something is typed: the page tells colleagues "replying" then.
+-}
+hasText : State -> Bool
+hasText state =
+    String.trim (MarkdownEditor.value state.editor) /= ""
 
 
 {-| The ticket arrived: the first time, take my draft from it. Later answers (after a
 status change) leave what is being written alone.
 -}
 load : Api.Detail -> State -> State
-load detail state =
+load detail state0 =
+    let
+        state =
+            { state0 | lastMessageId = List.map .id detail.messages |> List.maximum |> Maybe.withDefault 0 }
+    in
     if state.loaded && state.ticketId == detail.ticket.id then
         state
 
@@ -268,52 +297,26 @@ update context msg state =
             stay { state | macro = Nothing, key = Nothing }
 
         SendReply choice ->
-            let
-                body =
-                    MarkdownEditor.value state.editor
-            in
-            if state.pending then
-                stay state
+            submit context False choice state
 
-            else if String.trim body == "" then
-                stay { state | error = Just (Copy.replyEmpty l) }
+        SendAnyway ->
+            case state.review of
+                Just review ->
+                    submit context True review.send { state | review = Nothing, key = Nothing }
 
-            else
-                let
-                    ( key, keyed ) =
-                        case state.key of
-                            Just existing ->
-                                ( existing, state )
+                Nothing ->
+                    stay state
 
-                            Nothing ->
-                                freshKey context state
+        ReviewActivity ->
+            case state.review of
+                Just review ->
+                    ( { state | review = Nothing, key = Nothing, lastMessageId = review.activity.lastMessageId }
+                    , Cmd.map EditorMsg (MarkdownEditor.focus state.editor)
+                    , Refetch
+                    )
 
-                    status =
-                        case choice of
-                            Default ->
-                                []
-
-                            AndPending ->
-                                [ ( "status", E.string "pending" ), ( "waitingOn", E.string "customer" ) ]
-
-                            AndSolve ->
-                                [ ( "status", E.string "solved" ) ]
-
-                            AndKeepOpen ->
-                                [ ( "status", E.string "open" ) ]
-
-                    macro =
-                        case state.macro of
-                            Just ( _, preview ) ->
-                                [ ( "macroId", E.int preview.macroId ) ]
-
-                            Nothing ->
-                                []
-                in
-                ( { keyed | pending = True, key = Just key, error = Nothing, draftSeq = keyed.draftSeq + 1 }
-                , Api.write l "POST" key (path state "/messages") (E.object ([ ( "body", E.string body ), ( "internal", E.bool state.internal ) ] ++ status ++ macro)) Api.detail (Sent state.ticketId)
-                , Stay
-                )
+                Nothing ->
+                    stay state
 
         Sent id (Ok detail) ->
             if id /= state.ticketId then
@@ -325,6 +328,7 @@ update context msg state =
                     , pending = False
                     , key = Nothing
                     , macro = Nothing
+                    , review = Nothing
                     , error = Nothing
                     , draft = NoDraft
                     , draftSeq = state.draftSeq + 1
@@ -340,7 +344,16 @@ update context msg state =
             else
                 -- The key stays: sending the same text again is the same write. A refused
                 -- status says why on its field ("choose a contact reason first").
-                expiredOr error (afterFailure error state)
+                let
+                    failed =
+                        afterFailure error state
+                in
+                case failed.review of
+                    Just _ ->
+                        ( failed, Task.attempt (\_ -> Blurred) (Dom.focus "review-activity"), Stay )
+
+                    Nothing ->
+                        expiredOr error failed
 
         DraftDue seq ->
             if seq /= state.draftSeq || state.pending then
@@ -391,10 +404,94 @@ long, or a status the ticket may not take, such as solving without a contact rea
 -}
 afterFailure : Api.Failure -> State -> State
 afterFailure error state =
-    { state
-        | pending = False
-        , error = Just (Dict.get "body" error.fields |> Maybe.withDefault (Dict.get "status" error.fields |> Maybe.withDefault error.message))
-    }
+    case newActivityOf error of
+        Just activity ->
+            -- The server stored nothing and keeps the refusal under the key: the next send
+            -- (after Review, or Send anyway) is a new write with a new key.
+            { state | pending = False, key = Nothing, error = Nothing, review = Just { activity = activity, send = state.sending } }
+
+        Nothing ->
+            { state
+                | pending = False
+                , error = Just (Dict.get "body" error.fields |> Maybe.withDefault (Dict.get "status" error.fields |> Maybe.withDefault error.message))
+            }
+
+
+{-| The messages of a 409 `newActivity`, read from the problem's own `current` member.
+-}
+newActivityOf : Api.Failure -> Maybe Api.NewActivity
+newActivityOf error =
+    if error.status == 409 && error.code == "newActivity" then
+        Remote.extension "current" Api.newActivity error.problem
+
+    else
+        Nothing
+
+
+{-| Send the reply: with the id of the last message seen, so the server can refuse when
+others wrote since, or with `force` to send anyway under a new key.
+-}
+submit : Context -> Bool -> Send -> State -> ( State, Cmd Msg, Out )
+submit context force choice state =
+    let
+        l =
+            Context.locale context
+
+        body =
+            MarkdownEditor.value state.editor
+    in
+    if state.pending then
+        ( state, Cmd.none, Stay )
+
+    else if String.trim body == "" then
+        ( { state | error = Just (Copy.replyEmpty l) }, Cmd.none, Stay )
+
+    else
+        let
+            ( key, keyed ) =
+                case ( state.key, force ) of
+                    ( Just existing, False ) ->
+                        ( existing, state )
+
+                    _ ->
+                        freshKey context state
+
+            status =
+                case choice of
+                    Default ->
+                        []
+
+                    AndPending ->
+                        [ ( "status", E.string "pending" ), ( "waitingOn", E.string "customer" ) ]
+
+                    AndSolve ->
+                        [ ( "status", E.string "solved" ) ]
+
+                    AndKeepOpen ->
+                        [ ( "status", E.string "open" ) ]
+
+            macro =
+                case state.macro of
+                    Just ( _, preview ) ->
+                        [ ( "macroId", E.int preview.macroId ) ]
+
+                    Nothing ->
+                        []
+
+            seen =
+                if force then
+                    [ ( "force", E.bool True ) ]
+
+                else if state.lastMessageId > 0 then
+                    [ ( "lastMessageId", E.int state.lastMessageId ) ]
+
+                else
+                    []
+        in
+        ( { keyed | pending = True, key = Just key, sending = choice, error = Nothing, draftSeq = keyed.draftSeq + 1 }
+        , Api.write l "POST" key (path state "/messages") (E.object ([ ( "body", E.string body ), ( "internal", E.bool state.internal ) ] ++ status ++ macro ++ seen)) Api.detail (Sent state.ticketId)
+        , Stay
+        )
 
 
 type alias Data msg =
@@ -438,8 +535,46 @@ view data state =
                 ]
 
           else
-            editorView data state current
+            Layout.stack [ Layout.gap 3 ] [ reviewView data state, editorView data state current ]
         ]
+
+
+reviewView : Data msg -> State -> Html msg
+reviewView data state =
+    case state.review of
+        Nothing ->
+            Html.text ""
+
+        Just review ->
+            let
+                l =
+                    Settings.locale data.settings
+
+                one message =
+                    Layout.stack [ Layout.gap 1 ]
+                        [ Text.strong
+                            (Copy.Collision.activityBy l message.authorName (Format.time (Settings.zone data.settings) message.createdAt)
+                                ++ (if message.internal then
+                                        " (" ++ Copy.Collision.internalNote l ++ ")"
+
+                                    else
+                                        ""
+                                   )
+                            )
+                        , Text.paragraph (String.left 400 message.body)
+                        ]
+            in
+            Alert.viewWith
+                [ Alert.tone Theme.Warning
+                , Alert.title (Copy.Collision.activityTitle l)
+                , Alert.id "activity-review"
+                , Alert.actions
+                    [ Button.view [ Button.primary, Button.id "review-activity", Button.onClick (data.toMsg ReviewActivity), Button.settings data.settings ] (Copy.Collision.review l)
+                    , Button.view [ Button.secondary, Button.id "send-anyway", Button.onClick (data.toMsg SendAnyway), Button.settings data.settings ] (Copy.Collision.sendAnyway l)
+                    ]
+                , Alert.settings data.settings
+                ]
+                [ Layout.stack [ Layout.gap 2 ] (List.map one review.activity.messages) ]
 
 
 editorView : Data msg -> State -> Api.Allow -> Html msg

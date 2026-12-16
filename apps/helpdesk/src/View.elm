@@ -8,6 +8,7 @@ import Api.Session as Api
 import Browser
 import Context exposing (Context)
 import Copy
+import Copy.Collision
 import Copy.Customers as Copy
 import Copy.Session as Copy
 import Html exposing (Html)
@@ -229,6 +230,7 @@ shellView model user =
             (AppShell.brandLink { name = Copy.appName, href = Route.href Dashboard, logo = Just (Icon.sized Icon.Large Icon.inbox) })
         , AppShell.sidebar (AppShell.sideNav ShellMsg [ SideNav.entries (navigation model.settings (canDo model)) ] model.shell)
         , AppShell.searchPlaceholder (Copy.searchTickets l)
+        , AppShell.actions (demoMenu model user)
         , AppShell.userName user.name
         , AppShell.userRole (Copy.roleName l user.role)
         , AppShell.userMenu
@@ -269,6 +271,41 @@ shellView model user =
             )
         ]
         [ page model user ]
+
+
+{-| The demo menu (only with --demo, for someone who may simulate, on a ticket): the
+customer writes, or Jonas starts replying. Without `GET /api/demo-users` answering there is
+no menu at all.
+-}
+demoMenu : Model -> Api.User -> List (Html Msg)
+demoMenu model user =
+    let
+        l =
+            locale model
+
+        jonas =
+            List.filter (\d -> d.email == "agent2@helpdesk.test" && d.email /= user.email) model.demoUsers
+    in
+    case model.route of
+        Ticket _ ->
+            if List.isEmpty model.demoUsers || not (canDo model "demo.simulate") then
+                []
+
+            else
+                [ Menu.view DemoMenuMsg
+                    [ Menu.label (Copy.Collision.demoMenu l)
+                    , Menu.alignEnd
+                    , Menu.items
+                        (Menu.item (Copy.Collision.demoCustomerReply l) (TicketMsg Page.Ticket.demoCustomerReply)
+                            :: List.map (\d -> Menu.item (Copy.Collision.demoPresence l d.name) (TicketMsg (Page.Ticket.demoPresence d.id))) jonas
+                        )
+                    , Menu.settings model.settings
+                    ]
+                    model.demoMenu
+                ]
+
+        _ ->
+            []
 
 
 page : Model -> Api.User -> Html Msg

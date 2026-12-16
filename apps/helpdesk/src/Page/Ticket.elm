@@ -1,4 +1,4 @@
-module Page.Ticket exposing (Msg, State, blurComposer, init, open, openMacros, resized, sendShortcut, update, view)
+module Page.Ticket exposing (Msg, State, blurComposer, demoCustomerReply, demoPresence, init, open, openMacros, resized, sendShortcut, subscriptions, update, view)
 
 {-| The ticket screen: the header with its actions, tabs (Conversation, SLA) on the left
 and the side cards on the right. The conversation lives in `Page.Ticket.Conversation`, the
@@ -11,6 +11,7 @@ import Api.Session as Api
 import Api.Tickets as Api
 import Context exposing (Context, Out(..))
 import Copy
+import Copy.Collision
 import Copy.Conversation
 import Copy.Session as Copy
 import Copy.Sla
@@ -21,10 +22,12 @@ import Html exposing (Html)
 import Html.Attributes as Attr
 import Json.Encode as E
 import Klar.Alert as Alert
+import Klar.Avatar as Avatar
 import Klar.Badge as Badge
 import Klar.Button as Button
 import Klar.Card as Card
 import Klar.DescriptionList as DescriptionList
+import Klar.Format as Format
 import Klar.Icon as Icon
 import Klar.Layout as Layout
 import Klar.Locale as Locale exposing (Locale)
@@ -40,6 +43,7 @@ import Page.Ticket.Conversation as Conversation
 import Page.TicketEdit
 import Page.TicketSla
 import Route exposing (Route(..))
+import Time
 import Ui
 
 
@@ -58,6 +62,7 @@ type alias State =
     , edit : Page.TicketEdit.State
     , notice : Maybe ( Theme.Tone, String )
     , writes : Int
+    , presence : List Api.Presence
     }
 
 
@@ -75,6 +80,11 @@ type Msg
     | TabsMsg (Tabs.Msg Tab)
     | Resized
     | EditMsg Page.TicketEdit.Msg
+    | PollPresence
+    | GotPresence Int (Result Api.Failure (List Api.Presence))
+    | DemoReply
+    | DemoPresence Int
+    | Demoed Bool (Result Api.Failure ())
 
 
 init : Locale -> State
@@ -88,6 +98,7 @@ init l =
     , edit = Page.TicketEdit.init l
     , notice = Nothing
     , writes = 0
+    , presence = []
     }
 
 
@@ -126,9 +137,53 @@ open context id state =
                 Conversation.init
         , edit = edit
         , notice = Nothing
+        , presence =
+            if same then
+                state.presence
+
+            else
+                []
       }
-    , Cmd.batch [ fetch l id, Api.get l "/api/macros" Api.macro GotMacros, Cmd.map EditMsg editCmd ]
+    , Cmd.batch [ fetch l id, pollPresence l id "viewing", Api.get l "/api/macros" Api.macro GotMacros, Cmd.map EditMsg editCmd ]
     )
+
+
+{-| Tell the server this person has the ticket open (`mode` viewing or replying) and
+hear who else has.
+-}
+pollPresence : Locale -> Int -> String -> Cmd Msg
+pollPresence l id mode =
+    Api.get l ("/api/tickets/" ++ String.fromInt id ++ "/presence?mode=" ++ mode) Api.presence (GotPresence id)
+
+
+modeOf : State -> String
+modeOf state =
+    if Composer.hasText state.composer then
+        "replying"
+
+    else
+        "viewing"
+
+
+{-| Presence is asked every 10 s while a ticket is open.
+-}
+subscriptions : Sub Msg
+subscriptions =
+    Time.every 10000 (\_ -> PollPresence)
+
+
+{-| The demo menu: the customer writes on this ticket.
+-}
+demoCustomerReply : Msg
+demoCustomerReply =
+    DemoReply
+
+
+{-| The demo menu: this colleague (by user id) starts replying here.
+-}
+demoPresence : Int -> Msg
+demoPresence =
+    DemoPresence
 
 
 fetch : Locale -> Int -> Cmd Msg
@@ -195,6 +250,9 @@ failureOf msg =
             Just error
 
         Changed _ (Err error) ->
+            Just error
+
+        Demoed _ (Err error) ->
             Just error
 
         _ ->
@@ -319,11 +377,19 @@ step context msg state =
                     { state | composer = composer }
 
                 mapped =
-                    Cmd.map ComposerMsg cmd
+                    -- Typing starts (or ends) a reply: say so at once, not at the next poll.
+                    if Composer.hasText composer /= Composer.hasText state.composer then
+                        Cmd.batch [ Cmd.map ComposerMsg cmd, pollPresence l state.id (modeOf next) ]
+
+                    else
+                        Cmd.map ComposerMsg cmd
             in
             case out of
                 Composer.Stay ->
                     ( next, mapped, Nothing )
+
+                Composer.Refetch ->
+                    ( next, Cmd.batch [ mapped, fetch l state.id ], Nothing )
 
                 Composer.Expired ->
                     ( next, mapped, Just SessionEnded )
@@ -344,6 +410,39 @@ step context msg state =
 
         Resized ->
             ( state, Cmd.map ConversationMsg (Conversation.resized state.conversation), Nothing )
+
+        PollPresence ->
+            ( state, pollPresence l state.id (modeOf state), Nothing )
+
+        GotPresence id (Ok others) ->
+            if id == state.id then
+                stay { state | presence = others }
+
+            else
+                stay state
+
+        GotPresence _ (Err _) ->
+            -- Presence is a courtesy: a failed poll keeps what was known until the next one.
+            stay state
+
+        DemoReply ->
+            demo context state "/api/demo/customer-reply" (E.object [ ( "ticketId", E.int state.id ) ]) False
+
+        DemoPresence userId ->
+            demo context state "/api/demo/presence" (E.object [ ( "ticketId", E.int state.id ), ( "userId", E.int userId ), ( "mode", E.string "replying" ), ( "seconds", E.int 60 ) ]) True
+
+        Demoed asksPresence (Ok ()) ->
+            ( state
+            , if asksPresence then
+                pollPresence l state.id (modeOf state)
+
+              else
+                Cmd.none
+            , Nothing
+            )
+
+        Demoed _ (Err error) ->
+            stay { state | notice = Just ( Theme.Danger, error.message ) }
 
         EditMsg inner ->
             let
@@ -372,6 +471,17 @@ step context msg state =
 
                 Page.TicketEdit.Conflict ->
                     ( { next | notice = Just ( Theme.Warning, Copy.conflictKept l ) }, Cmd.batch [ mapped, fetch l state.id ], Nothing )
+
+
+{-| A demo menu entry: one POST, then (for presence) an immediate poll.
+-}
+demo : Context -> State -> String -> E.Value -> Bool -> ( State, Cmd Msg, Maybe Out )
+demo context state address body asksPresence =
+    let
+        ( key, keyed ) =
+            freshKey context state
+    in
+    ( keyed, Api.write (Context.locale context) "POST" key address body Api.empty (Demoed asksPresence), Nothing )
 
 
 changeTicket : Context -> State -> Api.Ticket -> { assignee : Maybe Int, status : String, waitingOn : Maybe String } -> ( State, Cmd Msg, Maybe Out )
@@ -443,6 +553,7 @@ view context route listQuery state =
         , state.notice
             |> Maybe.map (\( tone, text ) -> Alert.view [ Alert.tone tone, Alert.onDismiss Dismiss, Alert.settings context.settings ] text)
             |> Maybe.withDefault (Html.text "")
+        , collisionBanner context.settings state.presence
         , Layout.stack [ Layout.gap 4, Layout.id "ticket-body" ]
             (RemoteView.view
                 [ RemoteView.onRetry Retry, RemoteView.id "ticket-region", RemoteView.loadingLabel (Copy.loadingTicket l), RemoteView.settings context.settings ]
@@ -450,6 +561,50 @@ view context route listQuery state =
                 (content context state)
             )
         ]
+
+
+{-| Who else has the ticket open: avatars, what they do, and the time of a draft. A polite
+live region, so a screen reader finishes its sentence first.
+-}
+collisionBanner : Settings -> List Api.Presence -> Html msg
+collisionBanner settings others =
+    let
+        l =
+            Settings.locale settings
+
+        line other =
+            Layout.stack [ Layout.gap 0 ]
+                (Text.strong
+                    (if other.mode == "replying" then
+                        Copy.Collision.replyingLine l other.name
+
+                     else
+                        Copy.Collision.viewingLine l other.name
+                    )
+                    :: (case other.draftAt of
+                            Just at ->
+                                [ Text.caption (Copy.Collision.draftFrom l other.name (Format.time (Settings.zone settings) at)) ]
+
+                            Nothing ->
+                                []
+                       )
+                )
+    in
+    if List.isEmpty others then
+        Html.text ""
+
+    else
+        Alert.viewWith
+            [ Alert.tone Theme.Warning
+            , Alert.polite
+            , Alert.id "collision-banner"
+            , Alert.settings settings
+            ]
+            [ Layout.row [ Layout.gap 3, Layout.alignCenter ]
+                [ Avatar.group [ Avatar.maxShown 3, Avatar.settings settings ] (List.map (\o -> Avatar.entry o.name) others)
+                , Layout.stack [ Layout.gap 2 ] (List.map line others)
+                ]
+            ]
 
 
 badges : Settings -> Api.Ticket -> List (Html msg)

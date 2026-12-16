@@ -83,6 +83,7 @@ init flags url key =
       , session = Booting
       , signIn = Page.SignIn.empty
       , userMenu = Menu.init "user-menu"
+      , demoMenu = Menu.init "demo-menu"
       , demoUsers = []
       , dashboard = Remote.NotAsked
       , tickets = Page.Tickets.init
@@ -512,6 +513,13 @@ update msg model =
             in
             ( { model | userMenu = menu }, Cmd.map UserMenuMsg cmd )
 
+        DemoMenuMsg inner ->
+            let
+                ( menu, cmd ) =
+                    Menu.update inner model.demoMenu
+            in
+            ( { model | demoMenu = menu }, Cmd.map DemoMenuMsg cmd )
+
         TicketsMsg inner ->
             withContext model
                 (\ctx ->
@@ -644,7 +652,10 @@ subscriptions model =
         , Shortcut.subscription ShortcutMsg (shortcuts model) model.shortcuts
         , case model.route of
             Ticket _ ->
-                Browser.Events.onResize (\_ _ -> TicketMsg Page.Ticket.resized)
+                Sub.batch
+                    [ Browser.Events.onResize (\_ _ -> TicketMsg Page.Ticket.resized)
+                    , Sub.map TicketMsg Page.Ticket.subscriptions
+                    ]
 
             _ ->
                 Sub.none

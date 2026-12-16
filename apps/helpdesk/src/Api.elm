@@ -221,6 +221,19 @@ failure kind status code text fields =
     }
 
 
+{-| Keep the answer's JSON in the failure's problem, so a screen can read the server's own
+members (`Remote.extension "current"`) without asking again.
+-}
+withBody : String -> Failure -> Failure
+withBody body failed =
+    case D.decodeString D.value body of
+        Ok value ->
+            { failed | problem = Remote.withBody value failed.problem }
+
+        Err _ ->
+            failed
+
+
 {-| A 422 is the server's message per field; anything else is a failure of the whole request.
 -}
 toSubmission : Failure -> Submission.Error
@@ -345,7 +358,7 @@ resolve decoder response =
                         _ ->
                             Remote.server
             in
-            Err (failure kind metadata.statusCode code text fields)
+            Err (withBody body (failure kind metadata.statusCode code text fields))
 
         Http.GoodStatus_ metadata body ->
             D.decodeString decoder
