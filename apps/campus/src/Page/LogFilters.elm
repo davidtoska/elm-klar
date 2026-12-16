@@ -29,13 +29,14 @@ type alias Filters =
     , status : String
     , year : String
     , group : String
+    , section : String
     , noNotice : String
     }
 
 
 defaults : String -> String -> Filters
 defaults from to =
-    { from = from, to = to, status = "", year = "", group = "", noNotice = "" }
+    { from = from, to = to, status = "", year = "", group = "", section = "", noNotice = "" }
 
 
 statuses : List String
@@ -56,6 +57,7 @@ params f =
         , ( "status", f.status )
         , ( "yearLevel", f.year )
         , ( "group", f.group )
+        , ( "section", f.section )
         , ( "noNotice", f.noNotice )
         ]
 
@@ -103,6 +105,7 @@ fromQuery fallback query =
     , status = known statuses (get "status")
     , year = known years (get "yearLevel")
     , group = whole (get "group")
+    , section = whole (get "section")
     , noNotice = known [ "true" ] (get "noNotice")
     }
 
@@ -132,11 +135,11 @@ statusName locale status =
             Locale.pick locale { nb = "Gyldig fravær", en = "Excused" }
 
 
-{-| The filters except the range, as the rule a saved view keeps.
+{-| The filters except the range and the section (a section is of one term: no view keeps it), as the rule a saved view keeps.
 -}
 ruleOf : Filters -> Rule
 ruleOf f =
-    Rule.allOf (params f |> List.filter (\( n, _ ) -> n /= "from" && n /= "to") |> List.map (\( name, value ) -> Rule.is name value))
+    Rule.allOf (params f |> List.filter (\( n, _ ) -> n /= "from" && n /= "to" && n /= "section") |> List.map (\( name, value ) -> Rule.is name value))
 
 
 fromRule : Locale -> List Group -> Rule -> Filters -> Filters
@@ -148,11 +151,22 @@ fromRule locale groups rule current =
     { current | status = one "status", year = one "yearLevel", group = one "group", noNotice = one "noNotice" }
 
 
-{-| The filters in words, for the confirmation of a bulk action: the range and the rule.
+{-| The filters in words, for the confirmation of a bulk action: the range, the section by its
+name (when one is chosen) and the rule.
 -}
-describe : Locale -> List Group -> Filters -> String
-describe locale groups f =
-    f.from ++ " – " ++ f.to ++ "; " ++ Rule.describe locale (fields locale groups) (ruleOf f)
+describe : Locale -> List Group -> String -> Filters -> String
+describe locale groups sectionName f =
+    f.from
+        ++ " – "
+        ++ f.to
+        ++ "; "
+        ++ (if f.section == "" then
+                ""
+
+            else
+                Locale.pick locale { nb = "Gruppe ", en = "Section " } ++ sectionName ++ "; "
+           )
+        ++ Rule.describe locale (fields locale groups) (ruleOf f)
 
 
 seededViews : Locale -> List SavedView

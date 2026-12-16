@@ -31,6 +31,8 @@ type alias Model =
     , full : Remote Int
     , mine : Remote (List SectionRow)
     , missing : Remote Int
+    , rate : Remote Int
+    , unexplained : Remote Int
     , myDay : Remote MyDay
     }
 
@@ -40,6 +42,8 @@ type Tile
     | Sections
     | Full
     | Missing
+    | Rate
+    | Unexplained
 
 
 type Msg
@@ -59,6 +63,8 @@ init context =
       , full = Remote.Loading
       , mine = mineStart context
       , missing = Remote.Loading
+      , rate = tileStart context "report.read"
+      , unexplained = tileStart context "attendance.amend"
       , myDay = teacherStart context
       }
     , Cmd.batch
@@ -68,8 +74,38 @@ init context =
         , mineCmd context
         , myDayCmd context
         , tileCmd context Missing
+        , permittedTile context Rate
+        , permittedTile context Unexplained
         ]
     )
+
+
+tileStart : Context -> String -> Remote Int
+tileStart context permission =
+    if Context.can context permission then
+        Remote.Loading
+
+    else
+        Remote.NotAsked
+
+
+tilePermission : Tile -> String
+tilePermission tile =
+    case tile of
+        Rate ->
+            "report.read"
+
+        _ ->
+            "attendance.amend"
+
+
+permittedTile : Context -> Tile -> Cmd Msg
+permittedTile context tile =
+    if Context.can context (tilePermission tile) then
+        tileCmd context tile
+
+    else
+        Cmd.none
 
 
 teacherStart : Context -> Remote MyDay
@@ -118,6 +154,12 @@ tileName tile =
 
         Missing ->
             "registersMissing"
+
+        Rate ->
+            "attendanceRate"
+
+        Unexplained ->
+            "unexplainedToday"
 
 
 tileCmd : Context -> Tile -> Cmd Msg
@@ -171,6 +213,20 @@ update context msg model =
                     in
                     ( { model | missing = remote }, Cmd.none, effect )
 
+                Rate ->
+                    let
+                        ( remote, effect ) =
+                            Ui.settle model.rate result
+                    in
+                    ( { model | rate = remote }, Cmd.none, effect )
+
+                Unexplained ->
+                    let
+                        ( remote, effect ) =
+                            Ui.settle model.unexplained result
+                    in
+                    ( { model | unexplained = remote }, Cmd.none, effect )
+
         GotMyDay result ->
             let
                 ( remote, effect ) =
@@ -202,6 +258,12 @@ update context msg model =
                 Missing ->
                     ( { model | missing = Remote.refresh model.missing }, tileCmd context tile, NoEffect )
 
+                Rate ->
+                    ( { model | rate = Remote.refresh model.rate }, tileCmd context tile, NoEffect )
+
+                Unexplained ->
+                    ( { model | unexplained = Remote.refresh model.unexplained }, tileCmd context tile, NoEffect )
+
         RetryMine ->
             ( { model | mine = Remote.refresh model.mine }, mineCmd context, NoEffect )
 
@@ -219,11 +281,14 @@ view context model =
             Settings.locale settings
 
         tile label tileKey remote id target =
+            tileWith label tileKey remote id target (\n -> [ Stat.int n ])
+
+        tileWith label tileKey remote id target content =
             Stat.view
                 ([ Stat.label label
                  , Stat.id id
                  , Stat.onRetry (Retry tileKey)
-                 , Stat.remote remote (\n -> [ Stat.int n ])
+                 , Stat.remote remote content
                  , Stat.settings settings
                  ]
                     ++ (case target of
@@ -248,12 +313,32 @@ view context model =
             , tile (People.tileSections locale) Sections model.sections "tile-sections" Nothing
             , tile (People.tileSectionsFull locale) Full model.full "tile-full" Nothing
             ]
-        , if Context.can context "attendance.read" && context.role /= "teacher" then
-            Layout.grid [ Layout.minColumn 220, Layout.gap 4 ]
-                [ tile (text locale "Lister som mangler nå" "Registers missing now") Missing model.missing "tile-registers-missing" (Just Route.Registers) ]
+        , let
+            attendanceTiles =
+                (if Context.can context "attendance.read" && context.role /= "teacher" then
+                    [ tile (text locale "Lister som mangler nå" "Registers missing now") Missing model.missing "tile-registers-missing" (Just Route.Registers) ]
+
+                 else
+                    []
+                )
+                    ++ (if Context.can context "report.read" then
+                            [ tileWith (text locale "Oppmøte siste 30 dager" "Attendance, last 30 days") Rate model.rate "tile-attendance-rate" (Just Route.AttendanceReport) (\bp -> [ Stat.decimal 1 (toFloat bp / 100), Stat.unit "%" ]) ]
+
+                        else
+                            []
+                       )
+                    ++ (if Context.can context "attendance.amend" then
+                            [ tile (text locale "Uforklart fravær i dag" "Unexplained absence today") Unexplained model.unexplained "tile-unexplained-today" (Just Route.AbsenceLog) ]
+
+                        else
+                            []
+                       )
+          in
+          if List.isEmpty attendanceTiles then
+            Html.text ""
 
           else
-            Html.text ""
+            Layout.grid [ Layout.minColumn 220, Layout.gap 4 ] attendanceTiles
         , myDayCard context model
         , mineCard context model
         , Card.view [ Card.title (People.waitingForYou locale), Card.headingLevel 2 ]

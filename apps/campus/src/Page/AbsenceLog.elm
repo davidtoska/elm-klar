@@ -23,6 +23,7 @@ import Klar.EmptyState as EmptyState
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Overlay exposing (Overlay)
+import Klar.Remote as Remote exposing (Remote)
 import Klar.Rule as Rule
 import Klar.SavedViews as SavedViews
 import Klar.SegmentedControl as SegmentedControl
@@ -31,21 +32,15 @@ import Klar.ServerList as ServerList
 import Klar.Settings as Settings
 import Klar.Switch as Switch
 import Klar.Table as Table
-import Klar.TextInput as TextInput
-import Klar.Theme as Theme
+import Page.AbsenceLogColumns as Columns
+import Page.AbsenceLogParts as Parts
 import Page.ListKit as ListKit
 import Page.LogFilters as Filters exposing (Filters)
+import Page.LogSections as LogSections
 import Page.TimetableLesson exposing (text)
 import Route
 import Ui exposing (Effect(..))
 import Url.Builder
-
-
-{-| Over this many rows the dialog asks for a typed word.
--}
-typeLimit : Int
-typeLimit =
-    500
 
 
 type alias Model =
@@ -55,6 +50,10 @@ type alias Model =
     , range : DateRangePicker.State
     , groups : List Group
     , groupSelect : Select.State Int
+    , sectionSelect : Select.State Int
+    , sections : Remote (List (Select.Option Int))
+    , sectionTyped : String
+    , sectionName : String
     , views : SavedViews.State
     , viewsAsked : Bool
     , reason : String
@@ -85,6 +84,9 @@ type Msg
     | YearChosen String
     | NoNoticeChosen Bool
     | GroupMsg (Select.Msg Int)
+    | SectionMsg (Select.Msg Int)
+    | GotSections String (Result Api.Failure (List (Select.Option Int)))
+    | GotSectionName Int (Result Api.Failure (Select.Option Int))
     | ClearFilters
     | ViewsMsg SavedViews.Msg
     | GotViews (Result Api.Failure (Maybe (List SavedViews.SavedView)))
@@ -106,6 +108,10 @@ init =
     , range = DateRangePicker.init "log-range"
     , groups = []
     , groupSelect = Select.init "log-group"
+    , sectionSelect = Select.init "log-section"
+    , sections = Remote.Loaded []
+    , sectionTyped = ""
+    , sectionName = ""
     , views = SavedViews.init "log-views"
     , viewsAsked = False
     , reason = ""
@@ -152,8 +158,30 @@ enter context query model =
                 _ ->
                     model.range
 
+        wantedSection =
+            String.toInt wanted.section
+
+        sectionKnown =
+            Select.value model.sectionSelect == wantedSection
+
         synced =
-            { model | filters = wanted, range = range, groupSelect = Select.setValue (String.toInt wanted.group) model.groupSelect }
+            { model
+                | filters = wanted
+                , range = range
+                , groupSelect = Select.setValue (String.toInt wanted.group) model.groupSelect
+                , sectionSelect =
+                    if sectionKnown || wantedSection /= Nothing then
+                        model.sectionSelect
+
+                    else
+                        Select.clear model.sectionSelect
+                , sectionName =
+                    if wantedSection == Nothing then
+                        ""
+
+                    else
+                        model.sectionName
+            }
 
         step =
             ServerList.fromQueryString query model.list
@@ -169,6 +197,20 @@ enter context query model =
     , Cmd.batch
         [ cmd
         , Ui.get context.settings "/api/groups" Api.People.groupsDecoder GotGroups
+        , case wantedSection of
+            Just id ->
+                if sectionKnown then
+                    Cmd.none
+
+                else
+                    LogSections.lookup context id (GotSectionName id)
+
+            Nothing ->
+                if model.viewsAsked then
+                    Cmd.none
+
+                else
+                    LogSections.search context "" (GotSections "")
         , if model.viewsAsked then
             Cmd.none
 
@@ -223,22 +265,25 @@ update context msg model =
                     ( { model | range = range }, Cmd.map RangeMsg cmd, NoEffect )
 
         StatusChosen status ->
-            toAddress { model | filters = setStatus status model.filters }
+            toAddress { model | filters = (\f -> { f | status = status }) model.filters }
 
         YearChosen year ->
-            toAddress { model | filters = setYear year model.filters }
+            toAddress { model | filters = (\f -> { f | year = year }) model.filters }
 
         NoNoticeChosen on ->
             toAddress
                 { model
                     | filters =
-                        setNoNotice
-                            (if on then
-                                "true"
+                        (\f ->
+                            { f
+                                | noNotice =
+                                    if on then
+                                        "true"
 
-                             else
-                                ""
-                            )
+                                    else
+                                        ""
+                            }
+                        )
                             model.filters
                 }
 
@@ -251,7 +296,7 @@ update context msg model =
                     Select.value select |> Maybe.map String.fromInt |> Maybe.withDefault ""
 
                 moved =
-                    { model | groupSelect = select, filters = setGroup group model.filters }
+                    { model | groupSelect = select, filters = (\f -> { f | group = group }) model.filters }
             in
             if moved.filters /= model.filters then
                 let
@@ -263,12 +308,75 @@ update context msg model =
             else
                 ( moved, Cmd.map GroupMsg cmd, NoEffect )
 
+        SectionMsg inner ->
+            let
+                ( select, cmd ) =
+                    Select.update inner model.sectionSelect
+
+                typed =
+                    Select.query select
+
+                section =
+                    Select.value select |> Maybe.map String.fromInt |> Maybe.withDefault ""
+
+                f =
+                    model.filters
+
+                named =
+                    case ( Select.value select, model.sections ) of
+                        ( Just id, Remote.Loaded options ) ->
+                            options |> List.filter (\o -> Select.optionValue o == id) |> List.head |> Maybe.map Select.optionLabel |> Maybe.withDefault model.sectionName
+
+                        _ ->
+                            model.sectionName
+
+                moved =
+                    { model | sectionSelect = select, sectionName = named, filters = { f | section = section } }
+            in
+            if section /= f.section then
+                let
+                    ( next, _, effect ) =
+                        toAddress moved
+                in
+                ( next, Cmd.map SectionMsg cmd, effect )
+
+            else if typed /= model.sectionTyped then
+                ( { moved | sectionTyped = typed, sections = Remote.refresh model.sections }
+                , Cmd.batch [ Cmd.map SectionMsg cmd, LogSections.search context typed (GotSections typed) ]
+                , NoEffect
+                )
+
+            else
+                ( moved, Cmd.map SectionMsg cmd, NoEffect )
+
+        GotSections typed result ->
+            if typed /= model.sectionTyped then
+                ( model, Cmd.none, NoEffect )
+
+            else
+                case result of
+                    Ok options ->
+                        ( { model | sections = Remote.Loaded options }, Cmd.none, NoEffect )
+
+                    Err failure ->
+                        ( { model | sections = Remote.Loaded [] }, Cmd.none, unauthorizedOn failure )
+
+        GotSectionName id (Ok option) ->
+            if String.fromInt id == model.filters.section then
+                ( { model | sectionSelect = Select.setOption option model.sectionSelect, sectionName = Select.optionLabel option }, Cmd.none, NoEffect )
+
+            else
+                ( model, Cmd.none, NoEffect )
+
+        GotSectionName _ (Err failure) ->
+            ( model, Cmd.none, unauthorizedOn failure )
+
         ClearFilters ->
             let
                 f =
                     model.filters
             in
-            toAddress { model | filters = Filters.defaults f.from f.to, groupSelect = Select.clear model.groupSelect }
+            toAddress { model | filters = Filters.defaults f.from f.to, groupSelect = Select.clear model.groupSelect, sectionSelect = Select.clear model.sectionSelect, sectionName = "" }
 
         ViewsMsg inner ->
             let
@@ -361,7 +469,7 @@ update context msg model =
                     note =
                         case target of
                             Matching m ->
-                                text locale "Alt som treffer: " "Everything that matches: " ++ Filters.describe locale model.groups m.filters
+                                text locale "Alt som treffer: " "Everything that matches: " ++ Filters.describe locale model.groups model.sectionName m.filters
 
                             Picked _ ->
                                 ""
@@ -429,26 +537,6 @@ update context msg model =
 
         Excused (Err failure) ->
             ( { model | confirm = ConfirmDialog.setFailed (Api.toProblem failure) model.confirm }, Cmd.none, unauthorizedOn failure )
-
-
-setStatus : String -> Filters -> Filters
-setStatus status f =
-    { f | status = status }
-
-
-setYear : String -> Filters -> Filters
-setYear year f =
-    { f | year = year }
-
-
-setGroup : String -> Filters -> Filters
-setGroup group f =
-    { f | group = group }
-
-
-setNoNotice : String -> Filters -> Filters
-setNoNotice value f =
-    { f | noNotice = value }
 
 
 askCount : Context -> Target -> Model -> ( Model, Cmd Msg, Effect )
@@ -569,133 +657,15 @@ follow context model step =
 -}
 overlays : Settings.Settings -> Model -> List (Overlay Msg)
 overlays settings model =
-    let
-        locale =
-            Settings.locale settings
-
-        count =
-            model.pending |> Maybe.map .count |> Maybe.withDefault 0
-
-        title =
-            text locale "Marker " "Mark " ++ String.fromInt count ++ text locale " som gyldig fravær?" " as excused?"
-    in
-    [ ConfirmDialog.view ConfirmMsg
-        ([ ConfirmDialog.tone Theme.Warning
-         , ConfirmDialog.message
-            (text locale "Fravær og forsentkomminger blir gyldig fravær med grunnen «" "Absent and late marks become excused, with the reason “"
-                ++ String.trim model.reason
-                ++ text locale "». Tellerne for timer og elevdager regnes om." "”. The counters of lessons and student days are recounted."
-            )
-         , ConfirmDialog.confirmLabel (text locale "Marker som gyldig" "Mark excused")
-         , ConfirmDialog.onConfirm Confirmed
-         , ConfirmDialog.onCancel CancelExcuse
-         , ConfirmDialog.settings settings
-         ]
-            ++ (if count > typeLimit then
-                    [ ConfirmDialog.typeToConfirm (text locale "GYLDIG" "EXCUSE") ]
-
-                else
-                    []
-               )
-            ++ (case model.pending of
-                    Just p ->
-                        if String.isEmpty p.note then
-                            []
-
-                        else
-                            [ ConfirmDialog.consequences [ p.note ] ]
-
-                    Nothing ->
-                        []
-               )
-        )
-        model.confirm
-        title
-    ]
-
-
-statusName : Settings.Settings -> String -> String
-statusName settings status =
-    let
-        locale =
-            Settings.locale settings
-    in
-    case status of
-        "absent" ->
-            text locale "Fravær" "Absent"
-
-        "late" ->
-            text locale "Forsent" "Late"
-
-        "excused" ->
-            text locale "Gyldig fravær" "Excused"
-
-        "activity" ->
-            text locale "Aktivitet" "Activity"
-
-        _ ->
-            text locale "Til stede" "Present"
-
-
-statusTone : String -> Theme.Tone
-statusTone status =
-    case status of
-        "absent" ->
-            Theme.Danger
-
-        "late" ->
-            Theme.Warning
-
-        "excused" ->
-            Theme.Info
-
-        _ ->
-            Theme.Neutral
-
-
-columns : Settings.Settings -> List (Table.Column LogRow Msg)
-columns settings =
-    let
-        locale =
-            Settings.locale settings
-
-        tx nb en =
-            text locale nb en
-    in
-    [ Table.text (Table.columnId "date") (tx "Dato" "Date") .date [ Table.width 120 ]
-    , Table.int (Table.columnId "period") (tx "Time" "Period") .period [ Table.alignRight, Table.width 80 ]
-    , Table.text (Table.columnId "student") (tx "Elev" "Student") .student [ Table.minWidth 200, Table.cell (\r -> ListKit.link settings (Route.StudentDetail r.studentId) r.student) ]
-    , Table.text (Table.columnId "group") (tx "Klasse" "Group") .group [ Table.width 90 ]
-    , Table.text (Table.columnId "section") (tx "Gruppe" "Section") .section [ Table.minWidth 180 ]
-    , Table.badge (Table.columnId "status") (tx "Status" "Status") (\r -> ( statusTone r.status, statusName settings r.status )) [ Table.width 140 ]
-    , Table.text (Table.columnId "minutes") (tx "Minutter" "Minutes") (\r -> r.minutes |> Maybe.map String.fromInt |> Maybe.withDefault "") [ Table.alignRight, Table.width 100 ]
-    , Table.text (Table.columnId "note") (tx "Merknad" "Note") .note [ Table.minWidth 160 ]
-    , Table.text (Table.columnId "takenBy") (tx "Ført av" "Taken by") .takenBy [ Table.minWidth 140 ]
-    ]
-
-
-bulkButtons : Context -> Model -> List (Html Msg)
-bulkButtons context model =
-    let
-        settings =
-            context.settings
-
-        locale =
-            Settings.locale settings
-    in
-    [ Layout.row [ Layout.gap 2, Layout.wrap, Layout.alignEnd ]
-        [ TextInput.view
-            [ TextInput.id "log-reason"
-            , TextInput.label (text locale "Grunn" "Reason")
-            , TextInput.value model.reason
-            , TextInput.onInput ReasonInput
-            , TextInput.maxLength 200
-            , TextInput.size Theme.Small
-            , TextInput.settings settings
-            ]
-        , Button.view [ Button.small, Button.id "log-excuse", Button.onClick Ask, Button.settings settings ] (text locale "Marker som gyldig" "Mark excused")
-        ]
-    ]
+    Parts.confirmation settings
+        { count = model.pending |> Maybe.map .count |> Maybe.withDefault 0
+        , note = model.pending |> Maybe.map .note |> Maybe.withDefault ""
+        , reason = model.reason
+        , state = model.confirm
+        , toMsg = ConfirmMsg
+        , onConfirm = Confirmed
+        , onCancel = CancelExcuse
+        }
 
 
 view : Context -> Model -> Html Msg
@@ -717,7 +687,7 @@ view context model =
             Context.can context "attendance.amend"
 
         narrowed =
-            f.status /= "" || f.year /= "" || f.group /= "" || f.noNotice /= ""
+            f.status /= "" || f.year /= "" || f.group /= "" || f.section /= "" || f.noNotice /= ""
 
         exportLink =
             Html.a
@@ -741,7 +711,7 @@ view context model =
                     , SegmentedControl.id "log-status"
                     , SegmentedControl.options
                         (SegmentedControl.option "" (tx "Ikke til stede" "Not present")
-                            :: List.map (\s -> SegmentedControl.option s (statusName settings s)) Filters.statuses
+                            :: List.map (\s -> SegmentedControl.option s (Columns.statusName settings s)) Filters.statuses
                         )
                     , SegmentedControl.selected f.status
                     , SegmentedControl.onChange StatusChosen
@@ -764,6 +734,15 @@ view context model =
                     , Select.settings settings
                     ]
                     model.groupSelect
+                , Select.view SectionMsg
+                    [ Select.label (tx "Gruppe" "Section")
+                    , Select.remote model.sections
+                    , Select.serverSearch
+                    , Select.searchPlaceholder (tx "Søk etter gruppe" "Search sections")
+                    , Select.clearable
+                    , Select.settings settings
+                    ]
+                    model.sectionSelect
                 , Switch.view
                     [ Switch.id "log-no-notice"
                     , Switch.label (tx "Uten melding" "No notice")
@@ -786,7 +765,7 @@ view context model =
             , ServerList.viewTable ListMsg
                 ([ Table.ariaLabel (tx "Fraværslogg" "Absence log")
                  , Table.settings settings
-                 , Table.columns (columns settings)
+                 , Table.columns (Columns.columns settings)
                  , Table.rowId Ids.int .id
                  , Table.searchable
                  , Table.searchPlaceholder (tx "Søk etter elev" "Search by student")
@@ -795,7 +774,7 @@ view context model =
                  , Table.emptyState [ EmptyState.title (tx "Ingen fravær i perioden." "No absence in this period.") ]
                  ]
                     ++ (if office then
-                            [ Table.selectable, Table.bulkActions (bulkButtons context model) ]
+                            [ Table.selectable, Table.bulkActions (Parts.bulkButtons settings { reason = model.reason, onReason = ReasonInput, onAsk = Ask }) ]
 
                         else
                             []

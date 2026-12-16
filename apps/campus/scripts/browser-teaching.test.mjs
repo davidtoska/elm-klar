@@ -285,3 +285,33 @@ test('the attendance report draws three charts and a table from one request', { 
   assert.deepEqual(await checkPage(page), []);
   assert.deepEqual(problems(page, expected), []);
 });
+
+test('the start page shows the attendance rate and the unexplained absence of today, and the absence log filters by section', { timeout: 120000 }, async () => {
+  const marte = await apiSignIn(server.url, people.marte);
+  await signIn(page, server.url, people.marte, '/');
+  await see(page, 'Attendance, last 30 days');
+  await see(page, 'Unexplained absence today');
+  const rate = (await api(server.url, marte, 'GET', '/api/dashboard/attendanceRate')).body.value;
+  const unexplained = (await api(server.url, marte, 'GET', '/api/dashboard/unexplainedToday')).body.value;
+  const text = (id) => page.evaluate(`document.querySelector('#${id}')?.innerText ?? ''`);
+  await page.wait(`/\\d/.test(document.querySelector('#tile-attendance-rate')?.innerText ?? '')`, 'the rate tile');
+  assert.ok((await text('tile-attendance-rate')).includes('%'), 'the rate is a percentage');
+  assert.ok(rate > 0 && rate <= 10000);
+  assert.ok((await text('tile-unexplained-today')).includes(String(unexplained)), 'the tile shows the API number');
+  await page.click('#tile-unexplained-today');
+  await see(page, 'Absence log');
+
+  // the section filter: the address names a section, the select shows its name, the list is that section's marks
+  const section = (await api(server.url, marte, 'GET', '/api/sections?q=Mathematics%2010-2')).body.items[0];
+  const range = 'from=2026-11-16&to=2026-12-14';
+  const all = (await api(server.url, marte, 'GET', `/api/attendance/log?${range}`)).body.total;
+  const one = (await api(server.url, marte, 'GET', `/api/attendance/log?${range}&section=${section.id}`)).body.total;
+  assert.ok(one > 0 && one < all, `the section holds ${one} of ${all} marks`);
+  await signIn(page, server.url, people.marte, `/attendance/log?${range}&section=${section.id}`);
+  await see(page, 'Absence log');
+  await page.wait(`document.body.innerText.includes(${JSON.stringify(section.name)})`, 'the section name in the filter');
+  await page.wait(`document.body.innerText.includes('${one} ') || document.body.innerText.includes('${one}\\n')`, 'the count of the section');
+  await page.click('#log-clear');
+  await page.wait('!location.search.includes("section=")', 'the section leaves the address');
+  assert.deepEqual(problems(page, expected), []);
+});

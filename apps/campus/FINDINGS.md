@@ -174,3 +174,10 @@ The plan puts Yusuf Farah (11B) in Physics 11-1, but the core enrolment by group
 - The attendance column of the students list is the share of marks that were neither absent nor excused over the last 30 days, read from `student_days` (kept equal to the marks by every write). The per-course share on the student tab is absent marks over marks of that student and section, read from `attendance_marks`.
 - A server search for a student matches `sort_name` ("haugen emma") and the number, so the words "Emma Haugen" find nothing; the notice drawer's student box needs "Haugen" or "Emma". A multi-word match would be one more `Search` column in `studentsSpec`.
 - `Page.Notices` writes the list query to the address only after the person changes it, not when the page opens, because the page is rebuilt on every address change (Main.elm has 7 lines to spare; a `kept` model would take 15). Back inside the list therefore restarts it.
+
+## S14 notes (B22)
+
+- `Main.elm` passed 800 lines with S14; `enter`, `apply`, `signedOut`, `cleanGuard` and `nextKey` now live in `src/Enter.elm` (no behaviour change). `Page/AbsenceLog.elm` was 851 lines with the section filter: columns, status words, the reason field and the confirmation moved to `Page.AbsenceLogColumns` and `Page.AbsenceLogParts` (both take their messages as arguments). The page list in `Enter.enter` is still one long `case`; each new screen adds 5 to 15 lines there.
+- The section filter is a `Select.serverSearch` over `GET /api/sections?q=`; with `section=7` in the address the select shows nothing but an id until `GET /api/sections/7` answers, so the page looks the name up (`Select.setOption`). A select that could be given a value and a label for it at once from the address would remove that request; no library request, the fallback is two small functions.
+- A saved view does not hold the section (sections belong to one term; the saved rule would go stale), and the confirmation of a bulk action names the section by its looked-up name.
+- `browser-office` failed once, in `Search: sol finds staff`, during a run with other lanes on the machine, and passed alone: load, not the change.
