@@ -888,6 +888,12 @@ laterSteps ctx info =
 {-| Catches the key presses that happen while nothing has focus (the target is
 the page itself), so that shortcuts keep working after a dialog has closed and
 focus was lost. Key presses on a focused element are left to `listen`.
+
+It is not a way to hear keys on its own: alone it hears nothing while a field, a button
+or the `AppShell` content area has focus. Give the same list to `listen` on the root
+(`AppShell.shortcuts (Shortcut.listen ...)`), and put a page's own keys in that one
+list (`globalShortcuts ++ pageShortcuts`, see "Shortcuts of one page" above).
+
 -}
 subscription : (Msg -> msg) -> List (Shortcut msg) -> State -> Sub msg
 subscription toMsg shortcuts state =
