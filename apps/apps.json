@@ -99,7 +99,7 @@
         "apps/fleet/scripts/browser-dispatch.test.mjs",
         "apps/fleet/scripts/browser-live.test.mjs",
         "apps/fleet/scripts/browser-notices.test.mjs",
-        "apps/fleet/scripts/browser-customers.test.mjs"
+        "apps/fleet/scripts/browser-customers.test.mjs", "apps/fleet/scripts/browser-orders.test.mjs"
       ]
     },
     {

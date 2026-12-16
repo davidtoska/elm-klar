@@ -101,7 +101,25 @@ func (c *Ctx) yesNo(l *klar.List, param, yes, no string) error {
 }
 
 func (s *Server) orderList(c *Ctx) (any, error) {
-	l := &klar.List{Columns: orderColumns, From: orderFrom, Key: "o.id", Sorts: orderSorts, Sort: "dueOn", Desc: true}
+	l, cut, from, err := s.orderSpec(c)
+	if err != nil {
+		return nil, err
+	}
+	out, err := c.paged(l, func(rows *sql.Rows) (any, error) { return scanOrder(rows) })
+	if err != nil {
+		return nil, err
+	}
+	if cut {
+		out.WindowDays, out.WindowFrom = windowDays, from
+	}
+	return out, nil
+}
+
+// orderSpec is the list of orders as the request's parameters describe it (search, filters,
+// dates, the default window); cut says the window was applied and from is its first day. The
+// orders list, its export and the bulk action on "all matching" read the same spec.
+func (s *Server) orderSpec(c *Ctx) (l *klar.List, cut bool, from string, err error) {
+	l = &klar.List{Columns: orderColumns, From: orderFrom, Key: "o.id", Sorts: orderSorts, Sort: "dueOn", Desc: true}
 	driverScope(c, l)
 	v := c.r.URL.Query()
 	q := c.Param("q")
@@ -117,44 +135,36 @@ func (s *Server) orderList(c *Ctx) (any, error) {
 		allowed       []string
 	}{{"status", "o.status", orderStatuses}, {"priority", "o.priority", orderPriorities}, {"service", "o.service", orderServices}} {
 		if err := c.enumFilter(l, f.param, f.column, f.allowed); err != nil {
-			return nil, err
+			return nil, false, "", err
 		}
 	}
 	for _, f := range [][2]string{{"depot", "o.depot_id"}, {"customer", "o.customer_id"}, {"import", "o.import_id"}} {
 		if err := c.idFilter(l, f[0], f[1]); err != nil {
-			return nil, err
+			return nil, false, "", err
 		}
 	}
 	if err := c.yesNo(l, "planned", "o.status IN ('planned','dispatched','out')", "o.status NOT IN ('planned','dispatched','out')"); err != nil {
-		return nil, err
+		return nil, false, "", err
 	}
 	if err := c.yesNo(l, "cooled", "o.cooled=1", "o.cooled=0"); err != nil {
-		return nil, err
+		return nil, false, "", err
 	}
 	if err := c.yesNo(l, "code", "o.delivery_code IS NOT NULL", "o.delivery_code IS NULL"); err != nil {
-		return nil, err
+		return nil, false, "", err
 	}
 	if err := c.dateRange(l, "o.due_on"); err != nil {
-		return nil, err
+		return nil, false, "", err
 	}
 	all := v.Get("window")
 	if all != "" && all != "all" {
-		return nil, fieldProblem("window", "Use window=all.", "Bruk window=all.")
+		return nil, false, "", fieldProblem("window", "Use window=all.", "Bruk window=all.")
 	}
-	cut := all == "" && v.Get("from") == "" && v.Get("to") == "" && !numberSearch
-	from := ""
+	cut = all == "" && v.Get("from") == "" && v.Get("to") == "" && !numberSearch
 	if cut {
 		from = addDays(s.today(), -windowDays)
 		l.Where("o.due_on>=?", from)
 	}
-	out, err := c.paged(l, func(rows *sql.Rows) (any, error) { return scanOrder(rows) })
-	if err != nil {
-		return nil, err
-	}
-	if cut {
-		out.WindowDays, out.WindowFrom = windowDays, from
-	}
-	return out, nil
+	return l, cut, from, nil
 }
 
 func (c *Ctx) loadOrder(id int64) (order, error) {

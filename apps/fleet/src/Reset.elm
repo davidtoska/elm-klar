@@ -16,6 +16,7 @@ import Live
 import Notices
 import Page.Dashboard as PageDashboard
 import Page.Exceptions as PageExceptions
+import Page.Orders.Bulk as OrdersBulk
 import RoutePages
 import Time
 import Types exposing (Model, Msg(..))
@@ -42,6 +43,7 @@ forgetLists model =
     { model
         | dashboard = PageDashboard.init
         , orders = Lists.init (Kinds.orders Time.utc model.now)
+        , ordersBulk = OrdersBulk.init
         , vehicles = Lists.init Kinds.vehicles
         , customers = CustomerPages.init
         , routes = RoutePages.init

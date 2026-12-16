@@ -64,6 +64,7 @@ import Klar.Form.Submission as Submission
 import Klar.Remote as Remote
 import Klar.ServerList as ServerList
 import Klar.Table as Table
+import StatusRule
 import Time
 import Url.Builder
 
@@ -596,7 +597,7 @@ listUrl resource request =
     Url.Builder.absolute [ "api", resource ]
         (Url.Builder.int "page" request.query.page
             :: Url.Builder.int "pageSize" request.query.pageSize
-            :: queryParts request.query request.params
+            :: queryParts request.query (request.params ++ StatusRule.params request.rule)
         )
 
 

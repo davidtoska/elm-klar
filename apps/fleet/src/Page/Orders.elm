@@ -8,6 +8,7 @@ the whole answer.
 import Api exposing (Order)
 import Context exposing (Context)
 import Copy
+import Copy.Bulk as BulkWords
 import Copy.OrderForm as FormWords
 import Copy.OrderPage as Copy2
 import Copy.Orders as Words
@@ -20,11 +21,16 @@ import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.Menu as Menu
 import Klar.PageHeader as PageHeader
+import Klar.Remote as Remote
+import Klar.SavedViews as SavedViews
 import Klar.Select as Select
 import Klar.ServerList as ServerList
 import Klar.Table as Table
+import Klar.Tag as Tag
 import Klar.Text as Text
 import Lists
+import Page.Orders.Bulk as Bulk
+import StatusRule
 import Ui
 
 
@@ -34,6 +40,9 @@ type alias Config msg =
     , toMsg : Lists.Msg Order -> msg
     , onOpen : String -> msg
     , canWrite : Bool
+    , canCancel : Bool
+    , bulk : Bulk.Model
+    , toBulk : Bulk.Msg -> msg
     }
 
 
@@ -89,6 +98,17 @@ view config =
                     ++ [ Button.view [ Button.secondary, Button.icon Icon.refresh, Button.onClick (config.toMsg Lists.Refresh), Button.settings settings ] (Copy.refresh locale) ]
                 )
             ]
+        , Layout.row [ Layout.gap 2, Layout.wrap, Layout.alignCenter ]
+            [ ServerList.viewSavedViews (config.toMsg << Lists.Table)
+                [ SavedViews.label (BulkWords.viewsLabel locale)
+                , SavedViews.remote (Remote.map (\_ -> []) config.page.views)
+                , SavedViews.onRetry (config.toMsg Lists.RetryViews)
+                , SavedViews.settings settings
+                ]
+                config.page.list
+            , customerChip config
+            ]
+        , Bulk.notice config.context config.toBulk config.bulk
         , Select.view (config.toMsg << Lists.Status)
             [ Select.label (Words.statusFilter locale)
             , Select.placeholder (Words.allStatuses locale)
@@ -112,7 +132,7 @@ view config =
                 [ "unplanned", "today", "failed", "hold", "all" ]
             )
         , windowLine config
-        , Ui.exportLink config.context (Api.exportUrl "orders" (ServerList.query config.page.list) (ServerList.params config.page.list))
+        , Ui.exportLink config.context (Api.exportUrl "orders" (ServerList.query config.page.list) (ServerList.params config.page.list ++ StatusRule.params (ServerList.rule config.page.list)))
         , ServerList.viewTable (config.toMsg << Lists.Table)
             [ Table.rowId Ids.int .id
             , Table.rowLabel .number
@@ -130,6 +150,16 @@ view config =
                 , Table.status (Table.columnId "status") (Copy.statusLabel locale) (\o -> ( Ui.orderTone o.status, Copy.status locale o.status )) []
                 ]
             , Table.rowActions (rowMenu config)
+            , if config.canWrite then
+                Table.selectable
+
+              else
+                Table.rowLabel .number
+            , if config.canWrite then
+                Table.bulkActions (Bulk.buttons config.context config.canCancel config.toBulk)
+
+              else
+                Table.rowLabel .number
             , Table.sortableColumns (List.map Table.columnId [ "number", "customer", "dueOn", "status" ])
             , Table.searchable
             , Table.searchPlaceholder (Words.searchOrders locale)
@@ -156,3 +186,29 @@ windowLine config =
 
         _ ->
             Layout.stack [] []
+
+
+{-| The list is narrowed to one customer (the `customer` parameter, from the customer page): say
+so, with the name the rows carry, and a way to take it away.
+-}
+customerChip : Config msg -> Html msg
+customerChip config =
+    case Api.paramValue "customer" (ServerList.params config.page.list) of
+        Nothing ->
+            Layout.stack [] []
+
+        Just id ->
+            let
+                name =
+                    Remote.toMaybe (ServerList.rows config.page.list)
+                        |> Maybe.andThen List.head
+                        |> Maybe.map .customer
+                        |> Maybe.withDefault ("#" ++ id)
+            in
+            Tag.view
+                [ Tag.onRemove (config.toMsg (Lists.Quick "clearCustomer"))
+                , Tag.removeId "orders-customer-chip-remove"
+                , Tag.removeLabel (BulkWords.chipRemove config.context.locale)
+                , Tag.settings config.context.settings
+                ]
+                (BulkWords.chipCustomer config.context.locale name)

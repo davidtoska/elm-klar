@@ -23,6 +23,7 @@ import Page.Dashboard as PageDashboard
 import Page.Exceptions as PageExceptions
 import Page.Order as PageOrder
 import Page.OrderForm as PageOrderForm
+import Page.Orders.Bulk as OrdersBulk
 import Page.SignIn as PageSignIn
 import Preferences
 import Reset exposing (customersStep, expireFailure, expireOnMaybe, forgetLists, landList)
@@ -77,6 +78,7 @@ init flags url key =
       , dashboard = PageDashboard.init
       , query = Maybe.withDefault "" url.query
       , orders = Lists.init (Kinds.orders Time.utc (Time.millisToPosix 0))
+      , ordersBulk = OrdersBulk.init
       , vehicles = Lists.init Kinds.vehicles
       , customers = CustomerPages.init
       , routes = RoutePages.init
@@ -266,6 +268,20 @@ update msg model =
 
         OrdersMsg inner ->
             ordersStep model (Lists.update (Kinds.orders (Settings.zone model.settings) model.now) (place model Route.Orders) inner model.orders)
+
+        OrdersBulkMsg inner ->
+            let
+                ( bulk, cmd, settled ) =
+                    OrdersBulk.update (OrdersBulk.envFor (model.seed ++ "-" ++ String.fromInt model.visits) (context model) model.orders.list) inner model.ordersBulk
+
+                ( next, more ) =
+                    if settled then
+                        update (OrdersMsg Lists.Settled) { model | ordersBulk = bulk }
+
+                    else
+                        ( { model | ordersBulk = bulk }, Cmd.none )
+            in
+            ( next, Cmd.batch [ Cmd.map OrdersBulkMsg cmd, more ] )
 
         VehiclesMsg inner ->
             vehiclesStep model (Lists.update Kinds.vehicles (place model Route.Vehicles) inner model.vehicles)

@@ -231,3 +231,13 @@ where, workaround. Slice 1 and 2 only; extend as the app grows.
 - Main.elm is 582 lines: `landList` and the customers' step moved to `Reset.elm`; the customer screens live in `CustomerPages.elm` (the pattern of `DriverPages` and `RoutePages`).
 - Browser cases: `scripts/browser-customers.test.mjs` (add to `browserTests` in apps.json); C3 in `browser.test.mjs` now visits `/customers`, a customer and `/customers/new`.
 - `public/main.js` is 4.9 MB with `--optimize` (the bar is 3.5 MB).
+
+## F22 Saved views and bulk actions (17 Dec 2026)
+
+- Fixed: the customer chip of F21's finding (the orders list says it is narrowed to one customer, with a remove button).
+- A saved view keeps the rule and the query, not `setParams`. The orders status therefore moved from a parameter to a condition of the rule (`StatusRule`), read into `status=` by `Api.listUrl`, the export link and the bulk filter. Date, depot and customer stay parameters (the scope of the page) and are not in a view. Seeded view "Unplanned orders" replaces the old "Unplanned for tomorrow" (it held dates and a depot).
+- `SavedViews` saves from the "Save" button; Enter in the name field does not submit in a browser case (clicked the button).
+- Bulk by "all matching" sends the list's own parameters (`filter`) and the exceptions; the server reads them through the same `orderSpec` as the list. A dispatcher's orders in another depot are skipped with `otherDepot`, as a single action is refused.
+- Main.elm is 598 lines (limit 600): the next slice that touches it moves a step into `Reset.elm`.
+- Browser cases: `scripts/browser-orders.test.mjs` (add to `browserTests` in apps.json).
+- Left: SavedViews on routes (the server route and seed exist: `/api/views/routes`), the order form was not touched.

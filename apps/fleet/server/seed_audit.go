@@ -40,13 +40,14 @@ func (sd *seeder) seedAudit() {
 		SELECT u.id,'route','route',r.id,'Route '||r.code||' needs a driver','Draft with no driver',?,NULL FROM routes r JOIN users u ON u.email='dana@fleet.test'
 		WHERE r.planned_on=? AND r.driver_id IS NULL AND r.depot_id=?`, stamp(localInstant(sd.today, 540)), sd.today, sd.depots[0].id)
 
+	// Each list's views are the array the client's SavedViews.encode writes (F22).
 	views := map[string]string{
-		"orders":     `{"name":"Unplanned for tomorrow","query":{"status":"new","from":"%[1]s","to":"%[1]s","depot":"OSL"},"sort":"dueOn","layout":{"columns":["number","customer","city","window","weight","status"],"density":"compact"}}`,
-		"routes":     `{"name":"Drafts with violations","query":{"status":"draft","violations":"yes"},"sort":"day","layout":{"columns":["code","day","driver","vehicle","stops","km","status"],"density":"normal"}}`,
-		"exceptions": `{"name":"High severity, my depots","query":{"severity":"high","status":"open"},"sort":"dueAt","layout":{"columns":["number","kind","severity","due"],"density":"normal"}}`,
+		"orders":     `[{"v":1,"name":"Unplanned orders","rule":{"type":"group","combinator":"all","not":false,"children":[{"type":"condition","field":"status","operator":"is","values":["new"]}]},"note":"New orders that no route has taken yet","default":false,"shared":false,"query":{"v":1,"search":"","sort":[{"column":"dueOn","descending":false}],"filters":[],"page":1,"pageSize":25},"key":null,"locked":false,"layout":{"v":1,"visibility":{"depot":false,"weight":false},"order":[],"widths":{},"density":"compact"}}]`,
+		"routes":     `[{"v":1,"name":"Drafts","rule":{"type":"group","combinator":"all","not":false,"children":[{"type":"condition","field":"status","operator":"is","values":["draft"]}]},"note":"Draft routes","default":false,"shared":false,"query":{"v":1,"search":"","sort":[{"column":"day","descending":true}],"filters":[],"page":1,"pageSize":25},"key":null,"locked":false,"layout":null}]`,
+		"exceptions": `[{"v":1,"name":"Open exceptions","rule":{"type":"group","combinator":"all","not":false,"children":[{"type":"condition","field":"status","operator":"is","values":["open"]}]},"note":"Exceptions nobody has resolved","default":false,"shared":false,"query":{"v":1,"search":"","sort":[{"column":"dueAt","descending":false}],"filters":[],"page":1,"pageSize":25},"key":null,"locked":false,"layout":null}]`,
 	}
 	for list, js := range views {
 		sd.exec("INSERT INTO saved_views(user_id,list,json,updated_at) SELECT id,?,?,? FROM users WHERE email='dana@fleet.test'",
-			list, fmt.Sprintf(js, addDays(sd.today, 1)), stamp(localInstant(sd.today, 480)))
+			list, js, stamp(localInstant(sd.today, 480)))
 	}
 }

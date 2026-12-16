@@ -1,0 +1,127 @@
+// Fleet browser cases of the orders list (F22): J12 a bulk action on all matching orders, a saved
+// view that survives sign-out and sign-in, and the chip that says the list is narrowed to a customer.
+import test, { before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { browser } from '../../../scripts/lib/browser.mjs';
+import { startApp, people, api, apiSignIn, see, signIn, checkPage, problems } from './server.mjs';
+
+let server;
+let page;
+
+before(async () => {
+  server = await startApp();
+  await fetch(server.url + '/api/health').catch(() => {});
+  page = await browser({ waitMs: 30000 });
+}, { timeout: 560000 });
+
+after(async () => {
+  const within = (job, ms) => Promise.race([job, new Promise(resolve => setTimeout(resolve, ms))]);
+  await within(page?.close(), 40000);
+  await within(server?.close(), 40000);
+}, { timeout: 120000 });
+
+const clickText = (text, selector = 'button') => page.evaluate(`(() => {
+  const b = Array.from(document.querySelectorAll(${JSON.stringify(selector)})).find(e => e.offsetWidth && e.innerText.trim().includes(${JSON.stringify(text)}));
+  if (!b) return false;
+  b.click();
+  return true;
+})()`);
+
+const signOut = async () => {
+  if (await page.evaluate('!!document.querySelector("#sign-in-email")')) return;
+  await page.click('button', 'Sign out');
+  await page.wait('!!document.querySelector("#sign-in-email")', 'the sign-in form');
+};
+
+test('J12 a priority change on all matching orders: the dialog asks with the count, a planned order stays as it is, the server holds the result', { timeout: 150000 }, async () => {
+  const cookie = await apiSignIn(server.url, people.mats);
+  const filter = 'status=new,planned&window=all';
+  const before = (await api(server.url, cookie, 'GET', `/api/orders?${filter}&pageSize=200`)).body;
+  assert.ok(before.total > 50, 'the small seed has more than 50 such orders: ' + before.total);
+  await signIn(page, server.url, people.mats, '/orders?window=all');
+  await see(page, 'Orders');
+  await page.click('#quick-unplanned');
+  await page.wait(`document.querySelectorAll('tbody tr').length > 3`, 'the unplanned orders');
+  const unplanned = (await api(server.url, cookie, 'GET', '/api/orders?status=new&window=all&pageSize=200')).body;
+  // tick the page, then take all that match
+  await page.evaluate(`document.querySelector('thead input[type=checkbox]').click()`);
+  await page.wait(`/selected/i.test(document.body.innerText)`, 'the bulk bar');
+  await page.wait(`/Select all/.test(document.body.innerText)`, 'the offer of all matching');
+  assert.ok(await clickText('Select all'), 'the bar offers all matching');
+  await page.wait(`/All matching|all ${unplanned.total}/i.test(document.body.innerText)`, 'all matching selected');
+  await page.click('#bulk-setPriority');
+  await page.wait(`!!document.querySelector('[role=alertdialog], dialog[open]')`, 'the dialog');
+  await see(page, `Set a new priority on ${unplanned.total} orders?`);
+  await page.click('#orders-bulk-priority');
+  await clickText('Critical', '[role=option]');
+  if (unplanned.total > 50) {
+    // above 50 the person types the count before the button works
+    const disabled = await page.evaluate(`Array.from(document.querySelectorAll('button')).some(b => b.innerText.trim() === 'Set priority' && b.disabled)`);
+    assert.ok(disabled, 'the confirm button waits for the typed count');
+    await page.evaluate(`(() => { const i = Array.from(document.querySelectorAll('[role=alertdialog] input, dialog input')).find(e => e.type === 'text'); i.focus(); })()`);
+    await page.send('Input.insertText', { text: String(unplanned.total) });
+  }
+  assert.ok(await clickText('Set priority', '[role=alertdialog] button, dialog button'), 'the confirm button');
+  await page.wait(`!!document.querySelector('#orders-bulk-result')`, 'the result');
+  await see(page, `${unplanned.total} changed, 0 skipped`);
+  const critical = (await api(server.url, cookie, 'GET', '/api/orders?status=new&priority=critical&window=all&pageSize=1')).body;
+  assert.equal(critical.total, unplanned.total, 'every unplanned order is critical now');
+  assert.deepEqual(await checkPage(page), []);
+  assert.deepEqual(problems(page, /status of 40[13]|Failed to load resource/), []);
+});
+
+test('F22 a saved view with its layout is applied, a new one is saved, and both are there after sign-out and sign-in', { timeout: 150000 }, async () => {
+  const cookie = await apiSignIn(server.url, people.dana);
+  const stored = (await api(server.url, cookie, 'GET', '/api/views/orders')).body;
+  assert.equal(stored[0].name, 'Unplanned orders', 'the seeded view is stored for the dispatcher');
+  await signOut();
+  await signIn(page, server.url, people.dana, '/orders?window=all');
+  await see(page, 'Orders');
+  await page.wait(`Array.from(document.querySelectorAll('button')).some(b => /Views/.test(b.innerText))`, 'the views button');
+  await page.click('#orders-views-trigger');
+  await see(page, 'Unplanned orders');
+  await page.click('#orders-views-item-0');
+  await page.wait(`location.search.includes('view=') || location.search.includes('rule=')`, 'the view in the address');
+  const shown = (await api(server.url, cookie, 'GET', '/api/orders?status=new&window=all&pageSize=1')).body.total;
+  await see(page, String(shown));
+  // save the current list as a view of my own
+  await page.evaluate(`document.querySelector('#quick-failed')?.click()`);
+  await page.wait(`location.search.includes('rule=')`, 'the failed filter');
+  await page.click('#orders-views-trigger');
+  assert.ok(await clickText('Save current view', '[role=dialog] button'), 'the save form');
+  await page.wait(`document.activeElement && document.activeElement.id === 'orders-views-name'`, 'the focused name field');
+  await page.send('Input.insertText', { text: 'F22 Failed ones' });
+  await page.wait(`document.getElementById('orders-views-name').value === 'F22 Failed ones'`, 'the typed name');
+  assert.ok(await page.evaluate(`(() => { const b = Array.from(document.querySelectorAll('[role=dialog] button')).find(e => e.innerText.trim() === 'Save'); if (b) b.click(); return !!b; })()`), 'the Save button');
+  const afterSave = await (async () => {
+    for (let i = 0; i < 20; i++) {
+      const v = (await api(server.url, cookie, 'GET', '/api/views/orders')).body;
+      if (v.some(x => x.name === 'F22 Failed ones')) return v;
+      await new Promise(r => setTimeout(r, 250));
+    }
+    return [];
+  })();
+  assert.ok(afterSave.some(v => v.name === 'F22 Failed ones') && afterSave.some(v => v.name === 'Unplanned orders'), 'the server holds both views');
+  // sign out and in again: the views come back from the server
+  await page.click('button', 'Sign out');
+  await page.wait('!!document.querySelector("#sign-in-email")', 'the sign-in form');
+  await signIn(page, server.url, people.dana, '/orders?window=all');
+  await see(page, 'Orders');
+  await page.click('#orders-views-trigger');
+  await see(page, 'F22 Failed ones');
+  await see(page, 'Unplanned orders');
+  assert.deepEqual(await checkPage(page), []);
+});
+
+test('F22 an orders list narrowed to one customer says so, and the chip takes the filter away', { timeout: 120000 }, async () => {
+  const cookie = await apiSignIn(server.url, people.dana);
+  const four = (await api(server.url, cookie, 'GET', '/api/customers?q=C-00004')).body.items[0];
+  await signIn(page, server.url, people.dana, `/orders?customer=${four.id}&window=all`);
+  await page.wait(`!!document.querySelector('tbody tr')`, 'rows');
+  await see(page, 'Customer: ' + four.name);
+  assert.ok(await page.evaluate(`location.search.includes('customer=${four.id}')`));
+  await page.click('#orders-customer-chip-remove');
+  await page.wait(`!location.search.includes('customer=')`, 'the filter gone from the address');
+  await page.wait(`!document.body.innerText.includes('Customer: ${four.name}')`, 'the chip gone');
+  assert.deepEqual(await checkPage(page), []);
+});

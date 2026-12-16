@@ -11,10 +11,15 @@ write, or a failure that ends the session.
 -}
 
 import Api exposing (Failure, Paged)
-import Json.Decode exposing (Decoder)
+import Json.Decode as D exposing (Decoder)
+import Json.Encode as E
 import Klar.Date as Date
+import Klar.Remote as Remote exposing (Remote)
+import Klar.SavedViews as SavedViews
 import Klar.Select as Select
 import Klar.ServerList as ServerList
+import Klar.Table as Table
+import StatusRule
 import Time
 
 
@@ -22,6 +27,8 @@ type alias Page row =
     { list : ServerList.State Int row
     , status : Select.State String
     , window : ( Int, Maybe String )
+    , views : Remote ()
+    , saves : Int
     }
 
 
@@ -31,6 +38,10 @@ type Msg row
     | Got ServerList.Request (Result Failure (Paged row))
     | Quick String
     | Refresh
+    | GotViews (Result Failure (List SavedViews.SavedView))
+    | RetryViews
+    | Settled
+    | Saved (Result Failure ())
 
 
 {-| What differs between the lists: the server's resource name (also the id prefix), the page's
@@ -42,6 +53,9 @@ type alias Kind row =
     , params : List String
     , decoder : Decoder row
     , quick : String -> List ( String, String ) -> List ( String, String )
+    , ruled : Bool
+    , views : Maybe String
+    , keyBase : String
     }
 
 
@@ -61,6 +75,8 @@ init kind =
     { list = (ServerList.init kind.name []).state |> ServerList.setParamNames kind.params
     , status = Select.init (kind.name ++ "-status")
     , window = ( 0, Nothing )
+    , views = Remote.NotAsked
+    , saves = 0
     }
 
 
@@ -68,7 +84,87 @@ init kind =
 -}
 enter : Kind row -> Place -> Page row -> ( Page row, Cmd (Msg row), Out )
 enter kind place page =
-    step kind place page (ServerList.fromQueryString place.query page.list)
+    let
+        ( opened, cmd, out ) =
+            step kind place page (ServerList.fromQueryString place.query page.list)
+
+        ( loaded, load ) =
+            loadViews kind opened
+    in
+    ( loaded, Cmd.batch [ cmd, load ], out )
+
+
+{-| The saved views of a list that keeps them, asked for when the page opens and not yet there.
+-}
+loadViews : Kind row -> Page row -> ( Page row, Cmd (Msg row) )
+loadViews kind page =
+    case kind.views of
+        Just name ->
+            if Remote.isLoaded page.views || Remote.isLoading page.views then
+                ( page, Cmd.none )
+
+            else
+                ( { page | views = Remote.Loading }
+                , Api.get ("/api/views/" ++ name) (D.list (D.oneOf [ D.map Just SavedViews.decoder, D.succeed Nothing ]) |> D.map (List.filterMap identity)) GotViews
+                )
+
+        Nothing ->
+            ( page, Cmd.none )
+
+
+{-| A step, then a second one on the state it left: the requests of the second are the ones to
+send, the first one's only when the second asks nothing.
+-}
+chain : ServerList.Step Int row -> (ServerList.State Int row -> ServerList.Step Int row) -> ServerList.Step Int row
+chain first next =
+    let
+        second =
+            next first.state
+    in
+    { second
+        | cmd = Cmd.batch [ first.cmd, second.cmd ]
+        , requests =
+            if List.isEmpty second.requests then
+                first.requests
+
+            else
+                second.requests
+        , save =
+            if second.save == Nothing then
+                first.save
+
+            else
+                second.save
+    }
+
+
+setStatus : Kind row -> Maybe String -> ServerList.State Int row -> ServerList.Step Int row
+setStatus kind value list =
+    if kind.ruled then
+        ServerList.setRule (StatusRule.withStatus value (ServerList.rule list)) list
+
+    else
+        ServerList.setParams (Api.withParam "status" value (ServerList.params list)) list
+
+
+{-| A quick filter. In a list whose status is in the rule it sets the rule's status and the
+page's other parameters, in two steps that ask once.
+-}
+quickStep : Kind row -> String -> ServerList.State Int row -> ServerList.Step Int row
+quickStep kind name list =
+    if kind.ruled then
+        let
+            before =
+                Api.withParam "status" (StatusRule.status (ServerList.rule list)) (ServerList.params list)
+
+            after =
+                kind.quick name before
+        in
+        chain (ServerList.setParams (Api.withParam "status" Nothing after) list)
+            (\state -> ServerList.setRule (StatusRule.withStatus (Api.paramValue "status" after) (ServerList.rule state)) state)
+
+    else
+        ServerList.setParams (kind.quick name (ServerList.params list)) list
 
 
 update : Kind row -> Place -> Msg row -> Page row -> ( Page row, Cmd (Msg row), Out )
@@ -87,7 +183,7 @@ update kind place msg page =
 
                 ( next, more, out ) =
                     if Select.value status /= Select.value page.status then
-                        step kind place { page | status = status } (ServerList.setParams (Api.withParam "status" (Select.value status) (ServerList.params page.list)) page.list)
+                        step kind place { page | status = status } (setStatus kind (Select.value status) page.list)
 
                     else
                         ( { page | status = status }, Cmd.none, unchanged place )
@@ -95,10 +191,45 @@ update kind place msg page =
             ( next, Cmd.batch [ Cmd.map Status cmd, more ], out )
 
         Quick name ->
-            step kind place page (ServerList.setParams (kind.quick name (ServerList.params page.list)) page.list)
+            step kind place page (quickStep kind name page.list)
 
         Refresh ->
             step kind place page (ServerList.refresh page.list)
+
+        Settled ->
+            -- A bulk action changed rows on the server: the selection is spent, the list asks again.
+            step kind place page (chain (ServerList.mapTable Table.clearSelection page.list) ServerList.refresh)
+
+        RetryViews ->
+            let
+                ( next, cmd ) =
+                    loadViews kind { page | views = Remote.NotAsked }
+            in
+            ( next, cmd, unchanged place )
+
+        GotViews result ->
+            case result of
+                Ok views ->
+                    step kind place { page | views = Remote.Loaded () } (ServerList.setViews views page.list)
+
+                Err failure ->
+                    if failure.status == 401 then
+                        ( page, Cmd.none, { query = place.query, address = Nothing, expired = Just failure } )
+
+                    else
+                        ( { page | views = Remote.Failed (Api.failureProblem failure) }, Cmd.none, unchanged place )
+
+        Saved result ->
+            case result of
+                Err failure ->
+                    if failure.status == 401 then
+                        ( page, Cmd.none, { query = place.query, address = Nothing, expired = Just failure } )
+
+                    else
+                        ( { page | views = Remote.Failed (Api.failureProblem failure) }, Cmd.none, unchanged place )
+
+                Ok () ->
+                    ( page, Cmd.none, unchanged place )
 
         Got request result ->
             case answer request result of
@@ -127,10 +258,39 @@ step kind place page next =
                 }
                 next
     in
-    ( { page | list = done.state, status = Select.setValue done.status page.status }
-    , done.cmd
+    ( { page
+        | list = done.state
+        , status =
+            Select.setValue
+                (if kind.ruled then
+                    StatusRule.status (ServerList.rule done.state)
+
+                 else
+                    done.status
+                )
+                page.status
+        , saves =
+            if next.save == Nothing then
+                page.saves
+
+            else
+                page.saves + 1
+      }
+    , Cmd.batch [ done.cmd, saveCmd kind page next.save ]
     , { query = done.query, address = done.address, expired = Nothing }
     )
+
+
+{-| The user's views, stored whole: one write, one key.
+-}
+saveCmd : Kind row -> Page row -> Maybe (List SavedViews.SavedView) -> Cmd (Msg row)
+saveCmd kind page save =
+    case ( kind.views, save ) of
+        ( Just name, Just views ) ->
+            Api.send "PUT" ("/api/views/" ++ name) (Just (kind.keyBase ++ "-views-" ++ String.fromInt page.saves)) (Just (E.list SavedViews.encode views)) (D.succeed ()) Saved
+
+        _ ->
+            Cmd.none
 
 
 windowOf : Result Failure (Paged a) -> ( Int, Maybe String )
@@ -230,6 +390,9 @@ quick zone now name params =
     case name of
         "allDates" ->
             Api.withParam "window" (Just "all") params
+
+        "clearCustomer" ->
+            Api.withParam "customer" Nothing params
 
         "unplanned" ->
             Api.withParam "status" (Just "new") cleared

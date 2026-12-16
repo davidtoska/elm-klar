@@ -15,7 +15,7 @@ import Time
 
 orders : Time.Zone -> Time.Posix -> Lists.Kind Order
 orders zone now =
-    { name = "orders", path = Route.toPath Route.Orders, params = [ "status", "window", "from", "to", "depot", "customer" ], decoder = Api.orderDecoder, quick = Lists.quick zone now }
+    { name = "orders", path = Route.toPath Route.Orders, params = [ "status", "window", "from", "to", "depot", "customer" ], decoder = Api.orderDecoder, quick = Lists.quick zone now, ruled = True, views = Just "orders", keyBase = "orders-" ++ String.fromInt (Time.posixToMillis now) }
 
 
 customers : Lists.Kind Customers.Row
@@ -24,6 +24,9 @@ customers =
     , path = Route.toPath Route.Customers
     , params = [ "status", "segment" ]
     , decoder = Customers.rowDecoder
+    , ruled = False
+    , views = Nothing
+    , keyBase = "customers"
     , quick =
         \name params ->
             Api.withParam "segment"
@@ -39,7 +42,7 @@ customers =
 
 vehicles : Lists.Kind Vehicle
 vehicles =
-    { name = "vehicles", path = Route.toPath Route.Vehicles, params = [ "status" ], decoder = Api.vehicleDecoder, quick = \_ params -> params }
+    { name = "vehicles", path = Route.toPath Route.Vehicles, params = [ "status" ], decoder = Api.vehicleDecoder, quick = \_ params -> params, ruled = False, views = Nothing, keyBase = "vehicles" }
 
 
 routes : Time.Zone -> Time.Posix -> Lists.Kind Routes.Row
@@ -48,6 +51,9 @@ routes zone now =
     , path = Route.toPath Route.Routes
     , params = [ "status", "window", "from", "to", "violations" ]
     , decoder = Routes.rowDecoder
+    , ruled = False
+    , views = Nothing
+    , keyBase = "routes"
     , quick = routesQuick zone now
     }
 

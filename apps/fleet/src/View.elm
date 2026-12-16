@@ -32,6 +32,7 @@ import Page.NotFound as PageNotFound
 import Page.Order as PageOrder
 import Page.OrderForm as PageOrderForm
 import Page.Orders as PageOrders
+import Page.Orders.Bulk as OrdersBulk
 import Page.Print.DeliveryNote as PageDeliveryNote
 import Page.Settings as PageSettings
 import Page.SignIn as PageSignIn
@@ -141,7 +142,10 @@ orderOverlays model ctx =
             List.map (Overlay.map OrderMsg) (PageOrder.overlays ctx page)
 
         _ ->
-            if Route.key model.route == "customers" then
+            if model.route == Route.Orders then
+                List.map (Overlay.map OrdersBulkMsg) (OrdersBulk.overlays ctx model.ordersBulk)
+
+            else if Route.key model.route == "customers" then
                 List.map (Overlay.map CustomersMsg) (CustomerPages.overlays ctx model.route model.customers)
 
             else if Route.key model.route == "exceptions" then
@@ -199,7 +203,16 @@ pageView model user =
             only (List.member "report.read" user.permissions) (PageDashboard.view { context = ctx, userName = user.name } model.dashboard |> Html.map DashboardMsg)
 
         Route.Orders ->
-            PageOrders.view { context = ctx, page = model.orders, toMsg = OrdersMsg, onOpen = Go, canWrite = List.member "order.write" user.permissions }
+            PageOrders.view
+                { context = ctx
+                , page = model.orders
+                , toMsg = OrdersMsg
+                , onOpen = Go
+                , canWrite = List.member "order.write" user.permissions
+                , canCancel = List.member "order.cancel" user.permissions
+                , bulk = model.ordersBulk
+                , toBulk = OrdersBulkMsg
+                }
 
         Route.OrderNew ->
             formPage

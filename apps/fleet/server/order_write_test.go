@@ -30,6 +30,9 @@ var f2WriteRoutes = map[string]bool{
 	"POST /api/orders/{id}/release":   true,
 	"POST /api/orders/{id}/cancel":    true,
 	"POST /api/orders/{id}/reattempt": true,
+	// the bulk action and the saved views of F22 are hit by orders_bulk_test.go
+	"POST /api/orders/bulk": true,
+	"PUT /api/views/{list}": true,
 	// the exception writes of F14 are hit by exceptions_test.go
 	"POST /api/exceptions/{id}/acknowledge": true,
 	"POST /api/exceptions/{id}/assign":      true,

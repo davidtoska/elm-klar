@@ -26,6 +26,7 @@ import Page.Dashboard as PageDashboard
 import Page.Exceptions as PageExceptions
 import Page.Order as PageOrder
 import Page.OrderForm as PageOrderForm
+import Page.Orders.Bulk as OrdersBulk
 import Page.SignIn as PageSignIn
 import Route exposing (Route)
 import RoutePages
@@ -47,6 +48,7 @@ type alias Model =
     , dashboard : PageDashboard.Model
     , query : String
     , orders : Lists.Page Order
+    , ordersBulk : OrdersBulk.Model
     , vehicles : Lists.Page Vehicle
     , customers : CustomerPages.Model
     , routes : RoutePages.Model
@@ -81,6 +83,7 @@ type Msg
     | SignedOut (Result Failure ())
     | DashboardMsg PageDashboard.Msg
     | OrdersMsg (Lists.Msg Order)
+    | OrdersBulkMsg OrdersBulk.Msg
     | VehiclesMsg (Lists.Msg Vehicle)
     | CustomersMsg CustomerPages.Msg
     | RoutesMsg RoutePages.Msg
