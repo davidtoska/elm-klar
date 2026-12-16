@@ -116,7 +116,7 @@ func TestInvoiceLifecycle(t *testing.T) {
 
 func TestBankReconciliation(t *testing.T) {
 	h := newHarness(t, 10)
-	r := h.get("accountant", "/api/bank?reconciled=false&pageSize=200")
+	r := h.get("accountant", "/api/bank/transactions?status=open&pageSize=200")
 	var target map[string]any
 	for _, b := range r.items() {
 		if b["suggestedInvoiceId"] != nil && b["amount"].(float64) > 0 {
@@ -127,7 +127,7 @@ func TestBankReconciliation(t *testing.T) {
 	if target == nil {
 		t.Skip("this seed has no suggested match")
 	}
-	path := fmt.Sprintf("/api/bank/%d/reconcile", int64(target["id"].(float64)))
+	path := fmt.Sprintf("/api/bank/transactions/%d/reconcile", int64(target["id"].(float64)))
 	if r := h.send("accountant", "POST", path, map[string]any{}); r.status != 422 || r.field("invoiceId") == "" {
 		t.Fatalf("no invoice: %d %v", r.status, r.body)
 	}

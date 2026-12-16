@@ -16,6 +16,8 @@ import Page.AccountForm
 import Page.AccountLedger
 import Page.Accounts
 import Page.Audit
+import Page.Bank
+import Page.BankImport
 import Page.Customer
 import Page.CustomerForm
 import Page.Customers
@@ -48,6 +50,8 @@ type Page
     | DashboardPage Page.Dashboard.Model
     | PeriodsPage Page.Periods.Model
     | AuditPage Page.Audit.Model
+    | BankPage Page.Bank.Model
+    | BankImportPage Page.BankImport.Model
 
 
 type alias Model =
@@ -76,6 +80,8 @@ type Msg
     | DashboardMsg Page.Dashboard.Msg
     | PeriodsMsg Page.Periods.Msg
     | AuditMsg Page.Audit.Msg
+    | BankMsg Page.Bank.Msg
+    | BankImportMsg Page.BankImport.Msg
 
 
 init : Model
@@ -127,6 +133,9 @@ subscriptions settings model =
     case model.page of
         EntryNewPage page ->
             Sub.map EntryNewMsg (Page.JournalNew.subscriptions settings page)
+
+        BankImportPage page ->
+            Sub.map BankImportMsg (Page.BankImport.subscriptions page)
 
         _ ->
             Sub.none
@@ -190,6 +199,12 @@ update settings msg model =
 
         ( PeriodsMsg inner, PeriodsPage page ) ->
             embed PeriodsPage PeriodsMsg (Page.Periods.update settings inner page) model
+
+        ( BankMsg inner, BankPage page ) ->
+            embed BankPage BankMsg (Page.Bank.update inner page) model
+
+        ( BankImportMsg inner, BankImportPage page ) ->
+            embed BankImportPage BankImportMsg (Page.BankImport.update settings inner page) model
 
         ( AuditMsg inner, AuditPage page ) ->
             embed AuditPage AuditMsg (Page.Audit.update inner page) model
@@ -297,6 +312,12 @@ enter seed settings query route model =
         Route.Audit ->
             Page.Audit.init |> open AuditPage AuditMsg
 
+        Route.Bank ->
+            Page.Bank.init |> open BankPage BankMsg
+
+        Route.BankImport ->
+            Page.BankImport.init seed |> open BankImportPage BankImportMsg
+
         Route.Accounts ->
             Page.Accounts.enter query model.accounts |> listed (\next -> { fresh | accounts = next }) AccountsMsg
 
@@ -366,6 +387,12 @@ view context allowed userName route model =
 
         ( Route.Audit, AuditPage page ) ->
             Html.map AuditMsg (Page.Audit.view settings page)
+
+        ( _, BankPage page ) ->
+            Html.map BankMsg (Page.Bank.view context page)
+
+        ( _, BankImportPage page ) ->
+            Html.map BankImportMsg (Page.BankImport.view settings page)
 
         ( _, AccountLedgerPage page ) ->
             Html.map AccountLedgerMsg (Page.AccountLedger.view context page)

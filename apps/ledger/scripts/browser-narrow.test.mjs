@@ -38,7 +38,7 @@ async function routes() {
   const first = async path => (await api(app.url, cookie, 'GET', path)).body.items[0].id;
   const invoice = await first('/api/invoices');
   return ['/', '/accounts', '/journal', '/journal/new', '/customers', '/customers/new', '/invoices', '/invoices/new', `/invoices/${invoice}`,
-    `/journal/${await first('/api/journal')}`, `/customers/${await first('/api/customers')}`, '/periods', '/audit', '/settings'];
+    `/journal/${await first('/api/journal')}`, `/customers/${await first('/api/customers')}`, '/bank', '/bank/import', '/periods', '/audit', '/settings'];
 }
 
 async function signedIn() {
@@ -61,7 +61,8 @@ test('C14 narrow: 390 px, no route scrolls sideways outside a table and every pa
     const found = await checkPage(page);
     if (found.length) bad.push(`${path}: ${found.join('; ')}`);
   }
-  await page.send('Emulation.clearDeviceMetricsOverride');
+  // Back to the size browser() starts with: clearing the override leaves a 500 px window in headless Chrome.
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 1024, height: 768, deviceScaleFactor: 1, mobile: false });
   assert.deepEqual(wide, [], 'nothing scrolls sideways');
   assert.deepEqual(bad, [], 'every route passes the page checks');
   assert.deepEqual(problems(page, /401|Failed to load resource/), []);

@@ -32,6 +32,8 @@ everyRoute =
     , InvoiceDetail 1042
     , InvoiceEdit 1042
     , PrintInvoice 1042
+    , Bank
+    , BankImport
     , Periods
     , Audit
     , Settings

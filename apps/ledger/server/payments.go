@@ -114,7 +114,7 @@ func payCore(db DB, userID int64, at string, inv *Invoice, date string, amount i
 		return 0, err
 	}
 	if bankTxn != nil {
-		if _, err := db.Exec(`UPDATE bank_transactions SET payment_id=? WHERE id=?`, pid, *bankTxn); err != nil {
+		if _, err := db.Exec(`UPDATE bank_transactions SET payment_id=?,status='matched',matched_at=?,matched_by=?,version=version+1 WHERE id=?`, pid, at, userID, *bankTxn); err != nil {
 			return 0, err
 		}
 	}

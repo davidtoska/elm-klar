@@ -157,7 +157,8 @@
         "apps/ledger/scripts/browser.test.mjs",
         "apps/ledger/scripts/browser-invoices.test.mjs",
         "apps/ledger/scripts/browser-editor.test.mjs",
-        "apps/ledger/scripts/browser-narrow.test.mjs"
+        "apps/ledger/scripts/browser-narrow.test.mjs",
+        "apps/ledger/scripts/browser-bank.test.mjs"
       ]
     },
     {

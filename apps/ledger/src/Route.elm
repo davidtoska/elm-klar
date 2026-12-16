@@ -7,6 +7,7 @@ arrive with their slices.
 -}
 
 import Copy
+import Copy.Bank as Bank
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Locale exposing (Locale)
 import Url exposing (Url)
@@ -31,6 +32,8 @@ type Route
     | InvoiceDetail Int
     | InvoiceEdit Int
     | PrintInvoice Int
+    | Bank
+    | BankImport
     | Periods
     | Audit
     | Settings
@@ -41,7 +44,7 @@ type Route
 -}
 all : List Route
 all =
-    [ Dashboard, Accounts, Journal, Customers, Invoices, Periods, Audit, Settings ]
+    [ Dashboard, Accounts, Journal, Customers, Invoices, Bank, Periods, Audit, Settings ]
 
 
 {-| The entry of the side navigation a route belongs to.
@@ -84,6 +87,9 @@ section route =
 
         PrintInvoice _ ->
             Invoices
+
+        BankImport ->
+            Bank
 
         other ->
             other
@@ -145,6 +151,12 @@ toString route =
         PrintInvoice id ->
             "print/invoice/" ++ String.fromInt id
 
+        Bank ->
+            "bank"
+
+        BankImport ->
+            "bank/import"
+
         Periods ->
             "periods"
 
@@ -197,6 +209,8 @@ parser =
         , Parser.map InvoiceDetail (Parser.s "invoices" </> Parser.int)
         , Parser.map InvoiceEdit (Parser.s "invoices" </> Parser.int </> Parser.s "edit")
         , Parser.map PrintInvoice (Parser.s "print" </> Parser.s "invoice" </> Parser.int)
+        , Parser.map Bank (Parser.s "bank")
+        , Parser.map BankImport (Parser.s "bank" </> Parser.s "import")
         , Parser.map Periods (Parser.s "periods")
         , Parser.map Audit (Parser.s "audit")
         , Parser.map Settings (Parser.s "settings")
@@ -263,6 +277,12 @@ title locale route =
 
         PrintInvoice _ ->
             Copy.invoice locale
+
+        Bank ->
+            Bank.bank locale
+
+        BankImport ->
+            Bank.bankImport locale
 
         Periods ->
             Copy.periods locale

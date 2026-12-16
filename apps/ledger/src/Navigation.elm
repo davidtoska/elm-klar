@@ -5,6 +5,7 @@ module Navigation exposing (entries, mayOpen, requires)
 
 import Copy
 import Klar.Icon as Icon
+import Klar.Icon.Business as Business
 import Klar.Locale as Locale
 import Klar.Settings as Settings exposing (Settings)
 import Klar.SideNav as SideNav
@@ -15,12 +16,25 @@ import Route exposing (Route)
 -}
 requires : Route -> Maybe String
 requires route =
-    case Route.section route of
+    case route of
+        Route.BankImport ->
+            Just "bank.import"
+
+        _ ->
+            requiresSection (Route.section route)
+
+
+requiresSection : Route -> Maybe String
+requiresSection section =
+    case section of
         Route.Accounts ->
             Just "ledger.read"
 
         Route.Journal ->
             Just "ledger.read"
+
+        Route.Bank ->
+            Just "bank.read"
 
         Route.Periods ->
             Just "ledger.read"
@@ -66,7 +80,7 @@ entries settings permissions =
     in
     List.concat
         [ section (Copy.navOverview locale) [ ( Route.Dashboard, Icon.barChart ) ]
-        , section (Copy.navAccounting locale) [ ( Route.Accounts, Icon.listTree ), ( Route.Journal, Icon.fileText ), ( Route.Periods, Icon.calendar ) ]
+        , section (Copy.navAccounting locale) [ ( Route.Accounts, Icon.listTree ), ( Route.Journal, Icon.fileText ), ( Route.Bank, Business.landmark ), ( Route.Periods, Icon.calendar ) ]
         , section (Copy.navSales locale) [ ( Route.Customers, Icon.users ), ( Route.Invoices, Icon.receipt ) ]
         , section (Copy.navSystem locale) [ ( Route.Audit, Icon.shield ), ( Route.Settings, Icon.settings ) ]
         ]

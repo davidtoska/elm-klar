@@ -13,6 +13,7 @@ module Api exposing
     , submissionError
     , takeKey
     , toProblem
+    , upload
     , vatRates
     )
 
@@ -191,6 +192,33 @@ request :
     -> Cmd msg
 request =
     transport []
+
+
+{-| One file upload: `multipart/form-data`, the Idempotency-Key of the file (a retry sends the same
+one, so the same file is stored once), the language of the settings and a tracker for progress
+and for cancelling (`Http.track`, `Http.cancel`).
+-}
+upload :
+    Locale
+    ->
+        { path : String
+        , key : String
+        , parts : List Http.Part
+        , tracker : String
+        , decoder : Decoder a
+        , toMsg : Result Failure a -> msg
+        }
+    -> Cmd msg
+upload locale config =
+    Http.request
+        { method = "POST"
+        , headers = [ Http.header "Accept-Language" (Locale.toCode locale), Http.header "Idempotency-Key" config.key ]
+        , url = config.path
+        , body = Http.multipartBody config.parts
+        , expect = Http.expectStringResponse config.toMsg (resolve config.decoder)
+        , timeout = Just 60000
+        , tracker = Just config.tracker
+        }
 
 
 {-| The same in the language of the settings: `Accept-Language` is the locale's code, so a

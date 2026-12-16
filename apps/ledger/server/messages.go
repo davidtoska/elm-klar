@@ -78,6 +78,8 @@ var nbMessages = map[string]string{
 	"The email or password is not correct.":                                                       "E-postadressen eller passordet er feil.",
 	"That is not a demo user.":                                                                    "Det er ikke en demobruker.",
 	"That bank transaction does not exist.":                                                       "Banktransaksjonen finnes ikke.",
+	"That import does not exist.":                                                                 "Importen finnes ikke.",
+	"This import is not waiting to be imported.":                                                  "Denne importen venter ikke på å bli importert.",
 	"This bank transaction is already matched.":                                                   "Denne banktransaksjonen er allerede avstemt.",
 	"Choose an invoice to match.":                                                                 "Velg en faktura å avstemme mot.",
 	"That invoice does not exist.":                                                                "Fakturaen finnes ikke.",

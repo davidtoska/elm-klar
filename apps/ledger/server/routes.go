@@ -52,8 +52,16 @@ func (s *Server) routes() {
 	a.Route("POST /api/invoices/{id}/credit-note", "invoice.credit", h(creditInvoice))
 	a.Route("POST /api/invoices/{id}/payments", "payment.register", h(payInvoice))
 
-	a.Route("GET /api/bank", "bank.read", h(listBank))
-	a.Route("POST /api/bank/{id}/reconcile", "bank.reconcile", h(reconcileBank))
+	a.Route("GET /api/bank/accounts", "bank.read", h(listBankAccounts))
+	a.Route("GET /api/bank/transactions", "bank.read", h(listBank))
+	a.Route("POST /api/bank/transactions/{id}/reconcile", "bank.reconcile", h(reconcileBank))
+	a.Route("GET /api/bank/imports", "bank.read", h(listImports))
+	a.Route("GET /api/bank/imports/{id}", "bank.read", h(getImport))
+	a.Upload("POST /api/bank/imports", "bank.import", importMaxBytes+(64<<10), h(uploadImport))
+	a.Route("PUT /api/bank/imports/{id}/mapping", "bank.import", h(putImportMapping))
+	a.Route("POST /api/bank/imports/{id}/commit", "bank.import", h(commitImport))
+	a.Route("POST /api/bank/imports/{id}/discard", "bank.import", h(discardImport))
+	a.Route("GET /api/bank/sample.csv", "bank.import", h(bankSample))
 
 	a.Route("GET /api/periods", "ledger.read", h(listPeriods))
 	a.Route("POST /api/periods/{id}/request-close", "period.requestClose", h(requestClose))

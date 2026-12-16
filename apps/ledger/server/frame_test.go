@@ -124,7 +124,7 @@ func TestMigrateFromVersion2ThenEveryListAnswers200(t *testing.T) {
 	}
 	token := h.tokens["old.accountant@ledger.example"]
 	for _, path := range []string{"/api/accounts", "/api/accounts/tree", "/api/accounts/2", "/api/accounts/2/lines", "/api/accounts/tree?at=2026-12-31", "/api/journal", "/api/journal/1", "/api/customers", "/api/customers/1",
-		"/api/invoices", "/api/invoices/1", "/api/bank", "/api/periods", "/api/audit", "/api/search?q=bank", "/api/meta",
+		"/api/invoices", "/api/invoices/1", "/api/bank/transactions", "/api/bank/accounts", "/api/bank/imports", "/api/periods", "/api/audit", "/api/search?q=bank", "/api/meta",
 		"/api/reports/dashboard", "/api/reports/vat", "/api/reports/aged-receivables", "/api/reports/trial-balance"} {
 		if r := h.call(token, "GET", path, nil, ""); r.status != 200 {
 			t.Errorf("GET %s after migration: %d %v", path, r.status, r.body)

@@ -490,6 +490,16 @@ VALUES(?,'credit_note',?,?,?,?,?,'issued',?,?,?,?,?,?,?,?)`, cn, c.id, day(cnDat
 		}
 	}
 
+	// Every line is on the operating account (the column default); status and fingerprint as the
+	// migration gives an earlier line.
+	for _, q := range strings.Split(bankLegacySQL, ";") {
+		if q = strings.TrimSpace(q); q != "" {
+			if _, err := db.Exec(q); err != nil {
+				return err
+			}
+		}
+	}
+
 	// Period states: old months closed, the one before last waiting for approval.
 	closedUntil := monthStart(today).AddDate(0, -3, 0).Format("2006-01")
 	closing := monthStart(today).AddDate(0, -2, 0).Format("2006-01")
