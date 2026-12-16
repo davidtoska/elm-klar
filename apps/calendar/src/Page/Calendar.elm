@@ -117,6 +117,7 @@ type Msg
     | ContextMsg (ContextMenu.Msg String)
     | Reply Occurrence ResponseStatus
     | DeleteOccurrence Occurrence
+    | OpenPage Occurrence
     | GotReplied (Result Problem Event)
     | UndoMove Int
     | GotUndone (Result Problem Event)
@@ -511,6 +512,9 @@ update ctx msg model =
 
             else
                 ( { model | returnTo = returnTo }, Cmd.none, [ ShowDetails occ opener ] )
+
+        OpenPage occ ->
+            ( model, Cmd.none, [ Go (Occurrence.pageAddress occ) ] )
 
         LoadMore ->
             ( model, Load.more tags ctx.zoneName model, [] )

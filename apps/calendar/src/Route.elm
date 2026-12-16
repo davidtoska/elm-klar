@@ -1,10 +1,11 @@
-module Route exposing (Mode(..), Page(..), Route(..), eventsQuery, href, modeFromKey, modeKey, page, parse, title)
+module Route exposing (Mode(..), Page(..), Route(..), eventsQuery, href, modeFromKey, modeKey, navPage, page, parse, title)
 
 {-| The fragment routes of Northstar (the app is mounted under a prefix, so the
 address is a fragment): the calendar, the same calendar on a date in a view, the
-workplace, the invitations and the import page.
+workplace, the invitations, the import page, the events list and one event.
 
-An address the app does not know shows the calendar, as before.
+An address the app does not know is `NotFound`, which Main shows as the Not found page
+inside the shell. The empty address is the calendar.
 
 -}
 
@@ -21,6 +22,8 @@ type Page
     | InvitationsPage
     | ImportPage
     | EventsPage
+    | EventPage
+    | NotFoundPage
 
 
 {-| How the calendar page shows a period.
@@ -40,13 +43,33 @@ type Route
     | Invitations
     | Import
     | Events
+    | EventDetail { calendarId : String, eventId : String, at : Maybe Int }
+    | NotFound
 
 
 parse : Url -> Route
 parse url =
     case String.split "/" (fragmentPath url) of
+        [ "" ] ->
+            Home
+
+        [ "", "" ] ->
+            Home
+
         [ "", "events" ] ->
             Events
+
+        [ "", "event", calendar, event ] ->
+            case ( Url.percentDecode calendar, Url.percentDecode event ) of
+                ( Just calendarId, Just eventId ) ->
+                    if String.isEmpty calendarId || String.isEmpty eventId then
+                        NotFound
+
+                    else
+                        EventDetail { calendarId = calendarId, eventId = eventId, at = atOf url }
+
+                _ ->
+                    NotFound
 
         [ "", "workplace" ] ->
             Workplace
@@ -63,10 +86,10 @@ parse url =
                     Dated mode date
 
                 _ ->
-                    Home
+                    NotFound
 
         _ ->
-            Home
+            NotFound
 
 
 href : Route -> String
@@ -90,6 +113,22 @@ href route =
         Events ->
             "#/events"
 
+        EventDetail target ->
+            "#/event/"
+                ++ Url.percentEncode target.calendarId
+                ++ "/"
+                ++ Url.percentEncode target.eventId
+                ++ (case target.at of
+                        Just ms ->
+                            "?at=" ++ String.fromInt ms
+
+                        Nothing ->
+                            ""
+                   )
+
+        NotFound ->
+            "#/not-found"
+
 
 page : Route -> Page
 page route =
@@ -111,6 +150,28 @@ page route =
 
         Events ->
             EventsPage
+
+        EventDetail _ ->
+            EventPage
+
+        NotFound ->
+            NotFoundPage
+
+
+{-| The entry of the side navigation that stands for a page: an event belongs to the events list,
+and a page that was not found has none of its own, so the calendar stays marked.
+-}
+navPage : Page -> Page
+navPage current =
+    case current of
+        EventPage ->
+            EventsPage
+
+        NotFoundPage ->
+            CalendarPage
+
+        other ->
+            other
 
 
 {-| The title of the document for a route. The calendar adds the period it shows.
@@ -144,6 +205,12 @@ title locale route =
         Events ->
             pick "Events · Calendar" "Hendelser · Kalender"
 
+        EventDetail _ ->
+            pick "Event · Calendar" "Hendelse · Kalender"
+
+        NotFound ->
+            pick "Page not found · Calendar" "Siden finnes ikke · Kalender"
+
 
 {-| The fragment without its query: `/events?q=a` is `/events`.
 -}
@@ -164,6 +231,25 @@ eventsQuery url =
         |> String.split "?"
         |> List.drop 1
         |> String.join "?"
+
+
+{-| The `at` of the address (`#/event/a/b?at=1767000000000`): the start of the occurrence, in
+milliseconds.
+-}
+atOf : Url -> Maybe Int
+atOf url =
+    eventsQuery url
+        |> String.split "&"
+        |> List.filterMap
+            (\part ->
+                case String.split "=" part of
+                    [ "at", value ] ->
+                        String.toInt value
+
+                    _ ->
+                        Nothing
+            )
+        |> List.head
 
 
 modeOf : String -> Maybe Mode

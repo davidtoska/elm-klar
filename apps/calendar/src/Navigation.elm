@@ -29,6 +29,13 @@ keys =
 
                 EventsPage ->
                     "events"
+
+                -- Not entries of the navigation: `Route.navPage` stands another page in for them.
+                EventPage ->
+                    "event"
+
+                NotFoundPage ->
+                    "not-found"
         )
         [ CalendarPage, EventsPage, WorkplacePage, InvitationsPage, ImportPage ]
 

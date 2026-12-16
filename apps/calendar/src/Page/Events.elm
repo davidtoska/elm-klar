@@ -43,6 +43,7 @@ import Klar.SavedViews as SavedViews exposing (SavedView)
 import Klar.ServerList as ServerList
 import Klar.Table as Table
 import Klar.Theme as Theme
+import Route
 import Time
 import WriteKey
 
@@ -404,7 +405,12 @@ columns ctx =
     in
     [ text "start" (Copy.start l) (startText l ctx)
     , text "end" (Copy.end l) (endText l ctx)
-    , text "title" (Copy.title l) (.occurrence >> .title)
+    , Table.link (Table.columnId "title")
+        (Copy.title l)
+        { text = .occurrence >> .title
+        , target = \row -> Link.internal (Route.href (Route.EventDetail { calendarId = row.occurrence.calendarId, eventId = row.occurrence.eventId, at = Just row.occurrence.startMs }))
+        }
+        []
     , text "calendar" (Copy.calendar l) .calendar
     , text "organizer" (Copy.organiser l) (.occurrence >> .organizer)
     , text "room" (Copy.room l) (.occurrence >> .hasRoom >> Copy.yes l)

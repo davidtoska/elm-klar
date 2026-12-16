@@ -45,6 +45,7 @@ type Out
     | Answer Event ResponseStatus
     | ModalClosed
     | Deleted
+    | Go String
 
 
 {-| The language a page writes in.

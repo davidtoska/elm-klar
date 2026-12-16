@@ -368,7 +368,7 @@ view ctx model =
             (\key ->
                 case List.filter (\o -> o.key == key) occurrences of
                     occ :: _ ->
-                        RowMenu.items { open = OpenOccurrence, reply = Reply, delete = DeleteOccurrence } occ
+                        RowMenu.items { open = OpenOccurrence, openPage = OpenPage, reply = Reply, delete = DeleteOccurrence } occ
 
                     [] ->
                         []

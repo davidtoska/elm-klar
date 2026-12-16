@@ -10,7 +10,9 @@ module Occurrence exposing
     , isHoliday
     , isLocked
     , monthName
+    , pageAddress
     , rule
+    , ruleFrom
     , timeRange
     , title
     , toGridEvent
@@ -37,6 +39,7 @@ import Klar.Locale as Locale
 import Klar.Recurrence as Recurrence
 import Klar.Theme as Theme
 import Klar.TimeGrid as TimeGrid
+import Route
 import Time
 import Zone
 
@@ -78,7 +81,29 @@ does not know (`WKST`, the time of an `UNTIL`) are dropped first.
 -}
 rule : Event -> Maybe Recurrence.Rule
 rule event =
-    event.recurrence
+    ruleFrom (startDate event.start) event.recurrence
+
+
+{-| The address of the page of an occurrence (`#/event/<calendar>/<event>?at=<start>`). A served
+occurrence knows which calendar the event is really in (an invitation is in the organiser's).
+-}
+pageAddress : Occurrence -> String
+pageAddress occ =
+    Route.href
+        (Route.EventDetail
+            { calendarId = occ.served |> Maybe.map .calendarId |> Maybe.withDefault occ.calendar.id
+            , eventId = occ.served |> Maybe.map .eventId |> Maybe.withDefault occ.event.id
+            , at = occ.served |> Maybe.map .startMs
+            }
+        )
+
+
+{-| The same for the recurrence lines of an event that starts on `start`: the event page
+reads them from the server's answer, with no `Event` at hand.
+-}
+ruleFrom : Date -> List String -> Maybe Recurrence.Rule
+ruleFrom start lines =
+    lines
         |> List.filter (String.startsWith "RRULE:")
         |> List.head
         |> Maybe.andThen
@@ -95,10 +120,10 @@ rule event =
                                 part
                         )
                     |> String.join ";"
-                    |> Recurrence.fromRRule { start = startDate event.start }
+                    |> Recurrence.fromRRule { start = start }
                     |> Result.toMaybe
             )
-        |> Maybe.map (Recurrence.withExceptions (exdates event))
+        |> Maybe.map (Recurrence.withExceptions (exdatesOf lines))
 
 
 {-| The dates of the `EXDATE` lines (`EXDATE;TZID=Europe/Oslo:20261103T090000`,
@@ -106,7 +131,12 @@ rule event =
 -}
 exdates : Event -> List Date
 exdates event =
-    event.recurrence
+    exdatesOf event.recurrence
+
+
+exdatesOf : List String -> List Date
+exdatesOf lines =
+    lines
         |> List.filter (String.startsWith "EXDATE")
         |> List.concatMap
             (\line ->

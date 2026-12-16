@@ -24,6 +24,7 @@ type Msg
     = ModalMsg Modal.Msg
     | Edit Occurrence
     | Delete Occurrence
+    | OpenPage Occurrence
     | Respond Event ResponseStatus
 
 
@@ -94,10 +95,17 @@ update msg model =
         Delete occ ->
             ( model, Cmd.none, [ AskDeleteEvent occ ] )
 
+        OpenPage occ ->
+            let
+                ( next, cmd ) =
+                    close model
+            in
+            ( next, cmd, [ Go (Occurrence.pageAddress occ) ] )
+
         Respond event status ->
             ( model, Cmd.none, [ Answer event status ] )
 
 
 view : Model -> Overlay Msg
 view model =
-    EventDetails.view { modal = model.modal, onModal = ModalMsg, onDelete = Delete, onEdit = Edit, onRespond = Respond } model.shown
+    EventDetails.view { modal = model.modal, onModal = ModalMsg, onDelete = Delete, onEdit = Edit, onOpenPage = OpenPage, onRespond = Respond } model.shown

@@ -347,10 +347,28 @@ test('a day header of the week opens that day', { timeout: 120000 }, async () =>
 });
 
 const agendaRow = title => `[...document.querySelectorAll('[id^="agenda-row-"]')].find(e => e.textContent.includes(${JSON.stringify(title)}))`;
+// Right-clicks the element and waits for the context menu. Under load the row can be redrawn (a poll
+// answer, the end of a scroll) between measuring it and the press, so the press lands beside it and
+// no menu opens: look again at where the row is now and press again, until the menu is there.
 async function rightClick(elementExpression) {
-  const at = await page.evaluate(`(() => { const e = ${elementExpression}; e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
-  await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...at, button: 'right', buttons: 2, clickCount: 1 });
-  await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at, button: 'right', buttons: 0, clickCount: 1 });
+  const menuOpen = '!!document.querySelector("[role=menu] [role=menuitem]")';
+  for (let attempt = 0; attempt < 5; attempt++) {
+    await page.wait(`!!(${elementExpression})`, 'the element to right-click');
+    const at = await page.evaluate(`(async () => {
+      const frame = () => new Promise(r => requestAnimationFrame(() => r()));
+      const e = ${elementExpression}; e.scrollIntoView({ block: 'center' });
+      await frame(); await frame();
+      const r = (${elementExpression}).getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    })()`);
+    await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...at, button: 'right', buttons: 2, clickCount: 1 });
+    await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at, button: 'right', buttons: 0, clickCount: 1 });
+    for (let i = 0; i < 10; i++) {
+      if (await page.evaluate(menuOpen)) return;
+      await page.evaluate('new Promise(r => setTimeout(r, 100))');
+    }
+  }
+  await page.wait(menuOpen, 'the context menu');
 }
 
 test('agenda: a right-click on a row opens Open and Delete; Delete asks and removes the event; Load 30 more days adds the next month', { timeout: 240000 }, async () => {
@@ -364,7 +382,13 @@ test('agenda: a right-click on a row opens Open and Delete; Delete asks and remo
   await rightClick(agendaRow('N8 Agenda row'));
   await page.wait('!!document.querySelector("[role=menu]")', 'the context menu');
   const labels = await page.evaluate('[...document.querySelectorAll("[role=menu] [role=menuitem]")].map(e => e.textContent.trim())');
-  assert.deepEqual(labels, ['Open', 'Delete']);
+  assert.deepEqual(labels, ['Open', 'Open event page', 'Delete']);
+  // N8c: the menu leads to the page of the event, and Back returns to the same agenda.
+  await page.click('[role=menu] [role=menuitem]', 'Open event page');
+  await page.wait('location.hash.startsWith("#/event/") && document.querySelector("h1")?.textContent === "Event" && document.body.innerText.includes("N8 Agenda row")', 'the event page from the agenda');
+  await page.evaluate('history.back()');
+  await page.wait(`location.hash === "#/agenda/2026-12-14" && !!(${agendaRow('N8 Agenda row')})`, 'the agenda again after Back');
+  await rightClick(agendaRow('N8 Agenda row'));
   await page.click('[role=menu] [role=menuitem]', 'Open');
   await page.wait('!!document.querySelector("[role=dialog]") && document.querySelector("[role=dialog]").textContent.includes("N8 Agenda row")', 'the details');
   await page.key('Escape');
@@ -420,6 +444,9 @@ const eventsApi = query => page.evaluate(`fetch('api/events?${query}').then(r =>
 const firstCells = () => page.evaluate(`[...document.querySelectorAll('${eventRows} td')].slice(0, 12).map(c => c.textContent.trim()).join('|')`);
 
 test('C4 events list: search, sort, filter, page 2, reload; the count equals the API total', { timeout: 240000 }, async () => {
+  // The 401s of requests that were in flight when J16 and J17 signed out were judged by those cases (they allow them);
+  // from here the errors are the ones this case causes.
+  page.errors.splice(0, page.errors.length);
   const day = await dayOfShownWeek(2);
   for (const [title, from, to] of [['=N8b First', '10:00', '11:00'], ['N8b Second', '10:30', '11:30'], ['N8b Zebra', '15:00', '16:00']]) {
     await page.evaluate(`fetch('calendar/v3/calendars/primary/events', { method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -498,6 +525,101 @@ test('C15 events CSV: the file follows the filters and a title that starts with 
   assert.equal(text.trim().split('\n').length, 4, 'a header and the three rows');
   assert.ok(text.includes("'=N8b First"), 'the formula is guarded');
   assert.ok(!/(^|,)=/m.test(text), 'no cell starts with =');
+});
+
+// N8c: the event page, the pattern for detail pages. C2 with an event address, the guests
+// through VirtualList, Private for Cleo, Not found, the rule in both languages.
+const eventPageHash = (calendar, id) => `#/event/${encodeURIComponent(calendar)}/${encodeURIComponent(id)}`;
+const onEventPage = (text) => `location.hash.startsWith("#/event/") && document.querySelector("h1")?.textContent === "Event" && document.body.innerText.includes(${JSON.stringify(text)})`;
+
+test('N8c event page: reached from the list, the rule and the guests are drawn, Back keeps the list query, and the address survives sign-in (C2)', { timeout: 300000 }, async () => {
+  assert.equal(await post('calendar/v3/calendars/primary/events', { summary: 'N8c Review', description: 'The **agenda** is short.',
+    recurrence: ['RRULE:FREQ=WEEKLY;BYDAY=WE;COUNT=6'], attendees: [{ email: 'cleo@example.com' }, { email: 'bob@example.com' }],
+    start: { dateTime: '2026-12-16T09:30:00', timeZone: 'Europe/Oslo' }, end: { dateTime: '2026-12-16T10:30:00', timeZone: 'Europe/Oslo' } }), 200);
+  const review = await eventByTitle('N8c Review');
+
+  // From the list: the title is a link; Back returns to the list with its query.
+  await goEvents('#/events?search=N8c');
+  await page.wait(`document.querySelectorAll('${eventRows}').length > 0`, 'the rows for N8c');
+  await page.click(`${eventRows} a`, 'N8c Review');
+  await page.wait(onEventPage('N8c Review'), 'the event page from the list');
+  assert.equal(await page.evaluate('document.querySelectorAll("h1").length'), 1, 'one h1');
+  await page.wait('/Weekly on Wednesday/.test(document.body.innerText)', 'the rule in words');
+  await page.wait('document.body.innerText.includes("Going 1") && document.body.innerText.includes("Awaiting reply 2")', 'the tally');
+  assert.ok(await page.evaluate('document.body.innerText.includes("cleo@example.com") || document.body.innerText.includes("Cleo")'), 'the guests are listed');
+  assert.ok(await page.evaluate('document.body.innerText.includes("The agenda is short.")'), 'the description as Markdown');
+  assert.deepEqual(await checkPage(), [], 'event page checks');
+  await page.click('[role=tab]', 'History');
+  await page.wait('document.body.innerText.includes("Nothing has been changed on this event.")', 'the empty history');
+  await page.evaluate('history.back()');
+  await page.wait('location.hash.startsWith("#/events") && location.hash.includes("search=N8c") && document.querySelectorAll(\'' + eventRows + '\').length > 0', 'the list with its query after Back');
+
+  // The rule in Norwegian, then English again.
+  await page.evaluate(`location.hash = ${JSON.stringify(eventPageHash('ada@example.com', review.id))}`);
+  await page.wait(onEventPage('N8c Review'), 'the event page by its address');
+  await chooseFromUserMenu('Norsk bokmål');
+  await page.wait('document.querySelector("h1")?.textContent === "Hendelse" && !/Weekly/.test(document.body.innerText) && /onsdag/i.test(document.body.innerText)', 'the page and the rule in Norwegian');
+  assert.deepEqual(await checkPage(), [], 'Norwegian event page checks');
+  await chooseFromUserMenu('English');
+  await page.wait('document.querySelector("h1")?.textContent === "Event"', 'English again');
+
+  // C2: the address opened signed out comes back after sign-in.
+  await page.click('button', 'Sign out');
+  await page.wait('!!document.querySelector("#auth-email")', 'the sign-in form');
+  const address = `${app.url}/?c2${eventPageHash('ada@example.com', review.id)}`;
+  await open(address);
+  await page.wait('!!document.querySelector("#auth-email")', 'the sign-in form on the event address');
+  await page.click('button', 'Ada Lovelace (ada@example.com)');
+  await page.wait(onEventPage('N8c Review'), 'the event page after sign-in');
+  assert.equal(await page.evaluate('location.hash'), eventPageHash('ada@example.com', review.id), 'the address is the same');
+  assert.deepEqual(problems(/./), []);
+});
+
+test('N8c event page: 240 guests are drawn through a virtual list and the page passes the checks', { timeout: 240000 }, async () => {
+  const guests = Array.from({ length: 240 }, (_, i) => ({ email: `employee${String(i + 1).padStart(4, '0')}@example.test` }));
+  assert.equal(await post('calendar/v3/calendars/primary/events', { summary: 'N8c All-hands', attendees: guests,
+    start: { dateTime: '2026-12-17T14:00:00', timeZone: 'Europe/Oslo' }, end: { dateTime: '2026-12-17T15:00:00', timeZone: 'Europe/Oslo' } }), 200);
+  const hands = await eventByTitle('N8c All-hands');
+  await page.evaluate(`location.hash = ${JSON.stringify(eventPageHash('ada@example.com', hands.id))}`);
+  await page.wait(onEventPage('N8c All-hands'), 'the event page');
+  await page.wait('document.body.innerText.includes("241 guests")', 'the number of guests');
+  await page.wait('document.querySelectorAll(\'ul[aria-label="Guests"] li\').length > 0', 'the guest rows');
+  const drawn = await page.evaluate('document.querySelectorAll(\'ul[aria-label="Guests"] li\').length');
+  assert.ok(drawn > 0 && drawn < 100, `only the rows in view are on the page (${drawn})`);
+  assert.deepEqual(await checkPage(), [], 'the checks with 240 guests');
+  assert.deepEqual(problems(/./), []);
+});
+
+test('N8c event page: Cleo reads Private for a private event, and an event without a role and an unknown address are Not found with one h1', { timeout: 300000 }, async () => {
+  const calendars = await page.evaluate(`fetch('calendar/v3/users/me/calendarList').then(r => r.json())`);
+  const team = calendars.items.find(c => c.summary === 'Warehouse team');
+  const secret = (await page.evaluate(`fetch('calendar/v3/calendars/${encodeURIComponent(team.id)}/events?q=J16%20Secret').then(r => r.json())`)).items[0];
+  assert.ok(secret, 'the private event of J16');
+  const plain = await eventByTitle('J1 Supplier review');
+  await page.evaluate('location.hash = "#/"');
+  await page.wait(signedInSelector, 'the calendar');
+  await signInAs('Cleo Berg', 'cleo@example.com');
+  await page.evaluate(`location.hash = ${JSON.stringify(eventPageHash(team.id, secret.id))}`);
+  await page.wait(onEventPage('Private'), 'the private event page');
+  assert.equal(await page.evaluate('document.body.innerText.includes("J16 Secret")'), false, 'the title is not on the page');
+  assert.equal(await page.evaluate('document.querySelectorAll("[role=tab]").length'), 0, 'no tabs, no guests, no history');
+  const raw = await page.evaluate(`fetch('api/events/${encodeURIComponent(team.id)}/${encodeURIComponent(secret.id)}').then(r => r.text())`);
+  assert.equal(raw.includes('J16 Secret'), false, 'the API does not leak the title');
+  assert.deepEqual(await checkPage(), [], 'the private page checks');
+
+  for (const hash of [eventPageHash('ada@example.com', plain.id), eventPageHash(team.id, 'nothing-here'), '#/nowhere']) {
+    await page.evaluate(`location.hash = ${JSON.stringify(hash)}`);
+    await page.wait('document.body.innerText.includes("Page not found")', `Not found at ${hash}`);
+    assert.equal(await page.evaluate('document.querySelectorAll("h1").length'), 1, `one h1 at ${hash}`);
+    assert.deepEqual(await checkPage(), [], `Not found checks at ${hash}`);
+  }
+  // The 404s of the API are what these pages are for.
+  page.errors.splice(0, page.errors.length);
+  assert.equal(await page.evaluate('document.body.innerText.includes("J1 Supplier")'), false, 'nothing of the other event');
+  await page.click('a', 'Go to the calendar');
+  await page.wait('location.hash === "#/" && !!document.querySelector("#create-event")', 'the calendar again');
+  await signInAs('Ada Lovelace', 'ada@example.com');
+  assert.deepEqual(problems(/./), []);
 });
 
 // First parts of C9 and C10: the language and the mode chosen in the user menu are kept on

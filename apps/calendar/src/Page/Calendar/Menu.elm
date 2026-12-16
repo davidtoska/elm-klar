@@ -12,6 +12,7 @@ import Occurrence exposing (Occurrence)
 
 items :
     { open : Occurrence -> msg
+    , openPage : Occurrence -> msg
     , reply : Occurrence -> ResponseStatus -> msg
     , delete : Occurrence -> msg
     }
@@ -33,7 +34,9 @@ items config occ =
         reply label status =
             Menu.item label (config.reply occ status)
     in
-    [ Menu.item "Open" (config.open occ) |> Menu.withIcon Icon.externalLink ]
+    [ Menu.item "Open" (config.open occ) |> Menu.withIcon Icon.externalLink
+    , Menu.item "Open event page" (config.openPage occ) |> Menu.withIcon Icon.fileText
+    ]
         ++ (if invited && not organiser then
                 [ Menu.separator
                 , Menu.heading "Reply"

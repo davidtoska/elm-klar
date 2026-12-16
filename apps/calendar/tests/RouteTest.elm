@@ -30,7 +30,11 @@ allModes =
 
 routes : List Route
 routes =
-    [ Home, Workplace, Invitations, Import, Events ] ++ List.map (\mode -> Dated mode day) allModes
+    [ Home, Workplace, Invitations, Import, Events, NotFound ]
+        ++ List.map (\mode -> Dated mode day) allModes
+        ++ [ EventDetail { calendarId = "olga@example.org", eventId = "ev 1/odd", at = Nothing }
+           , EventDetail { calendarId = "team/ops", eventId = "abc123", at = Just 1767000000000 }
+           ]
 
 
 fragmentOf : Route -> String
@@ -51,10 +55,22 @@ suite =
             )
         , test "the week of a date" <|
             \_ -> Route.parse (at "/week/2027-03-22") |> Expect.equal (Dated WeekMode day)
-        , test "an unknown address shows the calendar" <|
-            \_ -> Route.parse (at "/nowhere") |> Expect.equal Home
-        , test "a date that does not exist shows the calendar" <|
-            \_ -> Route.parse (at "/week/2027-13-45") |> Expect.equal Home
+        , test "an unknown address is not found" <|
+            \_ -> Route.parse (at "/nowhere") |> Expect.equal NotFound
+        , test "a date that does not exist is not found" <|
+            \_ -> Route.parse (at "/week/2027-13-45") |> Expect.equal NotFound
+        , test "an event address with an occurrence" <|
+            \_ ->
+                Route.parse (at "/event/olga%40example.org/abc?at=1767000000000")
+                    |> Expect.equal (EventDetail { calendarId = "olga@example.org", eventId = "abc", at = Just 1767000000000 })
+        , test "an event address without a calendar or an event is not found" <|
+            \_ ->
+                List.map (\fragment -> Route.parse (at fragment)) [ "/event", "/event/a", "/event//b", "/event/a/", "/event/a/b/c" ]
+                    |> Expect.equal (List.repeat 5 NotFound)
+        , test "the empty address and the root are the calendar" <|
+            \_ -> List.map (\fragment -> Route.parse (at fragment)) [ "", "/" ] |> Expect.equal [ Home, Home ]
+        , test "an event belongs to the events entry of the navigation" <|
+            \_ -> List.map Route.navPage [ Route.EventPage, Route.NotFoundPage, Route.EventsPage ] |> Expect.equal [ Route.EventsPage, Route.CalendarPage, Route.EventsPage ]
         , test "no fragment shows the calendar" <|
             \_ ->
                 Route.parse { protocol = Url.Http, host = "localhost", port_ = Nothing, path = "/", query = Nothing, fragment = Nothing }
@@ -62,6 +78,6 @@ suite =
         , test "every route belongs to a page" <|
             \_ ->
                 List.map Route.page routes
-                    |> List.all (\page -> List.member page [ Route.CalendarPage, Route.WorkplacePage, Route.InvitationsPage, Route.ImportPage, Route.EventsPage ])
+                    |> List.all (\page -> List.member page [ Route.CalendarPage, Route.WorkplacePage, Route.InvitationsPage, Route.ImportPage, Route.EventsPage, Route.EventPage, Route.NotFoundPage ])
                     |> Expect.equal True
         ]

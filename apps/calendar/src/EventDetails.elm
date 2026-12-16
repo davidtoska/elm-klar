@@ -4,6 +4,7 @@ module EventDetails exposing (view)
 with the actions the person may take on it.
 -}
 
+import Copy.Event as Copy
 import Gcal exposing (AccessRole(..), Event, ResponseStatus(..))
 import Html exposing (Html)
 import Html.Attributes as Attr
@@ -30,6 +31,7 @@ view :
     , onModal : Modal.Msg -> msg
     , onDelete : Occurrence -> msg
     , onEdit : Occurrence -> msg
+    , onOpenPage : Occurrence -> msg
     , onRespond : Event -> ResponseStatus -> msg
     }
     -> Maybe Occurrence
@@ -61,6 +63,10 @@ view config details =
                 editable =
                     Gcal.canEdit occ.calendar && not isGuest && not busyOnly
 
+                openPage =
+                    Button.view [ Button.ghost, Button.icon Icon.externalLink, Button.onClick (config.onOpenPage occ), Button.id "details-open-page" ]
+                        (Copy.openPage Locale.en)
+
                 line icon content =
                     Layout.row [ Layout.gap 2, Layout.alignStart ]
                         [ Html.span [ Attr.style "color" "var(--klar-text-muted)", Attr.style "padding-top" "2px" ] [ Icon.view icon ]
@@ -71,14 +77,16 @@ view config details =
                 [ Modal.subtitle (Format.dateLong Locale.en occ.date ++ " · " ++ Occurrence.timeRange occ)
                 , Modal.medium
                 , Modal.footerStart
-                    (if editable then
-                        [ Button.view [ Button.danger, Button.ghost, Button.icon Icon.trash, Button.onClick (config.onDelete occ), Button.id "details-delete" ] "Delete" ]
+                    (openPage
+                        :: (if editable then
+                                [ Button.view [ Button.danger, Button.ghost, Button.icon Icon.trash, Button.onClick (config.onDelete occ), Button.id "details-delete" ] "Delete" ]
 
-                     else if isGuest then
-                        [ Button.view [ Button.ghost, Button.icon Icon.trash, Button.onClick (config.onRespond event Declined), Button.id "details-delete" ] "Remove (declines)" ]
+                            else if isGuest then
+                                [ Button.view [ Button.ghost, Button.icon Icon.trash, Button.onClick (config.onRespond event Declined), Button.id "details-delete" ] "Remove (declines)" ]
 
-                     else
-                        []
+                            else
+                                []
+                           )
                     )
                 , Modal.footer
                     (if editable then

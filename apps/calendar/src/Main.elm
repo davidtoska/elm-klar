@@ -36,10 +36,12 @@ import Klar.Toast as Toast
 import Navigation
 import Page.Calendar as Calendar
 import Page.Calendar.View as CalendarView
+import Page.Event as EventDetailPage
 import Page.Events as Events
 import Page.Import as Import
 import Page.Invitations as Invitations
 import Page.SignIn as SignIn
+import Page.Status as Status
 import Preferences
 import Route exposing (Page(..), Route(..))
 import Time
@@ -119,6 +121,7 @@ type alias Model =
     , import_ : Import.Model
     , events : Events.Model
     , eventsQuery : String
+    , eventPage : EventDetailPage.Model
     }
 
 
@@ -134,7 +137,7 @@ init flags url key =
         ( clock, clockCmd ) =
             Clock.init
     in
-    ( { shell = AppShell.init { id = "app-shell", key = key, url = url } |> AppShell.setPage (Navigation.entries 0) page
+    ( { shell = AppShell.init { id = "app-shell", key = key, url = url } |> AppShell.setPage (Navigation.entries 0) (Route.navPage page)
       , page = page
       , route = route
       , key = key
@@ -158,6 +161,7 @@ init flags url key =
       , import_ = Import.init
       , events = Events.init
       , eventsQuery = Route.eventsQuery url
+      , eventPage = EventDetailPage.init
       }
     , Cmd.batch [ Cmd.map ClockMsg clockCmd, Api.me GotMe, Api.config GotConfig ]
     )
@@ -190,6 +194,7 @@ type Msg
     | DialogsMsg Dialogs.Msg
     | ImportMsg Import.Msg
     | EventsMsg Events.Msg
+    | EventMsg EventDetailPage.Msg
     | ShortcutMsg Shortcut.Msg
 
 
@@ -218,7 +223,7 @@ update msg model =
                                 _ ->
                                     model.calendar
                     in
-                    ( { model | calendar = calendar, page = page, route = route, eventsQuery = Route.eventsQuery url, shell = AppShell.setPage (Navigation.entries (inviteCount model)) page shell }
+                    ( { model | calendar = calendar, page = page, route = route, eventsQuery = Route.eventsQuery url, shell = AppShell.setPage (Navigation.entries (inviteCount model)) (Route.navPage page) shell }
                     , Cmd.batch
                         [ Cmd.map ShellMsg cmd
                         , if not (isSignedIn model) then
@@ -230,17 +235,14 @@ update msg model =
                           else if page == InvitationsPage then
                             loadInvites model
 
-                          else if page == EventsPage then
-                            Cmd.none
-
                           else
                             Cmd.none
                         ]
                     )
                         |> andThen
                             (\next ->
-                                if page == EventsPage && isSignedIn next then
-                                    enterEvents (model.page == EventsPage) next
+                                if isSignedIn next then
+                                    enterRoute (model.page == EventsPage) next
 
                                 else
                                     ( next, Cmd.none )
@@ -314,6 +316,7 @@ update msg model =
                 , people = []
                 , work = Work.init (Work.session model.work + 1)
                 , events = Events.init
+                , eventPage = EventDetailPage.init
               }
             , Cmd.none
             )
@@ -361,7 +364,7 @@ update msg model =
                 next =
                     { model | invites = Remote.fromResult result }
             in
-            ( { next | shell = AppShell.setPage (Navigation.entries (inviteCount next)) model.page model.shell }, Cmd.none )
+            ( { next | shell = AppShell.setPage (Navigation.entries (inviteCount next)) (Route.navPage model.page) model.shell }, Cmd.none )
 
         Reload ->
             reloadAll model
@@ -387,6 +390,10 @@ update msg model =
         EventsMsg inner ->
             withContext model
                 (\ctx -> Events.update ctx model.key inner model.events |> lift (\s -> { model | events = s }) EventsMsg)
+
+        EventMsg inner ->
+            EventDetailPage.update inner model.eventPage
+                |> Tuple.mapBoth (\s -> { model | eventPage = s }) (Cmd.map EventMsg)
 
         ImportMsg inner ->
             withContext model
@@ -519,6 +526,9 @@ applyOut out model =
         SignedInAs user ->
             signedIn user model
 
+        Go address ->
+            ( model, Nav.pushUrl model.key address )
+
         EntryChanged entry ->
             ( { model | calendar = Calendar.replaceEntry entry model.calendar }, Cmd.none )
 
@@ -564,11 +574,7 @@ signedIn user model =
     )
         |> andThen
             (\next ->
-                if next.page == EventsPage then
-                    enterEvents False next
-
-                else
-                    ( next, Cmd.none )
+                enterRoute False next
             )
 
 
@@ -581,6 +587,47 @@ choosePreference : Settings.Settings -> Model -> ( Model, Cmd Msg )
 choosePreference settings model =
     Preferences.choose (prefConfig model) settings model.preferences
         |> Tuple.mapFirst (\p -> { model | settings = settings, preferences = p })
+
+
+{-| The page of a route that asks the server for its own data was opened by an address, or by
+signing in on it: the events list, or one event.
+-}
+enterRoute : Bool -> Model -> ( Model, Cmd Msg )
+enterRoute alreadyThere model =
+    case ( model.page, model.route ) of
+        ( EventsPage, _ ) ->
+            enterEvents alreadyThere model
+
+        ( EventPage, Route.EventDetail target ) ->
+            EventDetailPage.enter target model.eventPage
+                |> Tuple.mapBoth (\s -> { model | eventPage = s }) (Cmd.map EventMsg)
+
+        _ ->
+            ( model, Cmd.none )
+
+
+{-| The permission a page needs that the person lacks, once the session has said what they have.
+-}
+missingPermission : Model -> Maybe String
+missingPermission model =
+    case model.page of
+        EventsPage ->
+            lacking "calendar.read" model
+
+        EventPage ->
+            lacking "calendar.read" model
+
+        _ ->
+            Nothing
+
+
+lacking : String -> Model -> Maybe String
+lacking permission model =
+    if List.isEmpty model.permissions || List.member permission model.permissions then
+        Nothing
+
+    else
+        Just permission
 
 
 {-| The events list was opened by an address, or by signing in on it.
@@ -681,14 +728,23 @@ viewShell user model =
         , AppShell.shortcuts (Shortcut.listen ShortcutMsg (calendarShortcuts model) model.shortcuts)
         , AppShell.overlays (List.map (Overlay.map DialogsMsg) (Dialogs.overlays ctx model.dialogs) ++ [ Toast.view ToastMsg [] model.toasts ])
         ]
-        [ case model.page of
-            CalendarPage ->
+        [ case ( missingPermission model, model.page ) of
+            ( Just permission, _ ) ->
+                Status.noAccess ctx permission
+
+            ( Nothing, NotFoundPage ) ->
+                Status.notFound ctx
+
+            ( Nothing, EventPage ) ->
+                EventDetailPage.view ctx model.eventPage |> Html.map EventMsg
+
+            ( Nothing, CalendarPage ) ->
                 CalendarView.view ctx model.calendar |> Html.map CalendarMsg
 
-            WorkplacePage ->
+            ( Nothing, WorkplacePage ) ->
                 Work.viewWorkplace model.work |> Html.map WorkMsg
 
-            InvitationsPage ->
+            ( Nothing, InvitationsPage ) ->
                 Invitations.view ctx
                     { invites = model.invites
                     , inbox = Work.viewInbox model.work |> Html.map WorkMsg
@@ -696,10 +752,10 @@ viewShell user model =
                     , onRetry = Reload
                     }
 
-            EventsPage ->
+            ( Nothing, EventsPage ) ->
                 Events.view ctx model.events |> Html.map EventsMsg
 
-            ImportPage ->
+            ( Nothing, ImportPage ) ->
                 Import.viewPage ctx
                     { google = Work.viewGoogle model.work |> Html.map WorkMsg
                     , import_ = model.import_
