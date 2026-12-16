@@ -47,6 +47,7 @@ type MyTab
 
 type Route
     = BacklogRoute
+    | ProjectBacklogRoute
     | MyRoute MyTab
     | ViewsRoute
     | DashboardRoute
@@ -83,6 +84,7 @@ parser =
     Parser.oneOf
         [ Parser.map BacklogRoute Parser.top
         , Parser.map BacklogRoute (Parser.s "issues")
+        , Parser.map ProjectBacklogRoute (Parser.s "backlog")
         , Parser.map (MyRoute MyAssigned) (Parser.s "my")
         , Parser.map (MyRoute MyReported) (Parser.s "my" </> Parser.s "reported")
         , Parser.map (MyRoute MyWatching) (Parser.s "my" </> Parser.s "watching")
@@ -117,6 +119,9 @@ href route =
     case route of
         BacklogRoute ->
             "/issues"
+
+        ProjectBacklogRoute ->
+            "/backlog"
 
         MyRoute MyAssigned ->
             "/my"
@@ -216,6 +221,9 @@ title : Locale -> Route -> String
 title l route =
     case route of
         BacklogRoute ->
+            Copy.backlog l
+
+        ProjectBacklogRoute ->
             Copy.backlog l
 
         MyRoute _ ->

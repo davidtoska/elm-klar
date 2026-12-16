@@ -28,6 +28,7 @@ import Json.Encode as E
 import Klar.AppShell as AppShell
 import Klar.LeaveGuard as LeaveGuard
 import Navigation exposing (Entry(..))
+import Page.Backlog as Backlog
 import Page.Board as Board
 import Page.Dashboard as Dashboard
 import Page.Issue as Issue
@@ -135,6 +136,9 @@ enterRoute model0 =
 
         SprintsRoute target ->
             into SprintsMsg (\p s -> { s | sprints = Just p }) model (Sprints.init ctx target)
+
+        ProjectBacklogRoute ->
+            into BacklogMsg (\p s -> { s | backlog = Just p }) model (Backlog.init ctx)
 
         DashboardRoute ->
             into DashboardMsg (\p s -> { s | dashboard = Just p }) model Dashboard.init

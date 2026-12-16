@@ -13,6 +13,7 @@ routes : List ( String, Route )
 routes =
     -- ROUTES-BEGIN
     [ ( "/issues", BacklogRoute )
+    , ( "/backlog", ProjectBacklogRoute )
     , ( "/my", MyRoute MyAssigned )
     , ( "/my/reported", MyRoute MyReported )
     , ( "/my/watching", MyRoute MyWatching )

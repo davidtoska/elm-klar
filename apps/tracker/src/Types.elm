@@ -31,6 +31,7 @@ import Klar.Settings as Settings exposing (Settings)
 import Klar.Shortcut as Shortcut
 import Klar.ShortcutHelp as ShortcutHelp
 import Navigation exposing (Entry)
+import Page.Backlog as Backlog
 import Page.Board as Board
 import Page.Dashboard as Dashboard
 import Page.Issue as Issue
@@ -116,6 +117,7 @@ type Msg
     | ProjectsMsg Projects.Msg
     | SprintsMsg SprintsT.Msg
     | BoardMsg Board.Msg
+    | BacklogMsg Backlog.Msg
     | DashboardMsg Dashboard.Msg
     | LogsMsg Logs.Msg
     | SettingsMsg PageSettings.Msg

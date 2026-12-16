@@ -23,6 +23,7 @@ import Klar.SideNav as SideNav
 import Klar.Spinner as Spinner
 import Klar.Theme as Theme
 import Navigation
+import Page.Backlog as Backlog
 import Page.Board as Board
 import Page.Dashboard as Dashboard
 import Page.Issue as Issue
@@ -144,6 +145,9 @@ pageView ctx model =
 
         SprintsRoute _ ->
             pageOr pages.sprints (Sprints.view ctx >> Html.map SprintsMsg)
+
+        ProjectBacklogRoute ->
+            pageOr pages.backlog (Backlog.view ctx >> Html.map BacklogMsg)
 
         DashboardRoute ->
             pageOr pages.dashboard (Dashboard.view ctx.settings >> Html.map DashboardMsg)

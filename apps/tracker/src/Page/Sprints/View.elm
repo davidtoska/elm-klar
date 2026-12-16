@@ -39,6 +39,7 @@ import Klar.Text as Text
 import Klar.TextArea as TextArea
 import Klar.TextInput as TextInput
 import Klar.Theme as Theme
+import Page.Sprints.Plan as Plan
 import Page.Sprints.Types exposing (Model, Msg(..), fields, form)
 import Route exposing (SprintsTarget(..))
 
@@ -216,7 +217,7 @@ detailBody settings isAdmin model sprint =
             isAdmin && sprint.state /= "closed"
 
         planned =
-            Remote.toMaybe model.inSprint |> Maybe.map .total |> Maybe.withDefault sprint.issueCount
+            sprint.issueCount
     in
     [ Card.view [ Card.title (Copy.sprintSummary l) ]
         [ Layout.stack [ Layout.gap 4 ]
@@ -247,21 +248,7 @@ detailBody settings isAdmin model sprint =
             ]
         ]
     , Card.view [ Card.title (Copy.inSprint l) ]
-        (RemoteView.view [ RemoteView.id "sprint-issues-remote", RemoteView.onRetry Reload, RemoteView.settings settings ]
-            model.inSprint
-            (\_ ->
-                [ sprintIssues settings editable model ]
-            )
-        )
-    , if editable then
-        Card.view [ Card.title (Copy.backlogCandidates l) ]
-            (RemoteView.view [ RemoteView.id "sprint-candidates-remote", RemoteView.onRetry Reload, RemoteView.settings settings ]
-                model.candidates
-                (\_ -> [ candidateIssues settings model ])
-            )
-
-      else
-        Html.text ""
+        [ Html.map PlanMsg (Plan.view settings editable sprint model.plan) ]
     ]
 
 
@@ -285,47 +272,6 @@ nonEmptyOr fallback value =
 
     else
         value
-
-
-sprintIssues : Settings -> Bool -> Model -> Html Msg
-sprintIssues settings editable model =
-    planTable settings SprintTableMsg (Remote.map .items model.inSprint) (Copy.inSprint (Settings.locale settings)) editable (Button.view [ Button.small, Button.onClick RemoveSelected, Button.settings settings ] (Copy.removeFromSprint (Settings.locale settings))) model.sprintTable
-
-
-candidateIssues : Settings -> Model -> Html Msg
-candidateIssues settings model =
-    planTable settings CandidateTableMsg (Remote.map .items model.candidates) (Copy.backlogCandidates (Settings.locale settings)) True (Button.view [ Button.small, Button.primary, Button.onClick AddSelected, Button.settings settings ] (Copy.addToSprint (Settings.locale settings))) model.candidateTable
-
-
-planTable : Settings -> (Table.Msg -> Msg) -> Remote (List Issue) -> String -> Bool -> Html Msg -> Table.State Int -> Html Msg
-planTable settings toMsg rows label selectable action state =
-    let
-        l =
-            Settings.locale settings
-    in
-    Table.view toMsg
-        ([ Table.rowId Ids.int .id
-         , Table.rowLabel .key
-         , Table.ariaLabel label
-         , Table.remote rows
-         , Table.columns
-            [ Table.text (Table.columnId "key") (Copy.key l) .key [ Table.width 100, Table.cell (\i -> Link.view [ Link.settings settings ] (Link.internal ("/issues/" ++ i.key)) i.key) ]
-            , Table.text (Table.columnId "title") (Copy.title l) .title [ Table.minWidth 220, Table.wrap ]
-            , Table.status (Table.columnId "status") (Copy.status l) (\i -> ( categoryTone i.statusCategory, i.statusName )) [ Table.width 130 ]
-            , Table.int (Table.columnId "estimate") (Copy.estimate l) .estimate [ Table.width 90, Table.alignRight ]
-            , Table.text (Table.columnId "assignee") (Copy.assignee l) (\i -> nonEmptyOr (Copy.unassigned l) i.assigneeName) [ Table.width 150 ]
-            ]
-         , Table.settings settings
-         , Table.emptyState [ EmptyState.title (Copy.noIssues l), EmptyState.settings settings ]
-         ]
-            ++ (if selectable then
-                    [ Table.selectable, Table.bulkActions [ action ] ]
-
-                else
-                    []
-               )
-        )
-        state
 
 
 formView : Settings -> Model -> Html Msg

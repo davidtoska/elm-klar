@@ -5,6 +5,7 @@ field of its page and leaving it (a new route, a sign-out) empties them all, so 
 another page or another person stays.
 -}
 
+import Page.Backlog as Backlog
 import Page.Board as Board
 import Page.Dashboard as Dashboard
 import Page.Issue as Issue
@@ -26,6 +27,7 @@ type alias Pages =
     , projects : Maybe Projects.Model
     , sprints : Maybe SprintsT.Model
     , board : Maybe Board.Model
+    , backlog : Maybe Backlog.Model
     , dashboard : Maybe Dashboard.Model
     , logs : Maybe Logs.Model
     , search : Maybe Search.Model
@@ -42,6 +44,7 @@ none =
     , projects = Nothing
     , sprints = Nothing
     , board = Nothing
+    , backlog = Nothing
     , dashboard = Nothing
     , logs = Nothing
     , search = Nothing

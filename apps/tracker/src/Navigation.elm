@@ -23,6 +23,7 @@ type Entry
     | EntryActivity
     | EntryAudit
     | EntryBacklog
+    | EntryProjectBacklog
     | EntryMy
     | EntryViews
     | EntryView Int
@@ -36,6 +37,9 @@ entryOf route =
     case route of
         BacklogRoute ->
             Just EntryBacklog
+
+        ProjectBacklogRoute ->
+            Just EntryProjectBacklog
 
         MyRoute _ ->
             Just EntryMy
@@ -105,6 +109,9 @@ keyOf entry =
         EntryBacklog ->
             "backlog"
 
+        EntryProjectBacklog ->
+            "project-backlog"
+
         EntryMy ->
             "my"
 
@@ -155,6 +162,7 @@ entries l session views =
                     "/issues"
                     Icon.list
                 )
+            , whenTeam session (item EntryProjectBacklog (Copy.backlog l ++ " (" ++ Copy.projects l ++ ")") "/backlog" Icon.list)
             , whenTeam session (item EntryBoard (CopyReports.boardTitle l) "/board" Icon.list)
             , whenTeam session (item EntryProjects (Copy.projects l) "/projects" Icon.list)
             , whenTeam session (item EntrySprints (Copy.sprints l) "/sprints" Icon.list)
@@ -221,6 +229,9 @@ routeAllowed session route =
             not (isGuest session)
 
         BoardRoute ->
+            not (isGuest session)
+
+        ProjectBacklogRoute ->
             not (isGuest session)
 
         ProjectsRoute _ ->

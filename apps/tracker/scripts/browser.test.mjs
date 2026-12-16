@@ -144,7 +144,8 @@ test('C3 route sweep: every route that exists draws data and passes checkPage', 
         return t ? [...t.querySelectorAll('a[href^="/issues/"]')].map(a => a.textContent.trim()) : null;
       })()`);
       assert.ok(Array.isArray(listed), 'the planned sprint page has the candidate table');
-      assert.ok(listed.includes(candidates.body.items[0].key), `the candidate table lists ${candidates.body.items[0].key}`);
+      const first = (await api(server.url, cookie, 'GET', `/api/projects/${sprints.body.items[0].projectId}/backlog`)).body.items.find(i => i.sprintId === null);
+      assert.ok(first && listed.includes(first.key), `the candidate table lists ${first && first.key}, the first unplanned issue of the backlog`);
     }
   }
   assert.deepEqual(failures, []);

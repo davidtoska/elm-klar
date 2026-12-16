@@ -21,6 +21,7 @@ import Klar.Settings as Settings
 import Klar.Shortcut as Shortcut
 import Klar.ShortcutHelp as ShortcutHelp
 import Navigation exposing (Entry)
+import Page.Backlog as Backlog
 import Page.Board as Board
 import Page.Dashboard as Dashboard
 import Page.Issue as Issue
@@ -402,6 +403,9 @@ update msg model =
 
         BoardMsg inner ->
             step .board (\p s -> { s | board = Just p }) BoardMsg (\ctx i p -> Events.outs Board.update ctx i p Events.boardOuts) inner model
+
+        BacklogMsg inner ->
+            step .backlog (\p s -> { s | backlog = Just p }) BacklogMsg (\ctx i p -> Events.outs Backlog.update ctx i p Events.expiredOuts) inner model
 
         DashboardMsg inner ->
             step .dashboard (\p s -> { s | dashboard = Just p }) DashboardMsg (\ctx i p -> Events.outs (\_ -> Dashboard.update) ctx i p Events.expiredOuts) inner model

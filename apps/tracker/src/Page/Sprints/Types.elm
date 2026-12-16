@@ -12,8 +12,7 @@ module Page.Sprints.Types exposing
 `Page.Sprints.View`.
 -}
 
-import Api exposing (Failure, Issue, Page, Sprint)
-import Json.Encode as E
+import Api exposing (Failure, Page, Sprint)
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Date exposing (Date)
 import Klar.Form as Form
@@ -24,8 +23,8 @@ import Klar.Modal as Modal
 import Klar.Remote exposing (Remote)
 import Klar.Select as Select
 import Klar.ServerList as ServerList
-import Klar.Table as Table
 import Klar.Validate as Validate
+import Page.Sprints.Plan as Plan
 import Page.Sprints.Report as Report
 import Route exposing (SprintsTarget(..))
 
@@ -80,10 +79,7 @@ type alias Model =
     , formModal : Modal.State
     , editing : Maybe Sprint
     , sprint : Remote Sprint
-    , inSprint : Remote (Page Issue)
-    , candidates : Remote (Page Issue)
-    , sprintTable : Table.State Int
-    , candidateTable : Table.State Int
+    , plan : Plan.Model
     , startDialog : ConfirmDialog.State
     , closeDialog : ConfirmDialog.State
     , actionProblem : Maybe String
@@ -102,13 +98,7 @@ type Msg
     | OpenForm (Maybe Sprint)
     | FormModalMsg Modal.Msg
     | SprintReply Int (Result Failure Sprint)
-    | InSprintReply Int (Result Failure (Page Issue))
-    | CandidatesReply Int (Result Failure (Page Issue))
-    | SprintTableMsg Table.Msg
-    | CandidateTableMsg Table.Msg
-    | AddSelected
-    | RemoveSelected
-    | MovedReply Int (Result Failure E.Value)
+    | PlanMsg Plan.Msg
     | StartDialogMsg ConfirmDialog.Msg
     | CloseDialogMsg ConfirmDialog.Msg
     | AskStart

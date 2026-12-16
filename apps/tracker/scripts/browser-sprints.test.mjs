@@ -58,6 +58,43 @@ test('J8 sprint: the closed report of API shows commitment, added after start an
   const days = old.days.filter(d => d.remaining !== null);
   assert.equal(days[days.length - 1].remaining, old.remainingPoints, 'the last point of the burndown is the remaining tile');
 
+  // Plan it in the browser (S20): one person is over capacity, two issues are added from the left table, the
+  // sprint is put in order with the keys, an estimate is set and a capacity is saved.
+  const sprintIssues = async () => (await api(server.url, ivar, 'GET', `/api/issues?sprint=${planned.id}&pageSize=200&sort=rank&dir=asc`)).body.items;
+  const before = await sprintIssues();
+  await goto(page, `${server.url}/sprints/${planned.id}/plan`);
+  await page.wait('!!document.querySelector("#plan-add, #plan-velocity") && document.querySelectorAll("tbody input[type=checkbox]").length > 2', 'the plan page');
+  await page.wait('document.querySelector("#plan-over-capacity").innerText.includes("more points than capacity")', 'one person over capacity');
+  assert.equal(await page.evaluate('document.querySelectorAll("#plan-over-capacity [role=alert], #plan-over-capacity > *").length') >= 1, true);
+  await see(page, 'Velocity:');
+  await page.evaluate('document.querySelectorAll("tbody input[type=checkbox]")[1].click(); document.querySelectorAll("tbody input[type=checkbox]")[2].click()');
+  await page.click('#plan-add');
+  await page.wait(`(async () => (await (await fetch('/api/issues?sprint=${planned.id}&pageSize=200')).json()).total === ${before.length + 2})()`, 'two issues in the sprint');
+  await page.wait('!!document.querySelector("#plan-undo")', 'the undo button');
+  const ordered = await sprintIssues();
+  assert.equal(ordered.length, before.length + 2);
+  // The order, with the keys: pick up the last issue, move it to the top, drop it.
+  const last = ordered[ordered.length - 1];
+  await page.evaluate(`(() => { const h = Array.from(document.querySelectorAll('button')).find(b => (b.getAttribute('aria-label') || '').startsWith(${JSON.stringify(last.key)}) && !(b.getAttribute('aria-label') || '').startsWith('Move')); h.focus(); })()`);
+  await page.key(' ');
+  for (let i = 0; i < ordered.length; i++) await page.key('ArrowUp');
+  await page.key(' ');
+  await page.wait(`(async () => (await (await fetch('/api/issues?sprint=${planned.id}&pageSize=200&sort=rank&dir=asc')).json()).items[0].key === ${JSON.stringify(last.key)})()`, 'the API order to change');
+  // An estimate from the select of the second row.
+  const second = (await sprintIssues())[1];
+  const newEstimate = second.estimate === 8 ? 5 : 8;
+  await page.evaluate(`(() => { const row = Array.from(document.querySelectorAll('li')).find(li => li.textContent.includes(${JSON.stringify(second.key)}) && li.querySelector('[role=combobox], input')); if (!row) throw new Error(document.querySelector('#plan-remote').innerHTML.slice(0, 1500)); row.querySelector('[role=combobox], input').setAttribute('data-test', 'estimate'); })()`);
+  await page.click('[data-test=estimate]');
+  await page.click('[role=option]', String(newEstimate));
+  await page.wait(`(async () => (await (await fetch('/api/issues/${second.id}')).json()).estimate === ${newEstimate})()`, 'the new estimate');
+  // A capacity of 99 for the first person.
+  const person = (await reportOf(ivar, planned.id)).capacity[0];
+  await page.evaluate(`(() => { const i = document.querySelector('[id^="plan-capacity-${person.user}"]'); i.setAttribute('data-test', 'capacity'); })()`);
+  await page.text('[data-test=capacity]', '99');
+  await page.click('#plan-capacity-save');
+  await page.wait(`(async () => (await (await fetch('/api/sprints/${planned.id}/report')).json()).capacity.find(c => c.user === ${person.user}).points === 99)()`, 'the saved capacity');
+  assert.deepEqual(problems(page, refusals), []);
+
   // Start the planned sprint in the browser: the dialog names the commitment, the report then shows it.
   await goto(page, `${server.url}/sprints/${planned.id}`);
   await page.wait('!!document.querySelector("#sprint-start")', 'the start button');
@@ -152,5 +189,36 @@ test('S19 list: sprints of the current project in a server list, the form in a m
   const stale = await api(server.url, ada, 'PUT', `/api/sprints/${planned.id}`, { name: 'Late', version: planned.version });
   assert.equal(stale.status, 409);
   await page.wait('!document.querySelector("[role=dialog]")', 'the dialog to close after saving');
+  assert.deepEqual(problems(page, refusals), []);
+});
+
+test('S20 backlog: WEB in one grouped table, the group footers equal the API, drawn fast', { timeout: 200000 }, async () => {
+  const ada = await apiSignIn(server.url, people.ada);
+  const projects = (await api(server.url, ada, 'GET', '/api/projects?pageSize=100')).body.items;
+  const web = projects.find(p => p.key === 'WEB');
+  const answer = (await api(server.url, ada, 'GET', `/api/projects/${web.id}/backlog`)).body;
+  assert.ok(answer.items.length > 20);
+  await page.send('Network.clearBrowserCookies');
+  await signIn(page, server.url, people.ada);
+  await goto(page, `${server.url}/backlog`);
+  await page.wait('document.querySelectorAll("tbody tr, [role=row]").length > 5', 'the rows of the backlog');
+  const drawn = await page.evaluate('(() => { const r = performance.getEntriesByType("resource").filter(e => e.name.includes("/backlog")).pop(); return r ? performance.now() - r.responseEnd : -1; })()');
+  assert.ok(drawn >= 0 && drawn < 500, `the backlog draws in ${drawn} ms`);
+  await see(page, `${answer.total} issues, ${answer.points} points`);
+  // Group by priority: a group row for each priority with its count and the sum of points.
+  await page.evaluate('Array.from(document.querySelectorAll("#backlog-group label, #backlog-group button, #backlog-group [role=radio], label, button")).find(e => e.textContent.trim() === "Priority").click()');
+  const byPriority = {};
+  for (const row of answer.items) {
+    const p = byPriority[row.priority] ??= { count: 0, points: 0 };
+    p.count++; p.points += row.estimate;
+  }
+  const names = { urgent: 'Urgent', high: 'High', medium: 'Medium', low: 'Low' };
+  await page.wait('/(Urgent|High|Medium|Low)\\s+\\d+ rows/.test(document.body.innerText)', 'the group rows');
+  const groups = await page.evaluate('Array.from(document.body.innerText.matchAll(/(Urgent|High|Medium|Low)\\s+(\\d+) rows\\s+SUM\\s*(\\d+)/g)).map(m => [m[1], Number(m[2]), Number(m[3])])');
+  assert.ok(groups.length >= 2, `group rows are drawn: ${JSON.stringify(groups)}`);
+  for (const [name, count, points] of groups) {
+    const sums = byPriority[Object.keys(names).find(k => names[k] === name)];
+    assert.deepEqual([count, points], [sums.count, sums.points], `the group ${name}`);
+  }
   assert.deepEqual(problems(page, refusals), []);
 });

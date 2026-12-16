@@ -10,21 +10,17 @@ backlog to pick from, start and close) and the create and edit form.
 -}
 
 import Api exposing (Failure, Issue, Page, Sprint)
-import Api.Bulk as Bulk
 import Context exposing (Context)
 import Copy
-import Copy.Bulk as TextBulk
 import Copy.Project as Copy
 import Copy.Sprint as Copy
 import Dict
 import Html exposing (Html)
-import Json.Decode as D
 import Json.Encode as E
 import Klar.ConfirmDialog as ConfirmDialog
 import Klar.Date as Date exposing (Date)
 import Klar.Form as Form
 import Klar.Form.Submission as Submission
-import Klar.Ids as Ids
 import Klar.Modal as Modal
 import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.Remote as Remote exposing (Remote)
@@ -33,6 +29,7 @@ import Klar.ServerList as ServerList
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Table as Table
 import Klar.Theme as Theme
+import Page.Sprints.Plan as Plan
 import Page.Sprints.Print as Print
 import Page.Sprints.Report as Report
 import Page.Sprints.Types exposing (Event(..), Model, Msg(..), fields, form)
@@ -74,10 +71,7 @@ init ctx target =
             , formModal = Modal.init "sprint-form-modal"
             , editing = Nothing
             , sprint = Remote.NotAsked
-            , inSprint = Remote.NotAsked
-            , candidates = Remote.NotAsked
-            , sprintTable = Table.init "sprint-issues"
-            , candidateTable = Table.init "sprint-candidates"
+            , plan = Plan.init prefix
             , startDialog = ConfirmDialog.init "sprint-start-dialog"
             , closeDialog = ConfirmDialog.init "sprint-close-dialog"
             , actionProblem = Nothing
@@ -136,11 +130,8 @@ load model =
             ( next, Cmd.none )
 
         SprintsPlan id ->
-            ( { next | sprint = Remote.refresh model.sprint, inSprint = Remote.refresh model.inSprint }
-            , Cmd.batch
-                [ Api.get ("sprints/" ++ String.fromInt id) Api.sprintDecoder (SprintReply generation)
-                , Api.get ("issues?sprint=" ++ String.fromInt id ++ "&pageSize=200&sort=key&dir=asc") Api.issuePageDecoder (InSprintReply generation)
-                ]
+            ( { next | sprint = Remote.refresh model.sprint }
+            , Api.get ("sprints/" ++ String.fromInt id) Api.sprintDecoder (SprintReply generation)
             )
 
 
@@ -174,18 +165,6 @@ listPath request =
         , search = request.query.search
         }
         (List.map (\( name, value ) -> Url.Builder.string name value) request.params)
-
-
-loadCandidates : Sprint -> Int -> Cmd Msg
-loadCandidates sprint generation =
-    if sprint.state == "closed" then
-        Cmd.none
-
-    else
-        Api.get
-            ("issues?project=" ++ String.fromInt sprint.projectId ++ "&sprint=none&category=open&pageSize=200&sort=priority&dir=desc")
-            Api.issuePageDecoder
-            (CandidatesReply generation)
 
 
 fill : Sprint -> Form.State () -> Form.State ()
@@ -274,19 +253,27 @@ update ctx msg model =
             in
             ( loaded, cmd, expiredOf result )
 
-        SprintTableMsg inner ->
+        PlanMsg inner ->
             let
-                ( table, cmd ) =
-                    Table.update inner model.sprintTable
+                ( plan, cmd, event ) =
+                    Plan.update ctx inner model.plan
             in
-            ( { model | sprintTable = table }, Cmd.map SprintTableMsg cmd, Nothing )
+            ( { model | plan = plan }
+            , Cmd.batch
+                (Cmd.map PlanMsg cmd
+                    :: (if event == Just Plan.Changed then
+                            [ Api.get ("sprints/" ++ String.fromInt model.plan.sprintId) Api.sprintDecoder (SprintReply model.generation) ]
 
-        CandidateTableMsg inner ->
-            let
-                ( table, cmd ) =
-                    Table.update inner model.candidateTable
-            in
-            ( { model | candidateTable = table }, Cmd.map CandidateTableMsg cmd, Nothing )
+                        else
+                            []
+                       )
+                )
+            , if event == Just Plan.Expired then
+                Just Expired
+
+              else
+                Nothing
+            )
 
         ReportMsg inner ->
             let
@@ -316,75 +303,18 @@ update ctx msg model =
             else
                 case result of
                     Ok sprint ->
-                        ( { model
-                            | sprint = settle model.sprint result
-                            , candidates =
-                                if sprint.state == "closed" then
-                                    Remote.NotAsked
+                        let
+                            ( plan, planCmd ) =
+                                if model.target == SprintsPlan sprint.id && not (Plan.isFor sprint.id model.plan) then
+                                    Plan.start sprint model.plan
 
                                 else
-                                    Remote.refresh model.candidates
-                          }
-                        , if model.target == SprintsPlan sprint.id then
-                            loadCandidates sprint generation
-
-                          else
-                            Cmd.none
-                        , Nothing
-                        )
+                                    ( model.plan, Cmd.none )
+                        in
+                        ( { model | sprint = settle model.sprint result, plan = plan }, Cmd.map PlanMsg planCmd, Nothing )
 
                     Err _ ->
                         ( { model | sprint = settle model.sprint result }, Cmd.none, expiredOf result )
-
-        InSprintReply generation result ->
-            if fresh generation model then
-                ( { model | inSprint = settle model.inSprint result }, Cmd.none, expiredOf result )
-
-            else
-                ( model, Cmd.none, Nothing )
-
-        CandidatesReply generation result ->
-            if fresh generation model then
-                ( { model | candidates = settle model.candidates result }, Cmd.none, expiredOf result )
-
-            else
-                ( model, Cmd.none, Nothing )
-
-        AddSelected ->
-            move settings (Table.selectedIds Ids.int model.candidateTable) True model
-
-        RemoveSelected ->
-            move settings (Table.selectedIds Ids.int model.sprintTable) False model
-
-        MovedReply generation result ->
-            if not (fresh generation model) then
-                ( model, Cmd.none, Nothing )
-
-            else
-                case result of
-                    Ok value ->
-                        let
-                            skipped =
-                                D.decodeValue (D.field "skipped" (D.list (D.field "reason" D.string))) value |> Result.withDefault []
-
-                            ( loaded, cmd ) =
-                                load
-                                    { model
-                                        | actionProblem =
-                                            if List.isEmpty skipped then
-                                                Nothing
-
-                                            else
-                                                Just (String.join "; " (List.map (TextBulk.reasonText (Settings.locale settings)) (List.take 3 skipped)))
-                                        , keys = Api.keyDone model.keys
-                                        , sprintTable = Table.clearSelection model.sprintTable
-                                        , candidateTable = Table.clearSelection model.candidateTable
-                                    }
-                        in
-                        ( loaded, cmd, Nothing )
-
-                    Err failure ->
-                        ( { model | actionProblem = Just (failureText failure) }, Cmd.none, expiredOf result )
 
         AskStart ->
             let
@@ -588,37 +518,6 @@ update ctx msg model =
 failureText : Failure -> String
 failureText failure =
     String.join " " (failure.message :: failure.details)
-
-
-{-| Put issues into this sprint (`True`) or back into the backlog (`False`).
--}
-move : Settings -> List Int -> Bool -> Model -> ( Model, Cmd Msg, Maybe Event )
-move _ ids into model =
-    case ( ids, model.target ) of
-        ( _ :: _, SprintsPlan sprintId ) ->
-            let
-                body =
-                    Bulk.body (Bulk.Ids ids)
-                        [ ( "sprintId"
-                          , if into then
-                                E.int sprintId
-
-                            else
-                                E.null
-                          )
-                        ]
-                        False
-
-                ( key, keys ) =
-                    Api.keyFor body model.keys
-            in
-            ( { model | keys = keys, actionProblem = Nothing }
-            , Api.send { method = "POST", path = "issues/bulk", body = Just body, key = Just key } D.value (MovedReply model.generation)
-            , Nothing
-            )
-
-        _ ->
-            ( model, Cmd.none, Nothing )
 
 
 lifecycle : String -> Model -> ( Model, Cmd Msg, Maybe Event )
