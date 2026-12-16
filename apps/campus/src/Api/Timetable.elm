@@ -1,12 +1,19 @@
 module Api.Timetable exposing
     ( CalendarAnswer
     , CalendarEvent
+    , Clash
+    , ClashReport
     , Lesson
     , Meeting
     , Period
+    , Person
+    , TeacherLoad
+    , Unscheduled
     , calendarDecoder
+    , clashReportDecoder
     , lessonsDecoder
     , meetingDecoder
+    , peopleDecoder
     , periodsDecoder
     )
 
@@ -139,3 +146,85 @@ calendarDecoder =
             )
         )
         (Decode.field "noSchool" (Decode.list Decode.string))
+
+
+{-| A teacher for the week view's picker.
+-}
+type alias Person =
+    { id : Int, name : String }
+
+
+peopleDecoder : Decoder (List Person)
+peopleDecoder =
+    Decode.list
+        (Decode.succeed Person
+            |> req "id" Decode.int
+            |> req "name" Decode.string
+        )
+
+
+{-| One thing the term's timetable breaks (5.2): `kind` is room, teacher, students, capacity or
+roomType; `roomId`, `staffId` and `count` are given for the kinds they belong to.
+-}
+type alias Clash =
+    { kind : String
+    , message : String
+    , sectionIds : List Int
+    , roomId : Maybe Int
+    , staffId : Maybe Int
+    , count : Maybe Int
+    }
+
+
+type alias Unscheduled =
+    { id : Int, name : String, block : String, enrolled : Int }
+
+
+type alias TeacherLoad =
+    { staffId : Int, name : String, lessons : Int, max : Int }
+
+
+type alias ClashReport =
+    { clashes : List Clash
+    , unscheduled : List Unscheduled
+    , load : List TeacherLoad
+    , overloaded : Int
+    }
+
+
+clashReportDecoder : Decoder ClashReport
+clashReportDecoder =
+    Decode.map4 ClashReport
+        (Decode.field "clashes"
+            (Decode.list
+                (Decode.succeed Clash
+                    |> req "kind" Decode.string
+                    |> req "message" Decode.string
+                    |> req "sectionIds" (Decode.list Decode.int)
+                    |> Decode.andThen (\partial -> Decode.map partial (maybeInt "roomId"))
+                    |> Decode.andThen (\partial -> Decode.map partial (maybeInt "staffId"))
+                    |> Decode.andThen (\partial -> Decode.map partial (maybeInt "count"))
+                )
+            )
+        )
+        (Decode.field "unscheduled"
+            (Decode.list
+                (Decode.succeed Unscheduled
+                    |> req "id" Decode.int
+                    |> req "name" Decode.string
+                    |> req "block" Decode.string
+                    |> req "enrolled" Decode.int
+                )
+            )
+        )
+        (Decode.field "load"
+            (Decode.list
+                (Decode.succeed TeacherLoad
+                    |> req "staffId" Decode.int
+                    |> req "name" Decode.string
+                    |> req "lessons" Decode.int
+                    |> req "max" Decode.int
+                )
+            )
+        )
+        (Decode.field "overloaded" Decode.int)

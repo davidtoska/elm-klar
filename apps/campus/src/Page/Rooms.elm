@@ -426,6 +426,7 @@ columns context locale =
     , Table.text (Table.columnId "building") (text locale "Bygg" "Building") .building [ Table.width 140 ]
     , Table.int (Table.columnId "floor") (text locale "Etasje" "Floor") .floor [ Table.alignRight, Table.width 90 ]
     , Table.int (Table.columnId "capacity") (text locale "Kapasitet" "Capacity") .capacity [ Table.alignRight, Table.width 110 ]
+    , Table.int (Table.columnId "lessonsWeek") (text locale "Timer denne uken" "Lessons this week") .lessonsWeek [ Table.alignRight, Table.width 150 ]
     , Table.text (Table.columnId "type") (text locale "Type" "Type") (\r -> typeName locale r.roomType) [ Table.minWidth 140 ]
     , Table.text (Table.columnId "active")
         (text locale "Status" "Status")

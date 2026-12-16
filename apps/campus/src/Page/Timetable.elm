@@ -1,4 +1,4 @@
-module Page.Timetable exposing (Model, Msg, enter, init, overlays, update, view)
+module Page.Timetable exposing (Model, Msg, enter, init, overlays, stepKey, update, view)
 
 {-| Screen 12, the timetable, "Day by room" (S8): the lessons of one day in the rooms of one
 building on a `TimeGrid`, a `Calendar` that chooses the day and marks the days without school,
@@ -11,6 +11,7 @@ import Api.Catalogue exposing (Room)
 import Api.Timetable exposing (CalendarAnswer, Lesson)
 import Context exposing (Context)
 import Html exposing (Html)
+import Html.Attributes
 import Klar.Alert as Alert
 import Klar.Badge as Badge
 import Klar.Button as Button
@@ -25,11 +26,13 @@ import Klar.Link as Link
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Overlay exposing (Overlay)
 import Klar.Remote as Remote exposing (Remote)
+import Klar.SegmentedControl as SegmentedControl
 import Klar.Select as Select
 import Klar.Settings as Settings
 import Klar.Theme as Theme
 import Klar.TimeGrid as TimeGrid
 import Page.ListKit as ListKit
+import Page.TimetableWeek as Week
 import Route
 import Timetable
 import Ui exposing (Effect(..))
@@ -55,7 +58,12 @@ type alias Model =
     , marks : Remote CalendarAnswer
     , marksFor : Maybe ( String, String )
     , opened : Maybe Int
+    , shown : Maybe Lesson
     , drawer : Drawer.State
+    , mode : String
+    , kind : String
+    , who : String
+    , week : Week.Model
     }
 
 
@@ -72,6 +80,16 @@ type Msg
     | RetryRooms
     | RetryLessons
     | RetryMarks
+    | WeekMsg Week.Msg
+    | ModeChosen String
+    | Step Int
+
+
+{-| `t` (0), `[` (-1) and `]` (1): today, and the day or week before and after.
+-}
+stepKey : Int -> Msg
+stepKey =
+    Step
 
 
 init : Model
@@ -88,12 +106,17 @@ init =
     , marks = Remote.Loading
     , marksFor = Nothing
     , opened = Nothing
+    , shown = Nothing
     , drawer = Drawer.init "timetable-drawer"
+    , mode = "day"
+    , kind = "teacher"
+    , who = ""
+    , week = Week.init
     }
 
 
 type alias Wanted =
-    { date : String, building : String, page : Int }
+    { date : String, building : String, page : Int, mode : String, kind : String, who : String }
 
 
 fromQuery : String -> String -> Wanted
@@ -124,6 +147,14 @@ fromQuery today query =
                 today
     , building = get "building"
     , page = String.toInt (get "rooms") |> Maybe.withDefault 1 |> max 1
+    , mode =
+        if get "view" == "week" then
+            "week"
+
+        else
+            "day"
+    , kind = get "kind"
+    , who = get "who"
     }
 
 
@@ -148,6 +179,9 @@ enter context query model =
                 | date = wanted.date
                 , building = wanted.building
                 , roomPage = wanted.page
+                , mode = wanted.mode
+                , kind = wanted.kind
+                , who = wanted.who
                 , grid = TimeGrid.showDate date model.grid
                 , calendar =
                     model.calendar
@@ -161,10 +195,18 @@ enter context query model =
                            )
                 , buildings = Select.setValue (nonEmpty (effectiveBuilding model.rooms wanted.building)) model.buildings
                 , opened = Nothing
+                , shown = Nothing
             }
 
         askLessons =
-            model.lessonsFor /= Just wanted.date
+            wanted.mode == "day" && model.lessonsFor /= Just wanted.date
+
+        ( weekModel, weekCmd ) =
+            if wanted.mode == "week" then
+                Week.sync context model.rooms { date = wanted.date, kind = wanted.kind, who = wanted.who } model.week
+
+            else
+                ( model.week, Cmd.none )
 
         withLessons =
             if askLessons then
@@ -183,12 +225,13 @@ enter context query model =
             model.marksFor /= Just marksKey
     in
     ( if askMarks then
-        { withLessons | marks = Remote.Loading, marksFor = Just marksKey }
+        { withLessons | marks = Remote.Loading, marksFor = Just marksKey, week = weekModel }
 
       else
-        withLessons
+        { withLessons | week = weekModel }
     , Cmd.batch
-        [ if askLessons then
+        [ Cmd.map WeekMsg weekCmd
+        , if askLessons then
             loadLessons context wanted.date
 
           else
@@ -307,13 +350,44 @@ address model =
             (List.filterMap identity
                 [ Just (Url.Builder.string "date" model.date)
                 , nonEmpty model.building |> Maybe.map (Url.Builder.string "building")
-                , if model.roomPage > 1 then
+                , if model.roomPage > 1 && model.mode == "day" then
                     Just (Url.Builder.int "rooms" model.roomPage)
+
+                  else
+                    Nothing
+                , if model.mode == "week" then
+                    Just (Url.Builder.string "view" "week")
+
+                  else
+                    Nothing
+                , if model.mode == "week" && model.kind /= "" then
+                    Just (Url.Builder.string "kind" model.kind)
+
+                  else
+                    Nothing
+                , if model.mode == "week" && model.who /= "" then
+                    Just (Url.Builder.string "who" model.who)
 
                   else
                     Nothing
                 ]
             )
+
+
+weekAddress : Model -> String -> String -> String
+weekAddress model kind who =
+    address { model | kind = kind, who = who }
+
+
+{-| The day view steps a school day, the week view a week.
+-}
+dayStep : Model -> Int
+dayStep model =
+    if model.mode == "week" then
+        7
+
+    else
+        1
 
 
 withDate : String -> Model -> String
@@ -332,7 +406,18 @@ update context msg model =
                 next =
                     { model | rooms = rooms }
             in
-            ( { next | buildings = Select.setValue (nonEmpty (effectiveBuilding rooms model.building)) model.buildings }, Cmd.none, effect )
+            if model.mode == "week" then
+                let
+                    ( week, weekCmd ) =
+                        Week.sync context rooms { date = model.date, kind = model.kind, who = model.who } model.week
+                in
+                ( { next | week = week, buildings = Select.setValue (nonEmpty (effectiveBuilding rooms model.building)) model.buildings }
+                , Cmd.map WeekMsg weekCmd
+                , effect
+                )
+
+            else
+                ( { next | buildings = Select.setValue (nonEmpty (effectiveBuilding rooms model.building)) model.buildings }, Cmd.none, effect )
 
         RetryRooms ->
             ( { model | rooms = Remote.refresh model.rooms }, loadRooms context, NoEffect )
@@ -430,7 +515,38 @@ update context msg model =
                 ( drawer, cmd ) =
                     Drawer.open ("timetable-event-" ++ String.fromInt id) model.drawer
             in
-            ( { model | opened = Just id, drawer = drawer }, Cmd.map DrawerMsg cmd, NoEffect )
+            ( { model | opened = Just id, shown = model.lessons |> Remote.toMaybe |> Maybe.andThen (List.filter (\l -> l.id == id) >> List.head), drawer = drawer }
+            , Cmd.map DrawerMsg cmd
+            , NoEffect
+            )
+
+        WeekMsg inner ->
+            let
+                out =
+                    Week.update context model.rooms (weekAddress model) model.date inner model.week
+            in
+            case out.opened of
+                Just lesson ->
+                    let
+                        ( drawer, cmd ) =
+                            Drawer.open ("timetable-week-event-" ++ String.fromInt lesson.id) model.drawer
+                    in
+                    ( { model | week = out.model, opened = Just lesson.id, shown = Just lesson, drawer = drawer }
+                    , Cmd.batch [ Cmd.map WeekMsg out.cmd, Cmd.map DrawerMsg cmd ]
+                    , out.effect
+                    )
+
+                Nothing ->
+                    ( { model | week = out.model }, Cmd.map WeekMsg out.cmd, out.effect )
+
+        ModeChosen mode ->
+            ( model, Cmd.none, GoTo (address { model | mode = mode }) )
+
+        Step 0 ->
+            ( model, Cmd.none, GoTo (withDate (todayIso context) model) )
+
+        Step direction ->
+            ( model, Cmd.none, GoTo (withDate (schoolDayFrom (direction * dayStep model) model.date) model) )
 
         CloseLesson ->
             let
@@ -488,7 +604,7 @@ schoolDayFrom : Int -> String -> String
 schoolDayFrom step iso =
     case Date.fromIso iso of
         Just d ->
-            Date.toIso (stepOverWeekend step (Date.addDays step d))
+            Date.toIso (stepOverWeekend (clamp -1 1 step) (Date.addDays step d))
 
         Nothing ->
             iso
@@ -505,6 +621,165 @@ stepOverWeekend step d =
 
 view : Context -> Model -> Html Msg
 view context model =
+    let
+        settings =
+            context.settings
+
+        locale =
+            Settings.locale settings
+
+        previous =
+            schoolDayFrom -(dayStep model) model.date
+
+        next =
+            schoolDayFrom (dayStep model) model.date
+
+        dayLink id label date icon =
+            Button.view
+                [ Button.secondary
+                , Button.icon icon
+                , Button.id id
+                , Button.href (Link.internal (withDate date model))
+                , Button.settings settings
+                ]
+                label
+
+        week =
+            model.mode == "week"
+
+        modeSwitch =
+            SegmentedControl.view
+                [ SegmentedControl.options
+                    [ SegmentedControl.option "day" (text locale "Dag etter rom" "Day by room")
+                    , SegmentedControl.option "week" (text locale "Uke" "Week")
+                    ]
+                , SegmentedControl.selected model.mode
+                , SegmentedControl.onChange ModeChosen
+                , SegmentedControl.label (text locale "Visning" "View")
+                , SegmentedControl.id "timetable-view"
+                , SegmentedControl.settings settings
+                ]
+    in
+    ListKit.frame
+        { title = text locale "Timeplan" "Timetable"
+        , intro = longDate locale model.date
+        , actions =
+            [ dayLink "timetable-previous"
+                (text locale
+                    (if week then
+                        "Forrige uke"
+
+                     else
+                        "Forrige dag"
+                    )
+                    (if week then
+                        "Previous week"
+
+                     else
+                        "Previous day"
+                    )
+                )
+                previous
+                Icon.chevronLeft
+            , dayLink "timetable-today" (text locale "I dag" "Today") (todayIso context) Icon.calendar
+            , dayLink "timetable-next"
+                (text locale
+                    (if week then
+                        "Neste uke"
+
+                     else
+                        "Neste dag"
+                    )
+                    (if week then
+                        "Next week"
+
+                     else
+                        "Next day"
+                    )
+                )
+                next
+                Icon.chevronRight
+            , Button.view
+                [ Button.secondary
+                , Button.icon Icon.alertOctagon
+                , Button.id "timetable-clashes"
+                , Button.href (Link.internal (Route.href Route.TimetableClashes))
+                , Button.settings settings
+                ]
+                (text locale "Konfliktrapport" "Clash report")
+            ]
+        }
+        (Layout.stack [ Layout.gap 3 ]
+            (modeSwitch
+                :: noSchoolAlert context model
+                :: (if week then
+                        [ weekBody context model ]
+
+                    else
+                        dayItems context model
+                   )
+            )
+        )
+
+
+noSchoolAlert : Context -> Model -> Html Msg
+noSchoolAlert context model =
+    let
+        settings =
+            context.settings
+
+        locale =
+            Settings.locale settings
+    in
+    case
+        model.marks
+            |> Remote.toMaybe
+            |> Maybe.map .events
+            |> Maybe.withDefault []
+            |> List.filter (\e -> e.noSchool && e.fromDate <= model.date && e.toDate >= model.date)
+            |> List.head
+    of
+        Just e ->
+            Alert.view [ Alert.tone Theme.Info, Alert.title (text locale "Skolefri" "No school"), Alert.settings settings ] e.title
+
+        Nothing ->
+            Html.text ""
+
+
+calendarView : Context -> Model -> Html Msg
+calendarView context model =
+    let
+        settings =
+            context.settings
+
+        locale =
+            Settings.locale settings
+    in
+    Calendar.view CalendarMsg
+        [ Calendar.settings settings
+        , Calendar.ariaLabel (text locale "Velg dag" "Choose a day")
+        , Calendar.remote (Remote.map (markers locale) model.marks)
+        , Calendar.onRetry RetryMarks
+        ]
+        model.calendar
+
+
+{-| The week of a teacher, a room or a group, with the calendar that chooses the week.
+-}
+weekBody : Context -> Model -> Html Msg
+weekBody context model =
+    Layout.row [ Layout.gap 4, Layout.wrap, Layout.alignStart ]
+        [ calendarView context model
+        , Layout.stack [ Layout.gap 2, Layout.grow ]
+            [ Html.map WeekMsg (Week.view context model.rooms model.week) ]
+        ]
+
+
+{-| The day by room: the building and rooms to show, then the calendar and the grid. On a
+phone the grid has no room columns (one day of the building) and the lessons follow as a list.
+-}
+dayItems : Context -> Model -> List (Html Msg)
+dayItems context model =
     let
         settings =
             context.settings
@@ -534,90 +809,103 @@ view context model =
             Maybe.map2 (\a b -> { from = a, to = b }) (Date.fromIso model.date) (Date.fromIso model.date)
                 |> Maybe.withDefault { from = Date.fromEpochDay 0, to = Date.fromEpochDay 0 }
 
-        noSchoolToday =
-            model.marks
-                |> Remote.toMaybe
-                |> Maybe.map .events
-                |> Maybe.withDefault []
-                |> List.filter (\e -> e.noSchool && e.fromDate <= model.date && e.toDate >= model.date)
-                |> List.head
+        narrow =
+            context.narrow
 
-        previous =
-            schoolDayFrom -1 model.date
+        grid =
+            TimeGrid.view GridMsg
+                ([ TimeGrid.ariaLabel (text locale "Timeplan, dag etter rom" "Timetable, day by room")
+                 , TimeGrid.settings settings
+                 , TimeGrid.readOnly True
+                 , TimeGrid.remote Timetable.lessonIds range events
+                 , TimeGrid.hours { from = 8, to = 15 }
+                 , TimeGrid.slotMinutes 15
+                 , TimeGrid.onOpen OpenLesson
+                 , TimeGrid.onRetry RetryLessons
+                 ]
+                    ++ (if narrow then
+                            []
 
-        next =
-            schoolDayFrom 1 model.date
-
-        dayLink id label date icon =
-            Button.view
-                [ Button.secondary
-                , Button.icon icon
-                , Button.id id
-                , Button.href (Link.internal (withDate date model))
-                , Button.settings settings
-                ]
-                label
-    in
-    ListKit.frame
-        { title = text locale "Timeplan" "Timetable"
-        , intro = longDate locale model.date
-        , actions =
-            [ dayLink "timetable-previous" (text locale "Forrige dag" "Previous day") previous Icon.chevronLeft
-            , dayLink "timetable-today" (text locale "I dag" "Today") (todayIso context) Icon.calendar
-            , dayLink "timetable-next" (text locale "Neste dag" "Next day") next Icon.chevronRight
-            ]
-        }
-        (Layout.stack [ Layout.gap 3 ]
-            [ Layout.row [ Layout.gap 4, Layout.wrap, Layout.alignEnd ]
-                (Select.view BuildingMsg
-                    [ Select.label (text locale "Bygg" "Building")
-                    , Select.options (List.map (\b -> Select.option b b) (buildingsOf model.rooms))
-                    , Select.settings settings
-                    ]
-                    model.buildings
-                    :: roomPager context model roomCount
+                        else
+                            [ TimeGrid.resources Timetable.roomIds (List.map (\r -> { id = r.code, label = r.code }) rooms) ]
+                       )
                 )
-            , case noSchoolToday of
-                Just e ->
-                    Alert.view [ Alert.tone Theme.Info, Alert.title (text locale "Skolefri" "No school"), Alert.settings settings ] e.title
-
-                Nothing ->
-                    Html.text ""
-            , case model.rooms of
-                Remote.Loaded _ ->
-                    if List.isEmpty rooms then
-                        EmptyState.view [ EmptyState.title (text locale "Ingen rom i dette bygget" "No rooms in this building"), EmptyState.settings settings ]
-
-                    else
-                        Html.text ""
-
-                _ ->
-                    Html.text ""
-            , Layout.row [ Layout.gap 4, Layout.wrap, Layout.alignStart ]
-                [ Calendar.view CalendarMsg
-                    [ Calendar.settings settings
-                    , Calendar.ariaLabel (text locale "Velg dag" "Choose a day")
-                    , Calendar.remote (Remote.map (markers locale) model.marks)
-                    , Calendar.onRetry RetryMarks
-                    ]
-                    model.calendar
-                , Layout.stack [ Layout.gap 2, Layout.grow ]
-                    [ TimeGrid.view GridMsg
-                        [ TimeGrid.ariaLabel (text locale "Timeplan, dag etter rom" "Timetable, day by room")
-                        , TimeGrid.settings settings
-                        , TimeGrid.readOnly True
-                        , TimeGrid.remote Timetable.lessonIds range events
-                        , TimeGrid.resources Timetable.roomIds (List.map (\r -> { id = r.code, label = r.code }) rooms)
-                        , TimeGrid.hours { from = 8, to = 15 }
-                        , TimeGrid.slotMinutes 15
-                        , TimeGrid.onOpen OpenLesson
-                        , TimeGrid.onRetry RetryLessons
-                        ]
-                        model.grid
-                    ]
-                ]
+                model.grid
+    in
+    [ Layout.row [ Layout.gap 4, Layout.wrap, Layout.alignEnd ]
+        (Select.view BuildingMsg
+            [ Select.label (text locale "Bygg" "Building")
+            , Select.options (List.map (\b -> Select.option b b) (buildingsOf model.rooms))
+            , Select.settings settings
             ]
+            model.buildings
+            :: (if narrow then
+                    []
+
+                else
+                    roomPager context model roomCount
+               )
         )
+    , case model.rooms of
+        Remote.Loaded _ ->
+            if List.isEmpty rooms then
+                EmptyState.view [ EmptyState.title (text locale "Ingen rom i dette bygget" "No rooms in this building"), EmptyState.settings settings ]
+
+            else
+                Html.text ""
+
+        _ ->
+            Html.text ""
+    , if narrow then
+        Layout.stack [ Layout.gap 3 ]
+            [ calendarView context model
+            , lessonList context (Remote.map (List.filter (\l -> l.building == building)) model.lessons)
+            , grid
+            ]
+
+      else
+        Layout.row [ Layout.gap 4, Layout.wrap, Layout.alignStart ]
+            [ calendarView context model
+            , Layout.stack [ Layout.gap 2, Layout.grow ] [ grid ]
+            ]
+    ]
+
+
+{-| The day's lessons as a list, the phone's way to read and open them.
+-}
+lessonList : Context -> Remote (List Lesson) -> Html Msg
+lessonList context lessons =
+    let
+        settings =
+            context.settings
+
+        locale =
+            Settings.locale settings
+    in
+    case lessons of
+        Remote.Loaded list ->
+            if List.isEmpty list then
+                Html.text ""
+
+            else
+                Html.ul [ Html.Attributes.id "timetable-list", Html.Attributes.attribute "aria-label" (text locale "Timer denne dagen" "Lessons of the day") ]
+                    (List.map
+                        (\l ->
+                            Html.li []
+                                [ Html.text
+                                    (Timetable.clock l.startsMin
+                                        ++ " "
+                                        ++ l.section
+                                        ++ ", "
+                                        ++ l.room
+                                    )
+                                ]
+                        )
+                        list
+                    )
+
+        _ ->
+            Html.text ""
 
 
 roomPager : Context -> Model -> Int -> List (Html Msg)
@@ -681,8 +969,7 @@ overlays context model =
             Settings.locale settings
 
         lesson =
-            model.opened
-                |> Maybe.andThen (\id -> model.lessons |> Remote.toMaybe |> Maybe.andThen (List.filter (\l -> l.id == id) >> List.head))
+            model.shown
     in
     [ Drawer.view DrawerMsg
         [ Drawer.onRequestClose CloseLesson, Drawer.settings settings ]

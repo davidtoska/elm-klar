@@ -456,3 +456,115 @@ test('timetable: a day without school says so and the calendar marks it; the add
   await page.wait('location.search.includes("date=2026-12-25")', 'the next school day in the address');
   assert.deepEqual(problems(page, expectedRefusals), []);
 });
+
+// S9: the week views, the clash report, the keys and the 390 px layout.
+const weekEvents = () => page.evaluate(`Array.from(document.querySelectorAll('[id^="timetable-week-event-"]')).map(e => e.id)`);
+
+test('timetable week: Ingrid Solberg sees her lessons of the clock week, read only, and the drawer offers no change', { timeout: 120000 }, async () => {
+  const astrid = await apiSignIn(server.url, people.astrid);
+  const teachers = (await api(server.url, astrid, 'GET', '/api/timetable/teachers')).body;
+  const ingrid = teachers.find((t) => t.name === 'Ingrid Solberg');
+  const week = (await api(server.url, astrid, 'GET', `/api/timetable?from=2026-12-14&to=2026-12-18&teacher=${ingrid.id}`)).body.lessons;
+  assert.ok(week.length >= 8, 'Ingrid has lessons in the week');
+  await signIn(page, server.url, people.ingrid, `/timetable?view=week&kind=teacher&who=${ingrid.id}&date=2026-12-14`);
+  await page.wait('!!document.querySelector("h1")', 'the timetable');
+  await page.wait(`document.querySelectorAll('[id^="timetable-week-event-"]').length === ${week.length}`, `${week.length} lessons drawn in the week`);
+  await see(page, 'Ingrid Solberg');
+  // with no address the teacher's own week opens
+  await goto(page, server.url + '/timetable?view=week&date=2026-12-14');
+  await page.wait(`document.querySelectorAll('[id^="timetable-week-event-"]').length === ${week.length}`, 'her own week by default');
+  const first = (await weekEvents())[0];
+  await page.click('#' + first);
+  await page.wait('!!document.querySelector("[role=dialog]")', 'the lesson drawer');
+  const buttons = await page.evaluate(`Array.from(document.querySelectorAll('[role=dialog] button')).map(b => b.innerText.trim())`);
+  for (const word of ['Move', 'Substitute', 'Cancel', 'Change room']) assert.ok(!buttons.some((b) => b.includes(word)), `no "${word}" in ${JSON.stringify(buttons)}`);
+  assert.deepEqual(await checkPage(page), []);
+  assert.deepEqual(problems(page, expectedRefusals), []);
+});
+
+test('timetable week: the group view of 10B shows only its sections with the caption; the week moves with the address', { timeout: 120000 }, async () => {
+  const astrid = await apiSignIn(server.url, people.astrid);
+  const groups = (await api(server.url, astrid, 'GET', '/api/groups')).body;
+  const g = groups.find((x) => x.name === '10B');
+  const lessons = (await api(server.url, astrid, 'GET', `/api/timetable?from=2026-12-14&to=2026-12-18&group=${g.id}`)).body.lessons;
+  assert.ok(lessons.length > 0);
+  await signIn(page, server.url, people.marte, `/timetable?view=week&kind=group&who=${g.id}&date=2026-12-14`);
+  await see(page, 'Core lessons of 10B; electives differ per student');
+  await page.wait(`document.querySelectorAll('[id^="timetable-week-event-"]').length === ${lessons.length}`, `${lessons.length} core lessons of 10B`);
+  await page.click('#timetable-next');
+  await page.wait('location.search.includes("date=2026-12-21")', 'the next week in the address');
+  assert.deepEqual(problems(page, expectedRefusals), []);
+});
+
+test('timetable keys: t goes to today, ] and [ step a day and, in the week view, a week', { timeout: 120000 }, async () => {
+  await signIn(page, server.url, people.marte, '/timetable?date=2026-12-16&building=B');
+  await page.wait('!!document.querySelector("#timetable-event-1") || !!document.querySelector("#timetable")', 'the grid');
+  await page.evaluate('document.getElementById("app-shell") && document.getElementById("app-shell").focus()');
+  await page.key(']');
+  await page.wait('location.search.includes("date=2026-12-17")', 'the next day');
+  await page.key('[');
+  await page.wait('location.search.includes("date=2026-12-16")', 'the day before');
+  await page.key('t');
+  await page.wait('location.search.includes("date=2026-12-14")', 'today');
+  await goto(page, server.url + '/timetable?view=week&date=2026-12-14');
+  await page.wait('!!document.querySelector("#timetable-week")', 'the week grid');
+  await page.evaluate('document.getElementById("app-shell") && document.getElementById("app-shell").focus()');
+  await page.key(']');
+  await page.wait('location.search.includes("date=2026-12-21")', 'the next week');
+});
+
+test('clash report: three clashes and three over-loaded teachers, each clash with its link', { timeout: 120000 }, async () => {
+  const marte = await apiSignIn(server.url, people.marte);
+  const report = (await api(server.url, marte, 'GET', '/api/timetable/clashes')).body;
+  assert.equal(report.clashes.length, 3);
+  assert.equal(report.overloaded, 3);
+  await signIn(page, server.url, people.marte, '/timetable/clashes');
+  await page.wait('!!document.querySelector("h1")', 'the clash report');
+  for (const c of report.clashes) await see(page, c.message);
+  const links = await page.evaluate(`Array.from(document.querySelectorAll('#clash-table a')).map(a => a.getAttribute('href'))`);
+  assert.equal(links.length, 3);
+  assert.ok(links.every((h) => h.startsWith('/timetable') || h.startsWith('/sections')), JSON.stringify(links));
+  await page.evaluate(`Array.from(document.querySelectorAll('[role=tab]')).find(t => t.innerText.includes('Teacher load')).click()`);
+  await page.wait(`Array.from(document.querySelectorAll('[role=tabpanel]')).some(p => p.innerText.split('Over the limit').length - 1 === 3)`, 'three over-loaded teachers');
+  await page.evaluate(`Array.from(document.querySelectorAll('[role=tab]')).find(t => t.innerText.includes('Unscheduled')).click()`);
+  await see(page, report.unscheduled[0].name);
+  assert.deepEqual(await checkPage(page), []);
+  assert.deepEqual(problems(page, expectedRefusals), []);
+});
+
+test('staff, student and rooms: the week of the teacher and of the student, and lessons this week on a room', { timeout: 120000 }, async () => {
+  const astrid = await apiSignIn(server.url, people.astrid);
+  const teachers = (await api(server.url, astrid, 'GET', '/api/timetable/teachers')).body;
+  const ingrid = teachers.find((t) => t.name === 'Ingrid Solberg');
+  await signIn(page, server.url, people.marte, `/staff/${ingrid.id}`);
+  await page.wait('!!document.querySelector("[id^=staff-week-event-]")', 'the week on the staff page');
+  const student = await firstStudentOf(astrid, '&q=Farah');
+  await goto(page, server.url + `/students/${student.id}`);
+  await page.wait('!!document.querySelector("[id^=student-week-event-]")', 'the week on the student overview');
+  await goto(page, server.url + '/rooms');
+  await see(page, 'Lessons this week');
+  const rooms = (await api(server.url, astrid, 'GET', '/api/rooms')).body;
+  assert.ok(rooms.some((r) => r.lessonsWeek > 0));
+  assert.deepEqual(problems(page, expectedRefusals), []);
+});
+
+test('timetable at 390 px: one day, the lessons as a list, and no sideways scroll, in both views', { timeout: 120000 }, async () => {
+  await signIn(page, server.url, people.marte, '/timetable?date=2026-12-14&building=B');
+  await page.wait('!!document.querySelector("#timetable")', 'the grid');
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: false });
+  try {
+    await page.wait('!!document.querySelector("#timetable-list")', 'the list of the day');
+    await see(page, 'Mathematics 10-2');
+    const wide = () => page.evaluate('document.documentElement.scrollWidth > window.innerWidth + 1');
+    assert.equal(await wide(), false, 'the day view scrolls sideways');
+    await goto(page, server.url + '/timetable?view=week&date=2026-12-14');
+    await page.wait('!!document.querySelector("[id^=timetable-week-event-]")', 'the week');
+    assert.equal(await wide(), false, 'the week view scrolls sideways');
+    await goto(page, server.url + '/timetable/clashes');
+    await page.wait('!!document.querySelector("#clash-table")', 'the clash report');
+    assert.equal(await wide(), false, 'the clash report scrolls sideways');
+  } finally {
+    await page.send('Emulation.setDeviceMetricsOverride', { width: 1024, height: 768, deviceScaleFactor: 1, mobile: false });
+  }
+  assert.deepEqual(problems(page, expectedRefusals), []);
+});

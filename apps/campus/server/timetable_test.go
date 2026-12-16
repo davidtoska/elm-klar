@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -190,5 +191,84 @@ func TestDoubleLessonOccupiesBothPeriods(t *testing.T) {
 	a.store.db.Exec(`UPDATE meetings SET period_id=(SELECT id FROM periods WHERE number=?) WHERE section_id=? AND room_id=? AND period_id=(SELECT id FROM periods WHERE number=?)`, periodNo+2, other, room, periodNo+1)
 	if got := a.clashes().kind("room"); got != before {
 		t.Errorf("room clashes %d after moving clear of the double lesson, want %d", got, before)
+	}
+}
+
+// S9: the week of one teacher, one homeroom group and one student, and lessons this week on rooms.
+func (a *testApp) weekLessons(query string) []map[string]any {
+	a.t.Helper()
+	r := a.get("/api/timetable?from=2026-12-14&to=2026-12-18&"+query, a.registrar())
+	if r.status != 200 {
+		a.t.Fatalf("timetable %s: %d %s", query, r.status, r.body)
+	}
+	var out []map[string]any
+	for _, x := range r.json()["lessons"].([]any) {
+		out = append(out, x.(map[string]any))
+	}
+	return out
+}
+
+func TestTimetableWeekOfOneTeacher(t *testing.T) {
+	a := newApp(t, true)
+	id := a.one(`SELECT id FROM staff WHERE first_name='Ingrid' AND last_name='Solberg'`)
+	ls := a.weekLessons(fmt.Sprintf("teacher=%d", id))
+	if len(ls) < 8 {
+		t.Errorf("Ingrid's lessons of the week: %d", len(ls))
+	}
+	for _, l := range ls {
+		if l["date"].(string) < "2026-12-14" || l["date"].(string) > "2026-12-18" {
+			t.Errorf("lesson outside the week: %v", l["date"])
+		}
+	}
+	if r := a.get("/api/timetable/teachers", a.ingrid()); r.status != 200 || !strings.Contains(string(r.body), "Ingrid Solberg") {
+		t.Errorf("teachers: %d %s", r.status, r.body)
+	}
+}
+
+func TestTimetableGroupShowsOnlyItsSections(t *testing.T) {
+	a := newApp(t, true)
+	g := a.one(`SELECT id FROM groups WHERE name='10B'`)
+	ls := a.weekLessons(fmt.Sprintf("group=%d", g))
+	if len(ls) == 0 {
+		t.Fatal("no lessons for 10B")
+	}
+	for _, l := range ls {
+		if n := a.one(`SELECT count(*) FROM sections WHERE id=? AND group_id=?`, int64(l["sectionId"].(float64)), g); n != 1 {
+			t.Errorf("%v is not a section of 10B", l["section"])
+		}
+	}
+}
+
+func TestTimetableOfOneStudent(t *testing.T) {
+	a := newApp(t, true)
+	st := a.studentID("S-20006")
+	ls := a.weekLessons(fmt.Sprintf("student=%d", st))
+	if len(ls) == 0 {
+		t.Fatal("no lessons for the student")
+	}
+	for _, l := range ls {
+		if n := a.one(`SELECT count(*) FROM enrollments WHERE section_id=? AND student_id=? AND status='enrolled'`, int64(l["sectionId"].(float64)), st); n != 1 {
+			t.Errorf("%v: student is not enrolled", l["section"])
+		}
+	}
+}
+
+func TestRoomsCountLessonsOfTheWeek(t *testing.T) {
+	a := newApp(t, true)
+	r := a.get("/api/rooms", a.registrar())
+	if r.status != 200 {
+		t.Fatalf("rooms: %d", r.status)
+	}
+	total := 0
+	var list []map[string]any
+	if err := json.Unmarshal(r.body, &list); err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range list {
+		total += int(x["lessonsWeek"].(float64))
+	}
+	want := a.one(`SELECT count(*) FROM lessons WHERE date BETWEEN '2026-12-14' AND '2026-12-18' AND status<>'cancelled' AND room_id IS NOT NULL`)
+	if int64(total) != want || total == 0 {
+		t.Errorf("lessons this week on rooms: %d, want %d", total, want)
 	}
 }

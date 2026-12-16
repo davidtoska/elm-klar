@@ -42,6 +42,7 @@ import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Route
 import Ui exposing (Effect(..))
+import WeekPlan
 
 
 type alias Model =
@@ -58,6 +59,7 @@ type alias Model =
     , reason : String
     , consequences : Remote Consequences
     , keys : Api.Keys
+    , week : WeekPlan.Model
     }
 
 
@@ -91,10 +93,15 @@ type Msg
     | Confirm
     | Cancel
     | Done (Result Api.Failure ())
+    | WeekMsg WeekPlan.Msg
 
 
 init : Context -> String -> Int -> ( Model, Cmd Msg )
 init context nonce id =
+    let
+        ( week, weekCmd ) =
+            WeekPlan.setToday context ("student=" ++ String.fromInt id) (WeekPlan.init "student-week")
+    in
     ( { id = id
       , student = Remote.Loading
       , medical = Popover.init "student-medical"
@@ -108,8 +115,9 @@ init context nonce id =
       , reason = ""
       , consequences = Remote.Loading
       , keys = Api.initKeys nonce
+      , week = week
       }
-    , Cmd.batch [ load context id, loadEnrolments context id ]
+    , Cmd.batch [ load context id, loadEnrolments context id, Cmd.map WeekMsg weekCmd ]
     )
 
 
@@ -144,6 +152,21 @@ send context key method path body decoder toMsg =
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, Effect )
 update context msg model =
     case msg of
+        WeekMsg inner ->
+            let
+                out =
+                    WeekPlan.update context inner model.week
+            in
+            ( { model | week = out.model }
+            , Cmd.map WeekMsg out.cmd
+            , case out.opened of
+                Just lesson ->
+                    GoTo (Route.href (Route.SectionDetail lesson.sectionId))
+
+                Nothing ->
+                    out.effect
+            )
+
         Got result ->
             let
                 ( student, effect ) =
@@ -684,6 +707,15 @@ overview context model student =
                     , Table.remote (Remote.Loaded detail.guardians)
                     ]
                     model.guardians
+                ]
+            , Card.view [ Card.title (Locale.pick locale { nb = "Timeplan denne uken", en = "Timetable this week" }), Card.headingLevel 2 ]
+                [ Html.map WeekMsg
+                    (WeekPlan.view context
+                        { label = Locale.pick locale { nb = "Timeplan for uken, ", en = "Timetable of the week, " } ++ student.firstName ++ " " ++ student.lastName
+                        , controls = True
+                        }
+                        model.week
+                    )
                 ]
             ]
 

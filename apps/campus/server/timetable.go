@@ -99,6 +99,27 @@ func (s *Server) timetableList(c *Ctx) (any, error) {
 			args = append(args, t)
 		}
 	}
+	groups, err := c.Ints("group")
+	if err != nil {
+		return nil, err
+	}
+	if len(groups) > 0 {
+		// the sections of a homeroom group (core sections carry the group), not its electives
+		where += ` AND s.group_id IN (` + placeholders(len(groups)) + `)`
+		for _, g := range groups {
+			args = append(args, g)
+		}
+	}
+	students, err := c.Ints("student")
+	if err != nil {
+		return nil, err
+	}
+	if len(students) > 0 {
+		where += ` AND EXISTS (SELECT 1 FROM enrollments en WHERE en.section_id=l.section_id AND en.status='enrolled' AND en.student_id IN (` + placeholders(len(students)) + `))`
+		for _, st := range students {
+			args = append(args, st)
+		}
+	}
 	if b := c.Param("building"); b != "" {
 		where += ` AND r.building=?`
 		args = append(args, b)
@@ -172,4 +193,10 @@ func sectionMeetings(db DB, id int64) ([]map[string]any, error) {
 		FROM meetings m JOIN periods p ON p.id=m.period_id JOIN periods pe ON pe.number=p.number+m.length-1
 		LEFT JOIN rooms r ON r.id=m.room_id WHERE m.section_id=? ORDER BY m.weekday,p.number`,
 		[]string{"id", "weekday", "period", "length", "endsMin", "startsMin", "roomId", "room", "effectiveFrom", "effectiveTo", "version"}, id)
+}
+
+// timetableTeachers lists the active teachers for the week view's person picker.
+func (s *Server) timetableTeachers(c *Ctx) (any, error) {
+	return rowsToList(c.DB, `SELECT id,first_name||' '||last_name FROM staff WHERE kind='teacher' AND active=1 ORDER BY last_name,first_name,id`,
+		[]string{"id", "name"})
 }

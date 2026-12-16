@@ -6,6 +6,7 @@ module Timetable exposing
     , parts
     , periodFor
     , roomIds
+    , weekEvent
     )
 
 {-| The one place where school lessons become `TimeGrid` events and back (plan 3.3). A lesson
@@ -56,14 +57,27 @@ parts zone at =
 no event.
 -}
 event : Time.Zone -> Lesson -> Maybe (TimeGrid.Event Int)
-event zone lesson =
+event =
+    eventWith teacherLine
+
+
+{-| The grid event of a lesson in a week of one teacher, room or group: the room and the
+teacher are the detail, since a week has no room columns.
+-}
+weekEvent : Time.Zone -> Lesson -> Maybe (TimeGrid.Event Int)
+weekEvent =
+    eventWith (\lesson -> String.join ", " (List.filter (not << String.isEmpty) [ lesson.room, teacherLine lesson ]))
+
+
+eventWith : (Lesson -> String) -> Time.Zone -> Lesson -> Maybe (TimeGrid.Event Int)
+eventWith detail zone lesson =
     Maybe.map2
         (\start end ->
             TimeGrid.event lesson.id
                 { title = lesson.section, when = TimeGrid.Timed { start = start, end = end } }
                 (List.filterMap identity
                     [ Just (TimeGrid.resource roomIds lesson.room)
-                    , Just (TimeGrid.detail (teacherLine lesson))
+                    , Just (TimeGrid.detail (detail lesson))
                     , statusAttribute lesson
                     , toneOf lesson |> Maybe.map TimeGrid.tone
                     ]

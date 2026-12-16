@@ -1,4 +1,4 @@
-module Context exposing (Context, can, fromSession, language)
+module Context exposing (Context, can, fromSession, language, withNarrow)
 
 {-| What every page is given by Main: the settings, who is signed in, what they may do and the
 seed of the Idempotency-Keys. A page never reads the session itself.
@@ -18,6 +18,7 @@ type alias Context =
     , staffId : Maybe Int
     , guardianId : Maybe Int
     , homeroomGroupId : Maybe Int
+    , narrow : Bool
     }
 
 
@@ -43,4 +44,12 @@ fromSession settings keySeed session =
     , staffId = session.staffId
     , guardianId = session.guardianId
     , homeroomGroupId = session.homeroomGroupId
+    , narrow = False
     }
+
+
+{-| A phone-sized window (under 700 px): a page may choose a one-column layout.
+-}
+withNarrow : Bool -> Context -> Context
+withNarrow narrow context =
+    { context | narrow = narrow }

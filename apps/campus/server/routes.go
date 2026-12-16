@@ -51,6 +51,7 @@ func (s *Server) routes() {
 	a.Route("GET /api/departments", "section.read", handle(s.departmentsList))
 	a.Route("GET /api/periods", "section.read", handle(s.periodsList))
 	a.Route("GET /api/timetable", "timetable.read", handle(s.timetableList))
+	a.Route("GET /api/timetable/teachers", "timetable.read", handle(s.timetableTeachers))
 	a.Route("GET /api/timetable/clashes", "timetable.read", handle(s.clashReport))
 	a.Route("GET /api/calendar", "calendar.read", handle(s.calendarList))
 	a.Route("GET /api/portal/children", "portal.read", handle(s.portalChildren))

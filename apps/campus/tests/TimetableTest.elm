@@ -2,6 +2,7 @@ module TimetableTest exposing (suite)
 
 import Api.Timetable exposing (Lesson, Period)
 import Expect
+import Json.Decode as Decode
 import Test exposing (Test, describe, test)
 import Time
 import Timetable
@@ -99,4 +100,19 @@ suite =
             \_ -> Expect.equal Nothing (number (Timetable.periodFor periods 400))
         , test "minutes of the day are written as hours and minutes" <|
             \_ -> Expect.equal [ "08:15", "10:00", "14:30" ] (List.map Timetable.clock [ 495, 600, 870 ])
+        , test "a lesson of a week is an event too, with the room and the teacher as detail" <|
+            \_ ->
+                Expect.equal ( True, False )
+                    ( Timetable.weekEvent oslo (lesson "2026-10-27") /= Nothing
+                    , Timetable.weekEvent oslo (lesson "27.10.2026") /= Nothing
+                    )
+        , test "the clash report decodes clashes whose room, teacher and count may be missing" <|
+            \_ ->
+                Decode.decodeString Api.Timetable.clashReportDecoder
+                    """{"termId":1,"overloaded":3,"unscheduled":[{"id":5,"name":"Drama 9-1","block":"C","enrolled":12}],
+                    "load":[{"staffId":2,"name":"Ingrid Solberg","lessons":24,"max":22}],
+                    "clashes":[{"kind":"room","message":"A and B are both in B204 at the same time.","sectionIds":[3,4],"roomId":9},
+                               {"kind":"capacity","message":"C has 31 students and B101 holds 28.","sectionIds":[7],"roomId":2,"count":31}]}"""
+                    |> Result.map (\r -> { kinds = List.map .kind r.clashes, rooms = List.map .roomId r.clashes, counts = List.map .count r.clashes, over = r.overloaded })
+                    |> Expect.equal (Ok { kinds = [ "room", "capacity" ], rooms = [ Just 9, Just 2 ], counts = [ Nothing, Just 31 ], over = 3 })
         ]

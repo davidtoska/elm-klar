@@ -14,6 +14,7 @@ import Klar.AppShell as AppShell
 import Klar.LeaveGuard as LeaveGuard
 import Klar.Menu as Menu
 import Klar.Settings as Settings exposing (Settings)
+import Page.Clashes
 import Page.Course
 import Page.CourseForm
 import Page.Courses
@@ -59,6 +60,7 @@ type Page
     | StaffMemberPage Page.StaffMember.Model
     | RoomsPage Page.Rooms.Model
     | TimetablePage Page.Timetable.Model
+    | ClashesPage Page.Clashes.Model
     | SectionsPage Page.Sections.Model
     | SectionPage Page.Section.Model
     | RosterPage Page.Roster.Model
@@ -75,6 +77,7 @@ type alias Model =
     , counter : Int
     , query : String
     , browserNow : Time.Posix
+    , narrow : Bool
     , demoUsers : List DemoUser
     , signIn : Page.SignIn.Model
     , userMenu : Menu.State
@@ -113,6 +116,7 @@ type Msg
     | StaffMemberMsg Page.StaffMember.Msg
     | RoomsMsg Page.Rooms.Msg
     | TimetableMsg Page.Timetable.Msg
+    | ClashesMsg Page.Clashes.Msg
     | SectionsMsg Page.Sections.Msg
     | SectionMsg Page.Section.Msg
     | RosterMsg Page.Roster.Msg
@@ -120,6 +124,7 @@ type Msg
     | SettingsMsg Page.Settings.Msg
     | Tick Time.Posix
     | GotNow Time.Posix
+    | Resized Int
 
 
 clockOf : Auth -> Maybe Clock

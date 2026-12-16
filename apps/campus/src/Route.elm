@@ -28,6 +28,7 @@ type Route
     | StaffDetail Int
     | Rooms
     | Timetable
+    | TimetableClashes
     | Sections
     | SectionDetail Int
     | SectionRoster Int
@@ -105,6 +106,9 @@ permission route =
         Timetable ->
             Just "timetable.read"
 
+        TimetableClashes ->
+            Just "timetable.read"
+
         Sections ->
             Just "section.read"
 
@@ -160,6 +164,9 @@ section route =
 
         StaffDetail _ ->
             StaffList
+
+        TimetableClashes ->
+            Timetable
 
         SectionDetail _ ->
             Sections
@@ -221,6 +228,9 @@ toString route =
         Timetable ->
             "timetable"
 
+        TimetableClashes ->
+            "timetable/clashes"
+
         Sections ->
             "sections"
 
@@ -280,6 +290,7 @@ parser =
         , Parser.map StaffDetail (Parser.s "staff" </> Parser.int)
         , Parser.map Rooms (Parser.s "rooms")
         , Parser.map Timetable (Parser.s "timetable")
+        , Parser.map TimetableClashes (Parser.s "timetable" </> Parser.s "clashes")
         , Parser.map Sections (Parser.s "sections")
         , Parser.map SectionDetail (Parser.s "sections" </> Parser.int)
         , Parser.map SectionRoster (Parser.s "sections" </> Parser.int </> Parser.s "roster")
@@ -362,6 +373,9 @@ title locale route =
 
         Timetable ->
             Locale.pick locale { nb = "Timeplan", en = "Timetable" }
+
+        TimetableClashes ->
+            Locale.pick locale { nb = "Konfliktrapport", en = "Clash report" }
 
         Sections ->
             Locale.pick locale { nb = "Undervisningsgrupper", en = "Sections" }

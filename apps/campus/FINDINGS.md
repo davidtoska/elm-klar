@@ -129,3 +129,10 @@
 - `TimeGrid.resources` draws every resource given (no paging of its own), so the rooms of a building are paged by the
   application, ten at a time (`Page.Timetable.shownRooms`). Not a gap yet; a long list of resources would want it.
 
+
+- Window width (B19, S9): Klar has no way to ask for the viewport (no breakpoint or media-query attribute on `Layout` or
+  `TimeGrid`), so the 390 px layout of the timetable needs the application's own `Browser.Events.onResize` and a `narrow`
+  flag in `Context` (`Main`, `Context.withNarrow`). A "show only below N px" attribute on `Layout` would remove it.
+  No `-- KLAR GAP` marker: a plain workaround.
+- `TimeGrid` without `resources` still takes `TimeGrid.resource` on events and ignores it, which is what the week view
+  relies on (the room is put in the `detail` instead). Fine, but the doc does not say it.

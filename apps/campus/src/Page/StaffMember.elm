@@ -36,6 +36,7 @@ import Klar.Theme as Theme
 import Page.StaffSpec as Spec
 import Route
 import Ui exposing (Effect(..))
+import WeekPlan
 
 
 type alias Model =
@@ -49,6 +50,7 @@ type alias Model =
     , latest : Remote Staff
     , conflict : Conflict.State
     , keys : Api.Keys
+    , week : WeekPlan.Model
     }
 
 
@@ -66,10 +68,15 @@ type Msg
     | GotLatest (Result Api.Failure Staff)
     | ConflictMsg Conflict.Msg
     | Merged (List ( String, Maybe String ))
+    | WeekMsg WeekPlan.Msg
 
 
 init : Context -> String -> Int -> ( Model, Cmd Msg )
 init context nonce id =
+    let
+        ( week, weekCmd ) =
+            WeekPlan.setToday context ("teacher=" ++ String.fromInt id) (WeekPlan.init "staff-week")
+    in
     ( { id = id
       , person = Remote.Loading
       , sections = Table.init "staff-sections"
@@ -80,9 +87,11 @@ init context nonce id =
       , latest = Remote.NotAsked
       , conflict = Conflict.init "staff-conflict"
       , keys = Api.initKeys nonce
+      , week = week
       }
     , Cmd.batch
-        [ load context id
+        [ Cmd.map WeekMsg weekCmd
+        , load context id
         , Ui.get context.settings "/api/departments" Api.Catalogue.departmentsDecoder GotDepartments
         ]
     )
@@ -119,6 +128,21 @@ update context msg model =
                     Ui.settle model.departments result
             in
             ( { model | departments = departments }, Cmd.none, effect )
+
+        WeekMsg inner ->
+            let
+                out =
+                    WeekPlan.update context inner model.week
+            in
+            ( { model | week = out.model }
+            , Cmd.map WeekMsg out.cmd
+            , case out.opened of
+                Just lesson ->
+                    GoTo (Route.href (Route.SectionDetail lesson.sectionId))
+
+                Nothing ->
+                    out.effect
+            )
 
         Reload ->
             ( { model | person = Remote.refresh model.person }, load context model.id, NoEffect )
@@ -513,6 +537,21 @@ overview context model s =
             model.sections
         ]
     ]
+        ++ (if s.kind == "teacher" then
+                [ Card.view [ Card.title (text locale "Timeplan denne uken" "Timetable this week"), Card.headingLevel 2 ]
+                    [ Html.map WeekMsg
+                        (WeekPlan.view context
+                            { label = text locale "Timeplan for uken, " "Timetable of the week, " ++ s.firstName ++ " " ++ s.lastName
+                            , controls = True
+                            }
+                            model.week
+                        )
+                    ]
+                ]
+
+            else
+                []
+           )
 
 
 sectionColumns : Locale -> List (Table.Column StaffSection Msg)

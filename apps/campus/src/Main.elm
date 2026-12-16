@@ -7,6 +7,8 @@ page is open; every screen is a module under `Page`. Every request goes through 
 import Api
 import Api.Session exposing (Session)
 import Browser
+import Browser.Dom
+import Browser.Events
 import Browser.Navigation as Nav
 import Chrome
 import Clock
@@ -20,6 +22,7 @@ import Klar.LeaveGuard as LeaveGuard
 import Klar.Menu as Menu
 import Klar.Settings as Settings
 import Navigation
+import Page.Clashes
 import Page.Course
 import Page.CourseForm
 import Page.Courses
@@ -70,7 +73,7 @@ main =
 
 subscriptions : Model -> Sub Msg
 subscriptions model =
-    Sub.batch [ Time.every 60000 Tick, Sub.map ChromeMsg (Chrome.subscription (env model) model.chrome) ]
+    Sub.batch [ Time.every 60000 Tick, Browser.Events.onResize (\width _ -> Resized width), Sub.map ChromeMsg (Chrome.subscription (env model) model.chrome) ]
 
 
 init : Decode.Value -> Url -> Nav.Key -> ( Model, Cmd Msg )
@@ -91,6 +94,7 @@ init raw url key =
       , counter = 0
       , query = Route.queryOf url
       , browserNow = Time.millisToPosix 0
+      , narrow = False
       , demoUsers = []
       , signIn = Page.SignIn.init
       , userMenu = Menu.init "user-menu"
@@ -103,6 +107,7 @@ init raw url key =
         [ Api.get (Context.language flags.settings) "/api/session" Api.Session.sessionDecoder GotSession
         , Api.get (Context.language flags.settings) "/api/demo-users" Api.Session.demoUsersDecoder GotDemoUsers
         , Task.perform GotNow Time.now
+        , Task.perform (\viewport -> Resized (round viewport.viewport.width)) Browser.Dom.getViewport
         ]
     )
 
@@ -197,6 +202,9 @@ update msg model =
         ( GotNow now, _ ) ->
             ( { model | browserNow = now }, Cmd.none )
 
+        ( Resized width, _ ) ->
+            ( { model | narrow = width < 700 }, Cmd.none )
+
         ( Tick now, _ ) ->
             ( { model | browserNow = now, settings = Clock.apply (clockOf model.auth) now model.settings }, Cmd.none )
 
@@ -257,6 +265,10 @@ update msg model =
             case command of
                 Just (Chrome.Open route) ->
                     goTo route ( next, Cmd.batch [ Cmd.map ChromeMsg cmd, Nav.pushUrl model.navKey (Route.href route) ] ) next
+
+                Just (Chrome.Step n) ->
+                    update (TimetableMsg (Page.Timetable.stepKey n)) next
+                        |> Tuple.mapSecond (\stepping -> Cmd.batch [ Cmd.map ChromeMsg cmd, stepping ])
 
                 Just Chrome.SaveForm ->
                     (case model.page of
@@ -333,6 +345,9 @@ update msg model =
 
         ( RoomsMsg inner, RoomsPage page ) ->
             withContext model (\context -> embed RoomsPage RoomsMsg (Page.Rooms.update context inner page) model)
+
+        ( ClashesMsg inner, ClashesPage page ) ->
+            withContext model (\context -> embed ClashesPage ClashesMsg (Page.Clashes.update context inner page) model)
 
         ( TimetableMsg inner, TimetablePage page ) ->
             withContext model (\context -> embed TimetablePage TimetableMsg (Page.Timetable.update context inner page) model)
@@ -457,7 +472,7 @@ withContext : Model -> (Context -> ( Model, Cmd Msg )) -> ( Model, Cmd Msg )
 withContext model run =
     case model.auth of
         SignedIn session _ ->
-            run (Context.fromSession model.settings model.seed session)
+            run (Context.fromSession model.settings model.seed session |> Context.withNarrow model.narrow)
 
         _ ->
             ( model, Cmd.none )
@@ -556,7 +571,7 @@ enter model =
         SignedIn session _ ->
             let
                 context =
-                    Context.fromSession model.settings model.seed session
+                    Context.fromSession model.settings model.seed session |> Context.withNarrow model.narrow
 
                 ( nonce, counted ) =
                     nextKey model
@@ -674,6 +689,9 @@ enter model =
 
                     Route.Rooms ->
                         Page.Rooms.init context nonce |> openWith RoomsPage RoomsMsg open
+
+                    Route.TimetableClashes ->
+                        Page.Clashes.init context |> openWith ClashesPage ClashesMsg open
 
                     Route.Timetable ->
                         let

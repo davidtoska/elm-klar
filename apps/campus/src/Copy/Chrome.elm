@@ -3,7 +3,11 @@ module Copy.Chrome exposing
     , groupForms
     , groupGeneral
     , groupNavigation
+    , groupTimetable
     , helpTitle
+    , keyNext
+    , keyPrevious
+    , keyToday
     , newStudent
     , openPalette
     , palettePlaceholder
@@ -98,3 +102,23 @@ toastFailedBody locale =
         { nb = "Valget gjelder i denne nettleseren, men ikke på serveren."
         , en = "The choice holds in this browser but not on the server."
         }
+
+
+groupTimetable : Locale -> String
+groupTimetable locale =
+    Locale.pick locale { nb = "Timeplan", en = "Timetable" }
+
+
+keyToday : Locale -> String
+keyToday locale =
+    Locale.pick locale { nb = "Gå til i dag", en = "Go to today" }
+
+
+keyPrevious : Locale -> String
+keyPrevious locale =
+    Locale.pick locale { nb = "Forrige dag eller uke", en = "Previous day or week" }
+
+
+keyNext : Locale -> String
+keyNext locale =
+    Locale.pick locale { nb = "Neste dag eller uke", en = "Next day or week" }

@@ -140,6 +140,7 @@ type alias Room =
     , roomType : String
     , active : Bool
     , version : Int
+    , lessonsWeek : Int
     }
 
 
@@ -286,6 +287,7 @@ roomDecoder =
         |> req "type" Decode.string
         |> (\d -> Decode.map2 (|>) (flag "active") d)
         |> req "version" Decode.int
+        |> (\d -> Decode.map2 (|>) (Decode.oneOf [ Decode.field "lessonsWeek" Decode.int, Decode.succeed 0 ]) d)
 
 
 roomsDecoder : Decoder (List Room)

@@ -49,6 +49,7 @@ type alias Env =
 type Command
     = Open Route
     | SaveForm
+    | Step Int
 
 
 {-| The settings and permissions of the person, and the page they are on.
@@ -63,6 +64,7 @@ type Msg
     | OpenHelp
     | Go Route
     | Save
+    | StepDate Int
     | PaletteMsg CommandPalette.Msg
     | HelpMsg ShortcutHelp.Msg
     | ToastMsg Toast.Msg
@@ -177,6 +179,12 @@ formShortcuts env =
 
             else
                 []
+
+        Route.Timetable ->
+            [ Shortcut.shortcut (Shortcut.char 't') (Copy.groupTimetable locale) (Copy.keyToday locale) (StepDate 0)
+            , Shortcut.shortcut (Shortcut.char '[') (Copy.groupTimetable locale) (Copy.keyPrevious locale) (StepDate -1)
+            , Shortcut.shortcut (Shortcut.char ']') (Copy.groupTimetable locale) (Copy.keyNext locale) (StepDate 1)
+            ]
 
         Route.StudentNew ->
             [ saveShortcut locale ]
@@ -316,6 +324,9 @@ update env msg state =
 
         Save ->
             ( state, Cmd.none, Just SaveForm )
+
+        StepDate n ->
+            ( state, Cmd.none, Just (Step n) )
 
         Focused ->
             ( state, Cmd.none, Nothing )

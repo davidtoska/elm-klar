@@ -18,6 +18,7 @@ import Klar.LeaveGuard as LeaveGuard
 import Klar.Overlay as Overlay
 import Klar.Settings as Settings
 import Page.Checking
+import Page.Clashes
 import Page.Course
 import Page.CourseForm
 import Page.Courses
@@ -129,7 +130,7 @@ viewPage : Model -> Session -> Html Msg
 viewPage model session =
     let
         context =
-            Context.fromSession model.settings model.seed session
+            Context.fromSession model.settings model.seed session |> Context.withNarrow model.narrow
     in
     case Route.permission model.route of
         Just permission ->
@@ -187,6 +188,9 @@ viewOpen model context =
 
         ( _, RoomsPage page ) ->
             Html.map RoomsMsg (Page.Rooms.view context page)
+
+        ( _, ClashesPage page ) ->
+            Html.map ClashesMsg (Page.Clashes.view context page)
 
         ( _, TimetablePage page ) ->
             Html.map TimetableMsg (Page.Timetable.view context page)

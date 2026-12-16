@@ -49,6 +49,12 @@ func (s *Server) periodsList(c *Ctx) (any, error) {
 }
 
 func (s *Server) roomsList(c *Ctx) (any, error) {
-	return rowsToList(c.DB, `SELECT id,code,building,floor,capacity,type,active,version FROM rooms ORDER BY building,code`,
-		[]string{"id", "code", "building", "floor", "capacity", "type", "active", "version"})
+	// lessons this week: the school week (Monday to Friday) of the clock's day, cancelled ones left out
+	day := schoolToday(c.Now())
+	monday := day.AddDate(0, 0, -((int(day.Weekday()) + 6) % 7))
+	return rowsToList(c.DB, `SELECT r.id,r.code,r.building,r.floor,r.capacity,r.type,r.active,r.version,
+		(SELECT count(*) FROM lessons l WHERE l.room_id=r.id AND l.status<>'cancelled' AND l.date BETWEEN ? AND ?)
+		FROM rooms r ORDER BY r.building,r.code`,
+		[]string{"id", "code", "building", "floor", "capacity", "type", "active", "version", "lessonsWeek"},
+		monday.Format("2006-01-02"), monday.AddDate(0, 0, 4).Format("2006-01-02"))
 }
