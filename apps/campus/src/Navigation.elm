@@ -65,6 +65,12 @@ entries settings permissions =
                 else
                     []
                )
+            ++ (if List.member "gradebook.read" permissions then
+                    [ item Route.Gradebooks Icon.clipboard ]
+
+                else
+                    []
+               )
             ++ (if List.member "report.read" permissions then
                     [ item Route.AttendanceReport Icon.barChart ]
 

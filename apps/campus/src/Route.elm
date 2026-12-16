@@ -38,6 +38,8 @@ type Route
     | Sections
     | SectionDetail Int
     | SectionRoster Int
+    | Gradebooks
+    | GradebookSetup Int
     | Search
     | Portal
     | Settings
@@ -48,7 +50,7 @@ type Route
 -}
 all : List Route
 all =
-    [ Start, Students, Guardians, Courses, Sections, StaffList, Rooms, Timetable, Registers, Notices, AbsenceLog, AttendanceReport, Search, Portal, Settings ]
+    [ Start, Students, Guardians, Courses, Sections, StaffList, Rooms, Timetable, Registers, Notices, AbsenceLog, AttendanceReport, Gradebooks, Search, Portal, Settings ]
 
 
 {-| The first page of a person: the portal for a guardian, the start page for staff.
@@ -142,6 +144,12 @@ permission route =
         SectionRoster _ ->
             Just "enrolment.write"
 
+        Gradebooks ->
+            Just "gradebook.read"
+
+        GradebookSetup _ ->
+            Just "gradebook.write"
+
         Search ->
             Just "student.read"
 
@@ -203,6 +211,9 @@ section route =
 
         SectionRoster _ ->
             Sections
+
+        GradebookSetup _ ->
+            Gradebooks
 
         other ->
             other
@@ -288,6 +299,12 @@ toString route =
         SectionRoster id ->
             "sections/" ++ String.fromInt id ++ "/roster"
 
+        Gradebooks ->
+            "gradebook"
+
+        GradebookSetup id ->
+            "gradebook/" ++ String.fromInt id ++ "/setup"
+
         Search ->
             "search"
 
@@ -348,6 +365,8 @@ parser =
         , Parser.map Sections (Parser.s "sections")
         , Parser.map SectionDetail (Parser.s "sections" </> Parser.int)
         , Parser.map SectionRoster (Parser.s "sections" </> Parser.int </> Parser.s "roster")
+        , Parser.map Gradebooks (Parser.s "gradebook")
+        , Parser.map GradebookSetup (Parser.s "gradebook" </> Parser.int </> Parser.s "setup")
         , Parser.map Search (Parser.s "search")
         , Parser.map Portal (Parser.s "portal")
         , Parser.map Settings (Parser.s "settings")
@@ -457,6 +476,12 @@ title locale route =
 
         SectionRoster _ ->
             Locale.pick locale { nb = "Elevliste", en = "Roster editor" }
+
+        Gradebooks ->
+            Locale.pick locale { nb = "Karakterbøker", en = "Gradebooks" }
+
+        GradebookSetup _ ->
+            Locale.pick locale { nb = "Kategorier og vurderinger", en = "Categories and assessments" }
 
         Search ->
             Locale.pick locale { nb = "Søk", en = "Search" }

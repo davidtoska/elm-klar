@@ -19,6 +19,8 @@ import Page.Clashes
 import Page.Course
 import Page.CourseForm
 import Page.Courses
+import Page.GradebookSetup
+import Page.Gradebooks
 import Page.Guardian
 import Page.Guardians
 import Page.Notices
@@ -123,7 +125,7 @@ signedOut model =
 -}
 cleanGuard : LeaveGuard.Guard String Route -> LeaveGuard.Guard String Route
 cleanGuard guard =
-    guard |> LeaveGuard.setDirty "student-form" False |> LeaveGuard.setDirty "course-form" False |> LeaveGuard.setDirty "roster-editor" False |> LeaveGuard.setDirty "register" False
+    guard |> LeaveGuard.setDirty "student-form" False |> LeaveGuard.setDirty "course-form" False |> LeaveGuard.setDirty "roster-editor" False |> LeaveGuard.setDirty "register" False |> LeaveGuard.setDirty "gradebook-setup" False
 
 
 {-| Start what the current page needs, when the user is signed in and may open it.
@@ -279,6 +281,12 @@ enter model =
 
                     Route.AttendanceReport ->
                         Page.AttendanceReport.init context |> openWith AttendanceReportPage AttendanceReportMsg open
+
+                    Route.Gradebooks ->
+                        Page.Gradebooks.init context |> openWith GradebooksPage GradebooksMsg open
+
+                    Route.GradebookSetup id ->
+                        Page.GradebookSetup.init context nonce id |> openWith GradebookSetupPage GradebookSetupMsg open
 
                     Route.NoticeNew ->
                         Page.Notices.init context nonce model.query True |> openWith NoticesPage NoticesMsg open

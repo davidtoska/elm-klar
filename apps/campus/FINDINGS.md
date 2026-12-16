@@ -181,3 +181,12 @@ The plan puts Yusuf Farah (11B) in Physics 11-1, but the core enrolment by group
 - The section filter is a `Select.serverSearch` over `GET /api/sections?q=`; with `section=7` in the address the select shows nothing but an id until `GET /api/sections/7` answers, so the page looks the name up (`Select.setOption`). A select that could be given a value and a label for it at once from the address would remove that request; no library request, the fallback is two small functions.
 - A saved view does not hold the section (sections belong to one term; the saved rule would go stale), and the confirmation of a bulk action names the section by its looked-up name.
 - `browser-office` failed once, in `Search: sol finds staff`, during a run with other lanes on the machine, and passed alone: load, not the change.
+
+## S15 notes (B22)
+
+- Migration 7 adds `grade_scales`, `grade_bands`, `grade_categories`, `assessments` and `scores`; `school_settings.grade_scale_id` points at the seeded 1-6 scale. The arithmetic is `server/grading.go` and `src/Grading.elm` with the same 14 fixtures in `grading_test.go` and `tests/GradingTest.elm`.
+- The seed fills Term 1 (the term in grading): eight sections at the small seed (Ingrid's, English 9-2, Yusuf Farah's), all at the full seed. F8 and F9 are planted after the fill, F9 by an UPDATE of the three named sections.
+- The setup PUT names an assessment's category by the position of the category row. Moving or removing a category row in the form changes the positions, so a person who reorders categories must check the assessments' category selects; a stable key per row would need a hidden id the form cannot give a new row. Categories have no move buttons for this reason.
+- The row ids and versions travel as unrendered number fields of the rows (`Spec.number` with no control), because a row's handle is the only thing that moves with it.
+- Deviation: removing an assessment with scores is answered 409 `hasScores`; the page shows an alert and a button that saves again with `confirmDelete`, not `ConfirmDialog.typeToConfirm`.
+- `Page.Student` is at 800 lines; the next tab needs a split.

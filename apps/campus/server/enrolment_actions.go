@@ -98,6 +98,15 @@ func (s *Server) enrolmentMove(c *Ctx) (any, error) {
 	if err = c.event(newID, "moved", c.Say("Moved from "+from.name+".", "Flyttet fra "+from.name+".")); err != nil {
 		return nil, err
 	}
+	// scores follow the student to the assessments of the target that have the same title; the rest
+	// stay on the old row as history (5.4)
+	if _, err = c.DB.Exec(`INSERT INTO scores(assessment_id,student_id,points_x10,flag,comment)
+		SELECT t.id,sc.student_id,sc.points_x10,sc.flag,sc.comment FROM scores sc JOIN assessments o ON o.id=sc.assessment_id
+		JOIN assessments t ON t.section_id=? AND t.title=o.title
+		WHERE o.section_id=? AND sc.student_id=? AND (sc.points_x10 IS NOT NULL OR sc.flag<>'none')
+		ON CONFLICT(assessment_id,student_id) DO NOTHING`, to.id, from.id, student); err != nil {
+		return nil, err
+	}
 	promotions := []promoted{}
 	if status == "enrolled" {
 		if promotions, err = c.promote(from.id); err != nil {

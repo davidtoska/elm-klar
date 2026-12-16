@@ -8,6 +8,7 @@ import Klar.Form as Form
 import Klar.Form.Check as Check
 import Klar.Locale as Locale
 import Page.CourseSpec as CourseSpec
+import Page.SetupSpec as SetupSpec
 import Page.StudentSpec as Spec exposing (GuardianValues, Values)
 import Test exposing (Test, describe, test)
 
@@ -80,7 +81,7 @@ problemsOf values =
 
 suite : Test
 suite =
-    describe "Forms" [ students, courses ]
+    describe "Forms" [ students, courses, setup ]
 
 
 course : List CourseSpec.PrerequisiteValues -> CourseSpec.Values
@@ -188,4 +189,40 @@ students =
                                 )
                             |> Expect.equal (Ok ( 4, "EUR", [ 9 ] ))
                     )
+        ]
+
+
+setupValues : List Float -> SetupSpec.Values
+setupValues weights =
+    { categories = List.indexedMap (\i w -> { id = Just (toFloat (i + 1)), version = Just 2, name = "Category " ++ String.fromInt i, weight = w, dropLowest = 1 }) weights
+    , assessments =
+        [ { id = Just 7, version = Just 1, title = "Test 1", category = 1, maxPoints = 60, dueOn = date 2026 11 3, counts = True, published = False }
+        , { id = Nothing, version = Nothing, title = "Quiz 1", category = 0, maxPoints = 12.5, dueOn = Nothing, counts = True, published = True }
+        ]
+    }
+
+
+setupProblems : SetupSpec.Values -> List String
+setupProblems values =
+    Form.init SetupSpec.form
+        |> SetupSpec.fillValues values
+        |> Form.problems Locale.default SetupSpec.form
+        |> List.map .field
+
+
+setup : Test
+setup =
+    describe "GradebookSetupForm"
+        [ test "a setup survives the form (fill, then read back)" <|
+            \_ -> Check.roundTrip SetupSpec.form SetupSpec.fillValues (setupValues [ 40, 60 ]) |> Expect.equal (Ok (setupValues [ 40, 60 ]))
+        , test "weights that add up to 100 have no problem" <|
+            \_ -> setupValues [ 40, 60 ] |> setupProblems |> Expect.equal []
+        , test "weights that do not add up to 100 are refused" <|
+            \_ -> setupValues [ 40, 50 ] |> setupProblems |> List.isEmpty |> Expect.equal False
+        , test "the body names the category by position and sends tenths of points" <|
+            \_ ->
+                SetupSpec.encode False (setupValues [ 40, 60 ])
+                    |> Encode.encode 0
+                    |> (\body -> List.map (\part -> String.contains part body) [ "\"maxPointsX10\":600", "\"maxPointsX10\":125", "\"category\":1", "\"confirmDelete\":false", "\"dueOn\":\"\"" ])
+                    |> Expect.equal [ True, True, True, True, True ]
         ]

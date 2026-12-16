@@ -340,6 +340,27 @@ func TestMoveKeepsScoresAndPlace(t *testing.T) {
 	}
 	a.store.db.Exec(`UPDATE enrollments SET enrolled_at='2026-08-01T08:00:00Z' WHERE section_id=? AND student_id=?`, first, student)
 	eid := a.one(`SELECT id FROM enrollments WHERE section_id=? AND student_id=?`, first, student)
+	// S15: both sections have "Quiz 1" and "Quiz 2"; the student has a score for Quiz 1 only
+	var quiz1 int64
+	for _, sec := range []int64{first, second} {
+		res, err := a.store.db.Exec(`INSERT INTO grade_categories(section_id,name,weight) VALUES(?,'Quizzes',100)`, sec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cat, _ := res.LastInsertId()
+		for _, title := range []string{"Quiz 1", "Quiz 2"} {
+			res, err = a.store.db.Exec(`INSERT INTO assessments(section_id,category_id,title,max_points_x10) VALUES(?,?,?,100)`, sec, cat, title)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if id, _ := res.LastInsertId(); sec == first && title == "Quiz 1" {
+				quiz1 = id
+			}
+		}
+	}
+	if _, err := a.store.db.Exec(`INSERT INTO scores(assessment_id,student_id,points_x10,flag) VALUES(?,?,75,'none')`, quiz1, student); err != nil {
+		t.Fatal(err)
+	}
 	r := a.do("POST", fmt.Sprintf("/api/enrolments/%d/move", eid), map[string]any{"version": 1, "sectionId": first}, opts{cookie: reg})
 	if r.status != 422 {
 		t.Fatalf("the same section: %d %s", r.status, r.body)
@@ -352,6 +373,12 @@ func TestMoveKeepsScoresAndPlace(t *testing.T) {
 		a.one(`SELECT count(*) FROM enrollments WHERE id=? AND status='dropped'`, eid) != 1 ||
 		a.one(`SELECT count(*) FROM enrollment_events WHERE kind='moved' AND enrollment_id IN (SELECT id FROM enrollments WHERE student_id=? AND section_id IN (?,?))`, student, first, second) != 2 {
 		t.Fatal("the new row keeps the date, the old one is history, both have an event")
+	}
+	// the score moves to the assessment with the same title and stays on the old one as history
+	if a.one(`SELECT count(*) FROM scores sc JOIN assessments x ON x.id=sc.assessment_id WHERE sc.student_id=? AND x.section_id=? AND x.title='Quiz 1' AND sc.points_x10=75`, student, second) != 1 ||
+		a.one(`SELECT count(*) FROM scores sc JOIN assessments x ON x.id=sc.assessment_id WHERE sc.student_id=? AND x.section_id=?`, student, second) != 1 ||
+		a.one(`SELECT count(*) FROM scores WHERE student_id=? AND assessment_id=?`, student, quiz1) != 1 {
+		t.Fatal("the score is copied to Quiz 1 of the target and stays on the old row")
 	}
 	countsMatchRows(t, a)
 	// a section of another course is refused

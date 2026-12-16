@@ -24,6 +24,8 @@ import Page.Clashes
 import Page.Course
 import Page.CourseForm
 import Page.Courses
+import Page.GradebookSetup
+import Page.Gradebooks
 import Page.Guardian
 import Page.Guardians
 import Page.NoAccess
@@ -208,6 +210,12 @@ viewOpen model context =
 
         ( _, AttendanceReportPage page ) ->
             Html.map AttendanceReportMsg (Page.AttendanceReport.view context page)
+
+        ( _, GradebooksPage page ) ->
+            Html.map GradebooksMsg (Page.Gradebooks.view context page)
+
+        ( _, GradebookSetupPage page ) ->
+            Html.map GradebookSetupMsg (Page.GradebookSetup.view context page)
 
         ( _, NoticesPage page ) ->
             Html.map NoticesMsg (Page.Notices.view context page)

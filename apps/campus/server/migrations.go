@@ -181,4 +181,5 @@ CREATE INDEX lessons_room_date ON lessons(room_id, date);
 CREATE INDEX lessons_date_register ON lessons(date, register_status);
 `},
 	{Version: 6, Name: "attendance", SQL: attendanceSQL},
+	{Version: 7, Name: "gradebook", SQL: gradebookSQL},
 }

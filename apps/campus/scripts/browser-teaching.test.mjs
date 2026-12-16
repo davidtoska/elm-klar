@@ -315,3 +315,27 @@ test('the start page shows the attendance rate and the unexplained absence of to
   await page.wait('!location.search.includes("section=")', 'the section leaves the address');
   assert.deepEqual(problems(page, expected), []);
 });
+
+test('gradebooks: the list has Mathematics 10-2, the setup shows the weight sum and saves, the student tab shows the running mark', { timeout: 120000 }, async () => {
+  const ingrid = await apiSignIn(server.url, people.ingrid);
+  const row = (await api(server.url, ingrid, 'GET', '/api/gradebooks')).body.items.find((r) => r.name === 'Mathematics 10-2');
+  assert.ok(row && row.categories === 3, 'Mathematics 10-2 has three categories');
+  await signIn(page, server.url, people.ingrid, '/gradebook');
+  await see(page, 'Mathematics 10-2');
+  await see(page, 'Open');
+  await page.click(`a[href="/gradebook/${row.id}/setup"]`);
+  await see(page, 'Sum of weights');
+  await page.wait(`document.body.innerText.includes('100 %')`, 'the weight sum of 100');
+  const before = (await api(server.url, ingrid, 'GET', `/api/sections/${row.id}/gradebook`)).body;
+  await page.click('#setup-save');
+  await see(page, 'Setup saved');
+  const after = (await api(server.url, ingrid, 'GET', `/api/sections/${row.id}/gradebook`)).body;
+  assert.equal(after.categories.length, before.categories.length);
+  assert.equal(after.categories[0].version, before.categories[0].version + 1, 'the save wrote the categories');
+  const first = after.students[0];
+  await signIn(page, server.url, people.ingrid, `/students/${first.studentId}`);
+  await page.evaluate(`[...document.querySelectorAll('[role=tab]')].find((t) => t.innerText.trim() === 'Grades').click()`);
+  await see(page, 'Running percent');
+  await see(page, 'Mathematics 10-2');
+  assert.deepEqual(problems(page, expected), []);
+});

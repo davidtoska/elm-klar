@@ -20,6 +20,8 @@ import Page.Clashes
 import Page.Course
 import Page.CourseForm
 import Page.Courses
+import Page.GradebookSetup
+import Page.Gradebooks
 import Page.Guardian
 import Page.Guardians
 import Page.Notices
@@ -70,6 +72,8 @@ type Page
     | NoticesPage Page.Notices.Model
     | AbsenceLogPage Page.AbsenceLog.Model
     | AttendanceReportPage Page.AttendanceReport.Model
+    | GradebooksPage Page.Gradebooks.Model
+    | GradebookSetupPage Page.GradebookSetup.Model
     | RegisterPage Page.Register.Model
     | SectionsPage Page.Sections.Model
     | SectionPage Page.Section.Model
@@ -131,6 +135,8 @@ type Msg
     | NoticesMsg Page.Notices.Msg
     | AbsenceLogMsg Page.AbsenceLog.Msg
     | AttendanceReportMsg Page.AttendanceReport.Msg
+    | GradebooksMsg Page.Gradebooks.Msg
+    | GradebookSetupMsg Page.GradebookSetup.Msg
     | RegisterMsg Page.Register.Msg
     | SectionsMsg Page.Sections.Msg
     | SectionMsg Page.Section.Msg

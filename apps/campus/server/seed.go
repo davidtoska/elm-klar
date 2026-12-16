@@ -96,6 +96,7 @@ func seedDemo(store *Store, today time.Time, size seedSize) error {
 	sd.enrolments()
 	sd.timetable()
 	sd.attendance()
+	sd.gradebooks()
 	sd.auditHistory()
 	if sd.err != nil {
 		return sd.err
