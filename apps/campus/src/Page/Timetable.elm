@@ -19,7 +19,7 @@ import Klar.Icon as Icon
 import Klar.Layout as Layout
 import Klar.Link as Link
 import Klar.Locale as Locale exposing (Locale)
-import Klar.Overlay exposing (Overlay)
+import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.SegmentedControl as SegmentedControl
 import Klar.Select as Select
@@ -28,6 +28,7 @@ import Klar.TimeGrid as TimeGrid
 import Page.ListKit as ListKit
 import Page.TimetableChange as Change
 import Page.TimetableDay as Day
+import Page.TimetableGesture as Gesture
 import Page.TimetableLesson as Lesson exposing (text)
 import Page.TimetableWeek as Week
 import Route
@@ -61,6 +62,7 @@ type alias Model =
     , who : String
     , week : Week.Model
     , change : Change.Model
+    , gesture : Gesture.Model
     }
 
 
@@ -81,6 +83,7 @@ type Msg
     | ModeChosen String
     | Step Int
     | ChangeMsg Change.Msg
+    | GestureMsg Gesture.Msg
 
 
 {-| `t` (0), `[` (-1) and `]` (1): today, and the day or week before and after.
@@ -111,6 +114,7 @@ init seed =
     , who = ""
     , week = Week.init
     , change = Change.init seed
+    , gesture = Gesture.init seed
     }
 
 
@@ -179,14 +183,22 @@ enter context query model =
 
         askMarks =
             model.marksFor /= Just marksKey
+
+        ( gestureModel, gestureCmd ) =
+            if Context.can context "timetable.write" then
+                Gesture.loadPeriods context model.gesture
+
+            else
+                ( model.gesture, Cmd.none )
     in
     ( if askMarks then
-        { withLessons | marks = Remote.Loading, marksFor = Just marksKey, week = weekModel }
+        { withLessons | marks = Remote.Loading, marksFor = Just marksKey, week = weekModel, gesture = gestureModel }
 
       else
-        { withLessons | week = weekModel }
+        { withLessons | week = weekModel, gesture = gestureModel }
     , Cmd.batch
         [ Cmd.map WeekMsg weekCmd
+        , Cmd.map GestureMsg gestureCmd
         , if askLessons then
             loadLessons context wanted.date
 
@@ -422,7 +434,20 @@ update context msg model =
                 ( { model | grid = grid }, Cmd.map GridMsg cmd, GoTo (withDate shownFrom model) )
 
             else
-                ( { model | grid = grid }, Cmd.map GridMsg cmd, NoEffect )
+                case TimeGrid.change Timetable.lessonIds model.grid grid of
+                    Just change ->
+                        let
+                            moved =
+                                { model | grid = grid }
+
+                            lesson =
+                                TimeGrid.changeEvent change
+                                    |> Maybe.andThen (\id -> model.lessons |> Remote.toMaybe |> Maybe.andThen (List.filter (\l -> l.id == id) >> List.head))
+                        in
+                        gestureBegan context (Cmd.map GridMsg cmd) "timetable-event-" "timetable" lesson change moved
+
+                    Nothing ->
+                        ( { model | grid = grid }, Cmd.map GridMsg cmd, NoEffect )
 
         CalendarMsg inner ->
             let
@@ -484,8 +509,16 @@ update context msg model =
                 out =
                     Week.update context model.rooms (weekAddress model) model.date inner model.week
             in
-            case out.opened of
-                Just lesson ->
+            case ( out.changed, out.opened ) of
+                ( Just change, _ ) ->
+                    let
+                        lesson =
+                            TimeGrid.changeEvent change
+                                |> Maybe.andThen (\id -> Week.lessonOf id out.model)
+                    in
+                    gestureBegan context (Cmd.map WeekMsg out.cmd) "timetable-week-event-" "timetable-week" lesson change { model | week = out.model }
+
+                ( Nothing, Just lesson ) ->
                     let
                         ( drawer, cmd ) =
                             Drawer.open ("timetable-week-event-" ++ String.fromInt lesson.id) model.drawer
@@ -495,7 +528,7 @@ update context msg model =
                     , out.effect
                     )
 
-                Nothing ->
+                ( Nothing, Nothing ) ->
                     ( { model | week = out.model }, Cmd.map WeekMsg out.cmd, out.effect )
 
         ModeChosen mode ->
@@ -528,6 +561,54 @@ update context msg model =
             , NoEffect
             )
 
+        GestureMsg inner ->
+            let
+                out =
+                    Gesture.update context (roomList model) inner model.gesture
+
+                withSaved =
+                    case out.saved of
+                        Just lesson ->
+                            { model
+                                | lessons =
+                                    Remote.map
+                                        (List.map
+                                            (\l ->
+                                                if l.id == lesson.id then
+                                                    lesson
+
+                                                else
+                                                    l
+                                            )
+                                        )
+                                        model.lessons
+                                , week = Week.replace lesson model.week
+                            }
+
+                        Nothing ->
+                            model
+
+                ( week, weekCmd ) =
+                    if out.series && model.mode == "week" then
+                        Week.reload context model.week
+
+                    else
+                        ( withSaved.week, Cmd.none )
+            in
+            ( { withSaved | gesture = out.model, week = week }
+            , Cmd.batch
+                [ Cmd.map GestureMsg out.cmd
+                , Cmd.map WeekMsg weekCmd
+                , if out.series && model.mode == "day" then
+                    loadLessons context model.date
+
+                  else
+                    Cmd.none
+                , out.settled |> Maybe.map (focusLesson withSaved) |> Maybe.withDefault Cmd.none
+                ]
+            , NoEffect
+            )
+
         CloseLesson ->
             let
                 ( drawer, cmd ) =
@@ -541,6 +622,44 @@ update context msg model =
                     Drawer.update inner model.drawer
             in
             ( { model | drawer = drawer }, Cmd.map DrawerMsg cmd, NoEffect )
+
+
+roomList : Model -> List Room
+roomList model =
+    model.rooms |> Remote.toMaybe |> Maybe.withDefault []
+
+
+{-| The focus back on the event of a lesson, in the grid of the view shown.
+-}
+focusLesson : Model -> Int -> Cmd Msg
+focusLesson model id =
+    if id == 0 then
+        Cmd.none
+
+    else if model.mode == "week" then
+        Cmd.map WeekMsg (Week.focusEvent id model.week)
+
+    else
+        Cmd.map GridMsg (TimeGrid.focusEvent Timetable.lessonIds id model.grid)
+
+
+{-| A finished gesture of either grid: a lesson moved or resized, or a click on an empty slot.
+-}
+gestureBegan : Context -> Cmd Msg -> String -> String -> Maybe Lesson -> TimeGrid.Change Int -> Model -> ( Model, Cmd Msg, Effect )
+gestureBegan context cmd eventPrefix gridId lesson change model =
+    let
+        out =
+            case lesson of
+                Just l ->
+                    Gesture.begin context (eventPrefix ++ String.fromInt l.id) l change model.gesture
+
+                Nothing ->
+                    Gesture.beginAdd context gridId change model.gesture
+    in
+    ( { model | gesture = out.model }
+    , Cmd.batch [ cmd, Cmd.map GestureMsg out.cmd, out.settled |> Maybe.map (focusLesson model) |> Maybe.withDefault Cmd.none ]
+    , NoEffect
+    )
 
 
 askMarksFor : Context -> ( String, String ) -> Model -> Cmd Msg -> ( Model, Cmd Msg, Effect )
@@ -644,6 +763,7 @@ view context model =
         }
         (Layout.stack [ Layout.gap 3 ]
             (modeSwitch
+                :: Html.map GestureMsg (Gesture.alerts context model.gesture)
                 :: Lesson.noSchoolAlert settings model.date model.marks
                 :: (if week then
                         [ weekBody context model ]
@@ -680,7 +800,7 @@ weekBody context model =
     Layout.row [ Layout.gap 4, Layout.wrap, Layout.alignStart ]
         [ calendarView context model
         , Layout.stack [ Layout.gap 2, Layout.grow ]
-            [ Html.map WeekMsg (Week.view context model.rooms model.week) ]
+            [ Html.map WeekMsg (Week.view context model.rooms { writable = Context.can context "timetable.write", pending = Gesture.pending model.gesture } model.week) ]
         ]
 
 
@@ -698,6 +818,8 @@ dayItems context model =
         , pager = roomPager context model (List.length (roomsOfBuilding model))
         , lessons = model.lessons
         , date = model.date
+        , writable = Context.can context "timetable.write"
+        , pending = Gesture.pending model.gesture
         , onGrid = GridMsg
         , onBuilding = BuildingMsg
         , onOpen = OpenLesson
@@ -761,7 +883,8 @@ overlays context model =
         lesson =
             model.shown
     in
-    [ Drawer.view DrawerMsg
+    [ Overlay.map GestureMsg (Gesture.modal context model.gesture)
+    , Drawer.view DrawerMsg
         [ Drawer.onRequestClose CloseLesson, Drawer.settings settings ]
         model.drawer
         (lesson |> Maybe.map .section |> Maybe.withDefault (text locale "Time" "Lesson"))

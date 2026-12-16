@@ -1,4 +1,4 @@
-module Page.TimetableWeek exposing (Model, Msg, Outcome, init, reload, sync, update, view)
+module Page.TimetableWeek exposing (Model, Msg, Outcome, focusEvent, init, lessonOf, reload, replace, sync, update, view)
 
 {-| The "Week" view of the timetable (S9): the school week of one teacher, one room or one
 homeroom group on a read-only `TimeGrid.workWeek`. A kind `Select` and a subject `Select` choose
@@ -17,6 +17,7 @@ import Klar.Locale as Locale
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Select as Select
 import Klar.Settings as Settings
+import Klar.TimeGrid as TimeGrid
 import Ui exposing (Effect(..))
 import WeekPlan
 
@@ -42,7 +43,7 @@ type Msg
 
 
 type alias Outcome =
-    { model : Model, cmd : Cmd Msg, effect : Effect, opened : Maybe Lesson }
+    { model : Model, cmd : Cmd Msg, effect : Effect, opened : Maybe Lesson, changed : Maybe (TimeGrid.Change Int) }
 
 
 init : Model
@@ -56,6 +57,27 @@ init =
     , who = ""
     , asked = False
     }
+
+
+{-| A lesson of the week held.
+-}
+lessonOf : Int -> Model -> Maybe Lesson
+lessonOf id model =
+    WeekPlan.lessonOf id model.plan
+
+
+{-| A saved lesson put in place of the one held.
+-}
+replace : Lesson -> Model -> Model
+replace lesson model =
+    { model | plan = WeekPlan.replace lesson model.plan }
+
+
+{-| The focus back on a lesson of the grid.
+-}
+focusEvent : Int -> Model -> Cmd Msg
+focusEvent id model =
+    Cmd.map PlanMsg (WeekPlan.focusEvent id model.plan)
 
 
 {-| The subjects of a kind as (id, label), sorted as the server and the rooms list sort them.
@@ -177,7 +199,7 @@ update context rooms toAddress date msg model =
                 ( next, cmd ) =
                     sync context rooms { date = date, kind = model.kind, who = model.who } { model | teachers = teachers }
             in
-            Outcome next cmd effect Nothing
+            Outcome next cmd effect Nothing Nothing
 
         GotGroups result ->
             let
@@ -187,14 +209,14 @@ update context rooms toAddress date msg model =
                 ( next, cmd ) =
                     sync context rooms { date = date, kind = model.kind, who = model.who } { model | groups = groups }
             in
-            Outcome next cmd effect Nothing
+            Outcome next cmd effect Nothing Nothing
 
         PlanMsg inner ->
             let
                 out =
                     WeekPlan.update context inner model.plan
             in
-            Outcome { model | plan = out.model } (Cmd.map PlanMsg out.cmd) out.effect out.opened
+            Outcome { model | plan = out.model } (Cmd.map PlanMsg out.cmd) out.effect out.opened out.changed
 
         KindMsg inner ->
             let
@@ -205,10 +227,10 @@ update context rooms toAddress date msg model =
                     Select.value kinds |> Maybe.withDefault model.kind
             in
             if kind /= model.kind then
-                Outcome { model | kinds = kinds } (Cmd.map KindMsg cmd) (GoTo (toAddress kind "")) Nothing
+                Outcome { model | kinds = kinds } (Cmd.map KindMsg cmd) (GoTo (toAddress kind "")) Nothing Nothing
 
             else
-                Outcome { model | kinds = kinds } (Cmd.map KindMsg cmd) NoEffect Nothing
+                Outcome { model | kinds = kinds } (Cmd.map KindMsg cmd) NoEffect Nothing Nothing
 
         SubjectMsg inner ->
             let
@@ -219,14 +241,14 @@ update context rooms toAddress date msg model =
                     Select.value subjects |> Maybe.withDefault model.who
             in
             if who /= model.who then
-                Outcome { model | subjects = subjects } (Cmd.map SubjectMsg cmd) (GoTo (toAddress model.kind who)) Nothing
+                Outcome { model | subjects = subjects } (Cmd.map SubjectMsg cmd) (GoTo (toAddress model.kind who)) Nothing Nothing
 
             else
-                Outcome { model | subjects = subjects } (Cmd.map SubjectMsg cmd) NoEffect Nothing
+                Outcome { model | subjects = subjects } (Cmd.map SubjectMsg cmd) NoEffect Nothing Nothing
 
 
-view : Context -> Remote (List Room) -> Model -> Html Msg
-view context rooms model =
+view : Context -> Remote (List Room) -> { writable : Bool, pending : Maybe ( Int, TimeGrid.Event Int ) } -> Model -> Html Msg
+view context rooms gesture model =
     let
         settings =
             context.settings
@@ -294,5 +316,5 @@ view context rooms model =
 
           else
             Html.text ""
-        , Html.map PlanMsg (WeekPlan.view context { label = label, controls = False } model.plan)
+        , Html.map PlanMsg (WeekPlan.viewWith context { label = label, controls = False, writable = gesture.writable, pending = gesture.pending } model.plan)
         ]

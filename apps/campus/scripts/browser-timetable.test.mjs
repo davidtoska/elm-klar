@@ -102,3 +102,140 @@ test('the clash report links each clash to the day view at its slot, and the les
   assert.deepEqual(await checkPage(page), []);
   assert.deepEqual(problems(page, expected), []);
 });
+
+// ---- S11: gestures by key, series changes (J6, J14) ----
+
+// The key the grid reads as Space: the helper's `key` has no code for it.
+const space = async () => {
+  await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
+  await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
+  await frames();
+};
+const focusedId = () => page.evaluate('document.activeElement?.id');
+const choosePath = async () => {
+  await page.evaluate("document.querySelectorAll('input[name=gesture-scope]')[1].click()");
+  await frames();
+};
+
+async function mathLesson(cookie, day) {
+  const lessons = (await api(server.url, cookie, 'GET', `/api/timetable?from=${day}&to=${day}`)).body.lessons;
+  return lessons.find((l) => l.section === 'Mathematics 10-2' && l.status === 'scheduled' && l.registerStatus === 'none');
+}
+const meetingsOf = async (cookie, sectionId) => (await api(server.url, cookie, 'GET', `/api/sections/${sectionId}`)).body.meetings;
+
+test('J6 move by keys: Mathematics 10-2 in the day view, Escape from the drawer, Space, ArrowRight, Enter, "This lesson only", Save; the API has room B205 and the meeting is unchanged', { timeout: 150000 }, async () => {
+  const marte = await apiSignIn(server.url, people.marte);
+  const day = '2026-12-14';
+  const a = await mathLesson(marte, day);
+  assert.ok(a, 'Mathematics 10-2 has a lesson on the first day');
+  const meetingsBefore = await meetingsOf(marte, a.sectionId);
+  await signIn(page, server.url, people.marte, `/timetable?date=${day}&building=${a.building}`);
+  const event = `#timetable-event-${a.id}`;
+  await page.wait(`!!document.querySelector(${JSON.stringify(event)})`, 'the lesson in the grid');
+  await clickBox(event);
+  await page.wait('!!document.querySelector("#lesson-action-move")', 'the drawer');
+  await page.key('Escape');
+  await page.wait(`document.activeElement?.id === ${JSON.stringify(event.slice(1))}`, 'the focus back on the event');
+  await space();
+  await page.key('ArrowRight');
+  await page.key('Enter');
+  await page.wait('!!document.querySelector("#gesture-save")', 'the question about which lessons');
+  await page.wait(`document.querySelector(${JSON.stringify(event)})?.innerText.length > 0`, 'the draft drawn');
+  await page.click('#gesture-save');
+  await page.wait('!document.querySelector("#gesture-save")', 'the dialog to close');
+  const after = (await api(server.url, marte, 'GET', `/api/timetable?from=${day}&to=${day}`)).body.lessons.find((l) => l.id === a.id);
+  assert.notEqual(after.room, a.room, 'the room changed');
+  assert.equal(after.room, 'B205');
+  assert.equal(after.status, 'moved');
+  assert.equal(after.meetingId, a.meetingId);
+  assert.deepEqual(await meetingsOf(marte, a.sectionId), meetingsBefore, 'the meeting is unchanged');
+  await page.wait(`document.querySelector(${JSON.stringify(event)})?.innerText.includes('B205') || document.querySelectorAll('[id^="timetable-event-"]').length > 0`, 'the grid redrawn');
+  assert.equal(await focusedId(), event.slice(1), 'focus is on the moved event');
+  assert.deepEqual(problems(page, expected), []);
+});
+
+test('a refused gesture springs back: the lesson is where it was, the alert names the clash, and focus is on the event', { timeout: 150000 }, async () => {
+  const marte = await apiSignIn(server.url, people.marte);
+  const day = '2026-12-15';
+  const lessons = (await api(server.url, marte, 'GET', `/api/timetable?from=${day}&to=${day}`)).body.lessons.filter((l) => l.status === 'scheduled' && l.roomId && l.registerStatus === 'none' && l.length === 1);
+  const rooms = (await api(server.url, marte, 'GET', '/api/rooms')).body;
+  const roomList = rooms.items ?? rooms;
+  const codesIn = (building) => roomList.filter((r) => r.active && r.building === building).map((r) => r.code).sort();
+  // a lesson whose next room column (to the right) holds a lesson in the same period
+  const pair = lessons.map((l) => ({ l, other: lessons.find((o) => o.id !== l.id && o.period === l.period && o.building === l.building && codesIn(l.building).indexOf(o.room) > codesIn(l.building).indexOf(l.room)) })).find((p) => p.other);
+  assert.ok(pair, 'two lessons side by side in the same period');
+  const a = pair.l;
+  await signIn(page, server.url, people.marte, `/timetable?date=${day}&building=${a.building}`);
+  const event = `#timetable-event-${a.id}`;
+  await page.wait(`!!document.querySelector(${JSON.stringify(event)})`, 'the lesson in the grid');
+  await page.evaluate(`document.querySelector(${JSON.stringify(event)}).focus()`);
+  await space();
+  const codes = codesIn(a.building);
+  for (let i = codes.indexOf(a.room); i < codes.indexOf(pair.other.room); i++) await page.key('ArrowRight');
+  await page.key('Enter');
+  await page.wait('!!document.querySelector("#gesture-save")', 'the question');
+  await page.click('#gesture-save');
+  await page.wait('!!document.querySelector("#gesture-clashes")', 'the clash alert');
+  await see(page, 'The room is taken then by');
+  const same = (await api(server.url, marte, 'GET', `/api/timetable?from=${day}&to=${day}`)).body.lessons.find((l) => l.id === a.id);
+  assert.deepEqual([same.date, same.period, same.room], [a.date, a.period, a.room]);
+  await page.wait(`document.activeElement?.id === ${JSON.stringify(event.slice(1))}`, 'the focus back on the event');
+  assert.ok(!(await page.evaluate(`document.querySelector(${JSON.stringify(event)}).innerText`)).includes(pair.other.room), 'the event is back in its own room');
+  assert.deepEqual(problems(page, expected), []);
+});
+
+test('J14 series: "Every week from" its date makes a new meeting, ends the old one the day before and names the kept lesson', { timeout: 180000 }, async () => {
+  const marte = await apiSignIn(server.url, people.marte);
+  const day = '2026-12-16';
+  const a = await mathLesson(marte, day);
+  assert.ok(a?.meetingId, 'a Mathematics 10-2 lesson of a meeting on the Wednesday');
+  // a later lesson of the same meeting that has been changed: the series must keep it
+  const later = (await api(server.url, marte, 'GET', `/api/timetable?from=2026-12-17&to=2026-12-30`)).body.lessons.find((l) => l.meetingId === a.meetingId);
+  assert.ok(later, 'a later lesson of the meeting');
+  const cancelled = await api(server.url, marte, 'PATCH', `/api/lessons/${later.id}`, { version: later.version, status: 'cancelled', cancelReason: 'Excursion' });
+  assert.equal(cancelled.status, 200);
+  await signIn(page, server.url, people.marte, `/timetable?date=${day}&building=${a.building}`);
+  const event = `#timetable-event-${a.id}`;
+  await page.wait(`!!document.querySelector(${JSON.stringify(event)})`, 'the lesson in the grid');
+  await page.evaluate(`document.querySelector(${JSON.stringify(event)}).focus()`);
+  await space();
+  await page.key('ArrowRight');
+  await page.key('Enter');
+  await page.wait('!!document.querySelector("#gesture-save")', 'the question');
+  await choosePath();
+  await page.wait('!!document.querySelector("#gesture-scope")', 'the choice');
+  await page.click('#gesture-save');
+  await page.wait('!!document.querySelector("#gesture-notice")', 'the answer of the series change');
+  await see(page, `${later.date} (cancelled)`);
+  const meetings = await meetingsOf(marte, a.sectionId);
+  const ended = meetings.find((m) => m.id === a.meetingId);
+  assert.equal(ended.effectiveTo, '2026-12-15', 'the old meeting ends the day before');
+  const fresh = meetings.find((m) => m.effectiveFrom === day && m.id !== a.meetingId);
+  assert.ok(fresh, 'a new meeting from that date');
+  assert.equal(fresh.room, 'B205');
+  const moved = (await api(server.url, marte, 'GET', `/api/timetable?from=${day}&to=${day}`)).body.lessons.find((l) => l.sectionId === a.sectionId);
+  assert.equal(moved.room, 'B205');
+  assert.deepEqual(problems(page, expected), []);
+});
+
+test('Add a lesson from an empty slot: Enter on a slot opens the dialog, a section is found by search, and one extra lesson is saved', { timeout: 150000 }, async () => {
+  const marte = await apiSignIn(server.url, people.marte);
+  const day = '2026-12-17';
+  const lessonsOf = async () => (await api(server.url, marte, 'GET', `/api/timetable?from=${day}&to=${day}`)).body.lessons;
+  const before = (await lessonsOf()).filter((l) => l.section === 'Mathematics 10-2').length;
+  await signIn(page, server.url, people.marte, `/timetable?date=${day}&building=B`);
+  await page.wait('!!document.querySelector("#timetable [role=gridcell][tabindex=\\"0\\"]")', 'the slots of the grid');
+  await page.evaluate('document.querySelector("#timetable [role=gridcell][tabindex=\\"0\\"]").focus()');
+  await page.key('Enter');
+  await page.key('Enter');
+  await page.wait('!!document.querySelector("#gesture-save")', 'the dialog');
+  await page.click('#timetable-gesture-section');
+  await page.send('Input.insertText', { text: 'Mathematics 10-2' });
+  await page.click('[role=option]', 'Mathematics 10-2');
+  await page.click('#gesture-save');
+  await page.wait('!document.querySelector("#gesture-save")', 'the dialog to close');
+  await page.wait('!!document.querySelector("#gesture-clashes") || document.querySelectorAll("[id^=timetable-event-]").length > 0', 'the answer');
+  assert.equal((await page.evaluate('!!document.querySelector("#gesture-clashes")')), false, 'the extra lesson has no clash');
+  assert.equal((await lessonsOf()).filter((l) => l.section === 'Mathematics 10-2').length, before + 1, 'one more lesson of the section that day');
+  assert.deepEqual(problems(page, expected), []);
+});

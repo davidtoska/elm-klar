@@ -266,7 +266,7 @@ func (c *Ctx) suggest(base slotMove, week bool, onlyRoomClash bool) ([]suggestio
 	var out []suggestion
 	seen := map[string]bool{}
 	try := func(date string, period int, perSlot int) error {
-		if period < 1 || period+base.length-1 > lastPeriod || seen[fmt.Sprint(date, period)] {
+		if period < 1 || period+base.length-1 > lastPeriod || !allowedPeriod(period, base.length) || seen[fmt.Sprint(date, period)] {
 			return nil
 		}
 		seen[fmt.Sprint(date, period)] = true

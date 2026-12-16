@@ -1,4 +1,4 @@
-module WeekPlan exposing (Model, Msg, Outcome, init, lessonOf, reload, set, setToday, update, view)
+module WeekPlan exposing (Model, Msg, Outcome, focusEvent, init, lessonOf, reload, replace, set, setToday, update, view, viewWith)
 
 {-| A read-only school week on a `TimeGrid.workWeek`: the lessons of one teacher, room,
 homeroom group or student (S9). The timetable's "Week" view, the staff page and the student
@@ -92,6 +92,45 @@ reload context model =
             ( model, Cmd.none )
 
 
+{-| The lesson saved, put in place of the one held, so the grid is right before the week is asked for again.
+-}
+replace : Lesson -> Model -> Model
+replace lesson model =
+    { model
+        | lessons =
+            Remote.map
+                (List.map
+                    (\l ->
+                        if l.id == lesson.id then
+                            lesson
+
+                        else
+                            l
+                    )
+                )
+                model.lessons
+    }
+
+
+{-| Put the focus back on a lesson of the grid.
+-}
+focusEvent : Int -> Model -> Cmd Msg
+focusEvent id model =
+    Cmd.map GridMsg (TimeGrid.focusEvent Timetable.lessonIds id model.grid)
+
+
+{-| The events of the lessons, with the lesson of a draft left out and its draft put in.
+-}
+withDraft : Maybe ( Int, TimeGrid.Event Int ) -> (Lesson -> Maybe (TimeGrid.Event Int)) -> List Lesson -> List (TimeGrid.Event Int)
+withDraft pending toEvent lessons =
+    case pending of
+        Just ( id, draft ) ->
+            List.filterMap toEvent (List.filter (\l -> l.id /= id) lessons) ++ [ draft ]
+
+        Nothing ->
+            List.filterMap toEvent lessons
+
+
 {-| The week of the school's today.
 -}
 setToday : Context -> String -> Model -> ( Model, Cmd Msg )
@@ -122,7 +161,7 @@ todayIso context =
 
 
 type alias Outcome =
-    { model : Model, cmd : Cmd Msg, effect : Effect, opened : Maybe Lesson }
+    { model : Model, cmd : Cmd Msg, effect : Effect, opened : Maybe Lesson, changed : Maybe (TimeGrid.Change Int) }
 
 
 update : Context -> Msg -> Model -> Outcome
@@ -130,14 +169,14 @@ update context msg model =
     case msg of
         Got key result ->
             if Just key /= model.asked then
-                Outcome model Cmd.none NoEffect Nothing
+                Outcome model Cmd.none NoEffect Nothing Nothing
 
             else
                 let
                     ( lessons, effect ) =
                         Ui.settle model.lessons result
                 in
-                Outcome { model | lessons = lessons } Cmd.none effect Nothing
+                Outcome { model | lessons = lessons } Cmd.none effect Nothing Nothing
 
         GridMsg inner ->
             let
@@ -153,18 +192,19 @@ update context msg model =
                     ( next, ask ) =
                         set context model.query from { model | grid = grid }
                 in
-                Outcome next (Cmd.batch [ Cmd.map GridMsg cmd, ask ]) NoEffect Nothing
+                Outcome next (Cmd.batch [ Cmd.map GridMsg cmd, ask ]) NoEffect Nothing Nothing
 
             else
-                Outcome { model | grid = grid } (Cmd.map GridMsg cmd) NoEffect Nothing
+                Outcome { model | grid = grid } (Cmd.map GridMsg cmd) NoEffect Nothing (TimeGrid.change Timetable.lessonIds model.grid grid)
 
         Open id ->
-            Outcome model Cmd.none NoEffect (lessonOf id model)
+            Outcome model Cmd.none NoEffect (lessonOf id model) Nothing
 
         Retry ->
             Outcome { model | lessons = Remote.refresh model.lessons }
                 (model.asked |> Maybe.map (load context) |> Maybe.withDefault Cmd.none)
                 NoEffect
+                Nothing
                 Nothing
 
         Shift weeks ->
@@ -175,14 +215,14 @@ update context msg model =
                 ( next, ask ) =
                     set context model.query moved model
             in
-            Outcome next ask NoEffect Nothing
+            Outcome next ask NoEffect Nothing Nothing
 
         ThisWeek ->
             let
                 ( next, ask ) =
                     set context model.query (todayIso context) model
             in
-            Outcome next ask NoEffect Nothing
+            Outcome next ask NoEffect Nothing Nothing
 
 
 {-| The grid with, when `controls` is true, buttons for the week before, this week and the
@@ -190,6 +230,14 @@ week after (the timetable page has its own).
 -}
 view : Context -> { label : String, controls : Bool } -> Model -> Html Msg
 view context options model =
+    viewWith context { label = options.label, controls = options.controls, writable = False, pending = Nothing } model
+
+
+{-| The same grid for someone who may change lessons: it is no longer read-only, and a draft
+of a gesture (a lesson in its new place) replaces the lesson it moves.
+-}
+viewWith : Context -> { label : String, controls : Bool, writable : Bool, pending : Maybe ( Int, TimeGrid.Event Int ) } -> Model -> Html Msg
+viewWith context options model =
     let
         settings =
             context.settings
@@ -232,8 +280,8 @@ view context options model =
         , TimeGrid.view GridMsg
             [ TimeGrid.ariaLabel options.label
             , TimeGrid.settings settings
-            , TimeGrid.readOnly True
-            , TimeGrid.remote Timetable.lessonIds range (Remote.map (List.filterMap (Timetable.weekEvent zone)) model.lessons)
+            , TimeGrid.readOnly (not options.writable)
+            , TimeGrid.remote Timetable.lessonIds range (Remote.map (withDraft options.pending (Timetable.weekEvent zone)) model.lessons)
             , TimeGrid.hours { from = 8, to = 15 }
             , TimeGrid.slotMinutes 15
             , TimeGrid.onOpen Open

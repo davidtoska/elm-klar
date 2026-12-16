@@ -33,6 +33,8 @@ type alias Config msg =
     , pager : List (Html msg)
     , lessons : Remote (List Lesson)
     , date : String
+    , writable : Bool
+    , pending : Maybe ( Int, TimeGrid.Event Int )
     , onGrid : TimeGrid.Msg -> msg
     , onBuilding : Select.Msg String -> msg
     , onOpen : Int -> msg
@@ -56,10 +58,10 @@ view config =
             Settings.zone settings
 
         inBuilding =
-            Remote.map (List.filter (\l -> l.building == config.building)) config.lessons
+            Remote.map (List.filter (\l -> l.building == config.building && l.date == config.date)) config.lessons
 
         events =
-            Remote.map (List.filterMap (Timetable.event zone)) inBuilding
+            Remote.map (withDraft config.pending (Timetable.event zone)) inBuilding
 
         range =
             Maybe.map2 (\a b -> { from = a, to = b }) (Date.fromIso config.date) (Date.fromIso config.date)
@@ -72,7 +74,7 @@ view config =
             TimeGrid.view config.onGrid
                 ([ TimeGrid.ariaLabel (text locale "Timeplan, dag etter rom" "Timetable, day by room")
                  , TimeGrid.settings settings
-                 , TimeGrid.readOnly True
+                 , TimeGrid.readOnly (not config.writable)
                  , TimeGrid.remote Timetable.lessonIds range events
                  , TimeGrid.hours { from = 8, to = 15 }
                  , TimeGrid.slotMinutes 15
@@ -120,3 +122,15 @@ view config =
             , Layout.stack [ Layout.gap 2, Layout.grow ] [ grid ]
             ]
     ]
+
+
+{-| The events of the lessons, with the lesson of a draft left out and its draft put in.
+-}
+withDraft : Maybe ( Int, TimeGrid.Event Int ) -> (Lesson -> Maybe (TimeGrid.Event Int)) -> List Lesson -> List (TimeGrid.Event Int)
+withDraft pending toEvent lessons =
+    case pending of
+        Just ( id, draft ) ->
+            List.filterMap toEvent (List.filter (\l -> l.id /= id) lessons) ++ [ draft ]
+
+        Nothing ->
+            List.filterMap toEvent lessons

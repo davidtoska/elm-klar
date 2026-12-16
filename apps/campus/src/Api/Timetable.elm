@@ -3,10 +3,12 @@ module Api.Timetable exposing
     , CalendarEvent
     , Clash
     , ClashReport
+    , Kept
     , Lesson
     , Meeting
     , Period
     , Person
+    , SeriesAnswer
     , Suggestion
     , TeacherLoad
     , Unscheduled
@@ -19,6 +21,7 @@ module Api.Timetable exposing
     , meetingDecoder
     , peopleDecoder
     , periodsDecoder
+    , seriesDecoder
     , verdictDecoder
     )
 
@@ -53,6 +56,8 @@ type alias Lesson =
     , registerStatus : String
     , enrolled : Int
     , version : Int
+    , meetingId : Maybe Int
+    , meetingVersion : Int
     }
 
 
@@ -105,6 +110,8 @@ lessonDecoder =
         |> req "registerStatus" Decode.string
         |> req "enrolled" Decode.int
         |> req "version" Decode.int
+        |> Decode.andThen (\partial -> Decode.map partial (maybeInt "meetingId"))
+        |> req "meetingVersion" Decode.int
 
 
 lessonsDecoder : Decoder (List Lesson)
@@ -286,3 +293,29 @@ verdictDecoder =
             )
         )
         (Decode.field "overridable" Decode.bool)
+
+
+{-| A lesson a series change left alone, and why (moved, cancelled, substituted, register taken).
+-}
+type alias Kept =
+    { lessonId : Int, date : String, reason : String }
+
+
+type alias SeriesAnswer =
+    { kept : List Kept, generated : Int, removed : Int }
+
+
+seriesDecoder : Decoder SeriesAnswer
+seriesDecoder =
+    Decode.map3 SeriesAnswer
+        (Decode.field "kept"
+            (Decode.list
+                (Decode.map3 Kept
+                    (Decode.field "lessonId" Decode.int)
+                    (Decode.field "date" Decode.string)
+                    (Decode.field "reason" Decode.string)
+                )
+            )
+        )
+        (Decode.field "generated" Decode.int)
+        (Decode.field "removed" Decode.int)

@@ -4,6 +4,7 @@ module Timetable exposing
     , lessonIds
     , moment
     , parts
+    , pendingEvent
     , periodFor
     , roomIds
     , weekEvent
@@ -59,6 +60,23 @@ no event.
 event : Time.Zone -> Lesson -> Maybe (TimeGrid.Event Int)
 event =
     eventWith teacherLine
+
+
+{-| The draft of a lesson being moved: the lesson as the gesture placed it, drawn dashed until it is saved.
+-}
+pendingEvent : Lesson -> String -> TimeGrid.When -> TimeGrid.Event Int
+pendingEvent lesson room when =
+    TimeGrid.event lesson.id
+        { title = lesson.section, when = when }
+        (TimeGrid.pending
+            :: TimeGrid.detail lesson.teacher
+            :: (if String.isEmpty room then
+                    []
+
+                else
+                    [ TimeGrid.resource roomIds room ]
+               )
+        )
 
 
 {-| The grid event of a lesson in a week of one teacher, room or group: the room and the

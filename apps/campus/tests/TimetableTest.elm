@@ -42,6 +42,8 @@ lesson date =
     , registerStatus = "none"
     , enrolled = 6
     , version = 1
+    , meetingId = Just 7
+    , meetingVersion = 1
     }
 
 
@@ -63,7 +65,11 @@ number =
 suite : Test
 suite =
     describe "Timetable"
-        [ test "10:00 on Friday 23 October is 08:00 UTC (summer time)" <|
+        [ test "a series answer names the kept lessons and the counts" <|
+            \_ ->
+                Decode.decodeString Api.Timetable.seriesDecoder "{\"kept\":[{\"lessonId\":9,\"date\":\"2026-12-23\",\"reason\":\"cancelled\"}],\"generated\":4,\"removed\":3,\"meeting\":{}}"
+                    |> Expect.equal (Ok { kept = [ { lessonId = 9, date = "2026-12-23", reason = "cancelled" } ], generated = 4, removed = 3 })
+        , test "10:00 on Friday 23 October is 08:00 UTC (summer time)" <|
             \_ ->
                 Timetable.moment oslo "2026-10-23" 600
                     |> Maybe.map (\at -> ( Time.toHour Time.utc at, Time.toMinute Time.utc at ))

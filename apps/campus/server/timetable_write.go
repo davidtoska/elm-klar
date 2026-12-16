@@ -123,6 +123,9 @@ func (c *Ctx) planLesson(cur lessonRow, in *lessonIn) (*lessonPlan, error) {
 			p.length = *in.Length
 		}
 	}
+	if !allowedPeriod(p.period, p.length) {
+		f.Add("length", "A double lesson is periods 1+2, 3+4 or 5+6.", "En dobbelttime er time 1+2, 3+4 eller 5+6.")
+	}
 	if p.period+p.length-1 > lastPeriod {
 		f.Add("length", "The lesson would pass the last period.", "Timen ville gå forbi siste time.")
 	}

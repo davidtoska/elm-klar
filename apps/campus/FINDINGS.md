@@ -143,3 +143,17 @@
   Tested in `tests/ApiTest.elm`. Note: a problem with a body is not `==` to one without, so the plain-409 test names `withBody Encode.null`.
 - Browser case waits (B20, S10): the week grid case waits for the new room code on the event, which the page did not show before
   the save (checked first), not for words already on screen.
+
+- Gestures (B20, S11): `TimeGrid.change` is read in `Page.Timetable` (day) and `WeekPlan` (week, through `Outcome.changed`); the draft is
+  `Timetable.pendingEvent`, which replaces the lesson's own event until the dialog is answered. The refusal puts the draft away, which
+  springs the event back, and `TimeGrid.focusEvent` returns the focus; the browser case reads the focus after a refused and after a saved move.
+  Space is not in the browser helper's key table, so `browser-timetable` sends it with `Input.dispatchKeyEvent` (key " ", code "Space").
+- `Modal` + `Radio`: `Radio` options are indexed by position in the DOM (`input[name=gesture-scope]`, value "0", "1"), not by their value,
+  so the case clicks the second input for "Every week from". A `Radio` option has no id of its own. No marker.
+- `Select.serverSearch` in a `Modal` ("Add a lesson"): the list is empty until a text is typed, so the case types the section's name first.
+- A click on an empty slot is a `Change` with no event; the keyboard way (Enter, Enter on a slot) is what the browser case uses, no pointer drag.
+- Series change rule decisions the plan left open: a date on which the old meeting has a kept lesson (moved, cancelled, substituted or with a
+  register) gets no new lesson, so the kept lesson stands for that date; `effectiveFrom` must be after the meeting's start (422), so the first
+  lesson of a term cannot be changed "from" its own date; soft clashes of a series need `timetable.override` and one reason for all dates.
+- Doubles: a length of 2 is only allowed on P1+P2, P3+P4 and P5+P6 (`allowedPeriod`), in the lesson PATCH, in meetings, in added lessons and in
+  the suggestions. `DELETE /api/meetings/{id}?from=&version=` is built and has no button (nothing in S11 asks for one).
