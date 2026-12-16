@@ -73,13 +73,12 @@ decides when to close:
         ( { model | dialog = dialog }, Cmd.map DialogMsg cmd )
 
     -- a helper for the two branches that close the dialog
-    closeDialog : Model -> ( Model, Cmd Msg )
-    closeDialog model =
+    closeDialog current =
         let
             ( dialog, cmd ) =
-                ConfirmDialog.close model.dialog
+                ConfirmDialog.close current.dialog
         in
-        ( { model | dialog = dialog, pending = Nothing }, Cmd.map DialogMsg cmd )
+        ( { current | dialog = dialog, pending = Nothing }, Cmd.map DialogMsg cmd )
 
     -- view
     ConfirmDialog.view DialogMsg
