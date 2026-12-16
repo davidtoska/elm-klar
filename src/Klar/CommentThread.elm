@@ -56,6 +56,27 @@ Give each thread a unique `init` id. Use `reset` when switching to another recor
 it invalidates outstanding draft acknowledgements. The root id is a stable focus
 target for the application's retry/load-more handlers (`Klar.focus`).
 
+**Ids.** The ids are made from the `init` id: the root `section` has it, the
+composer's text area has `<id>-draft` (the `init` id plus `-draft`; `"order-discussion"`
+gives `"order-discussion-draft"`) and each comment's article has `commentId`.
+Move the cursor to the composer, for a page shortcut such as `m` (`Klar.Shortcut`),
+with `Klar.focus (threadId ++ "-draft") NoOp`, where `threadId` is the id given to
+`init`. The text area is there only with `onSubmit`, and stays mounted in every
+remote state and while the preview is shown (hidden then, so focus it after
+switching back to Write).
+
+**Long comments.** A long comment body is cut after six lines, with a "Show more"
+button under it ("Vis mer" in Norwegian, from `settings`), as in
+[Klar.ShowMore](Klar-ShowMore); "Show less" closes it again. The button has
+`aria-expanded` and `aria-controls` naming the cut body, and keeps the focus when
+pressed. The whole text is always in the page (screen readers and find-in-page
+reach it, and the body opens when they do). Which comments are open is kept in
+this `State`, so it needs no wiring beyond `update`; `acknowledge` keeps them
+open, `reset` closes them. Only bodies over 280 characters or with six line
+breaks are candidates, and a candidate gets the button only when the page
+measures it taller than the cut (when it is drawn and after each press). The
+cut is not configurable.
+
 **Kinds of entry.** A `comment` is a public reply. `internal True` marks an
 internal note (a helpdesk note only staff see): it gets a tinted box, an
 "Internal note" label and the accessible name "Internal note by ...", so it is
@@ -169,6 +190,7 @@ import Klar.Markdown as Markdown
 import Klar.Menu as Menu
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Settings as Settings exposing (Settings)
+import Klar.ShowMore as ShowMore
 import Klar.TextArea as TextArea
 import Klar.Theme as Theme
 import Time
@@ -268,21 +290,32 @@ resolved value (Comment data) =
     Comment { data | resolved = value }
 
 
-{-| A raw draft, optional reply key, acknowledgement revision and the comment menu
-that is open (at most one). No records or functions are stored in the state.
+{-| A raw draft, optional reply key, acknowledgement revision, the comment menu
+that is open (at most one) and which long comments are opened with "Show more".
+No records or functions are stored in the state.
 -}
 type State
-    = State { id : String, draft : String, reply : Maybe String, preview : Bool, revision : Int, menu : Maybe ( String, Menu.State ) }
+    = State
+        { id : String
+        , draft : String
+        , reply : Maybe String
+        , preview : Bool
+        , revision : Int
+        , menu : Maybe ( String, Menu.State )
+        , bodies : Dict.Dict String ShowMore.State
+        }
 
 
-{-| An empty draft. The string is a DOM id unique on the page.
+{-| An empty draft. The string is the DOM id of the thread's root, unique on the
+page; the composer's text area gets `<id>-draft` (see the module documentation).
 -}
 init : String -> State
 init id =
-    State { id = id, draft = "", reply = Nothing, preview = False, revision = 0, menu = Nothing }
+    State { id = id, draft = "", reply = Nothing, preview = False, revision = 0, menu = Nothing, bodies = Dict.empty }
 
 
-{-| Internal draft, preview, focus and comment-menu interactions. Route through `update`.
+{-| Internal draft, preview, focus, comment-menu and "Show more" interactions.
+Route through `update`.
 -}
 type Msg
     = Draft String
@@ -291,6 +324,7 @@ type Msg
     | Preview Bool
     | FocusComment String
     | CommentMenu String Menu.Msg
+    | Body String ShowMore.Msg
     | NoOp
 
 
@@ -340,6 +374,13 @@ update msg (State state) =
                 -- longer the open one must not close the menu that is open now
                 ( State state, Cmd.none )
 
+        Body bodyId inner ->
+            let
+                ( next, cmd ) =
+                    ShowMore.update inner (bodyState state.bodies bodyId)
+            in
+            ( State { state | bodies = Dict.insert bodyId next state.bodies }, Cmd.map (Body bodyId) cmd )
+
         NoOp ->
             ( State state, Cmd.none )
 
@@ -380,11 +421,12 @@ setReplyTo ids parent (State state) =
 
 
 {-| Clears the draft and target, preserving the DOM id and invalidating pending
-acknowledgements. Use when beginning a different record's discussion.
+acknowledgements. Long comments that were opened with "Show more" start closed
+again. Use when beginning a different record's discussion.
 -}
 reset : State -> State
 reset (State state) =
-    State { state | draft = "", reply = Nothing, preview = False, revision = state.revision + 1, menu = Nothing }
+    State { state | draft = "", reply = Nothing, preview = False, revision = state.revision + 1, menu = Nothing, bodies = Dict.empty }
 
 
 {-| The DOM id of a comment's `article` (of an event's line), unique on the page
@@ -402,6 +444,45 @@ commentId ids id (State state) =
 domIdOf : String -> String -> String
 domIdOf threadId key =
     threadId ++ "-comment-" ++ Internal.percentEncode key
+
+
+{-| The id of a long comment's cut body (the `Klar.ShowMore` content; its button
+is this plus "-toggle", its probe this plus "-probe"). Its own prefix keeps it
+apart from articles and menus, and "-" is encoded in the key, so no suffix can
+produce another body's id. The second record of a duplicate id has its own.
+-}
+bodyIdOf : String -> String -> Maybe Int -> String
+bodyIdOf threadId key duplicate =
+    case duplicate of
+        Just index ->
+            threadId ++ "-body-duplicate-" ++ String.fromInt index
+
+        Nothing ->
+            threadId ++ "-body-" ++ String.replace "-" "%2D" (Internal.percentEncode key)
+
+
+{-| The "Show more" state of the body with this id: the one kept, or a closed one.
+-}
+bodyState : Dict.Dict String ShowMore.State -> String -> ShowMore.State
+bodyState bodies bodyId =
+    Dict.get bodyId bodies |> Maybe.withDefault (ShowMore.init bodyId)
+
+
+{-| A body is cut with "Show more" only when it may be long: over this many
+characters or with this many line breaks. Shorter bodies are drawn as before,
+so no button flashes on short comments before the measurement; a candidate is
+measured in the page and gets the button only when it is taller than `bodyLines`.
+-}
+longBody : String -> Bool
+longBody body =
+    String.length body > 280 || List.length (String.indexes "\n" body) >= bodyLines
+
+
+{-| The cut of a long comment, in lines of the comment's text.
+-}
+bodyLines : Int
+bodyLines =
+    6
 
 
 {-| The base id of a comment's menu. Its own prefix keeps it apart from the
@@ -478,7 +559,10 @@ match. If the person typed or changed target meanwhile, their newer draft surviv
 acknowledge : Submission id -> State -> State
 acknowledge (Submission sent) ((State state) as original) =
     if sent.instance == state.id && sent.revision == state.revision then
-        reset original
+        -- the same discussion goes on: comments opened with "Show more" stay open
+        case reset original of
+            State cleared ->
+                State { cleared | bodies = state.bodies }
 
     else
         original
@@ -508,6 +592,8 @@ type alias Config id msg =
 
 {-| Adds the draft composer and explicit post button. Receives an exact snapshot;
 the application sends it, updates comments and acknowledges success. Absent by default.
+The composer's text area has the DOM id `<id>-draft` (the `init` id plus `-draft`),
+so `Klar.focus (threadId ++ "-draft") NoOp` puts the cursor in it.
 -}
 onSubmit : (Submission id -> msg) -> Attribute id msg
 onSubmit toMsg =
@@ -895,7 +981,22 @@ view toMsg attributes data ((State state) as original) =
                                                 ]
 
                                         Nothing ->
-                                            Markdown.view [ Markdown.settings c.settings, Markdown.idPrefix (domId ++ "-md-"), Markdown.headingOffset 2 ] item.body
+                                            let
+                                                body =
+                                                    Markdown.view [ Markdown.settings c.settings, Markdown.idPrefix (domId ++ "-md-"), Markdown.headingOffset 2 ] item.body
+                                            in
+                                            if longBody item.body then
+                                                let
+                                                    bodyId =
+                                                        bodyIdOf state.id placed.key placed.suffix
+                                                in
+                                                ShowMore.view (Body bodyId >> toMsg)
+                                                    [ ShowMore.lines bodyLines, ShowMore.settings c.settings ]
+                                                    (bodyState state.bodies bodyId)
+                                                    [ body ]
+
+                                            else
+                                                body
                                 , Html.div [ Internal.cls [ "klar-comment-thread__actions" ] ]
                                     (if duplicate || beingEdited then
                                         []
