@@ -208,3 +208,11 @@ The plan puts Yusuf Farah (11B) in Physics 11-1, but the core enrolment by group
 - Final grades: a row without a stored mark starts with the suggestion and the page is dirty (the grid cannot be written to, as the plan says). Submit saves first when something is unsaved. The `StateMachine` is read-only on this page (approve and return are S18).
 - The leave guard counts the Final grades tab only after it has been opened, so the default marks alone do not warn.
 - The plan's "J4 and J10 first part" live in `browser-grades.test.mjs`, with their own server: the absence-log case of `browser-teaching` excuses Yusuf's absences and would change his suggestion.
+
+## S18 notes (B23)
+
+- Close writes the lines from `enrollments` with a mark of '' when a section was approved without a stored mark (the seed's submitted section English 9-2 has none); a real submit refuses that, so only seeded data can do it.
+- Last term's distribution counts `final_mark` of the same course in the term before; the seed stores no final marks in closed terms yet, so the chart shows zeros there until S19's seed.
+- The queue's own "next item" key behaviour is not used: after Approve or Return the page calls `WorkQueue.setSelected` with the section that followed it.
+- Next on step 1 of the wizard is a disabled button (and ignored in `update`) while a blocker exists; the blockers are links to the gradebooks.
+- `GET /api/gradebooks` allows `pageSize` 100 at most; a browser case that needs all sections of the small seed pages through it.

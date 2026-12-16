@@ -148,6 +148,17 @@ scoresView context model =
 
             Nothing ->
                 Html.text ""
+        , case book of
+            Just b ->
+                if b.gradeStatus == "returned" && not (String.isEmpty b.gradeNote) then
+                    Alert.view [ Alert.id "gradebook-returned", Alert.tone Theme.Warning, Alert.settings settings ]
+                        (tx "Returnert av kontoret: " "Returned by the office: " ++ b.gradeNote)
+
+                else
+                    Html.text ""
+
+            Nothing ->
+                Html.text ""
         , if model.changed then
             Alert.view [ Alert.id "gradebook-changed", Alert.tone Theme.Warning, Alert.settings settings ]
                 (tx "Endret på tjeneren: noen andre har lagret poeng mens du skrev. Tallene er lastet på nytt; det du skrev står fortsatt i cellene. Lagre igjen for å beholde dine, eller forkast endringene dine."

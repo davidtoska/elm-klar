@@ -12,6 +12,7 @@ import Context exposing (Context)
 import Copy
 import Copy.People as People
 import Html exposing (Html)
+import Klar.Alert as Alert
 import Klar.Card as Card
 import Klar.Layout as Layout
 import Klar.ListItem as ListItem
@@ -19,6 +20,8 @@ import Klar.Remote as Remote exposing (Remote)
 import Klar.Settings as Settings
 import Klar.Stat as Stat
 import Klar.Text as Text
+import Klar.Theme as Theme
+import Page.ListKit as ListKit
 import Page.TimetableLesson exposing (longDate, text)
 import Route
 import Timetable
@@ -33,6 +36,7 @@ type alias Model =
     , missing : Remote Int
     , rate : Remote Int
     , unexplained : Remote Int
+    , toApprove : Remote Int
     , myDay : Remote MyDay
     }
 
@@ -44,6 +48,7 @@ type Tile
     | Missing
     | Rate
     | Unexplained
+    | ToApprove
 
 
 type Msg
@@ -65,6 +70,7 @@ init context =
       , missing = Remote.Loading
       , rate = tileStart context "report.read"
       , unexplained = tileStart context "attendance.amend"
+      , toApprove = tileStart context "grades.approve"
       , myDay = teacherStart context
       }
     , Cmd.batch
@@ -76,6 +82,7 @@ init context =
         , tileCmd context Missing
         , permittedTile context Rate
         , permittedTile context Unexplained
+        , permittedTile context ToApprove
         ]
     )
 
@@ -94,6 +101,9 @@ tilePermission tile =
     case tile of
         Rate ->
             "report.read"
+
+        ToApprove ->
+            "grades.approve"
 
         _ ->
             "attendance.amend"
@@ -161,6 +171,9 @@ tileName tile =
         Unexplained ->
             "unexplainedToday"
 
+        ToApprove ->
+            "sectionsToApprove"
+
 
 tileCmd : Context -> Tile -> Cmd Msg
 tileCmd context tile =
@@ -227,6 +240,13 @@ update context msg model =
                     in
                     ( { model | unexplained = remote }, Cmd.none, effect )
 
+                ToApprove ->
+                    let
+                        ( remote, effect ) =
+                            Ui.settle model.toApprove result
+                    in
+                    ( { model | toApprove = remote }, Cmd.none, effect )
+
         GotMyDay result ->
             let
                 ( remote, effect ) =
@@ -263,6 +283,9 @@ update context msg model =
 
                 Unexplained ->
                     ( { model | unexplained = Remote.refresh model.unexplained }, tileCmd context tile, NoEffect )
+
+                ToApprove ->
+                    ( { model | toApprove = Remote.refresh model.toApprove }, tileCmd context tile, NoEffect )
 
         RetryMine ->
             ( { model | mine = Remote.refresh model.mine }, mineCmd context, NoEffect )
@@ -333,6 +356,12 @@ view context model =
                         else
                             []
                        )
+                    ++ (if Context.can context "grades.approve" then
+                            [ tile (text locale "Seksjoner til godkjenning" "Sections to approve") ToApprove model.toApprove "tile-sections-to-approve" (Just Route.Approvals) ]
+
+                        else
+                            []
+                       )
           in
           if List.isEmpty attendanceTiles then
             Html.text ""
@@ -391,7 +420,8 @@ myDayCard context model =
 
     else
         Card.view [ Card.title (text locale "Min dag" "My day"), Card.headingLevel 2 ]
-            [ ListItem.viewRemote
+            [ returnedNotes context model
+            , ListItem.viewRemote
                 [ ListItem.ariaLabel (text locale "Min dag" "My day")
                 , ListItem.listId "my-day"
                 , ListItem.onRetry RetryMyDay
@@ -430,3 +460,28 @@ lessonItem context day l =
         ]
         l.section
     )
+
+
+{-| The sections the office returned, with its note, so the teacher sees them where the day starts.
+-}
+returnedNotes : Context -> Model -> Html Msg
+returnedNotes context model =
+    let
+        locale =
+            Settings.locale context.settings
+    in
+    case Remote.toMaybe model.myDay |> Maybe.map .returned |> Maybe.withDefault [] of
+        [] ->
+            Html.text ""
+
+        sections ->
+            Layout.stack [ Layout.gap 2 ]
+                (List.map
+                    (\r ->
+                        Alert.viewWith [ Alert.id ("returned-" ++ String.fromInt r.sectionId), Alert.tone Theme.Warning, Alert.settings context.settings ]
+                            [ ListKit.link context.settings (Route.Gradebook r.sectionId) r.name
+                            , Text.text (text locale " er returnert av kontoret: " " was returned by the office: " ++ r.note)
+                            ]
+                    )
+                    sections
+                )

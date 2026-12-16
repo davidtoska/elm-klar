@@ -145,3 +145,103 @@ test('J10 final grades: Yusuf Farah\'s suggestion is IV with his absence share; 
   assert.equal(await page.evaluate('document.querySelector("#gradebook-save")?.disabled ?? true'), true);
   assert.deepEqual(problems(page, expected), []);
 });
+
+// ---- J10 second part: return, approve, close the term (S18)
+
+const clickOf = async (expression, what) => {
+  await page.wait(`!!(${expression})`, what);
+  await page.evaluate(`(${expression}).click()`);
+};
+
+test('J10 approvals and close: return needs a note, approve selects the next section, the wizard refuses Next while a section is open, the close leaves draft report cards', { timeout: 240000 }, async () => {
+  const astrid = await apiSignIn(server.url, people.astrid);
+  const termList = (await api(server.url, astrid, 'GET', '/api/terms')).body;
+  const term = (Array.isArray(termList) ? termList : termList.items).find((t) => t.status === 'grading');
+  assert.ok(term, 'a term in grading');
+  const books = async () => {
+    const all = [];
+    for (let pageNo = 1; ; pageNo++) {
+      const reply = (await api(server.url, astrid, 'GET', `/api/gradebooks?term=${term.id}&pageSize=100&page=${pageNo}`)).body;
+      all.push(...reply.items);
+      if (all.length >= reply.total) return all;
+    }
+  };
+  const english = (await books()).find((r) => r.name === 'English 9-2');
+  const physics = (await books()).find((r) => r.name.startsWith('Physics 11') && r.gradeStatus === 'submitted');
+  assert.ok(english && physics, 'English 9-2 and a submitted Physics 11 section');
+
+  await signIn(page, server.url, people.astrid, '/grades/approvals');
+  await see(page, 'Sections that teachers have submitted');
+  const queueItem = (id) => `document.getElementById('approvals-queue-item-${id}')`;
+  await clickOf(queueItem(english.id), 'the English 9-2 queue item');
+  await page.wait('!!document.querySelector("#approvals-note")', 'the detail');
+  assert.ok((await page.evaluate('document.querySelector("#approvals-distribution") ? 1 : 0')) === 1, 'the distribution chart');
+
+  // Return with no note is refused on the page, nothing is sent
+  await page.evaluate('document.querySelector("#approvals-return").click()');
+  await see(page, 'Write a note for the teacher.');
+  assert.equal((await api(server.url, astrid, 'GET', `/api/sections/${english.id}/final-grades`)).body.gradeStatus, 'submitted');
+  await page.text('#approvals-note', 'Check the lab marks');
+  await page.evaluate('document.querySelector("#approvals-return").click()');
+  await page.wait(`!document.body.innerText.includes('Write a note for the teacher.') && !${queueItem(english.id)}`, 'English 9-2 gone from the queue');
+  const returned = (await api(server.url, astrid, 'GET', `/api/sections/${english.id}/final-grades`)).body;
+  assert.equal(returned.gradeStatus, 'returned');
+  assert.equal(returned.gradeNote, 'Check the lab marks');
+
+  // the next section of the queue is selected, without a click
+  await page.wait('!!document.querySelector("#approvals-approve")', 'the next section is selected');
+  assert.ok((await page.evaluate('document.querySelector("#approvals-approve").closest("section, div[role=region], article, div").parentElement.innerText')).includes('Mathematics 11-1'), 'Mathematics 11-1 follows English 9-2');
+  await clickOf(queueItem(physics.id), 'the Physics queue item');
+  await page.wait(`document.body.innerText.split(${JSON.stringify(physics.name)}).length > 2`, 'the Physics detail');
+  await page.evaluate('document.querySelector("#approvals-approve").click()');
+  await page.wait(`!${queueItem(physics.id)}`, 'the approved section left the queue');
+  assert.equal((await api(server.url, astrid, 'GET', `/api/sections/${physics.id}/final-grades`)).body.gradeStatus, 'approved');
+
+  // the returned note shows on the gradebook
+  await page.send('Page.navigate', { url: `${server.url}/gradebook/${english.id}` });
+  await page.wait('!!document.querySelector("#gradebook-returned")', 'the returned note on the gradebook');
+  assert.ok((await page.evaluate('document.querySelector("#gradebook-returned").innerText')).includes('Check the lab marks'));
+
+  // the wizard: Next is refused while a section is not approved, and the blocker links to it
+  await page.send('Page.navigate', { url: `${server.url}/terms/${term.id}/close` });
+  await page.wait('!!document.querySelector("#close-blockers")', 'the blockers');
+  assert.equal(await page.evaluate('document.querySelector("#close-next").disabled'), true, 'Next is disabled');
+  assert.ok(await page.evaluate('[...document.querySelectorAll("#close-blockers a")].some((a) => /^\\/gradebook\\/\\d+$/.test(a.getAttribute("href")))'), 'a blocker links to its gradebook');
+
+  // the API refuses the close with the list
+  const refused = await api(server.url, astrid, 'POST', `/api/terms/${term.id}/close`, { issuedOn: '2026-12-18', signatory: 'Astrid Lund', publish: false });
+  assert.equal(refused.status, 409);
+  assert.equal(refused.body.code, 'sectionsNotApproved');
+
+  // approve every other section through the API
+  for (const r of await books()) {
+    if (r.gradeStatus === 'approved') continue;
+    const base = `/api/sections/${r.id}`;
+    if (r.gradeStatus !== 'submitted') {
+      const book = (await api(server.url, astrid, 'GET', `${base}/final-grades`)).body;
+      if (book.rows.length > 0) {
+        const rows = book.rows.map((x) => { const mark = x.finalMark || x.suggestion || '4'; return { studentId: x.studentId, finalMark: mark, reason: mark === x.suggestion ? '' : (x.reason || 'Set by the office'), comment: x.comment, version: x.version }; });
+        const saved = await api(server.url, astrid, 'PUT', `${base}/final-grades`, { rows });
+        assert.equal(saved.status, 200, `${r.name}: ${JSON.stringify(saved.body)}`);
+      }
+      const submitted = await api(server.url, astrid, 'POST', `${base}/grades/submit`, {});
+      assert.equal(submitted.status, 200, `${r.name}: ${JSON.stringify(submitted.body)}`);
+    }
+    assert.equal((await api(server.url, astrid, 'POST', `${base}/grades/approve`, {})).status, 200, r.name);
+  }
+
+  await page.send('Page.navigate', { url: `${server.url}/terms/${term.id}/close` });
+  await page.wait('!!document.querySelector("#close-ready")', 'every section approved');
+  await page.evaluate('document.querySelector("#close-next").click()');
+  await page.wait('!!document.querySelector("#close-term-issuedon")', 'step 2');
+  await page.text('#close-term-issuedon', '2026-12-18');
+  await page.text('#close-term-signatory', 'Astrid Lund');
+  await page.evaluate('document.querySelector("#close-next").click()');
+  await page.wait('!!document.querySelector("#close-confirm")', 'step 3');
+  await page.evaluate('document.querySelector("#close-next").click()');
+  await page.wait('!!document.querySelector("#close-done")', 'the term is closed');
+  const status = (await api(server.url, astrid, 'GET', `/api/terms/${term.id}/close-status`)).body;
+  assert.equal(status.status, 'closed');
+  assert.ok(status.cards > 0, 'draft report cards exist');
+  assert.deepEqual(problems(page, expected), []);
+});

@@ -7,6 +7,7 @@ import Klar.Date as Date exposing (Date)
 import Klar.Form as Form
 import Klar.Form.Check as Check
 import Klar.Locale as Locale
+import Page.CloseSpec as CloseSpec
 import Page.CourseSpec as CourseSpec
 import Page.SetupSpec as SetupSpec
 import Page.StudentSpec as Spec exposing (GuardianValues, Values)
@@ -81,7 +82,7 @@ problemsOf values =
 
 suite : Test
 suite =
-    describe "Forms" [ students, courses, setup ]
+    describe "Forms" [ students, courses, setup, closeTerm ]
 
 
 course : List CourseSpec.PrerequisiteValues -> CourseSpec.Values
@@ -225,4 +226,56 @@ setup =
                     |> Encode.encode 0
                     |> (\body -> List.map (\part -> String.contains part body) [ "\"maxPointsX10\":600", "\"maxPointsX10\":125", "\"category\":1", "\"confirmDelete\":false", "\"dueOn\":\"\"" ])
                     |> Expect.equal [ True, True, True, True, True ]
+        ]
+
+
+withClose : (CloseSpec.Values -> Expect.Expectation) -> Expect.Expectation
+withClose check =
+    case Date.fromParts 2026 12 18 of
+        Just day ->
+            check { issuedOn = day, signatory = "Astrid Lund", publish = False }
+
+        Nothing ->
+            Expect.fail "a date"
+
+
+closeTerm : Test
+closeTerm =
+    describe "CloseTermWizard"
+        [ test "an empty wizard asks for the issue date and the signatory" <|
+            \_ ->
+                Form.init CloseSpec.form
+                    |> Form.problems Locale.default CloseSpec.form
+                    |> List.length
+                    |> Expect.equal 2
+        , test "the date and the signatory complete it" <|
+            \_ ->
+                withClose
+                    (\v ->
+                        Form.init CloseSpec.form
+                            |> Form.set CloseSpec.fields.issuedOn (Just v.issuedOn)
+                            |> Form.set CloseSpec.fields.signatory v.signatory
+                            |> Form.problems Locale.default CloseSpec.form
+                            |> Expect.equal []
+                    )
+        , test "the body carries the date, the signatory and the publish flag" <|
+            \_ ->
+                withClose
+                    (\v ->
+                        CloseSpec.encode 0 v
+                            |> Encode.encode 0
+                            |> (\body -> List.map (\part -> String.contains part body) [ "\"issuedOn\":\"2026-12-18\"", "\"signatory\":\"Astrid Lund\"", "\"publish\":false" ])
+                            |> Expect.equal [ True, True, True ]
+                    )
+        , test "a signatory over 120 characters is refused" <|
+            \_ ->
+                withClose
+                    (\v ->
+                        Form.init CloseSpec.form
+                            |> Form.set CloseSpec.fields.issuedOn (Just v.issuedOn)
+                            |> Form.set CloseSpec.fields.signatory (String.repeat 121 "a")
+                            |> Form.problems Locale.default CloseSpec.form
+                            |> List.length
+                            |> Expect.equal 1
+                    )
         ]

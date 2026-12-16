@@ -4,6 +4,7 @@ module Api.Attendance exposing
     , MyDay
     , Register
     , RegisterRow
+    , ReturnedSection
     , Saved
     , Status(..)
     , dayDecoder
@@ -119,8 +120,12 @@ type alias DayAnswer =
     }
 
 
+type alias ReturnedSection =
+    { sectionId : Int, name : String, note : String }
+
+
 type alias MyDay =
-    { date : String, today : Bool, items : List DayLesson }
+    { date : String, today : Bool, items : List DayLesson, returned : List ReturnedSection }
 
 
 type alias RegisterRow =
@@ -190,10 +195,22 @@ dayDecoder =
 
 myDayDecoder : Decoder MyDay
 myDayDecoder =
-    Decode.map3 MyDay
+    Decode.map4 MyDay
         (Decode.field "date" Decode.string)
         (Decode.field "today" Decode.bool)
         (Decode.field "items" (Decode.list dayLessonDecoder))
+        (Decode.oneOf
+            [ Decode.field "returned"
+                (Decode.list
+                    (Decode.map3 ReturnedSection
+                        (Decode.field "sectionId" Decode.int)
+                        (Decode.field "name" Decode.string)
+                        (Decode.field "note" Decode.string)
+                    )
+                )
+            , Decode.succeed []
+            ]
+        )
 
 
 missingDaysDecoder : Decoder (List String)

@@ -15,8 +15,10 @@ import Klar.LeaveGuard as LeaveGuard
 import Klar.Menu as Menu
 import Klar.Settings as Settings exposing (Settings)
 import Page.AbsenceLog
+import Page.Approvals
 import Page.AttendanceReport
 import Page.Clashes
+import Page.CloseTerm
 import Page.Course
 import Page.CourseForm
 import Page.Courses
@@ -76,6 +78,8 @@ type Page
     | GradebooksPage Page.Gradebooks.Model
     | GradebookSetupPage Page.GradebookSetup.Model
     | GradebookPage Page.GradebookModel.Model
+    | ApprovalsPage Page.Approvals.Model
+    | CloseTermPage Page.CloseTerm.Model
     | RegisterPage Page.Register.Model
     | SectionsPage Page.Sections.Model
     | SectionPage Page.Section.Model
@@ -140,6 +144,8 @@ type Msg
     | GradebooksMsg Page.Gradebooks.Msg
     | GradebookSetupMsg Page.GradebookSetup.Msg
     | GradebookMsg Page.GradebookModel.Msg
+    | ApprovalsMsg Page.Approvals.Msg
+    | CloseTermMsg Page.CloseTerm.Msg
     | RegisterMsg Page.Register.Msg
     | SectionsMsg Page.Sections.Msg
     | SectionMsg Page.Section.Msg

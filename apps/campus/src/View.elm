@@ -18,9 +18,11 @@ import Klar.LeaveGuard as LeaveGuard
 import Klar.Overlay as Overlay
 import Klar.Settings as Settings
 import Page.AbsenceLog
+import Page.Approvals
 import Page.AttendanceReport
 import Page.Checking
 import Page.Clashes
+import Page.CloseTerm
 import Page.Course
 import Page.CourseForm
 import Page.Courses
@@ -211,6 +213,12 @@ viewOpen model context =
 
         ( _, AttendanceReportPage page ) ->
             Html.map AttendanceReportMsg (Page.AttendanceReport.view context page)
+
+        ( _, ApprovalsPage page ) ->
+            Html.map ApprovalsMsg (Page.Approvals.view context page)
+
+        ( _, CloseTermPage page ) ->
+            Html.map CloseTermMsg (Page.CloseTerm.view context page)
 
         ( _, GradebooksPage page ) ->
             Html.map GradebooksMsg (Page.Gradebooks.view context page)

@@ -280,6 +280,11 @@ func (s *Server) dashboardTile(c *Ctx) (any, error) {
 		if marks.Int64 > 0 {
 			n = int((marks.Int64 - lost.Int64) * 10000 / marks.Int64) // basis points
 		}
+	case "sectionsToApprove":
+		if err = c.Require("grades.approve"); err != nil {
+			return nil, err
+		}
+		n, err = c.sectionsToApprove()
 	case "unexplainedToday":
 		if err = c.Require("attendance.amend"); err != nil {
 			return nil, err

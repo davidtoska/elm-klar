@@ -14,8 +14,10 @@ import Klar.LeaveGuard as LeaveGuard
 import Klar.Settings as Settings
 import Navigation
 import Page.AbsenceLog
+import Page.Approvals
 import Page.AttendanceReport
 import Page.Clashes
+import Page.CloseTerm
 import Page.Course
 import Page.CourseForm
 import Page.Courses
@@ -285,6 +287,12 @@ enter model =
 
                     Route.Gradebooks ->
                         Page.Gradebooks.init context |> openWith GradebooksPage GradebooksMsg open
+
+                    Route.Approvals ->
+                        Page.Approvals.init context nonce |> openWith ApprovalsPage ApprovalsMsg open
+
+                    Route.CloseTerm id ->
+                        Page.CloseTerm.init context nonce id |> openWith CloseTermPage CloseTermMsg open
 
                     Route.Gradebook id ->
                         Page.Gradebook.init context nonce id |> openWith GradebookPage GradebookMsg open

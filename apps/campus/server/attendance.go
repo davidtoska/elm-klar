@@ -206,7 +206,23 @@ func (s *Server) myDay(c *Ctx) (any, error) {
 			items = append(items, l)
 		}
 	}
-	return map[string]any{"date": date, "today": date == today, "items": items}, nil
+	returned := []map[string]any{}
+	if c.User.Role == roleTeacher {
+		rows, err := c.DB.Query(`SELECT s.id,s.name,s.grade_note FROM sections s JOIN terms t ON t.id=s.term_id
+			WHERE t.status='grading' AND s.grade_status='returned' AND s.id IN (SELECT section_id FROM section_teachers WHERE staff_id=?) ORDER BY s.name`, c.User.StaffID)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var id int64
+			var name, note string
+			if err = rows.Scan(&id, &name, &note); err == nil {
+				returned = append(returned, map[string]any{"sectionId": id, "name": name, "note": note})
+			}
+		}
+		rows.Close()
+	}
+	return map[string]any{"date": date, "today": date == today, "items": items, "returned": returned}, nil
 }
 
 // registersMissing counts the lessons of the day whose period has started and that have no register.

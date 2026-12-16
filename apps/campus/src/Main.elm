@@ -23,8 +23,10 @@ import Klar.Menu as Menu
 import Klar.Settings as Settings
 import Navigation
 import Page.AbsenceLog
+import Page.Approvals
 import Page.AttendanceReport
 import Page.Clashes
+import Page.CloseTerm
 import Page.Course
 import Page.CourseForm
 import Page.Courses
@@ -366,6 +368,19 @@ update msg model =
 
         ( AttendanceReportMsg inner, AttendanceReportPage page ) ->
             withContext model (\context -> embed AttendanceReportPage AttendanceReportMsg (Page.AttendanceReport.update context inner page) model)
+
+        ( ApprovalsMsg inner, ApprovalsPage page ) ->
+            withContext model (\context -> embed ApprovalsPage ApprovalsMsg (Page.Approvals.update context inner page) model)
+
+        ( CloseTermMsg inner, CloseTermPage page ) ->
+            withContext model
+                (\context ->
+                    let
+                        ( next, cmd, effect ) =
+                            Page.CloseTerm.update context inner page
+                    in
+                    embed CloseTermPage CloseTermMsg ( next, cmd, effect ) { model | guard = LeaveGuard.setDirty "close-term" (Page.CloseTerm.isDirty next) model.guard }
+                )
 
         ( GradebooksMsg inner, GradebooksPage page ) ->
             withContext model (\context -> embed GradebooksPage GradebooksMsg (Page.Gradebooks.update context inner page) model)

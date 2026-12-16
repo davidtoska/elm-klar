@@ -71,6 +71,12 @@ entries settings permissions =
                 else
                     []
                )
+            ++ (if List.member "grades.approve" permissions then
+                    [ item Route.Approvals Icon.check ]
+
+                else
+                    []
+               )
             ++ (if List.member "report.read" permissions then
                     [ item Route.AttendanceReport Icon.barChart ]
 

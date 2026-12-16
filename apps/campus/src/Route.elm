@@ -41,6 +41,8 @@ type Route
     | Gradebooks
     | GradebookSetup Int
     | Gradebook Int
+    | Approvals
+    | CloseTerm Int
     | Search
     | Portal
     | Settings
@@ -51,7 +53,7 @@ type Route
 -}
 all : List Route
 all =
-    [ Start, Students, Guardians, Courses, Sections, StaffList, Rooms, Timetable, Registers, Notices, AbsenceLog, AttendanceReport, Gradebooks, Search, Portal, Settings ]
+    [ Start, Students, Guardians, Courses, Sections, StaffList, Rooms, Timetable, Registers, Notices, AbsenceLog, AttendanceReport, Gradebooks, Approvals, Search, Portal, Settings ]
 
 
 {-| The first page of a person: the portal for a guardian, the start page for staff.
@@ -154,6 +156,12 @@ permission route =
         Gradebook _ ->
             Just "gradebook.read"
 
+        Approvals ->
+            Just "grades.approve"
+
+        CloseTerm _ ->
+            Just "reportcard.read"
+
         Search ->
             Just "student.read"
 
@@ -221,6 +229,9 @@ section route =
 
         Gradebook _ ->
             Gradebooks
+
+        CloseTerm _ ->
+            Approvals
 
         other ->
             other
@@ -315,6 +326,12 @@ toString route =
         Gradebook id ->
             "gradebook/" ++ String.fromInt id
 
+        Approvals ->
+            "grades/approvals"
+
+        CloseTerm id ->
+            "terms/" ++ String.fromInt id ++ "/close"
+
         Search ->
             "search"
 
@@ -376,6 +393,8 @@ parser =
         , Parser.map SectionDetail (Parser.s "sections" </> Parser.int)
         , Parser.map SectionRoster (Parser.s "sections" </> Parser.int </> Parser.s "roster")
         , Parser.map Gradebooks (Parser.s "gradebook")
+        , Parser.map Approvals (Parser.s "grades" </> Parser.s "approvals")
+        , Parser.map CloseTerm (Parser.s "terms" </> Parser.int </> Parser.s "close")
         , Parser.map GradebookSetup (Parser.s "gradebook" </> Parser.int </> Parser.s "setup")
         , Parser.map Gradebook (Parser.s "gradebook" </> Parser.int)
         , Parser.map Search (Parser.s "search")
@@ -496,6 +515,12 @@ title locale route =
 
         Gradebook _ ->
             Locale.pick locale { nb = "Poeng", en = "Scores" }
+
+        Approvals ->
+            Locale.pick locale { nb = "Godkjenning av karakterer", en = "Grade approvals" }
+
+        CloseTerm _ ->
+            Locale.pick locale { nb = "Avslutt termin", en = "Close term" }
 
         Search ->
             Locale.pick locale { nb = "Søk", en = "Search" }
