@@ -51,6 +51,48 @@ with `Select.option` and its `with*` helpers. As there, the state holds the valu
 so react to a change by comparing `MultiSelect.values` before and after in your
 `update`.
 
+To save once when the list closes, not on every checkbox (labels of an issue,
+say), there is no "closed" message: Klar components have no out-messages. Save
+in your `update` when the list is closed after the update and the values differ
+from the ones you saved last. Picks made while the list is open are not saved
+until it closes (Escape, Tab out, a press outside, a click on the field), and a
+chip removed from the closed field with its × or Backspace, or the clear button,
+is saved at once, as it changes the values without opening the list:
+
+    LabelsMsg inner ->
+        let
+            ( labels, cmd ) =
+                MultiSelect.update inner model.labels
+
+            chosen =
+                MultiSelect.values labels
+
+            save =
+                not (MultiSelect.isOpen labels) && chosen /= model.savedLabels
+        in
+        ( { model
+            | labels = labels
+            , savedLabels =
+                if save then
+                    chosen
+
+                else
+                    model.savedLabels
+          }
+        , Cmd.batch
+            [ Cmd.map LabelsMsg cmd
+            , if save then
+                saveLabels chosen
+
+              else
+                Cmd.none
+            ]
+        )
+
+To act on the closing itself (whether or not anything changed), compare
+`MultiSelect.isOpen` before and after: `MultiSelect.isOpen model.labels && not
+(MultiSelect.isOpen labels)`.
+
 The field shows the first five chips and "+N" for the rest (`maxVisibleChips`
 changes that). A chosen value whose label is not known, because the options are
 still loading or failed to load, is a muted "Loading ..." or "Could not be
@@ -280,7 +322,9 @@ query (State state) =
     state.searched
 
 
-{-| Whether the list is open.
+{-| Whether the list is open. Read it after `update` to save the values once
+the list closes, as shown at the top of this page: save when it is `False` and
+the values differ from the ones saved last.
 -}
 isOpen : State id -> Bool
 isOpen (State state) =
