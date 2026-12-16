@@ -430,10 +430,8 @@ func TestServiceWrites(t *testing.T) {
 	delete(b, "key")
 	b["version"] = d["version"]
 	expect(t, x.send("admin", "PUT", "/api/services/replayed", b), 409)
-	// An open incident blocks the archive (the incident tables come with S16: a minimal pair here).
-	if _, err := x.store.db.Exec(`CREATE TABLE incidents(id INTEGER PRIMARY KEY, status TEXT, service_id INTEGER);
-CREATE TABLE incident_services(incident_id INTEGER, service_id INTEGER);
-INSERT INTO incidents VALUES(1,'acknowledged',(SELECT id FROM services WHERE key='search'));`); err != nil {
+	// An open incident blocks the archive.
+	if _, err := x.store.db.Exec(`INSERT INTO incidents(number,title,severity,status,service_id,source,opened_at) VALUES(4000,'Archive blocker','sev3','acknowledged',(SELECT id FROM services WHERE key='search'),'manual','2026-12-13T11:00:00Z')`); err != nil {
 		t.Fatal(err)
 	}
 	w = x.send("admin", "DELETE", "/api/services/search", nil)
@@ -441,7 +439,7 @@ INSERT INTO incidents VALUES(1,'acknowledged',(SELECT id FROM services WHERE key
 	if asMap(t, w)["code"] != "hasOpenIncident" {
 		t.Fatal(w.Body.String())
 	}
-	if _, err := x.store.db.Exec(`UPDATE incidents SET status='resolved'`); err != nil {
+	if _, err := x.store.db.Exec(`UPDATE incidents SET status='resolved' WHERE number=4000`); err != nil {
 		t.Fatal(err)
 	}
 	expect(t, x.send("admin", "DELETE", "/api/services/search", nil), 204)

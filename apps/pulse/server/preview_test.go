@@ -114,7 +114,7 @@ WHERE f.to_state='firing' AND f.at<? ORDER BY f.at LIMIT 1`, stamp(testNow.Add(-
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
-	if _, err = tx.Exec(`DELETE FROM alert_events; DELETE FROM alert_states; DELETE FROM silences`); err != nil {
+	if _, err = tx.Exec(`DELETE FROM incident_alerts; DELETE FROM alert_events; DELETE FROM alert_states; DELETE FROM silences`); err != nil {
 		t.Fatal(err)
 	}
 	rules, err := loadAlertRules(tx)

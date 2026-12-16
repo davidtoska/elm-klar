@@ -151,4 +151,36 @@ CREATE TABLE escalation_levels(policy_id INTEGER NOT NULL REFERENCES escalation_
   position INTEGER NOT NULL, delay_minutes INTEGER NOT NULL CHECK(delay_minutes BETWEEN 1 AND 120),
   target_kind TEXT NOT NULL CHECK(target_kind IN('schedule','user')),
   schedule_id INTEGER REFERENCES schedules(id), user_id INTEGER REFERENCES users(id), PRIMARY KEY(policy_id, position));`},
+	// escalation_level counts the steps taken, not the position: step k pages level ((k-1) mod n)+1 of
+	// the policy's n levels, and a policy with "repeat" r stops after n*(r+1) steps.
+	{Version: 8, Name: "incidents", SQL: `
+CREATE TABLE incidents(id INTEGER PRIMARY KEY, number INTEGER NOT NULL UNIQUE, title TEXT NOT NULL,
+  severity TEXT NOT NULL CHECK(severity IN('sev1','sev2','sev3','sev4')),
+  status TEXT NOT NULL CHECK(status IN('triggered','acknowledged','mitigated','resolved')),
+  service_id INTEGER NOT NULL REFERENCES services(id), policy_id INTEGER REFERENCES escalation_policies(id),
+  commander_id INTEGER REFERENCES users(id), comms_id INTEGER REFERENCES users(id),
+  summary_md TEXT NOT NULL DEFAULT '', source TEXT NOT NULL CHECK(source IN('alert','manual')),
+  customer_impact INTEGER NOT NULL DEFAULT 0, opened_at TEXT NOT NULL, acked_at TEXT, acked_by INTEGER REFERENCES users(id),
+  mitigated_at TEXT, resolved_at TEXT, escalation_level INTEGER NOT NULL DEFAULT 0, next_escalation_at TEXT,
+  episode_id INTEGER REFERENCES fault_episodes(id), merged_into_id INTEGER REFERENCES incidents(id),
+  version INTEGER NOT NULL DEFAULT 1);
+CREATE INDEX incidents_status ON incidents(status, opened_at);
+CREATE INDEX incidents_opened ON incidents(opened_at, id);
+CREATE INDEX incidents_service ON incidents(service_id, opened_at);
+CREATE INDEX incidents_severity ON incidents(severity);
+CREATE TABLE incident_services(incident_id INTEGER NOT NULL REFERENCES incidents(id) ON DELETE CASCADE,
+  service_id INTEGER NOT NULL REFERENCES services(id), PRIMARY KEY(incident_id, service_id));
+CREATE INDEX incident_services_service ON incident_services(service_id);
+CREATE TABLE incident_alerts(incident_id INTEGER NOT NULL REFERENCES incidents(id) ON DELETE CASCADE,
+  alert_event_id INTEGER NOT NULL REFERENCES alert_events(id), PRIMARY KEY(incident_id, alert_event_id));
+CREATE TABLE incident_events(id INTEGER PRIMARY KEY, incident_id INTEGER NOT NULL REFERENCES incidents(id) ON DELETE CASCADE,
+  at TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN('opened','alert','recovered','page','ack','escalate','severity','status','note','update','assign','deploy','rollback','merge','reopen')),
+  actor_id INTEGER REFERENCES users(id), body_md TEXT NOT NULL DEFAULT '', data_json TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(data_json)),
+  is_public INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX incident_events_incident ON incident_events(incident_id, at, id);
+CREATE TABLE pages(id INTEGER PRIMARY KEY, incident_id INTEGER NOT NULL REFERENCES incidents(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id), level INTEGER NOT NULL, channel TEXT NOT NULL CHECK(channel IN('push','sms','phone')),
+  sent_at TEXT NOT NULL, acked_at TEXT, result TEXT NOT NULL DEFAULT 'sent');
+CREATE INDEX pages_user ON pages(user_id, acked_at);
+CREATE INDEX pages_incident ON pages(incident_id);`},
 }

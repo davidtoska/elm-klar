@@ -141,3 +141,5 @@ K1 (B18, B19): the server runs on klar-go. Tables `klar_sessions`, `klar_idempot
 - KLAR-GO GAP: none new. `Ctx.invalid(map)` (many fields at once) has no klar counterpart (`Invalid` takes one field, `Fields` builds several); kept as an app helper. `logs`/`metrics` keep a small `filter` type of their own.
 
 - S13 (B20): `Api.send` with no body sends no content type, and klar-go answers 415 "Send application/json" to `POST /silences/{id}/end`; the client sends `{}`. Not a library fault (Pulse helper), but a bodyless POST is a trap for the next slice. KLAR GAP: none new. The per-row switch inside a `Table.custom` cell worked without stopping row clicks.
+
+- S16 (B21): no new library gap. klar-go audit takes the incident number as an integer and text ids as strings, so the audit gap named in the brief did not appear. Two Pulse traps: a bodyless POST needs {} (415 otherwise); PATCH reads its body as a map to tell absent from null (clear the commander), which Ctx.Decode allows because it only rejects unknown struct fields.

@@ -51,7 +51,7 @@ Support and Finance (Emma, Thomas) are departments, not engineering teams: they 
 - Messages are written in both languages where they are made (`c.say(en, nb)`).
 - Preferences: one JSON object `{"locale","mode","density"}` per user, `PUT /preferences`.
 
-## Data model (migrations 1 `foundation`, 2 `catalogue`, 3 `telemetry`, 4 `logs`, 5 `alerting`)
+## Data model (migrations 1 `foundation`, 2 `catalogue`, 3 `telemetry`, 4 `logs`, 5 `alerting`, 7 `oncall`, 8 `incidents`)
 
 Migration 5 (S11): `alert_rules(id, name, description, team_id, level, scope_json, condition_json, agg, window_minutes, for_minutes, recover_minutes, no_data, action, incident_severity, runbook_md, enabled, version, created_by, created_at, updated_at)`, `alert_states(rule_id, service_id, state ok|pending|firing|silenced, since, clear_since, values_json)`, `alert_events(id, rule_id, service_id, from_state, to_state, at, values_json, incident_id, acked_by, acked_at)` (one row per transition into or out of `firing`), `silences(id, name, scope_json, rule_id NULL, starts_at, ends_at, reason, on_status_page, status_post_id, created_by, version)`.
 
@@ -103,6 +103,14 @@ Decisions of S11 (16 Dec): the evaluator (`evaluate.go`, step 4 of the tick, als
 `GET /api/session` answers `user` (with `teams`), `permissions`, `preferences`, `demo`, `now`
 (Unix ms), `zone {name, offsets[{at, minutes}]}` (UTC offsets from 400 days before to 400 days
 after now, so the client needs no time zone database) and `teams` (every team with members).
+
+## Incidents on the server (S16, 16 Dec 2026)
+
+Migration 8 `incidents`: `incidents`, `incident_services` (the primary service is always one of them), `incident_alerts`, `incident_events`, `pages`. Reads: `GET /incidents` (rule= filter on status, severity, source, service, title, commander, opened; sort number, opened, title, service, severity, status, commander; q also matches `INC-n`), `/incidents/export.csv` (formula guard), `/incidents/:number` (detail: services, alerts, pages, policy, `suspectDeploy`, `runbooks`, `similar`, `postmortemId` always null until X3), `/incidents/:number/events?before=<event id>&limit=` (newest first, `hasMore`, `nextBefore`). Writes: `POST /incidents`, `/notes`, `/ack`, `/mitigate`, `/resolve` (`{force}`), `/escalate`, `/responders` (`{userId | scheduleId, message}`), `PATCH /incidents/:number` (title with `incident.respond`; severity, `commanderId`, `commsId`, `services` (keys) with `incident.manage`; `version` required), `/reopen`, `/merge` (`{intoNumber}`), `POST /incidents/bulk` (`{action: ack|mitigate|resolve, numbers | matching + rule + q + except, force}`, answers `{done, skipped: [{number, code, reason}]}`, 500 at most) and `POST /deploys/:id/rollback`.
+
+Decisions. A transition takes no version (rule V). Refusals are 409 `badTransition`, `alreadyAcknowledged` (names the first person), `alertStillFiring` (unless `force`), `reopenWindow` (resolved more than 7 days ago; a new code, not in plan 6.3) and `noMoreLevels`. A bodyless POST needs `{}` (klar-go answers 415 without a JSON content type). `escalation_level` counts steps, not positions: step k pages level ((k-1) mod n)+1, and a policy allows n x (repeat+1) steps; a level nobody covers is skipped with an `escalate` event and still counts. `next_escalation_at` is now plus the delay of the level just paged, also after the last step (S17 writes the "ran out" event when it falls due); a manual escalate of an acknowledged incident leaves the timer empty. Paging writes a `pages` row (channel push, then sms, then phone), a `page` event and a `notifications` row; a responder added by hand has page level 0. Server-written event bodies are English with the facts in `data`, so the client can write Bokmål. A title change is a `status` event (data.field = title); commander, comms and services are `assign`. Suspect deploy: the newest deploy of an incident service in the 90 minutes before it opened, the one that started its episode first. Merge folds services and alerts into the target and resolves the source with `merged_into_id`. Rollback ends the episode the deploy caused and writes a `rollback` event on each open incident of the service (needs `service.edit` and the service's team).
+
+Seed area 7: 12 incidents, INC-1000 to INC-1011, in both sizes (INC-1000 the oldest, 240 events; 1008 to 1011 follow the scripted faults; 1005 has the `=SUM` title). Exactly two are open (1010 mitigated, 1011 acknowledged by Mari Eide), so no seeded incident is `triggered`: the plan's "two of every status" conflicts with "exactly 2 open" of `TestSeedNowState`, and the second won.
 
 ## Screens
 

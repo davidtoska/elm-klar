@@ -573,7 +573,7 @@ func (s *Server) deleteAlertRule(c *Ctx) (any, error) {
 	if live > 0 {
 		return nil, c.Fail(409, "inUse", "A silence that has not ended names this rule. End it first.", "En stans som ikke er avsluttet nevner denne regelen. Avslutt den først.")
 	}
-	for _, q := range []string{`DELETE FROM silences WHERE rule_id=?`, `DELETE FROM alert_events WHERE rule_id=?`, `DELETE FROM alert_states WHERE rule_id=?`, `DELETE FROM alert_rules WHERE id=?`} {
+	for _, q := range []string{`DELETE FROM silences WHERE rule_id=?`, `DELETE FROM incident_alerts WHERE alert_event_id IN (SELECT id FROM alert_events WHERE rule_id=?)`, `DELETE FROM alert_events WHERE rule_id=?`, `DELETE FROM alert_states WHERE rule_id=?`, `DELETE FROM alert_rules WHERE id=?`} {
 		if _, err = c.DB.Exec(q, id); err != nil {
 			return nil, err
 		}
