@@ -30,6 +30,9 @@ application with it; `README.md` is the front page of the package.
   repository's build/check tooling; this rule does not change the library's dependencies.
 - The stylesheet is Elm: `src/Klar/Internal/Css/*.elm`, one module per group, each a CSS
   string; `src/Klar/Internal/Css.elm` puts them together in order. `Klar.stylesheet` draws it.
+  Everything inside the string ships in every application's `main.js` (each line break as a
+  6-byte `\u000A`): write comments in Elm, as `--` lines between string pieces joined with
+  `++`, never as `/* */` in the string, and leave no blank lines inside it.
 - Icons are Elm values (`Icon.fromSvg`): `src/Klar/Icon.elm` (the everyday set, by hand) and
   `src/Klar/Icon/*.elm` (generated from Lucide, never edit them; see "Icons").
 - English everywhere: documentation, comments, README, example. The components' built-in

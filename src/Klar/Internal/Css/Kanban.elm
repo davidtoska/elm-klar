@@ -51,27 +51,31 @@ css =
 @media (hover: hover) {
   .klar-kanban__handle[aria-disabled="true"]:hover { background: var(--klar-surface); color: var(--klar-text-disabled); }
 }
-.klar-kanban__strip-retry { display: flex; justify-content: center; padding: 0 var(--klar-space-1) var(--klar-space-2); }
-/* In a column that lost the moving card's data: the start of this animation (it does
-   nothing visible) is the message that ends the move. Its length is not a motion token,
-   so reduced motion does not switch it off. */
+.klar-kanban__strip-retry { display: flex; justify-content: center; padding: 0 var(--klar-space-1) var(--klar-space-2); }"""
+        -- In a column that lost the moving card's data: the start of this animation (it does
+        -- nothing visible) is the message that ends the move. Its length is not a motion token,
+        -- so reduced motion does not switch it off.
+        ++ """
 .klar-kanban__lost { position: absolute; width: 0; height: 0; pointer-events: none; animation: klar-kanban__lost 1ms; }
 @keyframes klar-kanban__lost { from { opacity: 0.99; } to { opacity: 1; } }
 .klar-kanban__title { min-inline-size: 0; padding: 0; border: 0; border-radius: var(--klar-radius-sm); background: transparent; color: var(--klar-text-link); font: inherit; font-weight: var(--klar-weight-bold); text-align: start; cursor: pointer; overflow-wrap: anywhere; }
 @media (hover: hover) {
   .klar-kanban__title:hover { text-decoration: underline; }
 }
-.klar-kanban__card-title { min-inline-size: 0; overflow-wrap: anywhere; }
-/* The save of a card (Kanban.saves): a clock, a check mark or a warning mark beside the
-   title with a hidden word, never a colour alone; a card not saved gets a line saying why. */
+.klar-kanban__card-title { min-inline-size: 0; overflow-wrap: anywhere; }"""
+        -- The save of a card (Kanban.saves): a clock, a check mark or a warning mark beside the
+        -- title with a hidden word, never a colour alone; a card not saved gets a line saying why.
+        ++ """
 .klar-kanban__save-mark { display: inline-flex; flex: none; margin-inline-start: auto; }
 .klar-kanban__save-mark--saving { color: var(--klar-text-muted); }
 .klar-kanban__save-mark--saved { color: var(--klar-success); }
 .klar-kanban__save-mark--not-saved { color: var(--klar-danger); }
-.klar-kanban__card--not-saved { border-color: var(--klar-danger-border); }
-/* A card whose save is on its way (aria-busy): its place is not settled yet. */
-.klar-kanban__card--saving { border-style: dashed; background: var(--klar-surface-subtle); }
-/* The moving card over a place the application's rule refuses (Kanban.validateMove). */
+.klar-kanban__card--not-saved { border-color: var(--klar-danger-border); }"""
+        -- A card whose save is on its way (aria-busy): its place is not settled yet.
+        ++ """
+.klar-kanban__card--saving { border-style: dashed; background: var(--klar-surface-subtle); }"""
+        -- The moving card over a place the application's rule refuses (Kanban.validateMove).
+        ++ """
 .klar-kanban__card--refused { border-color: var(--klar-danger-border); background: var(--klar-danger-subtle); }
 .klar-kanban__destination--refused { color: var(--klar-danger); }
 .klar-kanban__move > .klar-kanban__refusal { display: flex; align-items: center; gap: var(--klar-space-2); color: var(--klar-danger); font-weight: var(--klar-weight-medium); overflow-wrap: anywhere; }

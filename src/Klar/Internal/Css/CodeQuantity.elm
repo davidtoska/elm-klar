@@ -42,7 +42,6 @@ css =
 .klar-quantity__unit option { color: var(--klar-text); background: var(--klar-surface); }
 .klar-quantity__number:disabled,
 .klar-quantity__unit:disabled { color: var(--klar-text-disabled); cursor: not-allowed; }
-
 @media (forced-colors: active) {
   .klar-source__line--marked { outline: 1px solid Highlight; outline-offset: -1px; }
   .klar-quantity--invalid { outline: 2px solid CanvasText; }

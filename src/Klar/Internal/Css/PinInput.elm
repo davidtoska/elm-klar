@@ -17,7 +17,6 @@ css =
 }
 .klar-pin--sm { --klar-pin-box: var(--klar-control); gap: var(--klar-space-1h); }
 .klar-pin--lg { --klar-pin-box: calc(var(--klar-control-lg) + var(--klar-space-3)); gap: var(--klar-space-3); }
-
 .klar-pin__box {
   flex: none;
   box-sizing: border-box;
@@ -40,7 +39,6 @@ css =
 }
 .klar-pin--sm .klar-pin__box { font-size: var(--klar-text-md); }
 .klar-pin--lg .klar-pin__box { font-size: var(--klar-text-xl); }
-
 @media (hover: hover) {
   .klar-pin__box:hover { border-color: var(--klar-gray-400); }
 }
@@ -51,11 +49,9 @@ css =
   border-color: var(--klar-focus-color);
   box-shadow: var(--klar-focus-ring);
 }
-
 .klar-pin--invalid .klar-pin__box,
 .klar-pin--invalid .klar-pin__box:hover { border-color: var(--klar-danger); }
 .klar-pin--invalid .klar-pin__box:focus { border-color: var(--klar-danger); box-shadow: var(--klar-focus-ring-danger); }
-
 .klar-pin--disabled .klar-pin__box,
 .klar-pin--disabled .klar-pin__box:hover {
   background: var(--klar-gray-50);
@@ -64,7 +60,6 @@ css =
   cursor: not-allowed;
 }
 .klar-pin--readonly .klar-pin__box { background: var(--klar-gray-50); }
-
 @media (forced-colors: active) {
   .klar-pin__box { border-color: CanvasText; }
   .klar-pin__box:focus { outline: 2px solid Highlight; outline-offset: 1px; }

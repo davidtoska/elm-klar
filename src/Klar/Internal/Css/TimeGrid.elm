@@ -37,8 +37,9 @@ css =
   --klar-time-grid-slot-h: 32px;
   --klar-time-grid-head-h: 60px;
   --klar-time-grid-lane-h: 30px;
-}
-/* resources over more than one day: a row of days over a row of resources */
+}"""
+        -- resources over more than one day: a row of days over a row of resources
+        ++ """
 .klar-time-grid--split-head { --klar-time-grid-head-h: calc(2 * var(--klar-time-grid-lane-h) + var(--klar-space-3)); }
 .klar-time-grid__help { margin: 0; color: var(--klar-text-secondary); font-size: var(--klar-text-xs); line-height: var(--klar-leading); }
 .klar-time-grid__warning { margin: 0; padding: var(--klar-space-2) var(--klar-space-3); border: 1px solid var(--klar-warning-border); border-radius: var(--klar-radius); background: var(--klar-warning-subtle); color: var(--klar-amber-700); font-size: var(--klar-text-xs); }
@@ -46,39 +47,41 @@ css =
 .klar-time-grid__status { display: flex; flex-wrap: wrap; align-items: center; gap: var(--klar-space-3); color: var(--klar-text-secondary); font-size: var(--klar-text-xs); }
 .klar-time-grid__status:empty { display: none; }
 .klar-time-grid__loading, .klar-time-grid__empty { color: var(--klar-text-secondary); }
-.klar-time-grid__failed { color: var(--klar-danger); font-weight: var(--klar-weight-medium); }
-
-/* ---- Body: two layers in one grid area ------------------------------------ */
-
+.klar-time-grid__failed { color: var(--klar-danger); font-weight: var(--klar-weight-medium); }"""
+        -- ---- Body: two layers in one grid area ------------------------------------
+        ++ """
 .klar-time-grid__body {
   overflow: auto;
   max-block-size: var(--klar-time-grid-max-h, none);
   border: 1px solid var(--klar-border);
   border-radius: var(--klar-radius-lg);
-  background: var(--klar-surface);
-  /* a slot or event the keyboard focuses is scrolled clear of the sticky header and
-     hours, not under them */
+  background: var(--klar-surface);"""
+        -- a slot or event the keyboard focuses is scrolled clear of the sticky header and
+        -- hours, not under them
+        ++ """
   scroll-padding-block-start: var(--klar-time-grid-head-h);
   scroll-padding-inline-start: var(--klar-time-grid-gutter-w);
-}
-/* focused only by a mouse drag held into another period (to keep Escape), never by Tab */
+}"""
+        -- focused only by a mouse drag held into another period (to keep Escape), never by Tab
+        ++ """
 .klar-time-grid__body:focus { outline: none; }
 .klar-time-grid__canvas {
   display: grid;
   min-inline-size: calc(var(--klar-time-grid-gutter-w) + var(--klar-time-grid-columns) * var(--klar-time-grid-column-min-w));
 }
-.klar-time-grid__canvas > * { grid-area: 1 / 1; min-inline-size: 0; }
-/* a press may become a drag: no text selection, no callout on a long press */
+.klar-time-grid__canvas > * { grid-area: 1 / 1; min-inline-size: 0; }"""
+        -- a press may become a drag: no text selection, no callout on a long press
+        ++ """
 .klar-time-grid__canvas {
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
-}
-
-/* ---- Pointer drag ---------------------------------------------------------- */
-
-/* While a mouse drags, a transparent layer over the window takes the moves and the
-   release (they bubble to the body's handlers) and gives the page one cursor. */
+}"""
+        -- ---- Pointer drag ----------------------------------------------------------
+        --
+        -- While a mouse drags, a transparent layer over the window takes the moves and the
+        -- release (they bubble to the body's handlers) and gives the page one cursor.
+        ++ """
 .klar-time-grid__layer {
   position: fixed;
   inset: 0;
@@ -106,9 +109,10 @@ css =
   font-size: var(--klar-text-xs);
   line-height: var(--klar-leading-tight);
   pointer-events: none;
-}
-/* a move held at the first or last day shown: what to do, beside the event. Over the
-   events of the next columns, under the sticky hours and header (which come later) */
+}"""
+        -- a move held at the first or last day shown: what to do, beside the event. Over the
+        -- events of the next columns, under the sticky hours and header (which come later)
+        ++ """
 .klar-time-grid__edge-hint {
   position: absolute;
   z-index: var(--klar-z-sticky);
@@ -132,8 +136,9 @@ css =
 .klar-time-grid__edge-hint--below {
   inset-block-start: calc((var(--klar-time-grid-top) + var(--klar-time-grid-size)) * var(--klar-time-grid-slot-h));
   translate: 0 var(--klar-space-1);
-}
-/* the bottom edge that resizes an event's end with the pointer */
+}"""
+        -- the bottom edge that resizes an event's end with the pointer
+        ++ """
 .klar-time-grid__handle {
   position: absolute;
   inset-inline: 0;
@@ -141,23 +146,24 @@ css =
   block-size: var(--klar-space-2);
   cursor: ns-resize;
 }
-@media (pointer: coarse) {
-  /* a finger's target, but never the whole of a short event */
+@media (pointer: coarse) {"""
+        -- a finger's target, but never the whole of a short event
+        ++ """
   .klar-time-grid__handle { block-size: min(var(--klar-space-6), 50%); }
-}
-
-/* ---- Slot grid ------------------------------------------------------------- */
-
+}"""
+        -- ---- Slot grid -------------------------------------------------------------
+        ++ """
 .klar-time-grid__grid { display: flex; flex-direction: column; }
 .klar-time-grid__head, .klar-time-grid__head-row, .klar-time-grid__row {
   display: grid;
   grid-template-columns: var(--klar-time-grid-gutter-w) repeat(var(--klar-time-grid-columns), minmax(0, 1fr));
   box-sizing: border-box;
-}
-/* the header stays at the top and the hours at the start (inset-inline-start: the right
-   in a right-to-left page) while the body scrolls both ways, with a day of many
-   resources as with a week of them; the header is over the hours, both are over the
-   events, and both have an opaque background (also in forced colors, below) */
+}"""
+        -- the header stays at the top and the hours at the start (inset-inline-start: the right
+        -- in a right-to-left page) while the body scrolls both ways, with a day of many
+        -- resources as with a week of them; the header is over the hours, both are over the
+        -- events, and both have an opaque background (also in forced colors, below)
+        ++ """
 .klar-time-grid__head {
   position: sticky;
   inset-block-start: 0;
@@ -179,8 +185,9 @@ css =
   border-block-end: 1px solid var(--klar-border-subtle);
 }
 .klar-time-grid__head-row--resources { flex: 1 1 0; min-block-size: 0; }
-.klar-time-grid__head-row--resources > :first-child { grid-column-start: 2; }
-/* the corner spans both rows (aria-rowspan), so the resources pass under it */
+.klar-time-grid__head-row--resources > :first-child { grid-column-start: 2; }"""
+        -- the corner spans both rows (aria-rowspan), so the resources pass under it
+        ++ """
 .klar-time-grid__head--split .klar-time-grid__corner { align-self: start; block-size: calc(var(--klar-time-grid-head-h) - 1px); }
 .klar-time-grid__resource-head {
   align-self: center;
@@ -209,11 +216,13 @@ css =
 }
 .klar-time-grid__day-name { color: var(--klar-text-secondary); font-size: var(--klar-text-xs); }
 .klar-time-grid__day-number { font-size: var(--klar-text-lg); font-weight: var(--klar-weight-medium); font-variant-numeric: tabular-nums; }
-.klar-time-grid__day--today .klar-time-grid__day-number { color: var(--klar-primary); font-weight: var(--klar-weight-bold); }
-/* a day over its resources: name and number on one line */
+.klar-time-grid__day--today .klar-time-grid__day-number { color: var(--klar-primary); font-weight: var(--klar-weight-bold); }"""
+        -- a day over its resources: name and number on one line
+        ++ """
 .klar-time-grid__day--span { flex-direction: row; align-items: baseline; gap: var(--klar-space-1); border-inline-start-color: var(--klar-border); }
-.klar-time-grid__day--span .klar-time-grid__day-number { font-size: var(--klar-text-md); }
-/* TimeGrid.onOpenDay: the day name and number as a button, laid out as the header lays them */
+.klar-time-grid__day--span .klar-time-grid__day-number { font-size: var(--klar-text-md); }"""
+        -- TimeGrid.onOpenDay: the day name and number as a button, laid out as the header lays them
+        ++ """
 .klar-time-grid__day-open {
   display: inherit;
   flex-direction: inherit;
@@ -266,21 +275,22 @@ css =
 .klar-time-grid__cell--today {
   --klar-time-grid-off-bg: color-mix(in srgb, var(--klar-surface-sunken) 70%, var(--klar-surface-subtle));
   background: var(--klar-surface-subtle);
-}
-/* outside TimeGrid.workingHours: shaded, still a slot like any other; today's column
-   has its own shade (above), the same for whole slots and the bands of partial ones */
-.klar-time-grid__cell--off-hours { background: var(--klar-time-grid-off-bg); }
-/* a slot partly outside: bands to the minute, a vertical gradient set by the view
-   (--klar-time-grid-off-band), so the same in a right-to-left page */
+}"""
+        -- outside TimeGrid.workingHours: shaded, still a slot like any other; today's column
+        -- has its own shade (above), the same for whole slots and the bands of partial ones
+        ++ """
+.klar-time-grid__cell--off-hours { background: var(--klar-time-grid-off-bg); }"""
+        -- a slot partly outside: bands to the minute, a vertical gradient set by the view
+        -- (--klar-time-grid-off-band), so the same in a right-to-left page
+        ++ """
 .klar-time-grid__cell--off-part { background-image: var(--klar-time-grid-off-band); }
 .klar-time-grid__cell--selected { background: var(--klar-selection); }
 .klar-time-grid__cell--skipped {
   background-image: repeating-linear-gradient(135deg, transparent 0 4px, var(--klar-border) 4px 5px);
 }
-.klar-time-grid__cell:focus-visible { outline: 2px solid var(--klar-focus-color); outline-offset: -2px; }
-
-/* ---- Events layer ------------------------------------------------------------ */
-
+.klar-time-grid__cell:focus-visible { outline: 2px solid var(--klar-focus-color); outline-offset: -2px; }"""
+        -- ---- Events layer ------------------------------------------------------------
+        ++ """
 .klar-time-grid__events {
   position: relative;
   display: flex;
@@ -357,20 +367,23 @@ css =
 .klar-time-grid__event--category-5 { border-color: color-mix(in srgb, var(--klar-chart-5) 40%, var(--klar-surface)); border-inline-start-color: var(--klar-chart-5); background: color-mix(in srgb, var(--klar-chart-5) 14%, var(--klar-surface)); }
 .klar-time-grid__event--category-6 { border-color: color-mix(in srgb, var(--klar-chart-6) 40%, var(--klar-surface)); border-inline-start-color: var(--klar-chart-6); background: color-mix(in srgb, var(--klar-chart-6) 14%, var(--klar-surface)); }
 .klar-time-grid__event--category-7 { border-color: color-mix(in srgb, var(--klar-chart-7) 40%, var(--klar-surface)); border-inline-start-color: var(--klar-chart-7); background: color-mix(in srgb, var(--klar-chart-7) 14%, var(--klar-surface)); }
-.klar-time-grid__event--category-8 { border-color: color-mix(in srgb, var(--klar-chart-8) 40%, var(--klar-surface)); border-inline-start-color: var(--klar-chart-8); background: color-mix(in srgb, var(--klar-chart-8) 14%, var(--klar-surface)); }
-/* TimeGrid.color: the application's color as the fill, the same in every theme, with
-   the ink (black or white) chosen for contrast in Klar.TimeGrid.Ink; both are set on
-   the element. The edge leans towards the ink. */
-.klar-time-grid__event--color {
-  /* a little of the theme's text in the edge, so a pale fill on white or a dark one in
-     dark mode still has a visible edge */
+.klar-time-grid__event--category-8 { border-color: color-mix(in srgb, var(--klar-chart-8) 40%, var(--klar-surface)); border-inline-start-color: var(--klar-chart-8); background: color-mix(in srgb, var(--klar-chart-8) 14%, var(--klar-surface)); }"""
+        -- TimeGrid.color: the application's color as the fill, the same in every theme, with
+        -- the ink (black or white) chosen for contrast in Klar.TimeGrid.Ink; both are set on
+        -- the element. The edge leans towards the ink.
+        ++ """
+.klar-time-grid__event--color {"""
+        -- a little of the theme's text in the edge, so a pale fill on white or a dark one in
+        -- dark mode still has a visible edge
+        ++ """
   border-color: color-mix(in srgb, var(--klar-time-grid-event-color) 75%, var(--klar-text));
   border-inline-start-color: color-mix(in srgb, var(--klar-time-grid-event-color) 70%, var(--klar-time-grid-event-ink));
   background: var(--klar-time-grid-event-color);
   color: var(--klar-time-grid-event-ink);
-}
-/* the focus ring (and the mark of an open menu) on a fill of any color: the ring in the
-   focus color with a second ring in the ink inside it, so one of them always shows */
+}"""
+        -- the focus ring (and the mark of an open menu) on a fill of any color: the ring in the
+        -- focus color with a second ring in the ink inside it, so one of them always shows
+        ++ """
 .klar-time-grid__event--color:focus-visible,
 .klar-time-grid__event--color.klar-time-grid__event--menu-open {
   box-shadow: inset 0 0 0 2px var(--klar-focus-color), inset 0 0 0 4px var(--klar-time-grid-event-ink);
@@ -380,23 +393,26 @@ css =
 .klar-time-grid__event--tentative {
   background-color: var(--klar-surface);
   background-image: repeating-linear-gradient(135deg, transparent 0 6px, var(--klar-tint-hover) 6px 8px);
-}
-/* declined (it still takes place): outlined, no fill, the title struck through */
+}"""
+        -- declined (it still takes place): outlined, no fill, the title struck through
+        ++ """
 .klar-time-grid__event--declined { background: var(--klar-surface); color: var(--klar-text-secondary); }
 .klar-time-grid__event--declined .klar-time-grid__event-title { text-decoration: line-through; }
 .klar-time-grid__event--cancelled { color: var(--klar-text-secondary); }
 .klar-time-grid__event--cancelled .klar-time-grid__event-title { text-decoration: line-through; }
-.klar-time-grid__event--pending { border-style: dashed; }
-/* a colored event that is tentative or declined has no fill: the theme's text on the
-   surface, the color as its outline; cancelled keeps the fill and its ink */
+.klar-time-grid__event--pending { border-style: dashed; }"""
+        -- a colored event that is tentative or declined has no fill: the theme's text on the
+        -- surface, the color as its outline; cancelled keeps the fill and its ink
+        ++ """
 .klar-time-grid__event--color.klar-time-grid__event--tentative { color: var(--klar-text); }
 .klar-time-grid__event--color.klar-time-grid__event--declined { color: var(--klar-text-secondary); }
-.klar-time-grid__event--color.klar-time-grid__event--cancelled:not(.klar-time-grid__event--tentative):not(.klar-time-grid__event--declined) { color: var(--klar-time-grid-event-ink); }
-/* TimeGrid.background: a hatched tint over its minutes, behind the events and over the
-   slots (light enough that the selection and the focus ring show through), taking no
-   pointer (the events layer takes none). Ranges over each other add their tints. The
-   default edge is text-secondary (border-strong would be too faint on white); a tone or
-   a category gives the edge its own color */
+.klar-time-grid__event--color.klar-time-grid__event--cancelled:not(.klar-time-grid__event--tentative):not(.klar-time-grid__event--declined) { color: var(--klar-time-grid-event-ink); }"""
+        -- TimeGrid.background: a hatched tint over its minutes, behind the events and over the
+        -- slots (light enough that the selection and the focus ring show through), taking no
+        -- pointer (the events layer takes none). Ranges over each other add their tints. The
+        -- default edge is text-secondary (border-strong would be too faint on white); a tone or
+        -- a category gives the edge its own color
+        ++ """
 .klar-time-grid__background {
   --klar-time-grid-background-color: var(--klar-border-strong);
   --klar-time-grid-background-edge: var(--klar-text-secondary);
@@ -444,18 +460,21 @@ css =
 .klar-time-grid__background--category-5 { --klar-time-grid-background-color: var(--klar-chart-5); }
 .klar-time-grid__background--category-6 { --klar-time-grid-background-color: var(--klar-chart-6); }
 .klar-time-grid__background--category-7 { --klar-time-grid-background-color: var(--klar-chart-7); }
-.klar-time-grid__background--category-8 { --klar-time-grid-background-color: var(--klar-chart-8); }
-/* TimeGrid.color: the color itself is set on the element */
+.klar-time-grid__background--category-8 { --klar-time-grid-background-color: var(--klar-chart-8); }"""
+        -- TimeGrid.color: the color itself is set on the element
+        ++ """
 .klar-time-grid__background--color { --klar-time-grid-background-edge: var(--klar-time-grid-background-color); }
 .klar-time-grid__event--locked { touch-action: auto; }
-.klar-time-grid__event--grabbed { outline: 2px solid var(--klar-primary); outline-offset: 1px; box-shadow: var(--klar-shadow-md); }
-/* the event whose actions menu (TimeGrid.menu) is open, as a context area's */
+.klar-time-grid__event--grabbed { outline: 2px solid var(--klar-primary); outline-offset: 1px; box-shadow: var(--klar-shadow-md); }"""
+        -- the event whose actions menu (TimeGrid.menu) is open, as a context area's
+        ++ """
 .klar-time-grid__event--menu-open { outline: 2px solid var(--klar-focus-color); outline-offset: -2px; }
 .klar-time-grid__event--continues-before { border-start-start-radius: 0; border-start-end-radius: 0; border-block-start-style: dashed; }
 .klar-time-grid__event--continues-after { border-end-start-radius: 0; border-end-end-radius: 0; border-block-end-style: dashed; }
 .klar-time-grid__event--bar.klar-time-grid__event--continues-before { border-start-end-radius: var(--klar-radius-sm); border-end-start-radius: 0; border-block-start-style: solid; }
-.klar-time-grid__event--bar.klar-time-grid__event--continues-after { border-end-start-radius: var(--klar-radius-sm); border-start-end-radius: 0; border-block-end-style: solid; border-inline-end-style: dashed; }
-/* a bar that goes on at both ends (a middle week of a long event): square at both ends */
+.klar-time-grid__event--bar.klar-time-grid__event--continues-after { border-end-start-radius: var(--klar-radius-sm); border-start-end-radius: 0; border-block-end-style: solid; border-inline-end-style: dashed; }"""
+        -- a bar that goes on at both ends (a middle week of a long event): square at both ends
+        ++ """
 .klar-time-grid__event--bar.klar-time-grid__event--continues-before.klar-time-grid__event--continues-after { border-radius: 0; }
 .klar-time-grid__event--cut-top { border-block-start-style: dotted; }
 .klar-time-grid__event--cut-bottom { border-block-end-style: dotted; }
@@ -463,9 +482,9 @@ css =
 .klar-time-grid__event--mark > * { display: none; }
 .klar-time-grid__event--above { border-start-start-radius: 0; border-start-end-radius: 0; }
 .klar-time-grid__event--below { transform: translateY(-100%); border-end-start-radius: 0; border-end-end-radius: 0; }
-.klar-time-grid__event--piece .klar-time-grid__event-time { display: none; }
-
-/* "+n": the last overlap column of a crowded cluster; its list is a klar-popup */
+.klar-time-grid__event--piece .klar-time-grid__event-time { display: none; }"""
+        -- "+n": the last overlap column of a crowded cluster; its list is a klar-popup
+        ++ """
 .klar-anchor.klar-time-grid__more {
   position: absolute;
   display: block;
@@ -541,8 +560,9 @@ css =
   pointer-events: none;
 }
 .klar-time-grid__now-label {
-  position: absolute;
-  /* over the sticky hours (the header, later in the page, stays over it) */
+  position: absolute;"""
+        -- over the sticky hours (the header, later in the page, stays over it)
+        ++ """
   z-index: calc(var(--klar-z-sticky) + 1);
   inset-inline-end: 100%;
   inset-block-start: 0;
@@ -552,12 +572,12 @@ css =
   color: var(--klar-danger);
   font-size: var(--klar-text-xs);
   font-variant-numeric: tabular-nums;
-}
-
-/* ---- Month (TimeGrid.month): the days and the events in one grid area ------- */
-
-/* The events layer and the days share the head height and the week height, so a
-   lane of a week lines up with the day cells under it. */
+}"""
+        -- ---- Month (TimeGrid.month): the days and the events in one grid area -------
+        --
+        -- The events layer and the days share the head height and the week height, so a
+        -- lane of a week lines up with the day cells under it.
+        ++ """
 .klar-time-grid--month {
   --klar-time-grid-month-head-h: 32px;
   --klar-time-grid-month-number-h: 26px;
@@ -614,10 +634,12 @@ css =
   font-weight: var(--klar-weight-medium);
   font-variant-numeric: tabular-nums;
   line-height: 1;
-}
-/* TimeGrid.onOpenDay: the day number as a button (today keeps its fill: the rule below is stronger) */
-.klar-time-grid__month-number--open { position: relative; margin: 0; border: 0; background: transparent; color: inherit; font-family: inherit; cursor: pointer; }
-/* a target of at least 24px (WCAG 2.5.8) around the smaller circle, without moving it */
+}"""
+        -- TimeGrid.onOpenDay: the day number as a button (today keeps its fill: the rule below is stronger)
+        ++ """
+.klar-time-grid__month-number--open { position: relative; margin: 0; border: 0; background: transparent; color: inherit; font-family: inherit; cursor: pointer; }"""
+        -- a target of at least 24px (WCAG 2.5.8) around the smaller circle, without moving it
+        ++ """
 .klar-time-grid__month-number--open::before {
   content: "";
   position: absolute;
@@ -652,8 +674,9 @@ css =
   border-inline-end-color: transparent;
   background: transparent;
 }
-.klar-time-grid__event--chip:hover { background: var(--klar-tint-hover); }
-/* a colored chip keeps the chip's look: the color on its leading edge only */
+.klar-time-grid__event--chip:hover { background: var(--klar-tint-hover); }"""
+        -- a colored chip keeps the chip's look: the color on its leading edge only
+        ++ """
 .klar-time-grid__event--chip.klar-time-grid__event--color {
   border-block-color: transparent;
   border-inline-end-color: transparent;
@@ -698,28 +721,29 @@ css =
 }
 .klar-time-grid__month-more-button:hover { background: var(--klar-tint-hover); color: var(--klar-text); }
 .klar-time-grid__month-more-button:focus-visible { outline: 2px solid var(--klar-focus-color); outline-offset: -2px; }
-
 @media (forced-colors: active) {
   .klar-time-grid__month-day:focus-visible, .klar-time-grid__month-more-button:focus-visible { outline: 2px solid Highlight; }
-  .klar-time-grid__day-open:focus-visible, .klar-time-grid__month-number--open:focus-visible { outline: 2px solid Highlight; }
-  /* the hover tint is gone in forced colors: underline instead */
+  .klar-time-grid__day-open:focus-visible, .klar-time-grid__month-number--open:focus-visible { outline: 2px solid Highlight; }"""
+        -- the hover tint is gone in forced colors: underline instead
+        ++ """
   .klar-time-grid__day-open:hover { text-decoration: underline; }
   .klar-time-grid__month-day--today .klar-time-grid__month-number { forced-color-adjust: none; background: Highlight; color: HighlightText; }
 }
-
 @media (forced-colors: active) {
   .klar-time-grid__event, .klar-time-grid__more-button { border-color: CanvasText; }
   .klar-time-grid__more-button:focus-visible, .klar-time-grid__more-item:focus-visible, .klar-time-grid__all-day-toggle:focus-visible { outline: 2px solid Highlight; }
   .klar-time-grid__event:focus-visible, .klar-time-grid__cell:focus-visible { outline: 2px solid Highlight; }
   .klar-time-grid__event--grabbed { outline: 2px dashed Highlight; }
   .klar-time-grid__event--menu-open { outline: 2px solid Highlight; }
-  .klar-time-grid__event--color:focus-visible, .klar-time-grid__event--color.klar-time-grid__event--menu-open { box-shadow: none; }
-  /* the sticky header, corner and hours stay opaque, so the slots and events that
-     scroll under them do not show through */
-  .klar-time-grid__head, .klar-time-grid__corner, .klar-time-grid__time { background-color: Canvas; }
-  /* outside working hours: one look for a whole slot and the band of a partial one, a
-     flat GrayText tint (a pattern cannot be cut to the minute), apart from the
-     hatching of an hour that does not exist */
+  .klar-time-grid__event--color:focus-visible, .klar-time-grid__event--color.klar-time-grid__event--menu-open { box-shadow: none; }"""
+        -- the sticky header, corner and hours stay opaque, so the slots and events that
+        -- scroll under them do not show through
+        ++ """
+  .klar-time-grid__head, .klar-time-grid__corner, .klar-time-grid__time { background-color: Canvas; }"""
+        -- outside working hours: one look for a whole slot and the band of a partial one, a
+        -- flat GrayText tint (a pattern cannot be cut to the minute), apart from the
+        -- hatching of an hour that does not exist
+        ++ """
   .klar-time-grid__cell--off-hours, .klar-time-grid__cell--off-part {
     forced-color-adjust: none;
     --klar-time-grid-off-bg: color-mix(in srgb, GrayText 40%, Canvas);
@@ -731,20 +755,22 @@ css =
     forced-color-adjust: none;
     background-image: repeating-linear-gradient(135deg, transparent 0 4px, GrayText 4px 5px);
   }
-  .klar-time-grid__preview { forced-color-adjust: none; border-color: Highlight; background: Canvas; color: CanvasText; }
-  /* tentative keeps its stripes in system colors (a declined event keeps its struck
-     title, and the forced Canvas fill is its outline look already) */
+  .klar-time-grid__preview { forced-color-adjust: none; border-color: Highlight; background: Canvas; color: CanvasText; }"""
+        -- tentative keeps its stripes in system colors (a declined event keeps its struck
+        -- title, and the forced Canvas fill is its outline look already)
+        ++ """
   .klar-time-grid__event--tentative {
     forced-color-adjust: none;
     border-color: CanvasText;
     background-color: Canvas;
     background-image: repeating-linear-gradient(135deg, transparent 0 6px, GrayText 6px 7px);
     color: CanvasText;
-  }
-  /* a background range: a GrayText hatching the other way than a skipped hour, and an
-     edge, never a fill that would hide the slots' focus ring or selection. The hatching
-     starts below the title's line, which stays clear (transparent, so the Highlight
-     outline of a focused slot under it still shows) and is written in CanvasText */
+  }"""
+        -- a background range: a GrayText hatching the other way than a skipped hour, and an
+        -- edge, never a fill that would hide the slots' focus ring or selection. The hatching
+        -- starts below the title's line, which stays clear (transparent, so the Highlight
+        -- outline of a focused slot under it still shows) and is written in CanvasText
+        ++ """
   .klar-time-grid__background {
     forced-color-adjust: none;
     border-inline-start-color: GrayText;

@@ -38,14 +38,12 @@ const cssClasses = new Set();
 // search highlight into a colour dot).
 const bareRules = new Map(); // class -> set of stylesheet files
 for (const file of walk(path.join(root, 'src', 'Klar', 'Internal', 'Css'), '.elm')) {
-  const text = fs.readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  // The CSS is the text of the string literals; the Elm comments and code between them are not.
+  const text = fs.readFileSync(file, 'utf8').split('"""').filter((_, i) => i % 2 === 1).join('\n').replace(/\/\*[\s\S]*?\*\//g, '');
   for (const m of text.matchAll(/\.(klar-[a-zA-Z0-9_-]+)/g)) cssClasses.add(m[1]);
-  const first = text.indexOf('"""');
-  const last = text.lastIndexOf('"""');
-  if (first < 0 || last <= first) continue;
   let depth = 0;
   let selector = '';
-  for (const char of text.slice(first + 3, last)) {
+  for (const char of text) {
     if (char === '{') {
       if (depth === 0 && !selector.trim().startsWith('@')) {
         for (const part of selector.split(',').map((s) => s.trim())) {

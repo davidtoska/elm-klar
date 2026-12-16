@@ -170,7 +170,6 @@ css =
   .klar-work-queue__list-pane { border-inline-end: 0; border-block-end: 1px solid var(--klar-border); }
   .klar-conflict-resolver__versions { grid-template-columns: minmax(0, 1fr); }
 }
-
 @media (forced-colors: active) {
   .klar-card-list__card--selected,
   .klar-work-queue__item--selected,
