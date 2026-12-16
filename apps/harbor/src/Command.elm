@@ -284,7 +284,7 @@ update env msg state =
         SaveDraft ->
             case state.editor of
                 Just editor ->
-                    ( state, Api.post (env.scope "drafts") (E.object [ ( "record", E.string (draftIdentity editor) ), ( "action", E.string editor.action.id ), ( "revision", E.int editor.revision ), ( "fields", E.dict identity E.string editor.fields ) ]) (D.field "saved" D.bool) (DraftSaved editor.session editor.version), [] )
+                    ( { state | sequence = state.sequence + 1 }, Api.change (env.nonce ++ "-draft-" ++ String.fromInt state.sequence) "POST" (env.scope "drafts") (Just <| E.object [ ( "record", E.string (draftIdentity editor) ), ( "action", E.string editor.action.id ), ( "revision", E.int editor.revision ), ( "fields", E.dict identity E.string editor.fields ) ]) (D.field "saved" D.bool) (DraftSaved editor.session editor.version), [] )
 
                 Nothing ->
                     ( state, Cmd.none, [] )

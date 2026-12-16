@@ -54,21 +54,6 @@ func (t *throttle) clear(key string) {
 	delete(t.failed, key)
 }
 
-// signOut answers DELETE /api/v1/session.
-// It ends every klar-go session of the membership (klar.EndSessions): the package ends one
-// session only on its own DELETE /api/session.
-// KLAR-GO GAP: no exported way to end just the request's session from an application route.
-func (c *Ctx) signOut() {
-	if a, e := c.s.authenticate(c.r); e == nil {
-		if e = klar.EndSessions(c.s.store.db, a.UID); e != nil {
-			respondError(c.w, e)
-			return
-		}
-	}
-	http.SetCookie(c.w, &http.Cookie{Name: "harbor_session", Value: "", Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: -1})
-	respond(c.w, 200, Object{"signedOut": true})
-}
-
 // isDemoUser reports whether the person is listed by GET /api/v1/demo-users.
 func isDemoUser(org, id string) bool {
 	for _, u := range demoUsers() {

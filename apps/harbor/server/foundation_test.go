@@ -94,10 +94,16 @@ func TestIdempotencyRestartAndKeyReuse(t *testing.T) {
 	p := command(t, s, "lin", order, "purchase", fields("supplier", "harbor-supplier-north", "quantity", "40", "cost", "140000", "due", deadline(-2)))
 	p = command(t, s, "lin", p, "submit", nil)
 	p = command(t, s, "taylor", p, "approve", fields("reason", "Approved"))
+	// Over HTTP the command id is the Idempotency-Key: a repeat after a restart gets the first
+	// answer back and runs nothing; the same id with other content is refused.
 	c := Command{ID: "durable-placement-key", Action: "place", Revision: p.Revision, Fields: map[string]string{}}
-	first, e := s.execute(actor("lin"), p.Kind, p.ID, c)
-	if e != nil {
-		t.Fatal(e)
+	route := "/api/v1/purchases/" + p.ID + "/commands"
+	server := httptest.NewServer(newServer(s, "../public", true))
+	response := httpCall(t, clientFor(t, server.URL, "lin", "harbor"), "POST", server.URL+route, c)
+	first := bodyText(t, response)
+	server.Close()
+	if response.StatusCode != 200 {
+		t.Fatal(first)
 	}
 	s.db.Close()
 	reopened, e := openStore(path)
@@ -105,9 +111,11 @@ func TestIdempotencyRestartAndKeyReuse(t *testing.T) {
 		t.Fatal(e)
 	}
 	s.db = reopened.db
-	second, e := s.execute(actor("lin"), p.Kind, p.ID, c)
-	if e != nil || first != second {
-		t.Fatalf("replay differs: %v", e)
+	server = httptest.NewServer(newServer(reopened, "../public", true))
+	defer server.Close()
+	lin := clientFor(t, server.URL, "lin", "harbor")
+	if second := bodyText(t, httpCall(t, lin, "POST", server.URL+route, c)); second != first {
+		t.Fatalf("replay differs: %s / %s", first, second)
 	}
 	var n int
 	_ = s.db.QueryRow(`SELECT count(*) FROM records WHERE kind='outbox' AND parent=?`, p.ID).Scan(&n)
@@ -115,8 +123,10 @@ func TestIdempotencyRestartAndKeyReuse(t *testing.T) {
 		t.Fatalf("outbound effect count %d", n)
 	}
 	c.Fields = fields("reason", "different")
-	_, e = s.execute(actor("lin"), p.Kind, p.ID, c)
-	mustError(t, e, "idempotencyKeyReused")
+	response = httpCall(t, lin, "POST", server.URL+route, c)
+	if text := bodyText(t, response); response.StatusCode != 422 || !strings.Contains(text, `"idempotencyKeyReused"`) {
+		t.Fatalf("a reused id: %d %s", response.StatusCode, text)
+	}
 }
 
 func TestHTTPScopesCSRFExpiryAndRevocation(t *testing.T) {
@@ -136,7 +146,10 @@ func TestHTTPScopesCSRFExpiryAndRevocation(t *testing.T) {
 	if strings.Contains(text, "negotiation") || strings.Contains(text, "cove") {
 		t.Fatal("list leaked restricted data")
 	}
+	// A write from another site: klar-go refuses a foreign Origin (403); the cookie is SameSite=Strict.
 	request, _ := http.NewRequest("POST", server.URL+"/api/v1/session", strings.NewReader(`{"actor":"drew","org":"harbor"}`))
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Origin", "http://evil.example")
 	response, e := riley.Do(request)
 	if e != nil {
 		t.Fatal(e)
@@ -230,7 +243,7 @@ func TestFailedDatabaseWriteRollsBackCrossRecordAcceptance(t *testing.T) {
 		t.Fatal("partial acceptance escaped transaction")
 	}
 	var n int
-	_ = s.db.QueryRow(`SELECT count(*) FROM commands WHERE id='atomic-acceptance-failure'`).Scan(&n)
+	_ = s.db.QueryRow(`SELECT count(*) FROM audit WHERE command='atomic-acceptance-failure'`).Scan(&n)
 	if n != 0 {
 		t.Fatal("failed effect reported as committed")
 	}

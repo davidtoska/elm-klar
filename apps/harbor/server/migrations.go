@@ -124,6 +124,41 @@ DROP INDEX IF EXISTS records_kind_product;
 DROP INDEX IF EXISTS records_kind_warehouse;
 DROP INDEX IF EXISTS records_kind_category;
 DROP INDEX IF EXISTS movements_kind;`},
+	// klar-go owns sessions, idempotency and the audit trail (K1). Every audit row is copied into
+	// klar_audit: the organisation is tenant_id, the person user_id (membership rowid), the record
+	// entity and entity_id; Harbor's own fields (org, actor, command, revision, origin, number)
+	// go into detail. The old sessions end (people sign in again); the stored command outcomes
+	// give way to klar_idempotency (a retry of an older command runs as new). `audit` becomes a view over
+	// klar_audit with Harbor's columns, and an insert into it writes klar_audit, so the readers
+	// and writers keep their SQL. Rows of the package itself (sign-in, request.write) carry no
+	// origin and stay out of the view.
+	{5, "klar tables", `
+INSERT INTO klar_audit(at,user_id,user_name,action,entity,entity_id,summary,detail,idempotency_key,tenant_id)
+SELECT a.at, m.rowid, a.actor_name, a.action, a.kind, a.record, a.summary,
+  json_set(CASE WHEN json_valid(a.detail) THEN a.detail ELSE '{"changes":[]}' END,
+    '$.org', a.org, '$.actor', a.actor, '$.command', a.command, '$.revision', a.revision, '$.origin', a.origin, '$.number', a.number),
+  '', o.rowid
+FROM audit a LEFT JOIN memberships m ON m.org=a.org AND m.actor=a.actor LEFT JOIN organizations o ON o.id=a.org
+ORDER BY a.id;
+DROP TABLE audit;
+DROP TABLE sessions;
+DROP TABLE commands;
+CREATE INDEX klar_audit_record ON klar_audit(tenant_id, entity_id, id);
+CREATE VIEW audit AS
+SELECT k.id AS id, o.id AS org, json_extract(k.detail,'$.actor') AS actor, json_extract(k.detail,'$.command') AS command,
+  k.action AS action, k.entity_id AS record, json_extract(k.detail,'$.revision') AS revision, k.at AS at,
+  json_extract(k.detail,'$.origin') AS origin, k.summary AS summary, k.user_name AS actor_name, k.entity AS kind,
+  json_extract(k.detail,'$.number') AS number, json_remove(k.detail,'$.org','$.actor','$.command','$.revision','$.origin','$.number') AS detail
+FROM klar_audit k JOIN organizations o ON o.rowid=k.tenant_id
+WHERE json_extract(k.detail,'$.origin') IS NOT NULL;
+CREATE TRIGGER audit_insert INSTEAD OF INSERT ON audit BEGIN
+  INSERT INTO klar_audit(at,user_id,user_name,action,entity,entity_id,summary,detail,idempotency_key,tenant_id)
+  VALUES(NEW.at, (SELECT rowid FROM memberships WHERE org=NEW.org AND actor=NEW.actor), coalesce(NEW.actor_name,''),
+    NEW.action, coalesce(NEW.kind,''), coalesce(NEW.record,''), NEW.summary,
+    json_set(coalesce(NEW.detail,'{"changes":[]}'), '$.org', NEW.org, '$.actor', NEW.actor, '$.command', NEW.command,
+      '$.revision', coalesce(NEW.revision,0), '$.origin', coalesce(NEW.origin,'human'), '$.number', coalesce(NEW.number,'')),
+    '', (SELECT rowid FROM organizations WHERE id=NEW.org));
+END;`},
 }
 
 // errLearningDatabase is returned for a file of the learning build. Nothing is changed in it.

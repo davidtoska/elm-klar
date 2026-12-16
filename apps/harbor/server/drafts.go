@@ -4,11 +4,12 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"net/http"
 	"strings"
 )
 
-func (s *Server) draft(w http.ResponseWriter, r *http.Request, a Actor) {
+// draft answers GET P/drafts (one draft) and POST P/drafts (save it).
+func (c *Ctx) draft() {
+	s, w, r, a := c.s, c.w, c.r, c.a
 	if r.Method == "GET" {
 		record, action := r.URL.Query().Get("record"), r.URL.Query().Get("action")
 		if strings.HasPrefix(record, "new:") {
@@ -49,7 +50,7 @@ func (s *Server) draft(w http.ResponseWriter, r *http.Request, a Actor) {
 		Revision int               `json:"revision"`
 		Fields   map[string]string `json:"fields"`
 	}
-	if e := readJSON(w, r, &input); e != nil {
+	if e := c.decode(&input); e != nil {
 		respondError(w, e)
 		return
 	}
@@ -65,7 +66,7 @@ func (s *Server) draft(w http.ResponseWriter, r *http.Request, a Actor) {
 			return
 		}
 	}
-	_, e := s.store.db.Exec(`INSERT INTO drafts VALUES(?,?,?,?,?,?,?) ON CONFLICT(org,actor,record,action) DO UPDATE SET revision=excluded.revision,fields=excluded.fields,updated=excluded.updated`, a.Org, a.ID, input.Record, input.Action, input.Revision, encoded(input.Fields), now())
+	_, e := c.db.Exec(`INSERT INTO drafts VALUES(?,?,?,?,?,?,?) ON CONFLICT(org,actor,record,action) DO UPDATE SET revision=excluded.revision,fields=excluded.fields,updated=excluded.updated`, a.Org, a.ID, input.Record, input.Action, input.Revision, encoded(input.Fields), now())
 	if e != nil {
 		respondError(w, e)
 		return

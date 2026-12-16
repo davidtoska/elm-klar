@@ -6,92 +6,76 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"fmt"
-	"io"
 	"mime"
 	"net/http"
-	"path/filepath"
 	"strconv"
 	"strings"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
-func (s *Server) stageFile(w http.ResponseWriter, r *http.Request, a Actor, targetID string) {
+// stageFile answers POST P/files/{id}/stage (klar-go App.Upload, its uploadID is the
+// Idempotency-Key): the file is kept staged on the target until a person attaches it.
+func (s *Store) stageFile(c *klar.Ctx[*Member]) (any, error) {
+	a, targetID := c.User.Actor, c.R.PathValue("id")
 	if e := requireRole(a, "sales", "commercial", "procurement", "warehouse", "planner", "quality", "finance", "manager", "customer", "supplier"); e != nil {
-		respondError(w, e)
-		return
+		return nil, e
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, (25<<20)+(1<<20))
-	if e := r.ParseMultipartForm(1 << 20); e != nil {
-		respondError(w, invalid("file", "The upload is invalid or exceeds 25 MiB."))
-		return
+	var file *klar.Part
+	values := map[string]string{}
+	for _, p := range c.Parts() {
+		if p.Name == "file" && p.Filename != "" && file == nil {
+			part := p
+			file = &part
+		} else if p.Filename == "" {
+			values[p.Name] = string(p.Body)
+		}
 	}
-	defer r.MultipartForm.RemoveAll()
-	file, header, e := r.FormFile("file")
-	if e != nil {
-		respondError(w, invalid("file", "Select one file."))
-		return
+	if file == nil {
+		return nil, invalid("file", "Select one file.")
 	}
-	defer file.Close()
-	body, e := io.ReadAll(io.LimitReader(file, (25<<20)+1))
-	if e != nil {
-		respondError(w, e)
-		return
-	}
+	body := file.Body
 	if len(body) == 0 || len(body) > 25<<20 {
-		respondError(w, invalid("file", "Choose a nonempty file up to 25 MiB."))
-		return
+		return nil, invalid("file", "Choose a nonempty file up to 25 MiB.")
 	}
-	uploadID := r.FormValue("uploadID")
+	uploadID := values["uploadID"]
 	if len(uploadID) < 8 || len(uploadID) > 160 || strings.ContainsAny(uploadID, "/\\ ") {
-		respondError(w, invalid("uploadID", "A stable upload ID is required."))
-		return
+		return nil, invalid("uploadID", "A stable upload ID is required.")
 	}
-	revision, e := strconv.Atoi(r.FormValue("revision"))
+	revision, e := strconv.Atoi(values["revision"])
 	if e != nil {
-		respondError(w, invalid("revision", "The reviewed record revision is required."))
-		return
+		return nil, invalid("revision", "The reviewed record revision is required.")
 	}
-	tx, e := s.store.db.Begin()
-	if e != nil {
-		respondError(w, e)
-		return
-	}
-	defer tx.Rollback()
+	tx := c.DB
 	var active int
 	if e = tx.QueryRow(`SELECT active,role,scope FROM memberships WHERE org=? AND actor=?`, a.Org, a.ID).Scan(&active, &a.Role, &a.Scope); e != nil || active != 1 {
-		respondError(w, fail(403, "revoked", "Workspace access was revoked during upload."))
-		return
+		return nil, fail(403, "revoked", "Workspace access was revoked during upload.")
 	}
 	if e := requireRole(a, "sales", "commercial", "procurement", "warehouse", "planner", "quality", "finance", "manager", "customer", "supplier"); e != nil {
-		respondError(w, e)
-		return
+		return nil, e
 	}
 	target, e := authorized(tx, a, targetID)
 	if e != nil {
-		respondError(w, e)
-		return
+		return nil, e
 	}
 	if target.Revision != revision {
-		respondError(w, fail(409, "conflict", "The target changed during upload. Review it before uploading again."))
-		return
+		return nil, fail(409, "conflict", "The target changed during upload. Review it before uploading again.")
 	}
 	id := a.Org + "-" + a.ID + "-upload-" + uploadID
 	var prior []byte
 	e = tx.QueryRow(`SELECT body FROM files WHERE id=? AND org=?`, id, a.Org).Scan(&prior)
 	if e == nil {
 		if !bytes.Equal(prior, body) {
-			respondError(w, fail(422, "idempotencyKeyReused", "This upload identity already has different content."))
-			return
+			return nil, fail(422, "idempotencyKeyReused", "This upload identity already has different content.")
 		}
-		respond(w, 200, Outcome{Record: id, Kind: "attachments", Revision: 1, Message: "The existing staged upload was recovered.", Command: uploadID})
-		return
+		return Outcome{Record: id, Kind: "attachments", Revision: 1, Message: "The existing staged upload was recovered.", Command: uploadID}, nil
 	}
 	if e != sql.ErrNoRows {
-		respondError(w, e)
-		return
+		return nil, e
 	}
 	hash := sha256.Sum256(body)
-	name := filepath.Base(strings.ReplaceAll(header.Filename, "\\", "/"))
-	contentType := header.Header.Get("Content-Type")
+	name := file.Filename
+	contentType := file.Type
 	attachment := Record{ID: id, Org: a.Org, Kind: "attachments", Title: name, Status: "staged", Customer: target.Customer, Supplier: target.Supplier, CreatedBy: a.ID, Data: Object{"target": target.ID, "targetRevision": revision, "size": len(body), "sha256": hex.EncodeToString(hash[:]), "contentType": contentType, "notes": "Staged only. Review and attach explicitly; uploaded content is never executed."}}
 	if !canRead(Actor{Org: a.Org, Role: "customer", Scope: target.Customer}, target) {
 		attachment.Customer = ""
@@ -100,22 +84,15 @@ func (s *Server) stageFile(w http.ResponseWriter, r *http.Request, a Actor, targ
 		attachment.Supplier = ""
 	}
 	if e = insertRecord(tx, &attachment); e != nil {
-		respondError(w, e)
-		return
+		return nil, e
 	}
 	if _, e = tx.Exec(`INSERT INTO files VALUES(?,?,?,?,?,?,?,?)`, id, a.Org, id, name, contentType, body, a.ID, now()); e != nil {
-		respondError(w, e)
-		return
+		return nil, e
 	}
 	if e = appendAudit(tx, a, uploadID, "stage-upload", attachment, "Staged "+name); e != nil {
-		respondError(w, e)
-		return
+		return nil, e
 	}
-	if e = tx.Commit(); e != nil {
-		respondError(w, e)
-		return
-	}
-	respond(w, 200, Outcome{Record: id, Kind: "attachments", Revision: 1, Message: "File staged. Attach it after reviewing the target and evidence.", Command: uploadID})
+	return Outcome{Record: id, Kind: "attachments", Revision: 1, Message: "File staged. Attach it after reviewing the target and evidence.", Command: uploadID}, nil
 }
 
 func (o Operation) attachment(r Record) (Record, error) {
@@ -163,16 +140,4 @@ func (s *Server) downloadFile(w http.ResponseWriter, r *http.Request, a Actor, i
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
 	w.Header().Set("Content-Length", fmt.Sprint(len(body)))
 	_, _ = w.Write(body)
-}
-
-func (s *Server) file(w http.ResponseWriter, r *http.Request, a Actor, parts []string) {
-	if r.Method == "GET" && len(parts) == 2 {
-		s.downloadFile(w, r, a, parts[1])
-		return
-	}
-	if r.Method == "POST" && len(parts) == 3 && parts[2] == "stage" {
-		s.stageFile(w, r, a, parts[1])
-		return
-	}
-	respondError(w, fail(405, "methodNotAllowed", "Unsupported file operation."))
 }

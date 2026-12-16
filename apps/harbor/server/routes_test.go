@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
 func TestHealth(t *testing.T) {
@@ -122,7 +124,7 @@ func TestEveryWriteNeedsItsPermission(t *testing.T) {
 	server := httptest.NewServer(newServer(s, "../public", true))
 	defer server.Close()
 	count := func() (n int) {
-		for _, table := range []string{"audit", "commands", "records"} {
+		for _, table := range []string{"audit", "klar_idempotency", "records"} {
 			var c int
 			if e := s.db.QueryRow(`SELECT count(*) FROM ` + table).Scan(&c); e != nil {
 				t.Fatal(e)
@@ -159,18 +161,18 @@ func TestEveryWriteNeedsItsPermission(t *testing.T) {
 		t.Fatal("a refused command wrote a row")
 	}
 	// The table: no route without a permission; a session-bound write answers 401 without one.
-	for _, rt := range routeTable() {
-		if rt.permission == "" {
-			t.Fatalf("%s %s has no permission", rt.method, rt.pattern)
+	for _, rt := range s.app.Routes() {
+		if rt.Permission == "" {
+			t.Fatalf("%s %s has no permission", rt.Method, rt.Pattern)
 		}
-		if rt.kind != "write" || rt.permission == "none" {
+		if (rt.Kind != "write" && rt.Kind != "upload") || rt.Permission == klar.Public {
 			continue
 		}
-		path := strings.NewReplacer("P/", "/api/v1/", "{kind}", "customers", "{id}", "x").Replace(rt.pattern)
-		response := httpCall(t, http.DefaultClient, rt.method, server.URL+path, Object{})
+		path := strings.NewReplacer("{kind}", "customers", "{id}", "x", "{org}", "harbor", "{actor}", "x").Replace(rt.Pattern)
+		response := httpCall(t, http.DefaultClient, rt.Method, server.URL+path, Object{})
 		response.Body.Close()
 		if response.StatusCode != 401 {
-			t.Errorf("%s %s without a session: %d", rt.method, rt.pattern, response.StatusCode)
+			t.Errorf("%s %s without a session: %d", rt.Method, rt.Pattern, response.StatusCode)
 		}
 	}
 }

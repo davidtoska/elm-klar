@@ -3,11 +3,9 @@ package main
 import (
 	"encoding/json"
 	"errors"
-	"io"
 	"io/fs"
 	"log"
 	"net/http"
-	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -19,10 +17,9 @@ import (
 // session routes are klar-go's (klarapp.go); this wrapper, the router, commands' idempotency,
 // audit and lists are still the app's own.
 type Server struct {
-	store  *Store
-	files  fs.FS // the compiled client: a directory with --public, else the embedded files
-	demo   bool
-	routes []route
+	store *Store
+	files fs.FS // the compiled client: a directory with --public, else the embedded files
+	demo  bool
 }
 
 func newServer(store *Store, publicDir string, demo bool) http.Handler {
@@ -30,9 +27,10 @@ func newServer(store *Store, publicDir string, demo bool) http.Handler {
 	if publicDir != "" {
 		files = os.DirFS(publicDir)
 	}
-	store.demo = demo
-	store.registerKlarRoutes()
-	return &Server{store: store, files: files, demo: demo, routes: routeTable()}
+	server := &Server{store: store, files: files, demo: demo}
+	store.demo, store.server = demo, server
+	store.routesOnce.Do(store.registerRoutes)
+	return server
 }
 
 func respond(w http.ResponseWriter, status int, v any) {
@@ -51,20 +49,6 @@ func respondError(w http.ResponseWriter, e error) {
 	respond(w, 500, &Problem{Code: "internal", Message: "The operation could not be committed. Your input is unchanged. Retry using the same command identity.", Fields: map[string]string{}})
 }
 
-func readJSON(w http.ResponseWriter, r *http.Request, v any) error {
-	r.Body = http.MaxBytesReader(w, r.Body, 25<<20)
-	d := json.NewDecoder(r.Body)
-	d.DisallowUnknownFields()
-	if e := d.Decode(v); e != nil {
-		return invalid("body", "Invalid JSON request: "+e.Error())
-	}
-	var extra any
-	if e := d.Decode(&extra); e != io.EOF {
-		return invalid("body", "Only one JSON value is permitted.")
-	}
-	return nil
-}
-
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
 	h.Set("X-Content-Type-Options", "nosniff")
@@ -75,29 +59,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
 	if strings.HasPrefix(r.URL.Path, "/api/") {
 		h.Set("Cache-Control", "no-store")
-		if r.Method != "GET" && r.Method != "HEAD" {
-			// Custom header plus same-origin validation, with no CORS opt-in, prevents cross-site cookie writes.
-			if r.Header.Get("X-Harbor-Request") != "1" {
-				respondError(w, fail(403, "forbidden", "A same-origin application request is required."))
-				return
-			}
-			if origin := r.Header.Get("Origin"); origin != "" {
-				u, e := url.Parse(origin)
-				if e != nil || u.Host != r.Host || u.Scheme != "http" {
-					respondError(w, fail(403, "forbidden", "The request origin does not match this local application."))
-					return
-				}
-			}
-		}
-		if klarPath(r) {
-			if s.demo && r.Header.Get("X-Harbor-Fault") == "F03" && commandPath(r) {
-				s.serveLostReply(w, r)
-				return
-			}
-			s.store.app.ServeHTTP(w, r)
+		// klar-go answers the API: session, permission, origin, media type, Idempotency-Key.
+		if s.demo && r.Header.Get("X-Harbor-Fault") == "F03" && commandPath(r) {
+			s.serveLostReply(w, r)
 			return
 		}
-		s.dispatch(w, r)
+		s.store.app.ServeHTTP(w, r)
 		return
 	}
 	h.Set("Cache-Control", "no-cache")

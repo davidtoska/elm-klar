@@ -39,7 +39,7 @@ func (c *Ctx) getPreferences() {
 // key that is left out keeps its stored value.
 func (c *Ctx) putPreferences() {
 	var input map[string]string
-	if e := readJSON(c.w, c.r, &input); e != nil {
+	if e := c.decode(&input); e != nil {
 		respondError(c.w, e)
 		return
 	}
@@ -58,7 +58,7 @@ func (c *Ctx) putPreferences() {
 		current[key] = value
 	}
 	text := encoded(current)
-	if _, e = c.s.store.db.Exec(`INSERT INTO preferences VALUES(?,?,?) ON CONFLICT(org,actor) DO UPDATE SET json=excluded.json`, c.a.Org, c.a.ID, text); e != nil {
+	if _, e = c.db.Exec(`INSERT INTO preferences VALUES(?,?,?) ON CONFLICT(org,actor) DO UPDATE SET json=excluded.json`, c.a.Org, c.a.ID, text); e != nil {
 		respondError(c.w, e)
 		return
 	}

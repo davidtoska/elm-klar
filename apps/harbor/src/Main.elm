@@ -417,7 +417,11 @@ update msg model =
                         }
 
         Logout ->
-            ( model, Api.request "DELETE" "session" Nothing (D.field "signedOut" D.bool) LoggedOut )
+            let
+                ( sequence, command ) =
+                    Command.takeSequence model.command
+            in
+            ( { model | command = command }, Api.change (model.nonce ++ "-signout-" ++ String.fromInt sequence) "DELETE" "session" Nothing (D.field "signedOut" D.bool) LoggedOut )
 
         LoggedOut result ->
             case result of
@@ -659,13 +663,16 @@ persistPreferences model =
     let
         encoded =
             Settings.encodePreferences model.settings
+
+        ( sequence, command ) =
+            Command.takeSequence model.command
     in
-    ( model
+    ( { model | command = command }
     , Cmd.batch
         [ savePreferences (E.encode 0 encoded)
         , case currentActor model of
             Just _ ->
-                Api.request "PUT" (scoped model "preferences") (Just encoded) (D.field "locale" D.string) (\_ -> NoOp)
+                Api.change (model.nonce ++ "-preferences-" ++ String.fromInt sequence) "PUT" (scoped model "preferences") (Just encoded) (D.field "locale" D.string) (\_ -> NoOp)
 
             Nothing ->
                 Cmd.none

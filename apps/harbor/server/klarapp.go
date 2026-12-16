@@ -1,13 +1,10 @@
 package main
 
 import (
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
 	"errors"
 	"net/http"
 	"strings"
-	"time"
 
 	klar "github.com/davidtoska/elm-klar/klar-go"
 )
@@ -57,59 +54,6 @@ func memberTenant(c *klar.Ctx[*Member], _ int64) (int64, *Member, error) {
 
 func sessionChanged() *Problem {
 	return &Problem{Status: 401, Code: "sessionChanged", Message: "The signed-in workspace changed in another tab. Sign in again before continuing; the previous workspace has been cleared.", Fields: map[string]string{}}
-}
-
-// registerKlarRoutes adds the routes that already run on klar-go. Once per store: a test may
-// make several servers over one store.
-func (s *Store) registerKlarRoutes() {
-	s.routesOnce.Do(func() {
-		s.app.Query("POST /api/v1/session", klar.Public, s.signIn)
-		s.app.Route("GET /api/v1/session", klar.SignedIn, func(c *klar.Ctx[*Member]) (any, error) { return s.sessionFor(c.User.Actor) })
-		s.app.Query("POST /api/v1/demo-session", klar.SignedIn, s.demoSwitch)
-		for _, prefix := range []string{"/api/v1/", "/api/v1/scope/{org}/{actor}/"} {
-			s.app.Route("POST "+prefix+"{kind}", klar.SignedIn, s.command)
-			s.app.Route("POST "+prefix+"{kind}/{id}/commands", klar.SignedIn, s.command)
-		}
-	})
-}
-
-// klarPath tells whether Server.ServeHTTP hands the request to klar-go.
-func klarPath(r *http.Request) bool {
-	if commandPath(r) {
-		return true
-	}
-	switch r.URL.Path {
-	case "/api/health", "/api/session":
-		return true
-	case "/api/v1/session":
-		return r.Method != http.MethodDelete
-	case "/api/v1/demo-session":
-		return true
-	}
-	return false
-}
-
-// authenticateKlar reads the klar-go session for the routes still on Harbor's own router.
-// KLAR-GO GAP: the package has no exported way to resolve a session outside one of its
-// routes, so this reads klar_sessions with the package's token hash (SHA-256, hex) until
-// every route is on app.Route (K1 step b).
-func (s *Server) authenticate(r *http.Request) (Actor, error) {
-	cookie, e := r.Cookie("harbor_session")
-	if e != nil || cookie.Value == "" {
-		return Actor{}, fail(401, "unauthenticated", "Sign in to continue. Your recoverable drafts stay with your account.")
-	}
-	sum := sha256.Sum256([]byte(cookie.Value))
-	var id int64
-	var expires string
-	e = s.store.db.QueryRow(`SELECT user_id,expires_at FROM klar_sessions WHERE token_hash=?`, hex.EncodeToString(sum[:])).Scan(&id, &expires)
-	if e != nil || expires <= clock().UTC().Format(time.RFC3339) {
-		return Actor{}, fail(401, "unauthenticated", "Your session expired. Sign in again to recover your draft.")
-	}
-	m, e := loadMember(s.store.db, id)
-	if e != nil {
-		return Actor{}, fail(401, "unauthenticated", "Your session expired or workspace access was revoked.")
-	}
-	return m.Actor, nil
 }
 
 // signIn answers POST /api/v1/session: email, password and organisation.
@@ -245,21 +189,21 @@ func (s *Store) command(c *klar.Ctx[*Member]) (any, error) {
 	return out, c.Audit(kind+"."+cmd.Action, kind, out.Record, c.User.Name+": "+kind+" "+cmd.Action, nil)
 }
 
-// lostReply drops the answer of a command run under the demo fault F03: the command commits,
-// then the connection closes with no reply (a lost acknowledgement).
-type lostReply struct {
+// recorder keeps an answer in memory: what a legacy handler writes, and the answer of a command
+// run under the demo fault F03 (it commits, then the connection closes with no reply).
+type recorder struct {
 	header http.Header
 	status int
 	body   []byte
 }
 
-func (l *lostReply) Header() http.Header { return l.header }
-func (l *lostReply) WriteHeader(status int) {
+func (l *recorder) Header() http.Header { return l.header }
+func (l *recorder) WriteHeader(status int) {
 	if l.status == 0 {
 		l.status = status
 	}
 }
-func (l *lostReply) Write(b []byte) (int, error) {
+func (l *recorder) Write(b []byte) (int, error) {
 	if l.status == 0 {
 		l.status = http.StatusOK
 	}
@@ -269,7 +213,7 @@ func (l *lostReply) Write(b []byte) (int, error) {
 
 // serveLostReply runs the command and, when it succeeded, closes the connection unanswered.
 func (s *Server) serveLostReply(w http.ResponseWriter, r *http.Request) {
-	l := &lostReply{header: http.Header{}}
+	l := &recorder{header: http.Header{}}
 	s.store.app.ServeHTTP(l, r)
 	if l.status == http.StatusOK {
 		if h, ok := w.(http.Hijacker); ok {

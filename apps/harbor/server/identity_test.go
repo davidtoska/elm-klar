@@ -33,7 +33,7 @@ func TestMigrateFreshAndAgain(t *testing.T) {
 	if e = s.db.QueryRow(`SELECT name FROM schema_migrations WHERE version=2`).Scan(&name); e != nil || name != "identity" {
 		t.Fatalf("migration 2 is %q (%v)", name, e)
 	}
-	for _, table := range []string{"meta", "memberships", "sessions", "preferences"} {
+	for _, table := range []string{"meta", "memberships", "klar_sessions", "klar_audit", "preferences"} {
 		var c int
 		if e = s.db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?`, table).Scan(&c); e != nil || c != 1 {
 			t.Fatalf("table %s missing", table)

@@ -1,13 +1,5 @@
 package main
 
-import (
-	"crypto/sha256"
-	"database/sql"
-	"encoding/hex"
-	"encoding/json"
-	"errors"
-)
-
 type Command struct {
 	ID       string            `json:"id"`
 	Action   string            `json:"action"`
@@ -101,23 +93,8 @@ func executeIn(tx DB, a Actor, kind, id string, c Command) (Outcome, error) {
 	}
 	a.Role = role
 	a.Scope = scope
-	hash := sha256.Sum256([]byte(encoded([]any{kind, id, c})))
-	fingerprint := hex.EncodeToString(hash[:])
-	var previousHash, result string
-	e = tx.QueryRow(`SELECT hash,outcome FROM commands WHERE org=? AND actor=? AND id=?`, a.Org, a.ID, c.ID).Scan(&previousHash, &result)
-	if e == nil {
-		if fingerprint != previousHash {
-			return out, fail(422, "idempotencyKeyReused", "This command ID was already used with different content.")
-		}
-		e = json.Unmarshal([]byte(result), &out)
-		if e == nil {
-			_, e = authorized(tx, a, out.Record)
-		}
-		return out, e
-	}
-	if !errors.Is(e, sql.ErrNoRows) {
-		return out, e
-	}
+	// A repeated command id is klar-go's: over HTTP the id is the Idempotency-Key, and a
+	// repeat gets the stored answer (klar_idempotency) without running again.
 	o := Operation{tx, a, c, map[pair]bool{}}
 	var r Record
 	if c.Action == "create" {
@@ -174,9 +151,6 @@ func executeIn(tx DB, a Actor, kind, id string, c Command) (Outcome, error) {
 		return out, e
 	}
 	out = Outcome{Record: r.ID, Kind: r.Kind, Revision: r.Revision, Message: "Saved. The business effect and audit evidence are committed.", Command: c.ID}
-	if _, e = tx.Exec(`INSERT INTO commands VALUES(?,?,?,?,?,?)`, a.Org, a.ID, c.ID, fingerprint, encoded(out), now()); e != nil {
-		return out, e
-	}
 	identity := id
 	if c.Action == "create" {
 		identity = "new:" + kind

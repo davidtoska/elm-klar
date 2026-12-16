@@ -58,6 +58,7 @@ type Store struct {
 	demo       bool      // --demo: set by newServer
 	throttle   *throttle // failed sign-ins per organisation and address
 	routesOnce sync.Once
+	server     *Server // the last newServer: the legacy handlers' receiver
 }
 type DB interface {
 	Exec(string, ...any) (sql.Result, error)

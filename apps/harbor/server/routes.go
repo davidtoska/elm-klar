@@ -4,76 +4,150 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"strings"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
-// Ctx is what a handler receives: the request, the signed-in actor (zero for permission
-// `none`) and the path parameters of the route.
+// Ctx is what a handler written before klar-go receives: the request, the signed-in actor (zero
+// on a public route), the path parameters, and db, the change's transaction on a write. Such a
+// handler writes its answer to w, which klarHandler records and hands back to klar-go.
 type Ctx struct {
 	w      http.ResponseWriter
 	r      *http.Request
 	s      *Server
 	a      Actor
 	params map[string]string
+	db     DB
+	kc     *klar.Ctx[*Member]
 }
 
-type route struct {
-	kind       string // "read" or "write": the wrapper that registered it
-	method     string
-	pattern    string // "/api/..." is absolute; "P/..." follows the scoped prefix /api/v1/scope/{org}/{actor}/ (or /api/v1/)
-	permission string
-	handler    func(*Ctx)
-}
-
-// read registers a GET and write a change. Neither exists without a permission: `none`,
-// `signedIn`, `command` or a name from permissions.go.
-func read(permission, pattern string, h func(*Ctx)) route {
-	return route{"read", "GET", pattern, permission, h}
-}
-
-func write(method, permission, pattern string, h func(*Ctx)) route {
-	return route{"write", method, pattern, permission, h}
-}
-
-// routeTable is the list of the routes still on Harbor's own router (health, the session and
-// the demo switch are on klar-go: registerKlarRoutes). The first route whose pattern and method match wins, so
-// literal segments come before `{kind}`.
-func routeTable() []route {
-	return []route{
-		read("none", "/api/v1/contract", func(c *Ctx) { respond(c.w, 200, contract()) }),
-		read("none", "/api/v1/demo-users", (*Ctx).demoUsers),
-		write("DELETE", "none", "/api/v1/session", (*Ctx).signOut),
-		read("signedIn", "P/preferences", (*Ctx).getPreferences),
-		write("PUT", "signedIn", "P/preferences", (*Ctx).putPreferences),
-		read("signedIn", "P/commands/{id}", (*Ctx).commandOutcome),
-		read("signedIn", "P/workspace", func(c *Ctx) { c.s.workspace(c.w, c.r, c.a) }),
-		read("signedIn", "P/drafts", func(c *Ctx) { c.s.draft(c.w, c.r, c.a) }),
-		write("POST", "signedIn", "P/drafts", func(c *Ctx) { c.s.draft(c.w, c.r, c.a) }),
-		read("audit.read", "P/audit-events", func(c *Ctx) { c.s.auditList(c.w, c.r, c.a) }),
-		read("export.csv", "P/exports", func(c *Ctx) { c.s.export(c.w, c.r, c.a) }),
-		read("signedIn", "P/files/{id}", func(c *Ctx) { c.s.file(c.w, c.r, c.a, []string{"files", c.params["id"]}) }),
-		write("POST", "signedIn", "P/files/{id}/stage", func(c *Ctx) { c.s.file(c.w, c.r, c.a, []string{"files", c.params["id"], "stage"}) }),
-		read("stock.read", "P/stock-levels", func(c *Ctx) { c.s.levels(c.w, c.r, c.a) }),
-		read("stock.read", "P/batches", func(c *Ctx) { c.s.batches(c.w, c.r, c.a) }),
-		read("stock.read", "P/movements", func(c *Ctx) { c.s.movements(c.w, c.r, c.a) }),
-		read("audit.read", "P/audit", func(c *Ctx) { c.s.auditPage(c.w, c.r, c.a) }),
-		read("read", "P/lookup/{kind}", (*Ctx).lookup),
-		read("export.csv", "P/{kind}/export.csv", (*Ctx).exportList),
-		read("read", "P/{kind}", (*Ctx).list),
-		read("read", "P/{kind}/{id}", (*Ctx).detail),
+// registerRoutes adds every API route of Harbor to klar-go, under /api/v1/ and under the scoped
+// prefix /api/v1/scope/{org}/{actor}/ (memberTenant checks the scope). ServeMux picks the most
+// specific pattern, so P/{kind}/{rest} holds both export.csv and a record id.
+func (s *Store) registerRoutes() {
+	app := s.app
+	app.Query("POST /api/v1/session", klar.Public, s.signIn)
+	app.Route("GET /api/v1/session", klar.SignedIn, func(c *klar.Ctx[*Member]) (any, error) { return s.sessionFor(c.User.Actor) })
+	app.Query("POST /api/v1/demo-session", klar.SignedIn, s.demoSwitch)
+	app.Route("DELETE /api/v1/session", klar.SignedIn, signOut)
+	app.Route("GET /api/v1/contract", klar.Public, func(*klar.Ctx[*Member]) (any, error) { return contract(), nil })
+	app.Route("GET /api/v1/demo-users", klar.Public, s.legacy((*Ctx).demoUsers))
+	for _, p := range []string{"/api/v1/", "/api/v1/scope/{org}/{actor}/"} {
+		app.Route("POST "+p+"{kind}", klar.SignedIn, s.command)
+		app.Route("POST "+p+"{kind}/{id}/commands", klar.SignedIn, s.command)
+		app.Route("GET "+p+"preferences", klar.SignedIn, s.legacy((*Ctx).getPreferences))
+		app.Route("PUT "+p+"preferences", klar.SignedIn, s.legacy((*Ctx).putPreferences))
+		app.Route("GET "+p+"commands/{id}", klar.SignedIn, s.legacy((*Ctx).commandOutcome))
+		app.Route("GET "+p+"workspace", klar.SignedIn, s.legacy(func(c *Ctx) { c.s.workspace(c.w, c.r, c.a) }))
+		app.Route("GET "+p+"drafts", klar.SignedIn, s.legacy((*Ctx).draft))
+		app.Route("POST "+p+"drafts", klar.SignedIn, s.legacy((*Ctx).draft))
+		app.Route("GET "+p+"audit-events", "audit.read", s.legacy(func(c *Ctx) { c.s.auditList(c.w, c.r, c.a) }))
+		app.Route("GET "+p+"exports", "export.csv", s.legacy(func(c *Ctx) { c.s.export(c.w, c.r, c.a) }))
+		app.Route("GET "+p+"files/{id}", klar.SignedIn, s.legacy(func(c *Ctx) { c.s.downloadFile(c.w, c.r, c.a, c.params["id"]) }))
+		// The staged upload: 25 MiB of file plus the form's other fields.
+		app.Upload("POST "+p+"files/{id}/stage", klar.SignedIn, (25<<20)+(1<<20), s.stageFile)
+		app.Route("GET "+p+"stock-levels", "stock.read", s.legacy(func(c *Ctx) { c.s.levels(c.w, c.r, c.a) }))
+		app.Route("GET "+p+"batches", "stock.read", s.legacy(func(c *Ctx) { c.s.batches(c.w, c.r, c.a) }))
+		app.Route("GET "+p+"movements", "stock.read", s.legacy(func(c *Ctx) { c.s.movements(c.w, c.r, c.a) }))
+		app.Route("GET "+p+"audit", "audit.read", s.legacy(func(c *Ctx) { c.s.auditPage(c.w, c.r, c.a) }))
+		app.Route("GET "+p+"lookup/{kind}", klar.SignedIn, s.legacy(readable((*Ctx).lookup)))
+		app.Route("GET "+p+"{kind}", klar.SignedIn, s.legacy(readable((*Ctx).list)))
+		app.Route("GET "+p+"{kind}/{id}", klar.SignedIn, s.legacy(func(c *Ctx) {
+			if c.params["id"] == "export.csv" {
+				delete(c.params, "id")
+				if !can(c.a, "export.csv") {
+					respondError(c.w, fail(403, "forbidden", "Your role does not hold the permission export.csv."))
+					return
+				}
+				c.exportList()
+				return
+			}
+			readable((*Ctx).detail)(c)
+		}))
 	}
+}
+
+// readable checks the read permission of the path's kind (permissions.go) before the handler.
+// An external person is not told that a record outside their areas exists.
+func readable(h func(*Ctx)) func(*Ctx) {
+	return func(c *Ctx) {
+		if permission := readPermission(c.params["kind"]); permission != "" && !can(c.a, permission) {
+			if c.params["id"] != "" && (c.a.Role == "customer" || c.a.Role == "supplier") {
+				respondError(c.w, fail(404, "notFound", "This record is unavailable in your workspace."))
+				return
+			}
+			respondError(c.w, fail(403, "forbidden", "Your role does not hold the permission "+permission+"."))
+			return
+		}
+		h(c)
+	}
+}
+
+// legacy runs a handler written before klar-go under klar-go: it records what the handler
+// writes and returns it as the answer (JSON, a download as a klar.File, a Problem as the error).
+// KLAR-GO GAP: none; this adapter goes as each handler is rewritten to return its answer.
+func (s *Store) legacy(h func(*Ctx)) klar.Handler[*Member] {
+	return func(kc *klar.Ctx[*Member]) (any, error) {
+		rec := &recorder{header: http.Header{}}
+		params := map[string]string{}
+		for _, name := range []string{"kind", "id"} {
+			if v := kc.R.PathValue(name); v != "" {
+				params[name] = v
+			}
+		}
+		var a Actor
+		if kc.User != nil {
+			a = kc.User.Actor
+		}
+		h(&Ctx{w: rec, r: kc.R, s: s.server, a: a, params: params, db: kc.DB, kc: kc})
+		if rec.status == 0 {
+			rec.status = http.StatusOK
+		}
+		kind := rec.header.Get("Content-Type")
+		if rec.status >= 400 {
+			p := &Problem{}
+			if e := json.Unmarshal(rec.body, p); e != nil || p.Code == "" {
+				return nil, fmt.Errorf("harbor: unreadable error answer %d: %s", rec.status, rec.body)
+			}
+			p.Status = rec.status
+			if p.Fields == nil {
+				p.Fields = map[string]string{}
+			}
+			return nil, p
+		}
+		kc.Status = rec.status
+		if kind == "" || strings.HasPrefix(kind, "application/json") {
+			return json.RawMessage(rec.body), nil
+		}
+		_, values, _ := mime.ParseMediaType(rec.header.Get("Content-Disposition"))
+		return klar.File{Name: values["filename"], Type: kind, Body: rec.body}, nil
+	}
+}
+
+// decode reads the JSON body of a change through klar-go.
+func (c *Ctx) decode(v any) error { return c.kc.Decode(v) }
+
+// signOut answers DELETE /api/v1/session. It ends every session of the membership
+// (klar.EndSessions) and clears the cookie.
+// KLAR-GO GAP: no exported way to end only the request's session from an application route.
+func signOut(c *klar.Ctx[*Member]) (any, error) {
+	if e := klar.EndSessions(c.DB, c.User.UID); e != nil {
+		return nil, e
+	}
+	http.SetCookie(c.W, &http.Cookie{Name: "harbor_session", Value: "", Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: -1})
+	return Object{"signedOut": true}, nil
 }
 
 // commandOutcome answers GET P/commands/{id}: the answer klar-go stored for the command's
-// Idempotency-Key, or the outcome of a command run outside a request (Store.execute).
+// Idempotency-Key (its id), or 404 notCommitted.
 func (c *Ctx) commandOutcome() {
 	var result string
 	e := c.s.store.db.QueryRow(`SELECT body FROM klar_idempotency WHERE user_id=? AND key=? AND method='POST' AND status=200`, c.a.UID, c.params["id"]).Scan(&result)
-	if errors.Is(e, sql.ErrNoRows) {
-		e = c.s.store.db.QueryRow(`SELECT outcome FROM commands WHERE org=? AND actor=? AND id=?`, c.a.Org, c.a.ID, c.params["id"]).Scan(&result)
-	}
 	if errors.Is(e, sql.ErrNoRows) {
 		respondError(c.w, fail(404, "notCommitted", "No committed outcome exists for this command. Retry the exact same command to reconcile an in-flight request safely."))
 		return
@@ -121,96 +195,6 @@ func (c *Ctx) detail() {
 	}
 }
 
-// match compares a pattern with path segments and returns the {name} captures.
-func match(pattern []string, path []string) (map[string]string, bool) {
-	if len(pattern) != len(path) {
-		return nil, false
-	}
-	params := map[string]string{}
-	for i, p := range pattern {
-		if strings.HasPrefix(p, "{") && strings.HasSuffix(p, "}") {
-			if path[i] == "" {
-				return nil, false
-			}
-			params[p[1:len(p)-1]] = path[i]
-		} else if p != path[i] {
-			return nil, false
-		}
-	}
-	return params, true
-}
-
 func segments(path string) []string {
 	return strings.Split(strings.Trim(path, "/"), "/")
-}
-
-// dispatch finds the route, authenticates, checks the permission and runs the handler.
-func (s *Server) dispatch(w http.ResponseWriter, r *http.Request) {
-	path := segments(r.URL.Path) // "api", "v1", ...
-	scoped := len(path) >= 5 && path[1] == "v1" && path[2] == "scope"
-	var relative []string // the path after the scoped prefix, or after /api/v1/
-	if scoped {
-		relative = path[5:]
-	} else if len(path) >= 2 && path[1] == "v1" {
-		relative = path[2:]
-	}
-	var chosen *route
-	var params map[string]string
-	pathMatched := false
-	for i := range s.routes {
-		rt := &s.routes[i]
-		var p map[string]string
-		var ok bool
-		if rt.pattern[0] == '/' {
-			if scoped {
-				continue
-			}
-			p, ok = match(segments(rt.pattern), path)
-		} else {
-			p, ok = match(segments(rt.pattern)[1:], relative)
-		}
-		if !ok {
-			continue
-		}
-		pathMatched = true
-		if rt.method == r.Method || (rt.method == "GET" && r.Method == "HEAD") {
-			chosen, params = rt, p
-			break
-		}
-	}
-	if chosen == nil {
-		if pathMatched {
-			respondError(w, fail(405, "methodNotAllowed", "This method is not supported."))
-		} else {
-			respondError(w, fail(404, "notFound", "No such API route."))
-		}
-		return
-	}
-	c := &Ctx{w: w, r: r, s: s, params: params}
-	if chosen.permission != "none" {
-		a, e := s.authenticate(r)
-		if e != nil {
-			respondError(w, e)
-			return
-		}
-		c.a = a
-		if scoped && (path[3] != a.Org || path[4] != a.ID) {
-			respondError(w, fail(401, "sessionChanged", "The signed-in workspace changed in another tab. Sign in again before continuing; the previous workspace has been cleared."))
-			return
-		}
-		permission := chosen.permission
-		if permission == "read" {
-			permission = readPermission(params["kind"])
-		}
-		if permission != "signedIn" && permission != "" && !can(a, permission) {
-			if chosen.permission == "read" && params["id"] != "" && (a.Role == "customer" || a.Role == "supplier") {
-				// An external person is not told that a record outside their areas exists.
-				respondError(w, fail(404, "notFound", "This record is unavailable in your workspace."))
-				return
-			}
-			respondError(w, fail(403, "forbidden", "Your role does not hold the permission "+permission+"."))
-			return
-		}
-	}
-	chosen.handler(c)
 }

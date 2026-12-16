@@ -84,6 +84,7 @@ func TestStagedFilesRequireExplicitAttachAndRespectScope(t *testing.T) {
 		request, _ := http.NewRequest("POST", server.URL+"/api/v1/files/harbor-document-001/stage", &body)
 		request.Header.Set("Content-Type", writer.FormDataContentType())
 		request.Header.Set("X-Harbor-Request", "1")
+		request.Header.Set("Idempotency-Key", id)
 		response, e := client.Do(request)
 		if e != nil {
 			t.Fatal(e)
