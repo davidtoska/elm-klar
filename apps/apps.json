@@ -263,7 +263,8 @@
         "apps/console/scripts/browser-flags.test.mjs",
         "apps/console/scripts/browser-flag-editor.test.mjs",
         "apps/console/scripts/browser-flag-overrides.test.mjs",
-        "apps/console/scripts/browser-webhooks.test.mjs"
+        "apps/console/scripts/browser-webhooks.test.mjs",
+        "apps/console/scripts/browser-deliveries.test.mjs"
       ]
     }
   ]

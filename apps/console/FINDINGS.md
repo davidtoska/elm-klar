@@ -133,3 +133,12 @@ Behaviour that moved with klar: sign-out answers 204; pages are `no-store`; a PO
 - `Table.progress` takes 0-100 and a NaN for no value (an endpoint with no finished delivery shows a dash).
 - The signing secret is kept out of the idempotency store by a second trigger (`webhook_secret_once`), the same workaround as for API keys (KLAR-GO GAP in the migration: no Ctx.NoReplay).
 - No KLAR GAP marker was needed in the Elm code for S16.
+
+## S17 (webhooks II)
+
+- A ticked page with fewer rows than a page has no "select all matching" button; the bulk target is then `Picked` ids. Both targets reach the same server code (`bulkTarget`).
+- `ServerList.setParamNames` and `setParams` carried the scope (`tenant`, `endpoint`) without a field in the filter bar: the platform log reads them from the address, the Endpoint page sets `endpoint` itself; the bulk `matching` object sends them with the filters. Worked well.
+- `Table.expandedRow` with `onRowClick` and `bulkActions` works; the attempts come with each list row (one extra query per page), so the expanded row needs no request of its own.
+- Resend uses the ticker's `runAttempt` with kind "manual": one code path for the simulated receiver.
+- The cap message of `bulkTarget` named 500 for every route; it names the route's own cap now.
+- No KLAR GAP marker was needed in the Elm code. Left out: a date-range picker (the filter bar's created on or after / before do the work) and a tenant-wide log route for Owners (the Endpoint page's Deliveries tab is the member's list).

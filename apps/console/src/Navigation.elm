@@ -57,6 +57,15 @@ current maybeSession route =
         ( Just session, Route.TenantAudit id ) ->
             staffOr session Route.Tenants (Route.TenantAudit id)
 
+        ( Just session, Route.TenantEndpoint id _ ) ->
+            staffOr session Route.Tenants (Route.TenantWebhooks id)
+
+        ( Just session, Route.TenantDelivery id _ ) ->
+            staffOr session Route.Tenants (Route.TenantWebhooks id)
+
+        ( Just _, Route.Delivery _ ) ->
+            Route.Deliveries
+
         ( Just _, Route.Flag _ ) ->
             Route.Flags
 
@@ -126,6 +135,12 @@ entries settings maybeSession =
                                        )
                                     ++ (if allowed "flag.read" session then
                                             [ item Route.Flags Icon.flag ]
+
+                                        else
+                                            []
+                                       )
+                                    ++ (if allowed "delivery.read" session then
+                                            [ item Route.Deliveries Icon.send ]
 
                                         else
                                             []

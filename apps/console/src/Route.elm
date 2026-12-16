@@ -6,6 +6,7 @@ module Route exposing (Route(..), href, ids, parse, queryOf, title, toString)
 -}
 
 import Copy
+import Copy.Deliveries as DeliveryTexts
 import Copy.FlagExtras as FlagExtra
 import Copy.Flags as FlagTexts
 import Copy.Requests as RequestTexts
@@ -32,6 +33,10 @@ type Route
     | TenantApiKeyNew Int
     | TenantApiRequests Int
     | TenantWebhooks Int
+    | TenantEndpoint Int Int
+    | TenantDelivery Int String
+    | Deliveries
+    | Delivery String
     | TenantFeatures Int
     | TenantRoles Int
     | TenantRole Int Int
@@ -91,6 +96,18 @@ toString route =
 
         TenantWebhooks id ->
             "tenants/" ++ String.fromInt id ++ "/webhooks"
+
+        TenantEndpoint id eid ->
+            "tenants/" ++ String.fromInt id ++ "/webhooks/" ++ String.fromInt eid
+
+        TenantDelivery id did ->
+            "tenants/" ++ String.fromInt id ++ "/deliveries/" ++ did
+
+        Deliveries ->
+            "deliveries"
+
+        Delivery did ->
+            "deliveries/" ++ did
 
         TenantFeatures id ->
             "tenants/" ++ String.fromInt id ++ "/features"
@@ -176,6 +193,10 @@ parser =
         , Parser.map TenantApiKeyNew (Parser.s "tenants" </> Parser.int </> Parser.s "api-keys" </> Parser.s "new")
         , Parser.map TenantApiRequests (Parser.s "tenants" </> Parser.int </> Parser.s "api-requests")
         , Parser.map TenantWebhooks (Parser.s "tenants" </> Parser.int </> Parser.s "webhooks")
+        , Parser.map TenantEndpoint (Parser.s "tenants" </> Parser.int </> Parser.s "webhooks" </> Parser.int)
+        , Parser.map TenantDelivery (Parser.s "tenants" </> Parser.int </> Parser.s "deliveries" </> Parser.string)
+        , Parser.map Deliveries (Parser.s "deliveries")
+        , Parser.map Delivery (Parser.s "deliveries" </> Parser.string)
         , Parser.map TenantFeatures (Parser.s "tenants" </> Parser.int </> Parser.s "features")
         , Parser.map TenantInviteNew (Parser.s "tenants" </> Parser.int </> Parser.s "invitations" </> Parser.s "new")
         , Parser.map TenantRoles (Parser.s "tenants" </> Parser.int </> Parser.s "roles")
@@ -241,6 +262,18 @@ title locale route =
 
         TenantWebhooks _ ->
             WebhookTexts.title locale
+
+        TenantEndpoint _ _ ->
+            DeliveryTexts.endpointTitle locale
+
+        TenantDelivery _ _ ->
+            DeliveryTexts.deliveryTitle locale
+
+        Deliveries ->
+            DeliveryTexts.logTitle locale
+
+        Delivery _ ->
+            DeliveryTexts.deliveryTitle locale
 
         TenantFeatures _ ->
             FlagExtra.featuresTitle locale

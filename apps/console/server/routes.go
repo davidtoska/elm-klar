@@ -122,6 +122,15 @@ func routeTable(demo bool) []route {
 		{kind: "write", method: "POST", pattern: "/api/tenants/{tenant}/webhooks/{id}/disable", scope: "tenant", permission: "webhook.manage", handler: disableEndpointRoute},
 		{kind: "write", method: "POST", pattern: "/api/tenants/{tenant}/webhooks/{id}/roll-secret", scope: "tenant", permission: "webhook.secret", handler: rollSecret},
 		{kind: "write", method: "POST", pattern: "/api/tenants/{tenant}/webhooks/{id}/test", scope: "tenant", permission: "webhook.manage", handler: testEndpoint},
+		{kind: "read", method: "GET", pattern: "/api/deliveries", scope: "platform", permission: "delivery.read", handler: listDeliveries},
+		{kind: "read", method: "GET", pattern: "/api/deliveries/export.csv", scope: "platform", permission: "delivery.read", handler: exportDeliveries},
+		{kind: "read", method: "GET", pattern: "/api/deliveries/{id}", scope: "platform", permission: "delivery.read", handler: getDelivery},
+		{kind: "write", method: "POST", pattern: "/api/deliveries/{id}/resend", scope: "platform", permission: "delivery.resend", handler: resendDelivery},
+		{kind: "write", method: "POST", pattern: "/api/deliveries/bulk-resend", scope: "platform", permission: "delivery.resend", handler: bulkResend},
+		{kind: "read", method: "GET", pattern: "/api/tenants/{tenant}/deliveries", scope: "tenant", permission: "webhook.read", handler: listDeliveries},
+		{kind: "read", method: "GET", pattern: "/api/tenants/{tenant}/deliveries/{id}", scope: "tenant", permission: "webhook.read", handler: getDelivery},
+		{kind: "write", method: "POST", pattern: "/api/tenants/{tenant}/deliveries/{id}/resend", scope: "tenant", permission: "webhook.resend", handler: resendDelivery},
+		{kind: "write", method: "POST", pattern: "/api/tenants/{tenant}/deliveries/bulk-resend", scope: "tenant", permission: "webhook.resend", handler: bulkResend},
 		{kind: "read", method: "GET", pattern: "/api/event-types", scope: "signedIn", handler: listEventTypes},
 	}
 	if demo {

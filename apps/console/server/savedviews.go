@@ -20,6 +20,10 @@ var sharedViews = map[string][]sharedView{
 		{"suspended", "Suspended", "status=suspended"},
 		{"top-mrr", "Top MRR", "status=active&sort=mrr&dir=desc"},
 	},
+	"deliveries": {
+		{"failed", "Failed", "status=failed"},
+		{"retrying", "Retrying", "status=retrying"},
+	},
 }
 
 const savedViewsMax = 64 << 10

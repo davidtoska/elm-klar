@@ -44,6 +44,15 @@ hitHref hit =
         "member" ->
             Route.href (Route.TenantMember hit.tenantId hit.id)
 
+        "delivery" ->
+            Route.href (Route.Delivery hit.label)
+
+        "tenantDelivery" ->
+            Route.href (Route.TenantDelivery hit.tenantId hit.label)
+
+        "webhookEndpoint" ->
+            Route.href (Route.TenantEndpoint hit.tenantId hit.id)
+
         "apiRequest" ->
             Route.href (Route.TenantApiRequests hit.tenantId) ++ "?q=" ++ Url.percentEncode hit.label
 

@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -20,7 +21,8 @@ type bulkBody struct {
 // target selects exactly the rows the list shows; limit is the route's cap.
 func bulkTarget(c *Ctx, b bulkBody, list func(*Ctx) *listSpec, limit int) ([]int64, error) {
 	tooMany := func() error {
-		return c.Invalid("target", "Choose at most 500 rows.", "Velg høyst 500 rader.")
+		n := strconv.Itoa(limit)
+		return c.Invalid("target", "Choose at most "+n+" rows.", "Velg høyst "+n+" rader.")
 	}
 	if b.Matching == nil {
 		if len(b.Ids) == 0 {

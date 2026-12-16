@@ -14,6 +14,7 @@ import Page.ApiRequests
 import Page.Appearance
 import Page.Audit
 import Page.Dashboard
+import Page.DeliveriesArea
 import Page.Features
 import Page.FlagsArea
 import Page.Impersonations
@@ -61,6 +62,7 @@ type alias Model =
     , tenantAudit : Page.TenantAudit.Model
     , search : Page.Search.Model
     , flags : Page.FlagsArea.Model
+    , deliveries : Page.DeliveriesArea.Model
     }
 
 
@@ -89,6 +91,7 @@ type Msg
     | TenantAuditMsg Page.TenantAudit.Msg
     | SearchMsg Page.Search.Msg
     | FlagsMsg Page.FlagsArea.Msg
+    | DeliveriesMsg Page.DeliveriesArea.Msg
 
 
 init : Model
@@ -116,6 +119,7 @@ init =
     , tenantAudit = Page.TenantAudit.init
     , search = Page.Search.init
     , flags = Page.FlagsArea.init
+    , deliveries = Page.DeliveriesArea.init
     }
 
 
@@ -137,7 +141,7 @@ undoInvitation undo =
 -}
 isDirty : Model -> Bool
 isDirty model =
-    Page.TenantEdit.isDirty model.edit || Page.TenantNew.isDirty model.new || Page.Roles.isDirty model.roles || Page.Role.isDirty model.role || Page.ApiKeyNew.isDirty model.apiKeyNew || Page.Webhooks.isDirty model.webhooks || Page.FlagsArea.isDirty model.flags
+    Page.TenantEdit.isDirty model.edit || Page.TenantNew.isDirty model.new || Page.Roles.isDirty model.roles || Page.Role.isDirty model.role || Page.ApiKeyNew.isDirty model.apiKeyNew || Page.Webhooks.isDirty model.webhooks || Page.FlagsArea.isDirty model.flags || Page.DeliveriesArea.isDirty model.deliveries
 
 
 {-| "Leave" gave the unsaved work up: the edit page starts from the server next time.
@@ -182,6 +186,7 @@ type Shown
     | Appearance
     | SearchOf
     | FlagsOf
+    | DeliveriesOf
     | Missing
     | Denied String
 
@@ -210,6 +215,17 @@ tenantPage context id permission page =
 
     else
         Denied permission
+
+
+{-| The platform delivery log: a member sees No access, as the plan says, not Not found.
+-}
+platformLog : Context -> Shown
+platformLog context =
+    if Context.can context "delivery.read" then
+        DeliveriesOf
+
+    else
+        Denied "delivery.read"
 
 
 staffOnly : Context -> String -> Shown -> Shown
@@ -316,6 +332,18 @@ shown context route =
 
         Route.Search ->
             SearchOf
+
+        Route.Deliveries ->
+            platformLog context
+
+        Route.Delivery _ ->
+            platformLog context
+
+        Route.TenantDelivery id _ ->
+            tenantPage context id "webhook.read" (\_ -> DeliveriesOf)
+
+        Route.TenantEndpoint id _ ->
+            tenantPage context id "webhook.read" (\_ -> DeliveriesOf)
 
         Route.Flags ->
             staffOnly context "flag.read" FlagsOf
@@ -424,6 +452,10 @@ enter context route query model =
             Page.FlagsArea.enter context route query model.flags
                 |> (\( next, cmd, out ) -> ( { model | flags = next }, Cmd.map FlagsMsg cmd, out ))
 
+        DeliveriesOf ->
+            Page.DeliveriesArea.enter context route query model.deliveries
+                |> (\( next, cmd, out ) -> ( { model | deliveries = next }, Cmd.map DeliveriesMsg cmd, out ))
+
         _ ->
             ( model, Cmd.none, [] )
 
@@ -519,6 +551,10 @@ update context msg model =
             Page.FlagsArea.update context inner model.flags
                 |> (\( next, cmd, out ) -> ( { model | flags = next }, Cmd.map FlagsMsg cmd, out ))
 
+        DeliveriesMsg inner ->
+            Page.DeliveriesArea.update context inner model.deliveries
+                |> (\( next, cmd, out ) -> ( { model | deliveries = next }, Cmd.map DeliveriesMsg cmd, out ))
+
         AppearanceMsg inner ->
             ( model, Cmd.none, Page.Appearance.update inner )
 
@@ -602,6 +638,9 @@ view context route model =
         FlagsOf ->
             wrap FlagsMsg (Page.FlagsArea.view context route model.flags)
 
+        DeliveriesOf ->
+            wrap DeliveriesMsg (Page.DeliveriesArea.view context route model.deliveries)
+
         Denied permission ->
             { header = Html.text "", body = Page.NoAccess.view context permission }
 
@@ -652,6 +691,9 @@ overlays context route model =
 
         FlagsOf ->
             List.map (Overlay.map FlagsMsg) (Page.FlagsArea.overlays context route model.flags)
+
+        DeliveriesOf ->
+            List.map (Overlay.map DeliveriesMsg) (Page.DeliveriesArea.overlays context route model.deliveries)
 
         _ ->
             []

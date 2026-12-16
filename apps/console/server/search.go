@@ -147,6 +147,63 @@ func search(c *Ctx) (any, error) {
 			add(h)
 		}
 	}
+	// dlv_ and evt_ ids open a delivery (an event opens its first), and whsec_ with its last four
+	// characters finds the endpoint whose signing secret ends so (S17).
+	lq := strings.ToLower(q)
+	if (c.User.Kind == "staff" && c.User.perms["delivery.read"] || c.User.Kind == "member" && c.User.perms["webhook.read"]) &&
+		(strings.HasPrefix(lq, "dlv_") || strings.HasPrefix(lq, "evt_") || strings.HasPrefix(lq, "whsec_") && len(q) >= 10) {
+		cond, extra := "", []any{}
+		if only != 0 {
+			cond, extra = " AND d.tenant_id=?", []any{only}
+		}
+		if strings.HasPrefix(lq, "dlv_") || strings.HasPrefix(lq, "evt_") {
+			col := "d.public_id"
+			if strings.HasPrefix(lq, "evt_") {
+				col = "e.public_id"
+			}
+			rows, err := c.DB.Query(`SELECT d.id,d.tenant_id,d.public_id,d.event_type,d.status,t.name FROM deliveries d JOIN events e ON e.id=d.event_id JOIN tenants t ON t.id=d.tenant_id WHERE `+col+` LIKE ? ESCAPE '\'`+cond+` ORDER BY d.id LIMIT 3`,
+				append([]any{likePrefix(q)}, extra...)...)
+			if err != nil {
+				return nil, err
+			}
+			for rows.Next() {
+				var h searchHit
+				var typ, status, tenant string
+				h.Kind, h.Exact = "delivery", len(q) >= 20
+				if only != 0 {
+					h.Kind = "tenantDelivery" // a member opens it inside the organisation
+				}
+				if err := rows.Scan(&h.ID, &h.TenantID, &h.Label, &typ, &status, &tenant); err != nil {
+					_ = rows.Close()
+					return nil, err
+				}
+				h.Description = typ + " " + status + ", " + tenant
+				add(h)
+			}
+			_ = rows.Close()
+		} else {
+			wcond, wargs := "", []any{q[len(q)-4:]}
+			if only != 0 {
+				wcond, wargs = " AND w.tenant_id=?", []any{q[len(q)-4:], only}
+			}
+			rows, err := c.DB.Query(`SELECT w.id,w.tenant_id,w.url,w.secret_last4,t.name FROM webhook_endpoints w JOIN tenants t ON t.id=w.tenant_id WHERE w.secret_last4=?`+wcond+` ORDER BY w.id LIMIT 5`, wargs...)
+			if err != nil {
+				return nil, err
+			}
+			for rows.Next() {
+				var h searchHit
+				var rawURL, last4, tenant string
+				h.Kind, h.Exact = "webhookEndpoint", true
+				if err := rows.Scan(&h.ID, &h.TenantID, &rawURL, &last4, &tenant); err != nil {
+					_ = rows.Close()
+					return nil, err
+				}
+				h.Label, h.Description = hostOf(rawURL), "whsec_…"+last4+", "+tenant
+				add(h)
+			}
+			_ = rows.Close()
+		}
+	}
 	const tenantCols = `SELECT t.id,t.name,t.slug,t.org_number FROM tenants t WHERE `
 	const memberCols = `SELECT u.id,u.tenant_id,u.name,u.email,t.name FROM users u JOIN tenants t ON t.id=u.tenant_id WHERE u.kind='member' AND `
 	if tenants {
@@ -196,6 +253,7 @@ func search(c *Ctx) (any, error) {
 		func(h searchHit) bool { return !h.Exact && h.Kind == "tenant" },
 		func(h searchHit) bool { return !h.Exact && h.Kind == "member" },
 		func(h searchHit) bool { return !h.Exact && h.Kind == "apiKey" },
+		func(h searchHit) bool { return !h.Exact && (h.Kind == "delivery" || h.Kind == "tenantDelivery") },
 	} {
 		for _, h := range hits {
 			if pass(h) {

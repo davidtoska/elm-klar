@@ -37,6 +37,7 @@ import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Klar.Tree as Tree
 import Ports
+import Route
 import Ui
 
 
@@ -91,6 +92,7 @@ type Msg
     | SecretMsg Modal.Msg
     | CloseSecret
     | CopyMsg CopyField.Msg
+    | OpenEndpoint Endpoint
 
 
 init : Model
@@ -503,6 +505,9 @@ update context msg model =
             Modal.close model.secretDialog
                 |> (\( dialog, cmd ) -> ( { model | secretDialog = dialog, secret = Nothing }, Cmd.map SecretMsg cmd, [] ))
 
+        OpenEndpoint endpoint ->
+            ( model, Cmd.none, [ Go (Route.href (Route.TenantEndpoint model.tenantId endpoint.id)) ] )
+
         CopyMsg inner ->
             CopyField.update Ports.copyToClipboard inner model.secretField
                 |> (\( field, cmd ) -> ( { model | secretField = field }, Cmd.map CopyMsg cmd, [] ))
@@ -773,6 +778,7 @@ body context model listing =
         , Table.columns (columns context)
         , Table.remote (Remote.Loaded listing.items)
         , Table.rowId Ids.int .id
+        , Table.onRowClick OpenEndpoint
         , Table.rowActions (rowMenu context)
         , Table.emptyState [ EmptyState.title (Texts.emptyTitle locale), EmptyState.description (Texts.emptyText locale) ]
         ]

@@ -196,6 +196,15 @@ hitKind locale kind =
         "member" ->
             Locale.pick locale { nb = "Medlem", en = "Member" }
 
+        "delivery" ->
+            Locale.pick locale { nb = "Levering", en = "Delivery" }
+
+        "tenantDelivery" ->
+            Locale.pick locale { nb = "Levering", en = "Delivery" }
+
+        "webhookEndpoint" ->
+            Locale.pick locale { nb = "Endepunkt", en = "Endpoint" }
+
         _ ->
             Locale.pick locale { nb = "Organisasjon", en = "Organisation" }
 
