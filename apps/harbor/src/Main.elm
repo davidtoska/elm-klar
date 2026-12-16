@@ -2,7 +2,7 @@ port module Main exposing (main)
 
 import Api exposing (User)
 import Api.Records
-import App exposing (Model, Msg(..), authenticationFailure, currentActor, currentUser, customersDid, get, scoped, settleReply)
+import App exposing (Model, Msg(..), authenticationFailure, currentActor, currentUser, customersDid, get, orderDid, ordersDid, scoped, settleReply)
 import Browser
 import Browser.Navigation as Nav
 import Command
@@ -22,6 +22,8 @@ import Klar.Theme as Theme
 import Page.Customer
 import Page.CustomerForm
 import Page.Customers as Customers
+import Page.Order
+import Page.Orders as Orders
 import Page.Record
 import Page.SignIn as SignIn
 import Preferences
@@ -80,6 +82,8 @@ init flags url key =
       , query = Route.query url
       , customer = Page.Customer.init
       , customerForm = Nothing
+      , orders = Orders.init
+      , order = Page.Order.init
       }
     , Cmd.batch [ Api.get "session" Api.userDecoder (SessionReply 0), Cmd.map SignInMsg signInCmd, Task.perform Tick Time.now ]
     )
@@ -115,6 +119,12 @@ refresh model =
 
                     ( ShowRecords, Route.Item kind id ) ->
                         ( { base | detail = Remote.refresh model.detail }, Cmd.batch [ workspaceCmd, get model (kind ++ "/" ++ id) Api.Records.detailDecoder (DetailReply generation) ] )
+
+                    ( ShowOrders, _ ) ->
+                        Orders.enter (scoped model) model.query model.orders |> ordersDid base |> Tuple.mapSecond (\cmd -> Cmd.batch [ workspaceCmd, cmd ])
+
+                    ( ShowOrder, Route.Item _ id ) ->
+                        Page.Order.load (scoped model) id model.order |> Tuple.mapBoth (\order -> { base | order = order }) (\cmd -> Cmd.batch [ workspaceCmd, Cmd.map OrderMsg cmd ])
 
                     ( ShowCustomer, Route.Item kind id ) ->
                         ( { base | detail = Remote.refresh model.detail }, Cmd.batch [ workspaceCmd, get model (kind ++ "/" ++ id) Api.Records.detailDecoder (DetailReply generation) ] )
@@ -159,6 +169,9 @@ update msg model =
                                         Just ShowCustomers ->
                                             Customers.enter (scoped next) next.query next.customers |> customersDid next
 
+                                        Just ShowOrders ->
+                                            Orders.enter (scoped next) next.query next.orders |> ordersDid next
+
                                         _ ->
                                             ( next, Cmd.none )
                                )
@@ -185,12 +198,8 @@ update msg model =
                                                 , detail = Remote.NotAsked
                                                 , customerForm = Nothing
                                                 , guard = LeaveGuard.setDirty "customer-form" False next.guard
-                                                , customer =
-                                                    if route == model.route then
-                                                        model.customer
-
-                                                    else
-                                                        Page.Customer.init
+                                                , order = App.onSameRoute route model .order Page.Order.init
+                                                , customer = App.onSameRoute route model .customer Page.Customer.init
                                                 , table =
                                                     if Route.kind route == Route.kind model.route then
                                                         model.table
@@ -435,6 +444,12 @@ update msg model =
 
         CustomersMsg inner ->
             Customers.update (scoped model) inner model.customers |> customersDid model
+
+        OrdersMsg inner ->
+            Orders.update (scoped model) inner model.orders |> ordersDid model
+
+        OrderMsg inner ->
+            Page.Order.update inner model.order |> orderDid model
 
         CustomerMsg inner ->
             Page.Customer.update inner model.customer |> Tuple.mapBoth (\customer -> { model | customer = customer }) (Cmd.map CustomerMsg)

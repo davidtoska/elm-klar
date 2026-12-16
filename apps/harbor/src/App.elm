@@ -1,4 +1,4 @@
-module App exposing (Model, Msg(..), authenticationFailure, context, currentActor, currentUser, customersDid, get, scoped, settleReply)
+module App exposing (Model, Msg(..), authenticationFailure, context, currentActor, currentUser, customersDid, get, onSameRoute, orderDid, ordersDid, scoped, settleReply)
 
 {-| Main's model, its messages and the small helpers every part of Main uses: the session, the
 scoped path, a reply for the current generation. Main keeps `init`, `update` and the port;
@@ -25,6 +25,8 @@ import Klar.Theme as Theme
 import Page.Customer
 import Page.CustomerForm
 import Page.Customers as Customers
+import Page.Order
+import Page.Orders as Orders
 import Page.SignIn as SignIn
 import Route exposing (Route)
 import Time
@@ -53,6 +55,8 @@ type alias Model =
     , query : String
     , customer : Page.Customer.Model
     , customerForm : Maybe Page.CustomerForm.Model
+    , orders : Orders.Model
+    , order : Page.Order.Model
     }
 
 
@@ -85,6 +89,8 @@ type Msg
     | CustomersMsg Customers.Msg
     | CustomerMsg Page.Customer.Msg
     | CustomerFormMsg Page.CustomerForm.Msg
+    | OrdersMsg Orders.Msg
+    | OrderMsg Page.Order.Msg
     | NoOp
 
 
@@ -113,32 +119,63 @@ get model path decoder toMsg =
     Api.get (scoped model path) decoder toMsg
 
 
+{-| A page's state is kept while the route stays the same, and fresh on another route.
+-}
+onSameRoute : Route -> Model -> (Model -> a) -> a -> a
+onSameRoute route model read fresh =
+    if route == model.route then
+        read model
+
+    else
+        fresh
+
+
 {-| A step of the customer list: its commands, and the address it says the list is at now.
 -}
 customersDid : Model -> ( Customers.Model, Cmd Customers.Msg, Customers.Out ) -> ( Model, Cmd Msg )
 customersDid model ( customers, cmd, out ) =
-    let
-        next =
-            { model | customers = customers }
-    in
+    listDid { model | customers = customers } (Cmd.map CustomersMsg cmd) out
+
+
+{-| A step of the order list (H12), as `customersDid`.
+-}
+ordersDid : Model -> ( Orders.Model, Cmd Orders.Msg, Orders.Out ) -> ( Model, Cmd Msg )
+ordersDid model ( orders, cmd, out ) =
+    listDid { model | orders = orders } (Cmd.map OrdersMsg cmd) out
+
+
+listDid : Model -> Cmd Msg -> Result () (Maybe String) -> ( Model, Cmd Msg )
+listDid next cmd out =
     case out of
         Err () ->
-            ( authenticationFailure (Failure 401 "unauthenticated" "" Dict.empty) next, Cmd.map CustomersMsg cmd )
+            ( authenticationFailure (Failure 401 "unauthenticated" "" Dict.empty) next, cmd )
 
         Ok (Just query) ->
             ( { next | query = query }
             , Cmd.batch
-                [ Cmd.map CustomersMsg cmd
-                , if query == model.query then
+                [ cmd
+                , if query == next.query then
                     Cmd.none
 
                   else
-                    Nav.replaceUrl model.key (Route.href model.route ++ Route.withQuery query)
+                    Nav.replaceUrl next.key (Route.href next.route ++ Route.withQuery query)
                 ]
             )
 
         Ok Nothing ->
-            ( next, Cmd.map CustomersMsg cmd )
+            ( next, cmd )
+
+
+{-| A step of the order workspace: a 401 ends the session.
+-}
+orderDid : Model -> ( Page.Order.Model, Cmd Page.Order.Msg, Page.Order.Out ) -> ( Model, Cmd Msg )
+orderDid model ( order, cmd, out ) =
+    case out of
+        Page.Order.SignedOut failure ->
+            ( authenticationFailure failure { model | order = order }, Cmd.map OrderMsg cmd )
+
+        Page.Order.Stay ->
+            ( { model | order = order }, Cmd.map OrderMsg cmd )
 
 
 authenticationFailure : Failure -> Model -> Model

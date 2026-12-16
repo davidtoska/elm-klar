@@ -21,6 +21,8 @@ type Screen
     | ShowCustomers
     | ShowCustomer
     | ShowCustomerForm
+    | ShowOrders
+    | ShowOrder
 
 
 screenOf : User -> Route -> Screen
@@ -56,6 +58,9 @@ allowedScreen route =
         Route.Kind "customers" ->
             ShowCustomers
 
+        Route.Kind "orders" ->
+            ShowOrders
+
         Route.Kind _ ->
             ShowRecords
 
@@ -64,6 +69,9 @@ allowedScreen route =
 
         Route.Item "customers" _ ->
             ShowCustomer
+
+        Route.Item "orders" _ ->
+            ShowOrder
 
         Route.Item _ _ ->
             ShowRecords

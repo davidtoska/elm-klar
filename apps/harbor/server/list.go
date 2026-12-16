@@ -446,6 +446,9 @@ func recordList(a Actor, kind string) *List {
 			"category": equalsFilter("category"), "parent": equalsFilter("parent"), "currency": equalsFilter("currency"),
 			"flag": flagFilter("flags"),
 		}}
+	if kind == "orders" {
+		l.Filters["quick"] = orderQuick
+	}
 	for k, f := range timeFilters(kind) {
 		l.Filters[k] = f
 	}

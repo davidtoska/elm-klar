@@ -122,6 +122,71 @@ test('C4 Customers: search, sort, a filter, page 2; the address carries them, a 
   assert.deepEqual(problems(page, /status of (401|422)/), []);
 }));
 
+// H12: the order list copies the customer list; the workspace reads the order's typed view.
+const orderRows = 'table[aria-label="Order list"] tbody tr';
+// Presses the control inside a group whose own text is exactly the label (a segment, a step).
+const pressIn = (page, scope, label) => page.wait(`(() => { const all = Array.from(document.querySelectorAll('${scope} button')); const e = all.find(e => e.textContent.trim() === '${label}') || all.find(e => e.textContent.includes('${label}')); if (e) e.click(); return !!e; })()`, `${label} in ${scope}`);
+// Chooses the segment of a SegmentedControl (its segments share the control's id as name).
+const chooseSegment = (page, name, label) => page.wait(`(() => { const i = Array.from(document.querySelectorAll('[name=${name}]')).find(i => ((i.labels && i.labels[0]) || i.closest('label') || i).textContent.trim() === '${label}'); if (i) i.click(); return !!i; })()`, `the segment ${label}`);
+const ordersApi = (page, query) => page.evaluate(`fetch('/api/v1/scope/harbor/morgan/orders?${query}').then(r => r.json())`);
+
+test('C4 Orders: a quick filter, sort and page 2 in the address; a reload keeps them; the count is the API total', { timeout: 120000 }, () => withPage(async page => {
+  await harborSignIn(page, server.url, users.morgan, '/#/harbor/orders');
+  await page.wait(`document.querySelectorAll('${orderRows}').length > 0 && document.querySelector('h1')?.textContent === 'Orders'`, 'the order list');
+  const total = (await ordersApi(page, 'pageSize=25')).total;
+  await page.wait(`document.body.innerText.replace(/[\\s\\u00a0,]/g, '').includes('of${total}')`, `the count ${total} on the screen`);
+  await chooseSegment(page, 'orders-quick', 'Shortage');
+  await page.wait(`location.hash.includes('quick=shortage')`, 'the quick filter in the address');
+  const shortage = (await ordersApi(page, 'quick=shortage&pageSize=25')).total;
+  assert.ok(shortage > 0 && shortage < total, `shortage orders ${shortage} of ${total}`);
+  await page.wait(`document.body.innerText.replace(/[\\s\\u00a0,]/g, '').includes('of${shortage}')`, `the count ${shortage} on the screen`);
+  await page.click('#orders-sort-number');
+  await page.wait(`location.hash.includes('sort=number') && location.hash.includes('quick=shortage')`, 'the sort in the address');
+  const first = (await ordersApi(page, 'quick=shortage&sort=number&dir=asc&pageSize=25')).items[0].number;
+  await page.wait(`document.querySelector('${orderRows} td')?.textContent.trim() === ${JSON.stringify(first)}`, 'the first row by number');
+  const address = await page.evaluate('location.hash');
+  await page.evaluate('location.reload()');
+  await page.wait(`document.querySelector('${orderRows} td')?.textContent.trim() === ${JSON.stringify(first)}`, 'the same rows after the reload');
+  assert.equal(await page.evaluate('location.hash'), address);
+  const late = (await ordersApi(page, 'late=true&pageSize=25')).total;
+  await chooseSegment(page, 'orders-quick', 'Late');
+  await page.wait(`location.hash.includes('quick=late') && document.body.innerText.replace(/[\\s\\u00a0,]/g, '').includes('of${late}')`, `${late} late orders`);
+  assert.deepEqual(problems(page, /status of (401|422)/), []);
+}));
+
+test('Order workspace: the Beacon order shows three state badges and 80 reserved, 40 short; the Purchases step selects its tab', { timeout: 120000 }, async () => {
+  // Its own server: the flagship request is J13's on the shared one.
+  const own = await startHarbor();
+  try { await withPage(async page => {
+  const morgan = await apiLogin(own.url, users.morgan);
+  const noor = await apiLogin(own.url, users.noor);
+  const riley = await apiLogin(own.url, users.riley);
+  const ok = r => { assert.equal(r.status, 200, JSON.stringify(r.body)); return r.body; };
+  ok(await command(own.url, morgan, 'customers', 'harbor-customer-beacon', 'edit-site', { site: 'site-12', contact: 'Ada, facilities', access: 'Weekdays 09:00–16:00' }));
+  const quote = ok(await command(own.url, morgan, 'requests', 'harbor-request-beacon', 'quote', { discount: '500' })).record;
+  ok(await command(own.url, morgan, 'quotations', quote, 'submit'));
+  ok(await command(own.url, noor, 'quotations', quote, 'approve', { reason: 'Reviewed all twelve sites and exact price.' }));
+  ok(await command(own.url, morgan, 'quotations', quote, 'send'));
+  ok(await command(own.url, riley, 'quotations', quote, 'accept', { reason: 'Accepted for all twelve locations.' }));
+  const order = (await getApi(own.url, morgan, `orders?parent=${quote}`)).body.items[0].id;
+  await harborSignIn(page, own.url, users.morgan, `/#/harbor/orders/${order}`);
+  await page.wait(`document.querySelector('#order-availability')?.innerText.includes('80 reserved, 40 short')`, 'the availability summary');
+  const text = await page.evaluate('document.body.innerText');
+  for (const badge of ['Fulfilment: confirmed', 'Financial: not invoiced', 'Exception: ']) assert.ok(text.includes(badge), `badge ${badge}`);
+  assert.match(text, /8 lines in stock, 4 lines short \(40 units\)/);
+  await pressIn(page, '[aria-label=\"Document chain\"]', 'Purchases');
+  await page.wait(`document.querySelector('[role=tab][aria-selected=true]')?.textContent.includes('Purchases')`, 'the Purchases tab');
+
+  // The long order (250 lines in the full seed, 60 in the small one): its last line after scrolling.
+  const long = (await getApi(own.url, morgan, 'orders/harbor-order-long')).body.view.lines;
+  const last = long[long.length - 1];
+  await page.evaluate('location.hash = "#/harbor/orders/harbor-order-long"');
+  await page.wait(`document.querySelectorAll('table[aria-label="Lines"] tbody tr').length > 0`, 'the lines of the long order');
+  await page.wait(`(() => { const rows = Array.from(document.querySelectorAll('table[aria-label="Lines"] tbody tr')); const row = rows.find(r => r.querySelector('td')?.textContent.trim() === '${last.position}'); if (row) row.scrollIntoView(); else rows[rows.length - 1].scrollIntoView(); return !!row && row.innerText.includes(${JSON.stringify(last.productTitle)}); })()`, `line ${last.position} after scrolling`);
+  assert.deepEqual(problems(page, /status of (401|422)/), []);
+}); } finally { await own.close(); }
+});
+
 test('C12 Customers: no hits shows the empty state and Clear filters; offline keeps the old rows with a retry', { timeout: 120000 }, () => withPage(async page => {
   await harborSignIn(page, server.url, users.morgan, '/#/harbor/customers');
   await page.wait(`document.querySelectorAll('${customerRows}').length > 0`, 'rows');
@@ -352,8 +417,9 @@ test('J13 Harbor: real sign-in, keyboard validation, drafts, persistence and res
   await fillSignIn(page, 'riley@beaconoffices.example', 'harbor-customer-1');
   await page.wait('document.body.innerText.includes("Riley") && !document.querySelector("#sign-in")');
   await page.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
-  await page.navigate(server.url + '/#/harbor/orders');
-  await page.wait('document.body.innerText.includes("No matching records")');
+  // The order list (H12) writes its query into the address, so the hash is set, not navigated to.
+  await page.evaluate('location.hash = "#/harbor/orders"');
+  await page.wait('document.body.innerText.includes("No orders match")');
   assert.equal(await page.evaluate('document.documentElement.scrollWidth <= 390'), true);
   assert.equal(await page.evaluate('Array.from(document.querySelectorAll("nav a")).some(a=>a.textContent.includes("Inventory"))'), false);
   const mobile = await page.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });

@@ -11,6 +11,20 @@ substantial connected paths, not a claim that every requirement in
 [SPEC.md](SPEC.md) or its independent evaluation gates is complete. See the
 [coverage matrix](COVERAGE.md) and [consumer findings](FINDINGS.md).
 
+## Status (H12, orders)
+
+Orders have their own list (`#/harbor/orders?quick=&search=&sort=&page=`, quick filters At risk,
+Late, Shortage, Credit hold, To invoice; CSV with the same filter) and workspace
+(`#/harbor/orders/{id}`): three state badges (fulfilment, financial, exception), the availability
+summary ("80 reserved, 40 short" and "8 lines in stock, 4 lines short (40 units), earliest ..."), the
+document chain as a `Stepper` whose steps select the tab that lists those documents, the lines grouped
+by site with sums and each line's availability, and Money (net, VAT, to pay, quoted margin against
+the margin at today's cost). Availability is signature A (`server/orders.go`): `allocate` counts
+free stock and open purchase lines once across the document's lines and other open orders (an earlier
+due date wins), then gives the earliest date and transfer advice; `GET P/availability` answers it
+for one more line. `src/Availability.elm` words it (`tests/AvailabilityTest.elm`). Not yet: saved
+views on Orders, a History tab and the "why is this line late" drawer on the workspace.
+
 ## Status (H11, typed action dialogs)
 
 Every field of the action catalogue declares its type in `server/catalog.go` (`.is("quantity")`,
@@ -58,20 +72,22 @@ the messages and the session helpers, `View.elm` the shell and the screen switch
 - Main: a `Screen` constructor (`src/Screen.elm`), a field in `App.Model`, one Msg; the form is
   made once per visit (`customerForm = Nothing` on entering a route) and its `isDirty` feeds the
   `LeaveGuard` key `customer-form`. Routes: `Route.Edit` for `/edit`, `Item "customers" "new"`.
+- The second copy: `Page/Orders.elm` (list, `quick` parameter) and `Page/Order.elm` (a detail page that
+  asks for its own `GET P/orders/{id}` to read the typed `view`; Main's `orderDid`/`ordersDid` in `App.elm`).
 - Texts: `src/Copy/Sales.elm`, one function per text, English and Norwegian.
 - Browser: C4, C12, C5, C6, the tabs case and C8 in `scripts/browser.test.mjs`; form inputs are
   found by their label (`fieldId`), ids `customer-save`, `customer-edit`, `customer-conflict-card`.
 
-### Against the bar (COMMON 2.2), 17 Dec 2026, after H11
+### Against the bar (COMMON 2.2), 17 Dec 2026, after H12
 
 | | Now | Bar |
 |---|---|---|
-| Go lines / test lines | 13 172 / 3 334 | 6 000+ / 2 000+ |
-| Go test functions | 77 | 60+ |
-| Elm lines | 6 205 in 29 modules (largest `Command.elm` 669, `Main.elm` 581) | 8 000+ |
-| Browser cases | 18 | 22+ |
-| elm-test cases | 27 | 15+ |
-| `go test ./server -short` | 18.5 s under load | 20 s |
+| Go lines / test lines | 13 687 / 3 466 | 6 000+ / 2 000+ |
+| Go test functions | 80 | 60+ |
+| Elm lines | 7 290 in 32 modules (largest `Command.elm` 669, `Main.elm` 596) | 8 000+ |
+| Browser cases | 20 | 22+ |
+| elm-test cases | 31 | 15+ |
+| `go test ./server -short` | 14.7 s under load | 20 s |
 
 ## Status (K1, server on klar-go)
 

@@ -34,6 +34,9 @@ independent first-time builder trial.
 | H11 / quantity control | `QuantityInput` needs an `Ids` table and a unit list even for one fixed unit ("units"); the catalogue's quantities are whole units of the record's product. Library request: a unitless whole-number mode, or document NumberInput as the quantity control. | `Ui/TypedField.elm` draws quantities as `NumberInput` with no decimals and min 0 (`-- KLAR GAP`). |
 | H11 / raw number text | `NumberInput` has no accessor for the text the person typed (MoneyInput has `text`, DatePicker has `text`). An invalid number goes out as an empty value, so the server says "required" while the control says "Must be a number". Library request: `NumberInput.text`. | The control's own message stays under it; the server message is the second line. |
 | H11 / server messages rewritten | A 422 field message "This field is required." shows as "<Label> is required." in the summary and under the control (the form layer words it). Good for the person; tests must look for the label form. Library: document it on `FormLayout.errorSummary`. | Browser J13/J13b wait for "Quantity is required.". |
+| H12 / Alert body | `Alert.view` takes its body as a `String`, not `List (Html msg)`; the first try passed HTML and cost a compile. Docs are right; noted as a trap. | The availability summary is the alert text. |
+| H12 / SegmentedControl in tests | `SegmentedControl.id` goes on the chosen segment (and is the shared `name`), not on the group, so `#orders-quick button` finds nothing; tests choose a segment by `[name=orders-quick]` and its label. Library: as documented. | `chooseSegment` in `scripts/browser.test.mjs`. |
+| H12 / list address and navigate | A list that writes its query (`?size=25`) into a fragment route makes `page.navigate(url)` wait forever: the href never equals the target. Tests set `location.hash` instead. Test-library behaviour. | J13 sets the hash for `#/harbor/orders`. |
 
 ## Verified boundaries
 

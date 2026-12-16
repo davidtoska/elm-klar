@@ -27,6 +27,8 @@ import Page.Customers as Customers
 import Page.Home
 import Page.NoAccess
 import Page.NotFound
+import Page.Order
+import Page.Orders as Orders
 import Page.Record
 import Page.Settings
 import Page.SignIn as SignIn
@@ -128,6 +130,19 @@ screenView model ctx =
                 , scope = scoped model
                 }
                 model.customers
+
+        ShowOrders ->
+            Orders.view ctx { toMsg = OrdersMsg, scope = scoped model } model.orders
+
+        ShowOrder ->
+            Page.Order.view ctx
+                { toMsg = OrderMsg
+                , command = CommandMsg
+                , refresh = Refresh
+                , editor = editor model
+                , blocked = Command.isOpen model.command || Command.isBusy model.command
+                }
+                model.order
 
         ShowCustomer ->
             Page.Customer.view ctx
