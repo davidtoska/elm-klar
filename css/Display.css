@@ -801,6 +801,8 @@
   mask: radial-gradient(farthest-side at 50% 100%, transparent 86%, #000 86.6%, #000 99.4%, transparent 100%);
   transition: --klar-f var(--klar-dur-slow) var(--klar-ease);
 }
+/* A gauge with no value: the whole ring is the neutral track, not a zone's light step. */
+.klar-chart__gauge-arc--missing { --_c: var(--klar-chart-track); --_t: var(--klar-chart-track); }
 .klar-chart__gauge-mark {
   position: absolute;
   bottom: 0;
@@ -835,6 +837,7 @@
 }
 .klar-meter__label { font-weight: var(--klar-weight-medium); color: var(--klar-text); }
 .klar-meter__value { font-weight: var(--klar-weight-bold); color: var(--klar-text); }
+.klar-meter__value--missing { font-weight: normal; color: var(--klar-text-secondary); }
 .klar-meter__track {
   position: relative;
   height: 10px;
@@ -1056,10 +1059,11 @@
 }
 .klar-stat--interactive {
   cursor: pointer;
+  text-decoration: none;
   transition: border-color var(--klar-dur-fast) var(--klar-ease), background-color var(--klar-dur-fast) var(--klar-ease);
 }
 @media (hover: hover) {
-  .klar-stat--interactive:hover { border-color: var(--klar-gray-300); background: var(--klar-surface-subtle); }
+  .klar-stat--interactive:hover { border-color: var(--klar-gray-300); background: var(--klar-surface-subtle); text-decoration: none; }
 }
 .klar-stat--interactive:focus-visible { outline: 2px solid var(--klar-focus-color); outline-offset: -2px; }
 .klar-stat__head {
@@ -1081,6 +1085,8 @@
 .klar-stat__icon {
   display: flex;
   flex: none;
+  align-items: center;
+  gap: var(--klar-space-1);
   color: var(--klar-text-muted);
 }
 .klar-stat__body {

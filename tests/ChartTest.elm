@@ -197,7 +197,7 @@ missingTests =
                 Chart.gauge [] (0 / 0)
                     |> Query.fromHtml
                     |> Expect.all
-                        [ Query.has [ Selector.attribute (Attr.attribute "aria-valuetext" "No value") ]
+                        [ Query.has [ Selector.attribute (Attr.attribute "aria-label" "Gauge. No value") ]
                         , Query.has [ Selector.class "klar-chart__center-value", Selector.text "–" ]
                         ]
         , test "a meter of NaN has no marker" <|
@@ -205,7 +205,7 @@ missingTests =
                 Chart.meter [] (0 / 0)
                     |> Query.fromHtml
                     |> Expect.all
-                        [ Query.has [ Selector.attribute (Attr.attribute "aria-valuetext" "No value") ]
+                        [ Query.has [ Selector.attribute (Attr.attribute "aria-label" "Meter. No value") ]
                         , Query.hasNot [ Selector.class "klar-meter__marker" ]
                         ]
         , test "aria-valuenow stays inside the range, the text says the real value" <|

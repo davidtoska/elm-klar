@@ -150,8 +150,8 @@ suite =
             \_ ->
                 Chart.gauge [ zones ] (0 / 0)
                     |> Query.fromHtml
-                    |> Query.find [ Selector.attribute (Attr.attribute "role" "meter") ]
-                    |> Query.has [ Selector.attribute (Attr.attribute "aria-valuetext" "No value") ]
+                    |> Query.find [ Selector.attribute (Attr.attribute "role" "img") ]
+                    |> Query.has [ Selector.attribute (Attr.attribute "aria-label" "Gauge. No value") ]
         ]
 
 

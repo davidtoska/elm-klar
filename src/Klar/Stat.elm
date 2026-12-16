@@ -3,7 +3,7 @@ module Klar.Stat exposing
     , Attribute, label, value, int, decimal, abbreviated, money, unit, caption, icon
     , delta, deltaBy, deltaPoints, change, moneyChange, deltaText, deltaLabel, lowerIsBetter, deltaTone
     , trend, trendTone
-    , size, flat, onClick, id, settings
+    , size, flat, onClick, href, id, settings
     , remote, onRetry
     )
 
@@ -62,9 +62,17 @@ A tile from the backend (`remote`) can be loading (a skeleton in place of the
 number) or failed (a short message with a retry link); both keep the label so the
 layout does not jump. A tile with no number at all shows a dash, and screen
 readers hear "No data".
-With `onClick` the whole tile is a button, so it can be reached and activated
-from the keyboard (except while it shows a failure: then it is a plain block, and
-only its retry button is a control).
+With `href` the whole tile is a link to the page behind the number (a drill-down
+that opens in a new tab with a middle click); with `onClick` it is a button, for an
+action on the same page. Either way it can be reached and activated from the
+keyboard, except while it shows a failure: then it is a plain block, and only its
+retry button is a control.
+
+    Stat.view
+        [ Stat.label "Late orders"
+        , Stat.int 12
+        , Stat.href (Link.internal "/orders?status=late")
+        ]
 
 
 # Views
@@ -89,7 +97,7 @@ only its retry button is a control).
 
 # Look and behavior
 
-@docs size, flat, onClick, id, settings
+@docs size, flat, onClick, href, id, settings
 
 
 # Data from the backend
@@ -107,6 +115,8 @@ import Klar.Format as Format
 import Klar.Icon as Icon exposing (Icon)
 import Klar.Internal as Internal
 import Klar.Internal.Freshness as Freshness exposing (Freshness)
+import Klar.Link as Link
+import Klar.Link.Destination as Destination
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Money as Money exposing (Money)
 import Klar.Remote as Remote exposing (Problem, Remote)
@@ -139,6 +149,13 @@ type DeltaKind
     | Points
 
 
+{-| What activating the tile does: send a message (a button) or follow a link.
+-}
+type Action msg
+    = Send msg
+    | Follow Link.Target
+
+
 type State
     = Ready
     | Busy
@@ -161,7 +178,7 @@ type alias Config msg =
     , icon : Maybe Icon
     , size : Size
     , flat : Bool
-    , onClick : Maybe msg
+    , action : Maybe (Action msg)
     , onRetry : Maybe msg
     , id : Maybe String
     , busy : Bool
@@ -190,7 +207,7 @@ configure attributes =
         , icon = Nothing
         , size = Medium
         , flat = False
-        , onClick = Nothing
+        , action = Nothing
         , onRetry = Nothing
         , id = Nothing
         , busy = False
@@ -458,8 +475,9 @@ flat =
 
 
 {-| Makes the whole tile a button that sends this message when it is clicked or
-activated with the keyboard: for drilling down into the numbers. Without it the
-tile is a plain block.
+activated with the keyboard: for an action on the same page (filter the table
+below, open a drawer). To go to another page use `href`, which can be opened in a
+new tab. Without either the tile is a plain block; with both the last one wins.
 
 A tile that shows a failure is a plain block too, whatever `onClick` says: its
 "Try again" button must not sit inside another button, and there is nothing to
@@ -468,7 +486,30 @@ drill down into. The tile is a button again when the data is back.
 -}
 onClick : msg -> Attribute msg
 onClick msg =
-    Attribute (\config -> { config | onClick = Just msg })
+    Attribute (\config -> { config | action = Just (Send msg) })
+
+
+{-| Makes the whole tile a link (`<a href>`) to the target: the page behind the
+number, made with [Klar.Link](Klar-Link) (`Link.internal` for a page of the
+application). It can be opened in a new tab with a middle click, and its name for
+a screen reader is what the tile says (label, number, change).
+
+    Stat.view
+        [ Stat.label "Late orders"
+        , Stat.int 12
+        , Stat.href (Link.internal "/orders?status=late")
+        ]
+
+A tile that shows a failure, or old data with its own "Try again", is a plain block
+like one with `onClick`: no control inside another. A link to another site
+(`Link.external`) opens in a new tab and says so: a small external-link mark in
+the corner, and "(opens in a new tab)" for screen readers. With both
+`href` and `onClick` the last one wins.
+
+-}
+href : Link.Target -> Attribute msg
+href target =
+    Attribute (\config -> { config | action = Just (Follow target) })
 
 
 {-| The message sent by the "Try again" link in the failure state. The link is
@@ -549,8 +590,8 @@ settings given =
 -- VIEW
 
 
-{-| One tile. It is a plain block, or a button when `onClick` is set (a tile that
-shows a failure is always a plain block).
+{-| One tile. It is a plain block, a button when `onClick` is set or a link when
+`href` is set (a tile that shows a failure is always a plain block).
 
     Stat.view [ Stat.label "Open orders", Stat.int 1284 ]
 
@@ -586,7 +627,7 @@ view attributes =
                 _ ->
                     False
 
-        clickMessage =
+        action =
             case state of
                 Failed _ ->
                     Nothing
@@ -596,7 +637,16 @@ view attributes =
                         Nothing
 
                     else
-                        config.onClick
+                        config.action
+
+        -- A link to another site opens a new tab; a file to save never does.
+        opensTab =
+            case action of
+                Just (Follow target) ->
+                    Destination.fileName target == Nothing && Destination.opensInNewTab target
+
+                _ ->
+                    False
 
         classNames =
             Internal.cls
@@ -607,7 +657,7 @@ view attributes =
 
                   else
                     ""
-                , if clickMessage /= Nothing then
+                , if action /= Nothing then
                     "klar-stat--interactive"
 
                   else
@@ -617,7 +667,20 @@ view attributes =
         content =
             [ Html.span [ Internal.cls [ "klar-stat__head" ] ]
                 [ Html.span [ Internal.cls [ "klar-stat__label" ], Attr.title config.label ] [ Html.text config.label ]
-                , Internal.viewMaybe (\glyph -> Html.span [ Internal.cls [ "klar-stat__icon" ] ] [ Icon.view glyph ]) config.icon
+                , if config.icon == Nothing && not opensTab then
+                    Html.text ""
+
+                  else
+                    -- The tile's own icon, then the mark of a link that opens a new
+                    -- tab (as `Klar.Link` draws one): sighted users see what the
+                    -- hidden "(opens in a new tab)" says.
+                    Html.span [ Internal.cls [ "klar-stat__icon" ] ]
+                        [ Internal.viewMaybe Icon.view config.icon
+                        , Internal.viewIf opensTab
+                            (Html.span [ Internal.cls [ "klar-stat__external" ], Attr.attribute "aria-hidden" "true" ]
+                                [ Icon.sized Icon.Small Icon.externalLink ]
+                            )
+                        ]
                 ]
             , case state of
                 Busy ->
@@ -658,8 +721,8 @@ view attributes =
                 ]
             ]
     in
-    case clickMessage of
-        Just msg ->
+    case action of
+        Just (Send msg) ->
             Html.button
                 [ classNames
                 , Attr.type_ "button"
@@ -667,6 +730,23 @@ view attributes =
                 , Internal.attrMaybe Attr.id config.id
                 ]
                 content
+
+        Just (Follow target) ->
+            Html.a
+                [ classNames
+                , Destination.hrefAttribute target
+                , Internal.attrMaybe (Attr.attribute "download") (Destination.fileName target)
+                , Internal.attrIf opensTab (Attr.attribute "target" "_blank")
+                , Internal.attrIf opensTab (Attr.attribute "rel" "noopener noreferrer")
+                , Internal.attrMaybe Attr.id config.id
+                ]
+                (content
+                    ++ [ Internal.viewIf opensTab
+                            (Html.span [ Internal.cls [ "klar-sr-only" ] ]
+                                [ Html.text (" " ++ Locale.pick config.locale Destination.opensInNewTabText) ]
+                            )
+                       ]
+                )
 
         Nothing ->
             Html.div
