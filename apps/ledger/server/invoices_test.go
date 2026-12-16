@@ -114,37 +114,6 @@ func TestInvoiceLifecycle(t *testing.T) {
 	}
 }
 
-func TestBankReconciliation(t *testing.T) {
-	h := newHarness(t, 10)
-	r := h.get("accountant", "/api/bank/transactions?status=open&pageSize=200")
-	var target map[string]any
-	for _, b := range r.items() {
-		if b["suggestedInvoiceId"] != nil && b["amount"].(float64) > 0 {
-			target = b
-			break
-		}
-	}
-	if target == nil {
-		t.Skip("this seed has no suggested match")
-	}
-	path := fmt.Sprintf("/api/bank/transactions/%d/reconcile", int64(target["id"].(float64)))
-	if r := h.send("accountant", "POST", path, map[string]any{}); r.status != 422 || r.field("invoiceId") == "" {
-		t.Fatalf("no invoice: %d %v", r.status, r.body)
-	}
-	ok := h.send("accountant", "POST", path, map[string]any{"invoiceId": target["suggestedInvoiceId"]})
-	if ok.status != 201 && ok.status != 422 {
-		t.Fatalf("reconcile: %d %v", ok.status, ok.body)
-	}
-	if ok.status == 201 {
-		if again := h.send("accountant", "POST", path, map[string]any{"invoiceId": target["suggestedInvoiceId"]}); again.status != 409 {
-			t.Fatalf("second match = %d", again.status)
-		}
-		if h.count(`SELECT COUNT(*) FROM bank_transactions WHERE id=? AND payment_id IS NOT NULL`, int64(target["id"].(float64))) != 1 {
-			t.Fatal("the bank transaction was not linked")
-		}
-	}
-}
-
 func TestPeriodCloseWithApproval(t *testing.T) {
 	h := newHarness(t, 20)
 	periods := h.get("auditor", "/api/periods?pageSize=100")

@@ -1,5 +1,6 @@
 module Copy.Bank exposing
-    ( accountNo
+    ( acceptedText
+    , accountNo
     , accountsLabel
     , amountColumn
     , back
@@ -36,10 +37,13 @@ module Copy.Bank exposing
     , duplicateLines
     , encodingLabel
     , encodingName
+    , exactLabel
+    , exactOf
     , fileHelp
     , goToBank
     , headerRowLabel
     , headerRowName
+    , importAccept
     , importAnother
     , importButton
     , importIntro
@@ -589,3 +593,32 @@ colCounterparty locale =
 saveFailed : Locale -> String
 saveFailed locale =
     Locale.pick locale { nb = "Endringen ble ikke lagret", en = "The change was not saved" }
+
+
+exactLabel : Locale -> String
+exactLabel locale =
+    Locale.pick locale { nb = "Eksakte treff", en = "Exact matches" }
+
+
+exactOf : Locale -> Int -> Int -> String
+exactOf locale exact total =
+    Locale.pick locale
+        { nb = String.fromInt exact ++ " av " ++ String.fromInt total ++ " linjer har et eksakt treff"
+        , en = String.fromInt exact ++ " of " ++ String.fromInt total ++ " lines have an exact match"
+        }
+
+
+importAccept : Locale -> Int -> String
+importAccept locale exact =
+    Locale.pick locale
+        { nb = "Importer og godta " ++ String.fromInt exact ++ " eksakte treff"
+        , en = "Import and accept " ++ String.fromInt exact ++ " exact matches"
+        }
+
+
+acceptedText : Locale -> Int -> String
+acceptedText locale n =
+    Locale.pick locale
+        { nb = String.fromInt n ++ " eksakte treff ble avstemt."
+        , en = String.fromInt n ++ " exact matches were reconciled."
+        }

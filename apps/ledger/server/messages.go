@@ -130,6 +130,18 @@ var nbMessages = map[string]string{
 	"A sales user deletes only their own drafts.":                                                 "En selger kan bare slette sine egne utkast.",
 	"The payment cannot be dated before the invoice.":                                             "Innbetalingen kan ikke dateres før fakturaen.",
 	"Choose an active bank account (19xx).":                                                       "Velg en aktiv bankkonto (19xx).",
+	"You may not reconcile bank lines.":                                                           "Du har ikke lov til å avstemme banklinjer.",
+	"This line is ignored. Restore it first.":                                                     "Denne linjen er ignorert. Gjenopprett den først.",
+	"Someone else changed this line. Review it before saving.":                                    "Noen andre har endret denne linjen. Se over den før du lagrer.",
+	"That batch has nothing left to undo.":                                                        "Denne gruppen har ingenting igjen å angre.",
+	"This line is not open.":                                                                      "Denne linjen er ikke åpen.",
+	"This line is not matched.":                                                                   "Denne linjen er ikke avstemt.",
+	"The invoice has been credited, so its payment cannot be undone.":                             "Fakturaen er kreditert, så innbetalingen kan ikke angres.",
+	"Choose what the line settles.":                                                               "Velg hva linjen gjør opp.",
+	"That entry is not on this bank account, is already linked, or has another amount.":           "Bilaget ligger ikke på denne bankkontoen, er allerede koblet, eller har et annet beløp.",
+	"Unknown kind of part.":                                                                       "Ukjent type del.",
+	"Only incoming money settles an invoice.":                                                     "Bare innbetalinger gjør opp en faktura.",
+	"Choose a bank account.":                                                                      "Velg en bankkonto.",
 }
 
 // nbPatterns are the messages with a value in them: the English pattern and the

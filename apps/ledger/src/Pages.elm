@@ -30,6 +30,7 @@ import Page.Journal
 import Page.JournalEntry
 import Page.JournalNew
 import Page.Periods
+import Page.Reconcile
 import Route exposing (Route)
 import Ui exposing (Effect(..))
 
@@ -52,6 +53,7 @@ type Page
     | AuditPage Page.Audit.Model
     | BankPage Page.Bank.Model
     | BankImportPage Page.BankImport.Model
+    | ReconcilePage Page.Reconcile.Model
 
 
 type alias Model =
@@ -82,6 +84,7 @@ type Msg
     | AuditMsg Page.Audit.Msg
     | BankMsg Page.Bank.Msg
     | BankImportMsg Page.BankImport.Msg
+    | ReconcileMsg Page.Reconcile.Msg
 
 
 init : Model
@@ -124,6 +127,9 @@ listen settings model =
         EntryNewPage page ->
             Attributes.map EntryNewMsg (Page.JournalNew.listen settings page)
 
+        ReconcilePage page ->
+            Attributes.map ReconcileMsg (Page.Reconcile.listen settings page)
+
         _ ->
             Attributes.classList []
 
@@ -136,6 +142,9 @@ subscriptions settings model =
 
         BankImportPage page ->
             Sub.map BankImportMsg (Page.BankImport.subscriptions page)
+
+        ReconcilePage page ->
+            Sub.map ReconcileMsg (Page.Reconcile.subscriptions settings page)
 
         _ ->
             Sub.none
@@ -202,6 +211,9 @@ update settings msg model =
 
         ( BankMsg inner, BankPage page ) ->
             embed BankPage BankMsg (Page.Bank.update inner page) model
+
+        ( ReconcileMsg inner, ReconcilePage page ) ->
+            embed ReconcilePage ReconcileMsg (Page.Reconcile.update settings inner page) model
 
         ( BankImportMsg inner, BankImportPage page ) ->
             embed BankImportPage BankImportMsg (Page.BankImport.update settings inner page) model
@@ -318,6 +330,9 @@ enter seed settings query route model =
         Route.BankImport ->
             Page.BankImport.init seed |> open BankImportPage BankImportMsg
 
+        Route.Reconcile account ->
+            Page.Reconcile.init seed account |> open ReconcilePage ReconcileMsg
+
         Route.Accounts ->
             Page.Accounts.enter query model.accounts |> listed (\next -> { fresh | accounts = next }) AccountsMsg
 
@@ -358,6 +373,9 @@ overlays settings model =
                 EntryPage page ->
                     List.map (Overlay.map EntryMsg) (Page.JournalEntry.overlays settings page)
 
+                ReconcilePage page ->
+                    List.map (Overlay.map ReconcileMsg) (Page.Reconcile.overlays settings page)
+
                 _ ->
                     []
            )
@@ -390,6 +408,9 @@ view context allowed userName route model =
 
         ( _, BankPage page ) ->
             Html.map BankMsg (Page.Bank.view context page)
+
+        ( _, ReconcilePage page ) ->
+            Html.map ReconcileMsg (Page.Reconcile.view context page)
 
         ( _, BankImportPage page ) ->
             Html.map BankImportMsg (Page.BankImport.view settings page)

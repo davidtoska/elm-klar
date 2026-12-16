@@ -492,7 +492,7 @@ VALUES(?,'credit_note',?,?,?,?,?,'issued',?,?,?,?,?,?,?,?)`, cn, c.id, day(cnDat
 
 	// Every line is on the operating account (the column default); status and fingerprint as the
 	// migration gives an earlier line.
-	for _, q := range strings.Split(bankLegacySQL, ";") {
+	for _, q := range strings.Split(bankLegacySQL+bankMatchBackfillSQL, ";") {
 		if q = strings.TrimSpace(q); q != "" {
 			if _, err := db.Exec(q); err != nil {
 				return err

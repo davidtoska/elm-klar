@@ -102,6 +102,8 @@ type alias Import =
     , toDate : String
     , rows : List ImportRow
     , problems : List ImportRow
+    , exactCount : Int
+    , acceptedCount : Maybe Int
     }
 
 
@@ -205,6 +207,8 @@ importDecoder =
         |> req "toDate" Decode.string
         |> req "rows" (Decode.list rowDecoder)
         |> req "problems" (Decode.list rowDecoder)
+        |> req "exactCount" Decode.int
+        |> req "accepted" (Decode.nullable (Decode.field "count" Decode.int))
 
 
 {-| The body of `PUT /api/bank/imports/:id/mapping`. With `guess` the server reads the

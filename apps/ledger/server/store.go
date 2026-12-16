@@ -254,6 +254,7 @@ ALTER TABLE invoice_lines ADD COLUMN discount_bp INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE invoice_lines ADD COLUMN product_id INTEGER REFERENCES products(id);
 `},
 	{Version: 12, Name: "bank accounts, statement imports, bank line status and fingerprint", SQL: bankSQL},
+	{Version: 13, Name: "bank matches and undone payments", SQL: matchSQL},
 }
 
 // invoiceBasesSQL fills base_claim and base_settled from what the invoice documents posted to

@@ -83,7 +83,7 @@ func fillBankFigures(db DB, b *BankAccount) error {
 	}
 	b.StatementBalance = b.OpeningBalance + all
 	if err := db.QueryRow(`SELECT COALESCE(SUM(l.base_debit-l.base_credit),0) FROM journal_lines l
- WHERE l.account_id=? AND l.entry_id NOT IN (SELECT entry_id FROM payments WHERE bank_txn_id IS NOT NULL AND entry_id IS NOT NULL)`, b.AccountID).
+ WHERE l.account_id=? AND l.entry_id NOT IN (SELECT entry_id FROM bank_matches WHERE entry_id IS NOT NULL)`, b.AccountID).
 		Scan(&b.InLedgerNotOnStmt); err != nil {
 		return err
 	}

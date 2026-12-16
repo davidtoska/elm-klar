@@ -10,6 +10,7 @@ the row that has one. (3) The counts, and the import itself, which writes the ne
 import Api
 import Api.Bank
 import Copy.Bank as T
+import Copy.Reconcile as Reconcile
 import Dict
 import File exposing (File)
 import Html exposing (Html)
@@ -82,6 +83,7 @@ type Msg
     | ToReview
     | ToColumns
     | Commit
+    | CommitAccept
     | Committed (Result Api.Failure Api.Bank.Import)
     | Discard
     | Discarded (Result Api.Failure ())
@@ -321,7 +323,10 @@ update settings msg model =
             ( { model | phase = Columns }, Klar.focus "bank-import-columns" NoOp, NoEffect )
 
         Commit ->
-            write locale "commit" Committed Api.Bank.importDecoder model
+            write locale "commit" (Encode.object []) Committed Api.Bank.importDecoder model
+
+        CommitAccept ->
+            write locale "commit" (Encode.object [ ( "acceptExact", Encode.bool True ) ]) Committed Api.Bank.importDecoder model
 
         Committed result ->
             let
@@ -336,7 +341,7 @@ update settings msg model =
                     ( { model | keys = keys, busy = False, writeFailure = Just failure }, Cmd.none, Ui.unauthorized failure )
 
         Discard ->
-            write locale "discard" Discarded (Decode.succeed ()) model
+            write locale "discard" (Encode.object []) Discarded (Decode.succeed ()) model
 
         Discarded result ->
             let
@@ -379,11 +384,12 @@ reset model =
 write :
     Locale.Locale
     -> String
+    -> Encode.Value
     -> (Result Api.Failure a -> Msg)
     -> Decode.Decoder a
     -> Model
     -> ( Model, Cmd Msg, Effect )
-write locale action toMsg decoder model =
+write locale action body toMsg decoder model =
     case model.staged of
         Just staged ->
             let
@@ -395,7 +401,7 @@ write locale action toMsg decoder model =
                 { method = "POST"
                 , path = "/api/bank/imports/" ++ String.fromInt staged.id ++ "/" ++ action
                 , key = key
-                , body = Just (Encode.object [])
+                , body = Just body
                 , decoder = decoder
                 , toMsg = toMsg
                 }
@@ -721,6 +727,7 @@ reviewStep settings model staged =
                     [ Stat.view [ Stat.label (T.newLines locale), Stat.int staged.newCount, Stat.id "bank-import-new", Stat.settings settings ]
                     , Stat.view [ Stat.label (T.duplicateLines locale), Stat.int staged.duplicateCount, Stat.settings settings ]
                     , Stat.view [ Stat.label (T.withProblems locale), Stat.int staged.errorCount, Stat.settings settings ]
+                    , Stat.view [ Stat.label (T.exactLabel locale), Stat.int staged.exactCount, Stat.caption (T.exactOf locale staged.exactCount staged.newCount), Stat.settings settings ]
                     , Stat.view [ Stat.label (T.colPeriod locale), Stat.value period, Stat.settings settings ]
                     ]
                 , problemsAlert settings staged
@@ -736,10 +743,27 @@ reviewStep settings model staged =
                 , Button.settings settings
                 ]
                 (T.importButton locale ++ " (" ++ String.fromInt staged.newCount ++ ")")
+            , acceptButton settings model staged
             , Button.view [ Button.secondary, Button.id "bank-import-back", Button.ariaDisabled model.busy, Button.onClick (guard model ToColumns), Button.settings settings ] (T.back locale)
             , Button.view [ Button.ghost, Button.id "bank-import-discard", Button.ariaDisabled model.busy, Button.onClick (guard model Discard), Button.settings settings ] (T.discard locale)
             ]
         ]
+
+
+acceptButton : Settings -> Model -> Api.Bank.Import -> Html Msg
+acceptButton settings model staged =
+    if staged.exactCount > 0 then
+        Button.view
+            [ Button.secondary
+            , Button.id "bank-import-accept-exact"
+            , Button.loading model.busy
+            , Button.onClick CommitAccept
+            , Button.settings settings
+            ]
+            (T.importAccept (Settings.locale settings) staged.exactCount)
+
+    else
+        Html.text ""
 
 
 doneStep : Settings -> Api.Bank.Import -> Html Msg
@@ -752,11 +776,22 @@ doneStep settings staged =
         [ Layout.stack [ Layout.gap 3 ]
             [ Alert.view
                 [ Alert.tone Theme.Success, Alert.id "bank-import-result", Alert.settings settings ]
-                (T.doneText locale staged.newCount staged.duplicateCount staged.bankAccountName)
+                (T.doneText locale staged.newCount staged.duplicateCount staged.bankAccountName
+                    ++ (case staged.acceptedCount of
+                            Just n ->
+                                " " ++ T.acceptedText locale n
+
+                            Nothing ->
+                                ""
+                       )
+                )
             , Layout.row [ Layout.gap 3, Layout.wrap ]
                 [ Button.view
                     [ Button.primary, Button.id "bank-import-to-bank", Button.href (Link.internal (Route.href Route.Bank)), Button.settings settings ]
                     (T.goToBank locale)
+                , Button.view
+                    [ Button.secondary, Button.id "bank-import-reconcile", Button.href (Link.internal (Route.href (Route.Reconcile staged.bankAccountId))), Button.settings settings ]
+                    (Reconcile.reconcileLink locale)
                 , Button.view [ Button.secondary, Button.id "bank-import-another", Button.onClick Another, Button.settings settings ] (T.importAnother locale)
                 ]
             ]

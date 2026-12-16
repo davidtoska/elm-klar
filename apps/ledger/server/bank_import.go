@@ -51,6 +51,15 @@ type importOut struct {
 	ToDate          string         `json:"toDate"`
 	Rows            []importRowOut `json:"rows"`
 	Problems        []importRowOut `json:"problems"`
+	ExactCount      int            `json:"exactCount"`
+	Accepted        *acceptedOut   `json:"accepted"`
+}
+
+// acceptedOut is what accepting the exact matches of an import did (S15).
+type acceptedOut struct {
+	BatchID int64 `json:"batchId"`
+	Count   int64 `json:"count"`
+	Sum     int64 `json:"sum"`
 }
 
 // problemText is the sentence of a stored problem code, in the language of the request.
@@ -231,6 +240,14 @@ func (c *Ctx) importBody(id int64) (*importOut, error) {
 	if o.Problems, err = load("AND problem<>''", problemListSize); err != nil {
 		return nil, err
 	}
+	if o.Status == "staged" {
+		// Rows whose KID is an open invoice's and whose amount is exactly what it still owes.
+		if err = c.db.QueryRow(`SELECT COUNT(DISTINCT i.id) FROM bank_import_rows r JOIN invoices i ON i.kid=r.kid
+ WHERE r.import_id=? AND r.problem='' AND r.duplicate=0 AND r.kid<>'' AND r.amount>0 AND i.kind='invoice' AND i.status='issued'
+   AND i.currency='NOK' AND i.gross-i.paid_amount=r.amount`, id).Scan(&o.ExactCount); err != nil {
+			return nil, err
+		}
+	}
 	return &o, nil
 }
 
@@ -363,6 +380,15 @@ func commitImport(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	var in struct {
+		AcceptExact bool `json:"acceptExact"`
+	}
+	if err := c.decode(&in); err != nil {
+		return nil, err
+	}
+	if in.AcceptExact && !c.user.Can("bank.reconcile") {
+		return nil, fail(403, "forbidden", "You may not reconcile bank lines.")
+	}
 	accountID, _, err := c.stagedImport(id)
 	if err != nil {
 		return nil, err
@@ -410,7 +436,21 @@ func commitImport(c *Ctx) (any, error) {
 	if err := c.audit("bank.import", "bank_import", id, fmt.Sprintf("%d new lines", written)); err != nil {
 		return nil, err
 	}
-	return c.importBody(id)
+	out, err := c.importBody(id)
+	if err != nil || !in.AcceptExact {
+		return out, err
+	}
+	batch, count, sum, err := acceptExact(c.db, c.user.ID, c.stamp(), accountID, id)
+	if err != nil {
+		return nil, err
+	}
+	if count > 0 {
+		if err := c.audit("bank.acceptExact", "bank_batch", batch, fmt.Sprintf("%d lines, %s", count, minor(sum))); err != nil {
+			return nil, err
+		}
+	}
+	out.Accepted = &acceptedOut{BatchID: batch, Count: count, Sum: sum}
+	return out, nil
 }
 
 func discardImport(c *Ctx) (any, error) {

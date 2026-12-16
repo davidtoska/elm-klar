@@ -8,6 +8,7 @@ arrive with their slices.
 
 import Copy
 import Copy.Bank as Bank
+import Copy.Reconcile as Reconcile
 import Klar.Ids as Ids exposing (Ids)
 import Klar.Locale exposing (Locale)
 import Url exposing (Url)
@@ -34,6 +35,7 @@ type Route
     | PrintInvoice Int
     | Bank
     | BankImport
+    | Reconcile Int
     | Periods
     | Audit
     | Settings
@@ -89,6 +91,9 @@ section route =
             Invoices
 
         BankImport ->
+            Bank
+
+        Reconcile _ ->
             Bank
 
         other ->
@@ -157,6 +162,9 @@ toString route =
         BankImport ->
             "bank/import"
 
+        Reconcile id ->
+            "bank/reconcile/" ++ String.fromInt id
+
         Periods ->
             "periods"
 
@@ -211,6 +219,7 @@ parser =
         , Parser.map PrintInvoice (Parser.s "print" </> Parser.s "invoice" </> Parser.int)
         , Parser.map Bank (Parser.s "bank")
         , Parser.map BankImport (Parser.s "bank" </> Parser.s "import")
+        , Parser.map Reconcile (Parser.s "bank" </> Parser.s "reconcile" </> Parser.int)
         , Parser.map Periods (Parser.s "periods")
         , Parser.map Audit (Parser.s "audit")
         , Parser.map Settings (Parser.s "settings")
@@ -283,6 +292,9 @@ title locale route =
 
         BankImport ->
             Bank.bankImport locale
+
+        Reconcile _ ->
+            Reconcile.reconcile locale
 
         Periods ->
             Copy.periods locale

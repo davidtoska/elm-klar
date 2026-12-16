@@ -9,6 +9,7 @@ import Api.Bank
 import Context exposing (Context)
 import Copy
 import Copy.Bank as T
+import Copy.Reconcile as Reconcile
 import Html exposing (Html)
 import Klar.Badge as Badge
 import Klar.Button as Button
@@ -179,6 +180,13 @@ accountCard settings a =
 
               else
                 Badge.status Theme.Warning (T.notReconciles locale)
+            , Button.view
+                [ Button.secondary
+                , Button.id ("bank-reconcile-" ++ String.fromInt a.id)
+                , Button.href (Link.internal (Route.href (Route.Reconcile a.id)))
+                , Button.settings settings
+                ]
+                (Reconcile.reconcileLink locale)
             ]
         ]
         [ Layout.stack [ Layout.gap 3 ]

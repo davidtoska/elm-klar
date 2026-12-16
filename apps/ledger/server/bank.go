@@ -20,6 +20,11 @@ type BankRow struct {
 	Status        string `json:"status"`
 	KID           string `json:"kid"`
 	Counterparty  string `json:"counterparty"`
+	Version       int64  `json:"version"`
+	MatchedBy     string `json:"matchedBy"`
+	BestBadge     string `json:"bestBadge"`
+	BestScore     int    `json:"bestScore"`
+	BestCount     int    `json:"bestCount"`
 }
 
 // listBank is GET /api/bank/transactions: filters account, status, direction and import.
@@ -27,7 +32,7 @@ func listBank(c *Ctx) (any, error) {
 	l := &klar.List{
 		Columns: `b.id,b.txn_date,b.description,b.reference,b.amount,b.currency,b.payment_id,
  (SELECT i.id FROM invoices i WHERE b.status='open' AND i.status='issued' AND i.kind='invoice' AND b.reference LIKE '%' || i.number || '%' LIMIT 1),
- b.bank_account_id,b.status,b.kid,b.counterparty`,
+ b.bank_account_id,b.status,b.kid,b.counterparty,b.version,COALESCE((SELECT u.name FROM users u WHERE u.id=b.matched_by),'')`,
 		From:  `bank_transactions b`,
 		Sorts: map[string]string{"date": "b.txn_date", "amount": "b.amount", "description": "b.description COLLATE NOCASE"},
 		Sort:  "date", Desc: true, Key: "b.id",
@@ -58,12 +63,36 @@ func listBank(c *Ctx) (any, error) {
 			}
 		}
 	}
-	return c.paged(l, func(r *sql.Rows) (any, error) {
+	page, err := c.paged(l, func(r *sql.Rows) (any, error) {
 		var b BankRow
 		err := r.Scan(&b.ID, &b.Date, &b.Description, &b.Reference, &b.Amount, &b.Currency, &b.PaymentID, &b.Suggested,
-			&b.BankAccountID, &b.Status, &b.KID, &b.Counterparty)
+			&b.BankAccountID, &b.Status, &b.KID, &b.Counterparty, &b.Version, &b.MatchedBy)
 		return b, err
 	})
+	if err != nil {
+		return nil, err
+	}
+	if c.str("suggest") == "1" {
+		items, _ := page.Items.([]any)
+		for i, it := range items {
+			row := it.(BankRow)
+			if row.Status == "open" {
+				ln, err := loadLine(c.db, row.ID)
+				if err != nil {
+					return nil, err
+				}
+				best, err := suggest(c.db, ln)
+				if err != nil {
+					return nil, err
+				}
+				if len(best) > 0 {
+					row.BestBadge, row.BestScore, row.BestCount = best[0].Badge, best[0].Score, len(best[0].Invoices)
+				}
+			}
+			items[i] = row
+		}
+	}
+	return page, nil
 }
 
 func parseID(s string) (int64, bool) {
@@ -78,58 +107,4 @@ func parseID(s string) (int64, bool) {
 		n = n*10 + int64(r-'0')
 	}
 	return n, true
-}
-
-// reconcileBank matches a bank transaction to an invoice and registers the payment.
-func reconcileBank(c *Ctx) (any, error) {
-	id, err := c.id()
-	if err != nil {
-		return nil, err
-	}
-	var in struct {
-		InvoiceID int64 `json:"invoiceId"`
-	}
-	if err := c.decode(&in); err != nil {
-		return nil, err
-	}
-	var b BankRow
-	err = c.db.QueryRow(`SELECT id,txn_date,description,reference,amount,currency,payment_id FROM bank_transactions WHERE id=?`, id).
-		Scan(&b.ID, &b.Date, &b.Description, &b.Reference, &b.Amount, &b.Currency, &b.PaymentID)
-	if err == sql.ErrNoRows {
-		return nil, fail(404, "notFound", "That bank transaction does not exist.")
-	}
-	if err != nil {
-		return nil, err
-	}
-	if b.PaymentID != nil {
-		return nil, fail(409, "alreadyReconciled", "This bank transaction is already matched.")
-	}
-	v := fieldErrors{}
-	var inv *Invoice
-	if in.InvoiceID == 0 {
-		v.add("invoiceId", "Choose an invoice to match.")
-	} else if inv, err = loadInvoice(c.db, in.InvoiceID, c.today); err != nil {
-		if p, ok := err.(*Problem); ok && p.Status == 404 {
-			v.add("invoiceId", "That invoice does not exist.")
-		} else {
-			return nil, err
-		}
-	} else if inv.Currency != b.Currency {
-		v.add("invoiceId", "The invoice currency ("+inv.Currency+") differs from the bank transaction ("+b.Currency+").")
-	} else if b.Amount <= 0 {
-		v.add("invoiceId", "Only incoming money can be matched to an invoice.")
-	}
-	if e := v.err(); e != nil {
-		return nil, e
-	}
-	if _, err := registerPayment(c, inv, b.Date, b.Amount, &id, "invoiceId"); err != nil {
-		if p, ok := err.(*Problem); ok && p.Code == "validation" {
-			if m, has := p.Fields["amount"]; has {
-				p.Fields = map[string]string{"invoiceId": "The bank amount does not fit: " + m}
-			}
-		}
-		return nil, err
-	}
-	c.status = 201
-	return map[string]any{"bankTxnId": id, "invoice": mustInvoice(c, in.InvoiceID)}, nil
 }
