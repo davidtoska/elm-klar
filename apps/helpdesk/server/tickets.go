@@ -529,6 +529,11 @@ func updateTicket(c *Ctx) (any, error) {
 			}
 		}
 	}
+	if in.AssigneeID != nil && idText(cur.AssigneeID) != idText(in.AssigneeID) && *in.AssigneeID != c.User.ID {
+		if err = notify(c.DB, c.Now(), in.AssigneeID, "assigned", id, in.Subject, c.User.Name); err != nil {
+			return nil, err
+		}
+	}
 	var changes []klar.Change
 	diff := func(name, a, b string) {
 		if a != b {

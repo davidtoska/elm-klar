@@ -207,6 +207,13 @@ var migrations = []klar.Migration{
 	  body TEXT NOT NULL, internal INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL, PRIMARY KEY(user_id, ticket_id));`},
 	{Version: 10, Name: "ticket followers", SQL: `
 	CREATE TABLE ticket_followers(ticket_id INTEGER NOT NULL REFERENCES tickets(id), user_id INTEGER NOT NULL REFERENCES users(id), PRIMARY KEY(ticket_id, user_id));`},
+	{Version: 11, Name: "notifications", SQL: `
+	-- audit_seq is the audit id the writing transaction will use, so /api/changes can say
+	-- that a notification of the caller's is newer than the id the client has seen.
+	CREATE TABLE notifications(id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), kind TEXT NOT NULL,
+	  ticket_id INTEGER, title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', at TEXT NOT NULL, audit_seq INTEGER NOT NULL DEFAULT 0,
+	  read_at TEXT, dismissed_at TEXT);
+	CREATE INDEX notifications_user ON notifications(user_id, id);`},
 }
 
 func (s *Store) empty() (bool, error) {

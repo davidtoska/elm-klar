@@ -14,9 +14,13 @@ func (s *Server) routes() {
 		a.Query("POST /api/demo-session", klar.SignedIn, handle(s.demoSwitch))
 		a.Route("POST /api/demo/customer-reply", "demo.simulate", handle(demoCustomerReply))
 		a.Query("POST /api/demo/presence", "demo.simulate", handle(s.demoPresence))
+		a.Route("POST /api/demo/new-ticket", "demo.simulate", handle(demoNewTicket))
+		a.Route("POST /api/demo/csat", "demo.simulate", handle(demoCsat))
 	}
 	a.Route("GET /api/roles", "ticket.read", handle(rolesAnswer))
 	a.Route("GET /api/counts", klar.SignedIn, handle(counts))
+	a.Route("GET /api/changes", klar.SignedIn, handle(changes))
+	a.Route("GET /api/notifications", klar.SignedIn, handle(listNotifications))
 
 	a.Route("GET /api/tickets", "ticket.read", handle(listTickets))
 	a.Route("POST /api/tickets", "ticket.create", handle(createTicket))

@@ -90,6 +90,9 @@ func sweepSLA(db DB, now time.Time) error {
 			if err = systemAudit(db, now, "ticket.slaBreached", c.id, "First response is overdue"); err != nil {
 				return err
 			}
+			if err = notifyTicket(db, now, c.id, 0, "slaBreached", "firstResponse"); err != nil {
+				return err
+			}
 			if err = addEvent(db, c.id, now, actor{}, "sla.breached", "", "firstResponse", ""); err != nil {
 				return err
 			}
@@ -99,6 +102,9 @@ func sweepSLA(db DB, now time.Time) error {
 				return err
 			}
 			if err = systemAudit(db, now, "ticket.slaBreached", c.id, "Resolution is overdue"); err != nil {
+				return err
+			}
+			if err = notifyTicket(db, now, c.id, 0, "slaBreached", "resolution"); err != nil {
 				return err
 			}
 			if err = addEvent(db, c.id, now, actor{}, "sla.breached", "", "resolution", ""); err != nil {

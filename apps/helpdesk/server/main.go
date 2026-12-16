@@ -38,7 +38,7 @@ func parseFlags(args []string, out io.Writer) (config, error) {
 	fs.StringVar(&cfg.public, "public", "public", "Directory with the compiled Elm assets")
 	fs.BoolVar(&cfg.demo, "demo", false, "Seed the synthetic company when the database is empty")
 	fs.StringVar(&cfg.seedSize, "seed-size", "full", "Size of the demo seed: small or full")
-	fs.BoolVar(&cfg.simulate, "simulate", false, "Simulated activity (accepted; does nothing yet)")
+	fs.BoolVar(&cfg.simulate, "simulate", false, "Simulated activity: a colleague or customer acts every interval (needs --demo)")
 	fs.DurationVar(&cfg.interval, "simulate-interval", 8*time.Second, "Time between simulated events")
 	clock := fs.String("clock", "", "Start the server clock at this RFC 3339 instant (needs --demo; use a fresh --db)")
 	if err := fs.Parse(args); err != nil {
@@ -124,6 +124,16 @@ func main() {
 	fmt.Printf("Helpdesk ready at http://%s\n", listener.Addr())
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if cfg.demo && cfg.simulate {
+		line, err := demoCatchUp(store, now())
+		if err != nil {
+			log.Fatal(err)
+		}
+		if line != "" {
+			fmt.Println(line)
+		}
+		go srv.runTicker(ctx, cfg.interval)
+	}
 	go srv.runScheduler(ctx)
 	if err = srv.app.Serve(listener); err != nil {
 		log.Fatal(err)

@@ -92,7 +92,10 @@ func customerMessage(db DB, now time.Time, id int64, body string) error {
 	if t.Status == "pending" || t.Status == "solved" {
 		ch = slaChange{move: true, status: "open", who: actor{name: t.Customer}}
 	}
-	return applySLA(db, env, id, now, ch)
+	if err = applySLA(db, env, id, now, ch); err != nil {
+		return err
+	}
+	return notifyTicket(db, now, id, 0, "customerReply", t.Customer)
 }
 
 // backfillDerived fills what SQL cannot compute for rows made before the state columns
