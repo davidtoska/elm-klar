@@ -3,6 +3,7 @@ module Api exposing
     , Comment
     , DemoUser
     , Failure
+    , Hits
     , Issue
     , IssueDetail
     , KeyBook
@@ -38,6 +39,7 @@ module Api exposing
     , pageDecoder
     , projectDetailDecoder
     , projectsDecoder
+    , searchDecoder
     , send
     , sendIn
     , sessionDecoder
@@ -76,6 +78,7 @@ type alias Session =
     , preferences : D.Value
     , today : String
     , zone : Time.Zone
+    , currentProject : Maybe String
     }
 
 
@@ -230,7 +233,7 @@ userDecoder =
 
 sessionDecoder : Decoder Session
 sessionDecoder =
-    D.map7 Session
+    D.map8 Session
         (D.field "user" userDecoder)
         (D.field "permissions" (D.list D.string))
         (D.field "leadOf" (D.list D.int))
@@ -238,6 +241,7 @@ sessionDecoder =
         (D.field "preferences" D.value)
         (D.field "today" D.string)
         (D.oneOf [ D.field "zone" zoneDecoder, D.succeed Time.utc ])
+        (D.oneOf [ D.field "currentProject" (D.nullable D.string), D.succeed Nothing ])
 
 
 {-| The server's zone with its offset changes: `Time.customZone` needs eras newest first,
@@ -417,6 +421,21 @@ projectDecoder =
         |> andMap (D.field "archived" D.bool)
         |> andMap (D.field "issueCount" D.int)
         |> andMap (D.field "openCount" D.int)
+
+
+{-| What `GET /api/search` answers: a few rows of each kind and how many of each match.
+-}
+type alias Hits =
+    { issues : List Issue, projects : List Project, people : List User, counts : { issues : Int, projects : Int, people : Int } }
+
+
+searchDecoder : Decoder Hits
+searchDecoder =
+    D.map4 Hits
+        (D.field "issues" (D.list issueDecoder))
+        (D.field "projects" (D.list projectDecoder))
+        (D.field "people" (D.list userDecoder))
+        (D.field "counts" (D.map3 (\i p u -> { issues = i, projects = p, people = u }) (D.field "issues" D.int) (D.field "projects" D.int) (D.field "people" D.int)))
 
 
 projectsDecoder : Decoder (List Project)

@@ -31,6 +31,7 @@ type Out
     | Go Route
     | SessionEnded
     | ReplaceQuery String
+    | ReplaceAddress String
     | KeepDraft E.Value
 
 
@@ -38,7 +39,7 @@ make : Settings -> Maybe Session -> String -> String -> Context
 make settings session keySeed query =
     { settings = settings
     , can = \permission -> Maybe.map (Api.can permission) session |> Maybe.withDefault False
-    , currentProject = Nothing
+    , currentProject = Maybe.andThen .currentProject session
     , today = Maybe.map .today session |> Maybe.withDefault ""
     , keySeed = keySeed
     , me = Maybe.map (.user >> .id) session |> Maybe.withDefault 0

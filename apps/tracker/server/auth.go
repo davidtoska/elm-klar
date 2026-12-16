@@ -48,6 +48,8 @@ type sessionBody struct {
 	Demo        bool        `json:"demo"`
 	Today       string      `json:"today"` // YYYY-MM-DD, the Oslo date of the server clock
 	Zone        ZoneInfo    `json:"zone"`
+	// CurrentProject is the key of the project the person works in, or null (S15).
+	CurrentProject *string `json:"currentProject"`
 }
 
 var oslo = func() *time.Location {
@@ -74,7 +76,11 @@ func (s *Server) sessionBody(db DB, a *Actor) (sessionBody, error) {
 	if err != nil {
 		return sessionBody{}, err
 	}
-	return sessionBody{User: a, Permissions: permissionsOf(a.Role), LeadOf: lead, Preferences: p, Demo: s.demo, Today: osloDate(s.now()), Zone: zoneInfo(s.now())}, nil
+	cur, err := currentProjectKey(db, a)
+	if err != nil {
+		return sessionBody{}, err
+	}
+	return sessionBody{User: a, Permissions: permissionsOf(a.Role), LeadOf: lead, Preferences: p, Demo: s.demo, Today: osloDate(s.now()), Zone: zoneInfo(s.now()), CurrentProject: cur}, nil
 }
 
 // demoSession switches the signed-in caller to another demo user without a password (COMMON 1.5).

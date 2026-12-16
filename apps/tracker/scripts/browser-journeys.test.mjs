@@ -413,3 +413,41 @@ test('quick create: c opens the dialog from any page, Enter creates the issue an
   assert.equal(made.items[0].projectKey, 'WEB');
   assert.deepEqual(problems(page, refusals), []);
 });
+
+async function press(key, code, modifiers = 0) {
+  await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key, ...(modifiers ? {} : key === 'Enter' ? { text: '\r' } : { text: key }), windowsVirtualKeyCode: code, modifiers });
+  await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key, windowsVirtualKeyCode: code, modifiers });
+}
+
+test('J11 palette and keys: Ctrl+K finds an issue by its key first, assign ola sets the assignee, g b opens the board, ? lists the keys', { timeout: 120000 }, async () => {
+  const { cookie, issue } = await newIssue('J11 palette target');
+  await freshSession();
+  await signIn(page, server.url, people.mia);
+  await goto(page, `${server.url}/issues`);
+  await page.wait('!!document.querySelector("h1")', 'a page');
+  await press('k', 75, 2);
+  await page.wait('!!document.querySelector("#palette-input")', 'the palette');
+  await page.text('#palette-input', issue.key);
+  await page.wait(`(document.querySelector("[role=option]") || {}).textContent?.includes(${JSON.stringify(issue.key)})`, 'the exact key first');
+  await press('Enter', 13);
+  await page.wait(`location.pathname === "/issues/${issue.key}"`, 'the issue opened');
+  await page.wait('!!document.querySelector("#issue-status")', 'the side controls');
+  await press('k', 75, 2);
+  await page.wait('!!document.querySelector("#palette-input")', 'the palette again');
+  await page.text('#palette-input', 'assign ola');
+  await page.wait('(document.querySelector("[role=option]") || {}).textContent?.includes("Assign to Ola")', 'the assign item');
+  await press('Enter', 13);
+  const ola = (await api(server.url, cookie, 'GET', '/api/users')).body.items.find(u => u.email === 'ola@northwind.test');
+  for (let i = 0; i < 40; i++) {
+    if ((await api(server.url, cookie, 'GET', `/api/issues/${issue.id}`)).body.assigneeId === ola.id) break;
+    await new Promise(r => setTimeout(r, 250));
+  }
+  assert.equal((await api(server.url, cookie, 'GET', `/api/issues/${issue.id}`)).body.assigneeId, ola.id);
+  await page.evaluate('document.activeElement && document.activeElement.blur(); document.body.focus()');
+  await press('g', 71);
+  await press('b', 66);
+  await page.wait('location.pathname === "/board"', 'g b opens the board');
+  await press('?', 191);
+  await page.wait('document.body.innerText.includes("Tracker shortcuts")', 'the shortcut sheet');
+  assert.deepEqual(problems(page, refusals), []);
+});

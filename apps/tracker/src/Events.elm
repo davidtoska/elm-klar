@@ -5,6 +5,7 @@ module Events exposing
     , outs
     , projectsOuts
     , quickOuts
+    , searchOuts
     , sprintsOuts
     )
 
@@ -20,6 +21,7 @@ import Page.Board as Board
 import Page.IssueForm as IssueForm
 import Page.Projects as Projects
 import Page.QuickCreate as QuickCreate
+import Page.Search as Search
 import Page.Sprints as Sprints
 import Route exposing (ProjectsTarget(..), Route(..), SprintsTarget(..))
 
@@ -116,6 +118,19 @@ expiredOuts event =
     case event of
         Just _ ->
             [ SessionEnded ]
+
+        Nothing ->
+            []
+
+
+searchOuts : Maybe Search.Event -> List Out
+searchOuts event =
+    case event of
+        Just Search.Expired ->
+            [ SessionEnded ]
+
+        Just (Search.Address address) ->
+            [ ReplaceAddress address ]
 
         Nothing ->
             []

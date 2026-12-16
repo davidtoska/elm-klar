@@ -223,3 +223,15 @@ Wording changes: the 422 message and the 403 text of `Require` are klar's.
 - The `ConflictResolver` works well with `fieldWith` for choices and dates and `resolvedValue` on apply; "Use all yours" / "Use all theirs" and the automatic result for a field only one side changed are exactly what a form needs. It shows only the fields that differ.
 - A server bug found by the guest test: `POST /api/issues` accepted any project id from a guest (and a private project from a non-member). It now answers like a missing project, and a guest may send only project, type, title and description. `TestEditOwnIsLimitedToTheReportersText` assumed the old behaviour and now writes into SUP.
 - The global shortcut `c` lives in `Main.globalShortcuts` until S15's one list; `Modal.open ""` is used (no opener button exists for a key), marked with a klar-lint "verified" line.
+
+## S15 frame (shortcuts, palette, current project, search)
+
+- `Shortcut` has no `map`, so a list of the root's shortcuts and a list of a page's cannot be given to
+  `ShortcutHelp.view` together; the issue page's keys go in through `ShortcutHelp.extra`
+  (`Page.Issue.shortcutHints`). LIBRARY: a `Shortcut.map` would let the help sheet take one list.
+- `ListItem.view` takes a plain `String` label, so `Search.highlight` (which returns `Html`) can mark the
+  key in `ListItem.leading` but not the title; the search page highlights the key only.
+- `CommandPalette.query` is debounced 300 ms, so the items of a command word (`assign ola`) filter after
+  the pause; a browser test must wait for the first option to be the filtered one before Enter.
+- A person now always has a current project by fallback, so a new issue form opens with the project filled
+  in (C5 expects one error, not two).

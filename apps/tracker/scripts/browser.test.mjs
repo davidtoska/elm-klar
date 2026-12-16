@@ -387,7 +387,7 @@ test('C5 create: an empty form names its problems, a server-only rule lands on i
   await goto(page, server.url + '/issues/new');
   await page.wait('!!document.querySelector("#issue-save")', 'the issue form');
   await page.click('#issue-save');
-  await page.wait('document.querySelector("#issue-form").innerText.includes("The form has 2 errors")', 'the summary');
+  await page.wait('document.querySelector("#issue-form").innerText.includes("The form has 1 error")', 'the summary (the project is already the current one)');
   assert.equal(await page.evaluate('location.pathname'), '/issues/new', 'no navigation on an empty form');
   assert.ok((await page.evaluate('document.querySelector("#issue-form").innerText')).includes('Title: Required'), 'the summary names the title');
   assert.equal((await issuesWithTitle(cookie, 'C5')).total, 0);

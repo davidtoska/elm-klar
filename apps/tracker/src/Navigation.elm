@@ -1,4 +1,4 @@
-module Navigation exposing (Entry(..), entries, entryOf, home, routeAllowed)
+module Navigation exposing (Entry(..), currentProject, entries, entryOf, home, routeAllowed)
 
 {-| The side navigation: which entry a route belongs to, and which routes a person may open.
 -}
@@ -60,6 +60,9 @@ entryOf route =
 
         SettingsRoute ->
             Just EntrySettings
+
+        SearchRoute ->
+            Nothing
 
         NotFoundRoute ->
             Nothing
@@ -196,3 +199,43 @@ routeAllowed session route =
 
         _ ->
             True
+
+
+{-| The project a route works in: an issue of project `WEB` makes `WEB` the current project; any
+other route leaves it as it was.
+-}
+currentProject : Maybe String -> Route -> Maybe String
+currentProject current route =
+    case route of
+        IssueRoute key ->
+            projectOfKey key |> orElse current
+
+        EditIssueRoute key ->
+            projectOfKey key |> orElse current
+
+        _ ->
+            current
+
+
+projectOfKey : String -> Maybe String
+projectOfKey issueKey =
+    case String.split "-" issueKey of
+        [ project, number ] ->
+            if project /= "" && String.toInt number /= Nothing then
+                Just (String.toUpper project)
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+orElse : Maybe a -> Maybe a -> Maybe a
+orElse fallback first =
+    case first of
+        Just _ ->
+            first
+
+        Nothing ->
+            fallback

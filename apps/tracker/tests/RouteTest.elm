@@ -29,6 +29,7 @@ routes =
     , ( "/sprints/ID", SprintsRoute (SprintsDetail 3) )
     , ( "/sprints/ID/edit", SprintsRoute (SprintsEdit 3) )
     , ( "/settings", SettingsRoute )
+    , ( "/search", SearchRoute )
     ]
 
 

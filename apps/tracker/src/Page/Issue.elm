@@ -1,9 +1,13 @@
 module Page.Issue exposing
     ( Model
     , Msg
+    , assignMsg
+    , commands
     , init
     , isDirty
+    , moveMsg
     , overlays
+    , shortcutHints
     , subscriptions
     , update
     , view
@@ -115,6 +119,41 @@ init _ issueKey =
         , Task.attempt (\_ -> NoFocus) (Dom.focus "issue-page")
         ]
     )
+
+
+{-| What the command palette offers on this issue: its key, the people to assign it to and the
+statuses it may move to.
+-}
+commands : Model -> Maybe { key : String, people : List Api.User, moves : List { key : String, name : String } }
+commands model =
+    Remote.toMaybe model.detail
+        |> Maybe.map
+            (\d ->
+                { key = model.issueKey
+                , people = model.people
+                , moves =
+                    d.transitions
+                        |> List.filter (\tr -> tr.from == d.issue.status)
+                        |> List.map (\tr -> { key = tr.to, name = Types.statusNameOf d tr.to })
+                }
+            )
+
+
+{-| The keys of this page for the help sheet.
+-}
+shortcutHints : List { group : String, label : String, keys : Shortcut.Keys }
+shortcutHints =
+    List.map (\s -> { group = Shortcut.groupOf s, label = Shortcut.labelOf s, keys = Shortcut.keysOf s }) pageShortcuts
+
+
+assignMsg : Int -> Msg
+assignMsg =
+    Types.AssignTo
+
+
+moveMsg : String -> Msg
+moveMsg key =
+    Types.MoveTo (Workflow.MoveTo key)
 
 
 subscriptions : Model -> Sub Msg
@@ -368,6 +407,22 @@ update ctx msg model =
 
                         Nothing ->
                             ( model, Cmd.none )
+                )
+                |> withNone
+
+        AssignTo id ->
+            withDetail model
+                (\d ->
+                    if Just id == d.issue.assigneeId then
+                        ( model, Cmd.none )
+
+                    else
+                        send ctx
+                            { field = "assigneeId"
+                            , value = E.int id
+                            , text = List.filter (\u -> u.id == id) model.people |> List.head |> Maybe.map .name |> Maybe.withDefault ""
+                            }
+                            { model | assignee = Select.setValue (Just id) model.assignee }
                 )
                 |> withNone
 

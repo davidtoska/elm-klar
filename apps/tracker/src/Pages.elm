@@ -12,6 +12,7 @@ import Page.IssueForm as IssueForm
 import Page.Issues as Issues
 import Page.Logs as Logs
 import Page.Projects as Projects
+import Page.Search as Search
 import Page.Sprints as Sprints
 
 
@@ -24,6 +25,7 @@ type alias Pages =
     , board : Maybe Board.Model
     , dashboard : Maybe Dashboard.Model
     , logs : Maybe Logs.Model
+    , search : Maybe Search.Model
     }
 
 
@@ -37,4 +39,5 @@ none =
     , board = Nothing
     , dashboard = Nothing
     , logs = Nothing
+    , search = Nothing
     }

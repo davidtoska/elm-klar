@@ -138,6 +138,7 @@ type Msg
     | EpicsReply Int (Result Failure (Page Issue))
     | LabelsReply Int (Result Failure ProjectDetail)
     | MoveTo Workflow.Event
+    | AssignTo Int
     | Saved Int Change (Result Failure ( IssueDetail, List String ))
     | Conflicted Int Change IssueDetail
     | Retry String

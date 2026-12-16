@@ -10,6 +10,7 @@ import Browser
 import Browser.Navigation as Nav
 import Context exposing (Context, Out(..))
 import Copy
+import Copy.Frame as CopyFrame
 import Events
 import Html exposing (Html)
 import Json.Decode as D
@@ -25,6 +26,7 @@ import Klar.Menu as Menu
 import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Shortcut as Shortcut
+import Klar.ShortcutHelp as ShortcutHelp
 import Klar.SideNav as SideNav
 import Klar.Spinner as Spinner
 import Klar.Theme as Theme
@@ -38,12 +40,15 @@ import Page.Logs as Logs
 import Page.NotFound as NotFound
 import Page.Projects as Projects
 import Page.QuickCreate as QuickCreate
+import Page.Search as Search
 import Page.Settings as PageSettings
 import Page.SignIn as SignIn
 import Page.Sprints as Sprints
 import Pages exposing (Pages)
+import Palette
 import Preferences
 import Route exposing (ProjectsTarget(..), Route(..), SprintsTarget(..))
+import Shortcuts exposing (Target(..))
 import Time
 import Url exposing (Url)
 import UserMenu
@@ -80,6 +85,9 @@ type alias Model =
     , draft : Maybe ( String, E.Value )
     , quick : QuickCreate.Model
     , shortcuts : Shortcut.State
+    , palette : Palette.Model
+    , help : ShortcutHelp.State
+    , recent : List String
     }
 
 
@@ -100,6 +108,15 @@ type Msg
     | QuickMsg QuickCreate.Msg
     | ShortcutMsg Shortcut.Msg
     | OpenQuick
+    | OpenPalette
+    | OpenHelp
+    | PaletteMsg Palette.Msg
+    | HelpMsg ShortcutHelp.Msg
+    | GoTarget Target
+    | FocusSearch
+    | SearchMsg Search.Msg
+    | ProjectStored (Result Failure ())
+    | NoOp
     | ProjectsMsg Projects.Msg
     | SprintsMsg Sprints.Msg
     | BoardMsg Board.Msg
@@ -127,7 +144,7 @@ subscriptions : Model -> Sub Msg
 subscriptions model =
     Sub.batch
         [ Time.every 60000 Tick
-        , Shortcut.subscription ShortcutMsg globalShortcuts model.shortcuts
+        , Shortcut.subscription ShortcutMsg (shortcutsOf model) model.shortcuts
         , case ( model.route, model.pages.issue ) of
             ( IssueRoute _, Just page ) ->
                 Sub.map IssueMsg (Issue.subscriptions page)
@@ -137,11 +154,12 @@ subscriptions model =
         ]
 
 
-{-| The shortcuts of every page (the issue page adds its own). S15 moves them into one list.
+{-| The one list of the keys of the frame (`Shortcuts.all`); the issue page adds its own.
 -}
-globalShortcuts : List (Shortcut.Shortcut Msg)
-globalShortcuts =
-    [ Shortcut.shortcut (Shortcut.char 'c') "Global" "Create an issue" OpenQuick ]
+shortcutsOf : Model -> List (Shortcut.Shortcut Msg)
+shortcutsOf model =
+    Shortcuts.all (localeOf model)
+        { palette = OpenPalette, help = OpenHelp, create = OpenQuick, search = FocusSearch, go = GoTarget }
 
 
 seedOf : D.Value -> String
@@ -175,6 +193,9 @@ init flags url key =
       , draft = Nothing
       , quick = QuickCreate.init (seedOf flags ++ "-quick")
       , shortcuts = Shortcut.init
+      , palette = Palette.init
+      , help = ShortcutHelp.init "shortcut-help"
+      , recent = []
       }
     , Cmd.batch [ Api.getIn (languageOf settings) "session" Api.sessionDecoder SessionReply, Cmd.map SignInMsg signInCmd ]
     )
@@ -296,6 +317,9 @@ enterRoute model0 =
 
         ActivityRoute ->
             into LogsMsg (\p s -> { s | logs = Just p }) model (Logs.init Logs.Feed)
+
+        SearchRoute ->
+            into SearchMsg (\p s -> { s | search = Just p }) model (Search.init ctx)
 
         SettingsRoute ->
             ( model, Cmd.none )
@@ -456,7 +480,7 @@ update msg model =
         ShortcutMsg inner ->
             let
                 ( shortcuts, fired ) =
-                    Shortcut.update globalShortcuts inner model.shortcuts
+                    Shortcut.update (shortcutsOf model) inner model.shortcuts
             in
             case fired of
                 Just next ->
@@ -475,6 +499,61 @@ update msg model =
 
             else
                 ( model, Cmd.none )
+
+        OpenPalette ->
+            if sessionOf model == Nothing then
+                ( model, Cmd.none )
+
+            else
+                let
+                    ( palette, cmd ) =
+                        Palette.open model.palette
+                in
+                ( { model | palette = palette }, Cmd.map PaletteMsg cmd )
+
+        OpenHelp ->
+            let
+                ( help, cmd ) =
+                    ShortcutHelp.open "" model.help
+            in
+            ( { model | help = help }, Cmd.map HelpMsg cmd )
+
+        HelpMsg inner ->
+            let
+                ( help, cmd ) =
+                    ShortcutHelp.update inner model.help
+            in
+            ( { model | help = help }, Cmd.map HelpMsg cmd )
+
+        PaletteMsg inner ->
+            let
+                ( palette, cmd, picked ) =
+                    Palette.update (context model) inner model.palette
+
+                moved =
+                    { model | palette = palette }
+            in
+            case picked of
+                Just choice ->
+                    choose choice moved |> Tuple.mapSecond (\c -> Cmd.batch [ Cmd.map PaletteMsg cmd, c ])
+
+                Nothing ->
+                    ( moved, Cmd.map PaletteMsg cmd )
+
+        GoTarget target ->
+            ( model, Nav.pushUrl model.key (Route.href (routeOfTarget model target)) )
+
+        FocusSearch ->
+            ( model, Klar.focus (Shortcuts.searchBoxOf model.route) NoOp )
+
+        SearchMsg inner ->
+            step .search (\p s -> { s | search = Just p }) SearchMsg (\ctx i p -> Events.outs Search.update ctx i p Events.searchOuts) inner model
+
+        ProjectStored _ ->
+            ( model, Cmd.none )
+
+        NoOp ->
+            ( model, Cmd.none )
 
         ProjectsMsg inner ->
             step .projects (\p s -> { s | projects = Just p }) ProjectsMsg (\ctx i p -> Events.outs Projects.update ctx i p Events.projectsOuts) inner model
@@ -519,7 +598,7 @@ enterAddress : Url -> Model -> AppShell.State Entry -> Cmd Msg -> ( Model, Cmd M
 enterAddress url model shell shellCmd =
     let
         moved =
-            withNav { model | route = Route.parse url, query = Maybe.withDefault "" url.query, shell = shell, listKeys = listKeysAfter model (Route.parse url) }
+            withNav { model | recent = recentAfter model (Route.parse url), route = Route.parse url, query = Maybe.withDefault "" url.query, shell = shell, listKeys = listKeysAfter model (Route.parse url) }
 
         ( entered, enterCmd ) =
             if sessionOf model == Nothing then
@@ -527,6 +606,9 @@ enterAddress url model shell shellCmd =
 
             else
                 case ( model.route, moved.route, model.pages.issues ) of
+                    ( SearchRoute, SearchRoute, Just _ ) ->
+                        ( moved, Cmd.none )
+
                     ( BacklogRoute, BacklogRoute, Just _ ) ->
                         -- Only the query of the list changed: the list reads it, the page stays.
                         step .issues (\p s -> { s | issues = Just p }) IssuesMsg Issues.update (Issues.addressChanged moved.query) moved
@@ -534,7 +616,7 @@ enterAddress url model shell shellCmd =
                     _ ->
                         enterRoute (clearPages moved)
     in
-    ( entered, Cmd.batch [ shellCmd, enterCmd ] )
+    trackProject entered |> Tuple.mapSecond (\c -> Cmd.batch [ shellCmd, enterCmd, c ])
 
 
 {-| Tell the guard whether the issue page holds unsaved work.
@@ -616,6 +698,9 @@ carryOut requests model =
 
                 SessionEnded ->
                     ( endSession m, cmd )
+
+                ReplaceAddress address ->
+                    ( m, Cmd.batch [ cmd, Nav.replaceUrl m.key address ] )
 
                 KeepDraft saved ->
                     ( { m | draft = Just ( Route.href m.route, saved ) }, cmd )
@@ -724,7 +809,7 @@ appView ctx model session =
         , AppShell.pageTitle (Route.title l model.route)
         , AppShell.contentMaxWidth 1600
         , AppShell.overlays (overlaysOf ctx model)
-        , AppShell.shortcuts (Shortcut.listen ShortcutMsg globalShortcuts model.shortcuts)
+        , AppShell.shortcuts (Shortcut.listen ShortcutMsg (shortcutsOf model) model.shortcuts)
         , AppShell.actions
             [ UserMenu.languageButton model.settings (PageSettings.SetLocale >> SettingsMsg)
             , Button.view [ Button.ghost, Button.small, Button.onClick SignOut, Button.settings model.settings ] (Copy.signOut l)
@@ -781,6 +866,9 @@ pageView ctx model =
         BoardRoute ->
             pageOr pages.board (Board.view ctx.settings (ctx.can "board.move") >> Html.map BoardMsg)
 
+        SearchRoute ->
+            pageOr pages.search (Search.view ctx >> Html.map SearchMsg)
+
         SettingsRoute ->
             Html.map SettingsMsg (PageSettings.view ctx)
 
@@ -802,6 +890,8 @@ overlaysOf : Context -> Model -> List (Overlay Msg)
 overlaysOf ctx model =
     LeaveGuard.view GuardMsg [ LeaveGuard.settings ctx.settings ] model.guard
         :: Overlay.map QuickMsg (QuickCreate.overlay ctx model.quick)
+        :: Overlay.map PaletteMsg (Palette.overlay ctx (paletteInput model) model.palette)
+        :: ShortcutHelp.view HelpMsg [ ShortcutHelp.title (CopyFrame.commandsHelp (localeOf model)), ShortcutHelp.settings ctx.settings, ShortcutHelp.extra (issueKeys model) ] (shortcutsOf model) model.help
         :: pageOverlays ctx model
 
 
@@ -834,3 +924,144 @@ userMenuView model session =
         session
         model.signIn.demoUsers
         model.userMenu
+
+
+{-| What the palette needs of the page behind it.
+-}
+paletteInput : Model -> Palette.Input
+paletteInput model =
+    { allowed = \route -> Maybe.map (\session -> Navigation.routeAllowed session route) (sessionOf model) |> Maybe.withDefault False
+    , issue =
+        case ( model.route, model.pages.issue ) of
+            ( IssueRoute _, Just page ) ->
+                Issue.commands page
+
+            _ ->
+                Nothing
+    , recent = model.recent
+    }
+
+
+{-| The keys of the issue page, for the help sheet only while an issue is open.
+-}
+issueKeys : Model -> List { group : String, label : String, keys : Shortcut.Keys }
+issueKeys model =
+    case model.route of
+        IssueRoute _ ->
+            Issue.shortcutHints
+
+        _ ->
+            []
+
+
+{-| Where a `g` sequence goes: the project-bound ones need a current project, else the projects.
+-}
+routeOfTarget : Model -> Target -> Route
+routeOfTarget model target =
+    let
+        withProject route =
+            case (context model).currentProject of
+                Just _ ->
+                    route
+
+                Nothing ->
+                    ProjectsRoute ProjectsListing
+    in
+    case target of
+        Dashboard ->
+            Maybe.map Navigation.home (sessionOf model) |> Maybe.withDefault DashboardRoute
+
+        Backlog ->
+            BacklogRoute
+
+        Board ->
+            withProject BoardRoute
+
+        Sprints ->
+            withProject (SprintsRoute SprintsListing)
+
+        Projects ->
+            ProjectsRoute ProjectsListing
+
+        Activity ->
+            ActivityRoute
+
+        Audit ->
+            AuditRoute
+
+
+{-| What a pick in the palette does.
+-}
+choose : Palette.Choice -> Model -> ( Model, Cmd Msg )
+choose choice model =
+    case choice of
+        Palette.GoRoute route ->
+            ( model, Nav.pushUrl model.key (Route.href route) )
+
+        Palette.GoTarget target ->
+            update (GoTarget target) model
+
+        Palette.Create ->
+            update OpenQuick model
+
+        Palette.Help ->
+            update OpenHelp model
+
+        Palette.SeeAll text ->
+            ( model, Nav.pushUrl model.key (Route.href SearchRoute ++ "?q=" ++ Url.percentEncode text) )
+
+        Palette.OnIssue inner ->
+            update (IssueMsg inner) model
+
+        Palette.Switch key ->
+            let
+                session =
+                    Maybe.map (\x -> { x | currentProject = Just key }) (sessionOf model)
+            in
+            ( { model | session = Maybe.map SignedIn session |> Maybe.withDefault model.session }
+            , Cmd.batch
+                [ storeProject model key
+                , Nav.pushUrl model.key (Route.href BoardRoute)
+                ]
+            )
+
+
+storeProject : Model -> String -> Cmd Msg
+storeProject model key =
+    Api.send
+        { method = "PUT", path = "session/project", body = Just (E.object [ ( "project", E.string key ) ]), key = Just (model.seed ++ "-proj" ++ String.fromInt model.sequence ++ key) }
+        (D.succeed ())
+        ProjectStored
+
+
+{-| The last issues opened, newest first.
+-}
+recentAfter : Model -> Route -> List String
+recentAfter model route =
+    case route of
+        IssueRoute key ->
+            key :: List.filter (\k -> k /= key) model.recent |> List.take 5
+
+        _ ->
+            model.recent
+
+
+{-| A project route for another project than the current one makes it current, here and on the server.
+-}
+trackProject : Model -> ( Model, Cmd Msg )
+trackProject model =
+    case sessionOf model of
+        Just session ->
+            case Navigation.currentProject session.currentProject model.route of
+                Just key ->
+                    if Just key /= session.currentProject then
+                        ( { model | session = SignedIn { session | currentProject = Just key } }, storeProject model key )
+
+                    else
+                        ( model, Cmd.none )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        Nothing ->
+            ( model, Cmd.none )

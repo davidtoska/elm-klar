@@ -13,6 +13,7 @@ projects and sprints screens live here so that the router does not import its pa
 -}
 
 import Copy
+import Copy.Frame as CopyFrame
 import CopyReports
 import Klar.Locale exposing (Locale)
 import Url exposing (Url)
@@ -45,6 +46,7 @@ type Route
     | ProjectsRoute ProjectsTarget
     | SprintsRoute SprintsTarget
     | SettingsRoute
+    | SearchRoute
     | NotFoundRoute
 
 
@@ -69,6 +71,7 @@ parser =
         , Parser.map (\id -> SprintsRoute (SprintsEdit id)) (Parser.s "sprints" </> Parser.int </> Parser.s "edit")
         , Parser.map (\id -> SprintsRoute (SprintsDetail id)) (Parser.s "sprints" </> Parser.int)
         , Parser.map SettingsRoute (Parser.s "settings")
+        , Parser.map SearchRoute (Parser.s "search")
         ]
 
 
@@ -131,6 +134,9 @@ href route =
         SettingsRoute ->
             "/settings"
 
+        SearchRoute ->
+            "/search"
+
         NotFoundRoute ->
             "/not-found"
 
@@ -172,6 +178,9 @@ title l route =
 
         SettingsRoute ->
             Copy.settings l
+
+        SearchRoute ->
+            CopyFrame.searchTitle l
 
         NotFoundRoute ->
             Copy.notFound l
