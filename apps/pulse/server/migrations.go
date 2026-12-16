@@ -90,4 +90,33 @@ CREATE INDEX logs_trace ON logs(trace_id) WHERE trace_id IS NOT NULL;
 CREATE INDEX logs_fingerprint ON logs(fingerprint) WHERE fingerprint IS NOT NULL;
 CREATE TABLE log_rollup(bucket INTEGER NOT NULL, service_id INTEGER NOT NULL, level INTEGER NOT NULL, n INTEGER NOT NULL,
   PRIMARY KEY(bucket, service_id, level)) WITHOUT ROWID;`},
+	{5, "alerting", `
+CREATE TABLE alert_rules(id INTEGER PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+  team_id INTEGER NOT NULL REFERENCES teams(id), level TEXT NOT NULL CHECK(level IN('critical','warning','info')),
+  scope_json TEXT NOT NULL CHECK(json_valid(scope_json)), condition_json TEXT NOT NULL CHECK(json_valid(condition_json)),
+  agg TEXT NOT NULL CHECK(agg IN('avg','max','min','last')), window_minutes INTEGER NOT NULL CHECK(window_minutes IN(1,5,15,60)),
+  for_minutes INTEGER NOT NULL CHECK(for_minutes BETWEEN 0 AND 60), recover_minutes INTEGER NOT NULL DEFAULT 5 CHECK(recover_minutes BETWEEN 0 AND 30),
+  no_data TEXT NOT NULL DEFAULT 'ok' CHECK(no_data IN('ok','alert')), action TEXT NOT NULL CHECK(action IN('none','notify','page')),
+  incident_severity TEXT CHECK(incident_severity IN('sev1','sev2','sev3','sev4')), runbook_md TEXT NOT NULL DEFAULT '',
+  enabled INTEGER NOT NULL DEFAULT 1, version INTEGER NOT NULL DEFAULT 1, created_by INTEGER NOT NULL REFERENCES users(id),
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE INDEX alert_rules_team ON alert_rules(team_id);
+CREATE INDEX alert_rules_enabled ON alert_rules(enabled);
+CREATE INDEX alert_rules_name ON alert_rules(name);
+CREATE TABLE alert_states(rule_id INTEGER NOT NULL REFERENCES alert_rules(id), service_id INTEGER NOT NULL REFERENCES services(id),
+  state TEXT NOT NULL CHECK(state IN('ok','pending','firing','silenced')), since TEXT NOT NULL, clear_since TEXT,
+  values_json TEXT NOT NULL DEFAULT '{}', PRIMARY KEY(rule_id, service_id)) WITHOUT ROWID;
+CREATE INDEX alert_states_state ON alert_states(state);
+CREATE TABLE alert_events(id INTEGER PRIMARY KEY, rule_id INTEGER NOT NULL REFERENCES alert_rules(id),
+  service_id INTEGER NOT NULL REFERENCES services(id), from_state TEXT NOT NULL, to_state TEXT NOT NULL, at TEXT NOT NULL,
+  values_json TEXT NOT NULL DEFAULT '{}', incident_id INTEGER, acked_by INTEGER REFERENCES users(id), acked_at TEXT);
+CREATE INDEX alert_events_at ON alert_events(at, id);
+CREATE INDEX alert_events_rule ON alert_events(rule_id, at);
+CREATE INDEX alert_events_service ON alert_events(service_id, at);
+CREATE INDEX alert_events_ack ON alert_events(to_state, acked_at);
+CREATE TABLE silences(id INTEGER PRIMARY KEY, name TEXT NOT NULL, scope_json TEXT NOT NULL CHECK(json_valid(scope_json)),
+  rule_id INTEGER REFERENCES alert_rules(id), starts_at TEXT NOT NULL, ends_at TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '',
+  on_status_page INTEGER NOT NULL DEFAULT 0, status_post_id INTEGER, created_by INTEGER NOT NULL REFERENCES users(id),
+  version INTEGER NOT NULL DEFAULT 1);
+CREATE INDEX silences_ends ON silences(ends_at);`},
 }

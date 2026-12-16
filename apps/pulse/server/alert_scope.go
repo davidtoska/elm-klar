@@ -1,0 +1,85 @@
+package main
+
+import "time"
+
+// The two whitelists of an alert rule (plan 5.3) and the helpers that ask a scope which services it
+// holds. Shared by the evaluator, the rule routes, the silences and the seed.
+
+// conditionFields are the fields a rule's condition may name (plan 5.3). The two burn rates join in X12.
+var conditionFields = map[string]ruleField{
+	"error_rate":  {kind: kindNumber},
+	"latency_p50": {kind: kindNumber},
+	"latency_p95": {kind: kindNumber},
+	"requests":    {kind: kindNumber},
+	"cpu":         {kind: kindNumber},
+	"memory":      {kind: kindNumber},
+	"saturation":  {kind: kindNumber},
+}
+
+// scopeFields are the fields a scope may name: the service whitelist without the status column.
+var scopeFields = map[string]ruleField{
+	"service": serviceFields["service"], "team": serviceFields["team"], "tier": serviceFields["tier"],
+	"kind": serviceFields["kind"], "tag": serviceFields["tag"],
+}
+
+const scopeFrom = `services s JOIN teams t ON t.id=s.team_id`
+
+// completeConditions counts the conditions of a rule that have their operands; a scope or a condition
+// with none says nothing and is refused when saved.
+func (n *ruleNode) completeConditions() int {
+	if n.Type == "condition" {
+		if n.complete() {
+			return 1
+		}
+		return 0
+	}
+	total := 0
+	for _, ch := range n.Children {
+		if ch != nil {
+			total += ch.completeConditions()
+		}
+	}
+	return total
+}
+
+// referenced lists the condition fields a rule uses, once each, in the order they appear.
+func (n *ruleNode) referenced(into *[]string) {
+	if n.Type == "condition" {
+		if n.complete() && !contains(*into, n.Field) {
+			*into = append(*into, n.Field)
+		}
+		return
+	}
+	for _, ch := range n.Children {
+		if ch != nil {
+			ch.referenced(into)
+		}
+	}
+}
+
+// scopeServices returns the ids of the live services a scope holds, in id order. extra is an SQL
+// condition of the caller's own (never request text), with its arguments.
+func scopeServices(db DB, scope *ruleNode, extra string, args ...any) ([]int64, error) {
+	if scope.completeConditions() == 0 {
+		return nil, nil
+	}
+	cond, cargs := scope.toSQL(scopeFields, time.Time{})
+	q := `SELECT s.id FROM ` + scopeFrom + ` WHERE s.archived_at IS NULL AND (` + cond + `)`
+	if extra != "" {
+		q += " AND " + extra
+	}
+	rows, err := db.Query(q+` ORDER BY s.id`, append(cargs, args...)...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []int64
+	for rows.Next() {
+		var id int64
+		if err = rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}

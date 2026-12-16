@@ -118,7 +118,7 @@ func (s *Server) getTile(c *Ctx) (any, error) {
 	case "incidents":
 		return map[string]any{"name": name, "value": 0, "bySeverity": map[string]int{"sev1": 0, "sev2": 0, "sev3": 0}}, nil
 	case "alerts":
-		return map[string]any{"name": name, "value": 0}, nil
+		return alertTile(c.db)
 	case "errorRate":
 		d, err := tilePoints(c, `'errors','requests'`, false, false)
 		if err != nil {

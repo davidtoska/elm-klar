@@ -51,7 +51,9 @@ Support and Finance (Emma, Thomas) are departments, not engineering teams: they 
 - Messages are written in both languages where they are made (`c.say(en, nb)`).
 - Preferences: one JSON object `{"locale","mode","density"}` per user, `PUT /preferences`.
 
-## Data model (migrations 1 `foundation`, 2 `catalogue`, 3 `telemetry`, 4 `logs`)
+## Data model (migrations 1 `foundation`, 2 `catalogue`, 3 `telemetry`, 4 `logs`, 5 `alerting`)
+
+Migration 5 (S11): `alert_rules(id, name, description, team_id, level, scope_json, condition_json, agg, window_minutes, for_minutes, recover_minutes, no_data, action, incident_severity, runbook_md, enabled, version, created_by, created_at, updated_at)`, `alert_states(rule_id, service_id, state ok|pending|firing|silenced, since, clear_since, values_json)`, `alert_events(id, rule_id, service_id, from_state, to_state, at, values_json, incident_id, acked_by, acked_at)` (one row per transition into or out of `firing`), `silences(id, name, scope_json, rule_id NULL, starts_at, ends_at, reason, on_status_page, status_post_id, created_by, version)`.
 
 Migration 3: `metric_series(id, service_id, metric, unit)`, `metric_points(series_id, tier 60|3600, ts, value, peak)` WITHOUT ROWID, `fault_episodes(id, service_id, kind, cause, magnitude, started_at, planned_end, ended_at, deploy_id, injected_by, scenario)`.
 
@@ -82,6 +84,11 @@ Later slices add their migrations at the end of the list (telemetry S6, ...).
 | `POST /api/services`, `PUT /api/services/{key}` (needs `version`; body `teamKey`, `tags`, `dependsOn[{key,mode,critical}]`) | `service.edit` + `ownsTeam` |
 | `DELETE /api/services/{key}` (archive, 204) | `service.archive` |
 | `GET /api/services/{key}/dependencies`, `/impact`, `/deploys` | `service.read` |
+| `GET /api/alerts` (firing; `level`, `service`, `acked`, `q`; sort level, at, service, rule), `POST /api/alerts/{eventId}/ack` (409 `alreadyAcknowledged`, `notFiring`), `POST /api/alerts/unack {eventId}` (the same person, 10 s; 409 `tooLate`, `notAcknowledged`) | `alert.read`; `alert.ack` |
+| `GET /api/alert-rules` (`level`, `action`, `team`, `enabled`, `q`, `service=<key>`), `/alert-rules/{id}` (with `states` per service and the trail), `/alert-rules/{id}/events` | `alert.read` |
+| `POST /api/alert-rules`, `PUT /api/alert-rules/{id}`, `PATCH /api/alert-rules/{id}/enabled`, `DELETE /api/alert-rules/{id}` (204; 409 `inUse` while a live silence names it) | `alert.edit` + `ownsTeam` |
+| `GET /api/silences` (`state=active,scheduled,ended`, `q`) | `alert.read` |
+| `POST /api/silences`, `PUT /api/silences/{id}`, `POST /api/silences/{id}/end` | `alert.silence` |
 
 Decisions of S3 (14 Dec): the list filter is `rule=` only (D4). `openIncidents` is 0 until S16.
 Decisions of S6 (15 Dec): `errorRate` and `p95` are the last 60 minute points (summed errors over summed
@@ -91,8 +98,9 @@ buckets of 30 and 90 day ranges are UTC days. The model fills ticks the table la
 (24 h of minutes, 90 d of hours); `compare` is always computed from the model. Telemetry seed: 7 series per
 service, tier 60 and 3600 (small: 60 + 48 points, full: 1 440 + 2 160), 14 / 1 830 fault episodes of which five are
 the script of plan 3.4 (the four deploy-linked ones match `scriptedDeploys`); random episodes keep out of the last 26 hours. Seeded
-service statuses other than `operational` are placeholders for the evaluator of S11. Open incidents
+service statuses are derived since S11 (below). Open incidents
 are looked up in the tables `incidents` and `incident_services` when S16 creates them (nothing is open before).
+Decisions of S11 (16 Dec): the evaluator (`evaluate.go`, step 4 of the tick, also once at the end of `catchUp`) reads the last 60 minute points once, truncates the clock to the minute and moves each (rule, service) pair through ok, pending, firing and silenced. `error_rate` is summed errors over summed requests of the window; the other fields use `agg`; a field with no point (or a rate over zero requests) is no data, which follows the rule's `no_data` (`ok` reads as the condition being false, `alert` as true). Firing needs `for_minutes` of holding (0 fires at once); leaving firing needs `recover_minutes` of the condition being false in a row. A silence covering the pair makes it `silenced` and writes no event, except that a firing alert that becomes silenced writes one event out of firing. When a silence ends the pair starts again from ok. A rule that is disabled, deleted or whose scope no longer holds a service has its states removed (an event out of firing is written first). `service_status` is derived after every pass (maintenance while a silence with `on_status_page` covers the service, else outage for a firing critical rule, degraded for a firing warning rule, else operational) and a row changes only when its status does; the tick never touches `services.version` or `alert_rules.version` (rule V). Scope whitelist: `service`, `team`, `tier`, `kind`, `tag`; condition whitelist: `error_rate`, `latency_p50`, `latency_p95`, `requests`, `cpu`, `memory`, `saturation`; a scope or condition with no complete condition, or a scope that matches no service now, is 422 on `scope` or `condition`. A rule that pages needs `incidentSeverity`. Acknowledging an alert (S11) only marks its newest firing event; from S16 an alert with action `page` is acknowledged through its incident. The seed (area 5 `alerts`) writes the catalogue of plan 3.4 (46 rules in the full seed, the 8 starred in the small one, rule 12 with the 120-character name), four silences (one ended yesterday, one planned, one active on `legacy-batch` and `task-queue` that is on the status page, one ended a week ago), then replays the evaluator over the last three hours (the small seed's 60 stored minutes) and derives the service status.
 `GET /api/session` answers `user` (with `teams`), `permissions`, `preferences`, `demo`, `now`
 (Unix ms), `zone {name, offsets[{at, minutes}]}` (UTC offsets from 400 days before to 400 days
 after now, so the client needs no time zone database) and `teams` (every team with members).

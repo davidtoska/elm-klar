@@ -17,7 +17,7 @@ type seedService struct {
 	team, language  string
 	small           bool
 	tags            string // comma separated, besides the language
-	status          string // anything but operational is a placeholder until the evaluator of S11 derives it
+	status          string // a placeholder: the alerts area (S11) replays the evaluator and overwrites it
 	deps            string
 	description     string
 }

@@ -1,0 +1,253 @@
+package main
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"time"
+	"unicode/utf8"
+)
+
+// Silences (plan 3.2, 6.1): planned work. While one covers a (rule, service) pair the alert is
+// silenced, which writes no event and pages nobody. Fourteen days at most. The maintenance post of a
+// silence that is on the status page arrives with S21.
+
+const maxSilence = 14 * 24 * time.Hour
+
+type silenceBody struct {
+	Name         string          `json:"name"`
+	Scope        json.RawMessage `json:"scope"`
+	RuleID       *int64          `json:"ruleId"`
+	StartsAt     int64           `json:"startsAt"`
+	EndsAt       int64           `json:"endsAt"`
+	Reason       string          `json:"reason"`
+	OnStatusPage bool            `json:"onStatusPage"`
+	Version      int             `json:"version"`
+}
+
+type silenceRow struct {
+	ID           int64           `json:"id"`
+	Name         string          `json:"name"`
+	Scope        json.RawMessage `json:"scope"`
+	RuleID       *int64          `json:"ruleId"`
+	RuleName     string          `json:"ruleName"`
+	StartsAt     int64           `json:"startsAt"`
+	EndsAt       int64           `json:"endsAt"`
+	Reason       string          `json:"reason"`
+	OnStatusPage bool            `json:"onStatusPage"`
+	CreatedBy    string          `json:"createdBy"`
+	Version      int             `json:"version"`
+	State        string          `json:"state"`
+	Services     int             `json:"services"`
+}
+
+const silenceFrom = `silences x LEFT JOIN alert_rules r ON r.id=x.rule_id JOIN users u ON u.id=x.created_by`
+const silenceColumns = `x.id,x.name,x.scope_json,x.rule_id,COALESCE(r.name,''),x.starts_at,x.ends_at,x.reason,x.on_status_page,u.name,x.version`
+
+func (c *Ctx) scanSilence(rows interface{ Scan(...any) error }) (silenceRow, error) {
+	var s silenceRow
+	var scope, starts, ends string
+	var rule sql.NullInt64
+	err := rows.Scan(&s.ID, &s.Name, &scope, &rule, &s.RuleName, &starts, &ends, &s.Reason, &s.OnStatusPage, &s.CreatedBy, &s.Version)
+	s.Scope = json.RawMessage(scope)
+	if rule.Valid {
+		s.RuleID = &rule.Int64
+	}
+	s.StartsAt, s.EndsAt = stampMillis(starts), stampMillis(ends)
+	now := c.now().UnixMilli()
+	switch {
+	case s.EndsAt <= now:
+		s.State = "ended"
+	case s.StartsAt > now:
+		s.State = "scheduled"
+	default:
+		s.State = "active"
+	}
+	if n, e := parseRule(scope); e == nil {
+		ids, _ := scopeServices(c.db, n, "")
+		s.Services = len(ids)
+	}
+	return s, err
+}
+
+func (c *Ctx) loadSilence(id int64) (silenceRow, error) {
+	s, err := c.scanSilence(c.db.QueryRow(`SELECT `+silenceColumns+` FROM `+silenceFrom+` WHERE x.id=?`, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return s, c.notFound()
+	}
+	return s, err
+}
+
+func (s *Server) listSilences(c *Ctx) (any, error) {
+	l := &listSpec{
+		columns: silenceColumns, from: silenceFrom, primaryKey: "x.id",
+		sorts:       map[string]string{"name": "x.name COLLATE NOCASE", "startsAt": "x.starts_at", "endsAt": "x.ends_at"},
+		defaultSort: "startsAt", defaultDir: "desc",
+	}
+	now := stamp(c.now())
+	var parts []string
+	var args []any
+	for _, st := range c.csvParam(l, "state", "active", "scheduled", "ended") {
+		switch st {
+		case "active":
+			parts = append(parts, "(x.starts_at<=? AND x.ends_at>?)")
+			args = append(args, now, now)
+		case "scheduled":
+			parts = append(parts, "x.starts_at>?")
+			args = append(args, now)
+		case "ended":
+			parts = append(parts, "x.ends_at<=?")
+			args = append(args, now)
+		}
+	}
+	if len(parts) > 0 {
+		cond := parts[0]
+		for _, p := range parts[1:] {
+			cond += " OR " + p
+		}
+		l.and("("+cond+")", args...)
+	}
+	l.like(c.q("q"), "x.name", "x.reason")
+	return c.paged(l, func(rows *sql.Rows) (any, error) { return c.scanSilence(rows) })
+}
+
+type silenceChecked struct {
+	scope      string
+	start, end time.Time
+	rule       any
+}
+
+func (c *Ctx) checkSilence(b *silenceBody) (*silenceChecked, error) {
+	f := map[string]string{}
+	out := &silenceChecked{}
+	b.Name = trimSpace(b.Name)
+	if n := utf8.RuneCountInString(b.Name); n < 1 || n > 120 {
+		f["name"] = c.say("Enter a name of 1 to 120 characters.", "Skriv et navn på 1 til 120 tegn.")
+	}
+	if utf8.RuneCountInString(b.Reason) > 1000 {
+		f["reason"] = c.say("Use at most 1000 characters.", "Bruk høyst 1000 tegn.")
+	}
+	if problem := c.checkRuleJSON(b.Scope, scopeFields, true); problem != "" {
+		f["scope"] = problem
+	} else {
+		out.scope = compactJSON(b.Scope)
+	}
+	if b.RuleID != nil {
+		var one int
+		if err := c.db.QueryRow(`SELECT 1 FROM alert_rules WHERE id=?`, *b.RuleID).Scan(&one); err != nil {
+			f["ruleId"] = c.say("No such rule.", "Ingen slik regel.")
+		} else {
+			out.rule = *b.RuleID
+		}
+	}
+	if b.StartsAt <= 0 {
+		f["startsAt"] = c.say("Choose when it starts.", "Velg når den starter.")
+	}
+	if b.EndsAt <= 0 {
+		f["endsAt"] = c.say("Choose when it ends.", "Velg når den slutter.")
+	}
+	if b.StartsAt > 0 && b.EndsAt > 0 {
+		out.start, out.end = time.UnixMilli(b.StartsAt).UTC().Truncate(time.Second), time.UnixMilli(b.EndsAt).UTC().Truncate(time.Second)
+		switch {
+		case !out.end.After(out.start):
+			f["endsAt"] = c.say("It must end after it starts.", "Den må slutte etter at den starter.")
+		case out.end.Sub(out.start) > maxSilence:
+			f["endsAt"] = c.say("A silence lasts 14 days at most.", "En stans varer høyst 14 dager.")
+		}
+	}
+	if len(f) > 0 {
+		return nil, c.invalid(f)
+	}
+	return out, nil
+}
+
+func (s *Server) createSilence(c *Ctx) (any, error) {
+	var b silenceBody
+	if err := c.decode(&b); err != nil {
+		return nil, err
+	}
+	ck, err := c.checkSilence(&b)
+	if err != nil {
+		return nil, err
+	}
+	res, err := c.db.Exec(`INSERT INTO silences(name,scope_json,rule_id,starts_at,ends_at,reason,on_status_page,created_by) VALUES(?,?,?,?,?,?,?,?)`,
+		b.Name, ck.scope, ck.rule, stamp(ck.start), stamp(ck.end), b.Reason, b.OnStatusPage, c.user.ID)
+	if err != nil {
+		return nil, err
+	}
+	id, _ := res.LastInsertId()
+	if err = c.audit("silence.create", "silence", fmtID(id), "Silenced alerts: "+b.Name, nil); err != nil {
+		return nil, err
+	}
+	c.status = 201
+	return c.loadSilence(id)
+}
+
+func (c *Ctx) silenceConflict(id int64) error {
+	cur, e := c.loadSilence(id)
+	if e != nil {
+		return e
+	}
+	return &Problem{Status: 409, Code: "conflict", Message: c.say("Someone else saved this silence first.", "Noen andre lagret denne stansen først."), Fields: map[string]string{}, Current: cur}
+}
+
+// updateSilence is PUT /silences/:id: a silence that has not ended can change.
+func (s *Server) updateSilence(c *Ctx) (any, error) {
+	id, err := c.idParam("id")
+	if err != nil {
+		return nil, err
+	}
+	old, err := c.loadSilence(id)
+	if err != nil {
+		return nil, err
+	}
+	var b silenceBody
+	if err = c.decode(&b); err != nil {
+		return nil, err
+	}
+	if old.State == "ended" {
+		return nil, c.fail(409, "alreadyEnded", "That silence has ended and cannot change.", "Den stansen er avsluttet og kan ikke endres.")
+	}
+	if b.Version != old.Version {
+		return nil, c.silenceConflict(id)
+	}
+	ck, err := c.checkSilence(&b)
+	if err != nil {
+		return nil, err
+	}
+	res, err := c.db.Exec(`UPDATE silences SET name=?,scope_json=?,rule_id=?,starts_at=?,ends_at=?,reason=?,on_status_page=?,version=version+1 WHERE id=? AND version=?`,
+		b.Name, ck.scope, ck.rule, stamp(ck.start), stamp(ck.end), b.Reason, b.OnStatusPage, id, b.Version)
+	if err != nil {
+		return nil, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return nil, c.silenceConflict(id)
+	}
+	if err = c.audit("silence.update", "silence", fmtID(id), "Changed silence "+b.Name, nil); err != nil {
+		return nil, err
+	}
+	return c.loadSilence(id)
+}
+
+// endSilence is POST /silences/:id/end: it ends now, or never starts when it was only planned.
+func (s *Server) endSilence(c *Ctx) (any, error) {
+	id, err := c.idParam("id")
+	if err != nil {
+		return nil, err
+	}
+	old, err := c.loadSilence(id)
+	if err != nil {
+		return nil, err
+	}
+	if old.State == "ended" {
+		return nil, c.fail(409, "alreadyEnded", "That silence has already ended.", "Den stansen er allerede avsluttet.")
+	}
+	now := c.now().UTC().Truncate(time.Second)
+	if _, err = c.db.Exec(`UPDATE silences SET ends_at=?,starts_at=MIN(starts_at,?),version=version+1 WHERE id=?`, stamp(now), stamp(now), id); err != nil {
+		return nil, err
+	}
+	if err = c.audit("silence.end", "silence", fmtID(id), "Ended silence "+old.Name, nil); err != nil {
+		return nil, err
+	}
+	return c.loadSilence(id)
+}

@@ -1,0 +1,208 @@
+package main
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"time"
+)
+
+// Alerts (plan 6.1): the firing list, the events of one rule, acknowledge and unacknowledge. An alert
+// is a (rule, service) pair in state firing; its newest firing event is what a person acknowledges.
+// Incidents join in S16: an alert with action page will then be acknowledged through its incident.
+
+type alertEventRow struct {
+	ID          int64           `json:"id"`
+	RuleID      int64           `json:"ruleId"`
+	RuleName    string          `json:"ruleName"`
+	Level       string          `json:"level"`
+	Action      string          `json:"action"`
+	ServiceKey  string          `json:"serviceKey"`
+	ServiceName string          `json:"serviceName"`
+	From        string          `json:"from"`
+	To          string          `json:"to"`
+	At          int64           `json:"at"`
+	Values      json.RawMessage `json:"values"`
+	IncidentID  *int64          `json:"incidentId"`
+	AckedBy     *string         `json:"ackedBy"`
+	AckedAt     *int64          `json:"ackedAt"`
+}
+
+const alertEventColumns = `e.id,e.rule_id,r.name,r.level,r.action,s.key,s.name,e.from_state,e.to_state,e.at,e.values_json,e.incident_id,u.name,e.acked_at`
+const alertEventFrom = `alert_events e JOIN alert_rules r ON r.id=e.rule_id JOIN services s ON s.id=e.service_id LEFT JOIN users u ON u.id=e.acked_by`
+
+func scanAlertEvent(rows interface{ Scan(...any) error }) (alertEventRow, error) {
+	var e alertEventRow
+	var at, values string
+	var incident sql.NullInt64
+	var by, acked sql.NullString
+	err := rows.Scan(&e.ID, &e.RuleID, &e.RuleName, &e.Level, &e.Action, &e.ServiceKey, &e.ServiceName, &e.From, &e.To, &at, &values, &incident, &by, &acked)
+	e.At, e.Values = stampMillis(at), json.RawMessage(values)
+	if incident.Valid {
+		e.IncidentID = &incident.Int64
+	}
+	if by.Valid {
+		e.AckedBy = &by.String
+	}
+	if acked.Valid {
+		ms := stampMillis(acked.String)
+		e.AckedAt = &ms
+	}
+	return e, err
+}
+
+// listEvents is the list of alert events under a condition the caller wrote (the rule's id).
+func (c *Ctx) listEvents(cond string) (any, error) {
+	l := &listSpec{
+		columns: alertEventColumns, from: alertEventFrom, primaryKey: "e.id",
+		sorts:       map[string]string{"at": "e.at", "service": "s.name COLLATE NOCASE", "to": "e.to_state"},
+		defaultSort: "at", defaultDir: "desc",
+	}
+	l.and(cond)
+	l.in("s.key", c.csvParam(l, "service"))
+	l.in("e.to_state", c.csvParam(l, "to", "ok", "pending", "firing", "silenced"))
+	return c.paged(l, func(rows *sql.Rows) (any, error) { return scanAlertEvent(rows) })
+}
+
+// listFiring is GET /alerts: the alerts that are firing now, one row each with their newest firing event.
+func (s *Server) listFiring(c *Ctx) (any, error) {
+	l := &listSpec{
+		columns: alertEventColumns,
+		from: `alert_states a JOIN alert_events e ON e.id=(SELECT MAX(x.id) FROM alert_events x WHERE x.rule_id=a.rule_id AND x.service_id=a.service_id AND x.to_state='firing')
+JOIN alert_rules r ON r.id=a.rule_id JOIN services s ON s.id=a.service_id LEFT JOIN users u ON u.id=e.acked_by`,
+		primaryKey: "e.id",
+		sorts: map[string]string{
+			"at": "e.at", "level": "CASE r.level WHEN 'critical' THEN 0 WHEN 'warning' THEN 1 ELSE 2 END",
+			"service": "s.name COLLATE NOCASE", "rule": "r.name COLLATE NOCASE",
+		},
+		defaultSort: "level", defaultDir: "asc",
+	}
+	l.and("a.state='firing'")
+	l.in("r.level", c.csvParam(l, "level", alertLevels...))
+	l.in("s.key", c.csvParam(l, "service"))
+	switch c.q("acked") {
+	case "1":
+		l.and("e.acked_by IS NOT NULL")
+	case "0":
+		l.and("e.acked_by IS NULL")
+	case "":
+	default:
+		l.bad("acked", c.say("Use 1 or 0.", "Bruk 1 eller 0."))
+	}
+	l.like(c.q("q"), "r.name", "s.name", "s.key")
+	return c.paged(l, func(rows *sql.Rows) (any, error) { return scanAlertEvent(rows) })
+}
+
+func (c *Ctx) loadAlertEvent(id int64) (alertEventRow, error) {
+	e, err := scanAlertEvent(c.db.QueryRow(`SELECT `+alertEventColumns+` FROM `+alertEventFrom+` WHERE e.id=?`, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return e, c.notFound()
+	}
+	return e, err
+}
+
+// ackAlert is POST /alerts/:id/ack. The first person wins; the second gets 409 naming the first.
+func (s *Server) ackAlert(c *Ctx) (any, error) {
+	id, err := c.idParam("id")
+	if err != nil {
+		return nil, err
+	}
+	ev, err := c.loadAlertEvent(id)
+	if err != nil {
+		return nil, err
+	}
+	if ev.AckedBy != nil {
+		return nil, c.alreadyAcked(ev)
+	}
+	var state string
+	if err = c.db.QueryRow(`SELECT state FROM alert_states a JOIN alert_events e ON e.rule_id=a.rule_id AND e.service_id=a.service_id WHERE e.id=?`, id).Scan(&state); err != nil || state != "firing" || ev.To != "firing" {
+		return nil, c.fail(409, "notFiring", "That alert is no longer firing.", "Den varslingen utløses ikke lenger.")
+	}
+	res, err := c.db.Exec(`UPDATE alert_events SET acked_by=?,acked_at=? WHERE id=? AND acked_by IS NULL`, c.user.ID, stamp(c.now()), id)
+	if err != nil {
+		return nil, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		cur, e := c.loadAlertEvent(id)
+		if e != nil {
+			return nil, e
+		}
+		return nil, c.alreadyAcked(cur)
+	}
+	if err = c.audit("alert.ack", "alert", fmtID(id), c.user.Name+" acknowledged "+ev.RuleName+" on "+ev.ServiceKey, nil); err != nil {
+		return nil, err
+	}
+	return c.loadAlertEvent(id)
+}
+
+func (c *Ctx) alreadyAcked(ev alertEventRow) error {
+	who := ""
+	if ev.AckedBy != nil {
+		who = *ev.AckedBy
+	}
+	return &Problem{Status: 409, Code: "alreadyAcknowledged", Message: c.say("Already acknowledged by "+who+".", "Allerede bekreftet av "+who+"."),
+		Fields: map[string]string{}, Current: ev}
+}
+
+// unackWindow is how long after an acknowledge it can be undone (plan 6.1).
+const unackWindow = 10 * time.Second
+
+type unackBody struct {
+	EventID int64 `json:"eventId"`
+}
+
+// unackAlert is POST /alerts/unack: the person who acknowledged takes it back within 10 seconds.
+func (s *Server) unackAlert(c *Ctx) (any, error) {
+	var b unackBody
+	if err := c.decode(&b); err != nil {
+		return nil, err
+	}
+	if b.EventID < 1 {
+		return nil, c.invalid(map[string]string{"eventId": c.say("Name the alert.", "Si hvilken varsling.")})
+	}
+	ev, err := c.loadAlertEvent(b.EventID)
+	if err != nil {
+		return nil, err
+	}
+	if ev.AckedBy == nil || ev.AckedAt == nil {
+		return nil, c.fail(409, "notAcknowledged", "That alert is not acknowledged.", "Den varslingen er ikke bekreftet.")
+	}
+	var by int64
+	if err = c.db.QueryRow(`SELECT acked_by FROM alert_events WHERE id=?`, b.EventID).Scan(&by); err != nil {
+		return nil, err
+	}
+	if by != c.user.ID {
+		return nil, c.fail(403, "notYourAck", "Only the person who acknowledged can undo it.", "Bare den som bekreftet kan angre.")
+	}
+	if c.now().Sub(time.UnixMilli(*ev.AckedAt)) > unackWindow {
+		return nil, c.fail(409, "tooLate", "It is more than 10 seconds since you acknowledged.", "Det er mer enn 10 sekunder siden du bekreftet.")
+	}
+	if _, err = c.db.Exec(`UPDATE alert_events SET acked_by=NULL,acked_at=NULL WHERE id=?`, b.EventID); err != nil {
+		return nil, err
+	}
+	if err = c.audit("alert.unack", "alert", fmtID(b.EventID), c.user.Name+" undid the acknowledge of "+ev.RuleName+" on "+ev.ServiceKey, nil); err != nil {
+		return nil, err
+	}
+	return c.loadAlertEvent(b.EventID)
+}
+
+// alertTile is the overview's alert tile: how many alerts fire, by level.
+func alertTile(db DB) (map[string]any, error) {
+	rows, err := db.Query(`SELECT r.level,COUNT(*) FROM alert_states a JOIN alert_rules r ON r.id=a.rule_id WHERE a.state='firing' GROUP BY r.level`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	by := map[string]int{"critical": 0, "warning": 0, "info": 0}
+	total := 0
+	for rows.Next() {
+		var level string
+		var n int
+		if err = rows.Scan(&level, &n); err != nil {
+			return nil, err
+		}
+		by[level] = n
+		total += n
+	}
+	return map[string]any{"name": "alerts", "value": total, "byLevel": by}, rows.Err()
+}

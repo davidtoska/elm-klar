@@ -13,6 +13,8 @@ S8 adds the Overview at `/` (tiles, health matrix, request and error lines, rece
 
 S9 (B16) adds logs on the server: migration `logs`, 600 lines in the small seed and 1 000 000 in the full one, `GET /api/logs` (offset/limit, `q`, `rule`, `since`/`until`), `/logs/histogram`, `/logs/{id}`, `/logs/{id}/context`, `/logs/tail`, `/traces/{id}` and `/logs/export.csv`. The explorer screen is S10.
 
+S11 (B18) adds alerting on the server: migration `alerting`, the evaluator in every tick (pending, firing, recovery time against flapping, silences, no-data policy), service status derived from the firing alerts, alert rule CRUD with the scope and condition whitelists, silences, the firing list with acknowledge and unacknowledge, 8 or 46 seeded rules and 4 silences, and the overview's alert tile. There is no screen yet (S13).
+
 S10 (B16-B17) adds the log explorer at `/logs`: the scrolling list in blocks, the typed query and the filter-bar chips in the address, a histogram with click-to-narrow, the Event and Context tabs, row actions, the 422 text and the capped-answer alert, the CSV link and a stacked 390 px layout. Tests: elm-test 66, browser file `browser-logs.test.mjs` (J2: blocks, query, chip, JSON, Context 41, 422, page check; J2 narrow). The capped alert is covered by an elm-test case (decoder and text) and the Go cap tests; the small seed cannot reach the 250 000-line cap in a browser.
 
 ## Earlier status (slice S4, 14 Dec 2026)
@@ -93,7 +95,7 @@ All on the sign-in page with `--demo`. Synthetic people; the passwords are demo 
 | Services (kinds service, datastore, queue, external; tiers 1-3) | 15 | 32 |
 | Hosts, named `<service>-<n>` (`payments-1` exists in both) | 58 | 140 |
 | Deploys (working hours, fewer on Fridays; about 3 % rolled back; four scripted in the last 6 hours) | 80 over 30 days | 9 000 over 24 months |
-| Statuses | placeholders: two each of degraded, outage, maintenance until the evaluator (S11) derives them | same |
+| Statuses | derived by the evaluator since S11 (see area `alerts`) | same |
 
 Edge case: `legacy-batch` has every optional field empty. Edges that name a service the small
 seed leaves out are left out too.
@@ -102,7 +104,17 @@ seed leaves out are left out too.
 
 Small: 105 series, 11 340 points (60 minutes and 48 hours each), 14 fault episodes. Full: 224 series, about 806 000 points, 1 830 episodes (not measured yet). The last 24 hours hold five scripted faults: `orders-db` saturation at T-14 h 50 min (reaches `orders` and `checkout`), `search` errors at T-5 h 25 min, `invoicing` latency at T-3 h, and the ongoing `image-proxy` latency (T-40 min) and `shipping` errors (T-25 min). `legacy-batch` has no requests at night, so its error rate there is no data.
 
-## API (S2, S3, S6)
+## Seed (area `alerts`, S11)
+
+| | Small | Full |
+| --- | --- | --- |
+| Alert rules (rule 12 has a 120-character name, one rule is disabled) | 8 | 46 |
+| Silences (ended yesterday, planned, active now on `legacy-batch` and `task-queue` and on the status page, ended a week ago) | 4 | 4 |
+| Replayed history | the 60 stored minutes | the last 3 hours |
+
+The seed runs the evaluator minute by minute over the replayed span, so with the test clock `shipping` (critical rule, outage) and `image-proxy` (warning rule, degraded) are firing, `legacy-batch` and `task-queue` are in maintenance and `payments` starts green. A scenario such as "Error burst" on `payments` fires "Payments error rate" one step later (its `for` is 0). No message leaves the machine: paging is simulated and arrives with the incidents (S16).
+
+## API (S2, S3, S6, S11)
 
 | Route | Needs |
 | --- | --- |
@@ -117,6 +129,10 @@ Small: 105 series, 11 340 points (60 minutes and 48 hours each), 14 fault episod
 | `POST /api/services`, `PUT /api/services/{key}` | `service.edit` and the person's team (`notYourTeam`) |
 | `DELETE /api/services/{key}` (archive; 409 `hasOpenIncident`) | `service.archive` |
 | `GET /api/services/{key}/dependencies?direction=down\|up&depth=1-5`, `/impact`, `/deploys` | `service.read` |
+| `GET /api/alerts`, `/alert-rules` (`?service=<key>`), `/alert-rules/{id}`, `/alert-rules/{id}/events`, `/silences` (S11) | `alert.read` (not the viewer) |
+| `POST /api/alerts/{eventId}/ack`, `POST /api/alerts/unack` | `alert.ack` |
+| `POST /api/alert-rules`, `PUT`, `PATCH .../enabled`, `DELETE /api/alert-rules/{id}` | `alert.edit` and the rule's team |
+| `POST /api/silences`, `PUT /api/silences/{id}`, `POST /api/silences/{id}/end` | `alert.silence` |
 | `GET /api/metrics/query` (S6: `metric`, `services=a,b` or `rule=`, `groupBy`, `agg`, `since`, `until` in ms, `compare=off\|day\|week`), `GET /api/metrics/matrix?hours=1-48` | `metrics.read` |
 
 Simulation (S7): `simulate.go` (`simulateStep(db, now, rng)`: due episodes end, faults and working-hours deploys start, minute and running-hour points are upserted from the model, retention once an hour: minute points 24 h, hour points 90 days, idempotency rows 24 h), `catchUp` at start with `--demo`, `ticker.go`, `scenarios.go`, `overview.go`. Routes: `GET /api/changes?since=` (`latest`, `entities`, `now` ms, `telemetry` Unix s), `GET /api/overview/tiles/{incidents,alerts,errorRate,latency}`, `GET /api/overview/deploys` (last 8, `followedByFault`), `GET /api/simulator`, `POST /api/simulator/scenarios {scenario: badDeploy|dbSaturation|providerTimeout|errorBurst, service}` (two injected faults at most), `POST /api/simulator/faults/{id}/end`, `POST /api/simulator/step {steps, seconds}` (only with `--clock`). Bad deploy records the deploy and a waiting fault that starts at the second minute boundary after it.
@@ -135,13 +151,13 @@ key or value is 422.
 | | Bar | Now |
 | --- | --- | --- |
 | Routed screens | 24+ | 5 (sign-in, services, service, settings, and the not found / no access frame) |
-| Elm + Go code with tests | 18 000+ | 16 740 after S9: Elm 6 683, Go 7 199, Go tests 2 858 |
+| Elm + Go code with tests | 18 000+ | about 19 000 after S11: Go 9 245 (non-test) and Go tests 3 432 counted with `wc -l`; Elm as after S10 (6 683 after S9) |
 | Largest table, full seed | 50 000+ | `logs` 1 000 000; `metric_points` about 806 000; database 130 MB (B16, `PULSE_FULL=1 go test ./server -run TestFullSeedBudget`) |
 | Full seed time | 15 s | `TestFullSeedBudget` 17.7 s with the log queries (each under 131 ms, week histogram 112 ms), inside the plan's 75 s / 300 MB risk line; catch-up with logs 12.6 s and 8.6 s (`TestCatchUpBudget`), B16 on a quiet machine |
 | Small seed, largest table | 600 or fewer, under 1 s | `logs` 600 |
 | Roles, permissions, per-record rule | 4+, 12+, 1 | 5, 36, `ownsTeam` |
 | Demo users | 6+ | 6 |
-| Go test functions | 60+ | 75 after S9; every route of the table hit; coverage not measured by the lane |
+| Go test functions | 60+ | 91 after S11 (16 in `alerts_test.go`); every route of the table hit; coverage not measured by the lane |
 | `go test ./server -short` | 20 s | 14.9 s (test binary run, compile excluded) |
 | elm-test cases | 15+ | 66 |
 | Browser cases | 22+ | 27 over four files (16 in `browser.test.mjs`, 2 telemetry, 7 observe, 2 logs) |

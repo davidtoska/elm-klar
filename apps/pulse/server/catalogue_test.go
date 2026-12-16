@@ -47,7 +47,14 @@ func TestServiceSeed(t *testing.T) {
 	for _, st := range serviceStatuses {
 		var n int
 		_ = x.store.db.QueryRow(`SELECT COUNT(*) FROM service_status WHERE status=?`, st).Scan(&n)
-		if n < 2 {
+		// S11: statuses are derived from the firing alerts and the silences on the status page, so
+		// outage and degraded come from the scripted faults (one each); the rest are operational or
+		// in maintenance (two services under the "Legacy batch window" silence).
+		want := 2
+		if st == "outage" || st == "degraded" {
+			want = 1
+		}
+		if n < want {
 			t.Errorf("status %s has %d", st, n)
 		}
 	}
