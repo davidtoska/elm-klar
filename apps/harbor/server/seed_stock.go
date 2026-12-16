@@ -8,7 +8,19 @@ import (
 
 // movement writes one ledger row. Every unit of stock in the seed comes from a movement, and
 // `stock_levels` is rebuilt from the ledger at the end (no number is invented to reach a total).
+// A reason that is its kind's usual one is stored empty (movementReason gives it back).
 func (g *gen) movement(b *gBatch, record, kind string, quantity int64, reason, actor, at string) {
+	if seedLean && movementReasons[kind] == reason {
+		reason = ""
+	}
+	if kind == "shipment" {
+		g.shipMoves[record] = append(g.shipMoves[record], Object{"batch": b.id, "quantity": -quantity})
+		if g.shipAt[record] == "" || g.shipAt[record] == at {
+			g.shipAt[record] = at
+		} else {
+			g.shipAt[record] = "mixed"
+		}
+	}
 	g.exec(`INSERT INTO movements(org,batch,product,warehouse,record,kind,quantity,unit_cost,reason,actor,at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
 		g.org, b.id, b.product, b.warehouse, record, kind, quantity, b.unitCost, reason, actor, at)
 }

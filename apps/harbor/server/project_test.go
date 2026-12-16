@@ -366,16 +366,26 @@ func TestProjectionBackfillOfAnOlderFile(t *testing.T) {
 	if e := s.db.QueryRow(`SELECT count(*) FROM order_lines`).Scan(&before); e != nil {
 		t.Fatal(e)
 	}
-	// A v2 file written by H3 has the columns (migration 3 adds them) but no values.
+	// A v2 file written by H3 has the columns (migration 3 adds them) but no values, and whole
+	// documents (the lean seed of H8 came later): the fixture's documents are written whole first.
+	all, e := recordsWhere(s.db, `1=1`)
+	if e != nil {
+		t.Fatal(e)
+	}
+	for _, r := range all {
+		if _, e = s.db.Exec(`UPDATE records SET data=? WHERE id=?`, encoded(r.Data), r.ID); e != nil {
+			t.Fatal(e)
+		}
+	}
 	for _, q := range []string{`UPDATE records SET created='',number='',search=''`, `DELETE FROM order_lines`, `DELETE FROM stock_levels`} {
 		if _, e := s.db.Exec(q); e != nil {
 			t.Fatal(e)
 		}
 	}
 	s.db.Close()
-	reopened, e := openStore(path)
-	if e != nil {
-		t.Fatal(e)
+	reopened, e2 := openStore(path)
+	if e2 != nil {
+		t.Fatal(e2)
 	}
 	s.db = reopened.db
 	var empty, lines, levels int

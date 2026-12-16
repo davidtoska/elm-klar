@@ -147,8 +147,13 @@ type gen struct {
 	batches      map[string][]*gBatch // product -> batches, oldest first
 	spare        map[string][]*gBatch // product -> buffer batches outside its home warehouse
 	events       []auditEvent
-	invoiceOf    map[string]string // order -> customer invoice id
-	sold         []soldOrder
+	// The lean documents of shipments (lean.go): the dispatch movements of each shipment with
+	// their moment, and the lines of a shipment that carries every line of its order.
+	shipMoves map[string][]Object
+	shipAt    map[string]string
+	shipLines map[string][]Object
+	invoiceOf map[string]string // order -> customer invoice id
+	sold      []soldOrder
 }
 
 type auditEvent struct {
@@ -237,8 +242,16 @@ func (g *gen) seedRecord(r *Record) error {
 		return e
 	}
 	party := g.titles[partyID(r)]
-	values := append([]any{r.ID, r.Org, r.Kind, r.Title, r.Status, r.Revision, r.Customer, r.Supplier, r.Parent, r.CreatedBy, r.Updated, encoded(r.Data)},
-		projectedValues(r, number, r.Updated, party, g.nok)...)
+	projection := projectedValues(r, number, r.Updated, party, g.nok)
+	var orderRows, purchaseRows [][]any
+	switch r.Kind {
+	case "orders":
+		orderRows = orderLineValues(*r, map[string]int64{})
+	case "purchases":
+		purchaseRows = purchaseLineValues(*r)
+	}
+	data := g.leanDocument(*r, projection, orderRows, purchaseRows)
+	values := append([]any{r.ID, r.Org, r.Kind, r.Title, r.Status, r.Revision, r.Customer, r.Supplier, r.Parent, r.CreatedBy, r.Updated, data}, projection...)
 	g.exec(seedRecordInsert, values...)
 	if g.err != nil {
 		return fmt.Errorf("%s: %w", r.ID, g.err)
@@ -246,11 +259,11 @@ func (g *gen) seedRecord(r *Record) error {
 	g.titles[r.ID] = r.Title
 	switch r.Kind {
 	case "orders":
-		for _, v := range orderLineValues(*r, map[string]int64{}) {
+		for _, v := range orderRows {
 			g.exec(orderLineInsert, v...)
 		}
 	case "purchases":
-		for _, v := range purchaseLineValues(*r) {
+		for _, v := range purchaseRows {
 			g.exec(purchaseLineInsert, v...)
 		}
 	case "bookings":
@@ -336,7 +349,8 @@ func seedDemo(s *Store, today time.Time, size seedSize) error {
 	for oi, org := range []string{"harbor", "cove"} {
 		g := &gen{tx: tx, sqlTx: tx, stmts: stmts, titles: map[string]string{}, rates: map[string]int64{}, pools: map[int][]gProduct{},
 			org: org, oi: oi, size: size, today: today, stamp: today.Format("2006-01-02") + "T08:00:00Z",
-			rng: rand.New(rand.NewPCG(20260101, 7+uint64(oi))), counters: map[string]int{}, batches: map[string][]*gBatch{}, invoiceOf: map[string]string{}}
+			rng: rand.New(rand.NewPCG(20260101, 7+uint64(oi))), counters: map[string]int{}, batches: map[string][]*gBatch{}, invoiceOf: map[string]string{},
+			shipMoves: map[string][]Object{}, shipAt: map[string]string{}, shipLines: map[string][]Object{}}
 		if org == "cove" {
 			g.size = smallSeed
 		}

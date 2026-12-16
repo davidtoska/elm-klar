@@ -159,7 +159,7 @@ func (s *Server) presentation(a Actor, r Record) ([]Fact, []Section) {
 	facts := []Fact{{"Revision", strconv.Itoa(r.Revision)}, {"Last saved", r.Updated}}
 	sections := []Section{}
 	if r.Kind == "stock" {
-		rows, e := s.store.db.Query(`SELECT at,quantity,reason,record FROM movements WHERE org=? AND batch=? ORDER BY at,id LIMIT 100`, r.Org, r.ID)
+		rows, e := s.store.db.Query(`SELECT at,quantity,`+movementReason+`,record FROM movements WHERE org=? AND batch=? ORDER BY at,id LIMIT 100`, r.Org, r.ID)
 		if e == nil {
 			section := Section{Title: "Stock movement ledger · first 100", Columns: []string{"Time", "Quantity", "Reason", "Source record"}, Rows: [][]string{}}
 			for rows.Next() {

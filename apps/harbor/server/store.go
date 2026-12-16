@@ -157,29 +157,42 @@ func clone(o Object) Object { var n Object; _ = json.Unmarshal([]byte(encoded(o)
 
 const recordColumns = `id,org,kind,title,status,revision,customer,supplier,parent,created_by,updated,data`
 
-func scanRecord(row interface{ Scan(...any) error }) (Record, error) {
-	var r Record
+func scanRecord(row interface{ Scan(...any) error }) (leanRecord, error) {
+	var r leanRecord
 	var data string
-	err := row.Scan(&r.ID, &r.Org, &r.Kind, &r.Title, &r.Status, &r.Revision, &r.Customer, &r.Supplier, &r.Parent, &r.CreatedBy, &r.Updated, &data)
+	c := &r.columns
+	err := row.Scan(&r.ID, &r.Org, &r.Kind, &r.Title, &r.Status, &r.Revision, &r.Customer, &r.Supplier, &r.Parent, &r.CreatedBy, &r.Updated, &data,
+		&c.number, &c.date, &c.currency, &c.owner, &c.warehouse, &c.product, &c.category, &c.amount)
 	if err == nil {
 		err = json.Unmarshal([]byte(data), &r.Data)
 	}
 	return r, err
 }
+
+// readColumns are the columns a record is read with: its own and those of a lean document (lean.go).
+const readColumns = recordColumns + `,` + leanColumnNames
+
 func getRecord(db DB, org, id string) (Record, error) {
-	r, err := scanRecord(db.QueryRow(`SELECT `+recordColumns+` FROM records WHERE org=? AND id=?`, org, id))
+	r, err := scanRecord(db.QueryRow(`SELECT `+readColumns+` FROM records WHERE org=? AND id=?`, org, id))
 	if errors.Is(err, sql.ErrNoRows) {
-		return r, fail(404, "notFound", "This record is unavailable in your workspace.")
+		return r.Record, fail(404, "notFound", "This record is unavailable in your workspace.")
 	}
-	return r, err
+	if err == nil {
+		list := []leanRecord{r}
+		err = hydrateAll(db, list)
+		r = list[0]
+	}
+	return r.Record, err
 }
-func recordsWhere(db DB, where string, args ...any) ([]Record, error) {
-	rows, err := db.Query(`SELECT `+recordColumns+` FROM records WHERE `+where, args...)
+
+// leanRecordsWhere reads records as stored, with the columns their documents are put back from.
+func leanRecordsWhere(db DB, where string, args ...any) ([]leanRecord, error) {
+	rows, err := db.Query(`SELECT `+readColumns+` FROM records WHERE `+where, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := []Record{}
+	out := []leanRecord{}
 	for rows.Next() {
 		r, err := scanRecord(rows)
 		if err != nil {
@@ -188,6 +201,21 @@ func recordsWhere(db DB, where string, args ...any) ([]Record, error) {
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+func recordsWhere(db DB, where string, args ...any) ([]Record, error) {
+	list, err := leanRecordsWhere(db, where, args...)
+	if err != nil {
+		return nil, err
+	}
+	if err = hydrateAll(db, list); err != nil {
+		return nil, err
+	}
+	out := make([]Record, len(list))
+	for i := range list {
+		out[i] = list[i].Record
+	}
+	return out, nil
 }
 func insertRecord(db DB, r *Record) error {
 	if r.ID == "" {

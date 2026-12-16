@@ -182,6 +182,10 @@ func (g *gen) sales() {
 				if len(group) == 1 {
 					data["product"] = lines[group[0]].p.id
 				}
+				if len(groups) == 1 {
+					// The shipment carries every line of the order, with the quantities the order keeps.
+					g.shipLines[g.id(shipLocal)] = shipLines
+				}
 				g.put(shipLocal, "shipments", data["number"].(string)+" · "+c.name, "delivered", g.id(local), c.id, "", data)
 				lastDelivery = max(lastDelivery, arrive)
 				shipNumber := data["number"].(string)

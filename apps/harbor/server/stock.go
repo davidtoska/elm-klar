@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
 	"strconv"
 )
@@ -58,23 +57,18 @@ func (o Operation) allocate(r *Record) error {
 	for _, s := range shipments {
 		needed[str(s.Data, "product")] -= num(s.Data, "quantity")
 	}
-	rows, e := o.db.Query(`SELECT b.data,x.quantity FROM reservations x JOIN records b ON b.id=x.batch WHERE x.org=? AND x.order_id=?`, r.Org, r.ID)
+	rows, e := o.db.Query(`SELECT b.product,x.quantity FROM reservations x JOIN records b ON b.id=x.batch WHERE x.org=? AND x.order_id=?`, r.Org, r.ID)
 	if e != nil {
 		return e
 	}
 	for rows.Next() {
-		var data string
+		var product string
 		var q int64
-		if e = rows.Scan(&data, &q); e != nil {
+		if e = rows.Scan(&product, &q); e != nil {
 			rows.Close()
 			return e
 		}
-		var d Object
-		if e = json.Unmarshal([]byte(data), &d); e != nil {
-			rows.Close()
-			return e
-		}
-		needed[str(d, "product")] -= q
+		needed[product] -= q
 	}
 	e = rows.Err()
 	rows.Close()

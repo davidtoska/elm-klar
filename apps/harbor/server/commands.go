@@ -45,10 +45,9 @@ func (o Operation) add(kind, title, status, parent, customer, supplier string, d
 func (o Operation) save(r *Record) error {
 	// The audit detail is the diff of the document before and after (SPEC section 3).
 	before := Object{}
-	var title, status, raw string
-	if e := o.db.QueryRow(`SELECT title,status,data FROM records WHERE org=? AND id=?`, r.Org, r.ID).Scan(&title, &status, &raw); e == nil {
-		_ = json.Unmarshal([]byte(raw), &before)
-		before["title"], before["status"] = title, status
+	if stored, e := getRecord(o.db, r.Org, r.ID); e == nil {
+		before = stored.Data
+		before["title"], before["status"] = stored.Title, stored.Status
 	}
 	if e := saveRecord(o.db, r); e != nil {
 		return e
