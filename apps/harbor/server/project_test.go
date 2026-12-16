@@ -253,7 +253,7 @@ func TestNumbersFromCounters(t *testing.T) {
 		t.Fatalf("a kind without numbers: %q %v", n, e)
 	}
 	// A record created by a command gets the next number of its kind.
-	out, e := s.execute(actor("morgan"), "customers", "", Command{ID: newID("test"), Action: "create", Fields: fields("title", "Numbered customer", "email", "n@example.invalid")})
+	out, e := s.execute(actor("morgan"), "customers", "", Command{ID: newID("test"), Action: "create", Fields: fields("title", "Numbered customer", "orgNumber", "987654007", "email", "n@example.invalid")})
 	if e != nil {
 		t.Fatal(e)
 	}

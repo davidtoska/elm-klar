@@ -1,4 +1,4 @@
-module Api.Records exposing (Action, Detail, Field, Outcome, Page, Record, Section, Workspace, actionDecoder, detailDecoder, outcomeDecoder, pageDecoder, stringData, workspaceDecoder)
+module Api.Records exposing (Action, Credit, Detail, Field, Outcome, Page, Record, Section, Workspace, actionDecoder, detailDecoder, outcomeDecoder, pageDecoder, stringData, workspaceDecoder)
 
 {-| Today's generic record, action and detail types with their decoders.
 -}
@@ -39,7 +39,14 @@ type alias Detail =
     , history : List { actor : String, action : String, at : String, summary : String, revision : Int, command : String }
     , facts : List { label : String, value : String }
     , sections : List Section
+    , credit : Maybe Credit
     }
+
+
+{-| The customer block of `view` (H10): exposure against the credit limit, in NOK minor units.
+-}
+type alias Credit =
+    { exposure : Int, creditLimit : Int, overLimit : Bool, openOrders : Int, overdueInvoices : Int }
 
 
 type alias Outcome =
@@ -104,7 +111,7 @@ workspaceDecoder =
 
 detailDecoder : Decoder Detail
 detailDecoder =
-    D.map6 Detail
+    D.map7 Detail
         (D.field "record" recordDecoder)
         (D.field "actions" (D.list actionDecoder))
         (D.field "related" (D.list recordDecoder))
@@ -122,6 +129,12 @@ detailDecoder =
         )
         (D.field "facts" (D.list (D.map2 (\label value -> { label = label, value = value }) (D.field "label" D.string) (D.field "value" D.string))))
         (D.field "sections" (D.list (D.map3 Section (D.field "title" D.string) (D.field "columns" (D.list D.string)) (D.field "rows" (D.list (D.list D.string))))))
+        (D.maybe (D.field "view" creditDecoder))
+
+
+creditDecoder : Decoder Credit
+creditDecoder =
+    D.map5 Credit (D.field "exposure" D.int) (D.field "creditLimit" D.int) (D.field "overLimit" D.bool) (D.field "openOrders" D.int) (D.field "overdueInvoices" D.int)
 
 
 outcomeDecoder : Decoder Outcome

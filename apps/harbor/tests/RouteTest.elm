@@ -34,6 +34,10 @@ suite =
             \_ ->
                 Route.parse { protocol = Url.Http, host = "localhost", port_ = Nothing, path = "/", query = Nothing, fragment = Nothing }
                     |> Expect.equal (Route "harbor" Work)
+        , test "a list query in the fragment is not part of the route and reads back whole (H10)" <|
+            \_ ->
+                ( Route.parse (url "/harbor/customers?search=fjord&size=25"), Route.query (url "/harbor/customers?search=fjord&size=25"), Route.withQuery "" )
+                    |> Expect.equal ( Route "harbor" (Kind "customers"), "search=fjord&size=25", "" )
         , test "an unknown kind is not found, with the path kept" <|
             \_ ->
                 Route.parse (url "/harbor/gadgets/7") |> Expect.equal (Route "harbor" (NotFound "gadgets/7"))

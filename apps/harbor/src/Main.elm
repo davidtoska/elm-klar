@@ -27,6 +27,7 @@ import Klar.SideNav as SideNav
 import Klar.Table as Table
 import Klar.Text as Text
 import Klar.Theme as Theme
+import Page.Customers as Customers
 import Page.Home
 import Page.NoAccess
 import Page.NotFound
@@ -35,9 +36,11 @@ import Page.Settings
 import Page.SignIn as SignIn
 import Preferences
 import Route exposing (Route)
+import Screen exposing (Screen(..), isNoAccess, screenOf)
 import Task
 import Time
 import Ui
+import Ui.ActionForm as ActionForm
 import Url exposing (Url)
 
 
@@ -67,6 +70,8 @@ type alias Model =
     , generation : Int
     , notice : Maybe ( Theme.Tone, String )
     , uploading : Bool
+    , customers : Customers.Model
+    , query : String
     }
 
 
@@ -96,6 +101,7 @@ type Msg
     | ChooseFile
     | FileChosen File
     | FileUploaded Int (Result Failure Outcome)
+    | CustomersMsg Customers.Msg
     | NoOp
 
 
@@ -135,6 +141,8 @@ init flags url key =
       , generation = 0
       , notice = Nothing
       , uploading = False
+      , customers = Customers.init
+      , query = Route.query url
       }
     , Cmd.batch [ Api.get "session" Api.userDecoder (SessionReply 0), Cmd.map SignInMsg signInCmd, Task.perform Tick Time.now ]
     )
@@ -165,56 +173,6 @@ get model path decoder toMsg =
     Api.get (scoped model path) decoder toMsg
 
 
-{-| What the route shows for this person.
--}
-type Screen
-    = ShowNotFound String
-    | ShowNoAccess String
-    | ShowSettings
-    | ShowHome
-    | ShowRecords
-
-
-screenOf : User -> Route -> Screen
-screenOf user route =
-    case Route.permission route of
-        Just permission ->
-            if List.member permission user.permissions then
-                allowedScreen route
-
-            else
-                ShowNoAccess permission
-
-        Nothing ->
-            allowedScreen route
-
-
-allowedScreen : Route -> Screen
-allowedScreen route =
-    case route.page of
-        Route.Work ->
-            ShowHome
-
-        Route.Reports ->
-            ShowHome
-
-        Route.Settings ->
-            ShowSettings
-
-        Route.Audit ->
-            -- The audit screen is built in H25; until then the address is not a screen.
-            ShowNotFound "audit"
-
-        Route.Kind _ ->
-            ShowRecords
-
-        Route.Item _ _ ->
-            ShowRecords
-
-        Route.NotFound path ->
-            ShowNotFound path
-
-
 refresh : Model -> ( Model, Cmd Msg )
 refresh model =
     case currentUser model of
@@ -240,11 +198,42 @@ refresh model =
                     ( ShowRecords, Route.Kind kind ) ->
                         ( { base | page = Remote.refresh model.page }, Cmd.batch [ workspaceCmd, get model (Api.listUrl kind (Table.query model.table)) Api.Records.pageDecoder (PageReply generation) ] )
 
+                    ( ShowCustomers, _ ) ->
+                        Customers.enter (scoped model) model.query model.customers |> customersDid base |> Tuple.mapSecond (\cmd -> Cmd.batch [ workspaceCmd, cmd ])
+
                     ( ShowRecords, Route.Item kind id ) ->
                         ( { base | detail = Remote.refresh model.detail }, Cmd.batch [ workspaceCmd, get model (kind ++ "/" ++ id) Api.Records.detailDecoder (DetailReply generation) ] )
 
                     _ ->
                         ( base, workspaceCmd )
+
+
+{-| A step of the customer list: its commands, and the address it says the list is at now.
+-}
+customersDid : Model -> ( Customers.Model, Cmd Customers.Msg, Customers.Out ) -> ( Model, Cmd Msg )
+customersDid model ( customers, cmd, out ) =
+    let
+        next =
+            { model | customers = customers }
+    in
+    case out of
+        Err () ->
+            ( authenticationFailure (Failure 401 "unauthenticated" "" Dict.empty) next, Cmd.map CustomersMsg cmd )
+
+        Ok (Just query) ->
+            ( { next | query = query }
+            , Cmd.batch
+                [ Cmd.map CustomersMsg cmd
+                , if query == model.query then
+                    Cmd.none
+
+                  else
+                    Nav.replaceUrl model.key (Route.href model.route ++ Route.withQuery query)
+                ]
+            )
+
+        Ok Nothing ->
+            ( next, Cmd.map CustomersMsg cmd )
 
 
 authenticationFailure : Failure -> Model -> Model
@@ -301,36 +290,50 @@ update msg model =
                     ( { model | shell = shell }, Cmd.map ShellMsg cmd )
 
                 Just url ->
-                    let
-                        ( guard, guardCmd, change ) =
-                            LeaveGuard.onUrlChange Route.parse url model.guard
+                    if Route.parse url == model.route then
+                        { model | shell = shell, query = Route.query url }
+                            |> (\next ->
+                                    case currentUser next |> Maybe.map (\user -> screenOf user next.route) of
+                                        Just ShowCustomers ->
+                                            Customers.enter (scoped next) next.query next.customers |> customersDid next
 
-                        next =
-                            { model | shell = shell, guard = guard }
-                    in
-                    case change of
-                        LeaveGuard.Enter route ->
-                            let
-                                ( loaded, loadCmd ) =
-                                    refresh
-                                        { next
-                                            | route = route
-                                            , command = Command.closeEditor next.command
-                                            , page = Remote.NotAsked
-                                            , detail = Remote.NotAsked
-                                            , table =
-                                                if Route.kind route == Route.kind model.route then
-                                                    model.table
+                                        _ ->
+                                            ( next, Cmd.none )
+                               )
+                            |> Tuple.mapSecond (\c -> Cmd.batch [ Cmd.map ShellMsg cmd, c ])
 
-                                                else
-                                                    Table.init "records"
-                                            , shell = AppShell.setPage (navigation next) (Route.kind route) shell
-                                        }
-                            in
-                            ( loaded, Cmd.batch [ Cmd.map ShellMsg cmd, Cmd.map GuardMsg guardCmd, loadCmd ] )
+                    else
+                        let
+                            ( guard, guardCmd, change ) =
+                                LeaveGuard.onUrlChange Route.parse url model.guard
 
-                        _ ->
-                            ( next, Cmd.batch [ Cmd.map ShellMsg cmd, Cmd.map GuardMsg guardCmd ] )
+                            next =
+                                { model | shell = shell, guard = guard }
+                        in
+                        case change of
+                            LeaveGuard.Enter route ->
+                                let
+                                    ( loaded, loadCmd ) =
+                                        refresh
+                                            { next
+                                                | route = route
+                                                , query = Route.query url
+                                                , command = Command.closeEditor next.command
+                                                , page = Remote.NotAsked
+                                                , detail = Remote.NotAsked
+                                                , table =
+                                                    if Route.kind route == Route.kind model.route then
+                                                        model.table
+
+                                                    else
+                                                        Table.init "records"
+                                                , shell = AppShell.setPage (navigation next) (Route.kind route) shell
+                                            }
+                                in
+                                ( loaded, Cmd.batch [ Cmd.map ShellMsg cmd, Cmd.map GuardMsg guardCmd, loadCmd ] )
+
+                            _ ->
+                                ( next, Cmd.batch [ Cmd.map ShellMsg cmd, Cmd.map GuardMsg guardCmd ] )
 
         LinkClicked request ->
             case request of
@@ -560,18 +563,11 @@ update msg model =
                     Err failure ->
                         ( authenticationFailure failure { model | uploading = False, notice = Just ( Theme.Warning, failure.message ) }, Cmd.none )
 
+        CustomersMsg inner ->
+            Customers.update (scoped model) inner model.customers |> customersDid model
+
         NoOp ->
             ( model, Cmd.none )
-
-
-isNoAccess : Screen -> Bool
-isNoAccess screen =
-    case screen of
-        ShowNoAccess _ ->
-            True
-
-        _ ->
-            False
 
 
 {-| A session answer: the same person keeps the open editor and the pending command. The
@@ -611,7 +607,15 @@ signedIn user model =
     , Cmd.batch
         [ cmd
         , savePreferences (E.encode 0 (Settings.encodePreferences settings))
-        , Nav.replaceUrl model.key (Route.href route)
+        , Nav.replaceUrl model.key
+            (Route.href route
+                ++ (if route == model.route then
+                        Route.withQuery model.query
+
+                    else
+                        ""
+                   )
+            )
         ]
     )
 
@@ -692,28 +696,7 @@ navigation model =
 
 pageTitle : Model -> User -> String
 pageTitle model user =
-    let
-        locale =
-            Settings.locale model.settings
-    in
-    case screenOf user model.route of
-        ShowNotFound _ ->
-            Copy.notFound locale
-
-        ShowNoAccess _ ->
-            Shell.noAccessTitle locale
-
-        _ ->
-            case Remote.toMaybe model.detail of
-                Just detail ->
-                    if Route.record model.route /= "" then
-                        detail.record.title
-
-                    else
-                        Route.title locale model.route
-
-                Nothing ->
-                    Route.title locale model.route
+    Screen.title (Settings.locale model.settings) (screenOf user model.route) model.route (Remote.toMaybe model.detail |> Maybe.map (.record >> .title))
 
 
 view : Model -> Browser.Document Msg
@@ -778,6 +761,18 @@ screenView model ctx =
 
         ShowHome ->
             Page.Home.view ctx { refresh = Refresh } model.route model.workspace
+
+        ShowCustomers ->
+            Customers.view ctx
+                { openCreate = Command.OpenAction >> CommandMsg
+                , toMsg = CustomersMsg
+                , editor =
+                    model.command.editor
+                        |> Maybe.map (ActionForm.view model.settings model.command >> Html.map CommandMsg)
+                        |> Maybe.withDefault (Html.text "")
+                , scope = scoped model
+                }
+                model.customers
 
         ShowRecords ->
             Page.Record.view ctx

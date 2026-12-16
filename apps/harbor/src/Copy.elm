@@ -19,6 +19,7 @@ module Copy exposing
     , open
     , organization
     , password
+    , pick
     , record
     , recoverDraft
     , refresh

@@ -51,7 +51,13 @@ func (s *Server) detail(r *http.Request, a Actor, kind, id string) (any, error) 
 	}
 	visible := projected(a, record)
 	facts, sections := s.presentation(a, visible)
-	return Object{"record": visible, "actions": actions, "related": related, "history": history, "facts": facts, "sections": sections, "snapshot": now()}, nil
+	out := Object{"record": visible, "actions": actions, "related": related, "history": history, "facts": facts, "sections": sections, "snapshot": now()}
+	if kind == "customers" && a.Role != "customer" {
+		if out["view"], e = customerView(s.store.db, a.Org, record); e != nil {
+			return nil, e
+		}
+	}
+	return out, nil
 }
 
 func (s *Server) fillFields(a Actor, r Record, action *Action) {

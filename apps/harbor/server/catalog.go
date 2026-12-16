@@ -61,7 +61,7 @@ func actionCatalog(kind string) []Action {
 	case "bulk-jobs":
 		return []Action{action("apply", "Apply captured reassignment", "Process exactly the reviewed task identities. Changed or inaccessible tasks fail individually; successful effects are not repeated.", "planner manager", "prepared|partial", reasonField), action("cancel", "Cancel remaining work", "Already completed assignments remain in history.", "planner manager", "prepared|partial", reasonField)}
 	case "customers":
-		return []Action{action("edit-site", "Update site contact", "Repair the contact or access instructions before preparing the offer.", "sales commercial", "active", field("site", "Site", "Choose a delivery location."), field("contact", "Site contact", "Name of the receiving contact."), field("access", "Access instructions", "Permitted delivery window and restrictions."))}
+		return customerActions()
 	case "requests":
 		return []Action{
 			action("edit", "Edit request", "Preserve the original in version history; explicitly save your interpretation.", "sales customer", "received|qualified|clarification needed", field("title", "Title", ""), field("quantity", "Quantity", ""), dateField, multiline("notes", "Requirements", "Keep uncertainties explicit.")),
@@ -192,7 +192,7 @@ func createAction(kind string) (Action, bool) {
 	case "bulk-jobs":
 		return action("create", "Prepare bulk reassignment", "Capture matching task IDs and their revisions before review. New tasks entering the search are not added later.", "planner manager", "", field("search", "Task title contains", "The exact server search to capture."), field("owner", "New owner", "")), true
 	case "customers":
-		return action("create", "New customer", "Create a distinct customer identity; similar names are not merged.", "sales", "", field("title", "Customer name", ""), field("email", "Contact email", "Synthetic addresses only.")), true
+		return action("create", "New customer", "Create a distinct customer identity; the organisation number is unique.", "sales commercial", "", customerFields()...), true
 	case "requests":
 		return action("create", "New request", "Keep the original requirements as evidence.", "sales customer", "", field("title", "Request title", ""), field("customer", "Customer", ""), field("product", "Product", ""), quantityField, dateField, multiline("notes", "Requirements", "")), true
 	case "products":

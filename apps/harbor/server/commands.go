@@ -178,7 +178,7 @@ func (o Operation) create(kind string) (Record, error) {
 	case "bulk-jobs":
 		return o.prepareBulk()
 	case "customers":
-		data = Object{"email": f["email"], "sites": []Object{{"id": "site-01", "name": "Main location", "contact": "", "access": "Weekdays 09:00–16:00", "quantity": 1}}}
+		return o.createCustomer()
 	case "requests":
 		c, e := o.sameKind(f["customer"], "customers")
 		if e != nil {
@@ -254,12 +254,7 @@ func (o Operation) create(kind string) (Record, error) {
 	default:
 		return Record{}, fail(422, "kind", "Unsupported record type.")
 	}
-	r, e := o.add(kind, title, status, parent, customer, supplier, data)
-	if e == nil && kind == "customers" {
-		r.Customer = r.ID
-		e = o.save(&r)
-	}
-	return r, e
+	return o.add(kind, title, status, parent, customer, supplier, data)
 }
 
 func (o Operation) owner(id string) error {
@@ -282,19 +277,7 @@ func (o Operation) change(r Record) (Record, error) {
 	case "bulk-jobs":
 		return o.bulk(r)
 	case "customers":
-		sites := objects(r.Data, "sites")
-		found := false
-		for _, site := range sites {
-			if str(site, "id") == f["site"] {
-				site["contact"] = f["contact"]
-				site["access"] = f["access"]
-				found = true
-			}
-		}
-		if !found {
-			return r, invalid("site", "Choose an existing site.")
-		}
-		r.Data["sites"] = sites
+		return o.changeCustomer(r)
 	case "requests":
 		switch a {
 		case "edit":

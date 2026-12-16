@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { browser } from '../../../scripts/lib/browser.mjs';
-import { appDir, startHarbor, users, fillSignIn, harborSignIn, see, gone, problems, apiLogin, getApi } from './lib-harbor.mjs';
+import { appDir, startHarbor, users, fillSignIn, harborSignIn, see, gone, problems, apiLogin, getApi, command } from './lib-harbor.mjs';
 
 // The common cases C1, C2, C3, C10, C13 and the four journeys of today (J13-J16). The first
 // fifteen share one server; J16 changes a role and starts its own.
@@ -38,7 +38,7 @@ test('C2 Deep link and sign out: the address survives sign-in; Back after sign-o
   await page.wait('location.hash === "#/harbor/customers/harbor-customer-beacon" && document.querySelector("h1")?.textContent === "Beacon Offices"');
   assert.equal(await page.evaluate('document.title'), 'Beacon Offices - Harbor');
   await page.click('a', 'Customers');
-  await page.wait('location.hash === "#/harbor/customers"');
+  await page.wait('location.hash.split("?")[0] === "#/harbor/customers"');
   await page.click('button', 'Sign out');
   await page.wait('document.querySelector("#sign-in")');
   await page.evaluate('setTimeout(() => history.back(), 0)');
@@ -79,6 +79,96 @@ test('C3b Edges as Morgan: an unknown address is Not found, #/harbor/audit is No
   assert.deepEqual(problems(page, /status of (401|403|404|422)/), []);
 }));
 
+// H10: the customer list is the pattern for lists (C4, C12) and the create action for forms (C5).
+const customerRows = 'table[aria-label="Customer list"] tbody tr';
+const customersApi = (page, query) => page.evaluate(`fetch('/api/v1/scope/harbor/morgan/customers?${query}').then(r => r.json())`);
+const firstCell = page => page.evaluate(`document.querySelector('${customerRows} td')?.textContent.trim() || ''`);
+
+test('C4 Customers: search, sort, a filter, page 2; the address carries them, a reload keeps them, the count is the API total', { timeout: 120000 }, () => withPage(async page => {
+  await harborSignIn(page, server.url, users.morgan, '/#/harbor/customers');
+  await page.wait(`document.querySelectorAll('${customerRows}').length > 0 && document.querySelector('h1')?.textContent === 'Customers'`, 'the customer list');
+  const total = (await customersApi(page, 'pageSize=25')).total;
+  assert.ok(total > 25, `more than one page of customers (${total})`);
+  await page.wait(`document.body.innerText.replace(/[\\s\\u00a0,]/g, '').includes('of${total}')`, `the count ${total} on the screen`);
+
+  // sort by number, then page 2
+  await page.click('#customers-sort-number');
+  await page.wait(`location.hash.includes('sort=number')`, 'the sort in the address');
+  const byNumber = (await customersApi(page, 'sort=number&dir=asc&pageSize=25')).items.map(i => i.number);
+  await page.wait(`document.querySelector('${customerRows} td')?.textContent.trim() === ${JSON.stringify(byNumber[0])}`, 'the first row by number');
+  await page.evaluate('document.querySelector(\'button[aria-label="Next page"]\').click()');
+  await page.wait(`location.hash.includes('page=2')`, 'page 2 in the address');
+  const second = (await customersApi(page, 'sort=number&dir=asc&pageSize=25&page=2')).items.map(i => i.number);
+  await page.wait(`document.querySelector('${customerRows} td')?.textContent.trim() === ${JSON.stringify(second[0])}`, 'the first row of page 2');
+  const address = await page.evaluate('location.hash');
+  await page.evaluate('location.reload()');
+  await page.wait(`document.querySelector('${customerRows} td')?.textContent.trim() === ${JSON.stringify(second[0])}`, 'page 2 after the reload');
+  assert.equal(await page.evaluate('location.hash'), address);
+
+  // a filter of the page: has overdue invoices
+  await page.click('#customers-overdue');
+  await page.wait(`location.hash.includes('overdue=true') && !location.hash.includes('page=2')`, 'the filter in the address');
+  const overdue = (await customersApi(page, 'overdue=true&pageSize=25')).total;
+  assert.ok(overdue > 0, 'the seed has customers with overdue invoices');
+  await page.wait(`document.querySelectorAll('${customerRows}').length === ${Math.min(overdue, 25)}`, `${overdue} overdue customers`);
+  await page.click('#customers-overdue');
+  await page.wait(`!location.hash.includes('overdue=')`, 'the filter off');
+
+  // search
+  await page.text('#customers-search', 'Beacon');
+  await page.wait(`location.hash.includes('search=Beacon') && document.querySelectorAll('${customerRows}').length === ${(await customersApi(page, 'q=Beacon')).total}`, 'the rows for Beacon');
+  await page.evaluate('location.reload()');
+  await page.wait(`document.querySelector('#customers-search')?.value === 'Beacon' && document.body.innerText.includes('Beacon Offices')`, 'the search after the reload');
+  assert.deepEqual(problems(page, /status of (401|422)/), []);
+}));
+
+test('C12 Customers: no hits shows the empty state and Clear filters; offline keeps the old rows with a retry', { timeout: 120000 }, () => withPage(async page => {
+  await harborSignIn(page, server.url, users.morgan, '/#/harbor/customers');
+  await page.wait(`document.querySelectorAll('${customerRows}').length > 0`, 'rows');
+  await page.text('#customers-search', 'zzzz no such customer');
+  // With a search the table draws its own no-hits state and clear action (the page's empty state is for an empty list).
+  await page.wait(`document.body.innerText.includes('No rows match the search or filters') && [...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'Clear search and filters')`, 'the no-hits state');
+  await page.click('button', 'Clear search and filters');
+  await page.wait(`document.querySelectorAll('${customerRows}').length > 1 && !location.hash.includes('search=')`, 'the rows back after Clear filters');
+  const before = await firstCell(page);
+  await page.setOffline(true);
+  await page.text('#customers-search', 'Beacon');
+  await page.wait(`[...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'Try again')`, 'the failure with Try again');
+  assert.equal(await firstCell(page), before, 'the old rows stay');
+  await page.setOffline(false);
+  await page.click('button', 'Try again');
+  await page.wait(`document.body.innerText.includes('Beacon Offices') && ![...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'Try again')`, 'the rows after Try again');
+}));
+
+test('C5 Customers: a duplicate organisation number lands on its field; a valid one creates the customer', { timeout: 90000 }, () => withPage(async page => {
+  await harborSignIn(page, server.url, users.morgan, '/#/harbor/customers');
+  await page.wait('!!document.querySelector("#customer-new")');
+  const session = await apiLogin(server.url, users.morgan);
+  const beacon = await getApi(server.url, session, 'customers/harbor-customer-beacon');
+  await page.click('#customer-new');
+  await page.wait('document.querySelector("#field-orgNumber")');
+  await page.text('#field-title', 'Browser Fjell AS');
+  await page.text('#field-orgNumber', beacon.body.view.orgNumber);
+  await page.click('button', 'Review and submit');
+  await see(page, 'Another customer already has this organisation number');
+  assert.equal(await page.evaluate('document.querySelector("#field-title").value'), 'Browser Fjell AS');
+  await page.text('#field-orgNumber', '987654023');
+  await page.click('button', 'Review and submit');
+  await page.wait('document.querySelector("h1")?.textContent === "Browser Fjell AS" && document.querySelector("#customer-credit")?.innerText.includes("No limit")');
+  const list = await getApi(server.url, session, 'customers?q=Browser%20Fjell');
+  assert.equal(list.body.total, 1);
+}));
+
+test('C8 Customers as Ellis (auditor): the list reads, no create button, the API refuses a direct write', { timeout: 90000 }, () => withPage(async page => {
+  await harborSignIn(page, server.url, users.ellis, '/#/harbor/customers');
+  await page.wait(`document.querySelectorAll('${customerRows}').length > 0`, 'the list for Ellis');
+  assert.equal(await page.evaluate('!!document.querySelector("#customer-new")'), false);
+  const session = await apiLogin(server.url, users.ellis);
+  const write = await command(server.url, session, 'customers', 'harbor-customer-beacon', 'hold', { reason: 'Auditor tries' });
+  assert.equal(write.status, 403);
+  assert.deepEqual(problems(page, /status of (401|422)/), []);
+}));
+
 test('Switch demo user: choosing Noor keeps the address', { timeout: 60000 }, () => withPage(async page => {
   await harborSignIn(page, server.url, users.morgan, '/#/harbor/quotations');
   await page.wait('document.title === "Quotations - Harbor"');
@@ -113,7 +203,7 @@ test('C10 Dark and compact: both persist through the settings page and a reload;
   assert.equal(saved.body.density, 'compact');
   for (const route of ['work', 'customers', 'orders', 'quotations', 'settings']) {
     await page.evaluate(`location.hash = "#/harbor/${route}"`);
-    await page.wait(`location.hash === "#/harbor/${route}" && document.querySelector("h1")?.textContent.trim() !== "" && !document.querySelector("[aria-busy=true]")`, route);
+    await page.wait(`location.hash.split("?")[0] === "#/harbor/${route}" && document.querySelector("h1")?.textContent.trim() !== "" && !document.querySelector("[aria-busy=true]")`, route);
   }
   assert.deepEqual(problems(page, /status of (401|422)/), []);
 }));
@@ -187,7 +277,7 @@ test('J13 Harbor: real sign-in, keyboard validation, drafts, persistence and res
   await page.click('button', 'Cancel editing');
   await page.wait('!document.querySelector("#action-heading")');
   await page.click('a', 'Customers');
-  await page.wait('location.hash === "#/harbor/customers" && document.querySelector("#records")?.innerText.includes("Beacon Offices")');
+  await page.wait('location.hash.split("?")[0] === "#/harbor/customers" && document.querySelector("table[aria-label=\\\"Customer list\\\"]")?.innerText.includes("Beacon Offices")');
   await page.evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
   await page.click('a[href="#/harbor/customers/harbor-customer-beacon"]');
   await page.wait('document.querySelector("#action-edit-site")');
@@ -226,10 +316,11 @@ test('J14 Harbor: lost acknowledgement reconciliation and retained-focus refresh
   await page.navigate(server.url + '/#/harbor/customers');
   await page.wait('document.querySelector("#sign-in")?.getAttribute("aria-busy") === null');
   await fillSignIn(page, 'morgan@harborsupply.example', 'harbor-sales-1');
-  await page.wait('document.querySelector("#records")?.innerText.includes("Beacon Offices")');
+  await page.wait('document.querySelector("table[aria-label=\\\"Customer list\\\"]")?.innerText.includes("Beacon Offices")');
   await page.click('button', 'New customer');
   await page.wait('document.querySelector("#field-title")');
   await page.text('#field-title', 'One persisted customer');
+  await page.text('#field-orgNumber', '987654015');
   await page.text('#field-email', 'one@example.invalid');
   await page.send('Network.enable');
   await page.send('Network.setExtraHTTPHeaders', { headers: { 'X-Harbor-Fault': 'F03' } });

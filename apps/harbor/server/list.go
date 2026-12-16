@@ -423,6 +423,8 @@ func timeFilters(kind string) map[string]func(*List, []string) error {
 		out["overdue"] = switchFilter(overdueSQL)
 	case "work-items", "returns":
 		out["overdue"] = switchFilter(lateSQL)
+	case "customers":
+		out["overdue"] = switchFilter(overdueCustomer)
 	case "quotations":
 		out["expiring"] = switchFilter(func() (string, []any) { return expiringSQL(7) })
 	}
@@ -459,6 +461,11 @@ func (s *Server) typedList(kc *klar.Ctx[*Member], a Actor, kind string) (any, er
 	page, e := s.paged(kc, recordList(a, kind), recordSearch, scanRow(a))
 	if e != nil {
 		return nil, e
+	}
+	if kind == "customers" {
+		if page.Items, e = customerRows(s.store.db, a.Org, page.Items); e != nil {
+			return nil, e
+		}
 	}
 	var create *Action
 	if action, ok := createAction(kind); ok && contains(action.Roles, a.Role) {

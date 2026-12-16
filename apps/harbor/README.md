@@ -11,6 +11,36 @@ substantial connected paths, not a claim that every requirement in
 [SPEC.md](SPEC.md) or its independent evaluation gates is complete. See the
 [coverage matrix](COVERAGE.md) and [consumer findings](FINDINGS.md).
 
+## Status (H10, customers: partly)
+
+The customer list is its own screen (`#/harbor/customers`), the pattern later lists copy; the
+customer page and form are still the generic record page, now with the full customer actions
+(SPEC 0.0). Creating a customer now needs a valid, unused organisation number.
+
+### How a list, detail and form are built here
+
+- Server: one file per area (`server/customers.go`): the actions and their fields
+  (`customerActions`, `customerFields`, used by the catalogue), the rules as
+  `invalid(field, text)` so a problem lands on its field (`sites.<n>.<field>` for a row), the
+  computed columns of a page (`customerRows`, called from `typedList` for its kind), extra
+  list filters in `timeFilters`, the typed detail block (`customerView`, put into `view` by
+  `detail`). Tests: `server/customers_test.go`.
+- List page: `src/Page/Customers.elm`. A `ServerList` with `setParamNames` for the page's own
+  filters and `setDefaultSort`; `enter` gives every address to `fromQueryString` (the
+  library's loop guard, no comparison of our own); `follow` turns a step into requests
+  (`requestPath`: `Api.listUrl` plus the server's names of the page filters) and into the
+  query the address should carry. The CSV link is `P/customers/export.csv` with the same filters.
+- Main: a `Screen` constructor (`src/Screen.elm`), a model field, one Msg, `customersDid`
+  (writes the query into the fragment with `Nav.replaceUrl`), and the same-route branch of the
+  URL change, which only re-enters the list. `Route.parse` ignores the fragment's `?query`;
+  `Route.query` reads it, `Route.withQuery` writes it.
+- Texts: `src/Copy/Sales.elm`, one function per text, English and Norwegian.
+- Browser cases C4, C12, C5 in `scripts/browser.test.mjs` (table `aria-label` "Customer list";
+  ids `customers-search`, `customers-sort-number`, `customers-overdue`, `customer-new`).
+- Left for the detail and form: `Page/Customer.elm` (tabs, `AuditLog` + `Diff`),
+  `Page/CustomerForm.elm` (`Form.Spec` with `rows` and masks, `LeaveGuard`,
+  `ConflictResolver`), `Api/Sales.elm`, `Form.Check.roundTrip`, browser C6 and C8.
+
 ## Status (K1, server on klar-go)
 
 The server runs on `klar-go` (`../../klar-go`, `go.mod` `replace`): `klar.Open` opens and migrates

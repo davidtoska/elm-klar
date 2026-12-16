@@ -6,10 +6,11 @@ sits above either.
 -}
 
 import Api exposing (Failure)
-import Api.Records exposing (Detail, Page)
+import Api.Records exposing (Credit, Detail, Page)
 import Command
 import Context exposing (Context)
 import Copy
+import Copy.Sales
 import Dict
 import Html exposing (Html)
 import Klar.Badge as Badge
@@ -20,13 +21,17 @@ import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
 import Klar.Link as Link
+import Klar.Locale exposing (Locale)
 import Klar.Markdown as Markdown
+import Klar.Money as Money
 import Klar.PageHeader as PageHeader
+import Klar.Progress as Progress
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Settings exposing (Settings)
 import Klar.Table as Table
 import Klar.Text as Text
+import Klar.Theme as Theme
 import Page.List
 import Route exposing (Route)
 import Ui
@@ -140,6 +145,7 @@ detailView ctx config route blocked detail =
         ]
     , Layout.grid [ Layout.minColumn 300, Layout.gap 6 ]
         [ Card.view [ Card.title "Record summary" ] [ DescriptionList.view [ DescriptionList.columns 2, DescriptionList.settings settings ] (List.map (\fact -> DescriptionList.text fact.label fact.value) detail.facts) ]
+        , detail.credit |> Maybe.map (creditCard settings locale) |> Maybe.withDefault (Html.text "")
         , Card.view [ Card.title (Copy.nextAction locale), Card.id "record-actions" ]
             (if List.isEmpty detail.actions then
                 [ Text.paragraph "No transition is available to your current role in this state. Related records and evidence remain available below." ]
@@ -227,4 +233,45 @@ sectionView settings config index section =
             , Table.settings settings
             ]
             (Table.init ("detail-table-" ++ String.fromInt index))
+        ]
+
+
+{-| A customer's credit (H10): exposure against the limit; a limit of 0 means none.
+-}
+creditCard : Settings -> Locale -> Credit -> Html msg
+creditCard settings locale credit =
+    let
+        nok minor =
+            Money.fromMinor Money.nok minor |> Maybe.map (Money.toString locale) |> Maybe.withDefault (String.fromInt minor)
+    in
+    Card.view [ Card.title (Copy.Sales.credit locale), Card.id "customer-credit" ]
+        [ DescriptionList.view [ DescriptionList.columns 2, DescriptionList.settings settings ]
+            [ DescriptionList.text (Copy.Sales.exposure locale) (nok credit.exposure)
+            , DescriptionList.text (Copy.Sales.creditLimit locale)
+                (if credit.creditLimit == 0 then
+                    Copy.Sales.noLimit locale
+
+                 else
+                    nok credit.creditLimit
+                )
+            , DescriptionList.text (Copy.Sales.openOrders locale) (String.fromInt credit.openOrders)
+            , DescriptionList.text (Copy.Sales.overdueInvoices locale) (String.fromInt credit.overdueInvoices)
+            ]
+        , if credit.creditLimit > 0 then
+            Progress.view
+                [ Progress.value (min 100 (toFloat credit.exposure * 100 / toFloat credit.creditLimit))
+                , Progress.label (Copy.Sales.exposure locale)
+                , Progress.showValue
+                , Progress.tone
+                    (if credit.overLimit then
+                        Theme.Danger
+
+                     else
+                        Theme.Info
+                    )
+                , Progress.settings settings
+                ]
+
+          else
+            Html.text ""
         ]

@@ -8,8 +8,10 @@ module Route exposing
     , kinds
     , parse
     , permission
+    , query
     , record
     , title
+    , withQuery
     , work
     )
 
@@ -84,7 +86,7 @@ forRecord org name id =
 
 parse : Url -> Route
 parse url =
-    case url.fragment |> Maybe.withDefault "" |> String.split "/" |> List.filter ((/=) "") of
+    case url.fragment |> Maybe.withDefault "" |> String.split "?" |> List.head |> Maybe.withDefault "" |> String.split "/" |> List.filter ((/=) "") of
         [] ->
             Route "harbor" Work
 
@@ -93,6 +95,29 @@ parse url =
 
         org :: rest ->
             Route org (pageOf rest)
+
+
+{-| The query of a list inside the fragment (`#/harbor/customers?search=fjord`), without the `?`.
+-}
+query : Url -> String
+query url =
+    case url.fragment |> Maybe.withDefault "" |> String.split "?" of
+        _ :: rest ->
+            String.join "?" rest
+
+        [] ->
+            ""
+
+
+{-| A list query as the end of an address: "" or "?search=fjord".
+-}
+withQuery : String -> String
+withQuery q =
+    if q == "" then
+        ""
+
+    else
+        "?" ++ q
 
 
 pageOf : List String -> Page

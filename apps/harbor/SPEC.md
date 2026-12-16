@@ -4,7 +4,7 @@ Status: proposed product and evaluation contract. Version 0.1, 26 October 2026.
 
 Build status (15 Dec 2026): the data model of the December build is schema v2 (migrations 1-3). Records carry typed projection columns written only by `project`, order and purchase lines live in `order_lines` and `purchase_lines`, the stock ledger has product, warehouse and unit cost with `stock_levels` derived from it, and audit rows carry a field diff. The screen list and role table are added by slice H7; the plan is `.autobuild/apps/harbor.md`.
 
-## 0 Build status (16 Dec 2026, after H7)
+## 0 Build status (16 Dec 2026, after H10 partly)
 
 Plan: `.autobuild/apps/harbor.md`. The client is split along COMMON 1.15 (H6) and has a typed fragment route table, a `Context` for every page, settings saved per person and a test kit (H7). Fragment routes `#/{org}/...` are kept (SPEC 9.3).
 
@@ -14,6 +14,8 @@ Plan: `.autobuild/apps/harbor.md`. The client is split along COMMON 1.15 (H6) an
 | My work, Reports | `#/{org}/work`, `#/{org}/reports` | partial: record counts per kind (the dashboard is H22, the reports H23) |
 | Settings | `#/{org}/settings` | built: language, mode, density, profile; saved to the server and `localStorage` |
 | Not found, No access | any unknown or forbidden address | built (`StatusPage`, names the permission) |
+| Customers | `#/{org}/customers?search=&sort=&page=&size=&segment=&hold=&overdue=` | built (H10): `ServerList` with search, sort, pages, segment / on hold / has overdue, the query in the address, CSV, empty state with Clear filters; open orders, balance due and last order computed for the page; city from the address |
+| Customer, Customer form | `#/{org}/customers/{id}` | partial (H10): the generic record page with the new actions (create and edit with every field, set-sites, edit-site, hold, release); the API has `view` (exposure against the credit limit); the tabbed page and the `Form.Spec` form with rows, masks, `LeaveGuard`, `ConflictResolver` are left |
 | Generic list and record page | `#/{org}/{kind}`, `#/{org}/{kind}/{id}` | partial: stays the fallback for every kind until its own screen exists |
 | Audit log | `#/{org}/audit` | planned (H25): the address needs `audit.read`; with it the page is Not found until then |
 | Screens 2-34, 36, 38-55 of the plan | | planned |
@@ -27,6 +29,10 @@ The experiment asks whether an external AI can build a large, coherent, attracti
 The intended result is a substantial working business simulation with persistent consequences. Every major screen participates in a business journey. A purchase affects availability; a late delivery changes a project; an approval applies to a particular revision; an AI suggestion can be wrong; a retry can arrive after the user has moved on.
 
 This document specifies future work. It introduces no implementation, no new public Klar API and no claim that the current library already meets the requirements. Numeric thresholds below are proposed acceptance targets, to be frozen before measured trials.
+
+### 0.0 Customers (H10, 16 Dec 2026)
+
+Actions (`server/customers.go`): `create` and `edit` (name; organisation number, nine digits, mod 11, unique in the organisation; segment; email; price list; payment terms 0-120; credit limit in minor units; currency; VAT exempt with a reason; language; default warehouse; account manager; roles sales and commercial), `set-sites` (JSON rows; a site without a contact is refused as `sites.<n>.contact` while the customer has open quotations; postal code four digits), `edit-site` (the access text is parsed into `accessDays`, `accessFrom`, `accessTo`: "Weekdays 09:00-16:00", "Mon-Sat 7-15", "Daily 08.00-20.30", "09-16"; text that cannot be read is refused), `hold` and `release` (commercial, finance, manager; status `on hold`). Exposure = unpaid customer invoices (gross less paid) + confirmed, not invoiced orders (NOK net + 25 % VAT unless exempt), in `view` of `GET P/customers/{id}` for internal roles. The list filter `overdue=true` keeps customers with an overdue invoice; `flag=segment:x,hold` the segment and the hold.
 
 ### 0.1 List contract (H9; on klar-go since K1)
 

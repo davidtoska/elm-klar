@@ -182,7 +182,7 @@ func TestLostHTTPAcknowledgementReconciles(t *testing.T) {
 	server := httptest.NewServer(newServer(s, "../public", true))
 	defer server.Close()
 	client := clientFor(t, server.URL, "morgan", "harbor")
-	c := Command{ID: "lost-response-create-customer", Action: "create", Fields: fields("title", "One customer", "email", "one@example.invalid")}
+	c := Command{ID: "lost-response-create-customer", Action: "create", Fields: fields("title", "One customer", "orgNumber", "987654031", "email", "one@example.invalid")}
 	request, _ := http.NewRequest("POST", server.URL+"/api/v1/customers", bytes.NewBufferString(encoded(c)))
 	request.Header.Set("X-Harbor-Request", "1")
 	request.Header.Set("Content-Type", "application/json")
