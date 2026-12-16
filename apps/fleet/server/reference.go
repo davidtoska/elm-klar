@@ -2,7 +2,8 @@ package main
 
 import (
 	"database/sql"
-	"strings"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
 type depotRow struct {
@@ -50,28 +51,18 @@ type areaRow struct {
 
 // areaList is GET /api/areas?depot=.
 func (s *Server) areaList(c *Ctx) (any, error) {
-	l := &listSpec{}
+	l := &klar.List{Columns: "a.id,a.depot_id,a.code,a.name,a.kind,a.postal_from,a.postal_to,a.cx_m,a.cy_m,a.radius_m,a.residential", From: "areas a", Key: "a.id"}
 	if err := c.idFilter(l, "depot", "a.depot_id"); err != nil {
 		return nil, err
 	}
-	where := ""
-	if len(l.where) > 0 {
-		where = " WHERE " + strings.Join(l.where, " AND ")
-	}
-	rows, err := c.db.Query("SELECT a.id,a.depot_id,a.code,a.name,a.kind,a.postal_from,a.postal_to,a.cx_m,a.cy_m,a.radius_m,a.residential FROM areas a"+where+" ORDER BY a.id", l.args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	out := []areaRow{}
-	for rows.Next() {
+	_, err := c.All(l, 1000, func(rows *sql.Rows) error {
 		var a areaRow
-		if err := rows.Scan(&a.ID, &a.DepotID, &a.Code, &a.Name, &a.Kind, &a.PostalFrom, &a.PostalTo, &a.CxM, &a.CyM, &a.RadiusM, &a.Residential); err != nil {
-			return nil, err
-		}
+		err := rows.Scan(&a.ID, &a.DepotID, &a.Code, &a.Name, &a.Kind, &a.PostalFrom, &a.PostalTo, &a.CxM, &a.CyM, &a.RadiusM, &a.Residential)
 		out = append(out, a)
-	}
-	return map[string]any{"items": out}, rows.Err()
+		return err
+	})
+	return map[string]any{"items": out}, err
 }
 
 type customerHit struct {
@@ -91,24 +82,21 @@ type customerHit struct {
 // customerSearch is GET /api/customers/search?q=: at most 25 active customers for Select.serverSearch,
 // each with the latest address and window it used.
 func (s *Server) customerSearch(c *Ctx) (any, error) {
-	l := &listSpec{}
-	l.and("c.active=1")
-	l.like(c.r.URL.Query().Get("q"), "c.name", "c.number")
-	rows, err := c.db.Query(`SELECT c.id,c.number,c.name,c.segment,c.service_class,
+	l := &klar.List{
+		Columns: `c.id,c.number,c.name,c.segment,c.service_class,
 		(SELECT o.address_id FROM orders o WHERE o.customer_id=c.id ORDER BY o.id DESC LIMIT 1),
 		(SELECT o.window_from_min FROM orders o WHERE o.customer_id=c.id ORDER BY o.id DESC LIMIT 1),
-		(SELECT o.window_to_min FROM orders o WHERE o.customer_id=c.id ORDER BY o.id DESC LIMIT 1)
-		FROM customers c WHERE `+strings.Join(l.where, " AND ")+` ORDER BY c.name, c.id LIMIT 25`, l.args...)
-	if err != nil {
-		return nil, err
+		(SELECT o.window_to_min FROM orders o WHERE o.customer_id=c.id ORDER BY o.id DESC LIMIT 1)`,
+		From: "customers c", Sorts: map[string]string{"name": "c.name"}, Sort: "name", Key: "c.id",
 	}
+	l.Where("c.active=1")
+	l.Search(c.Param("q"), "c.name", "c.number")
 	var hits []customerHit
-	for rows.Next() {
+	_, err := c.All(l, 25, func(rows *sql.Rows) error {
 		var h customerHit
 		var addr, wf, wt sql.NullInt64
 		if err := rows.Scan(&h.ID, &h.Number, &h.Name, &h.Segment, &h.ServiceClass, &addr, &wf, &wt); err != nil {
-			rows.Close()
-			return nil, err
+			return err
 		}
 		if addr.Valid {
 			h.AddressID = &addr.Int64
@@ -116,8 +104,11 @@ func (s *Server) customerSearch(c *Ctx) (any, error) {
 			h.WindowFrom, h.WindowTo = &f, &t
 		}
 		hits = append(hits, h)
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
-	rows.Close()
 	out := []customerHit{}
 	for _, h := range hits {
 		if h.AddressID != nil {
@@ -143,27 +134,20 @@ type addressRow struct {
 
 // addressList is GET /api/addresses?customer=&kind=: at most 200 active addresses.
 func (s *Server) addressList(c *Ctx) (any, error) {
-	l := &listSpec{}
-	l.and("a.active=1")
+	l := &klar.List{Columns: "a.id,a.customer_id,a.kind,a.label,a.street,a.postal_code,a.city,a.depot_id,a.area_id,a.access_note", From: "addresses a", Key: "a.id"}
+	l.Where("a.active=1")
 	if err := c.idFilter(l, "customer", "a.customer_id"); err != nil {
 		return nil, err
 	}
 	if err := c.enumFilter(l, "kind", "a.kind", []string{"site", "recipient"}); err != nil {
 		return nil, err
 	}
-	rows, err := c.db.Query("SELECT a.id,a.customer_id,a.kind,a.label,a.street,a.postal_code,a.city,a.depot_id,a.area_id,a.access_note FROM addresses a WHERE "+
-		strings.Join(l.where, " AND ")+" ORDER BY a.id LIMIT 200", l.args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	out := []addressRow{}
-	for rows.Next() {
+	_, err := c.All(l, 200, func(rows *sql.Rows) error {
 		var a addressRow
-		if err := rows.Scan(&a.ID, &a.CustomerID, &a.Kind, &a.Label, &a.Street, &a.PostalCode, &a.City, &a.DepotID, &a.AreaID, &a.AccessNote); err != nil {
-			return nil, err
-		}
+		err := rows.Scan(&a.ID, &a.CustomerID, &a.Kind, &a.Label, &a.Street, &a.PostalCode, &a.City, &a.DepotID, &a.AreaID, &a.AccessNote)
 		out = append(out, a)
-	}
-	return map[string]any{"items": out}, rows.Err()
+		return err
+	})
+	return map[string]any{"items": out}, err
 }

@@ -2,7 +2,8 @@ package main
 
 import (
 	"database/sql"
-	"strings"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
 var vehicleKinds = []string{"cargo_bike", "van", "electric_van", "box_truck", "truck", "reefer_van", "reefer_truck"}
@@ -57,9 +58,9 @@ func scanVehicle(row scanner) (vehicle, error) {
 }
 
 func (s *Server) vehicleList(c *Ctx) (any, error) {
-	l := &listSpec{columns: vehicleColumns, from: vehicleFrom, pk: "v.id", sorts: vehicleSorts, defaultSort: "plate", defaultDir: "asc"}
+	l := &klar.List{Columns: vehicleColumns, From: vehicleFrom, Key: "v.id", Sorts: vehicleSorts, Sort: "plate"}
 	v := c.r.URL.Query()
-	l.like(strings.TrimSpace(v.Get("q")), "v.plate", "v.model")
+	l.Search(c.Param("q"), "v.plate", "v.model")
 	if err := c.enumFilter(l, "status", "v.status", vehicleStatuses); err != nil {
 		return nil, err
 	}
@@ -70,7 +71,7 @@ func (s *Server) vehicleList(c *Ctx) (any, error) {
 		return nil, err
 	}
 	if v.Get("serviceDue") == "1" {
-		l.and(`v.status<>'retired' AND EXISTS(SELECT 1 FROM maintenance_plans p WHERE p.vehicle_id=v.id AND p.active=1 AND p.next_due_on<=?)`, addDays(s.today(), 14))
+		l.Where(`v.status<>'retired' AND EXISTS(SELECT 1 FROM maintenance_plans p WHERE p.vehicle_id=v.id AND p.active=1 AND p.next_due_on<=?)`, addDays(s.today(), 14))
 	}
 	return c.paged(l, func(rows *sql.Rows) (any, error) { return scanVehicle(rows) })
 }

@@ -43,18 +43,6 @@ func knownPermission(permission string) bool {
 	return ok
 }
 
-func (u *user) can(permission string) bool {
-	return contains(permissions[permission], u.Role)
-}
-
-// require is the check a handler makes for a permission that is not the route's own.
-func (c *Ctx) require(permission string) error {
-	if !c.u.can(permission) {
-		return apiError(403, "forbidden", "You need the permission "+permission+" to do this.", "Du trenger tillatelsen "+permission+" for å gjøre dette.")
-	}
-	return nil
-}
-
 // requireDepot refuses a change to a record of a depot the dispatcher does not dispatch
 // for. A user without rows in user_depots, and every other role, passes.
 func (c *Ctx) requireDepot(depotID int64) error {

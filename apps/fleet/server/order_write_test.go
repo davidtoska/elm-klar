@@ -137,7 +137,7 @@ func TestOrderCreateRules(t *testing.T) {
 	if num(up.body["parcels"]) != 5 || up.body["priority"] != "express" || num(up.body["version"]) != 2 {
 		t.Fatalf("after edit: %s", up.raw)
 	}
-	if app.one("SELECT COUNT(*) FROM audit_log WHERE action='order.update' AND entity_id=? AND detail LIKE '%parcels%'", id) != 1 {
+	if app.one("SELECT COUNT(*) FROM klar_audit WHERE action='order.update' AND entity_id=? AND detail LIKE '%parcels%'", id) != 1 {
 		t.Fatal("the audit row has no parcels change")
 	}
 	// a delivered order is locked

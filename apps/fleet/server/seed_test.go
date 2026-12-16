@@ -58,10 +58,7 @@ func fingerprint(t *testing.T, s *Store) string {
 
 func TestMigrateFromSeededOldVersion(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "old.sqlite")
-	old, err := openStoreUpTo(path, 4)
-	if err != nil {
-		t.Fatal(err)
-	}
+	old := openUpTo(t, path, 4)
 	for _, q := range []string{
 		"INSERT INTO depots(code,name,city) VALUES('OSL','Oslo','Oslo')",
 		"INSERT INTO users(id,email,name,role,password,created_at) VALUES(1,'a@fleet.test','A','admin','pbkdf2$1$00$00','2026-01-01T00:00:00Z')",
@@ -74,17 +71,17 @@ func TestMigrateFromSeededOldVersion(t *testing.T) {
 		"INSERT INTO stops(order_id,route_id,seq,status) VALUES(1,1,1,'pending')",
 		"INSERT INTO audit_log(at,user_name,action,entity) VALUES('x','A','x','x')",
 	} {
-		if _, err := old.db.Exec(q); err != nil {
+		if _, err := old.DB().Exec(q); err != nil {
 			t.Fatalf("%s: %v", q, err)
 		}
 	}
-	old.db.Close()
+	old.Close()
 	s, err := openStore(path)
 	if err != nil {
 		t.Fatalf("migrating a seeded version 4: %v", err)
 	}
 	defer s.db.Close()
-	for _, table := range []string{"users", "sessions", "audit_log", "user_depots", "depots", "orders", "stops", "routes", "vehicles", "drivers"} {
+	for _, table := range []string{"users", "klar_sessions", "klar_audit", "user_depots", "depots", "orders", "stops", "routes", "vehicles", "drivers"} {
 		if n := s.count(table); n != 0 {
 			t.Fatalf("%s still has %d rows", table, n)
 		}
@@ -97,6 +94,34 @@ func TestMigrateFromSeededOldVersion(t *testing.T) {
 	}
 	if s.count("users") != 10 {
 		t.Fatalf("users after seed: %d", s.count("users"))
+	}
+}
+
+// Migration 6 moves the audit rows to klar_audit and loses none; the old tables go.
+func TestKlarTablesMigrationKeepsTheAudit(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "old.sqlite")
+	old := openUpTo(t, path, 5)
+	for _, q := range []string{
+		"INSERT INTO audit_log(at,user_id,user_name,action,entity,entity_id,summary,detail,idempotency_key) VALUES('2026-12-01T10:00:00Z',1,'A','order.create','order',7,'Created','{\"a\":1}','k-1')",
+		"INSERT INTO audit_log(at,user_name,action,entity,summary) VALUES('2026-12-02T10:00:00Z','System','route.publish','route','Published')",
+	} {
+		if _, err := old.DB().Exec(q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	old.Close()
+	s, err := openStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.db.Close()
+	if n := scalar(t, s.db, "SELECT COUNT(*) FROM klar_audit WHERE (entity_id=7 AND idempotency_key='k-1' AND detail='{\"a\":1}') OR (entity_id=0 AND user_id IS NULL AND action='route.publish')"); n != 2 {
+		t.Fatalf("%d of the 2 audit rows arrived intact", n)
+	}
+	for _, gone := range []string{"audit_log", "sessions", "idempotency"} {
+		if _, err := s.db.Exec("SELECT 1 FROM " + gone); err == nil {
+			t.Fatalf("the old table %s is still there", gone)
+		}
 	}
 }
 

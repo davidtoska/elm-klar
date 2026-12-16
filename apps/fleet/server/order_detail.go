@@ -6,6 +6,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
 // The tabs of the order page (plan screen 5): attempts, tracking, proof files, messages to the
@@ -164,7 +166,7 @@ func (c *Ctx) fillDetail(d *orderDetail, code string) error {
 		d.Tracking = d.Tracking[:trackingLimit]
 	}
 
-	if c.u.can("pod.read") {
+	if c.u.Can("pod.read") {
 		rows, err = c.db.Query(`SELECT f.id,f.stop_id,f.kind,f.filename,b.content_type,b.size,f.uploaded_by,f.at
 			FROM pod_files f JOIN pod_blobs b ON b.sha256=f.sha256 WHERE f.order_id=? ORDER BY f.at DESC,f.id DESC`, id)
 		if err != nil {
@@ -196,7 +198,7 @@ func (c *Ctx) fillDetail(d *orderDetail, code string) error {
 			return err
 		}
 		m.At = millis(at)
-		if code != "" && !c.u.can("order.write") {
+		if code != "" && !c.u.Can("order.write") {
 			m.Body = strings.ReplaceAll(m.Body, code, "****")
 		}
 		d.Messages = append(d.Messages, m)
@@ -224,8 +226,8 @@ func (c *Ctx) fillDetail(d *orderDetail, code string) error {
 	}
 	rows.Close()
 
-	if c.u.can("audit.read") {
-		rows, err = c.db.Query(`SELECT at,user_name,action,summary,detail FROM audit_log WHERE entity='order' AND entity_id=? ORDER BY id DESC LIMIT 50`, id)
+	if c.u.Can("audit.read") {
+		rows, err = c.db.Query(`SELECT at,user_name,action,summary,detail FROM klar_audit WHERE entity='order' AND entity_id=? ORDER BY id DESC LIMIT 50`, id)
 		if err != nil {
 			return err
 		}
@@ -268,11 +270,7 @@ func (s *Server) podFile(c *Ctx) (any, error) {
 	if _, err := c.loadOrder(orderID); err != nil { // the driver's own routes only
 		return nil, err
 	}
-	h := c.w.Header()
-	h.Set("Content-Type", ctype)
-	h.Set("Content-Disposition", "inline; filename=\""+strings.ReplaceAll(name, "\"", "")+"\"")
-	h.Set("Cache-Control", "private, max-age=300")
-	c.w.WriteHeader(200)
-	_, _ = c.w.Write(data)
-	return streamed{}, nil
+	// KLAR-GO GAP: klar.File is always an attachment; the proof was shown inline.
+	c.w.Header().Set("Cache-Control", "private, max-age=300")
+	return klar.File{Name: name, Type: ctype, Body: data}, nil
 }

@@ -333,7 +333,7 @@ func TestSeedFullNumbers(t *testing.T) {
 	_ = s.db.QueryRow("PRAGMA page_count").Scan(&pages)
 	_ = s.db.QueryRow("PRAGMA page_size").Scan(&size)
 	t.Logf("full seed: %s, %.1f MB, %d stops, %d orders, %d routes, %d events, %d messages, %d exceptions, %d audit rows",
-		took, float64(pages)*float64(size)/1e6, s.count("stops"), s.count("orders"), s.count("routes"), s.count("order_events"), s.count("order_messages"), s.count("exceptions"), s.count("audit_log"))
+		took, float64(pages)*float64(size)/1e6, s.count("stops"), s.count("orders"), s.count("routes"), s.count("order_events"), s.count("order_messages"), s.count("exceptions"), s.count("klar_audit"))
 	if n := s.count("stops"); n < 100000 {
 		t.Fatalf("%d stops, want 100 000+", n)
 	}

@@ -4,6 +4,8 @@ import (
 	"database/sql"
 	"regexp"
 	"strings"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
 var routeStatuses = []string{"draft", "published", "loading", "out", "completed", "cancelled"}
@@ -91,21 +93,15 @@ var routeCodeQuery = regexp.MustCompile(`^(?i)[A-Z]{3}-\d`)
 
 // routeList is GET /api/routes: stored values, the default window of plan 6.2 on planned_on.
 func (s *Server) routeList(c *Ctx) (any, error) {
-	l := &listSpec{columns: routeColumns, from: routeFrom, pk: "r.id", sorts: routeSorts, defaultSort: "day", defaultDir: "desc"}
-	if c.u.Role == "driver" {
-		if c.u.DriverID == nil {
-			l.and("1=0")
-		} else {
-			l.and("r.driver_id=?", *c.u.DriverID)
-		}
-	}
+	l := &klar.List{Columns: routeColumns, From: routeFrom, Key: "r.id", Sorts: routeSorts, Sort: "day", Desc: true}
+	driverScope(c, l)
 	v := c.r.URL.Query()
-	q := strings.TrimSpace(v.Get("q"))
+	q := c.Param("q")
 	prefix := q != "" && routeCodeQuery.MatchString(q)
 	if prefix {
-		l.and(`r.code LIKE ? ESCAPE '\'`, strings.TrimSuffix(likePattern(strings.ToUpper(q)), "%")[1:]+"%")
+		l.Where(`r.code LIKE ? ESCAPE '\'`, strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(strings.ToUpper(q))+"%")
 	} else {
-		l.like(q, "r.code")
+		l.Search(q, "r.code")
 	}
 	if err := c.enumFilter(l, "status", "r.status", routeStatuses); err != nil {
 		return nil, err
@@ -129,7 +125,7 @@ func (s *Server) routeList(c *Ctx) (any, error) {
 	from := ""
 	if cut {
 		from = addDays(s.today(), -windowDays)
-		l.and("r.planned_on>=?", from)
+		l.Where("r.planned_on>=?", from)
 	}
 	out, err := c.paged(l, func(rows *sql.Rows) (any, error) { return scanRoute(rows) })
 	if err != nil {

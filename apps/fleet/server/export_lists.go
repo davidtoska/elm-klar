@@ -5,10 +5,6 @@ import (
 	"strconv"
 )
 
-// streamed is the result of a handler that has already written its own answer (a CSV file):
-// respond writes nothing more.
-type streamed struct{}
-
 const exportPageSize = 200
 
 // exportList writes the whole answer of a list, as the list handler would filter, search and
@@ -26,33 +22,31 @@ func (c *Ctx) exportList(list string, header []string, fetch func() (any, error)
 		if err != nil {
 			return nil, err
 		}
-		p, ok := result.(*Page)
+		p, ok := result.(*pageOut)
 		if !ok {
 			return nil, fmt.Errorf("export of %s: unexpected list result", list)
 		}
 		if out == nil {
-			out = c.csvStart(list, header)
+			out = c.s.csvStart(list, c.Say(langEN, langNB), header)
 		}
 		items, _ := p.Items.([]any)
 		for _, item := range items {
 			if !out.row(cells(item)...) {
-				out.finish()
-				return streamed{}, nil
+				return out.finish(), nil
 			}
 		}
 		if page*exportPageSize >= p.Total || len(items) == 0 {
 			break
 		}
 	}
-	out.finish()
-	return streamed{}, nil
+	return out.finish(), nil
 }
 
 func clockText(minutes int) string { return fmt.Sprintf("%02d:%02d", minutes/60, minutes%60) }
 
 // orderExport is GET /api/orders/export.csv: the orders list as the query describes it.
 func (s *Server) orderExport(c *Ctx) (any, error) {
-	lang := languageOf(c.r)
+	lang := c.Say(langEN, langNB)
 	header := []string{
 		pick(lang, "Number", "Nummer"), pick(lang, "Customer", "Kunde"), pick(lang, "City", "Sted"), pick(lang, "Depot", "Depot"),
 		pick(lang, "Due", "Leveringsdato"), pick(lang, "Window from", "Vindu fra"), pick(lang, "Window to", "Vindu til"),
@@ -67,7 +61,7 @@ func (s *Server) orderExport(c *Ctx) (any, error) {
 
 // routeExport is GET /api/routes/export.csv: the routes list as the query describes it.
 func (s *Server) routeExport(c *Ctx) (any, error) {
-	lang := languageOf(c.r)
+	lang := c.Say(langEN, langNB)
 	header := []string{
 		pick(lang, "Code", "Kode"), pick(lang, "Date", "Dato"), pick(lang, "Depot", "Depot"), pick(lang, "Driver", "Sjåfør"),
 		pick(lang, "Vehicle", "Kjøretøy"), pick(lang, "Status", "Status"), pick(lang, "Stops", "Stopp"), pick(lang, "Done", "Utført"),
@@ -88,7 +82,7 @@ func (s *Server) routeExport(c *Ctx) (any, error) {
 
 // vehicleExport is GET /api/vehicles/export.csv.
 func (s *Server) vehicleExport(c *Ctx) (any, error) {
-	lang := languageOf(c.r)
+	lang := c.Say(langEN, langNB)
 	header := []string{
 		pick(lang, "Plate", "Registreringsnummer"), pick(lang, "Depot", "Depot"), pick(lang, "Kind", "Type"),
 		pick(lang, "Capacity (kg)", "Kapasitet (kg)"), pick(lang, "Odometer (km)", "Kilometerstand (km)"),

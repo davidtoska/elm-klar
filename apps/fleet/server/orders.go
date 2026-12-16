@@ -4,6 +4,8 @@ import (
 	"database/sql"
 	"regexp"
 	"strings"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
 var orderStatuses = []string{"new", "planned", "dispatched", "out", "delivered", "failed", "returned", "on_hold", "cancelled"}
@@ -71,27 +73,27 @@ var orderSorts = map[string]string{
 }
 
 // driverScope limits a driver to the orders on their own routes.
-func driverScope(c *Ctx, l *listSpec) {
+func driverScope(c *Ctx, l *klar.List) {
 	if c.u.Role != "driver" {
 		return
 	}
 	if c.u.DriverID == nil {
-		l.and("1=0")
+		l.Where("1=0")
 		return
 	}
-	l.and("r.driver_id=?", *c.u.DriverID)
+	l.Where("r.driver_id=?", *c.u.DriverID)
 }
 
 var orderNumberQuery = regexp.MustCompile(`^(?i)NF-?(\d+)$`)
 
 // yesNo reads a yes/no filter and adds the condition for each answer.
-func (c *Ctx) yesNo(l *listSpec, param, yes, no string) error {
+func (c *Ctx) yesNo(l *klar.List, param, yes, no string) error {
 	switch v := c.r.URL.Query().Get(param); v {
 	case "":
 	case "yes":
-		l.and(yes)
+		l.Where(yes)
 	case "no":
-		l.and(no)
+		l.Where(no)
 	default:
 		return fieldProblem(param, "Use yes or no.", "Bruk yes eller no.")
 	}
@@ -99,16 +101,16 @@ func (c *Ctx) yesNo(l *listSpec, param, yes, no string) error {
 }
 
 func (s *Server) orderList(c *Ctx) (any, error) {
-	l := &listSpec{columns: orderColumns, from: orderFrom, pk: "o.id", sorts: orderSorts, defaultSort: "dueOn", defaultDir: "desc"}
+	l := &klar.List{Columns: orderColumns, From: orderFrom, Key: "o.id", Sorts: orderSorts, Sort: "dueOn", Desc: true}
 	driverScope(c, l)
 	v := c.r.URL.Query()
-	q := strings.TrimSpace(v.Get("q"))
+	q := c.Param("q")
 	numberSearch := false
 	if m := orderNumberQuery.FindStringSubmatch(strings.ReplaceAll(q, " ", "")); m != nil {
 		numberSearch = true
-		l.and(`o.number LIKE ? ESCAPE '\'`, "NF-"+m[1]+"%")
+		l.Where(`o.number LIKE ? ESCAPE '\'`, "NF-"+m[1]+"%")
 	} else {
-		l.like(q, "o.customer_name", "o.reference", "o.postal_code")
+		l.Search(q, "o.customer_name", "o.reference", "o.postal_code")
 	}
 	for _, f := range []struct {
 		param, column string
@@ -143,7 +145,7 @@ func (s *Server) orderList(c *Ctx) (any, error) {
 	from := ""
 	if cut {
 		from = addDays(s.today(), -windowDays)
-		l.and("o.due_on>=?", from)
+		l.Where("o.due_on>=?", from)
 	}
 	out, err := c.paged(l, func(rows *sql.Rows) (any, error) { return scanOrder(rows) })
 	if err != nil {
@@ -248,7 +250,7 @@ func (c *Ctx) orderDetailOf(id int64) (any, error) {
 		return nil, err
 	}
 	d.CreatedAt = millis(created)
-	if code.Valid && c.u.can("order.write") {
+	if code.Valid && c.u.Can("order.write") {
 		d.DeliveryCode = &code.String
 	}
 	if delivered.Valid {

@@ -3,15 +3,37 @@ package main
 import (
 	"database/sql"
 	"fmt"
+	"strconv"
 	"time"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
+// read, write and query register a route on klar; upload (upload.go) is the one route klar
+// cannot carry. Sign-in, sign-out, the session and health are klar's own. Tests walk the
+// routes through s.app.Routes().
+func (s *Server) read(pattern, permission string, h handler) {
+	s.app.Route(pattern, permission, s.handle(h))
+}
+
+func (s *Server) write(pattern, permission string, h handler) {
+	s.app.Route(pattern, permission, s.handle(h))
+}
+
+func (s *Server) query(pattern, permission string, h handler) {
+	s.app.Query(pattern, permission, s.handle(h))
+}
+
+func (s *Server) routes() {
+	if s.demo {
+		s.read("GET /api/demo-users", klar.Public, s.demoUserList)
+		s.query("POST /api/demo-session", anySignedIn, s.demoSession)
+	}
+	s.registerTable()
+}
+
 // registerTable is the route table: every API route that needs a session, each with the
-// permission it needs and the wrapper that registers it (read, write, query or upload).
-// Sign-in, sign-out, the session, health, the demo users and the demo switch are in
-// registerAuth: they take no key and no permission. Tests walk s.table.
-//
-// The handlers return with the slices of plan section 10; F7 added the route writes.
+// permission it needs.
 func (s *Server) registerTable() {
 	s.write("PUT /api/preferences", anySignedIn, s.savePreferences)
 	s.write("PUT /api/preferences/ui", anySignedIn, s.saveUI)
@@ -172,7 +194,7 @@ func (s *Server) routeCreate(c *Ctx) (any, error) {
 		return nil, err
 	}
 	c.audit("route.create", "route", id, fmt.Sprintf("Created route %s%02d", prefix, n), nil)
-	c.status = 201
+	c.Status = 201
 	return c.routeDetailOf(id)
 }
 
@@ -313,11 +335,11 @@ func (s *Server) planDay(c *Ctx) (any, error) {
 	}
 	depot := int64(0)
 	if raw := c.r.URL.Query().Get("depot"); raw != "" {
-		l := &listSpec{}
-		if err := c.idFilter(l, "depot", "x"); err != nil {
-			return nil, err
+		n, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || n < 1 {
+			return nil, fieldProblem("depot", "Must be a record id.", "Må være en post-id.")
 		}
-		depot = l.args[0].(int64)
+		depot = n
 	} else if len(c.u.Depots) > 0 {
 		depot = c.u.Depots[0]
 	} else if err := c.db.QueryRow("SELECT MIN(id) FROM depots").Scan(&depot); err != nil {

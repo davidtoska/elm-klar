@@ -2,12 +2,13 @@ package main
 
 import (
 	"bytes"
+	"crypto/pbkdf2"
+	"crypto/sha256"
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -49,7 +50,7 @@ func TestSecurityHeaders(t *testing.T) {
 	}
 	page.Body.Close()
 	check("page", page.Header)
-	if page.Header.Get("Cache-Control") != "no-cache" {
+	if page.Header.Get("Cache-Control") != "no-store" { // klar sends a page with no-store, so Back after sign-out shows nothing
 		t.Fatalf("static Cache-Control %q", page.Header.Get("Cache-Control"))
 	}
 	ok := c.get("/api/health")
@@ -77,7 +78,7 @@ func TestHealth(t *testing.T) {
 	app := newEmptyServer(t)
 	r := app.client().get("/api/health") // no session needed
 	expect(t, r, 200)
-	if r.body["status"] != "ok" || r.body["app"] != "fleet" || int(num(r.body["schema"])) != migrations[len(migrations)-1].version {
+	if r.body["status"] != "ok" || r.body["app"] != "fleet" || int(num(r.body["schema"])) != migrations[len(migrations)-1].Version {
 		t.Fatalf("health: %s", r.raw)
 	}
 }
@@ -114,11 +115,11 @@ func TestSessionIsHashedStrictAndCarriesWhatTheClientNeeds(t *testing.T) {
 	}
 	token := strings.TrimPrefix(strings.SplitN(cookie, ";", 2)[0], sessionCookie+"=")
 	var n int
-	_ = app.store.db.QueryRow("SELECT COUNT(*) FROM sessions WHERE token_hash=?", token).Scan(&n)
+	_ = app.store.db.QueryRow("SELECT COUNT(*) FROM klar_sessions WHERE token_hash=?", token).Scan(&n)
 	if n != 0 {
 		t.Fatal("the token is stored in clear")
 	}
-	_ = app.store.db.QueryRow("SELECT COUNT(*) FROM sessions WHERE token_hash=?", hashToken(token)).Scan(&n)
+	_ = app.store.db.QueryRow("SELECT COUNT(*) FROM klar_sessions WHERE token_hash=?", hashToken(token)).Scan(&n)
 	if n != 1 {
 		t.Fatal("the hash of the token is not stored")
 	}
@@ -214,15 +215,15 @@ func TestDemoUsersAndSwitch(t *testing.T) {
 	if got := c.get("/api/session"); got.body["role"] != "manager" {
 		t.Fatalf("old session lost: %s", got.raw)
 	}
-	before := app.count("audit_log")
+	before := app.count("klar_audit")
 	r := c.send("POST", "/api/demo-session", map[string]string{"email": "viewer@fleet.test"}, "")
 	expect(t, r, 200)
 	if r.body["role"] != "viewer" {
 		t.Fatalf("switch answered %s", r.raw)
 	}
 	var action string
-	_ = app.store.db.QueryRow("SELECT action FROM audit_log ORDER BY id DESC LIMIT 1").Scan(&action)
-	if action != "auth.switch" || app.count("audit_log") != before+1 {
+	_ = app.store.db.QueryRow("SELECT action FROM klar_audit ORDER BY id DESC LIMIT 1").Scan(&action)
+	if action != "auth.switch" || app.count("klar_audit") != before+1 {
 		t.Fatalf("audit action %q", action)
 	}
 	// The cookie jar now holds the viewer's session; the manager's old one is gone.
@@ -231,7 +232,7 @@ func TestDemoUsersAndSwitch(t *testing.T) {
 	}
 	expect(t, c.get("/api/audit"), 403)
 	var n int
-	_ = app.store.db.QueryRow("SELECT COUNT(*) FROM sessions s JOIN users u ON u.id=s.user_id WHERE u.email='manager@fleet.test'").Scan(&n)
+	_ = app.store.db.QueryRow("SELECT COUNT(*) FROM klar_sessions s JOIN users u ON u.id=s.user_id WHERE u.email='manager@fleet.test'").Scan(&n)
 	if n != 0 {
 		t.Fatal("the old session still exists")
 	}
@@ -369,7 +370,7 @@ func TestMessagesInNorwegian(t *testing.T) {
 		}
 	}
 	nbFields := app.client().send("POST", "/api/session", map[string]string{"email": "", "password": ""}, "", nb, "nb")
-	if fieldsOf(nbFields)["email"] != "Skriv inn e-postadressen din." {
+	if fieldsOf(nbFields)["email"] != "Skriv inn en e-postadresse." { // klar's wording
 		t.Fatalf("fields %v", fieldsOf(nbFields))
 	}
 }
@@ -471,35 +472,29 @@ func TestRulesForEverySignedInUser(t *testing.T) {
 
 func TestMigrationFourKeepsOldUsers(t *testing.T) {
 	t.Parallel()
-	app := newEmptyServer(t)
-	// Build the state before migration 4 by hand: users in migration 1's shape.
-	db := app.store.db
-	for _, q := range []string{
-		"DROP TABLE sessions", "DROP TABLE users",
-		"CREATE TABLE users(id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL, role TEXT NOT NULL, salt BLOB NOT NULL, hash BLOB NOT NULL, driver_id INTEGER, created_at TEXT NOT NULL)",
-		"CREATE TABLE sessions(token TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), created_at TEXT NOT NULL, expires_at TEXT NOT NULL)",
-		"DELETE FROM schema_migrations WHERE version=4",
-	} {
-		if _, err := db.Exec(q); err != nil {
-			t.Fatalf("%s: %v", q, err)
-		}
-	}
+	// The database as migration 3 left it, with a user in migration 1's shape; then migration 4.
+	file := filepath.Join(t.TempDir(), "fleet.sqlite")
+	old := openUpTo(t, file, 3)
 	salt := []byte("0123456789abcdef")
-	if _, err := db.Exec("INSERT INTO users(email,name,role,salt,hash,created_at) VALUES('old@fleet.test','Old','dispatcher',?,?,'2026-01-01T00:00:00Z')", salt, derive("old-password-1", salt, 60000)); err != nil {
+	key, err := pbkdf2.Key(sha256.New, "old-password-1", salt, 60000, 32)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := app.store.migrate(); err != nil {
+	if _, err := old.DB().Exec("INSERT INTO users(email,name,role,salt,hash,created_at) VALUES('old@fleet.test','Old','dispatcher',?,?,'2026-01-01T00:00:00Z')", salt, key); err != nil {
 		t.Fatal(err)
 	}
+	old.Close()
+	app := openUpTo(t, file, 4)
+	defer app.Close()
 	var stored string
 	var active int
-	if err := db.QueryRow("SELECT password,active FROM users WHERE email='old@fleet.test'").Scan(&stored, &active); err != nil {
+	if err := app.DB().QueryRow("SELECT password,active FROM users WHERE email='old@fleet.test'").Scan(&stored, &active); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.HasPrefix(stored, "pbkdf2$60000$") || active != 1 || !checkPassword(stored, "old-password-1") || checkPassword(stored, "other") {
 		t.Fatalf("converted hash %q active %d", stored, active)
 	}
-	if _, err := db.Exec("SELECT token_hash FROM sessions"); err != nil {
+	if _, err := app.DB().Exec("SELECT token_hash FROM sessions"); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -524,25 +519,21 @@ func TestSeedUsers(t *testing.T) {
 
 func TestCSVWriterGuardsAndMarks(t *testing.T) {
 	t.Parallel()
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest("GET", "/x", nil)
-	req.Header.Set("Accept-Language", "nb")
 	app := newEmptyServer(t)
-	c := &Ctx{w: rec, r: req, s: app.srv}
-	out := c.csvStart("orders", []string{"Nummer", "Referanse"})
+	out := app.srv.csvStart("orders", "nb", []string{"Nummer", "Referanse"})
 	out.row("NF-100002", "=SUM(A1:A9)")
 	out.row("NF-100001", "Åse's Blomster, \"Hage\"")
 	out.row("NF-1", "+1", "-2", "@x", "\tt")
-	out.finish()
-	body := rec.Body.String()
+	file := out.finish()
+	body := string(file.Body)
 	if !strings.HasPrefix(body, "\xEF\xBB\xBF") {
 		t.Fatal("no byte order mark")
 	}
-	if ct := rec.Header().Get("Content-Type"); ct != "text/csv; charset=utf-8" {
-		t.Fatalf("content type %q", ct)
+	if file.Type != "text/csv; charset=utf-8" {
+		t.Fatalf("content type %q", file.Type)
 	}
-	if cd := rec.Header().Get("Content-Disposition"); !strings.HasPrefix(cd, `attachment; filename="fleet-orders-2026-12-13`) {
-		t.Fatalf("disposition %q", cd)
+	if !strings.HasPrefix(file.Name, "fleet-orders-2026-12-13") {
+		t.Fatalf("file name %q", file.Name)
 	}
 	reader := csv.NewReader(strings.NewReader(strings.TrimPrefix(body, "\xEF\xBB\xBF")))
 	reader.FieldsPerRecord = -1
@@ -557,16 +548,14 @@ func TestCSVWriterGuardsAndMarks(t *testing.T) {
 		t.Fatalf("guard %q", rows[3])
 	}
 	// The file is cut at the maximum, and says so.
-	rec = httptest.NewRecorder()
-	c = &Ctx{w: rec, r: req, s: app.srv}
-	out = c.csvStart("orders", []string{"A"})
+	out = app.srv.csvStart("orders", "nb", []string{"A"})
 	for i := 0; i < maxCSVRows+5; i++ {
 		if !out.row("x") {
 			break
 		}
 	}
-	out.finish()
-	if lines := strings.Count(rec.Body.String(), "\n"); lines != maxCSVRows+2 || !strings.Contains(rec.Body.String(), "Avkortet etter 100000 rader.") {
+	cut := string(out.finish().Body)
+	if lines := strings.Count(cut, "\n"); lines != maxCSVRows+2 || !strings.Contains(cut, "Avkortet etter 100000 rader.") {
 		t.Fatalf("%d lines", lines)
 	}
 }

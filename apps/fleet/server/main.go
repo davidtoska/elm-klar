@@ -1,18 +1,13 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"log"
 	"net"
-	"net/http"
 	"os"
-	"os/signal"
-	"path/filepath"
-	"syscall"
 	"time"
 )
 
@@ -67,17 +62,12 @@ func main() {
 		os.Exit(2)
 	}
 	now, _ := startClock(o.demo, o.clock, time.Now)
-	if dir := filepath.Dir(o.database); dir != "." {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			log.Fatal(err)
-		}
-	}
-	store, err := openStore(o.database)
+	srv, err := openServer(o.database, o.public, now, o.demo)
 	if err != nil {
 		log.Fatal(err)
 	}
-	defer store.db.Close()
-	store.expireIdempotency(now())
+	defer srv.app.Close()
+	store := srv.store
 	if o.demo {
 		// The seed is built around the local date of the server clock (Europe/Oslo).
 		began := time.Now()
@@ -92,22 +82,8 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	srv := buildServer(store, o.public, filepath.Dir(o.database), o.demo)
-	srv.now = now
-	server := &http.Server{Handler: srv, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}
 	fmt.Printf("Fleet ready at http://%s\n", listener.Addr())
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	drained := make(chan struct{})
-	go func() {
-		defer close(drained)
-		<-ctx.Done()
-		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		_ = server.Shutdown(shutdown)
-	}()
-	if err = server.Serve(listener); err != nil && err != http.ErrServerClosed {
+	if err = srv.serve(listener); err != nil {
 		log.Fatal(err)
 	}
-	<-drained
 }

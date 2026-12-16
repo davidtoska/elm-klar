@@ -30,9 +30,9 @@ type stopRec struct {
 }
 
 // loadStop reads a stop. A driver sees only the stops of the own route: any other is 404.
-func (c *Ctx) loadStop(id int64) (stopRec, error) {
+func loadStop(db DB, u *user, id int64) (stopRec, error) {
 	var s stopRec
-	err := c.db.QueryRow(`SELECT s.id,s.route_id,s.order_id,s.depot_id,s.seq,s.attempt,s.version,s.status,s.day,s.arrived_at,
+	err := db.QueryRow(`SELECT s.id,s.route_id,s.order_id,s.depot_id,s.seq,s.attempt,s.version,s.status,s.day,s.arrived_at,
 		r.status,r.code,r.driver_id,o.parcels,o.cod_minor,o.window_to_min,o.service,o.number,o.recipient_name,o.pod_required,o.delivery_code
 		FROM stops s JOIN routes r ON r.id=s.route_id JOIN orders o ON o.id=s.order_id WHERE s.id=?`, id).
 		Scan(&s.ID, &s.RouteID, &s.OrderID, &s.DepotID, &s.Seq, &s.Attempt, &s.Version, &s.Status, &s.Day, &s.ArrivedAt,
@@ -43,7 +43,7 @@ func (c *Ctx) loadStop(id int64) (stopRec, error) {
 	if err != nil {
 		return s, err
 	}
-	if c.u.Role == "driver" && (c.u.DriverID == nil || !s.RouteDriver.Valid || s.RouteDriver.Int64 != *c.u.DriverID) {
+	if u.Role == "driver" && (u.DriverID == nil || !s.RouteDriver.Valid || s.RouteDriver.Int64 != *u.DriverID) {
 		return s, notFound()
 	}
 	return s, nil
@@ -81,7 +81,7 @@ func (s *Server) stopArrive(c *Ctx) (any, error) {
 	if err := c.decode(&in); err != nil {
 		return nil, err
 	}
-	st, err := c.loadStop(id)
+	st, err := loadStop(c.db, c.u, id)
 	if err != nil {
 		return nil, err
 	}
@@ -187,7 +187,7 @@ func (s *Server) stopComplete(c *Ctx) (any, error) {
 	if err := c.decode(&in); err != nil {
 		return nil, err
 	}
-	st, err := c.loadStop(id)
+	st, err := loadStop(c.db, c.u, id)
 	if err != nil {
 		return nil, err
 	}
@@ -211,9 +211,10 @@ func (s *Server) stopComplete(c *Ctx) (any, error) {
 				"Koden stemmer ikke. Be mottakeren lese den opp igjen, eller ring sentralen."})
 			// the refusal is part of the order's history, so it outlives the rolled-back write
 			who, at, orderID := c.u.Name, stamp(c.now()), st.OrderID
-			c.afterRollback = func(db querier) {
-				_, _ = db.Exec("INSERT INTO order_events(order_id,stop_id,at,kind,actor,detail) VALUES(?,?,?,?,?,?)", orderID, id, at, "codeRefused", who, "A wrong delivery code was entered")
-			}
+			c.OnRefusal(func() error {
+				_, err := c.DB.Exec("INSERT INTO order_events(order_id,stop_id,at,kind,actor,detail) VALUES(?,?,?,?,?,?)", orderID, id, at, "codeRefused", who, "A wrong delivery code was entered")
+				return err
+			})
 		}
 	}
 	if len(bad) > 0 {

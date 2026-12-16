@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -11,9 +13,12 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
 // The clock of every test: Sunday 2026-12-13 10:30 Europe/Oslo (09:30 UTC); the seed's today is the date.
@@ -28,10 +33,74 @@ var (
 	keyCounter   atomic.Int64
 )
 
+func init() { klar.PasswordRounds = 1000 }
+
+const (
+	idempotencyHeader = "Idempotency-Key"
+	sessionCookie     = "fleet_session"
+)
+
+func testClock() time.Time { return testNow }
+
+// openStore opens (and migrates) the database file as the server does, on the test clock.
+func openStore(path string) (*Store, error) {
+	s, err := openServer(path, "", testClock, true)
+	if err != nil {
+		return nil, err
+	}
+	return s.store, nil
+}
+
+// openUpTo opens the database with only the first n migrations: a database as an older build left it.
+func openUpTo(t *testing.T, path string, n int) *klar.App[*user] {
+	t.Helper()
+	app, err := klar.Open(klar.Config[*user]{Name: "fleet", Database: path, Migrations: migrations[:n], LoadUser: loadUser, Credentials: credentials,
+		Session: func(*klar.Ctx[*user]) (any, error) { return nil, nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return app
+}
+
+func checkPassword(hash, password string) bool { return klar.CheckPassword(password, hash) }
+
+func hashToken(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}
+
+const (
+	kindRead   = "read"
+	kindWrite  = "write"
+	kindQuery  = "query"
+	kindUpload = "upload"
+)
+
+// route is one row of the route table, as the tests that walk it read it; pattern is
+// "METHOD /path".
+type route struct{ kind, pattern, permission string }
+
+func (rt route) method() string { return strings.SplitN(rt.pattern, " ", 2)[0] }
+
+// routes lists the application's own routes: klar's session and health routes and the
+// demo routes are not in it.
+func (a *testApp) routes() []route {
+	var out []route
+	for _, r := range a.srv.app.Routes() {
+		if r.Permission == klar.Public || r.Pattern == "/api/session" || r.Pattern == "/api/demo-session" {
+			continue
+		}
+		out = append(out, route{r.Kind, r.Method + " " + r.Pattern, r.Permission})
+	}
+	for _, u := range a.srv.upTable {
+		out = append(out, route{kindUpload, u.pattern, u.permission})
+	}
+	return out
+}
+
 // TestMain migrates and seeds once per test process into a file in a temp directory,
 // checkpoints and closes it. newServer(t) copies that file for each test.
 func TestMain(m *testing.M) {
-	pbkdf2Rounds = 1000
 	dir, err := os.MkdirTemp("", "fleet-test")
 	if err != nil {
 		panic(err)
@@ -64,18 +133,21 @@ type testApp struct {
 	srv   *Server
 	store *Store
 	url   string
+	file  string
 }
 
-func startApp(t *testing.T, store *Store, demo bool) *testApp {
+func startApp(t *testing.T, file string, demo bool) *testApp {
 	t.Helper()
-	srv := buildServer(store, t.TempDir(), t.TempDir(), demo)
-	srv.now = func() time.Time { return testNow }
+	srv, err := openServer(file, t.TempDir(), testClock, demo)
+	if err != nil {
+		t.Fatal(err)
+	}
 	ts := httptest.NewServer(srv)
 	t.Cleanup(func() {
 		ts.Close()
-		store.db.Close()
+		srv.app.Close()
 	})
-	return &testApp{t: t, srv: srv, store: store, url: ts.URL}
+	return &testApp{t: t, srv: srv, store: srv.store, url: ts.URL, file: file}
 }
 
 // newServer copies the seeded file into t.TempDir() and serves it.
@@ -92,21 +164,13 @@ func newServerDemo(t *testing.T, demo bool) *testApp {
 	if err := os.WriteFile(file, data, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	store, err := openStore(file)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return startApp(t, store, demo)
+	return startApp(t, file, demo)
 }
 
 // newEmptyServer is for the few tests that need no data: migrated, not seeded.
 func newEmptyServer(t *testing.T) *testApp {
 	t.Helper()
-	store, err := openStore(filepath.Join(t.TempDir(), "fleet.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return startApp(t, store, true)
+	return startApp(t, filepath.Join(t.TempDir(), "fleet.sqlite"), true)
 }
 
 type client struct {
@@ -287,14 +351,16 @@ func registerTestRoutes(s *Server) {
 	s.query("POST /api/_test/check", "order.read", func(c *Ctx) (any, error) {
 		return map[string]any{"matches": 3}, nil
 	})
-	s.upload("POST /api/_test/file", "pod.upload", 64<<10, func(c *Ctx) (any, error) {
+	s.upload("POST /api/_test/file", "pod.upload", 64<<10, func(c *uploadCtx) (any, error) {
 		if len(c.parts) != 1 {
 			return nil, fieldProblem("file", "Send one file.", "Send én fil.")
 		}
 		if _, err := c.db.Exec("INSERT INTO meta(key,value) VALUES(?,?)", fmt.Sprintf("file-%d", metaKeys.Add(1)), c.parts[0].Filename); err != nil {
 			return nil, err
 		}
-		c.audit("file.upload", "file", 1, "Uploaded "+c.parts[0].Filename, nil)
+		if err := c.audit("file.upload", "file", 1, "Uploaded "+c.parts[0].Filename, nil); err != nil {
+			return nil, err
+		}
 		return map[string]any{"name": c.parts[0].Filename, "size": len(c.parts[0].Data)}, nil
 	})
 }

@@ -14,7 +14,8 @@ const (
 	langNB = "nb"
 )
 
-// languageOf reads the Accept-Language header: Norwegian (nb, no, nn) or English.
+// languageOf reads the Accept-Language header: Norwegian (nb, no, nn) or English. A handler
+// uses c.Say; this is for what has no klar request (the upload route, a stored message).
 func languageOf(r *http.Request) string {
 	for _, part := range strings.Split(r.Header.Get("Accept-Language"), ",") {
 		tag := strings.ToLower(strings.TrimSpace(strings.SplitN(part, ";", 2)[0]))
@@ -33,16 +34,4 @@ func pick(lang, en, nb string) string {
 		return nb
 	}
 	return en
-}
-
-// say picks the text for the request's language.
-func (c *Ctx) say(en, nb string) string { return pick(languageOf(c.r), en, nb) }
-
-// answerLanguage is the language ServeHTTP chose for this answer; it travels in the
-// Content-Language header, so respondError needs nothing but the response writer.
-func answerLanguage(w http.ResponseWriter) string {
-	if w.Header().Get("Content-Language") == langNB {
-		return langNB
-	}
-	return langEN
 }

@@ -77,12 +77,12 @@ func cleanName(name string) string {
 }
 
 // podUpload is POST /api/stops/{id}/files: one multipart part named `file`.
-func (s *Server) podUpload(c *Ctx) (any, error) {
+func (s *Server) podUpload(c *uploadCtx) (any, error) {
 	id, err := c.pathID("id")
 	if err != nil {
 		return nil, err
 	}
-	st, err := c.loadStop(id)
+	st, err := loadStop(c.db, c.u, id)
 	if err != nil {
 		return nil, err
 	}
@@ -124,7 +124,7 @@ func (s *Server) podUpload(c *Ctx) (any, error) {
 	if same > 0 {
 		return nil, apiError(409, "duplicateFile", "This file is already on the stop.", "Denne filen ligger allerede på stoppet.")
 	}
-	now := stamp(c.now())
+	now := stamp(c.at)
 	if _, err := c.db.Exec("INSERT OR IGNORE INTO pod_blobs(sha256,content_type,size,data) VALUES(?,?,?,?)", hash, contentType, len(file.Data), file.Data); err != nil {
 		return nil, err
 	}
@@ -134,7 +134,9 @@ func (s *Server) podUpload(c *Ctx) (any, error) {
 		return nil, err
 	}
 	fileID, _ := res.LastInsertId()
-	c.audit("pod.upload", "stop", id, "Added proof "+name+" to stop "+st.Number, nil)
+	if err := c.audit("pod.upload", "stop", id, "Added proof "+name+" to stop "+st.Number, nil); err != nil {
+		return nil, err
+	}
 	files, err := filesOfStop(c.db, id)
 	if err != nil {
 		return nil, err
@@ -160,7 +162,7 @@ func (s *Server) podDelete(c *Ctx) (any, error) {
 	if err := c.db.QueryRow("SELECT stop_id,sha256 FROM pod_files WHERE id=?", id).Scan(&stopID, &hash); err != nil {
 		return nil, notFound()
 	}
-	st, err := c.loadStop(stopID)
+	st, err := loadStop(c.db, c.u, stopID)
 	if err != nil {
 		return nil, err
 	}

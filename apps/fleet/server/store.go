@@ -2,32 +2,22 @@ package main
 
 import (
 	"database/sql"
-	"fmt"
-	"net/url"
-	"path/filepath"
-	"time"
 
-	_ "modernc.org/sqlite"
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
 // querier is what both *sql.DB and *sql.Tx offer; handlers read through it.
-type querier interface {
-	Exec(query string, args ...any) (sql.Result, error)
-	Query(query string, args ...any) (*sql.Rows, error)
-	QueryRow(query string, args ...any) *sql.Row
-}
+type querier = klar.DB
 
+// Store is the database outside a request: seeding and tests.
 type Store struct {
 	db *sql.DB
 }
 
-// migrations are applied in order, once each, and recorded in schema_migrations.
-var migrations = []struct {
-	version int
-	name    string
-	sql     string
-}{
-	{1, "core", `
+// migrations are run by klar.Open, once each, and recorded in schema_migrations. The list
+// only grows at the end; a committed migration is never edited or renumbered.
+var migrations = []klar.Migration{
+	{Version: 1, Name: "core", SQL: `
 CREATE TABLE users(
   id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL, role TEXT NOT NULL,
   salt BLOB NOT NULL, hash BLOB NOT NULL, driver_id INTEGER, created_at TEXT NOT NULL);
@@ -99,12 +89,12 @@ CREATE TABLE idempotency(
   key TEXT PRIMARY KEY, scope TEXT NOT NULL, status INTEGER NOT NULL, body TEXT NOT NULL, at TEXT NOT NULL);
 CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 `},
-	{2, "route version", `ALTER TABLE routes ADD COLUMN version INTEGER NOT NULL DEFAULT 1;`},
+	{Version: 2, Name: "route version", SQL: `ALTER TABLE routes ADD COLUMN version INTEGER NOT NULL DEFAULT 1;`},
 	// infra (F1): the infrastructure tables of plan section 3 other than users and sessions
 	// (F2). idempotency and audit_log of migration 1 have another shape (no user in the key,
 	// no body hash; a role column and no summary), so they are dropped and made again. Both
 	// hold only synthetic and transient rows, and nothing references them.
-	{3, "infra", `
+	{Version: 3, Name: "infra", SQL: `
 DROP TABLE idempotency;
 DROP TABLE audit_log;
 CREATE TABLE idempotency(
@@ -152,7 +142,7 @@ INSERT INTO planning_rules(id) VALUES(1);
 	// rounds), and is active. Sessions held the token in clear, so they all end: the new table
 	// stores only the SHA-256 of the token. Children of users are empty here (nothing wrote
 	// them before F2), so the drop is safe with foreign keys on.
-	{4, "auth", `
+	{Version: 4, Name: "auth", SQL: `
 DROP TABLE sessions;
 CREATE TABLE users_new(
   id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL, role TEXT NOT NULL,
@@ -167,75 +157,17 @@ CREATE TABLE sessions(
   created_at TEXT NOT NULL, expires_at TEXT NOT NULL);
 CREATE INDEX sessions_user ON sessions(user_id);
 `},
-	{5, "domain", domainSQL},
-}
-
-func openStore(path string) (*Store, error) { return openStoreUpTo(path, len(migrations)) }
-
-// openStoreUpTo opens the database and migrates it to the given version (tests use an old one).
-func openStoreUpTo(path string, max int) (*Store, error) {
-	if path != ":memory:" {
-		path = filepath.ToSlash(path)
-	}
-	query := url.Values{}
-	query.Add("_pragma", "busy_timeout(10000)")
-	query.Add("_pragma", "foreign_keys(1)")
-	query.Add("_pragma", "journal_mode(WAL)")
-	query.Add("_pragma", "synchronous(NORMAL)")
-	query.Set("_txlock", "immediate")
-	dsn := "file:" + path + "?" + query.Encode()
-	db, err := sql.Open("sqlite", dsn)
-	if err != nil {
-		return nil, err
-	}
-	db.SetMaxOpenConns(8)
-	s := &Store{db: db}
-	if err := s.migrateUpTo(max); err != nil {
-		db.Close()
-		return nil, err
-	}
-	return s, nil
-}
-
-func (s *Store) migrate() error { return s.migrateUpTo(len(migrations)) }
-
-// migrateUpTo applies the migrations up to and including version max.
-func (s *Store) migrateUpTo(max int) error {
-	if _, err := s.db.Exec("CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)"); err != nil {
-		return err
-	}
-	for _, m := range migrations {
-		if m.version > max {
-			break
-		}
-		var found int
-		if err := s.db.QueryRow("SELECT COUNT(*) FROM schema_migrations WHERE version=?", m.version).Scan(&found); err != nil {
-			return err
-		}
-		if found > 0 {
-			continue
-		}
-		tx, err := s.db.Begin()
-		if err != nil {
-			return err
-		}
-		if _, err = tx.Exec(m.sql); err == nil {
-			_, err = tx.Exec("INSERT INTO schema_migrations(version,name,applied_at) VALUES(?,?,?)", m.version, m.name, time.Now().UTC().Format(time.RFC3339))
-		}
-		if err != nil {
-			tx.Rollback()
-			return fmt.Errorf("migration %d (%s): %w", m.version, m.name, err)
-		}
-		if err = tx.Commit(); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// expireIdempotency deletes stored answers older than 24 hours (COMMON 1.8).
-func (s *Store) expireIdempotency(now time.Time) {
-	_, _ = s.db.Exec("DELETE FROM idempotency WHERE at < ?", now.UTC().Add(-24*time.Hour).Format(time.RFC3339Nano))
+	{Version: 5, Name: "domain", SQL: domainSQL},
+	// Sessions, idempotency keys and the audit trail are kept by klar-go (klar_sessions,
+	// klar_idempotency, klar_audit) from here on. Every audit row moves over; the old sessions
+	// end (their users sign in again) and the stored answers go (they are 24 hours old at most).
+	{Version: 6, Name: "klar_tables", SQL: `
+INSERT INTO klar_audit(id,at,user_id,user_name,action,entity,entity_id,summary,detail,idempotency_key)
+  SELECT id,at,user_id,user_name,action,entity,COALESCE(entity_id,0),summary,detail,idempotency_key FROM audit_log;
+DROP TABLE audit_log;
+DROP TABLE sessions;
+DROP TABLE idempotency;
+`},
 }
 
 func (s *Store) count(table string) int {

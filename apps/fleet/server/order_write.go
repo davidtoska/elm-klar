@@ -312,7 +312,7 @@ func (s *Server) orderCreate(c *Ctx) (any, error) {
 		return nil, err
 	}
 	c.audit("order.create", "order", id, "Created order "+number, nil)
-	c.status = 201
+	c.Status = 201
 	return c.orderDetailOf(id)
 }
 

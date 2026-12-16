@@ -9,7 +9,7 @@ import (
 func TestMigrateFreshAndTwice(t *testing.T) {
 	t.Parallel()
 	app := newEmptyServer(t)
-	want := migrations[len(migrations)-1].version
+	want := migrations[len(migrations)-1].Version
 	var got, rows int
 	if err := app.store.db.QueryRow("SELECT MAX(version),COUNT(*) FROM schema_migrations").Scan(&got, &rows); err != nil {
 		t.Fatal(err)
@@ -17,9 +17,11 @@ func TestMigrateFreshAndTwice(t *testing.T) {
 	if got != want || rows != len(migrations) {
 		t.Fatalf("schema at %d with %d rows, want %d with %d", got, rows, want, len(migrations))
 	}
-	if err := app.store.migrate(); err != nil {
+	second, err := openServer(app.file, "", testClock, true) // opening again migrates nothing
+	if err != nil {
 		t.Fatal(err)
 	}
+	second.app.Close()
 	var again int
 	_ = app.store.db.QueryRow("SELECT COUNT(*) FROM schema_migrations").Scan(&again)
 	if again != rows {
@@ -28,7 +30,7 @@ func TestMigrateFreshAndTwice(t *testing.T) {
 	if app.count("planning_rules") != 1 {
 		t.Fatal("the planning rules row is missing")
 	}
-	for _, table := range []string{"idempotency", "audit_log", "user_depots", "preferences", "saved_views", "notifications", "meta"} {
+	for _, table := range []string{"klar_idempotency", "klar_audit", "klar_sessions", "user_depots", "preferences", "saved_views", "notifications", "meta"} {
 		if _, err := app.store.db.Exec("SELECT 1 FROM " + table + " LIMIT 1"); err != nil {
 			t.Fatalf("table %s: %v", table, err)
 		}
@@ -55,13 +57,13 @@ func TestEveryWriteNeedsItsPermission(t *testing.T) {
 	registerTestRoutes(app.srv)
 	roles := []string{"admin", "manager", "dispatcher", "mechanic", "driver", "viewer"}
 	checked := 0
-	for _, rt := range app.srv.table {
+	for _, rt := range app.routes() {
 		for _, role := range roles {
 			if rt.permission == anySignedIn || contains(permissions[rt.permission], role) {
 				continue
 			}
 			c := app.withRole(role)
-			memory, audits := app.count("meta"), app.count("audit_log")
+			memory, audits := app.count("meta"), app.count("klar_audit")
 			path := strings.Replace(strings.SplitN(rt.pattern, " ", 2)[1], "{id}", "1", 1)
 			var r reply
 			switch {
@@ -76,7 +78,7 @@ func TestEveryWriteNeedsItsPermission(t *testing.T) {
 			if r.body["code"] != "forbidden" {
 				t.Fatalf("%s as %s: code %v", rt.pattern, role, r.body["code"])
 			}
-			if app.count("meta") != memory || app.count("audit_log") != audits {
+			if app.count("meta") != memory || app.count("klar_audit") != audits {
 				t.Fatalf("%s as %s wrote something", rt.pattern, role)
 			}
 			checked++
@@ -86,7 +88,7 @@ func TestEveryWriteNeedsItsPermission(t *testing.T) {
 		t.Fatalf("only %d role/route pairs checked", checked)
 	}
 	var writes int
-	for _, rt := range app.srv.table {
+	for _, rt := range app.routes() {
 		if rt.kind != kindRead {
 			writes++
 		}
@@ -111,7 +113,7 @@ func TestIdempotencyReplay(t *testing.T) {
 	app := newServer(t)
 	registerTestRoutes(app.srv)
 	c := app.dispatcher()
-	before, audits := app.count("meta"), app.count("audit_log")
+	before, audits := app.count("meta"), app.count("klar_audit")
 	body := map[string]any{"text": "first"}
 	one := c.send("POST", "/api/_test/note", body, "replay-1")
 	expect(t, one, 200)
@@ -120,8 +122,8 @@ func TestIdempotencyReplay(t *testing.T) {
 	if two.header.Get("Idempotent-Replay") != "true" || string(one.raw) != string(two.raw) {
 		t.Fatalf("not a replay: %q vs %q, header %q", one.raw, two.raw, two.header.Get("Idempotent-Replay"))
 	}
-	if app.count("meta") != before+1 || app.count("audit_log") != audits+1 {
-		t.Fatalf("replay wrote again: meta %d->%d, audit %d->%d", before, app.count("meta"), audits, app.count("audit_log"))
+	if app.count("meta") != before+1 || app.count("klar_audit") != audits+1 {
+		t.Fatalf("replay wrote again: meta %d->%d, audit %d->%d", before, app.count("meta"), audits, app.count("klar_audit"))
 	}
 }
 
@@ -187,13 +189,13 @@ func TestFailedValidationStoresNothing(t *testing.T) {
 	app := newServer(t)
 	registerTestRoutes(app.srv)
 	c := app.dispatcher()
-	meta, audits, keys := app.count("meta"), app.count("audit_log"), app.count("idempotency")
+	meta, audits, keys := app.count("meta"), app.count("klar_audit"), app.count("klar_idempotency")
 	r := c.send("POST", "/api/_test/note", map[string]any{"text": "bad", "fail": true}, "fail-1")
 	expect(t, r, 422)
 	if r.body["code"] != "validation" || fieldsOf(r)["text"] == "" {
 		t.Fatalf("not a flat Problem: %s", r.raw)
 	}
-	if app.count("meta") != meta || app.count("audit_log") != audits || app.count("idempotency") != keys {
+	if app.count("meta") != meta || app.count("klar_audit") != audits || app.count("klar_idempotency") != keys {
 		t.Fatal("a failed request left rows behind")
 	}
 	// The same key with a corrected body goes through.
@@ -291,14 +293,14 @@ func TestAuditIsWrittenWithTheChange(t *testing.T) {
 	expect(t, c.send("POST", "/api/_test/note", map[string]any{"text": "hello"}, "audit-1"), 200)
 	expect(t, c.send("POST", "/api/_test/quiet", map[string]any{}, "audit-2"), 200)
 	var action, key, detail string
-	if err := app.store.db.QueryRow("SELECT action,idempotency_key,detail FROM audit_log WHERE idempotency_key='audit-1'").Scan(&action, &key, &detail); err != nil {
+	if err := app.store.db.QueryRow("SELECT action,idempotency_key,detail FROM klar_audit WHERE idempotency_key='audit-1'").Scan(&action, &key, &detail); err != nil {
 		t.Fatal(err)
 	}
 	if action != "note.create" || !strings.Contains(detail, `"changes"`) {
 		t.Fatalf("audit row: %s %s", action, detail)
 	}
 	var generic string
-	if err := app.store.db.QueryRow("SELECT action FROM audit_log WHERE idempotency_key='audit-2'").Scan(&generic); err != nil {
+	if err := app.store.db.QueryRow("SELECT action FROM klar_audit WHERE idempotency_key='audit-2'").Scan(&generic); err != nil {
 		t.Fatalf("a write without audit() has no generic row: %v", err)
 	}
 	// The audit list needs audit.read, answers moments as numbers and is newest first.
@@ -325,12 +327,12 @@ func TestQueryRoutesWriteNothing(t *testing.T) {
 	app := newServer(t)
 	registerTestRoutes(app.srv)
 	c := app.dispatcher()
-	tables := []string{"meta", "audit_log", "idempotency", "orders", "sessions"}
+	tables := []string{"meta", "klar_audit", "klar_idempotency", "orders", "klar_sessions"}
 	before := map[string]int{}
 	for _, name := range tables {
 		before[name] = app.count(name)
 	}
-	for _, rt := range app.srv.table {
+	for _, rt := range app.routes() {
 		if rt.kind != kindQuery {
 			continue
 		}
@@ -415,7 +417,7 @@ func TestEveryRouteIsHit(t *testing.T) {
 	app := newServer(t)
 	c := app.manager()
 	hit := map[string]bool{}
-	for _, rt := range app.srv.table {
+	for _, rt := range app.routes() {
 		if rt.kind != kindRead {
 			if !f2WriteRoutes[rt.pattern] {
 				t.Fatalf("%s: a write route needs its own test", rt.pattern)
@@ -438,7 +440,7 @@ func TestEveryRouteIsHit(t *testing.T) {
 		}
 		hit[rt.pattern] = true
 	}
-	for _, rt := range app.srv.table {
+	for _, rt := range app.routes() {
 		if !hit[rt.pattern] {
 			t.Fatalf("route %s was never hit", rt.pattern)
 		}

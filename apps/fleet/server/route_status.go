@@ -44,7 +44,7 @@ func (s *Server) routeStatus(c *Ctx) (any, error) {
 	if in.To == "out" || in.To == "completed" {
 		need = "route.execute"
 	}
-	if err := c.require(need); err != nil {
+	if err := c.Require(need); err != nil {
 		return nil, err
 	}
 	if err := c.requireDepot(r.DepotID); err != nil {

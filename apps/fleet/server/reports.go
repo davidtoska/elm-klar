@@ -5,6 +5,11 @@ import (
 	"strings"
 )
 
+// likePattern escapes % _ and \ so a search for "50%" finds that text (for a LIKE ... ESCAPE '\').
+func likePattern(text string) string {
+	return "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(text) + "%"
+}
+
 type count struct {
 	Key   string `json:"key"`
 	Count int    `json:"count"`

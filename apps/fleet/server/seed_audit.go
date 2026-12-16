@@ -11,16 +11,16 @@ func (sd *seeder) seedAudit() {
 	}
 	cut := addDays(sd.today, -days)
 	who := "JOIN users u ON u.email=CASE WHEN d.code IN ('OSL','KRS') THEN 'dana@fleet.test' ELSE 'bjorn@fleet.test' END"
-	sd.exec(`INSERT INTO audit_log(at,user_id,user_name,action,entity,entity_id,summary,detail,idempotency_key)
+	sd.exec(`INSERT INTO klar_audit(at,user_id,user_name,action,entity,entity_id,summary,detail,idempotency_key)
 		SELECT r.published_at,u.id,u.name,'route.publish','route',r.id,'Published route '||r.code,'{}','' FROM routes r JOIN depots d ON d.id=r.depot_id `+who+`
 		WHERE r.planned_on>=? AND r.published_at IS NOT NULL`, cut)
-	sd.exec(`INSERT INTO audit_log(at,user_id,user_name,action,entity,entity_id,summary,detail,idempotency_key)
+	sd.exec(`INSERT INTO klar_audit(at,user_id,user_name,action,entity,entity_id,summary,detail,idempotency_key)
 		SELECT o.created_at,u.id,u.name,'order.create','order',o.id,'Created order '||o.number,'{}','' FROM orders o JOIN depots d ON d.id=o.depot_id `+who+`
 		WHERE o.due_on>=? AND o.status<>'cancelled'`, cut)
-	sd.exec(`INSERT INTO audit_log(at,user_id,user_name,action,entity,entity_id,summary,detail,idempotency_key)
+	sd.exec(`INSERT INTO klar_audit(at,user_id,user_name,action,entity,entity_id,summary,detail,idempotency_key)
 		SELECT e.resolved_at,u.id,u.name,'exception.resolve','exception',e.id,'Resolved '||e.number||' as '||e.resolution,'{"resolution":"'||e.resolution||'"}','' FROM exceptions e JOIN depots d ON d.id=e.depot_id `+who+`
 		WHERE e.status='resolved' AND e.opened_at>=?`, stamp(localInstant(cut, 0)))
-	sd.exec(`INSERT INTO audit_log(at,user_id,user_name,action,entity,entity_id,summary,detail,idempotency_key)
+	sd.exec(`INSERT INTO klar_audit(at,user_id,user_name,action,entity,entity_id,summary,detail,idempotency_key)
 		SELECT s.starts_at,u.id,u.name,'shift.confirm','shift',s.id,'Confirmed shift of '||dr.name,'{}','' FROM shifts s JOIN drivers dr ON dr.id=s.driver_id JOIN depots d ON d.id=s.depot_id `+who+`
 		WHERE s.status='confirmed' AND s.starts_at>=?`, stamp(localInstant(cut, 0)))
 

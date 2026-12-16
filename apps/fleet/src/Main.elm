@@ -288,7 +288,7 @@ update msg model =
             ( { model | session = Remote.Failed (Api.failureProblem failure), signInFailure = Just failure }, Cmd.none )
 
         RequestSignOut ->
-            ( model, Api.send "DELETE" "/api/session" Nothing Nothing (D.succeed ()) SignedOut )
+            ( { model | visits = model.visits + 1 }, Api.send "DELETE" "/api/session" (Just (model.seed ++ "-out-" ++ String.fromInt model.visits)) Nothing (D.succeed ()) SignedOut )
 
         UserMenuMsg inner ->
             let
