@@ -11,33 +11,49 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
-func init() { pbkdf2Rounds = 1000 }
+const idempotencyKey = "Idempotency-Key"
+
+// openStore opens a database file the way the server does, and closes it with the test.
+func openStore(t *testing.T, path string) *Store {
+	t.Helper()
+	s, err := newServer(path, realClock, false, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.app.Close() })
+	return s.store
+}
+
+func init() { klar.PasswordRounds = 1000 }
 
 var testNow = time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 
 type env struct {
-	t     *testing.T
-	store *Store
-	ts    *httptest.Server
-	s     *Server
+	t      *testing.T
+	store  *Store
+	ts     *httptest.Server
+	s      *Server
+	public string
 }
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
-	store, err := openStore(filepath.Join(t.TempDir(), "test.sqlite"))
+	public := t.TempDir()
+	s, err := newServer(filepath.Join(t.TempDir(), "test.sqlite"), func() time.Time { return testNow }, true, public)
 	if err != nil {
 		t.Fatal(err)
 	}
+	store := s.store
 	if err = seedDemo(store, testNow, smallSeed); err != nil {
 		t.Fatal(err)
 	}
-	s := newServer(store, t.TempDir(), true)
-	s.now = func() time.Time { return testNow }
 	ts := httptest.NewServer(s)
-	t.Cleanup(func() { ts.Close(); store.db.Close() })
-	return &env{t, store, ts, s}
+	t.Cleanup(func() { ts.Close(); s.app.Close() })
+	return &env{t, store, ts, s, public}
 }
 
 type client struct {
@@ -122,7 +138,7 @@ func count(t *testing.T, e *env, query string, args ...any) int {
 
 func fieldsOf(t *testing.T, raw []byte) map[string]string {
 	t.Helper()
-	var p Problem
+	var p klar.Problem
 	decodeInto(t, raw, &p)
 	return p.Fields
 }

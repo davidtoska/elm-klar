@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	klar "github.com/davidtoska/elm-klar/klar-go"
 	"net/http"
 	"strings"
 	"testing"
@@ -24,7 +25,7 @@ func TestIdempotencyReplay(t *testing.T) {
 	if r1.Header.Get("Idempotent-Replay") != "" || r2.Header.Get("Idempotent-Replay") != "true" {
 		t.Fatalf("replay headers %q %q", r1.Header.Get("Idempotent-Replay"), r2.Header.Get("Idempotent-Replay"))
 	}
-	if count(t, e, `SELECT COUNT(*) FROM saved_views`) != before+1 || count(t, e, `SELECT COUNT(*) FROM audit_log WHERE idempotency_key='replay-1'`) != 1 {
+	if count(t, e, `SELECT COUNT(*) FROM saved_views`) != before+1 || count(t, e, `SELECT COUNT(*) FROM klar_audit WHERE idempotency_key='replay-1'`) != 1 {
 		t.Fatal("a replay wrote again")
 	}
 }
@@ -36,7 +37,7 @@ func TestIdempotencyReuse(t *testing.T) {
 	two, _ := json.Marshal(map[string]any{"name": "Second", "params": ""})
 	c.raw("POST", "/api/views", one, jsonHeaders("reuse-1"))
 	res, out := c.raw("POST", "/api/views", two, jsonHeaders("reuse-1"))
-	var p Problem
+	var p klar.Problem
 	decodeInto(t, out, &p)
 	if res.StatusCode != 422 || p.Code != "idempotencyKeyReused" {
 		t.Fatalf("reuse with another body: %d %s", res.StatusCode, out)
@@ -53,7 +54,7 @@ func TestIdempotencyKeyAndMediaRules(t *testing.T) {
 	body, _ := json.Marshal(map[string]any{"name": "Rules", "params": ""})
 	check := func(label string, res *http.Response, out []byte, status int, code string) {
 		t.Helper()
-		var p Problem
+		var p klar.Problem
 		decodeInto(t, out, &p)
 		if res.StatusCode != status || p.Code != code {
 			t.Fatalf("%s: %d %s, want %d %s", label, res.StatusCode, out, status, code)
@@ -82,12 +83,12 @@ func TestIdempotencyKeyAndMediaRules(t *testing.T) {
 func TestIdempotencyFailedStoresNothing(t *testing.T) {
 	e := newEnv(t)
 	c := e.agent()
-	before := count(t, e, `SELECT COUNT(*) FROM idempotency`)
+	before := count(t, e, `SELECT COUNT(*) FROM klar_idempotency`)
 	bad, _ := json.Marshal(map[string]any{"name": "", "params": ""})
 	if res, _ := c.raw("POST", "/api/views", bad, jsonHeaders("fail-1")); res.StatusCode != 422 {
 		t.Fatalf("invalid view: %d", res.StatusCode)
 	}
-	if count(t, e, `SELECT COUNT(*) FROM idempotency`) != before {
+	if count(t, e, `SELECT COUNT(*) FROM klar_idempotency`) != before {
 		t.Fatal("a failed request stored its key")
 	}
 	good, _ := json.Marshal(map[string]any{"name": "Corrected", "params": ""})
@@ -95,11 +96,14 @@ func TestIdempotencyFailedStoresNothing(t *testing.T) {
 		t.Fatalf("the corrected retry with the same key: %d", res.StatusCode)
 	}
 	// Rows older than 24 hours are deleted.
-	e.store.db.Exec(`INSERT INTO idempotency(user_id,key,method,path,body_hash,status,body,at) VALUES(1,'old','POST','/x','h',200,'{}',?)`, stamp(testNow.Add(-25*time.Hour)))
-	if err := e.s.pruneIdempotency(); err != nil || count(t, e, `SELECT COUNT(*) FROM idempotency WHERE key='old'`) != 0 {
-		t.Fatalf("prune: %v", err)
+	e.store.db.Exec(`INSERT INTO klar_idempotency(user_id,key,method,path,body_hash,status,body,at) VALUES(1,'old','POST','/x','h',200,'{}',?)`, stamp(testNow.Add(-25*time.Hour)))
+	// klar-go prunes on the first change of each hour.
+	e.s.now = func() time.Time { return testNow.Add(2 * time.Hour) }
+	c.write("POST", "/api/views", map[string]any{"name": "Prune probe", "params": ""})
+	if count(t, e, `SELECT COUNT(*) FROM klar_idempotency WHERE key='old'`) != 0 {
+		t.Fatal("a key older than 24 hours was not pruned")
 	}
-	if count(t, e, `SELECT COUNT(*) FROM idempotency WHERE key='fail-1'`) != 1 {
+	if count(t, e, `SELECT COUNT(*) FROM klar_idempotency WHERE key='fail-1'`) != 1 {
 		t.Fatal("prune removed a fresh row")
 	}
 }

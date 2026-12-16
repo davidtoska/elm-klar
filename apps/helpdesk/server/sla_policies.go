@@ -11,7 +11,7 @@ type Policy struct {
 }
 
 func listPolicies(c *Ctx) (any, error) {
-	rows, err := c.db.Query(`SELECT priority,first_response_minutes,resolution_minutes FROM sla_policies ORDER BY resolution_minutes DESC`)
+	rows, err := c.DB.Query(`SELECT priority,first_response_minutes,resolution_minutes FROM sla_policies ORDER BY resolution_minutes DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -32,39 +32,39 @@ func savePolicies(c *Ctx) (any, error) {
 	var in struct {
 		Items []Policy `json:"items"`
 	}
-	if err := c.decode(&in); err != nil {
+	if err := c.Decode(&in); err != nil {
 		return nil, err
 	}
-	f := map[string]string{}
+	f := c.Fields()
 	seen := map[string]bool{}
 	for _, p := range in.Items {
 		key := p.Priority
 		if !contains(allPriorities, p.Priority) || seen[key] {
-			f["items"] = c.say("Send each of low, normal, high and urgent once.", "Send hver av low, normal, high og urgent én gang.")
+			f.Add("items", "Send each of low, normal, high and urgent once.", "Send hver av low, normal, high og urgent én gang.")
 			continue
 		}
 		seen[key] = true
 		if p.FirstResponseMinutes < 1 || p.FirstResponseMinutes > 43200 {
-			f[key+".firstResponseMinutes"] = c.say("Between 1 and 43 200 minutes.", "Mellom 1 og 43 200 minutter.")
+			f.Add(key+".firstResponseMinutes", "Between 1 and 43 200 minutes.", "Mellom 1 og 43 200 minutter.")
 		}
 		if p.ResolutionMinutes < 1 || p.ResolutionMinutes > 129600 {
-			f[key+".resolutionMinutes"] = c.say("Between 1 and 129 600 minutes.", "Mellom 1 og 129 600 minutter.")
+			f.Add(key+".resolutionMinutes", "Between 1 and 129 600 minutes.", "Mellom 1 og 129 600 minutter.")
 		} else if p.ResolutionMinutes <= p.FirstResponseMinutes {
-			f[key+".resolutionMinutes"] = c.say("Resolution must be later than the first response.", "Løsning må komme etter første svar.")
+			f.Add(key+".resolutionMinutes", "Resolution must be later than the first response.", "Løsning må komme etter første svar.")
 		}
 	}
 	if len(seen) != len(allPriorities) {
-		f["items"] = c.say("Send each of low, normal, high and urgent once.", "Send hver av low, normal, high og urgent én gang.")
+		f.Add("items", "Send each of low, normal, high and urgent once.", "Send hver av low, normal, high og urgent én gang.")
 	}
-	if len(f) > 0 {
-		return nil, invalid(f)
+	if err := f.Err(); err != nil {
+		return nil, err
 	}
 	for _, p := range in.Items {
-		if _, err := c.db.Exec(`UPDATE sla_policies SET first_response_minutes=?,resolution_minutes=? WHERE priority=?`, p.FirstResponseMinutes, p.ResolutionMinutes, p.Priority); err != nil {
+		if _, err := c.DB.Exec(`UPDATE sla_policies SET first_response_minutes=?,resolution_minutes=? WHERE priority=?`, p.FirstResponseMinutes, p.ResolutionMinutes, p.Priority); err != nil {
 			return nil, err
 		}
 	}
-	if err := c.audit("sla.update", "sla", 0, "policies replaced", ""); err != nil {
+	if err := c.Audit("sla.update", "sla", 0, "policies replaced", nil); err != nil {
 		return nil, err
 	}
 	return listPolicies(c)

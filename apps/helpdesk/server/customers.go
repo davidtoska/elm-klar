@@ -3,6 +3,7 @@ package main
 import (
 	"database/sql"
 	"errors"
+	klar "github.com/davidtoska/elm-klar/klar-go"
 	"strings"
 )
 
@@ -32,20 +33,20 @@ func scanCustomer(row scanner) (Customer, error) {
 	return cu, err
 }
 
-func getCustomer(db DB, id int64, vis string) (Customer, error) {
-	cu, err := scanCustomer(db.QueryRow(customerColumns(vis)+`WHERE cu.id=?`, id))
+func (c *Ctx) customer(id int64, vis string) (Customer, error) {
+	cu, err := scanCustomer(c.DB.QueryRow(customerColumns(vis)+`WHERE cu.id=?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
-		return cu, fail(404, "notFound", "That customer does not exist.", "Kunden finnes ikke.")
+		return cu, c.Fail(404, "notFound", "That customer does not exist.", "Kunden finnes ikke.")
 	}
 	return cu, err
 }
 
 func showCustomer(c *Ctx) (any, error) {
-	id, err := c.pathID("id")
+	id, err := c.PathID("id")
 	if err != nil {
 		return nil, err
 	}
-	return getCustomer(c.db, id, c.visibleTickets())
+	return c.customer(id, c.visibleTickets())
 }
 
 func customerSorts(vis string) map[string]string {
@@ -55,22 +56,14 @@ func customerSorts(vis string) map[string]string {
 
 func listCustomers(c *Ctx) (any, error) {
 	vis := c.visibleTickets()
-	l := &listSpec{
-		columns:     strings.TrimPrefix(strings.TrimSuffix(strings.TrimSpace(customerColumns(vis)), "FROM customers cu JOIN organisations o ON o.id=cu.org_id"), "SELECT "),
-		from:        " FROM customers cu JOIN organisations o ON o.id=cu.org_id",
-		sorts:       customerSorts(vis),
-		defaultSort: "name", defaultDir: "asc",
-	}
-	if err := c.parseList(l); err != nil {
-		return nil, err
-	}
-	l.like(c.query("q"), "cu.name", "cu.email")
-	if v := c.query("org"); v != "" {
+	l := &klar.List{Columns: strings.TrimPrefix(strings.TrimSuffix(strings.TrimSpace(customerColumns(vis)), "FROM customers cu JOIN organisations o ON o.id=cu.org_id"), "SELECT "), From: "customers cu JOIN organisations o ON o.id=cu.org_id", Sorts: customerSorts(vis), Sort: "name", Key: "cu.id"}
+	l.Search(c.Param("q"), "cu.name", "cu.email")
+	if v := c.Param("org"); v != "" {
 		ids, ok := intList(v)
 		if !ok {
-			return nil, oneInvalid("org", c.say("Use a list of numbers.", "Bruk en liste med tall."))
+			return nil, c.Invalid("org", "Use a list of numbers.", "Bruk en liste med tall.")
 		}
-		l.and("cu.org_id IN ("+placeholders(len(ids))+")", ids...)
+		l.Where("cu.org_id IN ("+placeholders(len(ids))+")", ids...)
 	}
-	return c.paged(l, func(rows *sql.Rows) (any, error) { return scanCustomer(rows) })
+	return c.Page(l, func(rows *sql.Rows) (any, error) { return scanCustomer(rows) })
 }

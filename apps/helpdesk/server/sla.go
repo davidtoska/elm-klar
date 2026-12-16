@@ -373,36 +373,36 @@ func deriveDays(t time.Time) (day string, hour, weekday int) {
 // ---- preview ----
 
 func slaPreview(c *Ctx) (any, error) {
-	f := map[string]string{}
+	f := c.Fields()
 	var orgPlan string
-	cust, err := parseID(c.query("customer"))
-	if err != nil || c.db.QueryRow(`SELECT o.plan FROM customers cu JOIN organisations o ON o.id=cu.org_id WHERE cu.id=?`, cust).Scan(&orgPlan) != nil {
-		f["customer"] = c.say("Choose a customer.", "Velg en kunde.")
+	cust, err := parseID(c.Param("customer"))
+	if err != nil || c.DB.QueryRow(`SELECT o.plan FROM customers cu JOIN organisations o ON o.id=cu.org_id WHERE cu.id=?`, cust).Scan(&orgPlan) != nil {
+		f.Add("customer", "Choose a customer.", "Velg en kunde.")
 	}
-	queue, err := parseID(c.query("queue"))
-	if err != nil || !exists(c.db, `SELECT COUNT(*) FROM queues WHERE id=?`, queue) {
-		f["queue"] = c.say("Choose a queue.", "Velg en kø.")
+	queue, err := parseID(c.Param("queue"))
+	if err != nil || !exists(c.DB, `SELECT COUNT(*) FROM queues WHERE id=?`, queue) {
+		f.Add("queue", "Choose a queue.", "Velg en kø.")
 	}
-	priority, channel := c.query("priority"), c.query("channel")
+	priority, channel := c.Param("priority"), c.Param("channel")
 	if !contains(allPriorities, priority) {
-		f["priority"] = c.say("Choose low, normal, high or urgent.", "Velg low, normal, high eller urgent.")
+		f.Add("priority", "Choose low, normal, high or urgent.", "Velg low, normal, high eller urgent.")
 	}
 	if channel == "" {
 		channel = "email"
 	}
 	if !contains(allChannels, channel) {
-		f["channel"] = c.say("Choose email, web, chat or phone.", "Velg email, web, chat eller phone.")
+		f.Add("channel", "Choose email, web, chat or phone.", "Velg email, web, chat eller phone.")
 	}
-	if len(f) > 0 {
-		return nil, invalid(f)
+	if err := f.Err(); err != nil {
+		return nil, err
 	}
-	env, err := loadSlaEnv(c.db)
+	env, err := loadSlaEnv(c.DB)
 	if err != nil {
 		return nil, err
 	}
 	plan := choosePlan(env.plans, orgPlan, int(queue))
 	if plan == nil {
-		return nil, fail(404, "notFound", "No SLA plan applies.", "Ingen SLA-avtale gjelder.")
+		return nil, c.Fail(404, "notFound", "No SLA plan applies.", "Ingen SLA-avtale gjelder.")
 	}
 	tg, _ := plan.targetFor(priority)
 	cal := env.cals[plan.CalendarID]
@@ -411,10 +411,10 @@ func slaPreview(c *Ctx) (any, error) {
 		"planId": plan.ID, "planName": plan.Name, "calendar": cal.Name,
 		"firstResponseMinutes": tg.FirstResponseMinutes, "nextResponseMinutes": tg.NextResponseMinutes, "resolutionMinutes": tg.ResolutionMinutes,
 		"firstResponseMet": met, "firstResponseDueAt": nil,
-		"resolutionDueAt": cal.addMinutes(c.now, tg.ResolutionMinutes).UnixMilli(),
+		"resolutionDueAt": cal.addMinutes(c.Now(), tg.ResolutionMinutes).UnixMilli(),
 	}
 	if !met {
-		out["firstResponseDueAt"] = cal.addMinutes(c.now, tg.FirstResponseMinutes).UnixMilli()
+		out["firstResponseDueAt"] = cal.addMinutes(c.Now(), tg.FirstResponseMinutes).UnixMilli()
 	}
 	return out, nil
 }

@@ -9,15 +9,15 @@ import (
 )
 
 func applyMacro(c *Ctx) (any, error) {
-	id, err := c.pathID("id")
+	id, err := c.PathID("id")
 	if err != nil {
 		return nil, err
 	}
-	mid, err := c.pathID("macro")
+	mid, err := c.PathID("macro")
 	if err != nil {
 		return nil, err
 	}
-	m, err := getMacro(c.db, mid)
+	m, err := c.macro(mid)
 	if err != nil {
 		return nil, err
 	}
@@ -32,7 +32,7 @@ func applyMacro(c *Ctx) (any, error) {
 	if err = c.applyMacroTo(t, m); err != nil {
 		return nil, err
 	}
-	if err = c.audit("ticket.macro", "ticket", id, m.Name, ""); err != nil {
+	if err = c.Audit("ticket.macro", "ticket", id, m.Name, nil); err != nil {
 		return nil, err
 	}
 	return getDetail(c, id)
@@ -42,7 +42,7 @@ func applyMacro(c *Ctx) (any, error) {
 // checked membership and set the cause. The single route and the bulk route share it.
 func (c *Ctx) applyMacroTo(t Ticket, m Macro) error {
 	id := t.ID
-	body := strings.NewReplacer("{{customer.name}}", t.Customer, "{{agent.name}}", c.user.Name, "{{ticket.id}}", strconv.FormatInt(t.ID, 10)).Replace(m.Body)
+	body := strings.NewReplacer("{{customer.name}}", t.Customer, "{{agent.name}}", c.User.Name, "{{ticket.id}}", strconv.FormatInt(t.ID, 10)).Replace(m.Body)
 	waitingOn := ""
 	if m.SetStatus == "pending" {
 		waitingOn = "customer" // a macro answers the customer, so "pending" means waiting on them
@@ -52,14 +52,14 @@ func (c *Ctx) applyMacroTo(t Ticket, m Macro) error {
 	}
 	var err error
 	if m.SetPriority != "" && m.SetPriority != t.Priority {
-		if _, err = c.db.Exec(`UPDATE tickets SET priority=? WHERE id=?`, m.SetPriority, id); err != nil {
+		if _, err = c.DB.Exec(`UPDATE tickets SET priority=? WHERE id=?`, m.SetPriority, id); err != nil {
 			return err
 		}
-		env, err := loadSlaEnv(c.db)
+		env, err := loadSlaEnv(c.DB)
 		if err != nil {
 			return err
 		}
-		if err = applySLA(c.db, env, id, c.now, slaChange{who: userActor(c.user), cause: c.cause}); err != nil {
+		if err = applySLA(c.DB, env, id, c.Now(), slaChange{who: userActor(c.User), cause: c.cause}); err != nil {
 			return err
 		}
 		if err = c.event(id, "priority", t.Priority, m.SetPriority); err != nil {
@@ -67,13 +67,13 @@ func (c *Ctx) applyMacroTo(t Ticket, m Macro) error {
 		}
 	}
 	if m.AddTagID != nil {
-		res, err := c.db.Exec(`INSERT OR IGNORE INTO ticket_tags(ticket_id,tag_id) VALUES(?,?)`, id, *m.AddTagID)
+		res, err := c.DB.Exec(`INSERT OR IGNORE INTO ticket_tags(ticket_id,tag_id) VALUES(?,?)`, id, *m.AddTagID)
 		if err != nil {
 			return err
 		}
 		if n, _ := res.RowsAffected(); n == 1 {
 			var name string
-			if err = c.db.QueryRow(`SELECT name FROM tags WHERE id=?`, *m.AddTagID).Scan(&name); err != nil {
+			if err = c.DB.QueryRow(`SELECT name FROM tags WHERE id=?`, *m.AddTagID).Scan(&name); err != nil {
 				return err
 			}
 			if err = c.event(id, "tag.add", "", name); err != nil {
@@ -81,20 +81,20 @@ func (c *Ctx) applyMacroTo(t Ticket, m Macro) error {
 			}
 		}
 	}
-	if m.AssignToMe && c.canAssign(t.AssigneeID, &c.user.ID) {
+	if m.AssignToMe && c.canAssign(t.AssigneeID, &c.User.ID) {
 		var now int64
-		if err = c.db.QueryRow(`SELECT COALESCE(assignee_id,0) FROM tickets WHERE id=?`, id).Scan(&now); err != nil {
+		if err = c.DB.QueryRow(`SELECT COALESCE(assignee_id,0) FROM tickets WHERE id=?`, id).Scan(&now); err != nil {
 			return err
 		}
-		if _, err = c.db.Exec(`UPDATE tickets SET assignee_id=? WHERE id=?`, c.user.ID, id); err != nil {
+		if _, err = c.DB.Exec(`UPDATE tickets SET assignee_id=? WHERE id=?`, c.User.ID, id); err != nil {
 			return err
 		}
-		if now != c.user.ID {
+		if now != c.User.ID {
 			from := "none"
 			if now != 0 {
 				from = strconv.FormatInt(now, 10)
 			}
-			if err = c.event(id, "assignee", from, idText(&c.user.ID)); err != nil {
+			if err = c.event(id, "assignee", from, idText(&c.User.ID)); err != nil {
 				return err
 			}
 		}
@@ -128,16 +128,16 @@ func scanMacro(row scanner) (Macro, error) {
 	return m, err
 }
 
-func getMacro(db DB, id int64) (Macro, error) {
-	m, err := scanMacro(db.QueryRow(macroColumns+`WHERE id=?`, id))
+func (c *Ctx) macro(id int64) (Macro, error) {
+	m, err := scanMacro(c.DB.QueryRow(macroColumns+`WHERE id=?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
-		return m, fail(404, "notFound", "That macro does not exist.", "Makroen finnes ikke.")
+		return m, c.Fail(404, "notFound", "That macro does not exist.", "Makroen finnes ikke.")
 	}
 	return m, err
 }
 
 func listMacros(c *Ctx) (any, error) {
-	rows, err := c.db.Query(macroColumns + `ORDER BY name COLLATE NOCASE`)
+	rows, err := c.DB.Query(macroColumns + `ORDER BY name COLLATE NOCASE`)
 	if err != nil {
 		return nil, err
 	}
@@ -154,59 +154,59 @@ func listMacros(c *Ctx) (any, error) {
 }
 
 func (c *Ctx) validateMacro(m *Macro, id int64) error {
-	f := map[string]string{}
+	f := c.Fields()
 	m.Name = strings.TrimSpace(m.Name)
 	if n := length(m.Name); n < 2 || n > 60 {
-		f["name"] = c.say("The name must be 2 to 60 characters.", "Navnet må være 2 til 60 tegn.")
-	} else if exists(c.db, `SELECT COUNT(*) FROM macros WHERE name=? AND id<>?`, m.Name, id) {
-		f["name"] = c.say("Another macro has this name.", "En annen makro har dette navnet.")
+		f.Add("name", "The name must be 2 to 60 characters.", "Navnet må være 2 til 60 tegn.")
+	} else if exists(c.DB, `SELECT COUNT(*) FROM macros WHERE name=? AND id<>?`, m.Name, id) {
+		f.Add("name", "Another macro has this name.", "En annen makro har dette navnet.")
 	}
 	if n := length(m.Body); n < 1 || n > 5000 {
-		f["body"] = c.say("The reply must be 1 to 5 000 characters.", "Svaret må være 1 til 5 000 tegn.")
+		f.Add("body", "The reply must be 1 to 5 000 characters.", "Svaret må være 1 til 5 000 tegn.")
 	}
 	if m.SetStatus != "" && !contains(allStatuses, m.SetStatus) {
-		f["setStatus"] = c.say("Choose a status or leave it empty.", "Velg en status eller la feltet stå tomt.")
+		f.Add("setStatus", "Choose a status or leave it empty.", "Velg en status eller la feltet stå tomt.")
 	}
 	if m.SetPriority != "" && !contains(allPriorities, m.SetPriority) {
-		f["setPriority"] = c.say("Choose a priority or leave it empty.", "Velg en prioritet eller la feltet stå tomt.")
+		f.Add("setPriority", "Choose a priority or leave it empty.", "Velg en prioritet eller la feltet stå tomt.")
 	}
-	if m.AddTagID != nil && !exists(c.db, `SELECT COUNT(*) FROM tags WHERE id=?`, *m.AddTagID) {
-		f["addTagId"] = c.say("Unknown tag.", "Ukjent merke.")
+	if m.AddTagID != nil && !exists(c.DB, `SELECT COUNT(*) FROM tags WHERE id=?`, *m.AddTagID) {
+		f.Add("addTagId", "Unknown tag.", "Ukjent merke.")
 	}
-	if len(f) > 0 {
-		return invalid(f)
+	if err := f.Err(); err != nil {
+		return err
 	}
 	return nil
 }
 
 func saveMacro(c *Ctx) (any, error) {
 	var id int64
-	creating := c.r.Method == http.MethodPost
+	creating := c.R.Method == http.MethodPost
 	if !creating {
 		var err error
-		if id, err = c.pathID("id"); err != nil {
+		if id, err = c.PathID("id"); err != nil {
 			return nil, err
 		}
-		if _, err = getMacro(c.db, id); err != nil {
+		if _, err = c.macro(id); err != nil {
 			return nil, err
 		}
 	}
 	var in Macro
-	if err := c.decode(&in); err != nil {
+	if err := c.Decode(&in); err != nil {
 		return nil, err
 	}
 	if err := c.validateMacro(&in, id); err != nil {
 		return nil, err
 	}
-	now := stamp(c.now)
+	now := stamp(c.Now())
 	if creating {
-		res, err := c.db.Exec(`INSERT INTO macros(name,body,set_status,set_priority,add_tag_id,assign_to_me,internal,updated_at) VALUES(?,?,?,?,?,?,?,?)`,
+		res, err := c.DB.Exec(`INSERT INTO macros(name,body,set_status,set_priority,add_tag_id,assign_to_me,internal,updated_at) VALUES(?,?,?,?,?,?,?,?)`,
 			in.Name, in.Body, in.SetStatus, in.SetPriority, in.AddTagID, boolInt(in.AssignToMe), boolInt(in.Internal), now)
 		if err != nil {
 			return nil, err
 		}
 		id, _ = res.LastInsertId()
-	} else if _, err := c.db.Exec(`UPDATE macros SET name=?,body=?,set_status=?,set_priority=?,add_tag_id=?,assign_to_me=?,internal=?,updated_at=? WHERE id=?`,
+	} else if _, err := c.DB.Exec(`UPDATE macros SET name=?,body=?,set_status=?,set_priority=?,add_tag_id=?,assign_to_me=?,internal=?,updated_at=? WHERE id=?`,
 		in.Name, in.Body, in.SetStatus, in.SetPriority, in.AddTagID, boolInt(in.AssignToMe), boolInt(in.Internal), now, id); err != nil {
 		return nil, err
 	}
@@ -214,33 +214,35 @@ func saveMacro(c *Ctx) (any, error) {
 	if creating {
 		action = "macro.create"
 	}
-	if err := c.audit(action, "macro", id, in.Name, ""); err != nil {
+	if err := c.Audit(action, "macro", id, in.Name, nil); err != nil {
 		return nil, err
 	}
-	m, err := getMacro(c.db, id)
+	m, err := c.macro(id)
 	if err != nil {
 		return nil, err
 	}
 	if creating {
-		return created{m}, nil
+		c.Status = http.StatusCreated
+		return m, nil
 	}
 	return m, nil
 }
 
 func deleteMacro(c *Ctx) (any, error) {
-	id, err := c.pathID("id")
+	id, err := c.PathID("id")
 	if err != nil {
 		return nil, err
 	}
-	m, err := getMacro(c.db, id)
+	m, err := c.macro(id)
 	if err != nil {
 		return nil, err
 	}
-	if _, err = c.db.Exec(`DELETE FROM macros WHERE id=?`, id); err != nil {
+	if _, err = c.DB.Exec(`DELETE FROM macros WHERE id=?`, id); err != nil {
 		return nil, err
 	}
-	if err = c.audit("macro.delete", "macro", id, m.Name, ""); err != nil {
+	if err = c.Audit("macro.delete", "macro", id, m.Name, nil); err != nil {
 		return nil, err
 	}
-	return empty{}, nil
+	c.Status = http.StatusNoContent
+	return nil, nil
 }

@@ -22,6 +22,8 @@ func millis(stored string) int64 {
 func fromMillis(ms int64) time.Time { return time.UnixMilli(ms).UTC() }
 
 // stamp is the stored text of a moment.
+const timeLayout = "2006-01-02T15:04:05Z"
+
 func stamp(t time.Time) string { return t.UTC().Format(timeLayout) }
 
 // moment is a stored moment inside an answer struct: it scans from the database as the

@@ -3,6 +3,7 @@ package main
 import (
 	"database/sql"
 	"fmt"
+	klar "github.com/davidtoska/elm-klar/klar-go"
 	"math"
 	"math/rand/v2"
 	"strings"
@@ -93,7 +94,7 @@ func seedDemo(store *Store, today time.Time, cfg seedSize) error {
 	}
 	defer rawTx.Rollback()
 	tx := newStmtCache(rawTx)
-	restoreIndexes, err := deferIndexes(tx, "tickets", "messages", "customers", "ticket_tags", "ticket_events", "audit_log")
+	restoreIndexes, err := deferIndexes(tx, "tickets", "messages", "customers", "ticket_tags", "ticket_events", "klar_audit")
 	if err != nil {
 		return err
 	}
@@ -112,10 +113,7 @@ func seedDemo(store *Store, today time.Time, cfg seedSize) error {
 		}()
 		// Staff.
 		for i, u := range demoUsers {
-			h, e := hashPassword(u.password)
-			if e != nil {
-				panic(e)
-			}
+			h := klar.HashPassword(u.password)
 			must(tx.Exec(`INSERT INTO users(id,email,name,role,role_name,password_hash,active,created_at) VALUES(?,?,?,'agent',?,?,?,?)`, i+1, u.email, u.name, u.role, h, u.active, ts(now.AddDate(-2, 0, 0))))
 		}
 		var agentIDs []int64
@@ -457,7 +455,7 @@ func seedDemo(store *Store, today time.Time, cfg seedSize) error {
 			actor := agentIDs[rng.IntN(len(agentIDs))]
 			tid := 1 + rng.IntN(cfg.Tickets)
 			at := now.Add(-time.Duration(rng.IntN(14*24*60)) * time.Minute)
-			must(tx.Exec(`INSERT INTO audit_log(at,user_id,user_name,action,entity,entity_id,summary) VALUES(?,?,?,?,?,?,?)`,
+			must(tx.Exec(`INSERT INTO klar_audit(at,user_id,user_name,action,entity,entity_id,summary) VALUES(?,?,?,?,?,?,?)`,
 				ts(at), actor, staffName(actor), "ticket.update", "ticket", tid, "Ticket updated"))
 		}
 		if err := restoreIndexes(); err != nil {

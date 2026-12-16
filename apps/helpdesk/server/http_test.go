@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"fmt"
+	klar "github.com/davidtoska/elm-klar/klar-go"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -43,7 +44,7 @@ func mustRead(t *testing.T, resp *http.Response) []byte {
 func TestPathRoutesServeIndex(t *testing.T) {
 	e := newEnv(t)
 	page := "<!doctype html><title>Helpdesk</title>"
-	if err := os.WriteFile(filepath.Join(e.s.public, "index.html"), []byte(page), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(e.public, "index.html"), []byte(page), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	for _, path := range []string{"/", "/tickets", "/tickets/12", "/tickets?status=open&page=2", "/customers/3", "/nope/at/all"} {
@@ -78,7 +79,7 @@ func TestSecurityHeaders(t *testing.T) {
 			t.Fatal(err)
 		}
 		resp.Body.Close()
-		for _, h := range securityHeaders {
+		for _, h := range [][2]string{{"X-Content-Type-Options", "nosniff"}, {"X-Frame-Options", "DENY"}, {"Referrer-Policy", "same-origin"}} {
 			if resp.Header.Get(h[0]) != h[1] {
 				t.Fatalf("%s: header %s is %q", path, h[0], resp.Header.Get(h[0]))
 			}
@@ -107,7 +108,7 @@ func TestIdempotentWrites(t *testing.T) {
 	if count(t, e, `SELECT COUNT(*) FROM tickets`) != before+1 {
 		t.Fatal("a repeated key created two tickets")
 	}
-	if count(t, e, `SELECT COUNT(*) FROM audit_log WHERE action='ticket.create'`) != 1 {
+	if count(t, e, `SELECT COUNT(*) FROM klar_audit WHERE action='ticket.create'`) != 1 {
 		t.Fatal("a repeated key audited twice")
 	}
 	// The same key for another path is a conflict; another user has a key space of their own.
@@ -119,7 +120,7 @@ func TestIdempotentWrites(t *testing.T) {
 	}
 	// No key, no write.
 	status, body := c.do("POST", "/api/tickets", payload, "")
-	var p Problem
+	var p klar.Problem
 	decodeInto(t, body, &p)
 	if status != 400 || p.Code != "idempotencyKeyRequired" {
 		t.Fatalf("missing key: %d %s", status, body)

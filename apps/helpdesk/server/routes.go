@@ -1,60 +1,60 @@
 package main
 
+import klar "github.com/davidtoska/elm-klar/klar-go"
+
 // routes lists the whole API from one table (COMMON 1.7). Every route names the
-// permission it needs; permissions.go says which roles hold it. A route with an empty
-// permission needs only a session. The demo routes exist only with --demo.
+// permission it needs; permissions.go says which roles hold it. klar.SignedIn is a
+// route that needs only a session. klar-go adds health and the session routes; the demo
+// routes exist only with --demo.
 func (s *Server) routes() {
-	s.add(route{kind: kindRead, method: "GET", pattern: "/api/health", handler: health, public: true})
-	s.add(route{kind: kindWrite, method: "POST", pattern: "/api/session", handler: signIn, public: true, noKey: true})
-	s.read("/api/session", "", currentSession)
-	s.write("DELETE", "/api/session", "", signOut)
-	s.write("PUT", "/api/preferences", "", savePreferences)
+	a := s.app
+	a.Route("PUT /api/preferences", klar.SignedIn, handle(savePreferences))
 	if s.demo {
-		s.add(route{kind: kindRead, method: "GET", pattern: "/api/demo-users", handler: demoUserList, public: true})
-		s.add(route{kind: kindWrite, method: "POST", pattern: "/api/demo-session", permission: "", handler: demoSwitch, noKey: true})
+		a.Route("GET /api/demo-users", klar.Public, handle(demoUserList))
+		a.Query("POST /api/demo-session", klar.SignedIn, handle(s.demoSwitch))
 	}
-	s.read("/api/roles", "ticket.read", rolesAnswer)
-	s.read("/api/counts", "", counts)
+	a.Route("GET /api/roles", "ticket.read", handle(rolesAnswer))
+	a.Route("GET /api/counts", klar.SignedIn, handle(counts))
 
-	s.read("/api/tickets", "ticket.read", listTickets)
-	s.write("POST", "/api/tickets", "ticket.create", createTicket)
-	s.read("/api/tickets/export.csv", "ticket.export", exportTickets)
-	s.write("POST", "/api/tickets/bulk", "ticket.bulk", bulkTickets)
-	s.read("/api/tickets/{id}", "ticket.read", showTicket)
-	s.write("PUT", "/api/tickets/{id}", "ticket.update", updateTicket)
-	s.write("POST", "/api/tickets/{id}/messages", "ticket.reply", postMessage)
-	s.write("POST", "/api/tickets/{id}/macros/{macro}", "macro.use", applyMacro)
-	s.write("POST", "/api/tickets/{id}/csat", "ticket.update", rateTicket)
+	a.Route("GET /api/tickets", "ticket.read", handle(listTickets))
+	a.Route("POST /api/tickets", "ticket.create", handle(createTicket))
+	a.Route("GET /api/tickets/export.csv", "ticket.export", handle(exportTickets))
+	a.Route("POST /api/tickets/bulk", "ticket.bulk", handle(bulkTickets))
+	a.Route("GET /api/tickets/{id}", "ticket.read", handle(showTicket))
+	a.Route("PUT /api/tickets/{id}", "ticket.update", handle(updateTicket))
+	a.Route("POST /api/tickets/{id}/messages", "ticket.reply", handle(postMessage))
+	a.Route("POST /api/tickets/{id}/macros/{macro}", "macro.use", handle(applyMacro))
+	a.Route("POST /api/tickets/{id}/csat", "ticket.update", handle(rateTicket))
 
-	s.read("/api/customers", "customer.read", listCustomers)
-	s.read("/api/customers/{id}", "customer.read", showCustomer)
-	s.read("/api/organisations", "customer.read", listOrganisations)
-	s.read("/api/organisations/{id}", "customer.read", showOrganisation)
+	a.Route("GET /api/customers", "customer.read", handle(listCustomers))
+	a.Route("GET /api/customers/{id}", "customer.read", handle(showCustomer))
+	a.Route("GET /api/organisations", "customer.read", handle(listOrganisations))
+	a.Route("GET /api/organisations/{id}", "customer.read", handle(showOrganisation))
 
-	s.read("/api/users", "ticket.read", listUsers)
-	s.write("POST", "/api/users", "user.manage", createUser)
-	s.write("PUT", "/api/users/{id}", "user.manage", updateUser)
-	s.read("/api/queues", "ticket.read", listQueues)
-	s.read("/api/topics", "ticket.read", listTopics)
-	s.read("/api/tags", "ticket.read", listTags)
-	s.write("POST", "/api/tags", "tag.manage", createTag)
+	a.Route("GET /api/users", "ticket.read", handle(listUsers))
+	a.Route("POST /api/users", "user.manage", handle(createUser))
+	a.Route("PUT /api/users/{id}", "user.manage", handle(updateUser))
+	a.Route("GET /api/queues", "ticket.read", handle(listQueues))
+	a.Route("GET /api/topics", "ticket.read", handle(listTopics))
+	a.Route("GET /api/tags", "ticket.read", handle(listTags))
+	a.Route("POST /api/tags", "tag.manage", handle(createTag))
 
-	s.read("/api/macros", "macro.read", listMacros)
-	s.write("POST", "/api/macros", "macro.write", saveMacro)
-	s.write("PUT", "/api/macros/{id}", "macro.write", saveMacro)
-	s.write("DELETE", "/api/macros/{id}", "macro.write", deleteMacro)
-	s.read("/api/sla", "ticket.read", listPolicies)
-	s.write("PUT", "/api/sla", "sla.write", savePolicies)
-	s.read("/api/sla/plans", "ticket.read", listSlaPlans)
-	s.read("/api/calendars", "ticket.read", listCalendars)
-	s.read("/api/sla/preview", "ticket.read", slaPreview)
+	a.Route("GET /api/macros", "macro.read", handle(listMacros))
+	a.Route("POST /api/macros", "macro.write", handle(saveMacro))
+	a.Route("PUT /api/macros/{id}", "macro.write", handle(saveMacro))
+	a.Route("DELETE /api/macros/{id}", "macro.write", handle(deleteMacro))
+	a.Route("GET /api/sla", "ticket.read", handle(listPolicies))
+	a.Route("PUT /api/sla", "sla.write", handle(savePolicies))
+	a.Route("GET /api/sla/plans", "ticket.read", handle(listSlaPlans))
+	a.Route("GET /api/calendars", "ticket.read", handle(listCalendars))
+	a.Route("GET /api/sla/preview", "ticket.read", handle(slaPreview))
 
-	s.read("/api/views", "ticket.read", listViews)
-	s.write("POST", "/api/views", "view.save", createView)
-	s.write("PUT", "/api/views/{key}", "view.save", updateView)
-	s.write("DELETE", "/api/views/{key}", "view.save", deleteView)
+	a.Route("GET /api/views", "ticket.read", handle(listViews))
+	a.Route("POST /api/views", "view.save", handle(createView))
+	a.Route("PUT /api/views/{key}", "view.save", handle(updateView))
+	a.Route("DELETE /api/views/{key}", "view.save", handle(deleteView))
 
-	s.read("/api/dashboard", "report.read", dashboard)
-	s.read("/api/audit", "audit.read", listAudit)
-	s.read("/api/search", "ticket.read", search)
+	a.Route("GET /api/dashboard", "report.read", handle(dashboard))
+	a.Route("GET /api/audit", "audit.read", handle(listAudit))
+	a.Route("GET /api/search", "ticket.read", handle(search))
 }

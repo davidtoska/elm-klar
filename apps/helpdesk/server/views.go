@@ -3,6 +3,8 @@ package main
 import (
 	"database/sql"
 	"errors"
+	klar "github.com/davidtoska/elm-klar/klar-go"
+	"net/http"
 	"strconv"
 	"strings"
 )
@@ -52,14 +54,14 @@ func scanView(row scanner, me int64) (View, error) {
 // listViews answers the system views, the caller's own and the ones others share. The
 // pin is the owner's; a view someone else shares shows as not pinned.
 func listViews(c *Ctx) (any, error) {
-	rows, err := c.db.Query(viewColumns+`WHERE system=1 OR owner_id=? OR shared=1 ORDER BY system DESC, position, name COLLATE NOCASE, id`, c.user.ID)
+	rows, err := c.DB.Query(viewColumns+`WHERE system=1 OR owner_id=? OR shared=1 ORDER BY system DESC, position, name COLLATE NOCASE, id`, c.User.ID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	items := []View{}
 	for rows.Next() {
-		v, err := scanView(rows, c.user.ID)
+		v, err := scanView(rows, c.User.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -72,25 +74,25 @@ func listViews(c *Ctx) (any, error) {
 }
 
 func (c *Ctx) validateView(in *viewInput, key string) error {
-	f := map[string]string{}
+	f := c.Fields()
 	in.Name = strings.TrimSpace(in.Name)
 	in.Params = strings.TrimSpace(in.Params)
 	if n := length(in.Name); n < 1 || n > 60 {
-		f["name"] = c.say("The name must be 1 to 60 characters.", "Navnet må være 1 til 60 tegn.")
-	} else if exists(c.db, `SELECT COUNT(*) FROM saved_views WHERE owner_id=? AND key<>? AND name=? COLLATE NOCASE`, c.user.ID, key, in.Name) {
-		f["name"] = c.say("You already have a view with this name.", "Du har allerede en visning med dette navnet.")
+		f.Add("name", "The name must be 1 to 60 characters.", "Navnet må være 1 til 60 tegn.")
+	} else if exists(c.DB, `SELECT COUNT(*) FROM saved_views WHERE owner_id=? AND key<>? AND name=? COLLATE NOCASE`, c.User.ID, key, in.Name) {
+		f.Add("name", "You already have a view with this name.", "Du har allerede en visning med dette navnet.")
 	}
 	if len(in.JSON) > 20000 || len(in.Params) > 1000 {
-		f["json"] = c.say("The view is too large.", "Visningen er for stor.")
+		f.Add("json", "The view is too large.", "Visningen er for stor.")
 	}
-	if in.Shared && !c.user.can("view.share") {
-		f["shared"] = c.say("Only a team lead can share a view.", "Bare en teamleder kan dele en visning.")
+	if in.Shared && !c.User.Can("view.share") {
+		f.Add("shared", "Only a team lead can share a view.", "Bare en teamleder kan dele en visning.")
 	}
-	if in.Pinned && countOf(c.db, `SELECT COUNT(*) FROM saved_views WHERE owner_id=? AND pinned=1 AND key<>?`, c.user.ID, key) >= 5 {
-		f["pinned"] = c.say("At most 5 views can be pinned.", "Du kan feste høyst 5 visninger.")
+	if in.Pinned && countOf(c.DB, `SELECT COUNT(*) FROM saved_views WHERE owner_id=? AND pinned=1 AND key<>?`, c.User.ID, key) >= 5 {
+		f.Add("pinned", "At most 5 views can be pinned.", "Du kan feste høyst 5 visninger.")
 	}
-	if len(f) > 0 {
-		return invalid(f)
+	if err := f.Err(); err != nil {
+		return err
 	}
 	return nil
 }
@@ -103,41 +105,42 @@ func countOf(db DB, query string, args ...any) int {
 
 func createView(c *Ctx) (any, error) {
 	var in viewInput
-	if err := c.decode(&in); err != nil {
+	if err := c.Decode(&in); err != nil {
 		return nil, err
 	}
 	if err := c.validateView(&in, ""); err != nil {
 		return nil, err
 	}
-	res, err := c.db.Exec(`INSERT INTO saved_views(owner_id,name,shared,created_at,json,params,pinned) VALUES(?,?,?,?,?,?,?)`,
-		c.user.ID, in.Name, boolInt(in.Shared), stamp(c.now), in.JSON, in.Params, boolInt(in.Pinned))
+	res, err := c.DB.Exec(`INSERT INTO saved_views(owner_id,name,shared,created_at,json,params,pinned) VALUES(?,?,?,?,?,?,?)`,
+		c.User.ID, in.Name, boolInt(in.Shared), stamp(c.Now()), in.JSON, in.Params, boolInt(in.Pinned))
 	if err != nil {
 		return nil, err
 	}
 	id, _ := res.LastInsertId()
 	key := "v" + strconv.FormatInt(id, 10)
-	if _, err = c.db.Exec(`UPDATE saved_views SET key=? WHERE id=?`, key, id); err != nil {
+	if _, err = c.DB.Exec(`UPDATE saved_views SET key=? WHERE id=?`, key, id); err != nil {
 		return nil, err
 	}
-	if err = c.audit("view.create", "view", id, in.Name, ""); err != nil {
+	if err = c.Audit("view.create", "view", id, in.Name, nil); err != nil {
 		return nil, err
 	}
-	v, err := scanView(c.db.QueryRow(viewColumns+`WHERE id=?`, id), c.user.ID)
-	return created{v}, err
+	v, err := scanView(c.DB.QueryRow(viewColumns+`WHERE id=?`, id), c.User.ID)
+	c.Status = http.StatusCreated
+	return v, err
 }
 
 // ownView reads the view a write is about: 404 when there is none, 403 when it is a
 // system view or another person's.
 func (c *Ctx) ownView() (View, error) {
-	v, err := scanView(c.db.QueryRow(viewColumns+`WHERE key=?`, c.r.PathValue("key")), c.user.ID)
+	v, err := scanView(c.DB.QueryRow(viewColumns+`WHERE key=?`, c.R.PathValue("key")), c.User.ID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return v, fail(404, "notFound", "That view does not exist.", "Visningen finnes ikke.")
+		return v, c.Fail(404, "notFound", "That view does not exist.", "Visningen finnes ikke.")
 	}
 	if err != nil {
 		return v, err
 	}
 	if v.System || !v.Mine {
-		return v, fail(403, "forbidden", "This view is locked: only its owner can change it.", "Denne visningen er låst: bare eieren kan endre den.")
+		return v, c.Fail(403, "forbidden", "This view is locked: only its owner can change it.", "Denne visningen er låst: bare eieren kan endre den.")
 	}
 	return v, nil
 }
@@ -148,23 +151,23 @@ func updateView(c *Ctx) (any, error) {
 		return nil, err
 	}
 	var in viewInput
-	if err = c.decode(&in); err != nil {
+	if err = c.Decode(&in); err != nil {
 		return nil, err
 	}
 	if in.Version != cur.Version {
-		return nil, &Problem{Status: 409, Code: "conflict", Message: c.say("The view was changed elsewhere.", "Visningen er endret et annet sted."), Fields: map[string]string{}, Current: cur}
+		return nil, &klar.Problem{Status: 409, Code: "conflict", Message: c.Say("The view was changed elsewhere.", "Visningen er endret et annet sted."), Fields: map[string]string{}, Current: cur}
 	}
 	if err = c.validateView(&in, cur.Key); err != nil {
 		return nil, err
 	}
-	if _, err = c.db.Exec(`UPDATE saved_views SET name=?,json=?,params=?,shared=?,pinned=?,version=version+1 WHERE id=?`,
+	if _, err = c.DB.Exec(`UPDATE saved_views SET name=?,json=?,params=?,shared=?,pinned=?,version=version+1 WHERE id=?`,
 		in.Name, in.JSON, in.Params, boolInt(in.Shared), boolInt(in.Pinned), cur.ID); err != nil {
 		return nil, err
 	}
-	if err = c.audit("view.update", "view", cur.ID, in.Name, ""); err != nil {
+	if err = c.Audit("view.update", "view", cur.ID, in.Name, nil); err != nil {
 		return nil, err
 	}
-	return scanView(c.db.QueryRow(viewColumns+`WHERE id=?`, cur.ID), c.user.ID)
+	return scanView(c.DB.QueryRow(viewColumns+`WHERE id=?`, cur.ID), c.User.ID)
 }
 
 func deleteView(c *Ctx) (any, error) {
@@ -172,11 +175,12 @@ func deleteView(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err = c.db.Exec(`DELETE FROM saved_views WHERE id=?`, cur.ID); err != nil {
+	if _, err = c.DB.Exec(`DELETE FROM saved_views WHERE id=?`, cur.ID); err != nil {
 		return nil, err
 	}
-	if err = c.audit("view.delete", "view", cur.ID, cur.Name, ""); err != nil {
+	if err = c.Audit("view.delete", "view", cur.ID, cur.Name, nil); err != nil {
 		return nil, err
 	}
-	return empty{}, nil
+	c.Status = http.StatusNoContent
+	return nil, nil
 }

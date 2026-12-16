@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	klar "github.com/davidtoska/elm-klar/klar-go"
 	"net/url"
 	"regexp"
 	"strings"
@@ -17,7 +18,7 @@ func (e *env) restrictedTicket() {
 		`INSERT INTO tickets(id,subject,status,priority,queue_id,customer_id,channel,created_at,updated_at,first_response_due,resolution_due,org_id)
 		  VALUES(7731,'ZZ-RESTRICTED-7731','open','normal',6,1,'email','` + at + `','` + at + `','` + at + `','` + at + `',(SELECT org_id FROM customers WHERE id=1))`,
 		`INSERT INTO messages(ticket_id,author_kind,author_id,author_name,internal,body,created_at) VALUES(7731,'customer',1,'Someone',0,'ZZ-RESTRICTED-7731 body','` + at + `')`,
-		`INSERT INTO audit_log(at,user_id,user_name,action,entity,entity_id,summary) VALUES('` + at + `',1,'Ada','ticket.update','ticket',7731,'ZZ-RESTRICTED-7731 changed')`,
+		`INSERT INTO klar_audit(at,user_id,user_name,action,entity,entity_id,summary) VALUES('` + at + `',1,'Ada','ticket.update','ticket',7731,'ZZ-RESTRICTED-7731 changed')`,
 	} {
 		if _, err := e.store.db.Exec(q); err != nil {
 			e.t.Fatalf("%v\n%s", err, q)
@@ -88,11 +89,11 @@ func TestRestrictedQueueNeverLeaks(t *testing.T) {
 		}
 	}
 	for who, c := range map[string]*client{"agent": e.agent(), "lead": e.lead(), "observer": e.observer(), "editor": e.editor()} {
-		for _, rt := range e.s.table {
-			if rt.method != "GET" || rt.public {
+		for _, rt := range e.s.app.Routes() {
+			if rt.Method != "GET" || rt.Permission == klar.Public {
 				continue
 			}
-			path := concretePath(rt.pattern)
+			path := concretePath(rt.Pattern)
 			for _, query := range []string{"", "?q=ZZ-RESTRICTED-7731&pageSize=200", "?pageSize=200"} {
 				status, body := c.do("GET", path+query, nil, "")
 				if leak.Match(body) {
@@ -112,7 +113,7 @@ func TestRestrictedQueueNeverLeaks(t *testing.T) {
 		}{
 			{"GET", "/api/tickets/7731", nil}, {"PUT", "/api/tickets/7731", map[string]any{"subject": "x", "version": 1}},
 			{"POST", "/api/tickets/7731/messages", map[string]any{"body": "x"}},
-			{"POST", "/api/tickets/7731/macros/1", nil}, {"POST", "/api/tickets/7731/csat", map[string]any{"score": 3}},
+			{"POST", "/api/tickets/7731/macros/1", map[string]any{}}, {"POST", "/api/tickets/7731/csat", map[string]any{"score": 3}},
 		} {
 			var status int
 			if w.method == "GET" {
@@ -132,7 +133,7 @@ func TestNonMemberCannotChange(t *testing.T) {
 	editor := e.editor() // member of queues 3 and 4 only
 	outside, inside := e.openTicketIn(1), e.openTicketIn(3)
 	status, body := editor.write("POST", fmt.Sprintf("/api/tickets/%d/messages", outside), map[string]any{"body": "I am not a member"})
-	var p Problem
+	var p klar.Problem
 	decodeInto(t, body, &p)
 	if status != 403 || p.Code != "notQueueMember" || !strings.Contains(p.Message, "Billing") {
 		t.Fatalf("reply outside the queues: %d %s", status, body)
@@ -140,7 +141,7 @@ func TestNonMemberCannotChange(t *testing.T) {
 	if status, body = putTicket(t, editor, outside, map[string]any{"priority": "urgent"}); status != 403 {
 		t.Fatalf("edit outside the queues: %d %s", status, body)
 	}
-	if status, body = editor.write("POST", fmt.Sprintf("/api/tickets/%d/macros/1", outside), nil); status != 403 {
+	if status, body = editor.write("POST", fmt.Sprintf("/api/tickets/%d/macros/1", outside), map[string]any{}); status != 403 {
 		t.Fatalf("macro outside the queues: %d %s", status, body)
 	}
 	if count(t, e, `SELECT COUNT(*) FROM ticket_events WHERE ticket_id=?`, outside) != 0 {
@@ -238,7 +239,7 @@ func TestTicketEventsWritten(t *testing.T) {
 	}
 	// A macro's changes carry its cause.
 	macroTicket := e.openTicketIn(3)
-	if status, body := e.lead().write("POST", fmt.Sprintf("/api/tickets/%d/macros/3", macroTicket), nil); status != 200 {
+	if status, body := e.lead().write("POST", fmt.Sprintf("/api/tickets/%d/macros/3", macroTicket), map[string]any{}); status != 200 {
 		t.Fatalf("macro: %d %s", status, body)
 	}
 	if n := count(t, e, `SELECT COUNT(*) FROM ticket_events WHERE ticket_id=? AND cause='macro:3'`, macroTicket); n < 2 {

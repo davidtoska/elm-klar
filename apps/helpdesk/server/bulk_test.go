@@ -174,7 +174,7 @@ func TestBulkPreviewWritesNothingAndEqualsResult(t *testing.T) {
 	macro := count(t, e, `SELECT id FROM macros WHERE internal=0 ORDER BY id LIMIT 1`)
 	filter := "status=open"
 	snapshot := func() string {
-		return fmt.Sprint(count(t, e, `SELECT COUNT(*) FROM messages`), count(t, e, `SELECT COUNT(*) FROM ticket_events`), count(t, e, `SELECT COUNT(*) FROM audit_log`), count(t, e, `SELECT COALESCE(SUM(version),0) FROM tickets`))
+		return fmt.Sprint(count(t, e, `SELECT COUNT(*) FROM messages`), count(t, e, `SELECT COUNT(*) FROM ticket_events`), count(t, e, `SELECT COUNT(*) FROM klar_audit WHERE action<>'ticket.bulkPreview'`), count(t, e, `SELECT COALESCE(SUM(version),0) FROM tickets`))
 	}
 	for _, body := range []map[string]any{
 		{"filter": filter, "action": "macro", "macroId": macro},

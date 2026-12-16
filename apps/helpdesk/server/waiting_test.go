@@ -1,6 +1,10 @@
 package main
 
-import "testing"
+import (
+	"testing"
+
+	klar "github.com/davidtoska/elm-klar/klar-go"
+)
 
 // A move to pending must say whom the desk waits on: there is no server default any more.
 func TestPendingNeedsWaitingOn(t *testing.T) {
@@ -10,7 +14,7 @@ func TestPendingNeedsWaitingOn(t *testing.T) {
 	id := c.newTicket(e.standardCustomer(), "email", "normal").Ticket.ID
 	c.reply(id, false)
 	status, body := c.move(id, func(m map[string]any) { m["status"] = "pending"; m["assigneeId"] = 2 })
-	var p Problem
+	var p klar.Problem
 	decodeInto(t, body, &p)
 	if status != 422 || p.Fields["waitingOn"] == "" {
 		t.Fatalf("pending without waitingOn: %d %s", status, body)
@@ -35,7 +39,7 @@ func TestMacroPendingWaitsOnCustomer(t *testing.T) {
 	if err := e.store.db.QueryRow(`SELECT id FROM macros WHERE set_status='pending' AND internal=0 LIMIT 1`).Scan(&macroID); err != nil {
 		t.Fatal(err)
 	}
-	status, body := c.write("POST", "/api/tickets/"+itoa(id)+"/macros/"+itoa(macroID), nil)
+	status, body := c.write("POST", "/api/tickets/"+itoa(id)+"/macros/"+itoa(macroID), map[string]any{})
 	if status != 200 {
 		t.Fatalf("apply macro: %d %s", status, body)
 	}

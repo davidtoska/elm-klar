@@ -2,6 +2,8 @@ package main
 
 import (
 	"fmt"
+	klar "github.com/davidtoska/elm-klar/klar-go"
+	"net/http"
 	"sort"
 	"strconv"
 	"strings"
@@ -23,9 +25,9 @@ type messageInput struct {
 // an unassigned ticket goes to the author, and an optional status is applied.
 func (c *Ctx) addMessage(t Ticket, body string, internal bool, status, waitingOn string, topicID *int64) error {
 	if t.Status == "closed" {
-		return fail(409, "ticketClosed", "A closed ticket cannot take new messages. Reopen it first.", "En lukket sak kan ikke få nye meldinger. Gjenåpne den først.")
+		return c.Fail(409, "ticketClosed", "A closed ticket cannot take new messages. Reopen it first.", "En lukket sak kan ikke få nye meldinger. Gjenåpne den først.")
 	}
-	now := stamp(c.now)
+	now := stamp(c.Now())
 	next := t.Status
 	if status != "" {
 		next = status
@@ -37,7 +39,7 @@ func (c *Ctx) addMessage(t Ticket, body string, internal bool, status, waitingOn
 	var assignee any = t.AssigneeID
 	assignID := t.AssigneeID
 	if t.AssigneeID == nil && (!internal || next == "solved") {
-		assignee, assignID = c.user.ID, &c.user.ID
+		assignee, assignID = c.User.ID, &c.User.ID
 	}
 	if next == t.Status && waitingOn == "" {
 		waitingOn = t.WaitingOn
@@ -46,30 +48,30 @@ func (c *Ctx) addMessage(t Ticket, body string, internal bool, status, waitingOn
 	if err != nil {
 		return err
 	}
-	waiting, err := c.checkMove(t, next, waitingOn, !internal || hasPublicAgentMessage(c.db, t.ID), assignID, topic)
+	waiting, err := c.checkMove(t, next, waitingOn, !internal || hasPublicAgentMessage(c.DB, t.ID), assignID, topic)
 	if err != nil {
 		return err
 	}
 	if err = c.saveTopic(t.ID, t.TopicID, topic); err != nil {
 		return err
 	}
-	if _, err = c.db.Exec(`INSERT INTO messages(ticket_id,author_kind,author_id,author_name,internal,body,created_at) VALUES(?,?,?,?,?,?,?)`,
-		t.ID, "agent", c.user.ID, c.user.Name, boolInt(internal), body, now); err != nil {
+	if _, err = c.DB.Exec(`INSERT INTO messages(ticket_id,author_kind,author_id,author_name,internal,body,created_at) VALUES(?,?,?,?,?,?,?)`,
+		t.ID, "agent", c.User.ID, c.User.Name, boolInt(internal), body, now); err != nil {
 		return err
 	}
 	if !internal {
-		if _, err = c.db.Exec(`UPDATE tickets SET last_agent_message_at=?,first_responded_at=COALESCE(first_responded_at,?) WHERE id=?`, now, now, t.ID); err != nil {
+		if _, err = c.DB.Exec(`UPDATE tickets SET last_agent_message_at=?,first_responded_at=COALESCE(first_responded_at,?) WHERE id=?`, now, now, t.ID); err != nil {
 			return err
 		}
 	}
-	if _, err = c.db.Exec(`UPDATE tickets SET assignee_id=?,updated_at=?,version=version+1 WHERE id=?`, assignee, now, t.ID); err != nil {
+	if _, err = c.DB.Exec(`UPDATE tickets SET assignee_id=?,updated_at=?,version=version+1 WHERE id=?`, assignee, now, t.ID); err != nil {
 		return err
 	}
-	env, err := loadSlaEnv(c.db)
+	env, err := loadSlaEnv(c.DB)
 	if err != nil {
 		return err
 	}
-	if err = applySLA(c.db, env, t.ID, c.now, slaChange{move: true, status: next, waitingOn: waiting, who: userActor(c.user), cause: c.cause}); err != nil {
+	if err = applySLA(c.DB, env, t.ID, c.Now(), slaChange{move: true, status: next, waitingOn: waiting, who: userActor(c.User), cause: c.cause}); err != nil {
 		return err
 	}
 	if idText(t.AssigneeID) != idText(assignID) {
@@ -91,31 +93,31 @@ func boolInt(b bool) int {
 }
 
 func postMessage(c *Ctx) (any, error) {
-	id, err := c.pathID("id")
+	id, err := c.PathID("id")
 	if err != nil {
 		return nil, err
 	}
 	var in messageInput
-	if err = c.decode(&in); err != nil {
+	if err = c.Decode(&in); err != nil {
 		return nil, err
 	}
-	f := map[string]string{}
+	f := c.Fields()
 	in.Body = strings.TrimSpace(in.Body)
 	if n := length(in.Body); n < 1 || n > 20000 {
-		f["body"] = c.say("Write 1 to 20 000 characters.", "Skriv 1 til 20 000 tegn.")
+		f.Add("body", "Write 1 to 20 000 characters.", "Skriv 1 til 20 000 tegn.")
 	}
 	if in.Status != "" && !contains(allStatuses, in.Status) {
-		f["status"] = c.say("Choose a status.", "Velg en status.")
+		f.Add("status", "Choose a status.", "Velg en status.")
 	}
-	if len(f) > 0 {
-		return nil, invalid(f)
+	if err := f.Err(); err != nil {
+		return nil, err
 	}
 	t, err := c.ticket(id)
 	if err != nil {
 		return nil, err
 	}
 	if in.Internal {
-		if err = c.require("ticket.note"); err != nil {
+		if err = c.Require("ticket.note"); err != nil {
 			return nil, err
 		}
 	}
@@ -123,10 +125,10 @@ func postMessage(c *Ctx) (any, error) {
 		return nil, err
 	}
 	if in.Version != 0 && in.Version != t.Version {
-		return nil, &Problem{Status: 409, Code: "conflict", Message: c.say("Someone else changed this ticket. Review the current version.", "Noen andre har endret saken. Se gjennom den nåværende versjonen."), Fields: map[string]string{}, Current: t}
+		return nil, &klar.Problem{Status: 409, Code: "conflict", Message: c.Say("Someone else changed this ticket. Review the current version.", "Noen andre har endret saken. Se gjennom den nåværende versjonen."), Fields: map[string]string{}, Current: t}
 	}
 	if in.WaitingOn != "" && in.WaitingOn != "customer" && in.WaitingOn != "vendor" {
-		return nil, oneInvalid("waitingOn", c.say("Choose customer or vendor.", "Velg customer eller vendor."))
+		return nil, c.Invalid("waitingOn", "Choose customer or vendor.", "Velg customer eller vendor.")
 	}
 	if err = c.addMessage(t, in.Body, in.Internal, in.Status, in.WaitingOn, in.TopicID); err != nil {
 		return nil, err
@@ -135,14 +137,15 @@ func postMessage(c *Ctx) (any, error) {
 	if in.Internal {
 		action = "ticket.note"
 	}
-	if err = c.audit(action, "ticket", id, fmt.Sprintf("%d characters", len(in.Body)), ""); err != nil {
+	if err = c.Audit(action, "ticket", id, fmt.Sprintf("%d characters", len(in.Body)), nil); err != nil {
 		return nil, err
 	}
 	d, err := getDetail(c, id)
 	if err != nil {
 		return nil, err
 	}
-	return created{d}, nil
+	c.Status = http.StatusCreated
+	return d, nil
 }
 
 type csatInput struct {
@@ -151,23 +154,23 @@ type csatInput struct {
 }
 
 func rateTicket(c *Ctx) (any, error) {
-	id, err := c.pathID("id")
+	id, err := c.PathID("id")
 	if err != nil {
 		return nil, err
 	}
 	var in csatInput
-	if err = c.decode(&in); err != nil {
+	if err = c.Decode(&in); err != nil {
 		return nil, err
 	}
-	f := map[string]string{}
+	f := c.Fields()
 	if in.Score < 1 || in.Score > 5 {
-		f["score"] = c.say("The score is 1 to 5.", "Karakteren er 1 til 5.")
+		f.Add("score", "The score is 1 to 5.", "Karakteren er 1 til 5.")
 	}
 	if length(in.Comment) > 500 {
-		f["comment"] = c.say("At most 500 characters.", "Høyst 500 tegn.")
+		f.Add("comment", "At most 500 characters.", "Høyst 500 tegn.")
 	}
-	if len(f) > 0 {
-		return nil, invalid(f)
+	if err := f.Err(); err != nil {
+		return nil, err
 	}
 	t, err := c.ticket(id)
 	if err != nil {
@@ -177,18 +180,18 @@ func rateTicket(c *Ctx) (any, error) {
 		return nil, err
 	}
 	if activeStatuses[t.Status] {
-		return nil, fail(409, "notResolved", "Only a solved ticket can be rated.", "Bare en løst sak kan vurderes.")
+		return nil, c.Fail(409, "notResolved", "Only a solved ticket can be rated.", "Bare en løst sak kan vurderes.")
 	}
 	if t.Csat != nil {
-		return nil, fail(409, "alreadyRated", "This ticket has already been rated.", "Denne saken er allerede vurdert.")
+		return nil, c.Fail(409, "alreadyRated", "This ticket has already been rated.", "Denne saken er allerede vurdert.")
 	}
-	if _, err = c.db.Exec(`UPDATE tickets SET csat=?,csat_comment=?,version=version+1 WHERE id=?`, in.Score, strings.TrimSpace(in.Comment), id); err != nil {
+	if _, err = c.DB.Exec(`UPDATE tickets SET csat=?,csat_comment=?,version=version+1 WHERE id=?`, in.Score, strings.TrimSpace(in.Comment), id); err != nil {
 		return nil, err
 	}
 	if err = c.event(id, "csat", "", strconv.Itoa(in.Score)); err != nil {
 		return nil, err
 	}
-	if err = c.audit("ticket.csat", "ticket", id, strconv.Itoa(in.Score), ""); err != nil {
+	if err = c.Audit("ticket.csat", "ticket", id, strconv.Itoa(in.Score), nil); err != nil {
 		return nil, err
 	}
 	return getDetail(c, id)

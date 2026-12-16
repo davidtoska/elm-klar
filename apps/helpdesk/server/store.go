@@ -2,53 +2,21 @@ package main
 
 import (
 	"database/sql"
-	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 
-	_ "modernc.org/sqlite"
+	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
-// Store owns the SQLite database. All access is through database/sql.
+// Store is the database outside a request: seeding, the scheduler and tests.
 type Store struct{ db *sql.DB }
 
-// DB is what handlers use: the connection pool for reads, a transaction for writes.
-type DB interface {
-	Exec(string, ...any) (sql.Result, error)
-	Query(string, ...any) (*sql.Rows, error)
-	QueryRow(string, ...any) *sql.Row
-	Prepare(string) (*sql.Stmt, error)
-}
+// DB is the database or the transaction of a request.
+type DB = klar.DB
 
-func openStore(path string) (*Store, error) {
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return nil, err
-	}
-	db, err := sql.Open("sqlite", path+"?_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_txlock=immediate")
-	if err != nil {
-		return nil, err
-	}
-	db.SetMaxOpenConns(4)
-	s := &Store{db: db}
-	if err = s.migrate(); err != nil {
-		db.Close()
-		return nil, err
-	}
-	return s, nil
-}
-
-// migration is one numbered step of the schema.
-type migration struct {
-	version int
-	name    string
-	sql     string
-}
-
-// migrations are applied in order, each in its own transaction, and never edited
-// once released: a change is a new entry at the end.
-var migrations = []migration{
-	{1, "core tables", `CREATE TABLE users(
+// migrations is the schema, applied by klar-go in order, each in its own transaction and
+// never edited once released: a change is a new entry at the end. 1 to 7 ran before klar-go.
+var migrations = []klar.Migration{
+	{Version: 1, Name: "core tables", SQL: `CREATE TABLE users(
 	  id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
 	  role TEXT NOT NULL CHECK(role IN ('agent','lead','admin')),
 	  password_hash TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1,
@@ -89,7 +57,7 @@ var migrations = []migration{
 	  id INTEGER PRIMARY KEY, at TEXT NOT NULL, actor_id INTEGER, actor_name TEXT NOT NULL,
 	  action TEXT NOT NULL, entity TEXT NOT NULL, entity_id INTEGER NOT NULL DEFAULT 0, detail TEXT NOT NULL DEFAULT '');
 	CREATE TABLE idempotency(key TEXT PRIMARY KEY, scope TEXT NOT NULL, status INTEGER NOT NULL, body TEXT NOT NULL, created_at TEXT NOT NULL);`},
-	{2, "indexes for the list screens", `CREATE INDEX tickets_status ON tickets(status, created_at);
+	{Version: 2, Name: "indexes for the list screens", SQL: `CREATE INDEX tickets_status ON tickets(status, created_at);
 	CREATE INDEX tickets_assignee ON tickets(assignee_id, status);
 	CREATE INDEX tickets_queue ON tickets(queue_id, status);
 	CREATE INDEX tickets_customer ON tickets(customer_id);
@@ -100,7 +68,7 @@ var migrations = []migration{
 	CREATE INDEX audit_entity ON audit(entity, entity_id);
 	CREATE INDEX audit_at ON audit(at);
 	CREATE INDEX sessions_user ON sessions(user_id);`},
-	{3, "contract: versions, audit_log, per-user idempotency, hashed sessions, preferences", `
+	{Version: 3, Name: "contract: versions, audit_log, per-user idempotency, hashed sessions, preferences", SQL: `
 	ALTER TABLE tickets RENAME COLUMN revision TO version;
 	ALTER TABLE users ADD COLUMN version INTEGER NOT NULL DEFAULT 1;
 	CREATE TABLE preferences(user_id INTEGER PRIMARY KEY REFERENCES users(id), json TEXT NOT NULL);
@@ -127,7 +95,7 @@ var migrations = []migration{
 	DROP TABLE sessions;
 	CREATE TABLE sessions(token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), created_at TEXT NOT NULL, expires_at TEXT NOT NULL);
 	CREATE INDEX sessions_user ON sessions(user_id);`},
-	{4, "SLA plans, calendars and the ticket state columns", `
+	{Version: 4, Name: "SLA plans, calendars and the ticket state columns", SQL: `
 	CREATE TABLE calendars(id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, zone TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1);
 	CREATE TABLE calendar_hours(calendar_id INTEGER NOT NULL REFERENCES calendars(id), weekday INTEGER NOT NULL CHECK(weekday BETWEEN 1 AND 7),
 	  open_minute INTEGER NOT NULL, close_minute INTEGER NOT NULL, CHECK(open_minute >= 0 AND close_minute <= 1440 AND open_minute < close_minute));
@@ -173,7 +141,7 @@ var migrations = []migration{
 	CREATE INDEX tickets_created_id ON tickets(created_at, id);
 	CREATE INDEX tickets_created_day ON tickets(created_day, id);
 	CREATE INDEX tickets_resolved_day ON tickets(resolved_day);`},
-	{5, "five roles, queue membership and ticket events", `
+	{Version: 5, Name: "five roles, queue membership and ticket events", SQL: `
 	ALTER TABLE users ADD COLUMN role_name TEXT NOT NULL DEFAULT '';
 	UPDATE users SET role_name = role;
 	ALTER TABLE users ADD COLUMN availability TEXT NOT NULL DEFAULT 'online' CHECK(availability IN ('online','away','offline'));
@@ -189,7 +157,7 @@ var migrations = []migration{
 	  actor_name TEXT NOT NULL, kind TEXT NOT NULL, from_value TEXT NOT NULL DEFAULT '', to_value TEXT NOT NULL DEFAULT '', cause TEXT NOT NULL DEFAULT '');
 	CREATE INDEX ticket_events_ticket ON ticket_events(ticket_id, id);
 	CREATE INDEX ticket_events_kind ON ticket_events(kind, at);`},
-	{6, "contact reasons, account columns and seed areas", `
+	{Version: 6, Name: "contact reasons, account columns and seed areas", SQL: `
 	CREATE TABLE topics(id INTEGER PRIMARY KEY, parent_id INTEGER REFERENCES topics(id), name TEXT NOT NULL, name_nb TEXT NOT NULL,
 	  queue_id INTEGER REFERENCES queues(id), position INTEGER NOT NULL DEFAULT 0);
 	ALTER TABLE tickets ADD COLUMN topic_id INTEGER REFERENCES topics(id);
@@ -203,7 +171,7 @@ var migrations = []migration{
 	ALTER TABLE customers ADD COLUMN blocked INTEGER NOT NULL DEFAULT 0;
 	ALTER TABLE customers ADD COLUMN version INTEGER NOT NULL DEFAULT 1;
 	CREATE TABLE seed_areas(name TEXT PRIMARY KEY, version INTEGER NOT NULL, at TEXT NOT NULL);`},
-	{7, "saved views: key, json, params, pin, system views", `
+	{Version: 7, Name: "saved views: key, json, params, pin, system views", SQL: `
 	CREATE TABLE saved_views_new(
 	  id INTEGER PRIMARY KEY, owner_id INTEGER REFERENCES users(id), name TEXT NOT NULL, query TEXT NOT NULL DEFAULT '',
 	  shared INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL,
@@ -221,52 +189,15 @@ var migrations = []migration{
 	  (NULL,'Breached and unassigned',1,'2026-01-01T00:00:00Z','system-breached-unassigned','sla=breached&assignee=none&status=new,open,pending',1,3),
 	  (NULL,'Pending over 3 days',1,'2026-01-01T00:00:00Z','system-pending-3','status=pending&when=pending3',1,4),
 	  (NULL,'My solved this week',1,'2026-01-01T00:00:00Z','system-my-solved','assignee=me&status=solved&when=solvedWeek',1,5);`},
-}
-
-func (s *Store) migrate() error {
-	if _, err := s.db.Exec(`CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY, name TEXT NOT NULL DEFAULT '', applied_at TEXT NOT NULL)`); err != nil {
-		return err
-	}
-	// A database made before the name column existed: add it and name the applied versions.
-	var hasName int
-	if err := s.db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('schema_migrations') WHERE name='name'`).Scan(&hasName); err != nil {
-		return err
-	}
-	if hasName == 0 {
-		if _, err := s.db.Exec(`ALTER TABLE schema_migrations ADD COLUMN name TEXT NOT NULL DEFAULT ''`); err != nil {
-			return err
-		}
-		for _, m := range migrations {
-			if _, err := s.db.Exec(`UPDATE schema_migrations SET name=? WHERE version=?`, m.name, m.version); err != nil {
-				return err
-			}
-		}
-	}
-	var current int
-	if err := s.db.QueryRow(`SELECT COALESCE(MAX(version),0) FROM schema_migrations`).Scan(&current); err != nil {
-		return err
-	}
-	for _, m := range migrations {
-		if m.version <= current {
-			continue
-		}
-		tx, err := s.db.Begin()
-		if err != nil {
-			return err
-		}
-		if _, err = tx.Exec(m.sql); err != nil {
-			tx.Rollback()
-			return fmt.Errorf("migration %d: %w", m.version, err)
-		}
-		if _, err = tx.Exec(`INSERT INTO schema_migrations(version, name, applied_at) VALUES(?, ?, datetime('now'))`, m.version, m.name); err != nil {
-			tx.Rollback()
-			return err
-		}
-		if err = tx.Commit(); err != nil {
-			return err
-		}
-	}
-	return nil
+	{Version: 8, Name: "klar_tables", SQL: `
+	-- Sessions, idempotency keys and the audit trail are kept by klar-go from here on.
+	-- Every audit row is copied with its id; an empty detail becomes the empty object.
+	INSERT INTO klar_audit(id,at,user_id,user_name,action,entity,entity_id,summary,detail,idempotency_key)
+	  SELECT id,at,user_id,user_name,action,entity,entity_id,summary,CASE WHEN detail='' THEN '{}' ELSE detail END,idempotency_key FROM audit_log;
+	DROP TABLE audit_log;
+	DROP TABLE sessions;
+	DROP TABLE idempotency;
+`},
 }
 
 func (s *Store) empty() (bool, error) {

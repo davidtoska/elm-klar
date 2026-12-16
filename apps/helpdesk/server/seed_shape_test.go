@@ -10,10 +10,8 @@ import (
 
 func seededStore(t *testing.T, cfg seedSize) *Store {
 	t.Helper()
-	s, err := openStore(filepath.Join(t.TempDir(), "seed.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := openStore(t, filepath.Join(t.TempDir(), "seed.sqlite"))
+	var err error
 	t.Cleanup(func() { s.db.Close() })
 	if err = seedDemo(s, testNow, cfg); err != nil {
 		t.Fatal(err)
@@ -123,10 +121,8 @@ func TestFullSeedNumbers(t *testing.T) {
 		t.Skip("the full seed runs without -short")
 	}
 	path := filepath.Join(t.TempDir(), "full.sqlite")
-	s, err := openStore(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s := openStore(t, path)
+	var err error
 	started := time.Now()
 	if err = seedDemo(s, testNow, fullSeed); err != nil {
 		t.Fatal(err)

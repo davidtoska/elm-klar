@@ -101,7 +101,8 @@ async function asLead() {
     await fill(page, 'Password', 'helpdesk-lead-1');
     await page.click('#sign-in-submit');
   }
-  await page.wait('document.body.innerText.includes("Leon Berg")', 'the lead signed in');
+  // The sign-in page lists "Leon Berg" as a demo user: wait until the form is gone, or a navigation aborts the sign-in.
+  await page.wait('!document.querySelector("#sign-in-submit") && document.body.innerText.includes("Leon Berg")', 'the lead signed in');
 }
 
 test('R1 Reload /tickets?<query>: the search, the status filter and the sort survive a reload', { timeout: 90000 }, async () => {
@@ -362,7 +363,7 @@ test('C9 Norwegian: the switch in settings is kept across a reload and a new sig
   await page.wait('document.querySelector("#sign-in-submit")', 'the sign-in page');
   assert.ok(await page.evaluate('document.body.innerText.includes("Logg inn")'), 'the sign-in page is Norwegian before anyone is signed in');
   await page.click('#sign-in-submit');
-  await page.wait('document.body.innerText.includes("Skriv inn e-postadressen din.")', 'the server message in Norwegian');
+  await page.wait('document.body.innerText.includes("Skriv inn en e-postadresse.")', 'the server message in Norwegian');
   await fillSignIn(ADMIN);
   await page.click('#sign-in-submit');
   await page.wait('document.querySelector("h1")?.textContent.includes("Oversikt")', 'Norwegian after a new sign-in');
@@ -414,6 +415,7 @@ test('C10 Dark and compact: both persist, the page is dark and the rows are tigh
 });
 
 test('J4 Pause: pending on the customer pauses the SLA clock, back to open starts it again', { timeout: 90000 }, async () => {
+  page.errors.length = 0; // each case judges only its own console
   const cookie = await sessionCookie(server.url, 'lead@helpdesk.test', 'helpdesk-lead-1');
   const ticket = (await api(server.url, cookie, 'GET', '/api/tickets?pageSize=1&status=open&sla=ok')).body.items[0];
   assert.ok(ticket, 'an open ticket on track exists');

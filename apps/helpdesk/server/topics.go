@@ -78,8 +78,8 @@ func (c *Ctx) topicFor(cur, requested *int64) (*int64, error) {
 	if requested == nil {
 		return cur, nil
 	}
-	if !exists(c.db, `SELECT COUNT(*) FROM topics WHERE id=? AND parent_id IS NOT NULL`, *requested) {
-		return nil, oneInvalid("topic", c.say("Choose a contact reason.", "Velg en kontaktårsak."))
+	if !exists(c.DB, `SELECT COUNT(*) FROM topics WHERE id=? AND parent_id IS NOT NULL`, *requested) {
+		return nil, c.Invalid("topic", "Choose a contact reason.", "Velg en kontaktårsak.")
 	}
 	return requested, nil
 }
@@ -89,7 +89,7 @@ func (c *Ctx) saveTopic(id int64, cur, next *int64) error {
 	if idText(cur) == idText(next) {
 		return nil
 	}
-	_, err := c.db.Exec(`UPDATE tickets SET topic_id=? WHERE id=?`, next, id)
+	_, err := c.DB.Exec(`UPDATE tickets SET topic_id=? WHERE id=?`, next, id)
 	return err
 }
 
@@ -98,7 +98,7 @@ func topicID(i int) int { return len(topicAreas) + i + 1 }
 
 // listTopics answers GET /api/topics: areas first, each followed by its reasons.
 func listTopics(c *Ctx) (any, error) {
-	rows, err := c.db.Query(`SELECT id,parent_id,name,name_nb,queue_id,position FROM topics ORDER BY COALESCE(parent_id,id), parent_id IS NOT NULL, position`)
+	rows, err := c.DB.Query(`SELECT id,parent_id,name,name_nb,queue_id,position FROM topics ORDER BY COALESCE(parent_id,id), parent_id IS NOT NULL, position`)
 	if err != nil {
 		return nil, err
 	}

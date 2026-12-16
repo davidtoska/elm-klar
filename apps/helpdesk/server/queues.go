@@ -1,6 +1,9 @@
 package main
 
 import (
+	"database/sql"
+	"errors"
+	klar "github.com/davidtoska/elm-klar/klar-go"
 	"strconv"
 	"strings"
 	"time"
@@ -17,10 +20,10 @@ func (c *Ctx) hiddenQueues() []int64 {
 		return c.hidden
 	}
 	c.hiddenKnown = true
-	if c.user == nil || c.user.Role == "admin" {
+	if c.User == nil || c.User.Role == "admin" {
 		return nil
 	}
-	rows, err := c.db.Query(`SELECT id FROM queues WHERE restricted=1 AND id NOT IN (SELECT queue_id FROM queue_members WHERE user_id=?)`, c.user.ID)
+	rows, err := c.DB.Query(`SELECT id FROM queues WHERE restricted=1 AND id NOT IN (SELECT queue_id FROM queue_members WHERE user_id=?)`, c.User.ID)
 	if err != nil {
 		c.hiddenFailed = true
 		return nil
@@ -83,36 +86,38 @@ func (c *Ctx) queueVisible(queueID int64) bool {
 		}
 	}
 	if c.hiddenFailed {
-		return !exists(c.db, `SELECT COUNT(*) FROM queues WHERE id=? AND restricted=1`, queueID)
+		return !exists(c.DB, `SELECT COUNT(*) FROM queues WHERE id=? AND restricted=1`, queueID)
 	}
 	return true
 }
 
 func (c *Ctx) isMember(queueID int64) bool {
-	return exists(c.db, `SELECT COUNT(*) FROM queue_members WHERE queue_id=? AND user_id=?`, queueID, c.user.ID)
+	return exists(c.DB, `SELECT COUNT(*) FROM queue_members WHERE queue_id=? AND user_id=?`, queueID, c.User.ID)
 }
 
 // requireMember is the rule for changing a ticket: membership of its queue, or
 // ticket.assignAny. A restricted queue's ticket the user may not see is a 404 before this.
 func (c *Ctx) requireMember(queueID int64) error {
-	if c.user.can("ticket.assignAny") || c.isMember(queueID) {
+	if c.User.Can("ticket.assignAny") || c.isMember(queueID) {
 		return nil
 	}
 	var name string
-	_ = c.db.QueryRow(`SELECT name FROM queues WHERE id=?`, queueID).Scan(&name)
-	return &Problem{Status: 403, Code: "notQueueMember",
-		Message: c.say("You are not a member of "+name+".", "Du er ikke medlem av "+name+"."), Fields: map[string]string{},
-		nb: "Du er ikke medlem av " + name + "."}
+	_ = c.DB.QueryRow(`SELECT name FROM queues WHERE id=?`, queueID).Scan(&name)
+	return &klar.Problem{Status: 403, Code: "notQueueMember",
+		Message: c.Say("You are not a member of "+name+".", "Du er ikke medlem av "+name+"."), Fields: map[string]string{}}
 }
 
 // ticket reads a ticket the user may see; any other is "not found".
 func (c *Ctx) ticket(id int64) (Ticket, error) {
-	t, err := getTicket(c.db, id, c.now)
+	t, err := getTicket(c.DB, id, c.Now())
+	if errors.Is(err, sql.ErrNoRows) {
+		return t, c.Fail(404, "notFound", "That ticket does not exist.", "Saken finnes ikke.")
+	}
 	if err != nil {
 		return t, err
 	}
 	if !c.queueVisible(t.QueueID) {
-		return Ticket{}, fail(404, "notFound", "That ticket does not exist.", "Saken finnes ikke.")
+		return Ticket{}, c.Fail(404, "notFound", "That ticket does not exist.", "Saken finnes ikke.")
 	}
 	return t, nil
 }
@@ -150,7 +155,7 @@ func addEvent(db DB, ticket int64, now time.Time, who actor, kind, from, to, cau
 
 // event is addEvent for the signed-in user of the request.
 func (c *Ctx) event(ticket int64, kind, from, to string) error {
-	return addEvent(c.db, ticket, c.now, userActor(c.user), kind, from, to, c.cause)
+	return addEvent(c.DB, ticket, c.Now(), userActor(c.User), kind, from, to, c.cause)
 }
 
 // setTagsLogged replaces a ticket's tags and writes one tag.add or tag.remove event for
@@ -158,7 +163,7 @@ func (c *Ctx) event(ticket int64, kind, from, to string) error {
 func (c *Ctx) setTagsLogged(ticket int64, tags []int64) error {
 	before := map[int64]string{}
 	var order []int64
-	rows, err := c.db.Query(`SELECT g.id,g.name FROM ticket_tags tt JOIN tags g ON g.id=tt.tag_id WHERE tt.ticket_id=? ORDER BY g.id`, ticket)
+	rows, err := c.DB.Query(`SELECT g.id,g.name FROM ticket_tags tt JOIN tags g ON g.id=tt.tag_id WHERE tt.ticket_id=? ORDER BY g.id`, ticket)
 	if err != nil {
 		return err
 	}
@@ -173,7 +178,7 @@ func (c *Ctx) setTagsLogged(ticket int64, tags []int64) error {
 		order = append(order, id)
 	}
 	rows.Close()
-	if err = setTags(c.db, ticket, tags); err != nil {
+	if err = setTags(c.DB, ticket, tags); err != nil {
 		return err
 	}
 	kept := map[int64]bool{}
@@ -183,7 +188,7 @@ func (c *Ctx) setTagsLogged(ticket int64, tags []int64) error {
 			continue
 		}
 		var name string
-		if err = c.db.QueryRow(`SELECT name FROM tags WHERE id=?`, id).Scan(&name); err != nil {
+		if err = c.DB.QueryRow(`SELECT name FROM tags WHERE id=?`, id).Scan(&name); err != nil {
 			return err
 		}
 		before[id] = name
@@ -208,7 +213,7 @@ func counts(c *Ctx) (any, error) {
 	vis := c.visibleTickets()
 	n := func(cond string, args ...any) (int, error) {
 		var v int
-		err := c.db.QueryRow(`SELECT COUNT(*) FROM tickets t WHERE `+vis+` AND `+cond, args...).Scan(&v)
+		err := c.DB.QueryRow(`SELECT COUNT(*) FROM tickets t WHERE `+vis+` AND `+cond, args...).Scan(&v)
 		return v, err
 	}
 	out := map[string]int{}
@@ -216,7 +221,7 @@ func counts(c *Ctx) (any, error) {
 	if out["open"], err = n(activeSQL); err != nil {
 		return nil, err
 	}
-	if out["mine"], err = n(activeSQL+` AND t.assignee_id=?`, c.user.ID); err != nil {
+	if out["mine"], err = n(activeSQL+` AND t.assignee_id=?`, c.User.ID); err != nil {
 		return nil, err
 	}
 	if out["unassigned"], err = n(activeSQL + ` AND t.assignee_id IS NULL`); err != nil {
@@ -226,7 +231,7 @@ func counts(c *Ctx) (any, error) {
 		return nil, err
 	}
 	for _, state := range []string{"breached", "atRisk"} {
-		cond, args, _ := slaWhere(state, c.now)
+		cond, args, _ := slaWhere(state, c.Now())
 		if out[state], err = n(cond, args...); err != nil {
 			return nil, err
 		}

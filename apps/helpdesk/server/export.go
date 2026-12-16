@@ -2,7 +2,9 @@ package main
 
 import (
 	"bytes"
+	"database/sql"
 	stdcsv "encoding/csv"
+	klar "github.com/davidtoska/elm-klar/klar-go"
 	"strconv"
 	"strings"
 )
@@ -29,40 +31,24 @@ const exportLimit = 50000
 // exportTickets is GET /tickets/export.csv: the rows of the list's filters and sort, with
 // no paging, through the same builder and the same visibility as the list.
 func exportTickets(c *Ctx) (any, error) {
-	l := &listSpec{
-		columns:     strings.TrimPrefix(ticketColumns, "SELECT "),
-		from:        ticketFrom,
-		sorts:       ticketSorts,
-		defaultSort: "created", defaultDir: "desc",
-	}
-	if err := c.parseList(l); err != nil {
-		return nil, err
-	}
+	l := &klar.List{Columns: strings.TrimPrefix(ticketColumns, "SELECT "), From: strings.TrimPrefix(ticketFrom, " FROM "), Sorts: ticketSorts, Sort: "created", Desc: true, Key: "t.id"}
 	if err := c.ticketFilter(l); err != nil {
 		return nil, err
 	}
-	l.and(c.visibleTickets())
-	rows, err := c.db.Query(`SELECT `+l.columns+l.from+" WHERE "+strings.Join(l.where, " AND ")+l.order+" LIMIT ?", append(append([]any{}, l.args...), exportLimit)...)
-	if err != nil {
-		return nil, err
-	}
+	l.Where(c.visibleTickets())
 	var tickets []Ticket
-	for rows.Next() {
+	if _, err := c.All(l, exportLimit, func(rows *sql.Rows) error {
 		t, err := scanTicket(rows)
-		if err != nil {
-			rows.Close()
-			return nil, err
-		}
 		tickets = append(tickets, t)
-	}
-	rows.Close()
-	if err = rows.Err(); err != nil {
+		return err
+	}); err != nil {
 		return nil, err
 	}
-	if err = loadTags(c.db, tickets); err != nil {
+	var err error
+	if err = loadTags(c.DB, tickets); err != nil {
 		return nil, err
 	}
-	env, err := loadSlaEnv(c.db)
+	env, err := loadSlaEnv(c.DB)
 	if err != nil {
 		return nil, err
 	}
@@ -71,7 +57,7 @@ func exportTickets(c *Ctx) (any, error) {
 	_ = w.Write([]string{"id", "subject", "status", "priority", "type", "sla", "awaiting", "queue", "assignee", "customer", "organisation", "channel", "reason", "tags", "created", "updated"})
 	for i := range tickets {
 		t := &tickets[i]
-		env.fill(t, c.now)
+		env.fill(t, c.Now())
 		assignee := ""
 		if t.Assignee != nil {
 			assignee = *t.Assignee
@@ -88,5 +74,5 @@ func exportTickets(c *Ctx) (any, error) {
 		_ = w.Write(cells)
 	}
 	w.Flush()
-	return fileResult{contentType: "text/csv; charset=utf-8", name: "tickets.csv", body: out.Bytes()}, w.Error()
+	return klar.File{Name: "tickets.csv", Type: "text/csv; charset=utf-8", Body: out.Bytes()}, w.Error()
 }

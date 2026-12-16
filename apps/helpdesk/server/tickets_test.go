@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	klar "github.com/davidtoska/elm-klar/klar-go"
 	"strings"
 	"testing"
 	"time"
@@ -165,7 +166,7 @@ func TestVersionConflictAndPermissions(t *testing.T) {
 	}
 	// The old revision now conflicts and returns the current ticket.
 	status, body = put(agent, tk.Version, func(m map[string]any) { m["subject"] = "Stale edit" })
-	var p Problem
+	var p klar.Problem
 	decodeInto(t, body, &p)
 	if status != 409 || p.Code != "conflict" || p.Current == nil {
 		t.Fatalf("stale revision: %d %s", status, body)
@@ -202,11 +203,11 @@ func TestTicketEditFormAndCsat(t *testing.T) {
 	if saved.Ticket.Subject != "Edited" || saved.Ticket.Priority != "high" || len(saved.Ticket.Tags) != 2 || saved.Ticket.Version != made.Ticket.Version+1 {
 		t.Fatalf("saved ticket: %+v", saved.Ticket)
 	}
-	rows := count(t, e, `SELECT COUNT(*) FROM audit_log WHERE action='ticket.update' AND entity_id=?`, made.Ticket.ID)
+	rows := count(t, e, `SELECT COUNT(*) FROM klar_audit WHERE action='ticket.update' AND entity_id=?`, made.Ticket.ID)
 	if status, _ = c.do("PUT", path, edit, "edit-key-1"); status != 200 {
 		t.Fatalf("replay: %d", status)
 	}
-	if count(t, e, `SELECT COUNT(*) FROM audit_log WHERE action='ticket.update' AND entity_id=?`, made.Ticket.ID) != rows {
+	if count(t, e, `SELECT COUNT(*) FROM klar_audit WHERE action='ticket.update' AND entity_id=?`, made.Ticket.ID) != rows {
 		t.Fatal("a repeated key wrote again")
 	}
 

@@ -31,7 +31,7 @@ func TestSignInAndSession(t *testing.T) {
 	if status, _ := e.agent().write("DELETE", "/api/session", nil); status != 204 {
 		t.Fatalf("sign-out: %d", status)
 	}
-	if count(t, e, `SELECT COUNT(*) FROM audit_log WHERE action='auth.failed'`) != 1 {
+	if count(t, e, `SELECT COUNT(*) FROM klar_audit WHERE action='auth.failed'`) != 1 {
 		t.Fatal("a failed sign-in is audited")
 	}
 	for i := 0; i < 6; i++ {

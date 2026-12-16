@@ -14,10 +14,8 @@ func TestSeedDeterministic(t *testing.T) {
 		cfg, want = smallSeed, smallSeed.Tickets
 	}
 	sum := func() (int, string) {
-		s, err := openStore(filepath.Join(t.TempDir(), "seed.sqlite"))
-		if err != nil {
-			t.Fatal(err)
-		}
+		s := openStore(t, filepath.Join(t.TempDir(), "seed.sqlite"))
+		var err error
 		defer s.db.Close()
 		if err = seedDemo(s, testNow, cfg); err != nil {
 			t.Fatal(err)

@@ -22,11 +22,11 @@ func TestEveryWriteIsAudited(t *testing.T) {
 		{lead, "PUT", "/api/sla", map[string]any{"items": []Policy{{"low", 60, 600}, {"normal", 30, 300}, {"high", 20, 200}, {"urgent", 10, 100}}}, "sla.update"},
 	}
 	for _, s := range steps {
-		before := count(t, e, `SELECT COUNT(*) FROM audit_log`)
+		before := count(t, e, `SELECT COUNT(*) FROM klar_audit`)
 		if status, body := s.c.write(s.method, s.path, s.body); status >= 300 {
 			t.Fatalf("%s %s: %d %s", s.method, s.path, status, body)
 		}
-		if count(t, e, `SELECT COUNT(*) FROM audit_log WHERE action=?`, s.action) == 0 || count(t, e, `SELECT COUNT(*) FROM audit_log`) != before+1 {
+		if count(t, e, `SELECT COUNT(*) FROM klar_audit WHERE action=?`, s.action) == 0 || count(t, e, `SELECT COUNT(*) FROM klar_audit`) != before+1 {
 			t.Fatalf("%s %s wrote no single audit row %s", s.method, s.path, s.action)
 		}
 	}

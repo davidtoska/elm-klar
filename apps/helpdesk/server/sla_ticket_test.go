@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	klar "github.com/davidtoska/elm-klar/klar-go"
 	"testing"
 	"time"
 )
@@ -13,7 +14,7 @@ import (
 // at moves the server clock; sessions made earlier stay valid however far it moves.
 func (e *env) at(t time.Time) {
 	e.s.now = func() time.Time { return t.UTC() }
-	if _, err := e.store.db.Exec(`UPDATE sessions SET expires_at='9999-12-31T00:00:00Z'`); err != nil {
+	if _, err := e.store.db.Exec(`UPDATE klar_sessions SET expires_at='9999-12-31T00:00:00Z'`); err != nil {
 		e.t.Fatal(err)
 	}
 }
@@ -188,7 +189,7 @@ func TestPendingOnCustomerNeedsReplyFirst(t *testing.T) {
 	e.at(oslo(t, 2026, 12, 14, 9, 0))
 	id := c.newTicket(e.standardCustomer(), "email", "normal").Ticket.ID
 	status, body := c.move(id, func(m map[string]any) { m["status"] = "pending"; m["waitingOn"] = "customer"; m["assigneeId"] = 2 })
-	var p Problem
+	var p klar.Problem
 	decodeInto(t, body, &p)
 	if status != 422 || p.Code != "replyFirst" || p.Fields["status"] == "" {
 		t.Fatalf("pending without a reply: %d %s", status, body)
@@ -344,7 +345,7 @@ func TestSchedulerStampsBreachOnce(t *testing.T) {
 	e.at(oslo(t, 2026, 12, 14, 9, 0))
 	id := c.newTicket(e.standardCustomer(), "email", "urgent").Ticket.ID
 	audits := func(action string) int {
-		return count(t, e, `SELECT COUNT(*) FROM audit_log WHERE action=? AND entity_id=? AND user_name='System'`, action, id)
+		return count(t, e, `SELECT COUNT(*) FROM klar_audit WHERE action=? AND entity_id=? AND user_name='System'`, action, id)
 	}
 	run := func(at time.Time) {
 		if err := runScheduled(e.store.db, at.UTC()); err != nil {

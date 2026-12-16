@@ -1,6 +1,8 @@
 package main
 
 import (
+	"database/sql"
+	"errors"
 	"time"
 )
 
@@ -18,7 +20,7 @@ func hasPublicAgentMessage(db DB, id int64) bool {
 // goes with the new status. pendingReply says a public agent message exists or comes in
 // the same request; assignee is the assignee the ticket will have.
 func (c *Ctx) checkMove(cur Ticket, to, waitingOn string, pendingReply bool, assignee, topic *int64) (string, error) {
-	status := func(en, nb string) error { return oneInvalid("status", c.say(en, nb)) }
+	status := func(en, nb string) error { return c.Invalid("status", en, nb) }
 	if to != cur.Status {
 		switch {
 		case to == "new":
@@ -30,15 +32,15 @@ func (c *Ctx) checkMove(cur Ticket, to, waitingOn string, pendingReply bool, ass
 		}
 	}
 	if to == "solved" && assignee == nil {
-		return "", oneInvalid("assigneeId", c.say("A solved ticket needs an assignee.", "En løst sak trenger en ansvarlig."))
+		return "", c.Invalid("assigneeId", "A solved ticket needs an assignee.", "En løst sak trenger en ansvarlig.")
 	}
 	// From S11 a ticket needs a contact reason to be solved (the inbox opens the picker).
 	if to == "solved" && cur.Status != "solved" && topic == nil {
-		return "", oneInvalid("topic", c.say("Choose a contact reason before solving.", "Velg en kontaktårsak før du løser saken."))
+		return "", c.Invalid("topic", "Choose a contact reason before solving.", "Velg en kontaktårsak før du løser saken.")
 	}
 	if to != "pending" {
 		if waitingOn != "" {
-			return "", oneInvalid("waitingOn", c.say("Only a pending ticket waits on someone.", "Bare en ventende sak venter på noen."))
+			return "", c.Invalid("waitingOn", "Only a pending ticket waits on someone.", "Bare en ventende sak venter på noen.")
 		}
 		return "", nil
 	}
@@ -46,11 +48,13 @@ func (c *Ctx) checkMove(cur Ticket, to, waitingOn string, pendingReply bool, ass
 		waitingOn = cur.WaitingOn // a change that leaves the ticket pending keeps whom it waits on
 	}
 	if waitingOn == "" {
-		return "", oneInvalid("waitingOn", c.say("Choose customer or vendor.", "Velg customer eller vendor."))
+		return "", c.Invalid("waitingOn", "Choose customer or vendor.", "Velg customer eller vendor.")
 	}
 	if waitingOn == "customer" && !pendingReply {
-		msg := c.say("Reply to the customer before waiting on them.", "Svar kunden før du venter på dem.")
-		return "", &Problem{Status: 422, Code: "replyFirst", Message: "Some fields need attention.", Fields: map[string]string{"status": msg}, nb: "Noen felt må rettes."}
+		msg := c.Say("Reply to the customer before waiting on them.", "Svar kunden før du venter på dem.")
+		p := c.Fail(422, "replyFirst", "Some fields need attention.", "Noen felt må rettes.")
+		p.Fields["status"] = msg
+		return "", p
 	}
 	return waitingOn, nil
 }
@@ -58,13 +62,16 @@ func (c *Ctx) checkMove(cur Ticket, to, waitingOn string, pendingReply bool, ass
 // customerMessage records a message from the customer: it restarts the next-response
 // clock, and a pending or solved ticket is open again (a solved one counts a reopen). A
 // closed ticket refuses it until follow-up tickets exist (slice S32).
+// errTicketClosed is the refusal of a customer message on a closed ticket.
+var errTicketClosed = errors.New("a closed ticket cannot take new messages")
+
 func customerMessage(db DB, now time.Time, id int64, body string) error {
 	t, err := getTicket(db, id, now)
 	if err != nil {
 		return err
 	}
 	if t.Status == "closed" {
-		return fail(409, "closed", "A closed ticket cannot take new messages.", "En lukket sak kan ikke få nye meldinger.")
+		return errTicketClosed
 	}
 	n := stamp(now)
 	var author, name any
@@ -143,7 +150,13 @@ func backfillDerived(db DB, now time.Time) error {
 	if err != nil {
 		return err
 	}
-	upd, err := db.Prepare(`UPDATE tickets SET created_day=?,created_hour=?,created_weekday=?,resolved_day=?,status_since=?,waiting_on=?,sla_paused_at=?,
+	preparer, ok := db.(interface {
+		Prepare(string) (*sql.Stmt, error)
+	})
+	if !ok {
+		return errors.New("backfillDerived needs a database that prepares statements")
+	}
+	upd, err := preparer.Prepare(`UPDATE tickets SET created_day=?,created_hour=?,created_weekday=?,resolved_day=?,status_since=?,waiting_on=?,sla_paused_at=?,
 	  last_customer_message_at=?,last_agent_message_at=?,closed_at=? WHERE id=?`)
 	if err != nil {
 		return err

@@ -3,6 +3,7 @@ package main
 import (
 	"database/sql"
 	"errors"
+	klar "github.com/davidtoska/elm-klar/klar-go"
 	"strings"
 )
 
@@ -33,32 +34,24 @@ func scanOrg(row scanner) (Organisation, error) {
 }
 
 func listOrganisations(c *Ctx) (any, error) {
-	l := &listSpec{
-		columns:     strings.TrimPrefix(strings.TrimSuffix(strings.TrimSpace(orgColumns(c.visibleTickets())), "FROM organisations o"), "SELECT "),
-		from:        " FROM organisations o",
-		sorts:       orgSorts,
-		defaultSort: "name", defaultDir: "asc",
-	}
-	if err := c.parseList(l); err != nil {
-		return nil, err
-	}
-	plans, err := c.oneOf("plan", []string{"standard", "business", "enterprise"})
+	l := &klar.List{Columns: strings.TrimPrefix(strings.TrimSuffix(strings.TrimSpace(orgColumns(c.visibleTickets())), "FROM organisations o"), "SELECT "), From: "organisations o", Sorts: orgSorts, Sort: "name", Key: "o.id"}
+	plans, err := c.Values("plan", "standard", "business", "enterprise")
 	if err != nil {
 		return nil, err
 	}
-	l.like(c.query("q"), "o.name", "o.domain")
-	l.in("o.plan", plans)
-	return c.paged(l, func(rows *sql.Rows) (any, error) { return scanOrg(rows) })
+	l.Search(c.Param("q"), "o.name", "o.domain")
+	klar.In(l, "o.plan", plans)
+	return c.Page(l, func(rows *sql.Rows) (any, error) { return scanOrg(rows) })
 }
 
 func showOrganisation(c *Ctx) (any, error) {
-	id, err := c.pathID("id")
+	id, err := c.PathID("id")
 	if err != nil {
 		return nil, err
 	}
-	o, err := scanOrg(c.db.QueryRow(orgColumns(c.visibleTickets())+`WHERE o.id=?`, id))
+	o, err := scanOrg(c.DB.QueryRow(orgColumns(c.visibleTickets())+`WHERE o.id=?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, fail(404, "notFound", "That organisation does not exist.", "Organisasjonen finnes ikke.")
+		return nil, c.Fail(404, "notFound", "That organisation does not exist.", "Organisasjonen finnes ikke.")
 	}
 	return o, err
 }

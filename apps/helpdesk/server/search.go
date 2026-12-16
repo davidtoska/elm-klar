@@ -13,7 +13,7 @@ type searchHit struct {
 }
 
 func search(c *Ctx) (any, error) {
-	q := c.query("q")
+	q := c.Param("q")
 	hits := []searchHit{}
 	if length(q) < 2 {
 		return map[string]any{"items": hits}, nil
@@ -21,7 +21,7 @@ func search(c *Ctx) (any, error) {
 	p := likePattern(q)
 	vis := c.visibleTickets()
 	collect := func(kind, sql string, args ...any) error {
-		rows, err := c.db.Query(sql, args...)
+		rows, err := c.DB.Query(sql, args...)
 		if err != nil {
 			return err
 		}

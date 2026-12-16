@@ -8,7 +8,6 @@ import (
 	"io"
 	"log"
 	"net"
-	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
@@ -84,11 +83,12 @@ func main() {
 	if !cfg.clock.IsZero() {
 		now = clockFrom(cfg.clock)
 	}
-	store, err := openStore(cfg.db)
+	srv, err := newServer(cfg.db, now, cfg.demo, cfg.public)
 	if err != nil {
 		log.Fatal(err)
 	}
-	defer store.db.Close()
+	defer srv.app.Close()
+	store := srv.store
 	if cfg.demo {
 		isEmpty, err := store.empty()
 		if err != nil {
@@ -117,32 +117,17 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	srv := newServer(store, cfg.public, cfg.demo)
-	srv.now = now
-	if err = srv.pruneIdempotency(); err != nil {
-		log.Fatal(err)
-	}
 	// Rows made before the state columns existed get their derived values once.
 	if err = backfillOnce(store, now()); err != nil {
 		log.Fatal(err)
 	}
-	server := &http.Server{Handler: srv, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second}
 	fmt.Printf("Helpdesk ready at http://%s\n", listener.Addr())
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	go srv.runScheduler(ctx)
-	drained := make(chan struct{})
-	go func() {
-		defer close(drained)
-		<-ctx.Done()
-		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		_ = server.Shutdown(shutdown)
-	}()
-	if err = server.Serve(listener); err != nil && err != http.ErrServerClosed {
+	if err = srv.app.Serve(listener); err != nil {
 		log.Fatal(err)
 	}
-	<-drained
 }
 
 // backfillOnce runs backfillDerived in its own transaction.

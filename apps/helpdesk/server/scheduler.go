@@ -32,7 +32,7 @@ func (s *Server) runScheduler(ctx context.Context) {
 // sweepOnce runs one pass in a transaction; a failed pass is rolled back and tried again
 // at the next tick.
 func (s *Server) sweepOnce() {
-	tx, err := s.db.Begin()
+	tx, err := s.store.db.Begin()
 	if err != nil {
 		return
 	}
@@ -44,7 +44,7 @@ func (s *Server) sweepOnce() {
 }
 
 func systemAudit(db DB, now time.Time, action string, ticket int64, summary string) error {
-	_, err := db.Exec(`INSERT INTO audit_log(at,user_id,user_name,action,entity,entity_id,summary,detail,idempotency_key) VALUES(?,NULL,'System',?,?,?,?,'','')`,
+	_, err := db.Exec(`INSERT INTO klar_audit(at,user_id,user_name,action,entity,entity_id,summary) VALUES(?,NULL,'System',?,?,?,?)`,
 		stamp(now), action, "ticket", ticket, summary)
 	return err
 }

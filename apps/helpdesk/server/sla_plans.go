@@ -107,7 +107,7 @@ func (p *SlaPlan) targetFor(priority string) (Target, bool) {
 }
 
 func listSlaPlans(c *Ctx) (any, error) {
-	plans, err := loadSlaPlans(c.db)
+	plans, err := loadSlaPlans(c.DB)
 	if err != nil {
 		return nil, err
 	}

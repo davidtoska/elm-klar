@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	klar "github.com/davidtoska/elm-klar/klar-go"
 	"io"
 	"net/http"
 	"os"
@@ -76,32 +77,32 @@ func TestEveryWriteNeedsItsPermission(t *testing.T) {
 		t.Fatalf("%d permissions, the plan names 33", len(permissions))
 	}
 	clients := map[string]*client{"observer": e.observer(), "agent": e.agent(), "editor": e.editor(), "lead": e.lead(), "admin": e.admin()}
-	for _, rt := range e.s.table {
-		if rt.public {
+	for _, rt := range e.s.app.Routes() {
+		if rt.Permission == klar.Public {
 			continue
 		}
-		if _, ok := permissions[rt.permission]; !ok && rt.permission != "" {
-			t.Fatalf("%s %s names the permission %q, which is not in the map", rt.method, rt.pattern, rt.permission)
+		if _, ok := permissions[rt.Permission]; !ok && rt.Permission != klar.SignedIn {
+			t.Fatalf("%s %s names the permission %q, which is not in the map", rt.Method, rt.Pattern, rt.Permission)
 		}
-		path := concretePath(rt.pattern)
-		status, _ := e.anon().do(rt.method, path, map[string]any{}, "anon-key")
+		path := concretePath(rt.Pattern)
+		status, _ := e.anon().do(rt.Method, path, map[string]any{}, "anon-key")
 		if status != 401 {
-			t.Fatalf("anonymous %s %s: %d, want 401", rt.method, path, status)
+			t.Fatalf("anonymous %s %s: %d, want 401", rt.Method, path, status)
 		}
-		if rt.permission == "" {
+		if rt.Permission == klar.SignedIn {
 			continue // a route that needs only a session
 		}
 		for role, cl := range clients {
-			if (&User{Role: role}).can(rt.permission) {
+			if (&User{Role: role}).Can(rt.Permission) {
 				continue
 			}
 			before := rowCounts(t, e)
-			status, body := cl.do(rt.method, path, map[string]any{}, "perm-key-"+role)
+			status, body := cl.do(rt.Method, path, map[string]any{}, "perm-key-"+role)
 			if status != 403 {
-				t.Fatalf("%s %s as %s: %d %s, want 403", rt.method, path, role, status, body)
+				t.Fatalf("%s %s as %s: %d %s, want 403", rt.Method, path, role, status, body)
 			}
 			if after := rowCounts(t, e); after != before {
-				t.Fatalf("%s %s as %s wrote rows:\n%s\n%s", rt.method, path, role, before, after)
+				t.Fatalf("%s %s as %s wrote rows:\n%s\n%s", rt.Method, path, role, before, after)
 			}
 		}
 	}
@@ -112,14 +113,14 @@ func TestEveryWriteNeedsItsPermission(t *testing.T) {
 func TestQueryRoutesWriteNothing(t *testing.T) {
 	e := newEnv(t)
 	lead := e.lead()
-	for _, rt := range e.s.table {
-		if rt.kind != kindQuery {
+	for _, rt := range e.s.app.Routes() {
+		if rt.Kind != "query" {
 			continue
 		}
 		before := rowCounts(t, e)
-		lead.do(rt.method, concretePath(rt.pattern), map[string]any{}, "")
+		lead.do(rt.Method, concretePath(rt.Pattern), map[string]any{}, "")
 		if after := rowCounts(t, e); after != before {
-			t.Fatalf("query route %s wrote rows", rt.pattern)
+			t.Fatalf("query route %s wrote rows", rt.Pattern)
 		}
 	}
 }
@@ -183,8 +184,8 @@ func TestEveryRouteHasATest(t *testing.T) {
 		source.Write(raw)
 	}
 	seen := map[string]bool{}
-	for _, rt := range e.s.table {
-		key := rt.method + " " + rt.pattern
+	for _, rt := range e.s.app.Routes() {
+		key := rt.Method + " " + rt.Pattern
 		seen[key] = true
 		name, ok := routeTests[key]
 		if !ok {
@@ -244,13 +245,13 @@ func TestListInjection(t *testing.T) {
 
 func TestEveryWriteIsAuditedGeneric(t *testing.T) {
 	e := newEnv(t)
-	e.s.write("POST", "/api/probes", "", func(c *Ctx) (any, error) { return empty{}, nil })
+	e.s.app.Route("POST /api/probes", klar.SignedIn, func(c *klar.Ctx[*User]) (any, error) { c.Status = http.StatusNoContent; return nil, nil })
 	c := e.agent()
-	before := count(t, e, `SELECT COUNT(*) FROM audit_log`)
+	before := count(t, e, `SELECT COUNT(*) FROM klar_audit`)
 	if status, _ := c.write("POST", "/api/probes", map[string]any{}); status != 204 {
 		t.Fatalf("probe: %d", status)
 	}
-	if count(t, e, `SELECT COUNT(*) FROM audit_log`) != before+1 || count(t, e, `SELECT COUNT(*) FROM audit_log WHERE action='probe.create'`) != 1 {
+	if count(t, e, `SELECT COUNT(*) FROM klar_audit`) != before+1 || count(t, e, `SELECT COUNT(*) FROM klar_audit WHERE action='request.write'`) != 1 {
 		t.Fatal("a write that audited nothing got no generic row")
 	}
 }
@@ -313,8 +314,8 @@ func TestNorwegianMessages(t *testing.T) {
 		{agent, "GET", "/api/dashboard?days=1", nil, 422},
 	}
 	for i, s := range steps {
-		var en, nb Problem
-		for lang, into := range map[string]*Problem{"en": &en, "nb": &nb} {
+		var en, nb klar.Problem
+		for lang, into := range map[string]*klar.Problem{"en": &en, "nb": &nb} {
 			var body []byte
 			if s.body != nil {
 				body, _ = json.Marshal(s.body)
@@ -339,7 +340,7 @@ func TestNorwegianMessages(t *testing.T) {
 	// A missing key too.
 	h := map[string]string{"Content-Type": "application/json", "Accept-Language": "nb-NO,nb;q=0.9"}
 	_, out := agent.raw("POST", "/api/views", []byte(`{"name":"x"}`), h)
-	var p Problem
+	var p klar.Problem
 	decodeInto(t, out, &p)
 	if p.Code != "idempotencyKeyRequired" || strings.Contains(p.Message, "Send an") {
 		t.Fatalf("missing key message: %s", out)
@@ -401,13 +402,9 @@ func TestMomentsAreMillis(t *testing.T) {
 }
 
 func TestSmallSeedSize(t *testing.T) {
-	store, err := openStore(filepath.Join(t.TempDir(), "small.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.db.Close()
+	store := openStore(t, filepath.Join(t.TempDir(), "small.sqlite"))
 	started := time.Now()
-	if err = seedDemo(store, testNow, smallSeed); err != nil {
+	if err := seedDemo(store, testNow, smallSeed); err != nil {
 		t.Fatal(err)
 	}
 	if took := time.Since(started); took > time.Second {
@@ -429,7 +426,7 @@ func TestSmallSeedSize(t *testing.T) {
 		}
 	}
 	// Seeding again does nothing.
-	if err = seedDemo(store, testNow, smallSeed); err != nil {
+	if err := seedDemo(store, testNow, smallSeed); err != nil {
 		t.Fatal(err)
 	}
 	var tickets int

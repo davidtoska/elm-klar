@@ -259,7 +259,7 @@ type hoursJSON struct {
 }
 
 func listCalendars(c *Ctx) (any, error) {
-	rows, err := c.db.Query(`SELECT id, name, zone, version FROM calendars ORDER BY id`)
+	rows, err := c.DB.Query(`SELECT id, name, zone, version FROM calendars ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
@@ -279,7 +279,7 @@ func listCalendars(c *Ctx) (any, error) {
 	}
 	rows.Close()
 	for i := range items {
-		if err = fillCalendar(c.db, &items[i]); err != nil {
+		if err = fillCalendar(c.DB, &items[i]); err != nil {
 			return nil, err
 		}
 	}

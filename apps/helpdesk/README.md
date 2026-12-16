@@ -135,3 +135,7 @@ Demo fixtures (`server/seed_demo.go`; each overwrites an existing seeded ticket 
 | Webhook deliveries delayed (problem) | with 23 incidents "Webhooks arrive late: <organisation>" from 23 organisations, 3 breached (6 incidents at the small seed); the link to the problem is S32's |
 | Kassesystem: recurring sync failure | 210 messages with no two identical neighbours |
 | Refund for cancelled plan (Norwegian customer) | solved, customer language `nb`, four Norwegian messages |
+
+## Server on klar-go (K1)
+
+The session, password, request-wrapper, idempotency, audit-write, list-builder, migration-runner, static-file and header code is klar-go's (`require github.com/davidtoska/elm-klar/klar-go`, `replace ... => ../../klar-go`). The old `sessions`, `idempotency` and `audit_log` tables are retired by migration 8 `klar_tables`; klar-go keeps `klar_sessions`, `klar_idempotency` and `klar_audit`. Non-test server Go: 7 805 lines before, 6 979 after.

@@ -58,7 +58,7 @@ var permissions = map[string][]string{
 
 func validRole(role string) bool { return contains(allRoles, role) }
 
-func (u *User) can(permission string) bool {
+func (u *User) Can(permission string) bool {
 	if u == nil {
 		return false
 	}
@@ -69,7 +69,7 @@ func (u *User) can(permission string) bool {
 func (u *User) permissionList() []string {
 	out := []string{}
 	for name := range permissions {
-		if u.can(name) {
+		if u.Can(name) {
 			out = append(out, name)
 		}
 	}
@@ -79,10 +79,10 @@ func (u *User) permissionList() []string {
 
 // require is the check a handler makes for a permission that depends on the record.
 func (c *Ctx) require(permission string) error {
-	if c.user.can(permission) {
+	if c.User.Can(permission) {
 		return nil
 	}
-	return fail(403, "forbidden", "Your role may not do this.", "Rollen din har ikke lov til dette.")
+	return c.Fail(403, "forbidden", "Your role may not do this.", "Rollen din har ikke lov til dette.")
 }
 
 // rolesAnswer is GET /api/roles: the permission table both ways round.

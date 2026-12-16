@@ -41,11 +41,11 @@ type Dashboard struct {
 // dashboard answers the backlog and SLA picture for the last 30 days (days=7..90).
 func dashboard(c *Ctx) (any, error) {
 	days := 30
-	if v := c.query("days"); v != "" {
+	if v := c.Param("days"); v != "" {
 		n := 0
 		for _, ch := range v {
 			if ch < '0' || ch > '9' {
-				return nil, oneInvalid("days", c.say("Days must be a number from 7 to 90.", "Dager må være et tall fra 7 til 90."))
+				return nil, c.Invalid("days", "Days must be a number from 7 to 90.", "Dager må være et tall fra 7 til 90.")
 			}
 			n = n*10 + int(ch-'0')
 			if n > 1000 {
@@ -53,17 +53,17 @@ func dashboard(c *Ctx) (any, error) {
 			}
 		}
 		if n < 7 || n > 90 {
-			return nil, oneInvalid("days", c.say("Days must be a number from 7 to 90.", "Dager må være et tall fra 7 til 90."))
+			return nil, c.Invalid("days", "Days must be a number from 7 to 90.", "Dager må være et tall fra 7 til 90.")
 		}
 		days = n
 	}
 	d := Dashboard{Days: days, ByStatus: map[string]int{}, ByPriority: map[string]int{}, Queues: []QueueLoad{}, Agents: []AgentLoad{}, CsatDistribution: make([]int, 5)}
 	// The same conditions as the ticket list's sla filter, so a tile and its list agree.
-	breached, bargs, _ := slaWhere("breached", c.now)
-	atRisk, rargs, _ := slaWhere("atRisk", c.now)
+	breached, bargs, _ := slaWhere("breached", c.Now())
+	atRisk, rargs, _ := slaWhere("atRisk", c.Now())
 
 	vis := c.visibleTickets()
-	rows, err := c.db.Query(`SELECT status,COUNT(*) FROM tickets t WHERE ` + vis + ` GROUP BY status`)
+	rows, err := c.DB.Query(`SELECT status,COUNT(*) FROM tickets t WHERE ` + vis + ` GROUP BY status`)
 	if err != nil {
 		return nil, err
 	}
@@ -80,7 +80,7 @@ func dashboard(c *Ctx) (any, error) {
 		}
 	}
 	rows.Close()
-	rows, err = c.db.Query(`SELECT priority,COUNT(*) FROM tickets t WHERE status IN ('new','open','pending') AND ` + vis + ` GROUP BY priority`)
+	rows, err = c.DB.Query(`SELECT priority,COUNT(*) FROM tickets t WHERE status IN ('new','open','pending') AND ` + vis + ` GROUP BY priority`)
 	if err != nil {
 		return nil, err
 	}
@@ -94,17 +94,17 @@ func dashboard(c *Ctx) (any, error) {
 		d.ByPriority[s] = n
 	}
 	rows.Close()
-	if err = c.db.QueryRow(`SELECT COUNT(*) FROM tickets t WHERE assignee_id IS NULL AND status IN ('new','open','pending') AND ` + vis).Scan(&d.Unassigned); err != nil {
+	if err = c.DB.QueryRow(`SELECT COUNT(*) FROM tickets t WHERE assignee_id IS NULL AND status IN ('new','open','pending') AND ` + vis).Scan(&d.Unassigned); err != nil {
 		return nil, err
 	}
-	if err = c.db.QueryRow(`SELECT COUNT(*) FROM tickets t WHERE `+vis+` AND `+breached, bargs...).Scan(&d.Breached); err != nil {
+	if err = c.DB.QueryRow(`SELECT COUNT(*) FROM tickets t WHERE `+vis+` AND `+breached, bargs...).Scan(&d.Breached); err != nil {
 		return nil, err
 	}
-	if err = c.db.QueryRow(`SELECT COUNT(*) FROM tickets t WHERE `+vis+` AND `+atRisk, rargs...).Scan(&d.AtRisk); err != nil {
+	if err = c.DB.QueryRow(`SELECT COUNT(*) FROM tickets t WHERE `+vis+` AND `+atRisk, rargs...).Scan(&d.AtRisk); err != nil {
 		return nil, err
 	}
 
-	rows, err = c.db.Query(`SELECT q.id,q.name,
+	rows, err = c.DB.Query(`SELECT q.id,q.name,
 	  COUNT(CASE WHEN t.status IN ('new','open','pending') THEN 1 END),
 	  COUNT(CASE WHEN `+breached+` THEN 1 END)
 	  FROM queues q LEFT JOIN tickets t ON t.queue_id=q.id WHERE `+c.visibleQueues()+` GROUP BY q.id ORDER BY q.id`, bargs...)
@@ -121,7 +121,7 @@ func dashboard(c *Ctx) (any, error) {
 	}
 	rows.Close()
 
-	rows, err = c.db.Query(`SELECT u.id,u.name,
+	rows, err = c.DB.Query(`SELECT u.id,u.name,
 	  COUNT(CASE WHEN t.status IN ('new','open','pending') THEN 1 END),
 	  COUNT(CASE WHEN `+breached+` THEN 1 END)
 	  FROM users u JOIN tickets t ON t.assignee_id=u.id WHERE u.active=1 AND `+vis+` GROUP BY u.id
@@ -140,14 +140,14 @@ func dashboard(c *Ctx) (any, error) {
 	rows.Close()
 
 	// Daily created and solved; days without tickets are filled with zero.
-	start := c.now.AddDate(0, 0, -(days - 1)).Format("2006-01-02")
+	start := c.Now().AddDate(0, 0, -(days - 1)).Format("2006-01-02")
 	index := map[string]int{}
 	for i := 0; i < days; i++ {
-		day := c.now.AddDate(0, 0, -(days-1)+i).Format("2006-01-02")
+		day := c.Now().AddDate(0, 0, -(days-1)+i).Format("2006-01-02")
 		index[day] = i
 		d.Daily = append(d.Daily, DayCount{Day: day})
 	}
-	rows, err = c.db.Query(`SELECT substr(created_at,1,10),COUNT(*) FROM tickets t WHERE substr(created_at,1,10)>=? AND `+vis+` GROUP BY 1`, start)
+	rows, err = c.DB.Query(`SELECT substr(created_at,1,10),COUNT(*) FROM tickets t WHERE substr(created_at,1,10)>=? AND `+vis+` GROUP BY 1`, start)
 	if err != nil {
 		return nil, err
 	}
@@ -163,7 +163,7 @@ func dashboard(c *Ctx) (any, error) {
 		}
 	}
 	rows.Close()
-	rows, err = c.db.Query(`SELECT substr(resolved_at,1,10),COUNT(*) FROM tickets t WHERE resolved_at IS NOT NULL AND substr(resolved_at,1,10)>=? AND `+vis+` GROUP BY 1`, start)
+	rows, err = c.DB.Query(`SELECT substr(resolved_at,1,10),COUNT(*) FROM tickets t WHERE resolved_at IS NOT NULL AND substr(resolved_at,1,10)>=? AND `+vis+` GROUP BY 1`, start)
 	if err != nil {
 		return nil, err
 	}
@@ -180,7 +180,7 @@ func dashboard(c *Ctx) (any, error) {
 	}
 	rows.Close()
 
-	rows, err = c.db.Query(`SELECT csat,COUNT(*) FROM tickets t WHERE csat IS NOT NULL AND created_at>=? AND `+vis+` GROUP BY csat`, start)
+	rows, err = c.DB.Query(`SELECT csat,COUNT(*) FROM tickets t WHERE csat IS NOT NULL AND created_at>=? AND `+vis+` GROUP BY csat`, start)
 	if err != nil {
 		return nil, err
 	}
@@ -201,7 +201,7 @@ func dashboard(c *Ctx) (any, error) {
 	}
 
 	var answered, answeredInTime, resolved, resolvedInTime int
-	if err = c.db.QueryRow(`SELECT COUNT(first_responded_at), COALESCE(SUM(first_responded_at<=first_response_due),0),
+	if err = c.DB.QueryRow(`SELECT COUNT(first_responded_at), COALESCE(SUM(first_responded_at<=first_response_due),0),
 	  COUNT(resolved_at), COALESCE(SUM(resolved_at<=resolution_due),0) FROM tickets t WHERE created_at>=? AND `+vis, start).Scan(&answered, &answeredInTime, &resolved, &resolvedInTime); err != nil {
 		return nil, err
 	}

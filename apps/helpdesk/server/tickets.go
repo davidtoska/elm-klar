@@ -2,7 +2,8 @@ package main
 
 import (
 	"database/sql"
-	"errors"
+	klar "github.com/davidtoska/elm-klar/klar-go"
+	"net/http"
 	"strconv"
 	"strings"
 	"time"
@@ -142,9 +143,6 @@ func loadTags(db DB, tickets []Ticket) error {
 
 func getTicket(db DB, id int64, now time.Time) (Ticket, error) {
 	t, err := scanTicket(db.QueryRow(ticketColumns+ticketFrom+`WHERE t.id=?`, id))
-	if errors.Is(err, sql.ErrNoRows) {
-		return t, fail(404, "notFound", "That ticket does not exist.", "Saken finnes ikke.")
-	}
 	if err != nil {
 		return t, err
 	}
@@ -161,37 +159,30 @@ func getTicket(db DB, id int64, now time.Time) (Ticket, error) {
 }
 
 func listTickets(c *Ctx) (any, error) {
-	l := &listSpec{
-		columns:     strings.TrimPrefix(ticketColumns, "SELECT "),
-		from:        ticketFrom,
-		sorts:       ticketSorts,
-		defaultSort: "created", defaultDir: "desc",
-	}
-	if err := c.parseList(l); err != nil {
-		return nil, err
-	}
+	l := &klar.List{Columns: strings.TrimPrefix(ticketColumns, "SELECT "), From: strings.TrimPrefix(ticketFrom, " FROM "), Sorts: ticketSorts, Sort: "created", Desc: true, Key: "t.id"}
 	if err := c.ticketFilter(l); err != nil {
 		return nil, err
 	}
-	l.and(c.visibleTickets())
-	page, err := c.paged(l, func(rows *sql.Rows) (any, error) { return scanTicket(rows) })
+	l.Where(c.visibleTickets())
+	page, err := c.Page(l, func(rows *sql.Rows) (any, error) { return scanTicket(rows) })
 	if err != nil {
 		return nil, err
 	}
-	items := make([]Ticket, len(page.Items))
-	for i, it := range page.Items {
+	raw := page.Items.([]any)
+	items := make([]Ticket, len(raw))
+	for i, it := range raw {
 		items[i] = it.(Ticket)
 	}
-	if err = loadTags(c.db, items); err != nil {
+	if err = loadTags(c.DB, items); err != nil {
 		return nil, err
 	}
-	env, err := loadSlaEnv(c.db)
+	env, err := loadSlaEnv(c.DB)
 	if err != nil {
 		return nil, err
 	}
 	for i := range items {
-		env.fill(&items[i], c.now)
-		page.Items[i] = items[i]
+		env.fill(&items[i], c.Now())
+		raw[i] = items[i]
 	}
 	return page, nil
 }
@@ -229,7 +220,7 @@ func getDetail(c *Ctx, id int64) (Detail, error) {
 	}
 	d.Ticket = t
 	d.Messages = []Message{}
-	rows, err := c.db.Query(`SELECT id,ticket_id,author_kind,author_id,author_name,internal,body,created_at FROM messages WHERE ticket_id=? ORDER BY id`, id)
+	rows, err := c.DB.Query(`SELECT id,ticket_id,author_kind,author_id,author_name,internal,body,created_at FROM messages WHERE ticket_id=? ORDER BY id`, id)
 	if err != nil {
 		return d, err
 	}
@@ -248,11 +239,11 @@ func getDetail(c *Ctx, id int64) (Detail, error) {
 		d.Messages = append(d.Messages, m)
 	}
 	rows.Close()
-	if d.Customer, err = getCustomer(c.db, t.CustomerID, c.visibleTickets()); err != nil {
+	if d.Customer, err = c.customer(t.CustomerID, c.visibleTickets()); err != nil {
 		return d, err
 	}
 	d.Related = []Brief{}
-	rel, err := c.db.Query(`SELECT id,subject,status,created_at FROM tickets t WHERE t.customer_id=? AND t.id<>? AND `+c.visibleTickets()+` ORDER BY id DESC LIMIT 5`, t.CustomerID, id)
+	rel, err := c.DB.Query(`SELECT id,subject,status,created_at FROM tickets t WHERE t.customer_id=? AND t.id<>? AND `+c.visibleTickets()+` ORDER BY id DESC LIMIT 5`, t.CustomerID, id)
 	if err != nil {
 		return d, err
 	}
@@ -265,12 +256,12 @@ func getDetail(c *Ctx, id int64) (Detail, error) {
 		d.Related = append(d.Related, b)
 	}
 	rel.Close()
-	d.History, err = trailOf(c.db, "ticket", id)
+	d.History, err = trailOf(c.DB, "ticket", id)
 	return d, err
 }
 
 func showTicket(c *Ctx) (any, error) {
-	id, err := c.pathID("id")
+	id, err := c.PathID("id")
 	if err != nil {
 		return nil, err
 	}
@@ -303,44 +294,44 @@ func exists(db DB, query string, args ...any) bool {
 func length(s string) int { return utf8.RuneCountInString(strings.TrimSpace(s)) }
 
 func (c *Ctx) validateTicket(in *ticketInput, creating bool) error {
-	f := map[string]string{}
+	f := c.Fields()
 	in.Subject = strings.TrimSpace(in.Subject)
 	if n := length(in.Subject); n < 3 || n > 160 {
-		f["subject"] = c.say("The subject must be 3 to 160 characters.", "Emnet må være 3 til 160 tegn.")
+		f.Add("subject", "The subject must be 3 to 160 characters.", "Emnet må være 3 til 160 tegn.")
 	}
 	if !contains(allPriorities, in.Priority) {
-		f["priority"] = c.say("Choose low, normal, high or urgent.", "Velg low, normal, high eller urgent.")
+		f.Add("priority", "Choose low, normal, high or urgent.", "Velg low, normal, high eller urgent.")
 	}
-	if !exists(c.db, `SELECT COUNT(*) FROM queues WHERE id=?`, in.QueueID) {
-		f["queueId"] = c.say("Choose a queue.", "Velg en kø.")
+	if !exists(c.DB, `SELECT COUNT(*) FROM queues WHERE id=?`, in.QueueID) {
+		f.Add("queueId", "Choose a queue.", "Velg en kø.")
 	}
 	if creating {
 		if n := length(in.Body); n < 1 || n > 20000 {
-			f["body"] = c.say("Describe the problem in 1 to 20 000 characters.", "Beskriv problemet med 1 til 20 000 tegn.")
+			f.Add("body", "Describe the problem in 1 to 20 000 characters.", "Beskriv problemet med 1 til 20 000 tegn.")
 		}
-		if !exists(c.db, `SELECT COUNT(*) FROM customers WHERE id=?`, in.CustomerID) {
-			f["customerId"] = c.say("Choose a customer.", "Velg en kunde.")
+		if !exists(c.DB, `SELECT COUNT(*) FROM customers WHERE id=?`, in.CustomerID) {
+			f.Add("customerId", "Choose a customer.", "Velg en kunde.")
 		}
 		if !contains(allChannels, in.Channel) {
-			f["channel"] = c.say("Choose email, web, chat or phone.", "Velg email, web, chat eller phone.")
+			f.Add("channel", "Choose email, web, chat or phone.", "Velg email, web, chat eller phone.")
 		}
 	} else if !contains(allStatuses, in.Status) {
-		f["status"] = c.say("Choose a status.", "Velg en status.")
+		f.Add("status", "Choose a status.", "Velg en status.")
 	}
 	if in.WaitingOn != "" && in.WaitingOn != "customer" && in.WaitingOn != "vendor" {
-		f["waitingOn"] = c.say("Choose customer or vendor.", "Velg customer eller vendor.")
+		f.Add("waitingOn", "Choose customer or vendor.", "Velg customer eller vendor.")
 	}
-	if in.AssigneeID != nil && !exists(c.db, `SELECT COUNT(*) FROM users WHERE id=? AND active=1`, *in.AssigneeID) {
-		f["assigneeId"] = c.say("That agent does not exist or is inactive.", "Den agenten finnes ikke eller er deaktivert.")
+	if in.AssigneeID != nil && !exists(c.DB, `SELECT COUNT(*) FROM users WHERE id=? AND active=1`, *in.AssigneeID) {
+		f.Add("assigneeId", "That agent does not exist or is inactive.", "Den agenten finnes ikke eller er deaktivert.")
 	}
 	for _, g := range in.Tags {
-		if !exists(c.db, `SELECT COUNT(*) FROM tags WHERE id=?`, g) {
-			f["tags"] = c.say("Unknown tag.", "Ukjent merke.")
+		if !exists(c.DB, `SELECT COUNT(*) FROM tags WHERE id=?`, g) {
+			f.Add("tags", "Unknown tag.", "Ukjent merke.")
 			break
 		}
 	}
-	if len(f) > 0 {
-		return invalid(f)
+	if err := f.Err(); err != nil {
+		return err
 	}
 	return nil
 }
@@ -348,44 +339,44 @@ func (c *Ctx) validateTicket(in *ticketInput, creating bool) error {
 // canAssign: lead and admin assign anyone; an agent takes an unassigned ticket,
 // keeps or releases their own, and cannot touch another agent's.
 func (c *Ctx) canAssign(current, target *int64) bool {
-	if c.user.can("ticket.assignAny") {
+	if c.User.Can("ticket.assignAny") {
 		return true
 	}
 	if current == nil && target == nil || current != nil && target != nil && *current == *target {
 		return true
 	}
-	if !c.user.can("ticket.assignSelf") {
+	if !c.User.Can("ticket.assignSelf") {
 		return false
 	}
-	mine := current == nil || *current == c.user.ID
-	return mine && (target == nil || *target == c.user.ID)
+	mine := current == nil || *current == c.User.ID
+	return mine && (target == nil || *target == c.User.ID)
 }
 
 func createTicket(c *Ctx) (any, error) {
 	var in ticketInput
-	if err := c.decode(&in); err != nil {
+	if err := c.Decode(&in); err != nil {
 		return nil, err
 	}
 	if err := c.validateTicket(&in, true); err != nil {
 		return nil, err
 	}
 	if !c.canAssign(nil, in.AssigneeID) {
-		return nil, oneInvalid("assigneeId", c.say("Agents can only assign a new ticket to themselves.", "Agenter kan bare tildele en ny sak til seg selv."))
+		return nil, c.Invalid("assigneeId", "Agents can only assign a new ticket to themselves.", "Agenter kan bare tildele en ny sak til seg selv.")
 	}
 	if !c.queueVisible(in.QueueID) {
-		return nil, oneInvalid("queueId", c.say("Choose a queue.", "Velg en kø."))
+		return nil, c.Invalid("queueId", "Choose a queue.", "Velg en kø.")
 	}
 	if err := c.requireMember(in.QueueID); err != nil {
 		return nil, err
 	}
-	env, err := loadSlaEnv(c.db)
+	env, err := loadSlaEnv(c.DB)
 	if err != nil {
 		return nil, err
 	}
-	now := c.now
+	now := c.Now()
 	var cname string
 	var orgID int64
-	if err = c.db.QueryRow(`SELECT name,org_id FROM customers WHERE id=?`, in.CustomerID).Scan(&cname, &orgID); err != nil {
+	if err = c.DB.QueryRow(`SELECT name,org_id FROM customers WHERE id=?`, in.CustomerID).Scan(&cname, &orgID); err != nil {
 		return nil, err
 	}
 	// A phone or chat ticket made by staff was answered live: its first response is met.
@@ -394,7 +385,7 @@ func createTicket(c *Ctx) (any, error) {
 		answered = stamp(now)
 	}
 	day, hour, weekday := deriveDays(now)
-	res, err := c.db.Exec(`INSERT INTO tickets(subject,status,priority,queue_id,assignee_id,customer_id,channel,created_at,updated_at,first_response_due,resolution_due,first_responded_at,
+	res, err := c.DB.Exec(`INSERT INTO tickets(subject,status,priority,queue_id,assignee_id,customer_id,channel,created_at,updated_at,first_response_due,resolution_due,first_responded_at,
 	  org_id,status_since,last_customer_message_at,created_day,created_hour,created_weekday) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		in.Subject, "new", in.Priority, in.QueueID, in.AssigneeID, in.CustomerID, in.Channel,
 		stamp(now), stamp(now), stamp(now), stamp(now), answered, orgID, stamp(now), stamp(now), day, hour, weekday)
@@ -402,7 +393,7 @@ func createTicket(c *Ctx) (any, error) {
 		return nil, err
 	}
 	id, _ := res.LastInsertId()
-	if err = applySLA(c.db, env, id, now, slaChange{replan: true, who: userActor(c.user), cause: c.cause}); err != nil {
+	if err = applySLA(c.DB, env, id, now, slaChange{replan: true, who: userActor(c.User), cause: c.cause}); err != nil {
 		return nil, err
 	}
 	if err = c.event(id, "created", "", "new"); err != nil {
@@ -418,21 +409,22 @@ func createTicket(c *Ctx) (any, error) {
 			return nil, err
 		}
 	}
-	if _, err = c.db.Exec(`INSERT INTO messages(ticket_id,author_kind,author_id,author_name,internal,body,created_at) VALUES(?,?,?,?,?,?,?)`,
+	if _, err = c.DB.Exec(`INSERT INTO messages(ticket_id,author_kind,author_id,author_name,internal,body,created_at) VALUES(?,?,?,?,?,?,?)`,
 		id, "customer", in.CustomerID, cname, 0, strings.TrimSpace(in.Body), stamp(now)); err != nil {
 		return nil, err
 	}
 	if err = c.setTagsLogged(id, in.Tags); err != nil {
 		return nil, err
 	}
-	if err = c.audit("ticket.create", "ticket", id, in.Subject, ""); err != nil {
+	if err = c.Audit("ticket.create", "ticket", id, in.Subject, nil); err != nil {
 		return nil, err
 	}
 	d, err := getDetail(c, id)
 	if err != nil {
 		return nil, err
 	}
-	return created{d}, nil
+	c.Status = http.StatusCreated
+	return d, nil
 }
 
 func setTags(db DB, ticket int64, tags []int64) error {
@@ -448,12 +440,12 @@ func setTags(db DB, ticket int64, tags []int64) error {
 }
 
 func updateTicket(c *Ctx) (any, error) {
-	id, err := c.pathID("id")
+	id, err := c.PathID("id")
 	if err != nil {
 		return nil, err
 	}
 	var in ticketInput
-	if err = c.decode(&in); err != nil {
+	if err = c.Decode(&in); err != nil {
 		return nil, err
 	}
 	cur, err := c.ticket(id)
@@ -465,23 +457,23 @@ func updateTicket(c *Ctx) (any, error) {
 	}
 	if in.QueueID != cur.QueueID {
 		if !c.queueVisible(in.QueueID) {
-			return nil, oneInvalid("queueId", c.say("Choose a queue.", "Velg en kø."))
+			return nil, c.Invalid("queueId", "Choose a queue.", "Velg en kø.")
 		}
 		if err = c.requireMember(in.QueueID); err != nil {
 			return nil, err
 		}
 	}
 	if cur.Version != in.Version {
-		return nil, &Problem{Status: 409, Code: "conflict", Message: c.say("Someone else changed this ticket. Review the current version.", "Noen andre har endret saken. Se gjennom den nåværende versjonen."), Fields: map[string]string{}, Current: cur}
+		return nil, &klar.Problem{Status: 409, Code: "conflict", Message: c.Say("Someone else changed this ticket. Review the current version.", "Noen andre har endret saken. Se gjennom den nåværende versjonen."), Fields: map[string]string{}, Current: cur}
 	}
 	if err = c.validateTicket(&in, false); err != nil {
 		return nil, err
 	}
 	if !c.canAssign(cur.AssigneeID, in.AssigneeID) {
-		return nil, &Problem{Status: 403, Code: "forbidden", Message: c.say("Only a team lead can reassign another agent's ticket.", "Bare en teamleder kan gi en annen agents sak til noen andre."), Fields: map[string]string{"assigneeId": c.say("Only a team lead can reassign another agent's ticket.", "Bare en teamleder kan gi en annen agents sak til noen andre.")}}
+		return nil, &klar.Problem{Status: 403, Code: "forbidden", Message: c.Say("Only a team lead can reassign another agent's ticket.", "Bare en teamleder kan gi en annen agents sak til noen andre."), Fields: map[string]string{"assigneeId": c.Say("Only a team lead can reassign another agent's ticket.", "Bare en teamleder kan gi en annen agents sak til noen andre.")}}
 	}
-	if cur.Status == "closed" && in.Status != "closed" && !c.user.can("ticket.assignAny") {
-		return nil, oneInvalid("status", c.say("Only a team lead can reopen a closed ticket.", "Bare en teamleder kan gjenåpne en lukket sak."))
+	if cur.Status == "closed" && in.Status != "closed" && !c.User.Can("ticket.assignAny") {
+		return nil, c.Invalid("status", "Only a team lead can reopen a closed ticket.", "Bare en teamleder kan gjenåpne en lukket sak.")
 	}
 	// The first change by an agent to a new ticket opens it, unless the request sets a status.
 	if cur.Status == "new" && in.Status == "new" && (idText(cur.AssigneeID) != idText(in.AssigneeID) || cur.Priority != in.Priority || cur.QueueID != in.QueueID || cur.Subject != in.Subject) {
@@ -494,29 +486,29 @@ func updateTicket(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	waiting, err := c.checkMove(cur, in.Status, in.WaitingOn, hasPublicAgentMessage(c.db, id), in.AssigneeID, topic)
+	waiting, err := c.checkMove(cur, in.Status, in.WaitingOn, hasPublicAgentMessage(c.DB, id), in.AssigneeID, topic)
 	if err != nil {
 		return nil, err
 	}
 	if err = c.saveTopic(id, cur.TopicID, topic); err != nil {
 		return nil, err
 	}
-	res, err := c.db.Exec(`UPDATE tickets SET subject=?,priority=?,queue_id=?,assignee_id=?,updated_at=?,version=version+1 WHERE id=? AND version=?`,
-		in.Subject, in.Priority, in.QueueID, in.AssigneeID, stamp(c.now), id, in.Version)
+	res, err := c.DB.Exec(`UPDATE tickets SET subject=?,priority=?,queue_id=?,assignee_id=?,updated_at=?,version=version+1 WHERE id=? AND version=?`,
+		in.Subject, in.Priority, in.QueueID, in.AssigneeID, stamp(c.Now()), id, in.Version)
 	if err != nil {
 		return nil, err
 	}
 	if n, _ := res.RowsAffected(); n != 1 {
-		return nil, fail(409, "conflict", "Someone else changed this ticket.", "Noen andre har endret saken.")
+		return nil, c.Fail(409, "conflict", "Someone else changed this ticket.", "Noen andre har endret saken.")
 	}
 	if err = c.setTagsLogged(id, in.Tags); err != nil {
 		return nil, err
 	}
-	env, err := loadSlaEnv(c.db)
+	env, err := loadSlaEnv(c.DB)
 	if err != nil {
 		return nil, err
 	}
-	if err = applySLA(c.db, env, id, c.now, slaChange{move: true, status: in.Status, waitingOn: waiting, replan: cur.QueueID != in.QueueID, who: userActor(c.user), cause: c.cause}); err != nil {
+	if err = applySLA(c.DB, env, id, c.Now(), slaChange{move: true, status: in.Status, waitingOn: waiting, replan: cur.QueueID != in.QueueID, who: userActor(c.User), cause: c.cause}); err != nil {
 		return nil, err
 	}
 	for _, e := range []struct{ kind, from, to string }{
@@ -530,10 +522,10 @@ func updateTicket(c *Ctx) (any, error) {
 			}
 		}
 	}
-	var changes []change
+	var changes []klar.Change
 	diff := func(name, a, b string) {
 		if a != b {
-			changes = append(changes, change{name, a, b})
+			changes = append(changes, klar.Change{Field: name, From: a, To: b})
 		}
 	}
 	diff("status", cur.Status, in.Status)
@@ -543,7 +535,7 @@ func updateTicket(c *Ctx) (any, error) {
 	diff("assigneeId", idText(cur.AssigneeID), idText(in.AssigneeID))
 	diff("subject", cur.Subject, in.Subject)
 	diff("topicId", idText(cur.TopicID), idText(topic))
-	if err = c.audit("ticket.update", "ticket", id, "Ticket updated", changesDetail(changes)); err != nil {
+	if err = c.Audit("ticket.update", "ticket", id, "Ticket updated", changes); err != nil {
 		return nil, err
 	}
 	return getDetail(c, id)

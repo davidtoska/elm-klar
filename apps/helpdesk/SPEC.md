@@ -57,7 +57,7 @@ English copy for every text.
 
 ## Data model (SQLite)
 
-- `users` (role, role_name, hash, active, availability, capacity, signature, last_assigned_at), `sessions` (token hash, expiry)
+- `users` (role, role_name, hash, active, availability, capacity, signature, last_assigned_at), `klar_sessions` (token hash, expiry; kept by klar-go)
 - `queues` (restricted, version), `queue_members`, `ticket_events` (ticket, at, actor, kind, from, to, cause)
 - `tags`, `organisations`, `customers`
 - `tickets`: subject, status (`new open pending solved closed`), priority
@@ -69,8 +69,8 @@ English copy for every text.
   actions: status, priority, tag, assign to me, internal)
 - `saved_views` (owner or none for a system view, name, `key`, `json` from `SavedViews.encode`, `params` (the list's filters), shared, pinned, system, position, version; migration 7)
 - `sla_policies` (per priority: minutes to first response, minutes to resolution)
-- `audit_log` (at, user, action, entity, summary, detail JSON, idempotency key), `idempotency` (per user: key, method, path, body hash, reply), `preferences` (per user JSON) and `sessions` (SHA-256 of the token)
-- `schema_migrations` (versioned, applied in order at start)
+- `klar_audit` (kept by klar-go: at, user, action, entity, summary, detail JSON, idempotency key), `klar_idempotency` (kept by klar-go; per user: key, method, path, body hash, reply), `preferences` (per user JSON) and `sessions` (SHA-256 of the token)
+- `schema_migrations` (versioned, applied in order at start by klar-go). Migration 8 `klar_tables` copies every `audit_log` row into `klar_audit` (same id) and drops `sessions`, `idempotency`, `audit_log`; sessions end once. Server Go (non-test): 7 805 lines before K1, 6 979 after.
 
 The seed is deterministic for a given time and size: 24 staff, 160 organisations, 2 400
 customers, 10 500 tickets and about 25 000 messages.
