@@ -4,41 +4,44 @@ module Page.IssueForm exposing
     , Msg
     , Target(..)
     , init
+    , isDirty
     , update
     , view
     )
 
-{-| Create and edit an issue: a declared Klar form, server field errors on the fields, the
-version check (409) and one Idempotency-Key per distinct write.
+{-| Create and edit an issue (screens 6 and 8): a declared Klar form in two columns, server field
+errors on the fields, one Idempotency-Key per distinct write, the version check with a
+`ConflictResolver` over base, yours and theirs (the 409 carries the current issue), "Create and add
+another", and a draft that a lost session gives back.
 -}
 
 import Api exposing (Failure, IssueDetail)
 import Context exposing (Context)
 import Copy
+import Copy.IssueForm as CopyForm
 import Dict
 import Html exposing (Html)
 import Json.Encode as E
 import Klar.Alert as Alert
 import Klar.Button as Button
-import Klar.Date as Date exposing (Date)
+import Klar.ConflictResolver as ConflictResolver
 import Klar.DatePicker as DatePicker
 import Klar.Form as Form
 import Klar.Form.Layout as FormLayout
-import Klar.Form.Spec as Spec
 import Klar.Form.Submission as Submission
-import Klar.Ids as Ids
 import Klar.Layout as Layout
+import Klar.Link as Link
 import Klar.MarkdownEditor as MarkdownEditor
+import Klar.MultiSelect as MultiSelect
 import Klar.NumberInput as NumberInput
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
 import Klar.Select as Select
 import Klar.Settings as Settings exposing (Settings)
-import Klar.TagInput as TagInput
-import Klar.TextInput as TextInput
 import Klar.Theme as Theme
-import Klar.Validate as Validate
+import Page.IssueForm.Conflict as Conflict
+import Page.IssueForm.Spec as Spec exposing (fields, form)
 
 
 type Target
@@ -46,102 +49,39 @@ type Target
     | Edit String
 
 
+{-| `Expired` carries the draft: Main keeps it across the sign-in.
+-}
 type Event
     = Saved IssueDetail
-    | Expired
-
-
-type alias Fields =
-    { project : Form.Field (Maybe Int)
-    , issueType : Form.Field (Maybe String)
-    , title : Form.Field String
-    , description : Form.Field String
-    , status : Form.Field (Maybe String)
-    , priority : Form.Field (Maybe String)
-    , estimate : Form.Field (Maybe Float)
-    , assignee : Form.Field (Maybe Int)
-    , sprint : Form.Field (Maybe Int)
-    , parent : Form.Field (Maybe Int)
-    , startDate : Form.Field (Maybe Date)
-    , dueDate : Form.Field (Maybe Date)
-    , labels : Form.Field (List String)
-    }
-
-
-type alias Values =
-    { project : Int
-    , issueType : String
-    , title : String
-    , description : Maybe String
-    , status : Maybe String
-    , priority : String
-    , estimate : Maybe Float
-    , assignee : Maybe Int
-    , sprint : Maybe Int
-    , parent : Maybe Int
-    , startDate : Maybe Date
-    , dueDate : Maybe Date
-    , labels : List String
-    }
-
-
-form : Form.Form () Fields Values
-form =
-    Spec.define "issue" Fields Values
-        |> Spec.with (Spec.choice Ids.int "Project" |> Spec.required |> Spec.serverKey "projectId")
-        |> Spec.with (Spec.choice Ids.string "Type" |> Spec.required)
-        |> Spec.with (Spec.text "Title" |> Spec.required |> Spec.rules [ Validate.maxLength 200 ])
-        |> Spec.with (Spec.text "Description" |> Spec.rules [ Validate.maxLength 20000 ])
-        |> Spec.with (Spec.choice Ids.string "Status")
-        |> Spec.with (Spec.choice Ids.string "Priority" |> Spec.required)
-        |> Spec.with (Spec.number "Estimate" |> Spec.whole |> Spec.range 0 100)
-        |> Spec.with (Spec.choice Ids.int "Assignee" |> Spec.serverKey "assigneeId")
-        |> Spec.with (Spec.choice Ids.int "Sprint" |> Spec.serverKey "sprintId")
-        |> Spec.with (Spec.choice Ids.int "Parent epic" |> Spec.serverKey "parentId")
-        |> Spec.with (Spec.date "Start date" |> Spec.serverKey "startDate")
-        |> Spec.with (Spec.date "Due date" |> Spec.serverKey "dueDate")
-        |> Spec.with (Spec.tags "Labels")
-        |> Spec.checkFields
-            (\locale f state ->
-                case ( Form.get f.startDate state, Form.get f.dueDate state ) of
-                    ( Just start, Just due ) ->
-                        if Date.compare due start == LT then
-                            [ Form.problem f.dueDate (Copy.dueBeforeStart locale) ]
-
-                        else
-                            []
-
-                    _ ->
-                        []
-            )
-        |> Spec.build
-
-
-fields : Fields
-fields =
-    Form.fields form
+    | SavedAnother IssueDetail
+    | Expired E.Value
 
 
 type alias Model =
     { target : Target
     , form : Form.State ()
     , record : Remote IssueDetail
-    , projects : Remote (List (Select.Option Int))
-    , users : Remote (List (Select.Option Int))
-    , statuses : List (Select.Option String)
-    , sprints : Remote (List (Select.Option Int))
-    , epics : Remote (List (Select.Option Int))
-    , labelNames : List String
+    , projects : Remote (List Api.Project)
+    , users : Remote (List Api.User)
+    , statuses : List Api.Status
+    , sprints : Remote (List Api.Sprint)
+    , epics : Remote (List Api.Issue)
+    , labels : Remote (List Api.Label)
+    , scopeFor : Maybe Int
     , keys : Api.KeyBook
     , generation : Int
-    , conflict : Bool
+    , conflict : Maybe IssueDetail
+    , resolver : ConflictResolver.State
+    , another : Bool
+    , restored : Bool
+    , draft : Maybe E.Value
     }
 
 
 type Msg
     = FormMsg Form.Msg
-    | Save
-    | Replied Submission.Ticket (Result Failure IssueDetail)
+    | Save Bool
+    | Replied Submission.Ticket Bool (Result Failure IssueDetail)
     | GotRecord Int (Result Failure IssueDetail)
     | GotProjects (Result Failure (List Api.Project))
     | GotUsers (Result Failure (List Api.User))
@@ -149,18 +89,31 @@ type Msg
     | GotSprints Int (Result Failure (Api.Page Api.Sprint))
     | GotEpics Int (Result Failure (Api.Page Api.Issue))
     | Reload
+    | ResolverMsg ConflictResolver.Msg
+    | Merged (List ( Conflict.FieldId, Maybe String ))
+    | TakeCurrent
 
 
-init : Context -> Target -> ( Model, Cmd Msg )
-init ctx target =
+{-| What the form starts as: a new issue is a task of medium priority.
+-}
+fresh : Form.State ()
+fresh =
+    Form.init form
+        |> Form.set fields.issueType (Just "task")
+        |> Form.set fields.priority (Just "medium")
+        |> Form.markClean
+
+
+init : Context -> Target -> Maybe E.Value -> ( Model, Cmd Msg )
+init ctx target draft =
     let
-        prefix =
-            ctx.keySeed
-
         base =
-            Form.init form
-                |> Form.set fields.issueType (Just "task")
-                |> Form.set fields.priority (Just "medium")
+            case ( target, draft ) of
+                ( Create, Just saved ) ->
+                    Spec.decodeDraft saved fresh
+
+                _ ->
+                    fresh
 
         model =
             { target = target
@@ -173,23 +126,42 @@ init ctx target =
                     Edit _ ->
                         Remote.Loading
             , projects = Remote.Loading
-            , users = Remote.Loading
+            , users =
+                if ctx.can "issue.edit" then
+                    Remote.Loading
+
+                else
+                    Remote.NotAsked
             , statuses = []
             , sprints = Remote.NotAsked
             , epics = Remote.NotAsked
-            , labelNames = []
-            , keys = Api.newKeyBook prefix
+            , labels = Remote.NotAsked
+            , scopeFor = Nothing
+            , keys = Api.newKeyBook ctx.keySeed
             , generation = 0
-            , conflict = False
+            , conflict = Nothing
+            , resolver = ConflictResolver.init "issue-conflict"
+            , another = False
+            , restored = target == Create && draft /= Nothing
+            , draft = draft
             }
     in
     ( model
     , Cmd.batch
         [ Api.get "projects" Api.projectsDecoder GotProjects
-        , Api.get "users" Api.usersDecoder GotUsers
+        , if ctx.can "issue.edit" then
+            Api.get "users" Api.usersDecoder GotUsers
+
+          else
+            Cmd.none
         , loadRecord model
         ]
     )
+
+
+isDirty : Model -> Bool
+isDirty model =
+    Form.isDirty model.form
 
 
 loadRecord : Model -> Cmd Msg
@@ -202,52 +174,82 @@ loadRecord model =
             Cmd.none
 
 
-{-| Options and workflow of the chosen project.
+{-| The options of the chosen project, once, when the project is known and the list of projects
+has arrived. A guest has no planning fields and loads nothing.
 -}
-loadProject : Int -> Model -> ( Model, Cmd Msg )
-loadProject projectId model =
-    ( { model | sprints = Remote.refresh model.sprints, epics = Remote.refresh model.epics }
-    , Cmd.batch
-        [ Api.get ("projects/" ++ String.fromInt projectId) Api.projectDetailDecoder (GotProject projectId)
-        , Api.get ("sprints?project=" ++ String.fromInt projectId ++ "&state=planned,active&pageSize=50") Api.sprintPageDecoder (GotSprints projectId)
-        , Api.get ("issues?project=" ++ String.fromInt projectId ++ "&type=epic&pageSize=200&sort=key&dir=asc") Api.issuePageDecoder (GotEpics projectId)
-        ]
-    )
+ensureProject : Context -> Model -> ( Model, Cmd Msg )
+ensureProject ctx model =
+    case ( Form.get fields.project model.form, Remote.toMaybe model.projects ) of
+        ( Just projectId, Just projects ) ->
+            if model.scopeFor == Just projectId || not (ctx.can "issue.edit") then
+                ( model, Cmd.none )
+
+            else
+                case List.filter (\p -> p.id == projectId) projects of
+                    project :: _ ->
+                        ( { model
+                            | scopeFor = Just projectId
+                            , sprints = Remote.refresh model.sprints
+                            , epics = Remote.refresh model.epics
+                            , labels = Remote.refresh model.labels
+                          }
+                        , Cmd.batch
+                            [ Api.get ("projects/" ++ String.fromInt projectId) Api.projectDetailDecoder (GotProject projectId)
+                            , Api.get ("sprints?project=" ++ project.key ++ "&state=planned,active&pageSize=50") Api.sprintPageDecoder (GotSprints projectId)
+                            , Api.get ("issues?project=" ++ project.key ++ "&type=epic&pageSize=200&sort=key&dir=asc") Api.issuePageDecoder (GotEpics projectId)
+                            ]
+                        )
+
+                    [] ->
+                        ( model, Cmd.none )
+
+        _ ->
+            ( model, Cmd.none )
 
 
-fill : IssueDetail -> Form.State () -> Form.State ()
-fill detail state =
+names : Model -> Conflict.Names
+names model =
+    { users = Remote.toMaybe model.users |> Maybe.withDefault [] |> List.map (\u -> ( u.id, u.name )) |> Dict.fromList
+    , sprints = Remote.toMaybe model.sprints |> Maybe.withDefault [] |> List.map (\s -> ( s.id, s.name )) |> Dict.fromList
+    , epics = Remote.toMaybe model.epics |> Maybe.withDefault [] |> List.map (\e -> ( e.id, e.key ++ " " ++ e.title )) |> Dict.fromList
+    , statuses = model.statuses |> List.map (\s -> ( s.key, s.name )) |> Dict.fromList
+    }
+
+
+{-| The record's own choices as options, so a select shows its label before the lists arrive.
+-}
+withRecordOptions : IssueDetail -> Form.State () -> Form.State ()
+withRecordOptions detail state =
     let
         issue =
             detail.issue
+
+        option field id name =
+            case id of
+                Just value ->
+                    if name == "" then
+                        identity
+
+                    else
+                        Form.setOption field (Select.option value name)
+
+                Nothing ->
+                    identity
     in
     state
-        |> Form.set fields.project (Just issue.projectId)
-        |> Form.set fields.issueType (Just issue.issueType)
-        |> Form.set fields.title issue.title
-        |> Form.set fields.description detail.description
-        |> Form.set fields.status (Just issue.status)
-        |> Form.set fields.priority (Just issue.priority)
-        |> Form.set fields.estimate (Just (toFloat issue.estimate))
-        |> Form.set fields.assignee issue.assigneeId
-        |> Form.set fields.sprint issue.sprintId
-        |> Form.set fields.parent issue.parentId
-        |> Form.set fields.startDate (Date.fromIso detail.startDate)
-        |> Form.set fields.dueDate (Date.fromIso issue.dueDate)
-        |> Form.set fields.labels issue.labels
-        |> Form.markClean
-
-
-optionsOf : (a -> Int) -> (a -> String) -> List a -> List (Select.Option Int)
-optionsOf toId toLabel =
-    List.map (\item -> Select.option (toId item) (toLabel item))
+        |> option fields.assignee issue.assigneeId issue.assigneeName
+        |> option fields.sprint issue.sprintId issue.sprintName
+        |> option fields.parent issue.parentId issue.parentKey
 
 
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, Maybe Event )
-update { settings } msg model =
+update ctx msg model =
     let
         locale =
-            Settings.locale settings
+            Settings.locale ctx.settings
+
+        version =
+            Remote.toMaybe model.record |> Maybe.map (.issue >> .version)
     in
     case msg of
         FormMsg inner ->
@@ -255,88 +257,170 @@ update { settings } msg model =
                 ( state, cmd ) =
                     Form.update form inner model.form
 
-                moved =
-                    { model | form = state }
+                ( next, projectCmd ) =
+                    if Form.get fields.project state /= Form.get fields.project model.form then
+                        ensureProject ctx
+                            { model
+                                | form = Form.set fields.sprint Nothing (Form.set fields.parent Nothing (Form.set fields.labels [] state))
+                                , scopeFor = Nothing
+                                , statuses = []
+                            }
 
-                before =
-                    Form.get fields.project model.form
-
-                after =
-                    Form.get fields.project state
+                    else
+                        ( { model | form = state }, Cmd.none )
             in
-            case ( before /= after, after ) of
-                ( True, Just projectId ) ->
-                    let
-                        ( withProject, projectCmd ) =
-                            loadProject projectId moved
-                    in
-                    ( { withProject | form = Form.set fields.sprint Nothing (Form.set fields.parent Nothing withProject.form) }
-                    , Cmd.batch [ Cmd.map FormMsg cmd, projectCmd ]
-                    , Nothing
-                    )
+            ( next, Cmd.batch [ Cmd.map FormMsg cmd, projectCmd ], Nothing )
 
-                _ ->
-                    ( moved, Cmd.map FormMsg cmd, Nothing )
+        Save again ->
+            if Submission.status (Form.submission model.form) == FormLayout.Submitting then
+                -- Two fast presses make one write.
+                ( model, Cmd.none, Nothing )
 
-        Save ->
-            let
-                attempt =
-                    Form.submit locale form model.form
-            in
-            case attempt.request of
-                Nothing ->
-                    ( { model | form = attempt.state }, Cmd.map FormMsg attempt.cmd, Nothing )
+            else
+                let
+                    attempt =
+                        Form.submit locale form model.form
+                in
+                case attempt.request of
+                    Nothing ->
+                        ( { model | form = attempt.state }, Cmd.map FormMsg attempt.cmd, Nothing )
 
-                Just request ->
-                    let
-                        body =
-                            encode model request.values
+                    Just request ->
+                        let
+                            body =
+                                Spec.encode
+                                    { full = ctx.can "issue.edit"
+                                    , version =
+                                        case model.target of
+                                            Create ->
+                                                Nothing
 
-                        ( key, keys ) =
-                            Api.keyFor body model.keys
+                                            Edit _ ->
+                                                Just (Maybe.withDefault 0 version)
+                                    }
+                                    request.values
 
-                        ( method, path ) =
-                            case model.target of
-                                Create ->
-                                    ( "POST", "issues" )
+                            ( key, keys ) =
+                                Api.keyFor body model.keys
 
-                                Edit _ ->
-                                    ( "PUT", "issues/" ++ String.fromInt (Remote.toMaybe model.record |> Maybe.map (.issue >> .id) |> Maybe.withDefault 0) )
-                    in
-                    ( { model | form = attempt.state, keys = keys, conflict = False }
-                    , Cmd.batch
-                        [ Cmd.map FormMsg attempt.cmd
-                        , Api.send { method = method, path = path, body = Just body, key = Just key } Api.issueDetailDecoder (Replied request.ticket)
-                        ]
-                    , Nothing
-                    )
+                            ( method, path ) =
+                                case model.target of
+                                    Create ->
+                                        ( "POST", "issues" )
 
-        Replied ticket (Ok detail) ->
+                                    Edit _ ->
+                                        ( "PUT", "issues/" ++ String.fromInt (Remote.toMaybe model.record |> Maybe.map (.issue >> .id) |> Maybe.withDefault 0) )
+                        in
+                        ( { model | form = attempt.state, keys = keys, another = again, restored = False }
+                        , Cmd.batch
+                            [ Cmd.map FormMsg attempt.cmd
+                            , Api.send { method = method, path = path, body = Just body, key = Just key } Api.issueDetailDecoder (Replied request.ticket again)
+                            ]
+                        , Nothing
+                        )
+
+        Replied ticket again (Ok detail) ->
             let
                 ( state, cmd ) =
                     Form.finish ticket (Ok "saved") form model.form
             in
-            ( { model | form = state, keys = Api.keyDone model.keys }, Cmd.map FormMsg cmd, Just (Saved detail) )
+            if again && model.target == Create then
+                let
+                    project =
+                        Form.get fields.project state
 
-        Replied ticket (Err failure) ->
+                    next =
+                        fresh |> Form.set fields.project project |> Form.markClean
+
+                    ( focusState, focusCmd ) =
+                        ( next, Form.focus fields.title |> Cmd.map FormMsg )
+                in
+                ( { model | form = focusState, keys = Api.keyDone model.keys }
+                , Cmd.batch [ Cmd.map FormMsg cmd, focusCmd ]
+                , Just (SavedAnother detail)
+                )
+
+            else
+                ( { model | form = Form.markClean state, keys = Api.keyDone model.keys }, Cmd.map FormMsg cmd, Just (Saved detail) )
+
+        Replied ticket _ (Err failure) ->
             let
                 ( state, cmd ) =
-                    Form.finish ticket (Err (submissionError failure)) form model.form
+                    Form.finish ticket (Err (Api.toSubmission failure)) form model.form
+
+                current =
+                    if failure.status == 409 && model.target /= Create then
+                        Remote.extension "current" Api.issueDetailDecoder (Api.toProblem failure)
+
+                    else
+                        Nothing
             in
-            ( { model | form = state, conflict = failure.status == 409 }
+            ( { model
+                | form = state
+                , conflict = current
+                , resolver =
+                    if current == Nothing then
+                        model.resolver
+
+                    else
+                        ConflictResolver.reset model.resolver
+              }
             , Cmd.map FormMsg cmd
             , if failure.status == 401 then
-                Just Expired
+                Just (Expired (Spec.draftOf state))
 
               else
                 Nothing
             )
 
         Reload ->
-            ( { model | record = Remote.refresh model.record, conflict = False, generation = model.generation + 1 }
+            ( { model | record = Remote.refresh model.record, conflict = Nothing, generation = model.generation + 1 }
             , loadRecord { model | generation = model.generation + 1 }
             , Nothing
             )
+
+        ResolverMsg inner ->
+            let
+                ( resolver, cmd ) =
+                    ConflictResolver.update inner model.resolver
+            in
+            ( { model | resolver = resolver }, Cmd.map ResolverMsg cmd, Nothing )
+
+        Merged _ ->
+            case ( model.conflict, Remote.toMaybe model.record ) of
+                ( Just theirs, Just base ) ->
+                    let
+                        merged =
+                            Conflict.apply locale (names model) base theirs model.resolver model.form
+                    in
+                    -- The version is now the server's: the merged values are saved on top of it.
+                    update ctx
+                        (Save False)
+                        { model
+                            | form = merged
+                            , record = Remote.Loaded theirs
+                            , conflict = Nothing
+                            , resolver = ConflictResolver.reset model.resolver
+                        }
+
+                _ ->
+                    ( model, Cmd.none, Nothing )
+
+        TakeCurrent ->
+            case model.conflict of
+                Just theirs ->
+                    ( { model
+                        | form = Spec.fill theirs model.form |> withRecordOptions theirs
+                        , record = Remote.Loaded theirs
+                        , conflict = Nothing
+                        , resolver = ConflictResolver.reset model.resolver
+                      }
+                    , Cmd.none
+                    , Nothing
+                    )
+
+                Nothing ->
+                    ( model, Cmd.none, Nothing )
 
         GotRecord generation result ->
             if generation /= model.generation then
@@ -346,39 +430,77 @@ update { settings } msg model =
                 case result of
                     Ok detail ->
                         let
-                            filled =
-                                { model | record = Remote.settle model.record (Ok detail), form = fill detail model.form }
+                            loaded =
+                                Spec.fill detail model.form |> withRecordOptions detail
+
+                            restored =
+                                case model.draft of
+                                    Just saved ->
+                                        Spec.decodeDraft saved loaded
+
+                                    Nothing ->
+                                        loaded
 
                             ( next, cmd ) =
-                                loadProject detail.issue.projectId filled
+                                ensureProject ctx
+                                    { model
+                                        | record = Remote.settle model.record (Ok detail)
+                                        , form = restored
+                                        , restored = model.draft /= Nothing
+                                        , draft = Nothing
+                                    }
                         in
                         ( next, cmd, Nothing )
 
                     Err failure ->
                         ( { model | record = Remote.settle model.record (Err (Api.failureProblem failure)) }
                         , Cmd.none
-                        , expiredEvent failure
+                        , expiredEvent model failure
                         )
 
         GotProjects result ->
-            ( { model
-                | projects =
-                    Remote.settle model.projects
-                        (result
-                            |> Result.map (List.filter (not << .archived) >> optionsOf .id (\p -> p.key ++ " · " ++ p.name))
-                            |> Result.mapError Api.failureProblem
-                        )
-              }
-            , Cmd.none
-            , Nothing
-            )
+            case result of
+                Ok projects ->
+                    let
+                        open =
+                            List.filter (not << .archived) projects
+
+                        chosen =
+                            case ( model.target, Form.get fields.project model.form ) of
+                                ( Create, Nothing ) ->
+                                    case List.filter (\p -> Just p.key == ctx.currentProject) open of
+                                        p :: _ ->
+                                            Just p.id
+
+                                        [] ->
+                                            case open of
+                                                [ only ] ->
+                                                    Just only.id
+
+                                                _ ->
+                                                    Nothing
+
+                                _ ->
+                                    Nothing
+
+                        form1 =
+                            case chosen of
+                                Just id ->
+                                    Form.set fields.project (Just id) model.form |> Form.markClean
+
+                                Nothing ->
+                                    model.form
+
+                        ( next, cmd ) =
+                            ensureProject ctx { model | projects = Remote.settle model.projects (Ok open), form = form1 }
+                    in
+                    ( next, cmd, Nothing )
+
+                Err failure ->
+                    ( { model | projects = Remote.settle model.projects (Err (Api.failureProblem failure)) }, Cmd.none, expiredEvent model failure )
 
         GotUsers result ->
-            ( { model
-                | users =
-                    Remote.settle model.users
-                        (result |> Result.map (optionsOf .id .name) |> Result.mapError Api.failureProblem)
-              }
+            ( { model | users = Remote.settle model.users (result |> Result.mapError Api.failureProblem) }
             , Cmd.none
             , Nothing
             )
@@ -391,29 +513,22 @@ update { settings } msg model =
                 case result of
                     Ok detail ->
                         ( { model
-                            | statuses = List.map (\s -> Select.option s.key s.name) detail.workflow
-                            , labelNames = List.map .name detail.labels
+                            | statuses = detail.workflow
+                            , labels = Remote.settle model.labels (Ok detail.labels)
                           }
                         , Cmd.none
                         , Nothing
                         )
 
-                    Err _ ->
-                        ( model, Cmd.none, Nothing )
+                    Err failure ->
+                        ( { model | labels = Remote.settle model.labels (Err (Api.failureProblem failure)) }, Cmd.none, Nothing )
 
         GotSprints projectId result ->
             if Form.get fields.project model.form /= Just projectId then
                 ( model, Cmd.none, Nothing )
 
             else
-                ( { model
-                    | sprints =
-                        Remote.settle model.sprints
-                            (result
-                                |> Result.map (.items >> optionsOf .id (\s -> s.name ++ " (" ++ s.state ++ ")"))
-                                |> Result.mapError Api.failureProblem
-                            )
-                  }
+                ( { model | sprints = Remote.settle model.sprints (result |> Result.map .items |> Result.mapError Api.failureProblem) }
                 , Cmd.none
                 , Nothing
                 )
@@ -423,74 +538,19 @@ update { settings } msg model =
                 ( model, Cmd.none, Nothing )
 
             else
-                ( { model
-                    | epics =
-                        Remote.settle model.epics
-                            (result
-                                |> Result.map (.items >> optionsOf .id (\e -> e.key ++ " " ++ e.title))
-                                |> Result.mapError Api.failureProblem
-                            )
-                  }
+                ( { model | epics = Remote.settle model.epics (result |> Result.map .items |> Result.mapError Api.failureProblem) }
                 , Cmd.none
                 , Nothing
                 )
 
 
-expiredEvent : Failure -> Maybe Event
-expiredEvent failure =
+expiredEvent : Model -> Failure -> Maybe Event
+expiredEvent model failure =
     if failure.status == 401 then
-        Just Expired
+        Just (Expired (Spec.draftOf model.form))
 
     else
         Nothing
-
-
-{-| A 422 puts its messages on the fields; everything else is a problem of the save.
--}
-submissionError : Failure -> Submission.Error
-submissionError =
-    Api.toSubmission
-
-
-encode : Model -> Values -> E.Value
-encode model v =
-    let
-        nullable encoder value =
-            Maybe.map encoder value |> Maybe.withDefault E.null
-
-        day value =
-            Maybe.map Date.toIso value |> Maybe.withDefault ""
-
-        common =
-            [ ( "type", E.string v.issueType )
-            , ( "title", E.string v.title )
-            , ( "description", E.string (Maybe.withDefault "" v.description) )
-            , ( "priority", E.string v.priority )
-            , ( "estimate", E.int (Maybe.map round v.estimate |> Maybe.withDefault 0) )
-            , ( "assigneeId", nullable E.int v.assignee )
-            , ( "sprintId", nullable E.int v.sprint )
-            , ( "parentId", nullable E.int v.parent )
-            , ( "startDate", E.string (day v.startDate) )
-            , ( "dueDate", E.string (day v.dueDate) )
-            , ( "labels", E.list E.string v.labels )
-            ]
-
-        status =
-            case v.status of
-                Just s ->
-                    [ ( "status", E.string s ) ]
-
-                Nothing ->
-                    []
-    in
-    E.object
-        (case model.target of
-            Create ->
-                ( "projectId", E.int v.project ) :: status ++ common
-
-            Edit _ ->
-                ( "version", E.int (Remote.toMaybe model.record |> Maybe.map (.issue >> .version) |> Maybe.withDefault 0) ) :: status ++ common
-        )
 
 
 
@@ -498,15 +558,25 @@ encode model v =
 
 
 view : Context -> Model -> Html Msg
-view { settings } model =
+view ctx model =
     let
+        settings =
+            ctx.settings
+
         l =
             Settings.locale settings
+
+        guest =
+            not (ctx.can "issue.edit")
 
         heading =
             case model.target of
                 Create ->
-                    Copy.newIssue l
+                    if guest then
+                        CopyForm.newRequest l
+
+                    else
+                        Copy.newIssue l
 
                 Edit issueKey ->
                     Copy.editIssue l ++ " " ++ issueKey
@@ -530,20 +600,76 @@ view { settings } model =
         (header
             :: (case model.target of
                     Create ->
-                        [ formView settings model ]
+                        [ formView ctx model ]
 
                     Edit _ ->
-                        RemoteView.view
-                            [ RemoteView.id "issue-form-record", RemoteView.onRetry Reload, RemoteView.settings settings ]
-                            model.record
-                            (\_ -> [ formView settings model ])
+                        if guest then
+                            [ Alert.view [ Alert.tone Theme.Warning, Alert.settings settings ] (Copy.forbiddenEdit l) ]
+
+                        else
+                            RemoteView.view
+                                [ RemoteView.id "issue-form-record", RemoteView.onRetry Reload, RemoteView.settings settings ]
+                                model.record
+                                (\_ -> [ formView ctx model ])
                )
         )
 
 
-formView : Settings -> Model -> Html Msg
-formView settings model =
+intOption : Int -> String -> Select.Option Int
+intOption id label =
+    Select.option id label
+
+
+formView : Context -> Model -> Html Msg
+formView ctx model =
+    case model.conflict of
+        Just theirs ->
+            conflictView ctx model theirs
+
+        Nothing ->
+            editorView ctx model
+
+
+conflictView : Context -> Model -> IssueDetail -> Html Msg
+conflictView ctx model theirs =
     let
+        settings =
+            ctx.settings
+
+        l =
+            Settings.locale settings
+
+        saving =
+            Submission.status (Form.submission model.form) == FormLayout.Submitting
+    in
+    case Remote.toMaybe model.record of
+        Just base ->
+            Layout.stack [ Layout.gap 4, Layout.id "issue-conflict-view" ]
+                [ Alert.view [ Alert.tone Theme.Warning, Alert.settings settings, Alert.title (CopyForm.conflictTitle l) ] (CopyForm.conflictBody l)
+                , ConflictResolver.view ResolverMsg
+                    [ ConflictResolver.onApply Merged
+                    , ConflictResolver.saving saving
+                    , ConflictResolver.settings settings
+                    ]
+                    { label = CopyForm.resolverLabel l
+                    , ids = Conflict.ids
+                    , fields = Remote.Loaded (Conflict.fieldList l (names model) base model.form theirs)
+                    }
+                    model.resolver
+                , Layout.row [ Layout.gap 2 ]
+                    [ Button.view [ Button.id "issue-take-current", Button.onClick TakeCurrent, Button.settings settings ] (CopyForm.reloadForm l) ]
+                ]
+
+        Nothing ->
+            Html.text ""
+
+
+editorView : Context -> Model -> Html Msg
+editorView ctx model =
+    let
+        settings =
+            ctx.settings
+
         l =
             Settings.locale settings
 
@@ -553,70 +679,106 @@ formView settings model =
         saving =
             Submission.status (Form.submission model.form) == FormLayout.Submitting
 
-        editing =
-            model.target /= Create
+        creating =
+            model.target == Create
 
-        picker attrs =
-            DatePicker.settings settings :: attrs
+        guest =
+            not (ctx.can "issue.edit")
+
+        projects =
+            Remote.map (List.map (\p -> intOption p.id (p.key ++ " · " ++ p.name))) model.projects
+
+        users =
+            Remote.map (List.map (\u -> intOption u.id u.name)) model.users
+
+        sprints =
+            Remote.map (List.map (\s -> intOption s.id (s.name ++ " (" ++ s.state ++ ")"))) model.sprints
+
+        epics =
+            Remote.map (List.map (\e -> intOption e.id (e.key ++ " " ++ e.title))) model.epics
+
+        labels =
+            Remote.map (List.map (\label -> Select.option label.name label.name)) model.labels
 
         statusOptions =
             if List.isEmpty model.statuses then
                 Remote.NotAsked
 
             else
-                Remote.Loaded model.statuses
+                Remote.Loaded (List.map (\s -> Select.option s.key s.name) model.statuses)
+
+        picker attrs =
+            DatePicker.settings settings :: attrs
+
+        main_ =
+            Layout.stack [ Layout.gap 4, Layout.grow, Layout.width 480 ]
+                [ FormLayout.section (Copy.issueSection l)
+                    (if guest then
+                        CopyForm.guestHint l
+
+                     else
+                        Copy.issueSectionHint l
+                    )
+                    [ Layout.stack [ Layout.gap 4 ]
+                        [ Form.select v fields.project projects [ Select.disabled (not creating), Select.settings settings ]
+                        , Form.segmented v fields.issueType (List.map (\t -> Select.option t (Copy.issueType l t)) [ "epic", "story", "task", "bug" ]) []
+                        , Form.textInput v fields.title []
+                        , Form.markdownEditor v fields.description [ MarkdownEditor.settings settings ]
+                        ]
+                    ]
+                ]
+
+        side =
+            Layout.stack [ Layout.gap 4, Layout.width 340 ]
+                [ FormLayout.section (Copy.planning l)
+                    (Copy.planningHint l)
+                    [ Layout.stack [ Layout.gap 4 ]
+                        [ Form.select v fields.status statusOptions [ Select.clearable, Select.placeholder (Copy.firstStatus l), Select.settings settings ]
+                        , Form.select v fields.priority (Remote.Loaded (List.map (\p -> Select.option p (Copy.priorityName l p)) [ "urgent", "high", "medium", "low" ])) [ Select.settings settings ]
+                        , Form.numberInput v fields.estimate [ NumberInput.settings settings ]
+                        , Form.select v fields.assignee users [ Select.clearable, Select.placeholder (Copy.unassigned l), Select.settings settings ]
+                        , Form.select v fields.sprint sprints [ Select.clearable, Select.placeholder (Copy.noSprint l), Select.settings settings ]
+                        , Form.select v fields.parent epics [ Select.clearable, Select.placeholder (Copy.noParent l), Select.settings settings ]
+                        , Form.datePicker v fields.startDate (picker [])
+                        , Form.datePicker v fields.dueDate (picker [])
+                        , Form.multiSelect v fields.labels labels [ MultiSelect.settings settings ]
+                        ]
+                    ]
+                ]
     in
-    FormLayout.view [ FormLayout.id "issue-form", FormLayout.onSubmit Save, FormLayout.saving saving ]
-        [ if model.conflict then
-            Alert.view
-                [ Alert.tone Theme.Warning, Alert.settings settings, Alert.title (Copy.conflictTitle l) ]
-                (Copy.conflictBody l)
+    FormLayout.view [ FormLayout.id "issue-form", FormLayout.onSubmit (Save False), FormLayout.saving saving ]
+        [ if model.restored then
+            Alert.view [ Alert.tone Theme.Info, Alert.polite, Alert.settings settings ] (CopyForm.draftBack l)
 
           else
             Html.text ""
         , Form.summary v
-        , FormLayout.section (Copy.issueSection l)
-            (Copy.issueSectionHint l)
-            [ FormLayout.grid 2
-                [ Form.select v fields.project model.projects [ Select.label (Copy.project l), Select.disabled editing, Select.settings settings ]
-                , Form.segmented v fields.issueType (List.map (\t -> Select.option t (Copy.issueType l t)) [ "epic", "story", "task", "bug" ]) []
-                , FormLayout.fullRow (Form.textInput v fields.title [ TextInput.label (Copy.title l), TextInput.autofocus ])
-                , FormLayout.fullRow (Form.markdownEditor v fields.description [ MarkdownEditor.label (Copy.description l), MarkdownEditor.settings settings ])
-                ]
-            ]
-        , FormLayout.section (Copy.planning l)
-            (Copy.planningHint l)
-            [ FormLayout.grid 2
-                [ Form.select v fields.status statusOptions [ Select.label (Copy.status l), Select.clearable, Select.placeholder (Copy.firstStatus l), Select.settings settings ]
-                , Form.select v fields.priority (Remote.Loaded (List.map (\p -> Select.option p (Copy.priorityName l p)) [ "urgent", "high", "medium", "low" ])) [ Select.label (Copy.priority l), Select.settings settings ]
-                , Form.numberInput v fields.estimate [ NumberInput.label (Copy.estimate l), NumberInput.settings settings ]
-                , Form.select v fields.assignee model.users [ Select.label (Copy.assignee l), Select.clearable, Select.placeholder (Copy.unassigned l), Select.settings settings ]
-                , Form.select v fields.sprint model.sprints [ Select.label (Copy.sprint l), Select.clearable, Select.placeholder (Copy.noSprint l), Select.settings settings ]
-                , Form.select v fields.parent model.epics [ Select.label (Copy.parent l), Select.clearable, Select.placeholder (Copy.noParent l), Select.settings settings ]
-                , Form.datePicker v fields.startDate (picker [ DatePicker.label (Copy.startDate l) ])
-                , Form.datePicker v fields.dueDate (picker [ DatePicker.label (Copy.dueDate l) ])
-                , FormLayout.fullRow
-                    (Form.tagInput v
-                        fields.labels
-                        [ TagInput.label (Copy.labelsLabel l)
-                        , TagInput.hint
-                            (if List.isEmpty model.labelNames then
-                                Copy.labelsHint l
+        , if guest then
+            main_
 
-                             else
-                                Copy.labelsHint l ++ " " ++ String.join ", " (List.take 12 model.labelNames)
-                            )
-                        , TagInput.settings settings
-                        ]
-                    )
-                ]
-            ]
+          else
+            Layout.row [ Layout.gap 6, Layout.wrap, Layout.alignStart ] [ main_, side ]
         , FormLayout.unsavedFlag [] (Form.isDirty model.form)
         , FormLayout.actions
-            [ Submission.view [ FormLayout.onRetry Save ] (Form.submission model.form)
+            [ Submission.view [ FormLayout.onRetry (Save False) ] (Form.submission model.form)
             , Layout.spacer
-            , if model.conflict then
-                Button.view [ Button.id "issue-reload", Button.onClick Reload, Button.settings settings ] (Copy.reloadCurrent l)
+            , Button.view
+                [ Button.id "issue-cancel"
+                , Button.href
+                    (Link.internal
+                        (case model.target of
+                            Create ->
+                                "/issues"
+
+                            Edit issueKey ->
+                                "/issues/" ++ issueKey
+                        )
+                    )
+                , Button.settings settings
+                ]
+                (Copy.cancel l)
+            , if creating && not guest then
+                Button.view [ Button.id "issue-save-another", Button.onClick (Save True), Button.disabled saving, Button.settings settings ] (CopyForm.addAnother l)
 
               else
                 Html.text ""

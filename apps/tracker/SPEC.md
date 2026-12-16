@@ -14,7 +14,7 @@ in the projects they lead (`projects.lead` until S6 adds `is_lead`).
 
 | Role      | Can do |
 |-----------|--------|
-| `guest`   | Read, create issues and comments, edit the title and description of issues they reported (`issue.editOwn`). Limiting reads to their own requests is S6. |
+| `guest`   | Read, create issues and comments, edit the title and description of issues they reported (`issue.editOwn`). Reads are limited to their own requests (S6); creating is limited to their projects and to project, type, title and description (S14). |
 | `viewer`  | Read, export, reports, save personal views. |
 | `member`  | Viewer plus create and edit issues, comment, bulk edit, move cards, rank. |
 | `lead`    | Member plus share views, delete issues, and manage sprints, projects and workflow of the projects they lead. |
@@ -46,9 +46,10 @@ Demo sign-in: eight people, see README. Other seeded users cannot sign in. Seed 
    server search; a cycle is refused on the field; an end the person cannot see is only counted); the triage banner
    of an untriaged issue (Accept, Close as duplicate, Decline with a reason) and the badge "Duplicate of ...";
    an epic's children table with progress by points. Not built: resolving a comment (the server has no
-   resolved state; `CommentThread.onResolve` is not wired). `ConflictResolver` for the full form is S14; PUT, bulk and the board move (a PUT) now run the same
+   resolved state; `CommentThread.onResolve` is not wired). `ConflictResolver` for the full form is S14 (built); PUT, bulk and the board move (a PUT) now run the same
    transition check as PATCH (B19)]
-5. Create issue / edit issue (forms with server errors per field, optimistic version check)  [built, S2b]
+5. Create issue / edit issue (`/issues/new`, `/issues/<KEY>/edit`)  [built, S14 (16 Dec 2026): `Klar.Form` in two columns (title, type, description; planning beside it), labels as a `MultiSelect` over the project's labels, status and start date, sprint and epic options reloaded when the project changes, 422 messages on their fields (`Spec.serverKey`), "Create and add another", `LeaveGuard` through Main, quick-create `Modal` on `c` (title and project), and on a 409 a `ConflictResolver` over base (the record as loaded), yours (the form) and theirs (`current` in the problem body, read with `Remote.extension`); "Apply resolved values" writes the choices into the form and saves on the new version. Two fast presses make one write (a submit is ignored while one is in flight, one Idempotency-Key per body). A 401 keeps the draft: Main stores it with the address and the form is filled again after sign-in. Labels are declared per language with `Spec.label`, so the error summary names fields in Norwegian. The full form needs `issue.edit`; a guest sees the request form (project, type, title, description) at `/issues/new` and the server refuses planning fields from a guest]
+   Guests (S14): the navigation is "My requests" and Settings; `/` lands on their requests; a request is untriaged; creation is limited to projects the guest is a member of.
 6. Board: Kanban by status for one project (sprint filter)
 7. Sprints: planned, active and closed with capacity versus planned points; start and close  [list, plan, start, close, create and edit built, S2b]
 8. Roadmap: timeline of epics with progress

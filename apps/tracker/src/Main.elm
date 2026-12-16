@@ -24,6 +24,7 @@ import Klar.Locale as Locale exposing (Locale)
 import Klar.Menu as Menu
 import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.Settings as Settings exposing (Settings)
+import Klar.Shortcut as Shortcut
 import Klar.SideNav as SideNav
 import Klar.Spinner as Spinner
 import Klar.Theme as Theme
@@ -36,6 +37,7 @@ import Page.Issues as Issues
 import Page.Logs as Logs
 import Page.NotFound as NotFound
 import Page.Projects as Projects
+import Page.QuickCreate as QuickCreate
 import Page.Settings as PageSettings
 import Page.SignIn as SignIn
 import Page.Sprints as Sprints
@@ -75,6 +77,9 @@ type alias Model =
     , listKeys : List String
     , notice : Maybe String
     , guard : LeaveGuard.Guard () Route
+    , draft : Maybe ( String, E.Value )
+    , quick : QuickCreate.Model
+    , shortcuts : Shortcut.State
     }
 
 
@@ -92,6 +97,9 @@ type Msg
     | IssuesMsg Issues.Msg
     | IssueMsg Issue.Msg
     | IssueFormMsg IssueForm.Msg
+    | QuickMsg QuickCreate.Msg
+    | ShortcutMsg Shortcut.Msg
+    | OpenQuick
     | ProjectsMsg Projects.Msg
     | SprintsMsg Sprints.Msg
     | BoardMsg Board.Msg
@@ -119,6 +127,7 @@ subscriptions : Model -> Sub Msg
 subscriptions model =
     Sub.batch
         [ Time.every 60000 Tick
+        , Shortcut.subscription ShortcutMsg globalShortcuts model.shortcuts
         , case ( model.route, model.pages.issue ) of
             ( IssueRoute _, Just page ) ->
                 Sub.map IssueMsg (Issue.subscriptions page)
@@ -126,6 +135,18 @@ subscriptions model =
             _ ->
                 Sub.none
         ]
+
+
+{-| The shortcuts of every page (the issue page adds its own). S15 moves them into one list.
+-}
+globalShortcuts : List (Shortcut.Shortcut Msg)
+globalShortcuts =
+    [ Shortcut.shortcut (Shortcut.char 'c') "Global" "Create an issue" OpenQuick ]
+
+
+seedOf : D.Value -> String
+seedOf flags =
+    D.decodeValue (D.field "seed" D.string) flags |> Result.withDefault "page"
 
 
 init : D.Value -> Url -> Nav.Key -> ( Model, Cmd Msg )
@@ -151,6 +172,9 @@ init flags url key =
       , listKeys = []
       , notice = Nothing
       , guard = LeaveGuard.initAt "leave-guard" key Route.parse url
+      , draft = Nothing
+      , quick = QuickCreate.init (seedOf flags ++ "-quick")
+      , shortcuts = Shortcut.init
       }
     , Cmd.batch [ Api.getIn (languageOf settings) "session" Api.sessionDecoder SessionReply, Cmd.map SignInMsg signInCmd ]
     )
@@ -230,7 +254,7 @@ enterRoute : Model -> ( Model, Cmd Msg )
 enterRoute model0 =
     let
         model =
-            { model0 | sequence = model0.sequence + 1 }
+            { model0 | sequence = model0.sequence + 1, guard = LeaveGuard.setDirty () False model0.guard }
 
         ctx =
             context model
@@ -250,10 +274,10 @@ enterRoute model0 =
             into IssueMsg (\p s -> { s | issue = Just p }) model (Issue.init ctx issueKey)
 
         NewIssueRoute ->
-            into IssueFormMsg (\p s -> { s | issueForm = Just p }) model (IssueForm.init ctx IssueForm.Create)
+            into IssueFormMsg (\p s -> { s | issueForm = Just p }) (draftTaken model) (IssueForm.init ctx IssueForm.Create (draftFor model))
 
         EditIssueRoute issueKey ->
-            into IssueFormMsg (\p s -> { s | issueForm = Just p }) model (IssueForm.init ctx (IssueForm.Edit issueKey))
+            into IssueFormMsg (\p s -> { s | issueForm = Just p }) (draftTaken model) (IssueForm.init ctx (IssueForm.Edit issueKey) (draftFor model))
 
         ProjectsRoute target ->
             into ProjectsMsg (\p s -> { s | projects = Just p }) model (Projects.init ctx target)
@@ -401,9 +425,9 @@ update msg model =
             else
                 let
                     ( next, cmd ) =
-                        signedIn session { model | route = DashboardRoute }
+                        signedIn session { model | route = Navigation.home session }
                 in
-                ( next, Cmd.batch [ cmd, Nav.replaceUrl model.key (Route.href DashboardRoute) ] )
+                ( next, Cmd.batch [ cmd, Nav.replaceUrl model.key (Route.href (Navigation.home session)) ] )
 
         SwitchedUser (Err failure) ->
             ( { model | notice = Just failure.message }, Cmd.none )
@@ -417,6 +441,40 @@ update msg model =
 
         IssueFormMsg inner ->
             step .issueForm (\p s -> { s | issueForm = Just p }) IssueFormMsg (\ctx i p -> Events.outs IssueForm.update ctx i p (Events.issueFormOuts (Settings.locale ctx.settings))) inner model
+                |> Tuple.mapFirst guardForm
+
+        QuickMsg inner ->
+            let
+                ( quick, cmd, event ) =
+                    QuickCreate.update (context model) inner model.quick
+
+                ( done, doneCmd ) =
+                    carryOut (Events.quickOuts (localeOf model) event) { model | quick = quick }
+            in
+            ( done, Cmd.batch [ Cmd.map QuickMsg cmd, doneCmd ] )
+
+        ShortcutMsg inner ->
+            let
+                ( shortcuts, fired ) =
+                    Shortcut.update globalShortcuts inner model.shortcuts
+            in
+            case fired of
+                Just next ->
+                    update next { model | shortcuts = shortcuts }
+
+                Nothing ->
+                    ( { model | shortcuts = shortcuts }, Cmd.none )
+
+        OpenQuick ->
+            if sessionOf model /= Nothing && (context model).can "issue.create" then
+                let
+                    ( quick, cmd ) =
+                        QuickCreate.open (context model) model.quick
+                in
+                ( { model | quick = quick }, Cmd.map QuickMsg cmd )
+
+            else
+                ( model, Cmd.none )
 
         ProjectsMsg inner ->
             step .projects (\p s -> { s | projects = Just p }) ProjectsMsg (\ctx i p -> Events.outs Projects.update ctx i p Events.projectsOuts) inner model
@@ -486,6 +544,39 @@ guardIssue model =
     { model | guard = LeaveGuard.setDirty () (Maybe.map Issue.isDirty model.pages.issue |> Maybe.withDefault False) model.guard }
 
 
+{-| Tell the guard whether the issue form holds unsaved work.
+-}
+guardForm : Model -> Model
+guardForm model =
+    { model | guard = LeaveGuard.setDirty () (Maybe.map IssueForm.isDirty model.pages.issueForm |> Maybe.withDefault False) model.guard }
+
+
+{-| The draft a lost session kept, when it belongs to the address now entered.
+-}
+draftFor : Model -> Maybe E.Value
+draftFor model =
+    case model.draft of
+        Just ( address, saved ) ->
+            if address == Route.href model.route then
+                Just saved
+
+            else
+                Nothing
+
+        Nothing ->
+            Nothing
+
+
+draftTaken : Model -> Model
+draftTaken model =
+    case draftFor model of
+        Just _ ->
+            { model | draft = Nothing }
+
+        Nothing ->
+            model
+
+
 {-| Run one page's update and carry out what it asks for.
 -}
 step :
@@ -525,6 +616,9 @@ carryOut requests model =
 
                 SessionEnded ->
                     ( endSession m, cmd )
+
+                KeepDraft saved ->
+                    ( { m | draft = Just ( Route.href m.route, saved ) }, cmd )
 
                 ReplaceQuery query ->
                     ( m
@@ -630,6 +724,7 @@ appView ctx model session =
         , AppShell.pageTitle (Route.title l model.route)
         , AppShell.contentMaxWidth 1600
         , AppShell.overlays (overlaysOf ctx model)
+        , AppShell.shortcuts (Shortcut.listen ShortcutMsg globalShortcuts model.shortcuts)
         , AppShell.actions
             [ UserMenu.languageButton model.settings (PageSettings.SetLocale >> SettingsMsg)
             , Button.view [ Button.ghost, Button.small, Button.onClick SignOut, Button.settings model.settings ] (Copy.signOut l)
@@ -705,7 +800,9 @@ pageOr page toHtml =
 
 overlaysOf : Context -> Model -> List (Overlay Msg)
 overlaysOf ctx model =
-    LeaveGuard.view GuardMsg [ LeaveGuard.settings ctx.settings ] model.guard :: pageOverlays ctx model
+    LeaveGuard.view GuardMsg [ LeaveGuard.settings ctx.settings ] model.guard
+        :: Overlay.map QuickMsg (QuickCreate.overlay ctx model.quick)
+        :: pageOverlays ctx model
 
 
 pageOverlays : Context -> Model -> List (Overlay Msg)

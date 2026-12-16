@@ -18,6 +18,7 @@ import Api exposing (Failure, Issue, Page, Project, ProjectDetail, Sprint, User)
 import Api.Issues exposing (Summary)
 import Context exposing (Context, Out(..))
 import Copy
+import Copy.IssueForm as CopyForm
 import Copy.Issues as Text
 import Dict exposing (Dict)
 import Html exposing (Html)
@@ -526,11 +527,11 @@ view ctx model =
     in
     Layout.stack [ Layout.gap 4 ]
         [ PageHeader.view
-            [ PageHeader.title (Copy.backlog l)
-            , PageHeader.subtitle (Copy.backlogHint l)
+            [ PageHeader.title (guestOr ctx (CopyForm.myRequests l) (Copy.backlog l))
+            , PageHeader.subtitle (guestOr ctx (CopyForm.myRequestsHint l) (Copy.backlogHint l))
             , PageHeader.actions
                 (if ctx.can "issue.create" then
-                    [ Button.view [ Button.primary, Button.id "new-issue", Button.href (Link.internal "/issues/new"), Button.settings ctx.settings ] (Copy.newIssue l) ]
+                    [ Button.view [ Button.primary, Button.id "new-issue", Button.href (Link.internal "/issues/new"), Button.settings ctx.settings ] (guestOr ctx (CopyForm.newRequest l) (Copy.newIssue l)) ]
 
                  else
                     []
@@ -618,3 +619,14 @@ issueTable ctx model =
                )
         )
         model.list
+
+
+{-| A guest sees the page as their own requests: the server shows them nothing else.
+-}
+guestOr : Context -> String -> String -> String
+guestOr ctx guest team =
+    if ctx.can "issue.edit" then
+        team
+
+    else
+        guest

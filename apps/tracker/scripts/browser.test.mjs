@@ -58,9 +58,8 @@ test('C1 sign in: a wrong password stays on the form, the right one opens the ap
 const routeSource = fs.readFileSync(new URL('../tests/RouteTest.elm', import.meta.url), 'utf8');
 const routePaths = [...routeSource.split('-- ROUTES-BEGIN')[1].split('-- ROUTES-END')[0].matchAll(/\( "(\/[^"]*)"/g)].map(m => m[1]);
 
-// Forms that S14 and S19 port: they open, but the sweep's accessibility checks wait for them
-// (S4 found a hidden submit button without a name and a duplicate id "issue-status").
-const formsUntilPorted = new Set(['/issues/new', '/issues/KEY/edit']);
+// Forms still to be ported (S19 ports the sprint form); the issue forms pass the sweep since S14.
+const formsUntilPorted = new Set([]);
 
 // A dark page: the first visible background behind the heading is dark.
 const darkBackground = `(() => {
@@ -186,6 +185,14 @@ test('C9 Norwegian: the switch reaches navigation, headings and messages, and su
   await see(page, 'Sprinter');
   await see(page, 'Oppdatert');
   assert.deepEqual(problems(page, expectedRefusals), []);
+
+  // The error summary of an empty issue form names its fields in Norwegian (S14).
+  await goto(page, server.url + '/issues/new');
+  await page.wait('!!document.querySelector("#issue-save")', 'the issue form');
+  await page.click('#issue-save');
+  await see(page, 'Tittel');
+  await see(page, 'Prosjekt');
+  assert.ok(!(await page.evaluate('document.querySelector("#issue-form").innerText')).includes('Title'), 'no English field name in the summary');
 
   await goto(page, server.url + '/settings');
   await page.click('button', 'English');
@@ -352,4 +359,135 @@ test('C4d the default sort shows on the Updated column and stays out of the addr
   assert.ok(!(await page.evaluate('location.search')).includes('sort='), 'the default sort stays out of the address');
   await page.click('th button, [role=columnheader] button', 'Priority');
   await page.wait('location.search.includes("sort=")', 'a chosen sort in the address');
+});
+
+// ---- S14: the issue forms (C5 create, C6 conflict, C7 one write, C13 session ended)
+async function freshSession() {
+  await page.send('Network.clearBrowserCookies');
+  await goto(page, server.url + '/');
+  await page.wait('!!document.querySelector("#login-email")', 'the sign-in form');
+}
+
+// Opens a select of the form and takes the first option whose text matches.
+async function pick(selector, pattern) {
+  await page.click(selector);
+  await page.wait(`Array.from(document.querySelectorAll('[role=option]')).some(e => ${pattern}.test(e.textContent))`, `an option like ${pattern}`);
+  await page.evaluate(`Array.from(document.querySelectorAll('[role=option]')).find(e => ${pattern}.test(e.textContent)).setAttribute('data-hit', 'now')`);
+  await page.click('[data-hit="now"]');
+  await page.wait('!document.querySelector("[role=option]")', 'the list to close');
+}
+
+const issuesWithTitle = async (cookie, title) => (await api(server.url, cookie, 'GET', `/api/issues?q=${encodeURIComponent(title)}&pageSize=50`)).body;
+const olaPerson = { email: 'ola@northwind.test', password: 'tracker-member-2' };
+
+test('C5 create: an empty form names its problems, a server-only rule lands on its field, a good form saves', { timeout: 150000 }, async () => {
+  const cookie = await apiSignIn(server.url, people.mia);
+  await freshSession();
+  await signIn(page, server.url, people.mia);
+  await goto(page, server.url + '/issues/new');
+  await page.wait('!!document.querySelector("#issue-save")', 'the issue form');
+  await page.click('#issue-save');
+  await page.wait('document.querySelector("#issue-form").innerText.includes("The form has 2 errors")', 'the summary');
+  assert.equal(await page.evaluate('location.pathname'), '/issues/new', 'no navigation on an empty form');
+  assert.ok((await page.evaluate('document.querySelector("#issue-form").innerText')).includes('Title: Required'), 'the summary names the title');
+  assert.equal((await issuesWithTitle(cookie, 'C5')).total, 0);
+
+  await pick('#issue-project', /^WEB/);
+  await page.text('#issue-title', 'C5 Nordlys AS');
+  // The server's rule: an epic has no parent. Only the server knows it, and it lands on the parent field.
+  await page.click('#issue-type-group label', 'Epic');
+  await pick('#issue-parent-epic', /^WEB-\d+/);
+  await page.click('#issue-save');
+  await page.wait('document.body.innerText.includes("An epic cannot have a parent.")', 'the server message on the field');
+  assert.equal(await page.evaluate('location.pathname'), '/issues/new', 'still on the form');
+  assert.equal((await issuesWithTitle(cookie, 'C5 Nordlys')).total, 0, 'a refused create writes nothing');
+
+  await page.click('#issue-type-group label', 'Task');
+  await page.click('#issue-save');
+  await page.wait('/^\\/issues\\/WEB-\\d+$/.test(location.pathname)', 'the new issue page');
+  await see(page, 'C5 Nordlys AS');
+  const made = await issuesWithTitle(cookie, 'C5 Nordlys');
+  assert.equal(made.total, 1);
+  assert.equal(made.items[0].type, 'task');
+  assert.ok(made.items[0].parentId, 'the parent epic stays when the type changes back to a task');
+  assert.deepEqual(problems(page, /status of (40[13]|422)|Failed to load resource/), []);
+});
+
+test('C7 one write: two fast presses on Save create one issue', { timeout: 120000 }, async () => {
+  const cookie = await apiSignIn(server.url, people.mia);
+  await freshSession();
+  await signIn(page, server.url, people.mia);
+  await goto(page, server.url + '/issues/new');
+  await page.wait('!!document.querySelector("#issue-save")', 'the issue form');
+  await pick('#issue-project', /^WEB/);
+  await page.text('#issue-title', 'C7 once');
+  await page.evaluate('(() => { const b = document.querySelector("#issue-save"); b.click(); b.click(); })()');
+  await page.wait('/^\\/issues\\/WEB-\\d+$/.test(location.pathname)', 'the new issue page');
+  assert.equal((await issuesWithTitle(cookie, 'C7 once')).total, 1, 'two presses, one issue');
+
+  // Enter twice in the title does the same.
+  await goto(page, server.url + '/issues/new');
+  await page.wait('!!document.querySelector("#issue-save")', 'the issue form');
+  await pick('#issue-project', /^WEB/);
+  await page.text('#issue-title', 'C7 enter');
+  await page.key('Enter');
+  await page.key('Enter');
+  await page.wait('/^\\/issues\\/WEB-\\d+$/.test(location.pathname)', 'the issue page');
+  assert.equal((await issuesWithTitle(cookie, 'C7 enter')).total, 1, 'two Enters, one issue');
+  assert.deepEqual(problems(page, /status of (40[13]|422)|Failed to load resource/), []);
+});
+
+test('C6 conflict: a change made meanwhile opens the three-way view; resolving saves the merged values', { timeout: 150000 }, async () => {
+  const cookie = await apiSignIn(server.url, people.mia);
+  const web = (await api(server.url, cookie, 'GET', '/api/projects')).body.items.find(p => p.key === 'WEB').id;
+  const made = (await api(server.url, cookie, 'POST', '/api/issues', { projectId: web, title: 'C6 base', description: 'one' })).body;
+  await freshSession();
+  await signIn(page, server.url, people.mia);
+  await goto(page, `${server.url}/issues/${made.key}/edit`);
+  await page.wait('!!document.querySelector("#issue-title") && document.querySelector("#issue-title").value === "C6 base"', 'the form filled');
+  // Ola changes the title and the priority meanwhile (through the API).
+  const ola = await apiSignIn(server.url, olaPerson);
+  const meanwhile = await api(server.url, ola, 'PATCH', `/api/issues/${made.id}`, { version: 1, set: { title: 'C6 theirs', priority: 'high' } });
+  assert.equal(meanwhile.status, 200);
+
+  await page.text('#issue-title', 'C6 mine');
+  await page.click('#issue-save');
+  await page.wait('!!document.querySelector("#issue-conflict-view")', 'the conflict view');
+  await see(page, 'Someone else changed this issue');
+  const view = await page.evaluate('document.querySelector("#issue-conflict-view").innerText');
+  for (const text of ['C6 base', 'C6 mine', 'C6 theirs']) assert.ok(view.includes(text), `the view shows ${text}`);
+  assert.equal((await api(server.url, cookie, 'GET', `/api/issues/${made.id}`)).body.title, 'C6 theirs', 'nothing was written by the refused save');
+  await page.click('#issue-conflict-view button', 'Use all yours');
+  await page.click('#issue-conflict-view button', 'Apply resolved values');
+  await page.wait('/^\\/issues\\/WEB-\\d+$/.test(location.pathname)', 'the saved issue page');
+  const after = (await api(server.url, cookie, 'GET', `/api/issues/${made.id}`)).body;
+  assert.equal(after.title, 'C6 mine', 'my title won');
+  assert.equal(after.priority, 'high', 'the change of the other person that did not collide stays');
+  assert.equal(after.version, 3);
+  assert.deepEqual(problems(page, /status of (40[13]|409|422)|Failed to load resource/), []);
+});
+
+test('C13 session ended: the next save shows sign-in, and after it the same page has the draft', { timeout: 150000 }, async () => {
+  const cookie = await apiSignIn(server.url, people.mia);
+  await freshSession();
+  await signIn(page, server.url, people.mia);
+  await goto(page, server.url + '/issues/new');
+  await page.wait('!!document.querySelector("#issue-save")', 'the issue form');
+  await pick('#issue-project', /^WEB/);
+  await page.text('#issue-title', 'C13 draft survives');
+  await page.text('#issue-description', 'Written before the session ended.');
+  await page.send('Network.clearBrowserCookies');
+  await page.click('#issue-save');
+  await page.wait('!!document.querySelector("#login-email")', 'the sign-in form');
+  assert.equal(await page.evaluate('location.pathname'), '/issues/new', 'the address stays');
+  await signInAgain(people.mia);
+  await page.wait('!!document.querySelector("#issue-title")', 'the form again');
+  await page.wait('document.querySelector("#issue-title").value === "C13 draft survives"', 'the draft title');
+  assert.equal(await page.evaluate('document.querySelector("#issue-description").value'), 'Written before the session ended.');
+  await see(page, 'Your unsaved draft is back.');
+  assert.equal((await issuesWithTitle(cookie, 'C13 draft')).total, 0, 'nothing was saved while signed out');
+  await page.click('#issue-save');
+  await page.wait('/^\\/issues\\/WEB-\\d+$/.test(location.pathname)', 'the saved issue');
+  assert.equal((await issuesWithTitle(cookie, 'C13 draft')).total, 1);
+  assert.deepEqual(problems(page, /status of (40[13])|Failed to load resource/), []);
 });

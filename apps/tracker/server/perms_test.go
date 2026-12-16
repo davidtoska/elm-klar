@@ -142,7 +142,7 @@ func TestPermissionTable(t *testing.T) {
 func TestEditOwnIsLimitedToTheReportersText(t *testing.T) {
 	a := newApp(t, 50)
 	guest := a.as(roleGuest)
-	made := a.send(guest, "POST", "/api/issues", map[string]any{"projectId": 1, "title": "From a guest"})
+	made := a.send(guest, "POST", "/api/issues", map[string]any{"projectId": a.projectID("SUP"), "title": "From a guest"}) // a guest writes only where they are a member
 	expect(t, made, 201)
 	m := made.obj(t)
 	path := fmt.Sprintf("/api/issues/%d", int64(m["id"].(float64)))

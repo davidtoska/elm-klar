@@ -4,6 +4,7 @@ module Events exposing
     , issueFormOuts
     , outs
     , projectsOuts
+    , quickOuts
     , sprintsOuts
     )
 
@@ -13,10 +14,12 @@ the requests every page makes of Main (`Context.Out`).
 
 import Context exposing (Context, Out(..))
 import Copy
+import Copy.IssueForm as CopyForm
 import Klar.Locale exposing (Locale)
 import Page.Board as Board
 import Page.IssueForm as IssueForm
 import Page.Projects as Projects
+import Page.QuickCreate as QuickCreate
 import Page.Sprints as Sprints
 import Route exposing (ProjectsTarget(..), Route(..), SprintsTarget(..))
 
@@ -44,7 +47,23 @@ issueFormOuts l event =
         Just (IssueForm.Saved detail) ->
             [ Notify (Copy.save l ++ ": " ++ detail.issue.key), Go (IssueRoute detail.issue.key) ]
 
-        Just IssueForm.Expired ->
+        Just (IssueForm.SavedAnother detail) ->
+            [ Notify (CopyForm.created l detail.issue.key) ]
+
+        Just (IssueForm.Expired draft) ->
+            [ KeepDraft draft, SessionEnded ]
+
+        Nothing ->
+            []
+
+
+quickOuts : Locale -> Maybe QuickCreate.Event -> List Out
+quickOuts l event =
+    case event of
+        Just (QuickCreate.Created detail) ->
+            [ Notify (CopyForm.created l detail.issue.key), Go (IssueRoute detail.issue.key) ]
+
+        Just QuickCreate.Expired ->
             [ SessionEnded ]
 
         Nothing ->

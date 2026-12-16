@@ -60,7 +60,7 @@ not yet been driven in a browser (S3 forms, projects and sprints included).
    issue, `Select.setValue (Just status)` is called on a state that may not have seen the
    options yet. To check in the browser that the label renders on first paint.
 
-7. **Form labels are not localized.** `Spec.text "Title"` fixes the label (and the summary
+7. **Form labels are not localized.** (fixed: `Spec.label (\locale -> ...)` gives a label per language; S14 declares every field of the issue form with it, and the summary and the controls follow the locale. The text below is the old finding.) `Spec.text "Title"` fixes the label (and the summary
    text) in the declaration, a constant. Where: `Klar.Form.Spec`. Workaround: every control
    gets the translated label as an attribute (`TextInput.label (Copy.title l)`); the summary
    and the "Required" texts follow the `Locale` given to `Form.bind`, but the label of a
@@ -214,3 +214,12 @@ KLAR-GO GAP list (all in `server/klar_gaps.go` unless noted, marked `// KLAR-GO 
 - A handler cannot see whether a body was sent (close sprint reads `Content-Length`).
 - A `List` sort has one direction for all columns, so the sprint order negates the date (`-julianday`).
 Wording changes: the 422 message and the 403 text of `Require` are klar's.
+
+## S14: the issue forms, the conflict flow, guests
+
+- The plan said "the form is built by a function of the locale". `Klar.Form.Spec` says never to declare a `Locale -> Form` and offers `Spec.label`; the form is one constant and the language change needs no rebuild (FINDINGS entry 7 is answered by it).
+- `Form.textInput` and the other controls ignore a label attribute passed at draw time (the declared label is the one shown); the old code passed `TextInput.label` in vain.
+- `TextInput.autofocus` on the title made the first click on the project select (above it) blur the title; its "Required" and the summary appeared above at once, the layout moved between mouse press and release and the click was lost. The title no longer autofocuses (a user-visible jump of the page that a library component causes: the summary should reserve its space or wait for a submit; library request, low).
+- The `ConflictResolver` works well with `fieldWith` for choices and dates and `resolvedValue` on apply; "Use all yours" / "Use all theirs" and the automatic result for a field only one side changed are exactly what a form needs. It shows only the fields that differ.
+- A server bug found by the guest test: `POST /api/issues` accepted any project id from a guest (and a private project from a non-member). It now answers like a missing project, and a guest may send only project, type, title and description. `TestEditOwnIsLimitedToTheReportersText` assumed the old behaviour and now writes into SUP.
+- The global shortcut `c` lives in `Main.globalShortcuts` until S15's one list; `Modal.open ""` is used (no opener button exists for a key), marked with a klar-lint "verified" line.

@@ -7,6 +7,7 @@ a page never keeps it.
 -}
 
 import Api exposing (Session)
+import Json.Encode as E
 import Klar.Settings exposing (Settings)
 import Route exposing (Route)
 
@@ -23,13 +24,14 @@ type alias Context =
     }
 
 
-{-| What a page asks Main to do: show a toast, go to an address, write the query of the list into the address, or leave the session.
+{-| What a page asks Main to do: show a toast, go to an address, write the query of the list into the address, keep a form's draft across a sign-in, or leave the session.
 -}
 type Out
     = Notify String
     | Go Route
     | SessionEnded
     | ReplaceQuery String
+    | KeepDraft E.Value
 
 
 make : Settings -> Maybe Session -> String -> String -> Context

@@ -1,10 +1,11 @@
-module Navigation exposing (Entry(..), entries, entryOf, routeAllowed)
+module Navigation exposing (Entry(..), entries, entryOf, home, routeAllowed)
 
 {-| The side navigation: which entry a route belongs to, and which routes a person may open.
 -}
 
 import Api exposing (Session)
 import Copy
+import Copy.IssueForm as CopyForm
 import CopyReports
 import Klar.Icon as Icon
 import Klar.Ids as Ids exposing (Ids)
@@ -102,11 +103,21 @@ entries : Locale -> Session -> List (SideNav.Entry Entry msg)
 entries l session =
     [ SideNav.section "Tracker"
         (List.filterMap identity
-            [ Just (item EntryDashboard (CopyReports.dashboardTitle l) "/dashboard" Icon.list)
-            , Just (item EntryBacklog (Copy.backlog l) "/issues" Icon.list)
-            , Just (item EntryBoard (CopyReports.boardTitle l) "/board" Icon.list)
-            , Just (item EntryProjects (Copy.projects l) "/projects" Icon.list)
-            , Just (item EntrySprints (Copy.sprints l) "/sprints" Icon.list)
+            [ whenTeam session (item EntryDashboard (CopyReports.dashboardTitle l) "/dashboard" Icon.list)
+            , Just
+                (item EntryBacklog
+                    (if isGuest session then
+                        CopyForm.myRequests l
+
+                     else
+                        Copy.backlog l
+                    )
+                    "/issues"
+                    Icon.list
+                )
+            , whenTeam session (item EntryBoard (CopyReports.boardTitle l) "/board" Icon.list)
+            , whenTeam session (item EntryProjects (Copy.projects l) "/projects" Icon.list)
+            , whenTeam session (item EntrySprints (Copy.sprints l) "/sprints" Icon.list)
             , whenCan "report.read" session (item EntryActivity (CopyReports.activityTitle l) "/activity" Icon.list)
             , whenCan "audit.read" session (item EntryAudit (CopyReports.auditTitle l) "/audit" Icon.list)
             , Just (item EntrySettings (Copy.settings l) "/settings" Icon.settings)
@@ -118,6 +129,33 @@ entries l session =
 item : Entry -> String -> String -> Icon.Icon -> SideNav.Entry Entry msg
 item key label href icon =
     SideNav.item keys { key = key, label = label, href = href } |> SideNav.withIcon icon
+
+
+isGuest : Session -> Bool
+isGuest session =
+    session.user.role == "guest"
+
+
+{-| A customer sees their requests and their settings, not the team's dashboard, board, projects and sprints.
+-}
+whenTeam : Session -> a -> Maybe a
+whenTeam session value =
+    if isGuest session then
+        Nothing
+
+    else
+        Just value
+
+
+{-| Where a person lands: the team on the dashboard, a customer on their requests.
+-}
+home : Session -> Route
+home session =
+    if isGuest session then
+        BacklogRoute
+
+    else
+        DashboardRoute
 
 
 whenCan : String -> Session -> a -> Maybe a
@@ -135,6 +173,18 @@ decides where to land after a switch of demo user.
 routeAllowed : Session -> Route -> Bool
 routeAllowed session route =
     case route of
+        DashboardRoute ->
+            not (isGuest session)
+
+        BoardRoute ->
+            not (isGuest session)
+
+        ProjectsRoute _ ->
+            not (isGuest session)
+
+        SprintsRoute _ ->
+            not (isGuest session)
+
         AuditRoute ->
             Api.can "audit.read" session
 

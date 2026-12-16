@@ -349,3 +349,67 @@ test('the thread at scale: WEB-8 pages its 250 comments, WEB-9 draws its 40-line
   }
   assert.deepEqual(problems(page, refusals), []);
 });
+
+// ---- S14: guests and the quick-create dialog
+test('J12 guest: Gus sees only his own requests, writes one (it is untriaged), cannot open WEB or Hanne\'s request, and the API refuses a status change', { timeout: 180000 }, async () => {
+  await freshSession();
+  await signIn(page, server.url, people.gus);
+  const gus = await apiSignIn(server.url, people.gus);
+  const ada = await apiSignIn(server.url, people.ada);
+  await page.wait('document.querySelector("h1").innerText.includes("My requests")', 'the home of a guest');
+  const navigation = await page.evaluate('document.querySelector("nav").innerText');
+  for (const hidden of ['Dashboard', 'Board', 'Projects', 'Sprints']) assert.ok(!navigation.includes(hidden), `a guest's navigation has no ${hidden}`);
+  assert.ok(navigation.includes('My requests'));
+  const mine = (await api(server.url, gus, 'GET', '/api/issues?pageSize=200')).body;
+  assert.ok(mine.total > 0 && mine.items.every(i => i.projectKey === 'SUP'));
+  const everyone = (await api(server.url, ada, 'GET', '/api/issues?project=SUP&pageSize=200')).body.items;
+  const theirs = everyone.find(i => !mine.items.some(m => m.id === i.id));
+  assert.ok(theirs, 'another customer has a request in SUP');
+  await page.wait(`document.body.innerText.includes(${JSON.stringify(mine.items[0].key)})`, 'his own request in the list');
+  assert.ok(!(await page.evaluate('document.body.innerText')).includes(theirs.key), 'no one else\'s request in the list');
+
+  await page.click('#new-issue');
+  await page.wait('!!document.querySelector("#issue-save")', 'the request form');
+  await see(page, 'New request');
+  assert.equal(await page.evaluate('!!document.querySelector("#issue-status, #issue-assignee, #issue-sprint")'), false, 'no planning fields for a guest');
+  await page.text('#issue-title', 'J12 my printer is down');
+  await page.text('#issue-description', 'It prints blank pages.');
+  await page.click('#issue-save');
+  await page.wait('/^\\/issues\\/SUP-\\d+$/.test(location.pathname)', 'the new request');
+  const created = (await api(server.url, gus, 'GET', '/api/issues?q=J12&pageSize=10')).body;
+  assert.equal(created.total, 1);
+  const detail = (await api(server.url, gus, 'GET', `/api/issues/${created.items[0].id}`)).body;
+  assert.equal(detail.untriaged, true, 'a guest\'s request waits for triage');
+  assert.equal(detail.reporterName, 'Gus Fjeld');
+
+  await goto(page, `${server.url}/issues/WEB-1`);
+  await page.wait('document.body.innerText.includes("find that")', 'Not found for a WEB issue');
+  await goto(page, `${server.url}/issues/${theirs.key}`);
+  await page.wait('document.body.innerText.includes("find that")', 'Not found for another customer\'s request');
+  const refused = await api(server.url, gus, 'PATCH', `/api/issues/${detail.id}`, { version: detail.version, set: { status: 'todo' } });
+  assert.equal(refused.status, 403, 'a guest cannot change the status of their own request');
+  const planned = await api(server.url, gus, 'POST', '/api/issues', { projectId: detail.projectId, title: 'J12 urgent', priority: 'urgent' });
+  assert.equal(planned.status, 403, 'a guest cannot plan a request');
+  assert.deepEqual(problems(page, /status of (40[134]|403)|Failed to load resource/), []);
+});
+
+test('quick create: c opens the dialog from any page, Enter creates the issue and opens it; c typed in a field opens nothing', { timeout: 120000 }, async () => {
+  await freshSession();
+  await signIn(page, server.url, people.mia);
+  const cookie = await apiSignIn(server.url, people.mia);
+  await goto(page, `${server.url}/projects`);
+  await page.wait('!!document.querySelector("h1")', 'a page');
+  await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'c', text: 'c', unmodifiedText: 'c', windowsVirtualKeyCode: 67 });
+  await page.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'c', windowsVirtualKeyCode: 67 });
+  await page.wait('!!document.querySelector("#quick-title")', 'the quick-create dialog');
+  await page.text('#quick-title', 'Quick c typed inside');
+  assert.equal(await page.evaluate('document.querySelector("#quick-title").value'), 'Quick c typed inside', 'the letter c typed in the field stays text');
+  await page.click('#quick-project');
+  await page.click('[role=option]', 'WEB · Web Platform');
+  await page.click('#quick-create');
+  await page.wait('/^\\/issues\\/WEB-\\d+$/.test(location.pathname)', 'the created issue');
+  const made = (await api(server.url, cookie, 'GET', '/api/issues?q=Quick+c+typed&pageSize=5')).body;
+  assert.equal(made.total, 1);
+  assert.equal(made.items[0].projectKey, 'WEB');
+  assert.deepEqual(problems(page, refusals), []);
+});

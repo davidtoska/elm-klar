@@ -398,12 +398,18 @@ func (s *Server) createIssue(c *Ctx) (any, error) {
 	if p.Version.Set {
 		return nil, c.Invalid("version", "A new issue has no version.", "En ny sak har ingen versjon.")
 	}
+	if c.User.Role == roleGuest && (p.Status.Set || p.Priority.Set || p.Estimate.Set || p.Assignee.Set || p.Sprint.Set || p.Parent.Set || p.Labels.Set || p.StartDate.Set || p.DueDate.Set) {
+		// A customer writes a request: project, type, title and description. Planning is the team's.
+		return nil, c.Require("issue.edit")
+	}
 	if !p.Project.Set || p.Project.Null {
 		return nil, c.Invalid("projectId", "Choose a project.", "Velg et prosjekt.")
 	}
 	var n int
 	var key string
-	err := c.DB.QueryRow(`SELECT next_number,key FROM projects WHERE id=? AND archived=0`, p.Project.Value).Scan(&n, &key)
+	// A project the caller cannot see (a private one, or any but a guest's own) answers like a missing one.
+	vis, visArgs := visibleProjects(c, "p")
+	err := c.DB.QueryRow(`SELECT next_number,key FROM projects p WHERE p.id=? AND p.archived=0 AND `+vis, append([]any{p.Project.Value}, visArgs...)...).Scan(&n, &key)
 	if err != nil {
 		return nil, c.Invalid("projectId", "That project does not exist or is archived.", "Prosjektet finnes ikke eller er arkivert.")
 	}

@@ -163,7 +163,20 @@ func TestTriageActions(t *testing.T) {
 	for _, id := range []int{4, 5, 6} {
 		a.store.db.Exec(`UPDATE issues SET triaged_at='' WHERE id=?`, id)
 	}
+	untriaged := func(id int) bool {
+		var d IssueDetail
+		r := a.get(mia, fmt.Sprintf("/api/issues/%d", id))
+		expect(t, r, 200)
+		r.into(t, &d)
+		return d.Untriaged
+	}
+	if !untriaged(4) || !untriaged(5) || !untriaged(6) {
+		t.Fatal("issues with no triage stamp must answer untriaged: true")
+	}
 	expect(t, a.send(mia, "POST", "/api/issues/4/triage", map[string]any{"action": "accept"}), 200)
+	if untriaged(4) || !untriaged(5) {
+		t.Fatal("accepting issue 4 must clear its untriaged flag and leave issue 5 alone")
+	}
 	expect(t, a.send(mia, "POST", "/api/issues/4/triage", map[string]any{"action": "accept"}), 409)
 	expect(t, a.send(mia, "POST", "/api/issues/5/triage", map[string]any{"action": "decline"}), 422)
 	expect(t, a.send(mia, "POST", "/api/issues/5/triage", map[string]any{"action": "decline", "comment": "Out of scope"}), 200)
@@ -176,6 +189,9 @@ func TestTriageActions(t *testing.T) {
 	_ = a.store.db.QueryRow(`SELECT resolution FROM issues WHERE id=6`).Scan(&res)
 	if res != "duplicate" || a.count(`SELECT count(*) FROM issues WHERE id IN (4,5,6) AND triaged_at=''`) != 0 {
 		t.Fatalf("duplicate resolution %q", res)
+	}
+	if untriaged(5) || untriaged(6) {
+		t.Fatal("decline and duplicate must clear the untriaged flag")
 	}
 }
 
