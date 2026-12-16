@@ -6,6 +6,7 @@ module Page.Issues exposing
     , overlays
     , update
     , view
+    , visibleKeys
     )
 
 {-| All issues: a `ServerList` with the filter bar, the totals line of the same filters and
@@ -77,6 +78,13 @@ type Msg
 addressChanged : String -> Msg
 addressChanged =
     AddressChanged
+
+
+{-| The keys of the rows on the screen, in order: the issue page's `[` and `]` walk them (`ListContext`).
+-}
+visibleKeys : Model -> List String
+visibleKeys model =
+    ServerList.rows model.list |> Remote.toMaybe |> Maybe.map (List.map .key) |> Maybe.withDefault []
 
 
 init : Context -> ( Model, Cmd Msg, List Out )

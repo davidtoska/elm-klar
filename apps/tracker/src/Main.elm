@@ -71,6 +71,7 @@ type alias Model =
     , userMenu : Menu.State
     , sequence : Int
     , pages : Pages
+    , listKeys : List String
     , notice : Maybe String
     }
 
@@ -143,6 +144,7 @@ init flags url key =
       , userMenu = Menu.init "user-menu"
       , sequence = 0
       , pages = Pages.none
+      , listKeys = []
       , notice = Nothing
       }
     , Cmd.batch [ Api.getIn (languageOf settings) "session" Api.sessionDecoder SessionReply, Cmd.map SignInMsg signInCmd ]
@@ -173,7 +175,27 @@ sessionOf model =
 -}
 context : Model -> Context
 context model =
-    Context.make model.settings (sessionOf model) (model.seed ++ "-p" ++ String.fromInt model.sequence ++ "-") model.query
+    let
+        made =
+            Context.make model.settings (sessionOf model) (model.seed ++ "-p" ++ String.fromInt model.sequence ++ "-") model.query
+    in
+    { made | listKeys = model.listKeys }
+
+
+{-| The list the person came from, kept while issues are opened one after the other (`[` and `]`
+walk it); any other move forgets it.
+-}
+listKeysAfter : Model -> Route -> List String
+listKeysAfter model target =
+    case ( model.route, target ) of
+        ( BacklogRoute, IssueRoute _ ) ->
+            Maybe.map Issues.visibleKeys model.pages.issues |> Maybe.withDefault []
+
+        ( IssueRoute _, IssueRoute _ ) ->
+            model.listKeys
+
+        _ ->
+            []
 
 
 clearPages : Model -> Model
@@ -274,7 +296,7 @@ update msg model =
                 Just url ->
                     let
                         moved =
-                            withNav { model | route = Route.parse url, query = Maybe.withDefault "" url.query, shell = shell }
+                            withNav { model | route = Route.parse url, query = Maybe.withDefault "" url.query, shell = shell, listKeys = listKeysAfter model (Route.parse url) }
 
                         ( entered, enterCmd ) =
                             if sessionOf model == Nothing then

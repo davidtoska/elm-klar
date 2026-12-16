@@ -126,6 +126,9 @@ export async function signIn(page, url, person) {
   await page.click('input[type=password]');
   await page.send('Input.insertText', { text: person.password });
   await page.click('#sign-in');
+  // The click only starts the POST: a navigation right after it would abort the request, the cookie
+  // would never arrive and the next page would show the form again (the J3 timeouts under load).
+  await page.wait('!document.querySelector("#login-email") && !!document.querySelector("h1")', 'the app after sign-in');
 }
 
 // The checks of COMMON 2.8 that can be made from the page itself; a list of problems, empty when clean.

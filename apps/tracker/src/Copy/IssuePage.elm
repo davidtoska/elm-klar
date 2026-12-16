@@ -3,6 +3,7 @@ module Copy.IssuePage exposing
     , blockedAlert
     , conflictBody
     , conflictTitle
+    , crumbsLabel
     , descriptionEdit
     , details
     , historyLabel
@@ -74,6 +75,11 @@ details l =
 titleLabel : Locale -> String
 titleLabel l =
     pick l "Title" "Tittel"
+
+
+crumbsLabel : Locale -> String
+crumbsLabel l =
+    pick l "Where this issue sits" "Hvor saken ligger"
 
 
 historyLabel : Locale -> String

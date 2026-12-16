@@ -135,6 +135,22 @@ test('title states: an edit while offline fails with Try again, and goes through
   assert.equal((await api(server.url, cookie, 'GET', `/api/issues/${issue.id}`)).body.title, 'Title states, edited');
 });
 
+test('list context: ] and [ walk the issues of the list the page was opened from, and the breadcrumbs name the way back', { timeout: 120000 }, async () => {
+  await signIn(page, server.url, people.mia);
+  await goto(page, server.url + '/issues');
+  await page.wait('document.querySelectorAll("a[href^=\'/issues/\']").length >= 3', 'the list rows');
+  const keys = await page.evaluate(`Array.from(new Set(Array.from(document.querySelectorAll("a[href^='/issues/']")).map(a => a.getAttribute('href').replace('/issues/', '')).filter(k => /^[A-Z]+-[0-9]+$/.test(k))))`);
+  assert.ok(keys.length >= 3, `keys: ${keys}`);
+  await page.click(`a[href='/issues/${keys[0]}']`);
+  await page.wait(`!!document.querySelector("h1") && document.querySelector("h1").innerText.includes(${JSON.stringify(keys[0])}) && !!document.querySelector("#issue-status")`, 'the first issue');
+  assert.ok(await page.evaluate(`!!document.querySelector('nav[aria-label] a[href="/issues"]')`), 'breadcrumbs link back to the list');
+  await page.key(']');
+  await page.wait(`document.querySelector("h1").innerText.includes(${JSON.stringify(keys[1])})`, 'the next issue after ]');
+  await page.key('[');
+  await page.wait(`document.querySelector("h1").innerText.includes(${JSON.stringify(keys[0])})`, 'the first issue again after [');
+  assert.deepEqual(problems(page, refusals), []);
+});
+
 test('C8 roles on the issue page: the viewer sees controls disabled with the permission named, and the API says 403', { timeout: 120000 }, async () => {
   const { issue } = await newIssue('C8 read only');
   // Signed out whatever the earlier case left on the page: drop the session cookie and reload.

@@ -12,126 +12,46 @@ module Page.Issue exposing
 the control shows the new value and a small "Saving", a failure puts the old value back and says
 why under the control with Retry. The server merges two people's changes to different fields and
 answers 409 for the same field; a changed description opens the conflict view with a diff.
+
+This module holds the state and the updates; the model and messages are in `Page.Issue.Types`
+and the screen is in `Page.Issue.View`.
+
 -}
 
-import Api exposing (Activity, Comment, Failure, IssueDetail, Page, User)
+import Api exposing (Failure, IssueDetail)
 import Api.Issues
 import Browser.Dom as Dom
 import Context exposing (Context, Out(..))
 import Copy
-import Copy.Activity
 import Copy.IssuePage as IP
-import Dict exposing (Dict)
+import Dict
 import Html exposing (Html)
 import Json.Encode as E
-import Klar.Alert as Alert
-import Klar.Badge as Badge
-import Klar.Button as Button
-import Klar.Card as Card
-import Klar.DescriptionList as DescriptionList
-import Klar.Diff as Diff
 import Klar.InlineEdit as InlineEdit
-import Klar.Layout as Layout
-import Klar.Link as Link
-import Klar.Markdown as Markdown
 import Klar.MarkdownEditor as MarkdownEditor
 import Klar.Modal as Modal
-import Klar.Overlay as Overlay exposing (Overlay)
-import Klar.PageHeader as PageHeader
-import Klar.Remote as Remote exposing (Remote)
-import Klar.RemoteView as RemoteView
+import Klar.Overlay exposing (Overlay)
+import Klar.Remote as Remote
 import Klar.Select as Select
-import Klar.Settings as Settings exposing (Settings)
-import Klar.Shortcut as Shortcut exposing (Shortcut)
-import Klar.StateMachine as Machine
-import Klar.Text as Text
-import Klar.TextArea as TextArea
+import Klar.Settings as Settings
+import Klar.Shortcut as Shortcut
 import Klar.Theme as Theme
-import Klar.Timeline as Timeline
 import Klar.Toast as Toast
+import ListContext
+import Page.Issue.Sync exposing (endedBy, problem, statusChange, syncControls)
+import Page.Issue.Types as Types exposing (Change, Msg(..), Save(..), canEditText, pageShortcuts, theirsText)
+import Page.Issue.View as View
 import Route
 import Task
-import Ui
 import Workflow
 
 
-type Save
-    = Saving
-    | Failed String
-
-
-{-| One field change: the server's JSON name, the value to send, and the same as text for the diff.
--}
-type alias Change =
-    { field : String, value : E.Value, text : String }
-
-
 type alias Model =
-    { issueKey : String
-    , generation : Int
-    , sequence : Int
-    , detail : Remote IssueDetail
-    , comments : Remote (Page Comment)
-    , activity : Remote (Page Activity)
-    , commentDraft : String
-    , commentKey : Maybe String
-    , commentProblem : Maybe String
-    , commentBusy : Bool
-    , title : InlineEdit.State
-    , due : InlineEdit.State
-    , status : Select.State String
-    , priority : Select.State String
-    , assignee : Select.State Int
-    , estimate : Select.State Int
-    , people : List User
-    , saves : Dict String Save
-    , changes : Dict String Change
-    , descEditor : Maybe MarkdownEditor.State
-    , conflict : Maybe { change : Change, theirs : String }
-    , conflictModal : Modal.State
-    , toasts : Toast.State Msg
-    , shortcuts : Shortcut.State
-    }
+    Types.Model
 
 
-type Msg
-    = Refresh
-    | DetailReply Int (Result Failure IssueDetail)
-    | CommentsReply Int (Result Failure (Page Comment))
-    | ActivityReply Int (Result Failure (Page Activity))
-    | CommentInput String
-    | SubmitComment
-    | CommentReply Int (Result Failure Comment)
-    | PeopleReply (Result Failure (List User))
-    | TitleMsg InlineEdit.Msg
-    | DueMsg InlineEdit.Msg
-    | StatusMsg (Select.Msg String)
-    | PriorityMsg (Select.Msg String)
-    | AssigneeMsg (Select.Msg Int)
-    | EstimateMsg (Select.Msg Int)
-    | MoveTo Workflow.Event
-    | Saved Int Change (Result Failure ( IssueDetail, List String ))
-    | Conflicted Int Change (Result Failure IssueDetail)
-    | Retry String
-    | EditDescription
-    | DescriptionMsg MarkdownEditor.Msg
-    | SaveDescription
-    | CancelDescription
-    | ConflictModalMsg Modal.Msg
-    | KeepMine
-    | TakeTheirs
-    | WatchToggle
-    | Watched Int (Result Failure ( IssueDetail, List String ))
-    | UndoLast
-    | Undone Int (Result Failure ( IssueDetail, List String ))
-    | ToastMsg Toast.Msg
-    | ShortcutMsg Shortcut.Msg
-    | OpenStatus
-    | OpenAssignee
-    | OpenPriority
-    | FocusComment
-    | NoFocus
-    | GoList
+type alias Msg =
+    Types.Msg
 
 
 init : Context -> String -> ( Model, Cmd Msg )
@@ -164,6 +84,7 @@ init _ issueKey =
     , Cmd.batch
         [ Api.Issues.detailByKey issueKey (DetailReply 1)
         , Api.get "users" Api.usersDecoder PeopleReply
+        , Task.attempt (\_ -> NoFocus) (Dom.focus "issue-page")
         ]
     )
 
@@ -173,24 +94,16 @@ subscriptions model =
     Shortcut.subscription ShortcutMsg pageShortcuts model.shortcuts
 
 
-pageShortcuts : List (Shortcut Msg)
-pageShortcuts =
-    [ Shortcut.shortcut (Shortcut.char 's') "Issue" "Change status" OpenStatus
-    , Shortcut.shortcut (Shortcut.char 'a') "Issue" "Change assignee" OpenAssignee
-    , Shortcut.shortcut (Shortcut.char 'p') "Issue" "Change priority" OpenPriority
-    , Shortcut.shortcut (Shortcut.char 'e') "Issue" "Edit the description" EditDescription
-    , Shortcut.shortcut (Shortcut.char 'w') "Issue" "Watch or stop watching" WatchToggle
-    , Shortcut.shortcut (Shortcut.char 'm') "Issue" "Write a comment" FocusComment
-    , Shortcut.shortcut (Shortcut.char 'u') "Issue" "Back to the list" GoList
-    , Shortcut.shortcut (Shortcut.mod (Shortcut.char 'z')) "Issue" "Undo the last change" UndoLast
-    ]
-
-
 overlays : Context -> Model -> List (Overlay Msg)
 overlays ctx model =
     [ Toast.view ToastMsg [ Toast.settings ctx.settings ] model.toasts
-    , conflictOverlay ctx model
+    , View.conflictOverlay ctx model
     ]
+
+
+view : Context -> Model -> Html Msg
+view =
+    View.view
 
 
 
@@ -241,20 +154,6 @@ nextKey ctx model =
     ( ctx.keySeed ++ "i" ++ String.fromInt model.sequence, { model | sequence = model.sequence + 1 } )
 
 
-problem : Result Failure a -> Result Remote.Problem a
-problem =
-    Result.mapError Api.toProblem
-
-
-endedBy : Failure -> List Out
-endedBy failure =
-    if failure.status == 401 then
-        [ SessionEnded ]
-
-    else
-        []
-
-
 withNone : ( Model, Cmd Msg ) -> ( Model, Cmd Msg, List Out )
 withNone ( model, cmd ) =
     ( model, cmd, [] )
@@ -263,48 +162,6 @@ withNone ( model, cmd ) =
 addCmd : Cmd Msg -> ( Model, Cmd Msg ) -> ( Model, Cmd Msg )
 addCmd extra ( model, cmd ) =
     ( model, Cmd.batch [ cmd, extra ] )
-
-
-{-| Put the controls back in step with what the server holds, except those with a save in flight
-or a failure the person has not dealt with.
--}
-syncControls : IssueDetail -> Model -> Model
-syncControls d model =
-    let
-        free field =
-            not (Dict.member field model.saves)
-
-        issue =
-            d.issue
-    in
-    { model
-        | title = InlineEdit.setValue issue.title model.title
-        , due = InlineEdit.setValue issue.dueDate model.due
-        , status =
-            if free "status" then
-                Select.setValue (Just issue.status) model.status
-
-            else
-                model.status
-        , priority =
-            if free "priority" then
-                Select.setValue (Just issue.priority) model.priority
-
-            else
-                model.priority
-        , assignee =
-            if free "assigneeId" then
-                Select.setValue issue.assigneeId model.assignee
-
-            else
-                model.assignee
-        , estimate =
-            if free "estimate" then
-                Select.setValue (Just issue.estimate) model.estimate
-
-            else
-                model.estimate
-    }
 
 
 {-| Send one field change from the version this page last read.
@@ -323,21 +180,6 @@ send ctx change model =
 
         Nothing ->
             ( model, Cmd.none )
-
-
-canEdit : Context -> IssueDetail -> Bool
-canEdit ctx d =
-    ctx.can "issue.edit" && not d.archived
-
-
-canEditText : Context -> IssueDetail -> Bool
-canEditText ctx d =
-    not d.archived && (ctx.can "issue.edit" || (ctx.can "issue.editOwn" && d.reporterId == ctx.me))
-
-
-statusNameOf : IssueDetail -> String -> String
-statusNameOf d key =
-    List.filter (\s -> s.key == key) d.workflow |> List.head |> Maybe.map .name |> Maybe.withDefault key
 
 
 {-| Shared handling of a `Select` that saves on change.
@@ -371,15 +213,6 @@ selectStep toMsg inner state set toChange ctx model =
         ( moved, Cmd.map toMsg cmd )
 
 
-statusChange : IssueDetail -> String -> Maybe Change
-statusChange d key =
-    if key == d.issue.status then
-        Nothing
-
-    else
-        Just { field = "status", value = E.string key, text = statusNameOf d key }
-
-
 withDetail : Model -> (IssueDetail -> ( Model, Cmd Msg )) -> ( Model, Cmd Msg )
 withDetail model run =
     case Remote.toMaybe model.detail of
@@ -409,6 +242,7 @@ update ctx msg model =
                     Ok detail ->
                         loadDiscussion detail.issue.id
                             (syncControls detail { model | detail = Remote.settle model.detail (Ok detail) })
+                            |> addCmd (Task.attempt (\_ -> NoFocus) (Dom.focus "issue-page"))
                             |> withNone
 
                     Err failure ->
@@ -921,450 +755,18 @@ update ctx msg model =
         GoList ->
             ( model, Cmd.none, [ Go Route.BacklogRoute ] )
 
+        PrevIssue ->
+            ( model, Cmd.none, neighbourOut (ListContext.previous model.issueKey ctx.listKeys) )
 
-theirsText : IssueDetail -> String -> String
-theirsText d field =
-    case field of
-        "description" ->
-            d.description
-
-        "title" ->
-            d.issue.title
-
-        "dueDate" ->
-            d.issue.dueDate
-
-        "priority" ->
-            d.issue.priority
-
-        "status" ->
-            statusNameOf d d.issue.status
-
-        "assigneeId" ->
-            d.issue.assigneeName
-
-        _ ->
-            String.fromInt d.issue.estimate
+        NextIssue ->
+            ( model, Cmd.none, neighbourOut (ListContext.next model.issueKey ctx.listKeys) )
 
 
-
--- VIEW
-
-
-view : Context -> Model -> Html Msg
-view ctx model =
-    let
-        l =
-            Settings.locale ctx.settings
-    in
-    Html.div [ Shortcut.listen ShortcutMsg pageShortcuts model.shortcuts ]
-        [ Layout.stack [ Layout.gap 4 ]
-            (PageHeader.view
-                [ PageHeader.title model.issueKey
-                , PageHeader.backLink { href = "/issues", label = Copy.backlog l }
-                , PageHeader.actions (headerActions ctx model)
-                ]
-                :: RemoteView.view [ RemoteView.id "issue-detail", RemoteView.onRetry Refresh, RemoteView.settings ctx.settings ] model.detail (detailBody ctx model)
-            )
-        ]
-
-
-headerActions : Context -> Model -> List (Html Msg)
-headerActions ctx model =
-    let
-        l =
-            Settings.locale ctx.settings
-    in
-    case Remote.toMaybe model.detail of
-        Just d ->
-            [ Button.view
-                [ Button.id "watch-issue"
-                , Button.onClick WatchToggle
-                , Button.settings ctx.settings
-                ]
-                (if List.any (\p -> p.id == ctx.me) d.watchers then
-                    IP.stopWatching l
-
-                 else
-                    IP.watch l
-                )
-            , if ctx.can "issue.edit" then
-                Button.view [ Button.id "edit-issue", Button.href (Link.internal ("/issues/" ++ model.issueKey ++ "/edit")), Button.settings ctx.settings ] (Copy.edit l)
-
-              else
-                Html.text ""
-            ]
+neighbourOut : Maybe String -> List Out
+neighbourOut found =
+    case found of
+        Just key ->
+            [ Go (Route.IssueRoute key) ]
 
         Nothing ->
             []
-
-
-saveNote : Context -> Model -> String -> Html Msg
-saveNote ctx model field =
-    let
-        l =
-            Settings.locale ctx.settings
-    in
-    case Dict.get field model.saves of
-        Just Saving ->
-            Text.caption (Copy.loading l)
-
-        Just (Failed message) ->
-            Layout.row [ Layout.gap 2, Layout.alignCenter ]
-                [ Alert.view [ Alert.tone Theme.Danger, Alert.settings ctx.settings ] (IP.notSaved l message)
-                , Button.view [ Button.small, Button.onClick (Retry field), Button.settings ctx.settings ] (Copy.retry l)
-                ]
-
-        Nothing ->
-            Html.text ""
-
-
-detailBody : Context -> Model -> IssueDetail -> List (Html Msg)
-detailBody ctx model detail =
-    let
-        l =
-            Settings.locale ctx.settings
-
-        issue =
-            detail.issue
-
-        editable =
-            canEdit ctx detail
-
-        hint =
-            if editable then
-                Nothing
-
-            else if detail.archived then
-                Just (IP.archivedBanner l)
-
-            else
-                Just (IP.needs l "issue.edit")
-
-        controlHint attrs =
-            case hint of
-                Just text ->
-                    Select.hint text :: attrs
-
-                Nothing ->
-                    attrs
-
-        machine =
-            Workflow.toMachine l { mode = detail.workflowMode, statuses = detail.workflow, transitions = detail.transitions, current = issue.status }
-
-        statusOptions =
-            if detail.workflowMode == "strict" then
-                List.filter (\s -> s.key == issue.status || List.any (\t -> t.from == issue.status && t.to == s.key) detail.transitions) detail.workflow
-
-            else
-                detail.workflow
-    in
-    [ InlineEdit.view TitleMsg
-        [ InlineEdit.ariaLabel (IP.titleLabel l)
-        , InlineEdit.required
-        , InlineEdit.maxLength 200
-        , InlineEdit.disabled (not (canEditText ctx detail))
-        , InlineEdit.settings ctx.settings
-        ]
-        model.title
-    , if detail.archived then
-        Alert.view [ Alert.tone Theme.Warning, Alert.settings ctx.settings ] (IP.archivedBanner l)
-
-      else
-        Html.text ""
-    , if detail.blocked then
-        Alert.view [ Alert.tone Theme.Warning, Alert.settings ctx.settings ] (IP.blockedAlert l)
-
-      else
-        Html.text ""
-    , Layout.grid [ Layout.columns 2, Layout.gap 4, Layout.minColumn 420 ]
-        [ Layout.stack [ Layout.gap 4 ]
-            [ descriptionCard ctx model detail
-            , Card.view [ Card.title (Copy.status l) ]
-                [ Machine.view
-                    ([ Machine.settings ctx.settings, Machine.id "issue-machine" ]
-                        ++ (if editable then
-                                [ Machine.onTransition MoveTo ]
-
-                            else
-                                []
-                           )
-                    )
-                    machine
-                ]
-            ]
-        , Card.view [ Card.title (IP.details l) ]
-            [ Layout.stack [ Layout.gap 4 ]
-                [ Select.view StatusMsg
-                    (controlHint
-                        [ Select.label (Copy.status l)
-                        , Select.options (List.map (\s -> Select.option s.key s.name) statusOptions)
-                        , Select.disabled (not editable)
-                        , Select.settings ctx.settings
-                        ]
-                    )
-                    model.status
-                , saveNote ctx model "status"
-                , Select.view PriorityMsg
-                    (controlHint
-                        [ Select.label (Copy.priority l)
-                        , Select.options (List.map (\p -> Select.option p (Copy.priorityName l p)) [ "low", "medium", "high", "urgent" ])
-                        , Select.disabled (not editable)
-                        , Select.settings ctx.settings
-                        ]
-                    )
-                    model.priority
-                , saveNote ctx model "priority"
-                , Select.view AssigneeMsg
-                    (controlHint
-                        [ Select.label (Copy.assignee l)
-                        , Select.options (List.map (\u -> Select.option u.id u.name) model.people)
-                        , Select.clearable
-                        , Select.placeholder (Copy.unassigned l)
-                        , Select.disabled (not editable)
-                        , Select.settings ctx.settings
-                        ]
-                    )
-                    model.assignee
-                , saveNote ctx model "assigneeId"
-                , Select.view EstimateMsg
-                    (controlHint
-                        [ Select.label (Copy.estimate l)
-                        , Select.options (List.map (\n -> Select.option n (String.fromInt n)) (estimateChoices issue.estimate))
-                        , Select.disabled (not editable)
-                        , Select.settings ctx.settings
-                        ]
-                    )
-                    model.estimate
-                , saveNote ctx model "estimate"
-                , Layout.stack [ Layout.gap 1 ]
-                    [ Text.strong (Copy.dueDate l)
-                    , InlineEdit.view DueMsg
-                        [ InlineEdit.date
-                        , InlineEdit.ariaLabel (Copy.dueDate l)
-                        , InlineEdit.emptyText "-"
-                        , InlineEdit.disabled (not editable)
-                        , InlineEdit.settings ctx.settings
-                        ]
-                        model.due
-                    , saveNote ctx model "dueDate"
-                    ]
-                , DescriptionList.view [ DescriptionList.columns 2, DescriptionList.settings ctx.settings ]
-                    [ DescriptionList.text "Type" (Copy.issueType l issue.issueType)
-                    , DescriptionList.text (Copy.reporter l) detail.reporterName
-                    , DescriptionList.maybe (Copy.sprint l) (Ui.nonEmpty issue.sprintName)
-                    , DescriptionList.maybe (Copy.parent l) (Ui.nonEmpty issue.parentKey)
-                    , DescriptionList.maybe (Copy.labelsLabel l) (Ui.nonEmpty (String.join ", " issue.labels))
-                    , DescriptionList.maybe (IP.watchers l) (Ui.nonEmpty (String.join ", " (List.map .name detail.watchers)))
-                    , DescriptionList.text (Copy.updated l) (Ui.timeText ctx.settings issue.updatedAt)
-                    ]
-                ]
-            ]
-        ]
-    , childrenCard ctx detail
-    , commentsCard ctx model detail
-    , Card.view [ Card.title (Copy.history l) ]
-        (RemoteView.view [ RemoteView.id "issue-history", RemoteView.onRetry Refresh, RemoteView.settings ctx.settings ]
-            model.activity
-            (\page ->
-                if List.isEmpty page.items then
-                    [ Text.muted (Copy.noActivity l) ]
-
-                else
-                    [ historyView ctx detail page.items ]
-            )
-        )
-    ]
-
-
-estimateChoices : Int -> List Int
-estimateChoices current =
-    let
-        base =
-            [ 0, 1, 2, 3, 5, 8, 13, 21 ]
-    in
-    if List.member current base then
-        base
-
-    else
-        List.sort (current :: base)
-
-
-descriptionCard : Context -> Model -> IssueDetail -> Html Msg
-descriptionCard ctx model detail =
-    let
-        l =
-            Settings.locale ctx.settings
-    in
-    Card.view
-        [ Card.title (Copy.description l)
-        , Card.actions
-            (if model.descEditor == Nothing && canEditText ctx detail then
-                [ Button.view [ Button.id "edit-description", Button.small, Button.onClick EditDescription, Button.settings ctx.settings ] (IP.descriptionEdit l) ]
-
-             else
-                []
-            )
-        ]
-        [ case model.descEditor of
-            Just editor ->
-                Layout.stack [ Layout.gap 3 ]
-                    [ MarkdownEditor.view DescriptionMsg
-                        [ MarkdownEditor.label (Copy.description l)
-                        , MarkdownEditor.labelHidden
-                        , MarkdownEditor.rows 8
-                        , MarkdownEditor.maxLength 20000
-                        , MarkdownEditor.settings ctx.settings
-                        ]
-                        editor
-                    , saveNote ctx model "description"
-                    , Layout.row [ Layout.gap 2 ]
-                        [ Button.view
-                            [ Button.id "save-description"
-                            , Button.primary
-                            , Button.onClick SaveDescription
-                            , Button.loading (Dict.get "description" model.saves == Just Saving)
-                            , Button.settings ctx.settings
-                            ]
-                            (Copy.save l)
-                        , Button.view [ Button.onClick CancelDescription, Button.settings ctx.settings ] (Copy.cancel l)
-                        ]
-                    ]
-
-            Nothing ->
-                if detail.description == "" then
-                    Text.muted "-"
-
-                else
-                    Markdown.view [ Markdown.headingOffset 2, Markdown.settings ctx.settings ] detail.descriptionLinked
-        ]
-
-
-childrenCard : Context -> IssueDetail -> Html Msg
-childrenCard ctx detail =
-    let
-        l =
-            Settings.locale ctx.settings
-    in
-    if detail.issue.issueType == "epic" then
-        Card.view [ Card.title (Copy.children l) ]
-            [ if List.isEmpty detail.children then
-                Text.muted (Copy.noChildren l)
-
-              else
-                Layout.stack [ Layout.gap 2 ]
-                    (List.map
-                        (\child ->
-                            Layout.row [ Layout.gap 3, Layout.alignCenter ]
-                                [ Link.view [ Link.settings ctx.settings ] (Link.internal ("/issues/" ++ child.key)) child.key
-                                , Text.text child.title
-                                , Ui.statusBadge child
-                                ]
-                        )
-                        detail.children
-                    )
-            ]
-
-    else
-        Html.text ""
-
-
-commentsCard : Context -> Model -> IssueDetail -> Html Msg
-commentsCard ctx model detail =
-    let
-        l =
-            Settings.locale ctx.settings
-    in
-    Card.view [ Card.title (Copy.comments l ++ " (" ++ String.fromInt detail.commentCount ++ ")") ]
-        [ Layout.stack [ Layout.gap 4 ]
-            (RemoteView.view [ RemoteView.id "issue-comments", RemoteView.onRetry Refresh, RemoteView.settings ctx.settings ]
-                model.comments
-                (\page ->
-                    if List.isEmpty page.items then
-                        [ Text.muted (Copy.noComments l) ]
-
-                    else
-                        List.map (commentView ctx.settings) page.items
-                )
-                ++ [ TextArea.view
-                        [ TextArea.id "comment-body"
-                        , TextArea.label (Copy.comment l)
-                        , TextArea.placeholder (Copy.commentPlaceholder l)
-                        , TextArea.hint (Copy.commentMarkdown l)
-                        , TextArea.value model.commentDraft
-                        , TextArea.onInput CommentInput
-                        , TextArea.onCtrlEnter SubmitComment
-                        , TextArea.errorMaybe model.commentProblem
-                        , TextArea.rows 3
-                        , TextArea.settings ctx.settings
-                        ]
-                   , Layout.row [] [ Button.view [ Button.primary, Button.onClick SubmitComment, Button.disabled (String.trim model.commentDraft == ""), Button.loading model.commentBusy, Button.settings ctx.settings ] (Copy.saveComment l) ]
-                   ]
-            )
-        ]
-
-
-commentView : Settings -> Comment -> Html Msg
-commentView settings c =
-    Layout.stack [ Layout.gap 1 ]
-        [ Layout.row [ Layout.gap 2, Layout.alignBaseline ]
-            [ Text.strong c.authorName
-            , Text.caption (Ui.timeText settings c.createdAt)
-            ]
-        , Markdown.view [ Markdown.headingOffset 3, Markdown.settings settings ] c.body
-        ]
-
-
-{-| The history, newest first, grouped by day; a changed description carries the diff of old and new.
--}
-historyView : Context -> IssueDetail -> List Activity -> Html Msg
-historyView ctx detail items =
-    let
-        l =
-            Settings.locale ctx.settings
-
-        eventOf a =
-            Timeline.event ("activity-" ++ String.fromInt a.id)
-                a.at
-                (Copy.Activity.line l (statusNameOf detail) { actor = a.actorName, kind = a.kind, field = a.field, old = a.oldValue, new = a.newValue })
-                |> (if a.field == "description" && (a.kind == "changed" || a.kind == "undone") then
-                        Timeline.withDetails (Diff.viewStatic [ Diff.settings ctx.settings, Diff.ariaLabel (Copy.description l), Diff.maxHeight 240 ] (Diff.lines [] a.oldValue a.newValue))
-
-                    else
-                        identity
-                   )
-    in
-    Timeline.view [ Timeline.settings ctx.settings, Timeline.ariaLabel (IP.historyLabel l), Timeline.id "issue-timeline" ] (List.map eventOf items)
-
-
-conflictOverlay : Context -> Model -> Overlay Msg
-conflictOverlay ctx model =
-    let
-        l =
-            Settings.locale ctx.settings
-
-        ( mine, theirs ) =
-            case model.conflict of
-                Just c ->
-                    ( c.change.text, c.theirs )
-
-                Nothing ->
-                    ( "", "" )
-    in
-    Modal.view ConflictModalMsg
-        [ Modal.settings ctx.settings
-        , Modal.large
-        , Modal.static
-        , Modal.footer
-            [ Button.view [ Button.id "take-theirs", Button.onClick TakeTheirs, Button.settings ctx.settings ] (IP.takeTheirs l)
-            , Button.view [ Button.id "keep-mine", Button.primary, Button.onClick KeepMine, Button.settings ctx.settings ] (IP.keepMine l)
-            ]
-        ]
-        model.conflictModal
-        (IP.conflictTitle l (Copy.fieldName l "description"))
-        [ Layout.stack [ Layout.gap 3 ]
-            [ Text.text (IP.conflictBody l)
-            , Text.caption (IP.theirs l ++ " -> " ++ IP.mine l)
-            , Diff.viewStatic [ Diff.settings ctx.settings, Diff.ariaLabel (Copy.description l), Diff.maxHeight 320 ] (Diff.lines [] theirs mine)
-            ]
-        ]
