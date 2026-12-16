@@ -103,7 +103,9 @@ func (m *meetingSeeder) loc(zone string) *time.Location {
 const slotSeconds = 900
 
 func (m *meetingSeeder) loadRoomBusy() error {
-	rows, err := m.tx.Query(`SELECT a.email,o.start_utc,o.end_utc FROM event_attendees a JOIN occurrences o ON o.calendar_id=a.calendar_id AND o.event_id=a.event_id
+	// CROSS JOIN keeps the attendee table outside: few rows are rooms, and the planner otherwise
+	// walks every occurrence
+	rows, err := m.tx.Query(`SELECT a.email,o.start_utc,o.end_utc FROM event_attendees a CROSS JOIN occurrences o ON o.calendar_id=a.calendar_id AND o.event_id=a.event_id
 WHERE a.is_resource=1 AND a.response NOT IN ('needsAction','declined') AND o.busy=1`)
 	if err != nil {
 		return err

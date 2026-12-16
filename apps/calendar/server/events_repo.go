@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -35,10 +36,49 @@ const (
 	horizonMinimumMonths = 12
 )
 
+// txStmts holds the prepared statements of the transaction that last wrote through putEvent.
+// The seed writes 200 000 rows in a few transactions; preparing every statement again was a
+// fifth of its time. A statement of a finished transaction is never used again: the cache
+// starts over when the transaction changes, and keeps that transaction alive until then.
+var txStmts struct {
+	sync.Mutex
+	tx *sql.Tx
+	m  map[string]*sql.Stmt
+}
+
+func txStmt(tx *sql.Tx, query string) (*sql.Stmt, error) {
+	txStmts.Lock()
+	defer txStmts.Unlock()
+	if txStmts.tx != tx {
+		txStmts.tx, txStmts.m = tx, map[string]*sql.Stmt{}
+	}
+	if st := txStmts.m[query]; st != nil {
+		return st, nil
+	}
+	st, err := tx.Prepare(query)
+	if err != nil {
+		return nil, err
+	}
+	txStmts.m[query] = st
+	return st, nil
+}
+
+func txExec(tx *sql.Tx, query string, args ...any) (sql.Result, error) {
+	st, err := txStmt(tx, query)
+	if err != nil {
+		return nil, err
+	}
+	return st.Exec(args...)
+}
+
 func horizonOf(tx *sql.Tx) (from, to int64, err error) {
 	read := func(key string) (int64, bool, error) {
 		var value string
-		err := tx.QueryRow("SELECT value FROM metadata WHERE key=?", key).Scan(&value)
+		st, err := txStmt(tx, "SELECT value FROM metadata WHERE key=?")
+		if err != nil {
+			return 0, false, err
+		}
+		err = st.QueryRow(key).Scan(&value)
 		if err == sql.ErrNoRows {
 			return 0, false, nil
 		}
@@ -162,7 +202,7 @@ func columnsOf(c *calendar, ev object) eventColumns {
 
 func writeColumns(tx *sql.Tx, c *calendar, id string, ev object) error {
 	col := columnsOf(c, ev)
-	_, err := tx.Exec(`UPDATE events SET start_utc=?,end_utc=?,all_day=?,zone=?,rrule=?,until_utc=?,series_id=?,original_start_utc=?,status=?,visibility=?,transparent=?,event_type=?,summary=?,location=?,organizer=?,attendee_count=?,ical_uid=?,updated_utc=?,version=? WHERE calendar_id=? AND id=?`,
+	_, err := txExec(tx, `UPDATE events SET start_utc=?,end_utc=?,all_day=?,zone=?,rrule=?,until_utc=?,series_id=?,original_start_utc=?,status=?,visibility=?,transparent=?,event_type=?,summary=?,location=?,organizer=?,attendee_count=?,ical_uid=?,updated_utc=?,version=? WHERE calendar_id=? AND id=?`,
 		col.start, col.end, boolInt(col.allDay), col.zone, col.rrule, col.until, col.seriesID, col.originalStart, col.status, col.visibility, boolInt(col.transparent), col.eventType, col.summary, col.location, col.organizer, col.attendees, col.uid, col.updated, col.version, c.ID, id)
 	return err
 }
@@ -180,7 +220,7 @@ func personalCalendar(id string) bool {
 }
 
 func writeAttendees(tx *sql.Tx, c *calendar, id string, ev object) error {
-	if _, err := tx.Exec("DELETE FROM event_attendees WHERE calendar_id=? AND event_id=?", c.ID, id); err != nil {
+	if _, err := txExec(tx, "DELETE FROM event_attendees WHERE calendar_id=? AND event_id=?", c.ID, id); err != nil {
 		return err
 	}
 	organizer := strings.ToLower(str(obj(ev["organizer"])["email"]))
@@ -191,7 +231,7 @@ func writeAttendees(tx *sql.Tx, c *calendar, id string, ev object) error {
 			continue
 		}
 		seen[email] = true
-		_, err := tx.Exec(`INSERT INTO event_attendees(calendar_id,event_id,email,response,is_resource,is_organizer,optional,external,comment)
+		_, err := txExec(tx, `INSERT INTO event_attendees(calendar_id,event_id,email,response,is_resource,is_organizer,optional,external,comment)
 VALUES(?,?,?,?,?,?,?,CASE WHEN ? THEN 0 ELSE NOT EXISTS(SELECT 1 FROM users WHERE email=?) END,?)`,
 			c.ID, id, email, first(str(p["responseStatus"]), "needsAction"), boolInt(p["resource"] == true), boolInt(p["organizer"] == true || strings.ToLower(email) == organizer), boolInt(p["optional"] == true), p["resource"] == true, email, str(p["comment"]))
 		if err != nil {
@@ -199,7 +239,7 @@ VALUES(?,?,?,?,?,?,?,CASE WHEN ? THEN 0 ELSE NOT EXISTS(SELECT 1 FROM users WHER
 		}
 	}
 	if personalCalendar(c.ID) && !seen[c.ID] {
-		_, err := tx.Exec(`INSERT INTO event_attendees(calendar_id,event_id,email,response,is_organizer) VALUES(?,?,?,'accepted',?)`, c.ID, id, c.ID, boolInt(organizer == c.ID))
+		_, err := txExec(tx, `INSERT INTO event_attendees(calendar_id,event_id,email,response,is_organizer) VALUES(?,?,?,'accepted',?)`, c.ID, id, c.ID, boolInt(organizer == c.ID))
 		if err != nil {
 			return err
 		}
@@ -227,8 +267,15 @@ func seriesOf(c *calendar, id string, ev object) (seriesEvent, bool) {
 	return se, true
 }
 
+// occurrenceBatch is the number of rows one INSERT of writeOccurrences carries.
+const occurrenceBatch = 64
+
+const occurrenceInsert = "INSERT OR IGNORE INTO occurrences(calendar_id,event_id,start_utc,end_utc,all_day,local_date,busy) VALUES"
+
+var occurrenceInsertBatch = occurrenceInsert + strings.TrimSuffix(strings.Repeat("(?,?,?,?,?,?,?),", occurrenceBatch), ",")
+
 func writeOccurrences(tx *sql.Tx, c *calendar, id string, ev object) error {
-	if _, err := tx.Exec("DELETE FROM occurrences WHERE calendar_id=? AND event_id=?", c.ID, id); err != nil {
+	if _, err := txExec(tx, "DELETE FROM occurrences WHERE calendar_id=? AND event_id=?", c.ID, id); err != nil {
 		return err
 	}
 	se, ok := seriesOf(c, id, ev)
@@ -242,11 +289,20 @@ func writeOccurrences(tx *sql.Tx, c *calendar, id string, ev object) error {
 	col := columnsOf(c, ev)
 	busy := boolInt(col.status != "cancelled" && !col.transparent)
 	rows, _ := expandEvent(se, from, to)
-	for _, row := range rows {
-		if _, err = tx.Exec("INSERT OR IGNORE INTO occurrences(calendar_id,event_id,start_utc,end_utc,all_day,local_date,busy) VALUES(?,?,?,?,?,?,?)",
-			c.ID, id, row.StartUTC, row.EndUTC, boolInt(row.AllDay), row.LocalDate, busy); err != nil {
+	args := make([]any, 0, 7*occurrenceBatch)
+	for len(rows) > 0 {
+		query, n := occurrenceInsertBatch, occurrenceBatch
+		if len(rows) < occurrenceBatch {
+			query, n = occurrenceInsert+"(?,?,?,?,?,?,?)", 1
+		}
+		args = args[:0]
+		for _, row := range rows[:n] {
+			args = append(args, c.ID, id, row.StartUTC, row.EndUTC, boolInt(row.AllDay), row.LocalDate, busy)
+		}
+		if _, err = txExec(tx, query, args...); err != nil {
 			return err
 		}
+		rows = rows[n:]
 	}
 	return nil
 }
@@ -258,10 +314,18 @@ func putEvent(tx *sql.Tx, c *calendar, ev object) error {
 	if err != nil {
 		return err
 	}
-	if _, err = tx.Exec("INSERT INTO events(calendar_id,id,record) VALUES(?,?,?) ON CONFLICT(calendar_id,id) DO UPDATE SET record=excluded.record", c.ID, id, string(raw)); err != nil {
+	// the record and its columns in one statement: a row written once fills its page
+	col := columnsOf(c, ev)
+	if _, err = txExec(tx, `INSERT INTO events(calendar_id,id,record,start_utc,end_utc,all_day,zone,rrule,until_utc,series_id,original_start_utc,status,visibility,transparent,event_type,summary,location,organizer,attendee_count,ical_uid,updated_utc,version)
+VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(calendar_id,id) DO UPDATE SET record=excluded.record,start_utc=excluded.start_utc,end_utc=excluded.end_utc,
+all_day=excluded.all_day,zone=excluded.zone,rrule=excluded.rrule,until_utc=excluded.until_utc,series_id=excluded.series_id,original_start_utc=excluded.original_start_utc,
+status=excluded.status,visibility=excluded.visibility,transparent=excluded.transparent,event_type=excluded.event_type,summary=excluded.summary,location=excluded.location,
+organizer=excluded.organizer,attendee_count=excluded.attendee_count,ical_uid=excluded.ical_uid,updated_utc=excluded.updated_utc,version=excluded.version`,
+		c.ID, id, string(raw), col.start, col.end, boolInt(col.allDay), col.zone, col.rrule, col.until, col.seriesID, col.originalStart, col.status, col.visibility,
+		boolInt(col.transparent), col.eventType, col.summary, col.location, col.organizer, col.attendees, col.uid, col.updated, col.version); err != nil {
 		return err
 	}
-	for _, write := range []func(*sql.Tx, *calendar, string, object) error{writeColumns, writeAttendees, writeOccurrences} {
+	for _, write := range []func(*sql.Tx, *calendar, string, object) error{writeAttendees, writeOccurrences} {
 		if err = write(tx, c, id, ev); err != nil {
 			return err
 		}

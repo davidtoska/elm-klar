@@ -151,7 +151,8 @@ the items below, so no slice changes them; `TestFrozenLaunchContract` and
 
 `--seed-size small|standard|full` (see the flag table). Migrations 8 `company` (sites, resources) and
 9 `employee columns` run before the seed; `GET api/sites` lists the sites. Go tests use the `small`
-seed (`host`), so `go test ./server -short` takes about 45 s (was 262-451 s under load). The
+seed (`host`); the small demo database is seeded once per test binary and copied into each new
+host file (`copySmallSeed`), so `go test ./server -short` takes about 37 s (N7b: 65-75 s before the copy). The
 standard size is seeded once, by `TestStandardSeedKeepsWorkplaceNumbers` (skipped with `-short`):
 first start 3.8 s, 5 006 people, 30 000 tasks, six entries in `demo`, Gro Aasen in `demoMore`.
 `TestSmallSeedBudget`: company and series of the small seed in 35 ms, 1 521 occurrences.
@@ -184,7 +185,19 @@ colleague out of office (tags `demo:*:<email>`). Bob has an "Operations stand-up
 (an attendee row with `needsAction` on an approval room; 3 older than two working days, 2 overlapping
 on the first approval room) and 6 declined ones. Tests: `TestSeedEdgeCasesExist`, `TestDemoScriptFixtures`
 (Wed 16 Dec, Sun 20 Dec, Wed 23 Dec 2026), `TestSeedReplySharesAndLunch`; `KLAR_SEED_FULL=1 go test
-./server -run TestSeedFullOnce -v` measures `full` once.
+./server -run TestSeedFullOnce -v` measures `full` once and lists the largest tables and indexes.
+
+Seed speed (N7b): a new demo database is seeded with a 256 MB page cache, the journal in memory and no fsync
+(`startBulkSeed`; WAL and the old settings come back at the end, so a seed that stops half way leaves a
+database to delete). `putEvent` writes the record and its columns in one statement and reuses the prepared
+statements of its transaction (`txStmt`); occurrences go in 64 rows per INSERT; zones are loaded once.
+The indexes `occurrences_calendar_start`, `occurrences_start`, `occurrences_calendar_end` and
+`event_attendees_response` are dropped before a fresh seed and built after it (startup recreates a missing
+one). At `full` a last `VACUUM` moves the file to 16 KB pages. Measured with `GOMAXPROCS=3`, other lanes
+running, 16 Dec 2026: before 88.2 s and 154.6 MB; after 18.7 s and 139.1 MB (214 165 occurrences, 19 064
+events, 70 778 attendee rows, 20 000 audit rows). Every table and index is 96-100 % full, so the rest is
+data: events 24.2 MB, tasks 21.3 MB, occurrences with their four indexes 50.8 MB, attendees with their
+three 22.2 MB. Reaching the plan's 130 MB takes fewer rows, not tighter packing.
 
 ### Against the bar
 
@@ -194,7 +207,7 @@ Numbers of COMMON 2.2 as they are after N0 (measured 14 Dec 2026):
 | --- | --- | --- |
 | Routed screens | 24+ | 4 fragment pages |
 | Application code, Elm + Go | 18 000+ | about 12 400 (Go 4 530 + new, Elm 7 751) |
-| Seed | 50 000+ largest table | 30 000 tasks, 5 006 people, 2 400 department meetings plus company series (N7a); standard seed starts in 3.8 s on an idle machine (measured 16 Dec, `go test -v -run TestStandardSeed`); `full` not measured |
+| Seed | 50 000+ largest table | 30 000 tasks, 5 006 people, 2 400 department meetings plus company series (N7a); standard seed starts in 3.8 s on an idle machine (measured 16 Dec, `go test -v -run TestStandardSeed`); `full` 18.7 s, 139.1 MB, 214 165 occurrences (N7b, 16 Dec) |
 | Roles / permissions | 4+ / 12+ | 4 organisation roles, legacy checks; 17 permissions planned (N4a) |
 | Demo users | 6+ | 6 |
 | Go tests | 60+ | 54 `func Test` (N6a added 5 in `events_repo_test.go`) |

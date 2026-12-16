@@ -123,6 +123,98 @@ func (s *store) initSeedHorizon() error {
 	return tx.Commit()
 }
 
+// deferredIndexes are the indexes of the migrations "occurrences" and "attendees" that no
+// seed query reads. A fresh seed drops them and builds each once after the last row, which
+// is faster than keeping them up to date row by row and leaves their pages full. Startup
+// recreates a missing one (a seed that stopped half way). Same definitions as the migrations.
+var deferredIndexes = []struct{ name, sql string }{
+	{"occurrences_calendar_start", "CREATE INDEX IF NOT EXISTS occurrences_calendar_start ON occurrences(calendar_id,start_utc)"},
+	{"occurrences_start", "CREATE INDEX IF NOT EXISTS occurrences_start ON occurrences(start_utc)"},
+	{"occurrences_calendar_end", "CREATE INDEX IF NOT EXISTS occurrences_calendar_end ON occurrences(calendar_id,end_utc)"},
+	{"event_attendees_response", "CREATE INDEX IF NOT EXISTS event_attendees_response ON event_attendees(email,response)"},
+}
+
+func (s *store) createDeferredIndexes() error {
+	for _, ix := range deferredIndexes {
+		if _, err := s.db.Exec(ix.sql); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// seedCompanyAndMeetings runs the seed parts. When the meetings part has not run yet, the
+// deferred indexes are dropped first and built at the end. Each part is still one
+// transaction behind its gate.
+func (s *store) seedCompanyAndMeetings() error {
+	var fresh int
+	if err := s.db.QueryRow("SELECT COUNT(*) FROM metadata WHERE key='meetings-v1'").Scan(&fresh); err != nil {
+		return err
+	}
+	parts := []struct {
+		name string
+		run  func() error
+	}{{"company", s.seedCompany}, {"meetings", s.seedMeetings}, {"more", s.seedMore}}
+	s.seedLog = nil
+	timed := func(name string, run func() error) error {
+		start := time.Now()
+		err := run()
+		s.seedLog = append(s.seedLog, fmt.Sprintf("%s %.1f s", name, time.Since(start).Seconds()))
+		return err
+	}
+	if fresh > 0 {
+		for _, p := range parts {
+			if err := p.run(); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	for _, ix := range deferredIndexes {
+		if _, err := s.db.Exec("DROP INDEX IF EXISTS " + ix.name); err != nil {
+			return err
+		}
+	}
+	for _, p := range parts {
+		if err := timed(p.name, p.run); err != nil {
+			return err
+		}
+	}
+	return timed("indexes", s.createDeferredIndexes)
+}
+
+// startBulkSeed prepares a new demo database (no "initialized" key yet) for the seed: a
+// 256 MB page cache, no rollback journal on disk and no fsync, so 200 000 rows are written
+// once instead of to the WAL and again to the file. A seed that stops half way leaves a
+// database to delete, as before. finish puts back WAL, fsync and the cache; at the full
+// size it first rewrites the file with 16 KB pages (VACUUM), which packs the large event
+// and task records (two 1.2 KB records fill a 4 KB page to 60 %) and the B-trees that grew
+// in key order.
+func (s *store) startBulkSeed() (finish func() error, err error) {
+	var synchronous, cacheSize int
+	if err = s.db.QueryRow("PRAGMA synchronous").Scan(&synchronous); err != nil {
+		return nil, err
+	}
+	if err = s.db.QueryRow("PRAGMA cache_size").Scan(&cacheSize); err != nil {
+		return nil, err
+	}
+	if _, err = s.db.Exec("PRAGMA journal_mode=MEMORY; PRAGMA synchronous=OFF; PRAGMA cache_size=-262144"); err != nil {
+		return nil, err
+	}
+	return func() error {
+		var err error
+		if s.seedSize == "full" {
+			start := time.Now()
+			_, err = s.db.Exec("PRAGMA page_size=16384; VACUUM")
+			s.seedLog = append(s.seedLog, fmt.Sprintf("vacuum %.1f s", time.Since(start).Seconds()))
+		}
+		if _, restore := s.db.Exec(fmt.Sprintf("PRAGMA journal_mode=WAL; PRAGMA synchronous=%d; PRAGMA cache_size=%d", synchronous, cacheSize)); err == nil {
+			err = restore
+		}
+		return err
+	}, nil
+}
+
 // metadataSet reports whether a gate key exists, and sets it.
 func gateDone(tx *sql.Tx, key string) (bool, error) {
 	var n int

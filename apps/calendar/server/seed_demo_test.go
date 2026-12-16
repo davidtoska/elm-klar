@@ -175,4 +175,16 @@ func TestSeedFullOnce(t *testing.T) {
 	t.Logf("full seed: %s, %d occurrences, %d events, %d attendee rows, %d audit rows, %.1f MB", took,
 		countOf(t, s.db, "SELECT COUNT(*) FROM occurrences"), countOf(t, s.db, "SELECT COUNT(*) FROM events"),
 		countOf(t, s.db, "SELECT COUNT(*) FROM event_attendees"), countOf(t, s.db, "SELECT COUNT(*) FROM audit_log"), float64(size)/1e6)
+	t.Logf("parts: %v", s.seedLog)
+	// the largest tables and indexes, when the driver has dbstat
+	if rows, err := s.db.Query("SELECT name, SUM(pgsize), SUM(unused) FROM dbstat GROUP BY name ORDER BY 2 DESC LIMIT 14"); err == nil {
+		for rows.Next() {
+			var name string
+			var bytes, unused int64
+			if rows.Scan(&name, &bytes, &unused) == nil {
+				t.Logf("  %-34s %6.1f MB, pages %2.0f%% full", name, float64(bytes)/1e6, 100*float64(bytes-unused)/float64(bytes))
+			}
+		}
+		rows.Close()
+	}
 }

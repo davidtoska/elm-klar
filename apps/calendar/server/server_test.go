@@ -30,6 +30,9 @@ func host(t *testing.T, file, prefix string, demo bool, legacy string) *testHost
 
 func hostSized(t *testing.T, file, prefix string, demo bool, legacy, size string) *testHost {
 	t.Helper()
+	if demo && legacy == "" && size == "small" {
+		copySmallSeed(t, file)
+	}
 	s, err := openStore(file)
 	if err != nil {
 		t.Fatal(err)
@@ -44,6 +47,53 @@ func hostSized(t *testing.T, file, prefix string, demo bool, legacy, size string
 	t.Cleanup(server.Close)
 	return &testHost{t, server, app, prefix}
 }
+
+// smallSeed is one demo database of the small size, seeded once per test binary on the real
+// clock. copySmallSeed gives a new database file a copy of it, so a test host opens a seeded
+// database (initialize then finds every gate set) instead of seeding again.
+var smallSeed struct {
+	sync.Once
+	raw []byte
+	err error
+}
+
+func copySmallSeed(t *testing.T, file string) {
+	t.Helper()
+	if _, err := os.Stat(file); err == nil || file == ":memory:" {
+		return
+	}
+	smallSeed.Do(func() {
+		dir, err := os.MkdirTemp("", "calendar-small-seed")
+		if err != nil {
+			smallSeed.err = err
+			return
+		}
+		defer os.RemoveAll(dir)
+		template := filepath.Join(dir, "small.sqlite")
+		s, err := openStore(template)
+		if err == nil {
+			s.seedSize = "small"
+			if err = s.initialize("", true); err == nil {
+				_, err = s.db.Exec("PRAGMA wal_checkpoint(TRUNCATE)")
+			}
+			s.db.Close()
+		}
+		if err == nil {
+			smallSeed.raw, err = os.ReadFile(template)
+		}
+		smallSeed.err = err
+	})
+	if smallSeed.err != nil {
+		t.Fatal(smallSeed.err)
+	}
+	if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, smallSeed.raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func (h *testHost) call(method, path, cookie string, body any, status int) (object, *http.Response) {
 	h.t.Helper()
 	var data io.Reader

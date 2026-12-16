@@ -53,7 +53,8 @@ type store struct {
 	cache     stateCache       // the aggregate's rows at one state_version (state.go)
 	seedSize  string           // small, standard (default) or full
 	seedRNG   *pcg
-	noCompany bool // tests: leave out the company and meetings parts (an "old" database)
+	noCompany bool     // tests: leave out the company and meetings parts (an "old" database)
+	seedLog   []string // how long each part of the last fresh seed took (TestSeedFullOnce logs it)
 }
 
 func openStore(filename string) (*store, error) { return openStoreWith("sqlite", filename) }
@@ -116,11 +117,34 @@ func (s *store) initialize(legacy string, demo bool) error {
 	if err := s.migrate(); err != nil {
 		return err
 	}
+	finish := func() error { return nil }
 	if demo {
 		if err := s.initSeedHorizon(); err != nil {
 			return err
 		}
+		done, err := s.initialized()
+		if err != nil {
+			return err
+		}
+		if !done {
+			if finish, err = s.startBulkSeed(); err != nil {
+				return err
+			}
+		}
 	}
+	err := s.seedAll(legacy, demo)
+	if end := finish(); err == nil {
+		err = end
+	}
+	if err != nil {
+		return err
+	}
+	_, err = s.extendHorizon(s.now())
+	return err
+}
+
+// seedAll imports or seeds the calendar, the work register and (demo) the company parts.
+func (s *store) seedAll(legacy string, demo bool) error {
 	if err := s.initializeCalendar(legacy, demo); err != nil {
 		return err
 	}
@@ -128,18 +152,11 @@ func (s *store) initialize(legacy string, demo bool) error {
 		return err
 	}
 	if demo && !s.noCompany {
-		if err := s.seedCompany(); err != nil {
-			return err
-		}
-		if err := s.seedMeetings(); err != nil {
-			return err
-		}
-		if err := s.seedMore(); err != nil {
+		if err := s.seedCompanyAndMeetings(); err != nil {
 			return err
 		}
 	}
-	_, err := s.extendHorizon(s.now())
-	return err
+	return s.createDeferredIndexes()
 }
 
 // now is the store's clock: the --clock flag in demo mode, otherwise the real one.

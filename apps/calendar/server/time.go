@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	_ "time/tzdata"
 )
@@ -24,18 +25,33 @@ func zoneOrEmpty(name string) string {
 	if name == "" {
 		return ""
 	}
-	if _, err := time.LoadLocation(name); err != nil {
+	if _, ok := loadZone(name); !ok {
 		return ""
 	}
 	return name
 }
 
-func location(name string) *time.Location {
+// zones caches time.LoadLocation, which reads the embedded zone data on every call (the
+// full seed asks a million times). Only known zones are kept.
+var zones sync.Map
+
+func loadZone(name string) (*time.Location, bool) {
+	if loc, ok := zones.Load(name); ok {
+		return loc.(*time.Location), true
+	}
 	loc, err := time.LoadLocation(name)
 	if err != nil {
-		return time.UTC
+		return nil, false
 	}
-	return loc
+	zones.Store(name, loc)
+	return loc, true
+}
+
+func location(name string) *time.Location {
+	if loc, ok := loadZone(name); ok {
+		return loc
+	}
+	return time.UTC
 }
 
 // Match the previous backend's two-offset resolution at daylight-saving changes:
