@@ -5,7 +5,7 @@ module Klar.SavedViews exposing
     , Change(..), changes
     , encode, decoder
     , views, active, defaultView, revision, isOpen, setViews, setActive, apply, startSave
-    , Attribute, currentRule, currentQuery, currentLayout, remote, onRetry, label, settings, size, alignEnd
+    , Attribute, currentRule, currentQuery, currentLayout, remote, onRetry, shareable, label, settings, size, alignEnd
     )
 
 {-| Named, saved filters ("views"): a dropdown button that lists the saved
@@ -62,7 +62,7 @@ again (to throw away changes) also bumps `revision`.
 its backend, with `encode` (see "Keeping the views" below), and restores them with
 `setViews` and `setActive`. Compare `views` before and after `update` to know when to
 save: the list changes when the user saves, renames, deletes or updates a view or
-changes the default.
+changes the default (or, with `shareable`, shares a view).
 
 **Views from a backend** come later than the page: give `view` the `Remote` of that
 request with `remote` (and `onRetry`), so the list says it is loading instead of "No
@@ -109,10 +109,14 @@ the list just opens).
     -- ( { model | views = views }, Cmd.map ViewsMsg cmd )
 
 **Shared views**: a view is shared when the application says so (`asShared`, or
-`isShared = True` in stored data); the list shows a "Shared" badge. A view that someone
+`isShared = True` in stored data); the list shows a "Shared" badge. With `shareable`
+the user can also share and unshare their own views with a toggle in the list; the
+change comes back as an `Updated` view from `changes`. A view that someone
 else owns is also `asLocked`: it can be applied and made the default, not renamed,
-updated or deleted. Klar stores
-nothing, so who may see a view is the backend's business. A link to a view is a
+updated, shared or deleted: mark the views of other users `asLocked`, as the toggle
+is shown on every view that is not locked. Klar stores nothing, so who may see a
+view is the backend's business, and the backend still decides whether this user may
+share or unshare a view when it stores the `Updated` view. A link to a view is a
 route of your own that names it, and `apply` is what that route does:
 
     -- when the route says view=name: marks it active and bumps `revision`
@@ -125,6 +129,12 @@ text, and `Url.percentEncode` throws on half of an emoji) and
 `ServerList.fromQueryString` reads it. There is no clipboard in pure Elm, so a "Copy link" is the link in a read-only
 [Klar.TextInput](Klar-TextInput) that the user selects (`TextInput.readOnly True`), shown
 in a dialog or a toast of your own.
+
+**Pinned views**: there is no pin in the list. To keep a few views one click away,
+keep the pinned names in your own data and draw a button per pinned view beside the
+`SavedViews` button that calls `apply` with its name, then load the rule of `active`
+as after a link. The order of the list is yours too: it is the order given to
+`setViews`.
 
 **A dialog, not a menu**: the list holds forms (the name of a new view, a rename, the
 confirmation of a deletion), and a menu may not hold text fields. It is a non-modal
@@ -185,7 +195,7 @@ address, a cookie that it sets through a port of its own.
 
 # Attributes
 
-@docs Attribute, currentRule, currentQuery, currentLayout, remote, onRetry, label, settings, size, alignEnd
+@docs Attribute, currentRule, currentQuery, currentLayout, remote, onRetry, shareable, label, settings, size, alignEnd
 
 -}
 
@@ -403,7 +413,7 @@ withKey key saved =
 
   - `Created view`: a view the user saved. It has no key yet: store it, and give the
     list back to `setViews` with the key the backend gave it (`withKey`).
-  - `Updated view`: a view whose name, note, rule, query, layout or default changed (a rename
+  - `Updated view`: a view whose name, note, rule, query, layout, default or sharing changed (a rename
     keeps the key, so it is an update, not a new view). A view that has no key yet is
     followed by its name, so a new view made the default before the backend answered
     is an update of that name, not a second view.
@@ -529,7 +539,8 @@ init id =
 
 {-| Every saved view, in the order of the list. Compare it before and after
 `update` to know when to store the views: it changes when the user saves,
-renames, deletes or updates a view, or changes the default.
+renames, deletes or updates a view, changes the default, or shares or unshares
+a view (`shareable`).
 -}
 views : State -> List SavedView
 views (State s) =
@@ -688,6 +699,7 @@ type Msg
     | DeleteAsked String
     | DeleteConfirmed String
     | DefaultToggled String
+    | SharedToggled String
     | ActiveUpdated Rule (Maybe Table.Query) (Maybe Table.Layout)
     | ModeCancelled
     | FocusItem Int
@@ -903,6 +915,27 @@ update msg (State s) =
             , Cmd.none
             )
 
+        SharedToggled name ->
+            if isLockedView name s.views then
+                ( State s, Cmd.none )
+
+            else
+                ( State
+                    { s
+                        | views =
+                            List.map
+                                (\saved ->
+                                    if saved.name == name then
+                                        { saved | isShared = not saved.isShared }
+
+                                    else
+                                        saved
+                                )
+                                s.views
+                    }
+                , Cmd.none
+                )
+
         ActiveUpdated rule query layout ->
             ( State
                 { s
@@ -1004,6 +1037,7 @@ configure attributes =
         , size = Medium
         , source = Ready Freshness.Fresh
         , onRetry = Nothing
+        , shareable = False
         }
         attributes
 
@@ -1090,6 +1124,26 @@ that is saved holds it, and "Update view" replaces it; it never marks the active
 currentLayout : Table.Layout -> Attribute msg
 currentLayout layout =
     Attribute (\config -> { config | currentLayout = Just layout })
+
+
+{-| Lets the user share and unshare their own views from the list: every view that
+is not locked gets a "Shared" toggle (a button with `aria-pressed`, named "Shared:
+" and the name of the view, "Delt: ..." in Norwegian) next to the default star. It
+flips `isShared` of the view, so `views` changes and `changes` gives an `Updated`
+view: store it as after any other change. A locked view has no toggle (it is
+someone else's to share), so mark the views of other users `asLocked`; the backend
+still decides whether this user may share or unshare a view, and who sees a shared
+view. Without `shareable` the list only shows the "Shared" badge that the
+application set. Leave it out for users who may not share at all.
+
+    SavedViews.view ViewsMsg
+        [ SavedViews.currentRule model.rule, SavedViews.shareable ]
+        model.views
+
+-}
+shareable : Attribute msg
+shareable =
+    Attribute (\config -> { config | shareable = True })
 
 
 {-| The settings of the application (`Klar.Settings`), which give the language of the component's own text: the button, the list and its
@@ -1528,10 +1582,23 @@ viewRow ctx index saved isActive navigation =
                 [ Button.ghost
                 , Button.small
                 , Button.pressed saved.isDefault
+                , Button.htmlAttrs [ Internal.cls [ "klar-savedviews__star" ] ]
                 , Button.onClick (ctx.toMsg (DefaultToggled saved.name))
                 ]
                 Icon.star
                 (t.defaultView ++ ": " ++ saved.name)
+            , if ctx.config.shareable && not saved.isLocked then
+                Button.iconOnly
+                    [ Button.ghost
+                    , Button.small
+                    , Button.pressed saved.isShared
+                    , Button.onClick (ctx.toMsg (SharedToggled saved.name))
+                    ]
+                    Icon.users
+                    (t.sharedBadge ++ ": " ++ saved.name)
+
+              else
+                Html.text ""
             , if saved.isLocked then
                 Html.span [ Internal.cls [ "klar-savedviews__lock" ], Attr.title t.locked ]
                     [ Icon.sized Icon.Small Icon.lock

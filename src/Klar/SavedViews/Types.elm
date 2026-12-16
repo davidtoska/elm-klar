@@ -40,6 +40,7 @@ type alias Config msg =
     , size : Size
     , source : Source
     , onRetry : Maybe msg
+    , shareable : Bool
     }
 
 
