@@ -12,6 +12,7 @@ import App exposing (Auth(..), Model, Msg(..), calendarShortcuts, contextFor, in
 import Browser
 import Dialogs
 import Html exposing (Html)
+import Html.Keyed
 import Klar
 import Klar.AppShell as AppShell
 import Klar.Button as Button
@@ -27,6 +28,7 @@ import Klar.Toast as Toast
 import Navigation
 import Page.Calendar.View as CalendarView
 import Page.Event as EventDetailPage
+import Page.EventEdit as EventEditPage
 import Page.Events as Events
 import Page.Import as Import
 import Page.Invitations as Invitations
@@ -100,6 +102,12 @@ viewShell user model =
 
             ( Nothing, NotFoundPage ) ->
                 Status.notFound ctx
+
+            ( Nothing, EventEditPage ) ->
+                -- A keyed node: when the event page replaces the editor (after a save), the whole
+                -- subtree is replaced, so no editor message is mapped through `EventMsg`. A save
+                -- after a resolved 409 crashed in Page.Event.update without it (B25, C6).
+                Html.Keyed.node "div" [] [ ( "event-editor", EventEditPage.view ctx model.eventEdit |> Html.map EventEditMsg ) ]
 
             ( Nothing, EventPage ) ->
                 EventDetailPage.view ctx model.eventPage |> Html.map EventMsg

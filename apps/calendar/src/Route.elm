@@ -23,6 +23,7 @@ type Page
     | ImportPage
     | EventsPage
     | EventPage
+    | EventEditPage
     | NotFoundPage
 
 
@@ -44,6 +45,7 @@ type Route
     | Import
     | Events
     | EventDetail { calendarId : String, eventId : String, at : Maybe Int }
+    | EventEdit (Maybe { calendarId : String, eventId : String })
     | NotFound
 
 
@@ -58,6 +60,21 @@ parse url =
 
         [ "", "events" ] ->
             Events
+
+        [ "", "event", "new" ] ->
+            EventEdit Nothing
+
+        [ "", "event", calendar, event, "edit" ] ->
+            case ( Url.percentDecode calendar, Url.percentDecode event ) of
+                ( Just calendarId, Just eventId ) ->
+                    if String.isEmpty calendarId || String.isEmpty eventId then
+                        NotFound
+
+                    else
+                        EventEdit (Just { calendarId = calendarId, eventId = eventId })
+
+                _ ->
+                    NotFound
 
         [ "", "event", calendar, event ] ->
             case ( Url.percentDecode calendar, Url.percentDecode event ) of
@@ -126,6 +143,12 @@ href route =
                             ""
                    )
 
+        EventEdit Nothing ->
+            "#/event/new"
+
+        EventEdit (Just t) ->
+            "#/event/" ++ Url.percentEncode t.calendarId ++ "/" ++ Url.percentEncode t.eventId ++ "/edit"
+
         NotFound ->
             "#/not-found"
 
@@ -154,6 +177,9 @@ page route =
         EventDetail _ ->
             EventPage
 
+        EventEdit _ ->
+            EventEditPage
+
         NotFound ->
             NotFoundPage
 
@@ -165,6 +191,9 @@ navPage : Page -> Page
 navPage current =
     case current of
         EventPage ->
+            EventsPage
+
+        EventEditPage ->
             EventsPage
 
         NotFoundPage ->
@@ -207,6 +236,12 @@ title locale route =
 
         EventDetail _ ->
             pick "Event · Calendar" "Hendelse · Kalender"
+
+        EventEdit Nothing ->
+            pick "New event · Calendar" "Ny hendelse · Kalender"
+
+        EventEdit (Just _) ->
+            pick "Edit event · Calendar" "Rediger hendelse · Kalender"
 
         NotFound ->
             pick "Page not found · Calendar" "Siden finnes ikke · Kalender"

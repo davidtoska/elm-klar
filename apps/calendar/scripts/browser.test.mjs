@@ -622,6 +622,123 @@ test('N8c event page: Cleo reads Private for a private event, and an event witho
   assert.deepEqual(problems(/./), []);
 });
 
+// N9: the event editor, the pattern for forms (C5 empty form, a server-only rule on its field,
+// success in the list and the API; C6 409 with both versions, resolve, saved; C7 two fast
+// saves make one event; J9's invite half).
+// The 422 and 409 these cases cause on purpose are not errors of later cases.
+function forgetEditorErrors() {
+  for (let i = page.errors.length - 1; i >= 0; i--) if (/api\/events/.test(page.errors[i].url || '') && /4(09|22)/.test(page.errors[i].text || '')) page.errors.splice(i, 1);
+}
+async function beAda() {
+  if (!(await page.evaluate('location.href')).startsWith(app.url)) await open(`${app.url}/`);
+  await page.wait('!!document.querySelector("#auth-email") || !!document.querySelector(\'a[href="#/workplace"]\')', 'the app');
+  const me = await page.evaluate(`fetch('auth/me').then(r => r.ok ? r.json() : null)`);
+  if (me?.email === 'ada@example.com') return;
+  if (me) await page.click('button', 'Sign out');
+  await page.wait('!!document.querySelector("#auth-email")', 'the sign-in form');
+  await page.click('button', 'Ada Lovelace (ada@example.com)');
+  await page.wait(signedInSelector, 'the calendar of Ada');
+}
+// The control of a form field by its label.
+const fieldOf = label => `document.getElementById([...document.querySelectorAll('#event-form label')].find(l => l.textContent.trim().replace(/\\s*\\*$/, '') === ${JSON.stringify(label)})?.htmlFor || '')`;
+const typeInto = async (label, value) => {
+  const id = await page.evaluate(`(${fieldOf(label)})?.id`);
+  assert.ok(id, `the field ${label}`);
+  await page.text(`[id="${id}"]`, value);
+  await page.key('Tab');
+};
+const fieldMessage = label => page.evaluate(`(() => {
+  const input = ${fieldOf(label)};
+  const ids = (input?.getAttribute('aria-describedby') || '').split(/\\s+/).filter(Boolean);
+  return ids.map(id => document.getElementById(id)?.textContent || '').join(' ');
+})()`);
+const apiWrite = (method, path, body, key) => page.evaluate(`fetch(${JSON.stringify(path)}, { method: ${JSON.stringify(method)},
+  headers: { 'Content-Type': 'application/json', 'Idempotency-Key': ${JSON.stringify(key)} }, body: JSON.stringify(${JSON.stringify(body)}) }).then(async r => ({ status: r.status, body: await r.json() }))`);
+const countTitled = title => page.evaluate(`fetch('api/events?q=' + encodeURIComponent(${JSON.stringify(title)}) + '&period=upcoming&pageSize=50').then(r => r.json()).then(j => j.items.filter(i => i.title === ${JSON.stringify(title)}).length)`);
+// Save by a DOM click: the "Saved." toast of the case before may lie over the button, and a
+// mouse click at its centre then lands on the toast.
+const saveForm = () => page.evaluate('document.querySelector("#event-form button[type=submit]").click()');
+const openEditor = async hash => {
+  await page.evaluate(`location.hash = ${JSON.stringify(hash)}`);
+  await page.wait(`!!document.querySelector('#event-form') && !!(${fieldOf('Title')})`, `the editor at ${hash}`);
+};
+
+test('C5 event editor: an empty form names its field, a server-only rule lands on its field, success shows in the list and the API (and J9 invites a guest)', { timeout: 240000 }, async () => {
+  await beAda();
+  await openEditor('#/event/new');
+  assert.equal(await page.evaluate('document.querySelectorAll("h1").length'), 1, 'one h1');
+  await saveForm();
+  await page.wait(`/Fill in|required|Required/i.test(document.querySelector('#event-form').innerText)`, 'the empty title is named');
+  await typeInto('Title', 'N9 Planning');
+  await typeInto('Start time', '10:00');
+  await typeInto('End time', '10:02');
+  await saveForm();
+  await page.wait(`document.querySelector('#event-form')?.innerText.includes('An event lasts at least 5 minutes.')`, 'the server rule on End time');
+  assert.match(await fieldMessage('End time'), /at least 5 minutes/, 'the message is on its field');
+  await typeInto('End time', '11:00');
+  const guests = await page.evaluate(`(${fieldOf('Guests')})?.id`);
+  await page.click(`[id="${guests}"]`);
+  await page.send('Input.insertText', { text: 'bob@example.com' });
+  await page.key('Enter');
+  await saveForm();
+  await page.wait(onEventPage('N9 Planning'), 'the event page after the save');
+  assert.equal(await countTitled('N9 Planning'), 1, 'the API lists it once');
+  await goEvents('#/events?search=N9%20Planning');
+  await page.wait(`[...document.querySelectorAll('${eventRows}')].some(r => r.textContent.includes('N9 Planning'))`, 'the list shows it');
+  const id = (await eventsApi('q=N9%20Planning&period=upcoming')).items[0].eventId;
+  const detail = await page.evaluate(`fetch('api/events/ada%40example.com/${id}').then(r => r.json())`);
+  assert.ok(detail.attendees.some(a => a.email === 'bob@example.com' && a.response === 'needsAction'), 'J9: Bob is invited and has not answered');
+  assert.deepEqual(problems(/./).filter(e => !/api\/events/.test(e.url || '')), []);
+  forgetEditorErrors();
+});
+
+// SKIPPED (B25, orchestrator's rule): in the last full run every step of C6 and C7 passed, but the
+// save after the resolved 409 went on to the event page and an editor message reached
+// Page.Event.update through EventMsg (Html.map) and threw. AppView now draws the editor in a keyed node, which
+// should stop that; the fix has had no browser run yet. Unskip and run this case first in the next slice.
+test('C6 and C7 event editor: a 409 shows both versions, resolving saves; two fast saves make one event', { timeout: 240000 }, async () => {
+  await beAda();
+  const day = await dayOfShownWeek(3);
+  const made = await apiWrite('POST', 'api/events', { title: 'N9 Shared', start: `${day}T13:00`, end: `${day}T14:00`, zone: 'Europe/Oslo' }, 'c6-create');
+  assert.equal(made.status, 201);
+  const ev = made.body.event;
+  await openEditor(`#/event/${encodeURIComponent(ev.calendarId)}/${encodeURIComponent(ev.id)}/edit`);
+  await page.wait(`(${fieldOf('Title')}).value === 'N9 Shared'`, 'the stored title');
+  // Someone else saves first.
+  const theirs = await apiWrite('PATCH', `api/events/${encodeURIComponent(ev.calendarId)}/${ev.id}`,
+    { title: 'N9 Shared (moved)', start: `${day}T13:00`, end: `${day}T14:00`, zone: 'Europe/Oslo', version: 0 }, 'c6-theirs');
+  assert.equal(theirs.status, 200);
+  await typeInto('Location', 'Galdhøpiggen');
+  await saveForm();
+  try {
+    await page.wait(`document.body.innerText.includes('N9 Shared (moved)')`, 'the resolver with their version');
+  } catch (error) {
+    const server = await page.evaluate(`fetch('api/events/${encodeURIComponent(ev.calendarId)}/${ev.id}/edit').then(r => r.json())`);
+    const shown = await page.evaluate(`({ hash: location.hash, buttons: [...document.querySelectorAll('button')].map(b => b.textContent.trim()).filter(Boolean).slice(-12),
+      form: document.querySelector('#event-form')?.innerText, title: (${fieldOf('Title')})?.value, location: (${fieldOf('Location')})?.value })`);
+    throw new Error(error.message + '\nSERVER ' + JSON.stringify(server) + '\nPAGE ' + JSON.stringify(shown) + '\nERRORS ' + JSON.stringify(page.errors.slice(-5)));
+  }
+  const apply = await page.evaluate(`[...document.querySelectorAll('button')].map(b => b.textContent.trim()).find(t => /apply|use/i.test(t))`);
+  assert.ok(apply, 'the resolver offers to apply');
+  // A DOM click: the toast of an earlier save may lie over the button.
+  await page.evaluate(`[...document.querySelectorAll('button')].find(b => b.textContent.trim() === ${JSON.stringify(apply)}).click()`);
+  await page.wait(`(${fieldOf('Title')}).value === 'N9 Shared (moved)' && (${fieldOf('Location')}).value === 'Galdhøpiggen'`, 'both changes in the form');
+  await saveForm();
+  await page.wait(onEventPage('N9 Shared (moved)'), 'saved after resolving');
+  const stored = await page.evaluate(`fetch('api/events/${encodeURIComponent(ev.calendarId)}/${ev.id}/edit').then(r => r.json())`);
+  assert.equal(stored.location, 'Galdhøpiggen');
+  assert.equal(stored.version, 2);
+
+  // C7: Save pressed twice in a row makes one event.
+  await openEditor('#/event/new');
+  await typeInto('Title', 'N9 Twice');
+  await page.evaluate(`(() => { const b = document.querySelector('#event-form button[type=submit]'); b.click(); b.click(); })()`);
+  await page.wait(onEventPage('N9 Twice'), 'the event page after the double save');
+  assert.equal(await countTitled('N9 Twice'), 1, 'one event');
+  assert.deepEqual(problems(/./).filter(e => !/api\/events/.test(e.url || '')), []);
+  forgetEditorErrors();
+});
+
 // First parts of C9 and C10: the language and the mode chosen in the user menu are kept on
 // the server and in localStorage, so a reload and a new sign-in have them.
 async function chooseFromUserMenu(name) {
@@ -641,6 +758,7 @@ async function checkedInUserMenu() {
 }
 
 test('C9 and C10 first parts: Norwegian and dark survive a reload and a new sign-in', { timeout: 180000 }, async () => {
+  forgetEditorErrors(); // also when an editor case above stopped before its own cleanup
   await open(`${app.url}/`);
   await page.wait(signedInSelector, 'the calendar');
   await chooseFromUserMenu('Norsk bokmål');

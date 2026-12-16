@@ -201,7 +201,7 @@ header ctx model =
             ++ (case loaded of
                     Just detail ->
                         [ PageHeader.badges (badges ctx detail.occurrence)
-                        , PageHeader.actions [ inCalendar ctx detail.occurrence ]
+                        , PageHeader.actions (inCalendar ctx detail.occurrence :: editButton ctx detail.occurrence)
                         ]
 
                     Nothing ->
@@ -261,6 +261,24 @@ inCalendar ctx o =
         , Button.href (Link.internal (Route.href (Route.Dated Route.DayMode day)))
         ]
         (Copy.goToCalendar (Context.locale ctx))
+
+
+{-| Edit, for a writer of a timed event (an all-day event is edited in the quick dialog).
+-}
+editButton : Context -> Occurrence -> List (Html msg)
+editButton ctx o =
+    if (o.role == "writer" || o.role == "owner") && not o.allDay then
+        [ Button.view
+            [ Button.settings ctx.settings
+            , Button.id "event-edit"
+            , Button.icon Icon.edit
+            , Button.href (Link.internal (Route.href (Route.EventEdit (Just { calendarId = o.calendarId, eventId = o.eventId }))))
+            ]
+            (Copy.edit (Context.locale ctx))
+        ]
+
+    else
+        []
 
 
 body : Context -> Model -> Detail -> List (Html Msg)

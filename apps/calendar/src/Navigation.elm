@@ -34,6 +34,9 @@ keys =
                 EventPage ->
                     "event"
 
+                EventEditPage ->
+                    "event-edit"
+
                 NotFoundPage ->
                     "not-found"
         )

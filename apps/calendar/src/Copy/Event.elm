@@ -7,6 +7,7 @@ module Copy.Event exposing
     , description
     , detailsTab
     , doesNotRepeat
+    , edit
     , eventType
     , eventsCrumb
     , external
@@ -104,6 +105,11 @@ openPage l =
 goToCalendar : Locale -> String
 goToCalendar l =
     t l "Go to the calendar" "Gå til kalenderen"
+
+
+edit : Locale -> String
+edit l =
+    t l "Edit" "Rediger"
 
 
 goToEvents : Locale -> String

@@ -27,6 +27,7 @@ import Klar.Shortcut as Shortcut
 import Klar.Toast as Toast
 import Page.Calendar as Calendar
 import Page.Event as EventDetailPage
+import Page.EventEdit as EventEditPage
 import Page.Events as Events
 import Page.Import as Import
 import Page.Invitations as Invitations
@@ -72,6 +73,7 @@ type alias Model =
     , events : Events.Model
     , eventsQuery : String
     , eventPage : EventDetailPage.Model
+    , eventEdit : EventEditPage.Model
     }
 
 
@@ -103,6 +105,7 @@ type Msg
     | ImportMsg Import.Msg
     | EventsMsg Events.Msg
     | EventMsg EventDetailPage.Msg
+    | EventEditMsg EventEditPage.Msg
     | ShortcutMsg Shortcut.Msg
 
 
@@ -194,6 +197,9 @@ missingPermission model =
 
         EventPage ->
             lacking "calendar.read" model
+
+        EventEditPage ->
+            lacking "calendar.write" model
 
         _ ->
             Nothing

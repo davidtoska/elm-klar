@@ -1,0 +1,160 @@
+module Api.EventEdit exposing
+    ( Body
+    , Editor
+    , Saved
+    , editPath
+    , encode
+    , get
+    , save
+    , zones
+    )
+
+{-| The event editor's routes (N9): `GET api/events/<cal>/<id>/edit` gives a stored event in
+the editor's shape, `POST api/events` and `PATCH api/events/<cal>/<id>` take that shape back.
+Times are a wall clock (`2027-03-10T10:00`) in `zone`; a 409 carries `current` in the same
+shape, read again through `get`.
+-}
+
+import Api exposing (Failure)
+import Json.Decode as Decode exposing (Decoder)
+import Json.Encode as Encode
+import Url
+
+
+type alias Editor =
+    { calendarId : String
+    , id : String
+    , version : Int
+    , title : String
+    , allDay : Bool
+    , start : String
+    , end : String
+    , zone : String
+    , rrule : String
+    , location : String
+    , visibility : String
+    , description : String
+    , guests : List String
+    }
+
+
+{-| What the form sends: the values and, for an edit, the version it was loaded at.
+-}
+type alias Body =
+    { calendarId : String
+    , title : String
+    , start : String
+    , end : String
+    , zone : String
+    , rrule : String
+    , guests : List String
+    , location : String
+    , visibility : String
+    , description : String
+    , version : Maybe Int
+    }
+
+
+type alias Saved =
+    { event : Editor
+    , warnings : List String
+    }
+
+
+decoder : Decoder Editor
+decoder =
+    Decode.succeed Editor
+        |> field "calendarId" Decode.string
+        |> field "id" Decode.string
+        |> field "version" Decode.int
+        |> field "title" Decode.string
+        |> field "allDay" Decode.bool
+        |> field "start" Decode.string
+        |> field "end" Decode.string
+        |> field "zone" Decode.string
+        |> field "rrule" Decode.string
+        |> field "location" Decode.string
+        |> field "visibility" Decode.string
+        |> field "description" Decode.string
+        |> field "guests" (Decode.list (Decode.field "email" Decode.string))
+
+
+field : String -> Decoder a -> Decoder (a -> b) -> Decoder b
+field name inner =
+    Decode.map2 (|>) (Decode.field name inner)
+
+
+savedDecoder : Decoder Saved
+savedDecoder =
+    Decode.map2 Saved
+        (Decode.field "event" decoder)
+        (Decode.field "warnings" (Decode.list (Decode.field "message" Decode.string)))
+
+
+{-| A guest is an address, or a group written `team:<name>` or `department:<name>`.
+-}
+encode : Body -> Encode.Value
+encode body =
+    let
+        guest text =
+            if String.startsWith "team:" text || String.startsWith "department:" text then
+                Encode.object [ ( "group", Encode.string text ) ]
+
+            else
+                Encode.object [ ( "email", Encode.string text ) ]
+    in
+    Encode.object
+        ([ ( "calendarId", Encode.string body.calendarId )
+         , ( "title", Encode.string body.title )
+         , ( "start", Encode.string body.start )
+         , ( "end", Encode.string body.end )
+         , ( "zone", Encode.string body.zone )
+         , ( "rrule", Encode.string body.rrule )
+         , ( "guests", Encode.list guest body.guests )
+         , ( "location", Encode.string body.location )
+         , ( "visibility", Encode.string body.visibility )
+         , ( "description", Encode.string body.description )
+         ]
+            ++ (case body.version of
+                    Just v ->
+                        [ ( "version", Encode.int v ) ]
+
+                    Nothing ->
+                        []
+               )
+        )
+
+
+eventPath : String -> String -> String
+eventPath calendarId eventId =
+    "api/events/" ++ Url.percentEncode calendarId ++ "/" ++ Url.percentEncode eventId
+
+
+editPath : String -> String -> String
+editPath calendarId eventId =
+    eventPath calendarId eventId ++ "/edit"
+
+
+get : String -> String -> (Result Failure Editor -> msg) -> Cmd msg
+get calendarId eventId =
+    Api.call { method = "GET", path = editPath calendarId eventId, key = Nothing, body = Nothing } decoder
+
+
+{-| POST for a new event (no id), PATCH for a stored one, with its Idempotency-Key.
+-}
+save : Maybe { calendarId : String, eventId : String } -> String -> Encode.Value -> (Result Failure Saved -> msg) -> Cmd msg
+save target key value =
+    case target of
+        Nothing ->
+            Api.call { method = "POST", path = "api/events", key = Just key, body = Just value } savedDecoder
+
+        Just t ->
+            Api.call { method = "PATCH", path = eventPath t.calendarId t.eventId, key = Just key, body = Just value } savedDecoder
+
+
+{-| The zones the server knows, by name.
+-}
+zones : (Result Failure (List String) -> msg) -> Cmd msg
+zones =
+    Api.call { method = "GET", path = "api/zones", key = Nothing, body = Nothing }
+        (Decode.field "items" (Decode.list (Decode.field "name" Decode.string)))

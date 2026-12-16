@@ -31,6 +31,7 @@ import Klar.TextInput as TextInput
 import Klar.Theme as Theme
 import Time
 import Ui exposing (onSubmit)
+import Url
 import WriteKey
 
 
@@ -56,6 +57,7 @@ type Msg
     | Description String
     | GuestsMsg TagInput.Msg
     | Save
+    | MoreOptions
     | Saved (Result Problem Gcal.Event)
 
 
@@ -247,6 +249,45 @@ update ctx msg model =
                             in
                             ( { next | writeKey = writeKey }, Api.insertEvent key calendarId ctx.zoneName event Saved, [] )
 
+        MoreOptions ->
+            let
+                ( modal, cmd ) =
+                    Modal.close model.modal
+
+                wall time =
+                    case time of
+                        Gcal.Timed t ->
+                            Just (Date.toIso t.date ++ "T" ++ String.padLeft 2 (Char.fromCode 48) (String.fromInt (t.minute // 60)) ++ ":" ++ String.padLeft 2 (Char.fromCode 48) (String.fromInt (modBy 60 t.minute)))
+
+                        Gcal.AllDay _ ->
+                            Nothing
+
+                times =
+                    case Editor.buildEvent { zoneName = ctx.zoneName, primaryId = primaryId ctx } editor of
+                        Ok ( _, event ) ->
+                            [ ( "start", wall event.start ), ( "end", wall event.end ) ]
+
+                        Err _ ->
+                            []
+
+                query =
+                    (( "title", Just editor.summary ) :: times ++ [ ( "location", Just editor.location ), ( "description", Just editor.description ) ])
+                        |> List.filterMap
+                            (\( k, v ) ->
+                                v
+                                    |> Maybe.andThen
+                                        (\x ->
+                                            if String.isEmpty x then
+                                                Nothing
+
+                                            else
+                                                Just (k ++ "=" ++ Url.percentEncode x)
+                                        )
+                            )
+                        |> String.join "&"
+            in
+            ( { model | modal = modal }, Cmd.map ModalMsg cmd, [ Go ("#/event/new?" ++ query) ] )
+
         Saved (Ok event) ->
             let
                 ( modal, cmd ) =
@@ -288,7 +329,14 @@ view ctx model =
         [ Modal.large
         , Modal.busy editor.busy
         , Modal.footer
-            [ Button.view [ Button.primary, Button.onClick Save, Button.loading editor.busy ] "Save" ]
+            ((if editing then
+                []
+
+              else
+                [ Button.view [ Button.ghost, Button.onClick MoreOptions, Button.id "event-more-options", Button.settings ctx.settings ] "More options" ]
+             )
+                ++ [ Button.view [ Button.primary, Button.onClick Save, Button.loading editor.busy ] "Save" ]
+            )
         ]
         model.modal
         (if editing then

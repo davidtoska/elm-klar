@@ -29,6 +29,7 @@ import Klar.Toast as Toast
 import Navigation
 import Page.Calendar as Calendar
 import Page.Event as EventDetailPage
+import Page.EventEdit as EventEditPage
 import Page.Events as Events
 import Page.Import as Import
 import Page.SignIn as SignIn
@@ -112,6 +113,7 @@ init flags url key =
       , events = Events.init
       , eventsQuery = Route.eventsQuery url
       , eventPage = EventDetailPage.init
+      , eventEdit = EventEditPage.init
       }
     , Cmd.batch [ Cmd.map ClockMsg clockCmd, Api.me GotMe, Api.config GotConfig ]
     )
@@ -310,6 +312,9 @@ update msg model =
             withContext model
                 (\ctx -> Events.update ctx model.key inner model.events |> lift (\s -> { model | events = s }) EventsMsg)
 
+        EventEditMsg inner ->
+            withContext model (\ctx -> EventEditPage.update ctx inner model.eventEdit |> lift (\s -> { model | eventEdit = s }) EventEditMsg)
+
         EventMsg inner ->
             EventDetailPage.update inner model.eventPage
                 |> Tuple.mapBoth (\s -> { model | eventPage = s }) (Cmd.map EventMsg)
@@ -442,6 +447,9 @@ enterRoute alreadyThere model =
     case ( model.page, model.route ) of
         ( EventsPage, _ ) ->
             enterEvents alreadyThere model
+
+        ( EventEditPage, Route.EventEdit target ) ->
+            withContext model (\ctx -> EventEditPage.enter ctx model.eventsQuery target model.eventEdit |> Tuple.mapBoth (\s -> { model | eventEdit = s }) (Cmd.map EventEditMsg))
 
         ( EventPage, Route.EventDetail target ) ->
             EventDetailPage.enter target model.eventPage
