@@ -1,6 +1,7 @@
 module Klar.ListItem exposing
     ( view, content, heading, Attribute
     , secondary, meta, icon, avatar, leading, trailing, accent
+    , highlight
     , onClick, href, selected, disabled, id, rowAriaLabel, contextMenu
     , list, keyedList, ListAttribute, ariaLabel, undivided, density, bordered, maxHeight
     , viewRemote, listId, skeleton, skeletonRows, onRetry, emptyState, settings
@@ -72,6 +73,7 @@ goes into it is `content`, the row without the `li` and without anything to clic
 # Row content
 
 @docs secondary, meta, icon, avatar, leading, trailing, accent
+@docs highlight
 
 
 # Row behavior
@@ -106,6 +108,7 @@ import Klar.Internal.Event as Event
 import Klar.Internal.Freshness as Freshness
 import Klar.Locale as Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Problem, Remote)
+import Klar.Search as Search
 import Klar.Settings as Settings exposing (Settings)
 import Klar.Skeleton as Skeleton
 import Klar.Theme exposing (Density(..), Tone)
@@ -142,6 +145,7 @@ type alias RowConfig msg =
     , id : Maybe String
     , ariaLabel : Maybe String
     , contextMenu : List (Html.Attribute msg)
+    , highlight : String
     }
 
 
@@ -160,6 +164,7 @@ configureRow attributes =
         , id = Nothing
         , ariaLabel = Nothing
         , contextMenu = []
+        , highlight = ""
         }
         attributes
 
@@ -263,6 +268,26 @@ the color of the text.
 accent : Tone -> Attribute msg
 accent value =
     Attribute (\config -> { config | accent = Just value })
+
+
+{-| Marks where the search text matched in the title, for a list of search
+results: the same marks as [`Search.highlight`](Klar-Search#highlight) (case and
+diacritics ignored, every word of the query, a `<mark class="klar-highlight">` for
+each part). The title stays text: its tooltip, and the name a screen reader reads
+for the row, are the whole title as before. Only the title is marked, not the
+`secondary` or `meta` text. The default is `""`, which marks nothing.
+
+    ListItem.view
+        [ ListItem.avatar customer.name
+        , ListItem.href ("#/customers/" ++ customer.id)
+        , ListItem.highlight model.searchText
+        ]
+        customer.name
+
+-}
+highlight : String -> Attribute msg
+highlight queryText =
+    Attribute (\config -> { config | highlight = queryText })
 
 
 {-| The DOM id of the row. A row with `onClick` or `href` puts it on its button
@@ -396,7 +421,7 @@ row root config title =
         mainContent =
             [ viewLeading config.leading
             , Html.span [ Internal.cls [ "klar-list-item__body" ] ]
-                [ Html.span [ Internal.cls [ "klar-list-item__title" ], Attr.title title, Internal.attrMaybe Attr.id titleId ] [ Html.text title ]
+                [ Html.span [ Internal.cls [ "klar-list-item__title" ], Attr.title title, Internal.attrMaybe Attr.id titleId ] (Search.highlight config.highlight title)
                 , Internal.viewMaybe
                     (\text -> Html.span [ Internal.cls [ "klar-list-item__secondary" ], Attr.title text ] [ Html.text text ])
                     config.secondary
