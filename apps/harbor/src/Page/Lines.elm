@@ -487,6 +487,7 @@ view ctx config model =
                     [ SplitButton.primary
                     , SplitButton.loading model.saving
                     , SplitButton.disabled (not (Grid.canSave attrs model.grid) || not (isDirty attrs model))
+                    , SplitButton.htmlAttrs (Tooltip.attrs [ Tooltip.shortcut (Shortcut.mod (Shortcut.char 's')), Tooltip.settings ctx.settings ] config.saveLabel)
                     , SplitButton.settings ctx.settings
                     ]
                     { label = config.saveLabel

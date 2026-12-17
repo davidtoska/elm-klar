@@ -11,6 +11,7 @@ import Availability
 import Command
 import Context exposing (Context)
 import Copy
+import Copy.Approval as A
 import Copy.Quotation as Q
 import Copy.Sales as T
 import Html exposing (Html)
@@ -23,8 +24,12 @@ import Klar.Money as Money
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
 import Klar.RemoteView as RemoteView
+import Klar.Tabs as Tabs
 import Klar.Theme as Theme
+import Klar.Tooltip as Tooltip
+import Page.Approval as Approval exposing (Approval)
 import Page.Lines as Lines
+import Page.Revisions as Revisions
 import Route
 import Ui
 
@@ -37,6 +42,7 @@ type alias QuoteView =
     , currency : String
     , validUntil : String
     , availability : List Availability.Line
+    , approval : Approval
     }
 
 
@@ -44,12 +50,17 @@ type alias Model =
     { quote : Remote ( Detail, QuoteView )
     , lines : Lines.Model
     , review : Bool
+    , tabs : Tabs.State String
+    , revisions : Revisions.Model
     }
 
 
 type Msg
     = Loaded (Result Failure ( Detail, QuoteView ))
     | LinesMsg Lines.Msg
+    | TabsMsg (Tabs.Msg String)
+    | RevisionsMsg Revisions.Msg
+    | RetryRevisions
 
 
 type Out
@@ -60,13 +71,20 @@ type Out
 
 init : Model
 init =
-    { quote = Remote.NotAsked, lines = Lines.init "quotation-lines", review = False }
+    { quote = Remote.NotAsked, lines = Lines.init "quotation-lines", review = False, tabs = Tabs.init "quotation-tabs" "lines", revisions = Revisions.init }
 
 
 load : (String -> String) -> String -> Model -> ( Model, Cmd Msg )
 load scope id model =
-    ( { model | quote = Remote.refresh model.quote }
-    , Api.get (scope ("quotations/" ++ id)) (D.map2 Tuple.pair Api.Records.detailDecoder (D.field "view" viewDecoder)) Loaded
+    let
+        ( revisions, revisionsCmd ) =
+            Revisions.load scope id model.revisions
+    in
+    ( { model | quote = Remote.refresh model.quote, revisions = revisions }
+    , Cmd.batch
+        [ Api.get (scope ("quotations/" ++ id)) (D.map2 Tuple.pair Api.Records.detailDecoder (D.field "view" viewDecoder)) Loaded
+        , Cmd.map RevisionsMsg revisionsCmd
+        ]
     )
 
 
@@ -106,6 +124,24 @@ update ctx scope msg model =
             else
                 ( { model | quote = Remote.settle model.quote (Err (Api.failureProblem failure)) }, Cmd.none, Stay )
 
+        TabsMsg inner ->
+            Tabs.update inner model.tabs |> (\( tabs, cmd ) -> ( { model | tabs = tabs }, Cmd.map TabsMsg cmd, Stay ))
+
+        RevisionsMsg inner ->
+            let
+                ( revisions, cmd, failure ) =
+                    Revisions.update inner model.revisions
+            in
+            ( { model | revisions = revisions }, Cmd.map RevisionsMsg cmd, failure |> Maybe.map SignedOut |> Maybe.withDefault Stay )
+
+        RetryRevisions ->
+            case Remote.toMaybe model.quote of
+                Just ( detail, _ ) ->
+                    Revisions.load scope detail.record.id model.revisions |> (\( revisions, cmd ) -> ( { model | revisions = revisions }, Cmd.map RevisionsMsg cmd, Stay ))
+
+                Nothing ->
+                    ( model, Cmd.none, Stay )
+
         LinesMsg inner ->
             case Remote.toMaybe model.quote of
                 Just ( detail, quote ) ->
@@ -139,7 +175,7 @@ save =
 
 viewDecoder : Decoder QuoteView
 viewDecoder =
-    D.map7 QuoteView
+    D.map8 QuoteView
         (D.field "lines" (D.list Lines.rowDecoder))
         (D.field "sites" (D.list (D.map2 (\i n -> { id = i, name = n }) (D.field "id" D.string) (D.field "name" D.string))))
         (D.field "status" D.string)
@@ -147,6 +183,7 @@ viewDecoder =
         (D.field "currency" D.string)
         (D.field "validUntil" D.string)
         (D.field "lines" (D.list (D.field "availability" Availability.decoder)))
+        (D.field "approval" Approval.decoder)
 
 
 type alias Config msg =
@@ -171,16 +208,29 @@ view ctx config model =
         [ PageHeader.view
             [ PageHeader.title title
             , PageHeader.backLink { href = Route.href (Route.forKind org "quotations"), label = Copy.kind ctx.locale "quotations" }
-            , PageHeader.actions (Remote.toMaybe model.quote |> Maybe.map (Tuple.first >> .actions >> List.filter (\a -> a.id /= "set-lines") >> List.map (actionButton ctx config)) |> Maybe.withDefault [])
+            , PageHeader.actions (Remote.toMaybe model.quote |> Maybe.map (\( d, q ) -> d.actions |> List.filter (\a -> a.id /= "set-lines") |> List.map (actionButton ctx config q)) |> Maybe.withDefault [])
             ]
         , config.editor
         , Layout.stack [] (RemoteView.view [ RemoteView.id "quotation-detail", RemoteView.onRetry config.refresh, RemoteView.settings ctx.settings ] model.quote (body ctx config model))
         ]
 
 
-actionButton : Context -> Config msg -> Action -> Html msg
-actionButton ctx config action =
-    Button.view [ Button.secondary, Button.id ("action-" ++ action.id), Button.disabled config.blocked, Button.onClick (config.command (Command.OpenAction action)), Button.settings ctx.settings ] action.label
+{-| "Approve" is blocked, with the reason as a tooltip, for the preparer and for anyone who is no seat of the current step.
+-}
+actionButton : Context -> Config msg -> QuoteView -> Action -> Html msg
+actionButton ctx config quote action =
+    let
+        button extra =
+            Button.view ([ Button.secondary, Button.id ("action-" ++ action.id), Button.onClick (config.command (Command.OpenAction action)), Button.settings ctx.settings ] ++ extra) action.label
+    in
+    case ( action.id, Approval.blockReason ctx quote.approval ) of
+        ( "approve", Just reason ) ->
+            Tooltip.wrap [ Tooltip.id "approve-blocked-tip", Tooltip.settings ctx.settings ]
+                reason
+                (\tip -> Button.view [ Button.secondary, Button.id "action-approve", Button.ariaDisabled True, Button.htmlAttrs tip, Button.settings ctx.settings ] action.label)
+
+        _ ->
+            button [ Button.disabled config.blocked ]
 
 
 body : Context -> Config msg -> Model -> ( Detail, QuoteView ) -> List (Html msg)
@@ -217,7 +267,31 @@ body ctx config model ( detail, quote ) =
             , Alert.settings ctx.settings
             ]
             (Availability.summary locale quote.availability)
-    , Lines.view ctx
+    , if List.isEmpty quote.approval.steps && quote.approval.problem == "" then
+        Html.text ""
+
+      else
+        Approval.view ctx quote.approval
+    , Tabs.view (TabsMsg >> config.toMsg)
+        [ Tabs.ariaLabel (A.title locale)
+        , Tabs.settings ctx.settings
+        , Tabs.tabs
+            [ Tabs.tab "lines" (T.lines locale) |> Tabs.withPanel (\_ -> linesPart ctx config model ( detail, quote ))
+            , Tabs.tab "revisions" (A.revisionsTab locale) |> Tabs.withPanel (\_ -> Revisions.view ctx { toMsg = RevisionsMsg >> config.toMsg, retry = config.toMsg RetryRevisions } model.revisions)
+            ]
+        ]
+        model.tabs
+    , Html.text (T.revision locale detail.record.revision)
+    ]
+
+
+linesPart : Context -> Config msg -> Model -> ( Detail, QuoteView ) -> Html msg
+linesPart ctx config model ( detail, quote ) =
+    let
+        locale =
+            ctx.locale
+    in
+    Lines.view ctx
         { toMsg = LinesMsg >> config.toMsg
         , sites = quote.sites
         , currency = currencyOf quote
@@ -231,8 +305,6 @@ body ctx config model ( detail, quote ) =
                 Q.save locale
         }
         model.lines
-    , Html.text (T.revision locale detail.record.revision)
-    ]
 
 
 currencyOf : QuoteView -> Money.Currency

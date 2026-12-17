@@ -197,6 +197,7 @@ func backToDraft(r *Record) {
 	delete(r.Data, "approvedBy")
 	delete(r.Data, "approvedRevision")
 	delete(r.Data, "approvedTotal")
+	delete(r.Data, "approval")
 }
 
 func (o Operation) editHeader(r Record) (Record, error) {
@@ -219,7 +220,7 @@ func (o Operation) editHeader(r Record) (Record, error) {
 // newRevision supersedes a sent or returned quotation with a draft copy; the old one never changes again.
 func (o Operation) newRevision(r Record) (Record, error) {
 	data := clone(r.Data)
-	for _, k := range []string{"approvedBy", "approvedRevision", "approvedTotal", "sentAt", "submittedBy", "reviewReason"} {
+	for _, k := range []string{"approvedBy", "approvedRevision", "approvedTotal", "sentAt", "submittedBy", "reviewReason", "approval"} {
 		delete(data, k)
 	}
 	data["previous"] = r.ID
@@ -337,6 +338,10 @@ func quotationView(db DB, org string, r Record, today time.Time) (Object, error)
 	for _, s := range objects(customer.Data, "sites") {
 		sites = append(sites, Object{"id": str(s, "id"), "name": str(s, "name")})
 	}
+	approval, e := approvalView(db, r, today)
+	if e != nil {
+		return nil, e
+	}
 	editable := contains([]string{"draft", "rejected", "in review", "approved"}, r.Status)
 	return Object{
 		"lines": lines, "net": net, "vat": groups, "vatTotal": vat, "gross": net + vat, "cost": cost, "margin": net - cost,
@@ -344,7 +349,7 @@ func quotationView(db DB, org string, r Record, today time.Time) (Object, error)
 		"customerTitle": customer.Title, "priceList": str(customer.Data, "priceList"),
 		"validUntil": firstNonEmpty(str(r.Data, "validUntil"), str(r.Data, "date")), "paymentTerms": num(r.Data, "paymentTerms"), "note": str(r.Data, "note"),
 		"availability": Object{"inStock": inStock, "short": short, "shortUnits": shortUnits, "earliest": earliest},
-		"underFloor":   objects(r.Data, "underFloorLines"), "editable": editable, "status": r.Status,
+		"approval":     approval, "underFloor": objects(r.Data, "underFloorLines"), "editable": editable, "status": r.Status,
 	}, nil
 }
 

@@ -112,8 +112,16 @@ func (o Operation) quotation(r Record) (Record, error) {
 		if e := o.validateQuote(r); e != nil {
 			return r, e
 		}
-		r.Status = "in review"
 		r.Data["submittedBy"] = o.actor.ID
+		steps, e := approvalSteps(o.db, r, clock())
+		if e != nil {
+			return r, e
+		}
+		if e = noSeat(steps); e != nil {
+			return r, e
+		}
+		r.Status = "in review"
+		r.Data["approval"] = Object{"steps": steps}
 	case "approve":
 		if r.CreatedBy == o.actor.ID || str(r.Data, "submittedBy") == o.actor.ID {
 			return r, fail(403, "independentReview", "The preparer cannot approve their own offer.")
@@ -121,10 +129,9 @@ func (o Operation) quotation(r Record) (Record, error) {
 		if e := o.validateQuote(r); e != nil {
 			return r, e
 		}
-		r.Status = "approved"
-		r.Data["approvedBy"] = o.actor.ID
-		r.Data["approvedRevision"] = r.Revision
-		r.Data["approvedTotal"] = num(r.Data, "total")
+		if e := o.decide(&r, clock()); e != nil {
+			return r, e
+		}
 	case "reject", "decline":
 		if !contains(lostReasonCodes, f["reasonCode"]) {
 			return r, invalid("reasonCode", "Choose a reason code.")
@@ -138,6 +145,7 @@ func (o Operation) quotation(r Record) (Record, error) {
 		r.Status = map[string]string{"reject": "rejected", "decline": "declined"}[o.command.Action]
 		r.Data["reviewReason"] = f["reason"]
 		r.Data["lostReason"] = f["reasonCode"]
+		delete(r.Data, "approval")
 	case "send":
 		if str(r.Data, "approvedBy") == "" || num(r.Data, "approvedTotal") != num(r.Data, "total") {
 			return r, fail(409, "reviewRequired", "The exact quotation needs independent approval.")

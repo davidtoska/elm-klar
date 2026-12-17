@@ -419,7 +419,7 @@ func (g *gen) run(hashes map[string]string) error {
 	}{
 		{"people", func() { g.people(hashes) }}, {"warehouses", g.warehouses}, {"parties", g.parties},
 		{"catalog", g.catalog}, {"opening", g.openingStock}, {"supply", g.supply}, {"sales", g.sales}, {"counts", g.counts},
-		{"work", g.work}, {"pipeline", g.pipeline}, {"history", g.history}, {"finish", g.finish},
+		{"work", g.work}, {"policies", g.seedPolicies}, {"pipeline", g.pipeline}, {"history", g.history}, {"finish", g.finish},
 		{"levels", func() {
 			if g.err == nil {
 				g.fail(recomputeAllLevels(g.tx, g.org))

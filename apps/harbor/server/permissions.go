@@ -65,8 +65,8 @@ var areaOf = map[string]string{
 	"shipments": "delivery.read", "work-items": "delivery.read", "projects": "delivery.read", "bookings": "delivery.read",
 	"invoices": "finance.read", "credits": "finance.read", "payments": "finance.read",
 	"returns": "quality.read", "incidents": "quality.read",
-	"memberships": "admin.people",
-	"connectors":  "admin.integrations", "outbox": "admin.integrations", "imports": "admin.integrations", "bulk-jobs": "admin.integrations",
+	"memberships": "admin.people", "policies": "admin.policies",
+	"connectors": "admin.integrations", "outbox": "admin.integrations", "imports": "admin.integrations", "bulk-jobs": "admin.integrations",
 }
 
 // readPermission is what a GET of the kind needs ("" when only a session is needed).
