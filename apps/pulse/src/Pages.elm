@@ -1,4 +1,4 @@
-module Pages exposing (Msg, Page, fixed, isDirty, none, open, printView, shortcuts, styleSettings, subscriptions, update, urlChanged, view)
+module Pages exposing (Msg, Page, carryDraft, fixed, isDirty, none, open, printView, shortcuts, styleSettings, subscriptions, update, urlChanged, view)
 
 {-| The pages that keep a model: which one is shown, its messages, and the step from a route to a
 page. Main keeps the session, the shell and the guard; this module keeps it under its size limit
@@ -25,6 +25,7 @@ import Page.OnCallNow as OnCallNow
 import Page.Overview as Overview
 import Page.PrintIncident as PrintIncident
 import Page.Schedule as Schedule
+import Page.Search as Search
 import Page.Service as Service
 import Page.ServiceForm as ServiceForm
 import Page.Services as Services
@@ -51,6 +52,7 @@ type Page
     | DeclarePage DeclareIncident.Model
     | OnCallPage OnCallNow.Model
     | SchedulePage Schedule.Model
+    | SearchPage Search.Model
 
 
 type Msg
@@ -70,6 +72,7 @@ type Msg
     | DeclareMsg DeclareIncident.Msg
     | OnCallMsg OnCallNow.Msg
     | ScheduleMsg Schedule.Msg
+    | SearchMsg Search.Msg
 
 
 type alias Step =
@@ -96,6 +99,9 @@ open ctx route query =
 
         Route.Simulator ->
             Simulator.init ctx |> step SimulatorPage SimulatorMsg
+
+        Route.Search ->
+            Search.init ctx query |> step SearchPage SearchMsg
 
         Route.Logs ->
             Logs.init ctx query |> step LogsPage LogsMsg
@@ -154,6 +160,9 @@ open ctx route query =
 urlChanged : Context -> Route -> String -> Page -> Maybe Step
 urlChanged ctx route query page =
     case ( page, route ) of
+        ( SearchPage model, Route.Search ) ->
+            Just (Search.urlChanged ctx query model |> step SearchPage SearchMsg)
+
         ( OverviewPage model, Route.Home ) ->
             Just (Overview.urlChanged ctx query model |> step OverviewPage OverviewMsg)
 
@@ -199,6 +208,9 @@ update ctx msg page =
         ( SimulatorMsg inner, SimulatorPage model ) ->
             Simulator.update ctx inner model |> step SimulatorPage SimulatorMsg
 
+        ( SearchMsg inner, SearchPage model ) ->
+            Search.update ctx inner model |> step SearchPage SearchMsg
+
         ( LogsMsg inner, LogsPage model ) ->
             Logs.update ctx inner model |> step LogsPage LogsMsg
 
@@ -243,6 +255,19 @@ update ctx msg page =
 
         _ ->
             ( page, Cmd.none, [] )
+
+
+{-| After a session ended and the person signed in again (C13): the draft note of the incident that was open
+comes back into the page opened for the same address.
+-}
+carryDraft : Page -> Step -> Step
+carryDraft before ( page, cmd, outs ) =
+    case ( before, page ) of
+        ( IncidentPage old, IncidentPage new ) ->
+            ( IncidentPage (Incident.carryDraft old new), cmd, outs )
+
+        _ ->
+            ( page, cmd, outs )
 
 
 {-| Unsaved work on the page, for the leave guard.
@@ -303,6 +328,9 @@ view ctx page =
 
         SimulatorPage model ->
             Just (mapParts SimulatorMsg (Simulator.view ctx model))
+
+        SearchPage model ->
+            Just (mapParts SearchMsg (Search.view ctx model))
 
         LogsPage model ->
             Just (mapParts LogsMsg (Logs.view ctx model))
@@ -406,6 +434,9 @@ shortcuts ctx wrap page =
     case page of
         IncidentPage _ ->
             Incident.shortcuts ctx (IncidentMsg >> wrap)
+
+        LogsPage _ ->
+            Logs.shortcuts ctx (LogsMsg >> wrap)
 
         _ ->
             []

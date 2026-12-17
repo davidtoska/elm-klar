@@ -15,6 +15,7 @@ module Copy.Incidents exposing
     , chartHeading
     , commander
     , commanderColumn
+    , commanderShortcut
     , deployEvent
     , done
     , durationColumn
@@ -50,6 +51,7 @@ module Copy.Incidents exposing
     , pageDetail
     , pageResult
     , print
+    , printShortcut
     , resolveAnyway
     , resolveBody
     , resolveLabel
@@ -59,11 +61,13 @@ module Copy.Incidents exposing
     , rolledBack
     , runbookHeading
     , runbookOf
+    , saveNoteShortcut
     , searchPlaceholder
     , serviceColumn
     , servicesHeading
     , severityColumn
     , severityName
+    , severityShortcut
     , shortcutGroup
     , similarHeading
     , similarResolved
@@ -409,6 +413,26 @@ noteAdded l =
 noteShortcut : Locale -> String
 noteShortcut l =
     pick l "Write a note" "Skriv et notat"
+
+
+saveNoteShortcut : Locale -> String
+saveNoteShortcut l =
+    pick l "Add the note" "Legg til notatet"
+
+
+severityShortcut : Locale -> String
+severityShortcut l =
+    pick l "Change severity" "Endre alvorlighet"
+
+
+commanderShortcut : Locale -> String
+commanderShortcut l =
+    pick l "Assign commander" "Velg leder"
+
+
+printShortcut : Locale -> String
+printShortcut l =
+    pick l "Print the incident" "Skriv ut hendelsen"
 
 
 shortcutGroup : Locale -> String

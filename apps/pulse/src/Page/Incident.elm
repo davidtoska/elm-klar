@@ -1,4 +1,4 @@
-module Page.Incident exposing (Model, Msg, init, shortcuts, subscriptions, update, view)
+module Page.Incident exposing (Model, Msg, carryDraft, init, shortcuts, subscriptions, update, view)
 
 {-| Screen 16: one incident, as far as reading and responding. The header with the clock since it opened,
 the timeline (newest first, "Load more"), the note composer, the state machine with its three events
@@ -171,6 +171,17 @@ loadMetric ctx d =
         (GotMetric d.row.number)
 
 
+{-| The note typed on the same incident before the session ended (Pages.carryDraft).
+-}
+carryDraft : Model -> Model -> Model
+carryDraft old new =
+    if old.number == new.number then
+        { new | note = MarkdownEditor.setValue (MarkdownEditor.value old.note) new.note }
+
+    else
+        new
+
+
 shortcuts : Context -> (Msg -> msg) -> List (Shortcut.Shortcut msg)
 shortcuts ctx wrap =
     let
@@ -191,8 +202,17 @@ shortcuts ctx wrap =
      else
         []
     )
+        ++ (if ctx.can "incident.manage" then
+                [ key 's' (Copy.severityShortcut l) (ActionsMsg Actions.changeSeverity), key 'c' (Copy.commanderShortcut l) (ActionsMsg Actions.assignCommander) ]
+
+            else
+                []
+           )
+        ++ [ Shortcut.shortcut (Shortcut.shift (Shortcut.char 'P')) (Copy.shortcutGroup l) (Copy.printShortcut l) (wrap (ActionsMsg Actions.print)) ]
         ++ (if ctx.can "incident.note" then
-                [ key 'n' (Copy.noteShortcut l) FocusNote ]
+                [ key 'n' (Copy.noteShortcut l) FocusNote
+                , Shortcut.shortcut (Shortcut.mod Shortcut.enter) (Copy.shortcutGroup l) (Copy.saveNoteShortcut l) (wrap AddNote) |> Shortcut.inInputs
+                ]
 
             else
                 []

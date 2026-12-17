@@ -16,6 +16,7 @@ module Copy.Observe exposing
     , goToOverview
     , goToSimulator
     , incompleteRange
+    , lastAnswer
     , liveMark
     , matrixAria
     , matrixTitle
@@ -247,6 +248,11 @@ resume l =
 pausedNote : Locale -> String
 pausedNote l =
     pick l "Refresh is paused. The charts show what they showed when you paused." "Oppdateringen er satt på pause. Diagrammene viser det de viste da du satte på pause."
+
+
+lastAnswer : Locale -> String -> String
+lastAnswer l at =
+    pick l ("Last answer from the server at " ++ at) ("Siste svar fra serveren kl. " ++ at)
 
 
 previousSuffix : Locale -> String

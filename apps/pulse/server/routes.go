@@ -15,6 +15,7 @@ func (s *Server) routes() {
 		a.Route("GET /api/demo-users", klar.Public, handle(s.demoUsers))
 		a.Query("POST /api/demo-session", signedIn, handle(s.demoSwitch))
 	}
+	a.Route("GET /api/search", signedIn, handle(s.search))
 	a.Route("GET /api/saved-views/{list}", signedIn, handle(s.getSavedViews))
 	a.Route("PUT /api/saved-views/{list}", signedIn, handle(s.putSavedViews))
 	a.Route("GET /api/users", "service.read", handle(s.listUsers))

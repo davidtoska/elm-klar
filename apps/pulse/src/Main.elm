@@ -376,7 +376,7 @@ endSession model =
     in
     ( case next.auth of
         SignedOut state ->
-            { next | auth = SignedOut (SignIn.sessionEnded state) }
+            { next | auth = SignedOut (SignIn.sessionEnded state), page = model.page }
 
         _ ->
             next
@@ -463,7 +463,7 @@ openRoute model =
                         ( here, Nav.replaceUrl model.key (Route.href Route.Services) )
 
                     _ ->
-                        Pages.open ctx model.route query |> pageStep here
+                        Pages.open ctx model.route query |> Pages.carryDraft model.page |> pageStep here
 
         _ ->
             ( model, Cmd.none )
@@ -527,6 +527,7 @@ messages =
     , help = HelpMsg
     , toast = ToastMsg
     , shortcut = ShortcutMsg
+    , settings = SettingsMsg
     }
 
 

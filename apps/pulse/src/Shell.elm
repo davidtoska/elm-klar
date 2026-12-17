@@ -4,13 +4,14 @@ module Shell exposing (Messages, Parts, frame, mapParts, navigation, paletteSect
 Main gives the messages, so this module holds no state.
 -}
 
-import Api.Catalogue exposing (ServiceRow)
+import Api.Search as Search exposing (Answer, Hit)
 import Context exposing (Context)
 import Copy
 import Copy.Alerts as Alerts
 import Copy.Incidents as Incidents
 import Copy.Logs as Logs
 import Copy.Observe as Observe
+import Copy.Search as Find
 import Html exposing (Html)
 import Klar.AppShell as AppShell
 import Klar.Button as Button
@@ -18,6 +19,7 @@ import Klar.CommandPalette as CommandPalette
 import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
+import Klar.Locale as Locale
 import Klar.Overlay as Overlay exposing (Overlay)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Settings as Settings exposing (Settings)
@@ -25,7 +27,9 @@ import Klar.Shortcut as Shortcut
 import Klar.ShortcutHelp as ShortcutHelp
 import Klar.SideNav as SideNav
 import Klar.Text as Text
+import Klar.Theme as Theme
 import Klar.Toast as Toast
+import Page.Settings as SettingsPage
 import Palette
 import Route exposing (Route)
 
@@ -40,6 +44,7 @@ type alias Messages msg =
     , help : ShortcutHelp.Msg -> msg
     , toast : Toast.Msg -> msg
     , shortcut : Shortcut.Msg -> msg
+    , settings : SettingsPage.Msg -> msg
     }
 
 
@@ -57,6 +62,10 @@ shortcuts settings messages pageKeys =
     , goTo 'h' Route.Home (Observe.goToOverview l)
     , goTo 's' Route.Services (Copy.goToServices l)
     , goTo 'i' Route.Incidents (Incidents.goToIncidents l)
+    , goTo 'l' Route.Logs (Logs.navLogs l)
+    , goTo 'r' Route.AlertRules (Alerts.navRules l)
+    , goTo 'o' Route.OnCall (Route.title l Route.OnCall)
+    , goTo 'f' Route.Search (Find.goToSearch l)
     , goTo 'p' Route.Settings (Copy.goToSettings l)
     , Shortcut.shortcut (Shortcut.char '?') (Copy.helpGroupGeneral l) (Copy.showShortcuts l) messages.openHelp
     ]
@@ -111,11 +120,24 @@ navigation ctx =
     ]
 
 
-paletteSections : Context -> Messages msg -> Remote (List ServiceRow) -> List (CommandPalette.Section msg)
+paletteSections : Context -> Messages msg -> Remote Answer -> List (CommandPalette.Section msg)
 paletteSections ctx messages hits =
     let
         l =
             Settings.locale ctx.settings
+
+        when permission entries =
+            if ctx.can permission then
+                entries
+
+            else
+                []
+
+        found title pickList =
+            CommandPalette.remote title (Remote.map (pickList >> Maybe.withDefault [] >> List.map (hitItem messages)) hits)
+
+        dark =
+            Settings.mode ctx.settings == Theme.Dark
     in
     [ CommandPalette.section (Copy.helpGroupNavigation l)
         ([ CommandPalette.item (Observe.goToOverview l) (messages.go Route.Home) |> CommandPalette.withIcon Icon.activity ]
@@ -137,16 +159,44 @@ paletteSections ctx messages hits =
                , CommandPalette.item (Copy.showShortcuts l) messages.openHelp |> CommandPalette.withIcon Icon.keyboard
                ]
         )
-    , CommandPalette.remote (Copy.searchServices l)
-        (Remote.map (List.map (\row -> CommandPalette.item row.name (messages.go (Route.Service row.key)) |> CommandPalette.withDescription row.key)) hits)
+    , CommandPalette.section (Find.actions l)
+        (List.concat
+            [ when "incident.declare" [ CommandPalette.item (Find.declare l) (messages.go Route.IncidentNew) |> CommandPalette.withIcon Icon.alertOctagon ]
+            , when "alert.edit" [ CommandPalette.item (Alerts.newRule l) (messages.go Route.AlertRuleNew) |> CommandPalette.withIcon Icon.bell ]
+            , when "alert.silence" [ CommandPalette.item (Alerts.newSilence l) (messages.go Route.Silences) |> CommandPalette.withIcon Icon.pause ]
+            , when "simulator.inject" [ CommandPalette.item (Find.runScenario l) (messages.go Route.Simulator) |> CommandPalette.withIcon Icon.zap ]
+            , [ CommandPalette.item (Find.otherLanguage l) (messages.settings (SettingsPage.SetLocale (Locale.pick l { en = Locale.nb, nb = Locale.en })))
+              , CommandPalette.item (Find.otherMode l dark)
+                    (messages.settings
+                        (SettingsPage.SetMode
+                            (if dark then
+                                Theme.Light
+
+                             else
+                                Theme.Dark
+                            )
+                        )
+                    )
+              , CommandPalette.item (Find.goToSearch l) (messages.go Route.Search) |> CommandPalette.withIcon Icon.search
+              ]
+            ]
+        )
+    , found (Find.services l) .services
+    , found (Find.incidents l) .incidents
     ]
+        ++ when "alert.read" [ found (Find.rules l) .rules ]
+
+
+hitItem : Messages msg -> Hit -> CommandPalette.Item msg
+hitItem messages hit =
+    CommandPalette.item hit.title (messages.go (Search.hitRoute hit)) |> CommandPalette.withDescription hit.meta
 
 
 type alias Parts msg =
     { shell : AppShell.State String
     , route : Route
     , palette : CommandPalette.State
-    , hits : Remote (List ServiceRow)
+    , hits : Remote Answer
     , help : ShortcutHelp.State
     , toasts : Toast.State msg
     , shortcuts : Shortcut.State

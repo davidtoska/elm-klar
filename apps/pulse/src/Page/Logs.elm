@@ -1,4 +1,4 @@
-module Page.Logs exposing (Model, Msg, init, subscriptions, update, urlChanged, view)
+module Page.Logs exposing (Model, Msg, init, shortcuts, subscriptions, update, urlChanged, view)
 
 {-| Screen 7: the log explorer (plan 5.2). A scrolling `ServerList` over one million lines, the typed query as
 the table's search (`q`), the chips as the rule, a histogram of the same query above, and a detail pane with
@@ -16,6 +16,7 @@ import Html exposing (Html)
 import Html.Attributes as Attr
 import Json.Decode as D
 import Json.Encode as E
+import Klar
 import Klar.Alert as Alert
 import Klar.Button as Button
 import Klar.Chart as Chart
@@ -34,6 +35,7 @@ import Klar.RemoteView as RemoteView
 import Klar.Rule as Rule
 import Klar.ServerList as ServerList
 import Klar.Settings as Settings
+import Klar.Shortcut as Shortcut
 import Klar.Splitter as Splitter
 import Klar.Table as Table
 import Klar.Tabs as Tabs
@@ -44,6 +46,7 @@ import Task
 import Time
 import TimeRange exposing (Range)
 import Ui
+import Ui.LogKeys as LogKeys
 import Ui.RangeBar as RangeBar
 import Ui.Signals as Signals
 
@@ -101,6 +104,16 @@ type Msg
     | RetryHistogram
     | RetryDetail
     | RetryContext
+    | Focus String
+    | OnSelected (Line -> Msg)
+
+
+{-| The page's keys (Ui.LogKeys), in the root list the shell listens to.
+-}
+shortcuts : Context -> (Msg -> msg) -> List (Shortcut.Shortcut msg)
+shortcuts ctx wrap =
+    LogKeys.shortcuts ctx.settings
+        { focus = Focus >> wrap, pause = wrap TogglePause, filter = wrap (OnSelected FilterService), exclude = wrap (OnSelected ExcludeHost), context = wrap (OnSelected ShowContext) }
 
 
 narrow : Model -> Bool
@@ -424,6 +437,16 @@ update ctx msg model =
 
         TogglePause ->
             ( { model | paused = not model.paused }, Cmd.none, [] )
+
+        Focus id ->
+            if id == "" then
+                ( model, Cmd.none, [] )
+
+            else
+                ( model, Klar.focus id (Focus ""), [] )
+
+        OnSelected toMsg ->
+            Maybe.map (\line -> update ctx (toMsg line) model) model.selected |> Maybe.withDefault ( model, Cmd.none, [] )
 
         Tick _ ->
             if model.paused then

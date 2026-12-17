@@ -1,4 +1,4 @@
-module Page.Incident.Actions exposing (Model, Msg, addResponder, escalate, init, menu, overlays, rollbackButton, update)
+module Page.Incident.Actions exposing (Model, Msg, addResponder, assignCommander, changeSeverity, escalate, init, menu, overlays, print, rollbackButton, update)
 
 {-| The incident's menu (S19): Escalate now (`e`), Add responder (`+`, a person searched on the server, in a
 `Modal`), Change severity and Assign commander (both `incident.manage`, sent with the incident's version), and
@@ -24,6 +24,7 @@ import Klar.Select as Select
 import Klar.Settings as Settings
 import Klar.Shortcut as Shortcut
 import Klar.Theme as Theme
+import Route
 import Url
 
 
@@ -56,6 +57,7 @@ type Msg
     | RetryPeople
     | Apply
     | Escalate
+    | Print
     | Applied (Result Api.Failure Detail)
     | AskRollback
     | ConfirmMsg ConfirmDialog.Msg
@@ -85,6 +87,23 @@ escalate =
 addResponder : Msg
 addResponder =
     Open Responder
+
+
+changeSeverity : Msg
+changeSeverity =
+    Open Severity
+
+
+assignCommander : Msg
+assignCommander =
+    Open Commander
+
+
+{-| Opens the print document (COMMON 1.19); the key is Shift+P, since `p` pauses refresh elsewhere.
+-}
+print : Msg
+print =
+    Print
 
 
 pick : Locale -> String -> String -> String
@@ -192,6 +211,9 @@ update ctx d msg model =
                     _ ->
                         ( model, Cmd.none, ( [ Notify Theme.Warning (pick l "Choose a value first." "Velg en verdi først.") ], False ) )
 
+        Print ->
+            ( model, Cmd.none, ( [ Go (Route.PrintIncident d.row.number) ], False ) )
+
         Escalate ->
             if model.busy || not (List.member d.row.status [ "triggered", "acknowledged" ]) then
                 ( model, Cmd.none, ( [], False ) )
@@ -273,8 +295,8 @@ menu ctx d model =
         manage =
             if ctx.can "incident.manage" then
                 [ Menu.separator
-                , Menu.item (pick l "Change severity" "Endre alvorlighet") (Open Severity)
-                , Menu.item (pick l "Assign commander" "Velg leder") (Open Commander)
+                , Menu.item (pick l "Change severity" "Endre alvorlighet") (Open Severity) |> Menu.withShortcut (Shortcut.char 's')
+                , Menu.item (pick l "Assign commander" "Velg leder") (Open Commander) |> Menu.withShortcut (Shortcut.char 'c')
                 ]
 
             else

@@ -44,6 +44,7 @@ type alias Model =
     , errors : Remote Query
     , deploys : Remote (List OverviewDeploy)
     , forYou : ForYou.Model
+    , answeredAt : Maybe Time.Posix
     }
 
 
@@ -76,6 +77,7 @@ init ctx query =
             , bar = RangeBar.init
             , paused = False
             , gen = 0
+            , answeredAt = Nothing
             , tiles = Dict.fromList (List.map (\n -> ( n, Remote.Loading )) tileNames)
             , matrix = Remote.Loading
             , requests = Remote.Loading
@@ -156,6 +158,16 @@ subscriptions model =
             Sub.none
 
 
+answered : Context -> Result e a -> Maybe Time.Posix -> Maybe Time.Posix
+answered ctx result before =
+    case result of
+        Ok _ ->
+            Just (Signals.nowOf ctx.settings)
+
+        Err _ ->
+            before
+
+
 update : Context -> Msg -> Model -> ( Model, Cmd Msg, List Out )
 update ctx msg model =
     case msg of
@@ -226,7 +238,8 @@ update ctx msg model =
                 ( model, Cmd.none, [] )
 
             else if metric == "requests" then
-                Api.settle model.requests result |> (\( r, ended ) -> ( { model | requests = r }, Cmd.none, endOf ended ))
+                -- the time of the last good answer, shown beside the stale notice (offline keeps old numbers)
+                Api.settle model.requests result |> (\( r, ended ) -> ( { model | requests = r, answeredAt = answered ctx result model.answeredAt }, Cmd.none, endOf ended ))
 
             else
                 Api.settle model.errors result |> (\( r, ended ) -> ( { model | errors = r }, Cmd.none, endOf ended ))
@@ -305,6 +318,12 @@ view ctx model =
                     , Remote.staleIn (Copy.signalErrorRate l) model.errors
                     ]
                 )
+            , case ( Remote.isStale model.requests || Remote.isStale model.errors || Remote.isStale model.matrix, model.answeredAt ) of
+                ( True, Just at ) ->
+                    Text.caption (Copy.lastAnswer l (Settings.time ctx.settings at))
+
+                _ ->
+                    Html.text ""
             , Html.map ForYouMsg (ForYou.view ctx model.forYou)
             , tiles ctx model
             , RangeBar.view ctx.settings { range = model.range, paused = model.paused, state = model.bar, onRange = RangeChanged, onPause = TogglePause, onBar = BarMsg }

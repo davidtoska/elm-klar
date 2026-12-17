@@ -22,6 +22,12 @@ module Copy.Logs exposing
     , histogramErrors
     , histogramLines
     , histogramScanned
+    , keyExclude
+    , keyFilter
+    , keyGroup
+    , keyPause
+    , keyQuery
+    , keyRange
     , logsAria
     , logsLead
     , logsTitle
@@ -127,6 +133,36 @@ filterDuration l =
 excludeHost : Locale -> String -> String
 excludeHost l name =
     pick l ("Exclude host " ++ name) ("Utelat verten " ++ name)
+
+
+keyGroup : Locale -> String
+keyGroup l =
+    pick l "Log explorer" "Loggutforsker"
+
+
+keyQuery : Locale -> String
+keyQuery l =
+    pick l "Focus the query" "Gå til søket"
+
+
+keyRange : Locale -> String
+keyRange l =
+    pick l "Choose the time range" "Velg tidsrom"
+
+
+keyPause : Locale -> String
+keyPause l =
+    pick l "Pause or resume refresh" "Sett oppdatering på pause eller fortsett"
+
+
+keyFilter : Locale -> String
+keyFilter l =
+    pick l "Filter for the open line's service" "Filtrer på tjenesten til den åpne linjen"
+
+
+keyExclude : Locale -> String
+keyExclude l =
+    pick l "Exclude the open line's host" "Utelat verten til den åpne linjen"
 
 
 showContext : Locale -> String

@@ -7,7 +7,11 @@ server and SQLite (`modernc.org/sqlite`). English and Norwegian. All data is syn
 See [SPEC.md](SPEC.md) for the target and [FINDINGS.md](FINDINGS.md) for the friction met
 while using Klar. The build plan is `.autobuild/apps/pulse.md` in the autobuild checkout.
 
-## Status (slice S22, 17 Dec 2026)
+## Status (slice S23, 17 Dec 2026)
+
+S23 (B26) adds keyboard, search and resilience. Server: `GET /api/search?q=` (`search.go`: ten services, incidents and alert rules each, a list the role may not read is absent; an incident is also found by `INC-n`), Go test `TestSearchRespectsRole`. Client: `/search` (`Page/Search.elm`, `Api/Search.elm`, `Copy/Search.elm`; the query in the address, highlighted hits, an empty state with Clear, old hits kept with the stale notice when a request fails). The palette's remote sections (services, incidents, rules by permission) come from `/api/search`, and an Actions section offers Declare incident, New alert rule, New silence, Run a scenario, the other language, dark or light, and Go to search. Keys: `g l` logs, `g r` alert rules, `g o` on call, `g f` search; on the log explorer (`Ui/LogKeys.elm`) `/` the query, `t` the range, `p` pause, `f` `x` `c` on the open line; on an incident also `s` severity, `c` commander, Shift+P print, Ctrl+Enter add the note. A draft note on an incident survives an ended session (`Pages.carryDraft`). The overview shows "Last answer from the server at ..." beside the stale notice. Browser file `browser-keys.test.mjs` (C11, C12 search, C12 overview offline, C13). Main.elm is 598 lines.
+
+## Slice S22 (17 Dec 2026)
 
 S22 (B26) is the pass over the core in Bokmål, dark, compact and narrow: `browser-pass.test.mjs` runs C9, C10 and C14 over 25 routes (24 core plus not found), and checks INC-1001 opens at 22.11.2026 10:00 in Oslo. The server sends the system timeline events in Bokmål (`incident_text.go`); silences are "Dempinger", mitigated "Begrenset"; uptime on /status uses a decimal comma. `Main.elm` is 597 lines (page parts moved to `Frame.elm`). Go test `TestNorwegianMessagesPerArea` (nine failing requests) and `TestEventTextNorwegian`.
 

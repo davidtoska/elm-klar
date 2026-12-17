@@ -1,0 +1,77 @@
+module Api.Search exposing (Answer, Hit, Kind(..), hitRoute, request)
+
+{-| `GET /api/search?q=`: up to ten services, incidents and alert rules; a list the role may not read is absent.
+-}
+
+import Api exposing (Failure)
+import Json.Decode as D
+import Klar.Locale exposing (Locale)
+import Route exposing (Route)
+import Url.Builder
+
+
+type Kind
+    = Service
+    | Incident
+    | Rule
+
+
+type alias Hit =
+    { kind : Kind, key : String, title : String, meta : String }
+
+
+type alias Answer =
+    { query : String
+    , services : Maybe (List Hit)
+    , incidents : Maybe (List Hit)
+    , rules : Maybe (List Hit)
+    }
+
+
+request : Locale -> String -> (Result Failure Answer -> msg) -> Cmd msg
+request locale text toMsg =
+    Api.get locale ("/search" ++ Url.Builder.toQuery [ Url.Builder.string "q" text ]) decoder toMsg
+
+
+decoder : D.Decoder Answer
+decoder =
+    D.map4 Answer
+        (D.field "query" D.string)
+        (D.maybe (D.field "services" (D.list hitDecoder)))
+        (D.maybe (D.field "incidents" (D.list hitDecoder)))
+        (D.maybe (D.field "rules" (D.list hitDecoder)))
+
+
+hitDecoder : D.Decoder Hit
+hitDecoder =
+    D.map4 Hit
+        (D.field "kind" D.string |> D.map kindFromCode)
+        (D.field "key" D.string)
+        (D.field "title" D.string)
+        (D.field "meta" D.string)
+
+
+kindFromCode : String -> Kind
+kindFromCode code =
+    case code of
+        "incident" ->
+            Incident
+
+        "rule" ->
+            Rule
+
+        _ ->
+            Service
+
+
+hitRoute : Hit -> Route
+hitRoute hit =
+    case ( hit.kind, String.toInt hit.key ) of
+        ( Incident, Just n ) ->
+            Route.Incident n
+
+        ( Rule, Just id ) ->
+            Route.AlertRule id
+
+        _ ->
+            Route.Service hit.key

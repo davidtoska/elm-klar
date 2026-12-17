@@ -1,27 +1,25 @@
 module Palette exposing (Model, Msg(..), init, open, update)
 
-{-| The command palette's state and the services it finds while the person types.
+{-| The command palette's state and what `/api/search` finds while the person types (services, incidents, rules).
 -}
 
 import Api exposing (Failure)
-import Api.Catalogue as Catalogue exposing (ServiceRow)
+import Api.Search as Search exposing (Answer)
 import Context exposing (Out(..))
-import Json.Decode as D
 import Klar.CommandPalette as CommandPalette
 import Klar.Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Remote)
-import Url.Builder
 
 
 type alias Model =
     { state : CommandPalette.State
-    , hits : Remote (List ServiceRow)
+    , hits : Remote Answer
     }
 
 
 type Msg
     = Inner CommandPalette.Msg
-    | GotHits String (Result Failure (List ServiceRow))
+    | GotHits String (Result Failure Answer)
 
 
 init : Model
@@ -47,9 +45,9 @@ update locale msg model =
                     CommandPalette.update inner model.state
 
                 text =
-                    CommandPalette.query state
+                    String.trim (CommandPalette.query state)
             in
-            if text == CommandPalette.query model.state then
+            if CommandPalette.query state == CommandPalette.query model.state then
                 ( { model | state = state }, Cmd.map Inner cmd, [] )
 
             else if String.isEmpty text then
@@ -57,13 +55,7 @@ update locale msg model =
 
             else
                 ( { state = state, hits = Remote.Loading }
-                , Cmd.batch
-                    [ Cmd.map Inner cmd
-                    , Api.get locale
-                        ("/services" ++ Url.Builder.toQuery [ Url.Builder.string "q" text, Url.Builder.int "pageSize" 8 ])
-                        (D.field "items" (D.list Catalogue.serviceRowDecoder))
-                        (GotHits text)
-                    ]
+                , Cmd.batch [ Cmd.map Inner cmd, Search.request locale text (GotHits (CommandPalette.query state)) ]
                 , []
                 )
 
@@ -73,8 +65,8 @@ update locale msg model =
 
             else
                 case result of
-                    Ok rows ->
-                        ( { model | hits = Remote.Loaded rows }, Cmd.none, [] )
+                    Ok answer ->
+                        ( { model | hits = Remote.Loaded answer }, Cmd.none, [] )
 
                     Err failure ->
                         if Api.endsSession failure then

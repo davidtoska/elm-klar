@@ -28,6 +28,7 @@ suite =
                 , Service "payments"
                 , Settings
                 , Simulator
+                , Search
                 , Planned { path = "/audit", permission = "audit.read" }
                 , ServiceNew
                 , ServiceEdit "payments"

@@ -19,6 +19,7 @@ type Route
     | ServiceEdit String
     | Settings
     | Simulator
+    | Search
     | Logs
     | AlertRules
     | AlertRule Int
@@ -52,6 +53,7 @@ parser =
         , Parser.map Service (Parser.s "services" </> Parser.string)
         , Parser.map Settings (Parser.s "settings")
         , Parser.map Simulator (Parser.s "simulator")
+        , Parser.map Search (Parser.s "search")
         , Parser.map Logs (Parser.s "logs")
         , Parser.map AlertRules (Parser.s "alert-rules")
         , Parser.map AlertRuleNew (Parser.s "alert-rules" </> Parser.s "new")
@@ -101,6 +103,9 @@ href route =
 
         Simulator ->
             "/simulator"
+
+        Search ->
+            "/search"
 
         Logs ->
             "/logs"
@@ -240,6 +245,9 @@ key route =
         Simulator ->
             "simulator"
 
+        Search ->
+            "search"
+
         Logs ->
             "logs"
 
@@ -289,6 +297,9 @@ title locale route =
 
         Simulator ->
             pick "Simulator" "Simulator"
+
+        Search ->
+            pick "Search" "Søk"
 
         Logs ->
             pick "Logs" "Logger"
