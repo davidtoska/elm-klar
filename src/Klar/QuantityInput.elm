@@ -10,7 +10,7 @@ module Klar.QuantityInput exposing
 text entered until the application explicitly changes it.
 
 Use when: a number must be entered together with a unit such as kg, m or percent.
-Do not use when: the unit is fixed, use `Klar.NumberInput.suffixText`, or for currency use `Klar.MoneyInput`.
+Do not use when: the unit is fixed (one unit, nothing to choose), use `Klar.NumberInput` with `suffixText`, which needs no `Ids` table or unit list; for currency use `Klar.MoneyInput`.
 Quick path: `unit`, `init`, `setUnit`, `update`, `view`, `value`
 
     import Klar.QuantityInput as Quantity

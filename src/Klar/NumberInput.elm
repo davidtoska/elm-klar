@@ -1,7 +1,7 @@
 module Klar.NumberInput exposing
     ( view, Attribute
     , State, Msg, init, update
-    , value, setValue, setLimits, clear, isValid, isTouched, problem
+    , value, text, setValue, setLimits, clear, isValid, isTouched, problem
     , parse
     , label, labelHidden, hint, error, errorMaybe, required, optionalText
     , min, max, step, noSteppers
@@ -167,7 +167,7 @@ follow `settings`.
 
 # The number
 
-@docs value, setValue, setLimits, clear, isValid, isTouched, problem
+@docs value, text, setValue, setLimits, clear, isValid, isTouched, problem
 
 
 # Reading numbers
@@ -281,6 +281,30 @@ is not a number. A number outside `min` and `max` is returned as it was typed;
 value : State -> Maybe Float
 value (State state) =
     state.value
+
+
+{-| The text in the field that has not been replaced by the formatted number yet:
+text the user is still typing, or text that is not a number (it stays as typed
+when the field is left). `""` once the field has formatted its number, and for an
+empty field. Together with `value` it tells an empty field from garbage:
+`value == Nothing && text /= ""` means the person typed something that is not a
+number, so send that text (not an empty string) to a server that checks it, and
+the person is not told the field is required.
+
+    -- what to send for the field: the number, or the text that is not one
+    quantityWire : NumberInput.State -> String
+    quantityWire quantity =
+        case NumberInput.value quantity of
+            Just number ->
+                String.fromFloat number
+
+            Nothing ->
+                NumberInput.text quantity
+
+-}
+text : State -> String
+text (State state) =
+    Maybe.withDefault "" state.draft
 
 
 {-| Shows a number, or an empty field for `Nothing`, and throws away any text
@@ -647,10 +671,10 @@ reading rules raw =
 withoutUnits : List String -> String -> String
 withoutUnits units raw =
     List.foldl
-        (\unit text ->
+        (\unit words ->
             let
                 trimmed =
-                    String.trim text
+                    String.trim words
 
                 lower =
                     String.toLower trimmed
@@ -659,7 +683,7 @@ withoutUnits units raw =
                     String.toLower (String.trim unit)
             in
             if mark == "" then
-                text
+                words
 
             else if String.startsWith mark lower then
                 String.dropLeft (String.length mark) trimmed
@@ -668,7 +692,7 @@ withoutUnits units raw =
                 String.dropRight (String.length mark) trimmed
 
             else
-                text
+                words
         )
         raw
         units
@@ -824,8 +848,8 @@ it focuses the input and screen readers read it as the name of the input. Give
 every field a label, or hide it with `labelHidden`.
 -}
 label : String -> Attribute msg
-label text =
-    updateField (Field.setLabel text)
+label words =
+    updateField (Field.setLabel words)
 
 
 {-| Hides the `label` visually but keeps it for screen readers. Use it when the
@@ -840,8 +864,8 @@ labelHidden =
 readers read it together with the label (`aria-describedby`).
 -}
 hint : String -> Attribute msg
-hint text =
-    updateField (Field.setHint text)
+hint words =
+    updateField (Field.setHint words)
 
 
 {-| Shows an error message under the field and marks the field invalid (red
@@ -852,8 +876,8 @@ one until they are fixed, so it is the place for rules of your own, such as a
 business rule.
 -}
 error : String -> Attribute msg
-error text =
-    updateField (Field.setError (Just text))
+error words =
+    updateField (Field.setError (Just words))
 
 
 {-| Like `error`, but takes a `Maybe`: `Just message` shows the message and
@@ -878,8 +902,8 @@ required =
 `required`. By default nothing is shown.
 -}
 optionalText : String -> Attribute msg
-optionalText text =
-    updateField (Field.setOptionalText text)
+optionalText words =
+    updateField (Field.setOptionalText words)
 
 
 {-| Text shown inside the empty field, for example a sample value. It is not a
@@ -887,8 +911,8 @@ substitute for a `label`, and it disappears as soon as the user types. Default:
 none.
 -}
 placeholder : String -> Attribute msg
-placeholder text =
-    Attribute (\config -> { config | placeholder = text })
+placeholder words =
+    Attribute (\config -> { config | placeholder = words })
 
 
 {-| The smallest allowed number. The stepper buttons and the arrow keys stop
@@ -956,20 +980,23 @@ read it with the number.
 
 -}
 prefixText : String -> Attribute msg
-prefixText text =
-    Attribute (\config -> { config | prefix = Just (Adornment text) })
+prefixText words =
+    Attribute (\config -> { config | prefix = Just (Adornment words) })
 
 
 {-| A unit shown after the number, inside the field, such as `kg`, `pcs` or `%`.
 Screen readers read it with the number, and the range error repeats it ("Must be
-between 1 and 500 pcs").
+between 1 and 500 pcs"). This is the tool for a quantity in one fixed unit:
+`Klar.QuantityInput` is for a number together with a unit the person chooses,
+and needs a unit table even for one. A whole number of units is
+`[ NumberInput.decimals 0, NumberInput.min 0, NumberInput.suffixText "pcs" ]`.
 
     NumberInput.suffixText "kg"
 
 -}
 suffixText : String -> Attribute msg
-suffixText text =
-    Attribute (\config -> { config | suffix = Just (Adornment text) })
+suffixText words =
+    Attribute (\config -> { config | suffix = Just (Adornment words) })
 
 
 {-| Hides the + and - buttons at the end of the field, for a field where
@@ -1222,7 +1249,7 @@ view toMsg attributes ((State state) as current) =
                        , Attr.disabled config.disabled
                        , Attr.readonly config.readOnly
                        , Internal.attrMaybe Attr.name config.name
-                       , Events.onInput (\text -> toMsg (Typed rules text))
+                       , Events.onInput (\words -> toMsg (Typed rules words))
                        , Events.onFocus (toMsg (Focused rules))
                        , Events.onBlur (toMsg (Committed rules))
                        , Internal.attrIf (not inactive) (Event.preventDefaultOn "keydown" (keyDecoder toMsg rules (state.draft /= Nothing)))
@@ -1258,8 +1285,8 @@ rangeError config (State state) =
                         "" ->
                             ""
 
-                        text ->
-                            "\u{00A0}" ++ text
+                        words ->
+                            "\u{00A0}" ++ words
 
                 show bound =
                     readableNumber config.locale config.grouped (decimalPlaces bound) bound
@@ -1428,10 +1455,10 @@ stepsFor shift =
 viewAdornment : String -> Maybe Adornment -> Html msg
 viewAdornment position adornment =
     case adornment of
-        Just (Adornment text) ->
+        Just (Adornment words) ->
             Html.span
                 [ Internal.cls [ "klar-input__adornment", "klar-input__adornment--text", "klar-input__" ++ position ] ]
-                [ Html.text text ]
+                [ Html.text words ]
 
         Nothing ->
             Html.text ""
@@ -1440,8 +1467,8 @@ viewAdornment position adornment =
 adornmentText : Maybe Adornment -> String
 adornmentText adornment =
     case adornment of
-        Just (Adornment text) ->
-            text
+        Just (Adornment words) ->
+            words
 
         Nothing ->
             ""
@@ -1474,12 +1501,12 @@ displayText config (State state) =
 decimals are dropped, and the decimal separator with them when nothing is left.
 -}
 withoutTrailingZeros : Locale -> String -> String
-withoutTrailingZeros lang text =
+withoutTrailingZeros lang words =
     let
         separator =
             Locale.decimalSeparator lang
     in
-    case String.split separator text of
+    case String.split separator words of
         [ whole, fraction ] ->
             let
                 kept =
@@ -1492,7 +1519,7 @@ withoutTrailingZeros lang text =
                 whole ++ separator ++ kept
 
         _ ->
-            text
+            words
 
 
 dropTrailingZeros : String -> String
@@ -1513,14 +1540,14 @@ dropTrailingZeros digits =
 decimalPlaces : Float -> Int
 decimalPlaces number =
     let
-        text =
+        words =
             String.fromFloat (abs number)
     in
-    if String.contains "e" text then
+    if String.contains "e" words then
         10
 
     else
-        case String.split "." text of
+        case String.split "." words of
             [ _, fraction ] ->
                 Basics.min 10 (String.length fraction)
 
@@ -1536,14 +1563,14 @@ are left out unless `useGrouping` says so.
 readableNumber : Locale -> Bool -> Int -> Float -> String
 readableNumber lang useGrouping places number =
     let
-        text =
+        words =
             Format.decimal lang places number
     in
     if useGrouping then
-        text
+        words
 
     else
-        String.replace (Locale.thousandSeparator lang) "" text
+        String.replace (Locale.thousandSeparator lang) "" words
 
 
 {-| A number as the field shows it. It is the number of `readableNumber`, but
