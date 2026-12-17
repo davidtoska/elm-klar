@@ -1,7 +1,7 @@
 module Klar.SplitButton exposing
     ( view
     , State, init, Msg, update, isOpen, open, close, mainId, triggerId
-    , Attribute, primary, secondary, ghost, danger, small, large, size, icon, loading, disabled, menuLabel, settings
+    , Attribute, primary, secondary, ghost, danger, small, large, size, icon, loading, disabled, menuLabel, settings, htmlAttrs
     )
 
 {-| A main action with a few alternatives: a button joined to a small arrow that
@@ -79,6 +79,9 @@ and focus then goes to the main part. The look (`primary`, `secondary`, `ghost`,
 both parts. Each split button needs a `State` and an id of its own. The built-in
 text ("More options for") follows `settings`.
 
+To show the keyboard shortcut of the main action ("Save", Ctrl+S) in a tooltip,
+hand `Tooltip.attrs` to `htmlAttrs`, as with a [Klar.Button](Klar-Button).
+
 A dialog opened from the main part or from an item names its opener, so that
 focus goes back there when it closes: `mainId` for the main part, `triggerId`
 for the arrow.
@@ -100,7 +103,7 @@ For two buttons that are separate actions, side by side, use a
 
 # Attributes
 
-@docs Attribute, primary, secondary, ghost, danger, small, large, size, icon, loading, disabled, menuLabel, settings
+@docs Attribute, primary, secondary, ghost, danger, small, large, size, icon, loading, disabled, menuLabel, settings, htmlAttrs
 
 -}
 
@@ -253,7 +256,7 @@ list to `view`; later attributes win over earlier ones. What the button does is 
 the arguments of `view`.
 -}
 type Attribute msg
-    = Attribute (Config -> Config)
+    = Attribute (Config msg -> Config msg)
 
 
 type Variant
@@ -262,7 +265,7 @@ type Variant
     | Ghost
 
 
-type alias Config =
+type alias Config msg =
     { variant : Maybe Variant
     , danger : Bool
     , size : Size
@@ -271,10 +274,11 @@ type alias Config =
     , disabled : Bool
     , menuLabel : Maybe String
     , settings : Settings
+    , htmlAttrs : List (Html.Attribute msg)
     }
 
 
-configure : List (Attribute msg) -> Config
+configure : List (Attribute msg) -> Config msg
 configure attributes =
     List.foldl (\(Attribute change) config -> change config)
         { variant = Nothing
@@ -285,6 +289,7 @@ configure attributes =
         , disabled = False
         , menuLabel = Nothing
         , settings = Settings.default
+        , htmlAttrs = []
         }
         attributes
 
@@ -395,6 +400,39 @@ settings value =
     Attribute (\config -> { config | settings = value })
 
 
+{-| Raw HTML attributes for the main part, the same escape hatch as
+[`Button.htmlAttrs`](Klar-Button#htmlAttrs). Several `htmlAttrs` add up. The
+arrow keeps its own tooltip, its accessible name.
+
+The usual use is a [Klar.Tooltip](Klar-Tooltip) that shows the keyboard shortcut
+of the main action and announces it (`aria-keyshortcuts`), exactly as on a
+`Button`. The tooltip only shows the keys: listen to them with
+[Klar.Shortcut](Klar-Shortcut), with the same `Shortcut.Keys`.
+
+    SplitButton.view SaveSplitMsg
+        [ SplitButton.primary
+        , SplitButton.htmlAttrs
+            (Tooltip.attrs
+                [ Tooltip.shortcut (Shortcut.mod (Shortcut.char 's'))
+                , Tooltip.settings model.settings
+                ]
+                "Save"
+            )
+        ]
+        { label = "Save", onClick = Save, items = saveItems }
+        model.saveSplit
+
+Do not set an `id` here: the main part's id is `mainId`. A `keydown` handler here
+is dropped while the menu can open (the main part's own `keydown` opens it with
+`ArrowDown`, and an element has one handler per event); page keys belong in
+[Klar.Shortcut](Klar-Shortcut).
+
+-}
+htmlAttrs : List (Html.Attribute msg) -> Attribute msg
+htmlAttrs value =
+    Attribute (\config -> { config | htmlAttrs = config.htmlAttrs ++ value })
+
+
 
 -- VIEW
 
@@ -442,6 +480,10 @@ view toMsg attributes content (State state) =
                        -- not `disabled`: a part that is turned off while it has focus keeps it
                        , Button.ariaDisabled config.disabled
                        , Button.onClick content.onClick
+
+                       -- the application's attributes first: Elm keeps the last handler
+                       -- of an event, so a `keydown` of theirs cannot take ArrowDown away
+                       , Button.htmlAttrs config.htmlAttrs
                        , Button.htmlAttrs [ Internal.attrIf opensMenu (Internal.onKeys [ ( "ArrowDown", toMsg OpenFromKey ) ]) ]
                        ]
                     ++ (case config.icon of
@@ -520,7 +562,7 @@ view toMsg attributes content (State state) =
 {-| The look of both parts: the variant, the danger tone and the size, as
 `Klar.Button` has them.
 -}
-lookOf : Config -> List (Button.Attribute msg)
+lookOf : Config msg -> List (Button.Attribute msg)
 lookOf config =
     List.filterMap identity
         [ Maybe.map

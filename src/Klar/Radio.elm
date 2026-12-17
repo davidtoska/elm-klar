@@ -1,6 +1,6 @@
 module Klar.Radio exposing
     ( view, Attribute
-    , Option, option, withDescription, disabledOption, options
+    , Option, option, withDescription, withContent, disabledOption, options
     , selected, onChange
     , label, labelHidden, hint, error, errorMaybe, required, optionalText, id
     , horizontal, size, disabled, readOnly
@@ -58,6 +58,14 @@ yours (the label, the options and their descriptions, the hint, the error and
 `optionalText`), and `required` is said by `aria-required` on the group, which screen
 readers read in their own language.
 
+**Radio cards.** For a choice where each option shows something of its own (a
+template with its preview, a plan with what it includes), give the options
+`withContent`: each becomes a bordered card with the radio button, the text and
+the content, and the chosen card is outlined. It is still one radio group, with
+the same keyboard and `selected`/`onChange`, so do not build it from
+[Klar.Card](Klar-Card)s with buttons of your own. Use `horizontal` to lay the
+cards out side by side.
+
 
 # View
 
@@ -66,7 +74,7 @@ readers read in their own language.
 
 # Options
 
-@docs Option, option, withDescription, disabledOption, options
+@docs Option, option, withDescription, withContent, disabledOption, options
 
 
 # Selection
@@ -106,13 +114,14 @@ type Attribute value msg
 
 
 {-| One choice of the group: a value of your own and a text, with an optional
-description, and perhaps disabled. Make one with `option`.
+description and content of its own, and perhaps disabled. Make one with `option`.
 -}
 type Option value
     = Option
         { value : value
         , label : String
         , description : Maybe String
+        , content : List (Html Never)
         , disabled : Bool
         }
 
@@ -159,7 +168,7 @@ group should differ from each other.
 -}
 option : value -> String -> Option value
 option optionValue optionLabel =
-    Option { value = optionValue, label = optionLabel, description = Nothing, disabled = False }
+    Option { value = optionValue, label = optionLabel, description = Nothing, content = [], disabled = False }
 
 
 {-| A line of gray explanation under the text of the option. A screen reader
@@ -172,6 +181,31 @@ reads it together with the option (`aria-describedby`).
 withDescription : String -> Option value -> Option value
 withDescription text (Option o) =
     Option { o | description = Just text }
+
+
+{-| Content of the option's own below its text, such as a preview of a template:
+the option is then drawn as a card (a border round the radio button, the text
+and the content; the chosen one outlined in the primary color), and a click
+anywhere on the card chooses it. The keyboard is that of the group: Tab to the
+chosen card, the arrow keys move and choose. An empty list is no content.
+
+The content is for the eyes: the accessible name of the option is its text alone
+(`aria-labelledby`), and the content is not part of it, so put what a screen
+reader must hear in the text or in `withDescription`. It is `Html Never`, since
+it sits inside the option's `label` element and cannot send messages. Put nothing
+in it that takes focus or acts on its own: no links, buttons or fields, and no
+`tabindex` (such as `Tooltip.focusable`), or the group gets extra tab stops and a
+click does something other than choose the option. Inline content (`span`, text,
+an image) is what HTML allows inside a `label`; browsers draw `div`s there too.
+
+    Radio.option Kanban "Kanban board"
+        |> Radio.withDescription "Columns for each status."
+        |> Radio.withContent [ templatePreview Kanban ]
+
+-}
+withContent : List (Html Never) -> Option value -> Option value
+withContent content (Option o) =
+    Option { o | content = content }
 
 
 {-| Visible but not selectable: dimmed, and the arrow keys skip it.
@@ -482,11 +516,23 @@ viewOption config isReadOnly field mainIndex index (Option o) =
         -- chosen one keeps the focus. They are not dimmed like disabled ones.
         lockedByReadOnly =
             isReadOnly && not isChosen && not isDisabled
+
+        -- A radio card: its content is not part of the option's name.
+        isCard =
+            not (List.isEmpty o.content)
+
+        labelId =
+            inputId ++ "-label"
     in
     Html.label
         [ Internal.cls
             [ "klar-radio"
             , "klar-radio--" ++ Internal.sizeSuffix config.size
+            , if isCard then
+                "klar-radio--card"
+
+              else
+                ""
             , if isDisabled then
                 "klar-radio--disabled"
 
@@ -511,6 +557,7 @@ viewOption config isReadOnly field mainIndex index (Option o) =
             , Attr.checked isChosen
             , Attr.disabled (isDisabled || lockedByReadOnly)
             , Internal.attrMaybe (\_ -> Attr.attribute "aria-describedby" descriptionId) o.description
+            , Internal.attrIf isCard (Attr.attribute "aria-labelledby" labelId)
             , if isReadOnly then
                 Internal.noAttr
 
@@ -520,13 +567,22 @@ viewOption config isReadOnly field mainIndex index (Option o) =
             []
         , Html.span [ Internal.cls [ "klar-radio__dot" ], Attr.attribute "aria-hidden" "true" ] []
         , Html.span [ Internal.cls [ "klar-radio__text" ] ]
-            [ Html.span [ Internal.cls [ "klar-radio__label" ] ] [ Html.text o.label ]
+            [ Html.span
+                [ Internal.cls [ "klar-radio__label" ]
+
+                -- an attribute: Elm removes an `Attr.id` property by writing "",
+                -- which would leave `id=""` when the content goes away
+                , Internal.attrIf isCard (Attr.attribute "id" labelId)
+                ]
+                [ Html.text o.label ]
             , Internal.viewMaybe
                 (\text ->
                     Html.span [ Internal.cls [ "klar-radio__description" ], Attr.id descriptionId ] [ Html.text text ]
                 )
                 o.description
             ]
+        , Internal.viewIf isCard
+            (Html.span [ Internal.cls [ "klar-radio__content" ] ] (List.map (Html.map never) o.content))
         ]
 
 

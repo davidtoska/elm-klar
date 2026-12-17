@@ -3,13 +3,17 @@ module SplitButtonTest exposing (suite)
 import Expect exposing (Expectation)
 import Html exposing (Html)
 import Html.Attributes as Attr
+import Html.Events as Events
+import Json.Decode as Decode
 import Json.Encode as Encode
 import Klar.Icon as Icon
 import Klar.Locale as Locale
 import Klar.Menu as Menu
 import Klar.Settings as Settings
+import Klar.Shortcut as Shortcut
 import Klar.SplitButton as SplitButton
 import Klar.Theme exposing (Size(..))
+import Klar.Tooltip as Tooltip
 import Support.ActionsQuery as ActionsQuery
 import Test exposing (Test, describe, test)
 import Test.Html.Event as Event
@@ -707,6 +711,29 @@ lookTests =
                     , \_ -> split [ SplitButton.size Small, SplitButton.size Large ] closed |> Query.fromHtml |> mainPart |> Query.has [ Selector.class "klar-button--lg" ]
                     ]
                     ()
+        , test "htmlAttrs carry a Tooltip with the shortcut to the main part, not to the arrow" <|
+            \_ ->
+                split
+                    [ SplitButton.htmlAttrs (Tooltip.attrs [ Tooltip.shortcut (Shortcut.mod (Shortcut.char 's')) ] "Save")
+                    , SplitButton.htmlAttrs [ Attr.attribute "data-testid" "save" ]
+                    ]
+                    closed
+                    |> Query.fromHtml
+                    |> Expect.all
+                        [ mainPart >> Query.has [ attribute "data-tip" "Save", attribute "aria-keyshortcuts" "Control+S", attribute "data-testid" "save" ]
+                        , mainPart >> Query.has [ Selector.id "order-save-main" ]
+                        , arrow >> Query.hasNot [ attribute "aria-keyshortcuts" "Control+S" ]
+                        , arrow >> Query.has [ attribute "data-tip" "More options for Save" ]
+                        ]
+        , test "a keydown handler in htmlAttrs does not take the ArrowDown key of the main part" <|
+            \_ ->
+                split [ SplitButton.htmlAttrs [ Events.on "keydown" (Decode.succeed SaveDraft) ] ] closed
+                    |> Query.fromHtml
+                    |> mainPart
+                    |> Event.simulate (keyDown { alt = False } "ArrowDown")
+                    |> Event.toResult
+                    |> afterwards closed
+                    |> expectOk (Tuple.first >> SplitButton.isOpen >> Expect.equal True)
         ]
 
 

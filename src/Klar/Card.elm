@@ -36,6 +36,14 @@ from card to card on a dashboard. Give an `id` to the few cards that are the mai
 parts of a page, not to every card: twelve landmarks are as hard to use as none. A
 card needs no id for focus; focus goes to its body (`RemoteView.id` below).
 
+A card has no built-in text, so it takes no `settings`: every word in it is yours
+(the title, the subtitle, the actions, the body and the footer). Components inside
+it that have built-in text take `settings` themselves, such as `RemoteView.settings`.
+
+A card is not a control: for cards that people choose one of (a template with its
+preview, a plan), use `Radio.withContent`, which draws each option as a card of its
+own inside a radio group, with the keyboard of a radio group.
+
 A card that shows one piece of remote data takes its body from
 [Klar.RemoteView](Klar-RemoteView): the loading skeleton, the failure with a
 retry, and old or refreshing data, without a `case` of your own. Give the body an
@@ -214,6 +222,8 @@ accent value =
 landmark of the page: the title gets the id `<id>-title` and the card points at it
 with `aria-labelledby`. So give it only to the main cards of a page, the ones a person
 jumps between; a card does not need an id to be scrolled to or focused inside.
+A card without `id` (or with an empty one) has no `id` attribute at all, never
+`id=""`, also when the same element showed a card with an id before.
 -}
 id : String -> Attribute msg
 id value =
@@ -242,11 +252,15 @@ view attributes children =
         hasHeader =
             titleText /= Nothing || subtitleText /= Nothing || not (List.isEmpty config.actions)
 
+        -- An empty id is no id.
+        cardId =
+            Maybe.andThen Internal.nonEmpty config.id
+
         -- A section is a region landmark only when it has a name: the title, by its id.
         titleId =
-            case ( config.id, titleText ) of
-                ( Just cardId, Just _ ) ->
-                    Just (cardId ++ "-title")
+            case ( cardId, titleText ) of
+                ( Just given, Just _ ) ->
+                    Just (given ++ "-title")
 
                 _ ->
                     Nothing
@@ -276,7 +290,12 @@ view attributes children =
                 Nothing ->
                     ""
             ]
-        , Internal.attrMaybe Attr.id config.id
+
+        -- The ids are attributes, not `Attr.id` properties: when Elm reuses the
+        -- element of a card that had an id for one that has none, it removes a
+        -- property by writing "", which leaves `id=""` (a duplicate id on a page
+        -- with two of them). An attribute is removed.
+        , Internal.attrMaybe (Attr.attribute "id") cardId
         , Internal.attrMaybe (Attr.attribute "aria-labelledby") titleId
         ]
         [ Internal.viewIf hasHeader
@@ -285,7 +304,7 @@ view attributes children =
                     [ Internal.viewMaybe
                         (\t ->
                             Internal.heading config.headingLevel
-                                [ Internal.cls [ "klar-card__title" ], Internal.attrMaybe Attr.id titleId ]
+                                [ Internal.cls [ "klar-card__title" ], Internal.attrMaybe (Attr.attribute "id") titleId ]
                                 [ Html.text t ]
                         )
                         titleText
