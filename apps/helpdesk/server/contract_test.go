@@ -175,6 +175,7 @@ var routeTests = map[string]string{
 	"POST /api/tags":                        "TestEveryWriteIsAudited",
 	"GET /api/macros":                       "TestMessagesMacrosAndSLA",
 	"POST /api/macros":                      "TestPermissionsByRole",
+	"POST /api/macros/preview":              "TestUnknownPlaceholder422",
 	"PUT /api/macros/{id}":                  "TestMessagesMacrosAndSLA",
 	"DELETE /api/macros/{id}":               "TestMessagesMacrosAndSLA",
 	"GET /api/sla":                          "TestMessagesMacrosAndSLA",

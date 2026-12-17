@@ -14,6 +14,8 @@ type Route
     | Dashboard
     | Inbox String (Maybe Int)
     | Macros
+    | MacroNew
+    | MacroEdit Int
     | Views
     | Sla
     | Audit
@@ -70,6 +72,12 @@ fromUrl url =
 
         [ "macros" ] ->
             Macros
+
+        [ "macros", "new" ] ->
+            MacroNew
+
+        [ "macros", id ] ->
+            String.toInt id |> Maybe.map MacroEdit |> Maybe.withDefault NotFound
 
         [ "views" ] ->
             Views
@@ -150,6 +158,12 @@ permission route =
         Macros ->
             Just "macro.write"
 
+        MacroNew ->
+            Just "macro.write"
+
+        MacroEdit _ ->
+            Just "macro.write"
+
         Sla ->
             Just "sla.write"
 
@@ -210,6 +224,12 @@ href route =
 
         Macros ->
             "/macros"
+
+        MacroNew ->
+            "/macros/new"
+
+        MacroEdit id ->
+            "/macros/" ++ String.fromInt id
 
         Views ->
             "/views"
@@ -394,6 +414,12 @@ key route =
         UserEdit _ ->
             Users
 
+        MacroNew ->
+            Macros
+
+        MacroEdit _ ->
+            Macros
+
         Inbox _ _ ->
             Inbox "needsReply" Nothing
 
@@ -421,6 +447,12 @@ title locale route =
 
         Macros ->
             Locale.pick locale { nb = "Makroer", en = "Macros" }
+
+        MacroNew ->
+            Locale.pick locale { nb = "Ny makro", en = "New macro" }
+
+        MacroEdit _ ->
+            Locale.pick locale { nb = "Rediger makro", en = "Edit macro" }
 
         Views ->
             Locale.pick locale { nb = "Lagrede visninger", en = "Saved views" }

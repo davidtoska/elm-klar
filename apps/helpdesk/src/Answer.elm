@@ -134,7 +134,12 @@ following out cmd model =
 
 fromMacros : ( Page.Macros.State, Cmd Page.Macros.Msg, Page.Macros.Out ) -> Model -> ( Model, Cmd Msg )
 fromMacros ( state, cmd, out ) model =
-    staying (out == Page.Macros.Expired) (Cmd.map MacrosMsg cmd) { model | macroPage = state }
+    case out of
+        Page.Macros.Navigate route ->
+            following (Just (Context.Go route)) (Cmd.map MacrosMsg cmd) { model | macroPage = state }
+
+        _ ->
+            staying (out == Page.Macros.Expired) (Cmd.map MacrosMsg cmd) { model | macroPage = state }
 
 
 fromViews : ( Page.Views.State, Cmd Page.Views.Msg, Page.Views.Out ) -> Model -> ( Model, Cmd Msg )

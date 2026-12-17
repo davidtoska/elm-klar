@@ -138,7 +138,7 @@ type alias MessagePage =
 {-| A macro rendered for one ticket, nothing written: the reply and what it changes.
 -}
 type alias MacroPreview =
-    { macroId : Int, body : String, internal : Bool, customerLanguage : String, status : String, priority : String, tag : String }
+    { macroId : Int, body : String, internal : Bool, customerLanguage : String, status : String, priority : String, tag : String, fallback : Bool }
 
 
 type alias Macro =
@@ -260,6 +260,7 @@ macroPreview =
         |> D.map2 (|>) (D.at [ "changes", "status" ] D.string)
         |> D.map2 (|>) (D.at [ "changes", "priority" ] D.string)
         |> D.map2 (|>) (D.at [ "changes", "tag" ] D.string)
+        |> D.map2 (|>) (D.field "fallback" D.bool)
 
 
 macro : Decoder (List Macro)

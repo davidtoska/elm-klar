@@ -414,8 +414,29 @@ func seedDemo(store *Store, today time.Time, cfg seedSize) error {
 			{"Duplicate", "Hi {{customer.name}},\n\nThis is a duplicate of an earlier request, so we close it here.\n\n{{agent.name}}", "solved", "", nil, 0, 0},
 			{"Password reset help", "Hi {{customer.name}},\n\nUse *Forgot password* on the sign-in page. The mail arrives within a minute.\n\n{{agent.name}}", "pending", "", 6, 1, 0},
 		} {
-			must(tx.Exec(`INSERT INTO macros(name,body,set_status,set_priority,add_tag_id,assign_to_me,internal,updated_at) VALUES(?,?,?,?,?,?,?,?)`,
-				m.name, m.body, m.status, m.prio, m.tag, m.me, m.internal, ts(now)))
+			res, err := tx.Exec(`INSERT INTO macros(name,body,set_status,set_priority,add_tag_id,assign_to_me,internal,updated_at) VALUES(?,?,?,?,?,?,?,?)`,
+				m.name, m.body, m.status, m.prio, m.tag, m.me, m.internal, ts(now))
+			if err != nil {
+				panic(err)
+			}
+			mid, _ := res.LastInsertId()
+			must(tx.Exec(`INSERT INTO macro_bodies(macro_id,locale,body) VALUES(?,'en',?)`, mid, m.body))
+			var actions [][2]any
+			if m.status != "" {
+				actions = append(actions, [2]any{"setStatus", m.status})
+			}
+			if m.prio != "" {
+				actions = append(actions, [2]any{"setPriority", m.prio})
+			}
+			if m.tag != nil {
+				actions = append(actions, [2]any{"addTag", fmt.Sprint(m.tag)})
+			}
+			if m.me == 1 {
+				actions = append(actions, [2]any{"assignTo", "me"})
+			}
+			for i, a := range actions {
+				must(tx.Exec(`INSERT INTO macro_actions(macro_id,position,kind,value) VALUES(?,?,?,?)`, mid, i, a[0], a[1]))
+			}
 		}
 		// Saved views.
 		for i, v := range []struct {

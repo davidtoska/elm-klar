@@ -244,6 +244,24 @@ var migrations = []klar.Migration{
 	{Version: 15, Name: "notification switches", SQL: `
 	-- notification_kinds_off is a JSON array of the kinds the person does not want (S27).
 	ALTER TABLE users ADD COLUMN notification_kinds_off TEXT NOT NULL DEFAULT '[]';`},
+	{Version: 16, Name: "macros: languages and ordered actions", SQL: `
+	-- The English body stays in macros.body (automations read it); macro_bodies holds one row
+	-- per language and macro_actions the ordered actions. The older action columns are
+	-- copied once and no longer read.
+	ALTER TABLE macros ADD COLUMN description TEXT NOT NULL DEFAULT '';
+	ALTER TABLE macros ADD COLUMN queue_id INTEGER REFERENCES queues(id);
+	ALTER TABLE macros ADD COLUMN active INTEGER NOT NULL DEFAULT 1;
+	ALTER TABLE macros ADD COLUMN usage_count INTEGER NOT NULL DEFAULT 0;
+	ALTER TABLE macros ADD COLUMN version INTEGER NOT NULL DEFAULT 1;
+	CREATE TABLE macro_bodies(macro_id INTEGER NOT NULL REFERENCES macros(id) ON DELETE CASCADE, locale TEXT NOT NULL CHECK(locale IN ('en','nb')),
+	  body TEXT NOT NULL, PRIMARY KEY(macro_id, locale));
+	CREATE TABLE macro_actions(macro_id INTEGER NOT NULL REFERENCES macros(id) ON DELETE CASCADE, position INTEGER NOT NULL,
+	  kind TEXT NOT NULL, value TEXT NOT NULL DEFAULT '', PRIMARY KEY(macro_id, position));
+	INSERT INTO macro_bodies(macro_id,locale,body) SELECT id,'en',body FROM macros;
+	INSERT INTO macro_actions(macro_id,position,kind,value) SELECT id,0,'setStatus',set_status FROM macros WHERE set_status<>'';
+	INSERT INTO macro_actions(macro_id,position,kind,value) SELECT id,1,'setPriority',set_priority FROM macros WHERE set_priority<>'';
+	INSERT INTO macro_actions(macro_id,position,kind,value) SELECT id,2,'addTag',add_tag_id FROM macros WHERE add_tag_id IS NOT NULL;
+	INSERT INTO macro_actions(macro_id,position,kind,value) SELECT id,3,'assignTo','me' FROM macros WHERE assign_to_me=1;`},
 }
 
 // ftsTriggers keep messages_fts in step with messages.

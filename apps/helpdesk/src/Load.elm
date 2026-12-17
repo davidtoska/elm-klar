@@ -20,6 +20,7 @@ import Page.CustomerForm
 import Page.Customers
 import Page.Dashboard
 import Page.Inbox
+import Page.Macro
 import Page.Macros
 import Page.Organisations
 import Page.Print
@@ -115,6 +116,12 @@ loadAllowed user model =
 
         Macros ->
             fromMacros (Page.Macros.open model.settings model.macroPage) model
+
+        MacroNew ->
+            fromMacros (Page.Macros.openEditor model.settings Page.Macro.New model.macroPage) model
+
+        MacroEdit id ->
+            fromMacros (Page.Macros.openEditor model.settings (Page.Macro.Edit id) model.macroPage) model
 
         Views ->
             fromViews (Page.Views.open model.settings (Page.Tickets.query model.tickets) model.views) model

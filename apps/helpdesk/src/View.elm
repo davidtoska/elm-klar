@@ -403,6 +403,12 @@ allowedPage model user =
         Macros ->
             Page.Macros.view model.settings user model.macroPage |> Html.map MacrosMsg
 
+        MacroNew ->
+            Page.Macros.viewEditor model.settings model.macroPage |> Html.map MacrosMsg
+
+        MacroEdit _ ->
+            Page.Macros.viewEditor model.settings model.macroPage |> Html.map MacrosMsg
+
         Views ->
             Page.Views.view model.settings user model.views |> Html.map ViewsMsg
 

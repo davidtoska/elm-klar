@@ -725,6 +725,7 @@ test('J3 Macro: a long first message is cut with Show more; m picks "Refund issu
   assert.ok(ticket, 'an open ticket with a contact reason');
   const detail = (await api(server.url, cookie, 'GET', `/api/tickets/${ticket.id}`)).body;
   const firstName = detail.customer.name.split(' ')[0];
+  const greeting = detail.customer.language === 'nb' ? 'Hei' : 'Hi'; // the macro answers in the customer's language (S28)
   await openTicket(ticket.id);
   await page.evaluate('document.activeElement && document.activeElement.blur()');
   await page.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'm', text: 'm', windowsVirtualKeyCode: 77 });
@@ -738,7 +739,7 @@ test('J3 Macro: a long first message is cut with Show more; m picks "Refund issu
   }
   await page.wait("document.getElementById(document.activeElement.getAttribute('aria-activedescendant') || 'none')?.textContent.trim() === 'Refund issued'", 'Refund issued highlighted');
   await page.key('Enter');
-  await page.wait(`document.getElementById("reply-body").value.startsWith(${JSON.stringify(`Hi ${firstName},`)})`, 'the reply with the first name');
+  await page.wait(`document.getElementById("reply-body").value.startsWith(${JSON.stringify(`${greeting} ${firstName},`)})`, 'the reply with the first name');
   assert.ok(await page.evaluate('document.body.innerText.includes("Macro: Refund issued")'), 'the reply box names the macro');
   await page.click(SEND);
   await page.wait('document.getElementById("reply-body").value === ""', 'the reply to be sent');
@@ -747,7 +748,7 @@ test('J3 Macro: a long first message is cut with Show more; m picks "Refund issu
   assert.ok(after.ticket.tags.some(t => t.name === 'refund'), 'the macro adds its tag');
   const last = after.messages[after.messages.length - 1];
   assert.equal(last.via, 'macro');
-  assert.ok(last.body.startsWith(`Hi ${firstName},`), 'the stored reply has the first name');
+  assert.ok(last.body.startsWith(`${greeting} ${firstName},`), 'the stored reply has the first name');
   assert.deepEqual(problems(page, PROBE_401), []);
 });
 

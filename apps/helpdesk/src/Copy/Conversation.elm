@@ -7,6 +7,7 @@ module Copy.Conversation exposing
     , draftSaving
     , earlierFailed
     , macroChanges
+    , macroFallback
     , macroUsed
     , modeInternal
     , modeLabel
@@ -189,6 +190,13 @@ macroChanges l changes =
     ]
         |> List.filterMap identity
         |> String.join ", "
+
+
+{-| The macro has no version in the language the customer writes: English was inserted.
+-}
+macroFallback : Locale -> String
+macroFallback l =
+    p l "Ingen norsk versjon: engelsk tekst er satt inn." "No Norwegian version: English inserted."
 
 
 removeMacro : Locale -> String

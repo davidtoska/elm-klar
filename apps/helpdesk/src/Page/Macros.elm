@@ -1,147 +1,102 @@
-module Page.Macros exposing (Msg, Out(..), State, init, open, update, view)
+module Page.Macros exposing (Msg, Out(..), State, init, open, openEditor, update, view, viewEditor)
 
-{-| Macros (team lead): a list with create, edit and delete. A macro is a canned reply with
-actions; the server renders `{{customer.name}}`, `{{agent.name}}` and `{{ticket.id}}`.
-Server errors are shown on the field they belong to.
+{-| Macros (screen 17): a client table grouped by queue with the languages, the actions, how
+often a macro was used and a switch for active. Team leads and editors write macros; the
+create and edit screen is `Page.Macro`, kept in this state so that one message type serves
+both addresses (`/macros`, `/macros/new`, `/macros/:id`).
 -}
 
 import Api
-import Api.Session as Api
+import Api.Macros as Macros exposing (Macro)
+import Api.Session as Session
+import Api.Tickets as Tickets
 import Copy
-import Dict exposing (Dict)
+import Dict
 import Html exposing (Html)
-import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
 import Klar.Alert as Alert
-import Klar.Badge as Badge
 import Klar.Button as Button
-import Klar.Card as Card
-import Klar.Checkbox as Checkbox
 import Klar.EmptyState as EmptyState
 import Klar.Icon as Icon
+import Klar.Ids as Ids
 import Klar.Layout as Layout
+import Klar.Link as Link
+import Klar.Locale as Locale
 import Klar.PageHeader as PageHeader
 import Klar.Remote as Remote exposing (Remote)
-import Klar.RemoteView as RemoteView
-import Klar.SegmentedControl as SegmentedControl
 import Klar.Settings as Settings exposing (Settings)
-import Klar.Text as Text
-import Klar.TextArea as TextArea
-import Klar.TextInput as TextInput
+import Klar.Switch as Switch
+import Klar.Table as Table
 import Klar.Theme as Theme
+import Page.Macro
+import Route exposing (Route)
 
 
 type Out
     = Stay
     | Expired
-
-
-type alias Macro =
-    { id : Int
-    , name : String
-    , body : String
-    , setStatus : String
-    , setPriority : String
-    , addTagId : Maybe Int
-    , assignToMe : Bool
-    , internal : Bool
-    }
-
-
-type alias Draft =
-    { id : Maybe Int
-    , name : String
-    , body : String
-    , setStatus : String
-    , setPriority : String
-    , addTagId : Maybe Int
-    , assignToMe : Bool
-    , internal : Bool
-    }
+    | Navigate Route
 
 
 type alias State =
     { macros : Remote (List Macro)
-    , draft : Maybe Draft
-    , errors : Dict String String
-    , message : Maybe String
-    , pending : Bool
-    , confirming : Maybe Int
+    , tags : List ( String, String )
+    , table : Table.State Int
+    , editor : Page.Macro.State
     , notice : Maybe ( Theme.Tone, String )
-    , key : Maybe String
+    , confirming : Maybe Int
+    , pending : Bool
     , writes : Int
     }
 
 
 type Msg
     = Got (Result Api.Failure (List Macro))
+    | GotTags (Result Api.Failure (List Tickets.Tag))
     | Retry
-    | New
-    | Edit Macro
-    | Cancel
-    | Name String
-    | Body String
-    | Status String
-    | Priority String
-    | AssignMe Bool
-    | Internal Bool
-    | Save
-    | Saved (Result Api.Failure ())
+    | TableMsg Table.Msg
+    | Toggle Macro Bool
+    | Toggled (Result Api.Failure Macro)
     | AskDelete Int
     | CancelDelete
     | Delete Int
     | Deleted (Result Api.Failure ())
     | DismissNotice
+    | EditorMsg Page.Macro.Msg
 
 
 init : State
 init =
     { macros = Remote.NotAsked
-    , draft = Nothing
-    , errors = Dict.empty
-    , message = Nothing
-    , pending = False
-    , confirming = Nothing
+    , tags = []
+    , table = Table.init "macros"
+    , editor = Page.Macro.init Locale.en
     , notice = Nothing
-    , key = Nothing
+    , confirming = Nothing
+    , pending = False
     , writes = 0
     }
 
 
-decoder : Decoder (List Macro)
-decoder =
-    D.field "items"
-        (D.list
-            (D.succeed Macro
-                |> andMap (D.field "id" D.int)
-                |> andMap (D.field "name" D.string)
-                |> andMap (D.field "body" D.string)
-                |> andMap (D.field "setStatus" D.string)
-                |> andMap (D.field "setPriority" D.string)
-                |> andMap (D.field "addTagId" (D.nullable D.int))
-                |> andMap (D.field "assignToMe" D.bool)
-                |> andMap (D.field "internal" D.bool)
-            )
-        )
-
-
-andMap : Decoder a -> Decoder (a -> b) -> Decoder b
-andMap =
-    D.map2 (|>)
-
-
 open : Settings -> State -> ( State, Cmd Msg, Out )
 open settings state =
-    ( { state | macros = Remote.refresh state.macros, draft = Nothing, confirming = Nothing, notice = Nothing }, load settings, Stay )
+    let
+        l =
+            Settings.locale settings
+    in
+    ( { state | macros = Remote.refresh state.macros, confirming = Nothing }
+    , Cmd.batch [ Api.get l "/api/macros" Macros.list Got, Api.get l "/api/tags" Tickets.tags GotTags ]
+    , Stay
+    )
 
 
-load : Settings -> Cmd Msg
-load settings =
-    Api.get (Settings.locale settings) "/api/macros" decoder Got
-
-
-
--- UPDATE
+openEditor : Settings -> Page.Macro.Target -> State -> ( State, Cmd Msg, Out )
+openEditor settings target state =
+    let
+        ( editor, cmd ) =
+            Page.Macro.open (Settings.locale settings) target state.editor
+    in
+    ( { state | editor = editor, notice = Nothing }, Cmd.map EditorMsg cmd, Stay )
 
 
 update : Settings -> String -> Msg -> State -> ( State, Cmd Msg, Out )
@@ -149,109 +104,51 @@ update settings seed msg state =
     let
         l =
             Settings.locale settings
+
+        failed error next =
+            if error.status == 401 then
+                ( next, Cmd.none, Expired )
+
+            else
+                ( next, Cmd.none, Stay )
+
+        key =
+            seed ++ "-m" ++ String.fromInt (state.writes + 1)
     in
     case msg of
         Got (Ok macros) ->
             ( { state | macros = Remote.settle state.macros (Ok macros) }, Cmd.none, Stay )
 
         Got (Err error) ->
-            if error.status == 401 then
-                ( state, Cmd.none, Expired )
+            failed error { state | macros = Remote.settle state.macros (Err error.problem) }
 
-            else
-                ( { state | macros = Remote.settle state.macros (Err error.problem) }, Cmd.none, Stay )
+        GotTags (Ok tags) ->
+            ( { state | tags = List.map (\t -> ( String.fromInt t.id, t.name )) tags }, Cmd.none, Stay )
+
+        GotTags (Err error) ->
+            failed error state
 
         Retry ->
-            ( { state | macros = Remote.refresh state.macros }, load settings, Stay )
+            open settings state
 
-        New ->
-            ( { state | draft = Just blank, errors = Dict.empty, message = Nothing, key = Nothing, confirming = Nothing }, Cmd.none, Stay )
+        TableMsg inner ->
+            let
+                ( table, cmd ) =
+                    Table.update inner state.table
+            in
+            ( { state | table = table }, Cmd.map TableMsg cmd, Stay )
 
-        Edit macro ->
-            ( { state
-                | draft = Just { id = Just macro.id, name = macro.name, body = macro.body, setStatus = macro.setStatus, setPriority = macro.setPriority, addTagId = macro.addTagId, assignToMe = macro.assignToMe, internal = macro.internal }
-                , errors = Dict.empty
-                , message = Nothing
-                , key = Nothing
-                , confirming = Nothing
-              }
-            , Cmd.none
+        Toggle macro active ->
+            ( { state | writes = state.writes + 1 }
+            , Api.write l "PUT" key ("/api/macros/" ++ String.fromInt macro.id) (encodeActive macro active) Macros.macro Toggled
             , Stay
             )
 
-        Cancel ->
-            ( { state | draft = Nothing, errors = Dict.empty, message = Nothing }, Cmd.none, Stay )
+        Toggled (Ok _) ->
+            ( state, Api.get l "/api/macros" Macros.list Got, Stay )
 
-        Name value ->
-            ( edit "name" (\d -> { d | name = value }) state, Cmd.none, Stay )
-
-        Body value ->
-            ( edit "body" (\d -> { d | body = value }) state, Cmd.none, Stay )
-
-        Status value ->
-            ( edit "setStatus" (\d -> { d | setStatus = value }) state, Cmd.none, Stay )
-
-        Priority value ->
-            ( edit "setPriority" (\d -> { d | setPriority = value }) state, Cmd.none, Stay )
-
-        AssignMe value ->
-            ( edit "assignToMe" (\d -> { d | assignToMe = value }) state, Cmd.none, Stay )
-
-        Internal value ->
-            ( edit "internal" (\d -> { d | internal = value }) state, Cmd.none, Stay )
-
-        Save ->
-            case state.draft of
-                Just draft ->
-                    if state.pending then
-                        ( state, Cmd.none, Stay )
-
-                    else
-                        let
-                            writes =
-                                if state.key == Nothing then
-                                    state.writes + 1
-
-                                else
-                                    state.writes
-
-                            key =
-                                state.key |> Maybe.withDefault (seed ++ "-m" ++ String.fromInt writes)
-
-                            ( method, path ) =
-                                case draft.id of
-                                    Just id ->
-                                        ( "PUT", "/api/macros/" ++ String.fromInt id )
-
-                                    Nothing ->
-                                        ( "POST", "/api/macros" )
-                        in
-                        ( { state | pending = True, key = Just key, writes = writes, errors = Dict.empty, message = Nothing }
-                        , Api.write (Settings.locale settings) method key path (encode draft) Api.empty Saved
-                        , Stay
-                        )
-
-                Nothing ->
-                    ( state, Cmd.none, Stay )
-
-        Saved (Ok ()) ->
-            ( { state
-                | pending = False
-                , draft = Nothing
-                , key = Nothing
-                , macros = Remote.refresh state.macros
-                , notice = Just ( Theme.Success, Copy.p l "Makroen er lagret." "The macro is saved." )
-              }
-            , load settings
-            , Stay
-            )
-
-        Saved (Err error) ->
-            if error.status == 401 then
-                ( state, Cmd.none, Expired )
-
-            else
-                ( { state | pending = False, errors = error.fields, message = Just error.message }, Cmd.none, Stay )
+        Toggled (Err error) ->
+            failed error { state | notice = Just ( Theme.Danger, error.message ) }
 
         AskDelete id ->
             ( { state | confirming = Just id }, Cmd.none, Stay )
@@ -260,59 +157,59 @@ update settings seed msg state =
             ( { state | confirming = Nothing }, Cmd.none, Stay )
 
         Delete id ->
-            let
-                key =
-                    seed ++ "-m" ++ String.fromInt (state.writes + 1)
-            in
             ( { state | writes = state.writes + 1, pending = True }
-            , Api.write (Settings.locale settings) "DELETE" key ("/api/macros/" ++ String.fromInt id) E.null Api.empty Deleted
+            , Api.write l "DELETE" key ("/api/macros/" ++ String.fromInt id) E.null Api.empty Deleted
             , Stay
             )
 
         Deleted (Ok ()) ->
-            ( { state
-                | pending = False
-                , confirming = Nothing
-                , macros = Remote.refresh state.macros
-                , notice = Just ( Theme.Success, Copy.p l "Makroen er slettet." "The macro is deleted." )
-              }
-            , load settings
+            ( { state | pending = False, confirming = Nothing, notice = Just ( Theme.Success, Copy.p l "Makroen er slettet." "The macro is deleted." ) }
+            , Api.get l "/api/macros" Macros.list Got
             , Stay
             )
 
         Deleted (Err error) ->
-            if error.status == 401 then
-                ( state, Cmd.none, Expired )
-
-            else
-                ( { state | pending = False, confirming = Nothing, notice = Just ( Theme.Danger, error.message ) }, Cmd.none, Stay )
+            failed error { state | pending = False, confirming = Nothing, notice = Just ( Theme.Danger, error.message ) }
 
         DismissNotice ->
             ( { state | notice = Nothing }, Cmd.none, Stay )
 
+        EditorMsg inner ->
+            let
+                ( editor, cmd, out ) =
+                    Page.Macro.update l seed inner state.editor
 
-blank : Draft
-blank =
-    { id = Nothing, name = "", body = "", setStatus = "", setPriority = "", addTagId = Nothing, assignToMe = False, internal = False }
+                next =
+                    { state | editor = editor }
+            in
+            case out of
+                Page.Macro.Done name ->
+                    ( { next | notice = Just ( Theme.Success, Copy.p l ("Makroen «" ++ name ++ "» er lagret.") ("The macro \"" ++ name ++ "\" is saved.") ) }
+                    , Cmd.map EditorMsg cmd
+                    , Navigate Route.Macros
+                    )
+
+                Page.Macro.Cancelled ->
+                    ( next, Cmd.map EditorMsg cmd, Navigate Route.Macros )
+
+                Page.Macro.Expired ->
+                    ( next, Cmd.map EditorMsg cmd, Expired )
+
+                Page.Macro.Stay ->
+                    ( next, Cmd.map EditorMsg cmd, Stay )
 
 
-{-| Any edit clears the error of its field and makes the next save a new request.
--}
-edit : String -> (Draft -> Draft) -> State -> State
-edit field change state =
-    { state | draft = Maybe.map change state.draft, errors = Dict.remove field state.errors, key = Nothing }
-
-
-encode : Draft -> E.Value
-encode draft =
+encodeActive : Macro -> Bool -> E.Value
+encodeActive macro active =
     E.object
-        [ ( "name", E.string draft.name )
-        , ( "body", E.string draft.body )
-        , ( "setStatus", E.string draft.setStatus )
-        , ( "setPriority", E.string draft.setPriority )
-        , ( "addTagId", Maybe.map E.int draft.addTagId |> Maybe.withDefault E.null )
-        , ( "assignToMe", E.bool draft.assignToMe )
-        , ( "internal", E.bool draft.internal )
+        [ ( "name", E.string macro.name )
+        , ( "description", E.string macro.description )
+        , ( "queueId", Maybe.map E.int macro.queueId |> Maybe.withDefault E.null )
+        , ( "internal", E.bool macro.internal )
+        , ( "active", E.bool active )
+        , ( "bodies", E.dict identity E.string macro.bodies )
+        , ( "actions", E.list (\a -> E.object [ ( "kind", E.string a.kind ), ( "value", E.string a.value ) ]) macro.actions )
+        , ( "version", E.int macro.version )
         ]
 
 
@@ -320,173 +217,126 @@ encode draft =
 -- VIEW
 
 
-view : Settings -> Api.User -> State -> Html Msg
+viewEditor : Settings -> State -> Html Msg
+viewEditor settings state =
+    Page.Macro.view settings state.editor |> Html.map EditorMsg
+
+
+view : Settings -> Session.User -> State -> Html Msg
 view settings user state =
     let
         l =
             Settings.locale settings
     in
-    if user.role == "agent" then
+    if not (List.member "macro.write" user.permissions) then
         Layout.stack [ Layout.gap 16 ]
             [ PageHeader.view [ PageHeader.title (Copy.p l "Makroer" "Macros") ]
-            , Alert.view [ Alert.tone Theme.Warning, Alert.settings settings ] (Copy.p l "Bare teamledere kan endre makroer." "Only team leads can edit macros.")
+            , Alert.view [ Alert.tone Theme.Warning, Alert.settings settings ] (Copy.p l "Bare teamledere og redaktører kan endre makroer." "Only team leads and editors can edit macros.")
             ]
 
     else
         Layout.stack [ Layout.gap 16 ]
             [ PageHeader.view
                 [ PageHeader.title (Copy.p l "Makroer" "Macros")
-                , PageHeader.subtitle (Copy.p l "Ferdige svar med handlinger. Bruk {{customer.name}}, {{agent.name}} og {{ticket.id}}." "Canned replies with actions. Use {{customer.name}}, {{agent.name}} and {{ticket.id}}.")
+                , PageHeader.subtitle (Copy.p l "Ferdige svar med handlinger, på kundens språk. Plassholdere: {{customer.name}}, {{agent.name}}, {{ticket.id}}." "Canned replies with actions, in the customer's language. Placeholders: {{customer.name}}, {{agent.name}}, {{ticket.id}}.")
                 , PageHeader.actions
-                    [ Button.view [ Button.primary, Button.id "macro-new", Button.icon Icon.plus, Button.onClick New, Button.settings settings ] (Copy.p l "Ny makro" "New macro") ]
+                    [ Button.view [ Button.primary, Button.id "macro-new", Button.icon Icon.plus, Button.href (Link.internal (Route.href Route.MacroNew)), Button.settings settings ] (Copy.p l "Ny makro" "New macro") ]
                 ]
             , state.notice
                 |> Maybe.map (\( tone, text ) -> Alert.view [ Alert.tone tone, Alert.onDismiss DismissNotice, Alert.settings settings ] text)
                 |> Maybe.withDefault (Html.text "")
-            , state.draft |> Maybe.map (form settings state) |> Maybe.withDefault (Html.text "")
-            , Layout.stack [ Layout.gap 12, Layout.id "macros-body" ]
-                (RemoteView.view
-                    [ RemoteView.onRetry Retry, RemoteView.id "macros-region", RemoteView.loadingLabel (Copy.p l "Laster makroer" "Loading macros"), RemoteView.settings settings ]
-                    state.macros
-                    (\macros ->
-                        if List.isEmpty macros then
-                            [ EmptyState.view [ EmptyState.title (Copy.p l "Ingen makroer ennå" "No macros yet"), EmptyState.settings settings ] ]
-
-                        else
-                            List.map (card settings state) macros
-                    )
-                )
+            , Table.view TableMsg
+                [ Table.columns (columns settings state)
+                , Table.remote state.macros
+                , Table.rowId Ids.int .id
+                , Table.rowLabel .name
+                , Table.groupBy (Table.columnId "queue")
+                , Table.searchable
+                , Table.searchPlaceholder (Copy.p l "Søk i makroer" "Search macros")
+                , Table.ariaLabel (Copy.p l "Makroer" "Macros")
+                , Table.onRetry Retry
+                , Table.settings settings
+                , Table.emptyState
+                    [ EmptyState.title (Copy.p l "Ingen makroer ennå" "No macros yet")
+                    , EmptyState.description (Copy.p l "En makro er et ferdig svar. Skriv {{customer.firstName}} der kundens fornavn skal stå." "A macro is a canned reply. Write {{customer.firstName}} where the customer's first name belongs.")
+                    , EmptyState.settings settings
+                    ]
+                ]
+                state.table
             ]
 
 
-card : Settings -> State -> Macro -> Html Msg
-card settings state macro =
+columns : Settings -> State -> List (Table.Column Macro Msg)
+columns settings state =
+    let
+        l =
+            Settings.locale settings
+
+        id name =
+            Table.columnId name
+    in
+    [ Table.link (id "name") (Copy.p l "Navn" "Name") { text = .name, target = \m -> Link.internal (Route.href (Route.MacroEdit m.id)) } []
+    , Table.text (id "queue") (Copy.p l "Synlig for" "Visible to") (queueLabel l) [ Table.hiddenByDefault ]
+    , Table.text (id "description") (Copy.p l "Beskrivelse" "Description") .description []
+    , Table.text (id "languages") (Copy.p l "Språk" "Languages") languages []
+    , Table.text (id "actions") (Copy.p l "Handlinger" "Actions") (\m -> Macros.actionSummary l state.tags m.actions) []
+    , Table.int (id "used") (Copy.p l "Brukt" "Used") .usageCount []
+    , Table.custom (id "active") (Copy.p l "Aktiv" "Active") (activeSwitch settings) [ Table.sortWith (\a b -> compare (boolInt a.active) (boolInt b.active)) ]
+    , Table.actions (id "row") (Copy.p l "Slett" "Delete") (deleteControls settings state) []
+    ]
+
+
+queueLabel : Locale.Locale -> Macro -> String
+queueLabel l macro =
+    if macro.queue == "" then
+        Copy.p l "Alle køer" "All queues"
+
+    else
+        macro.queue
+
+
+boolInt : Bool -> Int
+boolInt b =
+    if b then
+        1
+
+    else
+        0
+
+
+languages : Macro -> String
+languages macro =
+    if Dict.member "nb" macro.bodies then
+        "EN, NB"
+
+    else
+        "EN"
+
+
+activeSwitch : Settings -> Macro -> Html Msg
+activeSwitch settings macro =
+    Switch.view
+        [ Switch.id ("macro-active-" ++ String.fromInt macro.id)
+        , Switch.ariaLabel (macro.name ++ ": " ++ Copy.p (Settings.locale settings) "aktiv" "active")
+        , Switch.checked macro.active
+        , Switch.onCheck (Toggle macro)
+        , Switch.settings settings
+        ]
+
+
+deleteControls : Settings -> State -> Macro -> List (Html Msg)
+deleteControls settings state macro =
     let
         l =
             Settings.locale settings
 
         id =
             String.fromInt macro.id
-
-        actions =
-            List.filterMap identity
-                [ nonEmpty macro.setStatus |> Maybe.map (\s -> Badge.status Theme.Info (Copy.statusName l s))
-                , nonEmpty macro.setPriority |> Maybe.map (\s -> Badge.status Theme.Neutral (Copy.priorityName l s))
-                , if macro.assignToMe then
-                    Just (Badge.status Theme.Neutral (Copy.p l "Tildeler til meg" "Assigns to me"))
-
-                  else
-                    Nothing
-                , if macro.internal then
-                    Just (Badge.status Theme.Warning (Copy.p l "Internt notat" "Internal note"))
-
-                  else
-                    Nothing
-                ]
     in
-    Card.view [ Card.title macro.name, Card.headingLevel 2 ]
-        [ Layout.stack [ Layout.gap 8 ]
-            [ Text.paragraph macro.body
-            , Layout.row [ Layout.gap 8, Layout.wrap ] actions
-            , Layout.row [ Layout.gap 8, Layout.wrap ]
-                (Button.view [ Button.secondary, Button.small, Button.id ("macro-edit-" ++ id), Button.onClick (Edit macro), Button.settings settings ] (Copy.p l "Rediger" "Edit")
-                    :: (if state.confirming == Just macro.id then
-                            [ Button.view [ Button.danger, Button.small, Button.id ("macro-confirm-" ++ id), Button.onClick (Delete macro.id), Button.loading state.pending, Button.settings settings ] (Copy.p l "Bekreft sletting" "Confirm delete")
-                            , Button.view [ Button.secondary, Button.small, Button.id ("macro-keep-" ++ id), Button.onClick CancelDelete, Button.settings settings ] (Copy.p l "Behold" "Keep")
-                            ]
-
-                        else
-                            [ Button.view [ Button.secondary, Button.small, Button.id ("macro-delete-" ++ id), Button.icon Icon.trash, Button.onClick (AskDelete macro.id), Button.settings settings ] (Copy.p l "Slett" "Delete") ]
-                       )
-                )
-            ]
+    if state.confirming == Just macro.id then
+        [ Button.view [ Button.danger, Button.small, Button.id ("macro-confirm-" ++ id), Button.onClick (Delete macro.id), Button.loading state.pending, Button.settings settings ] (Copy.p l "Bekreft sletting" "Confirm delete")
+        , Button.view [ Button.secondary, Button.small, Button.id ("macro-keep-" ++ id), Button.onClick CancelDelete, Button.settings settings ] (Copy.p l "Behold" "Keep")
         ]
-
-
-nonEmpty : String -> Maybe String
-nonEmpty text =
-    if String.isEmpty text then
-        Nothing
 
     else
-        Just text
-
-
-form : Settings -> State -> Draft -> Html Msg
-form settings state draft =
-    let
-        l =
-            Settings.locale settings
-
-        anyOption =
-            SegmentedControl.option "" (Copy.p l "Uendret" "Unchanged")
-    in
-    Card.view
-        [ Card.title
-            (case draft.id of
-                Just _ ->
-                    Copy.p l "Rediger makro" "Edit macro"
-
-                Nothing ->
-                    Copy.p l "Ny makro" "New macro"
-            )
-        , Card.headingLevel 2
-        ]
-        [ Layout.stack [ Layout.gap 12 ]
-            [ state.message |> Maybe.map (Alert.view [ Alert.tone Theme.Danger, Alert.title (Copy.p l "Makroen ble ikke lagret" "The macro was not saved"), Alert.settings settings ]) |> Maybe.withDefault (Html.text "")
-            , TextInput.view
-                [ TextInput.id "macro-name"
-                , TextInput.label (Copy.p l "Navn" "Name")
-                , TextInput.value draft.name
-                , TextInput.onInput Name
-                , TextInput.required
-                , TextInput.autofocus
-                , TextInput.errorMaybe (Dict.get "name" state.errors)
-                , TextInput.settings settings
-                ]
-            , TextArea.view
-                [ TextArea.id "macro-body"
-                , TextArea.label (Copy.p l "Svartekst" "Reply text")
-                , TextArea.value draft.body
-                , TextArea.onInput Body
-                , TextArea.minRows 5
-                , TextArea.required
-                , TextArea.errorMaybe (Dict.get "body" state.errors)
-                , TextArea.settings settings
-                ]
-            , SegmentedControl.view
-                [ SegmentedControl.id "macro-status"
-                , SegmentedControl.settings settings
-                , SegmentedControl.label (Copy.p l "Sett status" "Set status")
-                , SegmentedControl.options (anyOption :: List.map (\s -> SegmentedControl.option s (Copy.statusName l s)) [ "open", "pending", "solved" ])
-                , SegmentedControl.selected draft.setStatus
-                , SegmentedControl.onChange Status
-                ]
-            , fieldError settings (Dict.get "setStatus" state.errors)
-            , SegmentedControl.view
-                [ SegmentedControl.id "macro-priority"
-                , SegmentedControl.settings settings
-                , SegmentedControl.label (Copy.p l "Sett prioritet" "Set priority")
-                , SegmentedControl.options (anyOption :: List.map (\s -> SegmentedControl.option s (Copy.priorityName l s)) [ "low", "normal", "high", "urgent" ])
-                , SegmentedControl.selected draft.setPriority
-                , SegmentedControl.onChange Priority
-                ]
-            , fieldError settings (Dict.get "setPriority" state.errors)
-            , Checkbox.view [ Checkbox.id "macro-assign", Checkbox.label (Copy.p l "Tildel saken til den som bruker makroen" "Assign the ticket to whoever applies the macro"), Checkbox.checked draft.assignToMe, Checkbox.onCheck AssignMe ]
-            , Checkbox.view [ Checkbox.id "macro-internal", Checkbox.label (Copy.p l "Legg inn som internt notat" "Post as an internal note"), Checkbox.checked draft.internal, Checkbox.onCheck Internal ]
-            , Layout.row [ Layout.gap 8 ]
-                [ Button.view [ Button.primary, Button.id "macro-save", Button.onClick Save, Button.loading state.pending, Button.settings settings ] (Copy.p l "Lagre" "Save")
-                , Button.view [ Button.secondary, Button.id "macro-cancel", Button.onClick Cancel, Button.settings settings ] (Copy.p l "Avbryt" "Cancel")
-                ]
-            ]
-        ]
-
-
-fieldError : Settings -> Maybe String -> Html msg
-fieldError settings error =
-    case error of
-        Just text ->
-            Alert.view [ Alert.tone Theme.Danger, Alert.settings settings ] text
-
-        Nothing ->
-            Html.text ""
+        [ Button.view [ Button.secondary, Button.small, Button.id ("macro-delete-" ++ id), Button.icon Icon.trash, Button.onClick (AskDelete macro.id), Button.settings settings ] (Copy.p l "Slett" "Delete") ]

@@ -329,3 +329,10 @@ where, and the application workaround.
 - Report numbers count tickets created in the period (the list's `from`/`to` on `created_at`, UTC day bounds like the list), not Oslo days: the totals of a chart bar and its list agree to the ticket. Buckets use the same UTC day; only the heat map uses the Oslo weekday and hour columns.
 - `Main.elm` is at 583 lines after moving the Search answer to `Answer.fromSearch`.
 - Left for S38/S34: the "reasons with no linked article" table; reports CSAT and agents on `Page/Reports.elm`'s frame.
+
+## Slice S28 (macros)
+
+- No library gap found. `Form.rows` with one select per field whose options depend on the row's other field (the value select follows the kind): the form does not clear a dependent value when the kind changes, so `Page.Macro.resetValues` compares each row's kind before and after every message and clears or fills the value.
+- The macro list has no single-macro read route, so the editor reads `GET /api/macros` and picks its macro (the list is small). A `GET /api/macros/{id}` would remove that.
+- Replacing the older single-valued macro fields with ordered actions kept them in the JSON as derived values (`setStatus`, `setPriority`, `addTagId`, `assignToMe`) for the composer and the bulk menu.
+- The macro editor has no `LeaveGuard` (Main is at its line limit); the plan did not ask for one.

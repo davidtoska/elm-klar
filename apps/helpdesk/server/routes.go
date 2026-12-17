@@ -60,6 +60,7 @@ func (s *Server) routes() {
 
 	a.Route("GET /api/macros", "macro.read", handle(listMacros))
 	a.Route("POST /api/macros", "macro.write", handle(saveMacro))
+	a.Query("POST /api/macros/preview", "macro.write", handle(previewMacro))
 	a.Route("PUT /api/macros/{id}", "macro.write", handle(saveMacro))
 	a.Route("DELETE /api/macros/{id}", "macro.write", handle(deleteMacro))
 	a.Route("GET /api/sla", "ticket.read", handle(listPolicies))

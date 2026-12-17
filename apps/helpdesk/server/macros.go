@@ -1,9 +1,6 @@
 package main
 
 import (
-	"database/sql"
-	"errors"
-	"net/http"
 	"strconv"
 	"strings"
 )
@@ -50,7 +47,7 @@ func applyMacro(c *Ctx) (any, error) {
 // applyMacroTo writes the macro's reply and its changes on one ticket; the caller has
 // checked membership and set the cause. The single route and the bulk route share it.
 func (c *Ctx) applyMacroTo(t Ticket, m Macro) error {
-	body := c.renderMacro(t, m)
+	body, _, _ := c.macroBody(t, m)
 	waitingOn := ""
 	if m.SetStatus == "pending" {
 		waitingOn = "customer" // a macro answers the customer, so "pending" means waiting on them
@@ -61,55 +58,82 @@ func (c *Ctx) applyMacroTo(t Ticket, m Macro) error {
 	return c.macroActions(t, m)
 }
 
-// macroActions applies what a macro changes besides its reply and status: the priority,
-// a tag, and assigning the ticket to the person who used it.
+// macroActions applies the macro's actions in their order, after its reply. The status
+// went with the reply (addMessage); every other action writes its own ticket event, so the
+// history shows them in the order the macro lists them. The macro's use is counted here.
 func (c *Ctx) macroActions(t Ticket, m Macro) error {
 	id := t.ID
-	var err error
-	if m.SetPriority != "" && m.SetPriority != t.Priority {
-		if _, err = c.DB.Exec(`UPDATE tickets SET priority=? WHERE id=?`, m.SetPriority, id); err != nil {
-			return err
-		}
-		env, err := loadSlaEnv(c.DB)
-		if err != nil {
-			return err
-		}
-		if err = applySLA(c.DB, env, id, c.Now(), slaChange{who: userActor(c.User), cause: c.cause}); err != nil {
-			return err
-		}
-		if err = c.event(id, "priority", t.Priority, m.SetPriority); err != nil {
-			return err
-		}
+	if _, err := c.DB.Exec(`UPDATE macros SET usage_count=usage_count+1 WHERE id=?`, m.ID); err != nil {
+		return err
 	}
-	if m.AddTagID != nil {
-		res, err := c.DB.Exec(`INSERT OR IGNORE INTO ticket_tags(ticket_id,tag_id) VALUES(?,?)`, id, *m.AddTagID)
-		if err != nil {
-			return err
-		}
-		if n, _ := res.RowsAffected(); n == 1 {
-			var name string
-			if err = c.DB.QueryRow(`SELECT name FROM tags WHERE id=?`, *m.AddTagID).Scan(&name); err != nil {
+	for _, a := range m.Actions {
+		n, _ := strconv.ParseInt(a.Value, 10, 64)
+		switch a.Kind {
+		case "setPriority":
+			var cur string
+			if err := c.DB.QueryRow(`SELECT priority FROM tickets WHERE id=?`, id).Scan(&cur); err != nil {
 				return err
 			}
-			if err = c.event(id, "tag.add", "", name); err != nil {
+			if cur == a.Value {
+				continue
+			}
+			if _, err := c.DB.Exec(`UPDATE tickets SET priority=? WHERE id=?`, a.Value, id); err != nil {
 				return err
 			}
-		}
-	}
-	if m.AssignToMe && c.canAssign(t.AssigneeID, &c.User.ID) {
-		var now int64
-		if err = c.DB.QueryRow(`SELECT COALESCE(assignee_id,0) FROM tickets WHERE id=?`, id).Scan(&now); err != nil {
-			return err
-		}
-		if _, err = c.DB.Exec(`UPDATE tickets SET assignee_id=? WHERE id=?`, c.User.ID, id); err != nil {
-			return err
-		}
-		if now != c.User.ID {
+			env, err := loadSlaEnv(c.DB)
+			if err != nil {
+				return err
+			}
+			if err = applySLA(c.DB, env, id, c.Now(), slaChange{who: userActor(c.User), cause: c.cause}); err != nil {
+				return err
+			}
+			if err = c.event(id, "priority", cur, a.Value); err != nil {
+				return err
+			}
+		case "addTag":
+			res, err := c.DB.Exec(`INSERT OR IGNORE INTO ticket_tags(ticket_id,tag_id) VALUES(?,?)`, id, n)
+			if err != nil {
+				return err
+			}
+			if k, _ := res.RowsAffected(); k == 1 {
+				if err = c.event(id, "tag.add", "", nameOf(c.DB, "tags", n)); err != nil {
+					return err
+				}
+			}
+		case "removeTag":
+			res, err := c.DB.Exec(`DELETE FROM ticket_tags WHERE ticket_id=? AND tag_id=?`, id, n)
+			if err != nil {
+				return err
+			}
+			if k, _ := res.RowsAffected(); k == 1 {
+				if err = c.event(id, "tag.remove", nameOf(c.DB, "tags", n), ""); err != nil {
+					return err
+				}
+			}
+		case "assignTo":
+			to := c.User.ID
+			if a.Value != "me" {
+				to = n
+			}
+			var now int64
+			if err := c.DB.QueryRow(`SELECT COALESCE(assignee_id,0) FROM tickets WHERE id=?`, id).Scan(&now); err != nil {
+				return err
+			}
+			var current *int64
+			if now != 0 {
+				current = &now
+			}
+			if !c.canAssign(current, &to) || now == to {
+				continue
+			}
+			if _, err := c.DB.Exec(`UPDATE tickets SET assignee_id=? WHERE id=?`, to, id); err != nil {
+				return err
+			}
 			from := "none"
 			if now != 0 {
 				from = strconv.FormatInt(now, 10)
 			}
-			if err = c.event(id, "assignee", from, idText(&c.User.ID)); err != nil {
+			if err := c.event(id, "assignee", from, strconv.FormatInt(to, 10)); err != nil {
 				return err
 			}
 		}
@@ -117,147 +141,102 @@ func (c *Ctx) macroActions(t Ticket, m Macro) error {
 	return nil
 }
 
-type Macro struct {
-	ID          int64  `json:"id"`
-	Name        string `json:"name"`
-	Body        string `json:"body"`
-	SetStatus   string `json:"setStatus"`
-	SetPriority string `json:"setPriority"`
-	AddTagID    *int64 `json:"addTagId"`
-	AssignToMe  bool   `json:"assignToMe"`
-	Internal    bool   `json:"internal"`
-	UpdatedAt   moment `json:"updatedAt"`
+// macroValues are the placeholders of one ticket and one agent.
+type macroValues struct {
+	customer, org, subject, agent, signature string
+	ticket                                   int64
 }
 
-const macroColumns = `SELECT id,name,body,set_status,set_priority,add_tag_id,assign_to_me,internal,updated_at FROM macros `
+func fillMacro(text string, v macroValues) string {
+	return strings.NewReplacer(
+		"{{customer.firstName}}", firstWord(v.customer),
+		"{{customer.name}}", v.customer,
+		"{{agent.name}}", v.agent,
+		"{{agent.signature}}", v.signature,
+		"{{ticket.id}}", strconv.FormatInt(v.ticket, 10),
+		"{{ticket.subject}}", v.subject,
+		"{{organisation.name}}", v.org,
+	).Replace(text)
+}
 
-func scanMacro(row scanner) (Macro, error) {
-	var m Macro
-	var tag sql.NullInt64
-	var me, internal int
-	err := row.Scan(&m.ID, &m.Name, &m.Body, &m.SetStatus, &m.SetPriority, &tag, &me, &internal, &m.UpdatedAt)
-	if tag.Valid {
-		m.AddTagID = &tag.Int64
+func (c *Ctx) macroValuesFor(t Ticket) macroValues {
+	var signature string
+	_ = c.DB.QueryRow(`SELECT signature FROM users WHERE id=?`, c.User.ID).Scan(&signature)
+	return macroValues{t.Customer, t.Org, t.Subject, c.User.Name, signature, t.ID}
+}
+
+// pickBody chooses the body in the customer's language; English is the fallback, which
+// the answer reports so the reply box can say so.
+func pickBody(m Macro, language string) (text, used string) {
+	if b := m.Bodies[language]; b != "" {
+		return b, language
 	}
-	m.AssignToMe, m.Internal = me == 1, internal == 1
-	return m, err
+	return m.Bodies["en"], "en"
 }
 
-func (c *Ctx) macro(id int64) (Macro, error) {
-	m, err := scanMacro(c.DB.QueryRow(macroColumns+`WHERE id=?`, id))
-	if errors.Is(err, sql.ErrNoRows) {
-		return m, c.Fail(404, "notFound", "That macro does not exist.", "Makroen finnes ikke.")
-	}
-	return m, err
+// macroBody renders a macro for one ticket in the customer's language: the text, the
+// language used, and whether English stood in for a language the macro lacks.
+func (c *Ctx) macroBody(t Ticket, m Macro) (body, used string, fallback bool) {
+	var language string
+	_ = c.DB.QueryRow(`SELECT language FROM customers WHERE id=?`, t.CustomerID).Scan(&language)
+	text, used := pickBody(m, language)
+	return fillMacro(text, c.macroValuesFor(t)), used, language != "" && language != used
 }
 
-func listMacros(c *Ctx) (any, error) {
-	rows, err := c.DB.Query(macroColumns + `ORDER BY name COLLATE NOCASE`)
-	if err != nil {
+// macroPreview is the answer to a macro apply with preview: the reply as it would be
+// sent, the language it is written in, and the changes, with nothing written.
+func (c *Ctx) macroPreview(t Ticket, m Macro) (any, error) {
+	var language string
+	if err := c.DB.QueryRow(`SELECT language FROM customers WHERE id=?`, t.CustomerID).Scan(&language); err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	items := []Macro{}
-	for rows.Next() {
-		m, err := scanMacro(rows)
-		if err != nil {
-			return nil, err
-		}
-		items = append(items, m)
+	tag := ""
+	if m.AddTagID != nil {
+		tag = nameOf(c.DB, "tags", *m.AddTagID)
 	}
-	return map[string]any{"items": items}, rows.Err()
+	body, used, fallback := c.macroBody(t, m)
+	return map[string]any{
+		"macroId":          m.ID,
+		"body":             body,
+		"internal":         m.Internal,
+		"language":         used,
+		"customerLanguage": language,
+		"fallback":         fallback,
+		"changes": map[string]any{
+			"status":     m.SetStatus,
+			"priority":   m.SetPriority,
+			"tag":        tag,
+			"assignToMe": m.AssignToMe,
+		},
+	}, nil
 }
 
-func (c *Ctx) validateMacro(m *Macro, id int64) error {
-	f := c.Fields()
-	m.Name = strings.TrimSpace(m.Name)
-	if n := length(m.Name); n < 2 || n > 60 {
-		f.Add("name", "The name must be 2 to 60 characters.", "Navnet må være 2 til 60 tegn.")
-	} else if exists(c.DB, `SELECT COUNT(*) FROM macros WHERE name=? AND id<>?`, m.Name, id) {
-		f.Add("name", "Another macro has this name.", "En annen makro har dette navnet.")
+// previewMacro renders text from the editor for a sample ticket, or for one the person
+// names, in one language. An unknown placeholder is a 422 on the body field.
+func previewMacro(c *Ctx) (any, error) {
+	var in struct {
+		Body     string `json:"body"`
+		Language string `json:"language"`
+		TicketID int64  `json:"ticketId"`
 	}
-	if n := length(m.Body); n < 1 || n > 5000 {
-		f.Add("body", "The reply must be 1 to 5 000 characters.", "Svaret må være 1 til 5 000 tegn.")
-	}
-	if m.SetStatus != "" && !contains(allStatuses, m.SetStatus) {
-		f.Add("setStatus", "Choose a status or leave it empty.", "Velg en status eller la feltet stå tomt.")
-	}
-	if m.SetPriority != "" && !contains(allPriorities, m.SetPriority) {
-		f.Add("setPriority", "Choose a priority or leave it empty.", "Velg en prioritet eller la feltet stå tomt.")
-	}
-	if m.AddTagID != nil && !exists(c.DB, `SELECT COUNT(*) FROM tags WHERE id=?`, *m.AddTagID) {
-		f.Add("addTagId", "Unknown tag.", "Ukjent merke.")
-	}
-	if err := f.Err(); err != nil {
-		return err
-	}
-	return nil
-}
-
-func saveMacro(c *Ctx) (any, error) {
-	var id int64
-	creating := c.R.Method == http.MethodPost
-	if !creating {
-		var err error
-		if id, err = c.PathID("id"); err != nil {
-			return nil, err
-		}
-		if _, err = c.macro(id); err != nil {
-			return nil, err
-		}
-	}
-	var in Macro
 	if err := c.Decode(&in); err != nil {
 		return nil, err
 	}
-	if err := c.validateMacro(&in, id); err != nil {
-		return nil, err
+	field := "body"
+	if in.Language == "nb" {
+		field = "bodyNb"
 	}
-	now := stamp(c.Now())
-	if creating {
-		res, err := c.DB.Exec(`INSERT INTO macros(name,body,set_status,set_priority,add_tag_id,assign_to_me,internal,updated_at) VALUES(?,?,?,?,?,?,?,?)`,
-			in.Name, in.Body, in.SetStatus, in.SetPriority, in.AddTagID, boolInt(in.AssignToMe), boolInt(in.Internal), now)
+	if bad := unknownPlaceholder(in.Body); bad != "" {
+		return nil, c.Invalid(field, "Unknown placeholder "+bad+".", "Ukjent plassholder "+bad+".")
+	}
+	v := macroValues{"Kari Nordmann", "Fjord Logistics", "Charged twice for the November invoice", c.User.Name, "", 1042}
+	_ = c.DB.QueryRow(`SELECT signature FROM users WHERE id=?`, c.User.ID).Scan(&v.signature)
+	if in.TicketID > 0 {
+		t, err := c.ticket(in.TicketID)
 		if err != nil {
 			return nil, err
 		}
-		id, _ = res.LastInsertId()
-	} else if _, err := c.DB.Exec(`UPDATE macros SET name=?,body=?,set_status=?,set_priority=?,add_tag_id=?,assign_to_me=?,internal=?,updated_at=? WHERE id=?`,
-		in.Name, in.Body, in.SetStatus, in.SetPriority, in.AddTagID, boolInt(in.AssignToMe), boolInt(in.Internal), now, id); err != nil {
-		return nil, err
+		v = c.macroValuesFor(t)
 	}
-	action := "macro.update"
-	if creating {
-		action = "macro.create"
-	}
-	if err := c.Audit(action, "macro", id, in.Name, nil); err != nil {
-		return nil, err
-	}
-	m, err := c.macro(id)
-	if err != nil {
-		return nil, err
-	}
-	if creating {
-		c.Status = http.StatusCreated
-		return m, nil
-	}
-	return m, nil
-}
-
-func deleteMacro(c *Ctx) (any, error) {
-	id, err := c.PathID("id")
-	if err != nil {
-		return nil, err
-	}
-	m, err := c.macro(id)
-	if err != nil {
-		return nil, err
-	}
-	if _, err = c.DB.Exec(`DELETE FROM macros WHERE id=?`, id); err != nil {
-		return nil, err
-	}
-	if err = c.Audit("macro.delete", "macro", id, m.Name, nil); err != nil {
-		return nil, err
-	}
-	c.Status = http.StatusNoContent
-	return nil, nil
+	return map[string]any{"body": fillMacro(in.Body, v), "language": in.Language}, nil
 }

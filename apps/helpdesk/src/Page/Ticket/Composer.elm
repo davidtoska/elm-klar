@@ -640,6 +640,12 @@ editorView data state current =
                         , priority = nonEmpty preview.priority |> Maybe.map (Copy.priorityName l)
                         , tag = nonEmpty preview.tag
                         }
+                        ++ (if preview.fallback then
+                                " " ++ Copy.macroFallback l
+
+                            else
+                                ""
+                           )
                     )
 
             Nothing ->
