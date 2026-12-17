@@ -41,7 +41,7 @@ func rateOnOrBefore(db DB, currency, date string) (rate int64, rateDate string, 
 	if currency == "NOK" {
 		return ppm, date, true, nil
 	}
-	err = db.QueryRow(`SELECT rate_ppm,rate_date FROM exchange_rates WHERE currency=? AND rate_date<=? ORDER BY rate_date DESC LIMIT 1`,
+	err = db.QueryRow(`SELECT rate_ppm,rate_date FROM exchange_rates WHERE currency=+? AND rate_date<=+? ORDER BY rate_date DESC LIMIT 1`,
 		currency, date).Scan(&rate, &rateDate)
 	if err == sql.ErrNoRows {
 		return 0, "", false, nil

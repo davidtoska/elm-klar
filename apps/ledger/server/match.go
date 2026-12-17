@@ -59,7 +59,7 @@ func fold(s string) string { return foldNames.Replace(strings.ToLower(s)) }
 func loadLine(db DB, id int64) (*lineCtx, error) {
 	var l lineCtx
 	err := db.QueryRow(`SELECT b.id,b.amount,b.bank_account_id,a.account_id,b.version,b.txn_date,b.description,b.reference,b.kid,b.counterparty,b.currency,b.status
- FROM bank_transactions b JOIN bank_accounts a ON a.id=b.bank_account_id WHERE b.id=?`, id).
+ FROM bank_transactions b JOIN bank_accounts a ON a.id=b.bank_account_id WHERE b.id=+?`, id).
 		Scan(&l.ID, &l.Amount, &l.BankAccountID, &l.LedgerAccountID, &l.Version, &l.Date, &l.Description, &l.Reference, &l.KID, &l.Counterparty, &l.Currency, &l.Status)
 	if err == sql.ErrNoRows {
 		return nil, fail(404, "notFound", "That bank transaction does not exist.")

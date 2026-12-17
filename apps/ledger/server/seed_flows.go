@@ -155,7 +155,16 @@ VALUES('invoice',?,?,?,?,?,'draft',?,?,?,?,?,?)`, c.id, date, e.day(due), c.curr
 	if err := writeAudit(e.db, &User{ID: actor, Name: nameOf(actor, e.anna, e.ola)}, e.today, "invoice.issue", "invoice", id, number); err != nil {
 		return nil, err
 	}
-	return loadInvoice(e.db, id, e.day(e.today))
+	// The issued invoice differs from the draft just loaded only in what issueCore wrote; read
+	// those columns back instead of a second loadInvoice (lines, payments, trail), which was a
+	// third of the full seed's reads (S17 speed).
+	var entryID int64
+	if err := e.db.QueryRow(`SELECT entry_id,kid,base_claim,status FROM invoices WHERE id=?`, id).Scan(&entryID, &inv.Kid, &inv.BaseClaim, &inv.Status); err != nil {
+		return nil, err
+	}
+	inv.Number, inv.EntryID, inv.BaseSettle, inv.Revision = number, &entryID, 0, inv.Revision+1
+	inv.Outstanding, inv.Overdue = inv.Gross-inv.Paid, inv.DueDate < e.day(e.today)
+	return inv, nil
 }
 
 // credit posts a full credit note for an unpaid invoice, as the handler does.

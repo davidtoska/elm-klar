@@ -8,6 +8,11 @@ import (
 	klar "github.com/davidtoska/elm-klar/klar-go"
 )
 
+// Hot lookups write "col=+?" rather than "col=?": with a join, or a table that has a partial
+// index "WHERE x IS NOT NULL", SQLite marks a bare "=?" as plan-relevant and re-prepares the
+// statement at every bind (measured: 15-25 us a call in modernc). The unary plus keeps the index
+// and the plan (S17 speed).
+//
 // stmtTx is a transaction that prepares each statement text once and reuses it: the seed
 // runs the same few INSERTs tens of thousands of times. It implements DB. The statements
 // belong to the transaction and close with it.
@@ -258,6 +263,18 @@ ALTER TABLE invoice_lines ADD COLUMN product_id INTEGER REFERENCES products(id);
 	{Version: 14, Name: "vat returns", SQL: vatSQL},
 	{Version: 15, Name: "period close record", SQL: periodSQL},
 	{Version: 16, Name: "role permissions", SQL: rolePermissionsSQL()},
+	// loadInvoice asks for the credit note of an invoice; without this index that was a scan
+	// of all invoices per call (two thirds of the full seed's time, S17). Not partial: an index
+	// "WHERE x IS NOT NULL" makes SQLite re-prepare every "=?" query on the table at each bind.
+	// Three indexes are dropped as prefixes of others (account_id of journal_lines_account_date,
+	// customer_id of invoices_customer_status, number of the UNIQUE constraint's own index):
+	// every journal line and invoice update maintained them for nothing.
+	{Version: 17, Name: "credit note lookup index, redundant indexes dropped", SQL: `
+CREATE INDEX invoices_credit_of ON invoices(credit_of);
+DROP INDEX journal_lines_account;
+DROP INDEX invoices_customer;
+DROP INDEX invoices_number;
+`},
 }
 
 // invoiceBasesSQL fills base_claim and base_settled from what the invoice documents posted to

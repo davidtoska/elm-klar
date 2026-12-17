@@ -57,7 +57,7 @@ func matchCore(db DB, userID int64, at string, ln *lineCtx, parts []matchPart, b
 		}
 		switch p.Kind {
 		case "payment":
-			inv, err := loadInvoice(db, p.InvoiceID, "")
+			inv, err := loadInvoiceHead(db, p.InvoiceID, "")
 			if err != nil {
 				if pr, ok := err.(*Problem); ok && pr.Status == 404 {
 					return partFail(i, "That invoice does not exist.")

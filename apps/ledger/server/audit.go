@@ -60,7 +60,7 @@ func writeAudit(db DB, u *User, at time.Time, action, entity string, id int64, d
 
 // trailOf returns the audit rows of one record, oldest first.
 func trailOf(db DB, entity string, id int64) ([]AuditRow, error) {
-	rows, err := db.Query(`SELECT `+auditColumns+` FROM klar_audit WHERE entity=? AND entity_id=? ORDER BY id LIMIT 100`, entity, id)
+	rows, err := db.Query(`SELECT `+auditColumns+` FROM klar_audit WHERE entity=+? AND entity_id=+? ORDER BY id LIMIT 100`, entity, id)
 	if err != nil {
 		return nil, err
 	}

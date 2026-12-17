@@ -324,7 +324,7 @@ func markVatPaid(db DB, account, amount, entryID int64) error {
 	if amount >= 0 {
 		return nil
 	}
-	_, err := db.Exec(`UPDATE vat_returns SET paid_entry_id=? WHERE id=(SELECT id FROM vat_returns WHERE status='filed' AND paid_entry_id IS NULL AND payable=?
-  AND ?=(SELECT id FROM accounts WHERE system_key='vat_settlement') ORDER BY from_date LIMIT 1)`, entryID, -amount, account)
+	_, err := db.Exec(`UPDATE vat_returns SET paid_entry_id=? WHERE id=(SELECT id FROM vat_returns WHERE status='filed' AND paid_entry_id IS NULL AND payable=+?
+  AND +?=(SELECT id FROM accounts WHERE system_key='vat_settlement') ORDER BY from_date LIMIT 1)`, entryID, -amount, account)
 	return err
 }

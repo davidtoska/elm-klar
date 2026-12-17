@@ -429,7 +429,7 @@ func loadEntry(db DB, id int64) (*Entry, error) {
  p.label,p.id,p.status,e.rate_ppm,e.source_id,e.reverses_id,COALESCE(o.number,''),e.created_at,
  e.reversed_by_id,COALESCE(rb.number,''),e.created_by
 FROM journal_entries e JOIN users u ON u.id=e.created_by JOIN periods p ON p.id=e.period_id
-LEFT JOIN journal_entries o ON o.id=e.reverses_id LEFT JOIN journal_entries rb ON rb.id=e.reversed_by_id WHERE e.id=?`, id).
+LEFT JOIN journal_entries o ON o.id=e.reverses_id LEFT JOIN journal_entries rb ON rb.id=e.reversed_by_id WHERE e.id=+?`, id).
 		Scan(&e.ID, &e.Number, &e.Date, &e.Memo, &e.Currency, &e.Total, &e.BaseTotal, &e.EntryRow.Lines, &e.Status, &e.Source, &e.CreatedBy,
 			&e.Period, &e.PeriodID, &e.PeriodStatus, &e.RatePpm, &e.SourceID, &e.ReversesID, &e.ReversesNo, &e.CreatedAt, &e.ReversedByID, &e.ReversedByNo, &e.CreatedByID)
 	if err == sql.ErrNoRows {
@@ -439,7 +439,7 @@ LEFT JOIN journal_entries o ON o.id=e.reverses_id LEFT JOIN journal_entries rb O
 		return nil, err
 	}
 	rows, err := db.Query(`SELECT l.id,l.account_id,a.code,a.name,l.debit,l.credit,l.base_debit,l.base_credit,l.memo,l.vat_code,l.generated
-FROM journal_lines l JOIN accounts a ON a.id=l.account_id WHERE l.entry_id=? ORDER BY l.line_no`, id)
+FROM journal_lines l JOIN accounts a ON a.id=l.account_id WHERE l.entry_id=+? ORDER BY l.line_no`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -455,7 +455,7 @@ FROM journal_lines l JOIN accounts a ON a.id=l.account_id WHERE l.entry_id=? ORD
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	err = db.QueryRow(`SELECT b.bank_account_id,b.description FROM bank_matches m JOIN bank_transactions b ON b.id=m.bank_txn_id WHERE m.entry_id=? ORDER BY m.id LIMIT 1`, id).Scan(&e.BankAccountID, &e.BankLine)
+	err = db.QueryRow(`SELECT b.bank_account_id,b.description FROM bank_matches m JOIN bank_transactions b ON b.id=m.bank_txn_id WHERE m.entry_id=+? ORDER BY m.id LIMIT 1`, id).Scan(&e.BankAccountID, &e.BankLine)
 	if err != nil && err != sql.ErrNoRows {
 		return nil, err
 	}

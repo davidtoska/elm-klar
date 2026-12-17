@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"math/rand"
 	"strings"
@@ -88,7 +89,21 @@ func seedDemo(store *Store, today time.Time, size seedSize) error {
 	if n > 0 {
 		return nil
 	}
-	tx, err := store.db.Begin()
+	// The seed runs on a connection of its own with two settings for bulk work, put back
+	// before the connection returns to the pool: a 64 MB page cache (the full seed's working
+	// set is larger than the default 2 MB) and statement journals in memory (every UPDATE of
+	// a table with a UNIQUE column wrote one to a temporary file). S17 speed.
+	ctx := context.Background()
+	conn, err := store.db.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	if _, err := conn.ExecContext(ctx, `PRAGMA cache_size=-65536; PRAGMA temp_store=MEMORY`); err != nil {
+		return err
+	}
+	defer func() { _, _ = conn.ExecContext(ctx, `PRAGMA cache_size=-2000; PRAGMA temp_store=DEFAULT`) }()
+	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
