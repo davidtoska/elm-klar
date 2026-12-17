@@ -321,8 +321,11 @@ two fields of one row, must not have the same server key (also not one field's
 default key, `email`, given to another with `serverKey "email"`): a problem the
 server gives on it names no field, so it stays in the summary as a problem of the
 whole form and the form does not move to its step. The form says so: whenever
-its summary is drawn, it has a line that names the fields and the key, in the
-view's language, until the declaration is fixed.
+its summary is drawn (`Form.summary`), a line under it names the fields and the
+key, in the view's language, until the declaration is fixed. The line is for the
+developer: it is not one of the summary's problems, is not counted in its
+heading or in `Form.problems`, and holds nothing back (`Form.toValues` and
+`Form.submit` work as before).
 
 A name from the server is tried in this order: a handle's `Form.domId`; a server
 key that only one field of the form's own level has (a key with dots, such as

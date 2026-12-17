@@ -145,6 +145,9 @@ type Field control
         , toRaw : control -> Raw
         , fromData : Data -> control
         , plan : Maybe RowsPlan
+
+        -- the declared limits, for `setCurrency` (a money field keeps those in its new currency)
+        , limits : Limits
         }
 
 
@@ -206,6 +209,7 @@ type View msg
         , byField : Dict String String
         , rowNotes : Dict String RowNote
         , listed : List Listed
+        , misdeclared : List String
         , stepInfo : List { label : String, failed : Bool }
         , current : Int
         , anchor : Maybe String
@@ -278,6 +282,7 @@ with (Spec spec) (Builder b) =
                 , toRaw = spec.toRaw
                 , fromData = spec.fromData (keyAt prefix)
                 , plan = spec.rows
+                , limits = spec.limits
                 }
 
         readAt prefix locale data =
@@ -1552,6 +1557,7 @@ init (Form form) =
     State
         { slots = slots
         , baseline = Dict.map (\_ slot -> stable (rawOf slot)) slots
+        , baseCurrencies = currenciesOf slots
         , touched = Set.empty
         , server = Dict.empty
         , unplaced = []
@@ -1585,7 +1591,9 @@ set (Field field) value (State data) =
 
 
 {-| The currency lives in the money field's `MoneyInput.State`, not in its raw
-value: an empty amount has none. `revert` keeps it (see `keepCurrency`).
+value: an empty amount has none. The field keeps only the declared limits in the
+new currency (`moneyIn`). `markClean` records it in `baseCurrencies`, and
+`revert` gives it back from there (`baseCurrency`).
 -}
 setCurrency : Field (Maybe Money) -> Currency -> State step -> State step
 setCurrency (Field field) currency (State data) =
@@ -1593,7 +1601,7 @@ setCurrency (Field field) currency (State data) =
         moved slot =
             case slot of
                 SMoney state ->
-                    SMoney (MoneyInput.setCurrency currency state)
+                    SMoney (moneyIn currency field.limits state)
 
                 other ->
                     other
@@ -1601,14 +1609,15 @@ setCurrency (Field field) currency (State data) =
     State { data | slots = Dict.update field.key (Maybe.map moved) data.slots }
 
 
-{-| A money field made again (by `revert`) keeps the currency its old slot had,
-from `setCurrency`; an amount put in afterwards brings its own currency.
+{-| A money field made again (by `revert`) in the currency it had at the
+baseline, also in a row that `revert` brings back; an amount put in afterwards
+brings its own currency.
 -}
-keepCurrency : Maybe Slot -> Slot -> Slot
-keepCurrency old fresh =
-    case ( old, fresh ) of
-        ( Just (SMoney before), SMoney state ) ->
-            SMoney (MoneyInput.setCurrency (MoneyInput.currencyOf before) state)
+baseCurrency : Dict String Currency -> Def -> Slot -> Slot
+baseCurrency currencies def fresh =
+    case ( Dict.get def.key currencies, fresh ) of
+        ( Just currency, SMoney state ) ->
+            SMoney (moneyIn currency def.limits state)
 
         _ ->
             fresh
@@ -2020,6 +2029,7 @@ markClean (State data) =
     State
         { data
             | baseline = Dict.map (\_ slot -> stable (rawOf slot)) data.slots
+            , baseCurrencies = currenciesOf data.slots
             , unplaced = []
         }
 
@@ -2028,7 +2038,7 @@ revert : Form step fields values -> State step -> State step
 revert (Form form) (State data) =
     State
         { data
-            | slots = rebuild data.baseline data.slots (form.defsAt form.prefix)
+            | slots = rebuild data.baseline data.baseCurrencies data.slots (form.defsAt form.prefix)
             , touched = Set.empty
             , server = Dict.empty
             , unplaced = []
@@ -2041,16 +2051,16 @@ revert (Form form) (State data) =
         }
 
 
-rebuild : Dict String Raw -> Dict String Slot -> List Def -> Dict String Slot
-rebuild baseline old defs =
-    List.foldl (\def all -> Dict.union (rebuildOne baseline old def) all) Dict.empty defs
+rebuild : Dict String Raw -> Dict String Currency -> Dict String Slot -> List Def -> Dict String Slot
+rebuild baseline currencies old defs =
+    List.foldl (\def all -> Dict.union (rebuildOne baseline currencies old def) all) Dict.empty defs
 
 
-rebuildOne : Dict String Raw -> Dict String Slot -> Def -> Dict String Slot
-rebuildOne baseline old def =
+rebuildOne : Dict String Raw -> Dict String Currency -> Dict String Slot -> Def -> Dict String Slot
+rebuildOne baseline currencies old def =
     case def.rows of
         Nothing ->
-            Dict.singleton def.key (putRaw (Dict.get def.key baseline |> Maybe.withDefault def.start) (keepCurrency (Dict.get def.key old) (newSlot def)))
+            Dict.singleton def.key (putRaw (Dict.get def.key baseline |> Maybe.withDefault def.start) (baseCurrency currencies def (newSlot def)))
 
         Just (RowsPlan plan) ->
             let
@@ -2070,7 +2080,7 @@ rebuildOne baseline old def =
                         _ ->
                             1
             in
-            rebuild baseline old (List.concatMap (\id -> plan.defsAt (rowPrefix def.key id)) order)
+            rebuild baseline currencies old (List.concatMap (\id -> plan.defsAt (rowPrefix def.key id)) order)
                 |> Dict.insert def.key (SRows { order = order, next = max used (nextAfter order) })
 
 
@@ -3841,7 +3851,7 @@ moneyInput ((View view) as bound) field attributes =
                        , MoneyInput.label def.label
                        , MoneyInput.errorMaybe (problemOf bound def)
                        ]
-                    ++ moneyLimits def.limits
+                    ++ moneyLimits (MoneyInput.currencyOf state) def.limits
                 )
                 state
 
@@ -4127,14 +4137,16 @@ The wrapper is `display: contents`, so the form's layout sees only the summary.
 summary : View msg -> Html msg
 summary ((View view) as bound) =
     Html.div [ Internal.cls [ "klar-form-status-slot" ] ]
-        [ problemSummary bound
-        , Html.p
-            [ Internal.cls [ "klar-sr-only" ]
-            , Attr.id (view.prefix ++ "--asked")
-            , Attr.attribute "role" "status"
-            ]
-            [ Html.text view.askedNote ]
-        ]
+        ([ problemSummary bound ]
+            ++ List.map (\note -> Html.p [ Internal.cls [ "klar-field__error" ] ] [ Html.text note ]) view.misdeclared
+            ++ [ Html.p
+                    [ Internal.cls [ "klar-sr-only" ]
+                    , Attr.id (view.prefix ++ "--asked")
+                    , Attr.attribute "role" "status"
+                    ]
+                    [ Html.text view.askedNote ]
+               ]
+        )
 
 
 problemSummary : View msg -> Html msg
@@ -4297,6 +4309,7 @@ finishSubmission ticket result declared ((State data) as current) =
                     -- a saved form starts over: no step is tried, the summary waits for the next try
                     { next
                         | baseline = Maybe.withDefault data.baseline data.submitted
+                        , baseCurrencies = currenciesOf data.slots
                         , attempted = Set.empty
                         , listing = Set.empty
                     }

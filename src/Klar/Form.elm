@@ -692,13 +692,16 @@ already in the field keeps its number and is read again in the new currency
 currency. It does nothing to a field of another kind.
 
 The currency is not part of the value: changing it on an empty field does not
-make the form dirty, and it stays with the field through `markClean` and
-`revert`. Every row `fillRows` fills and every row `addRow` adds starts in the
-currency of the declaration: give it its currency in the `fill` of `fillRows`,
-or in the update that added the row (as a run-time default under
-`Spec.initial`). A `Spec.minMoney` or `Spec.maxMoney` in another currency does
-not apply to the field. An amount it moves is a change, like `set`; call
-`markClean` after a load.
+make the form dirty. `markClean` (and `init`, and a successful save) records
+each field's currency with the baseline, and `revert` gives it back, also to a
+row that `revert` brings back, so a currency chosen in another field and the
+amount's currency go back together. Every row `fillRows` fills and every row
+`addRow` adds starts in the currency of the declaration: give it its currency
+in the `fill` of `fillRows`, or in the update that added the row (as a run-time
+default under `Spec.initial`). A `Spec.minMoney` or `Spec.maxMoney` in another
+currency does not apply to the field, neither in the form's check nor in the
+control. An amount it moves is a change, like `set`; call `markClean` after a
+load.
 
 The row carries its currency code in a field the view never draws, so the
 values say which currency each row is:

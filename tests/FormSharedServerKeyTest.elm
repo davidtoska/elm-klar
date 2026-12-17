@@ -140,6 +140,21 @@ suite =
                     |> summaryOf Locale.en form
                     |> Query.fromHtml
                     |> Query.hasNot [ Selector.containing [ Selector.text "same server key" ] ]
+        , test "the line is not counted in the summary's heading" <|
+            \_ ->
+                Form.init top
+                    |> Form.reveal top
+                    |> Tuple.first
+                    |> summaryOf Locale.en top
+                    |> Query.fromHtml
+                    |> Query.has [ Selector.containing [ Selector.text "The form has 2 errors" ] ]
+        , test "the line is no problem of the form and holds nothing back" <|
+            \_ ->
+                Form.init top
+                    |> Form.set (Form.fields top).email "a@example.com"
+                    |> Form.set (Form.fields top).backup "b@example.com"
+                    |> (\state -> ( Form.problems Locale.en top state, Form.toValues Locale.en top state ))
+                    |> Expect.equal ( [], Ok { name = "a@example.com", email = "b@example.com" } )
         , test "a form whose keys are unique has no such line" <|
             \_ ->
                 Form.init clean

@@ -22,7 +22,7 @@ import Klar.Internal.Quantity as Quantity
 import Klar.Locale as Locale exposing (Locale)
 import Klar.MarkdownEditor as MarkdownEditor
 import Klar.MaskedInput as MaskedInput
-import Klar.Money as Money exposing (Money)
+import Klar.Money as Money exposing (Currency, Money)
 import Klar.MoneyInput as MoneyInput
 import Klar.MultiSelect as MultiSelect
 import Klar.NumberInput as NumberInput
@@ -92,9 +92,13 @@ newSlot def =
             SDateTime (DateTimePicker.init def.key)
 
         RMoney _ ->
+            let
+                currency =
+                    Maybe.withDefault Money.nok def.limits.currency
+            in
             SMoney
-                (MoneyInput.init def.key (Maybe.withDefault Money.nok def.limits.currency)
-                    |> MoneyInput.setLimits (moneyLimits def.limits)
+                (MoneyInput.init def.key currency
+                    |> MoneyInput.setLimits (moneyLimits currency def.limits)
                 )
 
         RMasked _ ->
@@ -191,19 +195,57 @@ dateLimits limits =
 
 {-| The limits of an amount as the field's own attributes, so that the field
 says what the form says: a negative amount is allowed when the lowest amount is
-below zero.
+below zero. Only the limits in the field's currency now (`currency`) are given:
+after `Form.setCurrency` a limit in the declared currency does not apply, as in
+`moneyProblem`, and `MoneyInput` would take it for a limit in the wrong currency.
 -}
-moneyLimits : Limits -> List (MoneyInput.Attribute msg)
-moneyLimits limits =
+moneyLimits : Currency -> Limits -> List (MoneyInput.Attribute msg)
+moneyLimits currency limits =
+    let
+        inCurrency bound =
+            if Money.currencyOf bound == currency then
+                Just bound
+
+            else
+                Nothing
+    in
     List.filterMap identity
-        [ Maybe.map MoneyInput.min limits.lowest
-        , Maybe.map MoneyInput.max limits.highest
+        [ Maybe.map MoneyInput.min (Maybe.andThen inCurrency limits.lowest)
+        , Maybe.map MoneyInput.max (Maybe.andThen inCurrency limits.highest)
         , if Maybe.map Money.isNegative limits.lowest |> Maybe.withDefault False then
             Just MoneyInput.allowNegative
 
           else
             Nothing
         ]
+
+
+{-| A money field moved to another currency, with the limits of the declaration
+that are in that currency (given first, so the text is read again without a
+limit of the old currency).
+-}
+moneyIn : Currency -> Limits -> MoneyInput.State -> MoneyInput.State
+moneyIn currency limits state =
+    state
+        |> MoneyInput.setLimits (moneyLimits currency limits)
+        |> MoneyInput.setCurrency currency
+
+
+{-| The currency of every money field, for `Data.baseCurrencies`.
+-}
+currenciesOf : Dict String Slot -> Dict String Currency
+currenciesOf slots =
+    Dict.foldl
+        (\key slot all ->
+            case slot of
+                SMoney state ->
+                    Dict.insert key (MoneyInput.currencyOf state) all
+
+                _ ->
+                    all
+        )
+        Dict.empty
+        slots
 
 
 {-| The value without what is only on the screen: a refused file is listed but

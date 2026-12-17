@@ -1,8 +1,10 @@
 module FormSetCurrencyTest exposing (suite)
 
 {-| `Form.setCurrency` gives a `Spec.money` field the currency of its row: an
-empty field shows it and keeps it through `markClean` and `revert`, an amount
-already there is read again in it, and a new row starts in the declaration's.
+empty field shows it, `revert` gives back the currency of the baseline (also to
+a row it brings back), an amount already there is read again in it, a new row
+starts in the declaration's, and a `minMoney` in the declared currency reaches
+neither the check nor the control of a field in another currency.
 -}
 
 import Expect
@@ -32,7 +34,7 @@ priceForm : Form.Form () PriceFields PriceRow
 priceForm =
     Spec.define "price" PriceFields PriceRow
         |> Spec.with (Spec.text "Code")
-        |> Spec.with (Spec.money Money.nok "Monthly")
+        |> Spec.with (Spec.money Money.nok "Monthly" |> Spec.minMoney (Money.zero Money.nok))
         |> Spec.build
 
 
@@ -146,6 +148,39 @@ suite =
 
                     Nothing ->
                         Expect.fail "no second row"
+        , test "revert gives back the currency of the baseline, not the last one given" <|
+            \_ ->
+                let
+                    state =
+                        loaded table
+                in
+                case rowAt 1 state of
+                    Just row ->
+                        Form.setCurrency row.monthly Money.gbp state
+                            |> Form.revert form
+                            |> showsCurrency "EUR" 1
+
+                    Nothing ->
+                        Expect.fail "no second row"
+        , test "a row revert brings back has the currency of the baseline" <|
+            \_ ->
+                loaded table
+                    |> Form.fillRows f.prices (\_ row -> Form.setCurrency row.monthly Money.nok) [ () ]
+                    |> Form.revert form
+                    |> showsCurrency "EUR" 1
+        , test "a minMoney in the declared currency puts no limit error on a field in another currency" <|
+            \_ ->
+                loaded table
+                    |> drawn 2
+                    |> Query.fromHtml
+                    |> Expect.all
+                        [ Query.hasNot [ Selector.containing [ Selector.text "The limit is in" ] ]
+                        , Query.has [ Selector.text "USD" ]
+                        ]
+        , test "the form's own check passes the moved field with the limit" <|
+            \_ ->
+                Form.problems Locale.en form (loaded table)
+                    |> Expect.equal []
         , test "a row fillRows fills starts in the currency of the declaration" <|
             \_ ->
                 loaded table

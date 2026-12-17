@@ -37,6 +37,7 @@ type alias Bound inner msg =
     , byField : Dict String String
     , rowNotes : Dict String RowNote
     , listed : List Listed
+    , misdeclared : List String
     , stepInfo : List { label : String, failed : Bool }
     , current : Int
     , anchor : Maybe String
@@ -154,14 +155,15 @@ bind locale toMsg stepLabels form data =
             List.map (\p -> { field = "", label = p.label, message = p.message, step = data.current }) data.unplaced
 
         -- a mistake in the declaration, said whenever the summary is drawn, so a developer
-        -- who tries the form sees it before a server problem on that key gets lost
+        -- who tries the form sees it before a server problem on that key gets lost; drawn
+        -- beside the summary, not in it: it is no problem of the user's and is not counted
         misdeclared =
             if List.isEmpty listed then
                 []
 
             else
                 Diagnose.sharedServerKeys locale form
-                    |> List.map (\shared -> { field = "", label = "", message = FormText.sharedServerKeyText locale shared, step = data.current })
+                    |> List.map (FormText.sharedServerKeyText locale)
     in
     { toMsg = toMsg
     , locale = locale
@@ -170,7 +172,8 @@ bind locale toMsg stepLabels form data =
     , slots = data.slots
     , byField = byField
     , rowNotes = data.rowNotes
-    , listed = listed ++ misdeclared
+    , listed = listed
+    , misdeclared = misdeclared
     , stepInfo =
         stepLabels
             |> List.indexedMap (\index label -> { label = label, failed = List.any (\p -> p.step == index) shown })
