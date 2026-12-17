@@ -138,10 +138,16 @@ func checkPostingDate(db DB, date string, v fieldErrors) (int64, error) {
 	switch {
 	case id == 0:
 		v.add("date", "No accounting period covers this date.")
-	case status == "closed":
-		v.add("date", "The period of this date is closed.")
-	case status == "closing":
-		v.add("date", "The period of this date is waiting for close approval.")
+	case status == "closed" || status == "closing":
+		var label string
+		if err := db.QueryRow(`SELECT label FROM periods WHERE id=?`, id).Scan(&label); err != nil {
+			return 0, err
+		}
+		if status == "closed" {
+			v.add("date", "The period "+label+" is closed.")
+		} else {
+			v.add("date", "The period "+label+" is waiting for close approval.")
+		}
 	}
 	return id, nil
 }

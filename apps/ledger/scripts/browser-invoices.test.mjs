@@ -187,3 +187,21 @@ test('J4 credit in full: the credit note links to the invoice and back, and rece
   assert.ok(original.creditedBy);
   assert.deepEqual(problems(page, /401|Failed to load resource/), []);
 });
+
+// RB: a changed filter asks the server again (the list used to keep its old rows when the filter
+// of the model already equalled the address).
+test('RB invoice list: choosing a status asks again, and clearing it asks again', { timeout: 60000 * 3 }, async () => {
+  await signInAt('/invoices');
+  await page.wait(`document.querySelectorAll('tbody tr').length > 1`, 'rows');
+  const drafts = (await api(app.url, cookie, 'GET', '/api/invoices?status=draft&pageSize=1')).body.total;
+  const all = (await api(app.url, cookie, 'GET', '/api/invoices?pageSize=1')).body.total;
+  assert.ok(drafts > 0 && drafts < all, 'the seed has drafts and other invoices');
+  await page.evaluate(`Array.from(document.querySelectorAll('input[type=radio][name=invoice-status]')).find(i => i.labels[0]?.textContent.trim() === 'Draft').click()`);
+  await page.wait(`location.search.includes('status=draft')`, 'the filter in the address');
+  await page.wait(`document.body.innerText.includes('of ${drafts}') || document.querySelectorAll('tbody tr').length === ${Math.min(drafts, 25)}`, 'only the drafts');
+  assert.ok(await page.evaluate(`Array.from(document.querySelectorAll('tbody tr')).every(r => /Draft/.test(r.textContent))`), 'every row is a draft');
+  await page.evaluate(`Array.from(document.querySelectorAll('input[type=radio][name=invoice-status]')).find(i => i.labels[0]?.textContent.trim() === 'All').click()`);
+  await page.wait(`!location.search.includes('status=draft')`, 'the filter is gone');
+  await page.wait(`Array.from(document.querySelectorAll('tbody tr')).some(r => !/Draft/.test(r.textContent))`, 'other invoices are back');
+  assert.deepEqual(problems(page, /401|Failed to load resource/), []);
+});

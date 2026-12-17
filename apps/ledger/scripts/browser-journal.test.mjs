@@ -261,17 +261,16 @@ test('S10 journal filters: number range and author live in the address, a saved 
   await signInAsOn(KARI, '/journal?numberFrom=3&numberTo=JE-000005', { grid: false });
   await settled('Journal');
   await page.wait(`document.querySelectorAll('tbody tr').length === 3`, 'three entries in the range');
-  assert.equal(await page.evaluate(`document.getElementById('journal-number-from').value`), '3');
-  assert.equal(await page.evaluate(`document.getElementById('journal-number-to').value`), 'JE-000005');
+  // the bar shows the conditions as chips and the address carries the rule
+  await see(page, 'Number from');
+  await see(page, 'Number to');
+  assert.match(decodeURIComponent(await page.evaluate('location.search')), /numberFrom[\s\S]*JE-000005/, 'the rule is in the address');
   await page.send('Page.reload');
   await settled('Journal');
   await page.wait(`document.querySelectorAll('tbody tr').length === 3`, 'three entries after a reload');
-  // typing a narrower range and leaving the field writes it to the address
-  await fill(page, 'Number to', '');
-  await page.evaluate(`document.getElementById('journal-number-to').select()`);
-  await page.send('Input.insertText', { text: '4' });
-  await page.key('Enter');
-  await page.wait(`location.search.includes('numberTo=4')`, 'the range in the address');
+  // a narrower range, asked through the old address, asks the server again
+  await visit('/journal?numberFrom=3&numberTo=4');
+  await settled('Journal');
   await page.wait(`document.querySelectorAll('tbody tr').length === 2`, 'two entries in the narrower range');
   // the author: the list of authors is the people who posted, and the address picks one
   const authors = (await api(app.url, cookie, 'GET', '/api/journal/authors')).body.items;
@@ -288,7 +287,7 @@ test('S10 journal filters: number range and author live in the address, a saved 
 test('S7 journal saved view: the page size and the filters come back when the view is applied', { timeout: 60000 * 4 }, async () => {
   await signInAsOn(KARI, '/journal?source=manual&size=50', { grid: false });
   await settled('Journal');
-  await page.wait(`location.search.includes('size=50')`, 'the page size in the address');
+  await page.wait(`location.search.includes('size=50') && decodeURIComponent(location.search).includes('manual')`, 'the page size and the rule in the address');
   await click(page, 'button', 'Views');
   await click(page, 'button', 'Save current');
   await fill(page, 'Name of the view', 'RB manuelle 50');
@@ -296,9 +295,9 @@ test('S7 journal saved view: the page size and the filters come back when the vi
   await see(page, 'RB manuelle 50');
   await visit('/journal');
   await settled('Journal');
-  assert.doesNotMatch(await page.evaluate('location.search'), /source=manual/);
+  assert.doesNotMatch(decodeURIComponent(await page.evaluate('location.search')), /manual/);
   await click(page, 'button', 'Views');
   await click(page, 'button', 'RB manuelle 50');
-  await page.wait(`location.search.includes('source=manual') && location.search.includes('size=50')`, 'the view applied: filters and page size');
+  await page.wait(`decodeURIComponent(location.search).includes('manual') && location.search.includes('size=50')`, 'the view applied: filters and page size');
   assert.deepEqual(problems(page, /401|403|422|Failed to load resource/), []);
 });

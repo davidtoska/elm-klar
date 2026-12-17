@@ -471,7 +471,7 @@ afterForm settings state formCmd model =
                         |> Form.set r.description (Locale.pick locale { nb = p.nameNb, en = p.name })
                         |> Form.set r.unit p.unit
                         |> Form.set r.unitPrice (Just (toFloat p.unitPrice / 100 / rate))
-                        |> Form.set r.vatCode (Just p.vatCode)
+                        |> Form.set r.vatCode (Just (F.codeFor (isForeign model) p.vatCode))
                         |> Form.set r.account (Just p.accountId)
 
                 Nothing ->
@@ -522,6 +522,7 @@ afterForm settings state formCmd model =
             case ( customerChanged, chosen ) of
                 ( True, Just c ) ->
                     chooseCustomer settings (model.mode == New) c withCustomer
+                        |> (\m -> { m | form = F.retag (\id -> findProduct m id |> Maybe.map .vatCode) c rows m.form })
 
                 _ ->
                     if issueChanged && not withCustomer.dueEdited then

@@ -170,6 +170,8 @@ var nbPatterns = []struct {
 	nb string
 }{
 	{regexp.MustCompile(`^Use at most (\d+) characters\.$`), "Bruk høyst $1 tegn."},
+	{regexp.MustCompile(`^The period (\S+) is closed\.$`), "Perioden $1 er lukket."},
+	{regexp.MustCompile(`^The period (\S+) is waiting for close approval\.$`), "Perioden $1 venter på godkjenning av lukking."},
 	{regexp.MustCompile(`^The kind must match the parent account \((\w+)\)\.$`), "Typen må være den samme som for overordnet konto ($1)."},
 	{regexp.MustCompile(`^The invoice currency \((\w+)\) differs from the bank transaction \((\w+)\)\.$`), "Fakturavalutaen ($1) er en annen enn banktransaksjonens ($2)."},
 	{regexp.MustCompile(`^The payment exceeds the outstanding (.+)\.$`), "Innbetalingen er større enn utestående $1."},

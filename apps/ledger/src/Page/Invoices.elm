@@ -41,6 +41,7 @@ import Url.Builder
 type alias Model =
     { list : ServerList.State Int Api.Invoices.InvoiceRow
     , filters : Filters
+    , asked : Filters
     , range : DateRangePicker.State
     , summary : Remote Api.Invoices.Summary
     , confirm : ConfirmDialog.State
@@ -100,6 +101,7 @@ init : Model
 init =
     { list = (ServerList.init "invoices" []).state
     , filters = noFilters
+    , asked = noFilters
     , range = DateRangePicker.init "invoice-range"
     , summary = Remote.NotAsked |> Remote.refresh
     , confirm = ConfirmDialog.init "invoice-bulk-dialog"
@@ -138,7 +140,7 @@ enter seed query start =
             ServerList.fromQueryString query model.list
 
         ( next, cmd, effect ) =
-            if List.isEmpty step.requests && wanted /= model.filters then
+            if List.isEmpty step.requests && wanted /= model.asked then
                 follow synced (ServerList.refresh model.list)
 
             else
@@ -442,7 +444,18 @@ follow model step =
                 }
                 step
     in
-    ( { model | list = state }, cmd, effect )
+    ( { model
+        | list = state
+        , asked =
+            if List.isEmpty step.requests then
+                model.asked
+
+            else
+                model.filters
+      }
+    , cmd
+    , effect
+    )
 
 
 columns : Settings.Settings -> Locale -> List (Table.Column Api.Invoices.InvoiceRow Msg)

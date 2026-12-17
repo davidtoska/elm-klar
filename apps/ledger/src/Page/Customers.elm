@@ -1,8 +1,9 @@
 module Page.Customers exposing (Model, Msg, enter, init, update, view)
 
-{-| The customers: a `ServerList` whose query and filters live in the address
-(`/customers?active=true&overdue=true&page=2`). The CSV link is the server's file of everything
-that matches the filters and the search.
+{-| The customers: a `ServerList` with a filter bar and saved views. The filters are the bar's
+rule, kept in the address (`/customers?rule=...&page=2`; an address of the old kind,
+`/customers?overdue=true`, still opens the list with that filter on). The CSV link is the
+server's file of everything that matches the filters and the search.
 -}
 
 import Api
@@ -15,6 +16,7 @@ import Html exposing (Html)
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Klar.Button as Button
+import Klar.FilterBar as FilterBar
 import Klar.Icon as Icon
 import Klar.Ids as Ids
 import Klar.Layout as Layout
@@ -23,46 +25,27 @@ import Klar.Locale exposing (Locale)
 import Klar.Remote as Remote exposing (Remote)
 import Klar.Rule as Rule
 import Klar.SavedViews as SavedViews
-import Klar.SegmentedControl as SegmentedControl
 import Klar.ServerList as ServerList
 import Klar.Settings as Settings
-import Klar.Switch as Switch
 import Klar.Table as Table
+import Page.ListFilters as ListFilters
 import Page.ListKit as ListKit
 import Route
 import Ui exposing (Effect(..))
-import Url
 import Url.Builder
 
 
 type alias Model =
     { list : ServerList.State Int Api.Customers.Customer
-    , filters : Filters
-    , asked : Filters
-    , views : SavedViews.State
-    , viewsLoad : Remote (List SavedViews.SavedView)
+    , asked : Bool
+    , viewsLoad : Remote ()
     , keys : Api.Keys
     }
-
-
-type alias Filters =
-    { active : String
-    , overdue : Bool
-    }
-
-
-noFilters : Filters
-noFilters =
-    { active = "", overdue = False }
 
 
 type Msg
     = ListMsg (ServerList.Msg Api.Customers.Customer)
     | Answered ServerList.Request (Result Api.Failure (ServerList.Answer Api.Customers.Customer))
-    | ActiveChosen String
-    | OverdueChosen Bool
-    | ClearFilters
-    | ViewsMsg SavedViews.Msg
     | GotViews (Result Api.Failure (List SavedViews.SavedView))
     | ReloadViews
     | ViewsStored (Result Api.Failure ())
@@ -73,16 +56,22 @@ type Msg
 init : Model
 init =
     { list = (ServerList.init "customers" []).state
-    , filters = noFilters
-    , asked = noFilters
-    , views = SavedViews.init "customer-views"
+    , asked = False
     , viewsLoad = Remote.NotAsked
     , keys = Api.initKeys ""
     }
 
 
-{-| The route was entered, or its address changed: put the filters and the list where the
-address says. A changed filter asks again even when the list's own query is the same.
+{-| The parameters of the server and what each accepts.
+-}
+paramSpecs : List ListFilters.Param
+paramSpecs =
+    [ { name = "active", accepts = \v -> List.member v [ "true", "false" ] }
+    , { name = "overdue", accepts = \v -> v == "true" }
+    ]
+
+
+{-| The route was entered, or its address changed: put the list where the address says.
 -}
 enter : String -> String -> Model -> ( Model, Cmd Msg, Effect )
 enter seed query start =
@@ -94,33 +83,47 @@ enter seed query start =
             else
                 start
 
-        wanted =
-            filtersFromQuery query
-
-        synced =
-            { model | filters = wanted }
+        first =
+            ServerList.fromQueryString query model.list
 
         step =
-            ServerList.fromQueryString query model.list
+            case ListFilters.legacyRule paramSpecs query of
+                Just rule ->
+                    if ListFilters.hasRule query then
+                        first
+
+                    else
+                        let
+                            second =
+                                ServerList.setRule rule first.state
+                        in
+                        if List.isEmpty second.requests then
+                            first
+
+                        else
+                            { second | cmd = Cmd.batch [ first.cmd, second.cmd ] }
+
+                Nothing ->
+                    first
 
         ( withViews, viewsCmd ) =
             case model.viewsLoad of
                 Remote.NotAsked ->
-                    ( { synced | viewsLoad = Remote.refresh Remote.NotAsked }, loadViews )
+                    ( { model | viewsLoad = Remote.refresh Remote.NotAsked }, loadViews )
 
                 _ ->
-                    ( synced, Cmd.none )
+                    ( model, Cmd.none )
+
+        ( next, cmd, effect ) =
+            follow withViews
+                (if List.isEmpty step.requests && not model.asked then
+                    ServerList.refresh step.state
+
+                 else
+                    step
+                )
     in
-    if List.isEmpty step.requests && wanted /= model.asked then
-        follow withViews (ServerList.refresh model.list) |> withCmd viewsCmd
-
-    else
-        follow withViews step |> withCmd viewsCmd
-
-
-withCmd : Cmd Msg -> ( Model, Cmd Msg, Effect ) -> ( Model, Cmd Msg, Effect )
-withCmd extra ( model, cmd, effect ) =
-    ( model, Cmd.batch [ cmd, extra ], effect )
+    ( next, Cmd.batch [ cmd, viewsCmd ], effect )
 
 
 loadViews : Cmd Msg
@@ -130,130 +133,56 @@ loadViews =
 
 {-| The saved views are kept on the server, per person: the whole list in one write.
 -}
-storeViews : Settings.Settings -> Model -> ( Model, Cmd Msg )
-storeViews settings model =
+storeViews : List SavedViews.SavedView -> Model -> ( Model, Cmd Msg )
+storeViews views model =
     let
         ( key, keys ) =
             Api.takeKey model.keys
     in
     ( { model | keys = keys }
-    , Api.requestIn (Settings.locale settings)
+    , Api.request
         { method = "PUT"
         , path = "/api/views/customers"
         , key = key
-        , body = Just (Encode.object [ ( "views", Encode.list SavedViews.encode (SavedViews.views model.views) ) ])
+        , body = Just (Encode.object [ ( "views", Encode.list SavedViews.encode views ) ])
         , decoder = Decode.succeed ()
         , toMsg = ViewsStored
         }
     )
 
 
-{-| The filters a rule says (and none for the rest), and the rule the filters say.
+{-| The fields of the filter bar: what the server can filter on, one `is` condition each.
 -}
 fields : Locale -> List (Rule.Field Api.Customers.Customer)
 fields locale =
     [ Rule.choiceField "active"
         (Words.activeFilter locale)
         [ { value = "true", label = Words.active locale }, { value = "false", label = Words.inactive locale } ]
-        (\c ->
-            if c.active then
-                "true"
-
-            else
-                "false"
-        )
-    , Rule.choiceField "overdue" (Words.overdueAmount locale) [ { value = "true", label = Lists.overdueOnly locale } ] (\_ -> "")
+        (\_ -> "")
+        |> Rule.withOperators [ Rule.Is ]
+    , Rule.choiceField "overdue" (Lists.overdueOnly locale) [ { value = "true", label = Lists.overdue locale } ] (\_ -> "")
+        |> Rule.withOperators [ Rule.Is ]
     ]
 
 
-ruleOf : Filters -> Rule.Rule
-ruleOf f =
-    Rule.allOf
-        (List.filterMap identity
-            [ if f.active == "" then
-                Nothing
-
-              else
-                Just (Rule.is "active" f.active)
-            , if f.overdue then
-                Just (Rule.is "overdue" "true")
-
-              else
-                Nothing
-            ]
-        )
-
-
-filtersOf : Locale -> Rule.Rule -> Filters
-filtersOf locale rule =
-    { active =
-        case Rule.valuesOf (fields locale) "active" rule of
-            Just [ one ] ->
-                one
-
-            _ ->
-                ""
-    , overdue = Rule.valuesOf (fields locale) "overdue" rule == Just [ "true" ]
-    }
-
-
 update : Settings.Settings -> Msg -> Model -> ( Model, Cmd Msg, Effect )
-update settings msg model =
+update _ msg model =
     case msg of
-        ViewsMsg inner ->
-            let
-                ( views, cmd ) =
-                    SavedViews.update inner model.views
+        ListMsg inner ->
+            follow model (ServerList.update inner model.list)
 
-                next =
-                    { model | views = views }
+        Answered request result ->
+            case ListKit.answered request result model.list of
+                Just step ->
+                    follow model step
 
-                ( stored, storeCmd ) =
-                    if SavedViews.views views /= SavedViews.views model.views then
-                        storeViews settings next
-
-                    else
-                        ( next, Cmd.none )
-            in
-            if SavedViews.revision views /= SavedViews.revision model.views then
-                -- a view was applied (or "Reset"): its rule becomes the filters, in the address
-                let
-                    rule =
-                        SavedViews.active views |> Maybe.map .rule |> Maybe.withDefault Rule.emptyGroup
-
-                    ( applied, applyCmd, effect ) =
-                        toAddressWith (ListKit.queryOfView (SavedViews.active views) stored.list) { stored | filters = filtersOf (Settings.locale settings) rule }
-                in
-                ( applied, Cmd.batch [ Cmd.map ViewsMsg cmd, storeCmd, applyCmd ], effect )
-
-            else
-                ( stored, Cmd.batch [ Cmd.map ViewsMsg cmd, storeCmd ], NoEffect )
+                Nothing ->
+                    ( model, Cmd.none, Unauthorized )
 
         GotViews result ->
             case result of
                 Ok views ->
-                    let
-                        first =
-                            Remote.toMaybe model.viewsLoad == Nothing
-
-                        loaded =
-                            { model | viewsLoad = Remote.settle model.viewsLoad (Ok views), views = SavedViews.setViews views model.views }
-                    in
-                    case SavedViews.defaultView loaded.views of
-                        Just preferred ->
-                            -- arriving at a bare list opens the person's default view; an address with filters wins
-                            if first && loaded.filters == noFilters then
-                                toAddress
-                                    { loaded
-                                        | views = SavedViews.apply preferred.name loaded.views
-                                        , filters = filtersOf (Settings.locale settings) preferred.rule
-                                    }
-
-                            else
-                                ( loaded, Cmd.none, NoEffect )
-
-                        Nothing ->
-                            ( loaded, Cmd.none, NoEffect )
+                    follow { model | viewsLoad = Remote.Loaded () } (ServerList.setViews views model.list)
 
                 Err failure ->
                     if failure.status == 401 then
@@ -277,108 +206,31 @@ update settings msg model =
                 Ok _ ->
                     ( { model | keys = Api.settleKey result model.keys }, Cmd.none, NoEffect )
 
-        ListMsg inner ->
-            follow model (ServerList.update inner model.list)
-
-        Answered request result ->
-            case ListKit.answered request result model.list of
-                Just step ->
-                    follow model step
-
-                Nothing ->
-                    ( model, Cmd.none, Unauthorized )
-
-        ActiveChosen active ->
-            toAddress { model | filters = { active = active, overdue = model.filters.overdue } }
-
-        OverdueChosen overdue ->
-            toAddress { model | filters = { active = model.filters.active, overdue = overdue } }
-
-        ClearFilters ->
-            toAddress { model | filters = noFilters }
-
-
-{-| A changed filter goes to the address; `enter` then asks the server (page 1).
--}
-toAddress : Model -> ( Model, Cmd Msg, Effect )
-toAddress =
-    toAddressWith []
-
-
-{-| The same, with list parameters (search, sort, page size) written ahead of the filters.
--}
-toAddressWith : List ( String, String ) -> Model -> ( Model, Cmd Msg, Effect )
-toAddressWith listParams wanted =
-    ( wanted, Cmd.none, GoTo (Route.href Route.Customers ++ Url.Builder.toQuery (List.map (\( n, v ) -> Url.Builder.string n v) (listParams ++ params wanted.filters))) )
-
-
-params : Filters -> List ( String, String )
-params f =
-    List.filter (\( _, value ) -> value /= "")
-        [ ( "active", f.active )
-        , ( "overdue"
-          , if f.overdue then
-                "true"
-
-            else
-                ""
-          )
-        ]
-
-
-filtersFromQuery : String -> Filters
-filtersFromQuery query =
-    let
-        pairs =
-            query
-                |> String.split "&"
-                |> List.filterMap
-                    (\part ->
-                        case String.split "=" part of
-                            [ name, value ] ->
-                                Url.percentDecode value |> Maybe.map (Tuple.pair name)
-
-                            _ ->
-                                Nothing
-                    )
-
-        get name =
-            pairs |> List.filter (\( n, _ ) -> n == name) |> List.head |> Maybe.map Tuple.second |> Maybe.withDefault ""
-    in
-    { active =
-        if List.member (get "active") [ "true", "false" ] then
-            get "active"
-
-        else
-            ""
-    , overdue = get "overdue" == "true"
-    }
-
 
 follow : Model -> ServerList.Step Int Api.Customers.Customer -> ( Model, Cmd Msg, Effect )
-follow model step =
+follow start step =
     let
+        ( model, storeCmd ) =
+            case step.save of
+                Just views ->
+                    storeViews views start
+
+                Nothing ->
+                    ( start, Cmd.none )
+
         ( state, cmd, effect ) =
-            ListKit.follow
+            ListKit.followRule
                 { path = "customers"
                 , route = Route.Customers
-                , params = params model.filters
+                , params = ListFilters.paramsOf paramSpecs (ServerList.rule step.state)
                 , decoder = Api.Customers.customerDecoder
                 , toList = ListMsg
                 , toAnswer = Answered
                 }
                 step
     in
-    ( { model
-        | list = state
-        , asked =
-            if List.isEmpty step.requests then
-                model.asked
-
-            else
-                model.filters
-      }
-    , cmd
+    ( { model | list = state, asked = model.asked || not (List.isEmpty step.requests) }
+    , Cmd.batch [ cmd, storeCmd ]
     , effect
     )
 
@@ -415,7 +267,7 @@ exportUrl model =
                 [ Url.Builder.string "q" (String.trim query.search) ]
     in
     Url.Builder.absolute [ "api", "customers", "export.csv" ]
-        (sort ++ search ++ List.map (\( name, value ) -> Url.Builder.string name value) (params model.filters))
+        (sort ++ search ++ List.map (\( name, value ) -> Url.Builder.string name value) (ListFilters.paramsOf paramSpecs (ServerList.rule model.list)))
 
 
 columns : Settings.Settings -> Locale -> List (Table.Column Api.Customers.Customer Msg)
@@ -439,9 +291,6 @@ view context model =
 
         locale =
             Settings.locale settings
-
-        f =
-            model.filters
     in
     ListKit.frame context
         { title = Copy.customers locale
@@ -450,39 +299,13 @@ view context model =
         }
         (Layout.stack [ Layout.gap 3 ]
             [ Layout.row [ Layout.gap 4, Layout.wrap, Layout.alignEnd ]
-                [ SegmentedControl.view
-                    [ SegmentedControl.settings settings
-                    , SegmentedControl.label (Words.activeFilter locale)
-                    , SegmentedControl.id "customer-active"
-                    , SegmentedControl.options
-                        [ SegmentedControl.option "" (Lists.filterAll locale)
-                        , SegmentedControl.option "true" (Words.active locale)
-                        , SegmentedControl.option "false" (Words.inactive locale)
-                        ]
-                    , SegmentedControl.selected f.active
-                    , SegmentedControl.onChange ActiveChosen
-                    ]
-                , Switch.view
-                    [ Switch.label (Lists.overdueOnly locale)
-                    , Switch.id "customer-overdue"
-                    , Switch.checked f.overdue
-                    , Switch.onCheck OverdueChosen
-                    , Switch.settings settings
-                    ]
-                , if f /= noFilters then
-                    Button.view [ Button.secondary, Button.small, Button.id "customer-clear", Button.onClick ClearFilters, Button.settings settings ] (Lists.clearFilters locale)
-
-                  else
-                    Html.text ""
-                , SavedViews.view ViewsMsg
-                    [ SavedViews.currentRule (ruleOf f)
-                    , SavedViews.currentQuery (ServerList.query model.list)
-                    , SavedViews.label (Words.views locale)
+                [ ServerList.viewSavedViews ListMsg
+                    [ SavedViews.label (Words.views locale)
                     , SavedViews.remote model.viewsLoad
                     , SavedViews.onRetry ReloadViews
                     , SavedViews.settings settings
                     ]
-                    model.views
+                    model.list
                 , Layout.spacer
                 , Button.view
                     [ Button.secondary
@@ -494,6 +317,11 @@ view context model =
                     ]
                     (Words.exportCsv locale)
                 ]
+            , ServerList.viewFilterBar ListMsg
+                [ FilterBar.fields (fields locale)
+                , FilterBar.settings settings
+                ]
+                model.list
             , ServerList.viewTable ListMsg
                 [ Table.ariaLabel (Lists.customersLabel locale)
                 , Table.settings settings

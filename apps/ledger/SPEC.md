@@ -98,7 +98,7 @@ their own transport types until the slice that replaces them.
 
 Navigation shows only built screens. Addresses are real paths (`/journal/12`), parsed with
 `Url.Parser` in `src/Route.elm`; the Go server answers `index.html` for every path that is not
-`/api/...` or a file. A list keeps its query in the address (`/journal?sort=-date&page=2`).
+`/api/...` or a file. A list keeps its query in the address (`/journal?sort=-date&page=2`); the journal and the customer list also keep the filter bar's rule there (`rule=`), and an address of the old kind (`/journal?source=manual`) is read as the same filter.
 
 ## 5. Client layout
 

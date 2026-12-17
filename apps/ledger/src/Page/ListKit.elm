@@ -1,4 +1,4 @@
-module Page.ListKit exposing (answered, follow, frame, link, newButton, queryOfView)
+module Page.ListKit exposing (answered, follow, followRule, frame, link, newButton, queryOfView)
 
 {-| What the four list screens share: asking the server for a page and writing the list's
 query into the address (`/journal?sort=-date&page=2`), and the page frame.
@@ -36,6 +36,39 @@ follow :
     -> ServerList.Step Int row
     -> ( ServerList.State Int row, Cmd msg, Effect )
 follow config step =
+    followIn config.params config step
+
+
+{-| The same for a list whose filters are the filter bar's rule: `params` go to the server, and the
+address says the rule (the list writes it), not the parameters.
+-}
+followRule :
+    { path : String
+    , route : Route
+    , params : List ( String, String )
+    , decoder : Decoder row
+    , toList : ServerList.Msg row -> msg
+    , toAnswer : ServerList.Request -> Result Api.Failure (ServerList.Answer row) -> msg
+    }
+    -> ServerList.Step Int row
+    -> ( ServerList.State Int row, Cmd msg, Effect )
+followRule config step =
+    followIn [] config step
+
+
+followIn :
+    List ( String, String )
+    ->
+        { path : String
+        , route : Route
+        , params : List ( String, String )
+        , decoder : Decoder row
+        , toList : ServerList.Msg row -> msg
+        , toAnswer : ServerList.Request -> Result Api.Failure (ServerList.Answer row) -> msg
+        }
+    -> ServerList.Step Int row
+    -> ( ServerList.State Int row, Cmd msg, Effect )
+followIn inAddress config step =
     ( step.state
     , Cmd.batch
         (Cmd.map config.toList step.cmd
@@ -56,7 +89,7 @@ follow config step =
         NoEffect
 
       else
-        ReplaceUrl (Route.href config.route ++ queryOf config.params (ServerList.toQueryString step.state))
+        ReplaceUrl (Route.href config.route ++ queryOf inAddress (ServerList.toQueryString step.state))
     )
 
 

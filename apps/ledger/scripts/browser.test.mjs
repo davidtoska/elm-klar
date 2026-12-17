@@ -307,7 +307,7 @@ test('S7 customers: the overdue filter lives in the address; the form puts a dup
   await page.wait(`document.body.innerText.includes(${JSON.stringify(total.items[0].number)})`, 'an overdue customer');
   await page.send('Page.reload');
   await settled('Customers');
-  assert.match(await page.evaluate('location.search'), /overdue=true/, 'a reload keeps the filter');
+  assert.match(decodeURIComponent(await page.evaluate('location.search')), /overdue/, 'a reload keeps the filter');
 
   const before = (await api(app.url, cookie, 'GET', '/api/customers?pageSize=1')).body.total;
   await visit('/customers/new');
@@ -469,10 +469,10 @@ test('S7 customer page: tabs, tiles, notes in place, leave guard, CSV and a save
   // Applying it puts its filters in the address again.
   await visit('/customers');
   await settled('Customers');
-  assert.doesNotMatch(await page.evaluate('location.search'), /overdue/);
+  assert.doesNotMatch(decodeURIComponent(await page.evaluate('location.search')), /overdue/);
   await click(page, 'button', 'Saved views');
   await click(page, 'button', 'S7 forfalt');
-  await page.wait(`location.search.includes('overdue=true')`, 'the view applied to the address');
+  await page.wait(`decodeURIComponent(location.search).includes('overdue')`, 'the view applied to the address');
 
   // The person's default view opens on a bare /customers; an address with its own filters wins.
   // (the page's own session: an earlier case may have left someone else signed in beside `cookie`)
@@ -482,10 +482,10 @@ test('S7 customer page: tabs, tiles, notes in place, leave guard, CSV and a save
   assert.ok(flag, `a stored view has a default flag: ${Object.keys(stored[0])}`);
   await api(app.url, mine, 'PUT', '/api/views/customers', { views: stored.map(v => ({ ...v, [flag]: v.name === 'S7 forfalt' })) });
   await visit('/customers');
-  await page.wait(`location.search.includes('overdue=true')`, 'the default view applied on entry');
+  await page.wait(`decodeURIComponent(location.search).includes('overdue')`, 'the default view applied on entry');
   await visit('/customers?active=true');
   await settled('Customers');
-  assert.doesNotMatch(await page.evaluate('location.search'), /overdue/, 'an address with filters is left alone');
+  assert.doesNotMatch(decodeURIComponent(await page.evaluate('location.search')), /overdue/, 'an address with filters is left alone');
   assert.deepEqual(problems(page, /401|Failed to load resource/), []);
 });
 
@@ -575,7 +575,7 @@ test('S10 journal: filter survives reload, generated line marked, own reversal r
   await page.wait(`document.querySelectorAll('tbody tr').length > 1`, 'manual entries');
   await page.send('Page.reload');
   await settled('Journal');
-  assert.match(await page.evaluate('location.search'), /source=manual/, 'a reload keeps the filter');
+  assert.match(decodeURIComponent(await page.evaluate('location.search')), /manual/, 'a reload keeps the filter');
   assert.ok(await page.evaluate(`!Array.from(document.querySelectorAll('tbody tr')).some(r => /Invoice|Payment/.test(r.children[3]?.textContent || ''))`), 'only manual entries are listed');
 
   const accounts = (await api(app.url, cookie, 'GET', '/api/accounts?pageSize=200')).body.items;

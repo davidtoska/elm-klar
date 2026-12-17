@@ -4,11 +4,13 @@ module Page.InvoiceForm exposing
     , LineValues
     , Values
     , body
+    , codeFor
     , currentRate
     , fields
     , fill
     , fillInvoice
     , form
+    , retag
     , sample
     , setDue
     , unique
@@ -310,3 +312,42 @@ unique items =
         )
         []
         items
+
+
+{-| The VAT code of an export: a customer outside Norway is zero-rated whatever the product says.
+-}
+exportCode : String
+exportCode =
+    "52"
+
+
+{-| The code a line gets: export outside Norway, else its own.
+-}
+codeFor : Bool -> String -> String
+codeFor foreign own =
+    if foreign then
+        exportCode
+
+    else
+        own
+
+
+{-| A customer was chosen: the lines take its code (52 outside Norway, else the product's own,
+`productCode` says which).
+-}
+retag : (Int -> Maybe String) -> Api.Customers.Customer -> List LineFields -> Form.State () -> Form.State ()
+retag productCode customer rows state =
+    let
+        one r st =
+            if customer.country /= "NO" && customer.country /= "" then
+                Form.set r.vatCode (Just exportCode) st
+
+            else
+                case Form.get r.product st |> Maybe.andThen productCode of
+                    Just code ->
+                        Form.set r.vatCode (Just code) st
+
+                    Nothing ->
+                        st
+    in
+    List.foldl one state rows
